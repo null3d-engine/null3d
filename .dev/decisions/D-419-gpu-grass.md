@@ -102,8 +102,8 @@ meters, shortened from the authored 45: under 10 meters from the camera it keeps
 to 20 meters, 71 per cent; at 20 to 30, 28; and past 30, 25. A kept far tuft's blades widen by the
 inverse of its share. The wide blades of one tuft hide each other, so a far tuft also spreads out
 from its root, by half where a quarter of the tufts stay. Seen from 45 degrees on a sparse patch, the
-kept quarter covers 87 per cent of the area that every tuft covers, by calculation. Without the
-spread it covers 64 per cent, and with blades of their own width 28. The shortening removes 36.9 per
+kept quarter covers 85 per cent of the area that every tuft covers, by calculation. Without the
+spread it covers 65 per cent, and with blades of their own width 29. The shortening removes 36.9 per
 cent of the drawn tufts. Drawn with blades of their own width, it costs 0.768 per cent of the hill
 crest's pixels and 0.085 per cent of the demo's horizon against the pictures at the authored distance.
 The draw shader holds the same block, so WebGL2's batch collapses the tufts that the share leaves out. Both paths then draw
@@ -168,12 +168,19 @@ the grass of Ghost of Tsushima. The rest was judged on pictures of the creek's s
 - The clump's height and lean travel in the tuft's matrix, so a draw reads no new data on either
   path. In the compute path, the third texel of each tuft holds them. The clumps add no vertex, no
   triangle and no draw.
-- Tufts that stand close hide each other, so the blades are 16 to 40 mm wide at their widest. A field
-  then covers as much of the picture as one of upright tufts with an even spread, at the same count.
+- Tufts that stand close hide each other, so a field of clumps shows more soil at the same count.
+  Wider blades close that gap, but near the camera a blade of 4 cm looks like a leek. So blades keep
+  natural widths: 10 to 20 mm in wild grass and 7 to 12 mm in a lawn. A part of the triangles builds
+  short blades of one triangle each, where a tall blade takes five. The tuft then holds about twice
+  as many blades with the same triangles, and half as many vertices again.
+- A far blade gains at most 1.2 mm of width for each meter of distance, which is about one and a half
+  pixels.
 - A blade holds how dry it is as one value over the whole blade, in the second texture coordinates.
   With smoothed edges a sample lies past the edge of a thin blade. A value that shares a coordinate
   with the place across the blade gave 44 per cent of the grass pixels a wrong color there.
 - A root moves in steps that the half floats of the data texture hold exactly. So the compute pass
-  and the instance batch find the same root, and raise the same stems.
+  and the instance batch find the same root, and raise the same stems. Each root lies in the middle
+  of its step, clear of the borders where the stem's choice changes. A root on a border changed its
+  stem from frame to frame as the camera moved.
 - The fold and the ribs of a blade are shaded, not built, and they fade out where a pixel is too wide
   to hold them.

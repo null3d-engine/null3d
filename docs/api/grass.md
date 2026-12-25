@@ -96,7 +96,7 @@ Each tuft's turn and size come from integer hashes, so one seed places the same 
 
 ### Clumps
 
-Within a tuft, the blades start close together under the ground and fan out. The outer blades are shorter and droop more, and no two have the same height, width or bend. Their roots are dark and dry, and a few blades are dead straw. In about a third of the tufts, a thin seed stem stands clear above the rest. From close by, each blade shows a fold along its middle and fine ribs along its length.
+Within a tuft, the blades start close together under the ground and fan out. A few tall blades of several segments stand among more short ones of one triangle each, which hide the soil. The blades of wild grass are 1 to 2 cm wide, and those of a lawn about 1 cm. The outer blades are shorter and droop more, and no two have the same height, width or bend. Their roots are dark and dry, and a few blades are dead straw. In about a third of the tufts, a thin seed stem stands clear above the rest. From close by, each blade shows a fold along its middle and fine ribs along its length.
 
 Wild grass grows in clumps. The tufts of one clump draw toward its middle, and they share its height, its lean and its color. A tall clump is a deep green. A short one is pale, and its tips are dry. Each tuft differs a little from its neighbors.
 
@@ -127,7 +127,7 @@ The blades bend in the wind add-on's field. Give `createGrass` its `wind` field,
 
 ## The blade shape
 
-Without a shape, each blade narrows to a point from its root. The `blade` option gives every blade one shape. Most blades draw it a little wider, so the tufts of a clump cover their ground. Its `widthAt(t)` is the blade's width in meters at a share `t` of its length, from 0 at the root to 1 at the tip. Its `fold` is the degrees that each half rises from the keel.
+Without a shape, each blade narrows to a point from its root. The `blade` option gives every blade one shape. Each blade draws it a little narrower or wider. Its `widthAt(t)` is the blade's width in meters at a share `t` of its length, from 0 at the root to 1 at the tip. Its `fold` is the degrees that each half rises from the keel.
 
 A blade with a fold draws a vertex at its keel, so its two halves light apart. Give a plant's own blade with the plant's own `color`, so the cover reads as the same grass where the plant stands.
 
@@ -146,7 +146,7 @@ const grass = await createGrass(ctx, {
 
 On WebGPU and compatibility mode a compute pass builds the blade list, in [grass-blades.wgsl](https://github.com/null3d-engine/null3d/blob/main/packages/grass/src/grass-blades.wgsl). It writes each tuft's row and the count into a draw that the frame culls no further. The engine copies the count into the main view and every drawn shadow view.
 
-Give the pass the drawing `camera`, and it culls the tiles outside the view and thins the far tufts. A far tuft draws the share that its root's hash picks. Its blades widen by the inverse of that share, and the tuft spreads out from its root, which keeps most of the ground covered.
+Give the pass the drawing `camera`, and it culls the tiles outside the view and thins the far tufts. A far tuft draws the share that its root's hash picks. Its blades widen by the inverse of that share, but gain no more than about one and a half pixels. The tuft also spreads out from its root, which keeps most of the ground covered.
 
 The draw shader, [grass.wgsl](https://github.com/null3d-engine/null3d/blob/main/packages/grass/src/grass.wgsl), then culls each view to its own box, from that view's matrix. The camera's view draws its frustum. A light's view draws its cascade, whose box reaches toward the light over the casters. So a shadow view does not draw the whole kept list.
 

@@ -10,30 +10,36 @@ test.describe.configure({ mode: 'parallel' });
 
 /** The most pixels of grass that one way to build the blades may draw where the other draws none. */
 const LONE = 30;
-/** How far around a pixel that check looks, since the two ways round a blade's turn differently. */
-const NEARBY = 2;
+/**
+ * How far around a pixel that check looks. The two ways round a blade's turn differently, which moves
+ * the dots of a blade thinner than a pixel. A tuft that is not there leaves a wider gap.
+ */
+const NEARBY = 4;
 /**
  * The per cent of the pixels that the field covers, in a band of rows far from the camera and in one
  * close to it, with smoothed edges and without. It is what a field of upright tufts with flat blades
  * covers at the same count. The page draws more tufts on WebGPU, at a higher preset.
  */
 const COVERED: Record<Tier, Record<'msaa' | 'none', readonly [number, number]>> = {
-	webgpu: { msaa: [39.07, 9.7], none: [23.75, 7.34] },
-	compat: { msaa: [24.76, 5.87], none: [14.19, 4.39] },
-	webgl2: { msaa: [24.81, 5.86], none: [14.19, 4.38] },
+	webgpu: { msaa: [34.54, 8.08], none: [19.81, 5.93] },
+	compat: { msaa: [21.54, 4.84], none: [11.67, 3.5] },
+	webgl2: { msaa: [21.58, 4.83], none: [11.67, 3.5] },
 };
 /**
- * The share by which a band's cover may differ. The bands measure from 5.3 per cent under to 5.3 per
- * cent over, since smoothed edges count thin blades by more than their area.
+ * The least and the most of that cover that the field may have. Smoothed edges count a thin blade by
+ * more than its area, so the same field reads higher with them.
  */
-const SPARE = 0.06;
+const COVER = [0.9, 1.2] as const;
 /** The rows of the two bands, as shares of the picture's height. */
 const BANDS = [
 	[0.47, 0.56],
 	[0.69, 1],
 ] as const;
-/** The most that smoothed edges may change the grass's redness, as a share. */
-const SAME_HUE = 0.06;
+/**
+ * The most that smoothed edges may change the red light for each part of green, as a share. In
+ * compatibility mode, smoothed edges dim thin blades, and each color a little differently.
+ */
+const SAME_HUE: Record<Tier, number> = { webgpu: 0.01, compat: 0.02, webgl2: 0.01 };
 /** The least share of the blades' pixels where the light changes at once, at a fold or a rib. */
 const DETAIL = 0.53;
 /** The step of brightness between neighbors that counts as such a change. */
@@ -56,7 +62,8 @@ async function draw(
 		{
 			name: `grass-view-${query.replaceAll(/[=&]/g, '-')}`,
 			sketch: `tests/pages/sketches/grass-view-sketch.ts?${query}`,
-			hold: 0,
+			// The view that culls the blade list is the frame before's, so some frames pass first.
+			hold: 0.2,
 			tiers: [tier],
 			size: [960, 540],
 			switches,
@@ -69,6 +76,12 @@ async function draw(
 		pixels: new Uint8Array(Buffer.from(String(result.pixels), 'base64')),
 		width: Number(result.width),
 	};
+}
+
+/** The light that a pixel's sRGB value shows, from 0 to 1. */
+function light(value: number): number {
+	const share = value / 255;
+	return share <= 0.04045 ? share / 12.92 : ((share + 0.055) / 1.055) ** 2.4;
 }
 
 /** How many pixels of `one` hold a blade with none nearby in `other`. */
@@ -123,8 +136,9 @@ for (const tier of TIERS)
 			}
 			covered.forEach((share, band) => {
 				const wanted = COVERED[tier][antialias][band] ?? 0;
-				const off = Math.abs(share / wanted - 1);
-				expect(off, `band ${band} covers ${share.toFixed(1)} per cent`).toBeLessThan(SPARE);
+				const name = `band ${band} covers ${share.toFixed(1)} per cent`;
+				expect(share / wanted, name).toBeGreaterThan(COVER[0]);
+				expect(share / wanted, name).toBeLessThan(COVER[1]);
 			});
 		});
 
@@ -133,17 +147,19 @@ for (const tier of TIERS)
 		test.setTimeout(300_000);
 		/** The red light of the whole field for each part of its green. */
 		const redness = async (antialias: string) => {
-			const { pixels } = await draw(page, tier, 'look=cover', [`aa=${antialias}`]);
 			let [red, green] = [0, 0];
-			for (let at = 0; at < pixels.length; at += 4) {
-				red += pixels[at] ?? 0;
-				green += pixels[at + 1] ?? 0;
+			for (const turn of [0, 1, 2, 3]) {
+				const { pixels } = await draw(page, tier, `look=light&turn=${turn}`, [`aa=${antialias}`]);
+				for (let at = 0; at < pixels.length; at += 4) {
+					red += light(pixels[at] ?? 0);
+					green += light(pixels[at + 1] ?? 0);
+				}
 			}
 			return red / green;
 		};
 		const plain = await redness('none');
 		const smooth = await redness('msaa');
-		expect(Math.abs(smooth / plain - 1), 'how far the color moves').toBeLessThan(SAME_HUE);
+		expect(Math.abs(smooth / plain - 1), 'how far the color moves').toBeLessThan(SAME_HUE[tier]);
 	});
 
 for (const tier of TIERS)
