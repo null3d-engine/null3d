@@ -74,8 +74,9 @@ export const ImagesArrived = 23;
 /**
  * The newest frame whose pipelines are all built, with those of every frame before it, as the
  * thread that draws reports it. It is 0 before the first such frame, and again on each new GPU
- * device. The frame builder reads it to draw again what a frame drew while a pipeline still built,
- * as a cached shadow map, whose skipped draws drew nothing.
+ * device, and a frame that only loads never ends that 0 before a frame has drawn. The frame
+ * builder reads it to draw again what a frame drew while a pipeline still built, as a cached shadow
+ * map, whose skipped draws drew nothing.
  */
 export const PipelinesBuilt = 24;
 /**
@@ -309,9 +310,24 @@ export const FramePipelinesBuilt = 85;
  */
 export const FrameStopped = 86;
 /**
+ * The ids of render pipelines that can never be built, as their shader file did not load, as the
+ * thread that draws reports them, or 0 for a free place. The sketch thread takes each in the step
+ * that sees the frame's pipelines as built, and the core then draws those objects another way.
+ */
+export const PipelineLost0 = 87;
+export const PipelineLost1 = 88;
+export const PipelineLost2 = 89;
+export const PipelineLost3 = 90;
+export const PipelineLost4 = 91;
+export const PipelineLost5 = 92;
+export const PipelineLost6 = 93;
+export const PipelineLost7 = 94;
+/** How many more such pipelines the thread that draws holds, which found no free place. */
+export const PipelinesLostWaiting = 95;
+/**
  * The pipelines whose new version has taken over from the old one, as a lit one's does when the
  * soft edges of the sun's shadow arrive. The thread that draws counts them on its GPU device. A
  * change starts the accumulation of a still view again, because the same draw list now draws another
  * picture.
  */
-export const PipelinesReplaced = 87;
+export const PipelinesReplaced = 96;

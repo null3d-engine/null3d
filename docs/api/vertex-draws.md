@@ -153,7 +153,7 @@ A copy that leaves one side of the box comes back on the other side. The field t
 - A draw uses `alphaMode: 'blend'`. Its material draws in the transparent pass, back to front with the scene's other blended objects. Pass `blending: 'additive'`, `'multiply'` or `'normal'` to pick how it combines.
 - `depthWrite` and `doubleSided` work as they do for a material. Give `doubleSided: true` to a card that the camera sees from behind, because the engine culls its back faces by default.
 
-`draw.object` gives the scene object for every other object call: `setPosition`, `setVisible`, `setLayers`, `destroy`. `draw.destroy()` frees the draw and its object.
+`draw.object` gives the scene object for every other object call: `setPosition`, `setVisible`, `setLayers`, `destroy`. `draw.destroy()` frees the draw, its object and its material.
 
 ## What a draw does not do
 

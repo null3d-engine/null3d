@@ -33,7 +33,7 @@ Run the pass on a development build first, because its console names faults that
 | The first view waits for content that it does not show | The files that load before `engine.firstFrame` | Move far models and large maps to a later stage ([A later loading stage](loading-screens.md#a-later-loading-stage)) |
 | The first frame needs many pipelines | `load.firstFramePipelines`, and the console's warning for a long wait | Use fewer materials with their own WGSL in the first view ([Pipelines on phones](start-time.md#pipelines-on-phones)) |
 | One shader is built many times | The console's warning, which counts the vertex layouts, features and passes | Give the meshes one set of attributes and the materials one set of options ([One shader, many builds](start-time.md#one-shader-many-builds)) |
-| Shaders hold lighting that the scene never uses | No area lights, environment light or screen-space light in the scene | Name them in `leaveOut` ([Leave out lighting](start-time.md#leave-out-lighting-that-the-scene-never-uses)) |
+| Shaders hold lighting that the scene never uses | No point, spot or area lights, probes or screen-space reflections in the scene, which a development build lists once the scene settles when `leaveOut` is given, even empty | Name them in `leaveOut` ([Leave out lighting](start-time.md#leave-out-lighting-that-the-scene-never-uses)) |
 
 ### The frames
 
@@ -304,9 +304,9 @@ Decimal numbers are a special case. Until the browser optimizes a function, the 
 
 ## Objects during play
 
-The engine keeps each scene's draw tables and every object's matrix on the GPU, and on WebGPU a draw bundle too. A draw bundle is a recorded list of a frame's draws, and a bucket is a group of objects that one draw call draws ([What does the engine batch by itself?](#what-does-the-engine-batch-by-itself)). Some calls change the tables, and a frame with such a change rebuilds them. It uploads every matrix, and on WebGPU it records the bundle again.
+The engine keeps each scene's draw tables and every object's matrix on the GPU, and on WebGPU a draw bundle too. A draw bundle is a recorded list of a frame's draws, and a bucket is a group of objects that one draw call draws ([What does the engine batch by itself?](#what-does-the-engine-batch-by-itself)). Some calls change the tables, and a frame with such a change rebuilds them. On WebGL2 it uploads every matrix: 4.8 MB in one frame at 100,000 instances. On WebGPU it records the bundle again. It uploads the matrices of the scene's objects and of each batch that is new or that got another place in the tables.
 
-At 100,000 instances that is 4.8 MB in one frame. Other calls upload only what they changed. `measure` counts the rebuilding frames in `rebuilds`, which stays at zero in steady play.
+Other calls upload only what they changed. `measure` counts the rebuilding frames in `rebuilds`, which stays at zero in steady play.
 
 | Call | Cost in the frame it takes effect |
 | --- | --- |

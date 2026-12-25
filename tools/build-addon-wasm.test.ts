@@ -64,6 +64,7 @@ describe('buildModules', () => {
 				'null3d-wind-wasm',
 				'null3d-water-wasm',
 				'null3d-particles-wasm',
+				'null3d-leaves-wasm',
 				'null3d-cloth-wasm',
 			]);
 			for (const { crate, path } of modules) {

@@ -16,6 +16,7 @@ use null3d_core::levels::Switch;
 use null3d_core::scene::flags;
 use null3d_render::cpu_culled::{CpuCulledConfig, CpuCulledRenderer};
 use null3d_render::frame::{AddedRows, FrameBuilder, RecordError};
+use null3d_render::view::ViewId;
 
 /// The bytes that live on the heap.
 static LIVE: AtomicUsize = AtomicUsize::new(0);
@@ -116,6 +117,16 @@ fn add_rows(world: &mut World<CpuCulledRenderer>) -> Handle {
     batch
 }
 
+/// Adds a dynamic batch whose rows all lie at the origin and cast shadows. Its rows never come to
+/// rest, so every view that sees the origin lists each of them.
+fn add_seen_rows(world: &mut World<CpuCulledRenderer>) -> Handle {
+    let batch = world.batches.create(ROWS, true, false, 1, 1, 0.9).unwrap();
+    let rows = world.batches.get_mut(batch).unwrap();
+    rows.set_active_count(ROWS).unwrap();
+    rows.set_shadows(flags::CAST_SHADOWS);
+    batch
+}
+
 /// Records `frames` frames, the first with a change to the scene's structure.
 fn frames(world: &mut World<CpuCulledRenderer>, frames: u32) {
     for k in 0..frames {
@@ -156,21 +167,42 @@ fn a_destroyed_static_batch_gives_back_its_clusters() {
 fn a_view_more_adds_its_lists_and_no_working_space() {
     let _alone = alone();
     let mut world = World::build_sized(CpuCulledRenderer::new(CpuCulledConfig::default()), 16);
-    add_rows(&mut world);
+    add_seen_rows(&mut world);
     frames(&mut world, 4);
     let before = LIVE.load(Ordering::Relaxed);
     let views = 4;
     for k in 0..views {
-        world.add_view([k as f32 * 100.0, 0.0, 20.0]);
+        world.add_view([k as f32 * 0.5, 0.0, 20.0]);
     }
     frames(&mut world, 4);
     let added = (LIVE.load(Ordering::Relaxed) - before) / views;
-    // A view keeps the list of the rows it sees for each parity, a 4-byte word a row. Working
-    // space of its own would take as much again.
+    // A view keeps the list of the rows it sees for each parity, a 4-byte word a row, with an
+    // eighth to spare. Working space of its own would take half as much again.
     let lists = 2 * ROWS as usize * 4;
     assert!(
-        (lists..lists * 5 / 4).contains(&added),
+        (lists..lists * 11 / 8).contains(&added),
         "a view more adds {added} bytes, and its lists hold {lists}"
+    );
+}
+
+/// The lists of a view hold what it sees, and not all the rows of the scene.
+#[test]
+fn a_view_that_sees_no_rows_takes_no_room_for_them() {
+    let _alone = alone();
+    let mut world = World::build_sized(CpuCulledRenderer::new(CpuCulledConfig::default()), 16);
+    add_seen_rows(&mut world);
+    frames(&mut world, 4);
+    let before = LIVE.load(Ordering::Relaxed);
+    let views = 4;
+    for k in 0..views {
+        world.add_view([5000.0 + k as f32, 0.0, 20.0]);
+    }
+    frames(&mut world, 4);
+    let added = (LIVE.load(Ordering::Relaxed) - before) / views;
+    let rows = ROWS as usize * 4;
+    assert!(
+        added < rows / 2,
+        "a view that sees nothing adds {added} bytes, and a list of all rows takes {rows}"
     );
 }
 
@@ -182,7 +214,7 @@ fn a_scene_that_grows_in_steps_never_holds_old_and_new_lists_together() {
     let mut world = World::build_sized(CpuCulledRenderer::new(CpuCulledConfig::default()), 64);
     let views = 12;
     for k in 0..views {
-        world.add_view([k as f32 * 100.0, 0.0, 20.0]);
+        world.add_view([k as f32 * 0.5, 0.0, 20.0]);
     }
     frames(&mut world, 4);
     let start = LIVE.load(Ordering::Relaxed);
@@ -197,7 +229,7 @@ fn a_scene_that_grows_in_steps_never_holds_old_and_new_lists_together() {
         }
         let before = LIVE.load(Ordering::Relaxed);
         rows = 11_000 * step;
-        let batch = world.batches.create(rows, false, false, 1, 1, 0.9).unwrap();
+        let batch = world.batches.create(rows, true, false, 1, 1, 0.9).unwrap();
         let instances = world.batches.get_mut(batch).unwrap();
         instances.set_active_count(rows).unwrap();
         last = Some(batch);
@@ -222,17 +254,25 @@ fn a_frame_without_memory_for_one_views_list_fails_and_the_next_draws_whole() {
     let _alone = alone();
     let build = || {
         let mut world = World::build_sized(CpuCulledRenderer::new(CpuCulledConfig::default()), 16);
-        world.add_view([100.0, 0.0, 20.0]);
+        world.add_view([1.0, 0.0, 20.0]);
         world.cast_sun_shadows(2);
-        let batch = add_rows(&mut world);
-        let rows = world.batches.get_mut(batch).unwrap();
-        rows.set_shadows(flags::CAST_SHADOWS);
+        add_seen_rows(&mut world);
         world
     };
     let mut whole = build();
     frames(&mut whole, 4);
-    // Every list has room for the batch's rows and the scene's slots.
-    let list = (ROWS + 1) as usize * 4;
+    // The views that see the batch list every row of it.
+    let views = [ViewId::CAMERA, ViewId::from_place(1)]
+        .into_iter()
+        .chain([0, 1].map(ViewId::cascade));
+    let full = views
+        .filter(|&view| {
+            let culled = whole.renderer.culled(whole.frame, view);
+            culled.indices().len() >= ROWS as usize
+        })
+        .count();
+    assert!(full >= 3, "{full} views list the batch");
+    let list = ROWS as usize * 4;
     let mut refusals = 0;
     for given in 0.. {
         let mut world = build();
@@ -262,8 +302,8 @@ fn a_frame_without_memory_for_one_views_list_fails_and_the_next_draws_whole() {
         }
         refusals += 1;
     }
-    // Two cameras' views and two cascades keep a list for each parity, and share the working space.
-    assert_eq!(refusals, 4 * 2 + 1);
+    // Each of these views keeps a list for each parity, and all share the working space.
+    assert_eq!(refusals, full * 2 + 1);
 }
 
 /// Rows that pick levels list up to four words each in every view, and their own arrays come from
@@ -305,6 +345,32 @@ fn room_for_a_batch_counts_every_word_of_its_rows_and_their_arrays() {
     assert!(fits(1, rows, words + rows + words / 2));
 }
 
+/// The check for a new batch counts the new rows for every view, and the scene's own rows only for
+/// the views that list them.
+#[test]
+fn room_for_a_batch_leaves_out_the_rows_that_no_view_sees() {
+    let _alone = alone();
+    let small = AddedRows {
+        rows: ROWS / 16,
+        mesh: 1,
+        bytes: 0,
+    };
+    let mut world = World::build_sized(CpuCulledRenderer::new(CpuCulledConfig::default()), 16);
+    add_seen_rows(&mut world);
+    world.aim([5000.0, 0.0, 20.0], 0.0, 0.0);
+    for k in 0..8 {
+        world.add_view([5000.0 + k as f32, 0.0, 20.0]);
+    }
+    frames(&mut world, 4);
+    let sources = world.scene.capacity() + 1 + ROWS + small.rows;
+    // Room for the working space and for a small part of the lists of the whole scene.
+    let room = 4 * ROWS as usize * 4;
+    MOST.store(LIVE.load(Ordering::Relaxed) + room, Ordering::Relaxed);
+    let given = world.renderer.reserve_sources(sources, &small);
+    MOST.store(usize::MAX, Ordering::Relaxed);
+    assert!(given.is_ok(), "{given:?}");
+}
+
 /// A batch joins a scene of many views while memory has less and less room for it. Either the call
 /// that makes the batch refuses it, or a frame reports the full memory, or every frame draws. A frame
 /// that failed draws once memory is free again.
@@ -316,7 +382,7 @@ fn a_batch_that_memory_cannot_hold_stops_frames_with_an_error_at_every_size_of_m
     for step in 0..120 {
         let mut world = World::build_sized(CpuCulledRenderer::new(CpuCulledConfig::default()), 64);
         for k in 0..12 {
-            world.add_view([k as f32 * 100.0, 0.0, 20.0]);
+            world.add_view([k as f32 * 0.5, 0.0, 20.0]);
         }
         frames(&mut world, 4);
         MOST.store(

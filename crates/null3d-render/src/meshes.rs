@@ -512,6 +512,11 @@ impl MeshStorage {
         &self.pages
     }
 
+    /// The pages, for an upload that lends their memory to the frame it records.
+    pub(crate) fn pages_mut(&mut self) -> &mut [Page] {
+        &mut self.pages
+    }
+
     /// True when the live mesh `level` draws the vertices of the live mesh `base` from indices of
     /// its own: a level that [`MeshStorage::add_level`] added over that base.
     pub fn shares_vertices_with(&self, level: u32, base: u32) -> bool {

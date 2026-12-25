@@ -172,6 +172,12 @@ export interface CoreGlue extends CoreErrors {
 		draws: number,
 	): number;
 	/**
+	 * Records a frame that only uploads textures, before the scene has a frame to draw. `apart` is 1
+	 * where the frames around it never draw, which then leave the textures alone until the frame that
+	 * uploads everything.
+	 */
+	recordLoads(frame: number, apart: number): number;
+	/**
 	 * The index list entries that a recorded frame draws, where the path culls on the CPU, or
 	 * `CORE_NOT_COUNTED` where the GPU culls.
 	 */
@@ -1249,6 +1255,8 @@ export interface CoreGlue extends CoreErrors {
 	 * in microseconds, which GPU occlusion culling's check compares with its passes on and off.
 	 */
 	gpuFrameTime(frame: number, micros: number): number;
+	/** Notes that the thread that draws can never build a render pipeline of the draw lists. */
+	pipelineLost(id: number): number;
 	/** Sets the control slot that GPU occlusion culling's reads of its counts raise. */
 	setOcclusionReadSlot(slot: number): number;
 	/** Lets materials with parallax draw it, or draws them with their displacement alone. */
@@ -1598,6 +1606,7 @@ const REQUIRED_FUNCTIONS: readonly (keyof CoreGlue)[] = [
 	'updateBatches',
 	'cullFrame',
 	'recordFrame',
+	'recordLoads',
 	'visibleEntries',
 	'occludedEntries',
 	'patchRanges',
@@ -1820,6 +1829,7 @@ const REQUIRED_FUNCTIONS: readonly (keyof CoreGlue)[] = [
 	'setFeatureInstanceReady',
 	'setSoftwareOcclusion',
 	'gpuFrameTime',
+	'pipelineLost',
 	'setOcclusionReadSlot',
 	'setParallax',
 	'setMomentTransparency',

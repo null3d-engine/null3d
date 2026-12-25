@@ -55,7 +55,7 @@ The name rules:
 
 A second add-on that takes a name is refused. [Namespaces](../api/features.md#namespaces) gives the full rules.
 
-The engine's own add-ons hold the names `splats`, `water`, `wind`, `sound` and `cloth`. Their error code ranges are 2100 to 2199, 2200 to 2299, 2400 to 2499, 2500 to 2599 and 2600 to 2699.
+The engine's own add-ons hold the names `splats`, `water`, `wind`, `sound`, `cloth` and `particles`. Their error code ranges are 2100 to 2199, 2200 to 2299, 2400 to 2499, 2500 to 2599, 2600 to 2699 and 2700 to 2799.
 
 The plugin interface version changes only when a stable hook changes, so an add-on can span many engine releases. A page whose engine lies outside the declared range stops with [E1433](../errors/E1433.md) before it draws.
 

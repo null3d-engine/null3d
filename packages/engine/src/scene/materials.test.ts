@@ -92,6 +92,7 @@ import {
 	MATERIAL_PARAM_MAP_UV_STRIDE,
 	MATERIAL_PARAM_METALNESS,
 	MATERIAL_PARAM_NORMAL_SCALE,
+	MATERIAL_PARAM_OCCLUSION_DIRECT,
 	MATERIAL_PARAM_OCCLUSION_STRENGTH,
 	MATERIAL_PARAM_OPACITY,
 	MATERIAL_PARAM_REFLECTANCE,
@@ -158,6 +159,7 @@ const WIDTHS = new Map([
 	[MATERIAL_PARAM_EMISSIVE_INTENSITY, 1],
 	[MATERIAL_PARAM_NORMAL_SCALE, 2],
 	[MATERIAL_PARAM_OCCLUSION_STRENGTH, 1],
+	[MATERIAL_PARAM_OCCLUSION_DIRECT, 1],
 	[MATERIAL_PARAM_LIGHT_MAP_INTENSITY, 1],
 	[MATERIAL_PARAM_LIGHT_MAP_MIN_RADIANCE, 1],
 	[MATERIAL_PARAM_ALPHA_COVERAGE_SHIFT, 1],
@@ -1185,6 +1187,26 @@ describe('Material.set', () => {
 		const bump = thrown(() => materials.standard({ bumpScale: Number.POSITIVE_INFINITY }));
 		expect(bump.code).toBe('E1203');
 		expect(table).toHaveLength(0);
+	});
+
+	test('takes how much the occlusion map shades direct light, from 0 to 1', () => {
+		const { table, materials } = fakeCore();
+		const stone = materials.standard({ aoMapDirectIntensity: 1 });
+		const value = () => table[0]?.[MATERIAL_PARAM_OCCLUSION_DIRECT];
+		expect(value()).toBe(1);
+		stone.set({ aoMapDirectIntensity: 0.5 });
+		expect(value()).toBe(0.5);
+		stone.setUniform('aoMapDirectIntensity', 0.25);
+		expect(value()).toBe(0.25);
+		for (const [wrong, code] of [
+			[-0.1, 'E1108'],
+			[1.1, 'E1108'],
+			[Number.NaN, 'E1203'],
+		] as const) {
+			expect(thrown(() => stone.set({ aoMapDirectIntensity: wrong })).code).toBe(code);
+			expect(thrown(() => materials.standard({ aoMapDirectIntensity: wrong })).code).toBe(code);
+		}
+		expect(value()).toBe(0.25);
 	});
 
 	test('writes map values, and the transform as three.js places a texture', () => {
