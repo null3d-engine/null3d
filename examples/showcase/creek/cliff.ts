@@ -9,7 +9,7 @@
 // Its rows spread out with depth, fine where the camera sees the rock and coarser down in the cloud.
 import { type InstanceBatch, type MeshArrays, math, type SketchContext } from '@null3d/engine';
 import { Noise, random, rock } from '../../lib/procedural';
-import { CLOUD_TOP, FALL, LIPS, streamHalf, streamZ, WALL_REACH } from './land';
+import { CLOUD_TOP, FALL, LIPS, rimLine, streamHalf, streamZ, WALL_REACH } from './land';
 import type { WallKind } from './plants';
 import { mossy, TEXTURED_MOSS } from './stones';
 import { mossyRock, type Scans, standRock } from './surfaces';
@@ -288,8 +288,12 @@ const GAP_MOSS = [0.064, 0.062, 0.013];
  */
 const DRAPE = { reach: 2.4, scale: 0.75 } as const;
 
-/** Builds the wall's arrays from the rim's vertices, in order up the bearings. */
-export function wallArrays(rim: Float32Array): MeshArrays {
+/**
+ * Builds the wall's arrays from the rim's vertices, in order up the bearings.
+ *
+ * @param rows The rows to build from the rim down: all by default.
+ */
+export function wallArrays(rim: Float32Array, rows = ROWS): MeshArrays {
 	const count = rim.length / 3;
 	// The length along the rim at each vertex, which places the pillars.
 	const along = new Float32Array(count + 1);
@@ -307,14 +311,14 @@ export function wallArrays(rim: Float32Array): MeshArrays {
 	const list = pillars(length);
 	// The last column repeats the first, so the ring closes.
 	const columns = count + 1;
-	const vertices = columns * (ROWS + 1);
+	const vertices = columns * (rows + 1);
 	const positions = new Float32Array(vertices * 3);
 	const colors = new Float32Array(vertices * 3);
 	// How far each vertex stands out from the rim's line.
 	const shifts = new Float32Array(vertices);
 	// How far out the wall has stood so far down each column.
 	const furthest = new Float32Array(columns).fill(-Infinity);
-	for (let row = 0; row <= ROWS; row++) {
+	for (let row = 0; row <= rows; row++) {
 		for (let column = 0; column < columns; column++) {
 			const k = (column % count) * 3;
 			const [x, top, z] = [rim[k] as number, rim[k + 1] as number, rim[k + 2] as number];
@@ -407,7 +411,7 @@ export function wallArrays(rim: Float32Array): MeshArrays {
 			}
 		}
 	}
-	clearSpecks(colors, count, columns);
+	clearSpecks(colors, count, columns, rows);
 	const smoothed = settle(shifts, count, columns);
 	for (let k = 0; k < vertices; k++) {
 		const from = ((k % columns) % count) * 3;
@@ -416,9 +420,9 @@ export function wallArrays(rim: Float32Array): MeshArrays {
 		positions[k * 3] = x * stretch;
 		positions[k * 3 + 2] = z * stretch;
 	}
-	const normals = ringNormals(positions, columns, ROWS + 1);
-	const indices = new Uint32Array(count * ROWS * 6);
-	for (let row = 0; row < ROWS; row++)
+	const normals = ringNormals(positions, columns, rows + 1);
+	const indices = new Uint32Array(count * rows * 6);
+	for (let row = 0; row < rows; row++)
 		for (let column = 0; column < count; column++) {
 			const a = row * columns + column;
 			const b = a + columns;
@@ -475,9 +479,9 @@ const wearsMoss = (colors: Float32Array, v: number) =>
  * Gives a vertex that wears moss almost by itself the bare rock's mean color round it. The paint fades
  * over the triangles beside a vertex, so one alone would show as an egg-shaped dot.
  */
-function clearSpecks(colors: Float32Array, count: number, columns: number) {
+function clearSpecks(colors: Float32Array, count: number, columns: number, rows: number) {
 	const from = colors.slice();
-	for (let row = 1; row < ROWS; row++)
+	for (let row = 1; row < rows; row++)
 		for (let column = 0; column < columns; column++) {
 			const v = (row * columns + column) * 3;
 			if (!wearsMoss(from, v)) continue;
@@ -738,6 +742,7 @@ export function wallGrowth(wall: MeshArrays, count: number): Spot<WallKind>[] {
 	const tone = wall.colors as Float32Array;
 	const spots: Spot<WallKind>[] = [];
 	const columns = count + 1;
+	const rows = at.length / 3 / columns - 1;
 	const between = ([least, most]: readonly [number, number], share: number) =>
 		math.lerp(least, most, share);
 	const index = (row: number, column: number) => (row * columns + ((column + count) % count)) * 3;
@@ -800,7 +805,7 @@ export function wallGrowth(wall: MeshArrays, count: number): Spot<WallKind>[] {
 	/** The columns that a group spans to each side. */
 	const beyond = Math.ceil((GROWTH.apart[1] * count) / (2 * Math.PI * reach(0)));
 	const groups: { x: number; y: number; z: number; room: number }[] = [];
-	for (let row = 2; row <= ROWS; row++)
+	for (let row = 2; row <= rows; row++)
 		for (let column = 0; column < count; column++) {
 			const v = index(row, column);
 			const [x, y, z] = [at[v] as number, at[v + 1] as number, at[v + 2] as number];
@@ -820,7 +825,7 @@ export function wallGrowth(wall: MeshArrays, count: number): Spot<WallKind>[] {
 			groups.push({ x, y, z, room: between(GROWTH.room, next()) });
 			let others = Math.round(between(GROWTH.others, next()));
 			for (let tries = 0; tries < 60 && others > 0; tries++) {
-				const beside = Math.min(ROWS, Math.max(2, row + Math.round(6 * next() - 3)));
+				const beside = Math.min(rows, Math.max(2, row + Math.round(6 * next() - 3)));
 				const along = column + Math.round(beyond * (2 * next() - 1));
 				const w = index(beside, along);
 				const apart = Math.hypot(
@@ -885,6 +890,58 @@ export function turfGrowth(lips: readonly Lip[]): Spot<WallKind>[] {
 	return spots;
 }
 
+/** The rows of the wall that hold every root: those down to the plants' greatest depth, and a few more. */
+const GROWTH_ROWS =
+	Array.from({ length: ROWS }, (_, row) => row).findIndex(
+		(row) => rowDepth(row, -WALL_FOOT) > GROWTH.depth[1],
+	) + 4;
+
+/** Moves each plant along its bearing onto a wall's drawn face, which the wall's detail shifts a little. */
+export function rootOn(
+	wall: MeshArrays,
+	count: number,
+	spots: readonly Spot<WallKind>[],
+): Spot<WallKind>[] {
+	const at = wall.positions as Float32Array;
+	const columns = count + 1;
+	const last = at.length / 3 / columns - 1;
+	const first = Math.atan2(at[2] as number, at[0] as number);
+	/** How far round from the first column a point lies, in radians. */
+	const round = (x: number, z: number) => {
+		const turn = Math.atan2(z, x) - first;
+		return turn < 0 ? turn + 2 * Math.PI : turn;
+	};
+	/** How far out one column's face stands at a height. */
+	const face = (column: number, y: number) => {
+		let row = 0;
+		while (row < last - 1 && (at[((row + 1) * columns + column) * 3 + 1] as number) > y) row++;
+		const [a, b] = [(row * columns + column) * 3, ((row + 1) * columns + column) * 3];
+		const [high, low] = [at[a + 1] as number, at[b + 1] as number];
+		const share = math.clamp((high - y) / (high - low), 0, 1);
+		return math.lerp(
+			Math.hypot(at[a] as number, at[a + 2] as number),
+			Math.hypot(at[b] as number, at[b + 2] as number),
+			share,
+		);
+	};
+	return spots.map((spot) => {
+		const { x, y, z } = spot;
+		const turn = round(x, z);
+		let [low, high] = [0, count];
+		while (high - low > 1) {
+			const middle = (low + high) >> 1;
+			if (round(at[middle * 3] as number, at[middle * 3 + 2] as number) <= turn) low = middle;
+			else high = middle;
+		}
+		const from = round(at[low * 3] as number, at[low * 3 + 2] as number);
+		const to =
+			high === count ? 2 * Math.PI : round(at[high * 3] as number, at[high * 3 + 2] as number);
+		const reach = math.lerp(face(low, y), face(high, y), (turn - from) / (to - from));
+		const share = reach / Math.hypot(x, z);
+		return { ...spot, x: x * share, z: z * share };
+	});
+}
+
 /** Makes the cliff's walls under the land's rim, and gives the places where plants root in them. */
 export function createCliff(
 	{ scene, geometry, materials }: SketchContext,
@@ -893,7 +950,10 @@ export function createCliff(
 ): Spot<WallKind>[] {
 	const wall = wallArrays(rim);
 	standRock(scene, geometry.fromArrays(wall), mossyRock(materials, scans, WALL_SURFACE));
-	const turf = createTurf({ scene, geometry, materials }, rim, scans);
-	rimFringe({ scene, geometry, materials }, rim, scans);
-	return [...wallGrowth(wall, rim.length / 3), ...turfGrowth(turf)];
+	// What stands on the rim and the wall takes its place from one line, whatever the land's detail.
+	const line = rimLine();
+	const turf = createTurf({ scene, geometry, materials }, line, scans);
+	rimFringe({ scene, geometry, materials }, line, scans);
+	const growth = wallGrowth(wallArrays(line, GROWTH_ROWS), line.length / 3);
+	return [...rootOn(wall, rim.length / 3, growth), ...turfGrowth(turf)];
 }

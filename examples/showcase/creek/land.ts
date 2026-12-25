@@ -835,15 +835,15 @@ export function cameraFloor(x: number, z: number): number {
 }
 
 /** Linear colors of the ground: autumn-olive moss, its darker and browner patches, soil and rock. */
-const MOSS = [0.08, 0.09, 0.027];
-const MOSS_DARK = [0.047, 0.058, 0.018];
+const MOSS = [0.061, 0.064, 0.02];
+const MOSS_DARK = [0.037, 0.043, 0.014];
 /** The green of the moss mats that fill the hollows between the rock shelves. */
-const MOSS_GREEN = [0.04, 0.056, 0.018];
-const MOSS_BROWN = [0.09, 0.068, 0.021];
+const MOSS_GREEN = [0.034, 0.044, 0.014];
+const MOSS_BROWN = [0.074, 0.052, 0.017];
 /** The light, yellow-green moss in the sunnier patches. */
 const MOSS_LIGHT = [0.285, 0.21, 0.04];
 /** The bright olive moss in the band beside each flight of steps, between the slabs and the walls. */
-const MOSS_BRIGHT = [0.1, 0.113, 0.03];
+const MOSS_BRIGHT = [0.08, 0.086, 0.024];
 const BED = [0.39, 0.46, 0.4];
 /** The bed in the pool and along the creek's deep middle: gravel under a blue-green film of algae. */
 const BED_DEEP = [0.17, 0.27, 0.255];
@@ -879,7 +879,7 @@ export function groundZones(x: number, z: number, y: number, out: GroundZones): 
 		(1 - shelf) * smoothstep(noise.fbm2(x * 0.16 - 17, z * 0.16 + 5, 3), -0.1, 0.3) * (1 - under);
 	out.lichen =
 		shelf *
-		(0.45 + 0.55 * 4 * shelf * (1 - shelf)) *
+		(0.32 + 0.45 * 4 * shelf * (1 - shelf)) *
 		smoothstep(noise.fbm2(x * 0.45 + 11, z * 0.45, 2), 0, 0.35);
 }
 
@@ -921,7 +921,7 @@ export function groundColor(x: number, z: number, y: number, slope: number, out:
 	for (let c = 0; c < 3; c++) {
 		const moss = (MOSS[c] as number) + ((MOSS_DARK[c] as number) - (MOSS[c] as number)) * dark;
 		const browned = moss + ((MOSS_BROWN[c] as number) - moss) * brown * 0.7;
-		const patchy = browned + ((MOSS_LIGHT[c] as number) - browned) * light * 0.22;
+		const patchy = browned + ((MOSS_LIGHT[c] as number) - browned) * light * 0.15;
 		const bright = patchy + ((MOSS_BRIGHT[c] as number) - patchy) * band;
 		const shore = bright + ((MUD[c] as number) - bright) * wet;
 		const gravel = (BED[c] as number) + ((BED_DEEP[c] as number) - (BED[c] as number)) * deep;
@@ -963,7 +963,7 @@ export function restOn(x: number, z: number, size: number, turn: number): Quat |
 }
 
 /** The raked gravel's linear color. */
-const RAKED = [0.44, 0.33, 0.27] as const;
+const RAKED = [0.31, 0.234, 0.194] as const;
 
 /** The last point whose height was asked for, since its picture needs its height, tone and cover. */
 const LAST = { x: Number.NaN, z: Number.NaN, y: 0 };
@@ -1292,8 +1292,8 @@ fn surface(input: SurfaceInput) -> Surface {
     // The hollows between the cushions of moss lie in shade.
     muted *= mix(0.6, 1.3, smoothstep(0.45, 0.95, moss.a));
     // Moss that thins out toward the soil or stands on rock keeps its own color, not the rock's.
-    let olive = mix(tone, vec3f(0.1, 0.092, 0.024), smoothstep(0.3, 0.6, hue));
-    let groove = 1.0 - 0.2 * seen * (0.5 - 0.5 * wave);
+    let olive = mix(tone, vec3f(0.076, 0.067, 0.018), smoothstep(0.3, 0.6, hue));
+    let groove = 1.0 - 0.28 * seen * (0.5 - 0.5 * wave);
     // The open rock is weathered: warmer and darker than its tone, with stains that vary over meters.
     // A steep face sheds its soil, so it keeps the rock's own grey.
     let weathered = dot(tone, vec3f(0.3, 0.6, 0.1)) * mix(vec3f(0.6, 0.57, 0.53), vec3f(0.62, 0.47, 0.32), holds);
@@ -1413,6 +1413,25 @@ export function landArrays(quads: number): { arrays: MeshArrays; rim: Float32Arr
 		rim.set(positions.subarray(v * 3, v * 3 + 3), k * 3);
 	});
 	return { arrays, rim };
+}
+
+/** The points of the line that places what stands on the rim, and the bearing that the rim starts from. */
+const RIM_LINE = { points: 1024, from: -0.75 * Math.PI } as const;
+
+/**
+ * The rim at even bearings, as the ground's own rim runs, but with the same points whatever the ground's
+ * detail: what takes its place from it stands alike on every device.
+ */
+export function rimLine(): Float32Array {
+	const line = new Float32Array(RIM_LINE.points * 3);
+	for (let k = 0; k < RIM_LINE.points; k++) {
+		const bearing = RIM_LINE.from + (2 * Math.PI * k) / RIM_LINE.points;
+		const reach = rimRadius(bearing);
+		const [x, z] = [Math.cos(bearing) * reach, Math.sin(bearing) * reach];
+		const y = groundHeight(x, z);
+		line.set([x, y - lipSeat(x, y, z), z], k * 3);
+	}
+	return line;
 }
 
 /** Makes the ground's mesh, whose detail grows with the preset, and its material. */

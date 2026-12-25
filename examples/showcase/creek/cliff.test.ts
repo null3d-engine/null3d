@@ -12,6 +12,7 @@ import {
 	pillars,
 	relief,
 	rimFringePlaces,
+	rootOn,
 	STREAM_KEEP,
 	wallArrays,
 	wallGrowth,
@@ -25,6 +26,7 @@ import {
 	LIPS,
 	landArrays,
 	OVER_WATER,
+	rimLine,
 	rimRadius,
 	streamHalf,
 	streamSlope,
@@ -383,4 +385,20 @@ test('beside each fall the mesh paints no moss, so no patch there takes the shap
 			}
 		}
 	expect(seen, 'vertices beside the falls').toBeGreaterThan(1000);
+});
+
+test('the plants on the wall root in its drawn face at every detail of the land', () => {
+	const line = rimLine();
+	const spots = wallGrowth(wallArrays(line, 48), line.length / 3);
+	expect(spots.length).toBeGreaterThan(50);
+	for (const quads of [160, 224, 256]) {
+		const { rim } = landArrays(quads);
+		const moved = rootOn(wallArrays(rim), rim.length / 3, spots).map((spot, k) => {
+			const from = spots[k] as (typeof spots)[number];
+			return Math.hypot(spot.x - from.x, spot.z - from.z);
+		});
+		// The same place on every device, but for the little that the coarser face cuts off a crag.
+		moved.sort((a, b) => a - b);
+		expect(moved[Math.floor(moved.length / 2)], `at ${quads}`).toBeLessThan(0.15);
+	}
 });
