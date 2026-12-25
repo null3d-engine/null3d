@@ -652,8 +652,9 @@ export class Presenter {
 		if ((this.lastPresented[0] as number) < 0) {
 			waits &&= this.renderer.holding;
 			this.record.markWarmUp(waits);
-			// The stall probe times work while the first frame waits for its pipelines.
-			if (waits) this.probe.step();
+			// The stall probe times work while any build runs before the first frame, whether or not
+			// it holds the frames, so a compile that freezes the thread without holding a frame shows.
+			if (building) this.probe.step();
 		}
 		if (!building && frameAfter(frame, this.builtFrame)) {
 			this.builtFrame = frame;

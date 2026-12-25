@@ -193,6 +193,24 @@ describe('the render loop', () => {
 		expect(cleanTimed.length).toBe(afterFirst);
 	});
 
+	it('probes a build that holds no frame before the first frame, as a compile can still freeze the thread', async () => {
+		const { control, metrics, slots, builds, renderer } = setup();
+		const timed: number[] = [];
+		(renderer as unknown as { timeIdleWork: () => Promise<number> }).timeIdleWork = () => {
+			timed.push(Atomics.load(slots, Slot.FramesPublished));
+			return Promise.resolve(PROBE_STALL_MS * 2);
+		};
+		loop = runRenderLoop(renderer, control, metrics, {});
+		Atomics.store(slots, Slot.StallProbe, 1);
+		builds.behind = true;
+		Atomics.store(slots, Slot.FramesPublished, 1);
+		refresh(DISPLAY_HZ, 1);
+		await Promise.resolve();
+		expect(timed).toEqual([1]);
+		expect(Atomics.load(slots, Slot.StallProbe)).toBe(2);
+		expect(Atomics.load(slots, Slot.BuildsAheadStall)).toBe(1);
+	});
+
 	it('takes no reading from a renderer that cannot time idle work', async () => {
 		const { control, metrics, slots, builds, renderer } = setup();
 		expect('timeIdleWork' in renderer).toBe(false);
