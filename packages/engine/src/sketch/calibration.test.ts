@@ -89,17 +89,33 @@ test("counts frames that stop in a step down's trial, after its switch built, as
 	expect(result?.endedAt).toBe('low');
 }, 10_000);
 
-test('switches no more once a stall ended the calibration, though the frames come again', async () => {
-	// The switch to Medium holds the frames until well past the limit, then they come again.
+/**
+ * Calibrates with the switch to Medium holding the frames until well past the limit, from `start`
+ * at `rates`, `loses` the GPU meanwhile or not, and waits until the run left behind has gone on.
+ */
+const frozenSwitch = async (options: HostOptions = {}, loses = false) => {
 	const forMs = CALIBRATION_LIMIT_MS + 2000;
-	const { host, result } = await calibrate({ stallsInSwitch: { preset: 'medium', forMs } });
+	const run = await calibrate({ ...options, stallsInSwitch: { preset: 'medium', forMs, loses } });
+	await new Promise((resolve) => setTimeout(resolve, forMs - run.host.now() + 2000 + 500));
+	return run;
+};
+
+test('switches no more once a stall ended the calibration, though the frames come again', async () => {
+	// The climb's switch ends with no time left, and the run left behind would switch back to Low.
+	const { host, result } = await frozenSwitch();
 	expect(result).toMatchObject({ endedAt: 'low', times: { stalled: 'medium' } });
-	// The run left behind goes on once the switch ends, and would switch back to Low.
-	await new Promise((resolve) => setTimeout(resolve, forMs - host.now() + 2000 + 500));
 	expect(host.restoreCalls).toEqual(['medium']);
 	expect(host.backCalls).toEqual([]);
 	expect(host.lowerCalls).toEqual([]);
-}, 20_000);
+	// With the GPU lost meanwhile, the switch back would build Low's pipelines on the new device.
+	const lost = await frozenSwitch({}, true);
+	expect(lost.host.restoreCalls).toEqual(['medium']);
+	expect(lost.host.lowerCalls).toEqual([]);
+	// A step down's frozen switch ends untested, and the run left behind would hold Medium.
+	const down = await frozenSwitch({ start: 'high', rates: { high: 20 } });
+	expect(down.result?.times?.stalled).toBe('medium');
+	expect(down.host.held).toEqual([]);
+}, 60_000);
 
 test('ends a short time past its load limit when the frames stop before the scene settles', async () => {
 	const settleLimitMs = 1000;

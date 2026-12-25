@@ -63,9 +63,10 @@ export interface HostOptions {
 	stallsAfterMs?: number;
 	/**
 	 * The preset whose switch holds the frames for `forMs` of the page's own time, as a thread that
-	 * draws holds while it builds at the switch: the clock moves on with the page's time.
+	 * draws holds while it builds at the switch: the clock moves on with the page's time. With
+	 * `loses`, the GPU was lost meanwhile.
 	 */
-	stallsInSwitch?: { preset: QualityPreset; forMs: number };
+	stallsInSwitch?: { preset: QualityPreset; forMs: number; loses?: boolean };
 	/**
 	 * The preset during whose first frame the page goes into the background for `forMs` of the
 	 * page's own time: no frame comes meanwhile, and the page counts a return once it shows again.
@@ -262,6 +263,7 @@ export function fakeCheckHost(options: HostOptions = {}) {
 				await new Promise((resolve) => setTimeout(resolve, stallsInSwitch.forMs));
 				clock += performance.now() - since;
 				stalledSince = undefined;
+				if (stallsInSwitch.loses) losses++;
 			}
 			if (!built.has(to) && !options.heldAhead)
 				pipelines += options.switchPipelines?.[to] ?? PRESET_PIPELINES;
