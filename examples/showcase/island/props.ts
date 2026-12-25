@@ -472,13 +472,18 @@ export function standModel(
 	}
 }
 
-/** A batch's row arrays, which `standsOf` reads and a real `InstanceBatch` provides. */
+/** Row arrays, which `standsOf` reads and a batch or a form of the town's kit provides. */
 export interface PropSource {
 	readonly count: number;
 	readonly positions: Float32Array;
 	readonly rotations: Float32Array;
 	readonly scales: Float32Array;
 	readonly colors: Float32Array | undefined;
+}
+
+/** What a model takes the place of: its rows, and the way to take it out. */
+interface Replaceable extends PropSource {
+	destroy(): void;
 }
 
 /**
@@ -527,7 +532,7 @@ export interface ModelStanding {
  */
 function replaceRows(
 	ctx: SketchContext,
-	kit: InstanceBatch,
+	kit: Replaceable,
 	rows: readonly PropStand[],
 	standings: readonly ModelStanding[],
 ): InstanceBatch[] {
@@ -546,7 +551,7 @@ function replaceRows(
 /** Stands models over a code-built batch's own rows, and then removes the batch. */
 export function replaceBatch(
 	ctx: SketchContext,
-	kit: InstanceBatch,
+	kit: Replaceable,
 	standings: readonly ModelStanding[],
 ): InstanceBatch[] {
 	return replaceRows(ctx, kit, standsOf(kit), standings);
@@ -560,7 +565,7 @@ export function replaceBatch(
 export function replaceWithForms(
 	ctx: SketchContext,
 	models: readonly PropModel[],
-	kit: InstanceBatch,
+	kit: Replaceable,
 	options: ModelOptions = {},
 ): InstanceBatch[] {
 	if (models.length === 0) return [];

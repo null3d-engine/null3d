@@ -44,7 +44,7 @@ import { SHADOW_DISTANCE, SHADOW_REACH } from './shadow';
 import { createIslandSound } from './sound';
 import { createTown, TOWN_FILES, type TownNight } from './town';
 import { createPlaceholderModels, createTraffic, type TrafficOptions } from './traffic';
-import { CASTER_LAYER, createCypressSpires, createIslandWind, createTrees } from './trees';
+import { CASTER_LAYER, createIslandWind, createTrees } from './trees';
 
 /** The camera's vertical field of view in degrees, and the DSLR lens's focal length in millimetres. */
 const FOV = 45;
@@ -792,8 +792,7 @@ export default defineSketch(
 		const poolAsked = params.get('poolwater');
 		const poolwater = poolAsked === 'off' ? undefined : createPoolWater(ctx, camera, wind.field);
 		page.post('loading', 'Growing the trees');
-		// The real people and vehicle models replace the placeholders when they land; the motion system
-		// is the same either way. A held frame waits for them, so it never catches a placeholder, and
+		// The people and the vehicles move by one motion system, as models or as placeholders. A held frame waits for them, so it never catches a placeholder, and
 		// it fails with a file that is missing.
 		const life = grownFirst ? await loadLifeModels(ctx) : undefined;
 		// `?walkers=12` sets how many people draw as skinned walkers, so a cost run can compare counts.
@@ -802,7 +801,7 @@ export default defineSketch(
 			watch: WATCH,
 			...(Number.isFinite(walkers) && walkers > 0 && { walkers }),
 		};
-		let traffic = createTraffic(ctx, life ?? createPlaceholderModels(ctx), trafficOptions);
+		let traffic = life && createTraffic(ctx, life, trafficOptions);
 		// The crows fly their own errands between the perches, and roost while the town's lamps are
 		// lit. `?birds=N` sets how many fly, so a cost run can compare counts.
 		const asked = params.get('birds');
@@ -812,28 +811,24 @@ export default defineSketch(
 			night: () => stage.lamps >= ROOST_LAMPS,
 		});
 		// A live page loads the models after its first frame, so the load never holds the first frame.
-		// The placeholders move meanwhile, and they leave when the models stand.
+		// The loading card hides the roads meanwhile, so placeholders stand only when a model fails.
 		const settleTraffic = async (): Promise<void> => {
 			try {
-				const grown = createTraffic(ctx, await loadLifeModels(ctx, LATER), trafficOptions);
-				const previous = traffic;
-				traffic = grown;
-				sound.setTraffic(traffic);
-				previous.destroy();
+				traffic = createTraffic(ctx, await loadLifeModels(ctx, LATER), trafficOptions);
 			} catch (error) {
 				console.error(
-					'island: the people and vehicle models did not load or stand, so the placeholders stay',
+					'island: the people and vehicle models did not load or stand, so placeholders move',
 					error,
 				);
+				traffic = createTraffic(ctx, createPlaceholderModels(ctx), trafficOptions);
 				throw error;
+			} finally {
+				if (traffic) sound.setTraffic(traffic);
 			}
 		};
-		// The cypresses need no species assets, so a page that grows the rest later places them before
-		// the first frame.
-		if (!grownFirst) createCypressSpires(ctx);
 		// The sea, the surf, the wind, the leaves and the traffic, which the page's speaker button starts.
 		const sound = createIslandSound(ctx, camera);
-		sound.setTraffic(traffic);
+		if (traffic) sound.setTraffic(traffic);
 		let trees: { update(): void; wind: Wind } | undefined;
 		let cloth: { update(): void } | undefined;
 		/** The light that sunlit walls and paving send into the town's shade, once its grid is here. */
@@ -868,7 +863,7 @@ export default defineSketch(
 		}
 		const loadLater = (): void => {
 			cloth = createIslandCloth(ctx, camera, wind);
-			void createTrees(ctx, camera, { spires: false, wind, load: LATER })
+			void createTrees(ctx, camera, { wind, load: LATER })
 				.then((grown) => {
 					trees = grown;
 					sound.setWind(grown.wind);
@@ -939,7 +934,7 @@ export default defineSketch(
 				land.update(eye);
 				town.update(t);
 				sea.update();
-				traffic.update(film.clock);
+				traffic?.update(film.clock);
 				birds.update();
 				trees?.update();
 				cloth?.update();

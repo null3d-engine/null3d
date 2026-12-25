@@ -3,9 +3,8 @@
 // oleanders along the lanes. The pines, olives, oaks, oleanders and cypresses are models built by
 // script in Blender (`models.ts`): near copies draw as meshes whose levels thin with distance and
 // sway in the wind, and far ones hand over to the engine's octahedral cards, baked from each plant
-// by the island's build, so the whole forest fits one view. A page that draws the island before the
-// cypress model arrives keeps its code-built spires in their place, and those spires return if the
-// model cannot load.
+// by the island's build, so the whole forest fits one view. Code-built spires stand in for the
+// cypress model if it cannot load.
 import {
 	type Camera,
 	type InstanceBatch,
@@ -1075,37 +1074,17 @@ function treeStands(ctx: SketchContext): TreeStands {
 	return stands;
 }
 
-/** The code-built spires that stand in the cypress model's place until it loads, or when it cannot. */
-let fallbackSpires: { destroy(): void } | undefined;
-
-/** Removes the fallback spires, once the cypress model stands in their place. */
-function clearFallbackSpires(): void {
-	fallbackSpires?.destroy();
-	fallbackSpires = undefined;
-}
-
-/**
- * Places the code-built cypresses, for a page that draws the island before the cypress model lands.
- * It has no assets to wait for, so it runs in the same turn as the sketch. A page that grows the
- * island first places them from `createTrees` instead, only when the model is missing.
- */
-export function createCypressSpires(ctx: SketchContext): void {
-	if (fallbackSpires) return;
-	const { kept, fills } = treeStands(ctx);
-	fallbackSpires = placeCypresses(ctx, kept, fills);
-}
-
-/** Places the code spires of a list of spots, and answers with the call that frees them. */
+/** Places the code spires of a list of spots, for an island whose cypress model did not load. */
 function placeCypresses(
 	ctx: SketchContext,
 	kept: readonly TreeSpot[],
 	fills: readonly TreeSpot[],
-): { destroy(): void } {
+): void {
 	const preset = ctx.quality.preset;
 	const spires = kept.filter((spot) => spot.kind === CYPRESS);
 	// The far canopy's cypresses stand only as the plainest spires, past the near trees.
 	const farSpires = fills.filter((spot) => spot.kind === CYPRESS);
-	if (spires.length === 0 && farSpires.length === 0) return { destroy() {} };
+	if (spires.length === 0 && farSpires.length === 0) return;
 	const mesh = ctx.geometry.fromArrays(finish(cypress(14, 18)));
 	mesh.setLevels([
 		{ mesh: ctx.geometry.fromArrays(finish(cypress(8, 8))), error: 0.03 },
@@ -1113,8 +1092,6 @@ function placeCypresses(
 	]);
 	const foliage = spireMap(ctx);
 	const material = ctx.materials.standard({ map: foliage, vertexColors: true, roughness: 0.95 });
-	const meshes = [mesh];
-	const batches: InstanceBatch[] = [];
 	if (spires.length > 0) {
 		const batch = ctx.scene.createInstances(mesh, spires.length, {
 			material,
@@ -1123,11 +1100,10 @@ function placeCypresses(
 			receiveShadows: true,
 		});
 		fill(batch, spires);
-		batches.push(markPlant(batch));
+		markPlant(batch);
 	}
 	if (farSpires.length > 0) {
 		const plain = ctx.geometry.fromArrays(finish(cypress(5, 4)));
-		meshes.push(plain);
 		const far = ctx.scene.createInstances(plain, farSpires.length, {
 			material,
 			colors: true,
@@ -1136,16 +1112,8 @@ function placeCypresses(
 		});
 		fill(far, farSpires);
 		far.setDrawRange(FAR_SPIRES[preset], FILL_REACH);
-		batches.push(markPlant(far));
+		markPlant(far);
 	}
-	return {
-		destroy() {
-			for (const batch of batches) batch.destroy();
-			for (const part of meshes) part.destroy();
-			material.destroy();
-			foliage.destroy();
-		},
-	};
 }
 
 /**
@@ -1213,18 +1181,12 @@ export interface GrownTrees {
 
 /**
  * Grows the island's trees for the preset, and returns the call that moves them in the wind. A
- * scene that placed the code spires before its first frame passes `spires: false`, so they are not
- * placed twice; the cypress model replaces them as soon as it loads. A page that passes its own
- * wind field steps it itself, once for every reader.
+ * page that passes its own wind field steps it itself, once for every reader.
  */
 export async function createTrees(
 	ctx: SketchContext,
 	camera: PerspectiveCamera,
-	{
-		spires = true,
-		wind: shared,
-		load,
-	}: { spires?: boolean; wind?: Wind; load?: LoadGltfOptions } = {},
+	{ wind: shared, load }: { wind?: Wind; load?: LoadGltfOptions } = {},
 ): Promise<GrownTrees> {
 	const preset = ctx.quality.preset;
 	const { kept, fills } = treeStands(ctx);
@@ -1349,7 +1311,6 @@ export async function createTrees(
 	// The cypresses stand as their model at every distance, and as the code spires only while that
 	// model is missing.
 	if (cypressModel) {
-		clearFallbackSpires();
 		plant(
 			'cypress',
 			cypressModel,
@@ -1359,9 +1320,7 @@ export async function createTrees(
 				width: 1 - SPIRE_SLIMMER * placeShare(stand.x, stand.z, 31),
 			})),
 		);
-	} else if (spires) {
-		fallbackSpires = placeCypresses(ctx, kept, fills);
-	}
+	} else placeCypresses(ctx, kept, fills);
 	const walled = besideRoadWall();
 	const shrubs = standing(shrubSpots(), TREE_SHARE[preset])
 		.filter(({ x, z, wild }) => !walled(x, z, wild ? SCRUB_ROOM : BUSH_ROOM))
