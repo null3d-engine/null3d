@@ -1,0 +1,8 @@
+{
+	// How the browser tests' files load. Each one that imports the test package gets the
+	// repository's own test function, which also checks what its pages say on the console.
+	"compilerOptions": {
+		"allowJs": false,
+		"paths": { "@playwright/test": ["./lib/browser-test.js"] }
+	}
+}

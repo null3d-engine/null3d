@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { expect, type Page, test } from '@playwright/test';
 import { defaultEnvironment } from '../../packages/cli/src/browser.js';
 import { writePng } from '../../packages/cli/src/png.js';
+import { lostDraws } from '../../tests/lib/browser-test.js';
 import {
 	AT_REST_MARGIN_PIXELS,
 	type OcclusionTurnsResult,
@@ -133,6 +134,7 @@ const testInOwnBrowser = test.extend({
 		const server = await playwright.chromium.launchServer(launchOptions);
 		try {
 			const browser = await playwright.chromium.connect(server.wsEndpoint());
+			lostDraws.watch(browser);
 			await use(await browser.newContext({ baseURL }));
 		} finally {
 			await server.kill();

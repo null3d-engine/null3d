@@ -8,6 +8,7 @@ import { readbackWebGL2 } from '../gpu/readback';
 import { WebGL2Backend } from '../gpu/webgl2/backend';
 import { contextFinished, releaseContext, simulateContextLoss } from '../gpu/webgl2/context';
 import { WebGL2GpuTimer } from '../gpu/webgl2/gpu-timer';
+import { leaveOutOf } from '../gpu/webgl2/programs';
 import type { CoreDevice } from '../page/limits';
 import { frameLoadsOnly, Slot } from '../shared/control';
 import { DEV } from '../shared/dev';
@@ -28,6 +29,40 @@ import { FrameReplay, recordCounts } from './scene-renderer';
 /** The WebGL call timing of a benchmark page, which loads only with its switch. */
 type CallTiming = typeof import('../gpu/webgl2/call-timing');
 type ProgramTimes = InstanceType<CallTiming['ProgramTimes']>;
+
+/** How long `timeFence` checks a fence before it gives the time so far. */
+const FENCE_CHECK_LIMIT_MS = 10_000;
+
+/**
+ * Times a fence placed after no new work, from its placing to the first check that finds it
+ * signaled. The browser updates a fence's state only between tasks, so each check comes in a task of
+ * its own. A fence still unsignaled at the limit gives the time so far, and a lost context none.
+ */
+export function timeFence(gl: WebGL2RenderingContext): Promise<number | undefined> {
+	const at = performance.now();
+	const fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+	if (!fence) return Promise.resolve(undefined);
+	gl.flush();
+	return new Promise((resolve) => {
+		const check = () => {
+			const ms = performance.now() - at;
+			let signaled: boolean;
+			try {
+				signaled = gl.getSyncParameter(fence, gl.SYNC_STATUS) === gl.SIGNALED;
+			} catch {
+				resolve(undefined);
+				return;
+			}
+			if (!signaled && ms < FENCE_CHECK_LIMIT_MS) {
+				setTimeout(check, 0);
+				return;
+			}
+			gl.deleteSync(fence);
+			resolve(ms);
+		};
+		setTimeout(check, 0);
+	});
+}
 
 /**
  * The renderer on the canvas's WebGL2 context `gl`: the scene's renderer for a thread that draws a
@@ -74,6 +109,7 @@ class WebGL2Renderer implements Renderer {
 	) {
 		this.lost = contextLoss(canvas, this.release.signal);
 		this.completions = metrics && new FenceCompletion(gl, metrics);
+		void this.completions?.measureReport();
 	}
 
 	resize(width: number, height: number): void {
@@ -193,7 +229,11 @@ class WebGL2SceneRenderer implements Renderer {
 			device.transparent,
 			device.multiDraw,
 		);
+		leaveOutOf(gl, device.leaveOut ?? []);
 		this.slots = new Int32Array(control);
+		// The calibration builds the other presets' programs ahead only where they compile in the
+		// background.
+		Atomics.store(this.slots, Slot.WebglParallel, this.backend.parallelCompile ? 1 : 0);
 		this.backend.moreShaders = shaders;
 		this.backend.programTimes = programTimes;
 		const reports = new GpuReports(gpuError);
@@ -203,6 +243,7 @@ class WebGL2SceneRenderer implements Renderer {
 		this.transparent = device.transparent;
 		this.canvasFormat = device.transparent ? gl.RGBA8 : gl.RGB8;
 		this.completions = metrics && new FenceCompletion(gl, metrics);
+		void this.completions?.measureReport();
 		this.timer = metrics && WebGL2GpuTimer.create(gl, metrics);
 		this.frames = new FrameReplay(this.backend, memory, control, lists, () => this.finished());
 	}
@@ -223,10 +264,9 @@ class WebGL2SceneRenderer implements Renderer {
 		try {
 			const ready = this.frames.prepare(frame);
 			if (DEV) {
-				// The development probe of the two-step pass reads what this path knew at the frame:
-				// how many programs may still compile, and whether the context has the extension.
+				// The development probe of the two-step pass reads how many programs may still compile at
+				// the frame.
 				Atomics.store(this.slots, Slot.WebglCompiling, this.backend.compilingCount);
-				Atomics.store(this.slots, Slot.WebglParallel, this.backend.parallelCompile ? 1 : 0);
 			}
 			return ready;
 		} catch (error) {
@@ -242,7 +282,7 @@ class WebGL2SceneRenderer implements Renderer {
 	/** True while a pipeline is building, and while the context is lost, which builds nothing. */
 	get building(): boolean {
 		try {
-			return this.backend.building;
+			return this.frames.building;
 		} catch (error) {
 			this.lostDuring(error);
 			return true;
@@ -252,6 +292,14 @@ class WebGL2SceneRenderer implements Renderer {
 	/** True while a pipeline that the frames wait for is building, and while the context is lost. */
 	get holding(): boolean {
 		return this.backend.holding || this.gl.isContextLost();
+	}
+
+	/**
+	 * Times idle work only where programs compile in the background. Where they compile in the
+	 * frame, nothing builds behind the frames, and a timing would measure the frame's own compiles.
+	 */
+	timeIdleWork(): Promise<number | undefined> {
+		return this.backend.parallelCompile ? timeFence(this.gl) : Promise.resolve(undefined);
 	}
 
 	/**

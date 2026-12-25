@@ -15,7 +15,8 @@
 //! or a picture in picture does.
 //!
 //! A view never draws an object whose material shows the target of a view that it does not read,
-//! its own included, since a pass cannot sample a texture that it draws into.
+//! its own included, since a pass cannot sample a texture that it draws into. A target that is ready
+//! before any view draws the scene needs no such read ([`views_before_scene`]).
 //!
 //! Each frame builder culls every view on its own. On WebGPU a view has its own culling dispatch,
 //! compacted instances, indirect draws and bundle. On WebGL2 the job workers list each view's
@@ -402,6 +403,35 @@ impl Fullscreen {
     pub fn reads_scene(&self) -> bool {
         self.source != PassSource::None || self.depth
     }
+}
+
+/// The views whose targets are ready before any view draws the scene, as a mask of their places:
+/// the compute passes, and the full-screen passes, that read nothing the scene's views draw,
+/// neither directly nor through another pass. Every pass that draws the scene may sample them.
+pub fn views_before_scene(views: &[View]) -> u32 {
+    let mut late = views.iter().enumerate().fold(0, |mask, (index, view)| {
+        let early = view.is_removed()
+            || view.compute_pass().is_some_and(|pass| !pass.after_scene)
+            || view
+                .fullscreen_pass()
+                .is_some_and(|pass| !pass.reads_scene());
+        mask | (u32::from(!early) << index)
+    });
+    // A pass that reads a late pass is late too, however long the chain between them.
+    loop {
+        let grown = views.iter().enumerate().fold(late, |mask, (index, view)| {
+            let follows = !view.is_removed() && view.target().reads & late != 0;
+            mask | (u32::from(follows) << index)
+        });
+        if grown == late {
+            break;
+        }
+        late = grown;
+    }
+    views.iter().enumerate().fold(0, |mask, (index, view)| {
+        let ready = !view.is_removed() && late & (1 << index) == 0;
+        mask | (u32::from(ready) << index)
+    })
 }
 
 /// The image of the camera's view that a full-screen pass reads as its input.
@@ -918,14 +948,14 @@ mod tests {
         assert_eq!(plain.layers(), DEFAULT_LAYERS);
     }
 
-    #[test]
-    fn a_compute_pass_covers_its_target_or_dispatches_the_counts_it_gives() {
-        let mut pass = Compute {
+    /// A compute pass without textures or history, whose workgroups are 8 by 4.
+    fn compute(after_scene: bool) -> Compute {
+        Compute {
             template: 0,
             workgroup: [8, 4, 1],
             dispatch: None,
             format: 0,
-            after_scene: false,
+            after_scene,
             values: [0.0; EFFECT_FLOATS],
             maps: EffectMaps::NONE,
             buffers: None,
@@ -933,7 +963,29 @@ mod tests {
             layers: 1,
             steps: 1,
             reset: 0,
+        }
+    }
+
+    #[test]
+    fn a_compute_pass_is_ready_before_the_scene_unless_it_reads_the_scene_or_follows_one_that_does()
+    {
+        let reads = |reads| ViewTarget {
+            reads,
+            ..ViewTarget::default()
         };
+        let views = [
+            View::default(),
+            View::compute(compute(false), reads(0)),
+            View::compute(compute(true), reads(0)),
+            View::compute(compute(false), reads(1 << 1)),
+            View::compute(compute(false), reads(1 << 2)),
+        ];
+        assert_eq!(views_before_scene(&views), 1 << 1 | 1 << 3);
+    }
+
+    #[test]
+    fn a_compute_pass_covers_its_target_or_dispatches_the_counts_it_gives() {
+        let mut pass = compute(false);
         // The counts round up, so the last workgroup of a row or column writes past the target's
         // edge, which the shader tests against its own size.
         assert_eq!(pass.workgroups((64, 48)), [8, 12, 1]);

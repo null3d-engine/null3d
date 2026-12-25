@@ -58,13 +58,14 @@ A scene pass's texture on a material.
 | `name` | The pass's name in `render.dumpGraph()` and errors. | `writes` |
 | `layers` | The layers of the objects that the pass draws, as a 32-bit mask. | The camera's layers |
 | `every` | The pass draws in one frame of every `every`, from the first, and the texture keeps its last image between. | 1: every frame |
-| `reads` | The textures of other passes that the objects of this pass may show, by their `writes` names. | None |
+| `reads` | The textures of other scene passes that the objects of this pass may show, by their `writes` names. | None |
 | `clearColor` | The color that the texture clears to before the pass draws. Its linear components run from 0 to 65504. With it, the pass draws no background. | The scene's background, drawn |
 | `clearAlpha` | The alpha that the texture clears to with `clearColor`, from 0 to 1. | 1 |
 
 - A pass runs only while something shows its texture: a texture from `textures.fromPass`, or another running pass that names it in `reads`. A pass that nothing shows costs nothing, not even its texture's memory.
 - Each pass texture has the scene's anti-aliasing: with MSAA the pass draws with the same samples, then resolves.
-- A pass never draws an object whose material shows the texture of a pass that it does not read, or its own texture. So a mirror does not show itself, and a minimap's screen does not appear in the minimap. To show a mirror in a mirror, add a second pass for it.
+- A pass never draws an object whose material shows its own texture. So a mirror does not show itself, and a minimap's screen does not appear in the minimap. It also leaves out an object that shows the texture of another scene pass that it does not name in `reads`. To show a mirror in a mirror, add a second pass for it.
+- A texture that is ready before the scene draws needs no name in `reads`. A compute or full-screen pass makes such a texture when neither it nor a pass that it reads draws or reads the scene. So plants that sway with the [wind add-on](wind.md) show in every mirror, scene pass and reflection probe. Grass that a compute pass places, on WebGPU and in compatibility mode, shows in none of them, as [instances from a feature](feature-instances.md#limits) draw in the camera's view and the shadow views alone.
 - A pass with a `scale` fills its whole texture at any render scale, so a material samples it from 0 to 1 across. Its texture follows the render size: when the engine lowers the render scale to keep up, the texture shrinks with it, and the pass costs less too.
 - Passes of every kind share the scene's 32 views with the views of `scene.createView` and with reflection probes. A scene with a probe gives its captures 6 views. The camera takes one view, so at most 31 passes draw at once, and fewer beside other views or a probe. A 32nd pass throws E1220, and a pass with no free view throws [E1501](../errors/E1501.md).
 
@@ -156,7 +157,7 @@ export default defineSketch(({ scene, materials, geometry, textures, render }) =
 | `every` | The pass draws in one frame of every `every`, from the first, and the texture keeps its last image between. | 1: every frame |
 | `name` | The pass's name in `render.dumpGraph()` and errors. | `writes` |
 | `layers` | The layers of the objects that the pass draws, as a 32-bit mask. | The camera's layers, which it follows |
-| `reads` | The textures of other passes that the objects of this pass may show, as for a scene pass. | None |
+| `reads` | The textures of other scene passes that the objects of this pass may show, as for a scene pass. | None |
 | `clearColor` | The color that the texture clears to, behind the scene's background, as for a scene pass. | The scene's background color |
 | `clearAlpha` | The alpha that the texture clears to with `clearColor`, from 0 to 1. | 1 |
 
@@ -186,6 +187,8 @@ Devices that draw 8-bit color apply the tone curve twice to a reflection, as to 
 ### Cost of a reflection
 
 A reflection draws the scene a second time. Its cost follows its pixels and the part of the scene that it sees. At half the render size each way it shades a quarter of the pixels. Each quality preset gives it a share of the render size. Low takes a quarter, Medium and High take half, and Ultra takes the whole size. When the engine lowers the render scale to keep up, the reflection's texture shrinks with it, so the reflection costs less too.
+
+On High and Ultra, a sky with volumetric clouds marches them again in each reflection that sees the sky. The march's cost follows the reflection's pixels, so a smaller `scale` cuts it.
 
 Take S1, the swarm benchmark, with water under 100,000 boxes. On a MacBook Pro on WebGPU, the reflection added about 0.6 ms of GPU time per frame at half size, and 0.7 ms at full size. On WebGL2 it added 0.2 to 0.4 ms.
 
@@ -365,6 +368,13 @@ struct ComputeBlock {
 - The block holds the render size in `size.xy` and the canvas size in `size.zw`. It holds the sketch time in `clock.x` and the seconds since the frame before in `clock.y`. `inverseProjection` is the inverse of the camera's projection, `u0` to `u7` are the eight vectors of `values`, and `drawn.xy` is the texture's size in texels. It is the same block that a full-screen pass gives its WGSL.
 - The storage texture is read as an array of one layer, as every pass texture is sampled. Write layer 0.
 - Group 1 binds the `textures` option in the order that the array gives it. A texture array sits at each binding from 0, then each one's sampler after every texture, then the displacement map's array and sampler. A texture that the option leaves out samples as white.
+- Read each texture from the layer that the engine gives you, not from layer 0. Textures of one size share a texture array, so yours can lie in any layer of it. The block's last numbers hold the layers, from the end: `u7.w` for the first texture and `u7.z` for the second, down to `u6.z` for the sixth. Leave those numbers out of `values`. For a texture of several layers, add your own layer to the number. It is -1 while the texture is not on the GPU, so let the pass write nothing then:
+
+  ```wgsl
+  let layer = i32(block.u7.w);
+  if (layer < 0) { return; }
+  let texel = textureLoad(source, vec2i(id.xy), layer, 0);
+  ```
 
 ### Reading the texture in the same frame
 

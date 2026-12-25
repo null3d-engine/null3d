@@ -1,6 +1,6 @@
 // URL switches that let one device exercise every engine path: ?gpu=, ?threads=off, ?render=main,
 // ?sketch-thread=main, ?latency=, ?uploads=copy, ?multidraw=off, ?depth=, ?compile=wait, ?shaders=fresh,
-// ?check=fresh, ?wake=message, ?hdr=off, ?scene-format=, ?half=, ?compression= and
+// ?check=fresh, ?wake=message, ?hdr=off, ?scene-format=, ?half=, ?compression=, ?leave-out= and
 // ?load-frames=on or off. Twelve more
 // set what the benchmarks vary: ?fps= for a fixed frame rate, ?jobs= for the job worker count,
 // ?memory= for the shared memory's maximum, ?queue= for the frames that may wait on the GPU,
@@ -20,8 +20,7 @@
 // thread frees while the list may still point at it. ?hold starts hold mode for image tests, ?preset= fixes the quality preset,
 // ?aa= fixes the anti-aliasing mode, ?min-ratio= sets the fewest device pixels per CSS pixel,
 // ?tier=lowest starts in the lowest quality tier, ?target-fps= sets the frame rate that the
-// engine defends, ?preset-check= says whether the preset check measures during play or before it,
-// ?bench publishes the running engine
+// engine defends, ?bench publishes the running engine
 // for benchmark tools, ?gl-timing times each WebGL call for benchmark pages, ?stats shows the
 // stats overlay, and ?view picks a debug view, one of the engine's own or one that an add-on's
 // feature registers. ?lightmaps=off, ?lightmap-direction=off and ?metal-env=off or on start the
@@ -36,14 +35,15 @@ import {
 	METAL_ENVIRONMENT_MODES,
 } from '../debug/view-names';
 import { EngineError } from '../errors/engine-error';
-import { PRESET_CHECK_TIMINGS, type PresetCheckTiming, type TargetFps } from '../quality/check';
 import {
 	QUALITY_PRESETS,
 	QUALITY_SETTINGS,
 	type QualityPreset,
 	type QualitySettings,
 } from '../quality/presets';
+import type { TargetFps } from '../quality/target';
 import { DEV } from '../shared/dev';
+import { LEFT_OUT_PARTS, type LeftOutPart } from '../shared/left-out';
 
 export type GpuSwitch = 'auto' | 'webgpu' | 'compat' | 'webgl2';
 /**
@@ -160,6 +160,12 @@ export interface Switches {
 	 */
 	compression: readonly CompressionFamily[] | undefined;
 	/**
+	 * The lighting that ?leave-out= leaves out of the materials' shaders in place of
+	 * `createEngine`'s `leaveOut`: a list such as ?leave-out=local_lights,probes. Undefined
+	 * without the switch.
+	 */
+	leaveOut: readonly LeftOutPart[] | undefined;
+	/**
 	 * False when ?compile=wait makes the WebGL2 path compile its programs one at a time between
 	 * frames, the drawn ones first, as it does in a browser without `KHR_parallel_shader_compile`.
 	 */
@@ -171,8 +177,8 @@ export interface Switches {
 	 */
 	freshShaders: boolean;
 	/**
-	 * True when ?check=fresh makes the engine measure its preset again, as on a first visit, instead
-	 * of taking the preset check's stored result from an earlier start.
+	 * True when ?check=fresh makes the engine calibrate its preset again, as on a first visit, instead
+	 * of taking the stored result of an earlier start's calibration.
 	 */
 	freshCheck: boolean;
 	/**
@@ -303,13 +309,6 @@ export interface Switches {
 	 * the page's `targetFps` option, or undefined without the switch or with another value.
 	 */
 	targetFps: TargetFps | undefined;
-	/**
-	 * When the preset check measures, from ?preset-check=: `during-play`, `before-play` or
-	 * `first-run`, which wins over the page's `presetCheck` option, or undefined without the switch
-	 * or with another
-	 * value.
-	 */
-	presetCheck: PresetCheckTiming | undefined;
 	/**
 	 * The most job workers that ?jobs= lets the engine start, or undefined for the count from the
 	 * device's cores. The engine starts them as the work grows, and no more than the device has
@@ -653,6 +652,10 @@ function readSwitches(params: SwitchValues): Switches {
 			.get('compression')
 			?.split(',')
 			.flatMap((name) => oneOf(name, COMPRESSION_FAMILIES) ?? []),
+		leaveOut: params
+			.get('leave-out')
+			?.split(',')
+			.flatMap((name) => oneOf(name, LEFT_OUT_PARTS) ?? []),
 		parallelCompile: params.get('compile') !== 'wait',
 		freshShaders: params.get('shaders') === 'fresh',
 		freshCheck: params.get('check') === 'fresh',
@@ -680,7 +683,6 @@ function readSwitches(params: SwitchValues): Switches {
 		derivedCache: params.get('derived-cache') !== 'off',
 		fps: positive(params.get('fps')),
 		targetFps: params.get('target-fps') === 'display' ? 'display' : whole(params.get('target-fps')),
-		presetCheck: oneOf(params.get('preset-check'), PRESET_CHECK_TIMINGS),
 		jobs: whole(params.get('jobs'), MAX_JOB_WORKERS),
 		queue: params.get('queue') === 'off' ? Number.POSITIVE_INFINITY : whole(params.get('queue')),
 		memoryMiB: within(whole(params.get('memory')), MEMORY_MIB.min, MEMORY_MIB.max),

@@ -34,6 +34,55 @@ How the data was produced: `bun tools/build-wasm.ts` built each shape in the bra
 
 Main's figures come from the GPU check's prepared build of bbc067294. Each shape passed the same Rust tests and clippy. Small changes move the figure by about 350 bytes in either direction.
 
+## Growth with the lighting work
+
+The lighting, cloud and motion work for the Creek and Island scenes takes the core files over 503 KB. `bun tools/build-wasm.ts --sizes-only` gives the figures below, on a Mac with an M5 Max, in KB after Brotli.
+
+| Core | Main at 91b4d792f | The shared branch at 21d178445 | At 9fbc10ae3 | At 9fbc10ae3, with the savings below |
+| --- | --- | --- | --- | --- |
+| Several threads, WebGPU | 501.3 | 517.6 | 521.0 | 518.5 |
+| One thread, WebGPU | 500.8 | 516.6 | 520.5 | 517.8 |
+| Several threads, WebGL2 | 496.8 | 512.5 | 514.3 | 512.1 |
+| One thread, WebGL2 | 495.9 | 511.7 | 513.1 | 510.6 |
+
+Two later changes are measured each on its own, in KB after Brotli. Steps of a few hundred bytes are noise from the layout of the file.
+
+| Core | Room for textures in frames of their own, 26cc09971 to 7fa81a607 | Objects that keep drawing while new shaders load, 5b8b210da to 53f372e02 |
+| --- | --- | --- |
+| Several threads, WebGPU | 4.0 | 0.9 to 1.2 |
+| One thread, WebGPU | 3.7 | 0.9 to 1.2 |
+| Several threads, WebGL2 | 3.3 | 3.0 to 4.2 |
+| One thread, WebGL2 | 2.9 | 3.0 to 4.2 |
+
+The next table shows which parts grew, in KB before compression. It compares another pair of commits than the first table: main at 810af0d1d and the shared branch at eb7f866c9. The sizes are those of the functions in a build that keeps their names. The parts listed are the largest, so they do not add up to the whole file: 4.5 KB of the WebGPU growth and 6.9 KB of the WebGL2 growth are in small parts that the table leaves out.
+
+| Part | WebGPU | WebGL2 |
+| --- | --- | --- |
+| The function that records a frame's draws, with every pass built into it | 29.2 | 30.7 |
+| Rust's own library, mostly the sort and the exact square root | 5.9 | 4.1 |
+| The physical sky | 3.5 | 3.5 |
+| The clouds' shadows | 2.9 | 2.9 |
+| The frame graph | 1.8 | 1.8 |
+| The frame's own work | 1.6 | 2.3 |
+| The light under clouds | 0.8 | 0.8 |
+| Temporal anti-aliasing | 0.6 | 0.6 |
+| The motion pass | 0.5 | 0.5 |
+| The whole file | 51.3 | 54.1 |
+
+Two savings are in the code. The sort's times come from a release build on the same Mac, for one sort:
+
+- The motion blur sorts the areas of a frame's views with a short insertion sort. A frame has at most 31 areas, one for each extra view. A sort of 3 mixed areas takes 18 to 19 ns, against 18 to 21 ns with the library's sort. 31 areas in reverse order take 1,004 ns, against 61 ns. So a frame with many extra views and motion blur spends up to about a microsecond more, and other frames spend the same time.
+- Three distances use a plain square root. Two of them have sides of at most 1, so their squares cannot overflow. The third turns infinite where it would overflow, and the code already reads that as too far.
+
+Two larger savings were weighed and not taken:
+
+| Way | What it saves | What it costs |
+| --- | --- | --- |
+| Split the function that records the draws, so each pass is a function of its own | Under 1 KB for the passes that are easy to move. More needs a new design of the function | More calls in a function that runs in every frame, which may cost CPU time in every scene |
+| Load the code of rare passes when a scene first asks for them | Up to the size of those passes: the clouds' shadows, the light under clouds and the physical sky take about 7 KB before compression | The first frame that asks waits for a download, and the core becomes more than one file |
+
+One shared function for the draw lists' growth was tried. The compiler made the same bytes, so it saves nothing.
+
 ## Look
 
 No look changes. This is a download-size gate, and the same bytes draw the same picture.

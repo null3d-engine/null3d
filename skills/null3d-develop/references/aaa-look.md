@@ -57,7 +57,7 @@ Each table gives when to use a technique and its setting. The engine docs page `
 | Shadows of the clouds on land and water | Wide land and sea under broken clouds | `scene.setCloudShadows({ distance: 4000 })`. Do not also dim the sun by hand (`api/environment#shadows-of-the-clouds`) |
 | Moon and stars | Night | `moonPosition`, `moonIntensity` and `stars` in the atmosphere |
 | One hour for sun, sky, fog and exposure | A day that passes | `timeOfDay(hours)` (`api/environment#time-of-day`) |
-| Haze and height fog | Every outdoor scene, for distance and scale | `scene.setFog` (`api/environment#fog`) |
+| Haze and height fog | Every outdoor scene, for distance and scale. Leave the fog's `background` at 0 under a physical sky, or the blue turns gray | `scene.setFog` (`api/environment#fog`) |
 | Volumetric light | Sun between trees, windows, lamps and mist | `volumetric` in the fog (`api/environment#volumetric-fog`) |
 | A layer of your own in the sky, such as an aurora | Northern nights | `scene.setSkyLayer`. Copy `examples/addons/aurora` for an aurora |
 
@@ -66,6 +66,8 @@ Each table gives when to use a technique and its setting. The engine docs page `
 | Technique | When to use it | Setting |
 | --- | --- | --- |
 | Full material maps | Every surface near the camera | `map`, `normalMap`, `metalnessRoughnessMap` (roughness in green, metalness in blue) and `aoMap` (`api/materials#texture-maps`) |
+| Dry plaster, clay and stone | Walls, unglazed tiles, bare rock and dry earth | `roughness` near 0.9 or above, so the surface looks chalky (`api/materials#rough-surfaces`) |
+| Dark cracks in sunlit stone | Stone, brick, bark, roof tiles and moss with joints or cracks | `aoMapDirectIntensity: 1` with an `aoMap`, or `s.occlusionDirect = 1.0` in your own WGSL. No shadow map can hold cracks this small. Keep the map near white on open faces: one that is dark all over loses sunlight everywhere (`api/materials#cracks-in-direct-light`) |
 | Anisotropic filtering | Ground, walls and roofs that the camera sees at a slant | `anisotropy: 8` when you load a texture or a model (`api/textures#options`) |
 | Relief | Paving, bark and stone close to the camera | `displacementMap` with `parallax: true` (`api/materials#relief`) |
 | Roughness kept in the distance | Every model with a normal map | `bunx @null3d/cli assets optimize` (`guides/assets-pipeline#the-roughness-bake`) |
@@ -110,6 +112,7 @@ Each table gives when to use a technique and its setting. The engine docs page `
 | Mirror images of what is in view | Wet stone, polished floors and water | `post.set({ ssr: {} })` (`api/post#screen-space-reflections`) |
 | True mirrors | Still pools and mirrors | A pass of kind `'reflection'` (`api/render#reflection-passes`) |
 | Particles with soft edges and flipbooks | Spray, smoke, dust, sparks and falling leaves | `createParticles`, with `softness` and `flipbook` (`api/particles`) |
+| Leaves that settle | Ground under trees, gardens, streams and yards | `createLeaves` (`api/particles#leaves-that-settle`) |
 | See-through surfaces with no sort | Smoke, glass and leaves that cross each other | `alphaMode: 'blend'` with `blending: 'weighted'` (`api/materials#weighted-blending`) |
 | Gaussian splats | Places and objects captured from photographs | `api/splats` |
 
@@ -121,7 +124,7 @@ Each table gives when to use a technique and its setting. The engine docs page `
 | Grade and white balance | Every scene: one mild grade for each time of day | `grading`, or `lut` with a table (`api/post#color-grading`) |
 | Night sight: dim things lose color and lean to blue, and lamps keep theirs | Moonlit scenes | Make a table with `assets.lutFromData` that takes red and color from dim display colors and leaves those above about 45%, and the dim orange of lamplight, as they are. Raise `lutIntensity` from 0 as the sun goes from 4 to 14 degrees under the horizon, and set `lut: false` by day (`api/assets#tables-from-numbers`) |
 | Automatic exposure | Routes between sun and shade | `autoExposure` with narrow `minEv` and `maxEv` (`api/post#automatic-exposure`) |
-| Local exposure | A bright sky over a shaded street. Set `shadows: 1` where black must stay black | `localExposure` (`api/post#local-exposure`) |
+| Local exposure | A bright sky over a shaded street. Set `shadows: 1` where black must stay black, and raise `highlights` toward 1 where sunlit white turns gray | `localExposure` (`api/post#local-exposure`) |
 | Bloom | Sun glints, lamps and fire. A white wall must not glow | `bloom` (`api/post#bloom`) |
 | Smooth edges | Every scene | No call. The preset picks MSAA or FXAA (`concepts/quality-presets#anti-aliasing`) |
 | Temporal anti-aliasing | Leaves and highlights that shimmer, where it looks better than MSAA in motion | `taa: true` (`api/post#temporal-anti-aliasing`) |
@@ -132,7 +135,7 @@ Each table gives when to use a technique and its setting. The engine docs page `
 | Outlines | An object that the player points at or picks | `outline` (`api/post#outlines`) |
 | A lens for each view | Every scene with composed views | `camera.setFocalLength(mm)` (`api/cameras#focal-length`) |
 | Film grain and an anamorphic streak | Moody scenes | Copy `guides/lens-kit` |
-| A camera that a person seems to hold | Slow tours and scenic shots | Move the point that the camera looks at by a few slow sine waves, under a quarter of a degree in all, and less with a lens longer than 50 mm. Keep the camera's place, so it never enters a wall, and keep the horizon level |
+| A camera that a person seems to hold | Slow tours and scenic shots | Move the point that the camera looks at by a few slow sine waves, under a tenth of a degree in all, and less with a lens longer than 50 mm. Leaves and thin lines flicker more, so compare it with the plain route. Keep the camera's place, so it never enters a wall, and keep the horizon level |
 
 The art of the scene decides two more effects of the lens. Color fringes at the edges suit damage and speed, and `guides/lens-kit` draws them. Dirt on the lens suits a camera that is part of the story, and it needs a custom effect (`api/post#custom-effects`).
 
@@ -166,4 +169,6 @@ These techniques are missing. Some have a substitute.
 - Shade shows detail and color. Each object meets the ground with a contact shadow and a believable join.
 - Stone, wood, metal and water differ by how they reflect light. No repeat shows.
 - Nobody notices the lens effects. Leaves, water and shiny edges stay calm when the camera moves.
+- At noon, sunlit white measures about 200 to 225 of 255, and the 99th percentile lies above 200. If not, raise `exposure` first, then `localExposure.highlights` toward 1. At its default of 0.85, it takes 11 to 13 levels from sunlit white.
+- The sky overhead stays blue. Under a physical sky, fog with `background` above 0 grays it. Keep 0, or use `heightFalloff` with it.
 - Check `preset: 'low'` too: the subject, the light and the mood are the same.

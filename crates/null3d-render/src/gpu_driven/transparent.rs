@@ -311,7 +311,7 @@ impl Transparent {
     /// run of sorted rows that share a bucket, with one instanced draw per part of the bucket's
     /// mesh for each of the bucket's passes, from its slice of the view's sorted instances. A skinned object's bucket draws its
     /// regions of skinned vertices, or with the vertex shaders that skin, binds the joint texture.
-    /// It leaves out the objects whose maps show a target that the view does not read. `rows`
+    /// It leaves out the objects whose maps show a target that is not ready for the view. `rows`
     /// picks the buckets that draw, and their pipelines: those of the transparent pass, or of one of
     /// the camera's layers. The draws bind group `frame` at 0, the view's frame group, or the
     /// decal pass's own. Each draw binds group `scene` for a bucket whose material reads the
@@ -342,7 +342,7 @@ impl Transparent {
         let (mut vertices, mut indices) = (None, None);
         let mut groups = DrawGroups::default();
         let storage = settings.meshes();
-        // A view leaves out the objects whose maps show a target that it does not read.
+        // A view leaves out the objects whose maps show a target that is not ready for it.
         let hidden_targets = settings.hidden_targets(view);
         let textures = settings.textures();
         for draw in draws {

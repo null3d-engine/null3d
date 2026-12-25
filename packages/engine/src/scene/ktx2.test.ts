@@ -11,7 +11,8 @@ import {
 	CAPABILITY_TEXTURE_ETC2,
 } from '../generated/core';
 import { serveTasks, type TaskAnswer, type TaskRequest, type TaskSource } from '../workers/tasks';
-import { ktx2Target, loadKtx2 } from './ktx2';
+import { warmModelLoaders } from './assets';
+import { downloadTranscoder, ktx2Target, loadKtx2, warmTranscoder } from './ktx2';
 import {
 	type Ktx2Header,
 	type Ktx2Target,
@@ -523,5 +524,33 @@ describe('the transcoder', () => {
 			join(VENDOR, 'basis_transcoder.wasm'),
 		);
 		expect(Object.fromEntries(written)).toEqual(OFFICIAL_OUTPUT);
+	});
+});
+
+describe("the transcoder's early start", () => {
+	test('downloads the WebAssembly at the warm-up, and compiles it later from that download', async () => {
+		const asked: string[] = [];
+		const { fetch } = globalThis;
+		globalThis.fetch = (async (input: string | URL | Request) => {
+			asked.push(String(input));
+			return new Response(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0]), {
+				headers: { 'Content-Type': 'application/wasm' },
+			});
+		}) as unknown as typeof globalThis.fetch;
+		try {
+			// The model loaders' warm-up starts the transcoder's download, and nothing compiles yet.
+			warmModelLoaders();
+			for (let k = 0; k < 50 && asked.length === 0; k++)
+				await new Promise((resolve) => setTimeout(resolve, 10));
+			expect(asked.length).toBe(1);
+			expect(asked[0]).toMatch(/basis_transcoder[^/]*\.wasm$/);
+			downloadTranscoder();
+			// The compile takes that download, so the file downloads once.
+			warmTranscoder();
+			await new Promise((resolve) => setTimeout(resolve, 20));
+			expect(asked.length).toBe(1);
+		} finally {
+			globalThis.fetch = fetch;
+		}
 	});
 });

@@ -283,6 +283,19 @@ describe('the tuft mesh', () => {
 		expect(dead).toBeLessThan(grown.length / 4);
 	});
 
+	test('a lawn stays green, and its mesh says so to the shader', () => {
+		const straw = (lawn: boolean) => {
+			const mesh = tuftMesh(101, 400, 3, undefined, lawn);
+			const [turned, mown] = [0, 1].map((at) =>
+				bladesOf(mesh).map(({ tip }) => mesh.uvs1[tip * 2 + at] ?? Number.NaN),
+			) as [number[], number[]];
+			expect(new Set(mown)).toEqual(new Set([lawn ? 1 : 0]));
+			return turned.reduce((sum, value) => sum + value, 0) / turned.length;
+		};
+		expect(straw(false)).toBeGreaterThan(0.15);
+		expect(straw(true)).toBeLessThan(0.05);
+	});
+
 	test('each tuft holds one thin seed stem, marked in blue, taller than its blades', () => {
 		for (const seed of [101, 102, 103]) {
 			const mesh = tuftMesh(seed, 11, 3);
@@ -706,6 +719,121 @@ describe('the grass batches', () => {
 		);
 		grass.fit('low');
 		expect(uniformCalls.at(-1)?.[16]).toBe(35);
+	});
+});
+
+describe('the memory of grass that goes', () => {
+	/** A sketch context that counts what it holds, and refuses what the engine refuses to free. */
+	function counted(tier: 'webgl2' | 'webgpu') {
+		const live = new Set<object>();
+		const keep = <T extends object>(part: T, users: () => boolean = () => false) => {
+			const kept = {
+				...part,
+				destroy() {
+					if (!live.has(kept)) throw new Error('a part was freed twice');
+					if (users()) throw new Error('a part was freed while the scene uses it');
+					live.delete(kept);
+				},
+			};
+			live.add(kept);
+			return kept;
+		};
+		const usedBy = new Map<object, object[]>();
+		const inUse = (part: () => object) => () =>
+			[...usedBy].some(([user, parts]) => live.has(user) && parts.includes(part()));
+		const part = <T extends object>(values: T) => {
+			const kept: T & { destroy(): void } = keep(
+				values,
+				inUse(() => kept),
+			);
+			return kept;
+		};
+		const shader = () => part({ setUniform() {} });
+		const ctx = {
+			engine: { capabilities: { tier }, viewport: { width: 960, height: 540 } },
+			quality: { preset: 'high' },
+			materials: { shader },
+			geometry: { fromArrays: () => part({}) },
+			textures: { fromData: () => part({ update() {} }) },
+			scene: {
+				createInstances: (mesh: object, count: number, { material }: { material: object }) => {
+					const batch = part({
+						positions: new Float32Array(count * 3),
+						rotations: new Float32Array(count * 4),
+						scales: new Float32Array(count * 3),
+						setActiveCount() {},
+						markDirty() {},
+					});
+					usedBy.set(batch, [mesh, material]);
+					return batch;
+				},
+				addComputeInstances: async () => {
+					const [counts, instances] = [{}, {}];
+					const draw = part({
+						counts,
+						instances,
+						materialIndex: 1,
+						material: { setUniform() {} },
+						object: { setCastShadows() {}, setReceiveShadows() {} },
+					});
+					buffers.set(counts, draw);
+					buffers.set(instances, draw);
+					return draw;
+				},
+			},
+			render: {
+				addPass: ({ buffers: read, textures }: { buffers: object[]; textures: object[] }) => {
+					const pass = part({});
+					usedBy.set(pass, [...textures, ...read.map((buffer) => buffers.get(buffer) ?? buffer)]);
+					return pass;
+				},
+				removePass: (pass: { destroy(): void }) => pass.destroy(),
+				setPassUniforms() {},
+			},
+		};
+		/** The draw that each buffer belongs to. */
+		const buffers = new Map<object, object>();
+		return { ctx: ctx as unknown as SketchContext, live };
+	}
+
+	const still = [0, 0, 0, 0];
+	const wind = {
+		texture: { layer: 0 },
+		size: 64,
+		air: { base: still, gust: still, swirl: still, sent: still, surge: still },
+	} as unknown as WindField;
+
+	for (const tier of ['webgl2', 'webgpu'] as const)
+		test(`on ${tier}, grass that is made and removed again leaves nothing behind`, async () => {
+			const { ctx, live } = counted(tier);
+			for (let round = 0; round < 3; round++) {
+				const grass = await createGrass(ctx, { ...field, shapes: 2, wind });
+				expect(live.size).toBeGreaterThan(4);
+				grass.destroy();
+				expect(live.size).toBe(0);
+			}
+		});
+
+	test('a call on grass that was destroyed names the grass', async () => {
+		const { ctx } = counted('webgpu');
+		const grass = await createGrass(ctx, { ...field, wind });
+		grass.destroy();
+		const calls = {
+			fit: () => grass.fit('low'),
+			setSwayDistance: () => grass.setSwayDistance(10),
+			setWindLayer: () => grass.setWindLayer(wind),
+			destroy: () => grass.destroy(),
+		};
+		for (const [name, call] of Object.entries(calls))
+			expect(call).toThrow(`E1101: grass.${name}() was called on grass that was destroyed.`);
+	});
+
+	test('the textures of still air stay for the other grass that no wind moves', async () => {
+		const { ctx, live } = counted('webgl2');
+		const [first, second] = [await createGrass(ctx, field), await createGrass(ctx, field)];
+		first.destroy();
+		second.destroy();
+		expect(live.size).toBe(2);
 	});
 });
 

@@ -610,6 +610,25 @@ function pbrMaterial(base: V3, metalness: number, roughness: number, kernel: num
 		metalness,
 	};
 }
+/** The angle that the facets of the roughest surface tilt from its normal, in radians. */
+const FACET_TILT = Math.atan(Math.SQRT1_2);
+/** `null3d::lighting::rough_diffuse`. */
+export function roughDiffuse(
+	roughness: number,
+	nDotL: number,
+	nDotV: number,
+	lDotV: number,
+): number {
+	const tilt = FACET_TILT * roughness ** 2;
+	const aligned = lDotV - nDotL * nDotV;
+	const toward = aligned > 0 ? aligned / Math.max(nDotL, nDotV, 1e-3) : aligned;
+	const lost = (cosine: number) => cosine * (1.41 - 0.41 * cosine);
+	const kept = 0.5 - 2 / (3 * Math.PI);
+	const between = kept ** 2 / (kept - (2 / 3 - 28 / (15 * Math.PI)));
+	return (1 + tilt * (toward + between * lost(nDotL) * lost(nDotV))) / (1 + kept * tilt);
+}
+/** `null3d::lighting::crack_light`. */
+const crackLight = (openness: number) => 0.3 + 0.7 * smooth(0.3, 0.75, openness);
 /** The material that the test shader's cases build from the first two texels. */
 const materialOf = (i: Inputs) => {
 	const [r, g, b, metalness] = i.f(0);
@@ -1188,7 +1207,7 @@ export const FUNCTIONS: readonly LibraryFunction[] = [
 				[...m.base, m.grazing],
 				[...m.diffuse, m.roughness],
 				[...m.specular, m.metalness],
-				m.blended,
+				[...m.blended, 1],
 			);
 		},
 	},
@@ -1205,7 +1224,7 @@ export const FUNCTIONS: readonly LibraryFunction[] = [
 				.setF(3, [0, 0, -1])
 				.setF(4, [0, 0, 1])
 				.setF(5, [1, 1, 1])
-				.setF(6, [1.2, 1.2, 1.2]),
+				.setF(6, [1.2, 1.2, 1.2, 1]),
 			...materialCase((random, i) => {
 				const normal = unit(random);
 				const facing = (v: V3) => (dot(v, normal) < 0 ? scale(v, -1) : v);
@@ -1213,7 +1232,7 @@ export const FUNCTIONS: readonly LibraryFunction[] = [
 					.setF(3, facing(unit(random)))
 					.setF(4, facing(unit(random)))
 					.setF(5, values(random, 3, 0, 3))
-					.setF(6, values(random, 3, 1, 1.5));
+					.setF(6, [...values(random, 3, 1, 1.5), between(random, 0, 1)]);
 			})(random),
 		],
 		expected: (i) => {
@@ -1221,14 +1240,21 @@ export const FUNCTIONS: readonly LibraryFunction[] = [
 			const [normal, toView, toLight, light, compensation] = [2, 3, 4, 5, 6].map((k) =>
 				xyz(i.f(k)),
 			);
-			const irradiance = scale(light!, saturate(dot(normal!, toLight!)));
+			const cosine = saturate(dot(normal!, toLight!));
+			const irradiance = scale(light!, cosine * i.f(6)[3]);
 			const brdf = brdfGgx(toLight!, toView!, normal!, m.blended, m.grazing, m.roughness);
 			const vDotH = saturate(dot(toView!, halfVector(toLight!, toView!)));
 			const fresnel = fSchlick(m.specular, m.grazing, vDotH);
+			const shape = roughDiffuse(
+				m.roughness,
+				cosine,
+				saturate(dot(normal!, toView!)),
+				dot(toLight!, toView!),
+			);
 			return floats(
 				mul(
 					mul(irradiance, scale(m.diffuse, INV_PI)),
-					map3(fresnel, (f) => 1 - f),
+					map3(fresnel, (f) => shape * (1 - f)),
 				),
 				mul(mul(irradiance, brdf), compensation!),
 			);
@@ -1672,7 +1698,7 @@ export const FUNCTIONS: readonly LibraryFunction[] = [
 				[...m.base, intensity + (1 - intensity) * m.metalness],
 				[...m.diffuse, m.roughness],
 				[...specular, m.metalness],
-				mix3(specular, m.base, m.metalness),
+				[...mix3(specular, m.base, m.metalness), 1],
 			);
 		},
 	},
@@ -2604,6 +2630,31 @@ export const FUNCTIONS: readonly LibraryFunction[] = [
 		name: 'relief::relief_foot',
 		cases: samples((r) => new Inputs().setF(0, [r(), r()])),
 		expected: (i) => scalar(Math.max(i.f(0)[0], i.f(0)[1])),
+	},
+	{
+		name: 'lighting::crack_light',
+		// From a closed crack, through the depths where the sun's disc comes into view, to a plain surface.
+		cases: () =>
+			[0, 0.2, 0.3, 0.35, 0.45, 0.5, 0.6, 0.7, 0.75, 0.9, 1].map((openness) =>
+				new Inputs().setF(0, [openness]),
+			),
+		expected: (i) => scalar(crackLight(i.f(0)[0])),
+	},
+	{
+		name: 'lighting::rough_diffuse',
+		// The light and the view as angles from the normal, and the turn between them about it.
+		cases: (random) =>
+			Array.from({ length: SAMPLES }, () => {
+				const [light, view] = [between(random, 0, 1.55), between(random, 0, 1.55)];
+				const [nDotL, nDotV] = [Math.cos(light), Math.cos(view)];
+				const turn = Math.cos(between(random, 0, Math.PI));
+				const lDotV = nDotL * nDotV + Math.sin(light) * Math.sin(view) * turn;
+				return new Inputs().setF(0, [between(random, 0.045, 1), nDotL, nDotV, lDotV]);
+			}),
+		expected: (i) => {
+			const [roughness, nDotL, nDotV, lDotV] = i.f(0);
+			return scalar(roughDiffuse(roughness, nDotL, nDotV, lDotV));
+		},
 	},
 ];
 

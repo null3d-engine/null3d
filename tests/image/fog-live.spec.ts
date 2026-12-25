@@ -95,7 +95,7 @@ test(
 				console.log(`skipped ${gpu}: it draws no volumetric fog`);
 				continue;
 			}
-			// Compatibility mode moves to HDR color for the fog, and keeps it when the preset check
+			// Compatibility mode moves to HDR color for the fog, and keeps it when the calibration
 			// lowers the preset, so a frame with no fog is a fault, not a reason to skip.
 			expect.soft(fogged, `${gpu} draws the volumetric fog`).toBeGreaterThan(NO_FOG_SHARE);
 			expect

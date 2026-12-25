@@ -27,6 +27,7 @@ import type { DepthMode } from '../../page/switches';
 import { DEV } from '../../shared/dev';
 import { ImageTable } from '../../shared/images';
 import type { MemoryViews, ViewHolder } from '../../shared/memory-views';
+import { AheadWaits } from '../ahead-waits';
 import { newBuildTimes, newBuildVersions } from '../build-times';
 import { type DeviceShaderSet, NEW_WGSL_REFUSED } from '../device-shaders';
 import { EarlyBuilds, type ListedPipelines, listsSoftSun, PipelineListing } from '../early-builds';
@@ -41,6 +42,7 @@ import { floatOfBits } from '../float-bits';
 import { GpuMemory, textureBytes } from '../memory';
 import { pipelineName } from '../pipeline-name';
 import type { ReadSink } from '../readback';
+import { STUCK_BUILD_MS } from '../running-builds';
 import { ShaderLoadError } from '../shader-load-error';
 import { readsSun, SOFT_REFUSED, SunJoin } from '../sun-join';
 import {
@@ -592,6 +594,10 @@ export class WebGL2Backend implements ViewHolder {
 	 * that a prepared frame draws with go first, which the frames wait for.
 	 */
 	private readonly queue: ProgramQueue;
+	/** The programs of the pipelines built ahead that still build, gathered by `waitsFor`. */
+	private readonly aheadPrograms = new Set<Program>();
+	/** When a program of `compiling` last compiled, or when they began to compile after none did. */
+	private compileProgressAt = 0;
 	/** When the last program from the queue finished its compile, from `performance.now()`. */
 	private queuedAt = -Infinity;
 	/**
@@ -636,6 +642,8 @@ export class WebGL2Backend implements ViewHolder {
 	private readonly drawnLater = new Set<string>();
 	/** The builds of joined effects' shaders, which never stop the engine when they fail. */
 	readonly joins: JoinedBuilds;
+	/** The pipelines that can never be built, by id, until the frame replay reports them. */
+	readonly lostBuilds: number[] = [];
 	/** The soft edges of the sun's shadow, which the shaders of lit programs take when a light asks. */
 	private readonly sunJoin: SunJoin;
 	/** True once a frame has drawn: a new program then waits for no code of the soft edges. */
@@ -658,6 +666,16 @@ export class WebGL2Backend implements ViewHolder {
 	 * draws draw nothing.
 	 */
 	private readonly parked = new Map<number, Uint32Array>();
+	/** The preloaded builds that compile once the first frame is on the screen, by their template. */
+	private readonly forPlay: [template: number, permutation: number][] = [];
+	/**
+	 * The pipelines created in the background that may still wait for their shader or compile, by
+	 * id, each with true where a list that builds another preset ahead created it. `waitsFor` drops
+	 * each once it is settled. Joined shaders' pipelines, which no frame waits for, stay out.
+	 */
+	private readonly pending = new Map<number, boolean>();
+	/** True while `prepare` takes the creates of a list that builds another preset ahead. */
+	private creatingAhead = false;
 	/**
 	 * While true, a pipeline that a list asks for in the background waits instead of starting to
 	 * build. The renderer sets it from the first drawn frame until the GPU has finished that frame.
@@ -665,6 +683,21 @@ export class WebGL2Backend implements ViewHolder {
 	 * otherwise build a later frame's before it shows the first one.
 	 */
 	holdBuilds = false;
+	/**
+	 * While true, once a build ahead stalled a frame, a program that a list building ahead asks for
+	 * waits instead of starting to compile, and so does one that such a list asked for before. It
+	 * compiles once a list that does not build ahead draws with it, as at a switch to its preset.
+	 */
+	holdAhead = false;
+	/**
+	 * The pipelines that the last list building ahead under `holdAhead` creates or draws with that
+	 * are not built: what the switch to its preset builds, whichever list first asked for each.
+	 */
+	aheadUnbuilt = 0;
+	/** The pipelines that `prepare` found not built in a list building ahead, reused between lists. */
+	private readonly unbuilt = new Set<number>();
+	/** The pipelines that lists building ahead asked for, which still build. */
+	private readonly aheadWaits = new AheadWaits((id) => this.waits(id));
 	/** In development builds, how long each shader's programs took to build. */
 	private readonly buildTimes = newBuildTimes();
 	private readonly buildVersions = newBuildVersions(true);
@@ -951,16 +984,31 @@ export class WebGL2Backend implements ViewHolder {
 	 * other command, and returns where the rest of the list starts. Programs compile without
 	 * blocking where the context has `KHR_parallel_shader_compile`. Until one has compiled,
 	 * `building` is true and the draws that use it draw nothing. Without the extension, a program's
-	 * first draw waits for its compile.
+	 * first draw waits for its compile. `ahead` marks a list that builds another preset's pipelines
+	 * ahead, whose compiles keep no held frame waiting unless it draws with them (`waitsFor`).
 	 */
-	prepare(words: Uint32Array, start: number, end: number): number {
+	prepare(words: Uint32Array, start: number, end: number, ahead = false, preset = -1): number {
 		this.replayWord = -1;
+		this.creatingAhead = ahead;
 		let i = start;
-		while (i < end && ((words[i] as number) & 0xff) === G.OP_CREATE_RENDER_PIPELINE) {
-			this.listing.add(G.OP_CREATE_RENDER_PIPELINE, words, i + 1);
-			this.createPipeline(words, i + 1, true);
-			i += (words[i] as number) >>> 8;
+		try {
+			while (i < end && ((words[i] as number) & 0xff) === G.OP_CREATE_RENDER_PIPELINE) {
+				this.listing.add(G.OP_CREATE_RENDER_PIPELINE, words, i + 1);
+				this.createPipeline(words, i + 1, true);
+				i += (words[i] as number) >>> 8;
+			}
+		} finally {
+			this.creatingAhead = false;
 		}
+		if (!ahead && this.holdAhead && this.parked.size > 0) this.releaseAhead(words, i, end);
+		if (ahead) {
+			this.countUnbuilt(words, start, end);
+			if (this.holdAhead) this.aheadUnbuilt = this.unbuilt.size;
+			else if (preset >= 0) this.aheadWaits.note(this.unbuilt, preset);
+		}
+		// A list building ahead draws nothing, and no frame of the scene waits for what it builds, so
+		// its programs take no early start and no place at the front of the queue.
+		if (ahead) return i;
 		this.compileAhead(words, i, end, this.waitForPrograms || !this.parallel);
 		if (
 			!this.queue.background &&
@@ -969,6 +1017,44 @@ export class WebGL2Backend implements ViewHolder {
 		)
 			this.wantDrawn(words, i, end);
 		return i;
+	}
+
+	aheadWaiting(): number {
+		// A pipeline that a list destroyed meanwhile waits for nothing.
+		return this.aheadWaits.waiting();
+	}
+
+	/** Gathers in `unbuilt` the pipelines that the list creates or draws with that are not built. */
+	private countUnbuilt(words: Uint32Array, start: number, end: number): void {
+		const unbuilt = this.unbuilt;
+		unbuilt.clear();
+		for (let i = start; i < end; ) {
+			const header = words[i] as number;
+			if (header >>> 8 === 0) break;
+			const op = header & 0xff;
+			const id = words[i + 1] as number;
+			if (
+				(op === G.OP_CREATE_RENDER_PIPELINE || op === G.OP_SET_PIPELINE) &&
+				(this.pipelines[id] === undefined || this.waits(id))
+			)
+				unbuilt.add(id);
+			i += header >>> 8;
+		}
+	}
+
+	/**
+	 * Lets each program held as built ahead that the list in `words[start, end)` draws with
+	 * compile as the scene's own.
+	 */
+	private releaseAhead(words: Uint32Array, start: number, end: number): void {
+		for (let i = start; i < end; ) {
+			const header = words[i] as number;
+			if (header >>> 8 === 0) return;
+			const id = words[i + 1] as number;
+			if ((header & 0xff) === G.OP_SET_PIPELINE && this.pending.get(id) === true)
+				this.pending.set(id, false);
+			i += header >>> 8;
+		}
 	}
 
 	/**
@@ -1087,6 +1173,7 @@ export class WebGL2Backend implements ViewHolder {
 		if (!this.holdBuilds && this.sunJoin.arrived()) this.swapHardEdged();
 		if (this.swapsPending > 0) this.finishSwaps();
 		if (this.parked.size > 0 && !this.holdBuilds) this.unpark();
+		if (this.forPlay.length > 0 && this.firstDrawn && !this.holdBuilds) this.compileForPlay();
 		if (this.awaited.size > 0) this.checkAwaited();
 		this.queue.look();
 		if (this.steps && this.held()) this.compileQueued(true);
@@ -1097,6 +1184,7 @@ export class WebGL2Backend implements ViewHolder {
 				if (program.joined) this.joinCompiled(program);
 				compiling[k] = compiling[compiling.length - 1] as Program;
 				compiling.pop();
+				this.compileProgressAt = performance.now();
 			}
 		}
 		return this.holding || this.queue.waitingCount > 0 || this.swapsPending > 0;
@@ -1104,16 +1192,17 @@ export class WebGL2Backend implements ViewHolder {
 
 	/**
 	 * True while a build that a prepared frame draws with runs, as `building` last found it: the
-	 * frames wait for these, and not for the queued programs that no frame has drawn with yet.
-	 * Without background compiles, a program that takes the place of another holds only the frames
-	 * up to the first one that draws after the start or in a hold, and only when the newest frame
-	 * drew with the other. Later the old program draws until the new one has linked.
+	 * frames wait for these, and not for the queued programs that no frame has drawn with yet, nor
+	 * for the pipelines held as built ahead after a stall. Without background compiles, a program
+	 * that takes the place of another holds only the frames up to the first one that draws after the
+	 * start or in a hold, and only when the newest frame drew with the other. Later the old program
+	 * draws until the new one has linked.
 	 */
 	get holding(): boolean {
 		return (
 			this.compiling.length > 0 ||
 			this.queue.wantedCount > 0 ||
-			this.parked.size > 0 ||
+			this.parked.size > this.heldAhead() ||
 			this.awaited.size > 0 ||
 			(this.swapsPending > 0 &&
 				(this.queue.background || (this.swapsWaitedFor && this.swapsDrawn())))
@@ -1154,6 +1243,54 @@ export class WebGL2Backend implements ViewHolder {
 		);
 	}
 
+	/** The programs held as built ahead after a stall, which compile only once a list sets them. */
+	private heldAhead(): number {
+		if (!this.holdAhead) return 0;
+		let held = 0;
+		for (const id of this.parked.keys()) if (this.pending.get(id) === true) held++;
+		return held;
+	}
+
+	/**
+	 * True while a build that the scene of the list in `words[start, end)` needs runs: any build that
+	 * `building` counts, apart from those of the pipelines that a list created to build a preset
+	 * ahead, unless the list draws with one. A program that failed to link counts as compiled. Read
+	 * it after `building`.
+	 */
+	waitsFor(words: Uint32Array, start: number, end: number): boolean {
+		if (this.awaited.size > 0 || this.swapsPending > 0) return true;
+		const ahead = this.aheadPrograms;
+		ahead.clear();
+		let aheadParked = 0;
+		for (const [id, isAhead] of this.pending) {
+			if (!this.waits(id)) {
+				this.pending.delete(id);
+				continue;
+			}
+			if (!isAhead) return true;
+			if (this.parked.has(id)) aheadParked++;
+			else ahead.add(this.pipelines[id]?.program as Program);
+		}
+		if (this.parked.size > aheadParked) return true;
+		const scenes = (program: Program) => !ahead.has(program);
+		if (this.compiling.some(scenes) || this.queue.some(scenes)) return true;
+		for (let i = start; i < end; ) {
+			const header = words[i] as number;
+			const length = header >>> 8;
+			if (length === 0) return false;
+			if ((header & 0xff) === G.OP_SET_PIPELINE && this.waits(words[i + 1] as number)) return true;
+			i += length;
+		}
+		return false;
+	}
+
+	/** True while the pipeline `id` waits for its shader or for its program's compile. */
+	private waits(id: number): boolean {
+		if (this.parked.has(id)) return true;
+		const program = this.pipelines[id]?.program;
+		return program !== undefined && !this.compiled(program);
+	}
+
 	/** In development builds, the shaders whose programs took longest, with their times. */
 	slowestBuilds(): string[] | undefined {
 		return this.buildTimes?.slowest((template) =>
@@ -1168,13 +1305,24 @@ export class WebGL2Backend implements ViewHolder {
 		);
 	}
 
+	/**
+	 * The programs that compile now, queued ones included, from the start of each compile to its
+	 * end or failure: none that waits for its shader file or a hold. None once none has compiled
+	 * for a stuck build's time (`STUCK_BUILD_MS`). Read it after `building`.
+	 */
+	get buildsCompiling(): number {
+		const stuck = performance.now() - this.compileProgressAt >= STUCK_BUILD_MS;
+		return (stuck ? 0 : this.compiling.length) + this.swapping.size;
+	}
+
 	/** The programs that compile now, parked ones included, as `building` last found them. */
 	get pendingBuilds(): number {
 		return (
 			this.compiling.length +
 			this.queue.wantedCount +
 			this.queue.waitingCount +
-			this.parked.size +
+			this.parked.size -
+			this.heldAhead() +
 			this.awaited.size +
 			this.swapsPending
 		);
@@ -1481,17 +1629,14 @@ export class WebGL2Backend implements ViewHolder {
 	}
 
 	/**
-	 * Starts to compile the programs of the builds of `module`, a module that the page or the sketch
-	 * preloaded, whose builds need `features`, so that the features' first objects draw at once.
-	 * They compile in the background where the browser can. No frame waits for a program until a
-	 * pipeline takes it.
+	 * Takes `module`, a module that the page or the sketch preloaded, whose builds need `features`.
 	 *
-	 * A shader of the scene's objects stays uncompiled, whether it shades the objects, casts their
-	 * shadows or marks them. It has a build for each mix of a material's features, spread over the
-	 * files of features and of their mixes, a scene draws with a few of them, and the first frame
-	 * would wait for all of them. The frame that first draws one starts it, or `scene.warmUp()` before
-	 * that, as for any material. Sprites' builds compile ahead, so the first sprites draw at once, and
-	 * so does the build of particles with a map, which begin to draw once their map is live.
+	 * A program compiles once a pipeline asks for it, as a file holds a build for each mix of the
+	 * features and the scene draws with a few of them: the first frame would wait for all of them.
+	 * That holds for the shaders of the full-screen passes too, as the frame plan names the builds
+	 * that its passes draw with. A material's come with `scene.warmUp()`. Only the templates that
+	 * say so compile ahead of their pipelines (`GlslTemplate.early`), so the first of their objects
+	 * that a sketch adds during play draw at once.
 	 */
 	precompile(features: readonly string[], module: FirstUseShaders): void {
 		if (features.some((feature) => WARM_UP_FEATURES.has(feature))) return;
@@ -1501,11 +1646,24 @@ export class WebGL2Backend implements ViewHolder {
 			if (!variants) continue;
 			const list = Object.values(builds as ShaderVariants);
 			this.templates.forEach((template, id) => {
-				if (template?.shader !== variants || (template.objects && !template.early)) return;
-				for (const build of list)
-					if (build.glsl?.[template.pipeline]) this.compileEarly(id, build.permutation);
+				if (template?.shader !== variants || !template.early) return;
+				for (const { glsl, permutation } of list) {
+					if (!glsl?.[template.pipeline]) continue;
+					if (template.early === 'start') this.compileEarly(id, permutation);
+					else this.forPlay.push([id, permutation]);
+				}
 			});
 		}
+	}
+
+	/**
+	 * Starts to compile the preloaded builds whose first objects may come during play. Without
+	 * background compiles each would hold a frame, so there they wait for their pipelines.
+	 */
+	private compileForPlay(): void {
+		if (this.queue.background)
+			for (const [template, permutation] of this.forPlay) this.compileEarly(template, permutation);
+		this.forPlay.length = 0;
 	}
 
 	/**
@@ -1590,7 +1748,7 @@ export class WebGL2Backend implements ViewHolder {
 				this.installPipeline(operands, 0, this.unavailableProgram(template, permutation, error));
 				continue;
 			}
-			if (!ready) continue;
+			if (!ready || (this.holdAhead && this.pending.get(id) === true)) continue;
 			this.parked.delete(id);
 			this.counts.pipelines--;
 			this.createPipeline(operands, 0, true);
@@ -1646,6 +1804,10 @@ export class WebGL2Backend implements ViewHolder {
 		const permutation = words[a + 2] as number;
 		const role = programRole(words, a);
 		if (DEV) this.buildVersions?.note(words, a);
+		if (background && !this.joins.joined(template)) {
+			const id = words[a] as number;
+			this.pending.set(id, this.creatingAhead || this.pending.get(id) === true);
+		}
 		try {
 			const ready = this.templateReady(template, permutation, role);
 			const held =
@@ -1653,7 +1815,9 @@ export class WebGL2Backend implements ViewHolder {
 				holds &&
 				this.holdBuilds &&
 				(this.queue.background || this.templates[template]?.objects === true);
-			if (!ready || held) {
+			// Once a build ahead stalled a frame, a pipeline that a list building ahead asks for waits.
+			const heldAhead = ready && background && this.creatingAhead && this.holdAhead;
+			if (!ready || held || heldAhead) {
 				// The command's header, before its operands, gives its length in words.
 				this.parked.set(
 					words[a] as number,
@@ -1693,6 +1857,8 @@ export class WebGL2Backend implements ViewHolder {
 			vertices: this.templates[template]?.vertices,
 		};
 		this.counts.pipelines++;
+		if (program.objects?.refused && !this.joins.joined(template))
+			this.lostBuilds.push(words[a] as number);
 	}
 
 	/**
@@ -2123,6 +2289,9 @@ export class WebGL2Backend implements ViewHolder {
 		} catch (error) {
 			if (!linkRefused(this.gl, error)) throw error;
 			objects.refused = true;
+			this.pipelines.forEach((pipeline, id) => {
+				if (pipeline?.program === program) this.lostBuilds.push(id);
+			});
 			this.refused?.(pipelineName(objects.template, objects.permutation), error.message);
 			return false;
 		}
@@ -2148,6 +2317,7 @@ export class WebGL2Backend implements ViewHolder {
 	 */
 	private destroyPipeline(id: number): void {
 		this.parked.delete(id);
+		this.pending.delete(id);
 		const program = this.pipelines[id]?.program;
 		this.pipelines[id] = undefined;
 		if (!program || this.pipelines.some((p) => p?.program === program)) return;
@@ -2234,7 +2404,10 @@ export class WebGL2Backend implements ViewHolder {
 			if (waits) {
 				// In steps, no frame waits for the program until a prepared frame draws with it.
 				program.background = true;
-				if (this.queue.background) this.compiling.push(program);
+				if (this.queue.background) {
+					if (this.compiling.length === 0) this.compileProgressAt = performance.now();
+					this.compiling.push(program);
+				}
 				this.queue.add(program);
 				if (this.drawnLater.delete(key)) this.queue.want(program);
 			} else if (joined && this.replayed) {
@@ -2248,6 +2421,7 @@ export class WebGL2Backend implements ViewHolder {
 			program.early = undefined;
 			if (background && this.queue.background) {
 				program.background = true;
+				if (this.compiling.length === 0) this.compileProgressAt = performance.now();
 				this.compiling.push(program);
 				this.queue.hurry(program);
 			}

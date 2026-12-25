@@ -178,7 +178,9 @@
 //                       their own size in timed plans
 // In Safari, a page that fails with a refused memory, a lost GPU or context, or room for shared
 // memory that did not come back runs once more in a new runner page after the run, and fails only
-// if it fails again there. Each such rerun prints as RERUN and goes into the run's results.
+// if it fails again there. In any browser, so does a page whose worker files or sketch module did
+// not arrive. Each such rerun prints as RERUN and goes into the run's results, and the failed page
+// keeps its own result.
 // Before a run on a phone or tablet, the runner prints a checklist of the device settings that
 // results depend on. After a fixed plan, it prints each browser's entry for the record of tested
 // devices, from what the runner page found about its browser, device and GPU: the run's file and
@@ -252,6 +254,7 @@ import { clearCandidates } from './lib/images.ts';
 import { buildsForLoads, makeLoadBuild, prepareLoads } from './lib/load-server.ts';
 import { objectGrowthSummary } from './lib/object-growth.ts';
 import { occlusionS6Summary } from './lib/occlusion-s6.ts';
+import { pageTime } from './lib/page-times.ts';
 import {
 	animationSummary,
 	benchSummary,
@@ -308,8 +311,8 @@ import {
 	SHARD_FORMAT,
 	type Shard,
 	setTurns,
-	shardItems,
 	slug,
+	splitItems,
 	turnBatches,
 	unloadedModule,
 	waitForRunners,
@@ -1476,13 +1479,6 @@ function wholeHeatText(samples: readonly HeatSample[]): string | undefined {
 	return heat ? heatText(heat) : undefined;
 }
 
-/**
- * A fixed plan's items with the command line's settings: the items that --only names, or only its
- * shard's items, the number of rounds over. With --switches, each item's page gets them after its
- * own. Undefined for the phone-scale search. Items whose pages end their tab run on a network device
- * only with --attended: a phone over USB gets a new runner page from the runner tool, but a
- * tablet's runner page that Safari did not reload stays closed.
- */
 /** The choices of `--prebuilt`. */
 const PREBUILT_CHOICES = ['only', 'none'] as const;
 
@@ -1497,7 +1493,68 @@ export function loadsPrebuilt(item: { path: string }): boolean {
 	return buildsForLoads([item.path]).length > 0 || CITY_PAGE.test(item.path);
 }
 
+/**
+ * A fixed plan's items with the command line's settings: the items that --only names, or only its
+ * shard's items, the number of rounds over. With --switches, each item's page gets them after its
+ * own. Undefined for the phone-scale search. Items whose pages end their tab run on a network device
+ * only with --attended: a phone over USB gets a new runner page from the runner tool, but a
+ * tablet's runner page that Safari did not reload stays closed.
+ */
 export function planItems(options: Options): PlanItem<Check>[] | undefined {
+	const { plan, shard, rounds = 1 } = options;
+	if (!shard) {
+		const picked = pickedItems(options);
+		return picked && repeatItems(picked.items, rounds);
+	}
+	const shards = planShards(options, shard.count);
+	if (!shards) return undefined;
+	const part = shards[shard.index - 1];
+	if (!part)
+		throw new Error(
+			`shard ${shard.index} of ${shard.count} has no items: the ${plan} plan has too few items for ${shard.count} shards`,
+		);
+	return part;
+}
+
+/**
+ * The items of each of `count` shards of a run, from one split of the plan, or undefined for a plan
+ * that lists no items. A shard that no item is left for is undefined.
+ */
+export function planShards(
+	options: Omit<Options, 'shard'>,
+	count: number,
+): (PlanItem<Check>[] | undefined)[] | undefined {
+	const picked = pickedItems(options);
+	if (!picked) return undefined;
+	const { all, items } = picked;
+	// Every shard loads the capabilities page first, so its runner page can skip the pages of the GPU
+	// paths that the device lacks.
+	const report = all.find((item) => item.check.kind === 'capabilities');
+	return splitItems(items, count, itemsTogether, (item) =>
+		expectedSeconds(item, options.apps[0]),
+	).map((part) => {
+		if (part.length === 0) return undefined;
+		const whole = report && !part.includes(report) ? [report, ...part] : part;
+		return repeatItems(whole, options.rounds ?? 1);
+	});
+}
+
+/** Names the pages of a shard that no run on CI timed, whose times in the split are a guess. */
+function reportUntimed(items: readonly PlanItem<Check>[], browser: string | undefined): void {
+	const guessed = items.flatMap(({ id }) => {
+		const time = browser === undefined ? undefined : pageTime(id, browser);
+		return time && !time.measured ? [`${id} (${Math.round(time.seconds)} s)`] : [];
+	});
+	if (guessed.length > 0)
+		console.log(
+			`No CI run timed ${guessed.length} pages of this shard, so each counts the middle time of its kind: ${guessed.join(', ')}`,
+		);
+}
+
+/** The whole plan that a run's options name, and the items of it that they pick. */
+function pickedItems(
+	options: Omit<Options, 'shard'>,
+): { all: PlanItem<Check>[]; items: PlanItem<Check>[] } | undefined {
 	const planned = PLANS[options.plan]?.({
 		count: options.count,
 		runs: options.runs,
@@ -1509,7 +1566,7 @@ export function planItems(options: Options): PlanItem<Check>[] | undefined {
 		shaders: options.shaders,
 	});
 	if (!planned) return undefined;
-	const { shard, only, rounds = 1, switches } = options;
+	const { only, switches } = options;
 	const all =
 		switches === undefined
 			? planned
@@ -1533,18 +1590,7 @@ export function planItems(options: Options): PlanItem<Check>[] | undefined {
 		throw new Error(
 			`the ${options.plan} plan crashes the tab on purpose, and after a crash soon after another, Safari on a tablet stops reloading the runner page; run it on --lan devices with --attended, while someone can reopen the page`,
 		);
-	if (!shard) return repeatItems(items, rounds);
-	const part = shardItems(items, shard, itemsTogether, (item) =>
-		expectedSeconds(item, options.apps[0]),
-	);
-	if (part.length === 0)
-		throw new Error(
-			`shard ${shard.index} of ${shard.count} has no items: the ${options.plan} plan has too few items for ${shard.count} shards`,
-		);
-	// Every shard loads the capabilities page first, so its runner page can skip the pages of the GPU
-	// paths that the device lacks.
-	const report = all.find((item) => item.check.kind === 'capabilities');
-	return repeatItems(report && !part.includes(report) ? [report, ...part] : part, rounds);
+	return { all, items };
 }
 
 /**
@@ -1861,7 +1907,7 @@ async function rerunInNewTabs(
 		const runner = runners.find((r) => r.name === name);
 		if (!runner) continue;
 		console.log(
-			`\nRERUN ${name}: ${pages.length} pages failed in a way that a new runner page can clear: memory that WebKit kept, in Safari or in any browser on iOS, or a worker whose files did not load. Each runs once more in a new runner page, and fails only if it fails again: ${pages.map(({ item }) => item.id).join(', ')}`,
+			`\nRERUN ${name}: ${pages.length} pages failed in a way that a new runner page can clear: memory that WebKit kept, in Safari or in any browser on iOS, or a worker or sketch module whose files did not load. Each runs once more in a new runner page, and fails only if it fails again: ${pages.map(({ item }) => item.id).join(', ')}`,
 		);
 		const items = pages.map(({ item }) => ({ ...item, ownTab: true as const }));
 		const again = await runPlan(options, items, [runner], launches, local, cloud, true);
@@ -2062,6 +2108,7 @@ async function main(): Promise<void> {
 	}
 
 	const items = planItems(options);
+	if (options.shard && items) reportUntimed(items, options.apps[0]);
 	// A plan that loads production builds makes them first, and each dev server serves them per load.
 	// The scale search makes its items as it goes, each a page of three.js's renderers.
 	const paths = (items ?? SCALE_RENDERERS.map(([page]) => scaleItem(page, 1))).map(

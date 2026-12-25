@@ -142,6 +142,7 @@ pub mod sorted;
 pub mod ssr;
 pub mod still;
 pub mod subsurface;
+mod switches;
 pub mod taa;
 pub mod textures;
 pub mod tone_mask;

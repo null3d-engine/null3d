@@ -1,0 +1,239 @@
+import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
+import {
+	createMetricsBuffer,
+	MetricsReader,
+	type RingRecords,
+	Role,
+	SAMPLED_EVERY,
+	sampleGpuTimes,
+} from '../../shared/metrics';
+import { GpuTimer } from './gpu-timer';
+
+const scope = globalThis as Record<string, unknown>;
+const GLOBALS = {
+	GPUBufferUsage: { MAP_READ: 1, MAP_WRITE: 2, COPY_SRC: 4, COPY_DST: 8, QUERY_RESOLVE: 512 },
+	GPUMapMode: { READ: 1, WRITE: 2 },
+};
+beforeAll(() => Object.assign(scope, GLOBALS));
+afterAll(() => {
+	for (const name of Object.keys(GLOBALS)) delete scope[name];
+});
+
+/** The wall time between two frames of the fake device, in ms. */
+const FRAME_MS = 1000 / 30;
+
+/** Where the fake GPU's clock stands at frame 0, in nanoseconds: past one 32-bit word. */
+const GPU_CLOCK_BASE_NS = 5e9;
+
+/** Timestamp writes as the timer hands them to a pass. */
+type Writes = GPURenderPassTimestampWrites | undefined;
+
+/** What a frame draws: the GPU time of each of its passes in turn, and the passes the GPU skips. */
+interface FrameWork {
+	passes: number[];
+	skipped?: number[];
+}
+
+/**
+ * A device with timestamp queries, whose clock counts frames, and whose query set keeps each value
+ * until a pass writes it again. A submitted frame ends `doneLag` frames later, and the copy of its
+ * timestamps ends `copyLag` frames after that, behind the frames submitted in between. A frame's
+ * passes run one after the other from the start of its frame on the GPU's clock. A pass that the
+ * GPU skips takes no time and writes no timestamps, as a driver can skip a pass that holds no work.
+ */
+function fakeDevice(doneLag: number, copyLag: number) {
+	const clock = { frame: 0 };
+	/** Work that ends at a frame of the clock. */
+	const waits: { at: number; done: () => void }[] = [];
+	const after = (frames: number) =>
+		new Promise<undefined>((resolve) => {
+			waits.push({ at: clock.frame + frames, done: () => resolve(undefined) });
+		});
+	let queries = new Float64Array(0);
+	const resolved = new Float64Array(4096);
+	const write = (index: number | undefined, ns: number) => {
+		if (index !== undefined) queries[index] = ns;
+	};
+	/** Runs a submitted frame on the GPU: its start mark, then its passes. */
+	const run = (mark: Writes, passes: Writes[], work: FrameWork) => {
+		let ns = GPU_CLOCK_BASE_NS + clock.frame * FRAME_MS * 1e6;
+		write(mark?.beginningOfPassWriteIndex, ns);
+		write(mark?.endOfPassWriteIndex, ns);
+		passes.forEach((writes, pass) => {
+			if (work.skipped?.includes(pass)) return;
+			const begin = ns;
+			ns += (work.passes[pass] ?? 0) * 1e6;
+			write(writes?.beginningOfPassWriteIndex, begin);
+			write(writes?.endOfPassWriteIndex, ns);
+		});
+	};
+	const buffer = () => {
+		const values = new Float64Array(64);
+		return {
+			values,
+			mapAsync: () => after(copyLag),
+			getMappedRange: (_offset: number, length: number) => {
+				const words = new Uint32Array(length / 4);
+				for (let q = 0; 2 * q < words.length; q++) {
+					const ns = values[q] as number;
+					words[2 * q] = ns % 2 ** 32;
+					words[2 * q + 1] = Math.floor(ns / 2 ** 32);
+				}
+				return words.buffer;
+			},
+			unmap: () => {},
+			destroy: () => {},
+		};
+	};
+	let mark: Writes;
+	const pass = { setPipeline: () => {}, dispatchWorkgroups: () => {}, end: () => {} };
+	const device = {
+		features: new Set(['timestamp-query']),
+		createQuerySet: ({ count }: { count: number }) => {
+			queries = new Float64Array(count);
+			return { destroy: () => {} };
+		},
+		createBuffer: buffer,
+		createShaderModule: () => ({}),
+		createComputePipeline: () => ({}),
+		createCommandEncoder: () => ({
+			beginComputePass: (descriptor: GPUComputePassDescriptor) => {
+				mark = descriptor.timestampWrites && { ...descriptor.timestampWrites };
+				return pass;
+			},
+			resolveQuerySet: (_set: unknown, first: number, count: number, _to: unknown, at: number) =>
+				resolved.set(queries.subarray(first, first + count), at / 8),
+			copyBufferToBuffer: (
+				_from: unknown,
+				at: number,
+				to: { values: Float64Array },
+				_toAt: number,
+				bytes: number,
+			) => to.values.set(resolved.subarray(at / 8, (at + bytes) / 8)),
+			finish: () => ({}),
+		}),
+		queue: { submit: () => {}, onSubmittedWorkDone: () => after(doneLag) },
+	};
+	/** Ends the work that is due by the clock's frame, and lets the timer's reads run. */
+	const settle = async () => {
+		for (let round = 0; round < 3; round++) {
+			const due = waits.filter((wait) => wait.at <= clock.frame);
+			waits.splice(0, waits.length, ...waits.filter((wait) => wait.at > clock.frame));
+			for (const wait of due) wait.done();
+			await Bun.sleep(0);
+		}
+	};
+	return { device: device as unknown as GPUDevice, clock, settle, run, mark: () => mark };
+}
+
+/**
+ * The frames of the round and their GPU times. The reader that collects the results keeps the
+ * timer on, at one frame in every SAMPLED_EVERY, while the last results come back, so the frames
+ * after the round stay out.
+ */
+function roundRecords({ frames, busy }: RingRecords, count: number) {
+	const kept = frames.flatMap((frame, k) => (frame < count ? [k] : []));
+	return { frames: kept.map((k) => frames[k] as number), busy: kept.map((k) => busy[k] as number) };
+}
+
+/**
+ * Draws `frames` frames with the timer while a reader asks for GPU times, every frame or sampled,
+ * then lets the last results come back, and gives the GPU records. `work` gives each frame's
+ * passes.
+ */
+async function timedFrames(
+	frames: number,
+	doneLag: number,
+	copyLag: number,
+	everyFrame: boolean,
+	work: (frame: number) => FrameWork,
+): Promise<{ frames: number[]; busy: number[] }> {
+	const buffer = createMetricsBuffer(false, 0);
+	const gpu = fakeDevice(doneLag, copyLag);
+	const { device, clock, settle } = gpu;
+	const now = () => clock.frame * FRAME_MS;
+	const timer = GpuTimer.create(device, buffer, undefined, now) as GpuTimer;
+	const reader = new MetricsReader(buffer);
+	reader.begin();
+	sampleGpuTimes(buffer, true, everyFrame);
+	const end = frames + doneLag + copyLag + 2;
+	for (let frame = 0; frame < end; frame++) {
+		if (frame === frames) sampleGpuTimes(buffer, false, everyFrame);
+		clock.frame = frame;
+		await settle();
+		timer.beginFrame(frame);
+		const frameWork = work(frame);
+		timer.markStart(device.createCommandEncoder());
+		const mark = gpu.mark();
+		const passes = frameWork.passes.map(() => timer.passWrites(true));
+		timer.endFrame();
+		if (passes[0])
+			gpu.run(
+				mark,
+				passes.map((writes) => writes && { ...writes }),
+				frameWork,
+			);
+		timer.afterSubmit();
+	}
+	reader.end();
+	timer.destroy();
+	return roundRecords(reader.records[Role.Gpu] as RingRecords, frames);
+}
+
+/** The numbers from 0 up to `count`, less `left`. */
+const upTo = (count: number, ...left: number[]) =>
+	Array.from({ length: count }, (_, k) => k).filter((k) => !left.includes(k));
+
+describe('the WebGPU GPU timer', () => {
+	/** Heavy and light frames in turn, as a scene whose cost alternates. */
+	const cost = (frame: number) => (frame % 2 === 0 ? 20 : 5);
+	const alternating = (frame: number): FrameWork => ({ passes: [cost(frame)] });
+
+	it('times every frame of a round that asks for every frame, heavy and light alike, while results come back frames later', async () => {
+		// A frame ends after the frames in flight, and its timestamps' copy then waits behind the
+		// frames submitted after it, so its slot stays busy for several frames.
+		for (const [doneLag, copyLag] of [
+			[1, 1],
+			[2, 2],
+			[3, 4],
+			[4, 6],
+		] as const) {
+			const { frames, busy } = await timedFrames(60, doneLag, copyLag, true, alternating);
+			expect(frames, `frames that end ${doneLag} and copy ${copyLag} frames later`).toEqual(
+				upTo(60),
+			);
+			const heavy = busy.filter((ms) => Math.abs(ms - 20) < 1e-6).length;
+			expect([heavy, busy.length - heavy]).toEqual([30, 30]);
+			expect(busy.reduce((sum, ms) => sum + ms, 0) / busy.length).toBeCloseTo(12.5, 6);
+		}
+	});
+
+	it('reads a timestamp that the GPU left from an earlier frame as untimed, and keeps the frame from its other passes', async () => {
+		// The GPU skips the first pass of the 40th frame, so that pass's timestamps hold those of
+		// the frame that last used its slot. The frame's time is its second pass alone.
+		const { frames, busy } = await timedFrames(60, 2, 2, true, (frame) => ({
+			passes: [4, cost(frame)],
+			skipped: frame === 40 ? [0] : [],
+		}));
+		expect(frames).toEqual(upTo(60));
+		expect(busy[40]).toBeCloseTo(cost(40), 6);
+		expect(Math.max(...busy)).toBeCloseTo(24, 6);
+	});
+
+	it('counts a frame whose GPU span is longer than the wall time it could take as untimed', async () => {
+		// The 30th frame's pass reads 10 frames of GPU time, though the news of its end came two
+		// frames after its commands ended.
+		const { frames, busy } = await timedFrames(60, 2, 2, true, (frame) => ({
+			passes: [frame === 30 ? 10 * FRAME_MS : cost(frame)],
+		}));
+		expect(frames).toEqual(upTo(60, 30));
+		expect(Math.max(...busy)).toBeCloseTo(20, 6);
+	});
+
+	it('times one drawn frame in every SAMPLED_EVERY while the page measures', async () => {
+		const { frames } = await timedFrames(60, 2, 2, false, alternating);
+		expect(frames).toEqual(
+			Array.from({ length: Math.ceil(60 / SAMPLED_EVERY) }, (_, k) => k * SAMPLED_EVERY),
+		);
+	});
+});

@@ -68,7 +68,7 @@ run('object-growth', async () => {
 		const sketch = new URL('./sketches/object-growth-sketch.ts', import.meta.url);
 		sketch.searchParams.set('mode', mode);
 		if (play !== null) sketch.searchParams.set('play-ms', play);
-		// A named preset skips the preset check, whose choice follows how fast the frames run.
+		// A named preset skips the calibration, whose choice follows how fast the frames run.
 		const engine = await createEngine({
 			canvas,
 			sketch,

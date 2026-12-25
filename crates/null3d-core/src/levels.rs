@@ -239,6 +239,9 @@ impl Card {
     }
 }
 
+/// The bit of a level's switch word that says that the level takes over at once.
+pub const AT_ONCE: u32 = 4;
+
 /// A bucket's level of detail: the level's switch measure, the bucket of the next coarser level,
 /// and the level's fade bucket, each [`NO_LINK`] for none, and how the mesh thins its cards.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -251,6 +254,10 @@ pub struct LevelLink {
     pub next: u32,
     /// The level's fade bucket.
     pub fade: u32,
+    /// True when the level takes over from the one before it at once, and not across a band. It
+    /// may have a fade bucket all the same, for the edges of a distance range or for the band of
+    /// the level after it.
+    pub at_once: bool,
     /// How the mesh thins its cards, [`Card::NONE`] for a mesh without.
     pub card: Card,
 }
@@ -262,8 +269,15 @@ impl LevelLink {
         switch: Switch::Error,
         next: NO_LINK,
         fade: NO_LINK,
+        at_once: false,
         card: Card::NONE,
     };
+
+    /// The word that tells the culling shader the measure of the switch value, with the bit
+    /// [`AT_ONCE`] for a level that takes over at once.
+    pub fn switch_word(&self) -> u32 {
+        self.switch as u32 | if self.at_once { AT_ONCE } else { 0 }
+    }
 
     /// True when the bucket has a coarser level after it.
     #[inline(always)]
@@ -976,6 +990,7 @@ impl LevelRule {
             && self.band > 0.0
             && new != NO_LINK
             && old != NO_LINK
+            && !link.at_once
             && link.switch != Switch::Cards
         {
             let switch = self.switch_distance(link, scale, radius, bias);
@@ -1638,6 +1653,27 @@ mod tests {
         assert_eq!(pick(&no_band, &links, 5.375), Picked::One(1));
         let (new, old) = fade_values(0.0);
         assert!(new > 0.0 && old == 0.0);
+    }
+
+    #[test]
+    fn a_level_that_takes_over_at_once_keeps_the_fade_of_the_draw_range() {
+        let rule = LevelRule::new(1000.0, 1.0, false, 1.0, FADE_BAND);
+        let mut links = links([0.0, 0.01, 0.04, 0.2], true);
+        links[1].at_once = true;
+        // Level 1 has a fade bucket and takes over whole. Level 2 still fades from it.
+        assert_eq!(pick(&rule, &links, 5.2), Picked::One(1));
+        assert!(matches!(
+            pick(&rule, &links, 20.5),
+            Picked::Fade { new: 6, old: 5, .. }
+        ));
+        // The edge of a draw range inside level 1 thins it out through that fade bucket.
+        let range = DrawRange::new(0.0, 10.0);
+        let at = |distance: f32| rule.pick(&links, 0, 1.0, 1.0, distance, 1.0, range);
+        assert_eq!(at(8.0), Picked::One(1));
+        assert!(matches!(at(9.9), Picked::FadeOut { old: 5, .. }));
+        // The culling shader reads the flag beside the measure.
+        assert_eq!(links[1].switch_word(), AT_ONCE | Switch::Error as u32);
+        assert_eq!(links[2].switch_word(), Switch::Error as u32);
     }
 
     fn links_without_fades() -> Vec<LevelLink> {

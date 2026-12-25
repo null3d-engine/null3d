@@ -207,10 +207,12 @@ use crate::shadows::{CascadeDepth, MAX_CASCADES, ShadowFrame};
 use crate::single_layer::{self, SingleIds, SingleLayer};
 use crate::ssr::{self, LastView, SsrIds, SsrPass, TraceFrame};
 use crate::subsurface::{self, SubsurfaceFrame, SubsurfaceIds, SubsurfacePass, SubsurfaceSources};
+use crate::switches::Builds;
 use crate::taa::{self, TaaFrame, TaaIds, TaaPass, TaaSources};
 use crate::transmission::{TransmissionCopy, TransmissionIds};
 use crate::view::{
     CanvasRect, Compute, Fullscreen, MAX_VIEWS, PassSource, View, ViewId, ViewNames,
+    views_before_scene,
 };
 use crate::view_copy::{ViewCopies, ViewCopyIds};
 use crate::weighted::{self, WeightedIds, WeightedLayer};
@@ -221,6 +223,8 @@ type MadeTexture = (PlannedTexture, (u32, u32), bool);
 
 /// The format of the scene's depth targets.
 pub(crate) const DEPTH_FORMAT: u32 = format::DEPTH32_FLOAT;
+/// The format of the bounce light's surface term, which the depth prepass writes.
+pub(crate) const MASK_FORMAT: u32 = format::R8_UNORM;
 
 /// The GPU object ids that a frame builder gives its graph: its textures take ids from
 /// `first_texture` on, and the final pass has its own.
@@ -944,6 +948,8 @@ pub(crate) struct FrameGraph {
     opaque: Vec<(u16, PassId)>,
     /// True when each view has a depth prepass.
     prepass: bool,
+    /// The builds that the objects draw with while a switch to other ones waits.
+    held: Option<Builds>,
     /// How a prepass that a screen step splits from the opaque pass starts the stand-in color it
     /// never draws. WebGPU keeps a clear, which is cheap there.
     prepass_color: PrepassColor,
@@ -1473,6 +1479,7 @@ impl FrameGraph {
             roles: Vec::new(),
             opaque: Vec::new(),
             prepass: false,
+            held: None,
             prepass_color: PrepassColor::default(),
             skinning: false,
             prepasses: Vec::new(),
@@ -1829,10 +1836,33 @@ impl FrameGraph {
         self.occlusion && self.gpu_culling
     }
 
-    /// True when each view has a depth prepass: from the builder's start, or while ambient
-    /// occlusion's steps run or screen-space reflections draw, as they read the prepass's depth.
+    /// True when each view has a depth prepass: while one is wanted, or while the objects still
+    /// draw with the builds of one.
     pub(crate) fn depth_prepass(&self) -> bool {
+        self.held
+            .map_or(self.wants_prepass(), |builds| builds.prepass)
+    }
+
+    /// True when the settings ask for a depth prepass: the prepass's own setting, or ambient
+    /// occlusion's steps or screen-space reflections, as they read the prepass's depth.
+    pub(crate) fn wants_prepass(&self) -> bool {
         self.prepass || self.screen_steps() || self.ssr.is_some()
+    }
+
+    /// True when the settings ask the depth prepass for the surface term that the bounce light's
+    /// gather reads.
+    pub(crate) fn wants_surface_mask(&self) -> bool {
+        self.bounce.is_some()
+    }
+
+    /// Keeps the prepass and its surface term as `builds` has them while the objects wait for the
+    /// pipelines of a switch, or follows the settings with `None`. The screen's steps draw only over
+    /// a prepass that holds what they read. The passes are declared again when it changes.
+    pub(crate) fn hold_builds(&mut self, builds: Option<Builds>) {
+        if builds != self.held {
+            self.held = builds;
+            self.declared = false;
+        }
     }
 
     /// True while ambient occlusion's steps run: while ambient occlusion, contact shadows or
@@ -1922,9 +1952,9 @@ impl FrameGraph {
     }
 
     /// True while screen-space reflections draw: the sketch turned them on, and their pipelines
-    /// are built. Until then the prepass runs, so its pipelines build too.
+    /// are built and the prepass that they read draws.
     pub(crate) fn ssr_draws(&self) -> bool {
-        self.ssr.is_some() && self.ssr_built
+        self.ssr.is_some() && self.ssr_built && self.depth_prepass()
     }
 
     /// Turns screen-space bounce light on with what its steps draw with, or off with `None`, for
@@ -1939,10 +1969,10 @@ impl FrameGraph {
     }
 
     /// True while screen-space bounce light draws: the quality settings asked for it, and its
-    /// pipelines, ambient occlusion's steps' and the color copy's are built. Until then the
-    /// prepass runs, so its pipelines build too.
+    /// pipelines, ambient occlusion's steps' and the color copy's are built, and the prepass writes
+    /// the surface term that it reads.
     pub(crate) fn bounce_draws(&self) -> bool {
-        self.bounce.is_some() && self.bounce_built
+        self.bounce.is_some() && self.bounce_built && self.draws_surface_mask()
     }
 
     /// Screen-space bounce light's steps, made when first asked for.
@@ -2008,10 +2038,10 @@ impl FrameGraph {
     }
 
     /// True while ambient occlusion's steps draw: the sketch turned ambient occlusion or the
-    /// sun's contact shadows on, and the pipelines of the steps that run are built. Until then the
-    /// prepass runs, so its pipelines build too, and the opaque pass reads neither.
+    /// sun's contact shadows on, the pipelines of the steps that run are built, and the prepass that
+    /// they read draws. Until then the opaque pass reads neither.
     pub(crate) fn screen_draws(&self) -> bool {
-        self.screen_steps() && self.ao_built
+        self.screen_steps() && self.ao_built && self.depth_prepass()
     }
 
     /// Sets the directional light's shadow passes for the next frames, or none. A new cascade count
@@ -2110,11 +2140,10 @@ impl FrameGraph {
     /// [`format::NONE`] while no prepass writes one. It draws wherever the bounce light draws, so
     /// the mask matches the depth copy that the gather reads.
     pub(crate) fn surface_mask(&self) -> u32 {
-        if self.bounce.is_some() {
-            format::R8_UNORM
-        } else {
-            format::NONE
-        }
+        let mask = self
+            .held
+            .map_or(self.wants_surface_mask(), |builds| builds.mask);
+        if mask { MASK_FORMAT } else { format::NONE }
     }
 
     /// True while the depth prepass writes the bounce light's surface term.
@@ -2596,9 +2625,9 @@ impl FrameGraph {
         self.inverse_projection = projection.map(|(_, inverse)| inverse);
     }
 
-    /// Takes the values of the custom effects and the full-screen passes of `effects` and `views`
-    /// for the frame's uploads, as the frame's texture work left their textures' layers. The passes
-    /// themselves stay as they were declared.
+    /// Takes the values of the custom effects of `effects`, and of the full-screen and the compute
+    /// passes of `views`, for the frame's uploads, as the frame's texture work left their textures'
+    /// layers. The passes themselves stay as they were declared.
     pub(crate) fn set_post_values(&mut self, effects: &[Effect], views: &[View]) {
         let count = self.effect_count;
         for (own, given) in self.effects[..count].iter_mut().zip(effects) {
@@ -2606,6 +2635,9 @@ impl FrameGraph {
         }
         for (own, given) in self.declared_views.iter_mut().zip(views) {
             if let (Some(own), Some(given)) = (own.fullscreen_pass_mut(), given.fullscreen_pass()) {
+                own.values = given.values;
+            } else if let (Some(own), Some(given)) = (own.compute_pass_mut(), given.compute_pass())
+            {
                 own.values = given.values;
             }
         }
@@ -3710,19 +3742,12 @@ impl FrameGraph {
             .shown();
         self.fullscreen_views = 0;
         self.compute_views = 0;
-        self.material_views = 0;
-        // The views that draw the scene: a pass that reads one of them draws after the scene, so
-        // no scene pass reads its texture before it.
-        let scene_views = views
-            .iter()
-            .enumerate()
-            .skip(1)
-            .fold(0, |mask, (index, view)| {
-                let draws = !view.is_removed()
-                    && view.fullscreen_pass().is_none()
-                    && view.compute_pass().is_none();
-                mask | (u32::from(draws) << index)
-            });
+        // A material's vertex offset or surface function may sample the target of a compute pass, or
+        // of the fragment form that runs in its place on WebGL2. A pass that fills its texture
+        // before the scene draws has no order that a later pass can break. One that reads the
+        // scene, or the color that the scene draws, does not: a scene pass cannot run after it
+        // without a cycle.
+        self.material_views = views_before_scene(views);
         for (index, view) in views.iter().enumerate().skip(1) {
             let size = view_size(view);
             let fullscreen = view.fullscreen_pass().is_some() && !view.is_removed();
@@ -3730,18 +3755,6 @@ impl FrameGraph {
             let direct = self.view_direct(view);
             self.fullscreen_views |= u32::from(fullscreen) << index;
             self.compute_views |= u32::from(compute) << index;
-            // A material's vertex offset or surface function may sample the target of a compute
-            // pass, or of the fragment form that runs in its place on WebGL2. A pass that fills its
-            // texture before the scene draws has no order that a later pass can break. One that
-            // reads the scene, or the color that the scene draws, does not: a scene pass cannot run
-            // after it without a cycle.
-            let early = !view.is_removed()
-                && view.target().reads & scene_views == 0
-                && (view.compute_pass().is_some_and(|pass| !pass.after_scene)
-                    || view
-                        .fullscreen_pass()
-                        .is_some_and(|pass| !pass.reads_scene()));
-            self.material_views |= u32::from(early) << index;
             if view.canvas_rect().is_some() {
                 // The view draws into the camera's scene color, so it has no target to sample.
                 self.view_colors.push(None);
@@ -6734,7 +6747,7 @@ impl FrameGraph {
         arena: &mut UploadArena,
     ) -> Result<(), RecordError> {
         let screen = self.screen_draws();
-        let projection = match (screen, self.ssr.filter(|_| self.ssr_built)) {
+        let projection = match (screen, self.ssr.filter(|_| self.ssr_draws())) {
             (true, _) => self.projection,
             (false, Some(frame)) => frame.projection,
             (false, None) => return Ok(()),
@@ -8114,7 +8127,7 @@ fn optional_beyond_camera(pass: Pass, index: usize) -> Pass {
 /// The pass of view `index`, reading the targets of other views that its objects may show: for
 /// the camera's view, the target of every view that a texture shows, but a full-screen pass that
 /// reads what the camera's view draws, whose image of the frame before it shows, and for any other
-/// view, the targets that it names.
+/// view, the targets that it names and those that are ready before the scene draws.
 fn reads_targets(mut pass: Pass, views: &[View], named: &[ViewPassNames], index: usize) -> Pass {
     if index == ViewId::CAMERA.index() {
         for (other, view) in views.iter().enumerate().skip(1) {
@@ -8126,6 +8139,16 @@ fn reads_targets(mut pass: Pass, views: &[View], named: &[ViewPassNames], index:
     } else {
         for name in &named[index].reads {
             pass = pass.reads(name.clone());
+        }
+        let ready = views_before_scene(views);
+        for (other, view) in views.iter().enumerate().skip(1) {
+            let target = &named[other].color;
+            if ready & (1 << other) != 0
+                && view.target().shown
+                && !named[index].reads.contains(target)
+            {
+                pass = pass.reads(target.clone());
+            }
         }
     }
     pass
@@ -8337,6 +8360,27 @@ mod tests {
                 ..ViewTarget::default()
             },
         )
+    }
+
+    #[test]
+    fn passes_upload_the_layers_that_the_texture_work_of_their_frame_left() {
+        let mut frames = frame_graph(format::RGBA16_FLOAT, Antialias::Fxaa, true, false);
+        let mut views = [
+            View::default(),
+            compute_buffers(),
+            fullscreen(PassSource::SceneColor, true),
+        ];
+        let float = EffectMaps::layer_float(0);
+        views[1].compute_pass_mut().unwrap().values[float] = -1.0;
+        views[2].fullscreen_pass_mut().unwrap().values[float] = -1.0;
+        frames.sync(&views);
+        // The frame's texture work finishes the uploads after the passes were declared.
+        views[1].compute_pass_mut().unwrap().values[float] = 3.0;
+        views[2].fullscreen_pass_mut().unwrap().values[float] = 4.0;
+        frames.set_post_values(&[], &views);
+        let own = &frames.declared_views;
+        assert_eq!(own[1].compute_pass().unwrap().values[float], 3.0);
+        assert_eq!(own[2].fullscreen_pass().unwrap().values[float], 4.0);
     }
 
     #[test]

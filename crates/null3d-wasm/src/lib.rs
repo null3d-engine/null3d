@@ -1566,12 +1566,16 @@ pub fn pipelines_replaced() {
     });
 }
 
-/// Says whether the page records its shader list: the frames then also ask for the pipelines that
-/// measured levels of detail fade with once the governor raises their threshold.
+/// Says whether the frames also ask for the pipelines that measured levels of detail fade with once
+/// the governor raises their threshold, and draw nothing with them: while the page records its
+/// shader list, and after the first frame of a governed start whose builds do not stall its frames.
+/// A raise asks for them itself. A change builds the draw tables again.
 #[wasm_bindgen(js_name = setListsFades)]
 pub fn set_lists_fades(lists: bool) {
     with_engine(|e| {
-        e.renderer.settings_mut().set_lists_fades(lists);
+        if e.renderer.settings_mut().set_lists_fades(lists) {
+            e.structure_changed = true;
+        }
         0
     });
 }
@@ -4035,7 +4039,8 @@ pub fn set_shadow_tiles(tiles: u32, size: u32, point_shadows: bool) -> u32 {
 }
 
 // Changes one of the texture store's settings (`constants::texture_option`): the bytes one frame
-// may upload, the largest anisotropy, or an upload of every waiting image in the next frame.
+// may upload, the largest anisotropy, an upload of every waiting image in the next frame, or a
+// texture that a shader reads as a texture array.
 /// Changes one of the texture store's settings.
 #[wasm_bindgen(js_name = setTextureOption)]
 pub fn set_texture_option(option: u32, value: u32) -> u32 {
@@ -4048,6 +4053,12 @@ pub fn set_texture_option(option: u32, value: u32) -> u32 {
                 textures.set_memory_budget(u64::from(value) * 1024)
             }
             texture_option::KEEP_COPIES => textures.set_keep_copies(value != 0),
+            texture_option::READ_AS_ARRAY => {
+                match textures.read_as_array(Handle::from_raw(value)) {
+                    Ok(moved) => e.structure_changed |= moved,
+                    Err(error) => return texture_failure(error),
+                }
+            }
             _ => textures.upload_all_next_frame(),
         }
         0
@@ -5150,7 +5161,7 @@ pub fn stage_frames(mesh: u32) -> u32 {
 /// threshold before the governor's raise, 0 for none.
 /// `bands` says whether a source's distance band fades at each edge, and `governed` whether the
 /// frame-time governor raised the thresholds above the quality settings' own.
-/// Turning the bands on or off, or measured levels' fades, rebuilds the draw tables.
+/// Bands and measured levels start to fade once the pipelines for it are built.
 #[wasm_bindgen(js_name = setLevelQuality)]
 pub fn set_level_quality(bands: bool, governed: bool) -> u32 {
     with_engine(|e| {
@@ -5162,9 +5173,7 @@ pub fn set_level_quality(bands: bool, governed: bool) -> u32 {
             distance_bands: bands,
             governed,
         };
-        if e.renderer.settings_mut().set_level_quality(quality) {
-            e.structure_changed = true;
-        }
+        e.renderer.settings_mut().set_level_quality(quality);
         0
     })
 }
@@ -6050,6 +6059,16 @@ pub fn gpu_frame_time(frame: u32, micros: u32) -> u32 {
     })
 }
 
+/// Notes that the thread that draws can never build the render pipeline `id`, as its shader file did
+/// not load. The objects that need it then draw another way, where they can.
+#[wasm_bindgen(js_name = pipelineLost)]
+pub fn pipeline_lost(id: u32) -> u32 {
+    with_engine(|e| {
+        e.renderer.pipeline_lost(id);
+        0
+    })
+}
+
 /// Sets the control slot that GPU occlusion culling's reads of its counts raise. Nothing reads the
 /// slot: the counts name their frame.
 #[wasm_bindgen(js_name = setOcclusionReadSlot)]
@@ -6266,6 +6285,16 @@ pub fn set_physical_sky(on: bool) -> u32 {
 pub fn set_cloud_steps(steps: u32) -> u32 {
     with_engine(|e| {
         e.renderer.settings_mut().set_cloud_steps(steps);
+        0
+    })
+}
+
+/// Keeps the physical sky's tables and the cloud noise field on the GPU while `keep`, in frames
+/// that draw neither; else the first such frame frees them.
+#[wasm_bindgen(js_name = setKeepSkyTiers)]
+pub fn set_keep_sky_tiers(keep: bool) -> u32 {
+    with_engine(|e| {
+        e.renderer.settings_mut().set_keep_sky_tiers(keep);
         0
     })
 }

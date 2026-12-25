@@ -87,7 +87,7 @@ A custom material reads six textures at most. The picture takes two and the grou
 | `normalMap` | The normals |
 | `surfaceMap` | The normal's x and y, the roughness and the occlusion, in place of `normalMap` |
 
-A model from a file often brings three maps: a color, a normal, and one for occlusion, roughness and metalness. Pack the last two into one `surfaceMap` to keep them. Only the metalness map then falls away. `metalness` gives one value for the whole object, and `groundedMaterial` throws an error for a `metalnessMap`. With a `normalMap` instead, `roughness` gives one value as well.
+A model from a file often brings three maps: a color, a normal, and one for occlusion, roughness and metalness. Pack the last two into one `surfaceMap` to keep them. Only the metalness map then falls away. The occlusion also keeps the sun and the lamps [out of cracks](materials.md#cracks-in-direct-light), always at full strength, so keep open faces near white in it. `metalness` gives one value for the whole object, and `groundedMaterial` throws an error for a `metalnessMap`. With a `normalMap` instead, `roughness` gives one value as well.
 
 On WebGL2 the material takes 13 of the 16 texture units that every device has: these six, and up to seven for the lighting.
 
