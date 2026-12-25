@@ -1,6 +1,6 @@
 # D-522: Leave out lighting on every GPU path, in kinds that each mean one thing
 
-Status: decided and built. The leave-out list works on WebGPU and WebGL2, in seven kinds that do not overlap, and the Creek demo names five of them. Sharing one shader module across a material's variants is rejected. The cold Creek visits on phones, main against this build, are in: the Pixel 9 builds its first frame's pipelines 35 per cent sooner, and the iPhone 17 and the Galaxy S24 show no change beyond their visits' spread. Creek's 13 picture tests with its list pass against the committed Mac references on all three paths; on WebGL2, 21 pixels still differ by up to 2 levels of 255.
+Status: decided and built. The leave-out list works on WebGPU and WebGL2, in seven kinds that do not overlap, and the Creek demo names the kinds that it never uses. Sharing one shader module across a material's variants is rejected. The cold Creek visits on phones, main against this build, are in: the Pixel 9 builds its first frame's pipelines 35 per cent sooner, and the iPhone 17 and the Galaxy S24 show no change beyond their visits' spread. Creek's 13 picture tests with its list pass against the committed Mac references on all three paths; on WebGL2, 21 pixels still differ by up to 2 levels of 255.
 
 Summary: Replacing the body of each function that left-out lighting would run cuts a fresh lit shader's compile by 12 to 17% on an iPhone 17 and by about 36% on a Pixel 9, as much as removing the functions does. The engine now does it on WebGL2 too, and the list's kinds were split so that each names one kind of light. One module shared by a material's variants gave no gain on a Mac, and an override value given to a stage that never reads it makes iPhone Safari refuse the pipeline.
 
@@ -40,6 +40,8 @@ The Pixel 9's program held 129,352 bytes of GLSL whole, 119,088 with stubs and 9
 ### Creek's list
 
 Creek leaves out `'local_lights'`, `'area_lights'`, `'probes'`, `'screen_reflections'` and `'shadow_catcher'`. Its fireflies are particles, its water mirrors the sky in a pass of its own, and every control and preset keeps to the sun, the sky's light, the environment and ambient occlusion.
+
+That is the list of the Creek that the phones below drew. Since then its stone lanterns hold point lights and a baked grid of light probes gives its bounce light, so its list names `'area_lights'`, `'screen_reflections'` and `'shadow_catcher'` alone. With fewer kinds left out, its shaders keep more code than in the figures below, and no phone has timed the shorter list.
 
 A development build of the examples page checked this on a Mac's GPU, on WebGPU and on WebGL2. It opened Creek at Low at night, Medium at dusk, High at midday, Ultra at golden hour and High in the studio. On each page it pressed every enabled button of the controls twice: 13 at Low, 15 at Medium and 15 or 16 at High and Ultra. No page threw E1449 or showed any other problem. With `'environment'` added to the list, the first page threw E1449 from `scene.setEnvironment()`.
 
