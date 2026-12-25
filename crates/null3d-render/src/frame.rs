@@ -3026,11 +3026,13 @@ impl SceneSettings {
         self.cloud_shadows().filter(|_| self.cloud_shading)
     }
 
-    /// How much of the light that the clouds scatter down the scene's environment gives back, from 0
-    /// to 1, which their shadows leave out.
-    pub(crate) fn clouds_in_sky_light(&self) -> f32 {
+    /// How much of the light that the clouds over a place `height` kilometres above the ground scatter
+    /// down the scene's environment gives back, from 0 to 1, which their shadows leave out.
+    pub(crate) fn clouds_in_sky_light(&self, height: f32) -> f32 {
         self.environment.map_or(0.0, |environment| {
-            let held = self.sky_maps.mean_of(environment.texture, scattered_in);
+            let held = self
+                .sky_maps
+                .mean_of(environment.texture, |sky| scattered_in(sky, height));
             held.unwrap_or(0.0) * environment.intensity.clamp(0.0, 1.0)
         })
     }
@@ -3088,8 +3090,14 @@ impl SceneSettings {
                 if let Some(shadows) = self.drawn_cloud_shadows() {
                     let [x, y, z, _] = self.sun_direction();
                     let clouded = self.clouded_sky();
-                    let scattered = self.clouds_in_sky_light();
-                    let left = sun_left(shadows, clouded.as_ref(), [-x, -y, -z], scattered);
+                    let sun = [-x, -y, -z];
+                    // The grid's lowest probes stand at the ground whose light it bounces.
+                    let ground = clouded.unwrap_or_default().height_of(grid.origin[1]);
+                    // As in the shadow map, clouds of the scene's own stand for all that the sky draws.
+                    let from = if shadows.own.is_some() { 0.0 } else { ground };
+                    let scattered = self.clouds_in_sky_light(from);
+                    let marched = self.cloud_steps() > 0;
+                    let left = sun_left(shadows, clouded.as_ref(), sun, ground, scattered, marched);
                     for value in &mut suns[0].1[..3] {
                         *value *= left;
                     }
