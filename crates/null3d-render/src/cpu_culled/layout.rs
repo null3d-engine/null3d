@@ -795,9 +795,7 @@ impl Layout {
         // exists.
         let materials = settings.materials();
         let names_mask = move |material: u32| {
-            material != NO_MATERIAL
-                && materials.names_its_mask(material - 1)
-                && !materials.reads_scene_depth(material - 1)
+            material != NO_MATERIAL && materials.names_its_mask_without_scene_depth(material - 1)
         };
         // A caster's two pipelines draw into the cascades and into the tiles.
         let pipelines_of =
@@ -809,9 +807,12 @@ impl Layout {
                 }
                 _ => pipelines.opaque(key, targets, prepass),
             };
-        (self.fades).list(settings.lists_fades(), key_counts, levels, |pipeline, material| {
-            pipelines_of(pipelines, pipeline, material)
-        });
+        (self.fades).list(
+            settings.lists_fades(),
+            key_counts,
+            levels,
+            |pipeline, material| pipelines_of(pipelines, pipeline, material),
+        );
         self.waiting.clear();
         for slot in 0..self.scene_rows as usize {
             if !skins.hides(slot) {

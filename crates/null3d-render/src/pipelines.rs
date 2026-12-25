@@ -651,90 +651,72 @@ impl PipelineCache {
         prepass: Prepass,
         masked: bool,
     ) -> (u32, u32) {
-        // While the depth prepass writes the bounce light's surface term, its pipeline draws into
-        // the mask's format and keeps its color: the fragment writes the surface's diffuse share.
-        let mask = targets.mask_format != format::NONE;
         let fits = key.mask_prepass_fits() || key.builtin_cutout_prepass_fits();
-        if masked && prepass != Prepass::Off && fits {
-            let shading = key.in_pass(targets);
-            // An engine template's prepass runs the shading build's own cut, so a cut that keeps a
-            // fragment whole or not at all finds the same pixels in both passes. A custom
+        let cut = masked && prepass != Prepass::Off && fits;
+        let template = match key.prepass() {
+            Some(depth) if !cut && prepass != Prepass::Off => Some(depth),
+            _ => None,
+        };
+        let mut shading = match template {
+            Some(_) => key.after_prepass(),
+            None => key,
+        }
+        .in_pass(targets);
+        // The prepass that draws with the shading build's own shader names a color only where
+        // it writes the bounce light's surface term, so a screen step may split it from the opaque
+        // pass into a framebuffer of depth alone (D-269). On WebGL2 its fragment stage writes
+        // nothing, or the surface term's share.
+        let own = |state: u32| PipelineKey {
+            color_format: if prepass == Prepass::OwnVertexShader {
+                format::NONE
+            } else {
+                shading.color_format
+            },
+            permutation: shading.permutation | permutation::PREPASS,
+            state,
+            ..shading
+        };
+        let depth = if cut {
+            let faces = key.state & (state_flags::CULL_NONE | state_flags::CULL_FRONT);
+            let depth = own(faces | state_flags::NO_COLOR_WRITE);
+            // An engine template's prepass runs the shading build's own cut, so a cut that keeps
+            // a fragment whole or not at all finds the same pixels in both passes. A custom
             // material's prepass build may read less than its shading, as it drops the scene's
             // depth, so its shading keeps the nearer-or-equal test.
             let coverage = permutation::ALPHA_COVERAGE | permutation::SAMPLE_MASK;
-            let whole = shading.permutation & coverage == 0 && key.builtin_cutout_prepass_fits();
-            let shading = PipelineKey {
-                state: if whole {
-                    shading.state | state_flags::DEPTH_EQUAL | state_flags::NO_DEPTH_WRITE
+            shading.state |=
+                if shading.permutation & coverage == 0 && key.builtin_cutout_prepass_fits() {
+                    state_flags::DEPTH_EQUAL | state_flags::NO_DEPTH_WRITE
                 } else {
-                    shading.state | state_flags::DEPTH_OR_EQUAL
-                },
-                ..shading
-            };
-            let faces = state_flags::CULL_NONE | state_flags::CULL_FRONT;
-            // WebGL2's prepass names a color only where it writes the surface term, so a screen
-            // step may split it from the opaque pass into a framebuffer of depth alone (D-269).
-            let color_format = if mask {
-                targets.mask_format
-            } else if prepass == Prepass::OwnVertexShader {
-                format::NONE
-            } else {
-                shading.color_format
-            };
-            let depth = PipelineKey {
-                color_format,
-                permutation: shading.permutation | permutation::PREPASS,
-                state: if mask {
-                    key.state & faces
-                } else {
-                    (key.state & faces) | state_flags::NO_COLOR_WRITE
-                },
-                ..shading
-            };
-            return (self.id(shading), self.id(depth));
-        }
-        let depth = match key.prepass() {
-            Some(depth) if prepass != Prepass::Off => depth,
-            _ => return (self.id(key.in_pass(targets)), 0),
-        };
-        let shading = key.after_prepass().in_pass(targets);
-        // The depth template's own mask build draws the surface term, or the shading template's
-        // where the pair places its own vertices.
-        let depth = if prepass == Prepass::OwnVertexShader || key.places_own_vertices() {
-            // The WebGL2 prepass draws with the shading build's own shader, whose fragment stage
-            // writes nothing, or the surface term's share. Its pipeline therefore names a color
-            // only where the prepass writes the surface term; otherwise a screen step may split the
-            // prepass from the opaque pass into a framebuffer of depth alone, and the pipeline fits
-            // either pass (D-269).
-            let color_format = if mask {
-                targets.mask_format
-            } else if prepass == Prepass::OwnVertexShader {
-                format::NONE
-            } else {
-                shading.color_format
-            };
-            PipelineKey {
-                color_format,
-                permutation: shading.permutation | permutation::PREPASS,
-                state: if mask {
-                    depth.state & !state_flags::NO_COLOR_WRITE
-                } else {
-                    depth.state
-                },
-                ..shading
-            }
+                    state_flags::DEPTH_OR_EQUAL
+                };
+            Some(depth)
         } else {
-            let mut depth = depth.in_pass(targets.depth_only());
-            if mask {
-                depth = PipelineKey {
+            // The depth template's own build draws the depth, or the shading template's where the
+            // pair places its own vertices.
+            template.map(|depth| {
+                if prepass == Prepass::OwnVertexShader || key.places_own_vertices() {
+                    own(depth.state)
+                } else {
+                    depth.in_pass(targets.depth_only())
+                }
+            })
+        };
+        let shading = self.id(shading);
+        // While the depth prepass writes the bounce light's surface term, its pipeline draws into
+        // the mask's format and keeps its color: the fragment writes the surface's diffuse share.
+        let depth = depth.map_or(0, |depth| {
+            self.id(if targets.mask_format != format::NONE {
+                PipelineKey {
                     color_format: targets.mask_format,
                     state: depth.state & !state_flags::NO_COLOR_WRITE,
                     ..depth
-                };
-            }
-            depth
-        };
-        (self.id(shading), self.id(depth))
+                }
+            } else {
+                depth
+            })
+        });
+        (shading, depth)
     }
 
     /// Every key, in id order: the key at index `k` has id `k + 1`.

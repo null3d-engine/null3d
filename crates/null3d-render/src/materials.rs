@@ -1619,6 +1619,14 @@ impl MaterialTable {
             == feature::CASTER_COVERAGE
     }
 
+    /// True when the material, by id, names its mask, as [`Self::names_its_mask`] says, and reads
+    /// no copy of the camera's opaque depth.
+    pub fn names_its_mask_without_scene_depth(&self, id: u32) -> bool {
+        self.features(id)
+            & (feature::CASTER_COVERAGE | feature::SHADOW_CATCHER | feature::SCENE_DEPTH)
+            == feature::CASTER_COVERAGE
+    }
+
     /// True when the material, by id, reads the copy of the camera's opaque depth.
     pub fn reads_scene_depth(&self, id: u32) -> bool {
         self.is_live(id) && self.features(id) & feature::SCENE_DEPTH != 0
