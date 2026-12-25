@@ -116,6 +116,7 @@ import {
 	TEMPLATE_AO_DEPTH_MS,
 	TEMPLATE_BACKGROUND,
 	TEMPLATE_BACKGROUND_ATMOSPHERE,
+	TEMPLATE_BACKGROUND_ATMOSPHERE_STARS,
 	TEMPLATE_BACKGROUND_CLOUD_LAYERS,
 	TEMPLATE_BACKGROUND_CLOUD_LAYERS_HISTORY,
 	TEMPLATE_BACKGROUND_CLOUDS,
@@ -1957,6 +1958,14 @@ export class Pipelines {
 			shader: shaders.sky_physical,
 			pipeline: 'main',
 			layouts: [LAYOUT_FRAME, LAYOUT_ATMOSPHERE],
+			vertexBuffers: [],
+		});
+		// The physical sky with a star map, which stands where the clouds' group holds their noise.
+		this.defineTemplate(TEMPLATE_BACKGROUND_ATMOSPHERE_STARS, {
+			label: 'background atmosphere stars',
+			shader: shaders.sky_stars,
+			pipeline: 'main',
+			layouts: [LAYOUT_FRAME, LAYOUT_CLOUDS_ATMOSPHERE],
 			vertexBuffers: [],
 		});
 		// The volumetric cloud tier: the same box, blended over the sky, whose own group adds the

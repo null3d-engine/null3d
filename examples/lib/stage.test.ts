@@ -805,3 +805,25 @@ test('night sight glides away with the exposure when a mood is picked, and then 
 		expect((last.lutIntensity as number) / 0.8).toBeCloseTo(left, 3);
 	}
 });
+
+test('a star map reaches the sky once it is made, and turns with the hours the short way', async () => {
+	const starMap = { name: 'stars' } as never;
+	const { stage, last, frames } = staged({ starMap: Promise.resolve(starMap) });
+	const sky = () =>
+		(last.background as { atmosphere: { starMap?: unknown; starTurn: readonly number[] } })
+			.atmosphere;
+	await stage.ready();
+	frames(1);
+	expect(sky().starMap).toBe(starMap);
+	// Around the clock the turn moves in steps as even as the hours, and it always is a rotation.
+	let before = [...sky().starTurn];
+	for (let hour = 0; hour <= 48; hour += 0.05) {
+		stage.setHour(hour % 24);
+		frames(1);
+		const turn = [...sky().starTurn];
+		expect(Math.hypot(...turn)).toBeCloseTo(1, 5);
+		const along = turn.reduce((sum, value, k) => sum + value * (before[k] as number), 0);
+		expect(along).toBeGreaterThan(0.995);
+		before = turn;
+	}
+});

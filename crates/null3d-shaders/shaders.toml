@@ -1370,6 +1370,18 @@ pipelines.main = { vertex = "vs", fragment = "fs" }
 variants.webgpu = { permutations = ["TONE_MAP"], targets = ["wgsl"] }
 variants.webgl2 = { defs = ["WEBGL2"], permutations = ["TONE_MAP"], targets = ["glsl"] }
 
+# The physical sky with a map of the real stars in place of the hashed ones.
+[shaders.sky_stars]
+file = "sky_physical.wgsl"
+by_device = true
+pipelines.main = { vertex = "vs", fragment = "fs" }
+variants.webgpu = { defs = ["STAR_MAP"], permutations = ["TONE_MAP"], targets = ["wgsl"] }
+variants.webgl2 = { defs = ["STAR_MAP", "WEBGL2"], permutations = ["TONE_MAP"], targets = ["glsl"] }
+
+# A page downloads the sky with a star map with its first star map.
+[first_use.star_map]
+shaders = ["sky_stars"]
+
 # A page downloads the physical sky with its first physical sky background. The view shows the
 # background color until the tables are drawn.
 [first_use.physical_sky]

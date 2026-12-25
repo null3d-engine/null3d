@@ -22,6 +22,7 @@ import {
 	TEMPLATE_AO_DEPTH,
 	TEMPLATE_BACKGROUND,
 	TEMPLATE_BACKGROUND_ATMOSPHERE,
+	TEMPLATE_BACKGROUND_ATMOSPHERE_STARS,
 	TEMPLATE_BACKGROUND_CLOUD_LAYERS,
 	TEMPLATE_BACKGROUND_CLOUD_LAYERS_HISTORY,
 	TEMPLATE_BACKGROUND_CLOUDS,
@@ -451,6 +452,7 @@ export function engineTemplates(shaders: DeviceShaders): (GlslTemplate | undefin
 	templates[TEMPLATE_BACKGROUND_CUBE] = { shader: shaders.background_cube, pipeline: 'main' };
 	templates[TEMPLATE_BACKGROUND_SKY] = { shader: shaders.sky, pipeline: 'main' };
 	templates[TEMPLATE_BACKGROUND_ATMOSPHERE] = { shader: shaders.sky_physical, pipeline: 'main' };
+	templates[TEMPLATE_BACKGROUND_ATMOSPHERE_STARS] = { shader: shaders.sky_stars, pipeline: 'main' };
 	templates[TEMPLATE_BACKGROUND_CLOUDS] = { shader: shaders.sky_volume, pipeline: 'main' };
 	templates[TEMPLATE_BACKGROUND_CLOUDS_ATMOSPHERE] = {
 		shader: shaders.sky_volume_physical,

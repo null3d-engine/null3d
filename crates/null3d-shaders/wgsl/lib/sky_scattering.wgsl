@@ -71,6 +71,9 @@ struct SkyValues {
     clouds: vec4f,
     /// The cloud elevation, the time in seconds, and two spares.
     cloud_place: vec4f,
+    /// The turn of the star map, as the quaternion that takes the sky's equatorial directions into
+    /// the scene.
+    star_turn: vec4f,
     /// The layered clouds: 1 while they draw in place of the clouds above, else 0, the number of
     /// layers, the camera's height above the ground in kilometres, and the seed's pattern.
     layered: vec4f,

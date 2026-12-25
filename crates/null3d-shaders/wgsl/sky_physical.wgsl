@@ -1,11 +1,14 @@
 // The physical sky behind every object (see null3d::sky_scattering): the sky view table in each
 // pixel's direction, the sun's disc through the air, the moon lit from the sun's side so that it
-// shows its phase, the stars, and the clouds. It draws as the analytic sky does, as a box around
+// shows its phase, the stars, and the clouds. The stars come from a hash of the direction, or from
+// a map of the real sky in the build that reads one. It draws as the analytic sky does, as a box around
 // the camera at the far plane (null3d::backdrop), and writes linear color as the mesh shaders
 // write theirs: into the HDR scene color, or tone mapped and encoded on the 8-bit path.
 #import null3d::fog
 #import null3d::globals::Frame
+#ifndef STAR_MAP
 #import null3d::noise::{lattice, to_unit}
+#endif
 #import null3d::tonemap
 #import null3d::backdrop::{box_corner}
 #import null3d::atmosphere::{cloud_noise}
@@ -53,6 +56,83 @@ fn light_at_camera(toward: vec3f, light: f32) -> vec3f {
     return through_air(toward.y) * (light * smoothstep(-0.01, 0.01, toward.y));
 }
 
+/// The face of the cube around the camera that the unit direction `d` meets, in `z`: +X, -X, +Y,
+/// -Y, +Z, -Z. The place on it is in `xy`, from -1 to 1.
+fn cube_place(d: vec3f) -> vec3f {
+    let a = abs(d);
+    if a.x >= a.y && a.x >= a.z {
+        return vec3f(d.yz / a.x, select(0.0, 1.0, d.x < 0.0));
+    }
+    if a.y >= a.z {
+        return vec3f(d.xz / a.y, select(2.0, 3.0, d.y < 0.0));
+    }
+    return vec3f(d.xy / a.z, select(4.0, 5.0, d.z < 0.0));
+}
+
+/// The unit direction of the place `at` on a face of that cube.
+fn cube_direction(at: vec2f, face: f32) -> vec3f {
+    if face < 2.0 {
+        return normalize(vec3f(select(1.0, -1.0, face > 0.5), at));
+    }
+    if face < 4.0 {
+        return normalize(vec3f(at.x, select(1.0, -1.0, face > 2.5), at.y));
+    }
+    return normalize(vec3f(at, select(1.0, -1.0, face > 4.5)));
+}
+
+/// The light in the unit direction `d` of a star toward `star` whose whole light is `flux`, spread
+/// over a round spot of radius `size` in radians. Its total light stays the same at any size. The star
+/// twinkles more low in the sky, `height` up, through more air. The `clock` and the `phase` move each
+/// star's twinkle on its own.
+fn star_light(d: vec3f, star: vec3f, flux: f32, size: f32, height: f32, clock: f32, phase: f32) -> f32 {
+    let distance = length(d - star);
+    let twinkle = 1.0 + 0.45 * (1.0 - clamp(height * 3.0, 0.0, 1.0)) * sin(clock + phase);
+    return flux * twinkle * exp(-(distance * distance) / (size * size)) / (PI * size * size);
+}
+
+#ifdef STAR_MAP
+/// The star map: a layer for each face of a cube that turns with the stars, whose cells hold one
+/// star at most. A texel is the star's place in its cell, its magnitude and its color.
+@group(1) @binding(6) var star_map: texture_3d<f32>;
+
+/// The least radius of a star's spot in radians: that of the pixels' rule on a common screen, so a
+/// star looks alike on a finer one. On a coarser one it covers its pixels and keeps its whole light.
+const STAR_SIZE: f32 = 0.00115;
+
+/// The light of a star of magnitude 1, set for the eye and not from physics, so the stars show at a
+/// night's exposure, and the halvings of light that each magnitude takes off, as in the real sky.
+const STAR_FIRST: f32 = 1.2e-5;
+const STAR_STEP: f32 = 1.328771;
+
+/// The color of a star whose texel holds `warmth`, from the blue of the hottest stars through white
+/// to the orange of the coolest, with a luminance of 1.
+fn star_tint(warmth: f32) -> vec3f {
+    let cool = mix(vec3f(0.42, 0.56, 1.0), vec3f(1.0, 0.94, 0.95), smoothstep(0.0, 0.33, warmth));
+    let tint = mix(cool, vec3f(1.0, 0.36, 0.09), smoothstep(0.26, 0.86, warmth));
+    return tint / dot(tint, vec3f(0.2126, 0.7152, 0.0722));
+}
+
+/// The mapped stars' light in the unit direction `d`, for pixels `pixel` radians wide. The map
+/// keeps each star away from the sides of its cell, so the cell at `d` is the only one to read.
+fn stars(d: vec3f, pixel: f32, time: f32) -> vec3f {
+    // The turn's inverse takes the direction from the scene into the map.
+    let q = values.star_turn;
+    let t = 2.0 * cross(d, q.xyz);
+    let sky = d + q.w * t + cross(t, q.xyz);
+    let place = cube_place(sky);
+    let cells = f32(textureDimensions(star_map).x);
+    let cell = min(floor((place.xy * 0.5 + 0.5) * cells), vec2f(cells - 1.0));
+    let texel = textureLoad(star_map, vec3i(vec2i(cell), i32(place.z)), 0);
+    if texel.z == 0.0 {
+        return vec3f(0.0);
+    }
+    let star = cube_direction((cell + texel.xy) / cells * 2.0 - 1.0, place.z);
+    let flux = STAR_FIRST * exp2(STAR_STEP * (1.0 - (texel.z * 8.5 - 2.0)));
+    let clock = time * (5.0 + 9.0 * texel.y);
+    return star_tint(texel.w)
+        * star_light(sky, star, flux, max(pixel * 0.95, STAR_SIZE), d.y, clock, texel.x * 60.0);
+}
+#else
 /// The three numbers from 0 to 1 of a cell of the sky, from an integer hash of its coordinates,
 /// so every GPU places the same stars (hard rule 29).
 fn cell_hash(cell: vec3i) -> vec3f {
@@ -62,47 +142,23 @@ fn cell_hash(cell: vec3i) -> vec3f {
 
 /// The stars' light in the unit direction `d`, for pixels `pixel` radians wide. Each cell of a
 /// grid on the faces of a cube may hold one star, at a place, brightness and color of its hash.
-/// A star spreads over at least a pixel, with the same total light at any resolution.
 fn stars(d: vec3f, pixel: f32, time: f32) -> vec3f {
-    let a = abs(d);
-    var uv: vec2f;
-    var face: f32;
-    if a.x >= a.y && a.x >= a.z {
-        uv = d.yz / a.x;
-        face = select(0.0, 1.0, d.x < 0.0);
-    } else if a.y >= a.z {
-        uv = d.xz / a.y;
-        face = select(2.0, 3.0, d.y < 0.0);
-    } else {
-        uv = d.xy / a.z;
-        face = select(4.0, 5.0, d.z < 0.0);
-    }
+    let place = cube_place(d);
     const CELLS = 160.0;
-    let cell = floor((uv * 0.5 + 0.5) * CELLS);
-    let h = cell_hash(vec3i(vec2i(cell), i32(face)));
+    let cell = floor((place.xy * 0.5 + 0.5) * CELLS);
+    let h = cell_hash(vec3i(vec2i(cell), i32(place.z)));
     if h.x > 0.14 {
         return vec3f(0.0);
     }
-    let center = (cell + 0.2 + 0.6 * h.yz) / CELLS * 2.0 - 1.0;
-    var star: vec3f;
-    if face < 2.0 {
-        star = vec3f(select(1.0, -1.0, face > 0.5), center.x, center.y);
-    } else if face < 4.0 {
-        star = vec3f(center.x, select(1.0, -1.0, face > 2.5), center.y);
-    } else {
-        star = vec3f(center.x, center.y, select(1.0, -1.0, face > 4.5));
-    }
-    star = normalize(star);
-    let distance = length(d - star);
-    let size = max(pixel, 0.0003);
+    let star = cube_direction((cell + 0.2 + 0.6 * h.yz) / CELLS * 2.0 - 1.0, place.z);
     // Few bright stars and many faint ones, most of them white to blue and a few orange.
     let rank = h.x / 0.14;
     let flux = 2.5e-6 * pow(1.0 - rank, 6.0) + 1.5e-7;
     let tint = mix(vec3f(1.0, 0.8, 0.64), vec3f(0.8, 0.88, 1.0), sqrt(fract(h.y * 7.31 + h.z)));
-    // Stars low in the sky twinkle more, through more air.
-    let twinkle = 1.0 + 0.45 * (1.0 - clamp(d.y * 3.0, 0.0, 1.0)) * sin(time * (5.0 + 9.0 * h.z) + h.y * 60.0);
-    return tint * (flux * twinkle * exp(-(distance * distance) / (size * size)) / (PI * size * size));
+    let clock = time * (5.0 + 9.0 * h.z);
+    return tint * star_light(d, star, flux, max(pixel, 0.0003), d.y, clock, h.y * 60.0);
 }
+#endif
 
 /// The moon's light in the unit direction `d`, and its coverage there in `w`: its disc lit from
 /// the sun's side, with darker seas, and a faint glow on its dark side from the earth.

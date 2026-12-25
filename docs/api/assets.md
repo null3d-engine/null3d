@@ -1,7 +1,7 @@
 ---
 id: api/assets
 title: Assets
-summary: "loadGltf, registerGltfExtension, loadTexture, loadImageBitmap, loadLut, lutFromData, loadEnvironment, environmentFromData, builtinEnvironment, skyEnvironment, loadCubemap, loadLightProbeGrid, loadLightMap, lightProbeGridFile, loadJson, loadBinary, preload, onProgress, cache."
+summary: "loadGltf, registerGltfExtension, loadTexture, loadImageBitmap, loadLut, lutFromData, starMapFromData, loadEnvironment, environmentFromData, builtinEnvironment, skyEnvironment, loadCubemap, loadLightProbeGrid, loadLightMap, lightProbeGridFile, loadJson, loadBinary, preload, onProgress, cache."
 ---
 
 # Assets
@@ -41,6 +41,7 @@ The calls are in [assets.ts](https://github.com/null3d-engine/null3d/blob/main/p
 | `loadImageBitmap(url, options)` | A decoded `ImageBitmap`, flipped for textures by default, as `loadTexture` decodes it |
 | `loadLut(url)` | A color grading table from a `.cube` or a `.3dl` file, for `post.set({ lut })`. [Color grading tables](#color-grading-tables) says what it reads |
 | `lutFromData({ size, data })` | A color grading table made from numbers in code, with no file. [Tables from numbers](#tables-from-numbers) says what it takes |
+| `starMapFromData(stars)` | A map of the real stars for the physical sky, from a list of stars. [Star maps](#star-maps) says what it takes |
 | `loadEnvironment(url)` | An `Environment` for `scene.setEnvironment`, from a file of `bunx @null3d/cli assets env` or from an HDR file: Radiance (`.hdr`) or OpenEXR (`.exr`). [Environments](#environments) says what it reads |
 | `environmentFromData({ width, height, data })` | An `Environment` made from light that your code computes, with no file. [Environments from pixels](#environments-from-pixels) says what it takes |
 | `builtinEnvironment('room')` | The built-in room, a white room with boxes and glowing panels for soft, neutral light, as an `Environment` |
@@ -312,6 +313,21 @@ export default defineSketch(async ({ assets, post }) => {
 - The table becomes the same 3D texture of 4 bytes per texel that `loadLut` makes.
 - The first table loads the code that makes it, the same file of about 2 KB that `loadLut` loads. The call's promise resolves once the texels are in engine memory, as `loadLut`'s does.
 - Input that makes no table throws [E1208](../errors/E1208.md), and the message names the fault. That is a size outside 2 to 256, or data without three or four numbers per texel. It is also a number that is not finite, or a domain whose maximum is not above its minimum.
+
+## Star maps
+
+`starMapFromData` makes a map of the real stars from a list of numbers, for [`atmosphere.starMap`](environment.md#a-map-of-the-real-stars). It takes four numbers for each star:
+
+| Number | Values |
+| --- | --- |
+| Right ascension | The star's place around the sky, in degrees from 0 to 360 |
+| Declination | Its place above or below the sky's equator, in degrees from -90 to 90 |
+| Magnitude | Its brightness as star lists give it: -1.46 for Sirius, and about 6 for the faintest star that an eye sees. Stars fainter than 6.5 stay out |
+| Temperature | The temperature of its color, in kelvins: 3,500 for a red star, 9,900 for a white one |
+
+The map is a small 3D texture of 393 KB, whatever the number of stars. Stars closer than about a degree may move apart by as much, or shine as one. The first map loads the code that makes it.
+
+`starMap.destroy()` frees the map. Take it off the sky first.
 
 ## Environments
 

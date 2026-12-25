@@ -443,6 +443,7 @@ export type {
 	SpriteOptions,
 	SpriteValues,
 } from './scene/sprites';
+export type { StarMap } from './scene/star-map';
 export type {
 	CanvasRect,
 	CanvasTextureOptions,

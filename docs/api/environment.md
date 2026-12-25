@@ -192,6 +192,8 @@ export default defineSketch(async ({ scene, assets }) => {
 | `moonPosition` | `[0, 1, 0]` | A point toward the moon |
 | `moonIntensity` | 0 | The moon's light above the air. It lights the air as the sun does, and the sky shows its disc, lit from the sun's side. 0 draws no moon |
 | `stars` | 0 | The stars' brightness. They show only where the sky is dark enough. 0 draws no stars |
+| `starMap` | none | A [map of the real stars](#a-map-of-the-real-stars), in place of the stars that the sky scatters itself |
+| `starTurn` | `[0, 0, 0, 1]` | The turn of the star map, as a quaternion. `timeOfDay` gives it |
 
 A cloud in front of the sun or the moon glows around it. A thin cloud shows the disc inside a soft glow a few degrees wide. The glow fades steadily as the cloud gets thicker, and a thick cloud hides the disc and the glow. The glow takes the color and the strength of the light behind the cloud, so it grows as that light rises. It shows with flat, volumetric and layered clouds, and it needs no setting. The sky's environment map leaves the glow out, so the glow does not change the light on the scene. On Low, the analytic sky that stands in draws no such glow.
 
@@ -200,6 +202,35 @@ The sky's light is in the units of a directional light's intensity, so the expos
 The quality setting [`physicalSky`](../concepts/quality-presets.md) is off on Low. There the analytic sky stands in, with the same sun, moon, air and clouds, matched to the physical sky's brightness. The haze on objects stays. The first physical sky downloads its shaders, `'physical_sky'`, and the view shows the background color until its tables are drawn.
 
 The sky lights nothing by itself. [`assets.skyEnvironment()`](assets.md#environments) makes an environment of it, which follows the sky's settings as they change: [Sky, fog and environment light](../concepts/environment.md#sky-and-backgrounds) shows how.
+
+#### A map of the real stars
+
+Without a map, the sky scatters stars at random. `starMap` takes a map of real ones, so the night shows true constellations, with each star's own brightness and color. [`assets.starMapFromData`](assets.md#star-maps) makes the map from a list of stars. `stars` sets the brightness, as for the scattered stars.
+
+`timeOfDay` gives `starTurn`, which turns the map once a day. Its option `starLatitude` sets the latitude whose sky the night shows, and `sunRightAscension` sets the season.
+
+```ts
+import { defineSketch, timeOfDay } from '@null3d/engine';
+
+export default defineSketch(async ({ scene, assets, post, time }) => {
+  // Sirius, Betelgeuse and Rigel: right ascension, declination, magnitude, temperature in kelvins.
+  const starMap = await assets.starMapFromData([
+    101.29, -16.72, -1.46, 9900, 88.79, 7.41, 0.42, 3500, 78.63, -8.2, 0.13, 12100,
+  ]);
+  return {
+    onUpdate() {
+      const day = timeOfDay(19 + time.now / 60, { model: 'physical', starLatitude: 40 });
+      scene.setBackground({ atmosphere: { ...day.atmosphere, starMap } });
+      post.set({ exposure: day.exposure });
+    },
+  };
+});
+```
+
+- **The sun keeps its own path.** It stands toward -Z at noon, which is the pole's side at a northern latitude. The stars rise on the side where the sun rises.
+- **Stars stay points.** A star has the same small size in the sky at every resolution, and never less than a pixel to each side. Its whole light stays the same, so a moving camera does not make it flicker.
+- **The first map downloads its shaders**, `'star_map'`. The sky draws without stars until the map and its shaders are ready.
+- **On Low the analytic sky stands in**, which has no stars.
 
 #### Layered clouds
 
@@ -744,6 +775,8 @@ Surfaces that blend or let light through, such as water and glass, take the lit 
 It returns plain values, which the sketch applies to its own objects. Pass its exposure to `post.set({ exposure })`, or set one of your own. At dusk and at night the default exposure shows the scene several times too dark.
 
 A second argument takes `heading` and `noonElevation`. `heading` turns the sun's path about the up axis. `noonElevation` is the noon sun's height in radians, π/3 by default.
+
+Two more options turn a [star map](#a-map-of-the-real-stars). `starLatitude` is the latitude whose stars the night shows, in degrees. It leaves the sun's path as it is. The default is the latitude of the sun's path, -30 for the default noon height. `sunRightAscension` is the sun's place among the stars in degrees: 0 in March, 90 in June, 180 in September and 270 in December.
 
 At night the sky is lit from the moon's place, a navy blue, and the sky's sun disc draws the moon. As night falls the sunset's sky fades straight into the moon's sky.
 

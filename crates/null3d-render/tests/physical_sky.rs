@@ -15,7 +15,7 @@ use null3d_render::cpu_culled::{CpuCulledConfig, CpuCulledRenderer};
 use null3d_render::frame::{CanvasOutput, FrameBuilder};
 use null3d_render::gpu_driven::{GpuDrivenRenderer, RendererConfig};
 use null3d_render::output::{Antialias, SceneColor};
-use null3d_render::physical_sky::Atmosphere;
+use null3d_render::physical_sky::{Atmosphere, StarMap};
 use null3d_render::physical_sky_light::{AirModel, analytic_stand_in};
 use null3d_render::view::ViewId;
 
@@ -459,4 +459,80 @@ fn a_camera_that_rises_under_settled_clouds_marches_them_again_on_webgl2() {
             ..CpuCulledConfig::default()
         }),
     ));
+}
+
+/// A sky with a map of the real stars draws with the map's own pipeline and group once the map and
+/// the pipeline are on the GPU, and with the plain sky, whose stars stay out, until then. A map
+/// that dies gives the plain sky back, and turning the map draws no table again. The frame that
+/// uploads a map draws it, so a held first frame holds its stars.
+fn a_star_map_draws_in_place_of_the_scattered_stars<B: FrameBuilder>(mut world: World<B>) {
+    let mut mock = MockBackend::default();
+    world.step(&mut mock, true);
+    let settings = world.renderer.settings_mut();
+    let textures = settings.textures_mut();
+    let texture = textures
+        .create_volume(4, 4, 6, format::RGBA8_UNORM)
+        .unwrap();
+    textures.set_data(texture, 4, 4).unwrap().0.fill(0);
+    let map = StarMap {
+        texture,
+        turn: [0.0, 0.0, 0.0, 1.0],
+    };
+    settings.set_background_source(physical(Atmosphere {
+        stars: 1.0,
+        ..Atmosphere::default()
+    }));
+    let commands = world.step(&mut mock, false);
+    assert!(
+        pipelines_of(&commands, template::BACKGROUND_ATMOSPHERE_STARS).is_empty(),
+        "a sky without a map asks for nothing of it"
+    );
+    let plain = pipelines_of(&commands, template::BACKGROUND_ATMOSPHERE)[0];
+    let tables = pipelines_of(&commands, template::SKY_TABLE)[0];
+
+    world.renderer.settings_mut().set_star_map(Some(map));
+    // The thread that draws has built the pipelines up to the frame before this one.
+    world.pipelines_built = world.frame - 1;
+    let commands = world.step(&mut mock, false);
+    let mapped = pipelines_of(&commands, template::BACKGROUND_ATMOSPHERE_STARS)[0];
+    assert!(draws_with(&commands, plain) && !draws_with(&commands, mapped));
+    world.pipelines_built = world.frame - 1;
+    let commands = world.step(&mut mock, false);
+    assert!(draws_with(&commands, mapped) && !draws_with(&commands, plain));
+
+    let turned = StarMap {
+        turn: [0.6, 0.0, 0.0, 0.8],
+        ..map
+    };
+    world.renderer.settings_mut().set_star_map(Some(turned));
+    let commands = world.step(&mut mock, false);
+    assert!(steps(&commands, tables).is_empty());
+    assert!(draws_with(&commands, mapped));
+
+    let settings = world.renderer.settings_mut();
+    settings.textures_mut().destroy(texture, 0).unwrap();
+    let commands = world.step(&mut mock, false);
+    assert!(draws_with(&commands, plain) && !draws_with(&commands, mapped));
+
+    let settings = world.renderer.settings_mut();
+    let textures = settings.textures_mut();
+    let texture = textures
+        .create_volume(4, 4, 6, format::RGBA8_UNORM)
+        .unwrap();
+    textures.set_data(texture, 4, 4).unwrap().0.fill(0);
+    settings.set_star_map(Some(StarMap { texture, ..map }));
+    let commands = world.step(&mut mock, false);
+    assert!(draws_with(&commands, mapped) && !draws_with(&commands, plain));
+}
+
+#[test]
+fn a_star_map_draws_in_place_of_the_scattered_stars_on_webgpu() {
+    a_star_map_draws_in_place_of_the_scattered_stars(World::new());
+}
+
+#[test]
+fn a_star_map_draws_in_place_of_the_scattered_stars_on_webgl2() {
+    a_star_map_draws_in_place_of_the_scattered_stars(World::build(CpuCulledRenderer::new(
+        CpuCulledConfig::default(),
+    )));
 }
