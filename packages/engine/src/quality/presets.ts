@@ -591,8 +591,8 @@ export interface QualitySettings {
 	/**
 	 * The texels on the short side of the largest level of bloom's chain: 64, 128, 256 or 512. A
 	 * smaller value costs less and keeps the glow's size, with a softer core. The base never takes
-	 * more than half the canvas's short side. It changes during play, which makes bloom's targets
-	 * again.
+	 * more than half the drawn image's short side. It changes during play, which makes bloom's
+	 * targets again.
 	 */
 	bloomSize: 64 | 128 | 256 | 512;
 	/**

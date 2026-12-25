@@ -6162,10 +6162,9 @@ impl FrameGraph {
     fn effect_blooms(&mut self) -> [EffectBloom; MAX_EFFECTS] {
         let mut levels = [EffectBloom::default(); MAX_EFFECTS];
         let (canvas, scale, chain) = (self.canvas, self.scale, self.bloom_chain);
-        let (offset, available) = chain.levels(canvas);
         let active = self
             .bloom
-            .map_or(0, |bloom| bloom.drawn_levels(offset, available));
+            .map_or(0, |bloom| chain.drawn_levels(&bloom, canvas, scale));
         let rows_from_bottom = self
             .bloom_pass
             .as_ref()
@@ -10598,17 +10597,17 @@ mod tests {
             )
         };
         let (passes, viewports) = record(&mut frames, &mut list);
-        // The scene's corner, then each level's whole target: the base first, the default weights'
-        // widest level, and the base again for its step up. The two widest levels have no weight,
-        // so they do not draw.
+        // The scene's corner, then each level's: the base first, with half the drawn rows, the
+        // default weights' widest level, and the base again for its step up. The two widest levels
+        // have no weight, so they do not draw.
         assert_eq!(viewports[0][2..4], [960, 540]);
-        assert_eq!(viewports[1][2..4], [910, 512]);
-        assert_eq!(viewports[8][2..4], [8, 4]);
+        assert_eq!(viewports[1][2..4], [480, 270]);
+        assert_eq!(viewports[8][2..4], [4, 3]);
         // The two-step pass draws the first step's whole render size, after bloom's levels.
         assert_eq!(viewports.last().unwrap()[2..4], [960, 540]);
         assert_eq!(viewports.len(), 2 + 15);
 
-        // The governor's halving draws each level into a corner of half its target, and drops the
+        // The governor's halving draws each level into a corner of half the size, and drops the
         // last level's two steps.
         frames.set_bloom(
             Some(Bloom::default()),
@@ -10620,8 +10619,8 @@ mod tests {
         only_uploads(&mut frames, &mut list, &mut arena);
         let (halved, viewports) = record(&mut frames, &mut list);
         assert_eq!(halved, passes - 2);
-        assert_eq!(viewports[1][2..4], [455, 256]);
-        assert_eq!(viewports[7][2..4], [8, 4]);
+        assert_eq!(viewports[1][2..4], [240, 135]);
+        assert_eq!(viewports[7][2..4], [4, 3]);
 
         // A smaller base declares the chain again with one level fewer.
         frames.set_bloom(

@@ -3,11 +3,14 @@
 //! run between the scene passes and the final pass (see [`crate::frame_graph`]):
 //!
 //! 1. Steps down: the first reads the scene color, limits it to what a 16-bit float holds, keeps
-//!    what passes the threshold, limits that to a ceiling above the threshold so that a sun's or a
-//!    moon's disc cannot hold every level past white, and takes a 13-tap filter with a Karis
-//!    average into the base level. The scene color holds exposed color (see [`crate::output`]), so the threshold and its
-//!    soft edge take the exposure too: a threshold keeps its meaning in color before the exposure. Each later step takes the same filter, without the average, from the level above
-//!    into a level of half its size.
+//!    what passes the threshold, and holds back what is brighter than the threshold, so that a sun's
+//!    or a moon's disc cannot hold every level past white. It reads every pixel under a tent around
+//!    each texel, so the light of one pixel adds the same to the glow wherever it lies. The scene
+//!    color holds exposed color (see [`crate::output`]), so the threshold and its soft edge take the
+//!    exposure too: a threshold keeps its meaning in color before the exposure. Each later step
+//!    takes a 13-tap filter of the level above into a level whose texels are exactly twice as wide.
+//!    The last texels of a level reach past the image's edge where they do not fit it, so a level's
+//!    width never jumps by a whole texel.
 //! 2. Steps up: from the smallest level back to the base, each step reads the level below with a
 //!    3x3 tent and blends it over its own level by the level's mix, through premultiplied
 //!    blending into the same target. So the base level ends with every level's light in it, each
@@ -20,16 +23,19 @@
 //! keeps its size as a share of the screen at any pixel ratio, render scale or orientation. The
 //! reference chain has [`LEVELS`] levels from [`MAX_SIZE`] texels down to 1. Each level takes a
 //! share of the glow, its weight, and a frame draws only the levels up to the last one with a
-//! weight: the default weights reach the level of 4 texels, a quarter of the short side. A smaller
-//! base drops the narrowest levels and keeps the widest, so the glow keeps its size: its finest
-//! detail folds into the base level, with the shares of the levels it drops. The quality setting
-//! sets the base, which is never more than half the canvas's short side.
+//! weight: the default weights reach the level of 4 texels, a quarter of the short side. The quality
+//! setting sets the base. The base is never more than half the canvas's short side, nor more than
+//! half the drawn image's when a render scale shrinks it. Its levels may then lie between two of the
+//! reference's, so the weights follow the levels' real widths ([`Bloom::shares`]): each reference
+//! level's share goes to the two drawn levels around its width, and those finer than the base fold
+//! into it.
 //!
 //! The governor's step halves the base during play with no new GPU object: every level draws into
 //! a corner of half its target, and the steps of the last level do not run. A new render scale
-//! changes only where the first step reads the scene color. The steps' settings live in one
-//! uniform buffer, a block of 256 bytes per step and one for the final pass. A frame writes and
-//! uploads it only when a setting, the canvas, the render scale or the governor's step changed.
+//! changes where the first step reads the scene color and, where it shrinks the base, the corners,
+//! a texel at a time. The steps' settings live in one uniform buffer, a block of 256 bytes per step
+//! and one for the final pass. A frame writes and uploads it only when a setting, the canvas, the
+//! render scale or the governor's step changed.
 //!
 //! WebGPU draws a corner into the first rows of its target. WebGL2 counts rows from the bottom and
 //! draws a corner into the last ones, at the top, so its blocks place each corner there.
@@ -62,6 +68,10 @@ pub(crate) const FORMAT: u32 = null3d_gpu::drawlist::format::RGBA16_FLOAT;
 /// The most steps of the chain: a step down into each level, then a step up into each but the
 /// last.
 pub(crate) const STEPS: usize = 2 * LEVELS - 1;
+
+/// Canvas pixels under a base texel from which the first step reads blocks of four pixels instead of
+/// single ones: a texel then still takes enough reads to weigh them evenly.
+const BLOCK_SPAN: u32 = 4;
 
 /// The kinds of step that `bloom.wgsl` draws: the first step down, a later step down, a step up.
 const MODE_FIRST_DOWN: u32 = 0;
@@ -160,34 +170,51 @@ impl Bloom {
         }
     }
 
-    /// The levels that a chain whose base is reference level `offset` draws, of the `available`
-    /// ones: those up to the last level with a weight above 0, and at least the base.
-    pub(crate) fn drawn_levels(&self, offset: usize, available: usize) -> usize {
-        let last = self
-            .weights
-            .iter()
-            .rposition(|&w| w.is_finite() && w > 0.0)
-            .unwrap_or(0);
-        (last.saturating_sub(offset) + 1).clamp(1, available.max(1))
-    }
-
-    /// The mix of each step up of a chain whose base is reference level `offset`, so that each
-    /// level holds its share of the glow. The base takes the shares of the reference levels it
-    /// folds in. A step up into level `k` keeps `1 - mix` of level `k`'s own light, and the rest
-    /// comes from the levels below.
-    fn mixes(&self, offset: usize) -> [f32; LEVELS] {
+    /// Each level's share of the glow in a chain of `available` levels whose base has `base` texels
+    /// on the short side. A reference level's light keeps its spread: it goes to the two levels
+    /// around its own size, by the squares of their widths. The base takes the light of the
+    /// reference levels finer than it, and the last level that of the wider ones.
+    fn shares(&self, base: u32, available: usize) -> [f32; LEVELS] {
+        let levels = available.clamp(1, LEVELS);
+        let last = levels - 1;
         let weights = self
             .weights
             .map(|w| if w.is_finite() { w.max(0.0) } else { 0.0 });
         let sum: f32 = weights.iter().sum();
+        // How many of a level's texels span the short side, and the square of a texel's width there.
+        let size = |level: usize| base.max(1) as f32 / (1 << level) as f32;
+        let square = |texels: f32| texels.powi(-2);
         let mut shares = [0.0; LEVELS];
-        if sum > 0.0 {
-            for (reference, weight) in weights.iter().enumerate() {
-                shares[reference.saturating_sub(offset)] += weight / sum;
-            }
-        } else {
+        if sum <= 0.0 {
             shares[0] = 1.0;
+            return shares;
         }
+        for (reference, weight) in weights.iter().enumerate() {
+            let share = weight / sum;
+            let texels = (MAX_SIZE >> reference) as f32;
+            // The last level that is at least as fine as the reference level.
+            let level = (0..levels).rposition(|k| size(k) >= texels).unwrap_or(0);
+            let (finer, wider) = (square(size(level)), square(size((level + 1).min(last))));
+            let next = if wider > finer {
+                ((square(texels) - finer) / (wider - finer)).clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            shares[level] += share * (1.0 - next);
+            shares[(level + 1).min(last)] += share * next;
+        }
+        shares
+    }
+
+    /// The levels that a frame draws of a chain with these `shares`: those up to the last level with
+    /// a share, and at least the base.
+    fn drawn_levels(shares: &[f32; LEVELS]) -> usize {
+        shares.iter().rposition(|&share| share > 0.0).unwrap_or(0) + 1
+    }
+
+    /// The mix of each step up, so that each level holds its share of the glow. A step up into
+    /// level `k` keeps `1 - mix` of level `k`'s own light, and the rest comes from the levels below.
+    fn mixes(shares: &[f32; LEVELS]) -> [f32; LEVELS] {
         let mut mixes = [0.0; LEVELS];
         let mut rest = 1.0f32;
         for (mix, share) in mixes.iter_mut().zip(shares) {
@@ -228,13 +255,16 @@ pub(crate) fn level_map(
         size,
         halvings,
     };
-    let area = layout.level(level);
-    let map = CornerMap::new(
-        area,
-        Area {
-            extent: (1, 1),
-            corner: (1, 1),
-        },
+    let image = Area {
+        extent: (1, 1),
+        corner: (1, 1),
+    };
+    let base = layout.base_corner();
+    let span = |texels: u32| texels as f32 / (1u32 << level) as f32;
+    let map = CornerMap::scaled(
+        layout.level(level),
+        image,
+        [span(base.0), span(base.1)],
         rows_from_bottom,
     );
     let [x, y, _, offset] = map.map;
@@ -275,17 +305,20 @@ impl Default for ChainFrame {
 }
 
 impl ChainFrame {
-    /// The reference level that the frame's base draws for a canvas of `canvas` pixels, and the
-    /// levels it has from there: the declared levels, less one for each halving of the base that
-    /// half the canvas's short side needs, and less the governor's halvings. At least the base.
-    pub(crate) fn levels(self, canvas: (u32, u32)) -> (usize, usize) {
-        let size = self.size.clamp(MIN_SIZE, MAX_SIZE);
-        let fitted = Size::short_side(size as u16, canvas);
-        let canvas_halvings = (size / fitted.max(1)).ilog2() as usize;
-        let available = declared_levels(size)
-            .saturating_sub(canvas_halvings + self.halvings as usize)
-            .max(1);
-        (LEVELS - available, available)
+    /// The levels that a frame of `canvas` pixels at render scale `scale` draws for `bloom`.
+    pub(crate) fn drawn_levels(
+        self,
+        bloom: &Bloom,
+        canvas: (u32, u32),
+        scale: RenderScale,
+    ) -> usize {
+        let layout = Layout {
+            canvas,
+            scale,
+            size: self.size,
+            halvings: self.halvings,
+        };
+        Bloom::drawn_levels(&layout.shares(bloom))
     }
 }
 
@@ -374,20 +407,27 @@ impl CornerMap {
 
     /// The map from `target`'s drawn corner onto `source`'s.
     pub(crate) fn new(source: Area, target: Area, rows_from_bottom: bool) -> Self {
-        let (extent, corner, drawn) = (source.extent, source.corner, target.corner);
-        let per_pixel = [
-            corner.0 as f32 / (drawn.0 as f32 * extent.0 as f32),
-            corner.1 as f32 / (drawn.1 as f32 * extent.1 as f32),
+        let ratio = [
+            source.corner.0 as f32 / target.corner.0 as f32,
+            source.corner.1 as f32 / target.corner.1 as f32,
         ];
+        Self::scaled(source, target, ratio, rows_from_bottom)
+    }
+
+    /// The map that sets each pixel of `target` over `ratio` texels of `source`, from the image's
+    /// top left on. The last pixels may reach past the source's corner, where a read clamps.
+    fn scaled(source: Area, target: Area, ratio: [f32; 2], rows_from_bottom: bool) -> Self {
+        let (extent, corner) = (source.extent, source.corner);
+        let per_pixel = [ratio[0] / extent.0 as f32, ratio[1] / extent.1 as f32];
         let source_rows = rows_before(extent.1, corner.1, rows_from_bottom) as f32;
-        let target_rows = rows_before(target.extent.1, drawn.1, rows_from_bottom) as f32;
+        // Rows from the bottom hold the image's top row last, so the two last rows line up.
+        let first_row = if rows_from_bottom {
+            1.0 - target.extent.1 as f32 * per_pixel[1]
+        } else {
+            0.0
+        };
         Self {
-            map: [
-                per_pixel[0],
-                per_pixel[1],
-                0.0,
-                source_rows / extent.1 as f32 - target_rows * per_pixel[1],
-            ],
+            map: [per_pixel[0], per_pixel[1], 0.0, first_row],
             bounds: [
                 0.5 / extent.0 as f32,
                 (source_rows + 0.5) / extent.1 as f32,
@@ -414,16 +454,62 @@ struct Layout {
 }
 
 impl Layout {
-    /// The area of level `level`: its target, and the corner of the governor's halvings.
+    /// The most texels on the short side of a drawn base: the setting's, less the governor's
+    /// halvings.
+    fn largest_base(self) -> u32 {
+        let (width, height) = level_size(self.size, 0).extent(self.canvas);
+        width.min(height).div_ceil(1 << self.halvings.min(31))
+    }
+
+    /// The pixels between two of the first step's reads. A read at a pixel's center takes that
+    /// pixel, and one between two pixels takes a block of four. A base texel that spans at least
+    /// [`BLOCK_SPAN`] pixels of the canvas reads blocks. The canvas decides, not the render size, so
+    /// the reads keep their kind while the render scale moves.
+    fn first_step(self) -> u32 {
+        let short = self.canvas.0.min(self.canvas.1);
+        if short >= BLOCK_SPAN * self.largest_base() {
+            2
+        } else {
+            1
+        }
+    }
+
+    /// The base's drawn corner. Its texels span at least two of the first step's reads each way, so
+    /// that the tent's weights add up evenly: a render scale that leaves fewer pixels shrinks it.
+    fn base_corner(self) -> (u32, u32) {
+        let short = self.canvas.0.min(self.canvas.1).max(1);
+        let (width, height) = self.scene().corner;
+        let base = self
+            .largest_base()
+            .min(width.min(height).div_ceil(2 * self.first_step()))
+            .max(1);
+        let extent = level_size(self.size, 0).extent(self.canvas);
+        let side = |pixels: u32, most: u32| {
+            let scaled =
+                (u64::from(pixels) * u64::from(base) + u64::from(short) / 2) / u64::from(short);
+            (scaled as u32).clamp(1, most)
+        };
+        (side(self.canvas.0, extent.0), side(self.canvas.1, extent.1))
+    }
+
+    /// Each level's share of `bloom`'s glow in this frame.
+    fn shares(self, bloom: &Bloom) -> [f32; LEVELS] {
+        let corner = self.base_corner();
+        let base = corner.0.min(corner.1);
+        // The last level has 1 texel on the short side.
+        let levels = declared_levels(self.size).min(base.next_power_of_two().ilog2() as usize + 1);
+        bloom.shares(base, levels)
+    }
+
+    /// The area of level `level`: its target, and the corner that the frame draws.
     fn level(self, level: usize) -> Area {
-        let base = level_size(self.size, 0).extent(self.canvas);
-        let halve = |times: usize| {
-            let by = 1u32 << times.min(31);
-            (base.0.div_ceil(by), base.1.div_ceil(by))
+        let halve = |(width, height): (u32, u32)| {
+            let by = 1u32 << level.min(31);
+            (width.div_ceil(by), height.div_ceil(by))
         };
         Area {
-            extent: halve(level),
-            corner: halve(level + self.halvings as usize),
+            extent: halve(level_size(self.size, 0).extent(self.canvas)),
+            corner: halve(self.base_corner()),
         }
     }
 
@@ -433,9 +519,8 @@ impl Layout {
     }
 }
 
-/// The block of step `step` of a chain of `levels` declared levels, whose base is reference
-/// level `offset`, for the frame's `layout`, with rows counted from the bottom on WebGL2
-/// (`rows_from_bottom`).
+/// The block of step `step` of a chain of `levels` declared levels, for the frame's `layout`, with
+/// rows counted from the bottom on WebGL2 (`rows_from_bottom`).
 fn step_block(
     step: usize,
     levels: usize,
@@ -451,7 +536,14 @@ fn step_block(
         map,
         bounds,
         source: texel,
-    } = CornerMap::new(source, target, rows_from_bottom);
+    } = if source_level.is_none() {
+        CornerMap::new(source, target, rows_from_bottom)
+    } else {
+        // A level's texels are exactly twice as wide as those of the level above it, also where its
+        // corner rounds up to whole texels. So the widths follow the base's without a jump.
+        let ratio = if up { 0.5 } else { 2.0 };
+        CornerMap::scaled(source, target, [ratio; 2], rows_from_bottom)
+    };
     // A step down spaces its taps by half a pixel of its target: a source texel where the source
     // has twice the target's size. A step up spaces its tent by a texel of its source.
     let spacing = if up {
@@ -462,7 +554,16 @@ fn step_block(
     let first = source_level.is_none();
     StepBlock {
         scale: [map[0], map[1], spacing[0], spacing[1]],
-        origin: [map[2], map[3], 0.0, 0.0],
+        origin: [
+            map[2],
+            map[3],
+            if first {
+                layout.first_step() as f32
+            } else {
+                0.0
+            },
+            0.0,
+        ],
         bounds,
         threshold: if first { bloom.threshold.max(0.0) } else { 0.0 },
         knee: bloom.knee.max(0.0),
@@ -500,21 +601,23 @@ fn final_reads(canvas: (u32, u32), base: (u32, u32)) -> f64 {
 /// the measure that D-21 compares methods by. The second number counts the reads of the steps
 /// up's blending, which reads each target once.
 pub fn texels_per_pixel(bloom: &Bloom, canvas: (u32, u32), size: u32, halvings: u32) -> (f64, f64) {
-    let frame = ChainFrame { size, halvings };
     let layout = Layout {
         canvas,
         scale: RenderScale::FULL,
         size,
         halvings,
     };
-    let (offset, available) = frame.levels(canvas);
-    let active = bloom.drawn_levels(offset, available);
+    let active = Bloom::drawn_levels(&layout.shares(bloom));
     let canvas_pixels = f64::from(canvas.0.max(1)) * f64::from(canvas.1.max(1));
-    let (mut reads, mut blends) = (0.0, 0.0);
+    // The first step's tent spans two texels each way, so each canvas pixel falls under four tents.
+    let mut reads = 4.0 * canvas_pixels / f64::from(layout.first_step().pow(2));
+    let mut blends = 0.0;
     for level in 0..active {
         let (w, h) = layout.level(level).corner;
         let pixels = f64::from(w) * f64::from(h);
-        reads += 13.0 * pixels;
+        if level > 0 {
+            reads += 13.0 * pixels;
+        }
         if level + 1 < active {
             reads += 9.0 * pixels;
             blends += pixels;
@@ -737,9 +840,9 @@ impl BloomPass {
             size: frame.size,
             halvings: frame.halvings,
         };
-        let (offset, available) = frame.levels(canvas);
-        self.active = bloom.drawn_levels(offset, available.min(self.levels));
-        let mixes = bloom.mixes(offset);
+        let shares = layout.shares(&bloom);
+        self.active = Bloom::drawn_levels(&shares).min(self.levels);
+        let mixes = Bloom::mixes(&shares);
         for step in 0..self.steps() {
             let block = step_block(
                 step,
@@ -819,63 +922,115 @@ pub(crate) fn bytes_of<T: Copy>(block: &T) -> &[u8] {
 mod tests {
     use super::*;
 
-    /// The shares of the glow that a chain's mixes give its levels.
-    fn shares(mixes: &[f32; LEVELS], levels: usize) -> Vec<f32> {
-        let mut rest = 1.0;
-        (0..levels)
-            .map(|level| {
-                if level + 1 == levels {
-                    rest
-                } else {
-                    let share = rest * (1.0 - mixes[level]);
-                    rest *= mixes[level];
-                    share
-                }
-            })
-            .collect()
+    /// The layout of a frame of `canvas` pixels at `thousandths` of its scale.
+    fn layout(canvas: (u32, u32), thousandths: u32, size: u32, halvings: u32) -> Layout {
+        Layout {
+            canvas,
+            scale: RenderScale::from_thousandths(thousandths),
+            size,
+            halvings,
+        }
+    }
+
+    /// The square of the glow's width as a share of the image's short side, less what its narrowest
+    /// part adds: the levels' squared widths, weighed by their shares.
+    fn spread(shares: &[f32; LEVELS], base: u32) -> f32 {
+        let level = |k: usize| shares[k] * (base as f32 / (1 << k) as f32).powi(-2);
+        (0..LEVELS).map(level).sum()
     }
 
     #[test]
-    fn the_mixes_give_each_level_its_share_and_fold_the_dropped_levels_into_the_base() {
+    fn the_mixes_give_each_level_its_share() {
         let bloom = Bloom {
             weights: [1.0, 1.0, 2.0, 0.0, 0.0, 0.0, 0.0, 4.0, 0.0, 0.0],
             ..Bloom::default()
         };
-        assert_eq!(bloom.drawn_levels(0, LEVELS), 8);
-        let full = shares(&bloom.mixes(0), 8);
-        let expected = [0.125, 0.125, 0.25, 0.0, 0.0, 0.0, 0.0, 0.5];
-        for (got, want) in full.iter().zip(expected) {
-            assert!((got - want).abs() < 1e-6, "{full:?}");
+        let shares = bloom.shares(512, LEVELS);
+        assert_eq!(shares[..8], [0.125, 0.125, 0.25, 0.0, 0.0, 0.0, 0.0, 0.5]);
+        assert_eq!(Bloom::drawn_levels(&shares), 8);
+        let mixes = Bloom::mixes(&shares);
+        let mut rest = 1.0;
+        for (level, share) in shares.iter().enumerate().take(8) {
+            assert!((rest * (1.0 - mixes[level]) - share).abs() < 1e-6);
+            rest *= mixes[level];
         }
         // A base two levels smaller holds the three narrowest levels' light.
-        assert_eq!(bloom.drawn_levels(2, LEVELS - 2), 6);
-        let folded = shares(&bloom.mixes(2), 6);
-        let expected = [0.5, 0.0, 0.0, 0.0, 0.0, 0.5];
-        for (got, want) in folded.iter().zip(expected) {
-            assert!((got - want).abs() < 1e-6, "{folded:?}");
-        }
+        let folded = bloom.shares(128, LEVELS - 2);
+        assert_eq!(folded[..6], [0.5, 0.0, 0.0, 0.0, 0.0, 0.5]);
         // The widest levels draw only with a weight.
         let wide = Bloom {
             weights: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0],
             ..bloom
         };
-        assert_eq!(wide.drawn_levels(0, LEVELS), LEVELS);
-        assert_eq!(wide.drawn_levels(3, 4), 4);
-        let default = shares(&Bloom::default().mixes(0), 8);
-        assert!((default.iter().sum::<f32>() - 1.0).abs() < 1e-5);
-        for (got, want) in default.iter().zip(DEFAULT_WEIGHTS) {
-            assert!((got - want).abs() < 1e-3, "{default:?}");
-        }
+        assert_eq!(Bloom::drawn_levels(&wide.shares(512, LEVELS)), LEVELS);
+        assert_eq!(Bloom::drawn_levels(&wide.shares(64, 4)), 4);
         // Weights of 0 put all the light in the base.
         let none = Bloom {
             weights: [0.0; LEVELS],
             ..Bloom::default()
         };
-        assert_eq!(none.mixes(0)[0], 0.0);
+        assert_eq!(Bloom::mixes(&none.shares(512, LEVELS))[0], 0.0);
     }
 
     #[test]
-    fn the_base_keeps_the_glow_size_as_it_shrinks() {
+    fn the_glow_keeps_its_width_at_any_height() {
+        // Weights without the levels finer than the smallest base here, which fold into it.
+        let bloom = Bloom {
+            weights: [0.0, 0.0, 0.2, 0.2, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1],
+            ..Bloom::default()
+        };
+        let reference = spread(&bloom.shares(512, LEVELS), 512);
+        for short in [300, 540, 720, 900, 1000, 1080, 1440, 2160] {
+            let at = layout((short * 16 / 9, short), 1000, 512, 0);
+            let base = at.base_corner().1;
+            let shares = at.shares(&bloom);
+            assert!((shares.iter().sum::<f32>() - 1.0).abs() < 1e-5);
+            let width = spread(&shares, base);
+            assert!((width / reference - 1.0).abs() < 1e-3, "{short}: {width}");
+        }
+    }
+
+    #[test]
+    fn the_glow_changes_smoothly_as_the_render_scale_moves() {
+        let bloom = Bloom::default();
+        for (canvas, size, halvings) in [
+            ((1600, 900), 512, 0),
+            ((1920, 1080), 512, 0),
+            ((2560, 1440), 512, 0),
+            ((3840, 2160), 512, 0),
+            ((1920, 1080), 512, 1),
+            ((540, 932), 64, 0),
+        ] {
+            let whole = layout(canvas, 1000, size, halvings);
+            let (mut corner, mut shares) = (whole.base_corner(), whole.shares(&bloom));
+            for thousandths in (250..1000).rev() {
+                let at = layout(canvas, thousandths, size, halvings);
+                assert_eq!(at.first_step(), whole.first_step(), "{canvas:?}");
+                assert_eq!(at.level(0).extent, whole.level(0).extent, "no new texture");
+                let (next, now) = (at.base_corner(), at.shares(&bloom));
+                assert!(
+                    corner.0 - next.0 <= 4 && corner.1 - next.1 <= 4,
+                    "{canvas:?}"
+                );
+                // The levels take the glow over from each other, and its width stays.
+                let (before, after) = (
+                    spread(&shares, corner.0.min(corner.1)),
+                    spread(&now, next.0.min(next.1)),
+                );
+                assert!(
+                    (after / before - 1.0).abs() < 0.01,
+                    "{canvas:?} at {thousandths}: {before} to {after}"
+                );
+                let scene = at.scene().corner;
+                let span = scene.0.min(scene.1) as f32 / next.0.min(next.1) as f32;
+                assert!(span > 1.95 * at.first_step() as f32, "{canvas:?}: {span}");
+                (corner, shares) = (next, now);
+            }
+        }
+    }
+
+    #[test]
+    fn the_base_is_at_most_half_the_drawn_image() {
         assert_eq!(declared_levels(512), 10);
         assert_eq!(declared_levels(256), 9);
         assert_eq!(declared_levels(128), 8);
@@ -884,30 +1039,29 @@ mod tests {
         // The last level has 1 texel on the short side, and the default's widest level 4, at every
         // size.
         for size in [512, 256, 128, 64] {
+            let at = layout(canvas, 1000, size, 0);
             let levels = declared_levels(size);
-            assert_eq!(level_size(size, levels - 1).extent(canvas).1, 1, "{size}");
-            let (offset, available) = ChainFrame { size, halvings: 0 }.levels(canvas);
-            let drawn = Bloom::default().drawn_levels(offset, available);
-            assert_eq!(level_size(size, drawn - 1).extent(canvas).1, 4, "{size}");
+            assert_eq!(at.level(levels - 1).corner.1, 1, "{size}");
+            let drawn = Bloom::drawn_levels(&at.shares(&Bloom::default()));
+            assert_eq!(at.level(drawn - 1).corner.1, 4, "{size}");
         }
         assert_eq!(level_size(512, 0).extent(canvas), (910, 512));
         // A portrait canvas takes its width as the short side.
         assert_eq!(level_size(128, 0).extent((540, 932)), (128, 221));
-        // The base is never more than half the short side: 900 rows hold 256 texels, so the
-        // chain drops its narrowest level.
-        assert_eq!(level_size(512, 0).extent((1600, 900)), (455, 256));
-        let frame = ChainFrame {
-            size: 512,
-            halvings: 0,
-        };
-        assert_eq!(frame.levels((1600, 900)), (1, 9));
-        assert_eq!(frame.levels(canvas), (0, 10));
-        let halved = ChainFrame {
-            halvings: 1,
-            ..frame
-        };
-        assert_eq!(halved.levels(canvas), (1, 9));
-        assert_eq!(halved.levels((2, 2)), (9, 1));
+        assert_eq!(level_size(512, 0).extent((1600, 900)), (800, 450));
+        assert_eq!(
+            layout((1600, 900), 1000, 512, 0).level(0).corner,
+            (800, 450)
+        );
+        // At half the render scale the base shrinks to half the drawn rows, and the governor's
+        // halving halves the setting's base first.
+        assert_eq!(layout(canvas, 500, 512, 0).level(0).corner, (480, 270));
+        assert_eq!(layout(canvas, 1000, 512, 1).level(0).corner, (455, 256));
+        assert_eq!(layout((2, 2), 1000, 512, 1).level(0).corner, (1, 1));
+        // Tall canvases and coarse bases read blocks of four pixels.
+        assert_eq!(layout((2560, 1440), 1000, 512, 0).first_step(), 1);
+        assert_eq!(layout((3840, 2160), 1000, 512, 0).first_step(), 2);
+        assert_eq!(layout((540, 932), 1000, 64, 0).first_step(), 2);
     }
 
     #[test]
@@ -932,7 +1086,7 @@ mod tests {
             size: 512,
             halvings: 0,
         };
-        let mixes = bloom.mixes(0);
+        let mixes = Bloom::mixes(&layout.shares(&bloom));
         let first = step_block(0, 8, &bloom, &mixes, layout, false);
         assert_eq!(first.mode, MODE_FIRST_DOWN);
         // The threshold and its soft edge take the exposure, as the scene color does.
@@ -945,14 +1099,15 @@ mod tests {
         assert_eq!((exposed.threshold, exposed.knee), (0.25, 0.125));
         assert_eq!(first.scale[1], 1.0 / 512.0);
         assert_eq!(first.bounds[3], 1079.5 / 1080.0);
+        assert_eq!(first.origin[2], 1.0);
         let half = Layout {
-            scale: RenderScale::from_thousandths(500),
+            scale: RenderScale::from_thousandths(960),
             ..layout
         };
-        // At half scale the first step reads half as far into the scene color per pixel, and the
-        // later steps read as they did.
+        // At a scale that leaves the base whole, the first step reads less far into the scene color
+        // per pixel, and the later steps read as they did.
         let first_half = step_block(0, 8, &bloom, &mixes, half, false);
-        assert!((first_half.scale[1] * 2.0 - first.scale[1]).abs() < 1e-9);
+        assert!((first_half.scale[1] - 1037.0 / (512.0 * 1080.0)).abs() < 1e-8);
         assert_eq!(
             step_block(3, 8, &bloom, &mixes, layout, true),
             step_block(3, 8, &bloom, &mixes, half, true)
@@ -969,6 +1124,25 @@ mod tests {
         let down = step_block(1, 8, &bloom, &mixes, governed, false);
         assert_eq!(down.bounds[3], 255.5 / 512.0);
         assert_eq!(down.scale[1], 256.0 / (128.0 * 512.0));
+        // A corner of 225 texels takes 113 below it, and each still spans exactly two.
+        let odd = Layout {
+            canvas: (1600, 900),
+            scale: RenderScale::from_thousandths(500),
+            ..layout
+        };
+        assert_eq!((odd.level(0).corner.1, odd.level(1).corner.1), (225, 113));
+        let rows = odd.level(0).extent.1 as f32;
+        let down = step_block(1, 8, &bloom, &mixes, odd, false);
+        assert_eq!(down.scale[1] * rows, 2.0);
+        let up = step_block(14, 8, &bloom, &mixes, odd, false);
+        assert_eq!(up.scale[1] * odd.level(1).extent.1 as f32, 0.5);
+        // The image spans 112.5 of them, which an effect that reads the level follows.
+        let place = level_map(1, odd.canvas, odd.scale, odd.size, 0, false);
+        assert_eq!(place[1] * odd.level(1).extent.1 as f32, 112.5);
+        // The top row reads the same place where rows count from the bottom.
+        let gl = step_block(1, 8, &bloom, &mixes, odd, true);
+        let top = odd.level(1).extent.1 as f32 - 0.5;
+        assert!((1.0 - (top * gl.scale[1] + gl.origin[1]) - 0.5 * gl.scale[1]).abs() < 1e-6);
         // WebGL2 draws the same corners into the top rows: level 1's corner starts at row 128 of
         // 256, and its first row reads between level 0's rows 256 and 257 of 512.
         let gl = step_block(1, 8, &bloom, &mixes, governed, true);
@@ -981,16 +1155,21 @@ mod tests {
     fn the_chain_reads_fewer_texels_than_the_canvas_has() {
         let bloom = Bloom::default();
         let (reads, blends) = texels_per_pixel(&bloom, (1920, 1080), 512, 0);
-        assert!(reads > 7.0 && reads < 8.0, "{reads}");
+        assert!(reads > 8.0 && reads < 9.0, "{reads}");
         assert!(blends < 0.4, "{blends}");
         // On a phone's canvas a base of 128 or Low's 64 spans more than 4 pixels a texel, so the
         // final pass reads 4 taps of it. The chain still reads fewer texels than
         // `UnrealBloomPass`'s steps, about 10.8.
         let phone = texels_per_pixel(&bloom, (540, 932), 128, 0).0;
-        assert!(phone > 5.0 && phone < 6.0, "{phone}");
+        assert!(phone > 5.0 && phone < 6.5, "{phone}");
         let low = texels_per_pixel(&bloom, (540, 932), 64, 0).0;
-        assert!(low > 4.0 && low < 5.0, "{low}");
+        assert!(low > 5.0 && low < 5.5, "{low}");
         assert!(texels_per_pixel(&bloom, (1920, 1080), 512, 1).0 < reads / 2.0);
+        // Every canvas stays below those steps, and a tall one costs less per pixel.
+        for (canvas, most) in [((1600, 900), 9.2), ((2560, 1440), 7.5), ((3840, 2160), 3.2)] {
+            let reads = texels_per_pixel(&bloom, canvas, 512, 0).0;
+            assert!(reads < most, "{canvas:?}: {reads}");
+        }
     }
 
     #[test]
@@ -1051,7 +1230,8 @@ mod tests {
         );
         // Of the 10 levels declared, the default weights draw 8, and the halving 7.
         assert!(!pass.draws(7) && !pass.draws(12) && pass.draws(13));
-        assert_eq!(pass.corners[0], (455, 256));
+        // The halved base reads blocks of four pixels, so it has a quarter of the 756 drawn rows.
+        assert_eq!(pass.corners[0], (336, 189));
     }
 
     #[test]

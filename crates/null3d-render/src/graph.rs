@@ -180,7 +180,7 @@ pub enum Size {
     Halved(u8),
     /// The canvas's shape with `texels` on its short side, halved `halvings` times each way,
     /// rounding up, as the levels of bloom's chain are. The short side takes at most half the
-    /// canvas's: `texels` halves until it fits. The render scale leaves the size whole.
+    /// canvas's. The render scale leaves the size whole.
     ShortSide {
         /// Texels on the short side before the halvings.
         texels: u16,
@@ -266,14 +266,10 @@ impl Size {
     }
 
     /// The texels on the short side of a [`Size::ShortSide`] of `texels` before its halvings:
-    /// `texels` halved until it is at most half the canvas's short side, and at least 1.
-    pub fn short_side(texels: u16, canvas: (u32, u32)) -> u32 {
+    /// `texels`, but at most half the canvas's short side, rounded up, and at least 1.
+    fn short_side(texels: u16, canvas: (u32, u32)) -> u32 {
         let short = canvas.0.max(1).min(canvas.1.max(1));
-        let mut texels = u32::from(texels.max(1));
-        while texels > 1 && texels * 2 > short {
-            texels /= 2;
-        }
-        texels
+        u32::from(texels.max(1)).min(short.div_ceil(2))
     }
 
     /// The size of the texture that the frame makes for this size at render scale `scale`: the
