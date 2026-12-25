@@ -60,7 +60,7 @@ export const SCANS = {
 	plaster: { layer: 0, tile: 2, mean: [0.68, 0.651, 0.629] },
 	rubble: { layer: 1, tile: 2, mean: [0.376, 0.243, 0.136] },
 	tile: { layer: 2, tile: 2.5, mean: [0.311, 0.086, 0.026] },
-	cobble: { layer: 3, tile: 1.8, mean: [0.426, 0.328, 0.213] },
+	cobble: { layer: 3, tile: 1.8, mean: [0.447, 0.346, 0.227] },
 	asphalt: { layer: 4, tile: 3, mean: [0.107, 0.106, 0.093] },
 	// The town's stone has the stucco's fine pits, closer together.
 	limestone: { layer: 0, tile: 1.2, mean: [0.68, 0.651, 0.629] },
@@ -549,7 +549,7 @@ fn surface(input: SurfaceInput) -> Surface {
         color *= mix(vec3f(0.74, 0.71, 0.66), vec3f(1.1, 1.07, 1.03), smoothstep(0.28, 0.7, cloud));
         // The fine parts fade out before they grow smaller than a pixel.
         let pixel = max(length(dp1), length(dp2));
-        let near = 1.0 - smoothstep(0.002, 0.008, pixel);
+        let near = 1.0 - smoothstep(0.0015, 0.004, pixel);
         let lichen = smoothstep(0.6, 0.72, 0.6 * value3(q * 3.7 + 53.0) + 0.4 * value3(q.yzx * 27.0));
         color = mix(color, color * vec3f(0.6, 0.58, 0.5), 0.65 * lichen * (0.45 + 0.55 * max(n.y, 0.0)));
         if (near > 0.0) {

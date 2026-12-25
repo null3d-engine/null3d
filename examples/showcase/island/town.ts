@@ -2592,7 +2592,7 @@ function createSquare(
 		}),
 		'cobble',
 		{
-			color: '#a4947e',
+			color: '#ae9f88',
 			unwrapped: FAN_PERIOD,
 			drift: 0.9,
 			hue: 1,
@@ -2873,6 +2873,17 @@ fn broken(p: vec3f, dp1: vec3f, dp2: vec3f, n: vec3f) -> vec4f {
     return sum;
 }
 
+/// How rough the film of water on a stone is, and the weed that grows on it.
+const FILM_ROUGH: f32 = 0.35;
+const WEED_ROUGH: f32 = 0.72;
+/// The grains of the weed's cushions in a meter, for the larger of their two sizes.
+const WEED_GRAINS: f32 = 31.0;
+
+/// How much of a grain shows: all of it over several pixels, and none before it is as small as two.
+fn grain_shown(grains: f32, pixel: f32) -> f32 {
+    return 1.0 - smoothstep(0.2, 0.5, pixel * grains);
+}
+
 /// A normal bent by a height in meters, from how the height changes over the screen.
 fn embossed(n: vec3f, place: vec3f, height: f32) -> vec3f {
     let right = dpdx(place);
@@ -2928,14 +2939,25 @@ fn surface(input: SurfaceInput) -> Surface {
     let band = wet * smoothstep(-0.35, 0.0, at.y);
     s.baseColor *= mix(mix(1.0, 0.8, wet), 0.42, band);
     // Dry stone has no sheen: only the wet band shines.
-    s.roughness = mix(max(s.roughness, 0.92), 0.35, wet * smoothstep(-0.1, 0.05, at.y));
+    let pixel = max(length(dp1), length(dp2));
+    let film = FILM_ROUGH + 0.25 * smoothstep(0.003, 0.012, pixel);
+    s.roughness = mix(max(s.roughness, 0.92), film, wet * smoothstep(-0.1, 0.05, at.y));
     // Weed grows in tufts from the waterline down, thickest on what faces up, and thins in the deep.
     let tufts = smoothstep(-0.25, 0.5, sin(at.x * 5.3 + at.y * 4.1) * sin(at.z * 4.7 - at.y * 3.3)
         + 0.6 * sin(at.x * 13.1) * sin(at.z * 11.7 + at.y * 9.0) + 0.5 * mapped.y);
     // Its cushions stand up from the stone with a soft edge.
     let weed = (1.0 - smoothstep(-0.12, 0.12, ragged)) * smoothstep(-1.6, -0.2, at.y) * tufts;
     s.baseColor = mix(s.baseColor, vec3f(0.045, 0.065, 0.022) * (0.6 + texel.g), 0.85 * weed);
-    let relief = weed * (0.03 + 0.012 * near * fbm3(at * 31.0, 2u));
+    let coarse = grain_shown(WEED_GRAINS, pixel);
+    let fringe = grain_shown(WEED_GRAINS * 2.0, pixel);
+    var cushions = 0.0;
+    if (coarse > 0.0) {
+        cushions = 0.67 * coarse * fbm3(at * WEED_GRAINS, 1u) + 0.33 * fringe * fbm3(at * WEED_GRAINS * 2.0, 1u);
+    }
+    let relief = weed * (0.03 + 0.012 * near * cushions);
+    // What no longer shows as a bump spreads the light instead.
+    let lost = 1.0 - 0.67 * coarse - 0.33 * fringe;
+    s.roughness = max(s.roughness, mix(0.0, WEED_ROUGH + 0.16 * lost, weed));
     mapped = embossed(mapped, input.relativePosition, relief);
     s.normal = mapped;
     s.diffuseNormal = mapped;
