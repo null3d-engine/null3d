@@ -3081,6 +3081,71 @@ mod tests {
         texels
     }
 
+    /// A table that no longer fits its buffer or its texture gets a new one, which holds nothing,
+    /// so all of its rows go up again though none of them changed.
+    #[test]
+    fn a_table_whose_buffer_is_made_again_uploads_every_row() {
+        let settings = scene_settings(&RendererConfig::default());
+        let mut scene = SceneStorage::with_capacity(8);
+        scene.apply_commands(&[], 1).unwrap();
+        scene.update_transforms(&JobSystem::new(0));
+        let mut layout = Layout::default();
+        let targets = PassTargets {
+            color_format: format::CANVAS,
+            depth_format: format::DEPTH32_FLOAT,
+            samples: 4,
+            permutation: 0,
+            mask_format: format::NONE,
+        };
+        layout
+            .rebuild(
+                &settings,
+                &mut PipelineCache::default(),
+                targets,
+                &scene,
+                &BatchTable::with_capacity(1),
+                scene.parity(),
+                u32::MAX,
+                CasterPasses::default(),
+                Prepass::Off,
+                &Skinning::default(),
+                &mut KeyCounts::new(),
+                targets,
+                false,
+                0,
+            )
+            .unwrap();
+        let (entries, _) = layout.table_ids();
+        let rows = layout.sources;
+        // The rows of the entries, the layers and the ranges that one frame uploads.
+        let uploaded = |layout: &mut Layout| {
+            let mut list = DrawList::with_capacity(4096);
+            let mut arena = UploadArena::default();
+            arena.begin_frame().unwrap();
+            layout.apply(&mut list, &mut arena, u32::MAX).unwrap();
+            let written = |id: u32| {
+                null3d_gpu::drawlist::decode(list.words())
+                    .map(Result::unwrap)
+                    .filter(|c| c.op == Op::WriteBuffer && c.operands[0] == id)
+                    .map(|c| c.operands[3] / 4)
+                    .sum::<u32>()
+            };
+            let ranges = range_writes(&list, &arena).len() as u32;
+            [written(entries), written(ids::SOURCE_LAYERS), ranges]
+        };
+        assert!(rows > 0);
+        assert!(uploaded(&mut layout).iter().all(|&count| count >= rows));
+        assert_eq!(uploaded(&mut layout), [0; 3], "nothing changed");
+        layout.buffer_sizes[1] = 0;
+        assert_eq!(uploaded(&mut layout), [rows, 0, 0], "new entries");
+        layout.buffer_sizes[2] = 0;
+        assert_eq!(uploaded(&mut layout), [0, rows, 0], "new layers");
+        layout.ranges_rows = 0;
+        let [entries, layers, ranges] = uploaded(&mut layout);
+        assert_eq!([entries, layers], [0; 2], "a new ranges texture");
+        assert!(ranges >= rows, "{ranges} of {rows} ranges");
+    }
+
     /// The culling shader reads each source's range from the start of one texel of the ranges
     /// texture. This gives three objects different ranges, records the frame's upload and reads
     /// what the shader would see for each source.

@@ -6218,6 +6218,34 @@ mod tests {
         assert_eq!(second.used, 100);
     }
 
+    /// The writes of new meshes read the pages' own memory, so a mesh that moves within its page
+    /// before the frame is drawn moves in a copy, and the bytes that the frame reads stay.
+    #[test]
+    fn a_page_keeps_the_memory_that_a_frame_uploads_from() {
+        let mut meshes = MeshStorage::new(crate::meshes::Packing::SharedBuffers);
+        let mesh = crate::geometry::box_geometry(1.0, 1.0, 1.0, [1, 1, 1]).unwrap();
+        let first = meshes.add(&mesh).unwrap();
+        meshes.add(&mesh).unwrap();
+        let blocks = |meshes: &MeshStorage| {
+            let page = &meshes.pages()[0];
+            let vertices = page.vertices.slices(0..page.vertices.len()).next().unwrap();
+            let indices = page.indices.slices(0..page.indices.len()).next().unwrap();
+            (vertices.as_ptr(), indices.as_ptr())
+        };
+        let before = blocks(&meshes);
+        let mut list = DrawList::with_capacity(256);
+        let mut arena = UploadArena::default();
+        arena.begin_frame().unwrap();
+        MeshBuffers::new(1)
+            .upload(&mut list, &mut arena, meshes.pages_mut(), 1)
+            .unwrap();
+        assert_eq!(blocks(&meshes), before, "an upload moves nothing");
+        meshes.remove(&[first]);
+        let after = blocks(&meshes);
+        assert_ne!(after.0, before.0, "the vertices moved in a copy");
+        assert_ne!(after.1, before.1, "the indices moved in a copy");
+    }
+
     /// A halted builder retries only on a changed scene, a row drop, or a forecast below both the
     /// forecast that failed and the bound it reached. A forecast that holds level never retries,
     /// so a page cannot grind by re-creating its GPU objects every frame.
