@@ -490,12 +490,14 @@ export class Presenter {
 	}
 
 	/**
-	 * True when a held frame may draw: as `ready`, and once no pipeline builds. The sketch records
-	 * held frames that count the pipelines of the frames before them as built, so every run draws
-	 * the same frames, whenever their pipelines finish.
+	 * True when a held frame may draw: as `ready`, and once no build that the frames draw with
+	 * runs. The sketch records held frames that count the pipelines of the frames before them as
+	 * built, so every run draws the same frames, whenever their pipelines finish. WebGL2's programs
+	 * that wait in its queue for no frame to draw them compile only after a frame has drawn, so a
+	 * held frame that waited for them would wait for good.
 	 */
 	readyHeld(frame: number, stale: boolean): boolean {
-		return this.ready(frame, stale) && (stale || !this.renderer.building);
+		return this.ready(frame, stale) && (stale || !this.renderer.holding);
 	}
 
 	/**

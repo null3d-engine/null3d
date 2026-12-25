@@ -367,6 +367,21 @@ describe('the hold loop', () => {
 		expect(drawn).toEqual([1, 2]);
 	});
 
+	it('draws a held frame while only the builds that no frame draws with go on', async () => {
+		const { metrics, slots, drawn, builds, renderer } = setup();
+		const hold = new HoldLoop(slots, renderer, metrics);
+		// WebGL2 without background compiles keeps the programs of objects that no frame draws in a
+		// queue, which compiles them only once a frame has drawn: a held frame that waited for
+		// them would never draw.
+		builds.behind = true;
+		Atomics.store(slots, Slot.HeldFrom, 1);
+		Atomics.store(slots, Slot.FramesPublished, 1);
+		const held = hold.drawHeld();
+		refresh(DISPLAY_HZ, 1);
+		await held;
+		expect(drawn).toEqual([1]);
+	});
+
 	it('fails by the stopped clock when the page runs no callbacks', async () => {
 		const { metrics, slots, renderer } = setup();
 		const hold = new HoldLoop(slots, renderer, metrics);
