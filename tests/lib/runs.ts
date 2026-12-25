@@ -389,19 +389,19 @@ export function readShard(text: string | undefined): Shard | null {
 }
 
 /**
- * The items of one shard of a plan, in the plan's order. An item stays in the shard of the items
- * that `together` names for it, so each group of items that need each other moves as one. The
- * groups, the longest first by the seconds that `seconds` expects of each item, go each to the
+ * The items of each of a plan's `count` shards, in the plan's order. An item stays in the shard of
+ * the items that `together` names for it, so each group of items that need each other moves as one.
+ * The groups, the longest first by the seconds that `seconds` expects of each item, go each to the
  * shard with the fewest seconds so far, the first such shard on a tie. Groups of the same length
  * keep the plan's order. So the split depends only on the plan, and the slow pages spread over the
  * shards in place of meeting in one.
  */
-export function shardItems<Check>(
+export function splitItems<Check>(
 	items: readonly PlanItem<Check>[],
-	{ index, count }: Shard,
+	count: number,
 	together: (item: PlanItem<Check>) => readonly string[],
 	seconds: (item: PlanItem<Check>) => number,
-): PlanItem<Check>[] {
+): PlanItem<Check>[][] {
 	// Each item points to another item of its group, and the group's root points to itself.
 	const parent = new Map(items.map((item) => [item.id, item.id]));
 	const root = (id: string): string => {
@@ -420,7 +420,9 @@ export function shardItems<Check>(
 		shardOf.set(group, shortest);
 		totals[shortest] = (totals[shortest] ?? 0) + length;
 	}
-	return items.filter((item) => shardOf.get(root(item.id)) === index - 1);
+	const shards = Array.from({ length: count }, (): PlanItem<Check>[] => []);
+	for (const item of items) shards[shardOf.get(root(item.id)) as number]?.push(item);
+	return shards;
 }
 
 /**
