@@ -53,7 +53,7 @@ export default defineSketch((ctx) => {
     max: [1.5, 6, 1.5],
   });
   const picture = (image: typeof bake.color, colorSpace: 'srgb' | 'linear') =>
-    textures.fromData({ ...image, colorSpace, wrap: 'clamp', mipmaps: false });
+    textures.fromData({ ...image, colorSpace, wrap: 'clamp', mipmaps: true });
 
   // 10,000 cards on a grid 4 m apart, each turned its own way.
   const positions = new Float32Array(10_000 * 3);
