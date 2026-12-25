@@ -1,4 +1,16 @@
 {
+	"examples/lib/progress.ts": {
+		"clearTimeout": 1,
+		"console": 1,
+		"setTimeout": 1
+	},
+	"packages/engine/src/gpu/webgl2/backend.ts": {
+		"performance": 15
+	},
+	"packages/engine/src/gpu/webgl2/call-timing.ts": {
+		"BroadcastChannel": 1,
+		"performance": 7
+	},
 	"packages/engine/src/gpu/webgl2/programs.ts": {
 		"clearTimeout": 1,
 		"performance": 2
