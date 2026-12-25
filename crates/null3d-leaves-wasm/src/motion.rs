@@ -77,7 +77,7 @@ const STEEP: f32 = 0.8;
 const GETS_DOWN: f32 = 0.002;
 /// How far a leaf on the ground leans, in radians: the least, what chance adds, and what each leaf
 /// under it adds to that.
-const LEAN: [f32; 3] = [0.02, 0.07, 0.08];
+const LEAN: [f32; 3] = [0.01, 0.03, 0.08];
 /// How much higher each leaf of a pile lies than the one under it, in meters.
 const PILED: f32 = 0.006;
 /// The height that the top leaf of the deepest pile lies in, counted in leaves.
@@ -89,7 +89,12 @@ const DRAWN_IN: f32 = 0.25;
 /// The share of the leaves that come to rest on their faces, and how much of the way up to its edges
 /// the middle of such a leaf stands.
 const ON_FACE: f32 = 0.4;
-const STANDS: f32 = 0.7;
+/// How strongly the leaves curl, from the driest to the freshest: for each part of them the rank at
+/// which it ends, and the curl at its two ends. Few curl strongly, some less, and half lie nearly flat.
+const CURLS: [(f32, f32, f32); 3] = [(0.17, 1.0, 0.8), (0.5, 0.75, 0.3), (1.0, 0.12, 0.05)];
+/// How far a leaf on its back tips over, as shares of the way until its curled edge meets the ground:
+/// the least, and what chance adds.
+const TIPS: [f32; 2] = [0.1, 0.25];
 /// How high a laid leaf lies over the height that the page gives it, in meters.
 const LAID_RISE: f32 = 0.002;
 /// The colors of the palest and the darkest dry leaf, a tan and an umber in linear shares, and how
@@ -359,10 +364,10 @@ pub fn activate(block: &mut [f32], leaf: usize) {
 }
 
 /// The turn that holds a leaf's blade along the ground, a little askew in a way of its own. A leaf
-/// that lies on others leans more.
-pub fn lying_turn(slope: [f32; 2], chance: f32, layer: f32) -> Quat {
+/// that lies on others leans more, and `tips` adds to the lean, in radians.
+pub fn lying_turn(slope: [f32; 2], chance: f32, layer: f32, tips: f32) -> Quat {
     let heading = chance * 97.0;
-    let lean = LEAN[0] + (LEAN[1] + LEAN[2] * layer) * (chance * 31.0).fract();
+    let lean = LEAN[0] + (LEAN[1] + LEAN[2] * layer) * (chance * 31.0).fract() + tips;
     let way = chance * 61.0;
     let normal = unit([
         -slope[0] + lean * way.cos(),
@@ -379,32 +384,44 @@ fn on_face(block: &[f32], l: &Leaf) -> bool {
 
 /// The turn of a leaf that lies on a slope with `layer` leaves under it, on its back or its face.
 fn resting_turn(block: &[f32], l: &Leaf, slope: [f32; 2], layer: f32) -> Quat {
-    let turn = lying_turn(slope, l[L_CHANCE], layer);
+    let chance = l[L_CHANCE];
     if on_face(block, l) {
-        compose(turn, about([0.0, 0.0, 1.0], std::f32::consts::PI))
-    } else {
-        turn
+        let turn = lying_turn(slope, chance, layer, 0.0);
+        return compose(turn, about([0.0, 0.0, 1.0], std::f32::consts::PI));
     }
+    let curled = 2.0 * block[H_ARCH] * curl(l);
+    let tips = curled * (TIPS[0] + TIPS[1] * (chance * 71.0).fract());
+    lying_turn(slope, chance, layer, tips)
 }
 
-/// The height of a lying leaf's middle over the ground: over the leaves under it, and over its own
-/// edges where it lies on its face.
-fn lying_height(block: &[f32], l: &Leaf) -> f32 {
-    let stands = if on_face(block, l) {
-        STANDS * block[H_ARCH] * l[L_SIZE] * curl(l)
-    } else {
-        0.0
-    };
-    stands + l[L_LAYER] * PILED
+/// The height of a lying leaf's middle over the ground's slope, at which its lowest point touches the
+/// ground or the leaves under it.
+fn lying_height(block: &[f32], l: &Leaf, turn: Quat, slope: [f32; 2]) -> f32 {
+    let up = turned_back(turn, [-slope[0], 1.0, -slope[1]]);
+    let up = [up[0], up[1] * curl(l), up[2]];
+    let at = block[H_POINTS_AT] as usize;
+    let points = &block[at..at + 3 * block[H_POINTS] as usize];
+    let lowest = points
+        .as_chunks::<3>()
+        .0
+        .iter()
+        .map(|&point| dot(up, point))
+        .reduce(f32::min)
+        .unwrap_or(0.0);
+    l[L_LAYER] * PILED - lowest * l[L_SIZE]
+}
+
+/// How high a leaf's middle lies over the ground, and the turn that it lies in.
+fn lying(block: &[f32], l: &Leaf, slope: [f32; 2]) -> (f32, Quat) {
+    let turn = resting_turn(block, l, slope, l[L_LAYER]);
+    (lying_height(block, l, turn, slope), turn)
 }
 
 /// The pose in which a leaf lies on the ground at its place.
 fn lying_pose(block: &[f32], l: &Leaf, ground: Ground) -> (V3, Quat) {
-    let y = ground.y + block[H_RISE] + lying_height(block, l);
-    (
-        [l[L_PLACE], y, l[L_PLACE + 2]],
-        resting_turn(block, l, ground.slope, l[L_LAYER]),
-    )
+    let (height, turn) = lying(block, l, ground.slope);
+    let y = ground.y + block[H_RISE] + height;
+    ([l[L_PLACE], y, l[L_PLACE + 2]], turn)
 }
 
 /// A leaf's rank from the driest at 0 to the freshest at 1.
@@ -412,10 +429,15 @@ fn dryness(chance: f32) -> f32 {
     (chance * 17.0).fract()
 }
 
-/// How strongly a leaf curls, as a share of its shape's own height. The driest leaf curls in full.
-/// The share stays under 1, because the engine picks a row's level by its largest scale.
+/// How strongly a leaf curls, as a share of its shape's own height. The driest leaf curls in full, and
+/// the fresher half of the leaves lie nearly flat. The share never passes 1, because the
+/// engine picks a row's level by its largest scale.
 pub fn curl(l: &Leaf) -> f32 {
-    1.0 - 0.8 * dryness(l[L_CHANCE])
+    let rank = dryness(l[L_CHANCE]);
+    let part = CURLS.partition_point(|&(until, ..)| until <= rank);
+    let (until, first, last) = CURLS[part.min(CURLS.len() - 1)];
+    let from = if part == 0 { 0.0 } else { CURLS[part - 1].0 };
+    first + (last - first) * (rank - from) / (until - from)
 }
 
 /// How old a leaf looks, from 0 for the freshest to 1 for the driest, where `dry` is the share of dry
@@ -1192,8 +1214,8 @@ pub fn lay_place(block: &mut [f32], place: usize, most: usize) {
         if leaf < first + shown {
             lay_down(block, leaf, &mut l);
             l[L_LAYER] = l[L_LAYER].min(DEEPEST);
-            let turn = resting_turn(block, &l, ground.slope, l[L_LAYER]);
-            l[L_PLACE + 1] += LAID_RISE + lying_height(block, &l);
+            let (height, turn) = lying(block, &l, ground.slope);
+            l[L_PLACE + 1] += LAID_RISE + height;
             set(&mut l, L_TURN, turn);
             enter(&mut l, LYING, step);
             least = least.min(hold(l[L_CHANCE], l[L_LOOSE]));

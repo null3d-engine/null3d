@@ -49,9 +49,11 @@ const GRAIN: f32 = 26.0;
 const SPOTS: f32 = 17.0;
 /// The share of the leaves that have spots.
 const SPOTTED: f32 = 0.3;
-/// What an underside keeps of its own color beside a pale, dull shade of it.
-const DULL: f32 = 0.45;
-const UNDER_SHADE: vec3f = vec3f(0.72, 0.66, 0.52);
+/// What an underside keeps of its own color beside a tan as bright as it, and how much paler it is
+/// than the upper side. The tan holds little blue, or the light of the sky would turn it gray.
+const DULL: f32 = 0.88;
+const PALER: f32 = 1.3;
+const TAN: vec3f = vec3f(1.45, 0.94, 0.3);
 /// How high a leaf's edge goes as it trembles, as a share of its own height, and how fast, in
 /// radians a second: the least, and what differs from leaf to leaf.
 const TREMBLE: f32 = 0.7;
@@ -103,8 +105,8 @@ fn spot(at: vec2f, share: f32, rough: f32, seed: u32, grain: f32) -> f32 {
     // A spot stays inside its cell, so no other cell needs a look.
     let pick = chance.z / share;
     let size = 0.1 + 0.2 * pick * pick * pick;
-    let from = at - cell - mix(vec2f(1.6 * size), vec2f(1.0 - 1.6 * size), chance.xy);
-    let away = length(from * vec2f(1.0, 0.85 + 0.5 * chance.x)) * (1.0 + 0.5 * rough);
+    let offset = at - cell - mix(vec2f(1.6 * size), vec2f(1.0 - 1.6 * size), chance.xy);
+    let away = length(offset * vec2f(1.0, 0.85 + 0.5 * chance.x)) * (1.0 + 0.5 * rough);
     let fade = size / max(size, grain);
     return (0.4 + 0.6 * chance.y) * fade * fade * smoothstep(size + grain, 0.0, away);
 }
@@ -152,8 +154,9 @@ fn surface(input: SurfaceInput) -> Surface {
     let blade = mix(1.0, BETWEEN, material.veins * smoothstep(0.0, material.halfway, across));
 
     // A leaf withers from its tips and edges toward its veins, in patches, and further with its age.
+    // A far leaf's shape also fills the gaps between the lobes, which wither no more than an edge.
     let patchy = patches(input.uv * PATCHES, seed) - 0.5;
-    let rim = max(reach, across / material.halfway);
+    let rim = min(max(reach, across / material.halfway), 1.0);
     let front = mix(1.1, 0.35, age);
     let withered = 0.85 * smoothstep(front - 0.3, front + 0.3, rim + 0.55 * patchy);
     var color = mix(vec3f(luminance(s.baseColor)), s.baseColor, SATURATION);
@@ -168,8 +171,9 @@ fn surface(input: SurfaceInput) -> Surface {
         color *= 1.0 - 0.7 * spot(input.uv * SPOTS, 0.02 + 0.08 * age, fine, seed, grain * SPOTS);
     }
     if (!input.frontFacing) {
-        let plain = mix(max(color.r, max(color.g, color.b)) * UNDER_SHADE, color, DULL);
-        color = mix(plain, material.under * (1.0 + 0.4 * patchy + 0.3 * fine), material.painted);
+        let plain = PALER * mix(luminance(color) * TAN, color, DULL);
+        let painted = material.under * (1.0 - 0.45 * age) * (1.0 + 0.4 * patchy + 0.3 * fine);
+        color = mix(plain, mix(painted, 1.5 * WITHERED, 0.5 * withered), material.painted);
     }
 
     // A vein is paler than the blade where the light falls on it, and stops more of the light that
