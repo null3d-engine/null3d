@@ -178,39 +178,43 @@ with the demo's camera, grade, layers and tower model, so its reference is redra
   would need a slot that the group does not have. A sky without layers leaves the new values at
   zero.
 - **The march.** A shader of its own, `sky_volume_layers`, loads on first use. It marches from the
-  camera's place and height over a round planet, through the shell that holds the volumetric layers.
-  Each point takes the sun's light through the air at its own height, so the earth's shadow climbs
-  the towers after sunset. Two lobes of scattering, the light scattered many times, and the sky's
-  light from above and below light each point. One march of the light, toward the sun or the moon,
-  shades both. It goes toward the one that gives the point more light. By the time of day, the two
-  change places with the sun 1.3 to 3.3 degrees down, later the higher the point. Each then gives
-  about a thousandth of the sun's light at sunset, so the change does not show. A march toward the
-  sun alone reads the cloud below a point at night, and moonlight then shines through the thickest
-  cloud. The light march stops at an optical depth of 12 and counts no more than that. A lower stop
-  shows as a hard line inside a cloud: the light that scatters many times is still bright at a depth
-  of 4, and a march that stops there counts less cloud than its neighbor that goes one long step
-  further. The march spreads its six reads, three past 40 km, over the light's way through the layer
-  around the point, up to 5 km. Each step is longer than the one before by one ratio, from even
-  steps in a thin layer to 1.6 over the full reach. The last read stands for the next layer above,
-  where the way meets one. Steps of a fixed length jump over a thin deck from some points of its
-  base and hit it from others, and draw lighter patches with cut edges. Steps that double end in one
-  of 2.5 km, longer than a tower is wide, and its one read draws the outline of a gap between two
-  towers as a pale square on a third. Against a march of 128 even steps, a dense low deck at noon is
-  0.8 levels of 255 off on average, and 5.0 with fixed lengths. Of fifteen other skies, fourteen are
-  as near as with fixed lengths or nearer, and one is 0.8 off where it was 0.7. The Sea of Cloud demo
-  is 6.4 off, where it was 7.3: its largest tower shows a flatter shade on one half than the fine
-  march gives it. Eight reads bring it to 5.3, which does not pay for a third more reads. A smoother
-  density for the long steps puts more demo pixels off, up to 9.2. By day and in the twilight, the sky's light is the light straight up, so a cloud turns
-  gray when the sun's own light leaves it. With the sun from 1.7 to 6.9 degrees down, a cloud takes
-  the glow along the horizon on the moon's side instead, which lights it at night. The glow of the
-  sunset's side stays out. Its red light reaches only the lowest air by then, and it turns dark
-  clouds red a second time. The march holds every pixel's start still, so no frame-to-frame pattern
-  shows, and it places each soft edge where the field puts it: a refined crossing of the density's
-  ramp, then short lit steps across the edge. The crossing takes a secant and eight halvings. With
-  two halvings the edge lies tens of metres off, and a low sun that lights only the lowest metres of
-  a base draws ragged specks there. Finer steps of the light march and a more exact height of each
-  point were tried too, and the specks stayed. A step that stays translucent is subdivided, so a ray
-  that grazes a surface does not band.
+  camera's place and height over a round planet, through the shell that holds the volumetric
+  layers. Each point takes the sun's light through the air at its own height, so the earth's
+  shadow climbs the towers after sunset. Two lobes of scattering, the light scattered many times,
+  and the sky's light from above and below light each point. One march of the light, toward the
+  sun or the moon, shades both. It goes toward the one that gives the point more light. By the
+  time of day, the two change places with the sun 1.3 to 3.3 degrees down, later the higher the
+  point. Each then gives about a thousandth of the sun's light at sunset, so the change does not
+  show. A march toward the sun alone reads the cloud below a point at night, and moonlight then
+  shines through the thickest cloud. The light march stops at an optical depth of 12 and counts no
+  more than that. A lower stop shows as a hard line inside a cloud: the light that scatters many
+  times is still bright at a depth of 4, and a march that stops there counts less cloud than its
+  neighbor that goes one long step further. The march spreads its six reads, three past 40 km,
+  over the light's way through the layer around the point, up to 5 km. Each step is longer than
+  the one before by one ratio, from even steps in a thin layer to 1.6 over the full reach. The
+  last read stands for the next layer above, where the way meets one. Steps of a fixed length jump
+  over a thin deck from some points of its base and hit it from others, and draw lighter patches
+  with cut edges. Steps that double end in one of 2.5 km, longer than a tower is wide, and its one
+  read draws the outline of a gap between two towers as a pale square on a third. Against a march
+  of 128 even steps, a dense low deck at noon is 0.8 levels of 255 off on average, and 5.0 with
+  fixed lengths. Of fifteen other skies, fourteen are as near as with fixed lengths or nearer, and
+  one is 0.8 off where it was 0.7. The Sea of Cloud demo is 6.4 off, where it was 7.3: its largest
+  tower shows a flatter shade on one half than the fine march gives it. Eight reads bring it to
+  5.3, which does not pay for a third more reads. A smoother density for the long steps puts more
+  demo pixels off, up to 9.2. By day and in the twilight, the sky's light is the light straight
+  up, so a cloud turns gray when the sun's own light leaves it. With the sun from 1.7 to 6.9
+  degrees down, a cloud takes the glow along the horizon on the moon's side instead, which lights
+  it at night. The glow of the sunset's side stays out. Its red light reaches only the lowest air
+  by then, and it turns dark clouds red a second time. The march holds every pixel's start still,
+  so no frame-to-frame pattern shows, and it places each soft edge where the field puts it: a
+  refined crossing of the density's ramp, then short lit steps across the edge. The crossing takes
+  a secant and eight halvings. With two halvings the edge lies tens of metres off, and a low sun
+  that lights only the lowest metres of a base draws ragged specks there. Finer steps of the light
+  march and a more exact height of each point were tried too, and the specks stayed. A step that
+  stays translucent is subdivided, so a ray that grazes a surface does not band.
+  `tests/image/cloud-light.spec.ts` counts the jumps between places six pixels apart. It finds 26
+  to 30 on the noon deck, over 220 with the lower stop and over 1,800 with the fixed lengths. It
+  finds at most 350 under a sun on the horizon, and over 4,000 with two halvings.
 - **The reach.** The march stops 60 km from the camera, and hands each layer over to its plane over
   the last quarter of that reach. Planes past the reach keep the far clouds, at the detail that a
   far cloud's few pixels hold.
