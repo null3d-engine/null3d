@@ -3,7 +3,9 @@ import {
 	existsSync,
 	mkdirSync,
 	mkdtempSync,
+	readdirSync,
 	readFileSync,
+	renameSync,
 	rmSync,
 	statSync,
 	writeFileSync,
@@ -11,7 +13,7 @@ import {
 import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
-import { dirname, join, posix, relative, resolve, sep } from 'node:path';
+import { basename, dirname, join, posix, relative, resolve, sep } from 'node:path';
 import MagicString from 'magic-string';
 import type {
 	Connect,
@@ -90,10 +92,13 @@ import { narrowShaderPack, ShaderPack, templateLiteral, UNPACK } from './pack.ts
 import { null3dPackages } from './package-files.ts';
 import {
 	contentHash,
-	emitParagraphTables,
+	type PlannedTable,
+	planParagraphTable,
 	rewriteCopyFile,
-	type TableModuleFile,
+	type TableNames,
 	tableImportsOfFile,
+	tableNamesOf,
+	tablesOfImports,
 } from './paragraphs.ts';
 import { writePackedCopies } from './precompress.ts';
 import { ShaderCache, shaderCacheOff } from './shader-cache.ts';
@@ -296,17 +301,25 @@ const VITE_QUERY = /[?&](?:raw|sharedworker|url|worker|(?:no-)?inline)(?=&|$)/;
 /**
  * Marks a copied shader file's address in a transformed module until the build knows where the
  * module that names it lands. The mark is not a path, so no bundler resolves it; `generateBundle`
- * replaces it with the address from that module's own place in the output.
+ * replaces it with the address from that module's own place in the output. The bundler hashes a
+ * script before `generateBundle` runs, so all that decides the address follows the mark: a hash of
+ * the assets folder's name, a slash, and the copy's final name. The hash in the script's own name
+ * then follows the copy's bytes and place.
  */
 const SHADER_URL_MARK = '__null3d_shader__';
 
+/** A marked address in a built file, with the copy's final name. */
+const MARKED_COPY = /__null3d_shader__[0-9a-f]{8}\/([^"'`\s)]+)/g;
+
 /**
- * The expression of a copied file's address, as a `URL`, in a transformed module. The address
+ * The expression of the address of the copied file `name`, which lands in the folder `assetsDir`
+ * of the output, as a `URL`, in a transformed module. The address
  * passes through a function, so the bundler's own step for `new URL(..., import.meta.url)` leaves
  * the mark for `generateBundle`.
  */
-function copiedFileUrl(name: string): string {
-	return `((u) => new URL(u, import.meta.url))(${JSON.stringify(SHADER_URL_MARK + name)})`;
+function copiedFileUrl(name: string, assetsDir: string): string {
+	const mark = `${SHADER_URL_MARK}${contentHash(assetsDir)}/${name}`;
+	return `((u) => new URL(u, import.meta.url))(${JSON.stringify(mark)})`;
 }
 
 /** Text just before a script address that a worker constructor takes; Vite builds those itself. */
@@ -544,7 +557,9 @@ function workerReach(
  */
 function isGeneratedShaderFile(importer: string, address: string): boolean {
 	const name = importer.slice(importer.lastIndexOf('/') + 1);
-	return GENERATED_MODULE.test(name) && /^\.\/shaders-[a-z0-9-]+\.js$/.test(address);
+	return (
+		GENERATED_MODULE.test(name) && address.startsWith('./') && DEVICE_FILE.test(address.slice(2))
+	);
 }
 
 /** The name of one of the engine's generated shader modules: the main module, or one it names. */
@@ -606,15 +621,39 @@ const SHADER_LIST_DOCS =
 interface ShaderCopy {
 	/** Its name in the output, which carries a hash of its final bytes. */
 	readonly name: string;
-	/** Its name without the hash or the extension, such as `shaders-skinning-wgsl`. */
-	readonly stem: string;
-	/** The file that holds its bytes: the set's own file, or a narrowed copy of it. */
+	/** The file that holds its final bytes: the set's own file, or one that the build wrote. */
 	readonly bytes: string;
-	/** The set's file that it comes from, beside which its tables of paragraphs sit. */
+	/**
+	 * The set's file that it comes from, whose feature the list of files for offline play gives it.
+	 * The one module without builds stands for files of many features, so it names itself.
+	 */
 	readonly source: string;
+	/** The tables of shared paragraphs that it imports, which the build emits beside it. */
+	readonly tables: readonly PlannedTable[];
 	/** True for a set of the project's own custom shader builds, which the build wrote itself. */
 	readonly custom?: boolean;
 }
+
+/**
+ * The builds that a build of the project keeps of a generated shader file, before the file's
+ * imports name the final files of its tables.
+ */
+interface KeptBuilds {
+	/** The file's name without the extension, such as `shaders-skinning-wgsl`. */
+	readonly stem: string;
+	/** The file that holds the kept builds: the set's own file, or a narrowed copy of it. */
+	readonly bytes: string;
+	/** The hash of those bytes, where the build has worked it out. */
+	readonly hash?: string;
+	/** The permutation words of the set's file, in a build with a list. */
+	readonly words: readonly number[];
+}
+
+/** The name of a device module's file in a generated shader set. */
+const DEVICE_FILE = /^shaders-[a-z0-9-]+\.js$/;
+
+/** The name of a table of shared paragraphs in a generated shader set. */
+const TABLE_FILE = /^shader-paragraphs-[a-z0-9-]+\.js$/;
 
 /** A number of bytes in megabytes, as the build's report gives it. */
 function megabytes(bytes: number): string {
@@ -727,6 +766,8 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 	let buildsByPage = false;
 	/** True for a production build of pages, which gets the early script. */
 	let buildingPages = false;
+	/** True for a build that runs again when a file changes, as `vite build --watch` does. */
+	let watching = false;
 	/**
 	 * The GPU paths whose shaders a build ships. The dev server keeps both, so a developer can test
 	 * the other path, and a build narrows the set and the project's own shaders to this.
@@ -815,60 +856,155 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 	 */
 	const copiedShaders = new Map<string, ShaderCopy>();
 	/**
-	 * The copy of each generated shader file by its path, which the pool works out. A page build and
-	 * its workers reach the same files, so each file is read once for the whole build, and a second
-	 * name for it waits for the same copy.
+	 * The copies of the last build that finished, in a build that watches. Vite keeps a worker's
+	 * bundle until one of the worker's own files changes, so a rebuild can hold a script whose
+	 * modules it did not transform again, and it takes that script's copies from here.
+	 */
+	let lastCopies: ReadonlyMap<string, ShaderCopy> = new Map();
+	/**
+	 * The copy of each generated shader file by its path. A page build and its workers reach the
+	 * same files, so each file is read once for the whole build, and a second name for it waits for
+	 * the same copy.
 	 */
 	const shaderCopies = new Map<string, Promise<ShaderCopy>>();
-	/** The tables of shared paragraphs that the copies import, which the build emits beside them. */
-	const copiedTables = { files: 0, bytes: 0 };
+	/** What the build keeps of each generated shader file, by its path. */
+	const keptBuilds = new Map<string, Promise<KeptBuilds>>();
+	/** The names that the kept builds of each shader set take from its tables, by the set's folder. */
+	const listedNames = new Map<string, Promise<TableNames>>();
+	/** Each planned table of shared paragraphs, by its path in the shader set. */
+	const plannedTables = new Map<string, PlannedTable>();
+	/** The tables that the copies import, each once, by their paths in the output. */
+	const copiedTables = (): Map<string, PlannedTable> =>
+		new Map(
+			[...copiedShaders.values()].flatMap(({ tables }) =>
+				tables.map((table) => [assetPath(table.name), table] as const),
+			),
+		);
 	/** The project's list of permutation words, in a build whose options name one. */
 	let shaderList: ShaderList | undefined;
 	/** Each word that a build of the engine's shader set answers, as this build has read them. */
 	const heldWords = new Set<number>();
-	/** The folder of this build's narrowed copies, made when the first one is written. */
-	let narrowedFolder: string | undefined;
-	/** Writes the text of a narrowed copy, named by its hash, into this build's folder of them. */
-	const narrowedCopy = (stem: string, text: string, source?: string): ShaderCopy => {
-		narrowedFolder ??= mkdtempSync(join(tmpdir(), 'null3d-shaders-'));
-		const name = `${stem}-${contentHash(text)}.js`;
-		const bytes = join(narrowedFolder, name);
+	/** The folder of the shader files that this build writes, made when the first one is written. */
+	let writtenFolder: string | undefined;
+	/** The path of the file `name` in that folder. */
+	const writtenPath = (name: string): string => {
+		writtenFolder ??= mkdtempSync(join(tmpdir(), 'null3d-shaders-'));
+		return join(writtenFolder, name);
+	};
+	/** Removes that folder. */
+	const removeWritten = () => {
+		if (writtenFolder !== undefined) rmSync(writtenFolder, { recursive: true, force: true });
+		writtenFolder = undefined;
+	};
+	/** Keeps this build's copies for the next one, and removes each written file that is none. */
+	const keepCopies = () => {
+		lastCopies = new Map(copiedShaders);
+		if (writtenFolder === undefined) return;
+		const kept = new Set([...lastCopies.values()].map(({ bytes }) => basename(bytes)));
+		for (const name of readdirSync(writtenFolder))
+			if (!kept.has(name)) rmSync(join(writtenFolder, name));
+	};
+	/** Writes the text of a narrowed file, named by its hash, into that folder. */
+	const narrowedFile = (stem: string, text: string, words: readonly number[]): KeptBuilds => {
+		const hash = contentHash(text);
+		const bytes = writtenPath(`${stem}-${hash}.js`);
 		if (!existsSync(bytes)) writeFileSync(bytes, text);
-		return { name, stem, bytes, source: source ?? bytes };
+		return { stem, bytes, hash, words };
 	};
 	/**
-	 * The copy of a generated shader file. A file of a GPU path that this build does not ship gives
-	 * way to one module without builds, and the build copies it for every such file. With a list, a
-	 * file whose builds the list all names stays whole, a file of which it names some keeps only
-	 * those, and a file of which it names none gives way to one module without builds.
+	 * What the build keeps of a generated shader file. A file of a GPU path that this build does not
+	 * ship gives way to one module without builds, and the build copies it for every such file. With
+	 * a list, a file whose builds the list all names stays whole, a file of which it names some keeps
+	 * only those, and a file of which it names none gives way to one module without builds.
 	 */
-	const copyOf = async (file: string): Promise<ShaderCopy> => {
-		const stem = file.slice(file.lastIndexOf('/') + 1).replace(/\.js$/, '');
+	const readKeptBuilds = async (file: string): Promise<KeptBuilds> => {
+		const stem = basename(file, '.js');
 		const target = targetOfModule(file);
+		const list = shaderList;
 		if (target !== null && !shipped[target]) {
 			// The words of a dropped file still answer the project's list, which may hold a word that
 			// only the other GPU path builds, such as a morph target's.
-			if (shaderList !== undefined)
-				for (const word of (await hasher.scan(file)).words) holdWord(heldWords, word);
-			return narrowedCopy(UNLISTED_STEM, UNLISTED_MODULE);
+			const words = list === undefined ? [] : (await hasher.scan(file)).words;
+			return narrowedFile(UNLISTED_STEM, UNLISTED_MODULE, words);
 		}
-		const list = shaderList;
-		if (list === undefined)
-			return { name: `${stem}-${await hasher.hash(file)}.js`, stem, bytes: file, source: file };
+		if (list === undefined) return { stem, bytes: file, words: [] };
 		const { hash, words } = await hasher.scan(file);
-		for (const word of words) holdWord(heldWords, word);
 		const kept = words.filter((word) => list.holds(word)).length;
-		if (kept === words.length)
-			return { name: `${stem}-${hash}.js`, stem, bytes: file, source: file };
-		if (kept === 0) return narrowedCopy(UNLISTED_STEM, UNLISTED_MODULE);
+		if (kept === words.length) return { stem, bytes: file, hash, words };
+		if (kept === 0) return narrowedFile(UNLISTED_STEM, UNLISTED_MODULE, words);
 		const narrowed = narrowShaderModule(
 			readFileSync(file, 'utf8'),
 			(word) => list.holds(word),
 			file,
 		);
-		return narrowedCopy(stem, narrowed.text, file);
+		return narrowedFile(stem, narrowed.text, words);
 	};
-	/** The copy of a generated shader file, worked out on the pool when a module first names it. */
+	/** What the build keeps of a generated shader file, worked out once for the whole build. */
+	const keptBuildsOf = (file: string): Promise<KeptBuilds> => {
+		let kept = keptBuilds.get(file);
+		if (kept === undefined) {
+			kept = readKeptBuilds(file);
+			keptBuilds.set(file, kept);
+		}
+		return kept;
+	};
+	/**
+	 * The names that a build with a list keeps in the tables of the shader set in `folder`: those
+	 * that the kept builds of all the set's device modules take. A worker's build hashes its scripts
+	 * while the page's build still reads modules, so a table cannot wait for the modules that the
+	 * build reaches. The generated modules that the engine's main shader module loads name every
+	 * device module of the set, so a build that loads the engine reaches them all. A file that cannot
+	 * be read fails the build only when a script names it.
+	 */
+	const listedNamesOf = (folder: string): Promise<TableNames> => {
+		let names = listedNames.get(folder);
+		if (names === undefined) {
+			const files = readdirSync(folder).filter((name) => {
+				const target = targetOfModule(name);
+				return DEVICE_FILE.test(name) && (target === null || shipped[target]);
+			});
+			const kept = files.map((name) =>
+				keptBuildsOf(join(folder, name)).then(
+					({ bytes }) => [bytes],
+					() => [],
+				),
+			);
+			names = Promise.all(kept).then((bytes) => tableNamesOf(new Set(bytes.flat())));
+			listedNames.set(folder, names);
+		}
+		return names;
+	};
+	/**
+	 * The copy of a generated shader file, under its final name. A file that imports tables of shared
+	 * paragraphs names their final files, so its own name hashes its bytes after that change.
+	 */
+	const copyOf = async (file: string): Promise<ShaderCopy> => {
+		const { stem, bytes, hash, words } = await keptBuildsOf(file);
+		// Only a file that a script names answers the project's list.
+		for (const word of words) holdWord(heldWords, word);
+		const imports = tableImportsOfFile(bytes);
+		if (imports.length === 0) {
+			const name = `${stem}-${hash ?? (await hasher.hash(bytes))}.js`;
+			return { name, bytes, source: stem === UNLISTED_STEM ? bytes : file, tables: [] };
+		}
+		const names = shaderList && (await listedNamesOf(dirname(file)));
+		const tables = tablesOfImports(imports, projectPath(root, file), file, (path) => {
+			let table = plannedTables.get(path);
+			if (table === undefined) {
+				table = planParagraphTable(path, names && (names.get(basename(path, '.js')) ?? new Set()));
+				plannedTables.set(path, table);
+			}
+			return table;
+		});
+		// The import head is read once and rewritten, and the rest of the file streams to the
+		// written one, so a large module never sits in memory whole.
+		const rewritten = writtenPath(`rewrite-${contentHash(file, 16)}.js`);
+		const name = `${stem}-${rewriteCopyFile(bytes, rewritten, tables)}.js`;
+		const written = writtenPath(name);
+		renameSync(rewritten, written);
+		return { name, bytes: written, source: file, tables: [...tables.values()] };
+	};
+	/** The copy of a generated shader file, worked out when a module first names it. */
 	const shaderCopy = (file: string): Promise<ShaderCopy> => {
 		let copy = shaderCopies.get(file);
 		if (copy === undefined) {
@@ -970,16 +1106,15 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 		for (const set of sets) {
 			const name = `${set.name}.js`;
 			if (!copiedShaders.has(name)) {
-				narrowedFolder ??= mkdtempSync(join(tmpdir(), 'null3d-shaders-'));
-				const bytes = join(narrowedFolder, name);
+				const bytes = writtenPath(name);
 				writeFileSync(bytes, set.code);
-				copiedShaders.set(name, { name, stem: set.name, bytes, source: bytes, custom: true });
+				copiedShaders.set(name, { name, bytes, source: bytes, tables: [], custom: true });
 			}
 			if (shaderList !== undefined) for (const word of set.words) holdWord(heldWords, word);
 		}
 		return loadBuilds(
 			sets,
-			(name) => `import(/* @vite-ignore */ ${copiedFileUrl(`${name}.js`)}.href)`,
+			(name) => `import(/* @vite-ignore */ ${copiedFileUrl(`${name}.js`, assetsDir)}.href)`,
 		);
 	};
 	/** The function that ends a module with compiled shaders, which `pack` holds. */
@@ -1376,6 +1511,7 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 			building = config.command === 'build';
 			buildsByPage = !building && config.mode !== 'production';
 			buildingPages = building && !config.build.lib && !config.build.ssr;
+			watching = building && config.build.watch != null;
 			root = config.root;
 			// The resolved root is where the project resolves its packages, whatever the user's
 			// config named before Vite filled it in.
@@ -1411,14 +1547,15 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 			// from the last build would name old bytes, and a file that went away would be copied.
 			copiedShaders.clear();
 			shaderCopies.clear();
+			keptBuilds.clear();
+			listedNames.clear();
+			plannedTables.clear();
 			shared?.changed();
-			copiedTables.files = 0;
-			copiedTables.bytes = 0;
-			heldWords.clear();
+			// A worker's bundle that a rebuild takes from the last build still answers its words.
+			if (!watching) heldWords.clear();
 			// A rebuild reads the dropped files again, so the scan must answer the new list too.
 			scannedWords.clear();
-			if (narrowedFolder !== undefined) rmSync(narrowedFolder, { recursive: true, force: true });
-			narrowedFolder = undefined;
+			if (!watching) removeWritten();
 			shaderList = undefined;
 			earlyCoreId = undefined;
 			earlyCoreSought = false;
@@ -1443,9 +1580,9 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 			await Promise.all([compiler.close(), hasher.close()]);
 		},
 		closeBundle() {
-			if (narrowedFolder !== undefined) rmSync(narrowedFolder, { recursive: true, force: true });
-			narrowedFolder = undefined;
+			if (!watching) removeWritten();
 		},
+		closeWatcher: removeWritten,
 		// The dev server's pages import the client module of hot updates. A build of pages that
 		// imports the engine ships the early script, found from the module that imports the engine,
 		// as the engine itself is. The page's own scripts run only once all of them have arrived. The
@@ -1762,64 +1899,23 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 						bundle,
 						[...workerChunks].map((ref) => this.getFileName(ref)),
 					);
+				if (lastCopies.size > 0)
+					for (const file of Object.values(bundle))
+						for (const [, name = ''] of (file.type === 'chunk'
+							? file.code
+							: sourceText(file.source)
+						).matchAll(MARKED_COPY)) {
+							const copy = lastCopies.get(name);
+							if (copy !== undefined && !copiedShaders.has(name)) copiedShaders.set(name, copy);
+						}
 				/** True for a build with a list that reached the engine's shader set. */
 				const listing =
 					shaderList !== undefined && [...copiedShaders.values()].some((copy) => !copy.custom);
-				// Each table takes its final content and name first, from every copy that the
-				// streamed shader step made. Its name hashes that content, so a changed paragraph
-				// always has a new address.
-				const moduleCopies: TableModuleFile[] = [...copiedShaders.values()].map((copy) => ({
-					file: copy.bytes,
-					source: copy.source,
-					module: projectPath(root, copy.source),
-				}));
-				const paragraphs = emitParagraphTables.call(this, {
-					copies: moduleCopies,
-					folder: assetsDir,
-					narrow: shaderList !== undefined,
-				});
-				// A copied module that imports a table takes the name of its final bytes, after the
-				// table's new address replaces the old one. The import head is read once and rewritten,
-				// and the rest of the source streams to a temp file. A module that imports no table
-				// keeps the name that the pool gave its bytes.
-				const tableNameOf = (source: string, stem: string): string => {
-					const table = paragraphs.plan.get(join(dirname(source), `${stem}.js`));
-					if (table === undefined)
-						this.error(
-							`null3D: ${source} imports ${stem}.js, which the build did not plan. Run \`bun run shaders\` again, and reinstall @null3d/engine if the build still fails.`,
-						);
-					return table.name;
-				};
-				const renamedCopies = new Map<string, string>();
-				const copies = new Map<string, ShaderCopy>();
-				const loads = new Map<string, string[]>();
-				for (const [name, copy] of copiedShaders) {
-					const imports = copy.custom ? [] : tableImportsOfFile(copy.bytes);
-					if (imports.length === 0) {
-						copies.set(name, copy);
-						continue;
-					}
-					const names = new Map(imports.map(({ stem }) => [stem, tableNameOf(copy.source, stem)]));
-					narrowedFolder ??= mkdtempSync(join(tmpdir(), 'null3d-shaders-'));
-					const temp = join(narrowedFolder, `rewrite-${name}`);
-					const hash =
-						rewriteCopyFile(copy.bytes, temp, names) ??
-						this.error(
-							`null3D: ${projectPath(root, copy.source)} names no import, so the build cannot give it a table address. Run \`bun run shaders\` again, and reinstall @null3d/engine if the build still fails.`,
-						);
-					const finalName = `${copy.stem}-${hash}.js`;
-					copies.set(finalName, { ...copy, name: finalName, bytes: temp });
-					renamedCopies.set(name, finalName);
-					loads.set(finalName, [
-						...new Set(imports.map(({ stem }) => assetPath(tableNameOf(copy.source, stem)))),
-					]);
-				}
-				copiedShaders.clear();
-				for (const [name, copy] of copies) copiedShaders.set(name, copy);
-				for (const table of paragraphs.tables.values()) {
-					copiedTables.files++;
-					copiedTables.bytes += table.source.length;
-				}
+				// Only this bundle sees the copies of the page's build and of every worker's build, so
+				// it alone emits their tables.
+				const tables = copiedTables();
+				for (const [fileName, { source }] of tables)
+					this.emitFile({ type: 'asset', fileName, source });
 				// Each file that names a copy now knows where it sits, so the mark becomes the
 				// address from there to the copy's own place in the output. A worker's files reach
 				// this bundle as the worker built them, so they take the same pass.
@@ -1831,15 +1927,10 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 					if (listing) for (const word of builtWords(text)) holdWord(heldWords, word);
 					if (!text.includes(SHADER_URL_MARK)) continue;
 					const from = posix.dirname(file.fileName);
-					const { text: rewritten, edits } = replaceOnLines(
-						text,
-						/__null3d_shader__([^"'`\s)]+)/g,
-						([, name = '']) => {
-							const final = renamedCopies.get(name) ?? name;
-							const address = posix.relative(from, assetPath(final));
-							return address.startsWith('.') ? address : `./${address}`;
-						},
-					);
+					const { text: rewritten, edits } = replaceOnLines(text, MARKED_COPY, ([, name = '']) => {
+						const address = posix.relative(from, assetPath(name));
+						return address.startsWith('.') ? address : `./${address}`;
+					});
 					rewriteWithMaps(bundle, file, rewritten, edits, workerFiles.get(file.fileName)?.maps);
 				}
 				// A listed word that no build answers, a copied one or one that the bundle holds,
@@ -1863,14 +1954,14 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 							entry: false,
 							modules: module === undefined ? [] : [module],
 							imports: [],
-							loads: loads.get(name) ?? [],
+							loads: copy.tables.map((table) => assetPath(table.name)),
 							digest: name,
 						});
 					}
 					// The tables that this step emits are not in the bundle yet, and each name holds the
 					// hash of the table's bytes too.
 					const held = new Set(listed.map((file) => file.fileName));
-					for (const [fileName, table] of paragraphs.tables)
+					for (const [fileName, table] of tables)
 						if (!held.has(fileName))
 							listed.push({
 								fileName,
@@ -1944,7 +2035,11 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 				if (copiedShaders.size > 0) {
 					const folder = join(outDir, assetsDir);
 					mkdirSync(folder, { recursive: true });
-					const engine = { files: copiedTables.files, bytes: copiedTables.bytes };
+					const tables = [...copiedTables().values()];
+					const engine = {
+						files: tables.length,
+						bytes: tables.reduce((sum, { source }) => sum + source.length, 0),
+					};
 					const custom = { files: 0, bytes: 0 };
 					for (const [name, copy] of copiedShaders) {
 						copyFileSync(copy.bytes, join(folder, name));
@@ -1955,6 +2050,7 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 					if (engine.files > 0) reportShaderCopies(engine.files, engine.bytes);
 					if (custom.files > 0) reportCustomBuilds(custom.files, custom.bytes);
 				}
+				if (watching) keepCopies();
 				// A worker build names each source from the project's root. A file that an earlier
 				// build left in a folder that this build did not empty is written again and listed too.
 				const recovered = missingWorkerAssets(bundle, workerFiles)
@@ -2102,8 +2198,8 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 	 * Names the generated shader files' copies before Vite's own asset step sees them, which runs
 	 * after the plugins that declare no order. A generated module loads each of its builds by
 	 * `new URL('./shaders-<name>.js', import.meta.url)`, and a bundler reads every one of them into
-	 * memory to emit it as an asset; here a pool of worker threads hashes each file and the build
-	 * copies it on its own, and the module names the copy, so the build never holds the whole set
+	 * memory to emit it as an asset; here the build copies each file on its own, and the module
+	 * names the copy, so the build never holds the whole set
 	 * at once. With a list of words, each copy holds only the listed builds, and the set's module of
 	 * listed words names the project's list. With a GPU path set, a file of the other path gives way
 	 * to one module without builds, so the build copies none of that path's text.
@@ -2118,6 +2214,10 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 
 		async transform(code, id) {
 			const file = id.split('?')[0] ?? id;
+			// The list decides what a worker's bundle holds of the shaders, so an edit of it makes a
+			// build that watches drop the bundle.
+			const listFile = options.shaders?.list;
+			if (watching && listFile !== undefined) this.addWatchFile(resolve(root, listFile));
 			// The engine names a missing word as one that the list lacks, and the list to record.
 			const name = file.slice(file.lastIndexOf('/') + 1);
 			if (
@@ -2166,9 +2266,16 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 				named.push({ match, target });
 			}
 			if (named.length === 0) return changed ? { code: text, map: null } : undefined;
-			// The pool reads each file in chunks and hashes it, so the build's own thread reads none
-			// of the files and holds none of their bytes; only a file that a list narrows is read
-			// here, to write the copy of its listed builds.
+			// The script names each copy by its final bytes, so an edit of the copy's file or of a
+			// table changes the script. Vite then builds a worker again that holds the script. With a
+			// list, a table follows each device module of the set.
+			if (watching)
+				for (const folder of new Set(named.map(({ target }) => dirname(target))))
+					for (const entry of readdirSync(folder))
+						if (DEVICE_FILE.test(entry) || TABLE_FILE.test(entry))
+							this.addWatchFile(join(folder, entry));
+			// The pool hashes and scans the files in chunks, and a file that imports tables streams
+			// into its copy in chunks. Only a file that a list narrows is read whole.
 			const copies = await Promise.all(
 				named.map(async ({ match, target }) => ({ match, copy: await shaderCopy(target) })),
 			);
@@ -2176,7 +2283,11 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 			for (const { match, copy } of copies) {
 				copiedShaders.set(copy.name, copy);
 				out ??= new MagicString(text);
-				out.overwrite(match.index, match.index + match[0].length, copiedFileUrl(copy.name));
+				out.overwrite(
+					match.index,
+					match.index + match[0].length,
+					copiedFileUrl(copy.name, assetsDir),
+				);
 			}
 			if (out === undefined) return changed ? { code: text, map: null } : undefined;
 			return { code: out.toString(), map: out.generateMap({ hires: 'boundary' }) };

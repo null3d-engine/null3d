@@ -96,7 +96,7 @@ that family's table only. A preload loads the tables of the keys that it expects
 - `crates/null3d-shaders/src/typescript.rs` holds the family choice, the table list, the split by
   size and the runtime family function. `Writer::shared_sources` takes the kind's tables and writes one
   import for each table that a module names.
-- `packages/vite-plugin/src/paragraphs.ts` emits every table that a copied device module names, and
+- The Vite plugin emits every table that a copied device module names, and
   `offline.ts` gives a module each of its tables. The split names are inside the patterns that the
   size report and the shader module cache accept.
 - `tools/lib/size-report.ts` reads the combination loaders from the build, not from a fixed list,
