@@ -35,6 +35,7 @@ import {
 } from '../shared/control';
 import type { CoreGlue } from '../shared/core';
 import { onEngineStop } from '../shared/helper-workers';
+import type { DebugShaderLoader } from '../shared/images';
 import {
 	createMetricsBuffer,
 	FrameRecorder,
@@ -698,6 +699,7 @@ async function start(
 		jobs = { most: 0, handedMs: 0, asked: [] },
 		device,
 		loadFrames,
+		loadDebugShaders,
 		answers,
 		hearAddons = onAddonChecked,
 		listed,
@@ -750,6 +752,8 @@ async function start(
 		device?: Partial<CoreDevice>;
 		/** The page's ?load-frames= switch, or undefined for the engine to keep load-only frames on. */
 		loadFrames?: boolean;
+		/** How the thread that draws loads the shaders of a debug view. */
+		loadDebugShaders?: DebugShaderLoader;
 		answers?: GlueAnswers;
 		/** How the runner hears add-ons, which a worker gives as `onAddonChecked`. */
 		hearAddons?: (heard: (name: string) => void) => () => void;
@@ -845,6 +849,7 @@ async function start(
 				...device,
 			},
 			loadFrames,
+			loadDebugShaders,
 			capabilities: CAPABILITIES,
 			quality:
 				quality.check === undefined || quality.checkTiming !== undefined
@@ -3101,6 +3106,34 @@ describe('SketchRunner', () => {
 			} finally {
 				stopDrawing();
 			}
+		});
+
+		it('holds the first step for a debug view, though the setup used up frame numbers', async () => {
+			const { state, answers } = textureCore();
+			let arrive: (failure?: string) => void = () => {};
+			const { runner, stopDrawing } = await start(
+				async (context) => {
+					const callbacks = await textures(4)(context);
+					context.debug.view('normals');
+					return callbacks;
+				},
+				undefined,
+				{
+					drawing: { presentedMs: 16, completedMs: 16 },
+					answers,
+					loadDebugShaders: () => new Promise((resolve) => (arrive = resolve)),
+				},
+			);
+			stopDrawing();
+			expect(state.loads.length).toBeGreaterThan(0);
+			expect(runner.stepsWait).toBe(true);
+			arrive();
+			await runner.stepsResume();
+			expect(runner.stepsWait).toBe(false);
+			runner.step(0);
+			// A view that changes during play keeps the frames going while its shaders load.
+			runner.context.debug.view('motion');
+			expect(runner.stepsWait).toBe(false);
 		});
 
 		it('sends nothing for a scene of less than one budget, or once a frame failed', async () => {

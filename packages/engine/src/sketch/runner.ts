@@ -1703,7 +1703,7 @@ export class SketchRunner {
 	get stepsWait(): boolean {
 		return (
 			this.swappingNow ||
-			(DEV && this.recorded.frame === 0 && this.debugDraw?.viewLoading !== undefined)
+			(DEV && this.time.frame === 0 && this.debugDraw?.viewLoading !== undefined)
 		);
 	}
 
