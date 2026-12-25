@@ -12,7 +12,7 @@ use null3d_core::handle::Handle;
 use null3d_core::scene::{Command, flags};
 use null3d_core::testing::CountingAllocator;
 use null3d_gpu::caps::Capabilities;
-use null3d_gpu::drawlist::{Op, format, template};
+use null3d_gpu::drawlist::{Op, format, state_flags, template};
 use null3d_gpu::mock::MockBackend;
 use null3d_gpu::pass_role::{self, PassRole};
 use null3d_render::cpu_culled::{CpuCulledConfig, CpuCulledRenderer};
@@ -20,7 +20,7 @@ use null3d_render::effects::{EFFECT_FLOATS, Effect, EffectMaps, MAX_TEXTURES};
 use null3d_render::frame::{CanvasOutput, FrameBuilder};
 use null3d_render::gpu_driven::{GpuDrivenRenderer, RendererConfig};
 use null3d_render::graph::RenderGraph;
-use null3d_render::materials::{MapSlot, Shading};
+use null3d_render::materials::{MapSlot, Shading, feature};
 use null3d_render::output::{Antialias, SceneColor};
 use null3d_render::view::{Fullscreen, PassSource, View, ViewId, ViewNames, ViewTarget};
 
@@ -116,11 +116,16 @@ fn add_fullscreen_switched<B: FrameBuilder>(
 
 /// Adds an unlit screen in front of the camera whose material maps `texture`.
 fn add_screen<B: FrameBuilder>(world: &mut World<B>, texture: Handle) {
+    add_screen_with(world, texture, 0);
+}
+
+/// Adds a screen as [`add_screen`] does, whose material has the bits of `features`.
+fn add_screen_with<B: FrameBuilder>(world: &mut World<B>, texture: Handle, features: u32) {
     let settings = world.renderer.settings_mut();
     let mesh = settings.meshes_mut().add(&grid(1, 1)).unwrap() + 1;
     let material = settings
         .materials_mut()
-        .create(Shading::UnlitMap, 0, [1.0; 4])
+        .create(Shading::UnlitMap, features, [1.0; 4])
         .unwrap();
     settings
         .materials_mut()
@@ -259,6 +264,151 @@ fn passes_chain_before_and_after_the_camera_and_bind_their_textures_on_both_path
             &format!("WebGL2, {antialias:?}"),
         );
     }
+}
+
+/// Checks that a scene pass draws the objects that sample a texture made before the scene draws,
+/// without a name for it, and leaves out those that sample one made from the scene.
+fn check_scene_pass_samples<B: FrameBuilder>(
+    mut world: World<B>,
+    graph: impl Fn(&B) -> &RenderGraph,
+    path: &str,
+) {
+    let mut mock = MockBackend::default();
+    let map = world.add_view([0.0, 0.0, 3.0]);
+    let map_texture = world.show(map);
+    let field = add_fullscreen(&mut world, "Field", PassSource::None, EffectMaps::NONE);
+    let field_texture = world.show(field);
+    add_screen(&mut world, field_texture);
+    // A pass that reads the field alone, so its own texture is ready before the scene too.
+    let second = add_fullscreen(
+        &mut world,
+        "Second",
+        PassSource::None,
+        one_texture(field_texture),
+    );
+    let second_texture = world.show(second);
+    add_screen(&mut world, second_texture);
+    let chained = add_fullscreen(
+        &mut world,
+        "Chained",
+        PassSource::None,
+        one_texture(map_texture),
+    );
+    let last_texture = world.show(chained);
+    let last = add_fullscreen(
+        &mut world,
+        "Last",
+        PassSource::None,
+        one_texture(last_texture),
+    );
+    let shown = world.show(last);
+    add_screen(&mut world, shown);
+    let echo = add_fullscreen(&mut world, "Echo", PassSource::SceneColor, EffectMaps::NONE);
+    let echo_texture = world.show(echo);
+    add_screen(&mut world, echo_texture);
+    // A pass that carries on what the scene drew in the frame before, as a trail does.
+    let trail = add_fullscreen(
+        &mut world,
+        "Trail",
+        PassSource::None,
+        one_texture(echo_texture),
+    );
+    world.renderer.check_graph().unwrap();
+    // The rule holds in the frames that a pass draws and in those that it rests, by its cadence or
+    // since the page switched it off, while its texture keeps its last image.
+    let mut hidden = 0;
+    for frame in 0..16 {
+        let settings = world.renderer.settings_mut();
+        match frame {
+            4 => settings.set_view_every(field, 3),
+            7 => settings.set_view_enabled(field, false),
+            10 => settings.set_view_enabled(field, true),
+            _ => {}
+        }
+        world.step(&mut mock, frame == 0);
+        let now = world.renderer.settings().hidden_targets(map);
+        assert!(frame == 0 || now == hidden, "{path}: frame {frame}");
+        hidden = now;
+    }
+    let hides = |view: ViewId| hidden & (1 << view.index()) != 0;
+    assert!(!hides(field), "{path}: the field is ready before the map");
+    assert!(!hides(second), "{path}: so is a pass that reads the field");
+    assert!(hides(map), "{path}: the map does not show itself");
+    assert!(
+        hides(chained) && hides(last),
+        "{path}: a pass that reads the map, or a pass after it, runs too late"
+    );
+    assert!(
+        hides(echo) && hides(trail),
+        "{path}: a pass that reads the scene, or a pass after it, runs too late"
+    );
+    let steps = steps(graph(&world.renderer));
+    assert!(
+        step_of(&steps, "Field") <= step_of(&steps, "Opaque1"),
+        "{path}: {steps:?}"
+    );
+    assert!(
+        step_of(&steps, "Opaque1") < step_of(&steps, "Chained"),
+        "{path}: {steps:?}"
+    );
+}
+
+#[test]
+fn a_scene_pass_draws_what_samples_a_texture_made_before_the_scene_on_both_paths() {
+    let (webgpu, webgl2) = worlds(Antialias::None);
+    check_scene_pass_samples(webgpu, |r| r.render_graph(), "WebGPU");
+    check_scene_pass_samples(webgl2, |r| r.render_graph(), "WebGL2");
+}
+
+/// Checks that a scene pass draws one blended screen of two: the one that shows a texture made
+/// before the scene draws, and not the one that shows the pass's own.
+fn check_blended_samples<B: FrameBuilder>(mut world: World<B>, path: &str) {
+    let mut mock = MockBackend::default();
+    let map = world.add_view([0.0, 0.0, 3.0]);
+    let map_texture = world.show(map);
+    add_screen_with(&mut world, map_texture, feature::BLEND);
+    let field = add_fullscreen(&mut world, "Field", PassSource::None, EffectMaps::NONE);
+    let field_texture = world.show(field);
+    add_screen_with(&mut world, field_texture, feature::BLEND);
+    world.renderer.check_graph().unwrap();
+    let mut commands = world.step(&mut mock, true);
+    let built = commands.len();
+    commands.extend(world.step(&mut mock, false));
+    let draws = |view| blended_draws(&commands, built, view);
+    assert_eq!(draws(ViewId::CAMERA), 2, "{path}: the camera shows both");
+    assert_eq!(draws(map), 1, "{path}: the pass shows the field alone");
+}
+
+#[test]
+fn a_scene_pass_draws_blended_objects_that_sample_a_texture_made_before_the_scene() {
+    let (webgpu, webgl2) = worlds(Antialias::None);
+    check_blended_samples(webgpu, "WebGPU");
+    check_blended_samples(webgl2, "WebGL2");
+}
+
+/// The number of draws with a blended pipeline in `view`'s render passes, from the commands that
+/// follow the first `built`. All the commands name the pipelines and how each blends.
+fn blended_draws(commands: &[(Op, Vec<u32>)], built: usize, view: ViewId) -> usize {
+    let labels = [PassRole::Opaque, PassRole::Transparent]
+        .map(|role| pass_role::label(role, view.index() as u32));
+    let mut blends = std::collections::HashMap::new();
+    let (mut inside, mut blended, mut count) = (false, false, 0);
+    for (at, (op, o)) in commands.iter().enumerate() {
+        match op {
+            Op::CreateRenderPipeline => {
+                blends.insert(o[0], o[6] & state_flags::BLEND != 0);
+            }
+            Op::BeginRenderPass => {
+                inside = at >= built && o.len() >= 2 && labels.contains(&o[o.len() - 2]);
+            }
+            Op::EndRenderPass => inside = false,
+            Op::SetPipeline => blended = blends[&o[0]],
+            Op::DrawIndexed if inside && blended => count += 1,
+            Op::MultiDrawIndexed if inside && blended => count += o[0] as usize,
+            _ => {}
+        }
+    }
+    count
 }
 
 /// The number of draws that `view`'s full-screen pass makes in a frame's commands.
