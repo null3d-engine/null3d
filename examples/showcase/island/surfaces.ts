@@ -219,7 +219,7 @@ fn surface(input: SurfaceInput) -> Surface {
         place.y = PLANK_START + PLANK_LENGTH * abs(fract(place.y / (2.0 * PLANK_LENGTH)) * 2.0 - 1.0);
     }
     if (material.unwrapped > 0.5) {
-        let laid = map_frame(n, dp1, dp2, dx, dy);
+        let laid = map_frame(n, input.frontFacing, dp1, dp2, dx, dy);
         right = laid.u;
         // An image's rows run down, and its normals' green points up it.
         top = -laid.v;

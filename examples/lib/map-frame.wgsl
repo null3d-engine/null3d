@@ -13,13 +13,15 @@ struct MapFrame {
 }
 
 /// The map's directions at a pixel with the unit normal `n`. `dp1` and `dp2` are the `dpdx` and
-/// `dpdy` of the surface's position, and `duv1` and `duv2` those of its texture coordinates.
-fn map_frame(n: vec3f, dp1: vec3f, dp2: vec3f, duv1: vec2f, duv2: vec2f) -> MapFrame {
+/// `dpdy` of the surface's position, and `duv1` and `duv2` those of its texture coordinates. `front`
+/// is false on the back of a two-sided surface, where `n` faces the camera and a bump of the front
+/// shows as a hollow.
+fn map_frame(n: vec3f, front: bool, dp1: vec3f, dp2: vec3f, duv1: vec2f, duv2: vec2f) -> MapFrame {
     let across1 = cross(n, dp1);
     let across2 = cross(dp2, n);
     let u = across2 * duv1.x + across1 * duv2.x;
     let v = across2 * duv1.y + across1 * duv2.y;
-    let turn = sign(dot(cross(dp1, dp2), n));
+    let turn = sign(dot(cross(dp1, dp2), n)) * select(-1.0, 1.0, front);
     let scale = turn * inverseSqrt(max(max(dot(u, u), dot(v, v)), 1e-20));
     return MapFrame(u * scale, v * scale);
 }

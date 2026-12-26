@@ -4,6 +4,7 @@
 // mirrored sideways, mirrored up and down, and turned by a quarter.
 //   ?material=sway draws them with the examples' wind material, which every plant wears.
 //   ?material=frame draws them with a shader that takes only the shared directions.
+//   ?side=back turns every square round, so the camera sees its back, where a dome is a hollow.
 import { defineSketch } from '@null3d/engine';
 import { createWind } from '@null3d/wind';
 import { createSway } from '../../../examples/lib/sway';
@@ -30,7 +31,7 @@ fn surface(input: SurfaceInput) -> Surface {
     var s = defaultSurface(input);
     let bent = textureSample(normalMap, normalMapSampler, input.uv).xyz * 2.0 - 1.0;
     let frame = map_frame(
-        s.normal, dpdx(input.relativePosition), dpdy(input.relativePosition), dpdx(input.uv), dpdy(input.uv),
+        s.normal, input.frontFacing, dpdx(input.relativePosition), dpdy(input.relativePosition), dpdx(input.uv), dpdy(input.uv),
     );
     s.normal = map_normal(s.normal, bent, frame);
     return s;
@@ -83,7 +84,12 @@ export default defineSketch((ctx) => {
 					vertexColors: false,
 					roughness: 1,
 				})
-			: materials.shader({ wgsl: FRAME_ONLY, roughness: 1, textures: { normalMap } });
+			: materials.shader({
+					wgsl: FRAME_ONLY,
+					roughness: 1,
+					doubleSided: true,
+					textures: { normalMap },
+				});
 	LAYOUTS.forEach((uvs, column) => {
 		scene.createMesh({
 			mesh: geometry.fromArrays({
@@ -94,6 +100,8 @@ export default defineSketch((ctx) => {
 			}),
 			material,
 			position: [(column - 1.5) * 1.75, 0, 0],
+			// Half a turn about the upright axis.
+			rotation: params.get('side') === 'back' ? [0, 1, 0, 0] : [0, 0, 0, 1],
 		});
 	});
 });

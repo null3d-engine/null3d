@@ -292,7 +292,7 @@ fn surface(input: SurfaceInput) -> Surface {
     let duv1 = dpdx(uv);
     let duv2 = dpdy(uv);
     // The map's green points along the second coordinate, as the three.js version reads it.
-    let laid = map_frame(n, dp1, dp2, duv1, duv2);
+    let laid = map_frame(n, input.frontFacing, dp1, dp2, duv1, duv2);
     let bumped = normalize(laid.u * bump.x + laid.v * bump.y + n * bump.z);
     s.normal = normalize(mix(n, bumped, (cloth + material.panels * paint) * (1.0 - 0.6 * mud)));
 

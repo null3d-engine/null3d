@@ -2236,7 +2236,7 @@ fn surface(input: SurfaceInput) -> Surface {
     let duv1 = dpdx(input.uv);
     let duv2 = dpdy(input.uv);
     let n = s.normal;
-    let mapped = map_normal(n, bent, map_frame(n, dp1, dp2, duv1, duv2));
+    let mapped = map_normal(n, bent, map_frame(n, input.frontFacing, dp1, dp2, duv1, duv2));
     s.normal = mapped;
     s.diffuseNormal = mapped;
     s.ambientNormal = mapped;
