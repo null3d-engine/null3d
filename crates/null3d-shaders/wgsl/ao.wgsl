@@ -214,15 +214,96 @@ fn surface_under(view: vec3f, slope: vec2f) -> vec3f {
     return view_position(uv, depth, settings.inverse_projection);
 }
 
-/// How far one side's horizon rises with the sample at `offset` from the surface, three.js's step.
-/// `slope` is the searching texel's depth slope (`surface_under`).
-fn raise(horizon: f32, center: vec3f, to_view: vec3f, offset: vec3f, falloff: f32, slope: vec2f) -> f32 {
-    let delta = surface_under(center + offset, slope) - center;
-    if abs(delta.z) >= settings.horizon.y {
-        return horizon;
+/// How far above the surface's own plane a sample must lie, as the cosine of its angle from the
+/// normal, before it hides anything. The surface's own samples would hide it otherwise.
+const SEARCH_BIAS: f32 = 0.01;
+/// The share of the radius over which a sample's part of the sky shrinks to nothing, at a distance
+/// falloff of 1, as XeGTAO weighs its samples.
+const FADE_SHARE: f32 = 0.615;
+/// The sectors of a slice's half circle, one for each bit of its mask.
+const SECTORS: f32 = 32.0;
+/// How far three samples may bend from one straight line and still count as one surface.
+const LINE_BEND: f32 = 0.1;
+
+/// The light that a surface gathers in a slice, from the camera's direction to a direction at
+/// `angle` from it, GTAO's integral with the solid angle in it. `across` and `up` are that
+/// direction's unit parts along the slice and toward the camera, and `normal` holds the normal's.
+fn gathered(across: f32, up: f32, angle: f32, normal: vec2f) -> f32 {
+    let twice = (up * up - across * across) * normal.y + 2.0 * across * up * normal.x;
+    return 0.25 * (normal.y + 2.0 * angle * normal.x - twice);
+}
+
+/// Where a direction in a slice falls among the light that the surface gathers there, from 0 at one
+/// edge of its half circle to 1 at the other, so equal steps hold equal light. `edges` holds the
+/// light on each side of the camera's direction. A direction under the surface takes the edge on its
+/// own `side`, 1 or -1.
+fn light_place(across: f32, up: f32, normal: vec2f, edges: vec2f, side: f32) -> f32 {
+    if across * normal.x + up * normal.y <= 0.0 {
+        return max(side, 0.0);
     }
-    let cosine = dot(to_view, normalize(delta));
-    return horizon + max(0.0, (cosine - horizon) * falloff);
+    let unit = vec2f(across, up) / length(vec2f(across, up));
+    let light = gathered(unit.x, unit.y, atan2(unit.x, unit.y), normal);
+    return saturate((edges.x + select(light, -light, across < 0.0)) / (edges.x + edges.y));
+}
+
+/// The lowest `count` sectors, as a mask.
+fn sectors_below(count: u32) -> u32 {
+    return select((1u << min(count, 31u)) - 1u, 0xFFFFFFFFu, count >= 32u);
+}
+
+/// How many bits of a mask are set. GLSL ES 3.00 has no function that counts them.
+fn bits_set(mask: u32) -> u32 {
+    var x = mask - ((mask >> 1u) & 0x55555555u);
+    x = (x & 0x33333333u) + ((x >> 2u) & 0x33333333u);
+    x = (x + (x >> 4u)) & 0x0F0F0F0Fu;
+    return (x * 0x01010101u) >> 24u;
+}
+
+/// What the search needs to know of one slice.
+struct Slice {
+    /// The normal's unit parts along the slice and toward the camera.
+    normal: vec2f,
+    /// The light on each side of the camera's direction (`light_place`).
+    edges: vec2f,
+    /// Rounds a part of a sector up or down, which the denoise averages.
+    dither: f32,
+}
+
+/// The sectors of the sky that a surface hides between `front` and `back`, two places in the slice
+/// as seen from the searching texel, on one `side` of the camera's direction. A front near the
+/// radius hides less, from the camera's side down, so the shade fades out with distance.
+fn hidden_sectors(front: vec2f, back: vec2f, in_slice: Slice, side: f32) -> u32 {
+    let reach = length(front);
+    let radius = settings.horizon.x;
+    let fade = max(FADE_SHARE * settings.horizon.w * radius, 1e-6);
+    let weight = saturate((radius - reach) / fade);
+    if weight <= 0.0 || dot(front, in_slice.normal) <= SEARCH_BIAS * reach {
+        return 0u;
+    }
+    let near = light_place(front.x, front.y, in_slice.normal, in_slice.edges, side);
+    let far = light_place(back.x, back.y, in_slice.normal, in_slice.edges, side);
+    let ends = vec2f(mix(far, near, weight), far) * SECTORS + in_slice.dither;
+    let low = sectors_below(u32(min(ends.x, ends.y)));
+    let high = sectors_below(u32(max(ends.x, ends.y)));
+    return high & ~low;
+}
+
+/// The sectors that three samples in a row hide together, where they lie on one straight surface
+/// that rises toward the camera, such as a floor seen along its length. Slabs alone would leave
+/// gaps of sky between them. `before` is the sample ahead of the three, or the surface itself: the
+/// line reaches back to it where the line has sunk under it by there.
+fn joined_sectors(before: vec2f, a: vec2f, b: vec2f, c: vec2f, in_slice: Slice, side: f32) -> u32 {
+    let first = b - a;
+    let second = c - b;
+    let bend = abs(first.x * second.y - first.y * second.x);
+    if first.y <= 0.0 || bend >= LINE_BEND * abs(first.x * second.x) {
+        return 0u;
+    }
+    var mask = hidden_sectors(c, b, in_slice, side) | hidden_sectors(b, a, in_slice, side);
+    if a.y - first.y * (a.x - before.x) / first.x <= before.y {
+        mask |= hidden_sectors(a, before, in_slice, side);
+    }
+    return mask;
 }
 
 @fragment
@@ -248,41 +329,59 @@ fn horizon(@builtin(position) position: vec4f) -> @location(0) vec4f {
         return vec4f(1.0, normal.xy, contact);
     }
     let noise = (texel % NOISE_SIZE + NOISE_SIZE) % NOISE_SIZE;
-    let turn = 2.0 * PI * f32(magic_square(noise)) / f32(NOISE_SIZE * NOISE_SIZE);
-    let tangent = vec3f(cos(turn), sin(turn), 0.0);
-    let bitangent = vec3f(-tangent.y, tangent.x, 0.0);
+    // One texel's turn of the slices, and its shift of the samples along them. The denoise's 5 x 5
+    // texels hold each turn once and each shift once, in orders that do not follow each other.
+    let turns = f32(NOISE_SIZE * NOISE_SIZE);
+    let turn = f32(magic_square(noise)) / turns;
+    let shift = (f32(magic_square((noise.yx + vec2i(1, 3)) % NOISE_SIZE)) - 0.5) / turns;
     let radius = settings.horizon.x;
     let exponent = settings.horizon.z;
-    let falloff = settings.horizon.w;
     let slices = i32(settings.shape.y);
     let steps = i32(settings.shape.z);
     let to_view = toward_camera(center, settings.projection);
     var open = 0.0;
+    var total = 0.0;
     for (var slice = 0; slice < slices; slice++) {
-        let angle = f32(slice) / f32(slices) * PI;
-        let direction = normalize(tangent * cos(angle) + bitangent * sin(angle));
-        let slice_bitangent = normalize(cross(direction, to_view));
-        let slice_tangent = cross(slice_bitangent, to_view);
-        let normal_in_slice =
-            normalize(normal - slice_bitangent * dot(normal, slice_bitangent));
-        let toward_normal = cross(normal_in_slice, slice_bitangent);
-        var horizons = vec2f(dot(to_view, toward_normal), dot(to_view, -toward_normal));
-        for (var step = 0; step < steps; step++) {
-            let reach = radius * pow(f32(step + 1) / f32(steps), exponent);
-            let offset = direction * reach;
-            let fall = mix(1.0, 2.0 / f32(step + 2), falloff);
-            horizons.x = raise(horizons.x, center, to_view, offset, fall, slope);
-            horizons.y = raise(horizons.y, center, to_view, -offset, fall, slope);
+        let angle = (f32(slice) + turn) / f32(slices) * PI;
+        let direction = vec3f(cos(angle), sin(angle), 0.0);
+        let tangent = normalize(direction - to_view * dot(direction, to_view));
+        // The normal's parts in the slice. A slice that the normal leans out of holds less of the
+        // surface's light, so it counts by the length that is left.
+        let leaning = vec2f(dot(normal, tangent), dot(normal, to_view));
+        let share = max(length(leaning), 1e-4);
+        let in_slice = leaning / share;
+        // The slice's half circle ends a right angle to each side of the normal.
+        let tilt = atan2(in_slice.x, in_slice.y);
+        let edges = vec2f(
+            gathered(-in_slice.y, in_slice.x, tilt - 0.5 * PI, in_slice),
+            gathered(in_slice.y, -in_slice.x, tilt + 0.5 * PI, in_slice),
+        );
+        let half_circle = Slice(in_slice, edges, shift);
+        var hidden = 0u;
+        for (var side = 1.0; side >= -1.0; side -= 2.0) {
+            var before = vec2f(0.0);
+            var a = vec2f(0.0);
+            var b = vec2f(0.0);
+            for (var step = 0; step < steps; step++) {
+                let reach = radius * pow((f32(step) + shift) / f32(steps), exponent);
+                let delta = surface_under(center + direction * (side * reach), slope) - center;
+                let c = vec2f(dot(delta, tangent), dot(delta, to_view));
+                // The surface behind a sample does not show, so the sample stands for a slab.
+                let behind = vec2f(c.x, c.y - settings.horizon.y);
+                hidden |= hidden_sectors(c, behind, half_circle, side);
+                if step >= 2 {
+                    hidden |= joined_sectors(before, a, b, c, half_circle, side);
+                }
+                before = a;
+                a = b;
+                b = c;
+            }
         }
-        let sines = sqrt(1.0 - horizons * horizons);
-        let nx = dot(normal_in_slice, slice_tangent);
-        let ny = dot(normal_in_slice, to_view);
-        let nxb = 0.5 * (acos(horizons.y) - acos(horizons.x) + sines.x * horizons.x
-            - sines.y * horizons.y);
-        let nyb = 0.5 * (2.0 - horizons.x * horizons.x - horizons.y * horizons.y);
-        open += nx * nxb + ny * nyb;
+        let light = share * (edges.x + edges.y);
+        open += light * (1.0 - f32(bits_set(hidden)) / SECTORS);
+        total += light;
     }
-    let occlusion = pow(clamp(open / f32(slices), 0.0, 1.0), settings.shape.x);
+    let occlusion = pow(clamp(open / total, 0.0, 1.0), settings.shape.x);
     return vec4f(select(occlusion, -1.0 - occlusion, rebuilt.w > 0.5), normal.xy, contact);
 }
 

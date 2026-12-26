@@ -101,7 +101,7 @@ impl Default for Ao {
     fn default() -> Self {
         Self {
             radius: 0.25,
-            thickness: 1.0,
+            thickness: 0.1,
             distance_exponent: 1.0,
             distance_falloff: 1.0,
             scale: 1.0,
