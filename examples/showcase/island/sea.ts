@@ -4,7 +4,7 @@
 // their own places, so the surf moves with the water rather than lying on a still level. Everything
 // the scene knows about the sea stays in this module, so a body of another kind can take its place
 // by changing this file alone.
-import type { Camera, MeshArrays, QualityPreset, SketchContext } from '@null3d/engine';
+import type { MeshArrays, PerspectiveCamera, QualityPreset, SketchContext } from '@null3d/engine';
 import { createOcean, type Ocean, type OceanBand } from '@null3d/water';
 import { INTERIOR_LAYER, PLANT_LAYER } from '../../lib/layers';
 import { Noise, random } from '../../lib/procedural';
@@ -394,9 +394,39 @@ function shoreFoam(ocean: Ocean): ShoreFoam {
 }
 
 /**
+ * Makes the test of a sphere against the camera's view. It widens the view to the cone round its
+ * corners, so it may keep a sphere that the view just misses, and never drops one that it shows.
+ */
+function sphereInView(
+	{ engine }: Pick<SketchContext, 'engine'>,
+	camera: PerspectiveCamera,
+	centre: readonly [number, number, number],
+	radius: number,
+): () => boolean {
+	const eye: [number, number, number] = [0, 0, 0];
+	const turn: [number, number, number, number] = [0, 0, 0, 1];
+	return () => {
+		camera.getPosition(eye);
+		camera.getRotation(turn);
+		const [x, y, z, w] = turn;
+		const [dx, dy, dz] = [centre[0] - eye[0], centre[1] - eye[1], centre[2] - eye[2]];
+		const away = Math.hypot(dx, dy, dz);
+		if (away <= radius) return true;
+		// The view looks down its own minus z axis.
+		const ahead =
+			-(dx * 2 * (x * z + w * y) + dy * 2 * (y * z - w * x) + dz * (1 - 2 * (x * x + y * y))) /
+			away;
+		const { width, height } = engine.viewport;
+		const up = Math.tan((camera.fov * Math.PI) / 360);
+		const corner = Math.atan(up * Math.hypot(1, width / Math.max(1, height)));
+		return Math.acos(Math.min(1, Math.max(-1, ahead))) <= corner + Math.asin(radius / away);
+	};
+}
+
+/**
  * Makes the sea, and returns the call that keeps its surface and its surf up to date.
  */
-export function createSea(ctx: SketchContext, camera: Camera): { update(): void } {
+export function createSea(ctx: SketchContext, camera: PerspectiveCamera): { update(): void } {
 	const detail = OCEAN_DETAIL[ctx.quality.preset];
 	const ocean = createOcean(ctx, {
 		camera,
@@ -484,10 +514,17 @@ export function createSea(ctx: SketchContext, camera: Camera): { update(): void 
 	const radius = BAY.radius + 40;
 	foamMesh.setBounds(centre, radius);
 	surfMesh.setBounds(centre, radius);
-	let read = 0;
+	const inView = sphereInView(ctx, camera, centre, radius);
+	let read = Number.NEGATIVE_INFINITY;
 	return {
 		update() {
 			ocean.update();
+			// The surf and the foam lie in the bay alone, and no mirror holds them, so they rest while the
+			// view misses it. The first frame that sees the bay again reads the water's heights anew.
+			if (!inView()) {
+				read = Number.NEGATIVE_INFINITY;
+				return;
+			}
 			const t = ctx.time.now;
 			// The crests cross the bay at a few meters a second, so their places follow every frame. The
 			// ocean's heights cost a transform of its spectra, so they are read at a slower rate, and the
