@@ -3,13 +3,16 @@
 //! The module imports nothing and holds fixed buffers, so a call in every frame allocates nothing.
 //! Its exports mirror the add-on's TypeScript form for the same numbers:
 //!
-//! - `particle_frame(time, dt, rate, emitting, prewarm, emitted, longest)` computes the five
-//!   numbers that one frame gives the core's emitter and answers the system's new time. The frames
-//!   sit at `particle_frames()`. A negative `emitted` says the system's count did not need reading.
+//! - `particle_frame(emitting, prewarm)` takes the five 64-bit floats at `particle_input()`: the
+//!   system's time, the step, the rate, the count emitted so far and the longest lifetime. It writes
+//!   the five numbers that one frame gives the core's emitter to `particle_frames()`, and the second
+//!   is the system's new time. A negative count says that it did not need reading. The call carries
+//!   whole numbers only: the browser makes an object for each fraction that crosses a call it does
+//!   not inline.
 //! - `mat_invert()` inverts the sixteen 64-bit floats at `mat_input()` into `mat_output()` with the
 //!   engine's matrix inverse and answers the output's address.
 
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 
 /// A fixed buffer of 64-bit numbers, aligned for the add-on's views.
 #[repr(C, align(8))]
@@ -19,7 +22,7 @@ thread_local! {
     static FRAMES: RefCell<Floats<5>> = const { RefCell::new(Floats([0.0; 5])) };
     static INPUT: RefCell<Floats<16>> = const { RefCell::new(Floats([0.0; 16])) };
     static OUTPUT: RefCell<Floats<16>> = const { RefCell::new(Floats([0.0; 16])) };
-    static TIME: Cell<f64> = const { Cell::new(0.0) };
+    static FRAME: RefCell<Floats<5>> = const { RefCell::new(Floats([0.0; 5])) };
 }
 
 /// The address of the five float64 frame numbers.
@@ -28,24 +31,16 @@ pub extern "C" fn particle_frames() -> *const f64 {
     FRAMES.with_borrow(|frames| frames.0.as_ptr())
 }
 
-/// The address of the system's new time.
+/// The address of the five floats that `particle_frame` takes.
 #[unsafe(no_mangle)]
-pub extern "C" fn particle_time() -> *const f64 {
-    TIME.with(|time| time.as_ptr())
+pub extern "C" fn particle_input() -> *mut f64 {
+    FRAME.with_borrow_mut(|floats| floats.0.as_mut_ptr())
 }
 
-/// Computes one frame's emitter numbers and answers the system's new time.
-#[allow(clippy::too_many_arguments)]
+/// Computes one frame's emitter numbers.
 #[unsafe(no_mangle)]
-pub extern "C" fn particle_frame(
-    time: f64,
-    dt: f64,
-    rate: f64,
-    emitting: i32,
-    prewarm: i32,
-    emitted: f64,
-    longest: f64,
-) -> f64 {
+pub extern "C" fn particle_frame(emitting: i32, prewarm: i32) {
+    let [time, dt, rate, emitted, longest] = FRAME.with_borrow(|floats| floats.0);
     let mut from = time;
     let mut warming = false;
     if time == 0.0 && prewarm != 0 && emitted == 0.0 {
@@ -63,8 +58,6 @@ pub extern "C" fn particle_frame(
         f[3] = if emitting != 0 { 1.0 } else { 0.0 };
         f[4] = if warming { 1.0 } else { 0.0 };
     });
-    TIME.with(|t| t.set(to));
-    to
 }
 
 /// The address of the matrix that `mat_invert` reads.
@@ -148,20 +141,27 @@ fn invert(a: &[f64; 16], out: &mut [f64; 16]) {
 mod tests {
     use super::*;
 
+    /// Runs one frame on the floats that it takes, and gives the system's new time.
+    fn frame(input: [f64; 5], emitting: i32, prewarm: i32) -> f64 {
+        FRAME.with_borrow_mut(|floats| floats.0 = input);
+        particle_frame(emitting, prewarm);
+        FRAMES.with_borrow(|frames| frames.0[1])
+    }
+
     #[test]
     fn a_frame_advances_by_a_positive_step_and_a_negative_step_adds_nothing() {
-        assert_eq!(particle_frame(0.0, 0.5, 12.0, 1, 0, -1.0, 1.0), 0.5);
+        assert_eq!(frame([0.0, 0.5, 12.0, -1.0, 1.0], 1, 0), 0.5);
         let first = FRAMES.with_borrow(|f| f.0);
         assert_eq!(first, [0.0, 0.5, 12.0, 1.0, 0.0]);
-        assert_eq!(particle_frame(1.0, -1.0, 4.0, 0, 0, -1.0, 1.0), 1.0);
+        assert_eq!(frame([1.0, -1.0, 4.0, -1.0, 1.0], 0, 0), 1.0);
         assert_eq!(FRAMES.with_borrow(|f| f.0), [1.0, 1.0, 4.0, 0.0, 0.0]);
     }
 
     #[test]
     fn a_prewarmed_system_starts_at_the_longest_lifetime() {
-        assert_eq!(particle_frame(0.0, 0.25, 4.0, 1, 1, 0.0, 2.0), 2.25);
+        assert_eq!(frame([0.0, 0.25, 4.0, 0.0, 2.0], 1, 1), 2.25);
         assert_eq!(FRAMES.with_borrow(|f| f.0), [2.0, 2.25, 4.0, 1.0, 1.0]);
-        assert_eq!(particle_frame(0.0, 0.25, 4.0, 1, 1, 1.0, 2.0), 0.25);
+        assert_eq!(frame([0.0, 0.25, 4.0, 1.0, 2.0], 1, 1), 0.25);
     }
 
     #[test]

@@ -4,11 +4,8 @@
 // heap profiler samples long runs of the loop once Chrome has optimized it
 // (tests/lib/allocations.ts), and finds no allocation in the two add-ons' own code.
 //
-// The first test runs the loop hot. The browser then builds the loop and all that it calls as one
-// piece, so a fraction that crosses a call makes no object there. The other tests run the updates
-// one at a time, as frames do, for as many frames as the engine's own allocation check waits. The
-// browser keeps the calls apart, and a fraction that crosses one into a WebAssembly module, or into
-// a function that it keeps apart, shows as an object in every frame.
+// The first test runs the loop hot. The others call the updates for one frame at a time, which also
+// shows the fractions that cross into the add-on's WebAssembly module (`placesByFrame`).
 //
 // The add-on runs a TypeScript form where its module does not load, and that form passes nothing into
 // a module. So each test then counts the calls of one more frame, and expects the module's.
@@ -18,7 +15,7 @@
 // `underwater.update(time.now, air, caustics)`, the old signature. The old code then fails the test
 // with five places, about 109 bytes an iteration.
 import { expect, type Page, test } from '@playwright/test';
-import { allocatingPlaces } from '../lib/allocations.ts';
+import { allocatingPlaces, placesByFrame } from '../lib/allocations.ts';
 import { ALONE } from '../lib/alone.ts';
 import { pageResult } from '../lib/page-result.ts';
 
@@ -112,23 +109,11 @@ const PLACES: readonly {
 for (const { name, place, calls } of PLACES)
 	test(`frames allocate nothing with the camera ${name}`, ALONE, async ({ page }) => {
 		await openLoop(page);
-		const runFrames = (iterations: number, runs: number) =>
-			page.evaluate(
-				({ frames, place }) => {
-					const scope = globalThis as LoopScope;
-					scope.__null3dWaterSetTime?.(2.375);
-					scope.__null3dWaterSetCamera?.(...place);
-					for (let frame = 0; frame < frames; frame++) scope.__null3dWaterFrameLoop?.(1);
-				},
-				{ frames: iterations * runs, place },
-			);
-		const plan = {
-			warmUpRuns: 3_600,
-			warmUpIterations: 1,
-			sampledIterations: 1_000,
-			counted: COUNTED,
-			pauseEngine: true,
-		};
-		expect(await allocatingPlaces(page, plan, runFrames)).toEqual([]);
+		await page.evaluate((place) => {
+			const scope = globalThis as LoopScope;
+			scope.__null3dWaterSetTime?.(2.375);
+			scope.__null3dWaterSetCamera?.(...place);
+		}, place);
+		expect(await placesByFrame(page, '__null3dWaterFrameLoop', COUNTED)).toEqual([]);
 		expect(await calledInModule(page)).toEqual(calls);
 	});

@@ -835,7 +835,9 @@ export function createCloth(ctx: SketchContext, options: ClothOptions): Cloth {
 	const setClock = () => {
 		alpha[0] = Math.min(1.5, Math.max(-1, time.now * RATE - shownStep + 1));
 		alpha[1] = Math.max(-1.5, alpha[0] - time.dt * RATE);
-		for (const g of groups) {
+		// By index: a loop over a list's values makes an object for its place in the list.
+		for (let n = 0; n < groups.length; n++) {
+			const g = groups[n] as Group;
 			if (g.dead) continue;
 			g.material.setUniform('alpha', alpha);
 			for (let k = 0; k < g.hung.length; k++) pose(g, k);
@@ -1492,7 +1494,8 @@ export function createCloth(ctx: SketchContext, options: ClothOptions): Cloth {
 			const lead = time.held ? 0 : Math.min(ahead * time.dt, 0.1);
 			wanted = Math.ceil((time.now + lead) * RATE - 1e-6);
 			setClock();
-			if (!inFlight && (wanted > step || stale || Number.isNaN(step))) send();
+			// The step is not a number before the first request, and no comparison with it holds then.
+			if (!inFlight && (!(wanted <= step) || stale)) send();
 		},
 		destroy() {
 			if (destroyed) return;
