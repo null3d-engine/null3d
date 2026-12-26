@@ -610,7 +610,8 @@ pub fn last_error_detail(index: u32) -> u32 {
 /// every object, with no grid cells skipped first. With `depth_prepass`, each camera view draws its
 /// opaque objects' depth before it shades them. `prepass_color` is how such a prepass starts the
 /// stand-in color that it never draws, where a screen step splits it from the opaque pass
-/// (`constants::prepass_color`), which a benchmark page measures on WebGL2. `skinning` is the code
+/// (`constants::prepass_color`), which a benchmark page measures on WebGL2. With `mirror_prepass`,
+/// the mirrors of planar reflections draw such a prepass too. `skinning` is the code
 /// of WebGPU's skinning mode
 /// (`constants::SKINNING`): the skinning pass with or without its savings, or the vertex shader of
 /// each pass; an unknown code takes the default. With `index_instances`, WebGPU's vertex shaders
@@ -753,6 +754,7 @@ pub fn init_engine(
     cell_culling: bool,
     depth_prepass: bool,
     prepass_color: u32,
+    mirror_prepass: bool,
     skinning: u32,
     index_instances: bool,
     large_world: bool,
@@ -830,6 +832,7 @@ pub fn init_engine(
                 max_texture_size: max_texture_size.max(CpuCulledConfig::default().max_texture_size),
                 cell_culling,
                 depth_prepass,
+                mirror_prepass,
                 prepass_color: PrepassColor::from_code(prepass_color),
                 cascade_depth,
                 ..CpuCulledConfig::default()
@@ -844,6 +847,7 @@ pub fn init_engine(
                 ),
                 cell_culling,
                 depth_prepass,
+                mirror_prepass,
                 skinning: SkinningMode::from_code(skinning).unwrap_or_default(),
                 index_instances,
                 gpu_occlusion: gpu_occlusion && !direct_draws,

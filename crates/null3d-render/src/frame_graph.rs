@@ -948,6 +948,8 @@ pub(crate) struct FrameGraph {
     opaque: Vec<(u16, PassId)>,
     /// True when each view has a depth prepass.
     prepass: bool,
+    /// True when the mirror views have none beside the others' prepasses.
+    mirrors_alone: bool,
     /// The builds that the objects draw with while a switch to other ones waits.
     held: Option<Builds>,
     /// How a prepass that a screen step splits from the opaque pass starts the stand-in color it
@@ -1479,6 +1481,7 @@ impl FrameGraph {
             roles: Vec::new(),
             opaque: Vec::new(),
             prepass: false,
+            mirrors_alone: false,
             held: None,
             prepass_color: PrepassColor::default(),
             skinning: false,
@@ -1792,6 +1795,15 @@ impl FrameGraph {
     pub(crate) fn set_depth_prepass(&mut self, on: bool) {
         if on != self.prepass {
             self.prepass = on;
+            self.declared = false;
+        }
+    }
+
+    /// Leaves the depth prepass out of the mirror views, or draws it in them as in the others. The
+    /// passes are declared again when it changes.
+    pub(crate) fn set_mirrors_alone(&mut self, on: bool) {
+        if on != self.mirrors_alone {
+            self.mirrors_alone = on;
             self.declared = false;
         }
     }
@@ -3893,7 +3905,7 @@ impl FrameGraph {
             } else {
                 pass.writes(names.color.clone())
             };
-            if prepass {
+            if prepass && !(self.mirrors_alone && view.mirrored().is_some()) {
                 let mut prepass = Pass::new(names.prepass.clone(), PassKind::Scene)
                     .size(size)
                     .layers(view.layers())

@@ -44,6 +44,7 @@ export interface CoreGlue extends CoreErrors {
 		cellCulling: boolean,
 		depthPrepass: boolean,
 		prepassColor: number,
+		mirrorPrepass: boolean,
 		skinning: number,
 		indexInstances: boolean,
 		largeWorld: boolean,

@@ -1492,6 +1492,8 @@ pub struct SceneSettings {
     /// quality settings set. Ambient occlusion, contact shadows, the bounce light and screen-space
     /// reflections still draw it while they run, as they read its depth.
     depth_prepass: bool,
+    /// True while the mirror views draw the depth prepass too.
+    mirror_prepass: bool,
     /// The analytic sky that stands in for the physical sky, and the factor of its light, while the
     /// quality settings turn the physical sky off.
     stand_in: Option<(crate::background::Sky, f32)>,
@@ -1773,6 +1775,7 @@ impl SceneSettings {
             keep_sky_tiers: false,
             cloud_reference: false,
             depth_prepass: false,
+            mirror_prepass: false,
             stand_in: None,
             stand_in_cache: StandInCache::default(),
             views: vec![View::default()],
@@ -1950,8 +1953,10 @@ impl SceneSettings {
         pipelines_built: u32,
         built: impl FnOnce() -> bool,
     ) -> bool {
+        let mirrors = self.views.iter().any(|view| view.mirrored().is_some());
         let wanted = Builds {
             prepass,
+            alone: prepass && mirrors && !self.mirror_prepass,
             mask,
             bands: self.level_quality.distance_bands,
             measured: self.level_quality.measured_fades(),
@@ -3837,6 +3842,19 @@ impl SceneSettings {
     /// while they run, as they read its depth.
     pub fn set_depth_prepass(&mut self, on: bool) {
         self.depth_prepass = on;
+    }
+
+    /// Gives the mirror views the depth prepass that the other views have, or leaves it out of
+    /// them, from the next recorded frame on. Both draw the same picture.
+    pub fn set_mirror_prepass(&mut self, on: bool) {
+        self.mirror_prepass = on;
+    }
+
+    /// True when the opaque pass of `view` draws without the depth prepass that the other views
+    /// have: a mirror's, whose picture is small and whose depth no pass reads before it.
+    pub(crate) fn draws_alone(&self, view: ViewId) -> bool {
+        self.switches.drawn().alone
+            && (self.views.get(view.index())).is_some_and(|view| view.mirrored().is_some())
     }
 
     /// True while each camera view draws a depth prepass before its opaque pass.

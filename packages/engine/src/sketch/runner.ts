@@ -1302,6 +1302,7 @@ export class SketchRunner {
 			device.cellCulling,
 			device.depthPrepass,
 			device.prepassColor,
+			device.mirrorPrepass,
 			device.skinning,
 			device.indexInstances,
 			device.largeWorld,

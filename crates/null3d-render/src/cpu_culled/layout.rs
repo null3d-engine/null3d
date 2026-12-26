@@ -117,6 +117,9 @@ pub(super) struct Draw {
     /// The id of its render pipeline. In the casters' layout, the pipeline that draws into the
     /// shadow cascades, or 0 while the cascades are off.
     pub(super) pipeline: u32,
+    /// The id of the render pipeline that draws it in a view without the depth prepass that the
+    /// other views have.
+    pub(super) alone: u32,
     /// The id of the render pipeline that draws its depth in the depth prepass, or 0 for a draw
     /// that the prepass leaves out. In the casters' layout, the pipeline that draws into the
     /// shadow atlas's tiles, or 0 while the tiles are off.
@@ -817,6 +820,7 @@ impl Layout {
         let pipelines_of = move |pipelines: &mut PipelineCache, key: DrawKey, material: u32| {
             pipelines_in(pipelines, key, material, targets, prepass)
         };
+        let alone = drawn == Drawn::Scene && builds.alone;
         // A bucket that fades with a build that can never draw leaves its levels to switch at once.
         if pipelines.lacks_any() && !self.codes {
             drop_lost_fades(key_counts, |key, material| {
@@ -844,13 +848,17 @@ impl Layout {
             let prepass = Prepass::OwnVertexShader.if_on(next.prepass);
             for &((pipeline, _, _, _, material, _), _) in &keys {
                 let (first, depth) = pipelines_in(pipelines, pipeline, material, targets, prepass);
-                self.coming
-                    .extend([first, depth].into_iter().filter(|&id| id != 0));
+                let alone = next.alone.then(|| pipelines.alone(first, depth));
+                let ids = [first, depth, alone.unwrap_or(0)];
+                self.coming.extend(ids.into_iter().filter(|&id| id != 0));
             }
         }
         if settings.lists_fades() {
             for (pipeline, material) in measured_fade_pipelines(key_counts, levels, whole) {
-                pipelines_of(pipelines, pipeline, material);
+                let (first, prepass) = pipelines_of(pipelines, pipeline, material);
+                if alone {
+                    pipelines.alone(first, prepass);
+                }
             }
         }
         self.waiting.clear();
@@ -863,8 +871,9 @@ impl Layout {
                 // The outlined layout's buckets draw with both pipelines of the outline mask.
                 let second = (drawn == Drawn::Outlined)
                     .then(|| pipelines.id(mask_keys(pipeline).1.in_pass(targets)));
+                let alone = alone.then(|| pipelines.alone(first, prepass));
                 self.waiting.extend(
-                    [first, prepass, second.unwrap_or(0)]
+                    [first, prepass, alone.or(second).unwrap_or(0)]
                         .into_iter()
                         .filter(|&id| id != 0),
                 );
@@ -978,6 +987,11 @@ impl Layout {
             let culls_back =
                 pipeline.state & (state_flags::CULL_NONE | state_flags::CULL_FRONT) == 0;
             let pipeline = first;
+            let alone = if alone {
+                pipelines.alone(first, prepass)
+            } else {
+                first
+            };
             for shift in [0, CLUSTER_SHIFT] {
                 let bucket = self.buckets.len() as u32;
                 self.buckets.push(Bucket {
@@ -1044,6 +1058,7 @@ impl Layout {
                     crate::pieces::piece_parts(meshes.piece_parts(mesh - 1), pieces, |k, part| {
                         self.draws.push(Draw {
                             pipeline,
+                            alone,
                             prepass,
                             textures,
                             motion: motion_pipeline,
@@ -1073,6 +1088,7 @@ impl Layout {
                 for part in parts {
                     let draw = Draw {
                         pipeline,
+                        alone,
                         prepass,
                         textures,
                         motion: motion_pipeline,
