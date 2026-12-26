@@ -43,8 +43,8 @@ export type LeafColor = Exclude<MapleColor, 'bare'>;
  */
 export const MAPLE_TINTS: Record<LeafColor, readonly [number, number, number]> = {
 	red: [0.6, 0.095, 0.035],
-	orange: [0.82, 0.17, 0.03],
-	yellow: [0.88, 0.34, 0.03],
+	orange: [0.84, 0.205, 0.03],
+	yellow: [0.88, 0.45, 0.035],
 };
 
 /**

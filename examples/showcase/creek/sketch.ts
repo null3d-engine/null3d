@@ -640,7 +640,8 @@ export default defineSketch(async (ctx) => {
 	// The maples' leaves lie on the ground and ride the creek. They come with the garden's plants.
 	let leaves: Leaves | undefined;
 	if (water && !WITHOUT.has('plants') && !WITHOUT.has('leaves')) {
-		if (grownFirst) leaves = await createSettledLeaves(ctx, placeValley(), water, wind.field);
+		if (grownFirst)
+			leaves = await createSettledLeaves(ctx, placeValley(), water, wind.field, camera);
 		else
 			engine.settleAfter(
 				firstFrame.then(async () => {
@@ -650,6 +651,7 @@ export default defineSketch(async (ctx) => {
 						placeValley(),
 						water,
 						wind.field,
+						camera,
 					);
 					const made = await settled;
 					collected.hide();
