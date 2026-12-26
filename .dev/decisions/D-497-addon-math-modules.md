@@ -85,6 +85,7 @@ Rejected:
 ## Consequences
 
 - `crates/null3d-wind-wasm`, `crates/null3d-water-wasm` and `crates/null3d-particles-wasm` hold the Rust forms. `tools/build-addon-wasm.ts` builds all three with the release target and `wasm-opt -Oz`, and writes them to the packages' `dist` folders. `bun run build` and each package's `prepack` call it.
+- Water's module takes and gives its fractions through two lists that it holds, and its calls pass whole numbers only. The browser makes an object for each fraction that crosses into a module. [D-257](D-257-water-addon.md) gives the figures, and `tests/image/water-frame-alloc.spec.ts` holds the calls at zero.
 - `crates/null3d-wave` holds the water's long waves as plain functions. The water module calls it, and anything that floats works out the same surface from it.
 - `packages/wind/src/math-wasm.ts`, `packages/water/src/math-wasm.ts` and `packages/particles/src/math-wasm.ts` load the modules and expose the calls over their buffers. Water's river bodies upload their segments once, and particles' `readFollow` and `readEvents` run only when the system has a followed object or sub-emitters.
 - Water's river segments live in a fixed 2,048-segment buffer in the module. That storage is append-only for the life of the page: a body's range is not released when its water is destroyed, and `river_reset` is exported only for the module's tests. A river body that does not fit in the remaining room uses the TypeScript form, which gives the same numbers. Wind and particles keep no table that grows with the scene.
