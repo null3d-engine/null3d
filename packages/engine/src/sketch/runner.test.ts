@@ -3202,6 +3202,21 @@ describe('SketchRunner', () => {
 			expect(runner.step(0)).toBe(4);
 		});
 
+		it('waits for no room where the sketch chose a budget larger than what may wait for the GPU', async () => {
+			const drawing = { presentedMs: 16, completedMs: 16 };
+			const { state, answers } = textureCore();
+			const { stopDrawing } = await start(
+				(context) => {
+					context.quality.set({ uploadBytesPerFrame: 48 * 1024 * 1024 });
+					return textures(4)(context);
+				},
+				undefined,
+				{ drawing, answers },
+			);
+			stopDrawing();
+			expect(state.loads).toHaveLength(3);
+		});
+
 		it('sends the textures of a swapped scene during its setup too', async () => {
 			const drawing = { presentedMs: 16, completedMs: 16 };
 			const { state, answers } = textureCore();
@@ -4162,6 +4177,110 @@ describe('SketchRunner and the settled signal', () => {
 		await flush();
 		scene.frames(400);
 		expect(hold()).toBe(0);
+	});
+
+	describe('the texel bytes that a slow frame of a load uploads', () => {
+		const MIB = 1024 * 1024;
+		/** A scene with a waiting texture, and the upload budgets in MiB that the core got since the last read. */
+		async function loading(callbacks?: (context: SketchContext) => object) {
+			const textures = { waiting: 1, sent: 0 };
+			const waits = () => textures.waiting;
+			const stat = waitingTextures(waits, waits, waits);
+			const scene = await settling(callbacks, {
+				answers: {
+					textureStat: (field) =>
+						field === C.TEXTURE_STAT_LAST_FRAME_BYTES ? textures.sent * MIB : stat(field),
+				},
+			});
+			const option = textureOption(C.TEXTURE_OPTION_UPLOAD_BUDGET, 0).slice(0, -1);
+			const budgets = () =>
+				scene.log
+					.splice(0)
+					.filter((line) => line.startsWith(option))
+					.map((line) => Number(line.slice(option.length)) / MIB);
+			budgets();
+			return { ...scene, textures, budgets };
+		}
+
+		it('is what frames at the full rate would have sent, to a limit, until the scene settles', async () => {
+			const scene = await loading();
+			scene.pause(16);
+			expect(scene.budgets()).toEqual([]);
+			scene.pause(50);
+			scene.pause(1000);
+			scene.pause(16);
+			expect(scene.budgets()).toEqual([12, 16, 4]);
+			scene.pause(1000);
+			scene.textures.waiting = 0;
+			scene.pause(1000);
+			expect(scene.budgets()).toEqual([16, 4]);
+			scene.firstFrame();
+			scene.frames(3000);
+			expect(scene.heard).toHaveLength(1);
+			scene.textures.waiting = 1;
+			scene.pause(1000);
+			expect(scene.budgets()).toEqual([]);
+		});
+
+		it('leaves no more than a limit waiting for the GPU, however long the GPU answers nothing', async () => {
+			const scene = await loading();
+			const completion = new FrameRecorder(scene.metrics, Role.Completion);
+			const finish = (frame: number) => {
+				completion.begin(frame);
+				completion.commit(1);
+			};
+			scene.textures.sent = 14;
+			scene.pause(1000);
+			scene.pause(1000);
+			expect(scene.budgets()).toEqual([16]);
+			scene.textures.sent = 4;
+			scene.pause(1000);
+			expect(scene.budgets()).toEqual([4]);
+			// With no room left, a frame sends the least that the core knows: one row of a texture.
+			scene.textures.sent = 0;
+			scene.pause(1000);
+			scene.pause(1000);
+			expect(scene.budgets()).toEqual([1 / MIB]);
+			finish(scene.runner.step(scene.now()) - 1);
+			scene.pause(1000);
+			expect(scene.budgets()).toEqual([16]);
+		});
+
+		it("is a new preset's own at once, and never replaces the budget that the sketch chose", async () => {
+			let context: SketchContext | undefined;
+			const scene = await loading((ctx) => {
+				context = ctx;
+				return {};
+			});
+			scene.pause(1000);
+			context?.quality.set({ maxAnisotropy: 2 });
+			scene.pause(1000);
+			expect(scene.budgets()).toEqual([16]);
+			context?.quality.set({ uploadBytesPerFrame: MIB });
+			scene.pause(1000);
+			scene.pause(16);
+			expect(scene.budgets()).toEqual([1]);
+		});
+
+		it('gives way to the budget that a sketch chooses, also when the setting has that value already', async () => {
+			let context: SketchContext | undefined;
+			const choose = (ctx: SketchContext) => {
+				context = ctx;
+				return {};
+			};
+			const same = await loading(choose);
+			same.pause(1000);
+			context?.quality.set({ uploadBytesPerFrame: 4 * MIB });
+			same.pause(1000);
+			same.pause(1000);
+			expect(same.budgets()).toEqual([16, 4]);
+
+			const below = await loading(choose);
+			below.pause(1000);
+			context?.textures.setUploadBudget(MIB / 1024);
+			below.pause(1000);
+			expect(below.budgets()).toEqual([16, 1 / 1024]);
+		});
 	});
 
 	it('settles one quiet window after the first frame, and never before that frame', async () => {

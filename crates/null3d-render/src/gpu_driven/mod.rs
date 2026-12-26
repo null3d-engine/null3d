@@ -2339,6 +2339,11 @@ impl GpuDrivenRenderer {
             builds,
             input.pipelines_built,
         )?;
+        self.graph
+            .set_compute_builds(input.frame, builds, input.pipelines_built);
+        created_pipelines |= self
+            .graph
+            .request_buffer_passes(list, self.settings.views())?;
         let occlusion = self.graph.occlusion();
         if !self.created && !self.config.direct_draws {
             cull::create_pipeline(list)?;

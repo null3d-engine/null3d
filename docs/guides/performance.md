@@ -329,7 +329,7 @@ Other calls upload only what they changed. `measure` counts the rebuilding frame
 | A new [debug view](../api/debug.md#debug-views), in development builds | A rebuild |
 | `setMorphWeight` | The object's weights. On WebGPU, the skinning pass morphs the mesh again |
 | `post.set` that turns bloom or ambient occlusion on or off, and `post.addEffect` or `post.removeEffect` | New passes. The scene keeps drawing without the new pass until its pipelines are built, so the effect shows a few frames later |
-| `render.addPass`, `render.removePass` | New passes, and the pass's texture |
+| `render.addPass`, `render.removePass` | New passes, and the pass's texture. After `addPass`, the picture stands still until every pipeline that the scene needs is built, unless the pass [fills an instance draw's buffers](../api/render.md#a-pass-that-fills-an-instance-draws-buffers) |
 | `render.setPassEnabled`, `post.setEffectUniform`, `scene.setBackground` and `scene.setEnvironment` | Nothing: they change values that the GPU reads. The first background of each kind builds one pipeline |
 
 An object's setter that rebuilds does so even when the value does not change. An instance batch's `setCastShadows`, `setReceiveShadows` and `setOccluder` rebuild only when the value changes.
@@ -436,7 +436,7 @@ The render worker picks how each upload travels, so you do not need to. The [ins
 <details>
 <summary>Technical details: how uploads travel</summary>
 
-Uploads from 64 KiB up to 4 MiB have two routes: the direct write call, and staging buffers that the browser keeps mapped ([upload-routes.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/gpu/webgpu/upload-routes.ts)). The render worker times both on the device and uses the faster one. In Chrome the staging buffers are 3 to 6 times faster. In Safari the direct call is faster at every size.
+Uploads from 64 KiB up to 4 MiB have two routes: the direct write call, and staging buffers that the browser keeps mapped ([upload-routes.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/gpu/webgpu/upload-routes.ts)). The render worker times both on the device and uses the faster one. In Chrome the staging buffers are 3 to 6 times faster. In Safari the direct call is faster at every size. While shaders build, every upload takes the direct call, because Safari stops the frame at a staging buffer until the builds before it are done.
 
 </details>
 

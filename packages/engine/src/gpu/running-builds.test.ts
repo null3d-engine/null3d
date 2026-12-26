@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, spyOn } from 'bun:test';
-import { RunningBuilds, STUCK_BUILD_MS } from './running-builds';
+import { ENDLESS_BUILD_MS, RunningBuilds, STUCK_BUILD_MS } from './running-builds';
 
 describe('RunningBuilds', () => {
 	afterEach(() => {
@@ -29,5 +29,17 @@ describe('RunningBuilds', () => {
 		now += 10_000;
 		builds.start();
 		expect(builds.compiling()).toBe(1);
+	});
+
+	it('expects an end of builds that count as stuck, until they took too long for any browser', () => {
+		let now = 1000;
+		spyOn(performance, 'now').mockImplementation(() => now);
+		const builds = new RunningBuilds();
+		expect(builds.mayEnd()).toBe(false);
+		builds.start();
+		now += ENDLESS_BUILD_MS - 1;
+		expect([builds.compiling(), builds.mayEnd()]).toEqual([0, true]);
+		now += 1;
+		expect(builds.mayEnd()).toBe(false);
 	});
 });

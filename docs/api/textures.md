@@ -321,7 +321,7 @@ An image file larger than the limit throws [E1412](../errors/E1412.md) from `ass
 
 ## From texels to GPU
 
-The engine spreads uploads over frames, so loading many textures does not make one frame slow. Each frame uploads no more texel bytes than the upload budget, the `uploadBytesPerFrame` setting of the [quality preset](../concepts/quality-presets.md#the-settings-of-each-preset). Uploads start during the setup, once more texels wait than one budget holds, so engine memory need not hold every texture of the scene at once.
+The engine spreads uploads over frames, so loading many textures does not make one frame slow. Each frame uploads no more texel bytes than the upload budget, the `uploadBytesPerFrame` setting of the [quality preset](../concepts/quality-presets.md#the-settings-of-each-preset). After the setup and until the scene first settles, a slow frame uploads as much as frames at 60 a second would have, up to 16 MiB, while no more than 32 MiB waits for the GPU. Uploads start during the setup, once more texels wait than one budget holds, so engine memory need not hold every texture of the scene at once.
 
 The first view's first maps upload first. Then each later [residency group](engine.md#residency-groups) follows, in the order that the scene named the groups. Inside a group, a texture's first map uploads before any full chain, then by `priority`, higher first, then in the order that the textures got their texels. A progressive texture's common case is its reduced chain first and its full chain later; a texture without progressive has one chain, at its first-map place.
 
