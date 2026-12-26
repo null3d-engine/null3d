@@ -415,6 +415,49 @@ describe('bakeImpostorAtlas', () => {
 		expect(rows.length * (pictureHeight / 8)).toBeGreaterThan(0.75);
 	});
 
+	test('finds the light through the leaves, and tells them from the wood by color', () => {
+		const half = (left: number, tint: readonly [number, number, number], share?: number) => ({
+			...SQUARE,
+			positions: [left, 0, 0, left + 0.5, 0, 0, left + 0.5, 1, 0, left, 1, 0],
+			colors: new Array(12).fill(1),
+			tint,
+			...(share !== undefined && {
+				diffuseTransmission: share,
+				diffuseTransmissionColor: [0.7, 1, 0.3] as const,
+			}),
+		});
+		const green = [0.05, 0.1, 0.02] as [number, number, number];
+		const brown = [0.2, 0.13, 0.08] as [number, number, number];
+		const bakeOf = (...parts: ImpostorBakePart[]) =>
+			bakeImpostorAtlas({ atlas: FRONT, texels: 16, parts, ...BOUNDS }).leafLight;
+		const light = bakeOf(half(-0.5, green, 0.1), half(0, brown));
+		expect(light?.share).toBeCloseTo(0.1, 6);
+		light?.color.forEach((value, k) => {
+			expect(value).toBeCloseTo([0.7, 1, 0.3][k] as number, 6);
+		});
+		const leafPart = (color: readonly number[]) => {
+			const sum = color.reduce((total, value) => total + value, 0);
+			const dot = color.reduce((total, v, k) => total + v * (light?.mask[k] as number), 0);
+			return Math.max(0, Math.min(1, dot / sum));
+		};
+		expect(leafPart(green)).toBe(1);
+		expect(leafPart(brown)).toBe(0);
+		// The shade that the bake adds does not move a leaf toward the wood.
+		expect(leafPart(green.map((value) => value * 0.2))).toBe(1);
+		// Leaves alone pass light everywhere, and an object that lets none through has no leaf light.
+		expect(bakeOf(half(-0.5, green, 0.1))?.mask).toEqual([1, 1, 1]);
+		expect(bakeOf(half(-0.5, green))).toBeUndefined();
+		expect(() => bakeOf(half(0, green, 2))).toThrow('diffuse transmission of 2');
+		expect(() =>
+			bakeOf({ ...half(0, green, 0.1), diffuseTransmissionColor: [1, Number.NaN, 0] }),
+		).toThrow('diffuse transmission color');
+		// Wood of the leaves' own color, lighter or darker, differs from them by rounding alone.
+		for (const light of [0.4, 1, 3]) {
+			const wood = [green[0] * light, green[1] * light, green[2] * light] as const;
+			expect(bakeOf(half(-0.5, green, 0.1), half(0, wood))?.mask).toEqual([1, 1, 1]);
+		}
+	});
+
 	test('gives the cards the roughness of what the views show, each part by its share', () => {
 		const half = (left: number, z: number, roughness: number): ImpostorBakePart => ({
 			...SQUARE,

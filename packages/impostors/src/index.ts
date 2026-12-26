@@ -16,6 +16,7 @@ export type {
 	ImpostorBakeMap,
 	ImpostorBakeOptions,
 	ImpostorBakePart,
+	ImpostorLeafLight,
 } from './bake';
 export { bakeImpostorAtlas } from './bake';
 export type { ImpostorContext, ImpostorOptions } from './batch';

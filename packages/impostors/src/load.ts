@@ -3,6 +3,7 @@
 
 import type { Assets, Texture } from '@null3d/engine';
 import { checkImpostorFile } from './atlas-file';
+import type { ImpostorLeafLight } from './bake';
 import type { OctahedralAtlas } from './octahedral';
 
 /**
@@ -28,6 +29,8 @@ export interface LoadedImpostorAtlas {
 	readonly offset: readonly [number, number, number];
 	/** The roughness that the cards light with, so they light as the mesh does. */
 	readonly roughness: number;
+	/** The light that the object's leaves let through, where they let any. */
+	readonly leafLight?: ImpostorLeafLight;
 }
 
 /**
@@ -65,6 +68,7 @@ export async function loadImpostorAtlas(
 		depth: file.depth,
 		offset: file.offset,
 		roughness: file.roughness,
+		...(file.leafLight && { leafLight: file.leafLight }),
 	};
 }
 
