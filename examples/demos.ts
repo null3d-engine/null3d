@@ -226,6 +226,7 @@ export const DEMOS: readonly Demo[] = [
 		assets:
 			'Shows how thousands of trees load from optimized glTF models built by script in Blender, with levels of detail and far cards, and how the loops of the sea, the surf, the wind, the leaves, the cars and the bus load once the speaker button starts the sound.',
 		momentTransparency: true,
+		targetFps: 30,
 		controls: SHOWCASE_CONTROLS,
 		sound: true,
 		hold: 0.5,
