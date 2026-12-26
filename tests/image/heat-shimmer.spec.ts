@@ -22,6 +22,13 @@ const NEAR_ROW = 118;
 const LEAST_BENT = 0.15;
 /** The least change of a pixel that counts, in steps of a color channel. */
 const STEP = 12;
+/**
+ * The most that a pixel of the picture's edge may change. The effect fades its bend to nothing at
+ * the edge, while FXAA blends the changed pixels beside it into the edge.
+ */
+const MOST_EDGE = 32;
+/** The most post-coloured pixels that anti-aliasing may add beside the post. */
+const MOST_GHOSTS = 8;
 /** The strength that the tests draw at, so the bend spans more than a pixel of their small picture. */
 const STRONG = 'heat=3';
 
@@ -29,7 +36,7 @@ const STRONG = 'heat=3';
 async function drawn(page: Page, gpu: string, switches: string, hold = 1, aa = 'none') {
 	const sketch = encodeURIComponent(`/tests/pages/sketches/heat-shimmer-sketch.ts?${switches}`);
 	await page.goto(
-		`/tests/pages/image.html?gpu=${gpu}&hold=${hold}&preset=high&aa=${aa}&size=320x180&sketch=${sketch}`,
+		`/tests/pages/image.html?gpu=${gpu}&hold=${hold}&preset=high&antialias=${aa}&size=320x180&sketch=${sketch}`,
 	);
 	const frame = await pageResult<Frame>(page, PAGE_MS);
 	expect(frame.error).toBeUndefined();
@@ -51,6 +58,18 @@ function isPost(picture: Picture, x: number, y: number): boolean {
 	const at = (y * picture.width + x) * 4;
 	const [red, , blue] = picture.pixels.subarray(at, at + 3);
 	return (red as number) > 2 * (blue as number) + 40;
+}
+
+/** Whether a pixel and its eight neighbours all show the post. Anti-aliasing blends the post's rim. */
+function innerPost(picture: Picture, x: number, y: number): boolean {
+	for (let dy = -1; dy <= 1; dy++)
+		for (let dx = -1; dx <= 1; dx++) {
+			const xx = x + dx;
+			const yy = y + dy;
+			if (xx < 0 || yy < 0 || xx >= picture.width || yy >= picture.height) return false;
+			if (!isPost(picture, xx, yy)) return false;
+		}
+	return true;
 }
 
 /** The share of the pixels that the hot air shows which differ between two pictures. */
@@ -80,8 +99,8 @@ for (const gpu of ['webgpu', 'compat', 'webgl2']) {
 				for (let x = 0; x < hot.width; x++) {
 					const off = change(cool, hot, x, y);
 					if (y >= NEAR_ROW) near = Math.max(near, off);
-					if (isPost(cool, x, y)) post = Math.max(post, off);
-					else if (isPost(hot, x, y)) ghosts++;
+					if (innerPost(cool, x, y)) post = Math.max(post, off);
+					if (!isPost(cool, x, y) && isPost(hot, x, y)) ghosts++;
 					if (x === 0 || x === hot.width - 1) edge = Math.max(edge, off);
 				}
 			console.log(
@@ -90,8 +109,8 @@ for (const gpu of ['webgpu', 'compat', 'webgl2']) {
 			expect.soft(share).toBeGreaterThan(LEAST_BENT);
 			expect.soft(near).toBeLessThanOrEqual(1);
 			expect.soft(post).toBeLessThanOrEqual(STEP);
-			expect.soft(ghosts).toBe(0);
-			expect.soft(edge).toBeLessThanOrEqual(STEP);
+			expect.soft(ghosts).toBeLessThanOrEqual(MOST_GHOSTS);
+			expect.soft(edge).toBeLessThanOrEqual(MOST_EDGE);
 		});
 
 	test(`heat-shimmer: the ripples follow the sketch's clock on ${gpu}`, async ({ page }) => {

@@ -10,7 +10,7 @@ const squares = /* wgsl */ `
 struct Uniforms { size: f32 }
 
 fn unlit(input: SurfaceInput) -> vec4f {
-    let cell = floor(input.uv * uniforms.size);
+    let cell = floor(input.uv * material.size);
     let odd = fract((cell.x + cell.y) * 0.5) * 2.0;
     return vec4f(vec3f(0.12 + 0.6 * odd), 1.0);
 }

@@ -114,6 +114,7 @@ export function createHeatShimmer(
 ): HeatShimmer {
 	checkOptions(options);
 	const { air, start = 0, ripple = RIPPLE } = options;
+	const weights = Float64Array.from(air, (box) => box.strength ?? 1);
 	const eye = vec3.create();
 	const turn = quat.create();
 	// Lists that every frame fills again, so that a frame makes no garbage.
@@ -149,12 +150,12 @@ export function createHeatShimmer(
 			camera.getPosition(eye);
 			camera.getRotation(turn);
 			for (let at = 0; at < air.length; at++) {
-				const { position, size, strength: own = 1 } = air[at] as HotAir;
 				const box = boxes[at] as [number, number, number, number];
-				box[0] = position[0] - (eye[0] as number);
-				box[1] = position[1] + size[1] / 2 - (eye[1] as number);
-				box[2] = position[2] - (eye[2] as number);
-				box[3] = own * strength;
+				const one = air[at] as HotAir;
+				box[0] = one.position[0] - (eye[0] as number);
+				box[1] = one.position[1] + one.size[1] / 2 - (eye[1] as number);
+				box[2] = one.position[2] - (eye[2] as number);
+				box[3] = (weights[at] as number) * strength;
 				post.setEffectUniform(effect, (BOXES[at] as (typeof BOXES)[number]).air, box);
 			}
 			post.setEffectUniform(effect, 'turn', turn);

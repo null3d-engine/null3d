@@ -258,8 +258,10 @@ function checkUniform(uniform: EffectUniform, value: UniformValue, call: string)
 		return;
 	}
 	if (!Array.isArray(value) || value.length !== count) throw wrongValue(uniform, value, call);
-	for (const n of value)
+	for (let at = 0; at < value.length; at++) {
+		const n = value[at] as unknown;
 		if (typeof n !== 'number' || !fitsF32(n)) throw wrongValue(uniform, value, call);
+	}
 }
 
 /**
