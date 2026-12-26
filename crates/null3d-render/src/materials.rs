@@ -131,6 +131,9 @@ pub struct CustomShading {
     /// True when its WGSL reads an instance's index or an object's id, which its vertex shader
     /// finds in the table of object ranges.
     pub object_ids: bool,
+    /// True when its fragment shader can leave a sample that its triangle covers, or write a depth
+    /// of its own, so a pass of its vertex shader alone draws another depth than its surface has.
+    pub shapes_depth: bool,
 }
 
 impl CustomShading {
@@ -146,6 +149,7 @@ impl CustomShading {
             row_values: true,
             caster: false,
             object_ids: false,
+            shapes_depth: false,
         })
     }
 }
@@ -257,6 +261,12 @@ impl Shading {
     /// reads an instance's index or an object's id.
     pub const fn reads_object_ids(self) -> bool {
         matches!(self, Shading::Custom(custom) if custom.object_ids)
+    }
+
+    /// True when its fragment shader decides which samples it covers or how deep they lie, as a
+    /// custom material's does whose WGSL discards pixels or writes its own depth.
+    pub const fn shapes_depth(self) -> bool {
+        matches!(self, Shading::Custom(custom) if custom.shapes_depth)
     }
 
     /// True when its shader reads the displacement map's values from the material's custom values:
@@ -2130,6 +2140,13 @@ impl MaterialTable {
     pub(crate) fn draws_whole_shader(&self, material: u32) -> bool {
         self.shading(material.wrapping_sub(1))
             .is_ok_and(Shading::is_full_shader)
+    }
+
+    /// True when `material`, a mesh's material id plus one, or 0 for none, draws with a shader
+    /// whose fragment stage decides its depth or the samples it covers ([`Shading::shapes_depth`]).
+    pub(crate) fn shapes_depth(&self, material: u32) -> bool {
+        self.shading(material.wrapping_sub(1))
+            .is_ok_and(Shading::shapes_depth)
     }
 
     /// The ids that materials have taken, destroyed ones included.

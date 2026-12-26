@@ -515,6 +515,7 @@ fn card_shading() -> Shading {
         row_values: false,
         caster: true,
         object_ids: false,
+        shapes_depth: false,
     })
 }
 

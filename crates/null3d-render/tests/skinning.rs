@@ -459,6 +459,7 @@ fn by_default_the_vertex_shaders_skin_custom_materials_too_and_the_pass_takes_th
                     row_values,
                     caster: false,
                     object_ids: false,
+                    shapes_depth: false,
                 }),
                 0,
                 [1.0; 4],
