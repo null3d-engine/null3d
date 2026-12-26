@@ -945,6 +945,16 @@ export const SMALL_TABLET_PIXEL_RATIO = 1;
  */
 export const SMALL_TABLET_MIN_PIXEL_RATIO = 1 / 3;
 
+/**
+ * The frame time, as a percentage of the budget, from which a miss counts as far: a quarter of the
+ * target's rate. A quarter of the pixels, which Low's lowest render scale draws, cannot make up for
+ * it. The governor then takes the scale to its floor in one step, and a start that runs a stored
+ * calibration with such a miss at Low begins in the lowest quality tier. It is here, and not with
+ * the frame rates (target.ts), because every page loads this file already: the bundler would split
+ * the rates into one more file for a page to ask for.
+ */
+export const FAR_MISS_PERCENT = 400;
+
 /** The render scale that such a tablet starts the lowest quality tier at, on its smaller canvas. */
 export const SMALL_TABLET_TIER_SCALE = 0.5;
 

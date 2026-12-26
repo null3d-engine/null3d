@@ -8,8 +8,13 @@
 import { MOBILE_TEXTURE_MEMORY_MIB } from '../../quality/settings.js';
 import type { Tier } from '../shared/tier';
 import type { PresetCheck } from './check';
-import { lowered, presetIndex, type QualityPreset, type QualitySettings } from './presets';
-import { FAR_MISS_PERCENT } from './target';
+import {
+	FAR_MISS_PERCENT,
+	lowered,
+	presetIndex,
+	type QualityPreset,
+	type QualitySettings,
+} from './presets';
 
 /**
  * The facts about the device that the engine chooses a quality preset from. The page reads them

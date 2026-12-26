@@ -82,8 +82,8 @@ import * as Role from '../shared/role';
 import { HELD_PERCENT } from '../shared/stats';
 import { BUDGET_STEPS, FULL_SCALE, SCALE_STEP, thousandths } from './budget';
 import type { HeadroomWatch } from './headroom';
-import { LOWEST_TIER_SCALE, QUALITY_SETTINGS } from './presets';
-import { CHECK_MAX_FPS, checkTargetFps, FAR_MISS_PERCENT, ROOM_PERCENT, WINDOW_MS } from './target';
+import { FAR_MISS_PERCENT, LOWEST_TIER_SCALE, QUALITY_SETTINGS } from './presets';
+import { CHECK_MAX_FPS, checkTargetFps, ROOM_PERCENT, WINDOW_MS } from './target';
 
 /** The longest interval between two draws of a far shadow cascade, in frames. */
 export const LONGEST_FAR_INTERVAL = QUALITY_SETTINGS.farCascadeInterval.values.max;

@@ -6,7 +6,25 @@
 import { defineSketch } from '@null3d/engine';
 import { TRAP } from '../lib/governor-trap';
 
-export default defineSketch(({ scene, materials, geometry, quality, page }) => {
+/** The turns of the backdrop's loop at each pixel below the whole scale on WebGL2. */
+const SLOW_TURNS = 400;
+
+/** A backdrop whose color takes `turns` turns of a loop. */
+const BACKDROP = /* wgsl */ `
+struct Uniforms { turns: f32 }
+
+fn surface(input: SurfaceInput) -> Surface {
+    var s = defaultSurface(input);
+    var value = input.uv.x;
+    for (var k = 0.0; k < material.turns; k += 1.0) {
+        value = fract(sin(value * 12.9898 + k) * 43.7585);
+    }
+    s.baseColor *= 0.98 + 0.02 * value;
+    return s;
+}
+`;
+
+export default defineSketch(({ scene, materials, geometry, quality, page, engine }) => {
 	quality.set({ minRenderScale: TRAP.minScale, maxRenderScale: 1, governor: false });
 	scene.setBackground('#a8c0d8');
 	scene.createAmbientLight({ intensity: 0.6 });
@@ -21,6 +39,19 @@ export default defineSketch(({ scene, materials, geometry, quality, page }) => {
 			material: looks[k] as (typeof looks)[number],
 			position: [k * 1.2 - 1.8, 0, -3],
 		});
+	const slows = engine.capabilities.tier === 'webgl2';
+	const backdrop = materials.shader({
+		wgsl: BACKDROP,
+		color: '#a8c0d8',
+		uniforms: { turns: 0 },
+	});
+	if (slows)
+		scene.createMesh({
+			mesh: geometry.plane({ width: 40, height: 40 }),
+			material: backdrop,
+			position: [0, 0, -10],
+		});
+	const slow = (on: boolean) => backdrop.setUniform('turns', on ? SLOW_TURNS : 0);
 	scene.setActiveCamera(
 		scene.createPerspectiveCamera({
 			fov: 50,
@@ -37,6 +68,7 @@ export default defineSketch(({ scene, materials, geometry, quality, page }) => {
 	quality.onChange(() => {
 		if (quality.renderScale === scale) return;
 		scale = quality.renderScale;
+		slow(scale < 1);
 		post();
 	});
 	page.onMessage((name, data) => {
@@ -47,6 +79,7 @@ export default defineSketch(({ scene, materials, geometry, quality, page }) => {
 			frame++;
 			if (quality.renderScale !== scale) {
 				scale = quality.renderScale;
+				slow(scale < 1);
 				post();
 			}
 		},

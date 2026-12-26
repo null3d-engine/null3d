@@ -2191,23 +2191,33 @@ fn the_sun_shadow_loops_run_the_same_passes_at_every_pixel() {
         mixed.contains("sun_shadow_unmixed("),
         "the strength must mix the lookup: {mixed}"
     );
-    let loops: Vec<&str> = sun
-        .lines()
-        .map(str::trim)
-        .filter(|line| {
-            ["for ", "while ", "loop "]
-                .iter()
-                .any(|k| line.starts_with(k))
-        })
-        .collect();
-    assert_eq!(loops.len(), 2, "{sun}");
-    for header in loops {
-        assert_eq!(header, "for (var k = 0u; k < count; k++) {");
+    // Both lookups, the full one and the lowest tier's short one, share the loop that finds the
+    // first cascade. The full one has another, which finds the cascade whose box holds the point.
+    let first = function_text(&shadows, "sun_first");
+    let quick = function_text(&shadows, "sun_quick");
+    for (text, loops) in [(&sun, 1), (&first, 1), (&quick, 0)] {
+        let found: Vec<&str> = text
+            .lines()
+            .map(str::trim)
+            .filter(|line| {
+                ["for ", "while ", "loop "]
+                    .iter()
+                    .any(|k| line.starts_with(k))
+            })
+            .collect();
+        assert_eq!(found.len(), loops, "{text}");
+        for header in found {
+            assert_eq!(header, "for (var k = 0u; k < count; k++) {");
+        }
     }
-    assert!(
-        sun.contains("let count = u32(shadows.cascades.forward.w);"),
-        "{sun}"
-    );
+    for text in [&sun, &quick] {
+        assert!(
+            text.contains("let count = u32(shadows.cascades.forward.w);")
+                && text.contains("sun_first(")
+                && text.contains(", count)"),
+            "{text}"
+        );
+    }
     assert_eq!(number_constant(&shadows, "MAX_CASCADES"), 4.0);
 }
 
