@@ -1,8 +1,8 @@
 // The garden's trees and ground cover, standing where `valley.ts` places them: the Blender models of
 // the pines, the maples and the garden's ground plants, each kind one instance batch per part and
-// each copy picking its own level of detail, and the ferns and hostas that `fronds.ts` builds. Each maple's leaves take
+// each copy picking its own level of detail, and the ferns and sedges that `fronds.ts` builds. Each maple's leaves take
 // its color, red, orange or yellow, over their pale map, and a bare maple stands as its wood alone;
-// each fern and hosta takes a tint of its own. They sway in the scene's one wind field through the
+// each fern and sedge takes a tint of its own. They sway in the scene's one wind field through the
 // shared wind material, which reads each vertex's bend weight from the models' second texture
 // coordinates and draws the file's own textures.
 import {
@@ -39,12 +39,12 @@ import {
 	clippedShrub,
 	fern,
 	hanger,
-	hosta,
 	LEAFY_ERRORS,
 	LEAFY_SHAPES,
 	type LeafyLevel,
 	LOW_SHRUB_ERRORS,
 	SHRUB_ERRORS,
+	sedge,
 	shrub,
 } from './fronds';
 import { mossyRock, type Scans } from './surfaces';
@@ -161,7 +161,7 @@ export interface Planted extends Valley {
 /** The kinds of ground plant that are built in code. */
 type LeafyKind =
 	| 'fern'
-	| 'hosta'
+	| 'sedge'
 	| 'low-shrub'
 	| 'clipped-shrub'
 	| 'azalea'
@@ -169,7 +169,7 @@ type LeafyKind =
 	| WallKind;
 
 /**
- * The tints over the ferns' and the hostas' own colors, one to a copy, in linear shares: as built,
+ * The tints over the ferns' and the sedges' own colors, one to a copy, in linear shares: as built,
  * olive, deep green, and two on the turn toward autumn, so a bed of them varies.
  */
 const GROUND_TINTS: readonly (readonly [number, number, number])[] = [
@@ -255,7 +255,7 @@ export function spreadColors(
 /** The tints of each kind of leafy plant. */
 const LEAFY_TINTS = {
 	fern: GROUND_TINTS,
-	hosta: GROUND_TINTS,
+	sedge: GROUND_TINTS,
 	'low-shrub': SHRUB_TINTS,
 	hanger: HANGER_TINTS,
 	'clipped-shrub': CLIPPED_TINTS,
@@ -495,7 +495,7 @@ export function createPlants(
 	createLeafFall(ctx, valley.trees);
 	createNeedleFall(ctx, valley.trees);
 	createGroundStones(ctx, scans);
-	// The ferns, the hostas and the leafy shrubs share one material and one picture of leaves, so they
+	// The ferns, the sedges and the leafy shrubs share one material and one picture of leaves, so they
 	// build one set of programs.
 	// They differ by the color of the light that passes alone.
 	const maps = leafMaps(ctx);
@@ -525,7 +525,7 @@ export function createPlants(
 	const autumnColors = new Map<Spot, number>(autumn.map((spot, k) => [spot, colors[k] as number]));
 	for (const { kind, build, errors } of [
 		{ kind: 'fern', build: fern, errors: LEAFY_ERRORS },
-		{ kind: 'hosta', build: hosta, errors: LEAFY_ERRORS },
+		{ kind: 'sedge', build: sedge, errors: LEAFY_ERRORS },
 		{ kind: 'low-shrub', build: shrub, errors: LOW_SHRUB_ERRORS },
 		{ kind: 'clipped-shrub', build: clippedShrub, errors: SHRUB_ERRORS },
 		{ kind: 'azalea', build: azalea, errors: SHRUB_ERRORS },

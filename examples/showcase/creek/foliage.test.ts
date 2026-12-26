@@ -27,7 +27,7 @@ test('the plain cell is white, flat and solid', () => {
 });
 
 test('a leaf is lighter along its midrib than beside it, and its relief tilts both ways', () => {
-	for (const cell of ['shrub', 'worn', 'hosta'] as const) {
+	for (const cell of ['shrub', 'worn', 'blade'] as const) {
 		let [rib, blade] = [0, 0];
 		for (let along = 0.2; along < 0.8; along += 0.02) {
 			for (const [across, add] of [

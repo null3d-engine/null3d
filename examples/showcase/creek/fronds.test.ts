@@ -1,12 +1,12 @@
-// The ferns and the hostas that are built in code: each shape is its own, stands on its foot and keeps
+// The ferns and the sedges that are built in code: each shape is its own, stands on its foot and keeps
 // within the room that the planting gives its kind.
 import { expect, test } from 'bun:test';
-import { azalea, clippedShrub, fern, hanger, hosta, LEAFY_SHAPES, shrub } from './fronds';
+import { azalea, clippedShrub, fern, hanger, LEAFY_SHAPES, sedge, shrub } from './fronds';
 import { SIZES } from './valley';
 
 for (const [kind, build] of [
 	['fern', fern],
-	['hosta', hosta],
+	['sedge', sedge],
 	['low-shrub', shrub],
 	['clipped-shrub', clippedShrub],
 ] as const)
@@ -32,7 +32,7 @@ for (const [kind, build] of [
 
 for (const [kind, build] of [
 	['fern', fern],
-	['hosta', hosta],
+	['sedge', sedge],
 	['low-shrub', shrub],
 	['clipped-shrub', clippedShrub],
 	['azalea', azalea],

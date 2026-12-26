@@ -279,7 +279,7 @@ test("the ground cover holds the planting map's kinds within its triangle budget
 	>;
 	for (const plant of valley.plants) counts[plant.kind as PlantKind]++;
 	// The planting map's rough counts: conifers at the rims, clipped shrubs, azaleas, many autumn
-	// clumps and moss cushions, with ferns and hostas under them.
+	// clumps and moss cushions, with ferns and sedges under them.
 	expect(counts['rim-conifer']).toBeGreaterThanOrEqual(4);
 	expect(counts['clipped-shrub']).toBeGreaterThanOrEqual(6);
 	expect(counts.azalea).toBeGreaterThanOrEqual(8);

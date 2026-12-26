@@ -48,7 +48,7 @@ export const PLANT_KINDS = [
 	'autumn-clump',
 	'moss-cushion',
 	'fern',
-	'hosta',
+	'sedge',
 	'low-shrub',
 ] as const;
 export type PlantKind = (typeof PLANT_KINDS)[number];
@@ -69,7 +69,7 @@ export const SIZES: Record<TreeKind | PlantKind, { height: number; reach: number
 		'autumn-clump': { height: 0.68, reach: 1.1, depth: 1.1 },
 		'moss-cushion': { height: 0.25, reach: 0.72, depth: 0.72 },
 		fern: { height: 0.77, reach: 0.82, depth: 0.82 },
-		hosta: { height: 0.52, reach: 0.6, depth: 0.6 },
+		sedge: { height: 0.52, reach: 0.6, depth: 0.6 },
 		'low-shrub': { height: 0.6, reach: 0.66, depth: 0.66 },
 	};
 
@@ -205,7 +205,7 @@ export const GROUND_LEVELS: Record<PlantKind, readonly PartLevels[]> = {
 			radius: 0.95,
 		},
 	],
-	hosta: [
+	sedge: [
 		{
 			triangles: [949, 405, 136],
 			errors: LEAFY_ERRORS,
@@ -330,7 +330,8 @@ export const MAPLE_SPOTS: readonly (readonly [
  * runs round the lower ground, and how near the rim a trunk may stand; the side of the grid's cell that holds one candidate; the crowns'
  * widths and how many of each size stand at most; the share of two crowns' reaches that two trunks
  * keep apart, below one so their crowns meet; and the share that are pines, with the pines' sizes
- * against the crowns' widths.
+ * against the crowns' widths. No maple of the wood stands in the glade right of the gate, so its
+ * ground parts the crowns there from those along the rim.
  */
 const WOOD = {
 	front: -5.5,
@@ -346,6 +347,7 @@ const WOOD = {
 	],
 	apart: 0.5,
 	pines: 0.34,
+	glade: { x: 18.2, z: -3.5, reach: 3.2 },
 	colors: ['orange', 'orange', 'red', 'orange', 'yellow'],
 } as const;
 
@@ -419,7 +421,7 @@ interface Rule {
  * that stood before it, so the rules that place first take the best ground. The concept's low growth
  * gathers in clumps, never in even rows, by the planting map's zones: dark conifer shrubs at the
  * rims, clipped dark green shrubs and crimson azaleas on the moss lawns, mounds of mixed autumn
- * shrubs over the hill and the right rim, hostas and ferns by the water where the patches gather
+ * shrubs over the hill and the right rim, sedges and ferns by the water where the patches gather
  * them, ferns in the trees' shade, and last moss cushions on the low lawns and the gravel's islands
  * between them.
  */
@@ -535,7 +537,7 @@ const RULES: readonly Rule[] = [
 		],
 	},
 	{
-		kind: 'hosta',
+		kind: 'sedge',
 		spacing: 1.15,
 		scale: [0.9, 1.3],
 		clump: [5, 1.1],
@@ -867,7 +869,10 @@ function placeWood(mapped: readonly Spot<TreeKind>[], fits: (spot: Spot) => bool
 			stood++;
 		}
 	}
-	return wood;
+	const { glade } = WOOD;
+	return wood.filter(
+		({ kind, x, z }) => kind !== 'maple' || Math.hypot(x - glade.x, z - glade.z) > glade.reach,
+	);
 }
 
 /** Puts a list in a random order, in place. */
@@ -966,14 +971,14 @@ export function placeValley(): Valley {
 	const grow = random(SEED + 41);
 	for (const rule of RULES) {
 		if (rule.kind === 'moss-cushion') {
-			// The beds: ferns and hostas that crowd one side of a trunk, a rock or a shrub, the largest close
+			// The beds: ferns and sedges that crowd one side of a trunk, a rock or a shrub, the largest close
 			// in, so the ground is thick there and stays thin in the open.
 			for (const { x, z, r } of anchorsOf(trees, plants)) {
 				const chance = grow();
 				const middle = grow() * Math.PI * 2;
 				if (chance > BEDS.share) continue;
 				const count = BEDS.count[0] + Math.floor(grow() * (BEDS.count[1] - BEDS.count[0] + 1));
-				const kind = grow() < BEDS.hostas ? 'hosta' : 'fern';
+				const kind = grow() < BEDS.sedges ? 'sedge' : 'fern';
 				for (let k = 0; k < count; k++) {
 					const turn = middle + (grow() - 0.5) * BEDS.arc;
 					const out = grow();
@@ -1042,14 +1047,14 @@ export function placeValley(): Valley {
 }
 
 /**
- * The beds of ferns and hostas: the share of trunks, rocks and shrubs that have one, its plants, the
- * share of beds that hold hostas, the turn that it covers round its trunk or rock in radians, how far
+ * The beds of ferns and sedges: the share of trunks, rocks and shrubs that have one, its plants, the
+ * share of beds that hold sedges, the turn that it covers round its trunk or rock in radians, how far
  * out it runs in meters, its plants' sizes, and the room that each keeps, as a share of its reach.
  */
 const BEDS = {
 	share: 0.55,
 	count: [9, 17],
-	hostas: 0.36,
+	sedges: 0.36,
 	arc: 3.4,
 	depth: 1.6,
 	scale: [0.8, 1.75],
@@ -1117,12 +1122,12 @@ const seated = (plant: Spot<PlantKind>): boolean => {
 	return sinkOf(plant) <= SLOPE.deepest * SIZES[kind].height * size;
 };
 
-/** How near a fern or a hosta needs another plant, a tree or a stone, in meters. */
+/** How near a fern or a sedge needs another plant, a tree or a stone, in meters. */
 const SHELTER = 1.2;
 
-/** True for a plant that may stand here: a fern or a hosta grows beside others, never alone. */
+/** True for a plant that may stand here: a fern or a sedge grows beside others, never alone. */
 function sheltered(plant: Spot, plants: readonly Spot[], trees: readonly Spot[]): boolean {
-	if (plant.kind !== 'fern' && plant.kind !== 'hosta') return true;
+	if (plant.kind !== 'fern' && plant.kind !== 'sedge') return true;
 	const near = ({ x, z }: { x: number; z: number }, reach: number) =>
 		Math.hypot(plant.x - x, plant.z - z) < reach + SHELTER;
 	return (
