@@ -1021,10 +1021,19 @@ just under 4,000 triangles, below the count at which the engine plans levels for
   the first body's fallback.
 - **The numeric calls.** `waveHeight`, `surfaceHeight` and `currentAt` stay for callers that pass
   numbers. They write through the list forms.
-- **The zero reading.** At the fix's head the gate read zero bytes a frame at every preset. It ran
-  on Chrome 156.
-- **The frame-loop test.** It runs the path with the engine paused and finds no allocation in the
-  add-on's own code. On the code before the fix it found 109 bytes an iteration in five places.
+- **Calls into the math module.** A call that enters the add-on's WebAssembly module makes an object
+  for each fraction that it passes or returns, however long the page has run. With fractions as
+  arguments, the frame's view made 73 to 155 bytes a frame after 40,000 frames. So the module holds a
+  list of fractions for what a call takes and one for its answer. The calls pass whole numbers only.
+- **The first minute.** Until the browser has optimized the frame's view, it makes objects of the
+  fractions inside each function too. That is 80 to 310 bytes a frame on Chrome 156. It ends within
+  3,600 frames and does not come back. The allocation gate samples after 20 s, so it reads part of
+  it.
+- **The frame-loop test.** `tests/image/water-frame-alloc.spec.ts` runs the path with the engine
+  paused and finds no allocation in the add-on's own code. One case runs it as a hot loop. That case
+  alone cannot see the module's calls, since the browser builds them into the loop. So the other cases
+  run it one frame at a time, after 3,600 frames. Their camera stands close to and above the water
+  where a river and a lake mix, over a river with one speed, above a lake, and beside the water.
 - The demo's tour is one loop of shots through the route of `examples/lib/cinematic.ts`, as a
   function of the time. It drifts down the river along the bank and dives under the lake for about
   24 s. It then rises, turns to face back over the scene, and circles the valley back to its first

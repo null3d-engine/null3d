@@ -401,13 +401,7 @@ function riverBody(shape: RiverShape): SampledBody {
 	};
 	const containsAt = (place: ArrayLike<number>): boolean => {
 		const math = ensureWasm();
-		if (math)
-			return math.riverContains(
-				wasmOffset,
-				wasmCount,
-				place[PLACE_X] as number,
-				place[PLACE_Z] as number,
-			);
+		if (math) return math.riverContains(wasmOffset, wasmCount, place);
 		nearestSegment(segments, place, found);
 		const segment = found.segment;
 		if (!segment) return false;
@@ -418,10 +412,10 @@ function riverBody(shape: RiverShape): SampledBody {
 		if (flowInto) {
 			// The shape's list form writes the two parts itself, so the call passes no fraction.
 			flowInto(place, out);
-			if (!Number.isFinite(out[0] as number))
-				throw error('the water current x must be a finite number');
-			if (!Number.isFinite(out[1] as number))
-				throw error('the water current z must be a finite number');
+			// Compared in place, since a check that takes a fraction as an argument makes an object of it.
+			for (let k = 0; k < 2; k++)
+				if (!(Math.abs(out[k] as number) < Number.POSITIVE_INFINITY))
+					throw error(`the water current ${k ? 'z' : 'x'} must be a finite number`);
 			return;
 		}
 		if (flow) {
@@ -433,14 +427,7 @@ function riverBody(shape: RiverShape): SampledBody {
 		}
 		const math = ensureWasm();
 		if (math) {
-			math.riverCurrent(
-				wasmOffset,
-				wasmCount,
-				place[PLACE_X] as number,
-				place[PLACE_Z] as number,
-				speed,
-				out,
-			);
+			math.riverCurrent(wasmOffset, wasmCount, place, speed, out);
 			return;
 		}
 		nearestSegment(segments, place, found);
@@ -458,7 +445,7 @@ function riverBody(shape: RiverShape): SampledBody {
 		const z = place[PLACE_Z] as number;
 		if (bed) return Math.max(0, numberSetting(bed(x, z), 'bed depth'));
 		const math = ensureWasm();
-		if (math) return math.riverDepth(wasmOffset, wasmCount, x, z);
+		if (math) return math.riverDepth(wasmOffset, wasmCount, place);
 		nearestSegment(segments, place, found);
 		const segment = found.segment;
 		if (!segment) return 0;
