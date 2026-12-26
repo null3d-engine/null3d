@@ -468,9 +468,14 @@ fn rock_fade(rock: vec3f, dir: vec3f) -> vec3f {
     let climb = mix(1.5, 4.5, saturate(0.75 * slow + 0.35 * fine_tongue)) * (1.0 - 0.3 * wet);
     let torn = near_falls(at.xz, vec2f(0.0, 1.0), 5.0, 18.0);
     let top = material.top - sunk_at(at.xz);
-    // At the west fall the sea lies so low that the rock would reach the hidden floor in clear air and
-    // end on a cut line. There the rock's own height counts too, so it is all cloud at the floor.
-    let floored = sunk_at(rock.xz) / SUNK * (1.0 - smoothstep(0.0, 1.0, (rock.y - (material.top - FLOOR_UNDER)) / climb));
+    // In two places the rock would reach the hidden floor in clear air and end on a cut line: at the
+    // west fall, where the sea lies low, and where the ray runs far along the wall, so it passes the
+    // smooth line high over the rock that it ends on. There the rock's own height counts too, so it is
+    // all cloud at the floor. Along the wall it fades over twice the height. A steep ray stays out of
+    // this, for beside the wall it would lose one crag and keep the next, with a hard edge between.
+    let grazing = smoothstep(5.0, 11.0, ahead) * (1.0 - smoothstep(0.5, 0.65, -dir.y));
+    let low = (rock.y - (material.top - FLOOR_UNDER)) / (climb * (1.0 + grazing));
+    let floored = max(sunk_at(rock.xz) / SUNK, grazing) * (1.0 - smoothstep(0.0, 1.0, low));
     let sea = max(1.0 - smoothstep(0.0, 1.0, (at.y - (top + 1.5 + torn)) / climb), floored);
     // Over the cloud's own height at the wall, a thin mist grows slowly downward where the wisps
     // stand, so the rock pales over several meters before the cloud hides it.
@@ -525,6 +530,8 @@ fn unlit(input: SurfaceInput) -> vec4f {
     if limitHit && end < NEAR * 3.0 {
         fade = rock_fade(eye + dir * end, dir);
     }
+    // How far the ray ends in open cloud rather than on rock that shows.
+    let over_sea = select(1.0, fade.x, limitHit);
     let rock = sum / count;
     let through = fade.x > 0.0;
     let limit = select(end, rock + select(0.0, THROUGH, through), limitHit);
@@ -733,15 +740,19 @@ fn unlit(input: SurfaceInput) -> vec4f {
             if reach < NEAR {
                 from_wall = reach - wall_at(p.xz).x;
             }
-            var spraylit = max(0.8 + 0.4 * rolling, 0.72) * shaded;
+            // Mist before the rock is a grey that veils it. Over open cloud the same grey would read as
+            // a dark hole in the sea, so there the mist takes the light of the tops round it.
+            var spraylit = mix(max(0.8 + 0.4 * rolling, 0.72), max(0.95 + 0.4 * rolling, 0.85), over_sea) * shaded;
             if glow > 0.001 {
                 let grain = textureSampleLevel(billows, billowsSampler, (p.xz + vec2f(p.y * 0.7, 0.0)) / 9.0, 0.0).b;
                 let wallward = 1.0 - smoothstep(0.0, 8.0, from_wall);
                 spraylit = mix(spraylit, 1.05 * mix(0.84, 1.08, grain) * (1.0 - 0.25 * wallward) * (0.95 + 0.6 * rolling), glow);
             }
             let greyed = form * shaded;
-            // Spray is thin and white, so the main light reaches all of it.
-            let spraysun = 0.8 * glow * misty * spraylit;
+            // Spray is thin and white, so the main light reaches all of it. It reaches the mist over open
+            // cloud by its height.
+            let open_sun = 0.5 * over_sea * max(material.toward.y, 0.0) * material.lit;
+            let spraysun = max(0.8 * glow, open_sun) * misty * spraylit;
             // Close to the wall the rock hides part of the sky, so the billows there are darker.
             let formed = max(mix(greyed, spraylit, misty) - 0.15 * (1.0 - smoothstep(2.0, 18.0, from_wall)) * (1.0 - glow), max(LEAST * near_share(reach), 0.05));
             let tone = cloud_color(air, formed, sunlit * (1.0 - misty) + spraysun) * mix(0.72, 1.0, deep);
