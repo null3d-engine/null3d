@@ -2752,6 +2752,26 @@ export const FUNCTIONS: readonly LibraryFunction[] = [
 		cases: samples((r) => mirroredFog(r, FOG_CURVE_EXPONENTIAL, 0).setF(5, [between(r, 10, 500)])),
 		expected: (i) => floats(add(xyz(i.f(7)), backgroundPoint(i))),
 	},
+	{
+		name: 'lighting::bounced_occlusion',
+		// Surfaces from black to white, in full shade and in none too.
+		cases: (random) => [
+			new Inputs().setF(0, [0.9, 0.5, 0, 0]),
+			new Inputs().setF(0, [1, 0.5, 0, 1]),
+			...samples((r) => new Inputs().setF(0, values(r, 4, 0, 1)))(random),
+		],
+		expected: (i) => {
+			const [, , , occlusion] = i.f(0);
+			return floats(
+				map3(xyz(i.f(0)), (albedo) => {
+					const a = 2.0404 * albedo - 0.3324;
+					const b = -4.7951 * albedo + 0.6417;
+					const c = 2.7552 * albedo + 0.6903;
+					return Math.max(occlusion, saturate(((occlusion * a + b) * occlusion + c) * occlusion));
+				}),
+			);
+		},
+	},
 ];
 
 /** The change of the texture coordinates along `offset`, whose part out of the surface counts none. */
