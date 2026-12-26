@@ -2944,8 +2944,9 @@ export class WebGPUBackend {
 
 	/** Destroys a buffer that the backend made, and takes its bytes off the memory total. */
 	private destroyBuffer(buffer: GPUBuffer): void {
-		buffer.destroy();
+		// WebKit gives a destroyed buffer no size, so its bytes come off first.
 		this.gpuMemory.addBuffers(-buffer.size);
+		buffer.destroy();
 	}
 
 	/** Destroys the draw list's buffer of an id, where there is one. */
