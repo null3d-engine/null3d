@@ -543,6 +543,16 @@ The last test ties the encoder, the report and the loader to one file. A change 
 
 </details>
 
+## Rough surfaces in baked and live light
+
+A light map draws the same light from every side. A live lamp does not: a [rough surface](../api/materials.md#rough-surfaces) sends more of its light back toward the lamp. So plaster, clay or dry stone looks slightly different under the two:
+
+- Seen from the lamp's side, the wall is brighter under the live lamp than under the map.
+- Seen from the other side, it is darker.
+- The wall sends out the same light in total, so the bake needs no correction. Leave the map's `scale` and the material's `lightMapIntensity` as they are.
+
+The lower the lamp stands over the surface, the larger the difference. A smooth surface has almost none. To compare a bake with its live lamps, use a material with `roughness: 0` and `specularIntensity: 0`. Then a difference in the picture is a fault in the bake, not the look of the surface.
+
 ## The least light a map draws
 
 A bake can encode a crevice or an end face at a few sRGB steps. At the venue's light those texels draw black, and the patch looks like a missing light map rather than a dark corner. The material option `lightMapMinRadiance` gives every texel a least radiance:
