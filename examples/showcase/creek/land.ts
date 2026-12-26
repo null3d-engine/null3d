@@ -84,8 +84,11 @@ export const POOL = { x: -2, length: 2.8, widening: 1.2, depth: 0.45 } as const;
  * climb.
  */
 export const TERRACE = { x: 9, z: -16, top: 5.2, slope: 7.8, height: 6.1 } as const;
-/** The ridge's foot near the creek's far bank, and its half width at the foot, in meters. */
-const RIDGE = { x: 10.3, z: 9, half: 3.5 } as const;
+/**
+ * The ridge's foot near the creek's far bank, its half width at the foot, in meters, and the power by
+ * which its spine falls: below one, steeply under the terrace and gently past the gate.
+ */
+const RIDGE = { x: 10.3, z: 9, half: 3.5, sag: 0.45 } as const;
 
 const noise = new Noise(11);
 const rimNoise = new Noise(13);
@@ -362,6 +365,37 @@ const CRAGS = { from: [0.9, 2], step: 1.1 } as const;
  * in meters.
  */
 const LEDGES = { rise: 1, wander: 1.2, share: 0.8, beside: [1.9, 2.9] } as const;
+/**
+ * The rock shelves on the hill's front and its right side: the heights of their tops, in meters,
+ * between which stand steep dark faces; the share of a rise over which its face climbs; how far the
+ * tops' heights wander along the slope, and how far small breaks move a face, in meters; the noise
+ * between which a shelf runs out into the open slope; the distances from the ridge's spine over which
+ * they begin, in meters; and the way that they face, as a unit vector
+ * along x and z, with the shares of it over which they set in, so the hill's back keeps its slope.
+ */
+const SHELVES = {
+	tops: [0.4, 1.25, 2.6, 3.5, 4.9, 6.1],
+	face: [0.4, 0.68],
+	wander: 0.9,
+	breaks: 0.55,
+	open: [-0.3, -0.08],
+	beside: [1, 1.9],
+	way: [0.62, 0.78],
+	turned: [-0.15, 0.25],
+} as const;
+
+/** A height on the slope, moved to the shelf that it lies on or to the face between two. */
+function shelved(height: number): number {
+	const { tops, face } = SHELVES;
+	for (let k = 1; k < tops.length; k++) {
+		const [low, high] = [tops[k - 1] as number, tops[k] as number];
+		if (height < high)
+			return height < low
+				? height
+				: low + (high - low) * smoothstep((height - low) / (high - low), face[0], face[1]);
+	}
+	return height;
+}
 
 /**
  * The hill that rises to the terrace, with rocky shoulders on its slopes, and the ridge that runs
@@ -379,7 +413,7 @@ function hill(x: number, z: number): number {
 	const rough = 0.6 * noise.fbm2(x * 0.35 + 21, z * 0.35, 3);
 	const fall = smoothstep(reach + rough, TERRACE.top, TERRACE.top + TERRACE.slope);
 	const mound = 0.2 + (TERRACE.height - 0.2) * (1 - fall * fall * (3 - 2 * fall));
-	const spine = TERRACE.height - 0.3 - (TERRACE.height - 1.1) * along ** 0.85;
+	const spine = TERRACE.height - 0.3 - (TERRACE.height - 1.1) * along ** RIDGE.sag;
 	const side = smoothstep(
 		across + rough,
 		RIDGE.half * (1.4 - 0.6 * along),
@@ -400,18 +434,34 @@ function hill(x: number, z: number): number {
 	const whole = Math.floor(level);
 	const stepped = LEDGES.rise * (whole + smoothstep(level - whole, 0.42, 0.78)) - wander;
 	const share = steep * LEDGES.share * smoothstep(across, LEDGES.beside[0], LEDGES.beside[1]);
-	return lerp(broken, stepped, share);
+	const back = lerp(broken, stepped, share);
+	const facing =
+		((x - TERRACE.x) * SHELVES.way[0] + (z - TERRACE.z) * SHELVES.way[1]) / Math.max(reach, 1e-3);
+	const front = smoothstep(facing, SHELVES.turned[0], SHELVES.turned[1]);
+	if (front <= 0) return back;
+	const drift =
+		SHELVES.wander * noise.fbm2(x * 0.24 + 83, z * 0.24 + 19, 2) +
+		SHELVES.breaks * noise.fbm2(x * 1.1 + 7, z * 1.1 + 45, 2);
+	const open = smoothstep(
+		noise.fbm2(x * 0.3 + 121, z * 0.3 + 3, 2),
+		SHELVES.open[0],
+		SHELVES.open[1],
+	);
+	const shelf = lerp(
+		broken,
+		shelved(height + drift) - 0.6 * drift,
+		steep * smoothstep(across, SHELVES.beside[0], SHELVES.beside[1]) * open,
+	);
+	return lerp(back, shelf, front);
 }
 
 /** The height of the dry land at a point, before the creek's channel cuts it. */
 /**
  * The level landing on the ridge where the gate stands with a lantern on each side, between the
  * lower and upper flights of steps: its middle, its level radius, wide enough for both lanterns'
- * feet, and the meters over which it blends into the slope.
+ * feet, the meters over which it blends into the slope, and its height over the water.
  */
-export const LANDING = { x: 11.2, z: 2.5, radius: 5, blend: 1.8 } as const;
-/** The landing's height: the slope's own height at its middle, found once. */
-let landingHeight: number | undefined;
+export const LANDING = { x: 11.2, z: 2.5, radius: 5, blend: 1.8, height: 1.75 } as const;
 
 /**
  * The flights of steps from the creek's far bank up to the statue, about 30 steps as the concept
@@ -428,11 +478,11 @@ export const STAIRS = {
 	foot: [9.4, 10.15],
 	half: 1,
 	gate: 3.24,
-	reach: 13.4,
-	steps: [11, 3, 7, 9],
+	reach: 11.8,
+	steps: [7, 5, 8, 10],
 	rest: 1.2,
-	keep: 0.8,
-	blend: 1.4,
+	keep: 0.7,
+	blend: 0.9,
 } as const;
 
 /**
@@ -499,21 +549,20 @@ export function flights(): readonly Flight[] {
 	// The top flight climbs past the terrace's edge and cuts into the ledge's front, up to its top.
 	const head = LEDGE.wide - LEDGE.cut;
 	const middle = (STAIRS.reach + head) / 2;
-	landingHeight ??= slopeHeight(LANDING.x, LANDING.z);
 	const top = ledgeTop();
 	const [lower, turn, first, second] = STAIRS.steps;
-	const rise = (top - landingHeight) / (turn + first + second);
-	const turned = landingHeight + rise * turn;
+	const rise = (top - LANDING.height) / (turn + first + second);
+	const turned = LANDING.height + rise * turn;
 	const rest = turned + rise * first;
 	flightList = [
 		{
 			from: STAIRS.foot,
 			to: front,
 			low: slopeHeight(STAIRS.foot[0], STAIRS.foot[1]),
-			high: landingHeight,
+			high: LANDING.height,
 			steps: lower,
 		},
-		{ from: back, to: down(STAIRS.reach), low: landingHeight, high: turned, steps: turn },
+		{ from: back, to: down(STAIRS.reach), low: LANDING.height, high: turned, steps: turn },
 		{
 			from: down(STAIRS.reach),
 			to: down(middle + STAIRS.rest / 2),
@@ -558,10 +607,7 @@ function landHeight(x: number, z: number): number {
 			LANDING.radius,
 			LANDING.radius + LANDING.blend,
 		);
-	if (level > 0) {
-		landingHeight ??= slopeHeight(LANDING.x, LANDING.z);
-		height += (landingHeight - height) * level;
-	}
+	height += (LANDING.height - height) * level;
 	// Under each flight the ground runs as an even ramp from its foot to its head, which the steps
 	// sit on, and it blends back into the slope beside it and past its ends. Where two flights meet
 	// at a turn, each holds the ground beside it, so every tread stays above its ground and every
