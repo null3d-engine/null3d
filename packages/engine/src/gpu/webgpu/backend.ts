@@ -1243,9 +1243,9 @@ export class WebGPUBackend {
 			const op = header & 0xff;
 			const id = words[i + 1] as number;
 			if (op === G.OP_SET_PIPELINE) {
-				this.wantAhead(this.pendingRender, this.aheadRenders, id);
+				this.release(this.pendingRender, id);
 			} else if (op === G.OP_SET_COMPUTE_PIPELINE) {
-				this.wantAhead(this.pendingCompute, this.aheadComputes, id);
+				this.release(this.pendingCompute, id);
 			} else if (op === G.OP_EXECUTE_BUNDLES) {
 				for (let k = 0; k < id; k++) {
 					const bundle = this.bundles[words[i + 2 + k] as number];
@@ -1271,9 +1271,20 @@ export class WebGPUBackend {
 		return false;
 	}
 
-	/** Lets the pipeline `id` of `pending` build as the scene's own, if it waits or builds. */
+	/**
+	 * Lets the pipeline `id` of `pending` build as the scene's own, if it waits or builds. One that
+	 * waits in the queue goes among the first.
+	 */
 	private release(pending: Map<number, boolean>, id: number): void {
-		if (pending.get(id) === true) pending.set(id, false);
+		if (pending.get(id) !== true) return;
+		pending.set(id, false);
+		const done = this.aheadOf(pending).get(id);
+		if (done) this.queue.want(done);
+	}
+
+	/** The builds of `pending` that count as built ahead. */
+	private aheadOf(pending: Map<number, boolean>): Map<number, Promise<unknown>> {
+		return pending === this.pendingRender ? this.aheadRenders : this.aheadComputes;
 	}
 
 	/**
@@ -2236,24 +2247,12 @@ export class WebGPUBackend {
 	/** Keeps the build `done` of the pipeline `id` of `pending` while it counts as built ahead. */
 	private noteAhead(pending: Map<number, boolean>, id: number, done: Promise<unknown>): void {
 		if (pending.get(id) !== true) return;
-		const builds = pending === this.pendingRender ? this.aheadRenders : this.aheadComputes;
+		const builds = this.aheadOf(pending);
 		builds.set(id, done);
 		const forget = () => {
 			if (builds.get(id) === done) builds.delete(id);
 		};
 		done.then(forget, forget);
-	}
-
-	/** Counts the pipeline `id` of `pending` as the scene's own, so its build goes among the first. */
-	private wantAhead(
-		pending: Map<number, boolean>,
-		builds: Map<number, Promise<unknown>>,
-		id: number,
-	): void {
-		if (pending.get(id) !== true) return;
-		pending.set(id, false);
-		const done = builds.get(id);
-		if (done) this.queue.want(done);
 	}
 
 	/**

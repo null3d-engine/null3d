@@ -31,7 +31,25 @@ The published Island ran twice as a first page with no limit, and loaded in 78 a
 
 First visits to the shared branch's Island on that phone at Low agree. With 4 builds at once, which a script set, all three visits got through and answered every touch. Without a limit, drawing stopped for good in all three. One page hung at 144 s. In another, two reads of a buffer held the thread for 15 s each, and then the thread that draws ended with E1404. Safari there reports 4 processors.
 
-How the data was produced: the counts come from a script that wraps the browser's build and queue calls in the thread that draws. The page's limit came from the same script.
+Creek asks for fewer pipelines, 101, and gets through a first visit on that phone without a limit. One visit each:
+
+| Builds at once | Longest single call | Loading finished |
+| --- | --- | --- |
+| No limit | 13.7 s | 62 s |
+| 4 | 4.6 s | 70 s |
+
+Cold starts in Chrome on an Apple M5 Max with 18 processors, to the first frame. Each figure is the median of three visits to one production build. The machine had a load of 59 to 166, so the figures are noisy.
+
+| Builds at once | Creek, 66 pipelines at its first frame | Island, 93 pipelines |
+| --- | --- | --- |
+| No limit | 4.13 s | 9.50 s |
+| 18 | 4.19 s | 9.79 s |
+| 8 | 4.27 s | 11.40 s |
+| 4 | 4.80 s | 14.98 s |
+
+With 18 builds at once, Island's first frame came 0.2 to 0.3 s later than without a limit in each of the three rounds. That is about 3 per cent.
+
+How the data was produced: the iPhone's counts come from a script that wraps the browser's build and queue calls in the thread that draws. The limit there came from the same script. In Chrome each visit had a new profile, and shaders whose text no visit had used before, so no stored compile served them. The page read its processor count from the test, and the engine set the limit from it.
 
 ## Look
 
@@ -39,9 +57,9 @@ The options draw the same picture.
 
 ## Decision
 
-The backend runs one build for each processor that the browser reports, and never fewer than four. A phone gets 4, the number that got through. The numbers below 8 come from one phone.
+The backend runs one build for each processor that the browser reports, and never fewer than four. An iPhone gets 4, the number that got through. A fixed 4 would cost a computer much of its speed: Island started 5.5 s later. The cost of about 3 per cent on Island is over the rule, and we take it so that one rule fits every browser. The iPhone's figures come from one phone. A device that reports 8 processors gets 8, such as a Pixel 9, a Galaxy S25 and an iPad Pro 13 of 2025. No first visit has shown that number to work on any of them.
 
-The queue (`gpu/build-queue.ts`) takes every background build of the backend, those of the sky's light and of the reflection probes among them. The one-point pass on a new device (`gpu/webgpu/first-pass.ts`) and the start-up probe of the draw path build outside it, one small pipeline each. It starts the builds in this order: those that a frame needs, those of the last start's list, then those that no frame needs yet, as another preset's. A build for another preset moves to the front once the scene draws with it. When no build has ended for the time after which builds count as stuck, one more may start.
+The queue (`gpu/build-queue.ts`) takes every background build of the backend, those of the sky's light and of the reflection probes among them. The one-point pass on a new device (`gpu/webgpu/first-pass.ts`) and the start-up probe of the draw path build outside it, one small pipeline each. It starts the builds in this order: those that a frame needs, those of the last start's list, then those that no frame needs yet, as another preset's. A build for another preset moves to the front once the scene draws with it or creates it again. When no build has ended for the time after which builds count as stuck, one more may start.
 
 ## Consequences
 
