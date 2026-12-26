@@ -611,7 +611,7 @@ make another.
 
 `createOcean` returns an object. Call `update()` once in each frame, after the camera moves. It moves the mesh about the camera, and follows it for the reflection's cadence, which draws in every frame while the view moves. [The API reference](reference/water.md#ocean) lists every member.
 
-`heightAt(x, z)` gives the sea's height at a world place, in meters, at the sketch time. It runs the bands' transforms on this thread, and transforms again only when the sketch time moves, so several reads in a frame share one. A boat or a camera floats by reading `heightAt`. A mesh that follows the camera keeps fine waves
+`heightAt(x, z)` gives the sea's height at a world place, in meters, at the sketch time. The sketch's thread transforms each band five times a second and blends between by the heights and their speeds. So a read in every frame costs little, and the height never jumps. It stays within a millimeter of the bands' exact sum, also in a storm. `update()` works out the next heights ahead, one band in a frame, while a page reads. A boat or a camera floats by reading `heightAt`. A mesh that follows the camera keeps fine waves
 near the eye and spends its vertices far away.
 
 ## Costs and limits
