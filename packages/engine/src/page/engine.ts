@@ -4758,11 +4758,9 @@ async function startEngine(
 		 * code, so the error that the frame reported, with its cause, takes its place.
 		 */
 		const failCapture = (error: unknown): never => {
+			const known = error instanceof EngineError ? error : errorOfMessage(messageOf(error));
 			throw (
-				(error instanceof EngineError &&
-					stopCause.startsWith(error.code) &&
-					errorOfMessage(stopCause)) ||
-				error
+				(known && stopCause.startsWith(known.code) && errorOfMessage(stopCause)) || known || error
 			);
 		};
 		/** Throws the error of a thread that draws when it could not capture a frame. */

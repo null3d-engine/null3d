@@ -95,6 +95,12 @@ export function webgl2Renderer(
 	);
 }
 
+/** Fails a capture whose context is gone: a lost context gives a black picture and no error. */
+function failIfLost(gl: WebGL2RenderingContext): void {
+	if (gl.isContextLost())
+		throw new Error('the browser took the WebGL2 context away during the capture');
+}
+
 class WebGL2Renderer implements Renderer {
 	readonly tier: Tier = 'webgl2';
 	readonly transparent = false;
@@ -153,7 +159,9 @@ class WebGL2Renderer implements Renderer {
 	}> {
 		this.clear(input.background);
 		const { width, height } = this.canvas;
-		return { width, height, pixels: readbackWebGL2(this.gl, width, height), frame: input.frame };
+		const pixels = readbackWebGL2(this.gl, width, height);
+		failIfLost(this.gl);
+		return { width, height, pixels, frame: input.frame };
 	}
 
 	simulateLoss(): void {
@@ -346,8 +354,8 @@ class WebGL2SceneRenderer implements Renderer {
 		try {
 			this.frames.replayForCapture(list);
 		} catch (error) {
-			this.lostDuring(error);
-			throw new Error('the browser took the WebGL2 context away during the capture');
+			failIfLost(gl);
+			throw error;
 		} finally {
 			this.backend.canvasTarget = undefined;
 			this.backend.resetCounts();
@@ -357,6 +365,7 @@ class WebGL2SceneRenderer implements Renderer {
 		gl.bindFramebuffer(gl.FRAMEBUFFER, null);
 		gl.deleteFramebuffer(framebuffer);
 		gl.deleteRenderbuffer(color);
+		failIfLost(gl);
 		return { width, height, pixels, frame: list.frame };
 	}
 
