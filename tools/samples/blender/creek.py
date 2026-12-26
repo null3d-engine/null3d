@@ -886,44 +886,45 @@ def build_cave(mat, rng):
 #            `leaf_part` says
 #   body     the size of each pad's body against the pad, thin how much flatter it is, and so how
 #            much lower it lies under the needles; bodies gives its sides around and its
-#            rows up at the full level and each lower one, underside how much darker its underside
+#            rows up at the full level and each lower one, and below those the triangles that all
+#            the bodies together are cut to, underside how much darker its underside
 #            is, and core its light against the cards', low where it should read as the shade between
 #            the leaves and not as a surface of its own
 # The tall trunk, which the wide pine and the narrow one are both finished from.
 TALL_TRUNK = dict(
     raw='pine-tall/model.glb', sha256='907b52ee4e6bed5b47760243d8f4e917b194c23a962bda28531d47cbc7884cd6',
-    turn=-90, height=7.5, sink=0.08, limit=0.03, bark=(0.27, 0.205, 0.165), plate=0.12, sway=(0.34, 0.12),
+    turn=-90, height=7.5, sink=0.08, limit=0.06, bark=(0.27, 0.205, 0.165), plate=0.12, sway=(0.34, 0.12),
 )
 PINES = {
     'pine-tall': dict(
-        TALL_TRUNK, wood=(14000, 6500, 4500),
+        TALL_TRUNK, wood=(14000, 6500, 4500, 1500, 500),
         fan=(0.3, (3.6, 3.0, 2.4), (0.65, 1.65, 2.0, 1.75, 1.5)), wire=0.6, span=(0.42, 0.86), rigid=0.3, climb=(0.25, 0.6, 0.4, 0.0), bare=0.38, stub=0.12, twig=0.12, snug=1.0, tubes=True,
         keep=0.45, girth=0.08, drop=0.5, sag=0.2, prune=True, gap=0.11, pad=(0.75, 0.95, 0.75), vary=0.45, crest=(0.32, 0.0, 0.33),
         taper=0.6, spacing=1.5, slope=1.5, flatten=0.9, hold=0.9, level=50, floor=0.3, deep=(1.4,), flat=3.2, rise=0.1, droop=0.1, stagger=0.1,
         inner=0.1,
-        body=0.66, thin=0.6, core=0.28, bodies=((10, 5), (6, 3), (5, 2)), underside=0.3,
+        body=0.66, thin=0.6, core=0.28, bodies=((10, 5), (6, 3), (5, 2), 480, 160), underside=0.3,
         cards=2100, up=0.5, depth=0.45, card=0.5, lift=0.3, scatter=0.25, centered=0.25, upright=0.7, cells=(0, 1, 2),
         fold=0.06, bend=0.55, tint=(0.585, 0.823, 0.518), shade=0.5,
     ),
     'pine-low': dict(
         raw='pine-low/model.glb', sha256='0220c9fd94322434bc66b47af260208f4e9ad72e964db39c67ef41973101569f',
-        turn=-90, height=3.4, sink=0.15, wood=(8000, 3000, 1000), limit=0.03, bark=(0.26, 0.195, 0.155), plate=0.085, sway=(0.12, 0.05),
+        turn=-90, height=3.4, sink=0.15, wood=(8000, 3000, 1000, 350, 120), limit=0.06, bark=(0.26, 0.195, 0.155), plate=0.085, sway=(0.12, 0.05),
         fan=(0.3, (0.8,), (0.50,)), rigid=0.25, climb=(0.3, 0.3, 1.5, 0.35), bare=0.3, stub=0.12, twig=0.25, keep=0.3, girth=0.12, drop=0.08, sag=0.3, prune=True,
         gap=0.055, pad=(0.5, 0.38), taper=0.7, spacing=1.6, slope=2.0, flatten=0.8, hold=1.0, level=70,
         floor=0.3, spread=2.0, deep=(0.5,), flat=2.6, rise=0.1, droop=0.3, stagger=0.06, inner=0.0,
-        body=0.62, thin=0.6, core=0.28, bodies=((10, 5), (6, 3), (5, 2)), underside=0.3,
+        body=0.62, thin=0.6, core=0.28, bodies=((10, 5), (6, 3), (5, 2), 480, 160), underside=0.3,
         cards=2000, up=0.5, depth=0.45, card=0.4, lift=0.3, scatter=0.25, centered=0.25, upright=0.7, cells=(0, 1, 2),
         fold=0.08, bend=0.55, tint=(0.43, 0.55, 0.35), shade=0.5,
     ),
     # The concept's top pine: the tall trunk with its limbs kept short, broad from its rounded top
     # down, about four fifths as wide as it is tall.
     'pine-narrow': dict(
-        TALL_TRUNK, height=7.1, wood=(12000, 4500, 1500),
+        TALL_TRUNK, height=7.1, wood=(12000, 4500, 1500, 500),
         fan=(0.3, (1.4, 1.2, 1.0), (0.55, 1.0, 1.55, 1.55, 1.55)), wire=0.5, span=(0.4, 0.82), rigid=0.3, climb=(0.25, 0.6, 0.4, 0.0), bare=0.38, stub=0.12, twig=0.16, snug=1.0,
         keep=0.45, girth=0.1, drop=0.4, sag=0.3, prune=True, cap=False, gap=0.085, pad=(0.5, 0.75, 0.62), vary=0.45, crest=(0.6, 0.0, 0.45),
         taper=0.4, spacing=1.8, slope=2.5, flatten=0.5, hold=0.9, level=50, floor=0.37, deep=(0.8,), flat=3.1, rise=0.1, droop=0.12, stagger=0.1,
         inner=0.1,
-        body=0.66, thin=0.6, core=0.28, bodies=((10, 5), (6, 3), (5, 2)), underside=0.3,
+        body=0.66, thin=0.6, core=0.28, bodies=((10, 5), (6, 3), (5, 2), 560), underside=0.3,
         cards=1600, up=0.5, depth=0.45, card=0.5, lift=0.3, scatter=0.25, centered=0.25, upright=0.7, cells=(0, 1, 2),
         fold=0.06, bend=0.55, tint=(0.657, 0.740, 0.622), shade=0.5,
     ),
@@ -1749,12 +1750,19 @@ def pine_wood(obj, plant, inverse, phase, shade):
     mesh.uv_layers.active = mesh.uv_layers['UVMap']
 
 
+# The triangles below which a cut mesh keeps the pieces that the cut parts from it.
+LOOSE_TRIANGLES = 1000
+
+
 def decimated(obj, triangles, name, keep_pieces=0):
     """
     A copy of the object cut to about `triangles` triangles, which keeps its UVs, within 0 to 1, and
     its colors. A cut can part a thin piece of wood from its limb, so only the largest piece, the
-    tree, stays.
+    tree, stays. A cut to fewer than `LOOSE_TRIANGLES` parts whole limbs from the trunk, and such a
+    level covers a few pixels, where no gap shows, so it keeps every piece.
     """
+    if triangles < LOOSE_TRIANGLES:
+        keep_pieces = 1
     copy = link(bpy.data.objects.new(name, obj.data.copy()))
     have = sum(len(p.vertices) - 2 for p in copy.data.polygons)
     if have > triangles:
@@ -2032,9 +2040,12 @@ def build_pine(name, spec, raw, leaf_mat, rng):
 
     def bodies(k):
         """The pads' bodies at level `k`, where level 0 is the full one."""
+        shape, label = spec['bodies'][k], f'{name}-bodies' + (f'-{k}' if k else '')
+        if isinstance(shape, int):
+            return decimated(full['bodies'], shape, label, 1)
         builder = Builder()
-        pad_bodies(builder, plant, spec, *spec['bodies'][k])
-        return builder.build(f'{name}-bodies' + (f'-{k}' if k else ''), leaf_mat)
+        pad_bodies(builder, plant, spec, *shape)
+        return builder.build(label, leaf_mat)
 
     full = {'wood': decimated(wood, spec['wood'][0], f'{name}-wood', keep), 'bodies': bodies(0)}
     objects = [full['wood'], leaf_part(spec, plant, places, rng).build(f'{name}-leaves', leaf_mat), full['bodies']]
@@ -2482,7 +2493,7 @@ def build_ground_plant(name, spec, tuft_mat, mat_mat, rng, ident):
 #            crown's own shade, which `spray_shades` lays
 MAPLE = dict(
     raw='maple-trunk/model.glb', sha256='76d0d36f36251f12098c2a9b72234224318ae7911e360eef70109c5d6c11dd63',
-    turn=-90, height=5.2, sink=0.1, wood=(14000, 5000, 1600), limit=0.04, bark=(0.25, 0.205, 0.17),
+    turn=-90, height=5.2, sink=0.1, wood=(14000, 5000, 1600, 500), limit=0.06, bark=(0.25, 0.205, 0.17),
     hang=0.3, low=0.3, stub=0.3, taper=1.1, base=0.4, clear=0.35, spacing=0.8, past=1.2, pad=(0.78, 0.11),
     layers=4, wave=0.1, settle=0.97, free=0.0, droop=0.45, ragged=0.6,
     cards=5600, up=0.6, depth=0.75, card=0.32, lift=0.15, scatter=0.24, centered=0.5, slant=0.25, cells=(0, 1, 2, 3),

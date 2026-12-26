@@ -159,7 +159,7 @@ STATUE = dict(
 # The skin's flat underside bulges down by `round` of the height, so no cut shows on a slope or under
 # a tipped stone. The skin is worn smooth `wear` times, then takes a weathered relief: each (size, depth) pair of
 # `weather`, as shares of the height, raises broken bumps that wide and that deep.
-ROUND = dict(round=0.14, wear=6, weather=((0.16, 0.012), (0.06, 0.005), (0.025, 0.002)), limits=(0.04, 0.07, 0.14))
+ROUND = dict(round=0.14, wear=6, weather=((0.16, 0.012), (0.06, 0.005), (0.025, 0.002)), limits=(0.04, 0.07, 0.14, 0.2, 0.3))
 MODELS = {
     'lantern': dict(file='model.glb', turn=-90.0, height=2.8, sink=0.03, triangles=1500, levels=(0.6, 0.3),
                     texture=512, darken=0.6, stone_vivid=1.5, moss_edge=(0.35, 0.75), moss=(0.99, 1.0, 0.82),
@@ -173,11 +173,11 @@ MODELS = {
     'dragon': dict(file='model.glb', turn=180.0, height=0.9, sink=0.01, triangles=3000, levels=(0.55, 0.25),
                    texture=512, base_cut=0.02, base=(0.16, 0.16), darken=0.8, joints=1.5, glaze=0.4,
                    teeth=1.25, glaze_rgb=(0.07, 0.30, 0.28), glaze_mix=0.95),
-    'boulder-1': dict(file='model.glb', turn=0.0, height=4.0, sink=0.12, triangles=12000, levels=(0.3, 0.1, 0.035),
+    'boulder-1': dict(file='model.glb', turn=0.0, height=4.0, sink=0.12, triangles=12000, levels=(0.3, 0.1, 0.035, 0.012, 0.004),
                       texture=1024, darken=0.85, vivid=1.5, contrast=1.8, moss_darken=1.0, foot=0.08, specks=True, skin=0.009, **ROUND),
-    'boulder-2': dict(file='model.glb', turn=0.0, height=2.4, sink=0.08, triangles=12000, levels=(0.3, 0.1, 0.035),
+    'boulder-2': dict(file='model.glb', turn=0.0, height=2.4, sink=0.08, triangles=12000, levels=(0.3, 0.1, 0.035, 0.012, 0.004),
                       texture=1024, darken=0.85, vivid=1.5, contrast=1.8, moss_darken=0.72, foot=0.08, specks=True, skin=0.009, **ROUND),
-    'boulder-3': dict(file='model.glb', turn=0.0, height=0.9, sink=0.04, triangles=8000, levels=(0.35, 0.15, 0.06),
+    'boulder-3': dict(file='model.glb', turn=0.0, height=0.9, sink=0.04, triangles=8000, levels=(0.35, 0.15, 0.06, 0.02, 0.007),
                       texture=512, darken=0.85, vivid=1.5, contrast=1.8, moss_darken=0.62, foot=0.08, specks=False,
                       flatten=0.35, wide=(1.6, 2.0), skin=0.012, **ROUND,
                       lean=(0.16, -0.07), breaks=(((0.8, 0.45, 0.55), 0.66), ((-0.35, -0.9, 0.25), 0.8), ((-0.9, 0.5, -0.1), 0.86)),
