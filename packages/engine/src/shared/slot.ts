@@ -256,11 +256,6 @@ export const PickRead1 = 38;
 export const PickRead2 = 39;
 export const PickRead3 = 40;
 /**
- * What the thread that draws stores in a read's slot when the browser failed to give the read's
- * bytes: the read is over, and its bytes never come.
- */
-export const READ_FAILED = -1;
-/**
  * Each read of a compute pass's region: the thread that draws adds one once the read's bytes are
  * in engine memory. The sketch takes a read's answer when its slot is not 0.
  */

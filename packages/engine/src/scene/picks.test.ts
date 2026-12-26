@@ -1,8 +1,9 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
 import { EngineError, setErrorFixes } from '../errors/engine-error';
 import { ERROR_FIXES } from '../errors/fixes';
+import { READ_FAILED } from '../shared/control';
 import type { CoreGlue } from '../shared/core';
-import { GpuEpoch, PickRead0, READ_FAILED } from '../shared/slot';
+import { GpuEpoch, PickRead0 } from '../shared/slot';
 import { CoreMemory } from './memory';
 import { type PickHit, ScenePicks } from './picks';
 import type { QueryTarget, QueryTargets } from './queries';

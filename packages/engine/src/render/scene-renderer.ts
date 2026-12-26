@@ -532,7 +532,8 @@ export class FrameReplay {
 	 * sketch thread records into a taken frame's list again once the next frame is taken, so the
 	 * caller replays the list at once, before this thread can take another. It fails when the
 	 * renderer is destroyed during the wait, as after a GPU loss, or when the builds take longer
-	 * than the wait's limit. A frame that a failure cleared recorded no list, so the capture draws
+	 * than the wait's limit. It fails then too when no frame came that the GPU can draw, as while the
+	 * engine is paused after a loss. A frame that a failure cleared recorded no list, so the capture draws
 	 * the other parity's list and names that frame, the one before the taken frame. When both frames
 	 * stopped, a later one may still draw, so the capture gives the next frames a moment. Then it
 	 * fails with the error that stopped them, as while engine memory stays full.
@@ -568,7 +569,9 @@ export class FrameReplay {
 			}
 			if (performance.now() >= deadline)
 				throw new Error(
-					`the frame's pipelines were still building after ${BUILD_WAIT_LIMIT_MS / 1000} s`,
+					this.backend.building
+						? `the frame's pipelines were still building after ${BUILD_WAIT_LIMIT_MS / 1000} s`
+						: `no frame came to capture within ${BUILD_WAIT_LIMIT_MS / 1000} s, as while the engine is paused after the GPU was lost`,
 				);
 			await new Promise((resolve) => setTimeout(resolve, BUILD_POLL_MS));
 		}

@@ -808,6 +808,24 @@ describe('FrameReplay', () => {
 			performance.now = clock;
 		}
 	});
+
+	it('says that no frame came when a paused engine outlasts the limit after a GPU loss', async () => {
+		const { slots, replay } = setup();
+		// The list of the taken frame is from before the loss, and no builds run.
+		Atomics.store(slots, Slot.FramesTaken, 1);
+		Atomics.store(slots, Slot.GpuEpoch, 1);
+		Atomics.store(slots, Slot.Paused, 1);
+		const clock = performance.now;
+		let now = 0;
+		performance.now = () => now;
+		try {
+			const taken = replay.builtTaken();
+			now = BUILD_WAIT_LIMIT_MS;
+			await expect(taken).rejects.toThrow('no frame came to capture');
+		} finally {
+			performance.now = clock;
+		}
+	});
 });
 
 describe('figuresUncounted', () => {
