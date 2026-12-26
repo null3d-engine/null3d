@@ -46,6 +46,7 @@ import {
 	BACKGROUND_VALUE_SECOND_SKY_WEIGHT,
 	BACKGROUND_VALUE_SECOND_SUN_POSITION,
 	BACKGROUND_VALUE_SHADE,
+	BACKGROUND_VALUE_STAR_TURN,
 	BACKGROUND_VALUE_STARS,
 	BACKGROUND_VALUE_SUN_DISC,
 	BACKGROUND_VALUE_SUN_INTENSITY,
@@ -73,6 +74,7 @@ import type { CoreMemory, ViewHolder } from './memory';
 import type { CompiledWgsl } from './resources';
 import { ShaderPreloads } from './shader-preloads';
 import type { ShaderTemplates } from './shader-templates';
+import type { StarMap } from './star-map';
 import { Texture } from './textures';
 
 /**
@@ -344,6 +346,18 @@ export interface AtmosphereOptions {
 	/** The stars' brightness, 0 or more. They show where the sky is dark. The default is 0, no stars. */
 	stars?: number;
 	/**
+	 * A map of the real stars from `assets.starMapFromData`, with their true places, brightness and
+	 * colors, which the sky draws in place of the stars it scatters itself. `stars` is the
+	 * brightness of both. The first map downloads a shader of its own. The default is none.
+	 */
+	starMap?: StarMap;
+	/**
+	 * The turn of the star map, as the quaternion that takes the sky's own directions into the
+	 * scene: x points at the March equinox and z at the sky's north pole. `timeOfDay` gives the turn
+	 * that goes with its sun and moon, as `atmosphere.starTurn`. The default is `[0, 0, 0, 1]`.
+	 */
+	starTurn?: readonly [number, number, number, number];
+	/**
 	 * Layered volumetric clouds at real heights, in place of the clouds of `cloudCoverage`,
 	 * `cloudDensity`, `cloudElevation`, `cloudScale` and `cloudSpeed`, which the sky does not read
 	 * while this is set. `time` moves both kinds. The default is none, the clouds of those five keys.
@@ -433,12 +447,13 @@ const ATMOSPHERE_DEFAULTS = {
 	moonPosition: [0, 1, 0],
 	moonIntensity: 0,
 	stars: 0,
+	starTurn: [0, 0, 0, 1],
 } as const;
 
 /** The physical sky's settings that take one number. */
 type AtmosphereNumber = Exclude<
 	keyof AtmosphereOptions,
-	'sunPosition' | 'showSunDisc' | 'moonPosition' | 'clouds'
+	'sunPosition' | 'showSunDisc' | 'moonPosition' | 'clouds' | 'starMap' | 'starTurn'
 >;
 
 /** The kinds of cloud layer, in the order of the core's kind numbers. */
@@ -845,6 +860,11 @@ export class SceneBackground implements ViewHolder {
 		if (atmosphere) {
 			kind = BACKGROUND_KIND_ATMOSPHERE;
 			writeAtmosphere(values, source.atmosphere);
+			const stars = source.atmosphere.starMap;
+			if (stars) {
+				texture = stars.texture.handle;
+				this.shaders.need('star_map');
+			}
 		} else if (source instanceof Texture) {
 			kind = BACKGROUND_KIND_TEXTURE;
 			texture = source.handle;
@@ -866,7 +886,7 @@ export class SceneBackground implements ViewHolder {
 			);
 		}
 		const status = this.core.glue.setBackgroundSource(kind, texture);
-		this.core.check(status, CALL, 'a texture', true);
+		this.core.check(status, CALL, atmosphere ? 'a star map' : 'a texture', true);
 	}
 
 	/** Draws only the background color from the next frame on. */
@@ -948,6 +968,11 @@ function writeAtmosphere(values: Float32Array, atmosphere: AtmosphereOptions): v
 	values[BACKGROUND_VALUE_MOON_POSITION + 2] = moon[2];
 	values[BACKGROUND_VALUE_MOON_INTENSITY] = atmosphere.moonIntensity ?? d.moonIntensity;
 	values[BACKGROUND_VALUE_STARS] = atmosphere.stars ?? d.stars;
+	const turn = atmosphere.starTurn ?? d.starTurn;
+	values[BACKGROUND_VALUE_STAR_TURN] = turn[0];
+	values[BACKGROUND_VALUE_STAR_TURN + 1] = turn[1];
+	values[BACKGROUND_VALUE_STAR_TURN + 2] = turn[2];
+	values[BACKGROUND_VALUE_STAR_TURN + 3] = turn[3];
 	writeCloudLayers(values, atmosphere.clouds);
 }
 
@@ -1089,6 +1114,17 @@ function checkAtmosphere(settings: AtmosphereOptions): void {
 		const [low, high] = ATMOSPHERE_RANGES[name];
 		checkNumber(`atmosphere.${name}`, value, low, high);
 	}
+	if (settings.starMap !== undefined && !(settings.starMap?.texture instanceof Texture))
+		throw new EngineError(
+			'E1213',
+			`${CALL}() got ${String(settings.starMap)} for atmosphere.starMap, which takes a map from assets.starMapFromData().`,
+		);
+	const turn = settings.starTurn;
+	if (turn !== undefined && !(turn.length === 4 && Math.abs(Math.hypot(...turn) - 1) < 1e-3))
+		throw new EngineError(
+			'E1108',
+			`${CALL}() got [${turn}] for atmosphere.starTurn, which takes a quaternion of length 1, such as atmosphere.starTurn of timeOfDay().`,
+		);
 	if (settings.clouds !== undefined) checkCloudLayers(settings.clouds, 'atmosphere.clouds', CALL);
 }
 

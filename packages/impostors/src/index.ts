@@ -16,7 +16,6 @@ export type {
 	ImpostorBakeMap,
 	ImpostorBakeOptions,
 	ImpostorBakePart,
-	NormalTrim,
 } from './bake';
 export { bakeImpostorAtlas } from './bake';
 export type { ImpostorContext, ImpostorOptions } from './batch';
@@ -36,10 +35,8 @@ export type { LoadedImpostorAtlas } from './load';
 export { loadImpostorAtlas } from './load';
 export type { FarPart } from './merge';
 export { farCellGroups, mergeFarGeometry } from './merge';
-export type { Direction, OctahedralAtlas, OctahedralUv } from './octahedral';
+export type { Direction, OctahedralAtlas } from './octahedral';
 export {
-	decodeOctahedral,
-	encodeOctahedral,
 	frameDirection,
 	impostorFrame,
 	nearestFrame,

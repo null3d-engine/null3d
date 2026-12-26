@@ -136,7 +136,7 @@ test('the shader keeps a grid in place at an intensity of 0, lighting nothing', 
 	const source = readFileSync(SHADER_FILE, 'utf8');
 	const presence = source.slice(
 		source.indexOf('fn has_probe_grid'),
-		source.indexOf('fn probe_grid_light'),
+		source.indexOf('/// What the probe grid gives'),
 	);
 	expect(presence).toContain('grid.origin.w');
 	expect(presence).not.toContain('grid.bounce');
@@ -156,7 +156,8 @@ test('the shader keeps a grid in place at an intensity of 0, lighting nothing', 
 	expect(source).toContain('select(guess, mask.x + dot(mask.yzw, normal.yzx), live)');
 	expect(source).toContain('step * 3.0');
 	// A probe that geometry encloses lends no light in a plain grid.
-	expect(source).toContain('select(saturate(mask.x), 1.0, live) *');
+	expect(source).toContain('let valid = select(saturate(mask.x), 1.0, live);');
+	expect(source).toContain('let irradiance = valid * (');
 });
 
 test('packing puts each coefficient in its sub-volume, the masks in the fourth, and leaves the padding zero', () => {

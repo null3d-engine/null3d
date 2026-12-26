@@ -416,8 +416,10 @@ pub mod background_value {
     /// without one, and the time in seconds of the layers that cast shadows in the sky's place.
     pub const SHADE: u32 =
         CLOUD_LAYERS + super::cloud_layer_value::COUNT * super::cloud_layer_value::MOST;
+    /// The star map's turn, a quaternion.
+    pub const STAR_TURN: u32 = SHADE + 4;
     /// The values in the block.
-    pub const COUNT: u32 = SHADE + 4;
+    pub const COUNT: u32 = STAR_TURN + 4;
 }
 
 /// The places of one cloud layer's values among the background's layered cloud values, from the
@@ -1637,6 +1639,7 @@ pub fn typescript() -> String {
                 ("CLOUD_WIND_OFFSET", background_value::CLOUD_WIND_OFFSET),
                 ("CLOUD_LAYERS", background_value::CLOUD_LAYERS),
                 ("SHADE", background_value::SHADE),
+                ("STAR_TURN", background_value::STAR_TURN),
                 ("COUNT", background_value::COUNT),
             ],
         ),

@@ -250,7 +250,7 @@ export default defineSketch(({ post }) => {
 
 ## Ambient occlusion
 
-Ambient occlusion darkens the ambient light in corners, in creases and under objects. It uses ground-truth ambient occlusion (GTAO), and it is off by default. Its pass is in [ao.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/ao.rs).
+Ambient occlusion darkens the ambient light in corners, in creases and under objects. The shade of a pale surface keeps [some light in the surface's color](materials.md#warm-corners). It uses ground-truth ambient occlusion (GTAO), and it is off by default. Its pass is in [ao.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/ao.rs).
 
 ```ts
 import { defineSketch } from '@null3d/engine';
@@ -604,7 +604,7 @@ A moving camera has no still-camera accumulation to smooth its frames. Temporal 
 | `taa` | `true` turns it on, `{}` keeps the values it had, and `false` turns it off. | Off |
 | `taa.feedback` | The history's share of each pixel, from 0 to 0.99. A higher value smooths more and leaves a longer trail. | 0.9 |
 | `taa.jitter` | True moves the projection by the frame's sub-pixel offset. | True |
-| `taa.phone` | True takes the cheaper path: one depth sample, four history taps, and no transparency mask or brightness weighting. | False |
+| `taa.phone` | True takes the cheaper path: one depth sample from each of nine pixels, four history taps, and no transparency mask or brightness weighting. | False |
 | `taa.reactive` | `'both'`, `'alpha'`, `'opaque'` or `'off'`: the signals that lower the history over a blended surface. | `'both'` |
 | `taa.exposure` | True scales the history by this frame's exposure over the last frame's. | True |
 

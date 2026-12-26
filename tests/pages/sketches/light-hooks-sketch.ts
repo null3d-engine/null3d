@@ -8,7 +8,8 @@
 // sky over a brown ground) or ?sky=environment (the built-in room). ?normal= picks the sphere's
 // material: `plain` names no hook, `same` names the sky's normal and leaves it at the mesh's
 // normal, `up` turns the sky's normal straight up, and `diffuse-up` turns the diffuse normal up
-// instead, which bends the sun as well.
+// instead, which bends the sun as well. `diffuse-same` names the diffuse normal and leaves it at the
+// mesh's normal.
 //
 // The rest set the surface's own occlusion, and how much of it shades direct light. `open` has an
 // occlusion of 1 with the full share, `dipped` takes a fifth off it, and `cracked` halves it. `dark`
@@ -17,7 +18,14 @@
 //
 // ?sky=point, spot, area and fill light the sphere by one such lamp in place of the sun, and
 // ?sky=around by the light from all around alone. `coated` is `dark` with a clear coat over a black
-// base, and `coated-cracked` is `cracked` with the same coat.
+// base, and `coated-cracked` is `cracked` with the same coat. ?sky=ambient lights it by one even
+// light alone, and ?sky=room by the built-in room alone. ?paint= picks the sphere's color: `cream`,
+// `soot`, a cream that is almost black, `green` or `black`. ?gloss=off takes its specular light
+// away, and ?normal=leaf is `dark` with half of its diffuse light let through in white. ?tone=none
+// draws without tone mapping, so a pixel's linear color is the light itself.
+//
+// ?hook=wall draws a cream floor whose own occlusion is a half, in front of a black wall, under one
+// even light. ?bounce turns the screen's bounce light on, and the wall sends none.
 //
 // ?hook=occlusion draws ambient occlusion's scene (bench/scenes/ao.ts), lit by ambient light
 // alone, with every shape's own occlusion at a fixed share. ?occlusion= picks the join: `plain`
@@ -40,6 +48,13 @@ import {
 const params = new URL(import.meta.url).searchParams;
 const HOOK = params.get('hook') ?? 'sky';
 const SKY = params.get('sky') ?? 'hemisphere';
+/** The sphere's color for each `?paint=`, which keeps one hue from pale to dark. */
+const PAINT: Record<string, string> = {
+	cream: '#e6c39a',
+	soot: '#30281f',
+	green: '#00ff00',
+	black: '#000000',
+};
 const NORMAL = params.get('normal') ?? 'plain';
 const OCCLUSION = params.get('occlusion') ?? 'plain';
 const AO = params.get('ao') !== 'off';
@@ -68,6 +83,13 @@ fn surface(input: SurfaceInput) -> Surface {
     return s;
 }
 `,
+	'diffuse-same': /* wgsl */ `
+fn surface(input: SurfaceInput) -> Surface {
+    var s = defaultSurface(input);
+    s.diffuseNormal = input.normal;
+    return s;
+}
+`,
 	'diffuse-up': /* wgsl */ `
 fn surface(input: SurfaceInput) -> Surface {
     var s = defaultSurface(input);
@@ -87,6 +109,14 @@ fn surface(input: SurfaceInput) -> Surface {
 fn surface(input: SurfaceInput) -> Surface {
     var s = defaultSurface(input);
     s.occlusion = 0.5;
+    return s;
+}
+`,
+	leaf: /* wgsl */ `
+fn surface(input: SurfaceInput) -> Surface {
+    var s = defaultSurface(input);
+    s.occlusion = 0.5;
+    s.diffuseTransmission = 0.5;
     return s;
 }
 `,
@@ -223,6 +253,7 @@ export default defineSketch(
 		// Every picture draws at the canvas's size with no bounce light, so two pictures differ only
 		// where their materials do.
 		quality.set({ minRenderScale: 1, maxRenderScale: 1, governor: false, bounceRays: 0 });
+		if (params.get('tone') === 'none') post.set({ toneMapping: 'none' });
 		if (HOOK === 'occlusion') {
 			quality.set({ aoScale: 0.5 });
 			if (AO) post.set({ ao: AO_SETTINGS.default });
@@ -279,12 +310,32 @@ export default defineSketch(
 			});
 			return;
 		}
+		if (HOOK === 'wall') {
+			if (params.has('bounce')) quality.set({ bounceRays: 8 });
+			scene.createAmbientLight({ intensity: 2 });
+			scene.createMesh({
+				mesh: geometry.box({ width: 6, height: 0.2, depth: 4 }),
+				material: materials.shader({
+					wgsl: SPHERE_WGSL.dark as string,
+					color: PAINT.cream,
+					roughness: 1,
+					specularIntensity: 0,
+				}),
+				position: [0, -1, 0],
+			});
+			scene.createMesh({
+				mesh: geometry.box({ width: 6, height: 3, depth: 0.2 }),
+				material: materials.standard({ color: '#000000', roughness: 1, specularIntensity: 0 }),
+				position: [0, 0.5, -1],
+			});
+			return;
+		}
 		const near = { position: [1.6, 1.2, 1.8] as const, intensity: 12, range: 12 };
 		const toward = { ...near, target: [0, 0, 0] as const };
 		if (SKY === 'point') scene.createPointLight(near);
 		else if (SKY === 'spot') scene.createSpotLight({ ...toward, angle: 0.8 });
 		else if (SKY === 'area') scene.createRectAreaLight({ ...toward, width: 1, height: 1 });
-		else if (SKY !== 'around')
+		else if (SKY !== 'around' && SKY !== 'ambient' && SKY !== 'room')
 			scene.createDirectionalLight({
 				direction: [-0.6, -0.5, -0.6],
 				color: '#fff2dc',
@@ -293,19 +344,29 @@ export default defineSketch(
 		if (SKY === 'fill')
 			scene.createDirectionalLight({ direction: [0.7, 0.2, -0.6], intensity: 2.5 });
 		if (SKY === 'around') scene.createAmbientLight({ intensity: 0.5 });
+		if (SKY === 'ambient') scene.createAmbientLight({ intensity: 2 });
 		if (SKY === 'hemisphere')
 			scene.createHemisphereLight({ skyColor: '#7fb2ff', groundColor: '#5a3a1e', intensity: 1.5 });
-		if (SKY === 'environment' || SKY === 'around')
-			scene.setEnvironment(await assets.builtinEnvironment('room'), { intensity: 1 });
+		if (SKY === 'environment' || SKY === 'around' || SKY === 'room')
+			scene.setEnvironment(await assets.builtinEnvironment('room'), {
+				intensity: SKY === 'room' ? 0.5 : 1,
+			});
 		const look = COAT
 			? { color: '#000000', roughness: 1, metalness: 0, specularIntensity: 0 }
-			: { color: '#d8d0c4', roughness: 0.9, metalness: 0 };
+			: { color: PAINT[params.get('paint') ?? ''] ?? '#d8d0c4', roughness: 0.9, metalness: 0 };
+		const light = {
+			...(params.get('gloss') === 'off' && { specularIntensity: 0 }),
+			...(NORMAL === 'leaf' && {
+				diffuseTransmission: 0.5,
+				diffuseTransmissionColor: '#ffffff',
+			}),
+		};
 		const map = MAPS[NORMAL];
 		scene.createMesh({
 			mesh: geometry.sphere({ radius: 1, widthSegments: 64, heightSegments: 32 }),
 			material:
 				map === undefined
-					? materials.shader({ ...look, wgsl: SPHERE_WGSL[NORMAL] as string })
+					? materials.shader({ ...look, ...light, wgsl: SPHERE_WGSL[NORMAL] as string })
 					: materials.standard({
 							...look,
 							aoMap: textures.fromData({

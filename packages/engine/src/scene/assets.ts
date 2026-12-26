@@ -29,6 +29,7 @@ import type { Prefab } from './prefab';
 import type { ResidencyGroups, TextureLoad } from './residency';
 import type { Geometry, Material, Materials, MeshGeometry } from './resources';
 import type { Scene } from './scene';
+import type { StarMap, StarMapOptions } from './star-map';
 import type {
 	ProgressiveOptions,
 	Texture,
@@ -696,6 +697,37 @@ export class Assets {
 		const { textures } = this;
 		textures.remakesWith(lut.texture, () => textures.setTexels(lut.texture, made.texels, call));
 		return lut;
+	}
+
+	/**
+	 * Makes a map of the real stars for the physical sky, for
+	 * `scene.setBackground({ atmosphere: { starMap } })`. It takes four numbers for each star: its
+	 * right ascension and its declination in degrees, its magnitude, and the temperature of its
+	 * color in kelvins, such as 9,900 for Sirius and 3,500 for Betelgeuse. Stars fainter than
+	 * magnitude 6.5, which no eye sees, stay out. Stars closer than about a degree may move
+	 * apart by as much, or shine as one. `options.glow` is a picture of the whole sky without its stars,
+	 * such as the Milky Way. The first map loads the code that makes it. Throws E1208
+	 * for a list with no star, for a length that is not a multiple of four, for a glow whose data does
+	 * not fill its size, and for a number that is
+	 * not finite or a temperature that is not above 0. Throws E1406 when the code does not load.
+	 */
+	async starMapFromData(
+		stars: Float32Array | Float64Array | readonly number[],
+		options: StarMapOptions = {},
+	): Promise<StarMap> {
+		const call = 'assets.starMapFromData';
+		const maker = await starMapMaker(`${call}()`);
+		let made: import('./star-map').StarCells;
+		try {
+			made = maker.starCells(stars, options.glow);
+		} catch (error) {
+			throw new EngineError('E1208', `${call}() got ${reasonOf(error)}.`);
+		}
+		const { width, height, depth, texels, count } = made;
+		const { textures } = this;
+		const texture = textures.fromVolumeData(width, height, depth, 'rgba8unorm', texels, call);
+		textures.remakesWith(texture, () => textures.setTexels(texture, texels, call));
+		return new maker.StarMap(texture, count);
 	}
 
 	/** A table's 3D texture and its `Lut`, the same for a file and for numbers. */
@@ -1375,6 +1407,18 @@ async function lutMakers(what: string): Promise<typeof import('./lut-files')> {
 		throw new EngineError(
 			'E1406',
 			`the color grading table code did not download for ${what}: ${reasonOf(error)}.`,
+		);
+	}
+}
+
+/** The star map maker, or E1406 for `what` when it does not download. */
+async function starMapMaker(what: string): Promise<typeof import('./star-map')> {
+	try {
+		return await import('./star-map');
+	} catch (error) {
+		throw new EngineError(
+			'E1406',
+			`the star map code did not download for ${what}: ${reasonOf(error)}.`,
 		);
 	}
 }

@@ -276,6 +276,7 @@ for (const [gpu, tier] of [
 		'table',
 		'probes',
 		'numbers',
+		'stars',
 		'data',
 	])
 		test(`a map loads again without a copy after a GPU loss on ${tier}, ${from}`, async ({
@@ -330,8 +331,7 @@ for (const gpu of ['webgpu', 'webgl2'] as const)
 		let requests = 0;
 		await routeUntilEnded(page, '**/failing-map.png', async (route) => {
 			requests++;
-			// A download asks twice by itself, so both of the first load's requests fail.
-			if (requests === 2 || requests === 3) await route.fulfill({ status: 503 });
+			if (requests === 2) await route.fulfill({ status: 503 });
 			else await route.fulfill({ body: MAGENTA_PNG, contentType: 'image/png' });
 		});
 		// The file's name stands before the last option, so the route does not match the page's address.
@@ -340,7 +340,7 @@ for (const gpu of ['webgpu', 'webgl2'] as const)
 		endRoutes(page);
 		expect(result.error).toBeUndefined();
 		expect(result.code).toBeNull();
-		expect(requests).toBe(4);
+		expect(requests).toBe(3);
 		expect(showsMap(result.after), `after ${result.after.join(', ')}`).toBe(true);
 	});
 

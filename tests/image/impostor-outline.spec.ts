@@ -42,6 +42,8 @@ const MOST_LIGHT = 12;
 const MOST_LIGHT_FLAT = 25;
 /** The most that a leafy card's cover may differ from its mesh's, as a share of it. */
 const MOST_COVER = 0.1;
+/** The highest level that the page's noise gives a pixel of the black background. */
+const NOISE = 2;
 /** How much brighter than the pixels around it a pixel is that stands out as a dot, in levels. */
 const DOT = 25;
 /**
@@ -49,8 +51,29 @@ const DOT = 25;
  * card shows 3 or 4, and 32 to 39 where its atlases have no mipmaps.
  */
 const MOST_SPARKLE = 15;
-/** The most that the cover of a card 20 pixels tall may differ from its mesh's, as a share of it. */
-const MOST_COVER_SMALL = 0.15;
+/**
+ * The most that the cover of a card 20 pixels tall may differ from its mesh's on each path, as a
+ * share of it. Reads that shrink the views' pictures too far thin the crown by about a tenth. The
+ * WebGPU limit catches that. WebGL2 thins the mesh's own leaves less at that size.
+ */
+const MOST_COVER_SMALL: Record<string, number> = { webgpu: 0.05, compat: 0.1, webgl2: 0.15 };
+/**
+ * The most that a small card's light may differ from the light of the same card with no mipmaps, as
+ * a share of it. A level lights the mean of many leaves, so it loses up to a fifth with the sun at
+ * the side. Levels that shrink the views' pictures too far lose about a third.
+ */
+const MOST_LEVEL_LIGHT = 0.25;
+/**
+ * The light of a folded wall with the sun 30 degrees aside, as a share of its light with the sun
+ * straight ahead of it. The wall's mesh measures it on WebGPU and WebGL2. Compatibility mode smooths
+ * the mesh's narrow folds after the display curve, which darkens them, so no mesh is drawn here.
+ */
+const FOLD_ASIDE = 0.62;
+/**
+ * The most that a small card of that wall may differ from this share. A pixel of the card holds folds
+ * that face two ways. A card that lights their mean direction alone is a third too bright.
+ */
+const MOST_FOLD_LIGHT = 0.15;
 /** The most of the card that may change for one degree of the camera's way. */
 const MOST_CHANGE = 0.06;
 
@@ -126,12 +149,14 @@ async function lightOff(page: Page, gpu: string, switches: string): Promise<numb
 
 /**
  * The light of an evenly lit tree on black, summed over the picture: the area that the tree covers,
- * with each pixel at the edge of a leaf weighed by the part of it that the leaf covers.
+ * with each pixel at the edge of a leaf weighed by the part of it that the leaf covers. The noise that
+ * the page adds to the black background does not count.
  */
 async function area(page: Page, gpu: string, switches: string, least = 300): Promise<number> {
 	const { pixels } = await drawn(page, gpu, switches);
 	let sum = 0;
 	for (let at = 0; at < pixels.length; at += 4) {
+		if ((pixels[at] as number) <= NOISE) continue;
 		const value = (pixels[at] as number) / 255;
 		sum += value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
 	}
@@ -327,8 +352,41 @@ for (const gpu of ['webgpu', 'compat', 'webgl2']) {
 				mesh += await area(page, gpu, `${view}&as=mesh`, 40);
 			}
 			console.log(`OUTLINE ${gpu} leafy ${tall} pixels tall: cover ${(card / mesh).toFixed(3)}`);
-			const most = tall < 40 ? MOST_COVER_SMALL : MOST_COVER;
+			const most = tall < 40 ? (MOST_COVER_SMALL[gpu] as number) : MOST_COVER;
 			expect.soft(Math.abs(card / mesh - 1)).toBeLessThan(most);
+		}
+	});
+
+	test(`impostor-outline: a far card keeps its light at every size on ${gpu}`, async ({ page }) => {
+		test.setTimeout(PAGE_MS * 4);
+		for (const [side, sun] of [
+			['aside', 'sunel=30&sunaz=90'],
+			['behind', 'sunel=49&sunaz=20'],
+		])
+			for (const tall of [20, 40]) {
+				let shrunk = 0;
+				let whole = 0;
+				for (let az = 7; az < 360; az += 60) {
+					const view = `show=shade&shape=leafy&tall=${tall}&el=9&az=${az}&${sun}`;
+					shrunk += await area(page, gpu, view, 0);
+					whole += await area(page, gpu, `${view}&levels=off`, 0);
+				}
+				const share = shrunk / whole;
+				console.log(`OUTLINE ${gpu} sun ${side} ${tall} pixels tall: light ${share.toFixed(3)}`);
+				expect.soft(Math.abs(share - 1), `${side} ${tall}`).toBeLessThan(MOST_LEVEL_LIGHT);
+			}
+	});
+
+	test(`impostor-outline: a far card of folds dims as its mesh does on ${gpu}`, async ({
+		page,
+	}) => {
+		test.setTimeout(PAGE_MS * 2);
+		for (const tall of [20, 40]) {
+			const view = `show=shade&cast=off&shape=folded&tall=${tall}&sunel=0`;
+			const ahead = await area(page, gpu, `${view}&sunaz=0`, 0);
+			const share = (await area(page, gpu, `${view}&sunaz=30`, 0)) / ahead / FOLD_ASIDE;
+			console.log(`OUTLINE ${gpu} folds ${tall} pixels tall: light ${share.toFixed(3)}`);
+			expect.soft(Math.abs(share - 1), `${tall}`).toBeLessThan(MOST_FOLD_LIGHT);
 		}
 	});
 

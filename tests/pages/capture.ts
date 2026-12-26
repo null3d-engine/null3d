@@ -6,7 +6,7 @@
 // stops the engine while a capture waits, and reports whether that capture ended, and the error code
 // of a capture after the stop. With ?away, it takes the GPU away from a running engine and asks for a
 // frame at some moments after that, and reports the share of each one's pixels that differ from the
-// frame before the loss.
+// frame before the loss. With ?image, it reads the frame back only as a PNG file.
 import { createEngine, type Engine, EngineError } from '@null3d/engine';
 import { run, toBase64 } from './lib/result';
 
@@ -57,14 +57,20 @@ run('capture', async () => {
 		maxPixelRatio: 1,
 	});
 	if (engine.mode.hold === null) await engine.firstFrame;
-	if (new URLSearchParams(location.search).has('away')) {
+	const asked = new URLSearchParams(location.search);
+	if (asked.has('away')) {
 		const away = await framesWhileAway(engine);
 		await engine.destroy();
 		return { away };
 	}
+	if (asked.has('image')) {
+		const { size } = await engine.capture();
+		await engine.destroy();
+		return { size };
+	}
 	const frame = await engine.captureFrame();
 	let lost: string | undefined;
-	if (new URLSearchParams(location.search).has('lose')) {
+	if (asked.has('lose')) {
 		const failure = new Promise<string>((resolve) => engine.onFailure(({ code }) => resolve(code)));
 		engine.simulateGpuLoss();
 		lost = await failure;
