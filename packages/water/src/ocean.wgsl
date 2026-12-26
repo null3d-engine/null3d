@@ -325,6 +325,41 @@ const CLOSE_GROUND: f32 = 2.0;
 /// of a thing before far ground.
 const GROUND_FALL: f32 = 2.0;
 
+/// The halvings of the search for a rim that the bent view meets, and the pixels before that rim that
+/// count as the rim itself. The picture is read smoothly, so a view that ends closer mixes in the thing.
+const RIM_HALVES: i32 = 6;
+const RIM_BLUR: f32 = 1.5;
+
+/// The meters of a view's way through the water, at most `bend`, that never reach a thing that stands
+/// out of the water. The view that lands on such a thing misses the ground, which the thing hides
+/// there. So from twice the bend away from the thing's rim, the view goes half the way to the rim.
+/// The ground then spreads out evenly up to the rim, with no line across it. `relative` is the water's
+/// place from the camera, and `ray` the bent view.
+fn bend_beside(relative: vec3f, ray: vec3f, bend: f32, own: vec3f, slope: vec2f) -> f32 {
+    let reach = seen_place(relative, ray * (2.0 * bend));
+    // A bend of less than a pixel moves nothing that shows, so it needs no look at the scene.
+    let moved = length(reach - own.xy);
+    if moved < 2.0 {
+        return bend;
+    }
+    if gap_at(reach, own, slope) >= 0.0
+        && gap_at(seen_place(relative, ray * bend), own, slope) >= 0.0 {
+        return bend;
+    }
+    var clear = 0.0;
+    var hidden = 2.0 * bend;
+    for (var half = 0; half < RIM_HALVES; half++) {
+        let middle = 0.5 * (clear + hidden);
+        if gap_at(seen_place(relative, ray * middle), own, slope) < 0.0 {
+            hidden = middle;
+        } else {
+            clear = middle;
+        }
+    }
+    let blur = RIM_BLUR * 2.0 * bend / moved;
+    return 0.5 * max(clear - blur, 0.0);
+}
+
 fn surface(input: SurfaceInput) -> Surface {
     var s = defaultSurface(input);
     let p = input.worldPosition.xz;
@@ -366,7 +401,10 @@ fn surface(input: SurfaceInput) -> Surface {
     // The bend levels off with depth. A boat stands meters over the bed, and a bend by the whole depth
     // would land on it from far around, and draw its outline and the bed behind it a second time.
     let bend = BEND_DEPTH * (1.0 - exp(-depth / BEND_DEPTH));
-    s.thickness = select(0.0, max(bend, 0.02), input.frontFacing);
+    s.thickness = 0.0;
+    if input.frontFacing {
+        s.thickness = max(bend_beside(input.relativePosition, ray, bend, own, slope), 0.02);
+    }
     // The water's color belongs to the place whose light the bent view shows: where it lands, or the
     // pixel itself where it lands beside a thing before the water. The picture there blends with the
     // pixels beside it, so along a hull the bed's light reaches pixels whose own depth is the hull's.
@@ -380,10 +418,8 @@ fn surface(input: SurfaceInput) -> Surface {
     }
     if input.frontFacing && !even && deep < 1.0 {
         let gaps = ground_gap(landing, own, slope);
-        var light = 0.0;
-        if gaps.x < 0.0 {
-            light = ground_gap(own.xy, own, slope).y;
-        } else {
+        var light = gaps.y;
+        if gaps.x >= 0.0 {
             light = lit_gap(landing, gaps, onward, own, slope);
         }
         colored = mix(max(light, 0.0) * fall, depth, deep);
