@@ -34,6 +34,12 @@ export class RunningBuilds {
 		if (this.running.delete(token)) this.progressAt = performance.now();
 	}
 
+	/** True while a build runs that started before the one that `token` names. */
+	hasOlder(token: number): boolean {
+		for (const running of this.running) return running < token;
+		return false;
+	}
+
 	/** The builds that run now. */
 	get size(): number {
 		return this.running.size;

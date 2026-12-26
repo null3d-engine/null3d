@@ -400,3 +400,9 @@ export const PipelinesLostWaiting = 108;
  * picture.
  */
 export const PipelinesReplaced = 109;
+/**
+ * How the browser builds WebGPU pipelines, as the order of their ends showed the thread that draws:
+ * 0 while nothing showed it, 1 for one after another, 2 for side by side. The page sets 1 at the
+ * start where an earlier start found it.
+ */
+export const BuildOrder = 110;
