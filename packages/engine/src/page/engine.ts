@@ -102,8 +102,12 @@ import { VIDEO_FOLLOW, type VideoFollowMessage } from '../shared/videos';
 import { notifySlot, setWakeByMessage } from '../shared/wake';
 import { WGSL_UPDATE_EVENT, type WgslUpdate } from '../shared/wgsl-updates';
 import {
+	heardBytes,
+	lostToSlowLine,
+	RETRY_REPLY_MS,
 	spawnWorker,
 	startedWorkerScript,
+	watchSilence,
 	watchWorkerError,
 	workerScriptOf,
 } from '../shared/worker-start';
@@ -547,8 +551,8 @@ export interface EngineOptions {
 	 * Called when a worker's script did not load before the worker's first message, and the engine
 	 * started a second copy of it. The fault comes and goes, so the engine recovers on its own: the
 	 * call names the worker, such as `render` or `job 2`, and the address of its script. The engine
-	 * also warns in the console. Without a second copy that loads, the start fails with E1405, which
-	 * names the worker and its script.
+	 * also warns in the console. A copy that a slow line lost gets a further one, without another
+	 * call. When no copy loads, the start fails with E1405, which names the worker and its script.
 	 */
 	onWorkerRetry?: (worker: string, script: string) => void;
 	/**
@@ -1436,14 +1440,6 @@ export const WORKER_REPLY_LIMIT_MS = 600_000;
  */
 const INSPECT_REPLY_LIMIT_MS = 30_000;
 
-/**
- * How long a copy of a worker whose script did not load may take to report its first reply. A
- * script that loads reports in about a second on the slowest machines that run the tests, so a
- * copy that has sent nothing by this time never ran: the page fails the start with E1405 rather
- * than waiting for a worker that may never speak.
- */
-export const RETRY_REPLY_MS = 10_000;
-
 interface TierChoice {
 	tier: Tier;
 	forceCompat: boolean;
@@ -1786,8 +1782,10 @@ export class EngineWorker {
 	private scriptLoaded = false;
 	/** True once the page replaced a worker whose script did not load. */
 	private retried = false;
-	/** Clears the wait for the replacement worker's first reply, or undefined once it has one. */
-	private retryTimer: ReturnType<typeof setTimeout> | undefined;
+	/** When the replacement worker started, from `performance.now()`. */
+	private copyAt = 0;
+	/** Ends the wait for the replacement worker's first reply, or undefined once it has one. */
+	private endWait: (() => void) | undefined;
 	/**
 	 * The messages that the page sent before the worker reported that its script loaded. A worker
 	 * that has not run its script cannot take them, so they wait here: a copy that replaces a
@@ -1812,7 +1810,7 @@ export class EngineWorker {
 		private readonly script: URL | string | undefined,
 		events: WorkerEvents,
 		/**
-		 * Starts another copy of the worker, for the one retry of a script that did not load. Absent
+		 * Starts another copy of the worker, for the retry of a script that did not load. Absent
 		 * for a worker that ran before, such as one that kept its canvas from an engine before.
 		 */
 		private readonly restart?: () => Worker,
@@ -2057,9 +2055,17 @@ export class EngineWorker {
 				// it reports its first step. That fault comes and goes, so the worker gets one more
 				// copy before the page reports it, whatever the browser's message says. A failure
 				// that the engine already named, such as a policy that blocks the script, would fail
-				// the copy the same way, so it is reported at once.
-				if (!this.scriptLoaded && this.restart && !this.retried && !errorOfMessage(message)) {
+				// the copy the same way, so it is reported at once. A copy that a slow line kept from
+				// loading, while the core's download took the bytes, gets a further one.
+				if (
+					!this.scriptLoaded &&
+					this.restart &&
+					!errorOfMessage(message) &&
+					(!this.retried || lostToSlowLine(this.copyAt))
+				) {
+					const first = !this.retried;
 					this.retried = true;
+					this.copyAt = performance.now();
 					// The copy starts while the failed worker still runs. A browser can keep a
 					// stopped module worker's failed script load in its cache, and a copy started
 					// after that stop then waits for a script that never arrives.
@@ -2069,13 +2075,17 @@ export class EngineWorker {
 						listen(copy);
 						// A copy that never speaks fails the start with E1405, rather than leaving
 						// the page to wait for a worker that may never answer.
-						this.retryTimer = setTimeout(() => {
-							this.retryTimer = undefined;
+						this.endWait = watchSilence(() => {
+							this.endWait = undefined;
 							markStopped();
 							markEnded();
 							failed(this.stalledFailure());
-						}, RETRY_REPLY_MS);
-						events.workerRestart?.(this.role, this.script === undefined ? '' : String(this.script));
+						});
+						if (first)
+							events.workerRestart?.(
+								this.role,
+								this.script === undefined ? '' : String(this.script),
+							);
 						worker.terminate();
 						return;
 					} catch {
@@ -2122,9 +2132,8 @@ export class EngineWorker {
 
 	/** Ends the wait for a replacement worker's first reply, once one arrives or the worker fails. */
 	private heardReply(): void {
-		if (this.retryTimer === undefined) return;
-		clearTimeout(this.retryTimer);
-		this.retryTimer = undefined;
+		this.endWait?.();
+		this.endWait = undefined;
 	}
 
 	/**
@@ -2175,10 +2184,12 @@ export class EngineWorker {
 	 * Asks the worker to stop: to run the sketch's onDestroy, and to free its GPU objects and device
 	 * where it draws. Settles once it answers or its thread ends, also when that thread ended before
 	 * the call. A worker whose start or frame loop failed still runs, so the stop waits for its
-	 * answer.
+	 * answer. A copy whose script has not run may never run, and holds nothing that it could free, so
+	 * the stop does not wait for it.
 	 */
 	stopDrawing(): Promise<void> {
 		this.stoppedCleanly = false;
+		if (this.retried && !this.scriptLoaded) return Promise.resolve();
 		const answered = new Promise<void>((resolve) => {
 			this.answerStop = resolve;
 		});
@@ -2211,6 +2222,9 @@ export class EngineWorker {
 	/** Stops the worker, and fails each request that still waits for its answer. */
 	terminate(): void {
 		this.heardReply();
+		// A late load failure would start a copy that nothing stops.
+		this.unwatch?.();
+		this.unwatch = undefined;
 		this.worker.terminate();
 		this.failWaiting(new Error('the engine stopped'));
 		const waiters = this.inspectWaiters;
@@ -2984,7 +2998,10 @@ async function startEngine(
 			() => onProgress('memory-wait'),
 			// The core's bytes are a stage of their own, so a page's bar measures them apart from
 			// the scene's files and names what it counts.
-			(done, total) => onProgress('core-download', { done, total, unit: 'bytes' }),
+			(done, total) => {
+				heardBytes();
+				onProgress('core-download', { done, total, unit: 'bytes' });
+			},
 			stopped,
 		).then((loaded) => {
 			const ready = performance.now();
@@ -3962,7 +3979,7 @@ async function startEngine(
 	startTried = true;
 	try {
 		const report = await abortable(
-			probeCapabilities(powerPreference, presetRequest.hints, switches.multiDraw),
+			probeCapabilities(powerPreference, presetRequest.hints, switches.multiDraw, signal),
 			signal,
 		);
 		const probeMs = performance.now() - startedAt;

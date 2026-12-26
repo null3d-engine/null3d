@@ -3,12 +3,17 @@
 // belongs to one browser on one kind of GPU. The report is plain JSON, so test runners can store
 // it and compare it across devices.
 
-import { EngineError } from '../errors/engine-error';
+import { EngineError, errorOfMessage } from '../errors/engine-error';
 import { messageOf } from '../errors/message';
 import type { DrawPathReason } from '../gpu/webgpu/draw-path-probe';
 import type { DeviceHints } from '../quality/chooser';
 import { readDeviceHints } from '../quality/device-hints';
-import { spawnWorker, watchWorkerError } from '../shared/worker-start';
+import {
+	lostToSlowLine,
+	spawnWorker,
+	watchSilence,
+	watchWorkerError,
+} from '../shared/worker-start';
 import type { ProbeMessage, ProbeRequest, WorkerProbe } from '../workers/probe-worker';
 
 /** Limits the engine reads, from its portable WebGPU budget. */
@@ -561,14 +566,17 @@ const WORKER_PROBE_TIMEOUTS_MS = [5000, 10_000] as const;
 
 /**
  * Runs the probe worker on the GPU that `powerPreference` picks, with each of `timeoutsMs` in turn
- * as its time limit while it gives no answer. A worker that fails to start is not tried again.
+ * as its time limit while it gives no answer. A worker that fails to start is not tried again here:
+ * `probeWorkerOnce` has already started a copy of one whose script did not load. An abort of `stop`
+ * ends the worker that runs.
  */
 export async function probeWorker(
 	timeoutsMs: readonly number[] = WORKER_PROBE_TIMEOUTS_MS,
 	powerPreference?: PowerPreference,
+	stop?: AbortSignal,
 ): Promise<WorkerProbe | WorkerProbeFailure> {
 	for (const timeoutMs of timeoutsMs) {
-		const result = await probeWorkerOnce(timeoutMs, powerPreference);
+		const result = await probeWorkerOnce(timeoutMs, powerPreference, stop);
 		if (!('failure' in result) || result.failure !== 'no-answer') return result;
 	}
 	const limits = timeoutsMs.map((ms) => `${ms / 1000} s`).join(', then ');
@@ -586,24 +594,49 @@ export async function probeWorker(
  * A worker's abilities hold for the page's life, so one full answer serves every later start on
  * the same GPU. A failure is not kept.
  */
-const pageProbes = new Map<
-	PowerPreference | undefined,
-	Promise<WorkerProbe | WorkerProbeFailure>
->();
+const pageProbes = new Map<PowerPreference | undefined, PageProbe>();
+
+/** A probe that the page's engine starts share. */
+interface PageProbe {
+	answer: Promise<WorkerProbe | WorkerProbeFailure>;
+	/** Ends the probe's worker. */
+	stop: AbortController;
+	/** How many starts wait for the answer. */
+	waiting: number;
+}
 
 /**
  * The probe worker's answer for the page on the GPU that `powerPreference` picks: the kept answer,
- * the answer of a probe that is running, or a new probe's, with `timeoutsMs` as its time limits.
+ * the answer of a probe that is running, or a new probe's, with `timeoutsMs` as its time limits. An
+ * abort of `signal` ends the probe's worker, unless another start waits for the same answer.
  */
 export function pageWorkerProbe(
 	timeoutsMs: readonly number[] = WORKER_PROBE_TIMEOUTS_MS,
 	powerPreference?: PowerPreference,
+	signal?: AbortSignal,
 ): Promise<WorkerProbe | WorkerProbeFailure> {
-	const kept = pageProbes.get(powerPreference);
-	if (kept) return kept;
-	const probe = probeWorker(timeoutsMs, powerPreference);
+	const probe = pageProbes.get(powerPreference) ?? startPageProbe(timeoutsMs, powerPreference);
+	probe.waiting++;
+	const leave = () => {
+		if (--probe.waiting > 0) return;
+		if (pageProbes.get(powerPreference) === probe) pageProbes.delete(powerPreference);
+		probe.stop.abort();
+	};
+	if (signal?.aborted) leave();
+	else signal?.addEventListener('abort', leave, { once: true });
+	return probe.answer.finally(() => signal?.removeEventListener('abort', leave));
+}
+
+/** Starts a probe for `pageWorkerProbe`, which keeps its answer unless it fails. */
+function startPageProbe(
+	timeoutsMs: readonly number[],
+	powerPreference: PowerPreference | undefined,
+): PageProbe {
+	const stop = new AbortController();
+	const answer = probeWorker(timeoutsMs, powerPreference, stop.signal);
+	const probe: PageProbe = { answer, stop, waiting: 0 };
 	pageProbes.set(powerPreference, probe);
-	void probe.then((result) => {
+	void answer.then((result) => {
 		if ('failure' in result && pageProbes.get(powerPreference) === probe)
 			pageProbes.delete(powerPreference);
 	});
@@ -617,48 +650,78 @@ export function forgetWorkerProbe(): void {
 
 /**
  * Runs one probe worker on the GPU that `powerPreference` picks, which must answer within
- * `timeoutMs` of its script's start.
+ * `timeoutMs` of its script's start. A script that did not load gets one more copy, and further ones
+ * while a slow line keeps them from loading: a page that gives up draws on its own thread for the
+ * whole session. An abort of `stop` ends the worker, the first or a copy.
  */
 function probeWorkerOnce(
 	timeoutMs: number,
 	powerPreference: PowerPreference | undefined,
+	stop: AbortSignal | undefined,
 ): Promise<WorkerProbe | WorkerProbeFailure> {
 	return new Promise((resolve) => {
-		let worker: Worker;
-		try {
-			worker = spawnWorker(
-				() =>
-					new Worker(new URL('../workers/probe-worker.ts', import.meta.url), {
-						type: 'module',
-						name: 'null3d-probe',
-					}),
-				(code, message) => new EngineError(code, message),
-			);
-		} catch (e) {
-			resolve({ failure: 'failed-to-start', error: messageOf(e) });
-			return;
-		}
-		let timer: ReturnType<typeof setTimeout> | undefined;
-		const finish = (result: WorkerProbe | WorkerProbeFailure) => {
-			clearTimeout(timer);
-			worker.terminate();
-			resolve(result);
+		/** Ends the worker that runs now, because no start waits for its answer. */
+		let end = () => {};
+		const onStop = () => end();
+		stop?.addEventListener('abort', onStop, { once: true });
+		const start = (copy: boolean) => {
+			const startedAt = performance.now();
+			let worker: Worker;
+			try {
+				worker = spawnWorker(
+					() =>
+						new Worker(new URL('../workers/probe-worker.ts', import.meta.url), {
+							type: 'module',
+							name: 'null3d-probe',
+						}),
+					(code, message) => new EngineError(code, message),
+				);
+			} catch (e) {
+				resolve({ failure: 'failed-to-start', error: messageOf(e) });
+				return;
+			}
+			let loaded = false;
+			let timer: ReturnType<typeof setTimeout> | undefined;
+			const finish = (result: WorkerProbe | WorkerProbeFailure) => {
+				endWait?.();
+				clearTimeout(timer);
+				stop?.removeEventListener('abort', onStop);
+				worker.terminate();
+				resolve(result);
+			};
+			end = () => finish({ failure: 'failed-to-start', error: 'the engine start was cancelled' });
+			const silent = () =>
+				finish({ failure: 'failed-to-start', error: 'the probe worker did not load' });
+			const endWait = copy ? watchSilence(silent) : undefined;
+			worker.onmessage = ({ data }: MessageEvent<ProbeMessage>) => {
+				endWait?.();
+				if (data !== 'loaded') return finish(data);
+				loaded = true;
+				timer = setTimeout(
+					() => finish({ failure: 'no-answer', error: 'the probe worker did not answer' }),
+					timeoutMs,
+				);
+			};
+			watchWorkerError(worker, (message) => {
+				// A script that did not load fails before its first message. The browser's own words do
+				// not matter, but a failure that the engine already named, such as a policy that blocks
+				// the script, would fail a copy too. The copy starts while the failed worker still runs,
+				// as a browser can keep a stopped worker's failed load.
+				if (!loaded && !errorOfMessage(message) && (!copy || lostToSlowLine(startedAt))) {
+					endWait?.();
+					start(true);
+					worker.terminate();
+					return;
+				}
+				finish({
+					failure: 'failed-to-start',
+					error: message || 'the probe worker failed to start',
+				});
+			});
+			// The worker reads this once its script runs, and probes then.
+			worker.postMessage({ powerPreference } satisfies ProbeRequest);
 		};
-		worker.onmessage = ({ data }: MessageEvent<ProbeMessage>) => {
-			if (data !== 'loaded') return finish(data);
-			timer = setTimeout(
-				() => finish({ failure: 'no-answer', error: 'the probe worker did not answer' }),
-				timeoutMs,
-			);
-		};
-		watchWorkerError(worker, (message) =>
-			finish({
-				failure: 'failed-to-start',
-				error: message || 'the probe worker failed to start',
-			}),
-		);
-		// The worker reads this once its script runs, and probes then.
-		worker.postMessage({ powerPreference } satisfies ProbeRequest);
+		start(false);
 	});
 }
 
@@ -671,16 +734,18 @@ export type PowerPreference = 'high-performance' | 'low-power';
 /**
  * Probes the browser and device, on the GPU that `powerPreference` picks. Runs on the page's main
  * thread. `hints` are the device hints when the page has read them already. `multiDraw` false
- * reports WebGL2 without `WEBGL_multi_draw`, as the ?multidraw=off switch asks.
+ * reports WebGL2 without `WEBGL_multi_draw`, as the ?multidraw=off switch asks. An abort of `signal`
+ * ends the probe worker, unless another start waits for it.
  */
 export async function probeCapabilities(
 	powerPreference?: PowerPreference,
 	hints: DeviceHints = readDeviceHints(),
 	multiDraw = true,
+	signal?: AbortSignal,
 ): Promise<CapabilityReport> {
 	const pending = Promise.all([
 		probeWebGPU(powerPreference),
-		pageWorkerProbe(WORKER_PROBE_TIMEOUTS_MS, powerPreference),
+		pageWorkerProbe(WORKER_PROBE_TIMEOUTS_MS, powerPreference, signal),
 	]);
 	// The WebGL2 test blocks this thread, so it runs while the adapter request and the probe worker
 	// are under way.
