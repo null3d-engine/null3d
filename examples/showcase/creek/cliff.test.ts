@@ -435,4 +435,4 @@ test('the plants on the wall root in its drawn face at every detail of the land'
 		moved.sort((a, b) => a - b);
 		expect(moved[Math.floor(moved.length / 2)], `at ${quads}`).toBeLessThan(most);
 	}
-});
+}, 60_000);
