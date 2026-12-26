@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'bun:test';
+import * as Slot from '../shared/slot';
 import {
 	BounceFollower,
 	type BounceFrameFacts,
@@ -803,5 +804,95 @@ describe('the follower and the settled signal', () => {
 		}
 		light.follow(facts, true, true, 100 * FRAME_MS, undefined);
 		expect([light.verdict.open, light.settling]).toEqual([true, true]);
+	});
+});
+
+describe("the held frames' measure rounds", () => {
+	/**
+	 * Runs the rounds of a hold whose first two frames are published, against a thread that draws
+	 * which takes the next published frame only every few milliseconds, and a core whose count of
+	 * each recorded frame lands as soon as the rounds look for it, before the frame is drawn. The
+	 * core keeps two frames' lists, so a frame recorded before the thread that draws has taken the
+	 * frame before it rewrites a list that may still be replaying. Returns, for each frame recorded
+	 * after the first two, how many frames behind the newest frame taken it was recorded.
+	 */
+	const run = async (counts: boolean, counted: number): Promise<number[]> => {
+		const slots = new Int32Array(256);
+		Atomics.store(slots, Slot.BounceCounts, counts ? 1 : 0);
+		// The count of the first held frames has landed.
+		Atomics.store(slots, Slot.BounceMeasure, 1);
+		let recorded = 2;
+		let pending = 1;
+		const follower = new BounceFollower(
+			{
+				lightingObjects: [],
+				lightingBatches: [],
+				watcher: undefined,
+				lightFacts: 0,
+				litLights: [],
+				litEnvironment: undefined,
+				litBackground: undefined,
+				skyLayerKey: 0,
+			},
+			{
+				bounceLightPlaces: () => 0,
+				bounceViewChanged: () => 0,
+				measureBounce: () => 0,
+				takeBounceMeasure: () => {
+					pending = 0;
+					return counted + 1;
+				},
+				bounceMeasurePending: () => pending,
+				readsLastFrame: () => 1,
+				probesWaiting: () => 0,
+				lightImagesWaiting: () => 0,
+			},
+			slots,
+			{ callValues: () => [10_000] },
+		);
+		const gaps: number[] = [];
+		const draw = setInterval(() => {
+			const taken = Atomics.load(slots, Slot.FramesTaken);
+			if (taken < Atomics.load(slots, Slot.FramesPublished))
+				Atomics.store(slots, Slot.FramesTaken, taken + 1);
+		}, 6);
+		try {
+			follower.publishHeld(
+				{
+					stopped: () => false,
+					frame: () => {
+						recorded++;
+						gaps.push(recorded - Atomics.load(slots, Slot.FramesTaken));
+						pending = 1;
+						Atomics.add(slots, Slot.BounceMeasure, 1);
+						return recorded;
+					},
+					report: (error) => {
+						throw error;
+					},
+				},
+				1,
+				1,
+				2,
+			);
+			while (Atomics.load(slots, Slot.HeldRound) !== 0)
+				await new Promise((resolve) => setTimeout(resolve, 4));
+		} finally {
+			clearInterval(draw);
+		}
+		return gaps;
+	};
+
+	it('records each frame only once the thread that draws has taken the frame before it', async () => {
+		// The test switch's estimate draws the most frames: its warm frames, its count and the
+		// held frames recorded again after it. A negligible light records the held frames again.
+		for (const [counts, counted] of [
+			[true, 5_000],
+			[false, 0],
+		] as const) {
+			const gaps = await run(counts, counted);
+			expect(gaps.length).toBeGreaterThan(counts ? 6 : 1);
+			expect(gaps.filter((gap) => gap > 1)).toEqual([]);
+		}
 	});
 });

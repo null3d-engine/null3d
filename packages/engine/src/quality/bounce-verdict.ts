@@ -216,6 +216,12 @@ const HELD_MEASURE_FRAMES = 10;
 /** How long a held frame's measure rounds wait for the thread that draws and for the measure. */
 const HELD_MEASURE_LIMIT_MS = 60_000;
 
+/** A held frame's count of the bounce light, and the last held frame published for it. */
+interface HeldCount {
+	measure: BounceMeasure;
+	last: number;
+}
+
 /** What the held frames' measure rounds do in the engine that runs them. */
 export interface HeldRoundHost {
 	/** True once the engine has stopped. */
@@ -635,58 +641,77 @@ export class BounceFollower {
 	 */
 	private async heldRounds(host: HeldRoundHost, first: number, published: number): Promise<void> {
 		const { slots, core: glue } = this;
-		const publish = (last: number) => {
-			Atomics.store(slots, Slot.FramesPublished, last);
-			Atomics.notify(slots, Slot.FramesPublished);
-		};
 		const keeps = 'the held frame keeps HDR color with FXAA';
-		const measured = await this.heldCount(host, first, published, publish, keeps);
+		const measured = await this.heldCount(host, first, published, keeps);
 		if (measured === undefined) return;
 		this.decideHeld(measured.measure);
 		const counts = DEV && Atomics.load(slots, Slot.BounceCounts) !== 0;
-		if (counts) await this.countEstimate(host, measured.measure, publish);
+		let last = measured.last;
+		if (counts) {
+			const counted = await this.countEstimate(host, measured);
+			if (counted === undefined) return;
+			last = counted;
+		}
 		if (this.verdict.drawsHdr && !counts) return;
-		const from = host.frame();
-		let last = from;
+		const again = 'the held frame was not recorded again after its measure';
+		const from = await this.recordAfter(host, last, again);
+		if (from === undefined) return;
+		Atomics.store(slots, Slot.HeldFrom, from);
 		if (
 			glue.readsLastFrame() !== 0 ||
 			glue.probesWaiting() !== 0 ||
 			glue.lightImagesWaiting() !== 0
 		)
-			last = host.frame();
-		Atomics.store(slots, Slot.HeldFrom, from);
-		publish(last);
+			await this.recordAfter(host, from, again);
+	}
+
+	/**
+	 * Records the frame after frame `last`, the newest that the thread that draws can take, and
+	 * publishes it. The core keeps two frames' lists, so the new frame's list takes the place of
+	 * the list of the frame before `last`, and the thread that draws has replayed that list in full
+	 * only once it has taken `last`: it takes each frame after it has drawn the one before. The call
+	 * waits for that first, so no frame's list changes while it is replayed. Returns the new frame,
+	 * or nothing after a warning that ends with `failed`, when the thread that draws did not take
+	 * `last` in time.
+	 */
+	private async recordAfter(
+		host: HeldRoundHost,
+		last: number,
+		failed: string,
+	): Promise<number | undefined> {
+		const { slots } = this;
+		const taken = () => (Atomics.load(slots, Slot.FramesTaken) >= last ? true : undefined);
+		if (!(await within(host, taken))) {
+			if (!host.stopped())
+				console.warn(
+					`null3D: the thread that draws did not take the held frames for the bounce light's measure, so ${failed}`,
+				);
+			return undefined;
+		}
+		const frame = host.frame();
+		Atomics.store(slots, Slot.FramesPublished, frame);
+		Atomics.notify(slots, Slot.FramesPublished);
+		return frame;
 	}
 
 	/**
 	 * Draws more held frames after frame `published`, from frame `first` on, until one of them
 	 * counts the bounce light, then waits for the count. Which frame counts depends on the recorded
-	 * frames alone, so every run draws the same frames. The core keeps two frames' lists, so each
-	 * frame past the first two is recorded once the thread that draws has taken the one before,
-	 * whose list the new frame then reuses. Returns the count, or nothing after a warning that ends
-	 * with `failed`, what the held frame draws then.
+	 * frames alone, so every run draws the same frames. Returns the count with the last frame
+	 * published, or nothing after a warning that ends with `failed`, what the held frame draws then.
 	 */
 	private async heldCount(
 		host: HeldRoundHost,
 		first: number,
 		published: number,
-		publish: (last: number) => void,
 		failed: string,
-	): Promise<{ measure: BounceMeasure } | undefined> {
-		const { slots, core: glue } = this;
+	): Promise<HeldCount | undefined> {
+		const { core: glue } = this;
 		let last = published;
 		while (glue.bounceMeasurePending() === 0 && last - first < HELD_MEASURE_FRAMES - 1) {
-			const frame = last;
-			const taken = () => (Atomics.load(slots, Slot.FramesTaken) >= frame ? true : undefined);
-			if (!(await within(host, taken))) {
-				if (!host.stopped())
-					console.warn(
-						`null3D: the thread that draws did not take the held frames for the bounce light's measure, so ${failed}`,
-					);
-				return undefined;
-			}
-			last = host.frame();
-			publish(last);
+			const next = await this.recordAfter(host, last, failed);
+			if (next === undefined) return undefined;
+			last = next;
 		}
 		// No frame counts when none of them draws the light.
 		const measure =
@@ -698,53 +723,44 @@ export class BounceFollower {
 				);
 			return undefined;
 		}
-		return { measure };
+		return { measure, last };
 	}
 
 	/**
 	 * Under the test switch that checks the 8-bit path's estimate of the light against HDR color's
-	 * measure, draws held frames on the 8-bit path until one of them counts the estimate, and
-	 * publishes both counts, each one more than the texels counted, with the texels read.
+	 * measure, draws held frames on the 8-bit path after HDR color's count until one of them counts
+	 * the estimate, and publishes both counts, each one more than the texels counted, with the
+	 * texels read. Returns the last frame published, or nothing when a frame was not drawn.
 	 */
-	private async countEstimate(
-		host: HeldRoundHost,
-		hdr: BounceMeasure,
-		publish: (last: number) => void,
-	): Promise<void> {
+	private async countEstimate(host: HeldRoundHost, hdr: HeldCount): Promise<number | undefined> {
 		const { slots, core: glue } = this;
-		Atomics.store(slots, Slot.BounceHdrCount, hdr.counted + 1);
-		Atomics.store(slots, Slot.BounceCountTexels, hdr.texels);
+		const { measure } = hdr;
+		Atomics.store(slots, Slot.BounceHdrCount, measure.counted + 1);
+		Atomics.store(slots, Slot.BounceCountTexels, measure.texels);
 		// A count of a later HDR color frame may still be on its way: it lands first, and a new run
 		// starts for the estimate, so no count of HDR color stands for it.
 		const drained = () => {
 			this.takeMeasure();
 			return glue.bounceMeasurePending() === 0 ? true : undefined;
 		};
-		if ((await within(host, drained)) === undefined) return;
+		if ((await within(host, drained)) === undefined) return undefined;
 		this.setMeasure(false, true);
 		this.estimating = true;
 		this.estimateCounts = false;
+		const failed = 'it has no estimate';
 		try {
 			// The first frames on the 8-bit path ask for its pipelines, whose draws wait for them.
-			let last = host.frame();
-			publish(last);
-			for (let k = 0; k < ESTIMATE_WARM_FRAMES; k++) {
-				const frame = last;
-				if (
-					!(await within(host, () =>
-						Atomics.load(slots, Slot.FramesTaken) >= frame ? true : undefined,
-					))
-				)
-					return;
-				last = host.frame();
-				publish(last);
-			}
+			let last: number | undefined = hdr.last;
+			for (let k = 0; k <= ESTIMATE_WARM_FRAMES && last !== undefined; k++)
+				last = await this.recordAfter(host, last, failed);
+			if (last === undefined) return undefined;
 			this.estimateCounts = true;
-			const from = host.frame();
-			publish(from);
-			const estimate = await this.heldCount(host, from, from, publish, 'it has no estimate');
-			if (estimate !== undefined)
-				Atomics.store(slots, Slot.BounceEstimateCount, estimate.measure.counted + 1);
+			const from = await this.recordAfter(host, last, failed);
+			if (from === undefined) return undefined;
+			const estimate = await this.heldCount(host, from, from, failed);
+			if (estimate === undefined) return undefined;
+			Atomics.store(slots, Slot.BounceEstimateCount, estimate.measure.counted + 1);
+			return estimate.last;
 		} finally {
 			this.estimating = false;
 			this.estimateCounts = false;
