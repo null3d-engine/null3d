@@ -505,10 +505,42 @@ second, darker cap. The way is now the depth shown over the view's slope. Neithe
 
 #### What stays
 
-- A very faint line stays near a tall stone, where the bend still lands on it. The bend moved the
-  view up to 70 pixels in the test scene, and now moves it 16.
+- The bend moved the view up to 70 pixels in the test scene, and now moves it 16.
 - `tests/image/water-stones.spec.ts` draws two striped boxes in a river. Each stripe must show once,
   in order, between its straight and its bent place.
+
+### The ground beside a thing that stands out of the water
+
+The bent view can land on a rock or a hull that stands out of the water. The engine then shows the
+ground straight behind the pixel, with no bend, as the rock cannot lie behind the water. So the bed jumped
+along a line in the shape of the rock's outline, one bend above it. At a harbor's quay it cut a sunken
+rock in two.
+
+River, lake and sea now look for that outline within twice the bend. Inside that reach the view goes half
+the way to it. The ground spreads out evenly up to the rock, to twice its size at most, and no row repeats.
+
+| Way | Result |
+| --- | --- |
+| No bend where the view lands on the rock | The bed jumps along a line |
+| The view ends just before the outline | The line goes, but the last row of ground repeats as streaks |
+| Half the way to the outline, from twice the bend | Chosen: no line and no streaks |
+
+It takes two more reads of the depth for each pixel, and six more close to such a thing. Far water, whose
+bend is under a pixel, takes none of them.
+`tests/image/water-beside.spec.ts` draws a rock before a bed with an even ramp of color.
+
+Where the shape describes the bed, the light took the depth of the thing right behind the pixel. In front
+of a rock the bent view passes the rock and lands on the bed, so a pale band ran along its near side. The
+light now takes the depth of the place that shows, for one more read over such a thing. The band covered
+1,422 pixels of the test's picture on WebGPU, and 198 stay as a thin rim.
+
+The search ends early in some pixels and not in their neighbors. It needs the change of the water's own
+depth value on screen, which the shader took between neighboring pixels before the search. On WebGPU a full
+row under a pier or a rope then lost the light of the bed. Another read of that change after the search
+cured the row, with the same sum. So the graphics compiler most likely moves the change into the search.
+
+The change now comes from the camera alone, as each water has one level. It takes no read and no neighbor.
+`tests/image/water-beside.spec.ts` draws white things with straight edges, which cannot darken the water.
 
 ### The sea behind and under a boat
 
@@ -551,14 +583,14 @@ by the deep water, and a swimmer's view lost a rope 0.3 m down. So over deep wat
 look at the place where the view lands. Ground closer to the surface than 2 m there gives the color
 its depth, as over shallow water.
 
-| Water | Reads of the depth for a pixel |
+| Water | Reads of the depth for a pixel whose bend shows |
 | --- | --- |
-| Deeper than 2 m, with deep water where the view lands | 2 |
-| Deeper than 2 m, with a thing close under the surface there | 7 to 15 |
-| 1 m to 2 m | 7 |
-| Shallower than 1 m | 6 |
-| Even ground close under the surface, as on a beach | 6 |
-| The outline of a thing | 9 to 19 |
+| Deeper than 2 m, with deep water where the view lands | 4 |
+| Deeper than 2 m, with a thing close under the surface there | 9 to 17 |
+| 1 m to 2 m | 9 |
+| Shallower than 1 m | 8 |
+| Even ground close under the surface, as on a beach | 8 |
+| The outline of a thing | 9 to 26 |
 
 - In a harbor 18% of the sea's pixels lay over less than 2 m, and on a beach 78% to 100%.
 - `tests/image/ocean-hull.spec.ts` draws a box, a round hull, a rope and a sand bar, the
