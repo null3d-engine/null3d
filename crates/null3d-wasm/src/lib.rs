@@ -83,8 +83,8 @@ use null3d_render::motion_blur::{self, MotionBlur};
 use null3d_render::outline::Outline;
 use null3d_render::output::{Antialias, Output, SceneColor, ToneMapping};
 use null3d_render::patches::{PatchError, PatchTree};
-use null3d_render::physical_sky::Atmosphere;
-use null3d_render::pipelines::DepthBias;
+use null3d_render::physical_sky::{Atmosphere, StarMap};
+use null3d_render::pipelines::{BuildsAhead, DepthBias};
 use null3d_render::probe_grid::ProbeGrid;
 use null3d_render::probes::ProbeSettings;
 use null3d_render::shadow_tiles::TileSettings;
@@ -185,9 +185,6 @@ mod codes {
     pub const NOT_READY: u32 = 1403;
     /// A mesh, material or GPU buffer is full, or an id names nothing (details say which).
     pub const RENDER: u32 = 1501;
-    /// A draw whose instance count the GPU writes arrived after the first frame, on a device that
-    /// draws directly.
-    pub const FEATURE_DRAW_AFTER_FIRST_FRAME: u32 = 1506;
 }
 
 /// Details of `codes::RENDER` failures.
@@ -298,6 +295,9 @@ struct Engine {
     /// The engine frame that drew the pick whose answer landed, or `NO_PICK_FRAME`. The sketch casts
     /// a ray from that frame's camera to find the texture coordinates of the picked pixel.
     pick_frame: u32,
+    /// The camera's drawn objects at the bounce light's last measure, which finds a change of the
+    /// view as a whole.
+    bounce_view: null3d_render::bounce::ViewMark,
 
     /// The world matrix that `worldMatrix` copies last, which TypeScript reads in place, so a read
     /// passes no array across and allocates nothing.
@@ -389,7 +389,8 @@ impl Engine {
 
     /// The frame builder, and the frame's input for it. The frame's upload list and its lights are
     /// recorded once, by the frame's first step. `pipelines_built` is the newest frame that the
-    /// thread that draws drew with every pipeline built, and `draws` is false for a frame that
+    /// thread that draws drew with every pipeline built, `joins_built` the same frame for the
+    /// joined effects (see [`FrameInput::joins_built`]), and `draws` is false for a frame that
     /// loads only, whose draws and dispatches the thread that draws drops. The input takes the
     /// render scale that the frame draws at, which is the whole canvas's while the pipeline that
     /// scales the image up still builds, whatever `asked_scale` is.
@@ -399,7 +400,7 @@ impl Engine {
         canvas: (u32, u32),
         asked_scale: RenderScale,
         jobs: &'static JobSystem,
-        pipelines_built: u32,
+        (pipelines_built, joins_built): (u32, u32),
         draws: bool,
     ) -> (&mut dyn FrameBuilder, FrameInput<'_>) {
         let render_scale = self.renderer.drawn_scale(asked_scale, pipelines_built);
@@ -432,6 +433,7 @@ impl Engine {
             light_table: Some(&self.lights),
             pipelines_built,
             pipelines_replaced: self.pipelines_replaced,
+            joins_built,
             draws,
             animations: self.animations.as_ref(),
             morphs: &self.morphs,
@@ -480,9 +482,6 @@ fn record_failure(error: RecordError) -> u32 {
             (render_detail::SHADOW_ATLAS_TOO_LARGE, megabytes)
         }
         RecordError::GraphTexturesFull { limit } => (render_detail::GRAPH_TEXTURES_FULL, limit),
-        RecordError::FeatureDrawAfterFirstFrame => {
-            return fail(codes::FEATURE_DRAW_AFTER_FIRST_FRAME, [0, 0]);
-        }
         RecordError::OutOfMemory { bytes } => {
             return core_failure(CoreError::OutOfMemory { bytes });
         }
@@ -610,7 +609,8 @@ pub fn last_error_detail(index: u32) -> u32 {
 /// every object, with no grid cells skipped first. With `depth_prepass`, each camera view draws its
 /// opaque objects' depth before it shades them. `prepass_color` is how such a prepass starts the
 /// stand-in color that it never draws, where a screen step splits it from the opaque pass
-/// (`constants::prepass_color`), which a benchmark page measures on WebGL2. `skinning` is the code
+/// (`constants::prepass_color`), which a benchmark page measures on WebGL2. With `mirror_prepass`,
+/// the mirrors of planar reflections draw such a prepass too. `skinning` is the code
 /// of WebGPU's skinning mode
 /// (`constants::SKINNING`): the skinning pass with or without its savings, or the vertex shader of
 /// each pass; an unknown code takes the default. With `index_instances`, WebGPU's vertex shaders
@@ -753,6 +753,7 @@ pub fn init_engine(
     cell_culling: bool,
     depth_prepass: bool,
     prepass_color: u32,
+    mirror_prepass: bool,
     skinning: u32,
     index_instances: bool,
     large_world: bool,
@@ -830,6 +831,7 @@ pub fn init_engine(
                 max_texture_size: max_texture_size.max(CpuCulledConfig::default().max_texture_size),
                 cell_culling,
                 depth_prepass,
+                mirror_prepass,
                 prepass_color: PrepassColor::from_code(prepass_color),
                 cascade_depth,
                 ..CpuCulledConfig::default()
@@ -844,6 +846,7 @@ pub fn init_engine(
                 ),
                 cell_culling,
                 depth_prepass,
+                mirror_prepass,
                 skinning: SkinningMode::from_code(skinning).unwrap_or_default(),
                 index_instances,
                 gpu_occlusion: gpu_occlusion && !direct_draws,
@@ -879,6 +882,7 @@ pub fn init_engine(
         pick_recorded: false,
         pick_covered: false,
         pick_frame: NO_PICK_FRAME,
+        bounce_view: null3d_render::bounce::ViewMark::default(),
 
         post_values: Box::new(POST_DEFAULTS),
         environment_values: Box::new([0.0; constants::environment_value::COUNT as usize]),
@@ -1389,6 +1393,7 @@ pub fn cull_frame(frame: u32, width: u32, height: u32, scale: u32, built: u32, d
     };
     with_engine(|e| {
         let scale = RenderScale::from_thousandths(scale);
+        let built = (built, built);
         let (renderer, input) = e.frame(frame, (width, height), scale, jobs, built, draws != 0);
         match renderer.cull(&input) {
             Ok(()) => 0,
@@ -1404,7 +1409,9 @@ pub fn cull_frame(frame: u32, width: u32, height: u32, scale: u32, built: u32, d
 // count as done, such as the physical sky's tables, waits for the next frame that draws.
 /// Records the frame's upload list and its draw list for a canvas of this size in device pixels.
 /// The scene draws at a render scale of `scale` thousandths of the canvas's width and height, from
-/// 1 to 1000. `draws` is 1 for a frame that draws and 0 for a frame that loads only.
+/// 1 to 1000. `joins_built` is `built` for the joined effects' pipelines (see
+/// [`FrameInput::joins_built`]). `draws` is 1 for a frame that draws and 0 for a frame that loads
+/// only.
 #[wasm_bindgen(js_name = recordFrame)]
 pub fn record_frame(
     frame: u32,
@@ -1412,13 +1419,14 @@ pub fn record_frame(
     height: u32,
     scale: u32,
     built: u32,
+    joins_built: u32,
     draws: u32,
 ) -> u32 {
     let spent = heap_reserve_spent();
     let failed = if spent {
         reserve_spent_failure()
     } else {
-        record_whole_frame(frame, width, height, scale, built, draws)
+        record_whole_frame(frame, width, height, scale, built, joins_built, draws)
     };
     if failed != 0 {
         // Every failure ends here, so no frame publishes the list that its parity held before, and
@@ -1452,6 +1460,7 @@ fn record_whole_frame(
     height: u32,
     scale: u32,
     built: u32,
+    joins_built: u32,
     draws: u32,
 ) -> u32 {
     let Some(jobs) = JOBS.get() else {
@@ -1462,6 +1471,7 @@ fn record_whole_frame(
         // to the next sync, which reports it.
         let _ = e.queries.note_new_meshes(e.renderer.settings(), jobs);
         let scale = RenderScale::from_thousandths(scale);
+        let built = (built, joins_built);
         let (renderer, input) = e.frame(frame, (width, height), scale, jobs, built, draws != 0);
         let picked = renderer.settings().picking();
         let recorded = renderer.record(&input);
@@ -3262,8 +3272,9 @@ pub fn mesh_format(mesh: u32) -> u32 {
 /// colors, for the engine's own tests. A shading from `shading::CUSTOM_FIRST` up is a custom
 /// material's: its template in the low 16 bits, the vertex attributes that its shader reads from
 /// `shading::CUSTOM_ATTRIBUTE_SHIFT`, `shading::CUSTOM_BASE_COLOR`, the number of textures
-/// that its WGSL declares from `shading::CUSTOM_TEXTURE_SHIFT`, and
-/// `shading::CUSTOM_TRANSMISSION` when its WGSL has the builds that let light through. Its features
+/// that its WGSL declares from `shading::CUSTOM_TEXTURE_SHIFT`,
+/// `shading::CUSTOM_TRANSMISSION` when its WGSL has the builds that let light through, and
+/// `shading::CUSTOM_SHAPES_DEPTH` when it discards pixels or writes its own depth. Its features
 /// (`constants::material_feature`) and its depth bias are fixed from now on. The bias takes
 /// three.js's `polygonOffsetUnits` as `bias_constant` and its `polygonOffsetFactor` as
 /// `bias_slope`, whose positive values push the surface away. A custom material whose vertex offset
@@ -3295,13 +3306,15 @@ pub fn create_material(
         shading::PARTICLE => Shading::Particle,
         custom if custom >= shading::CUSTOM_FIRST => Shading::Custom(CustomShading {
             template: custom & 0xffff,
-            attributes: (custom >> shading::CUSTOM_ATTRIBUTE_SHIFT) & 0xff,
+            attributes: (custom >> shading::CUSTOM_ATTRIBUTE_SHIFT)
+                & shading::CUSTOM_ATTRIBUTE_MASK,
             base_color: custom & shading::CUSTOM_BASE_COLOR != 0,
             textures: (custom >> shading::CUSTOM_TEXTURE_SHIFT) & 7,
             transmission: custom & shading::CUSTOM_TRANSMISSION != 0,
             row_values: custom & shading::CUSTOM_ROW_VALUES != 0,
             caster: custom & shading::CUSTOM_CASTER != 0,
             object_ids: custom & shading::CUSTOM_OBJECT_IDS != 0,
+            shapes_depth: custom & shading::CUSTOM_SHAPES_DEPTH != 0,
         }),
         _ => Shading::Lit,
     };
@@ -3908,14 +3921,15 @@ pub fn set_texture_full_chains(held: bool) -> u32 {
     })
 }
 
-// Notes that the page can load a texture's texels again, at any mip level, as it can a file's.
-// Only such a texture drops levels under the memory budget. New texels from the page undo it.
+// Notes that the page can load a texture's texels again, as it can a file's: at any mip level, or
+// every level at once where `whole` is true. Only a texture whose levels load apart drops levels
+// under the memory budget. New texels from the page undo it.
 /// Notes that the page can load a texture's texels again.
 #[wasm_bindgen(js_name = setTextureReloadable)]
-pub fn set_texture_reloadable(texture: u32) -> u32 {
+pub fn set_texture_reloadable(texture: u32, whole: bool) -> u32 {
     with_engine(|e| {
         let textures = e.renderer.settings_mut().textures_mut();
-        match textures.set_reloadable(Handle::from_raw(texture)) {
+        match textures.set_reloadable(Handle::from_raw(texture), whole) {
             Ok(()) => 0,
             Err(error) => texture_failure(error),
         }
@@ -3934,9 +3948,9 @@ pub fn take_texture_reload() -> u32 {
     })
 }
 
-// Stops a texture's load again for good, after the page could not load its texels: it keeps the
-// levels it holds and drops no more.
-/// Stops a texture's load again for good.
+// Stops a texture's load again, after the page could not load its texels: it keeps the levels it
+// holds and drops no more, until the next loss of the GPU asks once more.
+/// Stops a texture's load again until the next loss of the GPU.
 #[wasm_bindgen(js_name = failTextureReload)]
 pub fn fail_texture_reload(texture: u32) {
     with_engine(|e| {
@@ -3996,6 +4010,10 @@ pub fn texture_stat(field: u32, texture: u32) -> f64 {
                 .map_or(0.0, |r| f64::from(r.1.raw())),
             texture_stat::UPLOADING => match textures.pending(handle) {
                 Ok(pending) => f64::from(u32::from(pending)),
+                Err(error) => return texture_failure(error),
+            },
+            texture_stat::EMPTY => match textures.empty(handle) {
+                Ok(empty) => f64::from(u32::from(empty)),
                 Err(error) => return texture_failure(error),
             },
             _ => f64::from(textures.max_size()),
@@ -6089,6 +6107,85 @@ pub fn hold_occlusion_check(held: bool) -> u32 {
     })
 }
 
+/// Notes that the page draws fixed frames, as hold mode and a replay do: their first
+/// frame creates every pipeline that a later frame draws with, where a live start builds some
+/// behind its first frame.
+#[wasm_bindgen(js_name = setFixedFrames)]
+pub fn set_fixed_frames(fixed: bool) -> u32 {
+    with_engine(|e| {
+        e.renderer.set_fixed_frames(fixed);
+        0
+    })
+}
+
+/// Readies the bounce light's measure while control slot `slot` is not 0, and has it count in run
+/// `run`, from 1, each count raising the slot once it is in engine memory. A run of 0 counts
+/// nothing, and a slot of 0 forgets the measure.
+#[wasm_bindgen(js_name = measureBounce)]
+pub fn measure_bounce(run: u32, slot: u32) -> u32 {
+    with_engine(|e| {
+        e.renderer.settings_mut().measure_bounce(run, slot);
+        0
+    })
+}
+
+/// Takes the count of the bounce light's measure that came back, once the page saw its slot rise:
+/// the texels that the light changes plus 1, or 0 when no count of the current run came back. The
+/// texels that the count read go in the call values' first word.
+#[wasm_bindgen(js_name = takeBounceMeasure)]
+pub fn take_bounce_measure() -> u32 {
+    with_engine(|e| match e.renderer.take_bounce_measure() {
+        Some((counted, texels)) => {
+            e.call_values[0] = f64::from(texels);
+            counted.saturating_add(1)
+        }
+        None => 0,
+    })
+}
+
+/// 1 while a count of the bounce light's measure is on its way back: a recorded frame counted, and
+/// the page has not taken the count yet; else 0.
+#[wasm_bindgen(js_name = bounceMeasurePending)]
+pub fn bounce_measure_pending() -> u32 {
+    with_engine(|e| u32::from(e.renderer.bounce_measure_pending()))
+}
+
+/// 1 when the camera's drawn objects changed as a whole since the bounce light's verdict marked
+/// them, which then moves the mark; else 0. A `mark` of 1 moves the mark to the view as it stands
+/// either way, as the verdict does once it measured the view. 0 before the first recorded frame.
+#[wasm_bindgen(js_name = bounceViewChanged)]
+pub fn bounce_view_changed(mark: u32) -> u32 {
+    with_engine(|e| {
+        let settings = e.renderer.settings();
+        let Some((canvas, scale)) = settings.last_frame_size() else {
+            return 0;
+        };
+        let parity = e.scene.parity();
+        let Some(view) = settings.view_frame(ViewId::CAMERA, &e.scene, parity, canvas, scale)
+        else {
+            return 0;
+        };
+        u32::from(
+            e.bounce_view
+                .check(&e.scene, &e.batches, parity, &view, mark != 0),
+        )
+    })
+}
+
+/// A key of where the lights that give light stand and which way they point, in coarse steps,
+/// from the frame that last ran, for the bounce light's verdict ([`LightTable::place_key`]).
+#[wasm_bindgen(js_name = bounceLightPlaces)]
+pub fn bounce_light_places() -> u32 {
+    with_engine(|e| e.lights.place_key(&e.scene, e.scene.parity()))
+}
+
+/// 1 while a pipeline that a live start builds behind its first frame is not yet built or not yet
+/// asked for, so frames still draw without it; 0 once every such pipeline is built.
+#[wasm_bindgen(js_name = latePipelinesPending)]
+pub fn late_pipelines_pending() -> u32 {
+    with_engine(|e| u32::from(e.renderer.late_pipelines_pending()))
+}
+
 /// Sets the pixels that software occlusion culling's buffer holds about from the next frame on,
 /// or 0 for the core's default, where the frame builder culls on the CPU.
 #[wasm_bindgen(js_name = setOcclusionBuffer)]
@@ -6101,8 +6198,9 @@ pub fn set_occlusion_buffer(pixels: u32) -> u32 {
 
 // Draws the source `kind` (`background_kind`) behind every object in the camera's view, with the
 // background's values, or only the background color for `NONE`. A texture, an environment or a
-// cube map is cube texture or texture `texture`; the analytic and the physical sky take none. The TypeScript API checks the
-// values. Fails for a texture that is not live.
+// cube map is cube texture or texture `texture`, the physical sky's is its star map, a 3D texture,
+// or 0 for none, and the analytic sky takes none. The TypeScript API checks the values. Fails for a
+// texture that is not live, or a star map that is not a 3D texture.
 /// Draws a background source behind every object, or none.
 #[wasm_bindgen(js_name = setBackgroundSource)]
 pub fn set_background_source(kind: u32, texture: u32) -> u32 {
@@ -6115,12 +6213,17 @@ pub fn set_background_source(kind: u32, texture: u32) -> u32 {
         let atmosphere = atmosphere_of(&values[..]);
         let (intensity, blur, rotation) =
             (value(at::INTENSITY), value(at::BLUR), three(at::ROTATION));
+        let turn = std::array::from_fn(|k| value(at::STAR_TURN + k as u32));
         let settings = e.renderer.settings_mut();
         let texture = match texture_or_none(settings, texture) {
             Ok(texture) => texture,
             Err(failure) => return failure,
         };
         use constants::background_kind as kind_of;
+        let mapped = kind == kind_of::ATMOSPHERE && !texture.is_none();
+        if mapped && !settings.textures().is_volume(texture) {
+            return render_failure(render_detail::NOT_A_VOLUME, 0);
+        }
         let source = match kind {
             kind_of::TEXTURE => Some(BackgroundSource::Texture(texture)),
             kind_of::ENVIRONMENT => Some(BackgroundSource::Environment(texture)),
@@ -6142,6 +6245,7 @@ pub fn set_background_source(kind: u32, texture: u32) -> u32 {
             rotation,
             sun_visibility: 1.0,
         }));
+        settings.set_star_map(mapped.then_some(StarMap { texture, turn }));
         0
     })
 }
@@ -6295,6 +6399,20 @@ pub fn set_cloud_steps(steps: u32) -> u32 {
 pub fn set_keep_sky_tiers(keep: bool) -> u32 {
     with_engine(|e| {
         e.renderer.settings_mut().set_keep_sky_tiers(keep);
+        0
+    })
+}
+
+/// Says whether the next frame builds the pipelines of another quality preset ahead (`ahead`), and
+/// whether such builds stall the frames (`stalled`), so that the thread that draws holds them. Read
+/// the stall after the newest built frame, which `recordFrame` takes: a frame then never counts a
+/// held pipeline as built. Both stay until the next call.
+#[wasm_bindgen(js_name = setBuildsAhead)]
+pub fn set_builds_ahead(ahead: bool, stalled: bool) -> u32 {
+    with_engine(|e| {
+        e.renderer
+            .settings_mut()
+            .set_builds_ahead(BuildsAhead { ahead, stalled });
         0
     })
 }

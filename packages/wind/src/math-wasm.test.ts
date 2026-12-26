@@ -89,7 +89,8 @@ describe.skipIf(!built)('the synchronous wind WebAssembly', () => {
 			const t = i * 0.37;
 			const got: [number, number, number] = [0, 0, 0];
 			const want: [number, number, number] = [0, 0, 0];
-			math.sample(x, y, z, t, got);
+			math.input.set([x, y, z, t]);
+			math.sample(got);
 			analyticVelocity(state, ring.slots, x, y, z, t, want);
 			for (let c = 0; c < 3; c++) {
 				worst = Math.max(worst, Math.abs((got[c] as number) - (want[c] as number)));
@@ -128,7 +129,7 @@ describe.skipIf(!built)('the synchronous wind WebAssembly', () => {
 			{ now: 1.1, solved: 1.0, step: 0.066, pressure: 8, drawn: 1, held: 0 },
 		];
 		for (const row of steps) {
-			const got = math.update(
+			math.input.set([
 				row.step,
 				row.pressure,
 				-2.5,
@@ -137,9 +138,8 @@ describe.skipIf(!built)('the synchronous wind WebAssembly', () => {
 				state.pushRadius,
 				row.now,
 				row.solved,
-				row.drawn,
-				row.held,
-			);
+			]);
+			const got = math.update(row.drawn, row.held);
 			const wantValues = new Array<number>(32).fill(0);
 			wantValues[0] = row.step;
 			wantValues[1] = state.speed;
@@ -181,7 +181,7 @@ describe.skipIf(!built)('the synchronous wind WebAssembly', () => {
 				}
 			}
 			expect(got).toBe(wantSteps);
-			expect(math.solved()).toBe(nextSolved);
+			expect(math.solved[0]).toBe(nextSolved);
 		}
 	});
 });
@@ -244,9 +244,9 @@ describe.skipIf(!built)('the add-on through the loaded wind module', () => {
 			wind.update();
 			expect(steps.at(-1)).toBe(18);
 			expect(wind.field.origin).toEqual([1.5 - 64, -3.5 - 64]);
-			const solved = math.solved();
+			const solved = math.solved[0];
 			wind.sample(2, 1, -3, out);
-			expect(math.solved()).toBe(solved);
+			expect(math.solved[0]).toBe(solved);
 			wind.destroy();
 		} finally {
 			useWindMath(undefined);

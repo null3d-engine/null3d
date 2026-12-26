@@ -3,16 +3,22 @@
 // function on the page's global object that the test calls. The camera sits low over the river's
 // mouth, where the junction mixes the two bodies' waves and the view from under the water adds its
 // effect. A wind with a long gust and a sent one lifts the surface, so the loop reaches the whole
-// per-frame path. Each iteration sets the wind, as a page with a changing wind does, and calls the two
-// updates that a frame calls, as the add-on's own page does.
+// per-frame path. A second river, which runs at one speed, lies apart, and the test can move the
+// camera to it. Each iteration sets the wind, as a page with a changing wind does, and calls the two
+// updates that a frame calls, as the add-on's own page does. The sketch waits for the add-on's
+// WebAssembly module, and the page can ask which of the module's functions one iteration calls.
 import { defineSketch } from '@null3d/engine';
 import { createUnderwater, createWater } from '@null3d/water';
 import { createWind } from '@null3d/wind';
+import { useWaterMath, waterMath, waterMathReady } from '../../../packages/water/src/math-wasm';
+import { moduleCalls } from '../lib/module-calls';
 
-/** The page's global object, which holds the loop and the time that the test sets. */
+/** The page's global object, which holds the loop, and the time and the camera's place to set. */
 const scope = globalThis as {
 	__null3dWaterFrameLoop?: (iterations: number) => void;
+	__null3dWaterModuleCalls?: () => Record<string, number>;
 	__null3dWaterSetTime?: (now: number) => void;
+	__null3dWaterSetCamera?: (x: number, y: number, z: number) => void;
 };
 
 /** The lake's middle and its two radii, in meters. */
@@ -22,7 +28,7 @@ const LAKE = { x: 18, z: 0, rx: 16, rz: 12 } as const;
 const middleZ = (x: number) => 1.4 * Math.sin(x * 0.12 + 0.3);
 const halfWidth = (x: number) => 2.6 + 0.4 * Math.sin(x * 0.2);
 
-/** The river's shape and the lake's, from their descriptions. */
+/** The shapes of the river, the lake and the river apart, from their descriptions. */
 function shapes() {
 	const middle: [number, number][] = [];
 	for (let x = -60; x <= 6; x += 2) middle.push([x, middleZ(x)]);
@@ -45,10 +51,21 @@ function shapes() {
 			},
 		},
 		{ kind: 'lake' as const, shore, depth: 1.3, shoreWidth: 3 },
+		{
+			kind: 'river' as const,
+			middle: [
+				[-40, 30],
+				[-20, 31.5],
+			] as [number, number][],
+			halfWidth: 3,
+			depth: 1.3,
+			speed: 0.7,
+		},
 	];
 }
 
-export default defineSketch((ctx) => {
+export default defineSketch(async (ctx) => {
+	await waterMathReady();
 	const { scene, geometry, materials, time } = ctx;
 	scene.setBackground('#0b0e14');
 	scene.createDirectionalLight({ direction: [-0.4, -1, -0.3] });
@@ -84,6 +101,7 @@ export default defineSketch((ctx) => {
 	scope.__null3dWaterSetTime = (now) => {
 		(time as { now: number }).now = now;
 	};
+	scope.__null3dWaterSetCamera = (x, y, z) => camera.setPosition(x, y, z);
 	// The list keeps its winds as objects, because of its text, so that the loop itself makes none.
 	const winds: unknown[] = ['', 4.31, 5.77, 2.93, 6.17];
 	scope.__null3dWaterFrameLoop = (iterations) => {
@@ -93,6 +111,8 @@ export default defineSketch((ctx) => {
 			underwater.update(air, caustics);
 		}
 	};
+	scope.__null3dWaterModuleCalls = () =>
+		moduleCalls(waterMath(), useWaterMath, () => scope.__null3dWaterFrameLoop?.(1));
 	return {
 		onUpdate() {
 			wind.update();

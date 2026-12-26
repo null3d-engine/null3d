@@ -83,6 +83,7 @@ const material = (variants: Record<string, ShaderVariant>): CompiledMaterial => 
 	objectIds: false,
 	sceneDepth: false,
 	alpha: false,
+	shapesDepth: false,
 });
 
 /** A custom effect with `variants`. */

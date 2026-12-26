@@ -340,16 +340,7 @@ function waveHeightAt(
 ): void {
 	const math = waterMath();
 	if (math) {
-		out[0] = math.waveHeight(
-			place[0] as number,
-			place[1] as number,
-			place[2] as number,
-			settings[0] as number,
-			settings[1] as number,
-			settings[2] as number,
-			current[0] as number,
-			current[1] as number,
-		);
+		math.waveHeight(place, settings, current, out);
 		return;
 	}
 	const x = place[0] as number;
@@ -478,20 +469,24 @@ function surfaceBoxes(surfaces: readonly MeshArrays[], room: number): Float64Arr
 
 /** A texture of one black texel, which a water without a foam map samples. */
 function noFoam({ textures }: SketchContext): Texture {
+	const data = new Uint8Array(4);
 	return textures.fromData({
 		width: 1,
 		height: 1,
-		data: new Uint8Array(4),
+		data,
+		remake: () => data,
 		colorSpace: 'linear',
 	});
 }
 
 /** The junction map's texture, or one texel that names no junction where no two bodies meet. */
 function junctionTexture({ textures }: SketchContext, map: Junctions | undefined): Texture {
+	const data = map?.data ?? new Uint8Array([0, 255, 0, 255]);
 	return textures.fromData({
 		width: map?.width ?? 1,
 		height: map?.height ?? 1,
-		data: map?.data ?? new Uint8Array([0, 255, 0, 255]),
+		data,
+		remake: () => data,
 		colorSpace: 'linear',
 	});
 }
@@ -551,7 +546,13 @@ function writeReading(air: WaterWind['air'], out: Float32Array): boolean {
 
 /** The texture that holds the field's settings, from the numbers that `held` holds. */
 function readingTexture(textures: Textures, held: Float32Array): Texture {
-	return textures.fromData({ width: READING_TEXELS, height: 1, format: 'rgba16float', data: held });
+	return textures.fromData({
+		width: READING_TEXELS,
+		height: 1,
+		format: 'rgba16float',
+		data: held,
+		remake: () => held,
+	});
 }
 
 /** A still field's textures, for water that names no wind field. */
@@ -560,19 +561,22 @@ const STILL = new WeakMap<Textures, { wind: Texture; airSettings: Texture }>();
 function stillWind(textures: Textures): { wind: Texture; airSettings: Texture } {
 	const held = STILL.get(textures);
 	if (held) return held;
+	const still = new Float32Array(READING_TEXELS * 4);
 	const made = {
 		wind: textures.fromData({
 			width: 1,
 			height: 1,
 			depth: 1,
 			format: 'rgba16float',
-			data: new Float32Array(4),
+			data: still.subarray(0, 4),
+			remake: () => still.subarray(0, 4),
 		}),
 		airSettings: textures.fromData({
 			width: READING_TEXELS,
 			height: 1,
 			format: 'rgba16float',
-			data: new Float32Array(READING_TEXELS * 4),
+			data: still,
+			remake: () => still,
 		}),
 	};
 	STILL.set(textures, made);

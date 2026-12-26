@@ -7,6 +7,9 @@ import { expect, type Page, test } from '@playwright/test';
 import { watchGpuFaults } from '../lib/gpu-faults.ts';
 import { pageResult } from '../lib/page-result.ts';
 
+// Each test opens its own page, so the file runs in parallel and its tests can spread over shards.
+test.describe.configure({ mode: 'parallel' });
+
 /** True on CI's software renderer, which draws these pages several times slower than a GPU. */
 const softwareGpu = () => test.info().project.name.startsWith('chromium-swiftshader');
 
@@ -192,34 +195,6 @@ for (const { tier, query } of TIERS) {
 		expect(result.values[0]).toBe(1);
 	});
 
-	test(`a 40-step history pass measures on ${tier}`, async ({ page }) => {
-		const result = await stateCase(page, query, 'cost', 150_000);
-		const on = result.on as CostFigures;
-		const off = result.off as CostFigures;
-		expect(on.frames).toBeGreaterThan(0);
-		expect(off.frames).toBeGreaterThan(0);
-		expect(on.interval).toBeGreaterThan(0);
-		// The frame stays within the weakest tier's 33.3 ms floor with the pass on. The software
-		// renderer draws these pages several times slower, so its interval measures the runner and
-		// the budget is checked on a GPU of its own.
-		if (!softwareGpu()) {
-			expect(on.interval).toBeLessThanOrEqual(33.4);
-			if (on.gpu !== null) expect(on.gpu).toBeLessThanOrEqual(33.4);
-		}
-		// The compute paths hold four rgba16float copies of one state's texels; WebGL2 holds three
-		// in the scene color's format.
-		const copies = tier === 'webgl2' ? 3 : 4;
-		const texel = tier === 'webgl2' && on.format !== 'rgba16float' ? 4 : 8;
-		expect(result.passBytes).toBe(256 * 256 * copies * texel);
-		const side = (figures: CostFigures) =>
-			`${figures.interval.toFixed(2)} ms frame, ${figures.cpu.toFixed(2)} ms CPU, ` +
-			`${figures.gpu === null ? 'no GPU timer' : `${figures.gpu.toFixed(2)} ms GPU`}, ` +
-			`${figures.frames} frames`;
-		console.log(
-			`cost ${tier} (${on.format}, ${result.passBytes} bytes): on ${side(on)}; off ${side(off)}`,
-		);
-	});
-
 	test(`a stopped pass keeps its image and its alpha on ${tier}`, async ({ page }) => {
 		const result = await stateCase(page, query, 'kept');
 		// The left half shows the pass's white image, and the right half its zero coverage as light:
@@ -248,6 +223,41 @@ for (const { tier, query } of TIERS) {
 		expect(result.same).toBe(true);
 	});
 }
+
+// The frame-cost tests time their frames, so they run one after another in one worker, and no
+// other test of the group draws while one measures. The file's other tests stay parallel.
+test.describe('frame cost', () => {
+	test.describe.configure({ mode: 'serial' });
+	for (const { tier, query } of TIERS) {
+		test(`a 40-step history pass measures on ${tier}`, async ({ page }) => {
+			const result = await stateCase(page, query, 'cost', 150_000);
+			const on = result.on as CostFigures;
+			const off = result.off as CostFigures;
+			expect(on.frames).toBeGreaterThan(0);
+			expect(off.frames).toBeGreaterThan(0);
+			expect(on.interval).toBeGreaterThan(0);
+			// The frame stays within the weakest tier's 33.3 ms floor with the pass on. The software
+			// renderer draws these pages several times slower, so its interval measures the runner and
+			// the budget is checked on a GPU of its own.
+			if (!softwareGpu()) {
+				expect(on.interval).toBeLessThanOrEqual(33.4);
+				if (on.gpu !== null) expect(on.gpu).toBeLessThanOrEqual(33.4);
+			}
+			// The compute paths hold four rgba16float copies of one state's texels; WebGL2 holds three
+			// in the scene color's format.
+			const copies = tier === 'webgl2' ? 3 : 4;
+			const texel = tier === 'webgl2' && on.format !== 'rgba16float' ? 4 : 8;
+			expect(result.passBytes).toBe(256 * 256 * copies * texel);
+			const side = (figures: CostFigures) =>
+				`${figures.interval.toFixed(2)} ms frame, ${figures.cpu.toFixed(2)} ms CPU, ` +
+				`${figures.gpu === null ? 'no GPU timer' : `${figures.gpu.toFixed(2)} ms GPU`}, ` +
+				`${figures.frames} frames`;
+			console.log(
+				`cost ${tier} (${on.format}, ${result.passBytes} bytes): on ${side(on)}; off ${side(off)}`,
+			);
+		});
+	}
+});
 
 // The layers of a pass and the cascades of the sun's shadow map take ids of the same table. A pass
 // takes at most 128 layers on the compute paths; WebGL2 draws at most 32.

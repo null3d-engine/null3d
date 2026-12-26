@@ -93,7 +93,7 @@ export interface TerrainMaps {
 }
 
 export interface TerrainMapsOptions {
-	layers?: readonly (TerrainLayerMaps | TerrainLayerName)[];
+	layers?: readonly ((() => TerrainLayerMaps) | TerrainLayerMaps | TerrainLayerName)[];
 	seed?: number;
 	size?: number;
 }

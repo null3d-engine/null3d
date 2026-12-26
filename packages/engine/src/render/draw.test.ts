@@ -14,15 +14,13 @@ function drawing(replayed: number) {
 	const { slots } = controlViews(control);
 	Atomics.store(slots, Slot.FramesTaken, 3);
 	const inputs: number[] = [];
-	const fake = {
-		nextFrame: async () => {},
-		renderer: {
-			capture: async (input: FrameInput) => {
-				inputs.push(input.frame);
-				return { width: 1, height: 1, pixels: new Uint8Array(4), frame: replayed };
-			},
+	const renderer = {
+		capture: async (input: FrameInput) => {
+			inputs.push(input.frame);
+			return { width: 1, height: 1, pixels: new Uint8Array(4), frame: replayed };
 		},
 	};
+	const fake = { capture: (take: (from: typeof renderer) => unknown) => take(renderer) };
 	return { drawing: fake as unknown as Parameters<typeof captureFrame>[0], slots, inputs };
 }
 

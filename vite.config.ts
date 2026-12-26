@@ -95,7 +95,9 @@ function devConfig(https: boolean): UserConfig {
 				http2: servesHttp2(),
 				certDir: DEV_CERT_DIR,
 				urlSwitches: true,
-				shaders: { modules: ['examples/showcase/creek/ripple-light.wgsl'] },
+				shaders: {
+					modules: ['examples/lib/map-frame.wgsl', 'examples/showcase/creek/ripple-light.wgsl'],
+				},
 			}),
 			reportCollector(),
 			loadServer(),

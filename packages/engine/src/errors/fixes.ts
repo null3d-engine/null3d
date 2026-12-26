@@ -39,7 +39,7 @@ export const ERROR_FIXES = {
 	E1207:
 		'Pass a whole number whose bits name the layers: 1 << n is layer n. The operator | joins layers, so (1 << 0) | (1 << 3) is layers 0 and 3. Layers run from 0 to 31.',
 	E1208:
-		"Give options from the texture's docs page, such as wrap: 'repeat', filter: 'nearest' or anisotropy: 8. Give fromData four numbers per texel: a Uint8Array for rgba8unorm, and a Uint16Array of half floats or a Float32Array for rgba16float. Give environmentFromData whole numbers for its width and height, and a Float32Array of three or four numbers per pixel. Resize images larger than textures.maxSize, and decode a closed image again. Encode a KTX2 file flipped instead of passing flipY: true, and load it again instead of updating its texture. For loadGltf, give decodedMemoryMiB a whole number of MiB from 64 to 16,384, and anisotropy a whole number from 1 to 16.",
+		"Give options from the texture's docs page, such as wrap: 'repeat', filter: 'nearest' or anisotropy: 8. Give fromData four numbers per texel: a Uint8Array for rgba8unorm, and a Uint16Array of half floats or a Float32Array for rgba16float. Return data of the same size and type from its remake function. Give environmentFromData whole numbers for its width and height, and a Float32Array of three or four numbers per pixel. Resize images larger than textures.maxSize, and decode a closed image again. Encode a KTX2 file flipped instead of passing flipY: true, and load it again instead of updating its texture. For loadGltf, give decodedMemoryMiB a whole number of MiB from 64 to 16,384, and anisotropy a whole number from 1 to 16.",
 	E1209:
 		"Give the material fewer textures. WebGL2 gives each shader stage at least 16 texture units, as many as the device reports, and the engine's lit shader reads most of them, so a custom material's own textures must fit in what is left. Use the standard material's own maps where they draw the effect.",
 	E1213:
@@ -178,8 +178,6 @@ export const ERROR_FIXES = {
 		'Break the loop: a pass cannot read its own texture. To show a mirror in a mirror, add a pass for the inner mirror first, and let the outer pass read its texture.',
 	E1505:
 		"Draw into targets of one size and one sample count in each pass, and into at most four color targets. If the message names only the engine's own passes, report it with the message, the browser and the quality preset.",
-	E1506:
-		"Create the draw in the sketch's setup, and await addComputeInstances() there, before the first frame. A device that draws directly fixes that choice at its first frame, and cannot take a draw whose count the GPU writes after it. Destroy the draw to let the frames draw again.",
 } satisfies Record<string, string>;
 
 /**

@@ -131,6 +131,9 @@ pub struct CustomShading {
     /// True when its WGSL reads an instance's index or an object's id, which its vertex shader
     /// finds in the table of object ranges.
     pub object_ids: bool,
+    /// True when its fragment shader can leave a sample that its triangle covers, or write a depth
+    /// of its own, so a pass of its vertex shader alone draws another depth than its surface has.
+    pub shapes_depth: bool,
 }
 
 impl CustomShading {
@@ -146,6 +149,7 @@ impl CustomShading {
             row_values: true,
             caster: false,
             object_ids: false,
+            shapes_depth: false,
         })
     }
 }
@@ -257,6 +261,12 @@ impl Shading {
     /// reads an instance's index or an object's id.
     pub const fn reads_object_ids(self) -> bool {
         matches!(self, Shading::Custom(custom) if custom.object_ids)
+    }
+
+    /// True when its fragment shader decides which samples it covers or how deep they lie, as a
+    /// custom material's does whose WGSL discards pixels or writes its own depth.
+    pub const fn shapes_depth(self) -> bool {
+        matches!(self, Shading::Custom(custom) if custom.shapes_depth)
     }
 
     /// True when its shader reads the displacement map's values from the material's custom values:
@@ -1625,6 +1635,22 @@ impl MaterialTable {
         self.unmapped > 0
     }
 
+    /// True when the material, by id, is a custom material whose WGSL names its mask, which a build
+    /// of its shader then tests in the camera's depth prepass. A shadow catcher shades without that
+    /// test, so it never counts.
+    pub fn names_its_mask(&self, id: u32) -> bool {
+        self.features(id) & (feature::CASTER_COVERAGE | feature::SHADOW_CATCHER)
+            == feature::CASTER_COVERAGE
+    }
+
+    /// True when the material, by id, names its mask, as [`Self::names_its_mask`] says, and reads
+    /// no copy of the camera's opaque depth.
+    pub fn names_its_mask_without_scene_depth(&self, id: u32) -> bool {
+        self.features(id)
+            & (feature::CASTER_COVERAGE | feature::SHADOW_CATCHER | feature::SCENE_DEPTH)
+            == feature::CASTER_COVERAGE
+    }
+
     /// True when the material, by id, reads the copy of the camera's opaque depth.
     pub fn reads_scene_depth(&self, id: u32) -> bool {
         self.is_live(id) && self.features(id) & feature::SCENE_DEPTH != 0
@@ -2132,6 +2158,13 @@ impl MaterialTable {
             .is_ok_and(Shading::is_full_shader)
     }
 
+    /// True when `material`, a mesh's material id plus one, or 0 for none, draws with a shader
+    /// whose fragment stage decides its depth or the samples it covers ([`Shading::shapes_depth`]).
+    pub(crate) fn shapes_depth(&self, material: u32) -> bool {
+        self.shading(material.wrapping_sub(1))
+            .is_ok_and(Shading::shapes_depth)
+    }
+
     /// The ids that materials have taken, destroyed ones included.
     pub fn len(&self) -> u32 {
         self.shading.len() as u32
@@ -2398,6 +2431,27 @@ mod tests {
             &[0.25, 0.12, 1.0, 0.0],
             "the displacement map's values leave the dashes alone"
         );
+    }
+
+    #[test]
+    fn a_surface_only_casts_when_it_writes_nothing_and_casts_from_both_faces() {
+        const NEEDED: [u32; 3] = [
+            feature::NO_COLOR_WRITE,
+            feature::NO_DEPTH_WRITE,
+            feature::CASTS_BOTH_FACES,
+        ];
+        let every = NEEDED.iter().fold(0, |bits, bit| bits | bit);
+        let only_casts = |features: u32| {
+            let mut table = MaterialTable::with_capacity(1);
+            let material = table.create(Shading::Unlit, features, [1.0; 4]).unwrap();
+            table.only_casts(material)
+        };
+        assert!(only_casts(every));
+        assert!(only_casts(every | feature::ALPHA_MASK));
+        // A surface that still writes depth hides what lies behind it, so a camera must draw it.
+        for bit in NEEDED {
+            assert!(!only_casts(every & !bit), "without {bit:#x}");
+        }
     }
 
     #[test]

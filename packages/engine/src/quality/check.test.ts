@@ -5,11 +5,14 @@ import {
 	CHECK_MAX_FPS,
 	CLIMB_COST_RATIO,
 	checkTargetFps,
+	FIXED_GPU_SHARE,
+	firstScale,
 	frameCostMs,
 	frameRate,
 	holdsTarget,
 	improved,
 	maxTargetFps,
+	type PresetCheck,
 	type PresetCheckRound,
 	raiseTarget,
 	roomAbove,
@@ -97,6 +100,53 @@ describe('the preset check', () => {
 		expect(improved(before, round(25 * (1 + CHECK_GAIN_SHARE)))).toBe(true);
 		expect(improved(before, round(25 * (1 + CHECK_GAIN_SHARE) - 0.1))).toBe(false);
 		expect(improved(before, round(24))).toBe(false);
+	});
+});
+
+describe('the first render scale', () => {
+	/** A calibration that ended at Low, with these times of one round there. */
+	const checked = (times: Partial<PresetCheckRound>): PresetCheck => ({
+		from: 'low',
+		targetFps: 30,
+		rounds: [{ preset: 'low', presentedFps: 15, completedFps: 14.9, ...times }],
+		reused: false,
+		endedAt: 'low',
+	});
+
+	it("is the scale at which the GPU's work fits a frame", () => {
+		const scale = firstScale(checked({ gpuMs: 45, cpuMs: 20 }), 'low', 30);
+		expect(45 * (FIXED_GPU_SHARE + (1 - FIXED_GPU_SHARE) * scale * scale)).toBeCloseTo(1000 / 30);
+		// A Pixel 9 on a heavy scene: its scale lies under Low's floor.
+		const pixel = firstScale(checked({ gpuMs: 66.8, cpuMs: 27.3 }), 'low', 30);
+		expect(pixel).toBeGreaterThan(0.3);
+		expect(pixel).toBeLessThan(0.5);
+		// The work that no scale lightens takes the whole frame.
+		expect(firstScale(checked({ gpuMs: 200, cpuMs: 20 }), 'low', 30)).toBe(0);
+	});
+
+	it('is the whole scale where fewer pixels are not known to help', () => {
+		expect(firstScale(checked({ gpuMs: 33, cpuMs: 60 }), 'low', 30)).toBe(1);
+		expect(firstScale(checked({ gpuMs: 50, cpuMs: 60 }), 'low', 30)).toBe(1);
+		// A GPU that works on two frames at once can hold the target with longer times than its frame.
+		const held = { presentedFps: 30, completedFps: 29.5, gpuMs: 45, cpuMs: 10 };
+		expect(firstScale(checked(held), 'low', 30)).toBe(1);
+		// The delay counts the waits too, so it does not stand in for the timer.
+		expect(firstScale(checked({ gpuDelayMs: 101, cpuMs: 27 }), 'low', 30)).toBe(1);
+		expect(firstScale(checked({ gpuMs: 66.8 }), 'medium', 30)).toBe(1);
+	});
+
+	it("goes no lower than the processor's time lets the frames gain", () => {
+		const fits = (cpuMs: number) => firstScale(checked({ gpuMs: 66.8, cpuMs }), 'low', 30);
+		const scale = fits(50);
+		expect(66.8 * (FIXED_GPU_SHARE + (1 - FIXED_GPU_SHARE) * scale * scale)).toBeCloseTo(50);
+		expect(scale).toBeGreaterThan(fits(30));
+		expect(fits(30)).toBe(fits(0));
+	});
+
+	it("reads the preset's last round", () => {
+		const check = checked({ gpuMs: 66.8 });
+		check.rounds.push({ preset: 'low', presentedFps: 30, completedFps: 30, gpuMs: 25 });
+		expect(firstScale(check, 'low', 30)).toBe(1);
 	});
 });
 

@@ -7,9 +7,10 @@ import type { CustomShader } from '../../shared/images';
 import { LEFT_OUT_PARTS, type LeftOutPart } from '../../shared/left-out';
 import { locationOfAttribute } from '../vertex-format';
 import { engineTemplates } from '../webgl2/programs';
-import * as cut from './leave-out';
+import * as parts from './entry-part';
+import { entryPart } from './entry-part';
 import { leaveOut } from './leave-out';
-import { overridesRead, type ShaderStage } from './override-reads';
+import { overridesOf } from './override-reads';
 import { COMPUTE_MAPS_BIT, Pipelines } from './pipelines';
 
 const scope = globalThis as Record<string, unknown>;
@@ -90,8 +91,51 @@ function fakeDevice(): GPUDevice {
 	return {
 		createBindGroupLayout: (descriptor: GPUBindGroupLayoutDescriptor) => descriptor,
 		createPipelineLayout: (descriptor: GPUPipelineLayoutDescriptor) => descriptor,
-		createShaderModule: () => ({}),
+		createShaderModule: (descriptor: GPUShaderModuleDescriptor) => ({ code: descriptor.code }),
 	} as unknown as GPUDevice;
+}
+
+/** The engine's own compute templates. */
+const COMPUTE_TEMPLATES = [
+	G.TEMPLATE_CULL,
+	G.TEMPLATE_OCCLUSION_EARLY,
+	G.TEMPLATE_OCCLUSION_LATE,
+	G.TEMPLATE_DEPTH_PYRAMID,
+	G.TEMPLATE_SKIN,
+	G.TEMPLATE_EXPOSURE_HISTOGRAM,
+	G.TEMPLATE_EXPOSURE_ADAPT_HISTOGRAM,
+	G.TEMPLATE_LIGHT_COUNT,
+	G.TEMPLATE_LIGHT_PLACE,
+	G.TEMPLATE_LIGHT_WRITE,
+	G.TEMPLATE_FEATURE_ROWS,
+	G.TEMPLATE_CULL_ORDER,
+	G.TEMPLATE_CULL_ORDER_PREFIX,
+	G.TEMPLATE_CULL_ORDER_PLACE,
+];
+
+/** The invocations that one workgroup may hold in compatibility mode by default. */
+const COMPAT_WORKGROUP_INVOCATIONS = 128;
+
+/**
+ * The invocations of each workgroup that `code` declares: the product of its sizes, each a number
+ * or a constant that the module declares. A size it cannot read counts as NaN, which fails a check.
+ */
+function workgroupSizes(code: string): number[] {
+	const constants = new Map<string, number>();
+	for (const [, name = '', value = ''] of code.matchAll(
+		/\b(?:const|override)\s+(\w+)\s*(?::\s*\w+)?\s*=\s*(\d+)[ui]?\s*;/g,
+	))
+		constants.set(name, Number(value));
+	return [...code.matchAll(/@workgroup_size\(([^)]*)\)/g)].map(([, sizes = '']) =>
+		sizes
+			.split(',')
+			.map((size) => size.trim())
+			.filter((size) => size !== '')
+			.reduce((product, size) => {
+				const value = /^\d+[ui]?$/.test(size) ? Number.parseInt(size, 10) : constants.get(size);
+				return product * (value ?? Number.NaN);
+			}, 1),
+	);
 }
 
 /** The resources of each kind that `entries` give one shader stage. */
@@ -276,18 +320,77 @@ describe('the WebGPU pipeline layouts', () => {
 		expect(pipelines.liveModules).toBe(0);
 		const first = renderDescriptor(pipelines, id, 0);
 		const second = renderDescriptor(pipelines, id, 0);
-		expect(made).toBe(1);
-		expect(pipelines.liveModules).toBe(1);
+		// One module for the vertex stage's part of the shader, and one for the pixel stage's.
+		expect(made).toBe(2);
+		expect(pipelines.liveModules).toBe(2);
 		pipelines.release(first);
-		expect(pipelines.liveModules).toBe(1);
+		expect(pipelines.liveModules).toBe(2);
 		pipelines.release(first);
-		expect(pipelines.liveModules).toBe(1);
+		expect(pipelines.liveModules).toBe(2);
 		pipelines.release(second);
 		expect(pipelines.liveModules).toBe(0);
-		// A pipeline built after that makes its module again.
+		// A pipeline built after that makes its modules again.
 		renderDescriptor(pipelines, id, 0);
-		expect(made).toBe(2);
-		expect(pipelines.liveModules).toBe(1);
+		expect(made).toBe(4);
+		expect(pipelines.liveModules).toBe(2);
+	});
+
+	it('shares the module of a stage whose part of the shader is equal in two builds', () => {
+		const sources: string[] = [];
+		const device = {
+			...fakeDevice(),
+			createShaderModule: ({ code }: GPUShaderModuleDescriptor) => ({ at: sources.push(code) }),
+		} as unknown as GPUDevice;
+		const pipelines = new Pipelines(device, deviceShaders());
+		const build = (permutation: number, lift: string) => ({
+			permutation,
+			wgsl: {
+				source: `@vertex\nfn vs() -> @builtin(position) vec4<f32> {\n    return vec4(${lift});\n}\n\n@fragment\nfn fs() -> @location(0) vec4<f32> {\n    return vec4(1f);\n}\n`,
+				pipelines: { main: { vertex: 'vs', fragment: 'fs' } },
+			},
+			glsl: null,
+		});
+		const template = pipelines.template(G.TEMPLATE_INSTANCED_LIT);
+		if (!template) throw new Error('no mesh template');
+		const id = 200;
+		pipelines.defineTemplate(id, {
+			...template,
+			shader: { plain: build(0, '0f'), skinned: build(G.PERMUTATION_SKIN, '1f') },
+		});
+		const plain = renderDescriptor(pipelines, id, 0);
+		const skinned = renderDescriptor(pipelines, id, G.PERMUTATION_SKIN);
+		expect(sources).toHaveLength(3);
+		expect(skinned.fragment?.module).toBe(plain.fragment?.module as GPUShaderModule);
+		expect(skinned.vertex.module).not.toBe(plain.vertex.module);
+		pipelines.release(plain);
+		expect(pipelines.liveModules).toBe(2);
+		pipelines.release(skinned);
+		expect(pipelines.liveModules).toBe(0);
+	});
+
+	it('prepares the modules that a shader’s pipelines take, without the lighting that a page leaves out', () => {
+		const sources: string[] = [];
+		const device = {
+			...fakeDevice(),
+			createShaderModule: ({ code }: GPUShaderModuleDescriptor) => ({ at: sources.push(code) }),
+		} as unknown as GPUDevice;
+		const pipelines = new Pipelines(device, deviceShaders(), undefined, LEFT_OUT_PARTS);
+		const id = G.TEMPLATE_INSTANCED_LIT;
+		const shorter = Object.values(pipelines.variants(id)).find(
+			({ wgsl }) => wgsl && leaveOut(wgsl.source, LEFT_OUT_PARTS) !== wgsl.source,
+		);
+		if (!shorter?.wgsl) throw new Error('no build with lighting that a page can leave out');
+		const { permutation, wgsl } = shorter;
+		pipelines.prepareModule('lit', wgsl);
+		const partsOf = (text: string) =>
+			Object.values(wgsl.pipelines)
+				.flatMap(({ vertex, fragment }) => [vertex, fragment])
+				.map((entry) => entryPart(text, entry));
+		const taken = [...sources];
+		expect(new Set(taken)).toEqual(new Set(partsOf(leaveOut(wgsl.source, LEFT_OUT_PARTS))));
+		expect(new Set(taken)).not.toEqual(new Set(partsOf(wgsl.source)));
+		renderDescriptor(pipelines, id, permutation);
+		expect(sources).toEqual(taken);
 	});
 
 	it('never reuse one template’s pipeline layout for another template’s build', () => {
@@ -377,22 +480,28 @@ describe('the WebGPU pipeline layouts', () => {
 	it('keep the compute pipelines within the default limits', () => {
 		const pipelines = new Pipelines(fakeDevice(), deviceShaders());
 		const found: string[] = [];
-		for (const id of [
-			G.TEMPLATE_CULL,
-			G.TEMPLATE_OCCLUSION_EARLY,
-			G.TEMPLATE_OCCLUSION_LATE,
-			G.TEMPLATE_DEPTH_PYRAMID,
-			G.TEMPLATE_SKIN,
-			G.TEMPLATE_EXPOSURE_HISTOGRAM,
-			G.TEMPLATE_EXPOSURE_ADAPT_HISTOGRAM,
-			G.TEMPLATE_LIGHT_COUNT,
-			G.TEMPLATE_LIGHT_PLACE,
-			G.TEMPLATE_LIGHT_WRITE,
-			G.TEMPLATE_FEATURE_ROWS,
-		]) {
+		for (const id of COMPUTE_TEMPLATES) {
 			const descriptor = pipelines.compute(id, 0);
 			for (const fault of faults(layoutOf(descriptor), 0))
 				found.push(`${descriptor.label}: ${fault}`);
+		}
+		expect(found).toEqual([]);
+	});
+
+	// Compatibility mode runs the exposure histogram from Medium up, and a page can turn GPU
+	// occlusion culling on there, so every compute workgroup must fit its invocations, which are
+	// half as many as full WebGPU's.
+	it("keep every compute workgroup within compatibility mode's invocations", () => {
+		const pipelines = new Pipelines(fakeDevice(), deviceShaders());
+		const found: string[] = [];
+		for (const id of COMPUTE_TEMPLATES) {
+			const descriptor = pipelines.compute(id, 0);
+			const code = (descriptor.compute.module as unknown as { code: string }).code;
+			const sizes = workgroupSizes(code);
+			if (sizes.length === 0) found.push(`${descriptor.label}: no workgroup size found`);
+			for (const size of sizes)
+				if (!(size <= COMPAT_WORKGROUP_INVOCATIONS))
+					found.push(`${descriptor.label}: a workgroup of ${size} invocations`);
 		}
 		expect(found).toEqual([]);
 	});
@@ -504,7 +613,7 @@ function unreadValues(
 	parts: readonly LeftOutPart[],
 ): string[] {
 	const text = leaveOut(source, parts);
-	const stages: [ShaderStage, GPUProgrammableStage | undefined][] =
+	const stages: [string, GPUProgrammableStage | undefined][] =
 		'compute' in descriptor
 			? [['compute', descriptor.compute]]
 			: [
@@ -515,7 +624,7 @@ function unreadValues(
 	for (const [stage, programmable] of stages) {
 		const ids = Object.keys(programmable?.constants ?? {});
 		if (ids.length === 0) continue;
-		const read = overridesRead(text, stage, programmable?.entryPoint);
+		const read = overridesOf(entryPart(text, programmable?.entryPoint ?? ''));
 		for (const id of ids)
 			if (!read.has(Number(id))) unread.push(`${descriptor.label} ${stage}: ${id}`);
 	}
@@ -555,9 +664,9 @@ describe('the override values of a pipeline', () => {
 		);
 
 	it(
-		'come from the text of one stub a shader, which its module compiles',
+		'come from the text that their stage compiles, which is cut once',
 		() => {
-			const stubs = spyOn(cut, 'leaveOut');
+			const cuts = spyOn(parts, 'entryPart');
 			let modules = 0;
 			const device = {
 				...fakeDevice(),
@@ -583,9 +692,11 @@ describe('the override values of a pipeline', () => {
 					if (wgsl && pipelines.compute(G.TEMPLATE_SKIN, permutation).compute.constants) scanned++;
 				expect(scanned).toBeGreaterThan(0);
 				expect(modules).toBeGreaterThan(0);
-				expect(stubs).toHaveBeenCalledTimes(modules);
+				const asked = cuts.mock.calls.map(([source, entry]) => `${entry} ${source}`);
+				expect(asked.length).toBeGreaterThan(0);
+				expect(new Set(asked).size).toBe(asked.length);
 			} finally {
-				stubs.mockRestore();
+				cuts.mockRestore();
 			}
 		},
 		scaledBudget(60_000),

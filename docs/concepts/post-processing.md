@@ -118,16 +118,17 @@ Bloom works before the tone mapping, so it never clips at white on its own. On a
 <summary>Technical details: how bloom draws</summary>
 
 1. Steps down. The first step reads the scene color into the largest level, the base. It keeps the light that passes `threshold`, and limits each color to what a 16-bit float holds. A color that is not a number (NaN) becomes black there, so one bad pixel cannot spread over the picture.
-2. The first step also scales down a very bright color, in its own hue, until no channel passes a ceiling. The ceiling is 128 times the larger of white and the threshold's upper edge. A sun's or a moon's disc can be thousands of times brighter than white. Without the ceiling, its coarse levels would show as a flat, square block.
-3. Each later step reads the level above into the next level. Each step down reads 13 texels around each texel, with the weights of Call of Duty: Advanced Warfare's bloom. The first step also takes a Karis average: a very bright group of texels counts less. So a small bright point does not flicker as it moves.
-4. Steps up. From the smallest level back to the base, each step blurs the level below with a 3 x 3 tent filter. It blends the result into its own level. The base then holds the light of every level, each with its share of the glow.
-5. The final pass reads the base for each pixel, and blends it into the scene color before the tone mapping. It takes one linear read of the base. On Low the base is coarse, and on a canvas whose short side passes 256 pixels one of its texels spans more than 4 pixels. There the pass takes four taps of a smooth cubic filter instead, so a small, bright light such as the moon glows rounded, not square.
+2. The first step reads every pixel of the scene once, or blocks of 2 x 2 pixels where one texel of the base spans 4 pixels or more. Each read counts for the texels around it by its distance to them, and its shares add up to one. So a small bright point adds the same light wherever it lies, and its glow does not flicker as it moves.
+3. The first step also holds back a small, very bright light, in its own hue. Above the larger of white and the threshold's upper edge the hold is gentle: a lone lamp 60 times brighter than white and one pixel in radius loses 30% of its glow, and one of 5 pixels 7%. From 50 times that value it is strong: ten times more light gives about 1.3 times the glow. A wide bright area is not held back, such as the sky around the sun behind thin cloud. It gives its whole light, up to 64 times that value. Between the two, the step goes by how even the light is over one texel of the base. A sun's or a moon's disc can be thousands of times brighter than white. Without the hold and the limit, its coarse levels would show as a flat, square block. With one sample per pixel, a very bright light smaller than a few pixels glows less than with MSAA, because fewer of the pixels that it touches hold its light.
+4. Each later step reads the level above into the next level, with 13 texels around each texel and the weights of Call of Duty: Advanced Warfare's bloom. At the picture's edges the steps read the picture as if a mirror stood there, so a light near an edge keeps its glow.
+5. Steps up. From the smallest level back to the base, each step blurs the level below with a 3 x 3 tent filter. It blends the result into its own level. The base then holds the light of every level, each with its share of the glow.
+6. The final pass reads the base for each pixel, and blends it into the scene color before the tone mapping. It takes one linear read of the base. On Low the base is coarse, and on a canvas whose short side passes 256 pixels one of its texels spans more than 4 pixels. There the pass takes four taps of a smooth cubic filter instead, so a small, bright light such as the moon glows rounded, not square.
 
 </details>
 
 ### The size of the base
 
-The quality setting `bloomSize` sets the base's texels on the canvas's shorter side. It is 512 on the Medium, High and Ultra presets, and 64 on Low, which phones run. A smaller base has fewer levels. Its finest levels fold into the base with their shares, so the glow keeps its size, with a softer core. The base never takes more than half the canvas's shorter side.
+The quality setting `bloomSize` sets the base's texels on the canvas's shorter side. It is 512 on the Medium, High and Ultra presets, and 64 on Low, which phones run. A smaller base has fewer levels. Its finest levels fold into the base with their shares, so the glow keeps its size, with a softer core. The base never takes more than half the shorter side of the drawn image. There its levels fall between the sizes that the weights stand for, so each weight goes to the two levels around its size. The glow then has the same width at any canvas size.
 
 ```ts
 quality.set({ bloomSize: 256 });
@@ -142,10 +143,9 @@ With the default weights, bloom draws 15 small passes: 8 steps down and 7 steps 
 <details>
 <summary>Technical details: what bloom costs</summary>
 
-- The chain's work does not follow the render scale. A lower scale changes only where the first step reads, and a new scale makes no new target.
-- At 1920 x 1080, with a base of 512, bloom reads about 7.6 texels for each pixel of the canvas, over all its passes. On a phone's canvas of 540 x 932 at a base of 128, it reads about 2.7.
+- A lower render scale makes the chain's work smaller only where half the drawn image has fewer rows than the base. A new scale makes no new target: each level draws into a corner of the target that it has.
+- At 1920 x 1080, with a base of 512, bloom reads about 8.7 texels for each pixel of the canvas, over all its passes. At 2560 x 1440 it reads about 7.1, and at 3840 x 2160 about 2.9. On a phone's canvas of 540 x 932 at Low's base of 64, it reads about 5.2.
 - Its levels hold 16-bit floats, whatever the scene color's format. In a smaller float format the rounding of the chain's many steps adds up, and the glow loses light. At 1920 x 1080 with a base of 512, the levels take about 5 MB.
-- The bloom scene of the engine's effect cost test ran on a MacBook Pro in Chrome, with WebGPU at 1920 x 1080. Bloom added 0.79 to 0.85 ms of GPU time per frame at a render scale of 1, and 0.79 ms at 0.5. A base of 128 added 0.52 to 0.66 ms.
 
 </details>
 
@@ -189,7 +189,7 @@ quality.set({ dofSamples: 16 });
 post.set({ dof: { aperture: 2 } });
 ```
 
-WebGL2 and WebGPU's compatibility mode run Medium at most, so they draw 22 taps, the most that path runs. More taps cost more and fill a wide blur more smoothly. A new tap count changes only the gather's settings, so it makes no GPU object.
+WebGPU's compatibility mode runs Medium at most, so it draws 22 taps, the most that path runs. More taps cost more and fill a wide blur more smoothly. A new tap count changes only the gather's settings, so it makes no GPU object.
 
 ### What depth of field costs
 
@@ -346,7 +346,7 @@ post.addEffect({ wgsl: warm });
 - Effects run after the scene passes and before depth of field and bloom, on linear HDR color after the exposure. Light that an effect adds can glow, and the tone curve maps it with the rest.
 - Each effect reads the color that the effect before it wrote. It can read any pixel, and the scene's depth on every GPU path.
 - Effects run from the lowest `order` to the highest, at most 8 at once.
-- An effect that calls `effectBloom(input.uv)` reads a level of bloom's chain, and `bloomLevel` names which level, from 0 for the narrowest glow. The chain then draws before the effects, from the scene color rather than from their output, and the final pass still blends its glow into the picture after them.
+- An effect that calls `effectBloom(input.uv)` reads a level of bloom's chain, and `bloomLevel` names which level, from 0 for the narrowest glow. A level's width is the same share of the picture's shorter side at any canvas size and render scale: where the chain draws no level of that size, the effect gets a mix of the two around it. The chain then draws before the effects, from the scene color rather than from their output, and the final pass still blends its glow into the picture after them.
 
   A streak, a glare or a halo reads the level that suits its width instead of blurring the picture again. Such an effect draws in a pass of its own, as an effect with textures does, and a level that the chain does not draw reads black.
 - Two targets of the render size serve all the effects. The render graph lets them share memory, because each effect's target lives only until the next effect has read it.
@@ -382,7 +382,8 @@ The [post-processing API](../api/post.md#ambient-occlusion) lists the settings a
 - It darkens only the ambient light, and the light that light maps add. Direct light and highlights keep their strength, so a surface in the sun keeps its sunlight in a corner, as in the real world.
 - Blended objects draw over the surfaces that ambient occlusion saw, so they take none.
 - A thin object far away, such as a blade of grass, covers only a texel or two. The horizon step cannot know which way that surface faces, so the texel takes the mean occlusion of the surfaces around it where that is brighter. Without this, short grass on open ground stands in dark dots. The floor of a narrow gap lies below the surfaces around it, so it keeps its shade.
-- The depth prepass leaves out masked surfaces and levels of detail while they fade, so ambient occlusion may see only what lies behind them. Such a surface takes the occlusion only where ambient occlusion saw a surface at its own depth, such as a leaf on the ground. A petal in front of grass takes none of the grass's occlusion.
+- On every GPU path, the depth prepass holds the masked surfaces of the standard and basic materials, with their relief. It holds their levels of detail while they fade too, so ambient occlusion sees them. A masked custom material whose shader does not name its mask stays out.
+- Where the prepass leaves a surface out, ambient occlusion may see only what lies behind it. Such a surface takes the occlusion only where ambient occlusion saw a surface at its own depth, such as a leaf on the ground. A petal in front of grass takes none of the grass's occlusion.
 
 ### Where ambient occlusion draws
 
@@ -442,7 +443,7 @@ A reflection takes the place of the environment's reflection where its ray hits 
 
 The quality setting `ssrScale` sets the size of the trace's grid, as a share of the render size each way. High and Ultra draw at half size, and Medium at a quarter. Low, which phones start with, sets 0, so phones keep the environment's light even when the sketch turns the reflections on. `ssrSteps` sets the most steps of each ray's march: 24 on Medium, 48 on High and 64 on Ultra. Rays that cross much of the screen need more steps.
 
-Screen-space reflections and ambient occlusion share one grid, at the larger of their scales. Like ambient occlusion, the reflections need float targets, which WebGL2 draws into only with the `EXT_color_buffer_float` extension. On the 8-bit path the copy holds display color, so the reflections look a little grayer there.
+Screen-space reflections and ambient occlusion share one grid, at the larger of their scales. The trace keeps its own scale on that grid: at a quarter beside half-size ambient occlusion, contact shadows or bounce light, it casts one ray for each block of 2 x 2 texels, so it costs what a quarter costs. Like ambient occlusion, the reflections need float targets, which WebGL2 draws into only with the `EXT_color_buffer_float` extension. On the 8-bit path the copy holds display color, so the reflections look a little grayer there.
 
 ### What screen-space reflections cost
 
@@ -481,7 +482,7 @@ The light draws on ambient occlusion's grid, at half the render size, and it reu
 quality.set({ bounceRays: 8 });
 ```
 
-- The quality setting `bounceRays` is the number of rays each texel casts: 0 draws none. High sets 4 and Ultra 8. Low and Medium set 0, and WebGL2, which ends at Medium, sets 4 there. A change takes effect during play and makes no GPU object.
+- The quality setting `bounceRays` is the number of rays each texel casts: 0 draws none. High sets 4 and Ultra 8. Low and Medium set 0, and WebGL2 sets 4 at Medium. A change takes effect during play and makes no GPU object.
 - The light is one frame behind the scene, as screen-space reflections are. The first frame after it turns on shows none.
 - The light draws nothing on the 8-bit path, whose copy holds display color. Compatibility mode with MSAA draws that path until a feature moves it to HDR color.
 - A scene with a plain [light probe grid](environment.md#light-probe-grid) draws no bounce light. The grid already holds one bounce, with the validity and sky-occlusion terms that the screen cannot supply. Beside a grid with a live bounce, the light draws. It takes the place of the grid's own bounce first, and of the grid's sky light only past that.
@@ -586,12 +587,12 @@ The still-camera accumulation smooths a view that rests. A moving camera gets no
 post.set({ taa: { feedback: 0.9 } });
 ```
 
-- It is off by default, and no quality preset turns it on. At rest, the still-camera accumulation and MSAA draw the sharper, cleaner picture. It suits a moving camera, which the still-camera accumulation cannot help. The engine's test also measured it noisier on thin lines, smearing grass that moves by itself, and softer than the presets.
+- It is off by default, and no quality preset turns it on. At rest, the still-camera accumulation and MSAA draw the sharper, cleaner picture. It suits a moving camera, which the still-camera accumulation cannot help. The engine's test also measured it softer than the presets, and smearing thin lines and grass that move. At High on WebGPU it keeps about 85% of the preset's sharpness on thin lines and 78% on grass under a still camera, and 81% and 69% as the camera turns slowly.
 - It draws only with HDR color. On WebGL2 it also needs the motion target, which needs 32-bit float render targets and two-channel 16-bit float targets. Without them it stays off, with no warning. Some WebGL2 devices cannot draw the motion target, so temporal anti-aliasing stays off there.
 - Its offsets come from the frame number, not the clock, so a replay, a held frame and a capture draw the same picture on every run.
 - It turns the still-camera accumulation off while it runs. A debug view also turns it off.
 - It trades sharpness for calm. Thin geometry that moves can smear, and a fast camera turn leaves a short trail. A lower `feedback` shortens the trail and smooths less.
-- It spends GPU time on an opaque-only copy, a full-screen resolve and a copy into the history each frame. The phone path, `phone: true`, reads one depth sample and four history taps. Its test measured 1.4 to 2.0 ms on WebGPU in its thin scene, and 5.1 to 5.8 ms at WebGL2's Medium.
+- It spends GPU time on an opaque-only copy, a full-screen resolve and a copy into the history each frame. The phone path, `phone: true`, takes one depth sample from each of nine pixels, the pixel's own and its eight neighbors, and four history taps. Its test measured 1.4 to 2.0 ms on WebGPU in its thin scene, and 5.1 to 5.8 ms at WebGL2's Medium.
 
 <details>
 <summary>Technical details: TAA on each GPU path</summary>

@@ -307,6 +307,14 @@ function drawingParts(prefix: string, drawing: string): EnginePart[] {
 		// The code that puts the soft edges of the sun's shadow into the shaders, for either path. It
 		// loads with the first light that casts shadows and has an angular size.
 		{ name: `${prefix}-sun-joiner.js`, module: 'gpu/sun-joiner.ts', loadedBy: webgpu },
+		// The digests of the drawn lists load with the renderer only for a page whose test switch
+		// asks for them.
+		{
+			name: `${prefix}-frame-digest.js`,
+			module: 'render/frame-digest.ts',
+			loadedBy: drawing,
+			onFirstCall: true,
+		},
 	];
 }
 
@@ -390,6 +398,18 @@ export const ENGINE_PARTS: readonly EnginePart[] = [
 		module: 'shared/recording.ts',
 		loadedBy: 'sketch-worker.js',
 		onFirstCall: true,
+	},
+	// The bounce light's verdict loads with the sketch runner only on a device whose MSAA keeps the
+	// 8-bit path, as compatibility mode's does, in the thread that runs the sketch.
+	{
+		name: 'page-bounce-verdict.js',
+		module: 'quality/bounce-verdict.ts',
+		loadedBy: 'page-sketch-runner.js',
+	},
+	{
+		name: 'sketch-worker-bounce-verdict.js',
+		module: 'quality/bounce-verdict.ts',
+		loadedBy: 'sketch-worker.js',
 	},
 	// The half-float helpers are read by several of the start's own modules, so the bundler writes
 	// them to a file of their own that every page loads: a part of the start, not a first-use file.
@@ -482,6 +502,13 @@ export const ENGINE_PARTS: readonly EnginePart[] = [
 	{
 		name: 'page-builtin-environments.js',
 		module: 'scene/builtin-environments.ts',
+		loadedBy: 'page-assets.js',
+		onFirstCall: true,
+	},
+	// The maker of a star map loads with the first map.
+	{
+		name: 'page-star-map.js',
+		module: 'scene/star-map.ts',
 		loadedBy: 'page-assets.js',
 		onFirstCall: true,
 	},
@@ -665,6 +692,12 @@ export const ENGINE_PARTS: readonly EnginePart[] = [
 	{
 		name: 'sketch-worker-builtin-environments.js',
 		module: 'scene/builtin-environments.ts',
+		loadedBy: 'sketch-worker-assets.js',
+		onFirstCall: true,
+	},
+	{
+		name: 'sketch-worker-star-map.js',
+		module: 'scene/star-map.ts',
 		loadedBy: 'sketch-worker-assets.js',
 		onFirstCall: true,
 	},

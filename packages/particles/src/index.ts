@@ -8,8 +8,9 @@ checkAddonVersion('@null3d/particles', VERSION);
 
 export type { HeatShimmer, HeatShimmerOptions, HotAir } from './heat';
 export { createHeatShimmer } from './heat';
-export type { LeafShape } from './leaf-mesh';
+export type { LeafOutline, LeafShape } from './leaf-mesh';
 export type {
+	LaidLeaf,
 	LeafCrown,
 	LeafGround,
 	LeafStone,

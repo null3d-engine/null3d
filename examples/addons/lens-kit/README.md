@@ -39,7 +39,8 @@ lens.set({ vignette: false });
 - The streak reads a level of bloom's chain with `effectBloom`, so the chain holds the light that
   passed bloom's threshold, already blurred. The effect spreads that light sideways instead of
   blurring the picture again, and it carries the light's own color: a red reflection flares red.
-  Bloom must be on, or the streak reads black.
+  Bloom must be on, or the streak reads black. The ten reads lie a share of the picture's shorter
+  side apart, as the glow's width is such a share, so the streak looks the same at any size.
 - The color fringes hold a smaller offset in the frame's outermost band. A sample pulled beyond the
   picture reads the frame's edge row, which paints a line of that color along the edge.
 - The aberration and the speed blur read the pixels around each one. The streak reads bloom's level,
@@ -78,9 +79,9 @@ lens.set({ vignette: false });
   millisecond. WebGL2 keeps no figure in this table. Its cleared frame reads about 9 ms and moves by
   about a millisecond between rounds, which hides the look's own change there, so its marks stand in
   the table below instead.
-- Each mark alone costs, at the highest preset its path allows, with every other value at 0. The
-  marks draw eight times in each frame and the figure divides by eight, so each is a cost of its own
-  at the same 33 megapixel canvas.
+- Each mark alone costs, at the highest preset that the run drew on its path, with every other
+  value at 0. The marks draw eight times in each frame and the figure divides by eight, so each is a
+  cost of its own at the same 33 megapixel canvas.
 
   | Mark | WebGPU | Compatibility mode | WebGL2 |
   | --- | --- | --- | --- |

@@ -109,6 +109,8 @@ pub(crate) struct SortedBucket {
     pub(crate) single_back: u32,
     /// True when its material reads the copy of the scene's depth, which its draws bind.
     pub(crate) scene_depth: bool,
+    /// True when its pipelines let light through, reading the copy of the camera's opaque color.
+    pub(crate) transmits: bool,
 }
 
 impl SortedBucket {
@@ -159,9 +161,14 @@ pub(crate) enum SortedRows {
     /// while the camera draws no layer of its own.
     All,
     /// The rows of the buckets that no layer of the frame draws, back to front: the camera's
-    /// transparent pass while it draws a layer. `blended` leaves out the buckets of the weighted
-    /// and moment layers, and `single` those of the one-sample layer.
-    Sorted { blended: bool, single: bool },
+    /// transparent pass while it draws a layer, or while its copy of the opaque color does not
+    /// draw. `blended` leaves out the buckets of the weighted and moment layers, `single` those of
+    /// the one-sample layer, and a false `copy` those that let light through.
+    Sorted {
+        blended: bool,
+        single: bool,
+        copy: bool,
+    },
     /// The rows of buckets with a weighted pipeline, with that pipeline: the camera's weighted
     /// pass.
     Weighted,
@@ -178,13 +185,27 @@ pub(crate) enum SortedRows {
 impl SortedRows {
     /// The rows of a view's transparent pass: for the camera's view, those that no layer it
     /// draws takes, while `blended` says that it draws the weighted or the moment layer and
-    /// `single` that it draws the one-sample layer. Every other view draws every row.
-    pub(crate) fn transparent(view: ViewId, blended: bool, single: bool) -> SortedRows {
-        if view == ViewId::CAMERA && (blended || single) {
-            SortedRows::Sorted { blended, single }
+    /// `single` that it draws the one-sample layer, and those that let light through only while
+    /// `copy` says that the copy of its opaque color draws. Every other view has no copy, draws
+    /// every row, and shows the environment's light through such surfaces.
+    pub(crate) fn transparent(view: ViewId, blended: bool, single: bool, copy: bool) -> SortedRows {
+        if view == ViewId::CAMERA && (blended || single || !copy) {
+            SortedRows::Sorted {
+                blended,
+                single,
+                copy,
+            }
         } else {
             SortedRows::All
         }
+    }
+
+    /// True for the camera's transparent pass in a frame whose copy of the opaque color does not
+    /// draw, as while the copy's pipeline builds: a surface that lets light through would read
+    /// the blank texel in the copy's place there, and show nothing of what lies behind it, so
+    /// the pass leaves it out until the copy draws.
+    pub(crate) fn leaves_out_transmission(self) -> bool {
+        matches!(self, SortedRows::Sorted { copy: false, .. })
     }
 
     /// The pipelines that draw a run of `bucket`'s rows in a pass of these rows, in order, or
@@ -197,6 +218,7 @@ impl SortedRows {
         let weighted = bucket.weighted != 0;
         let layered = weighted || bucket.moment != 0;
         let single = bucket.single != 0;
+        let left_out = bucket.transmits && self.leaves_out_transmission();
         let (back, front, layer) = match self {
             SortedRows::Weighted => (None, None, weighted.then_some(bucket.weighted)),
             SortedRows::Moment => (None, None, (bucket.moment != 0).then_some(bucket.moment)),
@@ -213,7 +235,8 @@ impl SortedRows {
             SortedRows::Sorted {
                 blended,
                 single: skip,
-            } if (blended && layered) || (skip && single) => (None, None, None),
+                ..
+            } if (blended && layered) || (skip && single) || left_out => (None, None, None),
             _ => (
                 (bucket.back != 0).then_some(bucket.back),
                 Some(bucket.pipeline),
@@ -518,7 +541,6 @@ impl SortedLayout {
         batches: &BatchTable,
         place: impl Fn(usize, &InstanceBatch) -> (u32, u32),
         resident: u32,
-        shadows: bool,
         skin: impl Fn(usize, DrawKey) -> SkinnedPipeline,
         weighted: Option<PassTargets>,
         moment: Option<PassTargets>,
@@ -540,7 +562,7 @@ impl SortedLayout {
                 return None;
             }
             let pipeline = kind.pipeline(pipeline);
-            let receives = shadows && (decals || object & flags::RECEIVE_SHADOWS != 0);
+            let receives = decals || object & flags::RECEIVE_SHADOWS != 0;
             let pipeline = settings.receiving(pipeline, receives);
             let pipeline = settings.area_key(pipeline);
             let textures = settings.texture_group(material, pipeline);
@@ -716,6 +738,7 @@ impl SortedLayout {
                 // system's bucket draws no surface function.
                 scene_depth: group & (SKINNED_GROUP | PARTICLE_GROUP) == 0
                     && settings.materials().reads_scene_depth(material - 1),
+                transmits: pipeline.transmits(),
             });
             total = total.saturating_add(count);
             largest = largest.max(count);

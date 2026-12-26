@@ -1,5 +1,5 @@
 // The quality presets in the browser. The ?preset= switch fixes the preset on each GPU path, and
-// the engine and the sketch report the same one. The GPU path caps the preset, and the engine
+// the engine and the sketch report the same one. Compatibility mode caps the preset at Medium, and the engine
 // chooses from the device. Where the engine chooses, the game's first run on a device calibrates
 // the preset: up from the device's preset while each holds, and down from it while it misses. Each
 // preset's texture settings reach the core. Starts that crash the tab make the next start lighter.
@@ -69,6 +69,7 @@ interface QualityResult {
 	quality: {
 		preset: QualityPreset;
 		antialias: QualitySettings['antialias'];
+		antialiasSettled: boolean;
 		pixelRatio: number;
 		renderScale: number;
 		lowestTier: boolean;
@@ -135,6 +136,15 @@ function settingsOf(report: SketchReport): QualitySettings {
  */
 const chosen = (result: QualityResult) => result.mode.presetCheck?.from ?? result.mode.preset;
 
+/** The stalls of the builds ahead that the page's stored note holds, or 0 without a note. */
+const storedStallsOf = (page: Page) =>
+	page.evaluate(() => {
+		for (const [key, value] of Object.entries(localStorage))
+			if (key.startsWith('null3d.builds-ahead-stall:'))
+				return (JSON.parse(value) as { stalls: number }).stalls;
+		return 0;
+	});
+
 /** The longest that the quality page may go without reporting a new step. */
 const STALL_MS = 30_000;
 
@@ -166,8 +176,12 @@ function reportFirstRun(
 	const rounds = presetCheck?.rounds.map(
 		(round) => `${round.preset} ${round.presentedFps}/${round.completedFps}`,
 	);
+	// Each switch's pipelines, and those of them that a stall held, after a slash.
+	const switches = presetCheck?.rounds
+		.slice(1)
+		.map((round) => `${round.preset} ${round.pipelines ?? '-'}/${round.held ?? 0}`);
 	console.log(
-		`a first run on ${gpu} ends at ${preset}: ${steps.join(', ')}; frames per second shown and finished: ${rounds?.join(', ')}, target ${presetCheck?.targetFps}`,
+		`a first run on ${gpu} ends at ${preset}: ${steps.join(', ')}; frames per second shown and finished: ${rounds?.join(', ')}, target ${presetCheck?.targetFps}; pipelines built and held at each switch: ${switches?.join(', ') || 'none'}`,
 	);
 }
 
@@ -235,18 +249,44 @@ async function inTabOf(context: BrowserContext, storage: TabStorage): Promise<Pa
 	return page;
 }
 
+// Compatibility mode cannot multisample float targets, so it trades MSAA for FXAA only while light
+// that needs HDR color will draw. Its presets stop at Medium, which draws no such light, so the
+// sketch asks for High's. A light probe grid takes the place of the bounce light, so the frame keeps
+// MSAA. A material that scatters needs the subsurface blur, so the frame takes FXAA even with the
+// bounce light off.
+test("compatibility mode keeps MSAA for the sketch's bounce light where a light probe grid lights the scene", async ({
+	page,
+}) => {
+	const result = await openQuality(page, 'gpu=compat&preset=medium&scene=grid');
+	expect([result.sketch.settings.bounceRays > 0, result.quality.antialias]).toEqual([true, 'msaa']);
+});
+
+test("compatibility mode takes FXAA for the sketch's subsurface blur where a material scatters, with the bounce light off", async ({
+	page,
+}) => {
+	const result = await openQuality(page, 'gpu=compat&preset=medium&scene=scatter');
+	expect(result.sketch.settings.subsurfaceSamples).toBeGreaterThan(0);
+	expect(result.quality.antialias).toBe('fxaa');
+});
+
 for (const gpu of ['webgpu', 'compat', 'webgl2'] as const) {
 	test(`?preset= fixes each preset up to the GPU path's highest on ${gpu}`, async ({ page }) => {
 		for (const preset of ['low', 'medium', 'high', 'ultra']) {
 			const result = await openQuality(page, `gpu=${gpu}&preset=${preset}`);
-			const expected = gpu === 'webgpu' || preset === 'low' ? preset : 'medium';
+			const expected = gpu === 'compat' && preset !== 'low' ? 'medium' : preset;
 			expect([preset, result.mode.preset, result.sketch.preset]).toEqual([
 				preset,
 				expected,
 				expected,
 			]);
-			const settings = presetSettings(expected as QualityPreset, {}, result.tier);
+			// WebGL2 has no compute passes, so occlusion culling on the GPU stays off there.
+			const settings = presetSettings(
+				expected as QualityPreset,
+				gpu === 'webgl2' ? { gpuOcclusion: false } : {},
+				result.tier,
+			);
 			expect(settingsOf(result.sketch)).toEqual(settings);
+			expect(result.quality.antialias).toBe(settings.antialias);
 			// The core took the preset's texture settings before the sketch's setup ran.
 			expect(result.sketch.core).toEqual({
 				uploadBudget: settings.uploadBytesPerFrame,
@@ -260,10 +300,9 @@ for (const gpu of ['webgpu', 'compat', 'webgl2'] as const) {
 	});
 }
 
-test("the engine chooses High on a desktop's WebGPU, and Medium on its WebGL2, and calibrates from there", async ({
+test("the engine chooses High on a desktop's WebGPU and on its WebGL2, and calibrates from there", async ({
 	page,
 }) => {
-	// Each path keeps a result of its own here: a page keeps one calibration for both.
 	const webgpu = await openQuality(page, 'gpu=webgpu&key=desktop-webgpu');
 	expect(webgpu.hints.coarsePointer).toBe(false);
 	// A desktop calibrates its first run by default, as a phone does.
@@ -276,7 +315,7 @@ test("the engine chooses High on a desktop's WebGPU, and Medium on its WebGL2, a
 	expect(webgpu.mode.presetCheck?.rounds[0]?.preset).toBe('high');
 	expect(webgpu.mode.presetCheck?.endedAt).toBe(webgpu.mode.preset);
 	const webgl2 = await openQuality(page, 'gpu=webgl2&key=desktop-webgl2');
-	expect(chosen(webgl2)).toBe('medium');
+	expect(chosen(webgl2)).toBe('high');
 	// A desktop keeps the picture of its preset, so no governor runs on either path (D-474).
 	expect(webgpu.sketch.settings.governor).toBe(false);
 	expect(webgl2.sketch.settings.governor).toBe(false);
@@ -286,7 +325,7 @@ test('play with lasting headroom below the ceiling makes the next start calibrat
 	page,
 }) => {
 	test.setTimeout(test.info().timeout + 90_000);
-	const key = 'null3d.calibration:desktop-room';
+	const key = 'null3d.calibration:webgpu:desktop-room';
 	// A first run stores High; the store then says Medium, as a busy first run would have left it.
 	const query = 'gpu=webgpu&target-fps=2&key=desktop-room';
 	await openQuality(page, query);
@@ -373,10 +412,56 @@ test.describe('on a phone', () => {
 		expect([named.mode.presetCheck, named.calibration]).toEqual([null, []]);
 	});
 
+	test("a later visit starts play at the render scale that the stored round's GPU time asks for", async ({
+		page,
+	}) => {
+		const query = 'gpu=webgpu&target-fps=2&key=phone-scale';
+		await openQuality(page, query);
+		// The store then says that Low held here with almost two frames of GPU time in each frame.
+		await page.evaluate(() => {
+			const key = 'null3d.calibration:phone-scale';
+			const stored = JSON.parse(localStorage.getItem(key) ?? '{}');
+			stored.check.endedAt = 'low';
+			const slow = { presentedFps: 1, completedFps: 1, gpuMs: 900, cpuMs: 1 };
+			Object.assign(stored.check.rounds[0], slow);
+			localStorage.setItem(key, JSON.stringify(stored));
+		});
+		const later = await openQuality(page, query);
+		expect([later.mode.preset, later.mode.calibrates]).toEqual(['low', false]);
+		// The light scene leaves room, so the governor can have raised the scale by a few steps.
+		expect(later.quality.renderScale).toBeGreaterThanOrEqual(0.5);
+		expect(later.quality.renderScale).toBeLessThan(0.8);
+	});
+
+	test('a later visit starts play at a higher render scale that an earlier visit settled at', async ({
+		page,
+	}) => {
+		const query = 'gpu=webgpu&target-fps=2&key=phone-settled';
+		await openQuality(page, query);
+		const kept = () =>
+			page.evaluate(
+				() => JSON.parse(localStorage.getItem('null3d.calibration:phone-settled') ?? '{}').scale,
+			);
+		// The light scene holds the whole scale, which play stores once no step came for a while.
+		await expect.poll(kept, { timeout: 60_000 }).toBe(1000);
+		await page.evaluate(() => {
+			const key = 'null3d.calibration:phone-settled';
+			const stored = JSON.parse(localStorage.getItem(key) ?? '{}');
+			// A round that asks for the lowest scale, though play settled near the whole one.
+			stored.check.endedAt = 'low';
+			const slow = { presentedFps: 1, completedFps: 1, gpuMs: 900, cpuMs: 1 };
+			Object.assign(stored.check.rounds[0], slow);
+			localStorage.setItem(key, JSON.stringify({ ...stored, scale: 900 }));
+		});
+		const later = await openQuality(page, query);
+		expect(later.mode.calibrates).toBe(false);
+		expect(later.quality.renderScale).toBeGreaterThanOrEqual(0.9);
+	});
+
 	for (const [gpu, climb] of [
 		['webgpu', ['low', 'medium', 'high']],
 		['compat', ['low', 'medium']],
-		['webgl2', ['low', 'medium']],
+		['webgl2', ['low', 'medium', 'high']],
 	] as const)
 		test(`a fast GPU climbs to its ceiling within the 6 seconds, with each switch built ahead, on ${gpu}`, async ({
 			page,
@@ -432,11 +517,15 @@ test.describe('on a phone', () => {
 				// ahead, and Medium's switch builds its own pipelines. A GPU that compiles a pipeline at
 				// its first draw, as the software GPU does, stops the frames meanwhile, and once that
 				// leaves no room for a whole round in the time left, Medium gives none and Low stays.
+				// Such a stop during a build ahead is a stall: the frames that build ahead after it
+				// hold their pipelines, and each switch builds exactly those, and no others.
 				if (result.backgroundCompiles && !noRoom) {
 					expect(rounds.map((round) => round.preset).slice(0, 2)).toEqual(['low', 'medium']);
 					expect(rounds.slice(1).map((round) => round.pipelines)).toEqual(
-						rounds.slice(1).map(() => 0),
+						rounds.slice(1).map((round) => round.held ?? 0),
 					);
+					if (rounds.some((round) => round.held !== undefined))
+						expect(await storedStallsOf(page)).toBeGreaterThan(0);
 				} else {
 					expect(result.builtAhead).toBe(false);
 					const presets = rounds.map((round) => round.preset);
@@ -478,7 +567,7 @@ test.describe('on a phone', () => {
 	for (const [gpu, highest] of [
 		['webgpu', 'high'],
 		['compat', 'medium'],
-		['webgl2', 'medium'],
+		['webgl2', 'high'],
 	] as const)
 		test(`a first run calibrates the preset once, for 6 seconds at most, on ${gpu}`, async ({
 			page,
@@ -630,7 +719,7 @@ test.describe('on a phone', () => {
 				unfinished: true,
 			};
 			localStorage.setItem(
-				'null3d.calibration:unfinished',
+				'null3d.calibration:webgpu:unfinished',
 				JSON.stringify({ ended: false, loads: 0, unfinished }),
 			);
 			localStorage.setItem('null3d.preset:unfinished', 'high');
@@ -745,10 +834,13 @@ test.describe('on a phone', () => {
 	});
 });
 
-test('the preset option names the preset, and the GPU path still caps it', async ({ page }) => {
+test('the preset option names the preset, and compatibility mode still caps it', async ({
+	page,
+}) => {
 	expect((await openQuality(page, 'gpu=webgpu&option=ultra')).mode.preset).toBe('ultra');
 	expect((await openQuality(page, 'gpu=webgpu&option=low')).mode.preset).toBe('low');
-	expect((await openQuality(page, 'gpu=webgl2&option=ultra')).mode.preset).toBe('medium');
+	expect((await openQuality(page, 'gpu=webgl2&option=ultra')).mode.preset).toBe('ultra');
+	expect((await openQuality(page, 'gpu=compat&option=ultra')).mode.preset).toBe('medium');
 	// The switch wins over the option.
 	expect((await openQuality(page, 'gpu=webgpu&option=low&preset=high')).mode.preset).toBe('high');
 	// The engine checks only a preset that it chose itself.
@@ -878,6 +970,7 @@ for (const gpu of ['webgpu', 'webgl2'] as const) {
 		expect(quality).toEqual({
 			preset: 'low',
 			antialias: 'fxaa',
+			antialiasSettled: true,
 			pixelRatio: 1,
 			renderScale: 0.333,
 			lowestTier: true,
@@ -940,7 +1033,7 @@ const heavySpheres = process.env.CI ? HEAVY_SPHERES_SOFTWARE : HEAVY_SPHERES;
 for (const [gpu, highest] of [
 	['webgpu', 'high'],
 	['compat', 'medium'],
-	['webgl2', 'medium'],
+	['webgl2', 'high'],
 ] as const) {
 	test(`the calibration steps down from the preset of a scene too heavy for the GPU on ${gpu}`, async ({
 		page,
@@ -973,7 +1066,7 @@ for (const gpu of ['webgpu', 'compat', 'webgl2'] as const) {
 	}
 
 	test(`setPreset goes up from Low with a start at Low's settings on ${gpu}`, async ({ page }) => {
-		const up = { from: 'low', to: gpu === 'webgpu' ? 'high' : 'medium' } as const;
+		const up = { from: 'low', to: gpu === 'compat' ? 'medium' : 'high' } as const;
 		const result = await openPresetChange(
 			page,
 			[`gpu=${gpu}`, ...presetChangeSwitches(up)].join('&'),

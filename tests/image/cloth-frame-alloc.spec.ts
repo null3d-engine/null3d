@@ -2,16 +2,26 @@
 // loop of its own, on the page's own thread, while the engine is paused so no sketch frame runs
 // beside it. Chrome's heap profiler samples long runs of the loop once Chrome has optimized it
 // (tests/lib/allocations.ts), and finds no allocation in the add-on's own code.
-import { expect, test } from '@playwright/test';
-import { allocatingPlaces } from '../lib/allocations.ts';
+import { expect, type Page, test } from '@playwright/test';
+import { allocatingPlaces, placesByFrame } from '../lib/allocations.ts';
 import { ALONE } from '../lib/alone.ts';
 import { pageResult } from '../lib/page-result.ts';
 
-test('the cloth add-on’s frame path allocates nothing', ALONE, async ({ page }) => {
+/**
+ * The add-on's own code, and the loop that calls it: where the browser inlines a call, the profiler
+ * charges the call's objects to the caller.
+ */
+const COUNTED = /\/packages\/cloth\/src\/|\/tests\/pages\/sketches\/cloth-frame-loop-sketch\.ts/;
+
+/** Opens the page, whose loop is a function there, as the page runs the sketch on its own thread. */
+async function openLoop(page: Page): Promise<void> {
 	await page.goto('cloth-frame-loop.html?threads=off');
-	// The page runs the sketch on its own thread, so the loop is a function there.
 	const result = await pageResult<{ loop?: string }>(page, 120_000);
 	expect(result.loop).toBe('function');
+}
+
+test('the cloth add-on’s frame path allocates nothing', ALONE, async ({ page }) => {
+	await openLoop(page);
 	const runLoop = (iterations: number, runs: number) =>
 		page.evaluate(
 			({ iterations, runs }) => {
@@ -24,10 +34,13 @@ test('the cloth add-on’s frame path allocates nothing', ALONE, async ({ page }
 		warmUpRuns: 40,
 		warmUpIterations: 1_000,
 		sampledIterations: 20_000,
-		// Where the browser inlines a call, the profiler charges the call's objects to the caller, so
-		// the loop counts too.
-		counted: /\/packages\/cloth\/src\/|\/tests\/pages\/sketches\/cloth-frame-loop-sketch\.ts/,
+		counted: COUNTED,
 		pauseEngine: true,
 	};
 	expect(await allocatingPlaces(page, plan, runLoop)).toEqual([]);
+});
+
+test('the cloth add-on’s frames allocate nothing one at a time', ALONE, async ({ page }) => {
+	await openLoop(page);
+	expect(await placesByFrame(page, '__null3dClothFrameLoop', COUNTED)).toEqual([]);
 });

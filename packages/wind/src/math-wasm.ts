@@ -9,19 +9,9 @@ interface WindExports {
 	wind_state(): number;
 	wind_values(): number;
 	wind_solved(): number;
-	wind_sample(x: number, y: number, z: number, time: number): number;
-	wind_update(
-		step: number,
-		pressure: number,
-		cameraX: number,
-		cameraZ: number,
-		box: number,
-		pushRadius: number,
-		now: number,
-		solved: number,
-		drawn: number,
-		held: number,
-	): number;
+	wind_input(): number;
+	wind_sample(): number;
+	wind_update(drawn: number, held: number): number;
 }
 
 /** The loaded wind math: its buffers and the calls over them. */
@@ -30,23 +20,22 @@ export interface WindMath {
 	readonly state: Float64Array;
 	/** The solver's 32 values, written by `update`. */
 	readonly values: Float64Array;
-	/** Writes the air's velocity at a place into `out`. */
-	sample(x: number, y: number, z: number, time: number, out: [number, number, number]): void;
-	/** Builds the frame's solver values, writes the new solved time and answers the owed runs. */
-	update(
-		step: number,
-		pressure: number,
-		cameraX: number,
-		cameraZ: number,
-		box: number,
-		pushRadius: number,
-		now: number,
-		solved: number,
-		drawn: number,
-		held: number,
-	): number;
-	/** The time the air has run to after the last update. */
-	solved(): number;
+	/** The time that the air has run to after the last update, in the first element. */
+	readonly solved: Float64Array;
+	/**
+	 * What the next call takes. A list carries it because the browser makes an object for each
+	 * fraction that crosses into the module. `sample` takes the place's x, y and z, and the time.
+	 * `update` takes the step, the pressure's steps, the camera's x and z, the box's size, the push
+	 * radius, the time, and the time that the air has run to.
+	 */
+	readonly input: Float64Array;
+	/** Writes the air's velocity at the place and time in `input` into `out`. */
+	sample(out: [number, number, number]): void;
+	/**
+	 * Builds the frame's solver values from `input`, writes the new solved time and answers the owed
+	 * runs. `drawn` and `held` are 1 or 0.
+	 */
+	update(drawn: number, held: number): number;
 }
 
 let instance: WindMath | undefined;
@@ -59,39 +48,21 @@ export function createWindMath(module: WebAssembly.Instance): WindMath {
 	const buffer = exports.memory.buffer;
 	const state = new Float64Array(buffer, exports.wind_state(), 33);
 	const values = new Float64Array(buffer, exports.wind_values(), 32);
-	const solvedView = new Float64Array(buffer, exports.wind_solved(), 1);
-	let outView: Float64Array | undefined;
-	let outAt = 0;
+	const solved = new Float64Array(buffer, exports.wind_solved(), 1);
+	const input = new Float64Array(buffer, exports.wind_input(), 8);
+	const velocity = new Float64Array(buffer, exports.wind_sample(), 3);
 	return {
 		state,
 		values,
-		sample(x, y, z, time, out) {
-			const at = exports.wind_sample(x, y, z, time);
-			if (at !== outAt || outView === undefined) {
-				outAt = at;
-				outView = new Float64Array(exports.memory.buffer, at, 3);
-			}
-			out[0] = outView[0] as number;
-			out[1] = outView[1] as number;
-			out[2] = outView[2] as number;
+		solved,
+		input,
+		sample(out) {
+			exports.wind_sample();
+			out[0] = velocity[0] as number;
+			out[1] = velocity[1] as number;
+			out[2] = velocity[2] as number;
 		},
-		update(step, pressure, cameraX, cameraZ, box, pushRadius, now, solved, drawn, held) {
-			return exports.wind_update(
-				step,
-				pressure,
-				cameraX,
-				cameraZ,
-				box,
-				pushRadius,
-				now,
-				solved,
-				drawn,
-				held,
-			);
-		},
-		solved() {
-			return solvedView[0] as number;
-		},
+		update: (drawn, held) => exports.wind_update(drawn, held),
 	};
 }
 

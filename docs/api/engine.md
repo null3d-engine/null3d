@@ -262,7 +262,7 @@ start does not warn.
 
 Before `core`, `memory-wait` comes when the browser has refused the engine's memory for 10 seconds. A browser can hold memory that an earlier engine used for a while after it stops, and Safari at times held it for 40 seconds. The engine keeps trying for about 45 seconds in all, then fails with E1109. Show the user that the start takes longer than usual.
 
-A worker's script, or a file that the script imports, can fail to load now and then. The engine starts one more copy of such a worker before it reports the failure. It calls `onWorkerRetry` with the worker's role and the address of its script, and warns in the console. When the second copy fails too, the start rejects with [E1405](../errors/E1405.md), whose message names the worker and its script.
+A worker's script, or a file that the script imports, can fail to load now and then. The engine starts a second copy of such a worker before it reports the failure. It calls `onWorkerRetry` with the worker's role and the address of its script, and warns in the console. The start waits while that copy loads. On a slow line, a copy can fail because the engine's core takes the bytes, and then the engine starts a further copy. When a copy fails sooner, or stays silent for 90 seconds after the core's last byte, the start rejects with [E1405](../errors/E1405.md), whose message names the worker and its script. Engine files from another origin, such as a CDN, get no second copy ([The engine's files on a CDN](../getting-started/hosting.md#the-engines-files-on-a-cdn)).
 
 An `AbortSignal` in `signal` cancels a start in progress. Then `createEngine` stops the engine's threads and rejects with the signal's reason. It also ends a start that waits for the engine on its canvas to stop. That stop goes on.
 
@@ -323,7 +323,7 @@ The canvas takes its size from CSS. The engine sizes the canvas's drawing buffer
 | `antialias` | The preset's mode | `'msaa'`, `'fxaa'` or `'none'`, in place of the preset's anti-aliasing mode: [GPU tiers and backends](../concepts/backends.md#color-and-anti-aliasing-on-each-tier). The `?aa=` switch wins over it. |
 | `hdr` | The device's path | `false` draws the scene into 8-bit color, where each material's shader applies the output transform, instead of HDR color, which the final pass tone maps. Both paths honor a material's `toneMapped: false`, and the 8-bit path also honors it on a blended surface: [Materials that keep their display color](../concepts/color-management.md#materials-that-keep-their-display-color). The `?hdr=off` switch takes that path too. |
 | `shadowTiles`, `shadowTileSize`, `pointLightShadows` | The preset's values | The shadows of spot and point lights, in place of the preset's settings: [Shadows](../concepts/shadows.md#settings). Each is fixed while the engine runs. |
-| `cloudSteps` | The preset's value | The steps of each ray of the sky's volumetric cloud tier, in place of the preset's value: 0 draws the flat layer, and a number above 0 the volumetric clouds, at that many steps. WebGL2 and compatibility mode stop at Medium, so a page there reaches the tier with this option or with `quality.set`. The tier's noise and shaders load at its first use: [Quality API](quality.md#settings). |
+| `cloudSteps` | The preset's value | The steps of each ray of the sky's volumetric cloud tier, in place of the preset's value: 0 draws the flat layer, and a number above 0 the volumetric clouds, at that many steps. A page on Low or Medium, or in compatibility mode, which stops at Medium, reaches the tier with this option or with `quality.set`. The tier's noise and shaders load at its first use: [Quality API](quality.md#settings). |
 | `shadowCascades`, `shadowMapSize`, `heroTileSize`, `gpuOcclusion`, `morphTargets`, `softwareOcclusion`, `textureMemoryMiB` | The preset's values | These settings, in place of the preset's values: [Quality API](quality.md#settings). |
 | `depthPrepass` | `true` on WebGL2 and `false` on WebGPU, on every preset | `true` draws the depth of the opaque objects before they are shaded: [The depth prepass](../concepts/quality-presets.md#the-depth-prepass). The `?prepass=` switch wins over it. |
 | `momentTransparency` | `false` on every preset | `true` blends the camera's blended surfaces in a layer that needs no sort, and draws those surfaces twice: [Moment transparency](materials.md#moment-transparency). It stays fixed while the engine runs. The `?moments=` switch wins over it. |
@@ -343,7 +343,7 @@ The canvas takes its size from CSS. The engine sizes the canvas's drawing buffer
 | `onSketchMessage` | None | Receives the sketch's messages from the start of its setup: [Messages](page.md) |
 | `onSketchError` | None | Receives each distinct error that the sketch's frame code throws while the engine runs, and the failure of work that the sketch named with `ctx.engine.settleAfter`: [The running engine](#the-running-engine) |
 | `debug` | None | The debug view and light-map switches that a development build starts with, before the sketch's setup: `{ view, lightMaps, lightMapDirections, metalEnvironment }`. The `?view=`, `?lightmaps=`, `?lightmap-direction=` and `?metal-env=` switches win over the fields that they set, and a release build ignores the option: [The debug start option](debug.md#the-debug-start-option) |
-| `onWorkerRetry` | None | Called when the engine starts a second copy of a worker whose script did not load: [The start](#the-start) |
+| `onWorkerRetry` | None | Called once when the engine starts a second copy of a worker whose script did not load: [The start](#the-start) |
 | `signal` | None | Cancels the start |
 | `hold` | None | Holds the sketch at a time for image tests: [Testing your sketch](../guides/testing.md). The `?hold=` switch wins over it. |
 | `input` | true | `false` keeps the engine from listening for input, for a page whose input another library records. The sketch's `ctx.input` then stays at rest, and `requestPointerLock()` fails with [E1426](../errors/E1426.md): [Input off](input.md#input-off) |
@@ -424,6 +424,8 @@ console.log(preset, antialias, scenePixelRatio, lowestTier); // 'low', 'fxaa', 0
 
 The mode in `antialias` is the one that draws. It can differ from the option, as on a phone that [would keep MSAA's targets in memory](../concepts/backends.md#color-and-anti-aliasing-on-each-tier).
 
+In compatibility mode, the mode can also change during play. The engine measures whether the screen-space bounce light shows before it trades FXAA for MSAA, and it measures again after the lighting, the scene or the view changes as a whole. `antialiasSettled` is false until that measure answers for the scene as it stands. A test that compares frames across a change of lighting waits for it, because edges look different under each mode.
+
 These values are in [engine.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/engine.ts), [capabilities.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/capabilities.ts) and [limits.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/limits.ts).
 
 ## The running engine
@@ -469,7 +471,7 @@ These calls are in [engine.ts](https://github.com/null3d-engine/null3d/blob/main
 <details>
 <summary>Technical details: how captureFrame reads a frame</summary>
 
-The thread that draws waits for its frame loop to take a new frame, then draws that frame again offscreen and reads it back. So captures back to back give newer frames, even on a slow GPU whose readback holds that thread up. In hold mode it returns the held frame and draws nothing. On a transparent canvas the pixels keep their premultiplied alpha.
+The thread that draws waits for its frame loop to take a new frame, then draws that frame again offscreen and reads it back. So captures back to back give newer frames, even on a slow GPU whose readback holds that thread up. In hold mode it returns the held frame and draws nothing. On a transparent canvas the pixels keep their premultiplied alpha. When the browser takes the GPU away, `captureFrame()` and `capture()` wait for the new device and give the next frame that it draws, or reject with [E1302](../errors/E1302.md) when none starts.
 
 </details>
 
@@ -627,6 +629,7 @@ The thread that draws reads the frame back from the GPU and encodes the image. W
 - When no new frame comes within a second or two, such as after an error stopped the sketch, the image shows the frame drawn last.
 - After `destroy()`, `capture()` fails with [E1414](../errors/E1414.md). So does a capture whose frame the engine could not read back or encode. On WebGPU, the message names the cause when the GPU gives one: a lost device with its reason, or too little GPU memory.
 - A capture also fails when the thread that draws gives no answer within the engine's wait. That wait is twice the time that a frame's pipelines may take, and the message names it and the time. The wait counts only the time that the page shows. A page in a hidden tab draws no frames, so it keeps its whole wait until the tab shows again.
+- When the GPU was lost while the engine is paused, a capture waits for the engine to resume. It fails when the engine stays paused for longer than a frame's pipelines may take.
 
 ## Add-on versions
 

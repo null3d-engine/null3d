@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
 import { EngineError, setErrorFixes } from '../errors/engine-error';
 import { ERROR_FIXES } from '../errors/fixes';
+import { READ_FAILED } from '../shared/control';
 import type { CoreGlue } from '../shared/core';
 import { GpuEpoch, PickRead0 } from '../shared/slot';
 import { CoreMemory } from './memory';
@@ -121,6 +122,18 @@ async function settlesWithin<T>(promise: Promise<T>, ms: number): Promise<Outcom
 }
 
 describe('a pick', () => {
+	test('answers by a ray when the browser failed to read its ids back, and sends the next', async () => {
+		const core = fakeCore();
+		const { picks, slots, calls } = fakePicks(core.core, () => noUv(OBJECT, -1));
+		const first = picks.pick(4, 5);
+		void picks.pick(6, 7);
+		Atomics.store(slots, PickRead0, READ_FAILED);
+		picks.poll(slots);
+		expect(await settlesWithin(first, 100)).toEqual({ value: noUv(OBJECT, -1) });
+		expect(calls).toEqual([{ x: 4, y: 5, frame: -1 }]);
+		expect(core.requested.map(({ x }) => x)).toEqual([4, 6]);
+	});
+
 	test('answers through its promise when the ray fails before the loop starts', async () => {
 		const core = fakeCore();
 		const picks = new ScenePicks(core.core, fakeTargets(), () => {

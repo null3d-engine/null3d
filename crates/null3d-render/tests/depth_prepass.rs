@@ -14,7 +14,9 @@ use null3d_gpu::mock::MockBackend;
 use null3d_render::cpu_culled::{CpuCulledConfig, CpuCulledRenderer};
 use null3d_render::frame::FrameBuilder;
 use null3d_render::gpu_driven::{GpuDrivenRenderer, RendererConfig};
-use null3d_render::materials::{CustomShading, Shading, feature};
+use null3d_render::materials::{CustomShading, MapSlot, Shading, feature};
+use null3d_render::mirror::Mirror;
+use null3d_render::view::{View, ViewTarget};
 
 /// A frame's operations with their operands.
 type Commands = Vec<(Op, Vec<u32>)>;
@@ -94,6 +96,7 @@ fn masked_custom() -> Shading {
         row_values: false,
         caster: true,
         object_ids: false,
+        shapes_depth: false,
     })
 }
 
@@ -173,10 +176,10 @@ fn the_camera_replays_its_depth_bundle_before_its_opaque_bundle_in_one_render_pa
         2,
         "the depth bundle, then the opaque bundle"
     );
-    // The depth bundle draws the solid objects with the depth template and the masked custom
-    // material with its own build, which tests its mask. The opaque bundle shades the lit and
-    // unlit buckets after the prepass, and a masked pair that the prepass cannot follow as without
-    // it.
+    // The depth bundle draws the solid objects with the depth template and the masked pairs with
+    // their own template's build, which tests their mask. The opaque bundle shades the solid
+    // buckets after the prepass, and draws the masked pairs, custom and standard, at the depth
+    // that the prepass found or nearer.
     let depth = &bundles[&executed[0]];
     assert!(!depth.is_empty());
     assert!(depth.contains(&Kind::Depth));
@@ -188,7 +191,7 @@ fn the_camera_replays_its_depth_bundle_before_its_opaque_bundle_in_one_render_pa
     let opaque = &bundles[&executed[1]];
     assert!(opaque.contains(&Kind::AfterPrepass));
     assert!(opaque.contains(&Kind::NearOrEqual));
-    assert!(opaque.contains(&Kind::Shading));
+    assert!(!opaque.contains(&Kind::Shading));
     assert!(!opaque.contains(&Kind::Depth));
     // The blended object draws after both bundles, with a shading pipeline that tests depth as
     // it would without the prepass.
@@ -280,6 +283,96 @@ fn a_masked_custom_material_draws_its_own_depth_build_in_the_prepass_bundle() {
 }
 
 #[test]
+fn a_masked_standard_material_draws_its_own_depth_build_in_the_prepass_bundle() {
+    let mut world = World::build(GpuDrivenRenderer::new(RendererConfig {
+        depth_prepass: true,
+        ..RendererConfig::default()
+    }));
+    world.add_object_with(&grid(1, 1), Shading::Lit, feature::ALPHA_MASK);
+    let mut mock = MockBackend::default();
+    let first = world.step(&mut mock, true);
+    let steady = world.step(&mut mock, false);
+    // The masked standard material's pipelines include the one that draws its depth. The world's
+    // own objects draw with the standard material too, without a mask.
+    let masked: Vec<(u32, Vec<u32>)> = first
+        .iter()
+        .filter(|(op, o)| {
+            *op == Op::CreateRenderPipeline
+                && o[1] == template::INSTANCED_LIT
+                && o[2] & permutation::ALPHA_MASK != 0
+        })
+        .map(|(_, o)| (o[0], o.clone()))
+        .collect();
+    let depth = masked
+        .iter()
+        .find(|(_, o)| o[2] & permutation::PREPASS != 0)
+        .expect("the masked standard material has a depth prepass build");
+    let shading = masked
+        .iter()
+        .find(|(_, o)| o[2] & permutation::PREPASS == 0)
+        .expect("the masked standard material has a shading build");
+    // The prepass draws the build that shades the pair, every bit kept, so it drops the fragments
+    // that the shading drops. It writes no color. A pair with alpha to coverage then shades at
+    // that depth or nearer and writes depth as it would without a prepass. A pair whose cut keeps
+    // a fragment whole or not at all shades only at that depth.
+    assert_eq!(depth.1[2], shading.1[2] | permutation::PREPASS);
+    assert_eq!(
+        depth.1[6] & (state_flags::NO_COLOR_WRITE | state_flags::ALPHA_TO_COVERAGE),
+        state_flags::NO_COLOR_WRITE
+    );
+    let coverage = permutation::ALPHA_COVERAGE | permutation::SAMPLE_MASK;
+    let after = if shading.1[2] & coverage != 0 {
+        state_flags::DEPTH_OR_EQUAL
+    } else {
+        state_flags::DEPTH_EQUAL | state_flags::NO_DEPTH_WRITE
+    };
+    assert_eq!(
+        shading.1[6]
+            & (state_flags::DEPTH_OR_EQUAL
+                | state_flags::DEPTH_EQUAL
+                | state_flags::NO_DEPTH_WRITE),
+        after
+    );
+    let depth_id = depth.0;
+    let kinds = pipelines(&first);
+    let mut bundles: HashMap<u32, Vec<u32>> = HashMap::new();
+    let mut recording = None;
+    for (op, o) in &first {
+        match op {
+            Op::BeginBundle => recording = Some(o[0]),
+            Op::EndBundle => recording = None,
+            Op::SetPipeline if recording.is_some() => {
+                bundles.entry(recording.unwrap()).or_default().push(o[0])
+            }
+            _ => {}
+        }
+    }
+    // It draws in the depth bundle, before the pass that shades it.
+    let depth_bundle = bundles
+        .iter()
+        .find(|(_, ids)| ids.contains(&depth_id))
+        .map(|(&bundle, _)| bundle)
+        .expect("the depth build draws in a bundle");
+    assert!(
+        bundles[&depth_bundle]
+            .iter()
+            .all(|id| matches!(kinds[id], Kind::Depth | Kind::OwnVertexShader)),
+        "the depth bundle holds no shading pipeline"
+    );
+    let pass = first_render_pass(&steady);
+    let executed: Vec<u32> = pass
+        .iter()
+        .filter(|(op, _)| *op == Op::ExecuteBundles)
+        .map(|(_, o)| o[1])
+        .collect();
+    assert_eq!(
+        executed.first(),
+        Some(&depth_bundle),
+        "the depth bundle draws first"
+    );
+}
+
+#[test]
 fn a_masked_custom_material_stays_out_of_the_prepass_without_a_build_for_its_mask() {
     let mut world = World::build(GpuDrivenRenderer::new(RendererConfig {
         depth_prepass: true,
@@ -314,6 +407,68 @@ fn without_the_prepass_no_pipeline_draws_depth_alone_or_tests_for_equal_depth() 
     assert_eq!(executed, 1);
 }
 
+/// The permutation bits and the state of each pipeline that a first frame makes for an opaque custom
+/// material, whose fragment stage shapes its own depth or not.
+fn custom_builds<B: FrameBuilder>(renderer: B, shapes_depth: bool) -> Vec<(u32, u32)> {
+    let mut world = World::build(renderer);
+    let Shading::Custom(custom) = CustomShading::standard(template::CUSTOM_FIRST) else {
+        unreachable!("the shading of a custom material");
+    };
+    let shading = Shading::Custom(CustomShading {
+        shapes_depth,
+        ..custom
+    });
+    world.add_object_with(&grid(1, 1), shading, 0);
+    world
+        .step(&mut MockBackend::default(), true)
+        .iter()
+        .filter(|(op, o)| *op == Op::CreateRenderPipeline && o[1] == template::CUSTOM_FIRST)
+        .map(|(_, o)| (o[2], o[6]))
+        .collect()
+}
+
+/// A shader that discards pixels or writes its own depth has another depth than its triangles, so
+/// nothing draws its depth with its vertex stage alone: neither the prepass nor the occluders' pass
+/// of occlusion culling.
+#[test]
+fn a_custom_shader_that_shapes_its_depth_stays_out_of_the_prepass_and_hides_nothing() {
+    let gpu = |depth_prepass, gpu_occlusion, shapes_depth| {
+        let config = RendererConfig {
+            depth_prepass,
+            gpu_occlusion,
+            ..RendererConfig::default()
+        };
+        custom_builds(GpuDrivenRenderer::new(config), shapes_depth)
+    };
+    let cpu = |shapes_depth| {
+        let config = CpuCulledConfig {
+            depth_prepass: true,
+            ..CpuCulledConfig::default()
+        };
+        custom_builds(CpuCulledRenderer::new(config), shapes_depth)
+    };
+    let builds = [
+        (gpu(true, false, false), gpu(true, false, true)),
+        (gpu(false, true, false), gpu(false, true, true)),
+        (cpu(false), cpu(true)),
+    ];
+    for (plain, shaped) in builds {
+        assert!(
+            plain
+                .iter()
+                .any(|(bits, _)| bits & permutation::PREPASS != 0),
+            "{plain:?}"
+        );
+        assert_eq!(shaped.len(), 1, "one build, which shades: {shaped:?}");
+        let (bits, state) = shaped[0];
+        assert_eq!(bits & permutation::PREPASS, 0);
+        assert_eq!(
+            state & (state_flags::DEPTH_EQUAL | state_flags::NO_DEPTH_WRITE),
+            0
+        );
+    }
+}
+
 /// The first frame and a steady frame of the WebGL2 builder, with the prepass or without it.
 fn webgl2_frames(depth_prepass: bool, multi_draw: bool) -> (Commands, Commands) {
     let mut world = world_with(CpuCulledRenderer::new(CpuCulledConfig {
@@ -342,16 +497,27 @@ fn webgl2_draws_the_depth_of_each_opaque_draw_with_its_own_vertex_shader_first()
             .map(|(_, o)| o[0])
             .collect();
         let order: Vec<Kind> = set.iter().map(|id| kinds[id]).collect();
-        // The prepass draws first. The opaque pass then shades the lit and unlit draws after it,
-        // and the masked one as without it.
+        // The prepass draws first, the masked draws among them. The opaque pass then shades the
+        // solid draws only at the prepass's depth, and the masked ones at that depth or nearer
+        // where alpha to coverage leaves an edge part covered.
         let shading = order
             .iter()
             .position(|&kind| kind != Kind::OwnVertexShader)
             .unwrap();
         assert!(shading > 0, "{order:?}");
         assert!(order[shading..].contains(&Kind::AfterPrepass));
-        assert!(order[shading..].contains(&Kind::Shading));
         assert!(!order[shading..].contains(&Kind::OwnVertexShader));
+        // The masked standard material and the masked custom material each draw a depth build
+        // of their own in the prepass, with their mask's bit.
+        for template in [template::INSTANCED_LIT, template::CUSTOM_FIRST] {
+            let masked_depth = set[..shading].iter().any(|id| {
+                let o = created[id];
+                o[1] == template
+                    && o[2] & (permutation::ALPHA_MASK | permutation::PREPASS)
+                        == permutation::ALPHA_MASK | permutation::PREPASS
+            });
+            assert!(masked_depth, "no masked depth build of template {template}");
+        }
         assert!(!order.contains(&Kind::Depth));
         // Each prepass pipeline is a build of a shading pipeline that draws after it, with the
         // prepass bit: the same template, bits and vertex format, so the same vertex shader.
@@ -361,7 +527,7 @@ fn webgl2_draws_the_depth_of_each_opaque_draw_with_its_own_vertex_shader_first()
                 o[1] == depth[1]
                     && o[2] | permutation::PREPASS == depth[2]
                     && o[7] == depth[7]
-                    && o[6] & state_flags::DEPTH_EQUAL != 0
+                    && o[6] & (state_flags::DEPTH_EQUAL | state_flags::DEPTH_OR_EQUAL) != 0
             });
             assert!(twin, "no shading pipeline follows prepass pipeline {id}");
         }
@@ -376,4 +542,82 @@ fn webgl2_without_the_prepass_draws_each_opaque_draw_once() {
             .values()
             .all(|&kind| kind == Kind::Shading)
     );
+}
+
+/// The kinds of the pipelines that a frame's first render pass draws with, in order: a mirror's,
+/// which draws before the camera's. One object of the scene only casts shadows, which no view of
+/// the scene draws.
+fn mirror_kinds<B: FrameBuilder>(renderer: B) -> Vec<Kind> {
+    let mut world = world_with(renderer);
+    world.add_object_with(&grid(2, 2), Shading::Unlit, feature::ONLY_CASTS);
+    let plane = Mirror::new([0.0, 0.0, 1.0], [0.0, 0.0, -9.0]).unwrap();
+    let mirror = View::mirror(plane, Some(1), None).with_target(ViewTarget {
+        whole: true,
+        halvings: 1,
+        ..ViewTarget::default()
+    });
+    let view = world.renderer.settings_mut().add_view(mirror).unwrap();
+    let texture = world.show(view);
+    world.add_object_with(&grid(2, 2), Shading::UnlitMap, 0);
+    let materials = world.renderer.settings_mut().materials_mut();
+    let floor = materials.len() - 1;
+    materials
+        .set_map(floor, MapSlot::BaseColor, texture, false)
+        .unwrap();
+    let mut mock = MockBackend::default();
+    let first = world.step(&mut mock, true);
+    let kinds = pipelines(&first);
+    let mut bundles: HashMap<u32, Vec<Kind>> = HashMap::new();
+    let mut recording = None;
+    for (op, o) in &first {
+        match op {
+            Op::BeginBundle => recording = Some(o[0]),
+            Op::EndBundle => recording = None,
+            Op::SetPipeline => {
+                if let Some(bundle) = recording {
+                    bundles.entry(bundle).or_default().push(kinds[&o[0]]);
+                }
+            }
+            _ => {}
+        }
+    }
+    first_render_pass(&world.step(&mut mock, false))
+        .iter()
+        .flat_map(|(op, o)| match op {
+            Op::ExecuteBundles => bundles[&o[1]].clone(),
+            Op::SetPipeline => vec![kinds[&o[0]]],
+            _ => Vec::new(),
+        })
+        .collect()
+}
+
+/// A mirror shades its objects without a depth prepass while the camera's view has one: each pair
+/// that the prepass would draw takes a pipeline that writes its own depth, and a pair that stays
+/// out of the prepass keeps its own.
+#[test]
+fn a_mirror_draws_each_object_once_while_the_camera_has_the_prepass() {
+    let gpu = |mirror_prepass| {
+        mirror_kinds(GpuDrivenRenderer::new(RendererConfig {
+            depth_prepass: true,
+            mirror_prepass,
+            ..RendererConfig::default()
+        }))
+    };
+    let cpu = |mirror_prepass| {
+        mirror_kinds(CpuCulledRenderer::new(CpuCulledConfig {
+            depth_prepass: true,
+            mirror_prepass,
+            ..CpuCulledConfig::default()
+        }))
+    };
+    for (alone, with) in [(gpu(false), gpu(true)), (cpu(false), cpu(true))] {
+        assert!(alone.contains(&Kind::NearOrEqual), "{alone:?}");
+        assert!(alone.contains(&Kind::Shading), "{alone:?}");
+        assert!(
+            (alone.iter()).all(|kind| matches!(kind, Kind::NearOrEqual | Kind::Shading)),
+            "{alone:?}"
+        );
+        assert!(with.contains(&Kind::AfterPrepass), "{with:?}");
+        assert!(with.len() > alone.len(), "{with:?}");
+    }
 }

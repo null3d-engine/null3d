@@ -507,7 +507,7 @@ fn made_base(name: &str) -> Option<(&'static str, &'static str)> {
 
 /// The identifiers of GLSL text, each with its byte range and whether a `.` comes right before it,
 /// as before a member. A run of letters, digits and `_` that starts with a digit is a number.
-fn glsl_identifiers(text: &str) -> Vec<(std::ops::Range<usize>, bool)> {
+pub(crate) fn glsl_identifiers(text: &str) -> Vec<(std::ops::Range<usize>, bool)> {
     let bytes = text.as_bytes();
     let word = |byte: u8| byte.is_ascii_alphanumeric() || byte == b'_';
     let mut found = Vec::new();
@@ -532,7 +532,7 @@ fn glsl_identifiers(text: &str) -> Vec<(std::ops::Range<usize>, bool)> {
 /// struct's name, and every identifier of the other items. A struct's members stay out, because a
 /// function names a member only after a `.`. A uniform block's members are names of the whole
 /// shader, so they count.
-fn glsl_outside_names(items: &[String]) -> HashSet<&str> {
+pub(crate) fn glsl_outside_names(items: &[String]) -> HashSet<&str> {
     let mut names = HashSet::new();
     for item in items {
         if let Some(name) = function_name(item) {

@@ -157,8 +157,23 @@ interface ImageTestSettings {
 	 * `tolerance`, for a scene that the software GPU rounds differently on different machines.
 	 */
 	swiftShaderTolerance?: Partial<Tolerance>;
+	/**
+	 * The most pixels, by tier, in which a thread mode's picture may differ from the first mode's, and
+	 * then by one level of a color alone. On every other tier the modes draw the same bytes. The
+	 * test's comment says why its scene needs it and gives the measured spread.
+	 */
+	modeRounding?: Partial<Record<Tier, number>>;
 	/** How far an image from another browser or device may stray from the real-GPU references. */
 	deviceTolerance?: Partial<Tolerance>;
+	/**
+	 * How far an Apple GPU's drawing without multisampling may differ, on each tier and with each
+	 * anti-aliasing mode that the frames drew with, between thread modes and from a reference. Such
+	 * a GPU shades neighbouring small triangles of one draw in shared 2x2 groups and switches between
+	 * a few ways to group them, so a scene of many small triangles lands on one of a few exact
+	 * pictures. Each bound is the test's own measured worst case with a small margin (D-499); a tier
+	 * and mode without one must match exactly.
+	 */
+	freeGrouping?: FreeGrouping;
 	/**
 	 * How far a device's own drawing may stray from the reference that the device keeps, on top of
 	 * `tolerance`, for a rasterizer whose rounding differs between the machines of that device's
@@ -280,6 +295,8 @@ export interface ImageRun {
 	expect: Readonly<Record<string, unknown>>;
 	/** Whose references the run compares with: the test and the tier that make them. */
 	reference: { test: string; tier: Tier; devices: readonly string[] };
+	/** The most pixels that may differ by one level from the first thread mode's picture. */
+	modeRounding?: number;
 	/** The other accepted drawings that the test records, from its own manifest entry. */
 	otherDrawings?: readonly OtherDrawing[];
 	/** The browsers that cannot draw this picture, as ImageTest.without names them. */
@@ -296,6 +313,8 @@ export interface ImageRun {
 	/** The tolerance against SwiftShader's references, where it differs from `tolerance`. */
 	swiftShaderTolerance?: Tolerance;
 	deviceTolerance: Tolerance;
+	/** The test's bounds of free pixel grouping on the run's tier, by anti-aliasing mode. */
+	freeGrouping?: FreeGroupingModes;
 	/** The tolerance against a device's own reference, where the test measures one. */
 	deviceReferenceTolerance?: Tolerance;
 	/** The run of the test's first mode on the same tier, whose pixels every other mode must match. */
@@ -327,6 +346,12 @@ function modesOf(test: ImageTest): readonly (EngineMode | undefined)[] {
 	return names.map((name) => ENGINE_MODES.find((mode) => mode.name === name) as EngineMode);
 }
 
+/**
+ * The switch that makes every run's page publish the digests of what the engine handed the GPU, which
+ * each thread mode must match byte for byte (`digestProblems`).
+ */
+export const DIGEST_SWITCH = 'digest=on';
+
 /** A switch value with the characters that would end it escaped. Slashes stay, for easy reading. */
 const switchValue = (value: string) => encodeURIComponent(value).replaceAll('%2F', '/');
 
@@ -344,6 +369,7 @@ function pathOf(test: ImageTest, tier: Tier, mode: EngineMode | undefined): stri
 		ownSwitches.some((entry) => entry.startsWith('preset=')) ? undefined : REFERENCE_PRESET_SWITCH,
 		...ownSwitches,
 		test.wordList === undefined ? undefined : 'permutations=record',
+		DIGEST_SWITCH,
 		...('sketch' in test
 			? [`size=${width}x${height}`, `sketch=${switchValue(`/${test.sketch}`)}`]
 			: []),
@@ -443,6 +469,7 @@ export function imageRuns(tests: readonly ImageTest[]): ImageRun[] {
 					tier: owner.sameOnEveryTier ? (tiersOf(owner)[0] as Tier) : tier,
 					devices: owner.devices ?? [],
 				},
+				...(test.modeRounding?.[tier] && { modeRounding: test.modeRounding[tier] }),
 				...(owner.otherDrawings && { otherDrawings: owner.otherDrawings }),
 				tolerance: { ...TOLERANCE, ...test.tolerance },
 				...(test.samePicture && { samePicture: test.samePicture }),
@@ -450,6 +477,7 @@ export function imageRuns(tests: readonly ImageTest[]): ImageRun[] {
 					swiftShaderTolerance: { ...TOLERANCE, ...test.tolerance, ...test.swiftShaderTolerance },
 				}),
 				deviceTolerance: { ...DEVICE_TOLERANCE, ...test.deviceTolerance },
+				...(test.freeGrouping?.[tier] && { freeGrouping: test.freeGrouping[tier] }),
 				...(test.deviceReferenceTolerance && {
 					deviceReferenceTolerance: {
 						...TOLERANCE,
@@ -700,11 +728,15 @@ function* neededReferences(run: ImageRun): Generator<{ place: Place; file: strin
 
 /**
  * What is wrong with the references on disk, without a browser: the missing and the unused files
- * and the pictures that two tests of one scene share, with the count of files that it read. The
+ * and the pictures that two tests of one scene share or that would pass as each other, with the
+ * count of files that it read. The
  * unit check (`bun run check`) and the report of every fixed limit (`bun run limits`) both call it,
  * so the two can never disagree about the reference set.
  */
-export function referenceProblemsOnDisk(runs: readonly ImageRun[]): {
+export function referenceProblemsOnDisk(
+	runs: readonly ImageRun[],
+	closes: readonly ClosePictures[],
+): {
 	files: number;
 	problems: string[];
 } {
@@ -717,6 +749,7 @@ export function referenceProblemsOnDisk(runs: readonly ImageRun[]): {
 			...referenceFileProblems(runs, files),
 			...otherDrawingProblems(runs),
 			...sharedReferenceProblems(runs, referenceDigest),
+			...closeReferenceProblems(runs, referencePicture, closes),
 		],
 	};
 }
@@ -956,8 +989,7 @@ export function sharedReferenceProblems(
 					continue;
 				}
 				// One test's own tiers, and a pair whose note records one picture, are no fault.
-				if (seen.run.test === run.test) continue;
-				if (run.samePicture === seen.run.test || seen.run.samePicture === run.test) continue;
+				if (seen.run.test === run.test || recordsOnePicture(run, seen.run)) continue;
 				problems.push(
 					`${file} is the same picture as ${seen.file}: ${run.test} and ${seen.run.test} draw one scene and must draw it differently. If ${run.test} must draw ${seen.run.test}'s image, name ${seen.run.test} in its 'reference'`,
 				);
@@ -965,6 +997,128 @@ export function sharedReferenceProblems(
 	}
 	// The runs of one test on many tiers and modes report one pair once.
 	return [...new Set(problems)].sort();
+}
+
+/**
+ * Two tests of one scene whose references may pass as each other, with the measured reason: a
+ * feature whose effect on its test's scene stays within the tests' tolerance. `tiers` limits the
+ * entry to some GPU paths; without it, it holds on every path that draws both tests.
+ */
+export interface ClosePictures {
+	tests: readonly [string, string];
+	tiers?: readonly Tier[];
+	reason: string;
+}
+
+/**
+ * What is wrong with the references of tests that draw one scene, beyond pictures that are byte for
+ * byte the same (`sharedReferenceProblems`): two of the scene's tests whose pictures from one place
+ * would pass as each other under the looser of the two tests' tolerances. Such a pair cannot tell
+ * whether the feature that tells the tests apart draws at all: a reflection grid setting that the
+ * engine ignored drew a picture within a fraction of a level of its partner's on WebGPU. A pair
+ * whose feature changes little in its scene says why in `closes`. An entry of `closes` for a pair
+ * whose pictures no longer pass as each other on any of its tiers is a problem too, so the list
+ * holds only what the references show.
+ *
+ * `picture` gives a reference's pixels, or undefined while the file is missing.
+ */
+export function closeReferenceProblems(
+	runs: readonly ImageRun[],
+	picture: (file: string) => RgbaImage | undefined,
+	closes: readonly ClosePictures[],
+): string[] {
+	const pairKey = (a: string, b: string) => (a < b ? `${a}\n${b}` : `${b}\n${a}`);
+	const entries = new Map(closes.map((close) => [pairKey(...close.tests), close]));
+	const used = new Set<ClosePictures>();
+	const scenes = new Map<string, ImageRun[]>();
+	for (const run of runs) {
+		if (run.reference.test !== run.test) continue;
+		const found = scenes.get(run.scene);
+		if (found) found.push(run);
+		else scenes.set(run.scene, [run]);
+	}
+	const problems: string[] = [];
+	for (const scene of [...scenes.keys()].sort()) {
+		// The references of one folder, each once, with the run that keeps it.
+		const folders = new Map<string, Map<string, ImageRun>>();
+		for (const run of scenes.get(scene) as ImageRun[])
+			for (const { file } of neededReferences(run)) {
+				const folder = file.slice(0, file.lastIndexOf('/'));
+				const kept = folders.get(folder) ?? new Map<string, ImageRun>();
+				if (!kept.has(file)) kept.set(file, run);
+				folders.set(folder, kept);
+			}
+		for (const kept of folders.values()) {
+			const list = [...kept];
+			for (let i = 0; i < list.length; i++)
+				for (let j = i + 1; j < list.length; j++) {
+					const [fileA, a] = list[i] as [string, ImageRun];
+					const [fileB, b] = list[j] as [string, ImageRun];
+					if (a.test === b.test || recordsOnePicture(a, b)) continue;
+					const imageA = picture(fileA);
+					const imageB = picture(fileB);
+					if (!imageA || !imageB) continue;
+					if (!passesAsEachOther(imageA, imageB, looserTolerance(a.tolerance, b.tolerance)))
+						continue;
+					const entry = entries.get(pairKey(a.test, b.test));
+					if (entry && (entry.tiers === undefined || entry.tiers.includes(a.tier))) {
+						used.add(entry);
+						continue;
+					}
+					problems.push(
+						`${fileA} and ${fileB} would pass as each other: ${a.test} and ${b.test} draw one scene, and a picture that passes for both cannot show that the feature which tells them apart draws. Make the feature show in the scene, or record the measured reason in tests/image/close-pictures.ts`,
+					);
+				}
+		}
+	}
+	for (const close of closes)
+		if (!used.has(close))
+			problems.push(
+				`tests/image/close-pictures.ts records ${close.tests[0]} and ${close.tests[1]}${close.tiers ? ` on ${close.tiers.join(', ')}` : ''}, whose pictures no longer pass as each other there. Remove the entry`,
+			);
+	return [...new Set(problems)].sort();
+}
+
+/**
+ * True when two runs record one picture: one names the other in `samePicture`, or both name the
+ * same third test there.
+ */
+const recordsOnePicture = (a: ImageRun, b: ImageRun): boolean =>
+	a.samePicture === b.test ||
+	b.samePicture === a.test ||
+	(a.samePicture !== undefined && a.samePicture === b.samePicture);
+
+/** The looser of two tolerances, figure by figure. */
+const looserTolerance = (a: Tolerance, b: Tolerance): Tolerance => ({
+	threshold: Math.max(a.threshold, b.threshold),
+	maxDiffRatio: Math.max(a.maxDiffRatio, b.maxDiffRatio),
+	maxMeanDifference: Math.max(a.maxMeanDifference, b.maxMeanDifference),
+});
+
+/**
+ * True when two images of one size pass as each other under `tolerance`. Most pairs of a scene
+ * differ by far more than its mean bound, which a scan of the channels finds before the pixel
+ * comparison, so the check of every pair stays quick.
+ */
+function passesAsEachOther(a: RgbaImage, b: RgbaImage, tolerance: Tolerance): boolean {
+	if (a.width !== b.width || a.height !== b.height) return false;
+	const limit = tolerance.maxMeanDifference * a.width * a.height;
+	const sums = [0, 0, 0];
+	for (let i = 0; i < a.data.length; i += 4)
+		for (let channel = 0; channel < 3; channel++) {
+			const sum =
+				(sums[channel] as number) +
+				Math.abs((a.data[i + channel] as number) - (b.data[i + channel] as number));
+			if (sum > limit) return false;
+			sums[channel] = sum;
+		}
+	return withinTolerance(compareImages(a, b, tolerance.threshold), tolerance);
+}
+
+/** A reference's pixels, or undefined while the file is missing. */
+export function referencePicture(file: string): RgbaImage | undefined {
+	const path = join(HARNESS_DIRS.references, file);
+	return existsSync(path) ? readPng(path) : undefined;
 }
 
 /** A reference file's contents, as a digest, or undefined while the file is missing. */
@@ -1213,9 +1367,14 @@ export function compareWithReference(
 		}
 		accepted.push({ file, image: expected });
 	}
+	// An Apple GPU without multisampling may also draw an accepted picture within the test's bound
+	// of free pixel grouping, as its thread modes may.
+	const bound = page && freeGroupingOf(run, page);
 	const compared = accepted.map(({ file, image: expected }) => ({
 		file,
 		...compareImages(expected, image, tolerance.threshold),
+		grouped:
+			bound !== undefined && withinFreeGrouping(pixelDifference(expected.data, image.data), bound),
 	}));
 	// Any accepted picture within the tolerance passes. The closest decides the candidate and its
 	// diff, so the closest file is the one that the facts name: the one with the fewest figures past
@@ -1224,7 +1383,7 @@ export function compareWithReference(
 	const closest = compared.reduce((best, next) =>
 		over(next) < over(best) || (over(next) === over(best) && next.share < best.share) ? next : best,
 	);
-	const matched = compared.find((c) => withinTolerance(c, tolerance));
+	const matched = compared.find((c) => c.grouped || withinTolerance(c, tolerance));
 	const shares = compared.map(({ file, share, mean }) => ({ reference: file, share, mean }));
 	if (keepDrawn)
 		saveDrawnImage(run, place, image, closest.share, dirs, page, {
@@ -1331,6 +1490,76 @@ export function imageOf(
 	return { width, height, data };
 }
 
+/**
+ * What is wrong with a thread mode's digests against the first mode's: each mode must hand the GPU
+ * the same commands and the same bytes, frame by frame. Names the first entry that differs.
+ */
+export function digestProblems(first: ItemResult, result: ItemResult): string[] {
+	const expected = first.digests;
+	const actual = result.digests;
+	if (expected === undefined && actual === undefined) return [];
+	if (!Array.isArray(expected) || !Array.isArray(actual))
+		return ['a thread mode published no digests of what the engine handed the GPU'];
+	const length = Math.max(expected.length, actual.length);
+	for (let k = 0; k < length; k++)
+		if (expected[k] !== actual[k])
+			return [
+				`the engine handed the GPU other commands or bytes than in the first thread mode: ${String(actual[k] ?? 'nothing')}, where the first mode had ${String(expected[k] ?? 'nothing')}`,
+			];
+	return [];
+}
+
+/** How far two drawings of one frame may differ: at most some pixels, each by up to some levels of 255. */
+export interface FreeGroupingBound {
+	pixels: number;
+	levels: number;
+}
+
+/** A test's bounds of free pixel grouping on one tier, by the anti-aliasing that the frames drew with. */
+export type FreeGroupingModes = Partial<Record<'none' | 'fxaa', FreeGroupingBound>>;
+
+/** A test's bounds of free pixel grouping, by tier. */
+export type FreeGrouping = Partial<Record<Tier, FreeGroupingModes>>;
+
+/**
+ * The run's bound of free pixel grouping for a drawing: the test's bound on the run's tier for the
+ * anti-aliasing that the frames drew with, on an Apple GPU, as the page's own facts report the
+ * GPU's maker and the anti-aliasing. Undefined for every other drawing, which must match exactly.
+ */
+export function freeGroupingOf(
+	run: Pick<ImageRun, 'freeGrouping'>,
+	facts: Record<string, unknown>,
+): FreeGroupingBound | undefined {
+	const vendor = typeof facts.gpuVendor === 'string' ? facts.gpuVendor : '';
+	const mode = facts.antialias;
+	if (!vendor.includes('apple') || (mode !== 'none' && mode !== 'fxaa')) return undefined;
+	return run.freeGrouping?.[mode];
+}
+
+/** How many pixels of two RGBA images of one size differ, and the largest step of any channel. */
+export function pixelDifference(a: Uint8Array, b: Uint8Array): { count: number; levels: number } {
+	let count = 0;
+	let levels = 0;
+	for (let i = 0; i < a.length; i += 4) {
+		let step = 0;
+		for (let c = 0; c < 4; c++)
+			step = Math.max(step, Math.abs((a[i + c] as number) - (b[i + c] as number)));
+		if (step > 0) {
+			count++;
+			levels = Math.max(levels, step);
+		}
+	}
+	return { count, levels };
+}
+
+/** True when a difference stays within a bound of free pixel grouping. */
+export function withinFreeGrouping(
+	difference: { count: number; levels: number },
+	bound: FreeGroupingBound,
+): boolean {
+	return difference.count <= bound.pixels && difference.levels <= bound.levels;
+}
+
 /** How many pixels of two images of one size differ at all. */
 export function differentPixels(a: Uint8Array, b: Uint8Array): number {
 	let count = 0;
@@ -1382,6 +1611,8 @@ const PAGE_FACTS = [
 	'depth',
 	'clipControl',
 	'drewAsked',
+	'antialias',
+	'gpuVendor',
 ] as const;
 
 /** The page's own facts about a drawing, without the pixels and the sketch's messages. */
@@ -1433,14 +1664,23 @@ export function imageProblems(
 	for (const [field, value] of Object.entries(run.expect))
 		if (!isDeepStrictEqual(result[field], value))
 			problems.push(`${field} is ${JSON.stringify(result[field])}, not ${JSON.stringify(value)}`);
+	if (first) problems.push(...digestProblems(first, result));
 	const image = imageOf(result, run.size);
 	if (typeof image === 'string') return [...problems, image];
 	const firstImage = first && imageOf(first, run.size);
 	if (firstImage && typeof firstImage !== 'string') {
-		const count = differentPixels(firstImage.data, image.data);
-		if (count > 0)
+		const difference = pixelDifference(firstImage.data, image.data);
+		// Both modes must report the same bound, from the same GPU and anti-aliasing.
+		const bound = freeGroupingOf(run, result);
+		const free = bound !== undefined && bound === freeGroupingOf(run, first) ? bound : undefined;
+		const rounded =
+			difference.count <= (run.modeRounding ?? 0) &&
+			differentShare(firstImage.data, image.data, 1) === 0;
+		if (difference.count > 0 && !(free && withinFreeGrouping(difference, free)) && !rounded)
 			problems.push(
-				`${count} pixels differ from the image of the first thread mode, which every mode must draw`,
+				free
+					? `${difference.count} pixels differ from the image of the first thread mode, by up to ${difference.levels} levels, and the test lets an Apple GPU drawing with ${String(result.antialias)} anti-aliasing differ at ${free.pixels} pixels by up to ${free.levels} levels`
+					: `${difference.count} pixels differ from the image of the first thread mode, which every mode must draw`,
 			);
 	}
 	return [...problems, ...compareWithReference(run, place, image, dirs, pageFactsOf(result))];

@@ -21,6 +21,7 @@ use null3d_gpu::drawlist::{
 
 use super::ids;
 use crate::frame::{RecordError, UploadArena, words_as_bytes};
+use crate::pipelines::{BuildsAhead, Created};
 use crate::view::{MAX_VIEWS, ViewId};
 
 /// Bytes of the blocks' uniform block: the blocks across and up, then two zeros.
@@ -46,7 +47,7 @@ struct ViewFit {
 pub(super) struct LightDepths {
     views: [ViewFit; MAX_VIEWS],
     /// True once the pass's two pipelines exist.
-    pipelines: bool,
+    pipelines: Created,
     /// True once the reduction's buffer exists.
     buffer: bool,
 }
@@ -54,8 +55,14 @@ pub(super) struct LightDepths {
 impl LightDepths {
     /// Records the creation of the pass's pipelines: for a depth target of one sample, and for a
     /// multisampled one. Returns true when it recorded them.
-    pub(super) fn create_pipelines(&mut self, list: &mut DrawList) -> Result<bool, RecordError> {
-        if self.pipelines {
+    pub(super) fn create_pipelines(
+        &mut self,
+        list: &mut DrawList,
+        frame: u32,
+        builds: BuildsAhead,
+        pipelines_built: u32,
+    ) -> Result<bool, RecordError> {
+        if !(self.pipelines).wanted(frame, builds, pipelines_built) {
             return Ok(false);
         }
         for (id, template) in [
@@ -66,7 +73,6 @@ impl LightDepths {
         ] {
             list.push(Op::CreateComputePipeline, &[id, template, 0])?;
         }
-        self.pipelines = true;
         Ok(true)
     }
 
@@ -206,7 +212,7 @@ mod tests {
         let camera = &depths.views[ViewId::CAMERA.index()];
         assert!(depths.buffer && camera.made && camera.bound_depth == 7);
         depths.forget_gpu();
-        assert!(!depths.buffer && !depths.pipelines);
+        assert!(!depths.buffer && !depths.pipelines.made());
         assert!(!depths.views[ViewId::CAMERA.index()].made);
         depths.create_buffer(&mut list).unwrap();
         assert!(depths.buffer);

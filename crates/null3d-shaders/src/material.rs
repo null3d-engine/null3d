@@ -743,6 +743,9 @@ pub struct MaterialOutput {
     /// True when the WGSL sets or reads the surface's alpha, so the material has the builds of
     /// alpha to coverage, the alpha hash, a masked shadow caster and a masked motion.
     pub alpha: bool,
+    /// True when the fragment stage can leave a sample that the triangle covers or write a depth of
+    /// its own, so a pass that draws depth with the vertex stage alone does not match the surface.
+    pub shapes_depth: bool,
     /// The permutation bits of every build that the material has on both GPU paths, also those
     /// that a shader list leaves out, which tell the engine what the material can draw.
     pub permutations: u32,
@@ -807,11 +810,29 @@ fn mesh_inputs(wgsl: &str, entry: &str) -> (Vec<u32>, u32) {
 
 /// The mesh inputs of the base WebGPU build among `built`, whose vertex entry point is `entry`.
 fn built_inputs(built: &BTreeMap<String, VariantOutput>, entry: &str) -> (Vec<u32>, u32) {
+    plainest_wgsl(built).map_or((Vec::new(), 0), |wgsl| mesh_inputs(wgsl, entry))
+}
+
+/// The WGSL of the material's build without permutation bits, or `None` for a share of the builds
+/// that does not hold it.
+fn plainest_wgsl(built: &BTreeMap<String, VariantOutput>) -> Option<&str> {
     built
         .values()
         .filter(|variant| variant.permutation == 0)
         .find_map(|variant| variant.wgsl.as_ref())
-        .map_or((Vec::new(), 0), |wgsl| mesh_inputs(&wgsl.source, entry))
+        .map(|wgsl| &*wgsl.source)
+}
+
+/// The words of WGSL with which a fragment stage drops samples or moves their depth.
+const DEPTH_WORDS: [&str; 3] = ["discard", "frag_depth", "sample_mask"];
+
+/// True when a material's fragment stage may drop samples or write its own depth: the `tokens` of
+/// its WGSL say so, or its plainest build does, which holds the functions that it imports. The
+/// template's own tests of the alpha and of a fading level are in other builds. A word that an
+/// imported module holds under a condition that the plainest build does not meet is not found.
+fn shapes_depth(tokens: &[Token], built: &BTreeMap<String, VariantOutput>) -> bool {
+    let named = |tokens: &[Token]| tokens.iter().any(|token| DEPTH_WORDS.contains(&token.text));
+    named(tokens) || plainest_wgsl(built).is_some_and(|wgsl| named(&tokenize(wgsl)))
 }
 
 /// True when a custom material's WGSL sets or reads the surface's `transmission`, so the material
@@ -1111,6 +1132,7 @@ impl Compiler {
         // second set is no attribute that a mesh needs.
         let attributes = attributes & !vertex::UV1;
         errors.or(MaterialOutput {
+            shapes_depth: shapes_depth(&tokens, &built),
             functions: declared.iter().map(|hook| hook.name.to_owned()).collect(),
             uniforms: uniforms.map_or_else(Vec::new, |found| found.fields),
             textures: texture_fields,
@@ -1229,6 +1251,7 @@ impl Compiler {
         }
         let (locations, attributes) = built_inputs(&built, vertex_entry);
         errors.or(MaterialOutput {
+            shapes_depth: shapes_depth(&tokens, &built),
             functions: Vec::new(),
             uniforms: Vec::new(),
             textures: Vec::new(),

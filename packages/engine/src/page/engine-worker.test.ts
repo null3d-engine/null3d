@@ -17,14 +17,9 @@ import { BUILD_WAIT_LIMIT_MS } from '../render/scene-renderer';
 import { Slot } from '../shared/control';
 import { SETUP_STARTED } from '../shared/texture-progress';
 import { VERSION } from '../shared/version';
+import { heardBytes, RETRY_REPLY_MS, SLOW_LOAD_MS } from '../shared/worker-start';
 import { relayMissingVariants, type WorkerReply } from '../workers/protocol';
-import {
-	EngineWorker,
-	RETRY_REPLY_MS,
-	resetMissingWords,
-	routeJobReady,
-	WORKER_REPLY_LIMIT_MS,
-} from './engine';
+import { EngineWorker, resetMissingWords, routeJobReady, WORKER_REPLY_LIMIT_MS } from './engine';
 
 beforeEach(() => setErrorFixes(ERROR_FIXES));
 
@@ -55,6 +50,22 @@ function fakeWorker() {
 		raw: worker,
 		loadFailure,
 		threw,
+	};
+}
+
+/** Holds the clock that the code reads, so that a test passes time by hand. */
+function heldClock() {
+	// Whole milliseconds keep the sums exact, so that a wait ends on its last millisecond.
+	const start = Math.ceil(performance.now());
+	let passed = 0;
+	const spy = spyOn(performance, 'now').mockImplementation(() => start + passed);
+	// The page keeps the time of the last byte, which an earlier test may have moved ahead.
+	heardBytes();
+	return {
+		pass: (ms: number) => {
+			passed += ms;
+		},
+		restore: () => spy.mockRestore(),
 	};
 }
 
@@ -558,6 +569,7 @@ test('the copy starts before the failed worker stops', () => {
 
 test('a copy that sends nothing fails the start with E1405, naming its script', async () => {
 	const timers = heldTimers();
+	const clock = heldClock();
 	try {
 		const first = fakeWorker();
 		const second = fakeWorker();
@@ -572,6 +584,7 @@ test('a copy that sends nothing fails the start with E1405, naming its script', 
 		first.loadFailure();
 		// The wait for the copy's first reply is armed while nothing else fails the start.
 		expect(timers.armed()).toBe(1);
+		clock.pass(RETRY_REPLY_MS);
 		timers.fire();
 		await expect(engineWorker.ready()).rejects.toThrow(
 			`the render worker did not start: its script at ${SCRIPT}, or a file that it imports, did not load, and a second copy sent nothing within ${RETRY_REPLY_MS / 1000} s.`,
@@ -586,8 +599,143 @@ test('a copy that sends nothing fails the start with E1405, naming its script', 
 		await engineWorker.stopDrawing();
 		expect(engineWorker.cleanStop).toBe(false);
 	} finally {
+		clock.restore();
 		timers.restore();
 	}
+});
+
+test("a copy's wait starts over while the core's bytes arrive", async () => {
+	const timers = heldTimers();
+	const clock = heldClock();
+	try {
+		const first = fakeWorker();
+		const second = fakeWorker();
+		const { events } = unwatched();
+		const engineWorker = new EngineWorker(
+			first.worker,
+			'render',
+			SCRIPT,
+			events,
+			() => second.worker,
+		);
+		const settled = engineWorker.ready().then(
+			() => 'ready',
+			(error: Error) => error.message,
+		);
+		first.loadFailure();
+		clock.pass(RETRY_REPLY_MS / 2);
+		heardBytes();
+		clock.pass(RETRY_REPLY_MS / 2);
+		timers.fire();
+		expect(await Promise.race([settled, Promise.resolve('waiting')])).toBe('waiting');
+		expect(timers.armed()).toBe(1);
+		// The wait counts from the last byte, not from the check before: the line or the copy is dead.
+		clock.pass(RETRY_REPLY_MS / 2);
+		timers.fire();
+		expect(await settled).toContain('a second copy sent nothing within');
+	} finally {
+		clock.restore();
+		timers.restore();
+	}
+});
+
+test('a copy that a slow line kept from loading gets a further copy, and one that was refused gets none', async () => {
+	const clock = heldClock();
+	try {
+		const copies = [fakeWorker(), fakeWorker(), fakeWorker(), fakeWorker()];
+		let started = 0;
+		const { events, restarts } = unwatched();
+		const next = () => copies[++started]?.worker as Worker;
+		const engineWorker = new EngineWorker(
+			copies[0]?.worker as Worker,
+			'render',
+			SCRIPT,
+			events,
+			next,
+		);
+		copies[0]?.loadFailure();
+		// The copy waits as long as a slow line needs, while the core's bytes arrive.
+		clock.pass(SLOW_LOAD_MS);
+		heardBytes();
+		copies[1]?.loadFailure();
+		expect(started).toBe(2);
+		// The page hears once that a worker did not load, not once for each copy.
+		expect(restarts).toEqual([['render', SCRIPT]]);
+		// The next one fails at once: the server refused it.
+		heardBytes();
+		copies[2]?.loadFailure();
+		expect(started).toBe(2);
+		await expect(engineWorker.ready()).rejects.toThrow('and a second copy failed too.');
+	} finally {
+		clock.restore();
+	}
+});
+
+test("a silent copy has longer than Safari's own limit of a minute, and 90 seconds at most", async () => {
+	const timers = heldTimers();
+	const clock = heldClock();
+	try {
+		const first = fakeWorker();
+		const second = fakeWorker();
+		const { events } = unwatched();
+		const engineWorker = new EngineWorker(
+			first.worker,
+			'render',
+			SCRIPT,
+			events,
+			() => second.worker,
+		);
+		const settled = engineWorker.ready().then(
+			() => 'ready',
+			(error: Error) => error.message,
+		);
+		first.loadFailure();
+		clock.pass(89_000);
+		timers.fire();
+		expect(await Promise.race([settled, Promise.resolve('waiting')])).toBe('waiting');
+		clock.pass(1000);
+		timers.fire();
+		expect(await settled).toContain('a second copy sent nothing within 90 s');
+	} finally {
+		clock.restore();
+		timers.restore();
+	}
+});
+
+test('a stop does not wait for a copy whose script has not run', async () => {
+	const first = fakeWorker();
+	const second = fakeWorker();
+	const { events } = unwatched();
+	const engineWorker = new EngineWorker(
+		first.worker,
+		'render',
+		SCRIPT,
+		events,
+		() => second.worker,
+	);
+	void engineWorker.ready().catch(() => {});
+	// A first worker still loads: it answers once its script runs, so its canvas stays usable.
+	expect(await settledYet(engineWorker.stopDrawing())).toBe(false);
+	first.loadFailure();
+	expect(await settledYet(engineWorker.stopDrawing())).toBe(true);
+	expect(engineWorker.cleanStop).toBe(false);
+	engineWorker.terminate();
+});
+
+test('a load failure that arrives after the worker was stopped starts no copy', () => {
+	const first = fakeWorker();
+	const { events, failures, restarts } = unwatched();
+	let copies = 0;
+	const engineWorker = new EngineWorker(first.worker, 'render', SCRIPT, events, () => {
+		copies++;
+		return fakeWorker().worker;
+	});
+	void engineWorker.ready().catch(() => {});
+	engineWorker.terminate();
+	first.loadFailure();
+	expect(copies).toBe(0);
+	expect(restarts).toEqual([]);
+	expect(failures).toEqual([]);
 });
 
 test('a reply from the copy ends the wait for it', () => {

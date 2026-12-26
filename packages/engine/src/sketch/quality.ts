@@ -73,6 +73,13 @@ export interface QualityStart {
 	 * start calibrates nothing.
 	 */
 	calibrateTo?: QualityPreset;
+	/** The stored calibration whose result this start runs, where the start calibrates nothing. */
+	calibrated?: PresetCheck;
+	/**
+	 * The render scale, in thousandths, that play settled at in an earlier start of the same result
+	 * (`Governor.settledScale`). This start's play begins there where the measurement asks for less.
+	 */
+	settledScale?: number;
 	/** The longest that a start waits for the scene to settle before it calibrates, in ms. */
 	calibrationLoadMs?: number;
 	/**
@@ -140,6 +147,8 @@ export interface QualityUpdate {
 	choice?: QualityPreset | 'auto';
 	/** True in the one update that tells of lasting headroom at the preset that the engine chose. */
 	room?: true;
+	/** The render scale that play settled at, in thousandths, in the one update that tells of it. */
+	settledScale?: number;
 }
 
 /**
@@ -275,8 +284,9 @@ export interface Quality {
 	/** The preset that the engine runs. */
 	readonly preset: QualityPreset;
 	/**
-	 * The heaviest preset that the GPU path allows. `setPreset` caps a heavier request at this one,
-	 * so a page can tell which presets this device cannot run.
+	 * The heaviest preset that the GPU path allows: Ultra on WebGPU and WebGL2, and Medium in
+	 * WebGPU's compatibility mode. `setPreset` caps a heavier request at this one, so a page can tell
+	 * which presets this device cannot run.
 	 */
 	readonly highest: QualityPreset;
 	/**

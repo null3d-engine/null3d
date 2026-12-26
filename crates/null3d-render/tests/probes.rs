@@ -5,12 +5,17 @@
 
 mod common;
 
-use common::World;
+use common::{World, grid, pass_draws};
 use null3d_gpu::drawlist::Op;
 use null3d_gpu::mock::MockBackend;
+use null3d_gpu::pass_role::{self, PassRole};
 use null3d_render::cpu_culled::{CpuCulledConfig, CpuCulledRenderer};
-use null3d_render::frame::FrameBuilder;
+use null3d_render::frame::{CanvasOutput, FrameBuilder};
+use null3d_render::gpu_driven::{GpuDrivenRenderer, RendererConfig};
+use null3d_render::materials::{Shading, feature};
+use null3d_render::output::{Antialias, OutputUniform, SceneColor};
 use null3d_render::probes::ProbeSettings;
+use null3d_render::view::{ViewFrame, ViewId};
 
 /// The filter commands that a frame records, with the place of each among the frame's commands.
 fn filters(commands: &[(Op, Vec<u32>)]) -> Vec<(usize, Vec<u32>)> {
@@ -135,6 +140,54 @@ fn a_probe_captures_when_made_and_again_on_request_on_both_paths() {
         multi_draw: true,
         ..CpuCulledConfig::default()
     })));
+}
+
+/// The draws of the six views that capture a probe, over an object beside the capture point with a
+/// material of `features` where there is one.
+fn capture_draws<B: FrameBuilder>(mut world: World<B>, features: Option<u32>) -> usize {
+    if let Some(features) = features {
+        world.add_object_at(&grid(1, 1), Shading::Unlit, features, [3.0, 1.0, 0.0]);
+    }
+    let mut mock = MockBackend::default();
+    let mut commands = world.step(&mut mock, true);
+    let settings = world.renderer.settings_mut();
+    let first = settings.views().len() as u32;
+    settings.set_probe(0, probe_at(0.0)).unwrap();
+    let generator = settings.textures_mut().take_image_id();
+    settings.probes_mut().set_generator(generator);
+    commands.extend(world.step(&mut mock, true));
+    mock.provide_generator(generator);
+    let taken = world.frame - 1;
+    let textures = world.renderer.settings_mut().textures_mut();
+    textures.sync(generator, taken);
+    for _ in 0..3 {
+        let frame = world.step(&mut mock, false);
+        let captured = !filters(&frame).is_empty();
+        commands.extend(frame);
+        if captured {
+            break;
+        }
+    }
+    assert!(!world.renderer.settings().probes().waiting());
+    let faces = (first..first + 6).map(|view| pass_role::label(PassRole::Opaque, view));
+    let passes = pass_draws(&commands);
+    faces
+        .map(|face| passes.iter().rfind(|(label, _)| *label == face).unwrap().1)
+        .sum()
+}
+
+#[test]
+fn a_probe_leaves_out_an_object_that_only_casts_shadows() {
+    fn check(draws: impl Fn(Option<u32>) -> usize) {
+        let without = draws(None);
+        assert!(draws(Some(feature::CASTS_BOTH_FACES)) > without);
+        assert_eq!(draws(Some(feature::ONLY_CASTS)), without);
+    }
+    check(|features| capture_draws(World::new(), features));
+    check(|features| {
+        let renderer = CpuCulledRenderer::new(CpuCulledConfig::default());
+        capture_draws(World::build(renderer), features)
+    });
 }
 
 /// The probe slots whose filter a frame records.
@@ -302,4 +355,105 @@ fn an_always_probe_filter_is_the_only_writer_of_its_map_on_both_paths() {
             ..CpuCulledConfig::default()
         })),
     );
+}
+
+/// Each builder's values for a view in the frame that recorded last.
+trait Views {
+    fn frame_of(&self, view: ViewId) -> ViewFrame;
+}
+
+impl Views for GpuDrivenRenderer {
+    fn frame_of(&self, view: ViewId) -> ViewFrame {
+        *self.view_frame(view).expect("the view has a camera")
+    }
+}
+
+impl Views for CpuCulledRenderer {
+    fn frame_of(&self, view: ViewId) -> ViewFrame {
+        *self.view_frame(view).expect("the view has a camera")
+    }
+}
+
+/// On the 8-bit path the capture views share the camera's pipelines, which tone map, so their
+/// shaders store the light encoded and the filter's last word tells the backend to decode it:
+/// without both, a surface that reflects the probe takes the tone curve twice. WebGPU's copy fills
+/// sRGB targets, which its sampler decodes (word 1), and WebGL2's views draw the sRGB code into
+/// their targets (word 2). On HDR color the views hold the light itself (word 0). The mock backend
+/// checks the word against the faces' format too.
+fn check_capture_encoding<B: FrameBuilder + Views>(name: &str, mut world: World<B>, word: u32) {
+    let mut mock = MockBackend::default();
+    world.step(&mut mock, true);
+    let views = world.renderer.settings().views().len();
+    let settings = world.renderer.settings_mut();
+    settings.set_probe(0, probe_at(0.0)).unwrap();
+    let generator = settings.textures_mut().take_image_id();
+    settings.probes_mut().set_generator(generator);
+    world.step(&mut mock, true);
+    mock.provide_generator(generator);
+    let taken = world.frame - 1;
+    world
+        .renderer
+        .settings_mut()
+        .textures_mut()
+        .sync(generator, taken);
+    let mut found = Vec::new();
+    for _ in 0..6 {
+        found = filters(&world.step(&mut mock, false));
+        if !found.is_empty() {
+            break;
+        }
+    }
+    assert_eq!(found.len(), 1, "{name}: the probe captures");
+    let encoded = word != 0;
+    assert_eq!(
+        found[0].1[10], word,
+        "{name}: the filter reads the faces as their targets hold light"
+    );
+    let flagged = |view: ViewId| {
+        world.renderer.frame_of(view).uniform.output.tone_mapping == OutputUniform::CAPTURE_RADIANCE
+    };
+    for index in views..views + 6 {
+        assert_eq!(
+            flagged(ViewId::from_place(index)),
+            encoded,
+            "{name}: capture view {index} stores light encoded only on the 8-bit path"
+        );
+    }
+    assert!(
+        !flagged(ViewId::CAMERA),
+        "{name}: the camera's view draws the display's color"
+    );
+}
+
+#[test]
+fn capture_views_store_light_that_the_filter_decodes_on_the_8_bit_path_alone() {
+    let hdr = CanvasOutput {
+        scene_color: SceneColor::from_format(null3d_gpu::drawlist::format::RGBA16_FLOAT),
+        antialias: Antialias::Fxaa,
+        transparent: false,
+    };
+    let eight_bit = CanvasOutput {
+        scene_color: SceneColor::EIGHT_BIT,
+        antialias: Antialias::Msaa,
+        transparent: false,
+    };
+    for (canvas, webgpu, webgl2) in [(eight_bit, 1, 2), (hdr, 0, 0)] {
+        check_capture_encoding(
+            "gpu-driven",
+            World::build(GpuDrivenRenderer::new(RendererConfig {
+                canvas,
+                ..RendererConfig::default()
+            })),
+            webgpu,
+        );
+        check_capture_encoding(
+            "cpu-culled",
+            World::build(CpuCulledRenderer::new(CpuCulledConfig {
+                canvas,
+                multi_draw: true,
+                ..CpuCulledConfig::default()
+            })),
+            webgl2,
+        );
+    }
 }

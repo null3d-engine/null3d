@@ -33,7 +33,6 @@ use null3d_gpu::drawlist::{
 };
 
 use crate::ao::{self, Ao, Contact};
-use crate::area_shading::AreaShading;
 use crate::background::{Background, BackgroundSource, SkyLayer};
 use crate::bloom::{Bloom, ChainFrame};
 use crate::bounce::{self, Bounce, BounceFrame};
@@ -70,9 +69,9 @@ use crate::motion_blur::{self, BlurHistory, MotionBlur, MotionBlurFrame};
 use crate::outline::Outline;
 use crate::output::{Antialias, Output, OutputUniform, SceneColor, ToneMapping};
 use crate::particles::ParticleTable;
-use crate::physical_sky::{AerialUniform, Atmosphere, PhysicalSkyPass};
+use crate::physical_sky::{AerialUniform, Atmosphere, PhysicalSkyPass, StarMap};
 use crate::physical_sky_light::{AirModel, StandInCache};
-use crate::pipelines::{DepthBias, DrawKey, PipelineCache, PipelineKey};
+use crate::pipelines::{BuildsAhead, DepthBias, DrawKey, PipelineCache, PipelineKey};
 use crate::probe_grid::{LiveLight, ProbeGrid, ProbeGridUniform};
 use crate::probes::{ProbeError, ProbeList, ProbeSettings, Probes};
 use crate::shadow_tiles::{MAX_TILES, TileSettings};
@@ -83,7 +82,7 @@ use crate::shadows::{
 use crate::sky_maps::{MapSky, SkyMaps};
 use crate::ssr::{self, Ssr, TraceFrame};
 use crate::subsurface::{self, SubsurfaceFrame};
-use crate::switches::{Builds, Switches};
+use crate::switches::{Builds, ObjectBuilds, ObjectShading, Switches};
 use crate::taa::{self, LastView, Taa, TaaFrame};
 use crate::textures::TextureStore;
 use crate::textures::budget::NeedView;
@@ -274,9 +273,6 @@ pub enum RecordError {
         /// The most textures, and the most layers that passes draw into.
         limit: u32,
     },
-    /// The scene holds a draw whose instance count the GPU writes, but the device chose the direct
-    /// path on its first frame, which has no indirect draw to copy that count into.
-    FeatureDrawAfterFirstFrame,
     /// The render graph of the frame's passes did not compile.
     Graph(GraphError),
 }
@@ -343,6 +339,11 @@ pub struct FrameInput<'a> {
     /// recorded, as a lit one does when the soft edges of the sun's shadow arrive. The list stays
     /// the same, and what it draws changes, so a still view starts its accumulation again.
     pub pipelines_replaced: bool,
+    /// The same frame for the joined effects' pipelines, whose build fails when a file that joins
+    /// them never arrives, and whose effects then draw alone. It differs from `pipelines_built`
+    /// only while the frames after a restart count every pipeline as built: a joined pass then
+    /// still waits for its real build, so a join whose build fails never enters a frame.
+    pub joins_built: u32,
     /// True when the thread that draws runs the frame's draws. A frame that loads only runs its
     /// creations, uploads, copies and texture generators but no draw, dispatch or render bundle,
     /// so work that a builder records once and then counts as done waits for a frame that draws,
@@ -409,6 +410,7 @@ impl<'a> StillMarks<'a> {
         Self {
             settled: settled(input, settings.still_enabled())
                 && graph.still_eligible()
+                && !graph.bounce_measuring()
                 && !pipelines.reads_clock()
                 && pipelines.every_built(input.pipelines_built),
             words: graph.word_marks(),
@@ -492,6 +494,23 @@ pub trait FrameBuilder {
     /// Holds GPU occlusion culling's passes on in every frame, without its check's trials, for a
     /// test that compares the image with culling and without it. Elsewhere it does nothing.
     fn hold_occlusion_check(&mut self, _held: bool) {}
+    /// Notes that the page draws fixed frames, as hold mode and a replay do, whose
+    /// first frame must create every pipeline that a later frame draws with. A live start builds
+    /// some behind its first frame instead. Elsewhere it does nothing.
+    fn set_fixed_frames(&mut self, _fixed: bool) {}
+    /// True while a pipeline that a live start builds behind its first frame is not yet built, or
+    /// not yet asked for: until then a frame draws without it, so the scene has not settled.
+    /// Elsewhere it is false.
+    fn late_pipelines_pending(&self) -> bool {
+        false
+    }
+    /// Takes the count of the bounce light's measure that came back, once the page saw the slot
+    /// that [`SceneSettings::measure_bounce`] named rise: the texels that the light changes and the
+    /// texels read, or nothing when no count of the current run came back.
+    fn take_bounce_measure(&mut self) -> Option<(u32, u32)>;
+    /// True while a count of the bounce light's measure is on its way back: a recorded frame
+    /// counted, and the page has not taken the count yet.
+    fn bounce_measure_pending(&self) -> bool;
     /// The ranges of cluster-tree patches that a recorded frame's views draw, the shadow views
     /// included, where the builder walks the trees. Zero where the views draw the trees' whole
     /// levels. `None` where the GPU path picks the patches itself.
@@ -1441,6 +1460,20 @@ pub struct CanvasOutput {
     pub transparent: bool,
 }
 
+/// The layouts a frame builds besides the scene's, which its passes draw.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct LayoutWanted {
+    /// The outlined objects, which the outline view draws into the mask.
+    pub outlines: bool,
+    /// The objects whose material has a scatter radius, which the subsurface view draws.
+    pub scatters: bool,
+    /// The objects whose material keeps its display color, which the tone view draws into the
+    /// mask.
+    pub tones: bool,
+    /// True when the scene's draws get their motion pipelines.
+    pub motion: bool,
+}
+
 /// What the sketch sets and changes rarely: meshes, materials, textures, the views, the lights, the
 /// fog and the output settings.
 pub struct SceneSettings {
@@ -1457,10 +1490,15 @@ pub struct SceneSettings {
     background: Option<Background>,
     /// The layer that an add-on draws over the background, from the template the page sent.
     sky_layer: Option<SkyLayer>,
+    /// The map of the real stars that the physical sky draws.
+    star_map: Option<StarMap>,
     /// The first GPU id of the ring of buffers that a sky map's light capture reads back into.
     sky_light_buffers: u32,
     /// The control slot that a capture raises once its coefficients are in engine memory.
     sky_light_slot: u32,
+    /// The page's run of the bounce light's measure and the control slot that a count raises, while
+    /// the page measures.
+    bounce_measure: Option<(u32, u32)>,
     /// The CPU model of the physical sky's air, once the scene drew a physical sky.
     air: Option<AirModel>,
     /// True while the quality settings draw the physical sky, else the analytic sky stands in.
@@ -1471,12 +1509,16 @@ pub struct SceneSettings {
     /// True while the physical sky's tables and the cloud noise field stay on the GPU in frames that
     /// draw neither.
     keep_sky_tiers: bool,
+    /// Whether the frame builds another preset ahead, and whether such builds stall the frames.
+    builds_ahead: BuildsAhead,
     /// True while the clouds draw with the reference march.
     cloud_reference: bool,
     /// True while each camera view draws a depth prepass before its opaque pass, which the
     /// quality settings set. Ambient occlusion, contact shadows, the bounce light and screen-space
     /// reflections still draw it while they run, as they read its depth.
     depth_prepass: bool,
+    /// True while the mirror views draw the depth prepass too.
+    mirror_prepass: bool,
     /// The analytic sky that stands in for the physical sky, and the factor of its light, while the
     /// quality settings turn the physical sky off.
     stand_in: Option<(crate::background::Sky, f32)>,
@@ -1613,8 +1655,8 @@ pub struct SceneSettings {
     override_material: u32,
     /// True when materials with parallax draw it, as the quality preset says.
     parallax_wanted: bool,
-    /// True while their pipelines draw it. It follows the wish once the pipelines are built.
-    parallax: bool,
+    /// The materials whose build with or without parallax is lost, so they draw the other way.
+    other_parallax: Vec<u32>,
     /// True when the camera draws the blended surfaces in its moment transparency layer, as the
     /// quality preset says.
     moment_transparency: bool,
@@ -1633,18 +1675,15 @@ pub struct SceneSettings {
     light_tables: LightTables,
     /// How the sky's clouds shade the scene, or none while they cast no shadows.
     cloud_shadows: Option<CloudShadows>,
-    /// True while the objects that receive no other shadows draw with the pipelines that read the
-    /// clouds'.
-    cloud_shading: bool,
     /// The builds that the opaque objects draw with, and the ones that the settings want.
     switches: Switches,
+    /// The builds that the objects draw with under the frame's lights and sky.
+    pub(crate) object_shading: ObjectShading,
     /// The most area lights that one frame shades, which the quality settings set.
     area_light_cap: u32,
     /// True while the GPU may fit the light clusters' depth slices to the depth it measured, which
     /// the quality settings set.
     light_fit: bool,
-    /// Whether the lit templates draw with their builds that shade area lights.
-    area_shading: AreaShading,
     /// True when the last gather found an area light whose tables have arrived.
     area_wanted: bool,
     /// The layers whose objects decals mark. An object on another layer too draws again after the
@@ -1752,14 +1791,18 @@ impl SceneSettings {
             shared_map_units: 0,
             background: None,
             sky_layer: None,
+            star_map: None,
             sky_light_buffers: 0,
             sky_light_slot: 0,
+            bounce_measure: None,
             air: None,
             physical_sky: true,
             cloud_steps: 0,
             keep_sky_tiers: false,
+            builds_ahead: BuildsAhead::default(),
             cloud_reference: false,
             depth_prepass: false,
+            mirror_prepass: false,
             stand_in: None,
             stand_in_cache: StandInCache::default(),
             views: vec![View::default()],
@@ -1837,7 +1880,7 @@ impl SceneSettings {
             switched_rows: Vec::new(),
             override_material: NO_MATERIAL,
             parallax_wanted: true,
-            parallax: true,
+            other_parallax: Vec::new(),
             moment_transparency: false,
             casters_moved: false,
             tiles_stale: false,
@@ -1846,11 +1889,10 @@ impl SceneSettings {
             mirror_halvings: 1,
             light_tables: LightTables::default(),
             cloud_shadows: None,
-            cloud_shading: false,
             switches: Switches::default(),
+            object_shading: ObjectShading::default(),
             area_light_cap: DEFAULT_AREA_LIGHT_CAP,
             light_fit: true,
-            area_shading: AreaShading::default(),
             area_wanted: false,
             particles: ParticleTable::default(),
             vertex_draws: VertexDrawTable::default(),
@@ -1908,24 +1950,24 @@ impl SceneSettings {
         }
     }
 
-    /// Moves the objects that receive no other shadows to or from the pipelines that read the clouds'
-    /// shadows, once those are built, so no object goes missing meanwhile. Before the first frame,
-    /// while `pipelines_built` is 0, it moves at once, as that frame waits for every pipeline.
-    /// Returns true when it moves them, so the layouts take their keys again.
-    pub(crate) fn update_cloud_shading(
+    /// Takes the builds that this frame's lights, sky and preset want for the scene's objects, where
+    /// `shadows` says whether a light casts shadows. See [`ObjectShading::step`].
+    pub(crate) fn step_objects(
         &mut self,
-        pipelines: &mut PipelineCache,
+        shadows: bool,
+        at_once: bool,
+        lost: bool,
+        pipelines: &PipelineCache,
         pipelines_built: u32,
     ) -> bool {
-        let wanted = self.cloud_shadows.is_some();
-        if self.cloud_shading == wanted
-            || (pipelines_built != 0
-                && !pipelines.others_built(|key| key.clouded(wanted), pipelines_built))
-        {
-            return false;
-        }
-        self.cloud_shading = wanted;
-        true
+        let wanted = ObjectBuilds {
+            shadows,
+            clouds: self.cloud_shadows.is_some(),
+            areas: self.area_wanted,
+            parallax: self.parallax_wanted,
+        };
+        self.object_shading
+            .step(wanted, at_once, lost, pipelines, pipelines_built)
     }
 
     /// Takes the builds of the opaque objects that this frame's settings want: `prepass` and `mask`
@@ -1938,8 +1980,10 @@ impl SceneSettings {
         pipelines_built: u32,
         built: impl FnOnce() -> bool,
     ) -> bool {
+        let mirrors = self.views.iter().any(|view| view.mirrored().is_some());
         let wanted = Builds {
             prepass,
+            alone: prepass && mirrors && !self.mirror_prepass,
             mask,
             bands: self.level_quality.distance_bands,
             measured: self.level_quality.measured_fades(),
@@ -1947,9 +1991,12 @@ impl SceneSettings {
         self.switches.step(wanted, at_once, pipelines_built, built)
     }
 
-    /// Notes that `frame` built the layouts again. See [`Switches::listed`].
+    /// Notes that `frame` built the layouts again. See [`Switches::listed`]. While the objects wait for
+    /// the builds of a light, the sky or relief, no build of before that change stands ready for a
+    /// setting that comes back.
     pub(crate) fn listed_builds(&mut self, frame: u32, same_objects: bool) {
-        self.switches.listed(frame, same_objects);
+        let same = same_objects && !self.object_shading.waits();
+        self.switches.listed(frame, same);
     }
 
     /// The builds that the opaque objects draw with, and the ones that a switch waits for.
@@ -2086,48 +2133,27 @@ impl SceneSettings {
         self.parallax_wanted = on;
     }
 
-    /// Moves the materials with parallax to or from the pipelines that draw it, once those are
-    /// built, so no object goes missing while a shader file loads. Before the first frame, while
-    /// `pipelines_built` is 0, it moves at once, as that frame waits for every pipeline. Returns true
-    /// when it moves them, so the layouts take their keys again.
-    pub(crate) fn update_parallax(
-        &mut self,
-        pipelines: &mut PipelineCache,
-        pipelines_built: u32,
-    ) -> bool {
-        let wanted = self.parallax_wanted;
-        if self.parallax == wanted
-            || (pipelines_built != 0 && !self.parallax_built(pipelines, wanted, pipelines_built))
-        {
-            return false;
+    /// Finds the materials that ask for parallax and whose build for what the preset wants is lost.
+    /// Each draws the other way, with all its objects, as the two ways read different map groups.
+    fn find_other_parallax(&mut self, pipelines: &PipelineCache) {
+        self.other_parallax.clear();
+        if !pipelines.lacks_any() {
+            return;
         }
-        self.parallax = wanted;
-        true
-    }
-
-    /// Asks `pipelines` for the pipelines that draw with parallax `wanted`, or without it, and returns
-    /// true once all of them are built. Parallax comes only to the pipelines that a material asking
-    /// for it can draw with, so a scene of displacement alone loads no shader file for it.
-    fn parallax_built(
-        &self,
-        pipelines: &mut PipelineCache,
-        wanted: bool,
-        pipelines_built: u32,
-    ) -> bool {
-        let asking: Vec<u32> = if wanted {
-            (0..self.materials.len())
-                .filter(|&id| self.materials.is_live(id) && self.asks_parallax(id))
-                .collect()
-        } else {
-            Vec::new()
-        };
-        pipelines.others_built(
-            |key| {
-                let other = key.with_parallax(wanted)?;
-                (!wanted || asking.iter().any(|&id| self.may_draw(id, &key))).then_some(other)
-            },
-            pipelines_built,
-        )
+        let parallax = self.object_shading.drawn().parallax;
+        let lost: Vec<PipelineKey> = pipelines
+            .unanswered()
+            .filter(|key| key.parallax() == Some(parallax))
+            .copied()
+            .collect();
+        for id in 0..self.materials.len() {
+            if self.materials.is_live(id)
+                && self.asks_parallax(id)
+                && lost.iter().any(|key| self.may_draw(id, key))
+            {
+                self.other_parallax.push(id);
+            }
+        }
     }
 
     /// True when material `id` may draw with the pipeline of `key`: the two agree on the features
@@ -2159,9 +2185,10 @@ impl SceneSettings {
     }
 
     /// True when a material, by id, draws parallax where its mesh has texture coordinates: it asks
-    /// for it, and the quality preset allows it.
+    /// for it, and the quality preset allows it, unless the build for that is lost.
     fn draws_parallax(&self, id: u32) -> bool {
-        self.parallax && self.asks_parallax(id)
+        self.asks_parallax(id)
+            && self.object_shading.drawn().parallax != self.other_parallax.contains(&id)
     }
 
     /// True when a material, by id, takes parallax where the quality preset allows it: it asks for
@@ -2507,6 +2534,19 @@ impl SceneSettings {
         })
     }
 
+    /// Screen-space bounce light's settings while the quality settings ask for rays, no debug view
+    /// draws and the scene sets no light probe grid, or only one whose bounce is live, on either
+    /// path.
+    fn bounce_asked(&self) -> Option<Bounce> {
+        (self.bounce_rays > 0
+            && !self.debug_view.is_debug()
+            && self.probe_grid.is_none_or(|grid| grid.live_bounce))
+        .then(|| Bounce {
+            rays: self.bounce_rays,
+            ..Bounce::default()
+        })
+    }
+
     /// Sets the samples that each texel of screen-space bounce light gathers, from 0, which draws
     /// none, to [`bounce::MAX_RAYS`], from the next recorded frame on.
     pub fn set_bounce_rays(&mut self, rays: u32) {
@@ -2514,14 +2554,28 @@ impl SceneSettings {
     }
 
     /// What screen-space bounce light's steps draw with in a frame of a canvas of `canvas` pixels,
-    /// or `None` while it draws nothing or without a camera.
+    /// or `None` while it draws nothing or without a camera. On the 8-bit path, while the page
+    /// counts the light's measure, the frame holds the estimate of the light that HDR color would
+    /// draw, which the steps bound from the display's color for the measure alone.
     pub(crate) fn bounce_frame(
         &self,
         canvas: (u32, u32),
         scene: &SceneStorage,
         parity: usize,
     ) -> Option<BounceFrame> {
-        let bounce = self.bounce()?;
+        let (bounce, estimate) = match self.bounce() {
+            Some(bounce) => (bounce, None),
+            None => {
+                let counts = self.bounce_measure.is_some_and(|(run, _)| run != 0);
+                let bounce = self.bounce_asked().filter(|_| counts)?;
+                let curve = self.tone_curve().is_none();
+                let estimate = bounce::Estimate::new(
+                    curve.then_some(self.output.tone_mapping as u32),
+                    self.scene_vignette(),
+                );
+                (bounce, Some(estimate))
+            }
+        };
         let view = self.views.first()?;
         view.camera()?;
         let mut mirrors = [[0.0; 4]; bounce::MAX_MIRRORS];
@@ -2535,6 +2589,34 @@ impl SceneSettings {
             bounce,
             projection: self.camera_projection(canvas)?,
             mirrors,
+            estimate,
+        })
+    }
+
+    /// Readies the bounce light's measure while control slot `slot` is not 0, so its pipeline
+    /// builds behind the first frame that draws the light, and has it count in run `run`, from 1,
+    /// raising the slot when a count lands. A run of 0 counts nothing. Slot 0, the frame counter,
+    /// never takes a count, and forgets the measure.
+    pub fn measure_bounce(&mut self, run: u32, slot: u32) {
+        self.bounce_measure = (slot > 0).then_some((run, slot));
+    }
+
+    /// What the bounce light's measure counts with in a frame, while the page readies it: the
+    /// brightest diffuse light that the bounce light may take the place of is the environment's,
+    /// or unbounded while a reflection probe may light a surface.
+    #[optimize(size)]
+    pub(crate) fn bounce_measure_frame(&self) -> Option<bounce::MeasureFrame> {
+        let (run, slot) = self.bounce_measure?;
+        let brightest = if self.probes.any() {
+            bounce::UNBOUNDED_LIGHT
+        } else {
+            let (_, uniform) = self.environment_map(0);
+            bounce::brightest_diffuse(&uniform.sh, uniform.params[1])
+        };
+        Some(bounce::MeasureFrame {
+            slot,
+            run,
+            brightest,
         })
     }
 
@@ -2876,7 +2958,6 @@ impl SceneSettings {
         let size = view.draw_size(canvas, scale);
         let aspect = canvas.0 as f32 / canvas.1.max(1) as f32;
         let camera = view.transform(scene, parity, aspect)?;
-        let last_jitter = self.taa_jitter;
         self.taa_jitter = if settings.jitter {
             taa::jitter(self.clock[2].to_bits())
         } else {
@@ -2913,19 +2994,6 @@ impl SceneSettings {
             taa: settings,
             size,
             projection: camera.projection,
-            jitter: [
-                2.0 * self.taa_jitter[0] / size.0.max(1) as f32,
-                2.0 * self.taa_jitter[1] / size.1.max(1) as f32,
-            ],
-            // A reset reads no history, so there is no place to move the sample from.
-            last_jitter: if reset {
-                [0.0; 2]
-            } else {
-                [
-                    2.0 * last_jitter[0] / size.0.max(1) as f32,
-                    2.0 * last_jitter[1] / size.1.max(1) as f32,
-                ]
-            },
             reproject: previous
                 .and_then(|last| taa::reprojection(&camera.view_proj, at, &last))
                 .unwrap_or(identity),
@@ -3115,7 +3183,8 @@ impl SceneSettings {
 
     /// The clouds' shadows, once every object draws with them.
     fn drawn_cloud_shadows(&self) -> Option<&CloudShadows> {
-        self.cloud_shadows().filter(|_| self.cloud_shading)
+        self.cloud_shadows()
+            .filter(|_| self.object_shading.drawn().clouds)
     }
 
     /// How much of the light that the clouds over a place `height` kilometres above the ground scatter
@@ -3545,18 +3614,28 @@ impl SceneSettings {
     }
 
     /// The level inputs of `view`, for a canvas of `canvas` pixels drawn at the frame's render scale.
-    /// A view with a camera of its own picks by that camera's projection and draw height; a mirror
-    /// and the outline view pick as the camera's view does, as their positions are relative to the
-    /// main camera. Off while no mesh has levels, or without a camera.
+    /// A view with a camera of its own picks by its own projection and draw height. Every other view
+    /// picks by the main camera, as its positions are relative to it. The outline view matches the
+    /// camera's picture. A mirror measures in its own pixels, but never finer than the camera's
+    /// view, and hides the small bounds that the camera's view hides. It takes the threshold in
+    /// force for the camera too, so a held raise holds in both. An eye and an object on the same
+    /// side of a mirror are never farther apart than the mirrored eye and the object, so the
+    /// camera's distance errs only toward more detail. A probe's capture view keeps the camera's
+    /// measure, as it gathers light through faces of few pixels: a level of so few pixels is smaller
+    /// than its mesh, and would dim a small lamp. Off while no mesh has levels, or without a camera.
     pub(crate) fn level_view(&self, view: ViewId, canvas: (u32, u32)) -> LevelRule {
         let quality = self.level_quality();
-        let band = FADE_BAND;
-        let own = self
-            .views
-            .get(view.index())
-            .filter(|own| own.mirrored().is_none() && own.camera().is_some());
-        let source = own.or_else(|| self.views.first());
-        self.level_view_of(source, canvas, quality.threshold, band)
+        let camera = self.views.first();
+        let own = self.views.get(view.index());
+        let mirror = own.filter(|own| own.mirrored().is_some());
+        let source = own.filter(|own| mirror.is_none() && own.camera().is_some());
+        let source = source.or(camera);
+        let rule = self.level_view_of(source, canvas, quality.threshold, FADE_BAND);
+        let (Some(camera), Some(mirror)) = (camera, mirror) else {
+            return rule;
+        };
+        let rows = |view: &View| view.draw_size(canvas, self.level_scale).1.max(1) as f32;
+        rule.at_share((rows(mirror) / rows(camera)).min(1.0))
     }
 
     /// The level inputs of a shadow map's view through `lens`: a caster draws the coarsest level, and
@@ -3751,6 +3830,17 @@ impl SceneSettings {
         self.keep_sky_tiers
     }
 
+    /// Says whether the frame that starts builds another preset ahead, and whether such builds stall
+    /// the frames.
+    pub fn set_builds_ahead(&mut self, builds: BuildsAhead) {
+        self.builds_ahead = builds;
+    }
+
+    /// Whether the frame builds another preset ahead, and whether such builds stall the frames.
+    pub fn builds_ahead(&self) -> BuildsAhead {
+        self.builds_ahead
+    }
+
     /// The steps of each ray of the sky's volumetric cloud tier: 0 draws the flat layer.
     pub fn cloud_steps(&self) -> u32 {
         if self.cloud_reference && self.cloud_steps > 0 {
@@ -3847,6 +3937,19 @@ impl SceneSettings {
         self.depth_prepass = on;
     }
 
+    /// Gives the mirror views the depth prepass that the other views have, or leaves it out of
+    /// them, from the next recorded frame on. Both draw the same picture.
+    pub fn set_mirror_prepass(&mut self, on: bool) {
+        self.mirror_prepass = on;
+    }
+
+    /// True when the opaque pass of `view` draws without the depth prepass that the other views
+    /// have: a mirror's, whose picture is small and whose depth no pass reads before it.
+    pub(crate) fn draws_alone(&self, view: ViewId) -> bool {
+        self.switches.drawn().alone
+            && (self.views.get(view.index())).is_some_and(|view| view.mirrored().is_some())
+    }
+
     /// True while each camera view draws a depth prepass before its opaque pass.
     pub fn depth_prepass(&self) -> bool {
         self.depth_prepass
@@ -3872,6 +3975,18 @@ impl SceneSettings {
             BackgroundSource::Atmosphere(_) => Some((self.atmosphere()?, intensity)),
             _ => None,
         }
+    }
+
+    /// Draws the physical sky's stars from a map, or scatters them without one, from the next frame
+    /// on.
+    pub fn set_star_map(&mut self, map: Option<StarMap>) {
+        self.star_map = map;
+    }
+
+    /// The physical sky's star map, while its texture lives.
+    pub(crate) fn star_map(&self) -> Option<StarMap> {
+        self.star_map
+            .filter(|map| self.textures.is_live(map.texture))
     }
 
     /// The sky whose clouds shade the scene, whatever draws it on this quality setting. The analytic
@@ -4117,6 +4232,7 @@ impl SceneSettings {
                 materials.custom_template_unused(template) && !post.post_uses_template(template)
             });
         }
+        self.find_other_parallax(pipelines);
         self.map_groups.resize(count as usize, 0);
         for id in 0..count {
             let shading = self.materials.shading(id);
@@ -4574,12 +4690,13 @@ impl SceneSettings {
             });
         // Area lights join the visible list only while the lit templates draw with their builds
         // that shade them, so no build meets a light whose code it lacks. This list is made before
-        // `update_area_shading` decides for the frame, so the switch is read as the frame before it
+        // `step_objects` decides for the frame, so the switch is read as the frame before it
         // left it, except where the answer is already known: a frame that waits for every pipeline
         // its own list creates, which is any frame of a device that has drawn nothing yet, turns
-        // area shading on itself (`crate::area_shading`).
+        // area shading on itself.
         self.area_wanted = self.light_tables.ready() && lights.has_area_lights();
-        let shading = self.area_shading.on() || (pipelines_built == 0 && self.area_wanted);
+        let shading =
+            self.object_shading.drawn().areas || (pipelines_built == 0 && self.area_wanted);
         lights.set_area_ready(self.light_tables.ready() && shading);
         let lit = lights.gather(scene, parity, view.as_ref(), self.drawn_output().exposure);
         self.set_sun(lit.sun_direction, lit.sun_color);
@@ -4636,27 +4753,17 @@ impl SceneSettings {
     /// shadows. A builder calls it when it makes its GPU objects again.
     pub fn forget_shadow_maps(&mut self) {
         self.shadow_schedule.reset();
-        self.area_shading.forget_gpu();
-        self.cloud_shading = false;
+        self.object_shading.forget();
     }
 
-    /// Turns area shading on or off for the frame (see [`AreaShading::update`]): on once the last
-    /// gather found an area light whose tables have arrived and the lit pipelines in use have their
-    /// builds that shade area lights. Returns true when it changes, so the layouts take their keys
-    /// again.
-    pub(crate) fn update_area_shading(
-        &mut self,
-        pipelines: &mut PipelineCache,
-        pipelines_built: u32,
-    ) -> bool {
-        self.area_shading
-            .update(self.area_wanted, pipelines, pipelines_built)
-    }
-
-    /// The key that a pair draws with in the scene's passes, from its shading key: with the bit
-    /// that shades area lights while area shading is on (see [`AreaShading::key`]).
+    /// The key that a pair draws with in the scene's passes, from its shading key: the build that
+    /// shades area lights while the objects draw with those.
     pub fn area_key(&self, pipeline: DrawKey) -> DrawKey {
-        self.area_shading.key(pipeline)
+        if self.object_shading.drawn().areas {
+            pipeline.lit_by_areas()
+        } else {
+            pipeline
+        }
     }
 
     /// The main directional light's shadows in the next frame, whose targets have the canvas's
@@ -4971,16 +5078,18 @@ impl SceneSettings {
     }
 
     /// The pipeline that draws an object with `pipeline` where `receives` says whether it receives
-    /// shadows: the same one, reading the shadow maps where its shading reflects the lights, or
-    /// showing the shadows in the shadows debug views. Custom materials light their surfaces as the
-    /// standard material does, so they receive shadows too. While the sky's clouds cast shadows,
-    /// they fall on everything that the sun lights, so an object that receives no shadows takes the
-    /// clouds' alone.
+    /// shadows while a light casts them: the same one, reading the shadow maps where its shading
+    /// reflects the lights, or showing the shadows in the shadows debug views. Custom materials light
+    /// their surfaces as the standard material does, so they receive shadows too. While the sky's
+    /// clouds cast shadows, they fall on everything that the sun lights, so an object that receives
+    /// no shadows takes the clouds' alone.
     pub fn receiving(&self, pipeline: DrawKey, receives: bool) -> DrawKey {
+        let drawn = self.object_shading.drawn();
+        let receives = receives && drawn.shadows;
         if pipeline.template == template::DEBUG_VIEW {
             debug_view::receiving(pipeline, self.debug_view, receives)
         } else {
-            pipeline.shadowed(receives, self.cloud_shading)
+            pipeline.shadowed(receives, drawn.clouds)
         }
     }
 
@@ -5008,35 +5117,45 @@ impl SceneSettings {
         self.lighting.fog = fog;
     }
 
-    /// The color that a view's target clears to: its own color for a view other than the
-    /// camera's that has one, else the camera's.
+    /// The color that a view's target clears to: for a probe's capture view, the background as
+    /// the view stores it; for any other view but the camera's, its own color where it has one;
+    /// else the camera's.
     pub(crate) fn clear_color_of(&self, view: ViewId) -> [f32; 4] {
-        match self.views.get(view.index()).and_then(|v| v.target().clear) {
-            Some([r, g, b, a]) if view != ViewId::CAMERA => {
+        let drawn = self.views.get(view.index());
+        let capture = drawn.is_some_and(|v| v.captured_face().is_some());
+        match drawn.and_then(|v| v.target().clear) {
+            Some([r, g, b, a]) if view != ViewId::CAMERA && !capture => {
                 let [r, g, b, _] = self.canvas.scene_color.clear_color(
                     Some([r, g, b]),
                     false,
                     self.drawn_output(),
+                    false,
                 );
                 [r * a, g * a, b * a, a]
             }
-            _ => self.clear_color(),
+            _ => self.clear_color_as(capture),
         }
     }
 
-    /// The color that clears the color targets, as the scene's render passes hold it: black in a
-    /// debug view.
-    pub(crate) fn clear_color(&self) -> [f32; 4] {
-        let background = if self.debug_view.is_debug() {
+    /// The color that clears the color targets, as the scene's render passes hold it, black in a
+    /// debug view, and as a probe's capture view stores it where `capture` is true.
+    fn clear_color_as(&self, capture: bool) -> [f32; 4] {
+        self.canvas.scene_color.clear_color(
+            self.drawn_background(),
+            self.canvas.transparent,
+            self.drawn_output(),
+            capture,
+        )
+    }
+
+    /// The linear background color that the scene's render passes clear to: black in a debug
+    /// view, and none without a background color.
+    fn drawn_background(&self) -> Option<[f32; 3]> {
+        if self.debug_view.is_debug() {
             Some([0.0; 3])
         } else {
             self.lighting.background
-        };
-        self.canvas.scene_color.clear_color(
-            background,
-            self.canvas.transparent,
-            self.drawn_output(),
-        )
+        }
     }
 
     /// What a mesh and material pair, by engine ids, asks of the pipeline that draws it, or `None`
@@ -5332,6 +5451,11 @@ impl SceneSettings {
                 output_uniform.flags |= OutputUniform::SCENE_COLOR_TRUNCATES;
             }
         }
+        // A probe's capture view on the 8-bit path stores light, which the probe's filter decodes,
+        // so the surfaces that reflect the probe take the tone curve once.
+        if view.captured_face().is_some() && self.canvas.scene_color.encodes_captures() {
+            output_uniform.tone_mapping = OutputUniform::CAPTURE_RADIANCE;
+        }
         let uniform = FrameUniform {
             view_proj,
             view: camera.view,
@@ -5351,6 +5475,9 @@ impl SceneSettings {
             output: output_uniform,
             fog: {
                 let mut fog = fog::uniform_of(self.lighting.fog.as_ref(), y, output.exposure);
+                if let Some(mirror) = view.mirrored() {
+                    fog.mirror = mirror.image_of(camera.cell.absolute());
+                }
                 // The volumetric fog's sun light replaces the glow in the camera's view.
                 if view_id == ViewId::CAMERA && self.fog_volume().is_some() {
                     fog.sun_glow = 0.0;
@@ -5502,7 +5629,7 @@ pub(crate) fn collect_bucket_keys(
             out.push((key, batch.capacity()));
         }
     }
-    out.sort_unstable_by_key(|&(key, _)| key);
+    crate::levels::sort_by_bucket(out);
     out.dedup_by(|next, kept| {
         let same = next.0 == kept.0;
         if same {
@@ -5515,8 +5642,7 @@ pub(crate) fn collect_bucket_keys(
 /// The bucket of a key in a table that [`collect_bucket_keys`] made, or `None` for no key.
 pub(crate) fn bucket_of(table: &[(BucketKey, u32)], key: Option<BucketKey>) -> Option<u32> {
     let key = key?;
-    table
-        .binary_search_by_key(&key, |&(k, _)| k)
+    crate::levels::bucket_place(table, &key)
         .ok()
         .map(|bucket| bucket as u32)
 }
@@ -5911,7 +6037,140 @@ fn remove_level_users(materials: &mut MaterialTable, set: &LevelSet) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::view::{Fullscreen, PassSource, ViewTarget};
+    use crate::camera::Perspective;
+    use crate::cpu_culled::{CpuCulledConfig, CpuCulledRenderer};
+    use crate::mirror::Mirror;
+    use crate::view::{CanvasRect, Fullscreen, PassSource, ViewTarget};
+
+    /// The canvas of the level tests, and a lens a quarter turn high, whose `P[1][1]` is 1.
+    const LEVEL_CANVAS: (u32, u32) = (800, 400);
+    const LEVEL_LENS: Perspective = Perspective {
+        fov_degrees: 90.0,
+        near: 0.1,
+        far: 100.0,
+        shift: [0.0; 2],
+    };
+
+    /// The rows that each of `views` counts its levels and its leaf cards in, for a frame at render
+    /// scale `scale`: the camera's view first, and the outline view last. A view with a camera of
+    /// its own hides small bounds by the same rows, and every other view by the camera's.
+    fn level_rows(views: Vec<View>, scale: RenderScale) -> Vec<f32> {
+        let mut renderer = CpuCulledRenderer::new(CpuCulledConfig::default());
+        let settings = renderer.settings_mut();
+        settings.set_level_quality(LevelQuality {
+            threshold: 1.0,
+            card_pixels: 1.0,
+            ..LevelQuality::default()
+        });
+        settings.set_level_scale(scale);
+        settings.set_camera(Handle::NONE, LEVEL_LENS);
+        let mut ids = vec![ViewId::CAMERA];
+        ids.extend(
+            views
+                .into_iter()
+                .map(|view| settings.add_view(view).unwrap()),
+        );
+        ids.push(ViewId::OUTLINE);
+        ids.into_iter()
+            .map(|id| {
+                let rule = settings.level_view(id, LEVEL_CANVAS);
+                assert_eq!(rule.cards, rule.factor, "cards count the same rows");
+                let view = settings.views().get(id.index());
+                let own =
+                    view.is_some_and(|view| view.mirrored().is_none() && view.camera().is_some());
+                let camera = settings.level_view(ViewId::CAMERA, LEVEL_CANVAS);
+                let bounds = if own { rule.factor } else { camera.factor };
+                assert_eq!(rule.bounds, bounds, "small bounds");
+                (rule.factor * 2.0).round()
+            })
+            .collect()
+    }
+
+    /// A target of the render size halved `halvings` times.
+    fn share(halvings: u8) -> ViewTarget {
+        ViewTarget {
+            whole: true,
+            halvings,
+            ..ViewTarget::default()
+        }
+    }
+
+    /// A target of its own size.
+    fn sized(width: u32, height: u32) -> ViewTarget {
+        ViewTarget {
+            size: Some((width, height)),
+            ..ViewTarget::default()
+        }
+    }
+
+    #[test]
+    fn a_view_with_a_camera_counts_levels_in_its_own_rows_and_a_probe_in_the_cameras() {
+        let own = |target| View::new(Handle::NONE, LEVEL_LENS, u32::MAX).with_target(target);
+        let corner = CanvasRect {
+            x: 0.0,
+            y: 0.0,
+            width: 0.25,
+            height: 0.25,
+        };
+        let views = || {
+            vec![
+                own(share(1)),
+                own(share(2)),
+                own(sized(256, 1600)),
+                own(ViewTarget {
+                    rect: Some(corner),
+                    ..ViewTarget::default()
+                }),
+                View::probe_face(0, 64),
+            ]
+        };
+        let rows = level_rows(views(), RenderScale::FULL);
+        assert_eq!(rows, [400.0, 200.0, 100.0, 1600.0, 100.0, 400.0, 400.0]);
+        // The render scale moves each view that follows the canvas, and no target of a fixed size.
+        let rows = level_rows(views(), RenderScale::from_thousandths(500));
+        assert_eq!(rows, [200.0, 100.0, 50.0, 1600.0, 50.0, 200.0, 200.0]);
+    }
+
+    #[test]
+    fn a_mirror_counts_levels_in_its_own_rows_and_never_in_more_than_the_cameras() {
+        let floor = Mirror::new([0.0, 1.0, 0.0], [0.0; 3]).unwrap();
+        let mirror = |target| View::mirror(floor, None, None).with_target(target);
+        let views = || {
+            vec![
+                mirror(share(0)),
+                mirror(share(1)),
+                mirror(share(2)),
+                mirror(sized(1600, 800)),
+                mirror(sized(100, 50)),
+            ]
+        };
+        let rows = level_rows(views(), RenderScale::FULL);
+        assert_eq!(rows, [400.0, 400.0, 200.0, 100.0, 400.0, 50.0, 400.0]);
+        let rows = level_rows(views(), RenderScale::from_thousandths(500));
+        assert_eq!(rows, [200.0, 200.0, 100.0, 50.0, 200.0, 50.0, 200.0]);
+    }
+
+    /// While the pipelines of measured fades build, a raised threshold holds in a mirror as in the
+    /// camera's view, each in its own pixels.
+    #[test]
+    fn a_mirror_holds_a_governed_threshold_as_the_cameras_view_does() {
+        let floor = Mirror::new([0.0, 1.0, 0.0], [0.0; 3]).unwrap();
+        let mut renderer = CpuCulledRenderer::new(CpuCulledConfig::default());
+        let settings = renderer.settings_mut();
+        settings.set_level_quality(LevelQuality {
+            threshold: 4.0,
+            governed: true,
+            ..LevelQuality::default()
+        });
+        settings.set_level_scale(RenderScale::FULL);
+        settings.set_camera(Handle::NONE, LEVEL_LENS);
+        let mirror = View::mirror(floor, None, None).with_target(share(1));
+        let mirror = settings.add_view(mirror).unwrap();
+        for (view, rows) in [(ViewId::CAMERA, 400.0), (mirror, 200.0)] {
+            let rule = settings.level_view(view, LEVEL_CANVAS);
+            assert_eq!((rule.factor * 2.0 * MEASURED_FADE_FROM).round(), rows);
+        }
+    }
 
     /// A full-screen pass of a view, such as a compute pass's fragment form on WebGL2, keeps its
     /// template from release: the pass draws with the pipeline the cache gave it, so a rebuild
@@ -6387,6 +6646,7 @@ mod tests {
             row_values: true,
             caster: true,
             object_ids: false,
+            shapes_depth: false,
         })
     }
 

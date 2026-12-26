@@ -1,6 +1,6 @@
 #define_import_path null3d::sky_scattering
 #import null3d::color::{HDR_LIMIT}
-#import null3d::fog::{fog_height_ratio}
+#import null3d::fog::{fog_height_ratio, way_start}
 
 // The physical sky's air: Rayleigh and Mie scattering and ozone over a round planet, after
 // Hillaire's "A Scalable and Production Ready Sky and Atmosphere Rendering Technique" (2020), as
@@ -66,12 +66,15 @@ struct SkyValues {
     /// The unit direction toward the moon, and its light above the air, 0 for no moon.
     moon: vec4f,
     /// The cosines of the sun's and the moon's angular radii, 1 where the sky shows the sun's
-    /// disc, else 0, and the stars' brightness, 0 for none.
+    /// disc, else 0, and the stars' brightness: 0 for none, and below 0 for the stars of a star map.
     discs: vec4f,
     /// The cloud scale, speed, coverage and density, as the analytic sky takes them.
     clouds: vec4f,
     /// The cloud elevation, the time in seconds, and two spares.
     cloud_place: vec4f,
+    /// The turn of the star map, as the quaternion that takes the sky's equatorial directions into
+    /// the scene.
+    star_turn: vec4f,
     /// The layered clouds: 1 while they draw in place of the clouds above, else 0, the number of
     /// layers, the camera's height above the ground in kilometres, and the seed's pattern.
     layered: vec4f,
@@ -376,18 +379,27 @@ fn mie_phase(cos_theta: f32, g: f32) -> f32 {
     return 0.11936620731892151 * (1.0 - g2) * (1.0 + cos_theta * cos_theta) / ((2.0 + g2) * base * sqrt(base));
 }
 
-/// A color `c` at `relative`, its position relative to the camera, seen through the physical
+/// A color `c` at `position`, relative to the camera, seen through the physical
 /// sky's air. The air dims it by Rayleigh's and Mie's extinction along the ray, and adds the light
 /// that it scatters toward the camera from the sun, the moon and the sky. Each density falls
 /// exponentially with height, so each integrates exactly along the ray, as height fog does. Over a
-/// scene's distances, the light at each point of the ray is the light at the camera.
-fn aerial_perspective(air: Aerial, c: vec3f, relative: vec3f) -> vec3f {
+/// scene's distances, the light at each point of the ray is the light at the camera. The ray starts
+/// at the camera, or on the mirror in a view that draws a reflection (`way_start`, whose `mirror`
+/// this takes).
+fn aerial_perspective(air: Aerial, c: vec3f, position: vec3f, mirror: vec4f) -> vec3f {
     if (air.moon_light.w == 0.0) {
         return c;
     }
+    let start = way_start(mirror, position);
+    let relative = position - start;
     let distance = length(relative);
-    let rayleigh = air.rayleigh.xyz * (distance * fog_height_ratio(air.shape.y * relative.y));
-    let mie_path = distance * fog_height_ratio(air.shape.z * relative.y);
+    // How much thinner each haze is where the ray starts than at the camera.
+    var thinner = vec2f(1.0);
+    if (mirror.w != 0.0) {
+        thinner = exp(min(-air.shape.yz * start.y, vec2f(40.0)));
+    }
+    let rayleigh = air.rayleigh.xyz * (distance * thinner.x * fog_height_ratio(air.shape.y * relative.y));
+    let mie_path = distance * thinner.y * fog_height_ratio(air.shape.z * relative.y);
     let mie_scattering = air.rayleigh.w * mie_path;
     let depth = rayleigh + air.shape.x * mie_path;
     let through = exp(-depth);

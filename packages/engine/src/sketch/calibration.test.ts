@@ -110,13 +110,31 @@ test(
 /**
  * Calibrates with the switch to Medium holding the frames until well past the limit, from `start`
  * at `rates`, `loses` the GPU meanwhile or not, and waits until the run left behind has gone on.
+ * `reportedAtEnd` counts the reports that came before the calibration ended.
  */
 const frozenSwitch = async (options: HostOptions = {}, loses = false) => {
 	const forMs = CALIBRATION_LIMIT_MS + 2000;
 	const run = await calibrate({ ...options, stallsInSwitch: { preset: 'medium', forMs, loses } });
+	const reportedAtEnd = run.reports.length;
 	await new Promise((resolve) => setTimeout(resolve, forMs - run.host.now() + 2000 + 500));
-	return run;
+	return { ...run, reportedAtEnd };
 };
+
+test(
+	'reports no progress once a stall ended the calibration, though its switch goes on building',
+	async () => {
+		// Medium's switch still builds when its frames come again, and asks at each frame whether
+		// to go on. The page took the end already, and a report then would open its screen again.
+		const { host, result, reports, reportedAtEnd } = await frozenSwitch({
+			buildMs: { medium: 500 },
+		});
+		expect(result).toMatchObject({ endedAt: 'low', times: { stalled: 'medium' } });
+		expect(host.restoreCalls).toEqual(['medium']);
+		expect(reportedAtEnd).toBeGreaterThan(0);
+		expect(reports.length).toBe(reportedAtEnd);
+	},
+	LIMIT_TRIAL_BUDGET_MS,
+);
 
 test(
 	'switches no more once a stall ended the calibration, though the frames come again',
@@ -675,6 +693,13 @@ test('takes the first round after the load as the room where the reading during 
 	});
 	expect(busy.measured).toEqual(['low']);
 	expect(busy.host.roomsAfterLoad).toEqual([]);
+	// A Low that holds its target but costs more GPU time than the line leaves no room either: it is
+	// kept, and nothing builds ahead during play.
+	const held = await calibrate({ roomReading: loadReading, aheadAfterRoomMs: 800, gpuMs: 25 });
+	expect(held.measured).toEqual(['low']);
+	expect(held.result?.endedAt).toBe('low');
+	expect(held.result?.unfinished).toBeFalsy();
+	expect(held.host.roomsAfterLoad).toEqual([]);
 });
 
 test('the time that went by before the calibration counts in its limit and its reports', async () => {
@@ -1237,6 +1262,22 @@ test('estimates a switch by the pipelines counted for it, at the slowest time fo
 	// Without the counts, the longest switch so far lets High's switch start.
 	const uncounted = await calibrate(builds);
 	expect(uncounted.host.restoreCalls).toContain('high');
+});
+
+test('counts the pipelines that a switch starts beside those that a stall held for it, and names the held ones', async () => {
+	// A stall held Medium's 2 pipelines for its switch, which starts 1 more of its own.
+	const { measured, result } = await calibrate({
+		heldAhead: true,
+		switchPipelines: { medium: 2 },
+		startsAtSwitch: { medium: 1 },
+	});
+	expect(measured).toEqual(['low', 'medium', 'high']);
+	const [, medium, high] = result?.rounds ?? [];
+	expect(medium).toMatchObject({ preset: 'medium', pipelines: 3, held: 2 });
+	// High's switch had nothing held, so its round names none.
+	expect(high?.held).toBeUndefined();
+	const plain = await calibrate();
+	expect(plain.result?.rounds.some((round) => 'held' in round)).toBe(false);
 });
 
 test('estimates a switch at the slowest time for each pipeline of the switches before it', async () => {

@@ -2,12 +2,16 @@ import { beforeEach, describe, expect, it } from 'bun:test';
 import { setErrorFixes } from '../errors/engine-error';
 import { ERROR_FIXES } from '../errors/fixes';
 import { DEFAULT_MAXIMUM_MIB, MAX_MAXIMUM_MIB, MIN_MAXIMUM_MIB } from '../page/loader';
+import type { Tier } from '../shared/tier';
 import { PLANNED_SETTINGS, SETTING_DOCS, settingRows } from './preset-docs';
 import {
 	capTextureMemory,
 	checkedSettings,
 	checkSettings,
 	describeValues,
+	drawsBounceLight,
+	drawsHdrLight,
+	fitTextureSize,
 	LIVE_SETTINGS,
 	LOWEST_TIER_REFLECTION,
 	LOWEST_TIER_SCALE,
@@ -773,5 +777,76 @@ describe('the lowest quality tier', () => {
 		expect(settings.bloom).toBe(false);
 		expect(settings.depthPrepass).toBe(false);
 		expect(checkedSettings('low', 'low', tier, 'webgl2')).toEqual(settings);
+	});
+});
+
+describe('drawsHdrLight', () => {
+	type Facts = Parameters<typeof drawsHdrLight>[0];
+	/** A scene at `preset` on `tier`, with a material that scatters and no light probe grid. */
+	const facts = (preset: QualityPreset, tier: Tier, more: Partial<Facts> = {}): Facts => ({
+		settings: presetSettings(preset, {}, tier),
+		preset,
+		chose: () => false,
+		probeGrid: false,
+		screenLight: true,
+		debugView: false,
+		scatters: true,
+		...more,
+	});
+
+	it('is true on High and Ultra on WebGPU and WebGL2, whose bounce light and blur need HDR color', () => {
+		for (const tier of ['webgpu', 'webgl2'] as const)
+			for (const preset of ['high', 'ultra'] as const)
+				expect([tier, preset, drawsHdrLight(facts(preset, tier))]).toEqual([tier, preset, true]);
+	});
+
+	it('is false at Low and Medium, whose WebGL2 bounce light draws only where the color is HDR already', () => {
+		for (const tier of ['webgpu', 'webgpu-compat', 'webgl2'] as const)
+			for (const preset of ['low', 'medium'] as const)
+				expect([tier, preset, drawsHdrLight(facts(preset, tier))]).toEqual([tier, preset, false]);
+		expect(presetSettings('medium', {}, 'webgl2').bounceRays).toBeGreaterThan(0);
+	});
+
+	it("is false where the light would draw nothing: a light probe grid replaces the bounce light, or the page left out the screen's light, and no material scatters", () => {
+		expect(drawsHdrLight(facts('high', 'webgl2', { probeGrid: true }))).toBe(true);
+		expect(drawsHdrLight(facts('high', 'webgl2', { scatters: false }))).toBe(true);
+		expect(drawsHdrLight(facts('high', 'webgl2', { probeGrid: true, scatters: false }))).toBe(
+			false,
+		);
+		expect(drawsHdrLight(facts('high', 'webgl2', { screenLight: false, scatters: false }))).toBe(
+			false,
+		);
+	});
+
+	it("is false for the bounce light while one of the core's debug views replaces the lit picture", () => {
+		const view = facts('high', 'webgl2', { debugView: true });
+		expect(drawsBounceLight(view)).toBe(false);
+		expect(drawsHdrLight(view)).toBe(true);
+		expect(drawsHdrLight({ ...view, scatters: false })).toBe(false);
+	});
+
+	it('is true at any preset where the page or the sketch gives the light itself', () => {
+		const medium = facts('medium', 'webgpu-compat', {
+			settings: presetSettings('medium', { bounceRays: 4 }),
+		});
+		expect(drawsHdrLight(medium)).toBe(false);
+		expect(drawsHdrLight({ ...medium, chose: (name) => name === 'bounceRays' })).toBe(true);
+	});
+});
+
+describe('fitTextureSize', () => {
+	it("keeps each preset's shadow sizes where the device's textures hold them", () => {
+		for (const name of ['shadowMapSize', 'heroTileSize', 'shadowTileSize'] as const)
+			for (const preset of QUALITY_PRESETS) {
+				const size = presetValue(name, preset, 'webgl2');
+				expect(fitTextureSize(size, 4096)).toBe(size);
+				expect(fitTextureSize(size, 0)).toBe(size);
+			}
+	});
+
+	it("draws Ultra's maps at the largest size that a smaller device holds", () => {
+		expect(fitTextureSize(4096, 2048)).toBe(2048);
+		expect(fitTextureSize(4096, 3000)).toBe(2048);
+		expect(fitTextureSize(1024, 2048)).toBe(1024);
 	});
 });

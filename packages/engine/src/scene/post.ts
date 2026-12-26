@@ -628,8 +628,9 @@ export interface TaaSettings {
 	 */
 	jitter?: boolean;
 	/**
-	 * True for the path that costs less per pixel: one depth sample, four taps of the history, and
-	 * no transparency mask or brightness weighting. It suits a phone. False is the default.
+	 * True for the path that costs less per pixel: one depth sample from the pixel and from each of
+	 * its eight neighbors, four taps of the history, and no transparency mask or brightness
+	 * weighting. It suits a phone. False is the default.
 	 */
 	phone?: boolean;
 	/**

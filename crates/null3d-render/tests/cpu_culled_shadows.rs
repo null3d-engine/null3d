@@ -7,7 +7,7 @@ mod common;
 
 use std::collections::HashMap;
 
-use common::{World, base_box, count};
+use common::{World, base_box, count, grid};
 use null3d_core::layers::DEFAULT_LAYERS;
 use null3d_core::lights::SunShadow;
 use null3d_core::scene::{Command, flags};
@@ -386,26 +386,44 @@ fn a_surface_that_only_casts_shadows_costs_the_camera_no_draw() {
 }
 
 #[test]
-fn a_moved_object_that_no_opaque_pass_draws_takes_its_shadow_along() {
-    for features in [feature::ONLY_CASTS, feature::BLEND] {
+fn an_object_that_no_opaque_pass_draws_uploads_its_matrix_when_it_moves_or_arrives() {
+    // The frame of a move uploads the changed rows alone, or every row at once. A new object changes
+    // the scene's structure, so its frame uploads every row.
+    let cases = [feature::ONLY_CASTS, feature::BLEND]
+        .into_iter()
+        .flat_map(|features| {
+            [(false, false), (true, false), (true, true)]
+                .map(|(everything, late)| (features, everything, late))
+        });
+    for (features, everything, late) in cases {
         let mut world = shadowed(SUN, false);
         let table = world.renderer.settings_mut().materials_mut();
         let material = table.create(Shading::Unlit, features, [1.0; 4]).unwrap() + 1;
-        let object = world.objects[0];
+        let mut object = world.objects[0];
         let commands = [Command::set_material(object, material)];
         world.scene.apply_commands(&commands, world.frame).unwrap();
         world.record(true);
         world.frame += 1;
         world.scene.begin_frame(world.frame);
-        world.scene.set_position(object, [0.0, 1.0, 0.0]).unwrap();
-        world.record(false);
+        if late {
+            object = world.add_object_at(&grid(1, 1), Shading::Unlit, features, [0.0, 1.0, 0.0]);
+            let casts = [Command::set_flags(
+                object,
+                flags::CAST_SHADOWS,
+                flags::CAST_SHADOWS,
+            )];
+            world.scene.apply_commands(&casts, world.frame).unwrap();
+        } else {
+            world.scene.set_position(object, [0.0, 1.0, 0.0]).unwrap();
+        }
+        world.record(everything);
         // Each matrix takes three texels of a row of the scene's texture.
         let first = world.scene.resolve(object).unwrap() * 3;
         assert!(
             operands(&world.commands(), Op::WriteTexture)
                 .iter()
                 .any(|o| o[0] == 1 && o[2] <= first && first + 3 <= o[2] + o[5]),
-            "the frame uploads the moved caster's row: {features:#x}"
+            "the frame uploads the caster's row: {features:#x}, {everything}, {late}"
         );
     }
 }
@@ -515,6 +533,7 @@ fn card_shading() -> Shading {
         row_values: false,
         caster: true,
         object_ids: false,
+        shapes_depth: false,
     })
 }
 

@@ -5,7 +5,9 @@
 // coverage sum one texel per pixel, divides the color by its weights, and writes it premultiplied
 // by the share that the layer covers, one minus two to the power of minus the coverage sum, for
 // the normal blending to put over the scene. Pixels that no weighted surface reached keep the
-// scene's color.
+// scene's color. The sums hold the surfaces' exposed light on every path, so on the 8-bit path
+// (the TONE_MAP build) the composite applies the output transform to the average, as the final
+// pass applies it to HDR color, with the frame's settings from the camera's frame group.
 //
 // `depth` copies the scene depth, one texel per pixel, into the depth target of one sample that the
 // weighted pass tests against. The MULTISAMPLED build reads the first sample of a multisampled
@@ -13,14 +15,20 @@
 // counts its pixels as the scene's do, so each step reads the pixel it draws.
 
 #import null3d::fullscreen::{triangle}
+#ifdef TONE_MAP
+#import null3d::globals::Frame
+#import null3d::tonemap
+
+@group(0) @binding(0) var<uniform> frame: Frame;
+#endif
 
 #ifdef MULTISAMPLED
 @group(0) @binding(0) var scene_depth: texture_multisampled_2d<f32>;
 #else ifdef DEPTH
 @group(0) @binding(0) var scene_depth: texture_2d<f32>;
 #else
-@group(0) @binding(0) var color_sum: texture_2d<f32>;
-@group(0) @binding(1) var cover_sum: texture_2d<f32>;
+@group(1) @binding(0) var color_sum: texture_2d<f32>;
+@group(1) @binding(1) var cover_sum: texture_2d<f32>;
 #endif
 
 /// The least weighted alpha that the average divides by: three.js's floor, times the scale of
@@ -66,6 +74,18 @@ fn composite(@builtin(position) at: vec4f) -> @location(0) vec4f {
     let total = textureLoad(color_sum, texel, 0);
     let shown = exp2(-covered);
     let average = total.rgb / max(total.a, LEAST_WEIGHT);
-    return vec4f(average * (1.0 - shown), 1.0 - shown);
+#ifdef TONE_MAP
+    let color = null3d::tonemap::finish(
+        average,
+        at.xy,
+        frame.occlusion.y,
+        frame.output,
+        frame.target_size.xy,
+        frame.vignette,
+    ).rgb;
+#else
+    let color = average;
+#endif
+    return vec4f(color * (1.0 - shown), 1.0 - shown);
 }
 #endif

@@ -104,6 +104,55 @@ if (!singleThreaded) throw new Error('no single-threaded engine mode');
 const drawingOnPage = ENGINE_MODES.find(({ name }) => name === 'drawing on the main thread');
 if (!drawingOnPage) throw new Error('no mode that draws on the main thread');
 
+/** The scripts of the workers that the engine starts first. */
+const START_WORKERS = {
+	probe: PROBE_WORKER,
+	sketch: /\/sketch-worker[^/]*\.(js|ts)(\?|$)/,
+	render: /\/render-worker[^/]*\.(js|ts)(\?|$)/,
+} as const;
+
+/** How long the server holds a worker's second copy, in ms: longer than a fast line ever takes. */
+const COPY_HELD_MS = 15_000;
+
+// On a slow line the engine core's download can take all the bytes, so that the browser gives up on a
+// worker's script, and the second copy of it takes long too. The start waits for that copy, and the
+// worker then draws: the page must neither fail nor draw on its own thread for the whole session.
+const pipelined = THREADED_MODES[0] as EngineMode;
+for (const [role, script] of Object.entries(START_WORKERS)) {
+	test(`a start waits for the slow second copy of the ${role} worker, and a worker draws`, async ({
+		page,
+	}) => {
+		let asked = 0;
+		await routeUntilEnded(page.context(), script, async (route) => {
+			if (asked++ === 0) return route.abort('timedout');
+			await new Promise((resolve) => setTimeout(resolve, COPY_HELD_MS));
+			await route.fallback();
+		});
+		await page.goto(`engine.html?gpu=webgl2&seconds=1&${pipelined.query}`);
+		const result = await pageResult<EngineResult & { error?: string }>(page, 60_000);
+		expect(result.error).toBeUndefined();
+		expect(engineProblems(result, pipelined, 'webgl2', notPacing)).toEqual([]);
+		expect(asked).toBeGreaterThan(1);
+	});
+}
+
+// A worker fails to start when a file that its script imports does not load, as it does when the
+// script itself does not. The probe worker gets a copy after both.
+test('a start gives the probe worker a copy when a file that its script imports does not load', async ({
+	page,
+}) => {
+	let asked = 0;
+	await routeUntilEnded(page.context(), /\/lost-import\.js/, (route) => route.abort('timedout'));
+	await routeUntilEnded(page.context(), PROBE_WORKER, (route) =>
+		asked++ === 0 ? replaceProbe(route, "import './lost-import.js';") : route.fallback(),
+	);
+	await page.goto(`engine.html?gpu=webgl2&seconds=1&${pipelined.query}`);
+	const result = await pageResult<EngineResult & { error?: string }>(page, 60_000);
+	expect(result.error).toBeUndefined();
+	expect(engineProblems(result, pipelined, 'webgl2', notPacing)).toEqual([]);
+	expect(asked).toBeGreaterThan(1);
+});
+
 // A page gets the shared memory maximum that its memory option asks for, and the ?memory= switch
 // wins over the option. The single-threaded build's memory is not shared, so it has none.
 for (const mode of ENGINE_MODES) {
@@ -557,15 +606,16 @@ const FIRST_USE_SKETCHES: Partial<Record<ShaderFeature, string>> = {
 const FIRST_USE_SWITCHES: Partial<Record<ShaderFeature, string>> = {
 	instance_index: '&instances=index',
 	occlusion: '&occlusion=on',
-	// The tier starts above Medium, which WebGL2 and compatibility mode stop at.
+	// The tier starts above Medium, which compatibility mode stops at.
 	clouds: '&cloudSteps=32',
-	// The layered clouds load on a preset that marches them; WebGL2 and compatibility stop at
-	// Medium, which draws their planes.
+	// The layered clouds load on a preset that marches them; compatibility mode stops at Medium,
+	// which draws their planes.
 	cloud_layers: '&cloudSteps=32',
 	// A sky at High draws the tier over it, which would download the clouds' file as well. These
 	// pages draw the flat layer alone, so each keeps the one file that its own feature loads.
 	sky: '&cloudSteps=0',
 	physical_sky: '&cloudSteps=0',
+	star_map: '&cloudSteps=0',
 	// The moment layer draws only while the page turns it on.
 	moment: '&moments=on',
 };
@@ -613,6 +663,8 @@ const FIRST_USE_ALSO: Partial<Record<ShaderFeature, ShaderFeature>> = {
 	color_copy: 'transmission',
 	// The layered clouds draw only in the physical sky, whose own shader loads with them.
 	cloud_layers: 'physical_sky',
+	// The physical sky's own file holds the tables that a sky with a star map reads.
+	star_map: 'physical_sky',
 	// The blur reads how far each surface moved, which the motion pass draws.
 	motion_blur: 'motion',
 };

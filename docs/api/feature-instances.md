@@ -180,7 +180,7 @@ On WebGL2, each row's matrix is split into a position, a rotation and a scale th
 ## Rules
 
 - Run the add-on's compute in `band: 'before'`, as the example does.
-- Create the draw in the sketch's setup, and await `addComputeInstances()` before the first frame. On a device that draws the scene directly, a draw that arrives later fails the frame with [E1506](../errors/E1506.md).
+- Create the draw in the sketch's setup, or later: a draw that arrives after the first frame draws from the next frame on, on every device.
 - Keep the add-on's count at or under `capacity`.
 
 ## Limits
@@ -191,7 +191,7 @@ On WebGL2, each row's matrix is split into a position, a rotation and a scale th
 - The engine does not bound the count. Past `capacity`, the GPU reads past the end of the buffer.
 - The conversion uses the main view's camera, so every view, the shadows included, reads the rows converted for that camera.
 - The shadow views cull the faces that point away from the light. A thin surface, such as a leaf or a standing disc, therefore casts nothing while the light reaches its back. Give such a draw `doubleSided` to cast from either side.
-- On an Apple GPU in Safari, or in any browser on iPhone and iPad, the engine can draw the scene directly, with no indirect draws. `engine.capabilities.directDraws` is then true (see [GPU tiers and backends](../concepts/backends.md)). Such a device sets its draw list at its first frame, and cannot take a draw whose count the GPU writes later. The frame then fails with E1506.
+- On an Apple GPU in Safari, or in any browser on iPhone and iPad, the engine can draw the scene directly, with no indirect draws. `engine.capabilities.directDraws` is then true (see [GPU tiers and backends](../concepts/backends.md)). The first frame sets the path. A scene that holds such a draw by then takes the path that culls on the GPU. A draw that arrives later keeps an indirect draw of its own, and the rest of the scene stays direct.
 - The draw binds no scene resource, so a description that names a read or a write throws E1223. The description's `outputs` and `provides` stay with the [feature registry](features.md).
 
 ## Errors
@@ -199,7 +199,6 @@ On WebGL2, each row's matrix is split into a position, a rotation and a scale th
 | Code | Cause |
 | --- | --- |
 | [E1223](../errors/E1223.md) | A description that the adapter cannot take, such as a `kind` other than `'draw'`, a `frame` other than `'opaque'`, a view other than `'main'`, or a scene resource in `reads` or `writes`; or a capacity outside 1 to 1,048,576, or a first `count` above it. |
-| [E1506](../errors/E1506.md) | A device that draws the scene directly took the draw at its first frame, and the count arrives later. |
 | [E1108](../errors/E1108.md) | `setCount` or `setInstances` got a count outside 0 to the capacity, fewer than 16 floats an instance, or values that the draw does not take. |
 
 ## Related pages

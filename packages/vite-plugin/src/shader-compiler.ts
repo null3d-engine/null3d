@@ -160,6 +160,8 @@ export interface MaterialBuild {
 	readonly sceneDepth: boolean;
 	/** True when the WGSL sets or reads the surface's alpha. */
 	readonly alpha: boolean;
+	/** True when the fragment stage can drop samples or write a depth of its own. */
+	readonly shapesDepth: boolean;
 	/**
 	 * The permutation bits of every build that the material has on both GPU paths, also those that
 	 * a shader list leaves out, which tell the engine what the material can draw.

@@ -27,7 +27,7 @@ import type { DepthMode } from '../../page/switches';
 import { DEV } from '../../shared/dev';
 import { ImageTable } from '../../shared/images';
 import type { MemoryViews, ViewHolder } from '../../shared/memory-views';
-import { AheadWaits } from '../ahead-waits';
+import { AheadCreations, AheadWaits } from '../ahead-waits';
 import { newBuildTimes, newBuildVersions } from '../build-times';
 import { type DeviceShaderSet, NEW_WGSL_REFUSED } from '../device-shaders';
 import { EarlyBuilds, type ListedPipelines, listsSoftSun, PipelineListing } from '../early-builds';
@@ -698,6 +698,8 @@ export class WebGL2Backend implements ViewHolder {
 	private readonly unbuilt = new Set<number>();
 	/** The pipelines that lists building ahead asked for, which still build. */
 	private readonly aheadWaits = new AheadWaits((id) => this.waits(id));
+	/** The pipelines that lists building ahead created. */
+	private readonly aheadCreations = new AheadCreations();
 	/** In development builds, how long each shader's programs took to build. */
 	private readonly buildTimes = newBuildTimes();
 	private readonly buildVersions = newBuildVersions(true);
@@ -885,7 +887,8 @@ export class WebGL2Backend implements ViewHolder {
 	 * devices; by default the backend has its own. `parallelCompile` lets programs compile in the
 	 * background where the context has `KHR_parallel_shader_compile`. `canvasAlpha` says whether
 	 * the canvas's context has alpha. `multiDraw` says whether the device draws many ranges in one
-	 * call, and defaults to the context's own answer.
+	 * call, and defaults to the context's own answer. `over` aborts once the renderer lost or gave up
+	 * the context: the backend then starts no more builds, and never touches its objects again.
 	 */
 	constructor(
 		private readonly gl: WebGL2RenderingContext,
@@ -897,7 +900,9 @@ export class WebGL2Backend implements ViewHolder {
 		parallelCompile = true,
 		canvasAlpha = false,
 		multiDraw = gl.getExtension('WEBGL_multi_draw') !== null,
+		private readonly over?: AbortSignal,
 	) {
+		over?.addEventListener('abort', () => this.stopBuilds());
 		this.templates = engineTemplates(shaders);
 		this.mipTemplate = mipmapTemplate(shaders, 'main');
 		this.copyTemplate = mipmapTemplate(shaders, 'copy');
@@ -937,7 +942,7 @@ export class WebGL2Backend implements ViewHolder {
 		(this.minFilters[G.FILTER_LINEAR] as number[])[G.FILTER_LINEAR] = gl.LINEAR_MIPMAP_LINEAR;
 		this.indexType = gl.UNSIGNED_SHORT;
 		this.depth = setDepthMode(gl, depthMode);
-		this.programHost = programHost(gl, this.depth, this.parallel);
+		this.programHost = programHost(gl, this.depth, this.parallel, over);
 		this.rewrites = new TextureRewrites(gl, this.gpuMemory, {
 			rewrites: (id) => this.rewritten(this.textures[id]),
 			write: (offset, source, bytes) =>
@@ -994,7 +999,10 @@ export class WebGL2Backend implements ViewHolder {
 		try {
 			while (i < end && ((words[i] as number) & 0xff) === G.OP_CREATE_RENDER_PIPELINE) {
 				this.listing.add(G.OP_CREATE_RENDER_PIPELINE, words, i + 1);
-				this.createPipeline(words, i + 1, true);
+				if (ahead) this.aheadCreations.note(words, i + 1);
+				// A list of the scene that creates such a pipeline again lets its build start, if it waits.
+				if (!ahead && this.aheadCreations.takes(words, i + 1)) this.release(words[i + 1] as number);
+				else this.createPipeline(words, i + 1, true);
 				i += (words[i] as number) >>> 8;
 			}
 		} finally {
@@ -1050,11 +1058,14 @@ export class WebGL2Backend implements ViewHolder {
 		for (let i = start; i < end; ) {
 			const header = words[i] as number;
 			if (header >>> 8 === 0) return;
-			const id = words[i + 1] as number;
-			if ((header & 0xff) === G.OP_SET_PIPELINE && this.pending.get(id) === true)
-				this.pending.set(id, false);
+			if ((header & 0xff) === G.OP_SET_PIPELINE) this.release(words[i + 1] as number);
 			i += header >>> 8;
 		}
+	}
+
+	/** Lets the program of the pipeline `id` compile as the scene's own, if it waits or compiles. */
+	private release(id: number): void {
+		if (this.pending.get(id) === true) this.pending.set(id, false);
 	}
 
 	/**
@@ -1639,6 +1650,7 @@ export class WebGL2Backend implements ViewHolder {
 	 * that a sketch adds during play draw at once.
 	 */
 	precompile(features: readonly string[], module: FirstUseShaders): void {
+		if (this.over?.aborted) return;
 		if (features.some((feature) => WARM_UP_FEATURES.has(feature))) return;
 		const held = this.moreShaders?.shaders as Readonly<Record<string, ShaderVariants>> | undefined;
 		for (const [name, builds] of Object.entries(module)) {
@@ -1991,13 +2003,17 @@ export class WebGL2Backend implements ViewHolder {
 			this.replayOp = op;
 			this.replayWord = i;
 			switch (op) {
-				case G.OP_CREATE_BUFFER:
-					// A capture draws the frame again, and the buffers of that frame exist already:
-					// making one again would destroy the buffer that a read waits on.
-					if (this.canvasTarget && this.buffers[words[a] as number]) break;
+				case G.OP_CREATE_BUFFER: {
+					// A capture mostly draws a frame again whose buffers exist already: making one
+					// again would destroy the buffer that a read waits on. It can also draw a frame
+					// that the loop has not drawn yet, whose writes need the longer buffer that the
+					// frame makes.
+					const held = this.buffers[words[a] as number];
+					if (this.canvasTarget && held && held.size >= (words[a + 1] as number)) break;
 					this.counts.objects++;
 					this.createBuffer(words[a] as number, words[a + 1] as number, words[a + 2] as number);
 					break;
+				}
 				case G.OP_WRITE_BUFFER: {
 					const record = this.need(this.buffers, words[a] as number, 'buffer');
 					const offset = words[a + 1] as number;
@@ -2318,6 +2334,7 @@ export class WebGL2Backend implements ViewHolder {
 	private destroyPipeline(id: number): void {
 		this.parked.delete(id);
 		this.pending.delete(id);
+		this.aheadCreations.forget(id);
 		const program = this.pipelines[id]?.program;
 		this.pipelines[id] = undefined;
 		if (!program || this.pipelines.some((p) => p?.program === program)) return;
@@ -2811,8 +2828,12 @@ export class WebGL2Backend implements ViewHolder {
 		target.pairDepth = null;
 	}
 
-	/** Writes `bytes` bytes of engine memory from byte `source` into the buffer bound at `target`. */
+	/**
+	 * Writes `bytes` bytes of engine memory from byte `source` into the buffer bound at `target`. A
+	 * write of no bytes does nothing: WebGL2 reads a length of zero as all the memory up to its end.
+	 */
 	private writeBytes(target: number, offset: number, source: number, bytes: number): void {
+		if (bytes === 0) return;
 		if (this.copying) this.gl.bufferSubData(target, offset, this.stage(source, bytes), 0, bytes);
 		else this.gl.bufferSubData(target, offset, this.bytes, source, bytes);
 	}
@@ -3113,7 +3134,8 @@ export class WebGL2Backend implements ViewHolder {
 			this.probeFaces[face] = this.textureOf(words[a + 4 + face] as number);
 		this.beforeGenerator();
 		const layer = words[a + 2] as number;
-		code.run(this.programHost, probes, chain, layer, this.probeFaces, this.gpuMemory);
+		const encoded = words[a + 10] as number;
+		code.run(this.programHost, probes, chain, layer, this.probeFaces, encoded, this.gpuMemory);
 		this.afterGenerator();
 	}
 
@@ -4261,15 +4283,22 @@ export class WebGL2Backend implements ViewHolder {
 		this.programTimes?.drew(this.gl, (this.current as Pipeline).program);
 	}
 
-	destroy(): void {
+	/** Stops the builds that wait or run in the background. */
+	private stopBuilds(): void {
 		this.early?.stop();
 		this.early = undefined;
 		this.queue.clear();
+	}
+
+	/** Lets go of everything. The objects of a lost context are gone with it, so it deletes none. */
+	destroy(): void {
+		this.stopBuilds();
+		if (this.ownsImages) this.images.clear();
+		if (this.over?.aborted) return;
 		const gl = this.gl;
 		for (let id = 0; id < this.buffers.length; id++) this.destroyBuffer(id);
 		for (let id = 0; id < this.textures.length; id++) this.destroyTexture(id);
 		for (let id = 0; id < this.samplers.length; id++) this.destroySampler(id);
-		if (this.ownsImages) this.images.clear();
 		for (const p of this.programs.values()) gl.deleteProgram(p.program);
 		for (const v of this.vertexArrays) if (v) gl.deleteVertexArray(v.vao);
 		for (const v of this.layoutArrays) if (v) gl.deleteVertexArray(v.vao);

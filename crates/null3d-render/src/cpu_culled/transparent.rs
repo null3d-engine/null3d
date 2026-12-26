@@ -66,6 +66,15 @@ struct Call {
     /// The id of the vertex draw that the call draws, which makes its vertices from its counts, or
     /// 0 for a call of mesh parts.
     draws: u32,
+    /// True when the call's bucket lets light through.
+    transmits: bool,
+}
+
+impl Call {
+    /// True when a pass that draws `rows` records the call.
+    fn drawn_in(&self, rows: SortedRows) -> bool {
+        self.kind.drawn_in(rows) && !(self.transmits && rows.leaves_out_transmission())
+    }
 }
 
 /// Which passes record a call: the transparent pass, which leaves out a layered bucket's own calls
@@ -98,7 +107,9 @@ impl CallKind {
                 self,
                 CallKind::Weighted | CallKind::Moment | CallKind::MomentColour | CallKind::Single
             ),
-            SortedRows::Sorted { blended, single } => match self {
+            SortedRows::Sorted {
+                blended, single, ..
+            } => match self {
                 CallKind::Sorted => true,
                 CallKind::WeightedSorted => !blended,
                 CallKind::SingleSorted => !single,
@@ -229,6 +240,7 @@ impl Transparent {
                     kind: CallKind::Sorted,
                     particles: system,
                     draws: 0,
+                    transmits: bucket.transmits,
                 });
                 continue;
             }
@@ -245,6 +257,7 @@ impl Transparent {
                     kind: CallKind::Sorted,
                     particles: 0,
                     draws: id,
+                    transmits: bucket.transmits,
                 });
                 continue;
             }
@@ -301,6 +314,7 @@ impl Transparent {
                         kind,
                         particles: 0,
                         draws: 0,
+                        transmits: bucket.transmits,
                     });
                 }
                 state.parts.push(PartDraw {
@@ -430,12 +444,12 @@ impl Transparent {
         vertex_draws: &VertexDrawTable,
     ) -> Result<(), RecordError> {
         let state = &self.views[view];
-        if !state.calls.iter().any(|call| call.kind.drawn_in(rows)) {
+        if !state.calls.iter().any(|call| call.drawn_in(rows)) {
             return Ok(());
         }
         groups(list)?;
         let (mut pipeline, mut textures, mut page) = (None, 0, None);
-        for call in state.calls.iter().filter(|call| call.kind.drawn_in(rows)) {
+        for call in state.calls.iter().filter(|call| call.drawn_in(rows)) {
             if call.textures != 0 && hidden(call.textures) {
                 continue;
             }

@@ -14,11 +14,11 @@ enable draw_index;
 // lights, shadows, fogs or blends the surface belongs in `shade`, so custom materials get all of
 // it. The ALPHA_MASK builds draw nothing where the surface's alpha falls below the material's
 // cutoff, the ALPHA_COVERAGE builds fade it there for alpha to coverage, and the ALPHA_HASH builds
-// test it against the alpha hash (null3d::cutout). The PREPASS_COVERAGE builds draw no light: they
-// keep a fragment only where the mask keeps every sample of it, and write that fragment's depth for
-// all of them, so the opaque pass drops a fragment hidden behind one of them before it pays for the
-// surface's light, and a partly covered edge draws as it does without a prepass. A material that
-// blends writes premultiplied color. The RECEIVE_SHADOWS builds dim the sun's light where the main
+// test it against the alpha hash (null3d::cutout). The PREPASS_COVERAGE builds, and the mask entry
+// of a build that drops fragments, draw no light: they keep a fragment only where the mask keeps
+// every sample of it, and write that fragment's depth for all of them, so the opaque pass drops a
+// fragment hidden behind one of them before it pays for the surface's light, and a partly covered
+// edge draws as it does without a prepass. A material that blends writes premultiplied color. The RECEIVE_SHADOWS builds dim the sun's light where the main
 // directional light's shadows fall. The SKIN builds skin each vertex by its joints (null3d::mesh),
 // before the instance's world matrix places it, and the MORPH builds of WebGL2 add its morph
 // targets' deltas before that.
@@ -55,8 +55,8 @@ enable draw_index;
 //
 // The ROW_VALUES builds draw the rows of instance batches with row values (null3d::mesh): the row's
 // color multiplies the vertex color, so it tints the base color and the alpha as three.js's
-// instance colors do, and custom materials read the row's own values as `object.values` in both
-// stages. The CASTER builds, which only custom materials with a vertex offset, a coverage function
+// instance colors do. It also tints the light through a thin surface. Custom materials read the
+// row's own values as `object.values` in both stages. The CASTER builds, which only custom materials with a vertex offset, a coverage function
 // or a surface alpha have, draw a shadow caster's depth: the vertex shader moves each vertex by the
 // offset, then places it as the shadow depth template places a caster's, flattened onto the near
 // face of the light's box. A material whose WGSL declares `fn coverage` tests it here, and a
@@ -150,9 +150,12 @@ enable draw_index;
 #import null3d::ibl::{environment_irradiance, environment_radiance, has_environment}
 #ifdef PROBE_GRID
 #import null3d::probe_grid::{has_probe_grid, probe_grid_light}
+#ifdef TRANSLUCENCY
+#import null3d::probe_grid::{probe_grid_behind}
+#endif
 #endif
 #import null3d::ibl::{reflected_direction}
-#import null3d::lighting::{horizon_occlusion, indirect_specular, specular_occlusion}
+#import null3d::lighting::{bounced_occlusion, horizon_occlusion, indirect_specular, specular_occlusion}
 #ifndef CUSTOM_LOBE
 #import null3d::lights::{clustered_light}
 #endif
@@ -1356,14 +1359,10 @@ fn light_direction_texel(at: MapUv) -> vec4f {
     return light_texel(light_map_direction, at);
 }
 
-/// The surface with the material's texture maps: each map that has an image multiplies or
-/// replaces the values that it holds, and the normal map bends the normal last.
-fn with_maps(surface: Surface, input: SurfaceInput) -> Surface {
-    let m = material_row;
-    let flags = u32(m.strengths.z);
-    var s = surface;
-    // The coordinates and their changes come first, where every pixel of the quad runs them; each
-    // map then takes them through its own transform inside its branch.
+/// The coordinates of the material's maps at the pixel and their changes between pixels. With
+/// parallax, they shift where the view ray meets the relief: the shading and the depth prepass's
+/// cut read every map through them, so the two find the same texels.
+fn map_coordinates(input: SurfaceInput) -> RawUv {
 #ifdef DECAL
     var raw = RawUv(input.uv, input.uv1, decal_uv_dx, decal_uv_dy, decal_uv_dx, decal_uv_dy);
 #else
@@ -1372,13 +1371,13 @@ fn with_maps(surface: Surface, input: SurfaceInput) -> Surface {
         dpdx(input.uv), dpdy(input.uv), dpdx(input.uv1), dpdy(input.uv1),
     );
 #endif
-    let position_dy = dpdy(input.relativePosition) * ROWS_UP;
-    let position_dx = dpdx(input.relativePosition);
 #ifdef PARALLAX
     // Parallax shifts the coordinates of the set that the displacement map reads, where the view
     // ray meets its relief. The march works in that map's own coordinates, so its shift comes back
     // through the map's scale and turn, and each map then takes it through its own transform. On a
     // surface that takes the sun's shadow, a second march finds the relief's own shade.
+    let position_dy = dpdy(input.relativePosition) * ROWS_UP;
+    let position_dx = dpdx(input.relativePosition);
 #ifdef RECEIVE_SHADOWS
     let relief_sun = select(
         vec3f(0.0), -engine_frame.sun_direction.xyz, shadows.cascades.forward.w > 0.0,
@@ -1398,8 +1397,29 @@ fn with_maps(surface: Surface, input: SurfaceInput) -> Surface {
     own_sunlight = relief[1].x;
 #endif
 #endif
+    return raw;
+}
+
+/// The pixel's material's base color texel at the coordinates `raw`, with straight alpha: the
+/// color and the alpha that the surface takes from the map.
+fn base_color_of(raw: RawUv) -> vec4f {
+    let m = material_row;
+    return straight_texel(m, base_color_texel(m.maps.x, map_uv(u32(m.strengths.z), 0u, raw)));
+}
+
+/// The surface with the material's texture maps: each map that has an image multiplies or
+/// replaces the values that it holds, and the normal map bends the normal last.
+fn with_maps(surface: Surface, input: SurfaceInput) -> Surface {
+    let m = material_row;
+    let flags = u32(m.strengths.z);
+    var s = surface;
+    // The coordinates and their changes come first, where every pixel of the quad runs them; each
+    // map then takes them through its own transform inside its branch.
+    let raw = map_coordinates(input);
+    let position_dy = dpdy(input.relativePosition) * ROWS_UP;
+    let position_dx = dpdx(input.relativePosition);
     if map_ready(m.maps.x) {
-        let texel = straight_texel(m, base_color_texel(m.maps.x, map_uv(flags, 0u, raw)));
+        let texel = base_color_of(raw);
         s.baseColor *= texel.rgb;
         s.alpha *= texel.a;
     }
@@ -1663,6 +1683,21 @@ fn surface_place(relative: vec3f, normal: vec3f, front: bool) -> SurfaceInput {
 }
 #endif
 
+/// The pixel's material's opacity times the vertex color's alpha `vertex_alpha`: the surface's
+/// alpha before its maps.
+fn opacity_of(vertex_alpha: f32) -> f32 {
+    return material_row.color.a * vertex_alpha;
+}
+
+/// Drops the fragment where `cut` holds. A build that cuts a surface out and fades its level drops
+/// through this one command in its shading and in its depth prepass's mask entry, so its text holds
+/// a single drop command, as Adreno 619 and 642L drivers need (see the one-drop shader def).
+fn drop_where(cut: bool) {
+    if cut {
+        discard;
+    }
+}
+
 /// The surface as the material's own values make it: its base color times the vertex color, its
 /// metalness, roughness and emissive light, and the normal of the input, with the material's
 /// texture maps in the builds that have them.
@@ -1670,7 +1705,7 @@ fn defaultSurface(input: SurfaceInput) -> Surface {
     let m = material_row;
     var s: Surface;
     s.baseColor = m.color.rgb * input.vertexColor.rgb;
-    s.alpha = m.color.a * input.vertexColor.a;
+    s.alpha = opacity_of(input.vertexColor.a);
     s.metalness = m.surface.x;
     s.roughness = m.surface.y;
     s.normal = input.normal;
@@ -1772,6 +1807,28 @@ fn defaultSurface(input: SurfaceInput) -> Surface {
 #endif
 #endif
     return s;
+}
+
+/// The alpha of the pixel's surface, as the shading's surface takes it: a custom material's from
+/// its own function. The standard material's is the material's opacity times the vertex color's
+/// alpha, times the base color map's alpha in the builds with maps, read at the coordinates that
+/// the relief shifts, as `defaultSurface` finds it. The depth prepass's cut reads it without the
+/// rest of the surface.
+fn surface_alpha(input: SurfaceInput) -> f32 {
+#ifdef CUSTOM_UNLIT
+    return unlit(input).a;
+#else ifdef CUSTOM_SURFACE
+    return surface(input).alpha;
+#else
+    var alpha = opacity_of(input.vertexColor.a);
+#ifdef MAPS
+    let raw = map_coordinates(input);
+    if map_ready(material_row.maps.x) {
+        alpha *= base_color_of(raw).a;
+    }
+#endif
+    return alpha;
+#endif
 }
 
 #ifdef CUSTOM
@@ -2173,6 +2230,10 @@ struct Surrounding {
     // The environment's part of the radiance, and the share of the reflection that it answers for.
     sky: vec3f,
     sky_share: f32,
+#ifdef TRANSLUCENCY
+    // The irradiance on the back of a surface that lets light through.
+    behind: vec3f,
+#endif
 }
 
 /// The normal along which the surface reflects the light around it. An anisotropic lobe reflects
@@ -2206,6 +2267,15 @@ fn probe_surrounding(
     }
     var sky = radiance;
     var sky_share = 1.0;
+#ifdef TRANSLUCENCY
+    // The light through the point keeps the surface's own normal, whatever normal the sky's light
+    // takes.
+    let back = -radiance_normal;
+    var behind = vec3f(0.0);
+    if has_environment(env) {
+        behind = environment_irradiance(env, back);
+    }
+#endif
     // A decal modulates the surface under it, which reflects the probes already, so the decal
     // build reads none: that keeps its fragment stage within WebGL2's texture units.
 #ifndef DECAL
@@ -2214,18 +2284,30 @@ fn probe_surrounding(
 #ifdef CUSTOM_AMBIENT_NORMAL
         // The probes' irradiance takes the normal of the sky's light, as the environment's does,
         // and their reflection keeps the surface's own.
-        let local = probe_light(relative, reflected, normal, roughness);
+        let probe_normal = normal;
 #else
-        let local = probe_light(relative, reflected, radiance_normal, roughness);
+        let probe_normal = radiance_normal;
+#endif
+#ifdef TRANSLUCENCY
+        let local = probe_light(relative, reflected, probe_normal, roughness, back);
+#else
+        let local = probe_light(relative, reflected, probe_normal, roughness);
 #endif
         sky_share = 1.0 - local.weight;
         sky = radiance * sky_share;
         radiance = local.radiance + sky;
         irradiance = local.irradiance + irradiance * (1.0 - local.weight);
+#ifdef TRANSLUCENCY
+        behind = local.behind + behind * (1.0 - local.weight);
+#endif
     }
 #endif
     let strength = material_row.uv_u.w;
+#ifdef TRANSLUCENCY
+    return Surrounding(radiance * strength, irradiance * strength, sky * strength, sky_share * strength, behind * strength);
+#else
     return Surrounding(radiance * strength, irradiance * strength, sky * strength, sky_share * strength);
+#endif
 }
 
 /// True when a surface has light around it to read: the environment's, the probes', or both. A
@@ -2311,8 +2393,9 @@ fn clustered_lobed_light(
 /// reflection probes and the environment, times the material's factor of it. That light adds to
 /// the ambient and hemisphere lights, as three.js adds the environment's, and neither its
 /// intensity nor the material's factor scales them.
-/// `occlusion` darkens the ambient and hemisphere lights and the environment's diffuse light, and
-/// its specular light as three.js's `computeSpecularOcclusion` does. The environment's specular
+/// `occlusion` darkens the ambient and hemisphere lights and the environment's diffuse light, less
+/// so in the corners of a pale surface, whose walls light each other in their own color. It darkens
+/// the specular light as three.js's `computeSpecularOcclusion` does. The environment's specular
 /// light also fades where the shading `normal` reflects the view below the mesh's own
 /// `vertex_normal`. The sun and the clustered lights move their shadow lookups off the surface by
 /// the mesh's own normal, `vertex_normal`, before a normal map bends it. `face_normal` is the
@@ -2538,7 +2621,11 @@ fn light_surface(
     let ambient = indirect_diffuse(m, surrounding_light, dfg);
 #endif
     let direct = sun.diffuse + sun.specular + clustered.diffuse + clustered.specular;
-    var indirect = ambient * occlusion;
+    // The light that bounces between the walls of a corner puts some of the shade's light back, in
+    // the surface's color. Screen-space bounce light holds that light already, so its share keeps
+    // the plain shade.
+    let shade = mix(bounced_occlusion(m.diffuse, occlusion), vec3f(occlusion), bounce_share);
+    var indirect = ambient * shade;
 #ifdef TRANSMISSION
     diffuse_light = sun.diffuse + clustered.diffuse + indirect;
 #else ifdef SUBSURFACE
@@ -2551,13 +2638,16 @@ fn light_surface(
 #else
     if has_surrounding() || mirrored > 0.0 {
 #endif
-        let strength = select(0.0, material_row.uv_u.w, has_environment(env));
-#ifdef CUSTOM_AMBIENT_NORMAL
         // The irradiance around the surface takes the normal of the sky's light, and the
         // reflection keeps the surface's own.
-        let around = probe_surrounding(relative, ambient_normal, reflection_normal(m, normal, to_view), to_view, m.roughness);
+#ifdef CUSTOM_AMBIENT_NORMAL
+        let sky_normal = ambient_normal;
 #else
-        let around = probe_surrounding(relative, normal, reflection_normal(m, normal, to_view), to_view, m.roughness);
+        let sky_normal = normal;
+#endif
+        let around = probe_surrounding(relative, sky_normal, reflection_normal(m, normal, to_view), to_view, m.roughness);
+#ifdef TRANSLUCENCY
+        var behind = around.behind;
 #endif
         // The bounce light's share takes the environment's diffuse light with it, so the two do not
         // count the same light twice.
@@ -2571,12 +2661,13 @@ fn light_surface(
             // `relative` is from this view's own camera, so a reflection's view reads its own place.
             let world = engine_frame.camera_world.xyz + relative;
             let reflected = reflected_direction(to_view, reflection_normal(m, normal, to_view), m.roughness);
-#ifdef CUSTOM_AMBIENT_NORMAL
-            let grid_light = probe_grid_light(engine_frame.probe_grid, world, ambient_normal, reflected, vertex_normal.y, environment_irradiance(env, ambient_normal), bounce_share);
-#else
-            let grid_light = probe_grid_light(engine_frame.probe_grid, world, normal, reflected, vertex_normal.y, environment_irradiance(env, normal), bounce_share);
-#endif
+            let environment = environment_irradiance(env, sky_normal);
+            let grid_light = probe_grid_light(engine_frame.probe_grid, world, sky_normal, reflected, vertex_normal.y, environment, bounce_share, m.roughness);
             irradiance = mix(irradiance, grid_light.irradiance, grid_light.weight);
+#ifdef TRANSLUCENCY
+            let grid_behind = probe_grid_behind(engine_frame.probe_grid, world, -normal, environment_irradiance(env, -normal));
+            behind = mix(behind, grid_behind, grid_light.weight);
+#endif
             // Where the sky is closed off, the light of the surroundings takes the place of its
             // reflection. The reflection probes keep their share.
             if grid_light.open < 1.0 {
@@ -2606,7 +2697,7 @@ fn light_surface(
         environment_image.diffuse *= surrounding_diffuse;
 #endif
 #ifdef TRANSLUCENCY
-        back_indirect += environment_irradiance(env, -normal) * strength * occlusion * surrounding_diffuse;
+        back_indirect += behind * occlusion * surrounding_diffuse;
 #endif
 #ifdef COAT_SHEEN
         // The sheen takes its share of the environment's light, and the coat reflects it at its
@@ -2618,6 +2709,7 @@ fn light_surface(
         environment_image.diffuse *= share;
         environment_image.specular *= share;
 #endif
+        let strength = select(0.0, material_row.uv_u.w, has_environment(env));
         let coat_radiance = mix(coat_environment(env, to_view, strength), reflection.rgb, mirrored);
         layered_environment(coat_radiance, to_view, occlusion);
 #endif
@@ -2626,14 +2718,14 @@ fn light_surface(
 #ifdef DEBUG_CHANNEL
         // The environment's and the probes' whole share: their diffuse light and their reflection,
         // which holds the multiple scattering that reads their irradiance.
-        debug_environment_light = environment_image.diffuse * occlusion
+        debug_environment_light = environment_image.diffuse * shade
             + environment_image.specular * (specular_occlusion(n_dot_v, occlusion, m.roughness) * fading);
 #endif
-        indirect += image.diffuse * occlusion + specular;
+        indirect += image.diffuse * shade + specular;
 #ifdef TRANSMISSION
-        diffuse_light += image.diffuse * occlusion;
+        diffuse_light += image.diffuse * shade;
 #else ifdef SUBSURFACE
-        diffuse_light += image.diffuse * occlusion;
+        diffuse_light += image.diffuse * shade;
 #endif
     }
     return direct + indirect;
@@ -2961,9 +3053,7 @@ fn shade(s: Surface, input: SurfaceInput, pixel: vec4f) -> vec4f {
 #else
     let cut_out = s.alpha < material_row.emissive.w;
 #endif
-    if cut_out | !lod_kept(lod.x, pixel.xy, u32(lod.y)) {
-        discard;
-    }
+    drop_where(cut_out | !lod_kept(lod.x, pixel.xy, u32(lod.y)));
 #else
 #ifdef ALPHA_HASH
     if s.alpha < hash_threshold {
@@ -3093,9 +3183,7 @@ fn shade_unlit(s: Surface, input: SurfaceInput, pixel: vec4f) -> vec4f {
 #else
     let cut_out = s.alpha < material_row.emissive.w;
 #endif
-    if cut_out | !lod_kept(lod.x, pixel.xy, u32(lod.y)) {
-        discard;
-    }
+    drop_where(cut_out | !lod_kept(lod.x, pixel.xy, u32(lod.y)));
 #else
 #ifdef ALPHA_HASH
     if s.alpha < alpha_hash_threshold(hash_place) {
@@ -3293,25 +3381,32 @@ fn fs(in: VertexOut, @builtin(front_facing) front: bool) {
 #endif
 }
 #else
-@fragment
-#ifdef SAMPLE_MASK
-fn fs(in: VertexOut, @builtin(front_facing) front: bool) -> MaskedFragment {
-#else ifdef WEIGHTED
-fn fs(in: VertexOut, @builtin(front_facing) front: bool) -> WeightedFragment {
-#else ifdef MOMENT_COLOUR
-fn fs(in: VertexOut, @builtin(front_facing) front: bool) -> @location(0) vec4f {
-#else ifdef PICK
-fn fs(in: VertexOut, @builtin(front_facing) front: bool) -> @location(0) vec4f {
-#else
-fn fs(in: VertexOut, @builtin(front_facing) front: bool) -> @location(0) vec4f {
-#endif
-#ifdef PICK
-    return pick_color(in.key);
-#else
+#ifndef PICK
+/// Reads the pixel's material and the values that its cut reads: the alpha hash's place, the level
+/// fade's dither and the relief's heights.
+fn load_cut_values(in: VertexOut) {
     material_row = material_of(in.material);
 #ifdef MAPS
     map_material = in.material;
 #endif
+#ifdef ALPHA_HASH
+    hash_place = in.mesh_place;
+#endif
+#ifdef LOD_FADE
+    lod = in.lod;
+#endif
+#ifdef DISPLACEMENT
+    height_scale = in.heights.x;
+#endif
+#ifdef PARALLAX
+    surface_height = in.heights.y;
+    pixel_material = in.material;
+#endif
+}
+
+/// Reads the pixel's material and every value that its surface function and shading read.
+fn load_pixel_values(in: VertexOut) {
+    load_cut_values(in);
 #ifdef MAPS
     // Only a light-mapped material reads the light map's transform and direction layer.
     if map_ready(material_row.more_maps.y) {
@@ -3330,6 +3425,10 @@ fn fs(in: VertexOut, @builtin(front_facing) front: bool) -> @location(0) vec4f {
     object_scale = in.scale;
 #else ifdef TRANSLUCENCY
     translucency_row = material_translucency(in.material);
+#ifdef ROW_VALUES
+    // Light that passes through an instance takes the instance's own color, as its front does.
+    translucency_row = vec4f(translucency_row.rgb * in.row_color.rgb, translucency_row.w);
+#endif
     volume_row = material_transmission(in.material);
     object_scale = in.scale;
 #endif
@@ -3340,19 +3439,6 @@ fn fs(in: VertexOut, @builtin(front_facing) front: bool) -> @location(0) vec4f {
     coat_sheen_row = material_coat_sheen(in.material);
     film_row = material_iridescence(in.material);
     anisotropy_row = material_anisotropy(in.material);
-#endif
-#ifdef ALPHA_HASH
-    hash_place = in.mesh_place;
-#endif
-#ifdef LOD_FADE
-    lod = in.lod;
-#endif
-#ifdef DISPLACEMENT
-    height_scale = in.heights.x;
-#endif
-#ifdef PARALLAX
-    surface_height = in.heights.y;
-    pixel_material = in.material;
 #endif
 #ifdef CUSTOM
     fill_builtins(in.origin);
@@ -3373,6 +3459,72 @@ fn fs(in: VertexOut, @builtin(front_facing) front: bool) -> @location(0) vec4f {
 #ifdef CUSTOM_TEXTURES
     load_custom_texture_layers(in.material);
 #endif
+}
+
+/// True when the shading drops at least one sample of the fragment: by the mask, the alpha hash,
+/// alpha to coverage short of full cover, or the level fade's dither. The depth prepass keeps only
+/// a fragment that the shading keeps whole, so the depth it writes never hides a surface that the
+/// opaque pass draws.
+fn cuts_a_sample(alpha: f32, clip: vec2f) -> bool {
+#ifdef ALPHA_HASH
+    var cut = alpha < alpha_hash_threshold(hash_place);
+#else ifdef ALPHA_COVERAGE
+    var cut = alpha_coverage(alpha, fwidth(alpha), material_row.emissive.w, material_row.coverage_shift) < 1.0;
+#else ifdef ALPHA_MASK
+    var cut = alpha < material_row.emissive.w;
+#else
+    var cut = false;
+#endif
+#ifdef LOD_FADE
+    cut = cut | !lod_kept(lod.x, clip, u32(lod.y));
+#endif
+    return cut;
+}
+
+/// The depth prepass's fragment of a pair that drops fragments: it keeps a fragment only where the
+/// shading keeps every sample of it, and writes its depth for all of them. A fragment behind one
+/// that wrote pays no light in the opaque pass, and a partly covered edge writes its own depth in
+/// that pass as it does without a prepass. It draws no light. Where the prepass keeps a color, the
+/// fragment writes the surface term's diffuse share there; the hole that the cut leaves never
+/// reaches it. The fragment drops with one command, after every derivative, as the shading does.
+/// The cut reads only the surface's alpha. The standard material's cut reads only the values that
+/// its alpha needs, and a custom material's cut reads every value that its function may read.
+fn cut_out_share(in: VertexOut, front: bool) -> vec4f {
+#ifdef CUSTOM
+    load_pixel_values(in);
+#else
+    load_cut_values(in);
+#endif
+    drop_where(cuts_a_sample(surface_alpha(surface_input(in, front)), in.clip.xy));
+    return vec4f(diffuse_share(material_row.surface));
+}
+#endif
+@fragment
+#ifdef SAMPLE_MASK
+fn fs(in: VertexOut, @builtin(front_facing) front: bool) -> MaskedFragment {
+#else ifdef WEIGHTED
+fn fs(in: VertexOut, @builtin(front_facing) front: bool) -> WeightedFragment {
+#else ifdef MOMENT_COLOUR
+fn fs(in: VertexOut, @builtin(front_facing) front: bool) -> @location(0) vec4f {
+#else ifdef PICK
+fn fs(in: VertexOut, @builtin(front_facing) front: bool) -> @location(0) vec4f {
+#else
+fn fs(in: VertexOut, @builtin(front_facing) front: bool) -> @location(0) vec4f {
+#endif
+#ifdef PICK
+    return pick_color(in.key);
+#else
+#ifdef PREPASS_COVERAGE
+    // A fragment has one return: the Metal backend declares the fragment's result once for each
+    // return it finds, and refuses a program whose paths each declare it.
+#ifdef SAMPLE_MASK
+    // Every sample of the fragment, which the opaque pass covers alike where the mask keeps it whole.
+    return MaskedFragment(cut_out_share(in, front), 0xfu);
+#else
+    return cut_out_share(in, front);
+#endif
+#else
+    load_pixel_values(in);
     let input = surface_input(in, front);
 #ifdef CUSTOM_UNLIT
     // The material's own color stands in for the surface's light, and its opacity for its alpha.
@@ -3385,55 +3537,6 @@ fn fs(in: VertexOut, @builtin(front_facing) front: bool) -> @location(0) vec4f {
 #else
     let s = defaultSurface(input);
 #endif
-#ifdef PREPASS_COVERAGE
-    // The depth prepass's fragment: it keeps a fragment only where the shading keeps every sample
-    // of it, and writes its depth for all of them. A fragment behind one that wrote pays no light in
-    // the opaque pass, and a partly covered edge writes its own depth in that pass as it does
-    // without a prepass. It draws no light.
-    let alpha = s.alpha;
-#ifdef ONE_DISCARD
-#ifdef ALPHA_COVERAGE
-    let cut_out = alpha_coverage(alpha, fwidth(alpha), material_row.emissive.w, material_row.coverage_shift) < 1.0;
-#else
-    let cut_out = alpha < material_row.emissive.w;
-#endif
-    if cut_out | !lod_kept(lod.x, in.clip.xy, u32(lod.y)) {
-        discard;
-    }
-#else
-#ifdef ALPHA_HASH
-    if alpha < alpha_hash_threshold(hash_place) {
-        discard;
-    }
-#else ifdef ALPHA_COVERAGE
-    if alpha_coverage(alpha, fwidth(alpha), material_row.emissive.w, material_row.coverage_shift) < 1.0 {
-        discard;
-    }
-#else ifdef ALPHA_MASK
-    if alpha < material_row.emissive.w {
-        discard;
-    }
-#endif
-#ifdef LOD_FADE
-    if !lod_kept(lod.x, in.clip.xy, u32(lod.y)) {
-        discard;
-    }
-#endif
-#endif
-    // A fragment has one return: the Metal backend declares the fragment's result once for each
-    // return it finds, and refuses a program whose paths each declare it.
-    //
-    // The prepass keeps a color for a masked custom material, whose row names its metalness and
-    // roughness, and writes the surface term's diffuse share there. The default row is a matte
-    // dielectric, so it writes one; the hole that the mask cuts never reaches here.
-    let share = vec4f(diffuse_share(material_row.surface));
-#ifdef SAMPLE_MASK
-    // Every sample of the fragment, which the opaque pass covers alike where the mask keeps it whole.
-    return MaskedFragment(share, 0xfu);
-#else
-    return share;
-#endif
-#else
 #ifdef CUSTOM_UNLIT
 #ifdef SAMPLE_MASK
     return masked_fragment(shade_unlit(s, input, in.clip));
@@ -3631,8 +3734,25 @@ fn fs(in: VertexOut) -> @location(0) vec4f {
 /// specular too. The share is therefore one minus the metalness, times the roughness; the gather
 /// makes it Fresnel-aware from the sample's own normal and view direction. The depth prepass draws
 /// this build where the bounce light reads the depth, so the share matches the surface at the
-/// sample.
+/// sample. A pair that drops fragments, by its mask or by its level fade's dither, draws its depth
+/// in the prepass with this entry of its own build, which drops the fragments that the shading
+/// drops with the same surface, the same relief and the same vertices; such a build writes the
+/// share only where it keeps the fragment.
 @fragment
 fn fs_mask(in: VertexOut, @builtin(front_facing) front: bool) -> @location(0) vec4f {
+#ifdef MOTION
     return vec4f(diffuse_share(material_of(in.material).surface));
+#else ifdef DECAL
+    return vec4f(diffuse_share(material_of(in.material).surface));
+#else ifdef CASTER
+    return vec4f(diffuse_share(material_of(in.material).surface));
+#else ifdef PICK
+    return vec4f(diffuse_share(material_of(in.material).surface));
+#else ifdef ALPHA_MASK
+    return cut_out_share(in, front);
+#else ifdef LOD_FADE
+    return cut_out_share(in, front);
+#else
+    return vec4f(diffuse_share(material_of(in.material).surface));
+#endif
 }

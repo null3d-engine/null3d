@@ -107,7 +107,7 @@ The [volumetric clouds demo](https://github.com/null3d-engine/null3d/tree/main/e
 
 The quality preset's [`cloudSteps`](../concepts/quality-preset-tables.md#settings-of-each-preset) chooses which layer draws: Low and Medium draw the flat layer, and High and Ultra draw volumetric clouds, ray marched through a noise volume. Both read the same settings above, so a setting keeps its meaning when the preset changes. A `cloudSteps` of 0 draws the flat layer.
 
-WebGL2 and compatibility mode stop at Medium, so they draw the flat layer unless the page sets `cloudSteps` above 0, with `quality.set({ cloudSteps: 32 })` or the `cloudSteps` option of `createEngine`. The tier's noise and shaders load at its first use, and a page on the flat presets downloads neither.
+WebGPU and WebGL2 draw the tier on High and Ultra. Compatibility mode stops at Medium. A page on Low or Medium, or in compatibility mode, draws the flat layer unless it sets `cloudSteps` above 0, with `quality.set({ cloudSteps: 32 })` or the `cloudSteps` option of `createEngine`. The tier's noise and shaders load at its first use, and a page on the flat presets downloads neither.
 
 The frame-budget governor does not lower `cloudSteps`. A sketch that asks for the march on every preset, phones included, can register a budget with [`quality.setBudget`](quality.md#budgets-for-the-sketchs-own-systems), and set fewer steps as the budget's scale falls. The budget takes steps only while the governor runs, by default on phones and tablets. The volumetric clouds demo does this, and takes its steps from the preset that runs.
 
@@ -192,6 +192,8 @@ export default defineSketch(async ({ scene, assets }) => {
 | `moonPosition` | `[0, 1, 0]` | A point toward the moon |
 | `moonIntensity` | 0 | The moon's light above the air. It lights the air as the sun does, and the sky shows its disc, lit from the sun's side. 0 draws no moon |
 | `stars` | 0 | The stars' brightness. They show only where the sky is dark enough. 0 draws no stars |
+| `starMap` | none | A [map of the real stars](#a-map-of-the-real-stars), in place of the stars that the sky scatters itself |
+| `starTurn` | `[0, 0, 0, 1]` | The turn of the star map, as a quaternion. `timeOfDay` gives it |
 
 A cloud in front of the sun or the moon glows around it. A thin cloud shows the disc inside a soft glow a few degrees wide. The glow fades steadily as the cloud gets thicker, and a thick cloud hides the disc and the glow. The glow takes the color and the strength of the light behind the cloud, so it grows as that light rises. It shows with flat, volumetric and layered clouds, and it needs no setting. The sky's environment map leaves the glow out, so the glow does not change the light on the scene. On Low, the analytic sky that stands in draws no such glow.
 
@@ -200,6 +202,35 @@ The sky's light is in the units of a directional light's intensity, so the expos
 The quality setting [`physicalSky`](../concepts/quality-presets.md) is off on Low. There the analytic sky stands in, with the same sun, moon, air and clouds, matched to the physical sky's brightness. The haze on objects stays. The first physical sky downloads its shaders, `'physical_sky'`, and the view shows the background color until its tables are drawn.
 
 The sky lights nothing by itself. [`assets.skyEnvironment()`](assets.md#environments) makes an environment of it, which follows the sky's settings as they change: [Sky, fog and environment light](../concepts/environment.md#sky-and-backgrounds) shows how.
+
+#### A map of the real stars
+
+Without a map, the sky scatters stars at random. `starMap` takes a map of real ones, so the night shows true constellations, with each star's own brightness and color. [`assets.starMapFromData`](assets.md#star-maps) makes the map from a list of stars. It also takes a picture of the Milky Way, which the sky draws as a soft glow between them. `stars` sets the brightness, as for the scattered stars.
+
+`timeOfDay` gives `starTurn`, which turns the map once a day. Its option `starLatitude` sets the latitude whose sky the night shows, and `sunRightAscension` sets the season.
+
+```ts
+import { defineSketch, timeOfDay } from '@null3d/engine';
+
+export default defineSketch(async ({ scene, assets, post, time }) => {
+  // Sirius, Betelgeuse and Rigel: right ascension, declination, magnitude, temperature in kelvins.
+  const starMap = await assets.starMapFromData([
+    101.29, -16.72, -1.46, 9900, 88.79, 7.41, 0.42, 3500, 78.63, -8.2, 0.13, 12100,
+  ]);
+  return {
+    onUpdate() {
+      const day = timeOfDay(19 + time.now / 60, { model: 'physical', starLatitude: 40 });
+      scene.setBackground({ atmosphere: { ...day.atmosphere, starMap } });
+      post.set({ exposure: day.exposure });
+    },
+  };
+});
+```
+
+- **The sun keeps its own path.** It stands toward -Z at noon, which is the pole's side at a northern latitude. The stars rise on the side where the sun rises.
+- **Stars stay points.** A star has the same small size in the sky at every resolution, and never less than a pixel to each side. Its whole light stays the same, so a moving camera does not make it flicker.
+- **The first map downloads its shaders**, `'star_map'`. The sky draws without stars until the map and its shaders are ready.
+- **On Low the analytic sky stands in**, which has no stars.
 
 #### Layered clouds
 
@@ -271,7 +302,7 @@ A deck seen far along a grazing view holds more of the view than its coverage al
 
 The march builds up over frames as the volumetric clouds' march does. It settles while the camera, the time and the settings hold still. Clouds that drift or grow, or a camera that moves, keep it marching. The march then runs in every frame, which costs about the turning figure. Each pixel's march starts at the same place in its first step in every frame, so a crisp edge holds still instead of shimmering, and the march places a soft edge where the field puts it rather than where a step ends.
 
-Where `cloudSteps` is 0, each layer draws as a flat plane at the middle of its body, seen from below or from above. Low and Medium set it to 0, and so do WebGL2 and compatibility mode unless the page raises it. The sky's environment map draws the layers as planes on every preset.
+Where `cloudSteps` is 0, each layer draws as a flat plane at the middle of its body, seen from below or from above. Low and Medium set it to 0, so compatibility mode, which stops at Medium, draws the planes too unless the page raises it. The sky's environment map draws the layers as planes on every preset.
 
 On Low, the analytic sky stands in for the physical sky. The layer that hides the most of the sky then draws as the analytic sky's flat layer.
 
@@ -601,6 +632,8 @@ The bounce adds up the scene's main directional light and its fill lights. With 
 
 Keep today's bake, without `liveBounce`, for a room that a fixed HDRI lights alone. That bake reads the HDRI's light from each direction. The live bake knows only how much light reaches level ground.
 
+Without `liveBounce`, a probe stores how much of the sky it sees, but not where. The shader guesses that the hidden part lies below, as it does over open ground. Beside a wall, level surfaces then get too much sky from above and too little from below. A bake with `liveBounce` stores the sky by direction.
+
 A bake whose rays all miss prints `null3D W1450` in a development build. Its grid is empty. Create the objects before the bake, and check its `box`, `distance` and `layers`.
 
 Bake again when the scene's geometry or colors change. The sun, the sky and the hour need no new bake.
@@ -750,6 +783,8 @@ Surfaces that blend or let light through, such as water and glass, take the lit 
 It returns plain values, which the sketch applies to its own objects. Pass its exposure to `post.set({ exposure })`, or set one of your own. At dusk and at night the default exposure shows the scene several times too dark.
 
 A second argument takes `heading` and `noonElevation`. `heading` turns the sun's path about the up axis. `noonElevation` is the noon sun's height in radians, π/3 by default.
+
+Two more options turn a [star map](#a-map-of-the-real-stars). `starLatitude` is the latitude whose stars the night shows, in degrees. It leaves the sun's path as it is. The default is the latitude of the sun's path, -30 for the default noon height. `sunRightAscension` is the sun's place among the stars in degrees: 0 in March, 90 in June, 180 in September and 270 in December.
 
 At night the sky is lit from the moon's place, a navy blue, and the sky's sun disc draws the moon. As night falls the sunset's sky fades straight into the moon's sky.
 

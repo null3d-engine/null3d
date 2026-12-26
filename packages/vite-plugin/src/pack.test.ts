@@ -74,6 +74,7 @@ function material(variants: number): CompiledMaterial {
 		objectIds: false,
 		sceneDepth: false,
 		alpha: false,
+		shapesDepth: false,
 	};
 }
 

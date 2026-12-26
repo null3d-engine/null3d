@@ -16,7 +16,9 @@
 // A calibration whose time ended before it had measured the next preset is no result yet: the store
 // keeps its preset apart, and the next start calibrates again. Where the preset it ended at held, the
 // next start begins there and goes on with the preset above, without measuring the held one again.
-// After the second such run the heavier preset of the two stays. Storage that cannot be read or written counts as empty.
+// After the second such run the heavier preset of the two stays. Each GPU path keeps a result of its
+// own, since one path's frame times say nothing of another's: a start that moves to WebGL2 after
+// crashes never runs what WebGPU measured. Storage that cannot be read or written counts as empty.
 
 import {
 	CALIBRATION_SHORT_LOAD_MS,
@@ -32,6 +34,7 @@ import {
 	slowestSwitches,
 } from '../quality/check';
 import { isPreset, presetIndex, type QualityPreset } from '../quality/presets';
+import type { Tier } from '../shared/tier';
 import type { QualityStart } from '../sketch/quality';
 import { isCheck } from './preset-store';
 import { pageStorage, type StartHistory, thisPage } from './start-marker';
@@ -93,6 +96,8 @@ interface StoredCalibration {
 	starts?: number;
 	/** True once play showed lasting headroom at the result's preset. */
 	room?: boolean;
+	/** The render scale that play last settled at with the result's preset, in thousandths. */
+	scale?: number;
 	/** Calibrations again in a row that ended at the preset that they began from. */
 	holds?: number;
 	/** While a calibration runs again: the preset that it began from. */
@@ -179,6 +184,7 @@ function parseCalibration(text: string | null): StoredCalibration {
 			since: finite(stored.since),
 			starts: isCount(stored.starts) ? stored.starts : undefined,
 			room: stored.room === true,
+			scale: isCount(stored.scale) && stored.scale > 0 ? stored.scale : undefined,
 			holds: isCount(stored.holds) ? Math.min(stored.holds, RECALIBRATE_BACK_OFFS) : undefined,
 			again: isPreset(stored.again) ? stored.again : undefined,
 			switches: storedSwitches(stored.switches),
@@ -194,14 +200,19 @@ export interface CalibrationResult {
 	check: PresetCheck;
 	/** The crashed starts that lower the preset: those that the stored preset does not answer for. */
 	crashes: number;
+	/**
+	 * The render scale that play settled at with the preset, in thousandths, where the start runs
+	 * that preset.
+	 */
+	scale?: number;
 }
 
 /** How a start reads the stored calibration. */
 interface StoreOptions {
 	/** Stands in for the page's localStorage in tests. */
 	storage?: Storage;
-	/** The heaviest preset that the GPU path runs, so a heavier one that is stored runs as that one. */
-	highest?: QualityPreset;
+	/** The GPU path of the start, whose own result the store keeps. */
+	tier?: Tier;
 	/** This page load, which stands in for the page's own in tests. */
 	page?: number;
 	/** The clock in ms since the epoch, which tests set. */
@@ -277,7 +288,6 @@ export interface StartChoice {
 export class CalibrationStore {
 	private readonly key: string;
 	private readonly storage: Storage | undefined;
-	private readonly highest: QualityPreset;
 	private readonly page: number;
 	private readonly now: () => number;
 	/** True in a start that rests, so it neither calibrates nor runs the stored preset. */
@@ -289,14 +299,13 @@ export class CalibrationStore {
 		game: string,
 		{
 			storage = pageStorage(),
-			highest = 'ultra',
+			tier = 'webgpu',
 			page = thisPage(),
 			now = Date.now,
 		}: StoreOptions = {},
 	) {
-		this.key = KEY_PREFIX + game;
+		this.key = `${KEY_PREFIX}${tier}:${game}`;
 		this.storage = storage;
-		this.highest = highest;
 		this.page = page;
 		this.now = now;
 	}
@@ -335,7 +344,7 @@ export class CalibrationStore {
 	private resumes(): CheckWithPreset | undefined {
 		const { unfinished } = this.stored();
 		if (!unfinished?.rounds.some((round) => round.preset === unfinished.endedAt)) return undefined;
-		return { ...unfinished, endedAt: this.runs(unfinished) };
+		return unfinished;
 	}
 
 	/**
@@ -346,7 +355,7 @@ export class CalibrationStore {
 	private dueAgain(ceiling: QualityPreset): boolean {
 		const { check, ended, room, since, starts = 0, holds = 0 } = this.stored();
 		if (!check || !ended) return false;
-		const runs = this.runs(check);
+		const runs = check.endedAt;
 		const backOff = 2 ** holds;
 		const due =
 			(room === true && presetIndex(runs) < presetIndex(ceiling)) ||
@@ -363,7 +372,7 @@ export class CalibrationStore {
 	 */
 	private roomWait(ceiling: QualityPreset): number | undefined {
 		const { check, ended, room, holds = 0 } = this.stored();
-		if (!check || !ended || room || presetIndex(this.runs(check)) >= presetIndex(ceiling))
+		if (!check || !ended || room || presetIndex(check.endedAt) >= presetIndex(ceiling))
 			return undefined;
 		return RECALIBRATE_ROOM_MS * 2 ** holds;
 	}
@@ -372,6 +381,17 @@ export class CalibrationStore {
 	markRoom(): void {
 		const stored = this.stored();
 		if (stored.ended && stored.check && !stored.room) this.write({ ...stored, room: true });
+	}
+
+	/**
+	 * Keeps the render scale, in thousandths, that play settled at with `preset`, for the starts that
+	 * run the stored result. Another preset's scale says nothing of it.
+	 */
+	markScale(preset: QualityPreset, scale: number): void {
+		const stored = this.stored();
+		const { check, ended } = stored;
+		if (ended && check && check.endedAt === preset && stored.scale !== scale)
+			this.write({ ...stored, scale });
 	}
 
 	/**
@@ -402,7 +422,8 @@ export class CalibrationStore {
 		const since = ended ? (stored.since ?? this.now()) : stored.since;
 		const starts = ended ? (stored.starts ?? 0) + 1 : stored.starts;
 		this.write({ ...stored, spares, running, since, starts });
-		return { check: { ...check, reused: true }, crashes };
+		const scale = crashes === 0 ? stored.scale : undefined;
+		return { check: { ...check, reused: true }, crashes, ...(scale && { scale }) };
 	}
 
 	/** Lets this start and perhaps later ones rest, after a page load that vanished. */
@@ -424,7 +445,7 @@ export class CalibrationStore {
 	 */
 	private restAfter(died: QualityPreset): void {
 		const { rests = 0, ...stored } = this.stored();
-		if (died !== 'low' && stored.ended && stored.check && died === this.runs(stored.check))
+		if (died !== 'low' && stored.ended && stored.check && died === stored.check.endedAt)
 			this.write({ ...stored, rests: Math.max(rests, RESTS[0]) });
 	}
 
@@ -443,11 +464,6 @@ export class CalibrationStore {
 					? this.keep(beganAt(stored.check, stored.again))
 					: this.blank(),
 			);
-	}
-
-	/** The preset that a start runs with the result `check`, on this GPU path. */
-	private runs({ endedAt }: CheckWithPreset): QualityPreset {
-		return presetIndex(endedAt) > presetIndex(this.highest) ? this.highest : endedAt;
 	}
 
 	/**
@@ -557,7 +573,7 @@ export class CalibrationStore {
 	 */
 	private keep(check: CheckWithPreset): StoredCalibration {
 		const { again, holds = 0 } = this.stored();
-		const same = again !== undefined && this.runs(check) === again;
+		const same = again !== undefined && check.endedAt === again;
 		return {
 			...NOTHING,
 			check: { ...check, unfinished: undefined },

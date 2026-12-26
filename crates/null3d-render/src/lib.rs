@@ -64,9 +64,11 @@
 //!   let light through sample, as three.js's transmission does
 //! - `view`: views, each a camera, a layer mask and a target, culled on its own
 
+// Code that runs only when the page asks for it, such as a verdict's checks, builds for size.
+#![feature(optimize_attribute)]
+
 pub mod accumulate;
 pub mod ao;
-pub mod area_shading;
 pub mod arrays;
 pub mod background;
 pub mod bloom;
