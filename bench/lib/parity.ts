@@ -34,11 +34,12 @@ export const SHADOW_MAX_DIFFERENT_PERCENT = 0.5;
  * The shadow-catcher scene's limit in compatibility mode alone, in percent of the pixels. The
  * material draws nothing where the light reaches it, so the sun's shadow fills the frame and its
  * softness sets the material's alpha. Core WebGPU and WebGL2 match three.js closely, under three.js's
- * own rule. Compatibility mode runs at its Medium ceiling, whose FXAA smooths the shadow's edge; the
- * smoothing then shows across the whole penumbra, where an opaque surface would show only a
- * brightness change. The `shadows` scene's limit of 0.5% therefore does not hold there. With the
- * 3 x 3 filter, on a Mac's GPU, 0.019% of the pixels differ on core WebGPU and 0.017% on WebGL2,
- * and 2.382% in compatibility mode. `.dev/image-tests.md` records the figures.
+ * own rule. On compatibility mode's 8-bit path, FXAA smoothed the shadow's edge after the color was
+ * encoded, and that showed across the whole penumbra, where an opaque surface would show only a
+ * brightness change: with the 3 x 3 filter, on a Mac's GPU, 0.019% of the pixels differed on core
+ * WebGPU, 0.017% on WebGL2 and 2.382% in compatibility mode. The material blends, so the blend rule
+ * now draws compatibility mode in HDR color with FXAA, and CI's software GPU measures 0.206% there,
+ * against 2.377% on the 8-bit path. `.dev/image-tests.md` records the figures.
  */
 export const SHADOW_CATCHER_MAX_DIFFERENT_PERCENT = 2.5;
 
@@ -80,9 +81,12 @@ export const ALPHA_HASH_MAX_DIFFERENT_PERCENT = 6;
  * The glass scene's limit in compatibility mode alone, in percent of the pixels. Measured on a
  * Mac and under SwiftShader: 0.048% and 0.048% of the pixels differ from three.js on core WebGPU,
  * 0.044% on WebGL2, and 0.126% and 0.124% in compatibility mode, whose 8-bit path averages the edge
- * samples of the tinted ball and the wall after it encodes them, all on those edges. Under three.js's own rule on the other tiers.
+ * samples of the tinted ball and the wall after it encodes them, all on those edges. Glass lets
+ * light through, so compatibility mode now draws it in HDR color with FXAA, where three.js keeps
+ * MSAA: 0.736% of the pixels differ on SwiftShader, all on edges (D-499). Under three.js's own rule
+ * on the other tiers.
  */
-export const TRANSMISSION_MAX_DIFFERENT_PERCENT = 0.2;
+export const TRANSMISSION_MAX_DIFFERENT_PERCENT = 0.8;
 
 /**
  * The outline scenes' limit, in percent of the pixels. The outline is a look of null3D's own, so
@@ -444,6 +448,11 @@ export interface FeatureScene {
 	 * scenes differ from three.js there alone.
 	 */
 	compatLimit?: number;
+	/**
+	 * True when WebGLRenderer's frame is the reference in compatibility mode, where WebGPURenderer
+	 * draws the scene unlike every null3D path. The scene then has no baseline in that mode.
+	 */
+	compatWebgl?: boolean;
 }
 
 /** The percentage of pixels under which a feature scene passes on a tier, or on every tier. */
@@ -503,19 +512,27 @@ const MODEL_LIMITS: Partial<Record<(typeof MODEL_NAMES)[number], number>> = {
  * The limits of those model scenes in compatibility mode alone, which are looser than the scene's
  * own: its 8-bit path averages edge samples after it encodes them, so bright edges on black differ
  * from three.js only there. Measured on a Mac and under SwiftShader: the instanced cubes 0.40%
- * and 0.40% against nothing on the other tiers, meshopt's the same cubes 0.40% and 0.40%, and the
- * clear coat test's tiles 0.20% and 0.20% against 0.07% elsewhere. The shared lit shader's
- * two-level light map changes every lit material's compiled shader, and the lamp has no light map
- * of its own: its explicit level-0 radiance sample shifts SwiftShader's edge rounding on the
- * masked glass. The lamp measures 0.218% in compatibility mode under SwiftShader and 0.185% on the
- * other tiers, against the 0.120% by which three.js's two renderers differ. The scene's own limit
- * covers that share, so it keeps no limit for its compatibility tier alone. Its difference is fine
- * marks on the same rim, beads and glass edges, and the pictures look the same.
+ * and 0.40% against nothing on the other tiers, and meshopt's the same cubes 0.40% and 0.40%.
+ *
+ * The clear coat, dispersion, iridescence, KTX2, toy car and masked glass models each hold a
+ * material that blends or lets light through, so compatibility mode draws them in HDR color with
+ * FXAA, where three.js keeps MSAA. They differ from three.js on their edges alone: under SwiftShader
+ * every pixel by which they differ lies within one pixel of a step of more than 8 levels in either
+ * picture. Each takes its figure with a small margin: the clear coat tiles 0.901%, the clear coat
+ * over the environment 0.573%, dispersion 1.240%, the metal iridescence grid 2.706%, the
+ * iridescent Suzanne 0.586%, KTX2 0.475%, the toy car 0.380% and the masked glass 0.611%.
  */
 const MODEL_COMPAT_LIMITS: Partial<Record<(typeof MODEL_NAMES)[number], number>> = {
 	instancing: 0.5,
 	'meshopt-ext': 0.5,
-	clearcoat: 0.3,
+	clearcoat: 1,
+	'clearcoat-env': 0.7,
+	dispersion: 1.4,
+	'iridescence-metallic': 3,
+	'iridescence-suzanne': 0.7,
+	ktx2: 0.6,
+	'toy-car': 0.5,
+	'transmission-mask': 0.7,
 };
 
 /**
@@ -626,7 +643,9 @@ export const FEATURE_SCENES: readonly FeatureScene[] = [
 		sketchSwitches: NO_TONE,
 		compatLimit: TRANSMISSION_MAX_DIFFERENT_PERCENT,
 	},
-	{ test: 'sprites', twin: `${TWINS}/sprites.html` },
+	// Sprites blend, so compatibility mode draws them in HDR color with FXAA, where three.js keeps
+	// MSAA: 0.337% of the pixels differ on SwiftShader, all on the sprites' edges (D-499).
+	{ test: 'sprites', twin: `${TWINS}/sprites.html`, compatLimit: 0.4 },
 	// Points against three.js's Points and PointsMaterial, whose WebGPURenderer draws them one pixel
 	// wide, so WebGLRenderer's frame is the reference on every tier. WebGPU's samples within a pixel
 	// lie mirrored top to bottom against WebGL's. So where a point's top or bottom edge crosses a row
@@ -634,8 +653,13 @@ export const FEATURE_SCENES: readonly FeatureScene[] = [
 	// on a Mac's GPU. Compatibility mode's 8-bit path also averages edge samples after it encodes
 	// them, at the edges of bright points on the wall: 0.119% differ on SwiftShader, and 0.110% on
 	// a Mac's GPU. D-37 gives the detail.
-	{ test: 'points', twin: `${TWINS}/points.html`, webglOnly: true, limit: 0.15, compatLimit: 0.2 },
-	{ test: 'lines', twin: `${TWINS}/lines.html` },
+	// Points blend, so compatibility mode draws them in HDR color with FXAA: 0.904% differ on
+	// SwiftShader, all on the points' edges (D-499).
+	{ test: 'points', twin: `${TWINS}/points.html`, webglOnly: true, limit: 0.15, compatLimit: 1 },
+	// WebGPURenderer draws the two wide translucent bars greyer than WebGLRenderer, which every
+	// null3D path matches off the edges, so compatibility mode compares with WebGLRenderer. Its
+	// bars blend in HDR color with FXAA: 1.422% differ on SwiftShader, all on edges (D-499).
+	{ test: 'lines', twin: `${TWINS}/lines.html`, compatWebgl: true, compatLimit: 1.5 },
 	{ test: 'lines-basic', twin: `${TWINS}/lines.html?basic` },
 	{ test: 'texture-background', twin: `${TWINS}/texture-background.html` },
 	// three.js's sky, a blurred environment background and a cube map of six pictures.
@@ -703,9 +727,9 @@ export const FEATURE_SCENES: readonly FeatureScene[] = [
 	// A shadow-catcher plane against three.js's ShadowMaterial: both show the directional light's
 	// shadow in the material's color and nothing where the light reaches the plane. The shadow edges
 	// differ as the other shadow scenes' do, so core WebGPU and WebGL2 take that limit. Compatibility
-	// mode has one of its own, because the surface shows nothing where the light reaches it: the
-	// edges its Medium ceiling smooths with FXAA change the material's alpha over the whole penumbra,
-	// where the `shadows` scene changes only the brightness of an opaque surface.
+	// mode has one of its own, because the surface shows nothing where the light reaches it: on the
+	// 8-bit path, FXAA changed the material's alpha over the whole penumbra, where the `shadows` scene
+	// changes only the brightness of an opaque surface. The limit's comment gives the figures.
 	{
 		test: 'shadow-catcher',
 		twin: `${TWINS}/shadow-catcher.html`,
@@ -802,10 +826,20 @@ export function twinPath({ twin, webglOnly }: FeatureScene, renderer: 'webgl' | 
 }
 
 /** On a tier, the pages whose frames a feature scene compares. */
-export function featurePair({ webglOnly }: FeatureScene, tier: Tier): PagePair {
+export function featurePair({ webglOnly, compatWebgl }: FeatureScene, tier: Tier): PagePair {
 	const pair = TIER_PAIRS[tier];
-	return webglOnly ? { ...pair, reference: 'threejs-webgl' } : pair;
+	return webglOnly || (compatWebgl && tier === 'compat')
+		? { ...pair, reference: 'threejs-webgl' }
+		: pair;
 }
+
+/**
+ * True when the difference between three.js's two renderers may excuse a feature scene's
+ * difference on a tier: not in compatibility mode where that mode compares with WebGLRenderer
+ * because WebGPURenderer draws the scene unlike every null3D path.
+ */
+export const featureBaseline = (scene: FeatureScene, tier: Tier): boolean =>
+	!(scene.compatWebgl === true && tier === 'compat');
 
 /** The tier that each null3D page kind of the tiers' comparisons draws a feature scene on. */
 const FEATURE_TIERS: Partial<Record<PageKind, Tier>> = {

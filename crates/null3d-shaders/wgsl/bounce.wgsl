@@ -22,7 +22,8 @@
 // and weights it by the frame's `bounce` values (null3d::gtao).
 
 #import null3d::fullscreen::{triangle}
-#import null3d::color::{limit_hdr, luminance}
+#import null3d::color::{HDR_LIMIT, limit_hdr, luminance, srgb_to_linear}
+#import null3d::tonemap::{Output, tone_map, vignette}
 #import null3d::depth::{toward_camera, view_position}
 
 /// The steps' settings, which the frame builder writes once for both of them.
@@ -48,6 +49,8 @@ struct Settings {
     /// plane, with a normal of zero for none.
     mirror_a: vec4f,
     mirror_b: vec4f,
+    /// The estimate's vignette on the 8-bit path: its intensity, size, falloff and roundness.
+    vignette_shape: vec4f,
 }
 
 // Binding 1 is the depth copy, binding 2 the horizon step's target, which holds the normal's x and
@@ -145,10 +148,9 @@ fn on_plane(plane: vec4f, position: vec3f) -> bool {
         && abs(dot(plane.xyz, position) + plane.w) < 0.05 + 0.002 * length(position);
 }
 
-/// The light from the surface at the texel `at`, as the frame before showed it, when that surface
-/// lies in the hemisphere of `normal` around `center` within the gather's reach: its radiance times
-/// its weight, and that weight, or 0.
-fn gathered(center: vec3f, normal: vec3f, at: vec2i) -> vec4f {
+/// The surface at the texel `at` when it lies in the hemisphere of `normal` around `center` within
+/// the gather's reach: its view-space position, and in w the cosine of its direction, or 0.
+fn reached(center: vec3f, normal: vec3f, at: vec2i) -> vec4f {
     let depth = depth_at(at);
     if depth <= 0.0 {
         return vec4f(0.0);
@@ -170,63 +172,103 @@ fn gathered(center: vec3f, normal: vec3f, at: vec2i) -> vec4f {
     if cosine <= 0.1 {
         return vec4f(0.0);
     }
+    return vec4f(held, cosine);
+}
+
+/// The share of the light at the texel `at`, whose surface lies at `held` in view space, that is
+/// not reflected: Fresnel turns a dielectric's diffuse share down at grazing angles, where its
+/// reflected light is brightest.
+fn unreflected(at: vec2i, held: vec3f) -> f32 {
+    let to_eye = -held / max(length(held), 1e-4);
+    let facing = clamp(dot(normal_at(at), to_eye), 0.0, 1.0);
+    let fresnel = 0.04 + 0.96 * pow(1.0 - facing, 5.0);
+    return 1.0 - fresnel;
+}
+
+/// The light from the surface at the texel `at`, as the frame before showed it, when that surface
+/// lies in the hemisphere of `normal` around `center` within the gather's reach: its radiance times
+/// its weight, and that weight, or 0.
+fn gathered(center: vec3f, normal: vec3f, at: vec2i) -> vec4f {
+    let held = reached(center, normal, at);
+    if held.w <= 0.0 {
+        return vec4f(0.0);
+    }
     // A sun's glint holds far more light than any lit surface, and one sample of it would show as
     // a bright block on the texel. A Karis weight keeps a bright sample to a bounded share.
     let color = copied_color(scene_pixel(at));
-    let share = cosine / (1.0 + luminance(color));
+    let share = held.w / (1.0 + luminance(color));
     // A metal or a glossy surface sends most of its screen color as specular light, which the
     // surface does not send every way, so the sample takes only the surface's diffuse share. The
     // depth prepass wrote that share where it wrote the depth, so it names the surface that the
     // sample's color came from. The target is the scene color's size, and its drawn corner is the
-    // render size, so its rows turn as the color copy's do. Fresnel turns a dielectric's share down
-    // at grazing angles, where its reflected light is brightest.
+    // render size, so its rows turn as the color copy's do.
     let pixel = scene_pixel(at);
     let row = turned(pixel.y, settings.copy.y);
     let surface = clamp(textureLoad(surfaces, vec2i(pixel.x, row), 0).x, 0.0, 1.0);
-    let to_eye = -held / max(length(held), 1e-4);
-    let facing = clamp(dot(normal_at(at), to_eye), 0.0, 1.0);
-    let fresnel = 0.04 + 0.96 * pow(1.0 - facing, 5.0);
-    let diffuse = surface * (1.0 - fresnel);
+    let diffuse = surface * unreflected(at, held.xyz);
     return vec4f(color * share * diffuse, share);
+}
+
+/// What a texel of the steps gathers around: its surface's position and normal, the noise that
+/// turns its rays, and how far inside the screen's edges it lies, from 0 to 1. A texel with
+/// nothing in front of the camera, or with a surface facing away from it, sends no light back.
+struct Gather {
+    center: vec3f,
+    normal: vec3f,
+    noise: f32,
+    inside: f32,
+    sends: bool,
+}
+
+fn gather_at(texel: vec2i) -> Gather {
+    var gather: Gather;
+    gather.sends = false;
+    let depth = depth_at(texel);
+    if depth <= 0.0 {
+        return gather;
+    }
+    gather.center = position_at(texel);
+    gather.normal = normal_at(texel);
+    let to_view = toward_camera(gather.center, settings.projection);
+    if dot(gather.normal, to_view) <= 0.0 {
+        return gather;
+    }
+    gather.noise = texel_noise(texel);
+    let place = texel_uv(texel);
+    let edge = min(min(place.x, 1.0 - place.x), min(place.y, 1.0 - place.y));
+    gather.inside = smoothstep(0.0, settings.shape.x, edge);
+    gather.sends = true;
+    return gather;
+}
+
+/// The texel that sample `sample` of `samples` reads for the texel `texel`. The gather samples a
+/// disk of screen texels around the texel, of the radius that the block gives, on a spiral turned
+/// by the texel's own noise, so the samples spread evenly from texel to texel.
+fn sample_texel(texel: vec2i, sample: i32, samples: i32, noise: f32) -> vec2i {
+    let radius = max(1.0, settings.ray.y);
+    let angle = (f32(sample) + noise) * GOLDEN;
+    let radial = sqrt((f32(sample) + 0.5) / f32(samples));
+    let offset = vec2i(round(vec2f(cos(angle), sin(angle)) * radial * radius));
+    return clamp(texel + offset, vec2i(0), vec2i(settings.corners.zw) - 1);
 }
 
 @fragment
 fn trace(@builtin(position) position: vec4f) -> @location(0) vec4f {
     let texel = corner_texel(position);
-    let center = position_at(texel);
-    let depth = depth_at(texel);
-    // A texel with nothing in front of the camera, or with a surface facing away from it, sends
-    // no light back.
-    if depth <= 0.0 {
-        return vec4f(0.0);
-    }
-    let normal = normal_at(texel);
-    let to_view = toward_camera(center, settings.projection);
-    if dot(normal, to_view) <= 0.0 {
+    let gather = gather_at(texel);
+    if !gather.sends {
         return vec4f(0.0);
     }
     let samples = i32(max(1.0, settings.ray.x));
-    let noise = texel_noise(texel);
-    // The gather samples a disk of screen texels around the texel, of the radius that the block
-    // gives. Each sample takes the surface that the frame before showed there, and the cosine of
-    // its direction against the surface's normal keeps the light of the hemisphere alone: a
-    // surface beside the texel on its own plane sends none of it.
-    let radius = max(1.0, settings.ray.y);
-    let last = vec2i(settings.corners.zw) - 1;
-    let place = texel_uv(texel);
-    let edge = min(min(place.x, 1.0 - place.x), min(place.y, 1.0 - place.y));
-    let inside = smoothstep(0.0, settings.shape.x, edge);
+    // Each sample takes the surface that the frame before showed there, and the cosine of its
+    // direction against the surface's normal keeps the light of the hemisphere alone: a surface
+    // beside the texel on its own plane sends none of it.
     var sum = vec3f(0.0);
     var weight = 0.0;
     var found = 0.0;
     for (var sample = 0; sample < samples; sample++) {
-        // A spiral over the disk, turned by the texel's own noise so the samples spread evenly
-        // from texel to texel.
-        let angle = (f32(sample) + noise) * GOLDEN;
-        let radial = sqrt((f32(sample) + 0.5) / f32(samples));
-        let offset = vec2i(round(vec2f(cos(angle), sin(angle)) * radial * radius));
-        let at = clamp(texel + offset, vec2i(0), last);
-        let light = gathered(center, normal, at);
+        let at = sample_texel(texel, sample, samples, gather.noise);
+        let light = gathered(gather.center, gather.normal, at);
         if light.a > 0.0 {
             sum += light.rgb;
             weight += light.a;
@@ -242,7 +284,80 @@ fn trace(@builtin(position) position: vec4f) -> @location(0) vec4f {
     // 16-bit floats. A gather of a surface at the brightest color that the scene color holds passes
     // the largest 16-bit float. Such an infinity would turn a metal's zero diffuse light into a
     // NaN, and the scene color would write it black, so the light takes the target's limit.
-    return vec4f(limit_hdr(PI * sum / weight), found / f32(samples) * inside);
+    return vec4f(limit_hdr(PI * sum / weight), found / f32(samples) * gather.inside);
+}
+
+/// How far above the gray inverse of a color's strongest display channel the strongest channel of
+/// its light can lie: a sweep of the built-in tone curves over hues and exposures found it at most
+/// about a fifth above.
+const COLORED_MARGIN: f32 = 1.5;
+/// The last tone mapping code of the built-in curves. A larger code names a curve that the estimate
+/// cannot undo, so every light that it reads is unbounded.
+const LAST_CURVE: u32 = 4u;
+
+/// The gray exposed light that the built-in tone curve `curve` maps to the linear display level
+/// `shown`, the top channel taken: the curve's inverse along gray, found by halving a range of
+/// exposures. A level at or past the curve's top gives the top of the range.
+fn unmapped(shown: f32, curve: u32) -> f32 {
+    let output = Output(1.0, curve, 0u, 0u);
+    var low = -16.0;
+    var high = 16.0;
+    for (var step = 0; step < 24; step++) {
+        let middle = 0.5 * (low + high);
+        let mapped = tone_map(vec3f(exp2(middle)), output);
+        if max(mapped.r, max(mapped.g, mapped.b)) < shown {
+            low = middle;
+        } else {
+            high = middle;
+        }
+    }
+    return exp2(high);
+}
+
+/// The 8-bit path's estimate of the trace, for the measure alone: no surface draws its light. The
+/// copy holds the display's color, which the fragment shaders tone mapped, darkened by the
+/// vignette, encoded as sRGB and dithered, so the estimate bounds the light from above. It reads
+/// the strongest display channel of every sample that the trace would take, at the top of its
+/// 8-bit step and its dither, and undoes the tone curve along gray with a margin for colored
+/// light, or as no curve where that is brighter, for the materials that skip the curve. A channel
+/// at the top step stands for any light. The vignette of each sample is undone, and a surface's
+/// diffuse share counts as all of its unreflected light, as no prepass names it. The trace's mean
+/// of its samples, each weighted, lies at or below their largest, so the estimate takes the
+/// largest. The tone mapping code comes in the block's spare `shape.y`.
+@fragment
+fn estimate(@builtin(position) position: vec4f) -> @location(0) vec4f {
+    let texel = corner_texel(position);
+    let gather = gather_at(texel);
+    if !gather.sends {
+        return vec4f(0.0);
+    }
+    let samples = i32(max(1.0, settings.ray.x));
+    var brightest = 0.0;
+    var clearest = 0.0;
+    var found = 0.0;
+    for (var sample = 0; sample < samples; sample++) {
+        let at = sample_texel(texel, sample, samples, gather.noise);
+        let held = reached(gather.center, gather.normal, at);
+        if held.w > 0.0 {
+            let pixel = scene_pixel(at);
+            let shown = copied_color(pixel);
+            brightest = max(brightest, max(shown.r, max(shown.g, shown.b)));
+            let place = vec2f(pixel) + 0.5;
+            let darkened = vignette(place, settings.copy.xy, settings.vignette_shape);
+            clearest = max(clearest, unreflected(at, held.xyz) / darkened);
+            found += 1.0;
+        }
+    }
+    if found <= 0.0 {
+        return vec4f(0.0);
+    }
+    let curve = u32(settings.shape.y);
+    var light = HDR_LIMIT;
+    if brightest < 254.5 / 255.0 && curve <= LAST_CURVE {
+        let level = srgb_to_linear(vec3f(min(brightest + 1.5 / 255.0, 1.0))).x;
+        light = COLORED_MARGIN * max(unmapped(level, curve), level);
+    }
+    return vec4f(limit_hdr(vec3f(PI * light * clearest)), found / f32(samples) * gather.inside);
 }
 
 /// The denoise's taps on a disk of `rings` rings around the center, three.js's Poisson pattern.
@@ -285,4 +400,36 @@ fn denoise(@builtin(position) position: vec4f) -> @location(0) vec4f {
         total += weight;
     }
     return vec4f(sum / total, share / total);
+}
+
+/// The measure: each fragment of a small grid counts the texels of its tile of the steps' corner
+/// where the bounce light can change the picture past the measure's floor. It reads the bounce
+/// light at binding 3: the screen texture's second layer in HDR color, or on the 8-bit path the
+/// target that the estimate's denoise writes. A texel's light takes its share of the ambient
+/// light, at the frame's strength, in place of the environment's diffuse light, and a surface
+/// reflects at most all of it, so the change of each color channel is at most the share times the
+/// larger of the bounce light's strongest channel and the environment's brightest diffuse channel.
+/// A display level moves per channel, so a saturated bounce counts by its strongest channel, which
+/// its luminance can understate many times over. The measure's block reuses the steps'
+/// fields: `ray` holds that brightest light, the strength and the floor, and `shape` the grid's
+/// size. The count is written in base 256 into the red and green bytes of an 8-bit target, which
+/// both GPU paths draw and copy as they are.
+@fragment
+fn measure(@builtin(position) position: vec4f) -> @location(0) vec4f {
+    let cell = vec2i(position.xy);
+    let corner = vec2i(settings.corners.zw);
+    let grid = max(vec2i(settings.shape.xy), vec2i(1));
+    let first = cell * corner / grid;
+    let last = (cell + 1) * corner / grid;
+    let layer = i32(settings.shape.z);
+    var counted = 0u;
+    for (var y = first.y; y < last.y; y++) {
+        for (var x = first.x; x < last.x; x++) {
+            let light = textureLoad(source, vec2i(x, turned(y, settings.extents.w)), layer, 0);
+            let strongest = max(max(light.r, light.g), light.b);
+            let change = light.a * settings.ray.y * max(strongest, settings.ray.x);
+            counted += select(0u, 1u, change > settings.ray.z);
+        }
+    }
+    return vec4f(f32(counted % 256u), f32(counted / 256u), 0.0, 0.0) / 255.0;
 }

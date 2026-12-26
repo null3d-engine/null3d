@@ -5,7 +5,8 @@
 // medians, each thread's CPU time and the display's rate for D-219. It runs only with
 // NULL3D_HERO_COST set, in a quiet window on a computer with a GPU of its own:
 // NULL3D_HERO_COST=1 bun run test:browser -- hero-cost.spec.ts --workers=1.
-// Compatibility mode and WebGL2 stop at Medium, so each runs Medium alone. Each test waits for a
+// Compatibility mode stops at Medium, so it runs Medium alone. WebGL2 runs Medium and High, at
+// High's hero tile. Each test waits for a
 // quiet computer, within a time limit, and prints the load beside its figures
 // (tests/lib/effect-cost.ts).
 import { expect, test } from '@playwright/test';
@@ -32,6 +33,7 @@ const CASES = [
 	['webgpu', 'medium', 2048],
 	['compat', 'medium', 2048],
 	['webgl2', 'medium', 2048],
+	['webgl2', 'high', 2048],
 ] as const;
 
 /** The parts of a side's frame, with their GPU time where the device times passes. */

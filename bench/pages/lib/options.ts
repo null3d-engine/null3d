@@ -66,6 +66,12 @@ export interface RunOptions {
 	 */
 	cloudSteps: number | null;
 	/**
+	 * `?leaveOut=`: the engine parts that a null3D page leaves out, joined by commas, such as
+	 * `screen_light`, or null for none. The engine names a part it does not know. The harness hands
+	 * the list to the engine, whose part names the page tools do not load.
+	 */
+	leaveOut: readonly string[] | null;
+	/**
 	 * `?maxPixelRatio=`: the highest pixel ratio that a null3D page draws at, in place of the preset's
 	 * cap on a page that fills the window and the protocol's on one that does not, or null for those.
 	 */
@@ -135,8 +141,8 @@ const whole = (v: number) => Number.isSafeInteger(v) && v > 0;
 
 /**
  * Reads `?hold`, `?demo`, `?keep`, `?n=`, `?seconds=`, `?measure=`, `?soak=`, `?shadows=`, `?far=`,
- * `?governor=`, `?renderScale=`, the shadow quality settings, `?antialias=`, `?cloudSteps=` and
- * `?maxPixelRatio=`.
+ * `?governor=`, `?renderScale=`, the shadow quality settings, `?antialias=`, `?cloudSteps=`,
+ * `?leaveOut=` and `?maxPixelRatio=`.
  */
 export function readRunOptions(params: URLSearchParams): RunOptions {
 	const seconds = (name: string) =>
@@ -198,6 +204,7 @@ export function readRunOptions(params: URLSearchParams): RunOptions {
 			(v) => Number.isInteger(v) && v >= 0 && v <= 64,
 			'a whole step count from 0 to 64',
 		),
+		leaveOut: params.get('leaveOut')?.split(',') ?? null,
 		maxPixelRatio: readNumber(
 			params,
 			'maxPixelRatio',

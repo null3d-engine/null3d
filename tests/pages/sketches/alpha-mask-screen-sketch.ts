@@ -1,10 +1,10 @@
 // A masked card stands about 0.3 m in front of a patch of thin blades on the ground, with ambient
 // occlusion and contact shadows on, as the Creek's petals stand in front of its grass. The depth
-// prepass leaves masked surfaces out, so the half-size screen texture of ambient occlusion and
-// contact shadows holds the blades behind the card. No texel there lies at the card's depth, and
-// the card must take none of their values: it shows its own light, with no blocks. Before masked
-// surfaces took no screen values in that case, the card showed the blades' contact shadows and
-// occlusion in blocks of the texture's texels.
+// prepass cuts the card with its mask, so the half-size screen texture of ambient occlusion and
+// contact shadows holds the card where the mask keeps it and the blades through its holes. The
+// card must take none of the blades' values: it shows its own light, with no blocks. A masked
+// surface takes no screen value from a texel that lies at another depth, so where a masked surface
+// stays out of the prepass, it shows no blocks of the blades' contact shadows and occlusion.
 import { defineSketch } from '@null3d/engine';
 
 /** The blades of the patch, in rows across the view. */

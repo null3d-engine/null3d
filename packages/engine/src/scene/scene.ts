@@ -36,6 +36,7 @@ import {
 import type { EulerOrder, Mat4Like, QuatLike, Vec3Like } from '../math/types';
 import { transformQuat } from '../math/vec3';
 import { rowLimitWarning } from '../page/limits';
+import type { SceneWatcher } from '../quality/scene-composition';
 import { controlViews, createControlBuffer, nextFrame } from '../shared/control';
 import { importOnce } from '../shared/import-once';
 import type { Animator, SceneAnimations } from './animation';
@@ -962,6 +963,25 @@ const LIGHT_UNITS: Readonly<Record<number, 'lumen' | 'lux'>> = {
 	[C.LIGHT_KIND_AMBIENT]: 'lux',
 };
 
+/** The number of the next light in the scenes' lighting states. */
+let nextLitKey = 1;
+
+/**
+ * The level of light of `values[index]` in steps of half a doubling, from 1 up, or 0 for none: what
+ * the lighting state takes of a light's intensity or of a channel of its color. A change of less
+ * than a factor of about 1.4 often keeps its step, so a light that flickers a little does not change
+ * the state at each frame, and one that brightens or dims by more does. It reads the number from its
+ * array and gives a small whole number, so no fraction crosses a call: on the browser's middle tier,
+ * a fraction that crosses a call that is not inlined is boxed in a new object, in every frame of a
+ * light whose intensity the sketch sets.
+ */
+function levelStep(values: Float64Array, index: number): number {
+	const value = values[index] as number;
+	if (!(value > 0)) return 0;
+	const step = (Math.round(Math.log2(value) * 2) + 512) | 0;
+	return step < 1 ? 1 : step > 1023 ? 1023 : step;
+}
+
 /**
  * The factor that turns an intensity in `unit` into three.js's unit for a light of `kind`: candela
  * for point and spot lights, and lux for the others. Without a unit, or in lux, the factor is 1.
@@ -1481,6 +1501,7 @@ export class Object3D implements Described {
 		if ((this.flags & C.FLAG_VISIBLE) !== (visible ? C.FLAG_VISIBLE : 0))
 			this.scene.lightingEdits++;
 		this.keepFlag(C.FLAG_VISIBLE, visible);
+		if (this instanceof Light) this.scene.noteLight(this);
 	}
 
 	/**
@@ -1542,7 +1563,9 @@ export class Object3D implements Described {
 		// The core checks the handle's generation, so a second destroy frees no other object, even
 		// once the slot's generations have come round.
 		this.scene.command(C.COMMAND_DESTROY, this.handle, 0, 0, 'destroy');
+		if (this.destroyedFrame === -1) this.scene.watcher?.remove(this);
 		this.destroyedFrame = this.scene.frame;
+		if (this instanceof Light) this.scene.noteLight(this);
 		this.scene.lightingEdits++;
 		this.row = 0;
 		this.parentObject?.childObjects?.delete(this);
@@ -2417,6 +2440,20 @@ export class Light extends Object3D {
 	 * and its color and its ground color are above black. A new light is white at intensity 1.
 	 */
 	shine = LIGHT_SHINE_INTENSITY | LIGHT_SHINE_COLOR | LIGHT_SHINE_GROUND;
+	/** @internal True while the light counts in the scene's lighting state (`Scene.noteLight`). */
+	lit = false;
+	/** @internal The light's number in the scene's lighting state, which no other light has. */
+	readonly litKey = nextLitKey++;
+	/**
+	 * @internal The light's intensity in the steps of `levelStep`, which the scene's lighting state
+	 * takes. It starts at an intensity of 1.
+	 */
+	intensityStep = 512;
+	/**
+	 * @internal The three channels of the light's main color in the steps of `levelStep`, ten bits
+	 * each, which the scene's lighting state takes. They start at white.
+	 */
+	colorSteps = (512 << 20) | (512 << 10) | 512;
 	/**
 	 * @internal The distance in meters past which the light gives no light, from its creation and
 	 * kept current by `setRange`. Only the lights that fade with distance read it.
@@ -2458,6 +2495,28 @@ export class Light extends Object3D {
 		if (shine === this.shine) return;
 		this.shine = shine;
 		this.scene.lightingEdits++;
+		this.scene.noteLight(this);
+	}
+
+	/**
+	 * @internal Notes the light's intensity for the scene's lighting state, from the core's call
+	 * values, which hold it for the call that set it.
+	 */
+	noteIntensity(): void {
+		const step = levelStep(this.scene.core.callValues(), 0);
+		if (step === this.intensityStep) return;
+		this.intensityStep = step;
+		this.scene.noteLight(this, true);
+	}
+
+	/** @internal Notes the light's main color, as `linear` holds it, for the lighting state. */
+	noteColor(): void {
+		const { linear } = this;
+		const steps =
+			(levelStep(linear, 0) << 20) | (levelStep(linear, 1) << 10) | levelStep(linear, 2);
+		if (steps === this.colorSteps) return;
+		this.colorSteps = steps;
+		this.scene.noteLight(this, true);
 	}
 
 	/** @internal */
@@ -2467,6 +2526,8 @@ export class Light extends Object3D {
 		twin.id = core.checkGrowth(core.glue.copyLight(this.id, handle), 'clone', this.label);
 		twin.order = this.scene.nextLightOrder();
 		twin.shine = this.shine;
+		twin.intensityStep = this.intensityStep;
+		twin.colorSteps = this.colorSteps;
 		twin.linear.set(this.linear);
 		twin.unitScale[0] = this.unitScale[0] as number;
 		return twin;
@@ -2534,6 +2595,7 @@ export class Light extends Object3D {
 			linear[0] = rgb[0] as number;
 			linear[1] = rgb[1] as number;
 			linear[2] = rgb[2] as number;
+			this.noteColor();
 		}
 		core.glue.setLightColor(this.id, which);
 		const lit = (rgb[0] as number) > 0 || (rgb[1] as number) > 0 || (rgb[2] as number) > 0;
@@ -2571,8 +2633,10 @@ export class Light extends Object3D {
 		const { core } = this.scene;
 		if (DEV) checkLightValue(this, call, which, core.callValues()[0] as number);
 		core.glue.setLightValue(this.id, which);
-		if (which === C.LIGHT_VALUE_INTENSITY)
+		if (which === C.LIGHT_VALUE_INTENSITY) {
+			this.noteIntensity();
 			this.noteShine(LIGHT_SHINE_INTENSITY, (core.callValues()[0] as number) > 0);
+		}
 	}
 
 	/**
@@ -2584,7 +2648,10 @@ export class Light extends Object3D {
 		core.callValues()[0] = value;
 		if (DEV) checkLightValue(this, call, which, value);
 		core.glue.setLightValue(this.id, which);
-		if (which === C.LIGHT_VALUE_INTENSITY) this.noteShine(LIGHT_SHINE_INTENSITY, value > 0);
+		if (which === C.LIGHT_VALUE_INTENSITY) {
+			this.noteIntensity();
+			this.noteShine(LIGHT_SHINE_INTENSITY, value > 0);
+		}
 	}
 
 	/**
@@ -3409,6 +3476,7 @@ export class InstanceBatch implements ViewHolder {
 		}
 		this.scene.forgetListeners(this);
 		if (this.face) this.scene.forgetListeners(this.face);
+		if (this.destroyedFrame === -1) this.scene.watcher?.remove(this);
 		this.destroyedFrame = this.scene.frame;
 		this.scene.lightingEdits++;
 		// The next read of the arrays asks the core for them again, and the core refuses a
@@ -4131,6 +4199,28 @@ export class Scene implements ViewHolder {
 	get lightingChanges(): number {
 		return this.lightingEdits + Texture.destroys;
 	}
+	/**
+	 * @internal The changes so far of what lights the scene: a light that starts or stops giving
+	 * light, as it comes, goes, hides, shows, or its intensity or color reaches 0 or leaves it;
+	 * another environment; another kind or source of background; and a sky layer that comes or
+	 * goes. The bounce light's verdict keys the lighting state on it.
+	 */
+	lightFacts = 0;
+	/** @internal The lights that give light. */
+	readonly litLights = new Set<Light>();
+	/** The installs of a sky layer so far. */
+	private skyLayerInstalls = 0;
+	/** @internal The install of the sky layer that draws, or 0 for none. */
+	skyLayerKey = 0;
+	/**
+	 * @internal What follows the objects and batches that come and go, which finds a change of the
+	 * scene as a whole, once the bounce light's verdict has loaded it, or none.
+	 */
+	watcher: SceneWatcher | undefined = undefined;
+	/** @internal The environment that lit the scene last, or none. */
+	litEnvironment: Environment | null = null;
+	/** @internal The background's source that lit the scene last, or none. */
+	litBackground: unknown = null;
 	/** The lighting report's and check's rules, once their module has loaded. */
 	private lighting: SceneLighting | undefined;
 	/** What the lighting check does, as the sketch's options set it. */
@@ -4647,6 +4737,8 @@ export class Scene implements ViewHolder {
 	private remember(object: Object3D): void {
 		this.objectSlots[object.slot] = object;
 		this.lightingEdits++;
+		this.watcher?.add(object);
+		if (object instanceof Light) this.noteLight(object);
 		const { name } = object;
 		if (!name) return;
 		const known = this.names.get(name);
@@ -4674,6 +4766,7 @@ export class Scene implements ViewHolder {
 		this.batchSlots[batch.id & SLOT_MASK] = batch;
 		for (const part of batch.parts) this.batchSlots[part & SLOT_MASK] = batch;
 		this.lightingEdits++;
+		this.watcher?.add(batch);
 	}
 
 	/**
@@ -5242,6 +5335,7 @@ export class Scene implements ViewHolder {
 			object.id = core.checkGrowth(core.glue.createLight(handle, light.kind), call, name);
 			object.order = this.nextLightOrder();
 			object.linear.set(light.color);
+			object.noteColor();
 			const values = core.callValues();
 			values.set(light.color);
 			core.glue.setLightColor(object.id, C.LIGHT_COLOR_MAIN);
@@ -5252,7 +5346,10 @@ export class Scene implements ViewHolder {
 			for (const [which, value] of light.values) {
 				values[0] = value;
 				core.glue.setLightValue(object.id, which);
-				if (which === C.LIGHT_VALUE_INTENSITY) object.noteShine(LIGHT_SHINE_INTENSITY, value > 0);
+				if (which === C.LIGHT_VALUE_INTENSITY) {
+					object.noteIntensity();
+					object.noteShine(LIGHT_SHINE_INTENSITY, value > 0);
+				}
 			}
 			return object;
 		}
@@ -6181,12 +6278,37 @@ export class Scene implements ViewHolder {
 			isSkyBackground(background) ||
 			isAtmosphereBackground(background)
 		) {
+			this.noteBackground(background);
 			this.sceneBackground.set(background, options);
 			return;
 		}
+		this.noteBackground(null);
 		writeLinearColor(this.core.callValues(), background, 'setBackground', 0, BRIGHTEST);
 		this.core.glue.setBackground();
 		this.sceneBackground.clear();
+	}
+
+	/** Counts a background of another kind or source than the last as a change of what lights the scene. */
+	private noteBackground(source: unknown): void {
+		if (source === this.litBackground) return;
+		this.litBackground = source;
+		this.lightFacts++;
+	}
+
+	/**
+	 * @internal Counts `light` in the lighting state while it gives light: alive, shown, with an
+	 * intensity and a color above 0. A light that starts or stops giving light changes the state.
+	 */
+	noteLight(light: Light, stepped = false): void {
+		const lit = light.destroyedFrame === -1 && (light.flags & C.FLAG_VISIBLE) !== 0 && light.shines;
+		if (lit === light.lit) {
+			if (lit && stepped) this.lightFacts++;
+			return;
+		}
+		light.lit = lit;
+		if (lit) this.litLights.add(light);
+		else this.litLights.delete(light);
+		this.lightFacts++;
 	}
 
 	/**
@@ -6213,6 +6335,8 @@ export class Scene implements ViewHolder {
 			this.makers?.materials.shaderTemplates ?? new ShaderTemplates(),
 		);
 		this.skyLayer.install(description, options, 'setSkyLayer');
+		this.skyLayerKey = ++this.skyLayerInstalls;
+		this.lightFacts++;
 		return this.skyLayer;
 	}
 
@@ -6221,7 +6345,10 @@ export class Scene implements ViewHolder {
 	 * core sky its full sun back. A call with no layer installed does nothing.
 	 */
 	clearSkyLayer(): void {
-		this.skyLayer?.clear();
+		if (!this.skyLayer) return;
+		this.skyLayer.clear();
+		this.skyLayerKey = 0;
+		this.lightFacts++;
 	}
 
 	/**
@@ -6295,6 +6422,10 @@ export class Scene implements ViewHolder {
 		this.sceneEnvironment.set(environment, options);
 		// A sketch may turn the environment in every frame, so only one that comes or goes counts.
 		if (this.sceneEnvironment.lights !== lit) this.lightingEdits++;
+		if (environment !== this.litEnvironment) {
+			this.litEnvironment = environment;
+			this.lightFacts++;
+		}
 	}
 
 	/** @internal What reflection probes need from the sketch, which the sketch runner gives. */
@@ -6495,6 +6626,22 @@ export class Scene implements ViewHolder {
 	/** @internal True while the scene's fog is volumetric, which needs HDR color. */
 	get needsHdr(): boolean {
 		return this.fogVolume;
+	}
+
+	/**
+	 * @internal True while a sky layer draws over the background. The layer blends over the sky,
+	 * which on the 8-bit path mixes display colors, so it needs HDR color as transparency does.
+	 */
+	get drawsSkyLayer(): boolean {
+		return this.skyLayerKey !== 0;
+	}
+
+	/**
+	 * @internal True while the background is a sky with clouds. Where the settings march the cloud
+	 * tier, its clouds blend over the sky, so they need HDR color as a sky layer does.
+	 */
+	get skyHasClouds(): boolean {
+		return this.sceneBackground?.clouds === true;
 	}
 
 	/**

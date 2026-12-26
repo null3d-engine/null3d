@@ -65,7 +65,7 @@ The engine starts from the kind of device. A coarse main pointer, as on a touch 
 
 The engine never picks a preset from the GPU's name or from whether it draws in software. It uses the device's pointer, screen and memory, and the GPU path caps the preset it picks.
 
-A software renderer, such as CI's SwiftShader, reports the hints of a desktop. The engine then starts it at High, or at Medium where WebGL2 caps the preset, unless a low memory reading lowers it. [Testing your sketch](../guides/testing.md#run-a-very-large-scene-on-a-software-renderer) gives the settings for a test page on a software renderer.
+A software renderer, such as CI's SwiftShader, reports the hints of a desktop. The engine then starts it at High, or at Medium in compatibility mode, unless a low memory reading lowers it. [Testing your sketch](../guides/testing.md#run-a-very-large-scene-on-a-software-renderer) gives the settings for a test page on a software renderer.
 
 The [starting preset of each device](quality-preset-tables.md#starting-preset-of-each-device) gives the preset for each kind of device. It also gives the memory reading that lowers the starting preset by one. The choice is in [chooser.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/quality/chooser.ts), and the preset values are in [presets.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/quality/presets.ts).
 
@@ -80,22 +80,38 @@ In the S4 benchmark, an 11-inch iPad Pro held 60 frames per second at Medium whi
 
 </details>
 
-The GPU path then caps the preset, because WebGL2 and WebGPU's compatibility mode lack features that the heavier presets use. For example, compatibility mode cannot draw multisampled float targets.
+WebGPU and WebGL2 run every preset. Where WebGL2 lacks a feature that a heavier preset uses, that preset draws the closest look the path has. [Every preset on WebGPU and WebGL2](#every-preset-on-webgpu-and-webgl2) lists each one.
 
-High and Ultra need WebGPU. A WebGL2 page runs Medium at most.
-
-The [highest preset of each GPU path](quality-preset-tables.md#highest-preset-of-each-gpu-path) gives each cap.
+WebGPU's compatibility mode runs on a reduced GPU, so the engine caps it at Medium, whatever the page, the switch, a menu or the calibration asks for. For example, compatibility mode cannot draw multisampled float targets. The [highest preset of each GPU path](quality-preset-tables.md#highest-preset-of-each-gpu-path) gives each cap.
 
 ### Fixing a preset
 
-A page can fix the preset with the `preset` option. That is your choice to make: for a test, a capture, a player's choice that your own code keeps, or a design that must look the same on every device. A fixed preset runs no [calibration](#the-calibration), and the GPU path still caps it:
+A page can fix the preset with the `preset` option. That is your choice to make: for a test, a capture, a player's choice that your own code keeps, or a design that must look the same on every device. A fixed preset runs no [calibration](#the-calibration), and compatibility mode still caps it:
 
 ```ts
 const engine = await createEngine({ canvas, sketch, preset: 'high' });
-console.log(engine.mode.preset); // 'medium' on WebGL2
+console.log(engine.mode.preset); // 'medium' in compatibility mode
 ```
 
 For a choice that the player makes in the game's settings, [`quality.setPreset`](#switching-presets) is simpler, because the engine keeps that choice for the next start. A name that is not `auto`, `low`, `medium`, `high` or `ultra` fails the start with [E1213](../errors/E1213.md). The `?preset=low` switch in the page's address fixes the preset for tests, and wins over the option.
+
+### Every preset on WebGPU and WebGL2
+
+WebGPU and WebGL2 both run Low, Medium, High and Ultra. Most settings draw the same on both paths. A few of High's and Ultra's values meet a limit of WebGL2, and each of them draws the closest look that the path has:
+
+| Setting | On WebGL2 |
+| --- | --- |
+| Bounce light and subsurface blur (`bounceRays`, `subsurfaceSamples`) | They need HDR color. They draw on HDR color with MSAA where the device draws multisampled 16-bit float targets. Where it draws them only at one sample, the engine moves to HDR color with FXAA in place of MSAA, as bloom does. |
+| Anti-aliasing (`antialias`) | On a device that draws 16-bit float targets only at one sample, the frames draw FXAA once that move is made, and `engine.quality.antialias` reports it. The setting keeps the preset's MSAA. Otherwise the preset's mode. |
+| Automatic exposure's meter (`exposureMeter`) | The 16 x 16 cells, since WebGL2 has no compute shaders. |
+| GPU occlusion culling (`gpuOcclusion`) | Off, since it needs compute shaders. Every object then draws, and the picture is the same. |
+| Shadow map and hero tile size (`shadowMapSize`, `heroTileSize`) | A device whose textures stop below a size draws the largest power of two that it holds. WebGL2 devices hold at least 2,048. |
+
+Ambient occlusion, contact shadows and every effect that needs HDR color need float render targets on WebGL2. A device without them draws none of these at any preset, so the preset does not change that.
+
+The move to FXAA happens only when the light will really draw. The bounce light draws while the scene sets no light probe grid, which replaces it. The subsurface blur draws while a material has a scatter radius. A scene with a probe grid and no such material keeps MSAA at High and Ultra. The move happens once, during the first frames or later in play when a scattering material arrives, and the engine keeps HDR color for its life. It holds even when the page's `antialias` option asks for MSAA.
+
+At Low and Medium nothing moves for this light. WebGL2's Medium gives the bounce light a few rays, which draw only where the device's color is HDR already. A page or a sketch that gives `bounceRays` or `subsurfaceSamples` itself moves the engine at any preset, once the light will draw. That holds in compatibility mode too, which keeps MSAA on 8-bit color: its presets stop at Medium, so this light draws there only where the page or the sketch asks for it.
 
 ## Starts that crashed the tab
 
@@ -133,7 +149,7 @@ A [texture stall](../errors/E1109.md), or named work that fails ([E1448](../erro
 
 1. It starts at the preset that the device's hints give: Low on a phone, Medium on a tablet, and High on a desktop, or Medium where the GPU path caps it.
 2. It warms the settled scene up for half a second, and measures the frame rate for three quarters of a second. It reads two rates, the frames that it presented and the frames that the GPU finished, and takes the lower one, so frames that wait in a queue on the GPU cannot pass for a healthy rate. After a switch, a quarter of a second passes before the measurement.
-3. While a preset holds the target, it goes up by one, to High at most. WebGL2 and WebGPU's compatibility mode stop at Medium. It never tries Ultra, so a desktop that holds High stays there. Ultra runs only where the page names it.
+3. While a preset holds the target, it goes up by one, to High at most. WebGPU's compatibility mode stops at Medium. It never tries Ultra, so a desktop that holds High stays there. Ultra runs only where the page names it.
 4. A preset that misses by a little is measured once more while time is left, so one hitch does not decide. A preset that misses clearly, below three quarters of the rate that holds, is not measured again: a second measurement could not make it hold. When a heavier preset misses, the calibration ends, and the last preset that held comes back. A preset that makes the browser take the GPU away misses at once.
 5. When the starting preset misses, the calibration goes down a step at a time until a preset holds, or to Low. Each step must gain 10% more frames per second than the last preset that the calibration kept. A step that gains less leads on to the next lighter preset. When no lighter preset gains that much, a lighter picture would buy nothing, so the calibration goes back to the kept preset and ends. A preset that holds without the gain also gives the kept one back. So a desktop that misses High tries Medium, then Low, and keeps the first that holds. A lighter preset that misses by a little gets its second measurement too. When no time is left for it, the calibration goes on to the next lighter preset, keeps it without a measurement, and calibrates again at the next start.
 
@@ -211,7 +227,7 @@ The sketch goes on updating during that call, and `quality.setPreset` ends it. A
 
 ### After the calibration
 
-The engine keeps the result in the page's `localStorage`, under the `storageKey` option's name ([calibration-store.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/calibration-store.ts)). Later starts run that preset from the setup. A run whose 6 seconds ended too soon is repeated once, as the list below says, and two later events calibrate again: [Calibrating again](#calibrating-again). [Caches between visits](../getting-started/hosting.md#caches-between-visits) shows the other caches that a repeat visit uses. `engine.mode.presetCheck` gives the stored rounds, with `reused` true.
+The engine keeps the result in the page's `localStorage`, under the `storageKey` option's name and the GPU path that measured it ([calibration-store.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/calibration-store.ts)). One path's frame times say nothing of another's, so a start that moves to WebGL2 after crashes calibrates there anew. Later starts run that preset from the setup. A run whose 6 seconds ended too soon is repeated once, as the list below says, and two later events calibrate again: [Calibrating again](#calibrating-again). [Caches between visits](../getting-started/hosting.md#caches-between-visits) shows the other caches that a repeat visit uses. `engine.mode.presetCheck` gives the stored rounds, with `reused` true.
 
 A preset that the player picks in the game's settings, through `quality.setPreset`, wins over the result for good. The engine overrules that pick only after a start that crashed the tab. So give every game that calibrates a quality setting. Put "Automatic" first in it, which `quality.setPreset('auto')` selects: the engine forgets the pick and runs the result. A strong phone that was busy when its calibration measured plays at a lighter preset until play shows lasting headroom, or until the result is old. The next start then calibrates again.
 
@@ -223,7 +239,7 @@ Some normal closes look like such a death to the next start, and cost the same l
 
 The engine cannot tell why a page died, so a page that hung counts too. The stored pick of a player is never lowered: the one start right after a crash runs a level below it, and the next good start runs the pick again. So a player who finds the game at a lighter preset can pick the heavier one again.
 
-A game that dies late in play each time at the stored preset never settles at a lighter one. So test the heaviest preset that the calibration can pick, which is High on WebGPU, and Medium on WebGL2 and in compatibility mode. Use a phone with little memory, for as long as a long play session. If the game dies there, let that preset use less memory, or fix a preset with the page's `preset` option, which turns the calibration off.
+A game that dies late in play each time at the stored preset never settles at a lighter one. So test the heaviest preset that the calibration can pick, which is High on WebGPU and WebGL2, and Medium in compatibility mode. Use a phone with little memory, for as long as a long play session. If the game dies there, let that preset use less memory, or fix a preset with the page's `preset` option, which turns the calibration off.
 
 Some starts give no result. The next start then calibrates again, but for the last case:
 
@@ -273,7 +289,7 @@ A scene in a page's background also sets `calibrationScreen: false`. There, a st
 
 ## Switching presets
 
-A game can let the player pick a preset in a menu. The `quality.setPreset` call switches presets at a point that the sketch picks, and every setting takes the new preset's value. [Quality API](../api/quality.md#switching-presets) shows the call. `quality.highest` names the heaviest preset that this device can run, so a menu disables the presets above it and says why.
+A game can let the player pick a preset in a menu. The `quality.setPreset` call switches presets at a point that the sketch picks, and every setting takes the new preset's value. [Quality API](../api/quality.md#switching-presets) shows the call. `quality.highest` names the heaviest preset that this device can run: Ultra on WebGPU and WebGL2, and Medium in compatibility mode. So a menu disables the presets above it and says why.
 
 A change of preset can change pipelines and render targets, and building them takes time. So the engine keeps the last frame on screen until every pipeline of the new preset's frame is built, and the sketch's frames wait meanwhile. Switch presets at a menu or a loading screen, where the short wait does not show.
 
@@ -385,11 +401,15 @@ With the depth prepass, the engine first draws the depth of the opaque objects, 
 
 The prepass costs a second pass over the objects' vertices. So it saves GPU time where objects hide many others and their shading costs much, such as in a lit street of buildings. It costs time where a scene has many vertices and little overdraw.
 
-Some objects stay out of the prepass and shade as they would without it. These are blended objects, line batches, and objects whose material has an alpha cutoff or skips depth writes or the depth test.
+Some objects stay out of the prepass and shade as they would without it. These are blended objects, line batches, and objects whose material skips depth writes or the depth test.
+
+On every GPU path, the cutoff of the standard and basic materials joins the prepass, with displacement and parallax. So does a custom material whose shader names its mask.
+
+On WebGL2 a masked custom material that reads the scene's depth stays out, as the prepass draws before that depth exists. The prepass keeps only the pixels that the cutoff keeps. Levels of detail of the standard and basic materials join it while they fade, with only the pixels that the fade keeps.
 
 On WebGL2, every preset turns the prepass on, except on the [lowest quality tier](#the-lowest-quality-tier). On WebGPU and in its compatibility mode, every preset leaves it off. The preset table shows this default. Ambient occlusion, [contact shadows](shadows.md#contact-shadows), screen-space bounce light and screen-space reflections read the prepass's depth.
 
-So they draw the prepass while they run, whatever the preset or the option says. Bounce light runs on High and Ultra on WebGPU outside compatibility mode, so those presets draw the prepass there.
+So they draw the prepass while they run, whatever the preset or the option says. Bounce light runs on High and Ultra on WebGPU and WebGL2, so those presets draw the prepass there.
 
 Each opaque object then has a depth pipeline beside its own, which the first frame and a warm-up build too. The `depthPrepass` option of `createEngine` replaces the preset's choice. Compare the scene's GPU time with `?prepass=on` and `?prepass=off`, and `quality.set({ depthPrepass })` changes it during play.
 
@@ -435,7 +455,7 @@ The engine sets these limits. The texture budget, the upload budget and the memo
 | Engine memory maximum | 1,024 MiB | 1,024 MiB | 1,024 MiB | 1,024 MiB |
 | Places in the material table | 1,024 | 1,024 | 1,024 | 1,024 |
 
-Phones start at Low, tablets at Medium and desktops at High. A tablet can name High, and a page can name a preset, though the GPU path caps it.
+Phones start at Low, tablets at Medium and desktops at High. A tablet can name High, and a page can name a preset, though compatibility mode caps it at Medium.
 
 - **Texture memory.** The budget caps the GPU memory of the scene's textures. On a phone or a tablet it is at most 1,008 MiB on any preset. That is half the 2,016 MiB at which an iPad Pro's tab closed.
 - **Changing the texture budget.** The `textureMemoryMiB` option of `createEngine` replaces the preset's budget and the cap, and `quality.set({ textureMemoryMiB })` changes it during play. A page that sets a larger value on a phone removes the ceiling that keeps the tab open. Raise it only for a scene that needs it, and measure the page on the phone.

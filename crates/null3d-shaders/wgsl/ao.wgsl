@@ -52,7 +52,8 @@ struct Settings {
     /// three.js's scale, the slices around the view, the steps along each slice, and 1 while the
     /// denoise copies screen-space reflections' ray lengths, else 0.
     shape: vec4f,
-    /// The denoise's luma and normal phi, and two spares.
+    /// The denoise's luma and normal phi, then the drawn corner of screen-space reflections' trace
+    /// while they draw: the steps' corner, or fewer texels when their scale is below the steps'.
     denoise: vec4f,
     /// xyz: the unit direction toward the sun, in view space. w: how far contact shadows reach, in
     /// meters.
@@ -279,13 +280,16 @@ fn horizon_at(texel: vec2i) -> vec4f {
     return textureLoad(horizons, vec2i(inside.x, turned(inside.y, settings.extents.w)), 0);
 }
 
-/// The reflected ray's length that screen-space reflections' trace wrote at a texel, or 0 while
-/// they draw nothing.
+/// The reflected ray's length that screen-space reflections' trace wrote for a texel, or 0 while
+/// they draw nothing. A trace on a smaller corner than the steps' wrote one length for each block
+/// of the steps' texels, which each texel of the block takes.
 fn reflection_at(texel: vec2i) -> f32 {
     if settings.shape.w < 0.5 {
         return 0.0;
     }
-    return textureLoad(reflections, vec2i(texel.x, turned(texel.y, settings.extents.w)), 0, 0).z;
+    let traced = settings.denoise.zw;
+    let at = min(vec2i(floor(vec2f(texel) * traced / settings.corners.zw)), vec2i(traced) - 1);
+    return textureLoad(reflections, vec2i(at.x, turned(at.y, settings.extents.w)), 0, 0).z;
 }
 
 /// Interleaved gradient noise (Jimenez 2014) at a texel: a value from 0 to 1 that changes from each

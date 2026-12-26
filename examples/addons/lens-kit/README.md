@@ -78,9 +78,9 @@ lens.set({ vignette: false });
   millisecond. WebGL2 keeps no figure in this table. Its cleared frame reads about 9 ms and moves by
   about a millisecond between rounds, which hides the look's own change there, so its marks stand in
   the table below instead.
-- Each mark alone costs, at the highest preset its path allows, with every other value at 0. The
-  marks draw eight times in each frame and the figure divides by eight, so each is a cost of its own
-  at the same 33 megapixel canvas.
+- Each mark alone costs, at the highest preset that the run drew on its path, with every other
+  value at 0. The marks draw eight times in each frame and the figure divides by eight, so each is a
+  cost of its own at the same 33 megapixel canvas.
 
   | Mark | WebGPU | Compatibility mode | WebGL2 |
   | --- | --- | --- | --- |

@@ -18,6 +18,7 @@ describe('parseSwitches', () => {
 			latency: undefined,
 			copyUploads: false,
 			multiDraw: true,
+			floatReadback: true,
 			depth: undefined,
 			compression: undefined,
 			parallelCompile: true,
@@ -70,9 +71,17 @@ describe('parseSwitches', () => {
 			glTiming: undefined,
 			gpuSamples: undefined,
 			replayDelay: undefined,
+			digest: undefined,
+			bounceCounts: false,
 			loadFrames: undefined,
 			leaveOut: undefined,
 		});
+	});
+
+	it('reads ?digest= as on or fault, and leaves the digests off otherwise', () => {
+		expect(parseSwitches('?digest=on').digest).toBe('on');
+		expect(parseSwitches('?digest=fault').digest).toBe('fault');
+		expect(parseSwitches('?digest=off').digest).toBeUndefined();
 	});
 
 	it('reads ?leave-out= as the kinds of lighting that it names, and drops any other name', () => {

@@ -225,6 +225,8 @@ export class DebugDraw extends SketchDebug implements ViewHolder {
 	private rowSwitches = 0;
 	/** The view that the sketch last set, which the pixel probe gives back after its channels. */
 	private activeView: DebugViewName = 'lit';
+	/** The core's view: its lit picture, or one of its debug views in place of it. */
+	private coreView: number = C.DEBUG_VIEW_LIT;
 
 	constructor(
 		private readonly core: CoreMemory,
@@ -233,6 +235,14 @@ export class DebugDraw extends SketchDebug implements ViewHolder {
 	) {
 		super(host);
 		core.holdViews(this);
+	}
+
+	/**
+	 * True while one of the core's debug views replaces the lit picture. Such a view draws no
+	 * screen-space bounce light.
+	 */
+	get showsCoreView(): boolean {
+		return this.coreView !== C.DEBUG_VIEW_LIT;
 	}
 
 	/** Forgets the arrays' views, which the next point makes again. */
@@ -264,7 +274,7 @@ export class DebugDraw extends SketchDebug implements ViewHolder {
 		}
 		// Store the name, so a feature that registers it during the sketch's setup starts it. The
 		// engine's own view must not stay set under an add-on's view, as when one is registered now.
-		this.core.glue.setDebugView(C.DEBUG_VIEW_LIT);
+		this.setCoreView(C.DEBUG_VIEW_LIT);
 		activateAddonDebugView(view);
 		this.activeView = view;
 	}
@@ -301,7 +311,7 @@ export class DebugDraw extends SketchDebug implements ViewHolder {
 				channel: async (code) => {
 					// The frame loop may have taken a frame before the switch reached the renderer, so
 					// the first read draws the view before it. The second draws the channel.
-					this.core.glue.setDebugView(code);
+					this.setCoreView(code);
 					await read(x, y);
 					return read(x, y);
 				},
@@ -309,7 +319,7 @@ export class DebugDraw extends SketchDebug implements ViewHolder {
 		} finally {
 			// A view that an add-on registered and then dropped cannot come back, so the materials
 			// draw rather than leave a channel showing.
-			if (!this.applyView(saved)) this.core.glue.setDebugView(C.DEBUG_VIEW_LIT);
+			if (!this.applyView(saved)) this.setCoreView(C.DEBUG_VIEW_LIT);
 		}
 	}
 
@@ -349,6 +359,12 @@ export class DebugDraw extends SketchDebug implements ViewHolder {
 		this.setRows(on ? this.rowSwitches & ~bit : this.rowSwitches | bit);
 	}
 
+	/** Has the core draw view `code`. */
+	private setCoreView(code: number): void {
+		this.coreView = code;
+		this.core.glue.setDebugView(code);
+	}
+
 	/** Hands the core every switch of the material rows. */
 	private setRows(bits: number): void {
 		this.rowSwitches = bits;
@@ -359,13 +375,13 @@ export class DebugDraw extends SketchDebug implements ViewHolder {
 	private applyView(view: string): boolean {
 		const code = viewCode(view);
 		if (code !== undefined) {
-			this.core.glue.setDebugView(code);
+			this.setCoreView(code);
 			activateAddonDebugView(undefined);
 			return true;
 		}
 		if (!hasAddonDebugView(view)) return false;
 		// An add-on draws its own view, so the engine's view must not stay set under it.
-		this.core.glue.setDebugView(C.DEBUG_VIEW_LIT);
+		this.setCoreView(C.DEBUG_VIEW_LIT);
 		activateAddonDebugView(view);
 		return true;
 	}

@@ -14,6 +14,8 @@
 
 import { EngineError } from '../../errors/engine-error';
 import {
+	PERMUTATION_ALPHA_MASK,
+	PERMUTATION_LOD_FADE,
 	PERMUTATION_PREPASS,
 	TEMPLATE_ACCUMULATE,
 	TEMPLATE_AO,
@@ -31,6 +33,8 @@ import {
 	TEMPLATE_BACKGROUND_SKY,
 	TEMPLATE_BLOOM,
 	TEMPLATE_BOUNCE_DENOISE,
+	TEMPLATE_BOUNCE_ESTIMATE,
+	TEMPLATE_BOUNCE_MEASURE,
 	TEMPLATE_BOUNCE_TRACE,
 	TEMPLATE_CLOUD_MARCH,
 	TEMPLATE_CLOUD_MARCH_ATMOSPHERE,
@@ -234,7 +238,8 @@ export interface GlslTemplate {
 	/**
 	 * True for a template that draws meshes, whose pipelines with the `PREPASS` bit draw the depth
 	 * prepass: with the vertex shader of the template's build without that bit, and a fragment
-	 * shader that writes nothing.
+	 * shader that writes nothing. A pair that drops fragments, by its mask or by its level fade's
+	 * dither, draws with that build's mask program instead, whose fragment drops the same ones.
 	 */
 	readonly meshPrepass?: boolean;
 	/**
@@ -501,6 +506,8 @@ export function engineTemplates(shaders: DeviceShaders): (GlslTemplate | undefin
 	templates[TEMPLATE_SSR_TRACE] = { shader: shaders.ssr, pipeline: 'trace' };
 	templates[TEMPLATE_BOUNCE_TRACE] = { shader: shaders.bounce, pipeline: 'trace' };
 	templates[TEMPLATE_BOUNCE_DENOISE] = { shader: shaders.bounce, pipeline: 'denoise' };
+	templates[TEMPLATE_BOUNCE_MEASURE] = { shader: shaders.bounce, pipeline: 'measure' };
+	templates[TEMPLATE_BOUNCE_ESTIMATE] = { shader: shaders.bounce, pipeline: 'estimate' };
 	// The weighted layer's depth copy reads the same one-sample copy of the depth.
 	templates[TEMPLATE_WEIGHTED_COMPOSITE] = { shader: shaders.weighted_composite, pipeline: 'main' };
 	templates[TEMPLATE_WEIGHTED_DEPTH] = { shader: shaders.weighted_depth, pipeline: 'main' };
@@ -608,8 +615,10 @@ function link(
  * bits pick, without waiting for the result. A mesh template's prepass program pairs the vertex
  * shader of its build with the prepass's fragment shader. With `mask`, the program draws the depth
  * prepass's surface term, the bounce light's diffuse share: the template's own mask build where it
- * has one, else the prepass fragment that writes one. With `waits`, the program compiles once
- * `startProgram` runs.
+ * has one, else the prepass fragment that writes one. A prepass program of a pair that drops
+ * fragments always takes the mask build, whose fragment drops the fragments that the shading
+ * drops, with or without the surface term; its vertex shader is the shading program's, so the two
+ * find the same depth. With `waits`, the program compiles once `startProgram` runs.
  */
 export function createProgram(
 	gl: WebGL2RenderingContext,
@@ -620,7 +629,11 @@ export function createProgram(
 ): Program {
 	const build = buildPermutation(template, permutation);
 	const variant = variantFor(template.shader, build, 'glsl');
-	const maskPipeline = mask && variant?.glsl?.mask !== undefined;
+	const cutout =
+		build !== permutation && (permutation & (PERMUTATION_ALPHA_MASK | PERMUTATION_LOD_FADE)) !== 0;
+	if (cutout && variant?.glsl && variant.glsl.mask === undefined)
+		throw new Error(`a mesh template without a mask build draws the cut-out prepass of ${build}`);
+	const maskPipeline = (mask || cutout) && variant?.glsl?.mask !== undefined;
 	const shading = variant?.glsl?.[maskPipeline ? 'mask' : template.pipeline];
 	const source =
 		shading && build !== permutation && !maskPipeline

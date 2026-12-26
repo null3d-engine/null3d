@@ -257,7 +257,11 @@ export async function run(
 	body: () => Promise<Record<string, unknown>>,
 ): Promise<void> {
 	try {
-		await publish(name, { ok: true, ...(await body()) });
+		const result = await body();
+		// Hold mode's facts under ?digest=on: the digests of what the engine handed the GPU, the
+		// anti-aliasing that the frames drew with and the GPU's maker, which the image tests compare.
+		const held = (window as { __null3dHeldFacts?: Record<string, unknown> }).__null3dHeldFacts;
+		await publish(name, { ok: true, ...result, ...held });
 	} catch (e) {
 		const error = (e as Error).message;
 		// A thread that read a module without an export: the trail notes the copy that the browser

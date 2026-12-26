@@ -408,6 +408,12 @@ export class WebGPUBackend {
 	/** The texture epoch at which each bind group was made. */
 	private readonly bindGroupEpoch: number[] = [];
 	/**
+	 * True for each id whose view for bind groups went while a group may still name it. A texture
+	 * or a view made on such an id later, in the same list or a later one, moves the epoch, so the
+	 * group never reads the view of a texture that the device has destroyed.
+	 */
+	private readonly droppedBindings: boolean[] = [];
+	/**
 	 * Each bundle's commands as the draw list recorded them, which `ExecuteBundles` replays into the
 	 * render pass. The backend makes no native render bundles: Safari 26 encodes a bundle that holds
 	 * an indirect draw again at every execution, which costs its GPU process milliseconds per frame.
@@ -616,10 +622,7 @@ export class WebGPUBackend {
 	 */
 	private createTexture(words: Uint32Array, a: number): void {
 		const id = words[a] as number;
-		// A texture made again on its id leaves every group that names it reading an old view.
-		const replacing = this.textures[id] !== undefined;
 		this.releaseTexture(id);
-		if (replacing) this.textureEpoch++;
 		const width = words[a + 1] as number;
 		const height = words[a + 2] as number;
 		const layers = words[a + 3] as number;
@@ -651,6 +654,7 @@ export class WebGPUBackend {
 				// bind it as a storage texture: the exposure's texel is one such.
 				usage: G.TEXTURE_USAGE_TEXTURE_BINDING | (usage & G.TEXTURE_USAGE_STORAGE_BINDING),
 			});
+		this.renewBindings(id);
 		// A view of a transient texture must keep all of the texture's usage.
 		if (usage & G.TEXTURE_USAGE_RENDER_ATTACHMENT && layers === 1 && mips === 1)
 			this.targetViews[id] = texture.createView({
@@ -691,6 +695,18 @@ export class WebGPUBackend {
 			baseArrayLayer: words[a + 2] as number,
 			arrayLayerCount: words[a + 3] as number,
 		});
+		this.renewBindings(id);
+	}
+
+	/**
+	 * Moves the texture epoch when `id` held a view for bind groups before, whether a texture made
+	 * again on it replaced that view or a destroy released it in an earlier list: every group that
+	 * names the id then takes the new view at its next set.
+	 */
+	private renewBindings(id: number): void {
+		if (!this.droppedBindings[id]) return;
+		this.droppedBindings[id] = false;
+		this.textureEpoch++;
 	}
 
 	/** Clears a range of a texture's layers to zero, one layer at a time, outside the passes. */
@@ -724,6 +740,7 @@ export class WebGPUBackend {
 	/** Destroys a texture, or releases a view. */
 	private releaseTexture(id: number): void {
 		this.canvasResolved.delete(id);
+		if (this.bindingViews[id]) this.droppedBindings[id] = true;
 		const texture = this.textures[id];
 		if (texture) {
 			this.generators?.release(texture, this.gpuMemory);
@@ -1001,6 +1018,7 @@ export class WebGPUBackend {
 			chain,
 			layer,
 			this.probeFaces,
+			words[a + 10] as number,
 			this.gpuMemory,
 		);
 	}
@@ -2802,6 +2820,7 @@ export class WebGPUBackend {
 		for (let id = 0; id < this.textures.length; id++) this.releaseTexture(id);
 		this.bindGroupWords.length = 0;
 		this.bindGroupEpoch.length = 0;
+		this.droppedBindings.length = 0;
 		this.textureEpoch = 0;
 		this.endCapture();
 		if (this.ownsImages) this.images.clear();
