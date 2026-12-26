@@ -67,6 +67,7 @@ function recorder(held = false) {
 				objectIds: false,
 				sceneDepth: false,
 				alpha: false,
+				shapesDepth: false,
 				permutations: 99,
 			},
 			warnings: request.source.includes('warn') ? [problem(3, name)] : [],

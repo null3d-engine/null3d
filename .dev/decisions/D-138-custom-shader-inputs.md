@@ -130,7 +130,7 @@ Option A for each part. Defs come from a scan of the WGSL, and the camera's matr
 
 ## Consequences
 
-- The custom shading word is full. `CUSTOM_OBJECT_IDS` takes bit 31, its last free bit. The template takes the low 16 bits and the vertex attributes 8. The base color, textures, transmission, row values, caster and object ids take the rest. The next flag of a custom shading needs a second word, which `createMaterial` passes beside the first, or a packing plan. One plan is to pack the vertex attributes, which use 6 of their 8 bits, and the texture count into fewer bits.
+- The custom shading word is full. `CUSTOM_OBJECT_IDS` takes bit 31, its last free bit. The template takes the low 16 bits and the vertex attributes 8. The base color, textures, transmission, row values, caster and object ids take the rest. The next flag of a custom shading needs a second word, which `createMaterial` passes beside the first, or a packing plan. One plan is to pack the vertex attributes, which use 6 of their 8 bits, and the texture count into fewer bits. `CUSTOM_SHAPES_DEPTH` takes the first of those two spare bits, bit 23.
 
 - Code: the shader compiler's scan of inputs; `lit.wgsl`, `null3d::builtins`, `null3d::mesh` and `null3d::vertex`; the frame's block; the render crate's `object_ranges` module and both builders' table; WebGPU's frame and depth layouts.
 - Docs: [Built-in shader inputs](../../docs/shaders/builtins.md), [Surface functions](../../docs/shaders/surface-functions.md), the three.js mapping of `ShaderMaterial`.

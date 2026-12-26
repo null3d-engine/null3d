@@ -254,8 +254,7 @@ export interface Switches {
 	prepassColor: PrepassColor | undefined;
 	/**
 	 * True when ?mirror-prepass=on draws the depth prepass in the mirrors of planar reflections too.
-	 * The engine leaves it out of them, and a timing run compares the two. Both draw the same image,
-	 * apart from opaque custom shaders that discard pixels or write their own depth.
+	 * The engine leaves it out of them, and a timing run compares the two. Both draw the same image.
 	 */
 	mirrorPrepass: boolean;
 	/**

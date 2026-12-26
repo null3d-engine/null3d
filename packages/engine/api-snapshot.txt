@@ -2805,6 +2805,7 @@ export type ShaderFeature = (typeof SHADER_FEATURES)[number];
 
 export interface ShaderOptions<Wgsl extends CompiledWgsl | string = CompiledWgsl | string> extends StandardBaseOptions {
 	castsStill?: boolean;
+	discards?: boolean;
 	sceneInputs?: readonly SceneInput[];
 	swayDistance?: number;
 	textures?: NoInfer<TextureValues<Wgsl>>;

@@ -3266,8 +3266,9 @@ pub fn mesh_format(mesh: u32) -> u32 {
 /// colors, for the engine's own tests. A shading from `shading::CUSTOM_FIRST` up is a custom
 /// material's: its template in the low 16 bits, the vertex attributes that its shader reads from
 /// `shading::CUSTOM_ATTRIBUTE_SHIFT`, `shading::CUSTOM_BASE_COLOR`, the number of textures
-/// that its WGSL declares from `shading::CUSTOM_TEXTURE_SHIFT`, and
-/// `shading::CUSTOM_TRANSMISSION` when its WGSL has the builds that let light through. Its features
+/// that its WGSL declares from `shading::CUSTOM_TEXTURE_SHIFT`,
+/// `shading::CUSTOM_TRANSMISSION` when its WGSL has the builds that let light through, and
+/// `shading::CUSTOM_SHAPES_DEPTH` when it discards pixels or writes its own depth. Its features
 /// (`constants::material_feature`) and its depth bias are fixed from now on. The bias takes
 /// three.js's `polygonOffsetUnits` as `bias_constant` and its `polygonOffsetFactor` as
 /// `bias_slope`, whose positive values push the surface away. A custom material whose vertex offset
@@ -3299,13 +3300,15 @@ pub fn create_material(
         shading::PARTICLE => Shading::Particle,
         custom if custom >= shading::CUSTOM_FIRST => Shading::Custom(CustomShading {
             template: custom & 0xffff,
-            attributes: (custom >> shading::CUSTOM_ATTRIBUTE_SHIFT) & 0xff,
+            attributes: (custom >> shading::CUSTOM_ATTRIBUTE_SHIFT)
+                & shading::CUSTOM_ATTRIBUTE_MASK,
             base_color: custom & shading::CUSTOM_BASE_COLOR != 0,
             textures: (custom >> shading::CUSTOM_TEXTURE_SHIFT) & 7,
             transmission: custom & shading::CUSTOM_TRANSMISSION != 0,
             row_values: custom & shading::CUSTOM_ROW_VALUES != 0,
             caster: custom & shading::CUSTOM_CASTER != 0,
             object_ids: custom & shading::CUSTOM_OBJECT_IDS != 0,
+            shapes_depth: custom & shading::CUSTOM_SHAPES_DEPTH != 0,
         }),
         _ => Shading::Lit,
     };

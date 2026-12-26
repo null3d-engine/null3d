@@ -96,6 +96,7 @@ fn masked_custom() -> Shading {
         row_values: false,
         caster: true,
         object_ids: false,
+        shapes_depth: false,
     })
 }
 
@@ -314,6 +315,68 @@ fn without_the_prepass_no_pipeline_draws_depth_alone_or_tests_for_equal_depth() 
         .filter(|(op, _)| *op == Op::ExecuteBundles)
         .count();
     assert_eq!(executed, 1);
+}
+
+/// The permutation bits and the state of each pipeline that a first frame makes for an opaque custom
+/// material, whose fragment stage shapes its own depth or not.
+fn custom_builds<B: FrameBuilder>(renderer: B, shapes_depth: bool) -> Vec<(u32, u32)> {
+    let mut world = World::build(renderer);
+    let Shading::Custom(custom) = CustomShading::standard(template::CUSTOM_FIRST) else {
+        unreachable!("the shading of a custom material");
+    };
+    let shading = Shading::Custom(CustomShading {
+        shapes_depth,
+        ..custom
+    });
+    world.add_object_with(&grid(1, 1), shading, 0);
+    world
+        .step(&mut MockBackend::default(), true)
+        .iter()
+        .filter(|(op, o)| *op == Op::CreateRenderPipeline && o[1] == template::CUSTOM_FIRST)
+        .map(|(_, o)| (o[2], o[6]))
+        .collect()
+}
+
+/// A shader that discards pixels or writes its own depth has another depth than its triangles, so
+/// nothing draws its depth with its vertex stage alone: neither the prepass nor the occluders' pass
+/// of occlusion culling.
+#[test]
+fn a_custom_shader_that_shapes_its_depth_stays_out_of_the_prepass_and_hides_nothing() {
+    let gpu = |depth_prepass, gpu_occlusion, shapes_depth| {
+        let config = RendererConfig {
+            depth_prepass,
+            gpu_occlusion,
+            ..RendererConfig::default()
+        };
+        custom_builds(GpuDrivenRenderer::new(config), shapes_depth)
+    };
+    let cpu = |shapes_depth| {
+        let config = CpuCulledConfig {
+            depth_prepass: true,
+            ..CpuCulledConfig::default()
+        };
+        custom_builds(CpuCulledRenderer::new(config), shapes_depth)
+    };
+    let builds = [
+        (gpu(true, false, false), gpu(true, false, true)),
+        (gpu(false, true, false), gpu(false, true, true)),
+        (cpu(false), cpu(true)),
+    ];
+    for (plain, shaped) in builds {
+        assert!(
+            plain
+                .iter()
+                .any(|(bits, _)| bits & permutation::PREPASS != 0),
+            "{plain:?}"
+        );
+        assert_eq!(shaped.len(), 1, "one build, which shades: {shaped:?}");
+        let (bits, state) = shaped[0];
+        assert_eq!(bits & permutation::PREPASS, 0);
+        assert_eq!(
+            state & (state_flags::DEPTH_EQUAL | state_flags::NO_DEPTH_WRITE),
+            0
+        );
+    }
 }
 
 /// The first frame and a steady frame of the WebGL2 builder, with the prepass or without it.

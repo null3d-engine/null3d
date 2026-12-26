@@ -33,6 +33,7 @@ fn surface(textures: u32) -> Shading {
         row_values: false,
         caster: false,
         object_ids: false,
+        shapes_depth: false,
     })
 }
 
@@ -113,6 +114,7 @@ fn add_vertex_draw<B: FrameBuilder>(
                 row_values: false,
                 caster: false,
                 object_ids: false,
+                shapes_depth: false,
             }),
             feature::BLEND,
             [0.6, 0.8, 1.0, 0.5],

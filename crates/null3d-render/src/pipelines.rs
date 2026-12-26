@@ -21,8 +21,7 @@
 //!
 //! A mirror view draws no prepass. Its opaque pass draws the same builds, with pipelines that write
 //! depth and keep the later of two surfaces at one depth, so its picture is the one that a prepass
-//! gives ([`PipelineCache::alone`]). An opaque custom shader that discards pixels or writes its own
-//! depth differs: the prepass draws another depth than its pixels have, and the mirror does not.
+//! gives ([`PipelineCache::alone`]).
 //!
 //! The test for equal depth needs both passes to give each pixel the same depth, to the last bit.
 //! Each GPU path draws the prepass in the way that does so on it ([`Prepass`]).
@@ -287,7 +286,8 @@ impl DrawKey {
     /// alpha or by a fading level of detail's dither, lets light through, skips the depth test or
     /// depth writes, or has a line material, whose fragment shader cuts out round ends and dashes. A pair whose template places its own vertices
     /// ([`DrawKey::places_own_vertices`]) takes only the key's faces and state, and draws with its
-    /// own vertex shader.
+    /// own vertex shader. A custom shader that discards pixels or writes its own depth stays out
+    /// too, which the key does not say: the builders ask [`crate::materials::Shading::shapes_depth`].
     pub const fn prepass(self) -> Option<DrawKey> {
         let unfit = state_flags::BLEND
             | state_flags::LINE_LIST
