@@ -534,10 +534,13 @@ of a rock the bent view passes the rock and lands on the bed, so a pale band ran
 light now takes the depth of the place that shows, for one more read over such a thing. The band covered
 1,422 pixels of the test's picture on WebGPU, and 198 stay as a thin rim.
 
-The search ends early in some pixels and not in their neighbors. A change from pixel to pixel that is
-taken after it has no sure value there. On WebGL2 thin black lines ran along the ripples under the camera.
-They are gone since the foam's changes are taken before the search. This is the likely cause, not a proven
-one, as other edits to the shader hid the lines too. `tests/image/water-ripples.spec.ts` counts black pixels.
+The search ends early in some pixels and not in their neighbors. It needs the change of the water's own
+depth value on screen, which the shader took between neighboring pixels before the search. On WebGPU a full
+row under a pier or a rope then lost the light of the bed. Another read of that change after the search
+cured the row, with the same sum. So the graphics compiler most likely moves the change into the search.
+
+The change now comes from the camera alone, as each water has one level. It takes no read and no neighbor.
+`tests/image/water-beside.spec.ts` draws white things with straight edges, which cannot darken the water.
 
 ### The sea behind and under a boat
 
@@ -587,7 +590,7 @@ its depth, as over shallow water.
 | 1 m to 2 m | 9 |
 | Shallower than 1 m | 8 |
 | Even ground close under the surface, as on a beach | 8 |
-| The outline of a thing | 9 to 19 |
+| The outline of a thing | 9 to 26 |
 
 - In a harbor 18% of the sea's pixels lay over less than 2 m, and on a beach 78% to 100%.
 - `tests/image/ocean-hull.spec.ts` draws a box, a round hull, a rope and a sand bar, the

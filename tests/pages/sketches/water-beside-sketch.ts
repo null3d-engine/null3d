@@ -1,7 +1,8 @@
 // A round rock that stands out of calm water, in front of a bed whose green rises evenly with the
 // distance. The water bends the view of that bed. It is a river that runs toward the camera.
 // `?water=ocean` makes it the open sea, and `?water=lake` a lake whose shape describes the bed.
-// `?rock=off` leaves the rock out. `?pale` draws a black rock over an even and pale bed, in water that
+// `?rock=off` leaves the rock out. `?straight` takes a board and three ropes instead, all white, and
+// `?flat` a camera without perspective. `?pale` draws a black rock over an even and pale bed, in water that
 // takes most of the bed's light.
 import { defineSketch } from '@null3d/engine';
 import { createOcean, createWater } from '@null3d/water';
@@ -17,13 +18,10 @@ const [NEAR, FAR] = [-2, -6];
 export default defineSketch((ctx) => {
 	const { scene, geometry, materials } = ctx;
 	scene.setBackground('#000000');
-	const camera = scene.createPerspectiveCamera({
-		fov: 40,
-		near: 0.1,
-		far: 200,
-		position: [0, 4, 9],
-		target: [0, 0, -1],
-	});
+	const view = { near: 0.1, far: 200, position: [0, 4, 9], target: [0, 0, -1] } as const;
+	const camera = params.has('flat')
+		? scene.createOrthographicCamera({ ...view, height: 7 })
+		: scene.createPerspectiveCamera({ ...view, fov: 40 });
 	scene.setActiveCamera(camera);
 	const [positions, colors, indices]: number[][] = [[], [], []];
 	for (const [k, [z, green]] of [
@@ -45,7 +43,20 @@ export default defineSketch((ctx) => {
 		}),
 		material: materials.unlit(pale ? { color: '#ffffff' } : { vertexColors: true }),
 	});
-	if (params.get('rock') !== 'off')
+	if (params.has('straight'))
+		for (const [width, height, depth, y, z, turn] of [
+			[6, 0.1, 0.5, 0.3, 1, 0],
+			[9, 0.03, 0.03, 0.12, 2.5, 0.1],
+			[9, 0.06, 0.06, 0.12, -1, 0.1],
+			[9, 0.12, 0.12, 0.12, -3, 0.1],
+		] as const)
+			scene.createMesh({
+				mesh: geometry.box({ width, height, depth }),
+				material: materials.unlit({ color: '#ffffff' }),
+				position: [0, y, z],
+				rotation: [0, Math.sin(turn / 2), 0, Math.cos(turn / 2)],
+			});
+	else if (params.get('rock') !== 'off')
 		scene.createMesh({
 			mesh: geometry.sphere({ radius: 1, widthSegments: 64, heightSegments: 32 }),
 			material: materials.unlit({ color: pale ? '#000000' : '#ff0000' }),

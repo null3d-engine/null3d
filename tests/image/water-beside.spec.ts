@@ -28,8 +28,13 @@ const PALE = 10;
  */
 const PALE_MOST = {
 	river: { webgpu: 60, webgl2: 300, compat: 60 },
-	lake: { webgpu: 700, webgl2: 700, compat: 700 },
+	lake: { webgpu: 400, webgl2: 400, compat: 400 },
 } as const;
+
+/** The share of open water's green under which a pixel has lost the light of the bed. */
+const LOST = 0.5;
+/** How much brighter than open water a pixel is that shows a white thing. */
+const WHITE = 60;
 
 async function draw(page: Page, tier: Tier, query: string): Promise<Uint8Array> {
 	const url = new URL(manifestRun('water-fall', tier, 'pipelined').path, 'http://localhost');
@@ -99,3 +104,25 @@ for (const [water, tier] of (['river', 'lake'] as const).flatMap((water) =>
 		expect(dark).toBeGreaterThan(10_000);
 		expect(pale).toBeLessThan(PALE_MOST[water][tier]);
 	});
+
+// The board and the ropes are white, so nothing in the scene can darken the water. A dark row under a
+// straight edge is a pixel whose view reads the water's own distance wrong, and so takes the bed for
+// far deeper than it is.
+for (const camera of ['a camera', 'a camera without perspective'] as const)
+	for (const tier of ['webgpu', 'webgl2', 'compat'] as const)
+		test(`no dark row runs under a straight edge, for ${camera} on ${tier}`, async ({ page }) => {
+			test.setTimeout(240_000);
+			const query = `?water=river&pale${camera === 'a camera' ? '' : '&flat'}`;
+			const things = await draw(page, tier, `${query}&straight`);
+			const open = await draw(page, tier, `${query}&rock=off`);
+			let [lost, white] = [0, 0];
+			for (let at = 1; at < things.length; at += 4) {
+				const green = things[at] as number;
+				const water = open[at] as number;
+				if (green < water * LOST) lost++;
+				if (green > water + WHITE) white++;
+			}
+			console.log(`${tier}, ${camera}: ${lost} dark pixels, ${white} on the board and the ropes`);
+			expect(white).toBeGreaterThan(10_000);
+			expect(lost).toBe(0);
+		});
