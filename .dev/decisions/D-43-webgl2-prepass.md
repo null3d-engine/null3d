@@ -93,10 +93,11 @@ Each kind of pair draws its prepass depth in one of two ways:
 
 | Pair | WebGPU | WebGL2 |
 | --- | --- | --- |
-| The engine's own mesh materials | The depth template | Its own vertex shader |
+| The engine's own mesh materials, opaque | The depth template | Its own vertex shader |
 | A custom material with no vertex offset, opaque | The depth template | Its own vertex shader |
 | A custom material with a vertex offset, or a full shader | Its own vertex shader | Its own vertex shader |
-| A masked custom material whose WGSL names the mask | Its own mask build | None: it stays out |
+| A masked custom material whose WGSL names the mask | Its own mask build | The mask entry of its shading build, or none where it reads the scene's depth |
+| A masked or fading pair of the standard and basic materials | The mask entry of its shading build | The mask entry of its shading build |
 | A sprite or a displaced material | Its own vertex shader | Its own vertex shader |
 
 Where a pair draws with its own vertex shader, WebGPU builds the pipeline from the template's build without the `PREPASS` bit, with a fragment shader that writes nothing (`ownPrepass` in `gpu/webgpu/pipelines.ts`). Its prepass bundle binds the frame group and the material's maps' group for these pairs, as the shading does. WebGL2's prepass binds the material's textures too, since a vertex offset can read them: the `custom-textures` test lifts a plane by a texture's heights. Without that binding, `custom-textures` differs in 1.85% of its pixels on a Mac's GPU. With `NULL3D_SWITCHES=prepass=on`, every custom material and sprite image test matched its references on every tier, on a Mac's GPU: 36 tests. That run came before custom materials shared the depth template on WebGPU, so it does not cover the shared template. The custom textures test is among the prepass copies of the image tests, so every image run checks this case.

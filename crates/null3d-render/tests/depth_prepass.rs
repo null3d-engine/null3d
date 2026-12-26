@@ -213,6 +213,9 @@ fn a_masked_custom_material_draws_its_own_depth_build_in_the_prepass_bundle() {
     let mut mock = MockBackend::default();
     let first = world.step(&mut mock, true);
     let steady = world.step(&mut mock, false);
+    // The masked standard material draws its depth with its own build too, so both bind the
+    // frame's group.
+    check_depth_groups(&first);
     // The custom material's pipelines: the one that shades, and the one that draws its depth.
     let custom: Vec<(u32, Vec<u32>)> = first
         .iter()
