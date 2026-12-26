@@ -3330,6 +3330,10 @@ fn fs(in: VertexOut, @builtin(front_facing) front: bool) -> @location(0) vec4f {
     object_scale = in.scale;
 #else ifdef TRANSLUCENCY
     translucency_row = material_translucency(in.material);
+#ifdef ROW_VALUES
+    // Light that passes through an instance takes the instance's own color, as its front does.
+    translucency_row = vec4f(translucency_row.rgb * in.row_color.rgb, translucency_row.w);
+#endif
     volume_row = material_transmission(in.material);
     object_scale = in.scale;
 #endif

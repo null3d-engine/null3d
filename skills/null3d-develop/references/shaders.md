@@ -75,7 +75,7 @@ struct Surface {
   transmissionColor: vec3f,  // linear color of the light that passes by transmission, so baseColor colors only the scattered light; starts as the material's color, and only WGSL that names it pays
   thickness: f32,          // depth of the volume under the point, in the mesh's own units
   diffuseTransmission: f32,      // share of the diffuse light that passes to the other side; WGSL that names it builds the shaders that light the back
-  diffuseTransmissionColor: vec3f,  // linear tint of that light; the base color does not tint it
+  diffuseTransmissionColor: vec3f,  // linear tint of that light; the base color does not tint it. Holds the row's color already
   clearcoat: f32,          // clear coat, 0 to 1; WGSL that names a layer field builds the layered shaders
   clearcoatRoughness: f32, // the coat's roughness
   clearcoatNormal: vec3f,  // the coat's normal, world space; starts as the mesh's normal

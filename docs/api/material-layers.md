@@ -96,7 +96,7 @@ Diffuse transmission.
 | Value | What it does |
 | --- | --- |
 | `diffuseTransmission` | The share of the surface's diffuse light that passes through to the other side. The front keeps the rest, and the specular reflection stays. 0 lets nothing through, and 1 lets all the diffuse light through, as a sheet of paper does |
-| `diffuseTransmissionColor` | Tints the light that passes through. The base color does not tint it, so give a leaf its green here |
+| `diffuseTransmissionColor` | Tints the light that passes through. The base color does not tint it, so give a leaf its green here. In an instance batch, each [row's color](../concepts/instances.md#per-row-colors) tints it too |
 | `thickness`, `attenuationColor`, `attenuationDistance` | A volume under the surface, which takes the volume's color over its thickness, as for transmission |
 
 ```ts
