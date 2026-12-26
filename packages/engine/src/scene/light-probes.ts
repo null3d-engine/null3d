@@ -535,8 +535,8 @@ export class LightProbeGridData {
 	 */
 	closed = false;
 
-	/** The `rgba16float` 3D texture that `scene.setLightProbeGrid` takes. */
-	toTexture(textures: Textures): Texture {
+	/** @internal The numbers of the grid's texture. */
+	texels(): Uint16Array {
 		const [width, height, depth] = gridTexels(this.counts);
 		const texels = new Uint16Array(width * height * depth * 4);
 		packProbes(
@@ -548,14 +548,25 @@ export class LightProbeGridData {
 			toHalfFloat,
 			this.liveBounce,
 		);
+		return texels;
+	}
+
+	/**
+	 * The `rgba16float` 3D texture that `scene.setLightProbeGrid` takes. The texture keeps the grid
+	 * in memory, and fills itself from it again after the browser takes the GPU away.
+	 */
+	toTexture(textures: Textures): Texture {
+		const call = 'LightProbeGridData.toTexture';
+		const [width, height, depth] = gridTexels(this.counts);
 		const texture = textures.fromVolumeData(
 			width,
 			height,
 			depth,
 			'rgba16float',
-			texels,
-			'LightProbeGridData.toTexture',
+			this.texels(),
+			call,
 		);
+		textures.remakesWith(texture, () => textures.setData(texture, this.texels(), call));
 		texture.liveBounce = this.liveBounce;
 		const each = skyFloats(this.liveBounce);
 		texture.seesSky =

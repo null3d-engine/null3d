@@ -487,21 +487,25 @@ export class Terrain {
 	): Texture {
 		const { field } = this;
 		const texels = field.resolution;
-		const data = new Uint8Array(texels * texels * 4);
-		field.writeNormalMap(texels, data);
-		if (wet) {
-			const span = field.size / texels;
-			const place = (texel: number) => (texel + 0.5) * span - field.size / 2;
-			for (let row = 0; row < texels; row++)
-				for (let column = 0; column < texels; column++) {
-					const share = Math.min(Math.max(wet(place(column), place(row)), 0), 1);
-					data[(row * texels + column) * 4 + 2] = Math.round(share * 255);
-				}
-		}
+		const draw = () => {
+			const data = new Uint8Array(texels * texels * 4);
+			field.writeNormalMap(texels, data);
+			if (wet) {
+				const span = field.size / texels;
+				const place = (texel: number) => (texel + 0.5) * span - field.size / 2;
+				for (let row = 0; row < texels; row++)
+					for (let column = 0; column < texels; column++) {
+						const share = Math.min(Math.max(wet(place(column), place(row)), 0), 1);
+						data[(row * texels + column) * 4 + 2] = Math.round(share * 255);
+					}
+			}
+			return data;
+		};
 		return textures.fromData({
 			width: texels,
 			height: texels,
-			data,
+			data: draw(),
+			remake: draw,
 			colorSpace: 'linear',
 			wrap: 'clamp',
 			mipmaps: true,

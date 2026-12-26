@@ -223,6 +223,11 @@ const CASES: Record<string, Case> = {
 	},
 	sky: ({ scene }) => scene.setBackground({ sky: { sunPosition: [0, 0.2, -1] } }),
 	physical_sky: ({ scene }) => scene.setBackground({ atmosphere: { sunPosition: [0, 0.2, -1] } }),
+	// A night sky with a map of one star, which the physical sky draws with a shader of its own.
+	star_map: async ({ assets, scene }) => {
+		const starMap = await assets.starMapFromData([60, 30, 1, 6500]);
+		scene.setBackground({ atmosphere: { sunPosition: [0, -1, 0], starMap } });
+	},
 	skinning: skinnedCharacter,
 	morph: morphedCard,
 	texcoords: ({ scene, geometry, materials }) => {

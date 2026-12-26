@@ -258,8 +258,9 @@ export class CulledCounts {
 	private release(slot: Slot): void {
 		const readback = slot.readback;
 		if (!readback) return;
-		readback.destroy();
+		// WebKit gives a destroyed buffer no size, so its bytes come off first.
 		this.memory.addBuffers(-readback.size);
+		readback.destroy();
 		slot.readback = undefined;
 	}
 }

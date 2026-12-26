@@ -1,15 +1,17 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import {
-	bandFields,
+	bandWaves,
+	GRAVITY,
 	GRID,
-	heightAt,
+	MOTION_STEP,
 	type OceanBand,
 	PASSES,
+	SeaHeights,
 	STAGES,
 	signedIndex,
 	spectrum,
-	waveField,
+	waveMotion,
 } from './spectrum';
 
 /** The block between two markers of a file, trimmed. */
@@ -25,7 +27,98 @@ function marked(file: URL, name: string): string {
 /** A band for the tests: calm enough that its own numbers stay easy to read. */
 const BAND: OceanBand = { tile: 64, height: 2, wind: 8, direction: 0.4, seed: 7 };
 
+/** The heights of a band's sea at one time, as the transform gives them. */
+function waveField(data: Float32Array, t: number, band: OceanBand, n: number): Float32Array {
+	const motion = new Float32Array(n * n * 2);
+	waveMotion(bandWaves(data, band.tile, n), [t, 1], motion);
+	return motion.filter((_, at) => at % 2 === 0);
+}
+
+/** One axis of the inverse transform as a textbook writes it, for the check of the fast one. */
+function plainTransform(real: number[], imaginary: number[], at: (i: number) => number, n: number) {
+	const bits = Math.log2(n);
+	const line = Array.from({ length: n }, (_, i) => {
+		let turned = 0;
+		for (let b = 0; b < bits; b++) turned |= ((i >> b) & 1) << (bits - 1 - b);
+		return [real[at(turned)] as number, imaginary[at(turned)] as number] as [number, number];
+	});
+	for (let length = 2; length <= n; length *= 2)
+		for (let start = 0; start < n; start += length)
+			for (let j = 0; j < length / 2; j++) {
+				const [cos, sin] = [
+					Math.cos((2 * Math.PI * j) / length),
+					Math.sin((2 * Math.PI * j) / length),
+				];
+				const [ur, ui] = line[start + j] as [number, number];
+				const [qr, qi] = line[start + j + length / 2] as [number, number];
+				const [vr, vi] = [qr * cos - qi * sin, qr * sin + qi * cos];
+				line[start + j] = [ur + vr, ui + vi];
+				line[start + j + length / 2] = [ur - vr, ui - vi];
+			}
+	line.forEach(([r, i], k) => {
+		real[at(k)] = r;
+		imaginary[at(k)] = i;
+	});
+}
+
+/** The heights of a band's sea by the textbook transform, with every wave worked out by itself. */
+function plainField(data: Float32Array, t: number, band: OceanBand, n: number): Float64Array {
+	const real: number[] = [];
+	const imaginary: number[] = [];
+	for (let j = 0; j < n; j++)
+		for (let i = 0; i < n; i++) {
+			const at = (j * n + i) * 4;
+			const mirror = (((n - j) % n) * n + ((n - i) % n)) * 4;
+			const k = (2 * Math.PI * Math.hypot(signedIndex(i, n), signedIndex(j, n))) / band.tile;
+			const cos = Math.cos(Math.sqrt(GRAVITY * k) * t);
+			const sin = Math.sin(Math.sqrt(GRAVITY * k) * t);
+			const [ar, ai] = [data[at] as number, data[at + 1] as number];
+			const [br, bi] = [data[mirror] as number, data[mirror + 1] as number];
+			real.push(ar * cos - ai * sin + br * cos - bi * sin);
+			imaginary.push(ar * sin + ai * cos - br * sin - bi * cos);
+		}
+	for (let j = 0; j < n; j++) plainTransform(real, imaginary, (i) => j * n + i, n);
+	for (let i = 0; i < n; i++) plainTransform(real, imaginary, (j) => j * n + i, n);
+	return Float64Array.from(real);
+}
+
+/** The largest difference between two lists. */
+const farthest = (a: ArrayLike<number>, b: ArrayLike<number>): number => {
+	let worst = 0;
+	for (let k = 0; k < a.length; k++)
+		worst = Math.max(worst, Math.abs((a[k] as number) - (b[k] as number)));
+	return worst;
+};
+
 describe('the transform', () => {
+	test('it gives the heights of the textbook form, also hours into a sketch', () => {
+		const data = spectrum(BAND);
+		// The tables only save time: what is left is the rounding of the output's 32-bit floats.
+		for (const t of [0, 12.3, 7200.7])
+			expect(
+				farthest(waveField(data, t, BAND, GRID), plainField(data, t, BAND, GRID)),
+			).toBeLessThan(1e-6);
+	});
+
+	test('it gives what the height gains in the span at its present rate', () => {
+		const n = 32;
+		const data = spectrum(BAND, n);
+		const span = 0.25;
+		const motion = new Float32Array(n * n * 2);
+		waveMotion(bandWaves(data, BAND.tile, n), [3.7, span], motion);
+		const step = 1e-3;
+		const [before, after] = [3.7 - step, 3.7 + step].map((t) => plainField(data, t, BAND, n));
+		const gain = (before as Float64Array).map(
+			(height, k) => (((after as Float64Array)[k] as number) - height) * (span / (2 * step)),
+		);
+		expect(
+			farthest(
+				motion.filter((_, at) => at % 2 === 1),
+				gain,
+			),
+		).toBeLessThan(1e-4);
+	});
+
 	test('the staged inverse matches a direct sum', () => {
 		// The GPU runs the same chain of radix-2 stages that this module does, so the chain is what
 		// the test checks: a small grid, a spectrum of random numbers, and the sum the text defines.
@@ -108,33 +201,113 @@ describe('the spectrum', () => {
 	});
 });
 
-describe('the fields kept between reads', () => {
-	test('reads at one time share a transform, and a new time transforms again', () => {
-		const spectra = [spectrum(BAND, 8)];
-		let transforms = 0;
-		const counting: typeof waveField = (data, t, band, n = 8, out = new Float32Array(n * n)) => {
-			transforms++;
-			return waveField(data, t, band, n, out);
-		};
-		const fieldOf = bandFields(spectra, [{ tile: BAND.tile }], 8, counting);
-		const first = fieldOf(0, 3);
-		expect(fieldOf(0, 3)).toBe(first);
-		expect(transforms).toBe(1);
-		fieldOf(0, 4);
-		expect(transforms).toBe(2);
-	});
-});
+describe('the heights that a page reads', () => {
+	// A storm, whose waves stand meters high.
+	const BANDS: readonly OceanBand[] = [
+		{ tile: 512, height: 9, wind: 28, direction: 0.6, seed: 1 },
+		{ tile: 128, height: 4, wind: 20, direction: 0.75, seed: 2 },
+		{ tile: 32, height: 1.2, wind: 14, direction: 0.9, seed: 3 },
+	];
+	const spectra = BANDS.map((band) => spectrum(band));
+	const read = (sea: SeaHeights, x: number, z: number, t: number, only = -1): number => {
+		sea.read([x, z, t], only);
+		return sea.height[0] as number;
+	};
 
-describe('the height at a place', () => {
-	test('it reads the field with the tile wrapping around', () => {
-		const n = 8;
-		const data = new Float32Array(n * n * 4);
-		data[0] = 1;
-		const field = waveField(data, 0, BAND, n);
-		const at = (x: number, z: number) => heightAt(field, x, z, BAND.tile, 1, n);
-		// One tile past a place is the same place.
-		expect(at(3, 1)).toBeCloseTo(at(3 + BAND.tile, 1), 5);
-		expect(at(0, 0)).toBeCloseTo(field[0] as number, 5);
+	test('they follow the transform between its steps', () => {
+		const sea = new SeaHeights(BANDS, spectra);
+		let worst = 0;
+		for (const t of [0.031, 5.118, 5.21, 900.4]) {
+			const fields = BANDS.map((band, b) => plainField(spectra[b] as Float32Array, t, band, GRID));
+			for (let point = 0; point < 200; point++) {
+				// A place on a point of each band's own grid needs no blend across the grid.
+				const k = (point * 7919) % (GRID * GRID);
+				for (let b = 0; b < BANDS.length; b++) {
+					const { tile, height } = BANDS[b] as OceanBand;
+					const [x, z] = [((k % GRID) / GRID) * tile, (Math.floor(k / GRID) / GRID) * tile];
+					const want = ((fields[b] as Float64Array)[k] as number) * (height / 4);
+					worst = Math.max(worst, Math.abs(read(sea, x, z, t, b) - want));
+				}
+			}
+		}
+		expect(worst).toBeLessThan(0.001);
+	});
+
+	test('they move with no jump where one step takes over from another', () => {
+		const sea = new SeaHeights(BANDS, spectra);
+		for (let step = 1; step < 12; step++) {
+			const [x, z, at] = [step * 13.7, step * -4.1, step * MOTION_STEP];
+			const heights = [-2e-6, -1e-6, 1e-6, 2e-6].map((d) => read(sea, x, z, at + d));
+			const [a, b, c, d] = heights as [number, number, number, number];
+			expect(Math.abs(c - b)).toBeLessThan(5e-5);
+			// The speed on both sides, in meters a second.
+			expect(Math.abs((d - c - (b - a)) / 1e-6)).toBeLessThan(0.01);
+		}
+	});
+
+	test('they depend on the time alone, not on the frames before', () => {
+		const running = new SeaHeights(BANDS, spectra);
+		for (let frame = 0; frame < 90; frame++) {
+			running.prepare([frame / 60]);
+			read(running, 3, 4, frame / 60);
+		}
+		const jumped = new SeaHeights(BANDS, spectra);
+		expect(read(running, 3, 4, 1.51)).toBe(read(jumped, 3, 4, 1.51));
+		// The time may also go back.
+		expect(read(running, 3, 4, 0.2)).toBe(read(new SeaHeights(BANDS, spectra), 3, 4, 0.2));
+	});
+
+	test('a tile repeats, on both sides of zero', () => {
+		const sea = new SeaHeights(BANDS, spectra);
+		const { tile } = BANDS[1] as OceanBand;
+		const here = read(sea, 3.3, 1.7, 2, 1);
+		expect(read(sea, 3.3 + tile, 1.7 - tile, 2, 1)).toBeCloseTo(here, 9);
+		expect(read(sea, 3.3 - 2 * tile, 1.7, 2, 1)).toBeCloseTo(here, 9);
+	});
+
+	test('a time that is not finite spoils no later read', () => {
+		const sea = new SeaHeights(BANDS, spectra);
+		const heights = () => [0, 0.05, 0.31].map((t) => read(sea, 3.3, 1.7, t));
+		const before = heights();
+		for (const time of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {
+			expect(read(sea, 3.3, 1.7, time)).toBeNaN();
+			sea.prepare([time]);
+			expect(heights()).toEqual(before);
+		}
+		// The first read of a sea may be the bad one.
+		const fresh = new SeaHeights(BANDS, spectra);
+		read(fresh, 3.3, 1.7, Number.NaN);
+		expect(read(fresh, 3.3, 1.7, 0.05)).toBe(before[1] as number);
+	});
+
+	test('no frame pays for more than one transform once a page reads', () => {
+		const sea = new SeaHeights(BANDS, spectra);
+		let transforms = 0;
+		// Each transform takes its time from the sea's own list, so a list that counts shows them.
+		const at = (sea as unknown as { at: Float64Array }).at;
+		const counting = new Proxy(at, {
+			set(list, key, value) {
+				if (key === '0') transforms++;
+				list[Number(key)] = value;
+				return true;
+			},
+			get: (list, key) => list[Number(key)],
+		});
+		(sea as unknown as { at: Float64Array }).at = counting;
+		const frames: number[] = [];
+		for (let frame = 0; frame < 300; frame++) {
+			const before = transforms;
+			sea.prepare([frame / 60]);
+			read(sea, 1, 2, frame / 60);
+			frames.push(transforms - before);
+		}
+		// The first read has nothing to go on. Three bands then take a transform each step.
+		expect(frames[0]).toBe(6);
+		expect(Math.max(...frames.slice(1))).toBe(1);
+		expect(transforms).toBe(6 + (3 * 5) / MOTION_STEP);
+		// A page that stops to read stops to pay.
+		for (let frame = 400; frame < 700; frame++) sea.prepare([frame / 60]);
+		expect(transforms).toBe(6 + (3 * 5) / MOTION_STEP);
 	});
 });
 

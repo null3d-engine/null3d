@@ -815,7 +815,10 @@ impl Layout {
             Drawn::Casters => shadows.pipelines(pipelines, key),
             // The camera's passes never draw a surface that only casts shadows.
             Drawn::Scene if settings.only_casts(material) => (0, 0),
-            _ => pipelines.opaque(key, targets, prepass),
+            _ => {
+                let follows = !settings.materials().shapes_depth(material);
+                pipelines.opaque(key, targets, prepass.if_on(follows))
+            }
         };
         let pipelines_of = move |pipelines: &mut PipelineCache, key: DrawKey, material: u32| {
             pipelines_in(pipelines, key, material, targets, prepass)

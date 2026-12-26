@@ -45,8 +45,10 @@ fn surface(input: SurfaceInput) -> Surface {
 // Light from 0.3 to 1 of the patch's brightest, which runs smoothly from the value of one pixel-wide
 // cell to the next.
 const cloudLight = /* wgsl */ `
+#import null3d::noise::{random2}
+
 fn cell(at: vec2f) -> f32 {
-    return 0.3 + 0.7 * fract(sin(dot(at, vec2f(12.9898, 78.233))) * 437.5453);
+    return 0.3 + 0.7 * random2(at);
 }
 fn surface(input: SurfaceInput) -> Surface {
     var s = defaultSurface(input);

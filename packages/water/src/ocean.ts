@@ -20,14 +20,7 @@ import { cadenceRow, REFLECT_EVERY_MAX, REFLECT_MS, reflectionCadence } from './
 import fftFallbackShader from './fft.fallback.wgsl';
 import fftShader from './fft.wgsl';
 import oceanShader from './ocean.wgsl';
-import {
-	bandFields,
-	GRID,
-	type OceanBand,
-	PASSES,
-	heightAt as sampleHeight,
-	spectrum,
-} from './spectrum';
+import { GRID, type OceanBand, PASSES, SeaHeights, spectrum } from './spectrum';
 import { NAMESPACE, WATER_ORDER } from './water';
 
 /** The meters of the gap to the bed over which the water fades to nothing at a shore. */
@@ -146,14 +139,14 @@ export interface Ocean {
 	readonly reflectionEvery: number;
 	/**
 	 * Moves the sea's mesh about the camera, and draws the reflection in every frame while that
-	 * camera moves or turns. Call once in each frame, after the camera moves and before the engine
-	 * draws.
+	 * camera moves or turns. While a page reads `heightAt`, it also works out one band's next
+	 * heights ahead. Call once in each frame, after the camera moves and before the engine draws.
 	 */
 	update(): void;
 	/**
-	 * The height of the sea at a world place, in meters, as the bands sum at the sketch time. It runs
-	 * the bands' transforms on this thread, and transforms again only when the sketch time moves, so
-	 * several reads in a frame share one transform.
+	 * The height of the sea at a world place, in meters, as the bands sum at the sketch time. This thread
+	 * transforms each band a few times a second and blends between, so a read in every frame costs
+	 * little. It lies within one to two millimeters of the bands' exact sum.
 	 */
 	heightAt(x: number, z: number): number;
 	/**
@@ -262,11 +255,8 @@ export function createOcean(ctx: SketchContext, options: OceanOptions): Ocean {
 	// Each band's spectrum, uploaded once as a layer of one texture. The spectrum holds the waves'
 	// amplitudes and phases, and the transform only turns them through time.
 	const spectra = new Float32Array(GRID * GRID * 4 * layerCount);
-	const cpuSpectra: Float32Array[] = [];
 	for (let band = 0; band < layerCount; band++) {
-		const data = spectrum(bands[band] as OceanBand, GRID);
-		spectra.set(data, band * GRID * GRID * 4);
-		cpuSpectra.push(data);
+		spectra.set(spectrum(bands[band] as OceanBand, GRID), band * GRID * GRID * 4);
 	}
 	const waves = textures.fromData({
 		width: GRID,
@@ -274,6 +264,7 @@ export function createOcean(ctx: SketchContext, options: OceanOptions): Ocean {
 		depth: layerCount,
 		format: 'rgba16float',
 		data: spectra,
+		remake: () => spectra,
 		colorSpace: 'linear',
 		filter: 'nearest',
 	});
@@ -409,18 +400,20 @@ export function createOcean(ctx: SketchContext, options: OceanOptions): Ocean {
 	);
 
 	const eye: [number, number, number] = [0, 0, 0];
-	const fieldOf = bandFields(cpuSpectra, bands);
-	const heightOf = (band: number, x: number, z: number, t: number): number => {
-		const one = bands[band] as OceanBand;
-		const insideX = ((x % one.tile) + one.tile) % one.tile;
-		const insideZ = ((z % one.tile) + one.tile) % one.tile;
-		// A significant height is about four times the spread, as the transform's field has one.
-		return sampleHeight(fieldOf(band, t), insideX, insideZ, one.tile, one.height / 4, GRID);
-	};
-	const sum = (x: number, z: number, t: number): number => {
-		let height = level;
-		for (let band = 0; band < layerCount; band++) height += heightOf(band, x, z, t);
-		return height;
+	// The sea on this thread, which a page that never reads it does without.
+	let heights: SeaHeights | undefined;
+	const now = new Float64Array(1);
+	const place = new Float64Array(3);
+	/** The heights that the bands add at `place`, a list since a call makes an object of a fraction. */
+	const readPlace = (only: number): Float64Array => {
+		heights ??= new SeaHeights(
+			bands,
+			bands.map((_, band) =>
+				spectra.subarray(band * GRID * GRID * 4, (band + 1) * GRID * GRID * 4),
+			),
+		);
+		heights.read(place, only);
+		return heights.height;
 	};
 	return {
 		level,
@@ -429,6 +422,8 @@ export function createOcean(ctx: SketchContext, options: OceanOptions): Ocean {
 			return every;
 		},
 		update() {
+			now[0] = ctx.time.now;
+			heights?.prepare(now);
 			camera.getPosition(eye);
 			mesh.setPosition(eye[0], level, eye[2]);
 			// The lowest quality tier draws the reflection in every 16th frame at rest, and gives the
@@ -438,10 +433,16 @@ export function createOcean(ctx: SketchContext, options: OceanOptions): Ocean {
 			cadence.follow();
 		},
 		heightAt(x, z) {
-			return sum(x, z, ctx.time.now);
+			place[0] = x;
+			place[1] = z;
+			place[2] = ctx.time.now;
+			return level + (readPlace(-1)[0] as number);
 		},
 		bandHeightAt(band, x, z, at) {
-			return heightOf(band, x, z, at ?? ctx.time.now);
+			place[0] = x;
+			place[1] = z;
+			place[2] = at ?? ctx.time.now;
+			return readPlace(band)[0] as number;
 		},
 		bandsPass: bandPass,
 		setTransformEnabled(on) {

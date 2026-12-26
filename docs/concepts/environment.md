@@ -212,7 +212,7 @@ A probe that more than half of its rays leave through back faces stands inside g
 
 The bake counts no lamps, so the grid holds one colored bounce, the occlusion of the sky and which probes lie inside geometry. `step` bakes a few probes a frame, so a loading screen can show progress. `finish` bakes the rest at once.
 
-The sky itself never bakes. The shader weights each probe's sky visibility by how much the surface faces the sky above the horizon, multiplies that by the environment's live light, and adds it to the baked bounce. A time of day that moves the sky, or an environment that turns or changes its intensity, then lights the grid again with no new bake. Only the bounce keeps the environment that the bake read.
+The sky itself never bakes. Each probe stores how much of the sky it sees, but not where, so the shader guesses that the hidden part lies below. Beside a wall that guess is wrong, and [a bake with `liveBounce`](#bounce-light-from-the-sun-and-the-moon) does not need it. The shader weights each probe's sky visibility by how much the surface faces the sky above the horizon, multiplies that by the environment's live light, and adds it to the baked bounce. A time of day that moves the sky, or an environment that turns or changes its intensity, then lights the grid again with no new bake. Only the bounce keeps the environment that the bake read.
 
 ### Bounce light from the sun and the moon
 

@@ -3,8 +3,10 @@
 // so the pixel keeps the map's magenta. Without it the texture draws with the material's color
 // alone, so the pixel turns white. `?copies=on` and `?copies=off` set the option; without it the
 // engine's default for the device runs. `?from=file` and `?from=progressive` load the map from a
-// file, which the engine loads again after the loss. The pixel is read back through the engine each time.
-// `?file=` names that file. `?twice` takes the GPU away a second time, once the next device draws.
+// file, which the engine loads again after the loss, and `?from=light` a light map from its files.
+// `?from=data` and `?from=wrong` make the map from data, which a function gives again. The pixel is
+// read back through the engine each time. `?file=` names the map's file. `?twice` takes the GPU away
+// a second time, once the next device draws.
 // `?cache` takes the GPU away as the browser's back/forward cache does: the page sends the engine
 // the `pagehide` and `pageshow` events of a page that the cache keeps and then shows again.
 import { createEngine, type Engine, type EngineError } from '@null3d/engine';
@@ -75,6 +77,8 @@ run('map-loss', async () => {
 	engine.onFailure((error) => {
 		failure = error;
 	});
+	const sketchErrors: string[] = [];
+	engine.onSketchError((error) => sketchErrors.push(error.message));
 	const before = await waitForMap(engine);
 	// A second of frames after the map appeared, so the frame that releases its image has run.
 	await engine.measure(1);
@@ -98,6 +102,7 @@ run('map-loss', async () => {
 		before,
 		after,
 		cachedFrames,
+		sketchErrors,
 		code: (failure as EngineError | null)?.code ?? null,
 	};
 });

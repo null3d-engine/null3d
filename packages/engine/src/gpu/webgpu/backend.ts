@@ -531,6 +531,11 @@ export class WebGPUBackend {
 	/** True once a failed command's values were logged, so one report suffices. */
 	private failedCommandLogged = false;
 
+	/** Measures from the builds' ends how many may run at once, with the answer in the `slots`. */
+	watchBuildOrder(slots: Int32Array): void {
+		this.queue.watchOrder(slots);
+	}
+
 	constructor(
 		readonly device: GPUDevice,
 		private readonly context: GPUCanvasContext | undefined,
@@ -3008,8 +3013,9 @@ export class WebGPUBackend {
 
 	/** Destroys a buffer that the backend made, and takes its bytes off the memory total. */
 	private destroyBuffer(buffer: GPUBuffer): void {
-		buffer.destroy();
+		// WebKit gives a destroyed buffer no size, so its bytes come off first.
 		this.gpuMemory.addBuffers(-buffer.size);
+		buffer.destroy();
 	}
 
 	/** Destroys the draw list's buffer of an id, where there is one. */

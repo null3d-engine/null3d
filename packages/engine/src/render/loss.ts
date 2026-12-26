@@ -88,22 +88,53 @@ export function deviceLoss(device: GPUDevice, simulated: () => boolean): Promise
 }
 
 /**
- * Resolves when the browser takes the WebGL2 context away. Once `released` aborts, as when the
- * renderer gives the context up itself, it stops listening and never resolves.
+ * Resolves when the browser takes the WebGL2 context away, after a call of `atLoss` inside the loss
+ * event. Once `released` aborts, as when the renderer gives the context up itself, it stops listening
+ * and never resolves.
  */
 export function contextLoss(
 	canvas: OffscreenCanvas | HTMLCanvasElement,
 	released: AbortSignal,
+	atLoss?: () => void,
 ): Promise<string> {
 	return new Promise((resolve) => {
 		const onLost = (event: Event) => {
 			// Without this, the browser never offers the context back.
 			event.preventDefault();
+			atLoss?.();
 			resolve('the WebGL2 context was lost');
 		};
 		for (const name of LOST_EVENTS)
 			(canvas as EventTarget).addEventListener(name, onLost, { signal: released });
 	});
+}
+
+/**
+ * A WebGL2 renderer's hold on its canvas's context. A context that comes back after a loss is the
+ * same object, but every object that the renderer made went with the loss, and a call with one is
+ * refused. So the hold ends in the loss event itself, before the context can come back, and no code
+ * that waited may touch the renderer's objects after that.
+ */
+export class ContextHold {
+	/** Resolves with the reason once the browser takes the context away. */
+	readonly lost: Promise<string>;
+	private readonly life = new AbortController();
+	private readonly heard = new AbortController();
+
+	constructor(canvas: OffscreenCanvas | HTMLCanvasElement) {
+		this.lost = contextLoss(canvas, this.heard.signal, () => this.life.abort());
+	}
+
+	/** Aborts once the context was lost or given up. */
+	get over(): AbortSignal {
+		return this.life.signal;
+	}
+
+	/** Ends the hold when the renderer gives the context up itself, which is no loss. */
+	end(): void {
+		this.heard.abort();
+		this.life.abort();
+	}
 }
 
 /** Waits until a lost WebGL2 context comes back, and fails if it does not in time. */

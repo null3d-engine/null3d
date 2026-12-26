@@ -332,6 +332,8 @@ fn turning_the_copies_off_releases_the_ones_that_the_store_kept() {
         0,
         "nothing left to upload"
     );
+    let textures = world.renderer.settings().textures();
+    assert_eq!(textures.empty(texture), Ok(true), "the page can tell");
     assert_eq!(
         world.renderer.settings().textures().ready_layer(texture),
         None

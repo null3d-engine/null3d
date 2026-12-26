@@ -185,9 +185,6 @@ mod codes {
     pub const NOT_READY: u32 = 1403;
     /// A mesh, material or GPU buffer is full, or an id names nothing (details say which).
     pub const RENDER: u32 = 1501;
-    /// A draw whose instance count the GPU writes arrived after the first frame, on a device that
-    /// draws directly.
-    pub const FEATURE_DRAW_AFTER_FIRST_FRAME: u32 = 1506;
 }
 
 /// Details of `codes::RENDER` failures.
@@ -480,9 +477,6 @@ fn record_failure(error: RecordError) -> u32 {
             (render_detail::SHADOW_ATLAS_TOO_LARGE, megabytes)
         }
         RecordError::GraphTexturesFull { limit } => (render_detail::GRAPH_TEXTURES_FULL, limit),
-        RecordError::FeatureDrawAfterFirstFrame => {
-            return fail(codes::FEATURE_DRAW_AFTER_FIRST_FRAME, [0, 0]);
-        }
         RecordError::OutOfMemory { bytes } => {
             return core_failure(CoreError::OutOfMemory { bytes });
         }
@@ -3266,8 +3260,9 @@ pub fn mesh_format(mesh: u32) -> u32 {
 /// colors, for the engine's own tests. A shading from `shading::CUSTOM_FIRST` up is a custom
 /// material's: its template in the low 16 bits, the vertex attributes that its shader reads from
 /// `shading::CUSTOM_ATTRIBUTE_SHIFT`, `shading::CUSTOM_BASE_COLOR`, the number of textures
-/// that its WGSL declares from `shading::CUSTOM_TEXTURE_SHIFT`, and
-/// `shading::CUSTOM_TRANSMISSION` when its WGSL has the builds that let light through. Its features
+/// that its WGSL declares from `shading::CUSTOM_TEXTURE_SHIFT`,
+/// `shading::CUSTOM_TRANSMISSION` when its WGSL has the builds that let light through, and
+/// `shading::CUSTOM_SHAPES_DEPTH` when it discards pixels or writes its own depth. Its features
 /// (`constants::material_feature`) and its depth bias are fixed from now on. The bias takes
 /// three.js's `polygonOffsetUnits` as `bias_constant` and its `polygonOffsetFactor` as
 /// `bias_slope`, whose positive values push the surface away. A custom material whose vertex offset
@@ -3299,13 +3294,15 @@ pub fn create_material(
         shading::PARTICLE => Shading::Particle,
         custom if custom >= shading::CUSTOM_FIRST => Shading::Custom(CustomShading {
             template: custom & 0xffff,
-            attributes: (custom >> shading::CUSTOM_ATTRIBUTE_SHIFT) & 0xff,
+            attributes: (custom >> shading::CUSTOM_ATTRIBUTE_SHIFT)
+                & shading::CUSTOM_ATTRIBUTE_MASK,
             base_color: custom & shading::CUSTOM_BASE_COLOR != 0,
             textures: (custom >> shading::CUSTOM_TEXTURE_SHIFT) & 7,
             transmission: custom & shading::CUSTOM_TRANSMISSION != 0,
             row_values: custom & shading::CUSTOM_ROW_VALUES != 0,
             caster: custom & shading::CUSTOM_CASTER != 0,
             object_ids: custom & shading::CUSTOM_OBJECT_IDS != 0,
+            shapes_depth: custom & shading::CUSTOM_SHAPES_DEPTH != 0,
         }),
         _ => Shading::Lit,
     };
@@ -3912,14 +3909,15 @@ pub fn set_texture_full_chains(held: bool) -> u32 {
     })
 }
 
-// Notes that the page can load a texture's texels again, at any mip level, as it can a file's.
-// Only such a texture drops levels under the memory budget. New texels from the page undo it.
+// Notes that the page can load a texture's texels again, as it can a file's: at any mip level, or
+// every level at once where `whole` is true. Only a texture whose levels load apart drops levels
+// under the memory budget. New texels from the page undo it.
 /// Notes that the page can load a texture's texels again.
 #[wasm_bindgen(js_name = setTextureReloadable)]
-pub fn set_texture_reloadable(texture: u32) -> u32 {
+pub fn set_texture_reloadable(texture: u32, whole: bool) -> u32 {
     with_engine(|e| {
         let textures = e.renderer.settings_mut().textures_mut();
-        match textures.set_reloadable(Handle::from_raw(texture)) {
+        match textures.set_reloadable(Handle::from_raw(texture), whole) {
             Ok(()) => 0,
             Err(error) => texture_failure(error),
         }
@@ -3938,9 +3936,9 @@ pub fn take_texture_reload() -> u32 {
     })
 }
 
-// Stops a texture's load again for good, after the page could not load its texels: it keeps the
-// levels it holds and drops no more.
-/// Stops a texture's load again for good.
+// Stops a texture's load again, after the page could not load its texels: it keeps the levels it
+// holds and drops no more, until the next loss of the GPU asks once more.
+/// Stops a texture's load again until the next loss of the GPU.
 #[wasm_bindgen(js_name = failTextureReload)]
 pub fn fail_texture_reload(texture: u32) {
     with_engine(|e| {
@@ -4000,6 +3998,10 @@ pub fn texture_stat(field: u32, texture: u32) -> f64 {
                 .map_or(0.0, |r| f64::from(r.1.raw())),
             texture_stat::UPLOADING => match textures.pending(handle) {
                 Ok(pending) => f64::from(u32::from(pending)),
+                Err(error) => return texture_failure(error),
+            },
+            texture_stat::EMPTY => match textures.empty(handle) {
+                Ok(empty) => f64::from(u32::from(empty)),
                 Err(error) => return texture_failure(error),
             },
             _ => f64::from(textures.max_size()),

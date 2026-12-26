@@ -132,6 +132,7 @@ import {
 	SHADING_CUSTOM_CASTER,
 	SHADING_CUSTOM_OBJECT_IDS,
 	SHADING_CUSTOM_ROW_VALUES,
+	SHADING_CUSTOM_SHAPES_DEPTH,
 	SHADING_CUSTOM_TEXTURE_SHIFT,
 	SHADING_CUSTOM_TRANSMISSION,
 	SHADING_LINE,
@@ -2817,6 +2818,15 @@ export interface ShaderOptions<Wgsl extends string | CompiledWgsl = string | Com
 	 * the default, moves the offset at every distance, as an offset that follows time alone does.
 	 */
 	swayDistance?: number;
+	/**
+	 * False when no pixel of this material reaches the WGSL's `discard`, as in a solid part that
+	 * shares its WGSL with cut-out parts. Its surfaces then draw in the depth prepass. By default the
+	 * surfaces of WGSL that discards pixels stay out of the prepass, whose depth would fill their
+	 * holes. The same holds for WGSL that writes its own depth or sample mask, so give false only
+	 * to a material that does neither. A pixel that a material with false still discards stays
+	 * black.
+	 */
+	discards?: boolean;
 }
 
 /**
@@ -2867,6 +2877,8 @@ interface CompiledMaterial extends CompiledWgsl, TemplateKeys {
 	readonly functions: readonly string[];
 	/** True when the WGSL sets or reads the surface's alpha. */
 	readonly alpha?: boolean;
+	/** True when the fragment stage can drop samples or write a depth of its own. */
+	readonly shapesDepth?: boolean;
 	readonly uniforms: readonly CompiledUniform[];
 	/** The textures that the WGSL declares, in the order of their map slots. */
 	readonly textures: readonly {
@@ -5867,7 +5879,8 @@ export class Materials {
 			(lets(compiled) ? SHADING_CUSTOM_TRANSMISSION : 0) |
 			(builds(compiled, PERMUTATION_ROW_VALUES) ? SHADING_CUSTOM_ROW_VALUES : 0) |
 			(builds(compiled, PERMUTATION_CASTER) ? SHADING_CUSTOM_CASTER : 0) |
-			(compiled.objectIds ? SHADING_CUSTOM_OBJECT_IDS : 0);
+			(compiled.objectIds ? SHADING_CUSTOM_OBJECT_IDS : 0) |
+			(compiled.shapesDepth && options.discards !== false ? SHADING_CUSTOM_SHAPES_DEPTH : 0);
 		// A production build draws such a material without the light through it, as it has no
 		// builds for it.
 		const diffuseTransmission = translucent ? options.diffuseTransmission : undefined;

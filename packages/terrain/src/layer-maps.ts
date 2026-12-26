@@ -53,9 +53,12 @@ export interface TerrainMapsOptions {
 	/**
 	 * The ground's layers in the splat map's order, from one to four: the name of a layer that the
 	 * add-on makes in code, or maps of your own. The default is grass, soil, rock and snow, which is
-	 * the order of the ground's default splat map.
+	 * the order of the ground's default splat map. A function that makes your maps lets the ground
+	 * come back after the browser takes the GPU away: the add-on calls it again then, and keeps no
+	 * maps in memory for it. A ground with maps that you give without a function comes back only
+	 * where the page keeps texture copies (`keepTextureCopies`).
 	 */
-	layers?: readonly (TerrainLayerName | TerrainLayerMaps)[];
+	layers?: readonly (TerrainLayerName | TerrainLayerMaps | (() => TerrainLayerMaps))[];
 	/** The texels along each side of every map. The default is 512. */
 	size?: number;
 	/** The seed of the layers made in code. The default is 1. */
@@ -326,38 +329,53 @@ export function terrainMaps(
 		);
 	const bytes = size * size * 4;
 	const depth = layers.length;
-	const color = new Uint8Array(bytes * depth);
-	const surface = new Uint8Array(bytes * depth);
-	// One reader serves every image, and maps with no image open none.
-	let reader: ImageReader | undefined;
-	const images = () => {
-		reader ??= imageReader(size);
-		return reader;
+	const draw = () => {
+		const color = new Uint8Array(bytes * depth);
+		const surface = new Uint8Array(bytes * depth);
+		// One reader serves every image, and maps with no image open none.
+		let reader: ImageReader | undefined;
+		const images = () => {
+			reader ??= imageReader(size);
+			return reader;
+		};
+		const packLayer = (layer: (typeof layers)[number], k: number) => {
+			if (typeof layer === 'function') packMaps(layer(), size, color, surface, bytes * k, images);
+			else if (typeof layer !== 'string') packMaps(layer, size, color, surface, bytes * k, images);
+			else if (LAYER_NAMES.includes(layer))
+				packTile(layerTile(layer, size, seed + k * 101), color, surface, bytes * k);
+			else
+				throw new Error(
+					`terrainMaps() got the layer ${layer}, but it makes ${LAYER_NAMES.join(', ')}. Give maps of your own for another.`,
+				);
+		};
+		try {
+			layers.forEach(packLayer);
+		} finally {
+			reader?.end();
+		}
+		return { color, surface };
 	};
-	const packLayer = (layer: TerrainLayerName | TerrainLayerMaps, k: number) => {
-		if (typeof layer !== 'string') packMaps(layer, size, color, surface, bytes * k, images);
-		else if (LAYER_NAMES.includes(layer))
-			packTile(layerTile(layer, size, seed + k * 101), color, surface, bytes * k);
-		else
-			throw new Error(
-				`terrainMaps() got the layer ${layer}, but it makes ${LAYER_NAMES.join(', ')}. Give maps of your own for another.`,
-			);
+	// One drawing serves both textures, which ask for their texels one after the other.
+	let drawn: Partial<ReturnType<typeof draw>> = draw();
+	const take = (name: 'color' | 'surface'): Uint8Array => {
+		if (!drawn[name]) drawn = draw();
+		const data = drawn[name] as Uint8Array;
+		drawn[name] = undefined;
+		return data;
 	};
-	try {
-		layers.forEach(packLayer);
-	} finally {
-		reader?.end();
-	}
-	const pack = (data: Uint8Array, colorSpace: 'srgb' | 'linear') =>
+	// A remake holds what it reads in memory, so maps that came without a function have none.
+	const remakes = layers.every((layer) => typeof layer !== 'object');
+	const pack = (name: 'color' | 'surface', colorSpace: 'srgb' | 'linear') =>
 		textures.fromData({
 			width: size,
 			height: size,
 			depth,
-			data,
+			data: take(name),
+			...(remakes && { remake: () => take(name) }),
 			colorSpace,
 			wrap: 'repeat',
 			mipmaps: true,
 			anisotropy: 8,
 		});
-	return { color: pack(color, 'srgb'), surface: pack(surface, 'linear') };
+	return { color: pack('color', 'srgb'), surface: pack('surface', 'linear') };
 }

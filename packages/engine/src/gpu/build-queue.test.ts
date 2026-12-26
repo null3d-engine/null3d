@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, jest } from 'bun:test';
-import { BuildQueue, buildsAtOnce } from './build-queue';
+import { controlViews, createControlBuffer } from '../shared/control';
+import * as Slot from '../shared/slot';
+import { BuildQueue, buildsAtOnce, ENDS_IN_ORDER } from './build-queue';
 import { STUCK_BUILD_MS } from './running-builds';
 
 /** Lets the promises that are settled run what waits for them. */
@@ -80,6 +82,86 @@ describe('BuildQueue', () => {
 		await expect(early).rejects.toThrow('no frame took the build');
 		await end('first');
 		expect(started).toEqual(['first', 'ahead']);
+	});
+
+	/** A queue that watches the order of its builds' ends, with `known` as the answer so far. */
+	const watching = (limit: number, known = 0) => {
+		jest.useFakeTimers();
+		const { slots } = controlViews(createControlBuffer(false));
+		Atomics.store(slots, Slot.BuildOrder, known);
+		const queue = named(limit);
+		queue.queue.watchOrder(slots);
+		return { ...queue, order: () => Atomics.load(slots, Slot.BuildOrder) };
+	};
+
+	it('keeps two builds once enough long ones ended in the order they started', async () => {
+		const { queue, started, run, end, order } = watching(4);
+		for (let k = 0; k < ENDS_IN_ORDER + 8; k++) void run(`${k}`);
+		for (let k = 0; k < ENDS_IN_ORDER; k++) {
+			expect([order(), queue.runs.size]).toEqual([0, 4]);
+			jest.advanceTimersByTime(1000);
+			await end(`${k}`);
+		}
+		expect(order()).toBe(1);
+		// Those that run go on, and the next starts once fewer than two are left.
+		await end(`${ENDS_IN_ORDER}`);
+		await end(`${ENDS_IN_ORDER + 1}`);
+		expect(queue.runs.size).toBe(2);
+		expect(started.length).toBe(ENDS_IN_ORDER + 4);
+	});
+
+	it('learns nothing from the builds that end after it stopped', async () => {
+		for (const last of [0, 1]) {
+			const { queue, run, end, order } = watching(ENDS_IN_ORDER + 2);
+			for (let k = 0; k < ENDS_IN_ORDER + 2; k++) void run(`${k}`);
+			jest.advanceTimersByTime(1000);
+			queue.stop();
+			for (let k = last; k <= ENDS_IN_ORDER; k++) await end(`${k}`);
+			expect(order()).toBe(0);
+		}
+	});
+
+	it('keeps its limit for good once a build ends before one that started earlier', async () => {
+		const { queue, run, end, order } = watching(4);
+		for (let k = 0; k < 2 * ENDS_IN_ORDER + 8; k++) void run(`${k}`);
+		await end('1');
+		expect(order()).toBe(2);
+		await end('0');
+		for (let k = 2; k < 2 * ENDS_IN_ORDER; k++) {
+			jest.advanceTimersByTime(1000);
+			await end(`${k}`);
+		}
+		expect([order(), queue.runs.size]).toEqual([2, 4]);
+	});
+
+	it('learns nothing from builds that come back at once, that fail or that run alone', async () => {
+		const { builds, run, end, order } = watching(4);
+		const count = 3 * ENDS_IN_ORDER;
+		for (let k = 0; k < count + 4; k++) run(`${k}`).catch(() => {});
+		for (let k = 0; k < count; k++) {
+			if (k >= ENDS_IN_ORDER) jest.advanceTimersByTime(1000);
+			if (k < ENDS_IN_ORDER) await end(`${k}`);
+			else {
+				builds.get(`${k}`)?.reject(new Error('refused'));
+				await settle();
+			}
+		}
+		expect(order()).toBe(0);
+		const alone = watching(1);
+		for (let k = 0; k < count; k++) void alone.run(`${k}`);
+		for (let k = 0; k < count; k++) {
+			jest.advanceTimersByTime(1000);
+			await alone.end(`${k}`);
+		}
+		expect(alone.order()).toBe(0);
+	});
+
+	it('starts with two where an earlier start found that order, and widens once it proves wrong', async () => {
+		const { queue, run, end, order } = watching(4, 1);
+		for (let k = 0; k < 8; k++) void run(`${k}`);
+		expect(queue.runs.size).toBe(2);
+		await end('1');
+		expect([order(), queue.runs.size]).toEqual([2, 4]);
 	});
 
 	it('goes on after a build that fails or throws', async () => {

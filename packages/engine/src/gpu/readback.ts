@@ -2,8 +2,8 @@
 // images, so they never depend on browser screenshots or on encoding through a page canvas.
 
 import { messageOf } from '../errors/message';
+import { READ_FAILED } from '../shared/control';
 import type { MemoryViews } from '../shared/memory-views';
-import { READ_FAILED } from '../shared/slot';
 import { readMapped } from './webgpu/mapped';
 
 const BYTES_PER_PIXEL = 4;

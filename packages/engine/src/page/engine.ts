@@ -183,7 +183,12 @@ import {
 import { PathStore, pathConditions, refusedBefore, refusedInPage } from './path-store';
 import { PermutationRecording } from './permutation-recording';
 import { PipelineProgress } from './pipeline-progress';
-import { BuildStallNote, PipelineStore, pipelineConditions } from './pipeline-store';
+import {
+	BuildOrderNote,
+	BuildStallNote,
+	PipelineStore,
+	pipelineConditions,
+} from './pipeline-store';
 import type { PlayNote } from './play-note';
 import { type PointerLockOptions, requestPointerLock } from './pointer-lock';
 import { watchPreferences } from './preferences';
@@ -3239,6 +3244,11 @@ async function startEngine(
 	 * as the thread that draws counts them.
 	 */
 	let stallNote: BuildStallNote | undefined;
+	let orderNote: BuildOrderNote | undefined;
+	const followBuilds = () => {
+		stallNote?.follow(slots);
+		orderNote?.follow(slots);
+	};
 	/**
 	 * Ends the start when the caller cancels it, or when a thread fails before the engine has
 	 * started. A thread that fails then, such as the one that draws, leaves the start waiting for
@@ -3408,11 +3418,11 @@ async function startEngine(
 			sceneBuilt.reached();
 		},
 		calibrating: (done, total, preset, waits) => {
-			stallNote?.follow(slots);
+			followBuilds();
 			if (Atomics.load(slots, Slot.Running) !== 0) calibration?.report(done, total, preset, waits);
 		},
 		settled: () => {
-			stallNote?.follow(slots);
+			followBuilds();
 			if (workFailed) return;
 			marks.mark('settled', performance.now());
 			pipelineProgress?.finish();
@@ -4306,6 +4316,8 @@ async function startEngine(
 			// A start after enough stalls of earlier starts' builds ahead builds none.
 			stallNote = new BuildStallNote(sketchKey(sketchUrl));
 			stallNote.start(slots);
+			orderNote = new BuildOrderNote();
+			orderNote.start(slots);
 		}
 		// The GPU path and the device choose the renderers and the shader files that the thread that
 		// draws loads first, and the GPU device that it asks for, so it starts them now, while the core
@@ -4756,7 +4768,7 @@ async function startEngine(
 				firstFrame.drawn();
 				chosenPath?.drew();
 				// A stall that the probe found while the first frame waited is stored at once.
-				stallNote?.follow(slots);
+				followBuilds();
 				// A held frame is the scene that hold mode shows, so the scene is built and settled with it.
 				if (hold !== undefined) {
 					events.built?.();
@@ -4783,11 +4795,9 @@ async function startEngine(
 		 * code, so the error that the frame reported, with its cause, takes its place.
 		 */
 		const failCapture = (error: unknown): never => {
+			const known = error instanceof EngineError ? error : errorOfMessage(messageOf(error));
 			throw (
-				(error instanceof EngineError &&
-					stopCause.startsWith(error.code) &&
-					errorOfMessage(stopCause)) ||
-				error
+				(known && stopCause.startsWith(known.code) && errorOfMessage(stopCause)) || known || error
 			);
 		};
 		/** Throws the error of a thread that draws when it could not capture a frame. */

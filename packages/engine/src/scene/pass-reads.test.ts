@@ -1,8 +1,9 @@
 import { beforeEach, describe, expect, it } from 'bun:test';
 import { EngineError, setErrorFixes } from '../errors/engine-error';
 import { ERROR_FIXES } from '../errors/fixes';
+import { READ_FAILED } from '../shared/control';
 import type { CoreGlue } from '../shared/core';
-import { PassRead0, READ_FAILED } from '../shared/slot';
+import { PassRead0 } from '../shared/slot';
 import { CoreMemory } from './memory';
 import { PassReads } from './pass-reads';
 

@@ -1810,7 +1810,10 @@ impl Layout {
                 Drawn::Scene if settings.only_casts(material) => (0, 0),
                 Drawn::Scene => {
                     let masked = pipeline.mask_prepass_fits() && cuts_mask(material);
-                    pipelines.opaque_with(pipeline, targets, prepass, masked)
+                    // The masked build runs the material's own surface function, so it also drops
+                    // the pixels that the function discards.
+                    let follows = masked || !settings.materials().shapes_depth(material);
+                    pipelines.opaque_with(pipeline, targets, prepass.if_on(follows), masked)
                 }
                 Drawn::Motion | Drawn::Subsurface | Drawn::Tone => {
                     (pipelines.id(pipeline.in_pass(targets)), 0)
@@ -2075,7 +2078,8 @@ impl Layout {
                 }
                 _ => (0, false),
             };
-            let (occluder, occluder_own) = if self.occluder_pass && !unseen {
+            let hides = !unseen && !settings.materials().shapes_depth(material);
+            let (occluder, occluder_own) = if self.occluder_pass && hides {
                 pipelines.occluder(pipeline, targets)
             } else {
                 (0, false)
@@ -2098,9 +2102,7 @@ impl Layout {
                 Drawn::Motion => (pipelines.id(pipeline.in_pass(targets)), 0, false),
                 Drawn::Scene => {
                     let own = pipeline.places_own_vertices();
-                    let masked = pipeline.mask_prepass_fits() && cuts_mask(material);
-                    let (pipeline, prepass) =
-                        pipelines.opaque_with(pipeline, targets, prepass, masked);
+                    let (pipeline, prepass) = pipelines_of(pipelines, pipeline, material);
                     (pipeline, prepass, own)
                 }
                 Drawn::Subsurface | Drawn::Tone => {
@@ -2535,6 +2537,11 @@ impl Layout {
             }
             out(mesh, u64::from(waiting(parent)) * whole, drawn);
         }
+    }
+
+    /// The buckets of the feature-instance draws, whose counts the GPU writes.
+    pub(super) fn feature_buckets(&self) -> impl Iterator<Item = &Bucket> {
+        self.buckets.iter().filter(|bucket| bucket.feature != 0)
     }
 
     /// Sets each feature-instance draw's count in the template that a frame's reset uploads, for

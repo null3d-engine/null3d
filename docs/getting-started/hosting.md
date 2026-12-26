@@ -293,7 +293,7 @@ The engine and some add-ons ship code from other projects, under their licenses.
 
 ## Caches between visits
 
-A repeat visit starts sooner when the browser keeps what the first visit downloaded and made. Seven caches do that, and each keeps something else:
+A repeat visit starts sooner when the browser keeps what the first visit downloaded and made. Eight caches do that, and each keeps something else:
 
 | Cache | What it keeps | Who sets it up |
 | --- | --- | --- |
@@ -303,6 +303,7 @@ A repeat visit starts sooner when the browser keeps what the first visit downloa
 | The cache of derived data | Data that the engine and add-ons make from files, such as transcoded KTX2 textures and parsed glTF models, and data that your sketch makes itself | The engine, with no setup ([derived-cache.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/derived-cache.ts), [indexed-db-cache.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/indexed-db-cache.ts)). `assets.cache` gives your sketch its own namespace, and `defineSketch`'s `cache` option takes a store of your own or `false` ([Caching](../api/assets.md#caching)) |
 | The stored calibration | The quality preset that the device held, or that the player picked | The engine, in `localStorage` ([Quality presets](../concepts/quality-presets.md#after-the-calibration)) |
 | The stored pipeline list | Which GPU pipelines the first frame needed, so the next start builds them while it loads | The engine, in `localStorage` ([Loading screens](../guides/loading-screens.md#repeat-visits)) |
+| The build order | The answer that this browser builds WebGPU pipelines one after another, so the next start hands it two at a time from its first one | The engine, in `localStorage` |
 | The back/forward cache | The whole running page, for the browser's back and forward buttons | The browser ([Content pages](../guides/content-pages.md#second-visits-and-navigation)) |
 
 The HTTP cache and a service worker's cache keep files, so a repeat visit downloads less. The code cache and the cache of derived data keep the work done on those files, so a repeat visit skips it. A page whose KTX2 files are all in it never downloads the transcoder, and a repeat load of a model skips the parse. The browser can delete any of them to free space, and the engine then downloads or makes the data again.

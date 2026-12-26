@@ -32,6 +32,11 @@ export interface SamplingPlan {
 	 * page's `__null3dSetPaused`, so no frame runs while the profiler samples.
 	 */
 	pauseEngine?: boolean;
+	/**
+	 * Bytes per iteration that end the check at once when a place reaches them. Without it, the check
+	 * samples such a place again after more warm-up.
+	 */
+	endAt?: number;
 }
 
 /** A place that allocates: its function, file and line, and its bytes per iteration. */
@@ -50,6 +55,13 @@ interface ProfileNode {
 const OPTIMIZE_MS = 500;
 /** The most rounds of warm-up and sampling. */
 const ROUNDS = 3;
+/** The frames after which the browser has optimized the code that a frame calls once. */
+const FRAMES_TO_OPTIMIZE = 3_600;
+/**
+ * Bytes per frame that mean an object in each frame: the smallest is a number of 12 bytes, and the
+ * profiler's estimate of it can read a little less.
+ */
+const OBJECT_IN_EACH_FRAME = 9;
 /** Bytes between allocation samples: small, so even one object per iteration shows many times. */
 const SAMPLING_INTERVAL = 64;
 /**
@@ -104,7 +116,54 @@ export async function allocatingPlaces(
 		over = [...found]
 			.map(([place, bytes]) => ({ place, bytesPerIteration: bytes / plan.sampledIterations }))
 			.filter(({ bytesPerIteration }) => bytesPerIteration > MAX_BYTES_PER_ITERATION);
-		if (over.length === 0) break;
+		const { endAt = Number.POSITIVE_INFINITY } = plan;
+		if (over.length === 0 || over.some((place) => place.bytesPerIteration >= endAt)) break;
 	}
 	return over;
+}
+
+/**
+ * The places in the counted files that allocate when a page calls its loop for one frame at a time.
+ * `loop` names the loop's function on the page's global object.
+ *
+ * A long run of the loop cannot see every object that a frame makes. The browser builds such a loop
+ * and all that it calls as one piece. A frame's calls stay apart, and a fraction that crosses a call
+ * into a WebAssembly module, or into a function that the browser keeps apart, becomes an object in
+ * every frame. So each frame here is a task of its own, as the browser runs a page's frames. The
+ * warm-up is as long as the engine's own allocation check waits. A place that then makes an object
+ * in each frame fails at once: a page can run it for minutes before the browser cures it. A place
+ * with less is code that the browser finished during the sample, so the check samples it again.
+ */
+export function placesByFrame(page: Page, loop: string, counted: RegExp): Promise<Allocation[]> {
+	const plan = {
+		warmUpRuns: FRAMES_TO_OPTIMIZE,
+		warmUpIterations: 1,
+		sampledIterations: 1_000,
+		counted,
+		pauseEngine: true,
+		endAt: OBJECT_IN_EACH_FRAME,
+	};
+	return allocatingPlaces(page, plan, (iterations, runs) =>
+		page.evaluate(
+			({ loop, frames }) => {
+				const run = (globalThis as unknown as Record<string, (iterations: number) => void>)[loop];
+				if (!run) throw new Error(`the page offers no ${loop}`);
+				const { port1, port2 } = new MessageChannel();
+				let left = frames;
+				return new Promise<void>((done) => {
+					port1.onmessage = () => {
+						if (left-- > 0) {
+							run(1);
+							port2.postMessage(0);
+							return;
+						}
+						port1.close();
+						done();
+					};
+					port2.postMessage(0);
+				});
+			},
+			{ loop, frames: iterations * runs },
+		),
+	);
 }

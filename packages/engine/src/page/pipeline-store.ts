@@ -102,6 +102,52 @@ export class PipelineStore {
 	}
 }
 
+/** The engine's version and the browser's user agent, as one text: what a note on builds holds for. */
+const buildFacts = () => JSON.stringify([VERSION, navigator.userAgent]);
+
+const ORDER_KEY = 'null3d.builds-in-order';
+
+/**
+ * The note that this browser builds WebGPU pipelines one after another, kept in the page's
+ * localStorage for every sketch of the site. A start that finds it runs few builds at once from its
+ * first one. Another engine version or browser forgets it, and so does a start whose builds ended
+ * out of order.
+ */
+export class BuildOrderNote {
+	/** The answer that this start read or stored last. */
+	private known = 0;
+
+	/** `facts` and `storage` stand in for the browser's own in tests. */
+	constructor(
+		private readonly facts = buildFacts(),
+		private readonly storage: Storage | undefined = pageStorage(),
+	) {}
+
+	/** Tells the thread that draws, through the control `slots`, what an earlier start found. */
+	start(slots: Int32Array): void {
+		try {
+			if (this.storage?.getItem(ORDER_KEY) !== this.facts) return;
+			this.known = 1;
+			Atomics.store(slots, Slot.BuildOrder, 1);
+		} catch {
+			// This start measures the order itself.
+		}
+	}
+
+	/** Stores what this start found, once it differs from the note. */
+	follow(slots: Int32Array): void {
+		const found = Atomics.load(slots, Slot.BuildOrder);
+		if (found === this.known) return;
+		this.known = found;
+		try {
+			if (found === 1) this.storage?.setItem(ORDER_KEY, this.facts);
+			else this.storage?.removeItem(ORDER_KEY);
+		} catch {
+			// The next start measures the order again.
+		}
+	}
+}
+
 const STALL_PREFIX = 'null3d.builds-ahead-stall:';
 /**
  * The stalls of the builds ahead, over the starts that the note counts, after which a start builds
@@ -161,7 +207,7 @@ export class BuildStallNote {
 	 */
 	constructor(
 		sketch: string,
-		private readonly facts = JSON.stringify([VERSION, navigator.userAgent]),
+		private readonly facts = buildFacts(),
 		private readonly storage: Storage | undefined = pageStorage(),
 		private readonly now: () => number = Date.now,
 	) {

@@ -256,11 +256,6 @@ export const PickRead1 = 38;
 export const PickRead2 = 39;
 export const PickRead3 = 40;
 /**
- * What the thread that draws stores in a read's slot when the browser failed to give the read's
- * bytes: the read is over, and its bytes never come.
- */
-export const READ_FAILED = -1;
-/**
  * Each read of a compute pass's region: the thread that draws adds one once the read's bytes are
  * in engine memory. The sketch takes a read's answer when its slot is not 0.
  */
@@ -405,3 +400,9 @@ export const PipelinesLostWaiting = 108;
  * picture.
  */
 export const PipelinesReplaced = 109;
+/**
+ * How the browser builds WebGPU pipelines, as the order of their ends showed the thread that draws:
+ * 0 while nothing showed it, 1 for one after another, 2 for side by side. The page sets 1 at the
+ * start where an earlier start found it.
+ */
+export const BuildOrder = 110;

@@ -68,3 +68,15 @@ for (const gpu of ['webgpu', 'webgl2'] as const) {
 		});
 	}
 }
+
+for (const gpu of ['webgpu', 'webgl2'] as const)
+	for (const mode of ENGINE_MODES)
+		test(`a frame asked for while the GPU is away shows the scene on ${gpu}, ${mode.name}`, async ({
+			page,
+		}) => {
+			// ?tier=off keeps the quality that the loss would lower.
+			await page.goto(`capture.html?gpu=${gpu}&away&tier=off&${mode.query}`);
+			const { away, error } = await pageResult<{ away: number[]; error?: string }>(page, 60_000);
+			expect(error).toBeUndefined();
+			expect(Math.max(...away), `differing shares ${away.join(', ')}`).toBeLessThan(0.002);
+		});
