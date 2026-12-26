@@ -1,7 +1,7 @@
 // The sketch message that carries an add-on feature's figures to the page, where the stats overlay
-// shows them. The feature host sends its add-on's newest list whenever a figure changes, and the
-// page keeps one list for each add-on, so two add-ons show side by side. The module holds the name
-// and the merge alone; the feature code stays with the add-on that declares it.
+// shows them. The feature host sends its newest list whenever a figure changes, and the page keeps
+// one list for each host, so two add-ons or two hosts of one add-on show side by side. The module
+// holds the name and the merge alone; the feature code stays with the add-on that declares it.
 
 import type { FeatureStats } from '../scene/features';
 
@@ -22,9 +22,9 @@ export interface FeatureStatsMessage {
 }
 
 /**
- * Keeps the newest list of each add-on that reports figures in `lists`, and returns every add-on's
- * figures together. A message with no features removes that add-on's rows, so an add-on that stops
- * leaves another add-on's rows in place. A message of another shape changes nothing.
+ * Keeps the newest list of each host that reports figures in `lists`, and returns every host's
+ * figures together. A message with no features removes that host's rows, so a host that stops
+ * leaves the other hosts' and add-ons' rows in place. A message of another shape changes nothing.
  */
 export function mergeFeatureStats(
 	lists: Map<string, readonly FeatureStats[]>,
