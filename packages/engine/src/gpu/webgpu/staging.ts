@@ -202,15 +202,16 @@ export class StagingRing {
 	 * hold memory of the browser's instead. Safari asks its GPU process for the memory of a mapped
 	 * buffer, and the call waits until that process has done the builds before it.
 	 *
-	 * A slot whose memory the browser refuses is destroyed, and the uploads go through the queue. The
-	 * ring then rests for a while, since the refused call can have held the thread for many seconds.
+	 * A slot whose memory the browser refuses is destroyed with the other free ones, and the uploads go
+	 * through the queue. The ring then rests for a while, since the refused call can have held the thread for many seconds.
 	 */
 	private take(size: number): boolean {
-		if (size > MAX_CAPACITY || this.restFrames > 0) return false;
+		if (size > MAX_CAPACITY) return false;
 		if (this.building()) {
 			this.dropFree();
 			return false;
 		}
+		if (this.restFrames > 0) return false;
 		const recent = Math.max(this.windowPeak, this.lastWindowPeak);
 		const needed = Math.min(MAX_CAPACITY, Math.max(MIN_CAPACITY, recent, size));
 		const fitting = 2 ** Math.ceil(Math.log2(needed));
@@ -244,6 +245,7 @@ export class StagingRing {
 			this.restFrames = WINDOW_FRAMES;
 			this.slots.splice(this.slots.indexOf(slot), 1);
 			this.drop(slot);
+			this.dropFree();
 			return false;
 		}
 		this.slot = slot;

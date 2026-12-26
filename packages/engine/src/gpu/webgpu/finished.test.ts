@@ -1,5 +1,5 @@
-import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
-import { deviceFinished } from './finished';
+import { afterAll, beforeAll, describe, expect, it, spyOn } from 'bun:test';
+import { deviceFinished, PROOF_LIMIT_MS } from './finished';
 import { mappedRange, READ_TRIES, readMapped } from './mapped';
 
 const scope = globalThis as { GPUBufferUsage?: unknown; GPUMapMode?: unknown };
@@ -72,6 +72,50 @@ describe('the memory of a mapped buffer', () => {
 			expect(calls).toEqual({ maps: 3, unmaps: 2, destroys: 2 });
 		});
 	}
+
+	it('waits until the builds are done after a refusal that held the thread, and then asks once', async () => {
+		let now = 0;
+		const clock = spyOn(performance, 'now').mockImplementation(() => now);
+		try {
+			const { buffer, calls } = refusing('throws', 1);
+			const range = buffer.getMappedRange;
+			let asked = 0;
+			buffer.getMappedRange = () => {
+				asked++;
+				if (asked === 1) now += 15_000;
+				return range();
+			};
+			let building = true;
+			const { device } = deviceOf(buffer);
+			const proof = deviceFinished(device, () => building);
+			const other = Bun.sleep(150).then(() => deviceFinished(device, () => building));
+			await Bun.sleep(450);
+			// Neither this proof nor a later one asks while the pipelines build.
+			expect(asked).toBe(1);
+			building = false;
+			expect(await Promise.all([proof, other])).toEqual([true, true]);
+			expect(calls.destroys).toBe(4);
+		} finally {
+			clock.mockRestore();
+		}
+	});
+
+	it('ends after two refusals that held the thread', async () => {
+		let now = 0;
+		const clock = spyOn(performance, 'now').mockImplementation(() => now);
+		try {
+			const { buffer, calls } = refusing('throws', Number.POSITIVE_INFINITY);
+			const range = buffer.getMappedRange;
+			buffer.getMappedRange = () => {
+				now += 0.75 * PROOF_LIMIT_MS;
+				return range();
+			};
+			expect(await deviceFinished(deviceOf(buffer).device)).toBe(false);
+			expect(calls.maps).toBe(2);
+		} finally {
+			clock.mockRestore();
+		}
+	});
 
 	it('proves nothing for a device that is lost while the proof asks again', async () => {
 		const { buffer, calls } = refusing('throws', Number.POSITIVE_INFINITY);

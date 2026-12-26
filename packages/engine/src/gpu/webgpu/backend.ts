@@ -550,7 +550,7 @@ export class WebGPUBackend {
 		this.pipelines.prebuildMipmaps(this.queue, (error) =>
 			this.failedAhead("the textures' smaller copies", error),
 		);
-		this.staging = new StagingRing(device, this.gpuMemory, () => this.queue.runs.mayEnd());
+		this.staging = new StagingRing(device, this.gpuMemory, () => this.browserBuilds);
 		this.indirect = new IndirectArguments(device, this.gpuMemory);
 		this.ownsImages = !images;
 		this.joins = new JoinedBuilds(this.images.shaders);
@@ -1515,6 +1515,11 @@ export class WebGPUBackend {
 			i += header >>> 8;
 		}
 		return i;
+	}
+
+	/** True while the browser runs pipeline builds that may still end. */
+	get browserBuilds(): boolean {
+		return this.queue.runs.mayEnd();
 	}
 
 	/**

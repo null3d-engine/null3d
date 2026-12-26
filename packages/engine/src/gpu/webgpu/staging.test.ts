@@ -146,6 +146,39 @@ describe('StagingRing', () => {
 			expect(await frame(ring, [100])).toEqual([true]);
 		});
 
+	it('lets its free buffers go at a refusal, and while pipelines build during its rest', async () => {
+		const { device, buffers, state } = fakeDevice();
+		let building = false;
+		const ring = new StagingRing(device, new GpuMemory(), () => building);
+		// Two frames in flight at once leave two free buffers.
+		ring.write(target, 0, source, 0, 100);
+		ring.flush(encoder);
+		ring.write(target, 0, source, 0, 100);
+		ring.flush(encoder);
+		ring.afterSubmit();
+		ring.endFrame();
+		await settle();
+		expect(ring.capacities()).toHaveLength(2);
+		state.empty = true;
+		ring.write(target, 0, source, 0, 100);
+		expect(ring.capacities()).toEqual([]);
+		expect(buffers.every((buffer) => buffer.destroyed)).toBe(true);
+		// A buffer that was in flight at the refusal comes back during the rest.
+		state.empty = false;
+		const later = new StagingRing(device, new GpuMemory(), () => building);
+		later.write(target, 0, source, 0, 100);
+		later.flush(encoder);
+		state.empty = true;
+		later.write(target, 0, source, 0, 100);
+		later.afterSubmit();
+		later.endFrame();
+		await settle();
+		expect(later.capacities()).toHaveLength(1);
+		building = true;
+		expect(later.write(target, 0, source, 0, 100)).toBe(false);
+		expect(later.capacities()).toEqual([]);
+	});
+
 	it('leaves the uploads to the queue when a lost device took the mapped memory', async () => {
 		const { device, buffers, state } = fakeDevice();
 		const memory = new GpuMemory();
