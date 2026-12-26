@@ -405,7 +405,7 @@ The prepass costs a second pass over the objects' vertices. So it saves GPU time
 
 The mirrors of [planar reflections](../api/render.md#reflection-passes) draw no prepass. A mirror has few pixels and many vertices, and nothing reads its depth before it shades. Its picture is the same as with one.
 
-Some objects stay out of the prepass and shade as they would without it. These are blended objects, line batches, and objects whose material skips depth writes or the depth test.
+Some objects stay out of the prepass and shade as they would without it. These are blended objects, line batches, and objects whose material skips depth writes or the depth test. A custom shader that discards pixels or writes its own depth or sample mask stays out too, unless it is a masked material whose shader names its mask, which joins the prepass below. If a material shares such WGSL but never reaches the `discard`, give it [`discards: false`](../shaders/surface-functions.md#drop-pixels-with-discard), and it draws in the prepass.
 
 On every GPU path, the cutoff of the standard and basic materials joins the prepass, with displacement and parallax. So does a custom material whose shader names its mask.
 
