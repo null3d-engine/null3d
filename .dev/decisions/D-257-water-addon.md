@@ -264,11 +264,14 @@ GPU paths, without work on the page's thread?
   about its time by both, so the height and its speed have no jump, and depend on the time alone.
   - Over a whole tile, the blend misses the exact sum by at most 0.6 mm in the default sea. In a
     storm with waves of 10 m it misses by 0.8 mm. Steps of 0.25 seconds miss by 1.9 mm there.
+    Small steep tiles miss by more: a sea of a 20 m tile and a 5 m tile misses by 1.2 mm.
   - `update` works out one band's next step in a frame, and only while a page reads. With a read in
     every frame, one frame in four transforms. That frame takes 0.64 ms, where a transform of all
     three bands at each new time takes 11.6 ms (medians in V8 on a busy M-series Mac).
-  - `ocean-waves` compares the reads with the heights that the GPU draws. They differ by at most
-    3.9 mm on the three paths, which the GPU's 16-bit floats explain.
+  - The reads differ from the heights that the GPU draws, on all three paths, since the GPU keeps
+    16-bit floats. The gap is at most 3.9 mm for the small waves of the `ocean-waves` test. It is 10
+    to 12 mm in the default sea, and 16 to 17 mm in the storm. With a transform at each read, WebGPU
+    shows 9.3 mm and 14.3 mm there.
 - A pass may not read its own texture. WebGL2 draws a fragment form one texel for each pixel. So a
   stage that each pixel computes alone is the form that both paths share.
 

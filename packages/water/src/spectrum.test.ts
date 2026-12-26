@@ -265,6 +265,21 @@ describe('the heights that a page reads', () => {
 		expect(read(sea, 3.3 - 2 * tile, 1.7, 2, 1)).toBeCloseTo(here, 9);
 	});
 
+	test('a time that is not finite spoils no later read', () => {
+		const sea = new SeaHeights(BANDS, spectra);
+		const heights = () => [0, 0.05, 0.31].map((t) => read(sea, 3.3, 1.7, t));
+		const before = heights();
+		for (const time of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {
+			expect(read(sea, 3.3, 1.7, time)).toBeNaN();
+			sea.prepare([time]);
+			expect(heights()).toEqual(before);
+		}
+		// The first read of a sea may be the bad one.
+		const fresh = new SeaHeights(BANDS, spectra);
+		read(fresh, 3.3, 1.7, Number.NaN);
+		expect(read(fresh, 3.3, 1.7, 0.05)).toBe(before[1] as number);
+	});
+
 	test('no frame pays for more than one transform once a page reads', () => {
 		const sea = new SeaHeights(BANDS, spectra);
 		let transforms = 0;

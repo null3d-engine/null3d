@@ -146,7 +146,7 @@ export interface Ocean {
 	/**
 	 * The height of the sea at a world place, in meters, as the bands sum at the sketch time. This thread
 	 * transforms each band a few times a second and blends between, so a read in every frame costs
-	 * little. It lies within a millimeter of the bands' exact sum, also in a storm.
+	 * little. It lies within one to two millimeters of the bands' exact sum.
 	 */
 	heightAt(x: number, z: number): number;
 	/**
