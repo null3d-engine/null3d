@@ -187,7 +187,7 @@ quality.set({ dofSamples: 16 });
 post.set({ dof: { aperture: 2 } });
 ```
 
-Every GPU path draws the preset's taps. More taps cost more and fill a wide blur more smoothly. A new tap count changes only the gather's settings, so it makes no GPU object.
+WebGPU's compatibility mode runs Medium at most, so it draws 22 taps, the most that path runs. More taps cost more and fill a wide blur more smoothly. A new tap count changes only the gather's settings, so it makes no GPU object.
 
 ### What depth of field costs
 

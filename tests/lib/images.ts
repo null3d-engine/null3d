@@ -232,13 +232,6 @@ export interface OtherDrawing {
 export interface SketchTest extends ImageTestSettings {
 	/** The sketch module, from the repository root. A query after its path reaches the sketch. */
 	sketch: string;
-	/**
-	 * Switches that the sketch's query takes on some GPU paths only, after its own: the same scene
-	 * with a setting that keeps the test's subject on a path that would otherwise draw it another
-	 * way, such as `bounce=off` where the preset's bounce light would move compatibility mode from
-	 * MSAA to FXAA.
-	 */
-	sketchSwitchesOn?: Partial<Record<Tier, readonly string[]>>;
 	/** The sketch time to hold at, in seconds. */
 	hold: number;
 	/** The image's size in pixels, [width, height]; 320 x 180 unless the entry gives another. */
@@ -346,13 +339,6 @@ export const DIGEST_SWITCH = 'digest=on';
 /** A switch value with the characters that would end it escaped. Slashes stay, for easy reading. */
 const switchValue = (value: string) => encodeURIComponent(value).replaceAll('%2F', '/');
 
-/** A sketch test's sketch module on `tier`, with the switches that its query takes there. */
-function sketchOf(test: SketchTest, tier: Tier): string {
-	const extra = test.sketchSwitchesOn?.[tier] ?? [];
-	if (extra.length === 0) return test.sketch;
-	return `${test.sketch}${test.sketch.includes('?') ? '&' : '?'}${extra.join('&')}`;
-}
-
 /**
  * The page of one run, with its switches, at the references' preset unless the test names its own. A
  * sketch test's sketch comes last, as the longest switch.
@@ -369,7 +355,7 @@ function pathOf(test: ImageTest, tier: Tier, mode: EngineMode | undefined): stri
 		test.wordList === undefined ? undefined : 'permutations=record',
 		DIGEST_SWITCH,
 		...('sketch' in test
-			? [`size=${width}x${height}`, `sketch=${switchValue(`/${sketchOf(test, tier)}`)}`]
+			? [`size=${width}x${height}`, `sketch=${switchValue(`/${test.sketch}`)}`]
 			: []),
 	].filter(Boolean);
 	return `${'sketch' in test ? IMAGE_PAGE : `/${test.page}`}?${switches.join('&')}`;

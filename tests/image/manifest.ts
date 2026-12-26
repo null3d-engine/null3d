@@ -53,7 +53,6 @@ import {
 	type ImageRun,
 	type ImageTest,
 	imageRuns,
-	type SketchTest,
 	type Tier,
 	tiersOf,
 } from '../lib/images.ts';
@@ -246,10 +245,11 @@ const CREEK_WATER_SIZE = [640, 360] as const;
 /**
  * The volumetric fog: the sun's rays between the pillars, and the street lamps' cones at night with
  * the shadow of the box under the middle lamp, each beside the same fog with its sun glow alone, on
- * every tier. With Medium's coarse grid every tier must draw the first tier's image, with no
- * cell's edge showing. Turned on during play, it draws the image of turning it on in the setup. At
- * half the render scale the apply step draws into the corner of its target. With no slices, as on
- * Low, and on a device with no HDR target, which the page's switch that turns HDR off stands in for, the fog
+ * every tier. With Medium's coarse grid, which compatibility mode draws at most, every tier must
+ * draw the first tier's image, with no cell's edge showing. Turned on during play, it draws the
+ * image of turning it on in the setup. At half the render scale the apply step draws into the
+ * corner of its target. With no slices, as on Low, and on a device with no HDR target, which the
+ * page's switch that turns HDR off stands in for, the fog
  * keeps its glow and draws the image without the volumetric fog.
  */
 function fogVolumeTests(): ImageTest[] {
@@ -962,8 +962,8 @@ function probeTests(): ImageTest[] {
 		test('probe-blend', '?two'),
 		// The room with a bright lamp, at Medium in compatibility mode, which keeps the 8-bit path
 		// there: the probe's captures store the light encoded and its filter decodes it, so the
-		// mirror floor reflects the lamp and the walls as HDR color does. The other probe tests draw
-		// at High, in HDR color, so this one alone holds the 8-bit path's captures to a picture.
+		// mirror floor reflects the lamp and the walls as HDR color does. The lamp is far brighter
+		// than the other probe tests' light, so this one holds the encoding's range to a picture.
 		{
 			name: 'probe-lamp-compat',
 			sketch: `${PROBE_SKETCH}?lamp=5000`,
@@ -1008,16 +1008,6 @@ const CAR_PAINT_SKETCH = 'tests/pages/sketches/car-paint-sketch.ts';
 /** The sketch of decals on a stone yard. */
 const DECALS_SKETCH = 'tests/pages/sketches/decals-sketch.ts';
 
-/**
- * The sketch switches that keep MSAA in compatibility mode, for a test whose subject needs MSAA and
- * for the tests it is told apart from. At High the preset's bounce light needs HDR color, which
- * compatibility mode cannot multisample, so it would move the frame to FXAA (D-499) and draw
- * every test of the group alike. Each test of the group takes it, so they still differ by their
- * subject alone. A test that draws one picture on every tier takes it too, so that compatibility
- * mode's edges match the MSAA edges of the reference that WebGPU draws.
- */
-const COMPAT_KEEPS_MSAA: SketchTest['sketchSwitchesOn'] = { compat: ['bounce=off'] };
-
 /** The sketch of the anti-aliasing tests: thin bars and a bright box on a black background. */
 const EDGES_SKETCH = 'tests/pages/sketches/edges-sketch.ts';
 
@@ -1038,7 +1028,6 @@ function antialiasTests(): ImageTest[] {
 				sketch: EDGES_SKETCH,
 				hold: 0,
 				switches: [`antialias=${mode}`],
-				sketchSwitchesOn: COMPAT_KEEPS_MSAA,
 			}),
 		),
 		...(['fxaa', 'none'] as const).map(
@@ -1118,22 +1107,6 @@ const S5_SWIFTSHADER_COUNT = 100;
  * pixels on Apple's GPU when the culling's order shows, and keep the test quick on SwiftShader.
  */
 const S5_REPEAT_COUNT = 24;
-
-/**
- * S5's bound of free pixel grouping in compatibility mode, where High draws with FXAA. Its thread
- * modes differed in 3 of 27 runs on an M3 Max, each time by the same 27,393 pixels, by up to 38
- * levels; WebGPU and WebGL2 draw it with MSAA and match exactly (D-499).
- */
-const S5_FREE_GROUPING = { compat: { fxaa: { pixels: 30_000, levels: 44 } } };
-
-/**
- * The grass's bound of free pixel grouping in compatibility mode, where its bounce light keeps HDR
- * color with FXAA. In 12 runs on an M3 Max the engine handed the GPU the same lists, and each later
- * picture differed from the first by 272 to 409 of 921,600 pixels, by up to 24 levels. Two runs that
- * each differ from the first may differ from each other at the pixels of both, up to 818, so the
- * bound holds a little more; the levels keep the 6 that S5's bound adds over its most (D-499).
- */
-const GRASS_FREE_GROUPING = { compat: { fxaa: { pixels: 1000, levels: 30 } } };
 
 /**
  * The small S5 crowd's bound of free pixel grouping without anti-aliasing. Its thread modes
@@ -1543,7 +1516,7 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 	// The sky's volumetric cloud tier: the flat layer that the lighter presets draw, the High
 	// tier's march and the Ultra tier's, then the sky's environment map with the clouds on spheres
 	// from mirror to rough, for the analytic sky and for the physical sky. Each test sets the step
-	// count itself, so its picture holds whatever the preset gives.
+	// count itself, so compatibility mode, whose preset stops at Medium, draws the tier too.
 	{
 		name: 'clouds-flat',
 		sketch: 'tests/pages/sketches/clouds-sketch.ts?mode=sky',
@@ -1938,7 +1911,6 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		hold: 0,
 		size: [ROOM_IMAGE.width, ROOM_IMAGE.height],
 		switches: ['occlusion=off'],
-		sketchSwitchesOn: COMPAT_KEEPS_MSAA,
 	},
 	{
 		name: 'room-fxaa',
@@ -1946,7 +1918,6 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		hold: 0,
 		size: [ROOM_IMAGE.width, ROOM_IMAGE.height],
 		switches: ['occlusion=off', 'antialias=fxaa'],
-		sketchSwitchesOn: COMPAT_KEEPS_MSAA,
 	},
 	// A scene that spans grid cells, with a turned tree and a camera on a turned rig.
 	{
@@ -2116,8 +2087,8 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 	),
 	// Car-sized boxes standing on a street, in the last cascade from above, and from a low angle in
 	// the first cascade and in the last. Each box's shadow must meet its base with no lit line
-	// between them. Compatibility mode draws High's bounce light on HDR color with FXAA, and its
-	// edges differ from MSAA's, so every tier keeps a picture of its own.
+	// between them. The bounce light draws on WebGPU and WebGL2 but not on compatibility mode's
+	// 8-bit path at Medium (D-284), so every tier keeps a picture of its own.
 	...['', 'near', 'far'].map(
 		(view): ImageTest => ({
 			name: view === '' ? 'shadows-contact' : `shadows-contact-${view}`,
@@ -2242,7 +2213,7 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 	),
 	// Point light shadows: one point light among casters on every side, whose shadows fall across
 	// the six tiles of its cube onto the ground and a wall. The switch turns point light shadows
-	// on at every preset.
+	// on, as compatibility mode's presets, which stop at Medium, leave them off.
 	{
 		name: 'point-shadows',
 		sketch: 'tests/pages/sketches/point-shadows-sketch.ts',
@@ -2409,7 +2380,6 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 			hold: 0,
 			size: [MORPH_IMAGE.width, MORPH_IMAGE.height],
 			sameOnEveryTier: true,
-			sketchSwitchesOn: COMPAT_KEEPS_MSAA,
 			...(variant && { tolerance: { maxDiffRatio: 0.002 } }),
 		}),
 	),
@@ -2421,7 +2391,6 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		hold: 0,
 		size: [MORPH_IMAGE.width, MORPH_IMAGE.height],
 		sameOnEveryTier: true,
-		sketchSwitchesOn: COMPAT_KEEPS_MSAA,
 	},
 	{
 		name: 'morph-names',
@@ -2429,7 +2398,6 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		hold: 0,
 		size: [MORPH_IMAGE.width, MORPH_IMAGE.height],
 		reference: 'morph',
-		sketchSwitchesOn: COMPAT_KEEPS_MSAA,
 	},
 	// WebGL2 keeps a preset's count of each object's weights, the largest. With two kept, the third
 	// sphere draws without its smallest weight, as the scene with that weight set to 0 draws it.
@@ -2496,9 +2464,8 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		sameOnEveryTier: true,
 		tolerance: { maxDiffRatio: 0.005 },
 	},
-	// Compatibility mode starts on the 8-bit path, which the engine's capabilities report, and moves
-	// to HDR color with FXAA for High's bounce light, as it cannot multisample float targets. Its
-	// edges differ from MSAA's, so it keeps references of its own.
+	// Compatibility mode takes the 8-bit path, which averages the samples of antialiased edges after
+	// the tone mapping, so its edges differ from the HDR path's and it keeps references of its own.
 	{ name: 'vertex-formats-compat', ...VERTEX_FORMATS, tiers: ['compat'], expect: { hdr: false } },
 	// Meshes whose positions, normals, tangents, texture coordinates, colors, joints and weights
 	// are 8-bit and 16-bit integers, normalized and plain, and their float twins, which hold the
@@ -2528,8 +2495,8 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		sameOnEveryTier: true,
 		tolerance: { maxDiffRatio: 0.005 },
 	},
-	// Compatibility mode starts on the 8-bit path and moves to HDR color with FXAA for High's bounce
-	// light, so its edges differ from MSAA's and it keeps references of its own.
+	// Compatibility mode's 8-bit path averages antialiased edges after the tone mapping, so it keeps
+	// references of its own.
 	{ name: 'generators-compat', ...GENERATORS, tiers: ['compat'], expect: { hdr: false } },
 	// Towers on a floor that runs into fog, lit and unlit, and two towers whose materials turn fog
 	// off: each fog curve, fog that thins with height, and fog that glows toward a low sun. The
@@ -2744,8 +2711,8 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 	// colored squares, over a floor, a wall and a sphere in the beam. The map's colors tint the
 	// light, and its pattern shows the projection on both GPU paths and in compatibility mode. The
 	// bounce light adds the beam's reflected light to the wall beside the sphere and to the sphere's
-	// lower edge on every GPU path. Compatibility mode draws it on HDR color with FXAA, so every
-	// tier keeps a picture of its own.
+	// lower edge on WebGPU and WebGL2, but not on compatibility mode's 8-bit path at Medium (D-284), so
+	// every tier keeps a picture of its own.
 	{
 		name: 'spot-map',
 		sketch: 'tests/pages/sketches/spot-map-sketch.ts',
@@ -3220,7 +3187,6 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		sketch: 'tests/pages/sketches/alpha-mask-sketch.ts',
 		hold: 0,
 		size: [MASK_IMAGE.width, MASK_IMAGE.height],
-		sketchSwitchesOn: COMPAT_KEEPS_MSAA,
 	},
 	// The same cards with alpha to coverage, whose cut edges MSAA smooths as it smooths their outer
 	// edges: in the pipeline where the scene color has alpha, and in the shader's own sample mask on
@@ -3230,7 +3196,6 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		sketch: 'tests/pages/sketches/alpha-mask-sketch.ts?mode=coverage',
 		hold: 0,
 		size: [MASK_IMAGE.width, MASK_IMAGE.height],
-		sketchSwitchesOn: COMPAT_KEEPS_MSAA,
 	},
 	// Alpha to coverage without MSAA, as the Low preset draws: a plain alpha test.
 	{
@@ -3248,7 +3213,6 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		sketch: 'tests/pages/sketches/alpha-mask-sketch.ts?shadows',
 		hold: 0,
 		size: [MASK_IMAGE.width, MASK_IMAGE.height],
-		sketchSwitchesOn: COMPAT_KEEPS_MSAA,
 	},
 	// The same with alpha to coverage, whose shadows cut at the cutoff too, and with the alpha hash,
 	// whose shadows take the hash's pattern in the light's pixels. three.js casts a hashed
@@ -3259,7 +3223,6 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 			sketch: `tests/pages/sketches/alpha-mask-sketch.ts?mode=${mode}&shadows`,
 			hold: 0,
 			size: [MASK_IMAGE.width, MASK_IMAGE.height],
-			...(mode === 'coverage' && { sketchSwitchesOn: COMPAT_KEEPS_MSAA }),
 		}),
 	),
 	// The same cards with the alpha hash: each ring draws the share of its points that its alpha
@@ -3399,7 +3362,6 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		size: [1280, 720],
 		swiftShaderSwitches: ['preset=low'],
 		timeoutSeconds: 300,
-		freeGrouping: GRASS_FREE_GROUPING,
 	},
 	// The wind add-on's own page: a field of cards that reads the air at each vertex. A gust
 	// crosses the field between the first hold and the second, so the pairs change where the gust
@@ -4192,7 +4154,6 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 			...(scene === 's5' && {
 				switches: ['anim=every'],
 				swiftShaderSwitches: [`n=${S5_SWIFTSHADER_COUNT}`],
-				freeGrouping: S5_FREE_GROUPING,
 			}),
 			...(scene === 's6' && { swiftShaderSwitches: [`n=${S6_SWIFTSHADER_COUNT}`] }),
 			...(scene === 's2' && { deviceTolerance: { maxDiffRatio: 0.002 } }),

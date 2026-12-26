@@ -43,8 +43,8 @@ export function isCheck(value: unknown): value is PresetCheck {
 /**
  * The preset that the player picked in the page's controls for the game at `gameKey`, which a
  * start runs instead of the engine's own choice, or undefined when the player made none. The
- * choice belongs to one game and one browser. It runs on every GPU path, and a crashed start can
- * still lower it.
+ * choice belongs to one game and one browser. Compatibility mode runs it at Medium at most, and a
+ * crashed start can still lower it.
  */
 export function readPresetChoice(
 	gameKey: string,

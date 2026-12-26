@@ -86,7 +86,8 @@ function textureOf(three: Three, name: S4TextureName, maxAnisotropy: number): Th
 runThreePage(
 	's4',
 	async (three, scene, _options, context) => {
-		const preset = chosenPreset(context.params);
+		const tier = context.rendererName === 'webgl' ? 'webgl2' : 'webgpu';
+		const preset = chosenPreset(tier, context.params);
 		const settings = twinSettings(preset);
 		const data = createS4();
 		scene.fog = new three.Fog(S4_FOG.color, S4_FOG.near, S4_FOG.far);

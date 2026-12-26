@@ -1,10 +1,10 @@
 /**
  * Whether the screen-space bounce light shows, on a device that keeps the 8-bit path only for MSAA,
- * such as compatibility mode (D-499). The preset's bounce light moves such a device to HDR color
- * with FXAA. Once the scene has loaded and drawn in HDR color for a while, the GPU measures what
- * the bounce light adds over a few frames. Where it adds nothing that the picture shows, the
- * device goes back to the 8-bit path with MSAA, and the bounce light, which that path cannot draw,
- * stays out. Where one frame shows it, the device keeps HDR color.
+ * such as compatibility mode (D-499). Bounce light that a page or a sketch asks for moves such a
+ * device to HDR color with FXAA. Once the scene has loaded and drawn in HDR color for a while, the
+ * GPU measures what the bounce light adds over a few frames. Where it adds nothing that the
+ * picture shows, the device goes back to the 8-bit path with MSAA, and the bounce light, which that
+ * path cannot draw, stays out. Where one frame shows it, the device keeps HDR color.
  *
  * A later measure runs on the output that the device has, and only its answer moves the device, so
  * one change moves the output at most once. On HDR color the measure is exact. On the 8-bit path

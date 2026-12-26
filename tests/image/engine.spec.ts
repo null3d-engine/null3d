@@ -557,9 +557,10 @@ const FIRST_USE_SKETCHES: Partial<Record<ShaderFeature, string>> = {
 const FIRST_USE_SWITCHES: Partial<Record<ShaderFeature, string>> = {
 	instance_index: '&instances=index',
 	occlusion: '&occlusion=on',
-	// The tier starts above Medium, so a page at a lighter preset turns it on with its steps.
+	// The tier starts above Medium, which compatibility mode stops at.
 	clouds: '&cloudSteps=32',
-	// The layered clouds load on a preset that marches them; Medium draws their planes.
+	// The layered clouds load on a preset that marches them; compatibility mode stops at Medium,
+	// which draws their planes.
 	cloud_layers: '&cloudSteps=32',
 	// A sky at High draws the tier over it, which would download the clouds' file as well. These
 	// pages draw the flat layer alone, so each keeps the one file that its own feature loads.

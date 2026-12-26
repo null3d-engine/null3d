@@ -11,9 +11,11 @@
 // each frame that they cover, and mark the ones that answer the other way, which keep HDR color
 // with FXAA where MSAA would do: the price of the estimate.
 //
-// The short list runs in the suite. NULL3D_BOUNCE_ESTIMATE=all runs every compatibility mode scene
-// of the manifest at High and Ultra, the presets whose bounce light draws, which takes hours on the
-// software GPU, and a list of the short list's test names, joined by commas, runs those alone.
+// Compatibility mode's presets stop at Medium, which draws no bounce light of its own, so only a
+// scene that asks for the light draws it there. The short list runs in the suite: the bounce room's
+// variants, at Low and Medium. NULL3D_BOUNCE_ESTIMATE=all runs every compatibility mode scene of the
+// manifest at Medium, which takes hours on the software GPU, and a list of the short list's test
+// names, joined by commas, runs those alone.
 
 import { expect, type Page, test } from '@playwright/test';
 import { NEGLIGIBLE_SHARE } from '../../packages/engine/src/quality/bounce-verdict.ts';
@@ -30,13 +32,11 @@ interface Counts {
 
 const negligible = (counted: number, texels: number) => counted <= texels * NEGLIGIBLE_SHARE;
 
-/** The scenes of the suite's run: the bounce room's variants, and scenes whose light is faint. */
+/** The scenes of the suite's run: the bounce room's variants. */
 const SHORT: readonly [string, string | undefined][] = [
 	['bounce-bounce', 'pipelined'],
 	['bounce-grid', 'pipelined'],
 	['bounce-gloss-bounce', 'pipelined'],
-	['vegetation-grass-shadow', 'pipelined'],
-	['s1-cells-off', undefined],
 ];
 
 /**
@@ -46,9 +46,7 @@ const SHORT: readonly [string, string | undefined][] = [
  * pass it unseen.
  */
 const COUNTED: Readonly<Record<string, readonly string[]>> = {
-	'bounce-bounce': ['medium', 'high', 'ultra'],
-	'vegetation-grass-shadow': ['high', 'ultra'],
-	's1-cells-off': ['high', 'ultra'],
+	'bounce-bounce': ['medium'],
 };
 
 const chosen = process.env.NULL3D_BOUNCE_ESTIMATE;
@@ -59,23 +57,14 @@ const runs = all
 	: chosen
 		? listed.filter((run) => chosen.split(',').includes(run.test))
 		: listed;
-const presets = all || chosen ? ['high', 'ultra'] : ['low', 'medium', 'high', 'ultra'];
+const presets = all || chosen ? ['medium'] : ['low', 'medium'];
 
 /**
  * The least time for one page, in milliseconds. A scene whose manifest entry gives the software GPU
  * longer has its own time.
  */
 const PAGE_MS = 120_000;
-/**
- * The grass's time in this check. On a CI runner's software GPU, with 4 cores, its pages at High
- * and Ultra draw the 8-bit path's MSAA frames that only this check's switch asks for, and one MSAA
- * pipeline build there took about 120 s while the frames waited for it: frames went on after it,
- * so the page was slow, not stuck, and 3 of 11 runs went past the manifest's 300 s. A Mac's real
- * GPU draws both grass pages of the check in 4.2 s.
- */
-const GRASS_MS = 600_000;
-const pageMs = (run: (typeof runs)[number]) =>
-	run.test === 'vegetation-grass-shadow' ? GRASS_MS : Math.max(PAGE_MS, run.timeoutSeconds * 1000);
+const pageMs = (run: (typeof runs)[number]) => Math.max(PAGE_MS, run.timeoutSeconds * 1000);
 
 /** The page of a run at a preset, with the switch that counts both measures. */
 function countedPath(path: string, preset: string): string {
@@ -130,34 +119,21 @@ async function checkPage(
 	};
 }
 
-const TITLE = `the 8-bit path's estimate never finds the bounce light negligible where HDR color's measure finds that it shows`;
-/** The grass's pages at High and Ultra, the slow ones, which run as tests of their own. */
-const slow = (run: (typeof runs)[number], preset: string) =>
-	run.test === 'vegetation-grass-shadow' && (preset === 'high' || preset === 'ultra');
 const pages = runs.flatMap((run) => presets.map((preset) => ({ run, preset })));
 
-// The grass's slow pages are tests of their own, and the tests run in parallel, so the shard split
-// puts each in a shard of its own with room for a page that runs to its cap.
-test.describe.configure({ mode: 'parallel' });
-
-test(`${TITLE}, all but the grass at High and Ultra`, async ({ page }) => {
-	const own = pages.filter(({ run, preset }) => !slow(run, preset));
-	test.setTimeout(own.reduce((sum, { run }) => sum + pageMs(run) + 10_000, 0));
+test("the 8-bit path's estimate never finds the bounce light negligible where HDR color's measure finds that it shows", async ({
+	page,
+}) => {
+	test.setTimeout(pages.reduce((sum, { run }) => sum + pageMs(run) + 10_000, 0));
 	const failed: string[] = [];
 	let counted = 0;
-	for (const { run, preset } of own) {
+	for (const { run, preset } of pages) {
 		const check = await checkPage(page, run, preset);
 		if (check.failure) failed.push(check.failure);
 		if (check.counted) counted++;
 	}
 	expect(failed).toEqual([]);
-	// The short list and every scene hold bounce-bounce at High, whose light shows, so a run of
+	// The short list and every scene hold bounce-bounce at Medium, whose light shows, so a run of
 	// either that counts no page at all has lost the rounds.
 	if (!chosen || all) expect(counted, 'no page counted both measures').toBeGreaterThan(0);
 });
-
-for (const { run, preset } of pages.filter(({ run, preset }) => slow(run, preset)))
-	test(`${TITLE}, ${run.test} at ${preset}`, async ({ page }) => {
-		test.setTimeout(pageMs(run) + 30_000);
-		expect((await checkPage(page, run, preset)).failure).toBeUndefined();
-	});

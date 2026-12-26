@@ -10,9 +10,9 @@
 // When the page sends 'glass', it adds a box that lets light through, which makes each frame copy
 // its scene, and answers 'glass'. With the message's data 'unused', it makes a glass material, a
 // material that reads the scene's depth and a decal material, which no object takes, so no frame
-// copies its scene. With ?scene=grid, a light probe grid lights the scene, which takes the place of
-// the bounce light. With ?scene=scatter, a box has a material that scatters, and the bounce light
-// is off.
+// copies its scene. With ?scene=grid, the sketch asks for High's bounce light, and a light probe
+// grid lights the scene, which takes the place of that light. With ?scene=scatter, the sketch asks
+// for High's subsurface blur, a box has a material that scatters, and the bounce light is off.
 import { bakeProbes, defineSketch } from '@null3d/engine';
 import { createWind, type Wind } from '@null3d/wind';
 
@@ -27,6 +27,8 @@ fn surface(input: SurfaceInput) -> Surface {
 const own = new URL(import.meta.url).searchParams;
 const calibrate = own.get('calibrate');
 const lightScene = own.get('scene');
+/** High's bounce rays and subsurface blur taps, which the light scenes ask for at any preset. */
+const HIGH_LIGHT = { bounceRays: 4, subsurfaceSamples: 17 } as const;
 /** The boxes of the later work, and the width and height of each one's map. */
 const BOXES = 8;
 const MAP_SIZE = 2048;
@@ -70,6 +72,7 @@ export default defineSketch(
 			page.post('grown', null);
 		};
 		if (lightScene === 'grid') {
+			quality.set({ bounceRays: HIGH_LIGHT.bounceRays });
 			const grid = bakeProbes(scene, { box: { min: [-1, 0, -1], max: [1, 1, 1] } }).finish();
 			scene.setLightProbeGrid({
 				texture: grid.toTexture(textures),
@@ -79,7 +82,7 @@ export default defineSketch(
 			});
 		}
 		if (lightScene === 'scatter') {
-			quality.set({ bounceRays: 0 });
+			quality.set({ bounceRays: 0, subsurfaceSamples: HIGH_LIGHT.subsurfaceSamples });
 			scene.createMesh({
 				mesh: geometry.box(),
 				material: materials.standard({ subsurfaceRadius: 0.01 }),

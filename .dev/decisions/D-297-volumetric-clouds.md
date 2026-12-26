@@ -33,8 +33,8 @@ that never draws them from paying?
 - **The cost is a setting.** `cloudSteps` is a live quality setting: Low 0, Medium 0, High 32,
   Ultra 48. 0 draws the flat layer; above 0 the sky marches that many steps along each ray. The
   preset table publishes it, so the tier's cost is visible beside the settings it trades against.
-  Every GPU path draws it on High and Ultra, and a page on a lighter preset reaches the tier
-  through the setting.
+  WebGPU and WebGL2 draw it on High and Ultra. Compatibility mode stops at Medium, so a page
+  there, and a page on a lighter preset, reaches the tier through the setting.
 - **Both skies, and their maps.** The analytic sky and the physical sky each draw the march over
   their own light, and each sky map's steps draw it, at most 16 a ray, in the same place of the map
   that the flat layer took: the generator's `sky` step for the analytic sky, and its `panorama` step

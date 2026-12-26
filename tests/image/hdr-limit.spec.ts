@@ -190,10 +190,7 @@ for (const name of ['hdr-limit', 'hdr-limit-bloom'])
 				expectGlow(image, run.id);
 				continue;
 			}
-			// The sphere is four pixels across, so FXAA, which compatibility mode draws with at High,
-			// blends the ring around its center pixel with the dark room. Light stored as infinity
-			// would turn the center black too.
-			const sphere = darkest(image, SPHERE, 0);
+			const sphere = darkest(image, SPHERE, 1);
 			expect
 				.soft(sphere.value, `${run.id}: the sphere at ${sphere.at}`)
 				.toBeGreaterThanOrEqual(WHITE);

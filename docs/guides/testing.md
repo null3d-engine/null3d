@@ -304,7 +304,7 @@ A page that turns that off with `?load-frames=off` can capture the scene before 
 
 Pass `preset: 'low'` to `createEngine` ([engine.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/engine.ts)). The engine picks a preset from the device's pointer, screen and memory. It never reads the GPU's name ([chooser.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/quality/chooser.ts)).
 
-A software runner reports the hints of a desktop, so the engine starts it at High on every GPU path. A memory reading under 4 GB lowers the start by one. The calibration then spends up to 6 seconds after the scene settles measuring frames that the CPU cannot draw in time. A test browser that emulates touch and a small screen counts as a phone or a tablet, and calibrates too.
+A software runner reports the hints of a desktop, so the engine starts it at High, or at Medium in compatibility mode, which caps the preset there. A memory reading under 4 GB lowers the start by one. The calibration then spends up to 6 seconds after the scene settles measuring frames that the CPU cannot draw in time. A test browser that emulates touch and a small screen counts as a phone or a tablet, and calibrates too.
 
 Naming the preset skips the calibration. The calibration runs only when the engine chooses the preset itself, so a named preset, the `?preset=` switch and hold mode skip it ([engine.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/engine.ts)). A test that must measure a known preset names it.
 
@@ -447,7 +447,7 @@ When the path that you ship matters, test it once on a machine with a GPU. There
 | `?hold=1.5` | Hold mode at 1.5 seconds of sketch time; a bare `?hold` holds at the `hold` option's time, or at 0 |
 | `?gpu=webgpu`, `?gpu=compat`, `?gpu=webgl2` | Force a GPU tier, where the device has it |
 | `?direct=on`, `?direct=off` | On WebGPU, force the direct or the indirect draw path on any device, in place of the start-up probe's choice, to compare GPU time. The probe runs only on an Apple GPU in WebKit. `engine.capabilities.directDraws` says which path the engine took, and `engine.capabilities.drawPath` says why ([Performance guide](performance.md#how-the-engine-batches-builds-pipelines-and-times-frames)) |
-| `?preset=low`, `?preset=medium`, `?preset=high`, `?preset=ultra` | Fix the quality preset, on any GPU path, and it wins over the crash marker: a crashed start does not lower it |
+| `?preset=low`, `?preset=medium`, `?preset=high`, `?preset=ultra` | Fix the quality preset, within the GPU path's highest, and it wins over the crash marker: a crashed start does not lower it |
 | `?aa=msaa`, `?aa=fxaa`, `?aa=none` | Set the anti-aliasing mode, in place of the `antialias` option. A phone or tablet without transient attachments still draws FXAA for `msaa` on WebGPU ([Anti-aliasing](../concepts/backends.md#color-and-anti-aliasing-on-each-tier)) |
 | `?min-ratio=1`, `?min-ratio=0` | Set the fewest device pixels per CSS pixel that the scene draws at, in place of the `minPixelRatio` option, or take that floor away ([A floor in CSS pixels](../concepts/quality-presets.md#a-floor-in-css-pixels)) |
 | `?target-fps=display`, `?target-fps=90` | Set the frame rate that the calibration and the governor defend, in place of the `targetFps` option: the display's full rate, or at most that many frames per second ([The target frame rate](../concepts/quality-presets.md#the-target-frame-rate)) |

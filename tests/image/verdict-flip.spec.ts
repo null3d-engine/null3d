@@ -18,7 +18,7 @@ test('the verdict moves compatibility mode to HDR color and back twice with no f
 	page,
 }) => {
 	test.setTimeout(300_000);
-	await page.goto('verdict-flip.html?gpu=compat&preset=high');
+	await page.goto('verdict-flip.html?gpu=compat&preset=medium');
 	const result = await pageResult<VerdictFlipResult>(page, 280_000);
 	console.log(`verdict flip: ${JSON.stringify(result)}`);
 	expect(result.error).toBeUndefined();

@@ -59,7 +59,6 @@ run('warm-up', async () => {
 	const playPreset = engine.mode.preset;
 	engine.postToSketch('add');
 	await warmed;
-	const playAntialias = engine.quality.antialias;
 	progress('added object warmed');
 	const added = await adding;
 	const after = await engine.measure(SECONDS);
@@ -80,7 +79,6 @@ run('warm-up', async () => {
 		firstFramePipelines: settling.load.firstFramePipelines,
 		firstFramePreset: settling.load.firstFramePreset,
 		playPreset,
-		playAntialias,
 		warmUpMs: settling.load.warmUpMs,
 		engineStartMs: settling.load.engineStartMs,
 		firstFrameDoneMs: settling.load.firstFrameDoneMs,

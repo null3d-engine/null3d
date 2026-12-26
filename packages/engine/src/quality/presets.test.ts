@@ -780,8 +780,8 @@ describe('drawsHdrLight', () => {
 		...more,
 	});
 
-	it('is true on High and Ultra on every GPU path, whose bounce light and blur need HDR color', () => {
-		for (const tier of ['webgpu', 'webgpu-compat', 'webgl2'] as const)
+	it('is true on High and Ultra on WebGPU and WebGL2, whose bounce light and blur need HDR color', () => {
+		for (const tier of ['webgpu', 'webgl2'] as const)
 			for (const preset of ['high', 'ultra'] as const)
 				expect([tier, preset, drawsHdrLight(facts(preset, tier))]).toEqual([tier, preset, true]);
 	});
@@ -794,18 +794,18 @@ describe('drawsHdrLight', () => {
 	});
 
 	it("is false where the light would draw nothing: a light probe grid replaces the bounce light, or the page left out the screen's light, and no material scatters", () => {
-		expect(drawsHdrLight(facts('high', 'webgpu-compat', { probeGrid: true }))).toBe(true);
-		expect(drawsHdrLight(facts('high', 'webgpu-compat', { scatters: false }))).toBe(true);
-		expect(
-			drawsHdrLight(facts('high', 'webgpu-compat', { probeGrid: true, scatters: false })),
-		).toBe(false);
-		expect(
-			drawsHdrLight(facts('high', 'webgpu-compat', { screenLight: false, scatters: false })),
-		).toBe(false);
+		expect(drawsHdrLight(facts('high', 'webgl2', { probeGrid: true }))).toBe(true);
+		expect(drawsHdrLight(facts('high', 'webgl2', { scatters: false }))).toBe(true);
+		expect(drawsHdrLight(facts('high', 'webgl2', { probeGrid: true, scatters: false }))).toBe(
+			false,
+		);
+		expect(drawsHdrLight(facts('high', 'webgl2', { screenLight: false, scatters: false }))).toBe(
+			false,
+		);
 	});
 
 	it("is false for the bounce light while one of the core's debug views replaces the lit picture", () => {
-		const view = facts('high', 'webgpu-compat', { debugView: true });
+		const view = facts('high', 'webgl2', { debugView: true });
 		expect(drawsBounceLight(view)).toBe(false);
 		expect(drawsHdrLight(view)).toBe(true);
 		expect(drawsHdrLight({ ...view, scatters: false })).toBe(false);

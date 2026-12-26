@@ -289,13 +289,13 @@ const CASES: Record<string, Case> = {
 			},
 		};
 	},
-	// The volumetric cloud tier draws over the sky, which ?cloudSteps=32 turns on at any preset:
-	// Medium draws the flat layer.
+	// The volumetric cloud tier draws over the sky, which ?cloudSteps=32 turns on for every GPU
+	// path: compatibility mode's preset stops at Medium, which draws the flat layer.
 	clouds: ({ scene }) => {
 		scene.setBackground({ sky: { cloudCoverage: 0.5, cloudDensity: 0.5, time: 4 } });
 	},
 	// The physical sky's layered clouds load their shader on first use when the sky sets `clouds`
-	// and the preset marches them, which the page's switch turns on at any preset.
+	// and the preset marches them, which the page's switch keeps above Medium on every path.
 	cloud_layers: ({ scene }) => {
 		scene.setBackground({
 			atmosphere: {

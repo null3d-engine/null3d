@@ -100,7 +100,15 @@ for (const gpu of gpus) {
 			);
 			expect(result.error).toBeUndefined();
 			expect(result.failures).toEqual([]);
-			expect(result.preset).toBe(result.requested);
+			// Compatibility mode caps the preset at Medium, so a higher preset has no higher settings
+			// to drive there.
+			if (result.preset !== result.requested) {
+				expect(result.tier).toBe('webgpu-compat');
+				console.log(
+					`  ${result.requested} is capped to ${result.preset} on ${result.tier}, so there is no higher preset to drive`,
+				);
+				return;
+			}
 			const light = result.light;
 			const heavy = result.heavy;
 			const settle = result.settle;

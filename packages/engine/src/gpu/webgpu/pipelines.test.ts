@@ -428,8 +428,9 @@ describe('the WebGPU pipeline layouts', () => {
 		expect(found).toEqual([]);
 	});
 
-	// High and Ultra run GPU occlusion culling and the exposure histogram in compatibility mode too,
-	// whose workgroups hold half as many invocations as full WebGPU's.
+	// Compatibility mode runs the exposure histogram from Medium up, and a page can turn GPU
+	// occlusion culling on there, so every compute workgroup must fit its invocations, which are
+	// half as many as full WebGPU's.
 	it("keep every compute workgroup within compatibility mode's invocations", () => {
 		const pipelines = new Pipelines(fakeDevice(), deviceShaders());
 		const found: string[] = [];

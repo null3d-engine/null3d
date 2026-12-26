@@ -308,7 +308,7 @@ describe('feature scenes', () => {
 		// A scene whose compatibility tier differs more than its own rule takes a limit for that tier
 		// alone: the shadows' catcher, the wide morph scene, and the glTF scenes whose bright edges on
 		// black that 8-bit path averages, plus the two environment scenes and the points above, and the
-		// blended scenes that compatibility mode draws with FXAA.
+		// blended and glass scenes that compatibility mode draws with FXAA.
 		for (const scene of [
 			'shadow-catcher',
 			'morph',
@@ -321,11 +321,7 @@ describe('feature scenes', () => {
 			'gltf-instancing',
 			'gltf-meshopt-ext',
 			'gltf-clearcoat',
-			'gltf-clearcoat-env',
 			'gltf-dispersion',
-			'gltf-iridescence-metallic',
-			'gltf-iridescence-suzanne',
-			'gltf-ktx2',
 			'gltf-toy-car',
 			'gltf-transmission-mask',
 		])
@@ -386,20 +382,13 @@ describe('feature scenes', () => {
 		expect(featureScene('s1')).toBeUndefined();
 	});
 
-	test("draw null3D's side as the image test on each null3D kind's tier, with the scene's switches, and without the screen's light where compatibility mode keeps MSAA", () => {
+	test("draw null3D's side as the image test on each null3D kind's tier, with the scene's switches", () => {
 		const shadows = featureScene('shadows');
 		const tone = featureScene('tone-aces');
 		if (!shadows || !tone) throw new Error('the feature scenes lost the shadows or ACES');
-		expect(featurePagePath(shadows, 'null3d-webgpu', imagePath)).toBe(imagePath('webgpu'));
-		expect(featurePagePath(shadows, 'null3d-compat', imagePath)).toBe(
-			`${imagePath('compat')}&leaveOut=screen_light`,
-		);
+		expect(featurePagePath(shadows, 'null3d-compat', imagePath)).toBe(imagePath('compat'));
 		expect(featurePagePath(tone, 'null3d-webgl2', imagePath)).toBe(
 			`${imagePath('webgl2')}&antialias=none`,
-		);
-		// A scene without anti-aliasing has no MSAA to keep, and ambient occlusion needs the light.
-		expect(featurePagePath(tone, 'null3d-compat', imagePath)).toBe(
-			`${imagePath('compat')}&antialias=none`,
 		);
 		expect(featurePagePath(shadows, 'null3d-webgpu-low', imagePath)).toBeNull();
 	});
@@ -507,7 +496,7 @@ describe('the scenes', () => {
 });
 
 describe('the pages', () => {
-	test('each hold page lives in its engine folder with its GPU switch, hold mode and preset, and leaves out the screen light in compatibility mode where the checks compare the scene', () => {
+	test('each hold page lives in its engine folder with its GPU switch, hold mode and preset', () => {
 		expect(holdPagePath('s1', 'threejs-webgl')).toBe(
 			'/bench/pages/threejs/s1.html?renderer=webgl&hold&preset=high',
 		);
@@ -521,10 +510,7 @@ describe('the pages', () => {
 			'/bench/pages/null3d/s2.html?gpu=webgpu&hold&preset=high',
 		);
 		expect(holdPagePath('s1', 'null3d-compat')).toBe(
-			'/bench/pages/null3d/s1.html?gpu=compat&hold&preset=high&leaveOut=screen_light',
-		);
-		expect(holdPagePath('s6', 'null3d-compat')).toBe(
-			'/bench/pages/null3d/s6.html?gpu=compat&hold&preset=high',
+			'/bench/pages/null3d/s1.html?gpu=compat&hold&preset=high',
 		);
 		expect(pagePath('s1', 'scene-code', 'n=1000')).toBe('/bench/pages/scene-code/s1.html?n=1000');
 	});

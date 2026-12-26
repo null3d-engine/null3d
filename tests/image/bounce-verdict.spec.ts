@@ -1,8 +1,8 @@
-// The bounce light's verdict in compatibility mode at High (D-499). A held scene whose bounce light
+// The bounce light's verdict in compatibility mode (D-499). Its presets stop at Medium, which draws
+// no bounce light, so the bounce room asks for the light itself. A held scene whose bounce light
 // adds nothing goes back to MSAA in its second round, and a scene whose light shows keeps HDR color
 // with FXAA. Every run of the same held frames reaches the same verdict, and the engine hands the GPU
-// the same lists, as their digests show: the pixels may still differ within a test's bound of free
-// pixel grouping, as the grass's do on an Apple GPU.
+// the same lists, as their digests show.
 //
 // The dark blue room is the bounce room lit only by a pure blue glowing panel (`?saturated=` in the
 // bounce sketch). Its bounce light's luminance is a fourteenth of its blue. At a panel of 0.002 the
@@ -20,8 +20,6 @@ import { manifestRun } from './manifest.ts';
 const RUNS = 3;
 
 for (const [name, mode, expected, panel] of [
-	['s1-cells-off', undefined, 'msaa', undefined],
-	['vegetation-grass-shadow', 'pipelined', 'fxaa', undefined],
 	['bounce-bounce', 'pipelined', 'fxaa', undefined],
 	['bounce-bounce', 'pipelined', 'fxaa', 0.002],
 	['bounce-bounce', 'pipelined', 'msaa', 0.0001],

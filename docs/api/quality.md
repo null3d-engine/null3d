@@ -95,7 +95,7 @@ page.onMessage(async (name, data) => {
 
 The calibration is different: when it changes the preset after the setup, the settings that the setup changed with `set` keep their values.
 
-Every GPU path runs every preset, so a menu offers all four. The [Skyway showcase](https://github.com/null3d-engine/null3d/tree/main/examples/showcase/skyway) switches presets from a menu.
+WebGPU and WebGL2 run every preset. WebGPU's compatibility mode runs on a reduced GPU, so it runs Medium at most: `setPreset('ultra')` there runs Medium. `quality.highest` names that cap, so a menu shows the presets above it as unavailable. The [Skyway showcase](https://github.com/null3d-engine/null3d/tree/main/examples/showcase/skyway) switches presets from a menu.
 
 ```ts
 export default defineSketch(({ quality, page }) => {

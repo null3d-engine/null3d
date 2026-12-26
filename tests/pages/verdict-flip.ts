@@ -1,4 +1,4 @@
-// Turns a room's only light on and off during play in compatibility mode at High, so the bounce
+// Turns a room's only light on and off during play in compatibility mode, so the bounce
 // light's verdict moves the frames from the 8-bit path with MSAA to HDR color with FXAA and back,
 // twice over. Each move to the 8-bit path drops the HDR targets, and each move back makes them
 // again on the ids they held. The page reports the anti-aliasing that the frames reached after each

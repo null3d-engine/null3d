@@ -364,19 +364,6 @@ describe('the runs of a test', () => {
 		expect(path).toContain('sketch=/sketches/s.ts%3Fx%3D1');
 	});
 
-	it("adds a path's own sketch switches to the sketch's query on that path alone", () => {
-		const runs = imageRuns([
-			{ name: 'a', sketch: 's.ts', hold: 0, sketchSwitchesOn: { compat: ['bounce=off'] } },
-			{ name: 'b', sketch: 's.ts?x=1', hold: 0, sketchSwitchesOn: { compat: ['bounce=off'] } },
-		]);
-		const path = (test: string, tier: string) =>
-			(runs.find((r) => r.test === test && r.tier === tier) as ImageRun).path;
-		expect(path('a', 'compat').endsWith('sketch=/s.ts%3Fbounce%3Doff')).toBe(true);
-		expect(path('b', 'compat').endsWith('sketch=/s.ts%3Fx%3D1%26bounce%3Doff')).toBe(true);
-		expect(path('a', 'webgpu').endsWith('sketch=/s.ts')).toBe(true);
-		expect(path('b', 'webgl2').endsWith('sketch=/s.ts%3Fx%3D1')).toBe(true);
-	});
-
 	it('names the first mode, which every later mode on the tier must match', () => {
 		expect(run('boxes-compat-pipelined').sameAs).toBeUndefined();
 		expect(run('boxes-compat-low-latency').sameAs).toBe('boxes-compat-pipelined');
@@ -1343,13 +1330,10 @@ describe("judging a run's result", () => {
 	it('gives a bound only to the tiers and modes that a test measured', () => {
 		const bounded = IMAGE_RUNS.filter((r) => r.freeGrouping !== undefined);
 		expect(bounded.map((r) => `${r.id} ${JSON.stringify(r.freeGrouping)}`).sort()).toEqual([
-			's5-compat-low-latency {"fxaa":{"pixels":30000,"levels":44}}',
-			's5-compat-pipelined {"fxaa":{"pixels":30000,"levels":44}}',
 			's5-single-sample-compat-low-latency {"none":{"pixels":250,"levels":24}}',
 			's5-single-sample-compat-pipelined {"none":{"pixels":250,"levels":24}}',
 			's5-single-sample-webgpu-low-latency {"none":{"pixels":250,"levels":24}}',
 			's5-single-sample-webgpu-pipelined {"none":{"pixels":250,"levels":24}}',
-			'vegetation-grass-shadow-compat-pipelined {"fxaa":{"pixels":1000,"levels":30}}',
 		]);
 	});
 

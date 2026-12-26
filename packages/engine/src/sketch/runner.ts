@@ -2281,7 +2281,11 @@ export class SketchRunner {
 			switchPipelines: (preset) => this.ahead?.switchPipelines(preset),
 		};
 		return calibration.calibratePreset(host, {
-			highest: calibrateTo ?? CALIBRATION_CEILING,
+			highest:
+				calibrateTo ??
+				(presetIndex(quality.highest) < presetIndex(CALIBRATION_CEILING)
+					? quality.highest
+					: CALIBRATION_CEILING),
 			start: checkStart(quality.preset, this.setupRefreshHz, maxTargetFps),
 			loadMs: this.setUp ? undefined : this.sketch.quality.calibrationLoadMs,
 			spentMs: readMs,
@@ -3935,7 +3939,7 @@ export class SketchRunner {
 	 * sky layer, or clouds that the settings march over the sky turn on, on a device that started
 	 * on the 8-bit path only for MSAA, the core moves to HDR
 	 * color with FXAA for the engine's life. High's and Ultra's light moves it too, so those presets
-	 * draw it on every GPU path. The bounce light alone moves it while the light's verdict says that
+	 * draw it on WebGPU and WebGL2. The bounce light alone moves it while the light's verdict says that
 	 * the light shows: the measure can send it back to MSAA (D-499). Returns true when the output
 	 * changed: the frame has new targets and pipelines, so the thread that draws holds it until they
 	 * are built, and the frame before stays on screen meanwhile.

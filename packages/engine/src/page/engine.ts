@@ -31,10 +31,12 @@ import {
 	deviceKind,
 	governorRuns,
 	gpuOcclusionChoice,
+	memoryPreset,
 	type PresetRequest,
 	textureMemoryCap,
 	uncheckedPreset,
 	visitorPreset,
+	withinTier,
 } from '../quality/chooser';
 import { readDeviceHints } from '../quality/device-hints';
 import {
@@ -245,9 +247,10 @@ export interface EngineOptions {
 	sketchData?: unknown;
 	/**
 	 * The quality preset: `auto`, the default, lets the engine choose one for the device, and
-	 * `low`, `medium`, `high` or `ultra` names one, which runs on every GPU path. After a start that
-	 * crashed the tab, the engine starts a preset lower. Another value fails with E1213. The
-	 * `?preset=` switch wins over it.
+	 * `low`, `medium`, `high` or `ultra` names one. WebGPU and WebGL2 run every preset; WebGPU's
+	 * compatibility mode, a reduced GPU, runs `medium` at most. After a start that crashed the tab,
+	 * the engine starts a preset lower. Another value fails with E1213. The `?preset=` switch wins
+	 * over it.
 	 */
 	preset?: 'auto' | QualityPreset;
 	/**
@@ -2914,7 +2917,7 @@ async function startEngine(
 	const maximumMiB = memoryMaximumMiB(
 		options.memory?.maximumMiB,
 		switches.memoryMiB,
-		presetValue('memoryMaximumMiB', choosePreset(presetRequest)),
+		presetValue('memoryMaximumMiB', memoryPreset(presetRequest)),
 	);
 	// Checked before any download, so an old browser learns at once why the engine cannot run.
 	checkBrowser();
@@ -3970,13 +3973,13 @@ async function startEngine(
 		// Where the page draws, it moves the label elements right after each frame it draws.
 		const labels = new PageLabels(views, renderThread === 'main');
 		pageLabels = labels;
-		const chosen = choosePreset(presetRequest);
+		const chosen = choosePreset(presetRequest, tier);
 		// A preset that the visitor picked in the sketch's controls belongs to this sketch on this
-		// browser. It replaces the engine's own choice, still lowered by a crashed start, and no
-		// calibration measures it: the visitor's choice stands.
+		// browser. It replaces the engine's own choice, capped by the GPU path and still lowered by a
+		// crashed start, and no calibration measures it: the visitor's choice stands.
 		const visitorChoice =
 			choiceAllowed && !switches.freshCheck ? readPresetChoice(gameKey) : undefined;
-		const chosenByVisitor = visitorPreset(visitorChoice, history.crashed);
+		const chosenByVisitor = visitorPreset(visitorChoice, tier, history.crashed);
 		// The engine calibrates a preset that it chose itself, with no pick of the player. A preset
 		// that the page, a switch, the player or hold mode fixes stays as it is.
 		const choosesItself = choiceAllowed && chosenByVisitor === undefined;
@@ -4012,7 +4015,7 @@ async function startEngine(
 			);
 			playNote = new firstRunParts.PlayNote(gameKey);
 		}
-		const calibrateTo = calibrationCeiling(presetRequest.hints);
+		const calibrateTo = calibrationCeiling(presetRequest.hints, tier);
 		const plan = calibrationStore?.plan(history, died, {
 			chooses: choosesItself,
 			fresh: switches.freshCheck,
@@ -4035,8 +4038,8 @@ async function startEngine(
 				? undefined
 				: calibrationStore?.result;
 		const automatic = kept
-			? afterCrashes(checkedPreset(kept), calibrated?.crashes ?? 0)
-			: uncheckedPreset(presetRequest, resumes);
+			? afterCrashes(withinTier(checkedPreset(kept), tier), calibrated?.crashes ?? 0)
+			: uncheckedPreset(presetRequest, tier, resumes);
 		const preset = choosesItself ? automatic : (chosenByVisitor ?? chosen);
 		const chosenForSettings = chosenByVisitor ?? chosen;
 		// Occlusion culling on the GPU needs WebGPU's compute passes. Phones and tablets run it only
@@ -4078,6 +4081,7 @@ async function startEngine(
 			optionsAfterTier,
 			textureCapMiB,
 			keepCopies: keepTextureCopies,
+			highest: withinTier('ultra', tier),
 			choice: visitorChoice ?? presetRequest.wanted,
 			automatic,
 			...planned,

@@ -3,13 +3,17 @@
 // floor. On the page's 'light' message the light turns on, and the colored walls bounce red and
 // green onto the floor, which the bounce light's verdict finds to show. On 'dark' it turns off, and
 // the room holds no light to bounce, which the verdict finds negligible. The sketch answers each
-// message with the same name.
+// message with the same name. Compatibility mode's presets stop at Medium, which draws no bounce
+// light, so the sketch asks for High's.
 import { defineSketch } from '@null3d/engine';
 
 /** The point light's intensity while it is on. */
 const ON = 60;
+/** High's bounce rays, which the sketch asks for at any preset. */
+const BOUNCE_RAYS = 4;
 
-export default defineSketch(({ scene, materials, geometry, page }) => {
+export default defineSketch(({ scene, materials, geometry, page, quality }) => {
+	quality.set({ bounceRays: BOUNCE_RAYS });
 	scene.setEnvironment(null);
 	scene.setBackground('#000000');
 	scene.setActiveCamera(

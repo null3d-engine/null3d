@@ -1,8 +1,8 @@
 // Chooses the quality preset when the engine starts, from facts that describe the device and never
-// from browser or GPU names. Every GPU path runs every preset: a path that lacks a feature of a
-// heavier preset draws that preset's closest look (presets.ts). The main pointer and the screen's
-// smaller edge tell a phone from a tablet from a desktop, and each kind of device starts at its own
-// preset. A memory reading under 4 GB lowers that preset, and nothing raises it. Starts
+// from browser or GPU names. WebGPU and WebGL2 run every preset: a path that lacks a feature of a
+// heavier preset draws that preset's closest look (presets.ts). WebGPU's compatibility mode, a
+// reduced GPU, runs Medium at most. The main pointer and the screen's smaller edge tell a phone from
+// a tablet from a desktop, and each kind of device starts at its own preset. A memory reading under 4 GB lowers that preset, and nothing raises it. Starts
 // that crashed the tab lower it further (page/start-marker.ts). These functions are pure, so tests
 // call them with any device.
 
@@ -106,7 +106,18 @@ export const DEVICE_PRESETS: Readonly<Record<DeviceKind, QualityPreset>> = {
 	desktop: 'high',
 };
 
-/** What the chooser works from. */
+/**
+ * The highest preset of each GPU path. WebGPU's compatibility mode runs on a reduced GPU, which
+ * lacks features that the heavier presets use, such as multisampled float targets, and draws them
+ * slowly, so it stops at Medium.
+ */
+export const TIER_CEILINGS: Readonly<Record<Tier, QualityPreset>> = {
+	webgpu: 'ultra',
+	'webgpu-compat': 'medium',
+	webgl2: 'ultra',
+};
+
+/** What the chooser works from, besides the GPU path. */
 export interface PresetRequest {
 	/** The preset that the page's option or the `?preset=` switch names, or `auto`. */
 	wanted: QualityPreset | 'auto';
@@ -125,6 +136,12 @@ export function deviceKind(hints: DeviceHints): DeviceKind {
 	return hints.screenMinEdge < TABLET_MIN_EDGE ? 'phone' : 'tablet';
 }
 
+/** `preset`, or the GPU path's highest preset when `preset` is heavier. */
+export function withinTier(preset: QualityPreset, tier: Tier): QualityPreset {
+	const ceiling = TIER_CEILINGS[tier];
+	return presetIndex(preset) <= presetIndex(ceiling) ? preset : ceiling;
+}
+
 /** True when the device's memory reads under 4 GB. A browser that reports none counts as enough. */
 function lowMemory(hints: DeviceHints): boolean {
 	return hints.deviceMemoryGB !== null && hints.deviceMemoryGB < LOW_MEMORY_GB;
@@ -140,13 +157,15 @@ export function hintedPreset(hints: DeviceHints): QualityPreset {
 export const CALIBRATION_CEILING: QualityPreset = 'high';
 
 /**
- * The heaviest preset that the calibration of a first run tries: High, on every GPU path. A device
- * whose memory reads under 4 GB goes no higher than the preset that its hints give.
+ * The heaviest preset that the calibration of a first run tries: High, within the GPU path's
+ * ceiling, so Medium in compatibility mode. A device whose memory reads under 4 GB goes no higher
+ * than the preset that its hints give.
  */
-export function calibrationCeiling(hints: DeviceHints): QualityPreset {
-	if (!lowMemory(hints)) return CALIBRATION_CEILING;
+export function calibrationCeiling(hints: DeviceHints, tier: Tier): QualityPreset {
+	const ceiling = withinTier(CALIBRATION_CEILING, tier);
+	if (!lowMemory(hints)) return ceiling;
 	const hinted = hintedPreset(hints);
-	return presetIndex(hinted) < presetIndex(CALIBRATION_CEILING) ? hinted : CALIBRATION_CEILING;
+	return presetIndex(hinted) < presetIndex(ceiling) ? hinted : ceiling;
 }
 
 /** `preset` after crashed starts: the same with none, one lower after one, and Low after two. */
@@ -160,36 +179,46 @@ function wantedPreset(request: PresetRequest): QualityPreset {
 }
 
 /**
- * The preset the engine runs, and whose memory maximum it takes: the wanted or hinted preset,
- * lowered after crashed starts. It follows the hints and the crashed starts alone, so the engine
- * can make its memory before it tests the GPU paths.
+ * The preset whose memory maximum the engine takes. The engine makes its memory while it tests the
+ * GPU paths, so this preset follows the hints and the crashed starts alone, and the GPU path's
+ * ceiling does not lower it.
  */
-export function choosePreset(request: PresetRequest): QualityPreset {
+export function memoryPreset(request: PresetRequest): QualityPreset {
 	return afterCrashes(wantedPreset(request), request.crashedStarts);
+}
+
+/**
+ * The preset the engine runs on `tier`: the wanted or hinted preset within the GPU path's ceiling,
+ * lowered after crashed starts.
+ */
+export function choosePreset(request: PresetRequest, tier: Tier): QualityPreset {
+	return afterCrashes(withinTier(wantedPreset(request), tier), request.crashedStarts);
 }
 
 /**
  * The preset of a start that chooses its own preset and keeps no measured one: where the start goes
  * on from an unfinished calibration, the preset that held there (`resumes`), else the device's own
- * guess, from the hints and after crashed starts. The page's named preset does not count.
+ * guess on `tier`, from the hints and after crashed starts. The page's named preset does not count.
  */
 export function uncheckedPreset(
 	request: PresetRequest,
+	tier: Tier,
 	resumes?: { endedAt: QualityPreset },
 ): QualityPreset {
-	return resumes?.endedAt ?? choosePreset({ ...request, wanted: 'auto' });
+	return resumes?.endedAt ?? choosePreset({ ...request, wanted: 'auto' }, tier);
 }
 
 /**
- * The preset that a visitor picked in the sketch's controls, lowered after crashed starts, or
- * undefined when the visitor made no pick. A pick replaces the engine's own choice and is never
- * measured by the check (D-472).
+ * The preset that a visitor picked in the sketch's controls, within the GPU path's ceiling and
+ * lowered after crashed starts, or undefined when the visitor made no pick. A pick replaces the
+ * engine's own choice and is never measured by the check (D-472).
  */
 export function visitorPreset(
 	pick: QualityPreset | undefined,
+	tier: Tier,
 	crashedStarts: number,
 ): QualityPreset | undefined {
-	return pick === undefined ? undefined : afterCrashes(pick, crashedStarts);
+	return pick === undefined ? undefined : afterCrashes(withinTier(pick, tier), crashedStarts);
 }
 
 /**

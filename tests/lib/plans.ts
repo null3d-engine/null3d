@@ -1680,12 +1680,13 @@ export function alphaMaskPlan(): PlanItem<Check>[] {
 }
 
 /**
- * The GPU paths of the cost plans' pages, each with every preset, from the lightest to the
- * heaviest: every path runs every preset. A compatibility page reports the WebGPU tier.
+ * The GPU paths of the cost plans' pages, each with the presets that it runs, from the lightest to
+ * the heaviest. Compatibility mode stops at Medium, so a page above it would draw Medium again
+ * under another name. A compatibility page reports the WebGPU tier.
  */
 const PRESET_PATHS = [
 	{ path: 'webgpu', tier: 'webgpu', presets: ['low', 'medium', 'high', 'ultra'] },
-	{ path: 'compat', tier: 'webgpu', presets: ['low', 'medium', 'high', 'ultra'] },
+	{ path: 'compat', tier: 'webgpu', presets: ['low', 'medium'] },
 	{ path: 'webgl2', tier: 'webgl2', presets: ['low', 'medium', 'high', 'ultra'] },
 ] as const;
 
@@ -5056,7 +5057,7 @@ const chosenPreset = ({ mode }: QualityResult) => mode.presetCheck?.from ?? mode
 function qualityProblems(result: QualityResult, context?: JudgeContext): string[] {
 	const { mode, tier, hints } = result;
 	const chosen = chosenPreset(result);
-	const expected = choosePreset({ wanted: 'auto', hints, crashedStarts: mode.crashedStarts });
+	const expected = choosePreset({ wanted: 'auto', hints, crashedStarts: mode.crashedStarts }, tier);
 	const memory = hints.deviceMemoryGB === null ? 'no memory reading' : `${hints.deviceMemoryGB} GB`;
 	const check = mode.presetCheck
 		? `the calibration measured ${mode.presetCheck.rounds.map(roundText).join(', then ')}, against a target of ${mode.presetCheck.targetFps}`

@@ -46,8 +46,8 @@ export interface DroppedRun {
  * The page switches of every comparison, so that both builds draw the same work in every run. The
  * engine otherwise chooses the quality preset itself and checks it with the first frames' rate, and
  * on a busy machine that check lowers it in some runs and not in others. A named preset turns the
- * check and the crash marker off, and the desktop's preset, High on every GPU path, keeps the work
- * that a desktop draws. The governor stays off, because a step during the measured
+ * check and the crash marker off, and the desktop's preset, High within each GPU path's ceiling,
+ * keeps the work that a desktop draws. The governor stays off, because a step during the measured
  * seconds would change what the rest of the run draws. A scene whose characters would otherwise do
  * less work than its twin's adds a switch of its own, in `SCENE_COMPARISON_SWITCHES`.
  * .dev/benchmarks.md gives the measurements.

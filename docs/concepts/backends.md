@@ -79,7 +79,7 @@ Browser support changes often, so this table can go out of date. At run time, th
 
 ![The same sphere gallery drawn on WebGPU, WebGPU compatibility mode and WebGL2.](../images/concepts/backends/three-tiers.webp)
 
-One sketch on each tier, at the same preset. Each tier draws it with its own techniques, so edges and light differ a little.
+One sketch on each tier. Compatibility mode runs at most the Medium preset, so it looks a little softer.
 
 ## How each path draws
 
@@ -119,13 +119,15 @@ Shadows, skinned and morphed meshes, debug views and custom materials draw the s
 
 ## Quality presets on each tier
 
-Every tier runs every [quality preset](quality-presets.md), from Low to Ultra, as the engine, the page, the `?preset=` switch or `quality.setPreset` picks it. Where WebGL2 or compatibility mode lacks a feature that a heavier preset uses, that preset draws the closest look the tier has. [Every preset on every GPU path](quality-presets.md#every-preset-on-every-gpu-path) lists each one. An option that the page sets, such as `maxPixelRatio`, still replaces the preset's value.
+WebGPU and WebGL2 run every [quality preset](quality-presets.md), from Low to Ultra, as the engine, the page, the `?preset=` switch or `quality.setPreset` picks it. Where WebGL2 lacks a feature that a heavier preset uses, that preset draws the closest look the tier has. [Every preset on WebGPU and WebGL2](quality-presets.md#every-preset-on-webgpu-and-webgl2) lists each one.
+
+WebGPU's compatibility mode runs on a reduced GPU, so it runs at most the Medium preset, even when the page, the `?preset=` switch or `quality.setPreset` asks for more. So on that tier the preset's pixel ratio cap is at most 2. Its anisotropic filtering cap is at most 4x, and its texture upload budget at most 4 MiB per frame. An option that the page sets, such as `maxPixelRatio`, still replaces the preset's value.
 
 ## Color and anti-aliasing on each tier
 
 The anti-aliasing mode smooths the jagged edges of objects. The quality preset picks it: FXAA on Low, and MSAA from Medium up. A phone or tablet with full WebGPU and transient attachments takes MSAA on Low too, until a frame copies its scene in the middle ([Anti-aliasing](quality-presets.md#anti-aliasing)). The `antialias` option of `createEngine` replaces the preset's mode. The mode stays fixed while the engine runs, because the scene's targets and pipelines depend on it.
 
-Four cases move it. When the calibration of a first run changes the preset, the engine draws with the new preset's mode. In compatibility mode with MSAA, the first effect that needs HDR color moves the engine to FXAA. So does High's or Ultra's bounce light or skin blur, once it will draw ([The post-processing chain](post-processing.md#effects-on-devices-without-hdr-color)). A phone or tablet whose device reports no transient attachments draws with FXAA at every preset, because its multisampled targets stay in memory and Safari's GPU process has a small budget. On a phone or tablet that took MSAA on Low, the first frame that copies its scene in the middle, as water that lets light through makes it, moves Low to FXAA for the rest of the run. A sketch's own preset change moves it only where High's or Ultra's light will draw.
+Four cases move it. When the calibration of a first run changes the preset, the engine draws with the new preset's mode. In compatibility mode with MSAA, the first effect that needs HDR color moves the engine to FXAA. So does bounce light or a skin blur that the page or the sketch turns on, once it will draw ([The post-processing chain](post-processing.md#effects-on-devices-without-hdr-color)). A phone or tablet whose device reports no transient attachments draws with FXAA at every preset, because its multisampled targets stay in memory and Safari's GPU process has a small budget. On a phone or tablet that took MSAA on Low, the first frame that copies its scene in the middle, as water that lets light through makes it, moves Low to FXAA for the rest of the run. A sketch's own preset change never moves it.
 
 | Mode | How the frame draws it |
 | --- | --- |

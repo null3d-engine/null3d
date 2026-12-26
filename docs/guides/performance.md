@@ -16,7 +16,7 @@ This guide covers the frames. [A fast start](start-time.md) covers the wait befo
 
 Measure before you change anything, so you know which cost matters. Call `engine.measure(5)` for figures over a window, or run `bunx @null3d/cli bench frames` to measure a production build with no test code. Measure in every rendering mode and preset, over the whole camera path, with repeats: [Testing your sketch](testing.md#check-every-rendering-mode) says how. [Measure](#measure) below explains the frame rates and the GPU time, and links the rest.
 
-The figures here name the path and preset that each one measured. On a page that fell back to WebGL2 they mean nothing: that path runs different code at every preset. [Testing your sketch](testing.md#the-browser-and-the-gpu-path) says how a test browser draws WebGPU on the real GPU.
+The figures here name the path and preset that each one measured. On a page that fell back to WebGL2 they mean nothing: that path runs different code. [Testing your sketch](testing.md#the-browser-and-the-gpu-path) says how a test browser draws WebGPU on the real GPU.
 
 ## An optimization pass
 
@@ -232,7 +232,7 @@ The S4 run:
 
 ### Quality presets
 
-The engine picks a [quality preset](../concepts/quality-presets.md) for each device when it starts ([chooser.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/quality/chooser.ts)). It picks Low on phones, Medium on tablets and High on computers, on every GPU path. A warm tablet can run Medium below 60 frames per second, so name Low on tablets where a steady rate matters most ([Quality presets](../concepts/quality-presets.md#how-the-engine-chooses-a-preset)).
+The engine picks a [quality preset](../concepts/quality-presets.md) for each device when it starts ([chooser.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/quality/chooser.ts)). It picks Low on phones, Medium on tablets and High on computers. Compatibility mode caps it at Medium. A warm tablet can run Medium below 60 frames per second, so name Low on tablets where a steady rate matters most ([Quality presets](../concepts/quality-presets.md#how-the-engine-chooses-a-preset)).
 
 When the page names no preset, the engine checks its choice after the first frame. It measures the frame rate of the scene that the setup built, and lowers the preset until one holds the target.
 

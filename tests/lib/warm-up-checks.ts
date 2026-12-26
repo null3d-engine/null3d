@@ -20,12 +20,6 @@ export interface WarmUpResult {
 	firstFramePreset: string | null;
 	/** The preset in force while the sketch added the object and warmed it up. */
 	playPreset: string | null;
-	/**
-	 * The anti-aliasing that the frames drew with while the object warmed up. Compatibility mode
-	 * draws the bounce light, which reads depth, only in HDR color with FXAA: where the light adds
-	 * nothing to the scene, the frames go back to MSAA without it (D-499).
-	 */
-	playAntialias?: 'none' | 'fxaa' | 'msaa';
 	/** Time from the first build's start until none was building. */
 	warmUpMs: number | null;
 	/** Pipelines built while the scene played. */
@@ -56,8 +50,8 @@ export interface WarmUpResult {
  * The six that the preset adds are the bounce light's screen texture: its depth copy, the horizon
  * search, the denoise, the camera's colour copy, and the light's trace and denoise. The preset table
  * turns the light on at High and above, and at WebGL2's Medium, so WebGL2 pays the six from Medium
- * up and WebGPU only from High. Compatibility mode moves to HDR color once the light draws, so it
- * builds what core WebGPU builds at every preset.
+ * up and WebGPU only from High. Compatibility mode draws the 8-bit path, which the light leaves out
+ * at every preset.
  *
  * WebGL2 also builds each scene pipeline with a prepass pair, so ten materials give twenty; WebGPU
  * builds them once each, with a depth pipeline for each of the scene's four vertex formats where the
@@ -68,8 +62,7 @@ export interface WarmUpResult {
  * its 8-bit upscale variant comes after the first frame when the frame draws at the whole scale and
  * does not sharpen, which this scene does. A frame whose render scale drops before it ends builds
  * the upscale too, which the check's one-more allowance covers (D-402). GPU occlusion culling, which
- * WebGPU and compatibility mode draw from High up, add seven more there, and one to each object
- * that warms up later.
+ * WebGPU draws from High up, adds seven more there, and one to each object that warms up later.
  *
  * A WebGPU device that draws directly culls on the CPU: it builds no culling pipeline, and the
  * engine turns GPU occlusion culling off for it, which the High and Ultra presets otherwise add
@@ -88,22 +81,20 @@ const DIRECT_FIRST_FRAME_PIPELINES: Readonly<Record<string, number>> = {
 const FIRST_FRAME_PIPELINES: Readonly<Record<string, Readonly<Record<string, number>>>> = {
 	webgl2: { low: 21, medium: 27, high: 27, ultra: 27 },
 	webgpu: { low: 12, medium: 12, high: 29, ultra: 29 },
-	'webgpu-compat': { low: 12, medium: 12, high: 29, ultra: 29 },
+	'webgpu-compat': { low: 12, medium: 12, high: 12, ultra: 12 },
 };
 /** Pixels the added quad covers at the least, in the page's 320 x 180 capture. */
 const ADDED_PIXELS = 100;
 /** True at High and Ultra. */
 const highUp = (preset: string): boolean => preset === 'high' || preset === 'ultra';
 /**
- * True where the screen texture reads depth at this path, preset and anti-aliasing: the bounce
- * light, which the preset table turns on at High and above, and at WebGL2's Medium. Compatibility
- * mode draws it only in HDR color with FXAA, not on MSAA's 8-bit path. The engine draws the depth
- * prepass wherever the screen texture reads depth, whatever the prepass setting says.
+ * True where the screen texture reads depth at this path and preset: the bounce light, which the
+ * preset table turns on at High and above, and at WebGL2's Medium. Compatibility mode's 8-bit path
+ * leaves the light out at every preset. The engine draws the depth prepass wherever the screen
+ * texture reads depth, whatever the prepass setting says.
  */
-const screenReadsDepth = (tier: string, preset: string, antialias: string | undefined): boolean =>
-	tier === 'webgl2'
-		? preset !== 'low'
-		: highUp(preset) && !(tier === 'webgpu-compat' && antialias === 'msaa');
+const screenReadsDepth = (tier: string, preset: string): boolean =>
+	tier === 'webgl2' ? preset !== 'low' : tier === 'webgpu' && highUp(preset);
 
 /**
  * What is wrong with a warm-up page's result on a GPU path; empty when nothing is. The first frame
@@ -127,9 +118,8 @@ export function warmUpProblems(result: WarmUpResult, gpu: 'webgpu' | 'webgl2'): 
 		);
 	// A page that names no tier of its own is the one that the run asked for.
 	const tier = result.tier in FIRST_FRAME_PIPELINES ? result.tier : gpu;
-	// A WebGPU device that draws directly culls on the CPU, so it builds the direct path's set, in
-	// compatibility mode as on core WebGPU.
-	const direct = result.directDraws === true && tier !== 'webgl2';
+	// A WebGPU device that draws directly culls on the CPU, so it builds the direct path's set.
+	const direct = result.directDraws === true && tier === 'webgpu';
 	const counts: Readonly<Record<string, number>> = direct
 		? DIRECT_FIRST_FRAME_PIPELINES
 		: (FIRST_FRAME_PIPELINES[tier] ?? {});
@@ -146,7 +136,11 @@ export function warmUpProblems(result: WarmUpResult, gpu: 'webgpu' | 'webgl2'): 
 	};
 	if (firstFramePreset === null) unknown('the first frame', result.firstFramePreset);
 	else {
-		const expected = counts[firstFramePreset] as number;
+		// A WebGL2 or compatibility-mode device that culls on the CPU builds no culling pipeline.
+		// The direct WebGPU table already leaves that pipeline out.
+		const expected =
+			(counts[firstFramePreset] as number) -
+			(result.directDraws === true && tier !== 'webgpu' ? 1 : 0);
 		// A slow device can drop the render scale before the first frame ends, which builds the final
 		// pass's 8-bit variant beside its full-precision one: the count may hold one more.
 		if (result.firstFramePipelines !== expected && result.firstFramePipelines !== expected + 1)
@@ -161,11 +155,11 @@ export function warmUpProblems(result: WarmUpResult, gpu: 'webgpu' | 'webgl2'): 
 		// and wherever the screen texture reads depth whatever the setting says. A page that reports
 		// no setting holds its path's: on for WebGL2, off for the other paths.
 		const setting = result.depthPrepass ?? tier === 'webgl2';
-		const drawsPrepass = setting || screenReadsDepth(tier, playPreset, result.playAntialias);
-		// GPU occlusion culling, which WebGPU and compatibility mode draw from High up, builds the
-		// quad a depth pipeline for the occluders' pass too, with or without the prepass. A device
-		// that draws directly culls on the CPU, so it builds no such pipeline.
-		const occludes = tier !== 'webgl2' && highUp(playPreset) && !direct;
+		const drawsPrepass = setting || screenReadsDepth(tier, playPreset);
+		// GPU occlusion culling, which WebGPU draws from High up, builds the quad a depth pipeline
+		// for the occluders' pass too, with or without the prepass. A device that draws directly
+		// culls on the CPU, so it builds no such pipeline.
+		const occludes = tier === 'webgpu' && highUp(playPreset) && !direct;
 		const perObject = 1 + (drawsPrepass ? 1 : 0) + (occludes ? 1 : 0);
 		// A preset that steps down during play can change the render scale, which builds the final
 		// pass's 8-bit variant beside its full-precision one: only that case may hold one more.

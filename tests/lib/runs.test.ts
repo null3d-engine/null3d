@@ -1814,14 +1814,9 @@ describe('the parity plan', () => {
 			scene: 's1',
 			pair: { candidate: 'null3d-compat', reference: 'threejs-webgpu' },
 		});
-		// Every page draws at the references' preset, which a phone would otherwise not choose, and a
-		// compatibility mode page leaves out the screen's light, so it keeps MSAA as three.js does.
-		for (const { id, path } of items)
-			expect(path).toMatch(
-				id.endsWith('-compat')
-					? /^\/bench\/pages\/.+\.html\?.+&hold&preset=high&leaveOut=screen_light$/
-					: /^\/bench\/pages\/.+\.html\?.+&hold&preset=high$/,
-			);
+		// Every page draws at the references' preset, which a phone would otherwise not choose.
+		for (const { path } of items)
+			expect(path).toMatch(/^\/bench\/pages\/.+\.html\?.+&hold&preset=high$/);
 		const pairs = items.flatMap(({ id, check }) =>
 			check.kind === 'parity' ? [`${id} ${check.pair.reference}`] : [],
 		);

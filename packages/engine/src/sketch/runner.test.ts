@@ -659,6 +659,7 @@ const MEDIUM: QualityStart = {
 	preset: 'medium',
 	settings: presetSettings('medium', GOVERNED),
 	options: GOVERNED,
+	highest: 'ultra',
 };
 
 /**
@@ -2424,6 +2425,7 @@ describe('SketchRunner', () => {
 			preset: 'low',
 			settings: presetSettings('low', msaa),
 			options: msaa,
+			highest: 'ultra',
 			msaaUntilSceneCopy,
 		});
 		const moves = (calls: unknown[][]) => calls.filter((call) => call[0] === 'setCanvasOutput');
@@ -2504,7 +2506,7 @@ describe('SketchRunner', () => {
 		const eightBit = { sceneColor: FORMAT_CANVAS, antialias: C.ANTIALIAS_MSAA };
 		const moves = (calls: unknown[][]) => calls.filter((call) => call[0] === 'setCanvasOutput');
 		const answers = { createMaterial: () => 1 };
-		for (const tier of ['webgpu-compat', 'webgl2'] as const) {
+		for (const tier of ['webgpu', 'webgl2'] as const) {
 			const high: QualityStart = {
 				...MEDIUM,
 				preset: 'high',
@@ -2665,7 +2667,7 @@ describe('SketchRunner', () => {
 		expect(moves()).toEqual([['setCanvasOutput', FORMAT_RGBA16_FLOAT, C.ANTIALIAS_MSAA, false]]);
 	});
 
-	it("moves compatibility mode to HDR color with FXAA where a preset marches the sky's clouds, for good", async () => {
+	it("moves compatibility mode to HDR color with FXAA where the settings march the sky's clouds, for good", async () => {
 		const msaa: SceneOutput = {
 			...output,
 			sceneColor: FORMAT_CANVAS,
@@ -3541,7 +3543,7 @@ describe('SketchRunner and the settled signal', () => {
 		expect(scene.heard[0]).toBeLessThanOrEqual(quiet + 350);
 	};
 
-	it("sends compatibility mode back to MSAA where High's bounce light adds nothing, and never back and forth", async () => {
+	it('sends compatibility mode back to MSAA where the bounce light adds nothing, and never back and forth', async () => {
 		// Compatibility mode's MSAA keeps the 8-bit path, and its effects draw HDR color with FXAA.
 		const msaa: SceneOutput = {
 			...output,

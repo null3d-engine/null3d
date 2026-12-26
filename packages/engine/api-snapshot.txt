@@ -2418,6 +2418,7 @@ export interface Quality {
 	calibrate(): Promise<boolean>;
 	readonly choice: 'auto' | QualityPreset;
 	readonly governor: QualityGovernor;
+	readonly highest: QualityPreset;
 	onChange(handler: (quality: Quality) => void): () => void;
 	readonly preset: QualityPreset;
 	readonly renderScale: number;

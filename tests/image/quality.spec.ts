@@ -1,5 +1,5 @@
 // The quality presets in the browser. The ?preset= switch fixes the preset on each GPU path, and
-// the engine and the sketch report the same one, every preset on every GPU path, and the engine
+// the engine and the sketch report the same one. Compatibility mode caps the preset at Medium, and the engine
 // chooses from the device. Where the engine chooses, the game's first run on a device calibrates
 // the preset: up from the device's preset while each holds, and down from it while it misses. Each
 // preset's texture settings reach the core. Starts that crash the tab make the next start lighter.
@@ -249,42 +249,44 @@ async function inTabOf(context: BrowserContext, storage: TabStorage): Promise<Pa
 	return page;
 }
 
-// Compatibility mode cannot multisample float targets, so it trades MSAA for FXAA only while High's
-// light that needs HDR color will draw. A light probe grid takes the place of the bounce light, so
-// the frame keeps MSAA. A material that scatters needs the subsurface blur, so the frame takes FXAA
-// even with the bounce light off.
-test('compatibility mode at High keeps MSAA where a light probe grid lights the scene', async ({
+// Compatibility mode cannot multisample float targets, so it trades MSAA for FXAA only while light
+// that needs HDR color will draw. Its presets stop at Medium, which draws no such light, so the
+// sketch asks for High's. A light probe grid takes the place of the bounce light, so the frame keeps
+// MSAA. A material that scatters needs the subsurface blur, so the frame takes FXAA even with the
+// bounce light off.
+test("compatibility mode keeps MSAA for the sketch's bounce light where a light probe grid lights the scene", async ({
 	page,
 }) => {
-	const result = await openQuality(page, 'gpu=compat&preset=high&scene=grid');
+	const result = await openQuality(page, 'gpu=compat&preset=medium&scene=grid');
 	expect([result.sketch.settings.bounceRays > 0, result.quality.antialias]).toEqual([true, 'msaa']);
 });
 
-test('compatibility mode at High takes FXAA where a material scatters, with the bounce light off', async ({
+test("compatibility mode takes FXAA for the sketch's subsurface blur where a material scatters, with the bounce light off", async ({
 	page,
 }) => {
-	const result = await openQuality(page, 'gpu=compat&preset=high&scene=scatter');
+	const result = await openQuality(page, 'gpu=compat&preset=medium&scene=scatter');
 	expect(result.sketch.settings.subsurfaceSamples).toBeGreaterThan(0);
 	expect(result.quality.antialias).toBe('fxaa');
 });
 
 for (const gpu of ['webgpu', 'compat', 'webgl2'] as const) {
-	test(`?preset= fixes each preset, High and Ultra included, on ${gpu}`, async ({ page }) => {
+	test(`?preset= fixes each preset up to the GPU path's highest on ${gpu}`, async ({ page }) => {
 		for (const preset of ['low', 'medium', 'high', 'ultra']) {
 			const result = await openQuality(page, `gpu=${gpu}&preset=${preset}`);
-			expect([preset, result.mode.preset, result.sketch.preset]).toEqual([preset, preset, preset]);
+			const expected = gpu === 'compat' && preset !== 'low' ? 'medium' : preset;
+			expect([preset, result.mode.preset, result.sketch.preset]).toEqual([
+				preset,
+				expected,
+				expected,
+			]);
 			// WebGL2 has no compute passes, so occlusion culling on the GPU stays off there.
 			const settings = presetSettings(
-				preset as QualityPreset,
+				expected as QualityPreset,
 				gpu === 'webgl2' ? { gpuOcclusion: false } : {},
 				result.tier,
 			);
 			expect(settingsOf(result.sketch)).toEqual(settings);
-			// High and Ultra draw bounce light and the subsurface blur, which need HDR color. In
-			// compatibility mode, which cannot multisample float targets, they draw HDR color with
-			// FXAA in place of MSAA, as bloom does.
-			const drawn = gpu === 'compat' && settings.bounceRays > 0 ? 'fxaa' : settings.antialias;
-			expect(result.quality.antialias).toBe(drawn);
+			expect(result.quality.antialias).toBe(settings.antialias);
 			// The core took the preset's texture settings before the sketch's setup ran.
 			expect(result.sketch.core).toEqual({
 				uploadBudget: settings.uploadBytesPerFrame,
@@ -412,7 +414,7 @@ test.describe('on a phone', () => {
 
 	for (const [gpu, climb] of [
 		['webgpu', ['low', 'medium', 'high']],
-		['compat', ['low', 'medium', 'high']],
+		['compat', ['low', 'medium']],
 		['webgl2', ['low', 'medium', 'high']],
 	] as const)
 		test(`a fast GPU climbs to its ceiling within the 6 seconds, with each switch built ahead, on ${gpu}`, async ({
@@ -518,7 +520,7 @@ test.describe('on a phone', () => {
 
 	for (const [gpu, highest] of [
 		['webgpu', 'high'],
-		['compat', 'high'],
+		['compat', 'medium'],
 		['webgl2', 'high'],
 	] as const)
 		test(`a first run calibrates the preset once, for 6 seconds at most, on ${gpu}`, async ({
@@ -786,11 +788,13 @@ test.describe('on a phone', () => {
 	});
 });
 
-test('the preset option names the preset on every GPU path', async ({ page }) => {
+test('the preset option names the preset, and compatibility mode still caps it', async ({
+	page,
+}) => {
 	expect((await openQuality(page, 'gpu=webgpu&option=ultra')).mode.preset).toBe('ultra');
 	expect((await openQuality(page, 'gpu=webgpu&option=low')).mode.preset).toBe('low');
 	expect((await openQuality(page, 'gpu=webgl2&option=ultra')).mode.preset).toBe('ultra');
-	expect((await openQuality(page, 'gpu=compat&option=ultra')).mode.preset).toBe('ultra');
+	expect((await openQuality(page, 'gpu=compat&option=ultra')).mode.preset).toBe('medium');
 	// The switch wins over the option.
 	expect((await openQuality(page, 'gpu=webgpu&option=low&preset=high')).mode.preset).toBe('high');
 	// The engine checks only a preset that it chose itself.
@@ -982,7 +986,7 @@ const heavySpheres = process.env.CI ? HEAVY_SPHERES_SOFTWARE : HEAVY_SPHERES;
 
 for (const [gpu, highest] of [
 	['webgpu', 'high'],
-	['compat', 'high'],
+	['compat', 'medium'],
 	['webgl2', 'high'],
 ] as const) {
 	test(`the calibration steps down from the preset of a scene too heavy for the GPU on ${gpu}`, async ({
@@ -1016,7 +1020,7 @@ for (const gpu of ['webgpu', 'compat', 'webgl2'] as const) {
 	}
 
 	test(`setPreset goes up from Low with a start at Low's settings on ${gpu}`, async ({ page }) => {
-		const up = { from: 'low', to: 'high' } as const;
+		const up = { from: 'low', to: gpu === 'compat' ? 'medium' : 'high' } as const;
 		const result = await openPresetChange(
 			page,
 			[`gpu=${gpu}`, ...presetChangeSwitches(up)].join('&'),

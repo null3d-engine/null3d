@@ -107,7 +107,7 @@ The [volumetric clouds demo](https://github.com/null3d-engine/null3d/tree/main/e
 
 The quality preset's [`cloudSteps`](../concepts/quality-preset-tables.md#settings-of-each-preset) chooses which layer draws: Low and Medium draw the flat layer, and High and Ultra draw volumetric clouds, ray marched through a noise volume. Both read the same settings above, so a setting keeps its meaning when the preset changes. A `cloudSteps` of 0 draws the flat layer.
 
-Every GPU path draws the tier on High and Ultra. A page on Low or Medium draws the flat layer unless it sets `cloudSteps` above 0, with `quality.set({ cloudSteps: 32 })` or the `cloudSteps` option of `createEngine`. The tier's noise and shaders load at its first use, and a page on the flat presets downloads neither.
+WebGPU and WebGL2 draw the tier on High and Ultra. Compatibility mode stops at Medium. A page on Low or Medium, or in compatibility mode, draws the flat layer unless it sets `cloudSteps` above 0, with `quality.set({ cloudSteps: 32 })` or the `cloudSteps` option of `createEngine`. The tier's noise and shaders load at its first use, and a page on the flat presets downloads neither.
 
 The frame-budget governor does not lower `cloudSteps`. A sketch that asks for the march on every preset, phones included, can register a budget with [`quality.setBudget`](quality.md#budgets-for-the-sketchs-own-systems), and set fewer steps as the budget's scale falls. The budget takes steps only while the governor runs, by default on phones and tablets. The volumetric clouds demo does this, and takes its steps from the preset that runs.
 

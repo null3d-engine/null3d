@@ -49,7 +49,7 @@
 //                     the checkout's sources and engine build stay the same. The baseline a may
 //                     also be a prepared baseline from the GPU check's cache, whose pages are
 //                     built already (bench/lib/baseline-cache.ts). Every page runs at the High
-//                     preset, on every GPU path, with the quality governor off and
+//                     preset, within each GPU path's ceiling, with the quality governor off and
 //                     every animated character posed in every frame, unless --switches names
 //                     them. The command fails when b is slower than
 //                     the rules in bench/lib/compare.ts allow and no Bench-Expected trailer in
