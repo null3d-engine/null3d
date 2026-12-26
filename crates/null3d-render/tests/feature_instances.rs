@@ -180,6 +180,18 @@ fn a_draw_made_after_the_first_frame_draws_on_the_direct_path() {
         count(&later, Op::DrawIndexed) > 0,
         "the rest draws directly"
     );
+
+    // A lost GPU keeps the path, and the new one makes the draw's indirect entries again.
+    world.renderer.reset_gpu();
+    let mut mock = MockBackend::default();
+    let again = world.step(&mut mock, true);
+    let camera = view_indirect_buffer(ViewId::CAMERA);
+    let holds = |wanted: Op| again.iter().any(|(op, o)| *op == wanted && o[0] == camera);
+    assert!(holds(Op::CreateBuffer) && holds(Op::DrawIndexedIndirect));
+    assert!(
+        count(&again, Op::DrawIndexed) > 0,
+        "the rest still draws directly"
+    );
 }
 
 #[test]

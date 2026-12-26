@@ -568,9 +568,9 @@ impl Culling {
 
     /// Sizes a view's compacted instance buffer for the layout on the direct-draw path, which
     /// fills it from the CPU, and its indirect draws while the layout holds a feature-instance
-    /// draw, whose count the GPU writes. The instance buffer also takes uploads, and binds no group: no culling
-    /// dispatches read or write it, so only the device's largest buffer bounds it, not the
-    /// largest storage binding.
+    /// draw, whose count the GPU writes. The instance buffer also takes uploads, and binds no
+    /// group: no culling dispatches read or write it, so only the device's largest buffer bounds
+    /// it, not the largest storage binding.
     pub(super) fn apply_direct(
         &mut self,
         list: &mut DrawList,
