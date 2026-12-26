@@ -22,8 +22,10 @@ interface StartResult {
  */
 const WAIT = 30_000;
 // Each test opens the page several times, which a machine without a GPU does slowly. So a whole test
-// may take long, while a wait that ends with no new step is the short limit.
-test.describe.configure({ timeout: 240_000 });
+// may take long, while a wait that ends with no new step is the short limit. Each test opens pages of
+// its own in a browser profile of its own, so the tests run in parallel: in order they hold one
+// worker for six minutes in CI while the other has nothing left to run.
+test.describe.configure({ mode: 'parallel', timeout: 240_000 });
 test.use({ actionTimeout: WAIT, navigationTimeout: WAIT });
 
 /** What an Arm driver's compiler says, after the long shader text that Chrome puts before it. */
