@@ -152,44 +152,28 @@ const STRAY_CANVASES = [
 	[0.74, 0.62, 0.36],
 ] as const;
 
-/** The dyes of the parasols' cloths, each as the light that shines through it: cream, orange and blue. */
-const CLOTH_GLOWS = [
-	[0.86, 0.72, 0.5],
-	[0.84, 0.38, 0.2],
-	[0.36, 0.6, 0.72],
-] as const;
+/** The light that shines through a parasol's natural panels, whose rows carry no tint of their own. */
+const NATURAL_GLOW = [0.86, 0.72, 0.5] as const;
+/** The light through a dyed cloth takes its color from the parasol's own row. */
+const DYED_GLOW = [1, 1, 1] as const;
 
-/** Which dye a parasol's color is, as its place among the glows. */
-function dyeOf([red = 1, green = 1, blue = 1]: readonly number[]): number {
-	if (blue > red) return 2;
-	return red > green * 1.6 ? 1 : 0;
-}
-
-/** Parasols of one dye, and the light that shines through their cloth. */
-export interface ParasolDye {
-	readonly glow: readonly [number, number, number];
-	readonly stands: readonly PropStand[];
-}
-
-/**
- * The parasols sorted by the dye of their cloth, without the dyes that none has. The light through
- * a cloth takes one color for each material, so each dye draws with its own.
- */
-export function parasolDyes(stands: readonly PropStand[]): ParasolDye[] {
-	return CLOTH_GLOWS.map((glow, dye) => ({
-		glow,
-		stands: stands.filter((stand) => dyeOf(stand.color ?? []) === dye),
-	})).filter((group) => group.stands.length > 0);
-}
+/** Whether a parasol's canvas is dyed orange or blue, rather than left cream. */
+const dyed = ({ color: [red = 1, green = 1, blue = 1] = [] }: PropStand): boolean =>
+	blue > red || red > green * 1.6;
 
 /** How far a parasol's loose hem flutters for each meter a second of wind, in meters. */
 const HEM_FLUTTER = 0.006;
 
 /**
  * A parasol's cloth: one sheet that shows from both sides, with some of the sun shining through as
- * `glow`. The wind moves its hem between the ribs, which hold the rest of it.
+ * `glow`, which the parasol's row tints. The wind moves its hem between the ribs, which hold the
+ * rest of it.
  */
-export function parasolCloth(sway: Sway, part: Part, glow: ParasolDye['glow']): Material {
+export function parasolCloth(
+	sway: Sway,
+	part: Part,
+	glow: readonly [number, number, number],
+): Material {
 	return swayingPart(
 		sway,
 		part,
@@ -209,36 +193,32 @@ const STRIPED_SHARE = { cream: 0.2, dyed: 0.55 } as const;
 
 /**
  * The beach's parasols as the models that stand for them. Some have every second panel in natural
- * cloth beside their own color. `cloth` makes the material of a part under one dye.
+ * cloth beside their own color. `cloth` makes the material of a part from the light through it.
  */
 export function parasolModels(
 	{ parasol, stripedParasol }: Pick<Props, 'parasol' | 'stripedParasol'>,
 	stands: readonly PropStand[],
-	cloth: (part: Part, glow: ParasolDye['glow']) => Material,
+	cloth: (part: Part, glow: readonly [number, number, number]) => Material,
 ): ModelStanding[] {
 	const canvas = parasol?.parts.canvas;
 	if (!parasol || !canvas) return [];
-	const natural = cloth(canvas, CLOTH_GLOWS[0]);
-	return parasolDyes(stands).flatMap(({ glow, stands: dyed }) => {
-		const cream = glow === CLOTH_GLOWS[0];
-		const own = cream ? natural : cloth(canvas, glow);
-		const share = cream ? STRIPED_SHARE.cream : STRIPED_SHARE.dyed;
-		const striped = ({ x, z }: PropStand) =>
-			stripedParasol !== undefined && placeShare(x, z, 219) < share;
-		const options = { castShadows: true, tint: ['canvas'] as const };
-		return [
-			{
-				model: parasol,
-				stands: dyed.filter((stand) => !striped(stand)),
-				options: { ...options, skins: { canvas: own } },
-			},
-			{
-				model: stripedParasol ?? parasol,
-				stands: dyed.filter(striped),
-				options: { ...options, skins: { canvas: own, panel: natural } },
-			},
-		];
-	});
+	const own = cloth(canvas, DYED_GLOW);
+	const striped = (stand: PropStand) =>
+		stripedParasol !== undefined &&
+		placeShare(stand.x, stand.z, 219) < (dyed(stand) ? STRIPED_SHARE.dyed : STRIPED_SHARE.cream);
+	const options = { castShadows: true, tint: ['canvas'] as const };
+	return [
+		{
+			model: parasol,
+			stands: stands.filter((stand) => !striped(stand)),
+			options: { ...options, skins: { canvas: own } },
+		},
+		{
+			model: stripedParasol ?? parasol,
+			stands: stands.filter(striped),
+			options: { ...options, skins: { canvas: own, panel: cloth(canvas, NATURAL_GLOW) } },
+		},
+	];
 }
 
 /**

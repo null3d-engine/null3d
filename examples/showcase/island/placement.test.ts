@@ -37,7 +37,6 @@ import {
 	loungerStands,
 	PARASOL_LEAN,
 	type PropModel,
-	parasolDyes,
 	parasolModels,
 	parasolStands,
 } from './props';
@@ -436,13 +435,6 @@ describe('the island props stand on their surfaces', () => {
 				steepest = Math.max(steepest, Math.abs(height(off + 1) - height(off)));
 		}
 		expect(steepest).toBeLessThan(0.15);
-	});
-
-	it('sorts every parasol once by the dye of its cloth, and no dye is empty', () => {
-		const spots = parasolClubs().map((spot) => ({ ...spot, y: 0, size: 1 }));
-		const dyes = parasolDyes(parasolStands(spots));
-		expect(dyes.length).toBe(3);
-		expect(dyes.reduce((sum, { stands }) => sum + stands.length, 0)).toBe(spots.length);
 	});
 
 	it('stands every parasol once, and some in two colors of cloth', () => {
