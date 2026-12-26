@@ -299,7 +299,15 @@ export class GpuTimer {
 		const timed = Math.min(passes, GPU_TIMED_PASSES);
 		const later = passes > GPU_TIMED_PASSES;
 		const count = FIRST_PASS + 2 * timed + (later ? 2 : 0);
-		const mapped = new Uint32Array(buffer.getMappedRange(0, count * TIMESTAMP_BYTES));
+		let mapped: Uint32Array;
+		try {
+			mapped = new Uint32Array(buffer.getMappedRange(0, count * TIMESTAMP_BYTES));
+		} catch {
+			// The browser lost the frame's times, so the frame goes unrecorded.
+			buffer.unmap();
+			this.pending[slot] = 0;
+			return;
+		}
 		const { words, lastWords } = this;
 		const base = slot * QUERIES * 2;
 		for (let w = 0; w < 2 * count; w += 2) {

@@ -998,6 +998,8 @@ export class SketchRunner {
 	private gpuEpoch = 0;
 	/** True while the page lets a still view accumulate its frames, as the frame loop last read it. */
 	private stillEnabled = true;
+	/** What the core last heard: 1 for a frame that builds ahead, plus 2 where such builds stall. */
+	private buildsAhead = 0;
 	/** The pipelines that new versions had replaced when the frame loop last read their count. */
 	private replacedPipelines = 0;
 	/** True once the core draws the clouds with the reference march that the page asked for. */
@@ -1302,6 +1304,7 @@ export class SketchRunner {
 			device.cellCulling,
 			device.depthPrepass,
 			device.prepassColor,
+			device.mirrorPrepass,
 			device.skinning,
 			device.indexInstances,
 			device.largeWorld,
@@ -3117,9 +3120,12 @@ export class SketchRunner {
 	 * stands. The next frame that the sketch records creates each pipeline the GPU lacks, and the
 	 * thread that draws reports each frame whose pipelines are built. The setup has no frame loop,
 	 * so there a warm-up records that frame itself. Hold mode draws one frame, which waits for its
-	 * pipelines, so there a warm-up resolves at once.
+	 * pipelines, so there a warm-up resolves at once. The frames of play draw the debug view
+	 * from before while the shaders of a new one load, so a warm-up waits for that load first. A
+	 * setup's frame waits for them itself, and is queued at once, so none follows the setup.
 	 */
-	warmUp(): Promise<void> {
+	async warmUp(): Promise<void> {
+		if (DEV && this.setUp && !this.holdsFrames) await this.debugViewLoaded();
 		return this.settle(false);
 	}
 
@@ -4719,6 +4725,13 @@ export class SketchRunner {
 		const built = this.takeBuilt(slots, glue);
 		const probe = this.takeProbe(built);
 		const loadsOnly = probe || this.loadsOnlyFrame(play);
+		// Read after the newest built frame: a frame that the thread that draws names as built
+		// without a pipeline that it holds comes after the stall that holds it.
+		const buildsAhead = (probe ? 1 : 0) | (this.aheadStalled() ? 2 : 0);
+		if (buildsAhead !== this.buildsAhead) {
+			this.buildsAhead = buildsAhead;
+			glue.setBuildsAhead(probe, buildsAhead >= 2);
+		}
 		for (let place = Slot.JoinFailed0; place <= Slot.JoinFailed7; place++) {
 			const joinFailed = Atomics.exchange(slots, place, 0);
 			if (joinFailed !== 0) this.post.dropJoin(joinFailed);

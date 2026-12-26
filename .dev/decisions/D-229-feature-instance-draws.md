@@ -283,6 +283,42 @@ recorded commands: the ready frame copies the count word and draws the reserved 
 the unready frame does neither. The adapter's tests check that the page's `ready` reaches the core
 once per change, and that the WebGL2 batch draws none of its rows while unready.
 
+## A fill pass that joins during play
+
+`render.addPass` holds the frames until every pipeline of the scene is built, so that no material
+shows a new pass's texture blank. A pass that fills this draw's buffers has no texture, and until it
+has run its draw shows as many rows as the sketch's own count, which is 0 unless the sketch sets one.
+So such a pass starts no hold. A sketch that sets a count of its own keeps it at 0 until the pass has
+run, or rows that nothing wrote show for that time.
+
+The hold was costly. On Island, the bank grass arrives with the last models and adds a compute pass
+for each of its shapes. The hold then waited for the pipelines of all those models, and for those
+that the few frames in between asked for. On an iPhone 18 Pro, on a first visit at Low with 4 builds
+at a time, the picture stood still from about 81 to 174 s. On a Mac, with each pipeline's build
+slowed by a quarter of a second, it stood still for 20.9 s while 81 pipelines were built. With the
+grass left on the CPU the longest stop there was 1.4 s, and with the pass kept but its hold left out
+it was 1.7 s or less. Those are one run each, on a busy machine.
+
+The frame creates the pass's pipeline among its first commands. Only those build in the background: a
+pipeline that a list creates later builds at once and stops the thread that draws for that time.
+
+A frame that comes before the pass's pipeline is built records its dispatch, which does nothing. So
+the pass runs as soon as its own pipeline is there. A sketch may switch such a pass off again before
+that, and draw its rows with a count of its own. The pass then owes a run. The first frame that knows
+every pipeline as built runs it once, with the values of its last turn. That knowledge is one number
+for the whole scene. It stays at 0 while any pipeline builds after the first drawn frame, such as one
+for another preset. Until it moves, only a pipeline that existed by the first drawn frame counts as
+built, because that frame waits for it. So a pass that owes a run may wait for the pipelines of other
+objects. The build may also end just before the thread that draws takes the frame of the pass's own
+turn. The pass has then run already and runs a second time, so the docs ask that each run writes its
+whole result.
+
+`tests/image/late-pass.spec.ts` builds an object's pipeline slowly while such a pass joins. With the
+hold put back, no frame reached the GPU while the pipeline built. Without it, 91 did.
+
+A pass that writes a texture still starts the full hold, and so do scene passes, full-screen passes,
+effects and tone curves.
+
 ## The shadow picture
 
 The picture test `feature-instances-shadow` proves the geometry. A compute pass fills a field of

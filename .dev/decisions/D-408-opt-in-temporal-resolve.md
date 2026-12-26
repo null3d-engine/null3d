@@ -38,7 +38,7 @@ At rest, the still-camera accumulation and MSAA draw the sharper, cleaner pictur
 
 ## Decision
 
-Ship the resolve as `post.set({ taa })`, off by default, with the settings that the prototype already had. The option is rejected on by default: D-206 measured it softer than the presets and noisier on thin lines. A preset that turns it on anywhere is rejected for the same reason, and because a resting scene already gets a sharper picture from the accumulation.
+Ship the resolve as `post.set({ taa })`, off by default, with the settings that the prototype already had. The option is rejected on by default: D-206 measured it softer than the presets, and with more smear while the camera moves. A preset that turns it on anywhere is rejected for the same reason, and because a resting scene already gets a sharper picture from the accumulation.
 
 ## Consequences
 

@@ -2,8 +2,12 @@
 // fails its test, in whatever context the page opened. These tests log the message themselves, so
 // each run proves that the check hears it, also when every shader is there.
 import { expect, type Page, test } from '@playwright/test';
-import { missingVariantWarning } from '../../packages/engine/src/gpu/variants.ts';
+import {
+	missingVariantWarning,
+	refusedCallsError,
+} from '../../packages/engine/src/gpu/variants.ts';
 import { test as declared } from '../lib/browser-test.js';
+import { prefixEngineScripts, restoreEngineScripts } from '../lib/engine-scripts.ts';
 import { pageResult } from '../lib/page-result.ts';
 
 /** Says on a page's console what the engine says for a shader that a build's list lacks. */
@@ -59,4 +63,45 @@ declared.describe('a page whose console a runner cannot hear', () => {
 		const { lostDraws } = await pageResult<{ lostDraws: string[] }>(page, 60_000);
 		expect(lostDraws).toContain(text);
 	});
+});
+
+/**
+ * Makes a call that WebGL2 refuses each time a thread puts a program in use, as every draw needs.
+ * A thread that runs this more than once changes its contexts once.
+ */
+const REFUSE = `if (typeof WebGL2RenderingContext !== 'undefined' && !globalThis.refusesCalls) {
+	globalThis.refusesCalls = true;
+	const context = WebGL2RenderingContext.prototype;
+	const use = context.useProgram;
+	context.useProgram = function (program) {
+		this.enable(0);
+		use.call(this, program);
+	};
+}`;
+
+declared.describe('a page whose WebGL2 context refuses a call', () => {
+	// The browser names the call and the engine the error, once it reads the picture back.
+	declared.use({ expectedLostDraws: ['INVALID_ENUM'] });
+	declared('says so with its picture', async ({ page }) => {
+		const heard: string[] = [];
+		page.on('console', (message) => heard.push(message.text()));
+		await page.addInitScript(REFUSE);
+		await page.goto('scene.html?gpu=webgl2&threads=off&hold=0');
+		await pageResult(page, 60_000);
+		expect(heard).toContain(refusedCallsError('INVALID_ENUM'));
+	});
+
+	for (const [where, switches] of [
+		['the page', '&threads=off'],
+		['a worker', ''],
+	] as const)
+		declared(`says so with an image file that ${where} draws`, async ({ page }) => {
+			const heard: string[] = [];
+			page.on('console', (message) => heard.push(message.text()));
+			await prefixEngineScripts(page, REFUSE);
+			await page.goto(`capture.html?gpu=webgl2&image${switches}`);
+			await pageResult(page, 60_000);
+			restoreEngineScripts(page);
+			expect(heard).toContain(refusedCallsError('INVALID_ENUM'));
+		});
 });

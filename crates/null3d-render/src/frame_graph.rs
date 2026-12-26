@@ -200,7 +200,7 @@ use crate::outline::{self, Outline};
 use crate::output::{Antialias, Output, SceneColor};
 use crate::particles::{DEPTH_COPY_FORMAT, ParticleDepthCopy};
 use crate::pick;
-use crate::pipelines::{PassTargets, PipelineCache, Prepass};
+use crate::pipelines::{BuildsAhead, PassTargets, PipelineCache, Prepass};
 use crate::scope;
 use crate::shadow_tiles;
 use crate::shadows::{CascadeDepth, MAX_CASCADES, ShadowFrame};
@@ -948,6 +948,8 @@ pub(crate) struct FrameGraph {
     opaque: Vec<(u16, PassId)>,
     /// True when each view has a depth prepass.
     prepass: bool,
+    /// True when the mirror views have none beside the others' prepasses.
+    mirrors_alone: bool,
     /// The builds that the objects draw with while a switch to other ones waits.
     held: Option<Builds>,
     /// How a prepass that a screen step splits from the opaque pass starts the stand-in color it
@@ -1420,6 +1422,9 @@ pub(crate) struct FrameGraph {
     /// The views of `refill` that draw with built pipelines in this frame, which the next frame
     /// leaves out.
     refill_served: u32,
+    /// The views, as a mask of places, whose compute pass runs in this frame for a turn that came
+    /// before its pipeline was built, while its own turn has not come.
+    owed_runs: u32,
     /// True when the frame being recorded draws. A frame that loads only runs no draw or dispatch,
     /// so it serves no refill, moves no pass's state on, and leaves the exposure meter and the
     /// volumetric fog to start again in the next frame that draws.
@@ -1479,6 +1484,7 @@ impl FrameGraph {
             roles: Vec::new(),
             opaque: Vec::new(),
             prepass: false,
+            mirrors_alone: false,
             held: None,
             prepass_color: PrepassColor::default(),
             skinning: false,
@@ -1701,6 +1707,7 @@ impl FrameGraph {
             moves: 0,
             refill: 0,
             refill_served: 0,
+            owed_runs: 0,
             frame_draws: true,
             fullscreen_built: 0,
             shadow_map: false,
@@ -1792,6 +1799,15 @@ impl FrameGraph {
     pub(crate) fn set_depth_prepass(&mut self, on: bool) {
         if on != self.prepass {
             self.prepass = on;
+            self.declared = false;
+        }
+    }
+
+    /// Leaves the depth prepass out of the mirror views, or draws it in them as in the others. The
+    /// passes are declared again when it changes.
+    pub(crate) fn set_mirrors_alone(&mut self, on: bool) {
+        if on != self.mirrors_alone {
+            self.mirrors_alone = on;
             self.declared = false;
         }
     }
@@ -2864,6 +2880,8 @@ impl FrameGraph {
         &mut self,
         list: &mut DrawList,
         frame: u32,
+        builds: BuildsAhead,
+        pipelines_built: u32,
     ) -> Result<bool, RecordError> {
         let Some(exposure) = self.exposure else {
             return Ok(false);
@@ -2872,7 +2890,7 @@ impl FrameGraph {
         if meter.path(exposure.meter) != crate::exposure::Meter::Histogram {
             return Ok(false);
         }
-        meter.create_compute_pipelines(list, frame)
+        meter.create_compute_pipelines(list, frame, builds, pipelines_built)
     }
 
     /// True while depth of field draws: the sketch turned it on on the HDR path, and its pipelines
@@ -3544,7 +3562,13 @@ impl FrameGraph {
     fn rests(&self, pass: PassId) -> bool {
         self.resting.get(pass.index()).copied().unwrap_or(false)
             && !role_view_of(self.roles[pass.index()])
-                .is_some_and(|view| self.refills(view.index()))
+                .is_some_and(|view| self.refills(view.index()) || self.runs_owed(view.index()))
+    }
+
+    /// True when the compute pass of the view at `place` runs in this frame for a turn that came
+    /// before its pipeline was built.
+    fn runs_owed(&self, place: usize) -> bool {
+        place < MAX_VIEWS && self.owed_runs & (1 << place) != 0
     }
 
     /// True when the view at `place` draws in this frame only to refill its target, which the
@@ -3565,10 +3589,11 @@ impl FrameGraph {
                 .is_some_and(|view| !view.target().draws())
     }
 
-    /// True when the view at `place` draws in this frame: its turn has come, or it refills its
-    /// target.
+    /// True when the view at `place` draws in this frame: its turn has come, it refills its target,
+    /// or its compute pass runs for an earlier turn.
     fn view_draws(&self, place: usize) -> bool {
         self.refills(place)
+            || self.runs_owed(place)
             || self
                 .declared_views
                 .get(place)
@@ -3893,7 +3918,7 @@ impl FrameGraph {
             } else {
                 pass.writes(names.color.clone())
             };
-            if prepass {
+            if prepass && !(self.mirrors_alone && view.mirrored().is_some()) {
                 let mut prepass = Pass::new(names.prepass.clone(), PassKind::Scene)
                     .size(size)
                     .layers(view.layers())
@@ -4427,6 +4452,37 @@ impl FrameGraph {
         self.frame_draws = draws;
     }
 
+    /// Says what the compute passes of frame `frame` may take for built (see
+    /// [`ComputePasses::set_builds`]).
+    pub(crate) fn set_compute_builds(
+        &mut self,
+        frame: u32,
+        builds: BuildsAhead,
+        pipelines_built: u32,
+    ) {
+        self.compute.set_builds(frame, builds, pipelines_built);
+    }
+
+    /// Records the pipeline of each pass of `views` that fills the buffers of an instance draw, and
+    /// returns true when the frame created one. The frame records them among its first commands, so
+    /// they build in the background while the frames go on. A pass that writes a texture creates its
+    /// own in [`FrameGraph::prepare`], so that a pass which a sketch switches on shows its image at
+    /// once.
+    pub(crate) fn request_buffer_passes(
+        &mut self,
+        list: &mut DrawList,
+        views: &[View],
+    ) -> Result<bool, RecordError> {
+        let mut created = false;
+        for (place, view) in views.iter().enumerate().skip(1) {
+            let pass = view.compute_pass().filter(|pass| pass.buffers.is_some());
+            if let Some(pass) = pass.filter(|_| view.target().enabled) {
+                created |= self.compute.request_pipeline(list, place, pass)?;
+            }
+        }
+        Ok(created)
+    }
+
     /// Switches the pick's passes on once they are declared. A frame without a pick leaves them on:
     /// the plan keeps their targets, and the frame's skip of their step draws nothing.
     pub(crate) fn set_picking_draws(&mut self, on: bool) {
@@ -4589,16 +4645,18 @@ impl FrameGraph {
             {
                 pass = pass.reads(SCENE_DEPTH);
             }
-            // An effect that reads a level of bloom's chain runs after the step that fills it.
-            // While the frame draws no bloom, or no step fills that level, nothing writes it: the
-            // effect then reads the blank texture that its sources bind, and declares no read.
-            let declared = self.bloom_pass.as_ref().map_or(0, BloomPass::levels);
-            let fills = |level: usize| self.bloom_draws() && level < declared;
-            for place in unit.places() {
-                if let Some(level) = self.effects.get(place).and_then(|effect| effect.bloom)
-                    && fills(level as usize)
-                    && let Some(name) = BLOOM_LEVELS.get(level as usize)
-                {
+            // An effect that reads a level of bloom's chain runs after the chain. It binds the drawn
+            // levels nearest to its own, which the render scale moves towards the base, so it
+            // declares a read of each up to its own. While the frame draws no bloom, nothing writes
+            // them: the effect then reads the blank texture that its sources bind.
+            if self.bloom_draws()
+                && let Some(widest) = self.effects[unit.places()]
+                    .iter()
+                    .filter_map(|effect| effect.bloom)
+                    .max()
+            {
+                let declared = self.bloom_pass.as_ref().map_or(0, BloomPass::levels);
+                for name in BLOOM_LEVELS.iter().take(declared.min(widest as usize + 1)) {
                     pass = pass.reads(*name);
                 }
             }
@@ -5297,8 +5355,13 @@ impl FrameGraph {
     /// from the first, empty state. A page that asked the pass to start again clears both states
     /// here, before the frame's passes read them.
     fn begin_compute_frame(&mut self, list: &mut DrawList) -> Result<(), RecordError> {
+        self.owed_runs = 0;
+        if self.frame_draws {
+            self.compute.note_drawn();
+        }
         for place in 1..self.declared_views.len() {
             if self.compute_views & (1 << place) == 0 {
+                self.compute.forget_run(place);
                 continue;
             }
             let view = self.declared_views[place];
@@ -5306,6 +5369,12 @@ impl FrameGraph {
                 continue;
             };
             let target = self.view_target(ViewId::from_index(place));
+            if pass.buffers.is_some() && self.frame_draws {
+                let ready = target.is_some() && (!pass.maps.any() || pass.maps.group != 0);
+                let turn = view.target().draws();
+                self.owed_runs |=
+                    u32::from(self.compute.take_turn(place, pass, turn, ready)) << place;
+            }
             if self.compute.take_reset(place, pass)
                 && let Some(target) = target
             {
@@ -6139,40 +6208,37 @@ impl FrameGraph {
         )
     }
 
-    /// The bloom level that each effect reads, with the scale and offset that place the image in
-    /// that level's texture: the level's texture, or 0 while the frame does not draw it.
+    /// What each effect reads of bloom's chain: the two drawn levels between which its level lies,
+    /// or no texture while the frame does not draw them.
     fn effect_blooms(&mut self) -> [EffectBloom; MAX_EFFECTS] {
-        let mut levels = [EffectBloom::default(); MAX_EFFECTS];
-        let (canvas, scale, chain) = (self.canvas, self.scale, self.bloom_chain);
-        let (offset, available) = chain.levels(canvas);
-        let active = self
-            .bloom
-            .map_or(0, |bloom| bloom.drawn_levels(offset, available));
-        let rows_from_bottom = self
-            .bloom_pass
-            .as_ref()
-            .is_some_and(BloomPass::rows_from_bottom);
-        let draws = self.bloom_draws();
-        for (level, found) in self.effect_blooms.iter().zip(&mut levels) {
-            let Some(level) = level.checked_sub(1) else {
+        let mut found = [EffectBloom::default(); MAX_EFFECTS];
+        let (Some(bloom), Some(pass)) = (self.bloom, self.bloom_pass.as_ref()) else {
+            return found;
+        };
+        if !self.bloom_draws() {
+            return found;
+        }
+        let rows_from_bottom = pass.rows_from_bottom();
+        for (level, found) in self.effect_blooms.into_iter().zip(&mut found) {
+            let Some(read) = level.checked_sub(1).and_then(|level| {
+                self.bloom_chain.level_read(
+                    level as usize,
+                    &bloom,
+                    self.canvas,
+                    self.scale,
+                    rows_from_bottom,
+                )
+            }) else {
                 continue;
             };
-            let map = bloom::level_map(
-                level as usize,
-                canvas,
-                scale,
-                chain.size,
-                chain.halvings,
-                rows_from_bottom,
-            );
-            let texture = if draws && (level as usize) < active {
-                self.sampled_id(BLOOM_LEVELS[level as usize]).unwrap_or(0)
-            } else {
-                0
+            let texture = |level: usize| self.sampled_id(BLOOM_LEVELS[level]).unwrap_or(0);
+            *found = EffectBloom {
+                textures: (texture(read.levels.0), texture(read.levels.1)),
+                next: read.next,
+                map: read.map,
             };
-            *found = EffectBloom { texture, map };
         }
-        levels
+        found
     }
 
     /// Records what the motion debug view's step reads while it draws: its objects, its block and
@@ -6318,7 +6384,14 @@ impl FrameGraph {
             if self.compute_views & (1 << place) == 0 || !self.compute_runs(place) {
                 continue;
             }
-            let view = self.declared_views[place];
+            let mut view = self.declared_views[place];
+            let owed = self
+                .runs_owed(place)
+                .then(|| self.compute.settle(place))
+                .flatten();
+            if let (Some(values), Some(pass)) = (owed, view.compute_pass_mut()) {
+                pass.values = values;
+            }
             let Some(pass) = view.compute_pass() else {
                 continue;
             };
@@ -7839,6 +7912,7 @@ impl FrameGraph {
         self.made_views = 0;
         self.refill = 0;
         self.refill_served = 0;
+        self.owed_runs = 0;
         self.fallback_state = [0; MAX_VIEWS];
         self.fallback_newest = [0; MAX_VIEWS];
         self.fallback_draw = [0; MAX_VIEWS];
@@ -8381,6 +8455,150 @@ mod tests {
         let own = &frames.declared_views;
         assert_eq!(own[1].compute_pass().unwrap().values[float], 3.0);
         assert_eq!(own[2].fullscreen_pass().unwrap().values[float], 4.0);
+    }
+
+    /// Records a frame of a pass that fills an instance draw's buffers, with `value` as its first
+    /// uniform, and returns how many dispatches its list holds and the value that the pass's block
+    /// uploads, if the frame uploads it. `on` switches the pass, `builds` says what builds ahead, and
+    /// `pipelines_built` is the newest frame that drew with every pipeline built.
+    fn buffer_pass_frame(
+        frames: &mut FrameGraph,
+        view: &mut View,
+        (frame, on, value): (u32, bool, f32),
+        (builds, pipelines_built): (BuildsAhead, u32),
+    ) -> (usize, Option<f32>) {
+        view.target_mut().enabled = on;
+        view.target_mut().pace((64, 48), !builds.ahead);
+        view.compute_pass_mut().unwrap().values[0] = value;
+        let views = [View::default(), *view];
+        frames.sync(&views);
+        frames.set_post_values(&[], &views);
+        frames.set_frame_draws(!builds.ahead);
+        frames.set_compute_builds(frame, builds, pipelines_built);
+        let mut list = DrawList::with_capacity(256);
+        frames.request_buffer_passes(&mut list, &views).unwrap();
+        let mut arena = UploadArena::default();
+        arena.begin_frame().unwrap();
+        frames
+            .prepare(&mut list, (64, 48), RenderScale::FULL)
+            .unwrap();
+        frames
+            .upload(&mut list, &mut arena, Output::default(), Grading::default())
+            .unwrap();
+        frames
+            .record(
+                &mut list,
+                |_| [0.0; 4],
+                |_| true,
+                |_: &mut DrawList, _: Role| Ok(()),
+                |_| Ok(()),
+                |_| Ok(()),
+                |_| Ok(()),
+            )
+            .unwrap();
+        let uploaded = frames.compute.uploaded_value(1);
+        (operands(&list, Op::Dispatch).len(), uploaded)
+    }
+
+    #[test]
+    fn a_pass_of_buffers_that_was_on_only_while_its_pipeline_built_runs_once_after() {
+        let scene = BuildsAhead::default();
+        let mut frames = frame_graph(format::RGBA16_FLOAT, Antialias::Fxaa, true, false);
+        let mut view = compute_buffers();
+        // The scene draws since frame 9, and the pass comes in frame 10, for that frame only. The
+        // frame records its dispatch, which does nothing while the pipeline builds.
+        let mut frame = |at: (u32, bool, f32), built| {
+            buffer_pass_frame(&mut frames, &mut view, at, (scene, built))
+        };
+        assert_eq!(frame((10, true, 3.0), 9), (1, Some(3.0)));
+        assert_eq!(frame((11, false, 5.0), 9), (0, Some(3.0)));
+        assert_eq!(frame((12, false, 5.0), 9), (0, Some(3.0)));
+        // The first frame that knows the pipeline as built runs it, with the values of its turn.
+        assert_eq!(frame((13, false, 5.0), 11), (1, Some(3.0)));
+        assert_eq!(frame((14, false, 5.0), 13), (0, Some(3.0)));
+        // A later turn needs no second run.
+        assert_eq!(frame((15, true, 7.0), 14), (1, Some(7.0)));
+        assert_eq!(frame((16, false, 7.0), 15), (0, Some(7.0)));
+    }
+
+    #[test]
+    fn a_pass_of_buffers_owes_no_run_once_a_turn_came_with_its_pipeline_built() {
+        let scene = BuildsAhead::default();
+        let mut frames = frame_graph(format::RGBA16_FLOAT, Antialias::Fxaa, true, false);
+        let mut view = compute_buffers();
+        let mut frame = |at: (u32, bool, f32), built| {
+            buffer_pass_frame(&mut frames, &mut view, at, (scene, built)).0
+        };
+        assert_eq!(frame((10, true, 0.0), 9), 1);
+        assert_eq!(frame((11, true, 0.0), 9), 1);
+        assert_eq!(frame((12, true, 0.0), 11), 1);
+        assert_eq!(frame((13, false, 0.0), 12), 0);
+    }
+
+    #[test]
+    fn a_pass_of_buffers_in_the_first_frame_owes_no_run() {
+        let scene = BuildsAhead::default();
+        let mut frames = frame_graph(format::RGBA16_FLOAT, Antialias::Fxaa, true, false);
+        let mut view = compute_buffers();
+        for start in [0, 100] {
+            let mut frame = |at: (u32, bool, f32), built| {
+                buffer_pass_frame(&mut frames, &mut view, at, (scene, built)).0
+            };
+            // The first frame that draws waits for its pipelines.
+            assert_eq!(frame((start + 1, true, 0.0), 0), 1);
+            assert_eq!(frame((start + 2, false, 0.0), 0), 0);
+            // The pass's pipeline is there in each later frame, whatever else still builds.
+            assert_eq!(frame((start + 3, true, 0.0), 0), 1);
+            assert_eq!(frame((start + 4, false, 0.0), 0), 0);
+            assert_eq!(frame((start + 5, false, 0.0), start + 4), 0);
+            // A new device builds every pipeline again, and its first frame waits for them.
+            frames.reset_gpu();
+        }
+    }
+
+    #[test]
+    fn a_pass_of_buffers_that_joins_while_the_first_pipelines_build_owes_a_run() {
+        let scene = BuildsAhead::default();
+        let mut frames = frame_graph(format::RGBA16_FLOAT, Antialias::Fxaa, true, false);
+        let mut view = compute_buffers();
+        // Pipelines for other presets still build after the first drawn frame, so no frame has
+        // drawn with every pipeline built. A lost device starts that again.
+        for start in [0, 100] {
+            let mut frame = |at: (u32, bool, f32), built| {
+                buffer_pass_frame(&mut frames, &mut view, at, (scene, built)).0
+            };
+            assert_eq!(frame((start + 1, false, 0.0), 0), 0);
+            assert_eq!(frame((start + 10, true, 0.0), 0), 1);
+            assert_eq!(frame((start + 11, false, 0.0), 0), 0);
+            assert_eq!(frame((start + 12, false, 0.0), start + 11), 1);
+            assert_eq!(frame((start + 13, false, 0.0), start + 12), 0);
+            frames.reset_gpu();
+        }
+    }
+
+    #[test]
+    fn a_frame_that_builds_ahead_takes_no_turn_of_a_pass_of_buffers() {
+        let ahead = BuildsAhead {
+            ahead: true,
+            stalled: true,
+        };
+        let scene = BuildsAhead {
+            ahead: false,
+            stalled: true,
+        };
+        let mut frames = frame_graph(format::RGBA16_FLOAT, Antialias::Fxaa, true, false);
+        let mut view = compute_buffers();
+        let mut frame = |at: (u32, bool, f32), builds, built| {
+            buffer_pass_frame(&mut frames, &mut view, at, (builds, built)).0
+        };
+        frame((10, true, 0.0), ahead, 9);
+        assert_eq!(frame((11, false, 0.0), scene, 10), 0, "nothing is owed");
+        // The thread that draws holds the pipeline that the frame ahead created, so the pass's
+        // first turn creates it again and counts it as not built.
+        assert_eq!(frame((12, true, 0.0), scene, 11), 1);
+        assert_eq!(frame((13, false, 0.0), scene, 11), 0);
+        assert_eq!(frame((14, false, 0.0), scene, 12), 1);
+        assert_eq!(frame((15, false, 0.0), scene, 14), 0);
     }
 
     #[test]
@@ -10590,17 +10808,17 @@ mod tests {
             )
         };
         let (passes, viewports) = record(&mut frames, &mut list);
-        // The scene's corner, then each level's whole target: the base first, the default weights'
-        // widest level, and the base again for its step up. The two widest levels have no weight,
-        // so they do not draw.
+        // The scene's corner, then each level's: the base first, with half the drawn rows, the
+        // default weights' widest level, and the base again for its step up. The two widest levels
+        // have no weight, so they do not draw.
         assert_eq!(viewports[0][2..4], [960, 540]);
-        assert_eq!(viewports[1][2..4], [910, 512]);
-        assert_eq!(viewports[8][2..4], [8, 4]);
+        assert_eq!(viewports[1][2..4], [480, 270]);
+        assert_eq!(viewports[8][2..4], [4, 3]);
         // The two-step pass draws the first step's whole render size, after bloom's levels.
         assert_eq!(viewports.last().unwrap()[2..4], [960, 540]);
         assert_eq!(viewports.len(), 2 + 15);
 
-        // The governor's halving draws each level into a corner of half its target, and drops the
+        // The governor's halving draws each level into a corner of half the size, and drops the
         // last level's two steps.
         frames.set_bloom(
             Some(Bloom::default()),
@@ -10612,8 +10830,8 @@ mod tests {
         only_uploads(&mut frames, &mut list, &mut arena);
         let (halved, viewports) = record(&mut frames, &mut list);
         assert_eq!(halved, passes - 2);
-        assert_eq!(viewports[1][2..4], [455, 256]);
-        assert_eq!(viewports[7][2..4], [8, 4]);
+        assert_eq!(viewports[1][2..4], [240, 135]);
+        assert_eq!(viewports[7][2..4], [4, 3]);
 
         // A smaller base declares the chain again with one level fewer.
         frames.set_bloom(
@@ -10968,8 +11186,6 @@ mod tests {
             taa: taa::Taa::default(),
             size: canvas,
             projection: identity,
-            jitter: [0.0; 2],
-            last_jitter: [0.0; 2],
             reproject: identity,
             exposure_ratio: 1.0,
             reset: true,
@@ -11064,8 +11280,6 @@ mod tests {
                 taa: taa::Taa::default(),
                 size: canvas,
                 projection: identity,
-                jitter: [0.0; 2],
-                last_jitter: [0.0; 2],
                 reproject: identity,
                 exposure_ratio: 1.0,
                 reset: true,
@@ -11200,7 +11414,11 @@ mod tests {
         // On, the histogram's compute pass runs just before the final pass's render pass, and the
         // final pass binds the meter's texel at binding 12.
         frames.set_exposure(Some(exposure_frame(Meter::Histogram)));
-        assert!(frames.create_exposure_pipelines(&mut list, 2).unwrap());
+        assert!(
+            frames
+                .create_exposure_pipelines(&mut list, 2, BuildsAhead::default(), 1)
+                .unwrap()
+        );
         frames.request_pipelines(&mut pipelines, 1);
         assert!(
             !frames.exposure_draws(),
@@ -11483,7 +11701,7 @@ mod tests {
         let names: Vec<String> = steps(&frames).into_iter().flatten().collect();
         assert!(names.iter().any(|name| name == "Effect0"), "{names:?}");
         assert!(!names.iter().any(|name| name == BLOOM_DOWN[0]), "{names:?}");
-        assert_eq!(frames.effect_blooms()[0].texture, 0);
+        assert_eq!(frames.effect_blooms()[0].textures, (0, 0));
         // Bloom turns on again: the effect waits for the chain and reads its level.
         frames.set_bloom(Some(Bloom::default()), ChainFrame::default());
         frames.request_pipelines(&mut pipelines, 1);
@@ -11494,7 +11712,21 @@ mod tests {
         let names: Vec<String> = steps(&frames).into_iter().flatten().collect();
         let place = |name: &str| names.iter().position(|n| n == name).unwrap();
         assert!(place(BLOOM_UP[2]) < place("Effect0"));
-        assert_ne!(frames.effect_blooms()[0].texture, 0);
+        // The base has 360 rows here, so the effect's level lies between two drawn ones. A lower
+        // scale moves the mix with no pass declared again.
+        for thousandths in [1000, 800] {
+            frames
+                .prepare(
+                    &mut list,
+                    canvas,
+                    RenderScale::from_thousandths(thousandths),
+                )
+                .unwrap();
+            let read = frames.effect_blooms()[0];
+            assert!(read.next > 0.0 && read.next < 1.0, "{read:?}");
+            assert!(read.textures.0 != 0 && read.textures.1 != 0, "{read:?}");
+            assert_ne!(read.textures.0, read.textures.1);
+        }
     }
 
     #[test]

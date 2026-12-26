@@ -228,6 +228,8 @@ fn surface(input: SurfaceInput) -> Surface {
  * screen-space change of position and texture coordinates, as the models carry no tangents.
  */
 const unitSurface = /* wgsl */ `
+#import examples::map_frame::{map_frame}
+
 struct Uniforms {
     tint: vec3f,
     detailScale: f32,
@@ -289,12 +291,9 @@ fn surface(input: SurfaceInput) -> Surface {
     let dp2 = dpdy(p);
     let duv1 = dpdx(uv);
     let duv2 = dpdy(uv);
-    let dp2perp = cross(dp2, n);
-    let dp1perp = cross(n, dp1);
-    let t = dp2perp * duv1.x + dp1perp * duv2.x;
-    let b = dp2perp * duv1.y + dp1perp * duv2.y;
-    let across = inverseSqrt(max(max(dot(t, t), dot(b, b)), 1e-20));
-    let bumped = normalize(t * (across * bump.x) + b * (across * bump.y) + n * bump.z);
+    // The map's green points along the second coordinate, as the three.js version reads it.
+    let laid = map_frame(n, input.frontFacing, dp1, dp2, duv1, duv2);
+    let bumped = normalize(laid.u * bump.x + laid.v * bump.y + n * bump.z);
     s.normal = normalize(mix(n, bumped, (cloth + material.panels * paint) * (1.0 - 0.6 * mud)));
 
     let pulse = 0.75 + 0.25 * sin(frame.time * 3.0 + object.position.x * 0.7);

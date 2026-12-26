@@ -146,15 +146,7 @@ run('gpu-loss', async () => {
 	engine.onGpuChange((state) => {
 		throw new Error(`the page's first handler threw at ${state}`);
 	});
-	const again = params.has('lose-first')
-		? afterNextCanvasFrame(() => engine.simulateGpuLoss())
-		: undefined;
-	engine.onGpuChange((state) => {
-		heard.push(state);
-		// The lost device can still get a frame until the engine hears of the loss. From here on, the
-		// next frame is the new device's.
-		if (state === 'lost') again?.arm();
-	});
+	engine.onGpuChange((state) => heard.push(state));
 	engine.onSketchMessage((name, data) => {
 		if (name === 'gpu') sketchHeard.push(data as (typeof sketchHeard)[number]);
 	});
@@ -192,6 +184,15 @@ run('gpu-loss', async () => {
 			framesAfter,
 		};
 	}
+	const again = params.has('lose-first')
+		? afterNextCanvasFrame(() => engine.simulateGpuLoss())
+		: undefined;
+	// The trap is armed once the page hears the loss. The old device's loop has stopped by then, so
+	// only the new device's first frame can spring it. Armed at the call, it could catch a last
+	// frame of the old device, drawn before the browser reported the loss.
+	engine.onGpuChange((state) => {
+		if (state === 'lost') again?.arm();
+	});
 	if (params.has('no-device')) navigator.gpu.requestAdapter = async () => null;
 	if (params.has('simulate')) {
 		let cachedFrames: number | null = null;

@@ -13,6 +13,7 @@ import { ImageTable, loadDebugWith, receiveImages } from '../shared/images';
 import { headerTimes } from '../shared/metrics';
 import type { Tier } from '../shared/tier';
 import type { SketchRunner } from '../sketch/runner';
+import type { CapturedFrame, CapturedImage } from '../workers/protocol';
 import { runDirectLoop } from './direct-loop';
 import { emptySceneInput, type FramePacing, HoldLoop, type LoopFault, runRenderLoop } from './loop';
 import { Drawing } from './recovery';
@@ -197,7 +198,7 @@ function generatorLoader(tier: Tier, clouds: boolean): () => Promise<unknown> {
 export async function captureFrame(
 	drawing: Drawing<Renderer>,
 	slots: Int32Array,
-): Promise<{ width: number; height: number; pixels: Uint8Array; frame: number }> {
+): Promise<CapturedFrame> {
 	await drawing.nextFrame();
 	// The frame taken last names the empty renderer's background. A scene renderer ignores it: it
 	// replays the frame it took last once that frame's pipelines are built, and reports that frame,
@@ -210,6 +211,12 @@ export async function captureFrame(
  * Draws the next frame offscreen, as `captureFrame` does, and encodes it as a PNG file, as
  * `encodeFrame` describes.
  */
-export async function captureImage(drawing: Drawing<Renderer>, slots: Int32Array): Promise<Blob> {
-	return encodeFrame(await captureFrame(drawing, slots), drawing.renderer.transparent);
+export async function captureImage(
+	drawing: Drawing<Renderer>,
+	slots: Int32Array,
+): Promise<CapturedImage> {
+	const frame = await captureFrame(drawing, slots);
+	const { refused } = frame;
+	const image = await encodeFrame(frame, drawing.renderer.transparent);
+	return { image, ...(refused && { refused }) };
 }

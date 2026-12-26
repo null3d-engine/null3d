@@ -51,7 +51,7 @@ export default defineConfig(({ command, isPreview }) => {
 				http2: servesHttp2(),
 				certDir: join(repo, DEV_CERT_DIR),
 				urlSwitches: true,
-				shaders: { modules: ['showcase/creek/ripple-light.wgsl'] },
+				shaders: { modules: ['lib/map-frame.wgsl', 'showcase/creek/ripple-light.wgsl'] },
 			}),
 			samplesServer(repo),
 		],

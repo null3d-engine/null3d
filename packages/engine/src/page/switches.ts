@@ -7,6 +7,7 @@
 // ?cells=off for culling without grid cells, ?prepass=on or off for the depth prepass,
 // ?moments=on or off for moment transparency, ?prepass-color= for how a prepass that a screen
 // step splits from the opaque pass starts the stand-in color that it never draws,
+// ?mirror-prepass=on for a depth prepass in mirrors too,
 // ?occlusion=on or off for occlusion culling, ?occlusion-buffer= for the size of software occlusion
 // culling's buffer, such as 384x216, ?occlusion-check=off for GPU occlusion culling's passes in
 // every frame, without the check that turns them off, ?skinning= for how WebGPU skins (compute
@@ -251,6 +252,11 @@ export interface Switches {
 	 * follows the target's size (WebKit bug 328158).
 	 */
 	prepassColor: PrepassColor | undefined;
+	/**
+	 * True when ?mirror-prepass=on draws the depth prepass in the mirrors of planar reflections too.
+	 * The engine leaves it out of them, and a timing run compares the two. Both draw the same image.
+	 */
+	mirrorPrepass: boolean;
 	/**
 	 * True when ?occlusion=on turns occlusion culling on, false when ?occlusion=off turns it off,
 	 * and undefined to leave it to the page's options and the quality preset. It sets GPU occlusion
@@ -671,6 +677,7 @@ function readSwitches(params: SwitchValues): Switches {
 		prepass: onOff(params.get('prepass')),
 		moments: onOff(params.get('moments')),
 		prepassColor: oneOf(params.get('prepass-color'), ['load', 'clear', 'none'] as const),
+		mirrorPrepass: params.get('mirror-prepass') === 'on',
 		occlusion: onOff(params.get('occlusion')),
 		occlusionBuffer: pixelsOf(params.get('occlusion-buffer')),
 		occlusionCheck: params.get('occlusion-check') !== 'off',

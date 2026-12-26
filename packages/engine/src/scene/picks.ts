@@ -13,7 +13,7 @@
 
 import { EngineError } from '../errors/engine-error';
 import type { Vec2Like } from '../math/types';
-import { GpuEpoch, PickRead0 } from '../shared/slot';
+import { GpuEpoch, PickRead0, READ_FAILED } from '../shared/slot';
 import type { CoreMemory, ViewHolder } from './memory';
 import type { QueryTarget, QueryTargets } from './queries';
 
@@ -138,17 +138,19 @@ export class ScenePicks implements ViewHolder {
 			job.reject(
 				new EngineError('E1436', 'pick() was waiting for its read when the GPU was lost.'),
 			);
-		} else if (job && Atomics.load(slots, PickRead0 + job.ring) !== 0) {
-			this.inFlight = undefined;
-			let hit: PickHit | null = null;
-			try {
-				hit = this.answer(job);
-			} catch (error) {
-				job.reject(error);
-				this.send();
-				return;
+		} else if (job) {
+			const landed = Atomics.load(slots, PickRead0 + job.ring);
+			if (landed !== 0) {
+				this.inFlight = undefined;
+				try {
+					// A ray answers for the ids that the browser failed to read back.
+					job.resolve(
+						landed === READ_FAILED ? this.byRay(job.x, job.y, NO_FRAME) : this.answer(job),
+					);
+				} catch (error) {
+					job.reject(error);
+				}
 			}
-			job.resolve(hit);
 		}
 		this.send();
 	}
