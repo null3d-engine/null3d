@@ -2173,17 +2173,11 @@ impl GpuDrivenRenderer {
         }
         // A change of a mesh's mode rebuilds the layouts.
         self.pieces_switched |= piece_check.step(input.frame);
-        // A draw whose count the GPU writes needs the indirect path: the direct path reads every
-        // count on the CPU and creates no indirect buffer for the frame's count copy. The first
-        // frame picks the builder's path, so a scene that holds such a draw takes the indirect one.
-        // A draw that arrives after that frame has no indirect draw to reach, so the frame refuses
-        // it rather than draw nothing.
-        if !self.settings.feature_instances().is_empty() {
-            if !self.created {
-                self.config.direct_draws = false;
-            } else if self.config.direct_draws {
-                return Err(RecordError::FeatureDrawAfterFirstFrame);
-            }
+        // The first frame picks the builder's path. A scene that holds a draw whose count the GPU
+        // writes by then takes the indirect path. One that comes later draws on the path that the
+        // builder has: the direct path makes the indirect draws of such a draw alone.
+        if !self.created && !self.settings.feature_instances().is_empty() {
+            self.config.direct_draws = false;
         }
         let parity = input.parity();
         let shadow = self.settings.shadow_frame(input);
@@ -5036,7 +5030,7 @@ fn copy_feature_counts(
     if features.is_empty() || views == 0 {
         return Ok(());
     }
-    for bucket in layout.buckets.iter().filter(|bucket| bucket.feature != 0) {
+    for bucket in layout.feature_buckets() {
         // A hidden object's entry keeps the reset's 0, so its draw draws nothing, and a draw whose
         // feature is not ready copies nothing either.
         if layout::feature_hidden(radii, bucket) || !features.is_ready(bucket.feature) {

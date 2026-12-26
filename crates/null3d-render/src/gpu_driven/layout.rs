@@ -2539,6 +2539,11 @@ impl Layout {
         }
     }
 
+    /// The buckets of the feature-instance draws, whose counts the GPU writes.
+    pub(super) fn feature_buckets(&self) -> impl Iterator<Item = &Bucket> {
+        self.buckets.iter().filter(|bucket| bucket.feature != 0)
+    }
+
     /// Sets each feature-instance draw's count in the template that a frame's reset uploads, for
     /// the views that the frame's count copy does not reach: the camera's mirrors and probes, and
     /// the outline, skin and motion views. The camera's own view and every shadow view take the
