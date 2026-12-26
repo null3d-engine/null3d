@@ -131,4 +131,5 @@ Area lights keep Lambert's law. Their light comes from many directions at once, 
 - `rough_diffuse` in `lighting.wgsl` holds the diffuse factor, and both precisions call it.
 - Each picture of a rough surface in direct light changes.
 - Rough surfaces in direct light look a little different from three.js, whose default is Lambert's law. The porting guide and skill say so. Four parity scenes take wider limits for it, and [the image test guide](../image-tests.md#parity-with-threejs) gives their figures.
+- A light map holds no view direction, so it keeps Lambert's law. Under a live lamp the same rough wall is brighter from the lamp's side and darker from the other side, and it sends out the same light in total. The light map path therefore takes no correction. `lightmap-contract.spec.ts` compares the two on a smooth quad, and holds the difference of a rough one from three sides. The baked light guide says so too.
 - The materials guide has a section on cracks in direct light. The custom material guide, the porting guides and the skills say the same.
