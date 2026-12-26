@@ -95,6 +95,8 @@ export interface Renderer extends CanvasHolder {
 	confirmLoss(error: unknown): Promise<string | undefined>;
 	/** Acts out a loss of the GPU, as a driver reset would cause, so the page can test recovery. */
 	simulateLoss(): void;
+	/** See `Recoverable.keepOffered`. */
+	keepOffered?(done: AbortSignal): void;
 	/**
 	 * Resolves once the GPU has finished every frame submitted so far, with true, or once it was lost
 	 * before that, with false.
