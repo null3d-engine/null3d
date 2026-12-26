@@ -78,7 +78,7 @@ The folds of Creek's cliffs get a slightly deeper shade. In Island's lane, windo
 The rule is met.
 
 1. **The share of open sky is the sky that the probes see along the reflection, over the sky that open ground sees that way.** So a surface in the open keeps the whole reflection. A reflection toward the ground takes the openness of the horizon under it.
-2. **A level surface that mirrors the sky overhead reads that sky as a soft cone.** The probes' four numbers spread a lane's strip of sky over the walls beside it, so a puddle turned dark. The cone fades in over the height of the reflection and over how level the mesh is.
+2. **A level surface that mirrors the sky overhead reads that sky as a soft cone.** The probes' four numbers spread a lane's strip of sky over the walls beside it, so a puddle turned dark. The cone fades in over the height of the reflection and over how level the mesh is. It is whole up to a roughness of 0.4 and gone from 0.8, because rough ground reflects a wide lobe, which the probes' soft sky describes.
 3. **The probes' own light along the reflection takes the closed share's place,** with the frame's sun, moon and sky. Without it, a metal in a street would turn black.
 4. **It uses the four reads that the diffuse light already makes.**
 5. **Other reflections stay as they are:** the light in a reflection probe's box, mirrors, wet and glossy decals, and the coat of a clear-coated material. Screen-space reflections stay where they find an object. Where they find none, the dimmed sky shows.
@@ -88,6 +88,7 @@ Rejected:
 
 - **Less dimming on smooth surfaces.** With half the dimming at roughness 0, the error at roughness 0.15 rose. It went from 113% to 129% in Creek at 24 s, from 61% to 64% at 84 s, and from 86% to 95% in the lane.
 - **The surroundings' whole light on top of the dimmed sky.** The error rose in all twelve cases.
+- **The cone at every roughness.** Dry ground under trees kept nearly the whole blue sky, though the probes there see about half of it. So shaded ground at noon looked navy.
 - **A sharper cone for the sky overhead,** half as wide at its edge. The puddle's middle came to 0.237 in place of 0.221. But an arc showed across the puddle, and rings showed on wet cobbles. Without the limit to level surfaces, a metal ball got a bright patch with an edge.
 
 ## Limits
@@ -101,4 +102,4 @@ Rejected:
 
 ## Consequences
 
-`probe_grid.wgsl` gives the open share and the surroundings' light, and `lit.wgsl` applies them. `probe-grid-reflection.spec.ts` holds the reflection in a street and in the open, the direction and the smooth bottom of a ball by a wall, and the sky strip of a puddle with a reflection probe. It draws all three paths.
+`probe_grid.wgsl` gives the open share and the surroundings' light, and `lit.wgsl` applies them. `probe-grid-reflection.spec.ts` holds the reflection in a street and in the open, the direction and the smooth bottom of a ball by a wall, the sky strip of a puddle with a reflection probe, and the smaller share of the sky that rough ground keeps. It draws all three paths.
