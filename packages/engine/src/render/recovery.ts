@@ -12,6 +12,7 @@ import type { Completion } from '../gpu/completion';
 import { Slot } from '../shared/control';
 import type { GpuState, LossFacts } from '../shared/gpu-state';
 import { nextFrameTaken } from './loop';
+import { GpuLostError } from './loss';
 import { LossRule, type LostDevice, workedLong } from './loss-rule';
 
 /**
@@ -34,6 +35,9 @@ interface Loop {
 	drawHeld?(): Promise<void>;
 }
 
+/** How long a failed capture waits for the browser to say that the GPU is gone, in ms. */
+const LOSS_WAIT_MS = 250;
+
 /** The time now in ms, on a clock that the page and its workers share. */
 const wallMs = () => performance.timeOrigin + performance.now();
 
@@ -42,6 +46,22 @@ const animationFrame = () =>
 	new Promise<void>((resolve) => {
 		requestAnimationFrame(() => resolve());
 	});
+
+/**
+ * True when the browser took the GPU away from `renderer`. It can say so a moment after the call that
+ * failed for it, so this waits briefly.
+ */
+async function isLost(renderer: Recoverable): Promise<boolean> {
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	const lost = await Promise.race([
+		renderer.lost.then(() => true),
+		new Promise<boolean>((resolve) => {
+			timer = setTimeout(resolve, LOSS_WAIT_MS, false);
+		}),
+	]);
+	clearTimeout(timer);
+	return lost;
+}
 
 /** What the present renderer's device has done so far, which the rule judges at its loss. */
 interface Deeds {
@@ -88,6 +108,8 @@ export class Drawing<R extends Recoverable> {
 	private recovering: Promise<void> | undefined;
 	/** True while the page sits in the back/forward cache, with no renderer. */
 	private released = false;
+	/** Why the engine gave up after a loss, once it did. */
+	private ended: string | undefined;
 	/** Ends a recovery's wait for the player. */
 	private endWait: (() => void) | undefined;
 
@@ -146,6 +168,12 @@ export class Drawing<R extends Recoverable> {
 		});
 	}
 
+	/** Gives up after a loss, for a reason that a capture gives too. */
+	private end(reason: string, facts: LossFacts): void {
+		this.ended = reason;
+		this.fail(reason, facts);
+	}
+
 	private watch(): void {
 		const renderer = this.renderer;
 		void renderer.lost.then((reason) => {
@@ -178,7 +206,7 @@ export class Drawing<R extends Recoverable> {
 		// Releases the old device's canvas setup before a new device configures the canvas.
 		this.renderer.destroy();
 		if (!this.recovers) {
-			this.fail(`${reason}, in hold mode, which draws on one device only`, {
+			this.end(`${reason}, in hold mode, which draws on one device only`, {
 				cause: 'lost',
 				...facts,
 			});
@@ -202,7 +230,7 @@ export class Drawing<R extends Recoverable> {
 		// the scene as its cause, also where the browser then refuses a new device.
 		const cause = lowered && workedLong(device) ? 'too-heavy' : 'lost';
 		if (next === 'end') {
-			this.fail(`${reason}, and the GPU ${rule.lossDetail(facts.losses)}`, {
+			this.end(`${reason}, and the GPU ${rule.lossDetail(facts.losses)}`, {
 				cause,
 				...facts,
 			});
@@ -258,7 +286,7 @@ export class Drawing<R extends Recoverable> {
 		try {
 			this.renderer = await this.create();
 		} catch (error) {
-			this.fail(`${reason}, and no new GPU device started: ${messageOf(error)}`, facts);
+			this.end(`${reason}, and no new GPU device started: ${messageOf(error)}`, facts);
 			return false;
 		}
 		this.live = this.renderer;
@@ -283,6 +311,25 @@ export class Drawing<R extends Recoverable> {
 	 */
 	async nextFrame(): Promise<void> {
 		await (this.loop.drawHeld?.() ?? nextFrameTaken(this.slots));
+	}
+
+	/**
+	 * Waits for the frame to capture, and gives what `take` reads of it from the renderer. A GPU that
+	 * goes away before `take` ends leaves no picture, so the capture then waits for the new device
+	 * and takes the next frame from there. It rejects with the loss when no new device starts.
+	 */
+	async capture<T>(take: (renderer: R) => Promise<T>): Promise<T> {
+		for (;;) {
+			await this.recovering;
+			if (this.ended !== undefined) throw new GpuLostError(this.ended);
+			await this.nextFrame();
+			const { renderer } = this;
+			try {
+				return await take(renderer);
+			} catch (error) {
+				if (this.stopped || !(await isLost(renderer))) throw error;
+			}
+		}
 	}
 
 	/**
