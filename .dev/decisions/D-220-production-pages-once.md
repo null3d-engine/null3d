@@ -70,7 +70,7 @@ These figures come from a model of the four runs 51833747718, 51847453203, 51911
 
 ### Pages that name their preset
 
-The KTX2, glTF and errors pages name the preset Low, and the texture cache test names it in the page's address. A page that leaves the preset to the engine calibrates for up to 6 seconds at each start ([D-489](D-489-calibration-at-first-run.md)). Each test starts with an empty browser profile, so no start finds a stored result. None of these tests reads the calibration.
+The KTX2, glTF, errors and sketch shaders pages name the preset Low, and the texture cache test names it in the page's address. A page that leaves the preset to the engine calibrates for up to 6 seconds at each start ([D-489](D-489-calibration-at-first-run.md)). Each test starts with an empty browser profile, so no start finds a stored result. None of these tests reads the calibration.
 
 The cost multiplies in the worker-close checks of `content-security-policy.spec.ts`. Each of the five opens 20 browser contexts, because the fault that they look for comes and goes. The engine test page still leaves the preset to the engine. So the production build's tests cover a start that calibrates, under the strict policy too.
 
@@ -90,5 +90,5 @@ Measured on a Mac at `02528d7dd` with the side-by-side build: one page's build t
 ## Consequences
 
 - `tests/playwright.config.ts` reads the switch, whose name `tests/lib/server.ts` holds. `tools/shard-times.ts` lists the tests with the switch at `skip`, as the shards run them.
-- `tools/lib/ci-workflow.test.ts` checks that only `browser-production` builds the pages, and that every other job that runs the browser tests sets the switch to `skip`. It also checks that each production build test file runs in one part, and that its tests that run alone run in one part. Each part must build every page whose HTML its files name, and no other page. `tests/lib/server.ts` holds the lists of pages and test files.
+- `tools/lib/ci-workflow.test.ts` checks that only `browser-production` builds the pages, and that every other job that runs the browser tests sets the switch to `skip`. It also checks that each production build test file runs in one part, that its tests that run alone run in one part, and that the job's steps run each of those lists. Each part must build every page whose HTML its files name, and no other page. `tests/lib/server.ts` holds the lists of pages and test files.
 - [Image tests](../image-tests.md#ci) describes the job, and AGENTS.md names the command.

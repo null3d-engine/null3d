@@ -722,6 +722,22 @@ describe("CI's workflow", () => {
 		}
 	});
 
+	it('runs each list of production build tests in a step that only an empty list skips', () => {
+		const steps = (jobNamed('browser-production').steps ?? []).filter(({ run }) =>
+			run?.includes('test:browser'),
+		);
+		// A failed test leaves the later steps to run. A failed page build leaves them no page.
+		const runsAfterFailure = (list: string) =>
+			`matrix.${list} != '' && !cancelled() && steps.pages.outcome == 'success'`;
+		const run = (list: string) => `bun run test:browser ${expression(`matrix.${list}`)} --project`;
+		expect(steps.map((step) => [step.if, step.run])).toEqual([
+			[undefined, `${run('tests')} "production build"`],
+			[runsAfterFailure('later'), `${run('later')} "production build"`],
+			// One worker, so that no test runs beside a test that runs alone.
+			[runsAfterFailure('alone'), `${run('alone')} "production build, alone" --workers=1`],
+		]);
+	});
+
 	it('fills the browser and sample caches in a job that no other job waits for', () => {
 		const filler = jobNamed('browser-caches');
 		// It reads which run it is in, and no job waits for it.

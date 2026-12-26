@@ -1677,8 +1677,8 @@ jobs:
     # build only in this job: every other browser job leaves them out. The job runs in three parts,
     # each of which builds only the pages that its test files load. The engine test page alone builds
     # in two of them, because the tests that load it take longer than one part may. The first part
-    # holds that page's own test file, the second the other files that load it, and the third the
-    # files that load neither. The tests that run alone, which `alone` names by file, run after the
+    # holds that page's own test file, the readiness marks and the glTF tests. The second holds the
+    # policy, path fallback, KTX2 and CDN tests, and the third every other file. The tests that run alone, which `alone` names by file, run after the
     # second part's others, one at a time, on the same build. The engine test file's run there, so
     # that the parts take about as long as each other. A part's tests at twice their time, with its
     # page builds and 2.3 minutes of setup, stay under 22 minutes, as a browser shard's do. The test
@@ -1686,10 +1686,11 @@ jobs:
     name: browser (the production build, ${{ matrix.part }})
     needs: [build, sketch-shaders]
     runs-on: ubuntu-latest
-    # A slow machine runs the tests up to twice as slowly, which takes a part to 22 minutes at most,
-    # and the limit keeps headroom above that, as the browser job's does. A page here that leaves
-    # its preset to the engine calibrates for up to 6 seconds at each start, and a test that opens
-    # 20 pages pays that 20 times. So a page whose checks read no calibration names its preset.
+    # A slow machine runs the tests up to twice as slowly. That takes a part to about 22 minutes at
+    # its median time, and the limit keeps headroom above that, as the browser job's does. A page
+    # here that leaves its preset to the engine calibrates for up to 6 seconds at each start, and a
+    # test that opens 20 pages pays that 20 times. So name a preset in a new page whose checks read
+    # neither the calibration nor the engine's default start.
     timeout-minutes: 25
     strategy:
       fail-fast: false
@@ -1748,6 +1749,7 @@ jobs:
           pattern: sketch-shaders-*
       - uses: ./.github/actions/samples
       - name: The production build of the part's test pages
+        id: pages
         run: bun run build:test-pages ${{ matrix.pages }}
       # The CDN test loads one add-on from the part's build: its packed library, with its shader
       # compiled, is served from the second origin. The package packs in the background while the
@@ -1761,20 +1763,22 @@ jobs:
         env:
           NULL3D_PRODUCTION_PAGES: prebuilt
         run: bun run test:browser ${{ matrix.tests }} --project "production build"
+      # The steps below run after a failed test, but not after a failed page build: no package packs
+      # then, and no page is there to load.
       - name: The terrain add-on's package, once it has packed
-        if: matrix.later != '' && !cancelled()
+        if: matrix.later != '' && !cancelled() && steps.pages.outcome == 'success'
         timeout-minutes: 10
         run: |
           while [ ! -f "$RUNNER_TEMP/terrain.status" ]; do sleep 2; done
           cat "$RUNNER_TEMP/terrain.log"
           exit "$(cat "$RUNNER_TEMP/terrain.status")"
       - name: The part's production build tests that load the package
-        if: matrix.later != '' && !cancelled()
+        if: matrix.later != '' && !cancelled() && steps.pages.outcome == 'success'
         env:
           NULL3D_PRODUCTION_PAGES: prebuilt
         run: bun run test:browser ${{ matrix.later }} --project "production build"
       - name: The production build tests that run alone
-        if: matrix.alone != '' && !cancelled()
+        if: matrix.alone != '' && !cancelled() && steps.pages.outcome == 'success'
         env:
           NULL3D_PRODUCTION_PAGES: prebuilt
         run: bun run test:browser ${{ matrix.alone }} --project "production build, alone" --workers=1
