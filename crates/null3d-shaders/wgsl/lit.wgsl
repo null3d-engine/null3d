@@ -55,8 +55,8 @@ enable draw_index;
 //
 // The ROW_VALUES builds draw the rows of instance batches with row values (null3d::mesh): the row's
 // color multiplies the vertex color, so it tints the base color and the alpha as three.js's
-// instance colors do, and custom materials read the row's own values as `object.values` in both
-// stages. The CASTER builds, which only custom materials with a vertex offset, a coverage function
+// instance colors do. It also tints the light through a thin surface. Custom materials read the
+// row's own values as `object.values` in both stages. The CASTER builds, which only custom materials with a vertex offset, a coverage function
 // or a surface alpha have, draw a shadow caster's depth: the vertex shader moves each vertex by the
 // offset, then places it as the shadow depth template places a caster's, flattened onto the near
 // face of the light's box. A material whose WGSL declares `fn coverage` tests it here, and a
