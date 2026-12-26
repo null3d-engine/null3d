@@ -52,13 +52,13 @@ The final round redraws all pictures, and includes the subsurface demo on compat
 
 The vertex stage writes white for a missing vertex color or row color, and zeros for missing row values. The pixel stage reads them in every build. An object without colors passes two more values between its stages, and a custom material's object three.
 
-The largest build of the generated set passes ten values, from location 0 to 12. Custom-material builds, which that set does not hold, pass more. The largest program of Island's Chrome-built programs passes 13 values, locations 0 to 12, in both old and final code; the first form passed 12. A custom build can reach 14, and every measured program stays within the limit of 15 in compatibility mode.
+The largest build of the generated set passes ten values, spanning locations 0 to 12 with gaps. Custom-material builds, which that set does not hold, pass more. The largest program of Island's Chrome-built programs passes 13 values, locations 0 to 12, in both old and final code; the first form passed 12. A custom build can reach 14, and every measured program stays within the limit of 15 in compatibility mode.
 
 The two colors stay apart. The light through a thin surface takes the row's color alone. The row's color is also flat, so a row's alpha that equals a material's cutoff passes it.
 
 A blended color can miss 1 by a rounding step. The pixel stage therefore takes a vertex color within 2^-16 of white as white. That costs it a few instructions and changes no 8-bit color by 0.004 of a level.
 
-The cutoff case was measured in Chrome on one Mac's Apple GPU, on all three paths. The scene drew five panels of 0.6 units at 640 x 360, from 6 units away. A device that interpolates at lower precision can miss by more: fp16 spacing is 2^-11. A step of 2^-12 would still be under 0.1 of a level, if a phone shows a hole.
+The cutoff case was measured in Chrome on one Mac's Apple GPU, on all three paths. The scene drew five panels, each 1.2 units across, at 640 x 360 from 6 units away. A device that interpolates at lower precision can miss by more: fp16 spacing is 2^-11. A step of 2^-12 would still be under 0.1 of a level, if a phone shows a hole.
 
 - The unlit surfaces and the decals keep their options, because they have few pixel stages. On the example word list those are 68 and 70 for the unlit shaders, and 28 each for the decal shaders.
 - The fade between levels of detail stays an option in cut-out materials. No cut-out program of the recorded list has a fading twin. A fade in all of them would remove no program and would cost every pixel.
