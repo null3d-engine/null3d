@@ -51,13 +51,14 @@ const NOT_SERVED = ['dist', 'generated'];
 const OTHER_WEIGHT = 0.1;
 
 /**
- * The surface values that give a custom material more builds, each with the times that it multiplies
- * a compile by. A plain material makes 240 builds. One whose WGSL names a layer value or lets light
- * through makes 480, and one that names `alpha` makes 1,068, most of them smaller. The compiler
- * finds each by its name after a `.`, in `crates/null3d-shaders/src/material.rs`.
+ * What gives a custom material more builds, each with the times that it multiplies a compile by. A
+ * plain material makes 240 builds. One whose WGSL names a layer value or lets light through makes
+ * 480. One that names `alpha`, or declares `unlit`, whose every color holds an opacity, makes 1,068,
+ * most of them smaller. The compiler finds them in the same way, a value by its name after a `.`, in
+ * `crates/null3d-shaders/src/material.rs`.
  */
-const COSTLY_VALUES: readonly (readonly [names: RegExp, times: number])[] = [
-	[/\.\s*alpha\b/, 3.5],
+const COSTLY_WGSL: readonly (readonly [names: RegExp, times: number])[] = [
+	[/\.\s*alpha\b|\bfn\s+unlit\b/, 3.5],
 	[/\.\s*(?:clearcoat|sheen|iridescence|anisotropy)/, 2],
 	[/\.\s*transmission\b/, 2],
 	[/\.\s*diffuseTransmission/, 2],
@@ -105,10 +106,7 @@ function wgslOf(root: string, path: string): string[] {
 function compileWeight(source: string): number {
 	const code = source.replace(COMMENTS, '');
 	if (compileKind(source) !== 'material' || ENTRY_POINT.test(code)) return OTHER_WEIGHT;
-	return COSTLY_VALUES.reduce(
-		(cost, [names, times]) => (names.test(code) ? cost * times : cost),
-		1,
-	);
+	return COSTLY_WGSL.reduce((cost, [names, times]) => (names.test(code) ? cost * times : cost), 1);
 }
 
 /**

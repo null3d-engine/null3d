@@ -1258,8 +1258,8 @@ jobs:
     # runs in 5 parts of its own, each with its share of the modules, a pass and a cache of its own.
     # After a change to the shader crates the caches are empty, and the parts compile for 28 minutes
     # in all (run 51947298653). The shares hold about equal numbers of builds: a custom material that
-    # names the surface's alpha has over four times the builds of a plain one. A part then takes 4.4
-    # to 6.7 minutes, by the speed of its runner, of the test's 10. A part whose inputs
+    # names the surface's alpha, or is unlit, has over four times the builds of a plain one. A part
+    # then takes 3.8 to 7.1 minutes, by the speed of its runner, of the test's 10. A part whose inputs
     # passed in an earlier run passes again, as the shader-compiler shards do. Its key, which the
     # passes job works out, names the files that decide what the compiler and the shader modules
     # hold, the plugin and the test helpers that its tests import, and the repository's WGSL that the

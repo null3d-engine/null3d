@@ -32,6 +32,8 @@ describe("the packing test's modules", () => {
 		// A clear coat doubles the builds, and a surface that names its alpha has over four times them.
 		expect(weights.get('examples/addons/car-paint/paint.wgsl')).toBe(2);
 		expect(weights.get('tests/pages/sketches/custom-dissolve-sketch.ts')).toBe(3.5);
+		// Every color of an unlit material holds an opacity, so it has the same builds.
+		expect(weights.get('tests/pages/sketches/late-material-sketch.ts')).toBe(3.5);
 	});
 
 	it('weighs an effect and a full shader as less than any material', () => {
