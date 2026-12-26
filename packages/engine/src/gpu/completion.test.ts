@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, it, type Mock, mock, spyOn } from 'bun:test';
 import {
 	createMetricsBuffer,
 	FrameRecorder,
@@ -522,6 +522,26 @@ describe('the longest time that a lost GPU had a frame without a proof', () => {
 		now = 2100;
 		completions.unfinished();
 		expect(completions.longestUnproved(2110, 0)).toBe(2000);
+	});
+
+	it('counts a WebGL2 frame up to the time its last early check was set for, and reads no clock there', () => {
+		const { gl } = fakeGl();
+		const completions = new FenceCompletion(gl, metrics());
+		now = 100;
+		completions.afterSubmit(1);
+		now = 120;
+		completions.unfinished();
+		completions.afterSubmit(2);
+		const lastDue = Math.max(...timers.map((timer) => timer.at));
+		const clock = performance.now as unknown as Mock<() => number>;
+		const readings = clock.mock.calls.length;
+		// Each check runs 3 ms late, and finds both frames unfinished.
+		for (const timer of timers.splice(0).sort((a, b) => a.at - b.at)) {
+			now = timer.at + 3;
+			timer.run();
+		}
+		expect(clock.mock.calls.length).toBe(readings);
+		expect(completions.longestUnproved(60_000, 0)).toBe(lastDue - 100);
 	});
 });
 

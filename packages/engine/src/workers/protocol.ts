@@ -61,6 +61,8 @@ export interface CapturedFrame {
 	 * rather than the latest one it saw.
 	 */
 	frame: number;
+	/** The digests of the lists that the thread that draws replayed, under ?digest=on. */
+	digests?: string[];
 }
 
 /** What the thread that draws needs: its canvas, the GPU path and how it paces its frames. */
@@ -75,6 +77,8 @@ export interface RendererSetup extends FramePacing {
 	glTiming?: GlTimingMode;
 	/** `every` for ?gpu-samples, which times every drawn frame rather than one in eleven. */
 	gpuSamples?: 'every';
+	/** True when the ?digest= test switch asks for the digests of the drawn lists. */
+	digests?: boolean;
 	/** The features whose shader files load before the first frame, as `createEngine` lists them. */
 	preload?: readonly string[];
 	/**

@@ -49,7 +49,7 @@ const lower = (quality: SketchQuality, check?: PresetCheck) =>
 	quality.step(check, lowered(quality.preset, 1));
 
 /**
- * A sketch's quality API on Medium, with the page's options and highest preset from `start`, the
+ * A sketch's quality API on Medium, with the page's options and GPU path from `start`, the
  * updates that it applied, the names that changed in each, and the times that it waited for a
  * restart's frame.
  */
@@ -415,10 +415,23 @@ describe('SketchQuality.setPreset', () => {
 		expect(quality.settings).toEqual(fromMedium('ultra', { maxPixelRatio: 1 }));
 	});
 
+	it("runs every preset that the sketch names on WebGPU and WebGL2, with that path's values", async () => {
+		for (const tier of ['webgpu', 'webgl2'] as const)
+			for (const preset of ['high', 'ultra'] as const) {
+				const { quality } = medium({ tier });
+				await quality.setPreset(preset);
+				expect([tier, quality.preset, quality.choice]).toEqual([tier, preset, preset]);
+				// Occlusion culling is fixed at the start, so every preset keeps the start's value.
+				expect(quality.settings).toEqual(
+					presetSettings(preset, { gpuOcclusion: MEDIUM.gpuOcclusion }, tier),
+				);
+			}
+	});
+
 	it("caps the preset at the GPU path's highest", async () => {
-		const { quality } = medium({ highest: 'medium' });
+		const { quality } = medium({ tier: 'webgpu-compat', highest: 'medium' });
 		await quality.setPreset('ultra');
-		expect(quality.preset).toBe('medium');
+		expect([quality.preset, quality.choice]).toEqual(['medium', 'medium']);
 		await quality.setPreset('low');
 		expect(quality.preset).toBe('low');
 	});

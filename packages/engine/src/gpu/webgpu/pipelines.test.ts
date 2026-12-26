@@ -90,8 +90,51 @@ function fakeDevice(): GPUDevice {
 	return {
 		createBindGroupLayout: (descriptor: GPUBindGroupLayoutDescriptor) => descriptor,
 		createPipelineLayout: (descriptor: GPUPipelineLayoutDescriptor) => descriptor,
-		createShaderModule: () => ({}),
+		createShaderModule: (descriptor: GPUShaderModuleDescriptor) => ({ code: descriptor.code }),
 	} as unknown as GPUDevice;
+}
+
+/** The engine's own compute templates. */
+const COMPUTE_TEMPLATES = [
+	G.TEMPLATE_CULL,
+	G.TEMPLATE_OCCLUSION_EARLY,
+	G.TEMPLATE_OCCLUSION_LATE,
+	G.TEMPLATE_DEPTH_PYRAMID,
+	G.TEMPLATE_SKIN,
+	G.TEMPLATE_EXPOSURE_HISTOGRAM,
+	G.TEMPLATE_EXPOSURE_ADAPT_HISTOGRAM,
+	G.TEMPLATE_LIGHT_COUNT,
+	G.TEMPLATE_LIGHT_PLACE,
+	G.TEMPLATE_LIGHT_WRITE,
+	G.TEMPLATE_FEATURE_ROWS,
+	G.TEMPLATE_CULL_ORDER,
+	G.TEMPLATE_CULL_ORDER_PREFIX,
+	G.TEMPLATE_CULL_ORDER_PLACE,
+];
+
+/** The invocations that one workgroup may hold in compatibility mode by default. */
+const COMPAT_WORKGROUP_INVOCATIONS = 128;
+
+/**
+ * The invocations of each workgroup that `code` declares: the product of its sizes, each a number
+ * or a constant that the module declares. A size it cannot read counts as NaN, which fails a check.
+ */
+function workgroupSizes(code: string): number[] {
+	const constants = new Map<string, number>();
+	for (const [, name = '', value = ''] of code.matchAll(
+		/\b(?:const|override)\s+(\w+)\s*(?::\s*\w+)?\s*=\s*(\d+)[ui]?\s*;/g,
+	))
+		constants.set(name, Number(value));
+	return [...code.matchAll(/@workgroup_size\(([^)]*)\)/g)].map(([, sizes = '']) =>
+		sizes
+			.split(',')
+			.map((size) => size.trim())
+			.filter((size) => size !== '')
+			.reduce((product, size) => {
+				const value = /^\d+[ui]?$/.test(size) ? Number.parseInt(size, 10) : constants.get(size);
+				return product * (value ?? Number.NaN);
+			}, 1),
+	);
 }
 
 /** The resources of each kind that `entries` give one shader stage. */
@@ -377,22 +420,28 @@ describe('the WebGPU pipeline layouts', () => {
 	it('keep the compute pipelines within the default limits', () => {
 		const pipelines = new Pipelines(fakeDevice(), deviceShaders());
 		const found: string[] = [];
-		for (const id of [
-			G.TEMPLATE_CULL,
-			G.TEMPLATE_OCCLUSION_EARLY,
-			G.TEMPLATE_OCCLUSION_LATE,
-			G.TEMPLATE_DEPTH_PYRAMID,
-			G.TEMPLATE_SKIN,
-			G.TEMPLATE_EXPOSURE_HISTOGRAM,
-			G.TEMPLATE_EXPOSURE_ADAPT_HISTOGRAM,
-			G.TEMPLATE_LIGHT_COUNT,
-			G.TEMPLATE_LIGHT_PLACE,
-			G.TEMPLATE_LIGHT_WRITE,
-			G.TEMPLATE_FEATURE_ROWS,
-		]) {
+		for (const id of COMPUTE_TEMPLATES) {
 			const descriptor = pipelines.compute(id, 0);
 			for (const fault of faults(layoutOf(descriptor), 0))
 				found.push(`${descriptor.label}: ${fault}`);
+		}
+		expect(found).toEqual([]);
+	});
+
+	// Compatibility mode runs the exposure histogram from Medium up, and a page can turn GPU
+	// occlusion culling on there, so every compute workgroup must fit its invocations, which are
+	// half as many as full WebGPU's.
+	it("keep every compute workgroup within compatibility mode's invocations", () => {
+		const pipelines = new Pipelines(fakeDevice(), deviceShaders());
+		const found: string[] = [];
+		for (const id of COMPUTE_TEMPLATES) {
+			const descriptor = pipelines.compute(id, 0);
+			const code = (descriptor.compute.module as unknown as { code: string }).code;
+			const sizes = workgroupSizes(code);
+			if (sizes.length === 0) found.push(`${descriptor.label}: no workgroup size found`);
+			for (const size of sizes)
+				if (!(size <= COMPAT_WORKGROUP_INVOCATIONS))
+					found.push(`${descriptor.label}: a workgroup of ${size} invocations`);
 		}
 		expect(found).toEqual([]);
 	});

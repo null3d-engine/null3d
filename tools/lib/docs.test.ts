@@ -325,6 +325,7 @@ describe('the quality preset tables', () => {
 			'A memory reading under 4 GB lowers the starting preset by one, and so does a reading of 4 GB on a tablet.',
 		);
 		expect(page).toContain("| WebGPU's compatibility mode | Medium |");
+		expect(page).toContain('| WebGL2 | Ultra |');
 		expect(page).toContain(
 			'| [Pixel ratio cap](quality-presets.md#pixel-ratio-cap) (`maxPixelRatio`) | 1.5 | 2 | 2 | none | during play |',
 		);

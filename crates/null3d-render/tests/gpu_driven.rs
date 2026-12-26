@@ -53,6 +53,9 @@ fn views_of(commands: &[(Op, Vec<u32>)]) -> Vec<ViewCommands> {
     let mut bundles: HashMap<u32, (Vec<u32>, Vec<u32>)> = HashMap::new();
     let mut recording = None;
     let mut dispatched = Vec::new();
+    let mut ordered = 0;
+    let mut culled = false;
+    let mut orders = false;
     let mut bound = 0;
     let mut pass = Vec::new();
     let mut executed = Vec::new();
@@ -68,14 +71,31 @@ fn views_of(commands: &[(Op, Vec<u32>)]) -> Vec<ViewCommands> {
                 let bundle = bundles.entry(recording.unwrap()).or_default();
                 bundle.1.push(o[0]);
             }
-            Op::SetBindGroup if recording.is_none() => bound = o[1],
-            Op::Dispatch => dispatched.push(groups[&bound]),
+            Op::SetBindGroup if recording.is_none() => {
+                bound = o[1];
+                culled = false;
+            }
+            // Each culling dispatch is followed, on the same group, by the dispatch that orders
+            // the copies it wrote, and by the two that place a large bucket's copies through its
+            // table.
+            Op::Dispatch if culled => {
+                if !orders {
+                    ordered += 1;
+                    orders = true;
+                }
+            }
+            Op::Dispatch => {
+                dispatched.push(groups[&bound]);
+                culled = true;
+                orders = false;
+            }
             Op::BeginRenderPass => pass = o.clone(),
             Op::ExecuteBundles => executed.push((pass.clone(), o[1])),
             _ => {}
         }
     }
-    assert_eq!(dispatched.len(), executed.len(), "one dispatch per bundle");
+    assert_eq!(dispatched.len(), executed.len(), "one culling per bundle");
+    assert_eq!(ordered, dispatched.len(), "each culling orders its copies");
     dispatched
         .into_iter()
         .map(|culling| {
@@ -221,7 +241,9 @@ fn the_frame_runs_the_passes_of_the_render_graph_and_compiles_it_only_when_they_
         ]
     );
     assert_eq!(world.renderer.render_graph().compiles(), 2);
-    assert_eq!(count(&world.commands(), Op::Dispatch), 2);
+    // Each view culls, then orders the copies that it kept: in place, and for the batch's bucket,
+    // which holds more copies than one workgroup sorts, through its table in two more passes.
+    assert_eq!(count(&world.commands(), Op::Dispatch), 8);
 }
 
 #[test]
@@ -258,11 +280,11 @@ fn the_first_frame_creates_everything_and_a_valid_frame_replays() {
 
     // Lit and unlit, and the final pass's, made for frames whose render scale drops.
     assert_eq!(count(&commands, Op::CreateRenderPipeline), 3);
-    // Culling, the fit and the three steps of light clustering, and the depth reduction's clear
-    // and reduce for each of its two depth builds. The cluster levels' pass waits for a tree of
-    // cluster patches before it builds its pipeline, whose shader loads on first use, and this
-    // world holds none.
-    assert_eq!(count(&commands, Op::CreateComputePipeline), 9);
+    // Culling and the three passes that order its copies, the fit and the three steps of light
+    // clustering, and the depth reduction's clear and reduce for each of its two depth builds.
+    // The cluster levels' pass waits for a tree of cluster patches before it builds its pipeline,
+    // whose shader loads on first use, and this world holds none.
+    assert_eq!(count(&commands, Op::CreateComputePipeline), 12);
     assert_eq!(count(&commands, Op::ResizeCanvas), 1);
     // The color and depth targets, the shadow map and the shadow atlas, one texel each while no
     // light casts shadows, the blank array that holds the light tables and the probes' maps, the
@@ -633,11 +655,11 @@ fn pipelines_follow_the_shading_model_and_objects_sharing_a_mesh_and_material_sh
     world.record(true);
     let first = world.commands();
     // Pipelines depend on the shading model, not on materials: lit, unlit, the final pass, the
-    // culling pass, light clustering's fit and three steps, and the depth reduction's clear and
-    // reduce for each of its two depth builds. The cluster levels' pass waits for a tree, and this
-    // world holds none.
+    // culling pass and the three passes that order its copies, light clustering's fit and three
+    // steps, and the depth reduction's clear and reduce for each of its two depth builds. The
+    // cluster levels' pass waits for a tree, and this world holds none.
     assert_eq!(count(&first, Op::CreateRenderPipeline), 3);
-    assert_eq!(count(&first, Op::CreateComputePipeline), 9);
+    assert_eq!(count(&first, Op::CreateComputePipeline), 12);
     // One draw per mesh and material: the world's three, one for the ten boxes, one per ball.
     assert_eq!(count(&first, Op::DrawIndexedIndirect), 3 + 1 + 10);
 
@@ -1159,11 +1181,12 @@ fn the_gpu_lists_the_lights_in_frames_whose_lights_changed() {
     // The CPU uploads the light list and the parameters. The GPU fits the slices in one
     // workgroup, fills the grid in three steps (a run of tiles of each slice, then every cluster
     // in one workgroup, then the runs of tiles again), reduces the depth in a clear and a
-    // dispatch, and culls the view.
+    // dispatch, and culls the view and orders the copies that it kept, the batch's large bucket
+    // through its table.
     assert_eq!(uploads(&world), both);
     let tiles = [DEFAULT_GRID.tiles().div_ceil(128), DEFAULT_GRID.slices, 1];
     let found = dispatches(&world);
-    assert_eq!(found.len(), 7);
+    assert_eq!(found.len(), 10);
     assert_eq!(
         found[..4],
         [vec![1, 1, 1], tiles.to_vec(), vec![1, 1, 1], tiles.to_vec()]
@@ -1175,7 +1198,7 @@ fn the_gpu_lists_the_lights_in_frames_whose_lights_changed() {
     world.record(false);
     mock.replay(world.renderer.list(2).words()).unwrap();
     assert!(uploads(&world).is_empty());
-    assert_eq!(dispatches(&world).len(), 7);
+    assert_eq!(dispatches(&world).len(), 10);
 
     // A light that moves uploads the list again.
     world.frame = 3;
@@ -1183,14 +1206,15 @@ fn the_gpu_lists_the_lights_in_frames_whose_lights_changed() {
     world.record(false);
     mock.replay(world.renderer.list(3).words()).unwrap();
     assert_eq!(uploads(&world), both);
-    assert_eq!(dispatches(&world).len(), 7);
+    assert_eq!(dispatches(&world).len(), 10);
 
-    // Without lights the shaders skip the grid, and the GPU fills none.
+    // Without lights the shaders skip the grid, and the GPU fills none: the view's culling and the
+    // order of its copies remain.
     world.frame = 4;
     world.lights.clear();
     world.record(false);
     mock.replay(world.renderer.list(4).words()).unwrap();
-    assert_eq!(dispatches(&world).len(), 1);
+    assert_eq!(dispatches(&world).len(), 4);
     let frame = world.renderer.view_frame(ViewId::CAMERA).unwrap();
     assert_eq!(frame.uniform.cluster_grid[2], 0.0);
 }

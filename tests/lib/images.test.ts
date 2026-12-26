@@ -16,9 +16,12 @@ import {
 	ciRunOf,
 	clearCandidate,
 	clearCandidates,
+	closeReferenceProblems,
 	compareWithReference,
 	DEVICE_TOLERANCE,
+	digestProblems,
 	environmentNamed,
+	freeGroupingOf,
 	type HarnessDirs,
 	type ImageRun,
 	type ImageTest,
@@ -37,6 +40,7 @@ import {
 	sharedReferenceProblems,
 	TOLERANCE,
 	unlistedWordProblems,
+	withinFreeGrouping,
 	writePng,
 } from './images.ts';
 import type { ItemResult } from './runs.ts';
@@ -157,7 +161,7 @@ describe('the manifest', () => {
 			3 * ENGINE_MODES.length,
 		);
 		expect(manifestRun('s1', 'compat', 'low latency').path).toBe(
-			'/bench/pages/null3d/s1.html?gpu=compat&latency=low&hold=2&preset=high',
+			'/bench/pages/null3d/s1.html?gpu=compat&latency=low&hold=2&preset=high&digest=on',
 		);
 		expect(new Set(IMAGE_RUNS.map((r) => r.id)).size).toBe(IMAGE_RUNS.length);
 	});
@@ -266,13 +270,13 @@ describe('the runs of a test', () => {
 		]);
 		// The sketch's own query stays in its switch, and the slashes stay readable.
 		expect(run('boxes-webgl2-low-latency').path).toBe(
-			'/tests/pages/image.html?gpu=webgl2&latency=low&hold=1.5&preset=high&size=4x2&sketch=/sketches/boxes.ts%3Fview%3Dfar',
+			'/tests/pages/image.html?gpu=webgl2&latency=low&hold=1.5&preset=high&digest=on&size=4x2&sketch=/sketches/boxes.ts%3Fview%3Dfar',
 		);
 		expect(run('boxes-copied-webgl2-pipelined').path).toBe(
-			'/tests/pages/image.html?gpu=webgl2&hold=1.5&preset=high&uploads=copy&size=4x2&sketch=/sketches/boxes.ts%3Fview%3Dfar',
+			'/tests/pages/image.html?gpu=webgl2&hold=1.5&preset=high&uploads=copy&digest=on&size=4x2&sketch=/sketches/boxes.ts%3Fview%3Dfar',
 		);
 		// A test that names its own preset draws with it alone.
-		expect(run('grid-compat').path).toBe('/pages/grid.html?gpu=compat&preset=low');
+		expect(run('grid-compat').path).toBe('/pages/grid.html?gpu=compat&preset=low&digest=on');
 		expect(run('grid-compat').mode).toBeUndefined();
 	});
 
@@ -287,7 +291,7 @@ describe('the runs of a test', () => {
 			},
 		]);
 		expect(listed?.path).toBe(
-			'/tests/pages/image.html?gpu=webgl2&hold=1&preset=high&permutations=record&size=320x180&sketch=/sketches/boxes.ts',
+			'/tests/pages/image.html?gpu=webgl2&hold=1&preset=high&permutations=record&digest=on&size=320x180&sketch=/sketches/boxes.ts',
 		);
 		expect(listed?.wordList).toBe('a.txt');
 		expect(run('grid-webgl2').path).not.toContain('permutations=record');
@@ -333,10 +337,10 @@ describe('the runs of a test', () => {
 
 	it("adds a test's SwiftShader switches, and the flat sky's step count, only where SwiftShader draws", () => {
 		expect(runIn(run('grid-compat'), 'chromium-swiftshader').path).toBe(
-			'/pages/grid.html?gpu=compat&preset=low&n=2&far=on&cloudSteps=0',
+			'/pages/grid.html?gpu=compat&preset=low&digest=on&n=2&far=on&cloudSteps=0',
 		);
 		expect(runIn(run('grid-compat'), 'chrome-real-gpu').path).toBe(
-			'/pages/grid.html?gpu=compat&preset=low',
+			'/pages/grid.html?gpu=compat&preset=low&digest=on',
 		);
 		// A test with no SwiftShader switches of its own draws the flat sky there.
 		expect(runIn(run('boxes-webgpu-pipelined'), 'chromium-swiftshader').path).toContain(
@@ -753,6 +757,15 @@ describe('the pictures that two tests of one scene keep', () => {
 		expect(sharedReferenceProblems(runs, contentsOf(pictures))).toEqual([]);
 	});
 
+	it('leave two tests that record the picture of one third test', () => {
+		const runs = imageRuns([
+			{ ...(sceneTests[0] as ImageTest), samePicture: 'lights-dark' },
+			{ ...(sceneTests[1] as ImageTest), samePicture: 'lights-dark' },
+		]);
+		const pictures = { 'lights-rect': 'black', 'lights-tube': 'black' };
+		expect(sharedReferenceProblems(runs, contentsOf(pictures))).toEqual([]);
+	});
+
 	it('leave the pair that records one picture', () => {
 		const runs = imageRuns([
 			sceneTests[0] as ImageTest,
@@ -760,6 +773,71 @@ describe('the pictures that two tests of one scene keep', () => {
 		]);
 		const pictures = { 'lights-rect': 'black', 'lights-tube': 'black' };
 		expect(sharedReferenceProblems(runs, contentsOf(pictures))).toEqual([]);
+	});
+});
+
+describe('the pictures of one scene that would pass as each other', () => {
+	const runs = imageRuns([
+		{
+			name: 'floor',
+			sketch: 'sketches/ssr.ts?ssr',
+			hold: 0,
+			size: [4, 2],
+			tiers: ['webgpu', 'webgl2'],
+		},
+		{
+			name: 'quarter',
+			sketch: 'sketches/ssr.ts?ssr&quarter',
+			hold: 0,
+			size: [4, 2],
+			tiers: ['webgpu', 'webgl2'],
+		},
+	]);
+	/** Every reference of the made-up tests, from `pictures` by test name. */
+	const picturesOf =
+		(pictures: Readonly<Record<string, ReturnType<typeof image>>>) => (file: string) =>
+			pictures[file.split('/').at(-1)?.replace('.png', '') as string];
+	// A grid setting that the engine ignored moved one pixel by a few levels: the fault the check
+	// exists for.
+	const close = {
+		floor: image([40, 40, 40]),
+		quarter: image([40, 40, 40], { at: 3, rgb: [44, 40, 40] }),
+	};
+
+	it('pass while the two pictures differ past the tolerance', () => {
+		const pictures = { floor: image([40, 40, 40]), quarter: image([90, 40, 40]) };
+		expect(closeReferenceProblems(runs, picturesOf(pictures), [])).toEqual([]);
+	});
+
+	it('name each place whose two pictures would pass as each other', () => {
+		const problems = closeReferenceProblems(runs, picturesOf(close), []);
+		expect(problems).toHaveLength(4);
+		expect(problems[0]).toStartWith(
+			'chrome-real-gpu/webgl2/floor.png and chrome-real-gpu/webgl2/quarter.png would pass as each other',
+		);
+	});
+
+	it('leave a pair whose reason holds on its tiers, and name the tiers it leaves out', () => {
+		const reason = 'the quarter grid changes one pixel of this scene';
+		expect(
+			closeReferenceProblems(runs, picturesOf(close), [{ tests: ['quarter', 'floor'], reason }]),
+		).toEqual([]);
+		const problems = closeReferenceProblems(runs, picturesOf(close), [
+			{ tests: ['floor', 'quarter'], tiers: ['webgpu'], reason },
+		]);
+		expect(problems).toHaveLength(2);
+		expect(problems.every((problem) => problem.includes('/webgl2/'))).toBe(true);
+	});
+
+	it('name a recorded pair whose pictures no longer pass as each other', () => {
+		const pictures = { floor: image([40, 40, 40]), quarter: image([90, 40, 40]) };
+		expect(
+			closeReferenceProblems(runs, picturesOf(pictures), [
+				{ tests: ['floor', 'quarter'], reason: 'once close' },
+			]),
+		).toEqual([
+			'tests/image/close-pictures.ts records floor and quarter, whose pictures no longer pass as each other there. Remove the entry',
+		]);
 	});
 });
 
@@ -826,6 +904,24 @@ describe('comparing an image with its reference', () => {
 		expect(ciRunOf({ CI: '1' })).toBeUndefined();
 		expect(ciRunOf({ CI: 'true', GITHUB_RUN_ID: '1' })).toBeUndefined();
 		expect(ciRunOf({ GITHUB_ACTIONS: 'true' })).toBeUndefined();
+	});
+
+	it("passes a reference within the test's bound of free pixel grouping only on an Apple GPU without multisampling", () => {
+		const square = (step: number) => {
+			const data = new Uint8Array(4 * 10 * 10).fill(100);
+			for (let k = 0; k < 5; k++) data[k * 4 * 7] = 100 + step;
+			return { width: 10, height: 10, data };
+		};
+		writePng(join(dirs.references, 'chrome-real-gpu/webgpu/boxes.png'), square(0));
+		const grouped: ImageRun = { ...boxes(), freeGrouping: { none: { pixels: 5, levels: 40 } } };
+		const drawn = (step: number, antialias: string, test: ImageRun = grouped) =>
+			compareWithReference(test, REAL, square(step), dirs, { gpuVendor: 'apple', antialias });
+		expect(drawn(40, 'none')).toEqual([]);
+		expect(drawn(41, 'none')).not.toEqual([]);
+		// Only the mode that the test measured, and only for a test that measured one.
+		expect(drawn(40, 'fxaa')).not.toEqual([]);
+		expect(drawn(40, 'msaa')).not.toEqual([]);
+		expect(drawn(40, 'none', boxes())).not.toEqual([]);
 	});
 
 	it('passes an image within the tolerance, and saves nothing', () => {
@@ -1184,6 +1280,80 @@ describe("judging a run's result", () => {
 		expect(imageProblems(run('boxes-webgpu-low-latency'), later, REAL, first, dirs)).toEqual([
 			'1 pixels differ from the image of the first thread mode, which every mode must draw',
 		]);
+	});
+
+	it("names the bound of an Apple GPU without multisampling when a mode's pixels pass it", () => {
+		writePng(join(dirs.references, 'chrome-real-gpu/webgpu/boxes.png'), image([10, 20, 30]));
+		const apple = { gpuVendor: 'apple', antialias: 'none' };
+		const first = resultOf(image([10, 20, 30]), { ...engineFacts('webgpu'), ...apple });
+		const later = resultOf(image([10, 20, 30], { at: 3, rgb: [10, 20, 31] }), {
+			...engineFacts('webgpu', ENGINE_MODES[1]),
+			...apple,
+		});
+		const grouped = (levels: number) => ({
+			...run('boxes-webgpu-low-latency'),
+			freeGrouping: { none: { pixels: 1, levels } },
+		});
+		expect(imageProblems(grouped(1), later, REAL, first, dirs)).toEqual([]);
+		expect(imageProblems(grouped(0), later, REAL, first, dirs)).toEqual([
+			'1 pixels differ from the image of the first thread mode, by up to 1 levels, and the test lets an Apple GPU drawing with none anti-aliasing differ at 1 pixels by up to 0 levels',
+		]);
+		// A test without a bound, and a mode that drew with other anti-aliasing, must match exactly.
+		expect(imageProblems(run('boxes-webgpu-low-latency'), later, REAL, first, dirs)).toEqual([
+			'1 pixels differ from the image of the first thread mode, which every mode must draw',
+		]);
+		const fxaa = { ...later, antialias: 'fxaa' };
+		expect(imageProblems(grouped(1), fxaa, REAL, first, dirs)).toEqual([
+			'1 pixels differ from the image of the first thread mode, which every mode must draw',
+		]);
+	});
+
+	it("uses a test's bound only on an Apple GPU, for the anti-aliasing that the frames drew with", () => {
+		const none = { pixels: 250, levels: 24 };
+		const test = { freeGrouping: { none } };
+		expect(freeGroupingOf(test, { gpuVendor: 'apple', antialias: 'none' })).toBe(none);
+		expect(
+			freeGroupingOf(test, {
+				gpuVendor: 'angle (apple, angle metal renderer: apple m3 max)',
+				antialias: 'none',
+			}),
+		).toBe(none);
+		expect(freeGroupingOf(test, { gpuVendor: 'apple', antialias: 'fxaa' })).toBeUndefined();
+		expect(freeGroupingOf(test, { gpuVendor: 'apple', antialias: 'msaa' })).toBeUndefined();
+		expect(freeGroupingOf(test, { gpuVendor: 'nvidia', antialias: 'none' })).toBeUndefined();
+		expect(freeGroupingOf({}, { gpuVendor: 'apple', antialias: 'none' })).toBeUndefined();
+		expect(withinFreeGrouping({ count: 250, levels: 24 }, none)).toBe(true);
+		expect(withinFreeGrouping({ count: 251, levels: 1 }, none)).toBe(false);
+		expect(withinFreeGrouping({ count: 1, levels: 25 }, none)).toBe(false);
+	});
+
+	it('gives a bound only to the tiers and modes that a test measured', () => {
+		const bounded = IMAGE_RUNS.filter((r) => r.freeGrouping !== undefined);
+		expect(bounded.map((r) => `${r.id} ${JSON.stringify(r.freeGrouping)}`).sort()).toEqual([
+			's5-single-sample-compat-low-latency {"none":{"pixels":250,"levels":24}}',
+			's5-single-sample-compat-pipelined {"none":{"pixels":250,"levels":24}}',
+			's5-single-sample-webgpu-low-latency {"none":{"pixels":250,"levels":24}}',
+			's5-single-sample-webgpu-pipelined {"none":{"pixels":250,"levels":24}}',
+		]);
+	});
+
+	it('fails a mode that handed the GPU other commands or bytes than the first mode', () => {
+		const drawn = (capture: string) => ({
+			ok: true,
+			digests: ['frame 121: 00', 'load frames: none', capture],
+		});
+		expect(
+			digestProblems(drawn('capture of frame 121: aa'), drawn('capture of frame 121: aa')),
+		).toEqual([]);
+		expect(
+			digestProblems(drawn('capture of frame 121: aa'), drawn('capture of frame 121: ab')),
+		).toEqual([
+			'the engine handed the GPU other commands or bytes than in the first thread mode: capture of frame 121: ab, where the first mode had capture of frame 121: aa',
+		]);
+		expect(digestProblems(drawn('capture of frame 121: aa'), { ok: true })).toEqual([
+			'a thread mode published no digests of what the engine handed the GPU',
+		]);
+		expect(digestProblems({ ok: true }, { ok: true })).toEqual([]);
 	});
 
 	it('fails an image of the wrong size or byte count', () => {

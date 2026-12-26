@@ -18,6 +18,7 @@ import {
 	differenceText,
 	FEATURE_SCENES,
 	type FeatureScene,
+	featureBaseline,
 	featurePagePath,
 	featurePair,
 	type PageKind,
@@ -93,10 +94,11 @@ for (const scene of FEATURE_SCENES) {
 				mkdirSync(OUTPUT_DIR, { recursive: true });
 				for (const { file, png } of files) writeFileSync(join(OUTPUT_DIR, file), png);
 				const images = files.map(({ file }) => `test-results/parity/${file}`).join(', ');
-				const difference = differenceText(comparison, baseline, false, limit);
+				const excuse = featureBaseline(scene, tier) ? baseline : null;
+				const difference = differenceText(comparison, excuse, false, limit);
 				console.log(`${name} on ${tier}: ${difference}`);
 				expect(
-					passesWithBaseline(comparison.share, baseline, limit),
+					passesWithBaseline(comparison.share, excuse, limit),
 					`${difference}. Images: ${images}`,
 				).toBe(true);
 			});

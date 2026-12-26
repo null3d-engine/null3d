@@ -7,7 +7,10 @@
 // that the probe does not light reflects black. ?rough makes the floor rough, which blurs its
 // reflections. ?flat turns box projection off. ?two splits the room into two probes along x, a
 // wider one in the west at priority 0 and the east one with a blend of 1 m. ?always captures in
-// every frame. ?none draws the room without a probe.
+// every frame. ?none draws the room without a probe. ?lamp=N hangs a small lamp of that light near
+// the ceiling, which the floor reflects through the probe. ?glass puts a lit glass ball where only
+// the probe's captures draw it, and a small glass ball that only the camera draws. ?panel hangs a
+// panel that keeps its display color, with no tone curve, on the far wall.
 import { defineSketch, type Vec3 } from '@null3d/engine';
 
 const params = new URL(import.meta.url).searchParams;
@@ -53,7 +56,49 @@ export default defineSketch(({ scene, materials, geometry }) => {
 		position: [0, 1.2, -1],
 		layers: 0b10,
 	});
+	const lamp = Number(params.get('lamp') ?? '0');
+	if (lamp > 0)
+		scene.createMesh({
+			mesh: geometry.sphere({ radius: 0.25, widthSegments: 32, heightSegments: 16 }),
+			material: materials.standard({
+				color: '#000000',
+				emissive: '#fff4e0',
+				emissiveIntensity: lamp,
+			}),
+			position: [1.6, 3.2, -2.4],
+		});
+	if (params.has('panel'))
+		scene.createMesh({
+			mesh: geometry.box({ width: 1.6, height: 0.5, depth: 0.05 }),
+			material: materials.unlit({ color: '#40ff80', toneMapped: false }),
+			position: [-1.5, 3.3, -HALF + 0.05],
+		});
+	/** The layer of objects that only the probe's captures draw. */
+	const CAPTURED_ONLY = 0b100;
+	const glass = params.has('glass');
+	if (glass) {
+		// A glass ball that only the camera draws, so the camera makes the copy that glass reads.
+		scene.createMesh({
+			mesh: geometry.sphere({ radius: 0.4, widthSegments: 32, heightSegments: 16 }),
+			material: materials.standard({ color: '#ffffff', roughness: 0.1, transmission: 1 }),
+			position: [2.2, 0.6, 0.5],
+			layers: 0b10,
+		});
+		scene.createMesh({
+			mesh: geometry.sphere({ radius: 0.9, widthSegments: 48, heightSegments: 24 }),
+			material: materials.standard({
+				color: '#ffffff',
+				metalness: 0,
+				roughness: 0.3,
+				transmission: 0.6,
+			}),
+			position: [-2, 1.2, -2.5],
+			layers: CAPTURED_ONLY,
+		});
+		scene.createPointLight({ position: [-0.6, 2.2, -1.6], intensity: 40, range: 6 });
+	}
 	if (params.has('none')) return {};
+	const layers = glass ? { layers: 0b001 | CAPTURED_ONLY } : {};
 	const refresh = params.has('always') ? 'always' : 'once';
 	const boxProjection = !params.has('flat');
 	if (params.has('two')) {
@@ -62,6 +107,7 @@ export default defineSketch(({ scene, materials, geometry }) => {
 			position: [-1.5, 1.5, 0],
 			refresh,
 			boxProjection,
+			...layers,
 		});
 		scene.createReflectionProbe({
 			box: { min: [0, 0, -HALF], max: [HALF, HEIGHT, HALF] },
@@ -69,6 +115,7 @@ export default defineSketch(({ scene, materials, geometry }) => {
 			blend: 1,
 			refresh,
 			boxProjection,
+			...layers,
 		});
 	} else
 		scene.createReflectionProbe({
@@ -77,6 +124,7 @@ export default defineSketch(({ scene, materials, geometry }) => {
 			blend: 0,
 			refresh,
 			boxProjection,
+			...layers,
 		});
 	return {};
 });

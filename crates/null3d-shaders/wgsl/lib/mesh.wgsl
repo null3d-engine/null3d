@@ -617,9 +617,11 @@ const NO_FOG: u32 = 4u;
 /// color reaches the display as the material gives it.
 const NO_TONE_MAP: u32 = 2097152u;
 
-/// True when material `m` keeps its color as the display shows it.
+/// True when material `m` keeps its color as the display shows it. A probe's capture view on the
+/// 8-bit path stores the light of every material alike, as the HDR path's capture does.
 fn keeps_display_color(m: Material) -> bool {
-    return (u32(m.strengths.z) & NO_TONE_MAP) != 0u;
+    return (u32(m.strengths.z) & NO_TONE_MAP) != 0u
+        && frame.output.tone_mapping != null3d::tonemap::RADIANCE;
 }
 
 /// Exposed linear color `c` of a fragment at `relative`, its position relative to the camera, seen

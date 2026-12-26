@@ -372,3 +372,45 @@ export const BuildAheadPreset1 = 97;
  * such frame, and again on each new GPU device.
  */
 export const FramePipelinesBuilt = 98;
+/**
+ * Nonzero while the ?digest= test switch asks the thread that draws for the digests of the lists it
+ * replays, which a capture returns with its pixels: `DIGEST_ON`, or `DIGEST_FAULT`, which first
+ * changes one byte of the first drawn frame's first buffer upload.
+ */
+export const DigestLists = 99;
+/**
+ * Raised by one each time a count of the bounce light's measure is in engine memory, so the sketch
+ * thread takes it (D-499).
+ */
+export const BounceMeasure = 100;
+/**
+ * Nonzero while hold mode's held frames may take a second round: the sketch thread waits for the
+ * bounce light's measure of the first round's frames, and may publish frames that draw with MSAA
+ * instead. The thread that draws keeps drawing what is published until it is zero.
+ */
+export const HeldRound = 101;
+/**
+ * Nonzero while the canvas may still move between its anti-aliasing modes for the scene as it
+ * stands: the bounce light's verdict has no answer yet for the lighting, the scene and the view of
+ * the newest recorded frame, so a measure, which draws with FXAA, is due or runs.
+ */
+export const AntialiasOpen = 102;
+/**
+ * The frame that a frame's list counts as drawn with every pipeline built, by frame parity, as the
+ * frame builder read `PipelinesBuilt` for it, or 0 where the list counts every pipeline as built.
+ * The thread that draws lets only a frame with a nonzero count draw before its own builds end.
+ */
+export const FrameBuilt0 = 103;
+export const FrameBuilt1 = 104;
+/**
+ * Nonzero under the ?bounce-counts=on test switch of a development build: a held frame whose
+ * bounce light the verdict measures in HDR color also counts the 8-bit path's estimate of it.
+ */
+export const BounceCounts = 105;
+/**
+ * Under that switch, the held frame's counts, each one more than the texels counted, or 0 while
+ * none came: HDR color's measure and the 8-bit path's estimate, and the texels that each read.
+ */
+export const BounceHdrCount = 106;
+export const BounceEstimateCount = 107;
+export const BounceCountTexels = 108;

@@ -6,7 +6,7 @@
 // the preset's budget, and the sketch's cost of a refresh: one of the marker's rectangle and one
 // of the whole canvas.
 import { createEngine } from '@null3d/engine';
-import { watchEngine } from './lib/engine-watch';
+import { antialiasSettled, watchEngine } from './lib/engine-watch';
 import { progress, run, toBase64 } from './lib/result';
 
 /** What the sketch sends once its last upload is on the GPU. */
@@ -88,6 +88,10 @@ run('canvas-texture', async () => {
 	// the refresh window, and the comparison needs only a few of its frames.
 	const idle = await engine.measure(Math.min(window, 4));
 	progress('idle window measured');
+	// The bounce light's verdict may still move the edges to another anti-aliasing mode, so the
+	// capture comes once it has answered.
+	await antialiasSettled(engine);
+	progress('anti-aliasing settled');
 	// A slow GPU may draw the last rows of the canvas a frame or two after the sketch sees them
 	// land. Every thread mode must draw the same picture, so the capture waits until two frames
 	// agree rather than reading whichever frame comes first.

@@ -2,7 +2,7 @@
 //! variant that samples the copy of the camera's opaque color, in the transparent pass. While one
 //! draws, the camera's view copies its opaque color into a target with a whole chain of mip levels,
 //! makes the levels, and binds the target to its frame groups. Without one, the frame records none
-//! of it. Checked through the mock backend, which rejects what a real GPU would, and by decoding
+//! of it. Until the copy draws, the camera leaves such materials out. Checked through the mock backend, which rejects what a real GPU would, and by decoding
 //! the lists.
 
 mod common;
@@ -93,6 +93,34 @@ fn check<B: FrameBuilder>(mut world: World<B>) {
         1,
         "the copy's pipeline is made once"
     );
+    // Until the copy draws, the camera's transparent pass leaves the glass out: the glass's own
+    // pipelines can be built before the copy's, and would draw it with nothing behind it.
+    let glass_pipelines: Vec<u32> = glass
+        .iter()
+        .flatten()
+        .filter(|(op, o)| {
+            *op == Op::CreateRenderPipeline
+                && o[1] == template::INSTANCED_LIT
+                && o[2] & permutation::TRANSMISSION != 0
+        })
+        .map(|(_, o)| o[0])
+        .collect();
+    assert!(
+        glass
+            .iter()
+            .any(|commands| count(commands, Op::GenerateMipmaps) == 0),
+        "the copy waits for its pipeline"
+    );
+    for commands in &glass {
+        let copied = count(commands, Op::GenerateMipmaps) > 0;
+        let draws_glass = commands
+            .iter()
+            .any(|(op, o)| *op == Op::SetPipeline && glass_pipelines.contains(&o[0]));
+        assert_eq!(
+            draws_glass, copied,
+            "the glass draws in the frames that copy, and only there"
+        );
+    }
     // Once its pipeline is built, each frame copies the opaque color and makes its levels, and the
     // camera's frame groups bind the copy.
     let last = glass.last().unwrap();

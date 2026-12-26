@@ -16,7 +16,9 @@
 // A calibration whose time ended before it had measured the next preset is no result yet: the store
 // keeps its preset apart, and the next start calibrates again. Where the preset it ended at held, the
 // next start begins there and goes on with the preset above, without measuring the held one again.
-// After the second such run the heavier preset of the two stays. Storage that cannot be read or written counts as empty.
+// After the second such run the heavier preset of the two stays. Each GPU path keeps a result of its
+// own, since one path's frame times say nothing of another's: a start that moves to WebGL2 after
+// crashes never runs what WebGPU measured. Storage that cannot be read or written counts as empty.
 
 import {
 	CALIBRATION_SHORT_LOAD_MS,
@@ -33,6 +35,7 @@ import {
 } from '../quality/check';
 import { slowLowest } from '../quality/chooser';
 import { isPreset, presetIndex, type QualityPreset } from '../quality/presets';
+import type { Tier } from '../shared/tier';
 import type { QualityStart } from '../sketch/quality';
 import { isCheck } from './preset-store';
 import { pageStorage, type StartHistory, thisPage } from './start-marker';
@@ -201,8 +204,8 @@ export interface CalibrationResult {
 interface StoreOptions {
 	/** Stands in for the page's localStorage in tests. */
 	storage?: Storage;
-	/** The heaviest preset that the GPU path runs, so a heavier one that is stored runs as that one. */
-	highest?: QualityPreset;
+	/** The GPU path of the start, whose own result the store keeps. */
+	tier?: Tier;
 	/** This page load, which stands in for the page's own in tests. */
 	page?: number;
 	/** The clock in ms since the epoch, which tests set. */
@@ -283,7 +286,6 @@ export interface StartChoice {
 export class CalibrationStore {
 	private readonly key: string;
 	private readonly storage: Storage | undefined;
-	private readonly highest: QualityPreset;
 	private readonly page: number;
 	private readonly now: () => number;
 	/** True in a start that rests, so it neither calibrates nor runs the stored preset. */
@@ -295,14 +297,13 @@ export class CalibrationStore {
 		game: string,
 		{
 			storage = pageStorage(),
-			highest = 'ultra',
+			tier = 'webgpu',
 			page = thisPage(),
 			now = Date.now,
 		}: StoreOptions = {},
 	) {
-		this.key = KEY_PREFIX + game;
+		this.key = `${KEY_PREFIX}${tier}:${game}`;
 		this.storage = storage;
-		this.highest = highest;
 		this.page = page;
 		this.now = now;
 	}
@@ -348,7 +349,7 @@ export class CalibrationStore {
 	private resumes(): CheckWithPreset | undefined {
 		const { unfinished } = this.stored();
 		if (!unfinished?.rounds.some((round) => round.preset === unfinished.endedAt)) return undefined;
-		return { ...unfinished, endedAt: this.runs(unfinished) };
+		return unfinished;
 	}
 
 	/**
@@ -359,7 +360,7 @@ export class CalibrationStore {
 	private dueAgain(ceiling: QualityPreset): boolean {
 		const { check, ended, room, since, starts = 0, holds = 0 } = this.stored();
 		if (!check || !ended) return false;
-		const runs = this.runs(check);
+		const runs = check.endedAt;
 		const backOff = 2 ** holds;
 		const due =
 			(room === true && presetIndex(runs) < presetIndex(ceiling)) ||
@@ -376,7 +377,7 @@ export class CalibrationStore {
 	 */
 	private roomWait(ceiling: QualityPreset): number | undefined {
 		const { check, ended, room, holds = 0 } = this.stored();
-		if (!check || !ended || room || presetIndex(this.runs(check)) >= presetIndex(ceiling))
+		if (!check || !ended || room || presetIndex(check.endedAt) >= presetIndex(ceiling))
 			return undefined;
 		return RECALIBRATE_ROOM_MS * 2 ** holds;
 	}
@@ -447,7 +448,7 @@ export class CalibrationStore {
 	 */
 	private restAfter(died: QualityPreset): void {
 		const { rests = 0, ...stored } = this.stored();
-		if (died !== 'low' && stored.ended && stored.check && died === this.runs(stored.check))
+		if (died !== 'low' && stored.ended && stored.check && died === stored.check.endedAt)
 			this.write({ ...stored, rests: Math.max(rests, RESTS[0]) });
 	}
 
@@ -466,11 +467,6 @@ export class CalibrationStore {
 					? this.keep(beganAt(stored.check, stored.again))
 					: { ...this.blank(), room: stored.room },
 			);
-	}
-
-	/** The preset that a start runs with the result `check`, on this GPU path. */
-	private runs({ endedAt }: CheckWithPreset): QualityPreset {
-		return presetIndex(endedAt) > presetIndex(this.highest) ? this.highest : endedAt;
 	}
 
 	/**
@@ -580,7 +576,7 @@ export class CalibrationStore {
 	 */
 	private keep(check: CheckWithPreset): StoredCalibration {
 		const { again, holds = 0 } = this.stored();
-		const same = again !== undefined && this.runs(check) === again;
+		const same = again !== undefined && check.endedAt === again;
 		return {
 			...NOTHING,
 			check: { ...check, unfinished: undefined },

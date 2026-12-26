@@ -1,9 +1,11 @@
 // Chooses the quality preset when the engine starts, from facts that describe the device and never
-// from browser or GPU names. The GPU path sets the highest preset. The main pointer and the
-// screen's smaller edge tell a phone from a tablet from a desktop, and each kind of device starts
-// at its own preset. A memory reading under 4 GB lowers that preset, or of 4 GB on a tablet, and
-// nothing raises it. Starts that crashed the tab lower it further (page/start-marker.ts). These
-// functions are pure, so tests call them with any device.
+// from browser or GPU names. WebGPU and WebGL2 run every preset: a path that lacks a feature of a
+// heavier preset draws that preset's closest look (presets.ts). WebGPU's compatibility mode, a
+// reduced GPU, runs Medium at most. The main pointer and the screen's smaller edge tell a phone from
+// a tablet from a desktop, and each kind of device starts at its own preset. A memory reading under
+// 4 GB lowers that preset, or of 4 GB on a tablet, and nothing raises it. Starts that crashed the tab
+// lower it further (page/start-marker.ts). These functions are pure, so tests call them with any
+// device.
 
 import { MOBILE_TEXTURE_MEMORY_MIB } from '../../quality/settings.js';
 import type { Tier } from '../shared/tier';
@@ -113,13 +115,14 @@ export const DEVICE_PRESETS: Readonly<Record<DeviceKind, QualityPreset>> = {
 };
 
 /**
- * The highest preset of each GPU path. WebGL2 and WebGPU's compatibility mode lack features that
- * the heavier presets use, such as multisampled float targets in compatibility mode.
+ * The highest preset of each GPU path. WebGPU's compatibility mode runs on a reduced GPU, which
+ * lacks features that the heavier presets use, such as multisampled float targets, and draws them
+ * slowly, so it stops at Medium.
  */
 export const TIER_CEILINGS: Readonly<Record<Tier, QualityPreset>> = {
 	webgpu: 'ultra',
 	'webgpu-compat': 'medium',
-	webgl2: 'medium',
+	webgl2: 'ultra',
 };
 
 /** What the chooser works from, besides the GPU path. */
@@ -145,11 +148,6 @@ export function deviceKind(hints: DeviceHints): DeviceKind {
 export function withinTier(preset: QualityPreset, tier: Tier): QualityPreset {
 	const ceiling = TIER_CEILINGS[tier];
 	return presetIndex(preset) <= presetIndex(ceiling) ? preset : ceiling;
-}
-
-/** True when the page asked for a heavier preset than the GPU path can run. */
-export function presetCapped(wanted: QualityPreset | 'auto', tier: Tier): boolean {
-	return wanted !== 'auto' && withinTier(wanted, tier) !== wanted;
 }
 
 /**
@@ -187,13 +185,16 @@ export function hintedPreset(hints: DeviceHints): QualityPreset {
 	return lowMemory(hints) || smallTablet(hints) ? lowered(preset, 1) : preset;
 }
 
+/** The heaviest preset that a first run's calibration tries. The engine picks Ultra only when asked. */
+export const CALIBRATION_CEILING: QualityPreset = 'high';
+
 /**
  * The heaviest preset that the calibration of a first run tries: High, within the GPU path's
- * ceiling. The engine picks Ultra only when asked. A device whose memory reads under 4 GB goes no
- * higher than the preset that its hints give.
+ * ceiling, so Medium in compatibility mode. A device whose memory reads under 4 GB goes no higher
+ * than the preset that its hints give.
  */
 export function calibrationCeiling(hints: DeviceHints, tier: Tier): QualityPreset {
-	const ceiling = withinTier('high', tier);
+	const ceiling = withinTier(CALIBRATION_CEILING, tier);
 	if (!lowMemory(hints)) return ceiling;
 	const hinted = hintedPreset(hints);
 	return presetIndex(hinted) < presetIndex(ceiling) ? hinted : ceiling;

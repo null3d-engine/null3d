@@ -107,7 +107,7 @@ The [volumetric clouds demo](https://github.com/null3d-engine/null3d/tree/main/e
 
 The quality preset's [`cloudSteps`](../concepts/quality-preset-tables.md#settings-of-each-preset) chooses which layer draws: Low and Medium draw the flat layer, and High and Ultra draw volumetric clouds, ray marched through a noise volume. Both read the same settings above, so a setting keeps its meaning when the preset changes. A `cloudSteps` of 0 draws the flat layer.
 
-WebGL2 and compatibility mode stop at Medium, so they draw the flat layer unless the page sets `cloudSteps` above 0, with `quality.set({ cloudSteps: 32 })` or the `cloudSteps` option of `createEngine`. The tier's noise and shaders load at its first use, and a page on the flat presets downloads neither.
+WebGPU and WebGL2 draw the tier on High and Ultra. Compatibility mode stops at Medium. A page on Low or Medium, or in compatibility mode, draws the flat layer unless it sets `cloudSteps` above 0, with `quality.set({ cloudSteps: 32 })` or the `cloudSteps` option of `createEngine`. The tier's noise and shaders load at its first use, and a page on the flat presets downloads neither.
 
 The frame-budget governor does not lower `cloudSteps`. A sketch that asks for the march on every preset, phones included, can register a budget with [`quality.setBudget`](quality.md#budgets-for-the-sketchs-own-systems), and set fewer steps as the budget's scale falls. The budget takes steps only while the governor runs, by default on phones and tablets. The volumetric clouds demo does this, and takes its steps from the preset that runs.
 
@@ -269,7 +269,7 @@ A deck seen far along a grazing view holds more of the view than its coverage al
 
 The march builds up over frames as the volumetric clouds' march does. It settles while the camera, the time and the settings hold still. Clouds that drift or grow, or a camera that moves, keep it marching. The march then runs in every frame, which costs about the turning figure. Each pixel's march starts at the same place in its first step in every frame, so a crisp edge holds still instead of shimmering, and the march places a soft edge where the field puts it rather than where a step ends.
 
-Where `cloudSteps` is 0, each layer draws as a flat plane at the middle of its body, seen from below or from above. Low and Medium set it to 0, and so do WebGL2 and compatibility mode unless the page raises it. The sky's environment map draws the layers as planes on every preset.
+Where `cloudSteps` is 0, each layer draws as a flat plane at the middle of its body, seen from below or from above. Low and Medium set it to 0, so compatibility mode, which stops at Medium, draws the planes too unless the page raises it. The sky's environment map draws the layers as planes on every preset.
 
 On Low, the analytic sky stands in for the physical sky. The layer that hides the most of the sky then draws as the analytic sky's flat layer.
 

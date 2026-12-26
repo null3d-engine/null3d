@@ -13,6 +13,7 @@ import { ReadSink } from '../gpu/readback';
 import {
 	aheadPresetOf,
 	controlViews,
+	DIGEST_FAULT,
 	frameAfter,
 	frameBuildsAhead,
 	frameLoadsOnly,
@@ -22,6 +23,7 @@ import {
 import { DEV } from '../shared/dev';
 import { MemoryViews } from '../shared/memory-views';
 import { Counter, type FrameRecorder } from '../shared/metrics';
+import type { FrameDigests } from './frame-digest';
 import type { PipelineLists } from './renderer';
 
 /** How often a capture checks whether the pipelines it waits for are built. */
@@ -207,7 +209,15 @@ export interface CaptureList {
 export class FrameReplay {
 	/** The engine memory's views, which it makes again when the memory grows. */
 	private readonly views: MemoryViews;
+	/** Where the list that `restOf` found last starts, and where it ends. */
+	private start = 0;
 	private end = 0;
+	/** The digests' code, which loads only for a page whose test switch asks for them. */
+	private readonly digestCode: PipelineLists['frameDigests'];
+	/** The digests of the replayed lists, while the page's test switch asks for them. */
+	private digests: FrameDigests | undefined;
+	/** True once the test switch's fault has changed an upload. */
+	private faulted = false;
 	private readonly slots: Int32Array;
 	/** The newest frame whose pipelines started to build. */
 	private prepared = 0;
@@ -226,6 +236,8 @@ export class FrameReplay {
 	private complete = false;
 	/** True once a frame has drawn while the frames waited for builds, since the last hold began. */
 	private drewWaiting = false;
+	/** The newest frame that drew while the frames waited for their pipelines. */
+	private waitedFrame = 0;
 	/** The first frame of the last hold that a prepared frame reached. */
 	private held = 0;
 	/**
@@ -271,6 +283,7 @@ export class FrameReplay {
 		};
 		if (lists.earlyBuilds) backend.buildEarly(lists.earlyBuilds);
 		this.listBuilds = lists.listBuilds;
+		this.digestCode = lists.frameDigests;
 		this.warnsOfWaits = DEV && lists.device?.softwareRenderer !== true;
 	}
 
@@ -336,6 +349,20 @@ export class FrameReplay {
 			this.drewWaiting = false;
 		}
 		this.backend.compileStep?.();
+		// The frames stop waiting here, before a frame, once a frame drew while they waited
+		// and the builds that it started have ended. A load-only frame draws nothing, so only a
+		// frame that drew ends the wait.
+		if (!this.complete && this.drewWaiting && !this.backend.building) {
+			// The frames that drew while they waited skipped no draw, so the frame builder may
+			// count the newest of them as built from here on.
+			if (frameAfter(this.waitedFrame, Atomics.load(this.slots, Slot.PipelinesBuilt)))
+				Atomics.store(this.slots, Slot.PipelinesBuilt, this.waitedFrame);
+			// A frame whose list names such a frame draws again what a later frame skips, so its
+			// own builds go on behind the frames, as the order passes do behind a live start's
+			// first frame. A frame whose list counts every pipeline as built ends the wait only
+			// once its own builds have ended too, below.
+			this.complete = Atomics.load(this.slots, Slot.FrameBuilt0 + (frame & 1)) !== 0;
+		}
 		this.backend.waitForPrograms = !this.complete;
 		const rest = this.restOf(frame);
 		// The builds ahead that remain as the last frame's read of `building` settled them.
@@ -348,9 +375,9 @@ export class FrameReplay {
 		const needed =
 			building &&
 			(this.listing || this.backend.waitsFor(this.views.heap(Uint32Array), rest, this.end));
-		// The frames stop waiting only here, before a frame, where the frame loop's read of the
-		// same answer names this frame as drawn with every pipeline built. A load-only frame draws
-		// nothing, so only a frame that drew ends the wait.
+		// Otherwise the frames stop waiting once a frame drew and no build that this frame's scene
+		// needs runs, where the frame loop's read of the same answer names this frame as drawn with
+		// every pipeline built. A load-only frame draws nothing, so only a frame that drew ends it.
 		if (this.drewWaiting && !needed) {
 			this.complete = true;
 			return true;
@@ -377,6 +404,15 @@ export class FrameReplay {
 		}
 		const from = this.restOf(frame);
 		const words = this.views.heap(Uint32Array);
+		const digest = Atomics.load(this.slots, Slot.DigestLists);
+		const code = this.digestCode;
+		if (digest !== 0 && code) {
+			const bytes = this.views.heap(Uint8Array);
+			if (digest === DIGEST_FAULT && draws && !this.faulted)
+				this.faulted = code.plantFault(words, bytes, from, this.end);
+			this.digests ??= new code.FrameDigests();
+			this.digests.add(frame, draws, words, bytes, this.start, this.end);
+		}
 		// Until no build runs, each frame waits for the programs that it draws with, so no frame
 		// skips a draw whose result a cache keeps, as a shadow map's that nothing redraws.
 		this.backend.waitForPrograms = !this.complete;
@@ -385,7 +421,10 @@ export class FrameReplay {
 		// this, the next frame could end the wait only when no build ran before it, and such a
 		// frame draws every pipeline anyway. The rule stays as a safeguard: the wait ends only after
 		// a frame that drew, whatever a later change lets build between the two frames.
-		if (draws && !this.complete) this.drewWaiting = true;
+		if (draws && !this.complete) {
+			this.drewWaiting = true;
+			this.waitedFrame = frame;
+		}
 		if (this.listing && draws) this.endListing();
 	}
 
@@ -418,10 +457,24 @@ export class FrameReplay {
 		this.finished().then(release, release);
 	}
 
-	/** Replays the list that a capture draws. */
-	replayForCapture(list: CaptureList): void {
+	/**
+	 * Replays the list that a capture draws. While the page's test switch asks for digests, returns
+	 * those of every list replayed so far and of the capture's.
+	 */
+	replayForCapture(list: CaptureList): string[] | undefined {
 		const words = this.views.heap(Uint32Array);
 		const floats = this.views.heap(Float32Array);
+		const code = this.digestCode;
+		const digests =
+			Atomics.load(this.slots, Slot.DigestLists) !== 0 && code
+				? (this.digests ?? new code.FrameDigests()).take(
+						list.frame,
+						words,
+						this.views.heap(Uint8Array),
+						list.from,
+						list.end,
+					)
+				: undefined;
 		// A capture skips no draw: a program that still waits in a queue compiles at its draw.
 		this.backend.waitForPrograms = true;
 		this.backend.capturing = true;
@@ -431,6 +484,7 @@ export class FrameReplay {
 			this.backend.capturing = false;
 			this.backend.waitForPrograms = !this.complete;
 		}
+		return digests;
 	}
 
 	/**
@@ -534,6 +588,7 @@ export class FrameReplay {
 		// The address is stored in the shared Int32 slots, so it reads signed above 2 GiB. The
 		// page may raise the memory's maximum to 4096 MiB (hard rule 31).
 		const start = (Atomics.load(this.slots, Slot.DrawListAddress0 + parity) >>> 0) / 4;
+		this.start = start;
 		this.end = start + Atomics.load(this.slots, Slot.DrawListWords0 + parity);
 		if (frameAfter(frame, this.prepared)) {
 			// Once a build ahead stalled a frame, the builds ahead that remain wait for a switch.

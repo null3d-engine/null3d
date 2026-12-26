@@ -60,12 +60,18 @@ import {
 	type SceneOutput,
 } from '../page/limits';
 import type { SketchAddresses } from '../page/start-files';
+import type { BounceFollower } from '../quality/bounce-verdict';
 import { FULL_SCALE, pixelFloorScale, thousandths } from '../quality/budget';
 import type { PresetCheck } from '../quality/check';
+import { CALIBRATION_CEILING } from '../quality/chooser';
 import { Governor, GovernorLoop } from '../quality/governor';
 import {
 	BUILD_AHEAD,
+	drawsBounceLight,
+	drawsScatterLight,
 	EXPOSURE_METERS,
+	fitTextureSize,
+	type HdrLightFacts,
 	lowestTierCuts,
 	lowestTierSettings,
 	presetIndex,
@@ -728,16 +734,17 @@ function lazyCache(
 
 /**
  * Resolves once a control slot holds frame `target` or a later one, or once the engine stops. With
- * `epoch`, it also ends once another GPU device than that one draws. It waits without blocking the
- * thread, and checks the slot on a timer where the control block is not shared memory.
- * A start's steps wait this way, so each wait also checks the slot again after a short time, in case
- * the browser missed the wake.
+ * `epoch`, it also ends once another GPU device than that one draws, and with `stop`, once that
+ * returns true. It waits without blocking the thread, and checks the slot on a timer where the
+ * control block is not shared memory. A start's steps wait this way, so each wait also checks the
+ * slot again after a short time, in case the browser missed the wake.
  */
 async function reached(
 	slots: Int32Array,
 	slot: number,
 	target: number,
 	epoch?: number,
+	stop?: () => boolean,
 ): Promise<void> {
 	const shared =
 		typeof SharedArrayBuffer !== 'undefined' && slots.buffer instanceof SharedArrayBuffer;
@@ -745,6 +752,7 @@ async function reached(
 		const value = Atomics.load(slots, slot);
 		if (frameReached(value, target) || Atomics.load(slots, Slot.Running) === 0) return;
 		if (epoch !== undefined && Atomics.load(slots, Slot.GpuEpoch) !== epoch) return;
+		if (stop?.()) return;
 		if (shared) {
 			const change = slotChangeOrRecheck(slots, slot, value);
 			if (change) await change;
@@ -1074,6 +1082,34 @@ export class SketchRunner {
 	private readonly render: Render;
 	/** True while the sketch has bloom on, as the governor knows it. */
 	private bloomOn = false;
+	/**
+	 * What decides whether the light that only HDR color holds draws, read afresh at each frame from
+	 * one object, so the check allocates nothing.
+	 */
+	private readonly hdrLightFacts: HdrLightFacts = (() => {
+		const runner = this;
+		return {
+			get settings() {
+				return runner.quality.settings;
+			},
+			get preset() {
+				return runner.quality.preset;
+			},
+			chose: (name) => runner.quality.chose(name),
+			get probeGrid() {
+				return runner.context.scene.probeGridOn;
+			},
+			get screenLight() {
+				return !runner.core.leftOut.includes('screen_light');
+			},
+			get debugView() {
+				return runner.debugDraw?.showsCoreView ?? false;
+			},
+			get scatters() {
+				return runner.context.materials.scatters;
+			},
+		};
+	})();
 	/** The base of bloom's chain that the `bloomSize` setting gives. */
 	private bloomSetting = 0;
 	/** The `followMovingCasters` setting, which the governor's shadow steps keep. */
@@ -1112,10 +1148,31 @@ export class SketchRunner {
 	private antialiasPreset: QualityPreset = 'low';
 	/** True once a frame copied its scene in the middle, where Low then leaves MSAA. */
 	private sceneCopied = false;
+	/**
+	 * True while the newest frame's anti-aliasing may still move for the scene as it stands, as
+	 * `Slot.AntialiasOpen` tells the page.
+	 */
+	private antialiasOpen = false;
 	/** The output of the anti-aliasing mode that the preset asks for. */
 	private output: SceneOutput;
 	/** True once an effect that needs HDR color moved the canvas off the 8-bit path. */
 	private effectsHdr = false;
+	/**
+	 * The bounce light's verdict and the keys it reads, on a device that keeps the 8-bit path for
+	 * MSAA alone, from the setup on. Its code loads only on such a device.
+	 */
+	private bounce: BounceFollower | undefined;
+	/** The load of the verdict's code, which starts with the runner on such a device. */
+	private readonly verdictCode: Promise<typeof import('../quality/bounce-verdict')> | undefined;
+	/**
+	 * The newest frame that recorded after a restart, until the thread that draws reports that
+	 * frame drawn with every pipeline built; 0 for none. Until then each frame counts every pipeline
+	 * as built and holds until they are, so no frame leaves out a pass whose pipeline the restart
+	 * made new, and the frame before stays on screen meanwhile.
+	 */
+	private restartHold = 0;
+	/** The latest frame's timestamp, in whole milliseconds. */
+	private frameMs = 0;
 	/** True while the scene's fog is volumetric, as the governor knows it. */
 	private fogOn = false;
 	/** The volumetric fog's slices that the `fogSlices` setting gives. */
@@ -1254,6 +1311,15 @@ export class SketchRunner {
 		this.canvasSceneColor = device.sceneColor;
 		this.canvasAntialias = device.antialias;
 		this.output = device;
+		// A device whose MSAA keeps the 8-bit path, as compatibility mode's does, decides between
+		// MSAA and the bounce light by measure.
+		if (
+			Object.values(device.outputs).some(
+				(output) =>
+					output.sceneColor === FORMAT_CANVAS && output.effectsSceneColor !== FORMAT_CANVAS,
+			)
+		)
+			this.verdictCode = import('../quality/bounce-verdict');
 		glue.setMemoryMaximum(device.memoryMaximumMiB ?? 0);
 		const status = glue.initEngine(
 			sketch.jobWorkers,
@@ -1286,6 +1352,9 @@ export class SketchRunner {
 		if (device.occlusionBuffer > 0) glue.setOcclusionBuffer(device.occlusionBuffer);
 		if (device.gpuOcclusion) glue.setOcclusionReadSlot(Slot.OcclusionRead);
 		if (device.gpuOcclusion && !device.occlusionCheck) glue.holdOcclusionCheck(true);
+		// Hold mode and a replay draw every frame with every pipeline built, so their first frame
+		// creates the ones that a live start builds behind its first.
+		if (this.holdsFrames) glue.setFixedFrames(true);
 		if (device.recordsShaders) glue.setListsFades(true);
 		this.frameTimes = device.gpuOcclusion ? new RingFrames(metrics, Role.Completion) : undefined;
 		if (sketch.jobWorkers > 0) {
@@ -1657,6 +1726,13 @@ export class SketchRunner {
 			// ready before the setup's first load.
 			this.textures.setCacheStore(this.sketch.device.derivedCache ? options.cache : false);
 			this.fixed = new FixedClock(options.fixedRate, options.maxFixedSteps);
+			if (this.verdictCode)
+				this.bounce ??= new (await this.verdictCode).BounceFollower(
+					this.context.scene,
+					this.sketch.glue,
+					this.sketch.control.slots,
+					this.core,
+				);
 			// A sketch whose own thread limits its frames keeps the governor out of the lowest tier:
 			// its smaller render cannot speed the sketch work, so the cut only loses the picture.
 			if (options.lowestTier === false) {
@@ -2138,7 +2214,9 @@ export class SketchRunner {
 		// A frame before the calibration measures, which stops it once the scene can never settle.
 		const waits = async () => !this.settleFailed && (await drawFrame());
 		if (this.setUp && this.settleFailed) return undefined;
-		await this.warmUp();
+		// Frames draw while later pipelines build, so the warm-up can span the rest of the scene's
+		// load. A failure there ends it, and the check stops at once.
+		await this.settle(false, () => this.settleFailed);
 		const shown = this.setUp ? await waits() : (await drawFrame()) && !this.settleFailed;
 		if (!shown) return undefined;
 		const { glue, maxTargetFps } = this.sketch;
@@ -2185,7 +2263,6 @@ export class SketchRunner {
 			now: () => performance.now(),
 			settled: () => this.sceneSettled(),
 			failed: () => this.settleFailed,
-			highest: quality.highest,
 			timing: this.sketch.quality.checkTiming,
 			change: (check, to, building) =>
 				building ? step(check, to, building) : quality.step(check, to),
@@ -2220,7 +2297,11 @@ export class SketchRunner {
 			switchPipelines: (preset) => this.ahead?.switchPipelines(preset),
 		};
 		return calibration.calibratePreset(host, {
-			highest: calibrateTo ?? quality.highest,
+			highest:
+				calibrateTo ??
+				(presetIndex(quality.highest) < presetIndex(CALIBRATION_CEILING)
+					? quality.highest
+					: CALIBRATION_CEILING),
 			start: checkStart(quality.preset, this.setupRefreshHz, maxTargetFps),
 			loadMs: this.setUp ? undefined : this.sketch.quality.calibrationLoadMs,
 			spentMs: readMs,
@@ -2686,7 +2767,8 @@ export class SketchRunner {
 			this.prebuilding ||
 			this.aheadPending ||
 			this.residency.loads !== 0 ||
-			Atomics.load(this.sketch.control.slots, Slot.PipelinesBuilding) !== 0
+			this.pipelinesPending() ||
+			this.bounce?.settling
 		)
 			return false;
 		if (!this.setUp) return this.textures.waitingGroups === 0;
@@ -2695,6 +2777,17 @@ export class SketchRunner {
 			!this.firstFramePending &&
 			this.allFullResident &&
 			this.textures.waitingFullGroups === 0
+		);
+	}
+
+	/**
+	 * True while a pipeline builds, or while the core still has a pipeline to build behind the
+	 * first frame, which a slow device may not ask for until after a quiet window.
+	 */
+	private pipelinesPending(): boolean {
+		return (
+			Atomics.load(this.sketch.control.slots, Slot.PipelinesBuilding) !== 0 ||
+			this.sketch.glue.latePipelinesPending() !== 0
 		);
 	}
 
@@ -2712,7 +2805,8 @@ export class SketchRunner {
 			!this.allFullResident ||
 			this.residency.loads !== 0 ||
 			this.textures.waitingFullGroups !== 0 ||
-			Atomics.load(this.sketch.control.slots, Slot.PipelinesBuilding) !== 0;
+			this.pipelinesPending() ||
+			this.bounce?.settling === true;
 		const now = this.clock.frameMs;
 		if (!this.builtReported) {
 			if (busy) {
@@ -3041,9 +3135,10 @@ export class SketchRunner {
 
 	/**
 	 * Resolves once the next frame's pipelines are built, as `warmUp` describes, and with `drawn`,
-	 * once the thread that draws has taken that frame too, so the targets it makes exist.
+	 * once the thread that draws has taken that frame too, so the targets it makes exist. It ends
+	 * early once `stop` returns true.
 	 */
-	private async settle(drawn: boolean): Promise<void> {
+	private async settle(drawn: boolean, stop?: () => boolean): Promise<void> {
 		if (this.holdsFrames) return;
 		const { switching } = this;
 		if (switching && !this.switchEnded && (await this.drawSwitch(switching))) return;
@@ -3051,7 +3146,7 @@ export class SketchRunner {
 		const target = this.setUp
 			? nextFrame(this.recorded.frame)
 			: await this.setupFrameBuilt(await this.queueSetupFrame());
-		await reached(slots, Slot.FramePipelinesBuilt, target);
+		await reached(slots, Slot.FramePipelinesBuilt, target, undefined, stop);
 		// Rebuilds can follow the frame that the warm-up recorded, each asking for pipelines that
 		// the one before it opened: a skin's pipelines finishing open its buckets, and a hidden
 		// caster's shadow keys can be asked for then. The warm-up waits through them until a built
@@ -3062,7 +3157,8 @@ export class SketchRunner {
 			let started = Atomics.load(slots, Slot.PipelinesStarted);
 			for (let k = 0; k < WARM_QUIET_FRAMES; k++) {
 				frame = nextFrame(frame);
-				await reached(slots, Slot.FramePipelinesBuilt, frame);
+				await reached(slots, Slot.FramePipelinesBuilt, frame, undefined, stop);
+				if (stop?.()) return;
 				const builds = Atomics.load(slots, Slot.PipelinesStarted);
 				const building = Atomics.load(slots, Slot.PipelinesBuilding) !== 0;
 				if (!building && builds === started) break;
@@ -3541,6 +3637,7 @@ export class SketchRunner {
 		const { slots } = this.sketch.control;
 		Atomics.store(slots, Slot.RenderScale, scale);
 		Atomics.store(slots, Slot.Antialias, this.canvasAntialias);
+		Atomics.store(slots, Slot.AntialiasOpen, this.antialiasOpen ? 1 : 0);
 		Atomics.store(slots, Slot.LowestTier, this.governor.lowest ? 1 : 0);
 	}
 
@@ -3556,18 +3653,25 @@ export class SketchRunner {
 
 	/**
 	 * Gives the core the sizes that only a preset changes: the shadow atlas, the morph targets, and
-	 * the cascades, map size and hero tile size of the directional lights that name none.
+	 * the cascades, map size and hero tile size of the directional lights that name none. On WebGL2
+	 * each shadow size keeps within the device's largest texture, so a device whose textures stop
+	 * below Ultra's maps draws them at its largest size.
 	 */
 	private applyPresetSizes(settings: QualitySettings): void {
-		const { glue } = this.sketch;
-		glue.setShadowTiles(settings.shadowTiles, settings.shadowTileSize, settings.pointLightShadows);
+		const { glue, device } = this.sketch;
+		const fit = (size: number) => fitTextureSize(size, device.maxTextureSize);
+		glue.setShadowTiles(
+			settings.shadowTiles,
+			fit(settings.shadowTileSize),
+			settings.pointLightShadows,
+		);
 		glue.setMorphTargets(settings.morphTargets);
 		const values = this.core.callValues();
 		values[0] = settings.shadowCascades;
 		glue.setLightDefault(LIGHT_VALUE_SHADOW_CASCADES);
-		values[0] = settings.shadowMapSize;
+		values[0] = fit(settings.shadowMapSize);
 		glue.setLightDefault(LIGHT_VALUE_SHADOW_MAP_SIZE);
-		values[0] = settings.heroTileSize;
+		values[0] = fit(settings.heroTileSize);
 		glue.setLightDefault(LIGHT_VALUE_HERO_SIZE);
 	}
 
@@ -3583,7 +3687,18 @@ export class SketchRunner {
 			settings.antialias === 'msaa' && preset === 'low' && this.sceneCopied
 				? 'fxaa'
 				: settings.antialias;
-		this.setOutput(this.sketch.device.outputs[mode], 'quality.setPreset');
+		const hdr = this.effectsHdr || this.marchesClouds(settings);
+		this.setOutput(this.sketch.device.outputs[mode], 'quality.setPreset', hdr);
+	}
+
+	/**
+	 * True when `settings` march the cloud tier over the scene's sky. Its clouds blend over the sky,
+	 * which on the 8-bit path mixes display colors. The settings of a preset that will march them
+	 * take HDR color as soon as they apply, so the preset's pipelines build in the form that its
+	 * frames draw with. The start's settings apply before the sketch's context exists, with no sky.
+	 */
+	private marchesClouds(settings: QualitySettings): boolean {
+		return settings.cloudSteps > 0 && this.context !== undefined && this.context.scene.skyHasClouds;
 	}
 
 	/**
@@ -3601,21 +3716,19 @@ export class SketchRunner {
 	}
 
 	/**
-	 * Draws the scene with `output` from the next frame on, or with its HDR color once an effect
-	 * needs it. Returns true when that changed how the canvas draws.
+	 * Draws the scene with `output` from the next frame on, or with its HDR color while `hdr`: once
+	 * an effect needs it. Returns true when that changed how the canvas draws.
 	 */
-	private setOutput(output: SceneOutput, call: string): boolean {
+	private setOutput(output: SceneOutput, call: string, hdr = this.effectsHdr): boolean {
 		this.output = output;
 		const { glue } = this.sketch;
-		const sceneColor = this.effectsHdr ? output.effectsSceneColor : output.sceneColor;
-		const antialias = this.effectsHdr ? output.effectsAntialias : output.antialias;
+		const sceneColor = hdr ? output.effectsSceneColor : output.sceneColor;
+		const antialias = hdr ? output.effectsAntialias : output.antialias;
 		if (sceneColor === this.canvasSceneColor && antialias === this.canvasAntialias) return false;
 		this.canvasSceneColor = sceneColor;
 		this.canvasAntialias = antialias;
 		this.preloads.setUsable('coverage', antialias === ANTIALIAS_MSAA);
-		const truncates = this.effectsHdr
-			? output.effectsSceneColorTruncates
-			: output.sceneColorTruncates;
+		const truncates = hdr ? output.effectsSceneColorTruncates : output.sceneColorTruncates;
 		if (glue.setCanvasOutput(sceneColor, antialias, truncates) !== 0)
 			this.report(coreFailure(glue, call));
 		return true;
@@ -3864,12 +3977,15 @@ export class SketchRunner {
 	/**
 	 * Follows the sketch's bloom, which the governor's bloom step needs on, and its other effects.
 	 * The first time bloom, depth of field, temporal anti-aliasing, a custom effect, a custom tone
-	 * curve, a reflection pass or volumetric fog with slices to draw turns on, or the page or the
-	 * sketch itself gives the subsurface blur taps,
-	 * on a device that started on the 8-bit path only for MSAA, the core moves to HDR color with
-	 * FXAA for the engine's life. A preset's taps alone do not move it. Returns true then: the frame
-	 * has new targets and pipelines, so the thread that draws holds it until they are built, and the
-	 * frame before stays on screen meanwhile.
+	 * curve, a reflection pass, screen-space reflections, volumetric fog with slices to draw, a
+	 * subsurface blur that will draw, a material that blends, lets light through or is a decal, a
+	 * sky layer, or clouds that the settings march over the sky turn on, on a device that started
+	 * on the 8-bit path only for MSAA, the core moves to HDR
+	 * color with FXAA for the engine's life. High's and Ultra's light moves it too, so those presets
+	 * draw it on WebGPU and WebGL2. The bounce light alone moves it while the light's verdict says that
+	 * the light shows: the measure can send it back to MSAA (D-499). Returns true when the output
+	 * changed: the frame has new targets and pipelines, so the thread that draws holds it until they
+	 * are built, and the frame before stays on screen meanwhile.
 	 */
 	private followBloom(): boolean {
 		const on = this.post.bloomOn;
@@ -3877,16 +3993,61 @@ export class SketchRunner {
 			this.bloomOn = on;
 			this.governor.setBloom(on, this.bloomSetting);
 		}
-		if (this.canvasSceneColor !== FORMAT_CANVAS) return false;
-		const { quality } = this;
-		const blur = quality.settings.subsurfaceSamples > 0 && quality.chose('subsurfaceSamples');
+		const { bounce } = this;
+		this.antialiasOpen = false;
+		const held = this.holding || this.replaying;
+		const measure = held ? undefined : bounce?.takeMeasure();
+		if (
+			this.output.sceneColor !== FORMAT_CANVAS ||
+			this.output.effectsSceneColor === FORMAT_CANVAS
+		) {
+			bounce?.stop();
+			return false;
+		}
+		if (this.effectsHdr && !bounce?.hdr) return false;
+		const facts = this.hdrLightFacts;
 		const fog = this.context.scene.needsHdr && this.fogSetting > 0;
-		// The 8-bit path stores a pass's picture tone mapped, and a surface that reflects it tone maps
-		// it again.
-		if (!this.post.needsHdr && !fog && !blur && !this.render.hasReflection) return false;
-		if (this.output.effectsSceneColor === FORMAT_CANVAS) return false;
-		this.effectsHdr = true;
+		// The 8-bit path stores a pass's picture tone mapped, and a surface that reflects it, or that
+		// lets light through from its copy, tone maps it again. A surface, a sky layer or marched
+		// clouds that blend mix tone mapped colors there, where HDR color mixes light.
+		if (
+			this.post.needsHdr ||
+			fog ||
+			drawsScatterLight(facts) ||
+			this.render.hasReflection ||
+			this.ssrDrawn ||
+			this.context.materials.blends ||
+			this.context.scene.drawsSkyLayer ||
+			this.marchesClouds(this.quality.settings)
+		) {
+			bounce?.stop();
+			if (bounce) bounce.hdr = false;
+			if (this.effectsHdr) return false;
+			this.effectsHdr = true;
+			return this.setOutput(this.output, 'post.set');
+		}
+		if (!bounce || !drawsBounceLight(facts)) {
+			bounce?.stop();
+			return false;
+		}
+		const hdr = held
+			? bounce.followHeld(this.effectsHdr, this.time.drawn)
+			: bounce.follow(facts, this.sceneLoaded(), this.effectsHdr, this.frameMs, measure);
+		this.antialiasOpen = !bounce.verdict.answered;
+		if (hdr === this.effectsHdr) return false;
+		this.effectsHdr = hdr;
 		return this.setOutput(this.output, 'post.set');
+	}
+
+	/** True while nothing that the scene draws still loads, after its first frame. */
+	private sceneLoaded(): boolean {
+		return (
+			this.setUp &&
+			!this.firstFramePending &&
+			this.residency.loads === 0 &&
+			this.allFullResident &&
+			this.textures.waitingFullGroups === 0
+		);
 	}
 
 	/** Calls each of the sketch's handlers with `value`, and reports each error that one throws. */
@@ -3919,6 +4080,7 @@ export class SketchRunner {
 		this.resumed = this.resumes >= 0 && resumes !== this.resumes;
 		this.resumes = resumes;
 		this.clock.advance(timestamp, resumes);
+		this.frameMs = Math.floor(timestamp);
 		return this.frame();
 	}
 
@@ -4036,10 +4198,63 @@ export class SketchRunner {
 			this.recorded.held = false;
 		}
 		if (script !== undefined) this.scriptResult = { dumps, problems };
+		this.publishHeld(held, first, frame, 'hold', () => this.clock.holdStep(steps, steps, seconds));
+	}
+
+	/**
+	 * Publishes the held frames from `first` to `frame` for the thread that draws, with `held` as
+	 * the session's frame. Where the canvas keeps HDR color for the bounce light alone, the bounce
+	 * light's verdict code publishes them and measures the light in rounds of its own. `atHeldTime`
+	 * puts the clock back at the held frame's time, for frames that are no frames of the session.
+	 */
+	private publishHeld(
+		held: number,
+		first: number,
+		frame: number,
+		mode: 'hold' | 'replay',
+		atHeldTime: () => void,
+	): void {
+		const { bounce } = this;
+		if (bounce?.heldMeasures) {
+			bounce.publishHeld(
+				{
+					stopped: () => this.engineStopped,
+					frame: () => {
+						atHeldTime();
+						return this.heldFrame(mode);
+					},
+					report: (error) => this.report(error),
+				},
+				held,
+				first,
+				frame,
+			);
+			return;
+		}
+		const { slots } = this.sketch.control;
 		Atomics.store(slots, Slot.HeldFrame, held);
 		Atomics.store(slots, Slot.HeldFrom, first);
 		Atomics.store(slots, Slot.FramesPublished, frame);
 		Atomics.notify(slots, Slot.FramesPublished);
+	}
+
+	/** Records one frame at the held frame's time that runs no sketch code, as hold mode does. */
+	private heldFrame(mode: 'hold' | 'replay'): number {
+		const hold = mode === 'hold';
+		this.holding = hold;
+		this.replaying = !hold;
+		this.time.held = hold;
+		this.render.held = hold;
+		this.recorded.held = hold;
+		try {
+			return this.frame(false);
+		} finally {
+			this.holding = false;
+			this.replaying = false;
+			this.time.held = false;
+			this.render.held = false;
+			this.recorded.held = false;
+		}
 	}
 
 	/**
@@ -4170,10 +4385,7 @@ export class SketchRunner {
 			sketch: program.sketch,
 			stopped: program.stopped,
 		};
-		Atomics.store(slots, Slot.HeldFrame, held);
-		Atomics.store(slots, Slot.HeldFrom, first);
-		Atomics.store(slots, Slot.FramesPublished, frame);
-		Atomics.notify(slots, Slot.FramesPublished);
+		this.publishHeld(held, first, frame, 'replay', () => this.clock.replayStep(now, 0));
 	}
 
 	/** Writes one recorded input record into the ring for the frame that reads it. */
@@ -4538,9 +4750,26 @@ export class SketchRunner {
 		this.checkResidency();
 		this.checkFirstSight();
 		this.checkSettled();
-		const built = Atomics.load(slots, Slot.PipelinesBuilt);
-		const probe = this.takeProbe(built);
+		const builtFrame = Atomics.load(slots, Slot.PipelinesBuilt);
+		const probe = this.takeProbe(builtFrame);
 		const loadsOnly = probe || this.loadsOnlyFrame(play);
+		// The first frame that records after a restart, whether the sketch asked for it between
+		// frames or in this frame's own code, has the new settings, and so do the frames after it.
+		if (this.quality.takeRestart()) restart = true;
+		if (this.restartHold !== 0 && frameReached(builtFrame, this.restartHold)) this.restartHold = 0;
+		if (restart && this.holdsPipelines) this.restartHold = frame;
+		// A frame after a restart counts every pipeline as built, and so does a held frame that may
+		// measure the bounce light, as the held frames recorded before the thread that draws reports
+		// one do: that thread draws such a frame only once no pipeline builds, so every run records
+		// and draws the same frames, whenever that thread gets to them. The joined effects of a
+		// restart's frames keep the real state: their build fails when a file that joins them never
+		// arrives, and a frame that counted such a join as built would lose its effects.
+		const built =
+			this.restartHold !== 0 ||
+			((this.holding || this.replaying) && this.time.drawn && this.bounce?.heldMeasures)
+				? 0
+				: builtFrame;
+		const joinsBuilt = this.restartHold !== 0 ? builtFrame : built;
 		for (let place = Slot.JoinFailed0; place <= Slot.JoinFailed7; place++) {
 			const joinFailed = Atomics.exchange(slots, place, 0);
 			if (joinFailed !== 0) this.post.dropJoin(joinFailed);
@@ -4570,7 +4799,8 @@ export class SketchRunner {
 				this.report(error);
 			}
 		}
-		const recorded = glue.recordFrame(frame, width, height, scale, built, loadsOnly ? 0 : 1) === 0;
+		const recorded =
+			glue.recordFrame(frame, width, height, scale, built, joinsBuilt, loadsOnly ? 0 : 1) === 0;
 		// The frame after a frame that builds ahead records with the settings that run.
 		if (probe) {
 			const last = this.ahead?.recorded(frame);
@@ -4631,17 +4861,15 @@ export class SketchRunner {
 			Atomics.store(slots, Slot.BuildAheadPreset0 + parity, preset);
 		}
 		Atomics.store(slots, Slot.FrameEpoch0 + (frame & 1), epoch);
+		Atomics.store(slots, Slot.FrameBuilt0 + parity, built);
 		// The frame may have made the plan's targets again, which leaves the other parity's list
 		// naming textures that the new plan replaced.
 		const planEpoch = glue.planEpoch();
 		Atomics.store(slots, Slot.PlanEpoch, planEpoch);
 		Atomics.store(slots, Slot.FramePlan0 + parity, planEpoch);
-		// The first frame that records after a restart or a change of effects, whether the sketch
-		// asked for it between frames or in this frame's own code, has the new settings, so the
-		// thread that draws holds it until the pipelines that it draws with are built. A frame that
-		// builds ahead holds too: it draws nothing, so its hold waits at the next frame that draws.
-		if ((this.quality.takeRestart() || restart) && this.holdsPipelines)
-			Atomics.store(slots, Slot.PipelineHold, frame);
+		// The thread that draws holds each frame after a restart until its pipelines are built. A frame
+		// that builds ahead holds too: it draws nothing, so its hold waits at the next frame that draws.
+		if (this.restartHold !== 0) Atomics.store(slots, Slot.PipelineHold, frame);
 		this.core.refresh();
 		this.endPhase(Phase.Record);
 		this.frameOpen = false;

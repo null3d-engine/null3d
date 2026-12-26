@@ -5452,6 +5452,10 @@ class ShaderMaterial extends Material<ShaderValues> {
 	}
 }
 
+/** The material features whose surfaces mix their light with the light behind them. */
+const BLENDS_LIGHT =
+	MATERIAL_FEATURE_BLEND | MATERIAL_FEATURE_TRANSMISSION | MATERIAL_FEATURE_DECAL;
+
 /**
  * Material factories. The standard material follows glTF's metallic-roughness model and shades
  * with Lambert diffuse light and a GGX highlight. The unlit material shows its color whatever the
@@ -5459,9 +5463,14 @@ class ShaderMaterial extends Material<ShaderValues> {
  *
  * @category api/materials
  */
+
 export class Materials {
 	/** The materials that this made and that a destroy has not freed. */
 	private readonly made = new Set<Material>();
+	/** The live materials with a scatter radius, whose light the subsurface blur spreads. */
+	private readonly scattering = new Set<Material>();
+	/** The live materials that blend, let light through or are a decal's. */
+	private readonly blending = new Set<Material>();
 	/**
 	 * @internal True while the scene's lighting check runs, which reads the rows of the materials
 	 * that changed since its last run.
@@ -5484,9 +5493,24 @@ export class Materials {
 		return this.templates;
 	}
 
+	/** @internal True while a live material has a scatter radius, so the subsurface blur draws it. */
+	get scatters(): boolean {
+		return this.scattering.size > 0;
+	}
+
+	/**
+	 * @internal True while a live material blends, lets light through or is a decal's: each mixes
+	 * its light with the light behind it, which only HDR color holds untouched.
+	 */
+	get blends(): boolean {
+		return this.blending.size > 0;
+	}
+
 	/** @internal Forgets a material that `destroy` freed. */
 	forget(material: Material): void {
 		this.made.delete(material);
+		this.scattering.delete(material);
+		this.blending.delete(material);
 	}
 
 	/**
@@ -5496,6 +5520,8 @@ export class Materials {
 	destroyAllForSwap(): void {
 		for (const material of [...this.made]) if (material.live) material.destroyForSwap();
 		this.made.clear();
+		this.scattering.clear();
+		this.blending.clear();
 	}
 
 	/**
@@ -5513,6 +5539,8 @@ export class Materials {
 		const { id, owners, wholeOnly, facesBoth } = made;
 		const material = new Material<Values>(id, this.core, `${call}.set`, shading, owners, this);
 		this.made.add(material);
+		if (made.features & MATERIAL_FEATURE_SUBSURFACE) this.scattering.add(material);
+		if (made.features & BLENDS_LIGHT) this.blending.add(material);
 		material.givenName = nameOf(options, call);
 		material.bakeScale = made.bakeScale;
 		material.lightMapIntensity[0] = made.lightMapIntensity;
@@ -5823,34 +5851,40 @@ export class Materials {
 		// A production build draws such a material without the light through it, as it has no
 		// builds for it.
 		const diffuseTransmission = translucent ? options.diffuseTransmission : undefined;
-		const { id, wholeOnly, facesBoth, bakeScale, lightMapIntensity, lightMapMinRadiance } =
-			this.createId(
-				shading,
-				{
-					...options,
-					// A production build draws such a material at its cutoff, as it has no builds of the
-					// hash or of alpha to coverage.
-					alphaMode: !alpha && options.alphaMode === 'hash' ? 'mask' : options.alphaMode,
-					alphaToCoverage: alpha ? (options.alphaToCoverage ?? 'centered') : false,
-					diffuseTransmission,
-					subsurfaceRadius: undefined,
-				},
-				call,
-				layered,
-				(sceneDepth ? MATERIAL_FEATURE_SCENE_DEPTH : 0) |
-					(builds(compiled, PERMUTATION_MOTION) ? MATERIAL_FEATURE_MOVING_VERTICES : 0) |
-					(alpha || compiled.functions.includes('coverage')
-						? MATERIAL_FEATURE_CASTER_COVERAGE
-						: 0) |
-					(options.castsStill ? MATERIAL_FEATURE_STILL_CASTER : 0),
-				options.swayDistance ?? 0,
-				(options as InternalShaderOptions).singleLayer === true,
-			);
+		const {
+			id,
+			wholeOnly,
+			facesBoth,
+			bakeScale,
+			lightMapIntensity,
+			lightMapMinRadiance,
+			features,
+		} = this.createId(
+			shading,
+			{
+				...options,
+				// A production build draws such a material at its cutoff, as it has no builds of the
+				// hash or of alpha to coverage.
+				alphaMode: !alpha && options.alphaMode === 'hash' ? 'mask' : options.alphaMode,
+				alphaToCoverage: alpha ? (options.alphaToCoverage ?? 'centered') : false,
+				diffuseTransmission,
+				subsurfaceRadius: undefined,
+			},
+			call,
+			layered,
+			(sceneDepth ? MATERIAL_FEATURE_SCENE_DEPTH : 0) |
+				(builds(compiled, PERMUTATION_MOTION) ? MATERIAL_FEATURE_MOVING_VERTICES : 0) |
+				(alpha || compiled.functions.includes('coverage') ? MATERIAL_FEATURE_CASTER_COVERAGE : 0) |
+				(options.castsStill ? MATERIAL_FEATURE_STILL_CASTER : 0),
+			options.swayDistance ?? 0,
+			(options as InternalShaderOptions).singleLayer === true,
+		);
 		// The copy of the opaque depth draws with the particle depth shaders, so the file loads
 		// with the material, before its first frame.
 		if (sceneDepth) this.shaders.need('particles');
 		const material = new ShaderMaterial(id, this.core, `${call}.set`, uniforms, shading, this);
 		this.made.add(material);
+		if (features & BLENDS_LIGHT || lets(compiled)) this.blending.add(material);
 		material.givenName = nameOf(options, call);
 		material.shapesVertices = compiled.functions.includes('vertexOffset');
 		material.wholeOnly = wholeOnly || lets(compiled);

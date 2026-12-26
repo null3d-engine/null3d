@@ -788,6 +788,8 @@ export class SceneBackground implements ViewHolder {
 	private values: Float32Array | undefined;
 	/** The memory's generation that `values` was made in. */
 	private generation = -1;
+	/** True while the background is a sky with clouds, which the cloud tier marches where it is on. */
+	clouds = false;
 
 	constructor(
 		private readonly core: CoreMemory,
@@ -836,12 +838,12 @@ export class SceneBackground implements ViewHolder {
 			writeSky(values, (source as SkyBackground).sky);
 		}
 		// A sky with clouds draws the cloud tier over it where the settings march the tier.
+		this.clouds = false;
 		if (kind === BACKGROUND_KIND_SKY || kind === BACKGROUND_KIND_ATMOSPHERE) {
 			const layered = atmosphere ? (values[BACKGROUND_VALUE_CLOUD_LAYERED] as number) : 0;
-			this.shaders.needClouds(
-				layered || (values[BACKGROUND_VALUE_CLOUD_COVERAGE] as number),
-				layered > 0,
-			);
+			const clouds = layered || (values[BACKGROUND_VALUE_CLOUD_COVERAGE] as number);
+			this.clouds = clouds > 0;
+			this.shaders.needClouds(clouds, layered > 0);
 		}
 		const status = this.core.glue.setBackgroundSource(kind, texture);
 		this.core.check(status, CALL, 'a texture', true);
@@ -849,6 +851,7 @@ export class SceneBackground implements ViewHolder {
 
 	/** Draws only the background color from the next frame on. */
 	clear(): void {
+		this.clouds = false;
 		this.core.glue.setBackgroundSource(BACKGROUND_KIND_NONE, 0);
 	}
 

@@ -29,11 +29,14 @@ const MOVED = 1 / 255;
 const MOVES = 0.05;
 /**
  * How far one floor box's bleed may lie from the bake's, in 8-bit levels. D-284's addendum records
- * the run at `b6f9e3afc`, where the probe's sky share is weighted by the surface's tilt: the left
- * box reads 3.06 levels from the bake and the right 0.01, on both paths. Four levels therefore
- * covers both boxes on both paths.
+ * 3.06 levels for the left box and 0.01 for the right, at the run where the probe's sky share is
+ * weighted by the surface's tilt. Later engine changes moved the left box: CI's software GPU reads
+ * 3.91 on WebGPU and 3.96 on WebGL2, and a Mac's GPU 3.89 and 3.93, with the right box within 0.6.
+ * Compatibility mode reads 4.06 on a Mac's GPU: its bounce light draws in HDR color with FXAA,
+ * while the frame without it and the bake keep the 8-bit path with MSAA, so their rounding
+ * differs. Four and a half levels covers every box on every path.
  */
-const BLEED_MATCH = 4;
+const BLEED_MATCH = 4.5;
 /** The most that the picture's own light may move one floor box's red-minus-green, in 8-bit levels. */
 const BLEED = 1.0;
 /** The floor under the red wall at the left, and under the green wall at the right. */
@@ -47,9 +50,10 @@ async function draw(
 	page: import('@playwright/test').Page,
 	tier: Tier,
 	variant: 'off' | 'bounce' | 'grid',
+	switches = '',
 ): Promise<Picture> {
 	const run = manifestRun(`bounce-${variant}`, tier, 'pipelined');
-	const result = await loadResult(page, run.path, 90_000);
+	const result = await loadResult(page, `${run.path}${switches}`, 90_000);
 	expect(result.ok ? [] : [failureText(result)]).toEqual([]);
 	const data = new Uint8Array(Buffer.from(result.pixels as string, 'base64'));
 	expect(data.length).toBe(WIDTH * HEIGHT * 4);
@@ -93,9 +97,9 @@ function redder(picture: Picture, off: Picture, box: typeof LEFT): number {
 	);
 }
 
-// Compatibility mode draws the 8-bit path, whose copy holds the display's color, so it draws no
-// bounce light. The test below checks that it draws none.
-for (const tier of ['webgpu', 'webgl2'] as const)
+// Compatibility mode moves from its 8-bit path to HDR color with FXAA once the bounce light will
+// draw, so the light shows there too.
+for (const tier of ['webgpu', 'compat', 'webgl2'] as const)
 	test(`the bounce light shows each wall's color on the floor, ${tier}`, async ({ page }) => {
 		// Three loads of the room, each of which a software GPU may take a minute to draw.
 		test.setTimeout(300_000);
@@ -128,8 +132,12 @@ for (const tier of ['webgpu', 'webgl2'] as const)
 		expect(Math.abs(bounceRight - gridRight)).toBeLessThanOrEqual(BLEED_MATCH);
 	});
 
-test('the bounce light draws nothing on the 8-bit path, compat', async ({ page }) => {
+// A page that leaves out the screen's light draws no bounce light, so compatibility mode keeps its
+// 8-bit path and MSAA, and the room draws as it does with the light off.
+test("the bounce light draws nothing once the page leaves out the screen's light, compat", async ({
+	page,
+}) => {
 	const off = await draw(page, 'compat', 'off');
-	const bounce = await draw(page, 'compat', 'bounce');
+	const bounce = await draw(page, 'compat', 'bounce', '&leaveOut=screen_light');
 	expect(share(bounce, off, MOVED)).toBeLessThan(0.01);
 });
