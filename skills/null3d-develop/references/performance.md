@@ -529,7 +529,7 @@ An optimization pass covers the load, the frames and the content. The content is
 
 ### Content that costs builds
 
-The count of different shader programs sets a phone's first wait, not the count of objects. In Safari's engine on a MacBook Pro, a new lit pixel stage took 0.4 to 0.5 s, and a pipeline that differed only in blending, depth or culling took 0 to 4 ms. Keep every technique, and make fewer variants of its materials. `guides/start-time#fewer-shader-programs-a-faster-start` has the whole table.
+The count of different shader programs sets a phone's first wait, not the count of objects. In Safari's engine on a MacBook Pro, a new lit pixel stage took about 0.5 s, and a pipeline that differed only in blending, depth or culling took 0 to 4 ms. Keep every technique, and make fewer variants of its materials. `guides/start-time#fewer-shader-programs-a-faster-start` has the whole table.
 
 | Makes a new program | Makes none |
 | --- | --- |
@@ -538,16 +538,18 @@ The count of different shader programs sets a phone's first wait, not the count 
 | Mask, hash, weighted blending, transmission, diffuse transmission, coat or sheen, bump, displacement, parallax | `'normal'`, `'additive'` and `'multiply'` blending, `doubleSided`, depth options |
 | Objects with `receiveShadows` beside ones without, in one material | More objects, instances or materials with the same features |
 | The first area light, for every standard lit surface | More point and spot lights |
-| Fading levels. On WebGL2 also skins, vertex colors and instance colors, which cost WebGPU only a vertex stage | |
+| Shadow casters: solid, cut-out, and each displaced or custom moving one | |
+| Fading levels, and leaf cards that thin out | |
+| On WebGL2, skins, vertex colors and instance colors. On WebGPU, a lit surface needs only another vertex stage for colors | Most skins on WebGPU |
 
 When you design a scene's materials:
 
 1. List the looks, then group them by WGSL and option set. Merge groups that differ only in numbers, colors or pictures.
 2. Write one WGSL for each family, such as rock or bark, with uniforms and a texture array for the variants.
-3. Give a standard material without maps a plain white `map` when its neighbors have maps.
+3. Give a standard material without maps a plain white `map` when its neighbors have maps, unless it fills the screen.
 4. Give the solid objects of one material the same `receiveShadows`.
 5. Create the first view's materials, lights and effects in the setup, so the programs build behind the loading screen.
-6. Count: `(await engine.measure(1)).load.firstFramePipelines`, or `bunx @null3d/cli bench start`. The figure counts pipelines, so it is the upper limit of the programs.
+6. Count: `(await engine.measure(1)).load.firstFramePipelines`, or `bunx @null3d/cli bench start`. The figure counts pipelines, so it is the upper limit of the programs. The console's warning from 12 builds covers your own WGSL only.
 
 A phone compiles a custom shader once for each mix of material options, instance colors, vertex layout and pass. One plant shader needed 18 builds, and an iPhone 17 drew nothing for 8 seconds. The console warns from 12 (`guides/start-time#one-shader-many-builds`).
 
