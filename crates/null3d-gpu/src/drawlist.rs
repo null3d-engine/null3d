@@ -2955,12 +2955,12 @@ pub mod groups {
         (
             // A WebGL2 build reads the draw table at group 1 and the instances at 2, as every
             // mesh template does, then its maps at 3. A WebGPU build has no draw table and binds
-            // its maps at group 1, after the frame group.
+            // its maps at group 1, after the frame group, and the joints of a skinned object at 2.
             template::MOTION,
             &[
                 &[layout::MOTION_FRAME],
                 &[layout::DRAWS, layout::TEXTURES],
-                &[layout::INSTANCES],
+                &[layout::INSTANCES, layout::JOINTS],
                 &[layout::TEXTURES],
             ],
         ),

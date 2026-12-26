@@ -27,6 +27,8 @@
 //! The test for equal depth needs both passes to give each pixel the same depth, to the last bit.
 //! Each GPU path draws the prepass in the way that does so on it ([`Prepass`]).
 
+use std::cell::Cell;
+
 use null3d_core::frames::frame_after;
 use null3d_gpu::drawlist::{DrawList, Op, format, permutation, state_flags, template};
 
@@ -604,6 +606,74 @@ pub fn reads_frame_clock(template: u32) -> bool {
         || template >= template::CUSTOM_FIRST
 }
 
+/// What the current frame may take for built, where frames build the pipelines of another quality
+/// preset ahead. Once such a build stalled a frame, the thread that draws holds each pipeline that
+/// only those frames created, until a frame of the scene creates it again.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct BuildsAhead {
+    /// The frame builds another preset ahead, and draws nothing.
+    pub ahead: bool,
+    /// The builds ahead stall the frames, so the thread that draws holds them.
+    pub stalled: bool,
+}
+
+/// What a builder knows of a compute pipeline that it creates outside the [`PipelineCache`].
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct Created {
+    /// The frame whose list created it last.
+    frame: Option<u32>,
+    /// Only frames that build ahead asked for it so far.
+    ahead: bool,
+}
+
+impl Created {
+    /// True when the list of `frame` must create the pipeline: the GPU lacks it, or only frames
+    /// that build ahead created it, and the thread that draws may hold it. Call it in each frame
+    /// that wants the pipeline.
+    pub fn wanted(&mut self, frame: u32, builds: BuildsAhead, pipelines_built: u32) -> bool {
+        let Some(created) = self.frame else {
+            self.frame = Some(frame);
+            self.ahead = builds.ahead;
+            return true;
+        };
+        if !self.ahead || builds.ahead {
+            return false;
+        }
+        if builds.stalled {
+            self.frame = Some(frame);
+            self.ahead = false;
+            return true;
+        }
+        self.ahead = !built_by(created, pipelines_built);
+        false
+    }
+
+    /// True once the pipeline is created.
+    pub fn made(&self) -> bool {
+        self.frame.is_some()
+    }
+
+    /// True once the pipeline works, as [`PipelineCache::built`] says of a render pipeline.
+    pub fn built(&self, builds: BuildsAhead, pipelines_built: u32) -> bool {
+        !(self.ahead && builds.stalled)
+            && self
+                .frame
+                .is_some_and(|frame| built_by_or_first(frame, pipelines_built))
+    }
+}
+
+/// Who asked for a render pipeline that the GPU has.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Asker {
+    /// A frame of the scene.
+    Scene,
+    /// Only frames that build ahead.
+    Ahead,
+    /// A frame of the scene, for one that the thread that draws may hold, so the next list of such
+    /// a frame creates it again.
+    Again,
+}
+
 /// The render pipelines that a frame builder draws with, by key. Ids count from 1 in the order in
 /// which keys first come, and the GPU has the pipelines of the first `created` keys.
 #[derive(Debug, Default)]
@@ -612,6 +682,15 @@ pub struct PipelineCache {
     created: usize,
     /// The frame whose list created each pipeline that the GPU has, by id - 1.
     created_in: Vec<u32>,
+    /// Who asked for each pipeline that the GPU has, by id - 1.
+    askers: Vec<Cell<Asker>>,
+    /// True while a pipeline waits for its second creation.
+    again: Cell<bool>,
+    /// True while a list that built ahead created a pipeline that the layouts may hold the id of,
+    /// and the layouts have not asked for their pipelines since the builds stalled.
+    relist: bool,
+    /// What the current frame may take for built.
+    builds: BuildsAhead,
     /// The ids of created pipelines that the cache released, which the next list destroys.
     released: Vec<u32>,
     /// The shader builds, by template and permutation, that the thread that draws cannot make, as
@@ -633,6 +712,33 @@ pub(crate) type KeptPipeline = Option<(PipelineKey, u32)>;
 const RELEASED: u32 = u32::MAX;
 
 impl PipelineCache {
+    /// Says what the frame that starts may take for built.
+    pub fn set_builds_ahead(&mut self, builds: BuildsAhead) {
+        self.builds = builds;
+    }
+
+    /// What the current frame may take for built.
+    pub(crate) fn builds_ahead(&self) -> BuildsAhead {
+        self.builds
+    }
+
+    /// True when the thread that draws may hold the pipeline at `index`, as only frames that build
+    /// ahead asked for it and such builds stall. A frame of the scene that wants it then has the
+    /// next list create it again, which starts its build.
+    fn held(&self, index: usize) -> bool {
+        if !self.builds.stalled {
+            return false;
+        }
+        let Some(asker) = self.askers.get(index) else {
+            return false;
+        };
+        if asker.get() == Asker::Ahead && !self.builds.ahead {
+            asker.set(Asker::Again);
+            self.again.set(true);
+        }
+        asker.get() != Asker::Scene
+    }
+
     /// The id of a key's pipeline. The next [`PipelineCache::create_new`] creates a new key's
     /// pipeline.
     ///
@@ -640,6 +746,7 @@ impl PipelineCache {
     /// other lights, if the cache holds one, so they stay on the screen.
     pub fn id(&mut self, key: PipelineKey) -> u32 {
         let id = self.kept_id(key).unwrap_or_else(|| self.own_id(key));
+        self.held(id as usize - 1);
         if let Some(noted) = &mut self.noted {
             noted.push(id);
         }
@@ -714,9 +821,33 @@ impl PipelineCache {
     }
 
     /// Records the creation of every pipeline that the GPU does not have yet, in id order, in the
-    /// list of `frame`, and returns how many it recorded.
+    /// list of `frame`, and returns how many it recorded. A frame of the scene also creates each
+    /// pipeline again that it wants and that the thread that draws may hold.
     pub fn create_new(&mut self, list: &mut DrawList, frame: u32) -> Result<usize, RecordError> {
         let mut count = 0;
+        if self.again.get() && !self.builds.ahead {
+            self.again.set(false);
+            for (index, asker) in self.askers.iter().enumerate() {
+                if asker.get() != Asker::Again {
+                    continue;
+                }
+                asker.set(Asker::Scene);
+                if self.keys[index].template == RELEASED {
+                    continue;
+                }
+                list.push(
+                    Op::CreateRenderPipeline,
+                    &self.keys[index].operands(index as u32 + 1),
+                )?;
+                self.created_in[index] = frame;
+                count += 1;
+            }
+        }
+        let asker = if self.builds.ahead {
+            Asker::Ahead
+        } else {
+            Asker::Scene
+        };
         while let Some(key) = self.keys.get(self.created) {
             if key.template != RELEASED {
                 list.push(
@@ -729,6 +860,11 @@ impl PipelineCache {
                 Some(created_in) => *created_in = frame,
                 None => self.created_in.push(frame),
             }
+            match self.askers.get(self.created) {
+                Some(slot) => slot.set(asker),
+                None => self.askers.push(Cell::new(asker)),
+            }
+            self.relist |= self.builds.ahead;
             self.created += 1;
         }
         // After the creations, which the thread that draws starts before the rest of the list.
@@ -920,15 +1056,27 @@ impl PipelineCache {
     /// pipeline is still building, or waits for its shader file, draws nothing. A pass that must
     /// not draw nothing, such as one that writes the whole canvas, keeps to the pipelines it had
     /// until its new ones are built. A lost pipeline never draws, so such a pass stays off.
+    ///
+    /// A pipeline that only frames building ahead created is not built while such builds stall, as
+    /// the thread that draws holds it. So ask only for a pipeline that the frame wants: in a frame
+    /// of the scene, the question also has the pipeline created again, which starts its build.
     pub fn built(&self, id: u32, pipelines_built: u32) -> bool {
         let index = id as usize - 1;
-        !self.lacks(id)
-            && (pipelines_built == 0
-                || (index < self.created
-                    && self
-                        .created_in
-                        .get(index)
-                        .is_some_and(|&frame| built_by(frame, pipelines_built))))
+        if self.lacks(id) {
+            return false;
+        }
+        if pipelines_built == 0 {
+            return true;
+        }
+        if index >= self.created || self.held(index) {
+            return false;
+        }
+        let built = built_by(self.created_in[index], pipelines_built);
+        // The scene uses it from here on, so a later stall holds it no more.
+        if built && !self.builds.ahead {
+            self.askers[index].set(Asker::Scene);
+        }
+        built
     }
 
     /// True when a pipeline that the cache holds reads the frame's clock from the frame's values,
@@ -952,9 +1100,15 @@ impl PipelineCache {
         }
     }
 
-    /// True once after builds were lost, so that the layouts pick other pipelines.
+    /// True once after builds were lost, so that the layouts pick other pipelines. True also in the
+    /// first frame of the scene that finds the builds ahead stalled, so that the layouts ask for
+    /// their pipelines, some of which the thread that draws may hold.
     pub fn take_lost(&mut self) -> bool {
-        std::mem::take(&mut self.more_lost)
+        let relist = self.relist && self.builds.stalled && !self.builds.ahead;
+        if relist {
+            self.relist = false;
+        }
+        std::mem::take(&mut self.more_lost) || relist
     }
 
     /// True when any build is lost.
@@ -970,8 +1124,21 @@ impl PipelineCache {
     }
 
     /// True when no pipeline of `ids` still builds: each draws, by [`Self::built`], or is lost.
-    pub fn all_settled(&self, mut ids: impl Iterator<Item = u32>, pipelines_built: u32) -> bool {
-        ids.all(|id| self.lacks(id) || self.built(id, pipelines_built))
+    pub fn all_settled(&self, ids: impl Iterator<Item = u32>, pipelines_built: u32) -> bool {
+        self.each(ids, |id| self.lacks(id) || self.built(id, pipelines_built))
+    }
+
+    /// True when `holds` is true for every id. While builds ahead stall, it asks for every id, so
+    /// the builds of all the held ones start together.
+    fn each(&self, mut ids: impl Iterator<Item = u32>, holds: impl Fn(u32) -> bool) -> bool {
+        if !self.builds.stalled {
+            return ids.all(holds);
+        }
+        let mut all = true;
+        for id in ids {
+            all &= holds(id);
+        }
+        all
     }
 
     /// Notes the list of `frame` once it is recorded. Its creations of render pipelines, which
@@ -996,14 +1163,17 @@ impl PipelineCache {
     }
 
     /// True when every pipeline of `ids` draws, by [`Self::built`].
-    pub fn all_built(&self, mut ids: impl Iterator<Item = u32>, pipelines_built: u32) -> bool {
-        ids.all(|id| self.built(id, pipelines_built))
+    pub fn all_built(&self, ids: impl Iterator<Item = u32>, pipelines_built: u32) -> bool {
+        self.each(ids, |id| self.built(id, pipelines_built))
     }
 
     /// Forgets which pipelines the GPU has, after the thread that draws replaced it, so the next
     /// frame creates each again under the same id.
     pub fn forget(&mut self) {
         self.created = 0;
+        self.askers.clear();
+        self.again.set(false);
+        self.relist = false;
         self.released.clear();
         self.lost.clear();
     }
@@ -1410,6 +1580,82 @@ mod tests {
         assert!(!cache.lacks_any());
         cache.create_new(&mut list, 11).unwrap();
         assert!(cache.built(lost, 11));
+    }
+
+    const AHEAD: BuildsAhead = BuildsAhead {
+        ahead: true,
+        stalled: true,
+    };
+    const SCENE: BuildsAhead = BuildsAhead {
+        ahead: false,
+        stalled: true,
+    };
+
+    /// Records the creations of `frame`, and returns the ids that it creates.
+    fn created(cache: &mut PipelineCache, frame: u32) -> Vec<u32> {
+        let mut list = DrawList::with_capacity(256);
+        cache.create_new(&mut list, frame).unwrap();
+        cache.note_list(frame, &list);
+        (commands(&list).into_iter())
+            .filter(|(op, _)| *op == Op::CreateRenderPipeline)
+            .map(|(_, operands)| operands[0])
+            .collect()
+    }
+
+    #[test]
+    fn a_pipeline_that_a_stall_may_hold_builds_once_a_frame_of_the_scene_wants_it() {
+        let mut cache = PipelineCache::default();
+        let own = cache.id(lit(0).in_pass(TARGETS));
+        assert_eq!(created(&mut cache, 1), [own]);
+        cache.set_builds_ahead(AHEAD);
+        let held = cache.id(lit(1).in_pass(TARGETS));
+        let other = cache.id(lit(2).in_pass(TARGETS));
+        assert_eq!(created(&mut cache, 5), [held, other]);
+        // Another frame ahead asks in vain.
+        assert!(!cache.built(held, 9) && created(&mut cache, 6).is_empty());
+
+        cache.set_builds_ahead(SCENE);
+        // A question about every pipeline starts no build.
+        assert!(cache.every_built(9));
+        assert!(created(&mut cache, 10).is_empty());
+        assert!(cache.built(own, 9));
+
+        // A frame that waits for it has it created again, once, and it is built from then on.
+        assert!(!cache.all_settled([held].into_iter(), 10));
+        assert_eq!(created(&mut cache, 11), [held]);
+        assert!(!cache.built(held, 10) && !cache.every_built(10));
+        assert!(created(&mut cache, 12).is_empty());
+        assert!(cache.built(held, 11) && cache.every_built(11));
+
+        // So does a frame that asks for its id, and a lost build asks no more.
+        cache.lose(other);
+        assert!(!cache.built(other, 12) && created(&mut cache, 13).is_empty());
+        cache.forget();
+        assert_eq!(created(&mut cache, 14), [own, held, other]);
+        assert!(
+            cache.built(other, 14),
+            "a new device builds it for the scene"
+        );
+    }
+
+    #[test]
+    fn a_pipeline_that_the_scene_used_before_a_stall_stays_built() {
+        let mut cache = PipelineCache::default();
+        cache.set_builds_ahead(BuildsAhead {
+            ahead: true,
+            stalled: false,
+        });
+        let used = cache.id(lit(0).in_pass(TARGETS));
+        let late = cache.id(lit(1).in_pass(TARGETS));
+        created(&mut cache, 5);
+        cache.set_builds_ahead(BuildsAhead::default());
+        assert!(cache.built(used, 6) && !cache.built(late, 4));
+        assert!(!cache.take_lost());
+        cache.set_builds_ahead(SCENE);
+        assert!(cache.built(used, 6) && !cache.built(late, 6));
+        assert_eq!(created(&mut cache, 8), [late]);
+        assert!(cache.take_lost(), "the layouts ask again, once");
+        assert!(!cache.take_lost());
     }
 
     #[test]

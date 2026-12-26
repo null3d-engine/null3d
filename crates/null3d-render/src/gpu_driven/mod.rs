@@ -199,7 +199,7 @@ use crate::motion_blur::MotionBlurIds;
 use crate::output::{Antialias, SceneColor};
 use crate::particles::{ParticleIds, ParticlePass};
 use crate::physical_sky::{self, PhysicalSkyIds, PhysicalSkyPass};
-use crate::pipelines::{PassTargets, PipelineCache, Prepass};
+use crate::pipelines::{Created, PassTargets, PipelineCache, Prepass};
 use crate::probe_grid;
 use crate::probes::{self, ProbeTextures};
 use crate::shadow_tiles::{self, MAX_TILES, ShadowTiles};
@@ -1213,9 +1213,8 @@ pub struct GpuDrivenRenderer {
     /// True when the cascades' uniform block holds cascades, which receivers then read.
     cascades_held: bool,
     created: bool,
-    /// True once the frame created the cluster pass's pipeline, which waits for a tree of cluster
-    /// patches to draw.
-    cluster_pipeline: bool,
+    /// The cluster pass's pipeline, which waits for a tree of cluster patches to draw.
+    cluster_pipeline: Created,
     /// True from the creation of three.js's table of specular terms until a frame uploads it.
     dfg_pending: bool,
     /// The cube texture that the camera views' frame groups bind: the environment's, or the
@@ -1554,7 +1553,7 @@ impl GpuDrivenRenderer {
             tiles_made: 0,
             cascades_held: false,
             created: false,
-            cluster_pipeline: false,
+            cluster_pipeline: Created::default(),
             pick: crate::pick::PickState::default(),
             copy_views: Vec::new(),
             shadow_copy_views: Vec::new(),
@@ -2332,9 +2331,14 @@ impl GpuDrivenRenderer {
         // The list starts with the pipelines it creates, so the thread that draws can start to
         // build them before it replays the rest (see `null3d_gpu::drawlist`).
         let mut created_pipelines = !self.created;
-        created_pipelines |= self
-            .feature_rows
-            .request_pipeline(list, self.settings.feature_instances())?;
+        let builds = self.pipelines.builds_ahead();
+        created_pipelines |= self.feature_rows.request_pipeline(
+            list,
+            self.settings.feature_instances(),
+            input.frame,
+            builds,
+            input.pipelines_built,
+        )?;
         let occlusion = self.graph.occlusion();
         if !self.created && !self.config.direct_draws {
             cull::create_pipeline(list)?;
@@ -2349,21 +2353,35 @@ impl GpuDrivenRenderer {
             || !input.lights.is_empty()
             || input.light_table.is_some_and(LightTable::has_local_lights);
         if clustered {
-            created_pipelines |= self.light_clusters.create_pipelines(list)?;
+            created_pipelines |= self.light_clusters.create_pipelines(
+                list,
+                input.frame,
+                builds,
+                input.pipelines_built,
+            )?;
             if first_drawn || self.settings.light_fit() {
-                created_pipelines |= self.depths.create_pipelines(list)?;
+                created_pipelines |= self.depths.create_pipelines(
+                    list,
+                    input.frame,
+                    builds,
+                    input.pipelines_built,
+                )?;
             }
         }
         // The cluster pass's shader loads on first use, so its pipeline is made with the first
         // frame that draws a tree of cluster patches. A page whose scene holds no tree never
         // downloads that shader.
-        if !self.cluster_pipeline && !self.config.direct_draws && self.draws_cluster_trees() {
+        if !self.config.direct_draws
+            && self.draws_cluster_trees()
+            && (self.cluster_pipeline).wanted(input.frame, builds, input.pipelines_built)
+        {
             clusters::Clusters::create_pipeline(list)?;
-            self.cluster_pipeline = true;
             created_pipelines = true;
         }
         if motion {
-            created_pipelines |= self.motion.create_pipeline(list)?;
+            created_pipelines |=
+                self.motion
+                    .create_pipeline(list, input.frame, builds, input.pipelines_built)?;
         }
         self.lines.request_pipeline(
             &input.lines,
@@ -2389,7 +2407,12 @@ impl GpuDrivenRenderer {
         self.graph.set_exposure(self.settings.exposure_frame());
         self.graph
             .set_local_exposure(self.settings.local_exposure());
-        created_pipelines |= self.graph.create_exposure_pipelines(list, input.frame)?;
+        created_pipelines |= self.graph.create_exposure_pipelines(
+            list,
+            input.frame,
+            builds,
+            input.pipelines_built,
+        )?;
         self.graph.set_fog_volume(self.settings.fog_volume_frame(
             input.scene,
             parity,
@@ -2477,7 +2500,9 @@ impl GpuDrivenRenderer {
         // Occlusion culling's shaders load on first use: its pipelines wait for the scene's first
         // marked occluder.
         if occlusion && self.layout.occluders() > 0 {
-            created_pipelines |= self.pyramids.create_pipelines(list, input.frame)?;
+            created_pipelines |=
+                self.pyramids
+                    .create_pipelines(list, input.frame, builds, input.pipelines_built)?;
         }
         // A pick's resolve pass draws one triangle over the render size, after the id pass.
         if picking {
@@ -3768,7 +3793,9 @@ impl GpuDrivenRenderer {
         // copies nothing, so the frames record the same commands and the view can come to rest.
         let plan = if occlusion
             && self.layout.occluders() > 0
-            && self.pyramids.built(input.pipelines_built)
+            && self
+                .pyramids
+                .built(self.pipelines.builds_ahead(), input.pipelines_built)
         {
             if self.lists.still().accumulating() {
                 self.check.rest(input.frame)
@@ -4739,6 +4766,8 @@ impl FrameBuilder for GpuDrivenRenderer {
     }
 
     fn record(&mut self, input: &FrameInput<'_>) -> Result<bool, RecordError> {
+        self.pipelines
+            .set_builds_ahead(self.settings.builds_ahead());
         self.settings.set_still(self.lists.still());
         let forecast = self.forecast_bound(input);
         let active = active_sources(input);
@@ -4854,7 +4883,7 @@ impl FrameBuilder for GpuDrivenRenderer {
     fn reset_gpu(&mut self) {
         self.lists.reset_gpu();
         self.created = false;
-        self.cluster_pipeline = false;
+        self.cluster_pipeline = Created::default();
         self.bound_environment = ids::BLANK_ENVIRONMENT;
         self.bound_probe_grid = ids::BLANK_PROBE_GRID;
         self.bound_probes = None;

@@ -84,7 +84,7 @@ use null3d_render::outline::Outline;
 use null3d_render::output::{Antialias, Output, SceneColor, ToneMapping};
 use null3d_render::patches::{PatchError, PatchTree};
 use null3d_render::physical_sky::{Atmosphere, StarMap};
-use null3d_render::pipelines::DepthBias;
+use null3d_render::pipelines::{BuildsAhead, DepthBias};
 use null3d_render::probe_grid::ProbeGrid;
 use null3d_render::probes::ProbeSettings;
 use null3d_render::shadow_tiles::TileSettings;
@@ -6306,6 +6306,20 @@ pub fn set_cloud_steps(steps: u32) -> u32 {
 pub fn set_keep_sky_tiers(keep: bool) -> u32 {
     with_engine(|e| {
         e.renderer.settings_mut().set_keep_sky_tiers(keep);
+        0
+    })
+}
+
+/// Says whether the next frame builds the pipelines of another quality preset ahead (`ahead`), and
+/// whether such builds stall the frames (`stalled`), so that the thread that draws holds them. Read
+/// the stall after the newest built frame, which `recordFrame` takes: a frame then never counts a
+/// held pipeline as built. Both stay until the next call.
+#[wasm_bindgen(js_name = setBuildsAhead)]
+pub fn set_builds_ahead(ahead: bool, stalled: bool) -> u32 {
+    with_engine(|e| {
+        e.renderer
+            .settings_mut()
+            .set_builds_ahead(BuildsAhead { ahead, stalled });
         0
     })
 }
