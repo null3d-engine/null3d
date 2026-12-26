@@ -970,14 +970,50 @@ describe('WebGPUBackend', () => {
 		expect(backend.counts.pipelines).toBe(OCCLUSION.length);
 	});
 
-	it('builds a preloaded feature that the last start listed once', async () => {
+	it.each(['before', 'after'])(
+		'builds a preloaded feature once whose file comes %s the list of the last start',
+		async (when) => {
+			const { backend, made } = await counting();
+			const list = OCCLUSION.flatMap((template) => [G.OP_CREATE_COMPUTE_PIPELINE, template, 0]);
+			if (when === 'before') backend.precompile(['occlusion'], {});
+			backend.buildEarly(Uint32Array.from(list));
+			if (when === 'after') backend.precompile(['occlusion'], {});
+			backend.prepare(occlusionCommands, 0, occlusionCommands.length);
+			await settle();
+			expect(made().builds).toBe(OCCLUSION.length);
+		},
+	);
+
+	it('takes the built pipeline of a preloaded feature for a command during play', async () => {
 		const { backend, made } = await counting();
-		const list = OCCLUSION.flatMap((template) => [G.OP_CREATE_COMPUTE_PIPELINE, template, 0]);
-		backend.buildEarly(Uint32Array.from(list));
 		backend.precompile(['occlusion'], {});
-		backend.prepare(occlusionCommands, 0, occlusionCommands.length);
 		await settle();
-		expect(made().builds).toBe(OCCLUSION.length);
+		const first = made();
+		replay(backend, occlusionCommands);
+		expect(made()).toEqual(first);
+		expect(backend.counts.pipelines).toBe(OCCLUSION.length);
+	});
+
+	it('warns of no pipeline that a stop of the backend keeps from building', async () => {
+		const { device } = fakeDevice();
+		const backend = new WebGPUBackend(device, undefined, 'rgba8unorm', SHADERS);
+		await settle();
+		const rejects: ((error: Error) => void)[] = [];
+		device.createComputePipelineAsync = () =>
+			new Promise((_, reject) => {
+				rejects.push(reject);
+			});
+		const warn = spyOn(console, 'warn').mockImplementation(() => {});
+		try {
+			backend.prepare(occlusionCommands, 0, occlusionCommands.length);
+			expect(rejects.length).toBeGreaterThan(0);
+			backend.destroy();
+			for (const reject of rejects) reject(new Error('the device is gone'));
+			await settle();
+			expect(warn).not.toHaveBeenCalled();
+		} finally {
+			warn.mockRestore();
+		}
 	});
 
 	it('waits for a listed build that is still running when its command comes', async () => {
@@ -1842,26 +1878,27 @@ describe('WebGPUBackend', () => {
 			...[1, part * piece, (value - 1) * piece, piece],
 		];
 		const pass: [number, ...number[]][] = [[G.OP_BEGIN_COMPUTE_PASS], [G.OP_END_COMPUTE_PASS]];
-		expect(run([G.OP_CREATE_BUFFER, 1, 2 * piece, G.BUFFER_USAGE_COPY_DST], write(0, 1))).toBe(
-			piece,
-		);
+		run([G.OP_CREATE_BUFFER, 1, 4 * piece, G.BUFFER_USAGE_COPY_DST]);
+		const target = [...held.values()].find((bytes) => bytes.length === 4 * piece);
+		const values = () =>
+			[0, 1, 2, 3].map((part) => [...new Set(target?.subarray(part * piece, (part + 1) * piece))]);
+		// Each write after a pass takes the ring's next buffer, and the ring has three, so the fourth
+		// write goes through the queue.
+		const frame = (...parts: [number, number][]) =>
+			run(...parts.flatMap(([part, value]) => [write(part, value), ...pass]));
+		expect(frame([0, 1], [1, 2], [2, 3], [3, 4])).toBe(3 * piece);
+		expect(values()).toEqual([[1], [2], [3], [4]]);
 		await settle();
-		// A build starts. The ring has one mapped buffer, which takes the frame's first write, and
-		// makes no second one, so the write after a pass goes through the queue.
+		// The next frame writes over every part, and the first one takes the other route.
+		expect(frame([3, 1], [2, 2], [1, 3], [0, 4])).toBe(3 * piece);
+		expect(values()).toEqual([[4], [3], [2], [1]]);
+		await settle();
+		// While a pipeline builds, every write goes through the queue.
 		device.createComputePipelineAsync = () => new Promise(() => {});
 		const list = drawList([G.OP_CREATE_COMPUTE_PIPELINE, 1, G.TEMPLATE_CULL, 0]);
 		backend.prepare(list, 0, list.length);
-		expect(run(write(0, 2), ...pass, write(1, 3))).toBe(piece);
-		const target = [...held.values()].find((bytes) => bytes.length === 2 * piece);
-		expect([target?.[0], target?.[piece - 1], target?.[piece], target?.at(-1)]).toEqual([
-			2, 2, 3, 3,
-		]);
-		await settle();
-		// The next frame writes over both parts, each by the other route.
-		expect(run(write(1, 4), ...pass, write(0, 1))).toBe(piece);
-		expect([target?.[0], target?.[piece - 1], target?.[piece], target?.at(-1)]).toEqual([
-			1, 1, 4, 4,
-		]);
+		expect(frame([0, 1], [1, 2])).toBe(0);
+		expect(values()).toEqual([[1], [2], [2], [1]]);
 	});
 
 	it('joins the pieces of a write too long for the staging ring into one writeBuffer of that length', async () => {

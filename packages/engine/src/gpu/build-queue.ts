@@ -33,13 +33,18 @@ export class BuildQueue {
 	private readonly placed = new Set<number>();
 	private waiting: Waiting[] = [];
 	private timer: ReturnType<typeof setTimeout> | undefined;
-	private stopped = false;
+	private ended = false;
 
 	constructor(private readonly limit: number) {}
 
 	/** True when no build waits for its turn, and none that holds a place runs. */
 	get idle(): boolean {
 		return this.placed.size === 0 && this.waiting.length === 0;
+	}
+
+	/** True once the queue has stopped, as its device goes. */
+	get stopped(): boolean {
+		return this.ended;
 	}
 
 	/** True while a build waits for its turn. */
@@ -52,7 +57,7 @@ export class BuildQueue {
 	 * queue that has stopped refuses it.
 	 */
 	run<T>(build: () => Promise<T>, turn: Turn = 'frame'): Promise<T> {
-		if (this.stopped) return Promise.reject(stoppedError());
+		if (this.ended) return Promise.reject(stoppedError());
 		let resolve!: (built: T) => void;
 		let reject!: (error: unknown) => void;
 		const promise = new Promise<T>((resolved, rejected) => {
@@ -102,7 +107,7 @@ export class BuildQueue {
 	 * nothing waits for a build that never starts.
 	 */
 	stop(): void {
-		this.stopped = true;
+		this.ended = true;
 		clearTimeout(this.timer);
 		this.timer = undefined;
 		for (const { reject } of this.waiting.splice(0)) reject(stoppedError());

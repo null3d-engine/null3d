@@ -550,7 +550,7 @@ export class WebGPUBackend {
 		this.pipelines.prebuildMipmaps(this.queue, (error) =>
 			this.failedAhead("the textures' smaller copies", error),
 		);
-		this.staging = new StagingRing(device, this.gpuMemory, () => this.queue.runs.size > 0);
+		this.staging = new StagingRing(device, this.gpuMemory, () => this.queue.runs.mayEnd());
 		this.indirect = new IndirectArguments(device, this.gpuMemory);
 		this.ownsImages = !images;
 		this.joins = new JoinedBuilds(this.images.shaders);
@@ -1811,8 +1811,9 @@ export class WebGPUBackend {
 	/**
 	 * Starts to build the pipelines of `list`, a pipeline list of the pipelines that the first frame
 	 * of the sketch's last start built (`gpu/early-builds.ts`). Each build starts once its shader is
-	 * there, and a create command of the same pipeline takes it. A joined shader's pipelines build
-	 * when their command comes, as their failure sends the effects back to a pass each.
+	 * there, and a create command of the same pipeline takes it. A pipeline that a preloaded feature
+	 * builds already is not built again, but moves ahead in the queue. A joined shader's pipelines
+	 * build when their command comes, as their failure sends the effects back to a pass each.
 	 */
 	buildEarly(list: Uint32Array): void {
 		this.early?.stop();
@@ -1821,6 +1822,11 @@ export class WebGPUBackend {
 			const template = operands[1] as number;
 			const permutation = operands[2] as number;
 			if (op === G.OP_CREATE_COMPUTE_PIPELINE) {
+				const preloaded = this.preloaded.get(keyOf(op, operands, 0));
+				if (preloaded) {
+					this.queue.want(preloaded.done);
+					return null;
+				}
 				if (!this.computeReady(template, permutation)) return undefined;
 				const descriptor = this.pipelines.compute(template, permutation);
 				return this.buildCompute(descriptor, 'early');
@@ -1989,7 +1995,9 @@ export class WebGPUBackend {
 					this.adopt(this.computePipelines, id, early, op, words, a);
 					return;
 				}
-				const ahead = background ? undefined : this.takeAhead(op, words, a);
+				const ahead = background
+					? undefined
+					: (this.takeAhead(op, words, a) ?? this.takePreloaded(op, words, a)?.pipeline);
 				if (ahead) {
 					this.computePipelines[id] = ahead as GPUComputePipeline;
 					return;
@@ -2093,7 +2101,7 @@ export class WebGPUBackend {
 				this.pipelines.release(descriptor);
 				if (!joined) return this.refusedOnce({ id, template, permutation, descriptor }, error);
 				this.builds--;
-				this.joins.failed(template, error);
+				if (!this.queue.stopped) this.joins.failed(template, error);
 			},
 		);
 	}
@@ -2292,7 +2300,8 @@ export class WebGPUBackend {
 
 	/**
 	 * The name of a pipeline that did not build, and why, for the engine's error. The console gets the
-	 * browser's whole text, which the error shortens.
+	 * browser's whole text, which the error shortens, but nothing about the builds that end because
+	 * the backend stops.
 	 */
 	private explain(
 		error: unknown,
@@ -2300,7 +2309,8 @@ export class WebGPUBackend {
 		permutation: number,
 	): PipelineFailure & { name: string } {
 		const name = this.pipelines.describe(template, permutation);
-		console.warn(`null3D: the pipeline of ${name} did not build: ${messageOf(error)}`);
+		if (!this.queue.stopped)
+			console.warn(`null3D: the pipeline of ${name} did not build: ${messageOf(error)}`);
 		return { name, ...pipelineFailure(error, template) };
 	}
 
