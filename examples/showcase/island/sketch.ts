@@ -359,6 +359,13 @@ export const SUPPORTED = {
 
 /** How much of an hour is dawn: 1 at the mood's own hour, and 0 from an hour before and after it. */
 const dawnShare = (hours: number): number => Math.max(0, 1 - Math.abs(hours - HOURS.Dawn));
+/** How much of an hour is dusk: 1 at the mood's own hour, and 0 from an hour before and after it. */
+const duskShare = (hours: number): number => Math.max(0, 1 - Math.abs(hours - HOURS.Dusk));
+/**
+ * The share of the scene's even light that stays at dusk. The lens is wide open then, and the bright
+ * sky lights the town from its own side, which gives the crowns and the roofs their form.
+ */
+const AMBIENT_AT_DUSK = 0.25;
 /** The share of their light that the town's lamps keep at dawn, so the first of the day still finds them lit. */
 const LAMPS_AT_DAWN = 0.8;
 
@@ -627,7 +634,7 @@ export default defineSketch(
 			// The low sun keeps the walls warm, and a little less red in it leaves blue in the shade and on
 			// the sea.
 			sunTintAt: { Dawn: [0.72, 1, 1.85], Golden: [0.85, 1, 1.35], Night: [1.55, 1.35, 1] },
-			environmentAt: { Dawn: 1.5, Dusk: 2.2, Night: 1.8 },
+			environmentAt: { Dawn: 1.5, Dusk: 5.5, Night: 1.8 },
 			// A morning haze pales the hills with distance and leaves the near walls clear. It is gray at
 			// dusk, and would cover the last light over the sea.
 			// At noon it would gray the blue sky and the clouds that stand in it.
@@ -925,7 +932,9 @@ export default defineSketch(
 				const ambientNow = ambientAt(stage.lamps, dawn);
 				ambient.setColor(ambientNow.sky);
 				ambient.setGroundColor(ambientNow.ground);
-				ambient.setIntensity(ambientNow.intensity);
+				ambient.setIntensity(
+					ambientNow.intensity * (1 - (1 - AMBIENT_AT_DUSK) * duskShare(stage.hours)),
+				);
 				updateLens();
 				controls.update(t);
 				film.update(dt);
