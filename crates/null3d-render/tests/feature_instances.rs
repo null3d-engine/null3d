@@ -5,7 +5,7 @@
 
 mod common;
 
-use common::World;
+use common::{World, count};
 use null3d_core::scene::{Command, flags};
 use null3d_gpu::drawlist::{
     Op, buffer_usage as usage_flags, layout as bind_layout, resource_kind, template,
@@ -13,7 +13,7 @@ use null3d_gpu::drawlist::{
 use null3d_gpu::mock::MockBackend;
 use null3d_render::effects::{EFFECT_FLOATS, EffectMaps};
 use null3d_render::feature_instances::{INSTANCE_BYTES, INSTANCE_FLOATS};
-use null3d_render::frame::{FrameBuilder, RecordError};
+use null3d_render::frame::FrameBuilder;
 use null3d_render::gpu_driven::{
     RendererConfig, feature_buffer_ids, feature_relative_buffer, view_indirect_buffer,
 };
@@ -121,20 +121,64 @@ fn a_device_that_chose_the_direct_path_draws_a_feature_draw_indirectly() {
 }
 
 #[test]
-fn a_draw_made_after_the_first_frame_is_refused_on_the_direct_path() {
-    // The direct path fixes its choice on the first frame and keeps no indirect draw. A draw that
-    // the scene adds after that frame cannot draw its count, so the frame refuses it and names the
-    // fault instead of drawing nothing.
+fn a_draw_made_after_the_first_frame_draws_on_the_direct_path() {
+    // The first frame fixes the path. A later draw takes an indirect draw of its own in each view,
+    // which the frame resets before it copies the add-on's count into it, and every other bucket
+    // still draws with a count of the CPU's.
     let direct = RendererConfig {
         direct_draws: true,
         ..RendererConfig::default()
     };
     let mut world = World::with_config(direct);
-    world.record(true);
-    add_draw(&mut world, 16, 5);
-    assert_eq!(
-        world.try_record(true),
-        Err(RecordError::FeatureDrawAfterFirstFrame)
+    world.cast_sun_shadows(2);
+    let mirror = world.add_view([0.0, 2.0, 10.0]);
+    let mut mock = MockBackend::default();
+    world.step(&mut mock, true);
+    let counts = add_draw(&mut world, 16, 5);
+    let caster = Command::set_flags(world.objects[0], flags::CAST_SHADOWS, flags::CAST_SHADOWS);
+    world.scene.apply_commands(&[caster], world.frame).unwrap();
+    let arrived = world.step(&mut mock, true);
+    let later = world.step(&mut mock, false);
+    for view in [
+        ViewId::CAMERA,
+        ViewId::cascade(0),
+        ViewId::cascade(1),
+        mirror,
+    ] {
+        let indirect = view_indirect_buffer(view);
+        assert!(
+            arrived
+                .iter()
+                .any(|(op, o)| *op == Op::CreateBuffer && o[0] == indirect),
+            "{view:?} makes its indirect draws"
+        );
+        for commands in [&arrived, &later] {
+            let at = |wanted: &dyn Fn(Op, &[u32]) -> bool| {
+                commands.iter().position(|(op, o)| wanted(*op, o))
+            };
+            let reset = at(&|op, o| op == Op::WriteBuffer && o[0] == indirect).unwrap();
+            let entry = commands[reset].1[1];
+            // The GPU's count reaches the camera and the shadow views. Another camera view draws
+            // the page's count, which its reset holds.
+            let copy =
+                at(&|op, o| op == Op::CopyBufferToBuffer && o[0] == counts && o[2] == indirect);
+            if view == mirror {
+                assert_eq!(copy, None);
+            } else {
+                assert!(reset < copy.unwrap());
+                assert_eq!(commands[copy.unwrap()].1[3], entry + 4);
+            }
+            let drawn: Vec<_> = commands
+                .iter()
+                .filter(|(op, o)| *op == Op::DrawIndexedIndirect && o[0] == indirect)
+                .collect();
+            assert!(!drawn.is_empty(), "{view:?} draws what the GPU counted");
+            assert!(drawn.iter().all(|(_, o)| o[1] == entry));
+        }
+    }
+    assert!(
+        count(&later, Op::DrawIndexed) > 0,
+        "the rest draws directly"
     );
 }
 

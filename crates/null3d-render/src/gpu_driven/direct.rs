@@ -14,6 +14,9 @@
 //! The buffers are the culling path's: the view's compacted instance buffer is the one that the
 //! indirect path has the culling shader fill. Only its contents change, so the pipelines, the
 //! layouts, the bind groups and the mesh shaders are the same on both paths.
+//!
+//! A feature-instance draw's count is the GPU's alone, so its bucket keeps an indirect draw in
+//! each view, which the frame resets and copies the add-on's count into.
 
 use std::collections::TryReserveError;
 
@@ -31,6 +34,7 @@ use null3d_core::memory::{MemoryUse, vec_bytes};
 use null3d_core::scene::SceneStorage;
 use null3d_gpu::drawlist::{DrawList, Op, sizes};
 
+use super::cull::Culling;
 use super::layout::Layout;
 use crate::cells::{CellCulling, CellMask, MOVING};
 use crate::frame::{
@@ -273,7 +277,8 @@ impl Direct {
             cones,
         );
         self.bucket_copies = copies;
-        recorded
+        recorded?;
+        Culling::reset_feature_draws(list, arena, view, drawn)
     }
 
     /// The offsets from the camera of the view culled last to each cell in use.

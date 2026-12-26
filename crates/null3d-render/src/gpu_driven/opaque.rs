@@ -620,6 +620,9 @@ impl<'a> Draws<'a> {
             if !takes(bucket) || only.is_some_and(|only| !only.draws(b)) {
                 continue;
             }
+            // A feature-instance draw's count is the GPU's, so it takes its indirect draw on both
+            // paths.
+            let counts = counts.filter(|_| bucket.feature == 0);
             // A level that holds no copy draws nothing. A bundle leaves out the draws of a level
             // that the frame's counts have found idle, with its pieces' draws, and a direct pass
             // leaves out a level's bucket whose count is 0.
