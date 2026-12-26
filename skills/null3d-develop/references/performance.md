@@ -420,7 +420,7 @@ For "the app is slow to load" or "make it start faster on phones", measure first
 | The first frame's shader files wait behind model downloads | Large files started in the setup hold all six HTTP/1.1 connections. A lower fetch priority does not help | Start the files that the first view does not need when the sketch's `engine.firstFrame` resolves. Await them in the setup only when `engine.held` is true |
 | The loading screen waits for large models | The setup awaits files that the first view does not need | Build the first view, and add the models as they land after the first frame |
 | A long task in the sketch worker before the setup starts | Work at the sketch module's top level that outlasts the core's download, or that runs after it in hold mode | Keep its result in `assets.cache`, make it at build time, or move the loop to `runTask`. Top-level code must not call the engine (E1403) |
-| A long gap from the setup's end to the first frame on a phone | The first frame's pipelines: 1.8 to 5.4 s for 46 to 62 pipelines on a Galaxy S25, 10.9 s for 55 on a Galaxy Tab A9 Plus | Fewer distinct shading models, vertex formats and material features in the first view. A warm-up at the setup's end only moves this wait. One that starts early, before the setup paints and places, hid 0.5 s of it on a Pixel 9 and nothing on two iPhones (`guides/loading-screens#what-a-warm-up-does-for-a-first-visit`). A first view without point, spot or area lights skips the light clustering's 4 to 8 pipelines on WebGPU, and one at the whole render scale skips the upscale's pipeline: both build behind the first frame (`guides/start-time`, "Pipelines on phones"). A repeat visit builds them early from the engine's stored list, since Chrome on Android keeps only about 2 MB of a site's compiled pipelines. Safari reuses its compiled shaders. Name the kinds of lighting that the scene never uses in `createEngine`'s `leaveOut`: on WebGPU it cut this gap from 8.7 to 7.0 s on an iPhone 17 Pro Max, and from 2.1 to 1.5 s on a Pixel 9, on first visits (`guides/start-time#leave-out-lighting-that-the-scene-never-uses`) |
+| A long gap from the setup's end to the first frame on a phone | The first frame's pipelines: 1.8 to 5.4 s for 46 to 62 pipelines on a Galaxy S25, 10.9 s for 55 on a Galaxy Tab A9 Plus | Fewer different shader programs in the first view, with the same techniques (section 13, "Content that costs builds"). A warm-up at the setup's end only moves this wait. One that starts early, before the setup paints and places, hid 0.5 s of it on a Pixel 9 and nothing on two iPhones (`guides/loading-screens#what-a-warm-up-does-for-a-first-visit`). A first view without point, spot or area lights skips the light clustering's 4 to 8 pipelines on WebGPU, and one at the whole render scale skips the upscale's pipeline: both build behind the first frame (`guides/start-time`, "Pipelines on phones"). A repeat visit builds them early from the engine's stored list, since Chrome on Android keeps only about 2 MB of a site's compiled pipelines. Safari reuses its compiled shaders. Name the kinds of lighting that the scene never uses in `createEngine`'s `leaveOut`: on WebGPU it cut this gap from 8.7 to 7.0 s on an iPhone 17 Pro Max, and from 2.1 to 1.5 s on a Pixel 9, on first visits (`guides/start-time#leave-out-lighting-that-the-scene-never-uses`) |
 | The preset changes in front of the viewer after the loading screen left | The calibration of a first run, in a scene that names later work with `settleAfter`, behind a loading screen that left early | Keep the loading screen until `engine.settled`, or start the calibration yourself with `calibrateOnCall` and `quality.calibrate()` at a busy view; a background scene sets `calibrationScreen: false` and keeps its still picture until `engine.presetChecked` |
 | The offline cache slows the first visit, and each visit after until it is complete | The service worker downloads its list during the start | Register it after `engine.firstFrame`, and cache only what the game needs |
 
@@ -529,10 +529,30 @@ An optimization pass covers the load, the frames and the content. The content is
 
 ### Content that costs builds
 
+The count of different shader programs sets a phone's first wait, not the count of objects. In Safari's engine on a MacBook Pro, a new lit pixel stage took 0.4 to 0.5 s, and a pipeline that differed only in blending, depth or culling took 0 to 4 ms. Keep every technique, and make fewer variants of its materials. `guides/start-time#fewer-shader-programs-a-faster-start` has the whole table.
+
+| Makes a new program | Makes none |
+| --- | --- |
+| Each different WGSL text | Values and uniforms, set with `set` |
+| Standard materials with a map beside ones without any | Which maps, their pictures and their size |
+| Mask, hash, weighted blending, transmission, diffuse transmission, coat or sheen, bump, displacement, parallax | `'normal'`, `'additive'` and `'multiply'` blending, `doubleSided`, depth options |
+| Objects with `receiveShadows` beside ones without, in one material | More objects, instances or materials with the same features |
+| The first area light, for every standard lit surface | More point and spot lights |
+| Fading levels. On WebGL2 also skins, vertex colors and instance colors, which cost WebGPU only a vertex stage | |
+
+When you design a scene's materials:
+
+1. List the looks, then group them by WGSL and option set. Merge groups that differ only in numbers, colors or pictures.
+2. Write one WGSL for each family, such as rock or bark, with uniforms and a texture array for the variants.
+3. Give a standard material without maps a plain white `map` when its neighbors have maps.
+4. Give the solid objects of one material the same `receiveShadows`.
+5. Create the first view's materials, lights and effects in the setup, so the programs build behind the loading screen.
+6. Count: `(await engine.measure(1)).load.firstFramePipelines`, or `bunx @null3d/cli bench start`. The figure counts pipelines, so it is the upper limit of the programs.
+
 A phone compiles a custom shader once for each mix of material options, instance colors, vertex layout and pass. One plant shader needed 18 builds, and an iPhone 17 drew nothing for 8 seconds. The console warns from 12 (`guides/start-time#one-shader-many-builds`).
 
 ```ts
-// WRONG: two builds of one shader, for a tint that only one batch uses.
+// WRONG: two builds of one shader, for a tint that only one batch uses. WebGL2 links two programs.
 scene.createInstances(fern, 200, { material: plant, colors: true });
 scene.createInstances(shrub, 80, { material: plant });
 

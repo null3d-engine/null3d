@@ -105,7 +105,7 @@ For phones. Computers hide these faults.
 1. On a framework's site, start the engine from a script in the server's HTML. `useEffect` runs after hydration, seconds late. (`guides/existing-websites#start-before-hydration`)
 2. Put the build's `head` files in the page's head, and name the scene's features in `preload`. (`guides/existing-websites`, `guides/first-use-shaders`)
 3. Make first-view materials, with a mesh and placeholder maps, and start `scene.warmUp()` before painting textures. Android gains. (`guides/loading-screens#what-a-warm-up-does-for-a-first-visit`)
-4. Keep custom materials few, and heed the console's build warnings. Name unused lighting in `leaveOut`. (`guides/custom-shaders`, `guides/start-time#leave-out-lighting-that-the-scene-never-uses`)
+4. Keep shader programs few: share WGSL and options, vary values. (`guides/start-time#fewer-shader-programs-a-faster-start`) Name unused lighting in `leaveOut`.
 5. Keep a loading stage after the setup for the wait on pipelines, moved by `onProgress`. Hide the loader at `engine.firstFrame`. (`guides/loading-screens`)
 6. After deploying, check compression: `bunx @null3d/cli bench start --url <address>`. (`getting-started/hosting`)
 7. Time first and repeat visits on real iPhones and Android phones, or say you did not. (`guides/start-time#pipelines-on-phones`)

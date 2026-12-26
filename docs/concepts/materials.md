@@ -74,6 +74,8 @@ Texture maps are the exception: [`setMaps`](../api/materials.md#changing-the-map
 | `colorWrite: false` | The pipeline's color state, and the place in the opaque pass: its objects draw first, so their depth holds back the surfaces behind them |
 | `flatShading` | The material's row: every standard shader can light with face normals |
 
+Each new variant is one more shader to compile on a visitor's first visit, and the waits add up on a phone. A new state alone costs almost nothing in Safari. So share one set of options between materials that look alike ([Fewer shader programs, a faster start](../guides/start-time.md#fewer-shader-programs-a-faster-start)).
+
 To change one of these options, create one material for each combination in the setup, and give an object another one with `setMaterial`.
 
 ```ts

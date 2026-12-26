@@ -31,7 +31,7 @@ Run the pass on a development build first, because its console names faults that
 | The page starts the engine late | The time from navigation to `createEngine` | Start it from a script in the server's HTML, before the framework runs ([Start before hydration](existing-websites.md#start-before-hydration)) |
 | Files are large or arrive one after another | `bunx @null3d/cli bench start`, and the network panel | Compress every file, add the build's `head` files, and optimize models and textures ([A fast start](start-time.md), [The asset pipeline](assets-pipeline.md)) |
 | The first view waits for content that it does not show | The files that load before `engine.firstFrame` | Move far models and large maps to a later stage ([A later loading stage](loading-screens.md#a-later-loading-stage)) |
-| The first frame needs many pipelines | `load.firstFramePipelines`, and the console's warning for a long wait | Use fewer materials with their own WGSL in the first view ([Pipelines on phones](start-time.md#pipelines-on-phones)) |
+| The first frame needs many pipelines | `load.firstFramePipelines`, and the console's warning for a long wait | Use fewer materials with their own WGSL and fewer sets of options, with the same techniques ([Fewer shader programs](start-time.md#fewer-shader-programs-a-faster-start)) |
 | One shader is built many times | The console's warning, which counts the vertex layouts, features and passes | Give the meshes one set of attributes and the materials one set of options ([One shader, many builds](start-time.md#one-shader-many-builds)) |
 | Shaders hold lighting that the scene never uses | No point, spot or area lights, probes or screen-space reflections in the scene, which a development build lists once the scene settles when `leaveOut` is given, even empty | Name them in `leaveOut` ([Leave out lighting](start-time.md#leave-out-lighting-that-the-scene-never-uses)) |
 
@@ -360,7 +360,7 @@ The material's kind, standard, unlit or custom, and the [options that it fixes](
 
 The mesh's vertex format, and the pass's color format, depth format and sample count.
 
-Other material values never do: materials are rows in one shared table. So a thousand standard materials in different colors share one pipeline for each vertex format. Tone mapping and exposure are values the shaders read, so changing them builds nothing. Shadow passes and the depth prepass build depth-only pipelines of their own ([pipelines.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/pipelines.rs)).
+Other material values never do: materials are rows in one shared table. So a thousand standard materials in different colors share one pipeline for each vertex format. [Fewer shader programs, a faster start](start-time.md#fewer-shader-programs-a-faster-start) lists which options cost a shader, and which cost only a state. Tone mapping and exposure are values the shaders read, so changing them builds nothing. Shadow passes and the depth prepass build depth-only pipelines of their own ([pipelines.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/pipelines.rs)).
 
 ### When are pipelines built?
 

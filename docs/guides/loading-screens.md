@@ -535,7 +535,7 @@ The build came between 0.3.5 and the release after it. Each figure is the middle
 
 The Pixel 9's figures leave out one step that waited for the network. The order gained nothing on the iPhones, and cost nothing beyond the spread of the runs.
 
-To shorten the wait, give the phone fewer and simpler shaders: few custom materials in the first view, and [lighting that the scene never uses left out](start-time.md#leave-out-lighting-that-the-scene-never-uses).
+To shorten the wait, give the phone fewer and simpler shaders: [few different programs](start-time.md#fewer-shader-programs-a-faster-start) in the first view, and [lighting that the scene never uses left out](start-time.md#leave-out-lighting-that-the-scene-never-uses).
 
 ### Textures that the first view does not need
 
