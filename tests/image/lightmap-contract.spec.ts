@@ -7,8 +7,8 @@
 // darker, so the match is not of two frames that ignore the map. The page keeps no image reference,
 // because the map is made in code.
 //
-// The quad is smooth and has no highlight. A rough surface sends a lamp's light back unevenly, and a
-// light map does not know where the camera is, so the two differ there. The second test holds that
+// The quad is smooth and has no highlight. A rough surface sends a lamp's light back unevenly, and
+// this map does not store where the light came from, so the two differ there. The second test holds that
 // difference from three sides.
 import { expect, test } from '@playwright/test';
 import { pageResult } from '../lib/page-result.ts';
