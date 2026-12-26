@@ -87,7 +87,7 @@ The brisk orbit tells the same story. At High, the preset's 1.156 / 0.359 / 1.36
 
 ### The thin scene, WebGL2
 
-The path caps at Medium, so these rows cover both tiers:
+The run drew Medium on WebGL2, so these rows cover both tiers:
 
 | Preset | Slow orbit, preset | Slow orbit, resolve | Still camera, preset | Still camera, resolve |
 | --- | --- | --- | --- | --- |

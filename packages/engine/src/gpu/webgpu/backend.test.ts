@@ -5,6 +5,7 @@ import type { DeviceShaders, FirstUseShaders } from '../../generated/shaders';
 import { GpuLostError } from '../../render/loss';
 import { type CustomShader, ImageTable, SUN_JOIN_PRELOAD } from '../../shared/images';
 import { MemoryViews } from '../../shared/memory-views';
+import { buildsAtOnce } from '../build-queue';
 import type { DeviceShaderSet } from '../device-shaders';
 import { JOINED_SHADER } from '../effect-join';
 import { ReadSink } from '../readback';
@@ -17,7 +18,7 @@ import {
 } from '../variants';
 import { pipelineFailure, WebGPUBackend } from './backend';
 import { needsOwnArguments } from './indirect-arguments';
-import { STAGING_MAX_BYTES, UploadRoutes } from './upload-routes';
+import { STAGING_MAX_BYTES, STAGING_MIN_BYTES, UploadRoutes } from './upload-routes';
 
 const scope = globalThis as Record<string, unknown>;
 const GLOBALS = {
@@ -144,6 +145,8 @@ function fakeDevice() {
 				mapping: Promise.resolve(undefined),
 				destroy() {
 					buffer.destroyed = true;
+					// WebKit gives a destroyed buffer no size.
+					buffer.size = 0;
 					log.push(`destroy ${size}`);
 				},
 				mapAsync(_mode: number, offset: number, length: number) {
@@ -914,6 +917,107 @@ describe('WebGPUBackend', () => {
 		expect(log.filter((entry) => entry.startsWith('dispatch'))).toEqual(['dispatch 2 x 1 x 1']);
 	});
 
+	/** A fresh backend, and how many shader modules and compute pipelines it made since. */
+	async function counting() {
+		const { device, log } = fakeDevice();
+		let modules = 0;
+		device.createShaderModule = () => {
+			modules++;
+			return {} as GPUShaderModule;
+		};
+		const backend = new WebGPUBackend(device, undefined, 'rgba8unorm', SHADERS);
+		await settle();
+		log.length = 0;
+		modules = 0;
+		const made = () => ({
+			modules,
+			builds: log.filter((entry) => entry.endsWith('build compute')).length,
+		});
+		return { backend, made };
+	}
+
+	const OCCLUSION = [
+		G.TEMPLATE_OCCLUSION_EARLY,
+		G.TEMPLATE_OCCLUSION_LATE,
+		G.TEMPLATE_DEPTH_PYRAMID,
+	];
+	const occlusionCommands = drawList(
+		...OCCLUSION.map((template, k): [number, ...number[]] => [
+			G.OP_CREATE_COMPUTE_PIPELINE,
+			...[k + 1, template, 0],
+		]),
+	);
+
+	it('makes no shader module for a command that takes a build under way', async () => {
+		const { backend, made } = await counting();
+		backend.buildEarly(Uint32Array.of(G.OP_CREATE_COMPUTE_PIPELINE, G.TEMPLATE_SKIN, 0));
+		await settle();
+		expect(made()).toEqual({ modules: 1, builds: 1 });
+		const words = drawList([G.OP_CREATE_COMPUTE_PIPELINE, 1, G.TEMPLATE_SKIN, 0]);
+		backend.prepare(words, 0, words.length);
+		await settle();
+		expect(made()).toEqual({ modules: 1, builds: 1 });
+	});
+
+	it('gives the builds of a preloaded feature to the commands that ask for them', async () => {
+		const { backend, made } = await counting();
+		backend.precompile(['occlusion'], {});
+		await settle();
+		const first = made();
+		expect(first.builds).toBe(OCCLUSION.length);
+		backend.prepare(occlusionCommands, 0, occlusionCommands.length);
+		await settle();
+		expect(made()).toEqual(first);
+		expect(backend.building).toBe(false);
+		expect(backend.counts.pipelines).toBe(OCCLUSION.length);
+	});
+
+	it.each(['before', 'after'])(
+		'builds a preloaded feature once whose file comes %s the list of the last start',
+		async (when) => {
+			const { backend, made } = await counting();
+			const list = OCCLUSION.flatMap((template) => [G.OP_CREATE_COMPUTE_PIPELINE, template, 0]);
+			if (when === 'before') backend.precompile(['occlusion'], {});
+			backend.buildEarly(Uint32Array.from(list));
+			if (when === 'after') backend.precompile(['occlusion'], {});
+			backend.prepare(occlusionCommands, 0, occlusionCommands.length);
+			await settle();
+			expect(made().builds).toBe(OCCLUSION.length);
+		},
+	);
+
+	it('takes the built pipeline of a preloaded feature for a command during play', async () => {
+		const { backend, made } = await counting();
+		backend.precompile(['occlusion'], {});
+		await settle();
+		const first = made();
+		replay(backend, occlusionCommands);
+		expect(made()).toEqual(first);
+		expect(backend.counts.pipelines).toBe(OCCLUSION.length);
+	});
+
+	it('warns of no pipeline that a stop of the backend keeps from building', async () => {
+		const { device } = fakeDevice();
+		const backend = new WebGPUBackend(device, undefined, 'rgba8unorm', SHADERS);
+		await settle();
+		const rejects: ((error: Error) => void)[] = [];
+		device.createComputePipelineAsync = () =>
+			new Promise((_, reject) => {
+				rejects.push(reject);
+			});
+		const warn = spyOn(console, 'warn').mockImplementation(() => {});
+		try {
+			backend.prepare(occlusionCommands, 0, occlusionCommands.length);
+			expect(rejects.length).toBeGreaterThan(0);
+			backend.destroy();
+			for (const reject of rejects) reject(new Error('the device is gone'));
+			await settle();
+			expect(warn).not.toHaveBeenCalled();
+		} finally {
+			warn.mockRestore();
+		}
+	});
+
 	it('waits for a listed build that is still running when its command comes', async () => {
 		const { device, log } = fakeDevice();
 		let finish: (pipeline: unknown) => void = () => {};
@@ -1238,7 +1342,10 @@ describe('WebGPUBackend', () => {
 		expect(textures[scene]?.destroyed).toBe(false);
 	});
 
-	it('makes a bind group again when a texture it names is made again on the same id', () => {
+	it.each([
+		['made again on the same id', false],
+		['destroyed and made again on its id in a later list', true],
+	])('makes a bind group again when a texture it names is %s', (_how, destroyed) => {
 		const { device } = fakeDevice();
 		const backend = new WebGPUBackend(device, undefined, 'rgba8unorm', SHADERS);
 		const made: GPUBindGroupDescriptor[] = [];
@@ -1258,6 +1365,9 @@ describe('WebGPUBackend', () => {
 			),
 		);
 		expect(made).toHaveLength(1);
+		// A target that a plan leaves out goes, and a later plan makes it again on its id, while
+		// the group that names it stays.
+		if (destroyed) replay(backend, drawList([G.OP_DESTROY_TEXTURE, 1]));
 		// The scene grows: a data texture is made again on its id, as its rows grow.
 		replay(
 			backend,
@@ -1281,6 +1391,8 @@ describe('WebGPUBackend', () => {
 		// The group is made again from its words, with the texture's new view.
 		expect(made).toHaveLength(2);
 		expect(seen).toEqual([groups[1]]);
+		const [, bound] = made.map((descriptor) => [...descriptor.entries][0]?.resource);
+		expect((bound as { of?: { width: number } } | undefined)?.of?.width).toBe(16);
 	});
 
 	it('makes no layout with storage buffers in vertex shaders at the start, which compatibility mode refuses', () => {
@@ -1726,7 +1838,80 @@ describe('WebGPUBackend', () => {
 		expect(slots[5]).toBe(1);
 	});
 
-	it('joins the pieces of a write too long for the staging ring into one writeBuffer of that length', () => {
+	it('leaves the right bytes in a buffer whose writes of one frame take both routes', async () => {
+		const { device } = fakeDevice();
+		const piece = STAGING_MIN_BYTES;
+		// Buffers that hold their bytes. A copy reads its source when the submit runs it.
+		const held = new Map<unknown, Uint8Array>();
+		const create = device.createBuffer.bind(device);
+		device.createBuffer = (descriptor: GPUBufferDescriptor) => {
+			const bytes = new Uint8Array(descriptor.size);
+			const buffer = Object.assign(create(descriptor), { getMappedRange: () => bytes.buffer });
+			held.set(buffer, bytes);
+			return buffer;
+		};
+		const copies: (() => void)[] = [];
+		const encode = device.createCommandEncoder.bind(device);
+		device.createCommandEncoder = () =>
+			Object.assign(encode(), {
+				copyBufferToBuffer: (
+					...[from, at, to, offset, size]: [object, number, object, number, number]
+				) =>
+					copies.push(() =>
+						held.get(to)?.set(held.get(from)?.subarray(at, at + size) ?? [], offset),
+					),
+			});
+		device.queue.writeBuffer = ((
+			to: GPUBuffer,
+			offset: number,
+			from: ArrayBuffer,
+			at: number,
+			size: number,
+		) => held.get(to)?.set(new Uint8Array(from, at, size), offset)) as GPUQueue['writeBuffer'];
+		const submit = device.queue.submit.bind(device.queue);
+		device.queue.submit = (commands) => {
+			for (const copy of copies.splice(0)) copy();
+			submit(commands);
+		};
+		const routes = new UploadRoutes(true);
+		const backend = new WebGPUBackend(device, undefined, 'rgba8unorm', SHADERS, routes);
+		await settle();
+		const memory = Uint8Array.from({ length: 4 * piece }, (_, k) => 1 + Math.floor(k / piece));
+		const run = (...commands: [number, ...number[]][]) => {
+			const words = drawList(...commands);
+			backend.resetCounts();
+			backend.replay(words, new Float32Array(words.buffer), 0, words.length, memory.buffer);
+			return backend.counts.stagedBytes;
+		};
+		const write = (part: number, value: number): [number, ...number[]] => [
+			G.OP_WRITE_BUFFER,
+			...[1, part * piece, (value - 1) * piece, piece],
+		];
+		const pass: [number, ...number[]][] = [[G.OP_BEGIN_COMPUTE_PASS], [G.OP_END_COMPUTE_PASS]];
+		run([G.OP_CREATE_BUFFER, 1, 4 * piece, G.BUFFER_USAGE_COPY_DST]);
+		const target = [...held.values()].find((bytes) => bytes.length === 4 * piece);
+		const values = () =>
+			[0, 1, 2, 3].map((part) => [...new Set(target?.subarray(part * piece, (part + 1) * piece))]);
+		// Each write after a pass takes the ring's next buffer, and the ring has three, so the fourth
+		// write goes through the queue.
+		const frame = (...parts: [number, number][]) =>
+			run(...parts.flatMap(([part, value]) => [write(part, value), ...pass]));
+		expect(frame([0, 1], [1, 2], [2, 3], [3, 4])).toBe(3 * piece);
+		expect(values()).toEqual([[1], [2], [3], [4]]);
+		await settle();
+		// The next frame writes over every part, and the first one takes the other route.
+		expect(frame([3, 1], [2, 2], [1, 3], [0, 4])).toBe(3 * piece);
+		expect(values()).toEqual([[4], [3], [2], [1]]);
+		await settle();
+		// While a pipeline builds, every write goes through the queue.
+		device.createComputePipelineAsync = () => new Promise(() => {});
+		const list = drawList([G.OP_CREATE_COMPUTE_PIPELINE, 1, G.TEMPLATE_CULL, 0]);
+		backend.prepare(list, 0, list.length);
+		expect(frame([0, 1], [1, 2])).toBe(0);
+		expect(values()).toEqual([[1], [2], [2], [1]]);
+	});
+
+	it('joins the pieces of a write too long for the staging ring into one writeBuffer of that length', async () => {
 		const { device, log } = fakeDevice();
 		// The staging ring copies into the whole of each buffer's mapped range.
 		const create = device.createBuffer.bind(device);
@@ -1740,6 +1925,8 @@ describe('WebGPUBackend', () => {
 			SHADERS,
 			new UploadRoutes(true),
 		);
+		// The ring makes no buffer while the backend's own first pipelines build.
+		await settle();
 		const piece = 256 * 1024;
 		const writes = (count: number, first: number) =>
 			Array.from(
@@ -2050,6 +2237,103 @@ describe('WebGPUBackend, when the GPU driver refuses a pipeline', () => {
 					),
 				).toThrow();
 			}
+	});
+
+	it.each([
+		['draws with', (id: number): [number, ...number[]] => [G.OP_SET_PIPELINE, id]],
+		['creates again', (id: number) => create(id, G.TEMPLATE_INSTANCED_LIT)],
+	])(
+		'runs a limited number of builds, and lets the ones that a frame %s go first',
+		async (_, asks) => {
+			const { backend, builds, list } = await heldBuilds();
+			const atOnce = buildsAtOnce(navigator.hardwareConcurrency);
+			// Another preset's pipelines fill every place, and more of them wait.
+			const ahead = drawList(
+				...Array.from({ length: atOnce + 3 }, (_, k) => create(k + 1, G.TEMPLATE_INSTANCED_LIT)),
+			);
+			backend.prepare(ahead, 0, ahead.length, true, 1);
+			expect([builds.length, backend.building, backend.buildsCompiling]).toEqual([
+				atOnce,
+				true,
+				atOnce,
+			]);
+			// The scene comes to need the last of them, and one of its own.
+			const last = atOnce + 3;
+			const own = last + 1;
+			list(create(own, G.TEMPLATE_INSTANCED_LIT), asks(last));
+			const scene = drawList([G.OP_SET_PIPELINE, own], [G.OP_SET_PIPELINE, last]);
+			const waits = () => {
+				void backend.building;
+				return backend.waitsFor(scene, 0, scene.length);
+			};
+			expect(waits()).toBe(true);
+			// Two places come free, and the scene's two builds take them before the ones ahead.
+			for (const build of builds.slice(0, 2)) build.resolve(PIPELINE);
+			await settle();
+			expect(builds).toHaveLength(atOnce + 2);
+			for (const build of builds.slice(atOnce)) build.resolve(PIPELINE);
+			await settle();
+			expect([waits(), backend.building, builds.length]).toEqual([false, true, atOnce + 4]);
+			for (const build of builds) build.resolve(PIPELINE);
+			await settle();
+			expect([backend.building, backend.buildsCompiling]).toEqual([false, 0]);
+		},
+	);
+
+	/** Fills every place of the backend's queue with builds that another preset would draw with. */
+	function fillPlaces(backend: WebGPUBackend): number {
+		const atOnce = buildsAtOnce(navigator.hardwareConcurrency);
+		const ahead = drawList(
+			...Array.from({ length: atOnce }, (_, k) => create(k + 100, G.TEMPLATE_INSTANCED_LIT)),
+		);
+		backend.prepare(ahead, 0, ahead.length, true, 1);
+		return atOnce;
+	}
+
+	it("starts a waiting build of the last start's list first once the scene creates it", async () => {
+		const { backend, builds, list } = await heldBuilds();
+		const atOnce = fillPlaces(backend);
+		const render = create(1, G.TEMPLATE_INSTANCED_LIT);
+		const compute = [G.TEMPLATE_SKIN, 0];
+		backend.buildEarly(
+			Uint32Array.of(render[0], ...render.slice(2), G.OP_CREATE_COMPUTE_PIPELINE, ...compute),
+		);
+		const computes = spyOn(backend.device, 'createComputePipelineAsync');
+		expect(builds).toHaveLength(atOnce);
+		list([G.OP_CREATE_COMPUTE_PIPELINE, 2, ...compute]);
+		builds[0]?.resolve(PIPELINE);
+		await settle();
+		// The one free place goes to the second build of the list, which the scene asked for.
+		expect([builds.length, computes.mock.calls.length]).toEqual([atOnce + 1, 1]);
+	});
+
+	it("drops the waiting builds of the last start's list once the first frame has drawn", async () => {
+		const { backend, builds, reports } = await heldBuilds();
+		const atOnce = fillPlaces(backend);
+		const [op, , ...operands] = create(1, G.TEMPLATE_INSTANCED_LIT);
+		backend.buildEarly(Uint32Array.of(op, ...operands));
+		backend.takeListing();
+		for (const build of builds) build.resolve(PIPELINE);
+		await settle();
+		expect([builds.length, backend.building, reports]).toEqual([atOnce, false, []]);
+	});
+
+	it('tries a refused pipeline again while a build that never answers runs', async () => {
+		const { backend, builds, reports, list } = await heldBuilds();
+		const atOnce = fillPlaces(backend);
+		list(create(1, G.TEMPLATE_INSTANCED_LIT));
+		expect(builds).toHaveLength(atOnce);
+		// No build answers for so long that the oldest one gives its place away.
+		await new Promise((resolve) => setTimeout(resolve, STUCK_BUILD_MS + 100));
+		expect(builds).toHaveLength(atOnce + 1);
+		for (const build of builds.slice(1, atOnce)) build.resolve(PIPELINE);
+		builds[atOnce]?.reject(refusal('internal'));
+		await settle();
+		void backend.building;
+		expect(builds).toHaveLength(atOnce + 2);
+		builds[atOnce + 1]?.resolve(PIPELINE);
+		await settle();
+		expect([backend.buildsCompiling, reports]).toEqual([1, []]);
 	});
 
 	it('reports no refused shader of an object where the GPU was lost', async () => {

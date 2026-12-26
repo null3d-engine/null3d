@@ -6,7 +6,7 @@ import { engineOptionsOf, readChoice, readRunOptions } from './options';
 describe('readRunOptions', () => {
 	const read = (query: string) => readRunOptions(new URLSearchParams(query));
 
-	test('reads hold, demo, keep, the count, the warm-up and measured seconds, the soak, the shadow cascades, the far cascade interval, the governor, the anti-aliasing mode, the cloud step count and the pixel ratio', () => {
+	test('reads hold, demo, keep, the count, the warm-up and measured seconds, the soak, the shadow cascades, the far cascade interval, the governor, the anti-aliasing mode, the cloud step count, the parts left out and the pixel ratio', () => {
 		expect(read('')).toEqual({
 			hold: null,
 			demo: false,
@@ -23,6 +23,7 @@ describe('readRunOptions', () => {
 			shadowCascadeBlend: null,
 			antialias: null,
 			cloudSteps: null,
+			leaveOut: null,
 			maxPixelRatio: null,
 			governor: null,
 			renderScale: null,
@@ -43,6 +44,7 @@ describe('readRunOptions', () => {
 			shadowCascadeBlend: null,
 			antialias: null,
 			cloudSteps: null,
+			leaveOut: null,
 			maxPixelRatio: null,
 			governor: null,
 			renderScale: null,
@@ -60,6 +62,7 @@ describe('readRunOptions', () => {
 		});
 		expect(read('?cloudSteps=0').cloudSteps).toBe(0);
 		expect(read('?cloudSteps=64').cloudSteps).toBe(64);
+		expect(read('?leaveOut=screen_light,sound').leaveOut).toEqual(['screen_light', 'sound']);
 		expect(read('?seconds=8&measure=40')).toMatchObject({ warmupSeconds: 8, measureSeconds: 40 });
 		expect(read('?measure=40')).toMatchObject({
 			warmupSeconds: WARMUP_SECONDS,

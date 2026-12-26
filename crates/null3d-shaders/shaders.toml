@@ -288,6 +288,10 @@ shaders = ["decal", "decal_maps"]
 file = "unlit.wgsl"
 by_device = true
 pipelines.main = { vertex = "vs", fragment = "fs" }
+# The camera's depth prepass of a masked or fading pair draws with the mask entry of the build
+# that shades the pair, which drops the fragments that the shading drops and writes the surface
+# term.
+pipelines.mask = { vertex = "vs", fragment = "fs_mask" }
 variants.webgpu = { permutations = ["TONE_MAP", "VERTEX_COLOR", "ALPHA_MASK", "SKIN", "INSTANCE_INDEX", "ALPHA_COVERAGE", "SAMPLE_MASK", "ALPHA_HASH", "ROW_VALUES", "LOD_FADE", "WEIGHTED", "CARDS"], targets = ["wgsl"] }
 variants.webgl2 = { defs = ["WEBGL2"], permutations = ["DRAW_INDEX", "TONE_MAP", "VERTEX_COLOR", "ALPHA_MASK", "SKIN", "MORPH", "ALPHA_COVERAGE", "ALPHA_HASH", "ROW_VALUES", "LOD_FADE", "WEIGHTED", "CARDS"], targets = ["glsl"] }
 variants.moment_wgpu = { defs = ["MOMENT"], required = ["OUTLINE_VISIBLE"], permutations = ["TONE_MAP", "VERTEX_COLOR", "SKIN", "HALF", "OUTLINE_VISIBLE", "ROW_VALUES"], targets = ["wgsl"] }
@@ -306,6 +310,10 @@ variants.webgl2 = { defs = ["MOMENT_COLOUR", "WEBGL2"], permutations = ["DRAW_IN
 file = "unlit_map.wgsl"
 by_device = true
 pipelines.main = { vertex = "vs", fragment = "fs" }
+# The camera's depth prepass of a masked or fading pair draws with the mask entry of the build
+# that shades the pair, which drops the fragments that the shading drops and writes the surface
+# term.
+pipelines.mask = { vertex = "vs", fragment = "fs_mask" }
 variants.webgpu = { defs = ["JOINTS_AFTER_MAPS"], permutations = ["TONE_MAP", "VERTEX_COLOR", "ALPHA_MASK", "SKIN", "INSTANCE_INDEX", "ALPHA_COVERAGE", "SAMPLE_MASK", "ALPHA_HASH", "ROW_VALUES", "LOD_FADE", "WEIGHTED", "CARDS"], targets = ["wgsl"] }
 variants.webgl2 = { defs = ["WEBGL2"], permutations = ["DRAW_INDEX", "TONE_MAP", "VERTEX_COLOR", "ALPHA_MASK", "SKIN", "MORPH", "ALPHA_COVERAGE", "ALPHA_HASH", "ROW_VALUES", "LOD_FADE", "WEIGHTED", "CARDS"], targets = ["glsl"] }
 variants.moment_wgpu = { defs = ["JOINTS_AFTER_MAPS", "MOMENT"], required = ["OUTLINE_VISIBLE"], permutations = ["TONE_MAP", "VERTEX_COLOR", "SKIN", "HALF", "OUTLINE_VISIBLE", "ROW_VALUES"], targets = ["wgsl"] }
@@ -628,12 +636,17 @@ shaders = ["ao", "ao_ms", "ssr", "ssr_reduce", "bounce"]
 # each texel's rays through the depth copy and writes the light that the frame before showed at
 # their hits, and `denoise` blurs it over a disk of taps that keeps to each texel's surface. Both
 # read ambient occlusion's depth copy and the horizon step's normals, so the feature loads with
-# them. The WebGL2 variants count rows from the bottom.
+# them. `measure` counts the texels where the light can change the picture, for the choice between
+# MSAA and the bounce light on a device that keeps the 8-bit path for MSAA, and `estimate` takes the
+# trace's place there for the measure alone, bounding the light from the display's color. The WebGL2
+# variants count rows from the bottom.
 [shaders.bounce]
 file = "bounce.wgsl"
 by_device = true
 pipelines.trace = { vertex = "vs", fragment = "trace" }
 pipelines.denoise = { vertex = "vs", fragment = "denoise" }
+pipelines.measure = { vertex = "vs", fragment = "measure" }
+pipelines.estimate = { vertex = "vs", fragment = "estimate" }
 variants.webgpu = { targets = ["wgsl"] }
 variants.webgl2 = { defs = ["WEBGL2"], targets = ["glsl"] }
 
@@ -883,8 +896,8 @@ bits = ["COAT_SHEEN"]
 file = "weighted_layer.wgsl"
 by_device = true
 pipelines.main = { vertex = "vs", fragment = "composite" }
-variants.webgpu = { targets = ["wgsl"] }
-variants.webgl2 = { defs = ["WEBGL2"], targets = ["glsl"] }
+variants.webgpu = { permutations = ["TONE_MAP"], targets = ["wgsl"] }
+variants.webgl2 = { defs = ["WEBGL2"], permutations = ["TONE_MAP"], targets = ["glsl"] }
 [shaders.weighted_depth]
 file = "weighted_layer.wgsl"
 by_device = true
@@ -934,8 +947,8 @@ shaders = ["single_composite", "single_depth"]
 file = "moment_layer.wgsl"
 by_device = true
 pipelines.main = { vertex = "vs", fragment = "composite" }
-variants.webgpu = { targets = ["wgsl"] }
-variants.webgl2 = { defs = ["WEBGL2"], targets = ["glsl"] }
+variants.webgpu = { permutations = ["TONE_MAP"], targets = ["wgsl"] }
+variants.webgl2 = { defs = ["WEBGL2"], permutations = ["TONE_MAP"], targets = ["glsl"] }
 [shaders.moment_depth]
 file = "moment_layer.wgsl"
 by_device = true

@@ -70,6 +70,7 @@ The plugin takes WGSL as a full shader when its `@vertex` entry point takes an `
 - A mesh with [levels of detail](../concepts/lod.md#fading-between-levels) switches from one level to the next at once, and so does the edge of a draw distance. The fade between two levels needs code that a full shader lacks.
 - The options for faces and depth apply, such as `doubleSided` and `depthBias`.
 - The standard values, uniforms and textures do not reach a full shader. `vertexColors` and the `mask` alpha mode change nothing. The shader reads the colors and discards pixels itself. Gather every reason to drop a pixel in one variable and write one `discard`: with two tests, the engine's own line shader left black gaps in the surface behind it on a Pixel 7. The build stops at a texture that a full shader declares.
+- A full shader that uses `discard` or writes `@builtin(frag_depth)` stays out of the [depth prepass](../concepts/quality-presets.md#the-depth-prepass), whose depth would not match its pixels.
 
 | Location | Attribute | WGSL type |
 | --- | --- | --- |

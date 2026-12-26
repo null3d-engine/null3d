@@ -61,6 +61,8 @@ struct Uniforms {
     // object's turn and scales it with the card, so the picture's middle stands where the bake
     // centred it, on the middle of the object's bounds.
     offset: vec4f,
+    // xyz: the vector that tells a leaf from wood by its color, as `leafPart` reads it.
+    leafMask: vec4f,
 }
 
 /// The place of a direction in the tree's frame on the views' square, each coordinate from -1 to 1,
@@ -175,15 +177,22 @@ fn surfaceOf(read: Read) -> vec4f {
 /// The mean normal in the tree's frame that a read holds, from the codes of its three parts: across
 /// the picture, up it and toward the viewer, as `viewFrame` lays them. The atlas holds each part as a
 /// byte from 0 to 1, so it reads back into -1 to 1 first. A read that covers leaves of many
-/// directions gives a short vector.
-fn normalOf(read: Read, color: vec4f, stored: vec4f) -> vec3f {
+/// directions gives a short vector. `eye` is the direction toward the eye in the same frame, a few
+/// degrees off the picture's own. An eye that sees a leaf from behind sees its other side, so its
+/// normal turns about, as the engine's materials turn the back of a two-sided leaf. Its lit side would
+/// otherwise shine at the crown's rim against the sun. A solid surface shows no such side: its normal
+/// is mirrored to face the eye, so the light stays smooth up to the outline.
+fn normalOf(read: Read, color: vec4f, stored: vec4f, eye: vec3f) -> vec3f {
     let n = vec3f(stored.xy, color.a) * 2.0 - vec3f(1.0);
     let toward = read.direction;
     var right = vec3f(0.0, 0.0, 1.0);
     if (toward.y < 0.9999) {
         right = normalize(vec3f(toward.z, 0.0, -toward.x));
     }
-    return right * n.x + cross(toward, right) * n.y + toward * n.z;
+    let normal = right * n.x + cross(toward, right) * n.y + toward * n.z;
+    let away = min(dot(normal, eye), 0.0);
+    let leafBack = away < 0.0 && leafPart(color.rgb) > 0.5;
+    return select(normal - eye * (2.0 * away), -normal, leafBack);
 }
 
 /// The card's frame in the world: its right and up across the view. The right stays level and the
@@ -435,6 +444,21 @@ fn sunlitNormal(mean: vec3f, normal: vec3f) -> vec3f {
     return select(normal, normalize(turned), light > 0.0 && reach > 1e-4);
 }
 
+/// How much of a point is leaf, from 0 to 1, by its linear color. The bake fits the mask to the colors
+/// of the leaves and of the wood, over each color's shares, so a shaded leaf still counts as a leaf.
+fn leafPart(color: vec3f) -> f32 {
+    return saturate(dot(color, material.leafMask.xyz) / max(color.r + color.g + color.b, 1e-6));
+}
+
+/// How much of the sun reaches the leaves at a point that faces away from it. `ahead` is how far the
+/// point stands from the picture's middle toward the sun, as a share of the object's half depth. The
+/// crown's sunny side lets the light through whole, and its middle shades all that lies behind it.
+/// `mean` is the leaves' mean normal: leaves that face apart let less through together, as they take
+/// less on their front.
+fn sunThroughCrown(ahead: f32, mean: vec3f) -> f32 {
+    return saturate(ahead) * length(mean);
+}
+
 fn surface(input: SurfaceInput) -> Surface {
     var s = defaultSurface(input);
     let turn = object.values.x;
@@ -453,14 +477,17 @@ fn surface(input: SurfaceInput) -> Surface {
     s.alpha = select(distance, edge, material.picture.w > 0.5);
     let share = distances / max(distance, 1e-4);
     // The default surface holds the material's color, which is the cards' tint.
-    s.baseColor *= colors[0].rgb * share.x + colors[1].rgb * share.y + colors[2].rgb * share.z;
+    let color = colors[0].rgb * share.x + colors[1].rgb * share.y + colors[2].rgb * share.z;
+    s.baseColor *= color;
+    s.diffuseTransmission *= leafPart(color);
     // Each stored normal is decoded into the tree's own frame. The blend of the three is the mean
     // normal of the leaves that the point covers, and the tree's turn takes it to the world. The
     // card's quad faces the eye, but the normal does not: a light that stands still lights the same
     // side of a tree from every camera.
-    let normal = normalOf(reads[0], colors[0], stored[0]) * share.x
-        + normalOf(reads[1], colors[1], stored[1]) * share.y
-        + normalOf(reads[2], colors[2], stored[2]) * share.z;
+    let treeEye = directionOf(eye);
+    let normal = normalOf(reads[0], colors[0], stored[0], treeEye) * share.x
+        + normalOf(reads[1], colors[1], stored[1], treeEye) * share.y
+        + normalOf(reads[2], colors[2], stored[2], treeEye) * share.z;
     // A point that no view covers, or whose normals cancel, has no normal of its own and takes the
     // eye's direction. A card that blends draws such points, so the light there must stay finite.
     let squared = dot(normal, normal);
@@ -486,6 +513,11 @@ fn surface(input: SurfaceInput) -> Surface {
         let toPlane = dot(middle - place, facing) / max(dot(eye, facing), 0.1);
         let shown = place + eye * (toPlane + radius * (1.0 - 2.0 * depth));
         s.shadowOffset = shown - place + clearOfOwnCast(shown, radius);
+        // The sun meets a point that faces away from it only through the crown.
+        let toSun = -engine_frame.sun_direction.xyz;
+        if (dot(s.normal, toSun) < 0.0) {
+            s.sunlight = sunThroughCrown(dot(shown - middle, toSun) / radius, normal);
+        }
     }
     return s;
 }

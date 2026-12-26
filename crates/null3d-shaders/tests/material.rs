@@ -753,11 +753,11 @@ fn a_fading_cut_out_drops_its_fragments_with_one_command_on_webgpu() {
                     "{name} drops no fading level"
                 );
             }
-            // WebGL2 keeps a command for each test. Its mask program writes only the surface term
-            // and cuts no shape.
+            // WebGL2's shading keeps a command for each test. Its mask program, which draws the
+            // depth prepass, cuts the same shape with one command.
             for (pipeline, program) in variant.glsl.iter().flatten() {
                 webgl2 += 1;
-                let expected = if pipeline == "mask" { 0 } else { 2 };
+                let expected = if pipeline == "mask" { 1 } else { 2 };
                 let drops = program.fragment.source.matches("discard;").count();
                 assert_eq!(drops, expected, "{name} {pipeline}");
             }
@@ -991,6 +991,32 @@ fn inputs_that_cost_something_build_only_into_materials_that_read_them() {
         let wgsl = variant.wgsl.as_ref().map_or("", |w| &*w.source);
         assert!(!wgsl.contains("object_ranges") && !wgsl.contains("world_x"));
     }
+}
+
+#[test]
+fn a_material_says_whether_its_fragment_stage_shapes_its_depth() {
+    let shapes = |source: &str| {
+        let built = compile_with(source, None, &[0]).expect("the material builds");
+        built.shapes_depth
+    };
+    let surface = |body: &str| {
+        format!(
+            "fn surface(input: SurfaceInput) -> Surface {{\n    {body}\n    return defaultSurface(input);\n}}\n"
+        )
+    };
+    assert!(!shapes(&surface("// A comment may name discard.")));
+    assert!(shapes(&surface("if input.uv.x < 0.5 { discard; }")));
+    // An alpha that a mask tests is the engine's own test, in builds of its own.
+    assert!(!shapes(
+        "fn surface(input: SurfaceInput) -> Surface {\n    var s = defaultSurface(input);\n    s.alpha = input.uv.x;\n    return s;\n}\n"
+    ));
+    let full = |output: &str, value: &str| {
+        format!(
+            "#import null3d::mesh::{{InstanceIn, clip_position, find_instance}}\n@vertex\nfn vs(@location(0) position: vec3f, i: InstanceIn) -> @builtin(position) vec4f {{\n    return clip_position(find_instance(i), position);\n}}\nstruct Out {{\n    @location(0) color: vec4f,\n    {output}\n}}\n@fragment\nfn fs() -> Out {{\n    return Out(vec4f(1.0){value});\n}}\n"
+        )
+    };
+    assert!(!shapes(&full("", "")));
+    assert!(shapes(&full("@builtin(frag_depth) depth: f32,", ", 0.5")));
 }
 
 #[test]

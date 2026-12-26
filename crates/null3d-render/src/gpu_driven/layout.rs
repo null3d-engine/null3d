@@ -43,10 +43,9 @@ use crate::frame::{
     floats_as_bytes, grown_size, joined_rows, words_as_bytes, write_lent,
 };
 use crate::levels::{
-    BucketKey, KeyLinks, drop_lost_fades, expand_level_keys, is_fade_key, key_level, level_key,
-    links_of, measured_fade_pipelines,
+    BucketKey, KeyLinks, bucket_place, drop_lost_fades, expand_level_keys, is_fade_key, key_level,
+    level_key, links_of, measured_fade_pipelines, sort_by_bucket,
 };
-use crate::materials::feature;
 use crate::meshes::MeshStorage;
 use crate::motion::ChangedRanges;
 use crate::object_ranges::ObjectRanges;
@@ -63,6 +62,11 @@ use crate::tone_mask::tone_key;
 pub(super) const BUCKET_WORDS: u32 = sizes::BUCKET_WORDS;
 /// Bytes of one bucket record.
 const BUCKET_BYTES: u32 = BUCKET_WORDS * 4;
+/// The copies that one workgroup of the order pass puts in order in place, and the sources that
+/// one block of a large bucket's table stands for, as the culling shader's `ORDER_TILE` holds.
+pub(super) const ORDER_TILE: u32 = 256;
+/// Words of one block of a large bucket's table: its count of copies, then a word per source.
+const ORDER_BLOCK_WORDS: u32 = ORDER_TILE + 1;
 /// Bytes of one world matrix: three rows of four floats.
 const MATRIX_BYTES: u32 = (MATRIX_FLOATS * 4) as u32;
 /// The index entries that fit in the bytes of one copied instance.
@@ -506,6 +510,14 @@ fn cull_entry(entry: u32) -> u32 {
     }
 }
 
+/// Widens bucket `bucket`'s range of sources in `ranges` to take the sources from `first` to before
+/// `end`, or leaves them all for a bucket past the list, such as one that hides.
+fn widen(ranges: &mut [[u32; 2]], bucket: u32, first: u32, end: u32) {
+    if let Some(range) = ranges.get_mut(bucket as usize) {
+        *range = [range[0].min(first), range[1].max(end)];
+    }
+}
+
 /// Writes the CPU culling's copy of the bucket of every source in `rows` from their entries.
 fn sync_cull(cull_buckets: &mut [u32], entries: &[u32], rows: Range<u32>) {
     let range = rows.start as usize..rows.end as usize;
@@ -685,6 +697,24 @@ pub(super) struct Layout {
     /// view's compacted instance buffer holds after the copies.
     pub(super) copied: u32,
     pub(super) indexed: u32,
+    /// The first source and the source past the last of the sources whose home is each bucket,
+    /// by bucket, or an empty range for none.
+    home_ranges: Vec<[u32; 2]>,
+    /// The buckets whose slice may hold more copies than one workgroup orders in place, which a
+    /// view that orders its copies places through a table of sources (see [`Layout::place_tables`]).
+    pub(super) large: Vec<u32>,
+    /// The start of a view's list of large buckets, which goes up with the view's other values in
+    /// each frame while the layout has large buckets: the count of buckets and of large ones, a
+    /// word for each bucket, its place in the list plus one or 0, then for each large bucket the
+    /// bucket, the source that its table's first entry stands for, its blocks, and where its table
+    /// starts in words from the list's start.
+    pub(super) order_list: Vec<u32>,
+    /// Words of a view's list of large buckets and their tables, in the view's indirect draws.
+    pub(super) order_words: u32,
+    /// The range of sources that the layout may place in each bucket, and a level set's buckets,
+    /// which `place_tables` keeps between calls so that it allocates nothing once warm.
+    order_ranges: Vec<[u32; 2]>,
+    order_set: Vec<u32>,
     /// Every bucket's draws, bucket by bucket; a draw's place is its indirect draw's.
     pub(super) draws: Vec<Draw>,
     /// The buckets in the order that a pass draws them: each bucket's pieces in its place, and the
@@ -1554,16 +1584,13 @@ impl Layout {
                 any_key(slot)
             }
         };
-        // A custom material whose WGSL names its mask has a build of its shader that returns the
-        // surface's alpha, which the camera's depth prepass draws its depth with. A shadow catcher
-        // shades without that test, so it stays out.
-        let cuts_mask = |material: u32| {
-            if material == NO_MATERIAL {
-                return false;
-            }
-            let features = settings.materials().features(material - 1);
-            features & (feature::CASTER_COVERAGE | feature::SHADOW_CATCHER)
-                == feature::CASTER_COVERAGE
+        // A pair that drops fragments draws its depth in the prepass: a masked or fading pair of
+        // one of the engine's own mesh templates, or a custom material whose WGSL names its mask,
+        // whose prepass build returns the surface's alpha.
+        let cuts_in_prepass = |pipeline: DrawKey, material: u32| {
+            pipeline.cuts_in_prepass(
+                material != NO_MATERIAL && settings.materials().names_its_mask(material - 1),
+            )
         };
         // Instance batches cast and receive shadows as their shadow bits say, and take no
         // outlines. Sprites sized in pixels of the screen have no bounds in the world, so culling
@@ -1623,9 +1650,8 @@ impl Layout {
                         .scene_trees
                         .iter()
                         .any(|tree| tree.object == slot as u32);
-                    let single = key_counts
-                        .binary_search_by_key(&key, |&(key, _)| key)
-                        .is_ok_and(|at| key_counts[at].1 == 1);
+                    let single =
+                        bucket_place(key_counts, &key).is_ok_and(|at| key_counts[at].1 == 1);
                     let lines = key.0.state & state_flags::LINE_LIST != 0;
                     let by_index = self.index_instances && key.0.reads_index();
                     if scene_tree && single && !lines && !by_index {
@@ -1633,9 +1659,7 @@ impl Layout {
                     }
                     continue;
                 }
-                let single = key_counts
-                    .binary_search_by_key(&key, |&(key, _)| key)
-                    .is_ok_and(|at| key_counts[at].1 == 1);
+                let single = bucket_place(key_counts, &key).is_ok_and(|at| key_counts[at].1 == 1);
                 let Some(tree) = patches.of(key.3).filter(|_| single) else {
                     continue;
                 };
@@ -1664,7 +1688,7 @@ impl Layout {
                 (tree_patches, tree_indices) = (more_patches, more_indices);
                 treed_keys.push((key, slot as u32));
             }
-            treed_keys.sort_unstable_by_key(|&(key, _)| key);
+            sort_by_bucket(&mut treed_keys);
             treed_keys.dedup_by_key(|pair| pair.0);
             let generation = settings.patches().generation();
             let keys_hash = treed_keys_of(&treed_keys);
@@ -1676,8 +1700,7 @@ impl Layout {
             self.treed_keys_hash = keys_hash;
         }
         let tree_object = |key: &BucketKey| {
-            treed_keys
-                .binary_search_by_key(key, |&(key, _)| key)
+            bucket_place(&treed_keys, key)
                 .ok()
                 .map(|at| treed_keys[at].1)
         };
@@ -1749,7 +1772,7 @@ impl Layout {
         let measured_fades = measured_fade(builds);
         // The keys whose sources draw in a distance band, which need a fade bucket beside each of
         // their levels only while the quality settings fade those bands.
-        let mut ranged_keys: Vec<BucketKey> = Vec::new();
+        let mut ranged_keys: Vec<(BucketKey, u32)> = Vec::new();
         if fades || next.is_some_and(bands_fade) {
             for slot in 0..scene_rows as usize {
                 let [start, end] = scene
@@ -1757,18 +1780,18 @@ impl Layout {
                     .get(slot * 2..slot * 2 + 2)
                     .map_or([0.0, f32::INFINITY], |range| [range[0], range[1]]);
                 if start > 0.0 || end.is_finite() {
-                    ranged_keys.extend(scene_key(slot));
+                    ranged_keys.extend(scene_key(slot).map(|key| (key, 0)));
                 }
             }
             for (_, batch) in batches.iter() {
                 if !batch_ranges(batches, batch).is_none() {
-                    ranged_keys.extend(batch_key(batch));
+                    ranged_keys.extend(batch_key(batch).map(|key| (key, 0)));
                 }
             }
-            ranged_keys.sort_unstable();
-            ranged_keys.dedup();
+            sort_by_bucket(&mut ranged_keys);
+            ranged_keys.dedup_by_key(|entry| entry.0);
         }
-        let ranged = |key: &BucketKey| ranged_keys.binary_search(key).is_ok();
+        let ranged = |key: &BucketKey| bucket_place(&ranged_keys, key).is_ok();
         let next_keys = next.map(|next| (next, key_counts.clone()));
         let whole = |material| settings.materials().draws_whole_shader(material);
         expand_level_keys(
@@ -1809,8 +1832,11 @@ impl Layout {
                 // The camera's passes never draw a surface that only casts shadows.
                 Drawn::Scene if settings.only_casts(material) => (0, 0),
                 Drawn::Scene => {
-                    let masked = pipeline.mask_prepass_fits() && cuts_mask(material);
-                    pipelines.opaque_with(pipeline, targets, prepass, masked)
+                    let masked = cuts_in_prepass(pipeline, material);
+                    // The masked build runs the material's own surface function, so it also drops
+                    // the pixels that the function discards.
+                    let follows = masked || !settings.materials().shapes_depth(material);
+                    pipelines.opaque_with(pipeline, targets, prepass.if_on(follows), masked)
                 }
                 Drawn::Motion | Drawn::Subsurface | Drawn::Tone => {
                     (pipelines.id(pipeline.in_pass(targets)), 0)
@@ -2075,7 +2101,8 @@ impl Layout {
                 }
                 _ => (0, false),
             };
-            let (occluder, occluder_own) = if self.occluder_pass && !unseen {
+            let hides = !unseen && !settings.materials().shapes_depth(material);
+            let (occluder, occluder_own) = if self.occluder_pass && hides {
                 pipelines.occluder(pipeline, targets)
             } else {
                 (0, false)
@@ -2097,10 +2124,9 @@ impl Layout {
                 }
                 Drawn::Motion => (pipelines.id(pipeline.in_pass(targets)), 0, false),
                 Drawn::Scene => {
-                    let own = pipeline.places_own_vertices();
-                    let masked = pipeline.mask_prepass_fits() && cuts_mask(material);
-                    let (pipeline, prepass) =
-                        pipelines.opaque_with(pipeline, targets, prepass, masked);
+                    let own =
+                        pipeline.places_own_vertices() || pipeline.builtin_cutout_prepass_fits();
+                    let (pipeline, prepass) = pipelines_of(pipelines, pipeline, material);
                     (pipeline, prepass, own)
                 }
                 Drawn::Subsurface | Drawn::Tone => {
@@ -2259,6 +2285,11 @@ impl Layout {
         }
         self.scene_layers_default = scene.common_layers().is_some();
         self.batch_rows.clear();
+        self.home_ranges.clear();
+        self.home_ranges.resize(self.buckets.len(), [u32::MAX, 0]);
+        for (s, &home) in self.home_buckets.iter().enumerate() {
+            widen(&mut self.home_ranges, home, s as u32, s as u32 + 1);
+        }
         for (id, batch) in batches.iter() {
             let bucket = bucket_of(batch_key(batch));
             let (active, layers) = (batch.frame_active_count(parity), batch.layers());
@@ -2274,6 +2305,13 @@ impl Layout {
             if rows_occlude && !batch.not_occluder() {
                 self.occluders += 1;
             }
+            let first = entries.written().len() as u32;
+            widen(
+                &mut self.home_ranges,
+                bucket,
+                first,
+                first + batch.capacity(),
+            );
             for row in 0..batch.capacity() {
                 entries.push(row_entry(bucket, batch, row, active, rows_occlude));
             }
@@ -2419,6 +2457,7 @@ impl Layout {
                 bucket.capacity,
             ]);
         }
+        self.place_tables();
         self.records_dirty = Some(0..self.buckets.len() as u32);
         self.built = true;
         Ok(())
@@ -2535,6 +2574,11 @@ impl Layout {
             }
             out(mesh, u64::from(waiting(parent)) * whole, drawn);
         }
+    }
+
+    /// The buckets of the feature-instance draws, whose counts the GPU writes.
+    pub(super) fn feature_buckets(&self) -> impl Iterator<Item = &Bucket> {
+        self.buckets.iter().filter(|bucket| bucket.feature != 0)
     }
 
     /// Sets each feature-instance draw's count in the template that a frame's reset uploads, for
@@ -2682,6 +2726,81 @@ impl Layout {
     }
 
     /// Marks the records of buckets `range` to upload again this frame.
+    /// Gives each large bucket a table of sources in a view's list of large buckets, and writes
+    /// the list (see `order_list`). A bucket is large when its slice may hold more copies than one
+    /// workgroup of the order pass puts in order in place. Its table holds a word for each source
+    /// that the layout may place in it: those whose home is a bucket of its level set, or of the
+    /// set whose pieces it draws.
+    #[optimize(size)]
+    pub(super) fn place_tables(&mut self) {
+        let count = self.buckets.len();
+        let mut ranges = std::mem::take(&mut self.order_ranges);
+        let mut set = std::mem::take(&mut self.order_set);
+        ranges.clear();
+        ranges.resize(count, [u32::MAX, 0]);
+        for home in 0..count {
+            let [first, end] = self.home_ranges.get(home).copied().unwrap_or([u32::MAX, 0]);
+            if first >= end {
+                continue;
+            }
+            set.clear();
+            if self.level_links.len() == count {
+                self.set_buckets(home as u32, &mut set);
+            } else {
+                set.push(home as u32);
+            }
+            for k in 0..set.len() {
+                if let Some((piece, pieces)) = self.buckets[set[k] as usize].pieces {
+                    set.extend(piece..piece + pieces);
+                }
+            }
+            for &b in &set {
+                widen(&mut ranges, b, first, end);
+            }
+        }
+        let large = |b: usize| {
+            let [first, end] = ranges[b];
+            let bucket = &self.buckets[b];
+            (bucket.capacity > ORDER_TILE && bucket.pieces.is_none() && first < end)
+                .then(|| (first, (end - first).div_ceil(ORDER_TILE)))
+        };
+        self.large.clear();
+        self.large
+            .extend((0..count).filter(|&b| large(b).is_some()).map(|b| b as u32));
+        self.order_list.clear();
+        self.order_words = 0;
+        if !self.large.is_empty() {
+            self.order_list
+                .extend([count as u32, self.large.len() as u32]);
+            self.order_list.resize(2 + count, 0);
+            for (place, &b) in self.large.iter().enumerate() {
+                self.order_list[2 + b as usize] = place as u32 + 1;
+            }
+            let mut at = (self.order_list.len() + 4 * self.large.len()) as u32;
+            for k in 0..self.large.len() {
+                let b = self.large[k];
+                let (first, blocks) = large(b as usize).unwrap_or_default();
+                self.order_list.extend([b, first, blocks, at]);
+                at += blocks * ORDER_BLOCK_WORDS;
+            }
+            self.order_words = at;
+        }
+        self.order_ranges = ranges;
+        self.order_set = set;
+    }
+
+    /// The most blocks of any large bucket's table, which the order pass's dispatch spans.
+    pub(super) fn large_blocks(&self) -> u32 {
+        let entries = 2 + self.buckets.len();
+        let list = self.order_list.get(entries..).unwrap_or(&[]);
+        list.as_chunks::<4>()
+            .0
+            .iter()
+            .map(|entry| entry[2])
+            .max()
+            .unwrap_or(0)
+    }
+
     pub(super) fn mark_records(&mut self, range: Range<u32>) {
         self.records_dirty = Some(match self.records_dirty.take() {
             Some(dirty) => dirty.start.min(range.start)..dirty.end.max(range.end),
@@ -3060,6 +3179,71 @@ mod tests {
     use crate::geometry::box_geometry;
     use crate::gpu_driven::{RendererConfig, scene_settings};
     use crate::materials::Shading;
+
+    /// The layout's tile, which decides the buckets that take a table, is the one that the culling
+    /// shader's order pass sorts in place and its tables' blocks hold.
+    #[test]
+    fn the_order_tile_is_the_culling_shaders() {
+        let source = include_str!("../../../null3d-shaders/wgsl/cull.wgsl");
+        let tile = source
+            .lines()
+            .find_map(|line| line.strip_prefix("const ORDER_TILE: u32 = "))
+            .and_then(|value| value.strip_suffix("u;"))
+            .and_then(|value| value.parse::<u32>().ok());
+        assert_eq!(tile, Some(ORDER_TILE));
+    }
+
+    /// A bucket whose slice may hold more copies than one workgroup orders gets a table of the
+    /// sources that the layout may place in it: its own sources, and for a coarser level, those of
+    /// its level set's base. A small bucket, a bucket that draws pieces in its place and a large
+    /// bucket that no source calls home take none.
+    #[test]
+    fn a_large_bucket_takes_a_table_of_the_sources_that_may_land_in_it() {
+        let bucket = |capacity: u32| Bucket {
+            capacity,
+            ..Bucket::default()
+        };
+        let mut layout = Layout {
+            buckets: vec![
+                bucket(10),
+                bucket(3000),
+                Bucket {
+                    pieces: Some((0, 1)),
+                    ..bucket(2000)
+                },
+                bucket(1500),
+                bucket(1200),
+                bucket(4000),
+            ],
+            ..Layout::default()
+        };
+        layout.level_links = vec![LevelLink::NONE; 6];
+        // The fourth bucket's level set has a coarser level in the fifth.
+        layout.level_links[3].next = 4;
+        let none = [u32::MAX, 0];
+        layout.home_ranges = vec![[0, 10], [5, 3005], [3005, 5005], [6000, 7500], none, none];
+        layout.place_tables();
+        assert_eq!(layout.large, [1, 3, 4]);
+        let mut list = vec![6, 3, 0, 1, 0, 2, 3, 0];
+        let first_table = list.len() as u32 + 3 * 4;
+        let blocks = |sources: u32| sources.div_ceil(ORDER_TILE);
+        list.extend([1, 5, blocks(3000), first_table]);
+        let second = first_table + blocks(3000) * ORDER_BLOCK_WORDS;
+        list.extend([3, 6000, blocks(1500), second]);
+        let third = second + blocks(1500) * ORDER_BLOCK_WORDS;
+        list.extend([4, 6000, blocks(1500), third]);
+        assert_eq!(layout.order_list, list);
+        assert_eq!(layout.order_words, third + blocks(1500) * ORDER_BLOCK_WORDS);
+        assert_eq!(layout.large_blocks(), blocks(3000));
+
+        // With every slice small again, the layout keeps no list.
+        for bucket in &mut layout.buckets {
+            bucket.capacity = ORDER_TILE;
+        }
+        layout.place_tables();
+        assert!(layout.large.is_empty() && layout.order_list.is_empty());
+        assert_eq!(layout.order_words, 0);
+    }
 
     /// A matrix write reads the rows where they lie, one piece after the other.
     #[test]
@@ -3720,6 +3904,7 @@ mod tests {
     /// to it, so they stop drawing where it takes over, and the levels after it still draw.
     #[test]
     fn a_level_that_only_casts_shadows_keeps_its_place_in_the_set() {
+        use crate::materials::feature;
         use null3d_core::levels::{AT_ONCE, Switch};
         /// The place of the switch word in a bucket's record.
         const SWITCH_WORD: usize = 14;

@@ -5,11 +5,17 @@
 // `createImpostors`.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { LEAF_LIGHT } from '../../../examples/showcase/island/leaf-light';
 import { decodeImage } from '../../../packages/cli/src/assets/images.js';
 import { encodeSmallPng } from '../../../packages/cli/src/png.js';
 import { CARD_PIXELS, planCards } from '../../../packages/engine/levels/cards.js';
 import { IMPOSTOR_FILE_VERSION } from '../../../packages/impostors/src/atlas-file';
-import { bakeImpostorAtlas, type ImpostorBakeMap } from '../../../packages/impostors/src/bake';
+import {
+	bakeImpostorAtlas,
+	type ImpostorBakeMap,
+	type ImpostorBakePart,
+	type ImpostorLeafLight,
+} from '../../../packages/impostors/src/bake';
 import { type OctahedralAtlas, octahedralAtlas } from '../../../packages/impostors/src/octahedral';
 
 /** The views that a plant's atlas holds unless it needs more: a five by five grid, 16 of them level. */
@@ -34,10 +40,12 @@ export const SAMPLES = 4;
 /**
  * How a plant's card takes the light. `occlusion` is the strength of the crown's own shading that the
  * bake adds to the colour, from 0 to 1: it darkens each texel by the share of the sky above it that
- * the crown blocks.
+ * the crown blocks. `sunlit` is the share of their light that the leaves keep in the shade that they
+ * throw on each other from the sun, which the shade of the sky does not hold. The default is 1.
  */
 export interface CardLight {
 	readonly occlusion: number;
+	readonly sunlit?: number;
 }
 
 /** The light of a plant that sets none of its own. */
@@ -49,10 +57,12 @@ export const CARD_LIGHT: CardLight = { occlusion: 0.7 };
  * sky: a scene with less light from its sky needs values of its own.
  */
 export const CARD_LIGHTS: Readonly<Record<string, CardLight>> = {
-	olive: { occlusion: 0.6 },
-	'stone-pine': { occlusion: 0.25 },
-	cypress: { occlusion: 0.2 },
-	'holm-oak': { occlusion: 1 },
+	// The leaves of loose crowns, the olive's and the oleander's, shade each other from the sun.
+	olive: { occlusion: 0.85, sunlit: 0.7 },
+	'stone-pine': { occlusion: 1 },
+	cypress: { occlusion: 1 },
+	'holm-oak': { occlusion: 0.8 },
+	oleander: { occlusion: 0.85, sunlit: 0.8 },
 };
 /**
  * How far each occlusion ray reaches, as a share of the object's radius. The crown's own leaves lie
@@ -440,6 +450,31 @@ export interface BakedCard {
 	readonly textureBytes: number;
 }
 
+/**
+ * The look of a plant's leaves for their part: the light that they let through, as the plant's mesh
+ * draws with it, and `sunlit`, the share that they keep of that light and of their own color.
+ */
+function leafLook(
+	kind: string,
+	sunlit: number,
+): Pick<ImpostorBakePart, 'tint' | 'diffuseTransmission' | 'diffuseTransmissionColor'> {
+	const light = Object.entries(LEAF_LIGHT).find(([name]) => name === kind)?.[1];
+	return {
+		tint: [sunlit, sunlit, sunlit],
+		...(light && {
+			diffuseTransmission: light.share * sunlit,
+			diffuseTransmissionColor: light.color,
+		}),
+	};
+}
+
+/**
+ * The smallest level of its leaf map that a plant's card bakes from, for a plant whose leaves are too
+ * narrow for the level that the hand-over distance gives. The small levels average such leaves away
+ * and keep the broad flowers beside them, so the card would lose its green.
+ */
+const SMALLEST_LEAF_MAP: Readonly<Record<string, number>> = { oleander: 4 };
+
 /** Where a model's cards' sizes and rooms are written, for the scene to stand its cards with. */
 export const cardsName = (model: string): string => `${model}-cards.json`;
 
@@ -518,6 +553,7 @@ export async function bakeCards(rawGlb: string, out: string, model: string): Pro
 				depth: number;
 				offset: [number, number, number];
 				roughness: number;
+				leafLight?: ImpostorLeafLight;
 			}
 		>;
 	} = { version: IMPOSTOR_FILE_VERSION, species: {} };
@@ -533,8 +569,12 @@ export async function bakeCards(rawGlb: string, out: string, model: string): Pro
 		// over to the card. The plan is the engine's own, over the same positions.
 		const plan = planCards(leaves.positions, Uint32Array.from(leaves.indices));
 		const keep = plan ? keepShare(plan, distance) : 1;
-		const leafMip = mapMip(leaves, distance);
+		const leafMip = Math.min(
+			mapMip(leaves, distance),
+			SMALLEST_LEAF_MAP[kind] ?? Number.POSITIVE_INFINITY,
+		);
 		const woodMip = mapMip(wood, distance);
+		const { occlusion, sunlit = 1 } = CARD_LIGHTS[kind] ?? CARD_LIGHT;
 		const atlas = octahedralAtlas(MORE_VIEWS[kind] ?? VIEWS);
 		const started = performance.now();
 		const bake = bakeImpostorAtlas({
@@ -542,11 +582,16 @@ export async function bakeCards(rawGlb: string, out: string, model: string): Pro
 			texels: TEXELS,
 			samples: SAMPLES,
 			parts: [
-				{ ...leaves, ...(plan && { records: plan.record }), mip: leafMip },
+				{
+					...leaves,
+					...leafLook(kind, sunlit),
+					...(plan && { records: plan.record }),
+					mip: leafMip,
+				},
 				{ ...wood, mip: woodMip },
 			],
 			keep,
-			...(CARD_LIGHTS[kind] ?? CARD_LIGHT),
+			occlusion,
 			occlusionReach: OCCLUSION_REACH,
 			min: bounds.min,
 			max: bounds.max,
@@ -564,6 +609,7 @@ export async function bakeCards(rawGlb: string, out: string, model: string): Pro
 			depth: bake.depth,
 			offset: [...bake.offset],
 			roughness: bake.roughness,
+			...(bake.leafLight && { leafLight: bake.leafLight }),
 		};
 		made.push({
 			kind,

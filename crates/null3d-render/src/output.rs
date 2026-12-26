@@ -206,6 +206,11 @@ impl OutputUniform {
     /// The flag that makes the final pass bring each pixel's surroundings toward middle gray by
     /// local exposure.
     pub const LOCAL_EXPOSURE: u32 = 1 << 12;
+    /// The tone-mapping code of a reflection probe's capture view on the 8-bit path, past every
+    /// operator's: the scene shaders write the exposed light itself, encoded by
+    /// [`encode_radiance`], in place of the display's color. The probe's filter decodes it back
+    /// into light, so a surface that reflects the probe takes the tone curve once.
+    pub const CAPTURE_RADIANCE: u32 = 5;
 
     /// Sets the size the scene drew at, in pixels. Each side keeps its low 16 bits, which hold any
     /// texture size a GPU makes.
@@ -312,6 +317,13 @@ impl SceneColor {
         self.truncates && self.format == format::RG11B10_UFLOAT
     }
 
+    /// True when a reflection probe's capture views store their light encoded by
+    /// [`encode_radiance`] in an 8-bit target: on the 8-bit path, whose pipelines every view
+    /// shares. The probe's filter decodes it.
+    pub const fn encodes_captures(self) -> bool {
+        !self.is_hdr()
+    }
+
     /// The permutation bits of the scene pipelines: the 8-bit path's shaders tone map themselves.
     pub const fn permutation(self) -> u32 {
         if self.is_hdr() {
@@ -322,15 +334,17 @@ impl SceneColor {
     }
 
     /// The color that clears the scene color: the exposed linear background for HDR color, and
-    /// the background after the output transform, encoded as sRGB, on the 8-bit path. Both take the
-    /// exposed background no brighter than `HDR_LIMIT`, as `expose` gives it. `None` for
-    /// no background clears to transparent black on a transparent canvas, and to opaque black
-    /// elsewhere.
+    /// on the 8-bit path the background after the output transform, encoded as sRGB, or for a
+    /// reflection probe's capture view (`capture`) the light encoded by [`encode_radiance`] as
+    /// sRGB, as its scene shaders store it. Both paths take the exposed background no brighter
+    /// than `HDR_LIMIT`, as `expose` gives it. `None` for no background clears to transparent black
+    /// on a transparent canvas, and to opaque black elsewhere.
     pub fn clear_color(
         self,
         background: Option<[f32; 3]>,
         transparent: bool,
         output: Output,
+        capture: bool,
     ) -> [f32; 4] {
         let Some(background) = background else {
             return [0.0, 0.0, 0.0, if transparent { 0.0 } else { 1.0 }];
@@ -338,11 +352,29 @@ impl SceneColor {
         let exposed = output.expose(background);
         let [r, g, b] = if self.is_hdr() {
             exposed
+        } else if capture {
+            exposed.map(encode_radiance).map(linear_to_srgb)
         } else {
             output.tone_mapping.apply(exposed).map(linear_to_srgb)
         };
         [r, g, b, 1.0]
     }
+}
+
+/// The stops of light that [`encode_radiance`] spreads its values over, so that its top value
+/// holds `HDR_LIMIT`, the most light that the scene shaders give.
+const RADIANCE_STOPS: f32 = 20.0;
+/// The scale of the light under the logarithm of [`encode_radiance`], which gives dark light the
+/// codes that a step of the logarithm alone would leave too coarse.
+const RADIANCE_SCALE: f32 = 16.0;
+
+/// Exposed linear light `v`, from 0 up, as a value from 0 to 1 that an 8-bit target holds: how a
+/// probe's capture view on the 8-bit path stores light, as `null3d::tonemap` encodes it, and
+/// `(2^(20 e) - 1) / 16` gives it back. The logarithm spreads the codes evenly over the light's
+/// stops up to `HDR_LIMIT`, and the sRGB code on top gives dark light finer ones.
+/// A filter or MSAA that averages two values gives light between the two lights.
+pub fn encode_radiance(v: f32) -> f32 {
+    ((1.0 + RADIANCE_SCALE * v.max(0.0)).log2() / RADIANCE_STOPS).min(1.0)
 }
 
 impl Default for SceneColor {
@@ -537,7 +569,15 @@ mod tests {
             let line = format!("const {}: u32 = {}u;", mode.shader_name(), mode.code());
             assert!(library.contains(&line), "tonemap.wgsl lacks {line}");
         }
-        assert_eq!(ToneMapping::from_code(5), None);
+        assert_eq!(
+            ToneMapping::from_code(OutputUniform::CAPTURE_RADIANCE),
+            None
+        );
+        let line = format!(
+            "const RADIANCE: u32 = {}u;",
+            OutputUniform::CAPTURE_RADIANCE
+        );
+        assert!(library.contains(&line), "tonemap.wgsl lacks {line}");
         assert_eq!(ToneMapping::default(), ToneMapping::AgxPunchy);
         assert_eq!(Output::default().tone_mapping, ToneMapping::AgxPunchy);
     }
@@ -550,11 +590,11 @@ mod tests {
         };
         assert_eq!(brighter.expose([0.5, 0.25, 0.1]), [1.0, 0.5, 0.2]);
         let [r, g, b, _] =
-            SceneColor::EIGHT_BIT.clear_color(Some([0.5, 0.25, 0.1]), false, brighter);
+            SceneColor::EIGHT_BIT.clear_color(Some([0.5, 0.25, 0.1]), false, brighter, false);
         let expected = ToneMapping::Aces.apply([1.0, 0.5, 0.2]).map(linear_to_srgb);
         assert_eq!([r, g, b], expected);
         let hdr = SceneColor::from_format(format::RGBA16_FLOAT);
-        let [r, g, b, _] = hdr.clear_color(Some([0.5, 0.25, 0.1]), false, brighter);
+        let [r, g, b, _] = hdr.clear_color(Some([0.5, 0.25, 0.1]), false, brighter, false);
         assert_eq!([r, g, b], [1.0, 0.5, 0.2]);
         let uniform = brighter.uniform();
         assert_eq!((uniform.exposure, uniform.tone_mapping), (2.0, 0));
@@ -573,10 +613,10 @@ mod tests {
         let background = Some([1.6, 65_504.0, 0.25]);
         let hdr = SceneColor::from_format(format::RGBA16_FLOAT);
         assert_eq!(
-            hdr.clear_color(background, false, brighter),
+            hdr.clear_color(background, false, brighter, false),
             [6.4, HDR_LIMIT, 1.0, 1.0]
         );
-        let [r, g, b, _] = SceneColor::EIGHT_BIT.clear_color(background, false, brighter);
+        let [r, g, b, _] = SceneColor::EIGHT_BIT.clear_color(background, false, brighter, false);
         let expected = ToneMapping::Aces
             .apply([6.4, HDR_LIMIT, 1.0])
             .map(linear_to_srgb);
@@ -626,10 +666,10 @@ mod tests {
         let output = Output::default();
         let background = Some([0.5, 0.2, 0.1]);
         assert_eq!(
-            hdr.clear_color(background, false, output),
+            hdr.clear_color(background, false, output, false),
             [0.5, 0.2, 0.1, 1.0]
         );
-        let [r, g, b, a] = eight_bit.clear_color(background, false, output);
+        let [r, g, b, a] = eight_bit.clear_color(background, false, output, false);
         let expected = output
             .tone_mapping
             .apply([0.5, 0.2, 0.1])
@@ -640,13 +680,83 @@ mod tests {
         // operator maps black to black, so both paths agree.
         for scene_color in [hdr, eight_bit] {
             assert_eq!(
-                scene_color.clear_color(None, false, output),
+                scene_color.clear_color(None, false, output, false),
                 [0.0, 0.0, 0.0, 1.0]
             );
-            assert_eq!(scene_color.clear_color(None, true, output), [0.0; 4]);
+            assert_eq!(scene_color.clear_color(None, true, output, false), [0.0; 4]);
         }
         for mode in ToneMapping::ALL {
             assert_eq!(mode.apply([0.0; 3]), [0.0; 3], "{mode:?}");
+        }
+    }
+
+    #[test]
+    fn a_capture_view_on_the_8_bit_path_clears_to_the_background_light_encoded() {
+        let hdr = SceneColor::from_format(format::RGBA16_FLOAT);
+        let eight_bit = SceneColor::EIGHT_BIT;
+        assert!(eight_bit.encodes_captures() && !hdr.encodes_captures());
+        let output = Output {
+            exposure: 2.0,
+            ..Output::default()
+        };
+        let background = Some([0.5, 0.2, 3.0]);
+        assert_eq!(
+            hdr.clear_color(background, false, output, true),
+            hdr.clear_color(background, false, output, false)
+        );
+        let [r, g, b, a] = eight_bit.clear_color(background, false, output, true);
+        let expected = [1.0f32, 0.4, 6.0].map(|v| linear_to_srgb((1.0 + 16.0 * v).log2() / 20.0));
+        assert_eq!([r, g, b], expected);
+        assert_eq!(a, 1.0);
+        assert_eq!(eight_bit.clear_color(None, true, output, true), [0.0; 4]);
+    }
+
+    /// The light that `encode_radiance` stored as `e`, as the probe filter decodes it.
+    fn decoded(e: f32) -> f32 {
+        (((RADIANCE_STOPS * e).exp2() - 1.0) / RADIANCE_SCALE).min(HDR_LIMIT)
+    }
+
+    /// The linear value of sRGB code `v`, as a sampler of an sRGB texture reads it.
+    fn srgb_to_linear(v: f32) -> f32 {
+        if v <= 0.04045 {
+            v / 12.92
+        } else {
+            ((v + 0.055) / 1.055).powf(2.4)
+        }
+    }
+
+    #[test]
+    fn stored_light_comes_back_up_to_the_scene_shaders_limit() {
+        for v in [0.0f32, 0.001, 0.5, 1.0, 16.0, 100.0, 5_000.0, HDR_LIMIT] {
+            let e = encode_radiance(v);
+            assert!((0.0..=1.0).contains(&e), "{v}");
+            assert!(
+                (decoded(e) - v).abs() <= v * 1e-4 + 1e-6,
+                "{v}: {}",
+                decoded(e)
+            );
+        }
+        assert_eq!(encode_radiance(1e9), 1.0);
+        assert_eq!(encode_radiance(-1.0), 0.0);
+    }
+
+    #[test]
+    fn an_average_of_two_stored_codes_gives_light_between_their_lights() {
+        // MSAA's resolve and the filter's taps average stored codes, as at a lamp's edge.
+        let code = |v: f32| (linear_to_srgb(encode_radiance(v)) * 255.0).round() / 255.0;
+        let light = |stored: f32| decoded(srgb_to_linear(stored));
+        for (dark, bright) in [
+            (0.0f32, 5_000.0f32),
+            (0.02, 1.0),
+            (1.0, 500.0),
+            (50.0, HDR_LIMIT),
+        ] {
+            let (low, high) = (light(code(dark)), light(code(bright)));
+            let mixed = light((code(dark) + code(bright)) / 2.0);
+            assert!(
+                low < mixed && mixed < high,
+                "{dark} {bright}: {low} {mixed} {high}"
+            );
         }
     }
 }

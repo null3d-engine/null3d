@@ -223,6 +223,11 @@ const CASES: Record<string, Case> = {
 	},
 	sky: ({ scene }) => scene.setBackground({ sky: { sunPosition: [0, 0.2, -1] } }),
 	physical_sky: ({ scene }) => scene.setBackground({ atmosphere: { sunPosition: [0, 0.2, -1] } }),
+	// A night sky with a map of one star, which the physical sky draws with a shader of its own.
+	star_map: async ({ assets, scene }) => {
+		const starMap = await assets.starMapFromData([60, 30, 1, 6500]);
+		scene.setBackground({ atmosphere: { sunPosition: [0, -1, 0], starMap } });
+	},
 	skinning: skinnedCharacter,
 	morph: morphedCard,
 	texcoords: ({ scene, geometry, materials }) => {
@@ -297,8 +302,7 @@ const CASES: Record<string, Case> = {
 		};
 	},
 	// The volumetric cloud tier draws over the sky, which ?cloudSteps=32 turns on for every GPU
-	// path: the presets of WebGL2 and of compatibility mode stop at Medium, which draws the flat
-	// layer.
+	// path: compatibility mode's preset stops at Medium, which draws the flat layer.
 	clouds: ({ scene }) => {
 		scene.setBackground({ sky: { cloudCoverage: 0.5, cloudDensity: 0.5, time: 4 } });
 	},

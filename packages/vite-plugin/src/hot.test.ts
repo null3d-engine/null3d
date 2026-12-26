@@ -44,6 +44,7 @@ function material(uniforms: CompiledMaterial['uniforms'] = []): CompiledMaterial
 		objectIds: false,
 		sceneDepth: false,
 		alpha: false,
+		shapesDepth: false,
 	};
 }
 
@@ -80,6 +81,8 @@ describe('hot state', () => {
 		// A surface alpha that comes or goes changes the material's cut-out builds and the draw
 		// list's mask, which the engine fixes when it creates the material.
 		expect(hot.swaps('a.wgsl', { ...material(tint), alpha: true })).toBe(false);
+		// A discard that comes or goes moves the material's surfaces out of the depth prepass or in.
+		expect(hot.swaps('a.wgsl', { ...material(tint), shapesDepth: true })).toBe(false);
 		expect(hot.swaps('a.wgsl', material())).toBe(false);
 		expect(hot.swaps('a.wgsl', { ...material(tint), locations: [0, 1, 2, 5] })).toBe(false);
 		expect(hot.swaps('b.wgsl', material(tint))).toBe(false);

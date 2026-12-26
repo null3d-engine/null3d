@@ -26,7 +26,7 @@
 //! normal blending.
 
 use null3d_gpu::drawlist::{
-    DrawList, Op, format, layout as bind_layout, resource_kind, state_flags, template,
+    DrawList, Op, format, layout as bind_layout, permutation, resource_kind, state_flags, template,
 };
 
 use crate::frame::RecordError;
@@ -77,16 +77,18 @@ impl WeightedLayer {
     }
 
     /// Asks `pipelines` for the composite's pipeline into a scene color of `color_format` with
-    /// `samples` samples, and returns its id.
+    /// `samples` samples, and returns its id. On the 8-bit path, `tone_map`, it takes the build that
+    /// applies the output transform to the layer's light.
     pub(crate) fn request_composite(
         &mut self,
         pipelines: &mut PipelineCache,
         color_format: u32,
         samples: u32,
+        tone_map: bool,
     ) -> u32 {
         let key = PipelineKey {
             template: template::WEIGHTED_COMPOSITE,
-            permutation: 0,
+            permutation: if tone_map { permutation::TONE_MAP } else { 0 },
             vertex_format: 0,
             color_format,
             depth_format: format::NONE,
@@ -189,9 +191,21 @@ impl WeightedLayer {
     }
 
     /// Records the composite inside the render pass that the render graph began into the scene
-    /// color.
-    pub(crate) fn record_composite(&self, list: &mut DrawList) -> Result<(), RecordError> {
-        record(list, self.composite, self.ids.first_group)
+    /// color: it binds its own group at index 1, and `bind_frame` binds the camera's frame group at
+    /// index 0, whose output settings the 8-bit build reads.
+    pub(crate) fn record_composite(
+        &self,
+        list: &mut DrawList,
+        bind_frame: impl FnOnce(&mut DrawList) -> Result<(), RecordError>,
+    ) -> Result<(), RecordError> {
+        let Some((pipeline, ..)) = self.composite else {
+            return Ok(());
+        };
+        list.push(Op::SetPipeline, &[pipeline])?;
+        list.push(Op::SetBindGroup, &[1, self.ids.first_group, 0])?;
+        bind_frame(list)?;
+        list.push(Op::Draw, &[3, 1, 0, 0])?;
+        Ok(())
     }
 
     /// Records the depth copy inside the weighted pass's render pass, before its surfaces.
@@ -239,12 +253,12 @@ mod tests {
     fn pipelines_are_asked_for_again_only_when_their_targets_change() {
         let mut pipelines = PipelineCache::default();
         let mut layer = WeightedLayer::new(WeightedIds { first_group: 7 });
-        let first = layer.request_composite(&mut pipelines, format::RG11B10_UFLOAT, 4);
+        let first = layer.request_composite(&mut pipelines, format::RG11B10_UFLOAT, 4, false);
         assert_eq!(
-            layer.request_composite(&mut pipelines, format::RG11B10_UFLOAT, 4),
+            layer.request_composite(&mut pipelines, format::RG11B10_UFLOAT, 4, false),
             first
         );
-        let other = layer.request_composite(&mut pipelines, format::CANVAS, 4);
+        let other = layer.request_composite(&mut pipelines, format::CANVAS, 4, false);
         assert_ne!(other, first);
         let depth = layer.request_depth(&mut pipelines, format::DEPTH32_FLOAT);
         assert_ne!(depth, other);

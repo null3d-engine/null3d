@@ -1634,6 +1634,7 @@ export const FILES = {
 				objectIds: false,
 				sceneDepth: false,
 				alpha: false,
+				shapesDepth: false,
 			};
 			const builds = new ModuleBuilds();
 			const pack = new ShaderPack();

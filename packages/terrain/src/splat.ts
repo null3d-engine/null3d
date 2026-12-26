@@ -48,25 +48,29 @@ export function splatTexture(
 	resolution: number,
 	splat: SplatFunction,
 ): Texture {
-	const data = new Uint8Array(resolution * resolution * 4);
-	const weights = [0, 0, 0, 0];
-	const byte = (value: number) => Math.round(Math.min(Math.max(value, 0), 1) * 255);
-	for (let row = 0; row < resolution; row++) {
-		const z = -size / 2 + ((row + 0.5) / resolution) * size;
-		for (let col = 0; col < resolution; col++) {
-			const x = -size / 2 + ((col + 0.5) / resolution) * size;
-			splat(x, z, weights);
-			const at = (row * resolution + col) * 4;
-			data[at] = byte(weights[0] as number);
-			data[at + 1] = byte(weights[1] as number);
-			data[at + 2] = byte(weights[2] as number);
-			data[at + 3] = byte(weights[3] as number);
+	const draw = () => {
+		const data = new Uint8Array(resolution * resolution * 4);
+		const weights = [0, 0, 0, 0];
+		const byte = (value: number) => Math.round(Math.min(Math.max(value, 0), 1) * 255);
+		for (let row = 0; row < resolution; row++) {
+			const z = -size / 2 + ((row + 0.5) / resolution) * size;
+			for (let col = 0; col < resolution; col++) {
+				const x = -size / 2 + ((col + 0.5) / resolution) * size;
+				splat(x, z, weights);
+				const at = (row * resolution + col) * 4;
+				data[at] = byte(weights[0] as number);
+				data[at + 1] = byte(weights[1] as number);
+				data[at + 2] = byte(weights[2] as number);
+				data[at + 3] = byte(weights[3] as number);
+			}
 		}
-	}
+		return data;
+	};
 	return textures.fromData({
 		width: resolution,
 		height: resolution,
-		data,
+		data: draw(),
+		remake: draw,
 		colorSpace: 'linear',
 		wrap: 'clamp',
 		mipmaps: true,

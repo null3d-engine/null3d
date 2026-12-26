@@ -155,6 +155,8 @@ fn write_stage(
         }
     }
 
+    source = number_names_by_function(&source);
+
     let binding = |handle: Handle<naga::GlobalVariable>| -> Result<Binding, String> {
         let global = &module.global_variables[handle];
         global
@@ -848,6 +850,163 @@ fn struct_members(source: &str, name: &str) -> Vec<String> {
     members
 }
 
+/// Names the parameters and locals of each function from the start of that function. naga's namer
+/// counts its names across the whole shader, such as `param_31` or `id_2`, so a function that two
+/// stages hold reads differently in each. The generated files hold each paragraph once, so they
+/// keep both texts. Numbered from its own start, a function reads the same in every stage that
+/// holds it: a build's mask program then shares nearly all its text with the build's shading
+/// program, and the builds of a template share theirs. A name keeps its base, and takes no name
+/// that the shader declares outside the function or that the function reads without declaring.
+pub(crate) fn number_names_by_function(source: &str) -> String {
+    let items = crate::pieces::top_level_items(source);
+    let outside = crate::pieces::glsl_outside_names(&items);
+    let mut out = String::with_capacity(source.len());
+    let mut lines = source.split_inclusive('\n');
+    while let Some(line) = lines.next() {
+        if !is_function_head(line) {
+            out.push_str(line);
+            continue;
+        }
+        let mut function = line.to_owned();
+        let mut depth = brace_depth(line);
+        while depth > 0 {
+            let Some(next) = lines.next() else { break };
+            function.push_str(next);
+            depth += brace_depth(next);
+        }
+        out.push_str(&number_function_names(&function, &outside));
+    }
+    out
+}
+
+/// True for the line that opens a function's body: naga starts it at the first column, with the
+/// parameters in parentheses, and ends it with the brace.
+fn is_function_head(line: &str) -> bool {
+    let trimmed = line.trim_end();
+    !line.starts_with(|c: char| c.is_whitespace() || c == '#' || c == '}')
+        && trimmed.ends_with('{')
+        && trimmed.contains('(')
+        && !["struct ", "layout", "uniform "]
+            .iter()
+            .any(|start| line.starts_with(start))
+}
+
+/// The braces that a line opens, less those that it closes.
+fn brace_depth(line: &str) -> isize {
+    line.bytes().fold(0, |depth, byte| match byte {
+        b'{' => depth + 1,
+        b'}' => depth - 1,
+        _ => depth,
+    })
+}
+
+/// `function` with its parameters and locals named from its own start, each base in the order of
+/// its first place: `param_1`, `param_2` and so on. A name without a count keeps its spelling, as
+/// does a count after a base that ends with `_`: naga gave it, and a bare base or a doubled `_`
+/// could be a word that GLSL reserves, such as `half`. A name in `outside`, or one that the
+/// function reads without declaring it, such as a built-in, is never given.
+fn number_function_names(function: &str, outside: &std::collections::HashSet<&str>) -> String {
+    use std::collections::{HashMap, HashSet};
+    let mut lines = function.lines();
+    let head = lines.next().unwrap_or_default();
+    let mut declared: HashSet<&str> = HashSet::new();
+    if let (Some(open), Some(close)) = (head.find('('), head.rfind(')')) {
+        for parameter in head[open + 1..close].split(',') {
+            let name = parameter.split_whitespace().last().unwrap_or_default();
+            if is_identifier(name) {
+                declared.insert(name);
+            }
+        }
+    }
+    declared.extend(lines.filter_map(declared_local));
+    let identifiers = crate::pieces::glsl_identifiers(function);
+    let mut taken: HashSet<String> = identifiers
+        .iter()
+        .filter(|(range, member)| !member && !declared.contains(&function[range.clone()]))
+        .map(|(range, _)| function[range.clone()].to_owned())
+        .collect();
+    let kept = |name: &str| {
+        let base = counted_base(name);
+        base == name || base.ends_with('_')
+    };
+    taken.extend(
+        declared
+            .iter()
+            .filter(|name| kept(name))
+            .map(|name| (*name).to_owned()),
+    );
+    let mut given: HashMap<&str, String> = HashMap::new();
+    let mut counts: HashMap<&str, usize> = HashMap::new();
+    let mut text = String::with_capacity(function.len());
+    let mut copied = 0;
+    for (range, member) in identifiers {
+        let name = &function[range.clone()];
+        if member || !declared.contains(name) {
+            continue;
+        }
+        let renamed = given.entry(name).or_insert_with(|| {
+            if kept(name) {
+                return name.to_owned();
+            }
+            let base = counted_base(name);
+            let count = counts.entry(base).or_default();
+            loop {
+                *count += 1;
+                let candidate = format!("{base}_{count}");
+                if !outside.contains(candidate.as_str()) && taken.insert(candidate.clone()) {
+                    break candidate;
+                }
+            }
+        });
+        text.push_str(&function[copied..range.start]);
+        text.push_str(renamed);
+        copied = range.end;
+    }
+    text.push_str(&function[copied..]);
+    text
+}
+
+/// The name that a line inside a function declares as a local: the name after its type, which a
+/// value or the end of the statement follows.
+fn declared_local(line: &str) -> Option<&str> {
+    const STATEMENTS: [&str; 12] = [
+        "return", "if", "else", "for", "while", "do", "switch", "case", "default", "break",
+        "continue", "discard",
+    ];
+    let mut words = line.split_whitespace();
+    let mut ty = words.next()?;
+    while matches!(ty, "const" | "highp" | "mediump" | "lowp") {
+        ty = words.next()?;
+    }
+    if !is_identifier(ty) || STATEMENTS.contains(&ty) {
+        return None;
+    }
+    let word = words.next()?;
+    let name = match word.strip_suffix(';') {
+        Some(name) => name,
+        None => {
+            let value = words.next()?;
+            (value == "=" || value.starts_with('=') && !value.starts_with("==")).then_some(word)?
+        }
+    };
+    is_identifier(name).then_some(name)
+}
+
+/// The base of a name that naga's namer counted: the name before `_` and a number, or the name
+/// itself. The namer adds `_` to a name that ends with a digit, so only its count ends one so.
+fn counted_base(name: &str) -> &str {
+    match name.rsplit_once('_') {
+        Some((base, count))
+            if !base.is_empty()
+                && !count.is_empty()
+                && count.bytes().all(|b| b.is_ascii_digit()) =>
+        {
+            base
+        }
+        _ => name,
+    }
+}
+
 /// True for a GLSL identifier.
 fn is_identifier(word: &str) -> bool {
     word.bytes()
@@ -1039,5 +1198,51 @@ mod tests {
         assert_eq!(lines[1], MULTI_DRAW_EXTENSION);
         assert_eq!(converted.matches("uint(gl_DrawID)").count(), 2);
         assert!(!converted.contains("uint(uint("));
+    }
+
+    #[test]
+    fn each_function_names_its_parameters_and_locals_from_its_own_start() {
+        let shader = |offset: usize| {
+            format!(
+                "#version 300 es\nstruct S {{\n    float param;\n}};\nuniform float id;\n\nfloat f(highp uint id_{a}, inout vec4 param_{b}) {{\n    vec4 local_{c} = param_{b};\n    float _e7 = local_{c}.x + float(id_{a});\n    param_{b} = vec4(_e7);\n    return id + _e7;\n}}\n\nvoid main() {{\n    vec4 param = vec4(0.0);\n    float _e2 = f(1u, param);\n    return;\n}}\n",
+                a = 1 + offset,
+                b = 4 + offset,
+                c = 9 + offset,
+            )
+        };
+        let numbered = number_names_by_function(&shader(0));
+        assert_eq!(numbered, number_names_by_function(&shader(20)));
+        assert!(numbered.contains("float f(highp uint id_1, inout vec4 param_1) {"));
+        assert!(
+            numbered
+                .contains("    vec4 local_1 = param_1;\n    float _e7 = local_1.x + float(id_1);")
+        );
+        assert!(numbered.contains("    return id + _e7;"));
+        // The struct's member and the entry point's own local keep their names.
+        assert!(numbered.contains("    float param;\n};"));
+        assert!(numbered.contains("    vec4 param = vec4(0.0);\n    float _e2 = f(1u, param);"));
+    }
+
+    #[test]
+    fn a_local_takes_no_name_that_its_function_reads() {
+        let source = "uniform float id_1;\n\nvoid g(float id_7, float half_3, float x_) {\n    float y = max(id_1, vec3(x_).x) + id_7 + half_3;\n    float max_1 = y;\n    return;\n}\n";
+        let numbered = number_names_by_function(source);
+        // The uniform holds the first count, and the base of a count is never given alone.
+        assert!(numbered.contains("void g(float id_2, float half_1, float x_) {"));
+        assert!(numbered.contains("max(id_1, vec3(x_).x) + id_2 + half_1;"));
+        assert!(numbered.contains("    float max_1 = y;"));
+    }
+
+    #[test]
+    fn a_line_inside_a_function_declares_a_local_only_after_its_type() {
+        assert_eq!(
+            declared_local("    highp uint count_3 = 0u;"),
+            Some("count_3")
+        );
+        assert_eq!(declared_local("    float x;"), Some("x"));
+        assert_eq!(declared_local("    return _e16;"), None);
+        assert_eq!(declared_local("    x = y;"), None);
+        assert_eq!(declared_local("    vec4 a[3] = vec4[3](b, c, d);"), None);
+        assert_eq!(declared_local("    bool b == c;"), None);
     }
 }

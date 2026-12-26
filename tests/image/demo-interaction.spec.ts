@@ -210,7 +210,7 @@ test('a key hands the walk and fly demo to first-person controls, and Space to f
 });
 
 /**
- * Makes each GPU texture fail as an iPad's does once its GPU memory runs out, in every thread, so
+ * Makes each GPU texture fail as an iPad's does once the browser took the GPU away, in every thread, so
  * the thread that draws fails at its first frame, after the engine has started.
  */
 const TEXTURES_FAIL = `if (typeof GPUDevice !== 'undefined') GPUDevice.prototype.createTexture = () => {
@@ -242,7 +242,7 @@ test('a demo whose drawing fails at its first frame shows the failure on its loa
 	await page.goto('/examples/index.html?demo=instances&preset=low&gpu=webgpu&bench');
 	// The demos page turns a call on a lost device into one sentence a visitor can act on.
 	await expect(page.locator('.loader--error')).toContainText(
-		'The device ran out of graphics memory, so this scene stopped.',
+		'The browser took the graphics processor away from this scene, so it stopped.',
 		{ timeout: PATIENCE },
 	);
 	restoreEngineScripts(page);

@@ -415,11 +415,13 @@ export function createWind(ctx: SketchContext, options: WindOptions): Wind {
 	// texture, which holds the field's neutral black, but its box has no width, so every sample is
 	// the steady field that `shaders/field.wgsl` works out. A box of no width asks for the same.
 	const holds = box > 0 && holdsField(ctx.engine.capabilities);
+	const black = new Uint8Array(4);
 	const neutral = ctx.textures.fromData({
 		width: 1,
 		height: 1,
 		depth: 1,
-		data: new Uint8Array(4),
+		data: black,
+		remake: () => black,
 	});
 	type Pass = ReturnType<typeof ctx.render.addPass>;
 	/** The texture of the grid that the readers sample now. */
@@ -538,20 +540,18 @@ export function createWind(ctx: SketchContext, options: WindOptions): Wind {
 		if (math) {
 			if (wasmDirty) syncWasm(math);
 			camera.getPosition(place);
-			const steps = math.update(
-				stepSeconds,
-				pressureSteps,
-				place[0] as number,
-				place[2] as number,
-				box,
-				air.pushRadius,
-				ctx.time.now,
-				solved[0] as number,
-				ctx.time.drawn ? 1 : 0,
-				ctx.engine.held ? 1 : 0,
-			);
+			const { input } = math;
+			input[0] = stepSeconds;
+			input[1] = pressureSteps;
+			input[2] = place[0] as number;
+			input[3] = place[2] as number;
+			input[4] = box;
+			input[5] = air.pushRadius;
+			input[6] = ctx.time.now;
+			input[7] = solved[0] as number;
+			const steps = math.update(ctx.time.drawn ? 1 : 0, ctx.engine.held ? 1 : 0);
 			copyValues(math.values);
-			solved[0] = math.solved();
+			solved[0] = math.solved[0] as number;
 			if (pass) {
 				ctx.render.setPassSteps(pass, steps);
 				ctx.render.setPassUniforms(pass, values);
@@ -579,7 +579,12 @@ export function createWind(ctx: SketchContext, options: WindOptions): Wind {
 		const math = windMath();
 		if (math) {
 			if (wasmDirty) syncWasm(math);
-			math.sample(x, y, z, ctx.time.now, out);
+			const { input } = math;
+			input[0] = x;
+			input[1] = y;
+			input[2] = z;
+			input[3] = ctx.time.now;
+			math.sample(out);
 			return out;
 		}
 		return analyticVelocity(air, pushes.slots, x, y, z, ctx.time.now, out);

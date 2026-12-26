@@ -79,7 +79,7 @@ bunx @null3d/cli shaders record --manual --gpu webgpu --preset low
 bunx @null3d/cli shaders record --manual --gpu webgpu --preset medium
 bunx @null3d/cli shaders record --manual --gpu webgpu --preset high
 bunx @null3d/cli shaders record --manual --gpu webgpu --preset ultra
-# Then the same on --gpu compat and --gpu webgl2, which cap at medium.
+# Then the same on --gpu webgl2, and on --gpu compat, which caps at medium.
 ```
 
 Run it on each GPU path at every preset, as the automatic run records a live page. Run Low on WebGPU once more with `--live "/?aa=msaa"`. A path and a preset each turn on words of their own. The `--live <path>` option names another page than `/`. A recording covers one load of the page.

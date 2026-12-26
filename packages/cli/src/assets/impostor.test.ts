@@ -6,6 +6,7 @@ import { Document, NodeIO } from '@gltf-transform/core';
 import {
 	EXTMeshGPUInstancing,
 	EXTMeshoptCompression,
+	KHRMaterialsDiffuseTransmission,
 	KHRNodeVisibility,
 	KHRTextureTransform,
 } from '@gltf-transform/extensions';
@@ -51,6 +52,8 @@ interface ModelOptions {
 	roughness?: number;
 	/** A metallic-roughness image, its bytes and its MIME type. */
 	roughnessImage?: { bytes: Uint8Array; mimeType: string };
+	/** The light that passes through the material: its share and its linear color. */
+	through?: { share: number; color: [number, number, number] };
 }
 
 /** A model of one square, written as a binary glTF file, and its path. */
@@ -80,6 +83,15 @@ async function squareModel(name: string, options: ModelOptions = {}): Promise<st
 				.setImage(options.roughnessImage.bytes)
 				.setMimeType(options.roughnessImage.mimeType),
 		);
+	if (options.through)
+		material.setExtension(
+			'KHR_materials_diffuse_transmission',
+			doc
+				.createExtension(KHRMaterialsDiffuseTransmission)
+				.createDiffuseTransmission()
+				.setDiffuseTransmissionFactor(options.through.share)
+				.setDiffuseTransmissionColorFactor(options.through.color),
+		);
 	const primitive = doc
 		.createPrimitive()
 		.setAttribute('POSITION', accessor(new Float32Array(SQUARE.positions), 'VEC3'))
@@ -94,7 +106,7 @@ async function squareModel(name: string, options: ModelOptions = {}): Promise<st
 		.setScale(options.scale ?? [1, 1, 1]);
 	doc.getRoot().setDefaultScene(doc.createScene('scene').addChild(node));
 	const path = join(scratch, `${name}.glb`);
-	await new NodeIO().write(path, doc);
+	await (await glTFIO()).write(path, doc);
 	return path;
 }
 
@@ -214,6 +226,18 @@ describe('impostorParts', () => {
 		});
 		const { parts } = impostorParts(await new NodeIO().read(path));
 		expect((parts[0] as ImpostorBakePart).roughness).toBe(0.6);
+	});
+
+	it('takes the light that the material lets through', async () => {
+		const path = await squareModel('leaf', {
+			through: { share: 0.1, color: [0.7, 1, 0.3] },
+		});
+		const { parts } = impostorParts(await (await glTFIO()).read(path));
+		const part = parts[0] as ImpostorBakePart;
+		expect(part.diffuseTransmission).toBe(0.1);
+		expect(part.diffuseTransmissionColor).toEqual([0.7, 1, 0.3]);
+		const solid = impostorParts(await new NodeIO().read(await squareModel('solid')));
+		expect((solid.parts[0] as ImpostorBakePart).diffuseTransmission).toBeUndefined();
 	});
 
 	it('reads packed vertex colours at full precision, and rounds the coverage once', () => {
@@ -357,6 +381,7 @@ describe('assets impostor', () => {
 			translation: [0, 0.5, 0],
 			color: [1, 0, 0, 1],
 			roughness: 0.4,
+			through: { share: 0.1, color: [0.7, 1, 0.3] },
 		});
 		const out = join(scratch, 'out');
 		const log = spyOn(console, 'log').mockImplementation(() => {});
@@ -391,6 +416,8 @@ describe('assets impostor', () => {
 					alphaCutoff: 0.5,
 					doubleSided: false,
 					roughness: 0.4,
+					diffuseTransmission: 0.1,
+					diffuseTransmissionColor: [0.7, 1, 0.3],
 					colors: Array.from({ length: 16 }, () => 1),
 				},
 			],
@@ -407,6 +434,8 @@ describe('assets impostor', () => {
 		// The cards light with the material's roughness.
 		expect(file.roughness).toBeCloseTo(0.4, 2);
 		expect(file.roughness).toBe(bake.roughness);
+		expect(file.leafLight?.share).toBeCloseTo(0.1, 6);
+		expect(file.leafLight).toEqual(bake.leafLight);
 		const color = readPng(join(out, file.color));
 		const surface = readPng(join(out, file.surface));
 		expect(Array.from(color.data)).toEqual(Array.from(uprightImage(bake.color).data));

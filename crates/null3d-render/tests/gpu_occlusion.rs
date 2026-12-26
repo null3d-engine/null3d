@@ -117,7 +117,9 @@ enum Pass {
 }
 
 /// The passes of a frame's commands, with the templates of the compute pipelines that `created`
-/// made, by id.
+/// made, by id. The two dispatches that place a large bucket's copies through its table follow the
+/// order pass wherever the scene has such a bucket, and stay out: the tests of the GPU-driven path
+/// count them.
 fn passes(commands: &[(Op, Vec<u32>)], created: &HashMap<u32, u32>) -> Vec<Pass> {
     let mut passes = Vec::new();
     let mut pipeline = 0;
@@ -125,7 +127,10 @@ fn passes(commands: &[(Op, Vec<u32>)], created: &HashMap<u32, u32>) -> Vec<Pass>
         match op {
             Op::BeginComputePass => passes.push(Pass::Compute(Vec::new())),
             Op::SetComputePipeline => pipeline = created[&o[0]],
-            Op::Dispatch => {
+            Op::Dispatch
+                if pipeline != template::CULL_ORDER_PREFIX
+                    && pipeline != template::CULL_ORDER_PLACE =>
+            {
                 if let Some(Pass::Compute(dispatches)) = passes.last_mut() {
                     dispatches.push(pipeline);
                 }
@@ -243,13 +248,14 @@ fn the_camera_draws_last_frames_depth_then_builds_its_pyramid_and_culls_before_i
     );
     let depth_bundle = bundles[0];
 
-    // The pyramid's levels, one dispatch each, then the late phase, in one compute pass.
+    // The pyramid's levels, one dispatch each, then the late phase and the order of the copies it
+    // kept, in one compute pass.
     let Pass::Compute(late) = &passes[early + 2] else {
         panic!("a compute pass follows the occluders' pass: {passes:?}")
     };
     let (width, height) = world.canvas;
     let mut expected = vec![template::DEPTH_PYRAMID; batches(&levels(width, height)).len()];
-    expected.push(template::OCCLUSION_LATE);
+    expected.extend([template::OCCLUSION_LATE, template::CULL_ORDER]);
     assert_eq!(late, &expected);
 
     // The opaque pass starts its targets and draws once, as without occlusion culling.
@@ -382,7 +388,7 @@ fn with_the_depth_prepass_the_prepass_draws_what_the_second_phase_kept() {
     let Pass::Compute(late) = &passes[early + 2] else {
         panic!("the pyramid and the late phase follow: {passes:?}")
     };
-    assert_eq!(late.last(), Some(&template::OCCLUSION_LATE));
+    assert!(late.ends_with(&[template::OCCLUSION_LATE, template::CULL_ORDER]));
     // The prepass and the opaque pass replay their bundles in the render pass after the late
     // phase, and both draw the second set of draws.
     let Pass::Render { bundles, .. } = &passes[early + 3] else {
@@ -583,8 +589,10 @@ fn every_opaque_object_may_hide_others_without_a_mark() {
         phases,
         [
             template::OCCLUSION_EARLY,
+            template::CULL_ORDER,
             template::DEPTH_PYRAMID,
-            template::OCCLUSION_LATE
+            template::OCCLUSION_LATE,
+            template::CULL_ORDER
         ]
     );
 }
@@ -604,8 +612,9 @@ fn a_scene_whose_objects_all_opt_out_culls_once_as_without_occlusion_culling() {
             Pass::Render { .. } => Vec::new(),
         })
         .collect();
-    // The camera culls once with the plain culling pipeline, as without occlusion culling.
-    assert_eq!(dispatched, [template::CULL]);
+    // The camera culls once with the plain culling pipeline, as without occlusion culling, and
+    // orders the copies that it kept.
+    assert_eq!(dispatched, [template::CULL, template::CULL_ORDER]);
     let renders = passes
         .iter()
         .filter(|p| matches!(p, Pass::Render { bundles, .. } if !bundles.is_empty()))
@@ -687,7 +696,10 @@ fn the_camera_culls_once_until_occlusion_cullings_pipelines_are_built() {
     for _ in 0..3 {
         let waiting = world.step(&mut mock, false);
         templates.extend(pipeline_templates(&waiting));
-        assert_eq!(dispatched(&waiting, &templates), [template::CULL]);
+        assert_eq!(
+            dispatched(&waiting, &templates),
+            [template::CULL, template::CULL_ORDER]
+        );
         let renders = passes(&waiting, &templates)
             .iter()
             .filter(|p| matches!(p, Pass::Render { bundles, .. } if !bundles.is_empty()))
@@ -703,8 +715,10 @@ fn the_camera_culls_once_until_occlusion_cullings_pipelines_are_built() {
         phases,
         [
             template::OCCLUSION_EARLY,
+            template::CULL_ORDER,
             template::DEPTH_PYRAMID,
-            template::OCCLUSION_LATE
+            template::OCCLUSION_LATE,
+            template::CULL_ORDER
         ]
     );
 }
@@ -915,4 +929,79 @@ fn passes_that_make_the_frame_shorter_stay_on_but_for_their_trials() {
         "{off} of {} frames left the passes out",
         late.len()
     );
+}
+
+/// The order passes' templates, which a live start builds behind its first frame.
+const ORDER_TEMPLATES: [u32; 3] = [
+    template::CULL_ORDER,
+    template::CULL_ORDER_PREFIX,
+    template::CULL_ORDER_PLACE,
+];
+
+/// True when the commands create a pipeline of one of the order passes.
+fn creates_order(commands: &[(Op, Vec<u32>)]) -> bool {
+    pipeline_templates(commands)
+        .values()
+        .any(|t| ORDER_TEMPLATES.contains(t))
+}
+
+#[test]
+fn a_live_start_builds_the_order_passes_behind_its_first_frame_and_orders_once_they_are_built() {
+    let mut world = world(Antialias::Msaa, RendererConfig::default());
+    let mut mock = device();
+    // The thread that draws has drawn no frame yet, so each frame waits for its pipelines: the
+    // first waits only for the culling's own.
+    world.pipelines_built = 0;
+    let first = world.step(&mut mock, true);
+    let mut templates = pipeline_templates(&first);
+    assert!(templates.values().any(|&t| t == template::CULL));
+    assert!(
+        !creates_order(&first),
+        "the first frame never waits for the order passes"
+    );
+    assert!(world.renderer.late_pipelines_pending());
+    assert_eq!(dispatched(&first, &templates), [template::CULL]);
+    let waiting = world.step(&mut mock, false);
+    assert!(!creates_order(&waiting));
+    assert_eq!(dispatched(&waiting, &templates), [template::CULL]);
+    // Once the first frame has drawn, the next frame creates the order passes' pipelines, and the
+    // views draw their copies unordered until those are built.
+    world.pipelines_built = world.frame - 1;
+    let asked = world.step(&mut mock, false);
+    assert!(creates_order(&asked));
+    templates.extend(pipeline_templates(&asked));
+    assert_eq!(dispatched(&asked, &templates), [template::CULL]);
+    let building = world.step(&mut mock, false);
+    assert!(!creates_order(&building), "the frame creates them once");
+    assert_eq!(dispatched(&building, &templates), [template::CULL]);
+    assert!(
+        world.renderer.late_pipelines_pending(),
+        "the scene has not settled while the order passes build"
+    );
+    // The thread that draws reports the frame that created them, and every later one, as built.
+    world.pipelines_built = world.frame - 1;
+    let built = world.step(&mut mock, false);
+    assert_eq!(
+        dispatched(&built, &templates),
+        [template::CULL, template::CULL_ORDER]
+    );
+    assert!(!world.renderer.late_pipelines_pending());
+}
+
+#[test]
+fn fixed_frames_order_their_copies_from_the_first_frame() {
+    let mut world = world(Antialias::Msaa, RendererConfig::default());
+    world.renderer.set_fixed_frames(true);
+    let mut mock = device();
+    // Hold mode records its frame before the thread that draws draws any, so the frame waits
+    // for every pipeline it creates, the order passes' among them.
+    world.pipelines_built = 0;
+    let first = world.step(&mut mock, true);
+    let templates = pipeline_templates(&first);
+    assert!(creates_order(&first));
+    assert_eq!(
+        dispatched(&first, &templates),
+        [template::CULL, template::CULL_ORDER]
+    );
+    assert!(!world.renderer.late_pipelines_pending());
 }

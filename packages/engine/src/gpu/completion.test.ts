@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, it, type Mock, mock, spyOn } from 'bun:test';
 import {
 	createMetricsBuffer,
 	FrameRecorder,
@@ -292,6 +292,34 @@ describe('the WebGL2 completion tracker', () => {
 		expect(early).toBeGreaterThan(10);
 	});
 
+	it('leaves its fences alone once the context is lost, also when the context comes back', async () => {
+		const { gl, fences, finish } = fakeGl();
+		const over = new AbortController();
+		const completions = new FenceCompletion(gl, createMetricsBuffer(false, 0), over.signal);
+		// The loss comes while the measure of the report delay waits for the next task.
+		const measured = completions.measureReport(
+			async () => over.abort(),
+			async () => {},
+		);
+		expect(await measured).toBeUndefined();
+		expect(fences.map((fence) => fence.deleted)).toEqual([false]);
+
+		const frames = new AbortController();
+		const tracker = new FenceCompletion(gl, createMetricsBuffer(false, 0), frames.signal);
+		for (let frame = 1; frame <= 8; frame++, now += 16) tracker.afterSubmit(frame);
+		expect(timers.length).toBeGreaterThan(0);
+		frames.abort();
+		finish(9);
+		// The first early check after the loss clears those that still wait.
+		timers.shift()?.run();
+		expect(timers).toEqual([]);
+		// The lost frames stay unfinished until the tracker gives them up, and frees their slots.
+		expect(tracker.unfinished()).toBe(8);
+		now = 5000;
+		expect(tracker.unfinished()).toBeLessThan(8);
+		expect(fences.filter((fence) => fence.deleted)).toEqual([]);
+	});
+
 	it('gives up a frame the GPU has not finished after a second, so drawing goes on', () => {
 		const { gl } = fakeGl();
 		const completions = new FenceCompletion(gl, createMetricsBuffer(false, 0));
@@ -522,6 +550,26 @@ describe('the longest time that a lost GPU had a frame without a proof', () => {
 		now = 2100;
 		completions.unfinished();
 		expect(completions.longestUnproved(2110, 0)).toBe(2000);
+	});
+
+	it('counts a WebGL2 frame up to the time its last early check was set for, and reads no clock there', () => {
+		const { gl } = fakeGl();
+		const completions = new FenceCompletion(gl, metrics());
+		now = 100;
+		completions.afterSubmit(1);
+		now = 120;
+		completions.unfinished();
+		completions.afterSubmit(2);
+		const lastDue = Math.max(...timers.map((timer) => timer.at));
+		const clock = performance.now as unknown as Mock<() => number>;
+		const readings = clock.mock.calls.length;
+		// Each check runs 3 ms late, and finds both frames unfinished.
+		for (const timer of timers.splice(0).sort((a, b) => a.at - b.at)) {
+			now = timer.at + 3;
+			timer.run();
+		}
+		expect(clock.mock.calls.length).toBe(readings);
+		expect(completions.longestUnproved(60_000, 0)).toBe(lastDue - 100);
 	});
 });
 

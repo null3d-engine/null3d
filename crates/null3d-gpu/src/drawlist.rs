@@ -220,7 +220,7 @@ pub enum Op {
     /// the map's light capture lands in, and a `ReadBuffer` after it brings the nine coefficients of
     /// the map's diffuse light into engine memory.
     SkyMapStep = 55,
-    /// [probes texture id, chain texture id, layer, image id, then the six faces' texture ids]:
+    /// [probes texture id, chain texture id, layer, image id, the six faces' texture ids, encoded]:
     /// makes one reflection probe's map from what its six capture views drew (decision record
     /// D-149), in the frame's commands, ahead of its passes, with the code of the generator that
     /// the backend holds under the image id. The probes texture is a 2D array of `RGBA16_FLOAT`
@@ -231,7 +231,10 @@ pub enum Op {
     /// cube map table that every GPU path shares, makes the chain's levels, then fills each level
     /// of the probe's layer with the chain's light filtered for the level's roughness, as an
     /// octahedral map. Level `i` of `n` holds perceptual roughness `1 - sqrt(1 - i / (n - 1))`,
-    /// as an environment map's levels do.
+    /// as an environment map's levels do. Encoded says how the faces hold the light: 0 as it is;
+    /// 1 as `e = log2(1 + 16 c) / 20` in `RGBA8_UNORM_SRGB` textures, as capture views on the
+    /// 8-bit path store it, so the copy into the chain gives back `c = (2^(20 e) - 1) / 16`; 2 the
+    /// same, in 8-bit textures that hold the sRGB code, which the copy decodes first.
     ProbeFilter = 56,
     /// [view id, texture id, base layer, layer count]: a view of a range of one texture's array
     /// layers, for bind groups to name in place of the whole texture. A draw that writes one range
@@ -830,7 +833,7 @@ pub mod layout {
     /// [`permutation::TRANSMISSION`], so those builds read no copy. Only WebGPU has this layout:
     /// the parallax passes bind it in place of [`FRAME`].
     pub const FRAME_PARALLAX: u32 = 48;
-    /// Group 0 of the moment transparency layer's composite: the moment store and the colour sum,
+    /// Group 1 of the moment transparency layer's composite: the moment store and the colour sum,
     /// both read with `textureLoad` as unfilterable floats.
     pub const MOMENT_COMPOSITE: u32 = 65;
     /// The copy of a multisampled scene depth for the moment layer's two passes: the depth, read
@@ -962,9 +965,9 @@ pub mod layout {
     /// Group 0 of screen-space reflections' trace: its uniform block, then ambient occlusion's depth
     /// copy and the pyramid's six levels above it, which it reads with `textureLoad`.
     pub const SSR_TRACE: u32 = 31;
-    /// The weighted layer's blend: the weighted color sum and the coverage, both read with
-    /// `textureLoad` as unfilterable floats. The copy of the camera's opaque color for
-    /// transmission binds its scene color and depth the same way.
+    /// The weighted layer's blend, as its group 1: the weighted color sum and the coverage, both
+    /// read with `textureLoad` as unfilterable floats. The copy of the camera's opaque color for
+    /// transmission binds its scene color and depth the same way, as its group 0.
     pub const WEIGHTED_COMPOSITE: u32 = 41;
     /// The copy of a multisampled scene depth for the weighted layer and the one-sample layer: the
     /// depth, read with `textureLoad` as multisampled unfilterable floats. Only WebGPU has it.
@@ -1839,8 +1842,14 @@ pub struct CullHeader {
     /// Where the view measures errors and the size of a bound that hides.
     pub measure: [f32; 4],
     /// 1 in the first word while the levels debug view draws, and 1 in the second for a view
-    /// whose pieces take the cone test. The rest are spare.
+    /// whose pieces take the cone test. The third holds the camera's card factor, and the fourth
+    /// the factor that small bounds hide by, which the camera has in a mirror.
     pub debug: [u32; 4],
+    /// The word of the view's indirect draws buffer where its list of large buckets starts, in a
+    /// view that orders its copies while its layout has large buckets, or 0.
+    pub order_list: u32,
+    /// Padding up to the runs of the cell order, which the shader aligns to 16 bytes.
+    pub _pad: [u32; 3],
 }
 
 impl CullHeader {
@@ -2211,8 +2220,10 @@ pub mod template {
     pub const SUBSURFACE_COMPOSITE_MS: u32 = 68;
     /// The blend of weighted blended transparency's layer over the scene color: one triangle that
     /// reads the weighted color sum and the coverage, each one texel per pixel, with the layout
-    /// [`WEIGHTED_COMPOSITE`](super::layout::WEIGHTED_COMPOSITE), and writes their average color
-    /// premultiplied by the share that the layer covers.
+    /// [`WEIGHTED_COMPOSITE`](super::layout::WEIGHTED_COMPOSITE) at group 1, and writes their
+    /// average color premultiplied by the share that the layer covers. It binds the camera's frame
+    /// group at 0, as [`layout::FRAME`](super::layout::FRAME) does, whose output settings its 8-bit
+    /// build applies to the average.
     pub const WEIGHTED_COMPOSITE: u32 = 64;
     /// The copy of the first sample of a multisampled scene depth into a depth target of one
     /// sample, which the weighted layer's pass tests against: one triangle that writes each
@@ -2319,7 +2330,9 @@ pub mod template {
     pub const LIGHT_FIT: u32 = 88;
     /// The moment transparency layer's composite: one triangle that reads the moment store and the
     /// colour sum, one texel per pixel, works out from the moments the share that shows through,
-    /// and blends the summed colour over the scene color. It binds as
+    /// and blends the summed colour over the scene color. It binds the camera's frame group at 0,
+    /// as [`layout::FRAME`](super::layout::FRAME) does, whose output settings its 8-bit build
+    /// applies to the colour, and the textures at 1, as
     /// [`layout::MOMENT_COMPOSITE`](super::layout::MOMENT_COMPOSITE) does.
     pub const MOMENT_COMPOSITE: u32 = 89;
     /// The copy of the first sample of a multisampled scene depth into a depth target of one
@@ -2421,6 +2434,27 @@ pub mod template {
     /// [`CLOUDS_ATMOSPHERE`](super::layout::CLOUDS_ATMOSPHERE), with the star map in the place of
     /// the clouds' noise.
     pub const BACKGROUND_ATMOSPHERE_STARS: u32 = 126;
+    /// The order of a view's culled instances: the culling shader's `order_copies` entry point,
+    /// which puts each bucket's slice of the compacted instances in the order of its copies'
+    /// sources, so that every draw takes its instances in the same order in every frame and every
+    /// run. It binds the view's culling group.
+    pub const CULL_ORDER: u32 = 127;
+    /// The order of a large bucket's copies, which wait in its table of sources: the culling
+    /// shader's `order_prefix` entry point, which counts the copies before each block of the
+    /// table, then its `order_place` entry point, which writes each copy in its place. Both bind
+    /// the view's culling group.
+    pub const CULL_ORDER_PREFIX: u32 = 128;
+    pub const CULL_ORDER_PLACE: u32 = 129;
+    /// Screen-space bounce light's measure: one triangle over a small grid, whose each texel counts
+    /// the texels of its tile of the screen texture's grid where the bounce light can change the
+    /// picture. It binds the steps' layout [`BOUNCE`](super::layout::BOUNCE), with the screen
+    /// texture at binding 3.
+    pub const BOUNCE_MEASURE: u32 = 130;
+    /// Screen-space bounce light's estimate on the 8-bit path, in the trace's place: one triangle
+    /// over the grid, which bounds from above the light that the trace would gather, from the
+    /// display's color in the copy, for the measure alone. It binds the steps' layout
+    /// [`BOUNCE`](super::layout::BOUNCE).
+    pub const BOUNCE_ESTIMATE: u32 = 131;
 
     /// The blend of the one-sample layer over the scene color: one triangle that reads the layer,
     /// one texel per pixel, with the layout [`VIEW_COPY`](super::layout::VIEW_COPY), and returns
@@ -2479,11 +2513,11 @@ pub mod template {
     /// The first template of custom materials: each compiled custom material's WGSL has its own
     /// template from here up, which the thread that draws receives from the sketch. The engine's
     /// own templates take ids below it.
-    pub const CUSTOM_FIRST: u32 = 128;
+    pub const CUSTOM_FIRST: u32 = 132;
 
     /// Every engine template with its name, in id order: the constants that the TypeScript replay
     /// loop reads, and the templates whose groups [`super::groups`] knows.
-    pub const NAMES: [(&str, u32); 124] = [
+    pub const NAMES: [(&str, u32); 129] = [
         ("INSTANCED_LIT", INSTANCED_LIT),
         ("INSTANCED_UNLIT", INSTANCED_UNLIT),
         ("INSTANCED_TEXCOORDS", INSTANCED_TEXCOORDS),
@@ -2613,6 +2647,11 @@ pub mod template {
         ("LOCAL_EXPOSURE_LIGHT", LOCAL_EXPOSURE_LIGHT),
         ("LOCAL_EXPOSURE_GRID", LOCAL_EXPOSURE_GRID),
         ("LOCAL_EXPOSURE_ATLAS", LOCAL_EXPOSURE_ATLAS),
+        ("CULL_ORDER", CULL_ORDER),
+        ("CULL_ORDER_PREFIX", CULL_ORDER_PREFIX),
+        ("CULL_ORDER_PLACE", CULL_ORDER_PLACE),
+        ("BOUNCE_MEASURE", BOUNCE_MEASURE),
+        ("BOUNCE_ESTIMATE", BOUNCE_ESTIMATE),
         ("CUSTOM_FIRST", CUSTOM_FIRST),
     ];
 }
@@ -2785,6 +2824,9 @@ pub mod groups {
         (template::SPRITE_MAP, MESH),
         (template::OCCLUSION_EARLY, own!(layout::CULL)),
         (template::OCCLUSION_LATE, own!(layout::CULL)),
+        (template::CULL_ORDER, own!(layout::CULL)),
+        (template::CULL_ORDER_PREFIX, own!(layout::CULL)),
+        (template::CULL_ORDER_PLACE, own!(layout::CULL)),
         (template::EXPOSURE_ADAPT, own!(layout::EFFECT)),
         (template::EXPOSURE_HISTOGRAM, own!(layout::EXPOSURE)),
         (template::DEPTH_PYRAMID, own!(layout::DEPTH_PYRAMID)),
@@ -2796,6 +2838,8 @@ pub mod groups {
         (template::AO_DENOISE, own!(layout::AO)),
         (template::BOUNCE_TRACE, own!(layout::BOUNCE)),
         (template::BOUNCE_DENOISE, own!(layout::BOUNCE)),
+        (template::BOUNCE_MEASURE, own!(layout::BOUNCE)),
+        (template::BOUNCE_ESTIMATE, own!(layout::BOUNCE)),
         (template::BACKGROUND_CUBE, BACKGROUND),
         (template::BACKGROUND_SKY, BACKGROUND),
         (
@@ -2914,16 +2958,26 @@ pub mod groups {
         (template::DECAL_MAPS, DECAL_MESH),
         (
             template::WEIGHTED_COMPOSITE,
-            own!(layout::WEIGHTED_COMPOSITE),
+            &[&[layout::FRAME], &[layout::WEIGHTED_COMPOSITE]],
         ),
-        (template::WEIGHTED_DEPTH, own!(layout::WEIGHTED_DEPTH_MS)),
+        // WebGL2 has no multisampled textures: its depth copies read a copy of one sample.
+        (
+            template::WEIGHTED_DEPTH,
+            own!(layout::WEIGHTED_DEPTH_MS, layout::VIEW_COPY),
+        ),
         (template::SINGLE_COMPOSITE, SINGLE_COMPOSITE),
         (
             template::SINGLE_DEPTH,
             own!(layout::WEIGHTED_DEPTH_MS, layout::VIEW_COPY),
         ),
-        (template::MOMENT_COMPOSITE, own!(layout::MOMENT_COMPOSITE)),
-        (template::MOMENT_DEPTH, own!(layout::MOMENT_DEPTH_MS)),
+        (
+            template::MOMENT_COMPOSITE,
+            &[&[layout::FRAME], &[layout::MOMENT_COMPOSITE]],
+        ),
+        (
+            template::MOMENT_DEPTH,
+            own!(layout::MOMENT_DEPTH_MS, layout::VIEW_COPY),
+        ),
         (template::MOMENT_SMAA_EDGES, own!(layout::MOMENT_SMAA_EDGES)),
         (template::MOMENT_SMAA_BLEND, own!(layout::MOMENT_SMAA_BLEND)),
         (
@@ -4074,7 +4128,7 @@ mod tests {
 
     #[test]
     fn engine_templates_have_unique_ids_below_the_custom_ones() {
-        assert_eq!(template::CUSTOM_FIRST, 128);
+        assert_eq!(template::CUSTOM_FIRST, 132);
         let mut ids: Vec<u32> = typescript_constants()
             .lines()
             .filter_map(|line| line.strip_prefix("export const TEMPLATE_"))

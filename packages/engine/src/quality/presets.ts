@@ -528,8 +528,9 @@ export interface QualitySettings {
 	textureMemoryMiB: number;
 	/**
 	 * The texel bytes that one frame may upload, so that loading many textures does not make one
-	 * frame slow. A larger texture goes up in bands of rows over several frames. It takes a whole
-	 * number from 65,536 (64 KiB) to 67,108,864 (64 MiB), and changes during play.
+	 * frame slow. A larger texture goes up in bands of rows over several frames. Until the scene
+	 * first settles, a slow frame may upload more, unless the sketch sets this itself. It takes a
+	 * whole number from 65,536 (64 KiB) to 67,108,864 (64 MiB), and changes during play.
 	 */
 	uploadBytesPerFrame: number;
 	/**
@@ -635,9 +636,10 @@ export interface QualitySettings {
 	/**
 	 * The size of screen-space reflections' grid, as a share of the render size each way: 0.5,
 	 * 0.25, or 0, which draws no screen-space reflections even when `post.set` turns them on. A
-	 * smaller share costs less, with blockier edges where reflections start and stop. It changes
-	 * during play: 0.5 and 0.25 make no GPU object, and a change to or from 0 adds or removes the
-	 * reflections' passes.
+	 * smaller share costs less, with blockier edges where reflections start and stop. The share
+	 * holds while ambient occlusion, contact shadows or bounce light draw at half size: each traced
+	 * texel then stands for a block of their texels. It changes during play: 0.5 and 0.25 make no
+	 * GPU object, and a change to or from 0 adds or removes the reflections' passes.
 	 */
 	ssrScale: 0 | 0.25 | 0.5;
 	/**
@@ -923,6 +925,72 @@ export function presetValue<K extends QualitySettingName>(
 ): SettingValue<K> {
 	const setting: Setting = QUALITY_SETTINGS[name];
 	return settingValue(setting, preset, tier === 'webgl2') as SettingValue<K>;
+}
+
+/** The settings whose light only HDR color holds. */
+type HdrLightSetting = 'bounceRays' | 'subsurfaceSamples';
+
+/** What decides whether the light that only HDR color holds draws in a frame. */
+export interface HdrLightFacts {
+	settings: Pick<QualitySettings, HdrLightSetting>;
+	preset: QualityPreset;
+	/** True when the page's options or the sketch give the setting, not the preset. */
+	chose: (name: HdrLightSetting) => boolean;
+	/** True while the scene sets a light probe grid, which replaces the bounce light. */
+	probeGrid: boolean;
+	/** False when the page left out the screen's light, so the bounce light never draws. */
+	screenLight: boolean;
+	/** True while one of the core's debug views replaces the lit picture, without the bounce light. */
+	debugView: boolean;
+	/** True while a live material has a scatter radius, which the subsurface blur spreads. */
+	scatters: boolean;
+}
+
+/**
+ * True when the frame draws light that only HDR color holds: the screen-space bounce light while
+ * it draws (`drawsBounceLight`), and the subsurface blur while a material scatters. A preset gives
+ * that light where its WebGPU values draw it, as High and Ultra do; WebGL2's Medium bounce light
+ * draws only where the device's color is HDR already. A page or a sketch that gives the
+ * setting itself asks for it at any preset. On a device that keeps to the 8-bit path for MSAA
+ * alone, such as compatibility mode, which cannot multisample float targets, this light moves the
+ * engine to HDR color with FXAA, as bloom does.
+ */
+export function drawsHdrLight(facts: HdrLightFacts): boolean {
+	return drawsBounceLight(facts) || drawsScatterLight(facts);
+}
+
+/**
+ * True when the frame draws the screen-space bounce light: the settings ask for it, the page keeps
+ * the screen's light, no light probe grid replaces it, and no debug view of the core replaces the
+ * lit picture. On a device that keeps to the 8-bit path
+ * for MSAA alone, a measure of what the light adds decides whether it keeps HDR color (D-499).
+ */
+export function drawsBounceLight(facts: HdrLightFacts): boolean {
+	return (
+		asksHdrLight(facts, 'bounceRays') && facts.screenLight && !facts.probeGrid && !facts.debugView
+	);
+}
+
+/** True when the frame draws the subsurface blur: the settings ask for it and a material scatters. */
+export function drawsScatterLight(facts: HdrLightFacts): boolean {
+	return asksHdrLight(facts, 'subsurfaceSamples') && facts.scatters;
+}
+
+/** True when the frame's settings ask for `name`'s light, which only HDR color holds. */
+function asksHdrLight(facts: HdrLightFacts, name: HdrLightSetting): boolean {
+	return (
+		facts.settings[name] > 0 && (facts.chose(name) || presetValue(name, facts.preset, 'webgpu') > 0)
+	);
+}
+
+/**
+ * `size`, a shadow map's or tile's texels on a side, within a device whose textures reach
+ * `maxTextureSize` texels on a side: the largest power of two that fits where `size` does not. 0
+ * stands for a device whose GPU path's limit holds every preset's sizes, as WebGPU's does.
+ */
+export function fitTextureSize(size: number, maxTextureSize: number): number {
+	if (maxTextureSize <= 0 || size <= maxTextureSize) return size;
+	return 2 ** Math.floor(Math.log2(maxTextureSize));
 }
 
 /** The floor of a page that caps the pixel ratio itself: one device pixel per CSS pixel. */

@@ -16,6 +16,7 @@ import {
 } from '@null3d/engine/internal';
 import { ENVIRONMENT_SHADER as GLSL } from '../../packages/engine/src/generated/shaders-environment-glsl';
 import { ENVIRONMENT_SHADER as WGSL } from '../../packages/engine/src/generated/shaders-environment-wgsl';
+import { BuildQueue } from '../../packages/engine/src/gpu/build-queue';
 import { blendStep } from '../../packages/engine/src/gpu/environment-steps';
 import { GpuMemory } from '../../packages/engine/src/gpu/memory';
 import { SKY_MAP } from '../../packages/engine/src/scene/builtin-environments';
@@ -133,7 +134,7 @@ async function timeWebGPU(): Promise<Timed> {
 	const memory = new GpuMemory();
 	const generator = webgpuEnvironmentGenerator(WGSL.webgpu, ours);
 	const started = performance.now();
-	await generator.prepare(device);
+	await generator.prepare(device, new BuildQueue(4));
 	const prepareTime = performance.now() - started;
 	const target = cube();
 	const stage = async (k: number, sky: Float32Array) => {
@@ -186,7 +187,7 @@ async function timeWebGPU(): Promise<Timed> {
 	start = performance.now();
 	const levels = await readLevels(device, target);
 	const fine = webgpuEnvironmentGenerator(WGSL.webgpu, { samples: reference, chainSamples: 16 });
-	await fine.prepare(device);
+	await fine.prepare(device, new BuildQueue(4));
 	const exact = cube();
 	const fineEncoder = device.createCommandEncoder();
 	for (let k = 0; k < STAGES; k++)

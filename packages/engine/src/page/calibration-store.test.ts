@@ -59,14 +59,8 @@ let pages = 0;
  * A start of the game after `crashed` crashed starts, the last of which is the page load `page`, or
  * after a death during play at `died`: the preset that it runs, or undefined.
  */
-function runs(
-	storage: Storage,
-	crashed = 0,
-	page = ++pages,
-	died?: 'low' | 'medium' | 'high',
-	highest?: 'medium',
-) {
-	const result = new CalibrationStore(GAME, { storage, highest, page: ++pages }).read(
+function runs(storage: Storage, crashed = 0, page = ++pages, died?: 'low' | 'medium' | 'high') {
+	const result = new CalibrationStore(GAME, { storage, page: ++pages }).read(
 		{ crashed, page: crashed > 0 ? page : undefined },
 		died,
 	);
@@ -74,9 +68,9 @@ function runs(
 }
 
 /** A game whose calibration ended at High, with its storage. */
-function atHigh(highest?: 'medium') {
+function atHigh() {
 	const { items, storage } = memoryStorage();
-	const store = new CalibrationStore(GAME, { storage, highest });
+	const store = new CalibrationStore(GAME, { storage });
 	store.save({ ...CHECK, endedAt: 'high' }, true);
 	return { items, storage, store };
 }
@@ -95,7 +89,7 @@ describe('CalibrationStore', () => {
 		const { items, storage } = memoryStorage();
 		expect(new CalibrationStore(GAME, { storage }).read(NO_HISTORY)).toBeUndefined();
 		new CalibrationStore(GAME, { storage }).save(CHECK, true);
-		expect([...items.keys()]).toEqual(['null3d.calibration:my-game']);
+		expect([...items.keys()]).toEqual(['null3d.calibration:webgpu:my-game']);
 		const later = new CalibrationStore(GAME, { storage });
 		expect(later.read(NO_HISTORY)).toEqual({ check: { ...CHECK, reused: true }, crashes: 0 });
 		expect(new CalibrationStore('another', { storage }).read(NO_HISTORY)).toBeUndefined();
@@ -132,7 +126,9 @@ describe('CalibrationStore', () => {
 			const started = ++pages;
 			new CalibrationStore(GAME, { storage, page: started }).read(NO_HISTORY);
 			const first = runs(storage, 1, started, died);
-			const { vanished, rests } = JSON.parse(items.get('null3d.calibration:my-game') ?? '{}');
+			const { vanished, rests } = JSON.parse(
+				items.get('null3d.calibration:webgpu:my-game') ?? '{}',
+			);
 			return [first, vanished, rests, runs(storage)];
 		};
 		expect(both('high')).toEqual(['medium', 1, 0, 'high']);
@@ -141,7 +137,7 @@ describe('CalibrationStore', () => {
 
 	it('leaves a row and its rests alone after a death during play', () => {
 		const { items, storage } = atHigh();
-		const key = 'null3d.calibration:my-game';
+		const key = 'null3d.calibration:webgpu:my-game';
 		const inRow = (rests: number) => {
 			items.set(key, JSON.stringify({ ...JSON.parse(items.get(key) ?? '{}'), vanished: 2, rests }));
 			const ran = runs(storage, 0, undefined, 'high');
@@ -166,15 +162,25 @@ describe('CalibrationStore', () => {
 		expect(store.waits).toBe(false);
 	});
 
-	it('rests after a death at the preset that the GPU path runs in place of a heavier one', () => {
-		const { storage } = atHigh('medium');
-		expect(runs(storage, 0, undefined, 'medium', 'medium')).toBe('medium');
-		expect(runs(storage, 0, undefined, undefined, 'medium')).toBe('high');
+	it('keeps each GPU path its own result, so a start on another path never runs it', () => {
+		const { items, storage } = atHigh();
+		for (const tier of ['webgl2', 'webgpu-compat'] as const)
+			expect(new CalibrationStore(GAME, { storage, tier }).read(NO_HISTORY)).toBeUndefined();
+		const webgl2 = new CalibrationStore(GAME, { storage, tier: 'webgl2' });
+		webgl2.save({ ...CHECK, endedAt: 'medium' }, true);
+		expect(items.has('null3d.calibration:webgl2:my-game')).toBe(true);
+		expect(items.has('null3d.calibration:webgpu:my-game')).toBe(true);
+		expect(runs(storage)).toBe('high');
+		expect(
+			new CalibrationStore(GAME, { storage, tier: 'webgl2' }).read(NO_HISTORY)?.check,
+		).toMatchObject({
+			endedAt: 'medium',
+		});
 	});
 
 	it('drops a damaged count, and keeps the calibration', () => {
 		const { items, storage } = atHigh();
-		const key = 'null3d.calibration:my-game';
+		const key = 'null3d.calibration:webgpu:my-game';
 		const sound = JSON.parse(items.get(key) ?? '{}');
 		for (const damage of [
 			{ answersFor: 'page' },
@@ -369,7 +375,7 @@ describe('CalibrationStore', () => {
 
 	it('rests for four starts at most, whatever the storage says', () => {
 		const { items, storage } = atHigh();
-		const key = 'null3d.calibration:my-game';
+		const key = 'null3d.calibration:webgpu:my-game';
 		items.set(key, JSON.stringify({ ...JSON.parse(items.get(key) ?? '{}'), rests: 1e300 }));
 		expect([1, 2, 3, 4, 5].map(() => runs(storage))).toEqual([
 			'medium',
@@ -509,7 +515,7 @@ describe('CalibrationStore', () => {
 			JSON.stringify({ ...counts, check: CHECK }),
 			JSON.stringify({ ...counts, loads: -1, check: CHECK, ended: true }),
 		]) {
-			items.set('null3d.calibration:my-game', text);
+			items.set('null3d.calibration:webgpu:my-game', text);
 			expect([text, store.read({ crashed: 1, page: 1 })]).toEqual([text, undefined]);
 		}
 		const refused = new CalibrationStore(GAME, { storage: memoryStorage(true).storage });
@@ -712,7 +718,7 @@ describe('CalibrationStore, calibrating again', () => {
 		at().markRoom();
 		expect(plan().switches).toEqual({ built: all });
 		// A damaged stored value counts as none.
-		const key = 'null3d.calibration:my-game';
+		const key = 'null3d.calibration:webgpu:my-game';
 		const kept = JSON.parse(items.get(key) as string);
 		items.set(
 			key,
@@ -966,7 +972,7 @@ describe('CalibrationStore, calibrating again', () => {
 
 	it('gives an old result its age from the first start that reads it', () => {
 		const { items, start } = stored();
-		const key = 'null3d.calibration:my-game';
+		const key = 'null3d.calibration:webgpu:my-game';
 		const { since: _since, starts: _starts, ...older } = JSON.parse(items.get(key) ?? '{}');
 		items.set(key, JSON.stringify(older));
 		const age = RECALIBRATE_AGE_MS / DAY_MS;

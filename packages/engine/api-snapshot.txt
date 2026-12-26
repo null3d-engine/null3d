@@ -732,6 +732,7 @@ export interface EngineOptions {
 
 export interface EngineQuality {
 	readonly antialias: 'fxaa' | 'msaa' | 'none';
+	readonly antialiasSettled: boolean;
 	readonly lowestTier: boolean;
 	readonly pixelRatio: number;
 	readonly preset: QualityPreset;
@@ -2805,6 +2806,7 @@ export type ShaderFeature = (typeof SHADER_FEATURES)[number];
 
 export interface ShaderOptions<Wgsl extends CompiledWgsl | string = CompiledWgsl | string> extends StandardBaseOptions {
 	castsStill?: boolean;
+	discards?: boolean;
 	sceneInputs?: readonly SceneInput[];
 	swayDistance?: number;
 	textures?: NoInfer<TextureValues<Wgsl>>;
@@ -3243,6 +3245,7 @@ export interface TextureData extends TextureOptions {
 	flipY?: boolean;
 	format?: TextureFormat;
 	height: number;
+	remake?: () => TextureDataArray;
 	sourceFormat?: TextureSourceFormat;
 	width: number;
 }
@@ -4624,7 +4627,6 @@ declare const ERROR_FIXES: {
 	E1503: string;
 	E1504: string;
 	E1505: string;
-	E1506: string;
 };
 
 type Field<Text extends string> = Trim<Text> extends '' ? unknown : Trim<Text> extends `${infer Name}:${infer Type}` ? Squeeze<Type> extends keyof Spellings ? {

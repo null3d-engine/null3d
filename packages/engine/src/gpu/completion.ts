@@ -434,18 +434,33 @@ export class FenceCompletion {
 	/** The timers of the latest submit's early checks, which `checksSet` counts. */
 	private readonly checks: ReturnType<typeof setTimeout>[] = [];
 	private checksSet = 0;
+	/** The times that the latest submit's early checks were set for, in order. */
+	private readonly due = new Float64Array(EARLY_CHECKS);
+	/** The latest submit's early checks that have run, which run in the order of their times. */
+	private checksRun = 0;
 	/**
-	 * The early check of the fences, made once so that setting it allocates nothing. Once every fence
-	 * signaled, it clears the checks that still wait.
+	 * The early check of the fences, made once so that setting it allocates nothing. It counts as
+	 * having looked at the fences at the time it was set for: a timer runs late, never early, so a
+	 * frame that it finds unfinished was unfinished then. It reads no clock, as on the browser's
+	 * middle tier each reading makes a number object, at every check. Once every fence signaled, or
+	 * the context is lost, it clears the checks that still wait.
 	 */
 	private readonly earlyCheck = () => {
-		this.collect();
-		if (this.tail === this.head) this.clearChecks();
+		const { seen } = this;
+		const due = this.due[this.checksRun++ % EARLY_CHECKS] as number;
+		if (due > (seen[CHECKED] as number)) seen[CHECKED] = due;
+		this.collect(false);
+		if (this.over?.aborted || this.tail === this.head) this.clearChecks();
 	};
 
+	/**
+	 * `over` aborts once the renderer lost or gave up its context. The tracker then makes no more GL
+	 * calls: its fences went with the context, and the context that comes back refuses them.
+	 */
 	constructor(
 		private readonly gl: WebGL2RenderingContext,
 		metrics: ArrayBufferLike,
+		private readonly over?: AbortSignal,
 	) {
 		this.frames = new InFlight(new FrameRecorder(metrics, Role.Completion));
 	}
@@ -468,9 +483,13 @@ export class FenceCompletion {
 		this.clearChecks();
 		const step = gap * EARLY_CHECK_STEP_SHARE;
 		const report = reportWithin(this.frames.recorder.reportMs, gap);
-		for (let k = 0; k < EARLY_CHECKS; k++)
-			this.checks[k] = setTimeout(this.earlyCheck, report + step * (k + 1));
+		for (let k = 0; k < EARLY_CHECKS; k++) {
+			const wait = report + step * (k + 1);
+			this.due[k] = at + wait;
+			this.checks[k] = setTimeout(this.earlyCheck, wait);
+		}
 		this.checksSet = EARLY_CHECKS;
+		this.checksRun = 0;
 	}
 
 	/**
@@ -484,8 +503,9 @@ export class FenceCompletion {
 		next: () => Promise<void> = nextTask,
 		pause: () => Promise<void> = pauseReport,
 	): Promise<number | undefined> {
-		const { gl } = this;
+		const { gl, over } = this;
 		const time = async () => {
+			if (over?.aborted) return undefined;
 			const start = performance.now();
 			const fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
 			gl.flush();
@@ -496,12 +516,12 @@ export class FenceCompletion {
 					if (at - start > REPORT_LIMIT_MS) return undefined;
 					await next();
 					const hop = performance.now() - at;
-					if (hop > REPORT_HOP_MS) return undefined;
+					if (over?.aborted || hop > REPORT_HOP_MS) return undefined;
 					at += hop;
 				}
 				return performance.now() - start;
 			} finally {
-				gl.deleteSync(fence);
+				if (!over?.aborted) gl.deleteSync(fence);
 			}
 		};
 		return measureReport(this.frames, time, pause);
@@ -519,12 +539,12 @@ export class FenceCompletion {
 	 */
 	unfinished(): number {
 		const { gl } = this;
-		this.collect();
+		this.collect(true);
 		const unfinished = this.frames.unfinished();
 		for (let forgotten = this.frames.takeForgotten(); forgotten > 0; forgotten--) {
 			const slot = this.tail++ % SLOTS;
 			const fence = this.fences[slot] ?? null;
-			if (fence) gl.deleteSync(fence);
+			if (fence && !this.over?.aborted) gl.deleteSync(fence);
 			this.fences[slot] = null;
 		}
 		return unfinished;
@@ -532,11 +552,15 @@ export class FenceCompletion {
 
 	/**
 	 * Records the frames whose fences have signaled, oldest first, as finished now. The frames it
-	 * finds finished together share the time since the last completion.
+	 * finds finished together share the time since the last completion. A lost context's frames stay
+	 * unfinished. A `timed` check first reads the clock for the time it looked at the fences. The
+	 * check stays in one function that every check calls, so the browser takes it to its top tier,
+	 * where the reading makes no object.
 	 */
-	private collect(): void {
+	private collect(timed: boolean): void {
+		if (this.over?.aborted) return;
 		const { gl } = this;
-		this.seen[CHECKED] = performance.now();
+		if (timed) this.seen[CHECKED] = performance.now();
 		let done = 0;
 		while (this.tail < this.head) {
 			const slot = this.tail % SLOTS;

@@ -35,7 +35,6 @@ import {
 	gpuOcclusionChoice,
 	memoryPreset,
 	type PresetRequest,
-	presetCapped,
 	textureMemoryCap,
 	uncheckedPreset,
 	visitorPreset,
@@ -60,7 +59,13 @@ import type { Drawing } from '../render/recovery';
 import type { DrawingPreload, EarlyStart, Renderer, Tier } from '../render/renderer';
 import type { FeatureStats } from '../scene/features';
 import { awaitLater } from '../shared/await-later';
-import { controlViews, createControlBuffer, Slot } from '../shared/control';
+import {
+	controlViews,
+	createControlBuffer,
+	DIGEST_FAULT,
+	DIGEST_ON,
+	Slot,
+} from '../shared/control';
 import { type Build, type CoreGlue, coreUrls, loadGlue, startCore } from '../shared/core';
 import { URL_SWITCHES_OPTION } from '../shared/dev';
 import { FEATURE_STATS_MESSAGE, mergeFeatureStats } from '../shared/feature-stats';
@@ -183,7 +188,12 @@ import {
 import { PathStore, pathConditions, refusedBefore, refusedInPage } from './path-store';
 import { PermutationRecording } from './permutation-recording';
 import { PipelineProgress } from './pipeline-progress';
-import { BuildStallNote, PipelineStore, pipelineConditions } from './pipeline-store';
+import {
+	BuildOrderNote,
+	BuildStallNote,
+	PipelineStore,
+	pipelineConditions,
+} from './pipeline-store';
 import type { PlayNote } from './play-note';
 import { type PointerLockOptions, requestPointerLock } from './pointer-lock';
 import { watchPreferences } from './preferences';
@@ -251,9 +261,10 @@ export interface EngineOptions {
 	sketchData?: unknown;
 	/**
 	 * The quality preset: `auto`, the default, lets the engine choose one for the device, and
-	 * `low`, `medium`, `high` or `ultra` names one. The GPU path caps it: WebGL2 and WebGPU's
-	 * compatibility mode run at most `medium`. After a start that crashed the tab, the engine starts
-	 * a preset lower. Another value fails with E1213. The `?preset=` switch wins over it.
+	 * `low`, `medium`, `high` or `ultra` names one. WebGPU and WebGL2 run every preset; WebGPU's
+	 * compatibility mode, a reduced GPU, runs `medium` at most. After a start that crashed the tab,
+	 * the engine starts a preset lower. Another value fails with E1213. The `?preset=` switch wins
+	 * over it.
 	 */
 	preset?: 'auto' | QualityPreset;
 	/**
@@ -390,11 +401,10 @@ export interface EngineOptions {
 	 * The steps of each ray of the sky's volumetric cloud tier when the engine starts, a whole
 	 * number from 0 to 64. Above 0 the sky draws volumetric clouds in place of the flat layer, from
 	 * the same cloud settings; 0 draws the flat layer. Without it, the quality preset sets it: 0 on
-	 * Low and Medium, 32 on High and 48 on Ultra. It lets a page on WebGL2 or in compatibility mode,
-	 * whose presets stop at Medium, draw the tier. The sky's environment map marches at most 16
-	 * steps, and draws them only when this option is above 0, because the map picks its tier's
-	 * shaders at the page's start. A sketch can change the sky's count during play with
-	 * `quality.set`. Another value fails with E1213.
+	 * Low and Medium, 32 on High and 48 on Ultra. It lets a page at a lighter preset draw the tier.
+	 * The sky's environment map marches at most 16 steps, and draws them only when this option is
+	 * above 0, because the map picks its tier's shaders at the page's start. A sketch can change the
+	 * sky's count during play with `quality.set`. Another value fails with E1213.
 	 */
 	cloudSteps?: number;
 	/**
@@ -803,7 +813,7 @@ export interface EngineCapabilities {
 	 * test. Both paths show the same colors. Edges differ a little with MSAA, because the 8-bit path
 	 * averages the samples after the tone mapping. It reports the path that the engine started on:
 	 * in compatibility mode, bloom moves the engine to HDR color with FXAA when a sketch turns it on,
-	 * and so does a `subsurfaceSamples` setting above 0 that the page or the sketch gives.
+	 * and so do High's and Ultra's bounce light and skin blur once they will draw.
 	 */
 	hdr: boolean;
 	/**
@@ -952,6 +962,14 @@ export interface EngineQuality {
 	 */
 	readonly antialias: 'none' | 'fxaa' | 'msaa';
 	/**
+	 * False while the anti-aliasing mode may still change for the scene as it stands. In
+	 * compatibility mode, the engine measures whether the screen-space bounce light shows before it
+	 * trades FXAA for MSAA, and it measures again after the lighting, the scene or the view changed
+	 * as a whole. Until that measure answers, edges may still change their look, so a test that
+	 * compares frames waits for this.
+	 */
+	readonly antialiasSettled: boolean;
+	/**
 	 * Device pixels per CSS pixel of the canvas, after the `maxPixelRatio` setting. Times
 	 * `renderScale`, it gives the device pixels per CSS pixel that the scene draws at.
 	 */
@@ -1043,9 +1061,6 @@ export function resetMissingWords(): void {
 	unavailableShaders.clear();
 	(globalThis as { __null3dMissingWords?: number[] }).__null3dMissingWords = [];
 }
-
-/** True once an engine on the page has warned that a named preset ran on WebGL2 without WebGPU. */
-let warnedCappedPreset = false;
 
 /**
  * The page's video calls. The video support's code loads at the first call, and the calls that come
@@ -3239,6 +3254,11 @@ async function startEngine(
 	 * as the thread that draws counts them.
 	 */
 	let stallNote: BuildStallNote | undefined;
+	let orderNote: BuildOrderNote | undefined;
+	const followBuilds = () => {
+		stallNote?.follow(slots);
+		orderNote?.follow(slots);
+	};
 	/**
 	 * Ends the start when the caller cancels it, or when a thread fails before the engine has
 	 * started. A thread that fails then, such as the one that draws, leaves the start waiting for
@@ -3408,11 +3428,11 @@ async function startEngine(
 			sceneBuilt.reached();
 		},
 		calibrating: (done, total, preset, waits) => {
-			stallNote?.follow(slots);
+			followBuilds();
 			if (Atomics.load(slots, Slot.Running) !== 0) calibration?.report(done, total, preset, waits);
 		},
 		settled: () => {
-			stallNote?.follow(slots);
+			followBuilds();
 			if (workFailed) return;
 			marks.mark('settled', performance.now());
 			pipelineProgress?.finish();
@@ -3590,6 +3610,9 @@ async function startEngine(
 	}
 	if (switches.replayDelay !== undefined)
 		Atomics.store(slots, Slot.ReplayDelayMs, switches.replayDelay);
+	if (switches.digest)
+		Atomics.store(slots, Slot.DigestLists, switches.digest === 'fault' ? DIGEST_FAULT : DIGEST_ON);
+	if (DEV && switches.bounceCounts) Atomics.store(slots, Slot.BounceCounts, 1);
 	// Hold mode, a replay and the image tests draw each frame as it is: a still view there must not
 	// accumulate or rest, so a captured frame is the frame the sketch drew once.
 	if (
@@ -3983,7 +4006,15 @@ async function startEngine(
 	startTried = true;
 	try {
 		const report = await abortable(
-			probeCapabilities(powerPreference, presetRequest.hints, switches.multiDraw, signal),
+			probeCapabilities(
+				powerPreference,
+				presetRequest.hints,
+				{
+					multiDraw: switches.multiDraw,
+					floatReadback: switches.floatReadback,
+				},
+				signal,
+			),
 			signal,
 		);
 		const probeMs = performance.now() - startedAt;
@@ -4074,9 +4105,7 @@ async function startEngine(
 		// The preset at which the game seems to have died in this tab, which takes its note out.
 		const died = firstRunParts?.takePlayEnd(gameKey, kind !== 'desktop');
 		if (firstRunParts) {
-			const store = new firstRunParts.CalibrationStore(gameKey, {
-				highest: withinTier('ultra', tier),
-			});
+			const store = new firstRunParts.CalibrationStore(gameKey, { tier });
 			calibrationStore = store;
 			// The calibration waits for the scene's pipelines, and its frames build those of the
 			// other presets ahead, so from its first report its stage counts the start's wait. The
@@ -4127,21 +4156,6 @@ async function startEngine(
 			: uncheckedPreset(presetRequest, tier, resumes);
 		const preset = choosesItself ? automatic : (chosenByVisitor ?? chosen);
 		const chosenForSettings = chosenByVisitor ?? chosen;
-		// A page that names a heavier preset than WebGL2 can run gets Medium with no other sign. When
-		// the browser reports WebGPU but offers no adapter, the browser's start switch is the cause.
-		if (
-			DEV &&
-			!warnedCappedPreset &&
-			tier === 'webgl2' &&
-			presetCapped(presetRequest.wanted, tier) &&
-			report.webgpu.available &&
-			!report.webgpu.compatibilityAdapter
-		) {
-			warnedCappedPreset = true;
-			console.warn(
-				`null3D: this page asked for the ${presetRequest.wanted} preset, and runs ${preset} on WebGL2. The browser reports WebGPU but offers no adapter: Chromium offers one only when it starts with --enable-unsafe-webgpu. Start the browser with that switch to draw the WebGPU presets.`,
-			);
-		}
 		// Occlusion culling on the GPU needs WebGPU's compute passes. Phones and tablets run it only
 		// when the page asks.
 		const gpuOcclusion =
@@ -4269,6 +4283,7 @@ async function startEngine(
 			hold: hold !== undefined || replay !== undefined,
 			glTiming: switches.glTiming,
 			gpuSamples: switches.gpuSamples,
+			digests: switches.digest !== undefined,
 			preload: options.preload,
 			// The recording run lists the words that the scene draws with, for a narrowed build.
 			recordPermutations: switches.permutations === 'record',
@@ -4306,6 +4321,8 @@ async function startEngine(
 			// A start after enough stalls of earlier starts' builds ahead builds none.
 			stallNote = new BuildStallNote(sketchKey(sketchUrl));
 			stallNote.start(slots);
+			orderNote = new BuildOrderNote();
+			orderNote.start(slots);
 		}
 		// The GPU path and the device choose the renderers and the shader files that the thread that
 		// draws loads first, and the GPU device that it asks for, so it starts them now, while the core
@@ -4756,7 +4773,7 @@ async function startEngine(
 				firstFrame.drawn();
 				chosenPath?.drew();
 				// A stall that the probe found while the first frame waited is stored at once.
-				stallNote?.follow(slots);
+				followBuilds();
 				// A held frame is the scene that hold mode shows, so the scene is built and settled with it.
 				if (hold !== undefined) {
 					events.built?.();
@@ -4783,11 +4800,9 @@ async function startEngine(
 		 * code, so the error that the frame reported, with its cause, takes its place.
 		 */
 		const failCapture = (error: unknown): never => {
+			const known = error instanceof EngineError ? error : errorOfMessage(messageOf(error));
 			throw (
-				(error instanceof EngineError &&
-					stopCause.startsWith(error.code) &&
-					errorOfMessage(stopCause)) ||
-				error
+				(known && stopCause.startsWith(known.code) && errorOfMessage(stopCause)) || known || error
 			);
 		};
 		/** Throws the error of a thread that draws when it could not capture a frame. */
@@ -4812,9 +4827,9 @@ async function startEngine(
 				if (reply?.type !== 'captured') return captureFailure(reply);
 				taken = reply;
 			}
-			const { width, height, pixels, frame, refused } = taken;
+			const { width, height, pixels, frame, refused, digests } = taken;
 			reportRefused(refused);
-			return { width, height, pixels, frame };
+			return { width, height, pixels, frame, digests };
 		};
 		/**
 		 * Draws a frame offscreen on the thread that draws, which encodes it as a PNG file. Hold
@@ -5011,6 +5026,7 @@ async function startEngine(
 				return {
 					preset: mode.preset,
 					antialias: antialiasMode(Atomics.load(slots, Slot.Antialias)),
+					antialiasSettled: Atomics.load(slots, Slot.AntialiasOpen) === 0,
 					pixelRatio: views.slotFloats[Slot.PixelRatio] as number,
 					renderScale: Atomics.load(slots, Slot.RenderScale) / 1000,
 					lowestTier: Atomics.load(slots, Slot.LowestTier) !== 0,
@@ -5247,6 +5263,8 @@ async function startEngine(
 			// The held frame built every pipeline that the scene draws with, so its words are
 			// complete here, before the page publishes the frame the tool waits on.
 			stopRecording();
+			if (switches.digest || switches.bounceCounts)
+				publishHeldFacts(held.digests ?? [], slots, report);
 			// A replay shows its last frame and draws no frame after it, so the scene is built and
 			// settled with that frame, which is drawn now.
 			if (replay !== undefined) {
@@ -5293,6 +5311,31 @@ async function startEngine(
 		await errorFixesReady();
 		throw e;
 	}
+}
+
+/**
+ * Publishes, for the ?digest=on test switch, what an image test compares beside the held frame's
+ * pixels as `window.__null3dHeldFacts`: the digests of the lists that the thread that draws
+ * replayed, the anti-aliasing that the frames drew with, and the GPU's maker, lower case, as
+ * WebGPU's adapter or the WebGL2 renderer names it. Under ?bounce-counts=on it adds the bounce
+ * light's counts of the held frame: HDR color's measure, the 8-bit path's estimate and the texels
+ * that each read, -1 for a count that never came.
+ */
+function publishHeldFacts(digests: string[], slots: Int32Array, report: CapabilityReport): void {
+	const count = (slot: number) => Atomics.load(slots, slot) - 1;
+	(globalThis as { __null3dHeldFacts?: unknown }).__null3dHeldFacts = {
+		digests,
+		antialias: antialiasMode(Atomics.load(slots, Slot.Antialias)),
+		gpuVendor: (report.webgpu.adapterInfo?.vendor || report.webgl2.renderer || '').toLowerCase(),
+		...(DEV &&
+			Atomics.load(slots, Slot.BounceCounts) !== 0 && {
+				bounceCounts: {
+					hdr: count(Slot.BounceHdrCount),
+					estimate: count(Slot.BounceEstimateCount),
+					texels: Atomics.load(slots, Slot.BounceCountTexels),
+				},
+			}),
+	};
 }
 
 /**
