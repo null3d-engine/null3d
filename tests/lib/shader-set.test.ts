@@ -14,6 +14,7 @@ import {
 	type ShaderVariants,
 	wgslFirstUseFiles,
 } from '../../packages/engine/src/generated/shaders.ts';
+import { entryPart } from '../../packages/engine/src/gpu/webgpu/entry-part.ts';
 import {
 	glslProgramsOf,
 	inShaderSet,
@@ -154,6 +155,32 @@ describe('the generated shader set', () => {
 				const held = await keysOfCombinedTables(target);
 				expect([target, held.length > 0]).toEqual([target, true]);
 				expect([target, files.filter((key) => key.includes('+'))]).toEqual([target, held]);
+			}
+		},
+		LOADING_MS,
+	);
+
+	// A mesh's vertex color and an instance's row change the vertex stage alone, so a browser that
+	// compiled the fragment stage of one build has it for the others.
+	it(
+		'gives the builds with and without vertex colors and row values one fragment stage',
+		async () => {
+			const every = await everyShader();
+			for (const shader of ['lit', 'standard_maps', 'subsurface', 'moment_lit']) {
+				const plain = (name: string) => name.replace(/_(vertex_color|row_values)(?=_|$)/g, '');
+				const parts = new Map<string, string>();
+				let shared = 0;
+				for (const [variant, { wgsl }] of Object.entries(every[shader] as ShaderVariants)) {
+					for (const [pipeline, { fragment }] of Object.entries(wgsl?.pipelines ?? {})) {
+						if (!wgsl || !fragment) continue;
+						const key = `${plain(variant)}.${pipeline}`;
+						const part = entryPart(wgsl.source, fragment);
+						if (parts.has(key)) shared++;
+						expect([variant, pipeline, parts.get(key) ?? part]).toEqual([variant, pipeline, part]);
+						parts.set(key, part);
+					}
+				}
+				expect([shader, shared > 0]).toEqual([shader, true]);
 			}
 		},
 		LOADING_MS,
