@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { InstanceBatch, MeshArrays, Texture } from '@null3d/engine';
+import type { ImpostorLeafLight } from './bake';
 import { createImpostors, ImpostorBatch, type ImpostorContext } from './batch';
 import type { OctahedralAtlas } from './octahedral';
 import { encodeImpostorSurface } from './surface';
@@ -38,6 +39,8 @@ function fakeContext(count: number) {
 		levels?: { mesh: unknown; error: number }[];
 		uniformCells?: readonly number[];
 		uniformOffset?: readonly number[];
+		leafMask?: readonly number[];
+		through?: readonly [unknown, unknown] | undefined;
 		alphaMode?: string;
 		alphaToCoverage?: boolean | string;
 		castsStill?: boolean;
@@ -55,7 +58,13 @@ function fakeContext(count: number) {
 		} as unknown as ImpostorContext['scene'],
 		materials: {
 			shader: (options: {
-				uniforms?: { cells?: readonly number[]; offset?: readonly number[] };
+				uniforms?: {
+					cells?: readonly number[];
+					offset?: readonly number[];
+					leafMask?: readonly number[];
+				};
+				diffuseTransmission?: number;
+				diffuseTransmissionColor?: unknown;
 				alphaMode?: string;
 				alphaToCoverage?: boolean | string;
 				castsStill?: boolean;
@@ -63,6 +72,11 @@ function fakeContext(count: number) {
 			}) => {
 				seen.uniformCells = options.uniforms?.cells;
 				seen.uniformOffset = options.uniforms?.offset;
+				seen.leafMask = options.uniforms?.leafMask;
+				seen.through =
+					'diffuseTransmission' in options
+						? [options.diffuseTransmission, options.diffuseTransmissionColor]
+						: undefined;
 				seen.alphaMode = options.alphaMode;
 				seen.alphaToCoverage = options.alphaToCoverage;
 				seen.castsStill = options.castsStill;
@@ -104,6 +118,7 @@ function cardsOf(
 		room?: number;
 		offset?: readonly [number, number, number];
 		alphaMode?: 'mask' | 'blend';
+		leafLight?: ImpostorLeafLight;
 	} = {},
 ) {
 	const { ctx, batch, seen } = fakeContext(positions.length / 3);
@@ -143,6 +158,17 @@ describe('createImpostors', () => {
 		// A card is one flat quad: a single-sided one would be culled whole by the shadow pass,
 		// whose casters draw with front faces culled.
 		expect(seen.doubleSided).toBe(true);
+	});
+
+	test('lets light through the leaves only where the bake found some', () => {
+		// A material without the option draws with the builds that do not light its back.
+		const solid = cardsOf([0, 0, 0]);
+		expect(solid.seen.through).toBeUndefined();
+		expect(solid.seen.leafMask).toEqual([0, 0, 0, 0]);
+		const leafLight = { share: 0.1, color: [0.7, 1, 0.3], mask: [-3, 4, 0.2] } as const;
+		const leafy = cardsOf([0, 0, 0], ATLAS, undefined, undefined, { leafLight });
+		expect(leafy.seen.through).toEqual([0.1, [0.7, 1, 0.3]]);
+		expect(leafy.seen.leafMask).toEqual([-3, 4, 0.2, 0]);
 	});
 
 	test('scales the stored depth with each card, as a share of the height of `size`', () => {

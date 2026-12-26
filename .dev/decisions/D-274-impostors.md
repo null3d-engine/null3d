@@ -375,19 +375,31 @@ that darkens itself.
 
     | Plant, occlusion | Midday | Afternoon | Golden |
     |---|---|---|---|
-    | Olive, 0.6 | 1.00, 0.91, 0.85 | 1.08, 0.99, 0.93 | 1.07, 0.94, 0.87 |
-    | Stone pine, 0.25 | 1.04, 1.02, 0.78 | 1.04, 1.02, 0.79 | 1.03, 0.95, 0.71 |
-    | Holm oak, 1 | 1.07, 0.99, 0.77 | 1.12, 1.04, 0.82 | 1.08, 0.97, 0.74 |
-    | Cypress, 0.2 | 1.06, 1.05, 0.87 | 1.01, 0.99, 0.87 | 0.97, 0.95, 0.82 |
+    | Olive, 0.85 | 1.09, 1.01, 0.98 | 1.14, 1.04, 1.00 | 1.03, 0.95, 0.90 |
+    | Stone pine, 1 | 1.12, 1.11, 0.87 | 1.08, 1.07, 0.83 | 1.10, 1.08, 0.74 |
+    | Holm oak, 0.8 | 1.05, 0.99, 0.69 | 1.03, 0.97, 0.67 | 0.97, 0.92, 0.59 |
+    | Cypress, 1 | 1.07, 1.05, 0.70 | 1.11, 1.09, 0.67 | 1.06, 1.02, 0.67 |
+    | Oleander, 0.85 | 1.04, 0.97, 0.90 | 1.15, 1.07, 0.97 | 1.05, 0.96, 0.87 |
 
-    At 80 and 40 pixels every mean lies within 12% of the plant's light. One occlusion for all four
-    plants, 0.7, reaches 17%.
+    The values hold for the light of decision 22, and for trees whose leaves and cards both draw fully
+    matte. At 80 and 40 pixels every mean lies within 15% of the plant's light.
 
-    With the sun ahead of the viewer, a few lit leaves on a dark crown give most of the light, and a
-    card cannot hold each one. The mean of three such headings lies between 0.79 and 1.20 at 80 and 40
-    pixels. One heading of the olive in the Afternoon reaches 1.37 at 80 pixels. Leaves deep in its
-    crown face the sun with nothing to shade them, so pale patches show low in the crown. No
-    channel is free for a shade of each leaf (see Ruled out).
+    The olive's leaves shade each other from the sun more than the bake's shade of the open sky holds.
+    A longer reach of that shade changes its leaves by 2%, and without more the card is up to 37% too
+    bright. So the olive's bake also multiplies the leaves' color, and the light through them, by 0.7.
+    The bake tool names this value `sunlit`, beside the plant's occlusion. The oleander's is 0.8.
+
+    The oleander's narrow leaves average away on the small levels of its leaf map, and its broad
+    flowers do not. At the level that its distance gives, its card kept few green leaves and 63% of
+    the shrub's cover. So its card bakes from the map's fourth level at the smallest.
+
+    A side is the mean of three headings, with the sun behind the viewer, at the side or behind the
+    tree. The worst lies within 14% on the holm oak and 24% on the cypress and the pine. The olive's
+    lies 32% above the tree with the sun behind the viewer. Against the Golden sun it lies 34% below:
+    the tree has a thin bright edge there, which its card does not hold.
+
+    At 20 pixels the plant's own mesh gets brighter, because it stands past the sun's shadows. The
+    Island hands its plants over at 40 pixels or more, so no card stands beside such a mesh.
 
 20. Both atlases carry mip levels, and a card reads no level where a cell is under 32 pixels. Without
     levels, a card 20 pixels tall read one texel in six from a cell of 128, so single leaves that
@@ -459,6 +471,32 @@ that darkens itself.
     shadow lookup needs. A card that blends, and a painted picture with no depth, stay flat too. The
     corners stay inside the bounds of the flat picture, so the culling and the hand-over keep their
     distances. Larger bounds would start the cards after their meshes thin out.
+
+22. A card lets light through its leaves by the engine's own law for thin surfaces. The bake takes each
+    part's `diffuseTransmission` and its color, and gives the card one share and one color. Without
+    this light a card seen against the sun was up to half as bright as its plant.
+
+    The trunk lets no light through, and no channel of the atlases is free for a mask. The bake knows
+    the part of every texel, so it finds the vector that best tells the leaves' colors from the
+    wood's: Fisher's linear discriminant over the red and green shares of the linear color. The card
+    takes the vector's product with the color that it reads anyway. This costs no read and no texture.
+    The shares leave the brightness out, so the baked shade does not move a leaf toward the wood.
+    Where the two mean colors lie closer than the color bytes' rounding, the whole card is leaf: a
+    vector from rounding alone would put dark speckles on the crown.
+
+    The sun's light from behind fades from the crown's side toward the sun to nothing at its middle, by
+    the stored depth. The length of the mean normal dims it too, as it dims the light on the front.
+    The sky's light from behind passes everywhere. The fade acts through the light that the shadows
+    leave, so a card that receives no shadows passes the sun's light everywhere, as its mesh does.
+
+    The eye stands up to 19 degrees off the nearest view of a five by five grid. A stored normal can
+    then face away from the eye. A leaf shows its other side there, so its normal turns about, as the
+    engine turns the back of a two-sided leaf. Without the turn, leaves at the crown's rim shone
+    against a low sun, as a pale patch much wider than the plant's thin bright edge.
+
+    A solid surface has no other side to show, and a full turn drew a seam at the rim of a smooth tree.
+    The card mirrors such a normal across the plane that stands square to the view. The mask of the
+    leaves' colors picks the way, and a card with no light through its leaves mirrors every normal.
 
 ## Ruled out
 
