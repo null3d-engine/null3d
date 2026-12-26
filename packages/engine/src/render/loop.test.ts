@@ -570,23 +570,40 @@ describe('the hold loop', () => {
 		expect(drawn).toEqual([1]);
 	});
 
-	it('keeps drawing a held frame past the clock while callbacks still come', async () => {
+	it('keeps drawing held frames past the clock while each frame draws within it', async () => {
+		const { metrics, slots, drawn, renderer } = setup();
+		// Five held frames draw one per callback, slower in all than the clock, as a hold whose
+		// rounds go on behind slow builds does.
+		const hold = new HoldLoop(slots, renderer, metrics);
+		Atomics.store(slots, Slot.HeldFrom, 3);
+		Atomics.store(slots, Slot.FramesPublished, 7);
+		const held = hold.drawHeld(40).then(
+			() => 'resolved',
+			(error: Error) => error.message,
+		);
+		for (let call = 0; call < 5; call++) {
+			await new Promise((resolve) => setTimeout(resolve, 15));
+			refresh(DISPLAY_HZ, 1);
+		}
+		expect(await held).toBe('resolved');
+		expect(drawn).toEqual([3, 4, 5, 6, 7]);
+	});
+
+	it('fails by the clock when a held frame never finishes building, though callbacks come', async () => {
 		const { metrics, slots, drawn, builds, renderer } = setup();
-		// The pipelines build for longer than the clock, as a software GPU's can, while the page
-		// still runs its animation frame callbacks.
-		builds.left = 6;
+		builds.left = 1_000_000;
 		const hold = new HoldLoop(slots, renderer, metrics);
 		Atomics.store(slots, Slot.FramesPublished, 7);
 		const held = hold.drawHeld(40).then(
 			() => 'resolved',
 			(error: Error) => error.message,
 		);
-		for (let call = 0; call < 7; call++) {
+		for (let call = 0; call < 6; call++) {
 			await new Promise((resolve) => setTimeout(resolve, 15));
 			refresh(DISPLAY_HZ, 1);
 		}
-		expect(await held).toBe('resolved');
-		expect(drawn).toEqual([7]);
+		expect(await held).toContain('no held frame drew within');
+		expect(drawn).toEqual([]);
 	});
 
 	it('fails by the stopped clock when the page runs no callbacks', async () => {

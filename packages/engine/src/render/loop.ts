@@ -787,19 +787,23 @@ export class HoldLoop implements RenderLoop {
 			let drawn = 0;
 			// The hold's frames draw from animation frame callbacks, so a page whose clock stops runs
 			// none and this promise never settles. The clock ends it by naming the stopped clock, as a
-			// capture's wait for a live frame does. Each callback starts the clock again, so a hold
-			// whose frames go on, slowly, behind long builds or the bounce light's rounds, never
-			// reads as a stopped clock however long it draws.
+			// capture's wait for a live frame does. Each held frame that draws starts the clock again,
+			// so a hold whose frames go on, slowly, behind long builds or the bounce light's rounds,
+			// passes however long it draws, and a frame whose pipelines never finish building fails by
+			// name. The clock sits above the longest wait between two held frames, a capture's wait for
+			// pipelines (`BUILD_WAIT_LIMIT_MS`), which the rounds' own waits match.
+			let called = false;
 			const stopped = () =>
 				reject(
 					new Error(
-						`the frame clock stopped: no animation frame callback came within ${(clockMs / 1000).toFixed(0)} seconds, so the held frame cannot draw`,
+						called
+							? `no held frame drew within ${(clockMs / 1000).toFixed(0)} seconds, though animation frame callbacks came: a held frame's pipelines or the bounce light's rounds did not finish`
+							: `the frame clock stopped: no animation frame callback came within ${(clockMs / 1000).toFixed(0)} seconds, so the held frame cannot draw`,
 					),
 				);
 			let clock = setTimeout(stopped, clockMs);
 			const attempt = (timestamp: number) => {
-				clearTimeout(clock);
-				clock = setTimeout(stopped, clockMs);
+				called = true;
 				this.presenter.beginWork();
 				const published = Atomics.load(this.slots, Slot.FramesPublished);
 				const from = Atomics.load(this.slots, Slot.HeldFrom);
@@ -837,6 +841,9 @@ export class HoldLoop implements RenderLoop {
 						this.presenter.draw(frame, timestamp, stale);
 						this.presenter.worked();
 						drawn = frame;
+						clearTimeout(clock);
+						clock = setTimeout(stopped, clockMs);
+						called = false;
 						if (frame < published || rounds) requestAnimationFrame(attempt);
 						else {
 							clearTimeout(clock);

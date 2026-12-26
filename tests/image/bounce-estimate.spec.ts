@@ -5,16 +5,17 @@
 // margin. So it must never find the light negligible where HDR color's measure finds that it shows.
 //
 // Under ?bounce-counts=on, held frames that measure the light in HDR color then draw on the 8-bit
-// path until one counts the estimate, and the held facts carry both counts. The test loads each
-// scene and preset, and fails on any frame whose estimate answers negligible where the measure
-// answers that the light shows. It reports the frames that it covers, and the ones that answer the
-// other way, which keep HDR color with FXAA where MSAA would do: the price of the estimate.
+// path until one counts the estimate, and the held facts carry both counts. The tests load each
+// scene and preset, and fail on any frame whose estimate answers negligible where the measure
+// answers that the light shows, and on a page that should count and counts nothing. They report
+// each frame that they cover, and mark the ones that answer the other way, which keep HDR color
+// with FXAA where MSAA would do: the price of the estimate.
 //
 // The short list runs in the suite. NULL3D_BOUNCE_ESTIMATE=all runs every compatibility mode scene
 // of the manifest at High and Ultra, the presets whose bounce light draws, which takes hours on the
 // software GPU, and a list of the short list's test names, joined by commas, runs those alone.
 
-import { expect, test } from '@playwright/test';
+import { expect, type Page, test } from '@playwright/test';
 import { NEGLIGIBLE_SHARE } from '../../packages/engine/src/quality/bounce-verdict.ts';
 import { loadResult } from '../lib/page-result.ts';
 import { failureText } from '../lib/runs.ts';
@@ -84,56 +85,65 @@ function countedPath(path: string, preset: string): string {
 	return `${at}&bounce-counts=on`;
 }
 
-test(`the 8-bit path's estimate never finds the bounce light negligible where HDR color's measure finds that it shows`, async ({
-	page,
-}) => {
-	test.setTimeout(runs.reduce((sum, run) => sum + pageMs(run) + 10_000, 0) * presets.length);
-	const covered: string[] = [];
-	const missed: string[] = [];
-	const price: string[] = [];
-	const uncounted: string[] = [];
-	const failed: string[] = [];
-	for (const run of runs)
-		for (const preset of presets) {
-			const name = `${run.test} at ${preset}`;
-			const result = await loadResult(page, countedPath(run.path, preset), pageMs(run));
-			if (!result.ok) {
-				failed.push(`${name}: ${failureText(result)}`);
-				continue;
-			}
-			const counts = await page.evaluate(
-				() =>
-					(globalThis as { __null3dHeldFacts?: { bounceCounts?: Counts } }).__null3dHeldFacts
-						?.bounceCounts,
-			);
-			if (!counts || counts.hdr < 0 || counts.estimate < 0) {
-				// HDR color's count without the estimate's means the estimate's frames gave up.
-				if ((counts && counts.hdr >= 0) || (!all && COUNTED[run.test]?.includes(preset)))
-					failed.push(
-						`${name}: counted HDR ${counts?.hdr ?? -1}, estimate ${counts?.estimate ?? -1}`,
-					);
-				else uncounted.push(name);
-				continue;
-			}
-			const share = (counted: number) => (counted / counts.texels).toPrecision(3);
-			const line = `${name}: HDR ${share(counts.hdr)}, estimate ${share(counts.estimate)} of ${counts.texels} texels`;
-			covered.push(line);
-			const hdrShows = !negligible(counts.hdr, counts.texels);
-			const estimateShows = !negligible(counts.estimate, counts.texels);
-			if (hdrShows && !estimateShows) missed.push(line);
-			if (estimateShows && !hdrShows) price.push(line);
-		}
-	const scenes = new Set(covered.map((line) => line.split(' at ')[0])).size;
-	console.log(
-		[
-			`the estimate covered ${covered.length} held frames of ${scenes} scenes; ${uncounted.length} pages counted no light`,
-			...covered.map((line) => `  ${line}`),
-			`shows on the 8-bit path but negligible in HDR color (${price.length}):`,
-			...price.map((line) => `  ${line}`),
-			`pages that counted no light (${uncounted.length}): ${uncounted.join('; ')}`,
-		].join('\n'),
+/**
+ * Loads a page and checks its counts. It returns why the page fails, or nothing when it passes,
+ * and prints the counts it covers.
+ */
+async function checkPage(
+	page: Page,
+	run: (typeof runs)[number],
+	preset: string,
+): Promise<string | undefined> {
+	const name = `${run.test} at ${preset}`;
+	const result = await loadResult(page, countedPath(run.path, preset), pageMs(run));
+	if (!result.ok) return `${name}: ${failureText(result)}`;
+	const counts = await page.evaluate(
+		() =>
+			(globalThis as { __null3dHeldFacts?: { bounceCounts?: Counts } }).__null3dHeldFacts
+				?.bounceCounts,
 	);
+	if (!counts || counts.hdr < 0 || counts.estimate < 0) {
+		console.log(`${name}: counted no light`);
+		// HDR color's count without the estimate's means the estimate's frames gave up, and a page
+		// of the list that should count and counts nothing means the rounds did.
+		const fails = (counts && counts.hdr >= 0) || (!all && COUNTED[run.test]?.includes(preset));
+		return fails
+			? `${name}: counted HDR ${counts?.hdr ?? -1}, estimate ${counts?.estimate ?? -1}`
+			: undefined;
+	}
+	const share = (counted: number) => (counted / counts.texels).toPrecision(3);
+	const line = `${name}: HDR ${share(counts.hdr)}, estimate ${share(counts.estimate)} of ${counts.texels} texels`;
+	const hdrShows = !negligible(counts.hdr, counts.texels);
+	const estimateShows = !negligible(counts.estimate, counts.texels);
+	// A frame that shows on the 8-bit path but is negligible in HDR color keeps HDR color with FXAA
+	// where MSAA would do: the estimate's price, which the line reports.
+	console.log(estimateShows && !hdrShows ? `${line} (shows only on the 8-bit path)` : line);
+	return hdrShows && !estimateShows ? `${line}: the estimate missed the light` : undefined;
+}
+
+const TITLE = `the 8-bit path's estimate never finds the bounce light negligible where HDR color's measure finds that it shows`;
+/** The grass's pages at High and Ultra, the slow ones, which run as tests of their own. */
+const slow = (run: (typeof runs)[number], preset: string) =>
+	run.test === 'vegetation-grass-shadow' && (preset === 'high' || preset === 'ultra');
+const pages = runs.flatMap((run) => presets.map((preset) => ({ run, preset })));
+
+// The grass's slow pages are tests of their own, and the tests run in parallel, so the shard split
+// puts each in a shard of its own with room for a page that runs to its cap.
+test.describe.configure({ mode: 'parallel' });
+
+test(`${TITLE}, all but the grass at High and Ultra`, async ({ page }) => {
+	const own = pages.filter(({ run, preset }) => !slow(run, preset));
+	test.setTimeout(own.reduce((sum, { run }) => sum + pageMs(run) + 10_000, 0));
+	const failed: string[] = [];
+	for (const { run, preset } of own) {
+		const failure = await checkPage(page, run, preset);
+		if (failure) failed.push(failure);
+	}
 	expect(failed).toEqual([]);
-	expect(missed).toEqual([]);
-	expect(covered.length).toBeGreaterThan(0);
 });
+
+for (const { run, preset } of pages.filter(({ run, preset }) => slow(run, preset)))
+	test(`${TITLE}, ${run.test} at ${preset}`, async ({ page }) => {
+		test.setTimeout(pageMs(run) + 30_000);
+		expect(await checkPage(page, run, preset)).toBeUndefined();
+	});

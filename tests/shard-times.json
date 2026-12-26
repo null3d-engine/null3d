@@ -5242,9 +5242,23 @@
 		{
 			"project": "chromium-swiftshader",
 			"file": "bounce-estimate.spec.ts",
-			"title": "the 8-bit path's estimate never finds the bounce light negligible where HDR color's measure finds that it shows",
-			"seconds": 1200,
-			"reason": "The check loads 20 pages at four presets. On the software GPU the grass's pages at High and Ultra take 2 to 5 minutes each, behind MSAA pipeline builds of up to 120 s: the whole check took 7.9 minutes in passing runs of probe run 51874182157 and 15.6 minutes in run 51878258340. Without a time here, its shard ran past the browser job's 25 minutes in runs 51838818525 and 51846748838."
+			"title": "the 8-bit path's estimate never finds the bounce light negligible where HDR color's measure finds that it shows, all but the grass at High and Ultra",
+			"seconds": 300,
+			"reason": "The short list's 18 pages other than the grass at High and Ultra took 188 to 309 s, 249 s at the median, in the five runs of probe run 51883920940, which timed each page. The test is new, so the runs hold no time for it."
+		},
+		{
+			"project": "chromium-swiftshader",
+			"file": "bounce-estimate.spec.ts",
+			"title": "the 8-bit path's estimate never finds the bounce light negligible where HDR color's measure finds that it shows, vegetation-grass-shadow at high",
+			"seconds": 600,
+			"reason": "The grass's page at High on the software GPU draws the 8-bit path's MSAA frames behind pipeline builds of up to 120 s. The grass pages at High and Ultra took 89 to 300 s in probe run 51883920940. The time is the page's cap, so a page that runs to it still fits its shard."
+		},
+		{
+			"project": "chromium-swiftshader",
+			"file": "bounce-estimate.spec.ts",
+			"title": "the 8-bit path's estimate never finds the bounce light negligible where HDR color's measure finds that it shows, vegetation-grass-shadow at ultra",
+			"seconds": 600,
+			"reason": "The grass's page at Ultra on the software GPU draws the 8-bit path's MSAA frames behind pipeline builds of up to 120 s. The grass pages at High and Ultra took 89 to 300 s in probe run 51883920940. The time is the page's cap, so a page that runs to it still fits its shard."
 		},
 		{
 			"project": "chromium-swiftshader",
