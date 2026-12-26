@@ -1,0 +1,591 @@
+diff --git a/tests/lib/plans.ts b/tests/lib/plans.ts
+index 5d46b149f..84b015bae 100644
+--- a/tests/lib/plans.ts
++++ b/tests/lib/plans.ts
+@@ -3619,8 +3619,124 @@ export const recordPlan = (): PlanItem<Check>[] => [
+ 	},
+ ];
+ 
++/** The pages that check large uploads, GPU losses and the first frames on phones. */
++const uploadsLossPlan = (): PlanItem<Check>[] => {
++	const checks = checksPlan();
++	const picked = (id: string) => checks.filter((item) => item.id === id);
++	const items: PlanItem<Check>[] = [
++		...picked(CAPABILITIES),
++		pageItem('texture-rewrites', 'texture-rewrites', { kind: 'probe', tier: 'webgl2' }, { timeoutSeconds: 90 }),
++		...picked('uploads'),
++		...TIERS.flatMap((tier) =>
++			(['static', 'dynamic'] as const).map((batch) =>
++				pageItem(
++					`large-matrices-${tier}-${batch}`,
++					'large-matrices',
++					{ kind: 'probe', tier },
++					{ switches: [`gpu=${tier}`, `batch=${batch}`], timeoutSeconds: 150 },
++				),
++			),
++		),
++		...TIERS.flatMap((tier) => picked(`texture-4096-${tier}`)),
++		...TIERS.flatMap((tier) =>
++			(
++				[
++					['geometry', []],
++					['instances', ['instances']],
++					['lose', ['instances', 'lose', 'tier=off']],
++				] as const
++			).map(([name, switches]) =>
++				pageItem(
++					`mesh-churn-${tier}-${name}`,
++					'mesh-churn',
++					{ kind: 'probe', tier },
++					{ switches: [`gpu=${tier}`, 'replay-delay=50', ...switches], timeoutSeconds: 120 },
++				),
++			),
++		),
++		...soakPlan().filter(({ id }) => /^recovery-.*-(pipelined|single-threaded)$/.test(id)),
++		...TIERS.flatMap((tier) => [
++			...picked(`warm-up-${tier}`),
++			...picked(`engine-${tier}-pipelined`),
++		]),
++	];
++	// A slow link to the phone needs minutes for a page's files.
++	return items.map((item) => ({ ...item, timeoutSeconds: item.timeoutSeconds + 300 }));
++};
++
++/** Creek and Island on a phone: the start, the frames, the memory and three pictures. */
++const showcaseLookPlan = (): PlanItem<Check>[] => [
++	pageItem(CAPABILITIES, 'capabilities', { kind: 'capabilities' }),
++	...(['creek', 'island'] as const).flatMap((demo) =>
++		TIERS.flatMap((tier) =>
++			(['chosen', 'low', 'indirect'] as const).map((preset) =>
++				pageItem(
++					`look-${demo}-${tier}-${preset}`,
++					'demo-device',
++					{ kind: 'probe', tier },
++					{
++						switches: [
++							`gpu=${tier}`,
++							`demo=${demo}`,
++							...(preset === 'low' ? ['preset=low'] : preset === 'indirect' ? ['direct=off'] : []),
++							'pictures',
++							'target-fps=display',
++							'seconds=8',
++							'windows=3',
++							'slow=250',
++						],
++						timeoutSeconds: 900,
++						load: PRODUCTION_BUILD,
++					},
++				),
++			),
++		),
++	),
++];
++
++/** The pages of the uploads-loss plan that had no result, from their production builds. */
++const bundledLossPlan = (): PlanItem<Check>[] => [
++	pageItem(
++		'loss-trail-webgl2',
++		'loss-trail',
++		{ kind: 'probe', tier: 'webgl2' },
++		{ switches: ['gpu=webgl2', 'replay-delay=50', 'tier=off'], timeoutSeconds: 900, load: PRODUCTION_BUILD },
++	),
++	...(
++		[
++			['fallback', ['render=main', 'direct=off', 'lose-gpu', 'tier=off']],
++			['fallback-kept', ['render=main', 'direct=off', 'tier=off']],
++			['worker', ['lose-gpu', 'tier=off']],
++		] as const
++	).map(([name, switches]) =>
++		pageItem(
++			`looks-${name}`,
++			'scene',
++			{ kind: 'probe', tier: 'webgpu' },
++			{
++				switches: ['gpu=webgpu', 'preset=medium', 'looks', ...switches],
++				timeoutSeconds: 900,
++				load: PRODUCTION_BUILD,
++			},
++		),
++	),
++	...uploadsLossPlan()
++		.filter(({ id }) => /^(recovery|warm-up|engine)-/.test(id))
++		.map((item) => ({
++			...item,
++			path: loadPath(
++				PRODUCTION_BUILD,
++				item.path.slice(1) + (item.id.startsWith('recovery') ? '&looks' : ''),
++			),
++			timeoutSeconds: 900,
++		})),
++];
++
+ export const PLANS: Readonly<Record<string, (settings?: PlanSettings) => PlanItem<Check>[]>> = {
+ 	record: recordPlan,
++	'uploads-loss': uploadsLossPlan,
++	'bundled-loss': bundledLossPlan,
++	'showcase-look': showcaseLookPlan,
+ 	checks: checksPlan,
+ 	smoke: smokePlan,
+ 	devices: devicesPlan,
+diff --git a/tests/pages/demo-device.ts b/tests/pages/demo-device.ts
+index 4412abb96..24adf5e2e 100644
+--- a/tests/pages/demo-device.ts
++++ b/tests/pages/demo-device.ts
+@@ -46,6 +46,29 @@ const WINDOWS = Math.max(1, Math.floor(Number(params.get('windows') ?? 1)));
+  * belong to the long frame itself rather than to a sampled frame near it.
+  */
+ const SLOW_MS = Number(params.get('slow') ?? 0);
++/** With ?pictures, the page captures the settled scene, the scene after the measure, and one later. */
++const PICTURES = params.has('pictures');
++/** The play between the second picture and the third. */
++const PICTURE_PAUSE_MS = 20_000;
++
++/** The captured frame as a JPEG file in base64. */
++async function jpegOf(frame: {
++	width: number;
++	height: number;
++	pixels: Uint8Array;
++}): Promise<string> {
++	const canvas = document.createElement('canvas');
++	canvas.width = frame.width;
++	canvas.height = frame.height;
++	const context = canvas.getContext('2d');
++	if (!context) throw new Error('the page has no 2D canvas for its pictures');
++	context.putImageData(
++		new ImageData(new Uint8ClampedArray(frame.pixels), frame.width, frame.height),
++		0,
++		0,
++	);
++	return canvas.toDataURL('image/jpeg', 0.9).split(',')[1] ?? '';
++}
+ /** The window's changes while the page measures, so a slow frame says whether one caused it. */
+ const events: { at: number; what: 'resized' | 'shown' | 'hidden' }[] = [];
+ window.addEventListener('resize', () => events.push({ at: performance.now(), what: 'resized' }));
+@@ -277,6 +300,15 @@ run('demo-device', async () => {
+ 		},
+ 	);
+ 	const sceneSettled = stretch.settled;
++	const pictures: { second: number; jpeg: string }[] = [];
++	const settledAt = performance.now();
++	const takePicture = async () => {
++		if (!PICTURES) return;
++		const second = Math.round((performance.now() - settledAt) / 1000);
++		pictures.push({ second, jpeg: await jpegOf(await engine.captureFrame()) });
++		note(`took picture ${pictures.length} at ${second} s`);
++	};
++	await takePicture();
+ 	// A bisect turns shared switches off before the measure, so a pass that hangs is absent from the
+ 	// frames that follow.
+ 	for (const id of OFF) {
+@@ -362,6 +394,11 @@ run('demo-device', async () => {
+ 			`the page drew ${pageFrames.count} frames in ${((performance.now() - startedAt) / 1000).toFixed(1)} s without an overlay`,
+ 		);
+ 	}
++	await takePicture();
++	if (PICTURES) {
++		await new Promise((resolve) => setTimeout(resolve, PICTURE_PAUSE_MS));
++		await takePicture();
++	}
+ 	const heading = OVERLAY ? overlayFigure('heading') : null;
+ 	const triangles = OVERLAY ? overlayCount(overlayFigure('triangles')) : null;
+ 	const objects = OVERLAY ? overlayCount(overlayFigure('objects')) : null;
+@@ -411,6 +448,7 @@ run('demo-device', async () => {
+ 		viewport,
+ 		drawingBuffer,
+ 		demo: demo.name,
++		...(PICTURES && { pictures }),
+ 		heading,
+ 		measured: metrics !== undefined,
+ 		// False when the measure began before the scene had loaded, so the route may have stood still.
+diff --git a/tests/pages/large-matrices.html b/tests/pages/large-matrices.html
+new file mode 100644
+index 000000000..fe3200888
+--- /dev/null
++++ b/tests/pages/large-matrices.html
+@@ -0,0 +1,15 @@
++<!doctype html>
++<html lang="en">
++	<head>
++		<meta charset="utf-8" />
++		<title>null3d test: large matrix writes</title>
++		<style>
++			canvas { width: 320px; height: 180px; display: block; }
++		</style>
++	</head>
++	<body>
++		<canvas></canvas>
++		<pre id="status">running</pre>
++		<script type="module" src="./large-matrices.ts"></script>
++	</body>
++</html>
+diff --git a/tests/pages/large-matrices.ts b/tests/pages/large-matrices.ts
+new file mode 100644
+index 000000000..18743b95f
+--- /dev/null
++++ b/tests/pages/large-matrices.ts
+@@ -0,0 +1,89 @@
++// Draws one batch of more matrices than one round of texture writes holds, and moves every row of it
++// in every frame. The rows that one round has room for cover the left half of the picture, and the
++// rest cover the right half in another color, so a lost row leaves a hole that names its part. The
++// page captures the scene at rest, during the moves, with the last rows moved away, and at rest again,
++// and measures the frames of the moves. ?batch= names a static or a dynamic batch.
++import { createEngine } from '@null3d/engine';
++import { progress, run, toBase64 } from './lib/result';
++
++/** The seconds of the measured moves, and the captures that follow during them. */
++const SECONDS = 4;
++const DURING = 6;
++
++run('large-matrices', async () => {
++	const params = new URLSearchParams(location.search);
++	const canvas = document.querySelector('canvas');
++	if (!canvas) throw new Error('the page has no canvas');
++	const sketch = new URL('./sketches/large-matrices-sketch.ts', import.meta.url);
++	sketch.searchParams.set('batch', params.get('batch') ?? 'static');
++	const started = performance.now();
++	const engine = await createEngine({ canvas, sketch, maxPixelRatio: 1, preset: 'low' });
++	const failures: string[] = [];
++	engine.onFailure((error) => failures.push(`${error.code}: ${error.message}`));
++	const ask = async (state: string) => {
++		const answer = new Promise<void>((resolve) => {
++			const off = engine.onSketchMessage((name, data) => {
++				if (name !== 'state' || data !== state) return;
++				off();
++				resolve();
++			});
++		});
++		engine.postToSketch('state', state);
++		await answer;
++		progress(`state ${state}`);
++	};
++	await engine.firstFrame;
++	const firstFrameMs = performance.now() - started;
++	const pictures: Record<string, string> = {};
++	const shares: Record<string, { left: number; right: number }> = {};
++	/** Captures the frame, and counts the pixels of each half that the background shows through. */
++	const capture = async (name: string) => {
++		const { width, height, pixels } = await engine.captureFrame();
++		const open = { left: 0, right: 0 };
++		for (let y = 0; y < height; y++)
++			for (let x = 0; x < width; x++) {
++				const at = (y * width + x) * 4;
++				const [r = 0, g = 0, b = 0] = pixels.subarray(at, at + 3);
++				if (r + g + b < 160) open[x < width / 2 ? 'left' : 'right']++;
++			}
++		const half = (width * height) / 2;
++		shares[name] = { left: open.left / half, right: open.right / half };
++		const picture = toBase64(pixels);
++		pictures[name] = picture;
++		return { picture, width, height };
++	};
++	await ask('rest');
++	const still = await capture('still');
++	await ask('move');
++	const moving = await engine.measure(SECONDS);
++	let odd = 0;
++	for (let k = 0; k < DURING; k++) {
++		const { picture } = await capture('moving');
++		if (picture !== still.picture) odd++;
++	}
++	await ask('away');
++	await capture('away');
++	await ask('rest');
++	const after = await capture('after');
++	const { mode, capabilities } = engine;
++	await engine.destroy();
++	return {
++		tier: capabilities.tier,
++		latency: mode.latency,
++		size: [still.width, still.height],
++		firstFrameMs,
++		moving: {
++			frames: moving.frames,
++			intervalMs: moving.intervalMs,
++			cpuMs: moving.cpuMs,
++			uploadBytes: moving.uploadBytes,
++			drawingMs: moving.threads['render-worker']?.busyMs,
++		},
++		shares,
++		during: DURING,
++		odd,
++		same: after.picture === still.picture,
++		pictures,
++		failures,
++	};
++});
+diff --git a/tests/pages/loss-trail.html b/tests/pages/loss-trail.html
+new file mode 100644
+index 000000000..f941353ec
+--- /dev/null
++++ b/tests/pages/loss-trail.html
+@@ -0,0 +1,15 @@
++<!doctype html>
++<html lang="en">
++	<head>
++		<meta charset="utf-8" />
++		<title>null3d test: loss trail</title>
++		<style>
++			canvas { width: 320px; height: 180px; display: block; }
++		</style>
++	</head>
++	<body>
++		<canvas></canvas>
++		<pre id="status">running</pre>
++		<script type="module" src="./loss-trail.ts"></script>
++	</body>
++</html>
+diff --git a/tests/pages/loss-trail.ts b/tests/pages/loss-trail.ts
+new file mode 100644
+index 000000000..18b0635c8
+--- /dev/null
++++ b/tests/pages/loss-trail.ts
+@@ -0,0 +1,117 @@
++// Takes the GPU away in the middle of the instance churn, as the mesh churn page does with ?lose, and
++// sends each step to the dev server as it happens, with a beat of the page's thread every two
++// seconds. A page that stops answering, or a tab that ends, then still shows the step it reached.
++// ?lose=off runs the same churn without a loss.
++import { createEngine } from '@null3d/engine';
++import { progress, run, toBase64 } from './lib/result';
++
++/** The frame captured during the churn after which the page takes the GPU away. */
++const LOSE_AFTER = 4;
++const BEAT_MS = 2_000;
++const params = new URLSearchParams(location.search);
++const name = `trail-${params.get('gpu') ?? 'auto'}-${params.get('device') ?? 'device'}`;
++
++/** Notes a step in the page's trail and on the server. */
++function step(text: string): void {
++	progress(text);
++	void fetch(`/__null3d/report?name=${name}`, {
++		method: 'POST',
++		keepalive: true,
++		body: JSON.stringify({ page: 'loss-trail', ms: Math.round(performance.now()), step: text }),
++	}).catch(() => undefined);
++}
++
++run('loss-trail', async () => {
++	step('the page module ran');
++	let frames = 0;
++	requestAnimationFrame(function count() {
++		frames++;
++		requestAnimationFrame(count);
++	});
++	const beat = setInterval(() => step(`beat, ${frames} page frames, ${document.visibilityState}`), BEAT_MS);
++	const canvas = document.querySelector('canvas');
++	if (!canvas) throw new Error('the page has no canvas');
++	const engine = await createEngine({
++		canvas,
++		sketch: new URL('./sketches/instance-churn-sketch.ts', import.meta.url),
++		maxPixelRatio: 1,
++		preset: 'low',
++		expectedObjects: 1_000,
++	});
++	step(`engine created on ${engine.capabilities.tier}, ${engine.mode.latency}`);
++	const failures: string[] = [];
++	engine.onFailure((error) => {
++		failures.push(`${error.code}: ${error.message}`);
++		step(`failure ${error.code}: ${error.message}`);
++	});
++	const heard: string[] = [];
++	engine.onGpuChange((state) => {
++		heard.push(state);
++		step(`heard ${state}`);
++	});
++	const message = (wanted: string) =>
++		new Promise<void>((resolve) => {
++			const off = engine.onSketchMessage((said) => {
++				if (said !== wanted) return;
++				off();
++				step(`the sketch says ${wanted}`);
++				resolve();
++			});
++		});
++	void engine.firstFrame.then(() => step('first frame drawn'));
++	await message('still');
++	const same = (a: Uint8Array, b: Uint8Array) => a.every((value, k) => value === b[k]);
++	const { pixels: atRest, width, height } = await engine.captureFrame();
++	const still = atRest.slice();
++	/** Each frame that differs from the picture at rest, with the share of its pixels that do. */
++	const others: { capture: number; frame: number; probe: unknown; share: number; darkShare: number; picture: string }[] = [];
++	step('captured the picture at rest');
++	let over = false;
++	const ended = message('over').then(() => {
++		over = true;
++	});
++	engine.postToSketch('churn', null);
++	let during = 0;
++	let odd = 0;
++	while (!over) {
++		if (during++ === LOSE_AFTER && params.get('lose') !== 'off') {
++			engine.simulateGpuLoss();
++			step('loss sent');
++		}
++		const captured = await engine.captureFrame();
++		const { pixels, frame } = captured;
++		const { probe } = captured as unknown as { probe?: Record<string, unknown> };
++		const whole = same(pixels, still);
++		if (!whole) {
++			odd++;
++			let differ = 0;
++			let dark = 0;
++			for (let k = 0; k < pixels.length; k += 4) {
++				const sum = (pixels[k] ?? 0) + (pixels[k + 1] ?? 0) + (pixels[k + 2] ?? 0);
++				if (
++					pixels[k] !== still[k] ||
++					pixels[k + 1] !== still[k + 1] ||
++					pixels[k + 2] !== still[k + 2]
++				)
++					differ++;
++				if (sum === 0) dark++;
++			}
++			const texels = pixels.length / 4;
++			others.push({
++				capture: during,
++				frame,
++				probe,
++				share: differ / texels,
++				darkShare: dark / texels,
++				picture: toBase64(pixels),
++			});
++			step(`${differ} of ${texels} pixels differ, ${dark} are black`);
++		}
++		step(`captured frame ${during}, ${whole ? 'same picture' : 'OTHER picture'}; engine frame ${frame}, ${JSON.stringify(probe)}`);
++	}
++	await ended;
++	await engine.destroy();
++	step('engine destroyed');
++	clearInterval(beat);
++	return { during, odd, heard, failures, size: [width, height], still: toBase64(still), others };
++});
+diff --git a/tests/pages/scene.ts b/tests/pages/scene.ts
+index 5565b8d55..1b8a6e448 100644
+--- a/tests/pages/scene.ts
++++ b/tests/pages/scene.ts
+@@ -18,6 +18,8 @@ const stopAfterMs = Number(params.get('stop-after') ?? '0');
+ const minFrames = Number(params.get('frames') ?? '0');
+ /** How long the engine has to start a new device and draw again after a loss. */
+ const RECOVERY_MS = 1000;
++/** With ?looks, when the page reads the engine's quality again after the capture. */
++const LOOKS_MS = [5000, 15_000, 30_000];
+ /**
+  * The most times the page doubles its measurement to reach the fewest frames: from one second, the
+  * measurements then take 15 seconds in all, within the test's wait.
+@@ -62,7 +64,9 @@ run('scene', async () => {
+ 	if (!canvas) throw new Error('the page has no canvas');
+ 	const engine = await createEngine({
+ 		canvas,
+-		sketch: new URL(params.get('sketch') ?? './sketches/boxes-sketch.ts', import.meta.url),
++		sketch: params.has('sketch')
++			? new URL(params.get('sketch') as string, import.meta.url)
++			: new URL('./sketches/boxes-sketch.ts', import.meta.url),
+ 		maxPixelRatio: 1,
+ 	});
+ 	const failures: string[] = [];
+@@ -83,7 +87,17 @@ run('scene', async () => {
+ 		await engine.presetChecked;
+ 	}
+ 	const stats = live ? await measureFrames(engine) : undefined;
++	const looks = [{ afterMs: 0, ...engine.quality }];
+ 	const capture = await engine.captureFrame();
++	let later: string | undefined;
++	if (params.has('looks')) {
++		const start = performance.now();
++		for (const afterMs of LOOKS_MS) {
++			await new Promise((resolve) => setTimeout(resolve, start + afterMs - performance.now()));
++			looks.push({ afterMs, ...engine.quality });
++		}
++		later = toBase64((await engine.captureFrame()).pixels);
++	}
+ 	if (stopAfterMs > 0) await new Promise((resolve) => setTimeout(resolve, stopAfterMs));
+ 	await engine.destroy();
+ 	return {
+@@ -91,6 +105,8 @@ run('scene', async () => {
+ 		capabilities: engine.capabilities,
+ 		stats,
+ 		failures,
++		looks,
++		later,
+ 		width: capture.width,
+ 		height: capture.height,
+ 		pixels: toBase64(capture.pixels),
+diff --git a/tests/pages/sketches/large-matrices-sketch.ts b/tests/pages/sketches/large-matrices-sketch.ts
+new file mode 100644
+index 000000000..2abd32532
+--- /dev/null
++++ b/tests/pages/sketches/large-matrices-sketch.ts
+@@ -0,0 +1,75 @@
++// One batch whose matrices together are larger than one round of WebGL2's texture writes. The first
++// rows tile the left half of the view, and the rows past the round's room tile the right half in
++// another color. The page asks for the rows at rest, for every row to change places in every frame,
++// or for the last rows to leave the view.
++import { defineSketch } from '@null3d/engine';
++
++const dynamic = new URL(import.meta.url).searchParams.get('batch') === 'dynamic';
++/** The rows that a round of 8 MiB holds, at 48 bytes a matrix, and the rows of the batch. */
++const ROUND_ROWS = Math.floor((8 << 20) / 48);
++const ROWS = 200_000;
++/** Frames after a change before the page may look. */
++const SETTLE = 4;
++
++export default defineSketch(({ scene, geometry, materials, page, quality }) => {
++	quality.set({ governor: false });
++	scene.setBackground('#000000');
++	scene.setActiveCamera(
++		scene.createPerspectiveCamera({ position: [0, 0, 6], target: [0, 0, 0], fov: 30 }),
++	);
++	const mesh = geometry.fromArrays({
++		positions: new Float32Array([-0.5, -0.5, 0, 0.5, -0.5, 0, 0.5, 0.5, 0, -0.5, 0.5, 0]),
++		indices: new Uint32Array([0, 1, 2, 0, 2, 3]),
++		computeNormals: true,
++		levels: false,
++	});
++	const batch = scene.createInstances(mesh, ROWS, {
++		material: materials.unlit({ color: '#ffffff' }),
++		dynamic,
++		colors: true,
++	});
++	const { positions, scales, colors } = batch;
++	if (!colors) throw new Error('the batch has no colors');
++	/** Tiles the half of the view at `side` with `count` rows from `from`, each `shift` tiles on. */
++	const place = (from: number, count: number, side: -1 | 1, shift: number, away = 0) => {
++		const across = Math.floor(Math.sqrt(count));
++		const up = Math.floor(count / across);
++		const tiles = across * up;
++		const width = 3.2 / across;
++		const height = 3.6 / up;
++		for (let k = 0; k < count; k++) {
++			const tile = (k + shift) % tiles;
++			const at = (from + k) * 3;
++			positions[at] = side < 0 ? -3.2 + ((tile % across) + 0.5) * width : ((tile % across) + 0.5) * width;
++			positions[at + 1] = -1.8 + (Math.floor(tile / across) + 0.5) * height;
++			positions[at + 2] = away;
++			// A tile reaches under its neighbors, and a little past the view's middle line at most.
++			scales[at] = width * 1.5;
++			scales[at + 1] = height * 1.5;
++			scales[at + 2] = 1;
++		}
++	};
++	for (let row = 0; row < ROWS; row++)
++		colors.set(row < ROUND_ROWS ? [0.05, 0.35, 1, 1] : [1, 0.35, 0.05, 1], row * 4);
++	const layOut = (shift: number, away = 0) => {
++		place(0, ROUND_ROWS, -1, shift * 1009);
++		place(ROUND_ROWS, ROWS - ROUND_ROWS, 1, shift * 1013, away);
++		batch.markDirty();
++	};
++	layOut(0);
++
++	let state = '';
++	let since = 0;
++	page.onMessage((name, data) => {
++		if (name !== 'state') return;
++		state = data as string;
++		since = 0;
++	});
++	return {
++		onUpdate() {
++			if (state === 'move') layOut(since + 1);
++			else if (state !== '' && since === 0) layOut(0, state === 'away' ? 50 : 0);
++			if (state !== '' && since++ === SETTLE) page.post('state', state);
++		},
++	};
++});

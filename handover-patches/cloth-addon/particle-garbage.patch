@@ -1,0 +1,362 @@
+diff --git a/.dev/decisions/D-497-addon-math-modules.md b/.dev/decisions/D-497-addon-math-modules.md
+index 7b4d9d8e2..1db4e6106 100644
+--- a/.dev/decisions/D-497-addon-math-modules.md
++++ b/.dev/decisions/D-497-addon-math-modules.md
+@@ -88,6 +88,7 @@ Rejected:
+ - The modules of water, wind, particles and leaves take and give their fractions through lists that they hold. Their calls pass whole numbers only, because the browser makes an object for each fraction that crosses into a module. [D-257](D-257-water-addon.md) gives the water's figures.
+   - `packages/engine/src/shared/core-arguments.test.ts` reads the exported calls of every module's crate and refuses a fraction in either direction. Only the two calls that set the sound mixer up and start a sound may take one.
+   - `tests/image/water-frame-alloc.spec.ts`, `air-frame-alloc.spec.ts`, `leaves-frame-alloc.spec.ts` and `cloth-frame-alloc.spec.ts` run the add-ons one frame at a time and allow no garbage. The water, wind and particles tests also expect the module's calls by name, since those add-ons run in TypeScript where a module does not load.
++  - `setWind` of the engine's particle buffer takes the sketch's `time` object beside a number. The add-on gives the object, because a time given as a number is a fraction in a call, an object in each frame.
+   - Two costs stay, both outside the modules. The cloth's request for its solver's next steps is a message to a worker, about 27 bytes a frame over all frames. A read of the wind at one place takes three numbers, so its caller makes an object for each fraction until the browser has built both as one piece.
+ - `crates/null3d-wave` holds the water's long waves as plain functions. The water module calls it, and anything that floats works out the same surface from it.
+ - `packages/wind/src/math-wasm.ts`, `packages/water/src/math-wasm.ts` and `packages/particles/src/math-wasm.ts` load the modules and expose the calls over their buffers. Water's river bodies upload their segments once, and particles' `readFollow` and `readEvents` run only when the system has a followed object or sub-emitters.
+diff --git a/docs/api/particles.md b/docs/api/particles.md
+index 4b478f063..f5c80fb24 100644
+--- a/docs/api/particles.md
++++ b/docs/api/particles.md
+@@ -154,7 +154,7 @@ return {
+ 
+ The particle shader samples the field once for each particle at the place where the particle passes. That air replaces `wind`, so the system's fixed wind stands aside while a field is given. A particle takes the air's own displacement over its age, which costs one texture read in the vertex shader. It cannot ride a gust along its path, because it keeps no speed of its own. A system without a field costs no texture read. To drive a particle buffer yourself, see [The wind field](../concepts/particle-buffer.md#the-wind-field).
+ 
+-A page that drives a particle buffer itself calls `buffer.setWind(field, time.now)` after `wind.update()`, and `buffer.setWind(undefined, time.now)` to remove the field. Give the sketch time, which the field's gust and swirl read.
++A page that drives a particle buffer itself calls `buffer.setWind(field, time)` after `wind.update()`, and `buffer.setWind(undefined, time)` to remove the field. Give the sketch's `time` object, whose `now` the field's gust and swirl read.
+ 
+ <details>
+ <summary>Technical details: why the field is given in every frame</summary>
+diff --git a/docs/concepts/particle-buffer.md b/docs/concepts/particle-buffer.md
+index 76cc89303..39d0c6d57 100644
+--- a/docs/concepts/particle-buffer.md
++++ b/docs/concepts/particle-buffer.md
+@@ -196,7 +196,7 @@ The core gives the object its culling sphere after each frame. The sphere covers
+ 
+ ## The wind field
+ 
+-`setWind(field, time)` gives the buffer a field of air, as the wind add-on's field is, or removes it with `undefined`. Call it once per frame for a field: the box follows the camera and the texture's newest state moves. The vertex shader samples the field once for each particle, at the place where the particle passes. The field's air replaces the fixed `wind`. `time` is the sketch time, which the field's gust and swirl read. A buffer without a field binds one texel and takes no read.
++`setWind(field, time)` gives the buffer a field of air, as the wind add-on's field is, or removes it with `undefined`. Call it once per frame for a field: the box follows the camera and the texture's newest state moves. The vertex shader samples the field once for each particle, at the place where the particle passes. The field's air replaces the fixed `wind`. `time` is the sketch's `time` object, whose `now` the field's gust and swirl read. A number works too, but in each frame it costs a small object that the browser must clear away. A buffer without a field binds one texel and takes no read.
+ 
+ ![A row of dust carried sideways across the floor by the wind field.](../images/concepts/particle-buffer/particles-wind-field.webp)
+ 
+diff --git a/packages/engine/api-snapshot.txt b/packages/engine/api-snapshot.txt
+index e3179a05f..5db29540b 100644
+--- a/packages/engine/api-snapshot.txt
++++ b/packages/engine/api-snapshot.txt
+@@ -1976,7 +1976,9 @@ declare class ParticleBuffer implements ViewHolder {
+ 	set(values: ParticleValues): void;
+ 	setEmitterEvents(world: Mat4Like, children: readonly Mat4Like[]): void;
+ 	setEmitterFollow(last: Mat4Like, now: Mat4Like, toLocal: Mat4Like): void;
+-	setWind(field: ParticleWindField | undefined, time: number): void;
++	setWind(field: ParticleWindField | undefined, time: number | {
++		readonly now: number;
++	}): void;
+ 	shiftRecords(from: number, to: number, seconds: number): void;
+ 	write(index: number, record: ArrayLike<number>, seed: number): void;
+ 	writeRecords(block: Float32Array, count: number, first: number): void;
+diff --git a/packages/engine/src/scene/particles.test.ts b/packages/engine/src/scene/particles.test.ts
+index 2325a8257..b10e40252 100644
+--- a/packages/engine/src/scene/particles.test.ts
++++ b/packages/engine/src/scene/particles.test.ts
+@@ -326,6 +326,40 @@ describe('the emitter', () => {
+ 		expect(b.core.f64(SUB_MATRICES, 16).length).toBe(16);
+ 	});
+ 
++	test('a wind field gives the events its time, and grows the bounds by its fastest air', () => {
++		const b = configured();
++		const block = b.core.f64(EMITTER, b.emitterFloats());
++		const field = (speed: number) =>
++			({
++				texture: { layer: 1, handle: 12 },
++				origin: [3, 4],
++				size: 64,
++				air: {
++					base: [speed, 0, 0, 0],
++					gust: [0, 0, 0, 0],
++					swirl: [0, 0, 0, 0],
++					sent: [0, 0, 0, 0],
++					surge: [0, 0, 0, 0],
++				},
++			}) as unknown as ParticleWindField;
++		const radius = () => {
++			emitFrame(b.particles, 0.5, 1, 12, true);
++			return b.bounds.at(-1)?.[3] as number;
++		};
++		const still = radius();
++		// The time comes as a number, or as the sketch's own time object.
++		b.particles.setWind(field(2), 40.125);
++		expect([...block]).toContain(40.125);
++		b.particles.setWind(field(2), { now: 41.625 });
++		expect([...block]).toContain(41.625);
++		// The longest life is four seconds.
++		expect(radius()).toBeCloseTo(still + 2 * 4, 9);
++		b.particles.setWind(field(5), { now: 42 });
++		expect(radius()).toBeCloseTo(still + 5 * 4, 9);
++		b.particles.setWind(undefined, { now: 43 });
++		expect(radius()).toBeCloseTo(still, 9);
++	});
++
+ 	test('a frame writes its span, rate, flags and matrices, and takes the births box from the core', () => {
+ 		const b = configured();
+ 		b.particles.setEmitterFollow(IDENTITY, IDENTITY, IDENTITY);
+diff --git a/packages/engine/src/scene/particles.ts b/packages/engine/src/scene/particles.ts
+index 76169b096..78a9f1c5c 100644
+--- a/packages/engine/src/scene/particles.ts
++++ b/packages/engine/src/scene/particles.ts
+@@ -414,22 +414,6 @@ function stillMotion(): MotionValues {
+ 	};
+ }
+ 
+-/** How far a particle may move from its birth place in `lifetime` seconds at `speed`. */
+-function reach(m: MotionValues, speed: number, lifetime: number): number {
+-	const g = Math.sqrt(m.gx * m.gx + m.gy * m.gy + m.gz * m.gz);
+-	const turbulence = 2 * m.turbulence;
+-	// The air carries a particle at most this fast, so its bounds grow by that much over its life.
+-	const blown = m.windSpeed * lifetime;
+-	if (m.drag < LITTLE_DRAG)
+-		return speed * lifetime + 0.5 * g * lifetime * lifetime + turbulence + blown;
+-	const tx = m.wx + m.gx / m.drag;
+-	const ty = m.wy + m.gy / m.drag;
+-	const tz = m.wz + m.gz / m.drag;
+-	const end = Math.sqrt(tx * tx + ty * ty + tz * tz);
+-	const settle = Math.min(lifetime, 1 / m.drag);
+-	return end * lifetime + (speed + end) * settle + turbulence + blown;
+-}
+-
+ /** The places of the values in a buffer's block of values, which the particle shaders read. */
+ const V = {
+ 	gravity: 0,
+@@ -865,7 +849,7 @@ export class ParticleBuffer implements ViewHolder {
+ 		this.emitterSpeed = speed[1] as number;
+ 		this.emitterLifetime = lifetime[1] as number;
+ 		this.emitterVelocity = velocity;
+-		this.updateGrow(this.lastValues.size?.[1], this.lastValues.aspect);
++		this.updateGrow();
+ 	}
+ 
+ 	/** The axes of the frame whose y axis is the emitter's direction, as three columns. */
+@@ -985,13 +969,29 @@ export class ParticleBuffer implements ViewHolder {
+ 		this.object.setBounds(center, radius);
+ 	}
+ 
+-	/** How far a particle may move, which the culling sphere grows by. */
+-	private updateGrow(size: number | undefined, aspect: number | undefined): void {
+-		const add = this.emitterVelocity;
++	/**
++	 * Works out how far a particle may move from its birth place in its life, which the culling sphere
++	 * grows by. It takes its numbers from the buffer's own fields, since a wind that changes in every
++	 * frame calls it in every frame, and a call makes an object for each fraction that it passes.
++	 */
++	private updateGrow(): void {
++		const { motion: m, emitterVelocity: add, emitterLifetime: lifetime } = this;
+ 		const extra = add ? Math.hypot(add[0] as number, add[1] as number, add[2] as number) : 0;
+-		const high = Math.max(size ?? 0, this.initial.size?.[1] ?? 0.1);
+-		const ratio = Math.max(1, aspect ?? this.initial.aspect ?? 1);
+-		this.grow = reach(this.motion, this.emitterSpeed + extra, this.emitterLifetime) + high * ratio;
++		const speed = this.emitterSpeed + extra;
++		const high = Math.max(this.lastValues.size?.[1] ?? 0, this.initial.size?.[1] ?? 0.1);
++		const ratio = Math.max(1, this.lastValues.aspect ?? this.initial.aspect ?? 1);
++		// The air carries a particle at most as fast as its own speed over the particle's life.
++		const drift = 2 * m.turbulence + m.windSpeed * lifetime + high * ratio;
++		if (m.drag < LITTLE_DRAG) {
++			const g = Math.sqrt(m.gx * m.gx + m.gy * m.gy + m.gz * m.gz);
++			this.grow = speed * lifetime + 0.5 * g * lifetime * lifetime + drift;
++			return;
++		}
++		const tx = m.wx + m.gx / m.drag;
++		const ty = m.wy + m.gy / m.drag;
++		const tz = m.wz + m.gz / m.drag;
++		const end = Math.sqrt(tx * tx + ty * ty + tz * tz);
++		this.grow = end * lifetime + (speed + end) * Math.min(lifetime, 1 / m.drag) + drift;
+ 	}
+ 
+ 	/** Keeps the emitter's copy of the motion in step with the buffer's values. */
+@@ -1020,7 +1020,7 @@ export class ParticleBuffer implements ViewHolder {
+ 		m.restitution = values.restitution ?? m.restitution;
+ 		m.friction = values.friction ?? m.friction;
+ 		this.lastValues = values;
+-		this.updateGrow(values.size?.[1], values.aspect);
++		this.updateGrow();
+ 	}
+ 
+ 	/** Changes the values that `values` gives, from the next frame on; the rest keep theirs. */
+@@ -1080,9 +1080,10 @@ export class ParticleBuffer implements ViewHolder {
+ 	/**
+ 	 * Gives the buffer the field of air that moves its particles, or removes it, from the next frame
+ 	 * on. Call it once per frame for a field, because the box follows the camera and the texture's
+-	 * newest layer moves. `time` is the sketch time, which the field's gust and swirl read.
++	 * newest layer moves. `time` is the sketch time, which the field's gust and swirl read. Give the
++	 * sketch's `time` object: a time given as a number costs a small object in each frame.
+ 	 */
+-	setWind(field: ParticleWindField | undefined, time: number): void {
++	setWind(field: ParticleWindField | undefined, time: number | { readonly now: number }): void {
+ 		this.views();
+ 		const b = this.block;
+ 		const e = this.emitterView;
+@@ -1094,7 +1095,7 @@ export class ParticleBuffer implements ViewHolder {
+ 			this.frameValues[FRAME_WIND_TEXTURE] = 0;
+ 			if (held) e.fill(0, F.windTime, F.windSurge + 4);
+ 			this.motion.windSpeed = 0;
+-			this.updateGrow(this.lastValues.size?.[1], this.lastValues.aspect);
++			this.updateGrow();
+ 			this.core.glue.markParticleValues(this.id);
+ 			return;
+ 		}
+@@ -1112,21 +1113,26 @@ export class ParticleBuffer implements ViewHolder {
+ 		b[V.windBox + 3] = 0;
+ 		this.frameValues[FRAME_WIND_TEXTURE] = texture.handle;
+ 		if (held) {
+-			e[F.windTime] = time;
++			// One store for each form: a choice between the two would make an object for the time.
++			if (typeof time === 'number') e[F.windTime] = time;
++			else e[F.windTime] = time.now;
+ 			e[F.windOrigin] = origin[0];
+ 			e[F.windOrigin + 1] = origin[1];
+ 			e[F.windSize] = size;
+ 			e[F.windStrength] = 1;
+ 		}
+ 		// The fastest air that the field holds, for the bounds that the culling sphere grows by.
+-		this.motion.windSpeed =
++		const fastest =
+ 			Math.abs(air.base[0] ?? 0) +
+ 			Math.abs(air.gust[0] ?? 0) +
+ 			Math.abs(air.swirl[0] ?? 0) +
+ 			Math.abs(air.sent[2] ?? 0) +
+ 			// A long gust's pulse lifts it to a fifth above its strength.
+ 			1.2 * Math.abs(air.surge[0] ?? 0);
+-		this.updateGrow(this.lastValues.size?.[1], this.lastValues.aspect);
++		if (fastest !== this.motion.windSpeed) {
++			this.motion.windSpeed = fastest;
++			this.updateGrow();
++		}
+ 		this.core.glue.markParticleValues(this.id);
+ 	}
+ 
+diff --git a/packages/particles/src/leaves.ts b/packages/particles/src/leaves.ts
+index 85db912b4..6aa3acb1a 100644
+--- a/packages/particles/src/leaves.ts
++++ b/packages/particles/src/leaves.ts
+@@ -848,7 +848,7 @@ function leaveDistances(ctx: SketchContext, shared: Distances): void {
+  */
+ export async function createLeaves(ctx: SketchContext, options: LeavesOptions): Promise<Leaves> {
+ 	check(options);
+-	const start = leavesBlock(options, stepAt(ctx.time.now));
++	const start = leavesBlock(options, stepAt(ctx.time));
+ 	writeLeafAir(start, options.wind);
+ 	const { block, module } = await runTask<StartedLeaves>(LEAVES_TASK, start, [start.buffer]);
+ 	const { exports } = await WebAssembly.instantiate(module, {});
+@@ -861,8 +861,11 @@ export async function createLeaves(ctx: SketchContext, options: LeavesOptions):
+ 	}
+ }
+ 
+-/** The step that the leaves stand at, at a time of the sketch. */
+-const stepAt = (time: number): number => Math.ceil(time * L.RATE - 1e-6);
++/**
++ * The step that the leaves stand at, at the sketch's time. It takes the clock and gives a whole
++ * number, since the browser makes an object for a fraction that a call passes.
++ */
++const stepAt = (time: { readonly now: number }): number => Math.ceil(time.now * L.RATE - 1e-6) | 0;
+ 
+ /** Destroys what a set of leaves made, the newest first. */
+ function destroyAll(own: { destroy(): void }[]): void {
+@@ -1090,7 +1093,7 @@ export function showLeaves(
+ 		if (options.laid?.length) near(SAMPLES_A_FRAME);
+ 		setRanges();
+ 		if (drawn) tremble();
+-		active = leaves.leaves_run(stepAt(time.now));
++		active = leaves.leaves_run(stepAt(time));
+ 		input[0] = time.now;
+ 		const changes = leaves.leaves_draw();
+ 		for (let k = 0; k < changes; k++) {
+diff --git a/packages/particles/src/system.test.ts b/packages/particles/src/system.test.ts
+index ea98b35f5..a1a12a599 100644
+--- a/packages/particles/src/system.test.ts
++++ b/packages/particles/src/system.test.ts
+@@ -48,8 +48,8 @@ function fakeBuffer(capacity = 64) {
+ 		set(values: ParticleValues) {
+ 			state.sets.push(values);
+ 		},
+-		setWind(field: ParticleWindField | undefined, time: number) {
+-			state.winds.push({ field, time });
++		setWind(field: ParticleWindField | undefined, time: number | { readonly now: number }) {
++			state.winds.push({ field, time: typeof time === 'number' ? time : time.now });
+ 		},
+ 		setEmitterFollow(last: Mat4Like, now: Mat4Like, toLocal: Mat4Like) {
+ 			state.follows.push(
+diff --git a/packages/particles/src/system.ts b/packages/particles/src/system.ts
+index e27d6d3f8..234257b0e 100644
+--- a/packages/particles/src/system.ts
++++ b/packages/particles/src/system.ts
+@@ -248,7 +248,7 @@ export class ParticleSystem {
+ 			this.time = frames[1] as number;
+ 			if (this.hasFollow) this.readFollow();
+ 			if (this.hasEvents) this.readEvents();
+-			if (this.options.windField) this.buffer.setWind(this.options.windField, this.clock.now);
++			if (this.options.windField) this.buffer.setWind(this.options.windField, this.clock);
+ 			this.buffer.emitFrame(frames);
+ 			return;
+ 		}
+@@ -273,7 +273,7 @@ export class ParticleSystem {
+ 		if (this.hasEvents) this.readEvents();
+ 		// The field's box follows the camera and its newest layer moves, so the core gets the field
+ 		// in every frame, before the births whose events it places.
+-		if (this.options.windField) this.buffer.setWind(this.options.windField, this.clock.now);
++		if (this.options.windField) this.buffer.setWind(this.options.windField, this.clock);
+ 		this.buffer.emitFrame(frame);
+ 	}
+ 
+diff --git a/tests/image/air-frame-alloc.spec.ts b/tests/image/air-frame-alloc.spec.ts
+index 249b9c7ea..d52d311eb 100644
+--- a/tests/image/air-frame-alloc.spec.ts
++++ b/tests/image/air-frame-alloc.spec.ts
+@@ -8,11 +8,11 @@ import { ALONE } from '../lib/alone.ts';
+ import { pageResult } from '../lib/page-result.ts';
+ 
+ /**
+- * The add-ons' own code, and the loops that call it: where the browser inlines a call, the profiler
++ * The add-ons' own code, the engine's particle buffer that they fill, and the loops that call it: where the browser inlines a call, the profiler
+  * charges the call's objects to the caller.
+  */
+ const COUNTED =
+-	/\/packages\/(?:wind|particles)\/src\/|\/tests\/pages\/sketches\/air-frame-loop-sketch\.ts/;
++	/\/packages\/(?:wind|particles)\/src\/|\/packages\/engine\/src\/scene\/particles\.ts|\/tests\/pages\/sketches\/air-frame-loop-sketch\.ts/;
+ 
+ /** The loops, with the page's count of the calls into the module and the function that a frame calls. */
+ const LOOPS = [
+@@ -32,7 +32,7 @@ const LOOPS = [
+ 		name: 'a particle system’s update',
+ 		loop: '__null3dParticlesFrameLoop',
+ 		count: '__null3dParticlesModuleCalls',
+-		calls: { frame: 1 },
++		calls: { frame: 1, invert: 1 },
+ 	},
+ ] as const;
+ 
+diff --git a/tests/pages/sketches/air-frame-loop-sketch.ts b/tests/pages/sketches/air-frame-loop-sketch.ts
+index 76866bacc..5e1a01868 100644
+--- a/tests/pages/sketches/air-frame-loop-sketch.ts
++++ b/tests/pages/sketches/air-frame-loop-sketch.ts
+@@ -1,8 +1,8 @@
+-// A wind and a particle system in still air, for the test that checks their frame paths allocate
+-// nothing. The engine runs this sketch on the page's own thread, so each loop is a function on the
+-// page's global object that the test calls. Each iteration moves the time on by one frame. The
+-// sketch waits for the add-ons' WebAssembly modules, and the page can ask which of their functions
+-// one iteration of a loop calls.
++// A wind and a particle system that it carries, for the test that checks their frame paths allocate
++// nothing. The system follows the camera. The engine runs this sketch on the page's own thread, so
++// each loop is a function on the page's global object that the test calls. Each iteration moves the
++// time on by one frame. The sketch waits for the add-ons' WebAssembly modules, and the page can ask
++// which of their functions one iteration of a loop calls.
+ import { defineSketch } from '@null3d/engine';
+ import { createParticles } from '@null3d/particles';
+ import { createWind } from '@null3d/wind';
+@@ -38,9 +38,11 @@ export default defineSketch(async (ctx) => {
+ 		position: [0, 0.1, 0],
+ 		rate: 43.7,
+ 		lifetime: [1.4, 2.3],
+-		shape: { type: 'disc', radius: 0.2 },
++		shape: { type: 'point' },
+ 		speed: [0.5, 0.9],
+ 		size: [0.3, 0.3],
++		windField: wind.field,
++		follow: camera,
+ 	});
+ 	const time = ctx.time as { now: number; dt: number };
+ 	// A list holds the time, because a number that a closure keeps takes memory at each change.

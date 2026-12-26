@@ -1,0 +1,313 @@
+diff --git a/.dev/decisions/D-527-colors-in-every-lit-surface.md b/.dev/decisions/D-527-colors-in-every-lit-surface.md
+new file mode 100644
+index 000000000..0fee69db8
+--- /dev/null
++++ b/.dev/decisions/D-527-colors-in-every-lit-surface.md
+@@ -0,0 +1,56 @@
++# D-527: Row and vertex colors in every lit surface
++
++Status: Built: every build of the lit shader hands its pixel stage a vertex color, a row color and, in custom materials, the row's values: white and zeros where an object has none.
++
++Summary: Whether a mesh has vertex colors, or its instances have row colors and row values, no longer makes another pixel stage of a lit surface. Island needs 93 distinct pixel stages instead of 105, and WebKit on a Mac built its programs in 38 s instead of 44 s.
++
++## Question
++
++Safari compiles each new pixel stage of a scene, one after another ([D-526](D-526-a-shader-module-for-each-stage.md)). Which options of the lit shader need no pixel stage of their own?
++
++## Rule
++
++- The pictures stay equal to the pixel on every GPU path.
++- No pixel reads another texture or buffer.
++- No program passes more values between its stages than the largest one did.
++
++## Data
++
++The distinct pixel texts of the recorded builds, cut as the engine cuts them:
++
++| Shader | Before | After |
++| --- | --- | --- |
++| Lit | 732 | 318 |
++| Standard maps | 1,452 | 682 |
++| Lit, moment shadows | 76 | 32 |
++| Standard maps, moment shadows | 92 | 40 |
++| Subsurface | 36 | 20 |
++| Subsurface with maps | 60 | 34 |
++
++Island at Low draws with 154 render programs in both cases, and they keep their 82 vertex texts.
++
++| Island's 154 programs in WebKit on an M3 Max | Before | After |
++| --- | --- | --- |
++| Distinct pixel texts, and the large ones among them | 105, 63 | 93, 51 |
++| All programs | 44.5 and 44.1 s | 38.4 and 38.2 s |
++
++How the data was produced: a page took the programs that Chrome built for the demo and built each one alone, through `createRenderPipelineAsync`, in the order before, after, after, before. Each run changed every decimal number in the texts by a tiny amount, so no program came from an earlier run. The Mac had a load of 3 to 9.
++
++## Look
++
++Of 164 pictures on WebGPU, 161 are equal to the pixel before and after the change. Three grass scenes differ in one pixel each, on the edge of a blade. The same pixels change between two runs of the old shaders. The options draw the same picture.
++
++## Decision
++
++The vertex stage writes white for a vertex color or a row color that an object lacks, and zeros for missing row values. The pixel stage reads them in every build. An object without colors passes two more values between its stages, and a custom material's object three. The largest program passes nine, as before.
++
++The two colors stay apart. The light through a thin surface takes the row's color alone. The row's color is also flat, so a row's alpha that equals a material's cutoff passes it. A blended color can miss 1 by a rounding step. The pixel stage therefore takes a vertex color that close to white as white, which costs it a few instructions.
++
++- The unlit surfaces and the decals keep their options, because their pixel stages are small.
++- The fade between levels of detail stays an option in cut-out materials. No cut-out program of the recorded list has a fading twin, so a fade in all of them would remove no program and would cost every pixel.
++
++## Consequences
++
++- A mesh with vertex colors still has a vertex stage of its own, and so has a batch with colors or values. Such a stage takes about 0.17 s in that WebKit, a pixel stage about 0.42 s.
++- WebGL2 links a program from both stages, so it links as many programs as before.
++- `tests/lib/shader-set.test.ts` checks that the builds with and without colors and row values have one pixel text.
+diff --git a/crates/null3d-shaders/wgsl/lit.wgsl b/crates/null3d-shaders/wgsl/lit.wgsl
+index 704da19f6..e0f928ad4 100644
+--- a/crates/null3d-shaders/wgsl/lit.wgsl
++++ b/crates/null3d-shaders/wgsl/lit.wgsl
+@@ -56,18 +56,21 @@ enable draw_index;
+ // The ROW_VALUES builds draw the rows of instance batches with row values (null3d::mesh): the row's
+ // color multiplies the vertex color, so it tints the base color and the alpha as three.js's
+ // instance colors do. It also tints the light through a thin surface. Custom materials read the
+-// row's own values as `object.values` in both stages. The CASTER builds, which only custom materials with a vertex offset, a coverage function
+-// or a surface alpha have, draw a shadow caster's depth: the vertex shader moves each vertex by the
++// row's own values as `object.values` in both stages. Every build hands its fragment stage a vertex
++// color, a row's color and, in custom materials, a row's values: white and zeros where it has none.
++// So the builds with and without them share a fragment stage, which a browser then compiles once.
++// The CASTER builds, which only custom materials with a vertex offset, a coverage function or a
++// surface alpha have, draw a shadow caster's depth: the vertex shader moves each vertex by the
+ // offset, then places it as the shadow depth template places a caster's, flattened onto the near
+ // face of the light's box. A material whose WGSL declares `fn coverage` tests it here, and a
+ // material whose WGSL sets or reads the surface's alpha runs that alpha here, against the
+ // material's cutoff, so a card cuts its own shape out of its shadow. Their other pipelines have no
+ // fragment stage on WebGPU, and on WebGL2 their fragment shader writes nothing that the pass keeps.
+-// The PICK builds, which also only custom materials with a vertex offset have,
+-// draw such an object into GPU picking's id target: the vertex shader moves and places each vertex
+-// as the shading builds do, and the fragment shader writes the instance's ids as the pick template
+-// does (pick.wgsl). Without them, the pick template would test the scene's depth at the object's
+-// place before the offset moved it.
++// The PICK builds, which also only custom materials with a vertex offset have, draw such an object
++// into GPU picking's id target: the vertex shader moves and places each vertex as the shading
++// builds do, and the fragment shader writes the instance's ids as the pick template does
++// (pick.wgsl). Without them, the pick template would test the scene's depth at the object's place
++// before the offset moved it.
+ //
+ // The MOTION builds, which only custom materials with a vertex offset have, draw the motion of a
+ // moving object for the motion pass (decision record D-140, null3d::motion): the vertex shader
+@@ -208,6 +211,7 @@ fn pick_color(key: u32) -> vec4f {
+ #ifdef OBJECT_MATRICES
+ #import null3d::vertex::{affine_matrix, affine_normal_matrix}
+ #endif
++#import null3d::mesh::{RowValues}
+ #ifdef ROW_VALUES
+ #import null3d::mesh::{row_values_of}
+ #endif
+@@ -361,6 +365,10 @@ const NO_ENVIRONMENT_DIFFUSE_FLAG: u32 = 262144u;
+ /// a unit direction. A well-formed bake's directions lie far above it.
+ const SHORT_DIRECTION: f32 = 0.25;
+ 
++/// How far from white a blended vertex color still counts as white: more than a GPU's rounding, and
++/// far less than a step of the screen's color.
++const WHITE_STEP: f32 = 0.0000152587890625;
++
+ /// The base of the row's light map direction that shares the light map's own texture: add the mip
+ /// level. A map's layer value stays below it, because it is a shared unit times the layer count
+ /// plus a layer.
+@@ -979,9 +987,12 @@ struct VertexOut {
+     @location(0) relative: vec3f,
+     @location(1) normal: vec3f,
+     @location(2) @interpolate(flat, either) material: u32,
+-#ifdef VERTEX_COLOR
++    /// The mesh's vertex color, or white in a build without one. Every build has it and the row's
++    /// color, so meshes with and without colors share a fragment stage.
+     @location(3) vertex_color: vec4f,
+-#endif
++    /// The color of the instance's row, or white in a build without them. It is flat, so an alpha
++    /// that equals the material's cutoff still equals it.
++    @location(10) @interpolate(flat, either) row_color: vec4f,
+ #ifdef MAPS
+     /// The first texture coordinates, then the second.
+     @location(4) uv: vec4f,
+@@ -1023,14 +1034,10 @@ struct VertexOut {
+     /// levels of detail never fade, so it shares its slot with the fade value.
+     @location(12) heights: vec2f,
+ #endif
+-#ifdef ROW_VALUES
+-    /// The color of the instance's row.
+-    @location(10) @interpolate(flat, either) row_color: vec4f,
+ #ifdef CUSTOM
+-    /// The values of the instance's row.
++    /// The values of the instance's row, or zeros in a build without them.
+     @location(11) @interpolate(flat, either) row_values: vec4f,
+ #endif
+-#endif
+ #ifdef LOD_FADE
+     /// The fade value of the instance's level of detail, and the phase of its dither. A custom
+     /// material's object ids take the scale slot, which a build that fades leaves free, unless its
+@@ -1666,6 +1673,14 @@ fn surface_place(relative: vec3f, normal: vec3f, front: bool) -> SurfaceInput {
+ }
+ #endif
+ 
++/// The vertex color that the material's surface sees: the mesh's color times the row's. Blending a
++/// white triangle's corners may miss white by a rounding step, so a color that close counts as
++/// white. An alpha that equals the material's cutoff then passes it on every GPU.
++fn colors_of(blended: vec4f, row: vec4f) -> vec4f {
++    let white = abs(blended - vec4f(1.0)) < vec4f(WHITE_STEP);
++    return select(blended, vec4f(1.0), white) * row;
++}
++
+ /// The surface as the material's own values make it: its base color times the vertex color, its
+ /// metalness, roughness and emissive light, and the normal of the input, with the material's
+ /// texture maps in the builds that have them.
+@@ -2037,13 +2052,13 @@ fn vs(v: VertexIn, i: InstanceIn) -> VertexOut {
+     let found = find_instance(i);
+ #ifdef ROW_VALUES
+     let row = row_values_of(found);
++#else
++    let row = RowValues(vec4f(1.0), vec4f(0.0));
+ #endif
+ #ifdef CUSTOM
+     let origin = relative_position(found, vec3f(0.0));
+     fill_builtins(origin);
+-#ifdef ROW_VALUES
+     object.values = row.values;
+-#endif
+     let ids = fill_object(found);
+ #endif
+ #ifdef CUSTOM_UNIFORMS
+@@ -2105,6 +2120,8 @@ fn vs(v: VertexIn, i: InstanceIn) -> VertexOut {
+ #endif
+     out.normal = world_normal(found, normal);
+     out.material = found.material;
++    out.row_color = row.color;
++    out.vertex_color = vec4f(1.0);
+ #ifdef VERTEX_COLOR
+ #ifdef MORPH
+     out.vertex_color = rest.color;
+@@ -2137,12 +2154,9 @@ fn vs(v: VertexIn, i: InstanceIn) -> VertexOut {
+ #ifdef CUSTOM
+     out.origin = origin;
+ #endif
+-#ifdef ROW_VALUES
+-    out.row_color = row.color;
+ #ifdef CUSTOM
+     out.row_values = row.values;
+ #endif
+-#endif
+ #ifdef LOD_FADE
+     out.lod = instance_lod(i, found.source);
+ #endif
+@@ -3187,13 +3201,7 @@ fn surface_input(in: VertexOut, front: bool) -> SurfaceInput {
+     let smooth_normal = normalize(in.normal) * select(-1.0, 1.0, front);
+     let flat_shading = (u32(material_row.strengths.z) & FLAT_SHADING) != 0u;
+     input.normal = select(smooth_normal, face_normal, flat_shading);
+-    input.vertexColor = vec4f(1.0);
+-#ifdef VERTEX_COLOR
+-    input.vertexColor = in.vertex_color;
+-#endif
+-#ifdef ROW_VALUES
+-    input.vertexColor *= in.row_color;
+-#endif
++    input.vertexColor = colors_of(in.vertex_color, in.row_color);
+ #ifdef CUSTOM
+     input.worldPosition = in.relative + engine_frame.camera_world.xyz;
+ #endif
+@@ -3239,9 +3247,7 @@ fn fs(in: VertexOut, @builtin(front_facing) front: bool) {
+     material_row = material_of(in.material);
+ #ifdef CUSTOM
+     fill_builtins(in.origin);
+-#ifdef ROW_VALUES
+     object.values = in.row_values;
+-#endif
+ #ifdef OBJECT_IDS
+     object.id = in.ids.y;
+ #endif
+@@ -3266,9 +3272,7 @@ fn fs(in: VertexOut, @builtin(front_facing) front: bool) {
+     material_row = material_of(in.material);
+ #ifdef CUSTOM
+     fill_builtins(in.origin);
+-#ifdef ROW_VALUES
+     object.values = in.row_values;
+-#endif
+ #ifdef OBJECT_IDS
+     object.id = in.ids.y;
+ #endif
+@@ -3287,12 +3291,7 @@ fn fs(in: VertexOut, @builtin(front_facing) front: bool) {
+     hash_place = in.mesh_place;
+ #endif
+     var input = surface_place(in.relative, in.normal, front);
+-#ifdef VERTEX_COLOR
+-    input.vertexColor = in.vertex_color;
+-#endif
+-#ifdef ROW_VALUES
+-    input.vertexColor *= in.row_color;
+-#endif
++    input.vertexColor = colors_of(in.vertex_color, in.row_color);
+     input.worldPosition = in.relative + engine_frame.camera_world.xyz;
+ #ifdef CUSTOM_UV1
+     input.uv = in.uv.xy;
+@@ -3368,10 +3367,8 @@ fn fs(in: VertexOut, @builtin(front_facing) front: bool) -> @location(0) vec4f {
+     object_scale = in.scale;
+ #else ifdef TRANSLUCENCY
+     translucency_row = material_translucency(in.material);
+-#ifdef ROW_VALUES
+     // Light that passes through an instance takes the instance's own color, as its front does.
+     translucency_row = vec4f(translucency_row.rgb * in.row_color.rgb, translucency_row.w);
+-#endif
+     volume_row = material_transmission(in.material);
+     object_scale = in.scale;
+ #endif
+@@ -3398,9 +3395,7 @@ fn fs(in: VertexOut, @builtin(front_facing) front: bool) -> @location(0) vec4f {
+ #endif
+ #ifdef CUSTOM
+     fill_builtins(in.origin);
+-#ifdef ROW_VALUES
+     object.values = in.row_values;
+-#endif
+ #ifdef OBJECT_IDS
+     object.id = in.ids.y;
+ #endif
+diff --git a/tests/lib/shader-set.test.ts b/tests/lib/shader-set.test.ts
+index 1cf0a80bf..19ba67c4e 100644
+--- a/tests/lib/shader-set.test.ts
++++ b/tests/lib/shader-set.test.ts
+@@ -14,6 +14,7 @@ import {
+ 	type ShaderVariants,
+ 	wgslFirstUseFiles,
+ } from '../../packages/engine/src/generated/shaders.ts';
++import { entryPart } from '../../packages/engine/src/gpu/webgpu/entry-part.ts';
+ import {
+ 	glslProgramsOf,
+ 	inShaderSet,
+@@ -159,6 +160,32 @@ describe('the generated shader set', () => {
+ 		LOADING_MS,
+ 	);
+ 
++	// A mesh's vertex color and an instance's row change the vertex stage alone, so a browser that
++	// compiled the fragment stage of one build has it for the others.
++	it(
++		'gives the builds with and without vertex colors and row values one fragment stage',
++		async () => {
++			const every = await everyShader();
++			for (const shader of ['lit', 'standard_maps', 'subsurface', 'moment_lit']) {
++				const plain = (name: string) => name.replace(/_(vertex_color|row_values)(?=_|$)/g, '');
++				const parts = new Map<string, string>();
++				let shared = 0;
++				for (const [variant, { wgsl }] of Object.entries(every[shader] as ShaderVariants)) {
++					for (const [pipeline, { fragment }] of Object.entries(wgsl?.pipelines ?? {})) {
++						if (!wgsl || !fragment) continue;
++						const key = `${plain(variant)}.${pipeline}`;
++						const part = entryPart(wgsl.source, fragment);
++						if (parts.has(key)) shared++;
++						expect([variant, pipeline, parts.get(key) ?? part]).toEqual([variant, pipeline, part]);
++						parts.set(key, part);
++					}
++				}
++				expect([shader, shared > 0]).toEqual([shader, true]);
++			}
++		},
++		LOADING_MS,
++	);
++
+ 	it('counts every program of the set, those of the main module among them', () => {
+ 		expect(glslProgramCount()).toBe(glslProgramCountOf('all'));
+ 	});

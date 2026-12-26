@@ -1,0 +1,1390 @@
+diff --git a/crates/null3d-render/src/gpu_driven/copies.rs b/crates/null3d-render/src/gpu_driven/copies.rs
+index 8e42c704c..e53b23839 100644
+--- a/crates/null3d-render/src/gpu_driven/copies.rs
++++ b/crates/null3d-render/src/gpu_driven/copies.rs
+@@ -40,8 +40,10 @@ use null3d_core::shared::SharedMut;
+ use null3d_core::world::{MATRIX_FLOATS, UNBOUNDED_RADIUS};
+ 
+ use super::layout::{BUCKET_WORDS, Bucket, FIXED, INDEX_ENTRIES_PER_COPY, Layout};
++use super::seen::Seen;
+ use crate::frame::{CellOffsets, RecordError};
+ use crate::levels::{MAX_LEVELS, StageWatches, key_level};
++use crate::view::ViewId;
+ 
+ /// How far from a switch distance a source counts toward both levels that it may pick, as a share
+ /// of the distance. It dwarfs the difference that a CPU and a GPU can make of the same distance,
+@@ -77,6 +79,10 @@ const fn with_spare_room(count: u32) -> u32 {
+ /// that its instances are placed relative to, and the frustum that bounds what it counts.
+ #[derive(Clone, Copy, Debug, PartialEq)]
+ pub(super) struct CopyView {
++    /// The view, whose buckets the count notes as seen.
++    pub id: ViewId,
++    /// The view's layer mask.
++    pub layers: u32,
+     /// The view's rule for picking levels.
+     pub rule: LevelRule,
+     /// The camera that the view places its instances relative to.
+@@ -159,6 +165,7 @@ impl Layout {
+         let buckets = self.buckets.len();
+         let mut tallies = std::mem::take(&mut self.copy_tallies);
+         let mut fits = std::mem::take(&mut self.copy_fits);
++        let mut seen = std::mem::take(&mut self.seen);
+         fits.clear();
+         fits.resize(buckets, 0);
+         // The views that place their instances relative to one camera, as the shadow views do,
+@@ -188,11 +195,13 @@ impl Layout {
+                     offsets.as_slice(),
+                     &mut tallies,
+                     &mut fits,
++                    &mut seen,
+                     jobs,
+                 );
+             }
+             start += shared;
+         }
++        self.seen = seen;
+         self.copy_counts.clear();
+         self.copy_counts.extend_from_slice(&fits);
+         // A set whose slices hold every source of the set keeps them as the build sized them.
+@@ -305,6 +314,7 @@ impl Layout {
+         cells: &[[f32; 4]],
+         tallies: &mut Vec<u32>,
+         fits: &mut [u32],
++        seen: &mut Seen,
+         jobs: &JobSystem,
+     ) {
+         let stride = tally_stride(self.buckets.len());
+@@ -325,7 +335,17 @@ impl Layout {
+                 tally[begun_at] = 1;
+             }
+             let chunk = &sources[chunk.start as usize..chunk.end as usize];
+-            self.count_sources(scene, batches, views, parity, cells, chunk, tally, stride);
++            self.count_sources(
++                scene,
++                batches,
++                views,
++                parity,
++                cells,
++                chunk,
++                |view, bucket| {
++                    tally[view * stride + bucket as usize] += 1;
++                },
++            );
+         });
+         let begun = |thread: &usize| tallies[thread * width + begun_at] != 0;
+         let Some(first) = (0..threads).find(begun) else {
+@@ -344,20 +364,24 @@ impl Layout {
+                 }
+             }
+         }
+-        for view in 0..views.len() {
++        for (view, copies) in views.iter().enumerate() {
+             let counts = &tallies[sum + view * stride..];
+             for &bucket in &self.level_buckets {
++                let count = counts[bucket as usize];
++                if count > 0 {
++                    seen.see(copies.id, bucket);
++                }
+                 let fit = &mut fits[bucket as usize];
+-                *fit = (*fit).max(counts[bucket as usize]);
++                *fit = (*fit).max(count);
+             }
+         }
+     }
+ 
+-    /// Counts the copies that each of `views` places of `sources`, by their index in the layout's
+-    /// tables in ascending order, into `tally`, which holds each view's counts `stride` words
+-    /// apart.
++    /// Finds the copies that each of `views` places of `sources`, by their index in the layout's
++    /// tables in ascending order, and calls `place` with the view's place in `views` and the bucket
++    /// of each. A view with a frustum places no source that shares no layer with it.
+     #[allow(clippy::too_many_arguments)]
+-    fn count_sources(
++    pub(super) fn count_sources(
+         &self,
+         scene: &SceneStorage,
+         batches: &BatchTable,
+@@ -365,9 +389,12 @@ impl Layout {
+         parity: usize,
+         cells: &[[f32; 4]],
+         sources: &[u32],
+-        tally: &mut [u32],
+-        stride: usize,
++        mut place: impl FnMut(usize, u32),
+     ) {
++        let placed_in = |source: usize, view: &CopyView| {
++            view.frustum.is_none()
++                || self.source_layers.get(source).copied().unwrap_or(u32::MAX) & view.layers != 0
++        };
+         let scene_end = sources.partition_point(|&source| source < self.scene_rows);
+         let (slots_part, rows_part) = sources.split_at(scene_end);
+         if !slots_part.is_empty() {
+@@ -381,7 +408,7 @@ impl Layout {
+             for &source in slots_part {
+                 let source = source as usize;
+                 let home = self.cull_buckets[source];
+-                if home == NO_BUCKET || self.marks[home as usize] == 0 {
++                if home == NO_BUCKET {
+                     continue;
+                 }
+                 // The culling shader places each source's bucket sphere by the source's matrix, so
+@@ -397,10 +424,20 @@ impl Layout {
+                 );
+                 let (radius, local, bias) = (spheres.radii[source], radii[source], biases[source]);
+                 let range = ranges.range(source);
+-                for (view, counts) in views.iter().zip(tally.chunks_exact_mut(stride)) {
+-                    self.count_source(
+-                        counts, view, home, center, radius, local, bias, range, false,
+-                    );
++                for (k, view) in views.iter().enumerate() {
++                    if placed_in(source, view) {
++                        self.count_source(
++                            |bucket| place(k, bucket),
++                            view,
++                            home,
++                            center,
++                            radius,
++                            local,
++                            bias,
++                            range,
++                            false,
++                        );
++                    }
+                 }
+             }
+         }
+@@ -425,7 +462,7 @@ impl Layout {
+             for &source in &rows_part[low..high] {
+                 let source = source as usize;
+                 let home = self.cull_buckets[source];
+-                if home == NO_BUCKET || self.marks[home as usize] == 0 {
++                if home == NO_BUCKET {
+                     continue;
+                 }
+                 let row = source - first;
+@@ -433,23 +470,35 @@ impl Layout {
+                 // A batch's rows carry the batch's own radius, which the culling shader tests
+                 // around each row in place of its bucket's sphere.
+                 let (radius, range) = (spheres.radii[row], ranges.range(row));
+-                for (view, counts) in views.iter().zip(tally.chunks_exact_mut(stride)) {
+-                    self.count_source(counts, view, home, center, radius, local, 1.0, range, true);
++                for (k, view) in views.iter().enumerate() {
++                    if placed_in(source, view) {
++                        self.count_source(
++                            |bucket| place(k, bucket),
++                            view,
++                            home,
++                            center,
++                            radius,
++                            local,
++                            1.0,
++                            range,
++                            true,
++                        );
++                    }
+                 }
+             }
+         }
+     }
+ 
+-    /// Counts one source's copies: the buckets of base bucket `home` that `view`'s rule may place
+-    /// it in, for a source whose world bounding sphere is at `center` relative to the camera, with
+-    /// the world radius `radius`, the local radius `local` and the threshold `bias`. `own` is true
+-    /// for a source that carries a bound of its own, as a batch whose rows move do, and false for
+-    /// one that tests its bucket's sphere. A view with a frustum counts nothing for a source
+-    /// outside it.
++    /// Calls `place` with the bucket of each of one source's copies: the buckets of base bucket
++    /// `home` that `view`'s rule may place it in, for a source whose world bounding sphere is at
++    /// `center` relative to the camera, with the world radius `radius`, the local radius `local`
++    /// and the threshold `bias`. `own` is true for a source that carries a bound of its own, as a
++    /// batch whose rows move do, and false for one that tests its bucket's sphere. A view with a
++    /// frustum counts nothing for a source outside it.
+     #[allow(clippy::too_many_arguments)]
+     fn count_source(
+         &self,
+-        counts: &mut [u32],
++        mut place: impl FnMut(u32),
+         view: &CopyView,
+         home: u32,
+         center: [f32; 3],
+@@ -462,7 +511,7 @@ impl Layout {
+         // A sphere that covers all of space, and an object whose local radius is 0, have no scale
+         // to read here. Its buckets hold the room for every level that it may pick.
+         if !(local > 0.0 && radius < UNBOUNDED_RADIUS) {
+-            self.count_chain(counts, home);
++            self.count_chain(place, home);
+             return;
+         }
+         let scale = radius / local;
+@@ -500,7 +549,7 @@ impl Layout {
+                 } else {
+                     // A span longer than a set's buckets still takes room for the copy: the extra
+                     // count only enlarges the slice, and never narrows it.
+-                    counts[bucket as usize] += 1;
++                    place(bucket);
+                 }
+             };
+             rule.pick_span(
+@@ -517,21 +566,21 @@ impl Layout {
+             );
+         }
+         for &bucket in &picked[..len] {
+-            counts[bucket as usize] += 1;
++            place(bucket);
+         }
+     }
+ 
+-    /// Counts a source toward every bucket of its set, for a source whose level this count cannot
+-    /// place.
+-    fn count_chain(&self, counts: &mut [u32], home: u32) {
++    /// Calls `place` with every bucket of a source's set, for a source whose level this count
++    /// cannot place.
++    fn count_chain(&self, mut place: impl FnMut(u32), home: u32) {
+         let mut bucket = home;
+         loop {
+-            counts[bucket as usize] += 1;
++            place(bucket);
+             let link = self.level_links[bucket as usize];
+             // A levels debug view's fade link names the level's own bucket, which this counts
+             // already.
+             if link.fade != NO_LINK && link.fade != bucket {
+-                counts[link.fade as usize] += 1;
++                place(link.fade);
+             }
+             if link.next == NO_LINK {
+                 return;
+@@ -679,6 +728,8 @@ mod tests {
+             },
+         ];
+         let view = CopyView {
++            id: ViewId::CAMERA,
++            layers: u32::MAX,
+             rule: LevelRule::new(1000.0, 1.0, false, 1.0, 0.0),
+             camera: CellPosition::default(),
+             frustum: None,
+@@ -686,7 +737,7 @@ mod tests {
+         let count = |own: bool| {
+             let mut counts = [0u32; 2];
+             layout.count_source(
+-                &mut counts,
++                |bucket| counts[bucket as usize] += 1,
+                 &view,
+                 0,
+                 [0.0, 0.0, 20.0],
+@@ -776,6 +827,8 @@ mod tests {
+         layout.cull_buckets = vec![0; slots.len() + 1];
+         layout.scene_rows = slots.len() as u32 + 1;
+         let view = CopyView {
++            id: ViewId::CAMERA,
++            layers: u32::MAX,
+             rule: LevelRule::new(1000.0, 1.0, false, 1.0, 0.0),
+             camera: CellPosition::default(),
+             frustum: None,
+@@ -791,8 +844,7 @@ mod tests {
+             scene.parity(),
+             &[[0.0f32; 4]; 4],
+             &slots,
+-            &mut counts,
+-            2,
++            |_, bucket| counts[bucket as usize] += 1,
+         );
+         assert_eq!(
+             counts[0], 2,
+@@ -838,6 +890,8 @@ mod tests {
+             })
+             .collect();
+         let view = CopyView {
++            id: ViewId::CAMERA,
++            layers: u32::MAX,
+             rule: LevelRule::new(1000.0, 1.0, false, 1.0, 0.0),
+             camera: CellPosition::default(),
+             frustum: None,
+@@ -858,7 +912,7 @@ mod tests {
+         let mut counts = [0u32; 3];
+         // The source's sphere of radius 1 puts its nearest point at 10.005 m.
+         layout.count_source(
+-            &mut counts,
++            |bucket| counts[bucket as usize] += 1,
+             &view,
+             0,
+             [0.0, 0.0, 11.005],
+@@ -919,6 +973,8 @@ mod tests {
+             })
+             .collect();
+         let view = CopyView {
++            id: ViewId::CAMERA,
++            layers: u32::MAX,
+             rule: LevelRule::new(1000.0, 1.0, false, 1.0, 0.08),
+             camera: CellPosition::default(),
+             frustum: None,
+@@ -933,7 +989,7 @@ mod tests {
+         let mut counts = [0u32; 4];
+         // The source's sphere of radius 1 puts its nearest point at 10.8074 m.
+         layout.count_source(
+-            &mut counts,
++            |bucket| counts[bucket as usize] += 1,
+             &view,
+             0,
+             [0.0, 0.0, 11.8074],
+diff --git a/crates/null3d-render/src/gpu_driven/layout.rs b/crates/null3d-render/src/gpu_driven/layout.rs
+index 858d68574..eeaf859d3 100644
+--- a/crates/null3d-render/src/gpu_driven/layout.rs
++++ b/crates/null3d-render/src/gpu_driven/layout.rs
+@@ -33,6 +33,7 @@ use null3d_gpu::drawlist::{
+ };
+ 
+ use super::ids;
++use super::seen::Seen;
+ use super::skin::{SkinnedObject, SkinnedPart, Skinning};
+ use crate::cells::{CellCulling, CellMask, CellOrder, MOVING};
+ use crate::data_texture::{self, DataTexture, TextureRows, write_row_values};
+@@ -718,7 +719,7 @@ pub(super) struct Layout {
+     /// occlusion culling.
+     occluder_pass: bool,
+     /// The layer mask of every source.
+-    source_layers: Vec<u32>,
++    pub(super) source_layers: Vec<u32>,
+     /// The texel of the ranges texture that every source reads: its start and end distance, its own
+     /// local radius, which 0 leaves to its bucket's sphere, then a word that nothing reads.
+     source_ranges: Vec<[f32; RANGE_FLOATS]>,
+@@ -732,7 +733,7 @@ pub(super) struct Layout {
+     scene_layers_default: bool,
+     /// The bucket of every scene slot whether it is shown or not, or `HIDDEN` for a slot with no
+     /// mesh or material.
+-    home_buckets: Vec<u32>,
++    pub(super) home_buckets: Vec<u32>,
+     /// The sources that are scene slots: the rows that `home_buckets` and the scene's world
+     /// buffers hold. The sources after them are batch rows.
+     pub(super) scene_rows: u32,
+@@ -754,6 +755,8 @@ pub(super) struct Layout {
+     /// The sources whose home bucket `marks` marks [`FIXED`], in source order: the count visits
+     /// them only while a loader watches staged levels.
+     pub(super) fixed_sources: Vec<u32>,
++    /// The buckets that each view sees, which its bundles hold.
++    pub(super) seen: Seen,
+     /// Working lists of a build's choice of the sets that it fixes: which buckets another bucket
+     /// links to, and the buckets of one set.
+     linked: Vec<bool>,
+@@ -879,6 +882,7 @@ impl Layout {
+         }
+         use_.add(self.object_ranges.memory_use());
+         use_.add(self.order.memory_use());
++        use_.add(self.seen.memory_use());
+     }
+ 
+     /// Bytes of each view's compacted instance buffer for this layout: a copy for each slot of the
+@@ -2355,6 +2359,7 @@ impl Layout {
+             (0..self.buckets.len() as u32).filter(|&bucket| self.marks[bucket as usize] != 0),
+         );
+         self.note_level_sources();
++        self.note_tested_sources();
+         // A new layout draws every bucket until its counts say that a level holds no copy.
+         self.idle.clear();
+         self.idle.resize(self.buckets.len(), false);
+diff --git a/crates/null3d-render/src/gpu_driven/mod.rs b/crates/null3d-render/src/gpu_driven/mod.rs
+index 3778f56c7..2a01ccf54 100644
+--- a/crates/null3d-render/src/gpu_driven/mod.rs
++++ b/crates/null3d-render/src/gpu_driven/mod.rs
+@@ -148,6 +148,7 @@ mod motion;
+ mod occlusion_check;
+ mod opaque;
+ mod pyramid;
++mod seen;
+ mod shadow;
+ mod skin;
+ mod transparent;
+@@ -1062,6 +1063,10 @@ pub struct RendererConfig {
+     /// hold a copy of every source of the set in each level, so no frame counts their copies.
+     /// 0 counts the copies of every set in every frame, as the tests of the count ask.
+     pub fixed_level_slots: u32,
++    /// True to leave the draws of the buckets that a view cannot see out of the view's bundles, as
++    /// `seen.rs` finds them. False keeps a draw of every bucket in each view, as the tests of the
++    /// buckets ask.
++    pub leave_out_unseen: bool,
+ }
+ 
+ impl Default for RendererConfig {
+@@ -1083,6 +1088,7 @@ impl Default for RendererConfig {
+             direct_draws: false,
+             cascade_depth: CascadeDepth::default(),
+             fixed_level_slots: layout::FIXED_LEVEL_SLOTS,
++            leave_out_unseen: true,
+         }
+     }
+ }
+@@ -1672,19 +1678,40 @@ impl GpuDrivenRenderer {
+         }
+     }
+ 
++    /// For each bucket of the layout that `view` draws, true when the view's bundles hold it, on
++    /// the path that culls on the GPU, or when it held a copy in the last recorded frame, on the
++    /// direct path. For tests; it allocates the list.
++    pub fn drawn_buckets(&self, view: ViewId) -> Vec<bool> {
++        let layout = if view.is_camera() {
++            &self.layout
++        } else {
++            &self.casters
++        };
++        let counts = self.direct.counts(view);
++        (0..layout.buckets.len())
++            .map(|bucket| {
++                if self.config.direct_draws {
++                    counts.get(bucket).is_some_and(|&count| count > 0)
++                } else {
++                    layout.seen.holds(view, bucket)
++                }
++            })
++            .collect()
++    }
++
+     /// Sizes each level's slice of every view's compacted instance buffer to the copies that this
+     /// frame's views draw, in every layout that holds a level's buckets. A set of levels then
+     /// takes the room of its sources in each view, instead of the room of a whole level for each.
++    /// On the path that culls on the GPU, it also notes the buckets that each view sees.
+     fn fit_level_copies(
+         &mut self,
+         input: &FrameInput<'_>,
+         parity: usize,
+         shadow: Option<&shadows::ShadowFrame>,
+     ) -> Result<(), RecordError> {
++        self.layout.seen.forget_counts();
++        self.casters.seen.forget_counts();
+         let settings = &self.settings;
+-        if !settings.levels().any() {
+-            return Ok(());
+-        }
+         // The camera view's rule picks the levels of the plain, outlined, subsurface and motion
+         // views, which have no camera of their own. Each shadow view picks the casters' levels in
+         // its own texels.
+@@ -1693,6 +1720,8 @@ impl GpuDrivenRenderer {
+         };
+         let camera = camera.camera;
+         let plain = copies::CopyView {
++            id: ViewId::CAMERA,
++            layers: u32::MAX,
+             rule: settings.level_view(ViewId::CAMERA, input.canvas),
+             camera,
+             frustum: None,
+@@ -1705,6 +1734,8 @@ impl GpuDrivenRenderer {
+             let frame = shadows::shadow_view_frame(view, shadow, tiles);
+             if let (Some(rule), Some(frame)) = (rule, frame) {
+                 shadow_views.push(copies::CopyView {
++                    id: view,
++                    layers: frame.layers,
+                     rule,
+                     camera,
+                     frustum: Some(frame.frustum),
+@@ -1721,6 +1752,8 @@ impl GpuDrivenRenderer {
+             if let Some(frame) = frame {
+                 let view = ViewId::from_index(index);
+                 views.push(copies::CopyView {
++                    id: view,
++                    layers: frame.layers,
+                     rule: settings.level_view(view, input.canvas),
+                     camera: frame.camera,
+                     frustum: (!watches).then_some(frame.frustum),
+@@ -1734,12 +1767,19 @@ impl GpuDrivenRenderer {
+             scattering,
+             moving,
+             tone,
++            config,
+             copy_offsets,
+             settings,
+             ..
+         } = self;
+         let scene = input.scene;
+         let batches = input.batches;
++        // The direct path knows each bucket's own count, so it needs no test of what a view sees.
++        let tests = config.leave_out_unseen && !config.direct_draws;
++        if tests {
++            layout.begin_seen(&views);
++            casters.begin_seen(&shadow_views);
++        }
+         for (drawn, drawn_by) in [
+             (&mut *layout, &views[..]),
+             (casters, &shadow_views[..]),
+@@ -1758,6 +1798,10 @@ impl GpuDrivenRenderer {
+                 watches,
+             )?;
+         }
++        if tests {
++            layout.see_sources(scene, batches, &views, parity, copy_offsets);
++            casters.see_sources(scene, batches, &shadow_views, parity, copy_offsets);
++        }
+         // The staged levels' watches read the levels that the camera's layout put copies in.
+         if settings.watches_stages() {
+             layout.note_stage_picks(
+@@ -3111,13 +3155,20 @@ impl GpuDrivenRenderer {
+             let records = index >= first_to_apply;
+             let occludes = occlusion && self.graph.occludes(view);
+             let redepth = occludes && occluders_changed && !self.config.direct_draws;
++            // A view that sees other buckets than its bundles hold records them again.
++            let sees_others = !self.config.direct_draws
++                && self.frames[index].is_some()
++                && self.layout.seen.settle(view);
++            if sees_others && !records {
++                self.record_view_bundles(list, view, occludes, scene_targets, depth_pass)?;
++            }
+             if !records && !pyramid_made {
+                 if redepth {
+                     self.record_occluders(list, view, scene_targets.occluder_depth())?;
+                 }
+                 continue;
+             }
+-            let (layout, meshes) = (&self.layout, &self.meshes);
++            let layout = &self.layout;
+             let recreated = shared_recreated || pyramid_made;
+             if self.config.direct_draws {
+                 self.culling
+@@ -3139,42 +3190,7 @@ impl GpuDrivenRenderer {
+                 }
+                 continue;
+             }
+-            // With occlusion culling, the depth prepass and the opaque pass draw the second set of
+-            // indirect draws, and the occluders' pass the first, into its depth target alone.
+-            let first_draw = if occludes {
+-                layout.draws.len() as u32
+-            } else {
+-                0
+-            };
+-            // A view leaves out the objects whose maps show a target that is not ready for it.
+-            let hidden_targets = self.settings.hidden_targets(view);
+-            let textures = self.settings.textures();
+-            let hidden = |group| textures.group_pass_views(group) & hidden_targets != 0;
+-            let alone = self.settings.draws_alone(view);
+-            let kind = if alone { Bundle::Alone } else { Bundle::Opaque };
+-            opaque::record_bundle(
+-                list,
+-                view,
+-                layout,
+-                meshes,
+-                scene_targets,
+-                kind,
+-                first_draw,
+-                &hidden,
+-            )?;
+-            if depth_pass != Prepass::Off && !alone {
+-                let depth = Bundle::Prepass;
+-                opaque::record_bundle(
+-                    list,
+-                    view,
+-                    layout,
+-                    meshes,
+-                    scene_targets.prepass(),
+-                    depth,
+-                    first_draw,
+-                    &hidden,
+-                )?;
+-            }
++            self.record_view_bundles(list, view, occludes, scene_targets, depth_pass)?;
+             if occludes {
+                 self.record_occluders(list, view, scene_targets.occluder_depth())?;
+             }
+@@ -3250,21 +3266,42 @@ impl GpuDrivenRenderer {
+         } else {
+             first_new_tile
+         };
+-        let shadow_views = (first_cascade_to_apply..cascades)
+-            .map(ViewId::cascade)
+-            .chain((first_tile_to_apply..tiles).map(ViewId::tile));
+-        for view in shadow_views {
++        let shadow_views = (0..cascades)
++            .map(|cascade| (ViewId::cascade(cascade), cascade >= first_cascade_to_apply))
++            .chain((0..tiles).map(|tile| (ViewId::tile(tile), tile >= first_tile_to_apply)));
++        for (view, applies) in shadow_views {
++            let draws = match (view.cascade_index(), view.tile_index()) {
++                (Some(cascade), _) => shadow.as_ref().is_some_and(|s| s.draws(cascade)),
++                (_, Some(tile)) => self.tiles.frame(tile).is_some(),
++                _ => false,
++            };
++            // A view that sees other buckets than its bundle holds records it again.
++            let sees_others = !self.config.direct_draws && draws && self.casters.seen.settle(view);
++            if !applies && !sees_others {
++                continue;
++            }
+             let recreated = shared_recreated || casters_recreated;
+             if self.config.direct_draws {
+                 self.culling
+                     .apply_direct(list, view, &self.casters, binding_bytes)?;
+                 continue;
+             }
+-            let culled_made =
+-                self.culling
+-                    .apply(list, view, &self.casters, recreated, binding_bytes, false)?;
+-            self.clusters
+-                .apply(list, view, clusters_recreated || culled_made, binding_bytes)?;
++            if applies {
++                let culled_made = self.culling.apply(
++                    list,
++                    view,
++                    &self.casters,
++                    recreated,
++                    binding_bytes,
++                    false,
++                )?;
++                self.clusters.apply(
++                    list,
++                    view,
++                    clusters_recreated || culled_made,
++                    binding_bytes,
++                )?;
++            }
+             let (casters, meshes) = (&self.casters, &self.meshes);
+             let (targets, kind) = if view.tile_index().is_some() {
+                 (shadow_tiles::TARGETS, Bundle::Tile)
+@@ -4211,6 +4248,55 @@ impl GpuDrivenRenderer {
+         Ok(upload_everything)
+     }
+ 
++    /// Records the bundles of a camera view's opaque pass and depth prepass, with the buckets that
++    /// the view sees.
++    fn record_view_bundles(
++        &self,
++        list: &mut DrawList,
++        view: ViewId,
++        occludes: bool,
++        scene_targets: PassTargets,
++        depth_pass: Prepass,
++    ) -> Result<(), RecordError> {
++        // With occlusion culling, the depth prepass and the opaque pass draw the second set of
++        // indirect draws, and the occluders' pass the first, into its depth target alone.
++        let first_draw = if occludes {
++            self.layout.draws.len() as u32
++        } else {
++            0
++        };
++        // A view leaves out the objects whose maps show a target that is not ready for it.
++        let hidden_targets = self.settings.hidden_targets(view);
++        let textures = self.settings.textures();
++        let hidden = |group| textures.group_pass_views(group) & hidden_targets != 0;
++        let alone = self.settings.draws_alone(view);
++        let kind = if alone { Bundle::Alone } else { Bundle::Opaque };
++        opaque::record_bundle(
++            list,
++            view,
++            &self.layout,
++            &self.meshes,
++            scene_targets,
++            kind,
++            first_draw,
++            &hidden,
++        )?;
++        if depth_pass != Prepass::Off && !alone {
++            let depth = Bundle::Prepass;
++            opaque::record_bundle(
++                list,
++                view,
++                &self.layout,
++                &self.meshes,
++                scene_targets.prepass(),
++                depth,
++                first_draw,
++                &hidden,
++            )?;
++        }
++        Ok(())
++    }
++
+     /// Records the depth bundle that a two-phase view's occluders' pass replays into `targets`: the
+     /// buckets that held occluders lately, of those whose maps the view reads.
+     fn record_occluders(
+diff --git a/crates/null3d-render/src/gpu_driven/opaque.rs b/crates/null3d-render/src/gpu_driven/opaque.rs
+index b6d64589c..812543038 100644
+--- a/crates/null3d-render/src/gpu_driven/opaque.rs
++++ b/crates/null3d-render/src/gpu_driven/opaque.rs
+@@ -455,6 +455,7 @@ pub(super) fn record_pick(
+         // A pick build shades no surface, so its pipeline takes no scene group.
+         scene: 0,
+         only: None,
++        seen: false,
+     };
+     draws.record(
+         list,
+@@ -490,6 +491,8 @@ struct Draws<'a> {
+     scene: u32,
+     /// The buckets that the bundle draws, or `None` for every bucket.
+     only: Option<&'a OccluderBuckets>,
++    /// True for a bundle that leaves out the buckets that its view does not see.
++    seen: bool,
+ }
+ 
+ impl<'a> Draws<'a> {
+@@ -537,6 +540,11 @@ impl<'a> Draws<'a> {
+             },
+             scene: ids::MATERIAL_SCENE_GROUPS,
+             only,
++            seen: counts.is_none()
++                && matches!(
++                    kind,
++                    Bundle::Opaque | Bundle::Alone | Bundle::Prepass | Bundle::Tile
++                ),
+         }
+     }
+ 
+@@ -610,6 +618,7 @@ impl<'a> Draws<'a> {
+             motion,
+             scene,
+             only,
++            seen,
+         } = *self;
+         let (mut pipeline, mut vertices, mut indices) = (None, None, None);
+         let mut last_vertices = None;
+@@ -623,17 +632,17 @@ impl<'a> Draws<'a> {
+             // A feature-instance draw's count is the GPU's, so it takes its indirect draw on both
+             // paths.
+             let counts = counts.filter(|_| bucket.feature == 0);
+-            // A level that holds no copy draws nothing. A bundle leaves out the draws of a level
+-            // that the frame's counts have found idle, with its pieces' draws, and a direct pass
+-            // leaves out a level's bucket whose count is 0.
+-            let empty_level = match counts {
+-                Some(counts) => {
+-                    layout.marks.get(b).is_some_and(|&mark| mark != 0)
+-                        && counts.get(b).copied().unwrap_or(0) == 0
++            // A bucket that holds no copy draws nothing. A direct pass leaves out each bucket whose
++            // count is 0. A bundle leaves out the buckets outside its view, and the draws of a
++            // level that the frame's counts have found idle, with its pieces' draws.
++            let empty = match counts {
++                Some(counts) => counts.get(b).copied().unwrap_or(0) == 0,
++                None => {
++                    layout.idle.get(b).copied().unwrap_or(false)
++                        || seen && !layout.seen.holds(view, b)
+                 }
+-                None => layout.idle.get(b).copied().unwrap_or(false),
+             };
+-            if empty_level {
++            if empty {
+                 continue;
+             }
+             let id = pipeline_of(bucket);
+diff --git a/crates/null3d-render/src/gpu_driven/seen.rs b/crates/null3d-render/src/gpu_driven/seen.rs
+new file mode 100644
+index 000000000..d2fb3e76b
+--- /dev/null
++++ b/crates/null3d-render/src/gpu_driven/seen.rs
+@@ -0,0 +1,268 @@
++//! Which buckets each view can see, so the bundles that a view replays hold no draw of a bucket
++//! that lies outside it.
++//!
++//! The culling shader finds each draw's instance count on the GPU, after the CPU has recorded and
++//! sent the draw. A town of many meshes then sends thousands of draws of no instance: every mesh
++//! is a draw in every view, and most of them lie behind the camera or outside a cascade.
++//!
++//! The CPU tests the sources of small buckets against the frustum that the culling shader reads in
++//! the same frame, with the same spheres and a little room at the edge, as the count of the
++//! levels' copies does (see [`super::copies`]). So a bucket that the shader places a copy in is
++//! always seen, also in the frame of a camera cut. Occlusion is the GPU's alone, and may still
++//! leave a seen bucket empty. A bucket that more than [`MOST_TESTED`] sources draw is seen in every
++//! view: one of so many most often is, and the test of them all would cost more than the draw.
++//!
++//! A view's bundles are recorded again when the buckets that it sees change.
++
++use null3d_core::instances::BatchTable;
++use null3d_core::levels::NO_LINK;
++use null3d_core::memory::{MemoryUse, vec_bytes};
++use null3d_core::scene::SceneStorage;
++
++use super::copies::CopyView;
++use super::layout::{COUNTED, Layout};
++use crate::frame::{CellOffsets, HIDDEN};
++use crate::view::ViewId;
++
++/// The most sources of a bucket that the CPU tests against each view.
++const MOST_TESTED: u32 = 64;
++
++/// The bits of one word of a set of buckets.
++const BITS: usize = u64::BITS as usize;
++
++/// A set of buckets, a bit for each.
++#[derive(Clone, Debug, Default, PartialEq)]
++struct BucketSet(Vec<u64>);
++
++impl BucketSet {
++    /// Empties the set and gives it room for `buckets` buckets.
++    fn clear(&mut self, buckets: usize) {
++        self.0.clear();
++        self.0.resize(buckets.div_ceil(BITS), 0);
++    }
++
++    fn insert(&mut self, bucket: u32) {
++        self.0[bucket as usize / BITS] |= 1 << (bucket as usize % BITS);
++    }
++
++    fn holds(&self, bucket: usize) -> bool {
++        self.0
++            .get(bucket / BITS)
++            .is_some_and(|word| word >> (bucket % BITS) & 1 != 0)
++    }
++}
++
++/// What one view sees of a layout's buckets.
++#[derive(Debug, Default)]
++struct ViewSeen {
++    /// The buckets that the view sees in this frame, once `counted`.
++    now: BucketSet,
++    counted: bool,
++    /// The buckets that the view's bundles hold, or every bucket while `whole`.
++    held: BucketSet,
++    whole: bool,
++}
++
++/// What every view sees of a layout's buckets.
++#[derive(Debug, Default)]
++pub(super) struct Seen {
++    /// The sources that the frame tests one by one, in ascending order.
++    tested: Vec<u32>,
++    /// The buckets that every view sees.
++    always: BucketSet,
++    /// Each view's buckets, by the view's index.
++    views: Vec<ViewSeen>,
++    /// Working space of a build: the sources of each home bucket.
++    sources: Vec<u32>,
++}
++
++impl Seen {
++    pub(super) fn memory_use(&self) -> MemoryUse {
++        let mut use_ = vec_bytes(&self.tested);
++        use_.add(vec_bytes(&self.always.0));
++        use_.add(vec_bytes(&self.sources));
++        use_.add(vec_bytes(&self.views));
++        for view in &self.views {
++            use_.add(vec_bytes(&view.now.0));
++            use_.add(vec_bytes(&view.held.0));
++        }
++        use_
++    }
++
++    /// Notes that `view`, which this frame counts, sees `bucket`. Does nothing for a layout whose
++    /// views count nothing.
++    pub(super) fn see(&mut self, view: ViewId, bucket: u32) {
++        if let Some(seen) = self.views.get_mut(view.index()) {
++            seen.now.insert(bucket);
++        }
++    }
++
++    /// Forgets which views the last frame counted.
++    pub(super) fn forget_counts(&mut self) {
++        for view in &mut self.views {
++            view.counted = false;
++        }
++    }
++
++    /// True when the bundles of `view` hold the draws of `bucket`: every bucket's until a frame
++    /// has counted what the view sees.
++    pub(super) fn holds(&self, view: ViewId, bucket: usize) -> bool {
++        self.views
++            .get(view.index())
++            .is_none_or(|seen| seen.whole || seen.held.holds(bucket))
++    }
++
++    /// Takes what this frame counted for `view` as what its bundles hold, and returns true when
++    /// that changed, so the caller records them again. A view that this frame did not count holds
++    /// every bucket.
++    pub(super) fn settle(&mut self, view: ViewId) -> bool {
++        let index = view.index();
++        if self.views.len() <= index {
++            // A view that never counted already holds every bucket.
++            return false;
++        }
++        let seen = &mut self.views[index];
++        if !seen.counted {
++            return !std::mem::replace(&mut seen.whole, true);
++        }
++        let changed = seen.whole || seen.now != seen.held;
++        if changed {
++            std::mem::swap(&mut seen.now, &mut seen.held);
++            seen.whole = false;
++        }
++        changed
++    }
++}
++
++impl Layout {
++    /// Sorts the buckets into those whose sources the frames test and those that every view sees.
++    /// Runs when the layout is built. The sources of the level sets whose copies the frames count
++    /// are left to that count.
++    pub(super) fn note_tested_sources(&mut self) {
++        let buckets = self.buckets.len();
++        let mut seen = std::mem::take(&mut self.seen);
++        seen.tested.clear();
++        seen.always.clear(buckets);
++        seen.sources.clear();
++        seen.sources.resize(buckets, 0);
++        self.each_home(|_, home| seen.sources[home as usize] += 1);
++        for bucket in 0..buckets as u32 {
++            let b = bucket as usize;
++            if self.buckets[b].feature != 0 {
++                seen.always.insert(bucket);
++            }
++            if seen.sources[b] <= MOST_TESTED || self.marks[b] == COUNTED {
++                continue;
++            }
++            let mut level = bucket;
++            loop {
++                seen.always.insert(level);
++                let link = self.level_links[level as usize];
++                if link.fade != NO_LINK {
++                    seen.always.insert(link.fade);
++                }
++                if link.next == NO_LINK {
++                    break;
++                }
++                level = link.next;
++            }
++        }
++        let (tested, counts) = (&mut seen.tested, &seen.sources);
++        self.each_home(|source, home| {
++            if counts[home as usize] <= MOST_TESTED && self.marks[home as usize] != COUNTED {
++                tested.push(source);
++            }
++        });
++        self.seen = seen;
++    }
++
++    /// Calls `visit` with each source that has a home bucket, in ascending order, shown or hidden,
++    /// and that bucket.
++    fn each_home(&self, mut visit: impl FnMut(u32, u32)) {
++        for source in 0..self.scene_rows {
++            let home = self.home_buckets[source as usize];
++            if home != HIDDEN {
++                visit(source, home);
++            }
++        }
++        for (index, &(_, base)) in self.batch_bases.iter().enumerate() {
++            let home = self.batch_bucket(index);
++            if home == HIDDEN {
++                continue;
++            }
++            let end = self
++                .batch_bases
++                .get(index + 1)
++                .map_or(self.sources, |&(_, next)| next);
++            for source in base..end {
++                visit(source, home);
++            }
++        }
++    }
++
++    /// Starts the frame's count of what `views` see: each sees what every view sees.
++    pub(super) fn begin_seen(&mut self, views: &[CopyView]) {
++        let buckets = self.buckets.len();
++        let Some(most) = views.iter().map(|view| view.id.index()).max() else {
++            return;
++        };
++        let seen = &mut self.seen;
++        if seen.views.len() <= most {
++            seen.views.resize_with(most + 1, || ViewSeen {
++                whole: true,
++                ..ViewSeen::default()
++            });
++        }
++        for view in views {
++            let of_view = &mut seen.views[view.id.index()];
++            of_view.now.0.clear();
++            of_view.now.0.extend_from_slice(&seen.always.0);
++            of_view.now.0.resize(buckets.div_ceil(BITS), 0);
++            of_view.counted = true;
++        }
++    }
++
++    /// Tests the sources of the small buckets against each of `views`, and gives each piece's
++    /// bucket the state of the bucket that it is a piece of. Runs after the count of the levels'
++    /// copies, which notes the buckets of the sets that it counts.
++    pub(super) fn see_sources(
++        &mut self,
++        scene: &SceneStorage,
++        batches: &BatchTable,
++        views: &[CopyView],
++        parity: usize,
++        offsets: &mut CellOffsets,
++    ) {
++        let mut seen = std::mem::take(&mut self.seen);
++        if !seen.tested.is_empty() {
++            for shared in views.chunk_by(|a, b| a.camera == b.camera) {
++                offsets.update(scene, &shared[0].camera);
++                let (tested, of_views) = (&seen.tested, &mut seen.views);
++                let cells = offsets.as_slice();
++                self.count_sources(
++                    scene,
++                    batches,
++                    shared,
++                    parity,
++                    cells,
++                    tested,
++                    |k, bucket| {
++                        of_views[shared[k].id.index()].now.insert(bucket);
++                    },
++                );
++            }
++        }
++        for view in views {
++            let now = &mut seen.views[view.id.index()].now;
++            for &(parent, _) in &self.piece_parents {
++                if let (true, Some((first, count))) = (
++                    now.holds(parent as usize),
++                    self.buckets[parent as usize].pieces,
++                ) {
++                    (first..first + count).for_each(|piece| now.insert(piece));
++                }
++            }
++        }
++        self.seen = seen;
++    }
++}
+diff --git a/crates/null3d-render/tests/cluster_levels.rs b/crates/null3d-render/tests/cluster_levels.rs
+index 4cf4b4ad5..1dafb0119 100644
+--- a/crates/null3d-render/tests/cluster_levels.rs
++++ b/crates/null3d-render/tests/cluster_levels.rs
+@@ -265,7 +265,7 @@ fn cluster_lists(commands: &[(Op, Vec<u32>)]) -> Vec<(u32, u32, u32)> {
+ fn each_shadow_view_picks_and_draws_its_own_patches_from_a_list_sized_to_them() {
+     // Two children of 30,000 indices each below an exact root: every view picks the root alone, so
+     // each view's list holds a few patches' worth, not the tree's 60,006 indices.
+-    let mut world = World::new();
++    let mut world = World::drawing_all();
+     let mut mock = MockBackend::default();
+     world.cast_sun_shadows(3);
+     caster_with_tree(&mut world, root_and_two_children(0.0, 30_000));
+@@ -298,7 +298,7 @@ fn each_shadow_view_picks_and_draws_its_own_patches_from_a_list_sized_to_them()
+ 
+     // A coarse root, which no view's threshold passes near the caster, makes the camera's view
+     // pick the children: its list grows to hold them, and the frame records it again.
+-    let mut world = World::new();
++    let mut world = World::drawing_all();
+     world.cast_sun_shadows(3);
+     caster_with_tree(&mut world, root_and_two_children(1.0e3, 30_000));
+     world.record(true);
+@@ -311,7 +311,7 @@ fn each_shadow_view_picks_and_draws_its_own_patches_from_a_list_sized_to_them()
+ 
+ #[test]
+ fn a_tree_that_only_casts_shadows_draws_its_patches_in_the_shadow_views_alone() {
+-    let mut world = World::new();
++    let mut world = World::drawing_all();
+     world.cast_sun_shadows(3);
+     let tree = root_and_two_children(0.0, 30_000);
+     caster_of(&mut world, tree, feature::ONLY_CASTS);
+diff --git a/crates/null3d-render/tests/common/mod.rs b/crates/null3d-render/tests/common/mod.rs
+index a25a33b31..d04c9bf96 100644
+--- a/crates/null3d-render/tests/common/mod.rs
++++ b/crates/null3d-render/tests/common/mod.rs
+@@ -102,6 +102,15 @@ impl World {
+         })
+     }
+ 
++    /// The same world, whose views keep a draw of every bucket, seen or not, as the tests of the
++    /// buckets ask.
++    pub fn drawing_all() -> World {
++        World::with_config(RendererConfig {
++            leave_out_unseen: false,
++            ..RendererConfig::default()
++        })
++    }
++
+     /// The same world, drawn by a WebGPU frame builder with `config`.
+     pub fn with_config(config: RendererConfig) -> World {
+         World::build(GpuDrivenRenderer::new(config))
+diff --git a/crates/null3d-render/tests/gpu_driven.rs b/crates/null3d-render/tests/gpu_driven.rs
+index f1c1ed97a..e2cb77c3f 100644
+--- a/crates/null3d-render/tests/gpu_driven.rs
++++ b/crates/null3d-render/tests/gpu_driven.rs
+@@ -421,7 +421,7 @@ fn a_new_canvas_size_resizes_the_canvas_and_its_targets_in_the_same_frame() {
+ 
+ #[test]
+ fn a_structure_change_rebuilds_the_buckets() {
+-    let mut world = World::new();
++    let mut world = World::drawing_all();
+     let mut mock = MockBackend::default();
+     world.record(true);
+     mock.replay(world.renderer.list(1).words()).unwrap();
+@@ -1445,14 +1445,15 @@ fn the_direct_path_uploads_each_bucket_s_visible_copies() {
+ 
+ /// The direct path's instance buffer binds at vertex slot 1 and no group reads it, so the device's
+ /// largest buffer bounds it, not its largest storage binding. A batch that draws inside a distance
+-/// band takes a fading bucket beside its bucket, which doubles its rows: the compacted layout then
+-/// passes the binding, while the sources still fit the binding that they must obey.
++/// band takes a fading bucket beside its bucket. Rows at the band's end count toward both, so the
++/// compacted layout then passes the binding, while the sources still fit the binding that they must
++/// obey.
+ #[test]
+ fn the_direct_path_sizes_its_instance_buffer_past_the_storage_binding() {
+     /// The box mesh that the world's first objects draw, by engine id.
+     const BOX: u32 = 1;
+     let binding = 1024 * 1024;
+-    let rows = 10_000;
++    let rows = 16_000;
+     let mut world = World::with_config(RendererConfig {
+         direct_draws: true,
+         storage_binding_bytes: binding,
+@@ -1466,7 +1467,8 @@ fn the_direct_path_sizes_its_instance_buffer_past_the_storage_binding() {
+         .unwrap();
+     let batch = world.batches.get_mut(batch).unwrap();
+     batch.set_active_count(rows).unwrap();
+-    batch.set_draw_range(0.0, 100.0);
++    // The rows lie 20 meters from the camera, in the band where the range's end fades.
++    batch.set_draw_range(0.0, 20.5);
+     world.record(true);
+     let commands = world.commands();
+     let visible = commands
+diff --git a/crates/null3d-render/tests/levels.rs b/crates/null3d-render/tests/levels.rs
+index 92798bd56..9220133a3 100644
+--- a/crates/null3d-render/tests/levels.rs
++++ b/crates/null3d-render/tests/levels.rs
+@@ -141,7 +141,11 @@ fn instance_ranges(commands: &[(Op, Vec<u32>)]) -> Vec<(u32, u32, u32)> {
+ 
+ #[test]
+ fn a_slice_that_a_moving_source_outgrows_moves_with_its_draws() {
+-    let mut world = World::counting();
++    let mut world = World::with_config(null3d_render::gpu_driven::RendererConfig {
++        fixed_level_slots: 0,
++        leave_out_unseen: false,
++        ..Default::default()
++    });
+     give_levels(&mut world, 0b110);
+     ball_at(&mut world, 20.0);
+     world.record(true);
+@@ -180,13 +184,13 @@ fn indirect_draws(world: &mut World) -> usize {
+ 
+ #[test]
+ fn each_level_has_a_bucket_and_a_fade_bucket_whose_pipelines_dither_on_webgpu() {
+-    let plain = indirect_draws(&mut World::new());
++    let plain = indirect_draws(&mut World::drawing_all());
+     // Two lower levels add two buckets, and the fading bands a fade bucket for each of the three
+     // levels, each with one draw in each view that draws the scene's layout.
+-    let mut world = World::new();
++    let mut world = World::drawing_all();
+     give_levels(&mut world, 0b110);
+     let fading = indirect_draws(&mut world);
+-    let mut crisp = World::new();
++    let mut crisp = World::drawing_all();
+     give_levels(&mut crisp, 0b110 << 16);
+     let switching = indirect_draws(&mut crisp);
+     assert!(switching > plain, "{plain} {switching}");
+@@ -215,12 +219,12 @@ fn each_level_has_a_bucket_and_a_fade_bucket_whose_pipelines_dither_on_webgpu()
+ 
+ #[test]
+ fn a_level_that_switches_at_once_adds_no_fade_bucket() {
+-    let mut world = World::new();
++    let mut world = World::drawing_all();
+     give_levels(&mut world, 0b110);
+     let fading = indirect_draws(&mut world);
+     // A level measured by the asset tool changes the picture by under a pixel at its switch, so
+     // it hands over at once and takes no fade bucket.
+-    let mut crisp = World::new();
++    let mut crisp = World::drawing_all();
+     give_levels(&mut crisp, 0b110 << 16);
+     assert!(indirect_draws(&mut crisp) < fading);
+ }
+@@ -237,10 +241,10 @@ fn a_measured_level_fades_only_above_the_governed_threshold() {
+         (2.0, true, true),
+         (4.0, true, true),
+     ] {
+-        let mut world = World::new();
++        let mut world = World::drawing_all();
+         give_levels(&mut world, 0b110 << 16);
+         let crisp = indirect_draws(&mut world);
+-        let mut world = World::new();
++        let mut world = World::drawing_all();
+         give_levels(&mut world, 0b110 << 16);
+         world
+             .renderer
+@@ -254,7 +258,7 @@ fn a_measured_level_fades_only_above_the_governed_threshold() {
+     }
+     // Above it, a measured set draws the buckets of a set that names its fades, and at the default
+     // threshold it draws none of them.
+-    let mut measured = World::new();
++    let mut measured = World::drawing_all();
+     give_levels(&mut measured, 0b110 << 16);
+     measured
+         .renderer
+@@ -264,9 +268,9 @@ fn a_measured_level_fades_only_above_the_governed_threshold() {
+             governed: true,
+             ..LevelQuality::default()
+         });
+-    let mut named = World::new();
++    let mut named = World::drawing_all();
+     give_levels(&mut named, 0b110);
+-    let mut crisp = World::new();
++    let mut crisp = World::drawing_all();
+     give_levels(&mut crisp, 0b110 << 16);
+     // The raise's first frame builds the fades' pipelines, and the next one takes the raise.
+     measured.record(true);
+diff --git a/crates/null3d-render/tests/seen_buckets.rs b/crates/null3d-render/tests/seen_buckets.rs
+new file mode 100644
+index 000000000..c4d22188a
+--- /dev/null
++++ b/crates/null3d-render/tests/seen_buckets.rs
+@@ -0,0 +1,151 @@
++//! The buckets that a view's bundles hold where the GPU culls: every bucket that a copy lands in,
++//! in the same frame, and few of the others. The direct path culls the same scene on the CPU, so
++//! its counts say which buckets hold a copy.
++
++mod common;
++
++use common::{Rng, World, base_sphere, count};
++use null3d_core::handle::Handle;
++use null3d_core::levels::Switch;
++use null3d_core::scene::{Command, flags};
++use null3d_gpu::drawlist::Op;
++use null3d_gpu::mock::MockBackend;
++use null3d_render::frame::FrameBuilder;
++use null3d_render::gpu_driven::{GpuDrivenRenderer, RendererConfig};
++use null3d_render::meshes::bounding_sphere;
++use null3d_render::view::ViewId;
++
++/// The objects of the town, each with a mesh of its own.
++const HOUSES: u32 = 150;
++/// Half the side of the town, in meters.
++const HALF_SIDE: f32 = 60.0;
++/// The cascades of the town's sun.
++const CASCADES: u32 = 2;
++
++/// A town of objects at seeded places, each with a mesh of its own, that cast the sun's shadows.
++/// Every third mesh has a lower level, and every fifth object is on layer 1 alone, which the
++/// second view leaves out. Returns the town, that view and the objects.
++fn town(direct_draws: bool) -> (World, ViewId, Vec<Handle>) {
++    let renderer = GpuDrivenRenderer::new(RendererConfig {
++        direct_draws,
++        ..RendererConfig::default()
++    });
++    let mut world = World::build_sized(renderer, HOUSES + 32);
++    world.cast_sun_shadows(CASCADES);
++    let mut rng = Rng::new(7);
++    let mut houses = Vec::new();
++    for k in 0..HOUSES {
++        let meshes = world.renderer.settings_mut().meshes_mut();
++        let geometry = base_sphere(1.0, [6 + k % 20, 4 + k / 20]);
++        let (center, radius) = bounding_sphere(&geometry);
++        let mesh = meshes.add(&geometry).unwrap() + 1;
++        if k % 3 == 0 {
++            let lower = meshes.add(&base_sphere(1.0, [4, 3])).unwrap() + 1;
++            world
++                .renderer
++                .settings_mut()
++                .set_mesh_levels(mesh, &[lower], &[25.0], &[Switch::Distance], &[0], 0)
++                .unwrap();
++        }
++        let house = world.scene.reserve().unwrap();
++        let place = [
++            rng.range(-HALF_SIDE, HALF_SIDE),
++            rng.range(-5.0, 5.0),
++            rng.range(-HALF_SIDE, HALF_SIDE),
++        ];
++        world.scene.set_position(house, place).unwrap();
++        let size = rng.range(0.5, 4.0);
++        world.scene.set_scale(house, [size; 3]).unwrap();
++        world.scene.set_local_sphere(house.slot(), center, radius);
++        let shown = flags::VISIBLE | flags::CAST_SHADOWS;
++        let mut commands = vec![
++            Command::create(house, Handle::NONE, mesh, shown),
++            Command::set_material(house, 1),
++        ];
++        if k % 5 == 0 {
++            commands.push(Command::set_layers(house, 2));
++        }
++        world.scene.apply_commands(&commands, world.frame).unwrap();
++        houses.push(house);
++    }
++    let second = world.add_view([0.0, 2.0, 0.0]);
++    world.renderer.settings_mut().set_layers(second, 1);
++    (world, second, houses)
++}
++
++/// Every view that the town draws: its two cameras' views, then the cascades of its sun.
++fn views(second: ViewId) -> Vec<ViewId> {
++    let cascades = (0..CASCADES as usize).map(ViewId::cascade);
++    [ViewId::CAMERA, second]
++        .into_iter()
++        .chain(cascades)
++        .collect()
++}
++
++#[test]
++fn a_view_holds_every_bucket_that_a_copy_lands_in_through_camera_cuts() {
++    let (mut culled, second, houses) = town(false);
++    let (mut exact, _, _) = town(true);
++    let mut mock = MockBackend::default();
++    let mut rng = Rng::new(11);
++    let (mut held, mut filled, mut all) = (0, 0, 0);
++    for frame in 0..80 {
++        let eye = [
++            rng.range(-HALF_SIDE, HALF_SIDE),
++            rng.range(-2.0, 12.0),
++            rng.range(-HALF_SIDE, HALF_SIDE),
++        ];
++        let (yaw, pitch) = (rng.range(-3.1, 3.1), rng.range(-0.6, 0.6));
++        let (moved, place) = (
++            houses[(rng.next() * houses.len() as f32) as usize % houses.len()],
++            [rng.range(-20.0, 20.0), 0.0, rng.range(-20.0, 20.0)],
++        );
++        let shown = frame % 2 != 0;
++        for world in [&mut culled, &mut exact] {
++            world.aim(eye, yaw, pitch);
++            if frame % 4 == 1 {
++                world.scene.set_position(moved, place).unwrap();
++            }
++            let blinks = Command::set_visible(houses[3], shown);
++            world.scene.apply_commands(&[blinks], world.frame).unwrap();
++        }
++        culled.step(&mut mock, frame == 0);
++        exact.record(frame == 0);
++        exact.frame += 1;
++        for view in views(second) {
++            let holds = culled.renderer.drawn_buckets(view);
++            let copies = exact.renderer.drawn_buckets(view);
++            assert_eq!(holds.len(), copies.len(), "the layouts differ");
++            for (bucket, (&holds, &copy)) in holds.iter().zip(&copies).enumerate() {
++                assert!(
++                    holds || !copy,
++                    "frame {frame}: {view:?} leaves out bucket {bucket}, which holds a copy"
++                );
++                held += u32::from(holds);
++                filled += u32::from(copy);
++                all += 1;
++            }
++        }
++    }
++    assert!(filled > 0, "the views see nothing");
++    assert!(
++        held * 10 < filled * 13,
++        "the bundles hold {held} buckets of {all}, and copies land in {filled}"
++    );
++}
++
++/// A camera that stands still sees the same buckets, so its bundles stay as they are.
++#[test]
++fn a_view_that_sees_the_same_buckets_keeps_its_bundles() {
++    let (mut world, ..) = town(false);
++    let mut mock = MockBackend::default();
++    world.step(&mut mock, true);
++    for _ in 0..3 {
++        world.step(&mut mock, false);
++    }
++    let still = world.step(&mut mock, false);
++    assert_eq!(count(&still, Op::BeginBundle), 0);
++    world.aim([0.0, 2.0, 0.0], 2.0, 0.0);
++    let turned = world.step(&mut mock, false);
++    assert!(count(&turned, Op::BeginBundle) > 0);
++}
+diff --git a/crates/null3d-render/tests/shadows.rs b/crates/null3d-render/tests/shadows.rs
+index a44b6bfad..01c6f413e 100644
+--- a/crates/null3d-render/tests/shadows.rs
++++ b/crates/null3d-render/tests/shadows.rs
+@@ -45,7 +45,7 @@ const SUN: SunShadow = SunShadow {
+ /// The common world with the sun casting `shadow`. The lit box and the lit ball cast shadows and
+ /// receive them, and the unlit box receives them. The batch does neither.
+ fn shadowed(shadow: SunShadow) -> World {
+-    let mut world = World::new();
++    let mut world = World::drawing_all();
+     let [lit_box, unlit_box, ball, _] = world.objects[..] else {
+         panic!("four objects")
+     };
+diff --git a/crates/null3d-render/tests/skinning.rs b/crates/null3d-render/tests/skinning.rs
+index 90c0fa346..e8143fb4d 100644
+--- a/crates/null3d-render/tests/skinning.rs
++++ b/crates/null3d-render/tests/skinning.rs
+@@ -862,6 +862,7 @@ fn a_crowd_of_skinned_objects_fits_the_draw_list_with_the_skinning_pass() {
+     // camera's bundle, so the list needs room in proportion to the buckets.
+     let config = RendererConfig {
+         skinning: SkinningMode::LEAN,
++        leave_out_unseen: false,
+         ..RendererConfig::default()
+     };
+     let renderer = GpuDrivenRenderer::new(config);

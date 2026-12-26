@@ -1,0 +1,188 @@
+diff --git a/crates/null3d-render/src/cloud_history.rs b/crates/null3d-render/src/cloud_history.rs
+index 59dcc3daa..e332d69aa 100644
+--- a/crates/null3d-render/src/cloud_history.rs
++++ b/crates/null3d-render/src/cloud_history.rs
+@@ -61,7 +61,7 @@ use crate::pipelines::{DepthBias, PipelineCache, PipelineKey};
+ pub(crate) const FORMAT: u32 = format::RGBA16_FLOAT;
+ 
+ /// The frames that a history averages before the step stops.
+-pub(crate) const SETTLED_FRAMES: u32 = 64;
++pub(crate) const SETTLED_FRAMES: u32 = 400;
+ 
+ /// The most frames that a history averages while the camera turns or the clouds change.
+ pub(crate) const MOVING_FRAMES: u32 = 4;
+diff --git a/crates/null3d-shaders/wgsl/sky_volume_layers.wgsl b/crates/null3d-shaders/wgsl/sky_volume_layers.wgsl
+index 054ba2143..e7cdf87e1 100644
+--- a/crates/null3d-shaders/wgsl/sky_volume_layers.wgsl
++++ b/crates/null3d-shaders/wgsl/sky_volume_layers.wgsl
+@@ -20,7 +20,7 @@
+ // filtered to the pixel's footprint, with the edge widened by the detail that the footprint leaves
+ // out. The physical sky's uniform block carries the layers.
+ #import null3d::cloud_blend::{cloud_over_sky, frame}
+-#import null3d::noise::{pcg3d, to_unit}
++#import null3d::noise::{pcg, pcg3d, to_unit}
+ #import null3d::backdrop::box_corner
+ #import null3d::atmosphere::{cloud_body, cloud_glow, cloud_slant, hg_phase}
+ #import null3d::atmosphere::{CLOUD_GLOW_ENDS, CLOUD_GLOW_NEAR}
+@@ -367,7 +367,7 @@ fn layer_density(
+         return FieldSample(0.0, 0.0, 0.0, 0.0);
+     }
+     // How solid the clouds look: 0 keeps a soft, spraying edge, 1 a crisp one.
+-    let definition = clamp(values.cloud_place.z, 0.0, 1.0);
++    let definition = 0.65;
+     let tower = tower_at(i, ground, h);
+     let top = heights.y + tower.x;
+     if h > top {
+@@ -694,9 +694,92 @@ fn cloud_light(ray: CloudRay, lights: CloudLights, t: f32, at: FieldSample) -> v
+     let many = exp(-depth * 0.25) * powder * (MANY_SCATTERING / (4.0 * PI));
+     let direct = sun_light * (lights.sun_phase * once + many)
+         + moon_light * (lights.moon_phase * once + many);
++    let m = mode();
++    if m == 1u { return sun_light * lights.sun_phase * once; }
++    if m == 2u { return sun_light * many; }
++    if m == 3u { return lights.zenith * mix(SKY_BASE, SKY_TOP, at.up); }
++    if m == 4u { return lights.under * SKY_BELOW; }
++    if m == 5u { return vec3f(0.0); }
+     return direct + lights.zenith * mix(SKY_BASE, SKY_TOP, at.up) + lights.under * SKY_BELOW;
+ }
+ 
++fn mode() -> u32 { return u32(round((values.cloud_place.z - 0.65) * 1000.0)); }
++
++fn thicker() -> f32 { return select(1.0, 4.0, mode() == 8u); }
++var<private> rng: u32;
++fn rnd() -> f32 { rng = pcg(rng); return to_unit(rng); }
++
++fn dens(p: vec3f, camera: vec3f) -> f32 {
++    let h = length(p) - values.air.ground.w;
++    return density_at((p - camera).xz, h, 0.03, 0.0, true).density * thicker();
++}
++
++/// Next collision along dir, or -1 when the ray leaves the shell of the clouds.
++fn collide(p: vec3f, dir: vec3f, camera: vec3f, low: f32, high: f32, major: f32) -> f32 {
++    var t = 0.0;
++    for (var i = 0u; i < 400u; i++) {
++        t -= log(max(1.0 - rnd(), 1e-7)) / major;
++        let q = p + dir * t;
++        let h = length(q) - values.air.ground.w;
++        if (h < low && dot(dir, q) < 0.0) || (h > high && dot(dir, q) > 0.0) || t > 60.0 { return -1.0; }
++        if h < low || h > high { continue; }
++        if rnd() * major < dens(q, camera) { return t; }
++    }
++    return -1.0;
++}
++
++/// Sun depth through the shell with even jittered steps.
++fn sun_depth(p: vec3f, camera: vec3f, high: f32) -> f32 {
++    let r = length(p);
++    let up = dot(p / r, values.sun.xyz);
++    let far = min(reach_height(high - (r - values.air.ground.w), r, up), 20.0);
++    var depth = 0.0;
++    var t = 0.0;
++    var step = 0.05 / thicker();
++    for (var k = 0u; k < 32u && t < far && depth < 10.0; k++) {
++        let s = min(step, far - t);
++        depth += dens(p + values.sun.xyz * (t + s * rnd()), camera) * s;
++        t += s;
++        step *= 1.16;
++    }
++    return depth;
++}
++
++const REF_G: f32 = 0.85;
++fn reference(d: vec3f) -> vec3f {
++    let bottom = values.air.ground.w;
++    let camera = vec3f(0.0, bottom + values.layered.z, 0.0);
++    let low = values.cloud_layers[0].heights.x;
++    let high = values.cloud_layers[0].heights.z;
++    let major = values.cloud_layers[0].shape.x * thicker();
++    var p = camera + d * max(sphere_hits(camera, d, bottom + low).y, 0.0);
++    var dir = d;
++    var sum = vec3f(0.0);
++    var weight = 1.0;
++    for (var k = 0u; k < 160u; k++) {
++        let t = collide(p, dir, camera, low, high, major);
++        if t < 0.0 {
++            if k > 0u { sum += weight * sky_view(dir); }
++            break;
++        }
++        p += dir * t;
++        if k == 0u { weight = 1.0 - handover_at(length(p - camera)); }
++        let r = length(p);
++        let sun = light_at(values.sun.xyz, values.sun.w, r, p / r);
++        if k < 24u || (k & 3u) == 0u {
++            let many = select(1.0, 4.0, k >= 24u);
++            sum += weight * many * sun * hg_phase(dot(dir, values.sun.xyz), REF_G) * exp(-sun_depth(p, camera, high));
++        }
++        let q = (1.0 - REF_G * REF_G) / (1.0 - REF_G + 2.0 * REF_G * rnd());
++        let c = clamp((1.0 + REF_G * REF_G - q * q) / (2.0 * REF_G), -1.0, 1.0);
++        let s = sqrt(max(1.0 - c * c, 0.0));
++        let a = 2.0 * PI * rnd();
++        let side = normalize(cross(dir, select(vec3f(0.0, 1.0, 0.0), vec3f(1.0, 0.0, 0.0), abs(dir.y) > 0.9)));
++        dir = normalize(dir * c + (side * cos(a) + cross(dir, side) * sin(a)) * s);
++    }
++    return min(sum, vec3f(40.0));
++}
++
+ /// One slab of the march, from `t0` to `t1` kilometres along `ray`, with the field `a` and `b` at
+ /// its ends: adds the light that the slab scatters to `sum`, weighted at its entry, and dims what
+ /// lies behind by the slab's optical depth.
+@@ -798,7 +881,7 @@ fn march_layers(d: vec3f, steps: u32, pixel: f32, distance: ptr<function, f32>)
+         sky_view(vec3f(0.0, -1.0, 0.0)),
+     );
+     // Where a body's density ramp starts and ends, from the cloud style.
+-    let band = edge_ramp(clamp(values.cloud_place.z, 0.0, 1.0));
++    let band = edge_ramp(0.65);
+     // Toward a light the march goes on through a cloud that the light still shines through.
+     let toward = max(dot(d, sun), dot(d, moon)) > CLOUD_GLOW_NEAR;
+     let opaque = select(0.01, CLOUD_GLOW_ENDS, toward);
+@@ -939,6 +1022,7 @@ fn layered_clouds(d: vec3f, steps: u32, pixel: f32) -> vec4f {
+     var distance = 0.0;
+     var clouds = march_layers(d, steps, pixel, &distance);
+     if clouds.a > 0.0 {
++        if (mode() == 6u || mode() == 8u) && rng != 0u { clouds = vec4f(reference(d), clouds.a); }
+         let bottom = values.air.ground.w;
+         let height = values.layered.z;
+         let at = length(vec3f(0.0, bottom + height, 0.0) + d * distance) - bottom;
+@@ -1026,6 +1110,7 @@ fn fs_accumulate(@builtin(position) position: vec4f) -> @location(0) vec4f {
+     }
+     let history = cloud_values();
+     let detail = select(pixel, 0.0, history.blend.z >= 0.5);
++    rng = pcg(null3d::noise::pixel_hash(vec2u(position.xy)) + history.sequence.w * 7919u) | 1u;
+     let clouds = layered_clouds(ray.direction, layered_steps(u32(values.view.w)), detail);
+     return cloud_accumulate(clouds, ray.center, position.xy, turn, nears);
+ }
+diff --git a/examples/lib/stage.ts b/examples/lib/stage.ts
+index 68d970946..7d3f6c6f8 100644
+--- a/examples/lib/stage.ts
++++ b/examples/lib/stage.ts
+@@ -832,7 +832,7 @@ export function createMoods(
+ 
+ 	/** Writes the eased values into the scene, leaving out each part that is off. */
+ 	const apply = (): void => {
+-		clouds.time = time.now;
++		clouds.time = 40;
+ 		const air = look.background.atmosphere;
+ 		air.sunIntensity = current.sunLight;
+ 		air.moonIntensity = current.moonLight;
+diff --git a/examples/showcase/island/sketch.ts b/examples/showcase/island/sketch.ts
+index b835cbca1..b25a1c83a 100644
+--- a/examples/showcase/island/sketch.ts
++++ b/examples/showcase/island/sketch.ts
+@@ -321,7 +321,7 @@ const SUMMER_CLOUDS: CloudLayers = {
+ 	layers: [{ kind: 'cumulus', base: 1000, thickness: 500, coverage: 0.45, towers: 0.5, top: 2600 }],
+ 	wind: 6,
+ 	windDirection: 60,
+-	definition: 0.65,
++	definition: 0.65 + Number(new URL(import.meta.url).searchParams.get("cloud-mode") ?? 0) / 1000,
+ 	seed: 7,
+ };
+ 
+@@ -709,7 +709,7 @@ export default defineSketch(
+ 				environment: true,
+ 				bloom: true,
+ 				dof: false,
+-				exposure: true,
++				exposure: false,
+ 				vignette: true,
+ 			},
+ 			supported: SUPPORTED,

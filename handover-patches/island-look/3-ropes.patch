@@ -1,0 +1,321 @@
+diff --git a/examples/showcase/island/mooring.test.ts b/examples/showcase/island/mooring.test.ts
+index b9b1bf1..6a69c1f 100644
+--- a/examples/showcase/island/mooring.test.ts
++++ b/examples/showcase/island/mooring.test.ts
+@@ -7,12 +7,15 @@ describe('the harbour ropes', () => {
+ 	const quay = (_x: number, z: number) => (z < 0 ? 2 : undefined);
+ 
+ 	it('ties a boat that lies stern to the quay, and leaves one at anchor free', () => {
+-		const b = build();
++		const [b, ropes] = [build(), build()];
+ 		const near = { x: 0, z: 7, yaw: 0, size: 1 };
+ 		const far = { x: 40, z: 60, yaw: 0, size: 1 };
+-		expect(tieBoats(b, [near, far], quay)).toBe(1);
+-		expect(Math.max(...b.positions.filter((_, k) => k % 3 === 2))).toBeLessThan(7);
+-		expect(b.indices.every((at) => at < b.positions.length / 3)).toBe(true);
++		expect(tieBoats(b, ropes, [near, far], quay)).toBe(1);
++		for (const { positions, indices } of [b, ropes]) {
++			expect(Math.max(...positions.filter((_, k) => k % 3 === 2))).toBeLessThan(7);
++			expect(indices.length).toBeGreaterThan(0);
++			expect(indices.every((at) => at < positions.length / 3)).toBe(true);
++		}
+ 	});
+ 
+ 	it('hangs each rope below the line between its ends', () => {
+diff --git a/examples/showcase/island/mooring.ts b/examples/showcase/island/mooring.ts
+index 709b8ca..b947eb9 100644
+--- a/examples/showcase/island/mooring.ts
++++ b/examples/showcase/island/mooring.ts
+@@ -20,11 +20,10 @@ const ROPE_REACH = 7;
+ /** How far in from the stone's edge a bollard stands, in meters. */
+ const BOLLARD_IN = 0.45;
+ /** A rope's radius, its sag for each meter of its span, its parts along and its sides. */
+-const ROPE_RADIUS = 0.016;
++export const ROPE_RADIUS = 0.016;
+ const ROPE_SAG = 0.11;
+ const ROPE_PARTS = 10;
+ const ROPE_SIDES = 5;
+-const ROPE: Color = [0.42, 0.34, 0.22];
+ const IRON: Color = [0.045, 0.036, 0.03];
+ const RUST: Color = [0.16, 0.075, 0.035];
+ 
+@@ -106,11 +105,12 @@ function ring(b: Build, x: number, y: number, z: number, nx: number, nz: number)
+ }
+ 
+ /**
+- * The ties of every boat whose stern lies near stone. `stone` gives the height of the quay or the
+- * mole at a place, and nothing over water. Returns how many boats it tied.
++ * The ties of every boat whose stern lies near stone: the iron, and the ropes. `stone` gives the
++ * height of the quay or the mole at a place, and nothing over water. Returns how many boats it tied.
+  */
+ export function tieBoats(
+ 	b: Build,
++	ropes: Build,
+ 	boats: readonly MooredBoat[],
+ 	stone: (x: number, z: number) => number | undefined,
+ ): number {
+@@ -145,7 +145,7 @@ export function tieBoats(
+ 				12,
+ 				IRON,
+ 			);
+-			tube(b, hanging(cleat, [px, top + 0.3, pz]), ROPE_RADIUS, ROPE_SIDES, ROPE);
++			tube(ropes, hanging(cleat, [px, top + 0.3, pz]), ROPE_RADIUS, ROPE_SIDES, [1, 1, 1]);
+ 			// Two turns lie around the bollard's waist.
+ 			const turns: Point[] = [];
+ 			for (let k = 0; k <= 20; k++) {
+@@ -156,7 +156,7 @@ export function tieBoats(
+ 					pz + Math.sin(angle) * 0.112,
+ 				]);
+ 			}
+-			tube(b, turns, ROPE_RADIUS, ROPE_SIDES, ROPE);
++			tube(ropes, turns, ROPE_RADIUS, ROPE_SIDES, [1, 1, 1]);
+ 		}
+ 		ring(b, sx - fx * (edge - 0.02), height - 0.75, sz - fz * (edge - 0.02), fx, fz);
+ 	}
+diff --git a/examples/showcase/island/props.ts b/examples/showcase/island/props.ts
+index 62ee6f4..2f6eb70 100644
+--- a/examples/showcase/island/props.ts
++++ b/examples/showcase/island/props.ts
+@@ -29,7 +29,7 @@ import { placeShare } from './objects';
+ 
+ /** The parts that each form's file may hold, as `island-props.py` builds them. */
+ export const PROP_FORMS = {
+-	yacht: ['hull', 'deck', 'cabin', 'glass', 'rig', 'sail'],
++	yacht: ['hull', 'deck', 'cabin', 'glass', 'rig', 'stays', 'sail'],
+ 	skiff: ['hull', 'wood', 'engine'],
+ 	'rock-a': ['stone'],
+ 	'rock-b': ['stone'],
+@@ -419,6 +419,8 @@ export interface ModelOptions extends PropOptions {
+ 	readonly skins?: Readonly<Partial<Record<PropPartName, Material>>>;
+ 	/** The parts whose copies take a tint from their stands. */
+ 	readonly tint?: readonly PropPartName[];
++	/** The parts that take no shadow, such as ones too thin to show it. */
++	readonly shadeless?: readonly PropPartName[];
+ }
+ 
+ /**
+@@ -441,6 +443,7 @@ export function standModel(
+ 				standProp(ctx, part, stands, {
+ 					...options,
+ 					tinted: (options.tint ?? []).includes(name),
++					...(options.shadeless?.includes(name) && { receiveShadows: false }),
+ 					...(options.skins?.[name] && { material: options.skins[name] }),
+ 				}),
+ 			);
+diff --git a/examples/showcase/island/surfaces.ts b/examples/showcase/island/surfaces.ts
+index 91fedd2..12c1801 100644
+--- a/examples/showcase/island/surfaces.ts
++++ b/examples/showcase/island/surfaces.ts
+@@ -1058,8 +1058,14 @@ export function vehicleTrim({ materials }: Pick<SketchContext, 'materials'>): Ma
+ 	return materials.shader({ wgsl: VEHICLE_TRIM, vertexColors: true });
+ }
+ 
+-const VEHICLE_SHADE = /* wgsl */ `
++/**
++ * The soft shade under a vehicle, and thin ropes. Both are plain see-through surfaces, so one shader
++ * draws them and the page builds one program for the two.
++ */
++const SHADE_AND_ROPE = /* wgsl */ `
+ struct Uniforms {
++    // A rope's radius, in meters, or 0 for the shade under a vehicle.
++    radius: f32,
+     // The patch's half width and half length, in meters.
+     half: vec2f,
+     // The vehicle's half width and half length.
+@@ -1070,7 +1076,47 @@ struct Uniforms {
+     rear: f32,
+ }
+ 
++/// The least radius that a rope draws with, in pixels.
++const LEAST: f32 = 0.6;
++/// The radii, in pixels, over which a rope changes from one even face to a round form.
++const EVEN: f32 = 1.5;
++const ROUND: f32 = 4.0;
++
++/// The size of a pixel at a distance along the view, in meters.
++fn pixelAt(distance: f32) -> f32 {
++    return 2.0 * abs(distance) / (camera.projection[1][1] * frame.resolution.y);
++}
++
++/// The radius that a rope draws with at a distance along the view, in meters.
++fn drawnRadius(distance: f32) -> f32 {
++    return max(material.radius, LEAST * pixelAt(distance));
++}
++
++fn vertexOffset(input: VertexInput) -> vec3f {
++    if (material.radius == 0.0) {
++        return vec3f(0.0);
++    }
++    let place = object.worldMatrix * vec4f(input.position, 1.0);
++    let more = drawnRadius((camera.viewProjection * place).w) - material.radius;
++    return input.normal * more / length(object.worldMatrix[0].xyz);
++}
++
++fn rope(input: SurfaceInput) -> Surface {
++    var s = defaultSurface(input);
++    let distance = (camera.viewProjection * vec4f(input.relativePosition, 1.0)).w;
++    // A thin rope shows its lit side in one pixel and its shaded side in the next, which reads as
++    // dashes. So it takes the light of one face that looks at the eye.
++    let round = smoothstep(EVEN, ROUND, material.radius / pixelAt(distance));
++    s.normal = normalize(mix(input.viewDirection, normalize(input.normal), round));
++    // The square root keeps a dark rope in sight before a bright sky.
++    s.alpha = sqrt(material.radius / drawnRadius(distance));
++    return s;
++}
++
+ fn surface(input: SurfaceInput) -> Surface {
++    if (material.radius > 0.0) {
++        return rope(input);
++    }
+     var s = defaultSurface(input);
+     let at = (input.uv * 2.0 - 1.0) * material.half;
+     // Under the floor little of the sky is seen, and more of it toward the edge.
+@@ -1104,13 +1150,40 @@ export function vehicleShade(
+ 	{ body, track, front, rear }: Stance,
+ ): Material {
+ 	return materials.shader({
+-		wgsl: VEHICLE_SHADE,
++		wgsl: SHADE_AND_ROPE,
+ 		alphaMode: 'blend',
+ 		depthWrite: false,
+ 		specularIntensity: 0,
+ 		// The ground is uneven, so the patch wins over a surface that lies a little higher.
+ 		depthBias: { constant: -8, slopeScale: -8 },
+-		uniforms: { half: [body[0] + SHADE_REACH, body[1] + SHADE_REACH], body, track, front, rear },
++		uniforms: {
++			radius: 0,
++			half: [body[0] + SHADE_REACH, body[1] + SHADE_REACH],
++			body,
++			track,
++			front,
++			rear,
++		},
++	});
++}
++
++/**
++ * A thin rope or wire of one radius. Far off, where it would be thinner than a pixel, it draws about a
++ * pixel wide and more see-through, so it fades with distance and never breaks into dashes.
++ */
++export function ropeSkin(
++	{ materials }: Pick<SketchContext, 'materials'>,
++	radius: number,
++	color: string,
++): Material {
++	return materials.shader({
++		wgsl: SHADE_AND_ROPE,
++		alphaMode: 'blend',
++		depthWrite: false,
++		specularIntensity: 0,
++		color,
++		roughness: 1,
++		uniforms: { radius, half: [0, 0], body: [0, 0], track: 0, front: 0, rear: 0 },
+ 	});
+ }
+ 
+diff --git a/examples/showcase/island/town.ts b/examples/showcase/island/town.ts
+index f07e2f6..0f7fff0 100644
+--- a/examples/showcase/island/town.ts
++++ b/examples/showcase/island/town.ts
+@@ -102,7 +102,7 @@ import {
+ } from './kit';
+ import { loadLandmarks, TOWN_MODEL } from './landmarks';
+ import { lawnSurface } from './lawn';
+-import { tieBoats } from './mooring';
++import { ROPE_RADIUS, tieBoats } from './mooring';
+ import {
+ 	dressDoorstep,
+ 	loadObjects,
+@@ -173,6 +173,7 @@ import {
+ 	type LampGlass,
+ 	lampGlass,
+ 	loadTownScans,
++	ropeSkin,
+ 	SCAN_FILES,
+ 	SCANS,
+ 	type ScanName,
+@@ -3556,6 +3557,11 @@ export function harbourStone(): { paving: Build; walls: Build; rubble: RubbleSto
+ 	return { paving: b, walls: wallStone, rubble };
+ }
+ 
++/** The hemp of the mooring ropes. */
++const ROPE_COLOR = '#ad9d80';
++/** A yacht's steel stays: their radius in meters, as the model builds them, and their color. */
++const STAY = { radius: 0.012, color: '#9fa3a8' } as const;
++
+ function createHarbour(
+ 	ctx: SketchContext,
+ 	surfaces: Surfaces,
+@@ -3669,13 +3675,18 @@ function createHarbour(
+ 		const onQuay = x > QUAY_FROM && x < QUAY_TO && z < quayWallZ(x) && z > quayWallZ(x) - 8;
+ 		return onQuay ? (line[0] as (typeof line)[0]).y + COPING_RISE : undefined;
+ 	};
+-	const ties = build();
+-	tieBoats(ties, boats, stoneAt);
++	const [ties, ropes] = [build(), build()];
++	tieBoats(ties, ropes, boats, stoneAt);
+ 	surfaces.once(() => finish(ties), {
+ 		material: () => materials.standard({ vertexColors: true, roughness: 0.75 }),
+ 		castShadows: true,
+ 		receiveShadows: true,
+ 	});
++	surfaces.once(() => finish(ropes), {
++		material: () => ropeSkin(ctx, ROPE_RADIUS, ROPE_COLOR),
++		castShadows: false,
++		receiveShadows: false,
++	});
+ 	const COLORS = [
+ 		[0.6, 0.08, 0.06, 1],
+ 		[0.06, 0.2, 0.42, 1],
+@@ -6118,7 +6129,16 @@ async function settleLandmarks(
+ 			}
+ 		const hull = boatHull(ctx);
+ 		const yachts: ModelStanding[] = props.yacht
+-			? [{ model: props.yacht, options: { castShadows: false, skins: { hull, cabin: hull } } }]
++			? [
++					{
++						model: props.yacht,
++						options: {
++							castShadows: false,
++							skins: { hull, cabin: hull, stays: ropeSkin(ctx, STAY.radius, STAY.color) },
++							shadeless: ['stays'],
++						},
++					},
++				]
+ 			: [];
+ 		swap(kit.props.sailboats, yachts);
+ 		const skiffs: ModelStanding[] = props.skiff
+diff --git a/tools/samples/blender/island-props.py b/tools/samples/blender/island-props.py
+index 72d1573..5e03f75 100644
+--- a/tools/samples/blender/island-props.py
++++ b/tools/samples/blender/island-props.py
+@@ -503,8 +503,10 @@ def yacht_hull(model, detail):
+ 
+ 
+ def yacht_rig(model, detail):
+-    """The mast, the boom and the standing rigging, all in brushed metal, and a furled mainsail."""
++    """The mast and the boom in brushed metal, the thin stays that hold them, and a furled mainsail."""
+     rig = model.shape('rig', 'metal')
++    # The sketch draws the stays with a material of its own, which knows their radius.
++    wires = model.shape('stays', 'metal')
+     sail = model.shape('sail', 'canvas')
+     masthead = (0, 12.1, 0.74)
+     tube(rig, [(0, 1.50, 0.90), (0, 7.0, 0.82), masthead],
+@@ -525,7 +527,7 @@ def yacht_rig(model, detail):
+             ((0, 6.6, 0.8), (-1.05, 1.12, -1.6)),
+         ]
+     for a, b in stays:
+-        tube(rig, [a, b], [0.012, 0.012], 3, WHITE, 0.4, caps=(False, False))
++        tube(wires, [a, b], [0.012, 0.012], 3, WHITE, 0.4, caps=(False, False))
+     if detail <= 1:
+         # The mainsail furls along the boom, thickest at its foot.
+         if detail == 0:
+@@ -1088,7 +1090,7 @@ def bench(model, detail):
+ # Each row is the form's name, the function that builds it, the parts it may build and whether a
+ # view picks lower levels of it. The sail and the glazing of a distant yacht may be left out.
+ FORMS = (
+-    ('yacht', yacht, ('hull', 'deck', 'cabin', 'glass', 'rig', 'sail'), True),
++    ('yacht', yacht, ('hull', 'deck', 'cabin', 'glass', 'rig', 'stays', 'sail'), True),
+     ('skiff', skiff, ('hull', 'wood', 'engine'), True),
+     ('rock-a', rock_a, ('stone',), True),
+     ('rock-b', rock_b, ('stone',), True),

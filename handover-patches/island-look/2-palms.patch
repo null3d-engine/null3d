@@ -1,0 +1,408 @@
+diff --git a/examples/showcase/island/kit.ts b/examples/showcase/island/kit.ts
+index 3f7bcfe2e..0dd891751 100644
+--- a/examples/showcase/island/kit.ts
++++ b/examples/showcase/island/kit.ts
+@@ -1710,9 +1710,20 @@ export function cypress(sides: number, rows: number): Build {
+ 	return b;
+ }
+ 
+-/** The lengths that a palm's frond bends over, and the pairs of leaflets on each one. */
++/** The lengths that a palm's frond bends over. */
+ const FROND_BENDS = 6;
+-const FROND_PAIRS = 20;
++
++/** The leaflets of a frond: the pairs on each one, and half of a leaflet's width in meters. */
++interface Leaflets {
++	readonly pairs: number;
++	readonly half: number;
++	/** Whether each leaflet narrows to both its ends and folds along its middle. */
++	readonly folded: boolean;
++}
++
++const NEAR_LEAFLETS: Leaflets = { pairs: 40, half: 0.026, folded: true };
++/** The far leaflets cover about as much of the sky with a quarter of the triangles. */
++const FAR_LEAFLETS: Leaflets = { pairs: 20, half: 0.052, folded: false };
+ 
+ /** How a frond grows: its rise and droop in radians, its length in meters and its leaflets' color. */
+ interface FrondLook {
+@@ -1736,6 +1747,7 @@ function frond(
+ 	heart: readonly number[],
+ 	way: number,
+ 	{ rise, droop, length, color }: FrondLook,
++	{ pairs, half, folded }: Leaflets,
+ 	seed: number,
+ ): void {
+ 	const [cos, sin] = [Math.cos(way), Math.sin(way)];
+@@ -1759,9 +1771,9 @@ function frond(
+ 		const [w0, w1] = [0.035 * (1 - k / FROND_BENDS), 0.035 * (1 - (k + 1) / FROND_BENDS)];
+ 		quad(b, at(o0, u0, -w0), at(o0, u0, w0), at(o1, u1, w1), at(o1, u1, -w1), stem);
+ 	}
+-	for (let k = 0; k < FROND_PAIRS; k++) {
++	for (let k = 0; k < pairs; k++) {
+ 		const own = (channel: number) => hash01(seed * 64 + k, channel, 739);
+-		const t = 0.14 + (0.86 * (k + 0.5)) / FROND_PAIRS;
++		const t = 0.14 + (0.86 * (k + 0.5)) / pairs;
+ 		const bend = Math.min(FROND_BENDS - 1, Math.floor(t * FROND_BENDS));
+ 		const [[o0, u0], [o1, u1]] = [rib[bend], rib[bend + 1]] as [[number, number], [number, number]];
+ 		const part = t * FROND_BENDS - bend;
+@@ -1778,55 +1790,204 @@ function frond(
+ 			const aside = Math.cos(lean) * reach;
+ 			// The leaflets stand up from the rib in a shallow trough, and their tips hang.
+ 			const lift = 0.3 * aside - 0.32 * reach * reach;
+-			const wide = 0.075;
+-			const root = (off: number) =>
+-				at(out + Math.cos(angle) * off, up + Math.sin(angle) * off, side * 0.012);
+-			triangle(
+-				b,
+-				root(-wide),
+-				root(wide),
++			// A place on the leaflet: how far out it lies, from 0 to 1, how far along the rib from the
++			// leaflet's middle, and how far under it, in meters.
++			const on = (share: number, off: number, under: number) =>
+ 				at(
+-					out + Math.cos(angle) * ahead - Math.sin(angle) * lift,
+-					up + Math.sin(angle) * ahead + Math.cos(angle) * lift,
+-					side * aside,
+-				),
+-				shade,
+-			);
++					out + Math.cos(angle) * (ahead * share + off) - Math.sin(angle) * (lift * share - under),
++					up + Math.sin(angle) * (ahead * share + off) + Math.cos(angle) * (lift * share - under),
++					side * (0.012 + (aside - 0.012) * share),
++				);
++			const tip = on(1, 0, 0);
++			if (!folded) {
++				triangle(b, on(0, -half * 1.4, 0), on(0, half * 1.4, 0), tip, shade);
++				continue;
++			}
++			const root = on(0, 0, 0);
++			const dark: Color = [shade[0] * 0.82, shade[1] * 0.82, shade[2] * 0.82];
++			triangle(b, root, on(0.34, half, -half * 0.5), tip, shade);
++			triangle(b, root, tip, on(0.34, -half, -half * 0.5), dark);
+ 		}
+ 	}
+ }
+ 
+-/** A date palm: a leaning trunk ringed with old leaf bases, and a crown of drooping fronds in rows. */
+-export function palm(): Build {
+-	const b = build();
+-	const rings = 18;
+-	const lean = (y: number) => (y / 8) ** 2 * 0.9;
+-	for (let k = 0; k < rings; k++) {
+-		const [y0, y1] = [(k / rings) * 8, ((k + 1) / rings) * 8];
+-		// Each ring of leaf bases flares out over the one below it, thickest under the crown.
+-		const thick = 0.24 - 0.06 * (k / rings) + (k > rings - 4 ? 0.03 * (k - rings + 4) : 0);
+-		const [r0, r1] = [thick * 0.9, thick * 1.12];
+-		const tone = 0.8 + 0.4 * hash01(k, 1, 743);
+-		const bark: Color = [0.17 * tone, 0.135 * tone, 0.1 * tone];
+-		for (let side = 0; side < 7; side++) {
+-			const turned = side + (k % 2) * 0.5;
+-			const [a0, a1] = [(turned / 7) * Math.PI * 2, ((turned + 1) / 7) * Math.PI * 2];
+-			quad(
+-				b,
+-				[lean(y0) + Math.sin(a0) * r0, y0, Math.cos(a0) * r0],
+-				[lean(y0) + Math.sin(a1) * r0, y0, Math.cos(a1) * r0],
+-				[lean(y1) + Math.sin(a1) * r1, y1, Math.cos(a1) * r1],
+-				[lean(y1) + Math.sin(a0) * r1, y1, Math.cos(a0) * r1],
+-				bark,
+-			);
++/** A date palm's trunk: its height in meters, and how far its top leans out. */
++const PALM_HEIGHT = 8;
++const PALM_LEAN = 0.9;
++/** The leaf bases in one turn round the trunk, and the height of a turn in meters. */
++const BASES_ROUND = 9;
++const BASES_RISE = 0.15;
++/** The top of the trunk, in meters, where the last leaves' cut stumps still stand long and dry. */
++const STUMPS_HIGH = 0.75;
++/** The place on the bark's scan, in meters, down from which the grain has no nail and no knot. */
++const CLEAN_GRAIN = 0.28;
++const PALM_BARK: Color = [0.19, 0.15, 0.11];
++const PALM_CUT: Color = [0.36, 0.27, 0.17];
++
++/** How far the trunk leans out at a height. */
++const palmLean = (y: number): number => (y / PALM_HEIGHT) ** 2 * PALM_LEAN;
++/** The trunk's radius at a height: it spreads over its roots, and swells again under the crown. */
++const palmRadius = (y: number): number =>
++	0.2 -
++	0.04 * (y / PALM_HEIGHT) +
++	0.1 * Math.exp(-y / 0.25) +
++	0.05 * math.smoothstep(y, PALM_HEIGHT - 1.2, PALM_HEIGHT);
++
++/** A corner of a piece of bark: its place, its share of the light, and its place on the grain in meters. */
++type BarkCorner = readonly [at: Point, shade: number, u: number, v: number];
++
++/** Adds triangles over corners that share their normals, so the piece shades as one round form. */
++function barkPiece(
++	b: Build,
++	corners: readonly BarkCorner[],
++	faces: readonly number[],
++	color: Color,
++): void {
++	const first = b.positions.length / 3;
++	for (const [at, shade, u, v] of corners) {
++		b.positions.push(...at);
++		b.colors.push(color[0] * shade, color[1] * shade, color[2] * shade);
++		b.uvs.push(u, v);
++	}
++	for (const corner of faces) b.indices.push(first + corner);
++}
++
++/** The trunk's round core, with the bark's fibers along it. */
++function palmCore(b: Build, sides: number, rows: number, shade: number): void {
++	const first = b.positions.length / 3;
++	for (let row = 0; row <= rows; row++) {
++		// The rows lie closer at the foot, where the trunk spreads.
++		const y = PALM_HEIGHT * (row / rows) ** 1.4;
++		const r = palmRadius(y);
++		for (let side = 0; side <= sides; side++) {
++			const angle = (side / sides) * Math.PI * 2;
++			b.positions.push(palmLean(y) + Math.sin(angle) * r, y, Math.cos(angle) * r);
++			b.colors.push(PALM_BARK[0] * shade, PALM_BARK[1] * shade, PALM_BARK[2] * shade);
++			b.uvs.push((side / sides) * 1.5, -y);
++			if (row === 0 || side === 0) continue;
++			const here = first + row * (sides + 1) + side;
++			const below = here - sides - 1;
++			b.indices.push(below - 1, below, here, below - 1, here, here - 1);
+ 		}
+ 	}
++}
++
++/**
++ * A date palm's trunk. The bases of its old leaves climb it in a spiral, each a broad stub that
++ * leans out to a cut end. Weather has worn the lowest ones flat, and the last ones under the crown
++ * still stand long and dry.
++ */
++export function palmTrunk(): Build {
++	const b = build();
++	palmCore(b, 12, 14, 0.5);
++	const count = Math.floor((PALM_HEIGHT / BASES_RISE) * BASES_ROUND);
++	for (let k = 0; k < count; k++) {
++		const own = (channel: number) => hash01(k, channel, 743);
++		const y = ((k + 0.5 * own(0)) / BASES_ROUND) * BASES_RISE;
++		// Every second turn stands over the gaps of the one below it.
++		const angle =
++			((k * (1 + 0.5 / BASES_ROUND) + 0.22 * (own(1) - 0.5)) / BASES_ROUND) * Math.PI * 2;
++		const kept = math.smoothstep(y, 0.1, 3.2);
++		const fresh = math.smoothstep(y, PALM_HEIGHT - STUMPS_HIGH, PALM_HEIGHT - 0.1);
++		// Here and there one has broken off short.
++		const broken = own(11) < 0.16 ? 0.62 : 1;
++		const long = BASES_RISE * (1 + 0.45 * own(2)) * broken + fresh * (0.12 + 0.3 * own(3));
++		const out = 0.012 + kept * (0.016 + 0.042 * own(4)) + fresh * (0.05 + 0.1 * own(5));
++		const half = (palmRadius(y) * Math.PI * (1.12 - 0.45 * fresh)) / BASES_ROUND;
++		const slant = 0.05 * (own(6) - 0.5);
++		const place = (aside: number, up: number, off: number): Point => {
++			const r = palmRadius(y + up) + off;
++			const turn = angle + aside / r;
++			return [palmLean(y + up) + Math.sin(turn) * r, y + up, Math.cos(turn) * r];
++		};
++		const tone = 0.6 + 0.75 * own(7);
++		const [u, v] = [own(8) * 7, CLEAN_GRAIN - 0.03 * own(9)];
++		const bark: Color = [
++			(PALM_BARK[0] + 0.08 * fresh) * tone,
++			(PALM_BARK[1] + 0.05 * fresh) * tone,
++			(PALM_BARK[2] + 0.02 * fresh) * tone,
++		];
++		const tip = half * (0.7 - 0.2 * fresh);
++		const crest = long * (1.02 + 0.2 * own(10));
++		const aside = tip * 1.3 * (own(12) - 0.5);
++		// The fibers of each lean a little to one side.
++		const twist = 0.5 * (own(13) - 0.5);
++		const run = Math.min(1, (CLEAN_GRAIN - 0.06) / crest);
++		const corners: readonly BarkCorner[] = [
++			[
++				place(0, long * 0.5, out * 0.8 + 0.016),
++				1,
++				u + half + twist * long * 0.5,
++				v - long * 0.5 * run,
++			],
++			[place(-half, 0, 0.004), 0.35, u, v],
++			[place(half, 0, 0.004), 0.35, u + 2 * half, v],
++			[place(tip, long + slant, out), 1, u + half + tip + twist * long, v - long * run],
++			[place(aside, crest, out + 0.006), 1.1, u + half + aside + twist * crest, v - crest * run],
++			[place(-tip, long - slant, out), 1, u + half - tip + twist * long, v - long * run],
++		];
++		barkPiece(b, corners, [0, 1, 2, 0, 2, 3, 0, 3, 4, 0, 4, 5, 0, 5, 1], bark);
++		// Its cut end is paler, and its sides fall back to the trunk.
++		const [right, top, left] = [corners[3], corners[4], corners[5]] as [
++			BarkCorner,
++			BarkCorner,
++			BarkCorner,
++		];
++		const [low, high] = [corners[1], corners[2]] as [BarkCorner, BarkCorner];
++		const back = (aside: number, up: number): BarkCorner => [
++			place(aside, up - 0.012, -0.012),
++			0.3,
++			u + half + aside,
++			v - up * run + out,
++		];
++		const [backLeft, backTop, backRight] = [
++			back(-tip, long - slant),
++			back(aside, crest),
++			back(tip, long + slant),
++		];
++		const cut = 0.25 + 0.75 * fresh;
++		const end: Color = [
++			PALM_BARK[0] + (PALM_CUT[0] - PALM_BARK[0]) * cut,
++			PALM_BARK[1] + (PALM_CUT[1] - PALM_BARK[1]) * cut,
++			PALM_BARK[2] + (PALM_CUT[2] - PALM_BARK[2]) * cut,
++		];
++		barkPiece(
++			b,
++			[left, top, right, backRight, backTop, backLeft],
++			[0, 1, 4, 0, 4, 5, 1, 2, 3, 1, 3, 4],
++			end,
++		);
++		barkPiece(b, [low, left, backLeft], [0, 1, 2], bark);
++		barkPiece(b, [high, backRight, right], [0, 1, 2], bark);
++	}
++	return b;
++}
++
++/** The trunk of a far palm: its round core alone. */
++export function palmTrunkFar(): Build {
++	const b = build();
++	palmCore(b, 7, 5, 0.85);
++	return b;
++}
++
++/** A date palm's crown of drooping fronds in rows, which stands on its trunk's top. */
++export const palmCrown = (): Build => crownOf(NEAR_LEAFLETS);
++
++/** The crown of a far palm, with fewer and broader leaflets. */
++export const palmCrownFar = (): Build => crownOf(FAR_LEAFLETS);
++
++function crownOf(leaflets: Leaflets): Build {
++	const b = build();
+ 	let seed = 0;
+ 	for (const [row, { fronds, ...look }] of FROND_ROWS.entries())
+ 		for (let k = 0; k < fronds; k++) {
+ 			const own = (channel: number) => hash01(seed, channel, 751);
+ 			const way = ((k + 0.5 * (row % 2) + 0.5 * (own(1) - 0.5)) / fronds) * Math.PI * 2;
+-			const heart = [lean(8) + 0.12 * Math.cos(way), 8.05 - row * 0.07, 0.12 * Math.sin(way)];
++			const heart = [
++				PALM_LEAN + 0.12 * Math.cos(way),
++				PALM_HEIGHT + 0.05 - row * 0.07,
++				0.12 * Math.sin(way),
++			];
+ 			frond(
+ 				b,
+ 				heart,
+@@ -1836,6 +1997,7 @@ export function palm(): Build {
+ 					rise: look.rise + 0.3 * (own(2) - 0.5),
+ 					length: look.length * (0.88 + 0.24 * own(3)),
+ 				},
++				leaflets,
+ 				seed,
+ 			);
+ 			seed++;
+diff --git a/examples/showcase/island/town.ts b/examples/showcase/island/town.ts
+index 098018fdf..f07e2f692 100644
+--- a/examples/showcase/island/town.ts
++++ b/examples/showcase/island/town.ts
+@@ -87,7 +87,10 @@ import {
+ 	HOUSE_KINDS,
+ 	keep,
+ 	lighthouse,
+-	palm,
++	palmCrown,
++	palmCrownFar,
++	palmTrunk,
++	palmTrunkFar,
+ 	parasol,
+ 	pavilion,
+ 	planter,
+@@ -3706,15 +3709,11 @@ function createHarbour(
+ 			(line[k] as (typeof line)[0]).wide > 8 &&
+ 			roadEdge(p.x, p.z) >= PALM_ROAD_CLEAR,
+ 	);
+-	const trees = surfaces.stand(() => finish(palm()), palms.length, {
+-		material: () => materials.standard({ vertexColors: true, roughness: 0.9, doubleSided: true }),
+-		castShadows: true,
+-		receiveShadows: true,
+-	});
+-	palms.forEach((p, k) => {
+-		row(trees, k, p.x, p.y, p.z, next() * 6.3, undefined, 0.8 + next() * 0.35);
+-	});
+-	markPlant(trees);
++	standPalms(
++		ctx,
++		surfaces,
++		palms.map(({ x, y, z }) => ({ x, y, z, yaw: next() * 6.3, scale: 0.8 + next() * 0.35 })),
++	);
+ 	return {
+ 		lighthouse: [light],
+ 		at: [end.x, 1.9, end.z],
+@@ -3737,6 +3736,46 @@ export interface ParasolSpot {
+ /** How far a palm's trunk stands from every road's edge, in meters. */
+ const PALM_ROAD_CLEAR = 1.5;
+ 
++/** The error in meters at which a palm drops the bases of its old leaves and takes broader leaflets. */
++const FAR_PALM_ERROR = 0.04;
++
++/** The bark of a palm: the fine grain of old wood, which reads as the trunk's dry fibers. */
++const PALM_FIBERS: TownSurface = {
++	unwrapped: 1,
++	planks: 12,
++	tile: 1,
++	hue: 0.4,
++	relief: 3,
++	drift: 0.8,
++};
++
++/** Stands palms at their places: the trunks in their bark, and the crowns of fronds on them. */
++function standPalms(
++	{ materials }: SketchContext,
++	surfaces: Surfaces,
++	places: readonly { x: number; y: number; z: number; yaw: number; scale: number }[],
++): void {
++	const trunks = surfaces.stand(() => finish(palmTrunk()), places.length, {
++		far: { mesh: () => finish(palmTrunkFar()), error: FAR_PALM_ERROR },
++		material: surfaces.rubble,
++		castShadows: true,
++		receiveShadows: true,
++	});
++	surfaces.later(trunks, 'boards', PALM_FIBERS);
++	const crowns = surfaces.stand(() => finish(palmCrown()), places.length, {
++		far: { mesh: () => finish(palmCrownFar()), error: FAR_PALM_ERROR },
++		material: () => materials.standard({ vertexColors: true, roughness: 0.9, doubleSided: true }),
++		castShadows: true,
++		receiveShadows: true,
++	});
++	for (const form of [trunks, crowns]) {
++		places.forEach(({ x, y, z, yaw, scale }, k) => {
++			row(form, k, x, y, z, yaw, undefined, scale);
++		});
++		markPlant(form);
++	}
++}
++
+ /** The beach: tight rows of parasols from the back of the sand, in clubs with palms right behind. */
+ /** The parasols' places on the sand: in clubs, off the houses and the roads. */
+ export function parasolSpots(): ParasolSpot[] {
+@@ -3976,15 +4015,17 @@ function createBeach(ctx: SketchContext, surfaces: Surfaces): Form {
+ 		if (inland(x, z) > 20 && !inWater(x, z) && roadEdge(x, z) >= PALM_ROAD_CLEAR)
+ 			palms.push([x, z]);
+ 	}
+-	const trees = surfaces.stand(() => finish(palm()), palms.length, {
+-		material: () => materials.standard({ vertexColors: true, roughness: 0.9, doubleSided: true }),
+-		castShadows: true,
+-		receiveShadows: true,
+-	});
+-	palms.forEach(([x, z], k) => {
+-		row(trees, k, x, groundHeight(x, z), z, next() * 6.3, undefined, 0.8 + next() * 0.45);
+-	});
+-	markPlant(trees);
++	standPalms(
++		ctx,
++		surfaces,
++		palms.map(([x, z]) => ({
++			x,
++			y: groundHeight(x, z),
++			z,
++			yaw: next() * 6.3,
++			scale: 0.8 + next() * 0.45,
++		})),
++	);
+ 	return set;
+ }
+ 
