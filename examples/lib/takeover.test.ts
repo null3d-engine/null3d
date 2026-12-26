@@ -124,6 +124,25 @@ test('taking over halts the route at once, with no drift', () => {
 	}
 });
 
+test('a still route holds its start, and the user may take the camera from it', () => {
+	const { context, time } = stub();
+	const camera = new StandInCamera();
+	const cinematic = createCinematic(context, camera as never, {
+		shots: SHOTS,
+		target: [0, 1.4, 0],
+		start: 5,
+		still: true,
+	});
+	cinematic.update(1 / 60);
+	const first = [...camera.stored];
+	run(20, cinematic, time);
+	expect(moved([...camera.stored], first)).toBeLessThan(EPSILON);
+	cinematic.select('Manual');
+	run(1, cinematic, time);
+	expect(cinematic.mode).toBe('manual');
+	expect(moved([...camera.stored], first)).toBeLessThan(EPSILON);
+});
+
 test('the route stands at its first view under the loading overlay, and starts as it opens', () => {
 	for (const start of [0, 9]) {
 		const make = (data?: CoveredData) => {
