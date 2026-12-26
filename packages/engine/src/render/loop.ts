@@ -787,17 +787,19 @@ export class HoldLoop implements RenderLoop {
 			let drawn = 0;
 			// The hold's frames draw from animation frame callbacks, so a page whose clock stops runs
 			// none and this promise never settles. The clock ends it by naming the stopped clock, as a
-			// capture's wait for a live frame does.
-			const clock = setTimeout(
-				() =>
-					reject(
-						new Error(
-							`the frame clock stopped: no animation frame callback came within ${(clockMs / 1000).toFixed(0)} seconds, so the held frame cannot draw`,
-						),
+			// capture's wait for a live frame does. Each callback starts the clock again, so a hold
+			// whose frames go on, slowly, behind long builds or the bounce light's rounds, never
+			// reads as a stopped clock however long it draws.
+			const stopped = () =>
+				reject(
+					new Error(
+						`the frame clock stopped: no animation frame callback came within ${(clockMs / 1000).toFixed(0)} seconds, so the held frame cannot draw`,
 					),
-				clockMs,
-			);
+				);
+			let clock = setTimeout(stopped, clockMs);
 			const attempt = (timestamp: number) => {
+				clearTimeout(clock);
+				clock = setTimeout(stopped, clockMs);
 				this.presenter.beginWork();
 				const published = Atomics.load(this.slots, Slot.FramesPublished);
 				const from = Atomics.load(this.slots, Slot.HeldFrom);

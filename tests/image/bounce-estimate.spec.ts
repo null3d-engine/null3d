@@ -38,6 +38,18 @@ const SHORT: readonly [string, string | undefined][] = [
 	['s1-cells-off', undefined],
 ];
 
+/**
+ * The pages of the short list that count both measures: the presets whose bounce light draws, on
+ * a Mac's SwiftShader and on CI's. A page of these that counts nothing fails the check, so a round
+ * that gives up, as one whose waits were shorter than a software GPU's pipeline builds did, cannot
+ * pass it unseen.
+ */
+const COUNTED: Readonly<Record<string, readonly string[]>> = {
+	'bounce-bounce': ['medium', 'high', 'ultra'],
+	'vegetation-grass-shadow': ['high', 'ultra'],
+	's1-cells-off': ['high', 'ultra'],
+};
+
 const chosen = process.env.NULL3D_BOUNCE_ESTIMATE;
 const all = chosen === 'all';
 const listed = SHORT.map(([name, mode]) => manifestRun(name, 'compat', mode as never));
@@ -95,7 +107,12 @@ test(`the 8-bit path's estimate never finds the bounce light negligible where HD
 						?.bounceCounts,
 			);
 			if (!counts || counts.hdr < 0 || counts.estimate < 0) {
-				uncounted.push(name);
+				// HDR color's count without the estimate's means the estimate's frames gave up.
+				if ((counts && counts.hdr >= 0) || (!all && COUNTED[run.test]?.includes(preset)))
+					failed.push(
+						`${name}: counted HDR ${counts?.hdr ?? -1}, estimate ${counts?.estimate ?? -1}`,
+					);
+				else uncounted.push(name);
 				continue;
 			}
 			const share = (counted: number) => (counted / counts.texels).toPrecision(3);

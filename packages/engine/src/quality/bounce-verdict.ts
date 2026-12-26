@@ -213,8 +213,15 @@ const ESTIMATE_WARM_FRAMES = 4;
  * bounce light, which it does once enough frames in a row drew the light.
  */
 const HELD_MEASURE_FRAMES = 10;
-/** How long a held frame's measure rounds wait for the thread that draws and for the measure. */
-const HELD_MEASURE_LIMIT_MS = 60_000;
+/**
+ * How long each wait of a held frame's measure rounds lasts, for the thread that draws or for the
+ * measure, before the rounds end and the held frame keeps what it draws. A frame of the rounds
+ * waits there for its pipelines, and one MSAA pipeline of the grass took about 120 seconds on CI's
+ * software GPU, so the wait matches a capture's wait for pipelines (`BUILD_WAIT_LIMIT_MS`). An
+ * engine that stops ends every wait at once; the limit only guards against a thread that draws
+ * and never takes a frame. Exported for its test.
+ */
+export const HELD_MEASURE_LIMIT_MS = 300_000;
 
 /** A held frame's count of the bounce light, and the last held frame published for it. */
 interface HeldCount {

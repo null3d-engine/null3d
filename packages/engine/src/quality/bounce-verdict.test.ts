@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'bun:test';
+import { BUILD_WAIT_LIMIT_MS } from '../render/scene-renderer';
 import * as Slot from '../shared/slot';
 import {
 	BounceFollower,
 	type BounceFrameFacts,
 	BounceVerdict,
+	HELD_MEASURE_LIMIT_MS,
 	MEASURE_GAP_MS,
 	MEASURED_FRAMES,
 	NEGLIGIBLE_SHARE,
@@ -884,6 +886,11 @@ describe("the held frames' measure rounds", () => {
 		}
 		return gaps;
 	};
+
+	it('waits for a frame as long as a capture waits for its pipelines', () => {
+		// A frame of the rounds waits for its pipelines before the thread that draws takes it.
+		expect(HELD_MEASURE_LIMIT_MS).toBeGreaterThanOrEqual(BUILD_WAIT_LIMIT_MS);
+	});
 
 	it('records each frame only once the thread that draws has taken the frame before it', async () => {
 		// The test switch's estimate draws the most frames: its warm frames, its count and the
