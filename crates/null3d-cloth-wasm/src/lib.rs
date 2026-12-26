@@ -320,11 +320,22 @@ fn run(room: &mut Room) {
                 last: &last[own.clone()],
                 next: &next[own],
             };
+            let was = moving[slot[S_POINT_AT] as usize - live..]
+                .as_chunks::<POINT>()
+                .0;
+            let most = shapes
+                .last
+                .iter()
+                .zip(shapes.next)
+                .zip(was)
+                .map(|((b, c), a)| length(sub(*b, v3(a, 6))).max(length(sub(*c, *b))))
+                .fold(0.0, f32::max);
+            moving[piece_at + slot[S_PIECE] as usize * PIECE + C_FASTEST] = most * RATE;
             drawn.write(fixed, moving, shape, &slot, &shapes);
         }
         keep(fixed, moving, &pattern, slot_at, slots, last);
     }
-    rows(fixed, moving, piece_at, pieces);
+    rows(fixed, moving, &pattern, piece_at, pieces);
 }
 
 fn v3(f: &[f32], at: usize) -> V3 {
@@ -646,15 +657,42 @@ fn pair(a: f32, b: f32) -> f32 {
     whole(a) * 4096.0 + whole(b)
 }
 
-/// Writes each piece's row.
-fn rows(fixed: &[f32], moving: &mut [f32], piece_at: usize, pieces: usize) {
+/// The longest way from a hinge of a shape to one of its points.
+fn arm(fixed: &[f32], shape: &[f32]) -> f32 {
+    let bends = &fixed[shape[P_BEND_AT] as usize..][..shape[P_POINTS] as usize * BEND];
+    let flies = shape[P_KIND] == 1.0;
+    let way = |at: &[f32; BEND]| if flies { at[0] } else { at[1] + at[2] };
+    bends
+        .as_chunks::<BEND>()
+        .0
+        .iter()
+        .map(way)
+        .fold(0.0, f32::max)
+}
+
+/// Writes each piece's row, and how fast each piece that bends moves.
+fn rows<'a>(
+    fixed: &'a [f32],
+    moving: &mut [f32],
+    pattern: &impl Fn(f32) -> &'a [f32],
+    piece_at: usize,
+    pieces: usize,
+) {
     let live = fixed[H_LIVE_AT] as usize;
     for p in 0..pieces {
         let from = piece_at + p * PIECE;
         let sway = sway_of(&moving[from..]);
         let shown = moving[from + C_ALIVE] != 0.0 && moving[from + C_SLOT] < 0.0;
         let speed = if shown { sway.speed } else { ROW_HIDDEN };
-        let was = &moving[from + C_LEAN_BEFORE..][..2];
+        let was = [
+            moving[from + C_LEAN_BEFORE],
+            moving[from + C_LEAN_BEFORE + 1],
+        ];
+        if shown {
+            let shape = pattern(moving[from + C_PATTERN]);
+            let most = bend::fastest(&waves(shape), &sway, was, arm(fixed, shape));
+            moving[from + C_FASTEST] = most;
+        }
         let lean = [
             pair(sway.x, (sway.x - was[0]) / LEAN_SCALE),
             pair(sway.z, (sway.z - was[1]) / LEAN_SCALE),

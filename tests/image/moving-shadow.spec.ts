@@ -3,14 +3,19 @@
 // cascades. The box moves a fixed step in each frame, so a slow GPU reads it where a fast one does.
 // Each frame read back gives the offset between the box and its shadow. With far cascades that
 // draw in every frame, the offset stays nearly the same. With far cascades that draw once in 8
-// frames, it must match: a layer kept from an earlier frame would show the shadow where the box
-// stood then, up to 7 frames of driving behind it. Hold mode cannot show this, as it draws one
+// frames, it may stray by one texel of the map more, as a cascade draws out of its turn once a
+// caster moved by more than that. A layer kept for its whole turn would show the shadow where the
+// box stood then, up to 7 frames of driving behind it. Hold mode cannot show this, as it draws one
 // frame, in which every cascade draws. On both GPU paths.
 //
 // The sketch first sets `followMovingCasters` itself. Then each preset runs with its own setting,
 // far cascades every 8th frame (the governor's longest interval), and frames read one after
 // another, so a preset whose far cascades kept their turns around moving casters fails. The box
 // drives in the last of the sketch's three cascades, past any preset's nearest one.
+//
+// A caster that sways in place lets a far cascade keep its turns, as long as its material says how
+// fast it moves. Its shadow may then trail it by one texel of the map and no more. A material that
+// says too low a speed leaves the shadow farther behind, which shows that the test sees a trail.
 //
 // Each test opens its own pages, so the tests run in parallel, and CI's shards can split them.
 import { expect, type Page, type TestInfo, test } from '@playwright/test';
@@ -32,6 +37,15 @@ interface Result {
  * box still strays by up to about a texel. A shadow two or more frames behind strays by more.
  */
 const MAX_STRAY = 5;
+
+/**
+ * One texel of the last cascade's map in the picture, in pixels, rounded up: the most that a shadow
+ * may trail its caster in a layer that a far cascade keeps.
+ */
+const TEXEL = 5;
+
+/** As `MAX_STRAY`, for a frame that may show a kept layer. */
+const MAX_KEPT_STRAY = MAX_STRAY + TEXEL;
 
 /** The presets that each GPU path runs: WebGL2 runs none above Medium. */
 const PRESETS = {
@@ -99,8 +113,22 @@ for (const gpu of ['webgpu', 'webgl2'] as const)
 		for (const offset of everyFrame) expect(Math.abs(offset - expected)).toBeLessThan(MAX_STRAY);
 		for (const offset of await offsets(page, gpu, 8))
 			expect(Math.abs(offset - expected), `offsets with every frame: ${everyFrame}`).toBeLessThan(
-				MAX_STRAY,
+				MAX_KEPT_STRAY,
 			);
+	});
+
+for (const gpu of ['webgpu', 'webgl2', 'compat'] as const)
+	test(`a swaying caster's shadow trails it by a texel at most in a far cascade on ${gpu}`, async ({
+		page,
+	}, testInfo) => {
+		test.setTimeout(presetRunMs(testInfo) * 3 + 40_000);
+		const read = (far: number, speed: string) =>
+			offsets(page, gpu, far, `&sway=${speed}&reads=24&gap=1`, presetRunMs(testInfo));
+		const expected = median(await read(1, 'unknown'));
+		const strays = (found: number[]) =>
+			Math.max(...found.map((offset) => Math.abs(offset - expected)));
+		expect(strays(await read(8, '10')), 'a true speed').toBeLessThan(MAX_KEPT_STRAY);
+		expect(strays(await read(8, '0')), 'a speed of zero').toBeGreaterThan(MAX_KEPT_STRAY);
 	});
 
 for (const gpu of ['webgpu', 'webgl2'] as const)
@@ -114,6 +142,6 @@ for (const gpu of ['webgpu', 'webgl2'] as const)
 			const kept = await offsets(page, gpu, 8, switches, presetRunMs(testInfo));
 			for (const offset of kept)
 				expect(Math.abs(offset - expected), `offsets at ${preset}: ${kept}`).toBeLessThan(
-					MAX_STRAY,
+					MAX_KEPT_STRAY,
 				);
 		});

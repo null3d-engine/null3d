@@ -219,6 +219,8 @@ function fakeCore() {
 	const biases: [number, number][] = [];
 	/** The distance from the camera out to which each material's vertex offset sways, in meters. */
 	const sways: number[] = [];
+	/** Each speed that a material gave its vertex offset: the material, then its two numbers. */
+	const swaySpeeds: [number, number, number][] = [];
 	/** 1 for each material whose blended surfaces draw in the camera's one-sample layer, else 0. */
 	const singleLayers: number[] = [];
 	/** The ids of the destroyed materials, in order. */
@@ -281,6 +283,10 @@ function fakeCore() {
 			change(material, () => {
 				maps.push([material, slot, handle, second]);
 			}),
+		setMaterialSwaySpeed: (material: number, flat: number, perScale: number) =>
+			change(material, () => {
+				swaySpeeds.push([material, flat, perScale]);
+			}),
 		setMaterialDisplacement: (material: number, scale: number, bias: number) =>
 			change(material, () => {
 				displacements.push([material, scale, bias]);
@@ -314,6 +320,7 @@ function fakeCore() {
 		destroyed,
 		biases,
 		sways,
+		swaySpeeds,
 		singleLayers,
 		displacements,
 		flags,
@@ -915,6 +922,24 @@ describe('Material.set', () => {
 				thrown(() => materials.shader({ wgsl: compiledMaterial(), swayDistance: distance })).code,
 			).toBe(code);
 		expect(sways).toEqual([0, 120]);
+	});
+
+	test('a material gives the most that its offset moves in a second, as often as it changes', () => {
+		const { swaySpeeds, materials } = fakeCore();
+		const plant = materials.shader({ wgsl: compiledMaterial() });
+		plant.setSwaySpeed(0.2);
+		plant.setSwaySpeed(0, 0.5);
+		expect(swaySpeeds).toEqual([
+			[1, 0.2, 0],
+			[1, 0, 0.5],
+		]);
+		expect(thrown(() => plant.setSwaySpeed(-1)).message).toStartWith(
+			'E1108: material.setSwaySpeed() got the flat -1,',
+		);
+		expect(thrown(() => plant.setSwaySpeed(0, Number.NaN)).code).toBe('E1203');
+		plant.destroy();
+		expect(thrown(() => plant.setSwaySpeed(1)).code).toBe('E1101');
+		expect(swaySpeeds).toHaveLength(2);
 	});
 
 	test('only the internal option sends a custom material to the one-sample layer', () => {

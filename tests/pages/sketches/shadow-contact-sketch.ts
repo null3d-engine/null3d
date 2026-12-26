@@ -22,6 +22,9 @@
 // where a fast one does. ?far=<n> sets the frames between two draws of a far cascade, 1 by
 // default, and turns off the governor, which would lengthen it. Far cascades follow moving casters
 // on every preset, and ?follow=preset leaves that to the preset's own `followMovingCasters` instead.
+// ?sway stands that box still and moves its vertices to and fro in its material's WGSL instead, at
+// the same speed by the sketch's clock. The material tells the engine the speed that ?sway= gives,
+// in meters a second, or none for `unknown`.
 // ?bias= and ?normalBias= set the light's biases, and ?mapSize= the shadow map's texels on each
 // side, 512 by default.
 import { defineSketch } from '@null3d/engine';
@@ -39,6 +42,8 @@ const BIASES = {
 const PRESET_FOLLOWS = params.get('follow') === 'preset';
 /** True when the sketch module's ?moving switch adds the driving box. */
 const MOVING = params.has('moving');
+/** The speed that the swaying box's material tells the engine, or null for a box that drives. */
+const SWAY = params.get('sway');
 /** Texels on each side of the shadow map, from the sketch module's ?mapSize switch. */
 const MAP_SIZE = Number(params.get('mapSize') ?? 512);
 /** True when the sketch module's ?groundCasts switch makes the ground cast shadows. */
@@ -147,6 +152,32 @@ export default defineSketch(({ scene, materials, geometry, quality, time }) => {
 			receiveShadows: true,
 		});
 	if (!MOVING) return;
+
+	if (SWAY !== null) {
+		const swaying = materials.shader({
+			color: '#3a6cff',
+			uniforms: { reach: DRIVE.reach, speed: DRIVE.step * 60 },
+			wgsl: /* wgsl */ `
+struct Uniforms { reach: f32, speed: f32 }
+fn vertexOffset(input: VertexInput) -> vec3f {
+    // A triangle wave: the box moves at one speed, and turns at each end.
+    let phase = fract(frame.time * material.speed / (4.0 * material.reach));
+    return vec3f(material.reach * (abs(4.0 * phase - 2.0) - 1.0), 0.0, 0.0);
+}
+`,
+		});
+		if (SWAY !== 'unknown') swaying.setSwaySpeed(Number(SWAY));
+		scene
+			.createMesh({
+				mesh: car,
+				material: swaying,
+				position: [0, CAR[1] / 2, -3],
+				castShadows: true,
+				receiveShadows: true,
+			})
+			.setBounds([0, 0, 0], DRIVE.reach + CAR[0]);
+		return;
+	}
 
 	const driving = scene.createMesh({
 		mesh: car,

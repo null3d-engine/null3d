@@ -190,13 +190,13 @@ On WebGPU and compatibility mode, the compute pass leaves out the tufts that are
 
 ## Shadows and the sway distance
 
-The grass casts and receives the sun's shadows on both paths. Far shadow cascades draw only every few frames, unless a moving caster touches them. Swaying blades count as moving, so by default the far cascades draw in every frame ([Shadows](../concepts/shadows.md#update-rates)).
+The grass casts and receives the sun's shadows on both paths. Far shadow cascades draw only every few frames, unless a moving caster touches them. The grass tells the engine how fast its blades may move in the wind of the moment, so the far cascades keep their turns until a blade's shadow may have moved by a texel of their map ([Shadows](../concepts/shadows.md#update-rates)).
 
 ![Long blade shadows on a hill under a low sun.](../images/api/grass/grass-shadow.webp)
 
 Near grass shadows.
 
-Give the grass a `swayDistance` to stop the blades past that distance. Then a far cascade that only the grass reaches keeps its turns. The default, 0, sways at every distance. Call `grass.setSwayDistance(distance)` when the preset changes.
+Give the grass a `swayDistance` to stop the blades past that distance. Then a far cascade that only the grass reaches keeps its turns even in a storm. The default, 0, sways at every distance. Call `grass.setSwayDistance(distance)` when the preset changes.
 
 `swayDistanceFor(preset)` gives each preset's distance from `PLANT_SWAY_DISTANCE`, in [sway.ts](https://github.com/null3d-engine/null3d/blob/main/packages/grass/src/sway.ts): 8, 16, 24 and 32 meters from Low to Ultra. Give a swaying plant's material the same distance, so plants and grass stop at one line. The ground's own color and the blades' root colors should meet at the hill's foot.
 
@@ -209,7 +209,7 @@ Give the grass a `swayDistance` to stop the blades past that distance. Then a fa
 - A frame runs one compute pass for each tuft shape, which writes the blade list, and one draw for each shape. The draws run in the main view and in each shadow view that the cover reaches.
 - On WebGL2 the CPU fills one instance batch for each tuft shape. It holds Ultra's share of the tufts, 1.25 times `count`. Each row takes about 210 bytes of engine memory, so 20,000 tufts take 25,000 rows, about 5.3 MB. A preset change draws fewer rows but frees none.
 - The two shaders ship compiled. The page downloads the blade-list pass, about 2 KB after Brotli, and one material build for the blades, about 26 to 30 KB on WebGPU or 39 to 59 KB on WebGL2.
-- Lower `count` for a phone. Give `swayDistance` to stop the far cascades drawing every frame.
+- Lower `count` for a phone. Give `swayDistance` to stop the blades far away, so the far cascades keep their turns in strong wind too.
 - On wide ground, give `drawDistance` to stop the grass where it no longer matters.
 
 <details>

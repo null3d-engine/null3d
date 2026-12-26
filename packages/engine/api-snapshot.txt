@@ -1717,6 +1717,7 @@ declare class Material<Values extends MaterialOptions = MaterialOptions> {
 	protected readonly oneCall: string;
 	set(options: Values): void;
 	setMaps(changes: MapChanges): void;
+	setSwaySpeed(flat: number, perScale?: number): void;
 	setUniform<Name extends keyof Values & string>(name: Name, value: NonNullable<Values[Name]>): void;
 }
 export type { Material };

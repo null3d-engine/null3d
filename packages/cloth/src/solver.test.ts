@@ -188,6 +188,19 @@ class Piece {
 		return Math.max(...speeds);
 	}
 
+	/** The speed that the solver tells the page for the piece, in meters a second. */
+	told(): number {
+		return this.block[this.at.piece + L.C_FASTEST] as number;
+	}
+
+	/** Where each point hangs at the last two steps, in the piece's own space. */
+	steps(): [V3, V3][] {
+		return Array.from({ length: pointCount(this.shape) }, (_, k) => [
+			v3(this.block, this.at.hang + k * L.HANG + 3),
+			v3(this.block, this.at.hang + k * L.HANG + 6),
+		]);
+	}
+
 	/** The most that a thread is too long by, as a share of its length, and NaN for a broken one. */
 	stretch(): number {
 		return Math.max(
@@ -494,6 +507,25 @@ for (const [name, shape] of Object.entries(SHAPES)) {
 			}
 			expect(worst).toBeLessThan(0.2);
 		});
+
+	test(`a ${name} tells how fast its fastest point moves, near and far`, () => {
+		for (const away of [near, 1000]) {
+			const piece = new Piece(shape, 8);
+			piece.run(0, 60, away);
+			let [most, told] = [0, 0];
+			for (let step = 60; step < 240; step++) {
+				piece.run(step, 1, away);
+				const moved = Math.max(...piece.steps().map(([a, b]) => apart(a, b))) * 30;
+				// A point's share of the ripples and the change of their height are small beside the sum.
+				expect(piece.told()).toBeGreaterThan(moved * 0.9);
+				most = Math.max(most, moved);
+				told = Math.max(told, piece.told());
+			}
+			expect(piece.solved).toBe(away === near);
+			// The ripples of small cloth turn far within a step, so two steps show less than the speed.
+			expect(told).toBeLessThan(most * 5);
+		}
+	});
 
 	test(`a ${name} that jumps keeps its shape`, () => {
 		for (const far of [0.4, 1, 2, 5, 20, 300]) {

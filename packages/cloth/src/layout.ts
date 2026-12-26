@@ -79,6 +79,7 @@ export const C_SLOT = 29;
 export const C_ALIVE = 34;
 export const C_HANG_AT = 35;
 export const C_LEAN_BEFORE = 36;
+export const C_FASTEST = 38;
 
 export const PLACE = 10;
 

@@ -883,12 +883,22 @@ export function createCloth(ctx: SketchContext, options: ClothOptions): Cloth {
 	};
 	const spot = new Float64Array(3);
 
+	/** The speed of the fastest point of a call's pieces, in meters a second. */
+	const fastest = (group: Group): number => {
+		const from = (block[L.H_PIECE_AT] as number) + group.first * L.PIECE + L.C_FASTEST;
+		let most = 0;
+		for (let k = 0; k < group.places.length; k++)
+			most = Math.max(most, block[from + k * L.PIECE] as number);
+		return most;
+	};
+
 	/** Shows an answer: the solved shapes in their meshes and the rows in their batches. */
 	const show = () => {
 		shownStep = step;
 		for (const g of groups) {
 			if (g.dead || g.first < 0) continue;
 			(g.far.values as Float32Array).set(g.rows);
+			g.material.setSwaySpeed(0, fastest(g));
 			for (const hung of g.hung) hung.places.set(hung.next);
 			for (const slot of g.slots) {
 				const held = block[
