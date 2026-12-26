@@ -18,6 +18,7 @@ import { type DeviceShaderSet, NEW_WGSL_REFUSED } from '../device-shaders';
 import {
 	type EarlyBuild,
 	EarlyBuilds,
+	earlyBuild,
 	keyOf,
 	type ListedPipelines,
 	listsSoftSun,
@@ -318,6 +319,8 @@ export class WebGPUBackend {
 	 * this thread yet. Each builds once its shader arrives.
 	 */
 	private readonly parked: Uint32Array[] = [];
+	/** The builds of preloaded features that no command has taken, by `keyOf` of their commands. */
+	private readonly preloaded = new Map<string, EarlyBuild<GPUComputePipeline>>();
 	/** The builds under way or queued of the render pipelines built ahead. */
 	private readonly aheadRenders = new Map<number, Promise<unknown>>();
 	/** The same for the compute pipelines. */
@@ -1419,20 +1422,7 @@ export class WebGPUBackend {
 		} catch {
 			return undefined;
 		}
-		const made: EarlyBuild<GPURenderPipeline | GPUComputePipeline> = {
-			pipeline: undefined,
-			failed: false,
-			done,
-		};
-		done.then(
-			(pipeline) => {
-				made.pipeline = pipeline;
-			},
-			() => {
-				made.failed = true;
-			},
-		);
-		return made;
+		return earlyBuild(done);
 	}
 
 	/**
@@ -1471,15 +1461,28 @@ export class WebGPUBackend {
 		return build && this.sunJoin.ready && this.hardBuilds.has(build.done) ? undefined : build;
 	}
 
-	/** The build of the last start's list that the command at `a` takes, if one fits. */
+	/** The build of the last start's list or of a preloaded feature that the command at `a` takes. */
 	private takeEarly(
 		op: number,
 		words: Uint32Array,
 		a: number,
 	): EarlyBuild<GPURenderPipeline | GPUComputePipeline> | undefined {
-		const early = this.current(this.early?.take(op, words, a));
+		const early = this.current(this.early?.take(op, words, a)) ?? this.takePreloaded(op, words, a);
 		if (early) this.queue.want(early.done);
 		return early;
+	}
+
+	/** The build of a preloaded feature that the command at `a` takes, if one fits and did not fail. */
+	private takePreloaded(
+		op: number,
+		words: Uint32Array,
+		a: number,
+	): EarlyBuild<GPUComputePipeline> | undefined {
+		if (this.preloaded.size === 0) return undefined;
+		const key = keyOf(op, words, a);
+		const build = this.preloaded.get(key);
+		this.preloaded.delete(key);
+		return build?.failed ? undefined : build;
 	}
 
 	/**
@@ -1790,10 +1793,15 @@ export class WebGPUBackend {
 			}
 		}
 		for (const [template, bits] of compute ?? []) {
+			const op = G.OP_CREATE_COMPUTE_PIPELINE;
+			const operands = Uint32Array.of(0, template, bits);
+			const key = keyOf(op, operands, 0);
+			if (this.preloaded.has(key)) continue;
 			try {
-				const descriptor = this.pipelines.compute(template, bits);
-				this.counts.pipelines++;
-				this.buildCompute(descriptor, 'ahead');
+				const build =
+					(this.early?.take(op, operands, 0) as EarlyBuild<GPUComputePipeline> | undefined) ??
+					earlyBuild(this.buildCompute(this.pipelines.compute(template, bits), 'ahead'));
+				this.preloaded.set(key, build);
 			} catch (error) {
 				if (!this.reportUnavailable(error, `compute pass ${template}`)) throw error;
 			}
@@ -1975,24 +1983,23 @@ export class WebGPUBackend {
 					this.parkedCompute.push(words.slice(a, a - 1 + ((words[a - 1] as number) >>> 8)));
 					return;
 				}
+				// A build that started before the command needs no shader module of its own.
+				const early = background ? this.takeEarly(op, words, a) : undefined;
+				if (early) {
+					this.adopt(this.computePipelines, id, early, op, words, a);
+					return;
+				}
+				const ahead = background ? undefined : this.takeAhead(op, words, a);
+				if (ahead) {
+					this.computePipelines[id] = ahead as GPUComputePipeline;
+					return;
+				}
 				descriptor = this.pipelines.compute(template, permutation);
 			} catch (error) {
 				if (!this.unavailable(error, op, words.subarray(a))) throw error;
 				return;
 			}
-			const early = background ? this.takeEarly(op, words, a) : undefined;
-			if (early) {
-				this.pipelines.release(descriptor);
-				this.adopt(this.computePipelines, id, early, op, words, a);
-				return;
-			}
 			if (!background) {
-				const ahead = this.takeAhead(op, words, a) as GPUComputePipeline | undefined;
-				if (ahead) {
-					this.pipelines.release(descriptor);
-					this.computePipelines[id] = ahead;
-					return;
-				}
 				try {
 					this.computePipelines[id] = device.createComputePipeline(descriptor);
 				} finally {
