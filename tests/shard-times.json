@@ -5243,8 +5243,8 @@
 			"project": "chromium-swiftshader",
 			"file": "bounce-estimate.spec.ts",
 			"title": "the 8-bit path's estimate never finds the bounce light negligible where HDR color's measure finds that it shows",
-			"seconds": 600,
-			"reason": "The check loads 20 pages at four presets, and the grass's pages at High and Ultra take about 2 min each on the software GPU. It took 8.5 min in shard 91 of run 51838818525 and 9.2 min in run 51814626743, and its shard ran past the browser job's 25 minutes in runs 51838818525 and 51846748838. The split counts the slow time."
+			"seconds": 900,
+			"reason": "The check loads 20 pages at four presets. On the software GPU the grass's pages at High and Ultra take 2 to 5 minutes each, behind MSAA pipeline builds of up to 120 s; the whole check took 7.9 minutes in passing runs of probe run 51874182157 and up to 10.1 minutes before. Without a time here, its shard ran past the browser job's 25 minutes in runs 51838818525 and 51846748838."
 		},
 		{
 			"project": "chromium-swiftshader",

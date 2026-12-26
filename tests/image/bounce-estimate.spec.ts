@@ -50,12 +50,19 @@ const presets = all || chosen ? ['high', 'ultra'] : ['low', 'medium', 'high', 'u
 
 /**
  * The least time for one page, in milliseconds. A scene whose manifest entry gives the software GPU
- * longer has its own time: on SwiftShader the grass at High and Ultra spends about 10 s on each
- * change of its pipelines, once for HDR color and once for the 8-bit path, and the 4 cores of a CI
- * runner took over 120 s.
+ * longer has its own time.
  */
 const PAGE_MS = 120_000;
-const pageMs = (run: (typeof runs)[number]) => Math.max(PAGE_MS, run.timeoutSeconds * 1000);
+/**
+ * The grass's time in this check. On a CI runner's software GPU, with 4 cores, its pages at High
+ * and Ultra draw the 8-bit path's MSAA frames that only this check's switch asks for, and one MSAA
+ * pipeline build there took about 120 s while the frames waited for it: frames went on after it,
+ * so the page was slow, not stuck, and 3 of 11 runs went past the manifest's 300 s. A Mac's real
+ * GPU draws both grass pages of the check in 4.2 s.
+ */
+const GRASS_MS = 600_000;
+const pageMs = (run: (typeof runs)[number]) =>
+	run.test === 'vegetation-grass-shadow' ? GRASS_MS : Math.max(PAGE_MS, run.timeoutSeconds * 1000);
 
 /** The page of a run at a preset, with the switch that counts both measures. */
 function countedPath(path: string, preset: string): string {
