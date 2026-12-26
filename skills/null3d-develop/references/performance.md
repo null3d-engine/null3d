@@ -231,7 +231,7 @@ The presets do not apply the light caps `maxLights` and `maxLightsPerCluster`. A
 
 - The sketch reads the preset in `quality.preset`, the heaviest that the GPU path allows in `quality.highest`, and the page in `engine.mode.preset`. Only `quality.setPreset` changes it during play, and it waits for the new preset's pipelines. Call it from a menu or a loading screen. A menu shows the presets above `quality.highest` as unavailable, with the reason.
 - `quality.set({ ... })` changes any setting that changes during play, for example from a settings menu, such as `quality.set({ maxPixelRatio: 1.5, fogSlices: 32, depthPrepass: false })`. A setting that changes only with the preset or is fixed at the start, or a value out of range, throws E1213. `createEngine` options replace the presets' values of those, such as `antialias`, `shadowCascades` and `gpuOcclusion`.
-- Do not raise the preset of a phone in code. Every device finds its preset at a game's first run by default; give the game a fixed `storageKey`. Once the scene has loaded, the calibration tries other presets for 6 seconds at most and keeps the last one that held, until the player picks another with `quality.setPreset` (`concepts/quality-presets`). Give the game's quality menu "Automatic" (`quality.setPreset('auto')`, with `quality.choice` as the mark). Build the game's busiest view in the setup, since the calibration measures only that view. A game that opens with a menu passes `calibrateOnCall: true` to `defineSketch` and calls `await quality.calibrate()` with that view on screen. Check each preset that your users can get with `?preset=low` to `?preset=ultra`.
+- Do not raise the preset of a phone in code. Every device finds its preset at a game's first run by default; give the game a fixed `storageKey`. Once the scene has loaded, the calibration tries other presets for up to 8 seconds. It keeps the last one that held, until the player picks another with `quality.setPreset` (`concepts/quality-presets`). Give the game's quality menu "Automatic" (`quality.setPreset('auto')`, with `quality.choice` as the mark). Build the game's busiest view in the setup, since the calibration measures only that view. A game that opens with a menu passes `calibrateOnCall: true` to `defineSketch` and calls `await quality.calibrate()` with that view on screen. Check each preset that your users can get with `?preset=low` to `?preset=ultra`.
 
 ### The governor
 
@@ -346,7 +346,7 @@ Performance advice written for other engines assumes things that do not hold in 
 
 ## 11. Start-up and staged loading
 
-The visitor waits for the setup. `createEngine` resolves after it, and the first frame waits for its pipelines (`guides/loading-screens`). On a first run, the calibration adds up to 6 seconds to the wait, once the scene has settled. So what the setup builds decides when anything shows.
+The visitor waits for the setup. `createEngine` resolves after it, and the first frame waits for its pipelines (`guides/loading-screens`). On a first run, the calibration adds up to 8 seconds to the wait, once the scene has settled. So what the setup builds decides when anything shows.
 
 A test page on a software renderer, such as CI's SwiftShader, needs a smaller start. Pass `preset: 'low'`, give the canvas a small CSS size, and set `maxPixelRatio: 1`.
 
