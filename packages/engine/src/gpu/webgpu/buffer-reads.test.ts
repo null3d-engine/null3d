@@ -9,8 +9,8 @@ import {
 	jest,
 	spyOn,
 } from 'bun:test';
+import { READ_FAILED } from '../../shared/control';
 import { MemoryViews } from '../../shared/memory-views';
-import { READ_FAILED } from '../../shared/slot';
 import { ReadSink } from '../readback';
 import { BufferReads, LONG_CALL_MS, READ_TRIES, RETRY_MS } from './buffer-reads';
 
