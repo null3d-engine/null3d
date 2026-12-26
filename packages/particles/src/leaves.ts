@@ -428,6 +428,17 @@ interface LaidPlace {
 }
 
 /**
+ * A number of 32 bits that looks random, for a whole number. No two numbers share one. A regular step
+ * would follow the pattern of a page that scatters its leaves by such a step itself.
+ */
+function mixed(k: number): number {
+	let h = k + 0x9e3779b9;
+	h = Math.imul(h ^ (h >>> 16), 0x7feb352d);
+	h = Math.imul(h ^ (h >>> 15), 0x846ca68b);
+	return (h ^ (h >>> 16)) >>> 0;
+}
+
+/**
  * Sorts laid leaves into places. Each place takes the leaves near its first one. Its own are in an
  * order of chance, so that the first ones of any number are spread over all of it.
  */
@@ -477,9 +488,7 @@ export function laidPlaces(laid: readonly LaidLeaf[]): LaidPlace[] {
 			return [Math.min(...along), Math.max(...along)] as const;
 		});
 		const middle = ends.map(([low, high]) => (low + high) / 2) as [number, number, number];
-		// The steps of a golden cut fill any span evenly.
-		const rank = (k: number) => (k * 0.618034) % 1;
-		const order = leaves.map((_, k) => k).sort((a, b) => rank(a) - rank(b));
+		const order = leaves.map((_, k) => k).sort((a, b) => mixed(a) - mixed(b));
 		return {
 			leaves: order.map((k) => leaves[k] as LaidLeaf),
 			middle,

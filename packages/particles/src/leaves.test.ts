@@ -197,6 +197,29 @@ describe('the places of laid leaves', () => {
 		// The first fifth of the leaves reaches over both halves of the wall, in each quarter of it.
 		for (let k = 0; k < 4; k++) expect(first.some((x) => x >= k && x < k + 1)).toBe(true);
 	});
+
+	it.each([
+		['a disc by the golden angle', (k: number) => [3 * Math.sqrt(k / 2_000), k * 2.399963]],
+		['a ring by the golden angle', (k: number) => [2 + ((k * 0.7548777) % 1), k * 2.399963]],
+		[
+			'a disc by the golden cut',
+			(k: number) => [3 * Math.sqrt(k / 2_000), k * 0.618034 * 6.283185],
+		],
+	] as const)('spread the first leaves of %s over all of it', (_, polar) => {
+		const laid = Array.from({ length: 2_000 }, (_, k): LaidLeaf => {
+			const [r, turn] = polar(k) as [number, number];
+			return { at: [r * Math.cos(turn), 0, r * Math.sin(turn)] };
+		});
+		const [place] = laidPlaces(laid);
+		// Of 150 leaves, each of 12 wedges gets about a dozen.
+		const wedges = new Array<number>(12).fill(0);
+		for (const { at } of place?.leaves.slice(0, 150) ?? []) {
+			const wedge = Math.floor((Math.atan2(at[2], at[0]) / Math.PI + 1) * 6) % 12;
+			wedges[wedge] = (wedges[wedge] as number) + 1;
+		}
+		expect(Math.min(...wedges)).toBeGreaterThanOrEqual(4);
+		expect(Math.max(...wedges)).toBeLessThanOrEqual(26);
+	});
 });
 
 describe('the options of createLeaves', () => {
