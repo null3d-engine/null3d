@@ -109,6 +109,7 @@ import {
 	SHADING_CUSTOM_BASE_COLOR,
 	SHADING_CUSTOM_FIRST,
 	SHADING_CUSTOM_OBJECT_IDS,
+	SHADING_CUSTOM_SHAPES_DEPTH,
 	SHADING_CUSTOM_TEXTURE_SHIFT,
 	SHADING_LIT,
 	SHADING_UNLIT,
@@ -2334,6 +2335,22 @@ describe('materials.shader', () => {
 		materials.shader({ wgsl: compiledMaterial() });
 		expect(shadings.map((shading) => shading >>> 0)).toEqual([
 			(standardCustom(SHADING_CUSTOM_FIRST) | SHADING_CUSTOM_OBJECT_IDS) >>> 0,
+			standardCustom(SHADING_CUSTOM_FIRST + 1),
+		]);
+	});
+
+	test('marks the shading of WGSL that shapes its depth, unless the material reaches no discard', () => {
+		const { shadings, materials } = fakeCore();
+		const wgsl = { ...compiledMaterial(), shapesDepth: true, key: 'holes' };
+		materials.shader({ wgsl });
+		materials.shader({ wgsl, discards: true });
+		materials.shader({ wgsl, discards: false });
+		materials.shader({ wgsl: compiledMaterial(), discards: true });
+		const plain = standardCustom(SHADING_CUSTOM_FIRST);
+		expect(shadings).toEqual([
+			plain | SHADING_CUSTOM_SHAPES_DEPTH,
+			plain | SHADING_CUSTOM_SHAPES_DEPTH,
+			plain,
 			standardCustom(SHADING_CUSTOM_FIRST + 1),
 		]);
 	});

@@ -119,6 +119,23 @@ fn both_paths_hold(variants: &BTreeMap<String, VariantOutput>, text: &str) {
     );
 }
 
+/// A discard in a function that the material imports shapes the material's depth as its own does, and
+/// a module that the material does not import changes nothing.
+#[test]
+fn a_material_that_imports_a_discard_shapes_its_depth() {
+    let cut = "#define_import_path site::cut\nfn cut(x: f32) {\n    if x < 0.5 {\n        discard;\n    }\n}\n";
+    let shapes = |import: &str, call: &str| {
+        let source = format!(
+            "{import}\nfn surface(input: SurfaceInput) -> Surface {{\n    {call}\n    return defaultSurface(input);\n}}\n"
+        );
+        let modules = vec![module("shaders/cut.wgsl", cut)];
+        let built = material(&mut compiler(), &source, modules).expect("the material builds");
+        built.shapes_depth
+    };
+    assert!(shapes("#import site::cut::{cut}", "cut(input.uv.x);"));
+    assert!(!shapes("", ""));
+}
+
 #[test]
 fn a_check_gives_each_import_path_in_the_order_of_the_files() {
     let names = compiler().check_modules(&bump_and_noise());

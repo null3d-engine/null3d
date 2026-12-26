@@ -115,6 +115,8 @@ export function contractOf(shader: CompiledWgsl): string | null {
 		// A surface that sets or reads the alpha gives the material the cut-out builds, and the
 		// engine fixes those and the draw list's mask when it creates it.
 		alpha,
+		// A shader that drops samples or writes its own depth stays out of the depth prepass.
+		shapesDepth: shader.shapesDepth === true,
 		// A draw shader's pipelines declare no vertex buffer, so a change to or from one reloads.
 		meshless: shader.meshless === true,
 	});
