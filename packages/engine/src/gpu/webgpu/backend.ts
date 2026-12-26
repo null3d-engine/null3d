@@ -550,7 +550,7 @@ export class WebGPUBackend {
 		this.pipelines.prebuildMipmaps(this.queue, (error) =>
 			this.failedAhead("the textures' smaller copies", error),
 		);
-		this.staging = new StagingRing(device, this.gpuMemory);
+		this.staging = new StagingRing(device, this.gpuMemory, () => this.queue.runs.size > 0);
 		this.indirect = new IndirectArguments(device, this.gpuMemory);
 		this.ownsImages = !images;
 		this.joins = new JoinedBuilds(this.images.shaders);

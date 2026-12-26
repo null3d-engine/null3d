@@ -65,10 +65,14 @@ export class StagingRing {
 	/** True after the ring made a staging buffer, until `takeMadeBuffer` reads it. */
 	private madeBuffer = false;
 
-	/** `memory` counts the staging buffers' bytes with the rest of the backend's GPU memory. */
+	/**
+	 * `memory` counts the staging buffers' bytes with the rest of the backend's GPU memory. `building`
+	 * says whether the browser builds pipelines now, during which the ring makes no buffer.
+	 */
 	constructor(
 		private readonly device: GPUDevice,
 		private readonly memory = new GpuMemory(),
+		private readonly building = () => false,
 	) {}
 
 	/** True while copies wait for `flush`. */
@@ -189,18 +193,24 @@ export class StagingRing {
 	 * Takes a free slot for this frame. A free slot too small for recent frames is replaced by a
 	 * bigger one, a free slot far larger than they need by a smaller one, and a new slot is made
 	 * while the ring has room. No slot grows past the largest capacity.
+	 *
+	 * While pipelines build, the ring keeps the slots that it has and makes none. Safari asks its GPU
+	 * process for the memory of a buffer that is mapped as it is made, and the call waits until that
+	 * process has answered the builds before it. A buffer that was mapped again has its memory in the
+	 * page already.
 	 */
 	private take(size: number): boolean {
 		if (size > MAX_CAPACITY) return false;
 		const recent = Math.max(this.windowPeak, this.lastWindowPeak);
 		const needed = Math.min(MAX_CAPACITY, Math.max(MIN_CAPACITY, recent, size));
 		const fitting = 2 ** Math.ceil(Math.log2(needed));
+		const building = this.building();
 		let slot: Slot | undefined;
 		let small = -1;
 		for (let i = this.slots.length - 1; i >= 0; i--) {
 			const candidate = this.slots[i] as Slot;
 			if (!candidate.free) continue;
-			if (candidate.capacity > fitting * SHRINK_RATIO) {
+			if (!building && candidate.capacity > fitting * SHRINK_RATIO) {
 				this.drop(candidate);
 				this.slots.splice(i, 1);
 				if (small > i) small--;
@@ -208,6 +218,7 @@ export class StagingRing {
 			else small = i;
 		}
 		if (!slot) {
+			if (building) return false;
 			if (small >= 0) {
 				this.drop(this.slots[small] as Slot);
 				this.slots.splice(small, 1);

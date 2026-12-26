@@ -23,6 +23,8 @@ interface Waiting {
 	readonly done: Promise<unknown>;
 }
 
+const stoppedError = () => new Error('the device went before the build started');
+
 /** Runs builds, at most `limit` at once, each in the order it came among those of its turn. */
 export class BuildQueue {
 	/** The builds that the browser runs now. One that waits here is none of them. */
@@ -31,6 +33,7 @@ export class BuildQueue {
 	private readonly placed = new Set<number>();
 	private waiting: Waiting[] = [];
 	private timer: ReturnType<typeof setTimeout> | undefined;
+	private stopped = false;
 
 	constructor(private readonly limit: number) {}
 
@@ -44,9 +47,18 @@ export class BuildQueue {
 		return this.waiting.length > 0;
 	}
 
-	/** Starts `build` at once while there is room, else at its turn, and answers with its result. */
+	/**
+	 * Starts `build` at once while there is room, else at its turn, and answers with its result. A
+	 * queue that has stopped refuses it.
+	 */
 	run<T>(build: () => Promise<T>, turn: Turn = 'frame'): Promise<T> {
-		const { promise, resolve, reject } = Promise.withResolvers<T>();
+		if (this.stopped) return Promise.reject(stoppedError());
+		let resolve!: (built: T) => void;
+		let reject!: (error: unknown) => void;
+		const promise = new Promise<T>((resolved, rejected) => {
+			resolve = resolved;
+			reject = rejected;
+		});
 		const start = () => {
 			const token = this.runs.start();
 			this.placed.add(token);
@@ -85,11 +97,15 @@ export class BuildQueue {
 		for (const { reject } of dropped) reject(new Error('no frame took the build'));
 	}
 
-	/** Forgets every build that has not started, as its device goes. */
+	/**
+	 * Refuses every build that has not started, and each that comes later, as the device goes. So
+	 * nothing waits for a build that never starts.
+	 */
 	stop(): void {
+		this.stopped = true;
 		clearTimeout(this.timer);
 		this.timer = undefined;
-		this.waiting.length = 0;
+		for (const { reject } of this.waiting.splice(0)) reject(stoppedError());
 	}
 
 	private next(): void {

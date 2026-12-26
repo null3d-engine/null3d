@@ -43,3 +43,16 @@ it('builds the pipelines of the sky’s light and of the probes at their turns i
 	expect(built).toBeGreaterThan(2);
 	expect(most).toBe(2);
 });
+
+it('waits for no pipeline that a lost device never starts', async () => {
+	const never = () => new Promise(() => {});
+	const device = new Proxy(
+		{},
+		{ get: (_, name) => (name === 'createRenderPipelineAsync' ? never : () => ({})) },
+	) as GPUDevice;
+	const queue = new BuildQueue(1);
+	void queue.run(never);
+	const ready = environmentGenerator(SHADER).prepare(device, queue);
+	queue.stop();
+	await expect(ready).rejects.toThrow('the device went');
+});
