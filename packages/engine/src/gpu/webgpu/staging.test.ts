@@ -42,7 +42,7 @@ function fakeDevice() {
 
 const encoder = { copyBufferToBuffer() {} } as unknown as GPUCommandEncoder;
 const target = {} as GPUBuffer;
-const source = new ArrayBuffer(8 * MIB);
+const source = new ArrayBuffer(9 * MIB);
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 /** Stages writes of `sizes` in one frame, submits it, and waits until its buffer is mapped again. */
@@ -107,6 +107,25 @@ describe('StagingRing', () => {
 		state.fails = false;
 		expect(await frame(ring, [4096])).toEqual([true]);
 		expect(buffers.map((buffer) => buffer.destroyed)).toEqual([true, false]);
+	});
+
+	it('makes no buffer while pipelines build, and goes on with those that it has', async () => {
+		const { device, buffers } = fakeDevice();
+		let building = true;
+		const ring = new StagingRing(device, new GpuMemory(), () => building);
+		// The memory of a new buffer comes from the GPU process, which the builds keep busy.
+		expect(await frame(ring, [4096])).toEqual([false]);
+		expect(buffers).toHaveLength(0);
+		building = false;
+		expect(await frame(ring, [6 * MIB])).toEqual([true]);
+		expect(ring.capacities()).toEqual([8 * MIB]);
+		// The buffer is mapped again, so later builds do not keep the ring from it. It stays, however
+		// little the frames need, and a write that needs a bigger one goes through the queue.
+		building = true;
+		for (let f = 0; f < 2 * WINDOW_FRAMES; f++) expect(await frame(ring, [4096])).toEqual([true]);
+		expect(ring.capacities()).toEqual([8 * MIB]);
+		expect(await frame(ring, [9 * MIB])).toEqual([false]);
+		expect(buffers).toHaveLength(1);
 	});
 
 	it('leaves the uploads to the queue when a lost device took the mapped memory', async () => {

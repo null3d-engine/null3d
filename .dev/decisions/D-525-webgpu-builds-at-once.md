@@ -66,4 +66,6 @@ The queue (`gpu/build-queue.ts`) takes every background build of the backend, th
 - `PipelinesCompiling` counts the builds that the browser runs. A build that waits for its turn stays in `PipelinesPending`, so a loading bar moves as each build ends.
 - The builds of the last start's list that have not started are dropped once the first frame has drawn.
 - A read of a GPU buffer that fails no longer ends the thread that draws. It asks again with the next frame, and gives up after a few tries.
+- The upload ring makes no buffer while pipelines build (`StagingRing.take`). Safari fetches the memory of a buffer that is mapped as it is made from its GPU process, and waits for the builds before it. On Creek that one call took 4.6 s with 4 builds at once, and 13.7 s with no limit. Those uploads take `queue.writeBuffer`, whose data Safari sends without a wait. Two limits bound the bytes that Safari then holds in place of the ring. The ring takes only buffer writes from 64 KiB to 4 MiB, up to 16 MiB a frame (`MAX_CAPACITY`), so no texture and no larger write changes its route. And at most two frames may wait unfinished on the GPU (`MAX_FRAMES_IN_FLIGHT`). No phone has run this part yet.
+- A lost device refuses the builds that have not started, so nothing waits for them.
 - WebGL2 has a queue of its own ([D-500](D-500-first-visit-on-a-phone.md)).

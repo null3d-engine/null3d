@@ -121,8 +121,11 @@ describe('BuildQueue', () => {
 	it('starts nothing more once it stops', async () => {
 		const { queue, started, run, end } = named(1);
 		void run('first');
-		void run('second');
+		const second = run('second');
 		queue.stop();
+		// Nothing waits for a build that never starts.
+		await expect(second).rejects.toThrow('the device went');
+		await expect(run('third')).rejects.toThrow('the device went');
 		await end('first');
 		expect(started).toEqual(['first']);
 	});

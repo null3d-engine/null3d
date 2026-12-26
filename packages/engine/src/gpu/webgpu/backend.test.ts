@@ -18,7 +18,7 @@ import {
 } from '../variants';
 import { pipelineFailure, WebGPUBackend } from './backend';
 import { needsOwnArguments } from './indirect-arguments';
-import { STAGING_MAX_BYTES, UploadRoutes } from './upload-routes';
+import { STAGING_MAX_BYTES, STAGING_MIN_BYTES, UploadRoutes } from './upload-routes';
 
 const scope = globalThis as Record<string, unknown>;
 const GLOBALS = {
@@ -1792,7 +1792,79 @@ describe('WebGPUBackend', () => {
 		expect(slots[5]).toBe(1);
 	});
 
-	it('joins the pieces of a write too long for the staging ring into one writeBuffer of that length', () => {
+	it('leaves the right bytes in a buffer whose writes of one frame take both routes', async () => {
+		const { device } = fakeDevice();
+		const piece = STAGING_MIN_BYTES;
+		// Buffers that hold their bytes. A copy reads its source when the submit runs it.
+		const held = new Map<unknown, Uint8Array>();
+		const create = device.createBuffer.bind(device);
+		device.createBuffer = (descriptor: GPUBufferDescriptor) => {
+			const bytes = new Uint8Array(descriptor.size);
+			const buffer = Object.assign(create(descriptor), { getMappedRange: () => bytes.buffer });
+			held.set(buffer, bytes);
+			return buffer;
+		};
+		const copies: (() => void)[] = [];
+		const encode = device.createCommandEncoder.bind(device);
+		device.createCommandEncoder = () =>
+			Object.assign(encode(), {
+				copyBufferToBuffer: (
+					...[from, at, to, offset, size]: [object, number, object, number, number]
+				) =>
+					copies.push(() =>
+						held.get(to)?.set(held.get(from)?.subarray(at, at + size) ?? [], offset),
+					),
+			});
+		device.queue.writeBuffer = ((
+			to: GPUBuffer,
+			offset: number,
+			from: ArrayBuffer,
+			at: number,
+			size: number,
+		) => held.get(to)?.set(new Uint8Array(from, at, size), offset)) as GPUQueue['writeBuffer'];
+		const submit = device.queue.submit.bind(device.queue);
+		device.queue.submit = (commands) => {
+			for (const copy of copies.splice(0)) copy();
+			submit(commands);
+		};
+		const routes = new UploadRoutes(true);
+		const backend = new WebGPUBackend(device, undefined, 'rgba8unorm', SHADERS, routes);
+		await settle();
+		const memory = Uint8Array.from({ length: 4 * piece }, (_, k) => 1 + Math.floor(k / piece));
+		const run = (...commands: [number, ...number[]][]) => {
+			const words = drawList(...commands);
+			backend.resetCounts();
+			backend.replay(words, new Float32Array(words.buffer), 0, words.length, memory.buffer);
+			return backend.counts.stagedBytes;
+		};
+		const write = (part: number, value: number): [number, ...number[]] => [
+			G.OP_WRITE_BUFFER,
+			...[1, part * piece, (value - 1) * piece, piece],
+		];
+		const pass: [number, ...number[]][] = [[G.OP_BEGIN_COMPUTE_PASS], [G.OP_END_COMPUTE_PASS]];
+		expect(run([G.OP_CREATE_BUFFER, 1, 2 * piece, G.BUFFER_USAGE_COPY_DST], write(0, 1))).toBe(
+			piece,
+		);
+		await settle();
+		// A build starts. The ring has one mapped buffer, which takes the frame's first write, and
+		// makes no second one, so the write after a pass goes through the queue.
+		device.createComputePipelineAsync = () => new Promise(() => {});
+		const list = drawList([G.OP_CREATE_COMPUTE_PIPELINE, 1, G.TEMPLATE_CULL, 0]);
+		backend.prepare(list, 0, list.length);
+		expect(run(write(0, 2), ...pass, write(1, 3))).toBe(piece);
+		const target = [...held.values()].find((bytes) => bytes.length === 2 * piece);
+		expect([target?.[0], target?.[piece - 1], target?.[piece], target?.at(-1)]).toEqual([
+			2, 2, 3, 3,
+		]);
+		await settle();
+		// The next frame writes over both parts, each by the other route.
+		expect(run(write(1, 4), ...pass, write(0, 1))).toBe(piece);
+		expect([target?.[0], target?.[piece - 1], target?.[piece], target?.at(-1)]).toEqual([
+			1, 1, 4, 4,
+		]);
+	});
+
+	it('joins the pieces of a write too long for the staging ring into one writeBuffer of that length', async () => {
 		const { device, log } = fakeDevice();
 		// The staging ring copies into the whole of each buffer's mapped range.
 		const create = device.createBuffer.bind(device);
@@ -1806,6 +1878,8 @@ describe('WebGPUBackend', () => {
 			SHADERS,
 			new UploadRoutes(true),
 		);
+		// The ring makes no buffer while the backend's own first pipelines build.
+		await settle();
 		const piece = 256 * 1024;
 		const writes = (count: number, first: number) =>
 			Array.from(
