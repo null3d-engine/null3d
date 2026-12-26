@@ -656,6 +656,11 @@ The bubbles are about 18, 60 and 130 to the meter. A cell pattern gives each bub
 walls' width follows how thick the foam lies. In thick foam they close up. In thin foam they draw out
 to a lace of threads, and at the edge the threads part into short pieces. The holes show clear water.
 
+The walls first stopped short of the middle of the largest bubbles, even where the foam lay thickest. From
+two meters above, thick foam then showed a net of dark holes. The walls now reach past the middle, and lumps
+and noise shift where they close, so the rim of a patch opens unevenly. Closing sooner than that turned the
+patches into smooth white sheets. `tests/image/water-foam-holes.spec.ts` counts the small holes.
+
 An older layer cut round holes in a white sheet and filled them with a milky tint. It read as paint,
 and its relief ran on under the clear water, which drew cracks between the clumps. The relief now
 ends with the foam, and the milky tint is a fifth as strong. The new layer reads the foam map no

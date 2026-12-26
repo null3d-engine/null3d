@@ -1630,12 +1630,13 @@ fn surface(input: SurfaceInput) -> Surface {
             let heap = (laying + 0.45 * near.lump + 0.35 * near.streak + 0.5) / 1.25;
             let dense = saturate(heap) * contact;
             // The walls between the bubbles close up in thick foam and draw out to threads in thin
-            // foam, the wide ones last. A thread is thick here and thin there, and at the foam's edge it
-            // parts where it is thin, into short pieces.
+            // foam, the wide ones last. Lumps and fine noise shift where they close, so the holes
+            // beside a closed patch differ in size. A thread is thick here and thin there, and at the
+            // foam's edge it parts where it is thin, into short pieces.
             let half = mix(
                 vec3f(0.07, 0.1, 0.12) * (1.0 + 1.2 * near.uneven),
-                vec3f(1.1, 0.8, 0.5),
-                smoothstep(vec3f(0.15, 0.25, 0.3), vec3f(0.85, 1.1, 1.2), vec3f(dense)),
+                vec3f(1.7, 1.3, 0.8),
+                smoothstep(vec3f(0.15, 0.2, 0.25), vec3f(0.75, 0.9, 1.0), vec3f(dense + 0.25 * near.lump + 0.2 * near.uneven)),
             );
             let blur = 3.0 * footprint * BUBBLES;
             let wide = wall_cover(near.walls.x, half.x, blur.x, resolved.x);
