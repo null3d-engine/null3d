@@ -76,9 +76,10 @@ export interface EffectOptions<Wgsl extends string | CompiledWgsl = string | Com
 	order?: number;
 	/**
 	 * The level of bloom's chain that the effect reads, from 0 for the narrowest glow to 9 for the
-	 * widest, for WGSL that calls `effectBloom`. A level keeps its width on the screen at any render
-	 * scale and `bloomSize`, as a mix of the two drawn levels around it. The effect reads the level at any pixel of the
-	 * image, so it draws in a pass of its own. Turn bloom on, with `post.set({ bloom })`, to give the
+	 * widest, for WGSL that calls `effectBloom`. A level's width is a share of the
+	 * picture's shorter side, at any render scale and `bloomSize`, so an effect spaces several reads
+	 * of it by such a share. The effect reads the level at any pixel of the image, so it draws in a
+	 * pass of its own. Turn bloom on, with `post.set({ bloom })`, to give the
 	 * chain to the effect. A level that the chain does not draw reads black.
 	 */
 	bloomLevel?: number;

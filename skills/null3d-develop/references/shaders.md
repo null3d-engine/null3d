@@ -377,7 +377,10 @@ from one look and draws the marks in a single effect. Engine docs: `guides/lens-
   last in the chain, where its neighbor reads land on the frame's finished color.
 - A streak must not blur the picture again. Bloom already thresholded and blurred the bright parts,
   so read a level of its chain with `effectBloom` and spread that sideways: `post.addEffect({ wgsl,
-  bloomLevel: 2 })`. Without bloom the streak reads black.
+  bloomLevel: 2 })`. Without bloom the streak reads black. A level's width is a share of the
+  picture's shorter side, so space the reads by such a share, for example
+  `min(input.size.x, input.size.y) / 360.0` pixels. Reads a fixed number of pixels apart show
+  stripes and a hard edge on a small picture.
 - Grain on linear HDR color reads weaker than the same value on display color, because the tone
   curve lifts the shadows. Tune it against the final picture, not against a display-color reference.
 - Seed grain from an integer hash of `input.pixel` and the time, never from a sine, and step the
