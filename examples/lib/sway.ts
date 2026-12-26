@@ -513,9 +513,13 @@ fn surface(input: SurfaceInput) -> Surface {
         // The alpha grows with the map's level instead, so far off they close into ragged tufts.
         let grown = 1.0 + material.thicken * clamp(level - SHARP_LEVEL, 0.0, GROWING_LEVELS);
         s.alpha = min(texel.a * grown, 1.0);
+#ifndef ALPHA_MASK
+        // A build that cuts by the alpha drops the pixel itself. Some phones refuse a shader of
+        // fading leaves with a second drop.
         if (material.cutout > 1.5 && s.alpha < SOLID_ALPHA) {
             discard;
         }
+#endif
 #ifdef CASTER
         // A shadow map keeps or drops each texel whole. The map's smallest levels average the
         // leaves with the gaps around them, to an alpha under the cutoff everywhere, so a coarse
