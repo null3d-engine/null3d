@@ -610,7 +610,7 @@ flowchart LR
 
 Dynamic resolution is the first part of the frame-budget governor ([governor.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/quality/governor.ts)). A sketch can register budgets for its own systems with `quality.setBudget`. Then a step of their scale comes before each step of the render scale, and their remaining steps come once the render scale is at `minRenderScale`. [Quality API](../api/quality.md#budgets-for-the-sketchs-own-systems) gives the rule.
 
-Where the [calibration](#the-calibration) timed the GPU over the target's frame, play starts at the lower render scale that its time asks for. A later visit starts there too.
+Where the [calibration](#the-calibration) missed the target and timed the GPU over its frame, play starts at the lower render scale that its time asks for. Once the render scale has held for 10 seconds of play, the engine stores it with the calibration's result, and the next visit starts there.
 
 The scale can stop at `minRenderScale` while frames still take too long. The governor then lowers the detail, the live shadow settings and the effects' settings, one step at a time:
 

@@ -396,7 +396,8 @@ test.describe('on a phone', () => {
 			const key = 'null3d.calibration:phone-scale';
 			const stored = JSON.parse(localStorage.getItem(key) ?? '{}');
 			stored.check.endedAt = 'low';
-			Object.assign(stored.check.rounds[0], { gpuMs: 900, cpuMs: 1 });
+			const slow = { presentedFps: 1, completedFps: 1, gpuMs: 900, cpuMs: 1 };
+			Object.assign(stored.check.rounds[0], slow);
 			localStorage.setItem(key, JSON.stringify(stored));
 		});
 		const later = await openQuality(page, query);
@@ -404,6 +405,28 @@ test.describe('on a phone', () => {
 		// The light scene leaves room, so the governor can have raised the scale by a few steps.
 		expect(later.quality.renderScale).toBeGreaterThanOrEqual(0.5);
 		expect(later.quality.renderScale).toBeLessThan(0.8);
+	});
+
+	test('a later visit starts play at the render scale that the last visit settled at', async ({
+		page,
+	}) => {
+		const query = 'gpu=webgpu&target-fps=2&key=phone-settled';
+		await openQuality(page, query);
+		const kept = () =>
+			page.evaluate(
+				() => JSON.parse(localStorage.getItem('null3d.calibration:phone-settled') ?? '{}').scale,
+			);
+		// The light scene holds the whole scale, which play stores once no step came for a while.
+		await expect.poll(kept, { timeout: 60_000 }).toBe(1000);
+		await page.evaluate(() => {
+			const key = 'null3d.calibration:phone-settled';
+			const stored = JSON.parse(localStorage.getItem(key) ?? '{}');
+			localStorage.setItem(key, JSON.stringify({ ...stored, scale: 600 }));
+		});
+		const later = await openQuality(page, query);
+		expect(later.mode.calibrates).toBe(false);
+		expect(later.quality.renderScale).toBeGreaterThanOrEqual(0.6);
+		expect(later.quality.renderScale).toBeLessThan(0.9);
 	});
 
 	for (const [gpu, climb] of [
