@@ -675,6 +675,8 @@ pub(super) struct Layout {
     object_ranges: ObjectRanges,
     ranges_pending: bool,
     pub(super) buckets: Vec<Bucket>,
+    /// How many of the buckets hold a feature-instance draw.
+    feature_draws: usize,
     /// The level of each bucket, by bucket, for the CPU culling of the direct path.
     pub(super) bucket_levels: Vec<u32>,
     /// The views whose pass targets the buckets' materials sample, as a mask of view places.
@@ -1121,6 +1123,7 @@ impl Layout {
         self.depthless = false;
         self.occluders = 0;
         self.buckets.clear();
+        self.feature_draws = 0;
         self.marks.clear();
         self.level_buckets.clear();
         self.level_sources.clear();
@@ -1883,6 +1886,7 @@ impl Layout {
         }
 
         self.buckets.clear();
+        self.feature_draws = 0;
         self.bucket_levels.clear();
         self.draws.clear();
         self.skinned.clear();
@@ -2132,6 +2136,7 @@ impl Layout {
             // word comes from the page or the add-on's compute rather than from culling.
             let feature = object.and_then(|slot| settings.feature_instances().id_of(slot));
             let record = feature.and_then(|id| settings.feature_instances().record(id));
+            self.feature_draws += usize::from(feature.is_some());
             self.buckets.push(Bucket {
                 pipeline,
                 alone,
@@ -2539,9 +2544,11 @@ impl Layout {
         }
     }
 
-    /// The buckets of the feature-instance draws, whose counts the GPU writes.
+    /// The buckets of the feature-instance draws, whose counts the GPU writes. A layout without
+    /// such a draw walks no bucket.
     pub(super) fn feature_buckets(&self) -> impl Iterator<Item = &Bucket> {
-        self.buckets.iter().filter(|bucket| bucket.feature != 0)
+        let feature = |bucket: &&Bucket| bucket.feature != 0;
+        self.buckets.iter().filter(feature).take(self.feature_draws)
     }
 
     /// Sets each feature-instance draw's count in the template that a frame's reset uploads, for

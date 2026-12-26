@@ -1213,6 +1213,8 @@ pub struct GpuDrivenRenderer {
     /// True when the cascades' uniform block holds cascades, which receivers then read.
     cascades_held: bool,
     created: bool,
+    /// True once a first frame has picked the draw path, which a lost GPU leaves as it is.
+    path_picked: bool,
     /// The cluster pass's pipeline, which waits for a tree of cluster patches to draw.
     cluster_pipeline: Created,
     /// True from the creation of three.js's table of specular terms until a frame uploads it.
@@ -1553,6 +1555,7 @@ impl GpuDrivenRenderer {
             tiles_made: 0,
             cascades_held: false,
             created: false,
+            path_picked: false,
             cluster_pipeline: Created::default(),
             pick: crate::pick::PickState::default(),
             copy_views: Vec::new(),
@@ -2176,8 +2179,9 @@ impl GpuDrivenRenderer {
         // The first frame picks the builder's path. A scene that holds a draw whose count the GPU
         // writes by then takes the indirect path. One that comes later draws on the path that the
         // builder has: the direct path makes the indirect draws of such a draw alone.
-        if !self.created && !self.settings.feature_instances().is_empty() {
-            self.config.direct_draws = false;
+        if !self.path_picked {
+            self.path_picked = true;
+            self.config.direct_draws &= self.settings.feature_instances().is_empty();
         }
         let parity = input.parity();
         let shadow = self.settings.shadow_frame(input);
