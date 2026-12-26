@@ -3152,6 +3152,8 @@ describe('SketchRunner', () => {
 		let frame = runner.step(1000 / 60);
 		while (heard.length === 0) frame = runner.step(2000 / 60);
 		expect([heard, hold()]).toEqual([[true], frame]);
+		// The hold ends once the thread that draws reports the frame's pipelines built.
+		Atomics.store(control.slots, Slot.PipelinesBuilt, frame);
 		runner.step(3000 / 60);
 		expect(hold()).toBe(frame);
 		governor.exitLowest(0);

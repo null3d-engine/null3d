@@ -7,7 +7,7 @@ import { defineSketch } from '@null3d/engine';
 import { TRAP } from '../lib/governor-trap';
 
 /** The turns of the backdrop's loop at each pixel below the whole scale on WebGL2. */
-const SLOW_TURNS = 400;
+const SLOW_TURNS = 1500;
 
 /** A backdrop whose color takes `turns` turns of a loop. */
 const BACKDROP = /* wgsl */ `
@@ -15,11 +15,11 @@ struct Uniforms { turns: f32 }
 
 fn surface(input: SurfaceInput) -> Surface {
     var s = defaultSurface(input);
-    var value = input.uv.x;
-    for (var k = 0.0; k < material.turns; k += 1.0) {
-        value = fract(sin(value * 12.9898 + k) * 43.7585);
+    var value = u32(input.uv.x * 65536.0);
+    for (var k = 0u; k < u32(material.turns); k++) {
+        value = (value ^ (value >> 15u)) * 1664525u + k;
     }
-    s.baseColor *= 0.98 + 0.02 * value;
+    s.baseColor *= 0.98 + 0.02 * f32(value >> 16u) / 65535.0;
     return s;
 }
 `;
