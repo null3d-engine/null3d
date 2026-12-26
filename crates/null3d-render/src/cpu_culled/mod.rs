@@ -78,7 +78,7 @@
 //! With the depth prepass, each camera view first draws its opaque draws' depth, from the same
 //! index list and draw records, with each draw's own vertex shader and a fragment shader that
 //! writes nothing ([`Prepass::OwnVertexShader`], [`opaque`]). The opaque pass then shades only
-//! where its depth equals the prepass's.
+//! where its depth equals the prepass's. A mirror view draws its opaque draws once, without it.
 //!
 //! # Memory
 //!
@@ -632,6 +632,8 @@ pub struct CpuCulledConfig {
     /// True to draw each camera view's opaque objects' depth in a depth prepass, before the opaque
     /// pass shades them.
     pub depth_prepass: bool,
+    /// True to draw the depth prepass in the mirror views too, for a benchmark that measures it.
+    pub mirror_prepass: bool,
     /// How a depth prepass that a screen step splits from the opaque pass starts the stand-in
     /// color that it never draws.
     pub prepass_color: PrepassColor,
@@ -655,6 +657,7 @@ impl Default for CpuCulledConfig {
             cell_culling: true,
             light_limits: LightLimits::default(),
             depth_prepass: false,
+            mirror_prepass: false,
             prepass_color: PrepassColor::default(),
             cascade_depth: CascadeDepth::default(),
             float16_targets: true,
@@ -861,6 +864,7 @@ impl CpuCulledRenderer {
             config.cascade_depth,
         );
         settings.set_depth_prepass(config.depth_prepass);
+        settings.set_mirror_prepass(config.mirror_prepass);
         settings.share_map_units(sizes::SHARED_MAP_UNITS as usize);
         settings.place_sky_light_buffers(ids::SKY_LIGHT_BUFFERS);
         Self {
@@ -2805,7 +2809,11 @@ impl CpuCulledRenderer {
                         background.record(list, group, &[slot, slot], Place::First, camera)?;
                     }
                     let starts = culling.culled(frame, view).bucket_starts();
-                    let shading = Shading::Lit { light_slot };
+                    let shading = if settings.draws_alone(view) {
+                        Shading::Alone { light_slot }
+                    } else {
+                        Shading::Lit { light_slot }
+                    };
                     let hidden = hidden_in(view);
                     // The opaque pass runs before the copy of its depth, so a material that reads
                     // the depth binds the blank texel here and the copy in the transparent pass.
@@ -3471,6 +3479,7 @@ impl FrameBuilder for CpuCulledRenderer {
         let switches = self.settings.switches();
         self.graph
             .hold_builds(switches.next().map(|_| switches.drawn()));
+        self.graph.set_mirrors_alone(switches.drawn().alone);
         let waiting = (self.layout.waiting().iter())
             .chain(self.casters.waiting())
             .chain(self.sorted.waiting())
