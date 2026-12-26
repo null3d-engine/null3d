@@ -9,6 +9,7 @@
 
 import { DROP_COUNTED_LABEL, SAMPLED_EVERY } from '../../shared/metrics';
 import { GpuMemory } from '../memory';
+import { mappedRange } from './mapped';
 
 /** Frames whose arguments can be on their way back at once. */
 const SLOTS = 3;
@@ -222,7 +223,7 @@ export class CulledCounts {
 		if (this.destroyed || !readback) return;
 		let words: Uint32Array;
 		try {
-			words = new Uint32Array(readback.getMappedRange());
+			words = new Uint32Array(mappedRange(readback, slot.droppedEnd));
 		} catch {
 			// The browser lost the frame's counts, so a later sampled frame gives the next ones.
 			readback.unmap();

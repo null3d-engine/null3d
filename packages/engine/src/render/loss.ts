@@ -24,7 +24,8 @@ export class GpuLostError extends Error {
 /**
  * The words that WebKit throws when a device is already gone: a texture, view, buffer or shader
  * module that cannot be made, a compute pass that cannot begin, and the typed-array range error of
- * a read on an invalid buffer. A caller waits for `device.lost` before it calls a failure a loss;
+ * a read on an invalid buffer, which a buffer of a live device whose memory Safari refused also
+ * gives. A caller waits for `device.lost` before it calls a failure a loss;
  * this text only says whether waiting is worthwhile.
  */
 const LOSS_TEXT =

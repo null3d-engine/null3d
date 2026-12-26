@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
 import { captureWebGPU, readbackWebGPU, refusedCalls } from './readback';
+import { READ_TRIES } from './webgpu/mapped';
 
 const scope = globalThis as {
 	GPUBufferUsage?: unknown;
@@ -24,12 +25,13 @@ interface FakeOptions {
 	lost?: GPUDeviceLostInfo;
 	/** True when the map succeeds. */
 	maps?: boolean;
-	/** True when the mapped bytes cannot be had. */
-	unreadable?: boolean;
+	/** How often the mapped bytes cannot be had: the call throws, or it gives an empty range. */
+	unreadable?: number;
+	empty?: number;
 }
 
 /** A device whose 2 x 1 texture holds two pixels, and whose map succeeds or fails as asked. */
-function fakeDevice({ outOfMemory, lost, maps = false, unreadable }: FakeOptions) {
+function fakeDevice({ outOfMemory, lost, maps = false, unreadable = 0, empty = 0 }: FakeOptions) {
 	const scopes: string[] = [];
 	const log: string[] = [];
 	const row = new Uint8Array(256);
@@ -55,8 +57,8 @@ function fakeDevice({ outOfMemory, lost, maps = false, unreadable }: FakeOptions
 				mapAsync: () =>
 					maps ? Promise.resolve() : Promise.reject(new Error('map async was not successful')),
 				getMappedRange: () => {
-					if (unreadable) throw new Error('getMappedRange failed');
-					return row.buffer;
+					if (unreadable-- > 0) throw new Error('getMappedRange failed');
+					return empty-- > 0 ? new ArrayBuffer(0) : row.buffer;
 				},
 				unmap: () => {},
 				destroy: () => log.push('buffer destroyed'),
@@ -112,11 +114,26 @@ describe('a WebGPU readback', () => {
 	});
 
 	it('frees the buffer of a picture whose mapped bytes cannot be read, and gives the error', async () => {
-		const { device, log } = fakeDevice({ maps: true, unreadable: true });
+		const { device, log } = fakeDevice({ maps: true, unreadable: READ_TRIES });
 		await expect(captureWebGPU(device, 2, 1, 'rgba8unorm', () => {})).rejects.toThrow(
 			'the readback failed: getMappedRange failed',
 		);
 		expect(log.slice(-2)).toEqual(['buffer destroyed', 'texture destroyed']);
+	});
+
+	it('asks again for the bytes of a picture that the browser refused', async () => {
+		for (const refused of [{ unreadable: 1 }, { empty: 2 }]) {
+			const { device } = fakeDevice({ maps: true, ...refused });
+			const pixels = await captureWebGPU(device, 2, 1, 'rgba8unorm', () => {});
+			expect([...pixels]).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+		}
+	});
+
+	it('gives no blank picture where the browser never hands the bytes out', async () => {
+		const { device } = fakeDevice({ maps: true, empty: READ_TRIES });
+		await expect(captureWebGPU(device, 2, 1, 'rgba8unorm', () => {})).rejects.toThrow(
+			'the browser gave 0 of the 256 bytes of a mapped GPU buffer',
+		);
 	});
 
 	it('closes its error scope when the drawing throws', async () => {

@@ -8,6 +8,7 @@
 // one copy from a buffer that was still mapped when the copies were recorded.
 
 import { GpuMemory } from '../memory';
+import { mappedRange } from './mapped';
 
 /** Staging buffers at most. The GPU runs a frame or two behind, so a frame rarely finds none free. */
 const MAX_SLOTS = 3;
@@ -62,6 +63,8 @@ export class StagingRing {
 	/** The slots the current frame copied from, which are mapped again once the frame is submitted. */
 	private readonly flushed: (Slot | undefined)[] = new Array(MAX_SLOTS).fill(undefined);
 	private flushedCount = 0;
+	/** The frames for which the ring takes no slot, after the browser refused a slot's memory. */
+	private restFrames = 0;
 	/** True after the ring made a staging buffer, until `takeMadeBuffer` reads it. */
 	private madeBuffer = false;
 
@@ -141,6 +144,7 @@ export class StagingRing {
 
 	/** Counts a frame, so that the ring learns what recent frames needed. Call it once per frame. */
 	endFrame(): void {
+		if (this.restFrames > 0) this.restFrames--;
 		if (++this.windowFrames < WINDOW_FRAMES) return;
 		this.lastWindowPeak = this.windowPeak;
 		this.windowPeak = 0;
@@ -197,6 +201,9 @@ export class StagingRing {
 	 * While pipelines build, the ring takes no slot, and it lets its free ones go, as the uploads then
 	 * hold memory of the browser's instead. Safari asks its GPU process for the memory of a mapped
 	 * buffer, and the call waits until that process has done the builds before it.
+	 *
+	 * A slot whose memory the browser refuses is destroyed with the other free ones, and the uploads go
+	 * through the queue. The ring then rests for a while, since the refused call can have held the thread for many seconds.
 	 */
 	private take(size: number): boolean {
 		if (size > MAX_CAPACITY) return false;
@@ -204,6 +211,7 @@ export class StagingRing {
 			this.dropFree();
 			return false;
 		}
+		if (this.restFrames > 0) return false;
 		const recent = Math.max(this.windowPeak, this.lastWindowPeak);
 		const needed = Math.min(MAX_CAPACITY, Math.max(MIN_CAPACITY, recent, size));
 		const fitting = 2 ** Math.ceil(Math.log2(needed));
@@ -229,12 +237,15 @@ export class StagingRing {
 		}
 		slot.free = false;
 		try {
-			this.bytes = new Uint8Array(slot.buffer.getMappedRange());
+			this.bytes = new Uint8Array(mappedRange(slot.buffer, slot.capacity));
 		} catch {
 			// A device that is gone takes its mapped memory with it, before the engine hears of the
-			// loss. The recovery that follows makes a new ring.
+			// loss, and the recovery that follows makes a new ring. A device that lives on can refuse the
+			// memory too, while Safari's GPU process is busy for long.
+			this.restFrames = WINDOW_FRAMES;
 			this.slots.splice(this.slots.indexOf(slot), 1);
 			this.drop(slot);
+			this.dropFree();
 			return false;
 		}
 		this.slot = slot;
