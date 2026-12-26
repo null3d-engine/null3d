@@ -77,7 +77,7 @@ export interface QualityStart {
 	calibrated?: PresetCheck;
 	/**
 	 * The render scale, in thousandths, that play settled at in an earlier start of the same result
-	 * (`Governor.settledScale`). This start's play begins there.
+	 * (`Governor.settledScale`). This start's play begins there where the measurement asks for less.
 	 */
 	settledScale?: number;
 	/** The longest that a start waits for the scene to settle before it calibrates, in ms. */

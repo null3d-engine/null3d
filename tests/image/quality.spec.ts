@@ -407,7 +407,7 @@ test.describe('on a phone', () => {
 		expect(later.quality.renderScale).toBeLessThan(0.8);
 	});
 
-	test('a later visit starts play at the render scale that the last visit settled at', async ({
+	test('a later visit starts play at a higher render scale that an earlier visit settled at', async ({
 		page,
 	}) => {
 		const query = 'gpu=webgpu&target-fps=2&key=phone-settled';
@@ -421,12 +421,15 @@ test.describe('on a phone', () => {
 		await page.evaluate(() => {
 			const key = 'null3d.calibration:phone-settled';
 			const stored = JSON.parse(localStorage.getItem(key) ?? '{}');
-			localStorage.setItem(key, JSON.stringify({ ...stored, scale: 600 }));
+			// A round that asks for the lowest scale, though play settled near the whole one.
+			stored.check.endedAt = 'low';
+			const slow = { presentedFps: 1, completedFps: 1, gpuMs: 900, cpuMs: 1 };
+			Object.assign(stored.check.rounds[0], slow);
+			localStorage.setItem(key, JSON.stringify({ ...stored, scale: 900 }));
 		});
 		const later = await openQuality(page, query);
 		expect(later.mode.calibrates).toBe(false);
-		expect(later.quality.renderScale).toBeGreaterThanOrEqual(0.6);
-		expect(later.quality.renderScale).toBeLessThan(0.9);
+		expect(later.quality.renderScale).toBeGreaterThanOrEqual(0.9);
 	});
 
 	for (const [gpu, climb] of [
