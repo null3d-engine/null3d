@@ -4100,6 +4100,62 @@ describe('SketchRunner and the settled signal', () => {
 		expect(hold()).toBe(0);
 	});
 
+	describe('the texel bytes that a slow frame of a load uploads', () => {
+		const MIB = 1024 * 1024;
+		/** A scene with a waiting texture, and the upload budgets in MiB that the core got since the last read. */
+		async function loading(callbacks?: (context: SketchContext) => object) {
+			const textures = { waiting: 1 };
+			const waits = () => textures.waiting;
+			const scene = await settling(callbacks, {
+				answers: { textureStat: waitingTextures(waits, waits, waits) },
+			});
+			const option = textureOption(C.TEXTURE_OPTION_UPLOAD_BUDGET, 0).slice(0, -1);
+			const budgets = () =>
+				scene.log
+					.splice(0)
+					.filter((line) => line.startsWith(option))
+					.map((line) => Number(line.slice(option.length)) / MIB);
+			budgets();
+			return { ...scene, textures, budgets };
+		}
+
+		it('is what frames at the full rate would have sent, to a limit, until the scene settles', async () => {
+			const scene = await loading();
+			scene.pause(16);
+			expect(scene.budgets()).toEqual([]);
+			scene.pause(50);
+			scene.pause(1000);
+			scene.pause(16);
+			expect(scene.budgets()).toEqual([12, 16, 4]);
+			scene.pause(1000);
+			scene.textures.waiting = 0;
+			scene.pause(1000);
+			expect(scene.budgets()).toEqual([16, 4]);
+			scene.firstFrame();
+			scene.frames(3000);
+			expect(scene.heard).toHaveLength(1);
+			scene.textures.waiting = 1;
+			scene.pause(1000);
+			expect(scene.budgets()).toEqual([]);
+		});
+
+		it("is a new preset's own at once, and never replaces the budget that the sketch chose", async () => {
+			let context: SketchContext | undefined;
+			const scene = await loading((ctx) => {
+				context = ctx;
+				return {};
+			});
+			scene.pause(1000);
+			context?.quality.set({ maxAnisotropy: 2 });
+			scene.pause(1000);
+			expect(scene.budgets()).toEqual([16]);
+			context?.quality.set({ uploadBytesPerFrame: MIB });
+			scene.pause(1000);
+			scene.pause(16);
+			expect(scene.budgets()).toEqual([1]);
+		});
+	});
+
 	it('settles one quiet window after the first frame, and never before that frame', async () => {
 		const scene = await settling();
 		scene.frames(2000);
