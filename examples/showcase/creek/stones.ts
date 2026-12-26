@@ -964,7 +964,6 @@ export function createStones(
 			if (mine.length === 0) continue;
 			const batch = scene.createInstances(part.mesh, mine.length, {
 				material,
-				castShadows: true,
 				receiveShadows: true,
 			});
 			mine.forEach(({ x, y, z, size, turn }, row) => {

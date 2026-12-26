@@ -707,7 +707,7 @@ export function createGarden(
 	for (const model of [0, 1] as const) {
 		const part = models.boulders[model];
 		const mine = [...places.rocks, ...places.ring].filter((rock) => rock.model === model);
-		castInside(scene, part.mesh, standPart(ctx, part, mine, boulders), mine, caster);
+		castInside(scene, part.mesh, standPart(ctx, part, mine, boulders, false), mine, caster);
 	}
 	// The rocks in the shelves' edges: dark stones cut by flat faces, as the banks wear them.
 	const cut = { ...SHELF_ROCKS, seed: 91, cover: 0.45, next: random(77) };
