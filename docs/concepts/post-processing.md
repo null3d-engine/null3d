@@ -586,12 +586,12 @@ The still-camera accumulation smooths a view that rests. A moving camera gets no
 post.set({ taa: { feedback: 0.9 } });
 ```
 
-- It is off by default, and no quality preset turns it on. At rest, the still-camera accumulation and MSAA draw the sharper, cleaner picture. It suits a moving camera, which the still-camera accumulation cannot help. The engine's test also measured it noisier on thin lines, smearing grass that moves by itself, and softer than the presets.
+- It is off by default, and no quality preset turns it on. At rest, the still-camera accumulation and MSAA draw the sharper, cleaner picture. It suits a moving camera, which the still-camera accumulation cannot help. The engine's test also measured it softer than the presets, and smearing thin lines and grass that move. At High on WebGPU it keeps about 85% of the preset's sharpness on thin lines and 78% on grass under a still camera, and 81% and 69% as the camera turns slowly.
 - It draws only with HDR color. On WebGL2 it also needs the motion target, which needs 32-bit float render targets and two-channel 16-bit float targets. Without them it stays off, with no warning. Some WebGL2 devices cannot draw the motion target, so temporal anti-aliasing stays off there.
 - Its offsets come from the frame number, not the clock, so a replay, a held frame and a capture draw the same picture on every run.
 - It turns the still-camera accumulation off while it runs. A debug view also turns it off.
 - It trades sharpness for calm. Thin geometry that moves can smear, and a fast camera turn leaves a short trail. A lower `feedback` shortens the trail and smooths less.
-- It spends GPU time on an opaque-only copy, a full-screen resolve and a copy into the history each frame. The phone path, `phone: true`, reads one depth sample and four history taps. Its test measured 1.4 to 2.0 ms on WebGPU in its thin scene, and 5.1 to 5.8 ms at WebGL2's Medium.
+- It spends GPU time on an opaque-only copy, a full-screen resolve and a copy into the history each frame. The phone path, `phone: true`, takes one depth sample from each of nine pixels, the pixel's own and its eight neighbors, and four history taps. Its test measured 1.4 to 2.0 ms on WebGPU in its thin scene, and 5.1 to 5.8 ms at WebGL2's Medium.
 
 <details>
 <summary>Technical details: TAA on each GPU path</summary>

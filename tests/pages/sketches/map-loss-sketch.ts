@@ -7,6 +7,7 @@
 // function data of another size. `?from=light` gives the magenta to a light map with a direction, on a surface that no other light reaches. `?from=environment` and
 // `?from=cube` show a magenta background from a file, `?from=table` and `?from=numbers` turn every
 // color magenta with a color grading table, and `?from=probes` lights a surface with a probe grid.
+// `?from=stars` shows a night sky whose star map has magenta light between the stars.
 import { defineSketch } from '@null3d/engine';
 import { blobUrl, lightMapUrl } from '../lib/light-map-files';
 
@@ -17,6 +18,9 @@ const FROM = params.get('from');
 const SIZE = 64;
 /** The map's color, one texel after another: magenta. */
 const MAP_COLOR = [255, 0, 255, 255];
+
+/** The camera's exposure for the faint light between the stars. */
+const STARS_EXPOSURE = 100;
 
 /** The texels of a map of one solid color, for a side of `size` texels. */
 function solid(size: number, color: readonly number[]): Uint8ClampedArray<ArrayBuffer> {
@@ -116,6 +120,19 @@ export default defineSketch(async (ctx) => {
 			target: [0, 0, 0],
 		}),
 	);
+	if (FROM === 'stars') {
+		const glow = { width: 8, height: 8, data: solid(8, MAP_COLOR) };
+		quality.set({ physicalSky: true });
+		post.set({ exposure: STARS_EXPOSURE, toneMapping: 'none', bloom: false });
+		scene.setActiveCamera(
+			scene.createPerspectiveCamera({ fov: 45, position: [0, 0, 0], target: [0, 1, -1] }),
+		);
+		const starMap = await assets.starMapFromData([0, 60, 1, 6500], { glow });
+		scene.setBackground({
+			atmosphere: { sunPosition: [0, -1, 0], moonIntensity: 0, stars: 1, starMap },
+		});
+		return;
+	}
 	const mesh = geometry.plane({ width: 4, height: 4 });
 	if (FROM === 'environment') {
 		scene.setBackground(await assets.loadEnvironment(environmentUrl()));

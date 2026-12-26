@@ -217,7 +217,8 @@ struct CullParams {
     /// The first word is 1 while the levels debug view draws, whose copies carry each source's
     /// level code in place of the fade value. The second is 1 for a view whose positions start at
     /// its eye, where pieces take the cone test. The third holds the bits of the camera's card
-    /// factor, which thins leaf cards in every view, 0 where cards never thin. The last is spare.
+    /// factor, which thins leaf cards in every view, 0 where cards never thin. The last holds the
+    /// bits of the factor that small bounds hide by, which is the camera's in a mirror.
     debug: vec4u,
     /// Each run: its first position in the cell order, its end, and its first workgroup.
     ranges: array<vec4u, MAX_RANGES>,
@@ -567,9 +568,9 @@ fn level_of(s: Survivor) -> Level {
     }
     // A bound that covers fewer pixels, or texels, than the threshold draws nothing: the last level
     // holds no geometry. Only a mesh with levels has that last level, so a bucket with no coarser
-    // level keeps drawing at every distance. The view's level factor also carries the render
-    // height, the render scale and the threshold, so all of them move the hide distance.
-    let hide = 2.0 * s.radius * factor;
+    // level keeps drawing at every distance. The factor also carries the render height, the render
+    // scale and the threshold, so all of them move the hide distance.
+    let hide = 2.0 * s.radius * (bitcast<f32>(params.debug.w) / bias);
     let small = buckets[s.bucket].next != 0u && hide > 0.0 && hide < error;
     out.hidden = small || distance < out.start || distance > out.end;
     if small {
@@ -623,7 +624,11 @@ fn append(s: Survivor, level: Level, draws_before: u32) {
         }
     }
     if level.hidden {
-        if band > 0.0 && new_fade != 0u && level.hide_past < band {
+        // A level thins out where it or the one after it fades. Any other level disappears at once,
+        // also where a distance range gives it a fading build.
+        let next = buckets[level.bucket].next;
+        let fades = (switch_word & SWITCH_AT_ONCE) == 0u || (next != 0u && (buckets[next - 1u].level_switch & SWITCH_AT_ONCE) == 0u);
+        if band > 0.0 && new_fade != 0u && fades && level.hide_past < band {
             append_to(s, new_fade - 1u, draws_before, -max(level.hide_past / band, 0.0), false);
         } else if debug {
             // The size rule hides the source, or its bounds cover fewer pixels than the

@@ -156,6 +156,38 @@ WebGL2 fills one instance batch for each tuft shape on the CPU. Its vertex shade
 
 The tuft meshes plan no levels of detail: the wind bends their blades in the shader, and the tufts thin with distance by themselves.
 
+## How far the grass draws
+
+Give the grass its `camera`, and it stops by itself where nobody can see it. A tuft less than two pixels tall begins to shrink into the ground, and at one pixel it is gone. A shadow map counts its own texels in the same way, so a tuft smaller than a texel casts no shadow there. Most scenes need no number.
+
+Two options end the grass sooner. Both are in meters from the camera:
+
+| Option | What ends there | Default |
+| --- | --- | --- |
+| `drawDistance` | The grass and its shadows | None |
+| `shadowDistance` | Its shadows alone | None |
+
+```ts
+const banks = await createGrass(ctx, {
+  height,
+  area: { x: 0, z: 0, size: 900 },
+  count: 50000,
+  seed: 7,
+  camera,
+  drawDistance: 300,
+  shadowDistance: 60,
+});
+```
+
+The tufts shrink one after another over the last fifth of the distance, so no line shows where the grass ends. Give the ground under it a color close to the blades' own. Then the far ground looks as if the grass went on.
+
+<details>
+<summary>Technical details: what a limit saves</summary>
+
+On WebGPU and compatibility mode, the compute pass leaves out the tufts that are gone, so they cost no vertex in any view. On WebGL2 the engine skips groups of 64 rows past `drawDistance`, and the vertex shader collapses the rest. `shadowDistance` and a shadow map's texels are tests in the vertex shader of the shadow views, on every path. They save the pixels of those tufts there, but not their vertices.
+
+</details>
+
 ## Shadows and the sway distance
 
 The grass casts and receives the sun's shadows on both paths. Far shadow cascades draw only every few frames, unless a moving caster touches them. Swaying blades count as moving, so by default the far cascades draw in every frame ([Shadows](../concepts/shadows.md#update-rates)).
@@ -178,6 +210,7 @@ Give the grass a `swayDistance` to stop the blades past that distance. Then a fa
 - On WebGL2 the CPU fills one instance batch for each tuft shape. It holds Ultra's share of the tufts, 1.25 times `count`. Each row takes about 210 bytes of engine memory, so 20,000 tufts take 25,000 rows, about 5.3 MB. A preset change draws fewer rows but frees none.
 - The two shaders ship compiled. The page downloads the blade-list pass, about 2 KB after Brotli, and one material build for the blades, about 26 to 30 KB on WebGPU or 39 to 59 KB on WebGL2.
 - Lower `count` for a phone. Give `swayDistance` to stop the far cascades drawing every frame.
+- On wide ground, give `drawDistance` to stop the grass where it no longer matters.
 
 <details>
 <summary>Technical details: the grass hill's frame cost</summary>

@@ -4,7 +4,7 @@
 import { clearWebGL2Canvas } from '../gpu/canvas-release';
 import { FenceCompletion } from '../gpu/completion';
 import type { DeviceShaderSet } from '../gpu/device-shaders';
-import { readbackWebGL2 } from '../gpu/readback';
+import { readbackWebGL2, refusedCalls } from '../gpu/readback';
 import { WebGL2Backend } from '../gpu/webgl2/backend';
 import { contextFinished, releaseContext, simulateContextLoss } from '../gpu/webgl2/context';
 import { WebGL2GpuTimer } from '../gpu/webgl2/gpu-timer';
@@ -14,6 +14,7 @@ import { frameLoadsOnly, Slot } from '../shared/control';
 import { DEV } from '../shared/dev';
 import type { ImageTable } from '../shared/images';
 import { type FrameRecorder, Phase } from '../shared/metrics';
+import type { CapturedFrame } from '../workers/protocol';
 import { contextLoss, type GpuErrorReport, GpuReports, refusalText } from './loss';
 import {
 	type FrameInput,
@@ -101,6 +102,12 @@ function failIfLost(gl: WebGL2RenderingContext): void {
 		throw new Error('the browser took the WebGL2 context away during the capture');
 }
 
+/** The part of a captured frame that names the calls that WebGL2 refused, in a development build. */
+function refusedSince(gl: WebGL2RenderingContext): Pick<CapturedFrame, 'refused'> {
+	const refused = DEV ? refusedCalls(gl) : undefined;
+	return refused ? { refused } : {};
+}
+
 class WebGL2Renderer implements Renderer {
 	readonly tier: Tier = 'webgl2';
 	readonly transparent = false;
@@ -151,17 +158,12 @@ class WebGL2Renderer implements Renderer {
 		record.addPhase(Phase.Replay, performance.now() - start);
 	}
 
-	async capture(input: FrameInput): Promise<{
-		width: number;
-		height: number;
-		pixels: Uint8Array;
-		frame: number;
-	}> {
+	async capture(input: FrameInput): Promise<CapturedFrame> {
 		this.clear(input.background);
 		const { width, height } = this.canvas;
 		const pixels = readbackWebGL2(this.gl, width, height);
 		failIfLost(this.gl);
-		return { width, height, pixels, frame: input.frame };
+		return { width, height, pixels, frame: input.frame, ...refusedSince(this.gl) };
 	}
 
 	simulateLoss(): void {
@@ -334,12 +336,7 @@ class WebGL2SceneRenderer implements Renderer {
 	 * Replays the frame taken last into an offscreen stand-in for the canvas, of the canvas's format
 	 * and size, once every pipeline is built, and reads its pixels back.
 	 */
-	async capture(): Promise<{
-		width: number;
-		height: number;
-		pixels: Uint8Array;
-		frame: number;
-	}> {
+	async capture(): Promise<CapturedFrame> {
 		const list = await this.frames.builtTaken();
 		const gl = this.gl;
 		const { width, height } = this.canvas;
@@ -366,7 +363,7 @@ class WebGL2SceneRenderer implements Renderer {
 		gl.deleteFramebuffer(framebuffer);
 		gl.deleteRenderbuffer(color);
 		failIfLost(gl);
-		return { width, height, pixels, frame: list.frame };
+		return { width, height, pixels, frame: list.frame, ...refusedSince(gl) };
 	}
 
 	simulateLoss(): void {

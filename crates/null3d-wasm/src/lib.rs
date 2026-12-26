@@ -83,7 +83,7 @@ use null3d_render::motion_blur::{self, MotionBlur};
 use null3d_render::outline::Outline;
 use null3d_render::output::{Antialias, Output, SceneColor, ToneMapping};
 use null3d_render::patches::{PatchError, PatchTree};
-use null3d_render::physical_sky::Atmosphere;
+use null3d_render::physical_sky::{Atmosphere, StarMap};
 use null3d_render::pipelines::DepthBias;
 use null3d_render::probe_grid::ProbeGrid;
 use null3d_render::probes::ProbeSettings;
@@ -6106,8 +6106,9 @@ pub fn set_occlusion_buffer(pixels: u32) -> u32 {
 
 // Draws the source `kind` (`background_kind`) behind every object in the camera's view, with the
 // background's values, or only the background color for `NONE`. A texture, an environment or a
-// cube map is cube texture or texture `texture`; the analytic and the physical sky take none. The TypeScript API checks the
-// values. Fails for a texture that is not live.
+// cube map is cube texture or texture `texture`, the physical sky's is its star map, a 3D texture,
+// or 0 for none, and the analytic sky takes none. The TypeScript API checks the values. Fails for a
+// texture that is not live, or a star map that is not a 3D texture.
 /// Draws a background source behind every object, or none.
 #[wasm_bindgen(js_name = setBackgroundSource)]
 pub fn set_background_source(kind: u32, texture: u32) -> u32 {
@@ -6120,12 +6121,17 @@ pub fn set_background_source(kind: u32, texture: u32) -> u32 {
         let atmosphere = atmosphere_of(&values[..]);
         let (intensity, blur, rotation) =
             (value(at::INTENSITY), value(at::BLUR), three(at::ROTATION));
+        let turn = std::array::from_fn(|k| value(at::STAR_TURN + k as u32));
         let settings = e.renderer.settings_mut();
         let texture = match texture_or_none(settings, texture) {
             Ok(texture) => texture,
             Err(failure) => return failure,
         };
         use constants::background_kind as kind_of;
+        let mapped = kind == kind_of::ATMOSPHERE && !texture.is_none();
+        if mapped && !settings.textures().is_volume(texture) {
+            return render_failure(render_detail::NOT_A_VOLUME, 0);
+        }
         let source = match kind {
             kind_of::TEXTURE => Some(BackgroundSource::Texture(texture)),
             kind_of::ENVIRONMENT => Some(BackgroundSource::Environment(texture)),
@@ -6147,6 +6153,7 @@ pub fn set_background_source(kind: u32, texture: u32) -> u32 {
             rotation,
             sun_visibility: 1.0,
         }));
+        settings.set_star_map(mapped.then_some(StarMap { texture, turn }));
         0
     })
 }
