@@ -828,6 +828,25 @@ def one_skin(wood, spans, lines, soft):
         wood.uvs[first:end] = [tuple(v) for v in uvs + (start - uvs[seam])]
 
 
+def round_normals(wood):
+    """
+    A normal for each vertex of the wood, from the faces round its place. A branch's bark closes on
+    itself in two columns of vertices, one for each end of the picture, and both take one normal
+    here, so the light runs over the join.
+    """
+    positions = np.array(wood.positions)
+    _, place = np.unique(np.round(positions, 5), axis=0, return_inverse=True)
+    place = place.reshape(-1)
+    faces = np.array(wood.faces)
+    # A face's diagonals give its normal, longer for a larger face, so small slivers count for little.
+    across = np.cross(positions[faces[:, 2]] - positions[faces[:, 0]], positions[faces[:, 3]] - positions[faces[:, 1]])
+    total = np.zeros((place.max() + 1, 3))
+    for corner in range(4):
+        np.add.at(total, place[faces[:, corner]], across)
+    total /= np.maximum(np.linalg.norm(total, axis=1), 1e-9)[:, None]
+    return [tuple(n) for n in total[place]]
+
+
 def wood_part(spec, plant, depth, fewer, thin):
     """The wood: branches down to `depth` levels, `fewer` sides each, every `thin`-th ring kept."""
     wood = Builder()
@@ -867,9 +886,10 @@ def wood_part(spec, plant, depth, fewer, thin):
         if level == 0 and spec['flare'] > 0:
             phase = index * 1.7
             lift = spec['flare']
-            # Roots of unequal strength run down the foot into the ground.
+            # Roots of unequal strength run down the foot into the ground. Each term repeats a whole
+            # number of times round the trunk, so the bark closes on itself.
             flare = lambda z, a, phase=phase, lift=lift: 1 + lift * math.exp(-max(z, -0.3) / 0.38) * (
-                0.35 + 0.65 * max(0.0, math.cos(2.5 * a + phase)) ** 2 * (0.7 + 0.3 * math.sin(a + phase))
+                0.35 + 0.65 * max(0.0, math.cos(3 * a + phase)) ** 2 * (0.7 + 0.3 * math.sin(a + phase))
             ) + 0.05 * math.sin(3 * a + phase + z * 1.7)
         sides = max(3, spec['sides'][min(level, 2)] - fewer)
         sway_of = lambda p, t, index=index: (
@@ -879,7 +899,7 @@ def wood_part(spec, plant, depth, fewer, thin):
         if 'skin' in spec and level < 2:
             spans.append((first, len(wood.positions)))
             lines.append((pts, rad, level))
-    wood.normals = [None] * len(wood.positions)
+    wood.normals = round_normals(wood)
     if spans:
         one_skin(wood, spans, lines, spec['skin'])
     return wood
