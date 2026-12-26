@@ -498,6 +498,10 @@ that darkens itself.
     The card mirrors such a normal across the plane that stands square to the view. The mask of the
     leaves' colors picks the way, and a card with no light through its leaves mirrors every normal.
 
+    The turn has a limit in a crown whose leaves are all parallel. Within ten degrees of edge on, the
+    card of such a test crown was 1.5 to 2.8 times as bright as its mesh, and 1.3 to 1.6 times with
+    every normal mirrored. From 18 degrees past the edge, the turn stays nearer the mesh's light.
+
 ## Ruled out
 
 - The stored depth in the shader, to move each view's points to the eye's angle. It takes three more
