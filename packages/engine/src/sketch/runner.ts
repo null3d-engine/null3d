@@ -529,6 +529,9 @@ const LOAD_UPLOAD_BYTES = 16 * 1024 * 1024;
  */
 const WAITING_UPLOAD_BYTES = 32 * 1024 * 1024;
 
+/** Stands for a budget that the sketch gave the core itself, which may lie below the setting's range. */
+const SKETCH_BUDGET = -1;
+
 /** How long an upload during the setup waits for that room, and how often it looks, in ms. */
 const UPLOAD_ROOM_MS = 1000;
 const UPLOAD_ROOM_STEP_MS = 10;
@@ -870,7 +873,7 @@ export class SketchRunner {
 	 * the scene settled, or that work which the sketch named failed first.
 	 */
 	private settledReported = false;
-	/** The texel bytes a frame that the core holds, where the sketch did not choose them itself. */
+	/** The texel bytes a frame that the core holds, or `SKETCH_BUDGET`. */
 	private uploadBudget = 0;
 	/** The time of the last frame that `paceUploads` saw, or below 0 before the first. */
 	private uploadedAt = -1;
@@ -1372,7 +1375,10 @@ export class SketchRunner {
 			sketch.sendImage,
 			this.time,
 			device.capabilities,
-			() => this.quality.own('uploadBytesPerFrame'),
+			() => {
+				this.quality.own('uploadBytesPerFrame');
+				this.uploadBudget = SKETCH_BUDGET;
+			},
 			(id) => imagesArrived(slots, id),
 			device.webgl2,
 			device.derivedCache,
@@ -3172,9 +3178,16 @@ export class SketchRunner {
 		return Math.max(1, Math.min(bytes, WAITING_UPLOAD_BYTES - this.uploads.bytes()));
 	}
 
-	/** Gives the core the texel bytes that a frame may upload, unless the sketch chose them itself. */
-	private setUploadBudget(bytes: number): void {
-		if (this.quality.owns('uploadBytesPerFrame') || bytes === this.uploadBudget) return;
+	/**
+	 * Gives the core the texel bytes that a frame may upload. Where the sketch chose them itself, the
+	 * core gets its choice in place of a budget that this frame loop set before.
+	 */
+	private setUploadBudget(wanted: number): void {
+		if (this.uploadBudget === SKETCH_BUDGET) return;
+		const { quality } = this;
+		const own = quality.owns('uploadBytesPerFrame');
+		const bytes = own ? quality.settings.uploadBytesPerFrame : wanted;
+		if (bytes === this.uploadBudget) return;
 		this.uploadBudget = bytes;
 		this.sketch.glue.setTextureOption(TEXTURE_OPTION_UPLOAD_BUDGET, bytes);
 	}
@@ -3353,8 +3366,7 @@ export class SketchRunner {
 			Atomics.store(slots, Slot.FramesTaken, BEFORE_LOAD_FRAMES);
 		}
 		await this.taken(apart ? this.loadFrame : this.recorded.frame);
-		const setting = this.uploadBudget;
-		const room = apart ? setting : await this.roomForLoads(setting);
+		if (!apart) await this.waitForRoom(this.uploadBudget);
 		if (Atomics.load(slots, Slot.Running) === 0) return;
 		const frame = nextFrame(apart ? this.loadFrame : this.recorded.frame);
 		if (apart) this.loadFrame = frame;
@@ -3362,7 +3374,8 @@ export class SketchRunner {
 		const epoch = Atomics.load(slots, Slot.GpuEpoch);
 		this.syncGpu(epoch);
 		this.frameStopped = 0;
-		this.setUploadBudget(room);
+		const setting = this.uploadBudget;
+		if (!apart) this.setUploadBudget(this.uploadRoom(setting));
 		if (glue.recordLoads(frame, apart ? 1 : 0) !== 0) this.reportFrameFailure(glue);
 		else this.noteUploads(frame);
 		this.setUploadBudget(setting);
@@ -3372,18 +3385,11 @@ export class SketchRunner {
 		Atomics.notify(slots, Slot.FramesPublished);
 	}
 
-	/**
-	 * Waits a while until `bytes` more texel bytes may wait for the GPU, and resolves with the part
-	 * of them that may.
-	 */
-	private async roomForLoads(bytes: number): Promise<number> {
+	/** Waits a while until `bytes` more texel bytes may wait for the GPU. */
+	private async waitForRoom(bytes: number): Promise<void> {
 		const until = performance.now() + UPLOAD_ROOM_MS;
-		let room = this.uploadRoom(bytes);
-		while (room < bytes && performance.now() < until) {
+		while (this.uploadRoom(bytes) < bytes && performance.now() < until)
 			await new Promise((resolve) => setTimeout(resolve, UPLOAD_ROOM_STEP_MS));
-			room = this.uploadRoom(bytes);
-		}
-		return room;
 	}
 
 	/**
