@@ -220,7 +220,14 @@ export class CulledCounts {
 		slot.pending = false;
 		const readback = slot.readback;
 		if (this.destroyed || !readback) return;
-		const words = new Uint32Array(readback.getMappedRange());
+		let words: Uint32Array;
+		try {
+			words = new Uint32Array(readback.getMappedRange());
+		} catch {
+			// The browser lost the frame's counts, so a later sampled frame gives the next ones.
+			readback.unmap();
+			return;
+		}
 		const sums = sumDraws(slot, words);
 		let dropped = 0;
 		for (let at = slot.droppedAt; at < slot.droppedEnd; at += DROPPED_WORD_BYTES)

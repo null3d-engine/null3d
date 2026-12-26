@@ -24,10 +24,12 @@ interface FakeOptions {
 	lost?: GPUDeviceLostInfo;
 	/** True when the map succeeds. */
 	maps?: boolean;
+	/** True when the mapped bytes cannot be had. */
+	unreadable?: boolean;
 }
 
 /** A device whose 2 x 1 texture holds two pixels, and whose map succeeds or fails as asked. */
-function fakeDevice({ outOfMemory, lost, maps = false }: FakeOptions) {
+function fakeDevice({ outOfMemory, lost, maps = false, unreadable }: FakeOptions) {
 	const scopes: string[] = [];
 	const log: string[] = [];
 	const row = new Uint8Array(256);
@@ -52,7 +54,10 @@ function fakeDevice({ outOfMemory, lost, maps = false }: FakeOptions) {
 			return {
 				mapAsync: () =>
 					maps ? Promise.resolve() : Promise.reject(new Error('map async was not successful')),
-				getMappedRange: () => row.buffer,
+				getMappedRange: () => {
+					if (unreadable) throw new Error('getMappedRange failed');
+					return row.buffer;
+				},
 				unmap: () => {},
 				destroy: () => log.push('buffer destroyed'),
 			};
@@ -104,6 +109,14 @@ describe('a WebGPU readback', () => {
 		await expect(readbackWebGPU(device, texture)).rejects.toThrow(
 			'the readback failed: map async was not successful',
 		);
+	});
+
+	it('frees the buffer of a picture whose mapped bytes cannot be read, and gives the error', async () => {
+		const { device, log } = fakeDevice({ maps: true, unreadable: true });
+		await expect(captureWebGPU(device, 2, 1, 'rgba8unorm', () => {})).rejects.toThrow(
+			'the readback failed: getMappedRange failed',
+		);
+		expect(log.slice(-2)).toEqual(['buffer destroyed', 'texture destroyed']);
 	});
 
 	it('closes its error scope when the drawing throws', async () => {

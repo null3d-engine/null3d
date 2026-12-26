@@ -489,6 +489,7 @@ const red = data[(3 * width + 2) * 4];
   copy, so the call fails after 240 frames rather than reading past the edge; a page sees the same
   E1220 as a slow read that never lands, and cannot tell the two apart. A pass with no texture gives
   no answer either.
+- A read whose bytes the browser fails to give back rejects with E1220 too. Call it again.
 
 <details>
 <summary>Technical details: how a read finds its region</summary>

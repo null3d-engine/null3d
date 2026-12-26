@@ -111,6 +111,36 @@ describe('CulledCounts', () => {
 		warn.mockRestore();
 	});
 
+	it('skips the counts of a frame whose readback fails, and reads those of the next', async () => {
+		for (const step of ['mapAsync', 'getMappedRange'] as const) {
+			const { device, encoder, readbacks } = fakeDevice();
+			const counts = new CulledCounts(device);
+			const views: DrawBuffer = { name: 'views', draws: new Map([[0, [36, 5]]]) };
+			const sample = async () => {
+				for (let frame = 0; frame < SAMPLED_EVERY; frame++) {
+					counts.beginFrame(true);
+					counts.note(asBuffer(views), 0, false);
+					counts.copy(encoder);
+					if (frame === 0 && readbacks.length === 1)
+						Object.assign(readbacks[0] as object, {
+							[step]: () => {
+								const error = new Error(`${step} failed`);
+								if (step === 'mapAsync') return Promise.reject(error);
+								throw error;
+							},
+						});
+					counts.afterSubmit();
+					await mapped();
+				}
+			};
+			await sample();
+			expect([step, counts.known]).toEqual([step, false]);
+			// The frames after it take their turns, and their counts come through.
+			for (let round = 0; round < 6; round++) await sample();
+			expect([step, counts.known, counts.instances]).toEqual([step, true, 5]);
+		}
+	});
+
 	it('reads back the counts of the culled draws on a sampled frame, and adds them up', async () => {
 		const { device, encoder, log } = fakeDevice();
 		const counts = new CulledCounts(device);
