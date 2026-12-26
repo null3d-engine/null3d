@@ -56,8 +56,9 @@ enable draw_index;
 // The ROW_VALUES builds draw the rows of instance batches with row values (null3d::mesh): the row's
 // color multiplies the vertex color, so it tints the base color and the alpha as three.js's
 // instance colors do. It also tints the light through a thin surface. Custom materials read the
-// row's own values as `object.values` in both stages. Every build hands its fragment stage a vertex
-// color, a row's color and, in custom materials, a row's values: white and zeros where it has none.
+// row's own values as `object.values` in both stages. Every shading build hands its fragment stage
+// a vertex color, a row's color and, in custom materials, a row's values: white and zeros where it
+// has none.
 // So the builds with and without them share a fragment stage, which a browser then compiles once.
 // The CASTER builds, which only custom materials with a vertex offset, a coverage function or a
 // surface alpha have, draw a shadow caster's depth: the vertex shader moves each vertex by the
@@ -365,8 +366,11 @@ const NO_ENVIRONMENT_DIFFUSE_FLAG: u32 = 262144u;
 /// a unit direction. A well-formed bake's directions lie far above it.
 const SHORT_DIRECTION: f32 = 0.25;
 
-/// How far from white a blended vertex color still counts as white: more than a GPU's rounding, and
-/// far less than a step of the screen's color.
+/// How far from white a blended vertex color still counts as white: 2^-16, which is 0.004 of one
+/// level of an 8-bit screen color. The rounding of a constant white in 32-bit interpolation is a
+/// few units in its last place, inside this width. It was checked in Chrome on an Apple GPU on
+/// WebGPU, compatibility mode and WebGL2. A device that interpolates in lower precision can round
+/// further. A wider step, 2^-12, would still be under 0.1 of an 8-bit level.
 const WHITE_STEP: f32 = 0.0000152587890625;
 
 /// The base of the row's light map direction that shares the light map's own texture: add the mip
@@ -1674,8 +1678,10 @@ fn surface_place(relative: vec3f, normal: vec3f, front: bool) -> SurfaceInput {
 #endif
 
 /// The vertex color that the material's surface sees: the mesh's color times the row's. Blending a
-/// white triangle's corners may miss white by a rounding step, so a color that close counts as
-/// white. An alpha that equals the material's cutoff then passes it on every GPU.
+/// white triangle's corners can miss white by a rounding step, so a component that close to 1
+/// counts as 1. A mask whose alpha equals its cutoff then passes. Checked in Chrome on an Apple
+/// GPU on WebGPU, compatibility mode and WebGL2; a device with lower precision in its
+/// interpolators can miss by more.
 fn colors_of(blended: vec4f, row: vec4f) -> vec4f {
     let white = abs(blended - vec4f(1.0)) < vec4f(WHITE_STEP);
     return select(blended, vec4f(1.0), white) * row;
