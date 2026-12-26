@@ -165,7 +165,7 @@ use crate::accumulate::AccumulateIds;
 use crate::ao::{self, AoIds};
 use crate::background::{BackgroundIds, BackgroundPass, Place};
 use crate::bloom::BloomIds;
-use crate::bounce::BounceIds;
+use crate::bounce::{BounceIds, MeasureIds};
 use crate::cells::CellCulling;
 use crate::cloud_history::CloudHistoryIds;
 use crate::cloud_noise;
@@ -404,8 +404,12 @@ mod ids {
         pub SSR = FULLSCREEN + 1, 1;
         /// The uniform buffer of screen-space bounce light's steps.
         pub BOUNCE = SSR + 1, 1;
+        /// The uniform buffer of the bounce light's measure, and the buffer that its counts copy
+        /// into.
+        pub BOUNCE_MEASURE = BOUNCE + 1, 1;
+        pub BOUNCE_READ = BOUNCE_MEASURE + 1, 1;
         /// The uniform buffer of the volumetric fog's steps (see [`crate::fog_volume`]).
-        pub FOG_VOLUME = BOUNCE + 1, 1;
+        pub FOG_VOLUME = BOUNCE_READ + 1, 1;
         /// The automatic exposure's meter: its uniform buffer, its histogram and its stored
         /// exposure.
         pub EXPOSURE = FOG_VOLUME + 1, 1;
@@ -630,9 +634,11 @@ mod ids {
         pub EXPOSURE_CELLS = BLANK_MAP + 1, 1;
         pub EXPOSURE_TEXEL = EXPOSURE_CELLS + 1, 1;
         pub EXPOSURE_STORED = EXPOSURE_TEXEL + 1, 1;
+        /// The grid of counts that the bounce light's measure draws.
+        pub BOUNCE_COUNTS = EXPOSURE_STORED + 1, 1;
         /// The blank color grading table and outline mask that the final pass's still build owns,
         /// so that it never destroys the final pass's.
-        pub STILL_BLANK_LUT = EXPOSURE_STORED + 1, 1;
+        pub STILL_BLANK_LUT = BOUNCE_COUNTS + 1, 1;
         pub STILL_BLANK_OUTLINE = STILL_BLANK_LUT + 1, 1;
         /// Two pairs of the reflection probes' maps and the chain that each probe's filter draws
         /// through (see [`crate::probes::ProbeTextures`]).
@@ -737,6 +743,11 @@ mod ids {
         pub LIGHT_DEPTH_CLEAR_MS = 19, 1;
         /// The fit that light clustering runs first, which writes the grid's header.
         pub LIGHT_FIT = 20, 1;
+        /// The order of each view's culled instances, and the two passes that order a large
+        /// bucket's.
+        pub CULL_ORDER = 21, 1;
+        pub CULL_ORDER_PREFIX = 22, 1;
+        pub CULL_ORDER_PLACE = 23, 1;
         /// The cluster pass's one compute pipeline.
         pub CLUSTER = CLUSTER_INDICES + 1, 1;
     }
@@ -801,10 +812,10 @@ mod ids {
         pub SSR_GROUPS = FULLSCREEN_GROUPS + MAX_VIEWS as u32, crate::ssr::STEPS as u32;
         /// The bind group of each step of screen-space bounce light, after screen-space
         /// reflections'.
-        pub BOUNCE_GROUPS = SSR_GROUPS + crate::ssr::STEPS as u32, crate::bounce::STEPS as u32;
+        pub BOUNCE_GROUPS = SSR_GROUPS + crate::ssr::STEPS as u32, crate::bounce::GROUPS;
         /// The bind group of the motion debug view's step, and of the blank map of the motion view,
         /// after screen-space bounce light's.
-        pub MOTION_VIEW_GROUP = BOUNCE_GROUPS + crate::bounce::STEPS as u32, 1;
+        pub MOTION_VIEW_GROUP = BOUNCE_GROUPS + crate::bounce::GROUPS, 1;
         pub BLANK_MAP_GROUP = MOTION_VIEW_GROUP + 1, 1;
         /// The bind group of the still-camera accumulation's blend, after the motion view's.
         pub ACCUMULATE_GROUP = BLANK_MAP_GROUP + 1, 1;
@@ -1194,6 +1205,9 @@ pub struct GpuDrivenRenderer {
     /// True when the cascades' uniform block holds cascades, which receivers then read.
     cascades_held: bool,
     created: bool,
+    /// True when the page draws fixed frames, as hold mode and a replay do: their
+    /// first frame then creates every pipeline that a later frame draws with.
+    fixed_frames: bool,
     /// True once the frame created the cluster pass's pipeline, which waits for a tree of cluster
     /// patches to draw.
     cluster_pipeline: bool,
@@ -1263,6 +1277,7 @@ fn scene_settings(config: &RendererConfig) -> SceneSettings {
 }
 
 impl GpuDrivenRenderer {
+    #[optimize(size)]
     pub fn new(config: RendererConfig) -> Self {
         let mut config = config;
         if config.direct_draws {
@@ -1325,6 +1340,12 @@ impl GpuDrivenRenderer {
                         bounce: BounceIds {
                             buffer: ids::BOUNCE,
                             first_group: ids::BOUNCE_GROUPS,
+                            measure: MeasureIds {
+                                block: ids::BOUNCE_MEASURE,
+                                read: ids::BOUNCE_READ,
+                                counts: ids::BOUNCE_COUNTS,
+                                group: ids::BOUNCE_GROUPS + crate::bounce::STEPS as u32,
+                            },
                         },
                         effects: EffectIds {
                             buffer: ids::EFFECTS,
@@ -1513,6 +1534,7 @@ impl GpuDrivenRenderer {
             cascades_held: false,
             created: false,
             cluster_pipeline: false,
+            fixed_frames: false,
             pick: crate::pick::PickState::default(),
             copy_views: Vec::new(),
             shadow_copy_views: Vec::new(),
@@ -1950,6 +1972,8 @@ impl GpuDrivenRenderer {
             .set_ssr(settings.ssr_frame(input.canvas), settings.ssr_scale());
         self.graph
             .set_bounce(settings.bounce_frame(input.canvas, input.scene, input.parity()));
+        self.graph
+            .set_bounce_measure(settings.bounce_measure_frame());
         let waiting = (self.layout.waiting().iter())
             .chain(self.casters.waiting())
             .chain(self.sorted.waiting())
@@ -2252,8 +2276,19 @@ impl GpuDrivenRenderer {
             .feature_rows
             .request_pipeline(list, self.settings.feature_instances())?;
         let occlusion = self.graph.occlusion();
-        if !self.created && !self.config.direct_draws {
-            cull::create_pipeline(list)?;
+        if !self.config.direct_draws {
+            if !self.created {
+                cull::create_pipeline(list)?;
+            }
+            // The order passes build behind a live start's first frame, so it waits only for the
+            // culling's own pipeline. No draw of the frame uses them before they are built, so
+            // their creation leaves the frame's work as it is.
+            self.culling.request_order(
+                list,
+                input.frame,
+                input.pipelines_built,
+                self.fixed_frames,
+            )?;
         }
         // The light clustering pass dispatches only while the scene holds a point, spot or area
         // light, and its depth reduction only while the GPU fits the slices too. A first frame
@@ -2363,8 +2398,11 @@ impl GpuDrivenRenderer {
         // pass's pipelines the frame asks for.
         self.graph
             .set_scaling(self.settings.render_scaling(), input.render_scale);
-        self.graph
-            .request_pipelines(&mut self.pipelines, input.pipelines_built);
+        self.graph.request_pipelines(
+            &mut self.pipelines,
+            input.pipelines_built,
+            input.joins_built,
+        );
         self.graph.request_fullscreen_pipelines(
             &mut self.pipelines,
             input.pipelines_built,
@@ -3723,6 +3761,7 @@ impl GpuDrivenRenderer {
         let motion_state = &mut self.motion;
         let blended_layer = self.graph.weighted_declared() || self.graph.moment_declared();
         let single_layer = self.graph.single_declared();
+        let copied = self.graph.transmission_copied();
         let direct_draws = self.config.direct_draws;
         let direct = &self.direct;
         // A direct draw's instance count changes every frame, so the direct path records the
@@ -3856,12 +3895,16 @@ impl GpuDrivenRenderer {
                     }
                 }
                 Role::DebugLines => lines.record(list, ids::frame_group(ViewId::CAMERA), &[]),
-                Role::FogLight(_) => bind_frame_group(list, ids::frame_group(ViewId::CAMERA), &[]),
+                // The fog's light step and the transparency layers' composites read the camera's
+                // frame values.
+                Role::FogLight(_) | Role::WeightedComposite | Role::MomentComposite => {
+                    bind_frame_group(list, ids::frame_group(ViewId::CAMERA), &[])
+                }
                 Role::Clouds(_) => {
                     background.record_cloud_step(list, ids::frame_group(ViewId::CAMERA), &[])
                 }
                 Role::Transparent(view) => {
-                    let rows = SortedRows::transparent(view, blended_layer, single_layer);
+                    let rows = SortedRows::transparent(view, blended_layer, single_layer, copied);
                     let frame = ids::frame_group(view);
                     // The camera's transparent pass draws after the copy of its opaque depth; a
                     // scene pass's view has no copy, so the graph gives it the blank texel.
@@ -4504,6 +4547,15 @@ impl GpuDrivenRenderer {
         self.transparent.captured(view)
     }
 
+    /// Holds the culling's order passes back until frame `frame`, while every other pipeline
+    /// builds as usual. A test that the still view accumulates no unordered frame asks for it: the
+    /// still view's own pipelines otherwise build with the order passes, which hides that rule.
+    /// Only the renderer's own tests compile it.
+    #[cfg(feature = "testing")]
+    pub fn hold_order_until(&mut self, frame: u32) {
+        self.culling.hold_order_until(frame);
+    }
+
     /// Forgets what each view's sorted instance buffer holds, so the next recorded frame writes
     /// every row again. A test that measures a skipped frame against a full write asks for it.
     #[doc(hidden)]
@@ -4590,6 +4642,14 @@ impl FrameBuilder for GpuDrivenRenderer {
         &self.settings
     }
 
+    fn take_bounce_measure(&mut self) -> Option<(u32, u32)> {
+        self.graph.take_bounce_measure()
+    }
+
+    fn bounce_measure_pending(&self) -> bool {
+        self.graph.bounce_measure_pending()
+    }
+
     fn settings_mut(&mut self) -> &mut SceneSettings {
         &mut self.settings
     }
@@ -4640,7 +4700,10 @@ impl FrameBuilder for GpuDrivenRenderer {
             forecast
         };
         self.pipelines.note_list(input.frame, &list);
-        let marks = StillMarks::of(input, &self.settings, &self.graph, &self.pipelines);
+        let mut marks = StillMarks::of(input, &self.settings, &self.graph, &self.pipelines);
+        // A frame whose views draw their copies unordered while the order passes build never
+        // accumulates: the still view holds only frames that every later one matches.
+        marks.settled &= self.config.direct_draws || !self.culling.order_pending();
         self.lists.restore(
             input.frame,
             list,
@@ -4678,6 +4741,14 @@ impl FrameBuilder for GpuDrivenRenderer {
 
     fn hold_occlusion_check(&mut self, held: bool) {
         self.check.hold(held);
+    }
+
+    fn set_fixed_frames(&mut self, fixed: bool) {
+        self.fixed_frames = fixed;
+    }
+
+    fn late_pipelines_pending(&self) -> bool {
+        !self.config.direct_draws && self.culling.order_pending()
     }
 
     fn casts_tile_shadows(&self) -> bool {

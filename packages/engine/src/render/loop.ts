@@ -687,6 +687,17 @@ export class Presenter {
 	}
 
 	/**
+	 * True when a held frame may draw: as `ready`, and once no build that the frames draw with
+	 * runs. The sketch records held frames that count the pipelines of the frames before them as
+	 * built, so every run draws the same frames, whenever their pipelines finish. WebGL2's programs
+	 * that wait in its queue for no frame to draw them compile only after a frame has drawn, so a
+	 * held frame that waited for them would wait for good.
+	 */
+	readyHeld(frame: number, stale: boolean): boolean {
+		return this.ready(frame, stale) && (stale || !this.renderer.holding);
+	}
+
+	/**
 	 * Draws a frame and records its CPU time and the interval since the previous one, and gives the
 	 * page the frame's labels. A frame whose draw list was recorded for a GPU device the browser took
 	 * away is skipped: its list names objects that the new device lacks. A caller that judged the
@@ -776,21 +787,38 @@ export class HoldLoop implements RenderLoop {
 			let drawn = 0;
 			// The hold's frames draw from animation frame callbacks, so a page whose clock stops runs
 			// none and this promise never settles. The clock ends it by naming the stopped clock, as a
-			// capture's wait for a live frame does.
-			const clock = setTimeout(
-				() =>
-					reject(
-						new Error(
-							`the frame clock stopped: no animation frame callback came within ${(clockMs / 1000).toFixed(0)} seconds, so the held frame cannot draw`,
-						),
+			// capture's wait for a live frame does. Each held frame that draws starts the clock again,
+			// so a hold whose frames go on, slowly, behind long builds or the bounce light's rounds,
+			// passes however long it draws, and a frame whose pipelines never finish building fails by
+			// name. The clock sits above the longest wait between two held frames, a capture's wait for
+			// pipelines (`BUILD_WAIT_LIMIT_MS`), which the rounds' own waits match.
+			let called = false;
+			const stopped = () =>
+				reject(
+					new Error(
+						called
+							? `no held frame drew within ${(clockMs / 1000).toFixed(0)} seconds, though animation frame callbacks came: a held frame's pipelines or the bounce light's rounds did not finish`
+							: `the frame clock stopped: no animation frame callback came within ${(clockMs / 1000).toFixed(0)} seconds, so the held frame cannot draw`,
 					),
-				clockMs,
-			);
+				);
+			let clock = setTimeout(stopped, clockMs);
 			const attempt = (timestamp: number) => {
+				called = true;
 				this.presenter.beginWork();
 				const published = Atomics.load(this.slots, Slot.FramesPublished);
 				const from = Atomics.load(this.slots, Slot.HeldFrom);
 				const frame = drawn > 0 ? drawn + 1 : from > 0 && from <= published ? from : published;
+				// A second round of held frames may still come, once the bounce light's measure of
+				// the frames drawn so far is back (D-499).
+				const rounds = Atomics.load(this.slots, Slot.HeldRound) !== 0;
+				if (!this.stopped && drawn > 0 && frame > published) {
+					if (rounds) requestAnimationFrame(attempt);
+					else {
+						clearTimeout(clock);
+						resolve();
+					}
+					return;
+				}
 				if (this.stopped) {
 					clearTimeout(clock);
 					reject(new Error('the engine stopped before it drew the held frame'));
@@ -803,7 +831,7 @@ export class HoldLoop implements RenderLoop {
 						// held frame changed leaves an earlier one safe. Only a list of an older GPU
 						// device is skipped, and the work that only it records is lost with it.
 						const stale = this.presenter.deviceStale(frame);
-						if (!this.presenter.ready(frame, stale)) {
+						if (!this.presenter.readyHeld(frame, stale)) {
 							this.presenter.worked();
 							requestAnimationFrame(attempt);
 							return;
@@ -813,7 +841,10 @@ export class HoldLoop implements RenderLoop {
 						this.presenter.draw(frame, timestamp, stale);
 						this.presenter.worked();
 						drawn = frame;
-						if (frame < published) requestAnimationFrame(attempt);
+						clearTimeout(clock);
+						clock = setTimeout(stopped, clockMs);
+						called = false;
+						if (frame < published || rounds) requestAnimationFrame(attempt);
 						else {
 							clearTimeout(clock);
 							resolve();

@@ -530,6 +530,90 @@ describe('the hold loop', () => {
 		expect(Atomics.load(slots, Slot.FramesSkipped)).toBe(0);
 	});
 
+	it('draws a later held frame only once no pipeline builds', async () => {
+		const { metrics, slots, drawn, builds, renderer } = setup();
+		const hold = new HoldLoop(slots, renderer, metrics);
+		// A round of held frames goes on after the first: the second frame asks for pipelines that
+		// build behind the first, as the bounce light's measure does. It draws once they are built,
+		// as the sketch counted them when it recorded it, so every run draws the same frames.
+		Atomics.store(slots, Slot.HeldFrom, 1);
+		Atomics.store(slots, Slot.HeldRound, 1);
+		Atomics.store(slots, Slot.FramesPublished, 1);
+		const held = hold.drawHeld();
+		refresh(DISPLAY_HZ, 1);
+		expect(drawn).toEqual([1]);
+		builds.left = 3;
+		Atomics.store(slots, Slot.FramesPublished, 2);
+		refresh(DISPLAY_HZ, 2);
+		expect(drawn).toEqual([1]);
+		refresh(DISPLAY_HZ, 1);
+		expect(drawn).toEqual([1, 2]);
+		expect(Atomics.load(slots, Slot.PipelinesBuilt)).toBe(2);
+		Atomics.store(slots, Slot.HeldRound, 0);
+		refresh(DISPLAY_HZ, 1);
+		await held;
+		expect(drawn).toEqual([1, 2]);
+	});
+
+	it('draws a held frame while only the builds that no frame draws with go on', async () => {
+		const { metrics, slots, drawn, builds, renderer } = setup();
+		const hold = new HoldLoop(slots, renderer, metrics);
+		// WebGL2 without background compiles keeps the programs of objects that no frame draws in a
+		// queue, which compiles them only once a frame has drawn: a held frame that waited for
+		// them would never draw.
+		builds.behind = true;
+		Atomics.store(slots, Slot.HeldFrom, 1);
+		Atomics.store(slots, Slot.FramesPublished, 1);
+		const held = hold.drawHeld();
+		refresh(DISPLAY_HZ, 1);
+		await held;
+		expect(drawn).toEqual([1]);
+	});
+
+	it('keeps drawing held frames past the clock while each frame draws within it', async () => {
+		const { metrics, slots, drawn, renderer } = setup();
+		// Five held frames draw one per callback, slower in all than the clock, as a hold whose
+		// rounds go on behind slow builds does.
+		const hold = new HoldLoop(slots, renderer, metrics);
+		Atomics.store(slots, Slot.HeldFrom, 3);
+		Atomics.store(slots, Slot.FramesPublished, 7);
+		const held = hold.drawHeld(40).then(
+			() => 'resolved',
+			(error: Error) => error.message,
+		);
+		for (let call = 0; call < 5; call++) {
+			await new Promise((resolve) => setTimeout(resolve, 15));
+			refresh(DISPLAY_HZ, 1);
+		}
+		expect(await held).toBe('resolved');
+		expect(drawn).toEqual([3, 4, 5, 6, 7]);
+	});
+
+	it('fails by the clock when a held frame never finishes building, though callbacks come', async () => {
+		const { metrics, slots, drawn, builds, renderer } = setup();
+		builds.left = 1_000_000;
+		const hold = new HoldLoop(slots, renderer, metrics);
+		Atomics.store(slots, Slot.FramesPublished, 7);
+		const held = hold.drawHeld(40).then(
+			() => 'resolved',
+			(error: Error) => error.message,
+		);
+		// The hold asks for callbacks for as long as it waits, so they keep coming until it ends.
+		let settled: string | undefined;
+		void held.then((message) => {
+			settled = message;
+		});
+		let calls = 0;
+		while (settled === undefined && calls < 40) {
+			await new Promise((resolve) => setTimeout(resolve, 15));
+			refresh(DISPLAY_HZ, 1);
+			calls++;
+		}
+		expect(settled).toContain('no held frame drew within');
+		expect(calls).toBeLessThan(40);
+		expect(drawn).toEqual([]);
+	});
+
 	it('fails by the stopped clock when the page runs no callbacks', async () => {
 		const { metrics, slots, renderer } = setup();
 		const hold = new HoldLoop(slots, renderer, metrics);

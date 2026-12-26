@@ -346,7 +346,7 @@ A hero's tile size above `shadowTileSize` sets the size of every layer. It keeps
 
 Each frame, the spot and point lights in the camera's view compete for the tiles. A light's size on screen is its range over its distance from the camera, and the largest lights get tiles first.
 
-A point light takes a block of six tiles that starts at a multiple of six. So Medium's 8 tiles hold one point light, High's 16 hold two, and Ultra's 24 hold four. WebGL2 and compatibility mode run Medium at most. So with `pointLightShadows` on, they shadow one point light, unless `shadowTiles` asks for more.
+A point light takes a block of six tiles that starts at a multiple of six. So Medium's 8 tiles hold one point light, High's 16 hold two, and Ultra's 24 hold four. Compatibility mode runs Medium at most. So with `pointLightShadows` on at Medium, and in compatibility mode, the scene shadows one point light, unless `shadowTiles` asks for more.
 
 Ultra holds three while the sun names a hero. A light keeps its tile from frame to frame while it still gets one. The other lights cast no shadows in that frame, and they still light surfaces.
 
@@ -402,7 +402,8 @@ They follow these rules:
 - They darken only a face that the camera sees from the light's side. The ray starts from the face that the camera sees. On a face that looks away from the light, it would run through the surface itself.
 - A material with `contactShadows: false` takes none of them, and keeps the shadow map's shadows. Its surfaces still block rays, so the surfaces under them keep their contact shadows.
 - Every opaque object in the depth can block a ray, whether it casts shadows or not. Blended objects, sprites and particles block none.
-- A masked surface draws no depth in the prepass. It takes contact shadows only where a texel lies at its own depth. A petal in front of grass does not take the grass's contact shadows.
+- A masked surface of the standard or basic material draws its depth in the prepass on every GPU path. It takes contact shadows and blocks rays as an opaque surface does.
+- A masked custom material whose shader does not name its mask draws no depth in the prepass. It then takes contact shadows only where a texel lies at its own depth. So such a petal in front of grass does not take the grass's contact shadows.
 - They come from what the camera sees. An object off the screen, or hidden behind another, casts no contact shadow. They fade out at the screen's edges.
 - A longer `contactDistance` finds larger contacts, with the same steps further apart. Keep it short, under one world unit, and use the cascades for long shadows.
 

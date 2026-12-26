@@ -110,13 +110,31 @@ test(
 /**
  * Calibrates with the switch to Medium holding the frames until well past the limit, from `start`
  * at `rates`, `loses` the GPU meanwhile or not, and waits until the run left behind has gone on.
+ * `reportedAtEnd` counts the reports that came before the calibration ended.
  */
 const frozenSwitch = async (options: HostOptions = {}, loses = false) => {
 	const forMs = CALIBRATION_LIMIT_MS + 2000;
 	const run = await calibrate({ ...options, stallsInSwitch: { preset: 'medium', forMs, loses } });
+	const reportedAtEnd = run.reports.length;
 	await new Promise((resolve) => setTimeout(resolve, forMs - run.host.now() + 2000 + 500));
-	return run;
+	return { ...run, reportedAtEnd };
 };
+
+test(
+	'reports no progress once a stall ended the calibration, though its switch goes on building',
+	async () => {
+		// Medium's switch still builds when its frames come again, and asks at each frame whether
+		// to go on. The page took the end already, and a report then would open its screen again.
+		const { host, result, reports, reportedAtEnd } = await frozenSwitch({
+			buildMs: { medium: 500 },
+		});
+		expect(result).toMatchObject({ endedAt: 'low', times: { stalled: 'medium' } });
+		expect(host.restoreCalls).toEqual(['medium']);
+		expect(reportedAtEnd).toBeGreaterThan(0);
+		expect(reports.length).toBe(reportedAtEnd);
+	},
+	LIMIT_TRIAL_BUDGET_MS,
+);
 
 test(
 	'switches no more once a stall ended the calibration, though the frames come again',

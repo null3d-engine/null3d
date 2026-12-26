@@ -409,6 +409,7 @@ impl<B: FrameBuilder> World<B> {
             shadow_lights: &self.shadow_lights,
             light_table: self.light_table.as_ref(),
             pipelines_built: built,
+            joins_built: built,
             draws: self.draws,
             animations: self.animations.as_ref(),
             morphs: &self.morphs,

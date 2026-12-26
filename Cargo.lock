@@ -349,6 +349,7 @@ version = "0.3.5"
 dependencies = [
  "null3d-core",
  "null3d-gpu",
+ "null3d-render",
 ]
 
 [[package]]

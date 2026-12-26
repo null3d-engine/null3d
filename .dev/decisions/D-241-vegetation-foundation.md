@@ -21,8 +21,8 @@ It also set the quality governor's target at 1 frame a second, so the render sca
 figures are in [tested devices](../tested-devices.md#vegetation-on-the-five-cloud-devices).
 Three rules shape them.
 
-- WebGL2 and compatibility mode cap the preset at Medium ([the chooser](../../packages/engine/src/quality/chooser.ts)).
-  So High and Ultra ran on core WebGPU only.
+- High and Ultra ran on core WebGPU only: the runs' WebGL2 and compatibility pages drew Medium's
+  settings at those presets.
 - Creek at Low on WebGPU stalls an Apple device's page after its first frame
   ([Driver bug reports](../driver-bugs.md)). Creek therefore has WebGL2 figures on the iPhone and
   the iPad, and no WebGPU figure there. The Galaxy S25 draws Creek on core WebGPU at every preset,

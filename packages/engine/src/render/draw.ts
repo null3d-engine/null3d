@@ -191,7 +191,13 @@ function generatorLoader(tier: Tier, clouds: boolean): () => Promise<unknown> {
 export async function captureFrame(
 	drawing: Drawing<Renderer>,
 	slots: Int32Array,
-): Promise<{ width: number; height: number; pixels: Uint8Array; frame: number }> {
+): Promise<{
+	width: number;
+	height: number;
+	pixels: Uint8Array;
+	frame: number;
+	digests?: string[];
+}> {
 	await drawing.nextFrame();
 	// The frame taken last names the empty renderer's background. A scene renderer ignores it: it
 	// replays the frame it took last once that frame's pipelines are built, and reports that frame,

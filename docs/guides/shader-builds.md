@@ -79,7 +79,7 @@ bunx @null3d/cli shaders record --manual --gpu webgpu --preset low
 bunx @null3d/cli shaders record --manual --gpu webgpu --preset medium
 bunx @null3d/cli shaders record --manual --gpu webgpu --preset high
 bunx @null3d/cli shaders record --manual --gpu webgpu --preset ultra
-# Then the same on --gpu compat and --gpu webgl2, which cap at medium.
+# Then the same on --gpu webgl2, and on --gpu compat, which caps at medium.
 ```
 
 Run it on each GPU path at every preset, as the automatic run records a live page. Run Low on WebGPU once more with `--live "/?aa=msaa"`. A path and a preset each turn on words of their own. The `--live <path>` option names another page than `/`. A recording covers one load of the page.
@@ -122,7 +122,7 @@ export default defineConfig({
 });
 ```
 
-A production build then copies only the builds of the listed words. A shader file whose builds the list leaves out gives way to one small module that holds no build. A table of shared paragraphs keeps only the paragraphs that the kept builds read. The build compiles none of the engine's shaders.
+A production build then copies only the builds of the listed words. A shader file whose builds the list leaves out gives way to one small module that holds no build. A table of shared paragraphs keeps only the paragraphs that the listed builds of the shader set read. The build compiles none of the engine's shaders.
 
 The list narrows your own custom materials, effects and tone curves too. A custom material builds into every variant of the standard material, on both GPU paths. With a list, the build compiles, holds and ships only the variants of the listed words. A set with no listed variant is not written, such as a material's skinned builds where no mesh skins.
 

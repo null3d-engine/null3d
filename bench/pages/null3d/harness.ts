@@ -260,6 +260,7 @@ export function runNull3dPage(
 			// One forwarding path for every quality setting that a switch names, so no page loses
 			// one by listing them by hand. A setting no switch names keeps the page's own.
 			...engineOptionsOf(options),
+			...(options.leaveOut !== null && { leaveOut: options.leaveOut as EngineOptions['leaveOut'] }),
 			...(params.has('tileShadows') && { pointLightShadows: true, shadowTiles: 24 }),
 			hold: options.hold ?? undefined,
 			...(storageKey !== undefined && { storageKey }),
@@ -322,7 +323,8 @@ export function runNull3dPage(
 			await firstFrameOrFailure(engine);
 			// When play marks lasting headroom in the stored result, in seconds from the first frame,
 			// so a result shows how much of its play the mark needed.
-			if (storageKey !== undefined && storedBefore?.headroom !== true) mark = watchMark(storageKey);
+			if (storageKey !== undefined && storedBefore?.headroom !== true)
+				mark = watchMark(storageKey, engine.capabilities.tier);
 			const own = pageOptions.measure?.(engine, log);
 			if (own) return { ...report, ...(await own), userAgent: navigator.userAgent };
 			const { warmupSeconds, measureSeconds } = options;
@@ -346,7 +348,7 @@ export function runNull3dPage(
 				...(frame && { frame }),
 				...(glTiming && { glTiming }),
 				...(storageKey !== undefined && {
-					headroom: headroomMarked(storageKey),
+					headroom: headroomMarked(storageKey, engine.capabilities.tier),
 					headroomAtS: mark?.at(),
 					storedBefore,
 				}),

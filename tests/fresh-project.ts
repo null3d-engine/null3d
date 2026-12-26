@@ -588,22 +588,39 @@ function gpuPathsConfig(list: string, outDir: string): string {
 	].join('\n');
 }
 
+/** The shader files that a build copied, as {@link copiedShaderFiles} counts them. */
+interface CopiedShaders {
+	files: number;
+	bytes: number;
+	/** The word of each build that the files hold. */
+	words: Set<number>;
+	/**
+	 * The bytes of the files of the WebGL2 path: its builds and its tables of shared paragraphs,
+	 * whose names carry its shading language. Most of its builds hold their programs as paragraphs
+	 * of those tables, so their own text lacks the program's version line.
+	 */
+	webgl2Bytes: number;
+}
+
 /**
- * The engine's shader files that a build copied: their number and bytes, and the word of each
- * build that they hold. A copy keeps the shader build's own form, whose lines the words come from,
- * and the bundler's minified chunks hold none of those lines.
+ * The engine's shader files that a build copied: their number and bytes, the word of each build
+ * that they hold, and the bytes of those of the WebGL2 path. A copy keeps the shader build's own
+ * form, whose lines the words come from, and the bundler's minified chunks hold none of those
+ * lines. Each table of shared paragraphs holds the text of one GPU path.
  */
-function copiedShaderFiles(dist: string): { files: number; bytes: number; words: Set<number> } {
+function copiedShaderFiles(dist: string): CopiedShaders {
 	const folder = join(dist, 'assets');
-	const copied = { files: 0, bytes: 0, words: new Set<number>() };
+	const copied = { files: 0, bytes: 0, words: new Set<number>(), webgl2Bytes: 0 };
 	for (const name of readdirSync(folder)) {
 		if (!name.endsWith('.js')) continue;
 		const text = readFileSync(join(folder, name), 'utf8');
 		const words = moduleWords(text);
 		const table = name.startsWith('shader-paragraphs-') || name.startsWith('shaders-unlisted-');
 		if (words.length === 0 && !table) continue;
+		const bytes = Buffer.byteLength(text);
 		copied.files++;
-		copied.bytes += Buffer.byteLength(text);
+		copied.bytes += bytes;
+		if (name.includes('glsl')) copied.webgl2Bytes += bytes;
 		for (const word of words) copied.words.add(word);
 	}
 	return copied;
@@ -706,14 +723,11 @@ async function narrowsShaders(project: string, cli: string): Promise<void> {
 
 /**
  * Builds the project with its list and the WebGPU path alone. The build must copy no WebGL2 shader
- * file and far fewer bytes than the build of both paths, its page must start on WebGPU, and a page
- * that forces WebGL2 must stop with the error that names the plugin's option.
+ * file, and no more bytes of shaders than the WebGPU files of the build of both paths. Its page must
+ * start on WebGPU, and a page that forces WebGL2 must stop with the error that names the plugin's
+ * option.
  */
-async function shipsOnePath(
-	project: string,
-	vite: string,
-	both: { files: number; bytes: number },
-): Promise<void> {
+async function shipsOnePath(project: string, vite: string, both: CopiedShaders): Promise<void> {
 	writeFileSync(
 		join(project, 'vite.webgpu.config.ts'),
 		gpuPathsConfig('shader-permutations.txt', 'dist-webgpu'),
@@ -731,16 +745,21 @@ async function shipsOnePath(
 		(name) =>
 			name.includes('glsl') && readFileSync(join(assets, name), 'utf8').includes('#version 300 es'),
 	);
+	const bothWebgpu = both.bytes - both.webgl2Bytes;
 	console.log(
-		`  WebGPU alone: ${webgpu.files} shader files, ${webgpu.bytes.toLocaleString('en-US')} bytes, against ${both.files} files, ${both.bytes.toLocaleString('en-US')} bytes on both paths`,
+		`  WebGPU alone: ${webgpu.files} shader files, ${webgpu.bytes.toLocaleString('en-US')} bytes, against ${both.files} files, ${both.bytes.toLocaleString('en-US')} bytes on both paths, of which ${bothWebgpu.toLocaleString('en-US')} are WebGPU's`,
 	);
 	if (glsl.length > 0)
 		throw new Error(
 			`the build that ships WebGPU alone copied ${glsl.length} WebGL2 shader files, such as ${glsl[0]}`,
 		);
-	if (webgpu.bytes * 4 > both.bytes)
+	if (webgpu.webgl2Bytes > 0)
 		throw new Error(
-			`the build that ships WebGPU alone copied ${webgpu.bytes} bytes of shaders, not a quarter of the ${both.bytes} on both paths`,
+			`the build that ships WebGPU alone copied ${webgpu.webgl2Bytes} bytes of the WebGL2 path's shader files`,
+		);
+	if (webgpu.bytes > bothWebgpu)
+		throw new Error(
+			`the build that ships WebGPU alone copied ${webgpu.bytes} bytes of shaders, more than the ${bothWebgpu} of WebGPU's files in the build of both paths`,
 		);
 	console.log('\nStart the build that ships WebGPU alone');
 	await withBrowser(dist, true, async (browser, server) => {

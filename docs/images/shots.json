@@ -167,7 +167,7 @@
 		],
 		"steps": "Join the three files in a row with a label under each.",
 		"alt": "The same sphere gallery drawn on WebGPU, WebGPU compatibility mode and WebGL2.",
-		"caption": "One sketch on each tier. Compatibility mode and WebGL2 run at most the Medium preset, so they look a little softer.",
+		"caption": "One sketch on each tier. Compatibility mode runs at most the Medium preset, so it looks a little softer.",
 		"files": [
 			"examples/environment/",
 			"tests/image/references/chrome-real-gpu/webgpu/demo-environment.png",
@@ -1886,7 +1886,7 @@
 		"id": "api/quality/presets-side-by-side",
 		"pages": ["api/quality#intro"],
 		"source": "scripted",
-		"steps": "Development build on WebGPU (WebGL2 caps Ultra to Medium): examples/?demo=creek&preset=low&hold=0.5, then medium, high, ultra. Join the four.",
+		"steps": "Development build on WebGPU: examples/?demo=creek&preset=low&hold=0.5, then medium, high, ultra. Join the four.",
 		"alt": "The creek showcase at the Low, Medium, High and Ultra presets.",
 		"caption": "What quality.preset changes.",
 		"files": ["examples/showcase/creek/"],

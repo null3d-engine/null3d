@@ -1018,3 +1018,132 @@ fn a_surface_gap_measures_how_close_a_point_or_spot_light_stands() {
         None
     );
 }
+
+#[test]
+fn the_place_key_moves_only_when_a_light_crosses_a_step_of_its_place() {
+    let mut world = World::new();
+    let (sun_object, sun) = world.light(kind::DIRECTIONAL, [0.0; 3], NO_TURN);
+    let lamp = world.ranged(kind::POINT, [2.0, 1.2, -3.4], 8.0);
+    world.frame(None);
+    let key = |world: &World| world.lights.place_key(&world.scene, world.scene.parity());
+    let first = key(&world);
+
+    // A sun that turns from the horizon to straight overhead crosses a step at 11.25, 33.75, 56.25
+    // and 78.75 degrees: four changes in 90 one-degree turns, and none in a sway of a few degrees.
+    let mut changes = 0;
+    let mut last = first;
+    for degree in 1..=90 {
+        let angle = (degree as f32).to_radians();
+        world
+            .scene
+            .set_rotation(sun_object, turn([1.0, 0.0, 0.0], -angle))
+            .unwrap();
+        world.frame(None);
+        let now = key(&world);
+        changes += u32::from(now != last);
+        last = now;
+    }
+    assert_eq!(changes, 4);
+    for sway in [-4.0_f32, 4.0, 0.0] {
+        world
+            .scene
+            .set_rotation(
+                sun_object,
+                turn([1.0, 0.0, 0.0], -(90.0 + sway).to_radians()),
+            )
+            .unwrap();
+        world.frame(None);
+        assert_eq!(key(&world), last, "a sway of {sway} degrees");
+    }
+
+    // The lamp's position counts in steps of a quarter of its range, 2 meters here.
+    let lamp_object = world.lights.object(lamp).unwrap();
+    let before = key(&world);
+    world
+        .scene
+        .set_position(lamp_object, [2.8, 1.2, -3.4])
+        .unwrap();
+    world.frame(None);
+    assert_eq!(key(&world), before, "a move within its step");
+    world
+        .scene
+        .set_position(lamp_object, [3.2, 1.2, -3.4])
+        .unwrap();
+    world.frame(None);
+    let moved = key(&world);
+    assert_ne!(moved, before, "a move past a step");
+    world.lights.set_value(lamp, value::RANGE, 16.0).unwrap();
+    world.frame(None);
+    assert_ne!(key(&world), moved, "a range that doubles");
+    world.lights.set_value(lamp, value::RANGE, 8.0).unwrap();
+    world.frame(None);
+    assert_eq!(key(&world), moved);
+
+    // A light that gives no light, or hides, counts for nothing.
+    world.lights.set_value(lamp, value::INTENSITY, 0.0).unwrap();
+    world
+        .scene
+        .set_position(lamp_object, [30.0, 1.0, -3.0])
+        .unwrap();
+    world.frame(None);
+    let dark = key(&world);
+    world
+        .scene
+        .set_position(lamp_object, [-30.0, 1.0, -3.0])
+        .unwrap();
+    world.frame(None);
+    assert_eq!(key(&world), dark, "a dark light that moves");
+    world.lights.set_color(sun, color::MAIN, [0.0; 3]).unwrap();
+    world.frame(None);
+    let none = key(&world);
+    world
+        .scene
+        .set_rotation(sun_object, turn([1.0, 0.0, 0.0], -0.5))
+        .unwrap();
+    world.frame(None);
+    assert_eq!(key(&world), none, "a black sun that turns");
+}
+
+#[test]
+fn two_lamps_that_trade_places_make_a_new_place_key() {
+    let mut world = World::new();
+    let a = world.ranged(kind::POINT, [0.0, 1.0, 0.0], 4.0);
+    let b = world.ranged(kind::POINT, [8.0, 1.0, 0.0], 4.0);
+    world.frame(None);
+    let key = |world: &World| world.lights.place_key(&world.scene, world.scene.parity());
+    let before = key(&world);
+    let (oa, ob) = (
+        world.lights.object(a).unwrap(),
+        world.lights.object(b).unwrap(),
+    );
+    world.scene.set_position(oa, [8.0, 1.0, 0.0]).unwrap();
+    world.scene.set_position(ob, [0.0, 1.0, 0.0]).unwrap();
+    world.frame(None);
+    assert_ne!(key(&world), before);
+}
+
+#[test]
+fn a_light_along_an_axis_or_a_diagonal_sits_in_the_middle_of_a_step() {
+    // Noise of a millionth of a radian about a common direction leaves the key as it is.
+    let mut world = World::new();
+    let (sun_object, _) = world.light(kind::DIRECTIONAL, [0.0; 3], NO_TURN);
+    let key = |world: &World| world.lights.place_key(&world.scene, world.scene.parity());
+    for (axis, angle) in [
+        ([1.0, 0.0, 0.0], 0.0),
+        ([1.0, 0.0, 0.0], -FRAC_PI_2),
+        ([1.0, 0.0, 0.0], -FRAC_PI_4),
+        ([0.0, 1.0, 0.0], FRAC_PI_4),
+        ([0.0, 1.0, 0.0], FRAC_PI_2),
+    ] {
+        let mut keys = Vec::new();
+        for noise in [-1e-6_f32, 0.0, 1e-6] {
+            world
+                .scene
+                .set_rotation(sun_object, turn(axis, angle + noise))
+                .unwrap();
+            world.frame(None);
+            keys.push(key(&world));
+        }
+        assert!(keys.windows(2).all(|w| w[0] == w[1]), "{axis:?} {angle}");
+    }
+}
