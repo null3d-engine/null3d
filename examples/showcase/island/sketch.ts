@@ -311,9 +311,12 @@ const AMBIENT_NIGHT = { sky: '#2a3550', ground: '#14161c', intensity: 0.14 } as 
 /**
  * The island's lit fog: the dry haze over the sea and the town, with the low sun's shafts through
  * it and the lamps' cones at night. The haze is very thin across the island's kilometres, so the
- * lit part is strong and reaches far.
+ * lit part is strong and reaches far. By night the same strength would lay a gray veil over the
+ * harbor and a bright line on the far sea, so it falls off as the town's lamps come to full power.
  */
-const SHAFTS = { intensity: 6, anisotropy: 0.6, distance: 2200 } as const;
+const SHAFTS = { day: 6, night: 0.5, anisotropy: 0.6, distance: 2200 } as const;
+/** The share of the lamps' power above which the twilight is over and the air turns to its night. */
+const LAMPS_AFTER_DUSK = 0.4;
 
 /**
  * A fair summer sky: heaps of cumulus over the sea, with blue between them.
@@ -618,7 +621,7 @@ export default defineSketch(async (ctx) => {
 		// The eye sees little color by moonlight, and the lamps keep their own.
 		nightEye: 0.8,
 		exposureAt: {
-			Dawn: 1.15,
+			Dawn: 0.8,
 			Golden: 2,
 			Dusk: 4.2,
 			Night: 0.8,
@@ -629,14 +632,22 @@ export default defineSketch(async (ctx) => {
 		sunAt: { Night: 0.5 },
 		// The low sun keeps the walls warm, and a little less red in it leaves blue in the shade and on
 		// the sea.
-		sunTintAt: { Dawn: [0.72, 1, 1.85], Golden: [0.85, 1, 1.35], Night: [1.55, 1.35, 1] },
+		sunTintAt: { Dawn: [0.81, 1, 1.6], Golden: [0.85, 1, 1.35], Night: [1.55, 1.35, 1] },
 		environmentAt: { Dawn: 1.5, Dusk: 5.5, Night: 1.8 },
 		// A morning haze pales the hills with distance and leaves the near walls clear. It is gray at
 		// dusk, and would cover the last light over the sea.
 		// At noon it would gray the blue sky and the clouds that stand in it.
-		haze: { Dawn: 5, Midday: 0.35, Golden: 0.35, Dusk: 0.03 },
+		haze: { Dawn: 1.2, Midday: 0.35, Golden: 0.35, Dusk: 0.03 },
 		fogTint: [0.62, 0.88, 1.3],
-		volumetric: SHAFTS,
+		volumetric: {
+			// The stage reads this with each write of the look, so it follows the eased hour.
+			get intensity() {
+				const dark = Math.max(0, stage.lamps - LAMPS_AFTER_DUSK) / (1 - LAMPS_AFTER_DUSK);
+				return SHAFTS.day + (SHAFTS.night - SHAFTS.day) * dark;
+			},
+			anisotropy: SHAFTS.anisotropy,
+			distance: SHAFTS.distance,
+		},
 		backdrop: [0.02, 0.025, 0.04],
 	});
 	// The lens follows the hour. The vignette eases from its strength by day to its strength by
