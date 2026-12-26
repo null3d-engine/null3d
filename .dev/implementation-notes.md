@@ -1772,8 +1772,8 @@ So the shaders that only debug drawing or a test page draws with have `first_use
 manifest, and each target's builds of one get a module of their own. The templates of the debug
 drawing hold an empty set of builds (`gpu/debug-shaders.ts`), in development builds alone. The
 sketch thread asks the thread that draws for a view's modules before it sets the view, and its
-frames draw the view from before until the answer comes. The first frame, a held picture and a replay
-wait for the answer. A load that fails, or that gets no answer within a time limit, keeps the view
+frames draw the view from before until the answer comes. The first frame, a held picture, a replay
+and a warm-up wait for the answer. A load that fails, or that gets no answer within a time limit, keeps the view
 from before and reports E1451. It also fails a held picture and a replay, which would show another view. The view's first frame then waits until its pipelines are built.
 The debug lines need no answer: their pipeline waits as for a feature's first use. `start-shaders.test.ts` fails when another shader joins the shared module.
 
