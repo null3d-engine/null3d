@@ -245,12 +245,13 @@ export class StagingRing {
 			onMapped: () => {
 				slot.free = true;
 			},
-			// A lost device or a destroyed ring rejects the mapping; the slot is gone for good.
+			// A lost device, a destroyed ring or a browser out of memory rejects the mapping. The slot is
+			// gone for good, and its buffer gives its memory back.
 			onFailed: () => {
 				const index = this.slots.indexOf(slot);
 				if (index < 0) return;
 				this.slots.splice(index, 1);
-				this.memory.addBuffers(-capacity);
+				this.drop(slot);
 			},
 		};
 		this.slots.push(slot);
