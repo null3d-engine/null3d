@@ -3935,9 +3935,9 @@ pub fn take_texture_reload() -> u32 {
     })
 }
 
-// Stops a texture's load again for good, after the page could not load its texels: it keeps the
-// levels it holds and drops no more.
-/// Stops a texture's load again for good.
+// Stops a texture's load again, after the page could not load its texels: it keeps the levels it
+// holds and drops no more, until the next loss of the GPU asks once more.
+/// Stops a texture's load again until the next loss of the GPU.
 #[wasm_bindgen(js_name = failTextureReload)]
 pub fn fail_texture_reload(texture: u32) {
     with_engine(|e| {

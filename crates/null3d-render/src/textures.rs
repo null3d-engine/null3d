@@ -340,6 +340,9 @@ struct TextureSlot {
     /// True when a load again takes every level, as a light map's does, whose levels differ in
     /// what they hold. The memory budget drops no level of such a texture.
     whole: bool,
+    /// True once a load again failed for good. The budget then leaves the texture as it is, and the
+    /// next loss of the GPU asks for its texels once more.
+    failed: bool,
     /// True while the texture waits to move to another array in the next recorded frame.
     moving: bool,
     /// True once a shader reads the texture as a texture array, which names the layer itself. The
@@ -405,6 +408,7 @@ impl TextureSlot {
             held_back: 0,
             reloadable: false,
             whole: false,
+            failed: false,
             moving: false,
             alone: false,
             reload: None,

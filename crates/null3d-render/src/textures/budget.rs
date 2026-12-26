@@ -112,6 +112,7 @@ fn may_drop(slot: &TextureSlot, key: ArrayKey, dropped: u32) -> bool {
     slot.owner == Handle::NONE
         && slot.reloadable
         && !slot.whole
+        && !slot.failed
         && dropped < MAX_DROPPED_LEVELS
         && key.kind == Kind::Layers
         && key.mips >= 2
@@ -232,6 +233,7 @@ impl TextureStore {
         }
         slot.reloadable = true;
         slot.whole = whole;
+        slot.failed = false;
         Ok(())
     }
 
@@ -289,12 +291,12 @@ impl TextureStore {
         slot.reload.map(|level| (level, slot.incoming))
     }
 
-    /// Stops a texture's load again for good, because the page could not load its texels: the
-    /// texture keeps the levels it holds, and drops no more.
+    /// Stops a texture's load again, because the page could not load its texels: the texture keeps
+    /// the levels it holds and drops no more, until the next loss of the GPU asks once more.
     pub fn fail_reload(&mut self, texture: Handle) {
         self.cancel_reload(texture);
         if let Ok(slot) = self.slot_mut(texture) {
-            slot.reloadable = false;
+            slot.failed = true;
         }
     }
 
@@ -534,6 +536,7 @@ impl TextureStore {
             let texture = &self.textures[slot as usize];
             if texture.owner != Handle::NONE
                 || !texture.reloadable
+                || texture.failed
                 || texture.dropped == 0
                 || texture.moving
                 || texture.reload.is_some()
@@ -823,6 +826,7 @@ impl TextureStore {
                 && texture.reload.is_none()
                 && texture.state == State::Empty
             {
+                self.textures[slot as usize].failed = false;
                 let generation = u32::from(self.handles.generations()[slot as usize]);
                 self.ask_reload(Handle::new(slot, generation), texture.dropped);
             }
@@ -1569,6 +1573,27 @@ mod tests {
             assert!(h.store.ready_layer(texture).is_some(), "it draws again");
         }
         assert_eq!(h.store.used_bytes(), held, "with the levels that it had");
+    }
+
+    #[test]
+    fn a_file_that_failed_to_load_again_is_asked_for_at_the_next_loss_and_not_before() {
+        let mut h = Harness::new();
+        let texture = settled(&mut h, 1, 256)[0];
+        for _ in 0..2 {
+            h.lose_gpu();
+            assert_eq!(h.store.take_reload(), Some(texture));
+            h.store.fail_reload(texture);
+            for _ in 0..4 {
+                h.frame();
+            }
+            assert_eq!(h.store.take_reload(), None);
+            assert_eq!(h.store.ready_layer(texture), None);
+        }
+        h.lose_gpu();
+        load_again(&mut h, texture);
+        h.frame();
+        h.frame();
+        assert!(h.store.ready_layer(texture).is_some());
     }
 
     #[test]
