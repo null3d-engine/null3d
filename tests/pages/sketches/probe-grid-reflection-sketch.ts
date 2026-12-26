@@ -6,7 +6,8 @@
 //
 // The other views stand under an even sky, so each difference in a reflection comes from the grid.
 // ?view=ball draws a metal ball in front of one wall, and ?view=puddle draws still water in a narrow
-// lane, seen from above. ?probe adds a reflection probe in the lane.
+// lane, seen from above. ?probe adds a reflection probe in the lane, and ?rough sets the roughness of
+// the water, as rough as dry ground.
 //
 // ?grid=plain and ?grid=live light the scene with a light probe grid, and without ?grid the
 // environment lights it alone.
@@ -96,7 +97,9 @@ export default defineSketch(
 		const metal = materials.standard({
 			color: [1, 1, 1],
 			metalness: 1,
-			roughness: name === 'ball' || name === 'puddle' ? 0.05 : 0.15,
+			roughness: Number(
+				params.get('rough') ?? (name === 'ball' || name === 'puddle' ? 0.05 : 0.15),
+			),
 		});
 		const subject =
 			name === 'ball'

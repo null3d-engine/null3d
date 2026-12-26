@@ -69,6 +69,24 @@ A puddle shows what the sky's direction is worth. The table gives a smooth puddl
 
 So the smooth puddle still ends a little further from the exact light than with no dimming, and the rougher one ends much closer.
 
+Dry ground needs the cone to fade out. The next table gives the mean error on level ground at a roughness of 0.95, from the same kind of calculation, with probes 2 m apart:
+
+| Place | The cone at every roughness | The cone gone from a roughness of 0.8 |
+| --- | --- | --- |
+| Lane 3 m wide, from above | 142% | 11% |
+| The same lane, looking along it | 108% | 18% |
+| Street 12 m wide | 32% | 17% |
+| Beside one wall | 25% | 7% |
+| Under one tree, looking down | 65% | 10% |
+| Grove with gaps, looking down | 217% | 27% |
+| Courtyard 8 m wide | 76% | 12% |
+| Floor inside a door | 91% | 58% |
+| Open ground | 0% | 0% |
+
+In the lane, the exact light falls from 0.250 at a roughness of 0.05 to 0.117 at 0.95. With the cone at every roughness it rose from 0.216 to 0.282, and now it falls to 0.108.
+
+Creek shows it at noon, in a strip of shaded ground beside a boulder. Before the picture's color work, the strip's blue went from 1.49 times its red to 0.95 times.
+
 ## Look
 
 The folds of Creek's cliffs get a slightly deeper shade. In Island's lane, window glass that faces a wall loses a blue reflection of a sky that it does not see. No pixel became brighter.
@@ -78,7 +96,7 @@ The folds of Creek's cliffs get a slightly deeper shade. In Island's lane, windo
 The rule is met.
 
 1. **The share of open sky is the sky that the probes see along the reflection, over the sky that open ground sees that way.** So a surface in the open keeps the whole reflection. A reflection toward the ground takes the openness of the horizon under it.
-2. **A level surface that mirrors the sky overhead reads that sky as a soft cone.** The probes' four numbers spread a lane's strip of sky over the walls beside it, so a puddle turned dark. The cone fades in over the height of the reflection and over how level the mesh is.
+2. **A level surface that mirrors the sky overhead reads that sky as a soft cone.** The probes' four numbers spread a lane's strip of sky over the walls beside it, so a puddle turned dark. The cone fades in over the height of the reflection and over how level the mesh is. It is whole up to a roughness of 0.4 and gone from 0.8, because rough ground reflects a wide lobe, which the probes' soft sky describes.
 3. **The probes' own light along the reflection takes the closed share's place,** with the frame's sun, moon and sky. Without it, a metal in a street would turn black.
 4. **It uses the four reads that the diffuse light already makes.**
 5. **Other reflections stay as they are:** the light in a reflection probe's box, mirrors, wet and glossy decals, and the coat of a clear-coated material. Screen-space reflections stay where they find an object. Where they find none, the dimmed sky shows.
@@ -88,6 +106,7 @@ Rejected:
 
 - **Less dimming on smooth surfaces.** With half the dimming at roughness 0, the error at roughness 0.15 rose. It went from 113% to 129% in Creek at 24 s, from 61% to 64% at 84 s, and from 86% to 95% in the lane.
 - **The surroundings' whole light on top of the dimmed sky.** The error rose in all twelve cases.
+- **The cone at every roughness.** Dry ground under trees kept nearly the whole blue sky, though the probes there see about half of it. So shaded ground at noon looked navy.
 - **A sharper cone for the sky overhead,** half as wide at its edge. The puddle's middle came to 0.237 in place of 0.221. But an arc showed across the puddle, and rings showed on wet cobbles. Without the limit to level surfaces, a metal ball got a bright patch with an edge.
 
 ## Limits
@@ -96,9 +115,11 @@ Rejected:
 - **A puddle seen along a lane is too dark,** because it mirrors the sky near the lane's end, which the probes cannot tell from the walls beside it. In the test lane of the puddle, the strip of sky fell from 0.053 to 0.014, where a reflection probe gives 0.051. Seen from above, the puddle keeps a part of its strip.
 - **A wet floor just inside a door is too dark.** Under an even sky of 0.4, with probes 2 m apart and a roughness of 0.05, the floor came to 0.068 against an exact 0.240. With no dimming it came to 0.400. The mean error was 94%, and 67% with no dimming.
 - **Probes far apart leave a rough puddle too bright.** With probes 6 m apart, the puddle in the lane, seen from above at a roughness of 0.4, came to 0.361 against an exact 0.200. The error was 80%, and 100% with no dimming. With probes 2 m apart it was 24%.
+- **The end of the cone costs a little in some places.** At a roughness of 0.8, the error on a lane's floor seen along the lane went from 14% to 32%, and in a street 12 m wide from 17% to 22%. On a floor inside a door at 0.7 it went from 48% to 58%.
+- **A hard border between damp and dry ground stands out more.** On white metal in the lane, stripes of roughness 0.3 and 0.95 differ 2.5 to 1, where they differed 1.6 to 1. Exact rays give about 1.9 to 1.
 - **A reflection probe gives the true mirror image,** the strip of sky included. Screen-space reflections do not repair the sky: a ray that finds no object falls back to the dimmed sky.
 - **A clear coat keeps the environment's whole reflection,** and so do wet and glossy decals, which read no grid. They still shine in shade.
 
 ## Consequences
 
-`probe_grid.wgsl` gives the open share and the surroundings' light, and `lit.wgsl` applies them. `probe-grid-reflection.spec.ts` holds the reflection in a street and in the open, the direction and the smooth bottom of a ball by a wall, and the sky strip of a puddle with a reflection probe. It draws all three paths.
+`probe_grid.wgsl` gives the open share and the surroundings' light, and `lit.wgsl` applies them. `probe-grid-reflection.spec.ts` holds the reflection in a street and in the open, the direction and the smooth bottom of a ball by a wall, the sky strip of a puddle with a reflection probe, and the smaller share of the sky that rough ground keeps. It draws all three paths.

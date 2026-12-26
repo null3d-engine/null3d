@@ -2608,7 +2608,7 @@ fn light_surface(
             let world = engine_frame.camera_world.xyz + relative;
             let reflected = reflected_direction(to_view, reflection_normal(m, normal, to_view), m.roughness);
             let environment = environment_irradiance(env, sky_normal);
-            let grid_light = probe_grid_light(engine_frame.probe_grid, world, sky_normal, reflected, vertex_normal.y, environment, bounce_share);
+            let grid_light = probe_grid_light(engine_frame.probe_grid, world, sky_normal, reflected, vertex_normal.y, environment, bounce_share, m.roughness);
             irradiance = mix(irradiance, grid_light.irradiance, grid_light.weight);
 #ifdef TRANSLUCENCY
             let grid_behind = probe_grid_behind(engine_frame.probe_grid, world, -normal, environment_irradiance(env, -normal));
