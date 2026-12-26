@@ -13,5 +13,6 @@ await buildScene({
 	models: ['trees', 'shrubs'],
 	swaying: ['trees', 'shrubs'],
 	leaves: ['trees', 'shrubs'],
+	evenTypes: [],
 	cards: (raw, model, out) => bakeCards(raw, out, model),
 });

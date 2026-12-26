@@ -3,7 +3,7 @@
 // people who hide at a door or a car, and a plan that repeats for a seed and changes with another.
 // Every mover is also held clear of the island's standing objects at a fine step of its timeline.
 import { describe, expect, it } from 'bun:test';
-import type { Material, MeshGeometry, SketchContext } from '@null3d/engine';
+import { type Material, type MeshGeometry, type SketchContext, vec3 } from '@null3d/engine';
 import { QUAY_FROM, QUAY_TO, quayWallZ, SEA_LEVEL, sandAt } from './island';
 import { HOUSE_KINDS } from './kit';
 import { doorOf, LOTS, ROAD_VERGE, ROADS, roadEdge, slopeAt } from './plan';
@@ -1034,6 +1034,47 @@ describe('the fade of an actor', () => {
 			});
 		}
 		expect(values).toBeGreaterThan(10);
+	});
+
+	it('turns a wheel about its axle, wherever the file puts its origin', () => {
+		const { batches, ctx } = fakeScene();
+		const mesh = {} as MeshGeometry;
+		const material = {} as Material;
+		const axle = [0.6, 0.3, 1.1] as const;
+		const wheel = { radius: 0.3, front: true, axle };
+		const corner = [0.5, 0, 0.8] as const;
+		const car = [axle, corner].map((position) => ({ mesh, material, position, wheel }));
+		const traffic = createTraffic(
+			ctx,
+			{ car, bus: [], people: [] },
+			{
+				people: 0,
+				cars: 1,
+				parkedCars: 0,
+				bus: false,
+				walkers: 0,
+				watch: [[0, 0, 0] as const],
+			},
+		);
+		const reach = vec3.distance(axle, corner);
+		const turns = new Set<string>();
+		for (let t = 0; t < 20; t += 0.37) {
+			traffic.update(t);
+			const [centered, cornered] = batches as [(typeof batches)[number], (typeof batches)[number]];
+			const size = centered.scales[0] as number;
+			// The axle, read back from the corner through the wheel's own turn, is where the centered one stands.
+			const back = vec3.transformQuat(
+				vec3.create(),
+				vec3.sub(vec3.create(), axle, corner),
+				Array.from(cornered.rotations.subarray(0, 4)) as [number, number, number, number],
+			);
+			for (let axis = 0; axis < 3; axis++) {
+				const found = (cornered.positions[axis] as number) + (back[axis] as number) * size;
+				expect(Math.abs(found - (centered.positions[axis] as number))).toBeLessThan(reach * 1e-3);
+			}
+			turns.add((centered.rotations[0] as number).toFixed(2));
+		}
+		expect(turns.size).toBeGreaterThan(10);
 	});
 
 	it('keeps every visible stretch fully drawn, its middle and its turn alike', () => {

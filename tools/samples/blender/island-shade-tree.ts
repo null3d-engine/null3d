@@ -10,4 +10,6 @@ await buildScene({
 	models: ['shade-tree'],
 	swaying: ['shade-tree'],
 	leanNormals: true,
+	// The wood sways with the same shader as the other trees' wood, whose bark repeats.
+	evenTypes: ['shade-tree-trunk', 'shade-tree-limbs'],
 });

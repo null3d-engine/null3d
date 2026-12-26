@@ -238,6 +238,8 @@ export interface WheelSpin {
 	readonly radius: number;
 	/** True for a front wheel, which steers into the curve. */
 	readonly front?: boolean;
+	/** The middle of the wheel in the model's meters, which it turns about. */
+	readonly axle: readonly [number, number, number];
 }
 
 /** One drawable part of a car, a bus or a person. */
@@ -3075,11 +3077,17 @@ const ROW_TURN = quat.create();
 const ROW_LOCAL = quat.create();
 const ROW_SPIN = quat.create();
 const ROW_STEER = quat.create();
-const ROW_WHEEL = quat.create();
 const ROW_ROLL = quat.create();
 const ROW_OFFSET = vec3.create();
 /** The axis of a model's roll, which is its own forward axis. */
 const FORWARD = [0, 0, 1] as const;
+
+/** How a wheel has turned in its vehicle's frame: rolled about its axle, and steered when in front. */
+function wheelTurn(wheel: WheelSpin, drive: Drive): typeof ROW_SPIN {
+	quat.setAxisAngle(ROW_SPIN, AXLE, drive.distance / wheel.radius);
+	if (!wheel.front) return ROW_SPIN;
+	return quat.multiply(ROW_SPIN, quat.setAxisAngle(ROW_STEER, UP, drive.steer), ROW_SPIN);
+}
 
 /**
  * Puts one mover's transform into every part of its model. A part keeps its own place in the file,
@@ -3119,8 +3127,16 @@ function writeRow(
 		let x = pose.x + surgeX;
 		let y = pose.y + (part.lift ?? 0) + rise;
 		let z = pose.z + surgeZ;
-		if (part.position) {
-			vec3.transformQuat(ROW_OFFSET, part.position, turn);
+		const place = part.position && vec3.copy(ROW_OFFSET, part.position);
+		const spin = part.wheel && drive && wheelTurn(part.wheel, drive);
+		if (place) {
+			if (part.wheel && spin) {
+				// A quantized wheel's origin is a corner of its box, so the origin circles the axle.
+				vec3.sub(place, place, part.wheel.axle);
+				vec3.transformQuat(place, place, spin);
+				vec3.add(place, place, part.wheel.axle);
+			}
+			vec3.transformQuat(place, place, turn);
 			x += ROW_OFFSET[0] as number;
 			y += ROW_OFFSET[1] as number;
 			z += ROW_OFFSET[2] as number;
@@ -3133,17 +3149,8 @@ function writeRow(
 		positions[row * 3] = x;
 		positions[row * 3 + 1] = y;
 		positions[row * 3 + 2] = z;
+		if (spin) quat.multiply(turn, turn, spin);
 		const q = part.rotation ? quat.multiply(ROW_LOCAL, turn, part.rotation) : turn;
-		if (part.wheel && drive) {
-			quat.setAxisAngle(ROW_SPIN, AXLE, drive.distance / part.wheel.radius);
-			if (part.wheel.front) {
-				quat.setAxisAngle(ROW_STEER, UP, drive.steer);
-				quat.multiply(ROW_WHEEL, ROW_STEER, ROW_SPIN);
-				quat.multiply(q, q, ROW_WHEEL);
-			} else {
-				quat.multiply(q, q, ROW_SPIN);
-			}
-		}
 		rotations[row * 4] = q[0] as number;
 		rotations[row * 4 + 1] = q[1] as number;
 		rotations[row * 4 + 2] = q[2] as number;

@@ -7,7 +7,8 @@
 #     --python tools/samples/blender/island-shade-tree.py -- <output folder> --raw <folder>
 #
 # `bun tools/samples/blender/island-shade-tree.ts <folder> --raw <folder>` runs it and optimizes the
-# file. The raw folder holds the scan's 1K glTF files in a folder named by its Poly Haven id.
+# file. The raw folder holds the scan's 1K glTF files in a folder named by its Poly Haven id, and the
+# 2K picture of the trunk's color beside their textures.
 #
 # It writes `shade-tree.glb` with three parts, `shade-tree-trunk`, `shade-tree-limbs` and
 # `shade-tree-leaves`, with lower levels of each. The second texture coordinates hold the sway.
@@ -31,6 +32,20 @@ SCAN = 'island_tree_01'
 SEED = 7411
 # How much lighter an old olive's dry bark is than the scan's.
 BARK_LIGHT = 2.1
+# How much of the scan's own hue the bark keeps, and the warm gray, in linear light, that takes its place.
+BARK_HUE = 0.12
+BARK_GRAY = (1.05, 1.0, 0.86)
+# The lightness of bark, in the scan's linear light, over which it nears the palest that wood may be.
+BARK_PALE = (0.15, 0.2)
+# The side of the scan's picture that the bark's measures in texels count on.
+BARK_SIDE = 1024
+# The lightness that the scan's smooth, pale soil takes at the trunk's foot, and the piece of clear
+# bark, in texels from the lower left corner, whose grain it takes.
+FOOT_LIGHT = 0.1
+FOOT_GRAIN = ((640, 880), (640, 830))
+# The steepest slope that a groove's side nears. A steeper one turns whole texels away from the sun
+# on a trunk of this few triangles, and they show as black steps.
+GROOVE = 0.7
 # The triangles of the trunk and of the limbs at each level.
 TRUNK = (15000, 4500, 900)
 LIMBS = (12000, 5300)
@@ -214,15 +229,68 @@ def olive(pixels):
     return out
 
 
-def weathered(image):
-    """Turns the scan's dark, damp bark into the dry gray bark of an old olive, in linear light."""
+def blurred(values, reach):
+    """The mean of the texels up to `reach` away along each axis, across the picture's borders."""
+    for axis in (0, 1):
+        around = [(0, 0)] * values.ndim
+        around[axis] = (reach + 1, reach)
+        sums = np.cumsum(np.pad(values, around, 'wrap'), axis, dtype=np.float64)
+        count, wide = values.shape[axis], 2 * reach + 1
+        ends, starts = np.take(sums, range(wide, count + wide), axis), np.take(sums, range(count), axis)
+        values = ((ends - starts) / wide).astype(np.float32)
+    return values
+
+
+def ramp(low, high, values):
+    t = np.clip((values - low) / (high - low), 0, 1)
+    return t * t * (3 - 2 * t)
+
+
+def read_pixels(image):
     pixels = np.empty(image.size[0] * image.size[1] * 4, np.float32)
     image.pixels.foreach_get(pixels)
-    pixels = pixels.reshape(-1, 4)
-    linear = np.where(pixels[:, :3] <= 0.04045, pixels[:, :3] / 12.92, ((pixels[:, :3] + 0.055) / 1.055) ** 2.4)
-    light = linear @ np.array([0.2126, 0.7152, 0.0722], np.float32)
-    dry = np.clip((0.6 * linear + 0.4 * light[:, None]) * BARK_LIGHT, 0, 0.8)
-    pixels[:, :3] = np.where(dry <= 0.0031308, dry * 12.92, 1.055 * np.maximum(dry, 1e-6) ** (1 / 2.4) - 0.055)
+    return pixels.reshape(image.size[1], image.size[0], 4)
+
+
+def barked(light):
+    """Gives the pale, smooth soil at the scan's foot the tone and the grain of its bark."""
+    scale = light.shape[0] // BARK_SIDE
+    wide = blurred(light, 10 * scale)
+    uneven = np.sqrt(np.maximum(blurred(light * light, 10 * scale) - wide * wide, 0)) / wide
+    soil = blurred(ramp(0.13, 0.19, wide) * (1 - ramp(0.25, 0.45, uneven)), 6 * scale)
+    grain = (light / wide)[tuple(slice(low * scale, high * scale) for low, high in FOOT_GRAIN)]
+    # The piece repeats mirrored, so it has no seams.
+    row = np.concatenate((grain, grain[:, ::-1]), 1)
+    tile = np.concatenate((row, row[::-1]), 0)
+    rows, columns = (np.arange(side) % tile.shape[k] for k, side in enumerate(light.shape))
+    bark = np.minimum(wide, FOOT_LIGHT) * np.clip(tile[np.ix_(rows, columns)], 0.35, 1.9)
+    return light * (1 - soil) + bark * soil
+
+
+def weathered(image):
+    """Turns the scan's dark, damp bark into the dry gray bark of an old olive, in linear light."""
+    pixels = read_pixels(image)
+    srgb = pixels[..., :3]
+    linear = np.where(srgb <= 0.04045, srgb / 12.92, ((srgb + 0.055) / 1.055) ** 2.4)
+    scanned = np.maximum(linear @ np.array([0.2126, 0.7152, 0.0722], np.float32), 1e-4)
+    light = barked(scanned)
+    knee, palest = BARK_PALE
+    light = np.where(light > knee, knee + (palest - knee) * (1 - np.exp((knee - light) / (palest - knee))), light)
+    hue = BARK_HUE * linear / scanned[..., None] + (1 - BARK_HUE) * np.array(BARK_GRAY, np.float32)
+    dry = np.clip(light[..., None] * hue * BARK_LIGHT, 0, 1)
+    pixels[..., :3] = np.where(dry <= 0.0031308, dry * 12.92, 1.055 * np.maximum(dry, 1e-6) ** (1 / 2.4) - 0.055)
+    image.pixels.foreach_set(pixels.ravel())
+    image.pack()
+
+
+def worn(image):
+    """Flattens the steepest sides of the bark's grooves in a normal map, and keeps the gentle relief."""
+    pixels = read_pixels(image)
+    normal = pixels[..., :3] * 2 - 1
+    slope = normal[..., :2] / np.maximum(normal[..., 2:], 0.05)
+    slope /= np.sqrt(1 + (slope * slope).sum(-1, keepdims=True) / GROOVE**2)
+    up = 1 / np.sqrt(1 + (slope * slope).sum(-1, keepdims=True))
+    pixels[..., :3] = np.concatenate((slope * up, up), -1) * 0.5 + 0.5
     image.pixels.foreach_set(pixels.ravel())
     image.pack()
 
@@ -302,7 +370,11 @@ def main():
     tree.matrix_world.identity()
     for node in tree.data.materials[slot_of(tree, SCAN)].node_tree.nodes:
         if node.type == 'TEX_IMAGE' and 'diff' in node.image.name:
+            # A visitor stands an arm's length from the trunk, so its color takes the larger picture.
+            node.image = bpy.data.images.load(os.path.join(raw, SCAN, 'textures', f'{SCAN}_diff_2k.jpg'))
             weathered(node.image)
+        elif node.type == 'TEX_IMAGE' and '_nor' in node.image.name:
+            worn(node.image)
     trunk_slot, leaf_slot, twig_slot = slot_of(tree, SCAN), slot_of(tree, '_leaves'), slot_of(tree, '_branches')
     co = positions(tree.data)
     top, reach = float(co[:, 2].max()), float(np.hypot(co[:, 0], co[:, 1]).max())
