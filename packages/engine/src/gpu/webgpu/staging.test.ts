@@ -17,7 +17,7 @@ afterAll(() => {
 /** A device whose buffers map at once, and which lists every buffer it made. */
 function fakeDevice() {
 	const buffers: { size: number; destroyed: boolean }[] = [];
-	const state = { lost: false };
+	const state = { lost: false, fails: false };
 	const device = {
 		createBuffer({ size }: GPUBufferDescriptor) {
 			const buffer = {
@@ -28,7 +28,7 @@ function fakeDevice() {
 					return new ArrayBuffer(size);
 				},
 				unmap() {},
-				mapAsync: () => Promise.resolve(),
+				mapAsync: () => (state.fails ? Promise.reject(new Error('no map')) : Promise.resolve()),
 				destroy() {
 					buffer.destroyed = true;
 				},
@@ -92,6 +92,21 @@ describe('StagingRing', () => {
 		expect(ring.write(target, 0, new ArrayBuffer(MAX_CAPACITY + 4), 0, MAX_CAPACITY + 4)).toBe(
 			false,
 		);
+	});
+
+	it('destroys a buffer that the browser could not map again', async () => {
+		const { device, buffers, state } = fakeDevice();
+		const memory = new GpuMemory();
+		const ring = new StagingRing(device, memory);
+		state.fails = true;
+		await frame(ring, [4096]);
+		expect(ring.capacities()).toEqual([]);
+		expect(buffers.map((buffer) => buffer.destroyed)).toEqual([true]);
+		expect(memory.bytes[BUFFER_BYTES]).toBe(0);
+		// The next frame makes a buffer of its own.
+		state.fails = false;
+		expect(await frame(ring, [4096])).toEqual([true]);
+		expect(buffers.map((buffer) => buffer.destroyed)).toEqual([true, false]);
 	});
 
 	it('leaves the uploads to the queue when a lost device took the mapped memory', async () => {
