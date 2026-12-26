@@ -3,7 +3,8 @@
 // edges on a gray deck at noon. A march that finds a cloud's edge roughly draws bright patches on
 // clouds that a sun on the horizon lights from below. The spec counts how often the picture jumps
 // from one place to the next, so it needs no reference picture. Every layer above a cloud shades it,
-// in whatever order the layers stand in the list.
+// in whatever order the layers stand in the list. A tower's base thins out over a short height, where a
+// cut at the layer's floor would draw a sharp line.
 import { expect, type Page, test } from '@playwright/test';
 import { pageResult } from '../lib/page-result.ts';
 
@@ -17,6 +18,8 @@ const [WIDTH, HEIGHT] = [640, 360];
 const PAGE_MS = 180_000;
 /** How far apart the two places of a jump lie, in pixels. */
 const APART = 6;
+/** How far under a cloud's base the open sky must not start yet, in places of a picture. */
+const UNDER = 2 * WIDTH;
 
 /** The red of each pixel of a scene's picture, row by row. */
 async function reds(page: Page, gpu: string, scene: string) {
@@ -65,6 +68,16 @@ for (const gpu of ['webgpu', 'compat', 'webgl2']) {
 	}) => {
 		test.setTimeout(PAGE_MS + 60_000);
 		expect(await jumps(page, gpu, 'horizon', 200, 24)).toBeLessThan(1000);
+	});
+
+	test(`the base of a tower ends softly, with no cut line, on ${gpu}`, async ({ page }) => {
+		test.setTimeout(PAGE_MS + 60_000);
+		const picture = await reds(page, gpu, 'base');
+		let cuts = 0;
+		for (let at = 0; at + UNDER < picture.length; at++)
+			if ((picture[at] as number) - (picture[at + UNDER] as number) >= 16) cuts++;
+		console.log(`CLOUDLIGHT base ${gpu}: ${cuts} cuts`);
+		expect(cuts).toBeLessThan(150);
 	});
 
 	test(`the order of two layers that overlap changes nothing on ${gpu}`, async ({ page }) => {
