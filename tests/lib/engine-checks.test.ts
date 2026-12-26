@@ -180,6 +180,17 @@ describe('the start stage checks of the engine page', () => {
 		).toBe(1);
 	});
 
+	it('rejects a second report of any other start stage, though an optional stage splits the two', () => {
+		const repeats = [
+			['core-download', 'memory-wait', 'core-download', 'core', 'sketch', 'first-frame'],
+			['core-download', 'core', 'pipelines', 'core', 'sketch', 'first-frame'],
+			['core-download', 'core', 'sketch', 'texture-decode', 'sketch', 'first-frame'],
+			['core-download', 'core', 'sketch', 'first-frame', 'pipelines', 'first-frame'],
+		];
+		for (const stages of repeats)
+			expect(stageProblems(stages)).toEqual([`the start reported the stages ${stages.join(', ')}`]);
+	});
+
 	it('rejects a start stage that is missing, out of order or unknown', () => {
 		expect(stageProblems(['core-download', 'core', 'first-frame']).length).toBe(1);
 		expect(stageProblems(['core', 'core-download', 'sketch', 'first-frame']).length).toBe(1);

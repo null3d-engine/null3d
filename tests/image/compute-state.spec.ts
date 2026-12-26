@@ -6,6 +6,9 @@
 import { type ConsoleMessage, expect, type Page, test } from '@playwright/test';
 import { pageResult } from '../lib/page-result.ts';
 
+// Each test opens its own page, so the file runs in parallel and its tests can spread over shards.
+test.describe.configure({ mode: 'parallel' });
+
 /** True on CI's software renderer, which draws these pages several times slower than a GPU. */
 const softwareGpu = () => test.info().project.name.startsWith('chromium-swiftshader');
 
