@@ -648,6 +648,11 @@ impl Created {
         self.frame.is_some()
     }
 
+    /// True when a list of the scene created the pipeline in frame `frame` or before.
+    pub fn made_by(&self, frame: u32) -> bool {
+        !self.ahead && self.frame.is_some_and(|created| built_by(created, frame))
+    }
+
     /// True once the pipeline works, as [`PipelineCache::built`] says of a render pipeline.
     pub fn built(&self, builds: BuildsAhead, pipelines_built: u32) -> bool {
         !(self.ahead && builds.stalled)

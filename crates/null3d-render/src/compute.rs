@@ -146,6 +146,8 @@ pub(crate) struct ComputePasses {
     /// The frame being recorded, and the newest frame that drew with every pipeline built.
     frame: u32,
     pipelines_built: u32,
+    /// The first frame that drew on the GPU's device.
+    first_drawn: Option<u32>,
     /// What the current frame may take for built.
     builds: BuildsAhead,
     /// The values of the last turn of each view's pass that came before its pipeline was built, or
@@ -193,6 +195,7 @@ impl ComputePasses {
             created_in: [Created::default(); MAX_VIEWS],
             frame: 0,
             pipelines_built: 0,
+            first_drawn: None,
             builds: BuildsAhead::default(),
             owed: [None; MAX_VIEWS],
             uploaded: [None; MAX_VIEWS],
@@ -288,6 +291,24 @@ impl ComputePasses {
         self.pipelines_built = pipelines_built;
     }
 
+    /// Notes that the frame draws.
+    pub(crate) fn note_drawn(&mut self) {
+        self.first_drawn.get_or_insert(self.frame);
+    }
+
+    /// True when the pipeline of the pass at view place `place` is known to be built. The first frame
+    /// that draws waits for the pipelines that exist by then. The later ones may wait for none,
+    /// though pipelines for other presets still build and no frame has drawn with every one built.
+    fn knows_built(&self, place: usize, pass: &Compute) -> bool {
+        let created = &self.created_in[place];
+        self.pipelines[place] == Some((pass.template, pass.history))
+            && if self.pipelines_built == 0 {
+                self.first_drawn.is_some_and(|first| created.made_by(first))
+            } else {
+                created.built(self.builds, self.pipelines_built)
+            }
+    }
+
     /// Takes the turn of the pass at view place `place`, which fills the buffers of an instance draw,
     /// and returns true when the frame runs the pass though its turn has not come. `turn` is true
     /// when its turn comes in this frame, and `ready` once it has all that it needs but its pipeline.
@@ -305,11 +326,7 @@ impl ComputePasses {
         turn: bool,
         ready: bool,
     ) -> bool {
-        // The first frame waits for every pipeline, and its own list creates this one.
-        let runs = ready
-            && (self.pipelines_built == 0
-                || self.pipelines[place] == Some((pass.template, pass.history))
-                    && self.created_in[place].built(self.builds, self.pipelines_built));
+        let runs = ready && self.knows_built(place, pass);
         if turn {
             self.owed[place] = (!runs).then_some(pass.values);
             return false;
@@ -677,6 +694,7 @@ impl ComputePasses {
         self.created = false;
         self.pipelines = [None; MAX_VIEWS];
         self.created_in = [Created::default(); MAX_VIEWS];
+        self.first_drawn = None;
         self.uploaded = [None; MAX_VIEWS];
         self.bound = [[None; 2]; MAX_VIEWS];
         self.viewed = [0; MAX_VIEWS];

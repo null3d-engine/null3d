@@ -5342,6 +5342,9 @@ impl FrameGraph {
     /// here, before the frame's passes read them.
     fn begin_compute_frame(&mut self, list: &mut DrawList) -> Result<(), RecordError> {
         self.owed_runs = 0;
+        if self.frame_draws {
+            self.compute.note_drawn();
+        }
         for place in 1..self.declared_views.len() {
             if self.compute_views & (1 << place) == 0 {
                 self.compute.forget_run(place);
@@ -8456,11 +8459,13 @@ mod tests {
         view.target_mut().enabled = on;
         view.target_mut().pace((64, 48), !builds.ahead);
         view.compute_pass_mut().unwrap().values[0] = value;
-        frames.sync(&[View::default(), *view]);
-        frames.set_post_values(&[], &[View::default(), *view]);
+        let views = [View::default(), *view];
+        frames.sync(&views);
+        frames.set_post_values(&[], &views);
         frames.set_frame_draws(!builds.ahead);
         frames.set_compute_builds(frame, builds, pipelines_built);
         let mut list = DrawList::with_capacity(256);
+        frames.request_buffer_passes(&mut list, &views).unwrap();
         let mut arena = UploadArena::default();
         arena.begin_frame().unwrap();
         frames
@@ -8524,13 +8529,40 @@ mod tests {
         let scene = BuildsAhead::default();
         let mut frames = frame_graph(format::RGBA16_FLOAT, Antialias::Fxaa, true, false);
         let mut view = compute_buffers();
-        let mut frame = |at: (u32, bool, f32), built| {
-            buffer_pass_frame(&mut frames, &mut view, at, (scene, built)).0
-        };
-        // Every pipeline counts as built before the first drawn frame, which waits for them.
-        assert_eq!(frame((1, true, 0.0), 0), 1);
-        assert_eq!(frame((2, false, 0.0), 0), 0);
-        assert_eq!(frame((3, false, 0.0), 2), 0);
+        for start in [0, 100] {
+            let mut frame = |at: (u32, bool, f32), built| {
+                buffer_pass_frame(&mut frames, &mut view, at, (scene, built)).0
+            };
+            // The first frame that draws waits for its pipelines.
+            assert_eq!(frame((start + 1, true, 0.0), 0), 1);
+            assert_eq!(frame((start + 2, false, 0.0), 0), 0);
+            // The pass's pipeline is there in each later frame, whatever else still builds.
+            assert_eq!(frame((start + 3, true, 0.0), 0), 1);
+            assert_eq!(frame((start + 4, false, 0.0), 0), 0);
+            assert_eq!(frame((start + 5, false, 0.0), start + 4), 0);
+            // A new device builds every pipeline again, and its first frame waits for them.
+            frames.reset_gpu();
+        }
+    }
+
+    #[test]
+    fn a_pass_of_buffers_that_joins_while_the_first_pipelines_build_owes_a_run() {
+        let scene = BuildsAhead::default();
+        let mut frames = frame_graph(format::RGBA16_FLOAT, Antialias::Fxaa, true, false);
+        let mut view = compute_buffers();
+        // Pipelines for other presets still build after the first drawn frame, so no frame has
+        // drawn with every pipeline built. A lost device starts that again.
+        for start in [0, 100] {
+            let mut frame = |at: (u32, bool, f32), built| {
+                buffer_pass_frame(&mut frames, &mut view, at, (scene, built)).0
+            };
+            assert_eq!(frame((start + 1, false, 0.0), 0), 0);
+            assert_eq!(frame((start + 10, true, 0.0), 0), 1);
+            assert_eq!(frame((start + 11, false, 0.0), 0), 0);
+            assert_eq!(frame((start + 12, false, 0.0), start + 11), 1);
+            assert_eq!(frame((start + 13, false, 0.0), start + 12), 0);
+            frames.reset_gpu();
+        }
     }
 
     #[test]

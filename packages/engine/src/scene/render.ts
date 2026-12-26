@@ -579,7 +579,8 @@ export class Render {
 	/**
 	 * Keeps a new pass, so the next frame draws it and builds its pipelines. The frames wait for the
 	 * pipelines of a pass whose texture would show blank until then. A pass that fills the buffers of
-	 * an instance draw holds no frame: the draw shows no instance until the pass has run.
+	 * an instance draw holds no frame: until the pass has run, the draw shows the count that the
+	 * sketch gave it.
 	 */
 	private keep(pass: RenderPass, fillsBuffers = false): RenderPass {
 		this.passes.push(pass);
