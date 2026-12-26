@@ -155,10 +155,7 @@
 				"bounce light on webgpu, ultra at scale 1, timed on and off": 0
 			},
 			"bounce-estimate.spec.ts": {
-				"the 8-bit path's estimate never finds the bounce light negligible where HDR color's measure finds that it shows": 66,
-				"the 8-bit path's estimate never finds the bounce light negligible where HDR color's measure finds that it shows, all but the grass at High and Ultra": 300,
-				"the 8-bit path's estimate never finds the bounce light negligible where HDR color's measure finds that it shows, vegetation-grass-shadow at high": 600,
-				"the 8-bit path's estimate never finds the bounce light negligible where HDR color's measure finds that it shows, vegetation-grass-shadow at ultra": 600
+				"the 8-bit path's estimate never finds the bounce light negligible where HDR color's measure finds that it shows": 66
 			},
 			"bounce-gloss.spec.ts": {
 				"the metal floor sends no specular light to the white box, webgl2": 25,
@@ -568,7 +565,7 @@
 				"the time-of-day demo's card closes over a settled scene, on webgpu": 13
 			},
 			"demo-interaction.spec.ts": {
-				"a demo starts at the choice that the address names, in its sketch and on its buttons": 360,
+				"a demo starts at the choice that the address names, in its sketch and on its buttons": 12,
 				"a demo the page left while its part loaded leaves the next demo's page alone, when the part fails": 7,
 				"a demo the page left while its part loaded leaves the next demo's page alone, when the part loads": 6,
 				"a demo whose drawing fails at its first frame shows the failure on its loading card": 7,
@@ -587,18 +584,18 @@
 				"the deterministic simulation demo's page part stops when its engine fails": 15,
 				"the deterministic simulation demo's page part stops with the demo, by its signal or its engine's destroy": 35,
 				"the deterministic simulation demo's room fill ends quietly when the stop cuts it short": 14,
-				"the instances demo draws with WebGL2 after the GPU refused its shaders, and shows no failure": 780,
-				"the replay demo draws with WebGL2 after the GPU refused its shaders, and shows no failure": 780
+				"the instances demo draws with WebGL2 after the GPU refused its shaders, and shows no failure": 20,
+				"the replay demo draws with WebGL2 after the GPU refused its shaders, and shows no failure": 33
 			},
 			"demo-sky.spec.ts": {
-				"the ocean demo draws its sky live, on webgl2": 600,
-				"the ocean demo draws its sky live, on webgpu": 600,
-				"the terrain demo draws its sky live, on webgl2": 600,
-				"the terrain demo draws its sky live, on webgpu": 600,
-				"the time-of-day demo draws its sky live, on webgl2": 600,
-				"the time-of-day demo draws its sky live, on webgpu": 600,
-				"the water demo draws its sky live, on webgl2": 600,
-				"the water demo draws its sky live, on webgpu": 600
+				"the ocean demo draws its sky live, on webgl2": 35,
+				"the ocean demo draws its sky live, on webgpu": 31,
+				"the terrain demo draws its sky live, on webgl2": 29,
+				"the terrain demo draws its sky live, on webgpu": 78,
+				"the time-of-day demo draws its sky live, on webgl2": 26,
+				"the time-of-day demo draws its sky live, on webgpu": 23,
+				"the water demo draws its sky live, on webgl2": 43,
+				"the water demo draws its sky live, on webgpu": 56
 			},
 			"depth.spec.ts": {
 				"every thread mode draws the depth mode that ?depth= asks for, with the same fighting pixels": 7,
@@ -1404,9 +1401,9 @@
 				"clouds-flat on compat": 2,
 				"clouds-flat on webgl2": 2,
 				"clouds-flat on webgpu": 3,
-				"clouds-layers on compat": 300,
-				"clouds-layers on webgl2": 300,
-				"clouds-layers on webgpu": 300,
+				"clouds-layers on compat": 87,
+				"clouds-layers on webgl2": 105,
+				"clouds-layers on webgpu": 254,
 				"clouds-layers-planes on compat": 6,
 				"clouds-layers-planes on webgl2": 4,
 				"clouds-layers-planes on webgpu": 11,
@@ -3380,19 +3377,19 @@
 				"a local light close to a curved surface shadows only itself, the first front cases, on webgl2": 19
 			},
 			"local-shadow-near-front-a-webgpu-compat.spec.ts": {
-				"a local light close to a curved surface shadows only itself, the first front cases, on webgpu-compat": 440
+				"a local light close to a curved surface shadows only itself, the first front cases, on webgpu-compat": 84
 			},
 			"local-shadow-near-front-a-webgpu.spec.ts": {
-				"a local light close to a curved surface shadows only itself, the first front cases, on webgpu": 440
+				"a local light close to a curved surface shadows only itself, the first front cases, on webgpu": 66
 			},
 			"local-shadow-near-front-b-webgl2.spec.ts": {
 				"a local light close to a curved surface shadows only itself, the last front cases, on webgl2": 29
 			},
 			"local-shadow-near-front-b-webgpu-compat.spec.ts": {
-				"a local light close to a curved surface shadows only itself, the last front cases, on webgpu-compat": 440
+				"a local light close to a curved surface shadows only itself, the last front cases, on webgpu-compat": 40
 			},
 			"local-shadow-near-front-b-webgpu.spec.ts": {
-				"a local light close to a curved surface shadows only itself, the last front cases, on webgpu": 440
+				"a local light close to a curved surface shadows only itself, the last front cases, on webgpu": 51
 			},
 			"local-shadow-near-known-webgl2.spec.ts": {
 				"a local light close to a curved surface shadows only itself, the known shadows, on webgl2": 10
@@ -3407,19 +3404,19 @@
 				"a local light close to a curved surface shadows only itself, the first other cases, on webgl2": 24
 			},
 			"local-shadow-near-other-a-webgpu-compat.spec.ts": {
-				"a local light close to a curved surface shadows only itself, the first other cases, on webgpu-compat": 440
+				"a local light close to a curved surface shadows only itself, the first other cases, on webgpu-compat": 84
 			},
 			"local-shadow-near-other-a-webgpu.spec.ts": {
-				"a local light close to a curved surface shadows only itself, the first other cases, on webgpu": 440
+				"a local light close to a curved surface shadows only itself, the first other cases, on webgpu": 72
 			},
 			"local-shadow-near-other-b-webgl2.spec.ts": {
 				"a local light close to a curved surface shadows only itself, the last other cases, on webgl2": 19
 			},
 			"local-shadow-near-other-b-webgpu-compat.spec.ts": {
-				"a local light close to a curved surface shadows only itself, the last other cases, on webgpu-compat": 440
+				"a local light close to a curved surface shadows only itself, the last other cases, on webgpu-compat": 90
 			},
 			"local-shadow-near-other-b-webgpu.spec.ts": {
-				"a local light close to a curved surface shadows only itself, the last other cases, on webgpu": 440
+				"a local light close to a curved surface shadows only itself, the last other cases, on webgpu": 78
 			},
 			"lod-cost.spec.ts": {
 				"levels of detail on compat at high, timed on and off": 0,

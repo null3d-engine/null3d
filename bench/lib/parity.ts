@@ -511,26 +511,25 @@ const MODEL_LIMITS: Partial<Record<(typeof MODEL_NAMES)[number], number>> = {
  * The limits of those model scenes in compatibility mode alone, which are looser than the scene's
  * own: its 8-bit path averages edge samples after it encodes them, so bright edges on black differ
  * from three.js only there. Measured on a Mac and under SwiftShader: the instanced cubes 0.40%
- * and 0.40% against nothing on the other tiers, meshopt's the same cubes 0.40% and 0.40%, and the
- * clear coat test's tiles 0.20% and 0.20% against 0.07% elsewhere. The shared lit shader's
- * two-level light map changes every lit material's compiled shader, and the lamp has no light map
- * of its own: its explicit level-0 radiance sample shifts SwiftShader's edge rounding on the
- * masked glass. The lamp measures 0.218% in compatibility mode under SwiftShader and 0.185% on the
- * other tiers, against the 0.120% by which three.js's two renderers differ. The scene's own limit
- * covers that share, so it keeps no limit for its compatibility tier alone. Its difference is fine
- * marks on the same rim, beads and glass edges, and the pictures look the same.
+ * and 0.40% against nothing on the other tiers, and meshopt's the same cubes 0.40% and 0.40%.
  *
- * The dispersion, toy car and masked glass models hold glass, which lets light through, so
- * compatibility mode draws them in HDR color with FXAA, where three.js keeps MSAA. They differ from
- * three.js on their edges alone: under SwiftShader every pixel by which they differ lies within one
- * pixel of a step of more than 8 levels in either picture. Each takes its figure with a small
- * margin: dispersion 1.240%, the toy car 0.380% and the masked glass 0.611%.
+ * The clear coat, dispersion, iridescence, KTX2, toy car and masked glass models each hold a
+ * material that blends or lets light through, so compatibility mode draws them in HDR color with
+ * FXAA, where three.js keeps MSAA. They differ from three.js on their edges alone: under SwiftShader
+ * every pixel by which they differ lies within one pixel of a step of more than 8 levels in either
+ * picture. Each takes its figure with a small margin: the clear coat tiles 0.901%, the clear coat
+ * over the environment 0.573%, dispersion 1.240%, the metal iridescence grid 2.706%, the
+ * iridescent Suzanne 0.586%, KTX2 0.475%, the toy car 0.380% and the masked glass 0.611%.
  */
 const MODEL_COMPAT_LIMITS: Partial<Record<(typeof MODEL_NAMES)[number], number>> = {
 	instancing: 0.5,
 	'meshopt-ext': 0.5,
-	clearcoat: 0.3,
+	clearcoat: 1,
+	'clearcoat-env': 0.7,
 	dispersion: 1.4,
+	'iridescence-metallic': 3,
+	'iridescence-suzanne': 0.7,
+	ktx2: 0.6,
 	'toy-car': 0.5,
 	'transmission-mask': 0.7,
 };

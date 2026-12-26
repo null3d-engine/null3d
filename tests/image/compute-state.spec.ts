@@ -235,8 +235,6 @@ for (const { tier, query } of TIERS) {
 	});
 }
 
-// The layers of a pass and the cascades of the sun's shadow map take ids of the same table. A pass
-// takes at most 128 layers on the compute paths; WebGL2 draws at most 32.
 // The frame-cost tests time their frames, so they run one after another in one worker, and no
 // other test of the group draws while one measures. The file's other tests stay parallel.
 test.describe('frame cost', () => {
@@ -272,6 +270,8 @@ test.describe('frame cost', () => {
 	}
 });
 
+// The layers of a pass and the cascades of the sun's shadow map take ids of the same table. A pass
+// takes at most 128 layers on the compute paths; WebGL2 draws at most 32.
 for (const { tier, query } of TIERS.slice(0, 2)) {
 	for (const [layers, maps] of [
 		[63, 0],
