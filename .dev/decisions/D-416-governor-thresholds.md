@@ -2,7 +2,7 @@
 
 Status: proposed by M1-G5, kept by M1-G6 from the S4 traces of the three devices, and changed by M1-K5. The stress test passes, and the Safari runs that have run pass. A sketch's own budgets are decided by the owner, as M2-P3 proposed. Pending: the owner's answer on a CPU-bound scene and on low-latency mode; the iPad's governor plan with `?render=main`; the A/B run of its display checks; and the walk with a budget on a phone or tablet. Task: M1-G5, M1-K5, M2-R3, M2-P3.
 
-Summary: The governor steps the render scale first, then the far cascades, the shadow filter and bloom, and steps up only after 5 s with room. Each step down needs a second over the budget, and each setting keeps its own wait. A sketch's own systems share one scale in steps of 0.25, and a budget's step comes before the render scale's.
+Summary: The governor steps the render scale first, then the far cascades, the shadow filter and bloom, and steps up only after 5 s with room. Each step down needs a second over the budget, and each setting keeps its own wait. A sketch's own systems share one scale in steps of 0.25, and a budget's step comes before the render scale's. On a slow GPU, play starts at the render scale that the calibration's GPU time asks for.
 
 ## Question
 
@@ -23,6 +23,7 @@ The governor keeps the thresholds of dynamic resolution (M1-G4) for every step. 
 | Room to spare | Intervals within 102% of the budget on average since the room started, with a GPU delay within 125% in each window |
 | Step up | After 5 s with room. Each setting keeps its own wait. A step up is on trial for 30 s: a step down from its setting in that time doubles the wait before the next step up into it, up to 80 s. A step down after the trial sets that setting's wait back to 5 s |
 | Settle after a step | 1 s |
+| First render scale | The whole scale, or lower where the calibration timed the GPU over the target's frame ([below](#the-first-render-scale-of-play)) |
 | Grace | 2 s after the first frame, after a pause, and while textures wait to upload |
 | Order | Render scale in steps of 0.05, then the far cascades' interval doubled up to 8, then the shadow filter from 5 to 3, then bloom's samples halved down to a quarter while bloom is on (M2-F1). Up in the reverse order. A sketch's budgets step by 0.25 in turn with the render scale, a budget's step first (M2-P3, below) |
 
@@ -218,3 +219,31 @@ The browser test's walk (`tests/pages/lib/governor.ts`) registers a budget with 
 
 The walk passed on WebGPU and WebGL2 in Chrome on a Mac's GPU, with all 46 tests of `governor.spec.ts` and `quality.spec.ts`. No phone or tablet has run the walk with a budget.
 
+## The first render scale of play
+
+### Rule
+
+At the end of a calibration, the engine reads the last round of the preset that it keeps. Where the GPU's timer took longer than the target's frame, and longer than the CPU's work, play starts at a lower render scale. About 40% of the GPU's time counts as fixed, and the rest follows the pixels. The scale is the one at which the sum fits the target's frame. It lands on a whole step of 0.05, and never under the range's floor.
+
+A later visit that runs the stored result works out the same scale from the stored round. Nothing changes in these cases:
+
+- The GPU path has no timer. The GPU delay counts waits too, so it does not stand in.
+- The CPU's work takes as long as the GPU's. Fewer pixels would not help.
+- The device draws on the CPU, or the governor is off.
+- The sketch fixes the render scale.
+
+In play, the scale still moves by one step at a time.
+
+### Data
+
+Island at Low on a Pixel 9 in Chrome, with a target of 30 frames per second. The calibration's round at the whole scale read 66.8 ms of GPU time and 27.3 ms of CPU work. The loading card went away 86 s after the start. The governor then took 73 s to walk from the whole scale to 0.5, since it took a step back and waited. Before 0.5, play ran at 13.3 frames per second. In the first 50 s at 0.5 it ran at 19.4, with 36 ms of GPU time.
+
+Half the scale draws a quarter of the pixels. With 67 ms at the whole scale and 36 ms at half, the fixed part is 0.38 of the whole.
+
+A simulation of the real governor on that phone's times gives 18.5 s for the walk when no step is taken back. With views that change the GPU's time by 15%, the limit of 110% took steps back: half the walks took 31 s or more, and a tenth took 56 s or more. With a limit of 150% for steps of the render scale (rule 2 of [D-237](D-237-governor-slow-frames.md)), the median and the slowest tenth both took 18.5 s. The first scale leaves no walk at all.
+
+### Options rejected
+
+- Larger steps in play. A scale that jumps is easy to see, and frames in play give no GPU time to work a size out from.
+- A stored scale. The store keeps the round that the scale follows from, so a second field could only disagree with it.
+- No step of the render scale while the GPU's time fits the target and the CPU's does not. Such a step only costs sharpness. The GPU's timer is off during play, so the rule needs it on for every phone, and it needs another way into the lowest tier, which waits for the scale's floor. On the Pixel 9 both times were over the target, so the rule would have skipped no step there.

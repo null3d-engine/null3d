@@ -1727,6 +1727,8 @@ export class SketchRunner {
 			this.setupRefreshHz = refreshRate(this.metrics);
 			this.governorLoop?.startTarget(this.setupRefreshHz);
 			const calibrates = !this.holdsFrames && this.sketch.quality.calibrateTo !== undefined;
+			const { calibrated } = this.sketch.quality;
+			if (calibrated) this.startScale(calibrated, this.quality.preset);
 			this.calibratesOnCall = options.calibrateOnCall === true;
 			if (calibrates) {
 				// A sketch that calibrates later, or whose scene lacks a part, leaves the start with no
@@ -2170,7 +2172,8 @@ export class SketchRunner {
 	 * as it is. While the engine runs, the page hears of each switch with the rounds so far, and
 	 * that the calibration ended, with its result when it measured one. A scene whose settling
 	 * failed never settles for the page, so a calibration that has not measured yet ends then with
-	 * no result. The governor's target starts at the one that the calibration measured against.
+	 * no result. The governor starts at the target that the calibration measured against, and at the render
+	 * scale that its GPU time asks for.
 	 * `viewShown` says that the game's own view shows while it measures. Resolves with true when it
 	 * measured.
 	 */
@@ -2196,13 +2199,21 @@ export class SketchRunner {
 				.catch((error) => console.warn(`null3D could not switch the preset: ${messageOf(error)}`));
 		}
 		const measured = check !== undefined && check.rounds.length > 0;
-		if (check && measured) this.governorLoop?.takeTarget(check.targetFps);
+		if (check && measured) {
+			this.governorLoop?.takeTarget(check.targetFps);
+			this.startScale(check, check.endedAt);
+		}
 		try {
 			this.quality.report(check);
 		} catch (error) {
 			console.warn(`null3D could not report the calibration: ${messageOf(error)}`);
 		}
 		return measured;
+	}
+
+	/** Starts play at the render scale that `check` measured for `preset`, where the governor runs. */
+	private startScale(check: PresetCheck, preset = this.quality.preset): void {
+		if (this.quality.settings.governor) this.governorLoop?.startScale(check, preset);
 	}
 
 	/**

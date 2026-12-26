@@ -386,6 +386,26 @@ test.describe('on a phone', () => {
 		expect([named.mode.presetCheck, named.calibration]).toEqual([null, []]);
 	});
 
+	test("a later visit starts play at the render scale that the stored round's GPU time asks for", async ({
+		page,
+	}) => {
+		const query = 'gpu=webgpu&target-fps=2&key=phone-scale';
+		await openQuality(page, query);
+		// The store then says that Low held here with almost two frames of GPU time in each frame.
+		await page.evaluate(() => {
+			const key = 'null3d.calibration:phone-scale';
+			const stored = JSON.parse(localStorage.getItem(key) ?? '{}');
+			stored.check.endedAt = 'low';
+			Object.assign(stored.check.rounds[0], { gpuMs: 900, cpuMs: 1 });
+			localStorage.setItem(key, JSON.stringify(stored));
+		});
+		const later = await openQuality(page, query);
+		expect([later.mode.preset, later.mode.calibrates]).toEqual(['low', false]);
+		// The light scene leaves room, so the governor can have raised the scale by a few steps.
+		expect(later.quality.renderScale).toBeGreaterThanOrEqual(0.5);
+		expect(later.quality.renderScale).toBeLessThan(0.8);
+	});
+
 	for (const [gpu, climb] of [
 		['webgpu', ['low', 'medium', 'high']],
 		['compat', ['low', 'medium']],

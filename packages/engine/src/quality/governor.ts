@@ -37,7 +37,8 @@
 // quick. A step down is on trial too: when the first second judged after it came clearly slower
 // than the frames just before it, or no second could be judged in the time a trial lasts, the
 // governor takes the step back and keeps that setting closed for a wait that doubles with each
-// failure. A step that changes nothing stays. A gap between frames is a pause, and starts the
+// failure. On a GPU, a step of the render scale has a wider limit, since fewer pixels never cost it
+// much. A step that changes nothing stays. A gap between frames is a pause, and starts the
 // windows again, unless a frame was drawing through it: a frame that the GPU or the thread that
 // draws held for `GAP_MS` or more counts as a frame of its length and fills the windows it spans,
 // so a page that draws a few frames a second is judged like any other. A frame or a window that
@@ -81,8 +82,9 @@ import {
 import * as Role from '../shared/role';
 import { HELD_PERCENT } from '../shared/stats';
 import { BUDGET_STEPS, FULL_SCALE, SCALE_STEP, thousandths } from './budget';
+import { firstScale, type PresetCheck } from './check';
 import type { HeadroomWatch } from './headroom';
-import { LOWEST_TIER_SCALE, QUALITY_SETTINGS } from './presets';
+import { LOWEST_TIER_SCALE, QUALITY_SETTINGS, type QualityPreset } from './presets';
 import { CHECK_MAX_FPS, checkTargetFps, ROOM_PERCENT, WINDOW_MS } from './target';
 
 /** The longest interval between two draws of a far shadow cascade, in frames. */
@@ -175,6 +177,13 @@ export const FAILED_RAISE_MS = 30_000;
  * times slower (D-237).
  */
 export const LOWER_LOSS_PERCENT = 110;
+/**
+ * The percentage that fails a step of the render scale on a GPU. Fewer pixels never cost a GPU
+ * much, so frames that came a little slower tell of a heavier view, and a step taken back for one
+ * keeps the frames slow for the wait after it. A device that draws on the CPU keeps
+ * `LOWER_LOSS_PERCENT`.
+ */
+export const SCALE_LOSS_PERCENT = 150;
 /**
  * How long a step down may last without a judged second, in ms, before it counts as failed. The
  * second that caused the step was judged, so frames that leave no second to judge came slower. A
@@ -643,6 +652,17 @@ export class Governor {
 	}
 
 	/**
+	 * Starts the render scale at `share` of the highest scale, on a whole step below it and within
+	 * the range, as a calibration's GPU time asks (`firstScale`). A device that draws on the CPU
+	 * keeps the whole scale, where its frames cost least (D-237).
+	 */
+	startScale(share: number): void {
+		if (this.software) return;
+		const below = Math.ceil((this.high * (1 - share)) / SCALE_STEP) * SCALE_STEP;
+		this.scale = Math.max(this.low, this.high - below);
+	}
+
+	/**
 	 * Says whether the device draws on the CPU, which its reported name tells (D-174, D-237). A
 	 * software device whose first step below the whole render scale did not pay keeps the whole
 	 * scale: its two-step upscale costs about what the smaller scene saves, so every step down into
@@ -733,7 +753,7 @@ export class Governor {
 			// A step down is on trial. A held frame that came clearly slower than the frames before
 			// the step fails the trial at once, and no further step follows from it.
 			if (heldUs > 0) {
-				if (heldUs * 100 >= (state[LOWERED_FRAME_US] as number) * LOWER_LOSS_PERCENT) {
+				if (this.lostFrames(heldUs)) {
 					if (tier) this.undoLowest(now);
 					else this.undoLower(now);
 					return;
@@ -1039,9 +1059,20 @@ export class Governor {
 	}
 
 	/**
+	 * True when frames of `frameUs` came so much slower than those before the step on trial that the
+	 * step failed: `SCALE_LOSS_PERCENT` for a step of the render scale on a GPU, and
+	 * `LOWER_LOSS_PERCENT` for any other.
+	 */
+	private lostFrames(frameUs: number): boolean {
+		const { state } = this;
+		const scaleStep = (state[LOWERED_SCALE_STEP] as number) !== 0;
+		const percent = scaleStep && !this.software ? SCALE_LOSS_PERCENT : LOWER_LOSS_PERCENT;
+		return frameUs * 100 >= (state[LOWERED_FRAME_US] as number) * percent;
+	}
+
+	/**
 	 * Ends the trial of the last step down once a second has been judged since it, and tells
-	 * whether the step failed: its frames came `LOWER_LOSS_PERCENT` of the frame time just before
-	 * it or slower, or no second was judged within `LOWER_TRIAL_MS`. A step that held is kept, and the
+	 * whether the step failed: its frames came too much slower than just before it (`lostFrames`), or no second was judged within `LOWER_TRIAL_MS`. A step that held is kept, and the
 	 * level it went to opens again at the shortest wait.
 	 */
 	private lowerFailed(now: number): boolean {
@@ -1052,7 +1083,7 @@ export class Governor {
 		if (second < 0) return now - lowered > LOWER_TRIAL_MS;
 		state[LOWERED_AT] = -1;
 		state[LOWERED_TIER] = 0;
-		if (second * 100 >= (state[LOWERED_FRAME_US] as number) * LOWER_LOSS_PERCENT) return true;
+		if (this.lostFrames(second)) return true;
 		const level = this.level();
 		this.floorUntil[level] = -1;
 		this.floorAfter[level] = FLOOR_AFTER_MS;
@@ -1393,6 +1424,15 @@ export class GovernorLoop {
 	 */
 	takeTarget(hz: number): void {
 		this.targetHz[0] = checkTargetFps(hz, this.maxTargetHz);
+	}
+
+	/**
+	 * Starts the render scale where the GPU time that `check` measured at `preset` fits the target,
+	 * so play on a slow GPU does not begin with many steps down.
+	 */
+	startScale(check: PresetCheck, preset: QualityPreset): void {
+		const targetFps = Math.min(check.targetFps, this.maxTargetHz);
+		this.governor.startScale(firstScale(check, preset, targetFps));
 	}
 
 	/**
