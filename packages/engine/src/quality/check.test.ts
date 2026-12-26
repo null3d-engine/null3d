@@ -5,8 +5,6 @@ import {
 	CHECK_MAX_FPS,
 	CLIMB_COST_RATIO,
 	checkTargetFps,
-	FIXED_GPU_SHARE,
-	firstScale,
 	frameCostMs,
 	frameRate,
 	holdsTarget,
@@ -18,6 +16,7 @@ import {
 	roomAbove,
 	roundRate,
 } from './check';
+import { FIXED_GPU_SHARE, firstScale } from './first-scale';
 
 describe('the preset check', () => {
 	it("targets the display's refresh rate, at most 60 and at most the ?fps= rate", () => {

@@ -82,7 +82,8 @@ import {
 import * as Role from '../shared/role';
 import { HELD_PERCENT } from '../shared/stats';
 import { BUDGET_STEPS, FULL_SCALE, SCALE_STEP, thousandths } from './budget';
-import { firstScale, type PresetCheck } from './check';
+import type { PresetCheck } from './check';
+import { firstScale } from './first-scale';
 import type { HeadroomWatch } from './headroom';
 import { LOWEST_TIER_SCALE, QUALITY_SETTINGS, type QualityPreset } from './presets';
 import { CHECK_MAX_FPS, checkTargetFps, ROOM_PERCENT, WINDOW_MS } from './target';
