@@ -340,16 +340,7 @@ function waveHeightAt(
 ): void {
 	const math = waterMath();
 	if (math) {
-		out[0] = math.waveHeight(
-			place[0] as number,
-			place[1] as number,
-			place[2] as number,
-			settings[0] as number,
-			settings[1] as number,
-			settings[2] as number,
-			current[0] as number,
-			current[1] as number,
-		);
+		math.waveHeight(place, settings, current, out);
 		return;
 	}
 	const x = place[0] as number;
