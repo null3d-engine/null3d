@@ -5653,13 +5653,18 @@ describe('SketchRunner and quality presets', () => {
 		const scaleAfter = async (
 			quality: Partial<QualityStart>,
 			drawing: Partial<FakeDrawing> = {},
+			picks: 'low' | 'medium' = 'low',
 		) => {
-			const { context, updates, stopDrawing } = await start(() => ({}), undefined, {
+			const setup: Parameters<typeof start>[0] = (ctx) => {
+				if (picks !== 'low') ctx.quality.setPreset(picks);
+				return {};
+			};
+			const { context, updates, stopDrawing } = await start(setup, undefined, {
 				quality: { ...MEDIUM, ...presetOf('low'), ...quality },
 				drawing: { presentedMs: 30, completedMs: 30, gpuMs: 25, ...drawing },
 			});
 			stopDrawing();
-			expect(context.quality.preset).toBe('low');
+			expect(context.quality.preset).toBe(picks);
 			return { scale: context.quality.renderScale, check: updates.at(-1)?.check };
 		};
 		const first = await scaleAfter({ calibrateTo: 'low' });
@@ -5672,6 +5677,16 @@ describe('SketchRunner and quality presets', () => {
 		expect((await scaleAfter({ calibrated, settledScale: 900 })).scale).toBe(0.9);
 		// One that settled lower, on a hot device, does not lower this visit.
 		expect((await scaleAfter({ calibrated, settledScale: 500 })).scale).toBe(0.65);
+		// Its scale is the start preset's, so a preset that the setup picks keeps its own.
+		const both: PresetCheck = {
+			...calibrated,
+			rounds: [
+				...calibrated.rounds,
+				...calibrated.rounds.map((round) => ({ ...round, preset: 'medium' as const })),
+			],
+		};
+		const picked = await scaleAfter({ calibrated: both, settledScale: 900 }, {}, 'medium');
+		expect(picked.scale).toBe(0.65);
 		// A preset that held the target, or one that the processor held back, starts whole.
 		const measured = (times: object): PresetCheck => ({
 			...calibrated,
@@ -5691,6 +5706,10 @@ describe('SketchRunner and quality presets', () => {
 				})
 			).scale,
 		).toBe(1);
+		const ungoverned = presetSettings('low', { governor: false, minRenderScale: 0.5 });
+		expect((await scaleAfter({ calibrated, settledScale: 900, settings: ungoverned })).scale).toBe(
+			1,
+		);
 		const fixed = presetSettings('low', { ...GOVERNED, minRenderScale: 1 });
 		expect((await scaleAfter({ calibrated, settings: fixed })).scale).toBe(1);
 	});
