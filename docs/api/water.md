@@ -312,11 +312,16 @@ those two values do not apply here.
 
 The bend of the view through the surface follows the depth too, but it levels off at about 0.3 m of
 water, and it ends at every waterline. A longer bend would land on stones and boats from far around,
-and draw their outlines a second time. The color still follows the whole depth.
+and draw their outlines a second time. The color still follows the whole depth. Close to a rock or a
+boat that stands out of the water, the bend shrinks, so the bed runs on up to it without a jump.
 
 With `bed: 'scene'`, the bend also follows the depth of the place that it shows, so a round stone
 under the water shows once. Each pixel of water then reads the picture's depth once more, and five
 times more beside a stone.
+
+Every pixel of water also reads the depth twice to find what stands out of the water nearby. Close to
+such a thing it reads six times more. Far water, whose bend is under a pixel, skips those reads.
+With `bed: 'shape'`, a pixel over a stone or a boat's hull reads the depth once more.
 
 ## The view from under the water
 
@@ -593,7 +598,8 @@ Weaker light needs more red, and 0.044 keeps this color free of the line at dusk
 `distance` also needs more: the bed's green and blue then reach deeper, where the red has gone.
 
 The sea bends the view of its bed by about 0.3 m of water at most, since a longer bend would draw a
-boat's outline a second time. Its color still follows the whole depth.
+boat's outline a second time. Close to a boat or a rock the bend shrinks, as in a river. Its color
+still follows the whole depth.
 
 The sea's default `color` is dark and darkens the bed at every depth, so the example sets a white
 one. The scene's lights light the water's own color, so it darkens at night. From below, the surface

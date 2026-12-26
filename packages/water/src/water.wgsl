@@ -1303,6 +1303,20 @@ fn bend_over(depth: f32) -> f32 {
     return BEND_DEPTH * (1.0 - exp(-max(depth, 0.0) / BEND_DEPTH));
 }
 
+/// How the depth value of level water changes from one pixel to the next across and down the picture,
+/// where `clip` is a point of the water in clip space. Each water has one level, so the camera alone
+/// gives this change. It is not taken between neighboring pixels: a graphics compiler may move that
+/// into a branch that some of them skip, where it has no sure value.
+fn level_slope(clip: vec4f) -> vec2f {
+    // Over a flat sheet the depth value changes evenly on screen. So two level steps, along the
+    // world's x and z, tell how it changes.
+    let east = camera.viewProjection[0].xyz * clip.w - clip.xyz * camera.viewProjection[0].w;
+    let south = camera.viewProjection[2].xyz * clip.w - clip.xyz * camera.viewProjection[2].w;
+    let turn = east.x * south.y - east.y * south.x;
+    let change = vec2f(east.z * south.y - east.y * south.z, east.x * south.z - east.z * south.x);
+    return change / select(turn, 1e-9, abs(turn) < 1e-9) * vec2f(2.0, -2.0) / frame.resolution;
+}
+
 /// The water at one pixel, for the view that it bends: its place from the camera, the bent ray, its
 /// pixel and depth value, the change of that value from pixel to pixel, and the camera's height.
 struct BentView {
@@ -1326,6 +1340,39 @@ fn landing(view: BentView, bend: f32) -> vec2f {
 fn depth_there(view: BentView, pixel: vec2f) -> f32 {
     let water = distance_of(max(view.own.z + dot(view.slope, pixel - view.own.xy), 0.0));
     return (sceneDistance(pixel / frame.resolution) / max(water, 1e-4) - 1.0) * view.height;
+}
+
+/// The halvings of the search for the rim of a thing that stands out of the water, and the pixels
+/// before that rim that count as the rim itself.
+const RIM_HALVES: i32 = 6;
+const DRY_RIM_BLUR: f32 = 1.5;
+
+/// The bend of the view, at most `bend`, that never reaches a thing that stands out of the water. The
+/// view that lands on such a thing misses the ground, which the thing hides there. So from twice the
+/// bend away from the thing's rim, the view goes half the way to the rim. The ground then spreads out
+/// evenly up to the rim, with no line across it.
+fn bend_beside(view: BentView, bend: f32) -> f32 {
+    let reach = landing(view, 2.0 * bend);
+    // A bend of less than a pixel moves nothing that shows, so it needs no look at the scene.
+    let moved = distance(reach, view.own.xy);
+    if moved < 2.0 {
+        return bend;
+    }
+    if depth_there(view, reach) >= 0.0 && depth_there(view, landing(view, bend)) >= 0.0 {
+        return bend;
+    }
+    var clear = 0.0;
+    var hidden = 2.0 * bend;
+    for (var half = 0; half < RIM_HALVES; half++) {
+        let middle = 0.5 * (clear + hidden);
+        if depth_there(view, landing(view, middle)) < 0.0 {
+            hidden = middle;
+        } else {
+            clear = middle;
+        }
+    }
+    let blur = DRY_RIM_BLUR * 2.0 * bend / moved;
+    return 0.5 * max(clear - blur, 0.0);
 }
 
 /// The bend of the view in x, and the depth of the water over the place that it shows in y, for a
@@ -1511,12 +1558,30 @@ fn surface(input: SurfaceInput) -> Surface {
     // The light takes the color of the water over what the bent view shows: the bed, or a stone that
     // stands nearer than the bed that the shape describes.
     var shown = nearer;
-    let change = vec2f(dpdx(input.fragCoord.z), dpdy(input.fragCoord.z) * rows);
-    if input.frontFacing && material.bedFromShape < 0.5 && depth > 0.0 {
+    let across = min(length(dpdx(p)), length(dpdy(p)));
+    let levelChange = fwidth(level);
+    if input.frontFacing && depth > 0.0 {
         let ray = refract(-input.viewDirection, s.normal, INTO_WATER);
-        let fitted = fitted_bend(BentView(input.relativePosition, ray, input.fragCoord.xyz, change, fall * distance), depth);
-        bent = fitted.x;
-        shown = max(fitted.y, 0.0);
+        let view = BentView(input.relativePosition, ray, input.fragCoord.xyz, level_slope(clip), fall * distance);
+        let beside = bend_beside(view, bent);
+        if beside < bent {
+            bent = max(beside, 0.02);
+            if material.bedFromShape < 0.5 {
+                // On the last pixel beside a thing even the short view can land on the thing. The
+                // pixel's own ground then gives the depth, or the thing's edge would shine as if dry.
+                let there = depth_there(view, landing(view, bent));
+                shown = select(there, nearer, there < 0.0);
+            }
+        } else if material.bedFromShape < 0.5 {
+            let fitted = fitted_bend(view, depth);
+            bent = fitted.x;
+            shown = max(fitted.y, 0.0);
+        } else if nearer < depth {
+            // Over a thing that rises from a described bed, the bent view can pass the thing and land on
+            // the bed, so the light takes the depth of the place that shows.
+            let there = depth_there(view, landing(view, bent));
+            shown = select(min(there, depth), nearer, there < 0.0);
+        }
     }
     let colored = mix(shown, shown / max(fall, 1e-3), material.viewPath * grazing);
     // Foam around the stones: the map holds how near each point lies to a stone, stretched
@@ -1536,9 +1601,8 @@ fn surface(input: SurfaceInput) -> Surface {
     // breaks up at its edges rather than ending in a hard line; the share of foam stays the same.
     let foamEdge = mix(0.24, 0.14, smoothstep(0.004, 0.03, footprint));
     let stoneFoam = smoothstep(0.71 - foamEdge, 0.71 + foamEdge, near * (0.205 + 0.95 * flecks));
-    let across = min(length(dpdx(p)), length(dpdy(p)));
     let span = across / max(abs(input.viewDirection.y), 1e-3);
-    let edgeFoam = edge_foam(depth, w.x, current.z * share, flecks, fwidth(level), span);
+    let edgeFoam = edge_foam(depth, w.x, current.z * share, flecks, levelChange, span);
     var foam = max(edgeFoam, stoneFoam) * material.foamOpacity;
     // Thin foam close up is lace, since its bubbles gather in lines round clear holes.
     if material.foamOpacity < 1.0 && foam > 0.0 && footprint < LACE_FAR {
