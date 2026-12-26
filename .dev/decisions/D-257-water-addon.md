@@ -996,9 +996,10 @@ just under 4,000 triangles, below the count at which the engine plans levels for
   and mesh, the carried wave set, the wave copies, the foam map and the size gates. The demo
   `examples/water` draws both bodies and the view from below. The package's own page
   (`packages/water/page`, which the tarball leaves out) gives the listing check's page, cost and
-  allocation gates a scene to measure. Its camera circles 0.4 m above the water, turned by orbit
-  controls, so the view from under the water adds its effect and asks for the surface's height in
-  every frame, and the gates measure that path.
+  allocation gates a scene to measure. Its lake drains over an uneven lip into a gorge, so the river's
+  end and the waterfall draw their shared edge. Its camera swings before that fall, turned by orbit
+  controls. It never comes near the water, so the view from under the water adds no effect there.
+  `tests/image/water-frame-alloc.spec.ts` checks that path, with the camera low over a river's mouth.
 - **A frame's numbers.** The view from under the water turns the camera's three axes from lists it
   made once, and works the lens out only when the field of view changes; it made the axes afresh in
   every frame before. With the page's camera near the water the allocation gate read 107 to 135
