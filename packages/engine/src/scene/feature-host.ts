@@ -81,9 +81,12 @@ interface Hosted {
 	announced: boolean;
 }
 
-/** The name of the budget that a feature registers with the sketch's quality. */
-function budgetName(addon: string, feature: string): string {
-	return `feature:${addon}:${feature}`;
+/** The number of the next feature host, so each host's budgets have a key of their own. */
+let hosts = 0;
+
+/** The name of the budget that a feature of one host registers with the sketch's quality. */
+function budgetName(addon: string, feature: string, host: number): string {
+	return `feature:${addon}:${feature}:${host}`;
 }
 
 /**
@@ -127,6 +130,8 @@ export interface FeatureHandle {
  * @category api/features
  */
 export class FeatureHost {
+	/** This host's number, which gives its figures and budgets a key of their own. */
+	private readonly id = ++hosts;
 	private readonly registry = new FeatureRegistry();
 	private readonly hosted = new Map<string, Hosted>();
 	private readonly namespaces: AddonNamespaces;
@@ -210,7 +215,7 @@ export class FeatureHost {
 		const hosted = this.hosted.get(name);
 		if (hosted === undefined) return false;
 		if (DEV)
-			for (const view of hosted.feature.debugViews ?? []) unregisterAddonDebugView(view.name);
+			for (const view of hosted.feature.debugViews ?? []) unregisterAddonDebugView(view.name, view);
 		hosted.budget?.remove();
 		this.hosted.delete(name);
 		this.registry.remove(name);
@@ -258,7 +263,8 @@ export class FeatureHost {
 		this.forget();
 		for (const hosted of this.hosted.values()) {
 			if (DEV)
-				for (const view of hosted.feature.debugViews ?? []) unregisterAddonDebugView(view.name);
+				for (const view of hosted.feature.debugViews ?? [])
+					unregisterAddonDebugView(view.name, view);
 			hosted.budget?.remove();
 			this.namespaces.releaseFeature(this.addon, exportedNames(hosted.feature));
 		}
@@ -306,7 +312,7 @@ export class FeatureHost {
 		const { name } = hosted.feature;
 		const ms = budget.presets[presetIndex(hosted.preset)] as number;
 		const registered = this.options.quality.setBudget({
-			name: budgetName(this.addon, name),
+			name: budgetName(this.addon, name, this.id),
 			ms,
 			min: budget.min ?? 0,
 			onScale: (scale) => {
@@ -391,9 +397,13 @@ export class FeatureHost {
 		this.post();
 	}
 
-	/** Sends this add-on's newest figures to the page, which keeps a list for each add-on. */
+	/** Sends this host's newest figures to the page, which keeps a list for each host. */
 	private post(): void {
-		const message: FeatureStatsMessage = { addon: this.addon, features: this.figures };
+		const message: FeatureStatsMessage = {
+			addon: this.addon,
+			host: String(this.id),
+			features: this.figures,
+		};
 		this.options.page?.post(FEATURE_STATS_MESSAGE, message);
 	}
 }

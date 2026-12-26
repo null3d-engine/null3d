@@ -46,6 +46,19 @@ describe('the add-on feature figures of the page', () => {
 		expect(left.map((one) => one.name)).toEqual(['splats']);
 	});
 
+	it('keeps the figures of two hosts of one add-on apart', () => {
+		const lists = new Map<string, readonly FeatureStats[]>();
+		mergeFeatureStats(lists, { addon: 'water', host: '1', features: [figure('water')] });
+		const both = mergeFeatureStats(lists, {
+			addon: 'water',
+			host: '2',
+			features: [figure('water')],
+		});
+		expect(both.map((one) => one.name)).toEqual(['water', 'water']);
+		const left = mergeFeatureStats(lists, { addon: 'water', host: '2', features: [] });
+		expect(left.map((one) => one.name)).toEqual(['water']);
+	});
+
 	it('leaves the figures alone for a message of another shape', () => {
 		const lists = new Map<string, readonly FeatureStats[]>();
 		mergeFeatureStats(lists, { addon: 'water', features: [figure('water')] });

@@ -247,9 +247,10 @@ describe('the figures of an add-on feature', () => {
 		expect(figure?.bytes).toBe(1024 * 1024);
 		// The feature records no frame work, so the engine times none of its GPU scope.
 		expect(figure?.gpuMs).toBeNull();
-		expect(reported.at(-1)).toEqual({ addon: 'test', features: figures });
+		expect(reported.at(-1)).toMatchObject({ addon: 'test', features: figures });
+		expect(typeof reported.at(-1)?.host).toBe('string');
 		host.destroy();
-		expect(reported.at(-1)).toEqual({ addon: 'test', features: [] });
+		expect(reported.at(-1)).toMatchObject({ addon: 'test', features: [] });
 	});
 
 	it('reports a figure that changes after the link is made when the add-on refreshes it', () => {
@@ -309,6 +310,43 @@ describe('names that two add-ons cannot share', () => {
 		expect(terrain.stats).toEqual([]);
 		water.destroy();
 		terrain.destroy();
+	});
+
+	it('gives each host of one add-on its own budget, so both follow the governor', () => {
+		const quality = qualityOn('medium');
+		const namespaces = new AddonNamespaces();
+		const namespace = namespaces.claim({ name: 'water', package: '@test/water' });
+		const first = new FeatureHost({ quality, tier: 'webgpu', namespace, namespaces });
+		const second = new FeatureHost({ quality, tier: 'webgpu', namespace, namespaces });
+		const one = first.add(glow({ name: 'water' }));
+		const two = second.add(glow({ name: 'water' }));
+		stepTo(quality, 2);
+		expect([one.budgetScale, two.budgetScale]).toEqual([0.5, 0.5]);
+		expect([one.settings.cadence, two.settings.cadence]).toEqual([4, 4]);
+		two.remove();
+		stepTo(quality, 3);
+		expect(one.budgetScale).toBe(0.25);
+		expect(one.settings.cadence).toBe(8);
+		expect(one.budgetMs).toBe(1);
+		first.destroy();
+		second.destroy();
+	});
+
+	it('keeps the debug view of a second host of one add-on when the first lets its view go', () => {
+		const quality = qualityOn('medium');
+		const namespaces = new AddonNamespaces();
+		const namespace = namespaces.claim({ name: 'water', package: '@test/water' });
+		const first = new FeatureHost({ quality, tier: 'webgpu', namespace, namespaces });
+		const second = new FeatureHost({ quality, tier: 'webgpu', namespace, namespaces });
+		const view = [{ name: 'test-water-bounds', set: () => {} }];
+		first.add(glow({ name: 'water', debugViews: view }));
+		second.add(glow({ name: 'water', debugViews: view }));
+		first.remove('water');
+		expect(hasAddonDebugView('test-water-bounds')).toBe(true);
+		second.remove('water');
+		expect(hasAddonDebugView('test-water-bounds')).toBe(false);
+		first.destroy();
+		second.destroy();
 	});
 
 	it('lets one add-on add the same feature name to two hosts, and keeps the name until both let it go', () => {
