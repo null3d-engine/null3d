@@ -38,6 +38,8 @@ interface MapResult {
 	after: number[];
 	/** The frames drawn while the page sat in the back/forward cache, for `?cache`. */
 	cachedFrames: number | null;
+	/** What the sketch's error handler heard. */
+	sketchErrors: string[];
 	error?: string;
 }
 
@@ -258,19 +260,33 @@ const MAGENTA_PNG = Buffer.from(
 /** How long the file takes after the second loss, in milliseconds. */
 const LATE_MS = 500;
 
-// A map from a file needs no copy, because the engine loads the file again.
+// A map from a file needs no copy, because the engine loads the file again. So does every
+// other picture that comes from a file, and a map from data asks its own function for the data.
 for (const [gpu, tier] of [
 	['webgpu', 'webgpu'],
 	['compat', 'webgpu-compat'],
 	['webgl2', 'webgl2'],
 ] as const)
-	for (const from of ['file', 'progressive'] as const)
-		test(`a map from a file loads again after a GPU loss on ${tier}, ${from}`, async ({ page }) => {
+	for (const from of [
+		'file',
+		'progressive',
+		'light',
+		'environment',
+		'cube',
+		'table',
+		'probes',
+		'numbers',
+		'data',
+	])
+		test(`a map loads again without a copy after a GPU loss on ${tier}, ${from}`, async ({
+			page,
+		}) => {
 			await page.goto(`map-loss.html?gpu=${gpu}&copies=off&from=${from}`);
 			const result = await pageResult<MapResult>(page, 60_000);
 			expect(result.error).toBeUndefined();
 			expect(result.code).toBeNull();
 			expect(result.tier).toBe(tier);
+			expect(result.sketchErrors).toEqual([]);
 			expect(showsMap(result.before), `before ${result.before.join(', ')}`).toBe(true);
 			expect(showsMap(result.after), `after ${result.after.join(', ')}`).toBe(true);
 		});
@@ -305,6 +321,20 @@ for (const gpu of ['webgpu', 'compat', 'webgl2'] as const)
 		expect(showsMap(result.before), `before ${result.before.join(', ')}`).toBe(true);
 		expect(showsMap(result.after), `after ${result.after.join(', ')}`).toBe(true);
 	});
+
+test('data of another size after a GPU loss reports E1208, and the engine draws on', async ({
+	page,
+}) => {
+	await page.goto('map-loss.html?gpu=webgpu&copies=off&from=wrong');
+	const result = await pageResult<MapResult>(page, 60_000);
+	expect(result.error).toBeUndefined();
+	expect(result.code).toBeNull();
+	expect(result.sketchErrors).toHaveLength(1);
+	expect(result.sketchErrors[0]).toContain('E1208');
+	expect(result.sketchErrors[0]).toContain('remake');
+	expect(showsMap(result.before), `before ${result.before.join(', ')}`).toBe(true);
+	expect(showsColorAlone(result.after), `after ${result.after.join(', ')}`).toBe(true);
+});
 
 test('the engine draws on after a WebGL2 context loss in the middle of a frame', async ({
 	page,

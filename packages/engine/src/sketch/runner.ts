@@ -4845,6 +4845,7 @@ export class SketchRunner {
 		if (epoch === this.gpuEpoch) return;
 		// A new GPU device has none of the old one's objects: this frame creates them all again.
 		if (glue.resetGpu() !== 0) this.report(coreFailure(glue, 'the GPU reset'));
+		this.context.textures.remakeLost((error) => this.report(error));
 		this.gpuEpoch = epoch;
 		this.builtBefore = 0;
 	}

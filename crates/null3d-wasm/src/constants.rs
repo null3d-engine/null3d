@@ -512,6 +512,8 @@ pub mod texture_stat {
     pub const MEMORY_FLOOR: u32 = 23;
     /// The bytes of the texels in engine memory that the next frame can start to upload.
     pub const WAITING_BYTES: u32 = 24;
+    /// 1 while one texture has no texels, on the GPU or in engine memory, and 0 otherwise.
+    pub const EMPTY: u32 = 25;
 }
 
 /// The parts of the number that `shadowCasters` returns.
@@ -1694,6 +1696,7 @@ pub fn typescript() -> String {
                 ("HELD_BACK_LEVELS", texture_stat::HELD_BACK_LEVELS),
                 ("MEMORY_FLOOR", texture_stat::MEMORY_FLOOR),
                 ("WAITING_BYTES", texture_stat::WAITING_BYTES),
+                ("EMPTY", texture_stat::EMPTY),
             ],
         ),
         (

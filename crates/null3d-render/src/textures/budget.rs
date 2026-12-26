@@ -103,7 +103,7 @@ enum Drop {
 }
 
 /// True when the rules that never change let a texture drop one more level: a texture that the
-/// page can load again, and not a hidden one, which `dropped` levels have left at the size of
+/// page can load again at any level, and not a hidden one, which `dropped` levels have left at the size of
 /// `key`. It has dropped fewer than [`MAX_DROPPED_LEVELS`], it is a 2D texture of two levels or
 /// more, its next size splits into whole blocks of its format, and it holds at least
 /// [`MIN_DROP_BYTES`].
@@ -111,6 +111,7 @@ fn may_drop(slot: &TextureSlot, key: ArrayKey, dropped: u32) -> bool {
     let block = format::block_size(key.format);
     slot.owner == Handle::NONE
         && slot.reloadable
+        && !slot.whole
         && dropped < MAX_DROPPED_LEVELS
         && key.kind == Kind::Layers
         && key.mips >= 2
@@ -221,14 +222,16 @@ impl TextureStore {
         self.memory.epoch
     }
 
-    /// Notes that the page can load a texture's texels again, at any mip level, as it can a
-    /// file's. Only such a texture drops levels. New texels from the page undo it.
-    pub fn set_reloadable(&mut self, texture: Handle) -> Result<(), TextureError> {
+    /// Notes that the page can load a texture's texels again, as it can a file's: at any mip level,
+    /// or every level at once where `whole` is true. Only a texture whose levels load apart drops
+    /// levels. New texels from the page undo it.
+    pub fn set_reloadable(&mut self, texture: Handle, whole: bool) -> Result<(), TextureError> {
         let slot = self.slot_mut(texture)?;
         if slot.owner != Handle::NONE {
             return Err(TextureError::Unsupported);
         }
         slot.reloadable = true;
+        slot.whole = whole;
         Ok(())
     }
 
@@ -259,7 +262,7 @@ impl TextureStore {
                 },
                 sampling: self.samplers[slot.sampler as usize].sampling,
             };
-            match self.create_in(desc, Kind::Layers, slot.alone) {
+            match self.create_in(desc, key.kind, slot.alone) {
                 Ok(incoming) => {
                     if let Ok(hidden) = self.slot_mut(incoming) {
                         hidden.owner = texture;
@@ -848,7 +851,7 @@ mod tests {
             .map(|_| {
                 let texture = h.texture(size, size);
                 h.image(texture, size, size);
-                h.store.set_reloadable(texture).unwrap();
+                h.store.set_reloadable(texture, false).unwrap();
                 texture
             })
             .collect();
@@ -1056,7 +1059,7 @@ mod tests {
         let mut h = Harness::with_capabilities(Capabilities::TEXTURE_ASTC);
         let whole = |h: &mut Harness, texture: Handle, width: u32, height: u32| {
             fill(&mut h.store, texture, width, height);
-            h.store.set_reloadable(texture).unwrap();
+            h.store.set_reloadable(texture, false).unwrap();
             h.frame();
             let slot = *h.store.slot(texture).unwrap();
             assert_eq!(h.store.drop_kind(&slot), None, "the budget keeps it whole");
@@ -1087,7 +1090,7 @@ mod tests {
         // A file in the same blocks whose sizes split into whole ones drops to its third level.
         let even = h.store.create(astc_desc(1024, 1024, 11)).unwrap();
         fill(&mut h.store, even, 1024, 1024);
-        h.store.set_reloadable(even).unwrap();
+        h.store.set_reloadable(even, false).unwrap();
         h.frame();
         let slot = *h.store.slot(even).unwrap();
         assert!(h.store.drop_kind(&slot).is_some());
@@ -1141,7 +1144,7 @@ mod tests {
         let mut h = Harness::with_capabilities(Capabilities::TEXTURE_ASTC);
         let texture = h.store.create(astc_desc(256, 256, 9)).unwrap();
         fill(&mut h.store, texture, 256, 256);
-        h.store.set_reloadable(texture).unwrap();
+        h.store.set_reloadable(texture, false).unwrap();
         let first = format::level_bytes(format::ASTC_4X4_UNORM_SRGB, 256, 256, 0) / 4;
         let words = h.store.data[0].len() as u64;
         h.store.set_memory_budget(1);
@@ -1168,7 +1171,7 @@ mod tests {
         let mut h = Harness::with_capabilities(Capabilities::TEXTURE_ASTC);
         let texture = h.store.create(astc_desc(256, 256, 9)).unwrap();
         fill(&mut h.store, texture, 256, 256);
-        h.store.set_reloadable(texture).unwrap();
+        h.store.set_reloadable(texture, false).unwrap();
         h.frame();
         let full = h.store.bytes(texture).unwrap();
         // The sums by hand, at sixteen bytes a block of 4 x 4 texels: the 256-texel chain holds
@@ -1222,7 +1225,7 @@ mod tests {
             })
             .unwrap();
         fill(&mut h.store, texture, 256, 256);
-        h.store.set_reloadable(texture).unwrap();
+        h.store.set_reloadable(texture, false).unwrap();
         h.frame();
         h.store.set_memory_budget(1);
         h.frame();
@@ -1500,6 +1503,62 @@ mod tests {
     }
 
     #[test]
+    fn a_texture_of_every_shape_loads_every_level_again_and_drops_none() {
+        let mut h = Harness::new();
+        // A light map whose second level holds its direction, an environment map and a table.
+        let light = TextureDesc {
+            width: 256,
+            height: 256,
+            depth: 1,
+            format: format::RGBA8_UNORM_SRGB,
+            mipmaps: false,
+            levels: 2,
+            sampling: Sampling::default(),
+        };
+        let shapes = [
+            (h.store.create(light).unwrap(), 256),
+            (
+                h.store.create_cube(16, 3, format::RGB9E5_UFLOAT).unwrap(),
+                16,
+            ),
+            (
+                h.store.create_volume(4, 4, 4, format::RGBA8_UNORM).unwrap(),
+                4,
+            ),
+        ];
+        for (texture, side) in shapes {
+            h.store.set_data(texture, side, side).unwrap();
+            h.store.set_reloadable(texture, true).unwrap();
+        }
+        h.frame();
+        let held = h.store.used_bytes();
+        h.store.set_memory_budget(1);
+        for _ in 0..4 {
+            h.frame();
+        }
+        for (texture, _) in shapes {
+            assert_eq!(h.store.dropped_levels(texture), Ok(0));
+        }
+        h.store.set_memory_budget(0);
+        h.frame();
+        h.store.reset_gpu();
+        for (texture, side) in shapes {
+            assert_eq!(h.store.empty(texture), Ok(true));
+            assert_eq!(h.store.take_reload(), Some(texture));
+            let (level, hidden) = h.store.reload_of(texture).unwrap();
+            assert_eq!(level, 0);
+            h.store.set_data(hidden, side, side).unwrap();
+        }
+        for _ in 0..3 {
+            h.frame();
+        }
+        for (texture, _) in shapes {
+            assert!(h.store.ready_layer(texture).is_some(), "it draws again");
+        }
+        assert_eq!(h.store.used_bytes(), held, "with the levels that it had");
+    }
+
+    #[test]
     fn a_progressive_image_draws_again_whenever_the_gpu_goes_away() {
         // The GPU goes away before the first map is up, with the first map up, with the full chain
         // up beside it, and long after the full chain took its place.
@@ -1509,7 +1568,7 @@ mod tests {
             h.image(texture, 32, 32);
             assert_eq!(h.store.set_progressive(texture, 1), Ok(1));
             h.image(texture, 16, 16);
-            h.store.set_reloadable(texture).unwrap();
+            h.store.set_reloadable(texture, false).unwrap();
             h.arrive(h.images.len() as u32);
             for _ in 0..frames {
                 h.frame();

@@ -10,6 +10,7 @@ import {
 	TEXTURE_FORMAT_SRGB,
 	TEXTURE_PREMULTIPLIED_ALPHA,
 	TEXTURE_STAT_BUDGET_EPOCH,
+	TEXTURE_STAT_EMPTY,
 	TEXTURE_STAT_HELD_BACK_LEVELS,
 	TEXTURE_STAT_MAX_SIZE,
 	TEXTURE_STAT_RELOAD_LEVEL,
@@ -73,6 +74,8 @@ function fakeCore(
 	let nextImage = 0;
 	/** True while a texture of the fake core waits for its texels. */
 	let uploading = false;
+	/** True once the fake core's GPU went away with the only copy of its textures' texels. */
+	let empty = false;
 	/** False while the fake core has no texels of a texture, as before its first upload. */
 	let regionReady = true;
 	const glue = {
@@ -125,7 +128,9 @@ function fakeCore(
 							? Number(uploading) * 2
 							: field === TEXTURE_STAT_HELD_BACK_LEVELS
 								? (heldBack.get(texture) ?? 0)
-								: 0,
+								: field === TEXTURE_STAT_EMPTY
+									? Number(empty)
+									: 0,
 		setTexturePriority: (texture: number, priority: number) => {
 			priorities.push([texture, priority]);
 			return 0;
@@ -164,6 +169,9 @@ function fakeCore(
 	);
 	return {
 		textures,
+		lose: () => {
+			empty = true;
+		},
 		created,
 		images,
 		data,
@@ -652,6 +660,58 @@ describe('textures.fromData', () => {
 		expect([...new Uint8Array(memory.buffer, DATA_ADDRESS, 8)]).toEqual([
 			0, 0, 255, 255, 255, 0, 0, 255,
 		]);
+	});
+
+	const unexpected = (error: Error) => {
+		throw error;
+	};
+
+	test('makes the texels of a texture again once a lost GPU took the only copy', () => {
+		const { textures, data, memory, lose } = fakeCore();
+		let calls = 0;
+		const made = textures.fromData({
+			width: 1,
+			height: 2,
+			sourceFormat: 'rgb8',
+			flipY: true,
+			data: Uint8Array.from([1, 1, 1, 2, 2, 2]),
+			remake: () => {
+				calls++;
+				return Uint8Array.from([3, 3, 3, 4, 4, 4]);
+			},
+		});
+		textures.remakeLost(unexpected);
+		expect([calls, data.length]).toEqual([0, 1]);
+		lose();
+		textures.remakeLost(unexpected);
+		expect([calls, data.length]).toEqual([1, 2]);
+		expect([...new Uint8Array(memory.buffer, DATA_ADDRESS, 8)]).toEqual([
+			4, 4, 4, 255, 3, 3, 3, 255,
+		]);
+		made.destroy();
+		textures.remakeLost(unexpected);
+		expect(calls).toBe(1);
+	});
+
+	test('a remake that fails names itself, and the other textures still get their texels', () => {
+		const { textures, data, lose } = fakeCore();
+		const plain = { width: 1, height: 1, data: new Uint8Array(4) };
+		textures.fromData({
+			...plain,
+			remake: () => {
+				throw new Error('no picture');
+			},
+		});
+		textures.fromData({ ...plain, remake: () => new Uint8Array(8) });
+		textures.fromData({ ...plain, remake: () => new Uint8Array(4) });
+		lose();
+		const messages: string[] = [];
+		textures.remakeLost((error) => messages.push(error.message));
+		expect(messages).toHaveLength(2);
+		expect(messages[0]).toStartWith('E1208: textures.fromData remake() failed');
+		expect(messages[0]).toContain('no picture');
+		expect(messages[1]).toContain('got 8 numbers for 1 x 1 x 1 texels, not 4');
+		expect(data).toHaveLength(4);
 	});
 
 	test('flipY works with an rgb8 source, and turns each layer on its own', () => {

@@ -335,9 +335,11 @@ struct TextureSlot {
     /// The largest mip levels that a progressive first map leaves out until its full chain swaps
     /// in. The memory budget does not drop or restore them.
     held_back: u32,
-    /// True when the page can load the texture's texels again, at any level, as it can a file's.
-    /// Only such a texture drops levels, so every level it drops can come back.
+    /// True when the page can load the texture's texels again, as it can a file's.
     reloadable: bool,
+    /// True when a load again takes every level, as a light map's does, whose levels differ in
+    /// what they hold. The memory budget drops no level of such a texture.
+    whole: bool,
     /// True while the texture waits to move to another array in the next recorded frame.
     moving: bool,
     /// True once a shader reads the texture as a texture array, which names the layer itself. The
@@ -402,6 +404,7 @@ impl TextureSlot {
             dropped: 0,
             held_back: 0,
             reloadable: false,
+            whole: false,
             moving: false,
             alone: false,
             reload: None,
@@ -1528,6 +1531,12 @@ impl TextureStore {
     /// True while a texture waits for texels to upload.
     pub fn pending(&self, texture: Handle) -> Result<bool, TextureError> {
         Ok(matches!(self.slot(texture)?.state, State::Queued { .. }))
+    }
+
+    /// True while a texture has no texels, on the GPU or waiting to go there, as after the loss of
+    /// a GPU that held the only copy.
+    pub fn empty(&self, texture: Handle) -> Result<bool, TextureError> {
+        Ok(matches!(self.slot(texture)?.state, State::Empty))
     }
 
     /// Readies a texture for new texels of `width` x `height`, and returns true when it moved to an

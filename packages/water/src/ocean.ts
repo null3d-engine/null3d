@@ -261,19 +261,23 @@ export function createOcean(ctx: SketchContext, options: OceanOptions): Ocean {
 
 	// Each band's spectrum, uploaded once as a layer of one texture. The spectrum holds the waves'
 	// amplitudes and phases, and the transform only turns them through time.
-	const spectra = new Float32Array(GRID * GRID * 4 * layerCount);
-	const cpuSpectra: Float32Array[] = [];
-	for (let band = 0; band < layerCount; band++) {
-		const data = spectrum(bands[band] as OceanBand, GRID);
-		spectra.set(data, band * GRID * GRID * 4);
-		cpuSpectra.push(data);
-	}
+	const cpuSpectra = Array.from({ length: layerCount }, (_, band) =>
+		spectrum(bands[band] as OceanBand, GRID),
+	);
+	const spectra = () => {
+		const data = new Float32Array(GRID * GRID * 4 * layerCount);
+		cpuSpectra.forEach((band, k) => {
+			data.set(band, k * GRID * GRID * 4);
+		});
+		return data;
+	};
 	const waves = textures.fromData({
 		width: GRID,
 		height: GRID,
 		depth: layerCount,
 		format: 'rgba16float',
-		data: spectra,
+		data: spectra(),
+		remake: spectra,
 		colorSpace: 'linear',
 		filter: 'nearest',
 	});

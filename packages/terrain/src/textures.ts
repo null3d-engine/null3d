@@ -42,21 +42,25 @@ function colorMap(
 	size: number,
 	sample: (u: number, v: number, out: number[]) => void,
 ): Texture {
-	const data = new Uint8Array(size * size * 4);
 	const texel = [0, 0, 0, 0.5];
 	const byte = (value: number) => Math.round(Math.min(Math.max(value, 0), 1) * 255);
-	for (let i = 0; i < size * size; i++) {
-		sample(((i % size) + 0.5) / size, (Math.floor(i / size) + 0.5) / size, texel);
-		const at = i * 4;
-		data[at] = byte(texel[0] as number);
-		data[at + 1] = byte(texel[1] as number);
-		data[at + 2] = byte(texel[2] as number);
-		data[at + 3] = byte(texel[3] as number);
-	}
+	const draw = () => {
+		const data = new Uint8Array(size * size * 4);
+		for (let i = 0; i < size * size; i++) {
+			sample(((i % size) + 0.5) / size, (Math.floor(i / size) + 0.5) / size, texel);
+			const at = i * 4;
+			data[at] = byte(texel[0] as number);
+			data[at + 1] = byte(texel[1] as number);
+			data[at + 2] = byte(texel[2] as number);
+			data[at + 3] = byte(texel[3] as number);
+		}
+		return data;
+	};
 	return textures.fromData({
 		width: size,
 		height: size,
-		data,
+		data: draw(),
+		remake: draw,
 		colorSpace: 'srgb',
 		wrap: 'repeat',
 		mipmaps: true,
