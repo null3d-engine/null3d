@@ -531,6 +531,11 @@ export class WebGPUBackend {
 	/** True once a failed command's values were logged, so one report suffices. */
 	private failedCommandLogged = false;
 
+	/** Measures from the builds' ends how many may run at once, with the answer in the `slots`. */
+	watchBuildOrder(slots: Int32Array): void {
+		this.queue.watchOrder(slots);
+	}
+
 	constructor(
 		readonly device: GPUDevice,
 		private readonly context: GPUCanvasContext | undefined,

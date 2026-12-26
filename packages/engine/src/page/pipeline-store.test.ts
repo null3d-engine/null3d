@@ -3,6 +3,7 @@ import { OP_CREATE_COMPUTE_PIPELINE, OP_CREATE_RENDER_PIPELINE } from '../genera
 import { listsSoftSun, PipelineListing } from '../gpu/early-builds';
 import { controlViews, createControlBuffer, Slot } from '../shared/control';
 import {
+	BuildOrderNote,
 	BuildStallNote,
 	isPipelineList,
 	PipelineStore,
@@ -109,6 +110,35 @@ describe('the stored pipeline list', () => {
 		expect(isPipelineList([0, 4, 6])).toBe(false);
 		expect(isPipelineList([0xff])).toBe(false);
 		expect(isPipelineList([...LIST, 0xff, 0xff])).toBe(false);
+	});
+});
+
+describe('BuildOrderNote', () => {
+	/** One visit that reads the note, finds `found` and stores it. Returns what the note gave. */
+	const visit = (storage: Storage, found: number, facts = 'Safari 27') => {
+		const { slots } = controlViews(createControlBuffer(false));
+		const note = new BuildOrderNote(facts, storage);
+		note.start(slots);
+		const given = Atomics.load(slots, Slot.BuildOrder);
+		if (found !== 0) Atomics.store(slots, Slot.BuildOrder, found);
+		note.follow(slots);
+		return given;
+	};
+
+	it('tells the next start of builds one after another, until the browser changes or they end out of order', () => {
+		const { items, storage } = memoryStorage();
+		expect(visit(storage, 0)).toBe(0);
+		expect(items.size).toBe(0);
+		expect(visit(storage, 1)).toBe(0);
+		expect(visit(storage, 0, 'Safari 28')).toBe(0);
+		expect(visit(storage, 0)).toBe(1);
+		expect(visit(storage, 2)).toBe(1);
+		expect(items.size).toBe(0);
+		expect(visit(storage, 0)).toBe(0);
+	});
+
+	it('counts storage that refuses as holding no note', () => {
+		expect(visit(memoryStorage(true).storage, 1)).toBe(0);
 	});
 });
 
