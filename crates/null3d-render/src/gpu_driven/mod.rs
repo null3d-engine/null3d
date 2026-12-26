@@ -96,7 +96,8 @@
 //! # Depth prepass
 //!
 //! With the depth prepass, each camera view also replays a bundle of its opaque buckets' depth
-//! before its opaque bundle (see [`crate::pipelines`] and [`opaque`]).
+//! before its opaque bundle (see [`crate::pipelines`] and [`opaque`]). A mirror view replays its
+//! opaque bundle alone.
 //!
 //! # Outlines
 //!
@@ -1038,6 +1039,8 @@ pub struct RendererConfig {
     /// True to draw each camera view's opaque objects' depth in a depth prepass, before the opaque
     /// pass shades them.
     pub depth_prepass: bool,
+    /// True to draw the depth prepass in the mirror views too, for a benchmark that measures it.
+    pub mirror_prepass: bool,
     /// Where to skin skinned meshes: in the vertex shader of each pass that draws them, or once
     /// per frame in the skinning pass, with its savings.
     pub skinning: SkinningMode,
@@ -1073,6 +1076,7 @@ impl Default for RendererConfig {
             cell_culling: true,
             light_limits: LightLimits::default(),
             depth_prepass: false,
+            mirror_prepass: false,
             skinning: SkinningMode::default(),
             index_instances: false,
             gpu_occlusion: false,
@@ -1274,6 +1278,7 @@ fn scene_settings(config: &RendererConfig) -> SceneSettings {
     );
     settings.place_sky_light_buffers(ids::SKY_LIGHT_BUFFERS);
     settings.set_depth_prepass(config.depth_prepass);
+    settings.set_mirror_prepass(config.mirror_prepass);
     settings
 }
 
@@ -2269,6 +2274,7 @@ impl GpuDrivenRenderer {
         let switches = self.settings.switches();
         self.graph
             .hold_builds(switches.next().map(|_| switches.drawn()));
+        self.graph.set_mirrors_alone(switches.drawn().alone);
         let waiting = (self.layout.waiting().iter())
             .chain(self.casters.waiting())
             .chain(self.sorted.waiting())
@@ -3116,7 +3122,8 @@ impl GpuDrivenRenderer {
             let hidden_targets = self.settings.hidden_targets(view);
             let textures = self.settings.textures();
             let hidden = |group| textures.group_pass_views(group) & hidden_targets != 0;
-            let kind = Bundle::Opaque;
+            let alone = self.settings.draws_alone(view);
+            let kind = if alone { Bundle::Alone } else { Bundle::Opaque };
             opaque::record_bundle(
                 list,
                 view,
@@ -3127,7 +3134,7 @@ impl GpuDrivenRenderer {
                 first_draw,
                 &hidden,
             )?;
-            if depth_pass != Prepass::Off {
+            if depth_pass != Prepass::Off && !alone {
                 let depth = Bundle::Prepass;
                 opaque::record_bundle(
                     list,
@@ -3918,6 +3925,8 @@ impl GpuDrivenRenderer {
                         // bundle did; a cascade draws with the cascade pipeline.
                         let kind = if view.tile_index().is_some() {
                             Bundle::Tile
+                        } else if settings.draws_alone(view) {
+                            Bundle::Alone
                         } else {
                             Bundle::Opaque
                         };

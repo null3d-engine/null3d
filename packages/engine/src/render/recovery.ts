@@ -26,6 +26,12 @@ export interface Recoverable extends CanvasHolder {
 	/** True once the GPU has finished the frames so far, false when it was lost before that. */
 	finished(): Promise<boolean>;
 	simulateLoss(): void;
+	/**
+	 * After a loss, answers each further loss of the canvas's context until `done` aborts, so that the
+	 * browser keeps offering the context back while no renderer holds it. Only a GPU path whose
+	 * context comes back by itself has it.
+	 */
+	keepOffered?(done: AbortSignal): void;
 }
 
 /** A loop that draws with one renderer until it stops. */
@@ -261,11 +267,14 @@ export class Drawing<R extends Recoverable> {
 	/**
 	 * Resolves once the page shows, at once when it does already, or when a stop or the page's way
 	 * into the back/forward cache ends the wait. A device lost again and again behind another app
-	 * would otherwise start again unseen, without end.
+	 * would otherwise start again unseen, without end. Meanwhile the lost renderer keeps the browser
+	 * offering the canvas's context.
 	 */
 	private async playerBack(): Promise<void> {
 		if (Atomics.load(this.slots, Slot.Hidden) === 0) return;
 		let waiting = true;
+		const offered = new AbortController();
+		this.renderer.keepOffered?.(offered.signal);
 		const ended = new Promise<void>((resolve) => {
 			this.endWait = () => {
 				waiting = false;
@@ -274,6 +283,7 @@ export class Drawing<R extends Recoverable> {
 		});
 		while (waiting && Atomics.load(this.slots, Slot.Hidden) !== 0)
 			await Promise.race([animationFrame(), ended]);
+		offered.abort();
 		this.endWait = undefined;
 	}
 
