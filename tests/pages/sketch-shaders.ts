@@ -27,7 +27,9 @@ function summary(shader: CompiledShader) {
 run('sketch-shaders', async () => {
 	const canvas = document.querySelector('canvas');
 	if (!canvas) throw new Error('the page has no canvas');
-	const engine = await createEngine({ canvas, sketch });
+	// The page compiles every shader that the sketch holds, whatever the preset. A named preset
+	// leaves out the calibration, which takes up to 6 seconds at each start.
+	const engine = await createEngine({ canvas, sketch, preset: 'low' });
 	const shaders = await new Promise<Record<string, CompiledShader>>((resolve) => {
 		engine.onSketchMessage((name, data) => {
 			if (name === 'shaders') resolve(data as Record<string, CompiledShader>);

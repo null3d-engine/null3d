@@ -1255,10 +1255,11 @@ jobs:
     # modules that the build job made, and build no Rust, so they need no toolchain. The WGSL tests are
     # a part of their own: beside the other files they took 19 of the job's 20 minutes on a slow
     # runner, which can take twice a fast one's time (runs 51033694142, 50930732152). The packing test
-    # runs in 4 parts of its own, each with its share of the modules, a pass and a cache of its own:
-    # after a change to the shader crates, one part compiled every module for 7.5 minutes in run
-    # 40085184470, the end of that run, while the others had ended by 5.9. The shares hold about
-    # equal numbers of custom materials, which take nearly all of the time. A part whose inputs
+    # runs in 5 parts of its own, each with its share of the modules, a pass and a cache of its own.
+    # After a change to the shader crates the caches are empty, and the parts compile for 28 minutes
+    # in all (run 51947298653). The shares hold about equal numbers of builds: a custom material that
+    # names the surface's alpha, or is unlit, has over four times the builds of a plain one. A part
+    # then takes 3.8 to 7.1 minutes, by the speed of its runner, of the test's 10. A part whose inputs
     # passed in an earlier run passes again, as the shader-compiler shards do. Its key, which the
     # passes job works out, names the files that decide what the compiler and the shader modules
     # hold, the plugin and the test helpers that its tests import, and the repository's WGSL that the
@@ -1276,10 +1277,11 @@ jobs:
         include:
           - script: test:shader-compiler:plugin
           - script: test:shader-compiler:wgsl
-          - { script: test:shader-compiler:pack, share: 1/4 }
-          - { script: test:shader-compiler:pack, share: 2/4 }
-          - { script: test:shader-compiler:pack, share: 3/4 }
-          - { script: test:shader-compiler:pack, share: 4/4 }
+          - { script: test:shader-compiler:pack, share: 1/5 }
+          - { script: test:shader-compiler:pack, share: 2/5 }
+          - { script: test:shader-compiler:pack, share: 3/5 }
+          - { script: test:shader-compiler:pack, share: 4/5 }
+          - { script: test:shader-compiler:pack, share: 5/5 }
     env:
       NULL3D_REQUIRE_FRESH_SHADERS: "1"
       HUSKY: "0"
@@ -1674,37 +1676,50 @@ jobs:
     # engine's copy and the sketch's copy of the engine send to the job workers, and the residency
     # groups page's texture addresses after inlining. Each page's build
     # takes about half a minute and reads about a gigabyte, and up to four build at once. The pages
-    # build only in this job: every other browser job leaves them out. The job runs in two parts, each of which
-    # builds only the pages that its test files load, so no page builds twice. The first holds the
-    # test files of the engine test page, which hold most of the test time, and the second the glTF
-    # tests, whose check of the engine test page lives with that page's tests, and the pipeline
-    # parity page, which no other test file loads. The tests that run alone
-    # run after the others, one at a time, on the same build; the second part has none. The test files
-    # come before --project, which takes every name that follows it.
+    # build only in this job: every other browser job leaves them out. The job runs in three parts,
+    # each of which builds only the pages that its test files load. The engine test page alone builds
+    # in two of them, because the tests that load it take longer than one part may. The first part
+    # holds that page's own test file, the readiness marks and the glTF tests. The second holds the
+    # policy, path fallback, KTX2, errors and CDN tests, and the third every other file. The tests
+    # that run alone, which `alone` names by file, run after the second part's others, one at a time,
+    # on the same build. The engine test file's run there, so that the parts take about as long as
+    # each other. A part's tests at twice their time, with its page builds and 2.3 minutes of setup,
+    # stay under 22 minutes, as a browser shard's do. The test files come before --project, which
+    # takes every name that follows it.
     name: browser (the production build, ${{ matrix.part }})
     needs: [build, sketch-shaders]
     runs-on: ubuntu-latest
-    # The preset check waits for the scene to settle, warms up for 3 seconds and measures a
-    # 1.5 second window before a page plays, so every page of these parts starts several seconds
-    # later than it did. The engine part passed 30 minutes on a slow runner with every test green,
-    # so the limit keeps room above the longest run.
-    timeout-minutes: 40
+    # A slow machine runs the tests up to twice as slowly. That takes a part to about 22 minutes at
+    # its median time, and the limit keeps headroom above that, as the browser job's does. A page
+    # here that leaves its preset to the engine calibrates for up to 6 seconds at each start, and a
+    # test that opens 20 pages pays that 20 times. So name a preset in a new page whose checks read
+    # neither the calibration nor the engine's default start.
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
         include:
           # `later` names the test files that load the terrain add-on's package, which packs
-          # while the part's other tests run.
+          # while the part's other tests run, and `alone` the files whose tests that run alone the
+          # part runs.
           - id: engine
-            part: the engine, second start and KTX2 pages
-            pages: engine start-again ktx2-files texture-cache
-            tests: engine.spec.ts content-security-policy.spec.ts ktx2.spec.ts readiness-marks.spec.ts path-fallback.spec.ts
-            later: cdn.spec.ts
-          - id: others
-            part: the errors, sketch shaders, stats, glTF, runtime levels, residency, later groups, build-ahead and pipeline parity pages
-            pages: errors sketch-shaders stats gltf-files runtime-levels texture-groups later-groups build-ahead pipeline-parity
-            tests: errors.spec.ts sketch-shaders.spec.ts stats.spec.ts gltf.spec.ts runtime-levels.spec.ts texture-groups-production.spec.ts texture-progressive.spec.ts later-groups.spec.ts build-ahead.spec.ts pipeline-parity.spec.ts
+            part: the engine and glTF pages
+            pages: engine gltf-files
+            tests: engine.spec.ts readiness-marks.spec.ts gltf.spec.ts
             later: ""
+            alone: ""
+          - id: starts
+            part: the policy, fallback, KTX2, errors and CDN tests, and the tests that run alone
+            pages: engine start-again ktx2-files texture-cache errors
+            tests: content-security-policy.spec.ts path-fallback.spec.ts ktx2.spec.ts errors.spec.ts
+            later: cdn.spec.ts
+            alone: engine.spec.ts content-security-policy.spec.ts
+          - id: others
+            part: the sketch shaders, stats, runtime levels, residency, later groups, build-ahead and pipeline parity pages
+            pages: sketch-shaders stats runtime-levels texture-groups later-groups build-ahead pipeline-parity
+            tests: sketch-shaders.spec.ts stats.spec.ts runtime-levels.spec.ts texture-groups-production.spec.ts texture-progressive.spec.ts later-groups.spec.ts build-ahead.spec.ts pipeline-parity.spec.ts
+            later: ""
+            alone: ""
     env:
       NULL3D_REQUIRE_FRESH_SHADERS: "1"
       HUSKY: "0"
@@ -1737,6 +1752,7 @@ jobs:
           pattern: sketch-shaders-*
       - uses: ./.github/actions/samples
       - name: The production build of the part's test pages
+        id: pages
         run: bun run build:test-pages ${{ matrix.pages }}
       # The CDN test loads one add-on from the part's build: its packed library, with its shader
       # compiled, is served from the second origin. The package packs in the background while the
@@ -1750,23 +1766,25 @@ jobs:
         env:
           NULL3D_PRODUCTION_PAGES: prebuilt
         run: bun run test:browser ${{ matrix.tests }} --project "production build"
+      # The steps below run after a failed test, but not after a failed page build: no package packs
+      # then, and no page is there to load.
       - name: The terrain add-on's package, once it has packed
-        if: matrix.later != '' && !cancelled()
+        if: matrix.later != '' && !cancelled() && steps.pages.outcome == 'success'
         timeout-minutes: 10
         run: |
           while [ ! -f "$RUNNER_TEMP/terrain.status" ]; do sleep 2; done
           cat "$RUNNER_TEMP/terrain.log"
           exit "$(cat "$RUNNER_TEMP/terrain.status")"
       - name: The part's production build tests that load the package
-        if: matrix.later != '' && !cancelled()
+        if: matrix.later != '' && !cancelled() && steps.pages.outcome == 'success'
         env:
           NULL3D_PRODUCTION_PAGES: prebuilt
         run: bun run test:browser ${{ matrix.later }} --project "production build"
-      - name: The part's production build tests that run alone
-        if: "!cancelled()"
+      - name: The production build tests that run alone
+        if: matrix.alone != '' && !cancelled() && steps.pages.outcome == 'success'
         env:
           NULL3D_PRODUCTION_PAGES: prebuilt
-        run: bun run test:browser ${{ matrix.tests }} ${{ matrix.later }} --project "production build, alone" --workers=1 --pass-with-no-tests
+        run: bun run test:browser ${{ matrix.alone }} --project "production build, alone" --workers=1
       - uses: actions/upload-artifact@v4
         if: failure()
         with:

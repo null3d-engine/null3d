@@ -25,9 +25,19 @@ describe("the packing test's modules", () => {
 		for (const load of loads) expect(Math.abs(load / mean - 1)).toBeLessThan(0.05);
 	});
 
-	it('weighs a custom material as the most, in a script and in a file of its own', () => {
-		expect(weights.get('examples/addons/car-paint/paint.wgsl')).toBe(1);
+	it('weighs a custom material by the builds that its WGSL has', () => {
+		// Plain materials, in a file of its own and seven in a script.
+		expect(weights.get('tests/fixtures/hot-reload/tint.wgsl')).toBe(1);
 		expect(weights.get('tests/pages/sketches/light-hooks-sketch.ts')).toBe(7);
+		// A clear coat doubles the builds, and a surface that names its alpha has over four times them.
+		expect(weights.get('examples/addons/car-paint/paint.wgsl')).toBe(2);
+		expect(weights.get('tests/pages/sketches/custom-dissolve-sketch.ts')).toBe(3.5);
+		// Every color of an unlit material holds an opacity, so it has the same builds.
+		expect(weights.get('tests/pages/sketches/late-material-sketch.ts')).toBe(3.5);
+	});
+
+	it('weighs an effect and a full shader as less than any material', () => {
 		expect(weights.get('examples/addons/lens-kit/lens.wgsl')).toBeLessThan(1);
+		expect(weights.get('examples/rain/sketch.ts')).toBeLessThan(1);
 	});
 });

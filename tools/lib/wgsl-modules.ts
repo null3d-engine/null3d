@@ -47,8 +47,28 @@ const SERVED_FOLDERS = [...WGSL_FOLDERS, 'bench/pages', 'packages'];
 /** Folders below those that no page loads its WGSL from: built copies and generated modules. */
 const NOT_SERVED = ['dist', 'generated'];
 
-/** The cost of compiling WGSL that is no custom material, where a custom material counts 1. */
+/** The cost of compiling WGSL that is no custom material, where a plain custom material counts 1. */
 const OTHER_WEIGHT = 0.1;
+
+/**
+ * What gives a custom material more builds, each with the times that it multiplies a compile by. A
+ * plain material makes 240 builds. One whose WGSL names a layer value or lets light through makes
+ * 480. One that names `alpha`, or declares `unlit`, whose every color holds an opacity, makes 1,068,
+ * most of them smaller. The compiler finds them in the same way, a value by its name after a `.`, in
+ * `crates/null3d-shaders/src/material.rs`.
+ */
+const COSTLY_WGSL: readonly (readonly [names: RegExp, times: number])[] = [
+	[/\.\s*alpha\b|\bfn\s+unlit\b/, 3.5],
+	[/\.\s*(?:clearcoat|sheen|iridescence|anisotropy)/, 2],
+	[/\.\s*transmission\b/, 2],
+	[/\.\s*diffuseTransmission/, 2],
+];
+
+/** The comments of WGSL, whose words name no value. */
+const COMMENTS = /\/\/.*|\/\*[\s\S]*?\*\//g;
+
+/** An entry point of WGSL's own, which makes a material a full shader of a few builds. */
+const ENTRY_POINT = /@(?:vertex|fragment)\b/;
 
 /** A test of the repository's own, which no page loads. */
 const TEST_FILE = /\.test\.[cm]?[jt]sx?$/;
@@ -82,18 +102,23 @@ function wgslOf(root: string, path: string): string[] {
 			);
 }
 
+/** The cost of compiling one piece of WGSL, where a plain custom material counts 1. */
+function compileWeight(source: string): number {
+	const code = source.replace(COMMENTS, '');
+	if (compileKind(source) !== 'material' || ENTRY_POINT.test(code)) return OTHER_WEIGHT;
+	return COSTLY_WGSL.reduce((cost, [names, times]) => (names.test(code) ? cost * times : cost), 1);
+}
+
 /**
  * The packing test's modules: those of the test pages, the fixtures and the demos. A module's
- * weight is the cost of its compile, where a custom material counts 1: it builds into every variant
- * of the engine's standard material, and any other WGSL into a few builds of its own.
+ * weight is the cost of its compile, where a plain custom material counts 1: it builds into every
+ * variant of the engine's standard material that its WGSL can use, and any other WGSL into a few
+ * builds of its own.
  */
 export function wgslModules(root: string): WorkItem[] {
 	return modulesBelow(root, WGSL_FOLDERS).map((name) => ({
 		name,
-		weight: wgslOf(root, name).reduce(
-			(sum, source) => sum + (compileKind(source) === 'material' ? 1 : OTHER_WEIGHT),
-			0,
-		),
+		weight: wgslOf(root, name).reduce((sum, source) => sum + compileWeight(source), 0),
 	}));
 }
 
