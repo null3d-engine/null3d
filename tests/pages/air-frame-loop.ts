@@ -1,4 +1,4 @@
-// Starts the engine with the sketch of the wind's frame loops on the page's own
+// Starts the engine with the sketch of the wind's and the particles' frame loops on the page's own
 // thread (?threads=off), so the sketch's loops are functions on the page's global object. The test
 // runs them by name while the engine is paused, so no frame of the sketch's own runs beside them.
 // `__null3dSetPaused(paused)` pauses the engine, which the test does before it samples.

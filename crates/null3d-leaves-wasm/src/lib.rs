@@ -14,7 +14,7 @@ mod rows;
 #[cfg(test)]
 mod tests;
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 
 use layout::{H_ACTIVE, H_STEP};
 use rows::Rows;
@@ -28,6 +28,7 @@ struct Room {
 
 thread_local! {
     static ROOM: RefCell<Room> = RefCell::default();
+    static TIME: Cell<f64> = const { Cell::new(0.0) };
 }
 
 /// Makes room for a block of `floats` numbers, and returns where the page writes it.
@@ -48,7 +49,8 @@ pub extern "C" fn leaves_begin() {
 
 /// Runs the steps up to `last`, counted from the sketch's start, and returns the leaves that move then.
 #[unsafe(no_mangle)]
-pub extern "C" fn leaves_run(last: f64) -> u32 {
+pub extern "C" fn leaves_run(last: i32) -> u32 {
+    let last = f64::from(last);
     ROOM.with_borrow_mut(|room| {
         while motion::steps(&room.block, room.block[H_STEP]) < last {
             motion::step(&mut room.block);
@@ -73,12 +75,19 @@ pub extern "C" fn leaves_changed() -> *const u32 {
     ROOM.with_borrow(|room| room.rows.changed.as_ptr())
 }
 
-/// Writes the rows for a time of the sketch, and returns how many rows at rest changed.
+/// Where the page writes the time of the sketch that [`leaves_draw`] takes. The time is a fraction,
+/// and the browser makes an object for each fraction that crosses a call it does not inline.
 #[unsafe(no_mangle)]
-pub extern "C" fn leaves_draw(time: f64) -> usize {
+pub extern "C" fn leaves_time() -> *mut f64 {
+    TIME.with(Cell::as_ptr)
+}
+
+/// Writes the rows for the time at [`leaves_time`], and returns how many rows at rest changed.
+#[unsafe(no_mangle)]
+pub extern "C" fn leaves_draw() -> usize {
     ROOM.with_borrow_mut(|room| {
         let Room { block, rows } = room;
-        rows.draw(block, time);
+        rows.draw(block, TIME.get());
         rows.changed.len()
     })
 }

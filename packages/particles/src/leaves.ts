@@ -556,6 +556,7 @@ export function showLeaves(
 	// Nothing grows the module's memory from here on, so its views stay good.
 	const { buffer } = leaves.memory;
 	const block = new Float32Array(buffer, at, ready.length);
+	const drawTime = new Float64Array(buffer, leaves.leaves_time(), 1);
 	/** The rows of one kind of number: those of the leaves in motion, and those of the leaves at rest. */
 	const kind = (from: number, width: number) => {
 		const own = rowsAt + (moving + count) * from * 4;
@@ -644,21 +645,31 @@ export function showLeaves(
 
 	let active = 0;
 	let destroyed = false;
-	/** Each batch with the setting that says how far it draws, and how far it draws now. */
+	/** Each batch with the rows that it draws. */
 	const ranges = [
-		{ batch: resting[0], rows: count, setting: 'drawDistance', to: 0 },
-		{ batch: resting[1], rows: count, setting: 'restingShadowDistance', to: 0 },
-		{ batch: loose[0], rows: moving, setting: 'drawDistance', to: 0 },
-		{ batch: loose[1], rows: moving, setting: 'shadowDistance', to: 0 },
+		{ batch: resting[0], rows: count },
+		{ batch: resting[1], rows: count },
+		{ batch: loose[0], rows: moving },
+		{ batch: loose[1], rows: moving },
 	];
+	/** How far each batch draws by the settings, and how far it draws now. */
+	const wanted = new Float64Array(4);
+	const drawn = new Float64Array(4);
 	const setRanges = () => {
+		// Each setting is read by its own name: the browser makes an object of a fraction that it reads
+		// by a key from a list.
 		const { settings } = shared.feature;
-		for (const range of ranges) {
-			const to = Math.min(settings[range.setting] as number, settings.drawDistance as number);
-			if (to === range.to) continue;
-			range.to = to;
-			range.batch?.setActiveCount(to > 0 ? range.rows : 0);
-			if (to > 0) range.batch?.setDrawRange(0, to);
+		wanted[0] = settings.drawDistance as number;
+		wanted[1] = settings.restingShadowDistance as number;
+		wanted[2] = settings.drawDistance as number;
+		wanted[3] = settings.shadowDistance as number;
+		for (let k = 0; k < ranges.length; k++) {
+			const to = Math.min(wanted[k] as number, wanted[0] as number);
+			if (to === drawn[k]) continue;
+			drawn[k] = to;
+			const { batch, rows } = ranges[k] as (typeof ranges)[number];
+			batch?.setActiveCount(to > 0 ? rows : 0);
+			if (to > 0) batch?.setDrawRange(0, to);
 		}
 	};
 
@@ -673,10 +684,13 @@ export function showLeaves(
 		setRanges();
 		writeLeafAir(block, options.wind);
 		active = leaves.leaves_run(stepAt(time.now));
-		const changes = leaves.leaves_draw(time.now);
+		drawTime[0] = time.now;
+		const changes = leaves.leaves_draw();
 		for (let k = 0; k < changes; k++) {
 			const leaf = changed[k] as number;
-			for (const batch of resting) {
+			// By index: a loop over a list's values makes an object for its place in the list.
+			for (let b = 0; b < resting.length; b++) {
+				const batch = resting[b] as InstanceBatch;
 				lay(batch.positions, places, leaf);
 				lay(batch.rotations, turns, leaf);
 				lay(batch.scales, sizes, leaf);
@@ -684,7 +698,8 @@ export function showLeaves(
 				batch.markDirty(leaf, 1);
 			}
 		}
-		for (const batch of loose) {
+		for (let b = 0; b < loose.length; b++) {
+			const batch = loose[b] as InstanceBatch;
 			batch.positions.set(places.loose);
 			batch.rotations.set(turns.loose);
 			batch.scales.set(sizes.loose);

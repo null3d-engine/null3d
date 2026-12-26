@@ -27,7 +27,8 @@ export interface LeavesExports {
 	leaves_run(last: number): number;
 	leaves_rows(): number;
 	leaves_changed(): number;
-	leaves_draw(time: number): number;
+	leaves_time(): number;
+	leaves_draw(): number;
 }
 
 /** The leaves as they lie at the first step, and the module that moves them on. */

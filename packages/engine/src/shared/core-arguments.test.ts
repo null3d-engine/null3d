@@ -3,8 +3,11 @@
 // each fraction that the call takes as an argument. A setter that a sketch calls in every frame
 // would then allocate in every frame, so setters take their numbers through the core's call
 // values instead, as `CoreMemory.callValues` says.
+//
+// The add-ons' own modules keep the same rule, for their answers too: a fraction goes through a list
+// that the module holds.
 import { describe, expect, test } from 'bun:test';
-import { readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 /** The source folder of the crate that exports the core's calls. */
@@ -46,6 +49,41 @@ function coreCalls(): { name: string; parameters: string }[] {
 
 /** True when a call takes a 32-bit or 64-bit float as an argument. */
 const takesFraction = (parameters: string) => /:\s*f(?:32|64)\b/.test(parameters);
+
+/** The folder of every crate. */
+const CRATES = join(import.meta.dir, '../../../../crates');
+
+/** An add-on module's calls that may take fractions: the mixer's setup, and the start of a sound. */
+const ADDON_MAKERS = ['sound_add', 'sound_setup'];
+
+/** Each call that an add-on's module exports, with whether a fraction crosses it either way. */
+function addonCalls(): { name: string; fraction: boolean }[] {
+	const exported =
+		/#\[unsafe\(no_mangle\)\]\s*(?:#\[[^\]]*\]\s*)*pub (?:unsafe )?extern "C" fn (\w+)\s*\(([^)]*)\)([^{]*)/g;
+	return readdirSync(CRATES)
+		.map((crate) => join(CRATES, crate, 'src/lib.rs'))
+		.filter((file) => existsSync(file))
+		.flatMap((file) => [...readFileSync(file, 'utf8').matchAll(exported)])
+		.map(([, name, parameters, answer]) => ({
+			name: name as string,
+			fraction: takesFraction(parameters as string) || /->\s*f(?:32|64)\b/.test(answer as string),
+		}));
+}
+
+describe("the calls of the add-ons' modules", () => {
+	const calls = addonCalls();
+
+	test('are found in the crates', () => {
+		const names = calls.map((call) => call.name);
+		for (const name of ['wave_height', 'wind_update', 'particle_frame', 'leaves_draw', 'cloth_run'])
+			expect(names).toContain(name);
+	});
+
+	test('pass no fraction in a frame', () => {
+		const passing = calls.filter((call) => call.fraction).map((call) => call.name);
+		expect(passing.sort()).toEqual(ADDON_MAKERS);
+	});
+});
 
 describe("the engine core's calls", () => {
 	const calls = coreCalls();
