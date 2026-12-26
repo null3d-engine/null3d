@@ -810,8 +810,9 @@ describe('the follower and the settled signal', () => {
 describe("the held frames' measure rounds", () => {
 	/**
 	 * Runs the rounds of a hold whose first two frames are published, against a thread that draws
-	 * which takes the next published frame only every few milliseconds, and a core whose count of
-	 * each recorded frame lands as soon as the rounds look for it, before the frame is drawn. The
+	 * which takes the next published frame only every few milliseconds, and a core that counts every
+	 * fourth recorded frame and whose count lands as soon as the rounds look for it, before the frame
+	 * is drawn. The
 	 * core keeps two frames' lists, so a frame recorded before the thread that draws has taken the
 	 * frame before it rewrites a list that may still be replaying. Returns, for each frame recorded
 	 * after the first two, how many frames behind the newest frame taken it was recorded.
@@ -819,10 +820,8 @@ describe("the held frames' measure rounds", () => {
 	const run = async (counts: boolean, counted: number): Promise<number[]> => {
 		const slots = new Int32Array(256);
 		Atomics.store(slots, Slot.BounceCounts, counts ? 1 : 0);
-		// The count of the first held frames has landed.
-		Atomics.store(slots, Slot.BounceMeasure, 1);
 		let recorded = 2;
-		let pending = 1;
+		let pending = 0;
 		const follower = new BounceFollower(
 			{
 				lightingObjects: [],
@@ -863,8 +862,11 @@ describe("the held frames' measure rounds", () => {
 					frame: () => {
 						recorded++;
 						gaps.push(recorded - Atomics.load(slots, Slot.FramesTaken));
-						pending = 1;
-						Atomics.add(slots, Slot.BounceMeasure, 1);
+						// Every fourth frame counts, so the first round draws frames until one counts.
+						if (recorded % 4 === 0) {
+							pending = 1;
+							Atomics.add(slots, Slot.BounceMeasure, 1);
+						}
 						return recorded;
 					},
 					report: (error) => {
