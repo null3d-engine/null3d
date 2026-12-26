@@ -3281,6 +3281,37 @@ describe('SketchRunner', () => {
 		});
 	});
 
+	it('ends a warm-up during play only once the debug view that loads shows', async () => {
+		let arrive: (failure?: string) => void = () => {};
+		const { runner, control, stopDrawing } = await start(() => ({}), undefined, {
+			drawing: { presentedMs: 16, completedMs: 16 },
+			loadDebugShaders: () => new Promise((resolve) => (arrive = resolve)),
+		});
+		let now = 0;
+		const play = async (frames: number) => {
+			for (let k = 0; k < frames; k++) {
+				now += 16;
+				Atomics.store(control.slots, Slot.FramesPublished, runner.step(now));
+				Atomics.notify(control.slots, Slot.FramesPublished);
+				await Bun.sleep(5);
+			}
+		};
+		try {
+			await play(2);
+			runner.context.debug.view('normals');
+			let warm = false;
+			const warmUp = runner.context.scene.warmUp().then(() => (warm = true));
+			await play(20);
+			expect(warm).toBe(false);
+			arrive();
+			await play(20);
+			expect(warm).toBe(true);
+			await warmUp;
+		} finally {
+			stopDrawing();
+		}
+	});
+
 	it('records the scene again when the GPU is lost while the setup waits for its pipelines', async () => {
 		const drawing: FakeDrawing = { presentedMs: 16, completedMs: 16, losses: 2 };
 		const { calls, control, stopDrawing } = await start(
