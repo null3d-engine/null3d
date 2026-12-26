@@ -51,13 +51,16 @@ export function registerAddonDebugView(view: AddonDebugView): void {
 	if (held.active === view.name) view.set(true);
 }
 
-/** Stops a view, tells it that it is no longer active, and forgets it. */
-export function unregisterAddonDebugView(name: string): void {
+/**
+ * Stops a view, tells it that it is no longer active, and forgets it. Given the view, it leaves a
+ * view of the same name that another register replaced it with.
+ */
+export function unregisterAddonDebugView(name: string, view?: AddonDebugView): void {
 	const held = registry();
-	const view = held.views.get(name);
-	if (view === undefined) return;
+	const current = held.views.get(name);
+	if (current === undefined || (view !== undefined && current !== view)) return;
 	if (held.active === name) {
-		view.set(false);
+		current.set(false);
 		held.active = undefined;
 	}
 	held.views.delete(name);
