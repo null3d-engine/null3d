@@ -379,14 +379,19 @@ that darkens itself.
     | Stone pine, 1 | 1.12, 1.11, 0.87 | 1.08, 1.07, 0.83 | 1.10, 1.08, 0.74 |
     | Holm oak, 0.8 | 1.05, 0.99, 0.69 | 1.03, 0.97, 0.67 | 0.97, 0.92, 0.59 |
     | Cypress, 1 | 1.07, 1.05, 0.70 | 1.11, 1.09, 0.67 | 1.06, 1.02, 0.67 |
+    | Oleander, 0.85 | 1.04, 0.97, 0.90 | 1.15, 1.07, 0.97 | 1.05, 0.96, 0.87 |
 
-    The values hold for leaves and cards that both draw fully matte, with the light of decision 22.
-    At 80 and 40 pixels every mean lies within 14% of the plant's light.
+    The values hold for the light of decision 22, and for trees whose leaves and cards both draw fully
+    matte. At 80 and 40 pixels every mean lies within 15% of the plant's light.
 
     The olive's leaves shade each other from the sun more than the bake's shade of the open sky holds.
     A longer reach of that shade changes its leaves by 2%, and without more the card is up to 37% too
     bright. So the olive's bake also multiplies the leaves' color, and the light through them, by 0.7.
-    The bake tool names this value `sunlit`, beside the plant's occlusion.
+    The bake tool names this value `sunlit`, beside the plant's occlusion. The oleander's is 0.8.
+
+    The oleander's narrow leaves average away on the small levels of its leaf map, and its broad
+    flowers do not. At the level that its distance gives, its card kept few green leaves and 63% of
+    the shrub's cover. So its card bakes from the map's fourth level at the smallest.
 
     A side is the mean of three headings, with the sun behind the viewer, at the side or behind the
     tree. The worst lies within 14% on the holm oak and 24% on the cypress and the pine. The olive's

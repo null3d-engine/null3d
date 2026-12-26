@@ -57,11 +57,12 @@ export const CARD_LIGHT: CardLight = { occlusion: 0.7 };
  * sky: a scene with less light from its sky needs values of its own.
  */
 export const CARD_LIGHTS: Readonly<Record<string, CardLight>> = {
-	// The olive's crown is loose and deep, so its leaves shade each other from the sun the most.
+	// The leaves of loose crowns, the olive's and the oleander's, shade each other from the sun.
 	olive: { occlusion: 0.85, sunlit: 0.7 },
 	'stone-pine': { occlusion: 1 },
 	cypress: { occlusion: 1 },
 	'holm-oak': { occlusion: 0.8 },
+	oleander: { occlusion: 0.85, sunlit: 0.8 },
 };
 /**
  * How far each occlusion ray reaches, as a share of the object's radius. The crown's own leaves lie
@@ -467,6 +468,13 @@ function leafLook(
 	};
 }
 
+/**
+ * The smallest level of its leaf map that a plant's card bakes from, for a plant whose leaves are too
+ * narrow for the level that the hand-over distance gives. The small levels average such leaves away
+ * and keep the broad flowers beside them, so the card would lose its green.
+ */
+const SMALLEST_LEAF_MAP: Readonly<Record<string, number>> = { oleander: 4 };
+
 /** Where a model's cards' sizes and rooms are written, for the scene to stand its cards with. */
 export const cardsName = (model: string): string => `${model}-cards.json`;
 
@@ -561,7 +569,10 @@ export async function bakeCards(rawGlb: string, out: string, model: string): Pro
 		// over to the card. The plan is the engine's own, over the same positions.
 		const plan = planCards(leaves.positions, Uint32Array.from(leaves.indices));
 		const keep = plan ? keepShare(plan, distance) : 1;
-		const leafMip = mapMip(leaves, distance);
+		const leafMip = Math.min(
+			mapMip(leaves, distance),
+			SMALLEST_LEAF_MAP[kind] ?? Number.POSITIVE_INFINITY,
+		);
 		const woodMip = mapMip(wood, distance);
 		const { occlusion, sunlit = 1 } = CARD_LIGHTS[kind] ?? CARD_LIGHT;
 		const atlas = octahedralAtlas(MORE_VIEWS[kind] ?? VIEWS);
