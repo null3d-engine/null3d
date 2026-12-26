@@ -950,6 +950,8 @@ export default defineSketch(async (ctx) => {
 		target,
 		groups: controls.groups,
 		bounds: { ...BOUNDS, ground: cameraFloor },
+		// The cascade probe times one view, so its route holds the opening pose too.
+		still: CASCADE_PROBE || STILL_ROUTE,
 	});
 	// The camera stands at the route's opening pose now, so the shadows reach as far as it needs.
 	controls.fitShadows();
@@ -1020,8 +1022,7 @@ export default defineSketch(async (ctx) => {
 				)
 					showLook(next);
 			}
-			// The cascade probe times one view, so its route holds the opening pose.
-			film.update(CASCADE_PROBE || STILL_ROUTE ? 0 : dt);
+			film.update(dt);
 			if (VIEW) {
 				const [px, py, pz, tx, ty, tz] = VIEW as [number, number, number, number, number, number];
 				camera.setPosition(px, py, pz);
