@@ -4,7 +4,8 @@
 // exactly one group, and the groups' switches are the impostors' own spread distances, in order.
 import { describe, expect, it } from 'bun:test';
 import { HAND_OVER_GROUPS, handOverSwitches } from '@null3d/impostors';
-import { handOverGroups } from './trees';
+import { SQUARE } from './plan';
+import { handOverGroups, treesAtShare } from './trees';
 
 /** A stand-in for a tree's stand: only its place in the plan matters to the split. */
 const stands = (count: number): number[] => Array.from({ length: count }, (_, k) => k);
@@ -60,5 +61,21 @@ describe('a plant hands its trees over in groups', () => {
 
 	it('leaves a plant with no stands in no group at all', () => {
 		expect(handOverGroups([], 200)).toEqual([]);
+	});
+});
+
+describe("the square's stone beds", () => {
+	it('hold their trees at every share of the plan', () => {
+		const planted = (share: number) =>
+			treesAtShare(share).filter(
+				({ x, z }) => Math.abs(x - SQUARE.x) < SQUARE.hx && Math.abs(z - SQUARE.z) < SQUARE.hz,
+			).length;
+		expect(planted(0)).toBe(4);
+		expect(planted(1)).toBe(4);
+	});
+
+	it('stand no tree twice', () => {
+		const trees = treesAtShare(1);
+		expect(new Set(trees).size).toBe(trees.length);
 	});
 });
