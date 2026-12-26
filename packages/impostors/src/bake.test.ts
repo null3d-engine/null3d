@@ -416,7 +416,7 @@ describe('bakeImpostorAtlas', () => {
 	});
 
 	test('finds the light through the leaves, and tells them from the wood by color', () => {
-		const half = (left: number, tint: [number, number, number], share?: number) => ({
+		const half = (left: number, tint: readonly [number, number, number], share?: number) => ({
 			...SQUARE,
 			positions: [left, 0, 0, left + 0.5, 0, 0, left + 0.5, 1, 0, left, 1, 0],
 			colors: new Array(12).fill(1),
@@ -448,6 +448,14 @@ describe('bakeImpostorAtlas', () => {
 		expect(bakeOf(half(-0.5, green, 0.1))?.mask).toEqual([1, 1, 1]);
 		expect(bakeOf(half(-0.5, green))).toBeUndefined();
 		expect(() => bakeOf(half(0, green, 2))).toThrow('diffuse transmission of 2');
+		expect(() =>
+			bakeOf({ ...half(0, green, 0.1), diffuseTransmissionColor: [1, Number.NaN, 0] }),
+		).toThrow('diffuse transmission color');
+		// Wood of the leaves' own color, lighter or darker, differs from them by rounding alone.
+		for (const light of [0.4, 1, 3]) {
+			const wood = [green[0] * light, green[1] * light, green[2] * light] as const;
+			expect(bakeOf(half(-0.5, green, 0.1), half(0, wood))?.mask).toEqual([1, 1, 1]);
+		}
 	});
 
 	test('gives the cards the roughness of what the views show, each part by its share', () => {

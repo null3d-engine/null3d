@@ -107,7 +107,7 @@ The options give the atlases, the cards and their look:
 | `size` | The width and height of each card, in world units | The atlas's cells, one unit each |
 | `tint` | A color that multiplies every card's view | None |
 | `roughness`, `metalness` | How the cards light, as the standard material's options | The standard material's |
-| `leafLight` | The light that the leaves let through, as the bake gives it | None |
+| `leafLight` | The light that the leaves let through, as the bake gives it. Use it with `receiveShadows` | None |
 | `alphaMode` | How a card uses its alpha | `mask` |
 | `alphaCutoff` | The outline value under which a masked card draws nothing. A lower one widens the card's shape | 0.5 |
 | `room` | How many times taller a view's picture is than a card's height | 1 |
@@ -146,7 +146,7 @@ A card's light comes from the scene's lights, as a mesh's does. The surface atla
 
 Give the cards the bake's `roughness`. Leaves less rough than 1 show part of the sun's light as highlights. A fully matte card misses them, so it is darker in the sun than its mesh.
 
-Give the cards the bake's `leafLight` too. Leaves that let light through glow when the sun stands behind the tree, and a card without it stays dark there. The card uses the same light as a material with [`diffuseTransmission`](material-layers.md#light-through-thin-surfaces). The trunk and the branches let no light through. Only the side of the crown toward the sun passes the sun's light on, and it fades toward the crown's middle. The light from the sky passes everywhere.
+Give the cards the bake's `leafLight` too. Leaves that let light through glow when the sun stands behind the tree, and a card without it stays dark there. The card uses the same light as a material with [`diffuseTransmission`](material-layers.md#light-through-thin-surfaces). The trunk and the branches let no light through. Set `receiveShadows: true` on these cards, as on the tree. Only the side of the crown toward the sun then passes the sun's light on, and it fades toward the crown's middle. A card that receives no shadows passes the sun's light everywhere, as a tree that receives none, and its whole crown glows. The light from the sky passes everywhere on both.
 
 ### Cast and receive shadows
 
@@ -301,7 +301,8 @@ The bake decides the result:
 - Bake the crown's own shelter into the color with `occlusion`. A flat card otherwise lights its
   middle as brightly as its rim, where the mesh's crown shades its inside.
 - Give the leaves' part the `diffuseTransmission` that its mesh draws with, and pass the bake's
-  `leafLight` to the cards. Without it, a card seen against the sun is darker than its mesh.
+  `leafLight` to the cards, with `receiveShadows: true`. Without the light, a card seen against the
+  sun is darker than its mesh.
 - Set `occlusion` for each kind of tree.
   [Find the occlusion for a new tree](#find-the-occlusion-for-a-new-tree) gives the steps.
 - Store enough views that no direction lies far from one, and choose the texels in a cell against

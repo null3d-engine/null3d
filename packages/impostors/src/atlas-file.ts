@@ -103,15 +103,14 @@ export function checkImpostorFile(value: unknown, name: string): ImpostorAtlasFi
 	if (!(Array.isArray(file.size) && file.size.length === 2 && file.size.every(finite)))
 		return fail('its size needs a width and a height');
 	if (!(finite(file.room) && finite(file.depth))) return fail('it needs a room and a depth');
-	const roughness = file.roughness;
-	if (!(typeof roughness === 'number' && roughness >= 0 && roughness <= 1))
-		return fail('its roughness needs a number from 0 to 1');
+	const part = (n: unknown) => typeof n === 'number' && n >= 0 && n <= 1;
+	if (!part(file.roughness)) return fail('its roughness needs a number from 0 to 1');
 	const leaves = file.leafLight;
 	if (
 		leaves !== undefined &&
-		!(leaves && finite(leaves.share) && triple(leaves.color) && triple(leaves.mask))
+		!(leaves && part(leaves.share) && triple(leaves.color) && triple(leaves.mask))
 	)
-		return fail('its leaf light needs a share, a color and a mask');
+		return fail('its leaf light needs a share from 0 to 1, a color and a mask');
 	if (!(triple(file.min) && triple(file.max))) return fail('its bounds need two corners');
 	if (!triple(file.offset)) return fail('its offset needs three numbers');
 	return file as ImpostorAtlasFile;
