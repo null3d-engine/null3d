@@ -2,18 +2,23 @@
 import { expect, test } from 'bun:test';
 import { scaledBudget } from '../../../../tests/lib/run-budget.ts';
 import { STUCK_BUILD_MS } from '../gpu/running-builds';
+import { CalibrationStore } from '../page/calibration-store';
 import {
+	CALIBRATION_LATE_MS,
 	CALIBRATION_LIMIT_MS,
 	CALIBRATION_LOAD_MS,
 	CALIBRATION_TIMING,
 	CHECK_CLEAR_MISS_SHARE,
 	CHECK_HOLD_SHARE,
+	CHECK_SETTLE_QUIET_MS,
 	floorBuildMs,
+	type PresetCheck,
 	type PresetCheckRound,
 	SWITCH_FLOOR_MS,
 	slowestSwitches,
 } from '../quality/check';
 import type { QualityPreset } from '../quality/presets';
+import { firstScale } from '../quality/target';
 import { FrameRecorder, Role } from '../shared/metrics';
 import { type CalibrationPlan, calibratePreset } from './calibration';
 import { fakeCheckHost, type HostOptions } from './fake-check-host';
@@ -35,6 +40,31 @@ async function calibrate(options: HostOptions = {}, plan: Partial<CalibrationPla
 		...plan,
 	});
 	return { host, result, reports, measured: result?.rounds.map((round) => round.preset) };
+}
+
+/** A localStorage stand-in for the calibration's store. */
+function memoryStorage() {
+	const items = new Map<string, string>();
+	return {
+		getItem: (key: string) => items.get(key) ?? null,
+		setItem: (key: string, value: string) => void items.set(key, value),
+		removeItem: (key: string) => void items.delete(key),
+	} as unknown as Storage;
+}
+
+/** What the next start of a game plans after it saved `result` as a calibration that ended. */
+function nextStart(result: PresetCheck) {
+	const storage = memoryStorage();
+	const store = new CalibrationStore('game', { storage, page: 1 });
+	store.begin();
+	store.save(result, true);
+	return new CalibrationStore('game', { storage, page: 2 }).plan({ crashed: 0 }, undefined, {
+		chooses: true,
+		fresh: false,
+		replays: false,
+		from: 'low',
+		ceiling: 'high',
+	});
 }
 
 /** A frame, and the steps of the fake clock while pipelines build, may pass the limit by this much. */
@@ -276,6 +306,63 @@ test(
 		expect(sinceReturn).toBeLessThan(1000 + 250 + 300);
 	},
 	LONG_TRIAL_BUDGET_MS,
+);
+
+test(
+	'a slow first frame back in the late trial ends it at the hard limit, not past it',
+	async () => {
+		const { host, result } = await calibrate(
+			{
+				start: 'medium',
+				rates: { medium: 6, low: 16 },
+				// The page hides as the lighter preset's first frame waits, and that frame comes long
+				// after the page shows again.
+				hidesOn: { preset: 'low', forMs: 300, gapMs: 5000 },
+			},
+			{ spentMs: 4200 },
+		);
+		expect(result).toMatchObject({ endedAt: 'low', unfinished: true });
+		expect(result?.times?.overrunMs).toBeGreaterThanOrEqual(0);
+		expect(result?.times?.overrunMs).toBeLessThanOrEqual(CALIBRATION_LATE_MS + 250);
+		expect(host.now() - (host.shownAt as number)).toBeGreaterThanOrEqual(1000);
+	},
+	TRIAL_BUDGET_MS,
+);
+
+test(
+	'a long hidden tab and a slow first frame back in the late trial end it at the hard limit',
+	async () => {
+		const { result } = await calibrate(
+			{
+				start: 'medium',
+				rates: { medium: 6, low: 16 },
+				hidesOn: { preset: 'low', forMs: 3000, gapMs: 5000 },
+			},
+			{ spentMs: 4200 },
+		);
+		expect(result).toMatchObject({ endedAt: 'low', unfinished: true });
+		expect(result?.times?.overrunMs).toBeLessThanOrEqual(CALIBRATION_LATE_MS + 250);
+	},
+	TRIAL_BUDGET_MS,
+);
+
+test(
+	'a slow first frame back in the late trial still measures the lighter preset when time remains',
+	async () => {
+		const { result } = await calibrate(
+			{
+				start: 'medium',
+				rates: { medium: 6, low: 16 },
+				hidesOn: { preset: 'low', forMs: 300, gapMs: 800 },
+			},
+			{ spentMs: 4200 },
+		);
+		expect(result?.rounds.map((round) => round.preset)).toEqual(['medium', 'low']);
+		expect(result).toMatchObject({ endedAt: 'low' });
+		expect(result?.unfinished).toBeUndefined();
+		expect(result?.times?.overrunMs).toBeUndefined();
+	},
+	TRIAL_BUDGET_MS,
 );
 
 test('a calibration whose frames keep coming ends with no stall and leaves no timer behind', async () => {
@@ -594,7 +681,7 @@ test('keeps a lighter preset whose pipelines outlast the limit, since the first 
 	});
 	expect(result?.endedAt).toBe('low');
 	expect(host.held).toEqual(['low']);
-	expect(host.clock).toBeLessThanOrEqual(CALIBRATION_LIMIT_MS + FRAME_MS);
+	expect(host.clock).toBeLessThanOrEqual(CALIBRATION_LIMIT_MS + CALIBRATION_LATE_MS + FRAME_MS);
 });
 
 test('a scene that never settles is not measured, keeps its preset and shows no progress', async () => {
@@ -719,11 +806,186 @@ test('a background visit during the load does not end the wait for it', async ()
 	expect(measured).toEqual(['low', 'medium', 'high']);
 });
 
-test('a slow device ends inside the limit, give or take one of its frames', async () => {
+test('a slow device ends inside the limit and the late trial, give or take one of its frames', async () => {
 	for (const fps of [2, 5, 10]) {
 		const { host } = await calibrate({ start: 'medium', rates: { medium: fps, low: fps * 1.5 } });
-		expect([fps, host.clock <= CALIBRATION_LIMIT_MS + 1000 / fps]).toEqual([fps, true]);
+		const longest = CALIBRATION_LIMIT_MS + CALIBRATION_LATE_MS + 1000 / fps;
+		expect([fps, host.clock <= longest]).toEqual([fps, true]);
 	}
+});
+
+test('measures the lighter preset past the limit after a clear miss, so play has its figures', async () => {
+	// The time before the calibration leaves room for Medium's round and no other, as on an iPad.
+	const iPad = { start: 'medium', rates: { medium: 6, low: 16 }, gpuMs: 46 } as const;
+	const { host, result, measured } = await calibrate(iPad, { spentMs: 4200 });
+	expect(measured).toEqual(['medium', 'low']);
+	expect(result).toMatchObject({ endedAt: 'low' });
+	expect(result?.unfinished).toBeUndefined();
+	expect(result?.times?.leftMs).toBe(0);
+	expect(host.clock + 4200).toBeGreaterThan(CALIBRATION_LIMIT_MS);
+	expect(host.clock + 4200).toBeLessThanOrEqual(
+		CALIBRATION_LIMIT_MS + CALIBRATION_LATE_MS + 1000 / 16,
+	);
+	expect(firstScale(result as PresetCheck, 'low', 30)).toBeLessThan(1);
+});
+
+test('ends every trial within its limit and the late time together, at any rate and start', async () => {
+	const most = CALIBRATION_LIMIT_MS + CALIBRATION_LATE_MS;
+	const rates = [2, 3, 6, 11, 24, 38, 45, 60];
+	let late = 0;
+	const over: object[] = [];
+	for (const spentMs of [0, 1200, 3000, 4200, 4700, 5000])
+		for (const high of rates)
+			for (const medium of rates.filter((rate) => rate >= high))
+				for (const buildMs of [0, 900, 60_000]) {
+					const { host, result } = await calibrate(
+						{
+							start: 'high',
+							rates: { high, medium, low: medium * 1.5 },
+							buildMs: { medium: buildMs, low: buildMs },
+						},
+						{ spentMs },
+					);
+					const ended = result?.rounds.at(-1)?.endMs ?? 0;
+					if (ended > CALIBRATION_LIMIT_MS + 2000 / high) late++;
+					// The quiet time before the calibration is outside its limit. The last switch draws a
+					// few frames more: this host's clock has no timer that ends them, as the page's own
+					// time does.
+					const took = host.clock + spentMs;
+					if (ended > most || took > most + CHECK_SETTLE_QUIET_MS + 2000 / high)
+						over.push({ spentMs, high, medium, buildMs, ended, took });
+				}
+	expect(over).toEqual([]);
+	expect(late).toBeGreaterThan(0);
+});
+
+test(
+	'ends at its longest time when the frames of the late trial stop',
+	async () => {
+		const { result } = await calibrate(
+			{ start: 'medium', rates: { medium: 6 }, stallsOn: 'low' },
+			{ spentMs: 4200 },
+		);
+		expect(result).toMatchObject({ endedAt: 'low', unfinished: true });
+		expect(result?.times?.overrunMs).toBeGreaterThan(CALIBRATION_LATE_MS / 2);
+		expect(result?.times?.overrunMs).toBeLessThan(CALIBRATION_LATE_MS + 100);
+	},
+	TRIAL_BUDGET_MS,
+);
+
+test(
+	'ends the late trial unfinished when its frames stop after its switch settled, and the next start measures it',
+	async () => {
+		const { result } = await calibrate(
+			{
+				start: 'high',
+				rates: { high: 6, medium: 11, low: 60 },
+				stallsOn: 'medium',
+				stallsAfterMs: 300,
+			},
+			{ spentMs: 4200 },
+		);
+		expect(result).toMatchObject({
+			endedAt: 'low',
+			unfinished: true,
+			times: { stalled: 'medium' },
+		});
+		expect(result?.rounds.map((round) => round.preset)).toEqual(['high']);
+		expect(result?.times?.overrunMs).toBeLessThanOrEqual(CALIBRATION_LATE_MS + 250);
+		// The preset that failed had no round, so the store keeps the run unfinished.
+		const next = nextStart(result as PresetCheck);
+		expect(next.calibrates).toBe(true);
+		expect(next.resumes).toMatchObject({ endedAt: 'low' });
+	},
+	TRIAL_BUDGET_MS,
+);
+
+test(
+	'ends the late trial unfinished when the lightest preset gets no round, and the next start measures it',
+	async () => {
+		const { result } = await calibrate(
+			{ start: 'medium', rates: { medium: 6, low: 16 }, stallsOn: 'low', stallsAfterMs: 450 },
+			{ spentMs: 4200 },
+		);
+		expect(result).toMatchObject({ endedAt: 'low', unfinished: true, times: { stalled: 'low' } });
+		expect(result?.rounds.map((round) => round.preset)).toEqual(['medium']);
+		const next = nextStart(result as PresetCheck);
+		expect(next.calibrates).toBe(true);
+		expect(next.resumes).toMatchObject({ endedAt: 'low' });
+	},
+	TRIAL_BUDGET_MS,
+);
+
+test(
+	'ends at its longest time in the switch to a preset that then gets no trial',
+	async () => {
+		const { result } = await calibrate(
+			{
+				start: 'high',
+				rates: { high: 6, medium: 11 },
+				stallsInSwitch: { preset: 'low', forMs: 3000 },
+			},
+			{ spentMs: 3400 },
+		);
+		expect(result).toMatchObject({ endedAt: 'low', unfinished: true });
+		expect(result?.times?.stalled).toBeUndefined();
+		expect(result?.times?.overrunMs).toBeLessThan(CALIBRATION_LATE_MS + 100);
+	},
+	TRIAL_BUDGET_MS,
+);
+
+test('keeps the longest time where the page hides or the GPU is lost during the late trial', async () => {
+	const slow = { start: 'medium', rates: { medium: 6, low: 16 } } as const;
+	const most = CALIBRATION_LIMIT_MS + CALIBRATION_LATE_MS;
+	const hidden = await calibrate(
+		{ ...slow, hidesOn: { preset: 'low', forMs: 300 } },
+		{ spentMs: 4200 },
+	);
+	// The time in the background does not count.
+	expect(hidden.host.clock + 4200).toBeLessThanOrEqual(most + 300);
+	expect(hidden.result?.endedAt).toBe('low');
+	const lost = await calibrate({ ...slow, losesAt: 'low' }, { spentMs: 4200 });
+	expect(lost.host.clock + 4200).toBeLessThanOrEqual(most);
+	expect(lost.result?.endedAt).toBe('low');
+});
+
+test('gives the late trial to one step down alone, and none to a climb', async () => {
+	// High and Medium both miss clearly, and only the first step down may pass the limit.
+	const down = await calibrate(
+		{ start: 'high', rates: { high: 6, medium: 8, low: 60 } },
+		{ spentMs: 4200 },
+	);
+	expect(down.host.clock + 4200).toBeLessThanOrEqual(
+		CALIBRATION_LIMIT_MS + CALIBRATION_LATE_MS + 1000 / 6,
+	);
+	const up = await calibrate({ rates: { medium: 6 } }, { spentMs: 4200 });
+	expect(up.measured).toEqual(['low']);
+	expect(up.host.clock + 4200).toBeLessThanOrEqual(CALIBRATION_LIMIT_MS + FRAME_MS);
+});
+
+test('goes on at a lighter preset that got no trial, measures it, and climbs back where it holds', async () => {
+	// Medium missed for a reason that has passed, such as a busy browser, and Low got no trial.
+	const resumes = {
+		...checkStart('medium', 60, 60),
+		rounds: [{ preset: 'medium', presentedFps: 6, completedFps: 6 }],
+		reused: false,
+		unfinished: true,
+		endedAt: 'low',
+	} as const;
+	const well = await calibrate(
+		{ start: 'low' },
+		{ resumes: { ...resumes, rounds: [...resumes.rounds] } },
+	);
+	expect(well.measured).toEqual(['medium', 'low', 'medium', 'high']);
+	expect(well.result).toMatchObject({ endedAt: 'high' });
+	// A device that really is too slow keeps Low, now with its own round.
+	const slow = await calibrate(
+		{ start: 'low', rates: { low: 16, medium: 6 } },
+		{ resumes: { ...resumes, rounds: [...resumes.rounds] } },
+	);
+	expect(slow.measured).toEqual(['medium', 'low']);
+	expect(slow.result).toMatchObject({ endedAt: 'low' });
+	expect(slow.result?.unfinished).toBeUndefined();
 });
 
 test('time in the background does not count', async () => {
@@ -731,6 +993,34 @@ test('time in the background does not count', async () => {
 	expect(measured).toEqual(['low', 'medium', 'high']);
 	expect(host.clock).toBeGreaterThan(60_000);
 });
+
+test(
+	'marks a resumed run unfinished when its first trial gets no round, so the next start measures it',
+	async () => {
+		const resumes = {
+			...checkStart('medium', 60, 60),
+			rounds: [{ preset: 'medium', presentedFps: 6, completedFps: 6 }],
+			reused: false,
+			unfinished: true,
+			endedAt: 'low',
+		} as const;
+		// A pipeline starts inside Low's window, so that round measures again, and no time is left.
+		const { result } = await calibrate(
+			{
+				start: 'low',
+				rates: { low: 16, medium: 6 },
+				quickBuild: { atMs: 1300, untilMs: 1350, fps: 60 },
+			},
+			{ spentMs: 4200, resumes: { ...resumes, rounds: [...resumes.rounds] } },
+		);
+		expect(result).toMatchObject({ endedAt: 'low', unfinished: true });
+		expect(result?.rounds.map((round) => round.preset)).toEqual(['medium']);
+		const next = nextStart(result as PresetCheck);
+		expect(next.calibrates).toBe(true);
+		expect(next.resumes).toMatchObject({ endedAt: 'low' });
+	},
+	TRIAL_BUDGET_MS,
+);
 
 test('each switch tells the page the preset to keep should the tab die', async () => {
 	const { host } = await calibrate();
@@ -843,14 +1133,14 @@ test('a falsely low first round on the way down is retried, and the preset that 
 });
 
 test('a near miss on the way down with no time left for its retry keeps the next lighter preset unmeasured', async () => {
-	// The time before the calibration leaves room for one round of High and one of Medium. Medium
-	// misses by a little, so the steps go on to Low, which keeps without a round, and the result
-	// says that it is unfinished, so the next start calibrates again.
+	// The time before the calibration leaves room for two rounds. Medium misses by a little, so the
+	// steps go on to Low, which keeps without a round, and the result says that it is unfinished,
+	// so the next start calibrates again.
 	const { host, result, measured } = await calibrate(
-		{ start: 'high', rates: { high: 30, medium: 45, low: 60 } },
+		{ start: 'medium', rates: { medium: 45, low: 60 } },
 		{ spentMs: 3000 },
 	);
-	expect(measured).toEqual(['high', 'medium']);
+	expect(measured).toEqual(['medium', 'medium']);
 	expect(result).toMatchObject({ endedAt: 'low', unfinished: true });
 	expect(host.held).toEqual(['low']);
 	expect(host.clock + 3000).toBeLessThanOrEqual(CALIBRATION_LIMIT_MS + FRAME_MS);
@@ -1262,6 +1552,43 @@ test('estimates a switch by the pipelines counted for it, at the slowest time fo
 	// Without the counts, the longest switch so far lets High's switch start.
 	const uncounted = await calibrate(builds);
 	expect(uncounted.host.restoreCalls).toContain('high');
+});
+
+test('counts the pipelines of the next preset before a switch where nobody counted them, and stays below a build that no calibration holds', async () => {
+	// An iPhone 18 Pro on Island: the reading during the load found no room, so nothing counted
+	// Medium's 37 pipelines. Its switch then froze the frames for about 20 s behind the card.
+	const iPhone = {
+		buildsAtSwitch: true,
+		rates: { low: 55 },
+		buildMs: { medium: 37 * 505 },
+		switchPipelines: { medium: 37 },
+	};
+	const counted = await calibrate({ ...iPhone, countsLate: true });
+	expect(counted.measured).toEqual(['low']);
+	expect(counted.host.restoreCalls).toEqual([]);
+	// The result is final, so the next visit does not try Medium again.
+	expect(counted.result).toMatchObject({ endedAt: 'low' });
+	expect(counted.result?.unfinished).toBeUndefined();
+	expect(counted.host.clock).toBeLessThan(CALIBRATION_LIMIT_MS / 2);
+	// No count came, so nothing says that Medium's build fits.
+	const never = await calibrate({ ...iPhone, countsLate: 'never' });
+	expect(never.host.restoreCalls).toEqual([]);
+	expect(never.result?.unfinished).toBeUndefined();
+	expect(never.host.clock).toBeLessThanOrEqual(CALIBRATION_LIMIT_MS + FRAME_MS);
+	// The wait for a count ends within the limit, however late the climb begins.
+	for (const spentMs of [3000, 4000, 4400]) {
+		const { host } = await calibrate({ ...iPhone, countsLate: 'never' }, { spentMs });
+		const most = CALIBRATION_LIMIT_MS + CHECK_SETTLE_QUIET_MS;
+		expect(host.clock + spentMs).toBeLessThanOrEqual(most + FRAME_MS);
+	}
+	// A build that fits is measured once it is counted.
+	const quick = await calibrate({
+		buildsAtSwitch: true,
+		countsLate: true,
+		buildMs: { medium: 400 },
+		switchPipelines: { medium: 2, high: 2 },
+	});
+	expect(quick.measured).toEqual(['low', 'medium', 'high']);
 });
 
 test('counts the pipelines that a switch starts beside those that a stall held for it, and names the held ones', async () => {

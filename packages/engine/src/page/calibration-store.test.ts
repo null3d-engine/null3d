@@ -429,9 +429,12 @@ describe('CalibrationStore', () => {
 		};
 		// Medium held before the time ended, so the next start begins there and tries High.
 		expect(plan(UNFINISHED)).toMatchObject({ calibrates: true, resumes: UNFINISHED });
-		// A step down from Medium reached Low with no time for its trial, so Low is measured.
+		// Medium missed clearly, and Low got no trial, so the next start begins at Low and measures it.
 		const down: PresetCheck = { ...UNFINISHED, rounds: [round('medium', 30)], endedAt: 'low' };
-		expect(plan(down)).toMatchObject({ calibrates: true, resumes: undefined });
+		expect(plan(down)).toMatchObject({ calibrates: true, resumes: down });
+		// Medium missed by a little, so the next start measures it again.
+		const near: PresetCheck = { ...down, rounds: [round('medium', 45)] };
+		expect(plan(near)).toMatchObject({ calibrates: true, resumes: undefined });
 		// A new calibration that the page asks for begins from the device's own preset.
 		expect(plan(UNFINISHED, true).resumes).toBeUndefined();
 	});
@@ -590,10 +593,23 @@ describe('CalibrationStore, calibrating again', () => {
 		expect(scale()).toBe(650);
 		start().at.markScale('medium', 1000);
 		expect(scale()).toBe(1000);
+		// A lower scale takes its place, so one that a light menu settled at corrects itself.
+		start().at.markScale('medium', 850);
+		expect(scale()).toBe(850);
 		// A new measurement gives a new first scale.
 		start().at.markRoom();
 		again(start().at, 'high');
 		expect(scale()).toBeUndefined();
+	});
+
+	it('gives no settled render scale to a start after a crash, which runs a lower preset', () => {
+		const { storage } = memoryStorage();
+		const at = () => new CalibrationStore(GAME, { storage, page: 1 });
+		at().save(CHECK, true);
+		at().markScale('medium', 650);
+		expect(at().read(NO_HISTORY)).toMatchObject({ crashes: 0, scale: 650 });
+		const crashed = at().read({ crashed: 1, page: 1 });
+		expect([crashed?.crashes, crashed?.scale]).toEqual([1, undefined]);
 	});
 
 	it("keeps the time of a climb's switch that froze past the limit as the slowest cold switch", () => {

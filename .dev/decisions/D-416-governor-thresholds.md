@@ -223,16 +223,16 @@ The walk passed on WebGPU and WebGL2 in Chrome on a Mac's GPU, with all 46 tests
 
 ### Rule
 
-At the end of a calibration, the engine reads the last round of the preset that it keeps. Where the preset missed the target and the GPU's timer took longer than the target's frame, play starts at a lower render scale. About 40% of the GPU's time counts as fixed, and the rest follows the pixels. The scale is the one at which the sum fits the target's frame. Where the CPU's work takes longer than that frame, the sum only has to fit the CPU's time: a lower scale would blur the picture and gain no frame. The scale lands on a whole step of 0.05, and never under the range's floor.
+At the end of a calibration, the engine reads the last round of the preset that it keeps. Where the preset missed the target and the GPU's work took longer than the target's frame, play starts at a lower render scale. The work is the GPU timer's figure. The timer has to time half the frames of the round, ten at most and three at least (`gpuSamplesFor`), since a slow round has few frames. Without that figure, the work is the shorter of the GPU's delay and the time between two completed frames, where that is at least twice the CPU's work. That stand-in has two costs. A frame that waits for the display's next refresh reads longer than its GPU work, so at 60 Hz play can start lower than the timer would ask for. And the CPU's work leaves out the browser's own GPU process, so a scene with many draws can pass as one that the GPU holds. In both cases the scale climbs back in play. About 40% of the GPU's time counts as fixed, and the rest follows the pixels. The scale is the one at which the sum fits the target's frame. Where the CPU's work takes longer than that frame, the sum only has to fit the CPU's time: a lower scale would blur the picture and gain no frame. The scale lands on a whole step of 0.05, and never under the range's floor.
 
-Play then corrects a measurement that was wrong. When no step came for 10 s of judged frames (`SETTLED_AFTER_MS`), the scale has settled, and the store keeps it with the result. The next visit that runs the result starts at the higher of that scale and the one that the round gives, so a stored scale only repairs a measurement that was too low. A step up waits 5 s, so a scale that still climbs has not settled. Each visit stores only the first scale at which it settles: that one fits the view that a visit starts with, on a device that is not yet hot. The lowest tier's scale is never stored, and a new calibration drops the stored scale.
+Play then corrects a measurement that was wrong. When no step came for 10 s of judged frames (`SETTLED_AFTER_MS`), the scale has settled, and the store keeps it with the result. The next visit that runs the result starts at the higher of that scale and the one that the round gives, so a stored scale only repairs a measurement that was too low. A step up waits 5 s, so a scale that still climbs has not settled. Each visit stores only the first scale at which it settles: that one fits the view that a visit starts with, on a device that is not yet hot. The lowest tier's scale is never stored, and a new calibration drops the stored scale. A visit that ends while the scale still climbs stores nothing, so the next one climbs again.
 
 A lower stored scale changes nothing. It comes from a hot device, or from a scene whose CPU work holds the frames, where fewer pixels gain nothing. Such a start would also stay low: frames that hold the target at 58.5 of 60 per second leave no room for a step up.
 
 Each visit works out the first scale from the stored round again. A first scale stays whole in these cases:
 
 - The preset held the target in its round, whatever the GPU's time says. A GPU can work on two frames at once.
-- The GPU path has no timer. The GPU delay counts waits too, so it does not stand in.
+- The timer gave no figure, and the GPU's delay is less than twice the CPU's work. The round then does not tell which of the two holds the frames.
 - The CPU's work takes as long as the GPU's. Fewer pixels would not help.
 - The device draws on the CPU, or the governor is off.
 - The sketch fixes the render scale.
@@ -247,8 +247,11 @@ Half the scale draws a quarter of the pixels. With 67 ms at the whole scale and 
 
 A simulation of the real governor on that phone's times gives 18.5 s for the walk when no step is taken back. With views that change the GPU's time by 15%, the limit of 110% took steps back: half the walks took 31 s or more, and a tenth took 56 s or more. With a limit of 150% for steps of the render scale (rule 2 of [D-237](D-237-governor-slow-frames.md)), the median and the slowest tenth both took 18.5 s. The first scale leaves no walk at all.
 
+A later Pixel 9 visit to Island gave a round without a timer figure: 9.7 completed frames per second in 1.2 s, a delay of 119.9 ms and 30.5 ms of CPU work. The rule then asked for 10 timed frames in every round and read a missing figure as work that fits. Play started at the whole scale, at 7 to 11 frames per second, and reached 0.33 after 42 s. On an iPad Pro, Medium's round at 2.9 frames per second had no figure for the same reason.
+
 ### Options rejected
 
+- The GPU's delay on its own, where the timer gave no figure. It counts the wait behind the frame before too. The time between two completed frames bounds it, since the GPU works on frame after frame there.
 - Larger steps in play. A scale that jumps is easy to see, and frames in play give no GPU time to work a size out from.
 - Only the scale that the stored round gives, on every visit. A round that a busy phone slowed would then start each visit up to 50 s of steps below the scale that its play holds.
 - The stored scale on its own, also where it is lower than the round's. One hot visit would then blur every later one, and a scene that the CPU holds back would start at the floor.
