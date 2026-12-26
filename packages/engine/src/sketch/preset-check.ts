@@ -113,6 +113,12 @@ export interface CheckHost {
 	 */
 	switchPipelines?(preset: QualityPreset): number | undefined;
 	/**
+	 * True while the count of the pipelines that the switch to `preset` would build is still to come.
+	 * Where builds stall and no frame of that preset ran, the call asks for a frame that counts them
+	 * and builds nothing.
+	 */
+	countsSwitch?(preset: QualityPreset): boolean;
+	/**
 	 * The longest wait of the probe for a build stall before the first frame, in ms, or 0 where no
 	 * probe ran.
 	 */

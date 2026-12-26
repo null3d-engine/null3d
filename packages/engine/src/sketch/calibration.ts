@@ -440,6 +440,16 @@ export async function calibratePreset(
 		return !building();
 	};
 
+	/**
+	 * Draws on while the count of the pipelines that the switch to `to` builds is still to come, for
+	 * a settling preset's time at most and only while a trial still fits. Resolves with false when the engine stopped.
+	 */
+	const counted = (to: QualityPreset): Promise<boolean> => {
+		const until = clock.now() + CHECK_SETTLE_WAIT_MS;
+		const waits = () => clock.now() < until && left() >= trialMs;
+		return drawWhile(clock, () => host.countsSwitch?.(to) === true && waits());
+	};
+
 	/** The clock's time after which a frame that has not come ends the calibration. */
 	let deadline = Number.POSITIVE_INFINITY;
 	let timer: ReturnType<typeof setTimeout> | undefined;
@@ -637,7 +647,18 @@ export async function calibratePreset(
 			// Where the preset builds at its switch, the build must fit beside the trial, or the frames
 			// would freeze for a preset that no round measures. The second switch to a preset whose
 			// cold switch froze builds from the browser's cache, so only its round must fit.
-			const buildMs = host.buildsAtSwitch?.() && next !== switches?.warm ? switchBuildMs(next) : 0;
+			let buildMs = 0;
+			if (host.buildsAtSwitch?.() && next !== switches?.warm) {
+				const asked = host.countsSwitch?.(next) === true;
+				if (asked && !(await counted(next))) return undefined;
+				// A count that never came says nothing of the build, so it counts as one that does not fit.
+				const known = !asked || host.countsSwitch?.(next) === false;
+				buildMs = known ? switchBuildMs(next) : Number.POSITIVE_INFINITY;
+				// The load's reading found no room for this preset, so no frame had counted its pipelines.
+				// Where its build does not fit then either, the preset that held is the result: a later
+				// start would only spend the visitor's time on it again.
+				if (asked && left() < trialMs + buildMs) return at(held);
+			}
 			if (left() < trialMs + buildMs) return at(held, true);
 			const ready = await aheadBuilt(next);
 			if (ready === undefined) return undefined;

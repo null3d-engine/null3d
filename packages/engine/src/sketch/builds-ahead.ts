@@ -169,7 +169,8 @@ export class BuildsAhead {
 	 * preset's round comes sooner, so a slow build of a later preset cannot take the time that the
 	 * next one's round needs. A GPU that stays busy leaves no room in that round either, so the
 	 * calibration climbs no further, and nothing builds ahead. Where builds stall, each preset builds
-	 * at its switch, so nothing begins.
+	 * at its switch, so nothing begins, and the climb asks for a count of the next preset's pipelines
+	 * instead (`countsSwitch`).
 	 */
 	reread(reading: RoomReading): void {
 		if (
@@ -398,6 +399,20 @@ export class BuildsAhead {
 	switchPipelines(preset: QualityPreset): number | undefined {
 		this.countHeld();
 		return this.heldPipelines.get(preset);
+	}
+
+	/**
+	 * True while the count of `switchPipelines` for `preset` is still to come. Where builds stall
+	 * and no frame of that preset ran, as after a reading of the room during the load that found
+	 * none, the call queues one that counts the pipelines and builds nothing.
+	 */
+	countsSwitch(preset: QualityPreset): boolean {
+		this.countHeld();
+		if (this.heldFrame === preset || this.probes.some((probe) => probe.preset === preset))
+			return true;
+		if (this.aheadFrames.has(preset) || !this.host.stalled() || !this.host.mayBuild()) return false;
+		this.queuePass([preset]);
+		return true;
 	}
 
 	/**

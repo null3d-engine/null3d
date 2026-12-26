@@ -2317,6 +2317,7 @@ export class SketchRunner {
 			buildsAtSwitch: () => !this.buildsBehindFrames(),
 			aheadBuilding: (preset) => this.ahead?.buildsAheadOf(preset) === true,
 			switchPipelines: (preset) => this.ahead?.switchPipelines(preset),
+			countsSwitch: (preset) => this.ahead?.countsSwitch(preset) === true,
 		};
 		return calibration.calibratePreset(host, {
 			highest: calibrateTo ?? quality.highest,

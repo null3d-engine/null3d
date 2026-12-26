@@ -1382,6 +1382,43 @@ test('estimates a switch by the pipelines counted for it, at the slowest time fo
 	expect(uncounted.host.restoreCalls).toContain('high');
 });
 
+test('counts the pipelines of the next preset before a switch where nobody counted them, and stays below a build that no calibration holds', async () => {
+	// An iPhone 18 Pro on Island: the reading during the load found no room, so nothing counted
+	// Medium's 37 pipelines. Its switch then froze the frames for about 20 s behind the card.
+	const iPhone = {
+		buildsAtSwitch: true,
+		rates: { low: 55 },
+		buildMs: { medium: 37 * 505 },
+		switchPipelines: { medium: 37 },
+	};
+	const counted = await calibrate({ ...iPhone, countsLate: true });
+	expect(counted.measured).toEqual(['low']);
+	expect(counted.host.restoreCalls).toEqual([]);
+	// The result is final, so the next visit does not try Medium again.
+	expect(counted.result).toMatchObject({ endedAt: 'low' });
+	expect(counted.result?.unfinished).toBeUndefined();
+	expect(counted.host.clock).toBeLessThan(CALIBRATION_LIMIT_MS / 2);
+	// No count came, so nothing says that Medium's build fits.
+	const never = await calibrate({ ...iPhone, countsLate: 'never' });
+	expect(never.host.restoreCalls).toEqual([]);
+	expect(never.result?.unfinished).toBeUndefined();
+	expect(never.host.clock).toBeLessThanOrEqual(CALIBRATION_LIMIT_MS + FRAME_MS);
+	// The wait for a count ends within the limit, however late the climb begins.
+	for (const spentMs of [3000, 4000, 4400]) {
+		const { host } = await calibrate({ ...iPhone, countsLate: 'never' }, { spentMs });
+		const most = CALIBRATION_LIMIT_MS + CHECK_SETTLE_QUIET_MS;
+		expect(host.clock + spentMs).toBeLessThanOrEqual(most + FRAME_MS);
+	}
+	// A build that fits is measured once it is counted.
+	const quick = await calibrate({
+		buildsAtSwitch: true,
+		countsLate: true,
+		buildMs: { medium: 400 },
+		switchPipelines: { medium: 2, high: 2 },
+	});
+	expect(quick.measured).toEqual(['low', 'medium', 'high']);
+});
+
 test('counts the pipelines that a switch starts beside those that a stall held for it, and names the held ones', async () => {
 	// A stall held Medium's 2 pipelines for its switch, which starts 1 more of its own.
 	const { measured, result } = await calibrate({
