@@ -73,6 +73,8 @@ export interface QualityStart {
 	 * start calibrates nothing.
 	 */
 	calibrateTo?: QualityPreset;
+	/** The stored calibration whose result this start runs, where the start calibrates nothing. */
+	calibrated?: PresetCheck;
 	/** The longest that a start waits for the scene to settle before it calibrates, in ms. */
 	calibrationLoadMs?: number;
 	/**

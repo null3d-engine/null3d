@@ -463,6 +463,29 @@ export function frameCostMs(round: PresetCheckRound): number {
 }
 
 /**
+ * The share of the GPU's work for a frame that does not follow the render scale, such as the
+ * shadow maps and the geometry. The rest follows the pixels. On a Pixel 9, half the scale took a
+ * little over half of the GPU's time (D-416).
+ */
+export const FIXED_GPU_SHARE = 0.4;
+
+/**
+ * The render scale at which play starts at `preset`, as a share of the highest scale, from what
+ * `check` measured there: the scale at which the GPU's work fits a frame at `targetFps`, 0 where
+ * none does. It is 1 where the calibration did not measure the preset, the GPU path has no timer,
+ * the GPU's work fits already, or the CPU's work takes as long, since only the GPU's own work
+ * follows the scale.
+ */
+export function firstScale(check: PresetCheck, preset: QualityPreset, targetFps: number): number {
+	const round = check.rounds.findLast((each) => each.preset === preset);
+	const gpuMs = round?.gpuMs ?? 0;
+	const budgetMs = 1000 / targetFps;
+	if (gpuMs <= budgetMs || gpuMs <= (round?.cpuMs ?? 0)) return 1;
+	const pixels = (budgetMs / gpuMs - FIXED_GPU_SHARE) / (1 - FIXED_GPU_SHARE);
+	return Math.sqrt(Math.max(0, pixels));
+}
+
+/**
  * True when the preset of `round` leaves room for the preset above it at `targetFps`: its frame
  * cost, raised by the least cost ratio of that step (`CLIMB_COST_RATIO`), still holds the target.
  * A preset without that room is the last that the calibration tries, and the start builds no

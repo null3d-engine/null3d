@@ -4181,6 +4181,7 @@ async function startEngine(
 			choice: visitorChoice ?? presetRequest.wanted,
 			automatic,
 			...planned,
+			calibrated: calibrates ? undefined : calibrated?.check,
 			lowest: startLowest,
 			afterCrashes: startLowest && switches.lowestTier !== 'lowest',
 			lowestAllowed,

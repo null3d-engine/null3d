@@ -610,6 +610,8 @@ flowchart LR
 
 Dynamic resolution is the first part of the frame-budget governor ([governor.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/quality/governor.ts)). A sketch can register budgets for its own systems with `quality.setBudget`. Then a step of their scale comes before each step of the render scale, and their remaining steps come once the render scale is at `minRenderScale`. [Quality API](../api/quality.md#budgets-for-the-sketchs-own-systems) gives the rule.
 
+Where the [calibration](#the-calibration) timed the GPU over the target's frame, play starts at the lower render scale that its time asks for. A later visit starts there too.
+
 The scale can stop at `minRenderScale` while frames still take too long. The governor then lowers the detail, the live shadow settings and the effects' settings, one step at a time:
 
 1. The `lodThreshold` of the [levels of detail](lod.md) doubles, twice at most. The shadow maps' threshold doubles with it. Coarser levels then draw nearer the camera, and small objects hide nearer it. A level's error stays under the threshold, so two pixels look much as one does, while far objects lose most of their vertices. This step happens only while a mesh has levels. It leaves the thinning of [leaf cards](lod.md#leaf-cards) alone, so it never thins every plant's cards at once. `quality.set({ governorLevels: false })` skips it and keeps every model's level where its distance puts it.

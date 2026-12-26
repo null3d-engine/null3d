@@ -32,10 +32,12 @@ import {
 	GPU_DELAY_US,
 	GRACE_MS,
 	LONGEST_RAISE_AFTER_MS,
+	LOWER_LOSS_PERCENT,
 	LOWER_TRIAL_MS,
 	LOWEST_AO_SCALE,
 	LOWEST_SSR_SCALE,
 	RAISE_AFTER_MS,
+	SCALE_LOSS_PERCENT,
 	SETTLE_MS,
 	SMALLEST_BLOOM_SIZE,
 	WINDOW_END,
@@ -300,6 +302,13 @@ describe('the trial of a step down', () => {
 	const SLOWER = { frame: 7 * SLOW.frame, delay: 7 * SLOW.delay };
 	/** The time at which a step down at `stepped` is taken back, when the frames after it are slower. */
 	const undoneAt = (stepped: number) => stepped + SETTLE_MS + DROP_AFTER_MS - WINDOW_MS;
+	/** A governor whose first step down is the far cascades', since its render scale stays whole. */
+	const shadowStep = () => {
+		const governed = controlled(FULL_SCALE);
+		governed.controller.setShadows(5, 2, true);
+		governed.controller.setCasters(3, false);
+		return governed;
+	};
 
 	it('takes back a step down after which the frames came slower, and keeps its level closed', () => {
 		const { controller, run, untilStep } = controlled();
@@ -312,6 +321,25 @@ describe('the trial of a step down', () => {
 		expect(controller.scale).toBe(FULL_SCALE - SCALE_STEP);
 		expect(again - undoneAt(stepped)).toBeGreaterThanOrEqual(FLOOR_AFTER_MS);
 		expect(again - undoneAt(stepped)).toBeLessThan(FLOOR_AFTER_MS + DROP_AFTER_MS + WINDOW_MS);
+	});
+
+	it('takes a render scale step back on a GPU only when the frames came half as slow again', () => {
+		const slower = (percent: number) => ({
+			frame: (SLOW.frame * percent) / 100,
+			delay: (SLOW.delay * percent) / 100,
+		});
+		const after = (governed: ReturnType<typeof controlled>, percent: number) => {
+			governed.untilStep(SLOW);
+			governed.run(slower(percent), SETTLE_MS + DROP_AFTER_MS);
+			return governed.controller;
+		};
+		expect(after(controlled(), SCALE_LOSS_PERCENT - 1).scale).toBe(FULL_SCALE - 2 * SCALE_STEP);
+		expect(after(controlled(), SCALE_LOSS_PERCENT + 1).scale).toBe(FULL_SCALE);
+		// Any other step, and any step of a device that draws on the CPU, keeps the narrow limit.
+		expect(after(shadowStep(), LOWER_LOSS_PERCENT + 1).steps).toBe(0);
+		const software = controlled();
+		software.controller.setSoftware(true);
+		expect(after(software, LOWER_LOSS_PERCENT + 1).scale).toBe(FULL_SCALE);
 	});
 
 	it('closes the level twice as long after a second failed step down into it', () => {
@@ -370,26 +398,26 @@ describe('the trial of a step down', () => {
 		// three of the load, a fifth apart. Against the load's faster windows alone, as the median of
 		// the four windows or the faster of the last two, the second after the step, no heavier,
 		// read over a tenth slower.
-		const { controller, judge, run } = controlled();
+		const { controller, judge, run } = shadowStep();
 		for (let k = 0; k < 4; k++) judge({ frame: BUDGET, delay: BUDGET / 2 });
 		for (const frame of [21.8, 41.7, 47.2]) expect(judge({ frame, delay: frame / 2 })).toBe(false);
 		expect(judge({ frame: 38.4, delay: 19.2 })).toBe(true);
-		expect(controller.scale).toBe(FULL_SCALE - SCALE_STEP);
+		expect(controller.steps).toBe(1);
 		run({ frame: 44.3, delay: 22.2 }, SETTLE_MS + DROP_AFTER_MS);
-		expect(controller.scale).toBeLessThan(FULL_SCALE);
+		expect(controller.steps).toBeGreaterThan(0);
 	});
 
 	it('keeps a step taken as a load starts half-way through the second', () => {
 		// A second of the stress test's walk on a Mac whose first two windows came before the
 		// load, both just over the budget. Against a reference that took in either, the second after
 		// the step, no heavier, read over a fifth slower.
-		const { controller, judge, run } = controlled();
+		const { controller, judge, run } = shadowStep();
 		for (let k = 0; k < 4; k++) judge({ frame: BUDGET, delay: BUDGET / 2 });
 		for (const frame of [17.8, 19.0, 42.9]) expect(judge({ frame, delay: frame / 2 })).toBe(false);
 		expect(judge({ frame: 40.6, delay: 20.3 })).toBe(true);
-		expect(controller.scale).toBe(FULL_SCALE - SCALE_STEP);
+		expect(controller.steps).toBe(1);
 		run({ frame: 42.8, delay: 21.4 }, SETTLE_MS + DROP_AFTER_MS);
-		expect(controller.scale).toBeLessThan(FULL_SCALE);
+		expect(controller.steps).toBeGreaterThan(0);
 	});
 
 	it('takes back a step that doubles the frames on a software device, after two slow windows', () => {
@@ -910,6 +938,112 @@ describe("the steps of a sketch's budgets", () => {
 			0,
 		]);
 		expect(ladder(SLOW)).toEqual([]);
+	});
+});
+
+describe('the first render scale of play', () => {
+	/** The frame budget of a target of 30 frames per second, in ms. */
+	const PLAY_BUDGET = 1000 / 30;
+
+	/**
+	 * Plays `ms` with the governor of a device whose GPU takes `gpu(scale, at)` ms and whose
+	 * processor takes `cpu` ms for each frame. Returns the scale after each window.
+	 */
+	function play(
+		controller: Governor,
+		gpu: (scale: number, at: number) => number,
+		cpu: number,
+		ms: number,
+	): number[] {
+		const scales: number[] = [];
+		const { window } = controller;
+		for (let now = WINDOW_MS; now <= ms; now += WINDOW_MS) {
+			const gpuMs = gpu(controller.scale / FULL_SCALE, now);
+			window[WINDOW_END] = now;
+			window[FRAME_US] = Math.round(Math.max(gpuMs, cpu, PLAY_BUDGET) * 1000);
+			window[GPU_DELAY_US] = Math.round(gpuMs * 1000);
+			window[BUDGET_US] = Math.round(PLAY_BUDGET * 1000);
+			controller.judge();
+			scales.push(controller.scale);
+		}
+		return scales;
+	}
+
+	/** A governor with Low's range, as a calibration's first scale of `share` starts it. */
+	function started(share = 1, low = 500): Governor {
+		const controller = new Governor();
+		controller.setRange(low, FULL_SCALE);
+		controller.startScale(share);
+		controller.startGrace(GRACE_MS);
+		return controller;
+	}
+
+	/** The GPU time of a Pixel 9 on a heavy scene, whose view changes by a quarter every 3 s. */
+	const pixel = (scale: number, at: number) =>
+		(26 + 41 * scale * scale) * (Math.floor(at / 3000) % 2 === 0 ? 1 : 1.25);
+
+	it('lands on a whole step within the range', () => {
+		expect(started(1).scale).toBe(FULL_SCALE);
+		expect(started(0.92).scale).toBe(900);
+		expect(started(0.9).scale).toBe(900);
+		expect(started(0.4).scale).toBe(500);
+		expect(started(0, 750).scale).toBe(750);
+		// A range of one scale, as a fixed render scale sets, leaves nothing to choose.
+		expect(started(0.4, FULL_SCALE).scale).toBe(FULL_SCALE);
+	});
+
+	it('stays when the governor turns on, and turning it off gives the whole scale', () => {
+		const controller = started();
+		controller.setOn(false);
+		controller.startScale(0.6);
+		controller.setOn(true);
+		expect(controller.scale).toBe(600);
+		controller.setOn(false);
+		expect(controller.scale).toBe(FULL_SCALE);
+	});
+
+	it('keeps the whole scale on a device that draws on the CPU', () => {
+		const controller = new Governor();
+		controller.setRange(500, FULL_SCALE);
+		controller.setSoftware(true);
+		controller.startScale(0.5);
+		expect(controller.scale).toBe(FULL_SCALE);
+	});
+
+	it("walks to the floor without a step back, while a phone's view changes", () => {
+		const scales = play(started(), pixel, 37, 60_000);
+		expect(scales.every((scale, k) => k === 0 || scale <= (scales[k - 1] as number))).toBe(true);
+		const floorAt = (scales.indexOf(500) + 1) * WINDOW_MS;
+		// Ten steps, each after the settle time and a second of frames.
+		expect(floorAt).toBeLessThanOrEqual(GRACE_MS + 10 * (SETTLE_MS + DROP_AFTER_MS));
+	});
+
+	it('moves no scale in play when the first one is the one that the frames need', () => {
+		expect(new Set(play(started(0.4), pixel, 37, 60_000))).toEqual(new Set([500]));
+	});
+
+	it('rises again step by step when the view grows light', () => {
+		const light = (scale: number) => 8 + 12 * scale * scale;
+		const scales = play(started(0.6), light, 10, 60_000);
+		expect(scales.at(-1)).toBe(FULL_SCALE);
+		scales.forEach((scale, k) => {
+			expect(scale - (scales[k - 1] ?? 600)).toBeLessThanOrEqual(SCALE_STEP);
+		});
+	});
+
+	it("walks down under a processor's load, which no step makes slower", () => {
+		const scales = play(started(), (scale) => 6 + 9 * scale * scale, 45, 30_000);
+		expect(scales.at(-1)).toBe(500);
+	});
+
+	it('keeps a scale step through a short stall while it is on trial', () => {
+		const controller = started();
+		// One window of the second that judges the first step runs at twice the frame time.
+		const firstStep = GRACE_MS + DROP_AFTER_MS - WINDOW_MS;
+		const stallAt = firstStep + SETTLE_MS + 2 * WINDOW_MS;
+		const stalled = (_scale: number, at: number) => (at === stallAt ? 90 : 45);
+		const scales = play(controller, stalled, 20, 9000);
+		expect(scales.every((scale, k) => k === 0 || scale <= (scales[k - 1] as number))).toBe(true);
 	});
 });
 
