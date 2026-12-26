@@ -421,23 +421,22 @@ The number of different shader programs in a scene sets the wait of a first visi
 
 The browser compiles each program on the device, the first time a visitor comes. Safari compiles them one after another. Chrome compiles several at a time, so the same scene waits for less time there. Fewer programs shorten the wait in every browser.
 
-On an iPhone 18 Pro with Safari, first visits to the Island demo built 189 to 196 pipelines in 136 to 156 seconds. That is 0.7 to 0.8 seconds each.
+On an iPhone 18 Pro with Safari, a first visit to the Island demo built 200 pipelines, and the last one ended after about 150 seconds.
 
 A program has a vertex stage, which places the mesh, and a pixel stage, which colors it. The lit pixel stage is the costly one, because it holds the engine's whole lighting code. On WebGPU, Safari compiles a stage that several programs share once. WebGL2 links every pair of stages. On WebGPU in Safari's engine on a MacBook Pro, one more program took:
 
 | What is new in it | Time |
 | --- | --- |
-| A lit pixel stage that no other program has | 0.42 to 0.51 s |
-| A vertex stage | About 0.17 s |
+| A lit pixel stage that no other program has | 0.45 to 0.51 s |
 | Nothing but its blending, depth or culling state | 0 to 4 ms |
 
 #### What makes a new program
 
 | In the scene | What it adds |
 | --- | --- |
-| The material's kind: standard, unlit, or custom | A program for each kind |
+| The material's kind: standard, unlit, or custom | A program for each kind. Sprites, lines, particles and decals are kinds of their own |
 | WGSL of your own | A program for each different text. Materials of the same text share it |
-| Texture maps | One program for the standard materials without a map, and one for those with any map. Which maps a material has does not matter, apart from the rows below |
+| Texture maps | One program for the standard materials without a map, and one for those with any map. Which maps a material has does not matter, apart from the rows below. Unlit materials, sprites, particles and decals split in the same way. A material with `anisotropy` takes the shader with maps |
 | A normal map on a mesh with tangents | A program beside that of a mesh without them |
 | `bumpMap`, `displacementMap`, `parallax` | A program for each mix |
 | `alphaMode: 'mask'` or `'hash'`, and `alphaToCoverage` | A program for each way to cut the surface out |
@@ -446,11 +445,13 @@ A program has a vertex stage, which places the mesh, and a pixel stage, which co
 | A clear coat, a sheen, iridescence or anisotropy | One program for all four |
 | `subsurfaceRadius` | A second program, which draws the light under the surface |
 | `receiveShadows` | While a light casts shadows, a program for the lit objects that take them, and one for those that do not |
+| `castShadows` | Depth programs that the solid casters share, and others for cut-out casters, with and without a base color map |
 | Rectangle and tube lights | Another program for each standard lit surface of the scene, from the first such light on |
 | Skins and morph targets | On WebGL2, a program beside that of a still mesh. WebGPU poses most of them in a compute pass, and they then share the still mesh's program |
 | Vertex colors, instance colors and row values | On WebGPU, another vertex stage. A lit surface keeps its pixel stage. On WebGL2, and for unlit surfaces and decals, a whole program |
+| Leaf cards that thin out with distance | A program beside that of a mesh without them, in the picture and in the shadows |
 | Levels of detail that fade | A program for the fade of each material that has such a level |
-| A vertex offset or a cut-out in your WGSL | Programs of its own for its shadows, and for the depth prepass and motion where they run |
+| A displacement map, or a vertex offset or a cut-out in your WGSL | Programs of its own for its shadows, and for the depth prepass and motion where they run |
 | A post effect | The programs of its passes |
 | The quality preset | The passes and effects that it turns on, each with its programs |
 
@@ -461,8 +462,8 @@ These make no new program:
 - Colors, roughness, and every other value that `set` changes. Uniforms of your own are such values.
 - The pictures in the textures, and their size.
 - More objects, more instances and more materials with the same features.
-- Point and spot lights. Every lit program holds their code already, so their number and settings do not count. [Leave out](#leave-out-lighting-that-the-scene-never-uses) the kinds that the scene never uses, which makes each program smaller.
-- Blending with `'normal'`, `'additive'` or `'multiply'`, `doubleSided`, and the depth options. They make another pipeline, but it shares its program. On WebGPU, so does a mesh with other number formats.
+- Point and spot lights. Every lit program holds their code already, so their number and settings do not count. On WebGPU, the first one adds the compute passes that list the lights ([Pipelines on phones](#pipelines-on-phones)). [Leave out](#leave-out-lighting-that-the-scene-never-uses) the kinds that the scene never uses, which makes each program smaller.
+- Blending with `'normal'`, `'additive'` or `'multiply'`, `doubleSided`, and the depth options. They make another pipeline, but it shares its program.
 
 #### What to do
 
@@ -471,7 +472,7 @@ This removes copies of shaders, and no technique of the picture:
 - Share materials of one kind, and change values. Give a wall and a roof one set of features, with a color and roughness of their own.
 - Tint copies with instance colors or vertex colors, in place of materials with another WGSL.
 - Write few custom materials, and give each one uniforms. Five kinds of rock can be one WGSL with five sets of values. Put their pictures in one texture array, and let a uniform choose the layer ([Textures in WGSL](../shaders/surface-functions.md#textures)).
-- Give the odd material what its neighbors have. Where the other standard materials have maps, give the one without them a plain white base color map. It then needs no program of its own, on a mesh with texture coordinates. Give the solid objects of one material the same `receiveShadows`.
+- Give the odd material what its neighbors have. Where the other standard materials have maps, give the one without them a plain white base color map. It then needs no program of its own, on a mesh with texture coordinates. The surface reads its maps in every frame, so do not do this for one that fills the screen. Give the solid objects of one material the same `receiveShadows`.
 - Keep a feature to the surfaces that show it. A coat of 0 has the program of a coat.
 - Create the lights, materials and effects of the first view in the setup. Their programs then build behind the loading screen, and not while the visitor looks ([Loading screens and warm-up](loading-screens.md#pipelines-and-warm-up)).
 
@@ -480,7 +481,7 @@ This removes copies of shaders, and no technique of the picture:
 - `(await engine.measure(1)).load.firstFramePipelines` gives the pipelines up to the first frame. The canvas holds the same figure in `data-null3d-pipelines-count`.
 - `onProgress` reports the stage `'pipelines'` until the scene has settled. Its last `total` counts the later stages' builds too.
 - `bunx @null3d/cli bench start` prints the first frame's count of a production build, and its [budget](../cli/null3d.md#bench-start) can fail a build that goes over it.
-- A development build warns in the console about a shader with 12 builds or more.
+- A development build warns in the console when one shader of your own has 12 builds or more. It does not count the builds of standard and unlit materials.
 
 The figures count pipelines, and pipelines that differ only in state share a program. So they are the upper limit of the programs. Compare a scene with itself, at the same preset and on the same GPU path.
 

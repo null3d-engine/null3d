@@ -165,7 +165,7 @@ canvas { touch-action: none; }
 
 ## Custom materials
 
-A phone compiles each custom material's shaders on its own, at about 0.3 s for each lit one on an iPhone 13. A computer hides this cost. Keep the first view's custom materials few, and merge those that differ only in values ([What a custom material costs on a phone](custom-shaders.md#what-a-custom-material-costs-on-a-phone)). [Fewer shader programs, a faster start](start-time.md#fewer-shader-programs-a-faster-start) lists everything that makes a phone compile one more.
+A phone compiles each custom material's shaders on its own, at about 0.3 s for each lit one on an iPhone 13. A computer hides this cost. Keep the first view's custom materials few, and merge those that differ only in values ([What a custom material costs on a phone](custom-shaders.md#what-a-custom-material-costs-on-a-phone)). [Fewer shader programs, a faster start](start-time.md#fewer-shader-programs-a-faster-start) lists what makes a phone compile one more.
 
 ## Networks and repeat visits
 
