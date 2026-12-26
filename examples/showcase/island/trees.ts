@@ -1055,24 +1055,20 @@ interface TreeStands {
 }
 
 /**
- * Each preset's stands, worked out once: a page that places the code spires before its first frame
- * and grows the models after it reads the same stands twice.
+ * The plan's trees that stand at a share of them. The trees in the square's stone beds always do,
+ * since an empty bed reads as a fault.
  */
-const standsByPreset = new Map<QualityPreset, TreeStands>();
+export function treesAtShare(share: number): TreeSpot[] {
+	const planted = (spot: TreeSpot) => spot.kind === OAK && inBed(spot);
+	const spots = treeSpots();
+	return [...spots.filter(planted), ...standing(spots, share).filter((spot) => !planted(spot))];
+}
 
 /** The trees that stand at the preset's share, and the far canopy, with the wall's share left out. */
 function treeStands(ctx: SketchContext): TreeStands {
-	const preset = ctx.quality.preset;
-	let stands = standsByPreset.get(preset);
-	if (!stands) {
-		const clear = clearOfWalls();
-		stands = {
-			kept: clear(standing(treeSpots(), TREE_SHARE[preset])),
-			fills: clear(standing(fillSpots(), TREE_SHARE[preset])),
-		};
-		standsByPreset.set(preset, stands);
-	}
-	return stands;
+	const share = TREE_SHARE[ctx.quality.preset];
+	const clear = clearOfWalls();
+	return { kept: clear(treesAtShare(share)), fills: clear(standing(fillSpots(), share)) };
 }
 
 /** Places the code spires of a list of spots, for an island whose cypress model did not load. */
