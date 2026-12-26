@@ -698,7 +698,8 @@ export async function createGrass(ctx: SketchContext, options: GrassOptions): Pr
 	for (let shape = 0; shape < shapes; shape++) {
 		const shapeHigh = Math.ceil(high / shapes);
 		const wanted = Math.ceil(shapeHigh * PRESET_SHARE.ultra);
-		const rows = ordered(placeTufts(options, shape, wanted), shapeHigh);
+		const place = () => ordered(placeTufts(options, shape, wanted), shapeHigh);
+		const rows = place();
 		const capacity = rows.length;
 		capacities.push(capacity);
 		if (compute) {
@@ -735,7 +736,7 @@ export async function createGrass(ctx: SketchContext, options: GrassOptions): Pr
 			);
 			draw.object.setCastShadows(true);
 			draw.object.setReceiveShadows(true);
-			const texture = tuftTexture(ctx.textures, rows);
+			const texture = tuftTexture(ctx.textures, rows, place);
 			// The pass's values: the camera's place and flag, its right, up and forward with its
 			// lens, then the tufts that the preset draws, the material's index and the data
 			// texture's width.
@@ -860,7 +861,25 @@ const TUFT_TEXELS = 3;
  * The rounding keeps a half float's precision under a millimetre, where a whole place in meters
  * would land centimeters from the tuft that the CPU path would place.
  */
-function tuftTexture(textures: Textures, tufts: readonly GrassTuft[]): Texture {
+function tuftTexture(
+	textures: Textures,
+	tufts: readonly GrassTuft[],
+	again: () => readonly GrassTuft[],
+): Texture {
+	const data = tuftTexels(tufts);
+	return textures.fromData({
+		width: TUFT_COLUMNS,
+		height: data.length / (TUFT_COLUMNS * 4),
+		format: 'rgba16float',
+		colorSpace: 'linear',
+		filter: 'nearest',
+		data,
+		remake: () => tuftTexels(again()),
+	});
+}
+
+/** The numbers of the tuft data, as `tuftTexture` describes them. */
+function tuftTexels(tufts: readonly GrassTuft[]): Float32Array {
 	const texels = Math.max(1, tufts.length) * TUFT_TEXELS;
 	const height = Math.ceil(texels / TUFT_COLUMNS);
 	const data = new Float32Array(TUFT_COLUMNS * height * 4);
@@ -872,14 +891,7 @@ function tuftTexture(textures: Textures, tufts: readonly GrassTuft[]): Texture {
 		data.set([tuft.x - x, tuft.y - y, tuft.z - z, tuft.size], (k * TUFT_TEXELS + 1) * 4);
 		data.set([tuft.height, tuft.leanX, tuft.leanZ, 0], (k * TUFT_TEXELS + 2) * 4);
 	});
-	return textures.fromData({
-		width: TUFT_COLUMNS,
-		height,
-		format: 'rgba16float',
-		colorSpace: 'linear',
-		filter: 'nearest',
-		data,
-	});
+	return data;
 }
 
 /** The texels of the field's settings: the air, the gust, the swirl, the sent gust and the long gusts. */
@@ -942,7 +954,13 @@ function writeReading(air: WindField['air'], out: Float32Array): boolean {
 
 /** The texture that holds the field's settings, one texel for each of its vectors. */
 function readingTexture(textures: Textures, data: Float32Array): Texture {
-	return textures.fromData({ width: READING_TEXELS, height: 1, format: 'rgba16float', data });
+	return textures.fromData({
+		width: READING_TEXELS,
+		height: 1,
+		format: 'rgba16float',
+		data,
+		remake: () => data,
+	});
 }
 
 /** A still field's textures, for grass that names no wind field. */
@@ -953,8 +971,21 @@ function stillTextures(textures: Textures): { wind: Texture; airSettings: Textur
 	if (held) return held;
 	const black = new Float32Array(4);
 	const made = {
-		wind: textures.fromData({ width: 1, height: 1, depth: 1, format: 'rgba16float', data: black }),
-		airSettings: textures.fromData({ width: 1, height: 1, format: 'rgba16float', data: black }),
+		wind: textures.fromData({
+			width: 1,
+			height: 1,
+			depth: 1,
+			format: 'rgba16float',
+			data: black,
+			remake: () => black,
+		}),
+		airSettings: textures.fromData({
+			width: 1,
+			height: 1,
+			format: 'rgba16float',
+			data: black,
+			remake: () => black,
+		}),
 	};
 	STILL.set(textures, made);
 	return made;

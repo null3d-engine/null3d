@@ -843,7 +843,7 @@ export interface CoreGlue extends CoreErrors {
 	/** Holds every hidden full chain while `held` is true, so the first frame draws reduced maps. */
 	setTextureFullChains(held: boolean): number;
 	/** Notes that the page can load a texture's texels again from its file, at any mip level. */
-	setTextureReloadable(texture: number): number;
+	setTextureReloadable(texture: number, whole: boolean): number;
 	/**
 	 * The next texture whose texels the page should load again, or 0 for none. `textureStat` gives
 	 * the levels to leave out and the hidden texture that takes the texels.

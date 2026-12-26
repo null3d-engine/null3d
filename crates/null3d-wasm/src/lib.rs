@@ -3908,14 +3908,15 @@ pub fn set_texture_full_chains(held: bool) -> u32 {
     })
 }
 
-// Notes that the page can load a texture's texels again, at any mip level, as it can a file's.
-// Only such a texture drops levels under the memory budget. New texels from the page undo it.
+// Notes that the page can load a texture's texels again, as it can a file's: at any mip level, or
+// every level at once where `whole` is true. Only a texture whose levels load apart drops levels
+// under the memory budget. New texels from the page undo it.
 /// Notes that the page can load a texture's texels again.
 #[wasm_bindgen(js_name = setTextureReloadable)]
-pub fn set_texture_reloadable(texture: u32) -> u32 {
+pub fn set_texture_reloadable(texture: u32, whole: bool) -> u32 {
     with_engine(|e| {
         let textures = e.renderer.settings_mut().textures_mut();
-        match textures.set_reloadable(Handle::from_raw(texture)) {
+        match textures.set_reloadable(Handle::from_raw(texture), whole) {
             Ok(()) => 0,
             Err(error) => texture_failure(error),
         }
@@ -3996,6 +3997,10 @@ pub fn texture_stat(field: u32, texture: u32) -> f64 {
                 .map_or(0.0, |r| f64::from(r.1.raw())),
             texture_stat::UPLOADING => match textures.pending(handle) {
                 Ok(pending) => f64::from(u32::from(pending)),
+                Err(error) => return texture_failure(error),
+            },
+            texture_stat::EMPTY => match textures.empty(handle) {
+                Ok(empty) => f64::from(u32::from(empty)),
                 Err(error) => return texture_failure(error),
             },
             _ => f64::from(textures.max_size()),

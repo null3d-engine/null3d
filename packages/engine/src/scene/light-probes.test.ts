@@ -430,6 +430,7 @@ test('the documented bake passes its grid to the grid setter as it is, and space
 			volumes.push([width, height, depth, format === 'rgba16float' ? 1 : 0]);
 			return { handle: 5 } as unknown as Texture;
 		},
+		remakesWith: () => {},
 	} as unknown as Textures;
 	const sh = new Float32Array(27);
 	sh[0] = 1;
@@ -729,7 +730,10 @@ test('the texture tells the scene whether its bounce is live and whether its pro
 		glue: { lightProbeValues: () => 0, setLightProbeGrid: () => 0 },
 		holdViews: () => {},
 	} as unknown as CoreMemory;
-	const textures = { fromVolumeData: () => ({ handle: 5 }) } as unknown as Textures;
+	const textures = {
+		fromVolumeData: () => ({ handle: 5 }),
+		remakesWith: () => {},
+	} as unknown as Textures;
 	for (const [liveBounce, closed] of [
 		[true, false],
 		[false, false],
@@ -775,7 +779,10 @@ const sealedRoom = {
 } as unknown as Scene;
 
 test('no sky enters past the box of a sealed room, live or not, baked or read from a file', () => {
-	const textures = { fromVolumeData: () => ({ handle: 5 }) } as unknown as Textures;
+	const textures = {
+		fromVolumeData: () => ({ handle: 5 }),
+		remakesWith: () => {},
+	} as unknown as Textures;
 	for (const liveBounce of [true, false])
 		for (const [max, last] of [
 			[1, 1],
