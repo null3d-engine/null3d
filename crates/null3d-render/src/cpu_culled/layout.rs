@@ -806,18 +806,21 @@ impl Layout {
         // A caster's two pipelines draw into the cascades and into the tiles.
         let pipelines_in = move |pipelines: &mut PipelineCache,
                                  key: DrawKey,
+                                 material: u32,
                                  targets: PassTargets,
                                  prepass: Prepass| match drawn {
             Drawn::Casters => shadows.pipelines(pipelines, key),
+            // The camera's passes never draw a surface that only casts shadows.
+            Drawn::Scene if settings.only_casts(material) => (0, 0),
             _ => pipelines.opaque(key, targets, prepass),
         };
-        let pipelines_of = move |pipelines: &mut PipelineCache, key: DrawKey| {
-            pipelines_in(pipelines, key, targets, prepass)
+        let pipelines_of = move |pipelines: &mut PipelineCache, key: DrawKey, material: u32| {
+            pipelines_in(pipelines, key, material, targets, prepass)
         };
         // A bucket that fades with a build that can never draw leaves its levels to switch at once.
         if pipelines.lacks_any() && !self.codes {
-            drop_lost_fades(key_counts, |key, _| {
-                let (shading, _) = pipelines_of(pipelines, key);
+            drop_lost_fades(key_counts, |key, material| {
+                let (shading, _) = pipelines_of(pipelines, key, material);
                 pipelines.lacks(shading)
             });
         }
@@ -839,15 +842,15 @@ impl Layout {
             );
             let targets = next.targets(targets);
             let prepass = Prepass::OwnVertexShader.if_on(next.prepass);
-            for &((pipeline, ..), _) in &keys {
-                let (first, depth) = pipelines_in(pipelines, pipeline, targets, prepass);
+            for &((pipeline, _, _, _, material, _), _) in &keys {
+                let (first, depth) = pipelines_in(pipelines, pipeline, material, targets, prepass);
                 self.coming
                     .extend([first, depth].into_iter().filter(|&id| id != 0));
             }
         }
         if settings.lists_fades() {
-            for (pipeline, _) in measured_fade_pipelines(key_counts, levels, whole) {
-                pipelines_of(pipelines, pipeline);
+            for (pipeline, material) in measured_fade_pipelines(key_counts, levels, whole) {
+                pipelines_of(pipelines, pipeline, material);
             }
         }
         self.waiting.clear();
@@ -855,8 +858,8 @@ impl Layout {
             if !skins.hides(slot) {
                 continue;
             }
-            if let Some((pipeline, ..)) = any_key(slot) {
-                let (first, prepass) = pipelines_of(pipelines, pipeline);
+            if let Some((pipeline, _, _, _, material, _)) = any_key(slot) {
+                let (first, prepass) = pipelines_of(pipelines, pipeline, material);
                 // The outlined layout's buckets draw with both pipelines of the outline mask.
                 let second = (drawn == Drawn::Outlined)
                     .then(|| pipelines.id(mask_keys(pipeline).1.in_pass(targets)));
@@ -921,11 +924,7 @@ impl Layout {
                 }
                 _ => (0, 0),
             };
-            let (first, prepass) = if unseen {
-                (0, 0)
-            } else {
-                pipelines_of(pipelines, pipeline)
-            };
+            let (first, prepass) = pipelines_of(pipelines, pipeline, material);
             // Each key's bucket of rows is at twice its place in the keys.
             let bands = |key: &BucketKey| fades && ranged(key);
             let links = links_of(
