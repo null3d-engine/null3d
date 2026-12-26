@@ -75,7 +75,7 @@ The grid's lookup is a function of the shader library, `fog_volume_place` and `f
 
 | Option | Default | Meaning |
 | --- | --- | --- |
-| `intensity` | 1 | How much of the lights' light the fog scatters, on top of what its density gives |
+| `intensity` | 1 | How much of the lights' light the fog scatters, 0 or more: at 1 it scatters as much as its density gives, and above 1 it makes the rays inside `distance` bolder; past `distance` it counts as 1 at most |
 | `anisotropy` | 0.6 | Henyey-Greenstein's g, from -0.95 to 0.95: how much light the fog scatters forward, toward a camera that looks into the light |
 | `distance` | 100 | How far along the view the grid reaches, in world units |
 
@@ -120,12 +120,14 @@ A sea that reaches the far plane takes the closed form's light in full. A sky th
 | Sun, 9 degrees high | 0.0050 | 0.0455 | 0.0452 | 0.0428 | 0.3% |
 | Moon, 26 degrees high | 0.0028 | 0.0252 | 0.0250 | 0.0237 | 1.5% |
 
-These are linear values on a Mac's GPU in Chrome. At strengths of 3 and 6 the sky and the sea are as close. The sea on WebGL2 differs by up to 6% because of the depth: with 4 samples per pixel, WebGPU reads the depth of the top sample, and WebGL2 resolves to one 0.75 of a row lower. So near the horizon the sea reads as nearer there. Without multisampling the two paths agree within 0.0001 in every row. The difference shows only in the rows next to the horizon, and a blend of the samples would need a pass of its own on WebGL2, so it stays. Three unused numbers of the step's block carry the share, the far plane and the limit of the intensity. The sky's pixels run the code that surfaces past the grid run, with one more `exp`, and no texture read is added.
+These are linear values on a Mac's GPU in Chrome. At strengths of 3 and 6 the sky and the sea are as close. The sea on WebGL2 differs by up to 6% because of the depth: with 4 samples per pixel, WebGPU reads the depth of the top sample, and WebGL2 resolves to one 0.75 of a row lower. So near the horizon the sea reads as nearer there. Without multisampling the two paths agree within 0.0001 in every row. The difference shows only in the rows next to the horizon, and a blend of the samples would need a pass of its own on WebGL2, so it stays. Three unused numbers of the step's block carry the share, the far plane and the limit of the intensity. The sky's pixels run the code that surfaces past the grid run, with one more `exp`. The plain build adds no texture read; the build with `CLOUD_FOG` adds one filtered read of the grid for the clouds' shade.
 
 Two limits keep that light from laying a veil over the picture:
 
 - **Past the grid, the intensity counts as 1 at most**, for surfaces and the sky alike. An intensity above 1 asks for bolder rays near the camera. Over kilometers it multiplied the haze: at 3 the clouds near the horizon turned pale, and at 6 the clouds and the sun were gone.
 - **The light leaves the sky within some degrees.** It is multiplied by the haze's density where the ray meets the far plane, `exp(-falloff × far × rise)`. The layer's height, one over the falloff, counts as a twentieth of the far plane's distance at most. The closed form alone thins with height too, but a haze that thins over 2 km still scatters 28% of the light 15 degrees up. That turned a moonlit sky from blue to gray at an intensity of 1. The physical sky holds its own haze already, so the full light would count a part of it twice.
+
+On the HDR path where the lit fog draws, a plain background color is the clear color of the view's targets. It draws no background shader, so D-74 mixes no fog color into it. The apply step reads only the fog's `background` share. With that share above 0, the cleared pixels near the horizon take the far light without the fog color. A transparent canvas's pixels do the same. Backgrounds that draw, such as a sky, cube map, environment or picture, take both.
 
 ### Allocation
 
