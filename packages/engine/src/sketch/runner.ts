@@ -4207,6 +4207,7 @@ export class SketchRunner {
 			await this.setupFrames;
 			while (glue.textureStat(TEXTURE_STAT_WAITING, 0) > 0) {
 				await this.publishLoads();
+				if (Atomics.load(this.sketch.control.slots, Slot.Running) === 0) break;
 				if (glue.textureStat(TEXTURE_STAT_LAST_FRAME_BYTES, 0) === 0) break;
 			}
 			await this.taken(this.loadFrame);

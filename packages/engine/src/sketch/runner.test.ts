@@ -3219,6 +3219,30 @@ describe('SketchRunner', () => {
 			expect(state.loads).toEqual([]);
 		});
 
+		it('stops load frames when the engine stops while the setup is still running', async () => {
+			const drawing = { presentedMs: 16, completedMs: 16 };
+			const { state, answers } = textureCore();
+			const control = controlViews(createControlBuffer(false));
+			let release: () => void = () => {};
+			const held = new Promise<void>((resolve) => {
+				release = resolve;
+			});
+			const started = start(
+				async (context) => {
+					for (let k = 0; k < 4; k++) context.textures.fromData({ width: 8, height: 8, data });
+					Atomics.store(control.slots, Slot.Running, 0);
+					await held;
+					return {};
+				},
+				undefined,
+				{ drawing, answers, control },
+			);
+			await Bun.sleep(20);
+			expect(state.loads).toEqual([]);
+			release();
+			await started;
+		});
+
 		it('sends the textures of a swapped scene during its setup too', async () => {
 			const drawing = { presentedMs: 16, completedMs: 16 };
 			const { state, answers } = textureCore();
