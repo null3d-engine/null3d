@@ -4182,6 +4182,26 @@ describe('SketchRunner and the settled signal', () => {
 			scene.pause(16);
 			expect(scene.budgets()).toEqual([1]);
 		});
+
+		it('gives way to the budget that a sketch chooses, also when the setting has that value already', async () => {
+			let context: SketchContext | undefined;
+			const choose = (ctx: SketchContext) => {
+				context = ctx;
+				return {};
+			};
+			const same = await loading(choose);
+			same.pause(1000);
+			context?.quality.set({ uploadBytesPerFrame: 4 * MIB });
+			same.pause(1000);
+			same.pause(1000);
+			expect(same.budgets()).toEqual([16, 4]);
+
+			const below = await loading(choose);
+			below.pause(1000);
+			context?.textures.setUploadBudget(MIB / 1024);
+			below.pause(1000);
+			expect(below.budgets()).toEqual([16, 1 / 1024]);
+		});
 	});
 
 	it('settles one quiet window after the first frame, and never before that frame', async () => {
