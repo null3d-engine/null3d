@@ -2779,6 +2779,8 @@ impl SceneSettings {
             drawn_slices: drawn.min(self.fog_slices),
             density: volumetric.density * fog.density_share_at(at[1] as f32),
             falloff: fog.height_falloff,
+            background: fog.background,
+            far: camera.depth.far,
             view_proj: camera.view_proj,
             inverse_projection,
             depth_row: camera.depth.row,

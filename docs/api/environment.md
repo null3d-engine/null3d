@@ -764,11 +764,15 @@ scene.setFog({
 
 | Option | Default | What it sets |
 | --- | --- | --- |
-| `intensity` | 1 | How much of the lights' light the fog scatters toward the camera, 0 or more. At 1 it scatters as much as its density gives. Raise it for bolder rays |
+| `intensity` | 1 | How much of the lights' light the fog scatters toward the camera, 0 or more. At 1 it scatters as much as its density gives. Raise it for bolder rays inside the `distance` |
 | `anisotropy` | 0.6 | How much light the fog scatters forward, from -0.95 to 0.95. At 0 it scatters light evenly in every direction. Values toward 0.95 gather the light around the lights, as haze around a low sun does |
 | `distance` | 100 | How far along the view the lit fog reaches, above 0. A shorter reach gives finer rays near the camera |
 
 The lit fog takes the fog's `density` and `heightFalloff`, so it lights the same air that dims the objects. It takes `density` with every curve, the linear one too. While it draws, its own light of the sun replaces `sunGlow`, with the shadows. Past its `distance`, the fog still scatters the sun's light, without shadows, so no edge shows.
+
+An `intensity` above 1 acts only inside the `distance`, where it makes the rays bolder. Past it, the fog scatters the light with an intensity of 1 at most, so bold rays lay no veil over the far land and the sky.
+
+Where a sea or a plain meets the sky, set `background` to 1. The sky then takes the far light at the horizon in full, and the two meet. With `background` at 0, the far sea can end in a bright line below a darker sky. The light leaves the sky as the haze thins with height. In a haze with a `heightFalloff` of 0.0005 and a far plane at 42,000, a third of it is left 3 degrees up, and less than a hundredth 15 degrees up. The haze's layer counts as no higher than a twentieth of the distance of the far plane, also in fog of even height.
 
 The lit fog needs HDR color. In WebGPU's compatibility mode with MSAA, turning it on moves the engine to HDR color with FXAA, as bloom does, once `fogSlices` is above 0. On a device with no HDR target, the fog keeps its sun glow. The quality setting `fogSlices` sets its detail: 32 slices on Medium, 64 on High and 96 on Ultra.
 

@@ -98,7 +98,8 @@ export interface FogOptions {
 export interface FogVolumeOptions {
 	/**
 	 * How much of the lights' light the fog scatters toward the camera, 0 or more: 1 scatters as
-	 * much as the fog's density gives. Raise it for bolder rays. The default is 1.
+	 * much as the fog's density gives. Raise it for bolder rays inside the
+	 * `distance`. Past it, the fog takes an intensity of 1 at most. The default is 1.
 	 */
 	intensity?: number;
 	/**
@@ -109,8 +110,8 @@ export interface FogVolumeOptions {
 	anisotropy?: number;
 	/**
 	 * How far along the view the lit fog reaches, above 0. Past it, the fog still scatters the
-	 * sun's light, without shadows. A shorter reach gives finer rays near the camera. The default
-	 * is 100.
+	 * sun's light, without shadows, and the sky near the horizon takes that light at the fog's
+	 * `background` share. A shorter reach gives finer rays near the camera. The default is 100.
 	 */
 	distance?: number;
 }

@@ -316,6 +316,8 @@ Each frame moves the cells' sample points a little, and blends each cell's light
 
 The fog of the section above stays as it is: it dims each surface and mixes in the fog's color. The grid only adds the light that the sun and the lamps scatter toward the camera, and while it draws it replaces the sun glow. Past the grid's `distance`, the fog scatters the sun's light without shadows, in a closed formula, so no edge shows where the grid ends.
 
+The sky and the background take that far light too, at the share of the fog that `background` gives them. At 1 they take it at the horizon as a surface at the camera's far plane does, so the far edge of a sea and the sky behind it meet on one light. The light fades within some degrees over the horizon, so the sky above keeps its color. At 0, the default, they take only the light inside the grid, and a bright line can show at the horizon of a wide, hazy sea.
+
 The grid lights the camera's view. Scene passes and reflection passes draw the fog with its sun glow and no rays.
 
 The quality setting `fogSlices` sets the grid: 32 slices with 64 cells on the canvas's short side on Medium, 64 slices with 96 on High, and 96 slices with 128 on Ultra. On Low it is 0, and the fog keeps its sun glow, at no cost. The frame-budget governor's last step halves the slices that each frame draws. While the fog is not volumetric, nothing of it runs or downloads.
