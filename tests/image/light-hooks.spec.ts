@@ -26,6 +26,9 @@ const ACTS = 500;
 /** The least and the most brightness, as shares, that a crack of half openness keeps in the sun. */
 const CRACK_KEEPS = [0.5, 0.9] as const;
 
+/** The share of the light from all around that the page's shaded surfaces let in. */
+const SHADE = 0.5;
+
 /** Draws one picture of the sketch with `query`, as its pixels in order. */
 async function draw(page: Page, tier: Tier, query: string): Promise<Pixels> {
 	const [run] = imageRuns([
@@ -73,6 +76,29 @@ function brightening(before: Pixels, after: Pixels, steps = 1.5) {
 	return { brighter, darker, blue: blue / (before.length / 4) };
 }
 
+/** A channel's light as a share of white, from its sRGB value out of 255. */
+function linear(value = 0): number {
+	const c = value / 255;
+	return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+}
+
+/**
+ * The share of its red, green and blue light that a sphere keeps in the shade. The pictures draw
+ * without tone mapping, and the pixels that count are brighter than the background in `pale`.
+ */
+function keptLight(open: Pixels, shaded: Pixels, pale = open): [number, number, number] {
+	const had = [0, 0, 0];
+	const has = [0, 0, 0];
+	for (let at = 0; at < open.length; at += 4) {
+		if (luma(pale, at) < 60) continue;
+		for (let c = 0; c < 3; c++) {
+			had[c] = (had[c] ?? 0) + linear(open[at + c]);
+			has[c] = (has[c] ?? 0) + linear(shaded[at + c]);
+		}
+	}
+	return has.map((sum, c) => sum / (had[c] ?? 0)) as [number, number, number];
+}
+
 /**
  * The share of its brightness that `after` keeps, over the pixels of `before` in a range of
  * brightness. `from` and `to` are shares of the brightest pixel of `before`.
@@ -118,6 +144,10 @@ for (const tier of TIERS) {
 		const sun = await sky('plain', 'sun');
 		const sunUp = differing(sun, await sky('up', 'sun'));
 		expect(sunUp, `${sunUp} pixels differ under the sun alone`).toBe(0);
+		// The sun on a diffuse normal of its own spreads as it does on a plain rough surface. The two
+		// round in different precisions, so a pixel may move by one step.
+		const { brighter, darker } = brightening(sun, await sky('diffuse-same', 'sun'));
+		expect(brighter + darker, 'pixels that move under a diffuse normal left as it is').toBe(0);
 		const sunBent = differing(sun, await sky('diffuse-up', 'sun'));
 		expect(sunBent, `${sunBent} pixels change with the diffuse normal`).toBeGreaterThan(ACTS);
 	});
@@ -188,6 +218,70 @@ for (const tier of TIERS) {
 		// Lacquer fills the cracks, so a clear coat's highlight keeps its light.
 		const coated = differing(await lit('coated', 'sun'), await lit('coated-cracked', 'sun'));
 		expect(coated, `${coated} pixels of a clear coat change`).toBe(0);
+	});
+
+	test(`the shade of a pale corner turns warm on ${tier}`, async ({ page }) => {
+		test.setTimeout(300_000);
+		// Light bounces between the walls of a cream corner, and each bounce takes their color. The
+		// even light and the light of a room around the sphere must both do so.
+		for (const sky of ['ambient', 'room']) {
+			const paint = (color: string, normal: string) =>
+				draw(page, tier, `paint=${color}&normal=${normal}&sky=${sky}&gloss=off&tone=none`);
+			const open = await paint('cream', 'open');
+			const [red, , blue] = keptLight(open, await paint('cream', 'dark'));
+			console.log(`WARM ${tier} ${sky}: keeps ${red.toFixed(3)} red, ${blue.toFixed(3)} blue`);
+			expect(red, `a cream corner keeps more than its share of the ${sky} light`).toBeGreaterThan(
+				SHADE + 0.15,
+			);
+			expect(
+				red / blue,
+				`the shade of a cream corner is warmer in the ${sky} light`,
+			).toBeGreaterThan(1.2);
+			// A dark wall gives little of its light back, so its corner keeps its share alone.
+			const [soot] = keptLight(await paint('soot', 'open'), await paint('soot', 'dark'), open);
+			expect(Math.abs(soot - SHADE), `a dark corner's share of the ${sky} light`).toBeLessThan(
+				0.03,
+			);
+		}
+	});
+
+	test(`the warm shade lights no reflection and no leaf from behind on ${tier}`, async ({
+		page,
+	}) => {
+		test.setTimeout(300_000);
+		// A green surface sends back no red or blue of its own. Its red and blue are the reflection,
+		// and the white light through a leaf, and a black surface shows the same.
+		for (const normal of ['dark', 'leaf']) {
+			const [green, black] = [
+				await draw(page, tier, `paint=green&normal=${normal}&sky=around&tone=none`),
+				await draw(page, tier, `paint=black&normal=${normal}&sky=around&tone=none`),
+			];
+			expect(brightening(black, green).brighter, 'the green surface is lit').toBeGreaterThan(ACTS);
+			let most = 0;
+			for (let at = 0; at < green.length; at += 4)
+				for (const c of [0, 2])
+					most = Math.max(most, Math.abs((green[at + c] ?? 0) - (black[at + c] ?? 0)));
+			expect(
+				most,
+				`steps between the red and blue of green and black, ${normal}`,
+			).toBeLessThanOrEqual(1);
+		}
+	});
+
+	test(`the bounce light of the screen takes the place of the warm shade on ${tier}`, async ({
+		page,
+	}) => {
+		test.setTimeout(300_000);
+		// The screen's bounce light holds the light between two surfaces already. A black wall sends
+		// none, so beside it a pale floor keeps its plain shade alone.
+		const floor = (query = '') => draw(page, tier, `hook=wall&tone=none${query}`);
+		const beside = brightening(await floor(), await floor('&bounce'));
+		console.log(`WALL ${tier}: ${beside.darker} pixels darker, ${beside.brighter} brighter`);
+		// Compatibility mode draws no such light, so there the floor stays as it was.
+		if (tier === 'compat') expect(beside.darker, 'pixels that change').toBe(0);
+		else
+			expect(beside.darker, 'pixels of the floor that lose the warm shade').toBeGreaterThan(ACTS);
+		expect(beside.brighter, 'pixels that a black wall lights').toBe(0);
 	});
 
 	test(`a surface's occlusion joins ambient occlusion by the smaller on ${tier}`, async ({

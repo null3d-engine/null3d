@@ -1504,7 +1504,7 @@ impl Layout {
             if pipeline.sorts() {
                 return None;
             }
-            let receives = shadows.any() && object & flags::RECEIVE_SHADOWS != 0;
+            let receives = object & flags::RECEIVE_SHADOWS != 0;
             let pipeline = settings.receiving(pipeline, receives);
             let pipeline = settings.area_key(pipeline);
             let group = settings.texture_group(material, pipeline);
@@ -1806,6 +1806,8 @@ impl Layout {
                     )
                 }
                 Drawn::Casters => shadows.pipelines(pipelines, pipeline),
+                // The camera's passes never draw a surface that only casts shadows.
+                Drawn::Scene if settings.only_casts(material) => (0, 0),
                 Drawn::Scene => {
                     let masked = pipeline.mask_prepass_fits() && cuts_mask(material);
                     // The masked build runs the material's own surface function, so it also drops
@@ -3720,7 +3722,9 @@ mod tests {
     /// to it, so they stop drawing where it takes over, and the levels after it still draw.
     #[test]
     fn a_level_that_only_casts_shadows_keeps_its_place_in_the_set() {
-        use null3d_core::levels::Switch;
+        use null3d_core::levels::{AT_ONCE, Switch};
+        /// The place of the switch word in a bucket's record.
+        const SWITCH_WORD: usize = 14;
 
         // Whether each level's bucket has a pipeline, with the first level's features given.
         let drawn_levels = |only_casts_first: bool| {
@@ -3780,6 +3784,9 @@ mod tests {
                 .levels
                 .next
                 .expect("the first level links to the second");
+            // The culling shader's record of the second level says that it takes over at once.
+            let word = layout.bucket_records[next as usize * BUCKET_WORDS as usize + SWITCH_WORD];
+            assert_eq!(word, AT_ONCE | Switch::Error as u32);
             [bucket.pipeline, layout.buckets[next as usize].pipeline].map(|id| id != 0)
         };
         assert_eq!(drawn_levels(true), [false, true]);

@@ -18,6 +18,7 @@ const NEEDS: Readonly<Record<string, readonly LeftOutPart[]>> = {
 	environment_irradiance: ['environment'],
 	probe_light: ['probes'],
 	probe_grid_light: ['probes'],
+	probe_grid_behind: ['probes'],
 	probe_surrounding: ['environment', 'probes'],
 	screen_reflection: ['screen_reflections'],
 	screen_read: ['screen_light', 'screen_reflections'],

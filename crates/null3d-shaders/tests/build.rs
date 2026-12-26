@@ -2174,10 +2174,27 @@ fn direct_light_takes_the_shade_of_cracks_at_both_precisions() {
 
 #[test]
 fn direct_light_spreads_by_the_rough_model_at_both_precisions() {
-    for name in ["lighting", "half"] {
+    // The factor takes the cosines of the light and the view, and multiplies the light, in the half
+    // copy too, which the library's page does not run.
+    for (name, cosines, factor) in [
+        (
+            "lighting",
+            "m.roughness, n_dot_l, saturate(dot(normal, to_view)), dot(to_light, to_view)",
+            "* (shape * (1.0 - fresnel))",
+        ),
+        (
+            "half",
+            "m.roughness, f32(n_dot_l), f32(n_dot_v), dot(to_light, to_view)",
+            "* (shape * (1.0h - dielectric))",
+        ),
+    ] {
         let module = library_module(name);
         let direct = function_text(&module, "direct_light");
-        assert!(direct.contains("rough_diffuse("), "{name}: {direct}");
+        let direct = direct.split_whitespace().collect::<Vec<_>>().join(" ");
+        let direct = direct.replace("( ", "(").replace(", )", ")");
+        let call = format!("rough_diffuse({cosines})");
+        assert!(direct.contains(&call), "{name}: {direct}");
+        assert!(direct.contains(factor), "{name}: {direct}");
     }
 }
 

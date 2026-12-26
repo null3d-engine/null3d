@@ -121,7 +121,7 @@ Plaster, clay and dry stone look flat and chalky, because the small facets of th
 
 - With the sun behind the camera, a rough wall is brighter than a smooth one of the same color. A round shape looks flatter.
 - Against the sun, the same wall is darker.
-- A smooth surface keeps plain diffuse light.
+- A smooth surface keeps almost plain diffuse light. Only a thin curved rim changes a little, because the engine treats it as rougher to keep its highlight steady.
 - The change moves light from one direction to another. It never makes the surface brighter on the whole, so the light from the sky needs no change.
 
 So give plaster, clay, bare stone and unglazed roof tiles a `roughness` near 0.9 or above. Polished stone and paint go lower.
@@ -224,6 +224,19 @@ A normal map takes its frame from the mesh's tangents when the mesh has them, as
 Until a map's image reaches the GPU, the material draws as without that map.
 
 On WebGL2, the maps of one material share at most six textures on the GPU. Maps with the same size, format and sampling count once, so a material rarely reaches the limit. [Texture arrays](textures.md#texture-arrays) says which maps a material drops past it.
+
+### Warm corners
+
+Light that enters a corner bounces between its walls before it comes out, and each bounce takes the color of the walls. So the shade in the corner of a cream wall is warm and light. A dark surface gives almost no light back, and its corner stays dark.
+
+The engine does this for every occlusion: the `aoMap`, `s.occlusion` and [ambient occlusion](post.md#ambient-occlusion). It uses the color of the surface itself, and there is nothing to set. Where [screen-space bounce light](../concepts/post-processing.md#screen-space-bounce-light) already brings light from the walls around a point, it takes the place of this estimate, so no light counts twice.
+
+<details>
+<summary>Technical details: the formula</summary>
+
+`bounced_occlusion` in [`lighting.wgsl`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/lib/lighting.wgsl) holds the fit that Jimenez, Wu, Pesce and Jarabo published with ground-truth ambient occlusion. It takes the occlusion and the diffuse color, and it gives an occlusion for each color channel. Reflections keep their own occlusion.
+
+</details>
 
 ### Cracks in direct light
 

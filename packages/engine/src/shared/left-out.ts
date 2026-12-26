@@ -31,6 +31,7 @@ const LEFT_OUT_FUNCTIONS: readonly (readonly [name: string, parts: readonly Left
 	['environment_irradiance', ['environment']],
 	['probe_light', ['probes']],
 	['probe_grid_light', ['probes']],
+	['probe_grid_behind', ['probes']],
 	['probe_surrounding', ['environment', 'probes']],
 	['screen_reflection', ['screen_reflections']],
 	['screen_read', ['screen_light', 'screen_reflections']],

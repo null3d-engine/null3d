@@ -250,7 +250,7 @@ export default defineSketch(({ post }) => {
 
 ## Ambient occlusion
 
-Ambient occlusion darkens the ambient light in corners, in creases and under objects. It uses ground-truth ambient occlusion (GTAO), and it is off by default. Its pass is in [ao.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/ao.rs).
+Ambient occlusion darkens the ambient light in corners, in creases and under objects. The shade of a pale surface keeps [some light in the surface's color](materials.md#warm-corners). It uses ground-truth ambient occlusion (GTAO), and it is off by default. Its pass is in [ao.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/ao.rs).
 
 ```ts
 import { defineSketch } from '@null3d/engine';
@@ -604,7 +604,7 @@ A moving camera has no still-camera accumulation to smooth its frames. Temporal 
 | `taa` | `true` turns it on, `{}` keeps the values it had, and `false` turns it off. | Off |
 | `taa.feedback` | The history's share of each pixel, from 0 to 0.99. A higher value smooths more and leaves a longer trail. | 0.9 |
 | `taa.jitter` | True moves the projection by the frame's sub-pixel offset. | True |
-| `taa.phone` | True takes the cheaper path: one depth sample, four history taps, and no transparency mask or brightness weighting. | False |
+| `taa.phone` | True takes the cheaper path: one depth sample from each of nine pixels, four history taps, and no transparency mask or brightness weighting. | False |
 | `taa.reactive` | `'both'`, `'alpha'`, `'opaque'` or `'off'`: the signals that lower the history over a blended surface. | `'both'` |
 | `taa.exposure` | True scales the history by this frame's exposure over the last frame's. | True |
 
@@ -639,7 +639,7 @@ post.removeEffect(effect);
 | --- | --- | --- |
 | `wgsl` | WGSL that the null3D Vite plugin compiled, which declares `fn effect(input: EffectInput) -> vec4f` | Required |
 | `uniforms` | The first value of each field of the WGSL's `struct Uniforms`, by name | 0 for each field |
-| `textures` | The texture of each `var name: texture_2d<f32>;` that the WGSL declares, by name, or a texture of several layers for a `var name: texture_2d_array<f32>;` declaration: a texture from a file or data, or a render pass's texture from `textures.fromPass` | None: white |
+| `textures` | The texture of each `var name: texture_2d<f32>;` that the WGSL declares, by name, or a texture of one or more layers for a `var name: texture_2d_array<f32>;` declaration: a texture from a file or data, or a render pass's texture from `textures.fromPass` | None: white |
 | `order` | A number. Effects run from the lowest order to the highest. | 0 |
 | `bloomLevel` | The level of bloom's chain that the WGSL reads with `effectBloom`, a whole number from 0 for the narrowest glow to 9 for the widest | Required when the WGSL calls `effectBloom`, and E1213 without it. A level for WGSL that does not call `effectBloom` throws E1213 too. The compiler reads the shader text rather than the uniform values, so a call inside a branch that never runs still needs a level. Otherwise it reads no bloom |
 

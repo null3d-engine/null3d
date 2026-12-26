@@ -2,11 +2,13 @@
 //! polished floors show it.
 //!
 //! A mirror view draws from the camera's own place, and keeps positions relative to the camera, so
-//! the sun's shadows, the cascade that each surface reads and the fog work as in the camera's
-//! view. Its view matrix is the camera's, after the reflection across the plane, with x turned
-//! around. The reflection alone would reverse every triangle's winding. Turning x around reverses
-//! it back, so materials draw with their own pipelines. The image comes out mirrored across x, and
-//! a material reads it at the mirrored place on the screen (`null3d::reflection`).
+//! the sun's shadows and the cascade that each surface reads work as in the camera's view. The fog
+//! takes the place of the camera's mirror image too, so it counts only the way behind the mirror:
+//! the mirror's own surface shows the fog before it (D-74). Its view matrix is the camera's, after
+//! the reflection across the plane, with x turned around. The reflection alone would reverse every
+//! triangle's winding. Turning x around reverses it back, so materials draw with their own
+//! pipelines. The image comes out mirrored across x, and a material reads it at the mirrored place
+//! on the screen (`null3d::reflection`).
 //!
 //! The projection's near plane is the mirror's plane, as Eric Lengyel's oblique near-plane clipping
 //! makes it. The GPU clips everything below the plane, which the mirror must not show, at no cost
@@ -51,6 +53,12 @@ impl Mirror {
         [x, y, z, height as f32]
     }
 
+    /// The place of the mirror image of a camera at `camera` from the world's origin, relative to the
+    /// camera, as a homogeneous point.
+    pub fn image_of(&self, camera: [f64; 3]) -> [f32; 4] {
+        reflect_point([0.0; 3], self.relative_to(camera))
+    }
+
     /// Where the camera's view, drawn mirrored across the plane, stands and how it sees, for a
     /// camera with world transform `world` at `camera` from the world's origin, through `lens`
     /// onto a target of `aspect`. `None` when the camera stands on the plane or behind it, or when
@@ -76,7 +84,7 @@ impl Mirror {
             Lens::Orthographic(lens) => (lens.near, lens.far, false),
         };
         let eye = match lens {
-            Lens::Perspective(_) => reflect_point([0.0; 3], plane),
+            Lens::Perspective(_) => self.image_of(camera),
             Lens::Orthographic(_) => reflect_direction(back_axis(world), plane),
         };
         Some(MirrorView {
@@ -470,6 +478,11 @@ mod tests {
             mirrored.eye,
             [0.0, -4.0, 0.0, 1.0],
             "the eye 2 units below the water"
+        );
+        assert_eq!(
+            mirror.image_of(camera),
+            [0.0, -4.0, 0.0, 1.0],
+            "the camera's image, which a camera without perspective has too"
         );
         // A point on the water straight ahead of the mirrored camera lies along its view.
         let ahead = [0.0, -2.0, -2.0 / 0.3f32.tan()];

@@ -43,6 +43,74 @@ struct GridLight {
     weight: f32,
 }
 
+/// The blended coefficients and masks of the probes around a surface. The first coefficient is the
+/// same in each direction, and the others follow the y, z and x axes.
+struct GridSample {
+    even: vec3f,
+    upward: vec3f,
+    forward: vec3f,
+    sideways: vec3f,
+    mask: vec4f,
+}
+
+/// The probes around a surface at world position `world`, read half a probe spacing along the unit
+/// normal `normal`.
+fn grid_sample(grid: ProbeGrid, world: vec3f, normal: vec3f) -> GridSample {
+    let counts = grid.counts.xyz;
+    // An axis one probe deep has an inverse spacing of 0, and its probe alone is what the clamp
+    // keeps. Dividing by that 0 gives an infinity, which a normal component of 0 turns into NaN, so
+    // the divisor holds 1 there. Every other axis divides by its own inverse spacing exactly.
+    let inverse = grid.inverse_spacing.xyz;
+    let divisor = select(vec3f(1.0), inverse, inverse > vec3f(0.0));
+    let spacing = 1.0 / divisor;
+    // The sample point moves half a spacing along the normal, then clamps into the grid.
+    let at = clamp(
+        (world + normal * (spacing * 0.5) - grid.origin.xyz) * inverse,
+        vec3f(0.0),
+        counts - 1.0,
+    );
+    // Each sub-volume holds the grid's z plus one padding slice at either end.
+    let stride = grid.counts.w;
+    let depth = 4.0 * stride;
+    let uv = vec3f((at.x + 0.5) / counts.x, (at.y + 0.5) / counts.y, (at.z + 1.5) / depth);
+    let step = vec3f(0.0, 0.0, stride / depth);
+    // One filtered read per sub-volume: stage 0 holds L0's rgb and L1y's r, stage 1 the rest of
+    // L1y and L1z, stage 2 the rest of L1z and L1x, and stage 3 the probe's validity and sky
+    // visibility, or the sky that it sees by direction.
+    let s0 = textureSampleLevel(probe_grid_map, environment_sampler, uv, 0.0);
+    let s1 = textureSampleLevel(probe_grid_map, environment_sampler, uv + step, 0.0);
+    let s2 = textureSampleLevel(probe_grid_map, environment_sampler, uv + step * 2.0, 0.0);
+    let mask = textureSampleLevel(probe_grid_map, environment_sampler, uv + step * 3.0, 0.0);
+    return GridSample(
+        s0.xyz,
+        vec3f(s0.w, s1.x, s1.y),
+        vec3f(s1.z, s1.w, s2.x),
+        vec3f(s2.y, s2.z, s2.w),
+        mask,
+    );
+}
+
+/// The light that the probes' surroundings send to a surface of unit normal `normal`.
+fn probe_sent(grid: ProbeGrid, probes: GridSample, normal: vec3f, live: bool) -> vec3f {
+    var bounce = probes.even * 0.886227;
+    bounce += probes.upward * (1.023328 * normal.y);
+    bounce += probes.forward * (1.023328 * normal.z);
+    bounce += probes.sideways * (1.023328 * normal.x);
+    let light = grid.bounce.xyz + grid.bounce_x.xyz * normal.x + grid.bounce_z.xyz * normal.z;
+    // A probe's few coefficients can send a surface that faces away from the light less than none,
+    // which would take light from the lamps around it.
+    return select(bounce * light, max(bounce * light, vec3f(0.0)), live);
+}
+
+/// The share of the sky that a surface of unit normal `normal` sees, before its limits. A grid
+/// with a live bounce holds the sky by direction, so the share is linear in the normal. In any
+/// other, the tilt fades the sky's share as it wraps around the probe.
+fn probe_sky_seen(mask: vec4f, normal: vec3f, live: bool) -> f32 {
+    let tilt = min(1.0, 2.0 * (1.0 - mask.y));
+    let guess = mask.y * (1.0 + normal.y * tilt);
+    return select(guess, mask.x + dot(mask.yzw, normal.yzx), live);
+}
+
 /// The share of the grid's light that a surface at world position `world` takes. It is 1 among
 /// the probes and up to one spacing past the last of them, and falls smoothly to 0 over the next
 /// spacing. A bake places as many probes as fit its box, so the box can reach almost a spacing past
@@ -85,60 +153,23 @@ fn probe_grid_light(
     covered: f32,
 ) -> GridLight {
     // The caller checks the grid is set, so this runs only where its light applies.
-    let counts = grid.counts.xyz;
-    // An axis one probe deep has an inverse spacing of 0, and its probe alone is what the clamp
-    // keeps. Dividing by that 0 gives an infinity, which a normal component of 0 turns into NaN, so
-    // the divisor holds 1 there. Every other axis divides by its own inverse spacing exactly.
-    let inverse = grid.inverse_spacing.xyz;
-    let divisor = select(vec3f(1.0), inverse, inverse > vec3f(0.0));
-    let spacing = 1.0 / divisor;
-    // The sample point moves half a spacing along the normal, then clamps into the grid.
-    let at = clamp(
-        (world + normal * (spacing * 0.5) - grid.origin.xyz) * inverse,
-        vec3f(0.0),
-        counts - 1.0,
-    );
-    // Each sub-volume holds the grid's z plus one padding slice at either end.
-    let stride = grid.counts.w;
-    let depth = 4.0 * stride;
-    let uv = vec3f((at.x + 0.5) / counts.x, (at.y + 0.5) / counts.y, (at.z + 1.5) / depth);
-    let step = vec3f(0.0, 0.0, stride / depth);
-    // One filtered read per sub-volume: stage 0 holds L0's rgb and L1y's r, stage 1 the rest of
-    // L1y and L1z, stage 2 the rest of L1z and L1x, and stage 3 the probe's validity and sky
-    // visibility, or the sky that it sees by direction.
-    let s0 = textureSampleLevel(probe_grid_map, environment_sampler, uv, 0.0);
-    let s1 = textureSampleLevel(probe_grid_map, environment_sampler, uv + step, 0.0);
-    let s2 = textureSampleLevel(probe_grid_map, environment_sampler, uv + step * 2.0, 0.0);
-    let mask = textureSampleLevel(probe_grid_map, environment_sampler, uv + step * 3.0, 0.0);
-    let c1 = vec3f(s0.w, s1.x, s1.y);
-    let c2 = vec3f(s1.z, s1.w, s2.x);
-    let c3 = vec3f(s2.y, s2.z, s2.w);
-    var bounce = s0.xyz * 0.886227;
-    bounce += c1 * (1.023328 * normal.y);
-    bounce += c2 * (1.023328 * normal.z);
-    bounce += c3 * (1.023328 * normal.x);
+    let probes = grid_sample(grid, world, normal);
+    let mask = probes.mask;
     // The live environment's light, times the sky that the probes see: the baked bounce takes the
-    // grid's intensity and the sky its own, and the tilt fades the sky's share as it wraps around
-    // the probe. A probe that geometry encloses lends no light, so the walls do not leak.
-    //
-    // A grid with a live bounce holds the sky by direction, so the share is linear in the normal, and
-    // its probes light at their full strength.
+    // grid's intensity and the sky its own. A probe that geometry encloses lends no light, so the
+    // walls do not leak. The probes of a grid with a live bounce light at their full strength.
     let live = grid.origin.w > 1.5;
-    let tilt = min(1.0, 2.0 * (1.0 - mask.y));
-    let guess = mask.y * (1.0 + normal.y * tilt);
-    let seen = select(guess, mask.x + dot(mask.yzw, normal.yzx), live);
+    let valid = select(saturate(mask.x), 1.0, live);
+    let seen = probe_sky_seen(mask, normal, live);
     let sky = environment * saturate(seen);
-    let light = grid.bounce.xyz + grid.bounce_x.xyz * normal.x + grid.bounce_z.xyz * normal.z;
-    // A probe's few coefficients can send a surface that faces away from the light less than none,
-    // which would take light from the lamps around it.
-    let sent = select(bounce * light, max(bounce * light, vec3f(0.0)), live);
+    let sent = probe_sent(grid, probes, normal, live);
     // The screen's light first takes the place of the bounce, which comes from the directions where
     // the surface sees no sky. Only what it covers past those directions takes the sky's place. With
     // nothing covered, both stay whole.
     let open = saturate(seen);
     let keep_bounce = max(0.0, 1.0 - covered / max(1.0 - open, LEAST_SHARE));
     let keep_sky = min(1.0, (1.0 - covered) / max(open, LEAST_SHARE));
-    let irradiance = select(saturate(mask.x), 1.0, live) * (sent * keep_bounce + sky * grid.bounce_x.w * keep_sky);
+    let irradiance = valid * (sent * keep_bounce + sky * grid.bounce_x.w * keep_sky);
     // A reflection toward the ground takes the openness of the horizon under it. The direction keeps
     // its shorter length there, so the horizon's side fades out as the reflection turns straight
     // down, where it has no side.
@@ -157,9 +188,27 @@ fn probe_grid_light(
     let overhead = smoothstep(0.3, 0.9, up) * smoothstep(0.8, 0.98, level);
     let reflected_open = mix(soft_open, max(soft_open, min(cone, 1.0)), overhead);
     // The probes' light along the reflection, as the radiance of a wide lobe.
-    var around = s0.xyz * 0.886227;
-    around += 1.023328 * (c1 * reflected.y + c2 * reflected.z + c3 * reflected.x);
+    var around = probes.even * 0.886227;
+    around += 1.023328 * (probes.upward * reflected.y + probes.forward * reflected.z + probes.sideways * reflected.x);
     let around_light = grid.bounce.xyz + grid.bounce_x.xyz * reflected.x + grid.bounce_z.xyz * reflected.z;
     let around_sent = max(around * around_light, vec3f(0.0)) * 0.318310;
     return GridLight(irradiance, select(1.0, reflected_open, live), around_sent, grid.bounce.w * probe_grid_share(grid, world));
 }
+
+#ifdef TRANSLUCENCY
+/// The light that the scene's probe grid sends to the back of a surface that lets light through, at
+/// world position `world`. `back` is the back's unit normal, and `environment` is the live
+/// environment's irradiance along it.
+///
+/// The back reads the grid on its own side. A curtain between a dark room and the day therefore
+/// glows, though the probes in front of it see no light.
+fn probe_grid_behind(grid: ProbeGrid, world: vec3f, back: vec3f, environment: vec3f) -> vec3f {
+    let probes = grid_sample(grid, world, back);
+    let live = grid.origin.w > 1.5;
+    let valid = select(saturate(probes.mask.x), 1.0, live);
+    let sky = environment * saturate(probe_sky_seen(probes.mask, back, live)) * grid.bounce_x.w;
+    // A few coefficients can give the back less than none, which would take light from the lamps
+    // behind the surface.
+    return valid * (max(probe_sent(grid, probes, back, live), vec3f(0.0)) + sky);
+}
+#endif
