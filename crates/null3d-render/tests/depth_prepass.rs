@@ -14,7 +14,9 @@ use null3d_gpu::mock::MockBackend;
 use null3d_render::cpu_culled::{CpuCulledConfig, CpuCulledRenderer};
 use null3d_render::frame::FrameBuilder;
 use null3d_render::gpu_driven::{GpuDrivenRenderer, RendererConfig};
-use null3d_render::materials::{CustomShading, Shading, feature};
+use null3d_render::materials::{CustomShading, MapSlot, Shading, feature};
+use null3d_render::mirror::Mirror;
+use null3d_render::view::{View, ViewTarget};
 
 /// A frame's operations with their operands.
 type Commands = Vec<(Op, Vec<u32>)>;
@@ -94,6 +96,7 @@ fn masked_custom() -> Shading {
         row_values: false,
         caster: true,
         object_ids: false,
+        shapes_depth: false,
     })
 }
 
@@ -314,6 +317,68 @@ fn without_the_prepass_no_pipeline_draws_depth_alone_or_tests_for_equal_depth() 
     assert_eq!(executed, 1);
 }
 
+/// The permutation bits and the state of each pipeline that a first frame makes for an opaque custom
+/// material, whose fragment stage shapes its own depth or not.
+fn custom_builds<B: FrameBuilder>(renderer: B, shapes_depth: bool) -> Vec<(u32, u32)> {
+    let mut world = World::build(renderer);
+    let Shading::Custom(custom) = CustomShading::standard(template::CUSTOM_FIRST) else {
+        unreachable!("the shading of a custom material");
+    };
+    let shading = Shading::Custom(CustomShading {
+        shapes_depth,
+        ..custom
+    });
+    world.add_object_with(&grid(1, 1), shading, 0);
+    world
+        .step(&mut MockBackend::default(), true)
+        .iter()
+        .filter(|(op, o)| *op == Op::CreateRenderPipeline && o[1] == template::CUSTOM_FIRST)
+        .map(|(_, o)| (o[2], o[6]))
+        .collect()
+}
+
+/// A shader that discards pixels or writes its own depth has another depth than its triangles, so
+/// nothing draws its depth with its vertex stage alone: neither the prepass nor the occluders' pass
+/// of occlusion culling.
+#[test]
+fn a_custom_shader_that_shapes_its_depth_stays_out_of_the_prepass_and_hides_nothing() {
+    let gpu = |depth_prepass, gpu_occlusion, shapes_depth| {
+        let config = RendererConfig {
+            depth_prepass,
+            gpu_occlusion,
+            ..RendererConfig::default()
+        };
+        custom_builds(GpuDrivenRenderer::new(config), shapes_depth)
+    };
+    let cpu = |shapes_depth| {
+        let config = CpuCulledConfig {
+            depth_prepass: true,
+            ..CpuCulledConfig::default()
+        };
+        custom_builds(CpuCulledRenderer::new(config), shapes_depth)
+    };
+    let builds = [
+        (gpu(true, false, false), gpu(true, false, true)),
+        (gpu(false, true, false), gpu(false, true, true)),
+        (cpu(false), cpu(true)),
+    ];
+    for (plain, shaped) in builds {
+        assert!(
+            plain
+                .iter()
+                .any(|(bits, _)| bits & permutation::PREPASS != 0),
+            "{plain:?}"
+        );
+        assert_eq!(shaped.len(), 1, "one build, which shades: {shaped:?}");
+        let (bits, state) = shaped[0];
+        assert_eq!(bits & permutation::PREPASS, 0);
+        assert_eq!(
+            state & (state_flags::DEPTH_EQUAL | state_flags::NO_DEPTH_WRITE),
+            0
+        );
+    }
+}
+
 /// The first frame and a steady frame of the WebGL2 builder, with the prepass or without it.
 fn webgl2_frames(depth_prepass: bool, multi_draw: bool) -> (Commands, Commands) {
     let mut world = world_with(CpuCulledRenderer::new(CpuCulledConfig {
@@ -376,4 +441,82 @@ fn webgl2_without_the_prepass_draws_each_opaque_draw_once() {
             .values()
             .all(|&kind| kind == Kind::Shading)
     );
+}
+
+/// The kinds of the pipelines that a frame's first render pass draws with, in order: a mirror's,
+/// which draws before the camera's. One object of the scene only casts shadows, which no view of
+/// the scene draws.
+fn mirror_kinds<B: FrameBuilder>(renderer: B) -> Vec<Kind> {
+    let mut world = world_with(renderer);
+    world.add_object_with(&grid(2, 2), Shading::Unlit, feature::ONLY_CASTS);
+    let plane = Mirror::new([0.0, 0.0, 1.0], [0.0, 0.0, -9.0]).unwrap();
+    let mirror = View::mirror(plane, Some(1), None).with_target(ViewTarget {
+        whole: true,
+        halvings: 1,
+        ..ViewTarget::default()
+    });
+    let view = world.renderer.settings_mut().add_view(mirror).unwrap();
+    let texture = world.show(view);
+    world.add_object_with(&grid(2, 2), Shading::UnlitMap, 0);
+    let materials = world.renderer.settings_mut().materials_mut();
+    let floor = materials.len() - 1;
+    materials
+        .set_map(floor, MapSlot::BaseColor, texture, false)
+        .unwrap();
+    let mut mock = MockBackend::default();
+    let first = world.step(&mut mock, true);
+    let kinds = pipelines(&first);
+    let mut bundles: HashMap<u32, Vec<Kind>> = HashMap::new();
+    let mut recording = None;
+    for (op, o) in &first {
+        match op {
+            Op::BeginBundle => recording = Some(o[0]),
+            Op::EndBundle => recording = None,
+            Op::SetPipeline => {
+                if let Some(bundle) = recording {
+                    bundles.entry(bundle).or_default().push(kinds[&o[0]]);
+                }
+            }
+            _ => {}
+        }
+    }
+    first_render_pass(&world.step(&mut mock, false))
+        .iter()
+        .flat_map(|(op, o)| match op {
+            Op::ExecuteBundles => bundles[&o[1]].clone(),
+            Op::SetPipeline => vec![kinds[&o[0]]],
+            _ => Vec::new(),
+        })
+        .collect()
+}
+
+/// A mirror shades its objects without a depth prepass while the camera's view has one: each pair
+/// that the prepass would draw takes a pipeline that writes its own depth, and a pair that stays
+/// out of the prepass keeps its own.
+#[test]
+fn a_mirror_draws_each_object_once_while_the_camera_has_the_prepass() {
+    let gpu = |mirror_prepass| {
+        mirror_kinds(GpuDrivenRenderer::new(RendererConfig {
+            depth_prepass: true,
+            mirror_prepass,
+            ..RendererConfig::default()
+        }))
+    };
+    let cpu = |mirror_prepass| {
+        mirror_kinds(CpuCulledRenderer::new(CpuCulledConfig {
+            depth_prepass: true,
+            mirror_prepass,
+            ..CpuCulledConfig::default()
+        }))
+    };
+    for (alone, with) in [(gpu(false), gpu(true)), (cpu(false), cpu(true))] {
+        assert!(alone.contains(&Kind::NearOrEqual), "{alone:?}");
+        assert!(alone.contains(&Kind::Shading), "{alone:?}");
+        assert!(
+            (alone.iter()).all(|kind| matches!(kind, Kind::NearOrEqual | Kind::Shading)),
+            "{alone:?}"
+        );
+        assert!(with.contains(&Kind::AfterPrepass), "{with:?}");
+        assert!(with.len() > alone.len(), "{with:?}");
+    }
 }

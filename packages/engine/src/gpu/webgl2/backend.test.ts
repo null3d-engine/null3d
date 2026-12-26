@@ -483,6 +483,8 @@ describe('WebGL2Backend', () => {
 			words.push(op | ((operands.length + 1) << 8), ...operands);
 		push(G.OP_CREATE_BUFFER, [1, 8192, G.BUFFER_USAGE_VERTEX | G.BUFFER_USAGE_COPY_DST]);
 		push(G.OP_WRITE_BUFFER, [1, 0, 0, 16]);
+		// WebGL2 would read this write of no bytes as one of all the memory from its source on.
+		push(G.OP_WRITE_BUFFER, [1, 8000, 32, 0]);
 		push(G.OP_CREATE_TEXTURE, [
 			2,
 			4,
@@ -527,6 +529,7 @@ describe('WebGL2Backend', () => {
 		expect(backend.counts.uploadBytes).toBe(16);
 		expect(backend.counts.drawCalls).toBe(0);
 		expect(calls).not.toContain('drawArraysInstanced');
+		expect(calls.filter((call) => call === 'bufferSubData')).toHaveLength(1);
 		// The same list draws normally.
 		backend.resetCounts();
 		replay(true);
@@ -1533,6 +1536,47 @@ describe('WebGL2Backend', () => {
 		expect(backend.aheadUnbuilt).toBe(1);
 	});
 
+	it('compiles a held program once a list of the scene creates its pipeline again, before any list draws with it', async () => {
+		const linked = new Set<object>();
+		const parallel = { COMPLETION_STATUS_KHR: 0x91b1 };
+		let programs = 0;
+		const { gl } = fakeContext(false, (name, args) => {
+			if (name === 'getExtension' && args[0] === 'KHR_parallel_shader_compile') return parallel;
+			if (name === 'getProgramParameter' && args[1] === parallel.COMPLETION_STATUS_KHR)
+				return linked.has(args[0] as object);
+			if (name === 'linkProgram') {
+				programs++;
+				linked.add(args[0] as object);
+			}
+			return undefined;
+		});
+		const canvas = { width: 4, height: 4 } as OffscreenCanvas;
+		const backend = new WebGL2Backend(gl, canvas, await loadGlslShaders(0), true, 'reversed');
+		const stage = { source: '', uniformBlocks: [], textures: [] };
+		const shader: ShaderVariants = {
+			table: { permutation: 0, wgsl: null, glsl: { main: { vertex: stage, fragment: stage } } },
+		};
+		backend.defineTemplate(G.TEMPLATE_CUSTOM_FIRST, { shader, pipeline: 'main' });
+		const create = Uint32Array.of(
+			G.OP_CREATE_RENDER_PIPELINE | (11 << 8),
+			...[5, G.TEMPLATE_CUSTOM_FIRST, 0, G.FORMAT_RGBA8_UNORM, G.FORMAT_NONE],
+			...[1, G.STATE_CULL_NONE, 0, 0, 0],
+		);
+		const before = programs;
+		backend.holdAhead = true;
+		backend.prepare(create, 0, create.length, true);
+		expect(backend.building).toBe(false);
+		expect(programs).toBe(before);
+		backend.prepare(create, 0, create.length);
+		expect(backend.pendingBuilds).toBe(1);
+		while (backend.building);
+		expect(programs).toBe(before + 1);
+		// It is there for a list that draws with it.
+		const sets = Uint32Array.of(G.OP_SET_PIPELINE | (2 << 8), 5);
+		backend.prepare(sets, 0, sets.length, true);
+		expect(backend.aheadUnbuilt).toBe(0);
+	});
+
 	it('holds the programs ahead after a stall until a list that does not build ahead draws with them', async () => {
 		const linked = new Set<object>();
 		const parallel = { COMPLETION_STATUS_KHR: 0x91b1 };
@@ -2239,6 +2283,30 @@ describe('WebGL2Backend', () => {
 		} finally {
 			clock.mockRestore();
 		}
+	});
+
+	it('makes a buffer longer in a capture of a frame that the loop has not drawn, and keeps every other buffer', async () => {
+		const { gl, log } = fakeContext(false);
+		const canvas = { width: 4, height: 4 } as OffscreenCanvas;
+		const backend = new WebGL2Backend(gl, canvas, await loadGlslShaders(0), true, 'reversed');
+		const usage = G.BUFFER_USAGE_STORAGE | G.BUFFER_USAGE_COPY_DST;
+		const sizes = () => log.filter(([call]) => call === 'bufferData').map(([, , size]) => size);
+		const frame = (size: number, captured: boolean) => {
+			const list = Uint32Array.of(G.OP_CREATE_BUFFER | (4 << 8), 1, size, usage);
+			log.length = 0;
+			if (captured)
+				backend.canvasTarget = { framebuffer: {} as WebGLFramebuffer, width: 4, height: 4 };
+			backend.replay(list, new Float32Array(list.buffer), 0, list.length, new ArrayBuffer(64));
+			backend.canvasTarget = undefined;
+			return sizes();
+		};
+		expect(frame(1024, false)).toEqual([1024]);
+		// The capture draws the frame that the loop drew: its buffer stays.
+		expect(frame(1024, true)).toEqual([]);
+		// The next frame needs a longer buffer, and the capture draws it before the loop does.
+		expect(frame(2048, true)).toEqual([2048]);
+		// The frame before it still draws from the longer buffer.
+		expect(frame(1024, true)).toEqual([]);
 	});
 
 	it("reads a copied box into engine memory with WebGPU's row spacing once its fence signals, and raises its slot once", async () => {

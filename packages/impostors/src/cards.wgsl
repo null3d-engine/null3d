@@ -3,8 +3,9 @@
 // the card toward the eye, and lit by the scene's lights from the normal that the bake stored. The
 // views cover the upper half of the sphere, from the horizon to straight up, as `impostorFrame`
 // places them. The bake holds two atlases of the same grid of views: the colour, in sRGB, and a
-// surface atlas whose red and green hold the octahedral code of the view's normal, its blue the
-// depth from the view's front to its back, and its alpha the distance from the view's outline.
+// surface atlas whose red and green hold the normal's parts across and up the picture, its blue the
+// depth from the view's front to its back, and its alpha the distance from the view's outline. The
+// colour atlas's alpha holds the normal's part toward the viewer.
 //
 // The vertex offset lays each quad across the view, as the bake drew its pictures, so a card seen
 // from above holds its mesh's size and does not lean away. A bake's picture leaves room for the
@@ -35,9 +36,11 @@
 //
 // The card's shadow caster tests the same blended outline at the direction toward the light, so
 // the shadow has the crown's shape rather than the quad's. That caster is one flat sheet through the
-// picture's middle, square to the light. A card that receives shadows reads them where the stored
-// depth puts the surface that it shows, and never from behind that sheet, so its own cast does not
-// fall on it.
+// picture's middle, square to the light. In a camera's view, each corner of a card moves along its
+// own ray to the depth that the atlas stores there, so the picture stays where it is on the screen
+// and neighboring crowns cut each other along their shapes. A card that receives shadows reads them
+// where the stored depth puts the surface that it shows, and never from behind that sheet, so its
+// own cast does not fall on it.
 
 var impostorColor: texture_2d<f32>;
 var impostorSurface: texture_2d<f32>;
@@ -58,11 +61,6 @@ struct Uniforms {
     // object's turn and scales it with the card, so the picture's middle stands where the bake
     // centred it, on the middle of the object's bounds.
     offset: vec4f,
-}
-
-/// The sign of a number, with 0 counted as positive, so the fold sends each back direction home.
-fn signOf(n: f32) -> f32 {
-    return select(-1.0, 1.0, n >= 0.0);
 }
 
 /// The place of a direction in the tree's frame on the views' square, each coordinate from -1 to 1,
@@ -159,36 +157,27 @@ fn readsOf(inside: Cells, climb: f32, uv: vec2f, gx: vec2f, gy: vec2f) -> array<
     );
 }
 
-/// The colour of a cell at a read, as the atlas holds it.
-fn colorOf(read: Read) -> vec3f {
-    return textureSampleGrad(impostorColor, impostorColorSampler, read.at, read.gx, read.gy).rgb;
+/// The colour of a cell at a read in `rgb`, and in `a` the code of its normal's part toward the
+/// viewer.
+fn colorOf(read: Read) -> vec4f {
+    return textureSampleGrad(impostorColor, impostorColorSampler, read.at, read.gx, read.gy);
 }
 
-/// The stored surface of a cell at a read: the octahedral code of its normal in red and green, its
-/// depth in blue and the distance from its outline in alpha, which is empty past the picture's edge.
+/// The stored surface of a cell at a read: the codes of its normal's parts across and up the picture
+/// in red and green, its depth in blue and the distance from its outline in alpha, which is empty
+/// past the picture's edge.
 fn surfaceOf(read: Read) -> vec4f {
     let stored =
         textureSampleGrad(impostorSurface, impostorSurfaceSampler, read.at, read.gx, read.gy);
     return vec4f(stored.xyz, stored.w * read.held);
 }
 
-/// The unit direction that an octahedral code names, the inverse of the fold.
-fn octahedralDirection(code: vec2f) -> vec3f {
-    let z = 1.0 - abs(code.x) - abs(code.y);
-    var n: vec3f;
-    if (z >= 0.0) {
-        n = vec3f(code.x, code.y, z);
-    } else {
-        n = vec3f((1.0 - abs(code.y)) * signOf(code.x), (1.0 - abs(code.x)) * signOf(code.y), z);
-    }
-    return normalize(n);
-}
-
-/// The normal in the tree's frame that a cell's stored surface holds. The code lies in the picture's
-/// frame, across it, up it and toward the viewer, as `viewFrame` lays it. The atlas holds the code as
-/// a byte from 0 to 1, so it reads back into -1 to 1 first.
-fn normalOf(read: Read, stored: vec4f) -> vec3f {
-    let n = octahedralDirection(stored.xy * 2.0 - vec2f(1.0));
+/// The mean normal in the tree's frame that a read holds, from the codes of its three parts: across
+/// the picture, up it and toward the viewer, as `viewFrame` lays them. The atlas holds each part as a
+/// byte from 0 to 1, so it reads back into -1 to 1 first. A read that covers leaves of many
+/// directions gives a short vector.
+fn normalOf(read: Read, color: vec4f, stored: vec4f) -> vec3f {
+    let n = vec3f(stored.xy, color.a) * 2.0 - vec3f(1.0);
     let toward = read.direction;
     var right = vec3f(0.0, 0.0, 1.0);
     if (toward.y < 0.9999) {
@@ -236,6 +225,44 @@ fn pictureMiddle(scaleX: f32, scaleY: f32) -> vec3f {
     );
 }
 
+/// The pixels a side of a cell at the atlas level that a corner reads its depth from: about two for
+/// each step between corners, so a corner takes the crown's shape and not a single leaf's depth.
+const RELIEF_CELL: f32 = 16.0;
+
+/// The least weight that a corner's depth divides by. The weight falls to 0 away from the outline,
+/// where the atlas holds no depth, so the relief fades out to the picture's plane there.
+const RELIEF_FLOOR: f32 = 0.02;
+
+/// How far the crown's stored surface stands in front of the picture's plane at the card's point
+/// `uv`, in world units. `eye` is the direction from the card toward the eye.
+fn reliefAt(uv: vec2f, eye: vec3f, scaleY: f32) -> f32 {
+    let inside = cellsAt(eye);
+    var reads = readsOf(inside, eye.y, uv, vec2f(0.0), vec2f(0.0));
+    var shares = vec3f(inside.wa, inside.wb, inside.wc);
+    let cell = f32(textureDimensions(impostorSurface).y) / material.cells.y;
+    let level = log2(max(cell / RELIEF_CELL, 1.0));
+    var sum = 0.0;
+    var weight = 0.0;
+    for (var k = 0; k < 3; k++) {
+        let stored = textureSampleLevel(impostorSurface, impostorSurfaceSampler, reads[k].at, level);
+        let share = shares[k] * reads[k].held * stored.w;
+        sum += share * (1.0 - 2.0 * stored.z);
+        weight += share;
+    }
+    return 0.5 * material.cells.w * scaleY * sum / max(weight, RELIEF_FLOOR);
+}
+
+/// Whether the pass draws from a perspective camera rather than from a light. A light's frame keeps
+/// the scene camera's matrix beside its own, and a camera's frame holds one matrix twice.
+fn fromCamera() -> bool {
+    let own = engine_frame.view_proj;
+    let camera = engine_frame.camera_view_proj;
+    return engine_frame.camera_position.w > 0.5
+        && all(own[0] == camera[0])
+        && all(own[1] == camera[1])
+        && all(own[2] == camera[2]);
+}
+
 fn vertexOffset(input: VertexInput) -> vec3f {
     let m = object.worldMatrix;
     let columnX = m[0].xyz;
@@ -243,13 +270,21 @@ fn vertexOffset(input: VertexInput) -> vec3f {
     let scaleX = max(length(columnX), 1e-6);
     let scaleY = max(length(columnY), 1e-6);
     // The direction from the card toward the eye, which the frame's camera gives.
-    let frame = cardFrame(eyeDirection(m[3].xyz));
+    let eye = eyeDirection(m[3].xyz);
+    let frame = cardFrame(eye);
     // The corner's place across the card and up it, in the world. The instance's transform turns
     // it into the local move that lands the corner there, which is its inverse applied to the
     // wanted offset.
-    let wanted = frame.right * (input.position.x * scaleX)
+    var wanted = frame.right * (input.position.x * scaleX)
         + frame.up * ((input.position.y - 0.5) * scaleY * material.picture.x)
         + pictureMiddle(scaleX, scaleY);
+    // The corner moves along its ray from the eye, which in a mirror's view stands away from the
+    // origin of the object's matrix. The move keeps the corner in front of the eye.
+    if (material.cells.w > 0.0 && fromCamera()) {
+        let ray = m[3].xyz + wanted - engine_frame.camera_position.xyz;
+        let far = max(length(ray), 1e-6);
+        wanted -= ray * (min(reliefAt(input.uv, eye, scaleY), 0.5 * far) / far);
+    }
     let columnZ = m[2].xyz;
     // The local point that lands there, less the vertex's own local point: the offset.
     return vec3f(
@@ -338,14 +373,15 @@ fn directionOf(eye: vec3f) -> vec3f {
     );
 }
 
-/// The colours of the cells nearest the direction toward the eye. One view reads its cell alone, and
-/// the three carry it, so the blend costs three reads a point and one view costs one.
-fn cardColors(reads: array<Read, 3>) -> array<vec3f, 3> {
+/// The colours of the cells nearest the direction toward the eye, as `colorOf` gives them. One view
+/// reads its cell alone, and the three carry it, so the blend costs three reads a point and one view
+/// costs one.
+fn cardColors(reads: array<Read, 3>) -> array<vec4f, 3> {
     if (material.cells.z > 0.5) {
         let color = colorOf(reads[0]);
-        return array<vec3f, 3>(color, color, color);
+        return array<vec4f, 3>(color, color, color);
     }
-    return array<vec3f, 3>(colorOf(reads[0]), colorOf(reads[1]), colorOf(reads[2]));
+    return array<vec4f, 3>(colorOf(reads[0]), colorOf(reads[1]), colorOf(reads[2]));
 }
 
 /// Each view's distance from its outline at a point, times the view's weight. Their sum is the
@@ -386,6 +422,19 @@ fn clearOfOwnCast(at: vec3f, radius: f32) -> vec3f {
     return toSun * clamp(radius * CAST_CLEARANCE - dot(at - middle, toSun), 0.0, radius);
 }
 
+/// The unit normal that takes the sun's light as the mean of all the leaves that a point covers does.
+/// `mean` is their mean normal, which is shorter the more the leaves differ, and `normal` is its unit
+/// direction. Leaves that face apart take less of the sun together than one flat surface, so the
+/// normal leans away from the sun until its light is that of the mean.
+fn sunlitNormal(mean: vec3f, normal: vec3f) -> vec3f {
+    let toSun = -engine_frame.sun_direction.xyz;
+    let light = clamp(dot(mean, toSun), 0.0, 1.0);
+    let across = normal - toSun * dot(normal, toSun);
+    let reach = length(across);
+    let turned = toSun * light + across * (sqrt(1.0 - light * light) / max(reach, 1e-4));
+    return select(normal, normalize(turned), light > 0.0 && reach > 1e-4);
+}
+
 fn surface(input: SurfaceInput) -> Surface {
     var s = defaultSurface(input);
     let turn = object.values.x;
@@ -404,13 +453,14 @@ fn surface(input: SurfaceInput) -> Surface {
     s.alpha = select(distance, edge, material.picture.w > 0.5);
     let share = distances / max(distance, 1e-4);
     // The default surface holds the material's color, which is the cards' tint.
-    s.baseColor *= colors[0] * share.x + colors[1] * share.y + colors[2] * share.z;
-    // Each stored normal is decoded into the tree's own frame. The blend of the three is the tree's
-    // normal, and the tree's turn takes it to the world. The card's quad faces the eye, but the
-    // normal does not: a light that stands still lights the same side of a tree from every camera.
-    let normal = normalOf(reads[0], stored[0]) * share.x
-        + normalOf(reads[1], stored[1]) * share.y
-        + normalOf(reads[2], stored[2]) * share.z;
+    s.baseColor *= colors[0].rgb * share.x + colors[1].rgb * share.y + colors[2].rgb * share.z;
+    // Each stored normal is decoded into the tree's own frame. The blend of the three is the mean
+    // normal of the leaves that the point covers, and the tree's turn takes it to the world. The
+    // card's quad faces the eye, but the normal does not: a light that stands still lights the same
+    // side of a tree from every camera.
+    let normal = normalOf(reads[0], colors[0], stored[0]) * share.x
+        + normalOf(reads[1], colors[1], stored[1]) * share.y
+        + normalOf(reads[2], colors[2], stored[2]) * share.z;
     // A point that no view covers, or whose normals cancel, has no normal of its own and takes the
     // eye's direction. A card that blends draws such points, so the light there must stay finite.
     let squared = dot(normal, normal);
@@ -420,14 +470,22 @@ fn surface(input: SurfaceInput) -> Surface {
         -sinTurn * normal.x + cosTurn * normal.z,
     );
     s.normal = select(eye, turned * inverseSqrt(max(squared, 1e-8)), squared > 1e-8);
-    // The card shows a surface that stands along the view from its own plane. The shadow lookup
-    // reads that surface, not the plane, and from in front of the card's own cast. The stored depth
-    // spans a distance that grows with the card's height.
+    s.ambientNormal = s.normal;
+    s.diffuseNormal = sunlitNormal(turned, s.normal);
+    // The card shows a surface that stands along the view from the picture's plane. The shadow lookup
+    // reads that surface, not the card's triangles, and from in front of the card's own cast. The
+    // stored depth spans a distance that grows with the card's height.
     let depth = stored[0].z * share.x + stored[1].z * share.y + stored[2].z * share.z;
     if (material.cells.w > 0.0) {
         let radius = 0.5 * material.cells.w * length(object.worldMatrix[1].xyz);
-        let shown = eye * (radius * (1.0 - 2.0 * depth));
-        s.shadowOffset = shown + clearOfOwnCast(input.relativePosition + shown, radius);
+        let m = object.worldMatrix;
+        let middle = m[3].xyz + pictureMiddle(length(m[0].xyz), length(m[1].xyz));
+        let facing = eyeDirection(m[3].xyz);
+        let place = input.relativePosition;
+        // The least cosine keeps a ray that runs along the plane from meeting it far away.
+        let toPlane = dot(middle - place, facing) / max(dot(eye, facing), 0.1);
+        let shown = place + eye * (toPlane + radius * (1.0 - 2.0 * depth));
+        s.shadowOffset = shown - place + clearOfOwnCast(shown, radius);
     }
     return s;
 }

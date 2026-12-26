@@ -1,5 +1,6 @@
-// The pipelines that the lists building other presets ahead asked for, outside a stall's hold,
-// that still build, so the calibration can tell when one preset's builds ahead have ended.
+// The pipelines that the lists building other presets ahead asked for: those that still build,
+// outside a stall's hold, so the calibration can tell when one preset's builds ahead have ended, and
+// those that a list of the scene may create again.
 
 /** Each such pipeline, by id, with a bit for each preset whose list created or drew with it. */
 export class AheadWaits {
@@ -27,5 +28,37 @@ export class AheadWaits {
 			else presets |= bits;
 		}
 		return presets;
+	}
+}
+
+/**
+ * The pipelines that lists building ahead created, with the operands of each command. Where the
+ * builds stall, the core cannot tell which of them the backend holds, so the first list of the scene
+ * that wants one creates it again.
+ */
+export class AheadCreations {
+	private readonly commands = new Map<number, Uint32Array>();
+
+	/** Notes the create command with the operands at `a`, of a list that builds ahead. */
+	note(words: Uint32Array, a: number): void {
+		this.commands.set(words[a] as number, words.slice(a, a - 1 + ((words[a - 1] as number) >>> 8)));
+	}
+
+	/**
+	 * True when the create command with the operands at `a`, of a list of the scene, names a pipeline
+	 * that a list building ahead created with the same operands, and that no such command took yet.
+	 */
+	takes(words: Uint32Array, a: number): boolean {
+		if (this.commands.size === 0) return false;
+		const id = words[a] as number;
+		const first = this.commands.get(id);
+		if (!first) return false;
+		this.commands.delete(id);
+		return first.every((word, k) => words[a + k] === word);
+	}
+
+	/** Forgets a pipeline that a list destroyed. */
+	forget(id: number): void {
+		this.commands.delete(id);
 	}
 }

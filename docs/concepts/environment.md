@@ -67,7 +67,7 @@ The standard material takes the environment's light in these ways:
 - Specular light comes from the cube map, along the view's reflection about the surface's normal. A rough surface reads a smaller, blurrier level.
 - Diffuse light comes from the nine coefficients, along the surface's normal.
 - A table of split-sum terms weighs the two by the view's angle, the roughness and the metalness. Fdez-Agüera's multiple-scattering model adds back the light that a rough surface reflects more than once.
-- The occlusion map darkens the diffuse light. It darkens the specular light too, by the specular occlusion of Lagarde and de Rousiers, which depends on the view's angle and the roughness.
+- The occlusion map darkens the diffuse light, and [leaves the corners of pale surfaces warm](../api/materials.md#warm-corners). It darkens the specular light too, by the specular occlusion of Lagarde and de Rousiers, which depends on the view's angle and the roughness.
 - The specular light fades where a normal map tilts the reflection below the mesh's own surface.
 
 A small table picks the level that each roughness reads. [`ibl.wgsl`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/lib/ibl.wgsl) holds these reads.
@@ -212,7 +212,7 @@ A probe that more than half of its rays leave through back faces stands inside g
 
 The bake counts no lamps, so the grid holds one colored bounce, the occlusion of the sky and which probes lie inside geometry. `step` bakes a few probes a frame, so a loading screen can show progress. `finish` bakes the rest at once.
 
-The sky itself never bakes. The shader weights each probe's sky visibility by how much the surface faces the sky above the horizon, multiplies that by the environment's live light, and adds it to the baked bounce. A time of day that moves the sky, or an environment that turns or changes its intensity, then lights the grid again with no new bake. Only the bounce keeps the environment that the bake read.
+The sky itself never bakes. Each probe stores how much of the sky it sees, but not where, so the shader guesses that the hidden part lies below. Beside a wall that guess is wrong, and [a bake with `liveBounce`](#bounce-light-from-the-sun-and-the-moon) does not need it. The shader weights each probe's sky visibility by how much the surface faces the sky above the horizon, multiplies that by the environment's live light, and adds it to the baked bounce. A time of day that moves the sky, or an environment that turns or changes its intensity, then lights the grid again with no new bake. Only the bounce keeps the environment that the bake read.
 
 ### Bounce light from the sun and the moon
 

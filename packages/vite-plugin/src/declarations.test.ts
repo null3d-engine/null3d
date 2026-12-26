@@ -38,6 +38,7 @@ function material(
 		objectIds: false,
 		sceneDepth: false,
 		alpha: false,
+		shapesDepth: false,
 	};
 }
 

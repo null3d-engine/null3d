@@ -15,7 +15,7 @@ import {
 	FORMAT_RGBA8_UNORM,
 	FORMAT_RGBA16_FLOAT,
 } from '../generated/gpu';
-import { PassRead0 } from '../shared/slot';
+import { PassRead0, READ_FAILED } from '../shared/slot';
 import { halfToFloat } from './half-float';
 import type { CoreMemory, ViewHolder } from './memory';
 
@@ -153,7 +153,16 @@ export class PassReads implements ViewHolder {
 		this.frame++;
 		const job = this.inFlight;
 		if (job) {
-			if (Atomics.load(slots, PassRead0 + job.ring) !== 0) {
+			const landed = Atomics.load(slots, PassRead0 + job.ring);
+			if (landed === READ_FAILED) {
+				this.inFlight = undefined;
+				job.reject(
+					new EngineError(
+						'E1220',
+						`render.readPass() could not read the pass "${job.place}": the browser failed to give the bytes that the GPU copied. Call it again.`,
+					),
+				);
+			} else if (landed !== 0) {
 				this.inFlight = undefined;
 				try {
 					job.resolve(this.answer(job));
