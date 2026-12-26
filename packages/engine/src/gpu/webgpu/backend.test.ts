@@ -2270,6 +2270,62 @@ describe('WebGPUBackend, when the GPU driver refuses a pipeline', () => {
 		},
 	);
 
+	/** Fills every place of the backend's queue with builds that another preset would draw with. */
+	function fillPlaces(backend: WebGPUBackend): number {
+		const atOnce = buildsAtOnce(navigator.hardwareConcurrency);
+		const ahead = drawList(
+			...Array.from({ length: atOnce }, (_, k) => create(k + 100, G.TEMPLATE_INSTANCED_LIT)),
+		);
+		backend.prepare(ahead, 0, ahead.length, true, 1);
+		return atOnce;
+	}
+
+	it("starts a waiting build of the last start's list first once the scene creates it", async () => {
+		const { backend, builds, list } = await heldBuilds();
+		const atOnce = fillPlaces(backend);
+		const render = create(1, G.TEMPLATE_INSTANCED_LIT);
+		const compute = [G.TEMPLATE_SKIN, 0];
+		backend.buildEarly(
+			Uint32Array.of(render[0], ...render.slice(2), G.OP_CREATE_COMPUTE_PIPELINE, ...compute),
+		);
+		const computes = spyOn(backend.device, 'createComputePipelineAsync');
+		expect(builds).toHaveLength(atOnce);
+		list([G.OP_CREATE_COMPUTE_PIPELINE, 2, ...compute]);
+		builds[0]?.resolve(PIPELINE);
+		await settle();
+		// The one free place goes to the second build of the list, which the scene asked for.
+		expect([builds.length, computes.mock.calls.length]).toEqual([atOnce + 1, 1]);
+	});
+
+	it("drops the waiting builds of the last start's list once the first frame has drawn", async () => {
+		const { backend, builds, reports } = await heldBuilds();
+		const atOnce = fillPlaces(backend);
+		const [op, , ...operands] = create(1, G.TEMPLATE_INSTANCED_LIT);
+		backend.buildEarly(Uint32Array.of(op, ...operands));
+		backend.takeListing();
+		for (const build of builds) build.resolve(PIPELINE);
+		await settle();
+		expect([builds.length, backend.building, reports]).toEqual([atOnce, false, []]);
+	});
+
+	it('tries a refused pipeline again while a build that never answers runs', async () => {
+		const { backend, builds, reports, list } = await heldBuilds();
+		const atOnce = fillPlaces(backend);
+		list(create(1, G.TEMPLATE_INSTANCED_LIT));
+		expect(builds).toHaveLength(atOnce);
+		// No build answers for so long that the oldest one gives its place away.
+		await new Promise((resolve) => setTimeout(resolve, STUCK_BUILD_MS + 100));
+		expect(builds).toHaveLength(atOnce + 1);
+		for (const build of builds.slice(1, atOnce)) build.resolve(PIPELINE);
+		builds[atOnce]?.reject(refusal('internal'));
+		await settle();
+		void backend.building;
+		expect(builds).toHaveLength(atOnce + 2);
+		builds[atOnce + 1]?.resolve(PIPELINE);
+		await settle();
+		expect([backend.buildsCompiling, reports]).toEqual([1, []]);
+	});
+
 	it('reports no refused shader of an object where the GPU was lost', async () => {
 		const loss = Promise.withResolvers<{ reason: string; message: string }>();
 		const { backend, builds, reports, list } = await heldBuilds(loss.promise);
