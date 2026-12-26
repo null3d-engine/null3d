@@ -632,6 +632,8 @@ The bounce adds up the scene's main directional light and its fill lights. With 
 
 Keep today's bake, without `liveBounce`, for a room that a fixed HDRI lights alone. That bake reads the HDRI's light from each direction. The live bake knows only how much light reaches level ground.
 
+Without `liveBounce`, a probe stores how much of the sky it sees, but not where. The shader guesses that the hidden part lies below, as it does over open ground. Beside a wall, level surfaces then get too much sky from above and too little from below. A bake with `liveBounce` stores the sky by direction.
+
 A bake whose rays all miss prints `null3D W1450` in a development build. Its grid is empty. Create the objects before the bake, and check its `box`, `distance` and `layers`.
 
 Bake again when the scene's geometry or colors change. The sun, the sky and the hour need no new bake.
