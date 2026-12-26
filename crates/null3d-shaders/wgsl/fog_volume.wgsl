@@ -16,8 +16,12 @@
 //   the summed grid's light there to the scene's color. Past the grid's reach it adds the sun's
 //   light that the fog scatters, without shadows, in closed form: with every bit of fog scattering
 //   as much as it dims, the light between two distances is the sun's light times the phase times
-//   the drop in the share of light that passes. So no edge shows where the grid ends. The
-//   background takes the grid's light alone, as it takes none of the scene's fog.
+//   the drop in the share of light that passes. So no edge shows where the grid ends. The fog's
+//   intensity counts as 1 at most there: more makes bolder rays near the camera, and over a long
+//   way it would add up into a veil. The background takes that light too, as a surface at the
+//   camera's far plane, at the share of the scene's fog (null3d::fog) that it takes. So the far edge
+//   of a sea and the sky behind it meet on one light. The light leaves the sky within some degrees
+//   over the horizon, as haze in a low layer does.
 //
 // The steps bind as depth of field's do: the block step and the sum as steps of bloom (settings, a
 // texture and a sampler), and the apply step as depth of field's composite, with the summed grid at
@@ -141,12 +145,23 @@ fn depth_of(texel: vec2i) -> f32 {
     return textureLoad(depth_texture, texel, 0).x;
 }
 
+/// The most height that the sky's far haze has, as a share of the distance of the camera's far plane.
+const LAYER_HEIGHT: f32 = 0.05;
+
 /// The share of light that passes along a view ray of length `span` from the camera, whose direction
 /// rises by `rise` per unit of length, through the fog whose density at the camera's height and
 /// height falloff the settings hold, as the scene's fog integrates it (null3d::fog).
 fn passing(span: f32, rise: f32) -> f32 {
     let medium = settings.medium;
     return exp(-medium.x * span * fog_height_ratio(medium.y * span * rise));
+}
+
+/// The share of the light from past the grid's reach that the sky takes in a direction whose height
+/// rises by `rise` per unit of length: the density of the haze where that ray meets the far plane, by
+/// the density at the camera's height. Where the haze thins slowly, or not at all, a layer whose
+/// height is a fixed share of the far plane's distance stands in for it.
+fn haze_layer(rise: f32) -> f32 {
+    return exp(-max(settings.medium.y * settings.up.w, 1.0 / LAYER_HEIGHT) * max(rise, 0.0));
 }
 
 /// The summed grid's value at `cell` across the view in slice `slice`, through a cubic B-spline over
@@ -198,21 +213,25 @@ fn apply(@builtin(position) position: vec4f) -> @location(0) vec4f {
     let far = summed_smooth(place.cell, place.slices.y);
     var scattered = fog_volume_blend(near, far, place).rgb;
     // The background's own fog comes from null3d::fog, which its shader mixes in before this pass.
-    // So it takes the grid's light in front of it, and no light from past the grid's reach.
+    // It takes the grid's light in front of it whole, and the light from past the grid's reach at the
+    // share of the scene's fog that it takes: a background without fog holds its own haze.
     let reach = settings.grid.cells.w;
-    if along > reach && depth > 0.0 {
+    let is_background = depth <= 0.0;
+    var share = settings.forward.w * select(1.0, settings.right.w, is_background);
+    if along > reach && share > 0.0 {
         let ray = fog_ray(settings, screen);
         let stretch = length(ray);
         let direction = ray / stretch;
         let entered = passing(reach * stretch, direction.y);
-        let left = passing(along * stretch, direction.y);
+        let left = passing(select(along * stretch, settings.up.w, is_background), direction.y);
+        share *= select(1.0, haze_layer(direction.y), is_background);
         let g = settings.sun_direction.w;
         let phase = fog_phase(g, dot(-settings.sun_direction.xyz, direction));
 #ifdef CLOUD_FOG
         let open = summed_at(place.cell, u32(settings.grid.cells.z)).a;
-        scattered += settings.sun_color.rgb * (open * phase * max(entered - left, 0.0));
+        scattered += settings.sun_color.rgb * (share * open * phase * max(entered - left, 0.0));
 #else
-        scattered += settings.sun_color.rgb * (phase * max(entered - left, 0.0));
+        scattered += settings.sun_color.rgb * (share * phase * max(entered - left, 0.0));
 #endif
     }
     return vec4f(color.rgb + scattered, color.a);
