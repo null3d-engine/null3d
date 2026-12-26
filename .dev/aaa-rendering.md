@@ -32,7 +32,7 @@ A single effect does not do it. These five habits come first:
 
 ## The state of each technique
 
-Each row in the five guides ends with one of these states. A state says what is true of the engine:
+Each row in this guide and in the four others ends with one of these states. A state says what is true of the engine:
 
 | State | Meaning |
 | --- | --- |
@@ -79,7 +79,7 @@ A scene uses every row whose subject it contains. The linked guide gives the det
 | Objects blended into the ground | Rocks, walls and roots | [Terrain](aaa-worlds.md#terrain-and-contact-with-the-ground) | Built: `groundPicture` and `groundedMaterial` |
 | Water with depth color, foam and refraction | Sea, rivers and pools | [Water](aaa-worlds.md#water) | Built: `createWater` and `createOcean`. Shore waves and wakes are not in the engine |
 | Particles for spray, dust and leaves | Falls, fire, dry ground and trees | [Particles](aaa-worlds.md#particles-and-effects) | Built: `createParticles`. Scene lights and shadows do not reach them |
-| Leaves that settle, float and blow away | Gardens, streams and yards | [Particles](aaa-worlds.md#particles-and-effects) | Built: `createLeaves` |
+| Leaves that settle, float and blow away | Gardens, streams and yards | [Particles](aaa-worlds.md#particles-and-effects) | Built: `createLeaves`, with `laid` for leaves that you place |
 | Cloth, ropes and flags | Towns, ships and clothes | [Cloth](aaa-worlds.md#cloth-ropes-and-breaking-things) | Built: `createCloth` |
 | Tone curve, white balance and grading | Every scene | [Color](aaa-image.md#tone-exposure-and-color) | Built: `toneMapping`, `grading` and `lut` |
 | Automatic exposure in narrow limits | Routes between sun and shade | [Color](aaa-image.md#tone-exposure-and-color) | Built: `autoExposure` |

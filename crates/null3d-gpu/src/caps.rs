@@ -44,7 +44,8 @@ impl Capabilities {
     /// Drawing and blending into color targets of 16-bit floats with one sample: every WebGPU
     /// device, and WebGL2 with `EXT_color_buffer_float` or `EXT_color_buffer_half_float`.
     pub const FLOAT16_TARGETS: Self = Self(1 << 16);
-    /// Reserved for 64-bit atomics; no browser offers them yet, so always off.
+    /// Reserved for 64-bit atomics, which only some browsers offer, on some GPUs. The engine does
+    /// not use them, so always off.
     pub const ATOMIC64: Self = Self(1 << 32);
     /// Reserved for bindless resources; always off.
     pub const BINDLESS: Self = Self(1 << 33);
@@ -53,7 +54,7 @@ impl Capabilities {
     /// Reserved for ray queries; always off.
     pub const RAY_QUERY: Self = Self(1 << 35);
 
-    /// Flags reserved for features no browser ships yet.
+    /// Flags reserved for features that the engine does not use.
     pub const RESERVED: Self =
         Self(Self::ATOMIC64.0 | Self::BINDLESS.0 | Self::MESH_SHADERS.0 | Self::RAY_QUERY.0);
 
