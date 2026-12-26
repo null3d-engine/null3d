@@ -615,6 +615,7 @@ const FIRST_USE_SWITCHES: Partial<Record<ShaderFeature, string>> = {
 	// pages draw the flat layer alone, so each keeps the one file that its own feature loads.
 	sky: '&cloudSteps=0',
 	physical_sky: '&cloudSteps=0',
+	star_map: '&cloudSteps=0',
 	// The moment layer draws only while the page turns it on.
 	moment: '&moments=on',
 };
@@ -662,6 +663,8 @@ const FIRST_USE_ALSO: Partial<Record<ShaderFeature, ShaderFeature>> = {
 	color_copy: 'transmission',
 	// The layered clouds draw only in the physical sky, whose own shader loads with them.
 	cloud_layers: 'physical_sky',
+	// The physical sky's own file holds the tables that a sky with a star map reads.
+	star_map: 'physical_sky',
 	// The blur reads how far each surface moved, which the motion pass draws.
 	motion_blur: 'motion',
 };
