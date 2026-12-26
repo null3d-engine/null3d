@@ -18,7 +18,7 @@ import type { OctahedralAtlas } from './octahedral';
 export const IMPOSTOR_FILE_FORMAT = 'null3d-impostor';
 
 /** The version of the impostor atlas file's format that this package reads and writes. */
-export const IMPOSTOR_FILE_VERSION = 5;
+export const IMPOSTOR_FILE_VERSION = 6;
 
 /**
  * What an impostor atlas file holds: the bake's grid and figures, and the names of its two images.
@@ -28,13 +28,13 @@ export const IMPOSTOR_FILE_VERSION = 5;
 export interface ImpostorAtlasFile {
 	/** Always `"null3d-impostor"`. */
 	readonly format: typeof IMPOSTOR_FILE_FORMAT;
-	/** The format's version: 5. */
+	/** The format's version: 6. */
 	readonly version: number;
 	/** The cells across and down. */
 	readonly atlas: OctahedralAtlas;
 	/** The texels on each side of a cell. */
 	readonly texels: number;
-	/** The color atlas's PNG file, next to this file: sRGB color, with the coverage in alpha. */
+	/** The color atlas's PNG file, next to this file: sRGB color, with the normal's part toward the viewer in alpha. */
 	readonly color: string;
 	/** The surface atlas's PNG file, next to this file: linear normals, depth and outline distances. */
 	readonly surface: string;

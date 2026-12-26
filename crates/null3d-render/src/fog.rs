@@ -127,6 +127,7 @@ impl Fog {
             sun_exponent: self.sun_exponent,
             background: self.background,
             curve: code,
+            mirror: [0.0; 4],
         }
     }
 }
@@ -139,7 +140,8 @@ pub fn uniform_of(fog: Option<&Fog>, camera_height: f32, exposure: f32) -> FogUn
 }
 
 /// The fog's part of the frame's uniform block, laid out as the WGSL struct `Fog` in `null3d::fog`
-/// reads it: two vectors of four, then four scalars, which every GPU path lays out alike.
+/// reads it: two vectors of four, four scalars, then a vector of four, which every GPU path lays out
+/// alike.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct FogUniform {
@@ -159,9 +161,13 @@ pub struct FogUniform {
     pub background: f32,
     /// The fog's curve (`curve::*`).
     pub curve: u32,
+    /// In a planar reflection's view, the place of the camera's mirror image relative to the camera,
+    /// and 1. Zeros in every other view. The air's own haze reads it too, so a scene without fog
+    /// holds it as well.
+    pub mirror: [f32; 4],
 }
 
-const _: () = assert!(std::mem::size_of::<FogUniform>() == 48);
+const _: () = assert!(std::mem::size_of::<FogUniform>() == 64);
 
 #[cfg(test)]
 mod tests {

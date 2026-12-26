@@ -483,6 +483,8 @@ describe('WebGL2Backend', () => {
 			words.push(op | ((operands.length + 1) << 8), ...operands);
 		push(G.OP_CREATE_BUFFER, [1, 8192, G.BUFFER_USAGE_VERTEX | G.BUFFER_USAGE_COPY_DST]);
 		push(G.OP_WRITE_BUFFER, [1, 0, 0, 16]);
+		// WebGL2 would read this write of no bytes as one of all the memory from its source on.
+		push(G.OP_WRITE_BUFFER, [1, 8000, 32, 0]);
 		push(G.OP_CREATE_TEXTURE, [
 			2,
 			4,
@@ -527,6 +529,7 @@ describe('WebGL2Backend', () => {
 		expect(backend.counts.uploadBytes).toBe(16);
 		expect(backend.counts.drawCalls).toBe(0);
 		expect(calls).not.toContain('drawArraysInstanced');
+		expect(calls.filter((call) => call === 'bufferSubData')).toHaveLength(1);
 		// The same list draws normally.
 		backend.resetCounts();
 		replay(true);

@@ -3,6 +3,11 @@
 	"compilerOptions": {
 		"types": ["@webgpu/types", "bun"]
 	},
-	"include": ["**/*.test.ts", "showcase/island/write-layout.ts"],
+	"include": [
+		"**/*.test.ts",
+		"showcase/island/write-layout.ts",
+		"lib/write-milky-way.ts",
+		"lib/write-stars.ts"
+	],
 	"exclude": ["node_modules"]
 }

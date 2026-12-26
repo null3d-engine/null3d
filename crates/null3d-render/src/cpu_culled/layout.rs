@@ -579,7 +579,7 @@ impl Layout {
             if pipeline.sorts() {
                 return None;
             }
-            let receives = shadows.any() && object & flags::RECEIVE_SHADOWS != 0;
+            let receives = object & flags::RECEIVE_SHADOWS != 0;
             let pipeline = settings.receiving(pipeline, receives);
             let pipeline = settings.area_key(pipeline);
             let textures = settings.texture_group(material, pipeline);
@@ -813,6 +813,8 @@ impl Layout {
                                  targets: PassTargets,
                                  prepass: Prepass| match drawn {
             Drawn::Casters => shadows.pipelines(pipelines, key),
+            // The camera's passes never draw a surface that only casts shadows.
+            Drawn::Scene if settings.only_casts(material) => (0, 0),
             _ => {
                 let follows = !settings.materials().shapes_depth(material);
                 pipelines.opaque(key, targets, prepass.if_on(follows))
@@ -934,11 +936,7 @@ impl Layout {
                 }
                 _ => (0, 0),
             };
-            let (first, prepass) = if unseen {
-                (0, 0)
-            } else {
-                pipelines_of(pipelines, pipeline, material)
-            };
+            let (first, prepass) = pipelines_of(pipelines, pipeline, material);
             // Each key's bucket of rows is at twice its place in the keys.
             let bands = |key: &BucketKey| fades && ranged(key);
             let links = links_of(

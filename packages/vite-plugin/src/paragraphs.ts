@@ -4,14 +4,16 @@
 //
 // The build copies each device module itself, outside the bundle, so the imports survive exactly as
 // the shader build wrote them. Nothing else names the tables, so the bundler never emits them, and
-// the load fails only in a browser. This plugin reads each copied device module's imports and emits
+// the load fails only in a browser. The plugin reads each copied device module's imports and emits
 // the tables they name in the copies' folder, so each table sits beside every module that imports
 // it.
 //
 // Each table, and each module that imports one, takes a name that carries the hash of its final
 // bytes. A host may then keep every file under a given name for a year, and a changed table or a
-// changed module always has a new address. The table's content depends on the union of the names
-// that its importers take, so the build works out every table before it names the modules.
+// changed module always has a new address. The plugin plans a module's tables when a script first
+// names the module, before the bundler hashes that script, so the script's name follows theirs.
+// A plan therefore reads only what the build knows from its start: the files of the shader set and
+// the project's list, never the modules that the build has reached.
 import { createHash } from 'node:crypto';
 import {
 	closeSync,
@@ -22,8 +24,7 @@ import {
 	statSync,
 	writeSync,
 } from 'node:fs';
-import { basename, dirname, join, posix } from 'node:path';
-import type { Rollup } from 'vite';
+import { basename, dirname, join } from 'node:path';
 import { narrowParagraphTable } from './shader-list.ts';
 
 /** The prefix of a table's file name, before its kind. */
@@ -117,33 +118,27 @@ function kindOf(path: string): string {
 	return basename(path, '.js').slice(TABLE_PREFIX.length);
 }
 
-/**
- * A module that imports tables of shared paragraphs, as the collector reads it. The names live in
- * the shared union while the module is read, so a build never keeps a list of names for each of the
- * thousands of copied modules.
- */
-export interface TableModuleFile {
-	/** The module's file on disk, whose head names its tables. */
-	readonly file: string;
-	/** Its source file, beside which its tables sit. */
-	readonly source: string;
-	/** Its name in a build error. */
-	readonly module: string;
-}
-
-/** A table that lacks a name that its importers take. The caller names the modules. */
-export class TableExportError extends Error {
-	constructor(
-		readonly path: string,
-		readonly missing: readonly string[],
-	) {
-		super(`${basename(path)} does not export ${missing.join(', ')}`);
-		this.name = 'TableExportError';
-	}
-}
-
-/** The names that the importing modules take from each table, by the table's source file. */
+/** The names that a set's device modules take from each table, by the table's stem. */
 export type TableNames = ReadonlyMap<string, ReadonlySet<string>>;
+
+/**
+ * The names that the device modules in `files` take from each table. Each file's head is read once,
+ * and the union holds each name once, so a build keeps no list of names for each of the thousands
+ * of modules.
+ */
+export function tableNamesOf(files: Iterable<string>): TableNames {
+	const union = new Map<string, Set<string>>();
+	for (const file of files)
+		for (const { stem, names } of tableImportsOfFile(file)) {
+			let table = union.get(stem);
+			if (table === undefined) {
+				table = new Set();
+				union.set(stem, table);
+			}
+			for (const name of names) table.add(name);
+		}
+	return union;
+}
 
 /** A table of shared paragraphs, as the build emits it. */
 export interface PlannedTable {
@@ -151,44 +146,74 @@ export interface PlannedTable {
 	readonly name: string;
 	/** Its final bytes, which its name hashes. */
 	readonly source: Buffer;
+	/** The names that it exports. */
+	readonly exports: ReadonlySet<string>;
 }
-
-/** Each table's final content and name, by the source file that the table comes from. */
-export type TablePlan = ReadonlyMap<string, PlannedTable>;
 
 /**
- * Works out each table's final content and name before any module that imports it takes a name. A
- * build with a list of permutation words keeps only the paragraphs that the importing modules
- * name, so a table's content follows the union of those names. A build without a list keeps the
- * table whole. Throws a `TableExportError` when a table lacks a name that its importers take.
+ * Works out the final content and name of the table at `path`. A build with a list of permutation
+ * words gives `names`, and the table keeps those paragraphs alone. A build without a list keeps
+ * the table whole.
  */
-export function planParagraphTables(tables: TableNames, narrow: boolean): TablePlan {
-	const plan = new Map<string, PlannedTable>();
-	for (const [path, names] of tables) {
-		const whole = readFileSync(path);
-		const text = narrow
-			? Buffer.from(narrowParagraphTable(whole.toString('utf8'), names, path))
-			: whole;
-		const exported = new Set(
-			[...text.toString('utf8').matchAll(TABLE_EXPORT)].map((match) => match[1] as string),
-		);
-		const missing = [...names].filter((name) => !exported.has(name)).sort();
-		if (missing.length > 0) throw new TableExportError(path, missing);
-		plan.set(path, {
-			name: `${TABLE_PREFIX}${kindOf(path)}-${contentHash(text)}.js`,
-			source: Buffer.from(text),
-		});
-	}
-	return plan;
+export function planParagraphTable(path: string, names?: ReadonlySet<string>): PlannedTable {
+	const whole = readFileSync(path);
+	const source =
+		names === undefined
+			? whole
+			: Buffer.from(narrowParagraphTable(whole.toString('utf8'), names, path));
+	return {
+		name: `${TABLE_PREFIX}${kindOf(path)}-${contentHash(source)}.js`,
+		source,
+		exports: new Set(
+			[...source.toString('utf8').matchAll(TABLE_EXPORT)].map((match) => match[1] as string),
+		),
+	};
 }
+
+/**
+ * The planned table of each import of a device module, by the table's stem. `module` names the
+ * device module in an error, `source` is its file in the shader set, beside which its tables sit,
+ * and `plan` gives the plan of the table at a path. Throws when the set lacks a table, or when a
+ * table lacks a name that the module takes.
+ */
+export function tablesOfImports(
+	imports: readonly TableImport[],
+	module: string,
+	source: string,
+	plan: (path: string) => PlannedTable,
+): Map<string, PlannedTable> {
+	const tables = new Map<string, PlannedTable>();
+	for (const { stem, names } of imports) {
+		const path = join(dirname(source), `${stem}.js`);
+		if (!existsSync(path))
+			throw new Error(
+				`null3D: ${module} imports ${stem}.js, which the engine's shader modules do not hold. ${REBUILD_SHADERS}`,
+			);
+		const table = plan(path);
+		const missing = names.filter((name) => !table.exports.has(name)).sort();
+		if (missing.length > 0)
+			throw new Error(
+				`null3D: ${module} imports ${missing.join(', ')} from ${stem}.js, and that table does not export ${missing.length === 1 ? 'it' : 'them'}. ${REBUILD_SHADERS}`,
+			);
+		tables.set(stem, table);
+	}
+	return tables;
+}
+
+/** The end of an error about a shader set whose files do not fit together. */
+const REBUILD_SHADERS =
+	'Run `bun run shaders` again, and reinstall @null3d/engine if the build still fails.';
 
 /**
  * The text of a device module with each table import pointing at the table's content-addressed
- * file. `names` maps each table's stem, such as `shader-paragraphs-wgsl`, to its final file name.
+ * file. `tables` holds each planned table by its stem, such as `shader-paragraphs-wgsl`.
  */
-export function rewriteTableImports(text: string, names: ReadonlyMap<string, string>): string {
+export function rewriteTableImports(
+	text: string,
+	tables: ReadonlyMap<string, Pick<PlannedTable, 'name'>>,
+): string {
 	return text.replace(TABLE_SPECIFIER, (match, before: string, stem: string) => {
-		const name = names.get(stem);
+		const name = tables.get(stem)?.name;
 		return name === undefined ? match : `${before}${name}'`;
 	});
 }
@@ -228,20 +253,20 @@ function readHead(fd: number, length: number): FileHead | undefined {
  * Writes the module at `source` to `target` with its table imports pointing at their hashed files,
  * and gives the hash of the bytes written. It reads only the import head, writes that rewritten,
  * and copies the rest of the source in chunks, so a large module never sits in memory whole.
- * Undefined for a file that names no import, which the caller copies as it is.
+ * Throws for a file that names no import, which needs no rewrite.
  */
 export function rewriteCopyFile(
 	source: string,
 	target: string,
-	names: ReadonlyMap<string, string>,
-): string | undefined {
+	tables: ReadonlyMap<string, Pick<PlannedTable, 'name'>>,
+): string {
 	const input = openSync(source, 'r');
 	let output: number | undefined;
 	try {
 		const length = statSync(source).size;
 		const head = readHead(input, length);
-		if (head === undefined) return undefined;
-		const rewritten = Buffer.from(rewriteTableImports(head.text, names), 'utf8');
+		if (head === undefined) throw new Error(`null3D: ${source} imports no table of paragraphs.`);
+		const rewritten = Buffer.from(rewriteTableImports(head.text, tables), 'utf8');
 		const hash = createHash('sha256').update(rewritten);
 		output = openSync(target, 'w');
 		writeSync(output, rewritten);
@@ -258,85 +283,4 @@ export function rewriteCopyFile(
 		if (output !== undefined) closeSync(output);
 		closeSync(input);
 	}
-}
-
-/** What a build gives `emitParagraphTables`. */
-export interface ParagraphTableOptions {
-	/** The shader files that the build copies itself, which hold every import of a table. */
-	readonly copies: readonly TableModuleFile[];
-	/** The folder of the build's output that holds the copies, where each table must sit. */
-	readonly folder: string;
-	/** True for a build with a list of permutation words, which keeps only the named paragraphs. */
-	readonly narrow?: boolean;
-}
-
-/** What `emitParagraphTables` gives the caller. */
-export interface ParagraphTables {
-	/** Each table's final content and name, by the source file that it comes from. */
-	readonly plan: TablePlan;
-	/** The tables that the build emits, by each table's place in the output. */
-	readonly tables: Map<string, PlannedTable>;
-}
-
-/**
- * Emits each shared table of shader paragraphs that a copied module imports, once, in the copies'
- * folder, and gives each table's final content and name. The caller names each copy that imports
- * a table by the hash of its bytes once the copy's imports name the tables' final names.
- */
-export function emitParagraphTables(
-	this: Rollup.PluginContext,
-	{ copies, folder, narrow = false }: ParagraphTableOptions,
-): ParagraphTables {
-	/** The names that the importers take from each table, by the table's source file. */
-	const names = new Map<string, Set<string>>();
-	// Each copy's head is read once and its names join the union, which holds each name once.
-	for (const copy of copies) {
-		for (const { stem, names: imported } of tableImportsOfFile(copy.file)) {
-			const path = join(dirname(copy.source), `${stem}.js`);
-			if (!existsSync(path))
-				this.error(
-					`null3D: ${copy.module} imports ${stem}.js, which the engine's shader modules do not hold. Run \`bun run shaders\` again, and reinstall @null3d/engine if the build still fails.`,
-				);
-			let table = names.get(path);
-			if (table === undefined) {
-				table = new Set();
-				names.set(path, table);
-			}
-			for (const name of imported) table.add(name);
-		}
-	}
-	let plan: TablePlan;
-	try {
-		plan = planParagraphTables(names, narrow);
-	} catch (error) {
-		if (!(error instanceof TableExportError)) throw error;
-		this.error(missingExportMessage(error, copies));
-	}
-	const tables = new Map<string, PlannedTable>();
-	for (const table of plan.values()) {
-		const output = posix.join(folder, table.name);
-		if (tables.has(output)) continue;
-		tables.set(output, table);
-		this.emitFile({ type: 'asset', fileName: output, source: table.source });
-	}
-	return { plan, tables };
-}
-
-/**
- * The build error for a table that lacks a name. It reads the modules again, because only a failed
- * build pays for naming them, and a build that keeps a module name for every imported name holds
- * too much memory.
- */
-function missingExportMessage(error: TableExportError, copies: readonly TableModuleFile[]): string {
-	const missing = new Set(error.missing);
-	const modules = new Set<string>();
-	for (const copy of copies) {
-		const named = tableImportsOfFile(copy.file).some(
-			(entry) =>
-				join(dirname(copy.source), `${entry.stem}.js`) === error.path &&
-				entry.names.some((name) => missing.has(name)),
-		);
-		if (named) modules.add(copy.module);
-	}
-	return `null3D: ${[...modules].join(', ') || 'a shader module'} imports ${error.missing.join(', ')} from ${basename(error.path)}, and that table does not export ${error.missing.length === 1 ? 'it' : 'them'}. Run \`bun run shaders\` again, and reinstall @null3d/engine if the build still fails.`;
 }

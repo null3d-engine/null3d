@@ -189,12 +189,18 @@ export interface PresetCheckRound {
 	 */
 	switchMs?: number;
 	/**
-	 * For the same round: the pipelines that the switch started to build, with the programs and
-	 * compute pipelines that a feature's preload compiled during it. The engine builds the
-	 * pipelines of the presets that the calibration can try while the scene loads, so it is 0 when
-	 * those builds covered the preset.
+	 * For the same round: the pipelines that the switch built, with the programs and compute
+	 * pipelines that a feature's preload compiled during it. The engine builds the pipelines of the
+	 * presets that the calibration can try while the scene loads, so it is 0 when those builds
+	 * covered the preset.
 	 */
 	pipelines?: number;
+	/**
+	 * For the same round: of those pipelines, the ones that the preset's frames building ahead asked
+	 * for after a build ahead stalled the frames, which the engine then held for the switch to build.
+	 * Absent where the switch built none that a stall held.
+	 */
+	held?: number;
 	/**
 	 * For a round of a first run's calibration: when the round began, with its grace, in ms of the
 	 * calibration's time limit, which counts the reading of the display.

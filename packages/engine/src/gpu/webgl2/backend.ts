@@ -2811,8 +2811,12 @@ export class WebGL2Backend implements ViewHolder {
 		target.pairDepth = null;
 	}
 
-	/** Writes `bytes` bytes of engine memory from byte `source` into the buffer bound at `target`. */
+	/**
+	 * Writes `bytes` bytes of engine memory from byte `source` into the buffer bound at `target`. A
+	 * write of no bytes does nothing: WebGL2 reads a length of zero as all the memory up to its end.
+	 */
 	private writeBytes(target: number, offset: number, source: number, bytes: number): void {
+		if (bytes === 0) return;
 		if (this.copying) this.gl.bufferSubData(target, offset, this.stage(source, bytes), 0, bytes);
 		else this.gl.bufferSubData(target, offset, this.bytes, source, bytes);
 	}

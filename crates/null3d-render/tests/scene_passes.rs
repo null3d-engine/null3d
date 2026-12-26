@@ -5,7 +5,7 @@
 
 mod common;
 
-use common::{LENS, World, count, grid};
+use common::{LENS, World, count, grid, pass_draws};
 use null3d_core::handle::Handle;
 use null3d_core::lights::VisibleLight;
 use null3d_core::scene::{Command, flags};
@@ -17,7 +17,7 @@ use null3d_render::frame::{CanvasOutput, FrameBuilder, NO_MESH};
 use null3d_render::gpu_driven::{GpuDrivenRenderer, RendererConfig};
 use null3d_render::graph::{ALL_LAYERS, GraphError};
 use null3d_render::light_grid::LightGrid;
-use null3d_render::materials::{MapSlot, Shading};
+use null3d_render::materials::{MapSlot, Shading, feature};
 use null3d_render::mirror::Mirror;
 use null3d_render::output::{Antialias, SceneColor};
 use null3d_render::shadow_tiles::TileSettings;
@@ -181,6 +181,55 @@ fn draws_between(commands: &[(Op, Vec<u32>)], begin: usize, end: usize) -> usize
             )
         })
         .count()
+}
+
+/// The draws of a mirror view's opaque pass, over an object with a material of `features` where
+/// there is one.
+fn mirror_draws<B: FrameBuilder>(mut world: World<B>, features: Option<u32>) -> usize {
+    let mirror = Mirror::new([0.0, 1.0, 0.0], [0.0, -2.0, 0.0]).unwrap();
+    let names = ViewNames {
+        pass: "Mirror".into(),
+        target: "mirror".into(),
+        reads: Vec::new(),
+    };
+    let settings = world.renderer.settings_mut();
+    let view = settings
+        .add_named_view(View::mirror(mirror, Some(1), None), names)
+        .unwrap();
+    add_screen(&mut world, view);
+    if let Some(features) = features {
+        world.add_object_at(&grid(1, 1), Shading::Unlit, features, [3.0, 0.0, 0.0]);
+    }
+    let mut mock = MockBackend::default();
+    let mut commands = Vec::new();
+    for frame in 0..3 {
+        commands.extend(world.step(&mut mock, frame == 0));
+    }
+    let label = pass_role::label(PassRole::Opaque, view.index() as u32);
+    pass_draws(&commands)
+        .iter()
+        .rfind(|(found, _)| *found == label)
+        .expect("the mirror draws")
+        .1
+}
+
+#[test]
+fn a_mirror_leaves_out_an_object_that_only_casts_shadows() {
+    fn check(draws: impl Fn(Option<u32>) -> usize) {
+        let without = draws(None);
+        assert_eq!(draws(Some(feature::CASTS_BOTH_FACES)), without + 1);
+        assert_eq!(draws(Some(feature::ONLY_CASTS)), without);
+    }
+    check(|features| mirror_draws(World::new(), features));
+    for multi_draw in [true, false] {
+        check(|features| {
+            let config = CpuCulledConfig {
+                multi_draw,
+                ..CpuCulledConfig::default()
+            };
+            mirror_draws(World::build(CpuCulledRenderer::new(config)), features)
+        });
+    }
 }
 
 /// A reflection view draws before the camera's pass, and the material that shows its texture binds
