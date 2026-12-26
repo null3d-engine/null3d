@@ -5,14 +5,18 @@
 // effect. A wind with a long gust and a sent one lifts the surface, so the loop reaches the whole
 // per-frame path. A second river, which runs at one speed, lies apart, and the test can move the
 // camera to it. Each iteration sets the wind, as a page with a changing wind does, and calls the two
-// updates that a frame calls, as the add-on's own page does.
+// updates that a frame calls, as the add-on's own page does. The sketch waits for the add-on's
+// WebAssembly module, and the page can ask which of the module's functions one iteration calls.
 import { defineSketch } from '@null3d/engine';
 import { createUnderwater, createWater } from '@null3d/water';
 import { createWind } from '@null3d/wind';
+import { useWaterMath, waterMath, waterMathReady } from '../../../packages/water/src/math-wasm';
+import { moduleCalls } from '../lib/module-calls';
 
 /** The page's global object, which holds the loop, and the time and the camera's place to set. */
 const scope = globalThis as {
 	__null3dWaterFrameLoop?: (iterations: number) => void;
+	__null3dWaterModuleCalls?: () => Record<string, number>;
 	__null3dWaterSetTime?: (now: number) => void;
 	__null3dWaterSetCamera?: (x: number, y: number, z: number) => void;
 };
@@ -60,7 +64,8 @@ function shapes() {
 	];
 }
 
-export default defineSketch((ctx) => {
+export default defineSketch(async (ctx) => {
+	await waterMathReady();
 	const { scene, geometry, materials, time } = ctx;
 	scene.setBackground('#0b0e14');
 	scene.createDirectionalLight({ direction: [-0.4, -1, -0.3] });
@@ -106,6 +111,8 @@ export default defineSketch((ctx) => {
 			underwater.update(air, caustics);
 		}
 	};
+	scope.__null3dWaterModuleCalls = () =>
+		moduleCalls(waterMath(), useWaterMath, () => scope.__null3dWaterFrameLoop?.(1));
 	return {
 		onUpdate() {
 			wind.update();
