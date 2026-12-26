@@ -1048,7 +1048,8 @@ test('a development build names unused lighting only to a page that gives a list
 	page.on('worker', (worker) => worker.on('console', hear));
 	const heard = async (switches: string) => {
 		notes.clear();
-		await page.goto(`engine.html?gpu=webgpu&sketch=lit&seconds=2&render=main${switches}`);
+		// The engine names them as the scene settles, which a slow GPU reaches after the measured time.
+		await page.goto(`engine.html?gpu=webgpu&sketch=lit&seconds=2&settled&render=main${switches}`);
 		const result = await pageResult<{ error?: string }>(page, NOTE_PAGE_WAIT_MS);
 		expect(result.error).toBeUndefined();
 		return [...notes];
