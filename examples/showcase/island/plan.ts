@@ -1297,6 +1297,11 @@ function placeFills(): TreeSpot[] {
 const STAND_GRAIN = 64;
 const STAND_SALT = 311;
 
+/** The share of the plan above which a place's plant stands, from 0 to 1, by a hash of the place. */
+export function standsFrom({ x, z }: { readonly x: number; readonly z: number }): number {
+	return hash01(Math.round(x * STAND_GRAIN), Math.round(z * STAND_GRAIN), STAND_SALT);
+}
+
 /**
  * The spots that stand at a share of the plan, each by a hash of its place. So a larger share keeps
  * every spot of a smaller one and quality levels only ever add trees, and a change in one part of the
@@ -1306,10 +1311,7 @@ export function standing<T extends { readonly x: number; readonly z: number }>(
 	spots: readonly T[],
 	share: number,
 ): T[] {
-	return spots.filter(
-		({ x, z }) =>
-			hash01(Math.round(x * STAND_GRAIN), Math.round(z * STAND_GRAIN), STAND_SALT) < share,
-	);
+	return spots.filter((spot) => standsFrom(spot) < share);
 }
 
 /** How far a house's door may stand from a road's edge with no strip drawn between them, in meters. */
