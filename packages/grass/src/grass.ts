@@ -181,7 +181,8 @@ export interface GrassOptions {
 	/**
 	 * The distance from the camera past which the grass casts no shadow, in meters, with the same
 	 * fade as `drawDistance`. The default casts as far as a tuft is taller than about one texel of
-	 * the shadow map.
+	 * the shadow map. While the `camera` is farther than this from every tuft, the shadow maps
+	 * draw nothing of the grass, so its shadows cost nothing.
 	 */
 	readonly shadowDistance?: number;
 	/**
@@ -581,6 +582,26 @@ function between([least, most]: readonly [number, number], share: number): numbe
 	return least + (most - least) * share;
 }
 
+/** The box round the roots of one draw's tufts, and the switch of the draw's shadows. */
+interface Caster {
+	readonly low: readonly number[];
+	readonly high: readonly number[];
+	casts: boolean;
+	set(casts: boolean): void;
+}
+
+/** The box round the roots of a draw's tufts, as its lowest and its highest corner. */
+function boxOf(tufts: readonly GrassTuft[]): Pick<Caster, 'low' | 'high'> {
+	const low = [Infinity, Infinity, Infinity];
+	const high = [-Infinity, -Infinity, -Infinity];
+	for (const { x, y, z } of tufts)
+		[x, y, z].forEach((at, axis) => {
+			low[axis] = Math.min(low[axis] as number, at);
+			high[axis] = Math.max(high[axis] as number, at);
+		});
+	return { low, high };
+}
+
 /** An angle in degrees as radians. */
 function radians(degrees: number): number {
 	return (degrees * Math.PI) / 180;
@@ -629,6 +650,7 @@ export async function createGrass(ctx: SketchContext, options: GrassOptions): Pr
 	const blades = Math.max(1, Math.floor(options.blades ?? 13));
 	const segments = Math.max(1, Math.floor(options.segments ?? 3));
 	const drawDistance = limitOf(options.drawDistance);
+	const shadowDistance = limitOf(options.shadowDistance);
 	/** The field's settings as the settings texture holds them, so a change costs one upload. */
 	const held = options.wind ? readingData(options.wind.air) : undefined;
 	const airSettings = held
@@ -657,7 +679,7 @@ export async function createGrass(ctx: SketchContext, options: GrassOptions): Pr
 			fold: options.blade ? Math.tan(radians(options.blade.fold)) : FOLD,
 			keel: options.blade ? Math.tan(radians(options.blade.fold)) : 0,
 			drawDistance,
-			shadowDistance: limitOf(options.shadowDistance),
+			shadowDistance,
 		},
 	});
 	const draws: GrassDraw[] = [];
@@ -688,8 +710,32 @@ export async function createGrass(ctx: SketchContext, options: GrassOptions): Pr
 			return false;
 		}
 	};
-	const followCamera = (camera: PerspectiveCamera, { pass, values }: GradedPass): void => {
+	const casters: Caster[] = [];
+	/**
+	 * Takes a draw out of the shadow maps while every tuft of it stands past the shadow limit, where
+	 * the shader has shrunk its shadows away. The maps then draw none of its triangles.
+	 */
+	const limitShadows = (caster: Caster | undefined): void => {
+		if (!caster || shadowDistance === 0) return;
+		let square = 0;
+		for (let axis = 0; axis < 3; axis++) {
+			const at = world[12 + axis] as number;
+			const gap = Math.max(
+				(caster.low[axis] as number) - at,
+				at - (caster.high[axis] as number),
+				0,
+			);
+			square += gap * gap;
+		}
+		const casts = square < shadowDistance * shadowDistance;
+		if (casts === caster.casts) return;
+		caster.casts = casts;
+		caster.set(casts);
+	};
+	const followCamera = (camera: PerspectiveCamera, shape: number): void => {
+		const { pass, values } = passes[shape] as GradedPass;
 		if (!readCamera(camera)) return;
+		limitShadows(casters[shape]);
 		const tanY = Math.tan((camera.fov * Math.PI) / 360);
 		const view = ctx.engine.viewport;
 		const aspect = view.width / Math.max(1, view.height);
@@ -736,8 +782,7 @@ export async function createGrass(ctx: SketchContext, options: GrassOptions): Pr
 					// with no call from the page.
 					...(options.camera && {
 						ready: () => {
-							const filled = passes[shape];
-							if (filled && followed) followCamera(followed, filled);
+							if (passes[shape] && followed) followCamera(followed, shape);
 							return true;
 						},
 					}),
@@ -757,6 +802,11 @@ export async function createGrass(ctx: SketchContext, options: GrassOptions): Pr
 				},
 			);
 			draw.object.setCastShadows(true);
+			casters.push({
+				...boxOf(rows),
+				casts: true,
+				set: (casts) => draw.object.setCastShadows(casts),
+			});
 			draw.object.setReceiveShadows(true);
 			const texture = tuftTexture(ctx.textures, rows);
 			// The pass's values: the camera's place and flag, its right, up and forward with its
@@ -807,6 +857,7 @@ export async function createGrass(ctx: SketchContext, options: GrassOptions): Pr
 				scales.set([tuft.size, tuft.size * tuft.height, tuft.size], row * 3);
 			});
 			batch.markDirty();
+			casters.push({ ...boxOf(rows), casts: true, set: (casts) => batch.setCastShadows(casts) });
 			// The engine then skips whole groups of rows past the limit. Its own fade starts where the
 			// shader has shrunk every tuft away.
 			if (drawDistance > 0) batch.setDrawRange(0, drawDistance * BATCH_REACH);
@@ -843,6 +894,9 @@ export async function createGrass(ctx: SketchContext, options: GrassOptions): Pr
 	fit(ctx.quality.preset);
 	const setWindLayer = (field: WindField) => {
 		live('grass.setWindLayer');
+		// A compute pass's draw reads the camera before each frame, and a batch reads it here.
+		if (!compute && shadowDistance > 0 && followed && readCamera(followed))
+			casters.forEach(limitShadows);
 		for (const entry of draws) entry.material.setUniform('windLayer', field.texture.layer);
 		// The base wind, the long gusts and a sent gust travel through the steady field, which the
 		// settings carry. They go up when any changes, so a page's controls reach the blades at once.
