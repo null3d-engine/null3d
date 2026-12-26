@@ -27,7 +27,7 @@ NO_PROBE_BUILD = AREA_LIGHTS | TRANSMISSION | LOD_FADE | WEIGHTED | COAT_SHEEN |
     | DISPLACEMENT | PARALLAX
 ```
 
-When the scene holds any rectangle or tube light, `AreaShading::key` adds `AREA_LIGHTS` to every lit
+When the scene holds any rectangle or tube light, `DrawKey::lit_by_areas` adds `AREA_LIGHTS` to every lit
 and standard-maps draw, whatever the light's range. `frame.rs` applied the area key before the grid
 key, so every lit mesh carried the bit and kept its plain template: the grid lit nothing. A material
 with one of the other features carried its own bit for the same reason. The omission was a size

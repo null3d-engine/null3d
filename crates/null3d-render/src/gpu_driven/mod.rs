@@ -181,9 +181,9 @@ use crate::exposure::{ComputeIds, ExposureIds};
 use crate::final_pass::FinalIds;
 use crate::fog_volume::FogVolumeIds;
 use crate::frame::{
-    AddedRows, CanvasOutput, FrameBuilder, FrameInput, HaltFigures, KeyCounts, MaterialStorage,
-    MeshBuffers, ParityLists, RecordError, SceneSettings, StillMarks, UploadArena, active_sources,
-    bind_frame_group, floats_as_bytes, out_of_memory, unbound_buffer_bytes,
+    AddedRows, CanvasOutput, FrameBuilder, FrameInput, HaltFigures, KeyCounts, LayoutWanted,
+    MaterialStorage, MeshBuffers, ParityLists, RecordError, SceneSettings, StillMarks, UploadArena,
+    active_sources, bind_frame_group, floats_as_bytes, out_of_memory, unbound_buffer_bytes,
 };
 use crate::frame_graph::{DrawnViews, FrameGraph, GraphIds, Role, ShadowPasses, TilePasses};
 use crate::fullscreen::FullscreenIds;
@@ -198,7 +198,7 @@ use crate::motion_blur::MotionBlurIds;
 use crate::output::{Antialias, SceneColor};
 use crate::particles::{ParticleIds, ParticlePass};
 use crate::physical_sky::{self, PhysicalSkyIds, PhysicalSkyPass};
-use crate::pipelines::{PassTargets, PipelineCache, Prepass};
+use crate::pipelines::{Created, PassTargets, PipelineCache, Prepass};
 use crate::probe_grid;
 use crate::probes::{self, ProbeTextures};
 use crate::shadow_tiles::{self, MAX_TILES, ShadowTiles};
@@ -1209,9 +1209,8 @@ pub struct GpuDrivenRenderer {
     /// True when the cascades' uniform block holds cascades, which receivers then read.
     cascades_held: bool,
     created: bool,
-    /// True once the frame created the cluster pass's pipeline, which waits for a tree of cluster
-    /// patches to draw.
-    cluster_pipeline: bool,
+    /// The cluster pass's pipeline, which waits for a tree of cluster patches to draw.
+    cluster_pipeline: Created,
     /// True from the creation of three.js's table of specular terms until a frame uploads it.
     dfg_pending: bool,
     /// The cube texture that the camera views' frame groups bind: the environment's, or the
@@ -1549,7 +1548,7 @@ impl GpuDrivenRenderer {
             tiles_made: 0,
             cascades_held: false,
             created: false,
-            cluster_pipeline: false,
+            cluster_pipeline: Created::default(),
             pick: crate::pick::PickState::default(),
             copy_views: Vec::new(),
             shadow_copy_views: Vec::new(),
@@ -1860,6 +1859,264 @@ impl GpuDrivenRenderer {
         .any(|layout| !layout.cluster_patches.is_empty())
     }
 
+    /// Builds the layout of every pass again, and the order of the cells that they draw. While
+    /// `passes` has a pass on, the casters' layout holds the casters, and the receivers read the
+    /// shadow maps. `wanted` says which of the other layouts a pass draws.
+    fn rebuild_layouts(
+        &mut self,
+        input: &FrameInput<'_>,
+        passes: CasterPasses,
+        wanted: LayoutWanted,
+        picking: bool,
+    ) -> Result<(), RecordError> {
+        let LayoutWanted {
+            outlines,
+            scatters,
+            tones,
+            motion,
+        } = wanted;
+        let parity = input.parity();
+        let shadows = passes.any();
+        self.feature_readiness = self.settings.feature_instances().readiness();
+        let limit = max_sources(self.config.storage_binding_bytes);
+        // The direct path runs no cluster pass, so its layouts draw no tree.
+        let cluster_binding = if self.config.direct_draws {
+            0
+        } else {
+            self.config.storage_binding_bytes
+        };
+        self.settings.prepare_rebuild(&mut self.pipelines);
+        self.skinning.rebuild(
+            input.scene,
+            input.animations,
+            input.morphs,
+            &self.settings,
+            self.config.storage_binding_bytes,
+        )?;
+        self.skinning.open_before_first_frame(input.pipelines_built);
+        let targets = self.graph.scene_targets();
+        self.layout.set_occluder_pass(self.graph.occlusion());
+        self.layout.rebuild(
+            &self.settings,
+            &mut self.pipelines,
+            targets,
+            input.scene,
+            input.batches,
+            parity,
+            limit,
+            passes,
+            self.graph.depth_pass(Prepass::DepthTemplate),
+            &self.skinning,
+            &mut self.key_counts,
+            self.graph.pick_targets(),
+            picking,
+            cluster_binding,
+        )?;
+        self.layout_epoch = self.layout_epoch.wrapping_add(1);
+        self.occluder_buckets.reset(&self.layout);
+        let (skinning, layout) = (&self.skinning, &self.layout);
+        // The moment layer draws every blended surface that it has a build for, so while the
+        // quality setting turns it on the weighted layer draws nothing.
+        let moment = if self.settings.moment_transparency() {
+            self.graph.moment_targets(targets)
+        } else {
+            None
+        };
+        let weighted = if moment.is_some() {
+            None
+        } else {
+            self.graph.weighted_targets(targets)
+        };
+        self.sorted
+            .rebuild(
+                &self.settings,
+                &mut self.pipelines,
+                targets,
+                input.scene,
+                input.batches,
+                |index, _| (layout.batch_base(index), 0),
+                0,
+                |slot, key| skinning.sorted_pipeline(slot as u32, key),
+                weighted,
+                moment,
+                self.graph.single_targets(targets),
+                &mut self.key_counts,
+            )
+            .map_err(out_of_memory)?;
+        self.decal_layout
+            .rebuild(
+                &self.settings,
+                &mut self.pipelines,
+                self.graph.decal_targets(),
+                input.scene,
+                input.batches,
+                |index, _| (layout.batch_base(index), 0),
+                0,
+                |_, _| SkinnedPipeline::NotSkinned,
+                None,
+                None,
+                None,
+                &mut self.key_counts,
+            )
+            .map_err(out_of_memory)?;
+        // The redraw's layout holds every opaque pair, so it is built only while decals skip
+        // some layers.
+        self.redraws_built = self.redraws_wanted();
+        if self.redraws_built {
+            self.redraw_layout
+                .rebuild(
+                    &self.settings,
+                    &mut self.pipelines,
+                    targets,
+                    input.scene,
+                    input.batches,
+                    |index, _| (layout.batch_base(index), 0),
+                    0,
+                    |slot, key| skinning.sorted_pipeline(slot as u32, key),
+                    None,
+                    None,
+                    None,
+                    &mut self.key_counts,
+                )
+                .map_err(out_of_memory)?;
+        } else {
+            self.redraw_layout = SortedLayout::redraws();
+        }
+        // The casters' layout holds buckets only while a light casts shadows. A caster draws
+        // the tree that the scene's layout draws for the same object.
+        if shadows {
+            self.casters.scene_trees.clone_from(&self.layout.clusters);
+            self.casters.rebuild(
+                &self.settings,
+                &mut self.pipelines,
+                targets,
+                input.scene,
+                input.batches,
+                parity,
+                limit,
+                passes,
+                Prepass::Off,
+                &self.skinning,
+                &mut self.key_counts,
+                self.graph.pick_targets(),
+                false,
+                cluster_binding,
+            )?;
+        } else {
+            self.casters.clear();
+        }
+        self.skinning.asked();
+        self.layouts_shadowed = passes;
+        // The outlined layout holds buckets only while outlines are on.
+        if outlines {
+            self.outlined.rebuild(
+                &self.settings,
+                &mut self.pipelines,
+                self.graph.outline_targets(),
+                input.scene,
+                input.batches,
+                parity,
+                limit,
+                passes,
+                Prepass::Off,
+                &self.skinning,
+                &mut self.key_counts,
+                self.graph.pick_targets(),
+                false,
+                cluster_binding,
+            )?;
+        } else {
+            self.outlined.clear();
+        }
+        self.layouts_outlined = outlines;
+        // The subsurface layout holds buckets only while the blur has taps and some material
+        // has a scatter radius.
+        if scatters {
+            self.scattering.rebuild(
+                &self.settings,
+                &mut self.pipelines,
+                self.graph.skin_targets(),
+                input.scene,
+                input.batches,
+                parity,
+                limit,
+                passes,
+                Prepass::Off,
+                &self.skinning,
+                &mut self.key_counts,
+                self.graph.pick_targets(),
+                false,
+                cluster_binding,
+            )?;
+        } else {
+            self.scattering.clear();
+        }
+        self.layouts_scattered = scatters;
+        // The tone layout holds buckets only while some material keeps its display color.
+        if tones {
+            self.tone.rebuild(
+                &self.settings,
+                &mut self.pipelines,
+                self.graph.outline_targets(),
+                input.scene,
+                input.batches,
+                parity,
+                limit,
+                passes,
+                Prepass::Off,
+                &self.skinning,
+                &mut self.key_counts,
+                self.graph.pick_targets(),
+                false,
+                cluster_binding,
+            )?;
+        } else {
+            self.tone.clear();
+        }
+        self.layouts_toned = tones;
+        // The motion layout holds buckets only while a pass reads the motion.
+        if motion {
+            self.moving.rebuild(
+                &self.settings,
+                &mut self.pipelines,
+                self.graph.motion_targets(),
+                input.scene,
+                input.batches,
+                parity,
+                limit,
+                passes,
+                Prepass::Off,
+                &self.skinning,
+                &mut self.key_counts,
+                self.graph.pick_targets(),
+                false,
+                cluster_binding,
+            )?;
+        } else {
+            self.moving.clear();
+        }
+        self.layouts_moving = motion;
+        self.layouts_picked = picking;
+        // The cell order holds every object that a view or a cascade culls: blended casters
+        // have no bucket in the scene's layout, as the transparent pass draws them, but cast
+        // all the same. Blended objects can be outlined too.
+        let (layout, casters, outlined) = (&self.layout, &self.casters, &self.outlined);
+        let scattering = &self.scattering;
+        let tone = &self.tone;
+        self.cells
+            .classify(input.scene, &|slot| {
+                layout.draws(slot)
+                    || (shadows && casters.draws(slot))
+                    || (outlines && outlined.draws(slot))
+                    || (scatters && scattering.draws(slot))
+                    || (tones && tone.draws(slot))
+            })
+            .map_err(|_| RecordError::OutOfMemory {
+                bytes: (input.scene.capacity() + 1).saturating_mul(16),
+            })?;
+        Ok(())
+    }
+
     /// Records a frame into its parity's list and arena: the pipelines the GPU lacks, then the
     /// other objects it lacks, the uploads, and the passes of the render graph. Returns true when
     /// the frame rebuilt the draw tables.
@@ -1961,11 +2218,19 @@ impl GpuDrivenRenderer {
                 .then_some(shadow_tiles::TARGETS),
         };
         let shadows = passes.any();
-        let outlines = self.settings.outline().is_some();
-        let scatters = self.settings.holds_scattering();
-        // The tone mask only matters on the path whose final pass applies the tone curve.
-        let tones = self.settings.any_keeps_display_color() && self.graph.hdr_color();
-        let motion = self.settings.motion_wanted();
+        let wanted = LayoutWanted {
+            outlines: self.settings.outline().is_some(),
+            scatters: self.settings.holds_scattering(),
+            // The tone mask only matters on the path whose final pass applies the tone curve.
+            tones: self.settings.any_keeps_display_color() && self.graph.hdr_color(),
+            motion: self.settings.motion_wanted(),
+        };
+        let LayoutWanted {
+            outlines,
+            scatters,
+            tones,
+            motion,
+        } = wanted;
 
         // Ambient occlusion and the sun's contact shadows read the depth prepass's depth, so
         // turning them on or off can switch the prepass, whose pipelines the layout holds.
@@ -2012,24 +2277,19 @@ impl GpuDrivenRenderer {
         let skinned_appear =
             self.skinning
                 .open_when_built(&self.pipelines, waiting, input.pipelines_built);
-        // The lit templates switch to or from their builds that shade area lights.
-        let area_switched = self
-            .settings
-            .update_area_shading(&mut self.pipelines, input.pipelines_built);
         let particles_changed = self.settings.particles_mut().take_changed();
-        let clouds_switched = self
-            .settings
-            .update_cloud_shading(&mut self.pipelines, input.pipelines_built);
-        let parallax_switched = self
-            .settings
-            .update_parallax(&mut self.pipelines, input.pipelines_built);
+        let objects_switched = self.settings.step_objects(
+            shadows,
+            at_once,
+            lost,
+            &self.pipelines,
+            input.pipelines_built,
+        );
         let objects_changed = particles_changed
-            || clouds_switched
-            || parallax_switched
+            || objects_switched
             || std::mem::take(&mut self.pieces_switched)
             || input.structure_changed
             || !self.layout.built
-            || area_switched
             || passes != self.layouts_shadowed
             || outlines != self.layouts_outlined
             || scatters != self.layouts_scattered
@@ -2040,249 +2300,17 @@ impl GpuDrivenRenderer {
             || picking != self.layouts_picked
             || skinned_appear
             || self.settings.feature_instances().readiness() != self.feature_readiness;
-        let upload_everything = objects_changed || builds_switched;
+        let upload_everything =
+            objects_changed || builds_switched || self.settings.object_shading.asks();
         if upload_everything {
             self.settings.listed_builds(input.frame, !objects_changed);
-            self.feature_readiness = self.settings.feature_instances().readiness();
-            let limit = max_sources(self.config.storage_binding_bytes);
-            // The direct path runs no cluster pass, so its layouts draw no tree.
-            let cluster_binding = if self.config.direct_draws {
-                0
-            } else {
-                self.config.storage_binding_bytes
-            };
-            self.settings.prepare_rebuild(&mut self.pipelines);
-            self.skinning.rebuild(
-                input.scene,
-                input.animations,
-                input.morphs,
-                &self.settings,
-                self.config.storage_binding_bytes,
-            )?;
-            self.skinning.open_before_first_frame(input.pipelines_built);
-            let targets = self.graph.scene_targets();
-            self.layout.set_occluder_pass(self.graph.occlusion());
-            self.layout.rebuild(
-                &self.settings,
-                &mut self.pipelines,
-                targets,
-                input.scene,
-                input.batches,
-                parity,
-                limit,
-                passes,
-                self.graph.depth_pass(Prepass::DepthTemplate),
-                &self.skinning,
-                &mut self.key_counts,
-                self.graph.pick_targets(),
-                picking,
-                cluster_binding,
-            )?;
-            self.layout_epoch = self.layout_epoch.wrapping_add(1);
-            self.occluder_buckets.reset(&self.layout);
-            let (skinning, layout) = (&self.skinning, &self.layout);
-            // The moment layer draws every blended surface that it has a build for, so while the
-            // quality setting turns it on the weighted layer draws nothing.
-            let moment = if self.settings.moment_transparency() {
-                self.graph.moment_targets(targets)
-            } else {
-                None
-            };
-            let weighted = if moment.is_some() {
-                None
-            } else {
-                self.graph.weighted_targets(targets)
-            };
-            self.sorted
-                .rebuild(
-                    &self.settings,
-                    &mut self.pipelines,
-                    targets,
-                    input.scene,
-                    input.batches,
-                    |index, _| (layout.batch_base(index), 0),
-                    0,
-                    shadows,
-                    |slot, key| skinning.sorted_pipeline(slot as u32, key),
-                    weighted,
-                    moment,
-                    self.graph.single_targets(targets),
-                    &mut self.key_counts,
-                )
-                .map_err(out_of_memory)?;
-            self.decal_layout
-                .rebuild(
-                    &self.settings,
-                    &mut self.pipelines,
-                    self.graph.decal_targets(),
-                    input.scene,
-                    input.batches,
-                    |index, _| (layout.batch_base(index), 0),
-                    0,
-                    shadows,
-                    |_, _| SkinnedPipeline::NotSkinned,
-                    None,
-                    None,
-                    None,
-                    &mut self.key_counts,
-                )
-                .map_err(out_of_memory)?;
-            // The redraw's layout holds every opaque pair, so it is built only while decals skip
-            // some layers.
-            self.redraws_built = self.redraws_wanted();
-            if self.redraws_built {
-                self.redraw_layout
-                    .rebuild(
-                        &self.settings,
-                        &mut self.pipelines,
-                        targets,
-                        input.scene,
-                        input.batches,
-                        |index, _| (layout.batch_base(index), 0),
-                        0,
-                        shadows,
-                        |slot, key| skinning.sorted_pipeline(slot as u32, key),
-                        None,
-                        None,
-                        None,
-                        &mut self.key_counts,
-                    )
-                    .map_err(out_of_memory)?;
-            } else {
-                self.redraw_layout = SortedLayout::redraws();
+            if self.settings.object_shading.waits() {
+                self.settings.object_shading.list(&mut self.pipelines);
+                let listed = self.rebuild_layouts(input, passes, wanted, picking);
+                self.settings.object_shading.listed(&mut self.pipelines);
+                listed?;
             }
-            // The casters' layout holds buckets only while a light casts shadows. A caster draws
-            // the tree that the scene's layout draws for the same object.
-            if shadows {
-                self.casters.scene_trees.clone_from(&self.layout.clusters);
-                self.casters.rebuild(
-                    &self.settings,
-                    &mut self.pipelines,
-                    targets,
-                    input.scene,
-                    input.batches,
-                    parity,
-                    limit,
-                    passes,
-                    Prepass::Off,
-                    &self.skinning,
-                    &mut self.key_counts,
-                    self.graph.pick_targets(),
-                    false,
-                    cluster_binding,
-                )?;
-            } else {
-                self.casters.clear();
-            }
-            self.skinning.asked();
-            self.layouts_shadowed = passes;
-            // The outlined layout holds buckets only while outlines are on.
-            if outlines {
-                self.outlined.rebuild(
-                    &self.settings,
-                    &mut self.pipelines,
-                    self.graph.outline_targets(),
-                    input.scene,
-                    input.batches,
-                    parity,
-                    limit,
-                    passes,
-                    Prepass::Off,
-                    &self.skinning,
-                    &mut self.key_counts,
-                    self.graph.pick_targets(),
-                    false,
-                    cluster_binding,
-                )?;
-            } else {
-                self.outlined.clear();
-            }
-            self.layouts_outlined = outlines;
-            // The subsurface layout holds buckets only while the blur has taps and some material
-            // has a scatter radius.
-            if scatters {
-                self.scattering.rebuild(
-                    &self.settings,
-                    &mut self.pipelines,
-                    self.graph.skin_targets(),
-                    input.scene,
-                    input.batches,
-                    parity,
-                    limit,
-                    passes,
-                    Prepass::Off,
-                    &self.skinning,
-                    &mut self.key_counts,
-                    self.graph.pick_targets(),
-                    false,
-                    cluster_binding,
-                )?;
-            } else {
-                self.scattering.clear();
-            }
-            self.layouts_scattered = scatters;
-            // The tone layout holds buckets only while some material keeps its display color.
-            if tones {
-                self.tone.rebuild(
-                    &self.settings,
-                    &mut self.pipelines,
-                    self.graph.outline_targets(),
-                    input.scene,
-                    input.batches,
-                    parity,
-                    limit,
-                    passes,
-                    Prepass::Off,
-                    &self.skinning,
-                    &mut self.key_counts,
-                    self.graph.pick_targets(),
-                    false,
-                    cluster_binding,
-                )?;
-            } else {
-                self.tone.clear();
-            }
-            self.layouts_toned = tones;
-            // The motion layout holds buckets only while a pass reads the motion.
-            if motion {
-                self.moving.rebuild(
-                    &self.settings,
-                    &mut self.pipelines,
-                    self.graph.motion_targets(),
-                    input.scene,
-                    input.batches,
-                    parity,
-                    limit,
-                    passes,
-                    Prepass::Off,
-                    &self.skinning,
-                    &mut self.key_counts,
-                    self.graph.pick_targets(),
-                    false,
-                    cluster_binding,
-                )?;
-            } else {
-                self.moving.clear();
-            }
-            self.layouts_moving = motion;
-            self.layouts_picked = picking;
-            // The cell order holds every object that a view or a cascade culls: blended casters
-            // have no bucket in the scene's layout, as the transparent pass draws them, but cast
-            // all the same. Blended objects can be outlined too.
-            let (layout, casters, outlined) = (&self.layout, &self.casters, &self.outlined);
-            let scattering = &self.scattering;
-            let tone = &self.tone;
-            self.cells
-                .classify(input.scene, &|slot| {
-                    layout.draws(slot)
-                        || (shadows && casters.draws(slot))
-                        || (outlines && outlined.draws(slot))
-                        || (scatters && scattering.draws(slot))
-                        || (tones && tone.draws(slot))
-                })
-                .map_err(|_| RecordError::OutOfMemory {
-                    bytes: (input.scene.capacity() + 1).saturating_mul(16),
-                })?;
+            self.rebuild_layouts(input, passes, wanted, picking)?;
         }
         let views = self.settings.views().len();
         self.transparent
@@ -2297,9 +2325,19 @@ impl GpuDrivenRenderer {
         // The list starts with the pipelines it creates, so the thread that draws can start to
         // build them before it replays the rest (see `null3d_gpu::drawlist`).
         let mut created_pipelines = !self.created;
+        let builds = self.pipelines.builds_ahead();
+        created_pipelines |= self.feature_rows.request_pipeline(
+            list,
+            self.settings.feature_instances(),
+            input.frame,
+            builds,
+            input.pipelines_built,
+        )?;
+        self.graph
+            .set_compute_builds(input.frame, builds, input.pipelines_built);
         created_pipelines |= self
-            .feature_rows
-            .request_pipeline(list, self.settings.feature_instances())?;
+            .graph
+            .request_buffer_passes(list, self.settings.views())?;
         let occlusion = self.graph.occlusion();
         if !self.created && !self.config.direct_draws {
             cull::create_pipeline(list)?;
@@ -2314,21 +2352,35 @@ impl GpuDrivenRenderer {
             || !input.lights.is_empty()
             || input.light_table.is_some_and(LightTable::has_local_lights);
         if clustered {
-            created_pipelines |= self.light_clusters.create_pipelines(list)?;
+            created_pipelines |= self.light_clusters.create_pipelines(
+                list,
+                input.frame,
+                builds,
+                input.pipelines_built,
+            )?;
             if first_drawn || self.settings.light_fit() {
-                created_pipelines |= self.depths.create_pipelines(list)?;
+                created_pipelines |= self.depths.create_pipelines(
+                    list,
+                    input.frame,
+                    builds,
+                    input.pipelines_built,
+                )?;
             }
         }
         // The cluster pass's shader loads on first use, so its pipeline is made with the first
         // frame that draws a tree of cluster patches. A page whose scene holds no tree never
         // downloads that shader.
-        if !self.cluster_pipeline && !self.config.direct_draws && self.draws_cluster_trees() {
+        if !self.config.direct_draws
+            && self.draws_cluster_trees()
+            && (self.cluster_pipeline).wanted(input.frame, builds, input.pipelines_built)
+        {
             clusters::Clusters::create_pipeline(list)?;
-            self.cluster_pipeline = true;
             created_pipelines = true;
         }
         if motion {
-            created_pipelines |= self.motion.create_pipeline(list)?;
+            created_pipelines |=
+                self.motion
+                    .create_pipeline(list, input.frame, builds, input.pipelines_built)?;
         }
         self.lines.request_pipeline(
             &input.lines,
@@ -2354,7 +2406,12 @@ impl GpuDrivenRenderer {
         self.graph.set_exposure(self.settings.exposure_frame());
         self.graph
             .set_local_exposure(self.settings.local_exposure());
-        created_pipelines |= self.graph.create_exposure_pipelines(list, input.frame)?;
+        created_pipelines |= self.graph.create_exposure_pipelines(
+            list,
+            input.frame,
+            builds,
+            input.pipelines_built,
+        )?;
         self.graph.set_fog_volume(self.settings.fog_volume_frame(
             input.scene,
             parity,
@@ -2442,7 +2499,9 @@ impl GpuDrivenRenderer {
         // Occlusion culling's shaders load on first use: its pipelines wait for the scene's first
         // marked occluder.
         if occlusion && self.layout.occluders() > 0 {
-            created_pipelines |= self.pyramids.create_pipelines(list, input.frame)?;
+            created_pipelines |=
+                self.pyramids
+                    .create_pipelines(list, input.frame, builds, input.pipelines_built)?;
         }
         // A pick's resolve pass draws one triangle over the render size, after the id pass.
         if picking {
@@ -3483,12 +3542,13 @@ impl GpuDrivenRenderer {
             )?;
         }
         self.cascade_frames = [None; MAX_CASCADES];
-        if shadow.is_none() && self.cascades_held && shadows {
+        let read = self.settings.object_shading.drawn().shadows;
+        if shadow.is_none() && self.cascades_held && read {
             // Receivers of point and spot light shadows read the cascades too: none now.
             let (at, bytes) = arena.push(ShadowUniform::default().as_bytes())?;
             list.push(Op::WriteBuffer, &[ids::SHADOWS, 0, at, bytes])?;
         }
-        self.cascades_held = shadow.is_some() || (self.cascades_held && !shadows);
+        self.cascades_held = shadow.is_some() || (self.cascades_held && !read);
         self.tiles
             .upload(list, arena, ids::SHADOWS, sizes::SHADOW_UNIFORM_BYTES)?;
         for tile in 0..tiles {
@@ -3731,7 +3791,9 @@ impl GpuDrivenRenderer {
         // copies nothing, so the frames record the same commands and the view can come to rest.
         let plan = if occlusion
             && self.layout.occluders() > 0
-            && self.pyramids.built(input.pipelines_built)
+            && self
+                .pyramids
+                .built(self.pipelines.builds_ahead(), input.pipelines_built)
         {
             if self.lists.still().accumulating() {
                 self.check.rest(input.frame)
@@ -4700,6 +4762,8 @@ impl FrameBuilder for GpuDrivenRenderer {
     }
 
     fn record(&mut self, input: &FrameInput<'_>) -> Result<bool, RecordError> {
+        self.pipelines
+            .set_builds_ahead(self.settings.builds_ahead());
         self.settings.set_still(self.lists.still());
         let forecast = self.forecast_bound(input);
         let active = active_sources(input);
@@ -4815,7 +4879,7 @@ impl FrameBuilder for GpuDrivenRenderer {
     fn reset_gpu(&mut self) {
         self.lists.reset_gpu();
         self.created = false;
-        self.cluster_pipeline = false;
+        self.cluster_pipeline = Created::default();
         self.bound_environment = ids::BLANK_ENVIRONMENT;
         self.bound_probe_grid = ids::BLANK_PROBE_GRID;
         self.bound_probes = None;

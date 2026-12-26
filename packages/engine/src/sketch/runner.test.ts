@@ -142,6 +142,7 @@ const KEPT_ARGUMENTS = new Set([
 	'setCanvasOutput',
 	'drawDebugLines',
 	'setKeepSkyTiers',
+	'setBuildsAhead',
 	'setBounceRays',
 	'setContactSteps',
 	'pipelinesReplaced',
@@ -6382,7 +6383,7 @@ describe('SketchRunner and quality presets', () => {
 			const passes = { [morph('medium')]: [2, 0], [morph('high')]: [12, 3] };
 			const seen = new Map<number, number>();
 			let last = 0;
-			const { runner, metrics, stopDrawing } = await start(
+			const { runner, calls, metrics, stopDrawing } = await start(
 				({ engine }) => {
 					engine.settleAfter(growth);
 					return {};
@@ -6420,6 +6421,14 @@ describe('SketchRunner and quality presets', () => {
 			const counted = (runner as unknown as { ahead: aheadModule.BuildsAhead }).ahead;
 			expect(counted.switchPipelines('high')).toBe(15);
 			expect(counted.switchPipelines('medium')).toBe(2);
+			// The core hears of the stall before the first frame, and of each frame that only counts.
+			const told = calls
+				.filter((call) => call[0] === 'setBuildsAhead')
+				.map((call) => call.slice(1));
+			expect(told[0]).toEqual([false, true]);
+			expect(told.every(([, stalled]) => stalled)).toBe(true);
+			expect(told.filter(([ahead]) => ahead).length).toBeGreaterThanOrEqual(4);
+			expect(told.at(-1)).toEqual([false, true]);
 		},
 		scaledBudget(10_000),
 	);
