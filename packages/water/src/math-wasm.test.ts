@@ -77,6 +77,7 @@ function upload(math: WaterMath): { offset: number; count: number } {
 describe.skipIf(!built)('the water WebAssembly', () => {
 	test('gives the wave height that the TypeScript form gives', () => {
 		const math = mathOf();
+		const height = new Float64Array(1);
 		let worst = 0;
 		for (let k = 0; k < 160; k++) {
 			const x = ((k * 37) % 41) - 20;
@@ -86,13 +87,15 @@ describe.skipIf(!built)('the water WebAssembly', () => {
 			const level = 0.5;
 			const ripple = 0.35 + (k % 4) * 0.2;
 			const amplitude = 0.1 + (k % 3) * 0.4;
-			const got = math.waveHeight(x, z, t, level, ripple, amplitude, current[0], current[1]);
+			math.waveHeight([x, z, t], [level, ripple, amplitude], current, height);
+			const got = height[0] as number;
 			const want = waveHeight(x, z, t, level, current, ripple, amplitude);
 			worst = Math.max(worst, Math.abs(got - want));
 			expect(got).toBeCloseTo(want, 10);
 		}
 		expect(worst).toBeLessThan(1e-12);
-		expect(math.waveHeight(1, 2, 3, 5, 1, 0, 0.3, -0.2)).toBe(5);
+		math.waveHeight([1, 2, 3], [5, 1, 0], [0.3, -0.2], height);
+		expect(height[0]).toBe(5);
 	});
 
 	test('answers a river body as the TypeScript shape does', () => {
@@ -104,12 +107,12 @@ describe.skipIf(!built)('the water WebAssembly', () => {
 		for (let k = 0; k < 400; k++) {
 			const x = ((k * 17) % 161) / 10 - 8;
 			const z = ((k * 29) % 221) / 10 - 3;
-			expect(math.riverContains(offset, count, x, z)).toBe(body.contains(x, z));
-			math.riverCurrent(offset, count, x, z, 0.7, currentWasm);
+			expect(math.riverContains(offset, count, [x, z])).toBe(body.contains(x, z));
+			math.riverCurrent(offset, count, [x, z], 0.7, currentWasm);
 			body.currentAt(x, z, currentTs);
 			expect(currentWasm[0]).toBeCloseTo(currentTs[0], 12);
 			expect(currentWasm[1]).toBeCloseTo(currentTs[1], 12);
-			expect(math.riverDepth(offset, count, x, z)).toBeCloseTo(body.depthAt(x, z), 12);
+			expect(math.riverDepth(offset, count, [x, z])).toBeCloseTo(body.depthAt(x, z), 12);
 		}
 		expect(MAX_RIVER_SEGMENTS).toBe(2048);
 	});
@@ -121,7 +124,7 @@ describe.skipIf(!built)('the water WebAssembly', () => {
 		const light = [0.2, 0.3, 0.4];
 		const color = [0.22, 0.42, 0.4];
 		const out = new Float64Array(15);
-		math.underwaterFrame(quat[0]!, quat[1]!, quat[2]!, quat[3]!, air, light, color, out);
+		math.underwaterFrame(quat, air, light, color, out);
 		const axes: [number, number, number][] = [];
 		for (const [vx, vy, vz] of [
 			[1, 0, 0],

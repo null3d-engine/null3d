@@ -258,6 +258,20 @@ GPU paths, without work on the page's thread?
   row index that its shader names, and the read that compares them keeps that index
   ([D-271](D-271-a-fallback-pass-writes-the-image.md)).
 - The add-on owns the ocean as it owns the river (D-173).
+- A page's own reads take the heights from the sketch's thread, since a read back from the GPU comes
+  frames late. Each band is transformed there at whole steps of 0.2 seconds alone. One complex
+  transform gives two real fields: the heights, and how fast they change. A read blends the two steps
+  about its time by both, so the height and its speed have no jump, and depend on the time alone.
+  - Over a whole tile, the blend misses the exact sum by at most 0.6 mm in the default sea. In a
+    storm with waves of 10 m it misses by 0.8 mm. Steps of 0.25 seconds miss by 1.9 mm there.
+    Small steep tiles miss by more: a sea of a 20 m tile and a 5 m tile misses by 1.2 mm.
+  - `update` works out one band's next step in a frame, and only while a page reads. With a read in
+    every frame, one frame in four transforms. That frame takes 0.64 ms, where a transform of all
+    three bands at each new time takes 11.6 ms (medians in V8 on a busy M-series Mac).
+  - The reads differ from the heights that the GPU draws, on all three paths, since the GPU keeps
+    16-bit floats. The gap is at most 3.9 mm for the small waves of the `ocean-waves` test. It is 10
+    to 12 mm in the default sea, and 16 to 17 mm in the storm. With a transform at each read, WebGPU
+    shows 9.3 mm and 14.3 mm there.
 - A pass may not read its own texture. WebGL2 draws a fragment form one texel for each pixel. So a
   stage that each pixel computes alone is the form that both paths share.
 
@@ -484,6 +498,8 @@ dotted fringe there.
 
 - The search ran for 5% to 22% of the water's pixels in the Water demo, and for 11% to 16% in the
   Terrain demo. That is 1.3 and 1.6 more reads for each pixel of water on average.
+- Where the bed looks turned from the sun, the light on it takes 4 more, as the sun's side of a stone
+  tells below.
 - No timing on a phone exists yet. A quiet run must time both demos before and after.
 - `tests/image/water-stones.spec.ts` draws round balls under the water, seen from high and from low
   over it. Each band of their color must show once, and no column of a ball may break into parts.
@@ -503,10 +519,42 @@ second, darker cap. The way is now the depth shown over the view's slope. Neithe
 
 #### What stays
 
-- A very faint line stays near a tall stone, where the bend still lands on it. The bend moved the
-  view up to 70 pixels in the test scene, and now moves it 16.
+- The bend moved the view up to 70 pixels in the test scene, and now moves it 16.
 - `tests/image/water-stones.spec.ts` draws two striped boxes in a river. Each stripe must show once,
   in order, between its straight and its bent place.
+
+### The ground beside a thing that stands out of the water
+
+The bent view can land on a rock or a hull that stands out of the water. The engine then shows the
+ground straight behind the pixel, with no bend, as the rock cannot lie behind the water. So the bed jumped
+along a line in the shape of the rock's outline, one bend above it. At a harbor's quay it cut a sunken
+rock in two.
+
+River, lake and sea now look for that outline within twice the bend. Inside that reach the view goes half
+the way to it. The ground spreads out evenly up to the rock, to twice its size at most, and no row repeats.
+
+| Way | Result |
+| --- | --- |
+| No bend where the view lands on the rock | The bed jumps along a line |
+| The view ends just before the outline | The line goes, but the last row of ground repeats as streaks |
+| Half the way to the outline, from twice the bend | Chosen: no line and no streaks |
+
+It takes two more reads of the depth for each pixel, and six more close to such a thing. Far water, whose
+bend is under a pixel, takes none of them.
+`tests/image/water-beside.spec.ts` draws a rock before a bed with an even ramp of color.
+
+Where the shape describes the bed, the light took the depth of the thing right behind the pixel. In front
+of a rock the bent view passes the rock and lands on the bed, so a pale band ran along its near side. The
+light now takes the depth of the place that shows, for one more read over such a thing. The band covered
+1,422 pixels of the test's picture on WebGPU, and 198 stay as a thin rim.
+
+The search ends early in some pixels and not in their neighbors. It needs the change of the water's own
+depth value on screen, which the shader took between neighboring pixels before the search. On WebGPU a full
+row under a pier or a rope then lost the light of the bed. Another read of that change after the search
+cured the row, with the same sum. So the graphics compiler most likely moves the change into the search.
+
+The change now comes from the camera alone, as each water has one level. It takes no read and no neighbor.
+`tests/image/water-beside.spec.ts` draws white things with straight edges, which cannot darken the water.
 
 ### The sea behind and under a boat
 
@@ -549,14 +597,14 @@ by the deep water, and a swimmer's view lost a rope 0.3 m down. So over deep wat
 look at the place where the view lands. Ground closer to the surface than 2 m there gives the color
 its depth, as over shallow water.
 
-| Water | Reads of the depth for a pixel |
+| Water | Reads of the depth for a pixel whose bend shows |
 | --- | --- |
-| Deeper than 2 m, with deep water where the view lands | 2 |
-| Deeper than 2 m, with a thing close under the surface there | 7 to 15 |
-| 1 m to 2 m | 7 |
-| Shallower than 1 m | 6 |
-| Even ground close under the surface, as on a beach | 6 |
-| The outline of a thing | 9 to 19 |
+| Deeper than 2 m, with deep water where the view lands | 4 |
+| Deeper than 2 m, with a thing close under the surface there | 9 to 17 |
+| 1 m to 2 m | 9 |
+| Shallower than 1 m | 8 |
+| Even ground close under the surface, as on a beach | 8 |
+| The outline of a thing | 9 to 26 |
 
 - In a harbor 18% of the sea's pixels lay over less than 2 m, and on a beach 78% to 100%.
 - `tests/image/ocean-hull.spec.ts` draws a box, a round hull, a rope and a sand bar, the
@@ -612,7 +660,11 @@ the seen point. The light also falls with the angle between that ray and the gro
 the change of the ground's place between pixels. The wall now takes 0.3 levels, and the bed the same
 as before. `tests/image/water-caustics-wall.spec.ts` holds the wall under two fifths of the bed.
 
-- It reads no more textures.
+- The change between two pixels also reads as a steep side where one thing ends in front of another,
+  which drew a thin dark line round tiles and stones. So where the bed looks turned from the sun, the
+  shader reads the depth at the four neighbors, and takes the shorter step each way. To leave the light
+  whole there was tried first, and it drew a light line round a ball instead.
+- Elsewhere it reads no more textures.
 - With `bed: 'shape'` the surface does not know what stands on the bed, so only the place moves.
 
 ## Patterns that ride the current
@@ -650,6 +702,11 @@ The bubbles are about 18, 60 and 130 to the meter. A cell pattern gives each bub
 walls' width follows how thick the foam lies. In thick foam they close up. In thin foam they draw out
 to a lace of threads, and at the edge the threads part into short pieces. The holes show clear water.
 
+In thick foam the walls reach past the middle of the largest bubbles. Walls that stop short of it leave a net
+of dark holes, seen from two meters above. Lumps and noise shift where the walls close, so the rim of a patch
+opens unevenly. The noise fades where a pixel covers its grains, or it would flicker. Walls that close sooner
+turn the patches into smooth white sheets. `tests/image/water-foam-holes.spec.ts` counts the small holes.
+
 An older layer cut round holes in a white sheet and filled them with a milky tint. It read as paint,
 and its relief ran on under the clear water, which drew cracks between the clumps. The relief now
 ends with the foam, and the milky tint is a fifth as strong. The new layer reads the foam map no
@@ -676,11 +733,18 @@ since the foam's softer edges take from its share there.
 
 | Share of white over all strengths | 3 m | 5 m | 8 m | 14 m | 40 m |
 | --- | --- | --- | --- | --- | --- |
-| The near layer with the far layer's share | 59% | 53% | 55% | 61% | 63% |
+| The near layer with the far layer's share | 62% | 60% | 61% | 64% | 63% |
+
+| Share of white at one strength | 0.2 | 0.3 | 0.4 | 0.5 | 0.6 |
+| --- | --- | --- | --- | --- | --- |
+| Mean of 3, 5, 8 and 14 m | 9% | 26% | 45% | 70% | 88% |
+| 40 m | 7% | 24% | 46% | 69% | 86% |
 
 One threshold for every strength showed less than half of the far share close by.
 `tests/image/water-foam-amount.spec.ts` holds the four near shares within 20% of each other and of
-the far one, on the three GPU paths.
+the far one, on the three GPU paths. Too much weak foam can hide too little strong foam in that sum. So
+the test also compares weak, middling and strong foam by themselves, each as a mean of the four heights.
+Weak foam stays a little above its far share, or a stone in a slow stream loses its wake.
 
 Where the foam closes, its walls meet and the sheet would read as flat paint. There each bubble keeps
 a small dome with a darker line round it, and the foam is brightest where it lies thickest. The domes
@@ -702,10 +766,15 @@ surface's, at most about 14 degrees. Closed foam also
 leaves its bubbles out of the normal. Steep bubbles turned from a low sun, and their folds showed as
 dark blue steps in white foam. `tests/image/water-foam-default.spec.ts` checks the river and the lake.
 
-**A slow stream shows some of both.** Between the two speeds the shader draws the flecks and the white
-water in full and mixes them by the speed. It first scaled the marks themselves by the speed. A weak
-mark draws almost no white water, yet it already cleared the flecks, so a stone near 0.2 m/s lost
-its foam. The same test holds the foam's light at six speeds.
+**A slow stream has the same foam, only less of it.** Any current draws white water, and its marks
+thin out toward a standstill, where half of them are left. So the cells stay crisp and break up into
+islands. Flecks held up to 0.12 m/s first, and gave way to white water up to 0.35 m/s. The blurred
+blots then lay beside crisp cells, and a slow stream looked foamier than a fast one. The flecks broken
+up by a net of lace read as curls. The same test holds the foam's light at six speeds.
+
+**The foam's border wanders.** The map's own shape showed as a straight side along a row of stones. So
+the current pushes the place where the shader reads the map from side to side, by up to 12 cm, on a
+slow noise. Still water keeps the map's own shape.
 
 Two reads kept grids out of the near layer. The side of a stone comes from the foam map over 20 cm
 each way, since neighboring texels differ by whole steps of 8 bits and draw squares. The relief takes
@@ -796,12 +865,11 @@ earlier build used three sheets at different angles. From the side they fanned o
 at the lip into thin ribs, and the backdrop showed between them. The material thins the column
 wherever the view grazes it, torn by froth and by lobes that ride with the water. So the outline is
 soft from every side, and no sheet edge or cut end shows. An apron runs
-up the river's surface before the lip, a meter unless the fall gives its own `apron`. It fades in
-at uneven distances across, and froth piles on it toward the brink. It covers the river's square
-end, so the river's own mesh ends at the lip with no seam and no straight edge. The apron and the
+up the river's surface before the lip, 40 cm unless the fall gives its own `apron`. The river's own
+mesh ends at the lip. The apron and the
 first meter of the fall skip the fade near a wall behind them: they lie on the river and its brink
-by design, and that fade drew the lip as a ruler line where the water left the surface. The brink
-itself is uneven: each place across turns down up to 0.35 m past the lip's line, front and back
+by design, and that fade drew the lip as a ruler line where the water left the surface. Over its first
+half meter the water swings out unevenly, up to 0.35 m past the lip's line, front and back
 alike, so the column keeps its depth. Below the lip the water draws in to about a quarter of its
 width over the first meters, and each side wanders in and out on its own, before the spread widens
 it again: little while it still falls as a stream, and at its full rate below about 4 m, so it
@@ -848,6 +916,28 @@ brighter puffs read as separate balls of cotton against the cloud. The mist and 
 after the column, over its lower part, so the water dissolves into them. A scene whose own cloud
 draws the mist at the fall's foot, as the Creek's does, passes `mist: 0`: the fall's puffs take
 the scene's spray light, not the cloud's, and drew a gray patch over the cloud's brighter mist.
+
+**The river runs on to the edge.** The fall's first water once covered the river: it wore the fall's
+own clear color, and coarse froth lay on it. From above that drew two faults, gray smears and an even
+teal that hid the bed. The parts were switched off one at a time in the Creek, and both faults were the
+fall's. So the fall now draws nothing over the river but about the last 30 cm, where its clear water
+thickens from nothing. The river's own bed, color and foam show up to the edge. Past the edge a film with the
+river's sheen gains body as the water bends down. Four kinds of foam threads before the edge were drawn
+first: marbled streaks, two nets of lace and straight hairs. Each read as a pattern laid on the water, and
+smooth water that slips over the sill looked right.
+
+**One line for both meshes.** The fall used to leave from an uneven line of its own, up to 35 cm past
+the lip, while the river ended on a straight one. Between the two lay a film with nothing under it. A
+`lipForm` now gives the line to both, as points across the water. Each mesh has a vertex at every
+point and at the lip's two ends, so the edges agree between the vertices too. The fall still swings out
+to its old uneven line over its first half meter, so it keeps its distance from the rock below.
+
+A lip may point aside from the river's end. The river's points are then placed by how far across the lip
+they lie, not across the river. A straight row of vertices lies behind the notches, along the lip, and the last
+strip runs from it. Without that row, a steep notch in a slanted lip folded the strip over itself.
+
+- A function would let each mesh sample at places of its own, and the edges would part between them.
+- A cut in the river's shader would need the line in a texture or in uniforms, on each pixel.
 
 **The threads under a stone.** A stone on the lip leaves a notch in the fall. The first build drew
 each notch as two smooth white bands that met in a point. From 10 m away the Creek's fall then
@@ -920,9 +1010,10 @@ just under 4,000 triangles, below the count at which the engine plans levels for
   and mesh, the carried wave set, the wave copies, the foam map and the size gates. The demo
   `examples/water` draws both bodies and the view from below. The package's own page
   (`packages/water/page`, which the tarball leaves out) gives the listing check's page, cost and
-  allocation gates a scene to measure. Its camera circles 0.4 m above the water, turned by orbit
-  controls, so the view from under the water adds its effect and asks for the surface's height in
-  every frame, and the gates measure that path.
+  allocation gates a scene to measure. Its lake drains over an uneven lip into a gorge, so the river's
+  end and the waterfall draw their shared edge. Its camera swings before that fall, turned by orbit
+  controls. It never comes near the water, so the view from under the water adds no effect there.
+  `tests/image/water-frame-alloc.spec.ts` checks that path, with the camera low over a river's mouth.
 - **A frame's numbers.** The view from under the water turns the camera's three axes from lists it
   made once, and works the lens out only when the field of view changes; it made the axes afresh in
   every frame before. With the page's camera near the water the allocation gate read 107 to 135
@@ -944,10 +1035,19 @@ just under 4,000 triangles, below the count at which the engine plans levels for
   the first body's fallback.
 - **The numeric calls.** `waveHeight`, `surfaceHeight` and `currentAt` stay for callers that pass
   numbers. They write through the list forms.
-- **The zero reading.** At the fix's head the gate read zero bytes a frame at every preset. It ran
-  on Chrome 156.
-- **The frame-loop test.** It runs the path with the engine paused and finds no allocation in the
-  add-on's own code. On the code before the fix it found 109 bytes an iteration in five places.
+- **Calls into the math module.** A call that enters the add-on's WebAssembly module makes an object
+  for each fraction that it passes or returns, however long the page has run. With fractions as
+  arguments, the frame's view made 73 to 155 bytes a frame after 40,000 frames. So the module holds a
+  list of fractions for what a call takes and one for its answer. The calls pass whole numbers only.
+- **The first minute.** Until the browser has optimized the frame's view, it makes objects of the
+  fractions inside each function too. That is 80 to 310 bytes a frame on Chrome 156. It ends within
+  3,600 frames and does not come back. The allocation gate samples after 20 s, so it reads part of
+  it.
+- **The frame-loop test.** `tests/image/water-frame-alloc.spec.ts` runs the path with the engine
+  paused and finds no allocation in the add-on's own code. One case runs it as a hot loop. That case
+  alone cannot see the module's calls, since the browser builds them into the loop. So the other cases
+  run it one frame at a time, after 3,600 frames. Their camera stands close to and above the water
+  where a river and a lake mix, over a river with one speed, above a lake, and beside the water.
 - The demo's tour is one loop of shots through the route of `examples/lib/cinematic.ts`, as a
   function of the time. It drifts down the river along the bank and dives under the lake for about
   24 s. It then rises, turns to face back over the scene, and circles the valley back to its first

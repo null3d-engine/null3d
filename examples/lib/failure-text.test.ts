@@ -7,24 +7,43 @@ function failure(code: string, message: string): Error {
 }
 
 describe('the text a failed demo shows', () => {
-	it('explains a GPU loss and offers low quality', () => {
+	it('explains a full GPU memory and offers low quality', () => {
 		for (const error of [
-			failure('E1302', 'the render worker lost its GPU: the GPU device was lost'),
-			failure('E1404', 'the render worker failed: GPUTexture.createView: Unable to create view.'),
-			failure(
-				'E1404',
-				'the render worker failed: Range consisting of offset and length are out of bounds.',
-			),
-			failure(
-				'E1404',
-				'the render worker failed: GPUDevice.createBuffer: Unable to create buffer.',
-			),
+			failure('E1302', 'the render worker lost its GPU: Not enough memory left.'),
 			failure('E1404', 'the render worker failed: out of memory.'),
 		]) {
 			const shown = friendlyFailure(error);
 			expect(shown.retry).toBe(true);
 			expect(shown.text).toContain('ran out of graphics memory');
 		}
+	});
+
+	it('explains a lost GPU, and does not call it a full memory', () => {
+		for (const error of [
+			failure('E1302', 'the render worker lost its GPU: the GPU device was lost'),
+			failure('E1404', 'the render worker failed: GPUTexture.createView: Unable to create view.'),
+			failure(
+				'E1404',
+				'the render worker failed: GPUDevice.createBuffer: Unable to create buffer.',
+			),
+		]) {
+			const shown = friendlyFailure(error);
+			expect(shown.retry).toBe(true);
+			expect(shown.text).toContain('took the graphics processor away');
+			expect(shown.text).not.toContain('memory');
+		}
+	});
+
+	it('explains a browser that was too busy, and does not call it a full memory', () => {
+		const shown = friendlyFailure(
+			failure(
+				'E1404',
+				'the render worker failed: Range consisting of offset and length are out of bounds.',
+			),
+		);
+		expect(shown.retry).toBe(true);
+		expect(shown.text).toContain('too busy to draw');
+		expect(shown.text).not.toContain('memory');
 	});
 
 	it('offers no retry for a scene that is too heavy for the device', () => {

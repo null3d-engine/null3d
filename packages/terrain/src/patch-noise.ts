@@ -39,6 +39,7 @@ export function patchTexture(textures: SketchContext['textures']): Texture {
 		width: PATCH_TEXELS,
 		height: PATCH_TEXELS,
 		data: patchTexels(1),
+		remake: () => patchTexels(1),
 		colorSpace: 'linear',
 		wrap: 'repeat',
 		mipmaps: true,

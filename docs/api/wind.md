@@ -74,7 +74,7 @@ A `read` in each frame also takes the task's promise, which the engine makes. Un
 
 `setBase(speed, heading)` sets the steady wind in meters a second, and the heading it blows toward in radians. `gust(at, strength)` sends a gust from a ground place `[x, z]`, whose wave travels along the heading. `push(at, strength)` shoves the air about a place, as a body moving through it does; a negative strength turns the other way. `setSurges({ strength, every, hold, turn })` turns on [long gusts](#long-gusts). `setSurges(null)` turns them off.
 
-`sample(x, y, z, out)` gives the analytic air at a world place, from the add-on's WebAssembly module or the TypeScript form before the module loads, for a level or a test. `update()` places the box about the camera and sends the values. The [API reference](reference/wind.md#wind) lists every member with its type.
+`sample(x, y, z, out)` gives the analytic air at a world place, from the add-on's WebAssembly module or the TypeScript form before the module loads, for a level or a test. In the first minutes of a page, the browser makes a few small number objects for each call that passes changing fractions. `update()` places the box about the camera and sends the values. The [API reference](reference/wind.md#wind) lists every member with its type.
 
 The ring holds the three newest pushes, and each fades over three seconds. A page that pushes often therefore keeps a wake behind the body it moves. The newest gust has a slot of its own, so a page's pushes never push its gust out. A gust's wave travels for as long as its reach holds it.
 

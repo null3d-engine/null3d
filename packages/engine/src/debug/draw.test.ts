@@ -462,7 +462,7 @@ describe('debug drawing', () => {
 	test('a directional light draws a square that faces it and an arrow in its direction', () => {
 		const { draw, frames, matrices } = fakeCore();
 		const core = { glue: { setLightColor: () => 0 }, callValues: () => new Float64Array(3) };
-		const scene = { core } as unknown as Scene;
+		const scene = { core, noteLight: () => {} } as unknown as Scene;
 		const sun = new DirectionalLight(scene, 7, 'sun');
 		sun.paint('setColor', C.LIGHT_COLOR_MAIN, '#ff8800');
 		// Turned a quarter back about X, so its -Z axis points down, and scaled by 3.
@@ -645,6 +645,32 @@ describe('debug.view', () => {
 		answers[1]?.();
 		await draw.viewLoading;
 		expect(views).toEqual([C.DEBUG_VIEW_NORMALS]);
+	});
+
+	test('a view that every frame asks for loads once, within one time limit', async () => {
+		let loads = 0;
+		const failed: string[] = [];
+		const { draw } = fakeCore([], {
+			loadDebugShaders: () => {
+				loads++;
+				return new Promise(() => {});
+			},
+			failed: (error) => failed.push(error.code),
+		});
+		jest.useFakeTimers();
+		try {
+			draw.view('normals');
+			const loading = draw.viewLoading;
+			for (let second = 0; second < 40 && jest.getTimerCount() > 0; second++) {
+				draw.view('normals');
+				jest.advanceTimersByTime(1000);
+			}
+			await loading;
+		} finally {
+			jest.useRealTimers();
+		}
+		expect(loads).toBe(1);
+		expect(failed).toEqual(['E1451']);
 	});
 
 	test('an answer for a view that a later call replaced changes nothing', async () => {

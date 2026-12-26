@@ -136,7 +136,7 @@ test('the shader keeps a grid in place at an intensity of 0, lighting nothing', 
 	const source = readFileSync(SHADER_FILE, 'utf8');
 	const presence = source.slice(
 		source.indexOf('fn has_probe_grid'),
-		source.indexOf('fn probe_grid_light'),
+		source.indexOf('/// What the probe grid gives'),
 	);
 	expect(presence).toContain('grid.origin.w');
 	expect(presence).not.toContain('grid.bounce');
@@ -156,7 +156,8 @@ test('the shader keeps a grid in place at an intensity of 0, lighting nothing', 
 	expect(source).toContain('select(guess, mask.x + dot(mask.yzw, normal.yzx), live)');
 	expect(source).toContain('step * 3.0');
 	// A probe that geometry encloses lends no light in a plain grid.
-	expect(source).toContain('select(saturate(mask.x), 1.0, live) *');
+	expect(source).toContain('let valid = select(saturate(mask.x), 1.0, live);');
+	expect(source).toContain('let irradiance = valid * (');
 });
 
 test('packing puts each coefficient in its sub-volume, the masks in the fourth, and leaves the padding zero', () => {
@@ -430,6 +431,7 @@ test('the documented bake passes its grid to the grid setter as it is, and space
 			volumes.push([width, height, depth, format === 'rgba16float' ? 1 : 0]);
 			return { handle: 5 } as unknown as Texture;
 		},
+		remakesWith: () => {},
 	} as unknown as Textures;
 	const sh = new Float32Array(27);
 	sh[0] = 1;
@@ -729,7 +731,10 @@ test('the texture tells the scene whether its bounce is live and whether its pro
 		glue: { lightProbeValues: () => 0, setLightProbeGrid: () => 0 },
 		holdViews: () => {},
 	} as unknown as CoreMemory;
-	const textures = { fromVolumeData: () => ({ handle: 5 }) } as unknown as Textures;
+	const textures = {
+		fromVolumeData: () => ({ handle: 5 }),
+		remakesWith: () => {},
+	} as unknown as Textures;
 	for (const [liveBounce, closed] of [
 		[true, false],
 		[false, false],
@@ -775,7 +780,10 @@ const sealedRoom = {
 } as unknown as Scene;
 
 test('no sky enters past the box of a sealed room, live or not, baked or read from a file', () => {
-	const textures = { fromVolumeData: () => ({ handle: 5 }) } as unknown as Textures;
+	const textures = {
+		fromVolumeData: () => ({ handle: 5 }),
+		remakesWith: () => {},
+	} as unknown as Textures;
 	for (const liveBounce of [true, false])
 		for (const [max, last] of [
 			[1, 1],

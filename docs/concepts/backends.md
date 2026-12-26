@@ -79,7 +79,7 @@ Browser support changes often, so this table can go out of date. At run time, th
 
 ![The same sphere gallery drawn on WebGPU, WebGPU compatibility mode and WebGL2.](../images/concepts/backends/three-tiers.webp)
 
-One sketch on each tier. Compatibility mode and WebGL2 run at most the Medium preset, so they look a little softer.
+One sketch on each tier. Compatibility mode runs at most the Medium preset, so it looks a little softer.
 
 ## How each path draws
 
@@ -119,13 +119,15 @@ Shadows, skinned and morphed meshes, debug views and custom materials draw the s
 
 ## Quality presets on each tier
 
-WebGL2 and WebGPU's compatibility mode run at most the Medium [quality preset](quality-presets.md), even when the page, the `?preset=` switch or `quality.setPreset` asks for more. So on those tiers the preset's pixel ratio cap is at most 2. Its anisotropic filtering cap is at most 4x, and its texture upload budget at most 4 MiB per frame. An option that the page sets, such as `maxPixelRatio`, still replaces the preset's value.
+WebGPU and WebGL2 run every [quality preset](quality-presets.md), from Low to Ultra, as the engine, the page, the `?preset=` switch or `quality.setPreset` picks it. Where WebGL2 lacks a feature that a heavier preset uses, that preset draws the closest look the tier has. [Every preset on WebGPU and WebGL2](quality-presets.md#every-preset-on-webgpu-and-webgl2) lists each one.
+
+WebGPU's compatibility mode runs on a reduced GPU, so it runs at most the Medium preset, even when the page, the `?preset=` switch or `quality.setPreset` asks for more. So on that tier the preset's pixel ratio cap is at most 2. Its anisotropic filtering cap is at most 4x, and its texture upload budget at most 4 MiB per frame. An option that the page sets, such as `maxPixelRatio`, still replaces the preset's value.
 
 ## Color and anti-aliasing on each tier
 
 The anti-aliasing mode smooths the jagged edges of objects. The quality preset picks it: FXAA on Low, and MSAA from Medium up. A phone or tablet with full WebGPU and transient attachments takes MSAA on Low too, until a frame copies its scene in the middle ([Anti-aliasing](quality-presets.md#anti-aliasing)). The `antialias` option of `createEngine` replaces the preset's mode. The mode stays fixed while the engine runs, because the scene's targets and pipelines depend on it.
 
-Four cases move it. When the calibration of a first run changes the preset, the engine draws with the new preset's mode. In compatibility mode with MSAA, the first effect that needs HDR color moves the engine to FXAA ([The post-processing chain](post-processing.md#effects-on-devices-without-hdr-color)). A phone or tablet whose device reports no transient attachments draws with FXAA at every preset, because its multisampled targets stay in memory and Safari's GPU process has a small budget. On a phone or tablet that took MSAA on Low, the first frame that copies its scene in the middle, as water that lets light through makes it, moves Low to FXAA for the rest of the run. A sketch's own preset change never moves it.
+Four cases move it. When the calibration of a first run changes the preset, the engine draws with the new preset's mode. In compatibility mode with MSAA, the first effect that needs HDR color moves the engine to FXAA. So does bounce light or a skin blur that the page or the sketch turns on, once it will draw ([The post-processing chain](post-processing.md#effects-on-devices-without-hdr-color)). A phone or tablet whose device reports no transient attachments draws with FXAA at every preset, because its multisampled targets stay in memory and Safari's GPU process has a small budget. On a phone or tablet that took MSAA on Low, the first frame that copies its scene in the middle, as water that lets light through makes it, moves Low to FXAA for the rest of the run. A sketch's own preset change never moves it.
 
 | Mode | How the frame draws it |
 | --- | --- |
@@ -272,9 +274,9 @@ The switch `?scene-format=` picks the HDR scene color's format where the device 
 
 ## When the GPU goes away
 
-A WebGPU device can be lost, for example after a driver reset, and so can a WebGL2 context. The thread that draws then makes a new device, or waits for the context to come back. It draws the whole scene again from data the engine kept. A texture from a file loads its file again. The loss handling is in [loss.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/render/loss.ts), and the recovery in [recovery.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/render/recovery.ts).
+A WebGPU device can be lost, for example after a driver reset, and so can a WebGL2 context. The thread that draws then makes a new device, or waits for the context to come back. It draws the whole scene again from data the engine kept. Whatever came from a file loads its file again: a texture, a light map, a light probe grid, an environment map, a cube map or a color grading table. The loss handling is in [loss.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/render/loss.ts), and the recovery in [recovery.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/render/recovery.ts).
 
-On a phone or a tablet the engine also keeps a copy of each texture's texels after their upload, so those maps come back too. The `keepTextureCopies` option of `createEngine` turns that on or off on any device ([Page API](../api/engine.md#options)). Keeping the copies costs about one more copy of each image in memory. Where no copy is kept, such a texture draws without its map until the sketch gives it texels again ([Textures](../api/textures.md#when-the-browser-takes-the-gpu-away)).
+On a phone or a tablet the engine also keeps a copy of each texture's texels after their upload, so those maps come back too. The `keepTextureCopies` option of `createEngine` turns that on or off on any device ([Page API](../api/engine.md#options)). Keeping the copies costs about one more copy of each image in memory. Where no copy is kept, such a texture of your own draws without its map until the sketch gives it texels again, or its `remake` function does ([Textures](../api/textures.md#when-the-browser-takes-the-gpu-away)).
 
 The sketch worker keeps running, so your sketch's state survives. If no new device starts, or the GPU is lost again and again, also in the lowest quality tier, the engine stops drawing and reports [E1302](../errors/E1302.md). The error's `gpu` field says whether the scene is too heavy for the device ([When the scene is too heavy](../guides/loading-screens.md#when-the-scene-is-too-heavy-for-the-device)).
 

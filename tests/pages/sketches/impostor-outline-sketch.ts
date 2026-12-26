@@ -1,15 +1,15 @@
 // One tree of revolution, as its mesh or as its card, from a camera `?el=` degrees above the level
 // and `?az=` degrees around it. `?shape=` picks a slim cypress, a cone on a trunk, a flat crown on
-// a leaning trunk, or a crown of loose leaves. `?small=on` draws the tree at the size where a card
+// a leaning trunk, a crown of loose leaves, or a wall of narrow upright folds. `?small=on` draws the tree at the size where a card
 // takes over from its mesh, and `?tall=` draws it that many pixels tall in a picture 240 pixels
 // high. `?views=` sets how many views the card holds, and `?levels=off` leaves the atlases with no
-// mipmaps. The tree is white under even light on black, so a test can read its outline. `?show=shadow` hides the tree and
-// draws its shadow on white ground from straight above, with the sun at those angles in the
-// camera's place. `?show=light` lights the tree by a sun above the camera and to its right.
-// `?show=shade` lights it by a sun alone, `?sunel=` degrees up and `?sunaz=` degrees around from
-// the camera, 40 by default, whose shadows the tree casts and takes. `?cast=off` leaves its cast out, and
-// `?meshcast=off` the mesh's alone. `?cascades=` and `?reach=` set the light's cascades and shadow
-// distance, and `?soft=on` gives it soft edges.
+// mipmaps. The tree is white under even light on black, so a test can read its outline.
+// `?show=shadow` hides the tree and draws its shadow on white ground from straight above, with the
+// sun at those angles in the camera's place. `?show=light` lights the tree by a sun above the
+// camera and to its right. `?show=shade` lights it by a sun alone, `?sunel=` degrees up and
+// `?sunaz=` degrees around from the camera, 40 by default, whose shadows the tree casts and takes.
+// `?cast=off` leaves its cast out, and `?meshcast=off` the mesh's alone. `?cascades=` and `?reach=`
+// set the light's cascades and shadow distance, and `?soft=on` gives it soft edges.
 // `?wall=` stands a wall that many meters from the tree's middle toward the sun, unseen by the
 // camera. `?hand=` draws the mesh and the card together, which hand over at that distance.
 import { defineSketch } from '@null3d/engine';
@@ -91,6 +91,35 @@ function leafy() {
 			[cos, 0, -sin],
 			[-rise * sin, level * LEAF, -rise * cos],
 		);
+	}
+	return { positions, indices };
+}
+
+/** A wall of upright folds, whose sides face 60 degrees to the left and right of its front. */
+function folded() {
+	const positions: number[] = [];
+	const indices: number[] = [];
+	const wide = 0.15;
+	const deep = wide * Math.tan(Math.PI / 3);
+	for (let side = 0; side < 48; side++) {
+		const from = positions.length / 3;
+		const left = (side - 24) * wide;
+		const [near, far] = side % 2 === 0 ? [0, deep] : [deep, 0];
+		positions.push(
+			left,
+			0,
+			near,
+			left + wide,
+			0,
+			far,
+			left + wide,
+			HEIGHT,
+			far,
+			left,
+			HEIGHT,
+			near,
+		);
+		indices.push(from, from + 1, from + 2, from, from + 2, from + 3);
 	}
 	return { positions, indices };
 }
@@ -194,7 +223,12 @@ export default defineSketch((ctx) => {
 				})
 				.lookAt(0, HEIGHT / 2, 0);
 	} else scene.createAmbientLight({ color: '#ffffff', intensity: 3 });
-	const shape = kind === 'leafy' ? leafy() : lathe(SHAPES[kind] ?? [], kind === 'flat' ? 0.15 : 0);
+	const shape =
+		kind === 'leafy'
+			? leafy()
+			: kind === 'folded'
+				? folded()
+				: lathe(SHAPES[kind] ?? [], kind === 'flat' ? 0.15 : 0);
 	const drawsMesh = params.get('as') === 'mesh';
 	const meshes =
 		drawsMesh || hand > 0
@@ -215,8 +249,8 @@ export default defineSketch((ctx) => {
 	const bake = bakeImpostorAtlas({
 		atlas: octahedralAtlas(Number(params.get('views') ?? 25)),
 		texels: 128,
-		// Thin leaves need more samples than the smooth trees.
-		samples: kind === 'leafy' ? 2 : 1,
+		// Thin leaves and narrow folds need more samples than the smooth trees.
+		samples: kind === 'leafy' || kind === 'folded' ? 2 : 1,
 		parts: [{ ...shape, colors: shape.positions.map(() => 1), doubleSided: true }],
 		min,
 		max,

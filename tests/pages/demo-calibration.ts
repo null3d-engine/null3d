@@ -126,7 +126,8 @@ run('demo-calibration', async () => {
 	await engine.firstFrame;
 	const firstFrameAt = Math.round(performance.now());
 	progress('the first frame drew');
-	const mark = storedBefore?.headroom === true ? undefined : watchMark(storageKey);
+	const mark =
+		storedBefore?.headroom === true ? undefined : watchMark(storageKey, engine.capabilities.tier);
 	const ended = await Promise.race([
 		engine.presetChecked.then(() => true),
 		new Promise<false>((resolve) => setTimeout(() => resolve(false), LIMIT_MS)),
@@ -173,7 +174,7 @@ run('demo-calibration', async () => {
 		plain,
 		storedBefore,
 		played,
-		headroom: storedResult(storageKey)?.headroom === true,
+		headroom: storedResult(storageKey, engine.capabilities.tier)?.headroom === true,
 		headroomAtS: mark?.at() ?? null,
 		quality: engine.quality.preset,
 	};

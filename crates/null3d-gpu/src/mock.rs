@@ -1095,7 +1095,12 @@ impl MockBackend {
 
     fn probe_filter(&mut self, op: Op, o: &[u32]) -> Result<(), MockError> {
         self.outside_passes(op)?;
-        check(o.len() == 10, op, "a probe's filter takes 10 words")?;
+        check(o.len() == 11, op, "a probe's filter takes 11 words")?;
+        check(
+            o[10] <= 2,
+            op,
+            "a probe's filter says 0, 1 or 2 for how its faces hold light",
+        )?;
         let drawn = texture_usage::RENDER_ATTACHMENT | texture_usage::TEXTURE_BINDING;
         let probes = self.texture(op, o[0])?;
         let chain = self.texture(op, o[1])?;
@@ -1116,7 +1121,19 @@ impl MockBackend {
             return Err(missing(op, "generator", o[3]));
         }
         for &face in &o[4..10] {
-            self.texture(op, face)?;
+            let held = self.texture(op, face)?.format;
+            let float = matches!(held, format::RGBA16_FLOAT | format::RG11B10_UFLOAT);
+            let fits = match o[10] {
+                0 => float,
+                1 => held == format::RGBA8_UNORM_SRGB,
+                _ => !float && held != format::RGBA8_UNORM_SRGB,
+            };
+            check(
+                fits,
+                op,
+                "a probe's filter reads its faces as their format holds light: floats as they \
+                 are, and 8-bit color decoded, through the sRGB code where no sampler decodes it",
+            )?;
             self.use_resource(Resource::Texture(face));
         }
         self.use_resource(Resource::Texture(o[0]));

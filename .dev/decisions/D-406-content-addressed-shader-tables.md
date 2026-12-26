@@ -2,7 +2,7 @@
 
 Status: decided. The plugin names each table of shared shader paragraphs, and each copied device module that imports one, by a hash of its final bytes. Built: the table plan, the import rewrite, the build check and the tests. Pending: none.
 
-Summary: Every generated file that the plugin emits under the assets folder carries a content hash in its name. A table's name hashes its final content, and a module that imports the table takes a new name too. A host may then keep those files for a year without serving an old table to a new page.
+Summary: Every generated file that the plugin emits under the assets folder carries a content hash in its name. A table's name hashes its final content, and a module that imports the table takes a new name too. Each file has its final name before the bundler hashes the scripts that name it, so those scripts take new names as well. A host may then keep those files for a year without serving an old table to a new page.
 
 ## Question
 
@@ -18,14 +18,17 @@ The fault is a production build served with `Cache-Control: public, max-age=3153
 
 The engine reported E1404 and stopped the render worker, so the page lost its scene. A tool that rewrites a copied module and leaves its content-hashed name in place has the same fault.
 
-A table's final content depends on the build. Without a list of permutation words, the table keeps every paragraph. With a list, it keeps only the paragraphs that the importing device modules name. The plugin therefore plans every table before it names a module:
+A table's final content depends on the build. Without a list of permutation words, the table keeps every paragraph. With a list, it keeps only the paragraphs that the listed builds of the shader set name. When a script first names a device module, the plugin works out the module's copy:
 
-1. It reads the imports of each copied device module, from the head of its bytes. It collects the names that the modules take from each table.
-2. It narrows each table to that union when the build has a list. It hashes the final content and gives the table the name `shader-paragraphs-<kind>-<8 hex>.js`.
-3. It rewrites each importing module's import line to the table's new name. It hashes the module's final bytes and copies the module under that hash.
-4. It fails the build when a module imports a name that its table does not export. The message names the module, the table and the missing names.
+1. With a list, it narrows the module to the listed builds. It reads the module's imports from the head of its bytes.
+2. It plans each table that the module imports. With a list, it narrows every device module of the set for the GPU paths that the build ships. The table keeps the names that those modules take from it. The plugin hashes the final content and gives the table the name `shader-paragraphs-<kind>-<8 hex>.js`.
+3. It fails the build when the module imports a name that its table does not export. The message names the module, the table and the missing names.
+4. It rewrites the module's import lines to the tables' new names, hashes the module's final bytes, and names the copy by that hash.
+5. It writes the copy's final name into the script, after a mark and a hash of the assets folder's name. The bundler hashes the script with them in it, so a changed copy or folder gives the script a new name. The last step of the page's build replaces the mark with the address of the copies' folder.
 
-All naming happens in one pass of the client build's `generateBundle`. Only that pass sees every copy from the page's build and from the worker builds. A worker build therefore emits no table of its own, and the two builds cannot disagree about a table's name.
+Vite builds a worker while the page's build still reads modules, and it names the worker's scripts then. So a table's content cannot follow the modules that the build has reached. It follows the set's files and the list, which the build knows from its start. This keeps no more text in a real build: the generated modules that the set's main module loads name all 7,482 device modules of the 0.3.5 release. A page and a worker that load that set, built with a list of 343 words, gave the same tables and copies as a plan from the reached modules. A project that loads a part of a set gets the paragraphs of the whole set's listed builds.
+
+The page's build emits every table, in `generateBundle`. Only that step sees the copies of the page's build and of every worker build. A worker build emits no table of its own. All builds of a project share one plan of each table, so they cannot disagree about its name.
 
 The hash follows a dash, as the names of the copied device modules do. The size report's table readers, `tools/build-wasm.ts` and the `Size-Growth:` trailer check all read `-<8 characters>` before the extension. The preview server's `HASHED_ASSET` reads the same form, so it sends a table with an immutable cache. A dot before the hash would hide a table from those readers, and the size gate would then drop it without a failure.
 
@@ -41,9 +44,9 @@ Two `/usr/bin/time -l` runs of it gave 1,294 MiB and 1,491 MiB. The reviewer's t
 
 The peak belongs to the bundler's own bundle of the page, not to the table plan. The plan keeps each name once, and a copy's rewrite streams its head and 1 MiB chunks. The heavy check samples `process.memoryUsage.rss()` from a JavaScript timer. The native Rolldown build blocks that thread, so the sample misses the peak.
 
-The plan runs after the native bundling, so the higher peak comes from a phase before the plan exists.
-
 Three of the four `/usr/bin/time -l` readings exceed the 1,280 MiB ceiling, although the check passes. The ceiling therefore does not see a native build's peak, which is a caveat of the check.
+
+`vite build --watch` keeps a worker's bundle until one of the worker's files changes, and that bundle names copies too. So the plugin adds the set's device modules and tables, and the list, to the files that such a build watches. A rebuild also takes the copies that a kept bundle names from the last build.
 
 ## Look
 
@@ -56,12 +59,15 @@ The plugin plans the tables and names every file by the hash of its final bytes.
 - Keep the fixed names and shorten the cache lifetime: every engine file then waits for a check. That slows the start on a slow connection, and the gain is one fault removed.
 - Add a version query to the import: the module's own bytes still carry no hash. A tool that rewrites a copied module then leaves a name that identifies other bytes.
 - Let a service worker purge the old files: an offline app cannot promise that every visitor runs the worker before the fault.
+- Name the copies in the bundle's last step, once every module is known: the bundler has hashed the scripts by then. A script that names a changed copy then keeps its name with other bytes, and a browser that kept it asks for a copy that the new build does not hold.
+- Rename those scripts in the bundle's last step: [D-102](D-102-offline-play.md) gives the reason.
 - Name the tables by the build's version: the same table changes address on every build. A cache then never serves a second build, and the host stores redundant copies.
 
 ## Consequences
 
 - `packages/vite-plugin/src/paragraphs.ts` holds the table plan, the import rewrite and the missing-export check.
-- `packages/vite-plugin/src/index.ts` plans the tables before it names the copies, and names each copy by its final bytes.
+- `packages/vite-plugin/src/index.ts` plans the tables before it names the copies, and names each copy by its final bytes, when a script first names it.
+- A changed list or a changed file of the set can give each narrowed table, its copies and the scripts that name them new names. A change of the project's own code gives none of them a new name.
 - The worker builds emit no table. The main build emits every table, so the client and the workers use one name for one table.
 - `null3d-files.json` lists the hashed tables in each module's `loads`.
 - A module that imports a name its table lacks stops the build with a message that names the module, the table and the names.

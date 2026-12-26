@@ -16,7 +16,7 @@ This guide covers the frames. [A fast start](start-time.md) covers the wait befo
 
 Measure before you change anything, so you know which cost matters. Call `engine.measure(5)` for figures over a window, or run `bunx @null3d/cli bench frames` to measure a production build with no test code. Measure in every rendering mode and preset, over the whole camera path, with repeats: [Testing your sketch](testing.md#check-every-rendering-mode) says how. [Measure](#measure) below explains the frame rates and the GPU time, and links the rest.
 
-The figures here name the path and preset that each one measured. On a page that fell back to WebGL2 they mean nothing: that path runs different code at Medium at most. [Testing your sketch](testing.md#the-browser-and-the-gpu-path) says how a test browser draws WebGPU on the real GPU.
+The figures here name the path and preset that each one measured. On a page that fell back to WebGL2 they mean nothing: that path runs different code. [Testing your sketch](testing.md#the-browser-and-the-gpu-path) says how a test browser draws WebGPU on the real GPU.
 
 ## An optimization pass
 
@@ -232,7 +232,7 @@ The S4 run:
 
 ### Quality presets
 
-The engine picks a [quality preset](../concepts/quality-presets.md) for each device when it starts ([chooser.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/quality/chooser.ts)). It picks Low on phones, Medium on tablets and High on computers. The GPU path can cap it lower. A warm tablet can run Medium below 60 frames per second, so name Low on tablets where a steady rate matters most ([Quality presets](../concepts/quality-presets.md#how-the-engine-chooses-a-preset)).
+The engine picks a [quality preset](../concepts/quality-presets.md) for each device when it starts ([chooser.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/quality/chooser.ts)). It picks Low on phones, Medium on tablets and High on computers. Compatibility mode caps it at Medium. A warm tablet can run Medium below 60 frames per second, so name Low on tablets where a steady rate matters most ([Quality presets](../concepts/quality-presets.md#how-the-engine-chooses-a-preset)).
 
 When the page names no preset, the engine checks its choice after the first frame. It measures the frame rate of the scene that the setup built, and lowers the preset until one holds the target.
 
@@ -329,7 +329,7 @@ Other calls upload only what they changed. `measure` counts the rebuilding frame
 | A new [debug view](../api/debug.md#debug-views), in development builds | A rebuild |
 | `setMorphWeight` | The object's weights. On WebGPU, the skinning pass morphs the mesh again |
 | `post.set` that turns bloom or ambient occlusion on or off, and `post.addEffect` or `post.removeEffect` | New passes. The scene keeps drawing without the new pass until its pipelines are built, so the effect shows a few frames later |
-| `render.addPass`, `render.removePass` | New passes, and the pass's texture |
+| `render.addPass`, `render.removePass` | New passes, and the pass's texture. After `addPass`, the picture stands still until every pipeline that the scene needs is built, unless the pass [fills an instance draw's buffers](../api/render.md#a-pass-that-fills-an-instance-draws-buffers) |
 | `render.setPassEnabled`, `post.setEffectUniform`, `scene.setBackground` and `scene.setEnvironment` | Nothing: they change values that the GPU reads. The first background of each kind builds one pipeline |
 
 An object's setter that rebuilds does so even when the value does not change. An instance batch's `setCastShadows`, `setReceiveShadows` and `setOccluder` rebuild only when the value changes.
@@ -436,7 +436,7 @@ The render worker picks how each upload travels, so you do not need to. The [ins
 <details>
 <summary>Technical details: how uploads travel</summary>
 
-Uploads from 64 KiB up to 4 MiB have two routes: the direct write call, and staging buffers that the browser keeps mapped ([upload-routes.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/gpu/webgpu/upload-routes.ts)). The render worker times both on the device and uses the faster one. In Chrome the staging buffers are 3 to 6 times faster. In Safari the direct call is faster at every size.
+Uploads from 64 KiB up to 4 MiB have two routes: the direct write call, and staging buffers that the browser keeps mapped ([upload-routes.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/gpu/webgpu/upload-routes.ts)). The render worker times both on the device and uses the faster one. In Chrome the staging buffers are 3 to 6 times faster. In Safari the direct call is faster at every size. While shaders build, every upload takes the direct call, because Safari stops the frame at a staging buffer until the builds before it are done.
 
 </details>
 
@@ -503,7 +503,7 @@ The engine lights each pixel with the point and spot lights of its cluster only,
 
 The camera lists up to 1,024 point and spot lights in a frame, the ones nearest to it, and up to 128 in each cluster.
 
-Rectangle and tube lights join the same clusters, and cost a pixel several times what a point light costs ([area_shading.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/area_shading.rs)).
+Rectangle and tube lights join the same clusters, and cost a pixel several times what a point light costs ([switches.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/switches.rs)).
 
 - The quality preset's `areaLights` caps how many shade in a frame, the ones that give the camera the most light first. The caps are 4 on Low, 8 on Medium, 16 on High and 32 on Ultra.
 - A light that crosses the cap fades over 8 frames, and while it fades, it shades beside the lights that the cap keeps.

@@ -123,6 +123,7 @@ declare class Assets {
 	preload(urls: readonly (URL | string)[]): Promise<void>;
 	registerGltfExtension(handler: GltfExtensionHandler): () => void;
 	skyEnvironment(): Promise<Environment>;
+	starMapFromData(stars: Float32Array | Float64Array | readonly number[], options?: StarMapOptions): Promise<StarMap>;
 }
 export type { Assets };
 
@@ -148,6 +149,8 @@ export interface AtmosphereOptions {
 	ozone?: number;
 	rayleigh?: number;
 	showSunDisc?: boolean;
+	starMap?: StarMap;
+	starTurn?: readonly [number, number, number, number];
 	stars?: number;
 	sunIntensity?: number;
 	sunPosition?: readonly [number, number, number];
@@ -730,6 +733,7 @@ export interface EngineOptions {
 
 export interface EngineQuality {
 	readonly antialias: 'fxaa' | 'msaa' | 'none';
+	readonly antialiasSettled: boolean;
 	readonly lowestTier: boolean;
 	readonly pixelRatio: number;
 	readonly preset: QualityPreset;
@@ -2399,6 +2403,7 @@ export interface PresetCheckRound {
 	endMs?: number;
 	gpuDelayMs?: number;
 	gpuMs?: number;
+	held?: number;
 	pipelines?: number;
 	presentedFps: number;
 	preset: QualityPreset;
@@ -2809,6 +2814,7 @@ export type ShaderFeature = (typeof SHADER_FEATURES)[number];
 
 export interface ShaderOptions<Wgsl extends CompiledWgsl | string = CompiledWgsl | string> extends StandardBaseOptions {
 	castsStill?: boolean;
+	discards?: boolean;
 	sceneInputs?: readonly SceneInput[];
 	swayDistance?: number;
 	textures?: NoInfer<TextureValues<Wgsl>>;
@@ -3137,6 +3143,23 @@ export interface StandardValues extends MaterialOptions {
 	uvTransform?: UvTransform;
 }
 
+export interface StarGlow {
+	data: ArrayLike<number>;
+	height: number;
+	width: number;
+}
+
+declare class StarMap {
+	get bytes(): number;
+	readonly count: number;
+	destroy(): void;
+}
+export type { StarMap };
+
+export interface StarMapOptions {
+	glow?: StarGlow;
+}
+
 export interface StartupProgress {
 	current?: TextureProgressCurrent;
 	done: number;
@@ -3230,6 +3253,7 @@ export interface TextureData extends TextureOptions {
 	flipY?: boolean;
 	format?: TextureFormat;
 	height: number;
+	remake?: () => TextureDataArray;
 	sourceFormat?: TextureSourceFormat;
 	width: number;
 }
@@ -3339,6 +3363,7 @@ export interface TimeOfDay {
 export interface TimeOfDayAtmosphere {
 	moonIntensity: number;
 	moonPosition: [number, number, number];
+	starTurn: [number, number, number, number];
 	stars: number;
 	sunIntensity: number;
 	sunPosition: [number, number, number];
@@ -3348,6 +3373,8 @@ export interface TimeOfDayOptions {
 	heading?: number;
 	model?: 'analytic' | 'physical';
 	noonElevation?: number;
+	starLatitude?: number;
+	sunRightAscension?: number;
 }
 
 export type TimeOfDayPreset = 'afternoon' | 'blueHour' | 'goldenHour' | 'night';
@@ -4620,7 +4647,6 @@ declare const ERROR_FIXES: {
 	E1503: string;
 	E1504: string;
 	E1505: string;
-	E1506: string;
 };
 
 type Field<Text extends string> = Trim<Text> extends '' ? unknown : Trim<Text> extends `${infer Name}:${infer Type}` ? Squeeze<Type> extends keyof Spellings ? {
@@ -4698,6 +4724,7 @@ declare const SHADER_FEATURES: readonly [
 	"skinning",
 	"sky",
 	"sprites",
+	"star_map",
 	"subsurface",
 	"taa",
 	"texcoords",

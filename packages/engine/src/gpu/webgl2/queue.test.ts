@@ -862,12 +862,13 @@ describe('the WebGL2 compile queue', () => {
 		// A step that runs at a read after the frame's replay empties the queue.
 		backend.stepAfterReplay = true;
 		presenter.draw(1, 16);
-		// The next frame brings new content, whose program waits its turn.
+		// The next frame brings new content, whose program waits its turn. Its list was recorded
+		// while the frame builder read 0, which counts every pipeline as built, so it may skip no
+		// draw: it waits, and a kept result, such as a probe's capture, never lacks a draw.
 		backend.bringOnPrepare = 1;
-		expect(presenter.ready(2)).toBe(true);
-		presenter.draw(2, 32);
-		// Once a frame may skip a draw, the frame builder must not read 0, which counts every
-		// pipeline as built and leaves a kept result, such as a probe's capture, without that draw.
-		expect(Atomics.load(slots, Slot.PipelinesBuilt)).not.toBe(0);
+		expect(presenter.ready(2)).toBe(false);
+		// The frame before it drew with every pipeline built, and the frame builder hears of it,
+		// so the frames after it may draw while the program builds.
+		expect(Atomics.load(slots, Slot.PipelinesBuilt)).toBe(1);
 	});
 });

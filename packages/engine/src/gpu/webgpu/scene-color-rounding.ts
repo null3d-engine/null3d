@@ -7,6 +7,11 @@
 // The format is not copy-compatible, so the probe samples the cleared texel into a half-float
 // target of the same size and reads that back.
 
+import { readMapped } from './mapped';
+
+/** The bytes of the texel that the probe reads: four half floats. */
+const READ_BYTES = 8;
+
 /**
  * The values that each conversion gives for the write below: a color a quarter of a step above a
  * representable value, with 6 mantissa bits in red and green and 5 in blue.
@@ -152,11 +157,11 @@ export async function probeSceneColorRounding(
 		}
 		// A copy that a validation dropped leaves the map pending for good, so the probe gives up.
 		const mapped = await Promise.race([
-			buffer.mapAsync(GPUMapMode.READ).then(() => true),
-			new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 1000)),
+			readMapped(buffer, READ_BYTES),
+			new Promise<undefined>((resolve) => setTimeout(resolve, 1000, undefined)),
 		]);
 		if (!mapped) return null;
-		const bytes = new DataView(buffer.getMappedRange());
+		const bytes = new DataView(mapped);
 		const pixel = [0, 2, 4].map((at) => halfToFloat(bytes.getUint16(at, true)));
 		buffer.unmap();
 		if (matches(pixel, TRUNCATED)) return 'toward-zero';

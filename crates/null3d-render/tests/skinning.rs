@@ -412,6 +412,7 @@ fn with_vertex_skinning_the_skinned_builds_read_the_joints_and_no_pass_skins() {
             .iter()
             .all(|p| p[1] != template::SKIN)
     );
+    // The order passes build behind a live start's first frame, so that frame orders no copy.
     assert_eq!(count(&first, Op::Dispatch), 1, "the camera's culling alone");
     // The lit pipeline of the mesh's own format, in its SKIN build.
     let format = column().format;
@@ -430,6 +431,7 @@ fn with_vertex_skinning_the_skinned_builds_read_the_joints_and_no_pass_skins() {
             .iter()
             .any(|g| g[0] == 1 && g[1] == joints[0])
     );
+    // No frame has drawn yet, so the next frame still culls alone, and no pass skins.
     let second = world.step(&mut mock, false);
     assert_eq!(count(&second, Op::Dispatch), 1);
 }
@@ -459,6 +461,7 @@ fn by_default_the_vertex_shaders_skin_custom_materials_too_and_the_pass_takes_th
                     row_values,
                     caster: false,
                     object_ids: false,
+                    shapes_depth: false,
                 }),
                 0,
                 [1.0; 4],

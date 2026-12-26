@@ -73,6 +73,13 @@ export interface QualityStart {
 	 * start calibrates nothing.
 	 */
 	calibrateTo?: QualityPreset;
+	/** The stored calibration whose result this start runs, where the start calibrates nothing. */
+	calibrated?: PresetCheck;
+	/**
+	 * The render scale, in thousandths, that play settled at in an earlier start of the same result
+	 * (`Governor.settledScale`). This start's play begins there where the measurement asks for less.
+	 */
+	settledScale?: number;
 	/** The longest that a start waits for the scene to settle before it calibrates, in ms. */
 	calibrationLoadMs?: number;
 	/**
@@ -140,6 +147,8 @@ export interface QualityUpdate {
 	choice?: QualityPreset | 'auto';
 	/** True in the one update that tells of lasting headroom at the preset that the engine chose. */
 	room?: true;
+	/** The render scale that play settled at, in thousandths, in the one update that tells of it. */
+	settledScale?: number;
 }
 
 /**
@@ -275,8 +284,9 @@ export interface Quality {
 	/** The preset that the engine runs. */
 	readonly preset: QualityPreset;
 	/**
-	 * The heaviest preset that the GPU path allows. `setPreset` caps a heavier request at this one,
-	 * so a page can tell which presets this device cannot run.
+	 * The heaviest preset that the GPU path allows: Ultra on WebGPU and WebGL2, and Medium in
+	 * WebGPU's compatibility mode. `setPreset` caps a heavier request at this one, so a page can tell
+	 * which presets this device cannot run.
 	 */
 	readonly highest: QualityPreset;
 	/**
@@ -336,13 +346,13 @@ export interface Quality {
 	setPreset(preset: QualityPreset | 'auto'): Promise<void>;
 	/**
 	 * Calibrates the preset of a game's first run with the scene as it stands, for 6 seconds at
-	 * most, and resolves when it ends. Call it once a demanding view of play is on screen and
-	 * before the player takes control, in a sketch whose `calibrateOnCall` option is true. The
-	 * sketch goes on updating meanwhile, and `setPreset` ends it. Resolves with true when it found a
-	 * preset. It resolves with false when the scene still loads after 10 seconds, on a display that
-	 * saves power, and when a pick ends it. It also resolves with false, at once, when there is
-	 * nothing to find: the page fixes the preset, or this browser keeps a result or the player's
-	 * pick.
+	 * most, or 8 after a clear miss, and resolves when it ends. Call it once a demanding view of
+	 * play is on screen and before the player takes control, in a sketch whose `calibrateOnCall`
+	 * option is true. The sketch goes on updating meanwhile, and `setPreset` ends it. Resolves with
+	 * true when it found a preset. It resolves with false when the scene still loads after 10
+	 * seconds, on a display that saves power, and when a pick ends it. It also resolves with false,
+	 * at once, when there is nothing to find: the page fixes the preset, or this browser keeps a
+	 * result or the player's pick.
 	 */
 	calibrate(): Promise<boolean>;
 	/**

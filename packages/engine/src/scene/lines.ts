@@ -422,8 +422,8 @@ export class LineBatch implements ViewHolder {
 	}
 
 	/**
-	 * Removes the batch and frees its points and its material. Its typed arrays are not valid after this: another
-	 * batch can take their memory.
+	 * Removes the batch and frees its points and its material. Its typed arrays are not valid after
+	 * this: another batch can take their memory.
 	 */
 	destroy(): void {
 		this.batch.destroy();

@@ -8,7 +8,7 @@ a ray marched through a noise volume, drawn as a second blended draw over the sk
 environment map, from the same cloud settings and with the same meaning. The noise field and the
 tier's four shaders are made for the page and load at the tier's first use, so a page on the flat
 tiers downloads none of them. A new live quality setting, `cloudSteps`, publishes the tier's cost
-and lets a page reach it on a GPU path that caps its preset lower.
+and lets a page reach it on a lighter preset.
 
 ## Question
 
@@ -33,8 +33,8 @@ that never draws them from paying?
 - **The cost is a setting.** `cloudSteps` is a live quality setting: Low 0, Medium 0, High 32,
   Ultra 48. 0 draws the flat layer; above 0 the sky marches that many steps along each ray. The
   preset table publishes it, so the tier's cost is visible beside the settings it trades against.
-  WebGL2 and WebGPU's compatibility mode cap their presets at Medium, so a page there reaches the
-  tier through the setting alone.
+  WebGPU and WebGL2 draw it on High and Ultra. Compatibility mode stops at Medium, so a page
+  there, and a page on a lighter preset, reaches the tier through the setting.
 - **Both skies, and their maps.** The analytic sky and the physical sky each draw the march over
   their own light, and each sky map's steps draw it, at most 16 a ray, in the same place of the map
   that the flat layer took: the generator's `sky` step for the analytic sky, and its `panorama` step

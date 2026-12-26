@@ -81,6 +81,8 @@ const PLACE_STEPS = 2048;
 const stepped = (place: number) => (Math.floor(place * PLACE_STEPS) + 0.5) / PLACE_STEPS;
 /** A blade's root's lift above the ground, in meters. */
 const LIFT = 0.02;
+/** How far a batch's own draw range reaches past the distance limit, as a scale of it. */
+const BATCH_REACH = 1.1;
 /** The texels across the blade list's tuft data texture. */
 const TUFT_COLUMNS = 2048;
 /** The numbers that a blade-list pass takes: the camera and its lens, then the count and material. */
@@ -171,9 +173,22 @@ export interface GrassOptions {
 	 */
 	readonly swayDistance?: number;
 	/**
+	 * The distance from the camera past which no grass draws, in meters. The tufts shrink into the
+	 * ground one after another over the last fifth of it, so no line shows. The default draws as
+	 * far as a tuft is taller than about one pixel.
+	 */
+	readonly drawDistance?: number;
+	/**
+	 * The distance from the camera past which the grass casts no shadow, in meters, with the same
+	 * fade as `drawDistance`. The default casts as far as a tuft is taller than about one texel of
+	 * the shadow map.
+	 */
+	readonly shadowDistance?: number;
+	/**
 	 * The camera that draws the hill. Give it to cull the tiles outside the view and to thin the
-	 * far tufts, which widens their blades so the ground stays covered. Without it every tuft in
-	 * the preset's share draws at full width, as on a page that does not draw the hill.
+	 * far tufts, which widens their blades so the ground stays covered. The tufts that are too small
+	 * to see then draw nothing. Without it every tuft in the preset's share draws at full width, as
+	 * on a page that does not draw the hill.
 	 */
 	readonly camera?: PerspectiveCamera;
 	/**
@@ -337,6 +352,11 @@ function clumpFinder(seed: number, spacing: number): (x: number, z: number) => C
 /** The meters between the middles of two clumps, or 0 for grass that grows none. */
 function spacingOf({ clump = CLUMP_SPACING }: GrassOptions): number {
 	return clump > 0 && Number.isFinite(clump) ? clump : 0;
+}
+
+/** A distance limit in meters as the shaders take it, where 0 stands for none. */
+function limitOf(distance = 0): number {
+	return distance > 0 && Number.isFinite(distance) ? distance : 0;
 }
 
 /** `place` moved toward a clump's `middle`, and kept within `half` of the area's own middle. */
@@ -608,6 +628,7 @@ export async function createGrass(ctx: SketchContext, options: GrassOptions): Pr
 	const shapes = Math.max(1, Math.floor(options.shapes ?? 1));
 	const blades = Math.max(1, Math.floor(options.blades ?? 13));
 	const segments = Math.max(1, Math.floor(options.segments ?? 3));
+	const drawDistance = limitOf(options.drawDistance);
 	/** The field's settings as the settings texture holds them, so a change costs one upload. */
 	const held = options.wind ? readingData(options.wind.air) : undefined;
 	const airSettings = held
@@ -635,6 +656,8 @@ export async function createGrass(ctx: SketchContext, options: GrassOptions): Pr
 			stems: spacingOf(options) ? STEM_TUFTS : 0,
 			fold: options.blade ? Math.tan(radians(options.blade.fold)) : FOLD,
 			keel: options.blade ? Math.tan(radians(options.blade.fold)) : 0,
+			drawDistance,
+			shadowDistance: limitOf(options.shadowDistance),
 		},
 	});
 	const draws: GrassDraw[] = [];
@@ -698,7 +721,8 @@ export async function createGrass(ctx: SketchContext, options: GrassOptions): Pr
 	for (let shape = 0; shape < shapes; shape++) {
 		const shapeHigh = Math.ceil(high / shapes);
 		const wanted = Math.ceil(shapeHigh * PRESET_SHARE.ultra);
-		const rows = ordered(placeTufts(options, shape, wanted), shapeHigh);
+		const place = () => ordered(placeTufts(options, shape, wanted), shapeHigh);
+		const rows = place();
 		const capacity = rows.length;
 		capacities.push(capacity);
 		if (compute) {
@@ -735,14 +759,15 @@ export async function createGrass(ctx: SketchContext, options: GrassOptions): Pr
 			);
 			draw.object.setCastShadows(true);
 			draw.object.setReceiveShadows(true);
-			const texture = tuftTexture(ctx.textures, rows);
+			const texture = tuftTexture(ctx.textures, rows, place);
 			// The pass's values: the camera's place and flag, its right, up and forward with its
-			// lens, then the tufts that the preset draws, the material's index and the data
-			// texture's width.
+			// lens, then the tufts that the preset draws, the material's index, the data texture's
+			// width and the distance limit.
 			const values = new Array<number>(CULL_VALUES).fill(0);
 			values[16] = Math.min(capacity, shapeHigh);
 			values[17] = draw.materialIndex;
 			values[18] = TUFT_COLUMNS;
+			values[22] = drawDistance;
 			passes.push({
 				values,
 				pass: ctx.render.addPass({
@@ -783,6 +808,9 @@ export async function createGrass(ctx: SketchContext, options: GrassOptions): Pr
 				scales.set([tuft.size, tuft.size * tuft.height, tuft.size], row * 3);
 			});
 			batch.markDirty();
+			// The engine then skips whole groups of rows past the limit. Its own fade starts where the
+			// shader has shrunk every tuft away.
+			if (drawDistance > 0) batch.setDrawRange(0, drawDistance * BATCH_REACH);
 			draws.push({ batch, material });
 			own.push(batch, material, mesh);
 		}
@@ -860,7 +888,25 @@ const TUFT_TEXELS = 3;
  * The rounding keeps a half float's precision under a millimetre, where a whole place in meters
  * would land centimeters from the tuft that the CPU path would place.
  */
-function tuftTexture(textures: Textures, tufts: readonly GrassTuft[]): Texture {
+function tuftTexture(
+	textures: Textures,
+	tufts: readonly GrassTuft[],
+	again: () => readonly GrassTuft[],
+): Texture {
+	const data = tuftTexels(tufts);
+	return textures.fromData({
+		width: TUFT_COLUMNS,
+		height: data.length / (TUFT_COLUMNS * 4),
+		format: 'rgba16float',
+		colorSpace: 'linear',
+		filter: 'nearest',
+		data,
+		remake: () => tuftTexels(again()),
+	});
+}
+
+/** The numbers of the tuft data, as `tuftTexture` describes them. */
+function tuftTexels(tufts: readonly GrassTuft[]): Float32Array {
 	const texels = Math.max(1, tufts.length) * TUFT_TEXELS;
 	const height = Math.ceil(texels / TUFT_COLUMNS);
 	const data = new Float32Array(TUFT_COLUMNS * height * 4);
@@ -872,14 +918,7 @@ function tuftTexture(textures: Textures, tufts: readonly GrassTuft[]): Texture {
 		data.set([tuft.x - x, tuft.y - y, tuft.z - z, tuft.size], (k * TUFT_TEXELS + 1) * 4);
 		data.set([tuft.height, tuft.leanX, tuft.leanZ, 0], (k * TUFT_TEXELS + 2) * 4);
 	});
-	return textures.fromData({
-		width: TUFT_COLUMNS,
-		height,
-		format: 'rgba16float',
-		colorSpace: 'linear',
-		filter: 'nearest',
-		data,
-	});
+	return data;
 }
 
 /** The texels of the field's settings: the air, the gust, the swirl, the sent gust and the long gusts. */
@@ -942,7 +981,13 @@ function writeReading(air: WindField['air'], out: Float32Array): boolean {
 
 /** The texture that holds the field's settings, one texel for each of its vectors. */
 function readingTexture(textures: Textures, data: Float32Array): Texture {
-	return textures.fromData({ width: READING_TEXELS, height: 1, format: 'rgba16float', data });
+	return textures.fromData({
+		width: READING_TEXELS,
+		height: 1,
+		format: 'rgba16float',
+		data,
+		remake: () => data,
+	});
 }
 
 /** A still field's textures, for grass that names no wind field. */
@@ -953,8 +998,21 @@ function stillTextures(textures: Textures): { wind: Texture; airSettings: Textur
 	if (held) return held;
 	const black = new Float32Array(4);
 	const made = {
-		wind: textures.fromData({ width: 1, height: 1, depth: 1, format: 'rgba16float', data: black }),
-		airSettings: textures.fromData({ width: 1, height: 1, format: 'rgba16float', data: black }),
+		wind: textures.fromData({
+			width: 1,
+			height: 1,
+			depth: 1,
+			format: 'rgba16float',
+			data: black,
+			remake: () => black,
+		}),
+		airSettings: textures.fromData({
+			width: 1,
+			height: 1,
+			format: 'rgba16float',
+			data: black,
+			remake: () => black,
+		}),
 	};
 	STILL.set(textures, made);
 	return made;

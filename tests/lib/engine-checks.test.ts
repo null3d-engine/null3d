@@ -136,12 +136,59 @@ describe('the start stage checks of the engine page', () => {
 				'first-frame',
 			]),
 		).toEqual([]);
+		// A texture group's report between two of the calibration's splits one run of reports.
+		expect(
+			stageProblems([
+				'core-download',
+				'core',
+				'pipelines',
+				'calibration',
+				'texture-decode',
+				'calibration',
+				'sketch',
+				'first-frame',
+			]),
+		).toEqual([]);
+		// A report after the start's end, as from a calibration that already ended, is no such run.
+		expect(
+			stageProblems([
+				'core-download',
+				'core',
+				'calibration',
+				'texture-decode',
+				'calibration',
+				'sketch',
+				'first-frame',
+				'calibration',
+			]).length,
+		).toBe(1);
+		expect(
+			stageProblems([
+				'core-download',
+				'core',
+				'calibration',
+				'sketch',
+				'calibration',
+				'first-frame',
+			]).length,
+		).toBe(1);
 		expect(
 			stageProblems(['core-download', 'core', 'sketch', 'calibration', 'first-frame']).length,
 		).toBe(1);
 		expect(
 			stageProblems(['calibration', 'core-download', 'core', 'sketch', 'first-frame']).length,
 		).toBe(1);
+	});
+
+	it('rejects a second report of any other start stage, though an optional stage splits the two', () => {
+		const repeats = [
+			['core-download', 'memory-wait', 'core-download', 'core', 'sketch', 'first-frame'],
+			['core-download', 'core', 'pipelines', 'core', 'sketch', 'first-frame'],
+			['core-download', 'core', 'sketch', 'texture-decode', 'sketch', 'first-frame'],
+			['core-download', 'core', 'sketch', 'first-frame', 'pipelines', 'first-frame'],
+		];
+		for (const stages of repeats)
+			expect(stageProblems(stages)).toEqual([`the start reported the stages ${stages.join(', ')}`]);
 	});
 
 	it('rejects a start stage that is missing, out of order or unknown', () => {

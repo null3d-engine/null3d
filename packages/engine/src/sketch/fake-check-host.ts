@@ -75,6 +75,11 @@ export interface HostOptions {
 	hidesOn?: { preset: QualityPreset; forMs: number; gapMs?: number };
 	/** The time, in ms, that each preset's pipelines take to build at its first switch. */
 	buildMs?: Partial<Record<QualityPreset, number>>;
+	/**
+	 * True where no frame counted the `switchPipelines` before the calibration, which asks for the
+	 * count of each preset and gets it a few frames later, or with 'never' not at all.
+	 */
+	countsLate?: boolean | 'never';
 	/** The pipelines that the switch to each preset builds, which the host counted ahead. */
 	switchPipelines?: Partial<Record<QualityPreset, number>>;
 	/**
@@ -83,6 +88,8 @@ export interface HostOptions {
 	 * asks for it, so the count of started pipelines does not grow when a switch builds it.
 	 */
 	heldAhead?: boolean;
+	/** The pipelines that start while the switch to each preset builds, beside any counted for it. */
+	startsAtSwitch?: Partial<Record<QualityPreset, number>>;
 	/** The presets whose pipelines were built ahead, before the calibration, besides the start's. */
 	prebuilt?: readonly QualityPreset[];
 	/**
@@ -140,7 +147,6 @@ export interface HostOptions {
 	hitch?: { preset: QualityPreset; fps: number; untilMs: number };
 	/** The preset whose frames lose the GPU once, a while after the scene has settled. */
 	losesAt?: QualityPreset;
-	highest?: QualityPreset;
 	/** The page's highest target, 60 without it. */
 	maxTargetFps?: number;
 }
@@ -186,6 +192,11 @@ export function fakeCheckHost(options: HostOptions = {}) {
 	/** When the preset that runs drew first. */
 	let switchedAt = 0;
 	const lowerCalls: QualityPreset[] = [];
+	/** The clock when the calibration first asked for the count of each preset's switch. */
+	const countAsked = new Map<QualityPreset, number>();
+	const counted = (to: QualityPreset) =>
+		options.countsLate === true &&
+		clock > (countAsked.get(to) ?? Number.POSITIVE_INFINITY) + 2 * FRAME_MS;
 	const restoreCalls: QualityPreset[] = [];
 	const backCalls: QualityPreset[] = [];
 	/** The clock at each switch that lowers or restores. */
@@ -268,7 +279,6 @@ export function fakeCheckHost(options: HostOptions = {}) {
 			(shownSince === undefined ? 0 : performance.now() - shownSince),
 		settled: () => clock >= settledAt,
 		failed: () => clock >= (options.failedAt ?? Number.POSITIVE_INFINITY),
-		highest: options.highest ?? 'ultra',
 		timing: options.timing,
 		lowerCalls,
 		restoreCalls,
@@ -306,8 +316,10 @@ export function fakeCheckHost(options: HostOptions = {}) {
 				stalledSince = undefined;
 				if (stallsInSwitch.loses) losses++;
 			}
-			if (!built.has(to) && !options.heldAhead)
-				pipelines += options.switchPipelines?.[to] ?? PRESET_PIPELINES;
+			// Pipelines that frames counted for the switch started when those frames asked for them.
+			if (!built.has(to) && !options.heldAhead && options.switchPipelines?.[to] === undefined)
+				pipelines += PRESET_PIPELINES;
+			if (!built.has(to)) pipelines += options.startsAtSwitch?.[to] ?? 0;
 			const builtAt = clock + (built.has(to) ? 0 : (options.buildMs?.[to] ?? 0));
 			while (clock < builtAt) {
 				clock += FRAME_MS;
@@ -425,7 +437,14 @@ export function fakeCheckHost(options: HostOptions = {}) {
 			if (!building || clock >= building.untilMs) return false;
 			return clock - (building.fromMs ?? 0) < STUCK_BUILD_MS;
 		},
-		switchPipelines: (to) => options.switchPipelines?.[to],
+		switchPipelines: (to) =>
+			options.countsLate && !counted(to) ? undefined : options.switchPipelines?.[to],
+		...(options.countsLate && {
+			countsSwitch: (to: QualityPreset) => {
+				if (!countAsked.has(to)) countAsked.set(to, clock);
+				return !counted(to);
+			},
+		}),
 		stallProbeMs: () => options.stallProbeMs ?? 0,
 		roomReading: () => options.roomReading,
 		roomAfterLoad: (reading: RoomReading) => {

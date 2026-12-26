@@ -102,8 +102,8 @@ preset's own cost shows.
 Every run in this section measured an earlier Creek, a stream in a grassy valley. Its Creek figures
 do not describe the current scene, the garden on a cliff above the cloud ([Examples](examples.md#creek)).
 
-WebGL2 and compatibility mode cap the preset at Medium ([the chooser](../packages/engine/src/quality/chooser.ts)).
-So High and Ultra ran on core WebGPU only. Creek at Low on WebGPU stalls an Apple device's page
+These runs drew High and Ultra on core WebGPU only: their WebGL2 and compatibility pages drew
+Medium's settings at those presets. Creek at Low on WebGPU stalls an Apple device's page
 after its first frame ([Driver bug reports](driver-bugs.md)), so Creek has no WebGPU row on the
 Apple devices.
 
@@ -433,7 +433,7 @@ The runs, before and after each device:
 ## The sky's cloud tier on an iPad, an S24 and an S25
 
 The clouds plan drew the sky alone, with the tier off and on in turn. Each page sets the step count
-itself, so the tier draws on a path whose preset stops at Medium. The pages ran through BrowserStack
+itself, so the tier draws at any preset on any path. The pages ran through BrowserStack
 Automate, and each folder's README holds the device's facts.
 
 | Device | Browser | Preset | Figure | Measured against | Run |

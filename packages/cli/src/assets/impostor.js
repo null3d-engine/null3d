@@ -28,6 +28,7 @@ import { shownBytes } from './report.js';
 import { CARD_ATTRIBUTE } from './shaders.js';
 
 /** @import { Document, Material, Primitive, Texture, TextureInfo } from '@gltf-transform/core' */
+/** @import { DiffuseTransmission } from '@gltf-transform/extensions' */
 /** @import { ImpostorBakeMap, ImpostorBakeOptions, ImpostorBakePart } from '@null3d/impostors/bake' */
 
 /** The views when the command names none: a five by five grid, which a far crown needs. */
@@ -49,8 +50,6 @@ const OPTIONS = /** @type {const} */ ({
 	keep: { type: 'string', default: '1' },
 	mip: { type: 'string', default: '0' },
 	occlusion: { type: 'string', default: '0' },
-	'normal-trim-viewer': { type: 'string', default: '0' },
-	'normal-trim-up': { type: 'string', default: '0' },
 	help: { type: 'boolean', short: 'h', default: false },
 });
 
@@ -79,22 +78,16 @@ Options:
                      the card takes over (0)
   --occlusion <share>
                      How strongly the crown's own shade darkens the colour, from 0 to 1 (0)
-  --normal-trim-viewer <share>
-                     The share to take off each normal's part toward the viewer, from 0 to below 1,
-                     for a loose crown that draws too bright with the sun behind the viewer (0)
-  --normal-trim-up <share>
-                     The share to take off each normal's vertical part, from 0 to below 1, for a
-                     flat crown that draws too bright under a high sun (0)
 
 For a tree of loose leaves, bake with --samples 4. Start with --occlusion 0.7
---normal-trim-viewer 0.2 and compare the card with its mesh.
+and compare the card with its mesh.
 The impostors page of the docs says how to find the values.`;
 
 /**
  * What a bake keeps of the plant and how its card takes the light: the bake's own options, and
  * `mip`, the smaller level that every part's textures are read at.
  *
- * @typedef {Pick<ImpostorBakeOptions, 'samples' | 'keep' | 'occlusion' | 'normalTrim'> & { mip?: number }} BakeSettings
+ * @typedef {Pick<ImpostorBakeOptions, 'samples' | 'keep' | 'occlusion'> & { mip?: number }} BakeSettings
  */
 
 /**
@@ -154,10 +147,6 @@ export function parseImpostorArgs(args) {
 				(v) => v >= 0 && v <= 1,
 				'a number from 0 to 1, such as 0.4',
 			),
-			normalTrim: {
-				viewer: trimShare('--normal-trim-viewer', values['normal-trim-viewer']),
-				up: trimShare('--normal-trim-up', values['normal-trim-up']),
-			},
 		},
 		help: false,
 	};
@@ -191,15 +180,6 @@ const count = (option, text) =>
 		(v) => Number.isInteger(v) && v >= 1,
 		'a whole number from 1, such as 32',
 	);
-
-/**
- * A share to take off the normals that an option gives, from 0 to below 1.
- *
- * @param {string} option
- * @param {string} text
- */
-const trimShare = (option, text) =>
-	numberFrom(option, text, (v) => v >= 0 && v < 1, 'a number from 0 to below 1, such as 0.4');
 
 /**
  * The names of the three files that the command writes for a model.
@@ -296,6 +276,7 @@ function primitivePart(primitive, matrix, images) {
 		alphaCutoff: alphaMode === 'MASK' ? (material?.getAlphaCutoff() ?? 0.5) : 0.5,
 		doubleSided: material?.getDoubleSided() ?? false,
 		roughness: materialRoughness(material, images),
+		...leafLight(material),
 	};
 	if (texture && info) {
 		const slot = slotCoordinates(info);
@@ -370,6 +351,24 @@ function materialRoughness(material, images) {
 	let sum = 0;
 	for (let i = 1; i < data.length; i += 4) sum += /** @type {number} */ (data[i]);
 	return (factor * sum) / ((data.length / 4) * 255);
+}
+
+/**
+ * The light that passes through a material's surface, as `KHR_materials_diffuse_transmission` gives
+ * its share and color, or nothing for a material without it. The extension's textures are left out.
+ *
+ * @param {Material | null} material
+ * @returns {Pick<ImpostorBakePart, 'diffuseTransmission' | 'diffuseTransmissionColor'>}
+ */
+function leafLight(material) {
+	const through = /** @type {DiffuseTransmission | null | undefined} */ (
+		material?.getExtension('KHR_materials_diffuse_transmission')
+	);
+	if (!through) return {};
+	return {
+		diffuseTransmission: through.getDiffuseTransmissionFactor(),
+		diffuseTransmissionColor: through.getDiffuseTransmissionColorFactor(),
+	};
 }
 
 /** The image types that the bake decodes. */
@@ -480,6 +479,7 @@ export async function bakeModelImpostor(input, out, views, texels, settings = {}
 		depth: bake.depth,
 		offset: bake.offset,
 		roughness: bake.roughness,
+		...(bake.leafLight && { leafLight: bake.leafLight }),
 		min,
 		max,
 	};

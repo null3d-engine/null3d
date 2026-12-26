@@ -408,8 +408,8 @@ spec proves two separate things, and no single number carries both:
   same rule without a GPU: `keeps the effect of a feature that is not ready out of the chain` asserts
   that the effect chain received no effect.
 
-The runs are at Medium, a preset that both paths run. WebGL2 caps its preset at Medium, so a run
-at High would compare WebGPU's High against WebGL2's Medium.
+The runs are at Medium. At the time of the runs WebGL2 drew Medium's settings at High, so a run at
+High would have compared WebGPU's High against WebGL2's Medium.
 
 Add the feature to its `FeatureHost` before placing it. The host's quality callback and the
 adapter's `ready` check both run on the same quality change, in the order that they were

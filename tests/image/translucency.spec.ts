@@ -12,9 +12,11 @@ import {
 	type Vec3,
 	variant,
 } from '../lib/frame-pixels.ts';
+import { srgbToLinear } from '../lib/splat-cloud.ts';
 import {
 	BOX,
 	CAMERA,
+	INSTANCE_COLORS,
 	LAMP,
 	PANEL_SHARES,
 	PANEL_X,
@@ -112,4 +114,36 @@ test('translucency-volume and translucency-maps: a volume and maps change the li
 			.soft(bands(mapped), `${run.id}: the maps' stripes show`)
 			.toBeGreaterThan(4 * bands(plain) + 1e-3);
 	}
+});
+
+test('the light through an instance takes the color of the instance', async ({ page }) => {
+	test.setTimeout(240_000);
+	const runs = IMAGE_RUNS.filter((run) => run.test === 'translucency');
+	expect(runs.length).toBe(3);
+	for (const run of runs)
+		for (const custom of ['', '&custom']) {
+			const id = `${run.id}${custom}`;
+			const colored = await imageOf(page, variant(run.path, SKETCH, `?instances${custom}`));
+			const plain = await imageOf(page, variant(run.path, SKETCH, `?instances=values${custom}`));
+			INSTANCE_COLORS.forEach((color, k) => {
+				const tinted = meanOf(colored, upper(colored, k)).map(srgbToLinear);
+				const white = meanOf(plain, upper(plain, k)).map(srgbToLinear);
+				color.forEach((share, c) => {
+					const expected = share * (white[c] as number);
+					expect
+						.soft(
+							Math.abs((tinted[c] as number) - expected),
+							`${id}: panel ${k}, channel ${c} is ${tinted[c]}, and its share of the light ${expected}`,
+						)
+						.toBeLessThan(0.03);
+				});
+			});
+			// A batch without colors lets the same light through every panel.
+			expect
+				.soft(
+					Math.abs(brightness(plain, upper(plain, 1)) - brightness(plain, upper(plain, 0))),
+					`${id}: panels without colors`,
+				)
+				.toBeLessThan(0.05);
+		}
 });

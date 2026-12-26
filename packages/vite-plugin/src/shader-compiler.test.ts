@@ -310,7 +310,19 @@ describe.skipIf(!ENABLED)('the shader compiler', () => {
 			const [plants, ...others] = findTaggedWgsl(source, path);
 			if (!plants || others.length > 0)
 				throw new Error(`${path} must tag one WGSL text, the plants' material`);
-			const built = compileMaterial({ path, source: plants.source, words: [FADING_LEAVES] });
+			const shared = 'examples/lib/map-frame.wgsl';
+			const modules = [
+				{
+					path: shared,
+					source: readFileSync(join(import.meta.dir, '../../..', shared), 'utf8'),
+				},
+			];
+			const built = compileMaterial({
+				path,
+				source: plants.source,
+				words: [FADING_LEAVES],
+				modules,
+			});
 			if (!built.ok) throw new Error(materialProblems('the plants', built.problems));
 			const text = Object.values(built.material.variants).find(
 				({ permutation, wgsl }) => wgsl && permutation === FADING_LEAVES,

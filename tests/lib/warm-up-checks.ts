@@ -55,7 +55,8 @@ export interface WarmUpResult {
  *
  * WebGL2 also builds each scene pipeline with a prepass pair, so ten materials give twenty; WebGPU
  * builds them once each, with a depth pipeline for each of the scene's four vertex formats where the
- * screen texture reads depth, and the GPU-driven path's culling step. The light clustering's four
+ * screen texture reads depth, and the GPU-driven path's culling step with the three passes that
+ * order its copies. The light clustering's four
  * compute pipelines and its depth reduction's four build behind the first frame, because this scene
  * holds no point, spot or area light. Every path also builds the final pass's full-precision build;
  * its 8-bit upscale variant comes after the first frame when the frame draws at the whole scale and
@@ -66,8 +67,8 @@ export interface WarmUpResult {
  * A WebGPU device that draws directly culls on the CPU: it builds no culling pipeline, and the
  * engine turns GPU occlusion culling off for it, which the High and Ultra presets otherwise add
  * seven pipelines for. Its first frame therefore builds 11 pipelines at Low and Medium and 21 at
- * High and Ultra. The indirect count at High is 29 on a desktop GPU, whose device kind allows GPU
- * occlusion culling; a phone or tablet keeps that off at High, so it builds 22, and a direct device
+ * High and Ultra. The indirect count at High is 32 on a desktop GPU, whose device kind allows GPU
+ * occlusion culling; a phone or tablet keeps that off at High, so it builds 25, and a direct device
  * builds 21 either way. Safari 26 on an Apple GPU takes the direct path: its first frame builds 21
  * at High and 11 at Medium.
  */

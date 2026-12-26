@@ -5,6 +5,7 @@
 // `createImpostors`.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { LEAF_LIGHT } from '../../../examples/showcase/island/leaf-light';
 import { decodeImage } from '../../../packages/cli/src/assets/images.js';
 import { encodeSmallPng } from '../../../packages/cli/src/png.js';
 import { CARD_PIXELS, planCards } from '../../../packages/engine/levels/cards.js';
@@ -12,7 +13,8 @@ import { IMPOSTOR_FILE_VERSION } from '../../../packages/impostors/src/atlas-fil
 import {
 	bakeImpostorAtlas,
 	type ImpostorBakeMap,
-	type NormalTrim,
+	type ImpostorBakePart,
+	type ImpostorLeafLight,
 } from '../../../packages/impostors/src/bake';
 import { type OctahedralAtlas, octahedralAtlas } from '../../../packages/impostors/src/octahedral';
 
@@ -38,27 +40,29 @@ export const SAMPLES = 4;
 /**
  * How a plant's card takes the light. `occlusion` is the strength of the crown's own shading that the
  * bake adds to the colour, from 0 to 1: it darkens each texel by the share of the sky above it that
- * the crown blocks. `normalTrim` takes shares off the stored normals, since one normal stands for
- * many leaves that face every side and shade each other.
+ * the crown blocks. `sunlit` is the share of their light that the leaves keep in the shade that they
+ * throw on each other from the sun, which the shade of the sky does not hold. The default is 1.
  */
 export interface CardLight {
 	readonly occlusion: number;
-	readonly normalTrim: NormalTrim;
+	readonly sunlit?: number;
 }
 
 /** The light of a plant that sets none of its own. */
-export const CARD_LIGHT: CardLight = { occlusion: 0.7, normalTrim: { viewer: 0.2 } };
+export const CARD_LIGHT: CardLight = { occlusion: 0.7 };
 /**
- * The light of each plant that sets its own, by kind. Each pair brings the card's mean brightness to
- * its mesh's, at a high and a low sun, from the sun's side and against it. The impostors page of the
- * docs gives the steps that find the pair for a new plant. The values hold for the Island's own sun
- * and sky: a scene with less light from its sky needs values of its own.
+ * The light of each plant that sets its own, by kind. Each value brings the mean light of the card, over
+ * angles all around the plant, to its mesh's at a high and a low sun. The impostors page of the docs
+ * gives the steps that find the value for a new plant. The values hold for the Island's own sun and
+ * sky: a scene with less light from its sky needs values of its own.
  */
 export const CARD_LIGHTS: Readonly<Record<string, CardLight>> = {
-	olive: { occlusion: 0.65, normalTrim: { viewer: 0.35 } },
-	'stone-pine': { occlusion: 0.95, normalTrim: { viewer: 0.45, up: 0.4 } },
-	cypress: { occlusion: 1, normalTrim: { viewer: 0.4, up: 0.5 } },
-	'holm-oak': { occlusion: 1, normalTrim: { viewer: 0.15, up: 0.2 } },
+	// The leaves of loose crowns, the olive's and the oleander's, shade each other from the sun.
+	olive: { occlusion: 0.85, sunlit: 0.7 },
+	'stone-pine': { occlusion: 1 },
+	cypress: { occlusion: 1 },
+	'holm-oak': { occlusion: 0.8 },
+	oleander: { occlusion: 0.85, sunlit: 0.8 },
 };
 /**
  * How far each occlusion ray reaches, as a share of the object's radius. The crown's own leaves lie
@@ -446,6 +450,31 @@ export interface BakedCard {
 	readonly textureBytes: number;
 }
 
+/**
+ * The look of a plant's leaves for their part: the light that they let through, as the plant's mesh
+ * draws with it, and `sunlit`, the share that they keep of that light and of their own color.
+ */
+function leafLook(
+	kind: string,
+	sunlit: number,
+): Pick<ImpostorBakePart, 'tint' | 'diffuseTransmission' | 'diffuseTransmissionColor'> {
+	const light = Object.entries(LEAF_LIGHT).find(([name]) => name === kind)?.[1];
+	return {
+		tint: [sunlit, sunlit, sunlit],
+		...(light && {
+			diffuseTransmission: light.share * sunlit,
+			diffuseTransmissionColor: light.color,
+		}),
+	};
+}
+
+/**
+ * The smallest level of its leaf map that a plant's card bakes from, for a plant whose leaves are too
+ * narrow for the level that the hand-over distance gives. The small levels average such leaves away
+ * and keep the broad flowers beside them, so the card would lose its green.
+ */
+const SMALLEST_LEAF_MAP: Readonly<Record<string, number>> = { oleander: 4 };
+
 /** Where a model's cards' sizes and rooms are written, for the scene to stand its cards with. */
 export const cardsName = (model: string): string => `${model}-cards.json`;
 
@@ -524,6 +553,7 @@ export async function bakeCards(rawGlb: string, out: string, model: string): Pro
 				depth: number;
 				offset: [number, number, number];
 				roughness: number;
+				leafLight?: ImpostorLeafLight;
 			}
 		>;
 	} = { version: IMPOSTOR_FILE_VERSION, species: {} };
@@ -539,8 +569,12 @@ export async function bakeCards(rawGlb: string, out: string, model: string): Pro
 		// over to the card. The plan is the engine's own, over the same positions.
 		const plan = planCards(leaves.positions, Uint32Array.from(leaves.indices));
 		const keep = plan ? keepShare(plan, distance) : 1;
-		const leafMip = mapMip(leaves, distance);
+		const leafMip = Math.min(
+			mapMip(leaves, distance),
+			SMALLEST_LEAF_MAP[kind] ?? Number.POSITIVE_INFINITY,
+		);
 		const woodMip = mapMip(wood, distance);
+		const { occlusion, sunlit = 1 } = CARD_LIGHTS[kind] ?? CARD_LIGHT;
 		const atlas = octahedralAtlas(MORE_VIEWS[kind] ?? VIEWS);
 		const started = performance.now();
 		const bake = bakeImpostorAtlas({
@@ -548,11 +582,16 @@ export async function bakeCards(rawGlb: string, out: string, model: string): Pro
 			texels: TEXELS,
 			samples: SAMPLES,
 			parts: [
-				{ ...leaves, ...(plan && { records: plan.record }), mip: leafMip },
+				{
+					...leaves,
+					...leafLook(kind, sunlit),
+					...(plan && { records: plan.record }),
+					mip: leafMip,
+				},
 				{ ...wood, mip: woodMip },
 			],
 			keep,
-			...(CARD_LIGHTS[kind] ?? CARD_LIGHT),
+			occlusion,
 			occlusionReach: OCCLUSION_REACH,
 			min: bounds.min,
 			max: bounds.max,
@@ -570,6 +609,7 @@ export async function bakeCards(rawGlb: string, out: string, model: string): Pro
 			depth: bake.depth,
 			offset: [...bake.offset],
 			roughness: bake.roughness,
+			...(bake.leafLight && { leafLight: bake.leafLight }),
 		};
 		made.push({
 			kind,

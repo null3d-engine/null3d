@@ -119,6 +119,40 @@ tuft's reach away go through the view's matrix, so the margin that a blade cross
 from the view's own scale. The list stays the one that the compute pass writes; no second list and no
 second count.
 
+**Where the grass ends.** One rule gives every end of the grass: a share from 1 to 0, by which the
+tufts of high hash shrink into the ground first. So the grass thins and lowers at once, and no ring
+shows. The rule reads two things:
+
+- **The tuft's height in the view's own pixels.** It fades from two pixels to one. A camera counts
+  the picture's pixels, and a shadow view its map's texels. A shadow view also takes the scene
+  camera's rule, so a tuft that is gone from the picture casts no shadow. The rule needs no setting,
+  because a tuft under a pixel shows nothing that a page could want back.
+- **A limit in meters,** `drawDistance` for the grass and `shadowDistance` for its shadows. It fades
+  over the last fifth, and has no default.
+
+The compute pass takes the camera's rule and the draw limit, so those tufts are not in the list. The
+shadow limit and the texels are tests in the draw's shader.
+
+The Island demo has 52,000 tufts at High on its banks. The table counts the triangles of its grass
+in a frame, at 1600 by 900 on WebGPU. The camera draws it in two passes, and the sun in four
+cascades. The indirect buffers gave the counts, and the pictures show no line in any version.
+
+| View | Version | Camera | Shadow maps |
+| --- | --- | --- | --- |
+| The whole island from the air | No end | 856,000 | 1,712,000 |
+| The whole island from the air | By size alone | 56,000 | 112,000 |
+| The whole island from the air | By size, and 300 meters | 0 | 0 |
+| The harbor | No end | 856,000 | 1,712,000 |
+| The harbor | By size alone | 461,000 | 921,000 |
+| The harbor | By size, and 300 meters | 65,000 | 131,000 |
+
+A list of its own for the shadows would also save their vertices past `shadowDistance`. With both
+ends in place at most 131,000 triangles are left to save there, and the list costs a second buffer
+and a second loop over the tufts, so there is none.
+
+WebGL2 gives its batch a draw range a little past the limit, where the shader has already shrunk
+every tuft.
+
 **The stress hill and the rows that compare.** The 20,000 tuft hill is a stress case: 17.3 tufts on
 each square meter, and its rows hold no ceiling. On the Tab A9 Plus its High row is 961.54 ms with
 the near shadows and 283.97 without. The rows that D-241's ceilings compare draw the hill at Creek's

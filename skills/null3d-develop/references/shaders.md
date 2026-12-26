@@ -75,7 +75,7 @@ struct Surface {
   transmissionColor: vec3f,  // linear color of the light that passes by transmission, so baseColor colors only the scattered light; starts as the material's color, and only WGSL that names it pays
   thickness: f32,          // depth of the volume under the point, in the mesh's own units
   diffuseTransmission: f32,      // share of the diffuse light that passes to the other side; WGSL that names it builds the shaders that light the back
-  diffuseTransmissionColor: vec3f,  // linear tint of that light; the base color does not tint it
+  diffuseTransmissionColor: vec3f,  // linear tint of that light; the base color does not tint it. Holds the row's color already
   clearcoat: f32,          // clear coat, 0 to 1; WGSL that names a layer field builds the layered shaders
   clearcoatRoughness: f32, // the coat's roughness
   clearcoatNormal: vec3f,  // the coat's normal, world space; starts as the mesh's normal
@@ -120,6 +120,8 @@ stripes.set({ roughness: 0.4 });
 Materials from the same WGSL share one shader and its pipelines. Make one WGSL per look, and many materials from it.
 
 `s.alpha` works with the material's `alphaMode`: `'mask'` draws nothing below `alphaCutoff`, `'hash'` draws a share of the surface that the alpha sets, and `'blend'` blends the surface over what lies behind it, in the transparent pass. A masked material cuts its shadow and its motion too, because its caster and its motion build run the same surface function with the same inputs. `alphaToCoverage` and the `'hash'` mode need WGSL that sets or reads `s.alpha`; without it they throw E1217.
+
+To cut holes, prefer the mask over `discard`. WGSL that uses `discard` keeps its materials out of the depth prepass, so ambient occlusion does not see them. When one WGSL serves solid parts too, give their materials `discards: false`. Never set it on a material whose pixels do reach the `discard`: they stay black.
 
 `SurfaceInput` also has `uv1`, `fragCoord` and `instance`. `uv1` is the second texture coordinates, or the first on a mesh with one set. `fragCoord` (`vec3f`) is the pixel from the top left, and its depth, 1 at the near plane. `instance` (`u32`) is the row in its batch, 0 for scene objects. `VertexInput` has `uv1`, `instance`, `colors`, `vertexRecord` and `tangent` too. `colors` is the mesh's vertex color, which a vertex offset reads as data, such as a branch index and a phase for wind. `vertexRecord` (`vec4f`) is the four numbers per vertex that `geometry.fromArrays({ targets })` gives, and `tangent` (`vec4f`) the mesh's tangent attribute. A mesh without the vertex colors, the vertex record or the tangent that the WGSL reads draws nothing with that material. Only WGSL that reads `uv1`, `colors`, `instance`, `vertexRecord`, `tangent`, `object.id` or the object's matrices pays for them. A read counts only from a value typed `SurfaceInput` or `VertexInput`. A field of your own struct with the same name, such as `tangent`, costs nothing.
 
@@ -378,7 +380,10 @@ from one look and draws the marks in a single effect. Engine docs: `guides/lens-
   last in the chain, where its neighbor reads land on the frame's finished color.
 - A streak must not blur the picture again. Bloom already thresholded and blurred the bright parts,
   so read a level of its chain with `effectBloom` and spread that sideways: `post.addEffect({ wgsl,
-  bloomLevel: 2 })`. Without bloom the streak reads black.
+  bloomLevel: 2 })`. Without bloom the streak reads black. A level's width is a share of the
+  picture's shorter side, so space the reads by such a share, for example
+  `min(input.size.x, input.size.y) / 360.0` pixels. Reads a fixed number of pixels apart show
+  stripes and a hard edge on a small picture.
 - Grain on linear HDR color reads weaker than the same value on display color, because the tone
   curve lifts the shadows. Tune it against the final picture, not against a display-color reference.
 - Seed grain from an integer hash of `input.pixel` and the time, never from a sine, and step the
@@ -449,7 +454,7 @@ These rules come from the capabilities browsers report; `shaders/wgsl-rules` lis
 3. Stay within these limits unless you check capabilities first. Vertex shaders: 16 attributes, built-ins included in compatibility mode, and no storage buffers. Fragment shaders: 4 storage buffers. Each stage: 16 sampled textures and 16 samplers, and 15 values passed between stages. Uniform data: 16 KB per binding. Compute: workgroups of at most 128 invocations, and 16 KB of workgroup memory. Textures: up to 4096 pixels.
 4. Do not use `f16`. The build rejects it, as it rejects every optional WebGPU feature, such as `enable subgroups;`. Write the math in `f32`.
 5. Do not read 32-bit float textures with filtering. Filtering them is an optional GPU feature, and some devices, such as iPads, lack it. Use `textureLoad`, or 16-bit float textures.
-6. Keep `textureSample` in uniform control flow, or use `textureSampleLevel` inside branches that differ between pixels. Chrome rejects the shader otherwise.
+6. Keep `textureSample` in uniform control flow, or use `textureSampleLevel` inside branches that differ between pixels. Chrome rejects the shader otherwise. `dpdy` has the opposite sign on WebGPU and WebGL2, so multiply a normal map's frame that you build from `dpdx` and `dpdy` by `sign(dot(cross(dpdx(relativePosition), dpdy(relativePosition)), normal))`, or the light falls on the wrong side of each bump. On a two-sided material, also multiply the frame by `select(-1.0, 1.0, input.frontFacing)`: a bump on the front is a hollow on the back.
 7. WGSL's `%` on floats keeps the sign of the left operand, like C, so `-1.5 % 1.0` is `-0.5`, on both backends. For GLSL-style `mod`, write `x - y * floor(x / y)`. On integers, keep both values zero or more, or use `u32`: WebGL2 leaves `%` undefined for negative values.
 8. No storage buffers or storage textures in vertex shaders: per-instance data arrives as vertex attributes.
 9. Do not copy an array out of a uniform buffer: no `let` or by-value argument of an array, or of a struct that holds one. Some phone GPUs leave the copy's arrays empty on WebGL2. Read one element at a time, such as `params.weights[i]`.

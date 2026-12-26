@@ -180,7 +180,7 @@ pub enum Size {
     Halved(u8),
     /// The canvas's shape with `texels` on its short side, halved `halvings` times each way,
     /// rounding up, as the levels of bloom's chain are. The short side takes at most half the
-    /// canvas's: `texels` halves until it fits. The render scale leaves the size whole.
+    /// canvas's. The render scale leaves the size whole.
     ShortSide {
         /// Texels on the short side before the halvings.
         texels: u16,
@@ -266,14 +266,10 @@ impl Size {
     }
 
     /// The texels on the short side of a [`Size::ShortSide`] of `texels` before its halvings:
-    /// `texels` halved until it is at most half the canvas's short side, and at least 1.
-    pub fn short_side(texels: u16, canvas: (u32, u32)) -> u32 {
+    /// `texels`, but at most half the canvas's short side, rounded up, and at least 1.
+    fn short_side(texels: u16, canvas: (u32, u32)) -> u32 {
         let short = canvas.0.max(1).min(canvas.1.max(1));
-        let mut texels = u32::from(texels.max(1));
-        while texels > 1 && texels * 2 > short {
-            texels /= 2;
-        }
-        texels
+        u32::from(texels.max(1)).min(short.div_ceil(2))
     }
 
     /// The size of the texture that the frame makes for this size at render scale `scale`: the
@@ -392,9 +388,10 @@ pub struct Target {
     /// first level, through a view of that level, and the frame makes the others from it after
     /// the last render pass that draws it.
     pub mipmapped: bool,
-    /// True for a kept target that shaders may sample outside the passes that the graph orders,
-    /// so its texture can always be sampled: a full-screen pass's texture, whose image of the frame
-    /// before the camera's passes show.
+    /// True for a target that shaders may sample outside the passes that the graph orders, so its
+    /// texture can always be sampled and never lives in tile memory alone: a full-screen pass's
+    /// kept texture, whose image of the frame before the camera's passes show, or a frame target
+    /// that a draw recorded after its step reads.
     pub shown: bool,
     /// True for a target that a copy reads into a buffer, as GPU picking's result does: its
     /// texture takes the copy usage, and it cannot live in tile memory alone.
@@ -479,7 +476,7 @@ impl Target {
         }
     }
 
-    /// The same kept target, which shaders may sample outside the graph's passes.
+    /// The same target, which shaders may sample outside the graph's passes.
     pub const fn shown(self) -> Self {
         Self {
             shown: true,

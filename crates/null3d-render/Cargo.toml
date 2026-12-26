@@ -10,6 +10,10 @@ publish.workspace = true
 [lints]
 workspace = true
 
+[features]
+# Test-only controls of the renderer, which the crate's own tests turn on and the shipped core leaves out.
+testing = []
+
 [dependencies]
 null3d-core = { path = "../null3d-core" }
 null3d-gpu = { path = "../null3d-gpu" }
@@ -17,3 +21,4 @@ null3d-gpu = { path = "../null3d-gpu" }
 [dev-dependencies]
 null3d-core = { path = "../null3d-core", features = ["testing"] }
 null3d-gpu = { path = "../null3d-gpu", features = ["mock"] }
+null3d-render = { path = ".", features = ["testing"] }
