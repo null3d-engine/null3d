@@ -21,7 +21,7 @@ use null3d_gpu::mock::MockBackend;
 use null3d_render::cpu_culled::{CpuCulledConfig, CpuCulledRenderer};
 use null3d_render::frame::FrameBuilder;
 use null3d_render::gpu_driven::{GpuDrivenRenderer, RendererConfig};
-use null3d_render::materials::{CustomShading, MapSlot, Shading, feature};
+use null3d_render::materials::{CustomShading, MapSlot, Shading, SwaySpeed, feature};
 use null3d_render::pipelines::{DepthBias, DrawKey};
 use null3d_render::shadows::ShadowQuality;
 use null3d_render::view::ViewId;
@@ -845,32 +845,40 @@ fn far_cascades_cull_and_draw_in_turn_and_keep_their_layers_in_between() {
     let (cascades, _) = drawn(&world.step(&mut mock, false));
     assert_eq!(cascades, [0, 1, 2]);
 
-    // A dynamic caster in every box keeps every cascade drawing, so its shadow follows it.
+    // A dynamic caster that moves far in every box keeps every cascade drawing, so its shadow
+    // follows it. One that rests, or creeps, leaves the far cascades to their turns.
     let ball = world.objects[2];
     let dynamic = [Command::set_dynamic(ball, true)];
     world.scene.apply_commands(&dynamic, world.frame).unwrap();
-    let mut turns = vec![drawn(&world.step(&mut mock, true)).0];
-    for _ in 0..3 {
-        turns.push(drawn(&world.step(&mut mock, false)).0);
-    }
-    assert_eq!(turns, [[0, 1, 2]; 4]);
-    // Without following movers, the far cascades keep their turns around the dynamic caster,
-    // after one more draw of the layers that held it.
+    world.step(&mut mock, true);
+    let place = world.scene.world_matrix(ball).unwrap();
+    let mut walk = |world: &mut World, step: f32| -> Vec<usize> {
+        (1..5)
+            .map(|frame| {
+                let x = place[3] + step * frame as f32;
+                let to = [x, place[7], place[11]];
+                world.scene.set_position(ball, to).unwrap();
+                drawn(&world.step(&mut mock, false)).0.len()
+            })
+            .collect()
+    };
+    assert_eq!(walk(&mut world, 0.5), [3; 4]);
+    walk(&mut world, 0.0);
+    assert_eq!(walk(&mut world, 0.0), [2; 4]);
+    assert_eq!(walk(&mut world, 0.001), [2; 4]);
+    // Without following movers, the far cascades keep their turns around the moving caster.
     let turned = ShadowQuality {
         follow_movers: false,
         ..quality
     };
     world.renderer.settings_mut().set_shadow_quality(turned);
-    let turns: Vec<_> = (0..4)
-        .map(|_| drawn(&world.step(&mut mock, false)).0.len())
-        .collect();
-    assert_eq!(turns, [3, 2, 2, 2]);
+    assert_eq!(walk(&mut world, 0.5), [2; 4]);
     world.renderer.settings_mut().set_shadow_quality(quality);
-    assert_eq!(drawn(&world.step(&mut mock, false)).0, [0, 1, 2]);
+    walk(&mut world, 0.0);
     // A hidden caster draws nowhere, and a still one again: the far cascades take turns.
     let hidden = [Command::set_visible(ball, false)];
     world.scene.apply_commands(&hidden, world.frame).unwrap();
-    // The layers that held the caster draw once more without it.
+    // The layers that held the caster draw at once without it.
     assert_eq!(drawn(&world.step(&mut mock, false)).0, [0, 1, 2]);
     assert_eq!(drawn(&world.step(&mut mock, false)).0.len(), 2);
     let still = [
@@ -885,6 +893,11 @@ fn far_cascades_cull_and_draw_in_turn_and_keep_their_layers_in_between() {
 /// A frame's count of the far cascade's depth passes over a run, with a card of `features` at
 /// `position`, whose vertex offset sways out to `sway` meters, or at every distance for 0.
 fn far_cascade_draws(features: u32, position: [f32; 3], sway: f32) -> usize {
+    far_cascade_draws_at(features, position, sway, SwaySpeed::UNKNOWN)
+}
+
+/// As [`far_cascade_draws`], for a card whose vertices move by at most `speed`.
+fn far_cascade_draws_at(features: u32, position: [f32; 3], sway: f32, speed: SwaySpeed) -> usize {
     let quality = ShadowQuality {
         filter: 3,
         far_interval: 2,
@@ -902,6 +915,12 @@ fn far_cascade_draws(features: u32, position: [f32; 3], sway: f32) -> usize {
         .set_sway(material - 1, sway)
         .unwrap();
     world
+        .renderer
+        .settings_mut()
+        .materials_mut()
+        .set_sway_speed(material - 1, speed)
+        .unwrap();
+    world
         .scene
         .apply_commands(
             &[Command::set_flags(
@@ -912,6 +931,12 @@ fn far_cascade_draws(features: u32, position: [f32; 3], sway: f32) -> usize {
             world.frame,
         )
         .unwrap();
+    far_cascade_passes(&mut world, |_, _| ())
+}
+
+/// A frame's count of the far cascade's depth passes over a run of `world`, which `change` changes
+/// before each frame but the first.
+fn far_cascade_passes(world: &mut World, mut change: impl FnMut(&mut World, u32)) -> usize {
     let mut mock = MockBackend::default();
     let first = world.step(&mut mock, true);
     let layers: Vec<u32> = operands(&first, Op::CreateTextureView)
@@ -924,7 +949,12 @@ fn far_cascade_draws(features: u32, position: [f32; 3], sway: f32) -> usize {
             .any(|pass| pass[0] == NO_TARGET && pass[2] == layers[2])
     };
     let mut count = usize::from(far(&first));
-    for _ in 1..8 {
+    for frame in 1..8 {
+        change(world, frame);
+        world
+            .renderer
+            .settings_mut()
+            .set_clock(frame as f32 / 60.0, 1.0 / 60.0, frame);
         count += usize::from(far(&world.step(&mut mock, false)));
     }
     count
@@ -947,6 +977,90 @@ fn a_still_card_in_a_far_cascade_leaves_its_layer_cached() {
         moving, 8,
         "a moving card redraws the far cascade in every frame"
     );
+}
+
+#[test]
+fn a_card_that_sways_by_less_than_a_texel_leaves_a_far_cascade_to_its_turns() {
+    let sways = |flat, scaled| {
+        let speed = SwaySpeed { flat, scaled };
+        far_cascade_draws_at(feature::MOVING_VERTICES, FAR_CARD, 0.0, speed)
+    };
+    let fixed = far_cascade_draws(0, FAR_CARD, 0.0);
+    assert_eq!(sways(0.01, 0.0), fixed, "a breeze keeps the turns");
+    assert_eq!(
+        sways(0.0, 0.01),
+        fixed,
+        "and so does one by the copy's scale"
+    );
+    assert_eq!(sways(1000.0, 0.0), 8, "a storm draws every frame");
+    assert_eq!(sways(0.0, 1000.0), 8, "and so does one by the copy's scale");
+}
+
+/// The far cascade's passes over a run with a dynamic batch, whose rows stand around [`FAR_CARD`]
+/// with the scale `scale` and whose material gives `speed`. `moves` moves a row in each frame.
+fn far_cascade_draws_around_a_batch(scale: f32, speed: SwaySpeed, moves: bool) -> usize {
+    let quality = ShadowQuality {
+        filter: 3,
+        far_interval: 2,
+        follow_movers: true,
+        ..ShadowQuality::default()
+    };
+    let mut world = shadowed(SUN);
+    world.renderer.settings_mut().set_shadow_quality(quality);
+    let batch = world.batches.get_mut(world.batch).unwrap();
+    batch.set_shadows(flags::CAST_SHADOWS);
+    let material = batch.material();
+    batch.scales_mut().fill(scale);
+    for (row, at) in batch
+        .positions_mut()
+        .as_chunks_mut::<3>()
+        .0
+        .iter_mut()
+        .enumerate()
+    {
+        at.copy_from_slice(&[FAR_CARD[0] + row as f32 * 0.1, FAR_CARD[1], FAR_CARD[2]]);
+    }
+    world
+        .renderer
+        .settings_mut()
+        .materials_mut()
+        .set_sway_speed(material - 1, speed)
+        .unwrap();
+    far_cascade_passes(&mut world, |world, frame| {
+        if moves {
+            let batch = world.batches.get_mut(world.batch).unwrap();
+            batch.positions_mut()[1] = FAR_CARD[1] + frame as f32 * 0.5;
+        }
+    })
+}
+
+#[test]
+fn a_dynamic_batch_is_followed_while_its_rows_move() {
+    let still = SwaySpeed {
+        flat: 0.0,
+        scaled: 0.0,
+    };
+    let fixed = far_cascade_draws(0, FAR_CARD, 0.0);
+    let draws = far_cascade_draws_around_a_batch;
+    assert_eq!(
+        draws(1.0, still, false),
+        fixed,
+        "no row and no vertex moves"
+    );
+    assert_eq!(draws(1.0, still, true), 8, "a row that moves is followed");
+    assert_eq!(
+        draws(1.0, SwaySpeed::UNKNOWN, false),
+        fixed,
+        "the speed of a material with no vertex offset does not count"
+    );
+}
+
+#[test]
+fn a_caster_of_a_few_texels_leaves_a_far_cascade_to_its_turns() {
+    let fixed = far_cascade_draws(0, FAR_CARD, 0.0);
+    let draws = |scale| far_cascade_draws_around_a_batch(scale, SwaySpeed::UNKNOWN, true);
+    assert_eq!(draws(0.01), fixed, "a speck keeps the turns");
+    assert_eq!(draws(1.0), 8, "a box is followed");
 }
 
 /// The card stands about 50 m from the camera. A sway distance short of that leaves it still,

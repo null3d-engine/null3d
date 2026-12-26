@@ -25,7 +25,7 @@ flowchart LR
 
 </details>
 
-An [instance batch](instances.md) takes the same two options in `scene.createInstances`, and the setters `setCastShadows` and `setReceiveShadows`. They hold for every row. Each cascade and each light's tile culls the rows one by one, as the camera's view does. A dynamic batch that casts counts as a moving caster: a far cascade that its rows touch draws in every frame while `followMovingCasters` is on.
+An [instance batch](instances.md) takes the same two options in `scene.createInstances`, and the setters `setCastShadows` and `setReceiveShadows`. They hold for every row. Each cascade and each light's tile culls the rows one by one, as the camera's view does. A far cascade follows the rows of a dynamic batch as it follows dynamic objects ([Update rates](#update-rates)).
 
 Sprite, point and line batches cast and receive no shadows.
 
@@ -169,11 +169,15 @@ Each cascade's box starts at the band of the cascade before it, so it holds the 
 
 The nearest cascade draws in every frame. The far cascades draw once every few frames, in turn, and keep their layers of the shadow map in between. Each frame then draws fewer casters. In S4 on a MacBook Pro, with far cascades every 2nd frame, that saves 0.19 ms of GPU time per frame.
 
-A kept layer shows each caster where it stood when the layer drew. So on every preset, a far cascade draws in every frame while a moving caster touches its box. A moving caster is a dynamic object, or an object under a dynamic one. Its shadow then follows it in every frame.
+A kept layer shows each caster where it stood when the layer drew. So on every preset, a far cascade draws before its turn once a caster in its box may have moved by more than one texel since the cascade last drew. One texel is the least move that the map can show, so no shadow trails its caster by more. The rule is the same for all that moves:
 
-The cascade draws once more after the caster leaves, so no old shadow stays behind.
+- A dynamic object, an object under a dynamic one, or a row of a dynamic batch counts by the way that it moved and turned. A car needs a draw in every frame or two. A person who walks far away can often wait for the cascade's turn.
+- A plant that sways counts by the most that its material says it moves in a second. A calm wind costs nothing extra, and a strong gust or a low frame rate makes the cascade draw more often. The [grass](../api/grass.md) and [cloth](../api/cloth.md) add-ons give their speed by themselves. A material of your own with a vertex offset calls [`setSwaySpeed`](../shaders/surface-functions.md#vertex-offsets). If it gives no speed, the cascades that it touches draw in every frame.
+- A dynamic character with a skeleton or morph targets counts by the way that it moved, and as if a limb moved by 3 m/s against its body. The engine does not measure the limbs. A limb that moves faster may leave its shadow behind by more than a texel until the cascade's turn.
+- A caster that appears or disappears makes the cascade draw at once.
+- A caster no more than about four texels wide in a cascade does not count. Its shadow there is a faint spot, which moves on at the cascade's next turn.
 
-Far cascades that hold only still casters keep their turns. A town whose cars drive through every cascade, as in S4, draws every cascade in every frame, as three.js's cascaded shadows always do. A character near the camera keeps the far cascades' saving.
+Far cascades that hold only still or slow casters keep their turns. A town whose cars drive through every cascade, as in S4, draws its far cascades in most frames. A character near the camera keeps the far cascades' saving.
 
 A camera high above a scene can see nothing near enough for the nearest cascade. S4's camera flies 42 m up, and Low's nearest cascade ends 38 m from the camera. So every shadow on screen comes from the far cascade. That is why far cascades follow moving casters on Low too.
 
@@ -186,6 +190,8 @@ A static object that a setter moves does not make its cascade draw. Its far shad
 The `farCascadeInterval` quality setting sets the frames between two draws of a far cascade, from 1 to 8. Low uses 4, Medium 3, and High and Ultra 2. A value of 1 draws every cascade in every frame. It changes during play: `quality.set({ farCascadeInterval: 1 })` draws every cascade in every frame, for static objects that move often far away.
 
 A cascade that waits keeps the box it drew with. When the camera moves or turns, its view can leave that box. Then the cascade draws at once, out of its turn, so no surface is left without a cascade. This happens after a camera cut, such as a respawn or a switch to another camera, and after a quick turn.
+
+A light that turns moves every shadow. A far cascade keeps its turns while the light turns slowly, and draws at once when the turn would move a shadow by a texel.
 
 A camera that moves smoothly, as S4's does, keeps the far cascades to their turns: the boxes hold its view until their next turns.
 

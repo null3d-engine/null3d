@@ -40,6 +40,17 @@ fn swing(x: f32, z: f32, r: f32) -> [f32; 3] {
     [x * r, up * r, z * r]
 }
 
+/// How fast a bent piece moves at most, in meters a second. `before` is its lean at the step before,
+/// and `arm` is the longest way from a hinge to a point.
+pub fn fastest(waves: &Waves, sway: &Sway, before: [f32; 2], arm: f32) -> f32 {
+    let (now, was) = (swing(sway.x, sway.z, arm), swing(before[0], before[1], arm));
+    let swung = (0..3).map(|k| (now[k] - was[k]).powi(2)).sum::<f32>();
+    let height = waves.length * waves.ripple * sway.speed / (sway.speed + RIPPLE_HALF);
+    // The bend's two ripples together move no faster than this share of one with the whole height.
+    let ripples = 1.25 * height * ripple_rate(sway.speed, waves.length);
+    swung.sqrt() * RATE + ripples
+}
+
 /// The offset of a point of cloth from its place at rest, in the piece's own space.
 pub fn bend(waves: &Waves, sway: &Sway, at: [f32; 4]) -> [f32; 3] {
     let [a, d, g, r] = at;

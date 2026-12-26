@@ -18,7 +18,7 @@ use null3d_gpu::drawlist::{
 use null3d_gpu::mock::MockBackend;
 use null3d_render::cpu_culled::{CpuCulledConfig, CpuCulledRenderer};
 use null3d_render::frame::FrameBuilder;
-use null3d_render::materials::{CustomShading, Shading, feature};
+use null3d_render::materials::{CustomShading, Shading, SwaySpeed, feature};
 use null3d_render::shadows::ShadowQuality;
 use null3d_render::view::ViewId;
 
@@ -542,6 +542,11 @@ const FAR_CARD: [f32; 3] = [0.0, 0.0, -30.0];
 /// How many of eight frames draw the far cascade, with a card of `features` at `position`,
 /// whose vertex offset sways out to `sway` meters, or at every distance for 0.
 fn far_cascade_draws(features: u32, position: [f32; 3], sway: f32) -> usize {
+    far_cascade_draws_at(features, position, sway, SwaySpeed::UNKNOWN)
+}
+
+/// As [`far_cascade_draws`], for a card whose vertices move by at most `speed`.
+fn far_cascade_draws_at(features: u32, position: [f32; 3], sway: f32, speed: SwaySpeed) -> usize {
     let quality = ShadowQuality {
         filter: 3,
         far_interval: 2,
@@ -557,6 +562,12 @@ fn far_cascade_draws(features: u32, position: [f32; 3], sway: f32) -> usize {
         .settings_mut()
         .materials_mut()
         .set_sway(material - 1, sway)
+        .unwrap();
+    world
+        .renderer
+        .settings_mut()
+        .materials_mut()
+        .set_sway_speed(material - 1, speed)
         .unwrap();
     world
         .scene
@@ -581,7 +592,11 @@ fn far_cascade_draws(features: u32, position: [f32; 3], sway: f32) -> usize {
             .any(|&(target, _)| target == layers[2])
     };
     let mut count = usize::from(far(&first));
-    for _ in 1..8 {
+    for frame in 1..8 {
+        world
+            .renderer
+            .settings_mut()
+            .set_clock(frame as f32 / 60.0, 1.0 / 60.0, frame);
         count += usize::from(far(&world.step(&mut mock, false)));
     }
     count
@@ -604,6 +619,23 @@ fn a_still_card_in_a_far_cascade_leaves_its_layer_cached() {
         moving, 8,
         "a moving card redraws the far cascade in every frame"
     );
+}
+
+#[test]
+fn a_card_that_sways_by_less_than_a_texel_leaves_a_far_cascade_to_its_turns() {
+    let sways = |flat, scaled| {
+        let speed = SwaySpeed { flat, scaled };
+        far_cascade_draws_at(feature::MOVING_VERTICES, FAR_CARD, 0.0, speed)
+    };
+    let fixed = far_cascade_draws(0, FAR_CARD, 0.0);
+    assert_eq!(sways(0.01, 0.0), fixed, "a breeze keeps the turns");
+    assert_eq!(
+        sways(0.0, 0.01),
+        fixed,
+        "and so does one by the copy's scale"
+    );
+    assert_eq!(sways(1000.0, 0.0), 8, "a storm draws every frame");
+    assert_eq!(sways(0.0, 1000.0), 8, "and so does one by the copy's scale");
 }
 
 /// The card stands about 50 m from the camera. A sway distance short of that leaves it still,

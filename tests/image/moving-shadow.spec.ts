@@ -12,6 +12,10 @@
 // another, so a preset whose far cascades kept their turns around moving casters fails. The box
 // drives in the last of the sketch's three cascades, past any preset's nearest one.
 //
+// A caster that sways in place lets a far cascade keep its turns, as long as its material says how
+// fast it moves. Its shadow may then trail it by one texel of the map and no more. A material that
+// says too low a speed leaves the shadow farther behind, which shows that the test sees a trail.
+//
 // Each test opens its own pages, so the tests run in parallel, and CI's shards can split them.
 import { expect, type Page, type TestInfo, test } from '@playwright/test';
 import { pageResult } from '../lib/page-result.ts';
@@ -32,6 +36,9 @@ interface Result {
  * box still strays by up to about a texel. A shadow two or more frames behind strays by more.
  */
 const MAX_STRAY = 5;
+
+/** One texel of the last cascade's map in the picture, in pixels: the most that a sway may trail. */
+const TEXEL = 6;
 
 /** The presets that each GPU path runs: WebGL2 runs none above Medium. */
 const PRESETS = {
@@ -101,6 +108,20 @@ for (const gpu of ['webgpu', 'webgl2'] as const)
 			expect(Math.abs(offset - expected), `offsets with every frame: ${everyFrame}`).toBeLessThan(
 				MAX_STRAY,
 			);
+	});
+
+for (const gpu of ['webgpu', 'webgl2', 'compat'] as const)
+	test(`a swaying caster's shadow trails it by a texel at most in a far cascade on ${gpu}`, async ({
+		page,
+	}, testInfo) => {
+		test.setTimeout(presetRunMs(testInfo) * 3 + 40_000);
+		const read = (far: number, speed: string) =>
+			offsets(page, gpu, far, `&sway=${speed}&reads=24&gap=1`, presetRunMs(testInfo));
+		const expected = median(await read(1, 'unknown'));
+		const strays = (found: number[]) =>
+			Math.max(...found.map((offset) => Math.abs(offset - expected)));
+		expect(strays(await read(8, '10')), 'a true speed').toBeLessThan(MAX_STRAY + TEXEL);
+		expect(strays(await read(8, '0')), 'a speed of zero').toBeGreaterThan(MAX_STRAY + TEXEL);
 	});
 
 for (const gpu of ['webgpu', 'webgl2'] as const)

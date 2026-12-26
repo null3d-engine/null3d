@@ -127,6 +127,8 @@ pub const C_HANG_AT: usize = 35;
 
 /// The swing across and along at the step before.
 pub const C_LEAN_BEFORE: usize = 36;
+/// The most that any point of the piece moves in its own space, in meters a second.
+pub const C_FASTEST: usize = 38;
 
 pub const PLACE: usize = 10;
 

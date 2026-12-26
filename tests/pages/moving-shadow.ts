@@ -4,7 +4,8 @@
 // shadow's pixels minus the mean x of the box's. A shadow that follows its caster keeps one offset
 // in every frame. With ?preset=<name>, the engine runs that preset, and the sketch keeps the
 // preset's own `followMovingCasters`. ?reads=<n> and ?gap=<n> set the frames read back and the
-// animation frames before each read.
+// animation frames before each read. With ?sway=<m/s>, a still box whose vertices move takes the
+// driving box's place, and its material tells the engine that speed, or none for `unknown`.
 import { createEngine } from '@null3d/engine';
 import { run } from './lib/result';
 
@@ -60,6 +61,8 @@ run('moving-shadow', async () => {
 	const sketch = new URL('./sketches/shadow-contact-sketch.ts', import.meta.url);
 	sketch.searchParams.set('moving', '');
 	sketch.searchParams.set('far', params.get('far') ?? '1');
+	const sway = params.get('sway');
+	if (sway !== null) sketch.searchParams.set('sway', sway);
 	if (params.has('preset')) sketch.searchParams.set('follow', 'preset');
 	const engine = await createEngine({ canvas, sketch, maxPixelRatio: 1 });
 	await engine.firstFrame;

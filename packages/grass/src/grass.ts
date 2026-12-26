@@ -25,6 +25,10 @@ declare const __NULL3D_DEV__: boolean | undefined;
 /** True in development builds, and whenever no bundler has defined the constant. */
 const DEV: boolean = typeof __NULL3D_DEV__ === 'undefined' ? true : __NULL3D_DEV__;
 
+/** A blade's own swing after a long gust, in hertz, as the blades' shader has it. */
+const BLADE_SPRING = 1.4;
+/** The share of the damping that would stop a blade's swing at once, as the blades' shader has it. */
+const BLADE_DAMPING = 0.3;
 /** The share of the High count that each preset draws. */
 const PRESET_SHARE: Record<QualityPreset, number> = {
 	low: 0.35,
@@ -249,6 +253,8 @@ export interface GrassDraw {
 export interface GrassMaterial {
 	/** Sets one of the material's uniforms, by the name of its WGSL's field. */
 	setUniform(name: string, value: number): void;
+	/** Gives the most that the blades' tips move in a second, in meters, as a material takes it. */
+	setSwaySpeed(flat: number, perScale?: number): void;
 }
 
 /**
@@ -634,6 +640,7 @@ export async function createGrass(ctx: SketchContext, options: GrassOptions): Pr
 	const airSettings = held
 		? readingTexture(ctx.textures, held)
 		: stillTextures(ctx.textures).airSettings;
+	const sway = options.sway ?? 0.04;
 	const materialOptions = (): Omit<ShaderOptions, 'wgsl'> => ({
 		...(options.wind
 			? { textures: { wind: options.wind.texture, airSettings } }
@@ -650,7 +657,7 @@ export async function createGrass(ctx: SketchContext, options: GrassOptions): Pr
 			windBox: options.wind?.size ?? 0,
 			windStrength: options.wind ? 1 : 0,
 			windLayer: 0,
-			sway: options.sway ?? 0.04,
+			sway,
 			swayDistance: options.swayDistance ?? 0,
 			cull: options.camera ? 1 : 0,
 			stems: spacingOf(options) ? STEM_TUFTS : 0,
@@ -847,7 +854,19 @@ export async function createGrass(ctx: SketchContext, options: GrassOptions): Pr
 		// The base wind, the long gusts and a sent gust travel through the steady field, which the
 		// settings carry. They go up when any changes, so a page's controls reach the blades at once.
 		if (held && writeReading(field.air, held)) airSettings.update(held);
+		if (held) setPace(field);
 	};
+	// Tells the engine how fast the tips may move now, so the far shadow maps keep their turns while
+	// the blades' shadows move by less than their texels. A tip bends across by the air's speed, and
+	// sinks by the square of that bend. Grass that reads no wind stands still.
+	const pace: [number, number] = [0, 0];
+	const setPace = (field?: WindField) => {
+		field?.pace(BLADE_SPRING, BLADE_DAMPING, pace);
+		const [speed, change] = pace;
+		const tips = sway * change * (1 + 0.8 * sway * speed);
+		for (const entry of draws) entry.material.setSwaySpeed(0, tips);
+	};
+	setPace();
 	const setSwayDistance = (distance: number) => {
 		live('grass.setSwayDistance');
 		for (const entry of draws) entry.material.setUniform('swayDistance', distance);

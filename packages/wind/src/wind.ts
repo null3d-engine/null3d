@@ -11,6 +11,7 @@ import {
 	type Texture,
 } from '@null3d/engine';
 import {
+	airPace,
 	analyticVelocity,
 	createPushRing,
 	createReading,
@@ -87,6 +88,20 @@ export interface WindField {
 	 * follow a surface that a shader moves by the steady field. It holds no push and no wake.
 	 */
 	steadyAt(place: ArrayLike<number>, out: { [index: number]: number }): void;
+	/**
+	 * The most that the air may do now at any place, written into `out`: its top speed in meters a
+	 * second, then how fast it may change, in meters a second each second. It rises while a long
+	 * gust comes and goes, and falls in the calm between two. A material that bends in the wind
+	 * turns it into the most that its vertices move in a second and gives that to
+	 * `material.setSwaySpeed`, so the far shadow maps draw again only when a shadow has moved far
+	 * enough to see.
+	 *
+	 * @param spring The plant's own swing after a long gust, in hertz, or 0 for one that follows the
+	 *   air alone.
+	 * @param damping The share of the damping that would stop that swing at once.
+	 * @param out The two numbers.
+	 */
+	pace(spring: number, damping: number, out: { [index: number]: number }): void;
 }
 
 /**
@@ -463,6 +478,9 @@ export function createWind(ctx: SketchContext, options: WindOptions): Wind {
 		air: createReading(air),
 		steadyAt(place, out) {
 			steadyVelocity(air, field.air.sent, place, out);
+		},
+		pace(spring, damping, out) {
+			airPace(air, pushes.slots, ctx.time.now, spring, damping, out);
 		},
 	};
 
