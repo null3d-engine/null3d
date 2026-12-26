@@ -3465,6 +3465,10 @@ async function startEngine(
 				calibrationStore?.markRoom();
 				return;
 			}
+			if (update.settledScale !== undefined) {
+				calibrationStore?.markScale(update.preset, update.settledScale);
+				return;
+			}
 			canvasWatch?.setMaxPixelRatio(update.settings.maxPixelRatio);
 			mode.preset = update.preset;
 			// A preset that the sketch asked for is the visitor's own choice, which its next start
@@ -4181,6 +4185,8 @@ async function startEngine(
 			choice: visitorChoice ?? presetRequest.wanted,
 			automatic,
 			...planned,
+			calibrated: calibrates ? undefined : calibrated?.check,
+			settledScale: calibrates ? undefined : calibrated?.scale,
 			lowest: startLowest,
 			afterCrashes: startLowest && switches.lowestTier !== 'lowest',
 			lowestAllowed,
