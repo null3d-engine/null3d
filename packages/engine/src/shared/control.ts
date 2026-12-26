@@ -11,6 +11,11 @@ export { Slot };
 
 /** The Int32 slots at the start of the control block, one for every name in the slot table. */
 export const SLOT_COUNT = 110;
+/**
+ * What the thread that draws stores in a read's slot when the browser failed to give the read's
+ * bytes: the read is over, and its bytes never come.
+ */
+export const READ_FAILED = -1;
 /** Int32 values per input event record. */
 export const INPUT_EVENT_INTS = 8;
 /** Input events the ring holds, a power of two; older unread events are overwritten. */
