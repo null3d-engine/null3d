@@ -39,7 +39,8 @@ lens.set({ vignette: false });
 - The streak reads a level of bloom's chain with `effectBloom`, so the chain holds the light that
   passed bloom's threshold, already blurred. The effect spreads that light sideways instead of
   blurring the picture again, and it carries the light's own color: a red reflection flares red.
-  Bloom must be on, or the streak reads black.
+  Bloom must be on, or the streak reads black. The ten reads lie a share of the picture's shorter
+  side apart, as the glow's width is such a share, so the streak looks the same at any size.
 - The color fringes hold a smaller offset in the frame's outermost band. A sample pulled beyond the
   picture reads the frame's edge row, which paints a line of that color along the edge.
 - The aberration and the speed blur read the pixels around each one. The streak reads bloom's level,

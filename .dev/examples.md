@@ -1057,7 +1057,9 @@ and a hero car with two screens.
   grading controls, which a job worker bakes into its table, so the kit keeps no table of its own.
   Its one effect draws the color fringes, the anamorphic streak, the grain and the speed blur, each
   off at 0. The streak reads level 2 of bloom's chain with `effectBloom`, so it spreads the light
-  that bloom already thresholded and blurred instead of blurring the picture again. D-173 ruling 5
+  that bloom already thresholded and blurred instead of blurring the picture again. Its reads lie a
+  share of the picture's shorter side apart, and `tests/image/lens-tube.spec.ts` holds that a thin
+  bright tube's streak has no stripes and no hard edge from 180 rows to 2160. D-173 ruling 5
   keeps it to the core's parts: it adds no second way to do any of them. The speed blur follows the
   camera's travel, so a held frame has none. The picture tests in `tests/image/manifest.ts` draw
   each part alone, one look to a test: `lens-grade`, `lens-vignette`, `lens-sharpen`,
