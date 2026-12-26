@@ -325,6 +325,31 @@ describe('the WebGPU pipeline layouts', () => {
 		expect(pipelines.liveModules).toBe(0);
 	});
 
+	it('prepares the modules that a shader’s pipelines take, without the lighting that a page leaves out', () => {
+		const sources: string[] = [];
+		const device = {
+			...fakeDevice(),
+			createShaderModule: ({ code }: GPUShaderModuleDescriptor) => ({ at: sources.push(code) }),
+		} as unknown as GPUDevice;
+		const pipelines = new Pipelines(device, deviceShaders(), undefined, LEFT_OUT_PARTS);
+		const id = G.TEMPLATE_INSTANCED_LIT;
+		const shorter = Object.values(pipelines.variants(id)).find(
+			({ wgsl }) => wgsl && leaveOut(wgsl.source, LEFT_OUT_PARTS) !== wgsl.source,
+		);
+		if (!shorter?.wgsl) throw new Error('no build with lighting that a page can leave out');
+		const { permutation, wgsl } = shorter;
+		pipelines.prepareModule('lit', wgsl);
+		const partsOf = (text: string) =>
+			Object.values(wgsl.pipelines)
+				.flatMap(({ vertex, fragment }) => [vertex, fragment])
+				.map((entry) => entryPart(text, entry));
+		const taken = [...sources];
+		expect(new Set(taken)).toEqual(new Set(partsOf(leaveOut(wgsl.source, LEFT_OUT_PARTS))));
+		expect(new Set(taken)).not.toEqual(new Set(partsOf(wgsl.source)));
+		renderDescriptor(pipelines, id, permutation);
+		expect(sources).toEqual(taken);
+	});
+
 	it('never reuse one template’s pipeline layout for another template’s build', () => {
 		const pipelines = new Pipelines(fakeDevice(), deviceShaders());
 		// The final pass makes its layout as the engine starts, before any material's build.
