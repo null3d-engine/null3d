@@ -12,7 +12,9 @@ interface CloudModule {
 		context: SketchContext,
 		preset: 'low',
 		options: { clock: number },
-	): Promise<{ update(air: Triple, light: { toward: Triple; color: Triple }): void }>;
+	): Promise<{
+		update(air: Triple, light: { toward: Triple; color: Triple }, sunToward: Triple): void;
+	}>;
 }
 
 /** The camera's place, the point it looks at, and its angle, as the showcase opens. */
@@ -46,5 +48,6 @@ export default defineSketch(async (context) => {
 	const address = new URL('../../../examples/showcase/creek/clouds.ts', import.meta.url).href;
 	const { createClouds } = (await import(/* @vite-ignore */ address)) as CloudModule;
 	const clouds = await createClouds(context, 'low', { clock: 0 });
-	clouds.update([0.6, 0.62, 0.66], { toward: [0.4, 0.8, 0.45], color: [3, 2.8, 2.5] });
+	const toward: Triple = [0.4, 0.8, 0.45];
+	clouds.update([0.6, 0.62, 0.66], { toward, color: [3, 2.8, 2.5] }, toward);
 });

@@ -56,6 +56,9 @@ const CREEK_SHAFTS = { intensity: 0.32, anisotropy: 0.6, distance: 160 } as cons
  */
 const GARDEN_SHAFTS = { intensity: 10, anisotropy: 0.75, distance: 45 } as const;
 
+/** The light shafts of a view: the valley's, or a low view's among the trees. */
+export const shaftsOf = (garden: boolean) => (garden ? GARDEN_SHAFTS : CREEK_SHAFTS);
+
 /** The Creek's stage options, the air's among them. */
 export const STAGE: StageOptions = {
 	heading: HEADING,
@@ -71,10 +74,22 @@ export const STAGE: StageOptions = {
 	// the trees reads.
 	exposureScale: 3.3,
 	// The low sun and the sky after sunset give little light, so the lens opens for them.
-	exposureAt: { Dawn: 1.35, Morning: 0.86, Midday: 0.76, Afternoon: 0.85, Golden: 1.45, Dusk: 3 },
+	exposureAt: {
+		Dawn: 1.35,
+		Morning: 0.86,
+		Midday: 0.55,
+		Afternoon: 0.65,
+		Golden: 1.45,
+		Dusk: 1.45,
+		Night: 1.33,
+	},
 	environmentScale: 1.3,
-	sunAt: { Morning: 1.45 },
-	environmentAt: { Morning: 0.86, Midday: 1.35, Afternoon: 1.2 },
+	// A thick sea of clouds gives back most of the sun, so it lights the cliff and the shade from below.
+	groundAlbedo: 0.5,
+	sunAt: { Morning: 1.45, Night: 1.1 },
+	environmentAt: { Morning: 0.86, Midday: 1.35, Afternoon: 1.2, Night: 0.75 },
+	// By night the eye loses color and sees blue best, so the moonlit garden turns cool and pale.
+	nightEye: 0.8,
 	sunScale: 2.4,
 	backdrop: [0.02, 0.03, 0.05],
 };
@@ -92,16 +107,20 @@ export function createCreekStage(
 	backgroundFog = 0,
 	/** True draws the light's rays for a low view among the trees, not across the valley. */
 	gardenShafts = false,
+	/** The time that a measurement holds the sky's clouds at. */
+	cloudClock?: number,
 ): Stage {
 	ctx.post.set({ toneMapping: TONE_CURVE });
-	const volumetric = gardenShafts ? GARDEN_SHAFTS : CREEK_SHAFTS;
+	const volumetric = shaftsOf(gardenShafts);
 	return createMoods(ctx, sun, sky, room, {
 		...STAGE,
 		backgroundFog,
 		volumetric,
+		...(cloudClock !== undefined && { cloudClock }),
 		// The sky of an autumn night at the creek's latitude.
 		starMap: () => loadStars(ctx.assets),
 		starLatitude: 35,
-		sunRightAscension: 215,
+		sunRightAscension: 240,
+		starScale: 3,
 	});
 }

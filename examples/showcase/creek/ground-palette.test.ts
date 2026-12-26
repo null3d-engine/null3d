@@ -3,7 +3,15 @@
 // measured in the round; this holds the seed tones and the zones' areas, so the ground cannot drift
 // back into a moss carpet unnoticed.
 import { expect, test } from 'bun:test';
-import { GROUND_CLASS_TONES, type GroundZones, groundZones, onTop } from './land';
+import { readFileSync } from 'node:fs';
+import {
+	GROUND_CLASS_TONES,
+	type GroundZones,
+	groundCover,
+	groundTint,
+	groundZones,
+	onTop,
+} from './land';
 
 /** The hue in degrees, saturation and value of a linear colour. */
 function hsv(colour: readonly number[]) {
@@ -49,4 +57,33 @@ test('the ground zones most of its top into shelves, mats and lichen', () => {
 	expect(shelf / sites, 'the rock shelves').toBeGreaterThan(0.15);
 	expect(mats / sites, 'the moss mats').toBeGreaterThan(0.1);
 	expect(lichen / sites, 'the gold lichen').toBeGreaterThan(0.01);
+});
+
+test("a stone's foot on open ground wears the dark litter round it, not the pale rock", () => {
+	const tint = [0, 0, 0];
+	const cover = [0, 0, 0, 0];
+	let sites = 0;
+	for (let x = -25; x <= 25; x += 0.5) {
+		for (let z = -25; z <= 25; z += 0.5) {
+			if (!onTop(x, z)) continue;
+			groundCover(x, z, cover);
+			// The places that are nearly all litter: no moss mat, no shore and no gravel.
+			if ((cover[1] as number) < 0.5) continue;
+			groundTint(x, z, tint);
+			sites++;
+			expect(Math.max(...tint), `the tint at ${x}, ${z}`).toBeLessThan(0.8);
+		}
+	}
+	expect(sites, 'the places of open ground').toBeGreaterThan(50);
+});
+
+test('moss in a damp crack stays green, where old moss on open rock turns brown', () => {
+	const surface = readFileSync(new URL('./surfaces.ts', import.meta.url), 'utf8');
+	const held = /let old = .*\* \(1\.0 - ([0-9.]+) \* material\.crevices\);/.exec(surface)?.[1];
+	const cliff = readFileSync(new URL('./cliff.ts', import.meta.url), 'utf8');
+	const cracks = /\bcrevices: ([0-9.]+),/.exec(cliff)?.[1];
+	expect(
+		1 - Number(held) * Number(cracks),
+		"the share of the old moss's brown that the cliff's cracks keep",
+	).toBeLessThan(0.4);
 });

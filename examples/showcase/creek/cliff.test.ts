@@ -3,16 +3,30 @@
 // through the cliff at the seam, and the noise that shapes the rock must wrap round the ring, or the
 // rock would step where the ring joins. Where the camera may stand past the rim, the rock must stay
 // within the reach that the camera's floor keeps clear of. Under each lip the rock must follow the
-// falling water down close behind it, by the water add-on's own path for the fall.
+// falling water down close behind it, by the water add-on's own path for the fall. Away from the lips
+// the ground must round down into the rock, or the rim cuts a straight edge against the sky.
 import { expect, test } from 'bun:test';
 import { brinkAt, drawnHalf, fallPlace, fallTime } from '../../../packages/water/src/fall';
-import { aroundNoise, pillars, relief, rimFringePlaces, STREAM_KEEP, wallArrays } from './cliff';
+import {
+	aroundNoise,
+	pillars,
+	relief,
+	rimFringePlaces,
+	rootOn,
+	STREAM_KEEP,
+	wallArrays,
+	wallGrowth,
+} from './cliff';
 import {
 	bearingOf,
+	CLOUD_TOP,
 	FALL,
+	fromStream,
+	groundHeight,
 	LIPS,
 	landArrays,
 	OVER_WATER,
+	rimLine,
 	rimRadius,
 	streamHalf,
 	streamSlope,
@@ -55,6 +69,35 @@ test("the wall's top row is the land's rim, and its last column closes on its fi
 		);
 	}
 	expect(widest).toBeGreaterThan(0.3);
+});
+
+test('the front of the wall stands steep, so little of it leans back under the blue sky', () => {
+	const { positions, indices } = wallArrays(rimLine());
+	const at = positions as Float32Array;
+	const corners = indices as Uint32Array;
+	let area = 0;
+	let leaning = 0;
+	for (let i = 0; i < corners.length; i += 3) {
+		const [a, b, c] = [0, 1, 2].map((k) => (corners[i + k] as number) * 3) as [
+			number,
+			number,
+			number,
+		];
+		const middle = (axis: number) =>
+			((at[a + axis] as number) + (at[b + axis] as number) + (at[c + axis] as number)) / 3;
+		const depth = groundHeight(0, 24) - middle(1);
+		if (middle(2) < 10 || depth < 1 || depth > 8) continue;
+		const side = (to: number, axis: number) => (at[to + axis] as number) - (at[a + axis] as number);
+		const x = side(b, 1) * side(c, 2) - side(b, 2) * side(c, 1);
+		const y = side(b, 2) * side(c, 0) - side(b, 0) * side(c, 2);
+		const z = side(b, 0) * side(c, 1) - side(b, 1) * side(c, 0);
+		const size = Math.hypot(x, y, z);
+		const out = Math.sign(x * middle(0) + z * middle(2));
+		area += size;
+		if (size > 0 && (out * y) / size > Math.sin(Math.PI / 9)) leaning += size;
+	}
+	expect(area).toBeGreaterThan(0);
+	expect(leaning / area).toBeLessThan(0.05);
 });
 
 test('the noise along the rim wraps round, so the rock runs on across the ring with no step', () => {
@@ -197,3 +240,199 @@ test('under each lip the rock follows the falling water down, close behind its b
 		}
 	}
 });
+
+test('the ground rounds down into the rock along the rim, clear of the lips', () => {
+	const falls: number[] = [];
+	for (let k = 0; k < 720; k++) {
+		const bearing = (k / 720) * 2 * Math.PI - Math.PI;
+		const rim = rimRadius(bearing);
+		const [dx, dz] = [Math.cos(bearing), Math.sin(bearing)];
+		if (fromStream(dx * rim, dz * rim) < 2.5) continue;
+		const height = (inside: number) => groundHeight(dx * (rim - inside), dz * (rim - inside));
+		falls.push(height(0.7) - height(0.02));
+	}
+	falls.sort((a, b) => a - b);
+	expect(falls.length).toBeGreaterThan(400);
+	expect(falls[Math.floor(falls.length * 0.1)] as number, 'nearly everywhere').toBeGreaterThan(0.1);
+	expect(falls[falls.length >> 1] as number, "the rim's middle").toBeGreaterThan(0.18);
+});
+
+test('the plants in the wall take less light the more of the rock stands out round them', () => {
+	// The mesh of the finest land that most devices draw.
+	const { rim } = landArrays(256);
+	const wall = wallArrays(rim);
+	const growth = wallGrowth(wall, rim.length / 3);
+	const positions = wall.positions as Float32Array;
+	expect(growth.length).toBeGreaterThan(50);
+	/** How far the rock beside and above a plant stands out past its root, in meters. */
+	const hidden = ({ x, y, z }: { x: number; y: number; z: number }) => {
+		let most = 0;
+		for (let v = 0; v < positions.length; v += 3) {
+			const [px, py, pz] = [positions[v], positions[v + 1], positions[v + 2]] as number[] as [
+				number,
+				number,
+				number,
+			];
+			if (py < y || py > y + 1.2 || Math.hypot(px - x, pz - z) > 2) continue;
+			most = Math.max(most, Math.hypot(px, pz) - Math.hypot(x, z));
+		}
+		return most;
+	};
+	const byShelter = growth
+		.map((plant) => ({ light: plant.light ?? 1, hidden: hidden(plant) }))
+		.sort((a, b) => a.hidden - b.hidden);
+	const mean = (plants: readonly { light: number }[]) =>
+		plants.reduce((sum, { light }) => sum + light, 0) / plants.length;
+	const third = Math.floor(byShelter.length / 3);
+	expect(mean(byShelter.slice(-third))).toBeLessThan(0.75 * mean(byShelter.slice(0, third)));
+	for (const { light } of byShelter) expect(light).toBeLessThanOrEqual(1);
+});
+
+test('the plants in the wall stand in small groups of different lengths, on rock that carries them', () => {
+	const { rim } = landArrays(256);
+	const wall = wallArrays(rim);
+	const growth = wallGrowth(wall, rim.length / 3);
+	const normals = wall.normals as Float32Array;
+	const positions = wall.positions as Float32Array;
+	const apart = (a: { x: number; y: number; z: number }, b: { x: number; y: number; z: number }) =>
+		Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
+	let alone = 0;
+	for (const plant of growth) {
+		const near = growth.filter((other) => other !== plant && apart(plant, other) < 0.8);
+		if (near.length === 0) alone++;
+		for (const other of near)
+			expect(apart(plant, other), 'the room between two').toBeGreaterThan(0.15);
+		// Each roots at a vertex of the rock and faces out of it.
+		let at = 0;
+		let least = Infinity;
+		for (let v = 0; v < positions.length; v += 3) {
+			const [x, y, z] = [positions[v], positions[v + 1], positions[v + 2]] as [
+				number,
+				number,
+				number,
+			];
+			const away = apart(plant, { x, y, z });
+			if (away < least) [least, at] = [away, v];
+		}
+		expect(least).toBeLessThan(1e-4);
+		const out =
+			Math.sin(plant.yaw) * (normals[at] as number) +
+			Math.cos(plant.yaw) * (normals[at + 2] as number);
+		expect(out, 'how far it faces out of the rock').toBeGreaterThan(0);
+	}
+	expect(alone / growth.length, 'the share that stands alone').toBeLessThan(0.3);
+	const sizes = growth.map(({ size }) => size).sort((a, b) => a - b);
+	expect(
+		(sizes.at(-1) as number) / (sizes[0] as number),
+		'the longest over the shortest',
+	).toBeGreaterThan(3);
+});
+
+test("the wall's deepest cracks keep a share of the rock's color, and moss lies on the sides of its gaps alone", () => {
+	const { rim } = landArrays(QUADS);
+	const colors = wallArrays(rim).colors as Float32Array;
+	let darkest = 1;
+	let mossy = 0;
+	let below = 0;
+	for (let v = 0; v < colors.length; v += 3) {
+		const [r, g, b] = [colors[v] as number, colors[v + 1] as number, colors[v + 2] as number];
+		darkest = Math.min(darkest, g);
+		// Below the soil's hanging edge the rock's own colors hold blue, which keeps the moss away. Moss
+		// lies on the sides of the gaps alone.
+		if (v < colors.length / 4) continue;
+		below++;
+		if (b / Math.max(r, g) < 0.68) mossy++;
+	}
+	expect(darkest).toBeGreaterThan(0.008);
+	expect(mossy / below, 'the share of the wall under moss').toBeGreaterThan(0.015);
+	expect(mossy / below, 'the share of the wall under moss').toBeLessThan(0.2);
+});
+
+test('the smooth rock behind each fall wears no paint of the cracks that closed up there', () => {
+	// The mesh of the finest land that most devices draw, whose columns stand close.
+	const { rim } = landArrays(256);
+	const { positions, colors } = wallArrays(rim) as {
+		positions: Float32Array;
+		colors: Float32Array;
+	};
+	const columns = rim.length / 3 + 1;
+	for (const lip of [LIPS.west, LIPS.east]) {
+		let jump = 0;
+		let seen = 0;
+		for (let k = columns; k < positions.length / 3 - 1; k++) {
+			const [x, y, z] = [positions[k * 3], positions[k * 3 + 1], positions[k * 3 + 2]] as number[];
+			if (Math.hypot(x - lip, z - streamZ(lip)) > streamHalf(lip) || y > -2 || y < CLOUD_TOP)
+				continue;
+			const [here, beside] = [colors[k * 3 + 1], colors[k * 3 + 4]] as number[];
+			jump = Math.max(jump, Math.abs(here - beside) / Math.max(here, beside));
+			seen++;
+		}
+		expect(seen, 'vertices behind the fall').toBeGreaterThan(20);
+		expect(jump, 'the largest step between two columns').toBeLessThan(0.3);
+	}
+});
+
+test("the cliff's outline is no saw: no vertex of the wall jumps out alone past the rows beside it", () => {
+	const { rim } = landArrays(QUADS);
+	const positions = wallArrays(rim).positions as Float32Array;
+	const columns = rim.length / 3 + 1;
+	const reach = (k: number) =>
+		Math.hypot(positions[k * 3] as number, positions[k * 3 + 2] as number);
+	let spikes = 0;
+	for (let k = columns; k < positions.length / 3 - columns; k++) {
+		if ((positions[k * 3 + 1] as number) < CLOUD_TOP) continue;
+		const out = reach(k) - Math.max(reach(k - columns), reach(k + columns));
+		if (out > 0.2) spikes++;
+	}
+	expect(spikes, 'vertices that stand out alone').toBe(0);
+});
+
+test('beside each fall the mesh paints no moss, so no patch there takes the shape of its columns', () => {
+	const { rim } = landArrays(320);
+	const wall = wallArrays(rim);
+	const [at, tone] = [wall.positions as Float32Array, wall.colors as Float32Array];
+	const count = rim.length / 3;
+	const rows = at.length / 3 / (count + 1);
+	let seen = 0;
+	for (const lip of [LIPS.west, LIPS.east])
+		for (let column = 0; column < count; column++) {
+			const away = Math.hypot(
+				(rim[column * 3] as number) - lip,
+				(rim[column * 3 + 2] as number) - streamZ(lip),
+			);
+			if (away > streamHalf(lip) * 2.6 + 1.5) continue;
+			for (let row = 1; row < rows; row++) {
+				const v = (row * (count + 1) + column) * 3;
+				// The turf's own soil lies over the first of the rock.
+				if ((at[column * 3 + 1] as number) - (at[v + 1] as number) < 1) continue;
+				const bright = Math.max(tone[v] as number, tone[v + 1] as number);
+				expect(
+					(tone[v + 2] as number) / bright,
+					`${away.toFixed(1)} m from the fall`,
+				).toBeGreaterThan(0.6);
+				seen++;
+			}
+		}
+	expect(seen, 'vertices beside the falls').toBeGreaterThan(1000);
+});
+
+test('the plants on the wall root in its drawn face at every detail of the land', () => {
+	const line = rimLine();
+	const spots = wallGrowth(wallArrays(line, 48), line.length / 3);
+	expect(spots.length).toBeGreaterThan(50);
+	for (const [quads, most] of [
+		[160, 0.2],
+		[224, 0.1],
+		[256, 0.1],
+	] as const) {
+		const { rim } = landArrays(quads);
+		const moved = rootOn(wallArrays(rim), rim.length / 3, spots).map((spot, k) => {
+			const from = spots[k] as (typeof spots)[number];
+			return Math.hypot(spot.x - from.x, spot.z - from.z);
+		});
+		// The same place on every device, but for what a coarser face cuts off a crag, which is the most
+		// on the coarsest land.
+		moved.sort((a, b) => a - b);
+		expect(moved[Math.floor(moved.length / 2)], `at ${quads}`).toBeLessThan(most);
+	}
+}, 60_000);

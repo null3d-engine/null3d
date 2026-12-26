@@ -3,8 +3,7 @@
 // the statue. The ground cover is held to each mask through that mask's own function, not through
 // the rule that places it, so a mask dropped from the rule fails here; and to its budget.
 import { expect, test } from 'bun:test';
-import { grassTriangles, lowGrass } from './cover';
-import { gardenPlaces, terraceStones } from './garden';
+import { gardenPlaces, shelfRocks } from './garden';
 import {
 	alongFlight,
 	bearingOf,
@@ -14,6 +13,7 @@ import {
 	islandDistance,
 	LANDING,
 	rimRadius,
+	rimRound,
 	STAIRS,
 	streamHalf,
 	streamZ,
@@ -54,13 +54,14 @@ const models = (() => {
 		...places.lanterns.map((f) => ({ ...f, kind: 'a lantern' })),
 		...places.rocks.map((f) => ({ ...f, kind: 'a hill rock' })),
 		...places.ring.map((f) => ({ ...f, kind: "a block of the ledge's ring" })),
-		...terraceStones().map((f) => ({ ...f, kind: 'a terrace wall stone' })),
+		...shelfRocks().map((f) => ({ ...f, kind: 'a shelf rock' })),
 	];
 })();
 
 test('each tree stands at its scale, on growing ground, seated, clear of the rocks, its trunk off the steps', () => {
 	// Every pine of the list stands: none is dropped for the camera's route.
-	expect(valley.trees.filter((tree) => tree.kind !== 'maple').length).toBe(TREES.length);
+	const pines = valley.trees.slice(0, TREES.length);
+	expect(pines.map(({ kind }) => kind)).toEqual(TREES.map(([, , , kind]) => kind));
 	TREES.forEach(([label, , , kind, size], k) => {
 		const tree = valley.trees[k] as Spot;
 		const at = `${label}, the ${kind} at ${tree.x}, ${tree.z}`;
@@ -168,8 +169,7 @@ test('no tree or plant stands in the opening view of the statue, read along samp
 });
 
 test('every maple stands near its mapped place, at about its mapped width, seated and clear', () => {
-	const maples = valley.trees.filter((tree) => tree.kind === 'maple');
-	expect(maples).toHaveLength(MAPLE_SPOTS.length);
+	const maples = valley.trees.slice(TREES.length, TREES.length + MAPLE_SPOTS.length);
 	MAPLE_SPOTS.forEach(([label, x, z, color, width], k) => {
 		const maple = maples[k] as Spot;
 		const at = `${label}, the ${color} maple at ${maple.x.toFixed(1)}, ${maple.z.toFixed(1)}`;
@@ -191,6 +191,87 @@ test('every maple stands near its mapped place, at about its mapped width, seate
 	});
 });
 
+test('a wood of three sizes closes in behind the creek, rooted clear of the models and the steps', () => {
+	const mapped = valley.trees.slice(0, TREES.length + MAPLE_SPOTS.length);
+	const wood = valley.trees.slice(mapped.length);
+	expect(wood.length, 'the trees of the wood').toBeGreaterThanOrEqual(mapped.length * 0.8);
+	const widths = wood.map(({ kind, size }) => SIZES[kind].reach * 2 * size);
+	for (const [from, to] of [
+		[0, 3.2],
+		[3.2, 4.7],
+		[4.7, 7],
+	] as const)
+		expect(
+			widths.filter((width) => width > from && width <= to).length,
+			`the crowns from ${from} to ${to} m wide`,
+		).toBeGreaterThanOrEqual(5);
+	for (const { kind, x, y, z, size } of wood) {
+		const at = `the wood's ${kind} at ${x.toFixed(1)}, ${z.toFixed(1)}`;
+		expect(z, `${at}: behind the creek`).toBeLessThan(streamZ(x));
+		expect(y - groundHeight(x, z), `${at} over the ground`).toBeLessThan(0);
+		for (const model of models)
+			expect(
+				Math.hypot(x - model.x, z - model.z),
+				`${at}: its trunk into ${model.kind}`,
+			).toBeGreaterThan(model.reach + TRUNK * size);
+		expect(onSteps(x, z), `${at}: its trunk on the steps`).toBe(false);
+	}
+});
+
+/** How far a plant's leaves rest on the ground about its middle, as a share of its whole reach. */
+const RESTS = 0.85;
+
+/** The most air under the edge of a foot, in meters, over ground of the given height. */
+function airUnder(
+	{ x, y, z }: Pick<Spot, 'x' | 'y' | 'z'>,
+	reach: number,
+	height: (x: number, z: number) => number,
+): number {
+	let most = Number.NEGATIVE_INFINITY;
+	for (let k = 0; k < 36; k++) {
+		const angle = ((k + 0.5) / 36) * Math.PI * 2;
+		most = Math.max(most, y - height(x + Math.cos(angle) * reach, z + Math.sin(angle) * reach));
+	}
+	return most;
+}
+
+test('no tree or plant hangs over the rim where the ground rounds down', () => {
+	for (const spot of all) {
+		const { kind, x, z, size } = spot;
+		const tree = !PLANT_KINDS.includes(kind as PlantKind);
+		const reach = tree ? TRUNK * size : RESTS * SIZES[kind as PlantKind].reach * size;
+		// The land without its rounded edge, with the foot as deep in it as in level ground: a plant on
+		// a hillside may stand over its slope as it does there, and the rounding adds no air of its own.
+		const whole = (px: number, pz: number) => groundHeight(px, pz) + rimRound(px, pz);
+		const before = airUnder({ x, y: whole(x, z) - (tree ? 0.1 : 0), z }, reach, whole);
+		expect(
+			airUnder(spot, reach, groundHeight),
+			`the ${kind} at ${x.toFixed(2)}, ${z.toFixed(2)}: the air under its edge, in meters`,
+		).toBeLessThan(Math.max(0, before) + 0.03);
+	}
+});
+
+test('the low, wide plants lie on the ground all round, and no plant sinks out of sight', () => {
+	for (const { kind, x, y, z, size } of valley.plants) {
+		const at = `the ${kind} at ${x.toFixed(2)}, ${z.toFixed(2)}`;
+		const { height, reach } = SIZES[kind];
+		if (kind === 'moss-cushion')
+			expect(
+				airUnder({ x, y, z }, RESTS * reach * size, groundHeight),
+				`${at}: the air under a cushion's rim, in meters`,
+			).toBeLessThan(0.45 * size);
+		if (kind === 'autumn-clump' || kind === 'azalea')
+			expect(
+				airUnder({ x, y, z }, RESTS * reach * size, groundHeight),
+				`${at}: the air under its edge, in meters`,
+			).toBeLessThan(0.03);
+		expect(
+			(groundHeight(x, z) - y) / (height * size),
+			`${at}: how much of its height lies in the ground`,
+		).toBeLessThan(0.35);
+	}
+});
+
 test("the ground cover holds the planting map's kinds within its triangle budget", () => {
 	const counts = Object.fromEntries(PLANT_KINDS.map((kind) => [kind, 0])) as Record<
 		PlantKind,
@@ -198,22 +279,21 @@ test("the ground cover holds the planting map's kinds within its triangle budget
 	>;
 	for (const plant of valley.plants) counts[plant.kind as PlantKind]++;
 	// The planting map's rough counts: conifers at the rims, clipped shrubs, azaleas, many autumn
-	// clumps and moss cushions, with ferns and hostas under them.
+	// clumps and moss cushions, with ferns and sedges under them.
 	expect(counts['rim-conifer']).toBeGreaterThanOrEqual(4);
 	expect(counts['clipped-shrub']).toBeGreaterThanOrEqual(6);
 	expect(counts.azalea).toBeGreaterThanOrEqual(8);
 	expect(counts['autumn-clump']).toBeGreaterThanOrEqual(35);
 	expect(counts['moss-cushion']).toBeGreaterThanOrEqual(30);
 	const { full, drawn } = groundTriangles(valley.plants);
-	const tufts = lowGrass(valley);
 	const picture = groundTriangles(valley.plants, undefined, 752);
 	console.log(
 		`the ground cover: ${full} triangles at its finest level; drawn at ${LEVEL_RULER} pixels ` +
-			`high, High's 1 pixel: ${drawn}, and ${grassTriangles(tufts)} in ${tufts.length} tufts; at the pictures' 752: ${picture.drawn}`,
+			`high, High's 1 pixel: ${drawn}; at the pictures' 752: ${picture.drawn}`,
 	);
 	expect(
-		drawn + grassTriangles(tufts),
-		`the ground cover and the low grass drawn at ${LEVEL_RULER} pixels high, High's 1 pixel`,
+		drawn,
+		`the ground cover drawn at ${LEVEL_RULER} pixels high, High's 1 pixel`,
 	).toBeLessThanOrEqual(GROUND_BUDGET);
 	expect(drawn).toBeLessThan(full);
 });

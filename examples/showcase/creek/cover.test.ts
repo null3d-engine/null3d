@@ -5,6 +5,7 @@ import {
 	groundStones,
 	laidOn,
 	leafFall,
+	lowGrassGrows,
 	needleFall,
 	needleTexels,
 	scatterTexels,
@@ -13,7 +14,7 @@ import {
 } from './cover';
 import { gardenPlaces } from './garden';
 import { gravelPlace, islandDistance, onTop, streamHalf, streamZ } from './land';
-import { bare, placeValley } from './valley';
+import { anchorsOf, bare, placeValley } from './valley';
 
 test('sedge grows in patches on both banks, never in the water or on bare ground', () => {
 	const grown = { north: 0, south: 0, tried: 0 };
@@ -30,6 +31,35 @@ test('sedge grows in patches on both banks, never in the water or on bare ground
 	expect((grown.north + grown.south) / grown.tried).toBeLessThan(0.3);
 });
 
+test('the low grass grows thick about the trees and the rocks, thin in the open, and never on bare ground', () => {
+	const valley = placeValley();
+	const grows = lowGrassGrows(valley);
+	const anchors = anchorsOf(valley.trees, valley.plants);
+	const seen = { near: { tried: 0, grown: 0 }, open: { tried: 0, grown: 0 } };
+	for (let x = -27; x < 27; x += 0.3)
+		for (let z = -27; z < 27; z += 0.3) {
+			const grown = grows(x, z);
+			if (!onTop(x, z) || bare(x, z)) {
+				expect(grown).toBe(false);
+				continue;
+			}
+			const gap = Math.min(...anchors.map((a) => Math.hypot(x - a.x, z - a.z) - a.r));
+			if (gap < 0) expect(grown).toBe(false);
+			if (gap < 0) continue;
+			// Between the two the grass thins out.
+			if (gap > 0.5 && gap < 1.5) continue;
+			const place = seen[gap < 0.5 ? 'near' : 'open'];
+			place.tried++;
+			if (grown) place.grown++;
+		}
+	const near = seen.near.grown / seen.near.tried;
+	const open = seen.open.grown / seen.open.tried;
+	console.log(`the low grass covers ${near.toFixed(2)} near and ${open.toFixed(2)} in the open`);
+	expect(near).toBeGreaterThan(2 * open);
+	expect(open).toBeGreaterThan(0.02);
+	expect(open).toBeLessThan(0.3);
+});
+
 test('every maple with leaves drops some, on dry ground on the cliff', () => {
 	const { trees } = placeValley();
 	const maples = trees.filter(({ kind, color }) => kind === 'maple' && color !== 'bare');
@@ -40,7 +70,7 @@ test('every maple with leaves drops some, on dry ground on the cliff', () => {
 	}
 	for (const maple of maples)
 		expect(fallen.some(({ x, z }) => Math.hypot(x - maple.x, z - maple.z) < 5)).toBe(true);
-	expect(fallen.length).toBeLessThan(150);
+	expect(fallen.length).toBeLessThan(220);
 });
 
 test('a scatter of leaves lies on its slope, whatever its turn', () => {

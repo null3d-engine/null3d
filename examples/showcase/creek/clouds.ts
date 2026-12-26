@@ -18,6 +18,7 @@ import { EFFECT_LAYER } from '../../lib/layers';
 import { random } from '../../lib/procedural';
 import type { Stage } from '../../lib/stage';
 import { CLOUD_TOP, FALL, LIPS, rimRadius, streamSlope, streamZ, WATER } from './land';
+import { STAGE } from './look';
 
 /**
  * The cloud sea, in meters: the height of the sea's highest tops, how deep its billows run under
@@ -28,7 +29,7 @@ export const CLOUD = {
 	top: CLOUD_TOP,
 	depth: 12,
 	heap: 9,
-	tower: 36,
+	tower: 52,
 	reach: 1500,
 	dome: 1600,
 } as const;
@@ -36,9 +37,11 @@ export const CLOUD = {
  * The hidden floor of the cloud sea, in meters: how far it lies under the highest tops, and its
  * radius. The sun's shafts add their light down to the solid surface behind a pixel. Without a floor
  * that is far off over the open sea and near over a sunken wall, so the wall showed through the cloud
- * as a darker shape. The radius reaches past the shafts' own distance.
+ * as a darker shape. The open sky takes that light only as far as the shafts reach, and a solid
+ * surface takes more past it. So the floor draws nothing past their reach, where both take the same
+ * light and no line shows. The radius holds that reach from every place that the camera can take.
  */
-const FLOOR = { under: 5, radius: 260 } as const;
+const FLOOR = { under: 5, radius: 420 } as const;
 /** The steady speed that the air lets a fall's water reach, in meters a second, as the water add-on's. */
 const FALL_TERMINAL = 15;
 /** The seconds in which the air takes hold of falling water: the steady speed over gravity. */
@@ -74,11 +77,6 @@ const FALLS = [...fallFoot(LIPS.west), ...fallFoot(LIPS.east)] as const;
  * the wall, so the rock beside the fall stays dark down to the cloud's level.
  */
 const SPRAY = [1, 0.9] as const;
-/**
- * How much the cloud's own tone greys round each fall's foot, unevenly, as the concept's cloud lies
- * a little greyer and mottled under the falls; the spray keeps its own brightness.
- */
-const FOOT_SHADE = 0.1;
 /** The width of the billow map's tile on the cloud, in meters, which the cloud's WGSL repeats. */
 const TILE = 160;
 /** The billow map's texels along each side at each preset. */
@@ -111,11 +109,54 @@ const DOMES = [
 ] as const;
 
 /** The faint lilac cast of the concept's cloud, never pure white. */
-const TINT = [0.935, 0.93, 1.12] as const;
-/** The tint under an open sky: white cloud, with no lilac. */
-const CLEAR_TINT = [0.97, 1, 1.04] as const;
-/** The violet that the afterglow gives the cloud. */
-const EVENING_TINT = [0.92, 0.74, 1.35] as const;
+export const TINT = [0.93, 0.928, 1.155] as const;
+/** The air's hue over the sea in twilight, at a luminance of one: the violet of the sky's horizon. */
+const TWILIGHT_AIR = [1.107, 0.907, 1.6] as const;
+/** The same light round sunset, at the same luminance: the warm glow that the low sun leaves. */
+const SUNSET_AIR = [1.8, 0.833, 0.3] as const;
+/** The sun's heights, as sines, between which the twilight on the sea turns from warm to violet. */
+const SUNSET_AIR_FADES = [-0.03, 0.045] as const;
+/**
+ * The cloud's own light. `tone` is the color of the air on it, greyed a little toward its brightness
+ * and cast a faint lilac, since a cloud is never as blue as the sky at the horizon. `warm` is what the
+ * main light adds where it falls, and `lit` how far there is a main light at all.
+ */
+export interface CloudLight {
+	tone: [number, number, number];
+	warm: [number, number, number];
+	lit: number;
+}
+
+/**
+ * The cloud's light, written into `out`, from the air's color, the main light's color and the cloud's
+ * tint. A colored main light, as the low sun's is, turns the whole cloud toward its own hue, so golden
+ * hour keeps its warmth; the soft white light of the day leaves it lilac. The twilight's violet, from
+ * 0 to 1, takes the place of the setting sun's hue as it comes in, so no hue jumps as the light goes.
+ */
+export function cloudLight(
+	air: readonly [number, number, number],
+	sun: readonly [number, number, number],
+	tint: readonly [number, number, number],
+	violet: number,
+	out: CloudLight,
+): void {
+	const grey = luminanceOf(air);
+	const peak = Math.max(sun[0], sun[1], sun[2]);
+	out.lit = smooth(peak, 0, 0.05);
+	const colored = (1 - Math.min(sun[0], sun[1], sun[2]) / Math.max(peak, 1e-4)) * out.lit;
+	const turn = 0.3 * colored * (1 - violet);
+	const level = Math.max(luminanceOf(sun), 1e-3 * peak, 1e-7);
+	for (let c = 0; c < 3; c++) {
+		const cast = tint[c] as number;
+		const hue = (sun[c] as number) / level;
+		out.tone[c] = math.lerp(grey, air[c] as number, 0.7) * cast * math.lerp(1, hue, turn);
+		out.warm[c] = (sun[c] as number) * cast * 0.3;
+	}
+}
+
+/** The luminance of a linear color. */
+const luminanceOf = (c: readonly [number, number, number]): number =>
+	0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
 
 /**
  * The cloud itself, drawn on the inside of a sphere round the camera with no depth test, so every
@@ -125,19 +166,19 @@ const cloudWgsl = /* wgsl */ `
 #import null3d::noise::{pcg3d}
 
 struct Uniforms {
-    air: vec3f,
+    tone: vec3f,
     top: f32,
     toward: vec3f,
     depth: f32,
-    sun: vec3f,
+    warm: vec3f,
     heap: f32,
-    tint: vec3f,
+    rest: vec3f,
     tower: f32,
     drift: vec2f,
     steps: f32,
     reach: f32,
     texels: f32,
-    shade: f32,
+    lit: f32,
     clock: f32,
     fine: f32,
     falls: vec4f,
@@ -148,35 +189,29 @@ var billows: texture_2d<f32>;
 var walls: texture_2d<f32>;
 
 // light {
-/// The cloud's own tone of the air: the air's color, greyed a little toward its brightness and cast a
-/// faint lilac, since a cloud is never as blue as the sky at the horizon. A colored main light, as the low
-/// sun's is, turns the whole cloud toward its own hue, so golden hour keeps its warmth; the soft
-/// white light of the day leaves it lilac.
-fn cloud_air() -> vec3f {
-    let weights = vec3f(0.2126, 0.7152, 0.0722);
-    let grey = dot(material.air, weights);
-    let base = mix(vec3f(grey), material.air, 0.7) * material.tint;
-    let peak = max(max(material.sun.r, material.sun.g), material.sun.b);
-    let hue = material.sun / max(peak, 1e-4);
-    // No main light, as in the studio, leaves the tone as it is.
-    let colored = (1.0 - min(min(hue.r, hue.g), hue.b)) * smoothstep(0.0, 0.05, peak);
-    return base * mix(vec3f(1.0), hue / max(dot(hue, weights), 1e-3), 0.3 * colored);
+/// The hue of the set sun's last light on the cloud, at a luminance of one: rose gold.
+const REST: vec3f = vec3f(1.75, 0.84, 0.39);
+
+/// The cloud's tone of the air toward a direction. After sunset the sky over the sun's place still
+/// glows, so the cloud on that side holds a warm rest while the other side turns violet.
+fn tone_at(dir: vec3f) -> vec3f {
+    let side = saturate(dot(dir.xz, material.rest.xy) * 0.5 + 0.5);
+    let level = dot(material.tone, vec3f(0.2126, 0.7152, 0.0722));
+    return mix(material.tone, level * REST, material.rest.z * side * side);
 }
 
-/// The cloud's color, from the lilac grey of a billow's shaded hollow at form 0 to its sky-lit top
-/// at form 1, with the main light's own color where it falls on the cloud, so the low sun warms
-/// the tops and leaves the hollows lilac.
-fn cloud_color(form: f32, lit: f32) -> vec3f {
-    let shade = mix(0.55, 2.3, form * form);
-    let warm = material.sun * material.tint * 0.3 * lit;
-    return cloud_air() * shade + warm;
+/// The cloud's color, from the grey of a billow's shaded hollow at form 0 to its sky-lit top at form
+/// 1, with the main light's own color where it falls on the cloud, so the low sun warms the tops and
+/// leaves the hollows lilac.
+fn cloud_color(tone: vec3f, form: f32, lit: f32) -> vec3f {
+    return tone * mix(0.55, 2.3, form * form) + material.warm * lit;
 }
 
 /// The air between the camera and a point: the cloud keeps its light and shade over the first few
 /// hundred meters, then fades fast into the air's own color, so the horizon is one soft haze.
-fn aerial(color: vec3f, distance: f32) -> vec3f {
+fn aerial(tone: vec3f, color: vec3f, distance: f32) -> vec3f {
     let far = distance / 1000.0;
-    return mix(color, cloud_air() * 1.75, 0.8 * (1.0 - exp(-far * far)));
+    return mix(color, tone * 1.75, 0.8 * (1.0 - exp(-far * far)));
 }
 // } light
 
@@ -184,15 +219,35 @@ fn aerial(color: vec3f, distance: f32) -> vec3f {
 const TILE: f32 = 160.0;
 
 /// The clouds' own clock: the sketch time, or the time that a measurement holds the clouds at.
-fn probe(bit: u32) -> bool {
-    return (u32(round(fract(material.clock) * 100000.0)) & bit) != 0u;
+fn cloud_clock() -> f32 {
+    return select(frame.time, material.clock, material.clock >= 0.0);
 }
 
-fn cloud_clock() -> f32 {
-    return select(frame.time, floor(material.clock), material.clock >= 0.0);
+/// How much of the near sea's own detail a point takes, by its distance from the cliff's middle: all
+/// of it round the cliff, and less and less over a wide band, so the near sea turns into the far one
+/// with no ring.
+fn near_share(r: f32) -> f32 {
+    return 1.0 - smoothstep(60.0, DETAIL, r);
+}
+
+/// Near the cliff the billows carry small domes of their own, a few meters across, which catch light
+/// on their tops and shade between them.
+fn small_domes(q: vec2f, lod: f32, share: f32) -> f32 {
+    let small = textureSampleLevel(billows, billowsSampler, (q + vec2f(91.0, 17.0)) / (TILE * 0.3), lod + 1.74).r;
+    return 4.5 * (small - 0.6) * share;
+}
+
+/// The billows' edges fray, so a top never ends on one clean line.
+fn frayed(q: vec2f, lod: f32, share: f32) -> f32 {
+    return share * textureSampleLevel(billows, billowsSampler, (q + vec2f(7.0, 19.0)) / 21.0, lod).b;
 }
 /// The radius of the disc round the cliff where the sea's tops stand; the towers rise past it.
 const NEAR: f32 = 180.0;
+/// Where the near sea's small domes and frayed edges have faded out.
+const DETAIL: f32 = 260.0;
+/// How much the cloud's own tone greys round each fall's foot, unevenly, as the concept's cloud lies
+/// a little greyer and mottled under the falls. The spray keeps its own brightness.
+const FOOT_SHADE: f32 = 0.1;
 /// How far a ray runs on past a wall that lies deep in the cloud, in meters.
 const THROUGH: f32 = 60.0;
 /// How far under the highest tops a surface counts as the sea's hidden floor: a little over the floor
@@ -217,11 +272,51 @@ fn wall_at(p: vec2f) -> vec4f {
     return vec4f(18.0 + 20.0 * w.r, w.g, w.b, w.a);
 }
 
+/// How far a point stands from where mist or spray can hang, in meters: over their highest rise, or
+/// outside both the ring along the walls and the discs round the falls' feet. Under 0 is within.
+fn mist_gap(p: vec3f) -> f32 {
+    let past = length(p.xz) - wall_at(p.xz).x;
+    let ring = max(past - 11.0, CRAGS - 1.0 - past);
+    let foot = min(length(p.xz - material.falls.xy), length(p.xz - material.falls.zw)) - 16.0;
+    return max(p.y - (material.top + 9.0), min(ring, foot));
+}
+
+/// How high the mist's wisps climb over their foot, in meters: about a third of the cliff that shows.
+const WISPS: f32 = 11.0;
+/// The light of the sea's deepest hollow round the cliff, as a share of its brightest top.
+const LEAST: f32 = 0.68;
+/// How far the crags stand out past the rim's line, in meters.
+const CRAGS: f32 = 3.0;
+/// How dense the mist hangs at the cliff's foot where nothing tears it.
+const MIST: f32 = 3.0;
+
+/// How tall the mist stands at a place, from 0 where the air is clear near the sea to 1 in its tallest
+/// wisps. \`p\` is the place in xz and \`rise\` its height over the mist's foot. The wisps drift with the
+/// sea's air and lean as they climb, so none slides over the rock. The air that a fall drags down
+/// blows them away beside it, so its rainbow stands on dark rock.
+fn standing(p: vec2f, rise: f32) -> f32 {
+    let held = p + material.drift * cloud_clock() + vec2f(rise * 0.9, rise * -0.5);
+    return (1.0 - near_falls(p, vec2f(1.0), 7.0, 14.0)) * smoothstep(0.38, 0.58, textureSampleLevel(billows, billowsSampler, held / 88.0 + vec2f(0.075, 0.063), 0.0).b);
+}
+
+/// How far the sea lies lower at the west fall, in meters, so the dark wall shows beside the water.
+const SUNK: f32 = 4.5;
+
+/// How far the sea lies lower at a place, in meters: most at the west fall, and less with distance.
+fn sunk_at(p: vec2f) -> f32 {
+    return SUNK * (1.0 - smoothstep(10.0, 26.0, length(p - material.falls.xy)));
+}
+
+/// How much of a far tower stands at the last point that cloud_at read, from 0 to 1.
+var<private> towering: f32;
+
 /// The cloud at a point: its height there, in meters, from the sea's two layers of billows, the
 /// heaps against the walls and the far towers; the mist at the walls' foot; the small billows' own
 /// height, low in the clefts between domes; and a fray that eats into the billows' edges. The map's
 /// mip level follows the ray's footprint, so no grain shimmers.
-fn cloud_at(p: vec3f, lod: f32) -> vec4f {
+fn cloud_at(at: vec3f, lod: f32) -> vec4f {
+    let sunk = sunk_at(at.xz);
+    let p = at + vec3f(0.0, sunk, 0.0);
     let clock = cloud_clock();
     let q = p.xz + material.drift * clock;
     let a = textureSampleLevel(billows, billowsSampler, q / TILE, lod).r;
@@ -241,6 +336,8 @@ fn cloud_at(p: vec3f, lod: f32) -> vec4f {
     var mist = 0.0;
     var fray = 0.0;
     let r = length(p.xz);
+    towering = 0.0;
+    let closeness = near_share(r);
     if r < NEAR {
         let wall = wall_at(p.xz);
         // Against the walls, domes of their own heap up over the sea where the walls' map lets them.
@@ -250,34 +347,28 @@ fn cloud_at(p: vec3f, lod: f32) -> vec4f {
         let calm = near_falls(p.xz, 1.0 - material.spray, 4.0, 14.0);
         // Low domes gather all round the foot, so no wall stands in open air.
         let heaped = material.top - 1.5 + (material.heap * wall.y + 3.5) * pow(dome, 0.8) * close * (1.0 - calm);
-        h = max(h, heaped);
-        // Near the cliff the billows carry small domes of their own, a few meters across, which
-        // catch light on their tops and shade between them; they fade out toward the disc's edge.
-        let small = textureSampleLevel(billows, billowsSampler, (q + vec2f(91.0, 17.0)) / (TILE * 0.3), lod + 1.74).r;
-        h += 4.5 * (small - 0.6) * (1.0 - smoothstep(NEAR * 0.55, NEAR, r));
-        // The billows' edges fray, so a top never ends on one clean line.
-        fray = textureSampleLevel(billows, billowsSampler, (q + vec2f(7.0, 19.0)) / 21.0, select(lod, lod + log2(TILE / 21.0), probe(8u))).b;
-        // The mist at the walls' foot rises from the sea's level in dense puffs to an uneven height:
-        // tall where the wall's own stretch of mist runs high, short elsewhere, thinning as it
-        // climbs. It veils the rock over the billows, so the wall fades into the cloud.
-        let foot = 1.0 - smoothstep(1.0, 11.0, r - wall.x);
+        // They keep the sea high round the cliff, and let it sink to its own height over a wide band,
+        // so it never drops at the disc's edge like a shelf.
+        h = max(h, mix(heaped, h, smoothstep(50.0, NEAR, r)));
+        h += small_domes(q, lod, closeness);
+        fray = frayed(q, lod, closeness);
+        // Mist stands round the whole foot of the cliff and rises from the sea's level to an uneven
+        // height, thinning as it climbs. It veils the rock over the billows, so the wall fades into
+        // the cloud.
+        // It hangs in front of the crags alone. Behind their line a ray into a gap between two pillars would
+        // gather more than one that ends on a pillar, and each gap would show as a pale strip.
+        let foot = smoothstep(CRAGS - 1.0, CRAGS + 1.5, r - wall.x) * (1.0 - smoothstep(CRAGS + 1.5, 11.0, r - wall.x));
         let rise = p.y - (material.top - 2.0);
-        if foot * wall.z > 0.001 && p.y > h - 0.5 && rise < 11.0 {
-            let along = atan2(p.z, p.x) * wall.x;
-            let reach = mix(3.0, 5.0, wall.w) + 6.0 * textureSampleLevel(billows, billowsSampler, vec2f(along / 70.0 + 0.37, 0.61), 0.0).b;
-            // No wisp climbs past a few meters under the rim, so the walls' upper part stays clear.
-            let band = smoothstep(-0.5, 0.8, p.y - h) * (1.0 - smoothstep(reach * 0.35, reach, rise)) * (1.0 - smoothstep(-4.0, -1.0, p.y));
-            // Round puffs, from the billow map's domes stood upright against the wall, that climb
-            // slowly.
-            let puff = textureSampleLevel(billows, billowsSampler, vec2f(along, (p.y - cloud_clock() * 0.3) * 1.4) / 26.0, 0.0).r;
-            // A thin veil over the tops' first meters joins the wisps, so the rock fades into them.
-            let veil = smoothstep(-0.5, 0.8, p.y - h) * (1.0 - smoothstep(0.0, 5.0, rise));
-            // The veil thickens over the last meters before the rock, so the rock fades into it.
-            let close = 0.05 + 0.12 * (1.0 - smoothstep(0.0, 4.0, r - wall.x));
-            // The puffs are densest at the front wall's foot, as in the concept; along the side walls
-            // they are thin, so the rock there stays dark for most of its height.
+        if foot * wall.z > 0.001 && p.y > h - 0.5 && rise < WISPS {
+            // The wisps hang in the sea's own air and drift with it. Smaller tears run through them.
+            let held = q + vec2f(rise * 0.9, rise * -0.5);
+            let stand = standing(p.xz, rise);
+            // Low before the front wall, whose dark columns run down to one soft, uneven line.
+            let reach = mix(7.5, WISPS, stand) * mix(1.0, 0.6, wall.w);
+            let band = smoothstep(-0.5, 0.8, p.y - h) * (1.0 - smoothstep(reach * 0.25, reach, rise)) * (1.0 - smoothstep(-3.0, 0.0, p.y));
+            let torn = textureSampleLevel(billows, billowsSampler, vec2f(held.x + held.y * 0.35 + rise * 0.6, held.y - rise * 1.1 + cloud_clock() * 0.3) / 31.0, 0.0).b;
             let climbing = calm * smoothstep(material.top - 1.0, material.top + 2.0, p.y);
-            mist = foot * wall.z * (band * mix(0.35, 2.6, wall.w) * smoothstep(0.25, 0.65, puff) + close * veil) * (1.0 - climbing);
+            mist = foot * wall.z * band * mix(0.55, 1.0, stand) * MIST * (0.35 + 0.65 * smoothstep(0.4, 0.6, torn)) * (1.0 - 0.6 * climbing);
         }
         // Spray where a fall drops into the cloud: a mass of round puffs round its foot, densest low
         // down, that climbs over the tops and takes in the stream's last third. It thins over the
@@ -295,11 +386,33 @@ fn cloud_at(p: vec3f, lod: f32) -> vec4f {
         // Far out, the billows of the largest copy rise into towers past the horizon, and sink
         // back into the sea before the rays' reach, so no tower is cut where the rays end. Each
         // tower climbs and sinks on a slow cycle of its own, so the far rows grow and fade.
-        let rise = smoothstep(NEAR, 450.0, r) * (1.0 - smoothstep(900.0, 1350.0, r)) * smoothstep(0.3, 1.0, big);
+        let rise = smoothstep(NEAR, 330.0, r) * (1.0 - smoothstep(900.0, 1350.0, r)) * smoothstep(0.3, 1.0, big);
         let pulse = 0.55 + 0.45 * sin(clock * 0.22 + big * 6.2831853 + r * 0.02);
         h += material.tower * rise * rise * pulse;
+        if closeness > 0.0 {
+            h += small_domes(q, lod, closeness);
+            fray = frayed(q, lod, closeness);
+        }
+        towering = rise;
     }
-    return vec4f(h, mist, a, fray);
+    return vec4f(h - sunk, mist, a, fray);
+}
+
+/// The sea's folds at a point round the cliff, as light and shade over and under 0: folds about a third
+/// of the cliff's width, with smaller ones on them. The two copies turn apart, so no repeat shows.
+fn folds(at: vec2f) -> f32 {
+    let q = at + material.drift * cloud_clock();
+    let one = vec2f(q.x * 0.87 - q.y * 0.5, q.x * 0.5 + q.y * 0.87) / (TILE * 0.8);
+    let two = vec2f(q.x * 0.31 + q.y * 0.95, q.y * 0.31 - q.x * 0.95) / (TILE * 0.328);
+    let large = smoothstep(0.2, 0.8, textureSampleLevel(billows, billowsSampler, one + vec2f(0.23, 0.61), 1.0).g);
+    let fine = smoothstep(0.2, 0.8, textureSampleLevel(billows, billowsSampler, two + vec2f(0.67, 0.29), 1.0).r);
+    return 0.75 * (large - 0.5) + 0.6 * (fine - 0.5) * mix(0.5, 1.2, large);
+}
+
+/// How high a top stands in the sea, from 0 in its deepest hollow to 1 over its highest billows.
+fn lift_of(height: f32) -> f32 {
+    let deepest = material.depth * 1.6;
+    return clamp((height - material.top + deepest) / (deepest + 5.0), 0.0, 1.0);
 }
 
 /// The distance along the ray at which it leaves a disc round the cliff of radius r, in xz.
@@ -321,19 +434,63 @@ fn density_of(p: vec3f, here: vec4f, t: f32) -> vec2f {
     return vec2f(smoothstep(-0.3, soft, inside) * 1.4, here.y * 0.45);
 }
 
+/// How much of the cloud at a point is lost in haze: the far sea melts into the dome behind it, which
+/// holds the low sun's glow, so no line shows at the horizon. The towers over the sea stay.
+fn lost_at(p: vec3f, distance: f32) -> f32 {
+    let far = smoothstep(0.25, 0.9, distance / material.reach);
+    return far * (1.0 - smoothstep(0.0, 14.0, p.y - material.top));
+}
+
+/// The mist that takes the rock's place at a distance, in the middle tone of the sea round it.
+fn rock_mist(tone: vec3f, distance: f32) -> vec3f {
+    return aerial(tone, cloud_color(tone, 0.66, 0.15 * max(material.toward.y, 0.0)), distance);
+}
+
+/// How far the rock at a point is lost in the cloud, from 0 to 1: first into the sea, which the view
+/// ray \`dir\` then meets behind it, then into the thin mist that hangs before it. Last, how far
+/// before the rock the ray passes the smooth line that the fade is read on, in meters.
+fn rock_fade(rock: vec3f, dir: vec3f) -> vec3f {
+    if length(rock.xz) >= NEAR {
+        return vec3f(0.0);
+    }
+    // Every pixel reads the fade where its ray passes one smooth line before the wall. A crag and the
+    // cleft beside it then fade as one, so no outline shows and no strip of mist stands up in a cleft.
+    let ahead = max(leave_disc(rock.xz, -dir.xz, wall_at(rock.xz).x + CRAGS), 0.0);
+    let at = rock - dir * ahead;
+    let wet = near_falls(at.xz, vec2f(1.0), 5.0, 18.0);
+    let along = atan2(at.z, at.x) * 24.0;
+    let slow = textureSampleLevel(billows, billowsSampler, vec2f(along, (at.y - cloud_clock() * 0.2) * 1.6) / 52.0, 1.0).r;
+    let fine_tongue = textureSampleLevel(billows, billowsSampler, vec2f(along + 17.0, (at.y - cloud_clock() * 0.35) * 1.3) / 19.0, 1.0).b;
+    // The mist is whole a little over the cloud's own level, where no edge of rock may show, and climbs
+    // the wall in slow, uneven tongues. Round a fall's foot it climbs less, so the dark wall behind the
+    // bright spray still shows. The east fall ends higher, so the mist starts higher there and covers
+    // the water's torn end.
+    let climb = mix(1.5, 4.5, saturate(0.75 * slow + 0.35 * fine_tongue)) * (1.0 - 0.3 * wet);
+    let torn = near_falls(at.xz, vec2f(0.0, 1.0), 5.0, 18.0);
+    let top = material.top - sunk_at(at.xz);
+    // At the west fall the sea lies so low that the rock would reach the hidden floor in clear air and
+    // end on a cut line. There the rock's own height counts too, so it is all cloud at the floor.
+    let floored = sunk_at(rock.xz) / SUNK * (1.0 - smoothstep(0.0, 1.0, (rock.y - (material.top - FLOOR_UNDER)) / climb));
+    let sea = max(1.0 - smoothstep(0.0, 1.0, (at.y - (top + 1.5 + torn)) / climb), floored);
+    // Over the cloud's own height at the wall, a thin mist grows slowly downward where the wisps
+    // stand, so the rock pales over several meters before the cloud hides it.
+    let over = clamp((at.y - max(cloud_at(at, 1.0).x, top)) / 4.5, 0.0, 1.0);
+    let thin = 0.92 * (1.0 - over) * (1.0 - over) * standing(at.xz, at.y - (top - 2.0));
+    return vec3f(sea, max(thin - sea, 0.0), ahead);
+}
+
 fn unlit(input: SurfaceInput) -> vec4f {
     // The reference march sends each frame's ray through another place in the pixel, so the frames'
     // average covers the pixel's area; the tier's ray passes through its middle.
-    let fine = select(material.fine, 8.0, probe(256u));
-    let fineClear = select(fine, 8.0, probe(2048u));
-    let fineCloud = select(fine, 8.0, probe(4096u));
-    let reference = material.fine > 1.0 || probe(512u);
+    let fine = material.fine;
+    let reference = fine > 1.0;
     let seed = vec3f(pcg3d(vec3u(vec2u(input.fragCoord.xy), frame.index))) / 4294967295.0;
     let shift = select(vec2f(0.0), seed.xy - 0.5, reference);
     let across = dpdx(input.relativePosition);
     let down = dpdy(input.relativePosition);
     let dir = normalize(input.relativePosition + across * shift.x + down * shift.y);
     let eye = camera.position;
+    let air = tone_at(dir);
     // The ray ends at the scene's own surface: the copy of the depth holds the distance along the
     // view, which the ray covers at its angle to the view. Where nothing drew, it reads 0, and the
     // ray runs to its reach.
@@ -361,19 +518,16 @@ fn unlit(input: SurfaceInput) -> vec4f {
         count += select(0.0, 1.0, close);
     }
     let limitHit = behind > 0.0;
-    // Where a wall sinks into the cloud, the ray runs on through the rock, the farther the deeper the
-    // rock lies. It then meets the same tops as the rays beside the wall, so the wall is lost in the
-    // sea and its outline leaves no cut shape there. A side wall fades from some meters over the tops.
-    // The front wall and the rock behind a fall stay dark down to the cloud's own level.
-    var past = 0.0;
+    // The rock fades into the cloud by its height, and past it the ray runs on through the rock. It
+    // then meets the same tops as the rays beside the wall, so the wall is lost in the sea and its
+    // outline leaves no cut shape there.
+    var fade = vec3f(0.0);
     if limitHit && end < NEAR * 3.0 {
-        let at = eye + dir * end;
-        let side = 1.0 - smoothstep(0.85, 1.0, wall_at(at.xz).w);
-        let early = side * (1.0 - near_falls(at.xz, vec2f(1.0), 8.0, 20.0));
-        let gone = mix(material.top - 5.0, material.top - 2.0, early);
-        past = THROUGH * (1.0 - smoothstep(gone, gone + mix(5.0, 7.0, early), at.y));
+        fade = rock_fade(eye + dir * end, dir);
     }
-    let limit = select(end, sum / count + past, limitHit);
+    let rock = sum / count;
+    let through = fade.x > 0.0;
+    let limit = select(end, rock + select(0.0, THROUGH, through), limitHit);
     // Where the ray can first meet cloud: under the heaps' highest tops inside the disc round the
     // cliff, and under the towers' highest tops past it.
     let low = material.top + material.heap + 1.0;
@@ -398,16 +552,21 @@ fn unlit(input: SurfaceInput) -> vec4f {
     // The size of a pixel on the cloud per meter of distance, for the map's mip level.
     let pixel = 2.0 / (camera.projection[1][1] * frame.resolution.y);
     let texel = TILE / material.texels;
-    // Each pixel starts its steps a different share of half a step in, so the steps through thin
-    // mist leave no rings. The share changes with the sketch time, which a held frame holds, so a
+    // Each pixel starts its steps a different share of one step in, so the steps through thin mist
+    // leave no rings. The share changes with the sketch time, which a held frame holds, so a
     // held picture draws the same each time.
     let cell = vec3u(vec2u(input.fragCoord.xy), u32(frame.time * 60.0));
     let jitter = f32(pcg3d(cell).x) / 4294967295.0;
     // The reference starts each frame's ray anywhere within its first short step.
-    let offset = select(select(jitter * 0.25 * (0.6 + start * 0.01), 0.0, probe(1u)), seed.z * (0.3 + start * 0.07) / fine, reference);
+    let offset = select(jitter * (0.35 + start * 0.008), seed.z * (0.3 + start * 0.07) / fine, reference);
     var t = min(start + offset, mix(start, limit, 0.5));
     var clear = 1.0;
     var color = vec3f(0.0);
+    // How much of the rock shows through the cloud, once the ray has met it.
+    var bare = 0.0;
+    var met = false;
+    // How much of the ray's cloud is lost in the haze of the far sea.
+    var lost = 0.0;
     var form = 0.0;
     var sunlit = 0.0;
     var lit = false;
@@ -417,61 +576,51 @@ fn unlit(input: SurfaceInput) -> vec4f {
     // Where along the ray its light was last read, and the shade of the billows toward the sun.
     var litAt = 0.0;
     var shadow = 1.0;
-    let steps = i32(material.steps * max(fine, max(fineClear, fineCloud)) * select(1.0, 2.0, probe(32u)));
+    let steps = i32(material.steps * fine);
+    // The light and shade of the sea's folds where the ray first meets cloud.
+    var rolling = 0.0;
+    var rolled = false;
     // The last point in clear air, where the search for the cloud's edge starts.
     var last = t;
-    var used = 0;
-    var wasClear = true;
-    var mistSteps = 0;
-    for (var i = 0; i < steps; i++) {
+    // A step through clear air reads the cloud's height alone, so it spends half of what a step
+    // through cloud does, and a ray along the horizon reaches the far edge of the sea.
+    var spent = 0;
+    for (var i = 0; i < 2 * steps && spent < 2 * steps; i++) {
+        spent += 2;
+        if through && !met && t >= rock {
+            met = true;
+            color += clear * fade.y * rock_mist(air, end);
+            bare = clear * (1.0 - fade.x - fade.y);
+            clear *= fade.x;
+        }
         if t >= limit || clear < 0.02 {
             break;
         }
-        used += 1;
         var p = eye + dir * t;
         // A ray that climbs past the highest towers meets no more cloud.
         if p.y > high && dir.y >= 0.0 {
             break;
         }
         let lod = log2(max(t * pixel / texel, 1.0));
-        // Over its last meters before the scene's surface the cloud thins away, so a wall fades into
-        // the cloud with no cut line along its blocks.
-        let contact = select(1.0, smoothstep(0.0, 5.0, limit - t), limitHit);
+        // Over its last meters before the scene's surface the cloud thins away, so a wall fades into the
+        // cloud with no cut line along its blocks. A deep cleft counts as a shallow one, so no more cloud
+        // gathers in it than before the crags beside it. Where the wall is lost in the cloud anyway, the
+        // cloud before it stays whole.
+        let contact = select(1.0, max(smoothstep(0.0, 5.0, rock - max(fade.z - 5.0, 0.0) - t), fade.x), limitHit);
         var here = cloud_at(p, lod);
+        let near_tower = towering;
         // The billows thin over their last meters before the rock; the mist only over its last
         // meter, so it runs on up to the rock and veils it.
         // No mist fills the rock that the ray runs through.
-        let rocky = select(0.0, smoothstep(end, end + 2.0, t), past > 0.0);
-        let touch = vec2f(contact, select(1.0, smoothstep(0.0, 1.0, limit - t), limitHit) * (1.0 - rocky));
+        let touch = vec2f(contact, select(1.0, select(max(smoothstep(0.0, 1.0, rock - t), fade.x), 0.0, met), limitHit));
         var parts = density_of(p, here, t) * touch;
-        let mistEntry = probe(32768u) && wasClear && parts.x + parts.y > 0.002 && t > last;
-        if mistEntry {
+        if parts.x > 0.002 && !lit && t > last {
+            // The step from clear air or mist went past the billow's edge: halve the gap eight
+            // times to find it, so the edge neither rings nor grains with the steps. With fewer
+            // halvings, neighbours land metres apart on the entry, and the far edge grains.
             var lo = last;
             var hi = t;
             for (var k = 0; k < 8; k++) {
-                let mid = 0.5 * (lo + hi);
-                let q = eye + dir * mid;
-                let dd = density_of(q, cloud_at(q, lod), mid) * touch;
-                if dd.x + dd.y > 0.002 {
-                    hi = mid;
-                } else {
-                    lo = mid;
-                }
-            }
-            t = hi;
-            p = eye + dir * t;
-            here = cloud_at(p, lod);
-            parts = density_of(p, here, t) * touch;
-            last = lo;
-        }
-        if parts.x > 0.002 && !lit && t > last {
-            // The step from clear air or mist went past the billow's edge: halve the gap eight
-            // times to find it, so the edge neither rings nor grains with the steps. Four left
-            // neighbours metres apart on the entry, which grained the far edge; twelve is there for
-            // a measurement that needs a still finer edge.
-            var lo = last;
-            var hi = t;
-            for (var k = 0; k < select(8, 12, probe(64u)); k++) {
                 let mid = 0.5 * (lo + hi);
                 let q = eye + dir * mid;
                 let d = density_of(q, cloud_at(q, lod), mid).x;
@@ -490,6 +639,11 @@ fn unlit(input: SurfaceInput) -> vec4f {
         let h = here.x;
         let above = p.y - h;
         if density > 0.002 {
+            let reach = length(p.xz);
+            if !rolled && reach < DETAIL {
+                rolled = true;
+                rolling = folds(p.xz);
+            }
             // A ray reads its light again every few meters on its way through the cloud, so a billow
             // that it reaches past another's edge takes its own light, and their outlines blend by
             // how much of each the ray crossed rather than switch on one line.
@@ -503,24 +657,11 @@ fn unlit(input: SurfaceInput) -> vec4f {
                 // high this top stands in the sea.
                 // The slope is read over a few meters, so the light follows the great billows'
                 // form rather than every small dome on them.
-                var e = 2.5 + t * 0.02;
-                var hx = cloud_at(p + vec3f(e, 0.0, 0.0), lod + 1.0).x;
-                var hz = cloud_at(p + vec3f(0.0, 0.0, e), lod + 1.0).x;
-                var hc = cloud_at(p, lod + 1.0).x;
-                var normal = normalize(vec3f(hc - hx, e, hc - hz));
-                var lodLight = lod;
-                var shading = here;
-                if probe(4u) {
-                    let grazing = max(abs(dot(dir, normal)), 0.05);
-                    let spread = t * pixel / grazing;
-                    lodLight = log2(max(spread / texel, 1.0));
-                    e = max(e, spread);
-                    hx = cloud_at(p + vec3f(e, 0.0, 0.0), lodLight + 1.0).x;
-                    hz = cloud_at(p + vec3f(0.0, 0.0, e), lodLight + 1.0).x;
-                    hc = cloud_at(p, lodLight + 1.0).x;
-                    normal = normalize(vec3f(hc - hx, e, hc - hz));
-                    shading = cloud_at(p, lodLight);
-                }
+                let e = 2.5 + t * 0.02;
+                let hx = cloud_at(p + vec3f(e, 0.0, 0.0), lod + 1.0).x;
+                let hz = cloud_at(p + vec3f(0.0, 0.0, e), lod + 1.0).x;
+                let hc = cloud_at(p, lod + 1.0).x;
+                let normal = normalize(vec3f(hc - hx, e, hc - hz));
                 let sun = material.toward;
                 let across = max(length(sun.xz), 0.05);
                 // The billows toward the sun shade this one, read at the ray's first billow alone;
@@ -528,22 +669,23 @@ fn unlit(input: SurfaceInput) -> vec4f {
                 for (var k = 1; k <= 3 && lights == 0; k++) {
                     let d = (4.0 + t * 0.02) * f32(k * k);
                     let toward = p.xz + sun.xz / across * d;
-                    let rise = cloud_at(vec3f(toward.x, p.y, toward.y), lodLight + 1.0).x - (p.y + sun.y / across * d);
+                    let rise = cloud_at(vec3f(toward.x, p.y, toward.y), lod + 1.0).x - (p.y + sun.y / across * d);
                     shadow = min(shadow, 1.0 - 0.75 * smoothstep(0.0, 3.0, rise));
                 }
-                let lambert = clamp(dot(normal, sun) * 0.5 + 0.5, 0.0, 1.0) * shadow;
+                // With no main light, as between sunset and the moon's light, no side is the bright one.
+                let facing = clamp(dot(normal, sun) * 0.5 + 0.5, 0.0, 1.0) * shadow;
+                let lambert = mix(0.5, facing, material.lit);
                 // How far this top stands over or under the billows round it, from the map's
                 // coarse level: a top over its neighbours takes the sky's full light, and a hollow
                 // among them lies in their shade, whatever the sun's height.
-                let around = cloud_at(p, max(lodLight + 2.0, log2(16.0 / texel))).x;
+                let around = cloud_at(p, max(lod + 2.0, log2(16.0 / texel))).x;
                 // A heap against a wall stands far over the sea round it, so it takes its light from
                 // its own round form: its top bright and its sides grey.
                 let wall = wall_at(p.xz);
-                let reach = length(p.xz);
                 let heapy = select(0.0, (1.0 - smoothstep(0.0, 17.0, reach - wall.x)) * wall.y, reach < NEAR);
-                let open = clamp(0.5 + (shading.x - around) / mix(2.0, 8.0, heapy), 0.0, 1.0);
-                let cleft = smoothstep(0.12, 0.75, shading.z);
-                let lift = clamp((shading.x - (material.top - material.depth * 1.6)) / (material.depth * 1.6 + 5.0), 0.0, 1.0);
+                let open = clamp(0.5 + (here.x - around) / mix(2.0, 8.0, heapy), 0.0, 1.0);
+                let cleft = smoothstep(0.12, 0.75, here.z);
+                let lift = lift_of(here.x + sunk_at(p.xz));
                 let up = max(normal.y, 0.0);
                 let sea = 0.1 * up + 0.25 * lambert + 0.45 * open + 0.1 * cleft + 0.2 * lift;
                 let round = 0.05 + 0.65 * up * up + 0.15 * lambert + 0.2 * open;
@@ -552,16 +694,22 @@ fn unlit(input: SurfaceInput) -> vec4f {
                 // Large soft masses of the sea, some brighter and some greyer, as in the concept.
                 let massAt = (p.xz + material.drift * cloud_clock()) * 0.97 + vec2f(71.0, 13.0);
                 let mass = textureSampleLevel(billows, billowsSampler, massAt / (TILE * 3.0), 0.0).g;
-                // The hollows round the cliff lie in mist, so they never read as dark holes beside it.
-                let least = select(0.0, 0.42, reach < NEAR);
-                form = clamp((mix(sea, round, heapy) + 0.4 * (mass - 0.5)) * hidden, least, 1.0);
+                // Light scatters far inside a cloud, so even the deepest hollow near the cliff is a soft grey, and
+                // its folds still show.
+                let least = LEAST * near_share(reach);
+                // Far off the ray meets the sea at a grazing angle, so a heap shows by how high its side
+                // stands: grey low down between two heaps and bright toward its top.
+                let distant = smoothstep(150.0, 420.0, reach);
+                let raised = smoothstep(-0.55 * material.depth, 0.45 * material.tower, here.x - material.top);
+                let heaped = 0.3 + 0.35 * raised + 0.6 * lift + 0.25 * (normal.y * lambert - 0.4);
+                form = mix(least, 1.0, clamp((mix(mix(sea, round, heapy), heaped, 0.7 * distant) + (mass - 0.5) * (1.0 + 0.9 * distant) + near_share(reach) * rolling) * hidden, 0.0, 1.0));
                 sunlit = max(dot(normal, sun), 0.0) * shadow * (0.5 + 0.5 * cleft) * hidden * hidden * hidden;
                 lit = true;
                 lights += 1;
                 litAt = t;
             }
-            // The last step ends at the scene's surface, so the cloud before a wall thins smoothly.
-            let stride = min((0.35 + t * 0.008) / fineCloud, limit - t);
+            // The last step before the rock ends at its surface, so the cloud before a wall thins smoothly.
+            let stride = min((0.35 + t * 0.008) / fine, select(limit, max(rock, t + 0.01), through && !met) - t);
             // Deeper in the billow the cloud darkens a little.
             let deep = exp(-max(-above, 0.0) / 3.0);
             // Mist is a grey that the sun barely reaches; the billow takes its own light. Mist met
@@ -577,84 +725,78 @@ fn unlit(input: SurfaceInput) -> vec4f {
             let under = near_falls(p.xz, vec2f(1.0), 8.0, 30.0);
             if under > 0.001 {
                 let mottle = textureSampleLevel(billows, billowsSampler, (p.xz + vec2f(p.y * 0.7, 0.0)) / 7.0 + vec2f(0.31, 0.17), 0.0).b;
-                shaded = 1.0 - material.shade * under * (0.4 + 1.2 * mottle);
+                shaded = 1.0 - FOOT_SHADE * under * (0.4 + 1.2 * mottle);
             }
             let glow = near_falls(p.xz, material.spray, 6.0, 20.0);
-            var spraylit = 0.7 * shaded;
+            // How far the point stands out from the cliff's wall. Far off, no light reads it.
+            var from_wall = NEAR;
+            if reach < NEAR {
+                from_wall = reach - wall_at(p.xz).x;
+            }
+            var spraylit = max(0.8 + 0.4 * rolling, 0.72) * shaded;
             if glow > 0.001 {
                 let grain = textureSampleLevel(billows, billowsSampler, (p.xz + vec2f(p.y * 0.7, 0.0)) / 9.0, 0.0).b;
-                let wallward = 1.0 - smoothstep(0.0, 8.0, length(p.xz) - wall_at(p.xz).x);
-                spraylit = mix(spraylit, 1.05 * mix(0.84, 1.08, grain) * (1.0 - 0.25 * wallward), glow);
+                let wallward = 1.0 - smoothstep(0.0, 8.0, from_wall);
+                spraylit = mix(spraylit, 1.05 * mix(0.84, 1.08, grain) * (1.0 - 0.25 * wallward) * (0.95 + 0.6 * rolling), glow);
             }
             let greyed = form * shaded;
             // Spray is thin and white, so the main light reaches all of it.
             let spraysun = 0.8 * glow * misty * spraylit;
-            let tone = cloud_color(mix(greyed, spraylit, misty), sunlit * (1.0 - misty) + spraysun) * mix(0.72, 1.0, deep);
-            var dAlpha = density;
-            if probe(1024u) {
-                let tm = t + 0.5 * stride;
-                let qm = eye + dir * tm;
-                let cm = select(1.0, smoothstep(0.0, 5.0, limit - tm), limitHit);
-                let mm = select(1.0, smoothstep(0.0, 1.0, limit - tm), limitHit);
-                let pm = density_of(qm, cloud_at(qm, lod), tm) * vec2f(cm, mm);
-                dAlpha = pm.x + pm.y;
-            }
-            let alpha = 1.0 - exp(-dAlpha * stride);
-            if !lit { mistSteps += 1; }
-            wasClear = false;
-            color += clear * alpha * aerial(tone, t);
+            // Close to the wall the rock hides part of the sky, so the billows there are darker.
+            let formed = max(mix(greyed, spraylit, misty) - 0.15 * (1.0 - smoothstep(2.0, 18.0, from_wall)) * (1.0 - glow), max(LEAST * near_share(reach), 0.05));
+            let tone = cloud_color(air, formed, sunlit * (1.0 - misty) + spraysun) * mix(0.72, 1.0, deep);
+            let alpha = 1.0 - exp(-density * stride);
+            color += clear * alpha * aerial(air, tone, t);
+            lost += clear * alpha * lost_at(p, t);
             clear *= 1.0 - alpha;
             t += stride;
         } else {
             // Clear air: step a share of the height over the tops, never so far that a billow's
             // side slips between two steps, and in short steps through the mist by the walls.
+            // A step from clear air reaches no deeper into that mist than a short step does, or a ray
+            // that ends on the rock behind it would pass it by and leave the rock bare.
             // There the shortest step passes the longest, and the longest must win. clamp leaves
             // that case open, and some GPUs then take the shortest step and jump over the mist.
-            let longest = select(4.0 + t * 0.09, 0.5 + t * 0.01, length(p.xz) < MISTY && above < 8.5);
+            // Far off a step is longer than a tower's top is wide, so near a tower the steps are short.
+            let shortest = 0.3 + t * mix(0.07, 0.018, smoothstep(0.0, 0.12, near_tower));
+            var longest = 4.0 + t * 0.09;
+            if !met && length(p.xz) < MISTY + longest {
+                longest = min(longest, 0.5 + t * 0.01 + max(mist_gap(p), 0.0));
+            }
             last = t;
-            wasClear = true;
+            spent -= 1;
             lit = lit && lights >= 3;
-            t += min(max(above * 0.5, (0.3 + t * 0.07) / fineClear), longest / fineClear);
+            t += min(max(above * 0.5, shortest / fine), longest / fine);
+            if through && !met {
+                t = min(t, max(rock, last + 0.01));
+            }
         }
     }
     // A ray that runs out of steps over open sea would show the dome through a hole: it meets the
-    // sea's tops where they lie on average, at that distance's tone.
-    let clearLoop = clear;
-    if probe(8192u) {
-        return vec4f(f32(used) / f32(steps), clearLoop, f32(lights) / 8.0, 1.0);
-    }
-    if probe(16384u) {
-        return vec4f(f32(mistSteps) / 48.0, select(0.0, 1.0, t >= limit), (t - start) / 100.0, 1.0);
-    }
-    if clear > 0.02 && t < limit && limit >= material.reach && dir.y < -0.002 && !probe(16u) {
+    // sea's tops where they lie on average, in the tone of the cloud's height there.
+    if clear > 0.02 && t < limit && limit >= material.reach && dir.y < -0.002 {
         let meet = max((eye.y - (material.top - material.depth * 0.4)) / -dir.y, t);
-        color += clear * aerial(cloud_color(0.7, 0.0), meet);
+        let there = cloud_at(eye + dir * meet, log2(max(meet * pixel / texel, 1.0))).x;
+        let tone = cloud_color(air, mix(0.6, 1.0, lift_of(there)), 0.6 * max(material.toward.y, 0.0));
+        color += clear * aerial(air, tone, meet);
+        lost += clear * lost_at(eye + dir * meet, meet);
         clear = 0.0;
     }
-    // The rock fades into the mist by its height, whatever its depth, so crags that stand at different
-    // depths show no bands. The mist is whole at the cloud's own level, where no edge of rock may
-    // show, and climbs the wall in slow, uneven tongues. Round a fall's foot it climbs a little less,
-    // so the dark wall behind the bright spray still shows.
-    if behind > 0.0 {
-        let at = eye + dir * end;
-        let wet = near_falls(at.xz, vec2f(1.0), 5.0, 18.0);
-        let along = atan2(at.z, at.x) * 24.0;
-        let slow = textureSampleLevel(billows, billowsSampler, vec2f(along, (at.y - cloud_clock() * 0.2) * 1.6) / 52.0, 1.0).r;
-        let fine_tongue = textureSampleLevel(billows, billowsSampler, vec2f(along + 17.0, (at.y - cloud_clock() * 0.35) * 1.3) / 19.0, 1.0).b;
-        let climb = mix(1.5, 4.5, saturate(0.75 * slow + 0.35 * fine_tongue)) * (1.0 - 0.3 * wet);
-        let rise = (at.y - (material.top + 0.5)) / climb;
-        // The cloud that the ray crossed keeps its own form in front; the mist fills what it leaves, in
-        // the middle tone of the sea round it, so the wall's foot has no outline.
-        let veil = clear * (1.0 - smoothstep(0.0, 1.0, rise)) * select(0.0, 1.0, length(at.xz) < NEAR);
-        let mist = aerial(cloud_color(mix(0.6, 0.72, slow), 0.15 * max(material.toward.y, 0.0)), end);
-        color += veil * mist;
-        clear -= veil;
+    // What the cloud leaves of the lost rock takes the middle tone of the sea round it, so the wall's
+    // foot has no outline.
+    if limitHit {
+        if !met {
+            bare = clear * (1.0 - fade.x - fade.y);
+            clear -= bare;
+        }
+        color += clear * rock_mist(air, end);
+        clear = bare;
     }
     let alpha = 1.0 - clear;
     if alpha < 0.001 {
         return vec4f(0.0);
     }
-    return vec4f(color / alpha, alpha);
+    return vec4f(color / alpha, alpha - lost);
 }
 `;
 
@@ -664,46 +806,44 @@ fn unlit(input: SurfaceInput) -> vec4f {
  */
 const floorWgsl = /* wgsl */ `
 struct Uniforms {
-    air: vec3f,
-    sun: vec3f,
-    tint: vec3f,
+    tone: vec3f,
+    shafts: f32,
+    warm: vec3f,
+    rest: vec3f,
 }
 
 // light {
-/// The cloud's own tone of the air: the air's color, greyed a little toward its brightness and cast a
-/// faint lilac, since a cloud is never as blue as the sky at the horizon. A colored main light, as the low
-/// sun's is, turns the whole cloud toward its own hue, so golden hour keeps its warmth; the soft
-/// white light of the day leaves it lilac.
-fn cloud_air() -> vec3f {
-    let weights = vec3f(0.2126, 0.7152, 0.0722);
-    let grey = dot(material.air, weights);
-    let base = mix(vec3f(grey), material.air, 0.7) * material.tint;
-    let peak = max(max(material.sun.r, material.sun.g), material.sun.b);
-    let hue = material.sun / max(peak, 1e-4);
-    // No main light, as in the studio, leaves the tone as it is.
-    let colored = (1.0 - min(min(hue.r, hue.g), hue.b)) * smoothstep(0.0, 0.05, peak);
-    return base * mix(vec3f(1.0), hue / max(dot(hue, weights), 1e-3), 0.3 * colored);
+/// The hue of the set sun's last light on the cloud, at a luminance of one: rose gold.
+const REST: vec3f = vec3f(1.75, 0.84, 0.39);
+
+/// The cloud's tone of the air toward a direction. After sunset the sky over the sun's place still
+/// glows, so the cloud on that side holds a warm rest while the other side turns violet.
+fn tone_at(dir: vec3f) -> vec3f {
+    let side = saturate(dot(dir.xz, material.rest.xy) * 0.5 + 0.5);
+    let level = dot(material.tone, vec3f(0.2126, 0.7152, 0.0722));
+    return mix(material.tone, level * REST, material.rest.z * side * side);
 }
 
-/// The cloud's color, from the lilac grey of a billow's shaded hollow at form 0 to its sky-lit top
-/// at form 1, with the main light's own color where it falls on the cloud, so the low sun warms
-/// the tops and leaves the hollows lilac.
-fn cloud_color(form: f32, lit: f32) -> vec3f {
-    let shade = mix(0.55, 2.3, form * form);
-    let warm = material.sun * material.tint * 0.3 * lit;
-    return cloud_air() * shade + warm;
+/// The cloud's color, from the grey of a billow's shaded hollow at form 0 to its sky-lit top at form
+/// 1, with the main light's own color where it falls on the cloud, so the low sun warms the tops and
+/// leaves the hollows lilac.
+fn cloud_color(tone: vec3f, form: f32, lit: f32) -> vec3f {
+    return tone * mix(0.55, 2.3, form * form) + material.warm * lit;
 }
 
 /// The air between the camera and a point: the cloud keeps its light and shade over the first few
 /// hundred meters, then fades fast into the air's own color, so the horizon is one soft haze.
-fn aerial(color: vec3f, distance: f32) -> vec3f {
+fn aerial(tone: vec3f, color: vec3f, distance: f32) -> vec3f {
     let far = distance / 1000.0;
-    return mix(color, cloud_air() * 1.75, 0.8 * (1.0 - exp(-far * far)));
+    return mix(color, tone * 1.75, 0.8 * (1.0 - exp(-far * far)));
 }
 // } light
 
 fn unlit(input: SurfaceInput) -> vec4f {
-    return vec4f(aerial(cloud_color(0.6, 0.0), length(input.relativePosition)), 1.0);
+    let along = -(camera.view * vec4f(input.relativePosition, 0.0)).z;
+    let air = tone_at(normalize(input.relativePosition));
+    let tone = aerial(air, cloud_color(air, 0.6, 0.0), length(input.relativePosition));
+    return vec4f(tone, step(along, material.shafts));
 }
 `;
 
@@ -713,97 +853,203 @@ fn unlit(input: SurfaceInput) -> vec4f {
  */
 const domeWgsl = /* wgsl */ `
 struct Uniforms {
-    air: vec3f,
+    tone: vec3f,
     top: f32,
     toward: vec3f,
     reach: f32,
-    sun: vec3f,
-    evening: f32,
-    tint: vec3f,
+    warm: vec3f,
+    twilight: f32,
+    rest: vec3f,
     clear: f32,
+    bright: f32,
+    glow: f32,
+    sunk: f32,
+    dim: f32,
 }
 
 // light {
-/// The cloud's own tone of the air: the air's color, greyed a little toward its brightness and cast a
-/// faint lilac, since a cloud is never as blue as the sky at the horizon. A colored main light, as the low
-/// sun's is, turns the whole cloud toward its own hue, so golden hour keeps its warmth; the soft
-/// white light of the day leaves it lilac.
-fn cloud_air() -> vec3f {
-    let weights = vec3f(0.2126, 0.7152, 0.0722);
-    let grey = dot(material.air, weights);
-    let base = mix(vec3f(grey), material.air, 0.7) * material.tint;
-    let peak = max(max(material.sun.r, material.sun.g), material.sun.b);
-    let hue = material.sun / max(peak, 1e-4);
-    // No main light, as in the studio, leaves the tone as it is.
-    let colored = (1.0 - min(min(hue.r, hue.g), hue.b)) * smoothstep(0.0, 0.05, peak);
-    return base * mix(vec3f(1.0), hue / max(dot(hue, weights), 1e-3), 0.3 * colored);
+/// The hue of the set sun's last light on the cloud, at a luminance of one: rose gold.
+const REST: vec3f = vec3f(1.75, 0.84, 0.39);
+
+/// The cloud's tone of the air toward a direction. After sunset the sky over the sun's place still
+/// glows, so the cloud on that side holds a warm rest while the other side turns violet.
+fn tone_at(dir: vec3f) -> vec3f {
+    let side = saturate(dot(dir.xz, material.rest.xy) * 0.5 + 0.5);
+    let level = dot(material.tone, vec3f(0.2126, 0.7152, 0.0722));
+    return mix(material.tone, level * REST, material.rest.z * side * side);
 }
 
-/// The cloud's color, from the lilac grey of a billow's shaded hollow at form 0 to its sky-lit top
-/// at form 1, with the main light's own color where it falls on the cloud, so the low sun warms
-/// the tops and leaves the hollows lilac.
-fn cloud_color(form: f32, lit: f32) -> vec3f {
-    let shade = mix(0.55, 2.3, form * form);
-    let warm = material.sun * material.tint * 0.3 * lit;
-    return cloud_air() * shade + warm;
+/// The cloud's color, from the grey of a billow's shaded hollow at form 0 to its sky-lit top at form
+/// 1, with the main light's own color where it falls on the cloud, so the low sun warms the tops and
+/// leaves the hollows lilac.
+fn cloud_color(tone: vec3f, form: f32, lit: f32) -> vec3f {
+    return tone * mix(0.55, 2.3, form * form) + material.warm * lit;
 }
 
 /// The air between the camera and a point: the cloud keeps its light and shade over the first few
 /// hundred meters, then fades fast into the air's own color, so the horizon is one soft haze.
-fn aerial(color: vec3f, distance: f32) -> vec3f {
+fn aerial(tone: vec3f, color: vec3f, distance: f32) -> vec3f {
     let far = distance / 1000.0;
-    return mix(color, cloud_air() * 1.75, 0.8 * (1.0 - exp(-far * far)));
+    return mix(color, tone * 1.75, 0.8 * (1.0 - exp(-far * far)));
 }
 // } light
 
-/// The afterglow's linear colors: overhead, over the horizon, and where the sun went down.
-const AFTERGLOW_HIGH: vec3f = vec3f(0.004, 0.0085, 0.028);
-const AFTERGLOW_LOW: vec3f = vec3f(0.036, 0.03, 0.062);
+/// The twilight's linear colors: overhead, and over the place of the low sun.
+const AFTERGLOW_HIGH: vec3f = vec3f(0.0057, 0.0087, 0.0217);
 const AFTERGLOW_SUN: vec3f = vec3f(0.12, 0.045, 0.012);
 
 fn unlit(input: SurfaceInput) -> vec4f {
     let dir = normalize(input.relativePosition);
     // The air stays thick at the horizon, where it sinks the walls into cloud, and thins fast above
     // so the sun, the moon and the stars show through, behind the sky's own clouds. Under an open sky
-    // the band lies lower and thinner, so the sky's own blue comes down to the sea of cloud, and it starts as thick as the sea ends,
-    // so no line shows between them.
-    let thick = 0.92 * (1.0 - smoothstep(0.0, 0.22, dir.y));
+    // the band lies lower and thinner, so the sky's own blue comes down to the sea of cloud, and it
+    // starts as thick as the sea ends, so no line shows between them.
+    // The band is whole at the horizon and lets the sky through little by little above it: the sky
+    // behind it changes at once there, and a low sun would draw that change as a line.
+    let thick = mix(1.0, 0.92, smoothstep(0.0, 0.08, dir.y)) * (1.0 - smoothstep(0.0, 0.22, dir.y));
     let haze = mix(thick, exp(-max(dir.y - 0.03, 0.0) / 0.05), material.clear);
-    let cover = 1.0 - smoothstep(-0.01, 0.03, dir.y);
     // The far sea, where the cloud's rays end: its tops at their brightest, faded by the air.
-    let color = cloud_color(0.8, 0.25 * max(material.toward.y, 0.0));
+    let air = tone_at(dir);
+    let color = cloud_color(air, 0.8, 0.25 * max(material.toward.y, 0.0));
     let distance = material.reach * (1.0 + 2.0 * smoothstep(0.0, 0.08, dir.y));
     // Above the horizon the overcast is a step darker than the far cloud's lit tops, so the towers
     // stand out against it, and darker again overhead.
     let overhead = mix(1.0, 0.94, smoothstep(0.0, 0.1, dir.y)) - 0.1 * smoothstep(0.1, 1.0, dir.y);
     // An open sky's haze is the air itself, pale and blue, where the overcast's is the cloud's lilac.
-    let brightness = dot(material.air, vec3f(0.2126, 0.7152, 0.0722));
     let open = material.clear * smoothstep(-0.035, -0.005, dir.y);
-    let pale = brightness * mix(vec3f(1.7, 2.3, 3.0), vec3f(0.06, 0.42, 2.0), pow(smoothstep(-0.03, 0.34, dir.y), 0.6));
-    let day = mix(aerial(color, distance) * overhead, pale, open);
+    let blue = mix(vec3f(0.28, 0.72, 1.9), vec3f(0.06, 0.42, 2.0), smoothstep(0.35, 0.8, dir.y));
+    let pale = material.bright * mix(vec3f(1.7, 2.3, 3.0), blue, pow(smoothstep(-0.03, 0.34, dir.y), 0.6));
+    let day = mix(aerial(air, color, distance) * overhead, pale, open);
     // Higher up it lends the sky a deep, clear blue.
     let deep = 0.88 * open * smoothstep(0.02, 0.2, dir.y);
-    // After sunset the dome draws the afterglow itself: a violet band over the horizon that deepens
-    // to blue overhead, and turns to rose and gold on the side where the sun went down, which lies
-    // across from the moon that lights the scene.
-    let west = saturate(dot(normalize(dir.xz + vec2f(1e-5)), -normalize(material.toward.xz + vec2f(1e-5))) * 0.5 + 0.5);
-    let high = smoothstep(0.0, 0.55, dir.y);
-    let band = exp(-max(dir.y, 0.0) * 7.0);
-    let glow = mix(AFTERGLOW_HIGH, AFTERGLOW_LOW, 1.0 - high) + AFTERGLOW_SUN * band * west * west * west;
-    let share = material.evening * smoothstep(-0.03, 0.04, dir.y);
-    return vec4f(mix(day, glow, share), max(max(cover, max(haze, deep)), material.evening));
+    // In twilight a thin layer lies over the sky: the sea's own violet at the horizon, so neither
+    // stands out from the other there, that deepens to blue overhead. The sky's own clouds, the moon
+    // and the first stars show through it.
+    let high = smoothstep(0.0, 0.45, dir.y);
+    let over = smoothstep(-0.03, 0.04, dir.y);
+    let bands = mix(1.25 * air, AFTERGLOW_HIGH * material.dim, high);
+    let layer = material.twilight * over * mix(0.75, 0.45, high);
+    let under = max(haze, deep);
+    let alpha = 1.0 - (1.0 - under) * (1.0 - layer);
+    // Rose and gold lie wide along the horizon over the place where the sun sets or rises, whatever
+    // light the scene has. The band sinks with the sun.
+    let side = saturate(dot(normalize(dir.xz + vec2f(1e-5)), material.rest.xy) * 0.5 + 0.5);
+    let low = exp(-max(dir.y, 0.0) * mix(7.0, 20.0, material.sunk));
+    let warm = AFTERGLOW_SUN * low * side * side * side * material.glow * over;
+    return vec4f((day * under * (1.0 - layer) + bands * layer) / max(alpha, 1e-3) + warm, alpha);
 }
 `;
 
+/**
+ * How far under the horizon the sun is when its glow is gone, as the sine of its depth: five
+ * degrees, before the moon starts to light the scene.
+ */
+export const GLOW_END = 0.087;
+/** How high the sun stands when its glow starts to show, as the sine of its height. */
+const GLOW_START = 0.07;
+
+/** The most of the set sun's warm light that the clouds straight below it hold, from 0 to 1. */
+const REST_SHARE = 0.85;
+
+/** The low sun's glow: how strong it is, from 0 to 1, and how far the sun has sunk toward its end. */
+export interface SunGlow {
+	share: number;
+	sunk: number;
+}
+
+/**
+ * The rose and gold of the low sun's sky at a height of the sun, as the sine of its elevation,
+ * written into `out`. It is whole as the sun's disc crosses the horizon and only fades from there,
+ * so nothing brightens after sunset. It falls fastest at first, faster than a lens opens for the
+ * dusk. Dawn runs the same way back.
+ */
+export function sunGlow(height: number, out: SunGlow): SunGlow {
+	out.sunk = Math.min(1, Math.max(0, -height / GLOW_END));
+	out.share = (1 - smooth(height, 0, GLOW_START)) * (1 - out.sunk) ** 2;
+	return out;
+}
+
+/** The sun's depth, as a sine, at which the twilight starts to give way to the night and is gone. */
+const TWILIGHT_END = [0.15, 0.3] as const;
+
+/**
+ * How many times the horizon's air lights the sea of cloud, by the sun's depth, as a sine: evenly
+ * spaced readings, the first with the sun still up. It rises as the sun's own light goes, and then
+ * falls about as slowly as the garden's own light does, so the sea stays beside the pale sand in
+ * brightness until the moon takes over.
+ */
+const SEA_LIFT = [
+	1, 4.12, 7.6, 11.9, 10.76, 9.95, 9.4, 8.61, 7.83, 6.94, 5.73, 4.49, 3.35, 2.41, 1.72, 1.36, 1.13,
+	1,
+] as const;
+/** The depth of the first reading, and the depth between two. */
+const SEA_LIFT_AT = { first: -0.045, step: 0.0225 } as const;
+
+/** The light of the twilight sky. */
+export interface Twilight {
+	/** How much of its violet the sky and the sea take, whole from sunset until the sky darkens. */
+	share: number;
+	/** How much of the sunset's warmth its light on the sea of cloud keeps, from 0 to 1. */
+	warmth: number;
+	/** How bright its layer over the sky is. */
+	dim: number;
+	/** How many times the horizon's air lights the sea of cloud. */
+	sea: number;
+}
+
+/**
+ * The twilight at a height of the sun, as the sine of its elevation, written into `out`. With the
+ * sun down the whole sky lights the sea, until the moon does. The lens opens as the sun sinks, and
+ * each value fades so that nothing brightens from sunset until the twilight ends. From there the
+ * climbing moon lights the sea a little more each hour.
+ */
+export function twilight(height: number, out: Twilight): Twilight {
+	const depth = Math.max(0, -height);
+	const lasts = 1 - smooth(depth, TWILIGHT_END[0], TWILIGHT_END[1]);
+	out.share = (1 - smooth(height, 0, GLOW_START)) * lasts;
+	out.warmth = smooth(height, SUNSET_AIR_FADES[0], SUNSET_AIR_FADES[1]);
+	out.dim = Math.exp(-depth / 0.13);
+	const at = (-height - SEA_LIFT_AT.first) / SEA_LIFT_AT.step;
+	const from = Math.min(SEA_LIFT.length - 2, Math.max(0, Math.floor(at)));
+	const share = Math.min(1, Math.max(0, at - from));
+	out.sea = math.lerp(SEA_LIFT[from] as number, SEA_LIFT[from + 1] as number, share);
+	return out;
+}
+
+/**
+ * The air's linear color that lights the sea of cloud, written into `out`: the horizon's own, turned
+ * to the twilight's hue and raised by what the twilight sky gives. The twilight starts as warm as the
+ * low sun's light that it takes over from, and then turns violet, so the sea changes its color
+ * evenly while the sun sets. `outdoors` is 0 in the studio.
+ */
+export function seaAir(
+	air: readonly [number, number, number],
+	dusk: Readonly<Twilight>,
+	outdoors: number,
+	out: [number, number, number],
+): void {
+	const luminance = luminanceOf(air);
+	const violet = dusk.share * outdoors;
+	const lit = math.lerp(1, dusk.sea, outdoors);
+	for (let c = 0; c < 3; c++) {
+		const hue = math.lerp(TWILIGHT_AIR[c] as number, SUNSET_AIR[c] as number, dusk.warmth);
+		out[c] = math.lerp(air[c] as number, luminance * hue, violet) * lit;
+	}
+}
+
 /** The cloud sea round the cliff, and what each frame and preset change on it. */
 export interface Clouds {
-	/** Gives the clouds the air's linear color at the horizon and the main light, from the stage. */
-	update(air: readonly [number, number, number], light: Stage['light']): void;
 	/**
-	 * Sets how far the sky has gone into its afterglow, from 0 to 1: the dome then draws the glow, and
-	 * the cloud takes its violet.
+	 * Gives the clouds the air's linear color at the horizon, the main light and the direction toward
+	 * the sun itself, from the stage.
 	 */
-	setEvening(share: number): void;
+	update(
+		air: readonly [number, number, number],
+		light: Stage['light'],
+		sunToward: Stage['sunToward'],
+	): void;
+	/** Sets how much of the picture is outdoors, from 0 in the studio to 1: only there is a twilight. */
+	setOutdoors(share: number): void;
 	/** Sets how open the sky is, from 0 under the overcast to 1, which thins the haze over the horizon. */
 	setClear(share: number): void;
 	/** Takes a preset's march: fewer steps on weaker devices. */
@@ -819,9 +1065,43 @@ const smooth = (x: number, a: number, b: number) => {
 };
 
 /**
+ * The steepest slope of the billow map, as a share of its whole height in each meter. A dome that
+ * overhangs the edge of the one under it ends in a wall, which draws as a flat slab with one light
+ * down its whole side.
+ */
+export const STEEPEST = 0.07;
+
+/**
+ * Fills the foot of every wall in a repeating field of heights with a slope, so no height drops by
+ * more than `drop` from one texel to the next.
+ */
+function easeSlopes(field: Float32Array, size: number, drop: number): void {
+	const far = drop * Math.SQRT2;
+	// Two sweeps from each corner carry a slope across the tile's edges.
+	for (let pass = 0; pass < 4; pass++) {
+		const step = pass % 2 === 0 ? 1 : -1;
+		for (let n = 0; n < size * size; n++) {
+			const at = step > 0 ? n : size * size - 1 - n;
+			const i = at % size;
+			const row = at - i;
+			const last = (row - step * size + size * size) % (size * size);
+			const back = (i - step + size) % size;
+			const next = (i + step + size) % size;
+			field[at] = Math.max(
+				field[at] as number,
+				(field[row + back] as number) - drop,
+				(field[last + i] as number) - drop,
+				(field[last + back] as number) - far,
+				(field[last + next] as number) - far,
+			);
+		}
+	}
+}
+
+/**
  * One field of billows on a square tile that repeats: domes heaped in layers, each dome of a layer
  * sinking part way into the surface that the layers below made, as the rounded tops of cumulus do.
- * The heights are scaled to 0 at the lowest point and 1 at the highest.
+ * The heights are scaled to 0 at the lowest point and 1 at the highest, and no side is a wall.
  */
 export function billowField(size: number, seed: number): Float32Array {
 	const next = random(seed);
@@ -862,6 +1142,7 @@ export function billowField(size: number, seed: number): Float32Array {
 		high = Math.max(high, h);
 	}
 	for (let i = 0; i < field.length; i++) field[i] = ((field[i] as number) - low) / (high - low);
+	easeSlopes(field, size, STEEPEST * texel);
 	return field;
 }
 
@@ -928,7 +1209,7 @@ export function wallData(): Uint8Array {
 	// The concept's heaps: high against the west wall past the headland, along the back walls
 	// behind the island, and up the east wall beside the east fall; a few smaller ones elsewhere.
 	const bumps = [
-		{ at: -2.75, width: 0.4, height: 1 },
+		{ at: -2.4, width: 0.35, height: 1 },
 		{ at: -1.6, width: 0.8, height: 0.9 },
 		{ at: 0.2, width: 0.45, height: 0.7 },
 		...Array.from({ length: 5 }, () => ({
@@ -971,8 +1252,8 @@ function wallMap(ctx: SketchContext): Texture {
 }
 
 /**
- * How the clouds draw for a measurement: the time that holds them still, the reference march, or no
- * cloud at all beside its dome.
+ * How the clouds draw: the reach of the light shafts over them, and for a measurement the time that
+ * holds them still, the reference march, or no cloud at all beside its dome.
  */
 export interface CloudOptions {
 	/** The sketch time, in seconds, that the clouds stay at, so a live page reads still clouds. */
@@ -984,12 +1265,8 @@ export interface CloudOptions {
 	reference?: boolean;
 	/** True leaves the cloud out and keeps its dome, for the picture that the cloud covers. */
 	hidden?: boolean;
-	/**
-	 * Diagnostic bits, each turned on by a measurement of a candidate fix: the mist's edge search,
-	 * the mid-step density read, the two step counts and the readouts. 0 draws the picture as a
-	 * page shows it.
-	 */
-	probe?: number;
+	/** How far from the camera the light shafts reach, in meters: the garden's own unless given. */
+	shafts?: number;
 }
 
 /** How many times shorter the reference march's steps are than the tier's, and how many more. */
@@ -1005,7 +1282,13 @@ export async function createClouds(
 	const air: [number, number, number] = [0.6, 0.62, 0.66];
 	const toward: [number, number, number] = [0, 1, 0];
 	const sun: [number, number, number] = [0, 0, 0];
-	const tint: [number, number, number] = [...TINT];
+	// The set sun's bearing, and how much of its last warm light the clouds on its side hold.
+	const rest: [number, number, number] = [0, 1, 0];
+	const light: CloudLight = { tone: [0, 0, 0], warm: [0, 0, 0], lit: 0 };
+	const { tone, warm } = light;
+	// The sky's evening values, kept and written in place, so a frame allocates nothing.
+	const dusk: Twilight = { share: 0, warmth: 0, dim: 1, sea: 1 };
+	const glow: SunGlow = { share: 0, sunk: 0 };
 	// The billow map follows the preset: its texels at each size are built once and kept, so a
 	// preset that changes back and forth builds nothing again.
 	const built = new Map<number, Uint8Array<ArrayBuffer>>();
@@ -1037,10 +1320,10 @@ export async function createClouds(
 		sceneInputs: ['sceneDepth'],
 		textures: { billows, walls: wallMap(ctx) },
 		uniforms: {
-			air,
+			tone,
 			toward,
-			sun,
-			tint,
+			warm,
+			rest,
 			top: CLOUD.top,
 			depth: CLOUD.depth,
 			heap: CLOUD.heap,
@@ -1051,8 +1334,8 @@ export async function createClouds(
 			texels: size,
 			falls: [...FALLS] as [number, number, number, number],
 			spray: [...SPRAY] as [number, number],
-			shade: FOOT_SHADE,
-			clock: (options.clock ?? -1) + (options.probe ?? 0) / 100000,
+			lit: 0,
+			clock: options.clock ?? -1,
 			fine: options.reference ? REFERENCE_FINE : 1,
 		},
 	});
@@ -1068,7 +1351,12 @@ export async function createClouds(
 				receiveShadows: false,
 			})
 			.setRenderOrder(-19);
-	const seabed = materials.shader({ wgsl: floorWgsl, fog: false, uniforms: { air, sun, tint } });
+	const seabed = materials.shader({
+		wgsl: floorWgsl,
+		fog: false,
+		alphaMode: 'mask',
+		uniforms: { tone, warm, rest, shafts: options.shafts ?? STAGE.volumetric?.distance ?? 0 },
+	});
 	const floor = scene.createMesh({
 		mesh: geometry.circle({ radius: FLOOR.radius, segments: 48 }),
 		material: seabed,
@@ -1084,7 +1372,21 @@ export async function createClouds(
 		alphaMode: 'blend',
 		depthWrite: false,
 		doubleSided: true,
-		uniforms: { air, toward, sun, tint, evening: 0, clear: 0, top: CLOUD.top, reach: CLOUD.reach },
+		forceSinglePass: true,
+		uniforms: {
+			tone,
+			toward,
+			warm,
+			rest,
+			twilight: 0,
+			clear: 0,
+			top: CLOUD.top,
+			reach: CLOUD.reach,
+			bright: 0,
+			glow: 0,
+			sunk: 0,
+			dim: 1,
+		},
 	});
 	scene
 		.createMesh({
@@ -1094,45 +1396,48 @@ export async function createClouds(
 			receiveShadows: false,
 		})
 		.setRenderOrder(-20);
-	const shaded = [cloud, dome];
-	/** How far the sky has opened, and how far it has gone into its afterglow, from 0 to 1. */
-	let open = 0;
-	let evening = 0;
-	/** Tints the cloud for the hour. */
-	const tone = (): void => {
-		for (let c = 0; c < 3; c++) {
-			const day = math.lerp(TINT[c] as number, CLEAR_TINT[c] as number, open);
-			tint[c] = math.lerp(day, EVENING_TINT[c] as number, evening);
+	const shaded = [cloud, seabed, dome];
+	/** How much of the picture is outdoors, from 0 to 1. */
+	let outdoors = 1;
+	/** Gives the materials the cloud's light, from the air and the main light. */
+	const shine = (): void => {
+		cloudLight(air, sun, TINT, dusk.share * outdoors, light);
+		cloud.setUniform('lit', light.lit);
+		dome.setUniform('bright', luminanceOf(air));
+		for (let m = 0; m < shaded.length; m++) {
+			const material = shaded[m] as typeof cloud;
+			material.setUniform('tone', tone);
+			material.setUniform('warm', warm);
 		}
-		cloud.setUniform('tint', tint);
-		seabed.setUniform('tint', tint);
-		dome.setUniform('tint', tint);
 	};
 	return {
-		update(nextAir, light) {
+		update(nextAir, main, sunToward) {
+			twilight(sunToward[1], dusk);
+			sunGlow(sunToward[1], glow);
+			seaAir(nextAir, dusk, outdoors, air);
 			for (let c = 0; c < 3; c++) {
-				air[c] = nextAir[c] as number;
-				toward[c] = light.toward[c] as number;
-				sun[c] = light.color[c] as number;
+				toward[c] = main.toward[c] as number;
+				sun[c] = main.color[c] as number;
 			}
-			for (let m = 0; m < shaded.length; m++) {
-				const material = shaded[m] as typeof cloud;
-				material.setUniform('air', air);
-				material.setUniform('toward', toward);
-				material.setUniform('sun', sun);
-			}
-			seabed.setUniform('air', air);
-			seabed.setUniform('sun', sun);
+			shine();
+			const flat = Math.hypot(sunToward[0], sunToward[2]) || 1;
+			rest[0] = sunToward[0] / flat;
+			rest[1] = sunToward[2] / flat;
+			// The clouds hold the warm light longer than the sky's glow over the sun's place.
+			rest[2] = REST_SHARE * outdoors * (1 - (1 - glow.share) ** 2);
+			for (let m = 0; m < shaded.length; m++) (shaded[m] as typeof cloud).setUniform('rest', rest);
+			cloud.setUniform('toward', toward);
+			dome.setUniform('toward', toward);
+			dome.setUniform('twilight', dusk.share * outdoors);
+			dome.setUniform('glow', glow.share * outdoors);
+			dome.setUniform('sunk', glow.sunk);
+			dome.setUniform('dim', dusk.dim);
 		},
 		setClear(share) {
 			dome.setUniform('clear', share);
-			open = share;
-			tone();
 		},
-		setEvening(share) {
-			evening = share;
-			tone();
-			dome.setUniform('evening', share);
+		setOutdoors(share) {
+			outdoors = share;
 		},
 		fit(next) {
 			cloud.setUniform('steps', STEPS[next]);

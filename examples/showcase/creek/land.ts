@@ -5,7 +5,7 @@
 // patches, between shelves of bare rock, with darker moss in the hollows and gold lichen on the rock.
 // Everything that stands on the ground asks this module for its height, so the stones, the water
 // and the walls meet the ground where it is.
-import { type Mesh, type MeshArrays, math, type SketchContext } from '@null3d/engine';
+import { type Mesh, type MeshArrays, math, type Quat, type SketchContext } from '@null3d/engine';
 import { Noise, terrain, terrainEdge } from '../../lib/procedural';
 import type { Scans } from './surfaces';
 
@@ -18,6 +18,8 @@ export const WATER = 0;
 export const UNREFLECTED_LAYER = 2;
 /** The layer of what only the sun sees: the hidden copies that cast the boulders' shadows. */
 export const CASTER_LAYER = 4;
+/** The layer of the settled leaves, which the camera and the sun see and the water's reflection leaves out. */
+export const LEAF_LAYER = 8;
 /** The mean radius of the cliff's top, in meters. */
 export const RIM = 26;
 /** The height of the cloud sea's highest tops, in meters: about twelve meters under the rim. */
@@ -39,26 +41,24 @@ export const OVER_WATER = 0.5;
  */
 export const LIPS = { west: -20.3, east: 20 } as const;
 /**
- * Each lip's fall: how far it drops, so its mist bursts just above the cloud's tops; how far each
- * side widens per meter fallen, so it fans out down the drop; the share of its width that it draws in
- * under the lip, so it falls as a sheet; the share of the creek's half width
- * that leaves over the lip: the water that shows there, between the lip's shoulders; how far up the
- * creek its water starts, in meters, so it covers the river's square end and piles froth toward the
- * brink; and the speed at which it leaves the lip, in meters a second: slower than the creek's
- * current there, so it drops near upright, close to the rock under the lip, as the concept's falls
- * do; the meters above the cloud's tops over which it melts into the spray; how
- * far down it stays clear, in meters, before the last of it turns white; and the linear color of
- * that clear water, which is the creek's own.
+ * Each lip's fall: how far it drops, so its mist bursts just above the cloud's tops; how far each side
+ * widens per meter fallen, so it fans out down the drop; the share of its width that it draws in under
+ * the lip, so it falls as a sheet; the share of the creek's half width that leaves over the lip: the
+ * water that shows there, between the lip's shoulders; and the speed at which it leaves the lip, in
+ * meters a second: slower than the creek's current there, so it drops near upright, close to the rock
+ * under the lip, as the concept's falls do; the meters above the cloud's tops where each has melted into
+ * the spray, and over which it does so: the west one shows from the side against pale cloud, so it runs
+ * on as a tall white column and melts far down; how far down each stays clear, in meters, before the last
+ * of it turns white; and the linear color of that clear water, which is the creek's own.
  */
 export const FALL = {
 	drop: 21,
-	spread: 0.05,
-	narrow: 0.12,
+	spread: 0.015,
+	narrow: 0.26,
 	width: 0.98,
-	apron: 2.5,
 	speed: 0.3,
-	melt: 4.5,
-	clear: 0.95,
+	melt: { west: { above: -3.5, over: 6 }, east: { above: 1.5, over: 2.4 } },
+	clear: { west: 0.45, east: 0.95 },
 	color: [0.12, 0.2, 0.2],
 } as const;
 /**
@@ -83,13 +83,16 @@ export const POOL = { x: -2, length: 2.8, widening: 1.2, depth: 0.45 } as const;
  * reach, and its height over the water. A ridge runs down from it toward the creek, which the steps
  * climb.
  */
-export const TERRACE = { x: 9, z: -16, top: 5.4, slope: 8, height: 4.6 } as const;
-/** The ridge's foot near the creek's far bank, and its half width at the foot, in meters. */
-const RIDGE = { x: 10.3, z: 9, half: 3.5 } as const;
+export const TERRACE = { x: 9, z: -16, top: 5.2, slope: 7.8, height: 6.1 } as const;
+/**
+ * The ridge's foot near the creek's far bank, its half width at the foot, in meters, and the power by
+ * which its spine falls: below one, steeply under the terrace and gently past the gate.
+ */
+const RIDGE = { x: 10.3, z: 9, half: 3.5, sag: 0.45 } as const;
 
 const noise = new Noise(11);
 const rimNoise = new Noise(13);
-const { smoothstep } = math;
+const { lerp, smoothstep } = math;
 
 /** The angle from `a` to `b`, from -π to π. */
 const turn = (a: number, b: number) => {
@@ -195,7 +198,7 @@ export const streamHalf = (x: number) =>
  * over how many meters. The west fall, seen in profile from the opening view, keeps more of its
  * width than the east one, which faces the camera.
  */
-const LIP_NARROW = { west: 0.14, east: 0.18, from: 0.6, to: 4.5 } as const;
+const LIP_NARROW = { west: 0.19, east: 0.32, from: 0.6, to: 5.5 } as const;
 
 /** The share of the creek's width that it has lost at x, by its nearness to either lip. */
 function lipNarrowing(x: number): number {
@@ -295,8 +298,11 @@ let lipEdges:
 	| { nx: number; nz: number; line: number; bearing: number; width: number }[]
 	| undefined;
 
-/** The band of raked gravel behind the creek: where it starts and ends along x, and its height. */
-export const GRAVEL = { from: -15, to: 8, height: 0.62 } as const;
+/**
+ * The band of raked gravel behind the creek: where it starts and ends along x, its height, and how far
+ * it keeps from the foot of the creek's bank, in meters.
+ */
+export const GRAVEL = { from: -15, to: 3, height: 0.62, shore: 0.5 } as const;
 
 /** The gravel band's middle line: an S from behind the west bank to the foot of the hill. */
 export const gravelLine = smoothLine([
@@ -308,7 +314,7 @@ export const gravelLine = smoothLine([
 ]);
 
 /** The gravel band's half width at x: broadest in its middle. */
-const gravelHalf = (x: number) =>
+export const gravelHalf = (x: number) =>
 	2.2 + 0.7 * Math.sin(((x - GRAVEL.from) / (GRAVEL.to - GRAVEL.from)) * Math.PI);
 
 /**
@@ -316,11 +322,10 @@ const gravelHalf = (x: number) =>
  * the ground: its middle, its radius and, for an island, its height. The raked lines ring them.
  */
 export const ISLANDS: readonly { x: number; z: number; r: number; h: number }[] = [
-	{ x: -8.7, z: 3.3, r: 1.9, h: 0.5 },
+	{ x: -9.2, z: 3.5, r: 2.7, h: 0.5 },
 	{ x: -12.4, z: 4.7, r: 0.8, h: 0.25 },
-	{ x: -3.4, z: 7.8, r: 1.0, h: 0.3 },
-	{ x: 1.9, z: 5.1, r: 1.3, h: 0.38 },
-	{ x: 6.2, z: 7.3, r: 0.9, h: 0.28 },
+	{ x: -3.6, z: 6, r: 1.15, h: 0.32 },
+	{ x: 1.8, z: 5.2, r: 1.6, h: 0.4 },
 ];
 
 /** A point's place in the gravel band: its signed distance across the band, and from its edge. */
@@ -331,7 +336,8 @@ export function gravelPlace(x: number, z: number): { across: number; edge: numbe
 	// Past either end the distance runs from the end's middle, which rounds the caps.
 	const beyond = x - cx;
 	const reach = Math.hypot(beyond, across);
-	return { across, edge: reach - gravelHalf(cx) };
+	const shore = streamZ(x) - bankAt(x).to * streamHalf(x) - GRAVEL.shore;
+	return { across, edge: Math.max(reach - gravelHalf(cx), z - shore) };
 }
 
 /** How far a point lies from the nearest island's rim, in meters: below zero inside one. */
@@ -352,7 +358,44 @@ const smoothMax = (a: number, b: number, k: number) => {
  * The hill's broken slope: the heights over which it grows in, and how far it steps up and down, in
  * meters. It stays soft, since the sunk boulders on it make its rock.
  */
-const CRAGS = { from: [0.9, 2], step: 0.7 } as const;
+const CRAGS = { from: [0.9, 2], step: 1.1 } as const;
+/**
+ * The ledges of the hill's rock: the height of one, how far their heights wander along the slope and
+ * how close to a true step they come, and the distances from the ridge's spine over which they begin,
+ * in meters.
+ */
+const LEDGES = { rise: 1, wander: 1.2, share: 0.8, beside: [1.9, 2.9] } as const;
+/**
+ * The rock shelves on the hill's front and its right side: the heights of their tops, in meters,
+ * between which stand steep dark faces; the share of a rise over which its face climbs; how far the
+ * tops' heights wander along the slope, and how far small breaks move a face, in meters; the noise
+ * between which a shelf runs out into the open slope; the distances from the ridge's spine over which
+ * they begin, in meters; and the way that they face, as a unit vector
+ * along x and z, with the shares of it over which they set in, so the hill's back keeps its slope.
+ */
+const SHELVES = {
+	tops: [0.4, 1.25, 2.6, 3.5, 4.9, 6.1],
+	face: [0.4, 0.68],
+	wander: 0.9,
+	breaks: 0.55,
+	open: [-0.3, -0.08],
+	beside: [1, 1.9],
+	way: [0.62, 0.78],
+	turned: [-0.15, 0.25],
+} as const;
+
+/** A height on the slope, moved to the shelf that it lies on or to the face between two. */
+function shelved(height: number): number {
+	const { tops, face } = SHELVES;
+	for (let k = 1; k < tops.length; k++) {
+		const [low, high] = [tops[k - 1] as number, tops[k] as number];
+		if (height < high)
+			return height < low
+				? height
+				: low + (high - low) * smoothstep((height - low) / (high - low), face[0], face[1]);
+	}
+	return height;
+}
 
 /**
  * The hill that rises to the terrace, with rocky shoulders on its slopes, and the ridge that runs
@@ -370,7 +413,7 @@ function hill(x: number, z: number): number {
 	const rough = 0.6 * noise.fbm2(x * 0.35 + 21, z * 0.35, 3);
 	const fall = smoothstep(reach + rough, TERRACE.top, TERRACE.top + TERRACE.slope);
 	const mound = 0.2 + (TERRACE.height - 0.2) * (1 - fall * fall * (3 - 2 * fall));
-	const spine = TERRACE.height - 0.3 - (TERRACE.height - 1.1) * along ** 0.85;
+	const spine = TERRACE.height - 0.3 - (TERRACE.height - 1.1) * along ** RIDGE.sag;
 	const side = smoothstep(
 		across + rough,
 		RIDGE.half * (1.4 - 0.6 * along),
@@ -383,18 +426,42 @@ function hill(x: number, z: number): number {
 		smoothstep(height, CRAGS.from[0], CRAGS.from[1]) *
 		smoothstep(reach, TERRACE.top + 0.4, TERRACE.top + 1.6);
 	if (steep <= 0) return height;
-	return height + steep * CRAGS.step * noise.fbm2(x * 0.55 + 61, z * 0.55 + 13, 2);
+	const broken = height + steep * CRAGS.step * noise.fbm2(x * 0.55 + 61, z * 0.55 + 13, 2);
+	// The rock stands in ledges: upright risers with narrow treads between them, at heights that wander
+	// along the slope. They end beside the ridge, where the steps climb.
+	const wander = LEDGES.wander * noise.fbm2(x * 0.32 + 5, z * 0.32 + 77, 2);
+	const level = (broken + wander) / LEDGES.rise;
+	const whole = Math.floor(level);
+	const stepped = LEDGES.rise * (whole + smoothstep(level - whole, 0.42, 0.78)) - wander;
+	const share = steep * LEDGES.share * smoothstep(across, LEDGES.beside[0], LEDGES.beside[1]);
+	const back = lerp(broken, stepped, share);
+	const facing =
+		((x - TERRACE.x) * SHELVES.way[0] + (z - TERRACE.z) * SHELVES.way[1]) / Math.max(reach, 1e-3);
+	const front = smoothstep(facing, SHELVES.turned[0], SHELVES.turned[1]);
+	if (front <= 0) return back;
+	const drift =
+		SHELVES.wander * noise.fbm2(x * 0.24 + 83, z * 0.24 + 19, 2) +
+		SHELVES.breaks * noise.fbm2(x * 1.1 + 7, z * 1.1 + 45, 2);
+	const open = smoothstep(
+		noise.fbm2(x * 0.3 + 121, z * 0.3 + 3, 2),
+		SHELVES.open[0],
+		SHELVES.open[1],
+	);
+	const shelf = lerp(
+		broken,
+		shelved(height + drift) - 0.6 * drift,
+		steep * smoothstep(across, SHELVES.beside[0], SHELVES.beside[1]) * open,
+	);
+	return lerp(back, shelf, front);
 }
 
 /** The height of the dry land at a point, before the creek's channel cuts it. */
 /**
  * The level landing on the ridge where the gate stands with a lantern on each side, between the
  * lower and upper flights of steps: its middle, its level radius, wide enough for both lanterns'
- * feet, and the meters over which it blends into the slope.
+ * feet, the meters over which it blends into the slope, and its height over the water.
  */
-export const LANDING = { x: 11.2, z: 2.5, radius: 5, blend: 1.8 } as const;
-/** The landing's height: the slope's own height at its middle, found once. */
-let landingHeight: number | undefined;
+export const LANDING = { x: 11.2, z: 2.5, radius: 5, blend: 1.8, height: 1.75 } as const;
 
 /**
  * The flights of steps from the creek's far bank up to the statue, about 30 steps as the concept
@@ -411,11 +478,11 @@ export const STAIRS = {
 	foot: [9.4, 10.15],
 	half: 1,
 	gate: 3.24,
-	reach: 13.4,
-	steps: [11, 3, 7, 9],
+	reach: 11.8,
+	steps: [7, 5, 8, 10],
 	rest: 1.2,
-	keep: 0.8,
-	blend: 1.4,
+	keep: 0.7,
+	blend: 0.9,
 } as const;
 
 /**
@@ -482,21 +549,20 @@ export function flights(): readonly Flight[] {
 	// The top flight climbs past the terrace's edge and cuts into the ledge's front, up to its top.
 	const head = LEDGE.wide - LEDGE.cut;
 	const middle = (STAIRS.reach + head) / 2;
-	landingHeight ??= slopeHeight(LANDING.x, LANDING.z);
 	const top = ledgeTop();
 	const [lower, turn, first, second] = STAIRS.steps;
-	const rise = (top - landingHeight) / (turn + first + second);
-	const turned = landingHeight + rise * turn;
+	const rise = (top - LANDING.height) / (turn + first + second);
+	const turned = LANDING.height + rise * turn;
 	const rest = turned + rise * first;
 	flightList = [
 		{
 			from: STAIRS.foot,
 			to: front,
 			low: slopeHeight(STAIRS.foot[0], STAIRS.foot[1]),
-			high: landingHeight,
+			high: LANDING.height,
 			steps: lower,
 		},
-		{ from: back, to: down(STAIRS.reach), low: landingHeight, high: turned, steps: turn },
+		{ from: back, to: down(STAIRS.reach), low: LANDING.height, high: turned, steps: turn },
 		{
 			from: down(STAIRS.reach),
 			to: down(middle + STAIRS.rest / 2),
@@ -541,10 +607,7 @@ function landHeight(x: number, z: number): number {
 			LANDING.radius,
 			LANDING.radius + LANDING.blend,
 		);
-	if (level > 0) {
-		landingHeight ??= slopeHeight(LANDING.x, LANDING.z);
-		height += (landingHeight - height) * level;
-	}
+	height += (LANDING.height - height) * level;
 	// Under each flight the ground runs as an even ramp from its foot to its head, which the steps
 	// sit on, and it blends back into the slope beside it and past its ends. Where two flights meet
 	// at a turn, each holds the ground beside it, so every tread stays above its ground and every
@@ -717,12 +780,14 @@ const LIP_BED = { under: 0.2, uneven: 0.35, reach: 1.4 } as const;
 
 /**
  * The seat that the ground's mesh leaves for the finer rock at each lip: how deep it lies, how far up
- * the creek it is whole and where it ends, in meters, and how wide it is, in half widths.
+ * the creek it is whole and where it ends, in meters, how wide it is, in half widths, and the heights
+ * over the water between which it ends on the banks, in meters: the finer rock covers the wet ground
+ * alone, so a seat in the dry bank would show as a notch in the cliff's edge.
  */
-export const LIP_SEAT = { deep: 0.62, whole: 0.5, ends: 1.1, wide: 1.3 } as const;
+export const LIP_SEAT = { deep: 0.62, whole: 0.5, ends: 1.1, wide: 1.3, dry: [0.02, 0.3] } as const;
 
-/** How far the ground's mesh lies under the ground at a point, to seat the rock at a lip, in meters. */
-function lipSeat(x: number, z: number): number {
+/** How far the ground's mesh lies under the ground at a point of height `y`, to seat the rock at a lip, in meters. */
+function lipSeat(x: number, y: number, z: number): number {
 	const lip = x < 0 ? LIPS.west : LIPS.east;
 	const slope = streamSlope(lip);
 	const length = Math.hypot(1, slope);
@@ -732,8 +797,59 @@ function lipSeat(x: number, z: number): number {
 	return (
 		LIP_SEAT.deep *
 		(1 - smoothstep(back, LIP_SEAT.whole, LIP_SEAT.ends)) *
-		(1 - smoothstep(across, LIP_SEAT.wide - 0.2, LIP_SEAT.wide - 0.05))
+		(1 - smoothstep(across, LIP_SEAT.wide - 0.2, LIP_SEAT.wide - 0.05)) *
+		(1 - smoothstep(y, WATER + LIP_SEAT.dry[0], WATER + LIP_SEAT.dry[1]))
 	);
+}
+
+/**
+ * How the ground rounds down into the rock along the rim: how far in from the edge it begins, how far
+ * it falls by the edge and the share of both that is uneven, in meters; and the half widths from the
+ * creek's middle over which it grows, so the banks at the lips stand as they are.
+ */
+const RIM_ROUND = { wide: 0.75, deep: 0.34, uneven: 0.45, beside: [1.5, 2.3] } as const;
+/** No part of the rim lies nearer the cliff's middle than this, in meters. */
+const RIM_LEAST = RIM * 0.75;
+
+/** The rim's radius at even steps of the bearing, for the many points of the ground that ask for it. */
+let rimTable: Float32Array | undefined;
+const RIM_STEPS = 8192;
+
+/** The rim's radius at a bearing, to within a few millimeters, from the table. */
+function rimNear(bearing: number): number {
+	rimTable ??= Float32Array.from({ length: RIM_STEPS + 1 }, (_, k) =>
+		rimRadius((k / RIM_STEPS) * 2 * Math.PI - Math.PI),
+	);
+	const at = Math.min(RIM_STEPS - 1e-6, Math.max(0, (bearing / (2 * Math.PI) + 0.5) * RIM_STEPS));
+	const k = Math.floor(at);
+	return lerp(rimTable[k] as number, rimTable[k + 1] as number, at - k);
+}
+
+/** How far the ground has rounded down at a point, in meters: a quarter turn that ends at the rim. */
+export function rimRound(x: number, z: number): number {
+	const away = Math.hypot(x, z);
+	if (away < RIM_LEAST - RIM_ROUND.wide * 2) return 0;
+	const edge = rimNear(bearingOf(x, z)) - away;
+	if (edge > RIM_ROUND.wide * 2) return 0;
+	const clear = smoothstep(fromStream(x, z), RIM_ROUND.beside[0], RIM_ROUND.beside[1]);
+	if (clear === 0) return 0;
+	const vary = 1 + RIM_ROUND.uneven * noise.fbm2(x * 0.7 + 57, z * 0.7, 2) * 2;
+	const t = 1 - edge / (RIM_ROUND.wide * vary);
+	if (t <= 0) return 0;
+	return clear * RIM_ROUND.deep * vary * (1 - Math.sqrt(1 - Math.min(t, 0.98) ** 2));
+}
+
+/**
+ * How much further the ground rounds down at the edge of a round foot than at its middle, in meters:
+ * how deep a wide plant on the rim sinks, so its low side does not hang over the slope.
+ */
+export function rimFall(x: number, z: number, reach: number): number {
+	let most = 0;
+	for (let k = 0; k < 16; k++) {
+		const angle = (k / 16) * Math.PI * 2;
+		most = Math.max(most, rimRound(x + Math.cos(angle) * reach, z + Math.sin(angle) * reach));
+	}
+	return Math.max(0, most - rimRound(x, z));
 }
 
 /** The height of the ground at a point, on the cliff's top. */
@@ -745,7 +861,7 @@ export function groundHeight(x: number, z: number): number {
 	const sill = Math.min(-0.5 * LIP_BED.under, LIP_BED.uneven * cobbles - LIP_BED.under);
 	const bed = cut + (sill - cut) * nearLip(x, LIP_BED.reach);
 	const { from, to } = bankAt(x);
-	return bed + (landHeight(x, z) - bed) * smoothstep(d, from, to);
+	return bed + (landHeight(x, z) - bed) * smoothstep(d, from, to) - rimRound(x, z);
 }
 
 /** The bearing of a point about the cliff's middle, from +x toward +z. */
@@ -768,21 +884,24 @@ export function cameraFloor(x: number, z: number): number {
 }
 
 /** Linear colors of the ground: autumn-olive moss, its darker and browner patches, soil and rock. */
-const MOSS = [0.13, 0.115, 0.034];
-const MOSS_DARK = [0.085, 0.086, 0.022];
+const MOSS = [0.061, 0.064, 0.02];
+const MOSS_DARK = [0.037, 0.043, 0.014];
 /** The green of the moss mats that fill the hollows between the rock shelves. */
-const MOSS_GREEN = [0.062, 0.08, 0.024];
-const MOSS_BROWN = [0.12, 0.085, 0.022];
+const MOSS_GREEN = [0.034, 0.044, 0.014];
+const MOSS_BROWN = [0.074, 0.052, 0.017];
 /** The light, yellow-green moss in the sunnier patches. */
 const MOSS_LIGHT = [0.285, 0.21, 0.04];
 /** The bright olive moss in the band beside each flight of steps, between the slabs and the walls. */
-const MOSS_BRIGHT = [0.15, 0.145, 0.034];
-const BED = [0.53, 0.49, 0.4];
-const BED_POOL = [0.18, 0.165, 0.13];
+const MOSS_BRIGHT = [0.08, 0.086, 0.024];
+const BED = [0.39, 0.46, 0.4];
+/** The bed in the pool and along the creek's deep middle: gravel under a blue-green film of algae. */
+const BED_DEEP = [0.17, 0.27, 0.255];
+/** The bed close under the banks: wet gray-brown stones and silt. */
+const BED_SHORE = [0.085, 0.076, 0.058];
 const MUD = [0.06, 0.05, 0.035];
-const STONE = [0.095, 0.093, 0.086];
+const STONE = [0.056, 0.055, 0.051];
 /** The pale grey of the rock shelves that lie open between the moss. */
-const PAVING = [0.2, 0.195, 0.185];
+const PAVING = [0.105, 0.102, 0.096];
 /**
  * The ground's tones that seed the palette's classes, for the class test: a grey rock, a dark
  * green and a gold. The rendered classes are measured in the round; these hold the intent.
@@ -799,19 +918,35 @@ export interface GroundZones {
 const ZONES: GroundZones = { shelf: 0, mats: 0, lichen: 0 };
 
 /**
+ * How far moss covers the creek's bank whatever its slope, from 0 to 1: from the water's edge to the
+ * top of the bank, in half widths from the creek's middle.
+ */
+const MOSSY_BANK = { from: [0.96, 1.04], to: [1.4, 1.75] } as const;
+const mossyBank = (x: number, z: number): number => {
+	const d = fromStream(x, z);
+	return (
+		smoothstep(d, MOSSY_BANK.from[0], MOSSY_BANK.from[1]) *
+		(1 - smoothstep(d, MOSSY_BANK.to[0], MOSSY_BANK.to[1]))
+	);
+};
+
+/**
  * The ground's cover at a point: broad shelves of bare rock break the lawn, as the concept's
  * ground shows rock between its moss; a low field picks the shelves, dark moss mats fill the
  * hollows between them, and gold lichen crusts the rock's tops and rims. The water keeps its bed.
  */
 export function groundZones(x: number, z: number, y: number, out: GroundZones): void {
 	const under = 1 - smoothstep(y, WATER - 0.25, WATER - 0.06);
-	const shelf = smoothstep(noise.fbm2(x * 0.07 + 31, z * 0.07 - 7, 3), -0.08, 0.14) * (1 - under);
+	const shelf =
+		smoothstep(noise.fbm2(x * 0.07 + 31, z * 0.07 - 7, 3), -0.08, 0.14) *
+		(1 - under) *
+		(1 - mossyBank(x, z));
 	out.shelf = shelf;
 	out.mats =
 		(1 - shelf) * smoothstep(noise.fbm2(x * 0.16 - 17, z * 0.16 + 5, 3), -0.1, 0.3) * (1 - under);
 	out.lichen =
 		shelf *
-		(0.45 + 0.55 * 4 * shelf * (1 - shelf)) *
+		(0.32 + 0.45 * 4 * shelf * (1 - shelf)) *
 		smoothstep(noise.fbm2(x * 0.45 + 11, z * 0.45, 2), 0, 0.35);
 }
 
@@ -821,7 +956,7 @@ export function groundZones(x: number, z: number, y: number, out: GroundZones): 
  * lichen on the rock. Exported so the class test can sample where each zone lies.
  */
 export function groundColor(x: number, z: number, y: number, slope: number, out: number[]): void {
-	const wet = 1 - smoothstep(y, WATER - 0.04, WATER + 0.16);
+	const wet = 1 - smoothstep(y, WATER - 0.12, WATER + 0.02);
 	const under = 1 - smoothstep(y, WATER - 0.25, WATER - 0.06);
 	const dark = smoothstep(noise.fbm2(x * 0.11 + 9, z * 0.11, 3), 0.02, 0.32);
 	const brown = smoothstep(noise.fbm2(x * 0.19, z * 0.19 + 9, 3), 0.12, 0.38);
@@ -830,10 +965,12 @@ export function groundColor(x: number, z: number, y: number, slope: number, out:
 	const edge =
 		(1 - smoothstep(rimRadius(bearingOf(x, z)) - Math.hypot(x, z), 0.1, 0.75)) *
 		(0.55 + 0.45 * noise.value2(x * 2.7, z * 2.7));
-	const rocky = Math.max(
-		smoothstep(slope + 0.18 * noise.fbm2(x * 1.4 + 31, z * 1.4, 2), 0.42, 0.72),
-		edge,
-	);
+	// Under the water the bank's dark rock and the bed's gravel mix in tongues and patches of each size.
+	const ragged =
+		0.18 * noise.fbm2(x * 1.4 + 31, z * 1.4, 2) +
+		0.55 * under * noise.fbm2(x * 2.6 + 57, z * 2.6, 3);
+	const steep = smoothstep(slope + ragged, 0.42 - 0.12 * under, 0.72 + 0.2 * under);
+	const rocky = Math.max(steep * (1 - 0.92 * mossyBank(x, z)), edge);
 	const shade = 0.8 + 0.4 * noise.value2(x * 1.7, z * 1.7);
 	const light = smoothstep(noise.fbm2(x * 0.15 + 21, z * 0.15 + 4, 3), 0.08, 0.4);
 	const band = stairBand(x, z);
@@ -844,6 +981,8 @@ export function groundColor(x: number, z: number, y: number, slope: number, out:
 	// The bed's cobbles: soft pale and dark shapes that show through the clear water, with no edge
 	// sharp enough to read as a line.
 	const pool = poolShare(x);
+	const deep = Math.max(pool, 0.75 * (1 - smoothstep(fromStream(x, z), 0.15, 0.8)));
+	const silt = smoothstep(fromStream(x, z), 0.66, 0.94);
 	const cobble =
 		0.78 +
 		(0.3 + 0.5 * pool) * noise.fbm2(x * 2.1 + 41, z * 2.1, 2) -
@@ -851,10 +990,11 @@ export function groundColor(x: number, z: number, y: number, slope: number, out:
 	for (let c = 0; c < 3; c++) {
 		const moss = (MOSS[c] as number) + ((MOSS_DARK[c] as number) - (MOSS[c] as number)) * dark;
 		const browned = moss + ((MOSS_BROWN[c] as number) - moss) * brown * 0.7;
-		const patchy = browned + ((MOSS_LIGHT[c] as number) - browned) * light * 0.35;
+		const patchy = browned + ((MOSS_LIGHT[c] as number) - browned) * light * 0.15;
 		const bright = patchy + ((MOSS_BRIGHT[c] as number) - patchy) * band;
 		const shore = bright + ((MUD[c] as number) - bright) * wet;
-		const gravel = (BED[c] as number) + ((BED_POOL[c] as number) - (BED[c] as number)) * pool;
+		const clear = (BED[c] as number) + ((BED_DEEP[c] as number) - (BED[c] as number)) * deep;
+		const gravel = clear + ((BED_SHORE[c] as number) - clear) * silt;
 		const ground = shore + (gravel * cobble - shore) * under;
 		const rockyHigh = Math.max(rocky, high * 0.25);
 		const stone = ground + ((STONE[c] as number) - ground) * rockyHigh;
@@ -865,8 +1005,35 @@ export function groundColor(x: number, z: number, y: number, slope: number, out:
 	}
 }
 
+/** The ground's slope over `step` meters each way about a point, in meters of height per meter along x and z. */
+export const groundSlope = (x: number, z: number, step: number): readonly [number, number] => [
+	(groundHeight(x + step, z) - groundHeight(x - step, z)) / (2 * step),
+	(groundHeight(x, z + step) - groundHeight(x, z - step)) / (2 * step),
+];
+
+/**
+ * The steepest ground that a loose stone rests on, in meters of height per meter, and the least
+ * distance over which a small stone's slope is measured, in meters.
+ */
+const REST = { steepest: 0.55, step: 0.08 } as const;
+
+/**
+ * How a loose stone rests on the ground: turned about its own height by `turn`, and leaning with the
+ * slope under it, so no side of it hangs in the air. Undefined where the ground is too steep to hold it.
+ */
+export function restOn(x: number, z: number, size: number, turn: number): Quat | undefined {
+	const [sx, sz] = groundSlope(x, z, Math.max(size, REST.step));
+	if (Math.hypot(sx, sz) > REST.steepest) return undefined;
+	const [c, s] = [Math.cos(turn / 2), Math.sin(turn / 2)];
+	// The shortest turn from up to the ground's normal, after the stone's own turn.
+	const steep = Math.hypot(1, sx, sz);
+	const length = Math.sqrt(2 * steep * (steep + 1));
+	const [tx, tz, tw] = [-sz / length, sx / length, (steep + 1) / length];
+	return [tx * c - tz * s, tw * s, tx * s + tz * c, tw * c];
+}
+
 /** The raked gravel's linear color. */
-const RAKED = [0.44, 0.33, 0.27] as const;
+const RAKED = [0.31, 0.234, 0.194] as const;
 
 /** The last point whose height was asked for, since its picture needs its height, tone and cover. */
 const LAST = { x: Number.NaN, z: Number.NaN, y: 0 };
@@ -894,6 +1061,10 @@ const SCAN_MEANS = [
 	[0.08, 0.072, 0.061],
 	[0.27, 0.25, 0.185],
 ] as const;
+/** The linear color of open ground: damp, dark litter, as the ground's own material draws it. */
+const OPEN_GROUND = [0.046, 0.034, 0.018] as const;
+/** The litter's share of open ground. */
+const LITTER_SHARE = 0.55;
 /** A scratch for the scans' shares at a point. */
 const SHARES = [0, 0, 0, 0];
 
@@ -905,11 +1076,12 @@ export function groundTint(x: number, z: number, out: number[]): void {
 	groundColor(x, z, sameHeight(x, z), 0, out);
 	groundCover(x, z, SHARES);
 	const raked = rakedAt(x, z);
+	const open = (SHARES[1] as number) / LITTER_SHARE;
 	for (let c = 0; c < 3; c++) {
 		let mean = 0;
 		for (let k = 0; k < 4; k++)
 			mean += (SHARES[k] as number) * ((SCAN_MEANS[k] as readonly number[])[c] as number);
-		const tone = out[c] as number;
+		const tone = lerp(out[c] as number, OPEN_GROUND[c] as number, open);
 		out[c] = (tone + ((RAKED[c] as number) - tone) * raked) / mean;
 	}
 }
@@ -920,11 +1092,11 @@ export function groundTint(x: number, z: number, out: number[]): void {
  */
 export function groundCover(x: number, z: number, out: number[]): void {
 	const y = sameHeight(x, z);
-	const shore = Math.max(1 - smoothstep(y, WATER - 0.06, WATER + 0.1), rakedAt(x, z));
+	const shore = Math.max(1 - smoothstep(y, WATER - 0.12, WATER + 0.03), rakedAt(x, z));
 	groundZones(x, z, y, ZONES);
 	const open = ZONES.shelf * (1 - ZONES.mats) * (1 - shore);
 	out[0] = 1 - shore - 0.7 * open;
-	out[1] = 0.55 * open;
+	out[1] = LITTER_SHARE * open;
 	out[2] = 0.15 * open;
 	out[3] = shore;
 }
@@ -933,7 +1105,7 @@ export function groundCover(x: number, z: number, out: number[]): void {
  * The raked lines of the gravel: the meters between two lines, how many closed rings run around
  * each island, and the texels of the map that steers them, one map over the band's box.
  */
-const RAKE = { spacing: 0.17, rings: 9, texels: 512 } as const;
+const RAKE = { spacing: 0.24, rings: 6, texels: 512 } as const;
 /** The box of the rake map on the ground: its corner and its size, in meters. */
 const RAKE_BOX = { x: GRAVEL.from - 4, z: 4.5, size: GRAVEL.to - GRAVEL.from + 8 } as const;
 
@@ -1083,7 +1255,7 @@ fn surface(input: SurfaceInput) -> Surface {
     let fine = 0.62 * value3(turned * 2.7) + 0.38 * value3(turned * 10.3 + 17.0) - 0.5;
     let patches = fbm3(p * 0.55, 3);
     let hue = tone.b / max(max(tone.r, tone.g), 1e-4);
-    let shore = max(1.0 - smoothstep(material.water - 0.06, material.water + 0.1, p.y + 0.12 * fine), raked);
+    let shore = max(1.0 - smoothstep(material.water - 0.12, material.water + 0.03, p.y + 0.12 * fine), raked);
     let open = smoothstep(0.34, 0.72, hue + 0.42 * fine) * (1.0 - shore);
     let thin = 0.8 * smoothstep(0.34, 0.62, patches + 0.5 * fine) * (1.0 - shore) * (1.0 - open);
     // Moss creeps over the open rock in patches, and earth with needles and leaves gathers in the
@@ -1092,8 +1264,10 @@ fn surface(input: SurfaceInput) -> Surface {
     let creep = open * smoothstep(0.3, 0.46, drift) * smoothstep(0.6, 0.85, n.y);
     // The rock shows through the earth in a few broad places, and small stones lie in patches on it.
     let shown = (open - creep) * smoothstep(0.6, 0.74, value3(p * 0.7 + 23.0) + 0.3 * fine);
-    let gritty = (open - creep - shown) * smoothstep(0.66, 0.78, value3(p * 1.9 + 5.0) + 0.3 * fine);
-    let earth = open - creep - shown - gritty;
+    // Earth lies on what faces up. It slides off a steep side, which stays bare rock.
+    let holds = smoothstep(0.7, 0.88, n.y + 0.22 * fine);
+    let gritty = holds * (open - creep - shown) * smoothstep(0.66, 0.78, value3(p * 1.9 + 5.0) + 0.3 * fine);
+    let earth = (open - creep - shown - gritty) * holds;
     let pebbled = gritty + 0.4 * shown;
     let bed = shore + pebbled;
     let stony = open - creep - earth - pebbled;
@@ -1182,16 +1356,17 @@ fn surface(input: SurfaceInput) -> Surface {
     // Several mosses share the ground: fresh green, deep green and gold, each in cushions of its own,
     // and a little of it has turned brown.
     let kinds = value3(p * 0.8 + 41.0) + 0.5 * (value3(p * 2.9 + 13.0) - 0.5);
-    muted *= mix(vec3f(0.62, 0.98, 0.62), vec3f(0.95, 1.32, 0.72), smoothstep(0.3, 0.48, kinds));
-    muted *= mix(vec3f(1.0), vec3f(1.38, 1.05, 0.7), smoothstep(0.58, 0.74, kinds));
+    muted *= mix(vec3f(0.74, 0.88, 0.5), vec3f(1.16, 1.18, 0.56), smoothstep(0.3, 0.48, kinds));
+    muted *= mix(vec3f(1.0), vec3f(1.38, 1.05, 0.7), smoothstep(0.5, 0.68, kinds));
     muted *= mix(vec3f(1.0), vec3f(0.95, 0.62, 0.66), 0.7 * smoothstep(0.66, 0.84, value3(p * 1.3 + 7.0)));
     // The hollows between the cushions of moss lie in shade.
     muted *= mix(0.6, 1.3, smoothstep(0.45, 0.95, moss.a));
     // Moss that thins out toward the soil or stands on rock keeps its own color, not the rock's.
-    let olive = mix(tone, vec3f(0.1, 0.092, 0.024), smoothstep(0.3, 0.6, hue));
-    let groove = 1.0 - 0.2 * seen * (0.5 - 0.5 * wave);
+    let olive = mix(tone, vec3f(0.076, 0.067, 0.018), smoothstep(0.3, 0.6, hue));
+    let groove = 1.0 - 0.28 * seen * (0.5 - 0.5 * wave);
     // The open rock is weathered: warmer and darker than its tone, with stains that vary over meters.
-    let weathered = dot(tone, vec3f(0.3, 0.6, 0.1)) * vec3f(0.62, 0.47, 0.32);
+    // A steep face sheds its soil, so it keeps the rock's own grey.
+    let weathered = dot(tone, vec3f(0.3, 0.6, 0.1)) * mix(vec3f(0.6, 0.57, 0.53), vec3f(0.62, 0.47, 0.32), holds);
     let stone = mix(tone * 0.5, weathered, 0.55 + 0.45 * smoothstep(0.35, 0.7, value3(p * 0.8 + 3.0)));
     let laid = mix(mix(stone, tone, shore), material.gravel * groove, raked);
     let litter = mix(HUMUS_TONE, SOIL_TONE, smoothstep(0.3, 0.68, value3(p * 0.9 + 31.0) + 0.35 * fine));
@@ -1214,20 +1389,20 @@ fn surface(input: SurfaceInput) -> Surface {
     s.normal = bent;
     s.diffuseNormal = bent;
     s.ambientNormal = bent;
-    // The shore stays wet: darker, and smooth enough to catch the sky.
+    // The shore stays wet: darker, and a little smoother than the dry ground, too rough for a white glint.
     let wet = (1.0 - smoothstep(material.water + 0.02, material.water + 0.2, p.y + 0.15 * fine)) * (1.0 - raked);
     s.baseColor *= 1.0 - 0.4 * wet;
     // Under the water the ripples gather the sun into a moving net, which sinks away with the depth.
     let sunk = material.water - p.y;
     if (material.ripples > 0.0 && sunk > 0.0) {
-        s.baseColor *= ripple_light(p.xz, sunk, max(length(dx), length(dy)), material.ripples, frame.time);
+        s.baseColor *= ripple_light(p, n, sunk, max(length(dx), length(dy)), material.ripples, engine_frame.sun_direction.xyz, frame.time);
     }
     // Seen through water the bed is darker, and it has next to no shine of its own.
     s.baseColor *= mix(1.0, UNDER_WATER * material.bedLight, smoothstep(0.0, 0.25, sunk));
     // The ground is dry litter, moss and weathered rock, so a sun ahead lays no shine on it. Only the
     // band at the water's edge stays wet.
     let dry = mix(max(d.z, 0.72), 1.0, 0.85 * open);
-    s.roughness = mix(mix(dry, 0.32, 0.75 * wet), 1.0, smoothstep(-0.01, 0.04, sunk));
+    s.roughness = mix(mix(dry, 0.58, 0.75 * wet), 1.0, smoothstep(-0.01, 0.04, sunk));
     s.occlusion = d.w;
     s.occlusionDirect = 1.0;
     return s;
@@ -1297,13 +1472,36 @@ export function landArrays(quads: number): { arrays: MeshArrays; rim: Float32Arr
 	const positions = arrays.positions as Float32Array;
 	splitAlongGround(positions, arrays.indices as Uint32Array);
 	for (let v = 0; v < positions.length; v += 3)
-		(positions[v + 1] as number) -= lipSeat(positions[v] as number, positions[v + 2] as number);
+		(positions[v + 1] as number) -= lipSeat(
+			positions[v] as number,
+			positions[v + 1] as number,
+			positions[v + 2] as number,
+		);
 	const edge = terrainEdge(quads);
 	const rim = new Float32Array(edge.length * 3);
 	edge.forEach((v, k) => {
 		rim.set(positions.subarray(v * 3, v * 3 + 3), k * 3);
 	});
 	return { arrays, rim };
+}
+
+/** The points of the line that places what stands on the rim, and the bearing that the rim starts from. */
+const RIM_LINE = { points: 1024, from: -0.75 * Math.PI } as const;
+
+/**
+ * The rim at even bearings, as the ground's own rim runs, but with the same points whatever the ground's
+ * detail: what takes its place from it stands alike on every device.
+ */
+export function rimLine(): Float32Array {
+	const line = new Float32Array(RIM_LINE.points * 3);
+	for (let k = 0; k < RIM_LINE.points; k++) {
+		const bearing = RIM_LINE.from + (2 * Math.PI * k) / RIM_LINE.points;
+		const reach = rimRadius(bearing);
+		const [x, z] = [Math.cos(bearing) * reach, Math.sin(bearing) * reach];
+		const y = groundHeight(x, z);
+		line.set([x, y - lipSeat(x, y, z), z], k * 3);
+	}
+	return line;
 }
 
 /** Makes the ground's mesh, whose detail grows with the preset, and its material. */

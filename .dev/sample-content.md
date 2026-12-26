@@ -32,6 +32,7 @@ The pinned commit holds 796 files, 378 MB in all. A fetch with the cache in plac
 | Colour grading tables in `.cube` and `.3dl` form | Colour grading (M2-F3) |
 | The Creek's pines, maples and garden plants (`sources/showcase/creek-pines/`, `creek-maples/`, `creek-garden-plants/`) and its ferns and hostas (`creek/plants.glb`), built by script in Blender. The garden's statue, lantern, gate, roof dragon and boulders (`creek-garden/`), finished in Blender from the Tripo3D downloads in `creek-raw/`. `creek/` also keeps `trees.glb`, which a test sketch loads, and `cave.glb`, which no code loads | The Creek showcase scene |
 | Four scanned surfaces from ambientCG, under CC0 (`sources/materials/creek-ground/`): moss, leaf-strewn soil, mossy rock and gravel, packed by `tools/samples/surfaces/creek-ground.ts` into two texture arrays of 7.0 MB | The ground, stones, cliff and moss of the Creek showcase scene |
+| The bark of the Creek's maples (`sources/materials/creek-bark/`), packed by `tools/samples/surfaces/maple-bark.ts` from a CC0 scan of Poly Haven into one small texture, with the bark's color above its height | The maples of the Creek showcase scene |
 | The island's stone pines, olives, holm oaks and oleanders (`sources/showcase/island/`), built by script in Blender | The island showcase scene |
 | The island's surface arrays (`sources/materials/island-town/`), packed by script from nine CC0 texture sets of Poly Haven | The island showcase scene |
 | The island's scanned furniture, pots, lamps, church door and covered car (`sources/showcase/island-objects/`) and its old olive trees (`sources/showcase/island-shade-tree/`), from CC0 models of Poly Haven | The island showcase scene |
@@ -134,9 +135,9 @@ In the table, a part of cards gives its full triangles and those of its coarsest
 | Island cypress: wood, leaves | 868, 322, 282; 6,972 to 3,488 |
 | Island oleander: stems, leaves and flowers | 192, 96, 96; 1,280 to 448 |
 | Each island plant's far card | 20 |
-| Creek tall pine: wood, needle mats, needles | 13,995, 6,498, 4,499; 5,600, 2,016, 1,120; 8,388 to 1,052 |
-| Creek narrow pine: wood, needle mats, needles | 11,982, 4,491, 1,495; 4,300, 1,548, 860; 6,408 to 804 |
-| Creek low pine: wood, needle mats, needles | 7,989, 2,995, 996; 5,300, 1,908, 1,060; 8,048 to 1,452 |
+| Creek tall pine: wood, needle mats, needles | 13,998, 6,499, 4,499; 7,180, 2,592, 1,440; 8,408 to 1,052 |
+| Creek narrow pine: wood, needle mats, needles | 11,990, 4,496, 1,496; 9,280, 3,348, 1,860; 6,388 to 800 |
+| Creek low pine: wood, needle mats, needles | 7,981, 2,991, 992; 7,198, 2,592, 1,440; 7,968 to 1,436 |
 | Creek garden statue: figure, slab | 29,999, 10,199, 2,999; 1,456, 728, 312 |
 | Creek garden lantern | 1,500, 900, 450 |
 | Creek garden gate | 5,969, 2,371, 871 |
@@ -148,9 +149,9 @@ In the table, a part of cards gives its full triangles and those of its coarsest
 | Creek garden moss cushion | 384, 128, 60 |
 | Creek garden autumn clump: body, tufts | 1,744, 1,154, 724; 2,352 to 296 |
 | Creek garden rim conifer: body, sprays | 1,088, 722, 618; 2,368 to 428 |
-| Creek garden maple: wood, leaves | 13,995, 4,997, 1,598; 27,984 to 3,500 |
+| Creek garden maple: wood, leaves | 13,995, 4,997, 1,598; 22,396 to 2,800 |
 
-The Creek's trees file takes 4,272 KB, its plants file 486 KB, its cave file 784 KB and its pines file 3,411 KB. The island's trees file takes 1,509 KB and its shrubs file 207 KB. The Creek garden's statue file takes 3,153 KB, its lantern 572 KB, its gate 2,250 KB, its roof dragon 672 KB, and its boulders 2,029 KB, 2,075 KB and 514 KB. Its ground plants file takes 1,005 KB and its maple 2,140 KB. A Creek tree's wood switches about 50 m and 100 m away on a screen 1,080 pixels high, and the island's tree wood about 40 m and 90 m away. The fern's levels switch about 24 m and 72 m away, and the hosta's about 21 m and 91 m away. The maple's wood switches about 9 m and 29 m away. Each switch follows the error that the build measures. A pine's lower levels have coarser needle mats. They cut the wood to about a third and an eighth of its triangles, and the tall pine's restored limbs leave its wood at about a half and a third. The cards of every crown start to thin where a median card spans the `cardThinning` setting's pixels, whatever the plant.
+The Creek's trees file takes 4,272 KB, its plants file 486 KB, its cave file 784 KB and its pines file 3,322 KB. The island's trees file takes 1,509 KB and its shrubs file 207 KB. The Creek garden's statue file takes 3,153 KB, its lantern 572 KB, its gate 2,250 KB, its roof dragon 672 KB, and its boulders 2,029 KB, 2,075 KB and 514 KB. Its ground plants file takes 1,005 KB and its maple 1,704 KB. A Creek tree's wood switches about 50 m and 100 m away on a screen 1,080 pixels high, and the island's tree wood about 40 m and 90 m away. The fern's levels switch about 24 m and 72 m away, and the hosta's about 21 m and 91 m away. The maple's wood switches about 9 m and 29 m away. Each switch follows the error that the build measures. A pine's lower levels have coarser needle mats. They cut the wood to about a third and an eighth of its triangles, and the tall pine's restored limbs leave its wood at about a half and a third. The cards of every crown start to thin where a median card spans the `cardThinning` setting's pixels, whatever the plant.
 
 An island plant's card is two upright quads crossed through its trunk and a level quad at two thirds of its crown's height. Cycles renders the plant from the side and from above onto a transparent film, with each surface's own color and no light, so the engine lights the card once. The views fill the card's atlas, the side on the left and the top on the right. Each quad carries its own back face, so the card's material draws one side. A two-sided material would turn the back's normals inward, and half of every card would light dark. The scene hands each plant over where its card stands 40 pixels tall in the drawn view, so the distance follows the plant's own height, the screen and the render scale.
 

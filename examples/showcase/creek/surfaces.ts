@@ -13,6 +13,7 @@ import type {
 	Texture,
 } from '@null3d/engine';
 import { type GroundPicture, groundPicture } from '@null3d/engine/ground';
+import { rock } from '../../lib/procedural';
 import { sampleUrl } from '../../lib/samples';
 import { CASTER_LAYER, groundCover, groundTint, RIM, sameHeight, WATER } from './land';
 
@@ -66,7 +67,7 @@ const mossyRockWgsl = /* wgsl */ `
 #import null3d::ground::{ground_away, ground_distance, ground_height, ground_normal, ground_reach, ground_share, ground_strongest, ground_tint, ground_turn, ground_weights}
 #import null3d::noise::{value3}
 
-struct Uniforms { rockTile: f32, mossTile: f32, relief: f32, moss: f32, cracks: f32, wet: f32, growth: f32, ledges: f32, water: f32, seeps: f32, damp: f32, dampFrom: f32, dampTo: f32, weeps: f32, crevices: f32, worn: f32, splash: f32, ripples: f32, foot: f32, groundBase: f32, groundArea: vec4f }
+struct Uniforms { rockTile: f32, mossTile: f32, relief: f32, moss: f32, cracks: f32, wet: f32, growth: f32, ledges: f32, water: f32, seeps: f32, damp: f32, dampFrom: f32, dampTo: f32, weeps: f32, crevices: f32, worn: f32, splash: f32, ripples: f32, foot: f32, drowned: f32, groundBase: f32, groundArea: vec4f }
 
 var scanColor: texture_2d_array<f32>;
 var scanDetail: texture_2d_array<f32>;
@@ -80,7 +81,7 @@ const MOSS_MEAN: vec3f = vec3f(0.069, 0.13, 0.015);
 /// The olive of moss that grows where the mesh's own colors name bare rock.
 const OLIVE: vec3f = vec3f(0.12, 0.112, 0.045);
 /// A boulder's bare stone.
-const BOULDER_TONE: vec3f = vec3f(0.109, 0.102, 0.089);
+const BOULDER_TONE: vec3f = vec3f(0.05, 0.047, 0.0415);
 /// The moss on a boulder, as green as the ground's round it.
 const GREENER: vec3f = vec3f(0.098, 0.118, 0.03);
 const ROCK_MEAN: vec3f = vec3f(0.08, 0.072, 0.061);
@@ -137,6 +138,8 @@ fn surface(input: SurfaceInput) -> Surface {
         rockBump += vec3f(d.x * 2.0 - 1.0, d.y * 2.0 - 1.0, 0.0) * axes.z;
     }
 
+    // The scan's own light and dark, about one, which a stone keeps under the water.
+    let veins = clamp(dot(rock.rgb / ROCK_MEAN, vec3f(0.3, 0.6, 0.1)), 0.35, 1.8);
     if (material.worn > 0.0) {
         // Water has worn the stone round and smooth. It keeps the scan's fine grain, a few broad
         // flats and one or two long cracks.
@@ -159,10 +162,13 @@ fn surface(input: SurfaceInput) -> Surface {
     }
     let broad = value3(p * 0.6);
     let fine = value3(p * 3.1);
-    let hue = tone.b / max(max(tone.r, tone.g), 1e-4);
-    let painted = (1.0 - smoothstep(0.36, 0.68, hue)) * material.growth;
+    // The mesh's green names the moss. A color that is almost black has no hue, so it names none.
+    let bright = max(tone.r, tone.g);
+    let hue = tone.b / max(bright, 1e-4);
+    let painted = (1.0 - smoothstep(0.36, 0.68, hue)) * smoothstep(0.0, 0.004, bright) * material.growth;
     // Moss of its own accord gathers on ledges and the tops of blocks, in broad patches.
-    var ledge = material.ledges * smoothstep(0.62, 1.15, n.y + 0.9 * (broad - 0.5) + 0.35 * (fine - 0.5));
+    // A face with cracks holds none where it stands steep, so the noise alone paints no round dots there.
+    var ledge = material.ledges * smoothstep(0.62 + 0.2 * material.crevices, 1.15, n.y + 0.9 * (broad - 0.5) + 0.35 * (fine - 0.5));
     // On a boulder its own marks and the slope decide, and small tufts and gaps break the edge. It thins out
     // over the proud places of the top.
     if (material.worn > 0.0) {
@@ -182,17 +188,31 @@ fn surface(input: SurfaceInput) -> Surface {
     var color = tone * min(rock.rgb / ROCK_MEAN, vec3f(1.7));
     var roughness = rockDetail.x;
     var occlusion = rockDetail.y;
-    // Silt fills the fine relief of a stone under the water.
+    // Under the water no shine shows a stone's relief, so its shading takes more of it.
     let sunk = select(0.0, smoothstep(0.02, 0.35, material.water - p.y), material.splash > 0.0);
-    var bump = rockBump * material.relief * (1.0 - 0.7 * sunk);
-    // Thin shaded cracks run down the face, and break its broad planes.
-    let seam = 1.0 - smoothstep(0.0, 0.065, abs(value3(vec3f(p.x * 1.9, p.y * 0.16, p.z * 1.9)) - 0.5));
+    var bump = rockBump * material.relief * (1.0 + 0.8 * sunk);
+    // Two sizes of noise, which bend the cracks and break the borders of the moss.
+    let bend = vec2f(value3(p * vec3f(1.3, 0.8, 1.3) + 71.0), value3(p * vec3f(3.7, 2.6, 3.7) + 37.0)) - 0.5;
+    // Thin shaded cracks wander down the face, and break its broad planes. Each one widens, thins out
+    // and ends, so none rules a line down the rock.
+    let strays = vec3f(p.x + 0.8 * bend.x + 0.22 * bend.y, p.y * 0.3, p.z - 0.7 * bend.x + 0.26 * bend.y);
+    let opened = smoothstep(0.38, 0.66, broad + 0.7 * bend.y);
+    let seam = opened * (1.0 - smoothstep(0.0, mix(0.02, 0.07, fine), abs(value3(strays * vec3f(1.9, 1.0, 1.9)) - 0.5)));
     color *= 1.0 - material.cracks * seam;
-    // Moss holds on in the wider cracks, in stretches where the water keeps them damp.
+    // The wall's stone is coarse: its hollows lie in shade of their own.
+    color *= mix(1.0, mix(0.42, 1.2, smoothstep(0.25, 0.65, rock.a)), material.crevices);
+    // Moss holds on in patches where the water keeps the face damp, and fills the stone's hollows first,
+    // so it ends in tufts and never on a line.
     if (material.crevices > 0.0) {
-        let crevice = 1.0 - smoothstep(0.03, 0.12, abs(value3(vec3f(p.x * 1.9, p.y * 0.16, p.z * 1.9)) - 0.5));
-        let damp = smoothstep(0.42, 0.62, value3(vec3f(p.x * 0.7, p.y * 0.3, p.z * 0.7) + 29.0));
-        share = max(share, material.crevices * crevice * damp + 0.22 * fine);
+        // What the mesh paints says where moss may grow. The noise and the stone's hollows draw its edge,
+        // so no patch shows the straight sides of the mesh's own columns.
+        let creeps = share + 1.1 * bend.x + 0.9 * bend.y + 0.7 * (0.5 - rock.a);
+        share *= smoothstep(0.3, 0.85, creeps);
+        // Broad patches of damp rock hold moss of their own: most of it on what faces up and in the dark
+        // cracks, and between them only where the stone is hollow.
+        let damp = smoothstep(0.5, 0.74, value3(vec3f(p.x * 0.55, p.y * 0.42, p.z * 0.55) + 29.0) + 0.3 * bend.x + 0.2 * bend.y);
+        let rest = max(smoothstep(0.05, 0.45, n.y), 0.8 * seam);
+        share = max(share, material.crevices * damp * (0.2 + 0.6 * rest + 1.1 * (0.5 - rock.a)));
     }
     if (share > 0.05) {
         // Moss lies on what faces up, so one plane serves it, tilted by the slope on steep faces.
@@ -209,13 +229,14 @@ fn surface(input: SurfaceInput) -> Surface {
         // The scan's green is held back, so the moss keeps the garden's olive.
         let ratio = c.rgb / MOSS_MEAN;
         var muted = mix(vec3f(dot(ratio, vec3f(0.3, 0.6, 0.1))), ratio, 0.35);
-        // Old growth lies in darker, browner patches through the fresh.
-        muted *= mix(vec3f(0.82, 0.98, 0.9), vec3f(0.72, 0.46, 0.55), smoothstep(0.45, 0.75, value3(p * 1.3 + 7.0)));
+        // Old growth lies in darker, browner patches through the fresh, and barely browns in a damp crack.
+        let old = smoothstep(0.45, 0.75, value3(p * 1.3 + 7.0)) * (1.0 - 0.75 * material.crevices);
+        muted *= mix(vec3f(0.93, 0.93, 0.74), vec3f(0.72, 0.46, 0.55), old);
         // The hollows between the cushions of moss lie in shade.
         muted *= mix(0.6, 1.3, smoothstep(0.45, 0.95, c.a));
         // On a boulder young tufts stand yellow among the old.
         muted *= mix(vec3f(1.0), vec3f(1.45, 1.12, 0.75), material.worn * smoothstep(0.45, 0.7, value3(p.zxy * 2.6 + 19.0) + 0.25 * (fine - 0.5)));
-        color = mix(color, mix(mix(OLIVE, GREENER, material.worn), tone, max(painted, material.moss)) * muted, w);
+        color = mix(color, mix(mix(OLIVE, GREENER, material.worn) * mix(1.0, 0.6, material.crevices), tone, max(painted, material.moss)) * muted, w);
         roughness = mix(roughness, 0.92, w);
         occlusion = mix(occlusion, 0.5 + 0.5 * d.w, w);
         let along = select(vec3f(t.x, 0.0, t.y), select(vec3f(t.x, t.y, 0.0), vec3f(0.0, t.y, t.x), side), steep);
@@ -227,8 +248,9 @@ fn surface(input: SurfaceInput) -> Surface {
     // The sun fades out by the stone's own shape before the edge of its lit side. Past that edge the
     // scan's veins would each catch the light and fray it into fringes.
     s.faceShade = 1.0;
-    // How close the ground lies, from 0 to 1 where the stone meets it.
+    // How close the ground lies, from 0 to 1 where the stone meets it, and how much of it lies on the stone.
     var low = 0.0;
+    var covered = 0.0;
     if (material.foot > 0.0) {
         let at = p.xz * material.groundArea.zw + material.groundArea.xy;
         let shape = textureSampleLevel(groundHeights, groundHeightsSampler, at, 0, 0.0);
@@ -258,9 +280,10 @@ fn surface(input: SurfaceInput) -> Surface {
             }
             // Nothing lies on a side that leans out over the ground, and raked gravel climbs no stone.
             let loose = smoothstep(0.05, 0.4, cover.w) * smoothstep(0.15, 0.35, p.y - material.water);
-            let climbs = ground_share(away, reach, laid.a, rock.a, 0.3) * smoothstep(-0.15, 0.25, n.y) * (1.0 - loose);
+            let climbs = ground_share(away, reach, laid.a, rock.a, 0.3) * smoothstep(-0.15, 0.25, n.y) * (1.0 - loose) * (1.0 - material.drowned * smoothstep(-0.06, 0.0, p.y - material.water));
             let t = laidDetail.xy * 2.0 - 1.0;
             let along = select(vec3f(t.x, 0.0, t.y), select(vec3f(t.x, t.y, 0.0), vec3f(0.0, t.y, t.x), side), steep);
+            covered = climbs;
             color = mix(color, tint * laid.rgb, climbs);
             roughness = mix(roughness, max(laidDetail.z, 0.72), climbs);
             occlusion = mix(occlusion, laidDetail.w, climbs);
@@ -272,6 +295,8 @@ fn surface(input: SurfaceInput) -> Surface {
     }
     // Damp streaks, where water seeps out and runs down the face: broad, with ragged sides.
     var wet = material.wet;
+    // Gravel under the water keeps the tone of the bed that it runs on from.
+    wet *= 1.0 - covered * smoothstep(-0.02, 0.02, material.water - p.y);
     // A stone at the water is wet in a band over it, with an uneven edge, and dry above that.
     if (material.splash > 0.0) {
         let line = material.splash * (0.35 + 1.3 * value3(vec3f(p.x * 2.3, 0.0, p.z * 2.3) + 41.0));
@@ -295,17 +320,18 @@ fn surface(input: SurfaceInput) -> Surface {
         color = mix(color, vec3f(0.062, 0.07, 0.04), 0.5 * film);
     }
     s.baseColor = color * (0.86 + 0.3 * broad) * (1.0 - mix(mix(0.45, 0.32, material.worn), 0.62, material.weeps) * wet * (1.0 - sunk));
-    // Under the water a stone wears the bed's tones: pale silt settles in patches on what faces up,
-    // and olive algae coat the sides. The ripples' light plays over both, and lines of it run down
-    // the sides. The water darkens the stone as it darkens the bed, and the foot lies in soft shade.
+    // Under the water a stone stays dark, wet rock with the scan's grain. A thin coat lies over it: pale
+    // silt in the hollows of what faces up, olive algae round them, and a thick, pale silt on the sides,
+    // whose shade would else let the mirrored sky paint them one dark blue. The foot lies in
+    // soft shade.
     if (sunk > 0.0) {
         let up = smoothstep(-0.1, 0.75, n.y);
-        let settled = smoothstep(0.25, 0.65, value3(p * 2.3 + 47.0) + 0.35 * (fine - 0.5));
-        let silt = vec3f(0.24, 0.225, 0.165) * (0.75 + 0.5 * value3(p * 19.0));
-        let algae = vec3f(0.17, 0.18, 0.115) * (0.6 + 0.8 * value3(p * 8.0 + 13.0));
-        var coated = mix(s.baseColor, mix(algae, silt, up * (0.5 + 0.5 * settled)), mix(0.65, 0.85, up));
-        let at = p.xz + p.y * vec2f(0.8, 0.45);
-        coated *= ripple_light(at, material.water - p.y, max(length(dx), length(dy)), material.ripples, frame.time);
+        let patchy = value3(p * 2.3 + 47.0) + 0.5 * (value3(p * 8.0 + 13.0) - 0.5);
+        let hollow = 1.0 - smoothstep(0.25, 0.75, rock.a + 0.5 * (fine - 0.5));
+        let coat = mix(vec3f(0.3, 0.29, 0.22), mix(vec3f(0.07, 0.078, 0.042), vec3f(0.17, 0.155, 0.11), hollow), up);
+        let laid = (1.0 - covered) * mix(0.6 + 0.35 * smoothstep(0.3, 0.7, patchy), 0.65 * smoothstep(0.3, 0.7, patchy + 0.3 * (hollow - 0.5)), up);
+        var coated = mix(s.baseColor * mix(1.0, veins, 0.6), coat * veins, laid);
+        coated *= ripple_light(p, n, material.water - p.y, max(length(dx), length(dy)), material.ripples, engine_frame.sun_direction.xyz, frame.time);
         s.baseColor = mix(s.baseColor, coated * UNDER_WATER * (1.0 - 0.4 * low), sunk);
     }
     // The rock darkens toward the cloud that keeps its foot damp, along an uneven line. It soaks the
@@ -313,11 +339,13 @@ fn surface(input: SurfaceInput) -> Surface {
     if (material.damp > 0.0) {
         let height = p.y + 5.0 * (value3(vec3f(p.x * 0.45, p.y * 0.1, p.z * 0.45) + 17.0) - 0.5) + 1.2 * (fine - 0.5);
         let soaked = material.damp * (1.0 - smoothstep(material.dampTo, material.dampFrom, height));
-        s.baseColor *= mix(vec3f(1.0), vec3f(0.3, 0.34, 0.38), soaked);
+        s.baseColor *= mix(vec3f(1.0), vec3f(0.34, 0.34, 0.34), soaked);
     }
     // Dry rock is rough. A boulder's wet band shines above the water alone, and a wall's damp
     // streaks have only a dull sheen.
-    s.roughness = mix(max(roughness, mix(0.74, 0.9, material.worn)), select(0.7, 0.32, material.splash > 0.0), wet * smoothstep(-0.03, 0.01, p.y - material.water));
+    s.roughness = mix(max(roughness, mix(0.74, 0.9, material.worn)), select(0.7, 0.5, material.splash > 0.0), wet * smoothstep(-0.03, 0.01, p.y - material.water));
+    // The water takes the shine off what lies in it.
+    s.roughness = mix(s.roughness, 1.0, sunk);
     s.occlusion = occlusion;
     s.occlusionDirect = 1.0;
     return s;
@@ -341,7 +369,7 @@ export interface MossyRock {
 	readonly seeps?: number;
 	/** How many more of the streaks start under the turf at the cliff's rim, from 0 to 1. */
 	readonly weeps?: number;
-	/** How much moss grows in the cracks that run down the face, from 0 to 1. */
+	/** How much moss grows in patches on the damp parts of the face, from 0 to 1. */
 	readonly crevices?: number;
 	/** How far the rock is a worn boulder, from 0 to 1: smooth, with few cracks, soft colors and lichen. */
 	readonly worn?: number;
@@ -358,6 +386,8 @@ export interface MossyRock {
 	readonly ledges?: number;
 	/** How high the ground's own moss, litter and gravel climb the rock's foot, in meters: 0 for none. */
 	readonly foot?: number;
+	/** 1 for a rock that the ground climbs only below the water, 0 for one that it climbs everywhere. */
+	readonly drowned?: number;
 	/**
 	 * Which faces cast the rock's shadow. The lit faces of a stone on the ground cast too, so its
 	 * shadow starts at its very foot and leaves no bright line.
@@ -387,6 +417,7 @@ export const mossyRock = (
 		worn = 0,
 		splash = 0,
 		foot = 0,
+		drowned = 0,
 		shadowSide = foot > 0 ? 'both' : 'auto',
 		damp = { share: 0, from: 1, to: 0 },
 		growth = 1,
@@ -419,6 +450,7 @@ export const mossyRock = (
 			splash,
 			ripples: 0,
 			foot,
+			drowned,
 			...scans.ground.uniforms,
 		},
 		textures: { scanColor: scans.color, scanDetail: scans.detail, ...scans.ground.textures },
@@ -430,6 +462,34 @@ export const mossyRock = (
  */
 export function withColors({ uvs: _, ...arrays }: MeshArrays, colors = arrays.colors): MeshArrays {
 	return { ...arrays, colors };
+}
+
+/**
+ * How far each lighter form of a loose stone strays from its finest, as a share of its reach at the most,
+ * from the finest of them to the lightest.
+ */
+const PEBBLE_ERRORS = [0.1, 0.2] as const;
+/** How far broad planes push a loose stone in and out: little, since the water has worn it round. */
+const PEBBLE_FACETS = 0.05;
+
+/**
+ * A pebble's mesh: round to a camera just over it, with ever lighter forms down to a few triangles for
+ * where it covers a few pixels. One that covers less than a pixel draws nothing.
+ */
+export function pebble(
+	geometry: SketchContext['geometry'],
+	seed: number,
+	squash: readonly [number, number, number],
+): MeshGeometry {
+	const at = (detail: number) =>
+		geometry.fromArrays({ ...whitened(rock(seed, detail, squash, PEBBLE_FACETS)), levels: false });
+	const finest = PEBBLE_ERRORS.length;
+	const mesh = at(finest);
+	mesh.setLevels(
+		PEBBLE_ERRORS.map((error, level) => ({ mesh: at(finest - 1 - level), error })),
+		{ fade: false },
+	);
+	return mesh;
 }
 
 /** A mesh of rock with plain white colors, for a material that gives it one tone. */
@@ -458,8 +518,35 @@ export const boulderRock = (
 		shadowSide: 'auto',
 	});
 
+/** The dark, cracked rock of the banks' cut stones, wet where one stands in the creek. */
+export const bankRock = (
+	materials: SketchContext['materials'],
+	scans: Scans,
+): Material<ShaderValues> =>
+	mossyRock(materials, scans, {
+		rockTile: 0.9,
+		relief: 1.5,
+		cracks: 0.6,
+		wet: 0.85,
+		splash: 0.2,
+		foot: 0.1,
+		shadowSide: 'auto',
+	});
+
 /** The size of the hidden copy that fills a boulder's shadow, as a share of the boulder's. */
 const CASTER = 0.94;
+
+/**
+ * The form that a boulder's hidden copies cast with: its first lighter one, with the lighter ones
+ * after it for the maps of wide texels. It strays from the boulder's own form by about half the gap
+ * that the copy's size leaves under the skin, so it stays inside the stone.
+ */
+function casterForm(mesh: MeshGeometry): MeshGeometry {
+	const [light, ...lighter] = mesh.levels;
+	if (!light) return mesh;
+	light.mesh.setLevels(lighter);
+	return light.mesh;
+}
 
 /**
  * Fills the shadows of a batch of boulders from hidden copies a little inside them, which cast with
@@ -474,7 +561,7 @@ export function castInside(
 	stands: readonly { readonly x: number; readonly y: number; readonly z: number }[],
 	material: Material,
 ): void {
-	const inside = scene.createInstances(mesh, stands.length, {
+	const inside = scene.createInstances(casterForm(mesh), stands.length, {
 		material,
 		castShadows: true,
 		receiveShadows: false,

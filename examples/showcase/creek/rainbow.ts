@@ -28,7 +28,7 @@ export const BOW = {
  * far over the lip and under the cloud's tops it is followed, and how much of the sun's light a meter
  * of the densest spray sends back at the ring's brightest.
  */
-const SPRAY = { out: 7.5, back: 2, beside: 5, over: 1, under: 1, gain: 0.05 } as const;
+const SPRAY = { out: 7.5, back: 2, beside: 5, over: 1, under: 1, gain: 0.07 } as const;
 
 const DEGREES = 180 / Math.PI;
 
@@ -71,6 +71,11 @@ struct Uniforms {
 }
 
 const STEPS: i32 = 10;
+/// The distances from the eye, in meters, over which the spray starts to show a bow. The drops close by
+/// stand too far apart, and a bow over the near water would read as a stain on it.
+const NEAR: vec2f = vec2f(7.0, 14.0);
+/// How far past the lip a view from above starts to meet the spray under it, and sees all of it, in meters.
+const EDGE: vec2f = vec2f(0.4, 1.6);
 
 /// How thick the spray is at a point, from 0 to 1: thin beside the lip, wide and dense at the foot,
 /// in clouds that drift down and out with the water.
@@ -82,10 +87,12 @@ fn spray(p: vec3f) -> f32 {
     let away = (out - mix(material.column.x, material.column.y, fallen)) / (0.7 + 2.3 * fallen);
     let beside = across / (material.wide * 0.8 + 1.8 * fallen);
     let body = exp(-away * away - beside * beside) * mix(0.12, 1.0, fallen);
+    // The falling sheet shades the narrow gap between itself and the rock.
+    let front = smoothstep(-1.2, 0.0, away);
     let level = smoothstep(-0.6, 1.6, p.y - material.levels.y) * (1.0 - smoothstep(-0.2, 0.8, p.y - material.levels.x));
     let drift = p + vec3f(-material.out.x, 1.6, -material.out.y) * frame.time;
     let puffs = 0.65 * value3(drift * 0.55) + 0.35 * value3(drift * 1.7 + 11.0);
-    return body * level * smoothstep(0.2, 0.75, puffs);
+    return body * front * level * smoothstep(0.2, 0.75, puffs);
 }
 
 /// How much of the sun reaches a point beside the cliff: the rock is a drum as high as the lip.
@@ -128,7 +135,15 @@ fn unlit(input: SurfaceInput) -> vec4f {
     let start = max(max(near.x, max(near.y, near.z)), 0.0);
     let ahead = -(camera.view * vec4f(dir, 0.0)).z;
     let solid = sceneDistance(input.fragCoord.xy / frame.resolution) / max(ahead, 0.05);
-    let end = min(min(far.x, min(far.y, far.z)), solid);
+    var end = min(min(far.x, min(far.y, far.z)), solid);
+    // The creek's surface runs up to the lip and hides the spray below it from an eye above. Its edge is
+    // uneven and the water bends over it, so the spray sets in softly past the lip.
+    let level = material.levels.x - material.middle.y;
+    let sinks = (level - at.y) / along.y;
+    if (sinks > 0.0 && at.y > level) {
+        let past = at.x + sinks * along.x - material.column.x;
+        end = mix(min(end, sinks), end, smoothstep(EDGE.x, EDGE.y, past));
+    }
     if (end <= start) {
         return vec4f(0.0);
     }
@@ -136,8 +151,9 @@ fn unlit(input: SurfaceInput) -> vec4f {
     let origin = eye + material.middle;
     var sent = 0.0;
     for (var k = 0; k < STEPS; k++) {
-        let p = origin + dir * (start + (f32(k) + 0.5) * step);
-        let thick = spray(p);
+        let away = start + (f32(k) + 0.5) * step;
+        let p = origin + dir * away;
+        let thick = spray(p) * smoothstep(NEAR.x, NEAR.y, away);
         if (thick > 0.004) {
             sent += thick * sunlit(p);
         }

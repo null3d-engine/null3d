@@ -26,13 +26,15 @@ export interface Codec {
 	readonly srgb: boolean;
 	/** ETC1S's quality from 1 to 255, or how far UASTC may stray from its best blocks to pack well. */
 	readonly quality: number;
+	/** True makes one flat texture of the only image, not an array. */
+	readonly flat?: boolean;
 }
 
 /** ETC1S's effort, near the best, since the arrays are few. */
 const ETC1S_EFFORT = 3;
 
-/** A PNG image of the channels, `size` texels square. */
-export function packLayer(channels: Channels, size: number): Uint8Array {
+/** A PNG image of the channels, `width` texels wide and `height` high, or square. */
+export function packLayer(channels: Channels, width: number, height = width): Uint8Array {
 	const inputs = channels.flatMap(([file]) => ['-i', file]);
 	const planes = channels.map(([, plane, levels], k) => {
 		// The stretch works on the map's own depth, so a shallow height keeps its fine steps.
@@ -40,7 +42,7 @@ export function packLayer(channels: Channels, size: number): Uint8Array {
 		const stretch = share
 			? `format=gbrp16,lutrgb='${['r', 'g', 'b'].map((c) => `${c}=clip(${share},0,1)*maxval`).join(':')}',`
 			: '';
-		return `[${k}:v]scale=${size}:${size}:flags=area,setsar=1,${stretch}format=gbrp,extractplanes=${plane},format=gray[c${k}]`;
+		return `[${k}:v]scale=${width}:${height}:flags=area,setsar=1,${stretch}format=gbrp,extractplanes=${plane},format=gray[c${k}]`;
 	});
 	// The merge takes its planes in the order green, blue, red, alpha.
 	const merge =
@@ -71,13 +73,14 @@ const typeOf = (image: Uint8Array): string => (image[0] === 0xff ? 'image/jpeg' 
 export function encodeLayers(
 	basis: Basis,
 	images: readonly Uint8Array[],
-	{ format, srgb, quality }: Codec,
+	{ format, srgb, quality, flat }: Codec,
 ): Uint8Array {
 	const encoder = new basis.BasisEncoder();
 	try {
 		encoder.setCreateKTX2File(true);
 		encoder.setDebug(false);
-		encoder.setTexType(basis.basis_texture_type.cBASISTexType2DArray.value);
+		const { cBASISTexType2D, cBASISTexType2DArray } = basis.basis_texture_type;
+		encoder.setTexType((flat ? cBASISTexType2D : cBASISTexType2DArray).value);
 		if (format === 'etc1s') {
 			encoder.setFormatMode(basis.basis_tex_format.cETC1S.value);
 			encoder.setQualityLevel(quality);
