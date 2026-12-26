@@ -122,7 +122,7 @@ const engine = await createEngine({ canvas, sketch, storageKey: 'my-game' });
 
 [Fixing a preset](#fixing-a-preset) is your choice, and a fixed preset runs no calibration.
 
-The calibration runs once the scene stands whole, for 6 seconds at most, and ends as soon as the answer is known. When it begins depends on the game's load:
+The calibration runs once the scene stands whole, for 6 seconds at most, and ends as soon as the answer is known. It takes up to 8 seconds, and never more, when a preset misses the target clearly and the 6 seconds end before the next lighter one was measured. A browser that builds shaders can hold the first frame after it, and the card leaves with that frame. When it begins depends on the game's load:
 
 - A scene that the setup loads itself is measured before the sketch's first `onUpdate`, and `createEngine` resolves after it.
 - A scene whose setup names later work with [`engine.settleAfter`](../api/sketch.md#the-engine-field) is measured when that work has ended, with the sketch updating. `engine.settled` and `engine.presetChecked` resolve after the calibration, so keep the loading screen up until then. A game that hides its loading screen earlier, at `engine.sceneBuilt`, at the first frame or after a time limit, would show the card and the changes of preset over play. Such a game starts the calibration itself, at a moment that it chooses: [The view to calibrate with](#the-view-to-calibrate-with).

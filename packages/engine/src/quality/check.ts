@@ -110,6 +110,13 @@ export const CALIBRATION_WARM_UP_MS = 500;
 export const CALIBRATION_GRACE_MS = 250;
 /** How long the calibration measures each preset, in ms: a sustained window, not a moment. */
 export const CALIBRATION_WINDOW_MS = 750;
+/**
+ * The time in ms that a calibration may take past its limit, once, to measure the lighter preset
+ * that it steps down to from one that missed clearly. Play starts at that preset whatever its trial
+ * gives, and without the trial it would start at a render scale that nothing measured. No
+ * calibration takes longer than its limit and this time together.
+ */
+export const CALIBRATION_LATE_MS = 2000;
 
 /**
  * The longest time in ms that a calibration waits for the scene to settle before it begins. What
