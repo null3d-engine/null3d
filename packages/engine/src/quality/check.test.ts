@@ -127,9 +127,20 @@ describe('the first render scale', () => {
 	it('is the whole scale where fewer pixels are not known to help', () => {
 		expect(firstScale(checked({ gpuMs: 33, cpuMs: 60 }), 'low', 30)).toBe(1);
 		expect(firstScale(checked({ gpuMs: 50, cpuMs: 60 }), 'low', 30)).toBe(1);
+		// A GPU that works on two frames at once can hold the target with longer times than its frame.
+		const held = { presentedFps: 30, completedFps: 29.5, gpuMs: 45, cpuMs: 10 };
+		expect(firstScale(checked(held), 'low', 30)).toBe(1);
 		// The delay counts the waits too, so it does not stand in for the timer.
 		expect(firstScale(checked({ gpuDelayMs: 101, cpuMs: 27 }), 'low', 30)).toBe(1);
 		expect(firstScale(checked({ gpuMs: 66.8 }), 'medium', 30)).toBe(1);
+	});
+
+	it("goes no lower than the processor's time lets the frames gain", () => {
+		const fits = (cpuMs: number) => firstScale(checked({ gpuMs: 66.8, cpuMs }), 'low', 30);
+		const scale = fits(50);
+		expect(66.8 * (FIXED_GPU_SHARE + (1 - FIXED_GPU_SHARE) * scale * scale)).toBeCloseTo(50);
+		expect(scale).toBeGreaterThan(fits(30));
+		expect(fits(30)).toBe(fits(0));
 	});
 
 	it("reads the preset's last round", () => {

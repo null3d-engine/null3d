@@ -5668,6 +5668,8 @@ describe('SketchRunner and quality presets', () => {
 		// A later visit measures nothing, and starts from what the page stored.
 		const calibrated = { ...first.check, reused: true } as PresetCheck;
 		expect((await scaleAfter({ calibrated })).scale).toBe(0.65);
+		// Where an earlier visit's play settled, this one starts at the scale that it settled at.
+		expect((await scaleAfter({ calibrated, settledScale: 900 })).scale).toBe(0.9);
 		// Without the timer's figure, without the governor, and with a fixed scale, it stays whole.
 		expect((await scaleAfter({ calibrateTo: 'low' }, { gpuMs: undefined })).scale).toBe(1);
 		expect(

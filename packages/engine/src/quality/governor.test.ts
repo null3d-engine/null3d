@@ -1036,6 +1036,44 @@ describe('the first render scale of play', () => {
 		expect(scales.at(-1)).toBe(500);
 	});
 
+	it('settles at the first scale that play holds, which the next start begins at', () => {
+		const first = started();
+		const scales = play(first, pixel, 37, 60_000);
+		expect(scales.at(-1)).toBe(500);
+		expect(first.settledScale).toBe(500);
+		const next = started();
+		next.startAt(first.settledScale);
+		expect(next.settledScale).toBe(0);
+		expect(new Set(play(next, pixel, 37, 60_000))).toEqual(new Set([500]));
+	});
+
+	it('does not settle while it still climbs from a first scale that was too low', () => {
+		const light = (scale: number) => 8 + 12 * scale * scale;
+		const climbing = started(0.5);
+		play(climbing, light, 10, 30_000);
+		expect(climbing.scale).toBeGreaterThan(500);
+		expect(climbing.settledScale).toBe(0);
+		// The wrong first scale costs one visit its climb: the next one starts at the whole scale.
+		const whole = started(0.5);
+		play(whole, light, 10, 90_000);
+		expect(whole.settledScale).toBe(FULL_SCALE);
+	});
+
+	it('settles at no scale of the lowest tier, and brings a stored one into the range', () => {
+		const tier = started();
+		tier.setLowestTier(true);
+		tier.startLowest(500, FULL_SCALE);
+		play(tier, () => 90, 37, 30_000);
+		expect([tier.lowest, tier.settledScale]).toEqual([true, 0]);
+		const controller = started();
+		controller.startAt(400);
+		expect(controller.scale).toBe(500);
+		const software = started();
+		software.setSoftware(true);
+		software.startAt(500);
+		expect(software.scale).toBe(FULL_SCALE);
+	});
+
 	it('keeps a scale step through a short stall while it is on trial', () => {
 		const controller = started();
 		// One window of the second that judges the first step runs at twice the frame time.

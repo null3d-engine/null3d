@@ -472,16 +472,18 @@ export const FIXED_GPU_SHARE = 0.4;
 /**
  * The render scale at which play starts at `preset`, as a share of the highest scale, from what
  * `check` measured there: the scale at which the GPU's work fits a frame at `targetFps`, 0 where
- * none does. It is 1 where the calibration did not measure the preset, the GPU path has no timer,
- * the GPU's work fits already, or the CPU's work takes as long, since only the GPU's own work
- * follows the scale.
+ * none does. Only the GPU's own work follows the scale, so where the CPU's work takes longer than
+ * that frame, the GPU's work has to fit the CPU's time instead: a lower scale would blur the
+ * picture and gain no frame. It is 1 where the calibration did not measure the preset, the preset
+ * held the target, the GPU path has no timer, or the GPU's work fits already.
  */
 export function firstScale(check: PresetCheck, preset: QualityPreset, targetFps: number): number {
 	const round = check.rounds.findLast((each) => each.preset === preset);
-	const gpuMs = round?.gpuMs ?? 0;
-	const budgetMs = 1000 / targetFps;
-	if (gpuMs <= budgetMs || gpuMs <= (round?.cpuMs ?? 0)) return 1;
-	const pixels = (budgetMs / gpuMs - FIXED_GPU_SHARE) / (1 - FIXED_GPU_SHARE);
+	if (!round || holdsTarget(round, targetFps)) return 1;
+	const { gpuMs = 0, cpuMs = 0 } = round;
+	const fitMs = Math.max(1000 / targetFps, cpuMs);
+	if (gpuMs <= fitMs) return 1;
+	const pixels = (fitMs / gpuMs - FIXED_GPU_SHARE) / (1 - FIXED_GPU_SHARE);
 	return Math.sqrt(Math.max(0, pixels));
 }
 

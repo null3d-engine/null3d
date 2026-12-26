@@ -158,6 +158,12 @@ export const DROP_AFTER_MS = 1000;
 const DROP_WINDOWS = DROP_AFTER_MS / WINDOW_MS;
 /** How long the frames keep room to spare before the first step up, in ms. */
 export const RAISE_AFTER_MS = 5000;
+/**
+ * How long the judged frames must hold one setting, in ms, before the render scale counts as
+ * settled. It is longer than the shortest wait of a step up, so a scale that still climbs has not
+ * settled.
+ */
+export const SETTLED_AFTER_MS = 10_000;
 /** The longest wait before a step up, however often steps up into its setting failed, in ms. */
 export const LONGEST_RAISE_AFTER_MS = 80_000;
 /** How long after a step the governor waits before it judges the frames again, in ms. */
@@ -382,6 +388,13 @@ export class Governor {
 	tierChanges = 0;
 	/** The judged windows in which the scale has held at its floor, since it last left. */
 	private floorWindows = 0;
+	/**
+	 * The render scale in thousandths that play first settled at, with no step for
+	 * `SETTLED_AFTER_MS` of judged frames, or 0 before it did. The next start can begin there.
+	 */
+	settledScale = 0;
+	/** The judged windows since the last step, while play has not settled. */
+	private heldWindows = 0;
 	/** True when the frame loop applies the tier's settings, which its entry needs. */
 	private tiered = false;
 	/** The render scale's range while the tier is off, which its exit gives back, in thousandths. */
@@ -642,6 +655,7 @@ export class Governor {
 	setOn(on: boolean): void {
 		this.on = on;
 		if (on) return;
+		this.heldWindows = 0;
 		this.state[LOWERED_AT] = -1;
 		this.state[LOWERED_TIER] = 0;
 		this.budgetLevel = 0;
@@ -657,9 +671,20 @@ export class Governor {
 	 * keeps the whole scale, where its frames cost least (D-237).
 	 */
 	startScale(share: number): void {
-		if (this.software) return;
 		const below = Math.ceil((this.high * (1 - share)) / SCALE_STEP) * SCALE_STEP;
-		this.scale = Math.max(this.low, this.high - below);
+		this.startAt(this.high - below);
+	}
+
+	/**
+	 * Starts the render scale at `scale`, in thousandths, within the range, such as the one that an
+	 * earlier start settled at. Play then settles anew. A device that draws on the CPU keeps the
+	 * whole scale, as in `startScale`.
+	 */
+	startAt(scale: number): void {
+		if (this.software) return;
+		this.scale = Math.min(this.high, Math.max(this.low, scale));
+		this.settledScale = 0;
+		this.heldWindows = 0;
 	}
 
 	/**
@@ -820,6 +845,7 @@ export class Governor {
 			return;
 		}
 		this.followFloor();
+		this.followScale();
 		if (missed) {
 			if (this.lowestReady(now)) this.enterLowest(now);
 			else this.lower(now);
@@ -857,6 +883,16 @@ export class Governor {
 	private followFloor(): void {
 		if (this.scale > this.low) this.floorWindows = 0;
 		else this.floorWindows++;
+	}
+
+	/**
+	 * Counts the judged windows since the last step, and notes the first scale at which play
+	 * settles. The lowest tier's scale is not the preset's, so none settles there.
+	 */
+	private followScale(): void {
+		if (this.settledScale !== 0 || this.lowest) return;
+		this.heldWindows++;
+		if (this.heldWindows * WINDOW_MS >= SETTLED_AFTER_MS) this.settledScale = this.scale;
 	}
 
 	/**
@@ -1149,6 +1185,7 @@ export class Governor {
 
 	/** Forgets every level's trial: no step up on trial, and the shortest wait before each. */
 	private forgetTrials(): void {
+		this.heldWindows = 0;
 		this.raisedAt.fill(-1);
 		this.raiseAfter.fill(RAISE_AFTER_MS);
 		this.floorUntil.fill(-1);
@@ -1163,6 +1200,7 @@ export class Governor {
 	 * stay, and the windows start again, so the frames are judged afresh.
 	 */
 	private settle(moved: boolean, now: number): void {
+		if (moved) this.heldWindows = 0;
 		this.restart(moved ? now + SETTLE_MS : now);
 	}
 
@@ -1427,10 +1465,15 @@ export class GovernorLoop {
 	}
 
 	/**
-	 * Starts the render scale where the GPU time that `check` measured at `preset` fits the target,
-	 * so play on a slow GPU does not begin with many steps down.
+	 * Starts the render scale at `settled`, in thousandths, where an earlier start settled at one.
+	 * Without it, the scale starts where the GPU time that `check` measured at `preset` fits the
+	 * target. So play on a slow GPU does not begin with many steps down.
 	 */
-	startScale(check: PresetCheck, preset: QualityPreset): void {
+	startScale(check: PresetCheck, preset: QualityPreset, settled?: number): void {
+		if (settled !== undefined) {
+			this.governor.startAt(settled);
+			return;
+		}
 		const targetFps = Math.min(check.targetFps, this.maxTargetHz);
 		this.governor.startScale(firstScale(check, preset, targetFps));
 	}
