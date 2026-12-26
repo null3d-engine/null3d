@@ -3244,6 +3244,7 @@ export interface TextureData extends TextureOptions {
 	flipY?: boolean;
 	format?: TextureFormat;
 	height: number;
+	remake?: () => TextureDataArray;
 	sourceFormat?: TextureSourceFormat;
 	width: number;
 }

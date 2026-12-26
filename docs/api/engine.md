@@ -469,7 +469,7 @@ These calls are in [engine.ts](https://github.com/null3d-engine/null3d/blob/main
 <details>
 <summary>Technical details: how captureFrame reads a frame</summary>
 
-The thread that draws waits for its frame loop to take a new frame, then draws that frame again offscreen and reads it back. So captures back to back give newer frames, even on a slow GPU whose readback holds that thread up. In hold mode it returns the held frame and draws nothing. On a transparent canvas the pixels keep their premultiplied alpha.
+The thread that draws waits for its frame loop to take a new frame, then draws that frame again offscreen and reads it back. So captures back to back give newer frames, even on a slow GPU whose readback holds that thread up. In hold mode it returns the held frame and draws nothing. On a transparent canvas the pixels keep their premultiplied alpha. When the browser takes the GPU away, `captureFrame()` and `capture()` wait for the new device and give the next frame that it draws, or reject with [E1302](../errors/E1302.md) when none starts.
 
 </details>
 

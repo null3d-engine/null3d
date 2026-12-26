@@ -131,6 +131,7 @@ export function splatMaterial(
 			width: 1,
 			height: 1,
 			data: WHITE,
+			remake: () => WHITE,
 			colorSpace: 'srgb',
 			mipmaps: false,
 		});

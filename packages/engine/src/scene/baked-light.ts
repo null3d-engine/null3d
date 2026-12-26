@@ -822,6 +822,46 @@ function writeRadianceLevel(map: BakedLightMapData, out: Uint8Array): Uint8Array
 }
 
 /**
+ * The texels of a light map's own texture, for its upload and for a load of them again: the
+ * radiance, and after it the direction where the two share one texture.
+ *
+ * @internal
+ */
+export function lightMapTexels(
+	map: BakedLightMapData,
+	directionWidth: number,
+	directionHeight: number,
+): Uint8Array {
+	const texelBytes = map.encoding === 'rgb8' ? 4 : 8;
+	const radianceBytes = map.width * map.height * texelBytes;
+	const shared = map.direction && (map.width > 1 || map.height > 1);
+	const directionBytes = shared ? directionWidth * directionHeight * texelBytes : 0;
+	const texels = new Uint8Array(radianceBytes + directionBytes);
+	writeRadianceLevel(map, texels.subarray(0, radianceBytes));
+	if (shared)
+		writeDirectionLevel(map, directionWidth, directionHeight, texels.subarray(radianceBytes));
+	return texels;
+}
+
+/**
+ * The texels of the direction's own texture, which only a map of one texel has.
+ *
+ * @internal
+ */
+export function lightMapDirectionTexels(
+	map: BakedLightMapData,
+	width: number,
+	height: number,
+): Uint8Array {
+	return writeDirectionLevel(
+		map,
+		width,
+		height,
+		new Uint8Array(width * height * (map.encoding === 'rgb8' ? 4 : 8)),
+	);
+}
+
+/**
  * The two-level texture of a split light map: the radiance at level 0, and the direction at level
  * 1 at half the radiance's sides. Both levels take the map's format and color space, so a shader
  * reads the direction through the light map's own binding at level 1. The two levels are written
@@ -837,11 +877,7 @@ function lightMapWithDirection(
 	call: string,
 ): Texture {
 	const srgb = map.encoding === 'rgb8';
-	const texelBytes = srgb ? 4 : 8;
-	const radianceBytes = map.width * map.height * texelBytes;
-	const texels = new Uint8Array(radianceBytes + directionWidth * directionHeight * texelBytes);
-	writeRadianceLevel(map, texels.subarray(0, radianceBytes));
-	writeDirectionLevel(map, directionWidth, directionHeight, texels.subarray(radianceBytes));
+	const texels = lightMapTexels(map, directionWidth, directionHeight);
 	return textures.fromDataLevels(
 		{
 			width: map.width,
@@ -905,12 +941,7 @@ function separateDirectionTexture(
 	uvSet: 0 | 1,
 ): Texture {
 	const srgb = map.encoding === 'rgb8';
-	const texels = writeDirectionLevel(
-		map,
-		width,
-		height,
-		new Uint8Array(width * height * (srgb ? 4 : 8)),
-	);
+	const texels = lightMapDirectionTexels(map, width, height);
 	return textures.fromData({
 		width,
 		height,

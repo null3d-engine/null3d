@@ -241,12 +241,13 @@ The page side, the upload budget and what a paused video sends are in [Video tex
 | `rgba8unorm`, the default | A `Uint8Array` or `Uint8ClampedArray` of values from 0 to 255 | Colors and data from 0 to 1. It can be `srgb` or `linear`. |
 | `rgba16float` | A `Uint16Array` of half floats, or a `Float32Array`, which the engine turns into half floats | Values outside 0 to 1, such as light levels above 1. It is always `linear`, and has no mip levels. |
 
-Two options remove work from the host that calls it:
+These options change how the texture gets its texels:
 
 | Option | Value | Effect |
 | --- | --- | --- |
 | `sourceFormat` | `'rgba8'`, the default, or `'rgb8'` | An `rgb8` source gives each texel an alpha of 255. It needs three bytes for each texel in the source, against four, so the host does not build a four-channel buffer. The engine writes the four channels into texture memory. An `rgb8` source takes no `rgba16float` texture. |
 | `flipY` | `true` or `false`, the default | True reads the source's first row as the top of a plane, and the engine turns the rows over as it writes them. The host does not copy or reverse them. With the default, the first row is at v = 0: a plane shows it at its bottom, and a glTF mesh reads it at the top of its map. |
+| `remake` | A function that returns the data again | The engine calls it after the browser takes the GPU away, where it kept no copy of the texels. The texture then draws with its map again, and no copy stays in memory. The first frame after the loss waits for the function, so a slow one delays the picture. When it throws, or returns data of another size, `onSketchError` receives [E1208](../errors/E1208.md) and the texture draws without its map: [When the browser takes the GPU away](#when-the-browser-takes-the-gpu-away). |
 
 An `rgb8` source helps most with a large payload in the texture's row order, such as a baked light map. A payload of 4096 x 4096 texels holds 48 MiB as `rgb8`, against 64 MiB as `rgba8`. `flipY` costs one turn of the rows in the engine core, and no host loop.
 
@@ -378,9 +379,9 @@ WebGPU and WebGL2 store, upload and sample textures the same way, and make the s
 
 ## When the browser takes the GPU away
 
-When the browser takes the GPU away, the engine starts a new device and uploads the texels that it still holds. A texture from a file loads its file again. On a phone or a tablet the engine also keeps its copy of an image or of data after their upload, so the texture draws with its map again.
+When the browser takes the GPU away, the engine starts a new device and uploads the texels that it still holds. A texture from a file loads its file again. So do a light map, a light probe grid, an environment map, a cube map and a color grading table. A star map comes back too. When a file does not load, the engine tries again a few times with longer waits, and once more after the next loss. On a phone or a tablet the engine also keeps its copy of an image or of data after their upload, so the texture draws with its map again.
 
-The `keepTextureCopies` option of `createEngine` turns that on or off on any device ([Page API](engine.md#options)). Keeping the copies costs about one more copy of each image in memory. Where the engine keeps no copy, a texture whose texels it released draws without its map until the texture gets an update. The setup releases texels too, as its uploads go to the GPU.
+The `keepTextureCopies` option of `createEngine` turns that on or off on any device ([Page API](engine.md#options)). Keeping the copies costs about one more copy of each image in memory. Where the engine keeps no copy, a texture whose texels it released draws without its map until the texture gets an update. A texture from `textures.fromData` avoids that with a `remake` function, which the engine calls for its texels on the new device. The textures that the null3D packages draw in code, such as the spray of a waterfall, all come back in that way. The setup releases texels too, as its uploads go to the GPU.
 
 ## Related pages
 

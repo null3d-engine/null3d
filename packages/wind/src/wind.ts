@@ -415,11 +415,13 @@ export function createWind(ctx: SketchContext, options: WindOptions): Wind {
 	// texture, which holds the field's neutral black, but its box has no width, so every sample is
 	// the steady field that `shaders/field.wgsl` works out. A box of no width asks for the same.
 	const holds = box > 0 && holdsField(ctx.engine.capabilities);
+	const black = new Uint8Array(4);
 	const neutral = ctx.textures.fromData({
 		width: 1,
 		height: 1,
 		depth: 1,
-		data: new Uint8Array(4),
+		data: black,
+		remake: () => black,
 	});
 	type Pass = ReturnType<typeof ctx.render.addPass>;
 	/** The texture of the grid that the readers sample now. */
