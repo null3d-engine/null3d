@@ -118,16 +118,17 @@ Bloom works before the tone mapping, so it never clips at white on its own. On a
 <summary>Technical details: how bloom draws</summary>
 
 1. Steps down. The first step reads the scene color into the largest level, the base. It keeps the light that passes `threshold`, and limits each color to what a 16-bit float holds. A color that is not a number (NaN) becomes black there, so one bad pixel cannot spread over the picture.
-2. The first step also scales down a very bright color, in its own hue, until no channel passes a ceiling. The ceiling is 128 times the larger of white and the threshold's upper edge. A sun's or a moon's disc can be thousands of times brighter than white. Without the ceiling, its coarse levels would show as a flat, square block.
-3. Each later step reads the level above into the next level. Each step down reads 13 texels around each texel, with the weights of Call of Duty: Advanced Warfare's bloom. The first step also takes a Karis average: a very bright group of texels counts less. So a small bright point does not flicker as it moves.
-4. Steps up. From the smallest level back to the base, each step blurs the level below with a 3 x 3 tent filter. It blends the result into its own level. The base then holds the light of every level, each with its share of the glow.
-5. The final pass reads the base for each pixel, and blends it into the scene color before the tone mapping. It takes one linear read of the base. On Low the base is coarse, and on a canvas whose short side passes 256 pixels one of its texels spans more than 4 pixels. There the pass takes four taps of a smooth cubic filter instead, so a small, bright light such as the moon glows rounded, not square.
+2. The first step reads every pixel of the scene once, or blocks of 2 x 2 pixels where one texel of the base spans 4 pixels or more. Each read counts for the texels around it by its distance to them, and its shares add up to one. So a small bright point adds the same light wherever it lies, and its glow does not flicker as it moves.
+3. The first step also holds back a small, very bright light, in its own hue. Above the larger of white and the threshold's upper edge the hold is gentle: a lone lamp 60 times brighter than white and one pixel in radius loses 30% of its glow, and one of 5 pixels 7%. From 50 times that value it is strong: ten times more light gives about 1.3 times the glow. A wide bright area is not held back, such as the sky around the sun behind thin cloud. It gives its whole light, up to 64 times that value. Between the two, the step goes by how even the light is over one texel of the base. A sun's or a moon's disc can be thousands of times brighter than white. Without the hold and the limit, its coarse levels would show as a flat, square block. With one sample per pixel, a very bright light smaller than a few pixels glows less than with MSAA, because fewer of the pixels that it touches hold its light.
+4. Each later step reads the level above into the next level, with 13 texels around each texel and the weights of Call of Duty: Advanced Warfare's bloom. At the picture's edges the steps read the picture as if a mirror stood there, so a light near an edge keeps its glow.
+5. Steps up. From the smallest level back to the base, each step blurs the level below with a 3 x 3 tent filter. It blends the result into its own level. The base then holds the light of every level, each with its share of the glow.
+6. The final pass reads the base for each pixel, and blends it into the scene color before the tone mapping. It takes one linear read of the base. On Low the base is coarse, and on a canvas whose short side passes 256 pixels one of its texels spans more than 4 pixels. There the pass takes four taps of a smooth cubic filter instead, so a small, bright light such as the moon glows rounded, not square.
 
 </details>
 
 ### The size of the base
 
-The quality setting `bloomSize` sets the base's texels on the canvas's shorter side. It is 512 on the Medium, High and Ultra presets, and 64 on Low, which phones run. A smaller base has fewer levels. Its finest levels fold into the base with their shares, so the glow keeps its size, with a softer core. The base never takes more than half the canvas's shorter side.
+The quality setting `bloomSize` sets the base's texels on the canvas's shorter side. It is 512 on the Medium, High and Ultra presets, and 64 on Low, which phones run. A smaller base has fewer levels. Its finest levels fold into the base with their shares, so the glow keeps its size, with a softer core. The base never takes more than half the shorter side of the drawn image. There its levels fall between the sizes that the weights stand for, so each weight goes to the two levels around its size. The glow then has the same width at any canvas size.
 
 ```ts
 quality.set({ bloomSize: 256 });
@@ -142,10 +143,9 @@ With the default weights, bloom draws 15 small passes: 8 steps down and 7 steps 
 <details>
 <summary>Technical details: what bloom costs</summary>
 
-- The chain's work does not follow the render scale. A lower scale changes only where the first step reads, and a new scale makes no new target.
-- At 1920 x 1080, with a base of 512, bloom reads about 7.6 texels for each pixel of the canvas, over all its passes. On a phone's canvas of 540 x 932 at a base of 128, it reads about 2.7.
+- A lower render scale makes the chain's work smaller only where half the drawn image has fewer rows than the base. A new scale makes no new target: each level draws into a corner of the target that it has.
+- At 1920 x 1080, with a base of 512, bloom reads about 8.7 texels for each pixel of the canvas, over all its passes. At 2560 x 1440 it reads about 7.1, and at 3840 x 2160 about 2.9. On a phone's canvas of 540 x 932 at Low's base of 64, it reads about 5.2.
 - Its levels hold 16-bit floats, whatever the scene color's format. In a smaller float format the rounding of the chain's many steps adds up, and the glow loses light. At 1920 x 1080 with a base of 512, the levels take about 5 MB.
-- The bloom scene of the engine's effect cost test ran on a MacBook Pro in Chrome, with WebGPU at 1920 x 1080. Bloom added 0.79 to 0.85 ms of GPU time per frame at a render scale of 1, and 0.79 ms at 0.5. A base of 128 added 0.52 to 0.66 ms.
 
 </details>
 
@@ -346,7 +346,7 @@ post.addEffect({ wgsl: warm });
 - Effects run after the scene passes and before depth of field and bloom, on linear HDR color after the exposure. Light that an effect adds can glow, and the tone curve maps it with the rest.
 - Each effect reads the color that the effect before it wrote. It can read any pixel, and the scene's depth on every GPU path.
 - Effects run from the lowest `order` to the highest, at most 8 at once.
-- An effect that calls `effectBloom(input.uv)` reads a level of bloom's chain, and `bloomLevel` names which level, from 0 for the narrowest glow. The chain then draws before the effects, from the scene color rather than from their output, and the final pass still blends its glow into the picture after them.
+- An effect that calls `effectBloom(input.uv)` reads a level of bloom's chain, and `bloomLevel` names which level, from 0 for the narrowest glow. A level's width is the same share of the picture's shorter side at any canvas size and render scale: where the chain draws no level of that size, the effect gets a mix of the two around it. The chain then draws before the effects, from the scene color rather than from their output, and the final pass still blends its glow into the picture after them.
 
   A streak, a glare or a halo reads the level that suits its width instead of blurring the picture again. Such an effect draws in a pass of its own, as an effect with textures does, and a level that the chain does not draw reads black.
 - Two targets of the render size serve all the effects. The render graph lets them share memory, because each effect's target lives only until the next effect has read it.

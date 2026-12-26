@@ -660,15 +660,22 @@ level with `bloomLevel`.
   two cannot drift apart. A held frame draws once, before it draws the effects. A chain that bound
   their target would read its clear color and draw no glow
   ([D-71](decisions/D-71-custom-effects.md#effects-that-read-blooms-chain)).
-- Each effect binds one level, at binding 4 of its group, because the levels are separate textures
-  and an effect names the level it wants. A group of joined effects binds one color and one level,
+- The level that `bloomLevel` names is a reference level, a width on the screen. The drawn levels'
+  sizes follow the base, which shrinks with the render scale, so the reference level often lies
+  between two of them. The effect binds both, at bindings 4 and 5 of its group, and mixes them by the
+  split that bloom's weights take (`place_level` in `bloom.rs`). Its glow then keeps its width while
+  the scale moves, and no pass is declared again: the pass declares a read of every level that a
+  scale can choose. A second texture read runs only where the reference level lies between two.
+- A group of joined effects binds one color and no level,
   so the compiler refuses to join an effect that reads bloom: it draws in a pass of its own, as an
   effect with textures does. The shader build detects the call and sets `EFFECT_BLOOM`, which
   declares the binding.
-- The effect's block holds the scale and the offset from the image's place to that level's texture.
+- The effect's block holds the scale and the offset from the image's place to the finer level's
+  texture. The wider one has half its texels. A read stops half a texel inside the drawn part's true
+  edge, so nothing beside it mixes in.
   A level whose chain is smaller than its target, as the governor's halving makes it, occupies a
   corner, and WebGL2 counts the rows from the bottom, so the map turns the row scale negative. The
-  engine computes it from the same corner map that bloom's steps use.
+  engine computes it from the same layout that bloom's steps use.
 - A level that the frame's chain does not draw, because the weights end before it, binds a one-texel
   texture instead, so the effect reads black rather than a stale level.
 - The level is drawn only while bloom is on. A sketch that reads a level with bloom off reads black,

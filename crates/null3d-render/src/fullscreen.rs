@@ -279,7 +279,7 @@ impl FullscreenPasses {
             (ids.first_group + place as u32, layout),
             (ids.buffer, (place * BLOCK) as u32, BLOCK_BYTES as u32),
             (inputs.color, ids.sampler, inputs.depth),
-            0,
+            (0, 0),
         )?;
         self.bound[place] = Some((inputs, layout));
         Ok(())
@@ -442,7 +442,7 @@ impl FullscreenPasses {
                 (ids.first_layer_group + slot, layout),
                 (ids.layer_buffer, slot * BLOCK as u32, BLOCK_BYTES as u32),
                 (read.color, ids.sampler, read.depth),
-                0,
+                (0, 0),
             )?;
             self.bound_layers[place][layer as usize] = Some((read, layout));
         }
