@@ -1103,6 +1103,8 @@ export class SketchRunner {
 	private readonly governor = new Governor();
 	/** The governor's part of the frame loop; none in hold mode. */
 	private readonly governorLoop: GovernorLoop | undefined;
+	/** The governor's settled render scale that the page last heard of, or 0 for none. */
+	private settledScale = 0;
 	/**
 	 * The GPU's time for each frame that it finished, which GPU occlusion culling's check compares
 	 * with its passes on and off; none without GPU occlusion culling.
@@ -1764,6 +1766,8 @@ export class SketchRunner {
 			this.setupRefreshHz = refreshRate(this.metrics);
 			this.governorLoop?.startTarget(this.setupRefreshHz);
 			const calibrates = !this.holdsFrames && this.sketch.quality.calibrateTo !== undefined;
+			const { calibrated, settledScale } = this.sketch.quality;
+			if (calibrated) this.startScale(calibrated, this.quality.preset, settledScale);
 			this.calibratesOnCall = options.calibrateOnCall === true;
 			if (calibrates) {
 				// A sketch that calibrates later, or whose scene lacks a part, leaves the start with no
@@ -2093,11 +2097,13 @@ export class SketchRunner {
 	private heardRoom(): void {
 		const { quality } = this;
 		if (quality.picked || quality.preset !== this.sketch.quality.preset) return;
-		this.sketch.applyQuality({
-			preset: quality.preset,
-			settings: { ...quality.settings },
-			room: true,
-		});
+		this.tellOfPlay({ room: true });
+	}
+
+	/** Tells the page what play showed of the preset, which it keeps for the next start. */
+	private tellOfPlay(shown: Pick<QualityUpdate, 'room' | 'settledScale'>): void {
+		const { preset, settings } = this.quality;
+		this.sketch.applyQuality({ preset, settings: { ...settings }, ...shown });
 	}
 
 	/**
@@ -2203,13 +2209,13 @@ export class SketchRunner {
 	 * `drawFrame` resolves once the thread that draws has taken one more frame: a frame that it
 	 * publishes of the scene as the setup built it, before play, or the frame loop's next frame,
 	 * during play. It resolves with false when the calibration must stop. Its code loads after the
-	 * first frame, while the scene keeps drawing. A calibration that cannot load leaves the preset
-	 * as it is. While the engine runs, the page hears of each switch with the rounds so far, and
-	 * that the calibration ended, with its result when it measured one. A scene whose settling
-	 * failed never settles for the page, so a calibration that has not measured yet ends then with
-	 * no result. The governor's target starts at the one that the calibration measured against.
-	 * `viewShown` says that the game's own view shows while it measures. Resolves with true when it
-	 * measured.
+	 * first frame, while the scene keeps drawing. A calibration that cannot load leaves the preset as
+	 * it is. While the engine runs, the page hears of each switch with the rounds so far, and that the
+	 * calibration ended, with its result when it measured one. A scene whose settling failed never
+	 * settles for the page, so a calibration that has not measured yet ends then with no result. The
+	 * governor starts at the target that the calibration measured against, and at the render scale
+	 * that its GPU time asks for. `viewShown` says that the game's own view shows while it measures.
+	 * Resolves with true when it measured.
 	 */
 	private async runCalibration(
 		drawFrame: () => Promise<boolean>,
@@ -2233,13 +2239,26 @@ export class SketchRunner {
 				.catch((error) => console.warn(`null3D could not switch the preset: ${messageOf(error)}`));
 		}
 		const measured = check !== undefined && check.rounds.length > 0;
-		if (check && measured) this.governorLoop?.takeTarget(check.targetFps);
+		if (check && measured) {
+			this.governorLoop?.takeTarget(check.targetFps);
+			this.startScale(check, check.endedAt ?? this.quality.preset);
+		}
 		try {
 			this.quality.report(check);
 		} catch (error) {
 			console.warn(`null3D could not report the calibration: ${messageOf(error)}`);
 		}
 		return measured;
+	}
+
+	/**
+	 * Starts play at the render scale that `check` measured for `preset`, where the governor runs, or
+	 * at `settled` where an earlier start of the engine's preset settled higher.
+	 */
+	private startScale(check: PresetCheck, preset: QualityPreset, settled?: number): void {
+		if (!this.quality.settings.governor) return;
+		const same = preset === this.sketch.quality.preset;
+		this.governorLoop?.startScale(check, preset, same ? settled : undefined);
 	}
 
 	/**
@@ -2335,6 +2354,7 @@ export class SketchRunner {
 			buildsAtSwitch: () => !this.buildsBehindFrames(),
 			aheadBuilding: (preset) => this.ahead?.buildsAheadOf(preset) === true,
 			switchPipelines: (preset) => this.ahead?.switchPipelines(preset),
+			countsSwitch: (preset) => this.ahead?.countsSwitch(preset) === true,
 		};
 		return calibration.calibratePreset(host, {
 			highest: calibrateTo ?? quality.highest,
@@ -4717,6 +4737,11 @@ export class SketchRunner {
 				this.governor.tierChanges !== this.tierChanges
 			)
 				this.applyGovernedSteps();
+			const { settledScale } = this.governor;
+			if (settledScale !== this.settledScale) {
+				this.settledScale = settledScale;
+				if (settledScale > 0) this.tellOfPlay({ settledScale });
+			}
 		}
 		// Handlers that hear of a restart may create objects with new pipelines, so their frame
 		// waits for them.

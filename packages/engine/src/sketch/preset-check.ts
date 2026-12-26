@@ -17,6 +17,7 @@ import {
 	type CheckTiming,
 	checkTargetFps,
 	frameRate,
+	gpuSamplesFor,
 	type PresetCheck,
 	type PresetCheckRound,
 	type RoomReading,
@@ -111,6 +112,12 @@ export interface CheckHost {
 	 * without building them, or undefined where it did not.
 	 */
 	switchPipelines?(preset: QualityPreset): number | undefined;
+	/**
+	 * True while the count of the pipelines that the switch to `preset` would build is still to come.
+	 * Where builds stall and no frame of that preset ran, the call asks for a frame that counts them
+	 * and builds nothing.
+	 */
+	countsSwitch?(preset: QualityPreset): boolean;
 	/**
 	 * The longest wait of the probe for a build stall before the first frame, in ms, or 0 where no
 	 * probe ran.
@@ -333,8 +340,8 @@ function roundOf(
 	gpu?: RingSums,
 ): PresetCheckRound {
 	const delayMs = gpuDelayMs(host, completed, checkTargetFps(0, host.maxTargetFps));
-	const gpuMs =
-		gpu && (gpu.sums[SUM_RECORDS] as number) >= CHECK_GPU_SAMPLES ? meanBusyMs(gpu) : undefined;
+	const enough = gpuSamplesFor(completed.sums[SUM_RECORDS] as number);
+	const gpuMs = gpu && (gpu.sums[SUM_RECORDS] as number) >= enough ? meanBusyMs(gpu) : undefined;
 	const cpuMs = cpuWork(meanBusyMs(presented), meanBusyMs(sketch) ?? 0, host.stepSharesDraw);
 	return {
 		preset: host.preset,

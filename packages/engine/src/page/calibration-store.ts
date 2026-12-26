@@ -20,6 +20,7 @@
 
 import {
 	CALIBRATION_SHORT_LOAD_MS,
+	clearlyMisses,
 	type KnownSwitches,
 	type PresetCheck,
 	type PresetCheckRound,
@@ -93,6 +94,8 @@ interface StoredCalibration {
 	starts?: number;
 	/** True once play showed lasting headroom at the result's preset. */
 	room?: boolean;
+	/** The render scale that play last settled at with the result's preset, in thousandths. */
+	scale?: number;
 	/** Calibrations again in a row that ended at the preset that they began from. */
 	holds?: number;
 	/** While a calibration runs again: the preset that it began from. */
@@ -179,6 +182,7 @@ function parseCalibration(text: string | null): StoredCalibration {
 			since: finite(stored.since),
 			starts: isCount(stored.starts) ? stored.starts : undefined,
 			room: stored.room === true,
+			scale: isCount(stored.scale) && stored.scale > 0 ? stored.scale : undefined,
 			holds: isCount(stored.holds) ? Math.min(stored.holds, RECALIBRATE_BACK_OFFS) : undefined,
 			again: isPreset(stored.again) ? stored.again : undefined,
 			switches: storedSwitches(stored.switches),
@@ -194,6 +198,11 @@ export interface CalibrationResult {
 	check: PresetCheck;
 	/** The crashed starts that lower the preset: those that the stored preset does not answer for. */
 	crashes: number;
+	/**
+	 * The render scale that play settled at with the preset, in thousandths, where the start runs
+	 * that preset.
+	 */
+	scale?: number;
 }
 
 /** How a start reads the stored calibration. */
@@ -250,9 +259,9 @@ export interface CalibrationPlan {
 	 */
 	roomMs?: number;
 	/**
-	 * In a start that calibrates, the unfinished calibration that it goes on from: one whose time
-	 * ended after the preset it ended at held. The start begins at that preset, and tries the
-	 * preset above first.
+	 * In a start that calibrates, the unfinished calibration that it goes on from. The start begins
+	 * at the preset that it ended at. Where that preset held, the start tries the preset above first.
+	 * Where its time ended before a trial of that preset, the start measures it.
 	 */
 	resumes?: CheckWithPreset;
 	/** In a start that calibrates, what the calibrations that the store keeps found of the switches. */
@@ -329,12 +338,20 @@ export class CalibrationStore {
 	}
 
 	/**
-	 * The unfinished calibration whose preset held, which the start goes on from, or undefined. A
-	 * preset that a step down reached without a trial did not hold, so the next start measures it.
+	 * The unfinished calibration that the start goes on from, or undefined: one whose preset held, or
+	 * one that stepped down from a preset that missed clearly, without time for a trial of the lighter
+	 * one. The start then measures the lighter preset first, and climbs again where it holds with room.
 	 */
 	private resumes(): CheckWithPreset | undefined {
 		const { unfinished } = this.stored();
-		if (!unfinished?.rounds.some((round) => round.preset === unfinished.endedAt)) return undefined;
+		if (!unfinished) return undefined;
+		const { rounds, endedAt, targetFps } = unfinished;
+		const last = rounds.at(-1);
+		const steppedDown =
+			last !== undefined &&
+			presetIndex(last.preset) > presetIndex(endedAt) &&
+			clearlyMisses(last, targetFps);
+		if (!steppedDown && !rounds.some((round) => round.preset === endedAt)) return undefined;
 		return { ...unfinished, endedAt: this.runs(unfinished) };
 	}
 
@@ -375,6 +392,17 @@ export class CalibrationStore {
 	}
 
 	/**
+	 * Keeps the render scale, in thousandths, that play settled at with `preset`, for the starts that
+	 * run the stored result. Another preset's scale says nothing of it.
+	 */
+	markScale(preset: QualityPreset, scale: number): void {
+		const stored = this.stored();
+		const { check, ended } = stored;
+		if (ended && check && this.runs(check) === preset && stored.scale !== scale)
+			this.write({ ...stored, scale });
+	}
+
+	/**
 	 * The result that a start runs, or undefined when the game has none. `crashed` and `page` are the
 	 * crash note's history, which a page that the player closed can leave too. `died` is the calibrated
 	 * preset at which the game seems to have ended during play. A trial that vanished leaves the preset
@@ -402,7 +430,8 @@ export class CalibrationStore {
 		const since = ended ? (stored.since ?? this.now()) : stored.since;
 		const starts = ended ? (stored.starts ?? 0) + 1 : stored.starts;
 		this.write({ ...stored, spares, running, since, starts });
-		return { check: { ...check, reused: true }, crashes };
+		const scale = crashes === 0 ? stored.scale : undefined;
+		return { check: { ...check, reused: true }, crashes, ...(scale && { scale }) };
 	}
 
 	/** Lets this start and perhaps later ones rest, after a page load that vanished. */

@@ -9,6 +9,7 @@ import { dirname, join, posix } from 'node:path';
 import { ERRORS, type ErrorEntry } from '../../packages/engine/src/errors/codes.ts';
 import {
 	CALIBRATION_GRACE_MS,
+	CALIBRATION_LATE_MS,
 	CALIBRATION_LIMIT_MS,
 	CALIBRATION_LOAD_MS,
 	CALIBRATION_WARM_UP_MS,
@@ -357,6 +358,10 @@ export function calibrationTable(): string {
 			`Until nothing loads, uploads or builds for ${CHECK_SETTLE_QUIET_MS} ms, for ${CALIBRATION_LOAD_MS} ms at most`,
 		],
 		['Time limit, from the settled scene', `${CALIBRATION_LIMIT_MS} ms`],
+		[
+			'Time past the limit, to measure the next lighter preset after a clear miss',
+			`${CALIBRATION_LATE_MS} ms at most`,
+		],
 		['Warm-up before the first measurement', `${CALIBRATION_WARM_UP_MS} ms`],
 		[
 			'Wait after each preset switch',

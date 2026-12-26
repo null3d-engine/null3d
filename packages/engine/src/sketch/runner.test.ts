@@ -549,6 +549,8 @@ interface FakeDrawing {
 	drawMs?: number;
 	/** The time from each frame's submit until the GPU finished it, in ms, 0 without it. */
 	gpuDelayMs?: number;
+	/** The time that the GPU's timer gives each frame, in ms, while a reader wants every frame's. */
+	gpuMs?: number;
 	/** Takes each frame that the thread takes as one that builds presets ahead. */
 	aheadFrames?: number[];
 	/** Takes the index of the preset that each of those frames builds ahead. */
@@ -622,6 +624,10 @@ function drawFrames(
 			recorder.begin(published);
 			recorder.interval(ms);
 			recorder.commit(busy);
+		}
+		if (drawing.gpuMs !== undefined && gpuTimer.timesEveryFrame) {
+			gpuTimer.begin(published);
+			gpuTimer.commit(drawing.gpuMs);
 		}
 	}, 2);
 	return () => clearInterval(timer);
@@ -5761,6 +5767,72 @@ describe('SketchRunner and quality presets', () => {
 		preset,
 		settings: presetSettings(preset, GOVERNED),
 	});
+	it("starts play at the render scale that the calibration's GPU time asks for", async () => {
+		// The GPU takes one and a half times the frame of the target at the whole scale.
+		const scaleAfter = async (
+			quality: Partial<QualityStart>,
+			drawing: Partial<FakeDrawing> = {},
+			picks: 'low' | 'medium' = 'low',
+		) => {
+			const setup: Parameters<typeof start>[0] = (ctx) => {
+				if (picks !== 'low') ctx.quality.setPreset(picks);
+				return {};
+			};
+			const { context, updates, stopDrawing } = await start(setup, undefined, {
+				quality: { ...MEDIUM, ...presetOf('low'), ...quality },
+				drawing: { presentedMs: 30, completedMs: 30, gpuMs: 25, ...drawing },
+			});
+			stopDrawing();
+			expect(context.quality.preset).toBe(picks);
+			return { scale: context.quality.renderScale, check: updates.at(-1)?.check };
+		};
+		const first = await scaleAfter({ calibrateTo: 'low' });
+		expect(first.check?.rounds.at(-1)?.gpuMs).toBeCloseTo(25);
+		expect(first.scale).toBe(0.65);
+		// A later visit measures nothing, and starts from what the page stored.
+		const calibrated = { ...first.check, reused: true } as PresetCheck;
+		expect((await scaleAfter({ calibrated })).scale).toBe(0.65);
+		// An earlier visit that settled higher shows that the measurement was too low.
+		expect((await scaleAfter({ calibrated, settledScale: 900 })).scale).toBe(0.9);
+		// One that settled lower, on a hot device, does not lower this visit.
+		expect((await scaleAfter({ calibrated, settledScale: 500 })).scale).toBe(0.65);
+		// Its scale is the start preset's, so a preset that the setup picks keeps its own.
+		const both: PresetCheck = {
+			...calibrated,
+			rounds: [
+				...calibrated.rounds,
+				...calibrated.rounds.map((round) => ({ ...round, preset: 'medium' as const })),
+			],
+		};
+		const picked = await scaleAfter({ calibrated: both, settledScale: 900 }, {}, 'medium');
+		expect(picked.scale).toBe(0.65);
+		// A preset that held the target, or one that the processor held back, starts whole.
+		const measured = (times: object): PresetCheck => ({
+			...calibrated,
+			rounds: calibrated.rounds.map((round) => ({ ...round, ...times })),
+		});
+		const held = measured({ presentedFps: 58.5, completedFps: 58.5 });
+		expect((await scaleAfter({ calibrated: held, settledScale: 750 })).scale).toBe(1);
+		const processor = measured({ cpuMs: 40 });
+		expect((await scaleAfter({ calibrated: processor, settledScale: 500 })).scale).toBe(1);
+		// Without the timer's figure, without the governor, and with a fixed scale, it stays whole.
+		expect((await scaleAfter({ calibrateTo: 'low' }, { gpuMs: undefined })).scale).toBe(1);
+		expect(
+			(
+				await scaleAfter({
+					calibrateTo: 'low',
+					settings: presetSettings('low', { governor: false }),
+				})
+			).scale,
+		).toBe(1);
+		const ungoverned = presetSettings('low', { governor: false, minRenderScale: 0.5 });
+		expect((await scaleAfter({ calibrated, settledScale: 900, settings: ungoverned })).scale).toBe(
+			1,
+		);
+		const fixed = presetSettings('low', { ...GOVERNED, minRenderScale: 1 });
+		expect((await scaleAfter({ calibrated, settings: fixed })).scale).toBe(1);
+	});
+
 	/** A phone at Low whose game calibrates its first run, up to High. */
 	const FIRST_RUN: QualityStart = {
 		...MEDIUM,

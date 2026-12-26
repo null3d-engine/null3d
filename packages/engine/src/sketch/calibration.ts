@@ -12,8 +12,9 @@
 // whole run: shader builds and switches count, and time in the background does not. The limit holds
 // whatever the thread that draws does: where its frames stop, the calibration ends a short time
 // after the limit, and the preset whose frames stopped counts as one that misses, so the last one
-// that held stays. A heavier
-// preset starts only while its shortest trial still fits. Where each preset builds its pipelines
+// that held stays. A step down from a preset that missed clearly may measure its lighter preset a
+// short time past the limit, since play starts there at the render scale that the trial gives.
+// A heavier preset starts only while its shortest trial still fits. Where each preset builds its pipelines
 // at the switch, its build must fit too: the pipelines that the start counted for that preset, at
 // the slowest time for each pipeline of the cold switches so far, the stored calibrations'
 // included, or else the longest such switch, or else the floor that phones measured. A switch to a
@@ -25,6 +26,7 @@
 // the times live in quality/check.ts.
 
 import {
+	CALIBRATION_LATE_MS,
 	CALIBRATION_TIMING,
 	type CalibrationTimes,
 	type CalibrationTiming,
@@ -40,6 +42,7 @@ import {
 	type PresetCheckRound,
 	raiseTarget,
 	roomAbove,
+	roundRate,
 	settleIntervalMs,
 	slowestSwitches,
 } from '../quality/check';
@@ -251,7 +254,9 @@ export async function calibratePreset(
 	);
 	const trialMs = timing.graceMs + timing.windowMs;
 	let end = Number.POSITIVE_INFINITY;
-	const left = () => end - clock.now();
+	/** The ms past the limit that the trial after a clear miss may take, once a step down needs them. */
+	let lateMs = 0;
+	const left = () => end + lateMs - clock.now();
 	/** The ms of the limit that have passed. */
 	const since = () => Math.round(clock.now() - (end - timing.limitMs));
 	let times: Pick<CalibrationTimes, 'readingMs' | 'warmUpMs'> | undefined;
@@ -321,7 +326,7 @@ export async function calibratePreset(
 		...(times && {
 			times: {
 				...times,
-				leftMs: Math.max(0, Math.round(left())),
+				leftMs: Math.max(0, Math.round(end - clock.now())),
 				...probed(),
 				...(unbuilt && { unbuilt }),
 				...(builtAtSwitch && { builtAtSwitch }),
@@ -367,9 +372,15 @@ export async function calibratePreset(
 	};
 	/**
 	 * Switches to `to`, waits until it draws at play's rate, and tries it. The switch stops where no
-	 * trial fits any more, which the trial then finds.
+	 * trial fits any more, which the trial then finds. With `late`, the switch and its trial
+	 * may end past the limit.
 	 */
-	const change = async (to: QualityPreset, check: PresetCheck, tries: number): Promise<Trial> => {
+	const change = async (
+		to: QualityPreset,
+		check: PresetCheck,
+		tries: number,
+		late = false,
+	): Promise<Trial> => {
 		trying = to;
 		switchingTo = to;
 		const from = clock.now();
@@ -379,6 +390,13 @@ export async function calibratePreset(
 		const counted = host.switchPipelines?.(to) ?? 0;
 		switchFrom = from;
 		switchCounted = counted;
+		if (late) {
+			// The grace and the window of a trial each end with a whole frame, which takes no longer
+			// than one of the heavier preset.
+			const frameMs = 1000 / roundRate(rounds.at(-1) as PresetCheckRound);
+			lateMs = Math.max(0, CALIBRATION_LATE_MS - 2 * frameMs);
+			watchUntil(end + lateMs);
+		}
 		await host.change(check, to, () => {
 			tick();
 			return left() >= trialMs;
@@ -422,6 +440,16 @@ export async function calibratePreset(
 		return !building();
 	};
 
+	/**
+	 * Draws on while the count of the pipelines that the switch to `to` builds is still to come, for
+	 * a settling preset's time at most and only while a trial still fits. Resolves with false when the engine stopped.
+	 */
+	const counted = (to: QualityPreset): Promise<boolean> => {
+		const until = clock.now() + CHECK_SETTLE_WAIT_MS;
+		const waits = () => clock.now() < until && left() >= trialMs;
+		return drawWhile(clock, () => host.countsSwitch?.(to) === true && waits());
+	};
+
 	/** The clock's time after which a frame that has not come ends the calibration. */
 	let deadline = Number.POSITIVE_INFINITY;
 	let timer: ReturnType<typeof setTimeout> | undefined;
@@ -454,9 +482,12 @@ export async function calibratePreset(
 		if (waitMs <= 0) framesStopped();
 		else timer = setTimeout(watch, waitMs);
 	};
-	/** Watches for frames that stop a short time past the clock's time `limit`. */
+	/**
+	 * Watches for frames that stop a short time past the clock's time `limit`, and never past the
+	 * most that a calibration may take.
+	 */
 	const watchUntil = (limit: number) => {
-		deadline = limit + LIMIT_STALL_MS;
+		deadline = Math.min(limit + LIMIT_STALL_MS, end + CALIBRATION_LATE_MS);
 		watch();
 	};
 	/**
@@ -474,9 +505,15 @@ export async function calibratePreset(
 	const stalledEnd = (): PresetCheck => {
 		if (end === Number.POSITIVE_INFINITY) return at(host.preset);
 		times ??= { readingMs: Math.round(spentMs), warmUpMs: since() - Math.round(spentMs) };
-		const overrunMs = Math.max(0, Math.round(-left()));
+		const overrunMs = Math.max(0, Math.round(clock.now() - end));
 		if (builtAtSwitch !== undefined && switchingTo === builtAtSwitch) {
 			const check = at(builtAtSwitch);
+			return { ...check, times: { ...(check.times as CalibrationTimes), overrunMs } };
+		}
+		// The late time ended in the switch to the lightest preset. Play starts there in any case, and
+		// the next start measures it.
+		if (lateMs > 0 && switchingTo !== undefined && lowered(switchingTo, 1) === switchingTo) {
+			const check = at(switchingTo, true);
 			return { ...check, times: { ...(check.times as CalibrationTimes), overrunMs } };
 		}
 		const climbing = switchingTo;
@@ -544,7 +581,10 @@ export async function calibratePreset(
 		targetFps = checkTargetFps(targetFps, host.maxTargetFps);
 
 		const first = host.preset;
-		const found = resumes?.endedAt === first ? holds() : await trial(TRIES);
+		// An earlier run that ended at a preset without a trial of it leaves that trial to this one.
+		const heldBefore =
+			resumes?.endedAt === first && resumes.rounds.some((round) => round.preset === first);
+		const found = heldBefore ? holds() : await trial(TRIES);
 		if (found === 'stopped') return undefined;
 		if (found === 'untested') return at(first);
 		// A first preset that misses steps down, one preset at a time, until one holds or Low is
@@ -565,7 +605,10 @@ export async function calibratePreset(
 			const ready = await aheadBuilt(lighter, switchBuildMs(lighter));
 			if (ready === undefined) return undefined;
 			if (!ready) builtAtSwitch = lighter;
-			const next = await change(lighter, at(lighter), TRIES);
+			// Play starts at the lighter preset after a clear miss, so its trial gets time past the limit.
+			const late =
+				lateMs === 0 && keptRound !== undefined && !keptLost && clearlyMisses(keptRound, targetFps);
+			const next = await change(lighter, at(lighter), TRIES, late);
 			if (next === 'stopped') return undefined;
 			// A lighter preset that never got its trial stays: the one before it is known to miss.
 			if (next === 'untested') await host.hold();
@@ -604,7 +647,18 @@ export async function calibratePreset(
 			// Where the preset builds at its switch, the build must fit beside the trial, or the frames
 			// would freeze for a preset that no round measures. The second switch to a preset whose
 			// cold switch froze builds from the browser's cache, so only its round must fit.
-			const buildMs = host.buildsAtSwitch?.() && next !== switches?.warm ? switchBuildMs(next) : 0;
+			let buildMs = 0;
+			if (host.buildsAtSwitch?.() && next !== switches?.warm) {
+				const asked = host.countsSwitch?.(next) === true;
+				if (asked && !(await counted(next))) return undefined;
+				// A count that never came says nothing of the build, so it counts as one that does not fit.
+				const known = !asked || host.countsSwitch?.(next) === false;
+				buildMs = known ? switchBuildMs(next) : Number.POSITIVE_INFINITY;
+				// The load's reading found no room for this preset, so no frame had counted its pipelines.
+				// Where its build does not fit then either, the preset that held is the result: a later
+				// start would only spend the visitor's time on it again.
+				if (asked && left() < trialMs + buildMs) return at(held);
+			}
 			if (left() < trialMs + buildMs) return at(held, true);
 			const ready = await aheadBuilt(next);
 			if (ready === undefined) return undefined;
