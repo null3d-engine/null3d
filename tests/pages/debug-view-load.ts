@@ -1,6 +1,6 @@
 // Keeps a live engine on the page for the test of a debug view's load. The page marks its body once
 // the sketch has drawn, `showView` asks the sketch for a view, and `lastFrame` is the number of the
-// sketch's last frame. The sketch reads the page's switches too.
+// sketch's last frame. `warm` turns true once the scene's warm-up after the view's call ended. The sketch reads the page's switches too.
 import { createEngine } from '@null3d/engine';
 
 declare global {
@@ -9,6 +9,8 @@ declare global {
 		showView: (view: string) => void;
 		/** The number of the sketch's last frame. */
 		lastFrame: number;
+		/** True once the warm-up that followed the last call for a view has ended. */
+		warm: boolean;
 		/** Ends the engine. */
 		endEngine: () => Promise<void>;
 	}
@@ -18,15 +20,20 @@ const canvas = document.querySelector('canvas') as HTMLCanvasElement;
 const sketch = new URL('./sketches/debug-view-load-sketch.ts', import.meta.url);
 sketch.search = location.search;
 window.lastFrame = 0;
+window.warm = false;
 const engine = await createEngine({
 	canvas,
 	sketch,
 	maxPixelRatio: 1,
 	preset: 'low',
-	onSketchMessage(_name, frame) {
-		window.lastFrame = frame as number;
+	onSketchMessage(name, frame) {
+		if (name === 'warm') window.warm = true;
+		else window.lastFrame = frame as number;
 	},
 });
 window.endEngine = () => engine.destroy();
-window.showView = (view) => engine.postToSketch('view', view);
+window.showView = (view) => {
+	window.warm = false;
+	engine.postToSketch('view', view);
+};
 document.body.dataset.drawn = engine.mode.latency;
