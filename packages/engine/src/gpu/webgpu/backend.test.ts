@@ -2053,44 +2053,46 @@ describe('WebGPUBackend, when the GPU driver refuses a pipeline', () => {
 			}
 	});
 
-	it('runs a limited number of builds, and lets the ones that a frame draws with go first', async () => {
-		const { backend, builds, list } = await heldBuilds();
-		const atOnce = buildsAtOnce(navigator.hardwareConcurrency);
-		// Another preset's pipelines fill every place, and more of them wait.
-		const ahead = drawList(
-			...Array.from({ length: atOnce + 3 }, (_, k) => create(k + 1, G.TEMPLATE_INSTANCED_LIT)),
-		);
-		backend.prepare(ahead, 0, ahead.length, true, 1);
-		expect([builds.length, backend.building, backend.buildsCompiling]).toEqual([
-			atOnce,
-			true,
-			atOnce,
-		]);
-		// The scene comes to draw with the last of them, and needs one of its own.
-		const last = atOnce + 3;
-		const own = last + 1;
-		list(
-			create(own, G.TEMPLATE_INSTANCED_LIT),
-			[G.OP_BEGIN_RENDER_PASS, ...[0, G.NO_TARGET, G.NO_TARGET, 0, 0, 0, 0, 0, G.PASS_CLEAR_COLOR]],
-			[G.OP_SET_PIPELINE, last],
-		);
-		const scene = drawList([G.OP_SET_PIPELINE, own], [G.OP_SET_PIPELINE, last]);
-		const waits = () => {
-			void backend.building;
-			return backend.waitsFor(scene, 0, scene.length);
-		};
-		expect(waits()).toBe(true);
-		// Two places come free, and the scene's two builds take them before the ones ahead.
-		for (const build of builds.slice(0, 2)) build.resolve(PIPELINE);
-		await settle();
-		expect(builds).toHaveLength(atOnce + 2);
-		for (const build of builds.slice(atOnce)) build.resolve(PIPELINE);
-		await settle();
-		expect([waits(), backend.building, builds.length]).toEqual([false, true, atOnce + 4]);
-		for (const build of builds) build.resolve(PIPELINE);
-		await settle();
-		expect([backend.building, backend.buildsCompiling]).toEqual([false, 0]);
-	});
+	it.each([
+		['draws with', (id: number): [number, ...number[]] => [G.OP_SET_PIPELINE, id]],
+		['creates again', (id: number) => create(id, G.TEMPLATE_INSTANCED_LIT)],
+	])(
+		'runs a limited number of builds, and lets the ones that a frame %s go first',
+		async (_, asks) => {
+			const { backend, builds, list } = await heldBuilds();
+			const atOnce = buildsAtOnce(navigator.hardwareConcurrency);
+			// Another preset's pipelines fill every place, and more of them wait.
+			const ahead = drawList(
+				...Array.from({ length: atOnce + 3 }, (_, k) => create(k + 1, G.TEMPLATE_INSTANCED_LIT)),
+			);
+			backend.prepare(ahead, 0, ahead.length, true, 1);
+			expect([builds.length, backend.building, backend.buildsCompiling]).toEqual([
+				atOnce,
+				true,
+				atOnce,
+			]);
+			// The scene comes to need the last of them, and one of its own.
+			const last = atOnce + 3;
+			const own = last + 1;
+			list(create(own, G.TEMPLATE_INSTANCED_LIT), asks(last));
+			const scene = drawList([G.OP_SET_PIPELINE, own], [G.OP_SET_PIPELINE, last]);
+			const waits = () => {
+				void backend.building;
+				return backend.waitsFor(scene, 0, scene.length);
+			};
+			expect(waits()).toBe(true);
+			// Two places come free, and the scene's two builds take them before the ones ahead.
+			for (const build of builds.slice(0, 2)) build.resolve(PIPELINE);
+			await settle();
+			expect(builds).toHaveLength(atOnce + 2);
+			for (const build of builds.slice(atOnce)) build.resolve(PIPELINE);
+			await settle();
+			expect([waits(), backend.building, builds.length]).toEqual([false, true, atOnce + 4]);
+			for (const build of builds) build.resolve(PIPELINE);
+			await settle();
+			expect([backend.building, backend.buildsCompiling]).toEqual([false, 0]);
+		},
+	);
 
 	it('reports no refused shader of an object where the GPU was lost', async () => {
 		const loss = Promise.withResolvers<{ reason: string; message: string }>();
