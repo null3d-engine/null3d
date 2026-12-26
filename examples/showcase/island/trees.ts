@@ -721,8 +721,11 @@ function needleBeds(): FloorSpot[] {
 
 /** The share of the light that shines through a blade of straw and a petal. */
 const THIN_LEAF = 0.4;
-/** The colors that dry straw and a poppy's petals give the light that shines through them. */
-const STRAW_GLOW = '#bfa46c';
+/**
+ * The colors that dry straw and a poppy's petals give the light that shines through them. The tint of
+ * a plant's row multiplies them, and a tuft of straw takes its whole color from there.
+ */
+const STRAW_GLOW = '#ffffff';
 const POPPY_GLOW = '#b8301a';
 
 /** Stands a batch of the floor's spots, at the preset's share and draw reach, with plainer levels. */
