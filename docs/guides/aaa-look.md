@@ -28,7 +28,7 @@ Some techniques do the same job, so a scene takes one of them at a time:
 - The live sky or an HDRI as the scene's light.
 - MSAA, which the preset picks, or temporal anti-aliasing. Compare the two on a moving picture: the temporal one calms leaves and softens everything else.
 
-A phone needs no list of its own. The same scene, with the same light and colors, runs there at a lower preset.
+A phone needs no list of its own. The same scene, with the same light and colors, runs there at a lower preset. Its first visit is shorter when many surfaces share a material and differ in values alone ([Fewer shader programs, a faster start](start-time.md#fewer-shader-programs-a-faster-start)).
 
 ## A start for an outdoor scene
 
