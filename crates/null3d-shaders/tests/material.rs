@@ -2234,15 +2234,24 @@ fn the_diffuse_normal_reaches_only_the_builds_that_name_it() {
     // template's single-normal path unchanged.
     let named = compile_with(CROWN_LIT, None, &[0, permutation::SKIN])
         .expect("the surface with a normal of its own builds");
-    let mut wgsl = named
+    let wgsl = named
         .variants
         .values()
         .filter_map(|variant| variant.wgsl.as_ref());
     // The sun's light on that normal takes the shape of a rough surface too, which reads the view.
-    assert!(
-        wgsl.all(|build| build.source.contains("dot(diffuse_normal, to_sun)")
-            && build.source.contains("dot(diffuse_normal, to_view"))
-    );
+    for build in wgsl {
+        assert!(build.source.contains("dot(diffuse_normal, to_sun)"));
+        assert!(build.source.contains("dot(diffuse_normal, to_view"));
+        // The factor's name in the built text comes from its call, and the sun's light takes it.
+        let line = |text: &str| build.source.lines().find(|line| line.contains(text));
+        let call = line(".roughness, sun_cosine,").expect("the call of the rough model");
+        let factor = call.split_whitespace().nth(1).expect("the factor's name");
+        let sun = line("sun.diffuse = ((((sun_cosine").expect("the sun's diffuse light");
+        assert!(
+            sun.contains(&format!("* ({factor} * (vec3(1f)")),
+            "{call} {sun}"
+        );
+    }
     let plain =
         compile_with(STRIPES, None, &[0, permutation::SKIN]).expect("the plain surface builds");
     let mut wgsl = plain

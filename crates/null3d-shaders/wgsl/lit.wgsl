@@ -155,7 +155,7 @@ enable draw_index;
 #endif
 #endif
 #import null3d::ibl::{reflected_direction}
-#import null3d::lighting::{horizon_occlusion, indirect_specular, specular_occlusion}
+#import null3d::lighting::{bounced_occlusion, horizon_occlusion, indirect_specular, specular_occlusion}
 #ifndef CUSTOM_LOBE
 #import null3d::lights::{clustered_light}
 #endif
@@ -2339,8 +2339,9 @@ fn clustered_lobed_light(
 /// reflection probes and the environment, times the material's factor of it. That light adds to
 /// the ambient and hemisphere lights, as three.js adds the environment's, and neither its
 /// intensity nor the material's factor scales them.
-/// `occlusion` darkens the ambient and hemisphere lights and the environment's diffuse light, and
-/// its specular light as three.js's `computeSpecularOcclusion` does. The environment's specular
+/// `occlusion` darkens the ambient and hemisphere lights and the environment's diffuse light, less
+/// so in the corners of a pale surface, whose walls light each other in their own color. It darkens
+/// the specular light as three.js's `computeSpecularOcclusion` does. The environment's specular
 /// light also fades where the shading `normal` reflects the view below the mesh's own
 /// `vertex_normal`. The sun and the clustered lights move their shadow lookups off the surface by
 /// the mesh's own normal, `vertex_normal`, before a normal map bends it. `face_normal` is the
@@ -2566,7 +2567,11 @@ fn light_surface(
     let ambient = indirect_diffuse(m, surrounding_light, dfg);
 #endif
     let direct = sun.diffuse + sun.specular + clustered.diffuse + clustered.specular;
-    var indirect = ambient * occlusion;
+    // The light that bounces between the walls of a corner puts some of the shade's light back, in
+    // the surface's color. Screen-space bounce light holds that light already, so its share keeps
+    // the plain shade.
+    let shade = mix(bounced_occlusion(m.diffuse, occlusion), vec3f(occlusion), bounce_share);
+    var indirect = ambient * shade;
 #ifdef TRANSMISSION
     diffuse_light = sun.diffuse + clustered.diffuse + indirect;
 #else ifdef SUBSURFACE
@@ -2659,14 +2664,14 @@ fn light_surface(
 #ifdef DEBUG_CHANNEL
         // The environment's and the probes' whole share: their diffuse light and their reflection,
         // which holds the multiple scattering that reads their irradiance.
-        debug_environment_light = environment_image.diffuse * occlusion
+        debug_environment_light = environment_image.diffuse * shade
             + environment_image.specular * (specular_occlusion(n_dot_v, occlusion, m.roughness) * fading);
 #endif
-        indirect += image.diffuse * occlusion + specular;
+        indirect += image.diffuse * shade + specular;
 #ifdef TRANSMISSION
-        diffuse_light += image.diffuse * occlusion;
+        diffuse_light += image.diffuse * shade;
 #else ifdef SUBSURFACE
-        diffuse_light += image.diffuse * occlusion;
+        diffuse_light += image.diffuse * shade;
 #endif
     }
     return direct + indirect;
