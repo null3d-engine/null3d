@@ -3201,6 +3201,21 @@ describe('SketchRunner', () => {
 			expect(runner.step(0)).toBe(4);
 		});
 
+		it('waits for no room where the sketch chose a budget larger than what may wait for the GPU', async () => {
+			const drawing = { presentedMs: 16, completedMs: 16 };
+			const { state, answers } = textureCore();
+			const { stopDrawing } = await start(
+				(context) => {
+					context.quality.set({ uploadBytesPerFrame: 48 * 1024 * 1024 });
+					return textures(4)(context);
+				},
+				undefined,
+				{ drawing, answers },
+			);
+			stopDrawing();
+			expect(state.loads).toHaveLength(3);
+		});
+
 		it('sends the textures of a swapped scene during its setup too', async () => {
 			const drawing = { presentedMs: 16, completedMs: 16 };
 			const { state, answers } = textureCore();

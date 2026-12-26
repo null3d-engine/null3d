@@ -3385,8 +3385,12 @@ export class SketchRunner {
 		Atomics.notify(slots, Slot.FramesPublished);
 	}
 
-	/** Waits a while until `bytes` more texel bytes may wait for the GPU. */
+	/**
+	 * Waits a while until `bytes` more texel bytes may wait for the GPU. A budget that the sketch
+	 * chose itself waits for nothing.
+	 */
 	private async waitForRoom(bytes: number): Promise<void> {
+		if (this.quality.owns('uploadBytesPerFrame')) return;
 		const until = performance.now() + UPLOAD_ROOM_MS;
 		while (this.uploadRoom(bytes) < bytes && performance.now() < until)
 			await new Promise((resolve) => setTimeout(resolve, UPLOAD_ROOM_STEP_MS));
