@@ -255,6 +255,7 @@ class WebGPUSceneRenderer implements Renderer {
 			images,
 			lists.device?.leaveOut,
 		);
+		this.backend.watchBuildOrder(this.slots);
 		this.backend.moreShaders = shaders;
 		this.backend.refused = (message, shader) =>
 			this.errors.hear(shader ? 'shader' : 'pipeline', message);
