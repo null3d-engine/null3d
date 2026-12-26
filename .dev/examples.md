@@ -1188,6 +1188,7 @@ At the low-sun moods, haze can hide the garden under a bright veil. Two settings
 - **The haze is thin.** Creek's stage takes 1.4 of its fog's density in the morning, 1.2 at golden hour and 1.5 at dusk (`haze` in `look.ts`).
 - **The Island's light shafts are weak.** Strong shafts light the haze in front of the whole sky, not only where a tree breaks the light. At dawn they turned the sky to one flat gray, and by night they laid a gray veil over the moonlit harbor. They also drew a bright line at the sea's far edge. So their strength is 2 by day, half of that at dawn, and a quarter at night, once the lamps are at full power.
 - **The Island's dawn keeps its blue sky.** Its haze is thinner than its fog's own density. A thick haze scatters the low sun over the whole sky and turns it white.
+- **The Island's plants follow the preset during play.** The batches hold the plants of the heaviest preset that the engine may try. They stand in the order that a lower share takes them away, so a change of the preset only moves each batch's row count. The switch from trees to cards follows the drawn height in steps of a quarter.
 
 The device plans time the Creek with `?grown`, so they measure the finished garden. Their runs are in [tested devices](tested-devices.md).
 
