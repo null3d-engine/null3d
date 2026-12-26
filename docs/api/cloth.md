@@ -201,7 +201,7 @@ Low solves few pieces, so more of the cloth on screen is the shader's bend. The 
 - A tight line with many pennants hangs deeper too. With `sag: 0`, a line of 30 m hangs by 1.5%, and by 13% with a pennant every 0.1 m.
 - String pennants no steeper than 45 degrees. On a steeper line they lie along the cord, and their threads stretch in the wind.
 - One piece takes at most 16 colliders.
-- A piece inside its `swayDistance` draws its shadow again in each frame, as [Shadows](../concepts/shadows.md) explains for materials with a vertex offset.
+- A piece inside its `swayDistance` tells the shadow maps how fast its fastest point moves. A far cascade draws it again once its shadow may have moved by a texel, as [Update rates](../concepts/shadows.md#update-rates) explains, and the nearest cascade draws it in each frame. A piece that you move is followed in every frame.
 - Cloth does not touch other pieces of cloth.
 - Cloth does not tear, and a page cannot drop a piece from its pins.
 

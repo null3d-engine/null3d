@@ -407,11 +407,13 @@ describe('the grass batches', () => {
 		const uploads: Record<string, unknown>[] = [];
 		const updates: Float32Array[] = [];
 		const layers: number[] = [];
+		const paces: number[] = [];
 		const ctx = {
 			materials: {
 				shader: (options: Record<string, unknown>) => {
 					materials.push(options);
 					return {
+						setSwaySpeed: (_flat: number, perScale: number) => paces.push(perScale),
 						setUniform: (name: string, value: number) => {
 							if (name === 'windLayer') layers.push(value);
 						},
@@ -440,7 +442,7 @@ describe('the grass batches', () => {
 			quality: { preset, onChange: () => () => {} },
 			engine: { capabilities: { tier: 'webgl2' } },
 		} as unknown as SketchContext;
-		return { ctx, made, materials, uploads, updates, layers };
+		return { ctx, paces, made, materials, uploads, updates, layers };
 	}
 
 	test('the High count fills the hill and each preset draws its share', async () => {
@@ -490,6 +492,7 @@ describe('the grass batches', () => {
 			origin: [0, 0],
 			size: 128,
 			air,
+			pace: () => {},
 		} as unknown as WindField;
 		const grass = await createGrass(ctx, { ...field, wind });
 		const options = materials[0] as {
@@ -524,6 +527,7 @@ describe('the grass batches', () => {
 			origin: [0, 0],
 			size: 128,
 			air,
+			pace: () => {},
 		} as unknown as WindField;
 		const grass = await createGrass(ctx, { ...field, wind });
 		grass.setWindLayer(wind);
@@ -555,7 +559,13 @@ describe('the grass batches', () => {
 			sent: [0, 0, 0, -1e9],
 			surge: [6, 13, 4.5, 1.2],
 		};
-		const wind = { texture: { layer: 0 }, origin: [0, 0], size: 128, air } as unknown as WindField;
+		const wind = {
+			texture: { layer: 0 },
+			origin: [0, 0],
+			size: 128,
+			air,
+			pace: () => {},
+		} as unknown as WindField;
 		const grass = await createGrass(ctx, { ...field, wind });
 		// A gust sent after an hour, when a half float alone would hold the time to 2 seconds.
 		air.sent = [10.5, -3.25, 6, 3601.37];
@@ -571,6 +581,28 @@ describe('the grass batches', () => {
 		expect(readFileSync(new URL('./grass.wgsl', import.meta.url), 'utf8')).toContain(
 			'textureLoad(airSettings, vec2i(3, 0), 0) + vec4f(0.0, 0.0, 0.0, swirl.w)',
 		);
+	});
+	test('the grass tells the engine how fast its tips may move, and stands still without wind', async () => {
+		const calm = context('high');
+		await createGrass(calm.ctx, field);
+		expect(calm.paces).toEqual([0]);
+		const { ctx, paces } = context('high');
+		let gust = [2, 1];
+		const wind = {
+			texture: { layer: 0 },
+			origin: [0, 0],
+			size: 128,
+			air: { base: [], gust: [], swirl: [], sent: [], surge: [] },
+			pace: (_spring: number, _damping: number, out: number[]) => {
+				out.splice(0, 2, ...gust);
+			},
+		} as unknown as WindField;
+		const grass = await createGrass(ctx, { ...field, sway: 0.1, wind });
+		grass.setWindLayer(wind);
+		expect(paces.at(-1)).toBeCloseTo(0.1 * 1.16);
+		gust = [10, 8];
+		grass.setWindLayer(wind);
+		expect(paces.at(-1)).toBeCloseTo(0.8 * 1.8);
 	});
 	test('the grass that names no field binds the slots and stands still', async () => {
 		const { ctx, materials, uploads } = context('high');
@@ -663,7 +695,7 @@ describe('the grass batches', () => {
 						counts: { buffer: 1, bytes: 4 },
 						instances: { buffer: 2, bytes: (options.capacity as number) * 64 },
 						materialIndex: 7,
-						material: { setUniform: () => undefined },
+						material: { setUniform: () => undefined, setSwaySpeed: () => undefined },
 						object: {
 							setCastShadows: (on: boolean) => cast.push(on),
 							setReceiveShadows: () => undefined,
@@ -776,7 +808,7 @@ describe('the memory of grass that goes', () => {
 			);
 			return kept;
 		};
-		const shader = () => part({ setUniform() {} });
+		const shader = () => part({ setUniform() {}, setSwaySpeed() {} });
 		const ctx = {
 			engine: { capabilities: { tier }, viewport: { width: 960, height: 540 } },
 			quality: { preset: 'high' },
@@ -801,7 +833,7 @@ describe('the memory of grass that goes', () => {
 						counts,
 						instances,
 						materialIndex: 1,
-						material: { setUniform() {} },
+						material: { setUniform() {}, setSwaySpeed() {} },
 						object: { setCastShadows() {}, setReceiveShadows() {} },
 					});
 					buffers.set(counts, draw);

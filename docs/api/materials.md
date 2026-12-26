@@ -775,7 +775,7 @@ const grass = materials.shader({ wgsl: sway, doubleSided: true });
 
 A batch made with `colors: true` tints each row by its color in every material, as vertex colors do: `defaultSurface` takes it in `input.vertexColor`. [Instances and batching](../concepts/instances.md#per-row-values) shows a whole sketch.
 
-A material with a vertex offset moves its shadows too, and its WGSL can declare `castsStill`, `swayDistance` or `fn coverage` for them. [Vertex offsets](../shaders/surface-functions.md#vertex-offsets) and [Shadows](../shaders/surface-functions.md#shadows) on the Surface functions page give those rules, `s.shadowOffset` and `s.lampOffset`.
+A material with a vertex offset moves its shadows too, and it can declare `castsStill`, `swayDistance` or `fn coverage` for them, and give its speed with `setSwaySpeed`. [Vertex offsets](../shaders/surface-functions.md#vertex-offsets) and [Shadows](../shaders/surface-functions.md#shadows) on the Surface functions page give those rules, `s.shadowOffset` and `s.lampOffset`.
 
 ### Mirrors, polished floors and water
 

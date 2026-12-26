@@ -702,25 +702,62 @@ export function createSway(
 				cutout: settings.cutout ? (settings.blended === 'depth' ? 2 : 1) : 0,
 				normalMapOn: settings.normalMap ? 1 : 0,
 				ormMapOn: settings.ormMap ? 1 : 0,
-				spring: settings.spring ?? 0.45,
+				spring: settings.spring ?? SPRING,
 				thicken: settings.thicken ?? 0,
 			},
 		});
 	};
-	const made: ReturnType<typeof make>[] = [];
+	const made: { material: ReturnType<typeof make>; settings: SwayMaterialOptions }[] = [];
+	const pace: [number, number] = [0, 0];
 	return {
 		material(settings) {
 			const material = make(settings);
-			made.push(material);
+			made.push({ material, settings });
 			return material;
 		},
 		update() {
-			for (const material of made) material.setUniform('windLayer', wind.field.texture.layer);
+			for (const { material, settings } of made) {
+				material.setUniform('windLayer', wind.field.texture.layer);
+				// The far shadow maps keep their turns while the plants' shadows move by less than
+				// their texels, so the engine gets the most that a tip may move in a second now.
+				wind.field.pace(settings.spring ?? SPRING, DAMPING, pace);
+				const tips = tipSpeed(settings, pace);
+				if (settings.perSize) material.setSwaySpeed(0, tips / Math.abs(settings.sizeBase ?? 1));
+				else material.setSwaySpeed(tips);
+			}
 			// The base wind, the long gusts and a sent gust reach the plants through the settings. The
 			// texels go up when any of them changes, not once a frame.
 			if (writeAirSettings(wind.field.air, held)) airSettings.update(held);
 		},
 	};
+}
+
+/** A plant's own swing after a long gust, in hertz, unless its settings name one. */
+const SPRING = 0.45;
+/** The strongest wind that bends a plant further, in meters a second, as the shader has it. */
+const TOP_SPEED = 14;
+/** The share of the damping that would stop a plant's swing at once, as the shader has it. */
+const DAMPING = 0.2;
+/** The most that a plant's own slow sway changes its lean in a second, as a share of the lean. */
+const FLUTTER = 0.34;
+/** The most that a leaf's ripple moves it in a second, in shares of its reach. */
+const RIPPLE = 8.4;
+
+/**
+ * The most that a tip moves in a second, in meters, for a copy at its reference size, in air whose
+ * top speed and fastest change `pace` holds: the lean follows the air, the plant's own sway swings
+ * about that lean, and the leaves ripple about both.
+ */
+export function tipSpeed(
+	settings: Pick<SwayMaterialOptions, 'sway' | 'rustle'>,
+	pace: readonly [number, number],
+): number {
+	const speed = Math.min(pace[0], TOP_SPEED);
+	const change = pace[1];
+	return (
+		settings.sway * (change + FLUTTER * speed) +
+		(settings.rustle ?? 0) * (RIPPLE * speed + 1.05 * change)
+	);
 }
 
 /**

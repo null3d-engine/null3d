@@ -547,14 +547,15 @@ export interface QualitySettings {
 	softShadowSamples: 0 | 16 | 24 | 32;
 	/**
 	 * How often each far shadow cascade draws: once in this many frames, a whole number from 1 to
-	 * 8. The nearest cascade draws in every frame, and the far ones take turns. A far cascade that a
-	 * dynamic object touches draws in every frame, so moving shadows follow their casters. A higher
-	 * value costs less where far cascades hold still casters alone. It changes during play.
+	 * 8. The nearest cascade draws in every frame, and the far ones take turns. A far cascade
+	 * draws before its turn once a caster in it may have moved by a texel of its map, so moving
+	 * shadows follow their casters. A higher value costs less where far cascades hold still casters
+	 * alone. It changes during play.
 	 */
 	farCascadeInterval: number;
 	/**
-	 * True when a far shadow cascade draws in every frame while a dynamic object that casts shadows
-	 * touches it, so moving shadows stay under their casters. False keeps each far cascade to its
+	 * True when a far shadow cascade draws before its turn once a caster in it may have moved by a
+	 * texel of its map since it last drew, so moving shadows stay under their casters. False keeps each far cascade to its
 	 * turns of `farCascadeInterval` frames: a moving shadow in a far cascade then trails its
 	 * caster by up to that many frames less one, and the frames draw fewer shadow passes. The
 	 * governor then leaves `farCascadeInterval` as set, so the trail never grows. Every preset turns

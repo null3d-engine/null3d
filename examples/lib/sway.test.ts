@@ -3,7 +3,7 @@
 import { expect, test } from 'bun:test';
 import type { SketchContext } from '@null3d/engine';
 import type { Wind } from '@null3d/wind';
-import { createSway } from './sway';
+import { createSway, tipSpeed } from './sway';
 
 /** A number as a half float holds it, for numbers that are not tiny. */
 function half(value: number): number {
@@ -19,7 +19,7 @@ test('the plants get the time of a sent gust to within milliseconds after an hou
 		materials: {
 			shader(options: { wgsl: string }) {
 				shaders.push(options.wgsl);
-				return { setUniform() {} };
+				return { setUniform() {}, setSwaySpeed() {} };
 			},
 		},
 	} as unknown as SketchContext;
@@ -30,7 +30,7 @@ test('the plants get the time of a sent gust to within milliseconds after an hou
 		sent: [0, 0, 0, -1e9],
 		surge: [0, 13, 4.5, 1.2],
 	};
-	const wind = { field: { texture: { layer: 0 }, size: 128, air } } as unknown as Wind;
+	const wind = { field: { texture: { layer: 0 }, size: 128, air, pace() {} } } as unknown as Wind;
 	const sway = createSway(ctx, { wind });
 	sway.material({ sway: 0.1 });
 	sway.update();
@@ -44,4 +44,62 @@ test('the plants get the time of a sent gust to within milliseconds after an hou
 	expect(shaders[0]).toContain(
 		'textureLoad(airSettings, vec2i(3, 0), 0) + vec4f(0.0, 0.0, 0.0, swirl.w)',
 	);
+});
+
+test('the plants tell the engine how fast their tips may move, by the wind of the moment', () => {
+	const speeds: number[][] = [];
+	const ctx = {
+		textures: { fromData: () => ({ update() {} }) },
+		materials: {
+			shader: () => ({ setUniform() {}, setSwaySpeed: (...speed: number[]) => speeds.push(speed) }),
+		},
+	} as unknown as SketchContext;
+	const air = { base: [], gust: [], swirl: [], sent: [], surge: [] };
+	let now: [number, number] = [2, 1];
+	const swings: number[] = [];
+	const pace = (spring: number, _damping: number, out: number[]) => {
+		swings.push(spring);
+		out.splice(0, 2, ...now);
+	};
+	const wind = { field: { texture: { layer: 0 }, size: 128, air, pace } } as unknown as Wind;
+	const sway = createSway(ctx, { wind });
+	const tree = { sway: 0.05, rustle: 0.004, spring: 0.4, perSize: true, sizeBase: 2 };
+	sway.material(tree);
+	sway.material({ sway: 0.05 });
+	sway.update();
+	// A plant whose bend grows with its size gives the speed for each unit of its copies' scale.
+	expect(speeds[0]).toEqual([0, tipSpeed(tree, [2, 1]) / 2]);
+	expect(speeds[1]).toEqual([tipSpeed({ sway: 0.05 }, [2, 1])]);
+	expect(swings[0]).toBe(0.4);
+	// A gust raises both numbers, and the next frame gives them.
+	now = [10, 12];
+	sway.update();
+	expect(speeds[2]?.[1]).toBeGreaterThan(4 * (speeds[0]?.[1] as number));
+});
+
+test("a tip never moves faster than the plant says, by the shader's own sums", () => {
+	const plant = { sway: 0.05, rustle: 0.004 };
+	// The air turns and swells as fast as the pace allows.
+	const [mean, swell, rate] = [6, 2, 3];
+	const airAt = (t: number) => mean + swell * Math.sin(rate * t);
+	const bound = tipSpeed(plant, [mean + swell, swell * rate]);
+	const tip = (t: number, phase: number) => {
+		const push = airAt(t);
+		const lean = plant.sway * push * (0.8 + 0.2 * Math.sin(1.7 * t + phase));
+		const at = 8 * t + phase;
+		const reach = plant.rustle * push;
+		return [
+			lean + reach * Math.sin(at),
+			0.18 * reach * Math.sin(1.3 * at + 0.6),
+			0.22 * reach * Math.sin(0.7 * at + 1.9),
+		] as const;
+	};
+	let fastest = 0;
+	const step = 1e-3;
+	for (let k = 0; k < 20_000; k++) {
+		const [a, b] = [tip(k * 0.01, k % 6), tip(k * 0.01 + step, k % 6)];
+		fastest = Math.max(fastest, Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) / step);
+	}
+	expect(fastest).toBeLessThanOrEqual(bound);
+	expect(fastest).toBeGreaterThan(bound / 2);
 });

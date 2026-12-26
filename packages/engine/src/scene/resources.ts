@@ -2806,7 +2806,8 @@ export interface ShaderOptions<Wgsl extends string | CompiledWgsl = string | Com
 	 * as a card that turns toward the camera does. A caster that only shadow passes draw then holds
 	 * the shadow that the light's layer drew until the light turns, so the far shadow cascades stay
 	 * cached. Leave it out for an offset that moves with time, such as wind: the shadow of such a
-	 * caster follows it in every frame, and a far cascade must draw again for each one.
+	 * caster follows it, and a far cascade draws again in every frame, or as seldom as the speed
+	 * given to `setSwaySpeed` allows.
 	 */
 	castsStill?: boolean;
 	/**
@@ -5279,6 +5280,34 @@ export class Material<Values extends MaterialOptions = MaterialOptions> {
 			return;
 		}
 		this.writeValue(name, value);
+	}
+
+	/**
+	 * Tells the engine the most that the material's vertex offset moves any vertex in a second now,
+	 * in meters: `flat` for every copy, and `perScale` more for each unit of a copy's own scale, for
+	 * an offset that grows with the copy. The far shadow maps of the sun then keep their turns while
+	 * the material's casters sway, and draw sooner only when a shadow may have moved by a texel of
+	 * the map. A material that never gives a speed makes them draw in every frame, as an object that
+	 * travels does. Call it whenever the speed changes, such as each frame in a wind that rises and
+	 * falls; it allocates nothing. The grass add-on calls it for its own material.
+	 */
+	setSwaySpeed(flat: number, perScale = 0): void {
+		// The small body, as in `setUniform`, keeps the numbers out of a call that would box them.
+		const numbers = this.core.callValues();
+		numbers[0] = flat;
+		numbers[1] = perScale;
+		this.sendSwaySpeed();
+	}
+
+	/** Sends the two speeds that `setSwaySpeed` wrote into the core's call values. */
+	private sendSwaySpeed(): void {
+		const { core } = this;
+		if (DEV) {
+			const [flat, perScale] = core.callValues();
+			checkNumber('material.setSwaySpeed', 'flat', flat as number, 0, F32_LIMIT);
+			checkNumber('material.setSwaySpeed', 'perScale', perScale as number, 0, F32_LIMIT);
+		}
+		core.check(core.glue.setMaterialSwaySpeed(this.id), 'material.setSwaySpeed', undefined, true);
 	}
 
 	/**

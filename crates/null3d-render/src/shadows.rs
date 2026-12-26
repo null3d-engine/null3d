@@ -41,10 +41,12 @@
 //! that no longer holds its fresh slice, as after a camera cut, draws out of turn, so no part of
 //! the view is left without a cascade.
 //!
-//! A kept layer holds its casters where they stood when it drew, so a caster that moves in every
-//! frame would leave its shadow behind. A far cascade therefore draws in every frame while a
-//! moving caster ([`MovingCasters`]) touches its box, or touched the box when its layer drew. Only
-//! far cascades whose boxes hold still casters alone keep their layers.
+//! A kept layer holds its casters where they stood when it drew, so a caster that moves leaves its
+//! shadow behind. A far cascade therefore adds up the largest move of any caster in its box
+//! ([`MovingCasters`]) from frame to frame, and draws out of turn once the sum passes a texel of its
+//! layer: a shorter move is one that the layer cannot show. An object that travels counts by the
+//! way between its places in two frames, and a plant that sways by the most that its material moves
+//! a vertex in a second.
 //!
 //! # Receivers
 //!
@@ -77,13 +79,18 @@ use null3d_core::culling::Frustum;
 use null3d_core::handle::Handle;
 use null3d_core::instances::BatchTable;
 use null3d_core::levels::LightLens;
+use null3d_core::math::max_axis_scale;
 use null3d_core::scene::{NO_PARENT, SceneStorage, flags};
+use null3d_core::world::WorldArrays;
 use null3d_gpu::drawlist::sizes::{SHADOW_SETTINGS_BYTES, SHADOW_UNIFORM_BYTES};
 use null3d_gpu::drawlist::{DrawList, Op, address, buffer_usage, compare, format};
 
 use crate::camera::{Affine, Lens, Mat4, ViewDepth, multiply};
-use crate::frame::{LINEAR_LEVEL, NEAREST_TEXELS, RecordError, UploadArena, clamp_sampler};
+use crate::frame::{
+    LINEAR_LEVEL, NEAREST_TEXELS, NO_MATERIAL, RecordError, UploadArena, clamp_sampler,
+};
 use crate::frame_data::FrameUniform;
+use crate::materials::SwaySpeed;
 use crate::pipelines::{DrawKey, PassTargets, PipelineCache};
 use crate::view::{ViewFrame, ViewId};
 
@@ -155,8 +162,8 @@ pub struct ShadowQuality {
     pub filter: u32,
     /// Far cascades draw once in this many frames, from 1 to [`MAX_INTERVAL`].
     pub far_interval: u32,
-    /// True when a far cascade draws in every frame while a moving caster touches it, so moving
-    /// shadows follow their casters. False keeps every far cascade to its turns, and a moving
+    /// True when a far cascade draws out of turn once a caster in its box may have moved by a texel
+    /// since its layer drew, so moving shadows follow their casters. False keeps every far cascade to its turns, and a moving
     /// caster's shadow there stays where the layer last drew it until the next turn.
     pub follow_movers: bool,
     /// The share of each cascade's length over which it blends into the next cascade
@@ -224,6 +231,21 @@ impl CascadeBox {
         let reach = f64::from(self.radius) + f64::from(radius);
         let along = |k: usize| dot_far(center, self.axes[k]) - self.center[k];
         along(0).abs() <= reach && along(1).abs() <= reach && along(2) >= -reach
+    }
+
+    /// The size in meters of one texel of a layer that holds the box with `map_size` texels on each
+    /// side.
+    pub fn texel(&self, map_size: f32) -> f32 {
+        2.0 * self.radius / map_size
+    }
+
+    /// True when the light has turned since `drawn` was fitted, by enough to move the shadow of a
+    /// caster half the box's width from its receiver by more than a texel of a layer with
+    /// `map_size` texels on each side.
+    fn turned_from(&self, drawn: &Self, map_size: f32) -> bool {
+        let [a, b] = [self.axes[2], drawn.axes[2]];
+        let turn = (0..3).map(|k| (a[k] - b[k]).powi(2)).sum::<f32>();
+        turn * drawn.radius.powi(2) > drawn.texel(map_size).powi(2)
     }
 }
 
@@ -776,16 +798,18 @@ const _: () = assert!(MAX_INTERVAL == 8 && CYCLE.is_multiple_of(3 * 5 * 7 * 8));
 /// neighboring far cascades take their turns in different frames, so the frames share the cost. A
 /// cascade draws at once when its layer holds nothing yet: when the shadows start, when the
 /// cascade count or the map size changes, and when the GPU objects are made again. A far cascade
-/// also draws in every frame where a moving caster touches the box its layer holds, or touched it
-/// when the layer drew, so moving shadows follow their casters. It draws out of turn too when the
-/// box its layer holds no longer holds the cascade's part of the view, as after a camera cut, so
-/// no receiver is left without a cascade.
+/// also draws once a caster in its box may have moved by more than a texel since its layer drew, so
+/// no shadow trails its caster by more than the map can show. It draws out of turn too when the box
+/// its layer holds no longer holds the cascade's part of the view, as after a camera cut, so no
+/// receiver is left without a cascade, and when the light has turned by enough to move a shadow by a
+/// texel.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct CascadeSchedule {
     /// The box that each cascade's layer holds, or `None` before it draws.
     drawn: [Option<CascadeBox>; MAX_CASCADES],
-    /// True for each layer that drew with a moving caster in its box.
-    moving: [bool; MAX_CASCADES],
+    /// The most that a caster can have moved in each layer's box since the layer drew: the sum of
+    /// the largest move of each frame, in meters.
+    trails: [f32; MAX_CASCADES],
     /// The cascade count and the map size that the layers hold.
     shape: (usize, u32),
     /// The frame's place in the schedule's cycle.
@@ -801,8 +825,10 @@ impl CascadeSchedule {
 
     /// Picks the cascades of `cascades` that draw in this frame, for a camera at `position` from
     /// the world's origin, with `map_size` texels on each side of each layer and far cascades that
-    /// draw every `interval` frames. `moving` tells whether a moving caster touches a box. Returns
-    /// the cascades that draw as a mask with one bit per cascade, the nearest in bit 0. Each
+    /// draw every `interval` frames. `moved` gives the largest move in this frame of a caster that
+    /// touches a box, whose texels have the size of its second argument. It may stop at the first
+    /// move that is larger than its last argument.
+    /// Returns the cascades that draw as a mask with one bit per cascade, the nearest in bit 0. Each
     /// cascade that does not draw takes the box that its layer holds, relative to the camera, so
     /// receivers read the layer as it was drawn.
     pub fn plan(
@@ -811,7 +837,7 @@ impl CascadeSchedule {
         position: [f64; 3],
         map_size: u32,
         interval: u32,
-        moving: impl Fn(&CascadeBox) -> bool,
+        moved: impl Fn(&CascadeBox, f32, f32) -> f32,
     ) -> u32 {
         let shape = (cascades.count, map_size);
         if shape != self.shape {
@@ -826,21 +852,23 @@ impl CascadeSchedule {
         let map_size = map_size.max(1) as f32;
         let mut drawn = 0;
         for (k, cascade) in cascades.cascades[..cascades.count].iter_mut().enumerate() {
-            match self.drawn[k] {
-                Some(bounds)
-                    if !Self::due(frame, k, interval)
-                        && !self.moving[k]
-                        && cascade.held_by(&bounds, position)
-                        && !moving(&bounds) =>
+            let kept = self.drawn[k].filter(|bounds| {
+                if Self::due(frame, k, interval)
+                    || !cascade.held_by(bounds, position)
+                    || cascade.bounds.turned_from(bounds, map_size)
                 {
-                    cascade.place(&bounds, position, map_size);
+                    return false;
                 }
-                _ => {
-                    self.drawn[k] = Some(cascade.bounds);
-                    // A layer that draws in every frame anyway needs no test.
-                    self.moving[k] = k > 0 && interval > 1 && moving(&cascade.bounds);
-                    drawn |= 1 << k;
-                }
+                let texel = bounds.texel(map_size);
+                self.trails[k] += moved(bounds, texel, texel - self.trails[k]);
+                self.trails[k] <= texel
+            });
+            if let Some(bounds) = kept {
+                cascade.place(&bounds, position, map_size);
+            } else {
+                self.drawn[k] = Some(cascade.bounds);
+                self.trails[k] = 0.0;
+                drawn |= 1 << k;
             }
         }
         drawn
@@ -852,27 +880,87 @@ impl CascadeSchedule {
     }
 }
 
-/// The casters that move in every frame: each dynamic object, and each object under a dynamic
-/// one, that has a mesh and casts shadows, and each dynamic instance batch that casts shadows. A
-/// caster whose material moves its vertices by a vertex offset of its own counts too, as its
-/// shadow may sway in every frame, unless the material holds its casters still: its offset then
-/// follows the view that draws it, so a caster that only shadow passes draw keeps the layer's
-/// shadow. A material whose offset fades out at a distance from the camera carries that distance
-/// here, and a caster of it that stands farther away than that stands still, so a far cascade that
-/// only its sway reaches keeps the layer it holds. The list follows the scene's structure, so it
-/// changes only in frames where the structure changed.
+/// One frame's scene, as the walk over the moving casters reads it.
+#[derive(Clone, Copy)]
+pub struct CasterFrame<'a> {
+    pub scene: &'a SceneStorage,
+    pub batches: &'a BatchTable,
+    /// The frame's parity: the other parity holds the world output of the frame before.
+    pub parity: usize,
+    /// The light's layer mask, which selects the casters.
+    pub layers: u32,
+    /// The camera's place from the world's origin.
+    pub camera: [f64; 3],
+    /// The time since the frame before.
+    pub seconds: f32,
+}
+
+/// The casters that move without a change of the scene's structure: each dynamic object, and each
+/// object under a dynamic one, that has a mesh and casts shadows, and each dynamic instance batch
+/// that casts shadows. These travel, and their matrices of two frames tell how far. A caster whose
+/// material moves its vertices by a vertex offset of its own counts too, as its shadow may sway in
+/// every frame, unless the material holds its casters still: its offset then follows the view that
+/// draws it, so a caster that only shadow passes draw keeps the layer's shadow. The speed that the
+/// material gives tells how far it sways in a time, and a material that gives none may sway by any
+/// distance. A material whose offset fades out at a distance from the camera carries that distance
+/// here, and a caster of it that stands farther away than that does not sway. The list follows the
+/// scene's structure, so it changes only in frames where the structure changed.
 #[derive(Debug, Default)]
 pub struct MovingCasters {
-    slots: Vec<u32>,
-    /// The distance from the camera out to which each slot's caster sways: 0 for a caster that
-    /// moves at every distance, such as a dynamic object's.
-    slot_sway: Vec<f32>,
-    batches: Vec<Handle>,
-    /// The distance from the camera out to which each batch sways, as [`Self::slot_sway`] gives it.
-    batch_sway: Vec<f32>,
+    slots: Vec<(u32, Mover)>,
+    batches: Vec<(Handle, Mover)>,
+    /// The largest scale of any row of each batch on any axis, and the version of the rows that it
+    /// was read from.
+    batch_scale: Vec<(f32, Option<u32>)>,
     /// True once the list matches the scene's structure.
     built: bool,
 }
+
+/// How a caster moves.
+#[derive(Clone, Copy, Debug)]
+struct Mover {
+    /// True for a caster whose matrix may change in every frame.
+    travels: bool,
+    /// The engine id of the material that sways it, or `NO_MATERIAL`.
+    material: u32,
+    /// The distance from the camera out to which it sways, or 0 at every distance.
+    sway: f32,
+    /// True while it shows.
+    shown: bool,
+    /// True in a frame in which it came or went.
+    switched: bool,
+}
+
+impl Mover {
+    /// How a caster moves that travels or not, and whose material sways it out to `sway`. `None`
+    /// for one that does neither.
+    fn of(travels: bool, material: u32, sway: Option<f32>) -> Option<Self> {
+        (travels || sway.is_some()).then_some(Self {
+            travels,
+            material: if sway.is_some() {
+                material
+            } else {
+                NO_MATERIAL
+            },
+            sway: sway.unwrap_or(0.0),
+            shown: true,
+            switched: false,
+        })
+    }
+}
+
+/// The radius of a caster, in texels of a far cascade's layer, up to which its shadow is a faint
+/// spot of a few texels, whose move between two draws of the layer is too small to see.
+const SMALL_CASTER: f32 = 2.0;
+
+/// The most that a limb of a skinned or morphed caster is taken to move against its body, in meters
+/// a second: a brisk step or wave of a person. The engine keeps one pose, so it cannot measure it. A
+/// faster limb's shadow may trail by more than a texel until the cascade's turn.
+const LIMB_SPEED: f32 = 3.0;
+
+/// The most rows of a batch whose moves are measured one by one. A larger batch that travels counts
+/// as one that moves by any distance, as the walk would cost more than it saves.
+const MOST_MEASURED: usize = 4096;
 
 impl MovingCasters {
     /// Lists the scene's moving casters again when its structure changed, or when the list was
@@ -886,29 +974,48 @@ impl MovingCasters {
         structure_changed: bool,
         moving: impl Fn(u32) -> Option<f32>,
     ) {
-        if self.built && !structure_changed {
-            return;
+        if !self.built || structure_changed {
+            self.built = true;
+            self.list(scene, batches, moving);
         }
-        self.built = true;
-        self.slots.clear();
-        self.slot_sway.clear();
-        self.batches.clear();
-        self.batch_sway.clear();
-        for (id, batch) in batches.iter() {
-            let sway = batch
-                .is_dynamic()
-                .then_some(0.0)
-                .or_else(|| moving(batch.material()));
-            if let Some(sway) = sway
-                && batch.shadows() & flags::CAST_SHADOWS != 0
+        for (slot, mover) in &mut self.slots {
+            let shown = scene.flags()[*slot as usize] & flags::VISIBLE != 0;
+            mover.switched = shown != mover.shown;
+            mover.shown = shown;
+        }
+        for ((id, mover), scale) in self.batches.iter().zip(&mut self.batch_scale) {
+            if mover.material != NO_MATERIAL
+                && let Ok(batch) = batches.get(*id)
+                && scale.1 != Some(batch.version())
             {
-                self.batches.push(id);
-                self.batch_sway.push(sway);
+                let largest = batch.scales().iter().fold(0.0_f32, |m, s| m.max(s.abs()));
+                *scale = (largest, Some(batch.version()));
+            }
+        }
+    }
+
+    /// Lists the scene's moving casters, as [`Self::update`] tells.
+    fn list(
+        &mut self,
+        scene: &SceneStorage,
+        batches: &BatchTable,
+        moving: impl Fn(u32) -> Option<f32>,
+    ) {
+        self.slots.clear();
+        self.batches.clear();
+        self.batch_scale.clear();
+        for (id, batch) in batches.iter() {
+            let material = batch.material();
+            if batch.shadows() & flags::CAST_SHADOWS != 0
+                && let Some(mover) = Mover::of(batch.is_dynamic(), material, moving(material))
+            {
+                self.batches.push((id, mover));
+                self.batch_scale.push((0.0, None));
             }
         }
         let (parents, slot_flags, meshes) = (scene.parents(), scene.flags(), scene.meshes());
         let materials = scene.materials();
-        let moves = |slot: usize| {
+        let travels = |slot: usize| {
             let mut at = slot;
             loop {
                 if slot_flags[at] & flags::DYNAMIC != 0 {
@@ -922,16 +1029,12 @@ impl MovingCasters {
         };
         let high = scene.slots().high_water() as usize;
         for slot in 0..high {
-            let casts = meshes[slot] != 0 && slot_flags[slot] & flags::CAST_SHADOWS != 0;
-            if !casts {
-                continue;
-            }
-            let sway = moves(slot)
-                .then_some(0.0)
-                .or_else(|| moving(materials[slot]));
-            if let Some(sway) = sway {
-                self.slots.push(slot as u32);
-                self.slot_sway.push(sway);
+            if meshes[slot] != 0
+                && slot_flags[slot] & flags::CAST_SHADOWS != 0
+                && let Some(mover) =
+                    Mover::of(travels(slot), materials[slot], moving(materials[slot]))
+            {
+                self.slots.push((slot as u32, mover));
             }
         }
     }
@@ -941,59 +1044,178 @@ impl MovingCasters {
         self.built = false;
     }
 
-    /// True when a visible moving caster on the layers `layers` touches `bounds`, in the world
-    /// output of frame parity `parity`: a scene object, or an active row of a batch. Casters beyond
-    /// the box's face toward the light count, as they draw into it flattened onto that face. A
-    /// caster whose sway fades out at a distance stands still when it is farther from `camera` than
-    /// that, so it does not count.
-    pub fn touch(
-        &self,
-        scene: &SceneStorage,
-        batches: &BatchTable,
-        parity: usize,
-        layers: u32,
-        bounds: &CascadeBox,
-        camera: [f64; 3],
-    ) -> bool {
-        let spheres = scene.world(parity).spheres();
-        let (slot_flags, slot_layers, cells) = (scene.flags(), scene.layers(), scene.cells());
-        let table = scene.cell_table();
-        let size = f64::from(CELL_SIZE);
-        let centre = |cell: u32, center: [f32; 3]| {
-            let cell = table.coords(cell);
-            std::array::from_fn(|k| f64::from(cell[k]) * size + f64::from(center[k]))
-        };
-        // A caster whose offset has faded out by its distance stands still, so only the box can
-        // bring a far cascade to draw for it.
-        let objects = self.slots.iter().enumerate().any(|(k, &slot)| {
-            let s = slot as usize;
-            if slot_flags[s] & flags::VISIBLE == 0 || slot_layers[s] & layers == 0 {
-                return false;
-            }
-            let center = [spheres.xs[s], spheres.ys[s], spheres.zs[s]];
-            let at = centre(cells[s], center);
-            !beyond_sway(at, spheres.radii[s], self.slot_sway[k], camera)
-                && bounds.touches(at, spheres.radii[s])
-        });
-        objects
-            || self.batches.iter().enumerate().any(|(k, &id)| {
-                let Ok(batch) = batches.get(id) else {
-                    return false;
-                };
-                if batch.layers() & layers == 0 {
-                    return false;
-                }
-                let sway = self.batch_sway[k];
-                let spheres = batch.world(parity).spheres();
-                let rows = batch.frame_active_count(parity) as usize;
-                (0..rows).any(|r| {
-                    let center = [spheres.xs[r], spheres.ys[r], spheres.zs[r]];
-                    let at = centre(batch.cells()[r], center);
-                    !beyond_sway(at, spheres.radii[r], sway, camera)
-                        && bounds.touches(at, spheres.radii[r])
+    /// True when the list holds a visible caster that sways out to where the frame's camera stands,
+    /// so no picture of the scene is still.
+    pub fn sway(&self, frame: &CasterFrame) -> bool {
+        let (scene, parity) = (frame.scene, frame.parity);
+        let world = scene.world(parity);
+        let (slot_flags, slot_layers) = (scene.flags(), scene.layers());
+        let sways = |mover: &Mover| mover.material != NO_MATERIAL;
+        let near = |mover: &Mover, at, radius| !beyond_sway(at, radius, mover.sway, frame.camera);
+        self.slots.iter().any(|(slot, mover)| {
+            let s = *slot as usize;
+            sways(mover)
+                && slot_flags[s] & flags::VISIBLE != 0
+                && slot_layers[s] & frame.layers != 0
+                && near(
+                    mover,
+                    place(scene, world, scene.cells(), s),
+                    world.spheres().radii[s],
+                )
+        }) || self.batches.iter().any(|(id, mover)| {
+            sways(mover)
+                && frame.batches.get(*id).is_ok_and(|batch| {
+                    let world = batch.world(parity);
+                    let rows = batch.frame_active_count(parity) as usize;
+                    batch.layers() & frame.layers != 0
+                        && (0..rows).any(|r| {
+                            let at = place(scene, world, batch.cells(), r);
+                            near(mover, at, world.spheres().radii[r])
+                        })
                 })
-            })
+        })
     }
+
+    /// The largest move in the frame of a visible caster of the list that touches `bounds`, a box
+    /// whose layer has texels of `texel` meters: the way that it travelled since the frame before
+    /// and the most that its material sways it, whose speed `speed` gives by engine id. It stops at
+    /// the first move of more than `enough`. Casters beyond the box's face toward the light count,
+    /// as they draw into it flattened onto that face. A caster that stood in the box the frame
+    /// before counts too, as the layer still holds its shadow, and one that came or went in the
+    /// frame moves by any distance. A skinned or morphed caster that
+    /// travels counts its limbs too, by a bound ([`LIMB_SPEED`]). One so small that its whole shadow
+    /// covers a few texels does not count.
+    pub fn largest_move(
+        &self,
+        frame: &CasterFrame,
+        bounds: &CascadeBox,
+        texel: f32,
+        enough: f32,
+        speed: impl Fn(u32) -> SwaySpeed,
+    ) -> f32 {
+        let (scene, parity) = (frame.scene, frame.parity);
+        let mut most = 0.0_f32;
+        let sway = |mover: &Mover, scale: f32| match mover.material {
+            NO_MATERIAL => 0.0,
+            material => speed(material).most(scale, frame.seconds),
+        };
+        // The move of row `s` of two frames' worlds, or 0 for one that moves by no more than the
+        // largest so far, which saves the test of its place.
+        let measure =
+            |worlds: [&WorldArrays; 2], cells: &[u32], s, travels, mover: &Mover, swayed, most| {
+                let [now, before] = worlds;
+                let radius = now.spheres().radii[s];
+                if radius <= SMALL_CASTER * texel || travels + swayed <= most {
+                    return 0.0;
+                }
+                let at = place(scene, now, cells, s);
+                let touches = bounds.touches(at, radius)
+                    || travels > 0.0 && bounds.touches(place(scene, before, cells, s), radius);
+                if !touches {
+                    0.0
+                } else if beyond_sway(at, radius, mover.sway, frame.camera) {
+                    travels
+                } else {
+                    travels + swayed
+                }
+            };
+        let worlds = [scene.world(parity), scene.world(parity ^ 1)];
+        let slot_layers = scene.layers();
+        for (slot, mover) in &self.slots {
+            let s = *slot as usize;
+            if !(mover.shown || mover.switched) || slot_layers[s] & frame.layers == 0 {
+                continue;
+            }
+            let travelled = if mover.switched {
+                f32::INFINITY
+            } else if !mover.travels {
+                0.0
+            } else if scene.skins()[s] != 0 || scene.morphs()[s] != 0 {
+                way(worlds, s) + LIMB_SPEED * frame.seconds
+            } else {
+                way(worlds, s)
+            };
+            let swayed = sway(mover, max_axis_scale(worlds[0].matrix(s)));
+            // A hidden caster has no sphere, so one that went counts where it stood before.
+            let worlds = if mover.shown { worlds } else { [worlds[1]; 2] };
+            most = most.max(measure(
+                worlds,
+                scene.cells(),
+                s,
+                travelled,
+                mover,
+                swayed,
+                most,
+            ));
+            if most > enough {
+                return most;
+            }
+        }
+        for ((id, mover), scale) in self.batches.iter().zip(&self.batch_scale) {
+            let Ok(batch) = frame.batches.get(*id) else {
+                continue;
+            };
+            let swayed = sway(mover, scale.0);
+            if batch.layers() & frame.layers == 0 || !mover.travels && swayed <= most {
+                continue;
+            }
+            let worlds = [batch.world(parity), batch.world(parity ^ 1)];
+            let rows = batch.frame_active_count(parity) as usize;
+            let known = batch.frame_active_count(parity ^ 1) as usize;
+            for r in 0..rows.max(known) {
+                let travelled = if !mover.travels {
+                    0.0
+                } else if r >= rows.min(known) || rows > MOST_MEASURED {
+                    f32::INFINITY
+                } else {
+                    way(worlds, r)
+                };
+                let moved = measure(worlds, batch.cells(), r, travelled, mover, swayed, most);
+                most = most.max(moved);
+                if most > enough {
+                    return most;
+                }
+                // Every row of a batch that only sways moves alike, so the first in the box tells.
+                if !mover.travels && moved > 0.0 {
+                    break;
+                }
+            }
+        }
+        most
+    }
+}
+
+/// The place from the world's origin of the bounding sphere of row `s` of `world`, whose cells
+/// `cells` names.
+fn place(scene: &SceneStorage, world: &WorldArrays, cells: &[u32], s: usize) -> [f64; 3] {
+    let spheres = world.spheres();
+    let cell = scene.cell_table().coords(cells[s]);
+    let center = [spheres.xs[s], spheres.ys[s], spheres.zs[s]];
+    std::array::from_fn(|k| f64::from(cell[k]) * f64::from(CELL_SIZE) + f64::from(center[k]))
+}
+
+/// The most that any point in the bounding sphere of row `s` moved between two frames' worlds: the
+/// way of its center, and the turn and the growth about it. A row that passed into another cell
+/// counts as one that jumped.
+fn way(worlds: [&WorldArrays; 2], s: usize) -> f32 {
+    let [now, before] = worlds;
+    let (a, b) = (now.matrix(s), before.matrix(s));
+    if a == b {
+        return 0.0;
+    }
+    let center = |world: &WorldArrays| {
+        let spheres = world.spheres();
+        [spheres.xs[s], spheres.ys[s], spheres.zs[s]]
+    };
+    let (p, q) = (center(now), center(before));
+    let gone = (0..3).map(|k| (p[k] - q[k]).powi(2)).sum::<f32>().sqrt();
+    let turned = (0..a.len())
+        .filter(|k| k % 4 != 3)
+        .map(|k| (a[k] - b[k]).powi(2))
+        .sum::<f32>()
+        .sqrt();
+    let scale = max_axis_scale(a).max(f32::MIN_POSITIVE);
+    gone + turned * now.spheres().radii[s] / scale
 }
 
 /// True when a caster whose bounding sphere is at `at` from the world's origin, of `radius`, stands
@@ -2230,12 +2452,12 @@ mod tests {
     }
 
     /// No moving caster touches any box.
-    fn still(_: &CascadeBox) -> bool {
-        false
+    fn still(_: &CascadeBox, _: f32, _: f32) -> f32 {
+        0.0
     }
 
     #[test]
-    fn a_far_cascade_draws_in_every_frame_while_a_moving_caster_touches_it() {
+    fn a_far_cascade_draws_in_every_frame_while_a_fast_caster_touches_it() {
         let settings = ShadowSettings {
             cascades: 4,
             ..SETTINGS
@@ -2253,18 +2475,77 @@ mod tests {
         // A moving caster in the second cascade's box alone.
         let second = fit().cascades[1].bounds;
         let touching = std::cell::Cell::new(true);
-        let moving = |bounds: &CascadeBox| touching.get() && *bounds == second;
+        let moving = |bounds: &CascadeBox, texel: f32, _| {
+            if touching.get() && *bounds == second {
+                2.0 * texel
+            } else {
+                0.0
+            }
+        };
         let mut schedule = CascadeSchedule::default();
         let mut plan = || schedule.plan(&mut fit(), FAR_OUT, 2048, 4, moving);
         assert_eq!(plan(), 0b1111);
         // The second cascade draws out of turn, beside the third, whose turn it is.
         assert_eq!(plan(), 0b0111);
-        // The caster leaves, but the layer still holds its shadow: it draws once more.
-        touching.set(false);
-        assert_eq!(plan(), 0b1011);
         // With still casters alone, the far cascades keep their layers again.
+        touching.set(false);
+        assert_eq!(plan(), 0b1001);
         assert_eq!(plan(), 0b0001);
         assert_eq!(plan(), 0b0011);
+    }
+
+    #[test]
+    fn a_far_cascade_waits_for_its_turn_until_a_caster_has_moved_by_a_texel() {
+        let settings = ShadowSettings {
+            cascades: 2,
+            ..SETTINGS
+        };
+        let fit = || {
+            fit_cascades(
+                &turned(0.0),
+                FAR_OUT,
+                &LENS,
+                1.5,
+                DOWN_AND_ACROSS,
+                &settings,
+            )
+        };
+        let texel = fit().cascades[1].bounds.texel(2048.0);
+        // How many of 240 frames draw the far cascade, for a caster that moves by `share` of a
+        // texel in each frame.
+        let draws = |share: f32| {
+            let mut schedule = CascadeSchedule::default();
+            (0..240)
+                .filter(|_| {
+                    let moving = |_: &CascadeBox, _: f32, _: f32| share * texel;
+                    schedule.plan(&mut fit(), FAR_OUT, 2048, 4, moving) & 0b10 != 0
+                })
+                .count()
+        };
+        // Three frames of it stay under a texel: the cascade draws in its turns alone.
+        assert_eq!(draws(0.3), 60);
+        // Two frames of it pass a texel, so the layer never trails its caster by more than one.
+        assert_eq!(draws(0.6), 120);
+        // One that moves more than a texel in a frame draws every frame.
+        assert_eq!(draws(1.5), 240);
+    }
+
+    #[test]
+    fn a_far_cascade_draws_out_of_turn_once_the_light_has_turned_by_a_texel() {
+        let settings = ShadowSettings {
+            cascades: 2,
+            ..SETTINGS
+        };
+        let fit = |angle: f32| {
+            let light = [angle.sin(), -angle.cos(), 0.0];
+            fit_cascades(&turned(0.0), FAR_OUT, &LENS, 1.5, light, &settings)
+        };
+        let mut schedule = CascadeSchedule::default();
+        let mut plan = |angle| schedule.plan(&mut fit(angle), FAR_OUT, 2048, 4, still);
+        assert_eq!(plan(0.5), 0b11);
+        // A turn too small to see waits, and a larger one draws at once.
+        assert_eq!(plan(0.5 + 0.2 / 2048.0), 0b01);
+        assert_eq!(plan(0.5 + 8.0 / 2048.0), 0b11);
     }
 
     #[test]

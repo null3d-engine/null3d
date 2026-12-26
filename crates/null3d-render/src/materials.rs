@@ -1263,6 +1263,33 @@ const DEFAULT_ROW: [f32; MATERIAL_FLOATS] = {
 /// fades over the last fifth of its box's depth at each end.
 pub const DECAL_DEFAULTS: [f32; 3] = [0.5, 0.173_648_18, 0.2];
 
+/// The most that a material's vertex offset moves a vertex in a second, in meters.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SwaySpeed {
+    /// What every copy moves by, whatever its scale.
+    pub flat: f32,
+    /// What a copy moves by for each unit of its own scale, for an offset that grows with the copy.
+    pub scaled: f32,
+}
+
+impl SwaySpeed {
+    /// The speed of an offset that gives none: it may move by any distance in any time.
+    pub const UNKNOWN: Self = Self {
+        flat: f32::INFINITY,
+        scaled: 0.0,
+    };
+
+    /// The most that a vertex of a copy of scale `scale` moves in `seconds`, in meters. An unknown
+    /// speed moves it by any distance, even in no time.
+    pub fn most(self, scale: f32, seconds: f32) -> f32 {
+        if self.flat.is_finite() {
+            (self.flat + self.scaled * scale) * seconds
+        } else {
+            f32::INFINITY
+        }
+    }
+}
+
 /// Materials by id, with a fixed capacity so the GPU table never moves.
 #[derive(Debug)]
 pub struct MaterialTable {
@@ -1295,6 +1322,8 @@ pub struct MaterialTable {
     /// whose offset moves at every distance. Past it a caster of the material stands still, so a
     /// far shadow cascade that only its motion reaches need not draw.
     sway: Vec<f32>,
+    /// The most that each material's vertex offset moves a vertex in a second.
+    sway_speed: Vec<SwaySpeed>,
     /// Each material's depth bias.
     biases: Vec<DepthBias>,
     /// True for each material whose blended surfaces draw in the camera's one-sample layer (see
@@ -1366,6 +1395,7 @@ impl MaterialTable {
             margins: Vec::with_capacity(capacity as usize),
             values: Vec::with_capacity(capacity as usize * MATERIAL_FLOATS),
             sway: Vec::with_capacity(capacity as usize),
+            sway_speed: Vec::with_capacity(capacity as usize),
             biases: Vec::with_capacity(capacity as usize),
             single_layer: Vec::with_capacity(capacity as usize),
             states: Vec::with_capacity(capacity as usize),
@@ -1409,6 +1439,7 @@ impl MaterialTable {
                 self.margins.push(0.0);
                 self.values.extend_from_slice(&[0.0; MATERIAL_FLOATS]);
                 self.sway.push(0.0);
+                self.sway_speed.push(SwaySpeed::UNKNOWN);
                 self.biases.push(DepthBias::NONE);
                 self.single_layer.push(false);
                 self.states.push(State::Live);
@@ -1440,6 +1471,7 @@ impl MaterialTable {
         self.height_units[at] = 0;
         self.margins[at] = 0.0;
         self.sway[at] = 0.0;
+        self.sway_speed[at] = SwaySpeed::UNKNOWN;
         self.biases[at] = DepthBias::NONE;
         self.single_layer[at] = false;
         self.states[at] = State::Live;
@@ -1713,6 +1745,26 @@ impl MaterialTable {
     /// and for an id that names no material.
     pub fn sway(&self, id: u32) -> f32 {
         self.sway.get(id as usize).copied().unwrap_or(0.0)
+    }
+
+    /// Gives a material the most that its vertex offset moves a vertex in a second. A material may
+    /// change it in every frame, as a wind rises and falls.
+    pub fn set_sway_speed(&mut self, id: u32, speed: SwaySpeed) -> Result<(), MaterialError> {
+        let slot = self
+            .sway_speed
+            .get_mut(id as usize)
+            .ok_or(MaterialError::Unknown(id))?;
+        *slot = speed;
+        Ok(())
+    }
+
+    /// The most that a material's vertex offset moves a vertex in a second, which is unknown until
+    /// the material gives it.
+    pub fn sway_speed(&self, id: u32) -> SwaySpeed {
+        self.sway_speed
+            .get(id as usize)
+            .copied()
+            .unwrap_or(SwaySpeed::UNKNOWN)
     }
 
     /// Sends a material's blended surfaces to the camera's one-sample layer, or back to the
@@ -2384,6 +2436,32 @@ mod tests {
         let reused = table.create(Shading::Lit, 0, [1.0; 4]).unwrap();
         assert_eq!(reused, first);
         assert_eq!(table.sway(reused), 0.0);
+    }
+
+    #[test]
+    fn a_material_keeps_the_most_its_offset_moves_in_a_second() {
+        let mut table = MaterialTable::with_capacity(1);
+        let first = table.create(Shading::Lit, 0, [1.0; 4]).unwrap();
+        // A material that gives no speed may move by any distance in any time.
+        assert_eq!(table.sway_speed(first), SwaySpeed::UNKNOWN);
+        assert_eq!(table.sway_speed(first).most(1.0, 0.0), f32::INFINITY);
+        let speed = SwaySpeed {
+            flat: 0.1,
+            scaled: 0.2,
+        };
+        table.set_sway_speed(first, speed).unwrap();
+        assert_eq!(table.sway_speed(first), speed);
+        // A copy of scale 2 moves by half a meter in a second.
+        assert!((speed.most(2.0, 1.0) - 0.5).abs() < 1e-6);
+        assert_eq!(
+            table.set_sway_speed(9, speed),
+            Err(MaterialError::Unknown(9))
+        );
+        // A reused id starts unknown again.
+        table.destroy(first).unwrap();
+        let reused = table.create(Shading::Lit, 0, [1.0; 4]).unwrap();
+        assert_eq!(reused, first);
+        assert_eq!(table.sway_speed(reused), SwaySpeed::UNKNOWN);
     }
 
     #[test]

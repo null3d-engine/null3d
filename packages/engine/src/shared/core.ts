@@ -649,6 +649,11 @@ export interface CoreGlue extends CoreErrors {
 	 */
 	setMaterialValues(material: number, at: number, count: number): number;
 	/**
+	 * Gives a material the most that its vertex offset moves a vertex in a second, in meters, from
+	 * the first two call values: what every copy moves by, and what each unit of a copy's scale adds.
+	 */
+	setMaterialSwaySpeed(material: number): number;
+	/**
 	 * Gives a material a map in `slot` (a `MAP_SLOT_*` code): a texture's handle, or none with 0.
 	 * The shader reads it at the second texture coordinates when `secondUv` is 1.
 	 */
@@ -1705,6 +1710,7 @@ const REQUIRED_FUNCTIONS: readonly (keyof CoreGlue)[] = [
 	'createMaterial',
 	'setMaterialValue',
 	'setMaterialValues',
+	'setMaterialSwaySpeed',
 	'setMaterialMap',
 	'setMaterialDisplacement',
 	'destroyMaterial',

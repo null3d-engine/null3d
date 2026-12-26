@@ -76,8 +76,8 @@ use crate::probe_grid::{LiveLight, ProbeGrid, ProbeGridUniform};
 use crate::probes::{ProbeError, ProbeList, ProbeSettings, Probes};
 use crate::shadow_tiles::{MAX_TILES, TileSettings};
 use crate::shadows::{
-    CascadeDepth, CascadeSchedule, HeroShadow, MovingCasters, ShadingCamera, ShadowFrame,
-    ShadowQuality, ShadowSettings, fit_cascades,
+    CascadeDepth, CascadeSchedule, CasterFrame, HeroShadow, MovingCasters, ShadingCamera,
+    ShadowFrame, ShadowQuality, ShadowSettings, fit_cascades,
 };
 use crate::sky_maps::{MapSky, SkyMaps};
 use crate::ssr::{self, Ssr, TraceFrame};
@@ -4774,6 +4774,7 @@ impl SceneSettings {
             cascades.seen_from(fitted, absolute, shadow.map_size);
         }
         let materials = &self.materials;
+        let sway_speed = |material: u32| materials.sway_speed(material.wrapping_sub(1));
         self.moving_casters
             .update(scene, input.batches, input.structure_changed, |material| {
                 (sways(materials, material) && !casts_still(materials, material))
@@ -4782,8 +4783,17 @@ impl SceneSettings {
         let moving = &self.moving_casters;
         // A still view has no moving caster for a far cascade to follow, so every cascade draws in
         // each frame while nothing outside the list changed: the frames of one parity then hold the
-        // same list, and the view settles. A frame that changed draws the schedule's own cascades.
-        let interval = if settled(input, self.still_enabled()) {
+        // same list, and the view settles. A frame that changed draws the schedule's own cascades,
+        // and so does a view of casters that sway, whose picture never settles.
+        let casters = CasterFrame {
+            scene,
+            batches: input.batches,
+            parity,
+            layers: shadow.layers,
+            camera: absolute,
+            seconds: self.clock[1],
+        };
+        let interval = if settled(input, self.still_enabled()) && !moving.sway(&casters) {
             1
         } else {
             quality.far_interval
@@ -4793,16 +4803,11 @@ impl SceneSettings {
             absolute,
             shadow.map_size,
             interval,
-            |bounds| {
-                quality.follow_movers
-                    && moving.touch(
-                        scene,
-                        input.batches,
-                        parity,
-                        shadow.layers,
-                        bounds,
-                        absolute,
-                    )
+            |bounds, texel, enough| {
+                if !quality.follow_movers {
+                    return 0.0;
+                }
+                moving.largest_move(&casters, bounds, texel, enough, sway_speed)
             },
         );
         Some(ShadowFrame {

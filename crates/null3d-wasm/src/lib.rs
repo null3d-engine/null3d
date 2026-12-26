@@ -75,7 +75,9 @@ use null3d_render::grading::{Lut, Vignette};
 use null3d_render::graph::{GraphError, RenderScale};
 use null3d_render::light_tables;
 use null3d_render::local_exposure::LocalExposure;
-use null3d_render::materials::{self, CustomShading, LayerMap, MapSlot, MaterialError, Shading};
+use null3d_render::materials::{
+    self, CustomShading, LayerMap, MapSlot, MaterialError, Shading, SwaySpeed,
+};
 use null3d_render::meshes::{MeshError, MeshSlot, MeshStorage, UpdateError};
 use null3d_render::mirror::Mirror;
 use null3d_render::morph::{ARRAY_VALUES, MAX_DELTA_TEXELS, MorphError, MorphTargets};
@@ -3521,6 +3523,21 @@ pub fn set_material_values(material: u32, at: u32, count: u32) -> u32 {
         let table = e.renderer.settings_mut().materials_mut();
         let width = (count as usize).min(values.len());
         match table.set_values(material.wrapping_sub(1), at as usize, &values[..width]) {
+            Ok(()) => 0,
+            Err(error) => material_failure(error),
+        }
+    })
+}
+
+/// Gives a material the most that its vertex offset moves a vertex in a second, in meters, from the
+/// first two call values: what every copy moves by, and what a copy adds for each unit of its scale.
+/// A far shadow map then keeps its layer until its casters may have moved by a texel.
+#[wasm_bindgen(js_name = setMaterialSwaySpeed)]
+pub fn set_material_sway_speed(material: u32) -> u32 {
+    with_engine(|e| {
+        let [flat, scaled]: [f32; 2] = e.call_values();
+        let table = e.renderer.settings_mut().materials_mut();
+        match table.set_sway_speed(material.wrapping_sub(1), SwaySpeed { flat, scaled }) {
             Ok(()) => 0,
             Err(error) => material_failure(error),
         }
