@@ -19,7 +19,9 @@
 //!    and then one texel per block, so the steps' work grows with the slices, not their square.
 //! 4. The apply step adds the summed light at each pixel's depth to the scene's color, at the
 //!    render size, and past the grid's reach the sun's light that the fog scatters there without
-//!    shadows. It runs after the transparent passes and before the custom effects.
+//!    shadows, at an intensity of 1 at most. The background takes that light near the horizon, as a
+//!    surface at the camera's far plane, at the share of the fog that the scene gives it. The step
+//!    runs after the transparent passes and before the custom effects.
 //!
 //! The grid's slices lie side by side in one 2D texture, eight to a row of tiles, and each tile
 //! has the canvas's shape with a fixed count of cells on its short side, so the grid's cost does
@@ -68,6 +70,9 @@ pub(crate) const STEPS: usize = 4;
 /// The bind groups: the light step's and the block step's for each of the two light textures,
 /// then the sum's and the apply step's.
 pub const GROUPS: u32 = 6;
+
+/// The farthest that the background's fog reaches, in world units: past any scene, and finite.
+const FARTHEST: f32 = 1e7;
 
 /// Bytes of the uniform buffer, a multiple of the offset alignment that bind groups need.
 const BUFFER_BYTES: usize = 512;
@@ -125,6 +130,10 @@ pub struct FogVolumeFrame {
     /// The fog's density at the camera's height, and how fast it thins with height.
     pub density: f32,
     pub falloff: f32,
+    /// How much of the fog the background takes, from 0 to 1.
+    pub background: f32,
+    /// The distance of the camera's far plane.
+    pub far: f32,
     /// The camera's view-projection matrix for positions relative to it.
     pub view_proj: Mat4,
     /// The inverse of the camera's projection, whose terms turn a depth value into a distance.
@@ -473,9 +482,11 @@ impl FogVolumePass {
                 1.0 / scene.corner.1.max(1) as f32,
             ],
             depth: depth_terms(&frame.inverse_projection),
-            forward: vector(forward, 0.0),
-            right: vector(right, 0.0),
-            up: vector(up, 0.0),
+            // The light past the grid's reach takes an intensity of 1 at most.
+            forward: vector(forward, 1.0 / intensity.max(1.0)),
+            right: vector(right, frame.background),
+            // A lens without a far plane still gives a distance that the shader can multiply by 0.
+            up: vector(up, frame.far.min(FARTHEST)),
             sun_direction: vector(
                 frame.sun_direction,
                 frame.volumetric.anisotropy.clamp(-0.95, 0.95),
@@ -604,6 +615,8 @@ mod tests {
             drawn_slices: 64,
             density: 0.02,
             falloff: 0.0,
+            background: 0.0,
+            far: 500.0,
             view_proj: projection,
             inverse_projection: invert(&projection).unwrap(),
             depth_row: [0.0, 0.0, -1.0, 0.0],
@@ -639,6 +652,32 @@ mod tests {
         }
         assert_eq!(std::mem::size_of::<Block>(), 11 * 16 + 64);
         assert!(library.contains(&format!("SLICES_PER_ROW: u32 = {SLICES_PER_ROW}u;")));
+    }
+
+    #[test]
+    fn the_block_tells_how_the_light_past_the_grid_s_reach_falls() {
+        let pass = FogVolumePass::new(
+            FogVolumeIds {
+                buffer: 1,
+                sampler: 2,
+                first_group: 3,
+            },
+            1,
+            false,
+        );
+        let scale = RenderScale::from_thousandths(1000);
+        let block = |background, far, intensity| {
+            let mut fogged = FogVolumeFrame {
+                background,
+                far,
+                ..frame()
+            };
+            fogged.volumetric.intensity = intensity;
+            let block = pass.block((64, 64), scale, &fogged);
+            (block.right[3], block.up[3], block.forward[3])
+        };
+        assert_eq!(block(0.5, 500.0, 0.5), (0.5, 500.0, 1.0));
+        assert_eq!(block(1.0, f32::INFINITY, 4.0), (1.0, FARTHEST, 0.25));
     }
 
     #[test]
