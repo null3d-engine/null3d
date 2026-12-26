@@ -55,15 +55,15 @@ As one job, in full run 39813231961, it took 18 minutes. The build took 314 s, t
 
 The parts keep the browser shards' rule ([Image tests](../image-tests.md#ci)). A part's tests at twice their time, with its page builds and 2.3 minutes of setup, stay under 22 minutes. A slow runner then still ends well inside the job's limit of 25 minutes.
 
-| Part | Pages built | Tests | Page builds | The rule |
-| --- | --- | --- | --- | --- |
-| The engine, readiness marks and glTF tests | 2 | 8.2 minutes | 0.5 minutes | 19.1 minutes |
-| The policy, path fallback, KTX2, errors and CDN tests, and the tests that run alone | 5 | 8.1 minutes | 1.7 minutes | 20.2 minutes |
-| The sketch shaders, stats, runtime levels, residency, later groups, build-ahead and pipeline parity tests | 7 | 7.3 minutes | 4.0 minutes | 20.9 minutes |
+| Part | Pages built | Tests | Page builds | The rule | The whole job |
+| --- | --- | --- | --- | --- | --- |
+| The engine, readiness marks and glTF tests | 2 | 8.2 minutes | 0.5 minutes | 19.2 minutes | 11.2 minutes |
+| The policy, path fallback, KTX2, errors and CDN tests, and the tests that run alone | 5 | 6.6 minutes | 2.1 minutes | 17.6 minutes | 11.3 minutes |
+| The sketch shaders, stats, runtime levels, residency, later groups, build-ahead and pipeline parity tests | 7 | 5.1 minutes | 2.6 minutes | 15.1 minutes | 10.0 minutes |
 
-The first row is measured in run 51937948196. The other two are modelled from that run, which held the errors tests in the third part and path fallback tests that calibrated. In it, those two parts gave 23.9 and 22.3 minutes by the rule. So the path fallback tests now name their preset, and the errors tests moved to the second part.
+These are the times of run 51941537178, the first of this split. Run 51937948196 came before it, with the errors tests in the third part and path fallback tests that calibrated. Its second and third parts gave 23.9 and 22.3 minutes by the rule. Without the errors tests, the third part's times in that run give about 20.9 minutes.
 
-- Two parts do not meet the rule. The job's tests take about 23.6 minutes in all, so each of two even parts takes 11.8 minutes. By the rule that is over 26 minutes before any page builds.
+- Two parts do not meet the rule. The job's tests take 19.9 minutes in all in that run, so each of two even parts takes 10 minutes. By the rule that is over 22 minutes before any page builds.
 - Three parts meet it. They build the engine test page twice, which costs one more page build of about half a minute.
 - The tests of `engine.spec.ts` that run alone run in the second part, beside the policy test's own. In the first part they would add about 2 minutes to the longest test file. The workflow's `alone` names the files whose tests that run alone a part runs.
 - `path-fallback.spec.ts` and `content-security-policy.spec.ts` run their tests in parallel. Each test opens pages of its own. In order, one file holds one worker while the second worker has nothing left to run.
