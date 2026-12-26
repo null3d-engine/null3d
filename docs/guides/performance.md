@@ -436,7 +436,7 @@ The render worker picks how each upload travels, so you do not need to. The [ins
 <details>
 <summary>Technical details: how uploads travel</summary>
 
-Uploads from 64 KiB up to 4 MiB have two routes: the direct write call, and staging buffers that the browser keeps mapped ([upload-routes.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/gpu/webgpu/upload-routes.ts)). The render worker times both on the device and uses the faster one. In Chrome the staging buffers are 3 to 6 times faster. In Safari the direct call is faster at every size.
+Uploads from 64 KiB up to 4 MiB have two routes: the direct write call, and staging buffers that the browser keeps mapped ([upload-routes.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/gpu/webgpu/upload-routes.ts)). The render worker times both on the device and uses the faster one. In Chrome the staging buffers are 3 to 6 times faster. In Safari the direct call is faster at every size. While shaders build, every upload takes the direct call, because Safari stops the frame at a staging buffer until the builds before it are done.
 
 </details>
 

@@ -6,6 +6,7 @@
 // stay with the textures, so a filter allocates nothing after the first on them.
 
 import type { ShaderVariant } from '../../generated/shaders';
+import type { BuildQueue } from '../build-queue';
 import type { GpuMemory } from '../memory';
 import { PROBE_STEP_BYTES, type ProbeSteps, probeSteps } from '../probe-steps';
 import type { CubeGenerator } from './environment';
@@ -30,8 +31,11 @@ export interface Generators {
 
 /** Runs reflection probes' filters on a device. */
 export interface ProbeFilter {
-	/** Builds the device's pipelines in the background, so that the first filter waits for none. */
-	prepare(device: GPUDevice): Promise<void>;
+	/**
+	 * Builds the device's pipelines in the background, each at its turn in `queue`, so that the first
+	 * filter waits for none.
+	 */
+	prepare(device: GPUDevice, queue: BuildQueue): Promise<void>;
 	/**
 	 * Records into `encoder` the filter that makes layer `layer` of `probes` from `faces`, the six
 	 * capture views' images, through `chain`, as the draw list's `ProbeFilter` command says. The
@@ -96,7 +100,7 @@ export function probeFilter(shader: ShaderVariant<Pipeline>): ProbeFilter {
 	const kept = new WeakMap<GPUDevice, Kept>();
 	const preparing = new WeakMap<GPUDevice, Promise<void>>();
 	const pairs = new WeakMap<GPUTexture, Pair>();
-	const build = (device: GPUDevice, background: boolean): [Kept, Promise<void>] => {
+	const build = (device: GPUDevice, queue?: BuildQueue): [Kept, Promise<void>] => {
 		const fragment = GPUShaderStage.FRAGMENT;
 		const layout = device.createBindGroupLayout({
 			label: 'probe filter',
@@ -132,27 +136,29 @@ export function probeFilter(shader: ShaderVariant<Pipeline>): ProbeFilter {
 			}),
 		};
 		const names: Pipeline[] = ['gather', 'half', 'prefilter'];
-		if (!background) {
+		if (!queue) {
 			for (const name of names) made.pipelines[name] = device.createRenderPipeline(describe(name));
 			return [made, Promise.resolve()];
 		}
 		const built = names.map(async (name) => {
-			made.pipelines[name] = await device.createRenderPipelineAsync(describe(name));
+			made.pipelines[name] = await queue.run(() =>
+				device.createRenderPipelineAsync(describe(name)),
+			);
 		});
 		return [made, Promise.all(built).then(() => undefined)];
 	};
 	const keep = (device: GPUDevice): Kept => {
 		let made = kept.get(device);
 		if (!made) {
-			[made] = build(device, false);
+			[made] = build(device);
 			kept.set(device, made);
 		}
 		return made;
 	};
-	const prepare = (device: GPUDevice): Promise<void> => {
+	const prepare = (device: GPUDevice, queue: BuildQueue): Promise<void> => {
 		let ready = preparing.get(device);
 		if (!ready) {
-			const [made, built] = build(device, true);
+			const [made, built] = build(device, queue);
 			ready = built.then(() => {
 				if (!kept.has(device)) kept.set(device, made);
 			});

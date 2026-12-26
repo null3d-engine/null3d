@@ -17,7 +17,7 @@ afterAll(() => {
 /** A device whose buffers map at once, and which lists every buffer it made. */
 function fakeDevice() {
 	const buffers: { size: number; destroyed: boolean }[] = [];
-	const state = { lost: false };
+	const state = { lost: false, fails: false };
 	const device = {
 		createBuffer({ size }: GPUBufferDescriptor) {
 			const buffer = {
@@ -28,7 +28,7 @@ function fakeDevice() {
 					return new ArrayBuffer(size);
 				},
 				unmap() {},
-				mapAsync: () => Promise.resolve(),
+				mapAsync: () => (state.fails ? Promise.reject(new Error('no map')) : Promise.resolve()),
 				destroy() {
 					buffer.destroyed = true;
 				},
@@ -42,7 +42,7 @@ function fakeDevice() {
 
 const encoder = { copyBufferToBuffer() {} } as unknown as GPUCommandEncoder;
 const target = {} as GPUBuffer;
-const source = new ArrayBuffer(8 * MIB);
+const source = new ArrayBuffer(9 * MIB);
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 /** Stages writes of `sizes` in one frame, submits it, and waits until its buffer is mapped again. */
@@ -92,6 +92,40 @@ describe('StagingRing', () => {
 		expect(ring.write(target, 0, new ArrayBuffer(MAX_CAPACITY + 4), 0, MAX_CAPACITY + 4)).toBe(
 			false,
 		);
+	});
+
+	it('destroys a buffer that the browser could not map again', async () => {
+		const { device, buffers, state } = fakeDevice();
+		const memory = new GpuMemory();
+		const ring = new StagingRing(device, memory);
+		state.fails = true;
+		await frame(ring, [4096]);
+		expect(ring.capacities()).toEqual([]);
+		expect(buffers.map((buffer) => buffer.destroyed)).toEqual([true]);
+		expect(memory.bytes[BUFFER_BYTES]).toBe(0);
+		// The next frame makes a buffer of its own.
+		state.fails = false;
+		expect(await frame(ring, [4096])).toEqual([true]);
+		expect(buffers.map((buffer) => buffer.destroyed)).toEqual([true, false]);
+	});
+
+	it('takes no upload while pipelines build, and lets its free buffers go', async () => {
+		const { device, buffers } = fakeDevice();
+		let building = true;
+		const memory = new GpuMemory();
+		const ring = new StagingRing(device, memory, () => building);
+		// The memory of a mapped buffer comes from the GPU process, which the builds keep busy.
+		expect(await frame(ring, [4096])).toEqual([false]);
+		expect(buffers).toHaveLength(0);
+		building = false;
+		expect(await frame(ring, [6 * MIB])).toEqual([true]);
+		expect(ring.capacities()).toEqual([8 * MIB]);
+		building = true;
+		expect(await frame(ring, [4096])).toEqual([false]);
+		expect(buffers.map((buffer) => buffer.destroyed)).toEqual([true]);
+		expect(memory.bytes[BUFFER_BYTES]).toBe(0);
+		building = false;
+		expect(await frame(ring, [4096])).toEqual([true]);
 	});
 
 	it('leaves the uploads to the queue when a lost device took the mapped memory', async () => {
