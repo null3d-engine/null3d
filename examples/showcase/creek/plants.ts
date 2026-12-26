@@ -410,6 +410,7 @@ export function createPlants(
 	valley: Planted,
 	models: PlantModels,
 	scans: Scans,
+	without: ReadonlySet<string> = new Set(),
 ): Plants {
 	const sway = createSway(ctx, { wind });
 	/**
@@ -466,12 +467,13 @@ export function createPlants(
 		TreeKind,
 		PlantModels['trees'][TreeKind],
 	][]) {
-		const spots = valley.trees.filter((spot) => spot.kind === kind);
+		const spots = without.has('trees') ? [] : valley.trees.filter((spot) => spot.kind === kind);
 		// The maple's file holds a plain bark, so close by its wood takes a picture. The pines' files hold
 		// their plates.
 		const look = kind === 'maple' ? { ...SWAY.wood, bark: models.bark } : SWAY.wood;
 		stand(wood, spots, swayingPart(sway, wood, look, false));
 		if (bodies) stand(bodies, spots, swayingPart(sway, bodies, SWAY.needles, false));
+		if (without.has('crowns')) continue;
 		if (kind !== 'maple') {
 			stand(leaves, spots, leafy(leaves, SWAY.needles, GLOW.needles), { colorOf: () => PINE_TINT });
 			continue;
@@ -492,8 +494,10 @@ export function createPlants(
 			});
 		}
 	}
-	createLeafFall(ctx, valley.trees);
-	createNeedleFall(ctx, valley.trees);
+	if (!without.has('litter')) {
+		createLeafFall(ctx, valley.trees);
+		createNeedleFall(ctx, valley.trees);
+	}
 	createGroundStones(ctx, scans);
 	// The ferns, the sedges and the leafy shrubs share one material and one picture of leaves, so they
 	// build one set of programs.
@@ -519,8 +523,10 @@ export function createPlants(
 		// Matt, since a sheen from the open sky would turn leaves that face it gray.
 		hanger: leafyIn(GLOW.hanger, 1),
 	};
-	const growing: readonly Spot<LeafyKind | PlantKind>[] = [...valley.plants, ...valley.wall];
-	const autumn = valley.plants.filter((spot) => spot.kind in own);
+	const plants = without.has('shrubs') ? [] : valley.plants;
+	const hangers = without.has('shrubs') ? [] : valley.wall;
+	const growing: readonly Spot<LeafyKind | PlantKind>[] = [...plants, ...hangers];
+	const autumn = plants.filter((spot) => spot.kind in own);
 	const colors = spreadColors(autumn);
 	const autumnColors = new Map<Spot, number>(autumn.map((spot, k) => [spot, colors[k] as number]));
 	for (const { kind, build, errors } of [
@@ -575,7 +581,7 @@ export function createPlants(
 	}
 	const needles = coniferMap(ctx);
 	for (const kind of GARDEN_PLANTS) {
-		const spots = valley.plants.filter((spot) => spot.kind === kind);
+		const spots = plants.filter((spot) => spot.kind === kind);
 		const parts = models.plants[kind];
 		if (kind === 'moss-cushion') {
 			moundsOfMoss(ctx, scans, spots, next);
