@@ -1303,6 +1303,20 @@ fn bend_over(depth: f32) -> f32 {
     return BEND_DEPTH * (1.0 - exp(-max(depth, 0.0) / BEND_DEPTH));
 }
 
+/// How the depth value of level water changes from one pixel to the next across and down the picture,
+/// where `clip` is a point of the water in clip space. Each water has one level, so the camera alone
+/// gives this change. It is not taken between neighboring pixels: a graphics compiler may move that
+/// into a branch that some of them skip, where it has no sure value.
+fn level_slope(clip: vec4f) -> vec2f {
+    // Over a flat sheet the depth value changes evenly on screen. So two level steps, along the
+    // world's x and z, tell how it changes.
+    let east = camera.viewProjection[0].xyz * clip.w - clip.xyz * camera.viewProjection[0].w;
+    let south = camera.viewProjection[2].xyz * clip.w - clip.xyz * camera.viewProjection[2].w;
+    let turn = east.x * south.y - east.y * south.x;
+    let change = vec2f(east.z * south.y - east.y * south.z, east.x * south.z - east.z * south.x);
+    return change / select(turn, 1e-9, abs(turn) < 1e-9) * vec2f(2.0, -2.0) / frame.resolution;
+}
+
 /// The water at one pixel, for the view that it bends: its place from the camera, the bent ray, its
 /// pixel and depth value, the change of that value from pixel to pixel, and the camera's height.
 struct BentView {
@@ -1544,14 +1558,11 @@ fn surface(input: SurfaceInput) -> Surface {
     // The light takes the color of the water over what the bent view shows: the bed, or a stone that
     // stands nearer than the bed that the shape describes.
     var shown = nearer;
-    let change = vec2f(dpdx(input.fragCoord.z), dpdy(input.fragCoord.z) * rows);
-    // The changes from pixel to pixel are taken here, before the search for the bend, which ends early
-    // in some pixels and not in their neighbors.
     let across = min(length(dpdx(p)), length(dpdy(p)));
     let levelChange = fwidth(level);
     if input.frontFacing && depth > 0.0 {
         let ray = refract(-input.viewDirection, s.normal, INTO_WATER);
-        let view = BentView(input.relativePosition, ray, input.fragCoord.xyz, change, fall * distance);
+        let view = BentView(input.relativePosition, ray, input.fragCoord.xyz, level_slope(clip), fall * distance);
         let beside = bend_beside(view, bent);
         if beside < bent {
             bent = max(beside, 0.02);
