@@ -3120,9 +3120,12 @@ export class SketchRunner {
 	 * stands. The next frame that the sketch records creates each pipeline the GPU lacks, and the
 	 * thread that draws reports each frame whose pipelines are built. The setup has no frame loop,
 	 * so there a warm-up records that frame itself. Hold mode draws one frame, which waits for its
-	 * pipelines, so there a warm-up resolves at once.
+	 * pipelines, so there a warm-up resolves at once. The frames of play draw the debug view
+	 * from before while the shaders of a new one load, so a warm-up waits for that load first. A
+	 * setup's frame waits for them itself, and is queued at once, so none follows the setup.
 	 */
-	warmUp(): Promise<void> {
+	async warmUp(): Promise<void> {
+		if (DEV && this.setUp && !this.holdsFrames) await this.debugViewLoaded();
 		return this.settle(false);
 	}
 

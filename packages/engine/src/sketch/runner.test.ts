@@ -3283,6 +3283,69 @@ describe('SketchRunner', () => {
 		});
 	});
 
+	it('records the frames of warm-ups in the setup before it ends, though a debug view loads', async () => {
+		type Inner = { frame(play?: boolean): number; readonly started: boolean };
+		const inner = SketchRunner.prototype as unknown as Inner;
+		const record = inner.frame;
+		/** Whether the setup had ended at each frame that a warm-up in the setup recorded. */
+		const ended: boolean[] = [];
+		const frame = spyOn(inner, 'frame').mockImplementation(function (this: Inner, play) {
+			if (play === false) ended.push(this.started);
+			return record.call(this, play);
+		});
+		try {
+			const { stopDrawing } = await start(
+				({ scene, debug }) => {
+					void scene.warmUp();
+					debug.view('normals');
+					void scene.warmUp();
+					return {};
+				},
+				undefined,
+				{
+					drawing: { presentedMs: 16, completedMs: 16 },
+					loadDebugShaders: () => Bun.sleep(30).then(() => undefined),
+				},
+			);
+			await Bun.sleep(50);
+			stopDrawing();
+			expect(ended).toEqual([false, false]);
+		} finally {
+			frame.mockRestore();
+		}
+	});
+
+	it('ends a warm-up during play only once the debug view that loads shows', async () => {
+		let arrive: (failure?: string) => void = () => {};
+		const { runner, control, stopDrawing } = await start(() => ({}), undefined, {
+			drawing: { presentedMs: 16, completedMs: 16 },
+			loadDebugShaders: () => new Promise((resolve) => (arrive = resolve)),
+		});
+		let now = 0;
+		const play = async (frames: number) => {
+			for (let k = 0; k < frames; k++) {
+				now += 16;
+				Atomics.store(control.slots, Slot.FramesPublished, runner.step(now));
+				Atomics.notify(control.slots, Slot.FramesPublished);
+				await Bun.sleep(5);
+			}
+		};
+		try {
+			await play(2);
+			runner.context.debug.view('normals');
+			let warm = false;
+			const warmUp = runner.context.scene.warmUp().then(() => (warm = true));
+			await play(20);
+			expect(warm).toBe(false);
+			arrive();
+			await play(20);
+			expect(warm).toBe(true);
+			await warmUp;
+		} finally {
+			stopDrawing();
+		}
+	});
+
 	it('records the scene again when the GPU is lost while the setup waits for its pipelines', async () => {
 		const drawing: FakeDrawing = { presentedMs: 16, completedMs: 16, losses: 2 };
 		const { calls, control, stopDrawing } = await start(
