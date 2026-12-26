@@ -242,7 +242,7 @@ const { createEngine } = await import('@null3d/engine');
 
 The dynamic import keeps the engine's start code out of the first download too.
 
-Leave the preset to the engine, as on any page: the first visit [calibrates](../concepts/quality-presets.md#the-calibration) it, for 6 seconds at most once the scene has settled. Turn the engine's calibration card off with `calibrationScreen: false`, because the still covers the canvas while the calibration runs:
+Leave the preset to the engine, as on any page: the first visit [calibrates](../concepts/quality-presets.md#the-calibration) it, for up to 8 seconds once the scene has settled. Turn the engine's calibration card off with `calibrationScreen: false`, because the still covers the canvas while the calibration runs:
 
 ```ts
 // page.ts, in startScene: the start of the try block above

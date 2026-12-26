@@ -381,7 +381,7 @@ The same holds for work that the first view does not need. Light maps that a sce
 
 ## The calibration
 
-When the engine picks the quality preset itself, a game's first run on a device calibrates it, for 6 seconds at most after the scene has settled. A scene that the setup loads itself is measured before play, so `createEngine` waits for it behind the loading screen ([The calibration](../concepts/quality-presets.md#the-calibration)). A later start runs the stored result, and adds no time, until the result is due for a [calibration again](../concepts/quality-presets.md#calibrating-again).
+When the engine picks the quality preset itself, a game's first run on a device calibrates it. The calibration takes 6 seconds at most after the scene has settled, or 8 after a preset that misses the target clearly. A scene that the setup loads itself is measured before play, so `createEngine` waits for it behind the loading screen ([The calibration](../concepts/quality-presets.md#the-calibration)). A later start runs the stored result, and adds no time, until the result is due for a [calibration again](../concepts/quality-presets.md#calibrating-again).
 
 A page or a tool that measures steady play waits for `engine.presetChecked`, because the calibration can change the preset inside the measured window.
 

@@ -2285,14 +2285,13 @@ export class SketchRunner {
 	 * `drawFrame` resolves once the thread that draws has taken one more frame: a frame that it
 	 * publishes of the scene as the setup built it, before play, or the frame loop's next frame,
 	 * during play. It resolves with false when the calibration must stop. Its code loads after the
-	 * first frame, while the scene keeps drawing. A calibration that cannot load leaves the preset
-	 * as it is. While the engine runs, the page hears of each switch with the rounds so far, and
-	 * that the calibration ended, with its result when it measured one. A scene whose settling
-	 * failed never settles for the page, so a calibration that has not measured yet ends then with
-	 * no result. The governor starts at the target that the calibration measured against, and at the render
-	 * scale that its GPU time asks for.
-	 * `viewShown` says that the game's own view shows while it measures. Resolves with true when it
-	 * measured.
+	 * first frame, while the scene keeps drawing. A calibration that cannot load leaves the preset as
+	 * it is. While the engine runs, the page hears of each switch with the rounds so far, and that the
+	 * calibration ended, with its result when it measured one. A scene whose settling failed never
+	 * settles for the page, so a calibration that has not measured yet ends then with no result. The
+	 * governor starts at the target that the calibration measured against, and at the render scale
+	 * that its GPU time asks for. `viewShown` says that the game's own view shows while it measures.
+	 * Resolves with true when it measured.
 	 */
 	private async runCalibration(
 		drawFrame: () => Promise<boolean>,
@@ -2432,6 +2431,7 @@ export class SketchRunner {
 			buildsAtSwitch: () => !this.buildsBehindFrames(),
 			aheadBuilding: (preset) => this.ahead?.buildsAheadOf(preset) === true,
 			switchPipelines: (preset) => this.ahead?.switchPipelines(preset),
+			countsSwitch: (preset) => this.ahead?.countsSwitch(preset) === true,
 		};
 		return calibration.calibratePreset(host, {
 			highest:

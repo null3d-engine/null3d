@@ -346,13 +346,13 @@ export interface Quality {
 	setPreset(preset: QualityPreset | 'auto'): Promise<void>;
 	/**
 	 * Calibrates the preset of a game's first run with the scene as it stands, for 6 seconds at
-	 * most, and resolves when it ends. Call it once a demanding view of play is on screen and
-	 * before the player takes control, in a sketch whose `calibrateOnCall` option is true. The
-	 * sketch goes on updating meanwhile, and `setPreset` ends it. Resolves with true when it found a
-	 * preset. It resolves with false when the scene still loads after 10 seconds, on a display that
-	 * saves power, and when a pick ends it. It also resolves with false, at once, when there is
-	 * nothing to find: the page fixes the preset, or this browser keeps a result or the player's
-	 * pick.
+	 * most, or 8 after a clear miss, and resolves when it ends. Call it once a demanding view of
+	 * play is on screen and before the player takes control, in a sketch whose `calibrateOnCall`
+	 * option is true. The sketch goes on updating meanwhile, and `setPreset` ends it. Resolves with
+	 * true when it found a preset. It resolves with false when the scene still loads after 10
+	 * seconds, on a display that saves power, and when a pick ends it. It also resolves with false,
+	 * at once, when there is nothing to find: the page fixes the preset, or this browser keeps a
+	 * result or the player's pick.
 	 */
 	calibrate(): Promise<boolean>;
 	/**

@@ -8,23 +8,38 @@
 // them with any rates, and the docs generator reads the constants.
 
 import type { QualityPreset } from './presets';
-import { CALIBRATION_LIMIT_MS, CHECK_MAX_FPS, checkTargetFps } from './target';
+import {
+	CALIBRATION_LIMIT_MS,
+	CHECK_HOLD_SHARE,
+	CHECK_MAX_FPS,
+	checkTargetFps,
+	holdsTarget,
+	roundRate,
+} from './target';
 
 export {
 	CALIBRATION_LIMIT_MS,
+	CHECK_HOLD_SHARE,
 	CHECK_MAX_FPS,
 	checkTargetFps,
+	holdsTarget,
 	maxTargetFps,
+	roundRate,
 	type TargetFps,
 } from './target';
 
-/** A preset holds its target when the measured rate reaches this share of it. */
-export const CHECK_HOLD_SHARE = 0.9;
 /**
  * The fewest frames that the GPU timer must time in a round for its mean to stand for the round's
- * GPU work. A round times every frame; with fewer, as at a low rate, the delay stands in.
+ * GPU work, where the round has that many. With fewer, the delay stands in.
  */
 export const CHECK_GPU_SAMPLES = 10;
+/** The fewest timed frames of a round at a low rate, which has less than twice the frames above. */
+const FEWEST_GPU_SAMPLES = 3;
+
+/** The frames that the GPU timer must time in a round that completed `frames` frames. */
+export function gpuSamplesFor(frames: number): number {
+	return Math.min(CHECK_GPU_SAMPLES, Math.max(FEWEST_GPU_SAMPLES, Math.ceil(frames / 2)));
+}
 /**
  * A round misses clearly when its rate stays under this share of the hold line: a second round
  * could not make the preset hold, so it gets none. A round that misses by less gets its second
@@ -95,6 +110,13 @@ export const CALIBRATION_WARM_UP_MS = 500;
 export const CALIBRATION_GRACE_MS = 250;
 /** How long the calibration measures each preset, in ms: a sustained window, not a moment. */
 export const CALIBRATION_WINDOW_MS = 750;
+/**
+ * The time in ms that a calibration may take past its limit, once, to measure the lighter preset
+ * that it steps down to from one that missed clearly. Play starts at that preset whatever its trial
+ * gives, and without the trial it would start at a render scale that nothing measured. No
+ * calibration takes longer than its limit and this time together.
+ */
+export const CALIBRATION_LATE_MS = 2000;
 
 /**
  * The longest time in ms that a calibration waits for the scene to settle before it begins. What
@@ -408,16 +430,6 @@ export function frameRate(frames: number, ms: number): number {
 	return frames > 0 && ms > 0 ? (frames * 1000) / ms : 0;
 }
 
-/** The rate that a round reports: the lower of the rates that it presented and completed. */
-export function roundRate(round: PresetCheckRound): number {
-	return Math.min(round.presentedFps, round.completedFps);
-}
-
-/** True when the lower of a round's two rates reaches the share of the target that holds it. */
-export function holdsTarget(round: PresetCheckRound, targetFps: number): boolean {
-	return roundRate(round) >= targetFps * CHECK_HOLD_SHARE;
-}
-
 /**
  * True when `round` holds the display's rate, `displayHz`, which is slower than the target
  * `targetFps`, and both the GPU's work and the CPU's work for each frame fit in the target's frame
@@ -460,31 +472,6 @@ export function frameCostMs(round: PresetCheckRound): number {
 		return rate > 0 ? 1000 / rate : Number.POSITIVE_INFINITY;
 	}
 	return Math.max(gpu, round.cpuMs ?? 0);
-}
-
-/**
- * The share of the GPU's work for a frame that does not follow the render scale, such as the
- * shadow maps and the geometry. The rest follows the pixels. On a Pixel 9, half the scale took a
- * little over half of the GPU's time (D-416).
- */
-export const FIXED_GPU_SHARE = 0.4;
-
-/**
- * The render scale at which play starts at `preset`, as a share of the highest scale, from what
- * `check` measured there: the scale at which the GPU's work fits a frame at `targetFps`, 0 where
- * none does. Only the GPU's own work follows the scale, so where the CPU's work takes longer than
- * that frame, the GPU's work has to fit the CPU's time instead: a lower scale would blur the
- * picture and gain no frame. It is 1 where the calibration did not measure the preset, the preset
- * held the target, the GPU path has no timer, or the GPU's work fits already.
- */
-export function firstScale(check: PresetCheck, preset: QualityPreset, targetFps: number): number {
-	const round = check.rounds.findLast((each) => each.preset === preset);
-	if (!round || holdsTarget(round, targetFps)) return 1;
-	const { gpuMs = 0, cpuMs = 0 } = round;
-	const fitMs = Math.max(1000 / targetFps, cpuMs);
-	if (gpuMs <= fitMs) return 1;
-	const pixels = (fitMs / gpuMs - FIXED_GPU_SHARE) / (1 - FIXED_GPU_SHARE);
-	return Math.sqrt(Math.max(0, pixels));
 }
 
 /**
