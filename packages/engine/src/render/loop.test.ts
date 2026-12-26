@@ -598,11 +598,19 @@ describe('the hold loop', () => {
 			() => 'resolved',
 			(error: Error) => error.message,
 		);
-		for (let call = 0; call < 6; call++) {
+		// The hold asks for callbacks for as long as it waits, so they keep coming until it ends.
+		let settled: string | undefined;
+		void held.then((message) => {
+			settled = message;
+		});
+		let calls = 0;
+		while (settled === undefined && calls < 40) {
 			await new Promise((resolve) => setTimeout(resolve, 15));
 			refresh(DISPLAY_HZ, 1);
+			calls++;
 		}
-		expect(await held).toContain('no held frame drew within');
+		expect(settled).toContain('no held frame drew within');
+		expect(calls).toBeLessThan(40);
 		expect(drawn).toEqual([]);
 	});
 

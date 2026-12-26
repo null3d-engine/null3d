@@ -85,18 +85,21 @@ function countedPath(path: string, preset: string): string {
 	return `${at}&bounce-counts=on`;
 }
 
-/**
- * Loads a page and checks its counts. It returns why the page fails, or nothing when it passes,
- * and prints the counts it covers.
- */
+/** A page's check: why it fails, if it does, and whether it counted both measures. */
+interface PageCheck {
+	failure?: string;
+	counted: boolean;
+}
+
+/** Loads a page and checks its counts, and prints the counts it covers. */
 async function checkPage(
 	page: Page,
 	run: (typeof runs)[number],
 	preset: string,
-): Promise<string | undefined> {
+): Promise<PageCheck> {
 	const name = `${run.test} at ${preset}`;
 	const result = await loadResult(page, countedPath(run.path, preset), pageMs(run));
-	if (!result.ok) return `${name}: ${failureText(result)}`;
+	if (!result.ok) return { failure: `${name}: ${failureText(result)}`, counted: false };
 	const counts = await page.evaluate(
 		() =>
 			(globalThis as { __null3dHeldFacts?: { bounceCounts?: Counts } }).__null3dHeldFacts
@@ -107,9 +110,12 @@ async function checkPage(
 		// HDR color's count without the estimate's means the estimate's frames gave up, and a page
 		// of the list that should count and counts nothing means the rounds did.
 		const fails = (counts && counts.hdr >= 0) || (!all && COUNTED[run.test]?.includes(preset));
-		return fails
-			? `${name}: counted HDR ${counts?.hdr ?? -1}, estimate ${counts?.estimate ?? -1}`
-			: undefined;
+		return {
+			failure: fails
+				? `${name}: counted HDR ${counts?.hdr ?? -1}, estimate ${counts?.estimate ?? -1}`
+				: undefined,
+			counted: false,
+		};
 	}
 	const share = (counted: number) => (counted / counts.texels).toPrecision(3);
 	const line = `${name}: HDR ${share(counts.hdr)}, estimate ${share(counts.estimate)} of ${counts.texels} texels`;
@@ -118,7 +124,10 @@ async function checkPage(
 	// A frame that shows on the 8-bit path but is negligible in HDR color keeps HDR color with FXAA
 	// where MSAA would do: the estimate's price, which the line reports.
 	console.log(estimateShows && !hdrShows ? `${line} (shows only on the 8-bit path)` : line);
-	return hdrShows && !estimateShows ? `${line}: the estimate missed the light` : undefined;
+	return {
+		failure: hdrShows && !estimateShows ? `${line}: the estimate missed the light` : undefined,
+		counted: true,
+	};
 }
 
 const TITLE = `the 8-bit path's estimate never finds the bounce light negligible where HDR color's measure finds that it shows`;
@@ -135,15 +144,20 @@ test(`${TITLE}, all but the grass at High and Ultra`, async ({ page }) => {
 	const own = pages.filter(({ run, preset }) => !slow(run, preset));
 	test.setTimeout(own.reduce((sum, { run }) => sum + pageMs(run) + 10_000, 0));
 	const failed: string[] = [];
+	let counted = 0;
 	for (const { run, preset } of own) {
-		const failure = await checkPage(page, run, preset);
-		if (failure) failed.push(failure);
+		const check = await checkPage(page, run, preset);
+		if (check.failure) failed.push(check.failure);
+		if (check.counted) counted++;
 	}
 	expect(failed).toEqual([]);
+	// The short list and every scene hold bounce-bounce at High, whose light shows, so a run of
+	// either that counts no page at all has lost the rounds.
+	if (!chosen || all) expect(counted, 'no page counted both measures').toBeGreaterThan(0);
 });
 
 for (const { run, preset } of pages.filter(({ run, preset }) => slow(run, preset)))
 	test(`${TITLE}, ${run.test} at ${preset}`, async ({ page }) => {
 		test.setTimeout(pageMs(run) + 30_000);
-		expect(await checkPage(page, run, preset)).toBeUndefined();
+		expect((await checkPage(page, run, preset)).failure).toBeUndefined();
 	});
