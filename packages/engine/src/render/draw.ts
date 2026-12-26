@@ -192,19 +192,20 @@ function generatorLoader(tier: Tier, clouds: boolean): () => Promise<unknown> {
 
 /**
  * Waits for the frame loop to take its next frame, then draws that frame again offscreen and returns
- * its pixels as RGBA8 rows, top row first. In hold mode, it first draws the held frame on the
+ * its pixels as RGBA8 rows, top row first. A loss of the GPU meanwhile makes it wait for the next
+ * frame on the new device. In hold mode, it first draws the held frame on the
  * canvas, if it is not there yet.
  */
 export async function captureFrame(
 	drawing: Drawing<Renderer>,
 	slots: Int32Array,
 ): Promise<CapturedFrame> {
-	await drawing.nextFrame();
 	// The frame taken last names the empty renderer's background. A scene renderer ignores it: it
 	// replays the frame it took last once that frame's pipelines are built, and reports that frame,
 	// which the pixels belong to even when frames went on during the wait.
-	const frame = Atomics.load(slots, Slot.FramesTaken);
-	return drawing.renderer.capture(emptySceneInput(frame));
+	return drawing.capture((renderer) =>
+		renderer.capture(emptySceneInput(Atomics.load(slots, Slot.FramesTaken))),
+	);
 }
 
 /**

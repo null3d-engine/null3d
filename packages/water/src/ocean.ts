@@ -264,6 +264,7 @@ export function createOcean(ctx: SketchContext, options: OceanOptions): Ocean {
 		depth: layerCount,
 		format: 'rgba16float',
 		data: spectra,
+		remake: () => spectra,
 		colorSpace: 'linear',
 		filter: 'nearest',
 	});

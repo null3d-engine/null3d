@@ -292,6 +292,34 @@ describe('the WebGL2 completion tracker', () => {
 		expect(early).toBeGreaterThan(10);
 	});
 
+	it('leaves its fences alone once the context is lost, also when the context comes back', async () => {
+		const { gl, fences, finish } = fakeGl();
+		const over = new AbortController();
+		const completions = new FenceCompletion(gl, createMetricsBuffer(false, 0), over.signal);
+		// The loss comes while the measure of the report delay waits for the next task.
+		const measured = completions.measureReport(
+			async () => over.abort(),
+			async () => {},
+		);
+		expect(await measured).toBeUndefined();
+		expect(fences.map((fence) => fence.deleted)).toEqual([false]);
+
+		const frames = new AbortController();
+		const tracker = new FenceCompletion(gl, createMetricsBuffer(false, 0), frames.signal);
+		for (let frame = 1; frame <= 8; frame++, now += 16) tracker.afterSubmit(frame);
+		expect(timers.length).toBeGreaterThan(0);
+		frames.abort();
+		finish(9);
+		// The first early check after the loss clears those that still wait.
+		timers.shift()?.run();
+		expect(timers).toEqual([]);
+		// The lost frames stay unfinished until the tracker gives them up, and frees their slots.
+		expect(tracker.unfinished()).toBe(8);
+		now = 5000;
+		expect(tracker.unfinished()).toBeLessThan(8);
+		expect(fences.filter((fence) => fence.deleted)).toEqual([]);
+	});
+
 	it('gives up a frame the GPU has not finished after a second, so drawing goes on', () => {
 		const { gl } = fakeGl();
 		const completions = new FenceCompletion(gl, createMetricsBuffer(false, 0));

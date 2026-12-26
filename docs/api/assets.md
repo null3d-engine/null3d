@@ -343,11 +343,9 @@ export default defineSketch(async ({ scene, assets }) => {
 });
 ```
 
-The map is a small 3D texture of 393 KB, or 786 KB with a glow, whatever the number of stars. Stars closer than about a degree may move apart by as much, or shine as one. The first map loads the code that makes it.
+The map is a small 3D texture of 393 KB, or 786 KB with a glow, whatever the number of stars. The page keeps a copy of the same size, so the stars come back after a [lost GPU](textures.md#when-the-browser-takes-the-gpu-away). Stars closer than about a degree may move apart by as much, or shine as one. The first map loads the code that makes it.
 
 `starMap.destroy()` frees the map. Take it off the sky first.
-
-Where the engine keeps [no copies of textures](textures.md#when-the-browser-takes-the-gpu-away), as on a desktop by default, the sky shows no stars after a lost GPU until you make the map again.
 
 ## Environments
 
