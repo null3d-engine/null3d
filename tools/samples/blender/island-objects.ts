@@ -13,5 +13,6 @@ await buildScene({
 	// The scans carry no bend weight, so none of them sways.
 	swaying: [],
 	leanNormals: true,
+	evenTypes: [],
 	layers: { objects: OBJECT_LAYERS },
 });

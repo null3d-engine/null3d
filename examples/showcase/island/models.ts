@@ -14,8 +14,8 @@
 // with a walk clip each, a standing far proxy for each of them, a hatchback and a minibus. The
 // clothing and the vehicle bodies carry a plain white material, so a scene multiplies a colour of
 // its own into each copy exactly; the skin, hair, glass, wheels and trim keep their textures. A
-// vehicle's wheels are parts of their own, each with its origin on its axle, so a scene turns each
-// by the distance travelled over its radius.
+// vehicle's wheels are parts of their own, so a scene turns each about its axle by the distance
+// travelled over its radius.
 
 import type { LoadGltfOptions, Material, Prefab, SketchContext, Texture } from '@null3d/engine';
 import type { OctahedralAtlas } from '@null3d/impostors';
@@ -324,12 +324,12 @@ const PERSON_MESHES: readonly { readonly name: string; readonly tint?: TintRole 
 	{ name: 'shoes', tint: 'feet' },
 ];
 
-/** The wheels of a vehicle: their names, and which pair steers into a curve. */
+/** The wheels of a vehicle: their names, which pair steers into a curve, and the side of each along x. */
 const WHEELS = [
-	{ name: 'wheel-fl', front: true },
-	{ name: 'wheel-fr', front: true },
-	{ name: 'wheel-bl', front: false },
-	{ name: 'wheel-br', front: false },
+	{ name: 'wheel-fl', front: true, side: 1 },
+	{ name: 'wheel-fr', front: true, side: -1 },
+	{ name: 'wheel-bl', front: false, side: 1 },
+	{ name: 'wheel-br', front: false, side: -1 },
 ] as const;
 
 /**
@@ -431,7 +431,15 @@ function vehicleParts(
 				parts.push({
 					...trafficPartOf(found, undefined, size),
 					material: looks.trim,
-					wheel: { radius: radius * size, front: wheel.front },
+					wheel: {
+						radius: radius * size,
+						front: wheel.front,
+						axle: [
+							wheel.side * stands.track,
+							radius * size,
+							wheel.front ? stands.front : stands.rear,
+						],
+					},
 				});
 				hidden.push(`${name}-${wheel.name}`);
 			}
