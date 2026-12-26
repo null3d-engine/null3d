@@ -99,6 +99,12 @@ interface CodeRange {
 	readonly addon: string;
 }
 
+/** A name that an add-on holds: its owner, and how many of the owner's features hold it. */
+interface Held {
+	readonly owner: string;
+	count: number;
+}
+
 /** E1225 for a name that the engine or another add-on holds. */
 function clash(call: string, detail: string): EngineError {
 	return new EngineError('E1225', `${call}() ${detail}`);
@@ -189,14 +195,14 @@ export class AddonNamespaces {
 	private readonly ranges: CodeRange[] = [];
 	/** The add-on that owns each quality key. */
 	private readonly keys = new Map<string, string>();
-	/** The add-on that registers each feature name. */
-	private readonly features = new Map<string, string>();
-	/** The add-on that publishes each output. */
-	private readonly outputs = new Map<string, string>();
-	/** The add-on that provides each lighting slot. */
-	private readonly slots = new Map<FeatureSlot, string>();
-	/** The add-on that adds each debug view. */
-	private readonly debugViews = new Map<string, string>();
+	/** The add-on that registers each feature name, and how many of its features hold it. */
+	private readonly features = new Map<string, Held>();
+	/** The add-on that publishes each output, and how many of its features publish it. */
+	private readonly outputs = new Map<string, Held>();
+	/** The add-on that provides each lighting slot, and how many of its features provide it. */
+	private readonly slots = new Map<string, Held>();
+	/** The add-on that adds each debug view, and how many of its features add it. */
+	private readonly debugViews = new Map<string, Held>();
 
 	/** The number of claimed namespaces. */
 	get size(): number {
@@ -287,10 +293,12 @@ export class AddonNamespaces {
 		if (index !== -1) this.ranges.splice(index, 1);
 		for (const key of namespace.qualityKeys ?? [])
 			if (this.keys.get(key) === name) this.keys.delete(key);
-		for (const [feature, owner] of this.features) if (owner === name) this.features.delete(feature);
-		for (const [output, owner] of this.outputs) if (owner === name) this.outputs.delete(output);
-		for (const [slot, owner] of this.slots) if (owner === name) this.slots.delete(slot);
-		for (const [view, owner] of this.debugViews) if (owner === name) this.debugViews.delete(view);
+		for (const [feature, held] of this.features)
+			if (held.owner === name) this.features.delete(feature);
+		for (const [output, held] of this.outputs) if (held.owner === name) this.outputs.delete(output);
+		for (const [slot, held] of this.slots) if (held.owner === name) this.slots.delete(slot);
+		for (const [view, held] of this.debugViews)
+			if (held.owner === name) this.debugViews.delete(view);
 		return true;
 	}
 
@@ -300,26 +308,26 @@ export class AddonNamespaces {
 	 */
 	claimFeature(addon: string, names: ExportedNames): void {
 		const call = 'FeatureHost.add';
-		const nameOwner = this.features.get(names.feature);
-		if (nameOwner !== undefined)
+		const feature = this.features.get(names.feature);
+		if (feature !== undefined && feature.owner !== addon)
 			throw clash(
 				call,
-				`got the feature '${names.feature}' for the add-on '${addon}', which the add-on '${nameOwner}' registers already. Give the feature a name of its own.`,
+				`got the feature '${names.feature}' for the add-on '${addon}', which the add-on '${feature.owner}' registers already. Give the feature a name of its own.`,
 			);
 		for (const output of names.outputs) {
 			const owner = this.outputs.get(output);
-			if (owner !== undefined)
+			if (owner !== undefined && owner.owner !== addon)
 				throw clash(
 					call,
-					`got the output '${output}' for the add-on '${addon}', which the add-on '${owner}' publishes already. Give each output a name of its own.`,
+					`got the output '${output}' for the add-on '${addon}', which the add-on '${owner.owner}' publishes already. Give each output a name of its own.`,
 				);
 		}
 		for (const slot of names.slots) {
 			const owner = this.slots.get(slot);
-			if (owner !== undefined)
+			if (owner !== undefined && owner.owner !== addon)
 				throw clash(
 					call,
-					`got the slot '${slot}' for the add-on '${addon}', which the add-on '${owner}' provides already. One feature provides each lighting slot.`,
+					`got the slot '${slot}' for the add-on '${addon}', which the add-on '${owner.owner}' provides already. One feature provides each lighting slot.`,
 				);
 		}
 		for (const view of names.debugViews) {
@@ -329,26 +337,38 @@ export class AddonNamespaces {
 					`got the debug view '${view}' for the add-on '${addon}', which names one of the engine's own views. Give the add-on's view a name of its own.`,
 				);
 			const owner = this.debugViews.get(view);
-			if (owner !== undefined)
+			if (owner !== undefined && owner.owner !== addon)
 				throw clash(
 					call,
-					`got the debug view '${view}' for the add-on '${addon}', which the add-on '${owner}' adds already. Give each view a name of its own.`,
+					`got the debug view '${view}' for the add-on '${addon}', which the add-on '${owner.owner}' adds already. Give each view a name of its own.`,
 				);
 		}
-		this.features.set(names.feature, addon);
-		for (const output of names.outputs) this.outputs.set(output, addon);
-		for (const slot of names.slots) this.slots.set(slot, addon);
-		for (const view of names.debugViews) this.debugViews.set(view, addon);
+		this.hold(this.features, names.feature, addon);
+		for (const output of names.outputs) this.hold(this.outputs, output, addon);
+		for (const slot of names.slots) this.hold(this.slots, slot, addon);
+		for (const view of names.debugViews) this.hold(this.debugViews, view, addon);
+	}
+
+	/** Registers one name that a feature of `addon` holds, or adds a hold to it. */
+	private hold(held: Map<string, Held>, name: string, addon: string): void {
+		const owner = held.get(name);
+		if (owner === undefined) held.set(name, { owner: addon, count: 1 });
+		else owner.count++;
+	}
+
+	/** Gives back one hold that a feature of `addon` had on a name. */
+	private give(held: Map<string, Held>, name: string, addon: string): void {
+		const owner = held.get(name);
+		if (owner === undefined || owner.owner !== addon) return;
+		if (--owner.count <= 0) held.delete(name);
 	}
 
 	/** Removes the names that one feature of `addon` registered. */
 	releaseFeature(addon: string, names: ExportedNames): void {
-		if (this.features.get(names.feature) === addon) this.features.delete(names.feature);
-		for (const output of names.outputs)
-			if (this.outputs.get(output) === addon) this.outputs.delete(output);
-		for (const slot of names.slots) if (this.slots.get(slot) === addon) this.slots.delete(slot);
-		for (const view of names.debugViews)
-			if (this.debugViews.get(view) === addon) this.debugViews.delete(view);
+		this.give(this.features, names.feature, addon);
+		for (const output of names.outputs) this.give(this.outputs, output, addon);
+		for (const slot of names.slots) this.give(this.slots, slot, addon);
+		for (const view of names.debugViews) this.give(this.debugViews, view, addon);
 	}
 
 	/** The error-code range, checked against the engine's codes and the other add-ons'. */
