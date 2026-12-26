@@ -370,10 +370,16 @@ export class SeaHeights {
 
 	/**
 	 * Writes the height that the bands sum to into `height`, at the x, z and time in `place`. `only`
-	 * names one band to read alone.
+	 * names one band to read alone. A time that is not finite gives NaN, and leaves the steps that
+	 * the bands hold as they are.
 	 */
 	read(place: ArrayLike<number>, only = -1): void {
 		const time = place[2] as number;
+		// The difference is NaN for a time that is not finite. A call would make an object for the time.
+		if (time - time !== 0) {
+			this.height[0] = Number.NaN;
+			return;
+		}
 		const step = Math.floor(time / MOTION_STEP);
 		const u = time / MOTION_STEP - step;
 		const { shares, lastRead } = this;
