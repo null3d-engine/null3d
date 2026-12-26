@@ -828,7 +828,8 @@ const DEPTH_WORDS: [&str; 3] = ["discard", "frag_depth", "sample_mask"];
 
 /// True when a material's fragment stage may drop samples or write its own depth: the `tokens` of
 /// its WGSL say so, or its plainest build does, which holds the functions that it imports. The
-/// template's own tests of the alpha and of a fading level are in other builds.
+/// template's own tests of the alpha and of a fading level are in other builds. A word that an
+/// imported module holds under a condition that the plainest build does not meet is not found.
 fn shapes_depth(tokens: &[Token], built: &BTreeMap<String, VariantOutput>) -> bool {
     let named = |tokens: &[Token]| tokens.iter().any(|token| DEPTH_WORDS.contains(&token.text));
     named(tokens) || plainest_wgsl(built).is_some_and(|wgsl| named(&tokenize(wgsl)))

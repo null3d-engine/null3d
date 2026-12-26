@@ -275,6 +275,8 @@ const solid = materials.shader({ wgsl: leafShader, uniforms: { holes: 0 }, disca
 
 The engine cannot check this. If a pixel of such a material does reach the `discard`, it stays black.
 
+WGSL that writes `frag_depth` or `sample_mask` stays out of the prepass too, and `discards: false` turns off that rule as well. Do not set it on a material that writes either one.
+
 ## A normal for the diffuse light
 
 A surface can light its diffuse and ambient light by a normal of its own, and keep `s.normal` for its gloss and the light through it. A crown of leaves uses this: the crown's outward normal lights the diffuse light, so the crown reads as the volume it stands for, while each leaf keeps its own normal for the gloss and the sun through it.

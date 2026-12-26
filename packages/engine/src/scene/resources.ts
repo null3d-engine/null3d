@@ -2822,7 +2822,9 @@ export interface ShaderOptions<Wgsl extends string | CompiledWgsl = string | Com
 	 * False when no pixel of this material reaches the WGSL's `discard`, as in a solid part that
 	 * shares its WGSL with cut-out parts. Its surfaces then draw in the depth prepass. By default the
 	 * surfaces of WGSL that discards pixels stay out of the prepass, whose depth would fill their
-	 * holes. A pixel that a material with false still discards stays black.
+	 * holes. The same holds for WGSL that writes its own depth or sample mask, so give false only
+	 * to a material that does neither. A pixel that a material with false still discards stays
+	 * black.
 	 */
 	discards?: boolean;
 }
