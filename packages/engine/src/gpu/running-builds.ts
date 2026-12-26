@@ -7,6 +7,13 @@
  */
 export const STUCK_BUILD_MS = 2500;
 
+/**
+ * How long, in ms, the builds may run with none ending before the engine takes them as never to
+ * end. It is longer than the longest such time of a browser that went on in the end: Safari on an
+ * iPhone 18 Pro took 35 s to end the first of 64 builds.
+ */
+export const ENDLESS_BUILD_MS = 60_000;
+
 /** The pipeline builds that the browser runs now, and when they last made progress. */
 export class RunningBuilds {
 	private next = 0;
@@ -32,8 +39,18 @@ export class RunningBuilds {
 		return this.running.size;
 	}
 
+	/** True while builds run that may still end, however slowly. */
+	mayEnd(now = performance.now()): boolean {
+		return this.running.size > 0 && this.idleMs(now) < ENDLESS_BUILD_MS;
+	}
+
+	/** The ms since the last build ended, or since builds began to run after none ran. */
+	idleMs(now = performance.now()): number {
+		return now - this.progressAt;
+	}
+
 	/** The builds that run now, or none once none has ended for `STUCK_BUILD_MS` before `now`. */
 	compiling(now = performance.now()): number {
-		return now - this.progressAt < STUCK_BUILD_MS ? this.running.size : 0;
+		return this.idleMs(now) < STUCK_BUILD_MS ? this.running.size : 0;
 	}
 }

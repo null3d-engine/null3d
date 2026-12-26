@@ -334,6 +334,11 @@ impl ComputePasses {
         runs && self.owed[place].is_some()
     }
 
+    /// True when the pass at view place `place` owes a run.
+    pub(crate) fn owes(&self, place: usize) -> bool {
+        self.owed[place].is_some()
+    }
+
     /// Settles the run that the pass at view place `place` owes, and returns the values that it runs
     /// with.
     pub(crate) fn settle(&mut self, place: usize) -> Option<[f32; EFFECT_FLOATS]> {

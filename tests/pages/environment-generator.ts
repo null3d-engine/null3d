@@ -18,6 +18,7 @@ import {
 } from '@null3d/engine/internal';
 import { ENVIRONMENT_SHADER as GLSL } from '../../packages/engine/src/generated/shaders-environment-glsl';
 import { ENVIRONMENT_SHADER as WGSL } from '../../packages/engine/src/generated/shaders-environment-wgsl';
+import { BuildQueue } from '../../packages/engine/src/gpu/build-queue';
 import { readPanorama } from '../../packages/engine/src/scene/panorama-files';
 import type { GeneratorSource } from '../../packages/engine/src/shared/images';
 import { run, toBase64 } from './lib/result';
@@ -81,7 +82,7 @@ async function makeWebGPU(source: GeneratorSource): Promise<Made> {
 	});
 	const generator = webgpuEnvironmentGenerator(WGSL.webgpu);
 	const started = performance.now();
-	await generator.prepare(device);
+	await generator.prepare(device, new BuildQueue(4));
 	const prepareTime = performance.now() - started;
 	const times: number[] = [];
 	const callTimes: number[] = [];

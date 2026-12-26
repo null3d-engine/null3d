@@ -246,6 +246,7 @@ import {
 import type { DeviceShaders, ShaderVariants, WgslShader } from '../../generated/shaders';
 import type { CustomShader } from '../../shared/images';
 import type { LeftOutPart } from '../../shared/left-out';
+import type { BuildQueue } from '../build-queue';
 import { debugShader } from '../debug-shaders';
 import { LINE_VERTICES } from '../line-vertices';
 import { PARTICLE_RECORDS } from '../particle-records';
@@ -2608,9 +2609,10 @@ export class Pipelines {
 	/**
 	 * Starts to build the pipelines that make mip levels, in the background, for each format whose
 	 * levels the GPU makes. The first texture of each format then makes its levels without a
-	 * compile inside the frame. `failed` hears a build that fails, which is made again at first use.
+	 * compile inside the frame. `queue` gives each its turn. `failed` hears a build that fails, which
+	 * is made again at first use.
 	 */
-	prebuildMipmaps(failed?: (error: unknown) => void): void {
+	prebuildMipmaps(queue: BuildQueue, failed?: (error: unknown) => void): void {
 		if (!this.mipmap) return;
 		for (const format of MIP_FORMATS) {
 			for (const [entry, pipelines] of [
@@ -2618,16 +2620,18 @@ export class Pipelines {
 				['scale', this.scalePipelines],
 			] as const) {
 				const descriptor = this.mipDescriptor(format, entry);
-				this.device.createRenderPipelineAsync(descriptor).then(
-					(pipeline) => {
-						if (!pipelines.has(format)) pipelines.set(format, pipeline);
-						this.release(descriptor);
-					},
-					(error: unknown) => {
-						this.release(descriptor);
-						failed?.(error);
-					},
-				);
+				queue
+					.run(() => this.device.createRenderPipelineAsync(descriptor))
+					.then(
+						(pipeline) => {
+							if (!pipelines.has(format)) pipelines.set(format, pipeline);
+							this.release(descriptor);
+						},
+						(error: unknown) => {
+							this.release(descriptor);
+							failed?.(error);
+						},
+					);
 			}
 		}
 	}
