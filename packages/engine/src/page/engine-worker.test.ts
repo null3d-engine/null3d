@@ -55,9 +55,12 @@ function fakeWorker() {
 
 /** Holds the clock that the code reads, so that a test passes time by hand. */
 function heldClock() {
-	const start = performance.now();
+	// Whole milliseconds keep the sums exact, so that a wait ends on its last millisecond.
+	const start = Math.ceil(performance.now());
 	let passed = 0;
 	const spy = spyOn(performance, 'now').mockImplementation(() => start + passed);
+	// The page keeps the time of the last byte, which an earlier test may have moved ahead.
+	heardBytes();
 	return {
 		pass: (ms: number) => {
 			passed += ms;
@@ -686,8 +689,6 @@ test("a silent copy has longer than Safari's own limit of a minute, and 90 secon
 			() => 'ready',
 			(error: Error) => error.message,
 		);
-		// The core's last byte arrives as the copy starts.
-		heardBytes();
 		first.loadFailure();
 		clock.pass(89_000);
 		timers.fire();
@@ -699,6 +700,26 @@ test("a silent copy has longer than Safari's own limit of a minute, and 90 secon
 		clock.restore();
 		timers.restore();
 	}
+});
+
+test('a stop does not wait for a copy whose script has not run', async () => {
+	const first = fakeWorker();
+	const second = fakeWorker();
+	const { events } = unwatched();
+	const engineWorker = new EngineWorker(
+		first.worker,
+		'render',
+		SCRIPT,
+		events,
+		() => second.worker,
+	);
+	void engineWorker.ready().catch(() => {});
+	// A first worker still loads: it answers once its script runs, so its canvas stays usable.
+	expect(await settledYet(engineWorker.stopDrawing())).toBe(false);
+	first.loadFailure();
+	expect(await settledYet(engineWorker.stopDrawing())).toBe(true);
+	expect(engineWorker.cleanStop).toBe(false);
+	engineWorker.terminate();
 });
 
 test('a load failure that arrives after the worker was stopped starts no copy', () => {
