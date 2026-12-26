@@ -412,13 +412,17 @@ class Geo:
                 k = (j + 1) % sides
                 ids = []
                 for p, n, a in (prev[j], prev[k], row[k], row[j]):
+                    # The segment that closes the ring reads its tiles on from the ring's last ones.
+                    if a == 0 and j > 0:
+                        a = math.tau
                     ids.append(self.vertex(p, (a * radius / tile, p[1] / tile), color, n))
                 self.builder.face(*ids)
             prev = row
         apex = self.vertex((cx, y0 + height, cz), (0, height / tile), color, (0, 1, 0))
+        prev.append((*prev[0][:2], math.tau))
         ids = [self.vertex(p, (a * radius / tile, p[1] / tile), color, n) for p, n, a in prev]
         for j in range(sides):
-            self.builder.face(ids[j], ids[(j + 1) % sides], apex)
+            self.builder.face(ids[j], ids[j + 1], apex)
 
     def arch(self, origin, side, normal, width, height, color, tile=1.0, segments=8, offset=0.03):
         """A dark opening: a rectangle under a half round, `offset` clear of the wall it lies on."""
@@ -843,7 +847,8 @@ def church(model, detail):
     centre_z, drum_low, drum_high, dome_base, dome_r = -1.5, 12.9, 18.4, 18.8, 6.55
     stone.revolve(0, centre_z, [(drum_low, 6.3), (drum_high, 6.3)], sides, PALE, 1.6, cap_top=True)
     if mid:
-        stone.revolve(0, centre_z, [(drum_high, 6.8), (dome_base, 6.55)], sides, PALE, 1.6, cap_top=True)
+        stone.revolve(0, centre_z, [(drum_high, 6.8), (dome_base, 6.55)], sides, PALE, 1.6, cap_top=True,
+                      cap_bottom=True)
     dome.dome(0, centre_z, dome_base, dome_r, 6.5, sides, 12 if fine else 4, WHITE, 1.0)
     if fine:
         # Each rib is a raised stone band with its own sides, so it meets the dome and casts a shadow.
