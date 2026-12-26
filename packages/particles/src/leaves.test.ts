@@ -160,15 +160,20 @@ describe.skipIf(!existsSync(file))('the leaves’ module', () => {
 			const at = leaves.leaves_block(block.length);
 			new Float32Array(leaves.memory.buffer, at, block.length).set(block);
 			const rows = leaves.leaves_rows();
-			const first = leaves.leaves_draw(0);
+			const drawTime = new Float64Array(leaves.memory.buffer, leaves.leaves_time(), 1);
+			const draw = (time: number) => {
+				drawTime[0] = time;
+				return leaves.leaves_draw();
+			};
+			const first = draw(0);
 			let frame = 0;
 			for (let time = 0; time < 4; frame++) {
 				time = Math.min(4, time + 1 / (rates[frame % rates.length] as number));
 				leaves.leaves_run(Math.ceil(time * L.RATE - 1e-6));
-				leaves.leaves_draw(time);
+				draw(time);
 			}
 			// One more frame shows the rows that took on a leaf in the last one.
-			leaves.leaves_draw(4);
+			draw(4);
 			const resting = new Float32Array(leaves.memory.buffer, rows, 464 * 3).slice(64 * 3);
 			return { first, resting };
 		};

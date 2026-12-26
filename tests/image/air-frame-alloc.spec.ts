@@ -1,17 +1,18 @@
-// The frame paths of the wind allocate nothing. A page runs what a frame calls in
+// The frame paths of the wind and of the particles allocate nothing. A page runs what a frame calls in
 // loops of its own, on the page's own thread, while the engine is paused so no sketch frame runs
 // beside them. Chrome's heap profiler samples many frames, called one at a time, once Chrome has
-// optimized them (tests/lib/allocations.ts), and finds no allocation in the add-on's own code.
+// optimized them (tests/lib/allocations.ts), and finds no allocation in the add-ons' own code.
 import { expect, type Page, test } from '@playwright/test';
 import { placesByFrame } from '../lib/allocations.ts';
 import { ALONE } from '../lib/alone.ts';
 import { pageResult } from '../lib/page-result.ts';
 
 /**
- * The add-on's own code, and the loops that call it: where the browser inlines a call, the profiler
+ * The add-ons' own code, and the loops that call it: where the browser inlines a call, the profiler
  * charges the call's objects to the caller.
  */
-const COUNTED = /\/packages\/wind\/src\/|\/tests\/pages\/sketches\/air-frame-loop-sketch\.ts/;
+const COUNTED =
+	/\/packages\/(?:wind|particles)\/src\/|\/tests\/pages\/sketches\/air-frame-loop-sketch\.ts/;
 
 /** The loops, with the page's count of the calls into the module and the function that a frame calls. */
 const LOOPS = [
@@ -26,6 +27,12 @@ const LOOPS = [
 		loop: '__null3dWindSampleFrameLoop',
 		count: '__null3dWindModuleCalls',
 		calls: { sample: 1 },
+	},
+	{
+		name: 'a particle system’s update',
+		loop: '__null3dParticlesFrameLoop',
+		count: '__null3dParticlesModuleCalls',
+		calls: { frame: 1 },
 	},
 ] as const;
 
@@ -46,6 +53,6 @@ for (const { name, loop, count, calls } of LOOPS)
 		const result = await pageResult<{ loops?: string[] }>(page, 120_000);
 		expect(result.loops).toContain(loop);
 		expect(await placesByFrame(page, loop, COUNTED)).toEqual([]);
-		// The add-on runs a TypeScript form where its module does not load, which makes no garbage.
+		// The add-ons run a TypeScript form where a module does not load, which makes no garbage.
 		expect(await calledInModule(page, loop, count)).toEqual(calls);
 	});
