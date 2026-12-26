@@ -91,6 +91,8 @@ The depth template places vertices as the engine's mesh templates do. A custom m
 
 Both draw their prepass depth with their own vertex shader on both paths, as option (c) does on WebGL2. WebGPU builds the pipeline from the template's build without the `PREPASS` bit, with a fragment shader that writes nothing (`ownPrepass` in `gpu/webgpu/pipelines.ts`). Its prepass bundle binds the frame group and the material's maps' group for these pairs, as the shading does. WebGL2's prepass binds the material's textures too, since a vertex offset can read them: the `custom-textures` test lifts a plane by a texture's heights. Without that binding, `custom-textures` differs in 1.85% of its pixels on a Mac's GPU. With `NULL3D_SWITCHES=prepass=on`, every custom material and sprite image test matched its references on every tier, on a Mac's GPU: 36 tests. The custom textures test is among the prepass copies of the image tests, so every image run checks this case.
 
+A custom shader that discards pixels or writes its own depth stays out of the prepass on both paths, unless its material says `discards: false`. The fragment shader that writes nothing would fill its holes, and nothing would then shade them.
+
 Line batches stay out of the prepass on both paths. Their fragment shader cuts out the round caps and the dashes. The prepass's fragment shader cuts nothing out, so it would write depth where the line draws nothing ([D-46](D-46-wide-lines.md)).
 
 ## Consequences

@@ -680,6 +680,8 @@ export function createSway(
 				diffuseTransmissionColor: settings.translucency.color,
 			}),
 			swayDistance,
+			// Only the blended leaves that write depth reach the WGSL's discard.
+			discards: settings.blended === 'depth',
 			textures: {
 				colorMap: settings.map ?? white,
 				normalMap: settings.normalMap ?? white,
