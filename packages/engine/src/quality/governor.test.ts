@@ -1065,6 +1065,12 @@ describe('the first render scale of play', () => {
 		tier.startLowest(500, FULL_SCALE);
 		play(tier, () => 90, 37, 30_000);
 		expect([tier.lowest, tier.settledScale]).toEqual([true, 0]);
+		// Frames that miss the target a little hold the tier's scale for as long as a preset's scale settles.
+		const held = started();
+		held.setLowestTier(true);
+		held.startLowest(500, FULL_SCALE);
+		play(held, (scale) => 15 + 22 * scale * scale, 10, 60_000);
+		expect([held.lowest, held.settledScale]).toEqual([true, 0]);
 		const controller = started();
 		controller.startAt(400);
 		expect(controller.scale).toBe(500);

@@ -1107,9 +1107,10 @@ export class Governor {
 	}
 
 	/**
-	 * Ends the trial of the last step down once a second has been judged since it, and tells
-	 * whether the step failed: its frames came too much slower than just before it (`lostFrames`), or no second was judged within `LOWER_TRIAL_MS`. A step that held is kept, and the
-	 * level it went to opens again at the shortest wait.
+	 * Ends the trial of the last step down once a second has been judged since it, and tells whether
+	 * the step failed: its frames came too much slower than just before it (`lostFrames`), or no
+	 * second was judged within `LOWER_TRIAL_MS`. A step that held is kept, and the level it went to
+	 * opens again at the shortest wait.
 	 */
 	private lowerFailed(now: number): boolean {
 		const { state } = this;
