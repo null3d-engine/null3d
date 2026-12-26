@@ -83,6 +83,16 @@ export interface ImpostorBakePart {
 	 */
 	readonly roughness?: number;
 	/**
+	 * The share of the part's diffuse light that passes through to its other side, from 0 to 1, as
+	 * its material's `diffuseTransmission`. The default, 0, lets no light through.
+	 */
+	readonly diffuseTransmission?: number;
+	/**
+	 * The linear color of the light that passes through the part, as its material's. The default is
+	 * white.
+	 */
+	readonly diffuseTransmissionColor?: readonly [number, number, number];
+	/**
 	 * The part's leaf-card records, four numbers each as the engine's plan gives them: the point
 	 * that the vertex's card grows about, then the card's rank in the crown's card area, in parts
 	 * of 65536. A bake with a `keep` share thins the cards exactly as the engine does, so the card
@@ -198,6 +208,29 @@ export interface ImpostorBake {
 	 * leaves keeps their highlights on its card.
 	 */
 	readonly roughness: number;
+	/**
+	 * The light that the object's leaves let through, or undefined where no part lets any through.
+	 * `createImpostors` takes it as `leafLight`, so a card seen against the sun glows as its mesh does.
+	 */
+	readonly leafLight?: ImpostorLeafLight;
+}
+
+/**
+ * The light that passes through an object's leaves on its card, as a bake finds it from the parts.
+ *
+ * @category api/impostors
+ */
+export interface ImpostorLeafLight {
+	/** The share of the leaves' diffuse light that passes through them, from 0 to 1. */
+	readonly share: number;
+	/** The linear color of the light that passes through. */
+	readonly color: readonly [number, number, number];
+	/**
+	 * What tells the leaves from the wood by their color alone: the leaves' part of a point is this
+	 * vector's dot product with the point's linear color over the sum of that color's channels, held
+	 * within 0 to 1.
+	 */
+	readonly mask: readonly [number, number, number];
 }
 
 /** A part ready to draw: its arrays, its normals and its color's stride. */
@@ -215,8 +248,13 @@ interface Work {
 	doubleSided: boolean;
 	/** The roughness in 255ths, as each sample that the part covers stores it. */
 	roughness: number;
+	/** The share of the diffuse light that passes through the part, and its linear color. */
+	through: number;
+	throughColor: readonly [number, number, number];
 }
 
+/** The least variance of a color share within a group of texels, so flat colors have a spread. */
+const LEAST_SPREAD = 1e-5;
 /** The longest side of the atlas, checked before the bake allocates it. */
 const MAX_SIDE = 4096;
 /** The most samples on each side of a texel. */
@@ -368,6 +406,8 @@ export function bakeImpostorAtlas(options: ImpostorBakeOptions): ImpostorBake {
 	const facing = new Uint8Array(fineWidth * fineHeight);
 	const depth = new Float32Array(fineWidth * fineHeight);
 	const roughness = new Uint8Array(fineWidth * fineHeight);
+	/** The part that each covered sample shows, as its index and one. */
+	const shown = new Uint16Array(fineWidth * fineHeight);
 	const direction: [number, number, number] = [0, 0, 0];
 	const right: [number, number, number] = [0, 0, 0];
 	const up: [number, number, number] = [0, 0, 0];
@@ -401,8 +441,22 @@ export function bakeImpostorAtlas(options: ImpostorBakeOptions): ImpostorBake {
 			near: radius,
 			span: 2 * radius,
 		};
-		for (const part of works)
-			draw(part, cell, direction, right, up, depth, color, surface, facing, roughness, scratch);
+		for (const [index, part] of works.entries())
+			draw(
+				part,
+				index + 1,
+				cell,
+				direction,
+				right,
+				up,
+				depth,
+				color,
+				surface,
+				facing,
+				roughness,
+				shown,
+				scratch,
+			);
 	}
 	const resolved =
 		samples === 1
@@ -426,6 +480,7 @@ export function bakeImpostorAtlas(options: ImpostorBakeOptions): ImpostorBake {
 			occlusionReach * radius,
 			radius * OCCLUSION_BIAS,
 		);
+	const leafLight = leafLightOf(works, shown, resolved.color, width, height, samples);
 	for (let bottom = 0; bottom < height; bottom += texels)
 		for (let left = 0; left < width; left += texels) {
 			spreadCover(resolved.color, resolved.surface, width, left, bottom, texels);
@@ -441,7 +496,102 @@ export function bakeImpostorAtlas(options: ImpostorBakeOptions): ImpostorBake {
 		depth: 2 * radius,
 		offset: center,
 		roughness: meanRoughness(roughness, depth),
+		...(leafLight && { leafLight }),
 	};
+}
+
+/** How many samples each part covers in every view, the first part first. */
+function partCovers(shown: Uint16Array, parts: number): Float64Array {
+	const covers = new Float64Array(parts + 1);
+	for (const part of shown) covers[part] = (covers[part] as number) + 1;
+	return covers.subarray(1);
+}
+
+/**
+ * The light that the parts let through, each weighted by the share of the views that it covers, and
+ * the vector that tells their texels from the other parts' by color.
+ *
+ * The vector is Fisher's linear discriminant between the two groups of texels, over the red and green
+ * shares of each texel's linear color. The shares leave the brightness out, so the crown's own
+ * shading does not move a leaf toward the wood. A texel that shows both groups takes no side.
+ */
+function leafLightOf(
+	works: readonly Work[],
+	shown: Uint16Array,
+	color: Uint8Array,
+	width: number,
+	height: number,
+	samples: number,
+): ImpostorLeafLight | undefined {
+	const covers = partCovers(shown, works.length);
+	let covered = 0;
+	let share = 0;
+	const tint: [number, number, number] = [0, 0, 0];
+	works.forEach((part, index) => {
+		if (part.through === 0) return;
+		const cover = covers[index] as number;
+		covered += cover;
+		share += cover * part.through;
+		for (let k = 0; k < 3; k++)
+			tint[k] = (tint[k] as number) + cover * part.through * (part.throughColor[k] as number);
+	});
+	if (share === 0) return undefined;
+	// The groups' counts, their sums of the red and green shares, and the sums' products.
+	const groups = [new Float64Array(6), new Float64Array(6)] as const;
+	const fineWidth = width * samples;
+	for (let y = 0; y < height; y++)
+		for (let x = 0; x < width; x++) {
+			let leaves = 0;
+			let wood = 0;
+			for (let sy = 0; sy < samples; sy++)
+				for (let sx = 0; sx < samples; sx++) {
+					const part = shown[(y * samples + sy) * fineWidth + x * samples + sx] as number;
+					if (part === 0) continue;
+					if ((works[part - 1] as Work).through > 0) leaves++;
+					else wood++;
+				}
+			if (leaves > 0 === wood > 0) continue;
+			const at = (y * width + x) * 4;
+			const r = srgbToLinear((color[at] as number) / 255);
+			const g = srgbToLinear((color[at + 1] as number) / 255);
+			const sum = r + g + srgbToLinear((color[at + 2] as number) / 255);
+			if (sum === 0) continue;
+			const red = r / sum;
+			const green = g / sum;
+			const group = groups[leaves > 0 ? 0 : 1];
+			[1, red, green, red * red, red * green, green * green].forEach((value, k) => {
+				group[k] = (group[k] as number) + value;
+			});
+		}
+	return {
+		share: share / covered,
+		color: [tint[0] / share, tint[1] / share, tint[2] / share],
+		mask: colorMask(groups[0], groups[1]),
+	};
+}
+
+/** The mask of `leafLightOf` from the two groups' sums. */
+function colorMask(leaves: Float64Array, wood: Float64Array): [number, number, number] {
+	const [n = 0, red = 0, green = 0, rr = 0, rg = 0, gg = 0] = leaves;
+	const [m = 0, woodRed = 0, woodGreen = 0, wrr = 0, wrg = 0, wgg = 0] = wood;
+	if (n === 0 || m === 0) return [1, 1, 1];
+	const [ar, ag] = [red / n, green / n];
+	const [br, bg] = [woodRed / m, woodGreen / m];
+	// The spread within the groups, each group weighted alike. The floor keeps two flat colors apart.
+	const a = (rr / n - ar * ar + wrr / m - br * br) / 2 + LEAST_SPREAD;
+	const b = (rg / n - ar * ag + wrg / m - br * bg) / 2;
+	const c = (gg / n - ag * ag + wgg / m - bg * bg) / 2 + LEAST_SPREAD;
+	const det = a * c - b * b;
+	const x = (c * (ar - br) - b * (ag - bg)) / det;
+	const y = (a * (ag - bg) - b * (ar - br)) / det;
+	const apart = x * (ar - br) + y * (ag - bg);
+	if (!(apart > 0)) return [1, 1, 1];
+	// The mask rises from the wood's colors to the leaves' between points one spread from each mean,
+	// or nearer the means where the groups lie close together.
+	const margin = Math.min(Math.sqrt(apart), apart / 4);
+	const from = x * br + y * bg + margin;
+	const scale = 1 / (apart - 2 * margin);
+	return [(x - from) * scale, (y - from) * scale, -from * scale];
 }
 
 /** The atlases as the bake works on them, with the coverage in the color's alpha. */
@@ -1203,6 +1353,11 @@ function work(part: ImpostorBakePart, keep: number): Work {
 		throw new RangeError(
 			`bakeImpostorAtlas() got a part with a roughness of ${roughness}. Give one from 0 to 1.`,
 		);
+	const through = part.diffuseTransmission ?? 0;
+	if (!(through >= 0 && through <= 1))
+		throw new RangeError(
+			`bakeImpostorAtlas() got a part with a diffuse transmission of ${through}. Give one from 0 to 1.`,
+		);
 	if (part.records !== undefined && part.records.length !== vertices * 4)
 		throw new RangeError(
 			`bakeImpostorAtlas() got ${part.records.length} card record numbers for ${vertices} vertices. Give four for each, or none.`,
@@ -1235,6 +1390,8 @@ function work(part: ImpostorBakePart, keep: number): Work {
 		alphaCutoff,
 		doubleSided: part.doubleSided ?? false,
 		roughness: Math.round(roughness * 255),
+		through,
+		throughColor: part.diffuseTransmissionColor ?? [1, 1, 1],
 	};
 }
 
@@ -1296,9 +1453,10 @@ export function viewFrame(
 	right[2] = up[0] * direction[1] - up[1] * direction[0];
 }
 
-/** Draws one part into a cell, through the depth buffer. */
+/** Draws one part into a cell, through the depth buffer. `id` is the part's index and one. */
 function draw(
 	part: Work,
+	id: number,
 	cell: Cell,
 	direction: readonly [number, number, number],
 	right: readonly [number, number, number],
@@ -1308,6 +1466,7 @@ function draw(
 	surface: Uint8Array,
 	facing: Uint8Array,
 	roughness: Uint8Array,
+	shown: Uint16Array,
 	scratch: Scratch,
 ): void {
 	const { positions, normals, uvs, colors, colorStride, indices } = part;
@@ -1452,6 +1611,7 @@ function draw(
 				if (coverage < part.alphaCutoff) continue;
 				depth[at] = z;
 				roughness[at] = part.roughness;
+				shown[at] = id;
 				// The color is stored in sRGB; the tint is linear, so multiply it there.
 				const t4 = at * 4;
 				color[t4] = linearToSrgb(r * tintR);

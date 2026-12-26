@@ -54,6 +54,17 @@ describe('loadImpostorAtlas', () => {
 		);
 	});
 
+	test('gives the light through the leaves where the file holds it', async () => {
+		const leafLight = { share: 0.1, color: [0.7, 1, 0.3], mask: [-3, 4, 0.2] };
+		const load = async (json: unknown) =>
+			(await loadImpostorAtlas(fakeAssets(json).assets, 'a.json')).leafLight;
+		expect(await load({ ...FILE, leafLight })).toEqual(leafLight as never);
+		expect(await load(FILE)).toBeUndefined();
+		expect(() => checkImpostorFile({ ...FILE, leafLight: { share: 0.1 } }, 'f')).toThrow(
+			'a share, a color and a mask',
+		);
+	});
+
 	test('resolves the images against an absolute address', async () => {
 		const { assets, loads } = fakeAssets(FILE);
 		await loadImpostorAtlas(assets, new URL('https://example.com/a/pine.json?v=2'));
