@@ -150,6 +150,11 @@ A list of its own for the shadows would also save their vertices past `shadowDis
 ends in place at most 131,000 triangles are left to save there, and the list costs a second buffer
 and a second loop over the tufts, so there is none.
 
+A draw whose tufts all stand past `shadowDistance` leaves the shadow maps as a whole: the page turns
+its shadows off, from the distance between the camera and the box round the draw's roots. The shader
+has shrunk those shadows away by then, so nothing changes on the screen. A wide view of a small
+garden gains the most, since it draws every tuft in each shadow map for shadows a few pixels long.
+
 WebGL2 gives its batch a draw range a little past the limit, where the shader has already shrunk
 every tuft.
 

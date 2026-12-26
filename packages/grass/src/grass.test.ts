@@ -608,6 +608,25 @@ describe('the grass batches', () => {
 		const none = { drawDistance: Number.POSITIVE_INFINITY, shadowDistance: -1 };
 		expect(await limited(none)).toEqual({ limits: [0, 0], ranges: [] });
 	});
+	test('a batch leaves the shadow maps while the camera is past the shadow limit', async () => {
+		const place = [0, 2, 0];
+		const camera = {
+			getWorldMatrix: (out: Float64Array) => out.set([...new Array(12).fill(0), ...place, 1]),
+		} as unknown as NonNullable<Parameters<typeof createGrass>[1]['camera']>;
+		const switched = async (options: Partial<Parameters<typeof createGrass>[1]>) => {
+			const { ctx, made } = context('high');
+			const grass = await createGrass(ctx, { ...field, camera, ...options });
+			const casts: boolean[] = [];
+			Object.assign(made[0] as object, { setCastShadows: (on: boolean) => casts.push(on) });
+			for (const x of [0, 900, 901, 0]) {
+				place[0] = x;
+				grass.setWindLayer({ texture: { layer: 0 } } as unknown as WindField);
+			}
+			return casts;
+		};
+		expect(await switched({ shadowDistance: 30 })).toEqual([false, true]);
+		expect(await switched({})).toEqual([]);
+	});
 	test('a mown lawn raises no stem, and a flat blade shows no fold', async () => {
 		const uniformsOf = async (options: Partial<Parameters<typeof createGrass>[1]>) => {
 			const { ctx, materials } = context('high');
@@ -690,6 +709,7 @@ describe('the grass batches', () => {
 			...field,
 			camera,
 			drawDistance: 120,
+			shadowDistance: 40,
 		} as unknown as Parameters<typeof createGrass>[1]);
 		expect(grass.batches).toEqual([]);
 		expect(grass.draws.length).toBe(1);
@@ -714,6 +734,13 @@ describe('the grass batches', () => {
 		expect(values[15]).toBe(0.5);
 		expect(values.slice(16, 19)).toEqual([100, 7, 2048]);
 		expect(values[19]).toBe(300);
+		// Past the shadow limit of every tuft the shadow maps lose the whole draw, and they get it
+		// back as the camera comes near. A frame that changes neither sets nothing.
+		for (const x of [900, 901, 1, 2]) {
+			place[0] = x;
+			made[0].description.ready?.();
+		}
+		expect(cast).toEqual([true, false, true]);
 		place[0] = 9;
 		const sent = uniformCalls.length;
 		expect(made[0].description.ready?.()).toBe(true);
