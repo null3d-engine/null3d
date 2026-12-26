@@ -3,7 +3,8 @@
 import { expect, test } from 'bun:test';
 import { MAPLE_TINTS } from './cover';
 import { groundHeight, RIM } from './land';
-import { leafCrowns, leafGround, leafStones } from './leaves';
+import { laidLeaves, leafCrowns, leafGround, leafStones } from './leaves';
+import { onSteps } from './steps';
 import { rockPlaces } from './stones';
 import { placeValley } from './valley';
 
@@ -40,4 +41,15 @@ test('the ground that holds leaves ends at the edge of the cliff', () => {
 	expect(leafGround(0, 0)).toBe(groundHeight(0, 0));
 	for (let turn = 0; turn < 6; turn++)
 		expect(leafGround(Math.cos(turn) * RIM * 1.6, Math.sin(turn) * RIM * 1.6)).toBeNaN();
+});
+
+test('leaves lie on the stone steps, over the ground, in the colors of a maple near them', () => {
+	const laid = laidLeaves(trees);
+	const shed = new Set(leafCrowns(trees).flatMap(({ colors }) => colors ?? []));
+	expect(laid.length).toBeGreaterThan(50);
+	for (const { at, color } of laid) {
+		expect(onSteps(at[0], at[2]), `${at} on the steps`).toBe(true);
+		expect(at[1]).toBeGreaterThan(groundHeight(at[0], at[2]));
+		expect(shed.has(color as never)).toBe(true);
+	}
 });

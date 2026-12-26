@@ -108,18 +108,20 @@ const SWAY = {
 
 /**
  * The light that each plant's leaves let through, so a crown between the camera and the sun glows in
- * its own color rather than standing black: the share that passes, and its linear color.
+ * its own color rather than standing black: the share that passes, and the linear color that each
+ * plant's own tint takes on the way, white where the tint alone colors it.
  */
 const GLOW = {
-	needles: { share: 0.2, color: [0.2, 0.36, 0.06] },
-	red: { share: 0.36, color: [0.8, 0.11, 0.05] },
-	orange: { share: 0.38, color: [0.95, 0.26, 0.03] },
-	yellow: { share: 0.45, color: [0.95, 0.54, 0.05] },
-	plant: { share: 0.32, color: [0.3, 0.36, 0.05] },
+	needles: { share: 0.2, color: [0.161, 0.273, 0.06] },
+	red: { share: 0.36, color: [0.667, 0.579, 0.714] },
+	orange: { share: 0.38, color: [0.565, 0.634, 0.5] },
+	yellow: { share: 0.45, color: [0.54, 0.6, 0.714] },
+	plant: { share: 0.32, color: [0.292, 0.373, 0.062] },
+	shrub: { share: 0.22, color: [1, 1, 1] },
 	// The rock stands behind these, so less light reaches the back of their leaves.
-	hanger: { share: 0.12, color: [0.3, 0.36, 0.05] },
-	azalea: { share: 0.16, color: [0.5, 0.15, 0.03] },
-	mound: { share: 0.26, color: [0.6, 0.2, 0.03] },
+	hanger: { share: 0.12, color: [1, 1, 1] },
+	azalea: { share: 0.16, color: [1, 1, 1] },
+	mound: { share: 0.26, color: [1, 1, 1] },
 } as const;
 
 /** The share of their strength at which the plants' files store their vertex colors. */
@@ -186,7 +188,7 @@ const SHRUB_TINTS: readonly (readonly [number, number, number])[] = [
 	[0.3, 0.12, 0.025],
 	[0.24, 0.04, 0.03],
 	[0.17, 0.15, 0.03],
-	[0.06, 0.1, 0.03],
+	[0.08, 0.11, 0.02],
 	[0.36, 0.17, 0.025],
 ];
 
@@ -517,16 +519,19 @@ export function createPlants(
 		return material;
 	};
 	const leafyMaterial = leafyIn(GLOW.plant);
+	const shrubMaterial = leafyIn(GLOW.shrub);
 	const own: Partial<Record<LeafyKind | WallKind, Material>> = {
 		azalea: leafyIn(GLOW.azalea),
 		'autumn-clump': leafyIn(GLOW.mound),
 		// Matt, since a sheen from the open sky would turn leaves that face it gray.
 		hanger: leafyIn(GLOW.hanger, 1),
+		'low-shrub': shrubMaterial,
+		'clipped-shrub': shrubMaterial,
 	};
 	const plants = without.has('shrubs') ? [] : valley.plants;
 	const hangers = without.has('shrubs') ? [] : valley.wall;
 	const growing: readonly Spot<LeafyKind | PlantKind>[] = [...plants, ...hangers];
-	const autumn = plants.filter((spot) => spot.kind in own);
+	const autumn = plants.filter(({ kind }) => kind === 'azalea' || kind === 'autumn-clump');
 	const colors = spreadColors(autumn);
 	const autumnColors = new Map<Spot, number>(autumn.map((spot, k) => [spot, colors[k] as number]));
 	for (const { kind, build, errors } of [
