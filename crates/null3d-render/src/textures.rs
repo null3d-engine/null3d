@@ -952,7 +952,7 @@ impl TextureStore {
 
     /// Creates a texture with no texels yet, in a free layer of an array of its key.
     pub fn create(&mut self, desc: TextureDesc) -> Result<Handle, TextureError> {
-        self.create_in(desc, Kind::Layers, false)
+        self.create_in(desc, Kind::Layers, false, Handle::NONE)
     }
 
     /// Creates a 3D texture of `width` x `height` x `depth` texels in `format::RGBA8_UNORM` or
@@ -981,7 +981,7 @@ impl TextureStore {
             levels: 1,
             sampling: Sampling::default(),
         };
-        self.create_in(desc, Kind::Volume, false)
+        self.create_in(desc, Kind::Volume, false, Handle::NONE)
     }
 
     /// Creates a cube texture with faces of `size` x `size` texels in `format::RGB9E5_UFLOAT` or
@@ -1012,7 +1012,7 @@ impl TextureStore {
             levels,
             sampling: Sampling::default(),
         };
-        self.create_in(desc, Kind::Cube, false)
+        self.create_in(desc, Kind::Cube, false, Handle::NONE)
     }
 
     /// Creates a texture that shows the target of view `view`: `width` x `height` texels of a
@@ -1042,7 +1042,7 @@ impl TextureStore {
         };
         // The groups that bind the target bind the white texel until the graph makes it.
         self.placeholder()?;
-        let texture = self.create_in(desc, Kind::Pass, false)?;
+        let texture = self.create_in(desc, Kind::Pass, false, Handle::NONE)?;
         let array = self.slot(texture)?.array;
         self.arrays[array as usize].pass = Some((view, None));
         self.arrays[array as usize].capacity = 1;
@@ -1100,12 +1100,14 @@ impl TextureStore {
         }
     }
 
-    /// Creates a texture of `desc` that shaders see as `kind`.
+    /// Creates a texture of `desc` that shaders see as `kind`. With an `owner`, it is the hidden
+    /// texture that takes the owner's texels of a load again.
     fn create_in(
         &mut self,
         desc: TextureDesc,
         kind: Kind,
         alone: bool,
+        owner: Handle,
     ) -> Result<Handle, TextureError> {
         self.check_size(desc.format, desc.width, desc.height)?;
         let sampling = desc.sampling;
@@ -1153,7 +1155,18 @@ impl TextureStore {
             kind,
             alone,
         };
-        self.settle(&mut slot, key)?;
+        // Where a lost GPU emptied the owner's layer, its texels come back into that same layer.
+        let empty = self
+            .slot(owner)
+            .ok()
+            .filter(|owner| owner.state == State::Empty && !owner.moving)
+            .map(|owner| (owner.array, owner.layer))
+            .filter(|&(array, _)| self.arrays[array as usize].key == key);
+        match empty {
+            Some(place) => self.seat(&mut slot, key.kind, place),
+            None => self.settle(&mut slot, key)?,
+        }
+        slot.owner = owner;
         let index = handle.slot() as usize;
         if self.textures.len() <= index {
             self.textures.resize(index + 1, slot);
@@ -1169,15 +1182,20 @@ impl TextureStore {
         let alone = slot.alone;
         let (array, layer) = self.place(ArrayKey { alone, ..key })?;
         self.arrays[array as usize].mark(layer, true);
+        self.seat(slot, key.kind, (array, layer));
+        Ok(())
+    }
+
+    /// Gives a texture the layer at `place`, and the bind group of that array and its sampler.
+    fn seat(&mut self, slot: &mut TextureSlot, kind: Kind, (array, layer): (u32, u32)) {
         slot.array = array;
         slot.layer = layer;
         slot.on_gpu = false;
-        slot.group = if !matches!(key.kind, Kind::Layers | Kind::Pass) {
+        slot.group = if !matches!(kind, Kind::Layers | Kind::Pass) {
             NO_GROUP
         } else {
             self.group_for(array, slot.sampler)
         };
-        Ok(())
     }
 
     /// Checks that the store can make `count` more arrays. Every array keeps its ids for good.
@@ -1602,10 +1620,22 @@ impl TextureStore {
             ..key
         };
         self.settle(&mut slot, key)?;
-        self.arrays[from.array as usize].mark(from.layer, false);
+        self.vacate(&from);
         *self.slot_mut(texture)? = slot;
         self.layers_changed = true;
         Ok(true)
+    }
+
+    /// Frees the layer that `slot` leaves, except where its hidden texture or its owner uses the same
+    /// one.
+    fn vacate(&mut self, slot: &TextureSlot) {
+        let shared = [slot.owner, slot.incoming].into_iter().any(|partner| {
+            self.slot(partner)
+                .is_ok_and(|other| (other.array, other.layer) == (slot.array, slot.layer))
+        });
+        if !shared {
+            self.arrays[slot.array as usize].mark(slot.layer, false);
+        }
     }
 
     /// Notes that a shader reads a texture as a texture array. Such a shader names the layer itself
@@ -1620,9 +1650,7 @@ impl TextureStore {
         if !key.shared() {
             return Ok(false);
         }
-        if self.is_live(slot.incoming) {
-            self.read_as_array(slot.incoming)?;
-        }
+        let old = slot;
         slot.alone = true;
         let on_gpu = slot.on_gpu;
         self.settle(&mut slot, key)?;
@@ -1645,13 +1673,16 @@ impl TextureStore {
                 level: 0,
             });
         } else {
-            self.arrays[from.0 as usize].mark(from.1, false);
+            self.vacate(&old);
             if let State::Queued { source, .. } = slot.state {
                 slot.state = State::Queued { source, rows: 0 };
             }
         }
         self.layers_changed = true;
         self.textures[index] = slot;
+        if self.is_live(slot.incoming) {
+            self.read_as_array(slot.incoming)?;
+        }
         Ok(true)
     }
 
@@ -1903,7 +1934,7 @@ impl TextureStore {
             levels: if slot.mipmaps { 1 } else { chain },
             sampling,
         };
-        let hidden = self.create_in(full, Kind::Layers, slot.alone)?;
+        let hidden = self.create_in(full, Kind::Layers, slot.alone, Handle::NONE)?;
         let hidden_index = self.handles.resolve(hidden).map_err(TextureError::Core)?;
         self.textures[hidden_index as usize].owner = texture;
         self.textures[hidden_index as usize].residency = slot.residency;
@@ -1970,7 +2001,7 @@ impl TextureStore {
             }
             State::Empty => {}
         }
-        self.arrays[slot.array as usize].mark(slot.layer, false);
+        self.vacate(&slot);
         self.count_waiting();
         Ok(())
     }
@@ -3177,6 +3208,12 @@ mod tests {
                 self.gpu.provide_image(id, width, height);
             }
             self.arrived = count;
+        }
+
+        /// Loses the GPU, after the page told the store which frame was drawn last.
+        pub(super) fn lose_gpu(&mut self) {
+            self.store.sync(self.arrived, self.frame);
+            self.store.reset_gpu();
         }
 
         /// Records one frame and replays it twice, and returns its commands and whether it made

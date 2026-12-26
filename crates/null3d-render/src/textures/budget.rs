@@ -103,8 +103,8 @@ enum Drop {
 }
 
 /// True when the rules that never change let a texture drop one more level: a texture that the
-/// page can load again at any level, and not a hidden one, which `dropped` levels have left at the size of
-/// `key`. It has dropped fewer than [`MAX_DROPPED_LEVELS`], it is a 2D texture of two levels or
+/// page can load again at any level, and not a hidden one, which `dropped` levels have left at the
+/// size of `key`. It has dropped fewer than [`MAX_DROPPED_LEVELS`], it is a 2D texture of two levels or
 /// more, its next size splits into whole blocks of its format, and it holds at least
 /// [`MIN_DROP_BYTES`].
 fn may_drop(slot: &TextureSlot, key: ArrayKey, dropped: u32) -> bool {
@@ -262,10 +262,9 @@ impl TextureStore {
                 },
                 sampling: self.samplers[slot.sampler as usize].sampling,
             };
-            match self.create_in(desc, key.kind, slot.alone) {
+            match self.create_in(desc, key.kind, slot.alone, texture) {
                 Ok(incoming) => {
                     if let Ok(hidden) = self.slot_mut(incoming) {
-                        hidden.owner = texture;
                         // The texels of the load again upload with the texture's own group.
                         hidden.residency = slot.residency;
                     }
@@ -396,7 +395,11 @@ impl TextureStore {
             if let (Some(level), Handle::NONE) = (slot.reload, slot.incoming) {
                 bytes += self.bytes_at(slot, level) as i64;
             }
-            bytes -= self.bytes_at(slot, slot.dropped) as i64;
+            let place = (slot.array, slot.layer);
+            let shares = |hidden: &TextureSlot| (hidden.array, hidden.layer) == place;
+            if !self.slot(slot.incoming).is_ok_and(shares) {
+                bytes -= self.bytes_at(slot, slot.dropped) as i64;
+            }
         }
         bytes.max(0) as u64
     }
@@ -857,6 +860,16 @@ mod tests {
             .collect();
         h.arrive(h.images.len() as u32);
         h.frame();
+        textures
+    }
+
+    /// [`loaded`], after enough frames that every texel is on the GPU and the page let go of the
+    /// images.
+    fn settled(h: &mut Harness, count: u32, size: u32) -> Vec<Handle> {
+        let textures = loaded(h, count, size);
+        for _ in 0..40 {
+            h.frame();
+        }
         textures
     }
 
@@ -1556,6 +1569,103 @@ mod tests {
             assert!(h.store.ready_layer(texture).is_some(), "it draws again");
         }
         assert_eq!(h.store.used_bytes(), held, "with the levels that it had");
+    }
+
+    #[test]
+    fn a_full_array_comes_back_at_the_size_that_it_had() {
+        let mut h = Harness::new();
+        let textures = settled(&mut h, 16, 1024);
+        let held = h.store.memory_bytes();
+        assert_eq!(held, 16 * layer_bytes(1024, 1024), "no layer is free");
+        // The second loss comes while the files load again.
+        for losses in 0..2 {
+            h.lose_gpu();
+            let count = if losses == 0 { 5 } else { usize::MAX };
+            for _ in 0..count {
+                let Some(texture) = h.store.take_reload() else {
+                    break;
+                };
+                let (_, hidden) = h.store.reload_of(texture).unwrap();
+                h.image(hidden, 1024, 1024);
+                h.arrive(h.images.len() as u32 - u32::from(losses == 0));
+                h.frame();
+                assert!(h.store.memory_bytes() <= held, "while the files arrive");
+            }
+        }
+        assert_eq!(h.store.take_reload(), None);
+        for _ in 0..40 {
+            h.frame();
+            assert!(h.store.memory_bytes() <= held, "while the texels upload");
+        }
+        let mut layers: Vec<u32> = textures
+            .iter()
+            .map(|&texture| h.store.ready_layer(texture).unwrap())
+            .collect();
+        layers.sort_unstable();
+        assert_eq!(layers, (0..16).collect::<Vec<_>>());
+        assert_eq!(h.store.memory_bytes(), held);
+        for texture in textures {
+            h.store.destroy(texture, h.frame).unwrap();
+        }
+        h.frame();
+        h.frame();
+        assert_eq!(h.store.used_bytes().maps, 0, "every layer is free once");
+    }
+
+    #[test]
+    fn a_layer_that_a_load_again_fills_is_free_once_after_a_change_in_the_middle() {
+        // What happens to the first texture while its hidden texture shares its layer.
+        type Change = fn(&mut Harness, Handle);
+        let changes: [Change; 4] = [
+            |h, texture| h.store.destroy(texture, h.frame).unwrap(),
+            |h, texture| h.store.fail_reload(texture),
+            |h, texture| assert_eq!(h.store.read_as_array(texture), Ok(true)),
+            |h, texture| {
+                h.image(texture, 32, 32);
+            },
+        ];
+        for (k, change) in changes.into_iter().enumerate() {
+            for uploaded in [false, true] {
+                let mut h = Harness::new();
+                let textures = settled(&mut h, 2, 64);
+                h.lose_gpu();
+                assert_eq!(h.store.take_reload(), Some(textures[0]));
+                let (_, hidden) = h.store.reload_of(textures[0]).unwrap();
+                let place = |h: &Harness, texture: Handle| {
+                    let slot = h.store.slot(texture).unwrap();
+                    (slot.array, slot.layer)
+                };
+                assert_eq!(place(&h, hidden), place(&h, textures[0]));
+                h.image(hidden, 64, 64);
+                if uploaded {
+                    h.arrive(h.images.len() as u32);
+                    h.frame();
+                }
+                change(&mut h, textures[0]);
+                h.arrive(h.images.len() as u32);
+                for _ in 0..4 {
+                    h.frame();
+                }
+                for (index, array) in h.store.arrays.iter().enumerate() {
+                    let mut layers: Vec<u32> = h
+                        .store
+                        .handles
+                        .live()
+                        .iter_ones()
+                        .map(|slot| &h.store.textures[slot as usize])
+                        .filter(|slot| slot.array == index as u32)
+                        .map(|slot| slot.layer)
+                        .collect();
+                    layers.sort_unstable();
+                    let used: Vec<u32> = (0..MAX_LAYERS).filter(|&l| array.is_used(l)).collect();
+                    assert_eq!(
+                        layers, used,
+                        "change {k}, uploaded {uploaded}, array {index}"
+                    );
+                    assert_eq!(array.live, used.len() as u32);
+                }
+            }
+        }
     }
 
     #[test]
