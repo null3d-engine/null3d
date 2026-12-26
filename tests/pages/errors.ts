@@ -19,6 +19,12 @@ const errorSketch = new URL('./sketches/error-sketch.ts', import.meta.url);
 /** A module that the server does not have, so its import fails. */
 const missingSketch = new URL('missing-sketch.js', location.href);
 
+/**
+ * The preset of every start. A named preset runs no calibration, which no check of this page reads
+ * and which would hold each start's first frames for seconds on a software GPU.
+ */
+const preset = 'low';
+
 function freshCanvas(): HTMLCanvasElement {
 	const canvas = document.createElement('canvas');
 	document.body.append(canvas);
@@ -31,7 +37,7 @@ async function failedStart(
 	options: Partial<EngineOptions> = {},
 ): Promise<ErrorFields> {
 	try {
-		const engine = await createEngine({ canvas: freshCanvas(), sketch, ...options });
+		const engine = await createEngine({ canvas: freshCanvas(), sketch, preset, ...options });
 		await engine.destroy();
 		return noError('the engine started');
 	} catch (e) {
@@ -46,7 +52,7 @@ run('errors', async () => {
 		await failedStart(errorSketch, { memory: { maximumMiB: 8192 } }),
 		await failedStart(missingSketch),
 	];
-	const engine = await createEngine({ canvas: freshCanvas(), sketch: errorSketch });
+	const engine = await createEngine({ canvas: freshCanvas(), sketch: errorSketch, preset });
 	// The sketch reports the errors that it caught at once, and again once the fixes' text has had
 	// time to arrive.
 	let raisedNow: (value: unknown) => void = () => {};
@@ -73,7 +79,7 @@ run('errors', async () => {
 	});
 	const beside = await failedStart(errorSketch);
 	await engine.destroy();
-	const again = await createEngine({ canvas: freshCanvas(), sketch: errorSketch });
+	const again = await createEngine({ canvas: freshCanvas(), sketch: errorSketch, preset });
 	await again.firstFrame;
 	const framesAfterRestart = await framesDrawn(again);
 	await again.destroy();
