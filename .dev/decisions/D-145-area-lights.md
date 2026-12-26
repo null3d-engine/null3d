@@ -161,7 +161,7 @@ Decided: option A for shading, the facing rectangle for tubes, and the gzip file
 
 ## The builds that never shade an area light
 
-The light grid lists area lights while the lit templates draw with their `AREA_LIGHTS` builds. Decals, particles and sprites draw with templates outside `shades_area_lights`. Their builds never take the bit, so they read the same grid without the tables.
+The light grid lists area lights while the lit templates draw with their `AREA_LIGHTS` builds. Decals, particles and sprites draw with templates that `DrawKey::lit_by_areas` leaves alone. Their builds never take the bit, so they read the same grid without the tables.
 
 The light loop of the builds without `AREA_LIGHTS`, and the fog's light step, skip every kind from `KIND_RECT` on. The kinds `KIND_RECT` and `KIND_TUBE` stand outside the `AREA_LIGHTS` define, since both arms test the kind. A decal, a particle, a sprite and the fog's light step take no light from a rectangle or a tube. The surfaces around them do.
 

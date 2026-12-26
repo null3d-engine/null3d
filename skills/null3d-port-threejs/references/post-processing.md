@@ -51,7 +51,7 @@ On a phone or tablet whose WebGPU device reports no transient attachments, FXAA 
 | `FilmPass`, `GlitchPass`, `HalftonePass`, `DotScreenPass`, `RenderPixelatedPass` | `post.addEffect`, one effect each | Port the shader as in section 6. Grain sized for display color looks weaker on HDR color: tune it by eye. `GlitchPass`'s random texture becomes the effect's texture, or `null3d::noise` |
 | `AfterimagePass` | No port | It blends in the frame before, which an effect cannot read. List it as dropped |
 | `ShaderPass(customShader)` | `post.addEffect({ wgsl, uniforms, order })` | Section 6; GLSL to WGSL: `references/shaders.md` |
-| A streak or glare pass that blurs the bright parts on its own | `post.addEffect({ wgsl, bloomLevel })` with WGSL that calls `effectBloom(input.uv)` | The effect reads a level of bloom's chain instead of blurring the picture again, so it costs one texture read. Level 0 is the narrowest glow |
+| A streak or glare pass that blurs the bright parts on its own | `post.addEffect({ wgsl, bloomLevel })` with WGSL that calls `effectBloom(input.uv)` | The effect reads a level of bloom's chain instead of blurring the picture again, so it costs one texture read. Level 0 is the narrowest glow. A level's width is a share of the picture's shorter side, so space several reads by such a share, not by pixels |
 | `ClearPass`, `MaskPass`, `TexturePass` | A full-screen pass of your own WGSL, if still needed | Masks usually become layers |
 
 ## 3. pmndrs postprocessing effects
@@ -107,25 +107,25 @@ node <this-skill-dir>/scripts/map-bloom.mjs pmndrs --intensity 1 --luminance-thr
 
 | `radius` | Intensity per unit of `strength` | `weights` |
 | --- | --- | --- |
-| 0 | 8.809 | `[0.06, 0.268, 0.161, 0.156, 0.144, 0.1, 0.084, 0.026, 0, 0]` |
-| 0.25 | 8.788 | `[0.048, 0.215, 0.14, 0.14, 0.152, 0.106, 0.143, 0.056, 0, 0]` |
-| 0.5 | 8.766 | `[0.05, 0.132, 0.135, 0.132, 0.138, 0.135, 0.189, 0.089, 0, 0]` |
-| 0.75 | 8.744 | `[0.039, 0.082, 0.107, 0.116, 0.131, 0.177, 0.219, 0.128, 0, 0]` |
-| 1 | 8.723 | `[0.024, 0.041, 0.061, 0.096, 0.153, 0.221, 0.243, 0.151, 0.01, 0]` |
+| 0 | 8.809 | `[0.044, 0.284, 0.16, 0.158, 0.144, 0.1, 0.084, 0.026, 0, 0]` |
+| 0.25 | 8.788 | `[0.035, 0.228, 0.138, 0.141, 0.153, 0.106, 0.143, 0.056, 0, 0]` |
+| 0.5 | 8.766 | `[0.026, 0.171, 0.117, 0.124, 0.161, 0.112, 0.202, 0.086, 0, 0]` |
+| 0.75 | 8.744 | `[0.026, 0.094, 0.106, 0.122, 0.139, 0.149, 0.244, 0.12, 0, 0]` |
+| 1 | 8.723 | `[0.023, 0.041, 0.062, 0.096, 0.153, 0.221, 0.243, 0.151, 0.01, 0]` |
 
 pmndrs `BloomEffect` with `mipmapBlur` and 8 levels, for the same canvas. Set `blend: 'screen'`. The threshold is `luminanceThreshold` and the knee is `luminanceSmoothing`. Multiply the intensity by `intensity`.
 
 | `radius` | Intensity per unit of `intensity` | `weights` |
 | --- | --- | --- |
-| 0.6 | 1 | `[0.386, 0.256, 0.15, 0.083, 0.049, 0.03, 0.024, 0.022, 0, 0]` |
-| 0.7 | 1 | `[0.29, 0.219, 0.153, 0.099, 0.066, 0.055, 0.058, 0.048, 0.013, 0]` |
-| 0.85 | 1.001 | `[0.143, 0.13, 0.12, 0.101, 0.058, 0.038, 0.149, 0.24, 0.021, 0]` |
-| 0.95 | 1.001 | `[0.051, 0.045, 0.043, 0.057, 0.038, 0, 0.115, 0.652, 0, 0]` |
+| 0.6 | 1 | `[0.323, 0.342, 0.117, 0.087, 0.057, 0.027, 0.02, 0.026, 0, 0]` |
+| 0.7 | 1 | `[0.242, 0.286, 0.128, 0.102, 0.08, 0.043, 0.041, 0.078, 0, 0]` |
+| 0.85 | 1.001 | `[0.132, 0.135, 0.126, 0.102, 0.057, 0.038, 0.149, 0.24, 0.021, 0]` |
+| 0.95 | 1.001 | `[0.044, 0.051, 0.045, 0.056, 0.038, 0, 0.115, 0.652, 0, 0]` |
 <!-- null3d:bloom-table:end -->
 
 For the `bloom()` node, take `UnrealBloomPass`'s row and divide the intensity by 3: the node returns the glow alone, and the port adds it.
 
-null3D's bloom takes no more light from a pixel than a ceiling above the threshold (`api/post`); three.js takes all of it. A source far past white, such as a sun's disc or an emissive of thousands, glows less widely after the port. List it in the port's report.
+null3D's bloom compresses light far above the threshold (`api/post`); three.js takes all of it. A source far past white, such as a sun's disc or an emissive of thousands, glows less widely after the port. List it in the port's report.
 
 ## 6. Custom effects
 

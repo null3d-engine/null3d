@@ -535,6 +535,7 @@ const grass = materials.shader({
 
 - Only WGSL that sets or reads the surface's `diffuseTransmission` or `diffuseTransmissionColor` builds the shaders that light the back. The material also needs the `diffuseTransmission` option at creation. Without the WGSL, the option throws [E1217](../errors/E1217.md).
 - The base color does not tint the light from behind. To tint it, set the color from the base color, as above.
+- In an instance batch, the [row's color](../concepts/instances.md#per-row-colors) already tints the `diffuseTransmissionColor` that `defaultSurface` returns. `s.baseColor` holds the row's color too, so do not multiply the two.
 
 ## Clear coat and sheen
 
@@ -738,6 +739,7 @@ Your WGSL shares one file with the engine's standard material, so a few rules ap
 - The WGSL cannot hold directives such as `enable`.
 - Do not declare a name that ends in `Sampler` after a texture's name, such as `detailSampler` beside `detail`. The engine declares it.
 - Call `dpdx`, `dpdy`, `fwidth` and `textureSample` in uniform control flow, outside branches that differ between pixels. Chrome rejects the shader otherwise.
+- Pixel rows count down on WebGPU and up on WebGL2, so `dpdy` has the opposite sign on the two. A direction that you build from `dpdx` and `dpdy`, such as the frame of a normal map, needs the sign of the turn between them: `sign(dot(cross(dpdx(input.relativePosition), dpdy(input.relativePosition)), input.normal))`. Without that sign, the light falls on the wrong side of each bump. On a two-sided material, also multiply the frame by `select(-1.0, 1.0, input.frontFacing)`, because a bump on the front is a hollow on the back. The standard material's normal map does this for you.
 
 <details>
 <summary>Technical details: the names that the engine declares</summary>

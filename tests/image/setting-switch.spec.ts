@@ -2,10 +2,12 @@
 // tier that draws them: contact shadows and bounce light, which add the depth prepass, the prepass
 // itself, and the fade at the edges of a distance band. The shader files that a change asks for
 // come late, and no object may go missing meanwhile. Where the files are gone for good, the scene
-// keeps its picture.
-import { test } from '@playwright/test';
+// keeps its picture. Where builds ahead stall the frames, the frames that count another preset's
+// pipelines leave them unbuilt, and a change that needs one of those must wait for it too.
+import { test } from '../lib/browser-test.js';
 import {
 	SWITCH_TEST_LIMIT_MS,
+	switchAfterStalls,
 	switchWithFilesGone,
 	switchWithFilesHeld,
 } from '../lib/setting-switch.ts';
@@ -45,9 +47,13 @@ for (const { name, on, files, tiers, shows } of SETTINGS)
 			test.setTimeout(SWITCH_TEST_LIMIT_MS);
 			await switchWithFilesHeld(page, tier, { sketch, from: PLAIN, to: on, files, shows });
 		});
-		test(`the picture stays where the files of ${name} are gone on ${tier}`, async ({ page }) => {
-			test.setTimeout(SWITCH_TEST_LIMIT_MS);
-			await switchWithFilesGone(page, tier, { sketch, from: PLAIN, to: on, files });
+		test.describe('without the files', () => {
+			// The page says that it draws without what those files hold.
+			test.use({ expectedLostDraws: ['needs a shader file that did not load'] });
+			test(`the picture stays where the files of ${name} are gone on ${tier}`, async ({ page }) => {
+				test.setTimeout(SWITCH_TEST_LIMIT_MS);
+				await switchWithFilesGone(page, tier, { sketch, from: PLAIN, to: on, files });
+			});
 		});
 		test(`objects keep drawing while ${name} turns off during play on ${tier}`, async ({
 			page,
@@ -64,3 +70,39 @@ for (const { name, on, files, tiers, shows } of SETTINGS)
 			});
 		});
 	}
+
+/**
+ * The settings that swap the objects' builds, as the lightest and the heaviest presets have them. The
+ * preset that a page ends with needs one of the two sets already, so the other one needs new builds.
+ */
+const PRESETS = {
+	lightest: {
+		governor: false,
+		depthPrepass: false,
+		aoScale: 0,
+		contactShadowSteps: 0,
+		bounceRays: 0,
+		lodFade: false,
+	},
+	heaviest: {
+		governor: false,
+		depthPrepass: true,
+		aoScale: 0.5,
+		contactShadowSteps: 8,
+		bounceRays: 8,
+		lodFade: true,
+	},
+} as const;
+
+for (const tier of TIERS)
+	for (const [name, to] of Object.entries(PRESETS))
+		test(`objects keep drawing while the ${name} settings come after builds ahead stalled on ${tier}`, async ({
+			page,
+		}) => {
+			test.setTimeout(SWITCH_TEST_LIMIT_MS);
+			await switchAfterStalls(page, tier, {
+				sketch: 'setting-switch-sketch.ts',
+				to,
+				shows: 0.001,
+			});
+		});

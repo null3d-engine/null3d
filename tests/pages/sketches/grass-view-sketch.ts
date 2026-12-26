@@ -14,6 +14,8 @@
 // the field's middle and looks toward the top of the picture. The page gives no wind, so it makes no
 // call for the grass in a frame, and the picture shows which tufts the blade list still holds.
 //
+// ?lens=wide gives that second camera a lens so wide that a tuft a few steps away is under a pixel.
+//
 // ?camera=gone destroys the camera that the grass follows after a few frames of `above`. The grass
 // then keeps the last view, and the page draws on.
 //
@@ -29,6 +31,7 @@ const LIGHT = LOOK === 'light';
 const COVER = LOOK === 'cover' || LIGHT;
 /** The turn off the tiles' own rows, so that the picture's sides cut through tiles. */
 const ASKEW = LOOK === 'edge' ? 0.4 : 0;
+const WIDE = params.get('lens') === 'wide';
 const TURN = (Number(params.get('turn') ?? 0) * Math.PI) / 2 + ASKEW;
 /** The height of the camera's eye, and how far below it the camera looks a meter ahead. */
 const EYE = COVER ? 1.2 : 0.9;
@@ -46,7 +49,7 @@ export default defineSketch(async (ctx) => {
 	scene.createAmbientLight({ intensity: NEAR ? 0.5 : LIGHT ? 1 : 3 });
 	if (NEAR) scene.createDirectionalLight({ direction: [-1, -0.6, -0.3], intensity: 3 });
 	const camera = scene.createPerspectiveCamera({
-		fov: NEAR ? 45 : 60,
+		fov: NEAR ? 45 : WIDE ? 179 : 60,
 		near: 0.02,
 		far: 30,
 		position: NEAR ? [0, 0.16, 0.2] : [0, EYE, 0],

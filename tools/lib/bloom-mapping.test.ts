@@ -6,6 +6,7 @@ import {
 	bloomTables,
 	chainFor,
 	compareGlows,
+	levelShares,
 	mapBloomNode,
 	mapPmndrsBloom,
 	mapUnrealBloomPass,
@@ -73,10 +74,13 @@ function expectWeights(weights: number[], canvas: number) {
 	for (const w of weights) expect(w).toBeGreaterThanOrEqual(0);
 }
 
-/** The distances that hold half and 90% of the light differ by under 5%, or by 1 pixel. */
+/**
+ * The distances that hold half and 90% of the light differ by under 7%, or by 1 pixel. The edge of a
+ * glow is faint, so a gap of 1% in its light moves the farther distance by several percent.
+ */
 function expectDistances(fit: { half: number[]; most: number[] }) {
 	for (const [chain = 0, source = 0] of [fit.half, fit.most])
-		expect(Math.abs(chain - source)).toBeLessThanOrEqual(Math.max(1, 0.05 * source));
+		expect(Math.abs(chain - source)).toBeLessThanOrEqual(Math.max(1, 0.07 * source));
 }
 
 describe('the mip chain', () => {
@@ -84,24 +88,36 @@ describe('the mip chain', () => {
 		expect(chainFor(1080)).toEqual({ base: 512, levels: 10, offset: 0 });
 	});
 
-	test('halves the base and drops a level at 720 and 540 pixels, and two at 360', () => {
-		expect(chainFor(720)).toEqual({ base: 256, levels: 9, offset: 1 });
-		expect(chainFor(540)).toEqual({ base: 256, levels: 9, offset: 1 });
-		expect(chainFor(360)).toEqual({ base: 128, levels: 8, offset: 2 });
+	test('has a base of half the short side on a smaller canvas', () => {
+		expect(chainFor(720)).toEqual({ base: 360, levels: 10, offset: 1 });
+		expect(chainFor(540)).toEqual({ base: 270, levels: 10, offset: 1 });
+		expect(chainFor(360)).toEqual({ base: 180, levels: 9, offset: 2 });
+	});
+
+	test("splits a reference level's share between the levels around its size", () => {
+		const even = levelShares([0.25, 0.75], chainFor(1080));
+		expect(even.slice(0, 3)).toEqual([0.25, 0.75, 0]);
+		const between = levelShares([1], chainFor(720));
+		expect(sum(between)).toBeCloseTo(1, 9);
+		// The square of the width stays: 256 texels among levels of 360 and 180.
+		const square = (between[0] ?? 0) / 360 ** 2 + (between[1] ?? 0) / 180 ** 2;
+		expect(square * 256 ** 2).toBeCloseTo(1, 9);
 	});
 
 	test('keeps at least one level on a tiny canvas', () => {
 		expect(chainFor(2)).toEqual({ base: 1, levels: 1, offset: 9 });
 	});
 
-	// A line one pixel thick loses or gains some light in the first step down, by where it falls
-	// between the step's texels. The loss is the same for every level, so the shares still hold.
-	// The widest level spreads to the row's ends and loses a little more there.
-	test('gives each level the same light within 4%, so its shares split the glow', () => {
+	// The first step takes the same light from a line wherever it falls. A level with less than one
+	// texel on the short side spreads past the row's ends and loses light there.
+	test('gives each level the same light within 6%, so its shares split the glow', () => {
 		for (const canvas of [360, 720, 1080, 2160]) {
-			const light = mipLevels(canvas).map(sum);
-			expect(Math.max(...light) / Math.min(...light)).toBeLessThan(1.04);
-			for (const l of light) expect(Math.abs(l - 1)).toBeLessThan(0.2);
+			const { base } = chainFor(canvas);
+			const light = mipLevels(canvas)
+				.filter((_, level) => base >= 2 ** level)
+				.map(sum);
+			expect(Math.max(...light) / Math.min(...light)).toBeLessThan(1.06);
+			for (const l of light) expect(Math.abs(l - 1)).toBeLessThan(0.06);
 		}
 	});
 });
@@ -176,8 +192,8 @@ describe('UnrealBloomPass', () => {
 describe('pmndrs BloomEffect', () => {
 	test("reports the fit of the chain's glow with the weights it returns", () => {
 		const mapped = mapPmndrsBloom({}, { canvas: 720 });
-		const { offset } = chainFor(720);
-		const chain = weighted(mipLevels(720), mapped.weights.slice(offset));
+		const own = chainFor(720);
+		const chain = weighted(mipLevels(720), levelShares(mapped.weights.slice(own.offset), own));
 		expect(mapped.fit).toMatchObject(compareGlows(chain, pmndrsGlow(720, 8, 0.85)));
 	});
 

@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from 'bun:test';
+import { heardBytes, SLOW_LOAD_MS } from '../shared/worker-start';
 import type { WorkerProbe } from '../workers/probe-worker';
 import { forgetWorkerProbe, pageWorkerProbe, probeFloatTarget, probeWorker } from './capabilities';
 
@@ -123,7 +124,15 @@ describe('the float render target test', () => {
 });
 
 /** What each fake probe worker does, in the order the page starts them. */
-type ProbeBehavior = 'stalls' | 'answers' | 'fails';
+type ProbeBehavior =
+	| 'stalls'
+	| 'answers'
+	| 'fails'
+	| 'fails-in-words'
+	| 'blocked'
+	| 'throws'
+	| 'fails-slowly'
+	| 'silent';
 
 const ANSWER: WorkerProbe = {
 	requestAnimationFrame: true,
@@ -144,6 +153,8 @@ const probes = {
 	started: 0,
 	terminated: 0,
 	requests: [] as unknown[],
+	/** How far the slow scripts moved the clock that the page reads, in ms. */
+	passed: 0,
 };
 
 /**
@@ -158,7 +169,21 @@ class FakeProbeWorker extends EventTarget {
 		setTimeout(() => {
 			// A script that did not load fails with a plain event and no message, as Firefox sends it.
 			if (behavior === 'fails') return this.dispatchEvent(new Event('error'));
+			if (behavior === 'fails-slowly') {
+				// The core's bytes arrive while the script waits for the line, until the browser gives up.
+				probes.passed += SLOW_LOAD_MS;
+				heardBytes();
+				return this.dispatchEvent(new Event('error'));
+			}
+			const fail = (message: string) =>
+				this.dispatchEvent(Object.assign(new Event('error'), { message }));
+			// Safari words the failure of an import that names something the file does not hold.
+			if (behavior === 'fails-in-words')
+				return fail("SyntaxError: Importing binding name 'a' is not found.");
+			if (behavior === 'blocked') return fail("E1422: the page's policy blocks the probe worker.");
+			if (behavior === 'silent') return;
 			this.onmessage?.({ data: 'loaded' });
+			if (behavior === 'throws') return fail('the script threw');
 			if (behavior === 'answers') this.onmessage?.({ data: ANSWER });
 		}, 0);
 	}
@@ -172,7 +197,7 @@ class FakeProbeWorker extends EventTarget {
 
 /** Makes the next probe workers act as `behaviors` say, in turn. */
 function fakeProbeWorkers(behaviors: ProbeBehavior[]): typeof probes {
-	Object.assign(probes, { behaviors, started: 0, terminated: 0, requests: [] });
+	Object.assign(probes, { behaviors, started: 0, terminated: 0, requests: [], passed: 0 });
 	globalThis.Worker = FakeProbeWorker as unknown as typeof Worker;
 	return probes;
 }
@@ -198,11 +223,56 @@ describe('the worker probe', () => {
 		expect(counts).toMatchObject({ started: 2, terminated: 2 });
 	});
 
-	it('tries no second worker when the first fails to start', async () => {
+	it('starts a copy of a worker whose script did not load, so a worker still draws', async () => {
 		const counts = fakeProbeWorkers(['fails', 'answers']);
+		expect(await probeWorker([10, 20], 'low-power')).toEqual(ANSWER);
+		expect(counts).toMatchObject({ started: 2, terminated: 2 });
+		// The copy tests the same GPU.
+		expect(counts.requests).toEqual([
+			{ powerPreference: 'low-power' },
+			{ powerPreference: 'low-power' },
+		]);
+	});
+
+	it("starts a copy whatever the browser's message for the failed load says", async () => {
+		const counts = fakeProbeWorkers(['fails-in-words', 'answers']);
+		expect(await probeWorker([10, 20])).toEqual(ANSWER);
+		expect(counts).toMatchObject({ started: 2, terminated: 2 });
+	});
+
+	it('tries no copy of a worker that a policy blocks, as a copy would fail the same way', async () => {
+		const counts = fakeProbeWorkers(['blocked', 'answers']);
+		expect(await probeWorker([10, 20])).toMatchObject({ failure: 'failed-to-start' });
+		expect(counts).toMatchObject({ started: 1, terminated: 1 });
+	});
+
+	it('reports a start failure when the copy does not load either', async () => {
+		const counts = fakeProbeWorkers(['fails', 'fails', 'answers']);
 		expect(await probeWorker([10, 20])).toEqual({
 			failure: 'failed-to-start',
 			error: 'the probe worker failed to start',
+		});
+		expect(counts).toMatchObject({ started: 2, terminated: 2 });
+	});
+
+	it('starts a further copy while a slow line keeps the copies from loading', async () => {
+		const real = performance.now;
+		// The clock runs on, moved by the time that the slow scripts waited.
+		performance.now = () => real.call(performance) + probes.passed;
+		try {
+			const counts = fakeProbeWorkers(['fails', 'fails-slowly', 'fails-slowly', 'answers']);
+			expect(await probeWorker([10, 20])).toEqual(ANSWER);
+			expect(counts).toMatchObject({ started: 4, terminated: 4 });
+		} finally {
+			performance.now = real;
+		}
+	});
+
+	it('tries no copy of a worker whose script ran and threw', async () => {
+		const counts = fakeProbeWorkers(['throws', 'answers']);
+		expect(await probeWorker([10, 20])).toEqual({
+			failure: 'failed-to-start',
+			error: 'the script threw',
 		});
 		expect(counts).toMatchObject({ started: 1, terminated: 1 });
 	});
@@ -246,5 +316,33 @@ describe("the page's worker probe", () => {
 		expect(await pageWorkerProbe([10])).toMatchObject({ failure: 'no-answer' });
 		expect(await pageWorkerProbe([10])).toEqual(ANSWER);
 		expect(counts.started).toBe(2);
+	});
+
+	it('ends the worker of a cancelled start, the first or a copy', async () => {
+		for (const [behaviors, started] of [
+			[['silent', 'answers'], 1],
+			[['fails', 'silent', 'answers'], 2],
+		] as [ProbeBehavior[], number][]) {
+			const counts = fakeProbeWorkers(behaviors);
+			const start = new AbortController();
+			const answer = pageWorkerProbe([10], undefined, start.signal);
+			await new Promise((resolve) => setTimeout(resolve, 5));
+			expect(counts).toMatchObject({ started, terminated: started - 1 });
+			start.abort();
+			expect(await answer).toMatchObject({ failure: 'failed-to-start' });
+			expect(counts).toMatchObject({ started, terminated: started });
+			// The next start probes again.
+			expect(await pageWorkerProbe([10])).toEqual(ANSWER);
+			forgetWorkerProbe();
+		}
+	});
+
+	it('keeps the worker of a cancelled start while another start waits for it', async () => {
+		const counts = fakeProbeWorkers(['answers']);
+		const start = new AbortController();
+		const answers = [pageWorkerProbe([10], undefined, start.signal), pageWorkerProbe([10])];
+		start.abort();
+		expect(await Promise.all(answers)).toEqual([ANSWER, ANSWER]);
+		expect(counts.started).toBe(1);
 	});
 });

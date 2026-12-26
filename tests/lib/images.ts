@@ -157,6 +157,12 @@ interface ImageTestSettings {
 	 * `tolerance`, for a scene that the software GPU rounds differently on different machines.
 	 */
 	swiftShaderTolerance?: Partial<Tolerance>;
+	/**
+	 * The most pixels, by tier, in which a thread mode's picture may differ from the first mode's, and
+	 * then by one level of a color alone. On every other tier the modes draw the same bytes. The
+	 * test's comment says why its scene needs it and gives the measured spread.
+	 */
+	modeRounding?: Partial<Record<Tier, number>>;
 	/** How far an image from another browser or device may stray from the real-GPU references. */
 	deviceTolerance?: Partial<Tolerance>;
 	/**
@@ -280,6 +286,8 @@ export interface ImageRun {
 	expect: Readonly<Record<string, unknown>>;
 	/** Whose references the run compares with: the test and the tier that make them. */
 	reference: { test: string; tier: Tier; devices: readonly string[] };
+	/** The most pixels that may differ by one level from the first thread mode's picture. */
+	modeRounding?: number;
 	/** The other accepted drawings that the test records, from its own manifest entry. */
 	otherDrawings?: readonly OtherDrawing[];
 	/** The browsers that cannot draw this picture, as ImageTest.without names them. */
@@ -443,6 +451,7 @@ export function imageRuns(tests: readonly ImageTest[]): ImageRun[] {
 					tier: owner.sameOnEveryTier ? (tiersOf(owner)[0] as Tier) : tier,
 					devices: owner.devices ?? [],
 				},
+				...(test.modeRounding?.[tier] && { modeRounding: test.modeRounding[tier] }),
 				...(owner.otherDrawings && { otherDrawings: owner.otherDrawings }),
 				tolerance: { ...TOLERANCE, ...test.tolerance },
 				...(test.samePicture && { samePicture: test.samePicture }),
@@ -1438,7 +1447,9 @@ export function imageProblems(
 	const firstImage = first && imageOf(first, run.size);
 	if (firstImage && typeof firstImage !== 'string') {
 		const count = differentPixels(firstImage.data, image.data);
-		if (count > 0)
+		const rounded =
+			count <= (run.modeRounding ?? 0) && differentShare(firstImage.data, image.data, 1) === 0;
+		if (count > 0 && !rounded)
 			problems.push(
 				`${count} pixels differ from the image of the first thread mode, which every mode must draw`,
 			);

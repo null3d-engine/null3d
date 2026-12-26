@@ -1,6 +1,9 @@
 // How much ambient occlusion darkens its test scene, measured against the scene without it, on every
 // tier. References that hold a fault keep the image comparison from catching it, so these tests
 // measure the shade itself:
+//
+// Each scene draws dark surfaces under a strong light. A pale corner bounces part of the light back,
+// and a dark one almost none, so the shade in these pictures is the occlusion itself.
 // - At the image's edges, top, bottom, left and right. The horizon step rebuilds each surface's
 //   normal from the depths beside it. A neighbor outside the corner reads the edge texel's own
 //   depth, and at the right and bottom edges its position too, leaving no direction to build a
@@ -131,11 +134,16 @@ async function imageOf(page: Page, path: string): Promise<Image> {
 	};
 }
 
-/** The page of a manifest test on a tier, drawn at `size` pixels when given. */
+/** The page of a manifest test on a tier with dark shapes, drawn at `size` pixels when given. */
 function pathOf(name: string, tier: string, size?: string): string {
 	const run = IMAGE_RUNS.find((r) => r.test === name && r.tier === tier);
 	if (!run) throw new Error(`the manifest has no ${name} run on ${tier}`);
-	return size ? run.path.replace(/([?&]size=)[^&]*/, `$1${size}`) : run.path;
+	const path = run.path.replace(
+		/ao-sketch\.ts(%3F)?/,
+		(_, query) => `ao-sketch.ts%3Fdark${query ? '%26' : ''}`,
+	);
+	if (path === run.path) throw new Error(`${name} does not draw ambient occlusion's scene`);
+	return size ? path.replace(/([?&]size=)[^&]*/, `$1${size}`) : path;
 }
 
 /** The mean of a pixel's channels, out of 255. */

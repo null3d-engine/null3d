@@ -26,6 +26,9 @@ export interface LeavesExports {
 	leaves_begin(): void;
 	leaves_run(last: number): number;
 	leaves_rows(): number;
+	leaves_near(x: number, y: number, z: number, range: number, most: number): number;
+	leaves_mapped(place: number): void;
+	leaves_wind(x: number, z: number, time: number): number;
 	leaves_changed(): number;
 	leaves_draw(time: number): number;
 }

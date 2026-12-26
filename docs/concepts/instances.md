@@ -220,7 +220,7 @@ So create batches in the setup, and pool rows during play instead of creating ba
 
 ## Per-row colors
 
-`colors: true` adds a `colors` array, with a linear RGBA color for each row, white at first. The color multiplies the material's base color and opacity, as a mesh's vertex colors do. So a white material shows each row's color, and a row's alpha below a masked material's cutoff hides the row. Convert an sRGB color, such as a hex string, with the color helpers in [Math helpers](../api/math.md).
+`colors: true` adds a `colors` array, with a linear RGBA color for each row, white at first. The color multiplies the material's base color and opacity, as a mesh's vertex colors do. It also tints the [light through a thin surface](../api/material-layers.md#light-through-thin-surfaces), so each leaf of a batch glows in its own color. A white material shows each row's color, and a row's alpha below a masked material's cutoff hides the row. Convert an sRGB color, such as a hex string, with the color helpers in [Math helpers](../api/math.md).
 
 ![Five instance batches of eight rows each, every row in its own color, beside one gray row of the same material without colors.](../images/concepts/instances/per-row-colors.webp)
 
