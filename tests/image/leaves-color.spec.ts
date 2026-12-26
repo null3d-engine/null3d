@@ -10,16 +10,31 @@ import { failureText } from '../lib/runs.ts';
 const SKETCH = 'tests/pages/sketches/leaves-color-sketch.ts';
 /** The least mean red of the leaves from each side, from 0 to 255. */
 const LEAST_RED = { over: 120, under: 60 } as const;
+/**
+ * The green of a leaf of `#e0701c` for each part of its red. A leaf that takes its color twice, or
+ * that takes a mean of the colors besides its own, has half as much.
+ */
+const GREEN_FOR_RED = 112 / 224;
 /** The brightest channel under which a pixel counts as black. */
 const BLACK = 24;
 
 for (const tier of TIERS)
-	for (const view of ['over', 'under'] as const)
-		test(`leaves in the sun are orange from ${view === 'over' ? 'above' : 'below'} on ${tier}`, async ({
+	for (const [view, own] of [
+		['over', false],
+		['under', false],
+		['over', true],
+		['under', true],
+	] as const)
+		test(`leaves ${own ? "of a page's own mesh " : ''}in the sun are orange from ${view === 'over' ? 'above' : 'below'} on ${tier}`, async ({
 			page,
 		}) => {
 			const [run] = imageRuns([
-				{ name: `leaves-color-${view}`, sketch: `${SKETCH}?view=${view}`, hold: 1, tiers: [tier] },
+				{
+					name: `leaves-color-${view}${own ? '-own' : ''}`,
+					sketch: `${SKETCH}?view=${view}${own ? '&mesh=own' : ''}`,
+					hold: 1,
+					tiers: [tier],
+				},
 			]);
 			if (!run) throw new Error('a sketch test has a run on its tier');
 			const result = await loadResult(page, run.path, run.timeoutSeconds * 1000);
@@ -51,5 +66,6 @@ for (const tier of TIERS)
 			expect(red, mean).toBeGreaterThan(LEAST_RED[view]);
 			expect(red, mean).toBeGreaterThan(1.3 * green);
 			expect(green, mean).toBeGreaterThan(blue);
+			if (own) expect(Math.abs(green / red - GREEN_FOR_RED), mean).toBeLessThan(0.08);
 			expect(black / leaf, 'the share of the leaves that is black').toBeLessThan(0.1);
 		});

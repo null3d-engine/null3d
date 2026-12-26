@@ -8,7 +8,7 @@
 // while the engine goes on drawing. ?frames= sets the fewest frames to measure: the page measures
 // again until its measurements hold that many, so a slow runner still gives a test enough frames.
 // It also measures again until they hold one frame at least and, where the device has timestamp
-// queries, the GPU's pass times.
+// queries, the GPU's pass times. ?pointLightShadows turns point light shadows on.
 import { createEngine, type Engine, type FrameMetrics } from '@null3d/engine';
 import { measureUntil } from './lib/measure';
 import { run, toBase64 } from './lib/result';
@@ -65,6 +65,7 @@ run('scene', async () => {
 		canvas,
 		sketch: new URL(params.get('sketch') ?? './sketches/boxes-sketch.ts', import.meta.url),
 		maxPixelRatio: 1,
+		pointLightShadows: params.has('pointLightShadows') || undefined,
 		...(params.has('copies') && { keepTextureCopies: true }),
 	});
 	const failures: string[] = [];

@@ -2785,6 +2785,7 @@ fn surface(input: SurfaceInput) -> Surface {
  * multiplies into the map.
  */
 const WET_STONE = /* wgsl */ `
+#import examples::map_frame::{map_frame, map_normal}
 #import null3d::noise::{fbm3, value2}
 var colorMap: texture_2d<f32>;
 var normalMap: texture_2d<f32>;
@@ -2883,12 +2884,7 @@ fn surface(input: SurfaceInput) -> Surface {
     let duv1 = dpdx(input.uv);
     let duv2 = dpdy(input.uv);
     let n = s.normal;
-    let across1 = cross(n, dp1);
-    let across2 = cross(dp2, n);
-    let t = across2 * duv1.x + across1 * duv2.x;
-    let b = across2 * duv1.y + across1 * duv2.y;
-    let scale = inverseSqrt(max(max(dot(t, t), dot(b, b)), 1e-20));
-    var mapped = normalize(t * (bent.x * scale) + b * (bent.y * scale) + n * bent.z);
+    var mapped = map_normal(n, bent, map_frame(n, input.frontFacing, dp1, dp2, duv1, duv2));
     // The sea's level is 0, in the island's plan. The swell keeps a ragged band dark and wet over it.
     let at = input.worldPosition;
     // A few steps away the finest relief is too small to see, so only near stone pays for it.

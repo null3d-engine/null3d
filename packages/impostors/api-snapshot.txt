@@ -84,7 +84,6 @@ export interface ImpostorBakeOptions {
 	readonly keep?: number;
 	readonly max: readonly [number, number, number];
 	readonly min: readonly [number, number, number];
-	readonly normalTrim?: NormalTrim;
 	readonly occlusion?: number;
 	readonly occlusionReach?: number;
 	readonly parts: readonly ImpostorBakePart[];
@@ -157,23 +156,15 @@ export interface LoadedImpostorAtlas {
 	readonly surface: Texture;
 }
 
-export interface NormalTrim {
-	readonly up?: number;
-	readonly viewer?: number;
-}
-
 export interface OctahedralAtlas {
 	readonly columns: number;
 	readonly rows: number;
 }
 
-export type OctahedralUv = [number, number];
 export declare function bakeImpostorAtlas(options: ImpostorBakeOptions): ImpostorBake;
 export declare function checkImpostorVersion(version: unknown, name: string): void;
 export declare function createImpostors(ctx: ImpostorContext, options: ImpostorOptions): ImpostorBatch;
-export declare function decodeOctahedral(uv: OctahedralUv, out?: [number, number, number]): Direction;
 export declare function encodeImpostorSurface(normal: Direction, depth: number, outline?: number, out?: Uint8Array): Uint8Array;
-export declare function encodeOctahedral(direction: Direction, out?: OctahedralUv): OctahedralUv;
 export declare function farCellGroups(centers: readonly (readonly [number, number, number])[], cellSize: number): number[][];
 export declare function frameDirection(frame: number, atlas: OctahedralAtlas, out?: [number, number, number]): Direction;
 export declare function handOverCards(cards: InstanceBatch, earliestSwitch: number): void;
@@ -191,7 +182,7 @@ export declare function octahedralCells(atlas: OctahedralAtlas): number;
 // Entry point @null3d/impostors/atlas-file
 
 export { IMPOSTOR_FILE_FORMAT } from '@null3d/impostors';
-export declare const IMPOSTOR_FILE_VERSION = 5;
+export declare const IMPOSTOR_FILE_VERSION = 6;
 export { ImpostorAtlasFile } from '@null3d/impostors';
 export declare function checkImpostorFile(value: unknown, name: string): ImpostorAtlasFile;
 export { checkImpostorVersion } from '@null3d/impostors';
@@ -202,11 +193,10 @@ export { ImpostorBake } from '@null3d/impostors';
 export { ImpostorBakeMap } from '@null3d/impostors';
 export { ImpostorBakeOptions } from '@null3d/impostors';
 export { ImpostorBakePart } from '@null3d/impostors';
-export { NormalTrim } from '@null3d/impostors';
 export { OctahedralAtlas } from '@null3d/impostors';
 export { bakeImpostorAtlas } from '@null3d/impostors';
 export { frameDirection } from '@null3d/impostors';
 export { octahedralAtlas } from '@null3d/impostors';
 export declare function spreadCover(color: Uint8Array, surface: Uint8Array, width: number, left: number, bottom: number, texels: number): void;
-export declare function storeOutline(color: Uint8Array, surface: Uint8Array, width: number, left: number, bottom: number, texels: number): void;
+export declare function storeOutline(color: Uint8Array, surface: Uint8Array, facing: Uint8Array, width: number, left: number, bottom: number, texels: number): void;
 export declare function viewFrame(direction: readonly [number, number, number], right: [number, number, number], up: [number, number, number]): void;

@@ -35,6 +35,31 @@ pub struct Ground {
     pub slope: [f32; 2],
 }
 
+/// Where the block keeps a place.
+pub fn place_at(block: &[f32], place: usize) -> usize {
+    block[H_PLACE_AT] as usize + place * PLACE
+}
+
+/// How far a camera is from the ball around a place's leaves, in meters. It is below 0 inside the ball.
+pub fn away(block: &[f32], place: usize, camera: V3) -> f32 {
+    let at = place_at(block, place);
+    let way: V3 = std::array::from_fn(|c| block[at + P_MIDDLE + c] - camera[c]);
+    way.iter().map(|x| x * x).sum::<f32>().sqrt() - block[at + P_RADIUS]
+}
+
+/// Puts a place's map in the header, where every rule of the motion reads it.
+pub fn look(block: &mut [f32], place: usize) {
+    let looks = (place + 1) as f32;
+    if block[H_LOOKS] == looks {
+        return;
+    }
+    let from = place_at(block, place);
+    for (n, at) in MAP.into_iter().enumerate() {
+        block[at] = block[from + n];
+    }
+    block[H_LOOKS] = looks;
+}
+
 /// The land's maps, read from the block.
 pub struct Land<'a> {
     pub block: &'a [f32],
@@ -51,20 +76,31 @@ pub struct Land<'a> {
 }
 
 impl<'a> Land<'a> {
+    /// The land of the place whose map the header holds.
     pub fn new(block: &'a [f32]) -> Self {
-        let at = |place: usize| block[place] as usize;
+        Self::from_map(block, MAP.map(|at| block[at]))
+    }
+
+    /// The land of a place, whichever map the header holds.
+    pub fn of(block: &'a [f32], place: usize) -> Self {
+        let from = place_at(block, place);
+        Self::from_map(block, std::array::from_fn(|n| block[from + n]))
+    }
+
+    fn from_map(block: &'a [f32], map: [f32; MAP.len()]) -> Self {
+        let [side, x, z, cell, _, height, flow, wet, shelter, near, ..] = map;
         Self {
             block,
-            side: at(H_SIDE),
-            corner: [block[H_CORNER], block[H_CORNER + 1]],
-            cell: block[H_CELL],
-            height: at(H_HEIGHT_AT),
-            flow: at(H_FLOW_AT),
-            wet: at(H_WET_AT),
-            shelter: at(H_SHELTER_AT),
-            near: at(H_NEAR_AT),
-            waters: at(H_WATER_AT),
-            stones: at(H_STONE_AT),
+            side: side as usize,
+            corner: [x, z],
+            cell,
+            height: height as usize,
+            flow: flow as usize,
+            wet: wet as usize,
+            shelter: shelter as usize,
+            near: near as usize,
+            waters: block[H_WATER_AT] as usize,
+            stones: block[H_STONE_AT] as usize,
         }
     }
 

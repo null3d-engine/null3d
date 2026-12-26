@@ -14,7 +14,9 @@ use null3d_gpu::mock::MockBackend;
 use null3d_render::cpu_culled::{CpuCulledConfig, CpuCulledRenderer};
 use null3d_render::frame::FrameBuilder;
 use null3d_render::gpu_driven::{GpuDrivenRenderer, RendererConfig};
-use null3d_render::materials::{CustomShading, Shading, feature};
+use null3d_render::materials::{CustomShading, MapSlot, Shading, feature};
+use null3d_render::mirror::Mirror;
+use null3d_render::view::{View, ViewTarget};
 
 /// A frame's operations with their operands.
 type Commands = Vec<(Op, Vec<u32>)>;
@@ -376,4 +378,82 @@ fn webgl2_without_the_prepass_draws_each_opaque_draw_once() {
             .values()
             .all(|&kind| kind == Kind::Shading)
     );
+}
+
+/// The kinds of the pipelines that a frame's first render pass draws with, in order: a mirror's,
+/// which draws before the camera's. One object of the scene only casts shadows, which no view of
+/// the scene draws.
+fn mirror_kinds<B: FrameBuilder>(renderer: B) -> Vec<Kind> {
+    let mut world = world_with(renderer);
+    world.add_object_with(&grid(2, 2), Shading::Unlit, feature::ONLY_CASTS);
+    let plane = Mirror::new([0.0, 0.0, 1.0], [0.0, 0.0, -9.0]).unwrap();
+    let mirror = View::mirror(plane, Some(1), None).with_target(ViewTarget {
+        whole: true,
+        halvings: 1,
+        ..ViewTarget::default()
+    });
+    let view = world.renderer.settings_mut().add_view(mirror).unwrap();
+    let texture = world.show(view);
+    world.add_object_with(&grid(2, 2), Shading::UnlitMap, 0);
+    let materials = world.renderer.settings_mut().materials_mut();
+    let floor = materials.len() - 1;
+    materials
+        .set_map(floor, MapSlot::BaseColor, texture, false)
+        .unwrap();
+    let mut mock = MockBackend::default();
+    let first = world.step(&mut mock, true);
+    let kinds = pipelines(&first);
+    let mut bundles: HashMap<u32, Vec<Kind>> = HashMap::new();
+    let mut recording = None;
+    for (op, o) in &first {
+        match op {
+            Op::BeginBundle => recording = Some(o[0]),
+            Op::EndBundle => recording = None,
+            Op::SetPipeline => {
+                if let Some(bundle) = recording {
+                    bundles.entry(bundle).or_default().push(kinds[&o[0]]);
+                }
+            }
+            _ => {}
+        }
+    }
+    first_render_pass(&world.step(&mut mock, false))
+        .iter()
+        .flat_map(|(op, o)| match op {
+            Op::ExecuteBundles => bundles[&o[1]].clone(),
+            Op::SetPipeline => vec![kinds[&o[0]]],
+            _ => Vec::new(),
+        })
+        .collect()
+}
+
+/// A mirror shades its objects without a depth prepass while the camera's view has one: each pair
+/// that the prepass would draw takes a pipeline that writes its own depth, and a pair that stays
+/// out of the prepass keeps its own.
+#[test]
+fn a_mirror_draws_each_object_once_while_the_camera_has_the_prepass() {
+    let gpu = |mirror_prepass| {
+        mirror_kinds(GpuDrivenRenderer::new(RendererConfig {
+            depth_prepass: true,
+            mirror_prepass,
+            ..RendererConfig::default()
+        }))
+    };
+    let cpu = |mirror_prepass| {
+        mirror_kinds(CpuCulledRenderer::new(CpuCulledConfig {
+            depth_prepass: true,
+            mirror_prepass,
+            ..CpuCulledConfig::default()
+        }))
+    };
+    for (alone, with) in [(gpu(false), gpu(true)), (cpu(false), cpu(true))] {
+        assert!(alone.contains(&Kind::NearOrEqual), "{alone:?}");
+        assert!(alone.contains(&Kind::Shading), "{alone:?}");
+        assert!(
+            (alone.iter()).all(|kind| matches!(kind, Kind::NearOrEqual | Kind::Shading)),
+            "{alone:?}"
+        );
+        assert!(with.contains(&Kind::AfterPrepass), "{with:?}");
+        assert!(with.len() > alone.len(), "{with:?}");
+    }
 }

@@ -91,14 +91,14 @@ export const BLOOM_MAPPED = {
 		threshold: 1,
 		knee: 0.01,
 		blend: 'add',
-		weights: [0, 0, 0.1103, 0.2191, 0.1563, 0.1392, 0.1365, 0.1116, 0.1112, 0.0157],
+		weights: [0, 0, 0.0507, 0.3051, 0.0867, 0.1582, 0.1553, 0.0822, 0.1514, 0.0104],
 	},
 	strong: {
 		intensity: 8.7331,
 		threshold: 0.8,
 		knee: 0.01,
 		blend: 'add',
-		weights: [0, 0, 0.05, 0.0928, 0.1142, 0.1244, 0.1417, 0.1984, 0.231, 0.0475],
+		weights: [0, 0, 0.0371, 0.0913, 0.1147, 0.1121, 0.1264, 0.2069, 0.2445, 0.0671],
 	},
 } as const satisfies Record<keyof typeof BLOOM_SETTINGS, object>;
 

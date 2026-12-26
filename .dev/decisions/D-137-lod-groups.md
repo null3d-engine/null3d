@@ -74,6 +74,32 @@ A level can also switch by a distance in meters or by a share of the screen's he
 | A stateless rule: each frame, each view picks from the distance alone | Chosen. Both paths and every view pick the same level for the same source. The fade band below does what hysteresis would |
 | Hysteresis of about 10%, from a per-source record of the last level | Rejected. It needs a per-source word that the GPU writes and a per-view history, and the paths could then disagree after a camera cut. three.js's `LOD` has no hysteresis by default either |
 
+### Each view counts its own pixels
+
+`SceneSettings::level_view` gives the rule to both culling paths, and each view takes the height of the picture that it draws. The render scale moves it with the render size.
+
+| View | Lens and distance | Height |
+| --- | --- | --- |
+| The camera's view, the outline pass, a reflection probe's capture | The camera's | The render height |
+| A scene pass, a view in a rectangle of the canvas | Its own camera's | Its own target's |
+| A reflection pass | The camera's | Its own target's, never more than the render height |
+| A shadow map | The light's | The map's texels |
+
+A mirror keeps the camera's distances, because its positions are relative to the camera. An eye and an object on the same side of a mirror are never farther apart than the mirrored eye and the object. So the camera's distance errs only toward more detail. A mirror at the render size draws the camera's levels.
+
+A mirror hides small objects by the camera's rows. In a review, 24 glowing balls 20 cm across lost their whole reflection when the limit counted the mirror's rows: at 80 m in a mirror at half size, and at 40 m at a quarter size. The balls themselves still showed. A lamp in black water matters more than the triangles of its coarsest level, so only the levels and the leaf cards count the mirror's rows. The kept objects cost Island's mirror 0.1 to 0.2 million of its 7.5 to 8.9 million triangles on WebGL2 at High, and Creek's nothing.
+
+A probe's capture does not count its own pixels. Its faces are 64 to 256 pixels wide, and they gather light, so what matters is the area that a lamp covers. The coarsest level of a small ball is smaller than the ball. A test drew a ring of lamps 8 cm across around a probe with faces of 64 pixels, and read the light of a white floor from it, less the sky's.
+
+| Distance of the lamps | Camera's measure | The face's own measure, with no small bound hidden |
+| --- | --- | --- |
+| 1.5 m | 0.443 | 0.264 |
+| 2 m | 0.242 | 0.135 |
+| 3 m | 0.104 | 0.064 |
+| 8 m | 0.020 | 0.014 |
+
+The light of a floor under a crown of leaf cards was the same both ways. A capture is drawn once in most scenes, so the triangles that it would save are worth little.
+
 ### An object's level bias
 
 Godot gives each geometry instance a `lod_bias`, which moves the levels of that object alone: a hero object keeps its detail while its neighbors turn coarse. null3D has the same, as `object.setLevelBias(bias)`.
@@ -404,9 +430,9 @@ The impostor cards of [D-151](D-151-octahedral-impostors.md) (M3-L4) are one ins
 
 - The vertex offset faces every quad to the screen. It reads the instance's world matrix, whose columns are the card's axes turned into the view's space, and returns the move that puts the quad's corner on the screen's plane. The engine applies the instance transform afterwards, so the offset is that rotation's inverse applied to the wanted point.
 - The surface function folds the direction from the card toward the eye onto the octahedral grid, finds the triangle of cell centers that holds it, and blends the three cells by its barycentric weights. The same weights blend their stored normals, which are decoded in each view's space and turned by the camera's axes, since the card faces the screen. The engine then lights the card with the scene's lights, exactly as it lights a mesh.
-- The bake writes two atlases: a color atlas, in sRGB, and a surface atlas whose red and green hold the octahedral code of the point's normal in its picture's frame, blue the point's depth and alpha its distance from the view's outline ([D-274](D-274-impostors.md)). `encodeImpostorSurface` writes those texels, so a bake stores the surface and never its light.
+- The bake writes two atlases: a color atlas, in sRGB, and a surface atlas whose red and green hold the point's normal across and up its picture, blue the point's depth and alpha its distance from the view's outline ([D-274](D-274-impostors.md)). `encodeImpostorSurface` writes those texels, so a bake stores the surface and never its light.
 
-The add-on changes no engine source, as D-151 rules: the material, the quad and the octahedral code all sit in `@null3d/impostors`. The octahedral fold exists twice, once in TypeScript for the bake and the unit tests and once in WGSL for the card. A change to one must change the other, and the picture test draws the cards around many directions, so a disagreement shows.
+The add-on changes no engine source, as D-151 rules: the material, the card's sheet and the octahedral fold all sit in `@null3d/impostors`. The fold exists twice, once in TypeScript for the bake and the unit tests and once in WGSL for the card. A change to one must change the other, and the picture test draws the cards around many directions, so a disagreement shows.
 
 The eye comes from the frame's camera, so the cards need no per-frame call and no origin of their own. The engine draws everything relative to the camera, so world positions keep their precision far from the world's origin.
 

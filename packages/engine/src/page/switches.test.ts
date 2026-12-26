@@ -35,6 +35,7 @@ describe('parseSwitches', () => {
 			prepass: undefined,
 			moments: undefined,
 			prepassColor: undefined,
+			mirrorPrepass: false,
 			occlusion: undefined,
 			occlusionBuffer: undefined,
 			occlusionCheck: true,
@@ -166,6 +167,12 @@ describe('parseSwitches', () => {
 		expect(parseSwitches('?prepass-color=clear').prepassColor).toBe('clear');
 		expect(parseSwitches('?prepass-color=none').prepassColor).toBe('none');
 		expect(parseSwitches('?prepass-color=other').prepassColor).toBeUndefined();
+	});
+
+	it('draws the depth prepass in mirrors with ?mirror-prepass=on alone', () => {
+		expect(parseSwitches('?mirror-prepass=on').mirrorPrepass).toBe(true);
+		expect(parseSwitches('?mirror-prepass=off').mirrorPrepass).toBe(false);
+		expect(parseSwitches('?prepass=on').mirrorPrepass).toBe(false);
 	});
 
 	it('turns GPU occlusion culling on or off with ?occlusion=, and leaves it to the page otherwise', () => {

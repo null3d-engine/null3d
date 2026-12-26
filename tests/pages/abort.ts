@@ -1,6 +1,8 @@
 // Cancels two starts of the engine, one before the GPU probe finishes and one once the core is
 // ready, and reports how each rejected. Then starts an engine on a fresh canvas, which must run, and
-// takes the canvases off the page, so no worker keeps one.
+// takes the canvases off the page, so no worker keeps one. With ?start=held it cancels one start a
+// moment after the core is ready, for a test that keeps a worker's script from loading, and reports
+// how long the cancel took.
 import { createEngine } from '@null3d/engine';
 import { framesDrawn } from './lib/measure';
 import { run } from './lib/result';
@@ -28,7 +30,28 @@ async function cancelled(
 	}
 }
 
+/** How long after the core is ready the page cancels a start whose worker is held, in ms. */
+const HELD_MS = 1000;
+
 run('abort', async () => {
+	if (new URLSearchParams(location.search).get('start') === 'held') {
+		let at = 0;
+		const held = await cancelled((controller) =>
+			createEngine({
+				canvas: freshCanvas(),
+				sketch,
+				signal: controller.signal,
+				onProgress: (stage) => {
+					if (stage !== 'core') return;
+					setTimeout(() => {
+						at = performance.now();
+						controller.abort(new Error('cancelled while held'));
+					}, HELD_MS);
+				},
+			}),
+		);
+		return { held, cancelMs: performance.now() - at };
+	}
 	const early = await cancelled((controller) => {
 		const starting = createEngine({ canvas: freshCanvas(), sketch, signal: controller.signal });
 		controller.abort(new Error('cancelled early'));
