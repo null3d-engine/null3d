@@ -99,11 +99,11 @@ same picture on both paths.
 
 ### A draw that arrives after the first frame
 
-The path choice is final. A draw that the scene adds after the first frame draws on the path that
-the builder has. On the direct path, each view that draws such a bucket then makes its buffer of
-indirect draws. The frame writes the template's words of these buckets alone, copies the add-on's
-count over them as on the indirect path, and records one `DrawIndexedIndirect` for each. Every other
-bucket still draws with the count that the CPU found.
+The path choice is final, also after a lost GPU. A draw that the scene adds after the first frame
+draws on the path that the builder has. On the direct path, each view that draws such a bucket then
+makes its buffer of indirect draws. The frame writes the template's words of these buckets alone,
+copies the add-on's count over them as on the indirect path, and records one `DrawIndexedIndirect`
+for each. Every other bucket still draws with the count that the CPU found.
 
 A page loads its large models after the first frame, so its first picture comes early. Creek's sedge
 arrives so. An engine that refuses such a draw stops the page on the devices that draw directly.
