@@ -918,6 +918,52 @@ describe('loads of textures again for the texture memory budget', () => {
 		expect(calls.map(([texture]) => texture)).toEqual([10, 11, 12]);
 	});
 
+	/** Runs `work` with timers that end at once, and returns the waits that were asked for. */
+	async function atOnce(work: () => Promise<void> | void): Promise<number[]> {
+		const waits: number[] = [];
+		const [wait, warn] = [globalThis.setTimeout, console.warn];
+		globalThis.setTimeout = ((run: () => void, ms = 0) => {
+			waits.push(ms);
+			return wait(run, 0);
+		}) as unknown as typeof setTimeout;
+		console.warn = () => {};
+		try {
+			await work();
+			// Each turn runs the timers that are due, so a chain of retries ends on a busy machine too.
+			for (let turn = 0; turn < 50; turn++) await new Promise((resolve) => wait(resolve, 0));
+		} finally {
+			globalThis.setTimeout = wait;
+			console.warn = warn;
+		}
+		return waits;
+	}
+
+	test('ask again for a file whose first request fails, and give up after some tries', async () => {
+		const asked: number[] = [];
+		const { textures, failed, bump } = budgetCore(asked);
+		const tries = [0, 0];
+		const once = textures.fromImage(image(), {}, 0, 'assets.loadTexture');
+		textures.reloadsFrom(once, async () => {
+			if (++(tries as [number, number])[0] === 1) throw new Error('HTTP 503');
+		});
+		const gone = textures.fromImage(image(), {}, 0, 'assets.loadTexture');
+		textures.reloadsFrom(gone, async () => {
+			(tries as [number, number])[1]++;
+			throw new Error('HTTP 503');
+		});
+		asked.push(once.handle, gone.handle);
+		bump();
+		const waits = await atOnce(() => void textures.pollBudget());
+		expect(tries).toEqual([2, 4]);
+		expect(failed).toEqual([gone.handle]);
+		expect(waits).toEqual([1000, 1000, 4000, 16_000]);
+		// The next loss of the GPU asks for the file once more.
+		asked.push(gone.handle);
+		bump();
+		await atOnce(() => void textures.pollBudget());
+		expect(tries).toEqual([2, 8]);
+	});
+
 	test('give up on a texture whose file does not load again, and on one the sketch refilled', async () => {
 		const asked: number[] = [];
 		const { textures, failed, bump } = budgetCore(asked);
@@ -928,14 +974,7 @@ describe('loads of textures again for the texture memory budget', () => {
 		refilled.update(image());
 		asked.push(broken.handle, refilled.handle);
 		bump();
-		const warn = console.warn;
-		console.warn = () => {};
-		try {
-			textures.pollBudget();
-			await new Promise((resolve) => setTimeout(resolve, 0));
-		} finally {
-			console.warn = warn;
-		}
+		await atOnce(() => void textures.pollBudget());
 		expect(failed.sort()).toEqual([broken.handle, refilled.handle].sort());
 	});
 

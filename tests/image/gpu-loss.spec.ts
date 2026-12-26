@@ -322,6 +322,28 @@ for (const gpu of ['webgpu', 'compat', 'webgl2'] as const)
 		expect(showsMap(result.after), `after ${result.after.join(', ')}`).toBe(true);
 	});
 
+// A server can fail for a moment. The engine asks again after a wait, and the texture gets its map.
+for (const gpu of ['webgpu', 'webgl2'] as const)
+	test(`a map comes back when the first load of its file after a GPU loss fails on ${gpu}`, async ({
+		page,
+	}) => {
+		let requests = 0;
+		await routeUntilEnded(page, '**/failing-map.png', async (route) => {
+			requests++;
+			// A download asks twice by itself, so both of the first load's requests fail.
+			if (requests === 2 || requests === 3) await route.fulfill({ status: 503 });
+			else await route.fulfill({ body: MAGENTA_PNG, contentType: 'image/png' });
+		});
+		// The file's name stands before the last option, so the route does not match the page's address.
+		await page.goto(`map-loss.html?gpu=${gpu}&file=/failing-map.png&from=file&copies=off`);
+		const result = await pageResult<MapResult>(page, 60_000);
+		endRoutes(page);
+		expect(result.error).toBeUndefined();
+		expect(result.code).toBeNull();
+		expect(requests).toBe(4);
+		expect(showsMap(result.after), `after ${result.after.join(', ')}`).toBe(true);
+	});
+
 test('data of another size after a GPU loss reports E1208, and the engine draws on', async ({
 	page,
 }) => {

@@ -367,6 +367,8 @@ export type PageSender = (type: string, data?: unknown) => void;
 
 /** The loads again that run at once, at most, so a burst of them does not crowd the network. */
 const RELOADS_AT_ONCE = 2;
+/** The waits before a file that did not load again is asked for once more, in milliseconds. */
+const RELOAD_WAITS_MS = [1000, 4000, 16_000];
 
 /** Numbers of the texture uploads. */
 export interface TextureUploads {
@@ -875,6 +877,21 @@ export class TextureShare {
 	}
 }
 
+/** A texture from a file, and the function that loads the file again. */
+interface TextureFile {
+	texture: Texture;
+	reload: TextureReloader;
+}
+
+/** A load of a file again, without the texture's largest `level` levels, into a hidden texture. */
+interface Reload {
+	file: TextureFile;
+	level: number;
+	target: Texture;
+	/** How many times it failed so far. */
+	failures: number;
+}
+
 /**
  * Makes textures from decoded images and from data, and reads what the GPU holds. A sketch finds
  * it as `ctx.textures`. `ctx.assets.loadTexture` loads and decodes image files into textures.
@@ -883,13 +900,15 @@ export class TextureShare {
  */
 export class Textures {
 	/** The function that loads each texture from a file again, by the texture's handle. */
-	private readonly reloaders = new Map<number, { texture: Texture; reload: TextureReloader }>();
+	private readonly reloaders = new Map<number, TextureFile>();
 	/** How each texture that can make its texels again does so after a GPU loss. */
 	private readonly remakes = new Map<Texture, () => void>();
 	/** The budget's number of changes when this thread last looked. */
 	private budgetEpoch = 0;
 	/** Loads again under way. */
 	private reloading = 0;
+	/** Loads that failed, and whose wait for the next try is over. */
+	private readonly retries: Reload[] = [];
 	/** The texture that follows each video on the page, by the video's name. */
 	private readonly videos = new Map<string, Texture>();
 	/** The textures made from images, data or files, whose estimates `decodedTotal` counts. */
@@ -2097,12 +2116,19 @@ export class Textures {
 		return true;
 	}
 
-	/** Starts the loads again that the engine asks for, up to `RELOADS_AT_ONCE` at a time. */
+	/** Starts the loads again that wait for their turn, up to `RELOADS_AT_ONCE` at a time. */
 	private startReloads(): void {
-		const { glue } = this.core;
 		while (this.reloading < RELOADS_AT_ONCE) {
-			const handle = glue.takeTextureReload();
-			if (handle === 0) return;
+			const load = this.retries.shift() ?? this.askedReload();
+			if (!load) return;
+			if (this.wanted(load)) this.runReload(load);
+		}
+	}
+
+	/** The next load again that the engine asks for, or undefined without one. */
+	private askedReload(): Reload | undefined {
+		const { glue } = this.core;
+		for (let handle = glue.takeTextureReload(); handle !== 0; handle = glue.takeTextureReload()) {
 			const file = this.reloaders.get(handle);
 			if (!file) {
 				glue.failTextureReload(handle);
@@ -2121,30 +2147,54 @@ export class Textures {
 				this,
 				texture.fromFile,
 			);
-			this.reloading++;
-			file.reload(level, target).then(
-				() => this.finishReload(),
-				(error: unknown) => {
-					// A texture destroyed meanwhile took its hidden texture with it, and an engine that
-					// stopped meanwhile took every texture: its core belongs to no sketch any more. A
-					// GPU lost meanwhile took the hidden texture too, and the engine asks for the file
-					// again, so this load's failure says nothing about the file.
-					if (
-						!this.core.stopped &&
-						this.reloaders.get(handle) === file &&
-						this.stat(TEXTURE_STAT_RELOAD_TEXTURE, handle) === target.handle
-					) {
-						this.reloaders.delete(handle);
-						this.core.glue.failTextureReload(handle);
-						if (DEV)
-							console.warn(
-								`The engine could not load a texture's file again, so the texture draws without the mip levels that it lacks: ${error instanceof Error ? error.message : String(error)}`,
-							);
-					}
-					this.finishReload();
-				},
-			);
+			return { file, level, target, failures: 0 };
 		}
+		return undefined;
+	}
+
+	/**
+	 * True while the engine still waits for a load. A texture destroyed meanwhile took its hidden
+	 * texture with it, and an engine that stopped meanwhile took every texture: its core belongs to
+	 * no sketch any more. A GPU lost meanwhile took the hidden texture too, and the engine asks for
+	 * the file again, so this load's failure says nothing about the file.
+	 */
+	private wanted({ file, target }: Reload): boolean {
+		const { handle } = file.texture;
+		return (
+			!this.core.stopped &&
+			this.reloaders.get(handle) === file &&
+			this.stat(TEXTURE_STAT_RELOAD_TEXTURE, handle) === target.handle
+		);
+	}
+
+	/** Runs a load, and tries a failed one again after a wait that grows with each failure. */
+	private runReload(load: Reload): void {
+		const { file, level, target } = load;
+		this.reloading++;
+		file.reload(level, target).then(
+			() => this.finishReload(),
+			(error: unknown) => {
+				const wait = RELOAD_WAITS_MS[load.failures++];
+				if (this.wanted(load)) {
+					if (wait === undefined) this.giveUpReload(load, error);
+					else
+						setTimeout(() => {
+							this.retries.push(load);
+							if (!this.core.stopped) this.startReloads();
+						}, wait);
+				}
+				this.finishReload();
+			},
+		);
+	}
+
+	/** Leaves a texture as it is, until the next loss of the GPU asks for its file once more. */
+	private giveUpReload({ file }: Reload, error: unknown): void {
+		this.core.glue.failTextureReload(file.texture.handle);
+		if (DEV)
+			console.warn(
+				`The engine could not load a texture's file again, so the texture draws without the mip levels that it lacks: ${error instanceof Error ? error.message : String(error)}`,
+			);
 	}
 
 	private finishReload(): void {
