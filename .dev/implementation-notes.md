@@ -860,7 +860,7 @@ A feature that most pages do not use keeps its shader builds out of the start fi
 - So every WebGPU path binds a depth target that a shader reads in that way. The proposal's restrictions name only the depth texture types, so the binding follows its rules. A device on OpenGL ES that refuses it is the case to watch in device runs.
 - WebGL2 has no multisampled textures. A multisampled depth target that a shader reads lives in a renderbuffer, beside a texture of one sample. Each render pass that stores the depth blits it into that texture at its end, and bind groups read the texture. GL copies one sample of each pixel, as WebGPU's shaders read sample 0. A blit of a multisampled depth must cover the whole target, and the backend turns the scissor test off first.
 - A shader reads the depth texture with `texelFetch`. The texture's own filters are nearest, and no comparison mode is set, so it returns the depth value.
-- In the `standard` depth mode, depth textures hold 1 minus WebGPU's value. Ambient occlusion then finds the wrong surfaces, as shadows light every surface there. The mode is a test switch.
+- In the `standard` depth mode, depth textures hold 1 minus WebGPU's value. Ambient occlusion then finds the wrong surfaces, as shadows light every surface there. The water add-on's rivers, lakes and seas do not draw, and a fall loses its spray. The mode is a test switch.
 
 ## Shadows
 
