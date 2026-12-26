@@ -43,7 +43,7 @@ use crate::levels::{
 use crate::object_ranges::{ObjectRanges, STREAMED_KEY};
 use crate::outline::mask_keys;
 use crate::pieces::Piece;
-use crate::pipelines::{DrawKey, PassTargets, PipelineCache, Prepass};
+use crate::pipelines::{CustomDepth, DrawKey, PassTargets, PipelineCache, Prepass};
 use crate::shadows::CasterPasses;
 use crate::subsurface::skin_key;
 use crate::tone_mask::tone_key;
@@ -796,8 +796,11 @@ impl Layout {
             move |pipelines: &mut PipelineCache, key: DrawKey, material: u32| match drawn {
                 Drawn::Casters => shadows.pipelines(pipelines, key),
                 Drawn::Scene => {
-                    let masked = key.cuts_in_prepass(names_mask(material));
-                    pipelines.opaque_with(key, targets, prepass, masked)
+                    let custom = CustomDepth {
+                        cuts_mask: key.cuts_in_prepass(names_mask(material)),
+                        ..CustomDepth::default()
+                    };
+                    pipelines.opaque_with(key, targets, prepass, custom)
                 }
                 _ => pipelines.opaque(key, targets, prepass),
             };
