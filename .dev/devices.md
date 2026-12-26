@@ -388,6 +388,10 @@ The `physical-sky` plan measures what the physical sky costs, for [D-143](decisi
   `?without=traffic,roamers,rain,ssr,lamps,beams,signs,ground,towers`. The runner's `--switches`
   gives them to every page of a plan, so `--switches without=traffic` times the city without the
   lanes. A visitor's address and the picture tests name none, so the demo draws the whole scene.
+- The Creek takes `?without=` with any of `plants`, `trees`, `crowns`, `shrubs`, `grass`, `litter`,
+  `leaves`, `water`, `clouds`, `broken-stones`, `cliff`, `rainbow`, `relief`, `bounce`, `exposure`
+  and `vignette`. Give `?view=` six numbers, the camera's place and the point that it looks at, so
+  every page of such a run draws the same view.
 - `?settle=<seconds>` draws the demo for that long after its first frame, so a route can complete
   its circuit before the measure. `?windows=<n>` measures n windows of `?seconds=`, one after
   another, and reports each window's rate as its frames divided by its seconds. A settled page

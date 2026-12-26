@@ -269,9 +269,10 @@ const ALWAYS_REFLECT = params.get('reflect') === 'always';
 /** The reflection target's share of the render size that the address names, for the same bisect. */
 const REFLECT_SCALE = Number(params.get('reflection-scale')) || undefined;
 /**
- * The parts and effects of the scene that the address leaves out, any of `plants`, `water`, `fog`,
- * `clouds`, `bounce` and `exposure`, for a bisect or a measure by difference. Without fog, the mist
- * over the water goes too, as the HUD's fog switch takes it. Without clouds, their dome stays.
+ * The parts and effects of the scene that the address leaves out, for a bisect or a measure by
+ * difference: `plants`, or of them `trees`, `crowns`, `shrubs`, `litter` and `grass` alone; `water`,
+ * `leaves`, `rainbow`, `clouds`, `broken-stones`, `cliff`, `relief`, `bounce`, `exposure` and
+ * `vignette`. Without clouds, their dome stays, and without crowns, the trees' wood does.
  */
 const WITHOUT = new Set((params.get('without') ?? '').split(',').filter(Boolean));
 /**
@@ -534,7 +535,9 @@ export default defineSketch(async (ctx) => {
 
 	const scans = await loadScans(ctx);
 	const land = createLand(ctx, detail.land, scans);
-	const wall = createCliff(ctx, land.rim, scans);
+	const cliff = collectCreations(scene);
+	const wall = createCliff(withScene(ctx, cliff.scene), land.rim, scans);
+	if (WITHOUT.has('cliff')) cliff.hide();
 	createLips(ctx, scans);
 	page.post('loading', 'Gathering the cloud');
 	const clouds = await createClouds(ctx, quality.preset, CLOUD_OPTIONS);
@@ -555,7 +558,7 @@ export default defineSketch(async (ctx) => {
 	if (!grownFirst) page.post('growing', { done: 0, total: groups });
 	const garden = grownFirst ? loadGarden(ctx) : firstFrame.then(() => loadGarden(ctx, LATER));
 	const gardenModels = grownFirst ? await garden : undefined;
-	if (gardenModels) createGarden(ctx, gardenModels, scans);
+	if (gardenModels) createGarden(ctx, gardenModels, scans, WITHOUT);
 	else {
 		// The page's loading card waits for the garden to stand, or for its load to fail.
 		engine.settleAfter(
@@ -564,7 +567,7 @@ export default defineSketch(async (ctx) => {
 				// shows in one frame. The sun's shadow fit takes the garden in when it shows, so its edge
 				// can move for a frame or two; the picture references are drawn from the settled scene.
 				const collected = collectCreations(scene);
-				createGarden(withScene(ctx, collected.scene), models, scans);
+				createGarden(withScene(ctx, collected.scene), models, scans, WITHOUT);
 				collected.hide();
 				await Promise.all([scene.warmUp(), engine.resident(LATER.group)]);
 				collected.show();
@@ -580,17 +583,20 @@ export default defineSketch(async (ctx) => {
 		ctx,
 		scans,
 		gardenModels?.boulders ?? garden.then((models) => models.boulders),
+		WITHOUT,
 	);
 	/** The garden's plants, with those that hang on the wall. */
 	const planted = () => ({ ...placeValley(), wall });
 	let plants: Plants | undefined;
 	let grasses: Grasses | undefined;
+	const growGrasses = async (valley: ReturnType<typeof planted>) =>
+		WITHOUT.has('grass') ? undefined : createGrasses(ctx, valley, wind, camera);
 	if (!WITHOUT.has('plants')) {
 		if (grownFirst) {
 			page.post('loading', 'Planting the garden');
 			const valley = planted();
-			plants = createPlants(ctx, wind, valley, await loadPlants(ctx), scans);
-			grasses = await createGrasses(ctx, valley, wind, camera);
+			plants = createPlants(ctx, wind, valley, await loadPlants(ctx), scans, WITHOUT);
+			grasses = await growGrasses(valley);
 		} else
 			engine.settleAfter(
 				firstFrame
@@ -600,9 +606,16 @@ export default defineSketch(async (ctx) => {
 						// before they show in one frame.
 						const collected = collectCreations(scene);
 						const valley = planted();
-						const made = createPlants(withScene(ctx, collected.scene), wind, valley, models, scans);
+						const made = createPlants(
+							withScene(ctx, collected.scene),
+							wind,
+							valley,
+							models,
+							scans,
+							WITHOUT,
+						);
 						collected.hide();
-						grasses = await createGrasses(ctx, valley, wind, camera);
+						grasses = await growGrasses(valley);
 						await Promise.all([scene.warmUp(), engine.resident(LATER.group)]);
 						collected.show();
 						plants = made;

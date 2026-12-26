@@ -206,6 +206,9 @@ run('demo-device', async () => {
 		'governor',
 		'render-scale',
 		'without',
+		// The contact shadows and the bounce light, and a fixed view in place of the camera's route.
+		'effects',
+		'view',
 		// Freezes the camera route at its opening shot, for a governed row that must compare one
 		// view with itself before and after the governor's steps.
 		'still-route',

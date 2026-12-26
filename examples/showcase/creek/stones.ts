@@ -916,6 +916,7 @@ export function createStones(
 	ctx: SketchContext,
 	scans: Scans,
 	bankModels: BankModels | Promise<BankModels>,
+	without: ReadonlySet<string> = new Set(),
 ): {
 	clear(x: number, z: number): boolean;
 	/** Sets how strongly the water's ripples draw their light on the stones under it, from 0. */
@@ -1008,7 +1009,7 @@ export function createStones(
 	standBroken(
 		{ scene, geometry },
 		places
-			.filter(({ kind }) => kind === 'bank')
+			.filter(({ kind }) => kind === 'bank' && !without.has('broken-stones'))
 			.map(({ x, z, size }) => {
 				const stands = size * math.lerp(BANK.stands[0], BANK.stands[1], next());
 				const y = lowGround(x, z, BANK.foot[0] * size) + stands;
