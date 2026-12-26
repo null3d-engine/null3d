@@ -27,10 +27,10 @@ use null3d_gpu::drawlist::{
 
 use crate::bloom::bytes_of;
 use crate::camera::Mat4;
-use crate::effects::{BLOCK, BLOCK_BYTES, Block, IDENTITY};
+use crate::effects::{BLOCK, BLOCK_BYTES, Block, EFFECT_FLOATS, IDENTITY};
 use crate::frame::{RecordError, UploadArena};
 use crate::graph::{RenderScale, Size};
-use crate::pipelines::BuildsAhead;
+use crate::pipelines::{BuildsAhead, Created};
 use crate::view::{Compute, MAX_VIEWS};
 
 /// The GPU objects of the compute passes, which the frame builder's id ranges set.
@@ -141,10 +141,18 @@ pub(crate) struct ComputePasses {
     created: bool,
     /// The template that each view's pipeline was made for, and its history flag.
     pipelines: [Option<(u32, bool)>; MAX_VIEWS],
-    /// The view places whose pipeline only a frame that builds ahead created.
-    ahead: [bool; MAX_VIEWS],
+    /// The frame whose list created each view's pipeline.
+    created_in: [Created; MAX_VIEWS],
+    /// The frame being recorded, and the newest frame that drew with every pipeline built.
+    frame: u32,
+    pipelines_built: u32,
+    /// The first frame that drew on the GPU's device.
+    first_drawn: Option<u32>,
     /// What the current frame may take for built.
     builds: BuildsAhead,
+    /// The values of the last turn of each view's pass that came before its pipeline was built, or
+    /// `None` for a pass that owes no run.
+    owed: [Option<[f32; EFFECT_FLOATS]>; MAX_VIEWS],
     /// The block that each view's part of the buffer holds, or `None` before its upload.
     uploaded: [Option<Block>; MAX_VIEWS],
     /// What each view's groups bind, by the state that a group writes, or `None` before the group
@@ -184,8 +192,12 @@ impl ComputePasses {
             ids,
             created: false,
             pipelines: [None; MAX_VIEWS],
-            ahead: [false; MAX_VIEWS],
+            created_in: [Created::default(); MAX_VIEWS],
+            frame: 0,
+            pipelines_built: 0,
+            first_drawn: None,
             builds: BuildsAhead::default(),
+            owed: [None; MAX_VIEWS],
             uploaded: [None; MAX_VIEWS],
             bound: [[None; 2]; MAX_VIEWS],
             viewed: [0; MAX_VIEWS],
@@ -271,13 +283,111 @@ impl ComputePasses {
         true
     }
 
-    /// Says what the frame that starts may take for built.
-    pub(crate) fn set_builds_ahead(&mut self, builds: BuildsAhead) {
+    /// Says what the frame `frame` that starts may take for built: `pipelines_built` is the newest
+    /// frame that drew with every pipeline built.
+    pub(crate) fn set_builds(&mut self, frame: u32, builds: BuildsAhead, pipelines_built: u32) {
+        self.frame = frame;
         self.builds = builds;
+        self.pipelines_built = pipelines_built;
+    }
+
+    /// Notes that the frame draws.
+    pub(crate) fn note_drawn(&mut self) {
+        self.first_drawn.get_or_insert(self.frame);
+    }
+
+    /// True when the pipeline of the pass at view place `place` is known to be built. The first frame
+    /// that draws waits for the pipelines that exist by then. The later ones may wait for none,
+    /// though pipelines for other presets still build and no frame has drawn with every one built.
+    fn knows_built(&self, place: usize, pass: &Compute) -> bool {
+        let created = &self.created_in[place];
+        self.pipelines[place] == Some((pass.template, pass.history))
+            && if self.pipelines_built == 0 {
+                self.first_drawn.is_some_and(|first| created.made_by(first))
+            } else {
+                created.built(self.builds, self.pipelines_built)
+            }
+    }
+
+    /// Takes the turn of the pass at view place `place`, which fills the buffers of an instance draw,
+    /// and returns true when the frame runs the pass though its turn has not come. `turn` is true
+    /// when its turn comes in this frame, and `ready` once it has all that it needs but its pipeline.
+    ///
+    /// No frame waits for the pipeline of such a pass, and a dispatch without a pipeline does nothing.
+    /// So a turn that comes before the pipeline is known to be built still records its dispatch, and
+    /// the pass also owes a run with the values of that turn. A later turn settles the run. Without
+    /// one, as after a sketch switched the pass off, the first frame that knows the pipeline as built
+    /// runs it once. The pass may have run in the frame that owed, when its build ended before the
+    /// GPU's thread took that frame.
+    pub(crate) fn take_turn(
+        &mut self,
+        place: usize,
+        pass: &Compute,
+        turn: bool,
+        ready: bool,
+    ) -> bool {
+        let runs = ready && self.knows_built(place, pass);
+        if turn {
+            self.owed[place] = (!runs).then_some(pass.values);
+            return false;
+        }
+        runs && self.owed[place].is_some()
+    }
+
+    /// Settles the run that the pass at view place `place` owes, and returns the values that it runs
+    /// with.
+    pub(crate) fn settle(&mut self, place: usize) -> Option<[f32; EFFECT_FLOATS]> {
+        self.owed[place].take()
+    }
+
+    /// The first uniform that the GPU holds in the block of the view at `place`.
+    #[cfg(test)]
+    pub(crate) fn uploaded_value(&self, place: usize) -> Option<f32> {
+        self.uploaded[place].map(|block| block.values[0])
+    }
+
+    /// Forgets the run that the pass at view place `place` owes, for a view that holds another pass
+    /// or none.
+    pub(crate) fn forget_run(&mut self, place: usize) {
+        self.owed[place] = None;
+    }
+
+    /// Records the pipeline of the pass at view place `place` when its template changed or the thread
+    /// that draws may hold it. Returns true when the frame created it. A pipeline among the frame's
+    /// first commands builds in the background, and one that follows other commands builds at once.
+    pub(crate) fn request_pipeline(
+        &mut self,
+        list: &mut DrawList,
+        place: usize,
+        pass: &Compute,
+    ) -> Result<bool, RecordError> {
+        let pipeline = (pass.template, pass.history);
+        if self.pipelines[place] != Some(pipeline) {
+            self.created_in[place] = Created::default();
+            self.pipelines[place] = Some(pipeline);
+            self.bound[place] = [None; 2];
+        }
+        if !self.created_in[place].wanted(self.frame, self.builds, self.pipelines_built) {
+            return Ok(false);
+        }
+        list.push(
+            Op::CreateComputePipeline,
+            &[
+                self.ids.first_pipeline + place as u32,
+                pass.template,
+                pipeline_format(
+                    pass.format,
+                    pass.buffers.is_some(),
+                    pass.maps.any(),
+                    pass.history,
+                ),
+            ],
+        )?;
+        Ok(true)
     }
 
     /// Makes the buffer when the GPU lacks it, records the pipeline of the pass at view place
-    /// `place` when its template changed or the thread that draws may hold it, uploads its block
+    /// `place` when no earlier command of the frame did, uploads its block
     /// when it changed, and binds it to its target in `target` when the group is new or the frame
     /// made the plan's textures again (`textures_made`). `drawn` is the pass's target size in
     /// texels, `canvas` the canvas's size and `scale` the render scale, `clock` the sketch time and
@@ -307,30 +417,7 @@ impl ComputePasses {
             )?;
             self.created = true;
         }
-        let pipeline = (pass.template, pass.history);
-        let changed = self.pipelines[place] != Some(pipeline);
-        // The thread that draws may hold a pipeline that only a frame building ahead created.
-        let held = self.ahead[place] && self.builds.stalled && !self.builds.ahead;
-        if changed || held {
-            list.push(
-                Op::CreateComputePipeline,
-                &[
-                    ids.first_pipeline + place as u32,
-                    pass.template,
-                    pipeline_format(
-                        pass.format,
-                        pass.buffers.is_some(),
-                        pass.maps.any(),
-                        pass.history,
-                    ),
-                ],
-            )?;
-            self.ahead[place] = self.builds.ahead;
-        }
-        if changed {
-            self.pipelines[place] = Some(pipeline);
-            self.bound[place] = [None; 2];
-        }
+        self.request_pipeline(list, place, pass)?;
         let render = Size::Full.viewport(canvas, scale);
         let (width, height) = (drawn.0.max(1) as f32, drawn.1.max(1) as f32);
         let block = Block {
@@ -606,6 +693,8 @@ impl ComputePasses {
     pub(crate) fn reset_gpu(&mut self) {
         self.created = false;
         self.pipelines = [None; MAX_VIEWS];
+        self.created_in = [Created::default(); MAX_VIEWS];
+        self.first_drawn = None;
         self.uploaded = [None; MAX_VIEWS];
         self.bound = [[None; 2]; MAX_VIEWS];
         self.viewed = [0; MAX_VIEWS];
