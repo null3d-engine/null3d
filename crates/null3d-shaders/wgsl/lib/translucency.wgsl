@@ -6,7 +6,8 @@
 // Khronos sample renderer draws it: a leaf, a petal or an ear lets part of the light that reaches
 // its back through to its front. Of the surface's diffuse light, the diffuse transmission's share
 // passes through, and the front keeps the rest. The light from behind spreads as a Lambert surface
-// spreads it, through the material's transmission color, and the base color does not tint it.
+// spreads it, through the material's transmission color, and the base color does not tint it. In an
+// instance batch with colors, each instance's color tints it.
 //
 // The scene's lights gather the light that reaches the back while they light the front: each
 // direct light adds its color times the cosine of its angle with the back's normal, after its

@@ -2222,7 +2222,7 @@ export interface StandardValues extends MaterialOptions {
 	/**
 	 * The color that tints the light that passes through to the surface's other side, in the forms
 	 * that `color` takes. The base color does not tint it, as glTF says, so give a leaf its green
-	 * here. The default is white.
+	 * here. In a batch with colors, each instance's color tints it too. The default is white.
 	 */
 	diffuseTransmissionColor?: ColorInput;
 	/**
