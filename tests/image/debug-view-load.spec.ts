@@ -96,6 +96,7 @@ for (const gpu of ['webgpu', 'webgl2'] as const)
 			await routeUntilEnded(page.context(), VIEW_FILE, (route) => route.abort());
 			await page.goto(`debug-view-load.html?gpu=${gpu}&${mode.query}`);
 			await page.locator('body[data-drawn]').waitFor();
+			await expect.poll(async () => near(await middle(page), RED)).toBe(true);
 			await askNormals(page);
 			await expect.poll(() => errors.length).toBeGreaterThan(0);
 			expect(errors[0]).toContain("the debug drawing 'debug_view' did not load");
