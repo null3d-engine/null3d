@@ -680,13 +680,15 @@ export function createCloth(ctx: SketchContext, options: ClothOptions): Cloth {
 	let waited = 0;
 	const world = new Float64Array(16);
 	const shared = typeof SharedArrayBuffer !== 'undefined';
+	const whiteTexel = new Uint8Array([255, 255, 255, 255]);
 	const white = ctx.textures.fromData({
 		width: 1,
 		height: 1,
-		data: new Uint8Array([255, 255, 255, 255]),
+		data: whiteTexel,
+		remake: () => whiteTexel,
 	});
 
-	const weave = ctx.textures.fromData(weaveOf());
+	const weave = ctx.textures.fromData({ ...weaveOf(), remake: () => weaveOf().data });
 
 	const guard = (call: string) => {
 		if (destroyed)
@@ -1072,7 +1074,13 @@ export function createCloth(ctx: SketchContext, options: ClothOptions): Cloth {
 	const stripes = (colors: readonly ColorInput[], count: number): Texture => {
 		const data = new Uint8Array(count * 4);
 		for (let k = 0; k < count; k++) data.set(bytes(colors[k % colors.length] as ColorInput), k * 4);
-		return ctx.textures.fromData({ width: count, height: 1, data, filter: 'nearest' });
+		return ctx.textures.fromData({
+			width: count,
+			height: 1,
+			data,
+			remake: () => data,
+			filter: 'nearest',
+		});
 	};
 
 	/** Takes a call's pieces out of the scene, and frees what the call made. */

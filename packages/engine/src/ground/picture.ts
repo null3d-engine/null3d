@@ -261,19 +261,22 @@ export function groundPicture(
 		throw new Error(
 			`groundPicture() got the resolution ${resolution}, which is not a whole number from 2 to ${textures.maxSize}.`,
 		);
-	const texels = pictureTexels(options, size, center, resolution);
+	const sample = () => pictureTexels(options, size, center, resolution);
+	const texels = sample();
 	const groundHeights = textures.fromData({
 		width: resolution,
 		height: resolution,
 		depth: 2,
 		format: 'rgba16float',
 		data: texels.heights,
+		remake: () => sample().heights,
 		wrap: 'clamp',
 	});
 	const groundTints = textures.fromData({
 		width: resolution,
 		height: resolution,
 		data: texels.tints,
+		remake: () => sample().tints,
 		colorSpace: 'srgb',
 		wrap: 'clamp',
 		mipmaps: true,
