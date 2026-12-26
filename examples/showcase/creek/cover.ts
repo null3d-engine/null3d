@@ -126,6 +126,12 @@ export interface Grasses {
 	fit(): void;
 }
 
+/**
+ * How far from the camera the grass casts shadows, in meters: about the garden's near half in a view
+ * among the trees. A view of the whole island draws them a few pixels long, under the crowns' shade.
+ */
+const GRASS_SHADE = 24;
+
 /** Grows the sedge on the creek's banks and the low grass in the garden. */
 export async function createGrasses(
 	ctx: SketchContext,
@@ -144,6 +150,7 @@ export async function createGrasses(
 			wind: wind.field,
 			sway: SEDGE.sway,
 			swayDistance: swayDistance(),
+			shadowDistance: GRASS_SHADE,
 			camera,
 			// A device that draws directly takes no draw whose count the GPU writes once its first frame
 			// has drawn, and a live page grows the grass later than that. The page places the tufts itself

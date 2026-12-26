@@ -500,9 +500,8 @@ export function whitened(arrays: MeshArrays): MeshArrays {
 
 /**
  * The dark, weathered stone of the finished rock models: worn round and smooth, moss on
- * what faces up, and a dark wet band where one stands in the creek. Its far
- * faces cast its shadow, so no triangle of its lit side turns black in a low sun, and `castInside`
- * closes the gap that they leave at its foot.
+ * what faces up, and a dark wet band where one stands in the creek. The stones of it cast no shadow
+ * of their own: `castInside` casts it.
  */
 export const boulderRock = (
 	materials: SketchContext['materials'],
@@ -515,7 +514,6 @@ export const boulderRock = (
 		wet: 0.85,
 		splash: 0.2,
 		foot: 0.06,
-		shadowSide: 'auto',
 	});
 
 /** The dark, cracked rock of the banks' cut stones, wet where one stands in the creek. */
@@ -533,7 +531,7 @@ export const bankRock = (
 		shadowSide: 'auto',
 	});
 
-/** The size of the hidden copy that fills a boulder's shadow, as a share of the boulder's. */
+/** The size of the hidden copy that casts a boulder's shadow, as a share of the boulder's. */
 const CASTER = 0.94;
 
 /**
@@ -549,10 +547,10 @@ function casterForm(mesh: MeshGeometry): MeshGeometry {
 }
 
 /**
- * Fills the shadows of a batch of boulders from hidden copies a little inside them, which cast with
- * all their faces. The boulders' own shadows give the outline and start late under a foot that leans
- * out; the copies shade the ground up to the foot. They lie under the skin, so they blacken no
- * triangle of its lit side. `stands` holds the middle of each stone's foot.
+ * Casts the shadows of a batch of boulders from hidden copies a little inside them, with all their
+ * faces, so the shade reaches the ground right up to the foot. The copies lie under the skin, so they
+ * blacken no triangle of its lit side in a low sun. The boulders themselves cast none, since a second
+ * shadow in the same place shows nothing. `stands` holds the middle of each stone's foot.
  */
 export function castInside(
 	scene: SketchContext['scene'],
