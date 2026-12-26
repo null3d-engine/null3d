@@ -768,18 +768,6 @@ function copy(
 	for (let k = 0; k < count; k++) to[at + k] = from[start + k] as number;
 }
 
-/** The color of the light that shines through leaves of one material: a bright mean of their own. */
-function throughColor(block: Float32Array): [number, number, number] {
-	const from = block[L.H_COLOR_AT] as number;
-	const to = block[L.H_STONE_AT] as number;
-	const sum: [number, number, number] = [0, 0, 0];
-	for (let k = from; k < to; k++) {
-		const c = ((k - from) % L.COLOR) as 0 | 1 | 2;
-		sum[c] += block[k] as number;
-	}
-	return sum.map((x) => Math.min(1, (x * 1.4 * L.COLOR) / (to - from))) as typeof sum;
-}
-
 /** Writes the wind's settings into the block. Without a wind the air stands still. */
 export function writeLeafAir(block: Float32Array, wind: LeafWind | undefined): void {
 	const at = L.H_AIR;
@@ -986,9 +974,8 @@ export function showLeaves(
 				}),
 			)
 		: undefined;
-	material ??=
-		drawn ??
-		made(ctx.materials.standard({ ...look, diffuseTransmissionColor: throughColor(ready) }));
+	// The light through a leaf takes the color of its row, so the plain material leaves it white.
+	material ??= drawn ?? made(ctx.materials.standard(look));
 	const layers = options.layers !== undefined && { layers: options.layers };
 	/** Batches of the same rows: one that shows the leaves, and one that only casts their shadows. */
 	const batches = (rows: number, dynamic: boolean) => {
