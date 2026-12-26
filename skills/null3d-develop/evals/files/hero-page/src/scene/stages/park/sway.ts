@@ -474,8 +474,10 @@ fn surface(input: SurfaceInput) -> Surface {
         let t = across2 * duv1.x + across1 * duv2.x;
         let b = across2 * duv1.y + across1 * duv2.y;
         // Pixel rows count down on WebGPU and up on WebGL2. The turn between the screen's axes gives
-        // the sign that keeps the frame true on both. The map's green points up the image.
-        let turn = sign(dot(cross(dp1, dp2), n));
+        // the sign that keeps the frame true on both. On the back of a leaf a bump is a hollow, so the
+        // frame turns round there. The map's green points up the image.
+        let facing = select(-1.0, 1.0, input.frontFacing);
+        let turn = facing * sign(dot(cross(dp1, dp2), n));
         let scale = turn * inverseSqrt(max(max(dot(t, t), dot(b, b)), 1e-20));
         let mapped = normalize(t * (bent.x * scale) - b * (bent.y * scale) + n * bent.z);
         s.normal = mapped;

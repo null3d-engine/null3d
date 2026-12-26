@@ -2,7 +2,8 @@
 // and however the map lies on the mesh. Pixel rows count down on WebGPU and up on WebGL2, so a
 // shader that builds the map's directions from screen changes alone lights the wrong side: the
 // right one on WebGPU, and the lower one on WebGL2. The page draws four domes lit from the upper
-// left, and the test compares the two halves of each.
+// left, and the test compares the two halves of each. On the back of a square a dome is a hollow, so
+// there the other half must be the bright one.
 import { expect, type Page, test } from '@playwright/test';
 
 const SKETCH = '/tests/pages/sketches/map-frame-sketch.ts';
@@ -78,8 +79,13 @@ for (const [name, gpu] of [
 	['compatibility mode', 'gpu=compat'],
 	['WebGL2', 'gpu=webgl2'],
 ] as const)
-	for (const material of ['frame', 'sway'])
-		test(`the ${material} material lights a mapped bump from the light's side, on ${name}`, async ({
+	for (const [material, side] of [
+		['frame', 'front'],
+		['frame', 'back'],
+		['sway', 'front'],
+		['sway', 'back'],
+	] as const)
+		test(`the ${material} material lights a mapped bump from the light's side, on the ${side}, on ${name}`, async ({
 			page,
 			browserName,
 		}, info) => {
@@ -88,12 +94,18 @@ for (const [name, gpu] of [
 				'the custom material builds take a while on a software GPU',
 			);
 			test.setTimeout(180_000);
-			const found = leads(await held(page, `material=${material}&${gpu}`));
+			const found = leads(await held(page, `material=${material}&side=${side}&${gpu}`));
 			for (const [column, { mean, left, upper }] of found.entries()) {
 				expect(mean, `the light of the dome that lies ${LAYOUTS[column]}`).toBeGreaterThan(
 					LEAST_LIGHT,
 				);
-				expect(left, `left over right, ${LAYOUTS[column]}`).toBeGreaterThan(LEAST_LEAD);
-				expect(upper, `upper over lower, ${LAYOUTS[column]}`).toBeGreaterThan(LEAST_LEAD);
+				for (const [halves, lead] of [
+					['left over right', left],
+					['upper over lower', upper],
+				] as const)
+					expect(
+						side === 'front' ? lead : 1 / lead,
+						`${halves}, ${LAYOUTS[column]}`,
+					).toBeGreaterThan(LEAST_LEAD);
 			}
 		});
