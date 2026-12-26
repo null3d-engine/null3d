@@ -967,14 +967,19 @@ const LIGHT_UNITS: Readonly<Record<number, 'lumen' | 'lux'>> = {
 let nextLitKey = 1;
 
 /**
- * A level of light in steps of half a doubling, from 1 up, or 0 for none: what the lighting state
- * takes of a light's intensity or of a channel of its color. A change of less than a factor of about
- * 1.4 often keeps its step, so a light that flickers a little does not change the state at each
- * frame, and one that brightens or dims by more does.
+ * The level of light of `values[index]` in steps of half a doubling, from 1 up, or 0 for none: what
+ * the lighting state takes of a light's intensity or of a channel of its color. A change of less
+ * than a factor of about 1.4 often keeps its step, so a light that flickers a little does not change
+ * the state at each frame, and one that brightens or dims by more does. It reads the number from its
+ * array and gives a small whole number, so no fraction crosses a call: on the browser's middle tier,
+ * a fraction that crosses a call that is not inlined is boxed in a new object, in every frame of a
+ * light whose intensity the sketch sets.
  */
-function levelStep(value: number): number {
+function levelStep(values: Float64Array, index: number): number {
+	const value = values[index] as number;
 	if (!(value > 0)) return 0;
-	return Math.min(Math.max(Math.round(Math.log2(value) * 2) + 512, 1), 1023);
+	const step = (Math.round(Math.log2(value) * 2) + 512) | 0;
+	return step < 1 ? 1 : step > 1023 ? 1023 : step;
 }
 
 /**
@@ -2493,9 +2498,12 @@ export class Light extends Object3D {
 		this.scene.noteLight(this);
 	}
 
-	/** @internal Notes the light's intensity `value` for the scene's lighting state. */
-	noteIntensity(value: number): void {
-		const step = levelStep(value);
+	/**
+	 * @internal Notes the light's intensity for the scene's lighting state, from the core's call
+	 * values, which hold it for the call that set it.
+	 */
+	noteIntensity(): void {
+		const step = levelStep(this.scene.core.callValues(), 0);
 		if (step === this.intensityStep) return;
 		this.intensityStep = step;
 		this.scene.noteLight(this, true);
@@ -2505,9 +2513,7 @@ export class Light extends Object3D {
 	noteColor(): void {
 		const { linear } = this;
 		const steps =
-			(levelStep(linear[0] as number) << 20) |
-			(levelStep(linear[1] as number) << 10) |
-			levelStep(linear[2] as number);
+			(levelStep(linear, 0) << 20) | (levelStep(linear, 1) << 10) | levelStep(linear, 2);
 		if (steps === this.colorSteps) return;
 		this.colorSteps = steps;
 		this.scene.noteLight(this, true);
@@ -2628,9 +2634,8 @@ export class Light extends Object3D {
 		if (DEV) checkLightValue(this, call, which, core.callValues()[0] as number);
 		core.glue.setLightValue(this.id, which);
 		if (which === C.LIGHT_VALUE_INTENSITY) {
-			const value = core.callValues()[0] as number;
-			this.noteIntensity(value);
-			this.noteShine(LIGHT_SHINE_INTENSITY, value > 0);
+			this.noteIntensity();
+			this.noteShine(LIGHT_SHINE_INTENSITY, (core.callValues()[0] as number) > 0);
 		}
 	}
 
@@ -2644,7 +2649,7 @@ export class Light extends Object3D {
 		if (DEV) checkLightValue(this, call, which, value);
 		core.glue.setLightValue(this.id, which);
 		if (which === C.LIGHT_VALUE_INTENSITY) {
-			this.noteIntensity(value);
+			this.noteIntensity();
 			this.noteShine(LIGHT_SHINE_INTENSITY, value > 0);
 		}
 	}
@@ -5342,7 +5347,7 @@ export class Scene implements ViewHolder {
 				values[0] = value;
 				core.glue.setLightValue(object.id, which);
 				if (which === C.LIGHT_VALUE_INTENSITY) {
-					object.noteIntensity(value);
+					object.noteIntensity();
 					object.noteShine(LIGHT_SHINE_INTENSITY, value > 0);
 				}
 			}
