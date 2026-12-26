@@ -141,7 +141,11 @@ fn instance_ranges(commands: &[(Op, Vec<u32>)]) -> Vec<(u32, u32, u32)> {
 
 #[test]
 fn a_slice_that_a_moving_source_outgrows_moves_with_its_draws() {
-    let mut world = World::counting();
+    let mut world = World::with_config(null3d_render::gpu_driven::RendererConfig {
+        fixed_level_slots: 0,
+        leave_out_unseen: false,
+        ..Default::default()
+    });
     give_levels(&mut world, 0b110);
     ball_at(&mut world, 20.0);
     world.record(true);
@@ -180,13 +184,13 @@ fn indirect_draws(world: &mut World) -> usize {
 
 #[test]
 fn each_level_has_a_bucket_and_a_fade_bucket_whose_pipelines_dither_on_webgpu() {
-    let plain = indirect_draws(&mut World::new());
+    let plain = indirect_draws(&mut World::drawing_all());
     // Two lower levels add two buckets, and the fading bands a fade bucket for each of the three
     // levels, each with one draw in each view that draws the scene's layout.
-    let mut world = World::new();
+    let mut world = World::drawing_all();
     give_levels(&mut world, 0b110);
     let fading = indirect_draws(&mut world);
-    let mut crisp = World::new();
+    let mut crisp = World::drawing_all();
     give_levels(&mut crisp, 0b110 << 16);
     let switching = indirect_draws(&mut crisp);
     assert!(switching > plain, "{plain} {switching}");
@@ -215,12 +219,12 @@ fn each_level_has_a_bucket_and_a_fade_bucket_whose_pipelines_dither_on_webgpu() 
 
 #[test]
 fn a_level_that_switches_at_once_adds_no_fade_bucket() {
-    let mut world = World::new();
+    let mut world = World::drawing_all();
     give_levels(&mut world, 0b110);
     let fading = indirect_draws(&mut world);
     // A level measured by the asset tool changes the picture by under a pixel at its switch, so
     // it hands over at once and takes no fade bucket.
-    let mut crisp = World::new();
+    let mut crisp = World::drawing_all();
     give_levels(&mut crisp, 0b110 << 16);
     assert!(indirect_draws(&mut crisp) < fading);
 }
@@ -237,10 +241,10 @@ fn a_measured_level_fades_only_above_the_governed_threshold() {
         (2.0, true, true),
         (4.0, true, true),
     ] {
-        let mut world = World::new();
+        let mut world = World::drawing_all();
         give_levels(&mut world, 0b110 << 16);
         let crisp = indirect_draws(&mut world);
-        let mut world = World::new();
+        let mut world = World::drawing_all();
         give_levels(&mut world, 0b110 << 16);
         world
             .renderer
@@ -254,7 +258,7 @@ fn a_measured_level_fades_only_above_the_governed_threshold() {
     }
     // Above it, a measured set draws the buckets of a set that names its fades, and at the default
     // threshold it draws none of them.
-    let mut measured = World::new();
+    let mut measured = World::drawing_all();
     give_levels(&mut measured, 0b110 << 16);
     measured
         .renderer
@@ -264,9 +268,9 @@ fn a_measured_level_fades_only_above_the_governed_threshold() {
             governed: true,
             ..LevelQuality::default()
         });
-    let mut named = World::new();
+    let mut named = World::drawing_all();
     give_levels(&mut named, 0b110);
-    let mut crisp = World::new();
+    let mut crisp = World::drawing_all();
     give_levels(&mut crisp, 0b110 << 16);
     // The raise's first frame builds the fades' pipelines, and the next one takes the raise.
     measured.record(true);

@@ -862,6 +862,7 @@ fn a_crowd_of_skinned_objects_fits_the_draw_list_with_the_skinning_pass() {
     // camera's bundle, so the list needs room in proportion to the buckets.
     let config = RendererConfig {
         skinning: SkinningMode::LEAN,
+        leave_out_unseen: false,
         ..RendererConfig::default()
     };
     let renderer = GpuDrivenRenderer::new(config);

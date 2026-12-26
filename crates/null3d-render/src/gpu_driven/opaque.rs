@@ -455,6 +455,7 @@ pub(super) fn record_pick(
         // A pick build shades no surface, so its pipeline takes no scene group.
         scene: 0,
         only: None,
+        seen: false,
     };
     draws.record(
         list,
@@ -490,6 +491,8 @@ struct Draws<'a> {
     scene: u32,
     /// The buckets that the bundle draws, or `None` for every bucket.
     only: Option<&'a OccluderBuckets>,
+    /// True for a bundle that leaves out the buckets that its view does not see.
+    seen: bool,
 }
 
 impl<'a> Draws<'a> {
@@ -537,6 +540,11 @@ impl<'a> Draws<'a> {
             },
             scene: ids::MATERIAL_SCENE_GROUPS,
             only,
+            seen: counts.is_none()
+                && matches!(
+                    kind,
+                    Bundle::Opaque | Bundle::Alone | Bundle::Prepass | Bundle::Tile
+                ),
         }
     }
 
@@ -610,6 +618,7 @@ impl<'a> Draws<'a> {
             motion,
             scene,
             only,
+            seen,
         } = *self;
         let (mut pipeline, mut vertices, mut indices) = (None, None, None);
         let mut last_vertices = None;
@@ -623,17 +632,17 @@ impl<'a> Draws<'a> {
             // A feature-instance draw's count is the GPU's, so it takes its indirect draw on both
             // paths.
             let counts = counts.filter(|_| bucket.feature == 0);
-            // A level that holds no copy draws nothing. A bundle leaves out the draws of a level
-            // that the frame's counts have found idle, with its pieces' draws, and a direct pass
-            // leaves out a level's bucket whose count is 0.
-            let empty_level = match counts {
-                Some(counts) => {
-                    layout.marks.get(b).is_some_and(|&mark| mark != 0)
-                        && counts.get(b).copied().unwrap_or(0) == 0
+            // A bucket that holds no copy draws nothing. A direct pass leaves out each bucket whose
+            // count is 0. A bundle leaves out the buckets outside its view, and the draws of a
+            // level that the frame's counts have found idle, with its pieces' draws.
+            let empty = match counts {
+                Some(counts) => counts.get(b).copied().unwrap_or(0) == 0,
+                None => {
+                    layout.idle.get(b).copied().unwrap_or(false)
+                        || seen && !layout.seen.holds(view, b)
                 }
-                None => layout.idle.get(b).copied().unwrap_or(false),
             };
-            if empty_level {
+            if empty {
                 continue;
             }
             let id = pipeline_of(bucket);

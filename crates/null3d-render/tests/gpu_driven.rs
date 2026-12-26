@@ -421,7 +421,7 @@ fn a_new_canvas_size_resizes_the_canvas_and_its_targets_in_the_same_frame() {
 
 #[test]
 fn a_structure_change_rebuilds_the_buckets() {
-    let mut world = World::new();
+    let mut world = World::drawing_all();
     let mut mock = MockBackend::default();
     world.record(true);
     mock.replay(world.renderer.list(1).words()).unwrap();
@@ -1445,14 +1445,15 @@ fn the_direct_path_uploads_each_bucket_s_visible_copies() {
 
 /// The direct path's instance buffer binds at vertex slot 1 and no group reads it, so the device's
 /// largest buffer bounds it, not its largest storage binding. A batch that draws inside a distance
-/// band takes a fading bucket beside its bucket, which doubles its rows: the compacted layout then
-/// passes the binding, while the sources still fit the binding that they must obey.
+/// band takes a fading bucket beside its bucket. Rows at the band's end count toward both, so the
+/// compacted layout then passes the binding, while the sources still fit the binding that they must
+/// obey.
 #[test]
 fn the_direct_path_sizes_its_instance_buffer_past_the_storage_binding() {
     /// The box mesh that the world's first objects draw, by engine id.
     const BOX: u32 = 1;
     let binding = 1024 * 1024;
-    let rows = 10_000;
+    let rows = 16_000;
     let mut world = World::with_config(RendererConfig {
         direct_draws: true,
         storage_binding_bytes: binding,
@@ -1466,7 +1467,8 @@ fn the_direct_path_sizes_its_instance_buffer_past_the_storage_binding() {
         .unwrap();
     let batch = world.batches.get_mut(batch).unwrap();
     batch.set_active_count(rows).unwrap();
-    batch.set_draw_range(0.0, 100.0);
+    // The rows lie 20 meters from the camera, in the band where the range's end fades.
+    batch.set_draw_range(0.0, 20.5);
     world.record(true);
     let commands = world.commands();
     let visible = commands

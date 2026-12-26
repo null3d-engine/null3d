@@ -45,7 +45,7 @@ const SUN: SunShadow = SunShadow {
 /// The common world with the sun casting `shadow`. The lit box and the lit ball cast shadows and
 /// receive them, and the unlit box receives them. The batch does neither.
 fn shadowed(shadow: SunShadow) -> World {
-    let mut world = World::new();
+    let mut world = World::drawing_all();
     let [lit_box, unlit_box, ball, _] = world.objects[..] else {
         panic!("four objects")
     };

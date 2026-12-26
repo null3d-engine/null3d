@@ -148,6 +148,7 @@ mod motion;
 mod occlusion_check;
 mod opaque;
 mod pyramid;
+mod seen;
 mod shadow;
 mod skin;
 mod transparent;
@@ -1062,6 +1063,10 @@ pub struct RendererConfig {
     /// hold a copy of every source of the set in each level, so no frame counts their copies.
     /// 0 counts the copies of every set in every frame, as the tests of the count ask.
     pub fixed_level_slots: u32,
+    /// True to leave the draws of the buckets that a view cannot see out of the view's bundles, as
+    /// `seen.rs` finds them. False keeps a draw of every bucket in each view, as the tests of the
+    /// buckets ask.
+    pub leave_out_unseen: bool,
 }
 
 impl Default for RendererConfig {
@@ -1083,6 +1088,7 @@ impl Default for RendererConfig {
             direct_draws: false,
             cascade_depth: CascadeDepth::default(),
             fixed_level_slots: layout::FIXED_LEVEL_SLOTS,
+            leave_out_unseen: true,
         }
     }
 }
@@ -1672,19 +1678,40 @@ impl GpuDrivenRenderer {
         }
     }
 
+    /// For each bucket of the layout that `view` draws, true when the view's bundles hold it, on
+    /// the path that culls on the GPU, or when it held a copy in the last recorded frame, on the
+    /// direct path. For tests; it allocates the list.
+    pub fn drawn_buckets(&self, view: ViewId) -> Vec<bool> {
+        let layout = if view.is_camera() {
+            &self.layout
+        } else {
+            &self.casters
+        };
+        let counts = self.direct.counts(view);
+        (0..layout.buckets.len())
+            .map(|bucket| {
+                if self.config.direct_draws {
+                    counts.get(bucket).is_some_and(|&count| count > 0)
+                } else {
+                    layout.seen.holds(view, bucket)
+                }
+            })
+            .collect()
+    }
+
     /// Sizes each level's slice of every view's compacted instance buffer to the copies that this
     /// frame's views draw, in every layout that holds a level's buckets. A set of levels then
     /// takes the room of its sources in each view, instead of the room of a whole level for each.
+    /// On the path that culls on the GPU, it also notes the buckets that each view sees.
     fn fit_level_copies(
         &mut self,
         input: &FrameInput<'_>,
         parity: usize,
         shadow: Option<&shadows::ShadowFrame>,
     ) -> Result<(), RecordError> {
+        self.layout.seen.forget_counts();
+        self.casters.seen.forget_counts();
         let settings = &self.settings;
-        if !settings.levels().any() {
-            return Ok(());
-        }
         // The camera view's rule picks the levels of the plain, outlined, subsurface and motion
         // views, which have no camera of their own. Each shadow view picks the casters' levels in
         // its own texels.
@@ -1693,6 +1720,8 @@ impl GpuDrivenRenderer {
         };
         let camera = camera.camera;
         let plain = copies::CopyView {
+            id: ViewId::CAMERA,
+            layers: u32::MAX,
             rule: settings.level_view(ViewId::CAMERA, input.canvas),
             camera,
             frustum: None,
@@ -1705,6 +1734,8 @@ impl GpuDrivenRenderer {
             let frame = shadows::shadow_view_frame(view, shadow, tiles);
             if let (Some(rule), Some(frame)) = (rule, frame) {
                 shadow_views.push(copies::CopyView {
+                    id: view,
+                    layers: frame.layers,
                     rule,
                     camera,
                     frustum: Some(frame.frustum),
@@ -1721,6 +1752,8 @@ impl GpuDrivenRenderer {
             if let Some(frame) = frame {
                 let view = ViewId::from_index(index);
                 views.push(copies::CopyView {
+                    id: view,
+                    layers: frame.layers,
                     rule: settings.level_view(view, input.canvas),
                     camera: frame.camera,
                     frustum: (!watches).then_some(frame.frustum),
@@ -1734,12 +1767,19 @@ impl GpuDrivenRenderer {
             scattering,
             moving,
             tone,
+            config,
             copy_offsets,
             settings,
             ..
         } = self;
         let scene = input.scene;
         let batches = input.batches;
+        // The direct path knows each bucket's own count, so it needs no test of what a view sees.
+        let tests = config.leave_out_unseen && !config.direct_draws;
+        if tests {
+            layout.begin_seen(&views);
+            casters.begin_seen(&shadow_views);
+        }
         for (drawn, drawn_by) in [
             (&mut *layout, &views[..]),
             (casters, &shadow_views[..]),
@@ -1757,6 +1797,10 @@ impl GpuDrivenRenderer {
                 input.jobs,
                 watches,
             )?;
+        }
+        if tests {
+            layout.see_sources(scene, batches, &views, parity, copy_offsets);
+            casters.see_sources(scene, batches, &shadow_views, parity, copy_offsets);
         }
         // The staged levels' watches read the levels that the camera's layout put copies in.
         if settings.watches_stages() {
@@ -3111,13 +3155,20 @@ impl GpuDrivenRenderer {
             let records = index >= first_to_apply;
             let occludes = occlusion && self.graph.occludes(view);
             let redepth = occludes && occluders_changed && !self.config.direct_draws;
+            // A view that sees other buckets than its bundles hold records them again.
+            let sees_others = !self.config.direct_draws
+                && self.frames[index].is_some()
+                && self.layout.seen.settle(view);
+            if sees_others && !records {
+                self.record_view_bundles(list, view, occludes, scene_targets, depth_pass)?;
+            }
             if !records && !pyramid_made {
                 if redepth {
                     self.record_occluders(list, view, scene_targets.occluder_depth())?;
                 }
                 continue;
             }
-            let (layout, meshes) = (&self.layout, &self.meshes);
+            let layout = &self.layout;
             let recreated = shared_recreated || pyramid_made;
             if self.config.direct_draws {
                 self.culling
@@ -3139,42 +3190,7 @@ impl GpuDrivenRenderer {
                 }
                 continue;
             }
-            // With occlusion culling, the depth prepass and the opaque pass draw the second set of
-            // indirect draws, and the occluders' pass the first, into its depth target alone.
-            let first_draw = if occludes {
-                layout.draws.len() as u32
-            } else {
-                0
-            };
-            // A view leaves out the objects whose maps show a target that is not ready for it.
-            let hidden_targets = self.settings.hidden_targets(view);
-            let textures = self.settings.textures();
-            let hidden = |group| textures.group_pass_views(group) & hidden_targets != 0;
-            let alone = self.settings.draws_alone(view);
-            let kind = if alone { Bundle::Alone } else { Bundle::Opaque };
-            opaque::record_bundle(
-                list,
-                view,
-                layout,
-                meshes,
-                scene_targets,
-                kind,
-                first_draw,
-                &hidden,
-            )?;
-            if depth_pass != Prepass::Off && !alone {
-                let depth = Bundle::Prepass;
-                opaque::record_bundle(
-                    list,
-                    view,
-                    layout,
-                    meshes,
-                    scene_targets.prepass(),
-                    depth,
-                    first_draw,
-                    &hidden,
-                )?;
-            }
+            self.record_view_bundles(list, view, occludes, scene_targets, depth_pass)?;
             if occludes {
                 self.record_occluders(list, view, scene_targets.occluder_depth())?;
             }
@@ -3250,21 +3266,42 @@ impl GpuDrivenRenderer {
         } else {
             first_new_tile
         };
-        let shadow_views = (first_cascade_to_apply..cascades)
-            .map(ViewId::cascade)
-            .chain((first_tile_to_apply..tiles).map(ViewId::tile));
-        for view in shadow_views {
+        let shadow_views = (0..cascades)
+            .map(|cascade| (ViewId::cascade(cascade), cascade >= first_cascade_to_apply))
+            .chain((0..tiles).map(|tile| (ViewId::tile(tile), tile >= first_tile_to_apply)));
+        for (view, applies) in shadow_views {
+            let draws = match (view.cascade_index(), view.tile_index()) {
+                (Some(cascade), _) => shadow.as_ref().is_some_and(|s| s.draws(cascade)),
+                (_, Some(tile)) => self.tiles.frame(tile).is_some(),
+                _ => false,
+            };
+            // A view that sees other buckets than its bundle holds records it again.
+            let sees_others = !self.config.direct_draws && draws && self.casters.seen.settle(view);
+            if !applies && !sees_others {
+                continue;
+            }
             let recreated = shared_recreated || casters_recreated;
             if self.config.direct_draws {
                 self.culling
                     .apply_direct(list, view, &self.casters, binding_bytes)?;
                 continue;
             }
-            let culled_made =
-                self.culling
-                    .apply(list, view, &self.casters, recreated, binding_bytes, false)?;
-            self.clusters
-                .apply(list, view, clusters_recreated || culled_made, binding_bytes)?;
+            if applies {
+                let culled_made = self.culling.apply(
+                    list,
+                    view,
+                    &self.casters,
+                    recreated,
+                    binding_bytes,
+                    false,
+                )?;
+                self.clusters.apply(
+                    list,
+                    view,
+                    clusters_recreated || culled_made,
+                    binding_bytes,
+                )?;
+            }
             let (casters, meshes) = (&self.casters, &self.meshes);
             let (targets, kind) = if view.tile_index().is_some() {
                 (shadow_tiles::TARGETS, Bundle::Tile)
@@ -4209,6 +4246,55 @@ impl GpuDrivenRenderer {
             input.draws,
         );
         Ok(upload_everything)
+    }
+
+    /// Records the bundles of a camera view's opaque pass and depth prepass, with the buckets that
+    /// the view sees.
+    fn record_view_bundles(
+        &self,
+        list: &mut DrawList,
+        view: ViewId,
+        occludes: bool,
+        scene_targets: PassTargets,
+        depth_pass: Prepass,
+    ) -> Result<(), RecordError> {
+        // With occlusion culling, the depth prepass and the opaque pass draw the second set of
+        // indirect draws, and the occluders' pass the first, into its depth target alone.
+        let first_draw = if occludes {
+            self.layout.draws.len() as u32
+        } else {
+            0
+        };
+        // A view leaves out the objects whose maps show a target that is not ready for it.
+        let hidden_targets = self.settings.hidden_targets(view);
+        let textures = self.settings.textures();
+        let hidden = |group| textures.group_pass_views(group) & hidden_targets != 0;
+        let alone = self.settings.draws_alone(view);
+        let kind = if alone { Bundle::Alone } else { Bundle::Opaque };
+        opaque::record_bundle(
+            list,
+            view,
+            &self.layout,
+            &self.meshes,
+            scene_targets,
+            kind,
+            first_draw,
+            &hidden,
+        )?;
+        if depth_pass != Prepass::Off && !alone {
+            let depth = Bundle::Prepass;
+            opaque::record_bundle(
+                list,
+                view,
+                &self.layout,
+                &self.meshes,
+                scene_targets.prepass(),
+                depth,
+                first_draw,
+                &hidden,
+            )?;
+        }
+        Ok(())
     }
 
     /// Records the depth bundle that a two-phase view's occluders' pass replays into `targets`: the

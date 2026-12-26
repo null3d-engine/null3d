@@ -265,7 +265,7 @@ fn cluster_lists(commands: &[(Op, Vec<u32>)]) -> Vec<(u32, u32, u32)> {
 fn each_shadow_view_picks_and_draws_its_own_patches_from_a_list_sized_to_them() {
     // Two children of 30,000 indices each below an exact root: every view picks the root alone, so
     // each view's list holds a few patches' worth, not the tree's 60,006 indices.
-    let mut world = World::new();
+    let mut world = World::drawing_all();
     let mut mock = MockBackend::default();
     world.cast_sun_shadows(3);
     caster_with_tree(&mut world, root_and_two_children(0.0, 30_000));
@@ -298,7 +298,7 @@ fn each_shadow_view_picks_and_draws_its_own_patches_from_a_list_sized_to_them() 
 
     // A coarse root, which no view's threshold passes near the caster, makes the camera's view
     // pick the children: its list grows to hold them, and the frame records it again.
-    let mut world = World::new();
+    let mut world = World::drawing_all();
     world.cast_sun_shadows(3);
     caster_with_tree(&mut world, root_and_two_children(1.0e3, 30_000));
     world.record(true);
@@ -311,7 +311,7 @@ fn each_shadow_view_picks_and_draws_its_own_patches_from_a_list_sized_to_them() 
 
 #[test]
 fn a_tree_that_only_casts_shadows_draws_its_patches_in_the_shadow_views_alone() {
-    let mut world = World::new();
+    let mut world = World::drawing_all();
     world.cast_sun_shadows(3);
     let tree = root_and_two_children(0.0, 30_000);
     caster_of(&mut world, tree, feature::ONLY_CASTS);

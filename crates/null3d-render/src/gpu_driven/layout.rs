@@ -33,6 +33,7 @@ use null3d_gpu::drawlist::{
 };
 
 use super::ids;
+use super::seen::Seen;
 use super::skin::{SkinnedObject, SkinnedPart, Skinning};
 use crate::cells::{CellCulling, CellMask, CellOrder, MOVING};
 use crate::data_texture::{self, DataTexture, TextureRows, write_row_values};
@@ -718,7 +719,7 @@ pub(super) struct Layout {
     /// occlusion culling.
     occluder_pass: bool,
     /// The layer mask of every source.
-    source_layers: Vec<u32>,
+    pub(super) source_layers: Vec<u32>,
     /// The texel of the ranges texture that every source reads: its start and end distance, its own
     /// local radius, which 0 leaves to its bucket's sphere, then a word that nothing reads.
     source_ranges: Vec<[f32; RANGE_FLOATS]>,
@@ -732,7 +733,7 @@ pub(super) struct Layout {
     scene_layers_default: bool,
     /// The bucket of every scene slot whether it is shown or not, or `HIDDEN` for a slot with no
     /// mesh or material.
-    home_buckets: Vec<u32>,
+    pub(super) home_buckets: Vec<u32>,
     /// The sources that are scene slots: the rows that `home_buckets` and the scene's world
     /// buffers hold. The sources after them are batch rows.
     pub(super) scene_rows: u32,
@@ -754,6 +755,8 @@ pub(super) struct Layout {
     /// The sources whose home bucket `marks` marks [`FIXED`], in source order: the count visits
     /// them only while a loader watches staged levels.
     pub(super) fixed_sources: Vec<u32>,
+    /// The buckets that each view sees, which its bundles hold.
+    pub(super) seen: Seen,
     /// Working lists of a build's choice of the sets that it fixes: which buckets another bucket
     /// links to, and the buckets of one set.
     linked: Vec<bool>,
@@ -879,6 +882,7 @@ impl Layout {
         }
         use_.add(self.object_ranges.memory_use());
         use_.add(self.order.memory_use());
+        use_.add(self.seen.memory_use());
     }
 
     /// Bytes of each view's compacted instance buffer for this layout: a copy for each slot of the
@@ -2355,6 +2359,7 @@ impl Layout {
             (0..self.buckets.len() as u32).filter(|&bucket| self.marks[bucket as usize] != 0),
         );
         self.note_level_sources();
+        self.note_tested_sources();
         // A new layout draws every bucket until its counts say that a level holds no copy.
         self.idle.clear();
         self.idle.resize(self.buckets.len(), false);
