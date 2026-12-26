@@ -7,7 +7,9 @@ function store() {
 	let handles = 0;
 	const made: { handle: number; live: boolean }[] = [];
 	const written: number[] = [];
+	const remakes: (() => void)[] = [];
 	const textures = {
+		remakesWith: (_: Texture, remake: () => void) => remakes.push(remake),
 		fromVolumeData() {
 			const texture = { handle: ++handles, live: true };
 			made.push(texture);
@@ -19,7 +21,7 @@ function store() {
 			written.push(texture.handle);
 		},
 	} as unknown as Textures;
-	return { table: new GradeTable(textures), made, written };
+	return { table: new GradeTable(textures), made, written, remakes };
 }
 
 describe('grade table', () => {
@@ -28,6 +30,13 @@ describe('grade table', () => {
 		expect(table.write(new Float32Array(8 * 8 * 8 * 4))).toBe(made[0]?.handle as number);
 		expect(table.write(new Float32Array(8 * 8 * 8 * 4))).toBe(made[0]?.handle as number);
 		expect(made.length).toBe(1);
+		expect(written).toEqual([1]);
+	});
+
+	test('writes its newest texels again once the GPU that held them is lost', () => {
+		const { table, written, remakes } = store();
+		table.write(new Float32Array(8 * 8 * 8 * 4));
+		remakes.at(-1)?.();
 		expect(written).toEqual([1]);
 	});
 

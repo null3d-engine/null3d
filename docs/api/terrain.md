@@ -171,7 +171,7 @@ export default defineSketch(async (ctx) => {
 });
 ```
 
-The layers keep the splat map's order. With `maps` a layer needs no `map` of its own, and its height always comes from the packed maps. The heights blend the normals, the roughness and the occlusion with the same weights as the color. The normals tilt the ground along its own surface, so they stay right on a cliff that maps from the sides.
+The layers keep the splat map's order. A layer of your own maps can also be a function that returns them. `terrainMaps` calls it again after the browser takes the GPU away, so the ground comes back without a copy in memory. With `maps` a layer needs no `map` of its own, and its height always comes from the packed maps. The heights blend the normals, the roughness and the occlusion with the same weights as the color. The normals tilt the ground along its own surface, so they stay right on a cliff that maps from the sides.
 
 A layer in `terrainMaps` is a name or a set of maps:
 

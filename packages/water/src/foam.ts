@@ -107,53 +107,56 @@ export function foamMap(
 		throw new Error('@null3d/water: a foam reach must be a finite number above 0');
 	// The map's cells are square, so one texel covers the same distance along both axes.
 	const texel = size[0] / width;
-	const near = new Float32Array(width * height);
-	const closed = new Float32Array(width * height);
-	const running = new Float32Array(width * height);
-	for (const { x, z, r, reach: own, strength = 1, solid } of obstacles) {
-		// Each mark reaches as far as it names, and as far as the map names without one.
-		const mark = own ?? reach;
-		if (!(mark > 0) || !Number.isFinite(mark))
-			throw new Error('@null3d/water: a foam reach must be a finite number above 0');
-		if (!(strength >= 0 && strength <= 1))
-			throw new Error('@null3d/water: a foam strength must be a number from 0 to 1');
-		if (solid !== undefined && !(solid >= 0 && solid <= 1))
-			throw new Error('@null3d/water: a solid foam share must be a number from 0 to 1');
-		// A share that the obstacle gives holds in any water, and the default needs a current.
-		const [whites, share] = solid === undefined ? [running, RUNNING_SOLID] : [closed, solid];
-		// Downstream the foam fades out at the end that the mark's reach gives the trail, which the
-		// radius stretches: the loop must run to there, or the map cuts a tail that still foams. A mark
-		// with no trail leaves a ring, which reaches its reach past the edge on every side.
-		const end = trail > 0 ? trail * (1 + r / mark) : r + mark;
-		const [i0, i1] = [(x - r - mark - origin[0]) / texel, (x + end - origin[0]) / texel];
-		const [j0, j1] = [(z - r - mark - origin[1]) / texel, (z + r + mark - origin[1]) / texel];
-		for (let j = Math.max(0, Math.floor(j0)); j <= Math.min(height - 1, Math.ceil(j1)); j++) {
-			for (let i = Math.max(0, Math.floor(i0)); i <= Math.min(width - 1, Math.ceil(i1)); i++) {
-				const dx = i * texel + origin[0] - x;
-				const dz = j * texel + origin[1] - z;
-				// Downstream, the distance counts less, so the foam trails behind the obstacle.
-				const along = dx > 0 && trail > 0 ? dx * (mark / trail) : dx;
-				const edge = Math.hypot(along, dz) - r;
-				const value = strength * (1 - Math.min(Math.max(edge / mark, 0), 1));
-				const k = j * width + i;
-				if (edge > -r) {
-					near[k] = Math.max(near[k] as number, value);
-					whites[k] = Math.max(
-						whites[k] as number,
-						value * share * (solid === undefined ? runningPart(dx, r) : 1),
-					);
+	const draw = () => {
+		const near = new Float32Array(width * height);
+		const closed = new Float32Array(width * height);
+		const running = new Float32Array(width * height);
+		for (const { x, z, r, reach: own, strength = 1, solid } of obstacles) {
+			// Each mark reaches as far as it names, and as far as the map names without one.
+			const mark = own ?? reach;
+			if (!(mark > 0) || !Number.isFinite(mark))
+				throw new Error('@null3d/water: a foam reach must be a finite number above 0');
+			if (!(strength >= 0 && strength <= 1))
+				throw new Error('@null3d/water: a foam strength must be a number from 0 to 1');
+			if (solid !== undefined && !(solid >= 0 && solid <= 1))
+				throw new Error('@null3d/water: a solid foam share must be a number from 0 to 1');
+			// A share that the obstacle gives holds in any water, and the default needs a current.
+			const [whites, share] = solid === undefined ? [running, RUNNING_SOLID] : [closed, solid];
+			// Downstream the foam fades out at the end that the mark's reach gives the trail, which the
+			// radius stretches: the loop must run to there, or the map cuts a tail that still foams. A mark
+			// with no trail leaves a ring, which reaches its reach past the edge on every side.
+			const end = trail > 0 ? trail * (1 + r / mark) : r + mark;
+			const [i0, i1] = [(x - r - mark - origin[0]) / texel, (x + end - origin[0]) / texel];
+			const [j0, j1] = [(z - r - mark - origin[1]) / texel, (z + r + mark - origin[1]) / texel];
+			for (let j = Math.max(0, Math.floor(j0)); j <= Math.min(height - 1, Math.ceil(j1)); j++) {
+				for (let i = Math.max(0, Math.floor(i0)); i <= Math.min(width - 1, Math.ceil(i1)); i++) {
+					const dx = i * texel + origin[0] - x;
+					const dz = j * texel + origin[1] - z;
+					// Downstream, the distance counts less, so the foam trails behind the obstacle.
+					const along = dx > 0 && trail > 0 ? dx * (mark / trail) : dx;
+					const edge = Math.hypot(along, dz) - r;
+					const value = strength * (1 - Math.min(Math.max(edge / mark, 0), 1));
+					const k = j * width + i;
+					if (edge > -r) {
+						near[k] = Math.max(near[k] as number, value);
+						whites[k] = Math.max(
+							whites[k] as number,
+							value * share * (solid === undefined ? runningPart(dx, r) : 1),
+						);
+					}
 				}
 			}
 		}
-	}
-	const data = new Uint8Array(width * height * 4);
-	for (let k = 0; k < near.length; k++) {
-		data[k * 4] = Math.round((near[k] as number) * 255);
-		data[k * 4 + 1] = Math.round((closed[k] as number) * 255);
-		data[k * 4 + 2] = Math.round((running[k] as number) * 255);
-	}
+		const data = new Uint8Array(width * height * 4);
+		for (let k = 0; k < near.length; k++) {
+			data[k * 4] = Math.round((near[k] as number) * 255);
+			data[k * 4 + 1] = Math.round((closed[k] as number) * 255);
+			data[k * 4 + 2] = Math.round((running[k] as number) * 255);
+		}
+		return data;
+	};
 	return {
-		texture: textures.fromData({ width, height, data, colorSpace: 'linear' }),
+		texture: textures.fromData({ width, height, data: draw(), remake: draw, colorSpace: 'linear' }),
 		origin: [origin[0], origin[1]],
 		size: [size[0], size[1]],
 		solid: obstacles.some(({ solid = RUNNING_SOLID }) => solid > 0),

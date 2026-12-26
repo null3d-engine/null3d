@@ -178,7 +178,7 @@ const DOCS = {
 	E1208: {
 		title: 'Invalid argument',
 		cause:
-			"A call received an argument or option it cannot use. A texture call can get an option the engine does not know, an image without pixels or larger than the device takes, data that does not fit the texture's size and format, or numbers that make no color grading table or environment. With a KTX2 file, it can be an option that the file cannot take, or an update of its texture. A glTF load can get a `decodedMemoryMiB` outside 64 to 16,384, or an `anisotropy` outside 1 to 16.",
+			"A call received an argument or option it cannot use. A texture call can get an option the engine does not know, an image without pixels or larger than the device takes, data that does not fit the texture's size and format, or numbers that make no color grading table or environment. A `remake` function of `fromData` can throw or return data that does not fit, after the browser took the GPU away. With a KTX2 file, it can be an option that the file cannot take, or an update of its texture. A glTF load can get a `decodedMemoryMiB` outside 64 to 16,384, or an `anisotropy` outside 1 to 16.",
 		example:
 			'E1208: textures.fromData() got 12 numbers for 2 x 2 x 1 texels, not 16: give four per texel.',
 		see: ['api/textures', 'api/assets'],
