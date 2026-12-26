@@ -154,7 +154,7 @@ return {
 
 The particle shader samples the field once for each particle at the place where the particle passes. That air replaces `wind`, so the system's fixed wind stands aside while a field is given. A particle takes the air's own displacement over its age, which costs one texture read in the vertex shader. It cannot ride a gust along its path, because it keeps no speed of its own. A system without a field costs no texture read. To drive a particle buffer yourself, see [The wind field](../concepts/particle-buffer.md#the-wind-field).
 
-A page that drives a particle buffer itself calls `buffer.setWind(field, time.now)` after `wind.update()`, and `buffer.setWind(undefined, time.now)` to remove the field. Give the sketch time, which the field's gust and swirl read.
+A page that drives a particle buffer itself calls `buffer.setWind(field, time)` after `wind.update()`, and `buffer.setWind(undefined, time)` to remove the field. Give the sketch's `time` object, whose `now` the field's gust and swirl read.
 
 <details>
 <summary>Technical details: why the field is given in every frame</summary>

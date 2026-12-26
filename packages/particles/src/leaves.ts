@@ -848,7 +848,7 @@ function leaveDistances(ctx: SketchContext, shared: Distances): void {
  */
 export async function createLeaves(ctx: SketchContext, options: LeavesOptions): Promise<Leaves> {
 	check(options);
-	const start = leavesBlock(options, stepAt(ctx.time.now));
+	const start = leavesBlock(options, stepAt(ctx.time));
 	writeLeafAir(start, options.wind);
 	const { block, module } = await runTask<StartedLeaves>(LEAVES_TASK, start, [start.buffer]);
 	const { exports } = await WebAssembly.instantiate(module, {});
@@ -861,8 +861,11 @@ export async function createLeaves(ctx: SketchContext, options: LeavesOptions): 
 	}
 }
 
-/** The step that the leaves stand at, at a time of the sketch. */
-const stepAt = (time: number): number => Math.ceil(time * L.RATE - 1e-6);
+/**
+ * The step that the leaves stand at, at the sketch's time. It takes the clock and gives a whole
+ * number, since the browser makes an object for a fraction that a call passes.
+ */
+const stepAt = (time: { readonly now: number }): number => Math.ceil(time.now * L.RATE - 1e-6) | 0;
 
 /** Destroys what a set of leaves made, the newest first. */
 function destroyAll(own: { destroy(): void }[]): void {
@@ -1090,7 +1093,7 @@ export function showLeaves(
 		if (options.laid?.length) near(SAMPLES_A_FRAME);
 		setRanges();
 		if (drawn) tremble();
-		active = leaves.leaves_run(stepAt(time.now));
+		active = leaves.leaves_run(stepAt(time));
 		input[0] = time.now;
 		const changes = leaves.leaves_draw();
 		for (let k = 0; k < changes; k++) {

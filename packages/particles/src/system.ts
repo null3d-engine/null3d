@@ -248,7 +248,7 @@ export class ParticleSystem {
 			this.time = frames[1] as number;
 			if (this.hasFollow) this.readFollow();
 			if (this.hasEvents) this.readEvents();
-			if (this.options.windField) this.buffer.setWind(this.options.windField, this.clock.now);
+			if (this.options.windField) this.buffer.setWind(this.options.windField, this.clock);
 			this.buffer.emitFrame(frames);
 			return;
 		}
@@ -273,7 +273,7 @@ export class ParticleSystem {
 		if (this.hasEvents) this.readEvents();
 		// The field's box follows the camera and its newest layer moves, so the core gets the field
 		// in every frame, before the births whose events it places.
-		if (this.options.windField) this.buffer.setWind(this.options.windField, this.clock.now);
+		if (this.options.windField) this.buffer.setWind(this.options.windField, this.clock);
 		this.buffer.emitFrame(frame);
 	}
 

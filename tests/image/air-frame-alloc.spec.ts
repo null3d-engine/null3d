@@ -8,11 +8,11 @@ import { ALONE } from '../lib/alone.ts';
 import { pageResult } from '../lib/page-result.ts';
 
 /**
- * The add-ons' own code, and the loops that call it: where the browser inlines a call, the profiler
+ * The add-ons' own code, the engine's particle buffer that they fill, and the loops that call it: where the browser inlines a call, the profiler
  * charges the call's objects to the caller.
  */
 const COUNTED =
-	/\/packages\/(?:wind|particles)\/src\/|\/tests\/pages\/sketches\/air-frame-loop-sketch\.ts/;
+	/\/packages\/(?:wind|particles)\/src\/|\/packages\/engine\/src\/scene\/particles\.ts|\/tests\/pages\/sketches\/air-frame-loop-sketch\.ts/;
 
 /** The loops, with the page's count of the calls into the module and the function that a frame calls. */
 const LOOPS = [
@@ -32,7 +32,7 @@ const LOOPS = [
 		name: 'a particle system’s update',
 		loop: '__null3dParticlesFrameLoop',
 		count: '__null3dParticlesModuleCalls',
-		calls: { frame: 1 },
+		calls: { frame: 1, invert: 1 },
 	},
 ] as const;
 

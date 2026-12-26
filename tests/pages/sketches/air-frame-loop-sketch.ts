@@ -1,8 +1,8 @@
-// A wind and a particle system in still air, for the test that checks their frame paths allocate
-// nothing. The engine runs this sketch on the page's own thread, so each loop is a function on the
-// page's global object that the test calls. Each iteration moves the time on by one frame. The
-// sketch waits for the add-ons' WebAssembly modules, and the page can ask which of their functions
-// one iteration of a loop calls.
+// A wind and a particle system that it carries, for the test that checks their frame paths allocate
+// nothing. The system follows the camera. The engine runs this sketch on the page's own thread, so
+// each loop is a function on the page's global object that the test calls. Each iteration moves the
+// time on by one frame. The sketch waits for the add-ons' WebAssembly modules, and the page can ask
+// which of their functions one iteration of a loop calls.
 import { defineSketch } from '@null3d/engine';
 import { createParticles } from '@null3d/particles';
 import { createWind } from '@null3d/wind';
@@ -38,9 +38,11 @@ export default defineSketch(async (ctx) => {
 		position: [0, 0.1, 0],
 		rate: 43.7,
 		lifetime: [1.4, 2.3],
-		shape: { type: 'disc', radius: 0.2 },
+		shape: { type: 'point' },
 		speed: [0.5, 0.9],
 		size: [0.3, 0.3],
+		windField: wind.field,
+		follow: camera,
 	});
 	const time = ctx.time as { now: number; dt: number };
 	// A list holds the time, because a number that a closure keeps takes memory at each change.

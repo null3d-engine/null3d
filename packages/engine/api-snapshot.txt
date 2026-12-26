@@ -1976,7 +1976,9 @@ declare class ParticleBuffer implements ViewHolder {
 	set(values: ParticleValues): void;
 	setEmitterEvents(world: Mat4Like, children: readonly Mat4Like[]): void;
 	setEmitterFollow(last: Mat4Like, now: Mat4Like, toLocal: Mat4Like): void;
-	setWind(field: ParticleWindField | undefined, time: number): void;
+	setWind(field: ParticleWindField | undefined, time: number | {
+		readonly now: number;
+	}): void;
 	shiftRecords(from: number, to: number, seconds: number): void;
 	write(index: number, record: ArrayLike<number>, seed: number): void;
 	writeRecords(block: Float32Array, count: number, first: number): void;
