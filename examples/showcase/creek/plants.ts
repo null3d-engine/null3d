@@ -112,8 +112,8 @@ const SWAY = {
  */
 const GLOW = {
 	needles: { share: 0.2, color: [0.2, 0.36, 0.06] },
-	red: { share: 0.45, color: [0.9, 0.06, 0.03] },
-	orange: { share: 0.45, color: [0.95, 0.26, 0.03] },
+	red: { share: 0.36, color: [0.8, 0.11, 0.05] },
+	orange: { share: 0.38, color: [0.95, 0.26, 0.03] },
 	yellow: { share: 0.45, color: [0.95, 0.54, 0.05] },
 	plant: { share: 0.32, color: [0.3, 0.36, 0.05] },
 	// The rock stands behind these, so less light reaches the back of their leaves.

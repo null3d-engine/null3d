@@ -5678,8 +5678,8 @@
 			"files": [
 				{
 					"path": "sources/showcase/creek-pines/pines.glb",
-					"bytes": 3166016,
-					"sha256": "3627d910ac98082192c8829481b3f65ced112d9b76993e65399f5ac3c00578d0"
+					"bytes": 3402208,
+					"sha256": "9e9919058c2387bd1c8383de3a0801f7d8a94b467e06a1c341c674148e0c0137"
 				}
 			]
 		},
@@ -5725,7 +5725,7 @@
 			],
 			"source": "https://github.com/null3d-engine/null3d/blob/main/tools/samples/blender/creek.py",
 			"fetched": "2026-12-23",
-			"changes": "Built in Blender 5.2, with four threads, by tools/samples/blender/creek.py in the engine repository from the raw trunk showcase/creek-raw-maple-trunk (Tripo3D H3.1), whose SHA-256 the script checks. The script cuts back the broken hanging limb and the low limbs that would stand bare, draws the limbs' blunt ends out to a point, keeps the trunk's own bark maps under a brown tint, and grows a crown of small pale palmate leaf sprays painted along every twig, in drooping tiers on a crown of loose layers with an uneven outline, on small pads along the limbs, with pads set nearer the trunk and along every limb: a spray runs finer and yellower toward its outer end, so the crown fills between its layers while its inside reads darker and its rim golden. Each part carries its sway in its second texture coordinates, and each lower level its measured surface error. Optimized by the engine's asset tool (meshopt, KTX2), with the textures packed into the file, by tools/samples/blender/creek.ts.",
+			"changes": "Built in Blender 5.2, with four threads, by tools/samples/blender/creek.py in the engine repository from the raw trunk showcase/creek-raw-maple-trunk (Tripo3D H3.1), whose SHA-256 the script checks. The script cuts back the broken hanging limb and the low limbs that would stand bare, draws the limbs' blunt ends out to a point, keeps the trunk's own bark maps under a brown tint, and grows a crown of small pale palmate leaf sprays painted along every twig, on flat pads along the limbs that settle into four layers with open air between them: a spray runs finer and yellower toward its outer end, so the crown fills between its layers while whole sprays shift from dark under and inside the crown to pale and warm at its rim. Each part carries its sway in its second texture coordinates, and each lower level its measured surface error. Optimized by the engine's asset tool (meshopt, KTX2), with the textures packed into the file, by tools/samples/blender/creek.ts.",
 			"dir": "sources/showcase/creek-maples",
 			"origin": {
 				"kind": "blender",
@@ -5735,8 +5735,8 @@
 			"files": [
 				{
 					"path": "sources/showcase/creek-maples/maples.glb",
-					"bytes": 1940764,
-					"sha256": "946e8e1dff7beb1ea3dbd838640dbbcedf2f35435a39df985161df25df5d469c"
+					"bytes": 1744636,
+					"sha256": "a5e26e49e68a084b9633846ef35ba5b2611e9c0ef7a2b6121e251b05d161f588"
 				}
 			]
 		},
