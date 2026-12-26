@@ -22,9 +22,16 @@ export {
 export const CHECK_HOLD_SHARE = 0.9;
 /**
  * The fewest frames that the GPU timer must time in a round for its mean to stand for the round's
- * GPU work. A round times every frame; with fewer, as at a low rate, the delay stands in.
+ * GPU work, where the round has that many. With fewer, the delay stands in.
  */
 export const CHECK_GPU_SAMPLES = 10;
+/** The fewest timed frames of a round at a low rate, which has less than twice the frames above. */
+const FEWEST_GPU_SAMPLES = 3;
+
+/** The frames that the GPU timer must time in a round that completed `frames` frames. */
+export function gpuSamplesFor(frames: number): number {
+	return Math.min(CHECK_GPU_SAMPLES, Math.max(FEWEST_GPU_SAMPLES, Math.ceil(frames / 2)));
+}
 /**
  * A round misses clearly when its rate stays under this share of the hold line: a second round
  * could not make the preset hold, so it gets none. A round that misses by less gets its second
@@ -470,20 +477,38 @@ export function frameCostMs(round: PresetCheckRound): number {
 export const FIXED_GPU_SHARE = 0.4;
 
 /**
+ * The GPU's work clearly sets the pace of a round when it takes at least this many times as long as
+ * the CPU's work.
+ */
+const GPU_BOUND_RATIO = 2;
+
+/**
+ * The GPU's work for a frame of `round`, in ms: the timer's figure, else the shorter of the GPU's
+ * delay and the time between two completed frames, where that is clearly longer than the CPU's work.
+ * Undefined where neither tells.
+ */
+function gpuWorkMs({ gpuMs, gpuDelayMs, cpuMs, completedFps }: PresetCheckRound) {
+	if (gpuMs !== undefined || gpuDelayMs === undefined || cpuMs === undefined) return gpuMs;
+	const workMs = completedFps > 0 ? Math.min(gpuDelayMs, 1000 / completedFps) : gpuDelayMs;
+	return workMs >= GPU_BOUND_RATIO * cpuMs ? workMs : undefined;
+}
+
+/**
  * The render scale at which play starts at `preset`, as a share of the highest scale, from what
  * `check` measured there: the scale at which the GPU's work fits a frame at `targetFps`, 0 where
  * none does. Only the GPU's own work follows the scale, so where the CPU's work takes longer than
  * that frame, the GPU's work has to fit the CPU's time instead: a lower scale would blur the
  * picture and gain no frame. It is 1 where the calibration did not measure the preset, the preset
- * held the target, the GPU path has no timer, or the GPU's work fits already.
+ * held the target, no figure tells the GPU's work, or that work fits already.
  */
 export function firstScale(check: PresetCheck, preset: QualityPreset, targetFps: number): number {
 	const round = check.rounds.findLast((each) => each.preset === preset);
 	if (!round || holdsTarget(round, targetFps)) return 1;
-	const { gpuMs = 0, cpuMs = 0 } = round;
+	const { cpuMs = 0 } = round;
+	const workMs = gpuWorkMs(round) ?? 0;
 	const fitMs = Math.max(1000 / targetFps, cpuMs);
-	if (gpuMs <= fitMs) return 1;
-	const pixels = (fitMs / gpuMs - FIXED_GPU_SHARE) / (1 - FIXED_GPU_SHARE);
+	if (workMs <= fitMs) return 1;
+	const pixels = (fitMs / workMs - FIXED_GPU_SHARE) / (1 - FIXED_GPU_SHARE);
 	return Math.sqrt(Math.max(0, pixels));
 }
 

@@ -9,6 +9,7 @@ import {
 	firstScale,
 	frameCostMs,
 	frameRate,
+	gpuSamplesFor,
 	holdsTarget,
 	improved,
 	maxTargetFps,
@@ -130,9 +131,27 @@ describe('the first render scale', () => {
 		// A GPU that works on two frames at once can hold the target with longer times than its frame.
 		const held = { presentedFps: 30, completedFps: 29.5, gpuMs: 45, cpuMs: 10 };
 		expect(firstScale(checked(held), 'low', 30)).toBe(1);
-		// The delay counts the waits too, so it does not stand in for the timer.
-		expect(firstScale(checked({ gpuDelayMs: 101, cpuMs: 27 }), 'low', 30)).toBe(1);
+		// Without the timer's figure, a delay near the processor's work does not tell the GPU's work.
+		expect(firstScale(checked({ gpuDelayMs: 101, cpuMs: 40 }), 'low', 30)).toBe(1);
+		expect(firstScale(checked({ gpuDelayMs: 101 }), 'low', 30)).toBe(1);
 		expect(firstScale(checked({ gpuMs: 66.8 }), 'medium', 30)).toBe(1);
+	});
+
+	it('takes the frame time where the GPU clearly sets the pace and the timer gave no figure', () => {
+		// A Pixel 9 on Island: its round timed too few frames.
+		const pixel = { presentedFps: 11, completedFps: 9.7, gpuDelayMs: 119.9, cpuMs: 30.5 };
+		expect(firstScale(checked(pixel), 'low', 30)).toBe(0);
+		// The delay counts the waits too, so it stands in only up to the time of a frame.
+		const paced = { presentedFps: 20, completedFps: 20, cpuMs: 11.5 };
+		const fromFrame = firstScale(checked({ ...paced, gpuDelayMs: 90 }), 'low', 30);
+		expect(fromFrame).toBe(firstScale(checked({ ...paced, gpuMs: 50 }), 'low', 30));
+		expect(fromFrame).toBeLessThan(1);
+		// The timer's figure counts first.
+		expect(firstScale(checked({ ...paced, gpuDelayMs: 90, gpuMs: 30 }), 'low', 30)).toBe(1);
+	});
+
+	it('asks the GPU timer for half the frames of a slow round, for three at least and ten at most', () => {
+		expect([1, 4, 8, 11, 20, 60].map(gpuSamplesFor)).toEqual([3, 3, 4, 6, 10, 10]);
 	});
 
 	it("goes no lower than the processor's time lets the frames gain", () => {

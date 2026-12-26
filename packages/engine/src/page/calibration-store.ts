@@ -20,6 +20,7 @@
 
 import {
 	CALIBRATION_SHORT_LOAD_MS,
+	clearlyMisses,
 	type KnownSwitches,
 	type PresetCheck,
 	type PresetCheckRound,
@@ -258,9 +259,9 @@ export interface CalibrationPlan {
 	 */
 	roomMs?: number;
 	/**
-	 * In a start that calibrates, the unfinished calibration that it goes on from: one whose time
-	 * ended after the preset it ended at held. The start begins at that preset, and tries the
-	 * preset above first.
+	 * In a start that calibrates, the unfinished calibration that it goes on from. The start begins
+	 * at the preset that it ended at. Where that preset held, the start tries the preset above first.
+	 * Where its time ended before a trial of that preset, the start measures it.
 	 */
 	resumes?: CheckWithPreset;
 	/** In a start that calibrates, what the calibrations that the store keeps found of the switches. */
@@ -337,12 +338,20 @@ export class CalibrationStore {
 	}
 
 	/**
-	 * The unfinished calibration whose preset held, which the start goes on from, or undefined. A
-	 * preset that a step down reached without a trial did not hold, so the next start measures it.
+	 * The unfinished calibration that the start goes on from, or undefined: one whose preset held, or
+	 * one that stepped down from a preset that missed clearly, without time for a trial of the lighter
+	 * one. The start then measures the lighter preset first, and climbs again where it holds with room.
 	 */
 	private resumes(): CheckWithPreset | undefined {
 		const { unfinished } = this.stored();
-		if (!unfinished?.rounds.some((round) => round.preset === unfinished.endedAt)) return undefined;
+		if (!unfinished) return undefined;
+		const { rounds, endedAt, targetFps } = unfinished;
+		const last = rounds.at(-1);
+		const steppedDown =
+			last !== undefined &&
+			presetIndex(last.preset) > presetIndex(endedAt) &&
+			clearlyMisses(last, targetFps);
+		if (!steppedDown && !rounds.some((round) => round.preset === endedAt)) return undefined;
 		return { ...unfinished, endedAt: this.runs(unfinished) };
 	}
 
