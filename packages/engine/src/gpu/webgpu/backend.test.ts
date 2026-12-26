@@ -145,6 +145,8 @@ function fakeDevice() {
 				mapping: Promise.resolve(undefined),
 				destroy() {
 					buffer.destroyed = true;
+					// WebKit gives a destroyed buffer no size.
+					buffer.size = 0;
 					log.push(`destroy ${size}`);
 				},
 				mapAsync(_mode: number, offset: number, length: number) {
