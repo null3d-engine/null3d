@@ -54,7 +54,11 @@ const CAMERAS: Record<'near' | 'side' | 'middle' | 'far', readonly [eye: Vec3, t
 /** The layer of what the probes see and the camera does not. */
 const PROBES_ONLY = 2;
 
-/** Bakes the probes of a room whose right half is closed on every side and black. */
+/**
+ * Bakes the probes of a room whose right half is closed on every side and black. Its wall hides sky
+ * from the open half too, at the side and not below, so the probes hold the sky by direction. They
+ * stand close together, so the dark inside the wall reaches few of the open leaves.
+ */
 async function lightRoom({ scene, assets, geometry, materials, textures }: SketchContext) {
 	const [width, height] = [32, 16];
 	const data = new Float32Array(width * height * 3).fill(1);
@@ -74,12 +78,11 @@ async function lightRoom({ scene, assets, geometry, materials, textures }: Sketc
 	for (const x of [0, 4]) wall([0.1, 4, 6], [x, 0, 0]);
 	const grid = bakeProbes(scene, {
 		box: { min: [-3.5, -1, -2], max: [3.5, 1, 2] },
-		spacing: 0.5,
+		spacing: 0.25,
 		samples: 64,
 		distance: 20,
 		layers: PROBES_ONLY,
-		environment,
-		albedo: () => [0, 0, 0],
+		liveBounce: true,
 	}).finish();
 	scene.setLightProbeGrid({
 		texture: grid.toTexture(textures),
