@@ -1678,11 +1678,12 @@ jobs:
     # each of which builds only the pages that its test files load. The engine test page alone builds
     # in two of them, because the tests that load it take longer than one part may. The first part
     # holds that page's own test file, the readiness marks and the glTF tests. The second holds the
-    # policy, path fallback, KTX2 and CDN tests, and the third every other file. The tests that run alone, which `alone` names by file, run after the
-    # second part's others, one at a time, on the same build. The engine test file's run there, so
-    # that the parts take about as long as each other. A part's tests at twice their time, with its
-    # page builds and 2.3 minutes of setup, stay under 22 minutes, as a browser shard's do. The test
-    # files come before --project, which takes every name that follows it.
+    # policy, path fallback, KTX2, errors and CDN tests, and the third every other file. The tests
+    # that run alone, which `alone` names by file, run after the second part's others, one at a time,
+    # on the same build. The engine test file's run there, so that the parts take about as long as
+    # each other. A part's tests at twice their time, with its page builds and 2.3 minutes of setup,
+    # stay under 22 minutes, as a browser shard's do. The test files come before --project, which
+    # takes every name that follows it.
     name: browser (the production build, ${{ matrix.part }})
     needs: [build, sketch-shaders]
     runs-on: ubuntu-latest
@@ -1706,15 +1707,15 @@ jobs:
             later: ""
             alone: ""
           - id: starts
-            part: the policy, fallback, KTX2 and CDN tests, and the tests that run alone
-            pages: engine start-again ktx2-files texture-cache
-            tests: content-security-policy.spec.ts path-fallback.spec.ts ktx2.spec.ts
+            part: the policy, fallback, KTX2, errors and CDN tests, and the tests that run alone
+            pages: engine start-again ktx2-files texture-cache errors
+            tests: content-security-policy.spec.ts path-fallback.spec.ts ktx2.spec.ts errors.spec.ts
             later: cdn.spec.ts
             alone: engine.spec.ts content-security-policy.spec.ts
           - id: others
-            part: the errors, sketch shaders, stats, runtime levels, residency, later groups, build-ahead and pipeline parity pages
-            pages: errors sketch-shaders stats runtime-levels texture-groups later-groups build-ahead pipeline-parity
-            tests: errors.spec.ts sketch-shaders.spec.ts stats.spec.ts runtime-levels.spec.ts texture-groups-production.spec.ts texture-progressive.spec.ts later-groups.spec.ts build-ahead.spec.ts pipeline-parity.spec.ts
+            part: the sketch shaders, stats, runtime levels, residency, later groups, build-ahead and pipeline parity pages
+            pages: sketch-shaders stats runtime-levels texture-groups later-groups build-ahead pipeline-parity
+            tests: sketch-shaders.spec.ts stats.spec.ts runtime-levels.spec.ts texture-groups-production.spec.ts texture-progressive.spec.ts later-groups.spec.ts build-ahead.spec.ts pipeline-parity.spec.ts
             later: ""
             alone: ""
     env:

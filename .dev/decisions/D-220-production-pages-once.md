@@ -55,24 +55,24 @@ As one job, in full run 39813231961, it took 18 minutes. The build took 314 s, t
 
 The parts keep the browser shards' rule ([Image tests](../image-tests.md#ci)). A part's tests at twice their time, with its page builds and 2.3 minutes of setup, stay under 22 minutes. A slow runner then still ends well inside the job's limit of 25 minutes.
 
-| Part | Pages built | Tests, median and worst | The rule, median | The whole job, median and worst |
+| Part | Pages built | Tests | Page builds | The rule |
 | --- | --- | --- | --- | --- |
-| The engine, readiness marks and glTF tests | 2 | 8.7 and 9.1 minutes | 20.3 minutes | 11.8 and 12.7 minutes |
-| The policy, path fallback, KTX2 and CDN tests, and the tests that run alone | 4 | 9.0 and 9.5 minutes | 21.6 minutes | 12.7 and 13.7 minutes |
-| The errors, sketch shaders, stats, runtime levels, residency, later groups, build-ahead and pipeline parity tests | 8 | 8.2 and 9.5 minutes | 21.4 minutes | 13.3 and 15.1 minutes |
+| The engine, readiness marks and glTF tests | 2 | 8.2 minutes | 0.5 minutes | 19.1 minutes |
+| The policy, path fallback, KTX2, errors and CDN tests, and the tests that run alone | 5 | 8.1 minutes | 1.7 minutes | 20.2 minutes |
+| The sketch shaders, stats, runtime levels, residency, later groups, build-ahead and pipeline parity tests | 7 | 7.3 minutes | 4.0 minutes | 20.9 minutes |
 
-These figures come from a model of the four runs 51833747718, 51847453203, 51911560913 and 51929586048. It takes each test's own time, two workers, and a start of 25 s. The files whose pages name their preset take their times from before the calibration.
+The first row is measured in run 51937948196. The other two are modelled from that run, which held the errors tests in the third part and path fallback tests that calibrated. In it, those two parts gave 23.9 and 22.3 minutes by the rule. So the path fallback tests now name their preset, and the errors tests moved to the second part.
 
-- Two parts do not meet the rule. The files that load the engine test page take about 17 minutes of tests with every page's preset named. At twice the time, that part takes 39 minutes.
+- Two parts do not meet the rule. The job's tests take about 23.6 minutes in all, so each of two even parts takes 11.8 minutes. By the rule that is over 26 minutes before any page builds.
 - Three parts meet it. They build the engine test page twice, which costs one more page build of about half a minute.
 - The tests of `engine.spec.ts` that run alone run in the second part, beside the policy test's own. In the first part they would add about 2 minutes to the longest test file. The workflow's `alone` names the files whose tests that run alone a part runs.
-- `path-fallback.spec.ts` and `content-security-policy.spec.ts` run their tests in parallel. Each test opens pages of its own. In order, the first file holds one worker for about 6 minutes, and the second worker has nothing left to run.
+- `path-fallback.spec.ts` and `content-security-policy.spec.ts` run their tests in parallel. Each test opens pages of its own. In order, one file holds one worker while the second worker has nothing left to run.
 
 ### Pages that name their preset
 
-The KTX2, glTF, errors and sketch shaders pages name the preset Low, and the texture cache test names it in the page's address. A page that leaves the preset to the engine calibrates for up to 6 seconds at each start ([D-489](D-489-calibration-at-first-run.md)). Each test starts with an empty browser profile, so no start finds a stored result. None of these tests reads the calibration.
+The KTX2, glTF, errors and sketch shaders pages name the preset Low, and the texture cache and path fallback tests name it in the page's address. A page that leaves the preset to the engine calibrates for up to 6 seconds at each start ([D-489](D-489-calibration-at-first-run.md)). Each test starts with an empty browser profile, so no start finds a stored result. None of these tests reads the calibration.
 
-The cost multiplies in the worker-close checks of `content-security-policy.spec.ts`. Each of the five opens 20 browser contexts, because the fault that they look for comes and goes. The engine test page still leaves the preset to the engine. So the production build's tests cover a start that calibrates, under the strict policy too.
+The cost multiplies in the worker-close checks of `content-security-policy.spec.ts`. Each of the five opens 20 browser contexts, because the fault that they look for comes and goes. The engine test page still leaves the preset to the engine. So the production build's tests cover a start that calibrates, under the strict policy too. The two path fallback tests of the starter project leave it to the engine as well, so they cover a refused shader at such a start. The other 13 tests of that file start the engine up to four times each. On one machine the file's 15 tests took 379 s of worker time without the preset and 131 s with it.
 
 | Test time on CI's runners | Before the calibration (runs 51622859725, 51685257320 and 51749627914) | With it, and no named preset (runs 51833747718, 51847453203, 51911560913 and 51929586048) |
 | --- | --- | --- |

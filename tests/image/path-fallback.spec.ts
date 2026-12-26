@@ -30,8 +30,14 @@ test.use({ actionTimeout: WAIT, navigationTimeout: WAIT });
 
 /** What an Arm driver's compiler says, after the long shader text that Chrome puts before it. */
 const REASON = "0:921: S0032: no default precision defined for variable 'vec3[9]'";
+/**
+ * The preset that the pages name, except the starter project's. No test here reads the calibration,
+ * which takes up to 6 seconds at each start, and most tests start two to four times. The starter
+ * project's tests leave the preset to the engine, so they cover a refusal at a start that calibrates.
+ */
+const PRESET = 'preset=low';
 /** The page with a lit sketch, whose pipelines the browser refuses where `refuse` names a way. */
-const START = 'engine.html?sketch=lit&seconds=0.2&threads=off&render=main';
+const START = `engine.html?sketch=lit&seconds=0.2&threads=off&render=main&${PRESET}`;
 
 /** The parts of the page's globals that the refusal reads and replaces. */
 interface PageGlobals {
@@ -339,7 +345,7 @@ test('an engine that stops before the report of a refusal leaves the next start 
  * the failure's code of each start.
  */
 async function threeStarts(page: Page, query: string): Promise<string[]> {
-	await page.goto(`start-again.html?${query}`);
+	await page.goto(`start-again.html?${PRESET}&${query}`);
 	return (await pageResultWhileProgressing<{ starts: string[] }>(page, WAIT)).starts;
 }
 
