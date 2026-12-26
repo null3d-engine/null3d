@@ -15,7 +15,7 @@ import { DEV } from '../shared/dev';
 import type { ImageTable } from '../shared/images';
 import { type FrameRecorder, Phase } from '../shared/metrics';
 import type { CapturedFrame } from '../workers/protocol';
-import { ContextHold, type GpuErrorReport, GpuReports, refusalText } from './loss';
+import { ContextHold, contextLoss, type GpuErrorReport, GpuReports, refusalText } from './loss';
 import {
 	type FrameInput,
 	linearToSrgb,
@@ -170,6 +170,10 @@ class WebGL2Renderer implements Renderer {
 
 	simulateLoss(): void {
 		simulateContextLoss(this.gl);
+	}
+
+	keepOffered(done: AbortSignal): void {
+		void contextLoss(this.canvas, done);
 	}
 
 	confirmLoss(): Promise<string | undefined> {
@@ -375,6 +379,10 @@ class WebGL2SceneRenderer implements Renderer {
 
 	simulateLoss(): void {
 		simulateContextLoss(this.gl);
+	}
+
+	keepOffered(done: AbortSignal): void {
+		void contextLoss(this.canvas, done);
 	}
 
 	confirmLoss(): Promise<string | undefined> {

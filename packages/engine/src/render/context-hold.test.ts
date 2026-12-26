@@ -12,11 +12,13 @@ import { contextFinished } from '../gpu/webgl2/context';
 import { DEPTH_SETUPS } from '../gpu/webgl2/depth';
 import { COMPILES_AT_ONCE, programHost } from '../gpu/webgl2/programs';
 
-import { createControlBuffer, Slot } from '../shared/control';
+import type { CoreDevice } from '../page/limits';
+import { createControlBuffer, SLOT_COUNT, Slot } from '../shared/control';
 import { type CustomShader, ImageTable } from '../shared/images';
 import { createMetricsBuffer, FrameRecorder, Role } from '../shared/metrics';
 import { ContextHold } from './loss';
-import type { Renderer } from './renderer';
+import { Drawing } from './recovery';
+import { createRenderer, type Renderer } from './renderer';
 import { timeFence, webgl2Renderer } from './webgl2-renderers';
 
 /** The timers that the code under test set, which the tests run. */
@@ -50,7 +52,8 @@ const parallel = { COMPLETION_STATUS_KHR: 0x91b1 } as KHR_parallel_shader_compil
 /**
  * A canvas and its WebGL2 context, which act out a loss as a browser does. The context counts as
  * lost at once, and then ignores every call. The one that comes back is the same object, and it
- * refuses each object made before. `refused` lists those calls. Fences signal, and programs finish
+ * refuses each object made before. It comes back only if a listener cancelled the loss event.
+ * `refused` lists the calls with old objects. Fences signal, and programs finish
  * their compile, once `gpu.done` is true. `made` and `deleted` count the objects.
  */
 function strictContext() {
@@ -61,7 +64,9 @@ function strictContext() {
 	const madeAt = new WeakMap<object, number>();
 	let losses = 0;
 	let lost = false;
-	const canvas = Object.assign(new EventTarget(), { width: 4, height: 4 });
+	/** False once a loss was not cancelled: the browser then never gives the context back. */
+	let offered = true;
+	const canvas = Object.assign(new EventTarget(), { width: 4, height: 4, getContext: () => gl });
 	const constants = new Map<string, number>();
 	const constant = (name: string) => {
 		if (!constants.has(name)) constants.set(name, constants.size + 1);
@@ -101,20 +106,24 @@ function strictContext() {
 			},
 		},
 	) as WebGL2RenderingContext;
+	/** Loses the context, and brings it back where the browser offers it. */
+	const loseAndRestore = () => {
+		const event = new Event('webglcontextlost', { cancelable: true });
+		lost = true;
+		canvas.dispatchEvent(event);
+		losses++;
+		offered &&= event.defaultPrevented;
+		if (!offered) return;
+		lost = false;
+		canvas.dispatchEvent(new Event('webglcontextrestored'));
+	};
 	return {
 		gl,
 		canvas: canvas as unknown as HTMLCanvasElement,
 		gpu,
 		refused,
 		count,
-		/** Loses the context and brings it back, with both events. */
-		loseAndRestore() {
-			lost = true;
-			canvas.dispatchEvent(new Event('webglcontextlost', { cancelable: true }));
-			losses++;
-			lost = false;
-			canvas.dispatchEvent(new Event('webglcontextrestored'));
-		},
+		loseAndRestore,
 	};
 }
 
@@ -293,6 +302,59 @@ describe('a WebGL2 context that comes back after a loss', () => {
 		expect(context.refused).toEqual([]);
 		// The renderer that draws on the context that came back still works.
 		expect(await Promise.race([third.lost, 'draws'])).toBe('draws');
+	});
+
+	it('starts a new renderer after a second loss while the page is hidden', async () => {
+		const context = strictContext();
+		const listening = new Set<unknown>();
+		const { canvas } = context;
+		const add = canvas.addEventListener.bind(canvas);
+		spyOn(canvas, 'addEventListener').mockImplementation(((
+			name: string,
+			run: () => void,
+			options?: { signal?: AbortSignal },
+		) => {
+			add(name, run, options);
+			listening.add(options?.signal);
+		}) as never);
+		const slots = new Int32Array(createControlBuffer(false), 0, SLOT_COUNT);
+		const failures: string[] = [];
+		const make = () => createRenderer(canvas, { tier: 'webgl2', device: {} as CoreDevice });
+		const first = await make();
+		const frames: (() => void)[] = [];
+		const thread = globalThis as { requestAnimationFrame?: unknown };
+		const browserFrames = thread.requestAnimationFrame;
+		thread.requestAnimationFrame = (run: () => void) => frames.push(run);
+		try {
+			const drawing = new Drawing(
+				first,
+				make,
+				() => ({ stop() {} }),
+				slots,
+				(reason) => {
+					failures.push(reason);
+				},
+			);
+			Atomics.store(slots, Slot.Hidden, 1);
+			context.loseAndRestore();
+			await runTimers();
+			// The context came back, and the engine waits for the player with no renderer on it.
+			expect(drawing.renderer).toBe(first);
+			context.loseAndRestore();
+			context.loseAndRestore();
+			await runTimers();
+			expect(context.gl.isContextLost()).toBe(false);
+			Atomics.store(slots, Slot.Hidden, 0);
+			for (const run of frames.splice(0)) run();
+			await runTimers();
+			expect(failures).toEqual([]);
+			expect(drawing.renderer).not.toBe(first);
+			// Only the new renderer still listens, as a listener would keep the canvas alive.
+			const live = [...listening].filter((signal) => !(signal as AbortSignal)?.aborted);
+			expect(live).toHaveLength(1);
+		} finally {
+			thread.requestAnimationFrame = browserFrames;
+		}
 	});
 
 	it('gets its objects deleted when the renderer gives up a context that was not lost', async () => {
