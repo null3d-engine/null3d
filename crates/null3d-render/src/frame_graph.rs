@@ -1420,6 +1420,9 @@ pub(crate) struct FrameGraph {
     /// The views of `refill` that draw with built pipelines in this frame, which the next frame
     /// leaves out.
     refill_served: u32,
+    /// The views, as a mask of places, whose compute pass runs in this frame for a turn that came
+    /// before its pipeline was built, while its own turn has not come.
+    owed_runs: u32,
     /// True when the frame being recorded draws. A frame that loads only runs no draw or dispatch,
     /// so it serves no refill, moves no pass's state on, and leaves the exposure meter and the
     /// volumetric fog to start again in the next frame that draws.
@@ -1701,6 +1704,7 @@ impl FrameGraph {
             moves: 0,
             refill: 0,
             refill_served: 0,
+            owed_runs: 0,
             frame_draws: true,
             fullscreen_built: 0,
             shadow_map: false,
@@ -3546,7 +3550,13 @@ impl FrameGraph {
     fn rests(&self, pass: PassId) -> bool {
         self.resting.get(pass.index()).copied().unwrap_or(false)
             && !role_view_of(self.roles[pass.index()])
-                .is_some_and(|view| self.refills(view.index()))
+                .is_some_and(|view| self.refills(view.index()) || self.runs_owed(view.index()))
+    }
+
+    /// True when the compute pass of the view at `place` runs in this frame for a turn that came
+    /// before its pipeline was built.
+    fn runs_owed(&self, place: usize) -> bool {
+        place < MAX_VIEWS && self.owed_runs & (1 << place) != 0
     }
 
     /// True when the view at `place` draws in this frame only to refill its target, which the
@@ -3567,10 +3577,11 @@ impl FrameGraph {
                 .is_some_and(|view| !view.target().draws())
     }
 
-    /// True when the view at `place` draws in this frame: its turn has come, or it refills its
-    /// target.
+    /// True when the view at `place` draws in this frame: its turn has come, it refills its target,
+    /// or its compute pass runs for an earlier turn.
     fn view_draws(&self, place: usize) -> bool {
         self.refills(place)
+            || self.runs_owed(place)
             || self
                 .declared_views
                 .get(place)
@@ -4427,6 +4438,37 @@ impl FrameGraph {
     /// Says whether the frame about to be recorded draws (see [`crate::frame::FrameInput::draws`]).
     pub(crate) fn set_frame_draws(&mut self, draws: bool) {
         self.frame_draws = draws;
+    }
+
+    /// Says what the compute passes of frame `frame` may take for built (see
+    /// [`ComputePasses::set_builds`]).
+    pub(crate) fn set_compute_builds(
+        &mut self,
+        frame: u32,
+        builds: BuildsAhead,
+        pipelines_built: u32,
+    ) {
+        self.compute.set_builds(frame, builds, pipelines_built);
+    }
+
+    /// Records the pipeline of each pass of `views` that fills the buffers of an instance draw, and
+    /// returns true when the frame created one. The frame records them among its first commands, so
+    /// they build in the background while the frames go on. A pass that writes a texture creates its
+    /// own in [`FrameGraph::prepare`], so that a pass which a sketch switches on shows its image at
+    /// once.
+    pub(crate) fn request_buffer_passes(
+        &mut self,
+        list: &mut DrawList,
+        views: &[View],
+    ) -> Result<bool, RecordError> {
+        let mut created = false;
+        for (place, view) in views.iter().enumerate().skip(1) {
+            let pass = view.compute_pass().filter(|pass| pass.buffers.is_some());
+            if let Some(pass) = pass.filter(|_| view.target().enabled) {
+                created |= self.compute.request_pipeline(list, place, pass)?;
+            }
+        }
+        Ok(created)
     }
 
     /// Switches the pick's passes on once they are declared. A frame without a pick leaves them on:
@@ -5299,8 +5341,10 @@ impl FrameGraph {
     /// from the first, empty state. A page that asked the pass to start again clears both states
     /// here, before the frame's passes read them.
     fn begin_compute_frame(&mut self, list: &mut DrawList) -> Result<(), RecordError> {
+        self.owed_runs = 0;
         for place in 1..self.declared_views.len() {
             if self.compute_views & (1 << place) == 0 {
+                self.compute.forget_run(place);
                 continue;
             }
             let view = self.declared_views[place];
@@ -5308,6 +5352,12 @@ impl FrameGraph {
                 continue;
             };
             let target = self.view_target(ViewId::from_index(place));
+            if pass.buffers.is_some() && self.frame_draws {
+                let ready = target.is_some() && (!pass.maps.any() || pass.maps.group != 0);
+                let turn = view.target().draws();
+                self.owed_runs |=
+                    u32::from(self.compute.take_turn(place, pass, turn, ready)) << place;
+            }
             if self.compute.take_reset(place, pass)
                 && let Some(target) = target
             {
@@ -5475,7 +5525,6 @@ impl FrameGraph {
         pipelines: &mut PipelineCache,
         pipelines_built: u32,
     ) {
-        self.compute.set_builds_ahead(pipelines.builds_ahead());
         let wanted = self.bloom_wanted();
         let final_bloom = self.final_pass.request_pipeline(pipelines, wanted);
         // While a view may accumulate, its passes ask for their pipelines once the first frame has
@@ -6321,7 +6370,14 @@ impl FrameGraph {
             if self.compute_views & (1 << place) == 0 || !self.compute_runs(place) {
                 continue;
             }
-            let view = self.declared_views[place];
+            let mut view = self.declared_views[place];
+            let owed = self
+                .runs_owed(place)
+                .then(|| self.compute.settle(place))
+                .flatten();
+            if let (Some(values), Some(pass)) = (owed, view.compute_pass_mut()) {
+                pass.values = values;
+            }
             let Some(pass) = view.compute_pass() else {
                 continue;
             };
@@ -7842,6 +7898,7 @@ impl FrameGraph {
         self.made_views = 0;
         self.refill = 0;
         self.refill_served = 0;
+        self.owed_runs = 0;
         self.fallback_state = [0; MAX_VIEWS];
         self.fallback_newest = [0; MAX_VIEWS];
         self.fallback_draw = [0; MAX_VIEWS];
@@ -8384,6 +8441,121 @@ mod tests {
         let own = &frames.declared_views;
         assert_eq!(own[1].compute_pass().unwrap().values[float], 3.0);
         assert_eq!(own[2].fullscreen_pass().unwrap().values[float], 4.0);
+    }
+
+    /// Records a frame of a pass that fills an instance draw's buffers, with `value` as its first
+    /// uniform, and returns how many dispatches its list holds and the value that the pass's block
+    /// uploads, if the frame uploads it. `on` switches the pass, `builds` says what builds ahead, and
+    /// `pipelines_built` is the newest frame that drew with every pipeline built.
+    fn buffer_pass_frame(
+        frames: &mut FrameGraph,
+        view: &mut View,
+        (frame, on, value): (u32, bool, f32),
+        (builds, pipelines_built): (BuildsAhead, u32),
+    ) -> (usize, Option<f32>) {
+        view.target_mut().enabled = on;
+        view.target_mut().pace((64, 48), !builds.ahead);
+        view.compute_pass_mut().unwrap().values[0] = value;
+        frames.sync(&[View::default(), *view]);
+        frames.set_post_values(&[], &[View::default(), *view]);
+        frames.set_frame_draws(!builds.ahead);
+        frames.set_compute_builds(frame, builds, pipelines_built);
+        let mut list = DrawList::with_capacity(256);
+        let mut arena = UploadArena::default();
+        arena.begin_frame().unwrap();
+        frames
+            .prepare(&mut list, (64, 48), RenderScale::FULL)
+            .unwrap();
+        frames
+            .upload(&mut list, &mut arena, Output::default(), Grading::default())
+            .unwrap();
+        frames
+            .record(
+                &mut list,
+                |_| [0.0; 4],
+                |_| true,
+                |_: &mut DrawList, _: Role| Ok(()),
+                |_| Ok(()),
+                |_| Ok(()),
+                |_| Ok(()),
+            )
+            .unwrap();
+        let uploaded = frames.compute.uploaded_value(1);
+        (operands(&list, Op::Dispatch).len(), uploaded)
+    }
+
+    #[test]
+    fn a_pass_of_buffers_that_was_on_only_while_its_pipeline_built_runs_once_after() {
+        let scene = BuildsAhead::default();
+        let mut frames = frame_graph(format::RGBA16_FLOAT, Antialias::Fxaa, true, false);
+        let mut view = compute_buffers();
+        // The scene draws since frame 9, and the pass comes in frame 10, for that frame only. The
+        // frame records its dispatch, which does nothing while the pipeline builds.
+        let mut frame = |at: (u32, bool, f32), built| {
+            buffer_pass_frame(&mut frames, &mut view, at, (scene, built))
+        };
+        assert_eq!(frame((10, true, 3.0), 9), (1, Some(3.0)));
+        assert_eq!(frame((11, false, 5.0), 9), (0, Some(3.0)));
+        assert_eq!(frame((12, false, 5.0), 9), (0, Some(3.0)));
+        // The first frame that knows the pipeline as built runs it, with the values of its turn.
+        assert_eq!(frame((13, false, 5.0), 11), (1, Some(3.0)));
+        assert_eq!(frame((14, false, 5.0), 13), (0, Some(3.0)));
+        // A later turn needs no second run.
+        assert_eq!(frame((15, true, 7.0), 14), (1, Some(7.0)));
+        assert_eq!(frame((16, false, 7.0), 15), (0, Some(7.0)));
+    }
+
+    #[test]
+    fn a_pass_of_buffers_owes_no_run_once_a_turn_came_with_its_pipeline_built() {
+        let scene = BuildsAhead::default();
+        let mut frames = frame_graph(format::RGBA16_FLOAT, Antialias::Fxaa, true, false);
+        let mut view = compute_buffers();
+        let mut frame = |at: (u32, bool, f32), built| {
+            buffer_pass_frame(&mut frames, &mut view, at, (scene, built)).0
+        };
+        assert_eq!(frame((10, true, 0.0), 9), 1);
+        assert_eq!(frame((11, true, 0.0), 9), 1);
+        assert_eq!(frame((12, true, 0.0), 11), 1);
+        assert_eq!(frame((13, false, 0.0), 12), 0);
+    }
+
+    #[test]
+    fn a_pass_of_buffers_in_the_first_frame_owes_no_run() {
+        let scene = BuildsAhead::default();
+        let mut frames = frame_graph(format::RGBA16_FLOAT, Antialias::Fxaa, true, false);
+        let mut view = compute_buffers();
+        let mut frame = |at: (u32, bool, f32), built| {
+            buffer_pass_frame(&mut frames, &mut view, at, (scene, built)).0
+        };
+        // Every pipeline counts as built before the first drawn frame, which waits for them.
+        assert_eq!(frame((1, true, 0.0), 0), 1);
+        assert_eq!(frame((2, false, 0.0), 0), 0);
+        assert_eq!(frame((3, false, 0.0), 2), 0);
+    }
+
+    #[test]
+    fn a_frame_that_builds_ahead_takes_no_turn_of_a_pass_of_buffers() {
+        let ahead = BuildsAhead {
+            ahead: true,
+            stalled: true,
+        };
+        let scene = BuildsAhead {
+            ahead: false,
+            stalled: true,
+        };
+        let mut frames = frame_graph(format::RGBA16_FLOAT, Antialias::Fxaa, true, false);
+        let mut view = compute_buffers();
+        let mut frame = |at: (u32, bool, f32), builds, built| {
+            buffer_pass_frame(&mut frames, &mut view, at, (builds, built)).0
+        };
+        frame((10, true, 0.0), ahead, 9);
+        assert_eq!(frame((11, false, 0.0), scene, 10), 0, "nothing is owed");
+        // The thread that draws holds the pipeline that the frame ahead created, so the pass's
+        // first turn creates it again and counts it as not built.
+        assert_eq!(frame((12, true, 0.0), scene, 11), 1);
+        assert_eq!(frame((13, false, 0.0), scene, 11), 0);
+        assert_eq!(frame((14, false, 0.0), scene, 12), 1);
+        assert_eq!(frame((15, false, 0.0), scene, 14), 0);
     }
 
     #[test]

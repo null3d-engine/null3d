@@ -576,10 +576,14 @@ export class Render {
 			);
 	}
 
-	/** Keeps a new pass, so the next frame draws it and builds its pipelines. */
-	private keep(pass: RenderPass): RenderPass {
+	/**
+	 * Keeps a new pass, so the next frame draws it and builds its pipelines. The frames wait for the
+	 * pipelines of a pass whose texture would show blank until then. A pass that fills the buffers of
+	 * an instance draw holds no frame: the draw shows no instance until the pass has run.
+	 */
+	private keep(pass: RenderPass, fillsBuffers = false): RenderPass {
 		this.passes.push(pass);
-		this.newPipelines = true;
+		if (!fillsBuffers) this.newPipelines = true;
 		return pass;
 	}
 
@@ -717,7 +721,7 @@ export class Render {
 		);
 		pass.arrayLayers = states;
 		pass.history = keepsHistory;
-		return this.keep(pass);
+		return this.keep(pass, draws);
 	}
 
 	/** Adds a scene pass or a reflection pass. */
@@ -1076,7 +1080,7 @@ export class Render {
 		return this.core.glue.renderGraphDot();
 	}
 
-	/** @internal True once after a pass came, so the next frame waits for its pipelines. */
+	/** @internal True once after a pass came whose pipelines the next frame waits for. */
 	takeNewPipelines(): boolean {
 		const taken = this.newPipelines;
 		this.newPipelines = false;
