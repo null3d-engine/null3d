@@ -418,7 +418,7 @@ The GPU compiles a custom shader once for each different way that the scene draw
 - **Material features**: a cut-out, blending, vertex colors, a level-of-detail fade.
 - **Object features**: instance colors, which an instance batch has with `colors: true`.
 - **The mesh's vertex layout** on WebGPU: which attributes the mesh holds, such as a second UV set or tangents.
-- **The pass**: the shadow maps and the depth prepass use builds of their own.
+- **The pass**: the shadow maps and the depth prepass use builds of their own. On WebGPU, an opaque custom material without a `vertexOffset` shares the prepass's build with the engine's own materials.
 
 One plant shader in an engine demo needed 18 builds. On an iPhone 17, they held the picture still for about 8 seconds. A computer hides this, so a development build counts the builds of each shader. From 12 builds, it warns in the console and says how many layouts, features and passes they come from ([build-times.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/gpu/build-times.ts)).
 

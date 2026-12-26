@@ -228,10 +228,11 @@ export const TwoStepScale = 47;
  */
 /**
  * The generation of the newest plan's texture list, as the sketch thread recorded it. A capture
- * replays a list long after its frame was recorded, so it draws only a list recorded under this
- * generation: an older list names textures that the newer plan replaced. The frame loop draws its
- * frames in the order they were recorded, and each list carries the textures that it makes and
- * releases, so a later plan does not make an earlier frame unsafe.
+ * replays a list long after its frame was recorded, so it draws only a list of the generation that
+ * the frame drawn last has, or of this one before any frame has drawn: an older list names textures
+ * that a frame drawn since replaced. The frame loop draws its frames in the order they were
+ * recorded, and each list carries the textures that it makes and releases, so a later plan does not
+ * make an earlier frame unsafe.
  */
 export const PlanEpoch = 48;
 /** The plan generation each frame parity's draw list was recorded under. */

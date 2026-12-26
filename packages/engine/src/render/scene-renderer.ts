@@ -212,6 +212,8 @@ export class FrameReplay {
 	/** Where the list that `restOf` found last starts, and where it ends. */
 	private start = 0;
 	private end = 0;
+	/** The plan generation of the list replayed last, whose targets the GPU holds. */
+	private drawnPlan: number | undefined;
 	/** The digests' code, which loads only for a page whose test switch asks for them. */
 	private readonly digestCode: PipelineLists['frameDigests'];
 	/** The digests of the replayed lists, while the page's test switch asks for them. */
@@ -403,6 +405,7 @@ export class FrameReplay {
 			while (performance.now() < until);
 		}
 		const from = this.restOf(frame);
+		this.drawnPlan = Atomics.load(this.slots, Slot.FramePlan0 + (frame & 1));
 		const words = this.views.heap(Uint32Array);
 		const digest = Atomics.load(this.slots, Slot.DigestLists);
 		const code = this.digestCode;
@@ -527,15 +530,18 @@ export class FrameReplay {
 
 	/**
 	 * True when the list of a frame's parity was recorded for the GPU device that draws now and
-	 * under the plan's current generation: a list of an older plan names textures that the frame
-	 * after replaced.
+	 * under the plan of the frame drawn last. A list of an older plan names textures that a frame
+	 * drawn since replaced. A list of a newer plan belongs to a frame that has not drawn, as while it
+	 * waits for its pipelines after a restart, so a capture of it would leave out those draws and
+	 * write to buffers that only the frame itself makes larger. Before any frame has drawn, the
+	 * newest plan counts.
 	 */
 	private drawable(parity: number): boolean {
 		return (
 			Atomics.load(this.slots, Slot.FrameEpoch0 + parity) ===
 				Atomics.load(this.slots, Slot.GpuEpoch) &&
 			Atomics.load(this.slots, Slot.FramePlan0 + parity) ===
-				Atomics.load(this.slots, Slot.PlanEpoch)
+				(this.drawnPlan ?? Atomics.load(this.slots, Slot.PlanEpoch))
 		);
 	}
 

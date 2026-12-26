@@ -585,6 +585,42 @@ describe('FrameReplay', () => {
 		expect(list.frame).toBe(3);
 	});
 
+	it('gives the frame drawn last while the next frame, of a newer plan, waits for its pipelines', async () => {
+		const { slots, backend, replay, words } = setup();
+		Atomics.store(slots, Slot.DrawListAddress0, 400);
+		Atomics.store(slots, Slot.DrawListWords0, 10);
+		Atomics.store(slots, Slot.DrawListAddress1, 800);
+		Atomics.store(slots, Slot.DrawListWords1, 10);
+		for (const start of [100, 200]) {
+			words[start] = 0x0104;
+			words[start + 3] = 5;
+		}
+		Atomics.store(slots, Slot.PlanEpoch, 1);
+		Atomics.store(slots, Slot.FramePlan0 + 1, 1);
+		Atomics.store(slots, Slot.DrawListFrame1, 23);
+		Atomics.store(slots, Slot.FramesTaken, 23);
+		expect(replay.prepare(23)).toBe(true);
+		replay.replay(23);
+		// A restart's first frame has new targets and pipelines, and the loop has not prepared it, so
+		// no pipeline of its list builds yet. The GPU still holds the targets of the frame on screen.
+		Atomics.store(slots, Slot.PlanEpoch, 2);
+		Atomics.store(slots, Slot.FramePlan0, 2);
+		Atomics.store(slots, Slot.DrawListFrame0, 24);
+		expect((await replay.builtTaken()).frame).toBe(23);
+		// Once that frame draws, its list is the one to give, and the older list's targets are gone.
+		Atomics.store(slots, Slot.FramesTaken, 24);
+		expect(replay.prepare(24)).toBe(true);
+		replay.replay(24);
+		expect((await replay.builtTaken()).frame).toBe(24);
+		words[100] = 0;
+		backend.building = true;
+		const taken = replay.builtTaken();
+		Atomics.store(slots, Slot.FramePlan0 + 1, 2);
+		Atomics.store(slots, Slot.DrawListFrame1, 25);
+		backend.building = false;
+		expect((await taken).frame).toBe(25);
+	});
+
 	it("names the other frame's list when a failed device cleared the taken one", async () => {
 		const { slots, backend, replay, words } = setup();
 		// Frame 2's list begins with zero, where a cleared list begins; the other slot holds frame

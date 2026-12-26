@@ -38,9 +38,9 @@ use crate::cells::{CellCulling, CellMask, CellOrder, MOVING};
 use crate::data_texture::{self, DataTexture, TextureRows, write_row_values};
 use crate::debug_view::DebugView;
 use crate::frame::{
-    FrameInput, HIDDEN, KeyCounts, NO_MATERIAL, REBUILD_BYTES_PER_SOURCE, RecordError,
-    SceneSettings, UploadArena, bucket_of, collect_bucket_keys, drawn_rows, floats_as_bytes,
-    grown_size, joined_rows, words_as_bytes,
+    FrameInput, HIDDEN, KeyCounts, REBUILD_BYTES_PER_SOURCE, RecordError, SceneSettings,
+    UploadArena, bucket_of, collect_bucket_keys, drawn_rows, floats_as_bytes, grown_size,
+    joined_rows, words_as_bytes,
 };
 use crate::levels::{
     BucketKey, FadeListing, KeyLinks, bucket_place, expand_level_keys, is_fade_key, key_level,
@@ -50,7 +50,7 @@ use crate::meshes::MeshStorage;
 use crate::motion::ChangedRanges;
 use crate::object_ranges::ObjectRanges;
 use crate::outline::mask_keys;
-use crate::pipelines::{DrawKey, PassTargets, PipelineCache, Prepass};
+use crate::pipelines::{CustomDepth, DrawKey, PassTargets, PipelineCache, Prepass};
 use crate::shadows::CasterPasses;
 use crate::subsurface::skin_key;
 use crate::tone_mask::tone_key;
@@ -1447,13 +1447,15 @@ impl Layout {
                 any_key(slot)
             }
         };
-        // A pair that drops fragments draws its depth in the prepass: a masked or fading pair of
-        // one of the engine's own mesh templates, or a custom material whose WGSL names its mask,
-        // whose prepass build returns the surface's alpha.
-        let cuts_in_prepass = |pipeline: DrawKey, material: u32| {
-            pipeline.cuts_in_prepass(
-                material != NO_MATERIAL && settings.materials().names_its_mask(material - 1),
-            )
+        // How a pair's depth draws in the prepass. A pair that drops fragments draws it there too: a
+        // masked or fading pair of one of the engine's own mesh templates, or a custom material whose
+        // WGSL names its mask, whose prepass build returns the surface's alpha.
+        let depth_of = |pipeline: DrawKey, material: u32| {
+            let custom = settings.custom_depth(material);
+            CustomDepth {
+                cuts_mask: pipeline.cuts_in_prepass(custom.cuts_mask),
+                ..custom
+            }
         };
         // Instance batches cast and receive shadows as their shadow bits say, and take no
         // outlines. Sprites sized in pixels of the screen have no bounds in the world, so culling
@@ -1677,8 +1679,8 @@ impl Layout {
                 }
                 Drawn::Casters => shadows.pipelines(pipelines, pipeline),
                 Drawn::Scene => {
-                    let masked = cuts_in_prepass(pipeline, material);
-                    pipelines.opaque_with(pipeline, targets, prepass, masked)
+                    let custom = depth_of(pipeline, material);
+                    pipelines.opaque_with(pipeline, targets, prepass, custom)
                 }
                 Drawn::Motion | Drawn::Subsurface | Drawn::Tone => {
                     (pipelines.id(pipeline.in_pass(targets)), 0)
@@ -1901,7 +1903,7 @@ impl Layout {
                 _ => (0, false),
             };
             let (occluder, occluder_own) = if self.occluder_pass {
-                pipelines.occluder(pipeline, targets)
+                pipelines.occluder(pipeline, targets, settings.custom_depth(material))
             } else {
                 (0, false)
             };
@@ -1921,13 +1923,11 @@ impl Layout {
                 }
                 Drawn::Motion => (pipelines.id(pipeline.in_pass(targets)), 0, false),
                 Drawn::Scene => {
-                    let masked = cuts_in_prepass(pipeline, material);
-                    // A cut-out pair of one of the engine's own templates draws its prepass with
-                    // that template's own build, which reads the maps' group as its shading does.
-                    let own =
-                        pipeline.places_own_vertices() || pipeline.builtin_cutout_prepass_fits();
+                    let custom = depth_of(pipeline, material);
+                    // A pair that draws its own depth reads the maps' group as its shading does.
+                    let own = pipeline.draws_own_depth(custom);
                     let (pipeline, prepass) =
-                        pipelines.opaque_with(pipeline, targets, prepass, masked);
+                        pipelines.opaque_with(pipeline, targets, prepass, custom);
                     (pipeline, prepass, own)
                 }
                 Drawn::Subsurface | Drawn::Tone => {

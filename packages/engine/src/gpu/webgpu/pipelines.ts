@@ -331,7 +331,8 @@ export interface RenderTemplate {
 	readonly meshless?: boolean;
 	/**
 	 * True for a template whose pipelines draw the depth prepass with their own vertex shader: a
-	 * custom material's or a sprite's, whose vertices the depth template does not place. A pipeline
+	 * sprite's, or a custom material's, whose vertex offset may move its vertices. The core asks for
+	 * the depth template's pipeline instead where a custom material has no offset. A pipeline
 	 * with the prepass bit then takes the build without the bit, and a fragment shader that writes
 	 * nothing.
 	 */

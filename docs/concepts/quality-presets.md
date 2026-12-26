@@ -430,7 +430,7 @@ Both GPU paths draw the prepass, and it gives the same image as a frame without 
 <details>
 <summary>Technical details: why both passes compute the same depth</summary>
 
-So both passes must compute each vertex's depth to the last bit. On WebGPU, the prepass uses a shader that computes positions only. Custom materials and sprites place their vertices in their own way, so there they draw with their own vertex shader. On WebGL2, every object draws with the vertex shader of its own material. A fragment shader that writes nothing completes each such program. On WebGL2, two separate shader programs can compute slightly different depths for one triangle, and a surface would then vanish from the frame.
+So both passes must compute each vertex's depth to the last bit. On WebGPU, the prepass uses one shader that computes positions only, with the same position code as the engine's materials. A custom material without a `vertexOffset` function keeps that code, so it draws with the same shader. A custom material that moves its vertices, a full shader and a sprite draw with their own vertex shader, and so does a surface with an alpha cutoff. On WebGL2, every object draws with the vertex shader of its own material. A fragment shader that writes nothing completes each such program. On WebGL2, two separate shader programs can compute slightly different depths for one triangle, and a surface would then vanish from the frame.
 
 </details>
 
