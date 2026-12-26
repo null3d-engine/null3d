@@ -68,6 +68,7 @@ const SCANS = {
 export type ScanName = keyof typeof SCANS;
 
 const TOWN_SURFACE = /* wgsl */ `
+#import examples::map_frame::{map_frame}
 #import null3d::noise::{value2, value3, random2}
 #import null3d::ground::{
     ground_away, ground_beside, ground_distance, ground_fold, ground_height, ground_known,
@@ -218,14 +219,10 @@ fn surface(input: SurfaceInput) -> Surface {
         place.y = PLANK_START + PLANK_LENGTH * abs(fract(place.y / (2.0 * PLANK_LENGTH)) * 2.0 - 1.0);
     }
     if (material.unwrapped > 0.5) {
-        let across1 = cross(n, dp1);
-        let across2 = cross(dp2, n);
-        let t = across2 * dx.x + across1 * dy.x;
-        let b = across2 * dx.y + across1 * dy.y;
-        let scale = inverseSqrt(max(max(dot(t, t), dot(b, b)), 1e-20));
-        right = t * scale;
+        let laid = map_frame(n, input.frontFacing, dp1, dp2, dx, dy);
+        right = laid.u;
         // An image's rows run down, and its normals' green points up it.
-        top = -b * scale;
+        top = -laid.v;
     }
 
     let layer = i32(material.layer + 0.5);

@@ -13,6 +13,8 @@ const NOT_CHECKED: Record<string, string> = {
 	'packages/cli/templates/empty/tsconfig.json': "a new project's config, checked in that project",
 	'packages/cli/templates/game/tsconfig.json': "a new project's config, checked in that project",
 	'packages/cli/templates/product/tsconfig.json': "a new project's config, checked in that project",
+	'tests/tsconfig.playwright.json':
+		'how the browser tests load; the root project checks their files',
 	'tests/fixtures/fresh-project/tsconfig.json':
 		'the fresh-project test checks it in its own project',
 };

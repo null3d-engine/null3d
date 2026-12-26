@@ -178,8 +178,6 @@ null3d assets impostor <arguments>
 	--help, -h: boolean = false
 	--keep: string = "1"
 	--mip: string = "0"
-	--normal-trim-up: string = "0"
-	--normal-trim-viewer: string = "0"
 	--occlusion: string = "0"
 	--out: string
 	--samples: string = "1"

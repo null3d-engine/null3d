@@ -98,13 +98,12 @@ This list joins the four guides' own lists. The order weighs what a viewer sees 
 | Rank | What the engine lacks | What it would gain |
 | --- | --- | --- |
 | 1 | [Shared masks for moss, dirt, wear and wetness](aaa-surfaces.md#water-weather-and-wear) | Surfaces show age |
-| 2 | [Color-aware occlusion](aaa-surfaces.md#shading-models) | Corners of pale walls stay warm |
-| 3 | [Lit and shadowed particles](aaa-worlds.md#particles-and-effects) | Mist glows in sun and darkens in shade |
-| 4 | [Decals that change one property](aaa-surfaces.md#decals) | Stains sink into the surface and do not cover it |
-| 5 | [Leaf cover kept in small mips](aaa-image.md#clean-edges-upscaling-and-noise) | Far trees stay full |
-| 6 | [Shore waves and wakes](aaa-worlds.md#water) | Water answers to the shore and to the things in it |
-| 7 | [Fog that takes the sky's color, local mist, and rays between the clouds](aaa-light.md#fog-and-haze) | The hard line where the sea meets the sky goes away, and the haze shows sun and shade |
-| 8 | [Shadows past the last cascade](aaa-light.md#sun-and-lamp-shadows) | Far hills get shape, and valleys go dark at sunset |
+| 2 | [Lit and shadowed particles](aaa-worlds.md#particles-and-effects) | Mist glows in sun and darkens in shade |
+| 3 | [Decals that change one property](aaa-surfaces.md#decals) | Stains sink into the surface and do not cover it |
+| 4 | [Leaf cover kept in small mips](aaa-image.md#clean-edges-upscaling-and-noise) | Far trees stay full |
+| 5 | [Shore waves and wakes](aaa-worlds.md#water) | Water answers to the shore and to the things in it |
+| 6 | [Fog that takes the sky's color, local mist, and rays between the clouds](aaa-light.md#fog-and-haze) | The hard line where the sea meets the sky goes away, and the haze shows sun and shade |
+| 7 | [Shadows past the last cascade](aaa-light.md#sun-and-lamp-shadows) | Far hills get shape, and valleys go dark at sunset |
 
 ## What a native build can add
 

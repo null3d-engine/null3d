@@ -11,7 +11,7 @@ import { DEV } from '../../shared/dev';
 import { ImageTable } from '../../shared/images';
 import type { LeftOutPart } from '../../shared/left-out';
 import { DROP_COUNTED_LABEL } from '../../shared/metrics';
-import { AheadWaits } from '../ahead-waits';
+import { AheadCreations, AheadWaits } from '../ahead-waits';
 import { newBuildTimes, newBuildVersions } from '../build-times';
 import { type DeviceShaderSet, NEW_WGSL_REFUSED } from '../device-shaders';
 import {
@@ -383,6 +383,9 @@ export class WebGPUBackend {
 	/** The render and compute pipelines that lists building ahead asked for, which still build. */
 	private readonly aheadRender = new AheadWaits((id) => this.pendingRender.has(id));
 	private readonly aheadCompute = new AheadWaits((id) => this.pendingCompute.has(id));
+	/** The pipelines that lists building ahead created, render and compute ones apart. */
+	private readonly createdRender = new AheadCreations();
+	private readonly createdCompute = new AheadCreations();
 	/** The render and compute pipelines that `countUnbuilt` found, reused between lists. */
 	private readonly unbuiltRender = new Set<number>();
 	private readonly unbuiltCompute = new Set<number>();
@@ -1160,7 +1163,7 @@ export class WebGPUBackend {
 				const op = header & 0xff;
 				if (op !== G.OP_CREATE_RENDER_PIPELINE && op !== G.OP_CREATE_COMPUTE_PIPELINE) break;
 				this.listing.add(op, words, i + 1);
-				this.createPipeline(op, words, i + 1, true);
+				if (!this.createdAhead(op, words, i + 1)) this.createPipeline(op, words, i + 1, true);
 				i += header >>> 8;
 			}
 		} finally {
@@ -1235,9 +1238,9 @@ export class WebGPUBackend {
 			const op = header & 0xff;
 			const id = words[i + 1] as number;
 			if (op === G.OP_SET_PIPELINE) {
-				if (this.pendingRender.get(id) === true) this.pendingRender.set(id, false);
+				this.release(this.pendingRender, id);
 			} else if (op === G.OP_SET_COMPUTE_PIPELINE) {
-				if (this.pendingCompute.get(id) === true) this.pendingCompute.set(id, false);
+				this.release(this.pendingCompute, id);
 			} else if (op === G.OP_EXECUTE_BUNDLES) {
 				for (let k = 0; k < id; k++) {
 					const bundle = this.bundles[words[i + 2 + k] as number];
@@ -1246,6 +1249,26 @@ export class WebGPUBackend {
 			}
 			i += length;
 		}
+	}
+
+	/**
+	 * True when the create command `op` with its operands at `a` creates, for the scene, a pipeline
+	 * that a list building ahead created before: its build then starts, if it waits, and the pipeline
+	 * stays. A list that builds ahead notes its command.
+	 */
+	private createdAhead(op: number, words: Uint32Array, a: number): boolean {
+		const created = op === G.OP_CREATE_COMPUTE_PIPELINE ? this.createdCompute : this.createdRender;
+		if (this.listAhead) created.note(words, a);
+		else if (created.takes(words, a)) {
+			this.release(this.pendingOf(op), words[a] as number);
+			return true;
+		}
+		return false;
+	}
+
+	/** Lets the pipeline `id` of `pending` build as the scene's own, if it waits or builds. */
+	private release(pending: Map<number, boolean>, id: number): void {
+		if (pending.get(id) === true) pending.set(id, false);
 	}
 
 	/**
@@ -2210,6 +2233,7 @@ export class WebGPUBackend {
 		this.hardEdged.delete(id);
 		this.swaps.delete(id);
 		this.pendingRender.delete(id);
+		this.createdRender.forget(id);
 		if (DEV) {
 			this.customOperands.delete(id);
 			this.drawnFrom.delete(id);
@@ -2373,10 +2397,12 @@ export class WebGPUBackend {
 			this.replayWord = i;
 			switch (op) {
 				case G.OP_CREATE_BUFFER: {
-					// A capture draws the frame again, and the buffers of that frame exist already:
-					// making one again would destroy the buffer that a read is still mapping it from,
-					// and the read would fail with the buffer gone.
-					if (this.canvasTarget && this.buffers[words[a] as number] !== undefined) break;
+					// A capture mostly draws a frame again whose buffers exist already: making one
+					// again would destroy the buffer that a read is still mapping it from, and the read
+					// would fail with the buffer gone. It can also draw a frame that the loop has not
+					// drawn yet, whose writes need the longer buffer that the frame makes.
+					const held = this.buffers[words[a] as number];
+					if (this.canvasTarget && held && held.size >= (words[a + 1] as number)) break;
 					this.counts.objects++;
 					this.releaseBuffer(words[a] as number);
 					// A buffer of indirect draws is also a source of copies: of each draw's arguments
@@ -2386,7 +2412,8 @@ export class WebGPUBackend {
 					const usage = words[a + 2] as number;
 					const gpuUsage = usage & ~G.BUFFER_USAGE_DROP_COUNTED;
 					this.buffers[words[a] as number] = device.createBuffer({
-						label: usage & G.BUFFER_USAGE_DROP_COUNTED ? DROP_COUNTED_LABEL : undefined,
+						// The browser names the buffer by its label in an error, so the label holds its id.
+						label: usage & G.BUFFER_USAGE_DROP_COUNTED ? DROP_COUNTED_LABEL : `buffer ${words[a]}`,
 						size: words[a + 1] as number,
 						usage:
 							gpuUsage & G.BUFFER_USAGE_INDIRECT ? gpuUsage | G.BUFFER_USAGE_COPY_SRC : gpuUsage,
@@ -2567,6 +2594,7 @@ export class WebGPUBackend {
 				case G.OP_CREATE_COMPUTE_PIPELINE:
 					// A list that creates a pipeline after other commands builds it at once.
 					this.listing.add(op, words, a);
+					if (this.createdAhead(op, words, a)) break;
 					this.creatingAhead = this.listAhead;
 					try {
 						this.createPipeline(op, words, a, false);

@@ -37,15 +37,16 @@ export interface ImpostorContext {
  */
 export interface ImpostorOptions {
 	/**
-	 * The color of every view, in sRGB: one cell per view, in the cells of `atlas`. Give both atlases
-	 * mipmaps. Without them, a far card reads single texels, and leaves that catch the sun sparkle.
+	 * The color of every view, in sRGB: one cell per view, in the cells of `atlas`. Its alpha holds
+	 * the part of the normal toward the viewer, from -1 at 0 to 1. Give both atlases mipmaps. Without
+	 * them, a far card reads single texels, and leaves that catch the sun sparkle.
 	 */
 	readonly color: Texture;
 	/**
-	 * The surface of every view, in the same cells as `color`: red and green hold the octahedral
-	 * code of the normal in the picture's frame, blue its depth from the view's front to its back,
-	 * and alpha how far the texel lies from the view's outline: one half on it, more inside and less
-	 * outside. `bakeImpostorAtlas` writes one.
+	 * The surface of every view, in the same cells as `color`: red and green hold the parts of the
+	 * normal across and up the picture, from -1 at 0 to 1, blue its depth from the view's front to
+	 * its back, and alpha how far the texel lies from the view's outline: one half on it, more inside
+	 * and less outside. `bakeImpostorAtlas` writes one.
 	 */
 	readonly surface: Texture;
 	/** The cells of the atlases: the frames across and down. */
@@ -173,17 +174,45 @@ export class ImpostorBatch {
 	}
 }
 
-/** A card's quad: one unit square standing on its bottom edge, facing +z, with its texture
- * coordinates from (0, 0) at the bottom left to (1, 1) at the top right. */
-const QUAD: MeshArrays = {
-	positions: new Float32Array([-0.5, 0, 0, 0.5, 0, 0, 0.5, 1, 0, -0.5, 1, 0]),
-	normals: new Float32Array([0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1]),
-	uvs: new Float32Array([0, 0, 1, 0, 1, 1, 0, 1]),
-	indices: new Uint16Array([0, 1, 2, 0, 2, 3]),
-	// A card is the far stand-in of a mesh's levels, and the shader turns it to the eye: it takes
-	// no levels of its own.
-	levels: false,
-};
+/**
+ * The corners along each side of a near card. The shader moves each one to the crown's stored
+ * depth, and more corners than this bring the crowns' cuts no closer to their meshes'.
+ */
+const RELIEF_CORNERS = 9;
+
+/**
+ * The height in pixels under which a card draws as one flat quad, at a level threshold of one
+ * pixel. The crown's depth moves its cuts with its neighbors by little there.
+ */
+const FLAT_BELOW_PIXELS = 40;
+
+/**
+ * A card's sheet: one unit square standing on its bottom edge, facing +z, with `corners` corners
+ * along each side and its texture coordinates from (0, 0) at the bottom left to (1, 1) at the top
+ * right. The engine plans no levels for it, since the shader turns and shapes it.
+ */
+function sheet(corners: number): MeshArrays {
+	const steps = corners - 1;
+	const positions = new Float32Array(corners * corners * 3);
+	const normals = new Float32Array(corners * corners * 3);
+	const uvs = new Float32Array(corners * corners * 2);
+	const indices = new Uint16Array(steps * steps * 6);
+	for (let row = 0; row < corners; row++)
+		for (let column = 0; column < corners; column++) {
+			const at = row * corners + column;
+			const u = column / steps;
+			const v = row / steps;
+			positions.set([u - 0.5, v, 0], at * 3);
+			normals[at * 3 + 2] = 1;
+			uvs.set([u, v], at * 2);
+			if (column < steps && row < steps)
+				indices.set(
+					[at, at + 1, at + corners + 1, at, at + corners + 1, at + corners],
+					(row * steps + column) * 6,
+				);
+		}
+	return { positions, normals, uvs, indices, levels: false };
+}
 
 /**
  * Makes a batch of impostor cards: one card per position, drawn from the three atlas views nearest
@@ -259,8 +288,12 @@ export function createImpostors(ctx: ImpostorContext, options: ImpostorOptions):
 		// so the card takes the shadow map's shadows alone.
 		contactShadows: false,
 	});
-	const quad = ctx.geometry.fromArrays(QUAD);
-	const batch = ctx.scene.createInstances(quad, count, {
+	// A card that blends writes no depth, and a painted picture stores none, so both stay one quad.
+	const relief = (options.depth ?? 0) > 0 && options.alphaMode !== 'blend';
+	const flat = ctx.geometry.fromArrays(sheet(2));
+	const near = relief ? ctx.geometry.fromArrays(sheet(RELIEF_CORNERS)) : flat;
+	if (relief) near.setLevels([{ mesh: flat, error: 1 / FLAT_BELOW_PIXELS }], { fade: false });
+	const batch = ctx.scene.createInstances(near, count, {
 		material,
 		values: true,
 		...(options.layers !== undefined && { layers: options.layers }),
@@ -270,7 +303,8 @@ export function createImpostors(ctx: ImpostorContext, options: ImpostorOptions):
 	// The quad's own sphere holds a picture as tall as the card. A picture with room reaches past
 	// it, below the origin and, seen from above, out along the ground, and a picture centred off
 	// the origin reaches farther still, so the sphere grows to the picture's reach from the origin,
-	// for cards of the batch's shape.
+	// for cards of the batch's shape. The corners that move to the crown's depth stay inside it, since
+	// a picture with room holds the whole object's sphere.
 	const radius =
 		(Math.hypot(offset[0], offset[1], offset[2]) + 0.5 * Math.hypot(width, room * height)) /
 		Math.max(width, height, 1);
@@ -294,7 +328,8 @@ export function createImpostors(ctx: ImpostorContext, options: ImpostorOptions):
 		batch,
 		(drawn) => material.setUniform('cells', cellValues(drawn)),
 		() => {
-			quad.destroy();
+			near.destroy();
+			if (relief) flat.destroy();
 			material.destroy();
 		},
 	);

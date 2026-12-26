@@ -2,16 +2,16 @@
 
 Status: decided and built.
 
-Summary: A material can let its occlusion map keep direct light out of cracks, with `aoMapDirectIntensity` or `s.occlusionDirect`. The deeper a gap is for its width, the less sun it takes, down to one bounce of light. The default is 0, because many occlusion maps are made for ambient light alone. It reads no other texture and adds no shader build. Every rough surface takes an Oren-Nayar diffuse light that keeps its energy, driven by `roughness`.
+Summary: A material can let its occlusion map keep direct light out of cracks, with `aoMapDirectIntensity` or `s.occlusionDirect`. The deeper a gap is for its width, the less sun it takes, down to one bounce of light. The default is 0, because many occlusion maps are made for ambient light alone. It reads no other texture and adds no shader build. Every rough surface takes an Oren-Nayar diffuse light that keeps its energy, driven by `roughness`. The shade of indirect light takes the surface's color, so the corners of pale walls stay light and warm.
 
 ## Question
 
-Sunlit stone and plaster look smooth and flat in null3D. How should a surface keep its cracks dark in the sun, and how should a rough surface spread its light?
+Sunlit stone and plaster look smooth and flat in null3D. How should a surface keep its cracks dark in the sun, how should a rough surface spread its light, and what color is the shade in a pale corner?
 
 ## Rule
 
 - The better look decides ([hard rule 40](../../AGENTS.md#hard-rules)), at a cost that the frame budget on High can hold.
-- A material that does not ask for the shade draws the same pixels as an engine without it.
+- A material that does not ask for shade in direct light keeps its direct light whole.
 - One formula serves WebGPU, compatibility mode and WebGL2. WebGL2 has no free texture unit, so the formula reads no new map.
 
 ## Cracks in direct light
@@ -124,11 +124,33 @@ How the data was produced: each view was drawn with and without the rough light,
 
 Area lights keep Lambert's law. Their light comes from many directions at once, which evens the effect out, and the integral has no closed form for this model.
 
+## Warm corners
+
+### Data
+
+The occlusion of a cream wall whose diffuse color is 0.8, 0.7, 0.55, at an occlusion of 0.5:
+
+| Form | Red | Green | Blue |
+| --- | --- | --- | --- |
+| Plain occlusion | 0.5 | 0.5 | 0.5 |
+| Jimenez, Wu, Pesce and Jarabo | 0.81 | 0.77 | 0.70 |
+
+How the data was produced: by hand from the published fit.
+
+### Decision
+
+The published fit. It was made for this occlusion model, from path-traced corners, and it needs three multiply-adds for each color channel. An occlusion of 0 or 1 stays as it is, and a black surface keeps its occlusion.
+
+Screen-space bounce light already holds the light of nearby walls. Its share of the pixel therefore keeps the plain occlusion, so no bounce counts twice. Reflections keep their own occlusion.
+
 ## Consequences
 
 - `crack_light` in `lighting.wgsl` gives the share, and `PbrMaterial` holds it for every light.
 - Pictures of ground, of terrain with maps, and of materials that ask for the shade change.
+- `bounced_occlusion` in `lighting.wgsl` holds the occlusion for each color channel. Light that passes through a leaf, a sheen and a coat keep the plain occlusion.
+- Pictures with ambient occlusion, or with an occlusion map, change in the corners of pale surfaces.
 - `rough_diffuse` in `lighting.wgsl` holds the diffuse factor, and both precisions call it.
 - Each picture of a rough surface in direct light changes.
 - Rough surfaces in direct light look a little different from three.js, whose default is Lambert's law. The porting guide and skill say so. Four parity scenes take wider limits for it, and [the image test guide](../image-tests.md#parity-with-threejs) gives their figures.
+- Light maps keep Lambert's law. A plain map does not store where its light came from, and the formula needs that direction. Under a live lamp the same rough wall is brighter from the lamp's side and darker from the other side, and it sends out the same light in total, so a map needs no steady correction. A map with a direction could apply the formula to that direction. That choice was not taken: the direction is one mean over all lamps and bounces, so the result would be wrong where several lamps light a wall, and maps with and without a direction would shade the same wall in two ways. `lightmap-contract.spec.ts` compares the two on a smooth quad, and holds the difference of a rough one from three sides. The baked light guide says so too.
 - The materials guide has a section on cracks in direct light. The custom material guide, the porting guides and the skills say the same.

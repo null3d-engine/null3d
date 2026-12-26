@@ -15,6 +15,7 @@ function atlasOf(covers: (view: number, x: number, y: number) => boolean): Uint8
 	const width = ATLAS.columns * TEXELS;
 	const color = new Uint8Array(width * ATLAS.rows * TEXELS * 4);
 	const surface = new Uint8Array(color.length);
+	const facing = new Uint8Array(color.length / 4);
 	for (let row = 0; row < ATLAS.rows; row++)
 		for (let column = 0; column < ATLAS.columns; column++) {
 			const left = column * TEXELS;
@@ -23,7 +24,7 @@ function atlasOf(covers: (view: number, x: number, y: number) => boolean): Uint8
 				for (let x = 0; x < TEXELS; x++)
 					if (covers(row * ATLAS.columns + column, x, y))
 						color[((bottom + y) * width + left + x) * 4 + 3] = 255;
-			storeOutline(color, surface, width, left, bottom, TEXELS);
+			storeOutline(color, surface, facing, width, left, bottom, TEXELS);
 		}
 	return surface;
 }

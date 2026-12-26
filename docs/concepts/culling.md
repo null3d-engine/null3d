@@ -127,6 +127,7 @@ The pyramid holds the depth of objects drawn in this frame, at the detail that t
 - Every opaque mesh and every row of an instance batch may hide others, when it showed last frame and looks large. Walls, buildings, hills and the ground hide what lies behind them without a mark.
 - A custom material that moves its vertices hides others with its own vertex shader, so a hill that the terrain add-on raises hides what lies behind the hill.
 - Objects that blend, cut holes with an alpha mask or skip the depth buffer hide nothing.
+- A custom material whose WGSL uses `discard` or writes its own depth hides nothing either, unless it sets `discards: false` ([drop pixels with discard](../shaders/surface-functions.md#drop-pixels-with-discard)).
 - `setOccluder(false)`, or the `occluder: false` option of `createMesh` and `instantiate`, keeps an object from hiding others. An instance batch takes `occluder: false` too, and `setOccluder(false)` on the batch. Use it for an object whose depth costs more to draw than it hides, such as a large mesh of many triangles that hides little. `setOccluder(true)` makes an object a blocker on WebGL2 too ([below](#software-occlusion-culling-on-webgl2)).
 
 ### When it is on

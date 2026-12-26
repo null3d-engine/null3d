@@ -1173,6 +1173,27 @@ describe("judging a run's result", () => {
 		]);
 	});
 
+	it('lets a few pixels differ by one level between modes, on the tier that a test names', () => {
+		const lenient = imageRuns([{ ...(TESTS[0] as ImageTest), modeRounding: { compat: 1 } }]);
+		const judged = (tier: 'webgpu' | 'compat', ...odd: readonly number[][]) => {
+			const reported = tier === 'compat' ? 'webgpu-compat' : 'webgpu';
+			const later = image([10, 20, 30]);
+			for (const [n, rgb] of odd.entries()) later.data.set(rgb, n * 4);
+			const second = lenient.find(({ id }) => id === `boxes-${tier}-low-latency`) as ImageRun;
+			return imageProblems(
+				second,
+				resultOf(later, engineFacts(reported, ENGINE_MODES[1])),
+				REAL,
+				resultOf(image([10, 20, 30]), engineFacts(reported)),
+				dirs,
+			).filter((problem) => problem.includes('first thread mode')).length;
+		};
+		expect(judged('compat', [10, 21, 29])).toBe(0);
+		expect(judged('compat', [10, 22, 30])).toBe(1);
+		expect(judged('compat', [10, 21, 30], [10, 21, 30])).toBe(1);
+		expect(judged('webgpu', [10, 21, 30])).toBe(1);
+	});
+
 	it("fails a WebGPU device without core features, and one with them in Chrome's compatibility mode", () => {
 		writePng(join(dirs.references, 'chrome-real-gpu/webgpu/grid.png'), image([1, 2, 3]));
 		const drawn = (core: boolean, tier: string) =>

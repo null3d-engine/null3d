@@ -3551,12 +3551,19 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 	// The held frame runs every step up to its time, so it shows the leaves where the live scene has
 	// them. The close view shows leaves at rest with their shadows, the view at the lip those that
 	// ride the waves and fall in front of the sheet, and the gust those that it has lifted.
+	//
+	// In compatibility mode, a load of the wide view can round the color of a few far leaves one level
+	// up or down, also from load to load of one thread mode. On a Mac's GPU, 6 of 90 loads did, by one
+	// to four pixels each. It happens with a standard material as well, and never without the leaves.
+	// WebGPU and WebGL2 drew the same bytes in 60 loads each. The cause is likely the culling shader,
+	// which keeps the rows in an order that changes.
 	{
 		name: 'settling-leaves',
 		sketch: 'tests/pages/sketches/settling-leaves-sketch.ts',
 		hold: 4,
 		size: [480, 270],
 		modes: ALL_MODES,
+		modeRounding: { compat: 8 },
 		timeoutSeconds: 180,
 	},
 	{
@@ -3577,6 +3584,22 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		name: 'settling-leaves-gust',
 		sketch: 'tests/pages/sketches/settling-leaves-sketch.ts?view=close&gust=2',
 		hold: 3.2,
+		size: [480, 270],
+		timeoutSeconds: 180,
+	},
+	// The veins of the settling leaves and the light through them, from close by and from far away.
+	{
+		name: 'leaf-look-near',
+		sketch: 'tests/pages/sketches/leaf-look-sketch.ts?view=near',
+		hold: 3,
+		size: [480, 270],
+		modes: ALL_MODES,
+		timeoutSeconds: 180,
+	},
+	{
+		name: 'leaf-look-far',
+		sketch: 'tests/pages/sketches/leaf-look-sketch.ts?view=far',
+		hold: 3,
 		size: [480, 270],
 		timeoutSeconds: 180,
 	},

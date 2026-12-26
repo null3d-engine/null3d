@@ -13,7 +13,7 @@ ensureShaderModules(root);
 export default defineConfig({
 	root,
 	base: './',
-	plugins: [null3d({ urlSwitches: true })],
+	plugins: [null3d({ urlSwitches: true, shaders: { modules: ['examples/lib/map-frame.wgsl'] } })],
 	resolve: sourceResolve,
 	logLevel: 'warn',
 	build: {

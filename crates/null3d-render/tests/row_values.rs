@@ -32,6 +32,7 @@ fn swaying() -> Shading {
         row_values: true,
         caster: true,
         object_ids: false,
+        shapes_depth: false,
     })
 }
 

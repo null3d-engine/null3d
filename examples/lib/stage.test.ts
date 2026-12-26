@@ -1,6 +1,6 @@
 // The stage writes the sky, the fog and the environment light every frame, so a part that the HUD
 // turns off must stay off in every later frame and mood, and come back when it turns on again.
-import { expect, test } from 'bun:test';
+import { expect, spyOn, test } from 'bun:test';
 import {
 	createMoods,
 	type FixedMood,
@@ -25,6 +25,7 @@ const BACKDROP = [0.02, 0.025, 0.04] as const;
 function staged(
 	overrides: Partial<StageOptions> = {},
 	maps: { sky?: unknown; room?: unknown } = {},
+	first: Mood = 'Night',
 ) {
 	const last: {
 		background?: unknown;
@@ -96,7 +97,7 @@ function staged(
 			...overrides,
 		},
 	);
-	stage.set('Night');
+	stage.set(first);
 	const frames = (count: number) => {
 		for (let k = 0; k < count; k++) stage.update(1 / 60);
 	};
@@ -803,5 +804,112 @@ test('night sight glides away with the exposure when a mood is picked, and then 
 		frames(1);
 		const left = ((last.exposure as number) - dayExposure) / (nightExposure - dayExposure);
 		expect((last.lutIntensity as number) / 0.8).toBeCloseTo(left, 3);
+	}
+});
+
+test('a star map loads at the first hour with stars, and turns with the hours the short way', async () => {
+	const starMap = { name: 'stars' } as never;
+	let asked = 0;
+	let arrive = () => {};
+	const made = () => {
+		asked++;
+		return new Promise<never>((done) => {
+			arrive = () => done(starMap);
+		});
+	};
+	const { stage, last, frames } = staged({ starMap: made }, {}, 'Midday');
+	const sky = () =>
+		(
+			last.background as {
+				atmosphere: { stars: number; starMap?: unknown; starTurn: readonly number[] };
+			}
+		).atmosphere;
+	await stage.ready();
+	frames(200);
+	expect(asked).toBe(0);
+	// At night the sky waits for the map, so the scattered stars never show in its place.
+	stage.setHour(23);
+	frames(200);
+	expect([asked, sky().stars, sky().starMap]).toEqual([1, 0, undefined]);
+	arrive();
+	await stage.ready();
+	frames(1);
+	expect(sky().starMap).toBe(starMap);
+	expect(sky().stars).toBeGreaterThan(0);
+	expect(asked).toBe(1);
+	// Around the clock the turn moves in steps as even as the hours, and it always is a rotation.
+	let before = [...sky().starTurn];
+	for (let hour = 0; hour <= 48; hour += 0.05) {
+		stage.setHour(hour % 24);
+		frames(1);
+		const turn = [...sky().starTurn];
+		expect(Math.hypot(...turn)).toBeCloseTo(1, 5);
+		const along = turn.reduce((sum, value, k) => sum + value * (before[k] as number), 0);
+		expect(along).toBeGreaterThan(0.995);
+		before = turn;
+	}
+});
+
+/** The stars that a stage's sky shows, from the last background that it wrote. */
+const starsOf = (last: { background?: unknown }) =>
+	(last.background as { atmosphere: { stars: number } }).atmosphere.stars;
+
+test('stars whose map arrives late fade in, and a start at night has them whole at once', async () => {
+	const starMap = { name: 'stars' } as never;
+	const late = staged({ starMap: () => Promise.resolve(starMap) }, {}, 'Midday');
+	late.frames(1);
+	expect(late.last.settles).toHaveLength(0);
+	late.stage.setHour(23);
+	late.frames(1);
+	await late.stage.ready();
+	const steps: number[] = [];
+	for (let k = 0; k < 180; k++) {
+		late.frames(1);
+		steps.push(starsOf(late.last));
+	}
+	const full = steps.at(-1) as number;
+	expect(full).toBeGreaterThan(0);
+	let before = 0;
+	for (const stars of steps) {
+		expect(stars).toBeGreaterThanOrEqual(before);
+		expect(stars - before).toBeLessThan(full * 0.02);
+		before = stars;
+	}
+	expect((steps[59] as number) / full).toBeCloseTo(0.5, 1);
+
+	const night = staged({ starMap: () => Promise.resolve(starMap) }, {}, 'Night');
+	expect(night.last.settles).toHaveLength(1);
+	expect(starsOf(night.last)).toBe(0);
+	await Promise.all(night.last.settles);
+	night.frames(1);
+	expect(starsOf(night.last)).toBeGreaterThan(0.99 * full);
+});
+
+test('a star map that fails to download is reported once and asked for again later', async () => {
+	const starMap = { name: 'stars' } as never;
+	const report = spyOn(console, 'error').mockImplementation(() => {});
+	try {
+		let asked = 0;
+		const failing = () => {
+			asked++;
+			return asked < 3 ? Promise.reject(new Error('offline')) : Promise.resolve(starMap);
+		};
+		const { stage, last, frames } = staged({ starMap: failing }, {}, 'Night');
+		// The scene settles without its stars, so a failed download holds no loading card.
+		await Promise.all(last.settles);
+		frames(60);
+		expect([asked, starsOf(last), report.mock.calls.length]).toEqual([1, 0, 1]);
+		for (const count of [2, 3]) {
+			frames(60 * 31);
+			await stage.ready();
+			expect(asked).toBe(count);
+		}
+		frames(180);
+		expect(report).toHaveBeenCalledTimes(1);
+		expect(starsOf(last)).toBeGreaterThan(0);
+		frames(60 * 31);
+		expect(asked).toBe(3);
+	} finally {
+		report.mockRestore();
 	}
 });

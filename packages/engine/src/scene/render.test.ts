@@ -845,6 +845,14 @@ describe('render passes', () => {
 		expect(call[14]).toBe(4096);
 	});
 
+	it('holds the frames for a compute pass that writes a texture, and for none that fills buffers', () => {
+		const { render } = setup();
+		render.addPass(computeBuffers());
+		expect(render.takeNewPipelines()).toBe(false);
+		render.addPass(computePass());
+		expect(render.takeNewPipelines()).toBe(true);
+	});
+
 	it('refuses a scene resource write on both compute forms', () => {
 		const { render } = setup();
 		const add = (options: object) => thrown(() => render.addPass(options as never));
