@@ -70,7 +70,7 @@ export default defineSketch(async (ctx) => {
 
 ## Grass on the ground
 
-`await createGrass(ctx, options)` draws tufts of bent blades over a square of ground. Await the call in the sketch's setup, because WebGPU makes its draw then. The package's [grass.ts](https://github.com/null3d-engine/null3d/blob/main/packages/grass/src/grass.ts) places the tufts and their draws. The [`GrassOptions` table](reference/grass.md#grassoptions) lists every option with its default.
+`await createGrass(ctx, options)` draws tufts of bent blades over a square of ground. Await the call in the sketch's setup, so that the first frame shows the grass. Grass that arrives later draws from the next frame on. The package's [grass.ts](https://github.com/null3d-engine/null3d/blob/main/packages/grass/src/grass.ts) places the tufts and their draws. The [`GrassOptions` table](reference/grass.md#grassoptions) lists every option with its default.
 
 ![The same hill of grass at the Low, High and Ultra presets.](../images/api/grass/grass-presets.webp)
 
