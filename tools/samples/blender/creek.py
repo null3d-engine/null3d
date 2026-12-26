@@ -898,10 +898,10 @@ PINES = {
     'pine-tall': dict(
         TALL_TRUNK, wood=(14000, 6500, 4500),
         fan=(0.3, (3.6, 3.0, 2.4), (0.65, 1.65, 2.0, 1.75, 1.5)), wire=0.6, span=(0.42, 0.86), rigid=0.3, climb=(0.25, 0.6, 0.4, 0.0), bare=0.38, stub=0.12, twig=0.12, snug=1.0, tubes=True,
-        keep=0.45, girth=0.08, drop=0.5, sag=0.2, prune=True, gap=0.14, pad=(1.0, 1.35, 1.1), vary=0.45, crest=(0.32, 0.0, 0.33),
-        taper=0.5, spacing=2.0, slope=1.5, flatten=0.9, hold=0.9, level=50, floor=0.3, deep=(1.4,), flat=4.4, rise=0.1, droop=0.1, stagger=0.1,
+        keep=0.45, girth=0.08, drop=0.5, sag=0.2, prune=True, gap=0.11, pad=(0.75, 0.95, 0.75), vary=0.45, crest=(0.32, 0.0, 0.33),
+        taper=0.6, spacing=1.5, slope=1.5, flatten=0.9, hold=0.9, level=50, floor=0.3, deep=(1.4,), flat=3.2, rise=0.1, droop=0.1, stagger=0.1,
         inner=0.1,
-        body=0.55, thin=0.45, core=0.28, bodies=((10, 5), (6, 3), (5, 2)), underside=0.3,
+        body=0.66, thin=0.6, core=0.28, bodies=((10, 5), (6, 3), (5, 2)), underside=0.3,
         cards=2100, up=0.5, depth=0.45, card=0.5, lift=0.3, scatter=0.25, centered=0.25, upright=0.7, cells=(0, 1, 2),
         fold=0.06, bend=0.55, tint=(0.585, 0.823, 0.518), shade=0.5,
     ),
@@ -909,21 +909,21 @@ PINES = {
         raw='pine-low/model.glb', sha256='0220c9fd94322434bc66b47af260208f4e9ad72e964db39c67ef41973101569f',
         turn=-90, height=3.4, sink=0.15, wood=(8000, 3000, 1000), limit=0.03, bark=(0.26, 0.195, 0.155), plate=0.085, sway=(0.12, 0.05),
         fan=(0.3, (0.8,), (0.50,)), rigid=0.25, climb=(0.3, 0.3, 1.5, 0.35), bare=0.3, stub=0.12, twig=0.25, keep=0.3, girth=0.12, drop=0.08, sag=0.3, prune=True,
-        gap=0.055, pad=(0.6, 0.46), taper=0.6, spacing=2.2, slope=2.0, flatten=0.8, hold=1.0, level=70,
-        floor=0.3, spread=2.0, deep=(0.5,), flat=3.2, rise=0.1, droop=0.3, stagger=0.06, inner=0.0,
-        body=0.5, thin=0.45, core=0.28, bodies=((10, 5), (6, 3), (5, 2)), underside=0.3,
+        gap=0.055, pad=(0.5, 0.38), taper=0.7, spacing=1.6, slope=2.0, flatten=0.8, hold=1.0, level=70,
+        floor=0.3, spread=2.0, deep=(0.5,), flat=2.6, rise=0.1, droop=0.3, stagger=0.06, inner=0.0,
+        body=0.62, thin=0.6, core=0.28, bodies=((10, 5), (6, 3), (5, 2)), underside=0.3,
         cards=2000, up=0.5, depth=0.45, card=0.4, lift=0.3, scatter=0.25, centered=0.25, upright=0.7, cells=(0, 1, 2),
-        fold=0.08, bend=0.55, tint=(0.652, 0.861, 0.283), shade=0.5,
+        fold=0.08, bend=0.55, tint=(0.43, 0.55, 0.35), shade=0.5,
     ),
     # The concept's top pine: the tall trunk with its limbs kept short, broad from its rounded top
     # down, about four fifths as wide as it is tall.
     'pine-narrow': dict(
         TALL_TRUNK, height=7.1, wood=(12000, 4500, 1500),
         fan=(0.3, (1.4, 1.2, 1.0), (0.55, 1.0, 1.55, 1.55, 1.55)), wire=0.5, span=(0.4, 0.82), rigid=0.3, climb=(0.25, 0.6, 0.4, 0.0), bare=0.38, stub=0.12, twig=0.16, snug=1.0,
-        keep=0.45, girth=0.1, drop=0.4, sag=0.3, prune=True, cap=False, gap=0.1, pad=(0.5, 1.0, 0.9), vary=0.45, crest=(0.6, 0.0, 0.45),
-        taper=0.2, spacing=2.9, slope=2.5, flatten=0.5, hold=0.9, level=50, floor=0.37, deep=(0.8,), flat=4.2, rise=0.1, droop=0.12, stagger=0.1,
+        keep=0.45, girth=0.1, drop=0.4, sag=0.3, prune=True, cap=False, gap=0.085, pad=(0.5, 0.75, 0.62), vary=0.45, crest=(0.6, 0.0, 0.45),
+        taper=0.4, spacing=1.8, slope=2.5, flatten=0.5, hold=0.9, level=50, floor=0.37, deep=(0.8,), flat=3.1, rise=0.1, droop=0.12, stagger=0.1,
         inner=0.1,
-        body=0.55, thin=0.45, core=0.28, bodies=((10, 5), (6, 3), (5, 2)), underside=0.3,
+        body=0.66, thin=0.6, core=0.28, bodies=((10, 5), (6, 3), (5, 2)), underside=0.3,
         cards=1600, up=0.5, depth=0.45, card=0.5, lift=0.3, scatter=0.25, centered=0.25, upright=0.7, cells=(0, 1, 2),
         fold=0.06, bend=0.55, tint=(0.657, 0.740, 0.622), shade=0.5,
     ),
@@ -2478,20 +2478,24 @@ def build_ground_plant(name, spec, tuft_mat, mat_mat, rng, ident):
 #   pad      a pad's half-width and half-height, in meters
 #   cards, up, depth, card, lift, scatter, centered, cells, fold, bend, tint and shade as the
 #            pines' needles take them
+#   dark and light  the shares of red, green and blue that a card keeps at the two ends of the
+#            crown's own shade, which `spray_shades` lays
 MAPLE = dict(
     raw='maple-trunk/model.glb', sha256='76d0d36f36251f12098c2a9b72234224318ae7911e360eef70109c5d6c11dd63',
-    turn=-90, height=5.2, sink=0.1, wood=(14000, 5000, 1600), limit=0.04, bark=(0.52, 0.39, 0.27),
-    hang=0.3, low=0.3, stub=0.3, taper=1.1, base=0.36, clear=0.35, spacing=0.55, past=1.1, pad=(0.8, 0.09),
-    layers=5, wave=0.34, settle=0.75, free=0.3, droop=1.0, ragged=0.55,
-    cards=7000, up=0.55, depth=0.06, card=0.26, lift=0.2, scatter=0.18, centered=0.4, cells=(0, 1, 2, 3),
-    fold=0.1, bend=0.6, tint=(1.0, 1.0, 1.0), shade=0.3, warm=0.9,
+    turn=-90, height=5.2, sink=0.1, wood=(14000, 5000, 1600), limit=0.04, bark=(0.25, 0.205, 0.17),
+    hang=0.3, low=0.3, stub=0.3, taper=1.1, base=0.4, clear=0.35, spacing=0.8, past=1.2, pad=(0.78, 0.11),
+    layers=4, wave=0.1, settle=0.97, free=0.0, droop=0.45, ragged=0.6,
+    cards=5600, up=0.6, depth=0.75, card=0.32, lift=0.15, scatter=0.24, centered=0.5, slant=0.25, cells=(0, 1, 2, 3),
+    fold=0.1, bend=0.35, tint=(1.0, 1.0, 1.0), shade=0.14,
+    dark=(0.42, 0.3, 0.38), light=(1.14, 1.6, 1.1),
 )
 # The leaves' pale tones, a little warmer or cooler leaf by leaf, so the color that the scene gives
 # each copy sets its hue while the leaves keep their light and shade; and the twigs' grey.
 MAPLE_PALE = ((0.97, 0.95, 0.92), (0.98, 0.93, 0.88), (0.95, 0.95, 0.86), (0.86, 0.83, 0.8))
 MAPLE_TWIG = (0.32, 0.28, 0.26)
-# A spray's leaves, and the length of a leaf's middle lobe as a share of the spray.
-MAPLE_SPRAY = dict(leaves=78, length=0.075)
+# A spray's leaves, the length of a leaf's middle lobe, and how far each lies beside its twig, both as
+# shares of the spray.
+MAPLE_SPRAY = dict(leaves=84, length=0.064, beside=0.034)
 # The colors that the previews give the three kinds of copy, from the concept's maples: red,
 # orange and yellow.
 MAPLE_TINTS = {'red': (0.8, 0.18, 0.15), 'orange': (0.92, 0.45, 0.15), 'yellow': (0.94, 0.68, 0.19)}
@@ -2549,24 +2553,32 @@ def maple_atlas(size, rng):
     for oy, ox in offsets:
         tile = np.zeros((cell, cell, 4), np.float32)
         patch = mottle[oy:oy + cell, ox:ox + cell]
-        top = (0.5 + rng.normal(0, 0.03), 0.74)
+        top = (0.5 + rng.normal(0, 0.03), 0.84)
         paint_line(tile, (0.5, 0.0), top, 0.008, MAPLE_TWIG)
         twigs = [((0.5, 0.0), top)]
-        for side in (-1, 1, -1, 1):
-            t = 0.1 + 0.42 * rng.random()
+        # Side twigs leave the middle one by turns to either side, and the lower ones reach farther, so
+        # the spray is a flat fan whose rim shows single leaves.
+        for rung in range(7):
+            side = -1 if rung % 2 else 1
+            t = 0.05 + 0.1 * rung + 0.02 * rng.random()
             start = (0.5 + (top[0] - 0.5) * t / top[1], t)
-            tip = (0.5 + side * (0.17 + 0.09 * rng.random()), min(t + 0.18 + 0.14 * rng.random(), 0.86))
+            reach = (0.37 - 0.035 * rung) * (0.88 + 0.16 * rng.random())
+            tip = (0.5 + side * reach, min(t + 0.5 * reach + 0.04 * rng.random(), 0.88))
             paint_line(tile, start, tip, 0.005, MAPLE_TWIG)
             twigs.append((start, tip))
-        for k in range(MAPLE_SPRAY['leaves']):
-            start, tip = twigs[k % len(twigs)]
-            along = 0.15 + 0.85 * rng.random()
-            middle = (start[0] + (tip[0] - start[0]) * along + rng.normal(0, 0.035),
-                      start[1] + (tip[1] - start[1]) * along + rng.normal(0, 0.035))
-            middle = tuple(float(v) for v in np.clip(middle, 0.12, 0.88))
+        lengths = np.array([math.dist(*twig) for twig in twigs])
+        # The leaves lie flat side by side: in even steps along each twig, by turns to its left and right.
+        rows = np.maximum(2, np.round(MAPLE_SPRAY['leaves'] * lengths / lengths.sum()).astype(int))
+        spots = [(twigs[n], (k + 0.7) / rows[n], -1 if k % 2 else 1) for n in range(len(twigs)) for k in range(rows[n])]
+        spots = [spots[n] for n in rng.permutation(len(spots))]
+        for k, ((start, tip), along, beside) in enumerate(spots):
+            run = np.array(tip) - np.array(start)
+            across = beside * MAPLE_SPRAY['beside'] * np.array([-run[1], run[0]]) / max(float(np.hypot(*run)), 1e-6)
+            middle = np.array(start) + run * min(along, 1.0) + across + rng.normal(0, 0.008, 2)
+            middle = tuple(float(v) for v in np.clip(middle, 0.08, 0.9))
             angle = math.atan2(middle[1] - 0.1, middle[0] - 0.5) + rng.normal(0, 0.7)
             # The leaves painted first lie below the others and see less light.
-            lies = k / MAPLE_SPRAY['leaves']
+            lies = k / len(spots)
             tone = np.array(MAPLE_PALE[int(rng.random() * len(MAPLE_PALE))]) * (0.7 + 0.16 * lies + 0.26 * rng.random())
             # The cell's top is a card's outer end, so a leaf's height up the cell sets how golden
             # it paints.
@@ -2701,6 +2713,25 @@ def cut_wood(obj, gone):
     bm.free()
 
 
+def spray_shades(spec, plant, places, rng):
+    """
+    The color that each leaf card takes over its map, from the spec's `dark` inside and under the
+    crown to its `light` at its rim and on top. A slow wave over the crown shifts it, so whole
+    sprays change shade together, and the lower side of each layer stays dark.
+    """
+    at = np.array([tuple(p) for p, _, _ in places])
+    up = np.array([n.z for _, n, _ in places])
+    base, top = at[:, 2].min(), at[:, 2].max()
+    out = np.hypot(at[:, 0], at[:, 1]) / plant_reach(plant)
+    turns = rng.random((3, 3)) * 2 * math.pi
+    wave = sum(np.sin(at[:, 0] * fx + a) * np.sin(at[:, 1] * fy + b) * np.cos(at[:, 2] * fz + c)
+               for (fx, fy, fz), (a, b, c) in zip(((1.1, 0.8, 1.3), (1.9, 2.3, 1.7), (3.1, 2.7, 2.2)), turns))
+    share = 0.62 * out + 0.4 * (at[:, 2] - base) / (top - base) - 0.12 + 0.17 * wave
+    share = smoothstep(0.0, 1.0, share) * (0.35 + 0.65 * smoothstep(-0.5, 0.35, up))
+    dark, light = np.array(spec['dark']), np.array(spec['light'])
+    return dark + (light - dark) * share[:, None]
+
+
 def build_maple(name, spec, raw, leaf_mat, rng):
     """
     The maple's wood objects at each level and its leaves object, its plant, its number of limb ends
@@ -2734,7 +2765,13 @@ def build_maple(name, spec, raw, leaf_mat, rng):
     cut_wood(wood, gone[inverse])
     places = crown_cards(plant, rng, spec['cards'], spec['up'], spec['depth'])
     full = decimated(wood, spec['wood'][0], f'{name}-wood')
-    objects, errors = [full, leaf_part(spec, plant, places, rng).build(f'{name}-leaves', leaf_mat)], {f'{name}-wood': []}
+    leaves = leaf_part(spec, plant, places, rng)
+    # Each card's vertices follow one another, as many for each.
+    corners = len(leaves.colors) // len(places)
+    for i, tone in enumerate(spray_shades(spec, plant, places, rng)):
+        for v in range(corners * i, corners * (i + 1)):
+            leaves.colors[v] = tuple(c * t for c, t in zip(leaves.colors[v], tone))
+    objects, errors = [full, leaves.build(f'{name}-leaves', leaf_mat)], {f'{name}-wood': []}
     for k in range(1, len(spec['wood'])):
         level = decimated(wood, spec['wood'][k], f'{name}-wood-{k}')
         errors[f'{name}-wood'].append(level_error(level, full, limit=spec['limit'] * spec['height']))

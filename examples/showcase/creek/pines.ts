@@ -29,8 +29,8 @@ export const TREES: readonly (readonly [
 	number,
 	number?,
 ])[] = [
-	['P1', -16.2, 0, 'pine-tall', 1.065, 0.2, 0.75],
-	['P2', -5.8, -16.6, 'pine-narrow', 1.03, -0.15],
+	['P1', -16.2, 0, 'pine-tall', 1.02, 0.2, 0.75],
+	['P2', -5.8, -16.6, 'pine-narrow', 0.975, -0.15],
 	['P3', 1.6, 22.2, 'pine-low', 0.86, 0.3],
 	['P4', 13.7, 8.6, 'pine-low', 0.96, -0.2],
 	['P5', 8.1, -24.5, 'pine-tall', 1.12, 0.1],

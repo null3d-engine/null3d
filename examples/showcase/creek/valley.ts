@@ -59,9 +59,9 @@ export type PlantKind = (typeof PLANT_KINDS)[number];
  */
 export const SIZES: Record<TreeKind | PlantKind, { height: number; reach: number; depth: number }> =
 	{
-		'pine-tall': { height: 7.41, reach: 5.4, depth: 3.15 },
-		'pine-narrow': { height: 7.32, reach: 2.81, depth: 2.3 },
-		'pine-low': { height: 3.69, reach: 2.59, depth: 1.66 },
+		'pine-tall': { height: 7.79, reach: 5.4, depth: 3.15 },
+		'pine-narrow': { height: 8.16, reach: 2.81, depth: 2.3 },
+		'pine-low': { height: 3.66, reach: 2.59, depth: 1.66 },
 		maple: { height: 5.6, reach: 3.85, depth: 3.85 },
 		'rim-conifer': { height: 1.3, reach: 1.1, depth: 1.1 },
 		'clipped-shrub': { height: 1.3, reach: 0.79, depth: 0.79 },
@@ -288,17 +288,25 @@ const MAPLE_OVAL = 0.72;
 
 /**
  * The maples' and shrub-trees' places on the planting map: each one's label, its place, its color
- * and its crown's width in meters, which sets its size against the maple model's. M5 and S3 fall
+ * and its crown's width in meters, which sets its size against the maple model's, then its turn in
+ * radians where one side of the crown must face the opening camera. M5 and S3 fall
  * on the banks' stones and M9 on the hill's rock, so each moves to the nearest growing ground.
  */
-export const MAPLE_SPOTS: readonly (readonly [string, number, number, MapleColor, number])[] = [
+export const MAPLE_SPOTS: readonly (readonly [
+	string,
+	number,
+	number,
+	MapleColor,
+	number,
+	number?,
+])[] = [
 	['M1', -7.8, -5.7, 'red', 9.8],
 	['M2', -15.5, -6.5, 'red', 3.6],
 	['M3', -20.7, 3.1, 'orange', 3.6],
 	['M4', -22.3, 8.6, 'bare', 3.1],
 	['M5', -13.4, 17.5, 'red', 5.1],
 	['M6', -5.8, 21.1, 'orange', 5.3],
-	['M7', 5.2, 22.6, 'red', 7],
+	['M7', 5.2, 22.6, 'red', 5.95, 5.25],
 	['M8', 8, 22.2, 'yellow', 5],
 	['M9', 0.6, -16.4, 'orange', 9],
 	['M10', 2.7, -18.5, 'red', 6],
@@ -899,8 +907,9 @@ export function placeValley(): Valley {
 	// Each maple stands at the nearest growing ground to its mapped place that keeps the camera's
 	// route clear, at its mapped width, or a little smaller where the route passes close.
 	const ovals = random(SEED + 7);
-	const maples = MAPLE_SPOTS.flatMap(([, mx, mz, color, span]): Spot<TreeKind>[] => {
-		const yaw = next() * Math.PI * 2;
+	const maples = MAPLE_SPOTS.flatMap(([, mx, mz, color, span, turn]): Spot<TreeKind>[] => {
+		const any = next() * Math.PI * 2;
+		const yaw = turn ?? any;
 		// Each crown is an oval of its own, so with its turn no two copies show one outline.
 		const width = math.lerp(MAPLE_OVAL, 1, ovals());
 		for (const share of [1, 0.9, 0.8, 0.7]) {
