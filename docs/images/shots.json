@@ -1194,7 +1194,7 @@
 		"source": "reference",
 		"images": ["webgpu/demo-particles.png"],
 		"alt": "A campfire in an autumn glade at dusk, with flames, embers, fireflies and fallen leaves.",
-		"caption": "Five particle systems in one sketch.",
+		"caption": "Four particle systems and leaves that settle, in one sketch.",
 		"files": [
 			"examples/particles/",
 			"tests/image/references/chrome-real-gpu/webgpu/demo-particles.png"
@@ -1572,6 +1572,22 @@
 		],
 		"verdict": "shots-api__grass.md; shots-api__wind.md; shots-api__feature-instances.md",
 		"note": "On feature-instances: the grass add-on places and counts its blades with a compute pass on WebGPU."
+	},
+	{
+		"id": "api/cloth/cloth-rooftop",
+		"pages": ["api/cloth#under the intro"],
+		"source": "scripted",
+		"images": ["webgpu/demo-rooftop.png"],
+		"steps": "Capture at 1280x720 after about 3 s (?demo=rooftop&stats=off or the demo test page).",
+		"alt": "Washing on two lines on a rooftop terrace, lit from behind by a low sun, with a flag, bunting and a striped awning.",
+		"caption": "The cloth demo: washing, a flag, bunting and an awning in one wind.",
+		"files": [
+			"examples/rooftop/sketch.ts",
+			"packages/cloth/src/cloth.ts",
+			"tests/image/references/chrome-real-gpu/webgpu/demo-rooftop.png"
+		],
+		"verdict": "shots-api__cloth.md",
+		"note": ""
 	},
 	{
 		"id": "api/grass/grass-presets",
@@ -1997,6 +2013,20 @@
 		"verdict": "shots-api__scene.md; shots-guides__baked-light-data.md"
 	},
 	{
+		"id": "api/scene/cloud-shadows",
+		"pages": ["api/environment#Shadows of the clouds"],
+		"source": "reference",
+		"images": ["webgpu/cloud-shadows-valley.png"],
+		"alt": "A mountain valley under white cumulus clouds. A cloud's shade darkens the green slope, and the stony shore in front lies in the sun.",
+		"caption": "The shade of one big cloud on a slope.",
+		"files": [
+			"tests/pages/sketches/cloud-shadows-valley-sketch.ts",
+			"examples/terrain/valley.ts",
+			"tests/image/references/chrome-real-gpu/webgpu/cloud-shadows-valley.png"
+		],
+		"verdict": "shots-api__scene.md"
+	},
+	{
 		"id": "api/scene/time-of-day-presets",
 		"pages": ["api/environment#Time of day"],
 		"source": "reference",
@@ -2038,12 +2068,26 @@
 		"verdict": "shots-api__tasks.md"
 	},
 	{
+		"id": "api/ground/grounded",
+		"pages": ["api/ground#under the intro"],
+		"source": "reference",
+		"images": ["webgpu/grounded.png"],
+		"steps": "The image test `grounded` at 1600x900.",
+		"alt": "Three stones, a brick wall and the root of a tree on a meadow. Grass climbs the foot of each one with an uneven edge.",
+		"caption": "Stones, a wall and a tree root that wear the meadow's own maps near their feet.",
+		"files": [
+			"tests/pages/sketches/grounded-sketch.ts",
+			"tests/image/references/chrome-real-gpu/webgpu/grounded.png"
+		],
+		"verdict": "drawn and reviewed with the feature"
+	},
+	{
 		"id": "api/terrain/terrain-demo",
 		"pages": ["api/terrain#under the intro"],
 		"source": "scripted",
 		"images": ["webgpu/demo-terrain.png"],
 		"steps": "examples page ?demo=terrain&still at 1280x720, wait about 3 s, capture.",
-		"alt": "A hilly valley at golden hour drawn by the terrain add-on, with snow on the far ridge.",
+		"alt": "A pebble beach beside a still mountain lake, wet and shining at the water's edge, with rocky hills behind it.",
 		"caption": "The terrain demo.",
 		"files": [
 			"examples/terrain/",

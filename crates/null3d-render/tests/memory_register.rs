@@ -34,6 +34,10 @@ const LARGE: u32 = 1024;
 /// mesh.
 const GPU_CASTER_WORDS: u64 = 3;
 const WEBGL2_CASTER_WORDS: u64 = 1;
+/// Words that a scene slot takes on the WebGL2 path in the layouts, and in the lists of the camera's
+/// view.
+const WEBGL2_LAYOUT_WORDS: u64 = 2;
+const WEBGL2_LIST_WORDS: u64 = 3;
 
 /// The GPU path's world with room for `capacity` scene slots. Its batch and its objects stay
 /// still, so every frame's uploads are the bytes it copies into its arena, not a batch's rows,
@@ -100,8 +104,8 @@ type Commands = Vec<(Op, Vec<u32>)>;
 
 /// The bytes that a frame's list writes: the byte lengths of its write commands. In the scenes
 /// below every write copies from the upload arena, which holds those bytes padded to four. A light
-/// table or an image can write from its own bytes instead, and this count cannot tell the two
-/// apart.
+/// table, a new mesh, a world matrix or an image can write from its own bytes instead, and this
+/// count cannot tell the two apart.
 fn uploaded(commands: &[(Op, Vec<u32>)]) -> u64 {
     let mut bytes = 0;
     for (op, operands) in commands {
@@ -209,4 +213,22 @@ fn the_gpu_driven_casters_take_three_words_for_each_scene_slot() {
 #[test]
 fn the_webgl2_casters_take_one_word_for_each_scene_slot() {
     casters_take_words_for_each_slot(webgl2(SMALL), webgl2(LARGE), WEBGL2_CASTER_WORDS);
+}
+
+/// The room for a view's visible rows grows with the slots of a scene as small as these: each frame
+/// parity's list takes one word for each slot, and so does the working space that every view shares.
+#[test]
+fn the_webgl2_layouts_count_the_lists_of_visible_rows() {
+    let used = |capacity: u32| {
+        let mut world = webgl2(capacity);
+        settle(&mut world);
+        register(&world).area(area::LAYOUTS).used
+    };
+    let slots = u64::from(LARGE - SMALL);
+    let words = (used(LARGE) - used(SMALL)) / (slots * size_of::<u32>() as u64);
+    assert_eq!(
+        words,
+        WEBGL2_LAYOUT_WORDS + WEBGL2_LIST_WORDS,
+        "words for each scene slot"
+    );
 }

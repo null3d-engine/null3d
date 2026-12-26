@@ -155,12 +155,17 @@ const DOCS = {
 	E1206: {
 		title: 'Invalid mesh arrays',
 		cause:
-			'A call that builds or updates a mesh, a line or a set of points got arrays that do not fit. An array can have the wrong length, an index can name no vertex, or a value can be NaN or Infinity.',
+			'A call that builds or updates a mesh, a line or a set of points got arrays that do not fit. An array can have the wrong length, an index can name no vertex, or a value can be NaN or Infinity. Or the mesh is valid, and a custom material needs a vertex list that it lacks.',
+		cases: [
+			'The arrays do not fit: the message names the call, the array and what it got.',
+			"The mesh is valid, but the shader of its custom material reads a vertex list that the mesh lacks, such as `tangents`, `colors` or `targets`. The mesh does not draw with that material. A development build says so on the console, once for each mesh and material, with the names of the missing lists and the material's name. A production build does not check.",
+		],
 		example: 'E1206: geometry.fromArrays() got 9 numbers in normals for 4 vertices, not 12.',
 		details:
 			'| Call | Refuses |\n| --- | --- |\n| `geometry.fromArrays()` | an array of the wrong length, an index past the last vertex, a NaN or Infinity value, missing normals, normals both given and computed, both `targets` and `morphTargets`, no indices with a vertex count that is not a multiple of three, more than 255 targets that move one vertex, more deltas in all than the engine holds for the targets of every mesh, and `targets`, `morphTargets` or `joints` beside `levels: { cards: true }` |\n| `scene.createLines()` | fewer than 2 points, an odd count for segment pairs, and colors that do not match the points |\n| `scene.createPoints()` | no points, and colors that are not 3 or 4 numbers per point |\n| `mesh.updateVertices()` | an attribute that the mesh lacks or that takes no updates, another array type than the mesh keeps, an array that does not hold every vertex, vertices past the last one, a mesh with joints or morph targets, `targets` for a mesh of leaf cards, and a start or count that is not a whole number of 0 or more |',
 		detailsSummary: 'what each call checks',
 		fixCases: [
+			'For a mesh that lacks a vertex list: give `geometry.fromArrays` the list that the message names. Or take the input out of the shader, or draw the mesh with another material.',
 			'For `mesh.updateVertices()`: give values for every vertex, in the array type that the mesh keeps, for an attribute that the mesh has.',
 		],
 	},
@@ -173,7 +178,7 @@ const DOCS = {
 	E1208: {
 		title: 'Invalid argument',
 		cause:
-			"A call received an argument or option it cannot use. A texture call can get an option the engine does not know, an image without pixels or larger than the device takes, data that does not fit the texture's size and format, or numbers that make no color grading table or environment. With a KTX2 file, it can be an option that the file cannot take, or an update of its texture. A glTF load can get a `decodedMemoryMiB` outside 64 to 16,384, or an `anisotropy` outside 1 to 16.",
+			"A call received an argument or option it cannot use. A texture call can get an option the engine does not know, an image without pixels or larger than the device takes, data that does not fit the texture's size and format, or numbers that make no color grading table or environment. A `remake` function of `fromData` can throw or return data that does not fit, after the browser took the GPU away. With a KTX2 file, it can be an option that the file cannot take, or an update of its texture. A glTF load can get a `decodedMemoryMiB` outside 64 to 16,384, or an `anisotropy` outside 1 to 16.",
 		example:
 			'E1208: textures.fromData() got 12 numbers for 2 x 2 x 1 texels, not 16: give four per texel.',
 		see: ['api/textures', 'api/assets'],
@@ -540,9 +545,9 @@ const DOCS = {
 	E1421: {
 		title: 'Unknown feature to preload',
 		cause:
-			"createEngine()'s preload option names a feature whose shaders the engine does not have. The features are ao, background, bloom, coat_sheen, coverage, cutout, dof, effect_groups, hash, lines, lod_fade, morph, occlusion, row_values, skinning, sky, sprites, transmission and views, and instance_index and texcoords for the engine's own tests.",
+			"createEngine()'s preload option names a feature whose shaders the engine does not have. The features are ao, background, bloom, coat_sheen, coverage, cutout, dof, effect_groups, hash, lines, local_exposure, lod_fade, morph, motion_blur, occlusion, row_values, skinning, sky, sprites, transmission and views, and instance_index and texcoords for the engine's own tests.",
 		example:
-			"E1421: createEngine() got 'skining' in preload. The features are ao, background, bloom, coat_sheen, coverage, cutout, dof, effect_groups, hash, instance_index, lines, lod_fade, morph, occlusion, row_values, skinning, sky, sprites, texcoords, transmission, views.",
+			"E1421: createEngine() got 'skining' in preload. The features are ao, background, bloom, coat_sheen, coverage, cutout, dof, effect_groups, hash, instance_index, lines, local_exposure, lod_fade, morph, motion_blur, occlusion, row_values, skinning, sky, sprites, texcoords, transmission, views.",
 	},
 	E1422: {
 		title: 'Engine file blocked by the page',
@@ -680,6 +685,16 @@ const DOCS = {
 			"E1449: scene.setEnvironment() needs the lighting 'environment', which createEngine()'s leaveOut names.",
 		see: ['api/engine', 'guides/start-time'],
 	},
+	E1451: {
+		title: 'Debug shader not loaded',
+		cause:
+			"A debug view, or the first debug line, needs a shader file that did not load, or did not arrive in time. A development build downloads each of these files the first time that a sketch uses it. The engine keeps drawing. It stays in the view from before, normally 'lit', and the next `debug.view()` call for the view asks for the file again. That call starts a new download when the first one failed. When the first one only took too long, the call waits for that same download, which can need a reload of the page if the server never answers. When the file of the debug lines does not load, the lines stay missing until the page reloads. A production build has no debug drawing and never raises this error.",
+		example:
+			"E1451: the shader file of the debug drawing 'debug_view' did not load: Failed to fetch dynamically imported module: http://localhost:5173/src/generated/shaders-debug-view-wgsl.ts. The engine keeps the view from before.",
+		reaches:
+			"A view's error reaches `onSketchError` and the console. The lines' error is in the console alone.",
+		see: ['api/debug'],
+	},
 	E1501: {
 		title: 'Render space full',
 		cause:
@@ -733,13 +748,6 @@ const DOCS = {
 			'The pass draws into more than four color targets, or into color targets of more than 32 bytes per sample in all.',
 			"A resolve pass cannot resolve its target into the canvas. The target is not multisampled, not in the canvas's format and size, or read by another running pass.",
 		],
-	},
-	E1506: {
-		title: 'Feature draw after the first frame',
-		cause:
-			'A draw whose instance count the GPU writes was created after the engine recorded its first frame, on a device that draws its scene directly. The direct path counts every draw on the CPU and keeps no indirect draw, so the frame has nowhere to copy the count. The frame records no draw.',
-		example:
-			'E1506: the frame failed: a draw whose instance count the GPU writes arrived after the first frame, and this device draws directly.',
 	},
 } satisfies Record<ErrorCode, Omit<ErrorEntry, 'fix'>>;
 

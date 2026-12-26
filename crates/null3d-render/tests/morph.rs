@@ -74,6 +74,7 @@ fn cast_sun_shadows<B: FrameBuilder>(world: &mut World<B>) {
         cascades: 2,
         map_size: 1024,
         bias: 0.5,
+        angular_size: 0.0,
         normal_bias: 1.0,
         intensity: 1.0,
         distance: 40.0,
@@ -262,8 +263,9 @@ fn webgl2_draws_the_depth_prepass_of_a_morphed_object_with_its_morph_build() {
 }
 
 #[test]
-fn webgl2_draws_a_custom_material_on_a_morphed_mesh_at_rest() {
+fn webgl2_draws_a_custom_material_on_a_morphed_mesh_and_its_shadow_at_rest() {
     let mut world = webgl2(true, false);
+    cast_sun_shadows(&mut world);
     let custom = Shading::Custom(CustomShading {
         template: template::CUSTOM_FIRST,
         attributes: 0,
@@ -273,6 +275,7 @@ fn webgl2_draws_a_custom_material_on_a_morphed_mesh_at_rest() {
         row_values: false,
         caster: false,
         object_ids: false,
+        shapes_depth: false,
     });
     world.add_morphed_with([0.0; 3], [1.0, 0.0], custom);
     let mut mock = MockBackend::default();
@@ -284,6 +287,12 @@ fn webgl2_draws_a_custom_material_on_a_morphed_mesh_at_rest() {
             .iter()
             .any(|&(t, p)| t == template::CUSTOM_FIRST && p & permutation::MORPH == 0)
     );
+    let casters: Vec<_> = builds
+        .iter()
+        .filter(|b| b.0 == template::SHADOW_DEPTH)
+        .collect();
+    assert!(!casters.is_empty());
+    assert!(casters.iter().all(|b| b.1 & permutation::MORPH == 0));
 }
 
 #[test]

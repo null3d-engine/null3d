@@ -6,10 +6,11 @@ mod common;
 use common::{Rng, Workers, frusta, orthographic, perspective, random_spheres};
 use null3d_core::cells::CELL_SHIFT;
 use null3d_core::culling::{
-    BY_ROW, BucketedCull, CULL_CHUNK, CullOutput, CullRun, CullSet, CullView, Frustum, NO_BUCKET,
-    ROW_CELLS, RowRanges, SetLayers, SetOrder, cull_into_buckets, cull_parallel, cull_spheres,
-    cull_spheres_in_cells, cull_spheres_reference,
+    BY_ROW, BucketedCull, CULL_CHUNK, CullOutput, CullRun, CullSet, CullSpace, CullView, Frustum,
+    NO_BUCKET, ROW_CELLS, RowRanges, SetLayers, SetOrder, cull_into_buckets, cull_parallel,
+    cull_spheres, cull_spheres_in_cells, cull_spheres_reference,
 };
+use null3d_core::jobs::JobSystem;
 use null3d_core::layers::{ALL_LAYERS, DEFAULT_LAYERS};
 use null3d_core::levels::DrawRange;
 use null3d_core::world::SphereArrays;
@@ -268,7 +269,10 @@ fn bucketed_culling_matches_the_reference_for_0_to_8_workers() {
     for workers in [0, 1, 2, 3, 4, 8] {
         let pool = Workers::start(workers);
         let mut out = BucketedCull::default();
-        out.try_reserve(rows, runs.len() as u32, by_row, BUCKETS)
+        let mut space = CullSpace::default();
+        out.try_reserve(0, BUCKETS).unwrap();
+        space
+            .try_reserve(rows, runs.len() as u32, by_row, BUCKETS)
             .unwrap();
         let mut longest = 0;
         for (v, &view) in views.iter().enumerate() {
@@ -280,8 +284,10 @@ fn bucketed_culling_matches_the_reference_for_0_to_8_workers() {
                 &row_buckets,
                 BUCKETS,
                 None,
+                &mut space,
                 &mut out,
-            );
+            )
+            .unwrap();
             let (entries, starts) =
                 bucketed_reference(view, &sets, &cells, &layers, &runs, &row_buckets, BUCKETS);
             assert_eq!(n, entries.len(), "{workers} workers, view {v}");
@@ -365,7 +371,9 @@ fn runs_through_a_list_of_rows_list_the_rows_that_culling_each_row_keeps() {
         ] {
             let spheres = if set == 0 { copied } else { spheres };
             let mut out = BucketedCull::default();
-            out.try_reserve(positions, 1, 0, 1).unwrap();
+            let mut space = CullSpace::default();
+            out.try_reserve(0, 1).unwrap();
+            space.try_reserve(positions, 1, 0, 1).unwrap();
             let sets = |_| CullSet {
                 spheres,
                 cells: &cells,
@@ -386,8 +394,10 @@ fn runs_through_a_list_of_rows_list_the_rows_that_culling_each_row_keeps() {
                 &[],
                 1,
                 None,
+                &mut space,
                 &mut out,
-            );
+            )
+            .unwrap();
             // The reference tests each listed row on the view's layer where it lies, in the list's
             // order.
             let expected: Vec<u32> = list
@@ -434,7 +444,9 @@ fn a_run_of_copied_spheres_in_several_cells_panics() {
         cell: ROW_CELLS,
     };
     let mut out = BucketedCull::default();
-    out.try_reserve(8, 1, 0, 1).unwrap();
+    let mut space = CullSpace::default();
+    out.try_reserve(0, 1).unwrap();
+    space.try_reserve(8, 1, 0, 1).unwrap();
     let frustum = Frustum::from_view_projection(&perspective(1.0, 1.0, 0.1, 10.0));
     let view = CullView {
         frustum: &frustum,
@@ -455,8 +467,10 @@ fn a_run_of_copied_spheres_in_several_cells_panics() {
         &[],
         1,
         None,
+        &mut space,
         &mut out,
-    );
+    )
+    .unwrap();
 }
 
 #[test]
@@ -476,7 +490,9 @@ fn a_parallel_cull_of_two_runs_hands_out_their_rows_as_its_work() {
     assert!(jobs.workers_busy_this_frame());
     jobs.take_handed_work();
     let mut out = BucketedCull::default();
-    out.try_reserve(rows, runs.len() as u32, 0, 1).unwrap();
+    let mut space = CullSpace::default();
+    out.try_reserve(0, 1).unwrap();
+    space.try_reserve(rows, runs.len() as u32, 0, 1).unwrap();
     let frustum = Frustum::from_view_projection(&perspective(1.0, 1.0, 0.1, 10.0));
     let view = CullView {
         frustum: &frustum,
@@ -491,8 +507,103 @@ fn a_parallel_cull_of_two_runs_hands_out_their_rows_as_its_work() {
         layers: SetLayers::All(ALL_LAYERS),
     };
     // The copy of the visible rows is too short to hand out, so the cull's rows are all the work.
-    cull_into_buckets(jobs, view, &set, &runs, &[], 1, None, &mut out);
+    cull_into_buckets(jobs, view, &set, &runs, &[], 1, None, &mut space, &mut out).unwrap();
     assert_eq!(jobs.take_handed_work(), rows);
+}
+
+/// Every row is in view, so the working space holds as many rows as the caller counted, with none
+/// to spare.
+#[test]
+fn a_cull_of_rows_that_are_all_in_view_lists_each_of_them() {
+    let rows = CULL_CHUNK + 1;
+    let at = vec![0.0; rows as usize];
+    let depths = vec![-10.0; rows as usize];
+    let radii = vec![1.0; rows as usize];
+    let spheres = SphereArrays::new(&at, &at, &depths, &radii);
+    let mut runs = Vec::new();
+    runs_of(0, rows, 0, 0, 0, &mut runs);
+    let sets = |_| CullSet {
+        spheres,
+        cells: &[],
+        order: SetOrder::Rows,
+        layers: SetLayers::All(ALL_LAYERS),
+    };
+    let view = CullView {
+        frustum: &Frustum::from_view_projection(&orthographic(-8.0, 8.0, -4.0, 4.0, 1.0, 33.0)),
+        offsets: &[[0.0; 4]],
+        layers: ALL_LAYERS,
+        occlusion: None,
+    };
+    let (mut space, mut out) = (CullSpace::default(), BucketedCull::default());
+    space.try_reserve(rows, runs.len() as u32, 0, 1).unwrap();
+    out.try_reserve(0, 1).unwrap();
+    assert_eq!(out.room(), 0);
+    let jobs = JobSystem::new(0);
+    cull_into_buckets(
+        &jobs,
+        view,
+        &sets,
+        &runs,
+        &[],
+        1,
+        None,
+        &mut space,
+        &mut out,
+    )
+    .unwrap();
+    assert!(out.indices().iter().copied().eq(0..rows));
+    // A first room takes an eighth to spare.
+    assert_eq!(out.room(), (rows + rows / 8) as usize);
+}
+
+/// A view that saw nothing, and then all of the rows, lists each of them in the frame that first
+/// sees them. The list then keeps its room while the view sees less.
+#[test]
+fn a_list_grows_in_the_cull_that_needs_the_room() {
+    let rows = 3 * CULL_CHUNK + 5;
+    let at = vec![0.0; rows as usize];
+    let depths = vec![-10.0; rows as usize];
+    let radii = vec![1.0; rows as usize];
+    let spheres = SphereArrays::new(&at, &at, &depths, &radii);
+    let sets = |_| CullSet {
+        spheres,
+        cells: &[],
+        order: SetOrder::Rows,
+        layers: SetLayers::All(ALL_LAYERS),
+    };
+    let frustum = Frustum::from_view_projection(&orthographic(-8.0, 8.0, -4.0, 4.0, 1.0, 33.0));
+    let (mut space, mut out) = (CullSpace::default(), BucketedCull::default());
+    out.try_reserve(0, 1).unwrap();
+    let jobs = JobSystem::new(0);
+    let mut room = 0;
+    for seen in [0, 7, rows, rows / 2, rows] {
+        let mut runs = Vec::new();
+        runs_of(0, seen, 0, 0, 0, &mut runs);
+        space.try_reserve(seen, runs.len() as u32, 0, 1).unwrap();
+        let view = CullView {
+            frustum: &frustum,
+            offsets: &[[0.0; 4]],
+            layers: ALL_LAYERS,
+            occlusion: None,
+        };
+        let listed = cull_into_buckets(
+            &jobs,
+            view,
+            &sets,
+            &runs,
+            &[],
+            1,
+            None,
+            &mut space,
+            &mut out,
+        )
+        .unwrap();
+        assert_eq!(listed, seen as usize);
+        assert!(out.indices().iter().copied().eq(0..seen), "{seen} rows");
+        assert!(out.room() >= room);
+        room = out.room();
+    }
+    assert!(room <= rows as usize + rows as usize / 8 + 1, "{room}");
 }
 
 #[test]
@@ -553,8 +664,10 @@ fn a_bucketed_output_without_room_for_the_runs_panics() {
         &[],
         1,
         None,
+        &mut CullSpace::default(),
         &mut BucketedCull::default(),
-    );
+    )
+    .unwrap();
 }
 
 #[test]
@@ -650,6 +763,7 @@ fn cull_levels_with_ranges(
     let choice = LevelChoice {
         rule: LevelRule {
             factor: 100.0,
+            bounds: 100.0,
             p11: 1.0,
             orthographic: false,
             band,
@@ -671,7 +785,9 @@ fn cull_levels_with_ranges(
     };
     let row_buckets = vec![0; n];
     let mut out = BucketedCull::default();
-    out.try_reserve(4 * n as u32, 1, 1, 6).unwrap();
+    let mut space = CullSpace::default();
+    out.try_reserve(0, 6).unwrap();
+    space.try_reserve(4 * n as u32, 1, 1, 6).unwrap();
     cull_into_buckets(
         &null3d_core::jobs::JobSystem::new(0),
         view,
@@ -685,8 +801,10 @@ fn cull_levels_with_ranges(
         &row_buckets,
         6,
         Some(&choice),
+        &mut space,
         &mut out,
-    );
+    )
+    .unwrap();
     let starts = out.bucket_starts();
     (0..6)
         .map(|b| out.indices()[starts[b] as usize..starts[b + 1] as usize].to_vec())

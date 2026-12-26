@@ -289,6 +289,9 @@ pub(super) enum Bundle {
     /// The view's objects, each bucket with its pipeline and its material's maps: a camera view's
     /// opaque pass, or a shadow pass.
     Opaque,
+    /// The view's objects as `Opaque` draws them, in a view without the depth prepass that the
+    /// other views have.
+    Alone,
     /// The depth of the camera view's opaque objects, for the depth prepass.
     Prepass,
     /// The depth of a camera view's occluders, for the occluders' pass of occlusion culling, into
@@ -314,9 +317,12 @@ pub(super) enum Bundle {
 impl Bundle {
     fn id(self, view: ViewId) -> u32 {
         match self {
-            Self::Opaque | Self::Outline | Self::Tone | Self::Tile | Self::Subsurface => {
-                ids::bundle(view)
-            }
+            Self::Opaque
+            | Self::Alone
+            | Self::Outline
+            | Self::Tone
+            | Self::Tile
+            | Self::Subsurface => ids::bundle(view),
             Self::Prepass => ids::prepass_bundle(view),
             Self::Occluders => ids::occluders_bundle(view),
             Self::Motion(parity) => ids::motion_bundle(parity),
@@ -329,7 +335,7 @@ impl Bundle {
 /// its own vertex shader, the bind group of its material's map, from its mesh page's buffers in
 /// `meshes`, into `targets`. Its draws start `first_draw` draws into the view's indirect buffer.
 /// It leaves out each bucket whose maps' group `hidden` names: a group that binds a target that
-/// the view draws into, or one that it does not read.
+/// the view draws into, or one that is not ready for it.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn record_bundle(
     list: &mut DrawList,
@@ -538,11 +544,15 @@ impl<'a> Draws<'a> {
     /// that the kind draws with.
     fn record_kind(&self, list: &mut DrawList, kind: Bundle) -> Result<(), RecordError> {
         match kind {
-            Bundle::Opaque => {
+            Bundle::Opaque | Bundle::Alone => {
+                let pipeline_of: fn(&Bucket) -> u32 = match kind {
+                    Bundle::Alone => |b| b.alone,
+                    _ => |b| b.pipeline,
+                };
                 // The surfaces that write no color draw first, so the depth they write holds back
                 // the color of the surfaces behind them.
-                self.record(list, |b| b.pipeline, |_| true, |b| b.group, |b| b.holdout)?;
-                self.record(list, |b| b.pipeline, |_| true, |b| b.group, |b| !b.holdout)
+                self.record(list, pipeline_of, |_| true, |b| b.group, |b| b.holdout)?;
+                self.record(list, pipeline_of, |_| true, |b| b.group, |b| !b.holdout)
             }
             Bundle::Subsurface => {
                 self.record(list, |b| b.pipeline, |_| true, |b| b.group, |_| true)
@@ -610,6 +620,9 @@ impl<'a> Draws<'a> {
             if !takes(bucket) || only.is_some_and(|only| !only.draws(b)) {
                 continue;
             }
+            // A feature-instance draw's count is the GPU's, so it takes its indirect draw on both
+            // paths.
+            let counts = counts.filter(|_| bucket.feature == 0);
             // A level that holds no copy draws nothing. A bundle leaves out the draws of a level
             // that the frame's counts have found idle, with its pieces' draws, and a direct pass
             // leaves out a level's bucket whose count is 0.

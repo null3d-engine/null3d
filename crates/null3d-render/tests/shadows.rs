@@ -31,6 +31,7 @@ const SUN: SunShadow = SunShadow {
     cascades: 3,
     map_size: 1024,
     bias: 0.5,
+    angular_size: 0.0,
     normal_bias: 1.0,
     intensity: 1.0,
     distance: 60.0,
@@ -72,6 +73,7 @@ fn card_shading() -> Shading {
         row_values: false,
         caster: true,
         object_ids: false,
+        shapes_depth: false,
     })
 }
 
@@ -560,6 +562,39 @@ fn masked_casters_cut_their_holes_and_custom_ones_cast_their_whole_shape() {
     );
 }
 
+/// A material that casts both its faces draws them into the shadow maps moved away from the light,
+/// whichever faces the camera sees, and its view keeps its own faces and bias.
+#[test]
+fn a_material_that_casts_both_faces_moves_them_away_from_the_light() {
+    let mut world = World::new();
+    let table = world.renderer.settings_mut().materials_mut();
+    let both = feature::CASTS_BOTH_FACES;
+    let mut make = |features| table.create(Shading::Lit, features, [1.0; 4]).unwrap() + 1;
+    let (plain, one, two, lines) = (
+        make(0),
+        make(both),
+        make(both | feature::DOUBLE_SIDED),
+        make(both | feature::WIREFRAME),
+    );
+    let view = |state| DrawKey {
+        template: template::INSTANCED_LIT,
+        permutation: 0,
+        vertex_format: 0,
+        state,
+        bias: DepthBias::NONE,
+    };
+    let settings = world.renderer.settings();
+    let caster = |state, material| settings.caster_of(view(state), material).0;
+    assert_eq!(caster(0, plain).bias, DepthBias::NONE);
+    let cast = caster(0, one);
+    assert_eq!((cast.state, cast.permutation), (state_flags::CULL_NONE, 0));
+    // Depth is reversed, so a negative bias moves a face away from the light.
+    assert!(cast.bias.constant < 0 && f32::from_bits(cast.bias.slope_bits) < 0.0);
+    assert_eq!(caster(state_flags::CULL_NONE, two), cast);
+    // WebGPU takes no depth bias in a pipeline that draws lines.
+    assert_eq!(caster(0, lines).bias, DepthBias::NONE);
+}
+
 /// A masked material with a base color map casts with the cutout template that reads the map's
 /// alpha, from the map's bind group, on both frame builders.
 fn check_mapped_caster<B: FrameBuilder>(mut world: World<B>, name: &str) {
@@ -625,7 +660,8 @@ fn a_masked_caster_with_a_map_reads_its_alpha_on_both_paths() {
 
 #[test]
 fn standard_and_custom_materials_receive_shadows_and_unlit_ones_do_not() {
-    let world = shadowed(SUN);
+    let mut world = shadowed(SUN);
+    world.record(true);
     let key = |template: u32| DrawKey {
         template,
         permutation: permutation::VERTEX_COLOR,
@@ -684,6 +720,83 @@ fn a_blended_object_casts_shadows_and_receives_them_in_the_transparent_pass() {
         .collect();
     assert_eq!(cascades.len(), 3);
     assert!(cascades.iter().all(|(_, draws)| *draws == 2));
+}
+
+/// The draws of the camera's bundles, and those of each cascade's, once the lit box has a material
+/// with `features`.
+fn camera_and_cascade_draws(features: u32) -> (usize, Vec<usize>) {
+    let mut world = shadowed(SUN);
+    let table = world.renderer.settings_mut().materials_mut();
+    let material = table.create(Shading::Unlit, features, [1.0; 4]).unwrap() + 1;
+    let commands = [Command::set_material(world.objects[0], material)];
+    world.scene.apply_commands(&commands, world.frame).unwrap();
+    world.record(true);
+    MockBackend::default()
+        .replay(world.renderer.list(1).words())
+        .unwrap();
+    let (cascades, camera): (Vec<_>, Vec<_>) = bundles(&world.commands())
+        .into_values()
+        .partition(|(formats, _)| formats[0] == format::NONE);
+    (
+        camera.iter().map(|(_, draws)| draws).sum(),
+        cascades.iter().map(|(_, draws)| *draws).collect(),
+    )
+}
+
+#[test]
+fn a_surface_that_only_casts_shadows_costs_the_camera_no_draw() {
+    let (plain, casts) = camera_and_cascade_draws(feature::CASTS_BOTH_FACES);
+    let (hidden, still_casts) = camera_and_cascade_draws(feature::ONLY_CASTS);
+    assert_eq!(hidden, plain - 1, "the camera leaves out the box");
+    assert_eq!(casts, [2; 3]);
+    assert_eq!(
+        still_casts, casts,
+        "each cascade draws the box and the ball"
+    );
+}
+
+#[test]
+fn an_object_that_no_opaque_pass_draws_uploads_its_matrix_when_it_moves_or_arrives() {
+    // The frame of a move uploads the changed rows alone, or every row at once. A new object changes
+    // the scene's structure, so its frame uploads every row.
+    let cases = [feature::ONLY_CASTS, feature::BLEND]
+        .into_iter()
+        .flat_map(|features| {
+            [(false, false), (true, false), (true, true)]
+                .map(|(everything, late)| (features, everything, late))
+        });
+    for (features, everything, late) in cases {
+        let mut world = shadowed(SUN);
+        let table = world.renderer.settings_mut().materials_mut();
+        let material = table.create(Shading::Unlit, features, [1.0; 4]).unwrap() + 1;
+        let mut object = world.objects[0];
+        let commands = [Command::set_material(object, material)];
+        world.scene.apply_commands(&commands, world.frame).unwrap();
+        world.record(true);
+        world.frame += 1;
+        world.scene.begin_frame(world.frame);
+        if late {
+            object = world.add_object_at(&grid(1, 1), Shading::Unlit, features, [0.0, 1.0, 0.0]);
+            let casts = [Command::set_flags(
+                object,
+                flags::CAST_SHADOWS,
+                flags::CAST_SHADOWS,
+            )];
+            world.scene.apply_commands(&casts, world.frame).unwrap();
+        } else {
+            world.scene.set_position(object, [0.0, 1.0, 0.0]).unwrap();
+        }
+        world.record(everything);
+        let slot = world.scene.resolve(object).unwrap();
+        // The scene's matrices, 48 bytes each: the write must cover the object's own.
+        let matrix = slot * 48;
+        assert!(
+            operands(&world.commands(), Op::WriteBuffer)
+                .iter()
+                .any(|o| o[0] == 2 && o[1] <= matrix && matrix + 48 <= o[1] + o[3]),
+            "the frame uploads the caster's matrix: {features:#x}, {everything}, {late}"
+        );
+    }
 }
 
 #[test]

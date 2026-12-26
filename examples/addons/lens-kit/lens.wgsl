@@ -36,11 +36,14 @@ fn effect(input: EffectInput) -> vec4f {
 
     // The anamorphic streak: bloom's own glow, spread sideways. The chain has thresholded and
     // blurred the light already, so the streak never blurs the picture again, and it carries the
-    // color of the light that feeds it: a red reflection flares red.
+    // color of the light that feeds it: a red reflection flares red. A glow's width is a share of
+    // the picture's shorter side, so the reads' distance is one too. The reads then lie close enough
+    // to join into one smooth streak at any size of the picture.
     if (uniforms.streak > 0.0) {
         var glow = vec3f(0.0);
+        let step = min(input.size.x, input.size.y) / 360.0 / input.size.x;
         for (var i = 1; i <= 5; i++) {
-            let across = vec2f(f32(i) * 3.0 / input.size.x, 0.0);
+            let across = vec2f(f32(i) * step, 0.0);
             glow += effectBloom(input.uv - across) + effectBloom(input.uv + across);
         }
         color += glow * 0.1 * uniforms.streak;

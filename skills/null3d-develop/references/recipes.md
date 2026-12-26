@@ -30,6 +30,7 @@ Each recipe states the goal, gives the code, explains why it is written that way
 24. Trees that sway in the wind
 25. A game whose simulation a server replays
 26. Sound that fits the scene
+27. Flags, awnings and laundry in the wind
 
 ## 1. Start a new project
 
@@ -630,7 +631,7 @@ return {
 
 Move the sun in every frame, with the exact hour. Do not round the hour, or set the sun only when the hour has moved on a few minutes. The sun's shadows and the light shafts in the fog then stand still and jump in one frame. Two minutes of the clock turn the sun half a degree, and a low sun's shadows move far for that. `timeOfDay(hours, {}, day)` writes into one object, so the cycle allocates nothing.
 
-After sunset the light is the moon, and `skyIntensity` dims the sky to a deep blue. Then the sunset's sky fades into a navy night sky lit from the moon, whose disc the sky draws. Copy every field of `day.sky` each time: it holds the moon's sky as a second sky while night falls. The sky lights nothing by itself, so the sun light and the sky's environment light the scene.
+At sunset the light's intensity reaches 0. It stays 0 until the sun is 5 degrees down, turns to the moon in that time, and then grows slowly. Add no light of your own from the sun's side after sunset: it reads as a flash or a second sunset. `skyIntensity` dims the sky to a deep blue. Then the sunset's sky fades into a navy night sky lit from the moon, whose disc the sky draws. Copy every field of `day.sky` each time: it holds the moon's sky as a second sky while night falls. The sky lights nothing by itself, so the sun light and the sky's environment light the scene.
 
 An ambient or hemisphere light that stands for the sky follows the hour too. A fixed one lights sand, walls and roads as brightly under a starry sky as at noon. Scale it and cool it at night, and keep a faint share so shadows keep their shape. Choose exposure at the hour the scene shows longest. A demo stage gives the share of a town's lamps as `stage.lamps`. Docs: `concepts/lighting` ("A scene that shows a time of day").
 
@@ -656,7 +657,7 @@ const clouds = {
 scene.setBackground({ atmosphere: { ...day.atmosphere, altitude: 3000, time: hours * 3600, clouds } });
 ```
 
-`time` drifts the layers and grows and decays the towers, so a timelapse sets it faster than the clock. High and Ultra march the layers, at more GPU time than the five keys' clouds. Low and Medium draw each layer as a flat plane. Docs: `api/environment` ("Layered clouds").
+`time` drifts the layers and grows and decays the towers, so a timelapse sets it faster than the clock. High and Ultra march the layers, at more GPU time than the five keys' clouds. Low and Medium draw each layer as a flat plane. `scene.setCloudShadows({ distance: 4000 })` lets the layers shade the land and the water as they pass. Docs: `api/environment` ("Layered clouds", "Shadows of the clouds").
 
 ## 11. Physics with a library in the sketch worker
 
@@ -885,7 +886,7 @@ export default defineSketch(({ scene, geometry, materials, input }) => {
 import { defineSketch } from '@null3d/engine';
 
 const water = /* wgsl */ `
-#import null3d::reflection::{reflection_uv}
+#import null3d::reflection::{rippled_reflection}
 
 var mirror: texture_2d<f32>;
 
@@ -896,9 +897,8 @@ fn surface(input: SurfaceInput) -> Surface {
     let p = input.worldPosition.xz;
     let slope = vec2f(cos(p.x * 3.1 + frame.time * 1.3), cos(p.y * 4.7 + frame.time * 1.9)) * material.ripple;
     s.normal = normalize(vec3f(-slope.x, 1.0, -slope.y));
-    let clip = camera.viewProjection * vec4f(input.relativePosition, 1.0);
-    let uv = reflection_uv(clip, s.normal.xz * 0.05);   // the ripples bend the reflection
-    s.reflection = vec4f(textureSampleLevel(mirror, mirrorSampler, uv, 0.0).rgb, 1.0);
+    let place = rippled_reflection(camera.viewProjection, input.relativePosition, s.normal, vec3f(0.0, 1.0, 0.0), 2.0);   // the ripples bend the reflection; 2 is about how far off the mirrored things stand
+    s.reflection = vec4f(textureSampleLevel(mirror, mirrorSampler, place.xy, 0.0).rgb, place.z);
     return s;
 }
 `;
@@ -1052,6 +1052,12 @@ export default defineSketch((ctx) => {
 
 The quadtree splits a block by the screen error of its cells. The camera's position, field of view and the preset's `lodThreshold` set that error, so a still camera costs no work. The quadtree walk and the block build run in the add-on's WebAssembly module on the engine's job workers. The thread that runs the sketch only starts them. Every pixel lights from normals that the add-on bakes over the ground, so the far hills keep their relief. Set `bakedNormals: false` to light from the mesh's own normals. Read `heightAt` and `normalAt` to place objects, and call `terrain.destroy()` to free the ground. The layers blend by a splat map that the add-on fills from the height and the slope by default. Each layer's own height pushes it through its neighbours at a boundary, and `contrast` sets how strongly. Give `splat` to paint the weights yourself. Each block also morphs toward its parent block's surface before it hands over, so the ground does not pop as the camera moves; `morph: false` switches each block at once. Docs: `api/terrain`.
 
+A color map alone looks flat up close. For ground that the camera walks on, use `maps: terrainMaps(textures, { layers: ['grass', 'soil', 'rock', 'snow'], seed: 7 })` in place of the four `map` fields. Add `steepFaces: true` for cliffs, `farTile` on rock, `variation: true`, and `wetness: { height: waterLevel }` beside water. `variation`, `wetness` and `farTile` need `maps`. For maps of your own, load the images with `assets.loadImageBitmap(url)`, and with `{ colorSpace: 'linear' }` for every map but the color.
+
+Rocks, walls and roots on such ground show a hard line at their foot. Blend them in: `const ground = groundPicture(ctx, terrain.ground())`, then `groundedMaterial(ctx, { ground, map, normalMap, height: 0.18 })`, both from `@null3d/engine/ground`. `height` is how high the grass climbs in meters. The material uses all six texture slots, so the object brings two maps: `map`, and `normalMap` or a packed `surfaceMap` (normal x and y, roughness, occlusion). Sink each rock a little into the ground. For a wide terrain, pass `center` and `size` to cover the place where the camera comes close.
+
+Sunlit ground casts no shadow on a room below it. Give a cellar or a tunnel a closed ceiling mesh with `castShadows: true`.
+
 ## 23. Outdoor land with an edge the camera never sees
 
 Past the edge of the land, the camera sees the plain background below the horizon. Set the fog's `background` share to 1 to give the sky and the background the fog of a surface at the camera's far plane. The fog then blends that edge. At `background: 0` (the default) the background takes no fog, so hide the edge with geometry, and keep the camera inside it:
@@ -1133,13 +1139,13 @@ export async function swayingTrees(
 ```
 
 - Copy the two sampling blocks from the wind page into the material's WGSL, ahead of its `vertexOffset`.
-- In `vertexOffset`, read the air at the tree's root, `object.position`, with `wind_reading` and `wind_sample`. Bend each vertex by its height share squared, so the foot stays put.
+- In `vertexOffset`, read the air at the tree's root, `object.position`, with `wind_reading` and `wind_sample`. Bend each vertex by its height share squared, so the foot stays put. The bend is in the world, and the offset is in the mesh's own space, so return `bend * object.normalMatrix`, with the matrix on the right. Without it, each turned copy leans its own way.
 - For gusty weather, call `wind.setSurges({ strength: 8 })`: long gusts blow hard for a few seconds, each from a heading of its own. Add `wind_surge_spring(reading, 0.4, 0.2)` to the sampled air before the bend, so a tree overshoots as a gust arrives and swings back past rest as it dies. Give `surge` to the material again after `setSurges`.
 - Fade the offset to nothing by `swayDistance`, and declare the same distance on the material. A far tree then stands still, and the far shadow cascades stay cached.
 - Past the last level, draw the far trees as cards from `@null3d/impostors`.
 - `handOverToCards(meshes, cards.batch, switchDistance)` sets the distance bands of the meshes and the cards. A tree then moves from its mesh to its card with one dither.
 
-To cover a hill with grass, use `@null3d/grass`. Await `createGrass(ctx, { height, area, count, seed, mask, wind, camera })` in the sketch's setup. It places tufts of bent blades on the ground by integer hash, so one seed gives the same grass on every device, and `grass.fit(preset)` draws a preset's share. Give `mask` the ground where grass may grow, so no tuft stands in the water or on a stone. Give `wind` the wind add-on's field, and call `grass.setWindLayer(field)` in each frame, so the grass bends with the trees and answers the same gusts. A page that gives no field grows grass that stands still. Give the drawing `camera` to cull the tiles outside its view and thin the far tufts, whose blades widen so the cover stays the same, and each view, a shadow cascade included, then culls the kept list to its own box. On WebGPU a compute pass builds the blade list and writes its count; WebGL2 fills one instance batch for each tuft shape. The grass casts and receives the sun's shadows, and `swayDistance` stops the blades past that distance so a far cascade that only the grass reaches stays cached. Take it from `swayDistanceFor(quality.preset)` in the same package, and give `grass.setSwayDistance` the new one when the preset changes.
+To cover a hill with grass, use `@null3d/grass`. Await `createGrass(ctx, { height, area, count, seed, mask, wind, camera })` in the sketch's setup. It places tufts of bent blades on the ground by integer hash, in clumps that share a height, a lean and a color (`clump` is their spacing in meters, and 0 is for a mown lawn), so one seed gives the same grass on every device, and `grass.fit(preset)` draws a preset's share. Give `mask` the ground where grass may grow, so no tuft stands in the water or on a stone. Give `wind` the wind add-on's field, and call `grass.setWindLayer(field)` in each frame, so the grass bends with the trees and answers the same gusts. A page that gives no field grows grass that stands still. Give the drawing `camera` to cull the tiles outside its view and thin the far tufts, whose blades widen so the ground stays covered, and each view, a shadow cascade included, then culls the kept list to its own box. Tufts too small to see then draw nothing. For wide ground, `drawDistance` ends the grass and `shadowDistance` its shadows, in meters, with a fade. On WebGPU a compute pass builds the blade list and writes its count; WebGL2 fills one instance batch for each tuft shape. The grass casts and receives the sun's shadows, and `swayDistance` stops the blades past that distance so a far cascade that only the grass reaches stays cached. Take it from `swayDistanceFor(quality.preset)` in the same package, and give `grass.setSwayDistance` the new one when the preset changes.
 
 Docs: `api/wind` (the sampling blocks and the vertex offset), `api/impostors`, `concepts/instances`, `api/grass`.
 
@@ -1237,3 +1243,50 @@ Leave a group's members at one rate unless each source really differs. Each voic
 Check the mix at fixed camera places, not by ear alone. The opening pose should be silent where nothing makes a sound, each place should lead with the sound its view shows, and no level should move faster between frames than a listener would expect. An app can read each voice's gain while it drives the scene, as the add-on's own tests do.
 
 Docs: `guides/audio`, `api/sound`.
+
+## 27. Flags, awnings and laundry in the wind
+
+`createCloth` from `@null3d/cloth` makes each piece with one call. Do not write a solver in the sketch, and do not move cloth with a sine in a custom shader. Give it the page's wind, so that one gust crosses the plants and the cloth:
+
+```ts
+import { createCloth } from '@null3d/cloth';
+import type { Camera, SketchContext } from '@null3d/engine';
+import { createWind } from '@null3d/wind';
+
+/** A lane with washing, two awnings and a flag. Call `update` in each frame. */
+export function lane(ctx: SketchContext, camera: Camera) {
+  const wind = createWind(ctx, { camera, box: 128 });
+  const cloth = createCloth(ctx, { camera, wind });
+  // A list of places shares one mesh and one material.
+  cloth.awning({
+    at: [
+      [-3, 2.8, 0],
+      [3, 2.8, 0],
+    ],
+    width: 2.4,
+    depth: 1.2,
+    colors: ['#f4efe2', '#a63a32'],
+  });
+  cloth.flag({ at: [0, 6, -2], size: [1.8, 1.2], colors: ['#4b2e5e', '#e6b23a'] });
+  // Walls shelter the lane, and the cloth knows nothing of them: `exposure` weakens its wind.
+  cloth.sheet({
+    corners: [
+      [-1, 2.4, 4],
+      [1, 2.4, 4],
+      [1, 1, 4],
+      [-1, 1, 4],
+    ],
+    exposure: 0.4,
+  });
+  return {
+    update() {
+      wind.update();
+      cloth.update();
+    },
+  };
+}
+```
+
+A low sun behind a sheet shows the light that passes through it. Hang cloth between the camera and the sun where the scene allows.
+
+Docs: `api/cloth`.

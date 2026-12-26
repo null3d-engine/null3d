@@ -99,10 +99,34 @@ function serve(answers: Answers): void {
 	}) as typeof createImageBitmap;
 }
 
+/**
+ * The part of a texture store that fills textures again: each load again of a file, each function
+ * that makes texels again, and the texels that they gave.
+ */
+function refills() {
+	const reloads: TextureReloader[] = [];
+	const remakes: (() => void)[] = [];
+	const filled: (TextureDataArray | readonly Uint8Array[])[] = [];
+	const fill = (_: Texture, texels: TextureDataArray | readonly Uint8Array[]) => {
+		filled.push(texels);
+	};
+	const methods = {
+		reloadsFrom(_: Texture, reload: TextureReloader) {
+			reloads.push(reload);
+		},
+		remakesWith(_: Texture, remake: () => void) {
+			remakes.push(remake);
+		},
+		setTexels: fill,
+		setData: fill,
+	};
+	return { reloads, remakes, filled, methods };
+}
+
 /** Textures that record what `fromImage` and `setImage` got, and each texture's load again. */
 function fakeTextures() {
 	const made: [ImageBitmap, TextureOptions, number][] = [];
-	const reloads: TextureReloader[] = [];
+	const { reloads, remakes, filled, methods } = refills();
 	const set: [Texture, ImageBitmap, number][] = [];
 	const datas: TextureData[] = [];
 	const dataLevels: (DataTexels & { uvSet: 0 | 1 })[] = [];
@@ -110,6 +134,7 @@ function fakeTextures() {
 	// The texture memory as a load sees it: no budget.
 	const memory = { budgetBytes: 0 };
 	const textures = {
+		...methods,
 		residency: new ResidencyGroups(),
 		memory,
 		maxSize: 4096,
@@ -150,15 +175,16 @@ function fakeTextures() {
 			volumes.push([width, height, depth, format, texels, call]);
 			return { width, height } as Texture;
 		},
-		reloadsFrom(_texture: Texture, reload: TextureReloader) {
-			reloads.push(reload);
+		fromCubeImages: (faces: readonly ImageBitmap[]) => ({ width: faces[0]?.width }) as Texture,
+		setFaces(texture: Texture, faces: readonly ImageBitmap[]) {
+			for (const face of faces) set.push([texture, face, 0]);
 		},
 		setImage(texture: Texture, image: ImageBitmap, premultiplied: number) {
 			set.push([texture, image, premultiplied]);
 		},
 		memoryFloorBytes: () => 0,
 	} as unknown as Textures;
-	return { textures, made, reloads, set, datas, dataLevels, volumes, memory };
+	return { textures, made, reloads, remakes, filled, set, datas, dataLevels, volumes, memory };
 }
 
 /**
@@ -212,6 +238,7 @@ function stubbedTextures(side: number, budget = 0) {
 	const bytes = new Map<number, number>();
 	let handles = 0;
 	const glue = {
+		setTextureReloadable: () => 0,
 		createTexture: (
 			width: number,
 			height: number,
@@ -662,6 +689,19 @@ describe('assets', () => {
 	});
 });
 
+test('a cube map loads its six images again after a GPU loss', async () => {
+	const urls = Array.from({ length: 6 }, (_, k) => `/face${k}.png`);
+	serve(Object.fromEntries(urls.map((url) => [`https://game.example${url}`, 'image'])));
+	globalThis.createImageBitmap = (async () =>
+		({ width: 4, height: 4, close() {} }) as ImageBitmap) as typeof createImageBitmap;
+	const { textures, reloads, set } = fakeTextures();
+	await new Assets(textures, PAGE).loadCubemap(urls);
+	const first = fetched.slice();
+	await reloads[0]?.(0, {} as Texture);
+	expect(set).toHaveLength(6);
+	expect(fetched).toEqual([...first, ...first]);
+});
+
 describe('environments', () => {
 	/**
 	 * The smallest environment map: a KTX2 cube of 8 x 8 shared-exponent texels with one level, and
@@ -697,7 +737,9 @@ describe('environments', () => {
 	/** Textures that record the cube maps that `fromCube` and `fromGenerator` got. */
 	function cubeTextures() {
 		const cubes: [number, number, string, number | string][] = [];
+		const { reloads, filled, methods } = refills();
 		const textures = {
+			...methods,
 			residency: new ResidencyGroups(),
 			fromCube(size: number, levels: number, format: string, texels: Uint8Array[]) {
 				cubes.push([size, levels, format, texels.length]);
@@ -726,7 +768,7 @@ describe('environments', () => {
 			},
 		} as unknown as Textures;
 		const skyMaps: [string, number[], number][] = [];
-		return { textures, cubes, skyMaps };
+		return { textures, cubes, skyMaps, reloads, filled };
 	}
 
 	test("make the sky's environment on the GPU, as a map of the scene's sky", async () => {
@@ -745,7 +787,7 @@ describe('environments', () => {
 
 	test("load the asset tool's files into cube maps, and make the built-in room on the GPU", async () => {
 		serve({ 'https://game.example/env/room.ktx2': smallMap() });
-		const { textures, cubes } = cubeTextures();
+		const { textures, cubes, reloads, filled } = cubeTextures();
 		const assets = new Assets(textures, PAGE);
 		const loaded = await assets.loadEnvironment('/env/room.ktx2');
 		const builtin = await assets.builtinEnvironment('room');
@@ -759,6 +801,11 @@ describe('environments', () => {
 			[8, 1, 'rgb9e5ufloat', 1],
 			[256, 6, 'rgb9e5ufloat', 'room'],
 		]);
+		// Only the file's map loads again after a GPU loss: the GPU makes the room's again.
+		expect(reloads).toHaveLength(1);
+		await reloads[0]?.(0, {} as Texture);
+		expect(fetched).toHaveLength(2);
+		expect((filled[0] as Uint8Array[]).map((level) => level.length)).toEqual([6 * 8 * 8 * 4]);
 	});
 
 	test('read an HDR file in its worker, and ask for the generator before the download ends', async () => {
@@ -974,14 +1021,16 @@ describe('color grading tables', () => {
 	/** Textures that record the size and texels of each 3D texture. */
 	function volumeTextures() {
 		const volumes: [number, Uint8Array, string][] = [];
+		const { reloads, remakes, filled, methods } = refills();
 		const textures = {
+			...methods,
 			residency: new ResidencyGroups(),
 			fromVolume(size: number, texels: Uint8Array, call: string) {
 				volumes.push([size, texels, call]);
 				return { bytes: texels.length } as unknown as Texture;
 			},
 		} as unknown as Textures;
-		return { textures, volumes };
+		return { textures, volumes, reloads, remakes, filled };
 	}
 
 	test('a .cube file and its numbers make the same texture and table', async () => {
@@ -992,7 +1041,7 @@ describe('color grading tables', () => {
 		});
 		const text = ['TITLE "Look"', 'LUT_3D_SIZE 2', 'DOMAIN_MAX 1 2 1', ...rows].join('\n');
 		serve({ 'https://game.example/look.cube': text });
-		const { textures, volumes } = volumeTextures();
+		const { textures, volumes, reloads, remakes, filled } = volumeTextures();
 		const assets = new Assets(textures, PAGE);
 		const loaded = await assets.loadLut('/look.cube');
 		const made = await assets.lutFromData({
@@ -1010,7 +1059,13 @@ describe('color grading tables', () => {
 				32,
 			]);
 		expect(volumes.map(([, , call]) => call)).toEqual(['assets.loadLut', 'assets.lutFromData']);
-		expect(volumes[1]?.[1]).toEqual(volumes[0]?.[1] as Uint8Array);
+		const texels = volumes[0]?.[1] as Uint8Array;
+		expect(volumes[1]?.[1]).toEqual(texels);
+		// After a GPU loss the file loads again, and the numbers fill their table again.
+		await reloads[0]?.(0, {} as Texture);
+		remakes[0]?.();
+		expect([reloads.length, remakes.length, fetched.length]).toEqual([1, 1, 2]);
+		expect(filled).toEqual([texels, texels]);
 	});
 
 	test('numbers that make no table give E1208', async () => {
@@ -1091,7 +1146,7 @@ describe('baked light files', () => {
 
 	test('loads a probe grid baked outside the engine into the setter’s options', async () => {
 		serve({ 'https://game.example/light/probe-grid.json': fixture('probe-grid') });
-		const { textures, volumes } = fakeTextures();
+		const { textures, volumes, reloads, filled } = fakeTextures();
 		const grid = await new Assets(textures, PAGE).loadLightProbeGrid('/light/probe-grid.json');
 		expect(Array.from(grid.origin)).toEqual([0, 1, 0]);
 		expect(Array.from(grid.spacing)).toEqual([1, 1, 1]);
@@ -1100,11 +1155,13 @@ describe('baked light files', () => {
 		expect(volumes.map(([w, h, d, format]) => [w, h, d, format])).toEqual([
 			[2, 2, 16, 'rgba16float'],
 		]);
+		await reloads[0]?.(0, {} as Texture);
+		expect(filled).toEqual([volumes[0]?.[4] as TextureDataArray]);
 	});
 
 	test('loads a split light map into one two-level texture', async () => {
 		serve(served());
-		const { textures, dataLevels } = fakeTextures();
+		const { textures, dataLevels, reloads, filled } = fakeTextures();
 		const map = await new Assets(textures, PAGE).loadLightMap('/light/light-map.json');
 		expect([map.width, map.height]).toEqual([2, 2]);
 		// Both maps are the light map's own texture, which reads the first set of coordinates.
@@ -1132,6 +1189,10 @@ describe('baked light files', () => {
 		expect(Array.from(direction)).toEqual([188, 255, 188, 255]);
 		expect(hash(direction)).toBe(1789665661);
 		expect(Array.from(map.direction ?? [])).toEqual([0, 127, 0]);
+		// After a GPU loss, one load again gives the same two levels.
+		expect(reloads).toHaveLength(1);
+		await reloads[0]?.(0, {} as Texture);
+		expect(filled).toEqual([texture.texels]);
 	});
 
 	test('a 1 x 1 light map keeps its direction in a second texture', async () => {
@@ -1155,7 +1216,7 @@ describe('baked light files', () => {
 			'https://game.example/light/one.bin': new Uint8Array([255, 0, 0]),
 			'https://game.example/light/one-direction.bin': new Uint8Array([0, 127, 0]),
 		});
-		const { textures, datas, dataLevels } = fakeTextures();
+		const { textures, datas, dataLevels, reloads, filled } = fakeTextures();
 		const map = await new Assets(textures, PAGE).loadLightMap('/light/one.json');
 		expect(dataLevels).toHaveLength(0);
 		expect(datas).toHaveLength(2);
@@ -1165,6 +1226,11 @@ describe('baked light files', () => {
 		expect(datas[1]?.flipY).not.toBe(true);
 		expect(datas[1]).toMatchObject({ width: 1, height: 1, colorSpace: 'srgb' });
 		expect(Array.from(map.direction ?? [])).toEqual([0, 127, 0]);
+		for (const reload of reloads) await reload(0, {} as Texture);
+		expect(filled.map((texels) => [...(texels as Uint8Array)])).toEqual([
+			[255, 0, 0, 255],
+			Array.from((datas[1] as TextureData).data),
+		]);
 	});
 
 	test('a 1 x 1 8-bit light map with a scale keeps both textures in sRGB bytes', async () => {

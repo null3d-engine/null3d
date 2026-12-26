@@ -3,17 +3,23 @@
 // `?mode=physical` draws the physical sky and its map. `?mode=layers` draws the physical sky's
 // layered clouds from the ground: a cumulus layer with towers, a storm tower's layer and a cirrus
 // sheet. `?mode=sea` draws them from 3 km up, over a deck of stratocumulus, with the map on the
-// spheres. The step count comes from the page's
+// spheres. `?mode=up` looks straight up at a layer about as deep as one step of the march, which
+// must draw whole. `?fog=full` adds fog that hides the background, and `?layer=cover` an add-on's sky
+// layer that covers the whole sky. In `?mode=sky`, `?away=0.035` turns the camera from the sun and
+// puts the sun that high, and `?clear` leaves the clouds out. The step count comes from the page's
 // `?cloudSteps=` switch, which the manifest sets for each tier, so a GPU path whose preset stops at
 // Medium draws the tier too.
-import { defineSketch, timeOfDay } from '@null3d/engine';
+import { type CloudLayers, defineFeature, defineSketch, timeOfDay } from '@null3d/engine';
+import cover from './sky-layer-light.wgsl';
 
 const params = new URL(import.meta.url).searchParams;
 const mode = params.get('mode') ?? 'sky';
+/** The height of the sun behind the camera, as a share of its distance, or 0 for the usual sun ahead. */
+const away = Number(params.get('away') ?? 0);
 
 /** The sky that the tests draw: a low sun and a broken deck of cloud above the camera. */
 const SKY = {
-	sunPosition: [0.35, 0.22, -0.9] as [number, number, number],
+	sunPosition: [0.35, away || 0.22, -0.9] as [number, number, number],
 	turbidity: 6,
 	rayleigh: 2,
 	mieCoefficient: 0.005,
@@ -62,26 +68,69 @@ const SEA = {
 	seed: 5,
 } as const;
 
+/**
+ * The layered clouds of `?mode=up`: a thin sheet high overhead and small clouds under it. A march
+ * whose steps miss the sheet draws rings of open sky in it.
+ */
+const THIN = {
+	layers: [
+		{ kind: 'stratocumulus', base: 1000, thickness: 300, coverage: 0.1 },
+		{ kind: 'stratus', base: 7000, thickness: 80, coverage: 0.75 },
+	],
+	wind: 0,
+	boil: 0,
+	growth: 0,
+	seed: 2,
+} as const;
+
+/** The layers and the camera's height in meters of each mode that draws layered clouds. */
+const LAYERED: Record<string, { clouds: CloudLayers; altitude: number }> = {
+	layers: { clouds: LAYERS, altitude: 0 },
+	sea: { clouds: SEA, altitude: 3000 },
+	up: { clouds: THIN, altitude: 0 },
+};
+
+/** Where the camera looks: at the horizon by default, a little down from above the deck, or up. */
+const TARGETS: Record<string, [number, number, number]> = {
+	sea: [0, -0.1, -1],
+	up: [0, 1, -0.001],
+};
+
 export default defineSketch(async ({ scene, geometry, materials, assets, post }) => {
-	const sea = mode === 'sea';
 	scene.setActiveCamera(
 		scene.createPerspectiveCamera({
 			fov: 65,
 			near: 0.1,
 			far: 100,
 			position: [0, 0, 0],
-			target: sea ? [0, -0.1, -1] : [0, 0.28, -1],
+			target: TARGETS[mode] ?? [0, 0.28, away ? 1 : -1],
 		}),
 	);
-	const layered = mode === 'layers' || sea;
-	const physical = mode === 'physical' || layered;
+	const layered = LAYERED[mode];
+	const physical = mode === 'physical' || layered !== undefined;
 	// The physical sky draws its own light, so its exposure, its light and its map come from
 	// `timeOfDay`, as the physical sky's own tests take them.
 	const day = physical ? timeOfDay('goldenHour', { heading: 2.2 }) : undefined;
-	const clouds = layered
-		? { clouds: sea ? SEA : LAYERS, altitude: sea ? 3000 : 0, time: 1200 }
-		: PHYSICAL_CLOUDS;
-	scene.setBackground(day ? { atmosphere: { ...day.atmosphere, ...clouds } } : { sky: SKY });
+	const clouds = layered ? { ...layered, time: 1200 } : PHYSICAL_CLOUDS;
+	scene.setBackground(
+		day
+			? { atmosphere: { ...day.atmosphere, ...clouds } }
+			: { sky: params.has('clear') ? { ...SKY, cloudCoverage: 0 } : SKY },
+	);
+	// Fog that hides the whole background, whose color every cloud must then take.
+	if (params.get('fog') === 'full')
+		scene.setFog({ color: '#8fa3b8', density: 1, background: 1, sunGlow: 0 });
+	if (params.get('layer') === 'cover')
+		scene.setSkyLayer(
+			defineFeature({
+				name: 'test-cover',
+				frame: 'background',
+				kind: 'draw',
+				provides: ['sky'],
+				views: ['main', 'scenePass', 'reflection'],
+			}),
+			{ wgsl: cover, refresh: 0 },
+		);
 	if (day) {
 		post.set({ exposure: day.exposure });
 		scene.createDirectionalLight({

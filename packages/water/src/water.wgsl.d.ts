@@ -11,6 +11,8 @@ declare const shader: CompiledMaterial<
 		readonly caustics: 'vec3f';
 		readonly foamOrigin: 'vec2f';
 		readonly foamSize: 'vec2f';
+		readonly foamOpacity: 'f32';
+		readonly foamSolid: 'f32';
 		readonly junctionOrigin: 'vec2f';
 		readonly junctionSize: 'vec2f';
 		readonly bedFromShape: 'f32';
@@ -19,6 +21,7 @@ declare const shader: CompiledMaterial<
 		readonly windLayer: 'f32';
 		readonly windRipple: 'f32';
 		readonly rain: 'f32';
+		readonly absorption: 'vec3f';
 	},
 	'mirror' | 'foamMap' | 'junctionMap' | 'wind' | 'airSettings'
 >;

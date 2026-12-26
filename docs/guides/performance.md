@@ -47,7 +47,7 @@ Run the pass on a development build first, because its console names faults that
 | Too much geometry | `triangles`, against the size of the objects on the screen | Give file meshes levels of detail, and simplify what never fills the view ([Levels of detail](../concepts/lod.md)) |
 | Too many layers of pixels | GPU time that falls with a smaller canvas | Cut out leaves with `alphaMode: 'mask'` instead of blending, keep large see-through surfaces few, and cap the pixel ratio ([See-through objects](#see-through-objects)) |
 | Lights and shadows | GPU time that falls with shadows off | Fewer lights that cast shadows, and shorter light ranges ([Point and spot lights](#point-and-spot-lights), [Shadows](#shadows)) |
-| Post effects | GPU time that falls with each effect off | Leave the costly ones to the higher presets ([Post effects](#post-effects-and-scene-passes)) |
+| Post effects | GPU time that falls with each effect off | Keep the effects on, and let the [quality presets](../concepts/quality-presets.md) and the governor lower or turn them off ([Post effects](#post-effects-and-scene-passes)) |
 | Memory | The peak, against the device's limit | Smaller compressed textures, indexed meshes, and rays that test only the `layers` they need ([Memory peak](#memory-peak), [Raycasts](../api/raycast.md)) |
 
 A check that changes the picture needs a look at the picture too. Compare the views before and after, and keep the change only when the scene still looks right.
@@ -304,9 +304,9 @@ Decimal numbers are a special case. Until the browser optimizes a function, the 
 
 ## Objects during play
 
-The engine keeps each scene's draw tables and every object's matrix on the GPU, and on WebGPU a draw bundle too. A draw bundle is a recorded list of a frame's draws, and a bucket is a group of objects that one draw call draws ([What does the engine batch by itself?](#what-does-the-engine-batch-by-itself)). Some calls change the tables, and a frame with such a change rebuilds them. It uploads every matrix, and on WebGPU it records the bundle again.
+The engine keeps each scene's draw tables and every object's matrix on the GPU, and on WebGPU a draw bundle too. A draw bundle is a recorded list of a frame's draws, and a bucket is a group of objects that one draw call draws ([What does the engine batch by itself?](#what-does-the-engine-batch-by-itself)). Some calls change the tables, and a frame with such a change rebuilds them. On WebGL2 it uploads every matrix: 4.8 MB in one frame at 100,000 instances. On WebGPU it records the bundle again. It uploads the matrices of the scene's objects and of each batch that is new or that got another place in the tables.
 
-At 100,000 instances that is 4.8 MB in one frame. Other calls upload only what they changed. `measure` counts the rebuilding frames in `rebuilds`, which stays at zero in steady play.
+Other calls upload only what they changed. `measure` counts the rebuilding frames in `rebuilds`, which stays at zero in steady play.
 
 | Call | Cost in the frame it takes effect |
 | --- | --- |
@@ -329,7 +329,7 @@ At 100,000 instances that is 4.8 MB in one frame. Other calls upload only what t
 | A new [debug view](../api/debug.md#debug-views), in development builds | A rebuild |
 | `setMorphWeight` | The object's weights. On WebGPU, the skinning pass morphs the mesh again |
 | `post.set` that turns bloom or ambient occlusion on or off, and `post.addEffect` or `post.removeEffect` | New passes. The scene keeps drawing without the new pass until its pipelines are built, so the effect shows a few frames later |
-| `render.addPass`, `render.removePass` | New passes, and the pass's texture |
+| `render.addPass`, `render.removePass` | New passes, and the pass's texture. After `addPass`, the picture stands still until every pipeline that the scene needs is built, unless the pass [fills an instance draw's buffers](../api/render.md#a-pass-that-fills-an-instance-draws-buffers) |
 | `render.setPassEnabled`, `post.setEffectUniform`, `scene.setBackground` and `scene.setEnvironment` | Nothing: they change values that the GPU reads. The first background of each kind builds one pipeline |
 
 An object's setter that rebuilds does so even when the value does not change. An instance batch's `setCastShadows`, `setReceiveShadows` and `setOccluder` rebuild only when the value changes.
@@ -427,7 +427,7 @@ In a production build in Chrome on a MacBook Pro, its busiest thread took 0.07 m
 
 S1-static is the one benchmark scene that three.js wins. Any WebGPU frame in Chrome costs about 0.075 ms of CPU time, even an empty one, and three.js's WebGL renderer draws the still boxes in about 0.07 ms. [Porting from three.js](../porting/threejs-overview.md) has the full comparison.
 
-On WebGL2 the job workers cull, so a frame whose view changed also uploads its list of visible objects, at 4 bytes per entry. Each visible object or instance row is one entry, and so is each visible group of 64 rows in a static batch. The `visibleEntries` figure of `measure` counts them. Divide `uploadBytes` by it: when only the camera moves, the result is about 4 bytes.
+On WebGL2 the job workers cull, so a frame whose view changed also uploads its list of visible objects, at 4 bytes per entry. Each visible object or instance row is one entry, and so is each visible group of 64 rows in a static batch. The `visibleEntries` figure of `measure` counts them. Divide `uploadBytes` by it: when only the camera moves, the result is about 4 bytes. The GPU memory that holds these lists follows what the views see, not the number of objects in the scene.
 
 Mark objects and batches static when they rarely move, and call `markDirty` for the rows that you change. See [Static and dynamic objects](../concepts/static-dynamic.md).
 
@@ -436,7 +436,7 @@ The render worker picks how each upload travels, so you do not need to. The [ins
 <details>
 <summary>Technical details: how uploads travel</summary>
 
-Uploads from 64 KiB up to 4 MiB have two routes: the direct write call, and staging buffers that the browser keeps mapped ([upload-routes.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/gpu/webgpu/upload-routes.ts)). The render worker times both on the device and uses the faster one. In Chrome the staging buffers are 3 to 6 times faster. In Safari the direct call is faster at every size.
+Uploads from 64 KiB up to 4 MiB have two routes: the direct write call, and staging buffers that the browser keeps mapped ([upload-routes.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/gpu/webgpu/upload-routes.ts)). The render worker times both on the device and uses the faster one. In Chrome the staging buffers are 3 to 6 times faster. In Safari the direct call is faster at every size. While shaders build, every upload takes the direct call, because Safari stops the frame at a staging buffer until the builds before it are done.
 
 </details>
 
@@ -503,7 +503,7 @@ The engine lights each pixel with the point and spot lights of its cluster only,
 
 The camera lists up to 1,024 point and spot lights in a frame, the ones nearest to it, and up to 128 in each cluster.
 
-Rectangle and tube lights join the same clusters, and cost a pixel several times what a point light costs ([area_shading.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/area_shading.rs)).
+Rectangle and tube lights join the same clusters, and cost a pixel several times what a point light costs ([switches.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/switches.rs)).
 
 - The quality preset's `areaLights` caps how many shade in a frame, the ones that give the camera the most light first. The caps are 4 on Low, 8 on Medium, 16 on High and 32 on Ultra.
 - A light that crosses the cap fades over 8 frames, and while it fades, it shades beside the lights that the cap keeps.
@@ -595,6 +595,7 @@ The engine starts one job worker for each logical core that the browser reports,
 
 ## Related pages
 
+- [The AAA look](aaa-look.md): the techniques to keep on while you remove other cost.
 - [Quality presets](../concepts/quality-presets.md): the presets, the calibration and the frame-budget governor.
 - [Stats API](../api/stats.md): the stats overlay and frame measurement.
 - [Phones and tablets](phones.md): the budgets and tests on a phone.

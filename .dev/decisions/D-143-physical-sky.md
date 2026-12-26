@@ -59,9 +59,21 @@ The sky's environment (D-118) shows whichever sky the background draws. For the 
 
 ### Night
 
-The moon is a second light of the air, as in the analytic sky's second sky (D-118). `moonIntensity` sets its light, and the sky adds what both lights scatter. `timeOfDay` fades it in between 6 and 12 degrees under the horizon, as D-118's cross-fade does. The physical sky keeps its own twilight below the horizon, so the fade needs no table of dusk light.
+The moon is a second light of the air, as in the analytic sky's second sky (D-118). `moonIntensity` sets its light, and the sky adds what both lights scatter. `timeOfDay` fades it in while the sun sinks from 5 to 14 degrees under the horizon (`MOON_SKY_RISE`). Before that the rising moon has 1% of it (`MOON_DISC_SHARE`), which shows its disc. A low moon's light is red, and at full strength it would color the clouds after the sunset has left them. The physical sky keeps its own twilight below the horizon, so the fade needs no table of dusk light.
 
-The background draws the moon's disc lit from the sun's side, so it shows its phase. Stars come from a hash of the direction, faded by the air toward the horizon. They add their light to the sky's, so they show only where the sky is dark enough.
+The background draws the moon's disc lit from the sun's side, so it shows its phase. Stars come from a hash of the direction, faded by the air toward the horizon, or from a map of real stars ([D-520](D-520-star-map.md)). They add their light to the sky's, so they show only where the sky is dark enough.
+
+The edge of each disc fades over one pixel, whose width comes from the change of the view's direction across it. The sun is thousands of times white. An edge that fades that light in even parts turns white in the first pixel it touches, so a small sun looks like a square with its corners cut. The edge therefore fades from the sky to a rim just past white in even ratios, which the eye sees as even steps. The light that the rim gives up goes to the middle of the disc, so the picture shows 93.5% of the light that the disc's area gives. A brighter middle would pass 65,472, the most that a 16-bit float holds, so it stops there in its own hue.
+
+A small disc has too few pixels inside its rim to hold that light. A disc of up to 4 pixels across therefore gives each pixel its plain share of the light, and it goes over to the soft edge at 5 pixels. Every pixel that a plain share touches shows as white, so that disc is drawn half a pixel smaller in radius with all its light, and shows at its true width. A disc under 2.5 pixels is drawn that wide, with its light spread over it, so it holds steady while it moves between the pixels. The light stays within 2% of the 93.5% at every size, on average over the places between the pixels. One place gives a disc of 5 or 6 pixels up to 17% more or less. The one exception is the default sun at an exposure of 1, which meets the limit of the float from 3 to 7 pixels across, and there shows 72 to 88%. At a day's exposure it keeps its light.
+
+The background draws the discs last, over the clouds and the fog, with the share of their light that shows through. So the rim is as bright in the picture behind haze as in a clear sky, and the disc keeps its size and its soft edge. Two things dim the disc later, and its rim with it: the marched clouds, which draw in a pass of their own, and automatic exposure. Behind fog a sun of 9.6 pixels draws 9.8 pixels wide, and behind a thin cloud 9.9. An exposure 4 stops darker shows the sun at 0.93 of its area and the moon at 0.85.
+
+The soft rim gives bloom less light than a rim that is white to its edge. By calculation, with a sun 9 pixels across, bloom's first step takes in about a fifth less. The horizon still cuts a low disc at once. At 1600x900 with a 50 degree view, no pixel of the sun is more than 0.13 off a round disc's share. The disc is 9.2 pixels wide, and its true width is 9.0. An edge that fades the light in even parts is up to 0.43 off for the sun and 0.57 for the moon, in the test's 9.6 pixel disc, against 0.13 and 0.22. The shader library test holds the light, and `tests/image/sun-edge.spec.ts` holds the outline.
+
+Rejected: a plain share of the light in each pixel at every size. It keeps all the light, but each pixel that the sun touches turns white, so the edge shows as steps.
+
+Rejected: more samples in each pixel. Each sample is still white where it meets the sun, so the edge keeps its steps after the tone curve.
 
 ### Phones
 
@@ -163,40 +175,49 @@ Figures:
 
 ## The light through the day
 
-`timeOfDay(hour, { model: 'physical' })` gives the main light, the ambient light, the fog and the exposure that match the physical sky. The analytic model follows D-118's rules, and its moon keeps D-118's floor of 25 degrees.
+`timeOfDay(hour, { model: 'physical' })` gives the main light, the ambient light, the fog and the exposure that match the physical sky. The analytic model follows D-118's rules. Both models take the sun, the moon and the turn between them from one place in the code.
 
 ### Exposure
 
 - The exposure follows `ratio ** PHYSICAL_ADAPTATION`, at most `PHYSICAL_EXPOSURE_LIMIT`. Here `ratio` is the day sky's mean luminance over the sky's at the sun's height. `PHYSICAL_ADAPTATION` is 0.6, and the limit is 4. The exposure has no floor.
 - The sky's mean luminance is continuous across the horizon, and its interpolation blends in log space between the table's rows. It falls about 9-fold from 15 degrees down to the horizon. By 6 degrees under it, it has fallen about 700-fold.
 - The day's exposure is about 0.55, which brings the physical day's brightness to the analytic model's. The day's ambient luminance times its exposure is 0.66 at noon, against the analytic model's 0.64, and 0.62 at 10:00, against 0.68.
-- The exposure follows the sun alone. It moves from the dusk's to the night's `NIGHT_EXPOSURE` of 1.1 as the sun sinks from 6 to 14 degrees under the horizon (`NIGHT_EXPOSURE_DEPTH`). It then holds at 1.1 until dawn.
+- The exposure follows the sun alone. It moves from the dusk's to the night's `NIGHT_EXPOSURE` of 1.1 as the sun sinks from 6 to 19 degrees under the horizon (`NIGHT_EXPOSURE_DEPTH`). It then holds at 1.1 until dawn.
 
 ### The moon is brightest at midnight
 
-- The physical moon stands opposite the sun and rises from the horizon: its height is `Math.max(-elevation, 0)`, and the physical sky shows that moon. It is highest at midnight and on the horizon at dusk and dawn.
+- The physical moon stands opposite the sun and rises from the horizon as the sun sets, and the physical sky shows that moon. Its disc shows from the horizon up. It is highest at midnight and on the horizon at dusk and dawn.
 - The moon's light, its sky's light, and its share of the ambient light and the fog fall with its height (`moonShareAt`). The share is the sine of its height over the sine of 60 degrees, raised to the power 0.35, and at most 1. The fall is gentle near midnight and quickens near the horizon, where moonlight crosses the most air.
 - The physical moon's light is `PHYSICAL_MOON = 0.3`, a little below the analytic model's 0.4.
 
 ### The main light goes out with the sun's disc
 
-- The sun's light goes out as its disc sets: full on the horizon, gone 1 degree under it (`SUN_SET`). Once the disc is down, the glowing sky lights the scene through the ambient light and the sky's environment.
-- The moon's light begins once the sun is 5 degrees down, and is complete by 18 degrees (`MOON_LIGHT = [-5, -18]`). So the moon never lights the scene while the sun stands up, and blue hour is the sun 5 degrees down, lit by the sky alone.
+- The sun's light goes out as its disc sets: full 3 degrees up, and gone on the horizon (`SUN_LIGHT`). [The owner's rule](D-118-sky-environment.md#the-sun-and-the-moon-set) asks that a sun that has set lights nothing. Once the disc is down, the glowing sky lights the scene through the ambient light and the sky's environment.
+- The moon's light begins once the sun is 5 degrees down, and is complete by 21 degrees (`MOON_LIGHT = [-5, -21]`). So the moon never lights the scene while the sun stands up, and blue hour is the sun 5 degrees down, lit by the sky alone.
 - Between the two, the light gives none, and only then does its direction turn from the sun's place to the moon's. Whenever the light is on, it comes from the sun's place, held 1 degree up as the sun sets, or from the moon's.
-- The total light that a flat surface takes holds at 0.70 through the turn, against 0.68 at sunset. Walls that face the sunset lose their red light within four minutes of sunset, as they do outdoors.
+- The total light that a flat surface takes falls from 0.61 at golden hour to 0.18 at sunset and 0.12 through the turn. The owner sees any rise of the light there as a flash. Walls that face the sunset lose their red light by the moment of sunset.
 
 ### Ambient light and fog through the twilight
 
 - The ambient light and the fog cross-fade between the sun's sky and the moon's night sky, with the same hand-over as the main light, so the twilight's fill never goes out.
-- The sun's sky mean is held at a sun height of 5 degrees (`SUN_SKY_HOLD`), and the moon's sky at a moon height of 40 degrees (`MOON_SKY_FLOOR`). Either sky alone collapses at the crossing: the sun's sky mean falls to 0.001 at 6 degrees down. Held this way, a main light that goes out does not darken the scene.
+- The sun's sky mean is held at a sun height of 1 degree under the horizon (`SUN_SKY_HOLD`), and the moon's sky at a moon height of 40 degrees (`MOON_SKY_FLOOR`). Either sky alone collapses at the crossing: the sun's sky mean falls to 0.001 at 6 degrees down. Held higher, such as at 5 degrees up, the sun's sky meets an exposure that still opens, and the scene brightens to twice its golden hour after sunset.
+- Below 5 degrees up, the sun's sky keeps its hue (`SUN_SKY_HUE`). At the horizon the mean turns to a dull red, which tints the fog and the shade brown. From 1 to 6 degrees under the horizon the hue then turns to the blue of twilight (`TWILIGHT_HUE`), which the ozone high in the air leaves. A gray fog there veils the dark blue sky with brown.
 - The moon's sky, times the exposure, falls from 0.13 at midnight to 0.09 at 05:00, and holds there until the sun's sky takes over. So the sky never goes dark before dawn, and the moon on the horizon shows a fifth of the glow that a full-strength moon would.
+
+### The land's light between two fills of the sky map
+
+A sky map follows a moving sun in fills of 20 frames, and blends each one in over 20 more ([D-118](D-118-sky-environment.md)). The physical sky's light falls more than tenfold while the sun sinks from 2 to 6 degrees under the horizon. In a day of 80 seconds that takes about a second, so the map's light is then several times too bright, and still red from the sunset.
+
+So the map's light follows the sky in every frame that moves it. The CPU's model reads the sky toward five directions above the horizon, and each map keeps the reading of the sky that it shows. The map's light takes the change between the two: its brightness for the diffuse light and the reflections, and its color for the diffuse light. During a blend the kept reading moves by the same share as the light. The five reads take 4.3 microseconds in a native release build on an Apple Silicon Mac, against 654 for the full diffuse light. They read nothing back from the GPU.
+
+A map that a sky layer drew keeps its light, since an aurora does not dim with the sky under it. The analytic sky needs none of this: a sketch dims it with `skyIntensity`, which takes effect at once.
 
 ### Rejected options
 
 - **A near-full adaptation, such as 0.85 with a limit of 200.** At the darkest dusk it drives the exposure to its limit, and surfaces wash out.
 - **An exposure of at least 1.** The physical sky's ambient light is about 1.9 times the analytic model's at noon, so the day looks flat.
 - **An exposure that follows the moon's height.** It rises as the moon sinks toward dawn, to 3.4 at 05:00 against 1.1 at midnight. The scene brightens as the moon sets, and the low moon's disc and glow read as a sun's.
-- **A moon held 25 degrees up, as the analytic model holds it.** It already stands there at sunset, so a hand-over to it swings the light 25 degrees and flips the shadows.
+- **A moon held 25 degrees up.** It already stands there at sunset, so a hand-over to it swings the light 25 degrees and flips the shadows.
 - **A main light kept on through the hand-over.** For an hour after sunset it grazes the scene from bearings where neither the sun nor the moon stands. When its bearing crosses Creek's stream, the water's ripples catch it as a red glint path, and the slope that faces it lights up. A grazing light gives a flat surface almost nothing, so turning it off costs no light.
 
 ### The curve
@@ -207,27 +228,27 @@ Figures:
 | --- | --- | --- | --- | --- | --- |
 | 0 | 60.0 | 0.300 | 1.10 | -60.0 | 0.330 |
 | 3 | 37.8 | 0.266 | 1.10 | -37.8 | 0.209 |
-| 4.5 | 19.4 | 0.214 | 1.10 | -19.4 | 0.102 |
-| 5.3 | 9.1 | 0.039 | 2.61 | -9.1 | 0.377 |
-| 6 | 1.0 | 0.234 | 3.78 | 0.0 | 0.679 |
+| 4.5 | 19.4 | 0.208 | 1.10 | -19.4 | 0.100 |
+| 5.3 | 9.1 | 0.027 | 3.33 | -9.1 | 0.105 |
+| 6 | 1.0 | 0.000 | 3.78 | 0.0 | 0.181 |
 | 8 | 25.7 | 3.124 | 0.79 | 25.7 | 1.580 |
 | 10 | 48.6 | 3.315 | 0.60 | 48.6 | 2.108 |
 | 12 | 60.0 | 3.360 | 0.55 | 60.0 | 2.253 |
 | 15 | 37.8 | 3.262 | 0.66 | 37.8 | 1.895 |
 | 17 | 13.0 | 2.754 | 1.08 | 13.0 | 1.086 |
 | 17.6, golden hour | 5.2 | 1.976 | 1.70 | 5.2 | 0.613 |
-| 18, the horizon | 1.0 | 0.234 | 3.78 | 0.0 | 0.679 |
-| 18.4, blue hour | 5.2 | 0.000 | 4.00 | -5.2 | 0.702 |
-| 19 | 13.0 | 0.124 | 1.17 | -13.0 | 0.116 |
+| 18, the horizon | 1.0 | 0.000 | 3.78 | 0.0 | 0.181 |
+| 18.4, blue hour | 5.2 | 0.000 | 4.00 | -5.2 | 0.117 |
+| 19 | 13.0 | 0.093 | 1.96 | -13.0 | 0.088 |
 | 21 | 37.8 | 0.266 | 1.10 | -37.8 | 0.209 |
 | 23, night | 56.8 | 0.296 | 1.10 | -56.8 | 0.314 |
 
-How the figures were produced: `timeOfDay(hour, { model: 'physical' })` from `packages/engine/src/scene/time-of-day.ts` at `e7df2a293`, with the total light worked out as above and Rec. 709 luminance.
+How the figures were produced: `timeOfDay(hour, { model: 'physical' })` from `packages/engine/src/scene/time-of-day.ts`, with the total light worked out as above and Rec. 709 luminance.
 
-- The total light falls from 2.25 at noon to 1.09 at 17:00 and 0.68 at the crossing. The night is brightest at midnight. From midnight it fades without a step to its least light at about 04:30, under a third of midnight's. The dawn's light then rises. The evening is the same curve in reverse.
-- Over the whole day the exposure stays within 0.55 to 4, and no 0.1-hour step changes it by more than 1.5 times. Between 0.05-hour samples the total light changes by less than 1.25 times.
+- The total light falls from 2.25 at noon to 1.09 at 17:00 and 0.18 at sunset. Its least, 0.085, comes at 19:11, with the sun 15 degrees down. It then only rises to midnight, the brightest hour of the night. The morning is the same curve in reverse.
+- Over the whole day the exposure stays within 0.55 to 4, and no 0.1-hour step changes it by more than 1.5 times. Between 0.05-hour samples the total light changes by less than 1.35 times, which is the sun going out.
 - The showcase moods Dawn (06:12) and Dusk (18:24) lie before the moon's part of the night.
-- Unit tests in `time-of-day.test.ts` hold the exposure's band and step, and the continuity of the sky's mean light across the horizon. They hold that the light comes only from the sun's or the moon's place while it is on, that its direction moves with no step while it gives light, and that it never shines up from under the ground. They hold that the light is out at blue hour and that the moon takes no part while the sun stands up. They hold that the scene is brightest at midnight, falls without rising from midnight to 04:30, and keeps a quarter of midnight's light. They hold that the moon's light dims as it sinks while the exposure holds at 1.1.
+- Unit tests in `time-of-day.test.ts` hold the exposure's band and step, and the continuity of the sky's mean light across the horizon. They hold that the light comes only from the sun's or the moon's place while it is on, that its direction moves with no step while it gives light, and that it never shines up from under the ground. They hold that the light is 0 while its source is under the horizon and that the moon takes no part while the sun stands up. They hold that after sunset the light falls once and then only rises to midnight, that dawn mirrors it, and that every hour keeps a quarter of midnight's light. They hold that the moon's light dims as it sinks while the exposure holds at 1.1.
 
 ## Fog follows the mean sky light
 

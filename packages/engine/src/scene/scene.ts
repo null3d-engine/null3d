@@ -43,7 +43,9 @@ import type { AreaLightTables } from './area-light-tables';
 import {
 	type BackgroundOptions,
 	type BackgroundSource,
+	type CloudLayers,
 	Cubemap,
+	checkNumber as checkInRange,
 	isAtmosphereBackground,
 	isSkyBackground,
 	SceneBackground,
@@ -758,6 +760,55 @@ export interface DirectionalShadowOptions {
 	 * shader.
 	 */
 	intensity?: number;
+	/**
+	 * The size of the light in the sky, as the angle in radians across its disc, from 0 to 0.2.
+	 * Above 0, each shadow's edge is sharp where the caster touches the surface and widens with the
+	 * distance between them, as real shadows do. The real sun's angle is 0.0093, which widens an
+	 * edge by about 1 cm for each meter to the caster. A larger angle gives the softer light of a
+	 * hazy sun. The quality setting `softShadowSamples` gives the samples of each edge, and 0 there
+	 * keeps every edge at the fixed width of `shadowFilter`. The default is 0, which costs nothing.
+	 */
+	angularSize?: number;
+}
+
+/**
+ * Options for `scene.setCloudShadows`.
+ *
+ * @category api/environment
+ */
+export interface CloudShadowOptions {
+	/**
+	 * How much of the clouds' shade the scene draws, from 0 for none to 2. At 1, the default, a cloud
+	 * that hides the blue behind it leaves the ground about a quarter of the sun's light, and a veil
+	 * takes a small part. Under a closed sky whose light the scene takes, a cloud leaves less, since
+	 * the sky's light holds the rest. Above 1, the shade counts the clouds as so many times deeper, for patches
+	 * that stand out more. The light of `assets.skyEnvironment()` and of a live bounce dims with it
+	 * under a closed sky; the other lights stay. At 0 the shaders stay ready, so a scene that fades
+	 * the shadows uses this and not `null`.
+	 */
+	intensity?: number;
+	/**
+	 * How far from the main camera the shadows reach, in the scene's units, from 1 to 1,000,000. It
+	 * counts in every direction, so a camera that flies high needs a longer one. Past it, the land takes
+	 * the mean shade of the clouds. The default is 4,000. A shorter distance gives the shadows finer
+	 * edges.
+	 */
+	distance?: number;
+	/**
+	 * The height of the clouds above the ground, in meters, from 1 to 50,000, for a sky that draws
+	 * them from `cloudCoverage`, which has no height for them. The default is 1,500. The layers of
+	 * the sky's `clouds` block have heights of their own, and leave it out.
+	 */
+	height?: number;
+	/**
+	 * Layers of clouds that cast the shadows in the place of the sky's, for a scene that draws clouds
+	 * of its own or whose background is not the physical sky. Nothing draws these layers, so give
+	 * them the heights, the pattern size and the drift of the clouds that the scene shows. The
+	 * default is none: the shadows come from the physical sky's clouds.
+	 */
+	clouds?: CloudLayers;
+	/** The time in seconds that moves the layers of `clouds`, such as the sketch's `time`. The default is 0. */
+	time?: number;
 }
 
 /**
@@ -996,6 +1047,12 @@ const LIGHT_LIMITS: Record<number, readonly [string, number, number, string]> = 
 	[C.LIGHT_VALUE_SHADOW_BIAS]: ['shadow bias', 0, Number.MAX_VALUE, 'at least 0'],
 	[C.LIGHT_VALUE_SHADOW_NORMAL_BIAS]: ['shadow normal bias', 0, Number.MAX_VALUE, 'at least 0'],
 	[C.LIGHT_VALUE_SHADOW_INTENSITY]: ['shadow intensity', 0, 1, 'from 0 to 1'],
+	[C.LIGHT_VALUE_SHADOW_ANGULAR_SIZE]: [
+		'shadow angular size',
+		0,
+		0.2,
+		"from 0 to 0.2 radians. The real sun's is 0.0093",
+	],
 	[C.LIGHT_VALUE_SHADOW_CASCADES]: ['shadow cascades', 1, 4, 'a whole number from 1 to 4'],
 	[C.LIGHT_VALUE_SHADOW_MAP_SIZE]: [
 		'shadow map size',
@@ -1051,6 +1108,7 @@ const SHADOW_NUMBERS = [
 	['contactDistance', C.LIGHT_VALUE_SHADOW_CONTACT],
 	['heroTileSize', C.LIGHT_VALUE_HERO_SIZE],
 	['intensity', C.LIGHT_VALUE_SHADOW_INTENSITY],
+	['angularSize', C.LIGHT_VALUE_SHADOW_ANGULAR_SIZE],
 ] as const;
 
 /** The direction a new directional or spot light points: straight down. */
@@ -1841,6 +1899,7 @@ export class Mesh extends Object3D {
 		if (material !== this.material) this.scene.lightingEdits++;
 		this.material = material;
 		mesh?.drawnWith(material, counted ? 0 : 1, 'setMaterial');
+		this.scene.warnOfRestShape(this);
 	}
 
 	/**
@@ -2626,6 +2685,8 @@ export class Light extends Object3D {
 export class DirectionalLight extends Light {
 	/** The light's own choice of cast shadows, which the quality setting may hold off. */
 	private cast = false;
+	/** True while the light's shadow has an angular size, so its edges draw soft. */
+	private soft = false;
 
 	/** @internal */
 	override get lightingRole(): number {
@@ -2646,6 +2707,7 @@ export class DirectionalLight extends Light {
 	setCastShadows(cast: boolean): void {
 		this.cast = cast;
 		this.applyQualityShadows();
+		this.askSoftEdges();
 	}
 
 	/**
@@ -2656,14 +2718,20 @@ export class DirectionalLight extends Light {
 		this.cast = cast;
 	}
 
+	/** @internal Takes over the shadow choices of the light that this one is a copy of. */
+	copyShadowChoices(source: DirectionalLight): void {
+		this.cast = source.cast;
+		this.soft = source.soft;
+	}
+
+	/** Asks for the code of soft edges, when the light casts shadows that need it. */
+	private askSoftEdges(): void {
+		if (this.cast && this.soft) this.scene.needSoftSun();
+	}
+
 	/** @internal Sets the core's flag from the light's own choice and the quality setting's hold. */
 	applyQualityShadows(): void {
 		this.setFlag('setCastShadows', C.FLAG_CAST_SHADOWS, this.cast && this.scene.qualityShadows);
-	}
-
-	/** @internal The light's own cast-shadows choice, before the quality setting's hold. */
-	get castShadowsWanted(): boolean {
-		return this.cast;
 	}
 
 	/**
@@ -2705,7 +2773,9 @@ export class DirectionalLight extends Light {
 	/** @internal Sets each of the shadow settings that `shadow` gives, the hero among them. */
 	override shadow(call: string, shadow: DirectionalShadowOptions | LightShadowOptions): void {
 		super.shadow(call, shadow);
-		const hero = (shadow as DirectionalShadowOptions).hero;
+		const { hero, angularSize } = shadow as DirectionalShadowOptions;
+		if (angularSize !== undefined) this.soft = angularSize > 0;
+		this.askSoftEdges();
 		if (hero !== undefined) this.setHeroShadow(hero);
 	}
 }
@@ -2790,10 +2860,10 @@ export class SpotLight extends Light {
 	 * up to 512 texels a side, so a small gobo costs less memory than a detailed photograph. Give
 	 * sRGB pixels, or a texture that the engine copies once: a texture larger than 512 texels a
 	 * side is reduced, and one that changes every frame, such as a video's or a render pass's,
-	 * throws E1112, because the copy would show a single frame. A surface far from the light shows
-	 * the picture blurred. Up to 32 lights show pictures at once, and rectangle and spot lights
-	 * share those places. A new picture takes up to a few tens of milliseconds, so set it at setup
-	 * or now and then, not in every frame.
+	 * throws E1112, because the copy would show a single frame. The picture blurs where its detail
+	 * is finer than the screen's pixels, as on a surface far from the camera. Up to 32 lights show
+	 * pictures at once, and rectangle and spot lights share those places. A new picture takes up to
+	 * a few tens of milliseconds, so set it at setup or now and then, not in every frame.
 	 */
 	setMap(map: LightImagePixels | Texture | null): void {
 		const call = 'setMap';
@@ -3967,6 +4037,10 @@ function propertyPath(
 export class Scene implements ViewHolder {
 	/** @internal The scene API's checks and errors, for code that loads on first use. */
 	readonly checks: SceneChecks = SCENE_CHECKS;
+	/** @internal Asks for the code of the soft edges of the sun's shadow. */
+	needSoftSun: () => void = () => {};
+	/** @internal Asks for the code that reads the shadows of the sky's clouds. */
+	needCloudShadows: () => void = () => {};
 	private viewsGeneration = -1;
 	private currentViews: SceneViews | undefined;
 	private activeCamera: Camera | undefined;
@@ -4154,11 +4228,17 @@ export class Scene implements ViewHolder {
 	/** The core's table of morph weights, made again after the engine's memory grew. */
 	private morphTable: Float32Array = NO_FLOATS;
 	private morphGeneration = -1;
+	/** In development builds, the custom materials whose meshes at rest the console has named. */
+	private restShapes: WeakSet<Material> | undefined;
 
 	/** @internal */
 	constructor(
 		/** @internal */ readonly core: CoreMemory,
-		private readonly time: { readonly frame: number; readonly held?: boolean },
+		private readonly time: {
+			readonly frame: number;
+			readonly held?: boolean;
+			readonly setUp?: boolean;
+		},
 		/** True when the engine draws with WebGL2, whose devices draw fewer rows than WebGPU's. */
 		private readonly webgl2: boolean,
 		private readonly warmUpScene: () => Promise<void> = () => Promise.resolve(),
@@ -4179,9 +4259,17 @@ export class Scene implements ViewHolder {
 		core.holdViews(this);
 	}
 
-	/** @internal Lets a call that makes a scene resource outside the object table free it at teardown. */
+	/**
+	 * @internal Lets a call that makes a scene resource outside the object table free it at teardown.
+	 * A resource that the sketch destroys before then leaves the scene's list, so its memory goes.
+	 */
 	trackResource(resource: { destroy(): void }): void {
+		const { destroy } = resource;
 		this.disposables.add(resource);
+		resource.destroy = () => {
+			destroy.call(resource);
+			this.disposables.delete(resource);
+		};
 	}
 
 	/**
@@ -4605,7 +4693,25 @@ export class Scene implements ViewHolder {
 		this.morphView();
 		if (weights)
 			for (let k = 0; k < count; k++) this.morphTable[mesh.morphFirst + k] = weights[k] ?? 0;
+		this.warnOfRestShape(mesh);
 		return block;
+	}
+
+	/**
+	 * @internal In development builds, warns once for each custom material that draws a mesh with
+	 * morph targets on WebGL2: such a material has no build that moves the vertices by the targets,
+	 * and its WGSL cannot read the weights, so the mesh keeps its shape at rest.
+	 */
+	warnOfRestShape(mesh: Mesh): void {
+		if (!DEV) return;
+		const { material } = mesh;
+		if (!this.webgl2 || mesh.morphCount === 0 || !material) return;
+		if (material.shading < C.SHADING_CUSTOM_FIRST || this.restShapes?.has(material)) return;
+		this.restShapes ??= new WeakSet();
+		this.restShapes.add(material);
+		console.warn(
+			`null3D: ${mesh.describe()} has morph targets, and a custom material draws it at rest on WebGL2, where its WGSL cannot read the weights. Draw it with a standard or an unlit material, or pose it with joints.`,
+		);
 	}
 
 	/** @internal The weights of `mesh`'s block, copied, or none for a mesh without one. */
@@ -5076,7 +5182,7 @@ export class Scene implements ViewHolder {
 		// copies.
 		for (const [source, made] of copies)
 			if (source instanceof DirectionalLight && made instanceof DirectionalLight)
-				made.rememberCastShadows(source.castShadowsWanted);
+				made.copyShadowChoices(source);
 		try {
 			for (const [source, made] of copies) source.animation?.copyTo(made, copies);
 		} catch (error) {
@@ -5579,9 +5685,7 @@ export class Scene implements ViewHolder {
 	 *
 	 * Throws E1223 for a description that the adapter cannot place or a capacity that it cannot
 	 * take, E1215, E1216 and E1217 for WGSL and values that `materials.shader` refuses, E1206 for
-	 * vertex data that makes no mesh, and E1406 when the adapter does not download. A draw that
-	 * arrives after the first frame on a device that draws directly fails the frame with E1506:
-	 * create it in the setup, and await this call there.
+	 * vertex data that makes no mesh, and E1406 when the adapter does not download.
 	 */
 	async addComputeInstances<const Wgsl extends string | CompiledWgsl = string | CompiledWgsl>(
 		description: FeatureDescription,
@@ -5848,7 +5952,15 @@ export class Scene implements ViewHolder {
 		}
 		this.particleBuffers++;
 		const linear = (color: ColorInput) => linearColor(color, call);
-		const buffer = new particles.ParticleBuffer(core, id, capacity, object, additive, linear);
+		const buffer = new particles.ParticleBuffer(
+			core,
+			id,
+			capacity,
+			object,
+			material,
+			additive,
+			linear,
+		);
 		this.trackResource(buffer);
 		buffer.reset(options);
 		return buffer;
@@ -6187,6 +6299,44 @@ export class Scene implements ViewHolder {
 		writeLinearColor(this.core.callValues(), background, 'setBackground', 0, BRIGHTEST);
 		this.core.glue.setBackground();
 		this.sceneBackground.clear();
+	}
+
+	/**
+	 * Lets the clouds of the physical sky shade the scene, or stops them for `null`. Each shadow has
+	 * the shape of its cloud, drifts with it, and falls along the rays of the main directional light,
+	 * so point the light as the sky's sun. The clouds shade everything that light reaches, also a mesh
+	 * whose `receiveShadows` is off and a scene whose light casts no shadows. They leave unlit
+	 * materials, the other lights and the light of the sky as they are, and a place above a cloud
+	 * stays in the sun. The shadows fade out toward `distance`, and while the sun sinks from 12 to 5
+	 * degrees above the horizon.
+	 *
+	 * The clouds of the five flat keys, such as `cloudCoverage`, stand at `height`. The sky draws
+	 * them round the camera, and their shadows stay on the ground, so the two match near the scene's
+	 * origin alone. A scene that already dims its light for the clouds by hand should stop, or set a
+	 * lower `intensity`, or its ground darkens twice. The volumetric fog's sunlight dims by one mean
+	 * shade for the whole view.
+	 *
+	 * The shadows need shaders of their own, and the scene draws without them until these are built.
+	 * A call may come every frame. Options that it leaves out take their defaults. Throws E1203 for a
+	 * number that is not finite, E1108 for a number out of its range and E1213 for `clouds` of a wrong
+	 * form.
+	 */
+	setCloudShadows(options: CloudShadowOptions | null): void {
+		const {
+			intensity = 1,
+			distance = 4000,
+			height = 1500,
+			time = 0,
+		} = options ?? { intensity: -1 };
+		if (DEV && options) {
+			checkInRange('intensity', intensity, 0, 2, 'setCloudShadows');
+			checkInRange('distance', distance, 1, 1e6, 'setCloudShadows');
+			checkInRange('height', height, 1, 5e4, 'setCloudShadows');
+			checkInRange('time', time, -Infinity, Infinity, 'setCloudShadows');
+		}
+		if (options) this.needCloudShadows();
+		this.sceneBackground ??= new SceneBackground(this.core, this.makers?.materials.shaders);
+		this.sceneBackground.shade(intensity, distance, height, options?.clouds, time);
 	}
 
 	/**
@@ -6665,11 +6815,11 @@ export class Scene implements ViewHolder {
 	}
 
 	/**
-	 * @internal Brings the scene's world output up to date before a query that runs before the
-	 * runner's first frame, as a bake in a sketch's setup does, and before the lighting rules judge
-	 * places then: the commands that the sketch queued apply, and the transforms and instance
+	 * @internal Brings the scene's world output up to date before a query that runs in a setup or
+	 * before the runner's first frame, as a bake does, and before the lighting rules judge places
+	 * then. A setup that warmed up has drawn frames already, and so has one that a scene swap runs: the commands that the sketch queued apply, and the transforms and instance
 	 * batches update, as at the start of the frame that the runner would record next. The query
-	 * then finds everything that the sketch has built so far. After the first frame the runner
+	 * then finds everything that the sketch has built so far. After the setup the runner
 	 * keeps the world current, and this costs a compare.
 	 *
 	 * A settle with no new command since the last one is skipped: a bake casts many batches of
@@ -6678,7 +6828,7 @@ export class Scene implements ViewHolder {
 	 * next.
 	 */
 	settleWorld(): void {
-		if (this.time.frame !== 0) return;
+		if (this.time.frame !== 0 && this.time.setUp !== false) return;
 		const commands = this.commandBatches;
 		if (this.settledCommands === commands) return;
 		this.settledCommands = commands;

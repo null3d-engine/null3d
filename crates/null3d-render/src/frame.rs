@@ -33,7 +33,6 @@ use null3d_gpu::drawlist::{
 };
 
 use crate::ao::{self, Ao, Contact};
-use crate::area_shading::AreaShading;
 use crate::background::{Background, BackgroundSource, SkyLayer};
 use crate::bloom::{Bloom, ChainFrame};
 use crate::bounce::{self, Bounce, BounceFrame};
@@ -42,6 +41,8 @@ use crate::cloud_history::{
     CloudFrame, CloudHistoryState, CloudSource, CloudView, REFERENCE_FRAMES, REFERENCE_STEPS,
     SETTLED_FRAMES,
 };
+use crate::cloud_shadow::CloudShadows;
+use crate::clouded_light::{scattered_in, sky_left, sun_left};
 use crate::debug_lines::DebugLines;
 use crate::debug_view::{self, DebugView, LightMapUse, RowSwitches};
 use crate::dof::{self, Dof, DofFrame};
@@ -57,19 +58,21 @@ use crate::graph::{GraphError, RenderScale};
 use crate::levels::{LevelError, LevelSet, Levels};
 use crate::light_grid::DEFAULT_AREA_LIGHT_CAP;
 use crate::light_tables::LightTables;
+use crate::local_exposure::LocalExposure;
 use crate::materials::{
     MAP_SLOTS, MATERIAL_FLOATS, MATERIAL_TEXELS, MapSlot, MaterialError, MaterialTable, NO_UNIT,
     Shading, blend_state, feature, param,
 };
 use crate::meshes::{MAX_BUFFER_BYTES, MeshMoves, MeshStorage, Page, UpdateError};
 use crate::motion;
+use crate::motion_blur::{self, BlurHistory, MotionBlur, MotionBlurFrame};
 use crate::outline::Outline;
 use crate::output::{Antialias, Output, OutputUniform, SceneColor, ToneMapping};
 use crate::particles::ParticleTable;
-use crate::physical_sky::{AerialUniform, Atmosphere, PhysicalSkyPass};
+use crate::physical_sky::{AerialUniform, Atmosphere, PhysicalSkyPass, StarMap};
 use crate::physical_sky_light::{AirModel, StandInCache};
-use crate::pipelines::{DepthBias, DrawKey, PipelineCache};
-use crate::probe_grid::{ProbeGrid, ProbeGridUniform};
+use crate::pipelines::{BuildsAhead, DepthBias, DrawKey, PipelineCache, PipelineKey};
+use crate::probe_grid::{LiveLight, ProbeGrid, ProbeGridUniform};
 use crate::probes::{ProbeError, ProbeList, ProbeSettings, Probes};
 use crate::shadow_tiles::{MAX_TILES, TileSettings};
 use crate::shadows::{
@@ -79,11 +82,12 @@ use crate::shadows::{
 use crate::sky_maps::{MapSky, SkyMaps};
 use crate::ssr::{self, Ssr, TraceFrame};
 use crate::subsurface::{self, SubsurfaceFrame};
+use crate::switches::{Builds, ObjectBuilds, ObjectShading, Switches};
 use crate::taa::{self, LastView, Taa, TaaFrame};
 use crate::textures::TextureStore;
 use crate::textures::budget::NeedView;
 use crate::vertex_draws::VertexDrawTable;
-use crate::view::{CanvasRect, MAX_VIEWS, View, ViewFrame, ViewId, ViewNames};
+use crate::view::{CanvasRect, MAX_VIEWS, View, ViewFrame, ViewId, ViewNames, views_before_scene};
 
 /// Engine mesh ids count from 1; 0 marks an object with no mesh, such as a group or a camera.
 pub const NO_MESH: u32 = 0;
@@ -130,14 +134,19 @@ const _: () = assert!(
         && null3d_core::cells::CELL_SHIFT == null3d_gpu::drawlist::sizes::CELL_SHIFT
 );
 
-/// The part of scene rows `start..start + count` from the first to the last row whose bucket is
-/// not [`HIDDEN`], by each slot's bucket in `buckets`, or `None` when no row of it draws. A camera,
-/// a light or an empty group moves without anything to upload.
-pub(crate) fn drawn_rows(buckets: &[u32], start: u32, count: u32) -> Option<(u32, u32)> {
-    let end = start.saturating_add(count).min(buckets.len() as u32);
-    let draws = |slot: &u32| buckets[*slot as usize] != HIDDEN;
-    let first = (start..end).find(draws)?;
-    let last = (first..end).rev().find(draws)?;
+/// The part of scene rows `start..start + count` from the first to the last row that some view
+/// draws, as `draws` says of each slot below `slots`, or `None` when no row of it draws. A camera, a
+/// light or an empty group moves without anything to upload.
+pub(crate) fn drawn_rows(
+    draws: impl Fn(usize) -> bool,
+    slots: usize,
+    start: u32,
+    count: u32,
+) -> Option<(u32, u32)> {
+    let end = start.saturating_add(count).min(slots as u32);
+    let draws = |slot: &u32| draws(*slot as usize);
+    let first = (start..end).find(&draws)?;
+    let last = (first..end).rev().find(&draws)?;
     Some((first, last + 1 - first))
 }
 
@@ -264,9 +273,6 @@ pub enum RecordError {
         /// The most textures, and the most layers that passes draw into.
         limit: u32,
     },
-    /// The scene holds a draw whose instance count the GPU writes, but the device chose the direct
-    /// path on its first frame, which has no indirect draw to copy that count into.
-    FeatureDrawAfterFirstFrame,
     /// The render graph of the frame's passes did not compile.
     Graph(GraphError),
 }
@@ -282,6 +288,17 @@ impl From<DrawListError> for RecordError {
                 bytes: bytes(words).min(u64::from(u32::MAX)) as u32,
             },
         }
+    }
+}
+
+/// The words that every index list has room for from the start, or all that its layout could list if
+/// that is less. So a small list takes no memory in play when its view sees a little more.
+pub(crate) const SHORT_LIST: u32 = 4096;
+
+/// The error of a list or table that memory could not grow for.
+pub(crate) fn out_of_memory(error: TryReserveError) -> RecordError {
+    RecordError::OutOfMemory {
+        bytes: u32::try_from(null3d_core::alloc::refused_bytes(&error)).unwrap_or(u32::MAX),
     }
 }
 
@@ -318,6 +335,10 @@ pub struct FrameInput<'a> {
     /// The newest frame that the thread that draws drew with every pipeline built, or 0 before
     /// any.
     pub pipelines_built: u32,
+    /// True when a new version of a pipeline has taken over from the old one since the last frame
+    /// recorded, as a lit one does when the soft edges of the sun's shadow arrive. The list stays
+    /// the same, and what it draws changes, so a still view starts its accumulation again.
+    pub pipelines_replaced: bool,
     /// True when the thread that draws runs the frame's draws. A frame that loads only runs its
     /// creations, uploads, copies and texture generators but no draw, dispatch or render bundle,
     /// so work that a builder records once and then counts as done waits for a frame that draws,
@@ -341,13 +362,15 @@ impl FrameInput<'_> {
 /// path through the scene's structure and no instance batch row. An object that a dynamic update
 /// recomputed but that holds its pose did not change. The still-camera accumulation then
 /// compares the list and the arena to decide whether the frame changed at all (see
-/// [`crate::still`]). `enabled` is false where the page turns the accumulation off, such as in hold
+/// [`crate::still`]). A new version of a pipeline draws another picture from the same list, so it
+/// counts as a change too. `enabled` is false where the page turns the accumulation off, such as in hold
 /// mode and the image tests. A frame that loads only never settles, as it blends nothing into the
 /// history that it would count.
 pub(crate) fn settled(input: &FrameInput<'_>, enabled: bool) -> bool {
     enabled
         && input.draws
         && !input.structure_changed
+        && !input.pipelines_replaced
         && !input.scene.rows_changed().any()
         && !input.batches.changed()
 }
@@ -403,14 +426,24 @@ pub trait FrameBuilder {
     /// this device.
     fn max_sources(&self) -> u32;
     /// Makes room for a layout of `sources` sources in the tables and upload space that grow with
-    /// the scene, or fails when memory cannot grow for them. Called before the scene grows, so a
-    /// later frame never runs out of memory while it records.
-    fn reserve_sources(&mut self, sources: u32) -> Result<(), TryReserveError>;
+    /// the scene, or fails when memory cannot grow for them. Called before the scene grows by the
+    /// rows `added`, whose arrays the caller then makes. A builder whose views cull on the CPU
+    /// checks here that memory also has room for the views' lists.
+    fn reserve_sources(&mut self, sources: u32, added: &AddedRows) -> Result<(), TryReserveError>;
+    /// Notes that rows joined the scene after [`FrameBuilder::reserve_sources`] made room for them,
+    /// so a later call before the next frame counts them too. They are the rows of `batch`, or new
+    /// scene slots where it is [`Handle::NONE`].
+    fn note_added(&mut self, _batch: Handle, _added: &AddedRows) {}
+    /// Notes that `batch` left the scene, so its rows count no more.
+    fn note_removed(&mut self, _batch: Handle) {}
     /// Finds the frame's visible objects, where the builder does that on the CPU. The frame's
     /// `record` then draws them, and culls itself if this did not run for the frame.
     fn cull(&mut self, _input: &FrameInput<'_>) -> Result<(), RecordError> {
         Ok(())
     }
+    /// Records a frame that only uploads textures, into the list of its parity, before the scene
+    /// has a frame to draw. `apart` is as [`TextureStore::record_loads`] says.
+    fn record_loads(&mut self, frame: u32, apart: bool) -> Result<(), RecordError>;
     /// Records the frame's draw list into the list of its parity. Returns true when the frame
     /// rebuilt the draw tables.
     fn record(&mut self, input: &FrameInput<'_>) -> Result<bool, RecordError>;
@@ -425,8 +458,8 @@ pub trait FrameBuilder {
         None
     }
     /// True when GPU picking finds every source that the scene draws: every drawn pair has a pick
-    /// build, and no blended, transmissive, sprite, point or line source draws. Else a pick
-    /// answers the scene with a raycast, which tests triangles and ignores masks.
+    /// build whose shader file loads, and no blended, transmissive, sprite, point or line source
+    /// draws. Else a pick answers the scene with a raycast, which tests triangles and ignores masks.
     fn pick_covers_scene(&self) -> bool {
         false
     }
@@ -446,6 +479,9 @@ pub trait FrameBuilder {
     /// which GPU occlusion culling's check compares with its passes on and off. Elsewhere it does
     /// nothing.
     fn gpu_frame_time(&mut self, _frame: u32, _micros: u32) {}
+    /// Notes that the thread that draws can never build the render pipeline `id`, as its shader file
+    /// did not load. The objects that need it draw without what it is for, where they can.
+    fn pipeline_lost(&mut self, id: u32);
     /// Sets the control slot that GPU occlusion culling's reads of its counts raise. Without one,
     /// its check judges by the frame times alone. Elsewhere it does nothing.
     fn set_occlusion_read_slot(&mut self, _slot: u32) {}
@@ -565,6 +601,12 @@ pub trait FrameBuilder {
     fn allow_motion(&mut self, one_sample: bool, multisampled: bool);
     /// The list recorded for a frame's parity, as the render worker replays it.
     fn list(&self, frame: u32) -> &DrawList;
+    /// Empties the list of a frame that failed or that stops before it records, so the thread that
+    /// draws replays nothing for it. What changed in that frame then never reached the GPU, and the
+    /// next frame's changes do not name it. So it returns true when the next frame must build its
+    /// tables and upload every row again, as after a structure change. It returns false for a
+    /// builder that a failure halted, which starts again from nothing once it records.
+    fn skip(&mut self, frame: u32) -> bool;
     /// The generation of the plan's texture list. A list recorded under an older generation names
     /// textures that a later plan replaced, so the thread that draws skips that frame.
     fn plan_epoch(&self) -> u32;
@@ -766,6 +808,17 @@ pub(crate) fn clamp_sampler(
     )?)
 }
 
+/// Rows that are about to join the scene.
+#[derive(Clone, Copy, Debug)]
+pub struct AddedRows {
+    pub rows: u32,
+    /// The engine id of the mesh that every row draws, or 0 for scene slots, whose objects come
+    /// later.
+    pub mesh: u32,
+    /// The bytes that the rows' own arrays take, which the caller asks for next.
+    pub bytes: u64,
+}
+
 /// The most bytes that a layout's rebuild asks for with plain pushes, for each source: its rows in
 /// the tables, and the old table that a growth copies from. Its buckets are far fewer than its
 /// sources, and fit in the frame's headroom.
@@ -776,15 +829,37 @@ pub(crate) const UPLOAD_BLOCK: usize = 256 << 10;
 /// The share of a large copy, as its divisor, that a new block for it holds to spare, so the same
 /// copy a little larger in a later frame still fits.
 const LARGE_BLOCK_SPARE: usize = 8;
-/// The frames with no large copy after which an arena first gives its large blocks back. Scenes that
-/// change often keep them, so those frames take no new block.
-const LARGE_BLOCK_FRAMES: u32 = 30;
-/// The most frames with no large copy that an arena waits before it gives its room back. The wait
-/// doubles each time room that went back is needed again within the wait.
-const LARGE_BLOCK_FRAMES_MAX: u32 = 32 * LARGE_BLOCK_FRAMES;
+/// The frames that leave a block empty after which an arena first gives the block back. Scenes that
+/// change often use it again before that, so those frames take no new block.
+const IDLE_BLOCK_FRAMES: u32 = 30;
+/// The most frames that an arena lets a block stand empty before it gives the block back. The wait
+/// doubles each time a frame takes a new block within this many frames of the last that went back, and
+/// starts again once so many frames took none.
+const IDLE_BLOCK_FRAMES_MAX: u32 = 32 * IDLE_BLOCK_FRAMES;
 /// The fewest bytes that a piece of a split write puts in the rest of a block, so a long write
 /// does not spend a command on a sliver.
 const MIN_PIECE: usize = 4 << 10;
+
+/// One block of an [`UploadArena`]: its bytes, and the frames in a row that left it empty.
+#[derive(Default)]
+struct UploadBlock {
+    bytes: Vec<u8>,
+    idle: u32,
+}
+
+impl std::ops::Deref for UploadBlock {
+    type Target = Vec<u8>;
+
+    fn deref(&self) -> &Vec<u8> {
+        &self.bytes
+    }
+}
+
+impl std::ops::DerefMut for UploadBlock {
+    fn deref_mut(&mut self) -> &mut Vec<u8> {
+        &mut self.bytes
+    }
+}
 
 /// Copies of data a frame's list uploads, in blocks that never move, so addresses stay valid until
 /// the arena is reset for the next frame of the same parity. It takes a block when a copy needs one,
@@ -792,7 +867,7 @@ const MIN_PIECE: usize = 4 << 10;
 #[derive(Default)]
 pub(crate) struct UploadArena {
     /// The blocks: the ones up to `at` hold this frame's copies, and the ones after it stand empty.
-    blocks: Vec<Vec<u8>>,
+    blocks: Vec<UploadBlock>,
     /// The block that takes the next copy.
     at: usize,
     /// The bytes in the blocks before `at`.
@@ -803,75 +878,40 @@ pub(crate) struct UploadArena {
     volatile: Vec<Range<usize>>,
     /// The most bytes that a frame has copied into the arena since it was made.
     high_water: usize,
-    /// The frames since the last with a copy in a large block.
-    frames_since_large: u32,
-    /// Whether the frame made a write longer than one block.
-    long_write: bool,
-    /// The most blocks that a frame with no large copy and no long write used.
-    quiet_blocks: usize,
-    /// The frames with no large copy after which the arena gives its room back, or 0 before the
-    /// first doubling, which stands for [`LARGE_BLOCK_FRAMES`]. A scene whose large copies come at a
-    /// steady pace, just past the wait, would otherwise free and take the same room again and again.
+    /// The frames that a block stands empty before it goes back, or 0 before the first doubling,
+    /// which stands for [`IDLE_BLOCK_FRAMES`]. A scene whose large copies come at a steady pace
+    /// slower than the wait would otherwise free and take the same room again and again.
     wait_frames: u32,
-    /// The frames since the arena last gave room back, while that room has not been needed again.
+    /// The frames since the arena last gave room back, while no frame has taken a new block and the
+    /// longest wait has not passed.
     since_give_back: Option<u32>,
 }
 
 impl UploadArena {
-    /// Empties the arena, whose last frame's list has been replayed. Once frames have gone on for a
-    /// while with no large copy and no write longer than a block, the large blocks and the ordinary
-    /// blocks past what those quiet frames fill go back to the heap: a first frame's copies of every
-    /// mesh leave no room standing for frames that never use it. One ordinary block stands ready, so
-    /// a steady frame's first copy takes none.
+    /// Empties the arena, whose last frame's list has been replayed. A block that frame after frame
+    /// left empty goes back to the heap, whatever the other blocks hold: a first frame's copies of
+    /// every mesh leave no room standing for frames that never use it. One ordinary block stands
+    /// ready, so a steady frame's first copy takes none.
     pub(crate) fn begin_frame(&mut self) -> Result<(), RecordError> {
         self.high_water = self.high_water.max(self.len());
-        self.frames_since_large = self.frames_since_large.saturating_add(1);
-        if self
-            .blocks
-            .iter()
-            .any(|block| block.capacity() > UPLOAD_BLOCK && !block.is_empty())
-        {
-            self.frames_since_large = 0;
-        }
-        let used = if self.blocks.is_empty() {
-            0
-        } else {
-            self.at + 1
-        };
-        if self.long_write {
-            self.frames_since_large = 0;
-        } else if self.frames_since_large > 0 {
-            self.quiet_blocks = self.quiet_blocks.max(used);
-        }
-        self.long_write = false;
-        let wait = self.wait_frames.max(LARGE_BLOCK_FRAMES);
-        if let Some(since) = self.since_give_back {
-            // Room that went back is needed again within the wait: the next wait is twice as long.
-            if self.frames_since_large == 0 {
-                self.since_give_back = None;
-                if since < wait {
-                    self.wait_frames = wait.saturating_mul(2).min(LARGE_BLOCK_FRAMES_MAX);
-                }
-            } else {
-                self.since_give_back = Some(since.saturating_add(1));
-            }
-        }
-        // After frames with no large copy and no long write, the room that those copies took goes
-        // back: large blocks, and the ordinary blocks past what the quiet frames fill.
-        let drop_large = self.frames_since_large >= self.wait_frames.max(LARGE_BLOCK_FRAMES);
-        let keep = self.quiet_blocks.max(1);
+        let wait = self.wait();
         let held = self.blocks.len();
         let mut ordinary = 0;
         self.blocks.retain_mut(|block| {
+            block.idle = if block.is_empty() { block.idle + 1 } else { 0 };
             block.clear();
-            if block.capacity() > UPLOAD_BLOCK {
-                return !drop_large;
-            }
-            ordinary += 1;
-            !drop_large || ordinary <= keep
+            let ready = block.capacity() <= UPLOAD_BLOCK && ordinary == 0;
+            ordinary += u32::from(ready);
+            ready || block.idle < wait
         });
-        if self.blocks.len() < held {
-            self.since_give_back = Some(0);
+        self.since_give_back = if self.blocks.len() < held {
+            Some(0)
+        } else {
+            self.since_give_back.map(|since| since + 1)
+        };
+        if self.since_give_back == Some(IDLE_BLOCK_FRAMES_MAX) {
+            self.since_give_back = None;
+            self.wait_frames = 0;
         }
         self.at = 0;
         self.before = 0;
@@ -880,11 +920,16 @@ impl UploadArena {
             self.make_room(0)?;
         }
         // Each view's uniform carries the frame's volatile ranges, the clock and a still view's
-        // jitter, so the list holds at most two for each view id: room for them here keeps a frame
-        // from growing the list while it records.
+        // jitter, the motion block two more, and each step of motion blur one: room for them here
+        // keeps a frame from growing the list while it records.
         self.volatile
-            .try_reserve_exact(2 * crate::view::MAX_VIEW_IDS)
+            .try_reserve_exact(2 * (crate::view::MAX_VIEW_IDS + 1) + motion_blur::STEPS)
             .map_err(|_| RecordError::OutOfMemory { bytes: 0 })
+    }
+
+    /// The frames that a block stands empty before it goes back.
+    fn wait(&self) -> u32 {
+        self.wait_frames.max(IDLE_BLOCK_FRAMES)
     }
 
     /// Frees every block, for a frame whose copies will never replay.
@@ -892,12 +937,11 @@ impl UploadArena {
         self.blocks = Vec::new();
         self.at = 0;
         self.before = 0;
-        self.frames_since_large = 0;
     }
 
     /// The bytes that the frame copied so far.
     pub(crate) fn len(&self) -> usize {
-        self.before + self.blocks.get(self.at).map_or(0, Vec::len)
+        self.before + self.blocks.get(self.at).map_or(0, |block| block.len())
     }
 
     /// Makes the block at `at` one with room for `padded` more bytes: the present one, the smallest
@@ -943,7 +987,11 @@ impl UploadArena {
         } else {
             UPLOAD_BLOCK
         };
-        let mut block = Vec::new();
+        // A new block after room went back needs that room again: later room stays for longer.
+        if self.since_give_back.take().is_some() {
+            self.wait_frames = (2 * self.wait()).min(IDLE_BLOCK_FRAMES_MAX);
+        }
+        let mut block = UploadBlock::default();
         block.try_reserve_exact(size).map_err(refused)?;
         self.blocks.try_reserve(1).map_err(refused)?;
         self.blocks.insert(next, block);
@@ -965,7 +1013,7 @@ impl UploadArena {
     /// The first block's bytes, which hold all of a test's small copies.
     #[cfg(test)]
     pub(crate) fn bytes(&self) -> &[u8] {
-        self.blocks.first().map_or(&[], Vec::as_slice)
+        self.blocks.first().map_or(&[], |block| block.as_slice())
     }
 
     /// Puts the frame's copies, in order, in `out`, for a comparison of the whole frame.
@@ -999,7 +1047,7 @@ impl UploadArena {
     /// has copied into it.
     pub(crate) fn memory_use(&self) -> MemoryUse {
         let range = size_of::<Range<usize>>();
-        let blocks: usize = self.blocks.iter().map(Vec::capacity).sum();
+        let blocks: usize = self.blocks.iter().map(|block| block.capacity()).sum();
         let reserved = blocks + self.volatile.capacity() * range;
         let used = self.len() + self.volatile.len() * range;
         MemoryUse::with_peak(
@@ -1038,7 +1086,6 @@ impl UploadArena {
         len: usize,
         mut fill: impl FnMut(usize, &mut [u8]),
     ) -> Result<(), RecordError> {
-        self.long_write |= len > UPLOAD_BLOCK;
         let mut done = 0;
         while done < len {
             let room = self
@@ -1243,7 +1290,7 @@ impl ParityLists {
     pub(crate) fn restore(
         &mut self,
         frame: u32,
-        mut list: DrawList,
+        list: DrawList,
         mut arena: UploadArena,
         marks: StillMarks<'_>,
         result: Result<bool, RecordError>,
@@ -1270,10 +1317,6 @@ impl ParityLists {
             if !same && let Some(at) = marks.weight_at {
                 arena.patch(at, &1.0f32.to_le_bytes());
             }
-        } else {
-            // A frame that failed compared nothing: the next frame of this parity starts again.
-            self.snapshots[parity].forget();
-            self.still = self.still.after(false);
         }
         if let Err(error) = result {
             if !list.is_empty() {
@@ -1282,16 +1325,49 @@ impl ParityLists {
                 self.halted_forecast = figures.forecast;
                 self.halted_sources = figures.active;
             }
-            list.clear();
-        }
-        // A failed frame's copies never replay, and the memory they hold is what the frame that
-        // records next may need.
-        if result.is_err() {
+            // A failed frame's copies never replay, and the memory they hold is what the frame
+            // that records next may need.
             arena.give_back();
         }
         self.lists[parity] = list;
         self.arenas[parity] = arena;
+        if result.is_err() {
+            self.skip(frame);
+        }
         result
+    }
+
+    /// Records a frame of texture uploads alone into the list of its parity. It compares with no
+    /// other frame, and a failure halts the builder as a whole frame's does.
+    pub(crate) fn record_loads(
+        &mut self,
+        frame: u32,
+        textures: &mut TextureStore,
+        apart: bool,
+    ) -> Result<(), RecordError> {
+        let (mut list, arena) = self.take(frame)?;
+        let result = textures.record_loads(&mut list, frame, apart);
+        let marks = StillMarks {
+            settled: false,
+            words: &[],
+            weight_at: None,
+        };
+        let figures = HaltFigures::default();
+        self.restore(frame, list, arena, marks, result.map(|()| false), figures)?;
+        Ok(())
+    }
+
+    /// Empties the list of the frame's parity, for a frame that failed or that stops before it
+    /// records. Without this the parity would publish the list of two frames ago again, which makes
+    /// and copies objects that the lists after it replaced or destroyed. Returns what
+    /// [`FrameBuilder::skip`] does.
+    pub(crate) fn skip(&mut self, frame: u32) -> bool {
+        let parity = (frame & 1) as usize;
+        self.lists[parity].clear();
+        // The frame compared nothing: the next frame of this parity starts again.
+        self.snapshots[parity].forget();
+        self.still = self.still.after(false);
+        self.halted.is_none()
     }
 
     /// Lets frames record again, which the builder fills from the start: a new GPU device holds
@@ -1361,6 +1437,20 @@ pub struct CanvasOutput {
     pub transparent: bool,
 }
 
+/// The layouts a frame builds besides the scene's, which its passes draw.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct LayoutWanted {
+    /// The outlined objects, which the outline view draws into the mask.
+    pub outlines: bool,
+    /// The objects whose material has a scatter radius, which the subsurface view draws.
+    pub scatters: bool,
+    /// The objects whose material keeps its display color, which the tone view draws into the
+    /// mask.
+    pub tones: bool,
+    /// True when the scene's draws get their motion pipelines.
+    pub motion: bool,
+}
+
 /// What the sketch sets and changes rarely: meshes, materials, textures, the views, the lights, the
 /// fog and the output settings.
 pub struct SceneSettings {
@@ -1377,6 +1467,8 @@ pub struct SceneSettings {
     background: Option<Background>,
     /// The layer that an add-on draws over the background, from the template the page sent.
     sky_layer: Option<SkyLayer>,
+    /// The map of the real stars that the physical sky draws.
+    star_map: Option<StarMap>,
     /// The first GPU id of the ring of buffers that a sky map's light capture reads back into.
     sky_light_buffers: u32,
     /// The control slot that a capture raises once its coefficients are in engine memory.
@@ -1391,12 +1483,16 @@ pub struct SceneSettings {
     /// True while the physical sky's tables and the cloud noise field stay on the GPU in frames that
     /// draw neither.
     keep_sky_tiers: bool,
+    /// Whether the frame builds another preset ahead, and whether such builds stall the frames.
+    builds_ahead: BuildsAhead,
     /// True while the clouds draw with the reference march.
     cloud_reference: bool,
     /// True while each camera view draws a depth prepass before its opaque pass, which the
     /// quality settings set. Ambient occlusion, contact shadows, the bounce light and screen-space
     /// reflections still draw it while they run, as they read its depth.
     depth_prepass: bool,
+    /// True while the mirror views draw the depth prepass too.
+    mirror_prepass: bool,
     /// The analytic sky that stands in for the physical sky, and the factor of its light, while the
     /// quality settings turn the physical sky off.
     stand_in: Option<(crate::background::Sky, f32)>,
@@ -1441,6 +1537,12 @@ pub struct SceneSettings {
     dof: Option<Dof>,
     /// The taps of depth of field's gather, which the quality settings set.
     dof_taps: u32,
+    /// Motion blur's settings while the sketch turns it on.
+    motion_blur: Option<MotionBlur>,
+    /// The taps of motion blur's gather, which the quality settings set: 0 draws none.
+    motion_blur_samples: u32,
+    /// What the camera saw in the last frame that motion blur drew.
+    blur_history: BlurHistory,
     /// The taps of each step of the subsurface blur, which the quality settings set: 0 draws none.
     subsurface_taps: u32,
     /// Screen-space reflections' settings while the sketch turns them on.
@@ -1457,6 +1559,8 @@ pub struct SceneSettings {
     auto_exposure: Option<AutoExposure>,
     /// The meter of automatic exposure, which the quality settings set.
     exposure_meter: Meter,
+    /// Local exposure's settings, or `None` while the sketch keeps it off.
+    local_exposure: Option<LocalExposure>,
     /// The volumetric fog's settings while the sketch turns it on.
     fog_volume: Option<Volumetric>,
     /// The slices of the volumetric fog's grid, which the quality settings set: 0 draws none.
@@ -1524,7 +1628,9 @@ pub struct SceneSettings {
     /// [`NO_MATERIAL`] for none.
     override_material: u32,
     /// True when materials with parallax draw it, as the quality preset says.
-    parallax: bool,
+    parallax_wanted: bool,
+    /// The materials whose build with or without parallax is lost, so they draw the other way.
+    other_parallax: Vec<u32>,
     /// True when the camera draws the blended surfaces in its moment transparency layer, as the
     /// quality preset says.
     moment_transparency: bool,
@@ -1541,13 +1647,17 @@ pub struct SceneSettings {
     mirror_halvings: u8,
     /// The area lights' tables and the lights' images, and their texture's state.
     light_tables: LightTables,
+    /// How the sky's clouds shade the scene, or none while they cast no shadows.
+    cloud_shadows: Option<CloudShadows>,
+    /// The builds that the opaque objects draw with, and the ones that the settings want.
+    switches: Switches,
+    /// The builds that the objects draw with under the frame's lights and sky.
+    pub(crate) object_shading: ObjectShading,
     /// The most area lights that one frame shades, which the quality settings set.
     area_light_cap: u32,
     /// True while the GPU may fit the light clusters' depth slices to the depth it measured, which
     /// the quality settings set.
     light_fit: bool,
-    /// Whether the lit templates draw with their builds that shade area lights.
-    area_shading: AreaShading,
     /// True when the last gather found an area light whose tables have arrived.
     area_wanted: bool,
     /// The layers whose objects decals mark. An object on another layer too draws again after the
@@ -1567,7 +1677,8 @@ pub struct SceneSettings {
     /// The meshes' trees of cluster patches, which large static meshes draw instead of their whole
     /// triangle lists.
     patches: crate::patches::PatchStorage,
-    /// How the levels of detail are picked, which the quality settings set.
+    /// How the levels of detail are picked, which the quality settings set. The views pick by
+    /// [`Self::level_quality`], which holds a raise until its fades are built.
     level_quality: LevelQuality,
     /// The render scale that the levels of detail pick by: the frame's, which the WebGL2 builder's
     /// culling, which runs at the canvas's full size, would not see otherwise.
@@ -1581,15 +1692,9 @@ pub struct SceneSettings {
     still_enabled: bool,
     /// True while the page asks the layouts to list the pipelines that measured levels fade with
     /// once the governor raises their threshold: while it records its shader list, and after the
-    /// first frame of a governed start whose builds do not stall its frames. A raise that would
-    /// start those fades lists them too ([`Self::lists_fades`]).
+    /// first frame of a governed start whose builds do not stall its frames. A raise that starts
+    /// those fades asks for them itself ([`Self::step_switches`]).
     lists_fades: bool,
-    /// The level settings that the page asked for, which `level_quality` follows but for a raise
-    /// that would make measured levels fade before their pipelines are built.
-    asked_levels: LevelQuality,
-    /// True while every pipeline that measured levels fade with, as the layouts listed them, is
-    /// built.
-    fades_built: bool,
 }
 
 /// How objects and batches pick their meshes' levels of detail.
@@ -1634,6 +1739,15 @@ impl Default for LevelQuality {
     }
 }
 
+/// The depth bias of a caster that draws both its faces, away from the light. The part that grows
+/// with the face's depth slope covers the reach of the widest filter, so a lookup beside a texel
+/// does not find the face's own depth in front of it. The steps of stored depth cover the rounding
+/// of a face that the light meets head on, which has no slope.
+const BOTH_FACES_BIAS: DepthBias = DepthBias {
+    constant: -4,
+    slope_bits: (-3.0f32).to_bits(),
+};
+
 impl SceneSettings {
     /// Settings with no scene content yet, whose cascades' shadow map stores `cascade_depth`.
     pub fn new(
@@ -1651,14 +1765,17 @@ impl SceneSettings {
             shared_map_units: 0,
             background: None,
             sky_layer: None,
+            star_map: None,
             sky_light_buffers: 0,
             sky_light_slot: 0,
             air: None,
             physical_sky: true,
             cloud_steps: 0,
             keep_sky_tiers: false,
+            builds_ahead: BuildsAhead::default(),
             cloud_reference: false,
             depth_prepass: false,
+            mirror_prepass: false,
             stand_in: None,
             stand_in_cache: StandInCache::default(),
             views: vec![View::default()],
@@ -1688,13 +1805,14 @@ impl SceneSettings {
             still: crate::still::Still::default(),
             still_enabled: true,
             lists_fades: false,
-            asked_levels: LevelQuality::default(),
-            fades_built: false,
             ao: None,
             ao_scale: ao::MAX_SCALE,
             contact_steps: 0,
             dof: None,
             dof_taps: dof::TAP_COUNTS[1],
+            motion_blur: None,
+            motion_blur_samples: motion_blur::SAMPLE_COUNTS[1],
+            blur_history: BlurHistory::default(),
             subsurface_taps: subsurface::TAP_COUNTS[1],
             ssr: None,
             ssr_scale: ao::MAX_SCALE,
@@ -1702,6 +1820,7 @@ impl SceneSettings {
             bounce_rays: 0,
             auto_exposure: None,
             exposure_meter: Meter::default(),
+            local_exposure: None,
             fog_volume: None,
             fog_slices: fog_volume::SLICE_COUNTS[1],
             fog_halvings: 0,
@@ -1733,7 +1852,8 @@ impl SceneSettings {
             row_switches: RowSwitches::default(),
             switched_rows: Vec::new(),
             override_material: NO_MATERIAL,
-            parallax: true,
+            parallax_wanted: true,
+            other_parallax: Vec::new(),
             moment_transparency: false,
             casters_moved: false,
             tiles_stale: false,
@@ -1741,9 +1861,11 @@ impl SceneSettings {
             decal_layers: ALL_LAYERS,
             mirror_halvings: 1,
             light_tables: LightTables::default(),
+            cloud_shadows: None,
+            switches: Switches::default(),
+            object_shading: ObjectShading::default(),
             area_light_cap: DEFAULT_AREA_LIGHT_CAP,
             light_fit: true,
-            area_shading: AreaShading::default(),
             area_wanted: false,
             particles: ParticleTable::default(),
             vertex_draws: VertexDrawTable::default(),
@@ -1791,6 +1913,78 @@ impl SceneSettings {
     /// Takes the read that a frame recorded, once its copy is on that frame's list.
     pub fn take_pass_read(&mut self) -> Option<crate::readback::PassRead> {
         self.pass_read.take()
+    }
+
+    /// Sets how the sky's clouds shade the scene, from the next frame on, or `None` for no shadows.
+    pub fn set_cloud_shadows(&mut self, shadows: Option<CloudShadows>) {
+        self.cloud_shadows = shadows;
+        if shadows.is_some() {
+            self.light_tables.keep_cloud_map();
+        }
+    }
+
+    /// Takes the builds that this frame's lights, sky and preset want for the scene's objects, where
+    /// `shadows` says whether a light casts shadows. See [`ObjectShading::step`].
+    pub(crate) fn step_objects(
+        &mut self,
+        shadows: bool,
+        at_once: bool,
+        lost: bool,
+        pipelines: &PipelineCache,
+        pipelines_built: u32,
+    ) -> bool {
+        let wanted = ObjectBuilds {
+            shadows,
+            clouds: self.cloud_shadows.is_some(),
+            areas: self.area_wanted,
+            parallax: self.parallax_wanted,
+        };
+        self.object_shading
+            .step(wanted, at_once, lost, pipelines, pipelines_built)
+    }
+
+    /// Takes the builds of the opaque objects that this frame's settings want: `prepass` and `mask`
+    /// as the frame's passes ask, and the levels' fades. See [`Switches::step`].
+    pub(crate) fn step_switches(
+        &mut self,
+        prepass: bool,
+        mask: bool,
+        at_once: bool,
+        pipelines_built: u32,
+        built: impl FnOnce() -> bool,
+    ) -> bool {
+        let mirrors = self.views.iter().any(|view| view.mirrored().is_some());
+        let wanted = Builds {
+            prepass,
+            alone: prepass && mirrors && !self.mirror_prepass,
+            mask,
+            bands: self.level_quality.distance_bands,
+            measured: self.level_quality.measured_fades(),
+        };
+        self.switches.step(wanted, at_once, pipelines_built, built)
+    }
+
+    /// Notes that `frame` built the layouts again. See [`Switches::listed`]. While the objects wait for
+    /// the builds of a light, the sky or relief, no build of before that change stands ready for a
+    /// setting that comes back.
+    pub(crate) fn listed_builds(&mut self, frame: u32, same_objects: bool) {
+        let same = same_objects && !self.object_shading.waits();
+        self.switches.listed(frame, same);
+    }
+
+    /// The builds that the opaque objects draw with, and the ones that a switch waits for.
+    pub(crate) fn switches(&self) -> Switches {
+        self.switches
+    }
+
+    /// How the sky's clouds shade the scene, or `None` while they cast no shadows.
+    pub fn cloud_shadows(&self) -> Option<&CloudShadows> {
+        self.cloud_shadows.as_ref()
+    }
+
+    /// The direction that the main directional light's rays travel in.
+    pub(crate) fn sun_direction(&self) -> [f32; 4] {
+        self.lighting.sun_direction
     }
 
     /// The area lights' tables and the lights' images.
@@ -1907,10 +2101,47 @@ impl SceneSettings {
     }
 
     /// Lets materials with parallax draw it, or draws them with their displacement alone, from the
-    /// next rebuild of the draw tables on. Returns true when the choice changed, so the caller
-    /// rebuilds the draw tables.
-    pub fn set_parallax(&mut self, on: bool) -> bool {
-        std::mem::replace(&mut self.parallax, on) != on
+    /// first frame on that has the pipelines for it.
+    pub fn set_parallax(&mut self, on: bool) {
+        self.parallax_wanted = on;
+    }
+
+    /// Finds the materials that ask for parallax and whose build for what the preset wants is lost.
+    /// Each draws the other way, with all its objects, as the two ways read different map groups.
+    fn find_other_parallax(&mut self, pipelines: &PipelineCache) {
+        self.other_parallax.clear();
+        if !pipelines.lacks_any() {
+            return;
+        }
+        let parallax = self.object_shading.drawn().parallax;
+        let lost: Vec<PipelineKey> = pipelines
+            .unanswered()
+            .filter(|key| key.parallax() == Some(parallax))
+            .copied()
+            .collect();
+        for id in 0..self.materials.len() {
+            if self.materials.is_live(id)
+                && self.asks_parallax(id)
+                && lost.iter().any(|key| self.may_draw(id, key))
+            {
+                self.other_parallax.push(id);
+            }
+        }
+    }
+
+    /// True when material `id` may draw with the pipeline of `key`: the two agree on the features
+    /// that a material alone decides. A pass may leave out a material's mask, so a pipeline without
+    /// one fits a masked material too.
+    fn may_draw(&self, id: u32, key: &PipelineKey) -> bool {
+        const OWN: u32 = permutation::BUMP | permutation::COAT_SHEEN | permutation::TRANSLUCENCY;
+        const MASKS: u32 = permutation::ALPHA_MASK | permutation::ALPHA_HASH;
+        let rows = key.permutation & permutation::ROW_VALUES != 0;
+        self.shading_key_of(key.vertex_format, id, rows)
+            .is_some_and(|(drawn, ..)| {
+                drawn.template == key.template
+                    && (drawn.permutation ^ key.permutation) & OWN == 0
+                    && key.permutation & MASKS & !drawn.permutation == 0
+            })
     }
 
     /// Draws the blended surfaces in the camera's moment transparency layer, or back to front in
@@ -1927,15 +2158,18 @@ impl SceneSettings {
     }
 
     /// True when a material, by id, draws parallax where its mesh has texture coordinates: it asks
-    /// for it, its displacement map lives, the quality preset allows it, and it is an opaque or
-    /// masked surface that draws triangles.
+    /// for it, and the quality preset allows it, unless the build for that is lost.
     fn draws_parallax(&self, id: u32) -> bool {
+        self.asks_parallax(id)
+            && self.object_shading.drawn().parallax != self.other_parallax.contains(&id)
+    }
+
+    /// True when a material, by id, takes parallax where the quality preset allows it: it asks for
+    /// it, its displacement map lives, and it is an opaque or masked surface that draws triangles.
+    fn asks_parallax(&self, id: u32) -> bool {
         let features = self.materials.features(id);
         let unfit = feature::WIREFRAME | feature::TRANSMISSION | feature::BLEND;
-        self.parallax
-            && features & feature::PARALLAX != 0
-            && features & unfit == 0
-            && self.displaces(id)
+        features & feature::PARALLAX != 0 && features & unfit == 0 && self.displaces(id)
     }
 
     /// The material that every mesh of the main pass draws with in place of its own, as an engine
@@ -2149,8 +2383,8 @@ impl SceneSettings {
     }
 
     /// True when a custom effect, a group of joined effects, the fold into the final pass, a view's
-    /// full-screen pass or the custom tone curve draws with pipelines of `template`. A compute
-    /// pass's fragment form on WebGL2 is a full-screen pass of its view.
+    /// full-screen pass, the custom tone curve or the layer over the sky draws with pipelines of
+    /// `template`. A compute pass's fragment form on WebGL2 is a full-screen pass of its view.
     fn post_uses_template(&self, template: u32) -> bool {
         let joins = &self.effect_joins;
         self.effects
@@ -2162,6 +2396,9 @@ impl SceneSettings {
             || self
                 .tone_curve
                 .is_some_and(|curve| (curve..curve + 2).contains(&template))
+            || self
+                .sky_layer
+                .is_some_and(|layer| layer.template == template)
     }
 
     /// The sketch time and the seconds since the frame before.
@@ -2254,15 +2491,16 @@ impl SceneSettings {
     }
 
     /// Screen-space bounce light's settings while it draws: while the quality settings ask for
-    /// rays, the scene color is HDR, no debug view draws, and the scene sets no light probe grid.
-    /// The copy that its rays read holds the display's color on the 8-bit path, which is no
-    /// radiance to bounce, and the grid is the engine's global illumination, which already holds
-    /// one bounce and replaces the environment's diffuse light.
+    /// rays, the scene color is HDR, no debug view draws, and the scene sets no light probe grid
+    /// whose bounce its bake lit. The copy that its rays read holds the display's color on the
+    /// 8-bit path, which is no radiance to bounce. Such a grid holds the bounce of one hour. A
+    /// grid with a live bounce goes on beside it: the screen's light takes the place of the grid's
+    /// bounce first, and of its sky only past that.
     pub fn bounce(&self) -> Option<Bounce> {
         (self.bounce_rays > 0
             && self.canvas.scene_color.is_hdr()
             && !self.debug_view.is_debug()
-            && self.probe_grid.is_none())
+            && self.probe_grid.is_none_or(|grid| grid.live_bounce))
         .then(|| Bounce {
             rays: self.bounce_rays,
             ..Bounce::default()
@@ -2370,6 +2608,71 @@ impl SceneSettings {
         self.dof = dof;
     }
 
+    /// Motion blur's settings while it draws: while the sketch turns it on, its gather has taps, and
+    /// no debug view draws.
+    pub fn motion_blur(&self) -> Option<MotionBlur> {
+        self.motion_blur
+            .filter(|_| self.motion_blur_samples > 0 && !self.debug_view.is_debug())
+    }
+
+    /// Turns motion blur on with its settings, or off with `None`, from the next recorded frame on.
+    pub fn set_motion_blur(&mut self, blur: Option<MotionBlur>) {
+        self.motion_blur = blur;
+    }
+
+    /// Sets the taps of motion blur's gather, one of [`motion_blur::SAMPLE_COUNTS`] or 0, which
+    /// draws none, from the next recorded frame on. A count above 0 changes only the gather's block,
+    /// so it makes no GPU object.
+    pub fn set_motion_blur_samples(&mut self, samples: u32) {
+        self.motion_blur_samples = samples;
+    }
+
+    /// Says that the camera or the scene jumps before the next recorded frame, so that frame draws
+    /// no motion blur and temporal anti-aliasing starts its history again.
+    pub fn cut(&mut self) {
+        self.blur_history.forget();
+        self.taa_last = None;
+        self.taa_frames = 0;
+    }
+
+    /// What motion blur draws with in this frame of `scene`'s positions of `parity`, for the
+    /// camera's view of a canvas of `canvas` pixels, or `None` while it is off or without a camera.
+    /// It keeps what the camera sees for the next frame. Call it once per recorded frame, before
+    /// the camera's view takes the offset of temporal anti-aliasing.
+    pub(crate) fn motion_blur_frame(
+        &mut self,
+        scene: &SceneStorage,
+        parity: usize,
+        canvas: (u32, u32),
+    ) -> Option<MotionBlurFrame> {
+        let Some(blur) = self.motion_blur() else {
+            self.blur_history.forget();
+            return None;
+        };
+        let (_, inverse_projection) = self.camera_projection(canvas)?;
+        let aspect = canvas.0 as f32 / canvas.1.max(1) as f32;
+        let view = self.views.first()?;
+        let (object, _) = view.camera()?;
+        let camera = view.transform(scene, parity, aspect)?;
+        let seconds = self.clock[1];
+        let reproject = self.blur_history.advance(
+            object,
+            &camera.view_proj,
+            camera.cell.absolute(),
+            [2, 6, 10].map(|k| -camera.view[k]),
+            [camera.projection[0], camera.projection[5]],
+            seconds,
+        );
+        Some(MotionBlurFrame::new(
+            blur,
+            self.motion_blur_samples,
+            canvas,
+            inverse_projection,
+            reproject,
+            seconds,
+        ))
+    }
+
     /// The automatic exposure's settings while it adapts: while the sketch turns it on and no debug
     /// view draws.
     pub fn auto_exposure(&self) -> Option<AutoExposure> {
@@ -2395,6 +2698,18 @@ impl SceneSettings {
             meter: self.exposure_meter,
             seconds: self.clock[1],
         })
+    }
+
+    /// Local exposure's settings while it draws: while the sketch turns it on and no debug view
+    /// draws.
+    pub fn local_exposure(&self) -> Option<LocalExposure> {
+        self.local_exposure.filter(|_| !self.debug_view.is_debug())
+    }
+
+    /// Turns local exposure on with its settings, or off with `None`, from the next recorded frame
+    /// on.
+    pub fn set_local_exposure(&mut self, local_exposure: Option<LocalExposure>) {
+        self.local_exposure = local_exposure;
     }
 
     /// Sets the taps of depth of field's gather, one of [`dof::TAP_COUNTS`] or 0, which draws none,
@@ -2468,6 +2783,7 @@ impl SceneSettings {
             camera: at,
             sun_direction: [x, y, z],
             sun_color: [r, g, b],
+            clouds: self.cloud_shadows.is_some(),
         })
     }
 
@@ -2560,7 +2876,6 @@ impl SceneSettings {
         let size = view.draw_size(canvas, scale);
         let aspect = canvas.0 as f32 / canvas.1.max(1) as f32;
         let camera = view.transform(scene, parity, aspect)?;
-        let last_jitter = self.taa_jitter;
         self.taa_jitter = if settings.jitter {
             taa::jitter(self.clock[2].to_bits())
         } else {
@@ -2597,19 +2912,6 @@ impl SceneSettings {
             taa: settings,
             size,
             projection: camera.projection,
-            jitter: [
-                2.0 * self.taa_jitter[0] / size.0.max(1) as f32,
-                2.0 * self.taa_jitter[1] / size.1.max(1) as f32,
-            ],
-            // A reset reads no history, so there is no place to move the sample from.
-            last_jitter: if reset {
-                [0.0; 2]
-            } else {
-                [
-                    2.0 * last_jitter[0] / size.0.max(1) as f32,
-                    2.0 * last_jitter[1] / size.1.max(1) as f32,
-                ]
-            },
             reproject: previous
                 .and_then(|last| taa::reprojection(&camera.view_proj, at, &last))
                 .unwrap_or(identity),
@@ -2656,6 +2958,13 @@ impl SceneSettings {
     /// some live material has a scatter radius.
     pub fn holds_scattering(&self) -> bool {
         self.subsurface_taps() > 0 && self.materials.any_scatters()
+    }
+
+    /// True when the material, by engine id, only casts shadows, so no camera's pass draws it.
+    pub fn only_casts(&self, material: u32) -> bool {
+        material
+            .checked_sub(1)
+            .is_some_and(|id| self.materials.only_casts(id))
     }
 
     /// True when the material, by engine id, keeps its color as the display shows it.
@@ -2790,6 +3099,23 @@ impl SceneSettings {
         self.probes.list(&frame.camera, &frame.frustum, capture)
     }
 
+    /// The clouds' shadows, once every object draws with them.
+    fn drawn_cloud_shadows(&self) -> Option<&CloudShadows> {
+        self.cloud_shadows()
+            .filter(|_| self.object_shading.drawn().clouds)
+    }
+
+    /// How much of the light that the clouds over a place `height` kilometres above the ground scatter
+    /// down the scene's environment gives back, from 0 to 1, which their shadows leave out.
+    pub(crate) fn clouds_in_sky_light(&self, height: f32) -> f32 {
+        self.environment.map_or(0.0, |environment| {
+            let held = self
+                .sky_maps
+                .mean_of(environment.texture, |sky| scattered_in(sky, height));
+            held.unwrap_or(0.0) * environment.intensity.clamp(0.0, 1.0)
+        })
+    }
+
     /// The GPU id of the environment's cube texture, once its texels are on the GPU, or `blank`
     /// while the scene has no environment to draw, with the environment's part of the frame
     /// uniform, whose intensity takes the frame's exposure. A frame builder asks after the frame's
@@ -2803,6 +3129,15 @@ impl SceneSettings {
                 if let Some((sh, gain)) = self.sky_maps.light(environment.texture) {
                     environment.sh = sh;
                     environment.intensity *= gain;
+                    let left = self.drawn_cloud_shadows().and_then(|shadows| {
+                        let clouded = self.clouded_sky();
+                        self.sky_maps.mean_of(environment.texture, |sky| {
+                            sky_left(shadows, clouded.as_ref(), sky)
+                        })
+                    });
+                    if let Some(left) = left {
+                        environment.sh = sh.map(|sh| sh.map(|value| value * left));
+                    }
                 }
                 (
                     map,
@@ -2815,14 +3150,48 @@ impl SceneSettings {
 
     /// The GPU id of the grid's 3D texture, once its texels are on the GPU, or `blank` while the
     /// scene has no grid, with the grid's part of the frame uniform, whose intensity takes the
-    /// frame's exposure. A frame builder asks after the frame's uploads, so a held frame, which
-    /// uploads everything, draws with the grid.
-    pub(crate) fn probe_grid_map(&self, blank: u32) -> (u32, ProbeGridUniform) {
+    /// frame's exposure. The frame's `environment` and its directional lights color the bounce of a
+    /// grid with a live bounce. A frame builder asks after the frame's uploads, so a held frame,
+    /// which uploads everything, draws with the grid.
+    pub(crate) fn probe_grid_map(
+        &self,
+        blank: u32,
+        environment: &EnvironmentUniform,
+    ) -> (u32, ProbeGridUniform) {
         match self
             .probe_grid
             .and_then(|grid| Some((grid, self.textures.ready_volume(grid.texture)?)))
         {
-            Some((grid, (map, _))) => (map, grid.uniform(self.drawn_output().exposure)),
+            Some((grid, (map, _))) => {
+                let lighting = &self.lighting;
+                let mut suns = [([0.0; 4], [0.0; 4]); MAX_FILL_DIRECTIONAL_LIGHTS + 1];
+                suns[0] = (lighting.sun_direction, lighting.sun_color);
+                if let Some(shadows) = self.drawn_cloud_shadows() {
+                    let [x, y, z, _] = self.sun_direction();
+                    let clouded = self.clouded_sky();
+                    let sun = [-x, -y, -z];
+                    // The grid's lowest probes stand at the ground whose light it bounces.
+                    let ground = clouded.unwrap_or_default().height_of(grid.origin[1]);
+                    // As in the shadow map, clouds of the scene's own stand for all that the sky draws.
+                    let from = if shadows.own.is_some() { 0.0 } else { ground };
+                    let scattered = self.clouds_in_sky_light(from);
+                    let marched = self.cloud_steps() > 0;
+                    let left = sun_left(shadows, clouded.as_ref(), sun, ground, scattered, marched);
+                    for value in &mut suns[0].1[..3] {
+                        *value *= left;
+                    }
+                }
+                let fills = lighting.fill_direction.iter().zip(&lighting.fill_color);
+                for (sun, (direction, color)) in suns[1..].iter_mut().zip(fills) {
+                    *sun = (*direction, *color);
+                }
+                let count = 1 + lighting.sun_color[3] as usize;
+                let live = LiveLight {
+                    environment,
+                    suns: &suns[..count],
+                };
+                (map, grid.uniform(self.drawn_output().exposure, &live))
+            }
             None => (blank, ProbeGridUniform::default()),
         }
     }
@@ -3103,46 +3472,21 @@ impl SceneSettings {
             .forget_removed(|mesh| mesh.checked_sub(1).and_then(|id| meshes.mesh(id)).is_some());
     }
 
-    /// How the levels of detail are picked.
+    /// How the views pick the levels of detail now. A raise that makes measured levels fade stays
+    /// at the threshold where their switch starts to show until the pipelines for the fades are
+    /// built, so no level changes in one visible step meanwhile.
     pub fn level_quality(&self) -> LevelQuality {
-        self.level_quality
-    }
-
-    /// Sets how the levels of detail are picked. Returns true when the buckets change: the
-    /// distance bands turned on or off, or measured levels started or stopped fading. Either way
-    /// the scene's structure must count as changed. A raise that would make measured levels fade
-    /// waits at the threshold where their switch shows until their pipelines are built, so no
-    /// fading band draws with a pipeline that is still building ([`Self::set_fades_built`]).
-    /// The raise lists those pipelines itself where the page lists none, so the layouts build again
-    /// to ask for them.
-    pub fn set_level_quality(&mut self, quality: LevelQuality) -> bool {
-        let listed = self.lists_fades();
-        self.asked_levels = quality;
-        self.follow_asked_levels() || listed != self.lists_fades()
-    }
-
-    /// Takes the asked level settings, but holds a raise at the threshold where measured levels
-    /// would start to fade until the layouts listed their pipelines and those are all built.
-    /// Measured levels that fade already go on fading. Returns true when the buckets change.
-    fn follow_asked_levels(&mut self) -> bool {
-        let mut quality = self.asked_levels;
-        if !self.fades_built && quality.measured_fades() && !self.level_quality.measured_fades() {
+        let mut quality = self.level_quality;
+        if quality.measured_fades() && !self.switches.drawn().measured {
             quality.threshold = MEASURED_FADE_FROM;
         }
-        let rebuild = quality.distance_bands != self.level_quality.distance_bands
-            || quality.measured_fades() != self.level_quality.measured_fades();
-        self.level_quality = quality;
-        rebuild
+        quality
     }
 
-    /// Says whether every pipeline that measured levels fade with is built, as each frame finds
-    /// it. A raise that waited for them takes effect then. Returns true when the buckets change.
-    pub(crate) fn set_fades_built(&mut self, built: bool) -> bool {
-        if built == self.fades_built {
-            return false;
-        }
-        self.fades_built = built;
-        self.follow_asked_levels()
+    /// Sets how the levels of detail are picked. Bands or measured levels that start to fade do so
+    /// once the pipelines for it are built.
+    pub fn set_level_quality(&mut self, quality: LevelQuality) {
+        self.level_quality = quality;
     }
 
     /// Sets the render scale that the levels of detail pick by: the frame's.
@@ -3177,45 +3521,39 @@ impl SceneSettings {
     /// device whose governor raises the levels' threshold, and a governed start has them built
     /// before a raise needs them. Returns true when it changes, so the layouts build again.
     pub fn set_lists_fades(&mut self, lists: bool) -> bool {
-        let listed = self.lists_fades();
+        let changed = self.lists_fades != lists;
         self.lists_fades = lists;
-        self.follow_asked_levels();
-        listed != self.lists_fades()
+        changed
     }
 
-    /// True while the layouts list those fades: where the page asks for them
-    /// ([`SceneSettings::set_lists_fades`]), and while the asked levels make measured levels fade,
-    /// so a raise builds its fades before it takes effect, on every start.
+    /// True while the layouts list those fades ([`SceneSettings::set_lists_fades`]).
     pub(crate) fn lists_fades(&self) -> bool {
-        self.lists_fades || self.asked_levels.measured_fades()
-    }
-
-    /// True when the buckets of sources that draw in a distance band get fade buckets, which the
-    /// quality settings turn on.
-    pub(crate) fn levels_fade(&self) -> bool {
-        self.level_quality.distance_bands
-    }
-
-    /// True when a measured level hands over in a fading band: the governor raised the threshold
-    /// far enough that a measured switch shows, so the level fades where it would otherwise switch
-    /// at once.
-    pub(crate) fn measured_levels_fade(&self) -> bool {
-        self.level_quality.measured_fades()
+        self.lists_fades
     }
 
     /// The level inputs of `view`, for a canvas of `canvas` pixels drawn at the frame's render scale.
-    /// A view with a camera of its own picks by that camera's projection and draw height; a mirror
-    /// and the outline view pick as the camera's view does, as their positions are relative to the
-    /// main camera. Off while no mesh has levels, or without a camera.
+    /// A view with a camera of its own picks by its own projection and draw height. Every other view
+    /// picks by the main camera, as its positions are relative to it. The outline view matches the
+    /// camera's picture. A mirror measures in its own pixels, but never finer than the camera's
+    /// view, and hides the small bounds that the camera's view hides. It takes the threshold in
+    /// force for the camera too, so a held raise holds in both. An eye and an object on the same
+    /// side of a mirror are never farther apart than the mirrored eye and the object, so the
+    /// camera's distance errs only toward more detail. A probe's capture view keeps the camera's
+    /// measure, as it gathers light through faces of few pixels: a level of so few pixels is smaller
+    /// than its mesh, and would dim a small lamp. Off while no mesh has levels, or without a camera.
     pub(crate) fn level_view(&self, view: ViewId, canvas: (u32, u32)) -> LevelRule {
-        let quality = self.level_quality;
-        let band = FADE_BAND;
-        let own = self
-            .views
-            .get(view.index())
-            .filter(|own| own.mirrored().is_none() && own.camera().is_some());
-        let source = own.or_else(|| self.views.first());
-        self.level_view_of(source, canvas, quality.threshold, band)
+        let quality = self.level_quality();
+        let camera = self.views.first();
+        let own = self.views.get(view.index());
+        let mirror = own.filter(|own| own.mirrored().is_some());
+        let source = own.filter(|own| mirror.is_none() && own.camera().is_some());
+        let source = source.or(camera);
+        let rule = self.level_view_of(source, canvas, quality.threshold, FADE_BAND);
+        let (Some(camera), Some(mirror)) = (camera, mirror) else {
+            return rule;
+        };
+        let rows = |view: &View| view.draw_size(canvas, self.level_scale).1.max(1) as f32;
+        rule.at_share((rows(mirror) / rows(camera)).min(1.0))
     }
 
     /// The level inputs of a shadow map's view through `lens`: a caster draws the coarsest level, and
@@ -3224,7 +3562,7 @@ impl SceneSettings {
     /// moves. Distance bands, and levels given by a distance or by coverage, keep the camera's
     /// measures, and the view draws no fading band ([`LevelRule::for_light`]).
     pub(crate) fn shadow_level_view(&self, canvas: (u32, u32), lens: LightLens) -> LevelRule {
-        let quality = self.level_quality;
+        let quality = self.level_quality();
         let camera = self.level_view_of(self.views.first(), canvas, quality.threshold, 0.0);
         LevelRule::for_light(&camera, lens, quality.shadow_threshold)
     }
@@ -3410,6 +3748,17 @@ impl SceneSettings {
         self.keep_sky_tiers
     }
 
+    /// Says whether the frame that starts builds another preset ahead, and whether such builds stall
+    /// the frames.
+    pub fn set_builds_ahead(&mut self, builds: BuildsAhead) {
+        self.builds_ahead = builds;
+    }
+
+    /// Whether the frame builds another preset ahead, and whether such builds stall the frames.
+    pub fn builds_ahead(&self) -> BuildsAhead {
+        self.builds_ahead
+    }
+
     /// The steps of each ray of the sky's volumetric cloud tier: 0 draws the flat layer.
     pub fn cloud_steps(&self) -> u32 {
         if self.cloud_reference && self.cloud_steps > 0 {
@@ -3506,6 +3855,19 @@ impl SceneSettings {
         self.depth_prepass = on;
     }
 
+    /// Gives the mirror views the depth prepass that the other views have, or leaves it out of
+    /// them, from the next recorded frame on. Both draw the same picture.
+    pub fn set_mirror_prepass(&mut self, on: bool) {
+        self.mirror_prepass = on;
+    }
+
+    /// True when the opaque pass of `view` draws without the depth prepass that the other views
+    /// have: a mirror's, whose picture is small and whose depth no pass reads before it.
+    pub(crate) fn draws_alone(&self, view: ViewId) -> bool {
+        self.switches.drawn().alone
+            && (self.views.get(view.index())).is_some_and(|view| view.mirrored().is_some())
+    }
+
     /// True while each camera view draws a depth prepass before its opaque pass.
     pub fn depth_prepass(&self) -> bool {
         self.depth_prepass
@@ -3529,6 +3891,36 @@ impl SceneSettings {
         let intensity = self.background()?.intensity;
         match &self.background()?.source {
             BackgroundSource::Atmosphere(_) => Some((self.atmosphere()?, intensity)),
+            _ => None,
+        }
+    }
+
+    /// Draws the physical sky's stars from a map, or scatters them without one, from the next frame
+    /// on.
+    pub fn set_star_map(&mut self, map: Option<StarMap>) {
+        self.star_map = map;
+    }
+
+    /// The physical sky's star map, while its texture lives.
+    pub(crate) fn star_map(&self) -> Option<StarMap> {
+        self.star_map
+            .filter(|map| self.textures.is_live(map.texture))
+    }
+
+    /// The sky whose clouds shade the scene, whatever draws it on this quality setting. The analytic
+    /// sky has the clouds of the five flat keys alone.
+    pub(crate) fn clouded_sky(&self) -> Option<Atmosphere> {
+        match self.background?.source {
+            BackgroundSource::Atmosphere(atmosphere) => Some(atmosphere),
+            BackgroundSource::Sky(sky) => Some(Atmosphere {
+                cloud_scale: sky.cloud_scale,
+                cloud_speed: sky.cloud_speed,
+                cloud_coverage: sky.cloud_coverage,
+                cloud_density: sky.cloud_density,
+                cloud_elevation: sky.cloud_elevation,
+                time: sky.time,
+                ..Atmosphere::default()
+            }),
             _ => None,
         }
     }
@@ -3752,12 +4144,13 @@ impl SceneSettings {
         let count = self.materials.len();
         if self.materials.take_destroyed() {
             let (materials, post) = (&self.materials, &*self);
-            // Effects, their joined shaders and the tone curve take templates of the same range
-            // as custom materials, so a template that they use stays.
+            // Effects, their joined shaders, the tone curve and the layer over the sky take
+            // templates of the same range as custom materials, so a template that they use stays.
             pipelines.release(|template| {
                 materials.custom_template_unused(template) && !post.post_uses_template(template)
             });
         }
+        self.find_other_parallax(pipelines);
         self.map_groups.resize(count as usize, 0);
         for id in 0..count {
             let shading = self.materials.shading(id);
@@ -4139,11 +4532,14 @@ impl SceneSettings {
     }
 
     /// The views whose targets each view may not show, as a mask of view places, by view: for a
-    /// view other than the camera's, every view whose target it does not read, itself included.
-    /// The camera's view may show every target.
+    /// view other than the camera's, every view whose target it does not read, itself included. A
+    /// target that is ready before any view draws the scene hides from none, so an object that
+    /// sways with a wind field shows in every mirror. The camera's view may show every target.
     pub fn hidden_targets(&self, view: ViewId) -> u32 {
         match self.views.get(view.index()) {
-            Some(other) if view != ViewId::CAMERA && view.is_camera() => !other.target().reads,
+            Some(other) if view != ViewId::CAMERA && view.is_camera() => {
+                !(other.target().reads | views_before_scene(&self.views))
+            }
             _ => 0,
         }
     }
@@ -4212,12 +4608,13 @@ impl SceneSettings {
             });
         // Area lights join the visible list only while the lit templates draw with their builds
         // that shade them, so no build meets a light whose code it lacks. This list is made before
-        // `update_area_shading` decides for the frame, so the switch is read as the frame before it
+        // `step_objects` decides for the frame, so the switch is read as the frame before it
         // left it, except where the answer is already known: a frame that waits for every pipeline
         // its own list creates, which is any frame of a device that has drawn nothing yet, turns
-        // area shading on itself (`crate::area_shading`).
+        // area shading on itself.
         self.area_wanted = self.light_tables.ready() && lights.has_area_lights();
-        let shading = self.area_shading.on() || (pipelines_built == 0 && self.area_wanted);
+        let shading =
+            self.object_shading.drawn().areas || (pipelines_built == 0 && self.area_wanted);
         lights.set_area_ready(self.light_tables.ready() && shading);
         let lit = lights.gather(scene, parity, view.as_ref(), self.drawn_output().exposure);
         self.set_sun(lit.sun_direction, lit.sun_color);
@@ -4274,26 +4671,17 @@ impl SceneSettings {
     /// shadows. A builder calls it when it makes its GPU objects again.
     pub fn forget_shadow_maps(&mut self) {
         self.shadow_schedule.reset();
-        self.area_shading.forget_gpu();
+        self.object_shading.forget();
     }
 
-    /// Turns area shading on or off for the frame (see [`AreaShading::update`]): on once the last
-    /// gather found an area light whose tables have arrived and the lit pipelines in use have their
-    /// builds that shade area lights. Returns true when it changes, so the layouts take their keys
-    /// again.
-    pub(crate) fn update_area_shading(
-        &mut self,
-        pipelines: &mut PipelineCache,
-        pipelines_built: u32,
-    ) -> bool {
-        self.area_shading
-            .update(self.area_wanted, pipelines, pipelines_built)
-    }
-
-    /// The key that a pair draws with in the scene's passes, from its shading key: with the bit
-    /// that shades area lights while area shading is on (see [`AreaShading::key`]).
+    /// The key that a pair draws with in the scene's passes, from its shading key: the build that
+    /// shades area lights while the objects draw with those.
     pub fn area_key(&self, pipeline: DrawKey) -> DrawKey {
-        self.area_shading.key(pipeline)
+        if self.object_shading.drawn().areas {
+            pipeline.lit_by_areas()
+        } else {
+            pipeline
+        }
     }
 
     /// The main directional light's shadows in the next frame, whose targets have the canvas's
@@ -4371,6 +4759,8 @@ impl SceneSettings {
             distance,
             filter: quality.filter,
             blend: quality.blend,
+            angular_size: shadow.angular_size,
+            soft_taps: quality.soft_taps,
         };
         let [x, y, z, _] = self.lighting.sun_direction;
         let position = scene.cell_position(slot, parity);
@@ -4450,9 +4840,17 @@ impl SceneSettings {
     /// ([`permutation::CASTER`]), which move each vertex by the offset, cut the shape that the
     /// coverage or the alpha leaves, read the rows' values where the pair reads them, and bind the
     /// material's textures. A displaced standard material casts the same way, moving each vertex by
-    /// its displacement map, with its whole shape. A wireframe material casts its lines.
+    /// its displacement map, with its whole shape. A wireframe material casts its lines. A material
+    /// that casts both its faces draws them moved away from the light ([`BOTH_FACES_BIAS`]).
     pub fn caster_of(&self, pipeline: DrawKey, material: u32) -> (DrawKey, u32) {
-        let (faces, mut permutation) = if pipeline.state & state_flags::CULL_NONE != 0 {
+        let both = self.materials.features(material - 1) & feature::CASTS_BOTH_FACES != 0;
+        // A pipeline that draws lines takes no depth bias.
+        let bias = if both && !self.materials.wireframe(material - 1) {
+            BOTH_FACES_BIAS
+        } else {
+            DepthBias::NONE
+        };
+        let (faces, mut permutation) = if both || pipeline.state & state_flags::CULL_NONE != 0 {
             (state_flags::CULL_NONE, 0)
         } else {
             (state_flags::CULL_FRONT, permutation::CASTER_OFFSET)
@@ -4484,7 +4882,7 @@ impl SceneSettings {
                     | mask,
                 vertex_format: pipeline.vertex_format,
                 state: faces | lines,
-                bias: DepthBias::NONE,
+                bias,
             };
             return (key, self.texture_group(material, pipeline));
         }
@@ -4500,7 +4898,7 @@ impl SceneSettings {
                 permutation: permutation | permutation::CASTER | (pipeline.permutation & moved),
                 vertex_format: pipeline.vertex_format,
                 state: faces | lines,
-                bias: DepthBias::NONE,
+                bias,
             };
             return (key, self.texture_group(material, pipeline));
         }
@@ -4525,7 +4923,7 @@ impl SceneSettings {
             permutation,
             vertex_format: pipeline.vertex_format,
             state: faces | lines,
-            bias: DepthBias::NONE,
+            bias,
         };
         (key, group)
     }
@@ -4560,9 +4958,14 @@ impl SceneSettings {
         Some((key, group))
     }
 
-    /// True while a pass of the frame reads the motion target: in development builds, the motion
-    /// debug view.
+    /// True while a pass of the frame reads the motion target: motion blur, or in development
+    /// builds the motion debug view.
     pub fn motion_wanted(&self) -> bool {
+        self.motion_shown() || self.motion_blur().is_some()
+    }
+
+    /// True while the motion debug view shows.
+    pub(crate) fn motion_shown(&self) -> bool {
         self.debug_view == DebugView::Motion
     }
 
@@ -4593,19 +4996,18 @@ impl SceneSettings {
     }
 
     /// The pipeline that draws an object with `pipeline` where `receives` says whether it receives
-    /// shadows: the same one, reading the shadow maps where its shading reflects the lights, or
-    /// showing the shadows in the shadows debug views. Custom materials light their surfaces as the
-    /// standard material does, so they receive shadows too.
+    /// shadows while a light casts them: the same one, reading the shadow maps where its shading
+    /// reflects the lights, or showing the shadows in the shadows debug views. Custom materials light
+    /// their surfaces as the standard material does, so they receive shadows too. While the sky's
+    /// clouds cast shadows, they fall on everything that the sun lights, so an object that receives
+    /// no shadows takes the clouds' alone.
     pub fn receiving(&self, pipeline: DrawKey, receives: bool) -> DrawKey {
+        let drawn = self.object_shading.drawn();
+        let receives = receives && drawn.shadows;
         if pipeline.template == template::DEBUG_VIEW {
             debug_view::receiving(pipeline, self.debug_view, receives)
-        } else if receives && debug_view::shades_with_lights(pipeline.template) {
-            DrawKey {
-                permutation: pipeline.permutation | permutation::RECEIVE_SHADOWS,
-                ..pipeline
-            }
         } else {
-            pipeline
+            pipeline.shadowed(receives, drawn.clouds)
         }
     }
 
@@ -4751,7 +5153,16 @@ impl SceneSettings {
             return None;
         }
         let format = self.meshes.mesh(mesh - 1)?.format;
-        let id = material - 1;
+        self.shading_key_of(format, material - 1, row_values)
+    }
+
+    /// As [`Self::shading_key`], for a mesh of the vertex format `format` and the material `id`.
+    fn shading_key_of(
+        &self,
+        format: u32,
+        id: u32,
+        row_values: bool,
+    ) -> Option<(DrawKey, bool, LightMapUse)> {
         let mut shading = self.materials.shading(id).ok()?;
         if self.materials.features(id) & feature::DECAL != 0 {
             return self
@@ -4967,6 +5378,9 @@ impl SceneSettings {
             output: output_uniform,
             fog: {
                 let mut fog = fog::uniform_of(self.lighting.fog.as_ref(), y, output.exposure);
+                if let Some(mirror) = view.mirrored() {
+                    fog.mirror = mirror.image_of(camera.cell.absolute());
+                }
                 // The volumetric fog's sun light replaces the glow in the camera's view.
                 if view_id == ViewId::CAMERA && self.fog_volume().is_some() {
                     fog.sun_glow = 0.0;
@@ -5137,6 +5551,29 @@ pub(crate) fn bucket_of(table: &[(BucketKey, u32)], key: Option<BucketKey>) -> O
         .map(|bucket| bucket as u32)
 }
 
+/// The error for a heap with no room for the marks of lent mesh memory.
+fn no_marks() -> RecordError {
+    RecordError::OutOfMemory { bytes: 0 }
+}
+
+/// Records one write to the buffer `id` for each of `runs`, which lie one after the other in the
+/// buffer from byte `offset` on. The writes read the runs where they are, so the caller keeps their
+/// memory until the frame's list has been replayed. Each run holds whole four-byte words.
+pub(crate) fn write_lent<'a>(
+    list: &mut DrawList,
+    id: u32,
+    mut offset: usize,
+    runs: impl Iterator<Item = &'a [u8]>,
+) -> Result<(), RecordError> {
+    for run in runs {
+        debug_assert!(run.len().is_multiple_of(4) && address(run).is_multiple_of(4));
+        let words = [id, offset as u32, address(run), run.len() as u32];
+        list.push(Op::WriteBuffer, &words)?;
+        offset += run.len();
+    }
+    Ok(())
+}
+
 /// How large one mesh page's GPU vertex and index buffers are, and how much of the page they hold.
 #[derive(Clone, Copy, Debug, Default)]
 struct PageBuffers {
@@ -5157,8 +5594,8 @@ impl PageBuffers {
         vertex_bytes > u64::from(self.vertex_bytes) || index_bytes > u64::from(self.index_bytes)
     }
 
-    /// The bytes that the next upload copies into the arena: the page's data added since the last
-    /// one, or the whole page when it outgrew its buffers.
+    /// The bytes that the next upload copies into the arena: the vertices that changed in place, and
+    /// the last word of the new indices, which can need padding.
     fn pending_bytes(&self, page: &Page) -> usize {
         let held = if self.outgrown(page) {
             PageBuffers::default()
@@ -5166,9 +5603,8 @@ impl PageBuffers {
             *self
         };
         let (first, end) = held.changed;
-        (page.vertices.len() - held.vertices)
-            + end.min(held.vertices).saturating_sub(first)
-            + ((page.indices.len() - (held.indices & !1)) * 2).next_multiple_of(4)
+        let padded = page.indices.len() % 2 == 1 && held.indices < page.indices.len();
+        end.min(held.vertices).saturating_sub(first) + if padded { 4 } else { 0 }
     }
 }
 
@@ -5178,6 +5614,10 @@ impl PageBuffers {
 pub(crate) struct MeshBuffers {
     first_id: u32,
     pages: Vec<PageBuffers>,
+    /// The frame of the last upload, or `None` before the first.
+    frame: Option<u32>,
+    /// True when the last upload wrote from the pages' own memory.
+    lent: bool,
 }
 
 impl MeshBuffers {
@@ -5185,7 +5625,15 @@ impl MeshBuffers {
         Self {
             first_id,
             pages: Vec::new(),
+            frame: None,
+            lent: false,
         }
+    }
+
+    /// True when the last upload wrote from the pages' own memory. The still-camera comparison
+    /// sees only the addresses of such writes, not their bytes, so the frame counts as changed.
+    pub(crate) fn lent(&self) -> bool {
+        self.lent
     }
 
     /// The vertex and index buffer ids of a page.
@@ -5213,8 +5661,10 @@ impl MeshBuffers {
             .sum()
     }
 
-    /// Uploads the pages' data added since the last upload, from copies in the frame's arena, in
-    /// pieces of at most one of its ordinary blocks. A
+    /// Uploads the pages' data added since the last upload in the frame `frame`. The writes read the
+    /// pages' own blocks, which the pages lend to the frame, so a scene's meshes take no second
+    /// place in memory while they load. Vertices that changed in place go through copies in the
+    /// arena, as they can change again before the thread that draws reads them. A
     /// page whose buffers are too small gets new ones, with room to grow, and uploads again whole.
     /// Returns true when it made a buffer again, which a recorded bundle that draws from it must
     /// see. Writes land on four-byte boundaries, so index uploads start at an even index; the index
@@ -5223,10 +5673,19 @@ impl MeshBuffers {
         &mut self,
         list: &mut DrawList,
         arena: &mut UploadArena,
-        pages: &[Page],
+        pages: &mut [Page],
+        frame: u32,
     ) -> Result<bool, RecordError> {
+        self.lent = false;
+        // A frame that records again after a failure lets no reader go.
+        if self.frame.replace(frame) != Some(frame) {
+            for page in &mut *pages {
+                page.vertices.next_frame();
+                page.indices.next_frame();
+            }
+        }
         let mut remade = false;
-        for (p, page) in pages.iter().enumerate() {
+        for (p, page) in pages.iter_mut().enumerate() {
             if self.pages.len() <= p {
                 self.pages.push(PageBuffers::default());
             }
@@ -5268,17 +5727,25 @@ impl MeshBuffers {
             }
             let (held, len) = (buffers.vertices, page.vertices.len());
             if held < len {
-                let runs = page.vertices.slices(held..len);
-                arena.write_buffer_runs(list, vertex_id, held as u32, len - held, runs)?;
+                page.vertices.lend(held..len).map_err(|_| no_marks())?;
+                write_lent(list, vertex_id, held, page.vertices.slices(held..len))?;
                 buffers.vertices = len;
+                self.lent = true;
             }
             if buffers.indices < page.indices.len() {
                 let first = buffers.indices & !1;
-                let offset = (first * 2) as u32;
                 let len = page.indices.len();
-                let runs = page.indices.slices(first..len).map(indices_as_bytes);
-                arena.write_buffer_runs(list, index_id, offset, (len - first) * 2, runs)?;
+                // The bytes behind an odd last index are not the page's, so it goes from a copy.
+                let whole = len & !1;
+                page.indices.lend(first..whole).map_err(|_| no_marks())?;
+                let runs = page.indices.slices(first..whole).map(indices_as_bytes);
+                write_lent(list, index_id, first * 2, runs)?;
+                if whole < len {
+                    let last = page.indices[whole].to_le_bytes();
+                    arena.write_buffer(list, index_id, (whole * 2) as u32, &last)?;
+                }
                 buffers.indices = len;
+                self.lent = true;
             }
         }
         Ok(remade)
@@ -5474,7 +5941,140 @@ fn remove_level_users(materials: &mut MaterialTable, set: &LevelSet) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::view::{Fullscreen, PassSource, ViewTarget};
+    use crate::camera::Perspective;
+    use crate::cpu_culled::{CpuCulledConfig, CpuCulledRenderer};
+    use crate::mirror::Mirror;
+    use crate::view::{CanvasRect, Fullscreen, PassSource, ViewTarget};
+
+    /// The canvas of the level tests, and a lens a quarter turn high, whose `P[1][1]` is 1.
+    const LEVEL_CANVAS: (u32, u32) = (800, 400);
+    const LEVEL_LENS: Perspective = Perspective {
+        fov_degrees: 90.0,
+        near: 0.1,
+        far: 100.0,
+        shift: [0.0; 2],
+    };
+
+    /// The rows that each of `views` counts its levels and its leaf cards in, for a frame at render
+    /// scale `scale`: the camera's view first, and the outline view last. A view with a camera of
+    /// its own hides small bounds by the same rows, and every other view by the camera's.
+    fn level_rows(views: Vec<View>, scale: RenderScale) -> Vec<f32> {
+        let mut renderer = CpuCulledRenderer::new(CpuCulledConfig::default());
+        let settings = renderer.settings_mut();
+        settings.set_level_quality(LevelQuality {
+            threshold: 1.0,
+            card_pixels: 1.0,
+            ..LevelQuality::default()
+        });
+        settings.set_level_scale(scale);
+        settings.set_camera(Handle::NONE, LEVEL_LENS);
+        let mut ids = vec![ViewId::CAMERA];
+        ids.extend(
+            views
+                .into_iter()
+                .map(|view| settings.add_view(view).unwrap()),
+        );
+        ids.push(ViewId::OUTLINE);
+        ids.into_iter()
+            .map(|id| {
+                let rule = settings.level_view(id, LEVEL_CANVAS);
+                assert_eq!(rule.cards, rule.factor, "cards count the same rows");
+                let view = settings.views().get(id.index());
+                let own =
+                    view.is_some_and(|view| view.mirrored().is_none() && view.camera().is_some());
+                let camera = settings.level_view(ViewId::CAMERA, LEVEL_CANVAS);
+                let bounds = if own { rule.factor } else { camera.factor };
+                assert_eq!(rule.bounds, bounds, "small bounds");
+                (rule.factor * 2.0).round()
+            })
+            .collect()
+    }
+
+    /// A target of the render size halved `halvings` times.
+    fn share(halvings: u8) -> ViewTarget {
+        ViewTarget {
+            whole: true,
+            halvings,
+            ..ViewTarget::default()
+        }
+    }
+
+    /// A target of its own size.
+    fn sized(width: u32, height: u32) -> ViewTarget {
+        ViewTarget {
+            size: Some((width, height)),
+            ..ViewTarget::default()
+        }
+    }
+
+    #[test]
+    fn a_view_with_a_camera_counts_levels_in_its_own_rows_and_a_probe_in_the_cameras() {
+        let own = |target| View::new(Handle::NONE, LEVEL_LENS, u32::MAX).with_target(target);
+        let corner = CanvasRect {
+            x: 0.0,
+            y: 0.0,
+            width: 0.25,
+            height: 0.25,
+        };
+        let views = || {
+            vec![
+                own(share(1)),
+                own(share(2)),
+                own(sized(256, 1600)),
+                own(ViewTarget {
+                    rect: Some(corner),
+                    ..ViewTarget::default()
+                }),
+                View::probe_face(0, 64),
+            ]
+        };
+        let rows = level_rows(views(), RenderScale::FULL);
+        assert_eq!(rows, [400.0, 200.0, 100.0, 1600.0, 100.0, 400.0, 400.0]);
+        // The render scale moves each view that follows the canvas, and no target of a fixed size.
+        let rows = level_rows(views(), RenderScale::from_thousandths(500));
+        assert_eq!(rows, [200.0, 100.0, 50.0, 1600.0, 50.0, 200.0, 200.0]);
+    }
+
+    #[test]
+    fn a_mirror_counts_levels_in_its_own_rows_and_never_in_more_than_the_cameras() {
+        let floor = Mirror::new([0.0, 1.0, 0.0], [0.0; 3]).unwrap();
+        let mirror = |target| View::mirror(floor, None, None).with_target(target);
+        let views = || {
+            vec![
+                mirror(share(0)),
+                mirror(share(1)),
+                mirror(share(2)),
+                mirror(sized(1600, 800)),
+                mirror(sized(100, 50)),
+            ]
+        };
+        let rows = level_rows(views(), RenderScale::FULL);
+        assert_eq!(rows, [400.0, 400.0, 200.0, 100.0, 400.0, 50.0, 400.0]);
+        let rows = level_rows(views(), RenderScale::from_thousandths(500));
+        assert_eq!(rows, [200.0, 200.0, 100.0, 50.0, 200.0, 50.0, 200.0]);
+    }
+
+    /// While the pipelines of measured fades build, a raised threshold holds in a mirror as in the
+    /// camera's view, each in its own pixels.
+    #[test]
+    fn a_mirror_holds_a_governed_threshold_as_the_cameras_view_does() {
+        let floor = Mirror::new([0.0, 1.0, 0.0], [0.0; 3]).unwrap();
+        let mut renderer = CpuCulledRenderer::new(CpuCulledConfig::default());
+        let settings = renderer.settings_mut();
+        settings.set_level_quality(LevelQuality {
+            threshold: 4.0,
+            governed: true,
+            ..LevelQuality::default()
+        });
+        settings.set_level_scale(RenderScale::FULL);
+        settings.set_camera(Handle::NONE, LEVEL_LENS);
+        let mirror = View::mirror(floor, None, None).with_target(share(1));
+        let mirror = settings.add_view(mirror).unwrap();
+        for (view, rows) in [(ViewId::CAMERA, 400.0), (mirror, 200.0)] {
+            let rule = settings.level_view(view, LEVEL_CANVAS);
+            assert_eq!((rule.factor * 2.0 * MEASURED_FADE_FROM).round(), rows);
+        }
+    }
 
     /// A full-screen pass of a view, such as a compute pass's fragment form on WebGL2, keeps its
     /// template from release: the pass draws with the pipeline the cache gave it, so a rebuild
@@ -5621,7 +6221,7 @@ mod tests {
         let mut arena = UploadArena::default();
         arena.begin_frame().unwrap();
         let large = vec![2u8; UPLOAD_BLOCK * 3];
-        for _ in 0..2 * LARGE_BLOCK_FRAMES {
+        for _ in 0..2 * IDLE_BLOCK_FRAMES {
             arena.push(&large).unwrap();
             arena.begin_frame().unwrap();
         }
@@ -5631,7 +6231,7 @@ mod tests {
                 .iter()
                 .any(|block| block.capacity() >= large.len())
         );
-        for _ in 0..=LARGE_BLOCK_FRAMES {
+        for _ in 0..=IDLE_BLOCK_FRAMES {
             arena.push(&[1u8; 100]).unwrap();
             arena.begin_frame().unwrap();
         }
@@ -5759,11 +6359,57 @@ mod tests {
             .write_buffer(&mut list, 1, 0, &vec![3u8; 20 * UPLOAD_BLOCK])
             .unwrap();
         assert!(arena.blocks.len() >= 20);
-        for _ in 0..2 * LARGE_BLOCK_FRAMES {
+        for _ in 0..2 * IDLE_BLOCK_FRAMES {
             arena.begin_frame().unwrap();
             arena.push(&[1u8; 100]).unwrap();
         }
         assert_eq!(arena.blocks.len(), 1);
+    }
+
+    /// The room of one large upload goes back while every later frame still makes a large copy, as a
+    /// scene with a large sorted batch does.
+    #[test]
+    fn an_upload_arena_gives_room_back_while_large_copies_go_on() {
+        let mut arena = UploadArena::default();
+        arena.begin_frame().unwrap();
+        let mut list = DrawList::with_capacity(64);
+        arena
+            .write_buffer(&mut list, 1, 0, &vec![3u8; 20 * UPLOAD_BLOCK])
+            .unwrap();
+        let large = vec![2u8; 3 * UPLOAD_BLOCK];
+        for _ in 0..=IDLE_BLOCK_FRAMES {
+            arena.begin_frame().unwrap();
+            arena.push(&[1u8; 100]).unwrap();
+            arena.push(&large).unwrap();
+        }
+        let reserved = arena.memory_use().reserved as usize;
+        assert!(
+            reserved <= 6 * UPLOAD_BLOCK,
+            "{reserved} bytes stay for copies of {}",
+            large.len() + 100
+        );
+    }
+
+    /// Large copies at any steady pace up to the longest wait soon keep their room, so no scene
+    /// frees and takes the same room every few seconds.
+    #[test]
+    fn an_upload_arena_settles_for_large_copies_at_any_steady_pace() {
+        let large = vec![2u8; 3 * UPLOAD_BLOCK];
+        for pace in [1, 7, IDLE_BLOCK_FRAMES + 1, 100, 500, IDLE_BLOCK_FRAMES_MAX] {
+            let mut arena = UploadArena::default();
+            let mut given_back = 0;
+            for frame in 0..12 * pace {
+                arena.begin_frame().unwrap();
+                arena.push(&[1u8; 100]).unwrap();
+                let blocks = arena.blocks.len();
+                if frame % pace == 0 {
+                    arena.push(&large).unwrap();
+                    // The first copy of all takes its block too.
+                    given_back += u32::from(arena.blocks.len() > blocks);
+                }
+            }
+            assert!(given_back <= 7, "a pace of {pace}: {given_back} new blocks");
+        }
     }
 
     /// Room that goes back and is needed again soon after makes the arena wait twice as long before
@@ -5781,7 +6427,7 @@ mod tests {
         };
         // A large copy every few frames past the first wait: the room goes back after the first
         // copy, and the second copy, which needs it again, doubles the wait.
-        let pace = LARGE_BLOCK_FRAMES + 5;
+        let pace = IDLE_BLOCK_FRAMES + 5;
         arena.push(&large).unwrap();
         for _ in 0..pace {
             arena.begin_frame().unwrap();
@@ -5797,7 +6443,7 @@ mod tests {
         }
         arena.push(&large).unwrap();
         // With no more large copies, the room still goes back after the longer wait.
-        for _ in 0..=2 * LARGE_BLOCK_FRAMES {
+        for _ in 0..=2 * IDLE_BLOCK_FRAMES {
             arena.begin_frame().unwrap();
         }
         assert!(!holds_large(&arena));
@@ -5817,6 +6463,34 @@ mod tests {
         let second = arena.memory_use();
         assert_eq!(second.peak, 300);
         assert_eq!(second.used, 100);
+    }
+
+    /// The writes of new meshes read the pages' own memory, so a mesh that moves within its page
+    /// before the frame is drawn moves in a copy, and the bytes that the frame reads stay.
+    #[test]
+    fn a_page_keeps_the_memory_that_a_frame_uploads_from() {
+        let mut meshes = MeshStorage::new(crate::meshes::Packing::SharedBuffers);
+        let mesh = crate::geometry::box_geometry(1.0, 1.0, 1.0, [1, 1, 1]).unwrap();
+        let first = meshes.add(&mesh).unwrap();
+        meshes.add(&mesh).unwrap();
+        let blocks = |meshes: &MeshStorage| {
+            let page = &meshes.pages()[0];
+            let vertices = page.vertices.slices(0..page.vertices.len()).next().unwrap();
+            let indices = page.indices.slices(0..page.indices.len()).next().unwrap();
+            (vertices.as_ptr(), indices.as_ptr())
+        };
+        let before = blocks(&meshes);
+        let mut list = DrawList::with_capacity(256);
+        let mut arena = UploadArena::default();
+        arena.begin_frame().unwrap();
+        MeshBuffers::new(1)
+            .upload(&mut list, &mut arena, meshes.pages_mut(), 1)
+            .unwrap();
+        assert_eq!(blocks(&meshes), before, "an upload moves nothing");
+        meshes.remove(&[first]);
+        let after = blocks(&meshes);
+        assert_ne!(after.0, before.0, "the vertices moved in a copy");
+        assert_ne!(after.1, before.1, "the indices moved in a copy");
     }
 
     /// A halted builder retries only on a changed scene, a row drop, or a forecast below both the
@@ -5876,6 +6550,7 @@ mod tests {
             row_values: true,
             caster: true,
             object_ids: false,
+            shapes_depth: false,
         })
     }
 
@@ -5932,12 +6607,13 @@ mod tests {
 
     #[test]
     fn drawn_rows_trim_the_rows_that_draw_nowhere() {
-        let buckets = [HIDDEN, 3, HIDDEN, 4, HIDDEN, HIDDEN];
-        assert_eq!(drawn_rows(&buckets, 0, 6), Some((1, 3)));
-        assert_eq!(drawn_rows(&buckets, 2, 2), Some((3, 1)));
-        assert_eq!(drawn_rows(&buckets, 4, 2), None);
-        assert_eq!(drawn_rows(&buckets, 5, 9), None);
-        assert_eq!(drawn_rows(&buckets, 1, 0), None);
+        let drawn = [false, true, false, true, false, false];
+        let rows = |start, count| drawn_rows(|slot| drawn[slot], drawn.len(), start, count);
+        assert_eq!(rows(0, 6), Some((1, 3)));
+        assert_eq!(rows(2, 2), Some((3, 1)));
+        assert_eq!(rows(4, 2), None);
+        assert_eq!(rows(5, 9), None);
+        assert_eq!(rows(1, 0), None);
     }
 
     #[test]

@@ -12,7 +12,6 @@ import { DEV } from '../errors/checks';
 import { EngineError } from '../errors/engine-error';
 import { messageOf } from '../errors/message';
 import {
-	receiveMissingVariants,
 	receiveUnavailableShaders,
 	recordPermutations,
 	reportPermutations,
@@ -37,7 +36,7 @@ import {
 	setJobTasks,
 } from '../shared/task-host';
 import type { TaskWorkerHost } from '../shared/tasks';
-import type { TextureProgressFigures } from '../shared/texture-progress';
+import { SETUP_STARTED, type TextureProgressFigures } from '../shared/texture-progress';
 import { type EarlyAddons, hearAddonsEarly, onAddonChecked, VERSION } from '../shared/version';
 import { setWakeByMessage, wakeWaiters } from '../shared/wake';
 import { loadSketch, type SketchDefinition } from '../sketch/define-sketch';
@@ -50,6 +49,7 @@ import {
 } from '../sketch/runner';
 import { DrawingHost } from './drawing-host';
 import {
+	relayMissingVariants,
 	replyToPage,
 	replyWithCapture,
 	type SketchWorkerMessage,
@@ -228,6 +228,7 @@ startWorker('sketch', step, async (event: MessageEvent<SketchWorkerMessage>) => 
 					textureStall: (error) =>
 						replyToPage({ type: 'texture-stall', message: messageOf(error), code: error.code }),
 					reportSketchError: (message) => replyToPage({ type: 'sketch-error', message }),
+					frameStopped: (message) => replyToPage({ type: 'frame-stopped', message }),
 					listed: taken?.listed,
 					// What the sketch's module loaded before the runner existed, then each later load.
 					...(DEV && {
@@ -263,9 +264,7 @@ startWorker('sketch', step, async (event: MessageEvent<SketchWorkerMessage>) => 
 					recordPermutations((word) =>
 						replyToPage({ type: 'recorded-word', role: 'sketch', word }),
 					);
-				receiveMissingVariants((pipeline, word) =>
-					replyToPage({ type: 'missing-word', role: 'sketch', pipeline, word }),
-				);
+				relayMissingVariants('sketch');
 				receiveUnavailableShaders((pipeline, reason) =>
 					replyToPage({ type: 'unavailable-shader', role: 'sketch', pipeline, reason }),
 				);
@@ -295,7 +294,9 @@ startWorker('sketch', step, async (event: MessageEvent<SketchWorkerMessage>) => 
 				if (!drawing) return;
 				tier = drawing.renderer.tier;
 			}
-			await runner.setup(await sketch);
+			const loaded = await sketch;
+			if (DEV) step(SETUP_STARTED);
+			await runner.setup(loaded);
 			// The page publishes this with the held frame, so it must arrive before the ready reply
 			// that the page's start waits for.
 			const scriptResult = runner.holdScriptResult;
@@ -383,7 +384,7 @@ startWorker('sketch', step, async (event: MessageEvent<SketchWorkerMessage>) => 
 		}
 	} else if (message.type === 'capture' && draw && host.drawing && controlSlots) {
 		const capture = message.image ? draw.captureImage : draw.captureFrame;
-		await replyWithCapture(capture(host.drawing, controlSlots));
+		await replyWithCapture(message.id, capture(host.drawing, controlSlots));
 	} else if (message.type === 'stop-recording') {
 		replyToPage({ type: 'recorded', role: 'sketch', permutations: stopRecordingPermutations() });
 	} else if (message.type === 'lose-gpu') {

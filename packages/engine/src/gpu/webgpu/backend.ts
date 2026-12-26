@@ -11,14 +11,17 @@ import { DEV } from '../../shared/dev';
 import { ImageTable } from '../../shared/images';
 import type { LeftOutPart } from '../../shared/left-out';
 import { DROP_COUNTED_LABEL } from '../../shared/metrics';
-import { AheadWaits } from '../ahead-waits';
+import { AheadCreations, AheadWaits } from '../ahead-waits';
+import { BuildQueue, buildsAtOnce, type Turn } from '../build-queue';
 import { newBuildTimes, newBuildVersions } from '../build-times';
-import type { DeviceShaderSet } from '../device-shaders';
+import { type DeviceShaderSet, NEW_WGSL_REFUSED } from '../device-shaders';
 import {
 	type EarlyBuild,
 	EarlyBuilds,
+	earlyBuild,
 	keyOf,
 	type ListedPipelines,
+	listsSoftSun,
 	operandsAfterId,
 	PipelineListing,
 } from '../early-builds';
@@ -32,8 +35,8 @@ import {
 import { floatOfBits } from '../float-bits';
 import { GpuMemory, textureBytes } from '../memory';
 import type { ReadSink } from '../readback';
-import { RunningBuilds } from '../running-builds';
 import { ShaderLoadError } from '../shader-load-error';
+import { cloudsOnly, readsSun, SOFT_REFUSED, SunJoin } from '../sun-join';
 import {
 	MissingShaderError,
 	MissingVariantError,
@@ -230,6 +233,17 @@ export function pipelineFailure(error: unknown, template: number): PipelineFailu
 	};
 }
 
+/** A pipeline that a new one replaces, and what the console says when the new one fails to build. */
+interface PipelineSwap {
+	/** The count of rebuilds when it was asked for. */
+	readonly swap: number;
+	/** The operands of the pipeline's create command. */
+	readonly operands: Uint32Array;
+	readonly refusal: string;
+	/** The template to build from, or undefined for the one that the pipelines have when it builds. */
+	readonly defined: RenderTemplate | undefined;
+}
+
 /** The message of a refused shader of the engine, with the code that the page reads from it. */
 const refusedText = (name: string, reason: string) =>
 	`E1309: the GPU refused a shader of the engine, ${name}: ${reason}`;
@@ -254,6 +268,8 @@ export class WebGPUBackend {
 	private readonly images: ImageTable;
 	/** The builds of joined effects' shaders, which never stop the engine when they fail. */
 	readonly joins: JoinedBuilds;
+	/** The render pipelines that can never be built, by id, until the frame replay reports them. */
+	readonly lostBuilds: number[] = [];
 	private readonly ownsImages: boolean;
 	/** The sampler that mip levels read the level before them with. */
 	private mipSampler: GPUSampler | undefined;
@@ -285,8 +301,6 @@ export class WebGPUBackend {
 	private readonly pendingCompute = new Map<number, boolean>();
 	/** True while `prepare` takes the creates of a list that builds another preset ahead. */
 	private creatingAhead = false;
-	/** The builds that the browser runs now, with when each started. */
-	private readonly runs = new RunningBuilds();
 	/**
 	 * The render pipelines of the scene's objects whose build the GPU's driver refused once. Each
 	 * builds once more, alone, once no other build runs: a driver can run short of memory while it
@@ -305,6 +319,23 @@ export class WebGPUBackend {
 	 * this thread yet. Each builds once its shader arrives.
 	 */
 	private readonly parked: Uint32Array[] = [];
+	/** The builds of preloaded features that no command has taken, by `keyOf` of their commands. */
+	private readonly preloaded = new Map<string, EarlyBuild<GPUComputePipeline>>();
+	/** The builds under way or queued of the render pipelines built ahead. */
+	private readonly aheadRenders = new Map<number, Promise<unknown>>();
+	/** The same for the compute pipelines. */
+	private readonly aheadComputes = new Map<number, Promise<unknown>>();
+	/** The turns of the builds in the background. */
+	private readonly queue = new BuildQueue(buildsAtOnce(navigator.hardwareConcurrency));
+	/** The soft edges of the sun's shadow, which the shaders of lit pipelines take when a light asks. */
+	private readonly sunJoin: SunJoin;
+	/**
+	 * The operands of each render pipeline that reads the sun's shadow and was built before the code
+	 * of the soft edges arrived, by pipeline id. The code's arrival builds them again.
+	 */
+	private readonly hardEdged = new Map<number, Uint32Array>();
+	/** The pipelines whose new version has taken over from the old one. */
+	replaced = 0;
 	/**
 	 * True while the frames wait for builds, as from the start or in a hold, so that no frame skips
 	 * a draw: a prepared list's later pipelines then start to build before it draws, and the frame
@@ -312,20 +343,24 @@ export class WebGPUBackend {
 	 */
 	waitForPrograms = true;
 	/**
-	 * The shaders, by the create command's op, template and permutation, that pipelines which a
+	 * The shaders, by the create command's op, template, permutation and state flags, that pipelines which a
 	 * prepared list creates after other commands wait for while the frames wait for builds.
 	 */
-	private readonly awaited = new Map<string, readonly [number, number, number]>();
+	private readonly awaited = new Map<string, readonly [number, number, number, number]>();
 	/**
 	 * In development builds, the operands of each render pipeline of a custom material, by
 	 * pipeline id, which a hot update of the material's shader builds again.
 	 */
 	private readonly customOperands = new Map<number, Uint32Array>();
-	/** The newest hot rebuild of each pipeline, by pipeline id, and the count of rebuilds so far. */
+	/** In development builds, the template that each of those pipelines was built from. */
+	private readonly drawnFrom = new Map<number, RenderTemplate | undefined>();
+	/** In development builds, those that a pipeline with an edited shader is about to replace. */
+	private readonly edited = new Set<number>();
+	/** The newest rebuild behind each pipeline, by pipeline id, and the count of rebuilds so far. */
 	private readonly swaps = new Map<number, number>();
 	private swapCount = 0;
-	/** In development builds, the pipelines of replaced shaders whose build has not started. */
-	private swapsToBuild: { swap: number; operands: Uint32Array }[] = [];
+	/** The pipelines that a new one replaces whose build has not started. */
+	private readonly swapsToBuild: PipelineSwap[] = [];
 	/**
 	 * The operands of each `CreateComputePipeline` whose shader file has not arrived yet: the
 	 * skinning pass's, which loads with the first skinned mesh. Each builds once its file arrives.
@@ -355,6 +390,9 @@ export class WebGPUBackend {
 	/** The render and compute pipelines that lists building ahead asked for, which still build. */
 	private readonly aheadRender = new AheadWaits((id) => this.pendingRender.has(id));
 	private readonly aheadCompute = new AheadWaits((id) => this.pendingCompute.has(id));
+	/** The pipelines that lists building ahead created, render and compute ones apart. */
+	private readonly createdRender = new AheadCreations();
+	private readonly createdCompute = new AheadCreations();
 	/** The render and compute pipelines that `countUnbuilt` found, reused between lists. */
 	private readonly unbuiltRender = new Set<number>();
 	private readonly unbuiltCompute = new Set<number>();
@@ -386,6 +424,11 @@ export class WebGPUBackend {
 		string,
 		EarlyBuild<GPURenderPipeline | GPUComputePipeline>
 	>();
+	/**
+	 * The builds of `early` and `ahead` that started with hard shadow edges, before the code of the
+	 * soft edges arrived. A command that comes after it builds its pipeline anew instead.
+	 */
+	private readonly hardBuilds = new WeakSet<Promise<unknown>>();
 	/** True once a frame has drawn, which lets go of the shader modules that no pipeline took. */
 	private firstDrawn = false;
 	/** Why a pipeline failed to build, which the next replay reports. */
@@ -499,20 +542,24 @@ export class WebGPUBackend {
 	) {
 		this.lossState = new DeviceLossState(device);
 		this.canvasFormat = canvasFormat;
-		this.pipelines = new Pipelines(device, shaders, leaveOut);
-		this.pipelines.prebuildMipmaps((error) =>
+		this.images = images ?? new ImageTable();
+		this.sunJoin = new SunJoin('wgsl', this.images.preloads, () =>
+			Promise.all([import('../sun-joiner'), import('../../generated/shaders-sun-join-wgsl')]),
+		);
+		this.pipelines = new Pipelines(device, shaders, this.sunJoin, leaveOut);
+		this.pipelines.prebuildMipmaps(this.queue, (error) =>
 			this.failedAhead("the textures' smaller copies", error),
 		);
-		this.staging = new StagingRing(device, this.gpuMemory);
+		this.staging = new StagingRing(device, this.gpuMemory, () => this.browserBuilds);
 		this.indirect = new IndirectArguments(device, this.gpuMemory);
-		this.images = images ?? new ImageTable();
 		this.ownsImages = !images;
 		this.joins = new JoinedBuilds(this.images.shaders);
 		this.images.warmGeneratorsWith((code) => {
 			const { environment, probes } = code as Generators;
-			return Promise.all([environment.prepare(device), probes.prepare(device)]).catch((error) =>
-				this.failedAhead("the sky's light", error),
-			);
+			return Promise.all([
+				environment.prepare(device, this.queue),
+				probes.prepare(device, this.queue),
+			]).catch((error) => this.failedAhead("the sky's light", error));
 		});
 	}
 
@@ -1124,14 +1171,14 @@ export class WebGPUBackend {
 				const op = header & 0xff;
 				if (op !== G.OP_CREATE_RENDER_PIPELINE && op !== G.OP_CREATE_COMPUTE_PIPELINE) break;
 				this.listing.add(op, words, i + 1);
-				this.createPipeline(op, words, i + 1, true);
+				if (!this.createdAhead(op, words, i + 1)) this.createPipeline(op, words, i + 1, true);
 				i += header >>> 8;
 			}
 		} finally {
 			this.creatingAhead = false;
 		}
-		if (!ahead && this.holdAhead && (this.parked.length > 0 || this.parkedCompute.length > 0))
-			this.releaseAhead(words, i, end);
+		const parked = this.parked.length > 0 || this.parkedCompute.length > 0;
+		if (!ahead && ((this.holdAhead && parked) || this.queue.full)) this.releaseAhead(words, i, end);
 		if (ahead) {
 			this.unbuiltRender.clear();
 			this.unbuiltCompute.clear();
@@ -1188,7 +1235,7 @@ export class WebGPUBackend {
 	}
 
 	/**
-	 * Lets each pipeline held as built ahead that the list in `words[start, end)` sets, its
+	 * Lets each pipeline held or queued as built ahead that the list in `words[start, end)` sets, its
 	 * bundles' included, build as the scene's own: the list draws or dispatches with it.
 	 */
 	private releaseAhead(words: Uint32Array, start: number, end: number): void {
@@ -1199,9 +1246,9 @@ export class WebGPUBackend {
 			const op = header & 0xff;
 			const id = words[i + 1] as number;
 			if (op === G.OP_SET_PIPELINE) {
-				if (this.pendingRender.get(id) === true) this.pendingRender.set(id, false);
+				this.release(this.pendingRender, id);
 			} else if (op === G.OP_SET_COMPUTE_PIPELINE) {
-				if (this.pendingCompute.get(id) === true) this.pendingCompute.set(id, false);
+				this.release(this.pendingCompute, id);
 			} else if (op === G.OP_EXECUTE_BUNDLES) {
 				for (let k = 0; k < id; k++) {
 					const bundle = this.bundles[words[i + 2 + k] as number];
@@ -1210,6 +1257,37 @@ export class WebGPUBackend {
 			}
 			i += length;
 		}
+	}
+
+	/**
+	 * True when the create command `op` with its operands at `a` creates, for the scene, a pipeline
+	 * that a list building ahead created before: its build then starts, if it waits, and the pipeline
+	 * stays. A list that builds ahead notes its command.
+	 */
+	private createdAhead(op: number, words: Uint32Array, a: number): boolean {
+		const created = op === G.OP_CREATE_COMPUTE_PIPELINE ? this.createdCompute : this.createdRender;
+		if (this.listAhead) created.note(words, a);
+		else if (created.takes(words, a)) {
+			this.release(this.pendingOf(op), words[a] as number);
+			return true;
+		}
+		return false;
+	}
+
+	/**
+	 * Lets the pipeline `id` of `pending` build as the scene's own, if it waits or builds. One that
+	 * waits in the queue goes among the first.
+	 */
+	private release(pending: Map<number, boolean>, id: number): void {
+		if (pending.get(id) !== true) return;
+		pending.set(id, false);
+		const done = this.aheadOf(pending).get(id);
+		if (done) this.queue.want(done);
+	}
+
+	/** The builds of `pending` that count as built ahead. */
+	private aheadOf(pending: Map<number, boolean>): Map<number, Promise<unknown>> {
+		return pending === this.pendingRender ? this.aheadRenders : this.aheadComputes;
 	}
 
 	/**
@@ -1255,10 +1333,10 @@ export class WebGPUBackend {
 				!this.ahead.has(id)
 			) {
 				const key = keyOf(op, words, i + 1);
-				let build = this.aheadByKey.get(key);
+				let build = this.current(this.aheadByKey.get(key));
 				if (!build) {
 					this.awaitShader(op, words, i + 1);
-					build = this.early?.take(op, words, i + 1) ?? this.startAhead(op, words, i + 1);
+					build = this.takeEarly(op, words, i + 1) ?? this.startAhead(op, words, i + 1);
 					if (build) {
 						this.aheadByKey.set(key, build);
 						this.builds++;
@@ -1285,20 +1363,27 @@ export class WebGPUBackend {
 	private awaitShader(op: number, words: Uint32Array, a: number): void {
 		const template = words[a + 1] as number;
 		const permutation = words[a + 2] as number;
-		if (op === G.OP_CREATE_RENDER_PIPELINE && this.joins.joined(template)) return;
-		if (!this.shaderReady(op, template, permutation))
-			this.awaited.set(`${op} ${template} ${permutation}`, [op, template, permutation]);
+		const draws = op === G.OP_CREATE_RENDER_PIPELINE;
+		if (draws && this.joins.joined(template)) return;
+		const flags = draws ? (words[a + 6] as number) : 0;
+		if (!this.shaderReady(op, template, permutation, flags))
+			this.awaited.set(`${op} ${template} ${permutation} ${flags}`, [
+				op,
+				template,
+				permutation,
+				flags,
+			]);
 	}
 
 	/**
-	 * True once the shader of a create command `op` of `template` and `permutation` has arrived,
-	 * or failed to: the pipeline's own command meets that error.
+	 * True once the shader of a create command `op` of `template`, `permutation` and the state `flags`
+	 * has arrived, or failed to: the pipeline's own command meets that error.
 	 */
-	private shaderReady(op: number, template: number, permutation: number): boolean {
+	private shaderReady(op: number, template: number, permutation: number, flags: number): boolean {
 		try {
 			return op === G.OP_CREATE_COMPUTE_PIPELINE
 				? this.computeReady(template, permutation)
-				: this.templateReady(template, permutation);
+				: this.templateReady(template, permutation, flags);
 		} catch (error) {
 			if (error instanceof ShaderLoadError) return true;
 			throw error;
@@ -1307,8 +1392,8 @@ export class WebGPUBackend {
 
 	/** Forgets each awaited shader that has arrived. */
 	private checkAwaited(): void {
-		for (const [key, [op, template, permutation]] of this.awaited)
-			if (this.shaderReady(op, template, permutation)) this.awaited.delete(key);
+		for (const [key, [op, template, permutation, flags]] of this.awaited)
+			if (this.shaderReady(op, template, permutation, flags)) this.awaited.delete(key);
 	}
 
 	/**
@@ -1327,34 +1412,77 @@ export class WebGPUBackend {
 			if (op === G.OP_CREATE_COMPUTE_PIPELINE) {
 				if (!this.computeReady(template, permutation)) return undefined;
 				const descriptor = this.pipelines.compute(template, permutation);
-				done = this.device
-					.createComputePipelineAsync(descriptor)
-					.finally(() => this.pipelines.release(descriptor));
+				done = this.buildCompute(descriptor);
 			} else {
-				if (this.joins.joined(template) || !this.templateReady(template, permutation))
+				const flags = words[a + 6] as number;
+				if (this.joins.joined(template) || !this.templateReady(template, permutation, flags))
 					return undefined;
-				const descriptor = this.renderDescriptor(words, a);
-				done = this.device
-					.createRenderPipelineAsync(descriptor)
-					.finally(() => this.pipelines.release(descriptor));
+				done = this.buildRender(words, a);
 			}
 		} catch {
 			return undefined;
 		}
-		const made: EarlyBuild<GPURenderPipeline | GPUComputePipeline> = {
-			pipeline: undefined,
-			failed: false,
-			done,
-		};
-		done.then(
-			(pipeline) => {
-				made.pipeline = pipeline;
-			},
-			() => {
-				made.failed = true;
-			},
-		);
-		return made;
+		return earlyBuild(done);
+	}
+
+	/**
+	 * Starts the background build of the render pipeline whose create command's operands start at
+	 * `a`, and notes one that takes hard shadow edges.
+	 */
+	private buildRender(words: Uint32Array, a: number, turn?: Turn): Promise<GPURenderPipeline> {
+		const descriptor = this.renderDescriptor(words, a);
+		const done = this.queue.run(() => this.device.createRenderPipelineAsync(descriptor), turn);
+		this.releaseAfter(done, descriptor);
+		if (!this.sunJoin.ready && readsSun(words[a + 2] as number)) this.hardBuilds.add(done);
+		return done;
+	}
+
+	/** Queues the background build of a compute pipeline, to start at its `turn`. */
+	private buildCompute(
+		descriptor: GPUComputePipelineDescriptor,
+		turn?: Turn,
+	): Promise<GPUComputePipeline> {
+		const done = this.queue.run(() => this.device.createComputePipelineAsync(descriptor), turn);
+		this.releaseAfter(done, descriptor);
+		return done;
+	}
+
+	/** Lets the shader modules of `descriptor` go once its build has ended, however it ended. */
+	private releaseAfter(
+		done: Promise<unknown>,
+		descriptor: GPURenderPipelineDescriptor | GPUComputePipelineDescriptor,
+	): void {
+		const release = () => this.pipelines.release(descriptor);
+		done.then(release, release);
+	}
+
+	/** `build`, or undefined when its shadow edges are hard and the soft edges have arrived since. */
+	private current<P>(build: EarlyBuild<P> | undefined): EarlyBuild<P> | undefined {
+		return build && this.sunJoin.ready && this.hardBuilds.has(build.done) ? undefined : build;
+	}
+
+	/** The build of the last start's list or of a preloaded feature that the command at `a` takes. */
+	private takeEarly(
+		op: number,
+		words: Uint32Array,
+		a: number,
+	): EarlyBuild<GPURenderPipeline | GPUComputePipeline> | undefined {
+		const early = this.current(this.early?.take(op, words, a)) ?? this.takePreloaded(op, words, a);
+		if (early) this.queue.want(early.done);
+		return early;
+	}
+
+	/** The build of a preloaded feature that the command at `a` takes, if one fits and did not fail. */
+	private takePreloaded(
+		op: number,
+		words: Uint32Array,
+		a: number,
+	): EarlyBuild<GPUComputePipeline> | undefined {
+		if (this.preloaded.size === 0) return undefined;
+		const key = keyOf(op, words, a);
+		const build = this.preloaded.get(key);
+		this.preloaded.delete(key);
+		return build?.failed ? undefined : build;
 	}
 
 	/**
@@ -1371,7 +1499,7 @@ export class WebGPUBackend {
 		const ahead = this.ahead.get(id);
 		if (!ahead) return undefined;
 		this.ahead.delete(id);
-		return ahead.key === keyOf(op, words, a) ? ahead.build.pipeline : undefined;
+		return ahead.key === keyOf(op, words, a) ? this.current(ahead.build)?.pipeline : undefined;
 	}
 
 	/**
@@ -1389,16 +1517,25 @@ export class WebGPUBackend {
 		return i;
 	}
 
+	/** True while the browser runs pipeline builds that may still end. */
+	get browserBuilds(): boolean {
+		return this.queue.runs.mayEnd();
+	}
+
 	/**
 	 * True while a pipeline is building. Pipelines whose shaders arrived start to build first, and
-	 * so do those of custom materials whose shader a hot update replaced.
+	 * so do those of custom materials whose shader a hot update replaced, and those that the soft
+	 * edges of the sun's shadow change.
 	 */
 	get building(): boolean {
-		if (DEV && (this.images.replaced.length > 0 || this.swapsToBuild.length > 0))
-			this.swapReplaced();
+		if (DEV && this.images.replaced.length > 0) this.swapReplaced();
+		if (!this.holdBuilds && this.sunJoin.arrived()) this.swapHardEdged();
+		if (this.swapsToBuild.length > 0)
+			for (const waiting of this.swapsToBuild.splice(0))
+				if (!this.buildSwap(waiting)) this.swapsToBuild.push(waiting);
 		if ((this.parked.length > 0 || this.parkedCompute.length > 0) && !this.holdBuilds)
 			this.unpark();
-		if (this.retries.length > 0 && this.runs.size === 0) this.retryRefused();
+		if (this.retries.length > 0 && this.queue.idle) this.retryRefused();
 		if (this.awaited.size > 0) this.checkAwaited();
 		return this.holding;
 	}
@@ -1482,7 +1619,7 @@ export class WebGPUBackend {
 	 * time (`STUCK_BUILD_MS`). Read it after `building`.
 	 */
 	get buildsCompiling(): number {
-		return this.runs.compiling();
+		return this.queue.runs.compiling();
 	}
 
 	/** The pipelines that build now, parked ones included, as `building` last found them. */
@@ -1513,30 +1650,70 @@ export class WebGPUBackend {
 			this.pipelines.replaceCustom(template, shader);
 			for (const [id, operands] of this.customOperands) {
 				if (operands[1] !== template) continue;
-				const swap = ++this.swapCount;
-				this.swaps.set(id, swap);
-				this.swapsToBuild.push({ swap, operands });
-				this.builds++;
-				this.counts.pipelines++;
+				this.edited.add(id);
+				this.swap(id, operands, NEW_WGSL_REFUSED);
 			}
 		}
-		this.swapsToBuild = this.swapsToBuild.filter((waiting) => !this.buildSwap(waiting));
 	}
 
 	/**
-	 * Starts to build the new pipeline of a replaced shader, and returns false while its build of the
+	 * Builds each pipeline with hard shadow edges again once the code of the soft edges has arrived.
+	 * The old pipelines draw until then, so the shadows turn soft with no frame lost.
+	 */
+	private swapHardEdged(): void {
+		for (const [id, operands] of this.hardEdged) this.soften(id, operands);
+	}
+
+	/**
+	 * Builds the pipeline `id` again with soft edges, from the shader that it draws with now. When an
+	 * edited shader's pipeline is there to take over from it, that one is built again.
+	 */
+	private soften(id: number, operands: Uint32Array): void {
+		if (DEV && this.edited.has(id)) this.swap(id, operands, NEW_WGSL_REFUSED);
+		else this.swap(id, operands, SOFT_REFUSED, this.drawnFrom.get(id));
+	}
+
+	/**
+	 * Asks for the render pipeline `id` to be built again, from its create command's operands. The
+	 * old pipeline draws until the new one is built. When that fails, the old one stays and the
+	 * console says `refusal` and why.
+	 */
+	private swap(id: number, operands: Uint32Array, refusal: string, defined?: RenderTemplate): void {
+		const swap = ++this.swapCount;
+		this.swaps.set(id, swap);
+		this.swapsToBuild.push({ swap, operands, refusal, defined });
+		this.builds++;
+		this.counts.pipelines++;
+	}
+
+	/**
+	 * Starts to build a pipeline that `swap` asked for, and returns false while its build of the
 	 * shader loads. A pipeline destroyed meanwhile stays gone, and a later swap wins.
 	 */
-	private buildSwap({ swap, operands }: { swap: number; operands: Uint32Array }): boolean {
+	private buildSwap({ swap, operands, refusal, defined }: PipelineSwap): boolean {
 		const [id, template, permutation] = operands as unknown as [number, number, number];
 		const wanted = () => this.swaps.get(id) === swap;
-		const keep = (error: unknown) =>
-			console.error(
-				`null3D could not build the new WGSL of a custom material, so its objects keep the old shader: ${messageOf(error)}`,
-			);
+		const newest = this.pipelines.template(template);
+		const from = defined ?? newest;
+		const soft = this.sunJoin.ready;
+		const keep = (error: unknown) => {
+			if (refusal === SOFT_REFUSED && error instanceof MissingVariantError)
+				reportMissingVariant(this.pipelines.describe(template, permutation), error.word);
+			else console.error(`${refusal}: ${messageOf(error)}`);
+			if (!DEV || refusal !== NEW_WGSL_REFUSED || !wanted()) return;
+			this.edited.delete(id);
+			// The edit took the place of the soft edges that arrived meanwhile.
+			const hard = this.hardEdged.get(id);
+			if (hard && this.sunJoin.ready) this.soften(id, hard);
+		};
 		try {
-			const build = this.pipelines.buildWord(template, permutation);
-			if (wanted() && !this.images.buildsReady(template, build, 'wgsl')) return false;
+			// The builds of a shader that an edit has replaced load no more.
+			if (
+				wanted() &&
+				from === newest &&
+				!this.buildsReady(template, permutation, operands[6] as number)
+			)
+				return false;
 		} catch (error) {
 			keep(error);
 			this.builds--;
@@ -1546,20 +1723,19 @@ export class WebGPUBackend {
 			this.builds--;
 			return true;
 		}
-		const run = this.runs.start();
 		Promise.resolve()
-			.then(() => {
-				const descriptor = this.renderDescriptor(operands, 0);
-				return this.device
-					.createRenderPipelineAsync(descriptor)
-					.finally(() => this.pipelines.release(descriptor));
-			})
+			.then(() => this.pipelines.from(template, from, () => this.buildRender(operands, 0)))
 			.then((pipeline) => {
-				if (wanted()) this.renderPipelines[id] = pipeline;
+				if (!wanted()) return;
+				this.renderPipelines[id] = pipeline;
+				this.replaced++;
+				if (soft) this.hardEdged.delete(id);
+				if (!DEV) return;
+				this.edited.delete(id);
+				if (this.customOperands.has(id)) this.drawnFrom.set(id, from);
 			}, keep)
 			.finally(() => {
 				this.builds--;
-				this.runs.end(run);
 			});
 		return true;
 	}
@@ -1568,17 +1744,31 @@ export class WebGPUBackend {
 	 * True when a render pipeline template can build a pipeline of `permutation` now: an engine
 	 * template whose build for it is loaded, or a custom material's whose shader arrived, which it
 	 * defines at its first use, once the set of its builds that holds the build has arrived too. A
-	 * group's or a fold's shader is joined then too, once its host's file has arrived.
+	 * group's or a fold's shader is joined then too, once its host's file has arrived. Before the
+	 * first frame, a pipeline that reads the sun's shadow waits for the code of its soft edges.
 	 */
-	private templateReady(template: number, permutation: number): boolean {
+	private templateReady(template: number, permutation: number, stateFlags: number): boolean {
+		if (!this.firstDrawn && readsSun(permutation) && this.sunJoin.waits()) return false;
 		if (!this.pipelines.has(template)) {
 			const shader = this.images.shaders.get(template);
 			if (!shader || !this.joins.ready(shader, this.moreShaders, 'wgsl')) return false;
 			this.pipelines.defineCustom(template, shader);
 		}
+		if (!this.buildsReady(template, permutation, stateFlags)) return false;
 		const build = this.pipelines.buildWord(template, permutation);
-		if (!this.images.buildsReady(template, build, 'wgsl')) return false;
 		return this.moreShaders?.ready(this.pipelines.variants(template), build, 'wgsl') ?? true;
+	}
+
+	/**
+	 * True when the builds that a pipeline takes from a custom material's shader have loaded: its own,
+	 * and the one that it draws with until the code of the clouds' shadows arrives.
+	 */
+	private buildsReady(template: number, permutation: number, stateFlags: number): boolean {
+		const first = this.sunJoin.buildOf(permutation, cloudsOnly(permutation, stateFlags));
+		const ready = (word: number) =>
+			this.images.buildsReady(template, this.pipelines.buildWord(template, word), 'wgsl');
+		const own = ready(permutation);
+		return (first === permutation || ready(first)) && own;
 	}
 
 	/**
@@ -1608,13 +1798,15 @@ export class WebGPUBackend {
 			}
 		}
 		for (const [template, bits] of compute ?? []) {
+			const op = G.OP_CREATE_COMPUTE_PIPELINE;
+			const operands = Uint32Array.of(0, template, bits);
+			const key = keyOf(op, operands, 0);
+			if (this.preloaded.has(key)) continue;
 			try {
-				const descriptor = this.pipelines.compute(template, bits);
-				this.counts.pipelines++;
-				this.device
-					.createComputePipelineAsync(descriptor)
-					.catch(() => undefined)
-					.finally(() => this.pipelines.release(descriptor));
+				const build =
+					(this.early?.take(op, operands, 0) as EarlyBuild<GPUComputePipeline> | undefined) ??
+					earlyBuild(this.buildCompute(this.pipelines.compute(template, bits), 'ahead'));
+				this.preloaded.set(key, build);
 			} catch (error) {
 				if (!this.reportUnavailable(error, `compute pass ${template}`)) throw error;
 			}
@@ -1624,27 +1816,29 @@ export class WebGPUBackend {
 	/**
 	 * Starts to build the pipelines of `list`, a pipeline list of the pipelines that the first frame
 	 * of the sketch's last start built (`gpu/early-builds.ts`). Each build starts once its shader is
-	 * there, and a create command of the same pipeline takes it. A joined shader's pipelines build
-	 * when their command comes, as their failure sends the effects back to a pass each.
+	 * there, and a create command of the same pipeline takes it. A pipeline that a preloaded feature
+	 * builds already is not built again, but moves ahead in the queue. A joined shader's pipelines
+	 * build when their command comes, as their failure sends the effects back to a pass each.
 	 */
 	buildEarly(list: Uint32Array): void {
 		this.early?.stop();
+		if (listsSoftSun(list)) this.sunJoin.want();
 		this.early = new EarlyBuilds<GPURenderPipeline | GPUComputePipeline>(list, (op, operands) => {
 			const template = operands[1] as number;
 			const permutation = operands[2] as number;
 			if (op === G.OP_CREATE_COMPUTE_PIPELINE) {
+				const preloaded = this.preloaded.get(keyOf(op, operands, 0));
+				if (preloaded) {
+					this.queue.want(preloaded.done);
+					return null;
+				}
 				if (!this.computeReady(template, permutation)) return undefined;
 				const descriptor = this.pipelines.compute(template, permutation);
-				return this.device
-					.createComputePipelineAsync(descriptor)
-					.finally(() => this.pipelines.release(descriptor));
+				return this.buildCompute(descriptor, 'early');
 			}
 			if (this.joins.joined(template)) return null;
-			if (!this.templateReady(template, permutation)) return undefined;
-			const descriptor = this.renderDescriptor(operands, 0);
-			return this.device
-				.createRenderPipelineAsync(descriptor)
-				.finally(() => this.pipelines.release(descriptor));
+			if (!this.templateReady(template, permutation, operands[6] as number)) return undefined;
+			return this.buildRender(operands, 0, 'early');
 		});
 	}
 
@@ -1656,13 +1850,14 @@ export class WebGPUBackend {
 	takeListing(): ListedPipelines | undefined {
 		this.early?.stop();
 		this.early = undefined;
+		this.queue.dropEarly();
 		this.ahead.clear();
 		this.aheadByKey.clear();
 		this.firstDrawn = true;
 		// Modules prepared for pipelines that did not come are not kept once the first frame has
 		// drawn: each live module costs Safari's GPU process memory.
 		this.pipelines.releasePrepared();
-		return this.listing.take();
+		return this.listing.take(this.sunJoin.asked);
 	}
 
 	/** The shader modules that the pipelines being built still hold, for tests. */
@@ -1693,14 +1888,11 @@ export class WebGPUBackend {
 		const pending = this.pendingOf(op);
 		this.pend(pending, id);
 		const operands = words.slice(a, a + 1 + operandsAfterId(op));
-		const run = this.runs.start();
 		(early.done as Promise<T>).then(
 			(built) => {
-				this.runs.end(run);
 				this.built(table, pending, id, built);
 			},
 			() => {
-				this.runs.end(run);
 				// A pipeline destroyed while it built needs no second build.
 				if (table[id] !== null) {
 					this.builds--;
@@ -1746,7 +1938,7 @@ export class WebGPUBackend {
 	/** Starts to build each parked pipeline whose shader has arrived. */
 	private unpark(): void {
 		this.unparkEach(this.parked, G.OP_CREATE_RENDER_PIPELINE, (operands) =>
-			this.templateReady(operands[1] as number, operands[2] as number),
+			this.templateReady(operands[1] as number, operands[2] as number, operands[6] as number),
 		);
 		this.unparkEach(this.parkedCompute, G.OP_CREATE_COMPUTE_PIPELINE, (operands) =>
 			this.computeReady(operands[1] as number, operands[2] as number),
@@ -1769,7 +1961,6 @@ export class WebGPUBackend {
 				parked.splice(k, 1);
 				this.pendingOf(op).delete(operands[0] as number);
 				this.builds--;
-				this.counts.pipelines--;
 				continue;
 			}
 			if (!isReady || (this.holdAhead && this.pendingOf(op).get(operands[0] as number) === true))
@@ -1803,24 +1994,25 @@ export class WebGPUBackend {
 					this.parkedCompute.push(words.slice(a, a - 1 + ((words[a - 1] as number) >>> 8)));
 					return;
 				}
+				// A build that started before the command needs no shader module of its own.
+				const early = background ? this.takeEarly(op, words, a) : undefined;
+				if (early) {
+					this.adopt(this.computePipelines, id, early, op, words, a);
+					return;
+				}
+				const ahead = background
+					? undefined
+					: (this.takeAhead(op, words, a) ?? this.takePreloaded(op, words, a)?.pipeline);
+				if (ahead) {
+					this.computePipelines[id] = ahead as GPUComputePipeline;
+					return;
+				}
 				descriptor = this.pipelines.compute(template, permutation);
 			} catch (error) {
 				if (!this.unavailable(error, op, words.subarray(a))) throw error;
 				return;
 			}
-			const early = background ? this.early?.take(op, words, a) : undefined;
-			if (early) {
-				this.pipelines.release(descriptor);
-				this.adopt(this.computePipelines, id, early, op, words, a);
-				return;
-			}
 			if (!background) {
-				const ahead = this.takeAhead(op, words, a) as GPUComputePipeline | undefined;
-				if (ahead) {
-					this.pipelines.release(descriptor);
-					this.computePipelines[id] = ahead;
-					return;
-				}
 				try {
 					this.computePipelines[id] = device.createComputePipeline(descriptor);
 				} finally {
@@ -1830,17 +2022,14 @@ export class WebGPUBackend {
 			}
 			this.computePipelines[id] = null;
 			this.builds++;
-			const run = this.runs.start();
 			this.pend(this.pendingCompute, id);
-			device.createComputePipelineAsync(descriptor).then(
+			const done = this.buildCompute(descriptor, this.turnOf(this.pendingCompute, id));
+			this.noteAhead(this.pendingCompute, id, done);
+			done.then(
 				(pipeline) => {
-					this.pipelines.release(descriptor);
-					this.runs.end(run);
 					this.built(this.computePipelines, this.pendingCompute, id, pipeline);
 				},
 				(error: unknown) => {
-					this.pipelines.release(descriptor);
-					this.runs.end(run);
 					this.pendingCompute.delete(id);
 					this.failed(error, template, permutation);
 				},
@@ -1850,7 +2039,7 @@ export class WebGPUBackend {
 		if (DEV) this.buildVersions?.note(words, a);
 		this.lineLists[id] = ((words[a + 6] as number) & G.STATE_LINE_LIST) !== 0;
 		try {
-			if (held || !this.templateReady(template, permutation)) {
+			if (held || !this.templateReady(template, permutation, words[a + 6] as number)) {
 				// Its draws draw nothing until the shader arrives and the pipeline builds.
 				this.renderPipelines[id] = null;
 				this.builds++;
@@ -1863,12 +2052,16 @@ export class WebGPUBackend {
 			if (!this.unavailable(error, op, words.subarray(a))) throw error;
 			return;
 		}
+		if (!this.sunJoin.ready && readsSun(permutation))
+			this.hardEdged.set(id, words.slice(a, a + RENDER_PIPELINE_OPERANDS));
 		// A joined shader always builds in the background, so a frame never waits for it and its
 		// failure only sends its effects back to a pass each.
 		const joined = this.joins.joined(template);
-		if (DEV && !joined && this.images.shaders.has(template))
+		if (DEV && !joined && this.images.shaders.has(template)) {
 			this.customOperands.set(id, words.slice(a, a + RENDER_PIPELINE_OPERANDS));
-		const early = background && !joined ? this.early?.take(op, words, a) : undefined;
+			this.drawnFrom.set(id, this.pipelines.template(template));
+		}
+		const early = background && !joined ? this.takeEarly(op, words, a) : undefined;
 		if (early) {
 			this.adopt(this.renderPipelines, id, early, op, words, a);
 			return;
@@ -1892,23 +2085,28 @@ export class WebGPUBackend {
 		if (descriptor === null) return;
 		this.renderPipelines[id] = null;
 		this.builds++;
-		const run = this.runs.start();
 		if (!joined) this.pend(this.pendingRender, id);
-		const start = performance.now();
-		device.createRenderPipelineAsync(descriptor).then(
+		let start = 0;
+		const done = this.queue.run(
+			() => {
+				start = performance.now();
+				return device.createRenderPipelineAsync(descriptor);
+			},
+			this.turnOf(this.pendingRender, id),
+		);
+		this.noteAhead(this.pendingRender, id, done);
+		done.then(
 			(pipeline) => {
 				this.pipelines.release(descriptor);
-				this.runs.end(run);
 				if (joined) this.joins.built(template, performance.now() - start);
 				if (DEV) this.buildTimes?.note(template, performance.now() - start);
 				this.built(this.renderPipelines, this.pendingRender, id, pipeline);
 			},
 			(error: unknown) => {
 				this.pipelines.release(descriptor);
-				this.runs.end(run);
 				if (!joined) return this.refusedOnce({ id, template, permutation, descriptor }, error);
 				this.builds--;
-				this.joins.failed(template, error);
+				if (!this.queue.stopped) this.joins.failed(template, error);
 			},
 		);
 	}
@@ -1932,6 +2130,7 @@ export class WebGPUBackend {
 				: this.pipelines.describe(template, words[a + 2] as number);
 			reportMissingVariant(name, error.word);
 			if (joined) this.joins.failed(template, error);
+			else this.lostBuilds.push(words[a] as number);
 			return null;
 		}
 	}
@@ -1973,6 +2172,7 @@ export class WebGPUBackend {
 		if (compute) this.computePipelines[id] = null;
 		else this.renderPipelines[id] = null;
 		if (joined) this.joins.failed(template, error);
+		else if (!compute) this.lostBuilds.push(id);
 		return true;
 	}
 
@@ -1999,24 +2199,24 @@ export class WebGPUBackend {
 	 */
 	private retryRefused(): void {
 		const build = this.retries.shift() as RefusedBuild;
-		const run = this.runs.start();
-		this.device.createRenderPipelineAsync(build.descriptor).then(
-			(pipeline) => {
-				this.pipelines.release(build.descriptor);
-				this.runs.end(run);
-				this.built(this.renderPipelines, this.pendingRender, build.id, pipeline);
-			},
-			(error: unknown) => {
-				this.pipelines.release(build.descriptor);
-				this.runs.end(run);
-				this.builds--;
-				this.pendingRender.delete(build.id);
-				// A pipeline destroyed meanwhile is no loss.
-				if (this.renderPipelines[build.id] !== null) return;
-				const { name, reason, refused } = this.explain(error, build.template, build.permutation);
-				this.reportRefused(refusalText(name, reason), refused);
-			},
-		);
+		this.queue
+			.run(() => this.device.createRenderPipelineAsync(build.descriptor))
+			.then(
+				(pipeline) => {
+					this.pipelines.release(build.descriptor);
+					this.built(this.renderPipelines, this.pendingRender, build.id, pipeline);
+				},
+				(error: unknown) => {
+					this.pipelines.release(build.descriptor);
+					this.builds--;
+					this.pendingRender.delete(build.id);
+					// A pipeline destroyed meanwhile is no loss.
+					if (this.renderPipelines[build.id] !== null) return;
+					this.lostBuilds.push(build.id);
+					const { name, reason, refused } = this.explain(error, build.template, build.permutation);
+					this.reportRefused(refusalText(name, reason), refused);
+				},
+			);
 	}
 
 	/** How to build the render pipeline of a `CreateRenderPipeline` command with its operands at `a`. */
@@ -2059,6 +2259,22 @@ export class WebGPUBackend {
 		pending.set(id, this.creatingAhead || pending.get(id) === true);
 	}
 
+	/** The turn of the build of the pipeline `id` of `pending`: a built-ahead one goes last. */
+	private turnOf(pending: Map<number, boolean>, id: number): Turn {
+		return pending.get(id) === true ? 'ahead' : 'frame';
+	}
+
+	/** Keeps the build `done` of the pipeline `id` of `pending` while it counts as built ahead. */
+	private noteAhead(pending: Map<number, boolean>, id: number, done: Promise<unknown>): void {
+		if (pending.get(id) !== true) return;
+		const builds = this.aheadOf(pending);
+		builds.set(id, done);
+		const forget = () => {
+			if (builds.get(id) === done) builds.delete(id);
+		};
+		done.then(forget, forget);
+	}
+
 	/**
 	 * Forgets a render pipeline, which the browser frees once nothing holds it. One that waits for
 	 * its custom material's shader stops waiting. A pipeline that is gone already, as when a
@@ -2076,16 +2292,21 @@ export class WebGPUBackend {
 			this.builds--;
 		}
 		this.renderPipelines[id] = undefined;
+		this.hardEdged.delete(id);
+		this.swaps.delete(id);
 		this.pendingRender.delete(id);
+		this.createdRender.forget(id);
 		if (DEV) {
 			this.customOperands.delete(id);
-			this.swaps.delete(id);
+			this.drawnFrom.delete(id);
+			this.edited.delete(id);
 		}
 	}
 
 	/**
 	 * The name of a pipeline that did not build, and why, for the engine's error. The console gets the
-	 * browser's whole text, which the error shortens.
+	 * browser's whole text, which the error shortens, but nothing about the builds that end because
+	 * the backend stops.
 	 */
 	private explain(
 		error: unknown,
@@ -2093,7 +2314,8 @@ export class WebGPUBackend {
 		permutation: number,
 	): PipelineFailure & { name: string } {
 		const name = this.pipelines.describe(template, permutation);
-		console.warn(`null3D: the pipeline of ${name} did not build: ${messageOf(error)}`);
+		if (!this.queue.stopped)
+			console.warn(`null3D: the pipeline of ${name} did not build: ${messageOf(error)}`);
 		return { name, ...pipelineFailure(error, template) };
 	}
 
@@ -2239,10 +2461,12 @@ export class WebGPUBackend {
 			this.replayWord = i;
 			switch (op) {
 				case G.OP_CREATE_BUFFER: {
-					// A capture draws the frame again, and the buffers of that frame exist already:
-					// making one again would destroy the buffer that a read is still mapping it from,
-					// and the read would fail with the buffer gone.
-					if (this.canvasTarget && this.buffers[words[a] as number] !== undefined) break;
+					// A capture mostly draws a frame again whose buffers exist already: making one
+					// again would destroy the buffer that a read is still mapping it from, and the read
+					// would fail with the buffer gone. It can also draw a frame that the loop has not
+					// drawn yet, whose writes need the longer buffer that the frame makes.
+					const held = this.buffers[words[a] as number];
+					if (this.canvasTarget && held && held.size >= (words[a + 1] as number)) break;
 					this.counts.objects++;
 					this.releaseBuffer(words[a] as number);
 					// A buffer of indirect draws is also a source of copies: of each draw's arguments
@@ -2252,7 +2476,8 @@ export class WebGPUBackend {
 					const usage = words[a + 2] as number;
 					const gpuUsage = usage & ~G.BUFFER_USAGE_DROP_COUNTED;
 					this.buffers[words[a] as number] = device.createBuffer({
-						label: usage & G.BUFFER_USAGE_DROP_COUNTED ? DROP_COUNTED_LABEL : undefined,
+						// The browser names the buffer by its label in an error, so the label holds its id.
+						label: usage & G.BUFFER_USAGE_DROP_COUNTED ? DROP_COUNTED_LABEL : `buffer ${words[a]}`,
 						size: words[a + 1] as number,
 						usage:
 							gpuUsage & G.BUFFER_USAGE_INDIRECT ? gpuUsage | G.BUFFER_USAGE_COPY_SRC : gpuUsage,
@@ -2433,6 +2658,7 @@ export class WebGPUBackend {
 				case G.OP_CREATE_COMPUTE_PIPELINE:
 					// A list that creates a pipeline after other commands builds it at once.
 					this.listing.add(op, words, a);
+					if (this.createdAhead(op, words, a)) break;
 					this.creatingAhead = this.listAhead;
 					try {
 						this.createPipeline(op, words, a, false);
@@ -2782,8 +3008,9 @@ export class WebGPUBackend {
 
 	/** Destroys a buffer that the backend made, and takes its bytes off the memory total. */
 	private destroyBuffer(buffer: GPUBuffer): void {
-		buffer.destroy();
+		// WebKit gives a destroyed buffer no size, so its bytes come off first.
 		this.gpuMemory.addBuffers(-buffer.size);
+		buffer.destroy();
 	}
 
 	/** Destroys the draw list's buffer of an id, where there is one. */
@@ -2798,6 +3025,7 @@ export class WebGPUBackend {
 	destroy(): void {
 		this.early?.stop();
 		this.early = undefined;
+		this.queue.stop();
 		for (let id = 0; id < this.buffers.length; id++) this.releaseBuffer(id);
 		for (let id = 0; id < this.textures.length; id++) this.releaseTexture(id);
 		this.bindGroupWords.length = 0;

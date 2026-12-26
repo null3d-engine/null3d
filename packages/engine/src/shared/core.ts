@@ -44,6 +44,7 @@ export interface CoreGlue extends CoreErrors {
 		cellCulling: boolean,
 		depthPrepass: boolean,
 		prepassColor: number,
+		mirrorPrepass: boolean,
 		skinning: number,
 		indexInstances: boolean,
 		largeWorld: boolean,
@@ -172,6 +173,12 @@ export interface CoreGlue extends CoreErrors {
 		draws: number,
 	): number;
 	/**
+	 * Records a frame that only uploads textures, before the scene has a frame to draw. `apart` is 1
+	 * where the frames around it never draw, which then leave the textures alone until the frame that
+	 * uploads everything.
+	 */
+	recordLoads(frame: number, apart: number): number;
+	/**
 	 * The index list entries that a recorded frame draws, where the path culls on the CPU, or
 	 * `CORE_NOT_COUNTED` where the GPU culls.
 	 */
@@ -203,6 +210,11 @@ export interface CoreGlue extends CoreErrors {
 	 * turn the accumulation off, so a captured frame is the frame the sketch drew once.
 	 */
 	setStillEnabled(enabled: boolean): void;
+	/**
+	 * Says that a new version of a pipeline has taken over from the old one on the thread that draws.
+	 * The next recorded frame then starts the accumulation of a still view again.
+	 */
+	pipelinesReplaced(): void;
 	/**
 	 * Says whether the frames also ask for the pipelines that measured levels of detail fade with
 	 * once the governor raises their threshold, and draw nothing with them: while the page records
@@ -784,6 +796,11 @@ export interface CoreGlue extends CoreErrors {
 	/** Sets the texels across each reflection probe map's largest level, 128, 256 or 512. */
 	setProbeSize(size: number): number;
 	/**
+	 * Lets the clouds shade the scene from the next frame on, as the background's block says. With
+	 * `own`, the cloud layers in the block cast the shadows, in the place of the sky's.
+	 */
+	setCloudShadows(own: boolean): number;
+	/**
 	 * 1 while a reflection probe waits for its first capture or for one that a recapture asked
 	 * for, and 0 otherwise.
 	 */
@@ -827,7 +844,7 @@ export interface CoreGlue extends CoreErrors {
 	/** Holds every hidden full chain while `held` is true, so the first frame draws reduced maps. */
 	setTextureFullChains(held: boolean): number;
 	/** Notes that the page can load a texture's texels again from its file, at any mip level. */
-	setTextureReloadable(texture: number): number;
+	setTextureReloadable(texture: number, whole: boolean): number;
 	/**
 	 * The next texture whose texels the page should load again, or 0 for none. `textureStat` gives
 	 * the levels to leave out and the hidden texture that takes the texels.
@@ -1020,6 +1037,11 @@ export interface CoreGlue extends CoreErrors {
 	 * that draw neither; else the first such frame frees them.
 	 */
 	setKeepSkyTiers(keep: boolean): number;
+	/**
+	 * Says whether the next frame builds another preset's pipelines ahead, and whether such builds
+	 * stall the frames, so that the core knows which pipelines the thread that draws may hold.
+	 */
+	setBuildsAhead(ahead: boolean, stalled: boolean): number;
 	/** Removes the scene pass of a view place, or fails with the render graph's error. */
 	removeScenePass(place: number): number;
 	/** Switches the scene pass of a view place on or off. */
@@ -1099,6 +1121,10 @@ export interface CoreGlue extends CoreErrors {
 	setContactSteps(steps: number): number;
 	/** Turns depth of field on with the post-processing values' lens, blur and focus, or off. */
 	setDof(on: boolean): number;
+	/** Turns motion blur on with the post-processing values' shutter and longest streak, or off. */
+	setMotionBlur(on: boolean): number;
+	/** Draws no motion blur in the next frame, and starts temporal anti-aliasing's history again. */
+	cutPost(): number;
 	/** Turns screen-space reflections on with the post-processing values' settings, or off. */
 	setSsr(on: boolean): number;
 	/**
@@ -1119,6 +1145,8 @@ export interface CoreGlue extends CoreErrors {
 	setBounceRays(rays: number): number;
 	/** The taps of depth of field's gather, from the next frame on: 0 draws none. */
 	setDofTaps(taps: number): number;
+	/** The taps of motion blur's gather, from the next frame on: 0 draws none. */
+	setMotionBlurSamples(samples: number): number;
 	/**
 	 * The generation of the plan's texture list, which changes when a pass change makes the frame
 	 * make some targets again. A frame's list recorded under an older generation names textures
@@ -1141,6 +1169,8 @@ export interface CoreGlue extends CoreErrors {
 	): number;
 	/** Turns automatic exposure on with the post-processing values' settings, or off. */
 	setAutoExposure(on: boolean): number;
+	/** Turns local exposure on with the post-processing values' settings, or off. */
+	setLocalExposure(on: boolean): number;
 	/** The meter of automatic exposure, from the next frame on: 0 the downsample, 1 the histogram. */
 	setExposureMeter(meter: number): number;
 	/**
@@ -1237,6 +1267,8 @@ export interface CoreGlue extends CoreErrors {
 	 * in microseconds, which GPU occlusion culling's check compares with its passes on and off.
 	 */
 	gpuFrameTime(frame: number, micros: number): number;
+	/** Notes that the thread that draws can never build a render pipeline of the draw lists. */
+	pipelineLost(id: number): number;
 	/** Sets the control slot that GPU occlusion culling's reads of its counts raise. */
 	setOcclusionReadSlot(slot: number): number;
 	/** Lets materials with parallax draw it, or draws them with their displacement alone. */
@@ -1353,10 +1385,16 @@ export interface CoreGlue extends CoreErrors {
 	/**
 	 * The shadow filter's texels on each side, 3 or 5, the frames between two draws of a far
 	 * shadow cascade, from 1 to 8, whether a far cascade draws in every frame while a moving
-	 * caster touches it, and, as the first call value, the share of each cascade's length over
+	 * caster touches it, the taps of the disc that blends the soft edges of a light with an angular
+	 * size, or 0 for none, and, as the first call value, the share of each cascade's length over
 	 * which it blends into the next, from 0 to 0.5, from the next frame on.
 	 */
-	setShadowQuality(filter: number, farInterval: number, followMovers: boolean): number;
+	setShadowQuality(
+		filter: number,
+		farInterval: number,
+		followMovers: boolean,
+		softTaps: number,
+	): number;
 	/**
 	 * How objects and batches pick their meshes' levels of detail, from the next frame on. The call
 	 * values give the error in pixels under which a coarser level draws, 0 for none, the error in
@@ -1580,6 +1618,7 @@ const REQUIRED_FUNCTIONS: readonly (keyof CoreGlue)[] = [
 	'updateBatches',
 	'cullFrame',
 	'recordFrame',
+	'recordLoads',
 	'visibleEntries',
 	'occludedEntries',
 	'patchRanges',
@@ -1690,6 +1729,7 @@ const REQUIRED_FUNCTIONS: readonly (keyof CoreGlue)[] = [
 	'removeReflectionProbe',
 	'captureReflectionProbe',
 	'setProbeSize',
+	'setCloudShadows',
 	'probesWaiting',
 	'lightImagesWaiting',
 	'probeGenerator',
@@ -1734,6 +1774,7 @@ const REQUIRED_FUNCTIONS: readonly (keyof CoreGlue)[] = [
 	'setPhysicalSky',
 	'setCloudSteps',
 	'setKeepSkyTiers',
+	'setBuildsAhead',
 	'removeScenePass',
 	'setScenePassEnabled',
 	'setScenePassEvery',
@@ -1761,6 +1802,9 @@ const REQUIRED_FUNCTIONS: readonly (keyof CoreGlue)[] = [
 	'setContactSteps',
 	'setDof',
 	'setDofTaps',
+	'setMotionBlur',
+	'setMotionBlurSamples',
+	'cutPost',
 	'planEpoch',
 	'setSubsurfaceTaps',
 	'setTaa',
@@ -1769,6 +1813,7 @@ const REQUIRED_FUNCTIONS: readonly (keyof CoreGlue)[] = [
 	'setSsrQuality',
 	'setBounceRays',
 	'setAutoExposure',
+	'setLocalExposure',
 	'setExposureMeter',
 	'createParticles',
 	'destroyParticles',
@@ -1798,6 +1843,7 @@ const REQUIRED_FUNCTIONS: readonly (keyof CoreGlue)[] = [
 	'setFeatureInstanceReady',
 	'setSoftwareOcclusion',
 	'gpuFrameTime',
+	'pipelineLost',
 	'setOcclusionReadSlot',
 	'setParallax',
 	'setMomentTransparency',

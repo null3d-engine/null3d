@@ -15,6 +15,7 @@
 
 export interface Grass {
 	readonly batches: readonly InstanceBatch[];
+	destroy(): void;
 	readonly draws: readonly GrassDraw[];
 	fit(preset: QualityPreset): void;
 	setSwayDistance(distance: number): void;
@@ -44,14 +45,17 @@ export interface GrassOptions {
 	readonly blade?: GrassBladeShape;
 	readonly blades?: number;
 	readonly camera?: PerspectiveCamera;
+	readonly clump?: number;
 	readonly color?: string;
 	readonly compute?: boolean;
 	readonly count: number;
+	readonly drawDistance?: number;
 	readonly height: (x: number, z: number) => number;
 	readonly mask?: (x: number, z: number) => boolean;
 	readonly maxSlope?: number;
 	readonly seed: number;
 	readonly segments?: number;
+	readonly shadowDistance?: number;
 	readonly shapes?: number;
 	readonly sway?: number;
 	readonly swayDistance?: number;

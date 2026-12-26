@@ -889,25 +889,24 @@ impl SceneQueries {
     ) -> Option<Target<'a>> {
         // A query that tests every face reads the geometry's own sides, which finds a surface that
         // encloses the ray's origin.
-        let side = |material: u32| {
-            if self.all_faces {
-                Side::Double
-            } else {
-                view.meshes.side(material)
-            }
+        let side = |material: u32| match view.meshes.side(material) {
+            Side::Neither => None,
+            _ if self.all_faces => Some(Side::Double),
+            side => Some(side),
         };
         match self.bvh.source(id) {
             Source::Object(slot) => {
                 let (scene, s) = (view.scene, slot as usize);
                 let world = scene.world(scene.parity());
                 let shown = world.radii()[s] >= 0.0 && scene.layers()[s] & layers != 0;
-                shown.then(|| {
-                    Target::Mesh(Item {
-                        matrix: world.matrix(s),
-                        mesh: scene.meshes()[s],
-                        side: side(scene.materials()[s]),
-                    })
-                })
+                if !shown {
+                    return None;
+                }
+                Some(Target::Mesh(Item {
+                    matrix: world.matrix(s),
+                    mesh: scene.meshes()[s],
+                    side: side(scene.materials()[s])?,
+                }))
             }
             Source::Row { batch, row } => {
                 let batch = view.batches.get(batch).ok()?;
@@ -922,7 +921,7 @@ impl SceneQueries {
                     return Some(Target::Mesh(Item {
                         matrix,
                         mesh: batch.mesh(),
-                        side: side(batch.material()),
+                        side: side(batch.material())?,
                     }));
                 }
                 let coords = view.scene.cell_table().coords(batch.cells()[r]);

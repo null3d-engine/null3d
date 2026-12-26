@@ -11,7 +11,8 @@ use common::{World, count, grid};
 use null3d_core::handle::Handle;
 use null3d_core::scene::{Command, flags};
 use null3d_core::testing::CountingAllocator;
-use null3d_gpu::drawlist::{Op, format, template};
+use null3d_gpu::caps::Capabilities;
+use null3d_gpu::drawlist::{Op, format, state_flags, template};
 use null3d_gpu::mock::MockBackend;
 use null3d_gpu::pass_role::{self, PassRole};
 use null3d_render::cpu_culled::{CpuCulledConfig, CpuCulledRenderer};
@@ -19,7 +20,7 @@ use null3d_render::effects::{EFFECT_FLOATS, Effect, EffectMaps, MAX_TEXTURES};
 use null3d_render::frame::{CanvasOutput, FrameBuilder};
 use null3d_render::gpu_driven::{GpuDrivenRenderer, RendererConfig};
 use null3d_render::graph::RenderGraph;
-use null3d_render::materials::{MapSlot, Shading};
+use null3d_render::materials::{MapSlot, Shading, feature};
 use null3d_render::output::{Antialias, SceneColor};
 use null3d_render::view::{Fullscreen, PassSource, View, ViewId, ViewNames, ViewTarget};
 
@@ -115,11 +116,16 @@ fn add_fullscreen_switched<B: FrameBuilder>(
 
 /// Adds an unlit screen in front of the camera whose material maps `texture`.
 fn add_screen<B: FrameBuilder>(world: &mut World<B>, texture: Handle) {
+    add_screen_with(world, texture, 0);
+}
+
+/// Adds a screen as [`add_screen`] does, whose material has the bits of `features`.
+fn add_screen_with<B: FrameBuilder>(world: &mut World<B>, texture: Handle, features: u32) {
     let settings = world.renderer.settings_mut();
     let mesh = settings.meshes_mut().add(&grid(1, 1)).unwrap() + 1;
     let material = settings
         .materials_mut()
-        .create(Shading::UnlitMap, 0, [1.0; 4])
+        .create(Shading::UnlitMap, features, [1.0; 4])
         .unwrap();
     settings
         .materials_mut()
@@ -258,6 +264,151 @@ fn passes_chain_before_and_after_the_camera_and_bind_their_textures_on_both_path
             &format!("WebGL2, {antialias:?}"),
         );
     }
+}
+
+/// Checks that a scene pass draws the objects that sample a texture made before the scene draws,
+/// without a name for it, and leaves out those that sample one made from the scene.
+fn check_scene_pass_samples<B: FrameBuilder>(
+    mut world: World<B>,
+    graph: impl Fn(&B) -> &RenderGraph,
+    path: &str,
+) {
+    let mut mock = MockBackend::default();
+    let map = world.add_view([0.0, 0.0, 3.0]);
+    let map_texture = world.show(map);
+    let field = add_fullscreen(&mut world, "Field", PassSource::None, EffectMaps::NONE);
+    let field_texture = world.show(field);
+    add_screen(&mut world, field_texture);
+    // A pass that reads the field alone, so its own texture is ready before the scene too.
+    let second = add_fullscreen(
+        &mut world,
+        "Second",
+        PassSource::None,
+        one_texture(field_texture),
+    );
+    let second_texture = world.show(second);
+    add_screen(&mut world, second_texture);
+    let chained = add_fullscreen(
+        &mut world,
+        "Chained",
+        PassSource::None,
+        one_texture(map_texture),
+    );
+    let last_texture = world.show(chained);
+    let last = add_fullscreen(
+        &mut world,
+        "Last",
+        PassSource::None,
+        one_texture(last_texture),
+    );
+    let shown = world.show(last);
+    add_screen(&mut world, shown);
+    let echo = add_fullscreen(&mut world, "Echo", PassSource::SceneColor, EffectMaps::NONE);
+    let echo_texture = world.show(echo);
+    add_screen(&mut world, echo_texture);
+    // A pass that carries on what the scene drew in the frame before, as a trail does.
+    let trail = add_fullscreen(
+        &mut world,
+        "Trail",
+        PassSource::None,
+        one_texture(echo_texture),
+    );
+    world.renderer.check_graph().unwrap();
+    // The rule holds in the frames that a pass draws and in those that it rests, by its cadence or
+    // since the page switched it off, while its texture keeps its last image.
+    let mut hidden = 0;
+    for frame in 0..16 {
+        let settings = world.renderer.settings_mut();
+        match frame {
+            4 => settings.set_view_every(field, 3),
+            7 => settings.set_view_enabled(field, false),
+            10 => settings.set_view_enabled(field, true),
+            _ => {}
+        }
+        world.step(&mut mock, frame == 0);
+        let now = world.renderer.settings().hidden_targets(map);
+        assert!(frame == 0 || now == hidden, "{path}: frame {frame}");
+        hidden = now;
+    }
+    let hides = |view: ViewId| hidden & (1 << view.index()) != 0;
+    assert!(!hides(field), "{path}: the field is ready before the map");
+    assert!(!hides(second), "{path}: so is a pass that reads the field");
+    assert!(hides(map), "{path}: the map does not show itself");
+    assert!(
+        hides(chained) && hides(last),
+        "{path}: a pass that reads the map, or a pass after it, runs too late"
+    );
+    assert!(
+        hides(echo) && hides(trail),
+        "{path}: a pass that reads the scene, or a pass after it, runs too late"
+    );
+    let steps = steps(graph(&world.renderer));
+    assert!(
+        step_of(&steps, "Field") <= step_of(&steps, "Opaque1"),
+        "{path}: {steps:?}"
+    );
+    assert!(
+        step_of(&steps, "Opaque1") < step_of(&steps, "Chained"),
+        "{path}: {steps:?}"
+    );
+}
+
+#[test]
+fn a_scene_pass_draws_what_samples_a_texture_made_before_the_scene_on_both_paths() {
+    let (webgpu, webgl2) = worlds(Antialias::None);
+    check_scene_pass_samples(webgpu, |r| r.render_graph(), "WebGPU");
+    check_scene_pass_samples(webgl2, |r| r.render_graph(), "WebGL2");
+}
+
+/// Checks that a scene pass draws one blended screen of two: the one that shows a texture made
+/// before the scene draws, and not the one that shows the pass's own.
+fn check_blended_samples<B: FrameBuilder>(mut world: World<B>, path: &str) {
+    let mut mock = MockBackend::default();
+    let map = world.add_view([0.0, 0.0, 3.0]);
+    let map_texture = world.show(map);
+    add_screen_with(&mut world, map_texture, feature::BLEND);
+    let field = add_fullscreen(&mut world, "Field", PassSource::None, EffectMaps::NONE);
+    let field_texture = world.show(field);
+    add_screen_with(&mut world, field_texture, feature::BLEND);
+    world.renderer.check_graph().unwrap();
+    let mut commands = world.step(&mut mock, true);
+    let built = commands.len();
+    commands.extend(world.step(&mut mock, false));
+    let draws = |view| blended_draws(&commands, built, view);
+    assert_eq!(draws(ViewId::CAMERA), 2, "{path}: the camera shows both");
+    assert_eq!(draws(map), 1, "{path}: the pass shows the field alone");
+}
+
+#[test]
+fn a_scene_pass_draws_blended_objects_that_sample_a_texture_made_before_the_scene() {
+    let (webgpu, webgl2) = worlds(Antialias::None);
+    check_blended_samples(webgpu, "WebGPU");
+    check_blended_samples(webgl2, "WebGL2");
+}
+
+/// The number of draws with a blended pipeline in `view`'s render passes, from the commands that
+/// follow the first `built`. All the commands name the pipelines and how each blends.
+fn blended_draws(commands: &[(Op, Vec<u32>)], built: usize, view: ViewId) -> usize {
+    let labels = [PassRole::Opaque, PassRole::Transparent]
+        .map(|role| pass_role::label(role, view.index() as u32));
+    let mut blends = std::collections::HashMap::new();
+    let (mut inside, mut blended, mut count) = (false, false, 0);
+    for (at, (op, o)) in commands.iter().enumerate() {
+        match op {
+            Op::CreateRenderPipeline => {
+                blends.insert(o[0], o[6] & state_flags::BLEND != 0);
+            }
+            Op::BeginRenderPass => {
+                inside = at >= built && o.len() >= 2 && labels.contains(&o[o.len() - 2]);
+            }
+            Op::EndRenderPass => inside = false,
+            Op::SetPipeline => blended = blends[&o[0]],
+            Op::DrawIndexed if inside && blended => count += 1,
+            Op::MultiDrawIndexed if inside && blended => count += o[0] as usize,
+            _ => {}
+        }
+    }
+    count
 }
 
 /// The number of draws that `view`'s full-screen pass makes in a frame's commands.
@@ -711,4 +862,166 @@ fn a_screen_samples_a_pass_that_runs_after_the_camera_on_both_paths() {
     let (webgpu, webgl2) = worlds(Antialias::Fxaa);
     replay_shown_echo(webgpu);
     replay_shown_echo(webgl2);
+}
+
+/// A full-screen pass and an effect that go, with a material whose end lets the engine free the
+/// pipelines that nothing uses, and then come back in the same places with the same shaders. They
+/// draw with new pipelines, as the old ones are gone.
+fn passes_that_come_back_get_new_pipelines<B: FrameBuilder>(mut world: World<B>) {
+    const EFFECT_TEMPLATE: u32 = PASS_TEMPLATE + 1;
+    let mut mock = MockBackend::with_capabilities(Capabilities::MSAA_FLOAT16);
+    let mut record = |world: &mut World<B>| {
+        world.record(true);
+        let commands = world.commands();
+        mock.replay(world.renderer.list(world.frame).words())
+            .unwrap();
+        world.frame += 1;
+        commands
+    };
+    let effect = Effect {
+        template: EFFECT_TEMPLATE,
+        depth: false,
+        bloom: None,
+        values: [0.0; EFFECT_FLOATS],
+        maps: EffectMaps::NONE,
+    };
+    for round in 0..3 {
+        let pass = add_fullscreen(&mut world, "Echo", PassSource::SceneColor, EffectMaps::NONE);
+        let settings = world.renderer.settings_mut();
+        settings.set_effect(0, Some(effect));
+        let materials = settings.materials_mut();
+        let material = materials.create(Shading::Unlit, 0, [1.0; 4]).unwrap();
+        let commands = record(&mut world);
+        for template in [PASS_TEMPLATE, EFFECT_TEMPLATE] {
+            let made = commands
+                .iter()
+                .filter(|(op, o)| *op == Op::CreateRenderPipeline && o[1] == template);
+            assert_eq!(made.count(), 1, "template {template} in round {round}");
+        }
+        record(&mut world);
+        let settings = world.renderer.settings_mut();
+        settings.remove_view(pass);
+        settings.set_effect(0, None);
+        settings.materials_mut().destroy(material).unwrap();
+        let commands = record(&mut world);
+        assert_eq!(count(&commands, Op::DestroyPipeline), 2);
+        record(&mut world);
+    }
+}
+
+#[test]
+fn a_pass_or_an_effect_that_comes_back_gets_a_new_pipeline() {
+    for antialias in [Antialias::None, Antialias::Msaa] {
+        let (webgpu, webgl2) = worlds(antialias);
+        passes_that_come_back_get_new_pipelines(webgpu);
+        passes_that_come_back_get_new_pipelines(webgl2);
+    }
+}
+
+/// How the effects of a check draw as one: in a group of their own, or folded into the final pass.
+#[derive(Clone, Copy)]
+enum Joined {
+    Group,
+    Fold,
+}
+
+/// Two effects that join, of which the second goes and comes back, with a material whose end lets
+/// the engine free the joined pipeline and the second effect's. Another effect then takes the second
+/// one's place, with a joined shader of its own, while the first joined pipeline still lives. The
+/// effects draw alone until the joined pipeline of the present ones is built.
+fn joined_effects_draw_with_their_own_pipeline<B: FrameBuilder>(mut world: World<B>, how: Joined) {
+    const FIRST: u32 = PASS_TEMPLATE + 1;
+    const SECOND: u32 = PASS_TEMPLATE + 2;
+    const JOINED: u32 = PASS_TEMPLATE + 3;
+    const THIRD: u32 = PASS_TEMPLATE + 4;
+    const OTHER_JOINED: u32 = PASS_TEMPLATE + 5;
+    let mut mock = MockBackend::with_capabilities(Capabilities::MSAA_FLOAT16);
+    let mut templates = std::collections::HashMap::new();
+    // Records and replays a frame, and returns the effects' templates that it draws with.
+    let mut frame = |world: &mut World<B>| {
+        world.record(true);
+        let commands = world.commands();
+        mock.replay(world.renderer.list(world.frame).words())
+            .unwrap();
+        world.frame += 1;
+        let mut drawn: Vec<u32> = Vec::new();
+        for (op, o) in &commands {
+            match op {
+                Op::CreateRenderPipeline => {
+                    templates.insert(o[0], o[1]);
+                }
+                Op::SetPipeline => drawn.extend(templates.get(&o[0]).filter(|&&t| t >= FIRST)),
+                _ => {}
+            }
+        }
+        drawn
+    };
+    let effect = |template| Effect {
+        template,
+        depth: false,
+        bloom: None,
+        values: [0.0; EFFECT_FLOATS],
+        maps: EffectMaps::NONE,
+    };
+    let join = |world: &mut World<B>, template| {
+        let settings = world.renderer.settings_mut();
+        match how {
+            Joined::Group => settings.set_effect_group(0, 2, template),
+            Joined::Fold => settings.set_effect_fold(0, template),
+        }
+    };
+    // Runs frames until the effects draw with `template`, which `alone` draw before.
+    let mut settle = |world: &mut World<B>, alone: [u32; 2], template: u32| {
+        let mut waited = 0;
+        loop {
+            let drawn = frame(world);
+            if drawn == [template] {
+                break;
+            }
+            assert_eq!(drawn, alone, "the effects draw alone before they join");
+            waited += 1;
+            assert!(waited < 10, "the effects never joined");
+        }
+        waited
+    };
+    world.pipelines_built = 0;
+    let settings = world.renderer.settings_mut();
+    settings.set_effect(0, Some(effect(FIRST)));
+    settings.set_effect(1, Some(effect(SECOND)));
+    join(&mut world, JOINED);
+    settle(&mut world, [FIRST, SECOND], JOINED);
+    world.pipelines_built = u32::MAX;
+    for _ in 0..3 {
+        let materials = world.renderer.settings_mut().materials_mut();
+        let material = materials.create(Shading::Unlit, 0, [1.0; 4]).unwrap();
+        settle(&mut world, [FIRST, SECOND], JOINED);
+        let settings = world.renderer.settings_mut();
+        settings.set_effect(1, None);
+        settings.materials_mut().destroy(material).unwrap();
+        join(&mut world, 0);
+        settle(&mut world, [FIRST, FIRST], FIRST);
+        let settings = world.renderer.settings_mut();
+        settings.set_effect(1, Some(effect(SECOND)));
+        join(&mut world, JOINED);
+        let waited = settle(&mut world, [FIRST, SECOND], JOINED);
+        assert!(waited > 0, "the second effect builds before the two join");
+    }
+    world
+        .renderer
+        .settings_mut()
+        .set_effect(1, Some(effect(THIRD)));
+    join(&mut world, OTHER_JOINED);
+    let waited = settle(&mut world, [FIRST, THIRD], OTHER_JOINED);
+    assert!(waited > 0, "the third effect builds before the two join");
+}
+
+#[test]
+fn joined_effects_never_draw_with_a_pipeline_that_is_gone_or_of_other_effects() {
+    for how in [Joined::Group, Joined::Fold] {
+        for antialias in [Antialias::None, Antialias::Msaa] {
+            let (webgpu, webgl2) = worlds(antialias);
+            joined_effects_draw_with_their_own_pipeline(webgpu, how);
+            joined_effects_draw_with_their_own_pipeline(webgl2, how);
+        }
+    }
 }

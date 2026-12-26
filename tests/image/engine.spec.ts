@@ -104,6 +104,55 @@ if (!singleThreaded) throw new Error('no single-threaded engine mode');
 const drawingOnPage = ENGINE_MODES.find(({ name }) => name === 'drawing on the main thread');
 if (!drawingOnPage) throw new Error('no mode that draws on the main thread');
 
+/** The scripts of the workers that the engine starts first. */
+const START_WORKERS = {
+	probe: PROBE_WORKER,
+	sketch: /\/sketch-worker[^/]*\.(js|ts)(\?|$)/,
+	render: /\/render-worker[^/]*\.(js|ts)(\?|$)/,
+} as const;
+
+/** How long the server holds a worker's second copy, in ms: longer than a fast line ever takes. */
+const COPY_HELD_MS = 15_000;
+
+// On a slow line the engine core's download can take all the bytes, so that the browser gives up on a
+// worker's script, and the second copy of it takes long too. The start waits for that copy, and the
+// worker then draws: the page must neither fail nor draw on its own thread for the whole session.
+const pipelined = THREADED_MODES[0] as EngineMode;
+for (const [role, script] of Object.entries(START_WORKERS)) {
+	test(`a start waits for the slow second copy of the ${role} worker, and a worker draws`, async ({
+		page,
+	}) => {
+		let asked = 0;
+		await routeUntilEnded(page.context(), script, async (route) => {
+			if (asked++ === 0) return route.abort('timedout');
+			await new Promise((resolve) => setTimeout(resolve, COPY_HELD_MS));
+			await route.fallback();
+		});
+		await page.goto(`engine.html?gpu=webgl2&seconds=1&${pipelined.query}`);
+		const result = await pageResult<EngineResult & { error?: string }>(page, 60_000);
+		expect(result.error).toBeUndefined();
+		expect(engineProblems(result, pipelined, 'webgl2', notPacing)).toEqual([]);
+		expect(asked).toBeGreaterThan(1);
+	});
+}
+
+// A worker fails to start when a file that its script imports does not load, as it does when the
+// script itself does not. The probe worker gets a copy after both.
+test('a start gives the probe worker a copy when a file that its script imports does not load', async ({
+	page,
+}) => {
+	let asked = 0;
+	await routeUntilEnded(page.context(), /\/lost-import\.js/, (route) => route.abort('timedout'));
+	await routeUntilEnded(page.context(), PROBE_WORKER, (route) =>
+		asked++ === 0 ? replaceProbe(route, "import './lost-import.js';") : route.fallback(),
+	);
+	await page.goto(`engine.html?gpu=webgl2&seconds=1&${pipelined.query}`);
+	const result = await pageResult<EngineResult & { error?: string }>(page, 60_000);
+	expect(result.error).toBeUndefined();
+	expect(engineProblems(result, pipelined, 'webgl2', notPacing)).toEqual([]);
+	expect(asked).toBeGreaterThan(1);
+});
+
 // A page gets the shared memory maximum that its memory option asks for, and the ?memory= switch
 // wins over the option. The single-threaded build's memory is not shared, so it has none.
 for (const mode of ENGINE_MODES) {
@@ -566,6 +615,7 @@ const FIRST_USE_SWITCHES: Partial<Record<ShaderFeature, string>> = {
 	// pages draw the flat layer alone, so each keeps the one file that its own feature loads.
 	sky: '&cloudSteps=0',
 	physical_sky: '&cloudSteps=0',
+	star_map: '&cloudSteps=0',
 	// The moment layer draws only while the page turns it on.
 	moment: '&moments=on',
 };
@@ -590,11 +640,13 @@ const FEATURE_EXTRAS: Partial<Record<ShaderFeature, readonly ShaderFeature[]>> =
  * null where the path has no file for it: WebGPU morphs in the skinning pass, only WebGPU reads
  * index-only instance data and culls by occlusion on the GPU, only WebGPU copies a view's
  * image, where WebGL2 draws the view into its target directly, and only WebGPU builds the pass
- * that picks a mesh's cluster patches, where WebGL2 picks them on the job workers instead.
+ * that picks a mesh's cluster patches, where WebGL2 picks them on the job workers instead. A
+ * parallax build moves vertices too, so its file is that of both features.
  */
 const FEATURE_FILE_OWNERS: Partial<
-	Record<ShaderFeature, Partial<Record<'webgpu' | 'webgl2', ShaderFeature | null>>>
+	Record<ShaderFeature, Partial<Record<'webgpu' | 'webgl2', string | null>>>
 > = {
+	parallax: { webgpu: 'displacement-and-parallax', webgl2: 'displacement-and-parallax' },
 	morph: { webgpu: 'skinning' },
 	instance_index: { webgl2: null },
 	occlusion: { webgl2: null },
@@ -611,6 +663,10 @@ const FIRST_USE_ALSO: Partial<Record<ShaderFeature, ShaderFeature>> = {
 	color_copy: 'transmission',
 	// The layered clouds draw only in the physical sky, whose own shader loads with them.
 	cloud_layers: 'physical_sky',
+	// The physical sky's own file holds the tables that a sky with a star map reads.
+	star_map: 'physical_sky',
+	// The blur reads how far each surface moved, which the motion pass draws.
+	motion_blur: 'motion',
 };
 
 /**

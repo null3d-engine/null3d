@@ -26,9 +26,13 @@ impl QueryMeshes for SceneSettings {
     /// Both faces for a double-sided material, and front faces for any other, as three.js's
     /// `Raycaster` tests a material's `side`.
     fn side(&self, material: u32) -> Side {
-        if material != NO_MATERIAL
-            && self.materials().features(material - 1) & feature::DOUBLE_SIDED != 0
-        {
+        if material == NO_MATERIAL {
+            return Side::Front;
+        }
+        let features = self.materials().features(material - 1);
+        if self.materials().only_casts(material - 1) {
+            Side::Neither
+        } else if features & feature::DOUBLE_SIDED != 0 {
             Side::Double
         } else {
             Side::Front

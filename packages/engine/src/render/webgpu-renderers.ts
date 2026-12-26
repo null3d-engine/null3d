@@ -281,7 +281,7 @@ class WebGPUSceneRenderer implements Renderer {
 	}
 
 	get building(): boolean {
-		return this.backend.building;
+		return this.frames.building;
 	}
 
 	get holding(): boolean {
@@ -369,7 +369,7 @@ class WebGPUSceneRenderer implements Renderer {
 	}
 
 	finished(): Promise<boolean> {
-		return deviceFinished(this.device);
+		return deviceFinished(this.device, () => this.backend.browserBuilds);
 	}
 
 	drawBlank(): void {

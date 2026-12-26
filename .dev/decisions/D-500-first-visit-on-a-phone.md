@@ -26,7 +26,7 @@ The scene is `bench/research/first-visit`: a procedural scene with 10 custom mat
 | Unused programs left out | 9.1, 8.7 s | 5.1 to 6.4 s |
 | And compiles paced, with the page free | 8.1, 8.0 s | 4.9 to 5.8 s |
 
-- **Unused programs.** `preload` compiled one program for each mix of a feature's bits. The scene drew with 31 of 91 programs. Now a preload compiles only the passes, sprites and lines ahead. The start makes 44 programs from 1.96 MB of GLSL on a Mac, where it made 91 from 7.05 MB, and 36 from 1.86 MB on the phone.
+- **Unused programs.** `preload` compiled one program for each mix of a feature's bits. The scene drew with 31 of 91 programs. That work left a preload to compile only the passes, sprites and lines ahead, and [D-56](D-56-first-use-shader-files.md) holds the rule since then. The start makes 44 programs from 1.96 MB of GLSL on a Mac, where it made 91 from 7.05 MB, and 36 from 1.86 MB on the phone.
 - **The frozen page.** With tens of compiles queued, Safari answered `COMPLETION_STATUS_KHR` only once most were done: one question took 16.6 to 16.8 s. With at most 6 at a time, each answer came at once.
 - **The first draws.** In a page of 12 programs, the first round of draws took 2.3 s after every program had compiled. Every later round, with new programs, took 23 to 54 ms. So this cost comes once in a browser session, not with each program, and drawing each program ahead saves nothing per program. Nor does it hide the first cost: on a new session, 12 programs took 5.69 s with a draw as soon as each was ready, and 5.78 s with every draw at the end.
 
@@ -231,7 +231,7 @@ No picture changes: each change moves or removes a compile or a download.
 
 Built:
 
-- **A preload compiles only what the files alone settle**: passes, sprites and lines. The files of the other features still load early.
+- **A preload compiles only what a scene is sure to draw or has few builds of** ([D-56](D-56-first-use-shader-files.md)). The files of the other features still load early.
 - **At most 6 WebGL2 programs compile at a time**, in the order that they came, and those that a frame waits for go first (`ProgramQueue`).
 - **`onProgress` reports `pipelines` between the setup's end and the first frame**, without `scene.warmUp()`.
 - **The builds of later frames wait until the GPU has finished the first frame** (`holdBuilds`).

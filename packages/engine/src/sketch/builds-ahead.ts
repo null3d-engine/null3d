@@ -418,6 +418,7 @@ export class BuildsAhead {
 				settings.shadowFilter,
 				settings.farCascadeInterval,
 				settings.followMovingCasters,
+				settings.softShadowSamples,
 			) !== 0 ||
 			glue.setBloomChain(settings.bloomSize, 0) !== 0 ||
 			glue.setAoScale(Math.round(settings.aoScale * FULL_SCALE)) !== 0 ||
@@ -425,6 +426,7 @@ export class BuildsAhead {
 			glue.setBounceRays(screenLight ? settings.bounceRays : 0) !== 0 ||
 			glue.setContactSteps(screenLight ? settings.contactShadowSteps : 0) !== 0 ||
 			glue.setDofTaps(settings.dofSamples) !== 0 ||
+			glue.setMotionBlurSamples(settings.motionBlurSamples) !== 0 ||
 			glue.setSubsurfaceTaps(settings.subsurfaceSamples) !== 0 ||
 			glue.setExposureMeter(EXPOSURE_METERS[settings.exposureMeter]) !== 0 ||
 			glue.setFogSlices(settings.fogSlices) !== 0 ||

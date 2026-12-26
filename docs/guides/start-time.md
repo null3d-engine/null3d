@@ -371,9 +371,11 @@ While the engine holds frames or replays, the sketch's `assets` calls run one at
 
 A scene that streams its content, such as a splat scan, can draw once the parts nearest the camera are in. The rest then stream in after the first frame. The engine's splat demo drew its first frame after 8.8 seconds that way, over the simulated phone connection. It took 29.1 seconds when it waited for every part. The [splats demo](https://github.com/null3d-engine/null3d/tree/main/examples/splats) streams the scan's nearest chunks first.
 
-A model that appears after the first frame draws once its pipelines are built, on both GPU paths. Without `KHR_parallel_shader_compile`, as in Chrome on some Android phones, the WebGL2 programs compile one at a time between frames, and the programs that a frame draws with go first. Each compile can hold a frame for most of a second on such a phone, and an object whose program waits draws nothing until its turn. To show a later group of models whole, load it in a later residency group, create its objects hidden, and wait for `scene.warmUp()` and `engine.resident(group)` together, as [A later loading stage](loading-screens.md#a-later-loading-stage) shows. The wait works in a production build too, where the shader files of a new material load on first use.
+A model that appears after the first frame draws once its pipelines are built, on both GPU paths. On WebGPU the engine gives the browser a few pipelines at a time: one for each processor that the browser reports, and at least four. The pipelines that a frame draws with go first. So a model that arrives with many others can wait for its turn. Without `KHR_parallel_shader_compile`, as in Chrome on some Android phones, the WebGL2 programs compile one at a time between frames, and the programs that a frame draws with go first. Each compile can hold a frame for most of a second on such a phone, and an object whose program waits draws nothing until its turn. To show a later group of models whole, load it in a later residency group, create its objects hidden, and wait for `scene.warmUp()` and `engine.resident(group)` together, as [A later loading stage](loading-screens.md#a-later-loading-stage) shows. The wait works in a production build too, where the shader files of a new material load on first use.
 
-On such a phone, a `scene.warmUp()` after the first frame waits for every program in the queue, not only for the ones that its objects need. The queue also holds the programs of hidden objects that the scene created before, and they compile first. While the frames draw, the queue compiles one program before each frame, and a warm-up does not speed it up. On Creek on a Pixel 9, the queue held about 100 seconds of compiles after the first frame. So start a warm-up for a later area well before the player gets there, or create fewer hidden objects up front.
+On such a phone, a `scene.warmUp()` after the first frame waits for every program in the queue, not only for the ones that its objects need. The queue also holds the programs of hidden objects that the scene created before, and they compile first. While the frames draw, the queue compiles one program before each frame, and a warm-up does not speed it up. Each program takes about 0.35 to 0.8 seconds on a Pixel 9. So 10 hidden programs take some 5 seconds, and 250 take well over a minute. `engine.settled` waits for the same queue, so a loading screen that awaits it waits for the programs of hidden objects too. So start a warm-up for a later area well before the player gets there, or create fewer hidden objects up front.
+
+The queue also builds a program again when its shader changes in play, as when a light first takes an `angularSize` or the first clouds cast shadows. The old program draws until the new one is ready, so nothing disappears and no frame waits for more than one compile. The objects in view change first.
 
 The same holds for work that the first view does not need. Light maps that a scene can draw without, such as a sky's environment, need not be awaited: hand them over when they land. Make a map that only one mode of the page uses, such as a studio's room light, when that mode is first picked.
 
@@ -396,7 +398,9 @@ A phone on the WebGL2 path pays more for each later stage. On a Galaxy S24 with 
 
 Chrome drew nothing on the page during that warm-up, so the screen froze for 2 to 4 seconds at a time. No loading animation can move through such a freeze.
 
-So on that path, leave the optional effects out at the lightest preset, such as bloom, depth of field and lit fog. Each one adds programs to every warm-up. On a content page, keep stills in the scene's place while the later stages build. Show the canvas once they have all built ([3D scenes on content pages](content-pages.md#show-stills-until-the-scene-has-built)).
+Each effect in the first frame adds programs to that warm-up. Low draws no depth of field and no lit fog, so a phone's first frame builds neither. Warm up the effects that stay on at Low, such as bloom, behind the loading screen with the rest of the first view.
+
+On a content page, keep stills in the scene's place while the later stages build. Show the canvas once they have all built ([3D scenes on content pages](content-pages.md#show-stills-until-the-scene-has-built)).
 
 The engine's own passes add pipelines too, and the first frame builds only those that it draws with:
 
@@ -425,7 +429,7 @@ One plant shader in an engine demo needed 18 builds. On an iPhone 17, they held 
 To need fewer builds:
 
 - Give the meshes that share a shader the same attributes. Export every model of a kind with the same set.
-- Give those attributes the same number format too, because a UV set in 32-bit floats and one in 16-bit integers make two layouts. The asset tool keeps floats for a UV set with a value outside 0 to 1, or with triangles too narrow for 16 bits.
+- Give those attributes the same number format too, because a UV set in 32-bit floats and one in 16-bit integers make two layouts. The asset tool keeps floats for a UV set with a value outside 0 to 1, or with triangles too narrow for 16 bits. It keeps floats for vertex colors with a value above 1 too. Store such colors at half strength, and double them again with each copy's instance color.
 - Give every batch of a shader `colors: true`, or none. White changes no color. In the demo above, this step alone cut 18 builds to 12.
 - Pass a choice as a uniform where both sides cost little, instead of making a second material with another option.
 - Keep a cut-out apart from solid parts. The cut-out test on solid parts slows every frame on a phone.

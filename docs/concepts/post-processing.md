@@ -1,7 +1,7 @@
 ---
 id: concepts/post-processing
 title: The post-processing chain
-summary: "The passes after the scene: ambient occlusion, reflections, custom effects, depth of field, bloom, exposure, outlines and the final pass's tone mapping."
+summary: "The passes after the scene: ambient occlusion, reflections, custom effects, depth of field, motion blur, bloom, exposure, outlines and the final pass's tone mapping."
 ---
 
 # The post-processing chain
@@ -24,12 +24,14 @@ flowchart LR
     taa --> fog["Volumetric fog:<br/>adds the light in the fog"]
     fog --> custom["Custom effects:<br/>joined into few passes"]
     custom --> dof["Depth of field:<br/>three steps at half size,<br/>then a composite"]
-    dof --> down["Bloom's steps down:<br/>each level half the size<br/>of the one before"]
+    dof --> blur["Motion blur:<br/>four steps on streaks,<br/>then a gather"]
+    blur --> down["Bloom's steps down:<br/>each level half the size<br/>of the one before"]
     down --> up["Bloom's steps up:<br/>each level blends in<br/>the one below"]
-    dof --> meter["Exposure meter:<br/>a histogram or a downsample<br/>into one texel"]
+    blur --> meter["Exposure meter:<br/>a histogram or a downsample<br/>into one texel"]
     up --> meter
-    meter --> final["Final pass: applies the adapted exposure,<br/>smooths edges with FXAA<br/>in the FXAA mode,<br/>blends in bloom, then<br/>the vignette and tone mapping"]
-    dof --> final
+    meter --> local["Local exposure:<br/>three small steps measure<br/>how bright each place is"]
+    local --> final["Final pass: applies the adapted exposure,<br/>smooths edges with FXAA<br/>in the FXAA mode,<br/>applies local exposure,<br/>blends in bloom, then<br/>the vignette and tone mapping"]
+    blur --> final
     up --> final
     mask["Outline mask:<br/>outlined objects"] --> line
     final --> line["In the same pass:<br/>the outline's line,<br/>the color grading table,<br/>then dithering"]
@@ -42,8 +44,8 @@ flowchart LR
 
 1. Before the opaque objects shade, the depth prepass draws depth. Ambient occlusion and screen-space reflections read it.
 2. The scene passes draw linear color with no upper limit into a float target, the scene color. The exposure scales each light and color as it enters, so the scene color holds exposed color. The opaque pass darkens its ambient light with the occlusion and reflects the frame before's colors where the reflections' rays hit. With temporal anti-aliasing on, its resolve blends the frame into the one before, before the HDR effects.
-3. The HDR effects read the scene color in this order: the volumetric fog's light ([Sky, fog and environment light](environment.md#volumetric-fog)), custom effects, depth of field, then bloom. The [light shafts demo](https://github.com/null3d-engine/null3d/tree/main/examples/light-shafts) shows that stage at golden hour, with sun rays between the trunks.
-4. In the FXAA mode, which Low uses on most devices, the final pass smooths edges with FXAA. It adds the effects' results, darkens the edges with the vignette and applies the tone curve: AgX with a punchy look by default, which keeps the hues of bright colors ([Color management](color-management.md#exposure-and-tone-mapping)). Then it encodes sRGB.
+3. The HDR effects read the scene color in this order: the volumetric fog's light ([Sky, fog and environment light](environment.md#volumetric-fog)), custom effects, depth of field, motion blur, then bloom. The [light shafts demo](https://github.com/null3d-engine/null3d/tree/main/examples/light-shafts) shows that stage at golden hour, with sun rays between the trunks.
+4. In the FXAA mode, which Low uses on most devices, the final pass smooths edges with FXAA. It applies local exposure, adds bloom's glow, darkens the edges with the vignette and applies the tone curve: AgX with a punchy look by default, which keeps the hues of bright colors ([Color management](color-management.md#exposure-and-tone-mapping)). Then it encodes sRGB.
 5. In the same pass, it draws the outline's line, applies the color grading table when the sketch sets one, and dithers last.
 
 Steps 4 and 5 run as one pass only while the render scale cannot drop below the whole canvas. It can drop while the governor runs, as on phones and tablets by default, and then the work splits in two ([Below the whole canvas's render scale](#below-the-whole-canvass-render-scale)).
@@ -116,16 +118,17 @@ Bloom works before the tone mapping, so it never clips at white on its own. On a
 <summary>Technical details: how bloom draws</summary>
 
 1. Steps down. The first step reads the scene color into the largest level, the base. It keeps the light that passes `threshold`, and limits each color to what a 16-bit float holds. A color that is not a number (NaN) becomes black there, so one bad pixel cannot spread over the picture.
-2. The first step also scales down a very bright color, in its own hue, until no channel passes a ceiling. The ceiling is 128 times the larger of white and the threshold's upper edge. A sun's or a moon's disc can be thousands of times brighter than white. Without the ceiling, its coarse levels would show as a flat, square block.
-3. Each later step reads the level above into the next level. Each step down reads 13 texels around each texel, with the weights of Call of Duty: Advanced Warfare's bloom. The first step also takes a Karis average: a very bright group of texels counts less. So a small bright point does not flicker as it moves.
-4. Steps up. From the smallest level back to the base, each step blurs the level below with a 3 x 3 tent filter. It blends the result into its own level. The base then holds the light of every level, each with its share of the glow.
-5. The final pass reads the base for each pixel, and blends it into the scene color before the tone mapping. It takes one linear read of the base. On Low the base is coarse, and on a canvas whose short side passes 256 pixels one of its texels spans more than 4 pixels. There the pass takes four taps of a smooth cubic filter instead, so a small, bright light such as the moon glows rounded, not square.
+2. The first step reads every pixel of the scene once, or blocks of 2 x 2 pixels where one texel of the base spans 4 pixels or more. Each read counts for the texels around it by its distance to them, and its shares add up to one. So a small bright point adds the same light wherever it lies, and its glow does not flicker as it moves.
+3. The first step also holds back a small, very bright light, in its own hue. Above the larger of white and the threshold's upper edge the hold is gentle: a lone lamp 60 times brighter than white and one pixel in radius loses 30% of its glow, and one of 5 pixels 7%. From 50 times that value it is strong: ten times more light gives about 1.3 times the glow. A wide bright area is not held back, such as the sky around the sun behind thin cloud. It gives its whole light, up to 64 times that value. Between the two, the step goes by how even the light is over one texel of the base. A sun's or a moon's disc can be thousands of times brighter than white. Without the hold and the limit, its coarse levels would show as a flat, square block. With one sample per pixel, a very bright light smaller than a few pixels glows less than with MSAA, because fewer of the pixels that it touches hold its light.
+4. Each later step reads the level above into the next level, with 13 texels around each texel and the weights of Call of Duty: Advanced Warfare's bloom. At the picture's edges the steps read the picture as if a mirror stood there, so a light near an edge keeps its glow.
+5. Steps up. From the smallest level back to the base, each step blurs the level below with a 3 x 3 tent filter. It blends the result into its own level. The base then holds the light of every level, each with its share of the glow.
+6. The final pass reads the base for each pixel, and blends it into the scene color before the tone mapping. It takes one linear read of the base. On Low the base is coarse, and on a canvas whose short side passes 256 pixels one of its texels spans more than 4 pixels. There the pass takes four taps of a smooth cubic filter instead, so a small, bright light such as the moon glows rounded, not square.
 
 </details>
 
 ### The size of the base
 
-The quality setting `bloomSize` sets the base's texels on the canvas's shorter side. It is 512 on the Medium, High and Ultra presets, and 64 on Low, which phones run. A smaller base has fewer levels. Its finest levels fold into the base with their shares, so the glow keeps its size, with a softer core. The base never takes more than half the canvas's shorter side.
+The quality setting `bloomSize` sets the base's texels on the canvas's shorter side. It is 512 on the Medium, High and Ultra presets, and 64 on Low, which phones run. A smaller base has fewer levels. Its finest levels fold into the base with their shares, so the glow keeps its size, with a softer core. The base never takes more than half the shorter side of the drawn image. There its levels fall between the sizes that the weights stand for, so each weight goes to the two levels around its size. The glow then has the same width at any canvas size.
 
 ```ts
 quality.set({ bloomSize: 256 });
@@ -140,10 +143,9 @@ With the default weights, bloom draws 15 small passes: 8 steps down and 7 steps 
 <details>
 <summary>Technical details: what bloom costs</summary>
 
-- The chain's work does not follow the render scale. A lower scale changes only where the first step reads, and a new scale makes no new target.
-- At 1920 x 1080, with a base of 512, bloom reads about 7.6 texels for each pixel of the canvas, over all its passes. On a phone's canvas of 540 x 932 at a base of 128, it reads about 2.7.
+- A lower render scale makes the chain's work smaller only where half the drawn image has fewer rows than the base. A new scale makes no new target: each level draws into a corner of the target that it has.
+- At 1920 x 1080, with a base of 512, bloom reads about 8.7 texels for each pixel of the canvas, over all its passes. At 2560 x 1440 it reads about 7.1, and at 3840 x 2160 about 2.9. On a phone's canvas of 540 x 932 at Low's base of 64, it reads about 5.2.
 - Its levels hold 16-bit floats, whatever the scene color's format. In a smaller float format the rounding of the chain's many steps adds up, and the glow loses light. At 1920 x 1080 with a base of 512, the levels take about 5 MB.
-- The bloom scene of the engine's effect cost test ran on a MacBook Pro in Chrome, with WebGPU at 1920 x 1080. Bloom added 0.79 to 0.85 ms of GPU time per frame at a render scale of 1, and 0.79 ms at 0.5. A base of 128 added 0.52 to 0.66 ms.
 
 </details>
 
@@ -166,7 +168,7 @@ post.set({ dof: { aperture: 1.8, focusPoint: [0, 1, 0] } });
 <summary>Technical details: how depth of field draws</summary>
 
 1. The setup step reads four pixels of the scene's color and depth for each texel of a target at half the render size. It finds each pixel's blur, and writes their color with the smallest blur. In-focus color counts less in the average, so sharp detail does not bleed into the blur.
-2. The gather reads a spiral of taps over a disk around each texel, or over a polygon when the aperture has blades. A tap adds to the far field only where both its own blur and the texel's reach it. It adds to the near field wherever its own blur reaches the texel.
+2. The gather reads a spiral of taps over a disk around each texel, or over a polygon when the aperture has blades. A tap adds to the far field only where both its own blur and the texel's reach it. It adds to the near field wherever its own blur reaches the texel. Both fields grow in as the blur does, so a floor that comes toward the camera blurs with no line across it.
 3. A small tent filter smooths the gather.
 4. The composite mixes the blur into each pixel of the scene's color at the render size. The pixel's own blur, read from the full-size depth, decides how much, and so does how much of it the near field covers.
 
@@ -203,6 +205,53 @@ The engine's effect cost test timed its scene on a MacBook Pro in Chrome, at 192
 - Its half-size targets take 8 bytes per texel. The setup's and the tent's share one texture, so the three take about 4 bytes per pixel of the canvas. The composite's target takes 8 bytes per pixel. They exist only while it draws.
 
 </details>
+
+## Motion blur
+
+Motion blur draws the streaks that things leave on film while the shutter is open. It reads how far each pixel moved since the last frame, from the camera's move and the object's own, and blurs the picture along that line. It suits fast scenes only. A calm scene looks better sharp.
+
+[The post-processing API](../api/post.md#motion-blur) lists the settings, and shows how a page honors a visitor's wish for reduced motion. The [`motion_blur.rs`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/motion_blur.rs) module draws the passes, and [`motion_blur.wgsl`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/motion_blur.wgsl) gathers the blur.
+
+```ts
+post.set({ motionBlur: { shutter: 0.5, maxBlur: 0.05 } });
+```
+
+<details>
+<summary>Technical details: how motion blur draws</summary>
+
+1. The setup step finds each pixel's streak. It takes the camera's part from the depth and the last view, and adds the object's part from the [motion target](render-graph.md#motion-vectors). It scales the sum to the time that the shutter is open, and caps its length.
+2. Two steps reduce the streaks to tiles as wide as a streak can reach. Each tile keeps two streaks: its longest, and the one that reaches farthest across it.
+3. A step joins each tile's streaks with those of its neighbors, so a tile next to a fast object knows that the object can reach into it.
+4. The gather reads the color in pairs of samples at the render size. Half of them lie along the tile's longest streak. The other half lie along the pixel's own, or along the tile's second streak where the pixel's own adds nothing new. A sample behind the pixel counts as far as the pixel's own streak reaches. A sample in front of it counts as far as the sample's streak reaches.
+5. Each sample counts for the share of the shutter's time that its surface covers the pixel, and only along its own direction. So two objects that cross each keep their own streak.
+
+</details>
+
+- A still object in front of a moving background keeps its edges. A moving object spreads over the still background behind it.
+- An object that jumps to a new place draws no streak of its own. The motion pass judges the whole object by its origin, as the camera sees it. So an object that the camera follows stays sharp, and the tips of a fast rotor blur as its hub does.
+- A pixel whose neighborhood does not move reads its color once and keeps it exactly.
+- The samples start at a different offset in each pixel, so a few samples draw a fine grain and not separate ghosts. More samples make the grain finer.
+- It runs after depth of field and before bloom, on linear HDR color. A bright light therefore draws a bright streak, and bloom glows from the streak.
+- It works with MSAA, with FXAA and with [temporal anti-aliasing](#temporal-anti-aliasing), whose resolve runs before it on the sharp picture.
+- An object that the sketch moves in fixed steps, with no movement in some frames, gets a streak in some frames only. Move it in every frame, or interpolate between the steps.
+- The picture holds no color for what a moving object hides. Inside the object's soft edge, the blur fills in with the background from beside the object. Over a busy background and at a long shutter, the old outline can show faintly.
+- Where three or more things cross in one small area, the blur follows two of their directions.
+- Volumetric fog, particles and other blended surfaces write no motion of their own. They blur with the surface behind them.
+- Custom effects that would fold into the final pass draw in passes of their own while it is on, as while bloom is on.
+
+### Where motion blur draws
+
+The quality setting `motionBlurSamples` sets the samples of the gather: 6 on Low, 10 on Medium, 16 on High and 24 on Ultra. Each preset draws streaks of the same length. A new count changes only the gather's settings, so it makes no GPU object. At 0, motion blur draws nothing:
+
+```ts
+quality.set({ motionBlurSamples: 0 });
+```
+
+Some WebGL2 devices cannot draw the motion target, for the reasons in [Temporal anti-aliasing](#temporal-anti-aliasing). Motion blur still draws there, from the depth and the camera's last view. The camera's moves then blur the still scene, and an object's own motion adds no streak.
+
+### What motion blur costs
+
+Motion blur adds two passes at the render size and three on small targets. The motion pass also draws the objects that moved. While it is off, it costs nothing: none of its passes run, and its shaders do not download until the first `post.set({ motionBlur })`.
 
 ## Automatic exposure
 
@@ -244,6 +293,42 @@ It needs HDR color, as bloom does. In WebGPU's compatibility mode with MSAA, tur
 
 The meter adds two small steps and reads only a grid of the image, so its cost hardly follows the canvas's size. While automatic exposure is off, it costs nothing: none of its steps run, the final pass skips its texel, and its shaders do not download until the first `post.set({ autoExposure })`.
 
+## Local exposure
+
+Local exposure brings the dark and the bright places of one picture closer together, so a shaded lane and the sky above it both show detail. It works on the brightness around each pixel, not on the pixel alone. A tone curve that lifts dark pixels also lowers the contrast between them. Local exposure lifts a dark place as a whole, so the texture of a wall inside it keeps its contrast. [The post-processing API](../api/post.md#local-exposure) lists the settings.
+
+```ts
+post.set({ localExposure: { shadows: 0.7, highlights: 0.85 } });
+```
+
+Three small steps run each frame, after automatic exposure's meter and before the final pass. The [`local_exposure.wgsl`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/local_exposure.wgsl) shader holds them:
+
+1. **Light.** An image of 240 x 140 texels takes the mean brightness of the picture, in stops from middle gray, after the automatic exposure's factor.
+2. **Grid.** The values go into a bilateral grid: 24 x 14 cells across the picture, times 16 slices, one for each stop of brightness. A cell of a slice holds only the pixels near that place that are about that bright.
+3. **Atlas.** One texture takes the grid, blurred over neighboring cells and slices, and beside it a wide blur of the light image that knows no edges.
+
+The final pass then finds the brightness around each pixel. It reads the grid at the pixel's place and at the pixel's own brightness, so a dark wall reads other dark places near it and not the sky behind it. It takes 95% of that and 5% of the wide blur. A larger part of the wide blur would draw a dark ring on a wall around a bright window. The pass moves that brightness toward middle gray by the settings' shares, and the pixel keeps its own difference from it.
+
+A picture taller than it is wide takes the same sizes turned by a quarter.
+
+### Where local exposure runs
+
+- **Custom effects, depth of field, motion blur and temporal anti-aliasing** draw before it. It measures the picture that they leave.
+- **Automatic exposure** meters the same picture, without local exposure. So the two cannot drive each other up and down.
+- **MSAA** resolves before it, and **FXAA** compares the light that the scene drew. So neither sees an edge that local exposure changed.
+- **Bloom** reads the scene without local exposure. The final pass adds the glow after it.
+- **The vignette, the tone curve, the outline, the color grading table and the dithering** come after it.
+- **Below the whole canvas's render scale**, the first of the final pass's two steps applies it, and the second scales up the result.
+- **A material with `toneMapped: false`** keeps its display color ([Materials that keep their display color](color-management.md#materials-that-keep-their-display-color)).
+- **Several views on one canvas** count as one picture. The wide blur reaches over the edge between two views, by about a quarter of the canvas's shorter side.
+- **A frame** depends on nothing from the frame before. So a camera cut needs no reset, and hold mode draws the same picture in every run.
+
+It needs HDR color, as bloom does. In WebGPU's compatibility mode with MSAA, turning it on moves the engine to HDR color with FXAA. On a device with no HDR target it stays off, and development builds warn once.
+
+### What local exposure costs
+
+The three steps have a fixed size, whatever the canvas and the preset. Together they read about 1.65 million texels a frame, which is 1.1 for each pixel at 1600 x 900 and 0.8 at 1920 x 1080. The final pass reads 3 more texels for each pixel. The three textures take 0.4 MB. While local exposure is off, none of its steps run and the final pass skips its reads. Its shaders download and its textures are made at the first `post.set({ localExposure })`. The textures stay after that, so it turns on again without a pause.
+
 ## Custom effects and tone curves
 
 A sketch adds effects of its own with `post.addEffect`. Each is a WGSL function that the engine calls for each pixel, in a full-screen pass of its own. [Custom passes](../guides/custom-passes.md) shows how to write one. The [`effects.rs`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/effects.rs) module draws the passes, and [`effect.wgsl`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/effect.wgsl) holds the function's entry.
@@ -261,7 +346,7 @@ post.addEffect({ wgsl: warm });
 - Effects run after the scene passes and before depth of field and bloom, on linear HDR color after the exposure. Light that an effect adds can glow, and the tone curve maps it with the rest.
 - Each effect reads the color that the effect before it wrote. It can read any pixel, and the scene's depth on every GPU path.
 - Effects run from the lowest `order` to the highest, at most 8 at once.
-- An effect that calls `effectBloom(input.uv)` reads a level of bloom's chain, and `bloomLevel` names which level, from 0 for the narrowest glow. The chain then draws before the effects, from the scene color rather than from their output, and the final pass still blends its glow into the picture after them.
+- An effect that calls `effectBloom(input.uv)` reads a level of bloom's chain, and `bloomLevel` names which level, from 0 for the narrowest glow. A level's width is the same share of the picture's shorter side at any canvas size and render scale: where the chain draws no level of that size, the effect gets a mix of the two around it. The chain then draws before the effects, from the scene color rather than from their output, and the final pass still blends its glow into the picture after them.
 
   A streak, a glare or a halo reads the level that suits its width instead of blurring the picture again. Such an effect draws in a pass of its own, as an effect with textures does, and a level that the chain does not draw reads black.
 - Two targets of the render size serve all the effects. The render graph lets them share memory, because each effect's target lives only until the next effect has read it.
@@ -296,6 +381,7 @@ The [post-processing API](../api/post.md#ambient-occlusion) lists the settings a
 
 - It darkens only the ambient light, and the light that light maps add. Direct light and highlights keep their strength, so a surface in the sun keeps its sunlight in a corner, as in the real world.
 - Blended objects draw over the surfaces that ambient occlusion saw, so they take none.
+- A thin object far away, such as a blade of grass, covers only a texel or two. The horizon step cannot know which way that surface faces, so the texel takes the mean occlusion of the surfaces around it where that is brighter. Without this, short grass on open ground stands in dark dots. The floor of a narrow gap lies below the surfaces around it, so it keeps its shade.
 - The depth prepass leaves out masked surfaces and levels of detail while they fade, so ambient occlusion may see only what lies behind them. Such a surface takes the occlusion only where ambient occlusion saw a surface at its own depth, such as a leaf on the ground. A petal in front of grass takes none of the grass's occlusion.
 
 ### Where ambient occlusion draws
@@ -398,7 +484,7 @@ quality.set({ bounceRays: 8 });
 - The quality setting `bounceRays` is the number of rays each texel casts: 0 draws none. High sets 4 and Ultra 8. Low and Medium set 0, and WebGL2, which ends at Medium, sets 4 there. A change takes effect during play and makes no GPU object.
 - The light is one frame behind the scene, as screen-space reflections are. The first frame after it turns on shows none.
 - The light draws nothing on the 8-bit path, whose copy holds display color. Compatibility mode with MSAA draws that path until a feature moves it to HDR color.
-- A scene with a [light probe grid](environment.md#light-probe-grid) draws no bounce light. The grid already holds one bounce, with the validity and sky-occlusion terms that the screen cannot supply.
+- A scene with a plain [light probe grid](environment.md#light-probe-grid) draws no bounce light. The grid already holds one bounce, with the validity and sky-occlusion terms that the screen cannot supply. Beside a grid with a live bounce, the light draws. It takes the place of the grid's own bounce first, and of the grid's sky light only past that.
 - The cost follows the render scale, because the grid does. On WebGL2 the surface term's one-byte target adds a resolve at the canvas size, which the render scale does not shrink. The light is part of the preset table, so a page pays only where the preset asks for it.
 
 ### What screen-space bounce light costs
@@ -487,7 +573,8 @@ The engine finds a still view by comparing each frame's draw commands and upload
 - While the view blends, the final pass skips FXAA: the blended frames smooth the edges instead. With MSAA, each blended frame keeps its 4 samples.
 - Meshes and sprites move by the sub-pixel offset. Lines, points and particles draw without it.
 - A view starts to blend only once every pipeline is built, a compute pass's too. An object shown without a warm-up can skip its draws while its pipeline builds, and the blend would leave it faint until the view moved. On WebGL2 without `KHR_parallel_shader_compile`, new objects during play make a still view wait until the whole compile queue is empty, hidden objects' programs included: on Creek on a Pixel 9 that took up to about 100 seconds. The view draws full frames meanwhile.
-- Some views never blend. Their picture can change on the GPU alone, or with the clock alone, or the blend would mix what it cannot average. Those views draw every frame as before. Views with bloom, outlines, automatic exposure, screen-space reflections, temporal anti-aliasing, volumetric fog, particles or custom effects never blend. Nor do views with custom materials, a material with `toneMapped: false` on the HDR path, the physical sky or sharpening. A canvas that keeps its alpha, and the 8-bit color path, never blend either.
+- When a new version of a pipeline takes over in play, such as the one with the soft edges of the sun's shadow, the view starts to blend again. The blended picture then holds no frame of the old version.
+- Some views never blend. Their picture can change on the GPU alone, or with the clock alone, or the blend would mix what it cannot average. Those views draw every frame as before. Views with bloom, outlines, automatic or local exposure, screen-space reflections, temporal anti-aliasing, volumetric fog, particles or custom effects never blend. Nor do views with custom materials, a material with `toneMapped: false` on the HDR path, the physical sky or sharpening. A canvas that keeps its alpha, and the 8-bit color path, never blend either.
 - The history is one 16-bit target the size of the canvas: 8 bytes per pixel, about 17 MB at 1920 × 1080.
 - Hold mode, and so the image tests, draws without it. The option `createEngine({ still: false })` and the page switch `?still-camera=off` turn it off.
 
@@ -499,12 +586,12 @@ The still-camera accumulation smooths a view that rests. A moving camera gets no
 post.set({ taa: { feedback: 0.9 } });
 ```
 
-- It is off by default, and no quality preset turns it on. At rest, the still-camera accumulation and MSAA draw the sharper, cleaner picture. It suits a moving camera, which the still-camera accumulation cannot help. The engine's test also measured it noisier on thin lines, smearing grass that moves by itself, and softer than the presets.
+- It is off by default, and no quality preset turns it on. At rest, the still-camera accumulation and MSAA draw the sharper, cleaner picture. It suits a moving camera, which the still-camera accumulation cannot help. The engine's test also measured it softer than the presets, and smearing thin lines and grass that move. At High on WebGPU it keeps about 85% of the preset's sharpness on thin lines and 78% on grass under a still camera, and 81% and 69% as the camera turns slowly.
 - It draws only with HDR color. On WebGL2 it also needs the motion target, which needs 32-bit float render targets and two-channel 16-bit float targets. Without them it stays off, with no warning. Some WebGL2 devices cannot draw the motion target, so temporal anti-aliasing stays off there.
 - Its offsets come from the frame number, not the clock, so a replay, a held frame and a capture draw the same picture on every run.
 - It turns the still-camera accumulation off while it runs. A debug view also turns it off.
 - It trades sharpness for calm. Thin geometry that moves can smear, and a fast camera turn leaves a short trail. A lower `feedback` shortens the trail and smooths less.
-- It spends GPU time on an opaque-only copy, a full-screen resolve and a copy into the history each frame. The phone path, `phone: true`, reads one depth sample and four history taps. Its test measured 1.4 to 2.0 ms on WebGPU in its thin scene, and 5.1 to 5.8 ms at WebGL2's Medium.
+- It spends GPU time on an opaque-only copy, a full-screen resolve and a copy into the history each frame. The phone path, `phone: true`, takes one depth sample from each of nine pixels, the pixel's own and its eight neighbors, and four history taps. Its test measured 1.4 to 2.0 ms on WebGPU in its thin scene, and 5.1 to 5.8 ms at WebGL2's Medium.
 
 <details>
 <summary>Technical details: TAA on each GPU path</summary>
@@ -517,15 +604,16 @@ On WebGPU the resolve reads the motion target with MSAA. On WebGL2 it reads a co
 
 ## Effects on devices without HDR color
 
-Bloom, depth of field, automatic exposure, temporal anti-aliasing, custom effects and custom tone curves need the scene's linear color. So do the subsurface blur taps that the page or the sketch gives. Two kinds of device draw it with no float target at first, on the 8-bit path that [color management](color-management.md#the-8-bit-path) describes:
+Bloom, depth of field, motion blur, automatic exposure, temporal anti-aliasing, custom effects and custom tone curves need the scene's linear color. So do the subsurface blur taps that the page or the sketch gives. Two kinds of device draw it with no float target at first, on the 8-bit path that [color management](color-management.md#the-8-bit-path) describes:
 
-- WebGPU in compatibility mode with MSAA: this mode cannot multisample a float target. These features need HDR color: bloom, depth of field, automatic exposure, temporal anti-aliasing, a custom effect, a custom tone curve and a reflection pass. So do volumetric fog with `fogSlices` above 0, and the subsurface blur taps that the page or the sketch gives. The first of them moves the engine to HDR color with FXAA, for the rest of its life. Meanwhile the last image stays on screen until the new pipelines are built. On a desktop that takes two or three frames. `engine.capabilities.hdr` reports the path that the engine started on.
+- WebGPU in compatibility mode with MSAA: this mode cannot multisample a float target. These features need HDR color: bloom, depth of field, motion blur, automatic exposure, temporal anti-aliasing, a custom effect, a custom tone curve and a reflection pass. So do volumetric fog with `fogSlices` above 0, and the subsurface blur taps that the page or the sketch gives. The first of them moves the engine to HDR color with FXAA, for the rest of its life. Meanwhile the last image stays on screen until the new pipelines are built. On a desktop that takes two or three frames. `engine.capabilities.hdr` reports the path that the engine started on.
 - WebGL2 devices whose float targets fail the engine's test. Where only MSAA kept the device on the 8-bit path, a feature moves it to HDR color with FXAA, as compatibility mode does. Where no float target draws at all, they stay off, and the built-in tone curve stays. Development builds warn once in the console.
 
 The devices that the engine was tested on all draw HDR color with WebGL2, and with core WebGPU.
 
 ## Related pages
 
+- [The AAA look](../guides/aaa-look.md): every technique for the look of the best games, and the setting for each.
 - [Post-processing API](../api/post.md): `post.set` and its settings, and `post.addEffect`.
 - [Custom passes](../guides/custom-passes.md): how to write custom effects and tone curves.
 - [Lens kit](../guides/lens-kit.md): one camera look, with grain, color fringes, an anamorphic
@@ -536,6 +624,7 @@ The devices that the engine was tested on all draw HDR color with WebGL2, and wi
 - [Quality presets](quality-presets.md): `bloomSize`, `aoScale`, `dofSamples`, the depth prepass and the frame-budget governor.
 - [The whole chain](https://github.com/null3d-engine/null3d/tree/main/examples/post-effects): bloom, ambient occlusion, an outline, depth of field, a vignette, sharpening and color grading in one neon alley.
 - [Depth of field](https://github.com/null3d-engine/null3d/tree/main/examples/camera-lens): the focus racks across a chess board during a dolly zoom.
+- [Motion blur](https://github.com/null3d-engine/null3d/tree/main/examples/motion-blur): a chair swing turns behind a lamp post that stays sharp.
 - [Automatic exposure](https://github.com/null3d-engine/null3d/tree/main/examples/auto-exposure): a walk from a sunny courtyard into a dark hall.
 - [Screen-space reflections](https://github.com/null3d-engine/null3d/tree/main/examples/wet-street): puddles that mirror the lit windows, the neon signs and a passing taxi.
 - [Screen-space bounce light](https://github.com/null3d-engine/null3d/tree/main/examples/bounce-light): red and green walls that tint a gray floor and back wall.

@@ -31,7 +31,7 @@ use null3d_core::chunk_rows::ChunkRowTable;
 use null3d_core::error::CoreError;
 use null3d_core::frames::{frame_after, next_frame};
 use null3d_core::handle::{Handle, MAX_SLOTS};
-use null3d_core::instances::BatchTable;
+use null3d_core::instances::{BatchTable, InstanceBatch};
 use null3d_core::jobs::{BackgroundTask, JobConfig, JobSystem, LoopExit, WorkerId};
 use null3d_core::levels::{Card, Switch};
 use null3d_core::lights::{LightTable, kind as light_kind, value as light_value};
@@ -51,6 +51,7 @@ use null3d_render::background::{Background, BackgroundSource, Sky, SkyLayer};
 use null3d_render::bloom::{self, Blend as BloomBlend, Bloom};
 use null3d_render::camera::{Lens, Orthographic, Perspective};
 use null3d_render::cloud_layers::{CloudKind, CloudLayer, CloudLayers, MOST_LAYERS};
+use null3d_render::cloud_shadow::CloudShadows;
 use null3d_render::cpu_culled::{CpuCulledConfig, CpuCulledRenderer};
 use null3d_render::debug_lines::LineStore;
 use null3d_render::debug_view::{DebugView, RowSwitches};
@@ -63,7 +64,7 @@ use null3d_render::exposure::{AutoExposure, Meter as ExposureMeter, Metering};
 use null3d_render::fog::Fog;
 use null3d_render::fog_volume::{self, Volumetric};
 use null3d_render::frame::{
-    CanvasOutput, FrameBuilder, FrameInput, LevelQuality, RecordError, SceneSettings,
+    AddedRows, CanvasOutput, FrameBuilder, FrameInput, LevelQuality, RecordError, SceneSettings,
 };
 use null3d_render::frame_graph::PrepassColor;
 use null3d_render::geometry::{Geometry, OutOfMemory, Shape, generate};
@@ -73,15 +74,17 @@ use null3d_render::gpu_driven::{
 use null3d_render::grading::{Lut, Vignette};
 use null3d_render::graph::{GraphError, RenderScale};
 use null3d_render::light_tables;
+use null3d_render::local_exposure::LocalExposure;
 use null3d_render::materials::{self, CustomShading, LayerMap, MapSlot, MaterialError, Shading};
 use null3d_render::meshes::{MeshError, MeshSlot, MeshStorage, UpdateError};
 use null3d_render::mirror::Mirror;
 use null3d_render::morph::{ARRAY_VALUES, MAX_DELTA_TEXELS, MorphError, MorphTargets};
+use null3d_render::motion_blur::{self, MotionBlur};
 use null3d_render::outline::Outline;
 use null3d_render::output::{Antialias, Output, SceneColor, ToneMapping};
 use null3d_render::patches::{PatchError, PatchTree};
-use null3d_render::physical_sky::Atmosphere;
-use null3d_render::pipelines::DepthBias;
+use null3d_render::physical_sky::{Atmosphere, StarMap};
+use null3d_render::pipelines::{BuildsAhead, DepthBias};
 use null3d_render::probe_grid::ProbeGrid;
 use null3d_render::probes::ProbeSettings;
 use null3d_render::shadow_tiles::TileSettings;
@@ -182,9 +185,6 @@ mod codes {
     pub const NOT_READY: u32 = 1403;
     /// A mesh, material or GPU buffer is full, or an id names nothing (details say which).
     pub const RENDER: u32 = 1501;
-    /// A draw whose instance count the GPU writes arrived after the first frame, on a device that
-    /// draws directly.
-    pub const FEATURE_DRAW_AFTER_FIRST_FRAME: u32 = 1506;
 }
 
 /// Details of `codes::RENDER` failures.
@@ -247,6 +247,8 @@ struct Engine {
     /// The register's figures as the page reads them: each area's reserved, used and peak bytes.
     memory_values: Box<[f64]>,
     structure_changed: bool,
+    /// True when a new version of a pipeline took over since the last recorded frame.
+    pipelines_replaced: bool,
     /// True when the last recorded frame rebuilt its draw tables.
     rebuilt: bool,
     /// The words that TypeScript writes a mesh's arrays into, for `createMeshFromArrays`.
@@ -332,13 +334,14 @@ struct Engine {
 /// exposure's percentile mean between 10% and 90%, center weight of 0.5, speeds of 3 and 1 stops
 /// per second, range of 4 stops either way and no compensation, then screen-space reflections'
 /// full intensity, most distance of 100, thickness of 0.5 and most roughness of 0.5, then no
-/// sharpening.
+/// sharpening, then motion blur's shutter of half of 1/60 of a second and streaks of at most 5% of
+/// the image's height, then local exposure's own default shares.
 const POST_DEFAULTS: [f32; constants::post_value::COUNT as usize] = {
     let mut values = [
         1.0, 0.15, 0.0, 0.1, 1.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0, 1.0, 0.25, 1.0, 1.0, 1.0, 1.0,
         16.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 0.0, 2.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
         0.0, 0.0, 0.0, 2.0, 0.0, 10.0, 2.8, 0.0, 0.02, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.1, 0.9, 0.5,
-        3.0, 1.0, -4.0, 4.0, 0.0, 1.0, 100.0, 0.5, 0.5, 0.0,
+        3.0, 1.0, -4.0, 4.0, 0.0, 1.0, 100.0, 0.5, 0.5, 0.0, 0.5, 0.05, 0.0, 0.0,
     ];
     let mut level = 0;
     while level < bloom::LEVELS {
@@ -346,6 +349,9 @@ const POST_DEFAULTS: [f32; constants::post_value::COUNT as usize] = {
             bloom::DEFAULT_WEIGHTS[level];
         level += 1;
     }
+    values[constants::post_value::LOCAL_EXPOSURE_SHADOWS as usize] = LocalExposure::DEFAULT.shadows;
+    values[constants::post_value::LOCAL_EXPOSURE_HIGHLIGHTS as usize] =
+        LocalExposure::DEFAULT.highlights;
     values
 };
 
@@ -422,6 +428,7 @@ impl Engine {
             shadow_lights: self.lights.shadows(),
             light_table: Some(&self.lights),
             pipelines_built,
+            pipelines_replaced: self.pipelines_replaced,
             draws,
             animations: self.animations.as_ref(),
             morphs: &self.morphs,
@@ -470,9 +477,6 @@ fn record_failure(error: RecordError) -> u32 {
             (render_detail::SHADOW_ATLAS_TOO_LARGE, megabytes)
         }
         RecordError::GraphTexturesFull { limit } => (render_detail::GRAPH_TEXTURES_FULL, limit),
-        RecordError::FeatureDrawAfterFirstFrame => {
-            return fail(codes::FEATURE_DRAW_AFTER_FIRST_FRAME, [0, 0]);
-        }
         RecordError::OutOfMemory { bytes } => {
             return core_failure(CoreError::OutOfMemory { bytes });
         }
@@ -600,7 +604,8 @@ pub fn last_error_detail(index: u32) -> u32 {
 /// every object, with no grid cells skipped first. With `depth_prepass`, each camera view draws its
 /// opaque objects' depth before it shades them. `prepass_color` is how such a prepass starts the
 /// stand-in color that it never draws, where a screen step splits it from the opaque pass
-/// (`constants::prepass_color`), which a benchmark page measures on WebGL2. `skinning` is the code
+/// (`constants::prepass_color`), which a benchmark page measures on WebGL2. With `mirror_prepass`,
+/// the mirrors of planar reflections draw such a prepass too. `skinning` is the code
 /// of WebGPU's skinning mode
 /// (`constants::SKINNING`): the skinning pass with or without its savings, or the vertex shader of
 /// each pass; an unknown code takes the default. With `index_instances`, WebGPU's vertex shaders
@@ -743,6 +748,7 @@ pub fn init_engine(
     cell_culling: bool,
     depth_prepass: bool,
     prepass_color: u32,
+    mirror_prepass: bool,
     skinning: u32,
     index_instances: bool,
     large_world: bool,
@@ -820,6 +826,7 @@ pub fn init_engine(
                 max_texture_size: max_texture_size.max(CpuCulledConfig::default().max_texture_size),
                 cell_culling,
                 depth_prepass,
+                mirror_prepass,
                 prepass_color: PrepassColor::from_code(prepass_color),
                 cascade_depth,
                 ..CpuCulledConfig::default()
@@ -834,6 +841,7 @@ pub fn init_engine(
                 ),
                 cell_culling,
                 depth_prepass,
+                mirror_prepass,
                 skinning: SkinningMode::from_code(skinning).unwrap_or_default(),
                 index_instances,
                 gpu_occlusion: gpu_occlusion && !direct_draws,
@@ -843,6 +851,7 @@ pub fn init_engine(
             }))
         },
         structure_changed: true,
+        pipelines_replaced: false,
         rebuilt: false,
         world_matrix: [0.0; 12],
         staging: Vec::new(),
@@ -1124,8 +1133,8 @@ fn grown_capacity(capacity: u32, needed: u32) -> u32 {
 }
 
 /// Grows the scene to hold `capacity` objects, or as many as the renderer draws beside the
-/// instance batches' rows, but at least `needed`. The renderer makes room first, as for a new
-/// batch, so no later frame runs out of memory while it records.
+/// instance batches' rows, but at least `needed`. The renderer checks for its own room first, as for
+/// a new batch.
 fn grow_scene(e: &mut Engine, capacity: u32, needed: u32) -> Result<(), u32> {
     let batch_rows = e
         .batches
@@ -1137,14 +1146,21 @@ fn grow_scene(e: &mut Engine, capacity: u32, needed: u32) -> Result<(), u32> {
         return Err(record_failure(RecordError::TooManySources { limit }));
     }
     let added = capacity.saturating_sub(e.scene.capacity());
+    let rows = AddedRows {
+        rows: added,
+        mesh: 0,
+        // The arrays grow into new ones, so the old rows count again.
+        bytes: u64::from(capacity) * u64::from(null3d_core::scene::ROW_BYTES),
+    };
     e.renderer
-        .reserve_sources(capacity + 1 + batch_rows)
+        .reserve_sources(capacity + 1 + batch_rows, &rows)
         .map_err(|_| {
             core_failure(CoreError::OutOfMemory {
                 bytes: added.saturating_mul(BYTES_PER_SOURCE),
             })
         })?;
     e.scene.try_grow(capacity).map_err(core_failure)?;
+    e.renderer.note_added(Handle::NONE, &rows);
     e.structure_changed = true;
     arrays_moved();
     Ok(())
@@ -1396,16 +1412,46 @@ pub fn record_frame(
     built: u32,
     draws: u32,
 ) -> u32 {
-    // The frame's last step takes the reserve back, so both steps of a stopped frame report E1109.
-    if heap_reserve_spent() {
-        let failed = reserve_spent_failure();
-        take_back_reserve();
+    let spent = heap_reserve_spent();
+    let failed = if spent {
+        reserve_spent_failure()
+    } else {
+        record_whole_frame(frame, width, height, scale, built, draws)
+    };
+    if failed != 0 {
+        // Every failure ends here, so no frame publishes the list that its parity held before, and
+        // the next frame uploads what this one did not.
         with_engine(|e| {
+            e.structure_changed |= e.renderer.skip(frame);
             e.renderer.settings_mut().materials_mut().end_frame();
             0
         });
-        return failed;
     }
+    // The frame's last step takes the reserve back, so both steps of a stopped frame report E1109.
+    if spent {
+        take_back_reserve();
+    }
+    failed
+}
+
+/// Records a frame that only uploads textures. `apart` is 1 where the frames around it never draw.
+#[wasm_bindgen(js_name = recordLoads)]
+pub fn record_loads(frame: u32, apart: u32) -> u32 {
+    with_engine(|e| match e.renderer.record_loads(frame, apart != 0) {
+        Ok(()) => 0,
+        Err(error) => record_failure(error),
+    })
+}
+
+/// Records the frame for [`record_frame`], and returns 0 or the code of its failure.
+fn record_whole_frame(
+    frame: u32,
+    width: u32,
+    height: u32,
+    scale: u32,
+    built: u32,
+    draws: u32,
+) -> u32 {
     let Some(jobs) = JOBS.get() else {
         return fail(codes::NOT_READY, [0, 0]);
     };
@@ -1431,6 +1477,7 @@ pub fn record_frame(
         match recorded {
             Ok(rebuilt) => {
                 e.structure_changed = false;
+                e.pipelines_replaced = false;
                 e.rebuilt = rebuilt;
                 0
             }
@@ -1507,10 +1554,20 @@ pub fn set_still_enabled(enabled: bool) {
     });
 }
 
+/// Says that a new version of a pipeline has taken over from the old one on the thread that draws.
+/// The next recorded frame then starts the accumulation of a still view again.
+#[wasm_bindgen(js_name = pipelinesReplaced)]
+pub fn pipelines_replaced() {
+    with_engine(|e| {
+        e.pipelines_replaced = true;
+        0
+    });
+}
+
 /// Says whether the frames also ask for the pipelines that measured levels of detail fade with once
 /// the governor raises their threshold, and draw nothing with them: while the page records its
 /// shader list, and after the first frame of a governed start whose builds do not stall its frames.
-/// A raise lists them too. A change builds the draw tables again.
+/// A raise asks for them itself. A change builds the draw tables again.
 #[wasm_bindgen(js_name = setListsFades)]
 pub fn set_lists_fades(lists: bool) {
     with_engine(|e| {
@@ -1668,18 +1725,25 @@ pub fn create_batch(
 ) -> u32 {
     value_with_engine(|e| {
         let margin = displacement_margin(e, material);
-        add_batch(e, capacity, mesh, material, |batches, center, radius| {
-            let id = batches.create(
-                capacity,
-                dynamic,
-                row_values,
-                mesh,
-                material,
-                radius + margin,
-            )?;
-            batches.get_mut(id)?.set_local_center(center);
-            Ok(id)
-        })
+        add_batch(
+            e,
+            capacity,
+            mesh,
+            material,
+            InstanceBatch::row_bytes(row_values),
+            |batches, center, radius| {
+                let id = batches.create(
+                    capacity,
+                    dynamic,
+                    row_values,
+                    mesh,
+                    material,
+                    radius + margin,
+                )?;
+                batches.get_mut(id)?.set_local_center(center);
+                Ok(id)
+            },
+        )
     })
 }
 
@@ -1708,20 +1772,27 @@ pub fn create_batch_part(
         let n = part.len().min(matrix.len());
         matrix[..n].copy_from_slice(&part[..n]);
         let margin = displacement_margin(e, material);
-        add_batch(e, capacity, mesh, material, |batches, center, radius| {
-            let id = batches.create_part(
-                source,
-                capacity,
-                dynamic,
-                row_values,
-                mesh,
-                material,
-                radius + margin,
-                matrix,
-            )?;
-            batches.get_mut(id)?.set_local_center(center);
-            Ok(id)
-        })
+        add_batch(
+            e,
+            capacity,
+            mesh,
+            material,
+            InstanceBatch::row_bytes(row_values),
+            |batches, center, radius| {
+                let id = batches.create_part(
+                    source,
+                    capacity,
+                    dynamic,
+                    row_values,
+                    mesh,
+                    material,
+                    radius + margin,
+                    matrix,
+                )?;
+                batches.get_mut(id)?.set_local_center(center);
+                Ok(id)
+            },
+        )
     })
 }
 
@@ -1744,9 +1815,16 @@ pub fn create_sprite_batch(
     let look = SpriteLook::new(columns, rows, screen_size);
     let look = if points { look.as_points() } else { look };
     value_with_engine(|e| {
-        add_batch(e, capacity, mesh, material, |batches, _, radius| {
-            batches.create_sprites(capacity, dynamic, mesh, material, radius, look)
-        })
+        add_batch(
+            e,
+            capacity,
+            mesh,
+            material,
+            InstanceBatch::sprite_row_bytes(),
+            |batches, _, radius| {
+                batches.create_sprites(capacity, dynamic, mesh, material, radius, look)
+            },
+        )
     })
 }
 
@@ -1779,6 +1857,7 @@ pub fn create_line_batch(
             mode.rows(points),
             mesh,
             material,
+            InstanceBatch::line_point_bytes(),
             |batches, _, radius| {
                 batches.create_lines(points, dynamic, mesh, material, radius, look)
             },
@@ -1811,14 +1890,16 @@ fn displacement_margin(e: &Engine, material: u32) -> f32 {
         .bounds_margin(material.wrapping_sub(1))
 }
 
-/// Adds a batch of `capacity` rows of `mesh`, made by `make` with the mesh's bounding center and
-/// radius, once the renderer has room for its rows, and returns its id. A batch of copies of the
-/// mesh takes its sphere at that center; sprite and line batches pack their rows around the origin.
+/// Adds a batch of `capacity` rows of `mesh`, each `row_bytes` bytes of engine memory, made by
+/// `make` with the mesh's bounding center and radius, once the renderer has room for its rows, and
+/// returns its id. A batch of copies of the mesh takes its sphere at that center; sprite and line
+/// batches pack their rows around the origin.
 fn add_batch(
     e: &mut Engine,
     capacity: u32,
     mesh: u32,
     material: u32,
+    row_bytes: u64,
     make: impl FnOnce(&mut BatchTable, [f32; 3], f32) -> Result<Handle, CoreError>,
 ) -> Result<u32, u32> {
     let Some(slot) = mesh
@@ -1841,9 +1922,14 @@ fn add_batch(
     if sources > limit {
         return Err(record_failure(RecordError::TooManySources { limit }));
     }
-    // The renderer's own room for the new rows comes first, so no later frame runs out of
-    // memory while it records.
-    e.renderer.reserve_sources(sources).map_err(|_| {
+    // The renderer checks for its own room first, so a batch that memory clearly cannot hold is
+    // refused here. The check keeps no memory, so a later frame can still stop with E1109.
+    let rows = AddedRows {
+        rows: capacity,
+        mesh,
+        bytes: u64::from(capacity) * row_bytes,
+    };
+    e.renderer.reserve_sources(sources, &rows).map_err(|_| {
         core_failure(CoreError::OutOfMemory {
             bytes: capacity.saturating_mul(BYTES_PER_SOURCE),
         })
@@ -1863,6 +1949,7 @@ fn add_batch(
             return Err(core_failure(error));
         }
     };
+    e.renderer.note_added(id, &rows);
     e.structure_changed = true;
     Ok(id.raw())
 }
@@ -1880,6 +1967,7 @@ pub fn destroy_batch(batch: u32, frame: u32) -> u32 {
                         .remove_material_user(material)
                         .expect("a batch holds its material");
                 }
+                e.renderer.note_removed(id);
                 e.structure_changed = true;
                 0
             }
@@ -3172,8 +3260,9 @@ pub fn mesh_format(mesh: u32) -> u32 {
 /// colors, for the engine's own tests. A shading from `shading::CUSTOM_FIRST` up is a custom
 /// material's: its template in the low 16 bits, the vertex attributes that its shader reads from
 /// `shading::CUSTOM_ATTRIBUTE_SHIFT`, `shading::CUSTOM_BASE_COLOR`, the number of textures
-/// that its WGSL declares from `shading::CUSTOM_TEXTURE_SHIFT`, and
-/// `shading::CUSTOM_TRANSMISSION` when its WGSL has the builds that let light through. Its features
+/// that its WGSL declares from `shading::CUSTOM_TEXTURE_SHIFT`,
+/// `shading::CUSTOM_TRANSMISSION` when its WGSL has the builds that let light through, and
+/// `shading::CUSTOM_SHAPES_DEPTH` when it discards pixels or writes its own depth. Its features
 /// (`constants::material_feature`) and its depth bias are fixed from now on. The bias takes
 /// three.js's `polygonOffsetUnits` as `bias_constant` and its `polygonOffsetFactor` as
 /// `bias_slope`, whose positive values push the surface away. A custom material whose vertex offset
@@ -3205,13 +3294,15 @@ pub fn create_material(
         shading::PARTICLE => Shading::Particle,
         custom if custom >= shading::CUSTOM_FIRST => Shading::Custom(CustomShading {
             template: custom & 0xffff,
-            attributes: (custom >> shading::CUSTOM_ATTRIBUTE_SHIFT) & 0xff,
+            attributes: (custom >> shading::CUSTOM_ATTRIBUTE_SHIFT)
+                & shading::CUSTOM_ATTRIBUTE_MASK,
             base_color: custom & shading::CUSTOM_BASE_COLOR != 0,
             textures: (custom >> shading::CUSTOM_TEXTURE_SHIFT) & 7,
             transmission: custom & shading::CUSTOM_TRANSMISSION != 0,
             row_values: custom & shading::CUSTOM_ROW_VALUES != 0,
             caster: custom & shading::CUSTOM_CASTER != 0,
             object_ids: custom & shading::CUSTOM_OBJECT_IDS != 0,
+            shapes_depth: custom & shading::CUSTOM_SHAPES_DEPTH != 0,
         }),
         _ => Shading::Lit,
     };
@@ -3818,14 +3909,15 @@ pub fn set_texture_full_chains(held: bool) -> u32 {
     })
 }
 
-// Notes that the page can load a texture's texels again, at any mip level, as it can a file's.
-// Only such a texture drops levels under the memory budget. New texels from the page undo it.
+// Notes that the page can load a texture's texels again, as it can a file's: at any mip level, or
+// every level at once where `whole` is true. Only a texture whose levels load apart drops levels
+// under the memory budget. New texels from the page undo it.
 /// Notes that the page can load a texture's texels again.
 #[wasm_bindgen(js_name = setTextureReloadable)]
-pub fn set_texture_reloadable(texture: u32) -> u32 {
+pub fn set_texture_reloadable(texture: u32, whole: bool) -> u32 {
     with_engine(|e| {
         let textures = e.renderer.settings_mut().textures_mut();
-        match textures.set_reloadable(Handle::from_raw(texture)) {
+        match textures.set_reloadable(Handle::from_raw(texture), whole) {
             Ok(()) => 0,
             Err(error) => texture_failure(error),
         }
@@ -3844,9 +3936,9 @@ pub fn take_texture_reload() -> u32 {
     })
 }
 
-// Stops a texture's load again for good, after the page could not load its texels: it keeps the
-// levels it holds and drops no more.
-/// Stops a texture's load again for good.
+// Stops a texture's load again, after the page could not load its texels: it keeps the levels it
+// holds and drops no more, until the next loss of the GPU asks once more.
+/// Stops a texture's load again until the next loss of the GPU.
 #[wasm_bindgen(js_name = failTextureReload)]
 pub fn fail_texture_reload(texture: u32) {
     with_engine(|e| {
@@ -3886,6 +3978,7 @@ pub fn texture_stat(field: u32, texture: u32) -> f64 {
             texture_stat::MAX_ANISOTROPY => f64::from(textures.max_anisotropy()),
             texture_stat::MEMORY_BUDGET => bytes(textures.memory_budget()),
             texture_stat::MEMORY_FLOOR => bytes(textures.memory_floor()),
+            texture_stat::WAITING_BYTES => bytes(textures.waiting_bytes()),
             texture_stat::DROPPED_LEVELS => match textures.dropped_levels(handle) {
                 Ok(levels) => f64::from(levels),
                 Err(error) => return texture_failure(error),
@@ -3905,6 +3998,10 @@ pub fn texture_stat(field: u32, texture: u32) -> f64 {
                 .map_or(0.0, |r| f64::from(r.1.raw())),
             texture_stat::UPLOADING => match textures.pending(handle) {
                 Ok(pending) => f64::from(u32::from(pending)),
+                Err(error) => return texture_failure(error),
+            },
+            texture_stat::EMPTY => match textures.empty(handle) {
+                Ok(empty) => f64::from(u32::from(empty)),
                 Err(error) => return texture_failure(error),
             },
             _ => f64::from(textures.max_size()),
@@ -3948,7 +4045,8 @@ pub fn set_shadow_tiles(tiles: u32, size: u32, point_shadows: bool) -> u32 {
 }
 
 // Changes one of the texture store's settings (`constants::texture_option`): the bytes one frame
-// may upload, the largest anisotropy, or an upload of every waiting image in the next frame.
+// may upload, the largest anisotropy, an upload of every waiting image in the next frame, or a
+// texture that a shader reads as a texture array.
 /// Changes one of the texture store's settings.
 #[wasm_bindgen(js_name = setTextureOption)]
 pub fn set_texture_option(option: u32, value: u32) -> u32 {
@@ -3961,6 +4059,12 @@ pub fn set_texture_option(option: u32, value: u32) -> u32 {
                 textures.set_memory_budget(u64::from(value) * 1024)
             }
             texture_option::KEEP_COPIES => textures.set_keep_copies(value != 0),
+            texture_option::READ_AS_ARRAY => {
+                match textures.read_as_array(Handle::from_raw(value)) {
+                    Ok(moved) => e.structure_changed |= moved,
+                    Err(error) => return texture_failure(error),
+                }
+            }
             _ => textures.upload_all_next_frame(),
         }
         0
@@ -5063,7 +5167,7 @@ pub fn stage_frames(mesh: u32) -> u32 {
 /// threshold before the governor's raise, 0 for none.
 /// `bands` says whether a source's distance band fades at each edge, and `governed` whether the
 /// frame-time governor raised the thresholds above the quality settings' own.
-/// Turning the bands on or off, or measured levels' fades, rebuilds the draw tables.
+/// Bands and measured levels start to fade once the pipelines for it are built.
 #[wasm_bindgen(js_name = setLevelQuality)]
 pub fn set_level_quality(bands: bool, governed: bool) -> u32 {
     with_engine(|e| {
@@ -5075,19 +5179,23 @@ pub fn set_level_quality(bands: bool, governed: bool) -> u32 {
             distance_bands: bands,
             governed,
         };
-        if e.renderer.settings_mut().set_level_quality(quality) {
-            e.structure_changed = true;
-        }
+        e.renderer.settings_mut().set_level_quality(quality);
         0
     })
 }
 
 /// The shadow settings that the quality settings give every light: the texels on each side of the
 /// shadow filter, how many frames pass between two draws of a far cascade, whether a far cascade
-/// draws in every frame while a moving caster touches it, and, as the first call value, the share
-/// of each cascade's length over which it blends into the next. The TypeScript API checks them.
+/// draws in every frame while a moving caster touches it, the taps of the disc that blends the soft
+/// edges of a light with an angular size, and, as the first call value, the share of each
+/// cascade's length over which it blends into the next. The TypeScript API checks them.
 #[wasm_bindgen(js_name = setShadowQuality)]
-pub fn set_shadow_quality(filter: u32, far_interval: u32, follow_movers: bool) -> u32 {
+pub fn set_shadow_quality(
+    filter: u32,
+    far_interval: u32,
+    follow_movers: bool,
+    soft_taps: u32,
+) -> u32 {
     with_engine(|e| {
         let [blend] = e.call_values();
         let quality = ShadowQuality {
@@ -5095,6 +5203,7 @@ pub fn set_shadow_quality(filter: u32, far_interval: u32, follow_movers: bool) -
             far_interval,
             follow_movers,
             blend,
+            soft_taps,
         };
         e.renderer.settings_mut().set_shadow_quality(quality);
         0
@@ -5469,6 +5578,43 @@ pub fn set_dof(on: bool) -> u32 {
     })
 }
 
+/// Turns motion blur on with its shutter and its longest streak from the post-processing values, or
+/// off, from the next frame on. The TypeScript API checks the values.
+#[wasm_bindgen(js_name = setMotionBlur)]
+pub fn set_motion_blur(on: bool) -> u32 {
+    with_engine(|e| {
+        use constants::post_value as place;
+        let blur = on.then(|| MotionBlur {
+            shutter: e.post_value(place::MOTION_BLUR_SHUTTER),
+            max_blur: e.post_value(place::MOTION_BLUR_MAX),
+        });
+        e.renderer.settings_mut().set_motion_blur(blur);
+        0
+    })
+}
+
+/// Sets the taps of motion blur's gather, which the quality settings set, from the next frame on:
+/// one of 6, 10, 16 or 24, or 0, which draws no motion blur. Other counts take the next count up,
+/// at most 24.
+#[wasm_bindgen(js_name = setMotionBlurSamples)]
+pub fn set_motion_blur_samples(samples: u32) -> u32 {
+    with_engine(|e| {
+        let samples = count_up(&motion_blur::SAMPLE_COUNTS, samples);
+        e.renderer.settings_mut().set_motion_blur_samples(samples);
+        0
+    })
+}
+
+/// Says that the camera or the scene jumps before the next frame, so that frame draws no motion
+/// blur, and temporal anti-aliasing starts its history again.
+#[wasm_bindgen(js_name = cutPost)]
+pub fn cut_post() -> u32 {
+    with_engine(|e| {
+        e.renderer.settings_mut().cut();
+        0
+    })
+}
+
 /// Turns automatic exposure on with its metering, percentiles, center weight, speeds, range and
 /// compensation from the post-processing values, or off, from the next frame on. The TypeScript
 /// API checks the values.
@@ -5492,6 +5638,21 @@ pub fn set_auto_exposure(on: bool) -> u32 {
             compensation: value(place::AUTO_EXPOSURE_COMPENSATION),
         });
         e.renderer.settings_mut().set_auto_exposure(auto_exposure);
+        0
+    })
+}
+
+/// Turns local exposure on with the shares that dark and bright places keep from the
+/// post-processing values, or off, from the next frame on. The TypeScript API checks the values.
+#[wasm_bindgen(js_name = setLocalExposure)]
+pub fn set_local_exposure(on: bool) -> u32 {
+    with_engine(|e| {
+        use constants::post_value as place;
+        let local_exposure = on.then(|| LocalExposure {
+            shadows: e.post_value(place::LOCAL_EXPOSURE_SHADOWS),
+            highlights: e.post_value(place::LOCAL_EXPOSURE_HIGHLIGHTS),
+        });
+        e.renderer.settings_mut().set_local_exposure(local_exposure);
         0
     })
 }
@@ -5529,19 +5690,26 @@ pub fn set_exposure_meter(meter: u32) -> u32 {
     })
 }
 
+/// The first of `counts`, which rise, that is at least `asked`, or the last of them. 0 stays 0.
+fn count_up(counts: &[u32], asked: u32) -> u32 {
+    if asked == 0 {
+        return 0;
+    }
+    let most = counts.last().copied().unwrap_or(0);
+    counts
+        .iter()
+        .copied()
+        .find(|&count| count >= asked)
+        .unwrap_or(most)
+}
+
 /// Sets the taps of depth of field's gather, which the quality settings set, from the next frame
 /// on: one of 16, 22, 43 or 71, or 0, which draws no depth of field. Other counts take the next
 /// count up, at most 71.
 #[wasm_bindgen(js_name = setDofTaps)]
 pub fn set_dof_taps(taps: u32) -> u32 {
     with_engine(|e| {
-        let taps = match taps {
-            0 => 0,
-            _ => dof::TAP_COUNTS
-                .into_iter()
-                .find(|&count| count >= taps)
-                .unwrap_or(dof::TAP_COUNTS[dof::TAP_COUNTS.len() - 1]),
-        };
+        let taps = count_up(&dof::TAP_COUNTS, taps);
         e.renderer.settings_mut().set_dof_taps(taps);
         0
     })
@@ -5553,14 +5721,7 @@ pub fn set_dof_taps(taps: u32) -> u32 {
 #[wasm_bindgen(js_name = setSubsurfaceTaps)]
 pub fn set_subsurface_taps(taps: u32) -> u32 {
     with_engine(|e| {
-        let counts = subsurface::TAP_COUNTS;
-        let taps = match taps {
-            0 => 0,
-            _ => counts
-                .into_iter()
-                .find(|&count| count >= taps)
-                .unwrap_or(counts[counts.len() - 1]),
-        };
+        let taps = count_up(&subsurface::TAP_COUNTS, taps);
         e.renderer.settings_mut().set_subsurface_taps(taps);
         0
     })
@@ -5766,6 +5927,8 @@ pub fn set_light_probe_grid(texture: u32) -> u32 {
             counts,
             intensity: value(at::INTENSITY),
             environment_weight: value(at::ENVIRONMENT_WEIGHT),
+            live_bounce: value(at::LIVE_BOUNCE) > 0.0,
+            sees_sky: value(at::SEES_SKY) > 0.0,
         }));
         0
     })
@@ -5843,8 +6006,8 @@ pub fn allow_motion(one_sample: bool, multisampled: bool) -> u32 {
     })
 }
 
-/// 1 when the frame's passes read the motion since the frame before, as the motion debug view
-/// does, so that hold mode draws the frame before the held one first, else 0.
+/// 1 when the frame's passes read the motion since the frame before, as motion blur and the motion
+/// debug view do, so that hold mode draws the frame before the held one first, else 0.
 #[wasm_bindgen(js_name = holdsFrameBefore)]
 pub fn holds_frame_before() -> u32 {
     value_with_engine(|e| Ok(u32::from(e.renderer.settings().motion_wanted())))
@@ -5860,14 +6023,12 @@ pub fn set_bloom_chain(size: u32, halvings: u32) -> u32 {
     })
 }
 
-/// Lets materials with parallax draw it, or draws them with their displacement alone, from the
-/// next frame on, as the quality preset's `parallax` says.
+/// Lets materials with parallax draw it, or draws them with their displacement alone, as the
+/// quality preset's `parallax` says, from the first frame on that has the pipelines for it.
 #[wasm_bindgen(js_name = setParallax)]
 pub fn set_parallax(on: bool) -> u32 {
     with_engine(|e| {
-        if e.renderer.settings_mut().set_parallax(on) {
-            e.structure_changed = true;
-        }
+        e.renderer.settings_mut().set_parallax(on);
         0
     })
 }
@@ -5904,6 +6065,16 @@ pub fn gpu_frame_time(frame: u32, micros: u32) -> u32 {
     })
 }
 
+/// Notes that the thread that draws can never build the render pipeline `id`, as its shader file did
+/// not load. The objects that need it then draw another way, where they can.
+#[wasm_bindgen(js_name = pipelineLost)]
+pub fn pipeline_lost(id: u32) -> u32 {
+    with_engine(|e| {
+        e.renderer.pipeline_lost(id);
+        0
+    })
+}
+
 /// Sets the control slot that GPU occlusion culling's reads of its counts raise. Nothing reads the
 /// slot: the counts name their frame.
 #[wasm_bindgen(js_name = setOcclusionReadSlot)]
@@ -5936,8 +6107,9 @@ pub fn set_occlusion_buffer(pixels: u32) -> u32 {
 
 // Draws the source `kind` (`background_kind`) behind every object in the camera's view, with the
 // background's values, or only the background color for `NONE`. A texture, an environment or a
-// cube map is cube texture or texture `texture`; the analytic and the physical sky take none. The TypeScript API checks the
-// values. Fails for a texture that is not live.
+// cube map is cube texture or texture `texture`, the physical sky's is its star map, a 3D texture,
+// or 0 for none, and the analytic sky takes none. The TypeScript API checks the values. Fails for a
+// texture that is not live, or a star map that is not a 3D texture.
 /// Draws a background source behind every object, or none.
 #[wasm_bindgen(js_name = setBackgroundSource)]
 pub fn set_background_source(kind: u32, texture: u32) -> u32 {
@@ -5950,12 +6122,17 @@ pub fn set_background_source(kind: u32, texture: u32) -> u32 {
         let atmosphere = atmosphere_of(&values[..]);
         let (intensity, blur, rotation) =
             (value(at::INTENSITY), value(at::BLUR), three(at::ROTATION));
+        let turn = std::array::from_fn(|k| value(at::STAR_TURN + k as u32));
         let settings = e.renderer.settings_mut();
         let texture = match texture_or_none(settings, texture) {
             Ok(texture) => texture,
             Err(failure) => return failure,
         };
         use constants::background_kind as kind_of;
+        let mapped = kind == kind_of::ATMOSPHERE && !texture.is_none();
+        if mapped && !settings.textures().is_volume(texture) {
+            return render_failure(render_detail::NOT_A_VOLUME, 0);
+        }
         let source = match kind {
             kind_of::TEXTURE => Some(BackgroundSource::Texture(texture)),
             kind_of::ENVIRONMENT => Some(BackgroundSource::Environment(texture)),
@@ -5977,6 +6154,7 @@ pub fn set_background_source(kind: u32, texture: u32) -> u32 {
             rotation,
             sun_visibility: 1.0,
         }));
+        settings.set_star_map(mapped.then_some(StarMap { texture, turn }));
         0
     })
 }
@@ -6134,6 +6312,20 @@ pub fn set_keep_sky_tiers(keep: bool) -> u32 {
     })
 }
 
+/// Says whether the next frame builds the pipelines of another quality preset ahead (`ahead`), and
+/// whether such builds stall the frames (`stalled`), so that the thread that draws holds them. Read
+/// the stall after the newest built frame, which `recordFrame` takes: a frame then never counts a
+/// held pipeline as built. Both stay until the next call.
+#[wasm_bindgen(js_name = setBuildsAhead)]
+pub fn set_builds_ahead(ahead: bool, stalled: bool) -> u32 {
+    with_engine(|e| {
+        e.renderer
+            .settings_mut()
+            .set_builds_ahead(BuildsAhead { ahead, stalled });
+        0
+    })
+}
+
 // Makes cube texture `texture`, which a generator fills, a sky map: an environment map of the
 // scene's sky, which fills in the first frame after the generator ran and refreshes over the next
 // frames, one of its `stages` stages a frame, whenever the sky moves past a step that shows: half
@@ -6239,6 +6431,26 @@ pub fn capture_reflection_probe(slot: u32) -> u32 {
 pub fn set_probe_size(size: u32) -> u32 {
     with_engine(|e| {
         e.renderer.settings_mut().set_probe_size(size);
+        0
+    })
+}
+
+/// Sets how the clouds shade the scene, from the next frame on, from the background's values. With
+/// `own`, the cloud layers among those values cast the shadows, in the place of the sky's. The
+/// TypeScript API checks the values.
+#[wasm_bindgen(js_name = setCloudShadows)]
+pub fn set_cloud_shadows(own: bool) -> u32 {
+    with_engine(|e| {
+        let values = &e.background_values[..];
+        let shade = constants::background_value::SHADE as usize;
+        let [intensity, distance, height, time] = std::array::from_fn(|k| values[shade + k]);
+        let shadows = (intensity >= 0.0).then(|| CloudShadows {
+            intensity,
+            distance,
+            height,
+            own: own.then(|| (cloud_layers_of(values), time)),
+        });
+        e.renderer.settings_mut().set_cloud_shadows(shadows);
         0
     })
 }

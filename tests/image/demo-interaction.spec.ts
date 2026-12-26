@@ -210,7 +210,7 @@ test('a key hands the walk and fly demo to first-person controls, and Space to f
 });
 
 /**
- * Makes each GPU texture fail as an iPad's does once its GPU memory runs out, in every thread, so
+ * Makes each GPU texture fail as an iPad's does once the browser took the GPU away, in every thread, so
  * the thread that draws fails at its first frame, after the engine has started.
  */
 const TEXTURES_FAIL = `if (typeof GPUDevice !== 'undefined') GPUDevice.prototype.createTexture = () => {
@@ -242,7 +242,7 @@ test('a demo whose drawing fails at its first frame shows the failure on its loa
 	await page.goto('/examples/index.html?demo=instances&preset=low&gpu=webgpu&bench');
 	// The demos page turns a call on a lost device into one sentence a visitor can act on.
 	await expect(page.locator('.loader--error')).toContainText(
-		'The device ran out of graphics memory, so this scene stopped.',
+		'The browser took the graphics processor away from this scene, so it stopped.',
 		{ timeout: PATIENCE },
 	);
 	restoreEngineScripts(page);
@@ -637,6 +637,32 @@ test('a demo starts at the choice that the address names, in its sketch and on i
 	);
 	// The page also tells the sketch that its loading overlay covers the scene.
 	expect((await probe(page)).data).toEqual({ mode: 'Rotate', covered: true });
+	expect(errors).toEqual([]);
+});
+
+test('the motion blur demo starts with the blur off, on its button too, for less motion', async ({
+	page,
+}) => {
+	await page.emulateMedia({ reducedMotion: 'reduce' });
+	const errors = await open(page, 'motion-blur');
+	const picked = page.locator('.choice button[aria-pressed="true"]');
+	await expect(picked).toHaveText(['Off']);
+	expect(errors).toEqual([]);
+});
+
+test('the motion blur demo shows the shutter in use when the motion setting changes, until a pick', async ({
+	page,
+}) => {
+	const errors = await open(page, 'motion-blur');
+	const picked = page.locator('.choice button[aria-pressed="true"]');
+	await expect(picked).toHaveText(['1/60 s']);
+	await page.emulateMedia({ reducedMotion: 'reduce' });
+	await expect(picked).toHaveText(['Off']);
+	await page.emulateMedia({ reducedMotion: 'no-preference' });
+	await expect(picked).toHaveText(['1/60 s']);
+	await page.locator('.choice button', { hasText: '1/30 s' }).click();
+	await page.emulateMedia({ reducedMotion: 'reduce' });
+	await expect(picked).toHaveText(['1/30 s']);
 	expect(errors).toEqual([]);
 });
 

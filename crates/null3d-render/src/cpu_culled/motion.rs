@@ -29,7 +29,7 @@ use super::opaque::{OBJECT_RANGES_BINDING, OFFSETS_AT, OFFSETS_BYTES};
 use super::skin::Skins;
 use crate::frame::{FrameInput, RecordError, UploadArena};
 use crate::morph::TEXTURE_WIDTH as MORPH_WIDTH;
-use crate::motion::{self, CameraHistory, ChangedRanges, MotionFrame};
+use crate::motion::{self, CameraHistory, ChangedRanges, JumpTest, MotionFrame};
 use crate::skinning::{JOINTS_PER_ROW, TEXELS_PER_JOINT};
 use crate::view::{ViewFrame, ViewId};
 
@@ -67,11 +67,15 @@ pub(super) struct Motion {
 
 impl Motion {
     /// The camera's move in this frame, from the camera's view in `camera`, which becomes the last
-    /// view of the next frame.
-    pub(super) fn advance(&mut self, camera: &ViewFrame) -> MotionFrame {
+    /// view of the next frame, with the frame's test for objects that jumped.
+    pub(super) fn advance(&mut self, camera: &ViewFrame, jump: JumpTest) -> MotionFrame {
         let uniform = &camera.uniform;
-        self.camera
-            .advance(&uniform.view_proj, camera.camera.absolute(), uniform.clock)
+        self.camera.advance(
+            &uniform.view_proj,
+            camera.camera.absolute(),
+            uniform.clock,
+            jump,
+        )
     }
 
     /// Starts the frame of the motion pass: makes the GPU objects that it lacks, the copies of the
@@ -211,7 +215,7 @@ impl Motion {
         frame: &MotionFrame,
     ) -> Result<(), RecordError> {
         let block = frame.block.with_weights_row(self.joint_rows);
-        let (at, bytes) = arena.push(block.as_bytes())?;
+        let (at, bytes) = block.upload(arena)?;
         list.push(Op::WriteBuffer, &[ids::MOTION_BLOCK, 0, at, bytes])?;
         Ok(())
     }

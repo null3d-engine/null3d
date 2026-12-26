@@ -1,54 +1,65 @@
-# D-385: a frame keeps its own copy of the matrix rows it changes
+# D-385: a frame's matrix uploads read the rows in place
 
-Status: decided. Task: the island showcase's engine work.
+Status: decided and built on the WebGPU path. The WebGL2 path writes its matrices to data textures
+and was never part of this choice. Task: engine memory for Island.
 
-Summary: The cull fix stages every changed row's matrix in the frame's upload arena, so a frame
-that changes every row holds one full copy of its matrix rows. Turning the sun's shadow off moves
-that need by 64 KB, so a frame that a full load refuses cannot record again by that change: the
-test that expected it is removed, and the shadow bound keeps its coverage at the large load.
+Summary: A WebGPU frame uploads world matrices from the rows where the core keeps them, without a
+copy in the frame's upload memory. That is safe because the core writes the same rows again only two
+frames later, and keeps the rows of a destroyed batch and of a grown scene for as long. The copy cost
+48 bytes for each uploaded row, so a frame that uploads every row held its matrices twice.
 
 ## Question
 
-Should a frame reference the live matrix rows to save a full copy of them, or hold a copy of every
-row it changes?
+Does a frame upload its matrices from the core's own rows, or from a copy of every row that it
+uploads?
 
 ## Rule
 
-A frame draws only the matrices it copied: the live rows may change under a frame in flight, and a
-frame that draws them can show a matrix from another frame. Saving memory may not change what a
-frame draws.
+A frame draws only the matrices that it recorded. The thread that draws reads them after the sketch
+thread went on, so the memory that a list names must stay as it was until the list has been
+replayed. Saving memory may not change what a frame draws.
 
 ## Data
 
-| Measure | On a Mac, head `72c8b460f` |
-| --- | --- |
-| Full load, 2,095,104 rows, after frame 1 | 649,031,117 bytes held |
-| Frame 1 with the sun's shadows on | 979,304,777 held; refused a padded 134,086,656 block, request 150,847,488 |
-| Frame 2 after `set_sun_shadow(None)`, full load | 953,096,997 held; refused, reported `OutOfMemory { bytes: 134,150,720 }` |
-| Frame 2 after `set_sun_shadow(None)`, large load, 1,300,000 rows | refused, reported `OutOfMemory { bytes: 83,264,064 }` = 1,300,000 × 64 plus the spare |
-| What turning the shadow off gives back | 64 KB of the need |
+The core holds two world buffers, one for even frames and one for odd frames. Frame N + 2 writes the
+buffer of frame N again, and it records only once the thread that draws took frame N + 1, which
+comes after its replay of frame N. So live rows never change under a frame in flight.
 
-How the data was produced: the lead's measurements at this head, reproduced here for the full
-load (`OutOfMemory { bytes: 134,150,720 }`) and for the large load. An earlier run of the same
-large-load test passed in a copy of `6318ce333`; the head's matrix staging changed
-`crates/null3d-render/src/gpu_driven/layout.rs` by 74 added lines, and that is what moved the
-need. A passing frame prints no held or request figures, so the earlier pass has none to quote.
+The copy came from a real fault: on Island's second frame, 4,069 of 4,070 matrix rows read zero, and
+the culling shader dropped 119 to 163 copies of objects. The copy hid the fault. Its cause, by
+reading the code, was the memory of a destroyed batch: the core freed it at once, and new data took
+the room while the frame before still had to upload from it. The core now keeps that memory for two
+frames.
+
+| Check of the uploads in place | Result |
+| --- | --- |
+| Batches and objects that are added, moved and destroyed in every frame while the replay runs late, on WebGPU, compatibility mode and WebGL2, in all three threading modes, with and without a lost GPU | Every captured frame shows the picture from before |
+| The same memory freed at once, or one frame early, as a planted fault | A Rust test fails |
+| Island started live five times on WebGPU without direct draws, at High | No copy dropped in any start, where the fault dropped 119 to 163 |
+
+How the data was produced: `bun run --cwd tests test image/mesh-churn.spec.ts` with the real GPU of
+an Apple silicon Mac, in Chrome for Testing 156. The planted faults ran with the tests of
+`null3d-core` and `null3d-render`. The five starts
+played 20 seconds each at `?demo=island&preset=high&gpu=webgpu&direct=off&bench`, and the run read
+the console of the page and of its 19 workers. Other builds ran beside these runs, which measure no
+time. The browser tests and the starts ran on f7b7c3a52's renderer, merged with the shared showcase
+branch at 9e232af5a.
 
 ## Look
 
-No look changes: the same matrices draw the same frame.
+The options look the same: both draw the matrices that the frame recorded.
 
 ## Decision
 
-Keep the copy. The test `a_frame_records_again_when_a_shadow_the_bound_counted_turns_off` is
-removed, because its scenario cannot happen: the frame stages a full copy of the rows it changes,
-the shadow's bound is 64 KB of that need, and any frame that the memory maximum refuses misses it
-by far more. The shadow bound stays proved by
-`a_large_load_records_when_the_frame_counts_only_the_shadow_views_that_draw`, and a refused
-frame's recovery by a smaller load by
-`a_first_frame_that_cannot_fit_records_again_once_the_load_drops`.
+Upload in place. The core's rule of two frames covers the whole life of a list, and it already holds
+for every other table that a list reads in place.
+
+Rejected: a copy of each uploaded row in the frame's upload memory. It takes 48 bytes for each row,
+and a scene that an object joins needs it in the frame that has the least room. It also hides memory
+that is freed too early instead of keeping it.
 
 ## Consequences
 
-A page that changes every row of a full load needs a smaller load or a higher memory maximum. The
-renderer keeps its copy of each changed row; nothing draws a stale matrix.
+Code that frees or moves a world buffer must keep it for two frames, as the batch table and the
+scene do. `mesh-churn.spec.ts` guards this in the browser. The culling shader still counts each copy
+of an object that it has no room for, and the console names the count.

@@ -4,13 +4,16 @@
 // (load-draw.ts). A page then downloads the GPU layer once, for the thread that draws, and only the
 // renderers of the GPU path that it draws with (renderer.ts).
 
+import { loadDebugShaders } from '../gpu/debug-shaders';
 import { controlViews, Slot } from '../shared/control';
+import { DEV } from '../shared/dev';
 import { encodeFrame } from '../shared/frame-image';
 import type { GpuState, LossFacts } from '../shared/gpu-state';
-import { ImageTable, receiveImages } from '../shared/images';
+import { ImageTable, loadDebugWith, receiveImages } from '../shared/images';
 import { headerTimes } from '../shared/metrics';
 import type { Tier } from '../shared/tier';
 import type { SketchRunner } from '../sketch/runner';
+import type { CapturedFrame, CapturedImage } from '../workers/protocol';
 import { runDirectLoop } from './direct-loop';
 import { emptySceneInput, type FramePacing, HoldLoop, type LoopFault, runRenderLoop } from './loop';
 import { Drawing } from './recovery';
@@ -86,6 +89,10 @@ export async function startDrawing(
 	early.steps.publish(headerTimes(metrics));
 	const imageTable = setup.imageTable ?? new ImageTable();
 	imageTable.loadGeneratorsWith(generatorLoader(setup.tier, (setup.cloudSteps ?? 0) > 0));
+	if (DEV)
+		loadDebugWith(imageTable, (names) =>
+			loadDebugShaders(setup.tier === 'webgl2' ? 'glsl' : 'wgsl', names),
+		);
 	const receiving = setup.imagePort && receiveImages(setup.imagePort, imageTable, slots);
 	let listed = false;
 	const listBuilds =
@@ -185,25 +192,32 @@ function generatorLoader(tier: Tier, clouds: boolean): () => Promise<unknown> {
 
 /**
  * Waits for the frame loop to take its next frame, then draws that frame again offscreen and returns
- * its pixels as RGBA8 rows, top row first. In hold mode, it first draws the held frame on the
+ * its pixels as RGBA8 rows, top row first. A loss of the GPU meanwhile makes it wait for the next
+ * frame on the new device. In hold mode, it first draws the held frame on the
  * canvas, if it is not there yet.
  */
 export async function captureFrame(
 	drawing: Drawing<Renderer>,
 	slots: Int32Array,
-): Promise<{ width: number; height: number; pixels: Uint8Array; frame: number }> {
-	await drawing.nextFrame();
+): Promise<CapturedFrame> {
 	// The frame taken last names the empty renderer's background. A scene renderer ignores it: it
 	// replays the frame it took last once that frame's pipelines are built, and reports that frame,
 	// which the pixels belong to even when frames went on during the wait.
-	const frame = Atomics.load(slots, Slot.FramesTaken);
-	return drawing.renderer.capture(emptySceneInput(frame));
+	return drawing.capture((renderer) =>
+		renderer.capture(emptySceneInput(Atomics.load(slots, Slot.FramesTaken))),
+	);
 }
 
 /**
  * Draws the next frame offscreen, as `captureFrame` does, and encodes it as a PNG file, as
  * `encodeFrame` describes.
  */
-export async function captureImage(drawing: Drawing<Renderer>, slots: Int32Array): Promise<Blob> {
-	return encodeFrame(await captureFrame(drawing, slots), drawing.renderer.transparent);
+export async function captureImage(
+	drawing: Drawing<Renderer>,
+	slots: Int32Array,
+): Promise<CapturedImage> {
+	const frame = await captureFrame(drawing, slots);
+	const { refused } = frame;
+	const image = await encodeFrame(frame, drawing.renderer.transparent);
+	return { image, ...(refused && { refused }) };
 }

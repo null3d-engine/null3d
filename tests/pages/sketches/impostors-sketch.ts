@@ -56,7 +56,7 @@ export default defineSketch(async (ctx) => {
 		rotation: [-Math.SQRT1_2, 0, 0, Math.SQRT1_2],
 	});
 
-	// The atlas: a disc per cell, tinted by its view's direction, with a clear ground around it.
+	// The atlas: a disc per cell, tinted by its view's direction. The surface below writes its alpha.
 	const atlas = octahedralAtlas(16);
 	const width = atlas.columns * CELL;
 	const height = atlas.rows * CELL;
@@ -75,12 +75,12 @@ export default defineSketch(async (ctx) => {
 				data[at] = Math.round((direction[0] * 0.5 + 0.5) * 255 * shade);
 				data[at + 1] = Math.round((direction[1] * 0.5 + 0.5) * 255 * shade);
 				data[at + 2] = Math.round((direction[2] * 0.5 + 0.5) * 255 * shade);
-				data[at + 3] = r < 0.9 ? 255 : 0;
 			}
 	}
 	// The surface of the same cells: a disc of a sphere, whose normal points out of the picture's
 	// plane toward the viewer at its middle and across it at its outline, and whose depth runs from
-	// the front of the sphere, 0, to its back, 1.
+	// the front of the sphere, 0, to its back, 1. The colour's alpha holds the normal's part toward
+	// the viewer.
 	const surfaceData = new Uint8Array(width * height * 4);
 	const normal: [number, number, number] = [0, 0, 1];
 	const texel = new Uint8Array(4);
@@ -89,20 +89,21 @@ export default defineSketch(async (ctx) => {
 		const bottom = (atlas.rows - 1 - Math.floor(frame / atlas.columns)) * CELL;
 		for (let y = 0; y < CELL; y++)
 			for (let x = 0; x < CELL; x++) {
-				const nx = (x + 0.5) / CELL - 0.5;
-				const ny = (y + 0.5) / CELL - 0.5;
-				const r = Math.hypot(nx, ny) * 2;
-				if (r >= 0.9) continue;
+				const nx = ((x + 0.5) / CELL) * 2 - 1;
+				const ny = ((y + 0.5) / CELL) * 2 - 1;
+				const r = Math.hypot(nx, ny);
 				const nz = Math.sqrt(Math.max(0, 1 - r * r));
-				normal[0] = nx;
-				normal[1] = ny;
+				normal[0] = nx / Math.max(1, r);
+				normal[1] = ny / Math.max(1, r);
 				normal[2] = nz;
-				encodeImpostorSurface(normal, 1 - nz, 1, texel);
+				// The alpha is one half on the disc's edge and rises toward its middle.
+				encodeImpostorSurface(normal, 1 - nz, 0.5 + (0.9 - r) * 2, texel);
 				const at = ((bottom + y) * width + left + x) * 4;
 				surfaceData[at] = texel[0] as number;
 				surfaceData[at + 1] = texel[1] as number;
 				surfaceData[at + 2] = texel[2] as number;
 				surfaceData[at + 3] = texel[3] as number;
+				data[at + 3] = Math.round((nz * 0.5 + 0.5) * 255);
 			}
 	}
 	const texture = textures.fromData({ width, height, data, colorSpace: 'srgb', wrap: 'clamp' });

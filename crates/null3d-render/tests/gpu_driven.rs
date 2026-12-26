@@ -1270,6 +1270,7 @@ fn with_index_instances_the_culled_buckets_draw_source_indices_beside_the_index_
             row_values: false,
             caster: false,
             object_ids: false,
+            shapes_depth: false,
         });
         world.add_object(&common::grid(1, 1), custom);
         let mut mock = MockBackend::default();
@@ -1656,4 +1657,167 @@ fn a_skinned_object_with_its_own_bias_draws_from_a_bucket_of_its_own() {
         shared + 1,
         "the biased skinned object draws from a bucket of its own"
     );
+}
+
+/// The matrix buffer as the lists leave it on the GPU: each write's rows, read from the core's
+/// memory that the write names.
+#[derive(Default)]
+struct GpuMatrices {
+    rows: Vec<[f32; 12]>,
+    /// The rows that the last list wrote.
+    written: usize,
+}
+
+impl GpuMatrices {
+    fn replay(&mut self, world: &World) {
+        let parity = world.scene.parity();
+        let mut sources = vec![world.scene.world(parity).matrices()];
+        let batches = world.batches.iter();
+        sources.extend(batches.map(|(_, batch)| batch.world(parity).matrices()));
+        self.written = 0;
+        for (op, o) in world.commands() {
+            if op == Op::CreateBuffer && o[0] == MATRICES {
+                self.rows = vec![[f32::NAN; 12]; (o[1] / MATRIX_BYTES) as usize];
+            } else if op == Op::WriteBuffer && o[0] == MATRICES {
+                let (first, bytes) = ((o[1] / MATRIX_BYTES) as usize, o[3] as usize);
+                let rows = sources
+                    .iter()
+                    .find_map(|rows| {
+                        // A list holds the low half of an address.
+                        let at = o[2].wrapping_sub(rows.as_ptr() as usize as u32) as usize;
+                        rows.get(at / 4..(at + bytes) / 4)
+                    })
+                    .expect("the write reads the core's matrices");
+                for (row, matrix) in rows.as_chunks::<12>().0.iter().enumerate() {
+                    self.rows[first + row] = *matrix;
+                    self.written += 1;
+                }
+            }
+        }
+    }
+
+    /// Checks the matrix of every row that may draw.
+    fn check(&self, world: &World) {
+        let parity = world.scene.parity();
+        let compare = |base: usize, matrices: &[f32], count: u32, what: &str| {
+            let rows = matrices.as_chunks::<12>().0;
+            for (row, matrix) in rows.iter().take(count as usize).enumerate() {
+                let held = self.rows[base + row];
+                assert_eq!(held, *matrix, "frame {}, {what}, row {row}", world.frame);
+            }
+        };
+        let scene = world.scene.world(parity).matrices();
+        for object in &world.objects {
+            let slot = object.slot() as usize;
+            compare(slot, &scene[slot * 12..], 1, "an object");
+        }
+        let mut base = world.scene.capacity() as usize + 1;
+        for (_, batch) in world.batches.iter() {
+            let active = batch.frame_active_count(parity);
+            compare(base, batch.world(parity).matrices(), active, "a batch");
+            base += batch.capacity() as usize;
+        }
+    }
+}
+
+/// Batches that join, leave, move, fill, hide and show during play, with frames that never reach
+/// the GPU and a lost device between them, leave every row's matrix on the GPU. A batch that joins
+/// after the others uploads its own rows, and theirs stay as they are.
+#[test]
+fn a_batch_that_joins_leaves_the_matrices_of_the_others_in_place() {
+    const ROWS: u32 = 40;
+    const MANY_ROWS: u32 = 20_000;
+    // The world's own batch stands still, so its rows go up only when they must.
+    let renderer = GpuDrivenRenderer::new(RendererConfig::default());
+    let mut world = World::build_with(renderer, SCENE_CAPACITY, false);
+    let mut gpu = GpuMatrices::default();
+    let mut mock = MockBackend::default();
+    let mut joined: Vec<Handle> = Vec::new();
+    let mut rng = common::Rng::new(9);
+    let mut structure = true;
+    let (mut alone, mut grown) = (0, false);
+    for step in 0..600 {
+        let mut joins = false;
+        let quiet = !structure;
+        match (rng.next() * 8.0) as u32 {
+            0 if joined.len() < 3 => {
+                // One batch is so large that the matrices need a larger buffer.
+                let grows = step > 300 && !grown;
+                grown |= grows;
+                let rows = if grows { MANY_ROWS } else { ROWS };
+                let batch = world.batches.create(rows, false, false, 1, 1, 0.9);
+                let batch = batch.unwrap();
+                let rows = world.batches.get_mut(batch).unwrap();
+                rows.positions_mut().fill(step as f32);
+                rows.set_active_count(ROWS / 2).unwrap();
+                joins = !grows && world.batches.iter().last().unwrap().0 == batch;
+                joined.push(batch);
+                structure = true;
+            }
+            1 if !joined.is_empty() => {
+                let batch = joined.remove((rng.next() * joined.len() as f32) as usize);
+                let cells = world.scene.cell_table_mut();
+                world.batches.destroy(batch, world.frame, cells).unwrap();
+                structure = true;
+            }
+            2 if !joined.is_empty() => {
+                let rows = world.batches.get_mut(joined[0]).unwrap();
+                rows.positions_mut()[3..9].fill(step as f32 + 0.5);
+                rows.mark_dirty(1, 2).unwrap();
+            }
+            3 if !joined.is_empty() => {
+                let rows = world.batches.get_mut(joined[0]).unwrap();
+                rows.set_active_count(1 + (rng.next() * (ROWS - 1) as f32) as u32)
+                    .unwrap();
+            }
+            4 => {
+                let object = world.objects[step % 4];
+                world
+                    .scene
+                    .set_position(object, [step as f32, 0.0, 0.0])
+                    .unwrap();
+            }
+            5 => {
+                let shown = if rng.chance(0.5) { flags::VISIBLE } else { 0 };
+                let command = Command::set_flags(world.objects[1], flags::VISIBLE, shown);
+                let frame = world.frame;
+                world.scene.apply_commands(&[command], frame).unwrap();
+            }
+            6 if rng.chance(0.1) => {
+                world.renderer.reset_gpu();
+                mock = MockBackend::default();
+                structure = true;
+            }
+            _ => {}
+        }
+        if rng.chance(0.1) {
+            // A frame that stops before it records, so this step's change never reaches the GPU.
+            structure = world.stop();
+            world.frame += 1;
+            continue;
+        }
+        // Only a rebuild compares rows, and a frame where nothing joins or leaves makes none.
+        let rebuilt = world.record(structure);
+        assert_eq!(rebuilt, structure, "frame {}", world.frame);
+        mock.replay(world.renderer.list(world.frame).words())
+            .unwrap();
+        mock.finish_reads();
+        gpu.replay(&world);
+        gpu.check(&world);
+        if joins
+            && quiet
+            && world
+                .commands()
+                .iter()
+                .all(|(op, o)| *op != Op::CreateBuffer || o[0] != MATRICES)
+        {
+            let own = (ROWS / 2 + world.scene.slots().high_water()) as usize;
+            assert!(gpu.written <= own + 2, "{} rows for {own}", gpu.written);
+            alone += 1;
+        }
+        structure = false;
+        world.frame += 1;
+    }
+    assert!(alone > 5, "{alone} batches joined alone");
+    assert!(grown);
 }

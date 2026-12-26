@@ -3,6 +3,7 @@
 
 import type { Assets, Texture } from '@null3d/engine';
 import { checkImpostorFile } from './atlas-file';
+import type { ImpostorLeafLight } from './bake';
 import type { OctahedralAtlas } from './octahedral';
 
 /**
@@ -12,9 +13,9 @@ import type { OctahedralAtlas } from './octahedral';
  * @category api/impostors
  */
 export interface LoadedImpostorAtlas {
-	/** The color atlas, in sRGB, with no mipmaps. */
+	/** The color atlas, in sRGB, with its mipmaps. */
 	readonly color: Texture;
-	/** The surface atlas, linear, with no mipmaps. */
+	/** The surface atlas, linear, with its mipmaps. */
 	readonly surface: Texture;
 	/** The cells across and down. */
 	readonly atlas: OctahedralAtlas;
@@ -28,6 +29,8 @@ export interface LoadedImpostorAtlas {
 	readonly offset: readonly [number, number, number];
 	/** The roughness that the cards light with, so they light as the mesh does. */
 	readonly roughness: number;
+	/** The light that the object's leaves let through, where they let any. */
+	readonly leafLight?: ImpostorLeafLight;
 }
 
 /**
@@ -53,8 +56,8 @@ export async function loadImpostorAtlas(
 ): Promise<LoadedImpostorAtlas> {
 	const file = checkImpostorFile(await assets.loadJson<unknown>(url), String(url));
 	const [color, surface] = await Promise.all([
-		assets.loadTexture(siblingUrl(url, file.color), { colorSpace: 'srgb', mipmaps: false }),
-		assets.loadTexture(siblingUrl(url, file.surface), { colorSpace: 'linear', mipmaps: false }),
+		assets.loadTexture(siblingUrl(url, file.color), { colorSpace: 'srgb', wrap: 'clamp' }),
+		assets.loadTexture(siblingUrl(url, file.surface), { colorSpace: 'linear', wrap: 'clamp' }),
 	]);
 	return {
 		color,
@@ -65,6 +68,7 @@ export async function loadImpostorAtlas(
 		depth: file.depth,
 		offset: file.offset,
 		roughness: file.roughness,
+		...(file.leafLight && { leafLight: file.leafLight }),
 	};
 }
 

@@ -255,13 +255,14 @@ A group reports once a second while any of its work remains: a load that runs, a
 or a full chain. The wait then grows, and the stall appears without another count change.
 
 The page warns in the console when no report arrives for 30 seconds while a group has work left.
-The warning names the last item and its reason, because the thread that loads is then blocked. A
-group's report of a `fraction` of 1 ends its part of the watch, and a group that finishes after the
+The warning names the last item and its reason. A development build also says which part of the
+start the scene is in: its setup has not started, or it still builds a number of GPU programs, or
+neither, and then the thread that loads may be blocked. A group's report of a `fraction` of 1 ends its part of the watch, and a group that finishes after the
 start does not warn.
 
 Before `core`, `memory-wait` comes when the browser has refused the engine's memory for 10 seconds. A browser can hold memory that an earlier engine used for a while after it stops, and Safari at times held it for 40 seconds. The engine keeps trying for about 45 seconds in all, then fails with E1109. Show the user that the start takes longer than usual.
 
-A worker's script, or a file that the script imports, can fail to load now and then. The engine starts one more copy of such a worker before it reports the failure. It calls `onWorkerRetry` with the worker's role and the address of its script, and warns in the console. When the second copy fails too, the start rejects with [E1405](../errors/E1405.md), whose message names the worker and its script.
+A worker's script, or a file that the script imports, can fail to load now and then. The engine starts a second copy of such a worker before it reports the failure. It calls `onWorkerRetry` with the worker's role and the address of its script, and warns in the console. The start waits while that copy loads. On a slow line, a copy can fail because the engine's core takes the bytes, and then the engine starts a further copy. When a copy fails sooner, or stays silent for 90 seconds after the core's last byte, the start rejects with [E1405](../errors/E1405.md), whose message names the worker and its script. Engine files from another origin, such as a CDN, get no second copy ([The engine's files on a CDN](../getting-started/hosting.md#the-engines-files-on-a-cdn)).
 
 An `AbortSignal` in `signal` cancels a start in progress. Then `createEngine` stops the engine's threads and rejects with the signal's reason. It also ends a start that waits for the engine on its canvas to stop. That stop goes on.
 
@@ -342,7 +343,7 @@ The canvas takes its size from CSS. The engine sizes the canvas's drawing buffer
 | `onSketchMessage` | None | Receives the sketch's messages from the start of its setup: [Messages](page.md) |
 | `onSketchError` | None | Receives each distinct error that the sketch's frame code throws while the engine runs, and the failure of work that the sketch named with `ctx.engine.settleAfter`: [The running engine](#the-running-engine) |
 | `debug` | None | The debug view and light-map switches that a development build starts with, before the sketch's setup: `{ view, lightMaps, lightMapDirections, metalEnvironment }`. The `?view=`, `?lightmaps=`, `?lightmap-direction=` and `?metal-env=` switches win over the fields that they set, and a release build ignores the option: [The debug start option](debug.md#the-debug-start-option) |
-| `onWorkerRetry` | None | Called when the engine starts a second copy of a worker whose script did not load: [The start](#the-start) |
+| `onWorkerRetry` | None | Called once when the engine starts a second copy of a worker whose script did not load: [The start](#the-start) |
 | `signal` | None | Cancels the start |
 | `hold` | None | Holds the sketch at a time for image tests: [Testing your sketch](../guides/testing.md). The `?hold=` switch wins over it. |
 | `input` | true | `false` keeps the engine from listening for input, for a page whose input another library records. The sketch's `ctx.input` then stays at rest, and `requestPointerLock()` fails with [E1426](../errors/E1426.md): [Input off](input.md#input-off) |
@@ -468,7 +469,7 @@ These calls are in [engine.ts](https://github.com/null3d-engine/null3d/blob/main
 <details>
 <summary>Technical details: how captureFrame reads a frame</summary>
 
-The thread that draws waits for its frame loop to take a new frame, then draws that frame again offscreen and reads it back. So captures back to back give newer frames, even on a slow GPU whose readback holds that thread up. In hold mode it returns the held frame and draws nothing. On a transparent canvas the pixels keep their premultiplied alpha.
+The thread that draws waits for its frame loop to take a new frame, then draws that frame again offscreen and reads it back. So captures back to back give newer frames, even on a slow GPU whose readback holds that thread up. In hold mode it returns the held frame and draws nothing. On a transparent canvas the pixels keep their premultiplied alpha. When the browser takes the GPU away, `captureFrame()` and `capture()` wait for the new device and give the next frame that it draws, or reject with [E1302](../errors/E1302.md) when none starts.
 
 </details>
 
@@ -626,6 +627,7 @@ The thread that draws reads the frame back from the GPU and encodes the image. W
 - When no new frame comes within a second or two, such as after an error stopped the sketch, the image shows the frame drawn last.
 - After `destroy()`, `capture()` fails with [E1414](../errors/E1414.md). So does a capture whose frame the engine could not read back or encode. On WebGPU, the message names the cause when the GPU gives one: a lost device with its reason, or too little GPU memory.
 - A capture also fails when the thread that draws gives no answer within the engine's wait. That wait is twice the time that a frame's pipelines may take, and the message names it and the time. The wait counts only the time that the page shows. A page in a hidden tab draws no frames, so it keeps its whole wait until the tab shows again.
+- When the GPU was lost while the engine is paused, a capture waits for the engine to resume. It fails when the engine stays paused for longer than a frame's pipelines may take.
 
 ## Add-on versions
 

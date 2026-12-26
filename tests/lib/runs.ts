@@ -405,19 +405,20 @@ export function readShard(text: string | undefined): Shard | null {
 }
 
 /**
- * The items of one shard of a plan, in the plan's order. An item stays in the shard of the items
- * that `together` names for it, so each group of items that need each other moves as one. The
- * groups, the longest first by the seconds that `seconds` expects of each item, go each to the
+ * The items of each of a plan's `count` shards, in the plan's order. An item stays in the shard of
+ * the items that `together` names for it, so each group of items that need each other moves as one.
+ * The groups, the longest first by the seconds that `seconds` expects of each item, go each to the
  * shard with the fewest seconds so far, the first such shard on a tie. Groups of the same length
  * keep the plan's order. So the split depends only on the plan, and the slow pages spread over the
- * shards in place of meeting in one.
+ * shards in place of meeting in one. Throws on an item whose time is not above 0, which no shard's
+ * total would show.
  */
-export function shardItems<Check>(
+export function splitItems<Check>(
 	items: readonly PlanItem<Check>[],
-	{ index, count }: Shard,
+	count: number,
 	together: (item: PlanItem<Check>) => readonly string[],
 	seconds: (item: PlanItem<Check>) => number,
-): PlanItem<Check>[] {
+): PlanItem<Check>[][] {
 	// Each item points to another item of its group, and the group's root points to itself.
 	const parent = new Map(items.map((item) => [item.id, item.id]));
 	const root = (id: string): string => {
@@ -427,8 +428,12 @@ export function shardItems<Check>(
 	for (const item of items)
 		for (const id of together(item)) if (parent.has(id)) parent.set(root(item.id), root(id));
 	const lengths = new Map<string, number>();
-	for (const item of items)
-		lengths.set(root(item.id), (lengths.get(root(item.id)) ?? 0) + seconds(item));
+	for (const item of items) {
+		const time = seconds(item);
+		if (!(Number.isFinite(time) && time > 0))
+			throw new Error(`the page ${item.id} counts ${time} seconds, not a time above 0`);
+		lengths.set(root(item.id), (lengths.get(root(item.id)) ?? 0) + time);
+	}
 	const totals = new Array<number>(count).fill(0);
 	const shardOf = new Map<string, number>();
 	for (const [group, length] of [...lengths].sort(([, a], [, b]) => b - a)) {
@@ -436,7 +441,13 @@ export function shardItems<Check>(
 		shardOf.set(group, shortest);
 		totals[shortest] = (totals[shortest] ?? 0) + length;
 	}
-	return items.filter((item) => shardOf.get(root(item.id)) === index - 1);
+	const shards = Array.from({ length: count }, (): PlanItem<Check>[] => []);
+	for (const item of items) {
+		const shard = shards[shardOf.get(root(item.id)) ?? -1];
+		if (!shard) throw new Error(`the page ${item.id} has no shard`);
+		shard.push(item);
+	}
+	return shards;
 }
 
 /**

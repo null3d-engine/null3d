@@ -29,6 +29,7 @@ import type { Prefab } from './prefab';
 import type { ResidencyGroups, TextureLoad } from './residency';
 import type { Geometry, Material, Materials, MeshGeometry } from './resources';
 import type { Scene } from './scene';
+import type { StarMap, StarMapOptions } from './star-map';
 import type {
 	ProgressiveOptions,
 	Texture,
@@ -588,14 +589,15 @@ export class Assets {
 		load.expect(faceAddress);
 		try {
 			await load.waitForTurn();
-			const faces = await Promise.all(
-				urls.map(async (url) => {
-					const address = this.resolve(url);
-					const blob = await this.downloads.load(address, call, load.group !== 0);
-					// A face keeps its first row at the top, as three.js uploads a cube texture's images.
-					return decode(blob, address, { flipY: false }, call, limit);
-				}),
-			);
+			const addresses = urls.map((url) => this.resolve(url));
+			const read = (download: (address: URL) => Promise<Blob>) =>
+				Promise.all(
+					addresses.map(async (address) =>
+						// A face keeps its first row at the top, as three.js uploads a cube texture's images.
+						decode(await download(address), address, { flipY: false }, call, limit),
+					),
+				);
+			const faces = await read((address) => this.downloads.load(address, call, load.group !== 0));
 			const size = (faces[0] as ImageBitmap).width;
 			const odd = faces.findIndex((face) => face.width !== size || face.height !== size);
 			if (odd >= 0) {
@@ -606,7 +608,14 @@ export class Assets {
 					`${call}() got a face of ${face.width} x ${face.height} pixels at ${urls[odd]}, after a first face of ${size} x ${(faces[0] as ImageBitmap).height}. Give six square faces of one size.`,
 				);
 			}
-			const texture = this.textures.fromCubeImages(faces, call);
+			const { textures } = this;
+			const texture = textures.fromCubeImages(faces, call);
+			textures.reloadsFrom(
+				texture,
+				async (_, target) =>
+					textures.setFaces(target, await read((url) => fetchAgain({ url }, call)), call),
+				true,
+			);
 			load.decodedTexture(texture, faceAddress);
 			return new Cubemap(texture, size);
 		} catch (error) {
@@ -632,18 +641,31 @@ export class Assets {
 		load.expect(address.href);
 		try {
 			await load.waitForTurn();
-			const text = await (await this.downloads.load(address, call, load.group !== 0)).text();
-			const files = await lutMakers(`${call}() of ${address}`);
-			let table: import('./lut-files').LutTable;
-			try {
-				table = files.parseLut(text);
-			} catch (error) {
-				throw new EngineError(
-					'E1412',
-					`${call}() could not read ${address} as a color grading table: ${reasonOf(error)}.`,
-				);
-			}
-			const lut = this.lut(table, call);
+			const read = async (blob: Blob) => {
+				const text = await blob.text();
+				const files = await lutMakers(`${call}() of ${address}`);
+				try {
+					return files.parseLut(text);
+				} catch (error) {
+					throw new EngineError(
+						'E1412',
+						`${call}() could not read ${address} as a color grading table: ${reasonOf(error)}.`,
+					);
+				}
+			};
+			const { textures } = this;
+			const lut = this.lut(
+				await read(await this.downloads.load(address, call, load.group !== 0)),
+				call,
+			);
+			textures.reloadsFrom(
+				lut.texture,
+				async (_, target) => {
+					const { texels } = await read(await fetchAgain({ url: address }, call));
+					textures.setTexels(target, texels, call);
+				},
+				true,
+			);
 			load.decodedTexture(lut.texture, address.href);
 			return lut;
 		} catch (error) {
@@ -671,7 +693,41 @@ export class Assets {
 		} catch (error) {
 			throw new EngineError('E1208', `${call}() got ${reasonOf(error)}.`);
 		}
-		return this.lut(made, call);
+		const lut = this.lut(made, call);
+		const { textures } = this;
+		textures.remakesWith(lut.texture, () => textures.setTexels(lut.texture, made.texels, call));
+		return lut;
+	}
+
+	/**
+	 * Makes a map of the real stars for the physical sky, for
+	 * `scene.setBackground({ atmosphere: { starMap } })`. It takes four numbers for each star: its
+	 * right ascension and its declination in degrees, its magnitude, and the temperature of its
+	 * color in kelvins, such as 9,900 for Sirius and 3,500 for Betelgeuse. Stars fainter than
+	 * magnitude 6.5, which no eye sees, stay out. Stars closer than about a degree may move
+	 * apart by as much, or shine as one. `options.glow` is a picture of the whole sky without its stars,
+	 * such as the Milky Way. The first map loads the code that makes it. Throws E1208
+	 * for a list with no star, for a length that is not a multiple of four, for a glow whose data does
+	 * not fill its size, and for a number that is
+	 * not finite or a temperature that is not above 0. Throws E1406 when the code does not load.
+	 */
+	async starMapFromData(
+		stars: Float32Array | Float64Array | readonly number[],
+		options: StarMapOptions = {},
+	): Promise<StarMap> {
+		const call = 'assets.starMapFromData';
+		const maker = await starMapMaker(`${call}()`);
+		let made: import('./star-map').StarCells;
+		try {
+			made = maker.starCells(stars, options.glow);
+		} catch (error) {
+			throw new EngineError('E1208', `${call}() got ${reasonOf(error)}.`);
+		}
+		const { width, height, depth, texels, count } = made;
+		const { textures } = this;
+		const texture = textures.fromVolumeData(width, height, depth, 'rgba8unorm', texels, call);
+		textures.remakesWith(texture, () => textures.setTexels(texture, texels, call));
+		return new maker.StarMap(texture, count);
 	}
 
 	/** A table's 3D texture and its `Lut`, the same for a file and for numbers. */
@@ -805,17 +861,27 @@ export class Assets {
 				loader.readPanoramaFile(bytes, address, call, engineError),
 			);
 		}
-		let map: import('./environment-file').EnvironmentFile;
-		try {
-			map = reader.readEnvironmentFile(bytes);
-		} catch (error) {
-			throw new EngineError(
-				'E1412',
-				`${call}() could not read ${address} as an environment map: ${reasonOf(error)}.`,
-			);
-		}
-		const { size, levels, format, texels, sh } = map;
-		const texture = this.textures.fromCube(size, levels, format, texels, call);
+		const read = (held: ArrayBuffer) => {
+			try {
+				return reader.readEnvironmentFile(held);
+			} catch (error) {
+				throw new EngineError(
+					'E1412',
+					`${call}() could not read ${address} as an environment map: ${reasonOf(error)}.`,
+				);
+			}
+		};
+		const { size, levels, format, texels, sh } = read(bytes);
+		const { textures } = this;
+		const texture = textures.fromCube(size, levels, format, texels, call);
+		textures.reloadsFrom(
+			texture,
+			async (_, target) => {
+				const again = await (await fetchAgain({ url: address }, call)).arrayBuffer();
+				textures.setTexels(target, read(again).texels, call);
+			},
+			true,
+		);
 		return new Environment(texture, size, levels, format, sh);
 	}
 
@@ -874,10 +940,21 @@ export class Assets {
 		load.expect(address.href);
 		try {
 			await load.waitForTurn();
-			const text = await (await this.downloads.load(address, call, load.group !== 0)).text();
-			const file = await bakedLightFile(text, address, call, 'probe-grid');
-			const { grid } = file;
-			const texture = grid.toTexture(this.textures);
+			const read = async (blob: Blob) =>
+				(await bakedLightFile(await blob.text(), address, call, 'probe-grid')).grid;
+			const grid = await read(await this.downloads.load(address, call, load.group !== 0));
+			const { textures } = this;
+			const texture = grid.toTexture(textures);
+			textures.reloadsFrom(
+				texture,
+				async (_, target) =>
+					textures.setData(
+						target,
+						(await read(await fetchAgain({ url: address }, call))).texels(),
+						call,
+					),
+				true,
+			);
 			load.decodedTexture(texture, address.href);
 			return {
 				texture,
@@ -1044,6 +1121,43 @@ export class Assets {
 			// An 8-bit map keeps its sRGB bytes, so its scale applies where materials sample it.
 			if (map.encoding === 'rgb8') texture.bakeScale = map.scale;
 			texture.source = address.href;
+			// A loss of the GPU takes the texels, so both payloads load again. Each level of the map
+			// holds something else, so the memory budget drops none.
+			const again = async () => {
+				const [light, way] = await Promise.all(
+					[radianceUrl, directionUrl].map(
+						async (url) => url && (await fetchAgain({ url }, call)).arrayBuffer(),
+					),
+				);
+				return files.readLightMapPayloads(
+					file,
+					light as ArrayBuffer,
+					way,
+					[directionWidth, directionHeight],
+					ring,
+				);
+			};
+			this.textures.reloadsFrom(
+				texture,
+				async (_, target) =>
+					this.textures.setTexels(
+						target,
+						files.lightMapTexels(await again(), directionWidth, directionHeight),
+						call,
+					),
+				true,
+			);
+			if (directionTexture && directionTexture !== texture)
+				this.textures.reloadsFrom(
+					directionTexture,
+					async (_, target) =>
+						this.textures.setTexels(
+							target,
+							files.lightMapDirectionTexels(await again(), directionWidth, directionHeight),
+							call,
+						),
+					true,
+				);
 			decoded++;
 			load.decodedTexture(texture, loadAddresses[0]!);
 			if (directionTexture && directionTexture !== texture) {
@@ -1081,7 +1195,7 @@ export class Assets {
 	 * same values that `loadLightProbeGrid` reads, so a bake in the browser and a bake in another
 	 * tool give one format. The first call loads the writer, about 5.3 KB after Brotli. Throws E1108
 	 * when the grid's coefficients do not hold 12 numbers for each probe in its counts, or its
-	 * masks do not hold one number for each probe, and E1406 when the writer does not load.
+	 * masks do not hold the numbers that each probe needs, and E1406 when the writer does not load.
 	 */
 	async lightProbeGridFile(grid: LightProbeGridData): Promise<Uint8Array> {
 		const call = 'assets.lightProbeGridFile';
@@ -1293,6 +1407,18 @@ async function lutMakers(what: string): Promise<typeof import('./lut-files')> {
 		throw new EngineError(
 			'E1406',
 			`the color grading table code did not download for ${what}: ${reasonOf(error)}.`,
+		);
+	}
+}
+
+/** The star map maker, or E1406 for `what` when it does not download. */
+async function starMapMaker(what: string): Promise<typeof import('./star-map')> {
+	try {
+		return await import('./star-map');
+	} catch (error) {
+		throw new EngineError(
+			'E1406',
+			`the star map code did not download for ${what}: ${reasonOf(error)}.`,
 		);
 	}
 }

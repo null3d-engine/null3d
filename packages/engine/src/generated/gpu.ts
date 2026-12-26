@@ -205,6 +205,7 @@ export const PERMUTATION_FXAA = 256;
 export const PERMUTATION_AREA_LIGHTS = 256;
 export const PERMUTATION_VERTEX_TANGENT = 512;
 export const PERMUTATION_DEBUG_VIEW_LOW = 1024;
+export const PERMUTATION_CLOUD_FOG = 1024;
 export const PERMUTATION_DEBUG_VIEW_HIGH = 2048;
 export const PERMUTATION_PREPASS = 4096;
 export const PERMUTATION_HALF = 8192;
@@ -266,6 +267,7 @@ export const STATE_DEPTH_EQUAL = 128;
 export const STATE_NO_COLOR_WRITE = 256;
 export const STATE_ALPHA_TO_COVERAGE = 512;
 export const STATE_DEPTH_OR_EQUAL = 1024;
+export const STATE_CLOUD_SHADOWS_ONLY = 2048;
 
 export const TEMPLATE_INSTANCED_LIT = 1;
 export const TEMPLATE_INSTANCED_UNLIT = 2;
@@ -373,6 +375,8 @@ export const TEMPLATE_BACKGROUND_CLOUDS_HISTORY = 112;
 export const TEMPLATE_BACKGROUND_CLOUDS_ATMOSPHERE_HISTORY = 113;
 export const TEMPLATE_BACKGROUND_CLOUD_LAYERS = 114;
 export const TEMPLATE_CLOUD_MARCH_LAYERS = 115;
+export const TEMPLATE_CLOUD_SHADOW_LAYERS = 125;
+export const TEMPLATE_BACKGROUND_ATMOSPHERE_STARS = 126;
 export const TEMPLATE_BACKGROUND_CLOUD_LAYERS_HISTORY = 116;
 export const TEMPLATE_SINGLE_COMPOSITE = 104;
 export const TEMPLATE_SINGLE_DEPTH = 105;
@@ -380,6 +384,14 @@ export const TEMPLATE_LIGHT_MAP_VIEW = 106;
 export const TEMPLATE_LIGHT_MAP_VIEW_MAPS = 107;
 export const TEMPLATE_DEBUG_LIT_CHANNEL = 108;
 export const TEMPLATE_DEBUG_LIT_CHANNEL_MAPS = 109;
+export const TEMPLATE_MOTION_BLUR_SETUP = 117;
+export const TEMPLATE_MOTION_BLUR_SETUP_MS = 118;
+export const TEMPLATE_MOTION_BLUR_LONGEST = 119;
+export const TEMPLATE_MOTION_BLUR_SPREAD = 120;
+export const TEMPLATE_MOTION_BLUR_GATHER = 121;
+export const TEMPLATE_LOCAL_EXPOSURE_LIGHT = 122;
+export const TEMPLATE_LOCAL_EXPOSURE_GRID = 123;
+export const TEMPLATE_LOCAL_EXPOSURE_ATLAS = 124;
 export const TEMPLATE_CUSTOM_FIRST = 128;
 
 export const BUFFER_USAGE_MAP_READ = 1;
@@ -402,7 +414,7 @@ export const TEXTURE_USAGE_TRANSIENT_ATTACHMENT = 32;
 export const SIZE_INSTANCE_STRIDE = 64;
 export const SIZE_MOTION_INSTANCE_STRIDE = 112;
 export const SIZE_INDEX_STRIDE = 16;
-export const SIZE_FRAME_UNIFORM_BYTES = 1216;
+export const SIZE_FRAME_UNIFORM_BYTES = 1264;
 export const SIZE_OUTPUT_UNIFORM_BYTES = 16;
 export const SIZE_CULL_WORKGROUP_SIZE = 128;
 export const SIZE_INDIRECT_WORDS = 5;
@@ -440,9 +452,9 @@ export const VERTEX_TYPES: readonly (readonly [bytes: number, max: number, norma
 /** Each vertex attribute in vertex order, which is also its shader location: its format bit (0 for one every format has), its values per vertex, the first bit of its type field, its types by the field's value, and whether shaders read whole numbers. */
 export const VERTEX_ATTRIBUTES: readonly (readonly [bit: number, components: number, shift: number, types: readonly number[], integer: boolean])[] = [[0, 3, 6, [0, 1, 2, 3, 4, 5, 6, 7, 8], false], [0, 3, 10, [0, 2, 4], false], [1, 2, 12, [0, 1, 2, 3, 4, 5, 6, 7, 8], false], [2, 2, 16, [0, 1, 2, 3, 4, 5, 6, 7, 8], false], [4, 4, 20, [0, 2, 4], false], [8, 4, 22, [0, 1, 3], false], [16, 4, 24, [5, 7], true], [32, 4, 25, [0, 1, 3], false], [134217728, 4, 28, [0, 7], false]];
 /** The name of each pass role by code. */
-export const PASS_ROLE_NAMES: readonly string[] = ["", "background", "light clusters", "skin", "cull", "prepass", "opaque", "occluders", "depth pyramid", "late cull", "shadow cascade", "shadow tile", "shadow hero", "debug lines", "transparent", "decals", "decal redraw", "pick", "pick resolve", "resolve", "bloom", "outline mask", "skin light", "subsurface blur", "ambient occlusion", "screen reflections", "effect", "depth of field", "fog light", "fog block", "fog sum", "fog apply", "temporal anti-aliasing", "view copy", "full-screen", "compute", "transmission copy", "motion", "motion view", "weighted layer", "weighted composite", "particle depth copy", "accumulate", "final", "final still", "final with bloom", "output", "output with bloom", "exposure histogram", "exposure downsample", "exposure adapt", "feature rows", "sky", "light depth", "moment layer", "moment colour", "moment composite", "moment edges", "moment weights", "moment resolve", "screen bounce", "one-sample layer", "one-sample composite", "clouds"];
+export const PASS_ROLE_NAMES: readonly string[] = ["", "background", "light clusters", "skin", "cull", "prepass", "opaque", "occluders", "depth pyramid", "late cull", "shadow cascade", "shadow tile", "shadow hero", "debug lines", "transparent", "decals", "decal redraw", "pick", "pick resolve", "resolve", "bloom", "outline mask", "skin light", "subsurface blur", "ambient occlusion", "screen reflections", "effect", "depth of field", "fog light", "fog block", "fog sum", "fog apply", "temporal anti-aliasing", "view copy", "full-screen", "compute", "transmission copy", "motion", "motion view", "weighted layer", "weighted composite", "particle depth copy", "accumulate", "final", "final still", "final with bloom", "output", "output with bloom", "exposure histogram", "exposure downsample", "exposure adapt", "feature rows", "sky", "light depth", "moment layer", "moment colour", "moment composite", "moment edges", "moment weights", "moment resolve", "screen bounce", "one-sample layer", "one-sample composite", "clouds", "motion blur", "local exposure"];
 /** Whether each pass role prints its place: 0 never, 1 always, 2 when the place is not 0. */
-export const PASS_ROLE_PLACES: readonly number[] = [0, 0, 0, 0, 2, 2, 2, 2, 2, 2, 1, 1, 0, 0, 2, 0, 0, 0, 0, 0, 1, 0, 0, 1, 1, 1, 1, 1, 1, 0, 0, 0, 1, 2, 2, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 1];
+export const PASS_ROLE_PLACES: readonly number[] = [0, 0, 0, 0, 2, 2, 2, 2, 2, 2, 1, 1, 0, 0, 2, 0, 0, 0, 0, 0, 1, 0, 0, 1, 1, 1, 1, 1, 1, 0, 0, 0, 1, 2, 2, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 1, 1, 1];
 /** The bits of a pass label that hold the pass's place. */
 export const PASS_ROLE_PLACE_SHIFT = 16;
 /** The role code of the background pass, which the page's renderer records itself. */

@@ -8,7 +8,9 @@
 // the cloud. The `view`
 // switch moves the camera: `near` stands 10 m from the fall, `side` looks square across its path,
 // past the gap between the water and the wall, and `profile` sees it side-on from above, as the
-// concept's camera sees its left fall. `spray=0` leaves the spray and mist out.
+// concept's camera sees its left fall, and `lip` stands 7 m from the edge. `spray=0` leaves the
+// spray and mist out, `stones=on` parts the water at two places on the edge, and `sides=two` asks for
+// the column's back and its front in two draws.
 import { defineSketch } from '@null3d/engine';
 import { createWater, createWaterfall } from '@null3d/water';
 
@@ -25,7 +27,7 @@ const CLOUD = -12;
 type Place = [x: number, y: number, z: number];
 
 /** Each view's camera place and the point that it looks at. */
-const VIEWS: Record<'high' | 'near' | 'side' | 'profile', readonly [Place, Place]> = {
+const VIEWS: Record<'high' | 'near' | 'side' | 'profile' | 'lip', readonly [Place, Place]> = {
 	high: [
 		[16, 10, 14],
 		[0, -7, 0],
@@ -43,6 +45,10 @@ const VIEWS: Record<'high' | 'near' | 'side' | 'profile', readonly [Place, Place
 	profile: [
 		[1, 9, 34],
 		[1, -5, 4],
+	],
+	lip: [
+		[7, 1.2, 1.5],
+		[0, -1, 0],
 	],
 };
 const SWITCHES = new URL(import.meta.url).searchParams;
@@ -111,6 +117,13 @@ export default defineSketch(async (ctx) => {
 		// The cloud draws before the fall, so the fall vanishes itself where it sinks into it.
 		fadeBelow: CLOUD,
 		spray: SPRAY,
+		...(SWITCHES.get('sides') === 'two' && { material: { forceSinglePass: false } }),
+		...(SWITCHES.get('stones') === 'on' && {
+			stones: [
+				[-1, 0.5],
+				[0.9, 0.35],
+			] as const,
+		}),
 	});
 	fall.setLight([0.8, 0.8, 0.84]);
 	return {

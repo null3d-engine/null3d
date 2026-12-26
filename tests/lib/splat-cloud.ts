@@ -9,7 +9,7 @@
 const PALETTE = ['#ff6b5e', '#ffc44d', '#6ee7a8', '#5bb8ff', '#c58bff', '#ff8ad8'];
 
 /** Linear RGB from an sRGB component, with the engine's constants, so the pictures match. */
-function srgbToLinear(component: number): number {
+export function srgbToLinear(component: number): number {
 	return component < 0.04045
 		? component * 0.0773993808
 		: (component * 0.9478672986 + 0.0521327014) ** 2.4;

@@ -1,0 +1,113 @@
+// The life of cloth in a live view, on every GPU path, with shared memory and without it. A flag on a
+// pole that moves stays on its pole in every frame. Its free end glides with no shake, also after
+// slow frames and late answers. A ball that moves pushes a sheet. Pieces and whole cloth systems that
+// were removed give back what they took, so a page can make them without end. The meshes that wait
+// for the solver draw no triangle.
+import { expect, test } from '@playwright/test';
+import { pageResult } from '../lib/page-result.ts';
+import { endRoutes, routeUntilEnded } from '../lib/routes.ts';
+
+interface Ride {
+	solved: number;
+	apart: number;
+	born: number;
+	lantern: number[];
+	end: number[];
+	at: number[];
+}
+
+interface LifeResult {
+	error?: string;
+	tier: string;
+	shared: boolean;
+	/** A ride with nothing slow on purpose, and one with slow frames and busy workers. */
+	steady: Ride;
+	ride: Ride;
+	/** The hem's depth before a ball pushes it, while the ball stands there, and after it went. */
+	touch: [number, number, number];
+	before: number;
+	churn: { made: number; bytes: number; refusals: string[] };
+	after: number;
+	triangles: number;
+}
+
+/** What a far piece's row holds where the piece does not lean. */
+const NO_LEAN = 2048 * 4096 + 2048;
+/** The triangles of 64 far flags and their shadows, with room for one near flag. */
+const MOST_TRIANGLES = 90_000;
+/**
+ * The fastest that the free end may move, seen from its pole, in meters a second. A flag that flies
+ * by itself stays well below it, and one that a late answer throws about goes well above it.
+ */
+const FASTEST = 6;
+
+/** The least movement of a frame that counts as one, in meters, above what rounding makes. */
+const LEAST_MOVE = 1e-5;
+
+/** The frames in which a place did not move. */
+const still = (list: number[]) =>
+	list.filter((x, k) => k > 0 && Math.abs(x - (list[k - 1] as number)) < LEAST_MOVE).length;
+
+/** The fastest that the free end moved in a ride, seen from its pole, in meters a second. */
+function fastest({ end, at }: Ride): number {
+	const speeds = end.slice(1).map((x, k) => {
+		const took = (at[k + 1] as number) - (at[k] as number);
+		return Math.abs(x - (end[k] as number)) / Math.max(took, 1 / 60);
+	});
+	return Math.max(...speeds);
+}
+
+for (const [path, isolated] of [
+	['gpu=webgpu', true],
+	['gpu=compat&threads=off', true],
+	['gpu=webgl2', true],
+	['gpu=webgpu', false],
+	['gpu=webgl2', false],
+] as const)
+	test(`cloth follows its pole and gives back what it took, on ${path}, ${isolated ? 'with' : 'without'} shared memory`, async ({
+		page,
+	}) => {
+		test.setTimeout(120_000);
+		// A page without the isolation headers has no shared memory.
+		if (!isolated)
+			await routeUntilEnded(page, '**/*', async (route) => {
+				const response = await route.fetch();
+				const headers = { ...response.headers() };
+				delete headers['cross-origin-opener-policy'];
+				delete headers['cross-origin-embedder-policy'];
+				await route.fulfill({ response, headers });
+			});
+		await page.goto(`cloth-life.html?${path}`);
+		const result = await pageResult<LifeResult>(page, 110_000);
+		// The page may still ask for a file when the test ends.
+		endRoutes(page);
+		expect(result.error).toBeUndefined();
+		expect(result.shared).toBe(isolated);
+		const { steady, ride, churn } = result;
+		expect(ride.solved).toBeGreaterThan(200);
+		expect(ride.apart).toBeLessThan(1e-3);
+		// The hard ride has a frame of 100 ms and one of 500 ms, which the engine counts in part. Then
+		// other tasks hold the job workers, so the solver's answer is late. The steady ride has
+		// neither.
+		const gaps = ride.at.map((at, k) => at - (ride.at[k - 1] ?? at));
+		expect(gaps.filter((gap) => gap > 0.08).length).toBeGreaterThanOrEqual(2);
+		expect(still(ride.end), 'frames that waited for the workers').toBeGreaterThan(10);
+		expect(fastest(steady), 'the steady ride').toBeLessThan(FASTEST);
+		expect(fastest(ride), 'the hard ride').toBeLessThan(FASTEST);
+		// A lantern moves in about every frame, as its rope does, and not once for each solver step.
+		expect(still(steady.lantern)).toBeLessThan(0.2 * steady.lantern.length);
+		for (const { lantern } of [steady, ride])
+			expect(Math.max(...lantern.map(Math.abs))).toBeLessThan(0.7);
+		expect(ride.born).toBe(NO_LEAN);
+
+		const [before, pushed, after] = result.touch;
+		expect(pushed - before).toBeGreaterThan(0.15);
+		expect(Math.abs(after - before)).toBeLessThan(0.05);
+
+		expect(churn.refusals[0]).toContain('this sketch has a cloth already');
+		expect(churn.refusals[1]).toContain('after cloth.destroy()');
+		expect(churn.made).toBeGreaterThan(1_024);
+		expect(churn.bytes).toBeLessThanOrEqual(0);
+		expect(result.after).toBeLessThanOrEqual(result.before);
+		expect(result.triangles).toBeLessThan(MOST_TRIANGLES);
+	});

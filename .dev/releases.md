@@ -4,7 +4,7 @@ This guide covers how a release is made. Every commit that reaches main, other t
 
 ## Making a release
 
-The first release is 0.1.0, as [Versions](#versions) says. Until then, no step below runs. To release, run the Release workflow from the Actions tab and pick a release type. The `commit` input is for a commit other than main's newest. One workflow makes the whole release, with no pull request. It:
+To release, run the Release workflow from the Actions tab and pick a release type ([Versions](#versions)). The `commit` input is for a commit other than main's newest. One workflow makes the whole release, with no pull request. It:
 
 1. Starts from main's newest commit, or from the main commit that its `commit` input names.
 2. Checks that the newest full CI run of that commit passed. That is main's own run after the merge, or a run started by hand. A cancelled run proves nothing either way, so it does not count. A newer merge into main cancels main's own run ([D-379](decisions/D-379-one-pull-request-per-piece-of-work.md)), so main's newest commit may have no finished run. A pull request's run does not count: it tested GitHub's merge of the pull request into an older main. To release, start a run by hand with `gh workflow run ci.yml --ref main`, which no push cancels. When it passes, run the Release workflow with the commit it ran on.
@@ -19,7 +19,7 @@ The first release is 0.1.0, as [Versions](#versions) says. Until then, no step b
 
 The workflow's `release`, `publish-npm` and `notify-website` jobs have longer limits than a CI job's usual 20 minutes ([Pull requests](pull-requests.md#cis-jobs)). The `release` job may run for 90 minutes. It builds the shader modules and writes every generated file. Then it compresses the 684 MiB set with Brotli at quality 11. With no cache, the first release run took 34 minutes for the build and 32 for the compression (run 45741994009). So the build reads CI's shader caches, which main's runs save, and compiles only the shaders that main's CI has not built. The Actions cache keeps the compressed set under the set's name and the code that packs it. So only a release whose shaders changed compresses again. The release saves no shader modules to the cache, only the compressed set. The `publish-npm` job may run for 40 minutes. It compiles no shader, so the WebAssembly build and the pack take most of its time, about ten minutes in all. The `notify-website` job may run for 65 minutes, for its wait in step 8. A release is not a check of a commit, and a publish cut off halfway is worse than a slow one. A tag without its GitHub Release, or some packages on npm and not the others, leaves the release in pieces.
 
-A release can be made at any time (decided by the owner). Every change that reaches main goes into the next release's notes, and no step waits on a set of features. The version type is the only choice: `minor` and `major` mark a roadmap release, and a hand-started release with nothing to list still releases a patch.
+A release can be made at any time (decided by the owner). Every change that reaches main goes into the next release's notes, and no step waits on a set of features. The version type is the only choice: `minor` and `major` mark a set of features, and a hand-started release with nothing to list still releases a patch.
 
 One check on a phone is a recommendation and no condition. When the plants' shader that cuts out and fades leaves has changed since a phone last accepted it, build it on an Adreno 619 and a 642L phone before the release, with the `fading-leaves` plan ([Driver bug reports](driver-bugs.md#adreno-619-and-642l-a-cut-out-that-also-fades-is-refused-when-two-discards-follow-each-other-after-the-light)).
 
@@ -37,11 +37,22 @@ The workflow lands the version on main, then tags, then publishes. Each step is 
 
 ## Versions
 
-The first release is 0.1.0, and it goes out as part of M4 ([D-108](decisions/D-108-first-release.md)). It holds the roadmap steps 0.1 to 0.3, the work of M1, M2 and M3. A final 0.2.0 release follows it, and 1.0.0 waits until the API is known to be stable. The first release that carries the built shader set as a release asset is watched by hand: the archive builds, uploads to the same Release, and a project fetches it and verifies its hash.
+Releases of 0.1, 0.2 and 0.3 are out, on GitHub and on npm. No 1.0 release is out. The top entry of `CHANGELOG.md` on main is the newest release. While the major version is 0, a release may change the API ([D-108](decisions/D-108-first-release.md)).
 
-The roadmap has the steps 0.1, 0.2 and 0.3 before 1.0. Each names a set of features, and release 0.1.0 holds all three. For 0.1.0, run the Release workflow with `minor`, which takes the packages from 0.0.0 to 0.1.0. After that, the `auto` release type always releases a patch, and you pick `minor` or `major` when a set of features is done.
+The release type sets the next version, counted from the newest tag:
 
-0.1.0 is also the first public release. The roadmap is internal, so the README does not carry it. The release script refuses 0.1.0 and every later version while the README has a Roadmap section or a table of planned features by version ([D-108](decisions/D-108-first-release.md)).
+| Release type | What it does | Example, from 0.3.5 |
+| --- | --- | --- |
+| `auto` | Releases a patch, whatever the commits hold. It is the default | 0.3.6 |
+| `patch` | Releases a patch | 0.3.6 |
+| `minor` | Raises the second number. Pick it when a set of features is done | 0.4.0 |
+| `major` | Raises the first number. Version 1.0.0 says that the API is stable | 1.0.0 |
+
+The release script (`tools/release.ts`) stops with a message, and writes nothing, when:
+
+- the release type is none of these four;
+- the README has a Roadmap section or a table of planned features by version, because the roadmap is internal;
+- the release's notes break the writing rules of `CHANGELOG.md`. The message lists each problem, and you reword the commit in `REWORDED_SUBJECTS` (`tools/lib/release.ts`).
 
 The README's "For AI agents" section gives the Claude Code plugin commands, and links [Working with AI agents](../docs/guides/agents.md) for the other agent tools. Each release writes its version and tag into `.claude-plugin/marketplace.json`, and attaches the skill zips to its GitHub Release.
 
@@ -63,7 +74,7 @@ Docs pages carry no status or version labels, because the website shows them as 
 
 ## The npm packages
 
-Fifteen packages are public, and no package is private. Each one's `prepack` script runs `bun tools/build-package.ts <folder>`, which makes what its tarball holds besides the files that git keeps (`tools/lib/pack.ts`). Every tarball also holds both license files. The WebAssembly files come from `bun run build`, which runs first.
+Sixteen packages are public, and no package is private. Each one's `prepack` script runs `bun tools/build-package.ts <folder>`, which makes what its tarball holds besides the files that git keeps (`tools/lib/pack.ts`). Every tarball also holds both license files. The WebAssembly files come from `bun run build`, which runs first.
 
 | Package | What its tarball holds | What its pack step makes |
 | --- | --- | --- |
@@ -79,6 +90,7 @@ Fifteen packages are public, and no package is private. Each one's `prepack` scr
 | `@null3d/splats` | `lib/`, with its two shaders compiled into modules and their build sets beside them, the task module that the job workers import, and no raw `.wgsl` file | The engine's and the Vite plugin's `lib/`, whose declarations it reads, then its own, with its WGSL compiled |
 | `@null3d/water` | `lib/`, with its surface and underwater shaders compiled into modules and the sets of their builds beside them, and no raw `.wgsl` file | The engine's and the Vite plugin's `lib/`, whose declarations it reads, then its own, with its WGSL compiled |
 | `@null3d/wind` | `lib/`, with its field, grid and projection shaders compiled into modules and the sets of their builds beside them, and no raw `.wgsl` file | The engine's and the Vite plugin's `lib/`, whose declarations it reads, then its own, with its WGSL compiled |
+| `@null3d/cloth` | `lib/`, with its cloth shader compiled into a module and the sets of its builds beside it, the task module that the job workers import, the solver's WebAssembly in `dist/cloth.wasm`, and no raw `.wgsl` file | The engine's, the Vite plugin's and the wind add-on's `lib/`, whose declarations it reads, then its own, with its WGSL compiled |
 | `@null3d/sound` | `lib/`, with its page entry and the worklet module that the page loads into the audio thread beside it, and the mixer's WebAssembly in `dist/sound.wasm` | The engine's `lib/`, whose declarations it reads, then its own |
 | `@null3d/three-compat` | `lib/`, with its two tone curves and three outline passes compiled into modules and the sets of their builds beside them, no raw `.wgsl` file, and `THIRD-PARTY-NOTICES.txt` with the three.js licence, which the Vite plugin adds to a build's notices. The plugin finds the file through the package's `./package.json` export, so the package keeps that export | The engine's and the Vite plugin's `lib/`, whose declarations it reads, then its own, with its WGSL compiled |
 | `@null3d/cli` | `bin/` and `src/`, plain JavaScript with JSDoc types. The Basis Universal encoder in `vendor/`, and the asset tool's formats in `dist/assets.wasm` | Nothing |
@@ -177,17 +189,18 @@ In the dev server, Vite keeps the engine out of its prebundled copy of the contr
 
 ### The first version of a new package
 
-This is part of making 0.1.0. npm cannot publish a package's first version through trusted publishing. So the owner publishes the first version of `@null3d/engine`, `@null3d/baked-light`, `@null3d/vite-plugin`, `@null3d/controls`, `@null3d/geometry`, `@null3d/grass`, `@null3d/impostors`, `@null3d/particles`, `@null3d/splats`, `@null3d/terrain`, `@null3d/water`, `@null3d/wind`, `@null3d/sound` and `@null3d/three-compat` by hand. Each new add-on package, such as `@null3d/rapier`, needs the same steps. `@null3d/cli` is on npm at 0.0.0 already. A test in `tools/lib/release.test.ts` fails when a public package has no row in the table above or no command below.
+npm cannot publish a package's first version through trusted publishing. So the owner publishes the first version of each new package by hand, with the steps below. Every public package is on npm except `@null3d/cloth`. A test in `tools/lib/release.test.ts` fails when a public package has no row in the table above or no command below.
 
 1. On a clean checkout of main, run `bun install` and `bun run build`.
 2. Run `bun tools/pack-packages.ts`, which writes the tarballs to `target/packages/`.
 3. Log in to npm with `npm login`, as an account that may publish in the `@null3d` scope.
-4. Publish each new tarball. Provenance needs a CI provider, so a flag turns it off for these first publishes:
+4. Publish each new tarball. The commands below name version 0.0.0. Put in the version that the tarball's file name carries, which is the version in the package's manifest. Provenance needs a CI provider, so a flag turns it off for these first publishes:
 
    ```sh
    npm publish target/packages/null3d-engine-0.0.0.tgz --access public --provenance=false
    npm publish target/packages/null3d-baked-light-0.0.0.tgz --access public --provenance=false
    npm publish target/packages/null3d-vite-plugin-0.0.0.tgz --access public --provenance=false
+   npm publish target/packages/null3d-cloth-0.0.0.tgz --access public --provenance=false
    npm publish target/packages/null3d-controls-0.0.0.tgz --access public --provenance=false
    npm publish target/packages/null3d-geometry-0.0.0.tgz --access public --provenance=false
    npm publish target/packages/null3d-grass-0.0.0.tgz --access public --provenance=false
@@ -201,24 +214,22 @@ This is part of making 0.1.0. npm cannot publish a package's first version throu
    npm publish target/packages/null3d-wind-0.0.0.tgz --access public --provenance=false
    ```
 
-   npm publishes a new package in two parts. It adds a stand-in version, `0.0.0-stage`, at once, and it publishes 0.0.0 only after the owner approves it in the browser. If an approval is missed or refused, npm keeps the number 0.0.0 for that package and refuses to publish it again. This happened to `@null3d/water`, so its only early version is the stand-in. The package exists, so step 6 still publishes it through trusted publishing.
+   npm publishes a new package in two parts. It adds a stand-in version, `0.0.0-stage`, at once, and it publishes the real version only after the owner approves it in the browser.
 
-5. Let the Release workflow publish each of the fourteen packages through trusted publishing. npm asks for a one-time approval on each call:
+5. Let the Release workflow publish the new package through trusted publishing. npm asks for a one-time approval:
 
    ```sh
-   for p in engine vite-plugin cli controls geometry grass impostors particles sound splats terrain three-compat water wind; do
-     npm trust github "@null3d/$p" --repo null3d-engine/null3d --file release.yml --allow-publish --yes
-   done
+   npm trust github "@null3d/<name>" --repo null3d-engine/null3d --file release.yml --allow-publish --yes
    ```
 
    `npm trust list @null3d/engine` shows what a package trusts. The same setting is on npmjs.com, under Trusted Publisher in each package's settings: GitHub Actions, the owner `null3d-engine`, the repository `null3d` and the workflow `release.yml`.
-6. Run the Release workflow with `minor`. Its `publish-npm` job publishes 0.1.0 of every package through trusted publishing, with provenance.
+6. Run the Release workflow straight after. Main's manifests carry the last release's number, so the tarball from step 4 has that number too. But its code is newer than that release, and it pins the engine at that release. The next release puts the package and the engine at one version, from one commit. Its `publish-npm` job publishes the release's version of every package through trusted publishing, with provenance.
 
-Until step 5, the publish job fails at the first package that has no trusted publisher. It skips the versions that npm has, so run it again after the setup.
+Without step 5, the publish job fails at the first package that has no trusted publisher. It skips the versions that npm has, so run it again after the setup.
 
 ## M1 exit gate
 
-M1 ends at its exit gate (task M1-K5), with no release. Every item below must hold on one commit of main, the gate commit. The command `bun run gate` runs a Mac's part of the gate one step after another, so the timing steps never overlap. It writes the record to `target/gate/<run>/gate.md` and `gate.json`, with each step's output beside them. Its `--list` option prints each step, its gate item and its command. The device runner covers the rest: Safari and Firefox on a Mac, the iPad and the Galaxy S24+, as [Device sessions](devices.md) describes.
+The M1 exit gate is closed ([The gate's final pass](#the-gates-final-pass)), and it made no release. Its rule was that every item below holds on one commit of main, the gate commit. The command `bun run gate` runs a Mac's part of the gate one step after another, so the timing steps never overlap. It writes the record to `target/gate/<run>/gate.md` and `gate.json`, with each step's output beside them. Its `--list` option prints each step, its gate item and its command. The device runner covers the rest: Safari and Firefox on a Mac, the iPad and the Galaxy S24+, as [Device sessions](devices.md) describes.
 
 If item 1 or item 3 fails, feature work stops. Fix the cause, then run the gate again.
 
@@ -233,7 +244,7 @@ If item 1 or item 3 fails, feature work stops. Fix the cause, then run the gate 
 | 5. Decisions | Records D-08 to D-13 are written. Tests T-11, T-12, T-21, T-22, T-24, T-25, T-26 and T-29 are closed with their dates and results. T-28, the time to first frame, is measured again with the pipeline warm-up. | Step `startup` on a Mac. `bun run bench:startup -- --android` on the S24+, and the startup plan on the iPad |
 | 6. Docs | The docs and skills checks pass, and the release script prints 0.1.0. | Steps `docs`, `docs-style`, `skills` and `release` |
 
-Item 6's release step makes no release. It prints the version that a `minor` release would take, 0.1.0.
+Item 6's release step makes no release. It prints the version that a `minor` release would take, which was 0.1.0 at the gate.
 
 Step `images-swiftshader` reads the gate commit's CI browser jobs, the shard jobs, the heavy-test jobs and the city job, which draw the manifest on Linux SwiftShader. It does not draw the SwiftShader pictures again on a Mac, whose text rasterisation and speed differ from CI's machines ([D-238](decisions/D-238-gate-pictures-from-ci.md)). It fails when the commit has no CI run from a push or a run started by hand. It fails too when any of those jobs did not pass. Start a full CI run by hand on a branch before the gate. The step's log holds the run's jobs.
 
@@ -243,7 +254,7 @@ Item 2's parity step compares with three.js's threshold only where both engines 
 
 ### Rehearsal on a Mac
 
-A rehearsal ran every Mac step before the gate commit, on a MacBook Pro M5 Max in Chrome 154, with the display at 144 Hz. The untimed steps ran on main at bfbb206d (#221). The timing steps ran on main at 850e2d55 (#230), with the gate runner of #232 on top. They used the full protocol of 5 runs of 30 seconds. The real gate runs every step again on the gate commit.
+A rehearsal ran every Mac step before the gate commit, on a MacBook Pro M5 Max in Chrome 154, with the display at 144 Hz. The untimed steps ran on main at bfbb206d (#221). The timing steps ran on main at 850e2d55 (#230), with the gate runner of #232 on top. They used the full protocol of 5 runs of 30 seconds. The gate itself ran on the gate commit.
 
 | Item | Check | Figure | Result |
 | --- | --- | --- | --- |
@@ -467,7 +478,7 @@ These items ran again on the new gate commit fdf14a28 (#347), by the owner's rul
 | All | GitHub | Timing tests kept apart from other work in CI (#358, merge commit 9b5376cd9) | The 65 timing and allocation tests run alone in their own CI job, and the engine pauses while the pointer and ray query allocation checks sample. In its merge queue run (37419837143), all 7 shards and the tagged tests' job passed | Done |
 | All | iPad Pro 11-inch, Safari 26.6.2 | The capture fix (#356, merge commit 70ddb46f0): S4's screenshot checks on WebGPU and WebGL2, at Medium with the governor off and drawing on the page's thread, on fix/capture-yield at b72cb9640 (run 20261006-053456-bench) | 2 of 2 passed, with no E1414. The same WebGPU check fails with E1414 on main at 01e0b0b1a (run 20261006-012128-bench). In hold mode a screenshot reuses the held pixels, so the GPU draws no more | Done |
 | 3 | iPad Pro 11-inch, Safari 26.6.2 | A fair GPU time comparison of S4 at Low with the governor off, on WebGPU: gr-a11, the older commit f46c0686 with the gate commit's GPU timer (A), against fdf14a28 (B), A, B, A, B, 30 seconds measured each. Runs: A 20261006-051357-bench and 20261006-052706-bench, B 20261006-052033-bench and 20261006-053336-bench | GPU time per frame: A 9.65 and 9.73 ms, B 10.57 and 10.70 ms. B takes 0.95 ms more, about 10%. Every run held 60 fps with 56 draw calls. With the same timer on both sides, the gap stays, so the older timer does not cause it | Recorded |
-| All | iPad Pro 11-inch and Mac | WebGL2's speed at Medium on Apple GPUs (#360, merge commit e9734b72e) | WebGL2 reads shadow maps at their own level, and drops multisampled data that it does not need before the resolve. On the owner's iPad, S4 at Medium with WebGL2 gains about 5%, 62 to 63 ms per frame down to 59 ms. On a Mac, WebGL2 at Medium goes from about 100 to 120 fps. WebGL2 on the iPad still takes about three times WebGPU's GPU time per pixel at every preset, a separate cause that M2 takes on first ([D-16](decisions/D-16-moving-casters-and-bias.md)) | Done |
+| All | iPad Pro 11-inch and Mac | WebGL2's speed at Medium on Apple GPUs (#360, merge commit e9734b72e) | WebGL2 reads shadow maps at their own level, and drops multisampled data that it does not need before the resolve. On the owner's iPad, S4 at Medium with WebGL2 gains about 5%, 62 to 63 ms per frame down to 59 ms. On a Mac, WebGL2 at Medium goes from about 100 to 120 fps. WebGL2 on the iPad still takes about three times WebGPU's GPU time per pixel at every preset, from a separate cause ([D-16](decisions/D-16-moving-casters-and-bias.md)) | Done |
 | 3 | iPad Pro 11-inch, Safari 26.6.2 | GPU time of S4 at Low with the governor off, on WebGPU, three builds in turns A, B, C, A, B, C, 30 seconds measured each. A: gr-a11, f46c0686 with the gate commit's GPU timer. B: gr-q3, main at 8699fab4e without #353 and with the fix for #295. C: gr-q2, main at 8699fab4e without #353 and without the fix for #295, so B less the fix. Runs: A 20261006-080126-bench and 20261006-083605-bench, B 20261006-080749-bench and 20261006-084223-bench, C 20261006-082927-bench and 20261006-084851-bench | GPU time per frame: A 9.71 and 9.71 ms, B 10.81 and 10.76 ms, C 11.35 and 11.21 ms. B takes 1.08 ms more than A, and C 1.57 ms more. So the fix for #295 saves about 0.5 ms, and about 1.08 ms of the rise remains. Every run held 60 fps with 56 draw calls. None of these builds holds #359 | Recorded |
 | 3 | Mac, Chrome and Safari 26.6.2 | #353's GPU cost, fixed by #365 (merge commit 33f4a5c9f). The copies of each draw's indirect arguments happen only in Apple's WebKit, an owner exception to a hard rule (D-87). Chrome, Edge and Firefox use the shared buffer | Chrome on a Mac, S4 at Low: GPU time per frame is 3.4 to 3.7 ms with #365, against 4.7 to 5.1 ms on main without it. S2 is 0.7 to 0.8 ms, against 3.2 to 3.3 ms. A Mac drew on its own 120 Hz screen, so only the gaps count. Safari passed 14 of 14 sprite and culled pages, both 100,000-sprite pages included, with no GPU reset (run 20261006-083923-checks). Safari on the iPad still makes the copies | Done |
 | 3 | iPad Pro 11-inch, Safari 26.6.2 | The fix for the shadows that trail the cars in S4 at Low (#359, merge commit 8311f9ee2). Far shadow layers follow moving objects in every frame on every preset, so S4 at Low draws 63 calls in 5 passes in every frame, where main drew 56, and 63 in 1 frame of 4. On the cloud iPad 10th it cost about 0.1 ms of GPU time per frame (6.47 against 6.36 ms), and on the owner's iPad about 0.3 ms, a cost the owner accepted. The fix keeps no cache of still objects, by the owner's choice ([D-16](decisions/D-16-moving-casters-and-bias.md)). | Part 1 passed: the owner watched S4's soak on the fix at 21fbae72c (run 20261006-090211-soak) and said the shadows look much better. Part 3, S4 at Low on WebGPU with the governor off, against main at 8699fab4e, at 60 fps (runs 20261006-094333-bench and 20261006-095039-bench for the fix, 20261006-094706-bench for main, and 20261006-093959-bench, the invalid leg): main 11.42 ms, the fix 11.70 to 11.73 ms, with 63 draw calls against 56. The owner accepted this 0.3 ms cost. Its first A leg was invalid. The replacement pair: main 11.64 ms (run 20261006-102533-bench), the fix 11.99 ms (run 20261006-102909-bench), both at 60 fps. Part 2 passed: the fix at 21fbae72c ran 8 loads of the moving-shadow page, in plain tabs that posted to the moving-shadow report, on WebGPU and WebGL2, at Low and Medium, with the far cascade every 8th frame and every frame. Each load took 60 readings, with none missing. The largest gaps were 3.24, 4.11, 3.02 and 3.27 px, all under the 5 px limit. With the governor on, 5 minutes measured: main held 60 fps in 294 of 300 seconds with 22 quality steps (run 20261006-095716-bench), and the fix in 294 of 299 seconds with 21 steps (run 20261006-101254-bench) | Done |
@@ -486,7 +497,7 @@ The final gate commit is 74d5f4956, main with #371. The gate's `workflows` step 
 | 37498466285, a full CI run started by hand | 74d5f4956 | Failed in Safari's first shard, twice. First attempt: `image-custom-full-shader-webgl2-low-latency`, E1302, the WebGL2 context lost. Second attempt: `same-canvas-webgl2-pipelined-abort` and `same-canvas-webgl2-low-latency-abort`, E1109 |
 | 37542830381, the same run again, by the owner's ruling | 74d5f4956 | Passed: 23 jobs succeeded and 1 skipped, both Safari shards included |
 
-By the owner's ruling ([D-83](decisions/D-83-m1-gate-rulings.md), ruling 14), the passing run closes the gate, and M1 is done. Safari's failures in CI are a known problem that comes and goes. A high-priority M2 task, proposed as M2-R26, looks at whether Safari's shared memory area fragments.
+By the owner's ruling ([D-83](decisions/D-83-m1-gate-rulings.md), ruling 14), the passing run closes the gate, and M1 is done. Safari's failures in CI are a known problem that comes and goes.
 
 ### The gate commit
 
@@ -509,6 +520,6 @@ The gate's `workflows` step counts only a full CI run of the gate commit: main's
 - T-28's cold-start target on the S24+ in Chrome on Slow 4G is 5.5 s, and the warm target is 1 s. So the gate commit's 4,532 and 4,557 ms pass.
 - The fix for the shadows that trail the cars in S4 at Low is part of the gate.
 - The fix for the memory that piles up in Safari on the iPhone and the iPad (#352) is part of the gate. It needs evidence on the merged main from the cloud iPhone 16 and the owner's iPad.
-- The gate accepts the iPad's GPU time of S4 at Low. With #371, main takes 1.42 ms (15%) more than the older build. About 1.1 ms is the receiver plane, which the owner keeps, and about 0.3 ms is #359. S4 at Low still holds 60 fps. A new M2 task, proposed as M2-R25, looks for a cheaper receiver plane on Apple GPUs.
+- The gate accepts the iPad's GPU time of S4 at Low. With #371, main takes 1.42 ms (15%) more than the older build. About 1.1 ms is the receiver plane, which the owner keeps, and about 0.3 ms is #359. S4 at Low still holds 60 fps.
 - The browser fixes for memory, speed and faults that these rulings name join the gate. Its final pass runs on the main commit of the last of these fixes to merge.
-- A passing rerun of the full CI run on the final main commit closes the gate. Safari's failures in CI stay a known problem that comes and goes, with a high-priority M2 task.
+- A passing rerun of the full CI run on the final main commit closes the gate. Safari's failures in CI stay a known problem that comes and goes.

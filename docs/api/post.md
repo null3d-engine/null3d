@@ -1,12 +1,12 @@
 ---
 id: api/post
 title: Post-processing API
-summary: "post.set for tone mapping, exposure and a camera's EV100, automatic exposure, bloom, ambient occlusion, screen-space reflections, depth of field, outlines, color grading tables and controls, the vignette, sharpening and temporal anti-aliasing; custom effects with post.addEffect, custom tone curves, and still views."
+summary: "post.set for tone mapping, exposure and a camera's EV100, automatic and local exposure, bloom, ambient occlusion, screen-space reflections, depth of field, outlines, color grading tables and controls, the vignette, sharpening and temporal anti-aliasing; custom effects with post.addEffect, custom tone curves, and still views."
 ---
 
 # Post-processing API
 
-`ctx.post` holds the settings that the engine applies to the scene's color on its way to the canvas. They are the tone mapping, the exposure, automatic exposure, bloom, ambient occlusion, screen-space reflections, depth of field, outlines, a color grading table, the vignette, the sharpening, temporal anti-aliasing and the sketch's own effects. [Color management](../concepts/color-management.md) explains how the first two fit into the frame. [The post-processing chain](../concepts/post-processing.md) explains how bloom, ambient occlusion, screen-space reflections, depth of field and sharpening do.
+`ctx.post` holds the settings that the engine applies to the scene's color on its way to the canvas. They are the tone mapping, the exposure, automatic and local exposure, bloom, ambient occlusion, screen-space reflections, depth of field, outlines, a color grading table, the vignette, the sharpening, temporal anti-aliasing and the sketch's own effects. [Color management](../concepts/color-management.md) explains how the first two fit into the frame. [The post-processing chain](../concepts/post-processing.md) explains how bloom, ambient occlusion, screen-space reflections, depth of field and sharpening do.
 
 Every effect is off until `post.set` turns it on. The tone mapping (AgX punchy) and an exposure of 1 always apply.
 
@@ -15,10 +15,12 @@ The effect settings are in [post.ts](https://github.com/null3d-engine/null3d/blo
 | Effect | `post.set` key | [Quality setting that turns it off](../concepts/quality-presets.md) | [Without HDR color](../concepts/post-processing.md#effects-on-devices-without-hdr-color) |
 | --- | --- | --- | --- |
 | Automatic exposure | `autoExposure` | None (`exposureMeter` picks the meter) | Stays off |
+| Local exposure | `localExposure` | None | Stays off |
 | Bloom | `bloom` | None (`bloomSize` sets the detail) | Stays off |
 | Ambient occlusion | `ao` | `aoScale` 0: Low, Medium | Stays off with no float targets |
 | Screen-space reflections | `ssr` | `ssrScale` 0: Low | Stays off with no float targets |
 | Depth of field | `dof` | `dofSamples` 0: Low | Stays off |
+| Motion blur | `motionBlur` | `motionBlurSamples` 0: no preset | Stays off |
 | Outlines | `outline` | None | Draws |
 | Color grading | `lut`, `grading` | None | Draws |
 | Vignette | `vignette` | None | Draws |
@@ -156,6 +158,64 @@ The meter is in [exposure.rs](https://github.com/null3d-engine/null3d/blob/main/
 
 </details>
 
+## Local exposure
+
+A picture often holds a dark place and a bright one, such as a shaded lane under a sunny sky. One exposure shows one of them well. Local exposure lifts the dark places and dims the bright ones, so both show detail, and each place keeps its own contrast. It is off by default. The [`local_exposure.rs`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/local_exposure.rs) module draws its steps.
+
+```ts
+import { defineSketch } from '@null3d/engine';
+
+export default defineSketch(({ scene, geometry, materials, post }) => {
+  // A dark porch in front of a sunny yard: the porch opens up a little more than by default.
+  post.set({ localExposure: { shadows: 0.6 } });
+  scene.setActiveCamera(scene.createPerspectiveCamera({ position: [0, 1.6, 6], target: [0, 1, 0] }));
+  scene.createDirectionalLight({ direction: [-1, -2, -1], intensity: 6, castShadows: true });
+  const box = geometry.box({});
+  const stone = materials.standard({ color: '#b8ada0' });
+  scene.createMesh({ mesh: box, material: stone, scale: [20, 0.2, 20], receiveShadows: true });
+  scene.createMesh({
+    mesh: box,
+    material: stone,
+    position: [0, 3, 3],
+    scale: [6, 0.2, 5],
+    castShadows: true,
+  });
+  return {};
+});
+```
+
+| Setting | Values | Default |
+| --- | --- | --- |
+| `localExposure` | Its settings to turn it on, or `false` to turn it off. | Off |
+| `localExposure.shadows` | How much of their distance from middle gray dark places keep, from 0 to 1. 1 leaves them as they are, and lower values lift them more. | 0.7 |
+| `localExposure.highlights` | How much of their distance from middle gray bright places keep, from 0 to 1. 1 leaves them as they are, and lower values dim them more. | 0.85 |
+
+- Distance counts in stops, each twice as bright as the one before. At `shadows: 0.7`, a place 4 stops under middle gray shows 1.2 stops lighter, a little more than twice as bright. Black stays black.
+- It lifts every dark place, also one that must stay dark. The engine cannot tell a night from a dark lane by day, because both hold the same light. A lit night gains from the lift, and keeps the default. Give a scene whose black should stay black `shadows: 1`. A scene whose light changes through the day can move the value with it, because `post.set` allocates nothing.
+- It dims a noon scene's whites. The table below shows how much. When sunlit white looks gray, raise the exposure first, then raise `highlights`. At 1, only the dark places change.
+- Strong settings show. Under about 0.5, the picture looks flat, and a soft glow shows along the edge between a dark place and a bright one.
+- It works on the light after [automatic exposure](#automatic-exposure), which still meters the picture without it. The two work together: automatic exposure sets the whole picture, and local exposure brings its parts closer.
+- [Bloom](#bloom) reads the light without it, so a lamp glows as much as before. The vignette, the tone mapping and the color grading come after it.
+- A material with `toneMapped: false`, such as a heads-up display's, keeps its display color.
+- It treats the canvas as one picture. In a [split screen](../guides/multiple-views.md), a bright view next to a dark one changes the dark one a little near their shared edge.
+- It works the same on every preset and has no quality setting.
+- While it is on, the engine does not smooth a still view over several frames ([Still views](#still-views)), and custom effects do not join the final pass.
+- It needs HDR color, as bloom does. In WebGPU's compatibility mode with MSAA, turning it on moves the engine to HDR color with FXAA. On a device with no HDR target it stays off, and development builds warn once.
+
+This is how bright a wide white place draws, from 0 to 255, with the default tone mapping. The first column is its light, in stops over middle gray. Half a stop more exposure multiplies `exposure` by 1.41 and moves a place half a stop down the table.
+
+| White at | `highlights: 1` | 0.85 | 0.7 |
+| --- | --- | --- | --- |
+| 2 stops | 171 | 160 | 150 |
+| 2.5 stops | 187 | 175 | 162 |
+| 3 stops | 201 | 188 | 174 |
+| 3.5 stops | 214 | 201 | 185 |
+| 4 stops | 225 | 212 | 196 |
+
+In a full-size picture of a sunny noon, sunlit white should measure about 200 to 225. The 99th percentile, the level that all but the brightest hundredth of the pixels stay under, should lie above 200.
+
+[The post-processing chain](../concepts/post-processing.md#local-exposure) explains how it works and what it costs.
+
 ## Bloom
 
 Bloom spreads light from the bright parts of the scene through a chain of blurred levels. It is off by default. Its passes are in [bloom.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/bloom.rs).
@@ -183,14 +243,14 @@ export default defineSketch(({ post }) => {
 - Each level spreads light twice as far as the one before. The eighth spreads it over about a quarter of the canvas's shorter side, and the tenth over all of it. The engine divides the weights by their sum. Levels past the last one with a weight cost nothing.
 - The glow keeps its size as a share of the screen at any pixel ratio, render scale and orientation. The quality setting `bloomSize` sets how many texels the chain's largest level has, which trades the glow's detail for cost.
 - A setting that a call leaves out keeps its value, also while bloom is off. `post.set({ bloom: {} })` turns bloom on with the values it had.
-- Bloom takes no more light from a pixel than a ceiling: 128 times the larger of white and the threshold's upper edge, `threshold` plus `knee`, after the exposure. So a sun's or a moon's disc gives a soft, round glow. A light past the ceiling glows as a light at the ceiling does. For a wider glow around it, raise `intensity`.
+- Bloom holds back a small, very bright light, so a sun's or a moon's disc gives a soft, round glow. The hold starts gently at the larger of white and the threshold's upper edge, `threshold` plus `knee`, after the exposure: a lone lamp 60 times as bright glows 30% less than its light would give if it is one pixel in radius, and 7% less at 5 pixels. From 50 times that value it is strong, and a light 10 times brighter glows about 1.3 times as strongly. A wide bright area keeps its whole light, up to 64 times that value. For a wider glow around a small light, raise `intensity`.
 - The threshold and its soft edge keep their meaning at any exposure: the engine scales them with the exposure, as it scales the scene's light. In a scene in real units, give them in the scene's units, such as 40,000 for about white at EV100 15.
 - In WebGPU's compatibility mode with MSAA, turning bloom on moves the engine to HDR color with FXAA. On a WebGL2 device with no float target, bloom stays off. [The post-processing chain](../concepts/post-processing.md#effects-on-devices-without-hdr-color) explains both.
 - `post.set` allocates nothing, so a sketch can change bloom's settings every frame.
 
 ## Ambient occlusion
 
-Ambient occlusion darkens the ambient light in corners, in creases and under objects. It uses ground-truth ambient occlusion (GTAO), and it is off by default. Its pass is in [ao.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/ao.rs).
+Ambient occlusion darkens the ambient light in corners, in creases and under objects. The shade of a pale surface keeps [some light in the surface's color](materials.md#warm-corners). It uses ground-truth ambient occlusion (GTAO), and it is off by default. Its pass is in [ao.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/ao.rs).
 
 ```ts
 import { defineSketch } from '@null3d/engine';
@@ -306,6 +366,67 @@ export default defineSketch(({ scene, geometry, materials, post }) => {
 - It needs HDR color, as bloom does. In WebGPU's compatibility mode with MSAA, turning it on moves the engine to HDR color with FXAA. On a device with no HDR target it stays off, and development builds warn once.
 - A setting that a call leaves out keeps its value, also while it is off. `post.set({ dof: {} })` turns it on with the values it had.
 - `post.set` allocates nothing, so a sketch can move the focus every frame. Turning depth of field on or off adds or removes passes, which takes a few frames, and its shaders download the first time.
+
+## Motion blur
+
+Motion blur draws the streaks that moving things leave while a camera's shutter is open. It blurs the camera's own moves and each object that moves. It is off by default. Use it for fast scenes only, such as a race or a ride. Give the player a switch for it, and keep it off for a visitor who asks for [less motion](#reduced-motion). Its passes are in [motion_blur.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/motion_blur.rs):
+
+```ts
+import { defineSketch } from '@null3d/engine';
+
+export default defineSketch(({ scene, geometry, materials, post }) => {
+  const camera = scene.createPerspectiveCamera({ position: [0, 1.5, 8], target: [0, 1, 0] });
+  scene.setActiveCamera(camera);
+  scene.createDirectionalLight({ direction: [-1, -2, -1] });
+  const ball = scene.createMesh({
+    mesh: geometry.sphere({ radius: 0.4 }),
+    material: materials.standard({ color: '#c8643c' }),
+  });
+  post.set({ motionBlur: { shutter: 0.5 } });
+  return {
+    onUpdate({ time }) {
+      ball.setPosition(Math.sin(time * 6) * 3, 1, 0);
+    },
+  };
+});
+```
+
+| Setting | Values | Default |
+| --- | --- | --- |
+| `motionBlur` | Its settings to turn it on, or `false` to turn it off. | Off |
+| `motionBlur.shutter` | How long the shutter stays open, in sixtieths of a second, from 0 to 4. | 0.5 |
+| `motionBlur.maxBlur` | The longest streak, as a share of the image's height, from 0 to 0.2. | 0.05 |
+
+- The shutter is a fixed time, not a share of the frame. A streak has the same length at 30, 60 and 120 frames per second, and does not grow when the frame rate drops.
+- A film camera at 24 pictures per second is often shot with a shutter of 1.25. A sports camera has about 0.1, which looks crisp.
+- Up to a `shutter` of 1, twice the default, streaks look smooth on High. From there up they turn grainy, and a fast object's old outline shows faintly over a busy background. Ultra takes the most samples and shows the least grain. Low and Medium show a fine dot pattern in the streaks, also at the default shutter.
+- `maxBlur` caps the streaks of things that rush past the camera.
+- A paused engine and a frame in which no time passes draw no streaks.
+- The engine draws no streaks in a frame that jumps. It finds a new active camera, a large jump or turn of the camera, a sudden zoom, a resized canvas, and an object whose origin crosses a quarter of the image in 1/60 of a second. An object that the camera follows keeps still in the image, so it stays sharp at any speed. A wheel or a rotor that is one mesh turns around its origin, so it blurs at any speed. Blades that are separate meshes, each with its origin along the blade, turn sharp once those origins move that fast. An object within about a meter of the camera, such as a first-person weapon, must also move fast past the camera to count as a jump: about 14 meters per second at the default field of view, less with a narrow one and more with a wide one. These limits take one unit as one meter. In a scene built in centimeters, a weapon at the camera's eye can streak for a frame now and then, and the first frame of a quick camera move can count as a jump and stay sharp. Build the scene in meters. For a smaller jump, such as the same camera put a short step away, call `post.cut()` in the update that makes it. The call also starts the history of temporal anti-aliasing again.
+- Some jumps of an object keep a streak for one frame, up to `maxBlur`: a turn in place, a move of its joints alone, growth from nothing, a jump straight toward the camera, a short jump close to the camera, and a jump of an object whose origin is far from the part that shows. `post.cut()` hides these too.
+- It blurs the active camera's view only. Views that [draw into a part of the canvas](../guides/multiple-views.md), as in a split screen, stay sharp.
+- Strong [sharpening](#sharpening) also sharpens the fine grain of the streaks, so keep `sharpen` low with it.
+- It draws on every preset. The quality setting `motionBlurSamples` sets its samples: 6 on Low, 10 on Medium, 16 on High and 24 on Ultra. At 0, it draws nothing.
+- It needs HDR color, as bloom does. In WebGPU's compatibility mode with MSAA, turning it on moves the engine to HDR color with FXAA. On a device with no HDR target it stays off, and development builds warn once.
+- Some WebGL2 devices cannot draw the motion target. There, only the camera's motion blurs, and a moving object stays sharp in a still view.
+- A setting that a call leaves out keeps its value, also while it is off. `post.set` allocates nothing, so a sketch can change the shutter every frame.
+
+### Reduced motion
+
+Motion blur can make some people feel sick. The engine does not turn it off by itself for a visitor who asks the system for less motion. The sketch reads the wish in `preferences.reducedMotion`, and follows it when it changes:
+
+```ts
+import { defineSketch } from '@null3d/engine';
+
+export default defineSketch(({ post, preferences }) => {
+  const follow = () => post.set({ motionBlur: preferences.reducedMotion ? false : {} });
+  follow();
+  preferences.onChange(follow);
+  return {};
+});
+```
+
+Turn off camera shake and calm a fast camera at the same time ([Accessibility](../guides/accessibility.md)). A switch in the game's own settings helps the players who never set the system's option.
 
 ## Outlines
 
@@ -483,7 +604,7 @@ A moving camera has no still-camera accumulation to smooth its frames. Temporal 
 | `taa` | `true` turns it on, `{}` keeps the values it had, and `false` turns it off. | Off |
 | `taa.feedback` | The history's share of each pixel, from 0 to 0.99. A higher value smooths more and leaves a longer trail. | 0.9 |
 | `taa.jitter` | True moves the projection by the frame's sub-pixel offset. | True |
-| `taa.phone` | True takes the cheaper path: one depth sample, four history taps, and no transparency mask or brightness weighting. | False |
+| `taa.phone` | True takes the cheaper path: one depth sample from each of nine pixels, four history taps, and no transparency mask or brightness weighting. | False |
 | `taa.reactive` | `'both'`, `'alpha'`, `'opaque'` or `'off'`: the signals that lower the history over a blended surface. | `'both'` |
 | `taa.exposure` | True scales the history by this frame's exposure over the last frame's. | True |
 
@@ -518,7 +639,7 @@ post.removeEffect(effect);
 | --- | --- | --- |
 | `wgsl` | WGSL that the null3D Vite plugin compiled, which declares `fn effect(input: EffectInput) -> vec4f` | Required |
 | `uniforms` | The first value of each field of the WGSL's `struct Uniforms`, by name | 0 for each field |
-| `textures` | The texture of each `var name: texture_2d<f32>;` that the WGSL declares, by name, or a texture of several layers for a `var name: texture_2d_array<f32>;` declaration: a texture from a file or data, or a render pass's texture from `textures.fromPass` | None: white |
+| `textures` | The texture of each `var name: texture_2d<f32>;` that the WGSL declares, by name, or a texture of one or more layers for a `var name: texture_2d_array<f32>;` declaration: a texture from a file or data, or a render pass's texture from `textures.fromPass` | None: white |
 | `order` | A number. Effects run from the lowest order to the highest. | 0 |
 | `bloomLevel` | The level of bloom's chain that the WGSL reads with `effectBloom`, a whole number from 0 for the narrowest glow to 9 for the widest | Required when the WGSL calls `effectBloom`, and E1213 without it. A level for WGSL that does not call `effectBloom` throws E1213 too. The compiler reads the shader text rather than the uniform values, so a call inside a branch that never runs still needs a level. Otherwise it reads no bloom |
 
@@ -536,7 +657,7 @@ post.set({ toneMapping: reinhard });
 
 - Effects run on linear HDR color, after the exposure and before bloom and the tone curve. At most 8 run at once.
 - The engine joins effects that read only their own pixel into fewer passes, at every render scale. The last of these passes folds into the final pass only while bloom, depth of field and FXAA are off. A render scale that can drop below the whole canvas also stops the fold ([The post-processing chain](../concepts/post-processing.md#below-the-whole-canvass-render-scale)).
-- `effectBloom(input.uv)` returns the glow of the level that `bloomLevel` names, as linear HDR color after the exposure: an anamorphic streak, a glare or a halo can read bloom's chain instead of blurring the picture again. Bloom's chain holds light that passed its threshold, blurred wider at each level, with level 0 the narrowest. The level is drawn while `post.set({ bloom })` has bloom on, and a level that the chain does not draw reads black. An effect that calls `effectBloom` draws in a pass of its own.
+- `effectBloom(input.uv)` returns the glow of the level that `bloomLevel` names, as linear HDR color after the exposure: an anamorphic streak, a glare or a halo can read bloom's chain instead of blurring the picture again. Bloom's chain holds light that passed its threshold, blurred wider at each level, with level 0 the narrowest. A level's width is a share of the picture's shorter side, the height on a wide picture: the light that it spreads covers the same part of the picture at any canvas size, render scale and `bloomSize`, as a mix of the two drawn levels around it. An effect that reads the level at several places therefore spaces its reads by a share of `min(input.size.x, input.size.y)`. With reads a fixed number of pixels apart, a small picture shows stripes and hard edges. A level finer than the chain's largest reads that one. The level is drawn while `post.set({ bloom })` has bloom on, and a level that the chain does not draw reads black. An effect that calls `effectBloom` draws in a pass of its own.
 - `setEffectUniform` allocates nothing, so a sketch can call it every frame. Keep a vector's values in one array that the sketch changes in place.
 - An effect samples a texture as `textureSampleLevel(name, nameSampler, uv, 0.0)`. A render pass's texture holds its bottom row first: sample it at `effectPassUv(input.uv)`. A reflection pass's texture on the HDR WebGPU path starts at the top row instead: sample it at `input.uv`. The textures are fixed when the effect is added, and an effect with textures draws in a pass of its own.
 - Effects and custom curves need HDR color. On a device without it they stay off, and development builds warn once.
@@ -574,6 +695,7 @@ A view that holds still blends its frames into a sharper picture, then stops dra
 - [Assets](assets.md): `assets.loadLut`, which loads color grading tables, and `assets.lutFromData`, which makes them from numbers.
 - [The post effects demo](https://github.com/null3d-engine/null3d/tree/main/examples/post-effects): bloom, ambient occlusion, an outline, a vignette, sharpening and color grading tables in one scene. It makes its warm and cool tables from lift, gamma and gain in code.
 - [The depth of field demo](https://github.com/null3d-engine/null3d/tree/main/examples/camera-lens): the focus racks across a chess board with `focusPoint`, while a dolly zoom changes the camera's focal length in every frame.
+- [The motion blur demo](https://github.com/null3d-engine/null3d/tree/main/examples/motion-blur): a chair swing turns behind a still lamp post, with a choice of shutter times.
 - [The automatic exposure demo](https://github.com/null3d-engine/null3d/tree/main/examples/auto-exposure): a walk from a sunny courtyard into a dark hall, where the eye opens and closes.
 - [The screen-space reflections demo](https://github.com/null3d-engine/null3d/tree/main/examples/wet-street): puddles that mirror lit windows, neon signs and a passing taxi.
 

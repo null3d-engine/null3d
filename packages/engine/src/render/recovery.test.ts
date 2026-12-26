@@ -147,6 +147,42 @@ function setup(
 }
 
 describe('Drawing', () => {
+	it('takes a capture on the new device when the GPU goes away before or during it', async () => {
+		const run = setup();
+		const took: FakeRenderer[] = [];
+		const take = async (renderer: FakeRenderer) => {
+			took.push(renderer);
+			// The browser says that the device is gone only after the capture failed on it.
+			if (took.length < 2) {
+				setTimeout(() => renderer.lose('driver reset'), 1);
+				throw new Error('a command failed');
+			}
+			return renderer;
+		};
+		// A paused engine draws no frame, so a capture does not wait for one.
+		Atomics.store(run.slots, Slot.Paused, 1);
+		run.last().lose('driver reset');
+		await Promise.resolve();
+		expect(await run.drawing.capture(take)).toBe(run.last());
+		expect(took).toEqual(run.renderers.slice(1));
+	});
+
+	it('fails a capture with its own error on a GPU that is there', async () => {
+		const run = setup();
+		Atomics.store(run.slots, Slot.Paused, 1);
+		const take = () => Promise.reject(new Error('no pipeline'));
+		expect(run.drawing.capture(take)).rejects.toThrow('no pipeline');
+	});
+
+	it('fails a capture with the loss when no new device starts', async () => {
+		const run = setup(() => Promise.reject(new Error('no adapter')));
+		Atomics.store(run.slots, Slot.Paused, 1);
+		run.last().lose('driver reset');
+		await Promise.resolve();
+		const take = () => Promise.resolve('a picture');
+		expect(run.drawing.capture(take)).rejects.toThrow(/^E1302: .*driver reset.*no adapter/);
+	});
+
 	it('replaces a lost renderer, starts a new loop and tells the sketch thread', async () => {
 		const { slots, renderers, loops, failures, drawing, last } = setup();
 		last().lose('driver reset');
@@ -158,6 +194,21 @@ describe('Drawing', () => {
 		expect(loops[0]?.stopped).toBe(true);
 		expect(Atomics.load(slots, Slot.GpuEpoch)).toBe(1);
 		expect(failures).toEqual([]);
+	});
+
+	it('forgets what the lost device built and could not build', async () => {
+		const { slots, last } = setup();
+		const reports = [
+			Slot.PipelinesBuilt,
+			Slot.FramePipelinesBuilt,
+			Slot.PipelineLost0,
+			Slot.PipelineLost7,
+			Slot.PipelinesLostWaiting,
+		];
+		for (const slot of reports) Atomics.store(slots, slot, 9);
+		last().lose('driver reset');
+		await settle();
+		expect(reports.map((slot) => Atomics.load(slots, slot))).toEqual([0, 0, 0, 0, 0]);
 	});
 
 	it('says that the GPU is lost at once, and ready once the first frame after it is done', async () => {

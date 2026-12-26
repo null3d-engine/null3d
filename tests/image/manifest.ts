@@ -327,6 +327,52 @@ function dofTests(): ImageTest[] {
 	];
 }
 
+/** The sketch of the motion blur tests: a ball, a lamp and a turning bar behind a still post. */
+const MOTION_BLUR_SKETCH = 'tests/pages/sketches/motion-blur-sketch.ts';
+
+/**
+ * Motion blur on every tier: things that move past a still camera, a camera that turns, and long
+ * streaks of a ball that comes out from behind the still post, whose edge stays sharp. A camera cut
+ * and a small jump that `post.cut()` tells of draw the scene where nothing moves. That scene is the
+ * one without blur, except in compatibility mode, where blur moves the engine to HDR color with
+ * another edge smoothing. A device with no HDR target draws no blur: the page's switch that turns
+ * HDR off stands in for one. At half the render scale the steps draw into the corners of the same
+ * targets.
+ */
+function motionBlurTests(): ImageTest[] {
+	const test = (name: string, query: string): ImageTest => ({
+		name: `motion-blur-${name}`,
+		sketch: `${MOTION_BLUR_SKETCH}${query}`,
+		hold: 1,
+		size: DOF_SIZE,
+	});
+	return [
+		test('off', ''),
+		test('objects', '?blur'),
+		test('pan', '?blur&pan'),
+		test('follow', '?blur&chase=50'),
+		test('rotor', '?blur&spin=80'),
+		test('jump', '?blur&jump'),
+		test('weapon', '?blur&weapon&shutter=2&max=0.2'),
+		test('inset', '?blur&pan&inset&shutter=2&max=0.2'),
+		{ ...test('behind', '?blur&shutter=2&max=0.2'), hold: 0.97 },
+		{ ...test('cut', '?blur&cut'), reference: 'motion-blur-still' },
+		{ ...test('told-cut', '?blur&nudge'), reference: 'motion-blur-still' },
+		{ ...test('swap', '?blur&swap'), reference: 'motion-blur-still' },
+		{ ...test('still', '?blur&still'), samePicture: 'motion-blur-off' },
+		test('scale-50', '?scale=0.5&blur'),
+		{
+			...test('8-bit', '?blur'),
+			tiers: ['webgpu', 'webgl2'],
+			switches: ['hdr=off'],
+			reference: 'motion-blur-off',
+			expect: { hdr: false },
+			tolerance: EIGHT_BIT_TOLERANCE,
+			deviceTolerance: EIGHT_BIT_TOLERANCE,
+		},
+	];
+}
+
 /** The sketch of the automatic exposure tests: boxes and a lamp under a sun. */
 const EXPOSURE_SKETCH = 'tests/pages/sketches/exposure-sketch.ts';
 
@@ -372,6 +418,51 @@ function exposureTests(): ImageTest[] {
 			tiers: ['webgpu', 'webgl2'],
 			switches: ['hdr=off'],
 			reference: 'exposure-off',
+			expect: { hdr: false },
+			tolerance: EIGHT_BIT_TOLERANCE,
+			deviceTolerance: EIGHT_BIT_TOLERANCE,
+		},
+	];
+}
+
+/** The sketch of the local exposure tests: a dark room that opens onto a bright street. */
+const LOCAL_EXPOSURE_SKETCH = 'tests/pages/sketches/local-exposure-sketch.ts';
+
+/**
+ * Local exposure on every tier: with its default shares and with strong ones, after automatic
+ * exposure, with bloom, after a custom effect, after depth of field, in a picture taller than it is
+ * wide, over two views, and at half the render scale, where the scene draws a corner of its target.
+ * Shares of 1 draw the picture without it. A device with no HDR target draws none: the page's switch
+ * that turns HDR off stands in for one.
+ */
+function localExposureTests(): ImageTest[] {
+	const test = (name: string, query: string): ImageTest => ({
+		name: `local-exposure-${name}`,
+		sketch: `${LOCAL_EXPOSURE_SKETCH}${query}`,
+		hold: 0,
+		size: DOF_SIZE,
+	});
+	return [
+		test('off', ''),
+		test('on', '?local'),
+		test('strong', '?local&shadows=0.4&highlights=0.5'),
+		{
+			...test('whole-shares', '?local&shadows=1&highlights=1'),
+			tiers: ['webgpu', 'webgl2'],
+			reference: 'local-exposure-off',
+		},
+		test('auto', '?local&auto'),
+		test('bloom', '?local&bloom'),
+		test('effect', '?local&effect'),
+		test('dof', '?local&dof'),
+		test('inset', '?local&inset'),
+		{ ...test('tall', '?local'), size: [DOF_SIZE[1], DOF_SIZE[0]] },
+		test('scale-50', '?local&scale=0.5'),
+		{
+			...test('8-bit', '?local'),
+			tiers: ['webgpu', 'webgl2'],
+			switches: ['hdr=off'],
+			reference: 'local-exposure-off',
 			expect: { hdr: false },
 			tolerance: EIGHT_BIT_TOLERANCE,
 			deviceTolerance: EIGHT_BIT_TOLERANCE,
@@ -1556,6 +1647,44 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		switches: ['cloudSteps=0'],
 		timeoutSeconds: 120,
 	},
+	// The shape and the light of cloud towers that stand near the camera.
+	{
+		name: 'clouds-near-tower',
+		sketch: 'tests/pages/sketches/clouds-near-tower-sketch.ts',
+		hold: 0,
+		switches: ['cloudSteps=32'],
+		timeoutSeconds: 600,
+	},
+	// The layered clouds in a planar mirror, behind a tower and a thin post: a flat mirror and rippled
+	// water under a still sky, then with the clouds adrift, and while the camera turns too.
+	{
+		name: 'mirror-clouds',
+		sketch: 'tests/pages/sketches/mirror-clouds-sketch.ts',
+		hold: 0,
+		switches: ['cloudSteps=32'],
+		timeoutSeconds: 600,
+	},
+	{
+		name: 'mirror-clouds-water',
+		sketch: 'tests/pages/sketches/mirror-clouds-sketch.ts?water',
+		hold: 0,
+		switches: ['cloudSteps=32'],
+		timeoutSeconds: 600,
+	},
+	{
+		name: 'mirror-clouds-drift',
+		sketch: 'tests/pages/sketches/mirror-clouds-sketch.ts?water&drift',
+		hold: 1,
+		switches: ['cloudSteps=32'],
+		timeoutSeconds: 600,
+	},
+	{
+		name: 'mirror-clouds-turn',
+		sketch: 'tests/pages/sketches/mirror-clouds-sketch.ts?turn=6',
+		hold: 1,
+		switches: ['cloudSteps=32'],
+		timeoutSeconds: 600,
+	},
 	// The sky of a report of grain at the soft edges of distant clouds, low toward a sun just below
 	// the horizon, in a live engine whose cloud history settles before the capture
 	// (tests/pages/cloud-grain.ts). ?target-fps=1 keeps the preset at the references' one.
@@ -1680,6 +1809,70 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		sketch: 'tests/pages/sketches/water-rain-sketch.ts?rain',
 		hold: 1,
 		size: [480, 270],
+	},
+	// A lake and the open sea among dark hills, seen from just above the water. The waves bend the
+	// mirror by more rows than the far water covers, so a lookup that passes the horizon finds the sky
+	// past the shore and draws it as a pale band along the water's edge. Every tier must keep it dark.
+	...['', '?sea'].map(
+		(search): ImageTest => ({
+			name: search === '' ? 'water-edge' : 'water-edge-sea',
+			sketch: `tests/pages/sketches/water-edge-sketch.ts${search}`,
+			hold: 0,
+		}),
+	),
+	// Thin foam round a ball. Close up, a correct picture shows lace with clear water in its holes, and
+	// from further off an even, faint white in its place.
+	{
+		name: 'water-foam-lace',
+		sketch: 'tests/pages/sketches/water-options-sketch.ts?view=lace',
+		hold: 1,
+	},
+	{
+		name: 'water-foam-thin',
+		sketch: 'tests/pages/sketches/water-options-sketch.ts?view=thin',
+		hold: 1,
+	},
+	// Three balls whose foam has three strengths: scattered flecks, broken foam and a full ring.
+	{
+		name: 'water-foam-strength',
+		sketch: 'tests/pages/sketches/water-options-sketch.ts?view=strength',
+		hold: 1,
+	},
+	// Far balls seen from just above the water, each with its own color in the water under it.
+	{
+		name: 'water-ball',
+		sketch: 'tests/pages/sketches/water-options-sketch.ts?view=ball',
+		hold: 1,
+	},
+	// The bed and the balls in the underside of the surface, and the same without the mirror, where the
+	// surface over the water shows none of the light that lies on the bed.
+	{
+		name: 'water-mirror',
+		sketch: 'tests/pages/sketches/water-options-sketch.ts?view=mirror',
+		hold: 1,
+	},
+	{
+		name: 'water-mirror-off',
+		sketch: 'tests/pages/sketches/water-options-sketch.ts?view=mirror&plain',
+		hold: 1,
+	},
+	// The mirror with the camera half in the water, and with the camera above the still level but under
+	// the crest of a wave: the bed shows in both, and never one flat color.
+	{
+		name: 'water-mirror-line',
+		sketch: 'tests/pages/sketches/water-options-sketch.ts?view=waterline',
+		hold: 1,
+	},
+	{
+		name: 'water-mirror-crest',
+		sketch: 'tests/pages/sketches/water-options-sketch.ts?view=crest',
+		hold: 4,
+	},
+	// Water that swallows red first over a bed that keeps its own light.
+	{
+		name: 'water-absorption',
+		sketch: 'tests/pages/sketches/water-options-sketch.ts?view=absorption',
+		hold: 1,
 	},
 	// A creek that falls 18 m off the edge of a cliff, drawn by the water add-on's waterfall: glassy
 	// at the lip, then white ropes of streaks with ragged edges that thin into mist, with spray at the
@@ -1838,7 +2031,9 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 	},
 	...bloomTests(),
 	...dofTests(),
+	...motionBlurTests(),
 	...exposureTests(),
+	...localExposureTests(),
 	...fogVolumeTests(),
 	...effectsTests(),
 	...lensKitTests(),
@@ -2211,6 +2406,85 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		size: [640, 360],
 		switches: ['shadowTiles=12', 'shadowTileSize=1024', 'pointLightShadows'],
 	},
+	// Sun shadows whose edges soften with the distance to the caster. The first scene holds posts,
+	// slabs and leaves at rising heights, whose edges must widen and stay free of specks. The second
+	// draws one shadow across every kind of material, whose shaders each join the soft edges in turn,
+	// so a kind that misses them breaks the shadow at its seam. The third is terrain under a low sun,
+	// where neither stripes nor sunlit triangles may show in the shade.
+	{
+		name: 'soft-shadows',
+		sketch: 'tests/pages/sketches/soft-shadows-sketch.ts?angle=0.02',
+		hold: 0,
+		size: [640, 360],
+	},
+	{
+		name: 'soft-shadow-materials',
+		sketch: 'tests/pages/sketches/soft-shadow-materials-sketch.ts',
+		hold: 0,
+		size: [640, 360],
+	},
+	{
+		name: 'low-sun',
+		sketch: 'tests/pages/sketches/low-sun-sketch.ts?sun=8&angle=0.0093',
+		hold: 0,
+		size: [640, 360],
+	},
+	// The shadows of the sky's clouds: of a layer that the sky marches, of one that it draws as a
+	// plane, of the five flat keys' clouds, and of layers that a scene names under a plain color.
+	...(
+		[
+			['layers', 32],
+			['layers', 0],
+			['flat', 0],
+			['own', 0],
+		] as const
+	).map(
+		([mode, steps]): ImageTest => ({
+			name: mode === 'layers' && steps === 0 ? 'cloud-shadows-planes' : `cloud-shadows-${mode}`,
+			sketch: `tests/pages/sketches/cloud-shadows-sketch.ts?mode=${mode}`,
+			hold: 0,
+			switches: [`cloudSteps=${steps}`],
+			size: [640, 360],
+			timeoutSeconds: 180,
+		}),
+	),
+	// The same land under a layer of full cover, lit by the sky's own light, which holds what the clouds
+	// scatter down: the wall casts a faint shadow there, the posts hardly any, and no bright spot
+	// shows a gap in the clouds.
+	{
+		name: 'cloud-shadows-overcast',
+		sketch: 'tests/pages/sketches/cloud-shadows-sketch.ts?mode=layers&overcast',
+		hold: 1,
+		switches: ['cloudSteps=0'],
+		size: [640, 360],
+		timeoutSeconds: 180,
+	},
+	// The same layer under a sun 5 degrees high: no wall or post casts a clear shadow, and none of the
+	// sun's beam reaches the ground.
+	{
+		name: 'cloud-shadows-overcast-low-sun',
+		sketch: 'tests/pages/sketches/cloud-shadows-sketch.ts?mode=layers&overcast&sun=5',
+		hold: 1,
+		switches: ['cloudSteps=0'],
+		size: [640, 360],
+		timeoutSeconds: 180,
+	},
+	// The same land in volumetric fog, whose sunlight the clouds dim by their mean shade.
+	{
+		name: 'cloud-shadows-fog',
+		sketch: 'tests/pages/sketches/cloud-shadows-sketch.ts?mode=layers&fog=0.012',
+		hold: 1,
+		switches: ['cloudSteps=0'],
+		size: [640, 360],
+		timeoutSeconds: 180,
+	},
+	// The skinned characters' own shadows, with soft edges.
+	{
+		name: 'skinning-soft-shadows',
+		sketch: 'tests/pages/sketches/skinning-sketch.ts?shadows&soft',
+		hold: SKINNING_HOLD,
+		size: [SKINNING_IMAGE.width, SKINNING_IMAGE.height],
+	},
 	// Skinning: three characters skinned to chains of joints, each in another pose of one clip. The
 	// parity test compares the image with three.js's SkinnedMesh. Every tier skins them in the
 	// vertex shader of each pass. ?shadows stands them on a ground under a sun whose shadows must
@@ -2233,6 +2507,17 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		hold: SKINNING_HOLD,
 		size: [SKINNING_IMAGE.width, SKINNING_IMAGE.height],
 		sameOnEveryTier: true,
+	},
+	// The characters with a full shader that shows their world normals. The skinning pass moves their
+	// vertices on WebGPU, and the instance's matrix holds each vertex's skin on WebGL2. Edges in
+	// compatibility mode differ from WebGPU's in a little more than the default share of the pixels.
+	{
+		name: 'skinning-full-shader',
+		sketch: 'tests/pages/sketches/skinning-sketch.ts?full&shadows',
+		hold: SKINNING_HOLD,
+		size: [SKINNING_IMAGE.width, SKINNING_IMAGE.height],
+		sameOnEveryTier: true,
+		tolerance: { maxDiffRatio: 0.002 },
 	},
 	// The characters with joints turned on top of the clip: rotations set and added, and look-ats
 	// of chains at full and half weight, which the job workers apply before the skinning matrices.
@@ -2522,6 +2807,19 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 			hold: 0,
 			size: [320, 180],
 			timeoutSeconds: 60,
+		}),
+	),
+	// The same room with a sun through its open top and a bounce that follows it. The high sun lights
+	// the red wall, which sends red light into the shade. ?live-low draws the same bake under a low
+	// sun from the other side, and ?live-file draws the grid from its file, as the same picture.
+	...(['live', 'live-low', 'live-file'] as const).map(
+		(variant): ImageTest => ({
+			name: `probe-grid-${variant}`,
+			sketch: `tests/pages/sketches/probe-grid-sketch.ts?${variant}`,
+			hold: 0,
+			size: [320, 180],
+			timeoutSeconds: 60,
+			...(variant === 'live-file' && { reference: 'probe-grid-live' }),
 		}),
 	),
 	// Screen-space bounce light in the room that the light probe grid's tests use (D-284): the
@@ -3050,6 +3348,7 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		hold: 1,
 		size: [480, 270],
 		modes: ALL_MODES,
+		reports: 'lacks the vertex list colors, which the shader of',
 	},
 	{
 		name: 'custom-builtins',
@@ -3248,6 +3547,62 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		sketch: 'tests/pages/sketches/particles-sketch.ts?wind=on',
 		hold: 2,
 	},
+	// Leaves of the particles add-on that settle on a bank, drift down a stream and go over a fall.
+	// The held frame runs every step up to its time, so it shows the leaves where the live scene has
+	// them. The close view shows leaves at rest with their shadows, the view at the lip those that
+	// ride the waves and fall in front of the sheet, and the gust those that it has lifted.
+	//
+	// In compatibility mode, a load of the wide view can round the color of a few far leaves one level
+	// up or down, also from load to load of one thread mode. On a Mac's GPU, 6 of 90 loads did, by one
+	// to four pixels each. It happens with a standard material as well, and never without the leaves.
+	// WebGPU and WebGL2 drew the same bytes in 60 loads each. The cause is likely the culling shader,
+	// which keeps the rows in an order that changes.
+	{
+		name: 'settling-leaves',
+		sketch: 'tests/pages/sketches/settling-leaves-sketch.ts',
+		hold: 4,
+		size: [480, 270],
+		modes: ALL_MODES,
+		modeRounding: { compat: 8 },
+		timeoutSeconds: 180,
+	},
+	{
+		name: 'settling-leaves-close',
+		sketch: 'tests/pages/sketches/settling-leaves-sketch.ts?view=close',
+		hold: 4,
+		size: [480, 270],
+		timeoutSeconds: 180,
+	},
+	{
+		name: 'settling-leaves-lip',
+		sketch: 'tests/pages/sketches/settling-leaves-sketch.ts?view=lip',
+		hold: 4,
+		size: [480, 270],
+		timeoutSeconds: 180,
+	},
+	{
+		name: 'settling-leaves-gust',
+		sketch: 'tests/pages/sketches/settling-leaves-sketch.ts?view=close&gust=2',
+		hold: 3.2,
+		size: [480, 270],
+		timeoutSeconds: 180,
+	},
+	// The veins of the settling leaves and the light through them, from close by and from far away.
+	{
+		name: 'leaf-look-near',
+		sketch: 'tests/pages/sketches/leaf-look-sketch.ts?view=near',
+		hold: 3,
+		size: [480, 270],
+		modes: ALL_MODES,
+		timeoutSeconds: 180,
+	},
+	{
+		name: 'leaf-look-far',
+		sketch: 'tests/pages/sketches/leaf-look-sketch.ts?view=far',
+		hold: 3,
+		size: [480, 270],
+		timeoutSeconds: 180,
+	},
 	// Terrain of the terrain add-on: a height field drawn as a camera-centred quadtree of blocks,
 	// lit per pixel from normals baked over the ground, with grass, soil, rock and snow blended by
 	// a splat map and each layer's own height, and stones seated with heightAt.
@@ -3255,6 +3610,131 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		name: 'terrain',
 		sketch: 'tests/pages/sketches/terrain-sketch.ts',
 		hold: 1,
+	},
+	// The same hills under clouds with gaps, whose shade lies on the ground and the stones in patches
+	// without a step between the blocks of the ground.
+	{
+		name: 'cloud-shadows-terrain',
+		sketch: 'tests/pages/sketches/terrain-sketch.ts?clouds=broken',
+		hold: 1,
+		size: [640, 360],
+	},
+	// The terrain demo's valley under deep cumulus clouds, for the docs. A correct picture shows the
+	// green slope in the middle in a cloud's shade and the shore in the sun.
+	{
+		name: 'cloud-shadows-valley',
+		sketch: 'tests/pages/sketches/cloud-shadows-valley-sketch.ts',
+		hold: 1,
+		tiers: ['webgpu'],
+	},
+	// The same add-on with full material maps: grass, soil, rock and sand that each carry a normal, a
+	// roughness and an occlusion beside their color, on a shore under a cliff. A correct picture shows
+	// lit relief on the ground, rock without streaks on the cliff, patches of other tints on the
+	// slopes, and a dark, smooth band at the water line.
+	{
+		name: 'terrain-maps',
+		sketch: 'tests/pages/sketches/terrain-maps-sketch.ts',
+		hold: 1,
+	},
+	// The same ground from higher up at the Low preset, whose reads are fewer: slopes that show several
+	// layers and sides at once keep soft joins, with no edge where a small layer or side drops out.
+	{
+		name: 'terrain-maps-low',
+		sketch: 'tests/pages/sketches/terrain-maps-sketch.ts?view=high',
+		switches: ['preset=low'],
+		hold: 1,
+	},
+	// Layers packed from texels that the page gives: rows of studs whose normals and occlusion the
+	// add-on makes from their height, beside two layers that it makes in code.
+	{
+		name: 'terrain-maps-own',
+		sketch: 'tests/pages/sketches/terrain-maps-sketch.ts?layers=files&variation=off&wetness=off',
+		hold: 1,
+	},
+	// Stones, a wall and the root of a tree that wear the ground's own maps near their feet. A correct
+	// picture shows grass that climbs each foot with an uneven edge and soil where soil lies, with no
+	// hard line along the ground, and with bare stone, brick and bark above.
+	{
+		name: 'grounded',
+		sketch: 'tests/pages/sketches/grounded-sketch.ts',
+		hold: 0,
+		// A terrain, its shadows and the objects' longer shader take a software GPU over a minute.
+		timeoutSeconds: 150,
+	},
+	// The same stones close up in a low sun, whose steep feet must not catch more light than the ground
+	// beside them.
+	{
+		name: 'grounded-low-sun',
+		sketch: 'tests/pages/sketches/grounded-sketch.ts?view=stone&sun=low',
+		hold: 0,
+		// A terrain, its shadows and the objects' longer shader take a software GPU over a minute.
+		timeoutSeconds: 150,
+	},
+	// Bricks and paving whose joints have depth from a height map alone, under a low sun, drawn by a
+	// surface function through the shader library's relief module, head on, from the side and nearly
+	// along the wall. A correct picture shows sunk joints with soft shade on the side away from the
+	// sun, and the post's shadow keeps one tone where it crosses a joint.
+	{
+		name: 'relief-march-front',
+		sketch: 'tests/pages/sketches/relief-march-sketch.ts?view=front',
+		hold: 0,
+		size: [640, 360],
+	},
+	{
+		name: 'relief-march-side',
+		sketch: 'tests/pages/sketches/relief-march-sketch.ts?view=side',
+		hold: 0,
+		size: [640, 360],
+	},
+	{
+		name: 'relief-march-graze',
+		sketch: 'tests/pages/sketches/relief-march-sketch.ts?view=graze',
+		hold: 0,
+		size: [640, 360],
+	},
+	// The same wall with its texture coordinates turned by a quarter: the light must still fall into the
+	// joints from the sun's side.
+	{
+		name: 'relief-march-turned',
+		sketch: 'tests/pages/sketches/relief-march-sketch.ts?view=side&turn=on',
+		hold: 0,
+		size: [640, 360],
+	},
+	// The same maps on the standard material, whose parallax marches in the same way.
+	{
+		name: 'relief-march-standard',
+		sketch: 'tests/pages/sketches/relief-march-sketch.ts?view=side&surface=standard',
+		hold: 0,
+		size: [640, 360],
+	},
+	// The same seen nearly along the wall. The view ray's steps meet the edge of a brick a little
+	// below its face, and the march to the sun must start at the face. A march that starts lower puts
+	// dotted black lines on the bricks, in about 0.12% of the pixels.
+	{
+		name: 'relief-march-standard-graze',
+		sketch: 'tests/pages/sketches/relief-march-sketch.ts?view=graze&surface=standard',
+		hold: 0,
+		size: [640, 360],
+		tolerance: { threshold: 0.02, maxDiffRatio: 0.0005 },
+	},
+	// Rounded stones with a normal map, under a sun nearly in the wall's plane. The relief's own shade
+	// fades out there, so the stones' sides that face the sun stay lit.
+	{
+		name: 'relief-march-standard-low',
+		sketch:
+			'tests/pages/sketches/relief-march-sketch.ts?view=side&surface=standard&stones=round&sun=low',
+		hold: 0,
+		size: [640, 360],
+		tolerance: { threshold: 0.02, maxDiffRatio: 0.002 },
+	},
+	// Bands of floor that let a part of the sun's light through, under a wall's wide soft shadow. A
+	// correct picture takes the smaller of the two at each place.
+	{
+		name: 'surface-sunlight',
+		sketch: 'tests/pages/sketches/surface-sunlight-sketch.ts',
+		hold: 0,
+		size: [480, 270],
+		tolerance: { threshold: 0.03, maxDiffRatio: 0.002 },
 	},
 	// Far hills at the Low preset's split, lit from the normal map baked over the ground: a block's
 	// cells there span the ground's small folds, so the block's own vertices lose them. A correct
@@ -3284,6 +3764,16 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		hold: 1,
 		size: [1280, 720],
 		// The software GPU draws the hill's shadow pass slowly, so it takes the thinner preset.
+		swiftShaderSwitches: ['preset=low'],
+		timeoutSeconds: 300,
+	},
+	// Clouds shade the hill: the grass, whose own material moves its vertices, and the ground under it
+	// must show the same patches with no step between them.
+	{
+		name: 'cloud-shadows-grass',
+		sketch: 'tests/pages/sketches/vegetation-grass-sketch.ts?clouds',
+		hold: 1,
+		size: [1280, 720],
 		swiftShaderSwitches: ['preset=low'],
 		timeoutSeconds: 300,
 	},
@@ -3353,6 +3843,48 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		name: 'wind-cards-later',
 		sketch: 'packages/wind/page/sketch.ts?camera=still',
 		hold: 1.6,
+		size: [480, 270],
+		timeoutSeconds: 180,
+	},
+	// The cloth add-on's five kinds of piece. The solver moves the near ones, and the wind bend the far
+	// ones. A camera that goes out hands each piece from the solver to the bend, so the picture is the
+	// one of a camera that stood far from the start. A camera that comes back hands them over the
+	// other way, and each piece has had two seconds in the solver.
+	{
+		name: 'cloth-near',
+		sketch: 'packages/cloth/page/sketch.ts',
+		hold: 2,
+		size: [480, 270],
+		modes: ALL_MODES,
+		timeoutSeconds: 180,
+	},
+	{
+		name: 'cloth-far',
+		sketch: 'packages/cloth/page/sketch.ts?camera=far',
+		hold: 3,
+		size: [480, 270],
+		timeoutSeconds: 180,
+	},
+	{
+		name: 'cloth-near-to-far',
+		sketch: 'packages/cloth/page/sketch.ts?camera=out',
+		hold: 3,
+		size: [480, 270],
+		timeoutSeconds: 180,
+		reference: 'cloth-far',
+	},
+	{
+		name: 'cloth-far-to-near',
+		sketch: 'packages/cloth/page/sketch.ts?camera=back',
+		hold: 3,
+		size: [480, 270],
+		timeoutSeconds: 180,
+	},
+	// The solved and the bent shape both give the frame before, so the cloth moves in the motion view.
+	{
+		name: 'cloth-motion',
+		sketch: 'packages/cloth/page/sketch.ts?view=motion&only=flag&speed=14',
+		hold: 2,
 		size: [480, 270],
 		timeoutSeconds: 180,
 	},

@@ -22,13 +22,15 @@ export const SPRAY = {
  * The moods' own sky lights on the land: with the sun low or gone, the garden takes most of its
  * light from the sky map, warm at dawn and golden hour and dim at dusk. Each of these moods adds a
  * light from above in its own color and from the ground in its shade, at its strength in that mood
- * and none in any other. Dusk's afterglow is a lilac grey that lifts the dark land; dawn's and golden
- * hour's are a cool grey that leaves the land some green under the warm sun and sky.
+ * and none in any other. Dusk's afterglow is a cool violet blue that lifts the dark land; dawn's and
+ * golden hour's are a cool grey that leaves the land some green under the warm sun and sky; the
+ * night's is the faint blue of a moonlit sky, which shows the shape of the rock and the ground.
  */
 export const MOOD_SKIES = {
-	Dusk: { sky: [0.75, 0.7, 0.85], ground: [0.3, 0.27, 0.27], gain: 0.38 },
+	Dusk: { sky: [0.46, 0.5, 1], ground: [0.16, 0.13, 0.24], gain: 0.8 },
 	Dawn: { sky: [0.6, 0.85, 0.88], ground: [0.24, 0.3, 0.26], gain: 0.55 },
-	Golden: { sky: [0.6, 0.85, 0.88], ground: [0.24, 0.3, 0.26], gain: 0.55 },
+	Golden: { sky: [0.62, 0.8, 1], ground: [0.4, 0.3, 0.2], gain: 1.1 },
+	Night: { sky: [0.5, 0.68, 1], ground: [0.14, 0.18, 0.26], gain: 0.25 },
 } as const;
 
 /**
@@ -49,7 +51,11 @@ export function sprayLight(
 	return out;
 }
 
-/** The moods' own sky lights in a scene, which follow the look that the scene shows. */
+/** The share of the leaves' daylight glow that a look keeps: little once the sun is down. */
+export const leafGlow = (look: MoodMix): number =>
+	1 - 0.9 * (moodShare(look, 'Dusk') + moodShare(look, 'Night'));
+
+/** Lights of the scene's own that follow the look that it shows. */
 export interface MoodSkies {
 	/** Sets the lights for a look: each at its full strength in its mood, eased in and out of it. */
 	setLook(look: MoodMix): void;
@@ -67,6 +73,49 @@ export function createMoodSkies(
 	return {
 		setLook: (look) => {
 			for (const { mood, gain, light } of lights) light.setIntensity(gain * moodShare(look, mood));
+		},
+	};
+}
+
+/**
+ * The stone lanterns' fire: its warm linear color, the light that each casts and how far it reaches,
+ * in meters, and how strongly the flame itself glows, which bloom spreads. It burns while the sky is
+ * dark. Dusk's exposure stands wide open, so a small share of the fire reads as a full flame there.
+ */
+export const LANTERN_FIRE = {
+	color: [1, 0.5, 0.17],
+	light: 9,
+	range: 8,
+	flame: 14,
+	radius: 0.09,
+	burns: { Night: 1, Dusk: 1, Dawn: 0.2 },
+} as const;
+
+/** Lights a flame in each lantern, dark until a look calls for them. */
+export function createLanternFire(
+	{ scene, geometry, materials }: Pick<SketchContext, 'scene' | 'geometry' | 'materials'>,
+	flames: readonly (readonly [number, number, number])[],
+): MoodSkies {
+	const { color, range, radius } = LANTERN_FIRE;
+	const glow = materials.standard({ color: '#000000', emissive: color, emissiveIntensity: 0 });
+	const flame = geometry.sphere({ radius, widthSegments: 12, heightSegments: 8 });
+	const lights = flames.map((position) => {
+		scene.createMesh({
+			mesh: flame,
+			material: glow,
+			position,
+			castShadows: false,
+			receiveShadows: false,
+		});
+		return scene.createPointLight({ position, color, intensity: 0, range });
+	});
+	return {
+		setLook: (look) => {
+			let burn = 0;
+			for (const [mood, share] of Object.entries(LANTERN_FIRE.burns))
+				burn += share * moodShare(look, mood as keyof typeof LANTERN_FIRE.burns);
+			glow.set({ emissiveIntensity: LANTERN_FIRE.flame * burn });
+			for (const light of lights) light.setIntensity(LANTERN_FIRE.light * burn);
 		},
 	};
 }

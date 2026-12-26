@@ -481,6 +481,31 @@ fn a_material_without_depth_writes_draws_over_the_sky_on_webgl2() {
     )));
 }
 
+/// Steps a world with a surface that only casts shadows, on either frame builder: no camera's pass
+/// draws it, so the sky still draws last, only where no object covers it.
+fn the_sky_draws_last_beside_a_surface_that_only_casts<B: FrameBuilder>(mut world: World<B>) {
+    let mut mock = MockBackend::default();
+    world.add_object_with(&grid(2, 2), Shading::Unlit, feature::ONLY_CASTS);
+    let sky = background(BackgroundSource::Sky(Sky::default()));
+    let settings = world.renderer.settings_mut();
+    settings.set_background_source(Some(sky));
+    let commands = world.step(&mut mock, true);
+    let pipelines = box_pipelines(&commands, template::BACKGROUND_SKY, LAST);
+    assert_eq!(pipelines.len(), 1);
+}
+
+#[test]
+fn the_sky_draws_last_beside_a_surface_that_only_casts_on_webgpu() {
+    the_sky_draws_last_beside_a_surface_that_only_casts(World::new());
+}
+
+#[test]
+fn the_sky_draws_last_beside_a_surface_that_only_casts_on_webgl2() {
+    the_sky_draws_last_beside_a_surface_that_only_casts(World::build(CpuCulledRenderer::new(
+        CpuCulledConfig::default(),
+    )));
+}
+
 /// The render pipeline template of a sky layer: a page's own, as a custom effect's is.
 const LAYER: u32 = template::CUSTOM_FIRST;
 
@@ -571,6 +596,50 @@ fn a_sky_layer_draws_after_the_background_on_webgpu() {
 #[test]
 fn a_sky_layer_draws_after_the_background_on_webgl2() {
     a_sky_layer_draws_after_the_background(World::build(CpuCulledRenderer::new(
+        CpuCulledConfig::default(),
+    )));
+}
+
+/// Destroys a material while a sky layer draws, on either frame builder: the layer keeps its
+/// pipeline and draws in every frame. Once the layer is gone, the next material that goes lets the
+/// engine free that pipeline, so a layer that comes back gets a new one.
+fn a_sky_layer_keeps_its_pipeline<B: FrameBuilder>(mut world: World<B>) {
+    let mut mock = MockBackend::default();
+    world.add_object(&grid(1, 1), Shading::Lit);
+    let settings = world.renderer.settings_mut();
+    settings.set_background_source(Some(background(BackgroundSource::Sky(Sky::default()))));
+    settings.set_sky_layer(Some(sky_layer(0.4, 1.0)), 0);
+    let materials = settings.materials_mut();
+    let [first, second] = [(); 2].map(|()| materials.create(Shading::Unlit, 0, [1.0; 4]).unwrap());
+    let layer = layer_pipelines(&world.step(&mut mock, true), LAST)[0];
+
+    let destroy = |world: &mut World<B>, material| {
+        let materials = world.renderer.settings_mut().materials_mut();
+        materials.destroy(material).unwrap();
+    };
+    destroy(&mut world, first);
+    for _ in 0..3 {
+        let commands = world.step(&mut mock, true);
+        assert!(
+            layer_pipelines(&commands, LAST).is_empty(),
+            "the layer in use loses its pipeline"
+        );
+        assert!(background_draw(&commands, layer, 1).is_some());
+    }
+
+    world.renderer.settings_mut().set_sky_layer(None, 0);
+    destroy(&mut world, second);
+    world.step(&mut mock, true);
+    let settings = world.renderer.settings_mut();
+    settings.set_sky_layer(Some(sky_layer(0.4, 1.0)), 0);
+    let commands = world.step(&mut mock, true);
+    assert_eq!(layer_pipelines(&commands, LAST).len(), 1);
+}
+
+#[test]
+fn a_sky_layer_keeps_its_pipeline_when_a_material_goes() {
+    a_sky_layer_keeps_its_pipeline(World::new());
+    a_sky_layer_keeps_its_pipeline(World::build(CpuCulledRenderer::new(
         CpuCulledConfig::default(),
     )));
 }

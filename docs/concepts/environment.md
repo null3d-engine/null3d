@@ -67,7 +67,7 @@ The standard material takes the environment's light in these ways:
 - Specular light comes from the cube map, along the view's reflection about the surface's normal. A rough surface reads a smaller, blurrier level.
 - Diffuse light comes from the nine coefficients, along the surface's normal.
 - A table of split-sum terms weighs the two by the view's angle, the roughness and the metalness. Fdez-Agüera's multiple-scattering model adds back the light that a rough surface reflects more than once.
-- The occlusion map darkens the diffuse light. It darkens the specular light too, by the specular occlusion of Lagarde and de Rousiers, which depends on the view's angle and the roughness.
+- The occlusion map darkens the diffuse light, and [leaves the corners of pale surfaces warm](../api/materials.md#warm-corners). It darkens the specular light too, by the specular occlusion of Lagarde and de Rousiers, which depends on the view's angle and the roughness.
 - The specular light fades where a normal map tilts the reflection below the mesh's own surface.
 
 A small table picks the level that each roughness reads. [`ibl.wgsl`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/lib/ibl.wgsl) holds these reads.
@@ -193,16 +193,18 @@ An environment map lights every surface the same way. A light probe grid varies 
 
 The [`light-probes.ts`](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/light-probes.ts) module makes the grid and bakes it, [`probe_grid.rs`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/probe_grid.rs) holds its texture, and the lit shader samples it. [Sky, environment and fog](../api/environment.md#the-light-probe-grid) gives its options, and the calls that make a grid.
 
-Each probe holds L1 spherical harmonics of the light that arrives there, and two masks. Standard materials read the grid per pixel. The grid's light takes the place of the environment's diffuse light, and the environment keeps its reflections. `environmentWeight` sets the share of the diffuse light that the grid takes over.
+Each probe holds L1 spherical harmonics of the light that arrives there, and two masks. Standard materials read the grid per pixel. The grid's light takes the place of the environment's diffuse light. The environment keeps its reflections, which [a grid with a live bounce dims](#reflections-in-shade) where the sky is closed off. `environmentWeight` sets the share of the environment's light that the grid takes over.
+
+The grid lights the space between its probes and one probe spacing around it, which covers the box of a bake. Over the next spacing, its light and its dimming of reflections fade out, and the environment lights the world beyond. Where no probe inside the bake's box sees the sky, as in a closed room, the grid does not fade out. The probes at its edge then light everything outside it, so no sky enters the room. A probe that sees the sky through a window or a door is enough to make the grid fade out.
 
 <details>
 <summary>Technical details: what a probe holds</summary>
 
-The coefficients are four RGB values. The first mask is the probe's validity: 1 where the probe stands in open space, and 0 where geometry encloses it, so the light of a probe inside a wall never leaks through the wall. The second is its sky visibility: the share of the sky that its rays reached.
+The coefficients are four RGB values. The first mask is the probe's validity: 1 where the probe stands in open space, and 0 where geometry encloses it, so the light of a probe inside a wall never leaks through the wall. The second is its sky visibility: the share of the sky that its rays reached. A grid with a live bounce holds the sky by direction in four numbers in place of the two masks. Its enclosed probes hold the average of the open probes around them.
 
 </details>
 
-A scene with a grid draws no [screen-space bounce light](post-processing.md#screen-space-bounce-light). The grid already holds one bounce, with the occlusion the screen cannot supply, and the two would count the same light twice.
+A scene with a plain grid draws no [screen-space bounce light](post-processing.md#screen-space-bounce-light). The grid already holds one bounce, with the occlusion the screen cannot supply, and the two would count the same light twice. A grid with a live bounce keeps the screen's light, which takes the place of the grid's own bounce first, and of its sky light only past that.
 
 `bakeProbes` bakes a grid in the browser. Each probe casts directions with `scene.raycastBatch`, which tests both faces of every triangle here. A direction that reaches the sky counts toward the probe's sky visibility. A ray that meets a surface's back adds nothing to the probe.
 
@@ -210,7 +212,38 @@ A probe that more than half of its rays leave through back faces stands inside g
 
 The bake counts no lamps, so the grid holds one colored bounce, the occlusion of the sky and which probes lie inside geometry. `step` bakes a few probes a frame, so a loading screen can show progress. `finish` bakes the rest at once.
 
-The sky itself never bakes. The shader weights each probe's sky visibility by how much the surface faces the sky above the horizon, multiplies that by the environment's live light, and adds it to the baked bounce. A time of day that moves the sky, or an environment that turns or changes its intensity, then lights the grid again with no new bake. Only the bounce keeps the environment that the bake read.
+The sky itself never bakes. Each probe stores how much of the sky it sees, but not where, so the shader guesses that the hidden part lies below. Beside a wall that guess is wrong, and [a bake with `liveBounce`](#bounce-light-from-the-sun-and-the-moon) does not need it. The shader weights each probe's sky visibility by how much the surface faces the sky above the horizon, multiplies that by the environment's live light, and adds it to the baked bounce. A time of day that moves the sky, or an environment that turns or changes its intensity, then lights the grid again with no new bake. Only the bounce keeps the environment that the bake read.
+
+### Bounce light from the sun and the moon
+
+A bake with `liveBounce` lets the bounce follow the hour too. It lights the surroundings with a plain white sky. Each probe then holds how much light its surroundings can send back, and in which color.
+
+In each frame the engine works out how much light the live sky and the directional lights put on level ground. The shader multiplies the baked bounce by it. A surface that faces the sun's side takes less of the sun's part, and one that faces away takes more, because the surfaces it faces are the lit ones.
+
+The model has a price: it takes how much sky a surface sees as a stand-in for whether the sun reaches it. That holds on average over a place. It misses in a street under a low sun, where one wall is lit and the other is not.
+
+The probes also hold the sky by direction, so a wall in shade takes the light of the side that is open. [The options page](../api/environment.md#a-bounce-that-follows-the-sun) says when to turn the live bounce on, when to bake again, and which cases it misses.
+
+### Reflections in shade
+
+Without a grid, wet stone in a dark alley shines as if it stood under the open sky, because the environment knows no walls. A grid with a live bounce corrects that. The shader looks along the reflection and reads how much of the sky the probes see that way. It takes away the closed share of the environment's reflection, and puts the light that the surroundings send back in its place. A surface in the open keeps its whole reflection.
+
+The light in a [reflection probe](#reflection-probes)'s box and mirrors stay as they are. So do a clear coat and wet or glossy decals, which keep the environment's whole reflection and still shine in shade. A grid without a live bounce changes no reflection.
+
+A probe holds soft light in four numbers per color, so it cannot tell a dark wall from a bright road close by. Closer probes do not change that. In a test street, a window that faces a dark wall stayed too bright, and a car door that faces a sunlit road became too dark. A puddle seen from above keeps a part of the strip of sky that it mirrors. Seen along a narrow lane, it loses the strip and comes out too dark.
+
+Where a mirror image matters, put a reflection probe there. It holds the lane as pictures, so the strip of sky comes back at its full brightness. [Screen-space reflections](post-processing.md#screen-space-reflections) do not bring it back: they show objects that are on the screen, and the dimmed sky where they find none.
+
+```ts
+import { defineSketch } from '@null3d/engine';
+
+export default defineSketch(async ({ scene, assets }) => {
+  scene.setEnvironment(await assets.skyEnvironment());
+  // A lane 3 m wide between walls 6 m tall, with puddles on the ground.
+  scene.createReflectionProbe({ box: { min: [-1.5, 0, -8], max: [1.5, 6, 8] }, position: [0, 1.5, 0] });
+  return {};
+});
+```
 
 ### What takes the grid's light
 
@@ -350,7 +383,7 @@ export default defineSketch(async ({ scene, assets, time }) => {
 From then on the map shows the sky of the last `setBackground({ sky })` call, or the sky's defaults before the first.
 
 - The map shows the same sun, air and clouds as the background. It leaves out the sun's disc: the directional light gives the sun's own light, and a disc in the map would light every surface twice.
-- The map follows the sky within about 20 frames.
+- The map follows the sky within about 20 frames. The strength and color of a physical sky's light follow in every frame, so the land darkens together with the sky, also in a day that passes in a minute. The light of the analytic sky, and of a sky with a layer such as an aurora, follows with the map. On Low, the analytic sky stands in for the physical one, so there the light follows with the map too.
 - The steps are short so that a phone keeps its frame rate. On a software GPU, the longest step takes under 6 ms.
 - The engine works out the diffuse light on the CPU, from the same sky model, in about 0.1 ms on a MacBook Pro.
 - The analytic sky is about 5 at the horizon by day, while a sun light of about 3 is bright. Lit by the sky at full intensity, a scene looks too bright. Lower the environment's `intensity`, or the exposure. [Time of day](#time-of-day) gives values that match each other.
@@ -500,7 +533,7 @@ export default defineSketch(async ({ scene, assets, post }) => {
 | --- | --- | --- | --- |
 | `'afternoon'` | 15:00 | 38 degrees up | A white sun and a blue sky |
 | `'goldenHour'` | 17:36 | 5 degrees up | A low orange sun |
-| `'blueHour'` | 18:24 | 5 degrees under the horizon | A deep blue sky with the sunset's glow, and the moon |
+| `'blueHour'` | 18:24 | 5 degrees under the horizon | A deep blue sky with the sunset's glow, and a rising moon that gives no light yet |
 | `'night'` | 23:00 | Far under the horizon | A navy sky lit from the moon, and the moon |
 
 The sun rises toward +X at 6, stands toward -Z at noon, 60 degrees up, and sets toward -X at 18. The option `heading` turns that path about +Y, in radians, and `noonElevation` sets the noon sun's height.
@@ -511,7 +544,7 @@ The result holds plain values. Apply them to your own objects, as above:
 | --- | --- |
 | `sky` | `scene.setBackground({ sky })`. Add the clouds and their `time` of your own: `{ ...day.sky, cloudCoverage: 0.3 }` |
 | `skyIntensity` | The sky background's and the sky environment's `intensity` |
-| `light` | The main directional light: `direction`, a linear `color` and `intensity`. By day it is the sun. After sunset it is the moon, a cool light that rises from the horizon as night falls |
+| `light` | The main directional light: `direction`, a linear `color` and `intensity`. By day it is the sun. It gives no light from sunset until the moon stands clear of the horizon, and turns to the moon in that time. At night it is the moon, a cool light |
 | `fog` | `scene.setFog`: the sky's horizon color by day and its average at dusk, and the `sunGlow`. Choose the curve and the density for your scene |
 | `ambient` | An ambient light's `color` and `intensity`, for a scene without the sky's environment. A scene lit by the sky's environment needs none |
 | `exposure` | `post.set({ exposure })`: 1 by day, up to 3.5 at night |
@@ -530,8 +563,10 @@ The helper gives values and leaves them to the sketch. A scene keeps its own lig
 
 - The analytic sky is far brighter than the lights' usual range. By day `skyIntensity` is 0.15, so the sun outshines the sky's diffuse light about two to one, and the fog's color can match the horizon.
 - The analytic sky gives no light once its sun is about 2.3 degrees under the horizon. The tone curve maps what is left to black. So after sunset the helper keeps the sky's own sun just under the horizon, and `skyIntensity` dims the sky to a deep blue.
-- At night the sky's own sun stands at the moon's place, and `skyIntensity` dims it: the "day for night" sky of film. The sky is a navy blue with a lighter horizon and a faint glow around the moon. Its sun's disc draws a small moon, and the sky's environment lights the scene a dim blue. `showSunDisc: false` hides the moon's disc.
-- As the sun sinks from 6 to 12 degrees under the horizon, the sunset's sky fades straight into the moon's sky. No frame goes dark between them. The sky draws both at once: `sky.secondSunPosition` is the moon's place, and `sky.secondSkyWeight` is the moon sky's share. At other times the weight is 0, so pass the whole `sky` each time.
+- At night the sky's own sun stands at the moon's place, and `skyIntensity` dims it: the "day for night" sky of film. The sky is a navy blue with a lighter horizon and a faint glow around the moon. As the moon sinks, the sky's air clears, so a low moon brings no sunset's glow. Its sun's disc draws a small moon, and the sky's environment lights the scene a dim blue. `showSunDisc: false` hides the moon's disc.
+- As the sun sinks from 6 to 12 degrees under the horizon, the sunset's sky fades straight into the moon's sky. No frame goes dark between them. The sky draws both at once: `sky.secondSunPosition` is the moon's place, and `sky.secondSkyWeight` is the moon sky's share. From sunset the weight already holds a trace of the moon's sky, which shows the rising disc. By day and in the deep night it is 0, so pass the whole `sky` each time.
+- The sky draws the sun's and the moon's disc only above the horizon, so the horizon line cuts a disc that sets, and a camera that sees under the horizon finds none there. The physical sky hides them behind the planet, so from high up they set a little later.
+- After sunset the scene's light falls once, and then only grows until midnight. Keep it so when you add lights of your own: a light that grows after the sun has gone reads as a flash.
 - Each call returns a new object, unless you pass one for it to fill. `timeOfDay(hour, {}, day)` writes into `day`, so a day cycle that moves the time in every frame makes no settings object of its own. `setColor` converts a color.
 - Move the time in every frame, with the exact hour. Do not round the hour, or set the sun only once it has moved on a few minutes. The sun's shadows and the light shafts in the fog then stand still and jump. Two minutes of the clock turn the sun half a degree, and a low sun's shadows move far for that.
 

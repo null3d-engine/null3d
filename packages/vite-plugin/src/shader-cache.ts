@@ -1,8 +1,8 @@
-// A persistent cache of compiled shaders, so a project builds its shaders once. A shader compile
-// takes the CPU for most of a second, and without the cache every `vite build` and `vite dev`
-// compiles the same WGSL again from nothing. The plugin keeps each result in
-// `node_modules/.cache/null3d-shaders`, as the asset tool keeps its own results in
-// `node_modules/.cache/null3d-assets`. A cache entry is keyed by everything that decides the
+// A persistent cache of compiled shaders, so a project builds its shaders once. A custom material
+// builds into every variant of the standard material, which can take a minute or more. Without the
+// cache every `vite build` and `vite dev` compiles the same WGSL again from nothing. The plugin
+// keeps each result in `node_modules/.cache/null3d-shaders`, as the asset tool keeps its own
+// results in `node_modules/.cache/null3d-assets`. A cache entry is keyed by everything that decides the
 // output: the WGSL, the path it came from, the project's shared modules that it reaches, the
 // variant spec that the compiler is given, and the compiler's version. The version is the engine's
 // version with the shader build's own stamp, so an engine or compiler upgrade misses every entry.
@@ -298,7 +298,7 @@ export class ShaderCache implements ShaderCompiler {
 		const path = (request as { path?: unknown }).path;
 		const what = typeof path === 'string' ? path : 'this project';
 		console.log(
-			`null3D: compiling the shaders of ${what}. A compile takes up to a second, and the results are kept in ${shaderCacheFolder(this.root())}, so later builds do not compile again.`,
+			`null3D: compiling the shaders of ${what}. A custom material builds into every variant of the standard material, so a first compile can take a minute or more, and a page that needs the shader waits for it. The results are kept in ${shaderCacheFolder(this.root())}, so later builds compile only what changed.`,
 		);
 	}
 

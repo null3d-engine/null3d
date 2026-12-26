@@ -4,8 +4,9 @@
 // time alone, so the CPU does no work for it in a frame. The spray and the mist are particle
 // systems of the particles add-on, whose particles the GPU moves from their birth and age, so a
 // frame only steps their emitters. `fall.ts` places the emitters along the fall's path.
-import type { ParticleWindField, ShaderOptions, SketchContext } from '@null3d/engine';
+import type { ParticleWindField, ShaderOptions, SketchContext, Texture } from '@null3d/engine';
 import type { ParticleSystem, ParticleSystemOptions } from '@null3d/particles';
+import { error } from './error';
 import {
 	APRON,
 	checkFallSheet,
@@ -16,9 +17,11 @@ import {
 	fallTime,
 	GRAVITY,
 	mistBillow,
+	NARROW,
 	type WaterfallMesh,
 } from './fall';
 import fallShader from './fall.wgsl';
+import type { WaterLip } from './lip';
 import type { WaterPoint } from './shape';
 
 /** The current at the lip that a fall takes when the caller gives none, in meters a second. */
@@ -30,19 +33,19 @@ const SPEED = 1.2;
 const SPREAD = 0.3;
 /** The most spray and mist that `setSpray` gives, as a factor of the fall's own. */
 const MOST_SPRAY = 3;
-/** The glassy water's color at the lip: a gray green, as linear red, green and blue. */
+/** The glassy water's color at the lip by default: a gray green, as linear red, green and blue. */
 const GLASS = [0.05, 0.075, 0.068] as const;
-/** The meters below a cloud's top over which a fall that sinks into it vanishes, in its shader. */
+/** The meters below a cloud's top over which a fall that sinks into it vanishes, by default. */
 export const SINK_DEPTH = 2.5;
 /**
- * The meters below a cloud's top where the part of the drop that shows ends: the sink has taken
- * about half the water there, and the cloud hides the rest.
+ * Where the part of the drop that shows ends below a cloud's top, as a share of the depth over which
+ * the fall vanishes: the sink has taken about half the water there, and the cloud hides the rest.
  */
-const SHOWN_BELOW = 0.4 * SINK_DEPTH;
+const SHOWN_BELOW = 0.4;
 /** The height that stands for no cloud below the fall: far below any scene. */
 const NO_FADE = -1e9;
-/** The meters below the lip over which the water turns from glassy to white. */
-const CLEAR = 0.7;
+/** The meters below the lip over which the water turns from glassy to white, by default. */
+export const CLEAR = 0.7;
 /** The gap to a wall behind the sheet over which the sheet fades as it nears it, in meters. */
 const SOFTNESS = 0.6;
 /** The air's light on the spray, the mist and the white water when the scene sets none, linear. */
@@ -69,11 +72,7 @@ export type WaterfallMaterialOptions = Omit<
  *
  * @category api/water
  */
-export interface WaterfallOptions {
-	/** The middle of the lip, where the river's surface ends and the water falls, as [x, z] in meters. */
-	readonly lip: WaterPoint;
-	/** The way the water runs over the lip, as [x, z]. Its length does not matter. */
-	readonly direction: WaterPoint;
+export interface WaterfallOptions extends WaterLip {
 	/** Half the river's width at the lip, in meters. */
 	readonly halfWidth: number;
 	/** The height of the water's surface at the lip, in meters. It is 0 by default. */
@@ -87,8 +86,8 @@ export interface WaterfallOptions {
 	 */
 	readonly speed?: number;
 	/**
-	 * How far the fall drops below the lip, in meters. The sheet thins into mist over the lower half
-	 * of the drop, and never lands.
+	 * How far the fall drops below the lip, in meters. A gathered stream thins into mist from
+	 * about the middle of the drop, and a wide sheet over its last third, so neither lands.
 	 */
 	readonly drop: number;
 	/**
@@ -98,19 +97,48 @@ export interface WaterfallOptions {
 	 */
 	readonly spread?: number;
 	/**
-	 * How far upstream of the lip the fall's water starts, lying on the river's surface, in meters.
-	 * There it fades in at uneven distances and takes the place of the river's own surface, so the
-	 * river's square end at the lip is covered and the water runs into the fall with no straight
-	 * edge. Give the reach of the broken water before the brink. It is 1 by default.
+	 * The share of the lip's width that the water draws in over its first meters, from 0 to below 1.
+	 * It is 0.75 by default, so the water gathers into a stream. Near 0 it falls as a sheet as wide
+	 * as the lip.
+	 */
+	readonly narrow?: number;
+	/**
+	 * How far upstream of the lip the fall's sheet lies on the river's surface, in meters. Its clear
+	 * water thickens from nothing at about 0.7 of that way to its own color at the edge. A long one
+	 * hides the river's bed before the edge. It is 0.4 by default.
 	 */
 	readonly apron?: number;
 	/**
 	 * The world height of a cloud sea, a fog bank or a mist that the fall drops into, in meters. A
 	 * cloud that draws before the fall does not hide it, so below this height the fall vanishes
-	 * itself over `SINK_DEPTH`, 2.5 m, each clump at its own depth. The water then breaks up and bursts into mist
-	 * over the part of the drop above the cloud. By default it never vanishes.
+	 * itself over `fadeDepth`, each clump at its own depth. The water then breaks up and bursts into
+	 * mist over the part of the drop above the cloud. By default it never vanishes.
 	 */
 	readonly fadeBelow?: number;
+	/**
+	 * The meters below `fadeBelow` over which the fall vanishes. It is 2.5 by default. A larger depth
+	 * lets a tall fall melt slowly into the mist that climbs round its foot.
+	 */
+	readonly fadeDepth?: number;
+	/**
+	 * The color of the clear water that bends over the edge, before it turns white, as linear red,
+	 * green and blue. It is a dark gray green by default. Give it the color of the river above, so
+	 * the river runs over the edge with no line between the two.
+	 */
+	readonly clearColor?: readonly [number, number, number];
+	/**
+	 * How far down the water stays clear, in meters: over this depth it turns white. It is 0.7 by
+	 * default. A sheet parts into strands that turn white at heights of their own, from just under
+	 * the edge to about twice this depth.
+	 */
+	readonly clearDepth?: number;
+	/**
+	 * The stones that stand on the edge and part the water, up to 4: each one's place across the water
+	 * from the lip's middle, to the water's right, and its half width, both in meters. Below each one
+	 * the fall has a notch between white threads, which each end at a depth of their own. It has none
+	 * by default.
+	 */
+	readonly stones?: readonly (readonly [across: number, halfWidth: number])[];
 	/**
 	 * The spray and the mist, as a factor of the fall's own, from 0 to 3. It is 1 by default. At 0
 	 * the fall makes no particles, neither the particles add-on nor the engine's particle code loads,
@@ -160,7 +188,7 @@ export interface Waterfall {
 	 * Sets the spray and the mist, as a factor of the fall's own, from 0 to 3. A storm raises it.
 	 */
 	setSpray(amount: number): void;
-	/** Removes the sheet, its material and its particles. */
+	/** Removes the sheet with its mesh, its material and its particles. */
 	destroy(): void;
 }
 
@@ -168,13 +196,6 @@ export interface Waterfall {
 interface Emitter {
 	readonly system: ParticleSystem;
 	readonly rate: number;
-}
-
-/** An error of the water add-on's own. */
-function error(message: string): Error {
-	const error = new Error(`@null3d/water: ${message}`);
-	error.name = 'WaterError';
-	return error;
 }
 
 /** A spray or mist amount, or an error that says what it must be. */
@@ -201,6 +222,47 @@ function sinkHeight(height: number | undefined): number {
 	if (typeof height !== 'number' || !Number.isFinite(height))
 		throw error(`a waterfall's fadeBelow must be a finite number, and it is ${height}`);
 	return height;
+}
+
+/** The depth over which a fall vanishes, from its options. */
+function sinkDepth(depth = SINK_DEPTH): number {
+	if (typeof depth !== 'number' || !Number.isFinite(depth) || depth <= 0)
+		throw error(`a waterfall's fadeDepth must be a number above 0, and it is ${depth}`);
+	return depth;
+}
+
+/** The depth over which a fall turns white, from its options. */
+function turnDepth(depth = CLEAR): number {
+	if (typeof depth !== 'number' || !Number.isFinite(depth) || depth <= 0)
+		throw error(`a waterfall's clearDepth must be a number above 0, and it is ${depth}`);
+	return depth;
+}
+
+/** The clear water's color, from its options. */
+function clearColor(color: readonly number[] = GLASS): readonly [number, number, number] {
+	const [red = -1, green = -1, blue = -1] = color;
+	if (color.length !== 3 || ![red, green, blue].every((c) => Number.isFinite(c) && c >= 0))
+		throw error(`a waterfall's clearColor must be three numbers from 0, and it is ${color}`);
+	return [red, green, blue];
+}
+
+/** The most stones that part one fall. */
+const MOST_STONES = 4;
+
+/** The stones that part a fall, as the shader's two vectors of a place and a half width each. */
+function partingStones(stones: WaterfallOptions['stones'] = []): number[] {
+	const fits = ([across, half]: readonly [number, number]) =>
+		Number.isFinite(across) && Number.isFinite(half) && half > 0;
+	if (stones.length > MOST_STONES || !stones.every(fits))
+		throw error(
+			`a waterfall's stones must be up to ${MOST_STONES} pairs of a place and a half width above 0`,
+		);
+	const values = new Array<number>(MOST_STONES * 2).fill(0);
+	stones.forEach(([across, half], k) => {
+		values[k * 2] = across;
+		values[k * 2 + 1] = half;
+	});
+	return values;
 }
 
 /** The births that a system keeps room for: its most rate over its longest life, and a margin. */
@@ -234,19 +296,25 @@ export async function createWaterfall(
 		speed,
 		drop: options.drop,
 		spread: options.spread ?? SPREAD,
+		...(options.narrow !== undefined && { narrow: options.narrow }),
 		apron: options.apron ?? APRON,
+		...(options.lipForm && { lipForm: options.lipForm }),
 		...(options.mesh && { mesh: options.mesh }),
 	};
 	checkFallSheet(sheet);
 	let spray = sprayAmount(options.spray ?? 1);
 	const mist = sprayAmount(options.mist ?? 1, 'mist');
 	const sink = sinkHeight(options.fadeBelow);
+	const depth = sinkDepth(options.fadeDepth);
+	const clear = turnDepth(options.clearDepth);
+	const glass = clearColor(options.clearColor);
+	const stones = partingStones(options.stones);
 	// The part of the drop that shows: down to a little below the cloud that the fall sinks into, or
 	// the whole drop. The water breaks up and bursts into mist over this part, so the burst stands
 	// above the cloud rather than inside it.
 	const shown: FallSheet = {
 		...sheet,
-		drop: Math.min(sheet.drop, Math.max(level - sink + SHOWN_BELOW, 1)),
+		drop: Math.min(sheet.drop, Math.max(level - sink + SHOWN_BELOW * depth, 1)),
 	};
 	// Above a cloud the spray stays clear of it: the cloud draws first, so a puff that sank into it
 	// would show over its tops as a pale disc. The mist and the plume gather over the shown drop's
@@ -274,20 +342,27 @@ export async function createWaterfall(
 		// The sheet fades where it nears a wall behind it, from the copy of the scene's depth.
 		sceneInputs: ['sceneDepth'],
 		uniforms: {
-			glass: [GLASS[0], GLASS[1], GLASS[2]],
+			glass: [glass[0], glass[1], glass[2]],
 			drop: shown.drop,
-			clear: CLEAR,
+			clear,
+			stonesA: stones.slice(0, 4) as [number, number, number, number],
+			stonesB: stones.slice(4) as [number, number, number, number],
 			softness: SOFTNESS,
-			apron: (sheet.apron ?? APRON) / speed,
+			apron: sheet.apron ?? APRON,
 			halfWidth: sheet.halfWidth,
+			gather: Math.min((sheet.narrow ?? NARROW) / NARROW, 1),
 			fadeBelow: sink,
-			sinkDepth: SINK_DEPTH,
+			sinkDepth: depth,
 			across: acrossOf(options.direction),
 			glow: [MIST_LIGHT[0], MIST_LIGHT[1], MIST_LIGHT[2]],
+			narrow: sheet.narrow ?? NARROW,
+			spread: sheet.spread,
+			speed,
 		},
 	});
+	const surface = geometry.fromArrays(fallSheet(sheet));
 	const mesh = scene.createMesh({
-		mesh: geometry.fromArrays(fallSheet(sheet)),
+		mesh: surface,
 		material,
 		receiveShadows: true,
 		...(options.layers !== undefined && { layers: options.layers }),
@@ -295,6 +370,8 @@ export async function createWaterfall(
 
 	const end = fallTime(sheet.drop);
 	const emitters: Emitter[] = [];
+	/** The particles' textures, which every emitter of their kind shares. */
+	const sprites: Texture[] = [];
 	const light: [number, number, number] = [MIST_LIGHT[0], MIST_LIGHT[1], MIST_LIGHT[2]];
 	// The tint over each particle's life, one light throughout, which `setLight` changes in place.
 	const tint = { colorOverLife: [light, light] };
@@ -302,8 +379,11 @@ export async function createWaterfall(
 		// The particles add-on loads with the first fall that makes spray, so a page that draws only
 		// water loads none of it.
 		const { createParticles, particleTextures } = await import('@null3d/particles');
+		const puffs = particleTextures.smoke(textures);
+		const drops = particleTextures.glow(textures);
+		sprites.push(puffs.map, drops.map);
 		const common = {
-			...particleTextures.smoke(textures),
+			...puffs,
 			blending: 'normal' as const,
 			prewarm: true,
 			colorOverLife: tint.colorOverLife,
@@ -347,7 +427,7 @@ export async function createWaterfall(
 				// born inside the column hide in it; those outside show close up as spray.
 				return {
 					...base,
-					...particleTextures.glow(textures),
+					...drops,
 					capacity: room(place.rate, DROP_LIFE),
 					direction: [0, -0.2, 1],
 					spread: 1.4,
@@ -441,7 +521,9 @@ export async function createWaterfall(
 			for (let k = 0; k < emitters.length; k++) (emitters[k] as Emitter).system.destroy();
 			emitters.length = 0;
 			mesh.destroy();
+			surface.destroy();
 			material.destroy();
+			for (const sprite of sprites) sprite.destroy();
 		},
 	};
 }

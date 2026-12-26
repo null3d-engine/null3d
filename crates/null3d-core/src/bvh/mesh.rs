@@ -233,6 +233,8 @@ pub enum Side {
     Back,
     /// Both faces.
     Double,
+    /// No face: a surface that no picture shows.
+    Neither,
 }
 
 /// A ray's hit on a triangle.
@@ -276,6 +278,7 @@ pub fn ray_triangle(ray: &Ray, v: &[[f32; 3]; 3], side: Side) -> Option<(f32, f3
         Side::Front => front,
         Side::Back => det < 0.0,
         Side::Double => det != 0.0,
+        Side::Neither => false,
     };
     if !wanted {
         return None;

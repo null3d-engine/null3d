@@ -293,6 +293,7 @@ The rows below give each cause and fix.
 | Shadows vanish as the camera zooms out, and come back as it zooms in | A fixed shadow `distance` that the whole subject leaves at once | `distance: 'auto'`, or set the distance each frame from the camera's distance to the subject, on steps that hold | `concepts/shadows` |
 | The sun's shadows and the light shafts in the fog stand still, then jump, every few frames as the time of day moves | The sketch rounds the hour, or calls `timeOfDay` and sets the sun only when the hour has moved on a few minutes | Move the hour in every frame and fill one object: `const day = emptyTimeOfDay()` once, then `timeOfDay(hour, options, day)` and set the sun from `day` each frame | `concepts/environment` |
 | The clouds jump across the sky when the sketch changes their speed | The sky moves the clouds by `time` times `cloudSpeed`, so a new `cloudSpeed` moves them by the change times all the time so far | Keep `cloudSpeed` fixed, and give `time` a clock of the sketch's own: each frame adds `dt` times the speed factor | `api/environment` |
+| A wall in full sun is dark or striped | Two sheets lie back to back in one plane, and the one that faces away from the sun shades the other | Build one sheet with `doubleSided: true` and `shadowSide: 'both'`, or give the wall a real thickness | `concepts/shadows` |
 | Shadow acne or peter-panning | Bias | Adjust `shadow.bias` and `normalBias` in small steps | `concepts/shadows` |
 | Flicker between overlapping surfaces | Z-fighting | Separate the surfaces; raise the near plane | `api/cameras` |
 | A plain band of background shows below the horizon, past the land's edge | The background takes no fog at its default share, so fog cannot hide where the land ends | Set the fog's `background` to 1 to fog the sky and the background; or a ring of hills whose lowest crest stands above the highest camera position, limits on the camera, and haze sheets where a valley runs out | `concepts/environment` |
@@ -369,7 +370,7 @@ Lifetime:
 Failures:
 
 - The page says something useful with JavaScript off, and when the start fails. Point `sketch` at a missing file to force a failure.
-- The page handles `engine.onFailure`. Try it with `engine.simulateGpuLoss()`: the scene comes back on a new device. A texture whose texels the engine freed draws with its color alone, so check your maps too. `keepTextureCopies` keeps a copy on any device, and phones and tablets keep one by default.
+- The page handles `engine.onFailure`. Try it with `engine.simulateGpuLoss()`: the scene comes back on a new device. A texture whose texels the engine freed draws with its color alone, so check your maps too. Give a texture from `textures.fromData` a `remake` function that returns its data again. `keepTextureCopies` keeps a copy on any device, and phones and tablets keep one by default.
 - A batch too large for engine memory fails with E1109 in development, not on the user's phone. Size batches for the rows they use.
 
 Accessibility:

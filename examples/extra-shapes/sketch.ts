@@ -18,6 +18,7 @@ import {
 	tube,
 } from '@null3d/geometry';
 import { interact } from '../lib/interact';
+import { stone } from './stone';
 
 /** The floor's height, under the lowest row of shapes, and the point that the camera looks at. */
 const FLOOR = -3.2;
@@ -56,21 +57,6 @@ function heart(): Shape {
 		.bezierCurveTo(2 * s, 12 * s, 9 * s, 10 * s, 9 * s, 5 * s)
 		.bezierCurveTo(9 * s, 0, 1 * s, -2 * s, 0, -5 * s);
 }
-
-/** Polished stone: the reflection, blurred a little by the floor's faint unevenness. */
-const stone = /* wgsl */ `
-#import null3d::reflection::{reflection_uv}
-var mirror: texture_2d<f32>;
-fn surface(input: SurfaceInput) -> Surface {
-    var s = defaultSurface(input);
-    let p = input.worldPosition.xz;
-    let slope = 0.004 * vec2f(sin(p.x * 3.1 + p.y * 1.7), sin(p.y * 2.9 - p.x * 1.3));
-    s.normal = normalize(vec3f(-slope.x, 1.0, -slope.y));
-    let uv = reflection_uv(camera.viewProjection * vec4f(input.relativePosition, 1.0), slope);
-    s.reflection = vec4f(textureSampleLevel(mirror, mirrorSampler, uv, 0.0).rgb, 1.0);
-    return s;
-}
-`;
 
 export default defineSketch(async (ctx) => {
 	const { scene, assets, geometry, materials, textures, render, post, time } = ctx;

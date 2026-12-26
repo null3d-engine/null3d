@@ -36,7 +36,8 @@ in what container, how is it validated, and how does the engine's own bake write
   `coefficients`: base64 of little-endian 32-bit floats. The probes run x fastest, then y, then z.
   Within a probe the order is L0, then L1 along y, z and x. These are the values of
   `LightProbeGridData`. Two optional members, `validity` and `skyVisibility`, hold one float from
-  0 to 1 for each probe, in the same probe order.
+  0 to 1 for each probe, in the same probe order. The optional `closed` is true for the grid of a
+  room that sees no sky ([D-507](D-507-live-bounce-light.md)).
 - A `light-map` file holds `width`, `height` and `encoding`, names its payloads with
   `radianceFile` and an optional `directionFile`, and takes the optional `scale`,
   `directionWidth` and `directionHeight`. The members and the payloads are

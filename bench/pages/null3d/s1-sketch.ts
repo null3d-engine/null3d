@@ -33,7 +33,8 @@
 // an OffscreenCanvas with a texture and refreshes a rectangle of it every frame, for the allocation
 // sample of the browser's image data and the upload. The `dof` switch turns depth
 // of field on, focused on a point that sweeps through the swarm every frame, for the allocation
-// sample of post.set's focus point and depth of field's steps. The `exposure` switch turns automatic
+// sample of post.set's focus point and depth of field's steps. The `motionBlur` switch turns motion
+// blur on, and changes its shutter every frame. The `exposure` switch turns automatic
 // exposure on, and changes its compensation every frame, for the allocation sample of post.set's
 // automatic exposure and the meter's steps. The `fog` switch gives the scene height fog with the
 // volumetric fog on, and changes the volumetric fog's intensity every frame, for the allocation
@@ -199,6 +200,8 @@ export default defineSketch(async (context) => {
 	const focus: [number, number, number] = [0, 0, 0];
 	const lens = { dof: { aperture: 2, focusPoint: focus } };
 	const dof = switches.has('dof');
+	const streaks = { motionBlur: { shutter: 0.5 } };
+	const motionBlur = switches.has('motionBlur');
 	const eye = { autoExposure: { compensation: 0 } };
 	const exposure = switches.has('exposure');
 	const fogged = switches.has('fog');
@@ -312,6 +315,10 @@ export default defineSketch(async (context) => {
 			focus[0] = 20 * Math.sin(0.7 * t);
 			focus[2] = 20 * Math.cos(0.5 * t);
 			context.post.set(lens);
+		}
+		if (motionBlur) {
+			streaks.motionBlur.shutter = 0.5 + 0.25 * Math.sin(t);
+			context.post.set(streaks);
 		}
 		if (exposure) {
 			eye.autoExposure.compensation = 0.5 * Math.sin(t);
@@ -730,20 +737,28 @@ const WATER_HEIGHT = -S1_EXTENT - S1_BOB_HEIGHT - 2;
 /** The reflection pass's share of the render size, by the `reflection` switch's value. */
 const REFLECTION_SCALES = { full: 1, half: 0.5, quarter: 0.25 } as const;
 
-/** Water that ripples with the sketch time, and reads the reflection where it shows on the screen. */
+/**
+ * Water that ripples with the sketch time, and reads the reflection where it shows on the screen. The
+ * mirrored light comes from as far as the swarm's middle stands over the water.
+ */
 const WATER = /* wgsl */ `
-#import null3d::reflection::{reflection_uv}
+#import null3d::reflection::{rippled_reflection}
 
 var mirror: texture_2d<f32>;
 
 fn surface(input: SurfaceInput) -> Surface {
     var s = defaultSurface(input);
     let p = input.worldPosition.xz * 0.15;
-    let slope = vec2f(cos(p.x + frame.time), cos(p.y * 1.3 + frame.time * 1.7)) * 0.08;
+    let slope = vec2f(cos(p.x + frame.time), cos(p.y * 1.3 + frame.time * 1.7)) * 0.02;
     s.normal = normalize(vec3f(-slope.x, 1.0, -slope.y));
-    let clip = camera.viewProjection * vec4f(input.relativePosition, 1.0);
-    let uv = reflection_uv(clip, s.normal.xz * 0.05);
-    s.reflection = vec4f(textureSampleLevel(mirror, mirrorSampler, uv, 0.0).rgb, 1.0);
+    let place = rippled_reflection(
+        camera.viewProjection,
+        input.relativePosition,
+        s.normal,
+        vec3f(0.0, 1.0, 0.0),
+        64.0,
+    );
+    s.reflection = vec4f(textureSampleLevel(mirror, mirrorSampler, place.xy, 0.0).rgb, place.z);
     return s;
 }
 `;

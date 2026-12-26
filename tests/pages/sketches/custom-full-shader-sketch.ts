@@ -2,7 +2,8 @@
 // its rims, with scan lines that move with the sketch time, on spheres and on instances of a batch;
 // each instance scrolls its lines from its own origin. A second full shader colors a quad by its
 // vertex colors, which only meshes with colors draw. The standard material's sphere beside them
-// shows the lights that the full shaders ignore.
+// shows the lights that the full shaders ignore. The light casts shadows, and the objects with full
+// shaders receive them, so each GPU path draws with its builds for objects in shadow.
 import { defineSketch } from '@null3d/engine';
 
 const hologram = /* wgsl */ `
@@ -77,23 +78,43 @@ export default defineSketch(({ scene, materials, geometry }) => {
 		target: [0, 0, 0],
 	});
 	scene.setActiveCamera(camera);
-	scene.createDirectionalLight({ direction: [-0.5, -0.7, -1], color: '#ffffff', intensity: 3 });
+	scene.createDirectionalLight({
+		direction: [-0.5, -0.7, -1],
+		color: '#ffffff',
+		intensity: 3,
+		castShadows: true,
+	});
 	scene.createAmbientLight({ color: '#ffffff', intensity: 0.4 });
 
 	const sphere = geometry.sphere({ radius: 0.9, widthSegments: 48, heightSegments: 24 });
 	const ghost = materials.shader({ wgsl: hologram });
-	scene.createMesh({ mesh: sphere, material: ghost, position: [-3.5, 1.3, 0] });
-	scene.createMesh({ mesh: sphere, material: ghost, position: [-1.2, 1.3, 0] });
+	scene.createMesh({
+		mesh: sphere,
+		material: ghost,
+		position: [-3.5, 1.3, 0],
+		receiveShadows: true,
+	});
+	scene.createMesh({
+		mesh: sphere,
+		material: ghost,
+		position: [-1.2, 1.3, 0],
+		receiveShadows: true,
+	});
 	scene.createMesh({ mesh: sphere, material: materials.standard(), position: [1.2, 1.3, 0] });
 
 	const small = geometry.sphere({ radius: 0.35, widthSegments: 24, heightSegments: 12 });
-	const batch = scene.createInstances(small, 5, { material: ghost });
+	const batch = scene.createInstances(small, 5, { material: ghost, receiveShadows: true });
 	for (let k = 0; k < 5; k++) batch.positions.set([-4 + k * 1.1, -1.6, 0], k * 3);
 	batch.markDirty();
 
 	const quad = geometry.fromArrays(QUAD);
 	const colored = materials.shader({ wgsl: painted });
-	scene.createMesh({ mesh: quad, material: colored, position: [3.6, 1.3, 0] });
+	scene.createMesh({
+		mesh: quad,
+		material: colored,
+		position: [3.6, 1.3, 0],
+		receiveShadows: true,
+	});
 	// A mesh without colors does not draw with a shader that reads them.
 	scene.createMesh({ mesh: geometry.plane(), material: colored, position: [3.6, -1.6, 0] });
 });

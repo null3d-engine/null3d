@@ -143,7 +143,7 @@ import {
 	objectGrowthProblems,
 } from './object-growth.ts';
 import { type OcclusionS6Check, occlusionS6Plan, saveOcclusionS6Images } from './occlusion-s6.ts';
-import { fallbackSeconds, measuredSeconds } from './page-times.ts';
+import { pageTime } from './page-times.ts';
 import {
 	HEAVY_SPHERES,
 	heavyCheckProblems,
@@ -1345,14 +1345,15 @@ export function skinningPlan(gpu: SkinningGpu = 'webgl2'): PlanItem<Check>[] {
 }
 
 /**
- * The effects that the effect cost page measures: bloom, ambient occlusion, depth of field, the
- * sun's contact shadows, the subsurface blur of skin, the volumetric fog, 4 custom effects, the
+ * The effects that the effect cost page measures: bloom, ambient occlusion, depth of field, motion
+ * blur, the sun's contact shadows, the subsurface blur of skin, the volumetric fog, 4 custom effects, the
  * physical sky, or the sharpening.
  */
 export type CostedEffect =
 	| 'bloom'
 	| 'ao'
 	| 'dof'
+	| 'blur'
 	| 'subsurface'
 	| 'contact'
 	| 'fog'
@@ -1407,6 +1408,7 @@ export function prepassColorPlan(): PlanItem<Check>[] {
  * prepass's. The effects plan adds 4 custom effects, so a quarter of its difference is the cost of
  * one effect's pass. The dof plan times depth of field at 16 and 22 taps of its gather, the
  * candidates for Low and Medium, since phones run Low, where the preset's taps draw nothing. The
+ * blur plan times motion blur at the samples of Low, Medium and High. The
  * fog plan times the volumetric fog at 32, 64 and 96 slices, the grids of Medium, High and Ultra;
  * 32 is also the candidate for Low. The contact plan times the sun's contact shadows at 4 and 8
  * steps, the steps of Medium on WebGL2 and of High, with the prepass on in both halves too, as for
@@ -1416,7 +1418,7 @@ export function prepassColorPlan(): PlanItem<Check>[] {
  * Ultra's. The sharpen plan times the sharpening at the whole canvas's render scale, where the
  * frame draws the two-step pass, and at half it, where the upscale sharpens instead. D-21 records
  * the results of the bloom plan and the ao plan, D-71 those of the
- * effects plan, D-119 those of the dof plan, D-133 those of the fog plan, D-135 those of the
+ * effects plan, D-119 those of the dof plan, D-502 those of the blur plan, D-133 those of the fog plan, D-135 those of the
  * contact plan, D-143 those of the physical sky plan, and D-153 those of the subsurface plan.
  */
 export function effectPlan(
@@ -1440,6 +1442,7 @@ export function effectPlan(
 			['-16', ['taps=16']],
 			['-22', ['taps=22']],
 		],
+		blur: [6, 10, 16].map((samples) => [`-${samples}`, [`samples=${samples}`]] as const),
 		contact: [false, true].flatMap((on) =>
 			[4, 8].map(
 				(steps) =>
@@ -3874,6 +3877,7 @@ export const PLANS: Readonly<Record<string, (settings?: PlanSettings) => PlanIte
 	'ao-calls-sync': () => effectPlan('ao', 'sync'),
 	'ao-prepass-color': prepassColorPlan,
 	dof: () => effectPlan('dof'),
+	blur: () => effectPlan('blur'),
 	subsurface: () => effectPlan('subsurface'),
 	contact: () => effectPlan('contact'),
 	fog: () => effectPlan('fog'),
@@ -4162,36 +4166,15 @@ export function itemsTogether(item: PlanItem<Check>): string[] {
 	return itemsNeeded(item.check);
 }
 
-/**
- * About how long the slow pages of the checks plan take in Safari on CI's Mac, for pages that the
- * measured table (`page-times.ts`) does not hold yet. The shaders page's parts grow with the shader
- * set: a shard's parts take 122 and 143 seconds, each compiled first in its shard (run
- * 39291513923). The WebGPU pages of the same names skip there.
- */
-const SLOW_PAGE_SECONDS: readonly (readonly [RegExp, number])[] = [
-	[/^shaders-/, 120],
-	[/^image-compare-battle-(null3d|threejs)-webgl2$/, 25],
-	[/^image-demo-creek-webgl2-/, 22],
-	[/restarts/, 20],
-];
-
-/** The mean time of every other page, for a browser that the measured table does not hold. */
+/** The time that every page counts in a browser whose pages CI does not time, in seconds. */
 const PAGE_SECONDS = 2.5;
 
 /**
- * About how long a page takes in `browser` on CI, by which the shards split a plan: its measured
- * time when it is a slow page there, else the rules above for a page new to the table, else the
- * time of the browser's other pages. In run 40046196327 the rules alone modelled Safari's shards
- * at 2.0 to 9.4 minutes, where their pages took up to 12.6, and every Firefox shard at about 17,
- * where they took 6.1 to 11.4. With the measured table, the split models both at about 9.
+ * About how long a page takes in `browser` on CI, by which the shards split a plan
+ * (`page-times.ts`).
  */
 export function expectedSeconds({ id }: { id: string }, browser = 'Safari'): number {
-	return (
-		measuredSeconds(id, browser) ??
-		SLOW_PAGE_SECONDS.find(([pattern]) => pattern.test(id))?.[1] ??
-		fallbackSeconds(browser) ??
-		PAGE_SECONDS
-	);
+	return pageTime(id, browser)?.seconds ?? PAGE_SECONDS;
 }
 
 /**

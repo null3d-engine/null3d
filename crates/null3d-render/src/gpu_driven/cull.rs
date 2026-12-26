@@ -466,7 +466,8 @@ impl Culling {
     }
 
     /// Sizes a view's compacted instance buffer for the layout on the direct-draw path, which
-    /// fills it from the CPU. The buffer also takes uploads, and binds no group: no culling
+    /// fills it from the CPU, and its indirect draws while the layout holds a feature-instance
+    /// draw, whose count the GPU writes. The instance buffer also takes uploads, and binds no group: no culling
     /// dispatches read or write it, so only the device's largest buffer bounds it, not the
     /// largest storage binding.
     pub(super) fn apply_direct(
@@ -491,6 +492,39 @@ impl Culling {
                     usage::VERTEX | usage::COPY_DST,
                 ],
             )?;
+        }
+        let draws = layout.draws.len() as u32 * INDIRECT_BYTES;
+        if buffers.indirect < draws && layout.feature_buckets().next().is_some() {
+            buffers.indirect = grown_size(draws, binding_bytes).ok_or(RecordError::BufferFull {
+                bytes: binding_bytes,
+            })?;
+            list.push(
+                Op::CreateBuffer,
+                &[
+                    ids::indirect(view),
+                    buffers.indirect,
+                    usage::INDIRECT | usage::COPY_DST,
+                ],
+            )?;
+        }
+        Ok(())
+    }
+
+    /// Resets the indirect draws of the feature-instance draws in `view` to the layout's template,
+    /// on the direct-draw path. The frame then copies the add-on's counts over it, as it does
+    /// after the reset of the path that culls on the GPU.
+    pub(super) fn reset_feature_draws(
+        list: &mut DrawList,
+        arena: &mut UploadArena,
+        view: ViewId,
+        drawn: &Layout,
+    ) -> Result<(), RecordError> {
+        for bucket in drawn.feature_buckets() {
+            let words = |draws: u32| (draws * sizes::INDIRECT_WORDS) as usize;
+            let entries = words(bucket.first_draw)..words(bucket.first_draw + bucket.draws);
+            let (at, bytes) = arena.push(words_as_bytes(&drawn.indirect_template[entries]))?;
+            let offset = bucket.first_draw * INDIRECT_BYTES;
+            list.push(Op::WriteBuffer, &[ids::indirect(view), offset, at, bytes])?;
         }
         Ok(())
     }
@@ -540,7 +574,7 @@ impl Culling {
                 u32::from(drawn.codes),
                 u32::from(view_takes_cones(view)),
                 detail.cards.to_bits(),
-                0,
+                detail.bounds.to_bits(),
             ],
         };
         let (at, bytes) = arena.push(words_as_bytes(header.as_words()))?;

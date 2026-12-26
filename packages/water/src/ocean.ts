@@ -13,21 +13,15 @@ import {
 	type ShaderOptions,
 	type SketchContext,
 } from '@null3d/engine';
+import { absorption } from './absorption';
 import bandsFallbackShader from './bands.fallback.wgsl';
 import bandsShader from './bands.wgsl';
 import { cadenceRow, REFLECT_EVERY_MAX, REFLECT_MS, reflectionCadence } from './cadence';
 import fftFallbackShader from './fft.fallback.wgsl';
 import fftShader from './fft.wgsl';
 import oceanShader from './ocean.wgsl';
-import {
-	bandFields,
-	GRID,
-	type OceanBand,
-	PASSES,
-	heightAt as sampleHeight,
-	spectrum,
-} from './spectrum';
-import { NAMESPACE } from './water';
+import { GRID, type OceanBand, PASSES, SeaHeights, spectrum } from './spectrum';
+import { NAMESPACE, WATER_ORDER } from './water';
 
 /** The meters of the gap to the bed over which the water fades to nothing at a shore. */
 const SOFTNESS = 0.12;
@@ -62,6 +56,21 @@ export type OceanMaterialOptions = Omit<
 >;
 
 /**
+ * The light that a sea's own water scatters back, for the `body` option of `createOcean`.
+ *
+ * @category api/water
+ */
+export interface OceanBody {
+	/**
+	 * The linear color of the deep water, each part from 0 to 1. Keep a little red in a deep blue: the
+	 * default tone curve cuts a color with almost none, which draws a line along one depth.
+	 */
+	readonly color: readonly [number, number, number];
+	/** The meters of depth at which about two thirds of the bed is hidden, above 0. The default is 12. */
+	readonly distance?: number;
+}
+
+/**
  * Options of `createOcean`.
  *
  * @category api/water
@@ -85,8 +94,17 @@ export interface OceanOptions {
 	/** The meters of the gap to the bed over which the water fades at a shore. It is 0.12 by default. */
 	readonly softness?: number;
 	/**
+	 * The color that the water itself scatters back, which takes over from the bed as the water
+	 * deepens, so a bay runs from its sand through clear shallows to the deep without an edge. The
+	 * scene's lights light it, so it darkens at night. The bed shows through the material's `color`,
+	 * whose default is dark: give a white one for clear shallows. By default the water has no body
+	 * and only filters what lies under it.
+	 */
+	readonly body?: OceanBody;
+	/**
 	 * The frames between two draws of the reflection at each preset, which replaces the add-on's own
-	 * cadence for the presets that it names.
+	 * cadence for the presets that it names. It counts while the camera stands still: a moving one
+	 * draws the reflection in every frame.
 	 */
 	readonly reflectionEvery?: Partial<Record<QualityPreset, number>>;
 	/**
@@ -121,14 +139,14 @@ export interface Ocean {
 	readonly reflectionEvery: number;
 	/**
 	 * Moves the sea's mesh about the camera, and draws the reflection in every frame while that
-	 * camera moves or turns. Call once in each frame, after the camera moves and before the engine
-	 * draws.
+	 * camera moves or turns. While a page reads `heightAt`, it also works out one band's next
+	 * heights ahead. Call once in each frame, after the camera moves and before the engine draws.
 	 */
 	update(): void;
 	/**
-	 * The height of the sea at a world place, in meters, as the bands sum at the sketch time. It runs
-	 * the bands' transforms on this thread, and transforms again only when the sketch time moves, so
-	 * several reads in a frame share one transform.
+	 * The height of the sea at a world place, in meters, as the bands sum at the sketch time. This thread
+	 * transforms each band a few times a second and blends between, so a read in every frame costs
+	 * little. It lies within one to two millimeters of the bands' exact sum.
 	 */
 	heightAt(x: number, z: number): number;
 	/**
@@ -142,10 +160,12 @@ export interface Ocean {
 	setTransformEnabled(on: boolean): void;
 	/** @internal Draws the sea's surface or leaves it out, for a cost measurement. */
 	setSurfaceDrawn(on: boolean): void;
-	/** Removes the surface, the transform's passes, the reflection and the material. */
+	/** Removes the surface with its mesh, the transform's passes, the reflection and the material. */
 	destroy(): void;
 }
 
+/** The default meters of depth over which the water's own color takes over from the bed. */
+const BODY_DISTANCE = 12;
 /** The passes that the add-on added, so that each reflection names a texture of its own. */
 let reflections = 0;
 
@@ -197,6 +217,18 @@ function bandList(bands: readonly OceanBand[] | undefined): readonly OceanBand[]
 	return list;
 }
 
+/** The deep water's color and distance as the shader takes them, refused when they make no sea. */
+function bodyValues(body: OceanBody | undefined): readonly [number, number, number, number] {
+	// A distance of zero leaves the color out.
+	if (!body) return [0, 0, 0, 0];
+	const { color, distance = BODY_DISTANCE } = body;
+	if (color.length !== 3 || !color.every((part) => part >= 0 && part <= 1))
+		throw new Error("@null3d/water: an ocean's body needs a color of three numbers from 0 to 1");
+	if (!(distance > 0) || !Number.isFinite(distance))
+		throw new Error("@null3d/water: an ocean's body needs a distance above 0 meters");
+	return [color[0], color[1], color[2], distance];
+}
+
 /**
  * Makes a sea of waves in a scene: the transform's passes, the material that reads them, and the
  * reflection that mirrors the sky and the far shore. The sea's mesh follows the camera, and the
@@ -209,6 +241,9 @@ export function createOcean(ctx: SketchContext, options: OceanOptions): Ocean {
 	const camera = options.camera;
 	const level = options.level ?? 0;
 	const bands = bandList(options.bands);
+	const body = bodyValues(options.body);
+	const { attenuationColor = '#2e6f68', attenuationDistance = 1.5 } = options.material ?? {};
+	const absorbs = absorption(attenuationColor, attenuationDistance);
 	const tiles = bands.map((band) => band.tile);
 	while (tiles.length < 3) tiles.push(1);
 	const layerCount = bands.length;
@@ -220,11 +255,8 @@ export function createOcean(ctx: SketchContext, options: OceanOptions): Ocean {
 	// Each band's spectrum, uploaded once as a layer of one texture. The spectrum holds the waves'
 	// amplitudes and phases, and the transform only turns them through time.
 	const spectra = new Float32Array(GRID * GRID * 4 * layerCount);
-	const cpuSpectra: Float32Array[] = [];
 	for (let band = 0; band < layerCount; band++) {
-		const data = spectrum(bands[band] as OceanBand, GRID);
-		spectra.set(data, band * GRID * GRID * 4);
-		cpuSpectra.push(data);
+		spectra.set(spectrum(bands[band] as OceanBand, GRID), band * GRID * GRID * 4);
 	}
 	const waves = textures.fromData({
 		width: GRID,
@@ -232,6 +264,7 @@ export function createOcean(ctx: SketchContext, options: OceanOptions): Ocean {
 		depth: layerCount,
 		format: 'rgba16float',
 		data: spectra,
+		remake: () => spectra,
 		colorSpace: 'linear',
 		filter: 'nearest',
 	});
@@ -312,9 +345,9 @@ export function createOcean(ctx: SketchContext, options: OceanOptions): Ocean {
 		doubleSided: true,
 		alphaMode: 'blend',
 		thickness: 0.6,
-		attenuationColor: '#2e6f68',
-		attenuationDistance: 1.5,
 		...options.material,
+		attenuationColor,
+		attenuationDistance,
 		wgsl: oceanShader,
 		sceneInputs: ['sceneDepth'],
 		textures: { bands: field, mirror },
@@ -323,15 +356,19 @@ export function createOcean(ctx: SketchContext, options: OceanOptions): Ocean {
 			foam,
 			count: layerCount,
 			softness,
+			body,
+			absorption: absorbs,
 		},
 	});
+	// The waves move the grid's vertices in the shader, so the flat grid takes no levels.
+	const grid = geometry.fromArrays({ ...oceanMesh(reach, segments), levels: false });
 	const mesh = scene.createMesh({
-		// The waves move the grid's vertices in the shader, so the flat grid takes no levels.
-		mesh: geometry.fromArrays({ ...oceanMesh(reach, segments), levels: false }),
+		mesh: grid,
 		material,
 		position: [0, level, 0],
 		receiveShadows: true,
 	});
+	mesh.setRenderOrder(WATER_ORDER);
 
 	// The feature carries the cadence through the sketch's quality, as the river and lake water does.
 	let every = 1;
@@ -363,18 +400,20 @@ export function createOcean(ctx: SketchContext, options: OceanOptions): Ocean {
 	);
 
 	const eye: [number, number, number] = [0, 0, 0];
-	const fieldOf = bandFields(cpuSpectra, bands);
-	const heightOf = (band: number, x: number, z: number, t: number): number => {
-		const one = bands[band] as OceanBand;
-		const insideX = ((x % one.tile) + one.tile) % one.tile;
-		const insideZ = ((z % one.tile) + one.tile) % one.tile;
-		// A significant height is about four times the spread, as the transform's field has one.
-		return sampleHeight(fieldOf(band, t), insideX, insideZ, one.tile, one.height / 4, GRID);
-	};
-	const sum = (x: number, z: number, t: number): number => {
-		let height = level;
-		for (let band = 0; band < layerCount; band++) height += heightOf(band, x, z, t);
-		return height;
+	// The sea on this thread, which a page that never reads it does without.
+	let heights: SeaHeights | undefined;
+	const now = new Float64Array(1);
+	const place = new Float64Array(3);
+	/** The heights that the bands add at `place`, a list since a call makes an object of a fraction. */
+	const readPlace = (only: number): Float64Array => {
+		heights ??= new SeaHeights(
+			bands,
+			bands.map((_, band) =>
+				spectra.subarray(band * GRID * GRID * 4, (band + 1) * GRID * GRID * 4),
+			),
+		);
+		heights.read(place, only);
+		return heights.height;
 	};
 	return {
 		level,
@@ -383,6 +422,8 @@ export function createOcean(ctx: SketchContext, options: OceanOptions): Ocean {
 			return every;
 		},
 		update() {
+			now[0] = ctx.time.now;
+			heights?.prepare(now);
 			camera.getPosition(eye);
 			mesh.setPosition(eye[0], level, eye[2]);
 			// The lowest quality tier draws the reflection in every 16th frame at rest, and gives the
@@ -392,10 +433,16 @@ export function createOcean(ctx: SketchContext, options: OceanOptions): Ocean {
 			cadence.follow();
 		},
 		heightAt(x, z) {
-			return sum(x, z, ctx.time.now);
+			place[0] = x;
+			place[1] = z;
+			place[2] = ctx.time.now;
+			return level + (readPlace(-1)[0] as number);
 		},
 		bandHeightAt(band, x, z, at) {
-			return heightOf(band, x, z, at ?? ctx.time.now);
+			place[0] = x;
+			place[1] = z;
+			place[2] = at ?? ctx.time.now;
+			return readPlace(band)[0] as number;
 		},
 		bandsPass: bandPass,
 		setTransformEnabled(on) {
@@ -408,6 +455,7 @@ export function createOcean(ctx: SketchContext, options: OceanOptions): Ocean {
 		destroy() {
 			host.destroy();
 			mesh.destroy();
+			grid.destroy();
 			material.destroy();
 			render.removePass(reflection);
 			render.removePass(bandPass);

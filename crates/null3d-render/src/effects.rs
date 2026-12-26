@@ -40,7 +40,7 @@ use crate::bloom::bytes_of;
 use crate::camera::Mat4;
 use crate::frame::{LINEAR_LEVEL, RecordError, UploadArena, clamp_sampler};
 use crate::graph::{RenderScale, Size};
-use crate::pipelines::{DepthBias, PipelineCache, PipelineKey};
+use crate::pipelines::{DepthBias, KeptPipeline, PipelineCache, PipelineKey};
 
 /// The most effects that run at once.
 pub const MAX_EFFECTS: usize = 8;
@@ -209,14 +209,16 @@ pub(crate) struct EffectIds {
 pub(crate) struct Sources {
     pub(crate) color: u32,
     pub(crate) depth: u32,
-    pub(crate) bloom: u32,
+    pub(crate) bloom: (u32, u32),
 }
 
-/// What an effect reads of bloom's chain: the level's texture, or 0 while the frame does not draw
-/// that level, and the scale and offset that place the image's place in it.
+/// What an effect reads of bloom's chain: the textures of the two levels between which its level
+/// lies, or 0 while the frame does not draw them, the second one's share, and the scale and offset
+/// that place the image's place in the first.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct EffectBloom {
-    pub(crate) texture: u32,
+    pub(crate) textures: (u32, u32),
+    pub(crate) next: f32,
     pub(crate) map: [f32; 4],
 }
 
@@ -245,10 +247,10 @@ pub(crate) struct EffectPass {
     /// True when the scene's depth is multisampled and the shaders read it as such: on WebGPU
     /// with MSAA.
     multisampled_depth: bool,
-    /// Each effect's pipeline, with the template and depth read it was asked for.
-    pipelines: [Option<(u32, bool, u32)>; MAX_EFFECTS],
-    /// The pipeline of the group that starts at each place, with its template and depth read.
-    group_pipelines: [Option<(u32, bool, u32)>; MAX_EFFECTS],
+    /// Each effect's pipeline.
+    pipelines: [KeptPipeline; MAX_EFFECTS],
+    /// The pipeline of the group that starts at each place.
+    group_pipelines: [KeptPipeline; MAX_EFFECTS],
     created: bool,
     /// The block that each effect's part of the buffer holds, or `None` before its upload.
     uploaded: [Option<Block>; MAX_EFFECTS],
@@ -285,11 +287,11 @@ impl EffectPass {
     }
 
     /// Asks `pipelines` for each effect's pipeline, and for each group's once every effect of the
-    /// group draws alone, by `pipelines_built`, when its template or its depth read changed. A
-    /// frame that adds an effect during play waits for every pipeline that builds, so a group that
-    /// asked in that frame would hold it for the group's build too. Asked later, the group builds
-    /// while its effects draw alone. Before the first frame, which waits for every pipeline anyway,
-    /// a group asks at once, so the first frame draws it.
+    /// group draws alone, by `pipelines_built`. A frame that adds an effect during play waits for
+    /// every pipeline that builds, so a group that asked in that frame would hold it for the group's
+    /// build too. Asked later, the group builds while its effects draw alone. Before the first
+    /// frame, which waits for every pipeline anyway, a group asks at once, so the first frame draws
+    /// it.
     pub(crate) fn request_pipelines(
         &mut self,
         pipelines: &mut PipelineCache,
@@ -297,36 +299,23 @@ impl EffectPass {
         joins: &EffectJoins,
         pipelines_built: u32,
     ) {
-        let ask = |slot: &mut Option<(u32, bool, u32)>,
-                   pipelines: &mut PipelineCache,
-                   template: u32,
-                   multisampled: bool| {
-            if !matches!(*slot, Some((t, ms, _)) if t == template && ms == multisampled) {
-                let id = pipelines.id(pipeline(template, multisampled));
-                *slot = Some((template, multisampled, id));
-            }
-        };
         for (place, effect) in effects.iter().enumerate() {
             let multisampled = self.reads_multisampled(std::slice::from_ref(effect));
-            ask(
+            pipelines.keep(
                 &mut self.pipelines[place],
-                pipelines,
-                effect.template,
-                multisampled,
+                pipeline(effect.template, multisampled),
             );
         }
         for place in 0..effects.len() {
             let Some((len, template)) = joins.group_at(place, effects.len()) else {
                 continue;
             };
-            if self.alone_built(place..place + len, pipelines, pipelines_built) {
-                let multisampled = self.reads_multisampled(&effects[place..place + len]);
-                ask(
-                    &mut self.group_pipelines[place],
-                    pipelines,
-                    template,
-                    multisampled,
-                );
+            let places = place..place + len;
+            let key = pipeline(template, self.reads_multisampled(&effects[places.clone()]));
+            if self.alone_built(places, pipelines, pipelines_built) {
+                pipelines.keep(&mut self.group_pipelines[place], key);
+            } else {
+                pipelines.drop_other(&mut self.group_pipelines[place], key);
             }
         }
     }
@@ -341,12 +330,12 @@ impl EffectPass {
     ) -> bool {
         self.pipelines[places]
             .iter()
-            .all(|slot| slot.is_some_and(|(_, _, id)| pipelines.built(id, pipelines_built)))
+            .all(|slot| slot.is_some_and(|(_, id)| pipelines.built(id, pipelines_built)))
     }
 
     /// The pipeline of the group that starts at `place`, once a frame asked for it.
     pub(crate) fn group_pipeline(&self, place: usize) -> Option<u32> {
-        self.group_pipelines[place].map(|(_, _, id)| id)
+        self.group_pipelines[place].map(|(_, id)| id)
     }
 
     /// Makes the buffer, the sampler and the blank depth when the GPU lacks them, uploads each
@@ -375,6 +364,7 @@ impl EffectPass {
         }
         let render = Size::Full.viewport(canvas, scale);
         for (index, effect) in effects.iter().enumerate() {
+            let bloom = blooms.get(index).copied().unwrap_or_default();
             let block = Block {
                 size: [
                     render.0 as f32,
@@ -382,11 +372,11 @@ impl EffectPass {
                     canvas.0.max(1) as f32,
                     canvas.1.max(1) as f32,
                 ],
-                clock: [clock[0], clock[1], 0.0, 0.0],
+                clock: [clock[0], clock[1], bloom.next, 0.0],
                 inverse_projection: inverse_projection.unwrap_or(IDENTITY),
                 values: effect.values,
                 drawn: [0.0; 4],
-                bloom: blooms.get(index).map_or([0.0; 4], |level| level.map),
+                bloom: bloom.map,
             };
             if self.uploaded[index] != Some(block) {
                 let (at, bytes) = arena.push(bytes_of(&block))?;
@@ -406,17 +396,19 @@ impl EffectPass {
                     ids.blank_depth
                 },
                 bloom: if reads_bloom {
-                    blooms
+                    let bound = |texture: u32| {
+                        if texture == 0 {
+                            ids.blank_bloom
+                        } else {
+                            texture
+                        }
+                    };
+                    let (level, wider) = blooms
                         .get(usize::from(unit.first))
-                        .map_or(ids.blank_bloom, |level| {
-                            if level.texture == 0 {
-                                ids.blank_bloom
-                            } else {
-                                level.texture
-                            }
-                        })
+                        .map_or((0, 0), |level| level.textures);
+                    (bound(level), bound(wider))
                 } else {
-                    ids.blank_bloom
+                    (ids.blank_bloom, ids.blank_bloom)
                 },
             };
             let layout = match (reads_bloom, self.reads_multisampled(members)) {
@@ -468,7 +460,7 @@ impl EffectPass {
         } else {
             self.group_pipelines[first]
         };
-        let (_, _, pipeline) = slot.expect("each unit asks for its pipeline before it records");
+        let (_, pipeline) = slot.expect("each unit asks for its pipeline before it records");
         list.push(Op::SetPipeline, &[pipeline])?;
         list.push(
             Op::SetBindGroup,
@@ -590,20 +582,20 @@ pub(crate) fn create_texel(
 
 /// Records the creation of bind group `group` of an effect's layout `layout`: the range of the
 /// uniform buffer from `offset` of `size` bytes, the input image `color`, read with `sampler`,
-/// and the depth texture `depth`.
+/// the depth texture `depth`, and the two levels of bloom's chain `bloom` for a layout that has them.
 pub(crate) fn create_effect_group(
     list: &mut DrawList,
     (group, layout): (u32, u32),
     (buffer, offset, size): (u32, u32, u32),
     (color, sampler, depth): (u32, u32, u32),
-    bloom: u32,
+    bloom: (u32, u32),
 ) -> Result<(), RecordError> {
     let reads_bloom = matches!(
         layout,
         bind_layout::EFFECT_BLOOM | bind_layout::EFFECT_BLOOM_DEPTH_MS
     );
-    let count = if reads_bloom { 5 } else { 4 };
-    let mut words = [0u32; 3 + 5 * 5];
+    let count = if reads_bloom { 6 } else { 4 };
+    let mut words = [0u32; 3 + 5 * 6];
     words[..13].copy_from_slice(&[
         group,
         layout,
@@ -622,7 +614,8 @@ pub(crate) fn create_effect_group(
     words[13..18].copy_from_slice(&[2, resource_kind::SAMPLER, sampler, 0, 0]);
     words[18..23].copy_from_slice(&[3, resource_kind::TEXTURE, depth, 0, 0]);
     if reads_bloom {
-        words[23..28].copy_from_slice(&[4, resource_kind::TEXTURE, bloom, 0, 0]);
+        words[23..28].copy_from_slice(&[4, resource_kind::TEXTURE, bloom.0, 0, 0]);
+        words[28..33].copy_from_slice(&[5, resource_kind::TEXTURE, bloom.1, 0, 0]);
     }
     list.push(Op::CreateBindGroup, &words[..3 + 5 * count as usize])?;
     Ok(())
@@ -742,7 +735,11 @@ mod tests {
         let mut effects = [effect(CUSTOM, false, 0.0)];
         effects[0].bloom = Some(2);
         let map = [0.5, 0.5, 0.125, 0.25];
-        let level = EffectBloom { texture: 77, map };
+        let level = EffectBloom {
+            textures: (77, 78),
+            next: 0.25,
+            map,
+        };
         let list = prepare_blooms(
             &mut pass,
             &effects,
@@ -755,21 +752,24 @@ mod tests {
             (groups[0][0], groups[0][1]),
             (10, bind_layout::EFFECT_BLOOM)
         );
-        assert_eq!(groups[0][2], 5, "the group binds five resources");
-        // The level is the fifth entry, at binding 4.
+        assert_eq!(groups[0][2], 6, "the group binds six resources");
+        // The two levels are the last entries, at bindings 4 and 5.
         assert_eq!(
             &groups[0][3 + 5 * 4..3 + 5 * 4 + 3],
             &[4, resource_kind::TEXTURE, 77]
         );
         assert_eq!(
-            pass.uploaded[0]
-                .expect("the frame uploads the effect's block")
-                .bloom,
-            map
+            &groups[0][3 + 5 * 5..3 + 5 * 5 + 3],
+            &[5, resource_kind::TEXTURE, 78]
         );
+        let block = pass.uploaded[0].expect("the frame uploads the effect's block");
+        assert_eq!((block.bloom, block.clock[2]), (map, 0.25));
 
         // A level that the frame does not draw binds the blank texel.
-        let missing = EffectBloom { texture: 0, map };
+        let missing = EffectBloom {
+            textures: (0, 0),
+            ..level
+        };
         let list = prepare_blooms(
             &mut pass,
             &effects,
@@ -779,6 +779,7 @@ mod tests {
         );
         let groups = operands(&list, Op::CreateBindGroup);
         assert_eq!(groups[0][3 + 5 * 4 + 2], IDS.blank_bloom);
+        assert_eq!(groups[0][3 + 5 * 5 + 2], IDS.blank_bloom);
 
         // An effect that reads both depth and bloom takes the layout of the two.
         let mut both = [effect(CUSTOM, true, 0.0)];

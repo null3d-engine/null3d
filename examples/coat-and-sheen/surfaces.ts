@@ -8,7 +8,7 @@
  */
 export const cobbles = /* wgsl */ `
 #import null3d::noise::{fbm2, random2}
-#import null3d::reflection::{reflection_uv}
+#import null3d::reflection::{rippled_reflection}
 
 var mirror: texture_2d<f32>;
 
@@ -42,9 +42,14 @@ fn surface(input: SurfaceInput) -> Surface {
     let ring = sin((d - age * 0.6) * 60.0) * exp(-abs(d - age * 0.6) * 30.0) * (1.0 - age);
     let toward = normalize(p - center + vec2f(1e-4));
     s.clearcoatNormal = normalize(vec3f(-toward.x * ring * 0.25, 1.0, -toward.y * ring * 0.25));
-    let clip = camera.viewProjection * vec4f(input.relativePosition, 1.0);
-    let uv = reflection_uv(clip, s.clearcoatNormal.xz * 0.04);
-    s.reflection = vec4f(textureSampleLevel(mirror, mirrorSampler, uv, 0.0).rgb, wet);
+    let place = rippled_reflection(
+        camera.viewProjection,
+        input.relativePosition,
+        s.clearcoatNormal,
+        vec3f(0.0, 1.0, 0.0),
+        0.5,
+    );
+    s.reflection = vec4f(textureSampleLevel(mirror, mirrorSampler, place.xy, 0.0).rgb, place.z * wet);
     return s;
 }
 `;

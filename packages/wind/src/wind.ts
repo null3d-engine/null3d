@@ -18,6 +18,7 @@ import {
 	type FieldState,
 	type Push,
 	RING_SLOTS,
+	steadyVelocity,
 	type WindReading,
 	writeReading,
 } from './analytic';
@@ -25,7 +26,7 @@ import { WindProbes } from './field';
 import { ASK_NUMBERS, ASK_PUSH_RADIUS, ASK_TIME, SLOT_FLOATS } from './field-layout';
 import fallbackShader from './grid.fallback.wgsl';
 import gridShader from './grid.wgsl';
-import { roundToHalf } from './half';
+import { roundHalves, roundToHalf } from './half';
 import { startWindMath, windMath } from './math-wasm';
 import { NAMESPACE } from './namespace';
 
@@ -80,6 +81,12 @@ export interface WindField {
 	 * which a reader adds over the grid's air too.
 	 */
 	readonly air: WindReading;
+	/**
+	 * The steady air at a ground place, in meters a second, written into `out` as x and z. `place`
+	 * holds x, z and the sketch time. A shader works out the same numbers from `air`, so a page can
+	 * follow a surface that a shader moves by the steady field. It holds no push and no wake.
+	 */
+	steadyAt(place: ArrayLike<number>, out: { [index: number]: number }): void;
 }
 
 /**
@@ -234,6 +241,8 @@ export function liveCycles(stepSeconds: number): number {
 
 /** How strong a gust is when the page names no strength. */
 const GUST = 7;
+/** The step of the time at which a gust was sent, in seconds. */
+const SENT_STEP = 1 / 64;
 /** How strong a push is when the page names no strength. */
 const PUSH = 2.5;
 
@@ -267,16 +276,18 @@ export function createWind(ctx: SketchContext, options: WindOptions): Wind {
 	const { camera } = options;
 	const box = options.box ?? 128;
 	const air: FieldState = { ...defaultFieldState(), ...options.air };
-	// The plants, the grass and the water read the seed and the long gusts' settings from a
-	// half-float texture, and each gust starts at a whole number of slots. The field keeps the same
-	// rounded values, so the worker, the particles and `sample` keep step with them for hours.
-	air.seed = roundToHalf(air.seed);
+	// The plants, the grass and the water read the settings from a half-float texture. The field
+	// keeps the same rounded values, so the worker, the particles, `sample` and `steadyAt` keep step
+	// with them for hours.
+	for (const key of Object.keys(air) as (keyof FieldState)[]) air[key] = roundToHalf(air[key]);
 	air.surgeEvery = surgeSetting(air.surgeEvery);
 	air.surgeHold = surgeSetting(air.surgeHold);
 	air.surgeTurn = surgeSetting(air.surgeTurn);
 	/** The long gusts' timing as the page made the field, which a setting left out of a call takes. */
 	const made = { every: air.surgeEvery, hold: air.surgeHold, turn: air.surgeTurn };
 	const pushes = createPushRing();
+	/** The base wind's speed and heading while they are rounded, so that a call makes no object. */
+	const base = new Float64Array(2);
 	/** True until the WebAssembly field has the current settings and ring. */
 	let wasmDirty = true;
 
@@ -404,11 +415,13 @@ export function createWind(ctx: SketchContext, options: WindOptions): Wind {
 	// texture, which holds the field's neutral black, but its box has no width, so every sample is
 	// the steady field that `shaders/field.wgsl` works out. A box of no width asks for the same.
 	const holds = box > 0 && holdsField(ctx.engine.capabilities);
+	const black = new Uint8Array(4);
 	const neutral = ctx.textures.fromData({
 		width: 1,
 		height: 1,
 		depth: 1,
-		data: new Uint8Array(4),
+		data: black,
+		remake: () => black,
 	});
 	type Pass = ReturnType<typeof ctx.render.addPass>;
 	/** The texture of the grid that the readers sample now. */
@@ -450,6 +463,9 @@ export function createWind(ctx: SketchContext, options: WindOptions): Wind {
 			return holds && grid > 0 ? box : 0;
 		},
 		air: createReading(air),
+		steadyAt(place, out) {
+			steadyVelocity(air, field.air.sent, place, out);
+		},
 	};
 
 	// The feature's settings reach the solver here. A change of grid needs a pass of another size,
@@ -524,20 +540,18 @@ export function createWind(ctx: SketchContext, options: WindOptions): Wind {
 		if (math) {
 			if (wasmDirty) syncWasm(math);
 			camera.getPosition(place);
-			const steps = math.update(
-				stepSeconds,
-				pressureSteps,
-				place[0] as number,
-				place[2] as number,
-				box,
-				air.pushRadius,
-				ctx.time.now,
-				solved[0] as number,
-				ctx.time.drawn ? 1 : 0,
-				ctx.engine.held ? 1 : 0,
-			);
+			const { input } = math;
+			input[0] = stepSeconds;
+			input[1] = pressureSteps;
+			input[2] = place[0] as number;
+			input[3] = place[2] as number;
+			input[4] = box;
+			input[5] = air.pushRadius;
+			input[6] = ctx.time.now;
+			input[7] = solved[0] as number;
+			const steps = math.update(ctx.time.drawn ? 1 : 0, ctx.engine.held ? 1 : 0);
 			copyValues(math.values);
-			solved[0] = math.solved();
+			solved[0] = math.solved[0] as number;
 			if (pass) {
 				ctx.render.setPassSteps(pass, steps);
 				ctx.render.setPassUniforms(pass, values);
@@ -565,7 +579,12 @@ export function createWind(ctx: SketchContext, options: WindOptions): Wind {
 		const math = windMath();
 		if (math) {
 			if (wasmDirty) syncWasm(math);
-			math.sample(x, y, z, ctx.time.now, out);
+			const { input } = math;
+			input[0] = x;
+			input[1] = y;
+			input[2] = z;
+			input[3] = ctx.time.now;
+			math.sample(out);
 			return out;
 		}
 		return analyticVelocity(air, pushes.slots, x, y, z, ctx.time.now, out);
@@ -605,10 +624,12 @@ export function createWind(ctx: SketchContext, options: WindOptions): Wind {
 		// sees it travel from where it was sent.
 		if (gust) {
 			const sent = field.air.sent;
-			sent[0] = x;
-			sent[1] = z;
-			sent[2] = strength;
-			sent[3] = born;
+			sent[0] = roundToHalf(x);
+			sent[1] = roundToHalf(z);
+			sent[2] = roundToHalf(strength);
+			// The time goes down to a step that two half floats hold exactly, so no reader's gust starts
+			// after the frame that sends it.
+			sent[3] = Math.floor(born / SENT_STEP) * SENT_STEP;
 		}
 	};
 
@@ -633,8 +654,11 @@ export function createWind(ctx: SketchContext, options: WindOptions): Wind {
 		},
 		budget,
 		setBase(speed, heading) {
-			air.speed = speed;
-			air.heading = heading;
+			base[0] = speed;
+			base[1] = heading;
+			roundHalves(base);
+			air.speed = base[0] as number;
+			air.heading = base[1] as number;
 			wasmDirty = true;
 			writeReading(air, field.air);
 		},

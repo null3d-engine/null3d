@@ -2159,6 +2159,46 @@ fn the_half_builds_keep_roughness_to_the_fourth_power_a_normal_16_bit_float() {
 }
 
 #[test]
+fn direct_light_takes_the_shade_of_cracks_at_both_precisions() {
+    // The library's page runs the full-precision copy alone, so this check holds the half copy to
+    // the same factor.
+    for (name, factor) in [
+        ("lighting", "n_dot_l * m.openness * light"),
+        ("half", "n_dot_l * f16(m.openness) * half_color(light)"),
+    ] {
+        let module = library_module(name);
+        let direct = function_text(&module, "direct_light");
+        assert!(direct.contains(factor), "{name}: {direct}");
+    }
+}
+
+#[test]
+fn direct_light_spreads_by_the_rough_model_at_both_precisions() {
+    // The factor takes the cosines of the light and the view, and multiplies the light, in the half
+    // copy too, which the library's page does not run.
+    for (name, cosines, factor) in [
+        (
+            "lighting",
+            "m.roughness, n_dot_l, saturate(dot(normal, to_view)), dot(to_light, to_view)",
+            "* (shape * (1.0 - fresnel))",
+        ),
+        (
+            "half",
+            "m.roughness, f32(n_dot_l), f32(n_dot_v), dot(to_light, to_view)",
+            "* (shape * (1.0h - dielectric))",
+        ),
+    ] {
+        let module = library_module(name);
+        let direct = function_text(&module, "direct_light");
+        let direct = direct.split_whitespace().collect::<Vec<_>>().join(" ");
+        let direct = direct.replace("( ", "(").replace(", )", ")");
+        let call = format!("rough_diffuse({cosines})");
+        assert!(direct.contains(&call), "{name}: {direct}");
+        assert!(direct.contains(factor), "{name}: {direct}");
+    }
+}
+
+#[test]
 fn the_ambient_light_limits_its_irradiance_on_both_sides_at_both_precisions() {
     // A light map's texel times its strength can pass the largest 32-bit float, and a texel of 0
     // times that infinity is NaN. A negative texel, which a filter can leave, gives negative

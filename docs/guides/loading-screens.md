@@ -74,7 +74,7 @@ The upload stage counts texel bytes too. `texelBytesTotal` is the full-level byt
 | `full-chain` | The upload of its full chain |
  `stalled` is true when that stage has made no progress for 30 seconds. A wait for a turn or for the first frame never stalls.
 
-Show the item's address and a note that the load takes longer than usual, rather than a bar that never moves. A group reports once a second while any of its work remains, its loads and full chains included. These figures therefore arrive without another count change. When no report arrives for 30 seconds while a group has work left, the page warns in the console: the thread that loads is blocked.
+Show the item's address and a note that the load takes longer than usual, rather than a bar that never moves. A group reports once a second while any of its work remains, its loads and full chains included. These figures therefore arrive without another count change. When no report arrives for 30 seconds while a group has work left, the page warns in the console and names the last item. In a development build the warning also says why: the scene's setup has not started, the scene still builds GPU programs, or the thread that loads may be blocked. On the first load after a shader change, the setup waits while the dev server [compiles the shaders](../getting-started/install.md#shader-compiles-and-the-cache).
 
 An image that a glTF file holds inside itself, when it is not KTX2, decodes in the glTF worker while the file is read, so its decode count arrives when the parse ends. Embedded KTX2 data, images that a model names by address, and KTX2 files count one by one as each finishes. An embedded image names `<gltf> image 3` for its image 3, which tells it from a file. A stage's `current.address` uses that label, or a file's address.
 
@@ -676,7 +676,7 @@ An object of a new kind can need more than one pipeline. Where the scene draws t
 
 </details>
 
-In hold mode, the engine draws one frame, which waits for its pipelines, so `scene.warmUp()` resolves at once. The held frame uploads every texture that the setup's loads made, so a held picture shows the whole scene the setup built. A group whose objects the held sketch never creates cannot reach the recording: no load names it there, and the recorder cannot warn about it.
+In hold mode, the engine draws one frame, which waits for its pipelines, so `scene.warmUp()` resolves at once. The engine uploads every texture that the setup's loads made before or in the held frame, so a held picture shows the whole scene the setup built. A group whose objects the held sketch never creates cannot reach the recording: no load names it there, and the recorder cannot warn about it.
 
 A warm-up shares the GPU with the frames that the scene draws while it waits. So warm up the stages of cheap objects before a heavy stage shows. On a slow GPU, each frame of a heavy stage can take seconds, and every warm-up after it waits that long too.
 
@@ -711,13 +711,15 @@ const engine = await createEngine({
 The listed files download beside the engine's own shaders, so the start waits only for the largest file. Their downloads start right after the engine tests the GPU, while the engine's core downloads. The list also loads the file of each pair or group of listed features whose shaders need them together. When the sketch turns a listed feature on during play, the engine downloads nothing.
 
 <details>
-<summary>Technical details: what a preload list builds before the first frame</summary>
+<summary>Technical details: what a preload list compiles</summary>
 
-Their shaders compile before the first frame, as far as the files alone allow. On a Mac, a list of three features added about 70 ms to the start. Full-screen passes, such as bloom's, compile ahead on both GPU paths. On WebGL2, sprites and lines compile ahead too, so the first ones draw at once. Other objects wait for their pipelines, and can take a few frames to appear. A feature such as `row_values`, `bump` or `skinning` has a shader for each mix of a material's features. The engine cannot tell which ones the scene needs until its objects exist, and compiling them all would hold up the first frame.
+A file holds a shader for each mix of features, and a scene draws with a few of them. So the first frame waits only for the shaders that it draws with, whatever the list names. On WebGL2, sprites, lines, decals and backgrounds compile right after the first frame, so the first ones that you add during play draw at once. That needs `KHR_parallel_shader_compile`, which Chrome on some Android phones lacks. Other objects that come during play can take a few frames to appear.
+
+A full-screen effect, such as bloom, compiles when the sketch first turns it on, and joins the picture once it is ready. Without `KHR_parallel_shader_compile`, that compile holds one frame, and so does the first sprite, line, decal or background of a kind. `scene.warmUp()` builds objects and no effects. So turn on in the setup each effect that play must switch without a pause, and turn it off after the first frame. Later switches compile nothing.
 
 </details>
 
-To build those too before the loading screen goes, create the objects in the setup and `await scene.warmUp()`, as [A later loading stage](#a-later-loading-stage) shows. On WebGL2 without `KHR_parallel_shader_compile`, that warm-up builds only the objects that show in the first frame. For hidden objects there, await a second `scene.warmUp()` after the first frame, post a phase when it resolves, and hide the loader at that phase. The `createEngine` call throws [E1421](../errors/E1421.md) for a name it does not know.
+To build objects before the loading screen goes, create the objects in the setup and `await scene.warmUp()`, as [A later loading stage](#a-later-loading-stage) shows. On WebGL2 without `KHR_parallel_shader_compile`, that warm-up builds only the objects that show in the first frame. For hidden objects there, await a second `scene.warmUp()` after the first frame, post a phase when it resolves, and hide the loader at that phase. The `createEngine` call throws [E1421](../errors/E1421.md) for a name it does not know.
 
 The engine does not put every feature into the start's file. That file would then grow for every page, also for the pages that never use a feature. A list keeps the cost on the games that ask for it.
 

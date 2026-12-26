@@ -30,9 +30,9 @@ const GOLD = '#ffc46b';
 export default defineSketch(async (ctx) => {
 	const { scene, assets, geometry, materials, post, time } = ctx;
 	reportLoading(ctx);
-	// Dusk: the sun sits low behind the walls, the sky's blue fills the yard, and the torches and
+	// Nightfall: the moon stands over the walls, the sky's blue fills the yard, and the torches and
 	// the wisp's warm light pick out the knights.
-	const day = timeOfDay(19.1, { heading: 2.6 });
+	const day = timeOfDay(19.7, { heading: 2.6 });
 	const sky = { intensity: day.skyIntensity };
 	scene.setBackground({ sky: { ...day.sky, cloudCoverage: 0.35 } }, sky);
 	scene.createDirectionalLight({ ...day.light, castShadows: true, shadow: { distance: 25 } });

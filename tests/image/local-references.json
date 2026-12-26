@@ -113,6 +113,12 @@
 		"date": "2026-12-20",
 		"reason": "drawn on a Mac's SwiftShader with CI=1 after the demo's neon lines took material colors above 1; the commit that moved the picture was not pushed when the set was drawn, so no CI run could draw it; CI's own drawing replaces it if it differs"
 	},
+	"chromium-swiftshader/compat/demo-terrain.png": {
+		"test": "demo-terrain",
+		"tier": "compat",
+		"date": "2026-12-23",
+		"reason": "drawn on a Mac's SwiftShader with CI=1 after the demo's ground took full material maps and its view moved to the lake; CI's own drawing replaces it if it differs"
+	},
 	"chromium-swiftshader/compat/feature-instances-shadow.png": {
 		"test": "feature-instances-shadow",
 		"tier": "compat",
@@ -233,11 +239,41 @@
 		"date": "2026-11-02",
 		"reason": "drawn on a Mac's SwiftShader with CI=1; a Mac's software drawing stands in for CI's own Linux SwiftShader, and CI's redraw is owed and replaces these if it differs"
 	},
+	"chromium-swiftshader/compat/terrain-maps-low.png": {
+		"test": "terrain-maps-low",
+		"tier": "compat",
+		"date": "2026-12-23",
+		"reason": "The scene is new on this branch, and its joins are checked by eye on each path"
+	},
+	"chromium-swiftshader/compat/terrain-maps-own.png": {
+		"test": "terrain-maps-own",
+		"tier": "compat",
+		"date": "2026-12-23",
+		"reason": "the terrain's full material maps, drawn on a Mac by the pinned browser before the branch has a CI image run"
+	},
+	"chromium-swiftshader/compat/terrain-maps.png": {
+		"test": "terrain-maps",
+		"tier": "compat",
+		"date": "2026-12-23",
+		"reason": "the terrain's full material maps, drawn on a Mac by the pinned browser before the branch has a CI image run"
+	},
 	"chromium-swiftshader/compat/terrain.png": {
 		"test": "terrain",
 		"tier": "compat",
 		"date": "2026-10-29",
 		"reason": "drawn on a Mac's SwiftShader with CI=1, for the block morph that moves the far blocks' silhouette; the branch was not pushed when the set was drawn"
+	},
+	"chromium-swiftshader/compat/water-edge-sea.png": {
+		"test": "water-edge-sea",
+		"tier": "compat",
+		"date": "2026-12-23",
+		"reason": "drawn on a Mac's SwiftShader with CI=1 for a new scene of the water add-on; CI's own drawing replaces it if it differs"
+	},
+	"chromium-swiftshader/compat/water-edge.png": {
+		"test": "water-edge",
+		"tier": "compat",
+		"date": "2026-12-23",
+		"reason": "drawn on a Mac's SwiftShader with CI=1 for a new scene of the water add-on; CI's own drawing replaces it if it differs"
 	},
 	"chromium-swiftshader/compat/weather.png": {
 		"test": "weather",
@@ -332,8 +368,8 @@
 	"chromium-swiftshader/webgl2/demo-terrain.png": {
 		"test": "demo-terrain",
 		"tier": "webgl2",
-		"date": "2026-10-27",
-		"reason": "the software GPU's drawing of the terrain's per-pixel normals and height-blended layers; drawn on a Mac because the shared queue blocked a CI image run"
+		"date": "2026-12-23",
+		"reason": "drawn on a Mac's SwiftShader with CI=1 after the demo's ground took full material maps and its view moved to the lake; CI's own drawing replaces it if it differs"
 	},
 	"chromium-swiftshader/webgl2/gltf-clearcoat-car-paint.png": {
 		"test": "gltf-clearcoat-car-paint",
@@ -473,11 +509,41 @@
 		"date": "2026-11-02",
 		"reason": "drawn on a Mac's SwiftShader with CI=1; a Mac's software drawing stands in for CI's own Linux SwiftShader, and CI's redraw is owed and replaces these if it differs"
 	},
+	"chromium-swiftshader/webgl2/terrain-maps-low.png": {
+		"test": "terrain-maps-low",
+		"tier": "webgl2",
+		"date": "2026-12-23",
+		"reason": "The scene is new on this branch, and its joins are checked by eye on each path"
+	},
+	"chromium-swiftshader/webgl2/terrain-maps-own.png": {
+		"test": "terrain-maps-own",
+		"tier": "webgl2",
+		"date": "2026-12-23",
+		"reason": "the terrain's full material maps, drawn on a Mac by the pinned browser before the branch has a CI image run"
+	},
+	"chromium-swiftshader/webgl2/terrain-maps.png": {
+		"test": "terrain-maps",
+		"tier": "webgl2",
+		"date": "2026-12-23",
+		"reason": "the terrain's full material maps, drawn on a Mac by the pinned browser before the branch has a CI image run"
+	},
 	"chromium-swiftshader/webgl2/terrain.png": {
 		"test": "terrain",
 		"tier": "webgl2",
 		"date": "2026-10-29",
 		"reason": "drawn on a Mac's SwiftShader with CI=1, for the block morph that moves the far blocks' silhouette; the branch was not pushed when the set was drawn"
+	},
+	"chromium-swiftshader/webgl2/water-edge-sea.png": {
+		"test": "water-edge-sea",
+		"tier": "webgl2",
+		"date": "2026-12-23",
+		"reason": "drawn on a Mac's SwiftShader with CI=1 for a new scene of the water add-on; CI's own drawing replaces it if it differs"
+	},
+	"chromium-swiftshader/webgl2/water-edge.png": {
+		"test": "water-edge",
+		"tier": "webgl2",
+		"date": "2026-12-23",
+		"reason": "drawn on a Mac's SwiftShader with CI=1 for a new scene of the water add-on; CI's own drawing replaces it if it differs"
 	},
 	"chromium-swiftshader/webgl2/weather.png": {
 		"test": "weather",
@@ -574,6 +640,12 @@
 		"tier": "webgpu",
 		"date": "2026-12-20",
 		"reason": "drawn on a Mac's SwiftShader with CI=1 after the demo's neon lines took material colors above 1; the commit that moved the picture was not pushed when the set was drawn, so no CI run could draw it; CI's own drawing replaces it if it differs"
+	},
+	"chromium-swiftshader/webgpu/demo-terrain.png": {
+		"test": "demo-terrain",
+		"tier": "webgpu",
+		"date": "2026-12-23",
+		"reason": "drawn on a Mac's SwiftShader with CI=1 after the demo's ground took full material maps and its view moved to the lake; CI's own drawing replaces it if it differs"
 	},
 	"chromium-swiftshader/webgpu/gltf-clearcoat-car-paint.png": {
 		"test": "gltf-clearcoat-car-paint",
@@ -695,6 +767,24 @@
 		"date": "2026-11-02",
 		"reason": "drawn on a Mac's SwiftShader with CI=1; a Mac's software drawing stands in for CI's own Linux SwiftShader, and CI's redraw is owed and replaces these if it differs"
 	},
+	"chromium-swiftshader/webgpu/terrain-maps-low.png": {
+		"test": "terrain-maps-low",
+		"tier": "webgpu",
+		"date": "2026-12-23",
+		"reason": "The scene is new on this branch, and its joins are checked by eye on each path"
+	},
+	"chromium-swiftshader/webgpu/terrain-maps-own.png": {
+		"test": "terrain-maps-own",
+		"tier": "webgpu",
+		"date": "2026-12-23",
+		"reason": "the terrain's full material maps, drawn on a Mac by the pinned browser before the branch has a CI image run"
+	},
+	"chromium-swiftshader/webgpu/terrain-maps.png": {
+		"test": "terrain-maps",
+		"tier": "webgpu",
+		"date": "2026-12-23",
+		"reason": "the terrain's full material maps, drawn on a Mac by the pinned browser before the branch has a CI image run"
+	},
 	"chromium-swiftshader/webgpu/terrain.png": {
 		"test": "terrain",
 		"tier": "webgpu",
@@ -706,6 +796,18 @@
 		"tier": "webgpu",
 		"date": "2026-10-29",
 		"reason": "the band hand-over and the water bounds view were drawn before a CI run; CI draws this set again on the next push"
+	},
+	"chromium-swiftshader/webgpu/water-edge-sea.png": {
+		"test": "water-edge-sea",
+		"tier": "webgpu",
+		"date": "2026-12-23",
+		"reason": "drawn on a Mac's SwiftShader with CI=1 for a new scene of the water add-on; CI's own drawing replaces it if it differs"
+	},
+	"chromium-swiftshader/webgpu/water-edge.png": {
+		"test": "water-edge",
+		"tier": "webgpu",
+		"date": "2026-12-23",
+		"reason": "drawn on a Mac's SwiftShader with CI=1 for a new scene of the water add-on; CI's own drawing replaces it if it differs"
 	},
 	"chromium-swiftshader/webgpu/weather.png": {
 		"test": "weather",

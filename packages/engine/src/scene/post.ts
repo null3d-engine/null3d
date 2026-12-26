@@ -5,8 +5,9 @@
 // vignette, which the final pass applies before the tone mapping, the color grading table, which
 // it applies after, the grading controls, whose values a job worker bakes into a table, the
 // sharpening, which sharpens display color at the whole canvas's render scale, depth of field,
-// which blurs by distance before bloom, and automatic exposure,
-// which adapts the final pass's exposure to the scene's brightness. The core takes one
+// which blurs by distance before bloom, automatic exposure,
+// which adapts the final pass's exposure to the scene's brightness, and local exposure, which brings
+// the dark and the bright places of one picture closer together. The core takes one
 // exposure: the sketch's exposure times the camera
 // exposure of its EV100. The sketch's custom effects and custom tone curve come through here too
 // (see `effects.ts`).
@@ -82,8 +83,10 @@ const SETTINGS = [
 	'vignette',
 	'outline',
 	'dof',
+	'motionBlur',
 	'ssr',
 	'autoExposure',
+	'localExposure',
 	'sharpen',
 	'taa',
 ] as const;
@@ -118,6 +121,11 @@ const OUTLINE_SETTINGS = ['color', 'hiddenColor', 'width'] as const;
 const DOF_NUMBERS = ['focusDistance', 'aperture', 'focalLength', 'maxBlur', 'blades'] as const;
 /** The most blur that depth of field takes, as a share of the image's height. */
 const MAX_DOF_BLUR = 0.1;
+const MOTION_BLUR_SETTINGS = ['shutter', 'maxBlur'] as const;
+/** The longest time that motion blur's shutter takes, in sixtieths of a second. */
+const MAX_SHUTTER = 4;
+/** The longest streak that motion blur takes, as a share of the image's height. */
+const MAX_MOTION_BLUR = 0.2;
 /**
  * Automatic exposure's number settings, in the order of their places in the core's block from its
  * center weight on.
@@ -131,6 +139,8 @@ const EXPOSURE_NUMBERS = [
 	'compensation',
 ] as const;
 const EXPOSURE_SETTINGS = [...EXPOSURE_NUMBERS, 'metering', 'percentiles'] as const;
+/** Local exposure's settings, in the order of their places in the core's block. */
+const LOCAL_EXPOSURE_SETTINGS = ['shadows', 'highlights'] as const;
 /** Each metering's code in the core. */
 const METERINGS = { mean: 0, percentile: 1 } as const;
 /** The most stops that automatic exposure's range and compensation take either way. */
@@ -368,6 +378,26 @@ export interface DofSettings {
 }
 
 /**
+ * Motion blur's settings: the streaks that things leave while a camera's shutter is open. A setting
+ * that a call leaves out keeps its value.
+ *
+ * @category api/post
+ */
+export interface MotionBlurSettings {
+	/**
+	 * How long the shutter stays open, in sixtieths of a second: 0 to 4, and 0.5 by default. Film at
+	 * 24 pictures per second is often shot at 1.25, and a sports camera at 0.1. The time is fixed, so
+	 * a streak has the same length at every frame rate.
+	 */
+	shutter?: number;
+	/**
+	 * The longest streak, as a share of the image's height: 0 to 0.2, and 0.05 by default. It caps
+	 * the blur of things that rush past the camera.
+	 */
+	maxBlur?: number;
+}
+
+/**
  * How automatic exposure averages the scene's brightness. `'mean'` takes the weighted mean of
  * every part of the image. `'percentile'` leaves out its darkest and brightest parts, by the
  * `percentiles` setting, so a bright window or a black corner moves the exposure less.
@@ -424,6 +454,28 @@ export interface AutoExposureSettings {
 	 * bright. It is 0 by default.
 	 */
 	compensation?: number;
+}
+
+/**
+ * Local exposure's settings: how much of its distance from middle gray each kind of place keeps.
+ * The engine measures how bright the picture is around each pixel, moves that brightness toward
+ * middle gray, and leaves the pixel's own difference from it as it was. A setting that a call
+ * leaves out keeps its value.
+ *
+ * @category api/post
+ */
+export interface LocalExposureSettings {
+	/**
+	 * For dark places, from 0 to 1, and 0.7 by default: 1 leaves them as they are, and lower values
+	 * lift them more. A place four stops under middle gray shows 1.2 stops lighter at 0.7. A scene
+	 * whose black should stay black takes 1.
+	 */
+	shadows?: number;
+	/**
+	 * For bright places, from 0 to 1, and 0.85 by default: 1 leaves them as they are, and lower
+	 * values darken them more, which shows detail that the tone mapping would turn white.
+	 */
+	highlights?: number;
 }
 
 /**
@@ -503,6 +555,16 @@ export interface PostSettings {
 	 */
 	dof?: DofSettings | false;
 	/**
+	 * Motion blur: the camera's moves and moving objects leave streaks, as they do on film. Its
+	 * passes run after depth of field and before bloom, on the scene's HDR color. Settings turn it
+	 * on, `{}` with the values it had, and `false` turns it off. It is off by default, and draws only
+	 * where the quality setting `motionBlurSamples` is above 0. A frame that jumps to a new camera
+	 * or a far place draws none, and `post.cut` says so for a jump that the engine cannot tell from
+	 * a move. Turn it off for a visitor who prefers reduced motion. Without float render targets on
+	 * WebGL2, only the camera's motion blurs. It needs HDR color, as bloom does.
+	 */
+	motionBlur?: MotionBlurSettings | false;
+	/**
 	 * Screen-space reflections: shiny opaque surfaces reflect what the screen shows along their
 	 * mirror direction, blurred by their roughness, in place of the environment's reflection. They
 	 * fade into the environment's light where the screen holds no hit, as near its edges, so wet
@@ -521,6 +583,14 @@ export interface PostSettings {
 	 * needs HDR color, as bloom does.
 	 */
 	autoExposure?: AutoExposureSettings | false;
+	/**
+	 * Local exposure: dark places in the picture grow lighter and bright places darker, so a dark
+	 * room and the street behind its door both show detail. Each place keeps its own contrast.
+	 * Settings turn it on, `{}` with the values it had, and `false` turns it off. It is off by
+	 * default. It comes after automatic exposure and before bloom's glow and the tone mapping. It
+	 * needs HDR color, as bloom does.
+	 */
+	localExposure?: LocalExposureSettings | false;
 	/**
 	 * Sharpens edges and fine detail: a share from 0 for none to 1 for the most, or `false` to turn
 	 * it off. It is off by default, and 0.5 is a good start. The engine sharpens the display color
@@ -558,8 +628,9 @@ export interface TaaSettings {
 	 */
 	jitter?: boolean;
 	/**
-	 * True for the path that costs less per pixel: one depth sample, four taps of the history, and
-	 * no transparency mask or brightness weighting. It suits a phone. False is the default.
+	 * True for the path that costs less per pixel: one depth sample from the pixel and from each of
+	 * its eight neighbors, four taps of the history, and no transparency mask or brightness
+	 * weighting. It suits a phone. False is the default.
 	 */
 	phone?: boolean;
 	/**
@@ -616,10 +687,14 @@ export class Post implements ViewHolder {
 	private outline = false;
 	private dof = false;
 	private warnedNoDof = false;
+	private motionBlur = false;
+	private warnedNoMotionBlur = false;
 	private ssr = false;
 	private warnedNoSsr = false;
 	private autoExposure = false;
 	private warnedNoExposure = false;
+	private localExposure = false;
+	private warnedNoLocalExposure = false;
 	/** True while the sketch sharpens the picture. */
 	private sharpen = false;
 	private taa = false;
@@ -783,12 +858,14 @@ export class Post implements ViewHolder {
 			dof,
 			ssr,
 			autoExposure,
+			localExposure,
 			sharpen,
 		} = settings;
 		const { core } = this;
 		if (settings.taa !== undefined) this.setTaa(settings.taa);
 		const { glue } = core;
 		const values = this.block();
+		if (settings.motionBlur !== undefined) this.setMotionBlur(settings.motionBlur, values);
 		const sketchExposure = exposure ?? this.exposure;
 		const cameraEv100 = ev100 ?? this.ev100;
 		const exposed =
@@ -839,6 +916,7 @@ export class Post implements ViewHolder {
 		if (ssr !== undefined) this.setSsr(ssr, values);
 		if (dof !== undefined) this.setDof(dof, values);
 		if (autoExposure !== undefined) this.setAutoExposure(autoExposure, values);
+		if (localExposure !== undefined) this.setLocalExposure(localExposure, values);
 		if (sharpen !== undefined) {
 			this.sharpen = sharpen !== false && sharpen > 0;
 			if (this.sharpen) values[C.POST_VALUE_SHARPEN] = sharpen as number;
@@ -998,6 +1076,37 @@ export class Post implements ViewHolder {
 		this.core.check(this.core.glue.setDof(this.dof), 'post.set', undefined, true);
 	}
 
+	/** Turns motion blur on with the settings that `blur` gives, or off with `false`. */
+	private setMotionBlur(blur: MotionBlurSettings | false, values: Float32Array): void {
+		this.motionBlur = blur !== false;
+		if (blur) {
+			writeNumber(values, C.POST_VALUE_MOTION_BLUR_SHUTTER, blur.shutter);
+			writeNumber(values, C.POST_VALUE_MOTION_BLUR_MAX, blur.maxBlur);
+		}
+		if (DEV && this.motionBlur && !this.hdrEffects && !this.warnedNoMotionBlur) {
+			this.warnedNoMotionBlur = true;
+			console.warn(
+				'null3D: motion blur stays off on this device: it needs HDR color, and the device has no HDR target. See the post-processing concepts page.',
+			);
+		}
+		if (this.motionBlur && this.hdrEffects) {
+			this.shaders.need('motion_blur');
+			this.shaders.need('motion');
+		}
+		this.core.check(this.core.glue.setMotionBlur(this.motionBlur), 'post.set', undefined, true);
+	}
+
+	/**
+	 * Says that the next frame shows a cut: the camera or the scene jumps to a new place. That frame
+	 * draws no motion blur, and temporal anti-aliasing starts its history again. The engine finds a
+	 * large jump of the camera, a change of the active camera and an object that crosses much of the
+	 * image in one frame by itself. Call it in the update that makes a smaller jump, such as a cut to
+	 * a camera close by. It does nothing while both effects are off.
+	 */
+	cut(): void {
+		this.core.check(this.core.glue.cutPost(), 'post.cut', undefined, true);
+	}
+
 	/** Turns automatic exposure on with the settings that `settings` gives, or off with `false`. */
 	private setAutoExposure(settings: AutoExposureSettings | false, values: Float32Array): void {
 		this.autoExposure = settings !== false;
@@ -1024,6 +1133,28 @@ export class Post implements ViewHolder {
 		}
 		if (this.autoExposure && this.hdrEffects) this.shaders.need('exposure');
 		this.core.check(this.core.glue.setAutoExposure(this.autoExposure), 'post.set', undefined, true);
+	}
+
+	/** Turns local exposure on with the settings that `settings` gives, or off with `false`. */
+	private setLocalExposure(settings: LocalExposureSettings | false, values: Float32Array): void {
+		this.localExposure = settings !== false;
+		if (settings) {
+			writeNumber(values, C.POST_VALUE_LOCAL_EXPOSURE_SHADOWS, settings.shadows);
+			writeNumber(values, C.POST_VALUE_LOCAL_EXPOSURE_HIGHLIGHTS, settings.highlights);
+		}
+		if (DEV && this.localExposure && !this.hdrEffects && !this.warnedNoLocalExposure) {
+			this.warnedNoLocalExposure = true;
+			console.warn(
+				'null3D: local exposure stays off on this device: it needs HDR color, and the device has no HDR target. See the post-processing concepts page.',
+			);
+		}
+		if (this.localExposure && this.hdrEffects) this.shaders.need('local_exposure');
+		this.core.check(
+			this.core.glue.setLocalExposure(this.localExposure),
+			'post.set',
+			undefined,
+			true,
+		);
 	}
 
 	/** Turns temporal anti-aliasing on or off, keeping each setting that a call leaves out. */
@@ -1124,14 +1255,16 @@ export class Post implements ViewHolder {
 
 	/**
 	 * @internal True while the engine uses something that needs HDR color: bloom, depth of field,
-	 * temporal anti-aliasing, automatic exposure, a custom effect or a custom tone curve.
+	 * motion blur, temporal anti-aliasing, automatic or local exposure, a custom effect or a custom tone curve.
 	 */
 	get needsHdr(): boolean {
 		return (
 			(this.bloom && this.bloomAllowed) ||
 			this.dof ||
+			this.motionBlur ||
 			this.taa ||
 			this.autoExposure ||
+			this.localExposure ||
 			this.toneCurve !== undefined ||
 			this.effects.any
 		);
@@ -1200,7 +1333,7 @@ function checkSettings(settings: PostSettings): void {
 		if (!(SETTINGS as readonly string[]).includes(key))
 			throw new EngineError(
 				'E1213',
-				`post.set() got the setting ${key}, and this version has only toneMapping, exposure, ev100, bloom, ao, lut, lutIntensity, grading, vignette, outline, dof, ssr, autoExposure and sharpen.`,
+				`post.set() got the setting ${key}, and this version has only toneMapping, exposure, ev100, bloom, ao, lut, lutIntensity, grading, vignette, outline, dof, motionBlur, ssr, autoExposure, localExposure and sharpen.`,
 			);
 	const {
 		toneMapping,
@@ -1218,6 +1351,7 @@ function checkSettings(settings: PostSettings): void {
 		sharpen,
 	} = settings;
 	checkDof(dof);
+	checkMotionBlur(settings.motionBlur);
 	checkGrading(grading);
 	if (sharpen !== undefined && sharpen !== false) checkNumber('sharpen', sharpen, 1);
 	checkGroup('ssr', ssr, SSR_SETTINGS, 'intensity, maxDistance, thickness and maxRoughness');
@@ -1230,6 +1364,12 @@ function checkSettings(settings: PostSettings): void {
 		checkNumber('ssr.maxRoughness', ssr.maxRoughness, 1);
 	}
 	checkAutoExposure(settings.autoExposure);
+	const { localExposure } = settings;
+	checkGroup('localExposure', localExposure, LOCAL_EXPOSURE_SETTINGS, 'shadows and highlights');
+	if (localExposure) {
+		checkNumber('localExposure.shadows', localExposure.shadows, 1);
+		checkNumber('localExposure.highlights', localExposure.highlights, 1);
+	}
 	checkGroup(
 		'ao',
 		ao,
@@ -1357,6 +1497,14 @@ function checkDof(dof: DofSettings | false | undefined): void {
 			'E1213',
 			`post.set() got ${String(focusPoint)} for dof.focusPoint, which takes a point of three finite numbers, such as [0, 1, -5], or false.`,
 		);
+}
+
+/** Throws the error of the first motion blur setting that `post.set` cannot take. */
+function checkMotionBlur(blur: MotionBlurSettings | false | undefined): void {
+	checkGroup('motionBlur', blur, MOTION_BLUR_SETTINGS, 'shutter and maxBlur');
+	if (!blur) return;
+	checkNumber('motionBlur.shutter', blur.shutter, MAX_SHUTTER);
+	checkNumber('motionBlur.maxBlur', blur.maxBlur, MAX_MOTION_BLUR);
 }
 
 /** Throws the error of the first automatic exposure setting that `post.set` cannot take. */

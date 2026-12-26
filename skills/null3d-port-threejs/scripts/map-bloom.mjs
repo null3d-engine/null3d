@@ -76,15 +76,42 @@ const TRIM_SHARE = 0.01;
 
 /**
  * The chain that null3D draws on a canvas: the base level's texels on the short side, the number
- * of levels, and the offset from the reference chain's levels to these. The base is a power of
- * two, at most the reference base and at most half the short side.
+ * of levels, and the first of the reference chain's levels that is no finer than the base. The
+ * base is the reference base, but at most half the short side.
  * @param {number} canvas
  */
 export function chainFor(canvas) {
-	let base = REFERENCE_BASE;
-	while (base * 2 > canvas && base > 1) base /= 2;
-	const levels = Math.max(1, REFERENCE_LEVELS - Math.log2(REFERENCE_BASE / base));
-	return { base, levels, offset: REFERENCE_LEVELS - levels };
+	const base = Math.min(REFERENCE_BASE, Math.ceil(canvas / 2));
+	return {
+		base,
+		levels: Math.min(REFERENCE_LEVELS, Math.ceil(Math.log2(base)) + 1),
+		offset: Math.ceil(Math.log2(REFERENCE_BASE / base)),
+	};
+}
+
+/**
+ * The shares of the glow that the chain's own levels take from the shares of the reference levels
+ * from `chain.offset` on, as the engine splits them: each goes to the two levels around its size,
+ * so that the square of its width stays.
+ * @param {readonly number[]} shares
+ * @param {{ base: number, levels: number, offset: number }} chain
+ */
+export function levelShares(shares, { base, levels, offset }) {
+	const out = new Array(levels).fill(0);
+	const last = levels - 1;
+	const size = /** @param {number} level */ (level) => base / 2 ** level;
+	const square = /** @param {number} texels */ (texels) => texels ** -2;
+	shares.forEach((share, k) => {
+		const texels = REFERENCE_BASE / 2 ** (offset + k);
+		let level = 0;
+		while (level < last && size(level + 1) >= texels) level++;
+		const [finer, wider] = [square(size(level)), square(size(Math.min(level + 1, last)))];
+		const next =
+			wider > finer ? Math.min(Math.max((square(texels) - finer) / (wider - finer), 0), 1) : 0;
+		out[level] += share * (1 - next);
+		out[Math.min(level + 1, last)] += share * next;
+	});
+	return out;
 }
 
 /**
@@ -110,18 +137,19 @@ function sample(row, x) {
 }
 
 /**
- * Draws a row of texels from a source row. Each texel reads the source at its center plus each
- * tap's offset, in units of source texels, and sums the reads by the taps' weights.
+ * Draws a row of texels from a source row. Each texel spans `ratio` texels of the source, and the
+ * rows' middles line up. A texel reads the source at its center plus each tap's offset, in units of
+ * source texels, and sums the reads by the taps' weights.
  * @param {Float64Array} source
  * @param {number} size
  * @param {readonly (readonly [number, number])[]} taps
  * @param {number} [unit]
+ * @param {number} [ratio]
  */
-function resample(source, size, taps, unit = 1) {
+function resample(source, size, taps, unit = 1, ratio = source.length / size) {
 	const out = new Float64Array(size);
-	const ratio = source.length / size;
 	for (let j = 0; j < size; j++) {
-		const x = (j + 0.5) * ratio - 0.5;
+		const x = (j + 0.5 - size / 2) * ratio + source.length / 2 - 0.5;
 		let sum = 0;
 		for (const [offset, weight] of taps) sum += weight * sample(source, x + offset * unit);
 		out[j] = sum;
@@ -131,7 +159,7 @@ function resample(source, size, taps, unit = 1) {
 
 /** @type {readonly (readonly [number, number])[]} */
 const BILINEAR = [[0, 1]];
-/** The 13-tap step down along one axis: Jimenez's weights summed over each row of taps. */
+/** null3D's later steps down along one axis: Jimenez's weights summed over each row of taps. */
 const DOWN_13 = /** @type {const} */ ([
 	[-2, 0.125],
 	[-1, 0.25],
@@ -139,6 +167,29 @@ const DOWN_13 = /** @type {const} */ ([
 	[1, 0.25],
 	[2, 0.125],
 ]);
+/**
+ * null3D's first step down along one axis: every pixel under a tent that reaches one texel of the
+ * target to each side.
+ * @param {Float64Array} source
+ * @param {number} size
+ */
+function tentDown(source, size) {
+	const out = new Float64Array(size);
+	const reach = source.length / size;
+	for (let j = 0; j < size; j++) {
+		const center = (j + 0.5) * reach;
+		let sum = 0;
+		let total = 0;
+		for (let i = Math.ceil(center - reach - 0.5); i + 0.5 < center + reach; i++) {
+			const weight = 1 - Math.abs(i + 0.5 - center) / reach;
+			sum += weight * source[Math.min(Math.max(i, 0), source.length - 1)];
+			total += weight;
+		}
+		out[j] = sum / total;
+	}
+	return out;
+}
+
 /** BloomEffect's 13-tap step down along one axis: a sixth on the rows of outer taps, a quarter on the inner. */
 const PMNDRS_DOWN = /** @type {const} */ ([
 	[-2, 1 / 6],
@@ -255,20 +306,21 @@ export function mipLevels(canvas, chain = chainFor(canvas)) {
 	const sizes = [];
 	let size = chain.base;
 	for (let level = 0; level < chain.levels; level++) {
-		sizes.push(4 * size);
-		size = Math.ceil(size / 2);
+		sizes.push(2 * Math.ceil(2 * size));
+		size /= 2;
 	}
 	/** @type {Float64Array[]} */
 	const down = [];
 	let previous = scene;
 	for (const target of sizes) {
-		// The taps are half a target texel apart, in texels of the source.
-		previous = resample(previous, target, DOWN_13, (0.5 * previous.length) / target);
+		// Later steps take taps half a target texel apart, in texels of the source.
+		previous =
+			previous === scene ? tentDown(scene, target) : resample(previous, target, DOWN_13, 1, 2);
 		down.push(previous);
 	}
 	return down.map((level, k) => {
 		let up = level;
-		for (let j = k - 1; j >= 0; j--) up = resample(up, sizes[j], TENT);
+		for (let j = k - 1; j >= 0; j--) up = resample(up, sizes[j], TENT, 1, 0.5);
 		return resample(up, scene.length, BILINEAR);
 	});
 }
@@ -404,7 +456,7 @@ export function compareGlows(a, b) {
 const round = (value, places) => Number(value.toFixed(places));
 
 /**
- * The levels that the engine draws for some shares: those up to the last with a share.
+ * The number of levels up to the last with a share, which are those that draw.
  * @param {readonly number[]} shares
  */
 const drawnLevels = (shares) => shares.findLastIndex((share) => share > 0) + 1;
@@ -429,7 +481,14 @@ function trimWidest(shares) {
  */
 function fitGlow(glow, canvas, { smooth = true, trim = true }) {
 	const chain = chainFor(canvas);
-	const basis = mipLevels(canvas, chain);
+	const drawn = mipLevels(canvas, chain);
+	// The glow of each reference level alone, from the levels that draw its share.
+	const count = REFERENCE_LEVELS - chain.offset;
+	const basis = Array.from({ length: count }, (_, k) => {
+		const alone = new Array(count).fill(0);
+		alone[k] = 1;
+		return weighted(drawn, levelShares(alone, chain));
+	});
 	/** @param {number[]} shares */
 	const gapOf = (shares) => compareGlows(weighted(basis, shares), glow).gap;
 	let shares = fitShares(basis, glow);
@@ -445,7 +504,7 @@ function fitGlow(glow, canvas, { smooth = true, trim = true }) {
 	shares = shares.map((share) => round(share, 4));
 	const untrimmed = drawnLevels(shares);
 	if (trim) shares = trimWidest(shares);
-	const levels = drawnLevels(shares);
+	const levels = drawnLevels(levelShares(shares, chain));
 	const weights = new Array(REFERENCE_LEVELS).fill(0);
 	shares.forEach((share, k) => {
 		weights[k + chain.offset] = share;
@@ -454,7 +513,7 @@ function fitGlow(glow, canvas, { smooth = true, trim = true }) {
 		...compareGlows(weighted(basis, shares), glow),
 		smoothing,
 		levels,
-		trimmed: untrimmed - levels,
+		trimmed: untrimmed - drawnLevels(shares),
 	};
 	return { weights, light: total(glow), fit };
 }

@@ -61,16 +61,21 @@ struct Surface {
   diffuseNormal: vec3f,    // lights the sun's diffuse and the ambient and hemisphere lights; starts as the mesh's normal
   ambientNormal: vec3f,    // lights the sky's light alone: ambient, hemisphere, environment, probes; starts as the mesh's normal
   emissive: vec3f,         // linear RGB, added after lighting
-  occlusion: f32,          // ambient occlusion, 0 to 1; darkens the ambient light and irradiance
+  occlusion: f32,          // 0 to 1; darkens the ambient light and irradiance
+  occlusionDirect: f32,    // 0 to 1; how much occlusion also shades direct light in cracks; 1 for scanned stone, wood and ground; zero by default, and only WGSL that names it pays
   occlusionByMinimum: bool,  // true joins occlusion with screen-space occlusion by the smaller, not the product; for a baked occlusion
   irradiance: vec3f,       // baked light added to the ambient light, zero by default
   reflection: vec4f,       // light from the mirror direction in rgb, its share of the environment's reflection in a
   lobe: vec4f,             // four values that the engine passes to the material's fn lobe; zero by default
   shadowOffset: vec3f,     // where the sun's shadow lookup reads, relative to the point and in world space; zero reads the point itself
+  lampOffset: vec3f,       // where point, spot and area lights light the point, relative to it; zero by default, and only WGSL that names it pays
+  faceShade: f32,          // 0 to 1; 1 fades lights out before the lit side's edge, so triangles do not show under a normal map with shadowSide 'both'; only WGSL that names it pays
+  sunlight: f32,           // 0 to 1, one by default; the share of the sun's light that the surface's own relief lets through, joined with the sun's shadow by the smaller; only WGSL that names it pays
   transmission: f32,       // share of the light behind that passes through; WGSL that sets it builds the see-through shaders
+  transmissionColor: vec3f,  // linear color of the light that passes by transmission, so baseColor colors only the scattered light; starts as the material's color, and only WGSL that names it pays
   thickness: f32,          // depth of the volume under the point, in the mesh's own units
   diffuseTransmission: f32,      // share of the diffuse light that passes to the other side; WGSL that names it builds the shaders that light the back
-  diffuseTransmissionColor: vec3f,  // linear tint of that light; the base color does not tint it
+  diffuseTransmissionColor: vec3f,  // linear tint of that light; the base color does not tint it. Holds the row's color already
   clearcoat: f32,          // clear coat, 0 to 1; WGSL that names a layer field builds the layered shaders
   clearcoatRoughness: f32, // the coat's roughness
   clearcoatNormal: vec3f,  // the coat's normal, world space; starts as the mesh's normal
@@ -116,6 +121,8 @@ Materials from the same WGSL share one shader and its pipelines. Make one WGSL p
 
 `s.alpha` works with the material's `alphaMode`: `'mask'` draws nothing below `alphaCutoff`, `'hash'` draws a share of the surface that the alpha sets, and `'blend'` blends the surface over what lies behind it, in the transparent pass. A masked material cuts its shadow and its motion too, because its caster and its motion build run the same surface function with the same inputs. `alphaToCoverage` and the `'hash'` mode need WGSL that sets or reads `s.alpha`; without it they throw E1217.
 
+To cut holes, prefer the mask over `discard`. WGSL that uses `discard` keeps its materials out of the depth prepass, so ambient occlusion does not see them. When one WGSL serves solid parts too, give their materials `discards: false`. Never set it on a material whose pixels do reach the `discard`: they stay black.
+
 `SurfaceInput` also has `uv1`, `fragCoord` and `instance`. `uv1` is the second texture coordinates, or the first on a mesh with one set. `fragCoord` (`vec3f`) is the pixel from the top left, and its depth, 1 at the near plane. `instance` (`u32`) is the row in its batch, 0 for scene objects. `VertexInput` has `uv1`, `instance`, `colors`, `vertexRecord` and `tangent` too. `colors` is the mesh's vertex color, which a vertex offset reads as data, such as a branch index and a phase for wind. `vertexRecord` (`vec4f`) is the four numbers per vertex that `geometry.fromArrays({ targets })` gives, and `tangent` (`vec4f`) the mesh's tangent attribute. A mesh without the vertex colors, the vertex record or the tangent that the WGSL reads draws nothing with that material. Only WGSL that reads `uv1`, `colors`, `instance`, `vertexRecord`, `tangent`, `object.id` or the object's matrices pays for them. A read counts only from a value typed `SurfaceInput` or `VertexInput`. A field of your own struct with the same name, such as `tangent`, costs nothing.
 
 Names: your WGSL shares a file with the engine's standard material. Do not declare a name that the standard material declares or imports. The build stops at your line with an error. The names include `SurfaceInput`, `Surface`, `VertexInput`, `surface_place`, `defaultSurface`, `shade`, `light_surface`, `frame`, `camera`, `object`, `material`, `FrameValues`, `CameraValues`, `ObjectValues`, `fill_builtins`, `engine_frame`, `material_row`, `load_material_uniforms`, `custom_value`, `VertexIn`, `VertexOut`, `vs`, `fs`, `FLAT_SHADING`, `SHADOW_CATCHER_FLAG` and `shadow_catcher`. They also include the library items it imports, such as `Material`, `InstanceIn`, `find_instance`, `clip_of`, `relative_position`, `world_normal`, `finish_exposed_material`, `finish_material`, `fogged`, `fragment_color`, `material_of`, `PbrMaterial`, `pbr_material`, `with_specular`, `dfg_lut`, `direct_light`, `indirect_diffuse`, `multiscatter_compensation`, `clustered_light` and `sun_shadow`, and where the WGSL reads them, `object_ids`, `affine_matrix` and `affine_normal_matrix`. Other library names, such as `brdf_ggx` or `PI`, stay free. Import library items by name (`#import null3d::noise::{fbm2}`), because a whole-module import reserves the module's name. No `enable` directives.
@@ -131,6 +138,7 @@ Imports: the engine adds WGSL after yours. An `#import` line cannot bind the nam
   height += sin(angle) * amplitude / (1.0 + w * w);  // this octave fades out where it would alias
   ```
 
+- Compare a pattern that fades by `fwidth` on WebGL2 with `?gpu=compat`, from close by, on a mesh of many small triangles. If a grid of thin lines follows the triangle edges on WebGL2, `fwidth` jumps there. Work the size of a pixel out from `input.relativePosition`, `camera.viewProjection` and `frame.resolution` in its place. The water add-on's waterfall does this.
 - Gate an idle effect behind one uniform test, such as `if (material.ripples > 0.0) { ... }`. Every pixel takes the same branch, so the idle effect costs one comparison.
 - Give interaction effects a fixed number of uniform slots, such as three ripple centers, and reuse the oldest slot for a new tap. A material's uniforms are fixed when you create it, and a fixed count also caps the cost per frame.
 - Work out sizes from the texture with `textureDimensions` or `textureNumLevels`, never from a number written for one size. When a preset loads a smaller texture, a constant written for the larger one samples the wrong level, and nothing reports it.
@@ -248,7 +256,7 @@ const worn = materials.shader({
 - A vertex offset reads textures with `textureSampleLevel` or `textureLoad`, for height maps.
 - Until its image is on the GPU, a texture samples as white, and so does a declared texture that the option leaves out. Multiply by textures, so the material looks right while they load.
 - Up to 6 textures; each takes one of the uniforms' 32 numbers. Textures are fixed at creation. A texture has one layer, unless its declaration is a texture array.
-- Texture arrays: declare `var name: texture_2d_array<f32>;` and pass a texture of several layers, such as `textures.fromData({ width, height, depth: 6, data })` or a KTX2 file of layers. The shader picks the layer after the coordinates: `textureSampleLevel(name, nameSampler, uv, layer, 0.0)`. The layers are the texture's own, from 0 to its depth less 1, so one array serves a set of facade or window images and each pixel picks one. `textureNumLayers(name)` gives the layer count. One array takes one slot and one uniform number, as a 2D texture does.
+- Texture arrays: declare `var name: texture_2d_array<f32>;` and pass a texture of several layers, such as `textures.fromData({ width, height, depth: 6, data })` or a KTX2 file of layers. The shader picks the layer after the coordinates: `textureSampleLevel(name, nameSampler, uv, layer, 0.0)`. The layers are the texture's own, from 0 to its depth less 1, so one array serves a set of facade or window images and each pixel picks one. `textureNumLayers(name)` gives the layer count. A texture of one layer serves too, and its layer is 0. One array takes one slot and one uniform number, as a 2D texture does.
 - TypeScript checks the option's names against the WGSL's declarations; a wrong name or a value that is not a texture throws E1216 when it runs. Full shaders take no textures.
 
 ## 5. Vertex offsets and full shaders
@@ -316,7 +324,8 @@ fn fs(in: Varyings) -> @location(0) vec4f {
 
 - Mesh locations: 0 position, 1 normal, 2 uv, 3 uv1, 4 tangent, 5 color, 6 joints (`vec4u`), 7 weights, 8 vertex record (`vec4f`, from `geometry.fromArrays({ targets })`). A mesh draws only with every attribute the shader reads.
 - Read the position through `mesh_position`, and texture coordinates through `mesh_uv` and `mesh_second_uv` (`null3d::vertex`). WebGPU reads a mesh's plain integer attributes as fractions, and these scale them back.
-- `null3d::mesh` gives `find_instance`, `clip_position`, `relative_position`, `world_normal` and `finish`; positions are relative to the camera.
+- `null3d::mesh` gives `find_instance`, `clip_position`, `relative_position`, `world_normal`, `to_sun` and `finish`; positions are relative to the camera.
+- An animated mesh needs no code in a full shader, because `find_instance` and the engine's skinning move its vertices on every GPU path. Do not take the joints and weights (locations 6 and 7) in the shader: with an animated mesh, WebGPU then stops the engine with E1404, and WebGL2 leaves the mesh out. Its levels of detail switch at once, without a fade.
 - Full shaders get no lighting, shadows or fog, no standard values and no uniforms. Import `null3d::lighting` or `null3d::fog` helpers for your own.
 
 ## 6. Custom post effects and tone curves
@@ -371,7 +380,10 @@ from one look and draws the marks in a single effect. Engine docs: `guides/lens-
   last in the chain, where its neighbor reads land on the frame's finished color.
 - A streak must not blur the picture again. Bloom already thresholded and blurred the bright parts,
   so read a level of its chain with `effectBloom` and spread that sideways: `post.addEffect({ wgsl,
-  bloomLevel: 2 })`. Without bloom the streak reads black.
+  bloomLevel: 2 })`. Without bloom the streak reads black. A level's width is a share of the
+  picture's shorter side, so space the reads by such a share, for example
+  `min(input.size.x, input.size.y) / 360.0` pixels. Reads a fixed number of pixels apart show
+  stripes and a hard edge on a small picture.
 - Grain on linear HDR color reads weaker than the same value on display color, because the tone
   curve lifts the shadows. Tune it against the final picture, not against a display-color reference.
 - Seed grain from an integer hash of `input.pixel` and the time, never from a sine, and step the
@@ -403,9 +415,10 @@ const screen = materials.unlit({ map: textures.fromPass(map) });   // or a custo
 ```
 
 - The texture holds linear color after the exposure, upright with v = 0 at its bottom row.
-- A pass runs only while a texture shows it. It never draws objects that show its own texture, or a texture of a pass that it does not name in `reads`.
+- A pass runs only while a texture shows it. It never draws objects that show its own texture, or the texture of another scene pass that it does not name in `reads`. A texture made before the scene draws, such as the wind's, needs no name: plants that read it show in every mirror.
 - The graph checks every change at once: a missing `reads` name throws E1502, and a pass that reads its own texture E1504. `render.dumpGraph()` prints the compiled graph as Graphviz DOT text.
 - A full-screen pass runs an effect's WGSL (`fn effect`) over a texture of its own: `render.addPass({ kind: 'fullscreen', wgsl, writes, size or scale, input, textures, uniforms })`. `input.uv`, `pixel` and `size` are the pass's own. `input: 'sceneColor'` or `'outlineMask'` gives `input.color`, `effectColor` and `effectPixel` an image, and places the pass after the camera's passes; a pass with no input runs before them, so name the image on every pass of a chain that a scene image starts. `effectInputSize()` gives that image's size. `render.setPassUniform` changes a uniform. Use a pass for blur steps, mask edges and GPU-painted textures that materials or effects read. Docs: `api/render`, `guides/custom-passes`.
+- A compute pass (`kind: 'compute'`) declares its own bindings, and its textures are texture arrays that other textures of the same size share. Read the first texture at the layer `i32(block.u7.w)`, the second at `i32(block.u7.z)`, and never at a fixed layer 0. The number is -1 until the texture is on the GPU: return then. Materials, effects and full-screen passes get the layer without your help. Docs: `api/render` (What the shader declares).
 
 A reflection pass draws the camera's view mirrored across a plane, for water and polished floors. A surface function reads it where the surface shows on the screen:
 
@@ -421,7 +434,7 @@ fn surface(input: SurfaceInput) -> Surface {
 }
 ```
 
-- The engine lights `s.reflection.rgb` as the light from the mirror direction, in place of that share of the environment's reflection, so Fresnel and metalness weigh it. A tilted normal times a small factor as `reflection_uv`'s offset makes water ripple.
+- The engine lights `s.reflection.rgb` as the light from the mirror direction, in place of that share of the environment's reflection, so Fresnel and metalness weigh it. For ripples, read the texture with `rippled_reflection(camera.viewProjection, input.relativePosition, s.normal, planeNormal, reach)`: the rippled and the plane's world normals, and about how far the mirrored things stand from the surface. Sample at its `xy`, and use its `z`, the share of the mirror that counts, as the reflection's alpha.
 - Roughness does not blur it. Docs: `api/render`, `shaders/surface-functions`, and the water recipe in `guides/custom-passes`.
 
 Grass and leaves lit from behind: give the custom material `diffuseTransmission` at creation and `doubleSided: true`, and set `s.diffuseTransmission` and `s.diffuseTransmissionColor` in the surface function, such as more at the blade's tip and the base color brightened. Shadows fall on that light. Docs: `api/material-layers` (Light through thin surfaces), `shaders/surface-functions`.
@@ -441,7 +454,7 @@ These rules come from the capabilities browsers report; `shaders/wgsl-rules` lis
 3. Stay within these limits unless you check capabilities first. Vertex shaders: 16 attributes, built-ins included in compatibility mode, and no storage buffers. Fragment shaders: 4 storage buffers. Each stage: 16 sampled textures and 16 samplers, and 15 values passed between stages. Uniform data: 16 KB per binding. Compute: workgroups of at most 128 invocations, and 16 KB of workgroup memory. Textures: up to 4096 pixels.
 4. Do not use `f16`. The build rejects it, as it rejects every optional WebGPU feature, such as `enable subgroups;`. Write the math in `f32`.
 5. Do not read 32-bit float textures with filtering. Filtering them is an optional GPU feature, and some devices, such as iPads, lack it. Use `textureLoad`, or 16-bit float textures.
-6. Keep `textureSample` in uniform control flow, or use `textureSampleLevel` inside branches that differ between pixels. Chrome rejects the shader otherwise.
+6. Keep `textureSample` in uniform control flow, or use `textureSampleLevel` inside branches that differ between pixels. Chrome rejects the shader otherwise. `dpdy` has the opposite sign on WebGPU and WebGL2, so multiply a normal map's frame that you build from `dpdx` and `dpdy` by `sign(dot(cross(dpdx(relativePosition), dpdy(relativePosition)), normal))`, or the light falls on the wrong side of each bump. On a two-sided material, also multiply the frame by `select(-1.0, 1.0, input.frontFacing)`: a bump on the front is a hollow on the back.
 7. WGSL's `%` on floats keeps the sign of the left operand, like C, so `-1.5 % 1.0` is `-0.5`, on both backends. For GLSL-style `mod`, write `x - y * floor(x / y)`. On integers, keep both values zero or more, or use `u32`: WebGL2 leaves `%` undefined for negative values.
 8. No storage buffers or storage textures in vertex shaders: per-instance data arrives as vertex attributes.
 9. Do not copy an array out of a uniform buffer: no `let` or by-value argument of an array, or of a struct that holds one. Some phone GPUs leave the copy's arrays empty on WebGL2. Read one element at a time, such as `params.weights[i]`.
@@ -464,6 +477,7 @@ The build resolves imports before translating, and adds only the functions the s
 - `null3d::fog`: the curves `fog_linear`, `fog_exp2` and `fog_exponential`. `fog_linear` is a smooth step from 0 at `near` to 1 at `far`, and `fog_exp2` is `1 - exp(-(density * distance)^2)`. Pass each curve the point's straight-line distance from the camera, as the engine does, so the fog stays put as the camera turns. The module also has `fog_height_ratio`, which thins the fog with height, `fog_color`, which adds the sun's glow, and `apply_fog`.
 - `null3d::vertex`: instance transforms, `transform_normal` for uneven scale, and `to_clip`.
 - `null3d::depth`: `linear_depth` and the view-z conversions for the engine's reversed depth, which hold on both GPU paths. `toward_camera` gives the direction from a view-space position to the camera, for a perspective or an orthographic camera.
+- `null3d::relief`: parallax through a height texture that your own loop reads, for deep joints in flat stone. `var m = relief_start(uv, dx, dy, normal, viewDirection, dpdx(relativePosition), dpdy(relativePosition), depth); while m.steps > 0u { relief_step(&m, <height at relief_at(m)>); }`, then read the maps at `relief_uv(m)`. For the joints' shade, do the same with `relief_shadow_start(m, to_sun())`, `relief_shadow_at` and `relief_shadow_step`, and set `s.sunlight = relief_light(shade)`. Heights run from 0 to 1, depth is in world units, and the relief flattens and stops its reads by itself where it is finer than a pixel. Read with `textureSampleGrad`. `shaders/surface-functions` has the full example.
 - `null3d::sdf`: signed distances of shapes, and ways to combine them.
 
 A full shader also imports `null3d::builtins` and `null3d::mesh`; section 5 gives their calls.

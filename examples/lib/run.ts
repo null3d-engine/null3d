@@ -921,7 +921,8 @@ function startingPicks(
  * Shows each of the demo's choices as a group of buttons, and sends each pick to the sketch as a
  * message named by the choice. Each group is a `div` with the class `choice`, which holds a label
  * and a button for each option. The picked button has `aria-pressed="true"`. The option that
- * `started` names starts picked, or else the first, as the sketch starts with it.
+ * `started` names starts picked, or else the one the sketch itself starts with. Until the visitor
+ * picks one, a choice that has its own option for less motion follows the system's setting.
  */
 function showChoices(
 	engine: Engine,
@@ -929,8 +930,10 @@ function showChoices(
 	element: HTMLElement,
 	started: Readonly<Record<string, string>> | undefined,
 ): void {
+	const calm = matchMedia('(prefers-reduced-motion: reduce)');
 	for (const choice of demo.choices ?? []) {
-		const first = started?.[choice.name] ?? choice.options[0];
+		const own = () => (calm.matches && choice.reducedMotion) || choice.options[0];
+		const first = started?.[choice.name];
 		const group = document.createElement('div');
 		group.className = 'choice';
 		group.setAttribute('role', 'group');
@@ -941,13 +944,20 @@ function showChoices(
 			const button = document.createElement('button');
 			button.type = 'button';
 			button.textContent = option;
-			button.setAttribute('aria-pressed', String(option === first));
 			button.addEventListener('click', () => {
-				for (const other of buttons) other.setAttribute('aria-pressed', String(other === button));
+				calm.removeEventListener('change', follow);
+				show(option);
 				engine.postToSketch(choice.name, option);
 			});
 			return button;
 		});
+		const show = (picked: string | undefined) => {
+			for (const button of buttons)
+				button.setAttribute('aria-pressed', String(button.textContent === picked));
+		};
+		const follow = () => show(own());
+		show(first ?? own());
+		if (first === undefined && choice.reducedMotion) calm.addEventListener('change', follow);
 		group.setAttribute('aria-label', choice.label);
 		group.append(...buttons);
 		element.append(group);

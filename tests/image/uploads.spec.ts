@@ -1,5 +1,7 @@
 import { expect, test } from '@playwright/test';
+import { prefixEngineScripts, restoreEngineScripts } from '../lib/engine-scripts.ts';
 import { pageResult } from '../lib/page-result.ts';
+import { REFUSALS, refuseRanges } from '../lib/refused-ranges.ts';
 
 interface UploadsResult {
 	error?: string;
@@ -35,3 +37,23 @@ test('uploads of every size reach their buffers, through writeBuffer and the sta
 	expect(staged[0]).toBeLessThan(inRange);
 	expect(staged.at(-1)).toBe(inRange);
 });
+
+// The ring gives a refused buffer up and rests, and the queue takes the same bytes.
+for (const how of REFUSALS)
+	test(`uploads of every size reach their buffers where the browser ${how} for a staging buffer`, async ({
+		page,
+	}) => {
+		await prefixEngineScripts(page, refuseRanges(how, ['MAP_WRITE']));
+		await page.goto('uploads.html');
+		const result = await pageResult<UploadsResult>(page, 90_000);
+		restoreEngineScripts(page);
+		expect(result.error).toBeUndefined();
+		const total = result.sizes.reduce((sum, size) => sum + size, 0);
+		for (const frame of result.frames) {
+			expect(frame.errors).toEqual([]);
+			expect(frame.wrong).toEqual(result.sizes.map(() => 0));
+			expect(frame.uploaded).toBe(total);
+			expect(frame.staged).toBe(0);
+		}
+		expect(result.uncaptured).toEqual([]);
+	});

@@ -190,23 +190,29 @@ use crate::graph::{
     CANVAS, GraphError, LoadOp, Pass, PassId, PassKind, Plan, PlannedTexture, RenderGraph,
     RenderScale, ResourceId, Size, Step, StepKind, StoreOp, Surface, Target,
 };
+use crate::local_exposure::{
+    LocalExposure, LocalExposureIds, LocalExposurePass, LocalExposureSource,
+};
 use crate::moment::{self, MomentIds, MomentLayer};
-use crate::motion::{self, MotionFrame, MotionIds, MotionView};
+use crate::motion::{self, JumpTest, MotionFrame, MotionIds, MotionView};
+use crate::motion_blur::{self, MotionBlurFrame, MotionBlurIds, MotionBlurPass, MotionBlurSources};
 use crate::outline::{self, Outline};
 use crate::output::{Antialias, Output, SceneColor};
 use crate::particles::{DEPTH_COPY_FORMAT, ParticleDepthCopy};
 use crate::pick;
-use crate::pipelines::{PassTargets, PipelineCache, Prepass};
+use crate::pipelines::{BuildsAhead, PassTargets, PipelineCache, Prepass};
 use crate::scope;
 use crate::shadow_tiles;
 use crate::shadows::{CascadeDepth, MAX_CASCADES, ShadowFrame};
 use crate::single_layer::{self, SingleIds, SingleLayer};
 use crate::ssr::{self, LastView, SsrIds, SsrPass, TraceFrame};
 use crate::subsurface::{self, SubsurfaceFrame, SubsurfaceIds, SubsurfacePass, SubsurfaceSources};
+use crate::switches::Builds;
 use crate::taa::{self, TaaFrame, TaaIds, TaaPass, TaaSources};
 use crate::transmission::{TransmissionCopy, TransmissionIds};
 use crate::view::{
     CanvasRect, Compute, Fullscreen, MAX_VIEWS, PassSource, View, ViewId, ViewNames,
+    views_before_scene,
 };
 use crate::view_copy::{ViewCopies, ViewCopyIds};
 use crate::weighted::{self, WeightedIds, WeightedLayer};
@@ -217,6 +223,8 @@ type MadeTexture = (PlannedTexture, (u32, u32), bool);
 
 /// The format of the scene's depth targets.
 pub(crate) const DEPTH_FORMAT: u32 = format::DEPTH32_FLOAT;
+/// The format of the bounce light's surface term, which the depth prepass writes.
+pub(crate) const MASK_FORMAT: u32 = format::R8_UNORM;
 
 /// The GPU object ids that a frame builder gives its graph: its textures take ids from
 /// `first_texture` on, and the final pass has its own.
@@ -243,7 +251,9 @@ pub(crate) struct GraphIds {
     /// The GPU objects of the compute passes.
     pub(crate) compute: ComputePassIds,
     pub(crate) dof: DofIds,
+    pub(crate) motion_blur: MotionBlurIds,
     pub(crate) exposure: ExposureIds,
+    pub(crate) local_exposure: LocalExposureIds,
     pub(crate) fog: FogVolumeIds,
     /// Temporal anti-aliasing's objects (a prototype).
     pub(crate) taa: TaaIds,
@@ -396,6 +406,22 @@ const EFFECT_TARGETS: [&str; MAX_EFFECTS] = [
 /// read.
 const DOF_PASSES: [&str; dof::STEPS] = ["DofSetup", "DofGather", "DofTent", "DofComposite"];
 const DOF_TARGETS: [&str; dof::STEPS] = ["dofHalf0", "dofHalf1", "dofHalf2", "dofColor"];
+
+/// Motion blur's passes and their targets, in order.
+const MOTION_BLUR_PASSES: [&str; motion_blur::STEPS] = [
+    "MotionBlurSetup",
+    "MotionBlurLongest",
+    "MotionBlurTiles",
+    "MotionBlurSpread",
+    "MotionBlurGather",
+];
+const MOTION_BLUR_TARGETS: [&str; motion_blur::STEPS] = [
+    "motionBlurStreaks",
+    "motionBlurLongest",
+    "motionBlurTiles",
+    "motionBlurSpread",
+    "motionBlurColor",
+];
 /// The volumetric fog's light steps, one for each of the two light textures that they write and
 /// take turns with, the light textures, the block step and its target, the sum and its target, and
 /// the apply step and its target, which the custom effects, depth of field, bloom and the final
@@ -591,8 +617,11 @@ impl PrepassColor {
 /// kept between frames.
 const SHADOW_ATLAS: &str = "shadowAtlas";
 /// Ids after the first texture's that the views of layers take: the plan's textures take the ones
-/// below. It is also the most textures of a plan, and the most layers that its passes draw into.
-const LAYER_VIEWS: u32 = 128;
+/// below. It is also the most textures of a plan, and the most layers that its passes draw into. It
+/// covers every view of a scene, each of a size of its own and with every texture that a view can
+/// ask for: a view that shares no size shares no texture. An id that no texture takes costs a few
+/// bytes in the tables of the thread that draws.
+const LAYER_VIEWS: u32 = 512;
 /// The ids of the textures' table that a graph may take from its first texture on: the plan's
 /// textures, then the views of their layers.
 pub(crate) const PLAN_TEXTURE_IDS: u32 = 2 * LAYER_VIEWS;
@@ -708,6 +737,8 @@ pub(crate) enum Role {
     Effect(u8),
     /// A step of depth of field, by its place. The graph records it itself.
     Dof(u8),
+    /// Draws step `0` of motion blur.
+    MotionBlur(u8),
     /// The volumetric fog's light step into one of its two light textures, by the texture. The
     /// graph records it, apart from the binding of the camera's frame group, which the builder
     /// records. A frame draws the step of one texture and leaves out the other.
@@ -894,6 +925,7 @@ struct MomentTextures {
 enum BuiltGroup {
     Bloom,
     Dof,
+    MotionBlur,
     Fog,
     Screen,
     Subsurface,
@@ -916,6 +948,10 @@ pub(crate) struct FrameGraph {
     opaque: Vec<(u16, PassId)>,
     /// True when each view has a depth prepass.
     prepass: bool,
+    /// True when the mirror views have none beside the others' prepasses.
+    mirrors_alone: bool,
+    /// The builds that the objects draw with while a switch to other ones waits.
+    held: Option<Builds>,
     /// How a prepass that a screen step splits from the opaque pass starts the stand-in color it
     /// never draws. WebGPU keeps a clear, which is cheap there.
     prepass_color: PrepassColor,
@@ -1138,6 +1174,18 @@ pub(crate) struct FrameGraph {
     subsurface_textures: CompileCache<SubsurfaceSources>,
     /// The textures that depth of field's steps read, found once for each compile of the graph.
     dof_textures: CompileCache<DofSources>,
+    /// Motion blur's steps, once a frame asked for them.
+    motion_blur_pass: Option<MotionBlurPass>,
+    motion_blur_ids: MotionBlurIds,
+    /// What the frame's motion blur draws with, or `None` while it is off.
+    motion_blur: Option<MotionBlurFrame>,
+    /// True when motion blur's pipelines are built.
+    motion_blur_built: bool,
+    /// The halvings of the tiles that motion blur's passes were declared with, or 0 while the frame
+    /// has none of them.
+    motion_blur_declared: u8,
+    /// The textures that motion blur's steps read, of one compile of the graph.
+    motion_blur_textures: CompileCache<MotionBlurSources>,
     /// The automatic exposure's meter and its GPU objects, once the sketch first turns it on.
     exposure_pass: Option<ExposurePass>,
     /// The GPU objects that the meter takes.
@@ -1146,6 +1194,14 @@ pub(crate) struct FrameGraph {
     exposure: Option<ExposureFrame>,
     /// True once the meter's pipelines draw: built, after the frame whose list created them.
     exposure_built: bool,
+    /// Local exposure's steps and their GPU objects, once the sketch first turns it on.
+    local_exposure_pass: Option<LocalExposurePass>,
+    /// The GPU objects that local exposure's steps take.
+    local_exposure_ids: LocalExposureIds,
+    /// Local exposure's settings, while the sketch turns it on.
+    local_exposure: Option<LocalExposure>,
+    /// True once local exposure's pipelines are built.
+    local_exposure_built: bool,
     /// The volumetric fog's steps and their GPU objects, once the sketch first turns it on.
     fog_pass: Option<FogVolumePass>,
     /// The GPU objects that the volumetric fog's steps take.
@@ -1366,6 +1422,9 @@ pub(crate) struct FrameGraph {
     /// The views of `refill` that draw with built pipelines in this frame, which the next frame
     /// leaves out.
     refill_served: u32,
+    /// The views, as a mask of places, whose compute pass runs in this frame for a turn that came
+    /// before its pipeline was built, while its own turn has not come.
+    owed_runs: u32,
     /// True when the frame being recorded draws. A frame that loads only runs no draw or dispatch,
     /// so it serves no refill, moves no pass's state on, and leaves the exposure meter and the
     /// volumetric fog to start again in the next frame that draws.
@@ -1376,6 +1435,8 @@ pub(crate) struct FrameGraph {
     /// texture that moved to another slot holds the image that the slot held, not its own, so
     /// its readers bind it again and those that keep state start again, as with a new texture.
     textures_made: bool,
+    /// True while the plan or its sizes changed and the plan's textures are not made for it yet.
+    textures_due: bool,
     /// The canvas size the draw lists set last, or `(0, 0)` before any.
     canvas: (u32, u32),
     /// True when the builder's scene passes bind a shadow map.
@@ -1423,6 +1484,8 @@ impl FrameGraph {
             roles: Vec::new(),
             opaque: Vec::new(),
             prepass: false,
+            mirrors_alone: false,
+            held: None,
             prepass_color: PrepassColor::default(),
             skinning: false,
             prepasses: Vec::new(),
@@ -1525,6 +1588,12 @@ impl FrameGraph {
             dof_built: false,
             dof_declared: false,
             dof_textures: CompileCache::default(),
+            motion_blur_pass: None,
+            motion_blur_ids: ids.motion_blur,
+            motion_blur: None,
+            motion_blur_built: false,
+            motion_blur_declared: 0,
+            motion_blur_textures: CompileCache::default(),
             subsurface_pass: None,
             subsurface_ids: ids.subsurface,
             subsurface: None,
@@ -1534,6 +1603,10 @@ impl FrameGraph {
             subsurface_textures: CompileCache::default(),
             exposure_pass: None,
             exposure_ids: ids.exposure,
+            local_exposure_pass: None,
+            local_exposure_ids: ids.local_exposure,
+            local_exposure: None,
+            local_exposure_built: false,
             exposure: None,
             exposure_built: false,
             fog_pass: None,
@@ -1622,6 +1695,7 @@ impl FrameGraph {
             first_texture: ids.first_texture,
             made: Vec::new(),
             textures_made: false,
+            textures_due: false,
             canvas: (0, 0),
             layer_views: Vec::new(),
             made_views: 0,
@@ -1633,6 +1707,7 @@ impl FrameGraph {
             moves: 0,
             refill: 0,
             refill_served: 0,
+            owed_runs: 0,
             frame_draws: true,
             fullscreen_built: 0,
             shadow_map: false,
@@ -1693,9 +1768,12 @@ impl FrameGraph {
         self.ao_pass = None;
         self.dof_pass = None;
         self.dof_built = false;
-        // The meter reads HDR color only.
+        self.motion_blur_pass = None;
+        self.motion_blur_built = false;
+        // The meter and local exposure read HDR color only.
         if !scene_color.is_hdr() {
             self.exposure = None;
+            self.local_exposure = None;
         }
         self.fog_pass = None;
         self.fog_built = false;
@@ -1721,6 +1799,15 @@ impl FrameGraph {
     pub(crate) fn set_depth_prepass(&mut self, on: bool) {
         if on != self.prepass {
             self.prepass = on;
+            self.declared = false;
+        }
+    }
+
+    /// Leaves the depth prepass out of the mirror views, or draws it in them as in the others. The
+    /// passes are declared again when it changes.
+    pub(crate) fn set_mirrors_alone(&mut self, on: bool) {
+        if on != self.mirrors_alone {
+            self.mirrors_alone = on;
             self.declared = false;
         }
     }
@@ -1765,10 +1852,33 @@ impl FrameGraph {
         self.occlusion && self.gpu_culling
     }
 
-    /// True when each view has a depth prepass: from the builder's start, or while ambient
-    /// occlusion's steps run or screen-space reflections draw, as they read the prepass's depth.
+    /// True when each view has a depth prepass: while one is wanted, or while the objects still
+    /// draw with the builds of one.
     pub(crate) fn depth_prepass(&self) -> bool {
+        self.held
+            .map_or(self.wants_prepass(), |builds| builds.prepass)
+    }
+
+    /// True when the settings ask for a depth prepass: the prepass's own setting, or ambient
+    /// occlusion's steps or screen-space reflections, as they read the prepass's depth.
+    pub(crate) fn wants_prepass(&self) -> bool {
         self.prepass || self.screen_steps() || self.ssr.is_some()
+    }
+
+    /// True when the settings ask the depth prepass for the surface term that the bounce light's
+    /// gather reads.
+    pub(crate) fn wants_surface_mask(&self) -> bool {
+        self.bounce.is_some()
+    }
+
+    /// Keeps the prepass and its surface term as `builds` has them while the objects wait for the
+    /// pipelines of a switch, or follows the settings with `None`. The screen's steps draw only over
+    /// a prepass that holds what they read. The passes are declared again when it changes.
+    pub(crate) fn hold_builds(&mut self, builds: Option<Builds>) {
+        if builds != self.held {
+            self.held = builds;
+            self.declared = false;
+        }
     }
 
     /// True while ambient occlusion's steps run: while ambient occlusion, contact shadows or
@@ -1858,9 +1968,9 @@ impl FrameGraph {
     }
 
     /// True while screen-space reflections draw: the sketch turned them on, and their pipelines
-    /// are built. Until then the prepass runs, so its pipelines build too.
+    /// are built and the prepass that they read draws.
     pub(crate) fn ssr_draws(&self) -> bool {
-        self.ssr.is_some() && self.ssr_built
+        self.ssr.is_some() && self.ssr_built && self.depth_prepass()
     }
 
     /// Turns screen-space bounce light on with what its steps draw with, or off with `None`, for
@@ -1875,10 +1985,10 @@ impl FrameGraph {
     }
 
     /// True while screen-space bounce light draws: the quality settings asked for it, and its
-    /// pipelines, ambient occlusion's steps' and the color copy's are built. Until then the
-    /// prepass runs, so its pipelines build too.
+    /// pipelines, ambient occlusion's steps' and the color copy's are built, and the prepass writes
+    /// the surface term that it reads.
     pub(crate) fn bounce_draws(&self) -> bool {
-        self.bounce.is_some() && self.bounce_built
+        self.bounce.is_some() && self.bounce_built && self.draws_surface_mask()
     }
 
     /// Screen-space bounce light's steps, made when first asked for.
@@ -1944,10 +2054,10 @@ impl FrameGraph {
     }
 
     /// True while ambient occlusion's steps draw: the sketch turned ambient occlusion or the
-    /// sun's contact shadows on, and the pipelines of the steps that run are built. Until then the
-    /// prepass runs, so its pipelines build too, and the opaque pass reads neither.
+    /// sun's contact shadows on, the pipelines of the steps that run are built, and the prepass that
+    /// they read draws. Until then the opaque pass reads neither.
     pub(crate) fn screen_draws(&self) -> bool {
-        self.screen_steps() && self.ao_built
+        self.screen_steps() && self.ao_built && self.depth_prepass()
     }
 
     /// Sets the directional light's shadow passes for the next frames, or none. A new cascade count
@@ -2046,11 +2156,10 @@ impl FrameGraph {
     /// [`format::NONE`] while no prepass writes one. It draws wherever the bounce light draws, so
     /// the mask matches the depth copy that the gather reads.
     pub(crate) fn surface_mask(&self) -> u32 {
-        if self.bounce.is_some() {
-            format::R8_UNORM
-        } else {
-            format::NONE
-        }
+        let mask = self
+            .held
+            .map_or(self.wants_surface_mask(), |builds| builds.mask);
+        if mask { MASK_FORMAT } else { format::NONE }
     }
 
     /// True while the depth prepass writes the bounce light's surface term.
@@ -2159,6 +2268,11 @@ impl FrameGraph {
         } else {
             0
         };
+        let motion_blur = if self.motion_blur.is_some() {
+            MotionBlurPass::UPLOAD_BYTES
+        } else {
+            0
+        };
         let subsurface = if self.subsurface.is_some() {
             SubsurfacePass::UPLOAD_BYTES
         } else {
@@ -2186,6 +2300,11 @@ impl FrameGraph {
         };
         let exposure = if self.exposure.is_some() {
             ExposurePass::UPLOAD_BYTES
+        } else {
+            0
+        };
+        let local_exposure = if self.local_exposure.is_some() {
+            LocalExposurePass::UPLOAD_BYTES
         } else {
             0
         };
@@ -2218,12 +2337,14 @@ impl FrameGraph {
             + bounce
             + effects
             + dof
+            + motion_blur
             + subsurface
             + motion
             + fog
             + fullscreen
             + compute
             + exposure
+            + local_exposure
             + taa
             + moment
     }
@@ -2520,9 +2641,9 @@ impl FrameGraph {
         self.inverse_projection = projection.map(|(_, inverse)| inverse);
     }
 
-    /// Takes the values of the custom effects and the full-screen passes of `effects` and `views`
-    /// for the frame's uploads, as the frame's texture work left their textures' layers. The passes
-    /// themselves stay as they were declared.
+    /// Takes the values of the custom effects of `effects`, and of the full-screen and the compute
+    /// passes of `views`, for the frame's uploads, as the frame's texture work left their textures'
+    /// layers. The passes themselves stay as they were declared.
     pub(crate) fn set_post_values(&mut self, effects: &[Effect], views: &[View]) {
         let count = self.effect_count;
         for (own, given) in self.effects[..count].iter_mut().zip(effects) {
@@ -2530,6 +2651,9 @@ impl FrameGraph {
         }
         for (own, given) in self.declared_views.iter_mut().zip(views) {
             if let (Some(own), Some(given)) = (own.fullscreen_pass_mut(), given.fullscreen_pass()) {
+                own.values = given.values;
+            } else if let (Some(own), Some(given)) = (own.compute_pass_mut(), given.compute_pass())
+            {
                 own.values = given.values;
             }
         }
@@ -2654,13 +2778,23 @@ impl FrameGraph {
             .get_or_insert_with(|| TaaPass::new(self.taa_ids, samples))
     }
 
-    /// The resource that holds the scene's color before bloom and the final pass: depth of field's
-    /// target while its steps are declared, or else the custom effects' output. Bloom and the final
-    /// pass read it, and the effects that fold into the final pass.
+    /// The resource that holds the scene's color before bloom and the final pass: motion blur's
+    /// target while its steps are declared, or else the color that they would read. Bloom and the
+    /// final pass read it, and the effects that fold into the final pass.
     fn color_output(&self) -> &'static str {
         if self.moment_smaa_declared {
             MOMENT_RESOLVED
-        } else if self.dof_declared {
+        } else if self.motion_blur_declared > 0 {
+            MOTION_BLUR_TARGETS[motion_blur::STEPS - 1]
+        } else {
+            self.focused_output()
+        }
+    }
+
+    /// The resource that holds the scene's color as the lens leaves it: depth of field's target
+    /// while its steps are declared, or else the custom effects' output.
+    fn focused_output(&self) -> &'static str {
+        if self.dof_declared {
             DOF_TARGETS[dof::STEPS - 1]
         } else {
             self.effects_output()
@@ -2678,6 +2812,41 @@ impl FrameGraph {
         }
     }
 
+    /// Turns motion blur on with what the frame draws it with, or off with `None`, for the next
+    /// frames. The passes are declared again only when it starts or stops drawing, or its tiles
+    /// change size, so a moving camera changes only the steps' blocks. The 8-bit path draws no
+    /// motion blur.
+    pub(crate) fn set_motion_blur(&mut self, frame: Option<MotionBlurFrame>) {
+        let was = self.motion_blur_draws();
+        self.motion_blur = frame.filter(|_| self.scene_color.is_hdr());
+        let halvings = self.motion_blur.map_or(0, |frame| frame.halvings);
+        if self.motion_blur_draws() != was
+            || (self.motion_blur_declared > 0 && halvings != self.motion_blur_declared)
+        {
+            self.declared = false;
+        }
+    }
+
+    /// True while motion blur draws: the sketch turned it on on the HDR path, and its pipelines are
+    /// built. Until then the frames draw without it.
+    fn motion_blur_draws(&self) -> bool {
+        self.motion_blur.is_some() && self.motion_blur_built
+    }
+
+    /// The motion pass's test for objects that jumped, which only motion blur asks for.
+    pub(crate) fn jump_test(&self) -> JumpTest {
+        self.motion_blur
+            .map_or(JumpTest::default(), |frame| frame.jump)
+    }
+
+    /// Motion blur's steps, made for the scene's samples when first asked for. WebGL2 has no
+    /// multisampled textures: its backend gives the steps a copy of one depth sample.
+    fn motion_blur_steps(&mut self) -> &mut MotionBlurPass {
+        let (samples, multisampled) = (self.samples, self.gpu_culling);
+        self.motion_blur_pass
+            .get_or_insert_with(|| MotionBlurPass::new(self.motion_blur_ids, samples, multisampled))
+    }
+
     /// Turns automatic exposure on with what the frame meters with, or off with `None`, for the
     /// next frames. The plan stays as it is: the meter records its own steps. The 8-bit path draws
     /// no automatic exposure.
@@ -2689,6 +2858,12 @@ impl FrameGraph {
     /// meter's pipelines are built. Until then the final pass keeps the camera's exposure.
     pub(crate) fn exposure_draws(&self) -> bool {
         self.exposure.is_some() && self.exposure_built
+    }
+
+    /// Turns local exposure on with its settings, or off with `None`, for the next frames. The plan
+    /// stays as it is: local exposure records its own steps. The 8-bit path draws none.
+    pub(crate) fn set_local_exposure(&mut self, local_exposure: Option<LocalExposure>) {
+        self.local_exposure = local_exposure.filter(|_| self.scene_color.is_hdr());
     }
 
     /// The meter, made when first asked for.
@@ -2705,6 +2880,8 @@ impl FrameGraph {
         &mut self,
         list: &mut DrawList,
         frame: u32,
+        builds: BuildsAhead,
+        pipelines_built: u32,
     ) -> Result<bool, RecordError> {
         let Some(exposure) = self.exposure else {
             return Ok(false);
@@ -2713,7 +2890,7 @@ impl FrameGraph {
         if meter.path(exposure.meter) != crate::exposure::Meter::Histogram {
             return Ok(false);
         }
-        meter.create_compute_pipelines(list, frame)
+        meter.create_compute_pipelines(list, frame, builds, pipelines_built)
     }
 
     /// True while depth of field draws: the sketch turned it on on the HDR path, and its pipelines
@@ -2848,10 +3025,13 @@ impl FrameGraph {
     /// True when the effects from `first` on can fold into the final pass now: no bloom or FXAA
     /// reads the image between them, the frame draws at the whole canvas, so the final pass reads
     /// high dynamic range color, and the render scale cannot drop, so the two-step pass is not
-    /// declared and the plan does not change when the frame's scale does.
+    /// declared and the plan does not change when the frame's scale does. Local exposure measures
+    /// the picture after the effects, so they draw before its steps and do not fold.
     fn may_fold(&self) -> bool {
         !self.bloom_wanted()
             && self.dof.is_none()
+            && self.motion_blur.is_none()
+            && self.local_exposure.is_none()
             && !self.final_pass.fxaa()
             && !self.two_step_declared
             && Size::Full.viewport(self.canvas, self.scale) == self.canvas
@@ -3177,6 +3357,15 @@ impl FrameGraph {
         self.motion_view && self.motion_view_built
     }
 
+    /// The motion target's texture, or `None` where the device draws none.
+    fn motion_target_id(&self) -> Option<u32> {
+        if self.motion_supported() {
+            self.sampled_id(MOTION_TARGET)
+        } else {
+            None
+        }
+    }
+
     /// True while the motion pass runs: a pass reads the motion target, and the device draws it.
     pub(crate) fn motion_draws(&self) -> bool {
         self.motion_declared && self.motion_supported()
@@ -3373,7 +3562,13 @@ impl FrameGraph {
     fn rests(&self, pass: PassId) -> bool {
         self.resting.get(pass.index()).copied().unwrap_or(false)
             && !role_view_of(self.roles[pass.index()])
-                .is_some_and(|view| self.refills(view.index()))
+                .is_some_and(|view| self.refills(view.index()) || self.runs_owed(view.index()))
+    }
+
+    /// True when the compute pass of the view at `place` runs in this frame for a turn that came
+    /// before its pipeline was built.
+    fn runs_owed(&self, place: usize) -> bool {
+        place < MAX_VIEWS && self.owed_runs & (1 << place) != 0
     }
 
     /// True when the view at `place` draws in this frame only to refill its target, which the
@@ -3394,10 +3589,11 @@ impl FrameGraph {
                 .is_some_and(|view| !view.target().draws())
     }
 
-    /// True when the view at `place` draws in this frame: its turn has come, or it refills its
-    /// target.
+    /// True when the view at `place` draws in this frame: its turn has come, it refills its target,
+    /// or its compute pass runs for an earlier turn.
     fn view_draws(&self, place: usize) -> bool {
         self.refills(place)
+            || self.runs_owed(place)
             || self
                 .declared_views
                 .get(place)
@@ -3571,19 +3767,12 @@ impl FrameGraph {
             .shown();
         self.fullscreen_views = 0;
         self.compute_views = 0;
-        self.material_views = 0;
-        // The views that draw the scene: a pass that reads one of them draws after the scene, so
-        // no scene pass reads its texture before it.
-        let scene_views = views
-            .iter()
-            .enumerate()
-            .skip(1)
-            .fold(0, |mask, (index, view)| {
-                let draws = !view.is_removed()
-                    && view.fullscreen_pass().is_none()
-                    && view.compute_pass().is_none();
-                mask | (u32::from(draws) << index)
-            });
+        // A material's vertex offset or surface function may sample the target of a compute pass, or
+        // of the fragment form that runs in its place on WebGL2. A pass that fills its texture
+        // before the scene draws has no order that a later pass can break. One that reads the
+        // scene, or the color that the scene draws, does not: a scene pass cannot run after it
+        // without a cycle.
+        self.material_views = views_before_scene(views);
         for (index, view) in views.iter().enumerate().skip(1) {
             let size = view_size(view);
             let fullscreen = view.fullscreen_pass().is_some() && !view.is_removed();
@@ -3591,18 +3780,6 @@ impl FrameGraph {
             let direct = self.view_direct(view);
             self.fullscreen_views |= u32::from(fullscreen) << index;
             self.compute_views |= u32::from(compute) << index;
-            // A material's vertex offset or surface function may sample the target of a compute
-            // pass, or of the fragment form that runs in its place on WebGL2. A pass that fills its
-            // texture before the scene draws has no order that a later pass can break. One that
-            // reads the scene, or the color that the scene draws, does not: a scene pass cannot run
-            // after it without a cycle.
-            let early = !view.is_removed()
-                && view.target().reads & scene_views == 0
-                && (view.compute_pass().is_some_and(|pass| !pass.after_scene)
-                    || view
-                        .fullscreen_pass()
-                        .is_some_and(|pass| !pass.reads_scene()));
-            self.material_views |= u32::from(early) << index;
             if view.canvas_rect().is_some() {
                 // The view draws into the camera's scene color, so it has no target to sample.
                 self.view_colors.push(None);
@@ -3741,7 +3918,7 @@ impl FrameGraph {
             } else {
                 pass.writes(names.color.clone())
             };
-            if prepass {
+            if prepass && !(self.mirrors_alone && view.mirrored().is_some()) {
                 let mut prepass = Pass::new(names.prepass.clone(), PassKind::Scene)
                     .size(size)
                     .layers(view.layers())
@@ -4002,9 +4179,10 @@ impl FrameGraph {
             self.transparent.push((index as u16, pass));
         }
         // The motion target is drawn while the debug view shows it, and while the temporal resolve
-        // reads it.
-        let taa_wants_motion = self.taa_draws() && self.motion_supported();
-        self.motion_declared = (self.motion_view_draws() || taa_wants_motion) && !views.is_empty();
+        // or motion blur reads it.
+        self.motion_declared =
+            (self.motion_view_draws() || self.taa_draws() || self.motion_blur_draws())
+                && !views.is_empty();
         if self.motion_declared {
             self.declare_motion(color.samples);
         }
@@ -4034,6 +4212,13 @@ impl FrameGraph {
         if self.dof_declared {
             self.declare_dof();
         }
+        self.motion_blur_declared = match self.motion_blur {
+            Some(frame) if self.motion_blur_draws() && !views.is_empty() => {
+                self.declare_motion_blur(frame.halvings);
+                frame.halvings
+            }
+            _ => 0,
+        };
         // The anti-aliasing steps read the scene's color as the passes before them leave it, so
         // they take the name of that output before the later passes read their own.
         self.moment_smaa_declared = false;
@@ -4267,6 +4452,39 @@ impl FrameGraph {
         self.frame_draws = draws;
     }
 
+    /// Says what the compute passes of frame `frame` may take for built (see
+    /// [`ComputePasses::set_builds`]).
+    pub(crate) fn set_compute_builds(
+        &mut self,
+        frame: u32,
+        builds: BuildsAhead,
+        pipelines_built: u32,
+    ) {
+        self.compute.set_builds(frame, builds, pipelines_built);
+    }
+
+    /// Records the pipeline of each pass of `views` that fills the buffers of an instance draw, and
+    /// returns true when the frame created one. A pass that is off but owes a run needs its pipeline
+    /// too, as on a new device that took the place of a lost one. The frame records them among its
+    /// first commands, so they build in the background while the frames go on. A pass that writes a
+    /// texture creates its own in [`FrameGraph::prepare`], so that a pass which a sketch switches on
+    /// shows its image at once.
+    pub(crate) fn request_buffer_passes(
+        &mut self,
+        list: &mut DrawList,
+        views: &[View],
+    ) -> Result<bool, RecordError> {
+        let mut created = false;
+        for (place, view) in views.iter().enumerate().skip(1) {
+            let pass = view.compute_pass().filter(|pass| pass.buffers.is_some());
+            let wanted = view.target().enabled || self.compute.owes(place);
+            if let Some(pass) = pass.filter(|_| wanted) {
+                created |= self.compute.request_pipeline(list, place, pass)?;
+            }
+        }
+        Ok(created)
+    }
+
     /// Switches the pick's passes on once they are declared. A frame without a pick leaves them on:
     /// the plan keeps their targets, and the frame's skip of their step draws nothing.
     pub(crate) fn set_picking_draws(&mut self, on: bool) {
@@ -4429,16 +4647,18 @@ impl FrameGraph {
             {
                 pass = pass.reads(SCENE_DEPTH);
             }
-            // An effect that reads a level of bloom's chain runs after the step that fills it.
-            // While the frame draws no bloom, or no step fills that level, nothing writes it: the
-            // effect then reads the blank texture that its sources bind, and declares no read.
-            let declared = self.bloom_pass.as_ref().map_or(0, BloomPass::levels);
-            let fills = |level: usize| self.bloom_draws() && level < declared;
-            for place in unit.places() {
-                if let Some(level) = self.effects.get(place).and_then(|effect| effect.bloom)
-                    && fills(level as usize)
-                    && let Some(name) = BLOOM_LEVELS.get(level as usize)
-                {
+            // An effect that reads a level of bloom's chain runs after the chain. It binds the drawn
+            // levels nearest to its own, which the render scale moves towards the base, so it
+            // declares a read of each up to its own. While the frame draws no bloom, nothing writes
+            // them: the effect then reads the blank texture that its sources bind.
+            if self.bloom_draws()
+                && let Some(widest) = self.effects[unit.places()]
+                    .iter()
+                    .filter_map(|effect| effect.bloom)
+                    .max()
+            {
+                let declared = self.bloom_pass.as_ref().map_or(0, BloomPass::levels);
+                for name in BLOOM_LEVELS.iter().take(declared.min(widest as usize + 1)) {
                     pass = pass.reads(*name);
                 }
             }
@@ -4592,6 +4812,31 @@ impl FrameGraph {
                     .creates(DOF_TARGETS[3], Target::color(dof::FORMAT)),
             };
             self.add(pass, Role::Dof(step as u8));
+        }
+    }
+
+    /// Declares motion blur's steps, with tiles of `halvings` halvings: the setup reads the scene
+    /// depth and the motion target, each step after it the target before it, and the gather the
+    /// scene's color as the lens leaves it, the streaks and the tiles.
+    fn declare_motion_blur(&mut self, halvings: u8) {
+        let input = self.focused_output();
+        for step in 0..motion_blur::STEPS {
+            let mut pass = Pass::new(MOTION_BLUR_PASSES[step], PassKind::Fullscreen)
+                .size(motion_blur::target_size(step, halvings));
+            pass = match step {
+                0 if self.motion_supported() => pass.reads(SCENE_DEPTH).reads(MOTION_TARGET),
+                0 => pass.reads(SCENE_DEPTH),
+                1..=3 => pass.reads(MOTION_BLUR_TARGETS[step - 1]),
+                _ => pass
+                    .reads(input)
+                    .reads(MOTION_BLUR_TARGETS[0])
+                    .reads(MOTION_BLUR_TARGETS[3]),
+            };
+            pass = pass.creates(
+                MOTION_BLUR_TARGETS[step],
+                Target::color(motion_blur::FORMAT),
+            );
+            self.add(pass, Role::MotionBlur(step as u8));
         }
     }
 
@@ -4903,7 +5148,7 @@ impl FrameGraph {
     /// True when a still view of this frame may accumulate: the accumulation's steps are declared
     /// and built, the final pass takes the color to the canvas, and nothing between them changes
     /// from frame to frame on the GPU alone or draws over the color. Bloom, outlines, effects that
-    /// fold into the final pass, automatic exposure, the volumetric fog, screen-space reflections,
+    /// fold into the final pass, automatic and local exposure, the volumetric fog, screen-space reflections,
     /// the sharpening, which the second step applies to a moving frame, and a canvas that keeps the
     /// scene's alpha each rule it out: the blend averages color alone.
     pub(crate) fn still_eligible(&self) -> bool {
@@ -4917,6 +5162,7 @@ impl FrameGraph {
             && !self.tone_mask_draws()
             && self.folded.is_none()
             && self.exposure.is_none()
+            && self.local_exposure.is_none()
             && self.fog_declared == 0
             && self.ssr.is_none()
     }
@@ -5083,7 +5329,11 @@ impl FrameGraph {
             self.canvas = canvas;
         }
         self.refill &= !std::mem::take(&mut self.refill_served);
-        self.textures_made = (compiled || resized || rescaled) && self.make_textures(list)?;
+        // The need lasts until the textures are made. A plan that is refused here stays compiled, so
+        // the next frame would otherwise draw with textures that no list made.
+        self.textures_due |= compiled || resized || rescaled;
+        self.textures_made = self.textures_due && self.make_textures(list)?;
+        self.textures_due = false;
         // New textures hold no clouds, so the step marches with no history, into the history that
         // the frame draws.
         if self.textures_made
@@ -5107,8 +5357,13 @@ impl FrameGraph {
     /// from the first, empty state. A page that asked the pass to start again clears both states
     /// here, before the frame's passes read them.
     fn begin_compute_frame(&mut self, list: &mut DrawList) -> Result<(), RecordError> {
+        self.owed_runs = 0;
+        if self.frame_draws {
+            self.compute.note_drawn();
+        }
         for place in 1..self.declared_views.len() {
             if self.compute_views & (1 << place) == 0 {
+                self.compute.forget_run(place);
                 continue;
             }
             let view = self.declared_views[place];
@@ -5116,6 +5371,12 @@ impl FrameGraph {
                 continue;
             };
             let target = self.view_target(ViewId::from_index(place));
+            if pass.buffers.is_some() && self.frame_draws {
+                let ready = target.is_some() && (!pass.maps.any() || pass.maps.group != 0);
+                let turn = view.target().draws();
+                self.owed_runs |=
+                    u32::from(self.compute.take_turn(place, pass, turn, ready)) << place;
+            }
             if self.compute.take_reset(place, pass)
                 && let Some(target) = target
             {
@@ -5207,6 +5468,7 @@ impl FrameGraph {
         match group {
             BuiltGroup::Bloom => self.bloom_built,
             BuiltGroup::Dof => self.dof_built,
+            BuiltGroup::MotionBlur => self.motion_blur_built,
             BuiltGroup::Fog => self.fog_built,
             BuiltGroup::Screen => self.ao_built,
             BuiltGroup::Subsurface => self.subsurface_built,
@@ -5224,6 +5486,7 @@ impl FrameGraph {
         match group {
             BuiltGroup::Bloom => self.bloom_draws(),
             BuiltGroup::Dof => self.dof_draws(),
+            BuiltGroup::MotionBlur => self.motion_blur_draws(),
             BuiltGroup::Fog => self.fog_draws(),
             BuiltGroup::Screen => self.screen_draws(),
             BuiltGroup::Subsurface => self.subsurface_draws(),
@@ -5252,6 +5515,7 @@ impl FrameGraph {
         match group {
             BuiltGroup::Bloom => self.bloom_built = built,
             BuiltGroup::Dof => self.dof_built = built,
+            BuiltGroup::MotionBlur => self.motion_blur_built = built,
             BuiltGroup::Fog => self.fog_built = built,
             BuiltGroup::Screen => self.ao_built = built,
             BuiltGroup::Subsurface => self.subsurface_built = built,
@@ -5334,6 +5598,16 @@ impl FrameGraph {
             pipelines.all_built(steps.pipeline_ids(), pipelines_built)
         };
         self.note_built(BuiltGroup::Dof, dof_built, FrameGraph::declare_again);
+        let blur_built = self.motion_blur.is_some() && {
+            let steps = self.motion_blur_steps();
+            steps.request_pipelines(pipelines);
+            pipelines.all_built(steps.pipeline_ids(), pipelines_built)
+        };
+        self.note_built(
+            BuiltGroup::MotionBlur,
+            blur_built,
+            FrameGraph::declare_again,
+        );
         let subsurface_built = self.subsurface_wanted() && {
             let steps = self.subsurface_steps();
             steps.request_pipelines(pipelines);
@@ -5351,17 +5625,22 @@ impl FrameGraph {
             }
             None => false,
         };
+        self.local_exposure_built = self.local_exposure.is_some() && {
+            let (ids, rows_from_bottom) = (self.local_exposure_ids, !self.gpu_culling);
+            self.local_exposure_pass
+                .get_or_insert_with(|| LocalExposurePass::new(ids, rows_from_bottom))
+                .request_pipelines(pipelines, pipelines_built)
+        };
         let taa_built = self.taa.is_some() && {
             let steps = self.taa_steps();
             steps.request_pipelines(pipelines);
             pipelines.all_built(steps.pipeline_ids(), pipelines_built)
         };
         self.note_built(BuiltGroup::Taa, taa_built, FrameGraph::declare_again);
-        let fog_built = self.fog.is_some() && {
-            let steps = self.fog_steps();
-            steps.request_pipelines(pipelines);
-            pipelines.all_built(steps.pipeline_ids(), pipelines_built)
-        };
+        let fog_built = self.fog.is_some_and(|fog| {
+            self.fog_steps()
+                .request_pipelines(pipelines, fog.clouds, pipelines_built)
+        });
         self.note_built(BuiltGroup::Fog, fog_built, FrameGraph::declare_again);
         let steps_built = (self.screen_steps() || self.ssr.is_some()) && {
             let steps = self.ao_steps();
@@ -5593,9 +5872,11 @@ impl FrameGraph {
         self.upload_fullscreen(list, arena)?;
         self.upload_compute(list, arena)?;
         self.upload_dof(list, arena)?;
+        self.upload_motion_blur(list, arena)?;
         self.upload_taa(list, arena)?;
         self.upload_accumulate(list, arena)?;
         let exposure = self.upload_exposure(list, arena)?;
+        let local = self.upload_local_exposure(list, arena, exposure)?;
         self.upload_fog(list, arena)?;
         self.bind_view_copies(list)?;
         self.bind_transmission(list)?;
@@ -5675,6 +5956,7 @@ impl FrameGraph {
             tone_mask,
             fold,
             exposure,
+            local,
         };
         let made = self.textures_made;
         let two_step = self.two_step_runs();
@@ -5748,6 +6030,7 @@ impl FrameGraph {
             },
             fold: None,
             exposure: None,
+            local: None,
             ..inputs
         };
         self.final_pass
@@ -5826,6 +6109,42 @@ impl FrameGraph {
         Ok(Some(meter.texel()))
     }
 
+    /// Uploads local exposure's block and binds its steps to the color that the final pass reads,
+    /// with automatic exposure's texel `exposure` while its meter runs. It returns the settings and
+    /// the atlas, which the final pass reads, or `None` while local exposure does not draw.
+    fn upload_local_exposure(
+        &mut self,
+        list: &mut DrawList,
+        arena: &mut UploadArena,
+        exposure: Option<u32>,
+    ) -> Result<Option<(LocalExposure, u32)>, RecordError> {
+        let on = self.local_exposure_built && self.final_runs();
+        let color = self.color_output();
+        let source = on.then(|| LocalExposureSource {
+            color: self
+                .sampled_id(color)
+                .expect("local exposure reads the color that the final pass reads"),
+            exposure,
+        });
+        let (Some(steps), Some(settings), Some(source)) = (
+            self.local_exposure_pass.as_mut(),
+            self.local_exposure,
+            source,
+        ) else {
+            if let Some(steps) = self.local_exposure_pass.as_mut() {
+                steps.skip();
+            }
+            return Ok(None);
+        };
+        let size = (self.canvas, self.scale);
+        steps.prepare(list, arena, size, source, self.textures_made)?;
+        // A frame that loads only draws nothing, so it records none of the steps.
+        if !self.frame_draws {
+            steps.skip();
+        }
+        Ok(Some((settings, steps.atlas())))
+    }
+
     /// The texture that each of bloom's declared steps reads, and the base level's, found by name
     /// once for each compile of the graph.
     fn bloom_textures(&mut self) -> ([u32; STEPS], u32) {
@@ -5891,40 +6210,37 @@ impl FrameGraph {
         )
     }
 
-    /// The bloom level that each effect reads, with the scale and offset that place the image in
-    /// that level's texture: the level's texture, or 0 while the frame does not draw it.
+    /// What each effect reads of bloom's chain: the two drawn levels between which its level lies,
+    /// or no texture while the frame does not draw them.
     fn effect_blooms(&mut self) -> [EffectBloom; MAX_EFFECTS] {
-        let mut levels = [EffectBloom::default(); MAX_EFFECTS];
-        let (canvas, scale, chain) = (self.canvas, self.scale, self.bloom_chain);
-        let (offset, available) = chain.levels(canvas);
-        let active = self
-            .bloom
-            .map_or(0, |bloom| bloom.drawn_levels(offset, available));
-        let rows_from_bottom = self
-            .bloom_pass
-            .as_ref()
-            .is_some_and(BloomPass::rows_from_bottom);
-        let draws = self.bloom_draws();
-        for (level, found) in self.effect_blooms.iter().zip(&mut levels) {
-            let Some(level) = level.checked_sub(1) else {
+        let mut found = [EffectBloom::default(); MAX_EFFECTS];
+        let (Some(bloom), Some(pass)) = (self.bloom, self.bloom_pass.as_ref()) else {
+            return found;
+        };
+        if !self.bloom_draws() {
+            return found;
+        }
+        let rows_from_bottom = pass.rows_from_bottom();
+        for (level, found) in self.effect_blooms.into_iter().zip(&mut found) {
+            let Some(read) = level.checked_sub(1).and_then(|level| {
+                self.bloom_chain.level_read(
+                    level as usize,
+                    &bloom,
+                    self.canvas,
+                    self.scale,
+                    rows_from_bottom,
+                )
+            }) else {
                 continue;
             };
-            let map = bloom::level_map(
-                level as usize,
-                canvas,
-                scale,
-                chain.size,
-                chain.halvings,
-                rows_from_bottom,
-            );
-            let texture = if draws && (level as usize) < active {
-                self.sampled_id(BLOOM_LEVELS[level as usize]).unwrap_or(0)
-            } else {
-                0
+            let texture = |level: usize| self.sampled_id(BLOOM_LEVELS[level]).unwrap_or(0);
+            *found = EffectBloom {
+                textures: (texture(read.levels.0), texture(read.levels.1)),
+                next: read.next,
+                map: read.map,
             };
-            *found = EffectBloom { texture, map };
         }
-        levels
+        found
     }
 
     /// Records what the motion debug view's step reads while it draws: its objects, its block and
@@ -5938,11 +6254,7 @@ impl FrameGraph {
         if !self.motion_view_draws() {
             return Ok(());
         }
-        let motion = if self.motion_supported() {
-            self.sampled_id(MOTION_TARGET)
-        } else {
-            None
-        };
+        let motion = self.motion_target_id();
         let depth = self
             .sampled_id(SCENE_DEPTH)
             .expect("the motion debug view reads the scene depth");
@@ -6074,7 +6386,14 @@ impl FrameGraph {
             if self.compute_views & (1 << place) == 0 || !self.compute_runs(place) {
                 continue;
             }
-            let view = self.declared_views[place];
+            let mut view = self.declared_views[place];
+            let owed = self
+                .runs_owed(place)
+                .then(|| self.compute.settle(place))
+                .flatten();
+            if let (Some(values), Some(pass)) = (owed, view.compute_pass_mut()) {
+                pass.values = values;
+            }
             let Some(pass) = view.compute_pass() else {
                 continue;
             };
@@ -6169,6 +6488,40 @@ impl FrameGraph {
         self.dof_textures = found;
         let (frame_size, made) = ((self.canvas, self.scale), self.textures_made);
         self.dof_steps()
+            .prepare(list, arena, frame_size, frame, sources, made)
+    }
+
+    /// Records motion blur's objects and blocks while its steps are declared, and binds each step to
+    /// the textures it reads, found by name once for each compile of the graph.
+    fn upload_motion_blur(
+        &mut self,
+        list: &mut DrawList,
+        arena: &mut UploadArena,
+    ) -> Result<(), RecordError> {
+        let Some(frame) = self.motion_blur.filter(|_| self.motion_blur_declared > 0) else {
+            return Ok(());
+        };
+        let blank = if self.motion_supported() {
+            0
+        } else {
+            self.motion_step.blank(list)?
+        };
+        let mut found = self.motion_blur_textures;
+        let sources = found.get_or(self.plan_stamp(), || {
+            let id = |name: &str| {
+                self.sampled_id(name)
+                    .expect("each step of motion blur reads a planned texture")
+            };
+            MotionBlurSources {
+                color: id(self.focused_output()),
+                depth: id(SCENE_DEPTH),
+                motion: self.motion_target_id().unwrap_or(blank),
+                streaks: std::array::from_fn(|k| id(MOTION_BLUR_TARGETS[k])),
+            }
+        });
+        self.motion_blur_textures = found;
+        let (frame_size, made) = ((self.canvas, self.scale), self.textures_made);
+        self.motion_blur_steps()
             .prepare(list, arena, frame_size, frame, sources, made)
     }
 
@@ -6469,7 +6822,7 @@ impl FrameGraph {
         arena: &mut UploadArena,
     ) -> Result<(), RecordError> {
         let screen = self.screen_draws();
-        let projection = match (screen, self.ssr.filter(|_| self.ssr_built)) {
+        let projection = match (screen, self.ssr.filter(|_| self.ssr_draws())) {
             (true, _) => self.projection,
             (false, Some(frame)) => frame.projection,
             (false, None) => return Ok(()),
@@ -7004,6 +7357,10 @@ impl FrameGraph {
                     if finals && let Some(meter) = self.exposure_pass.as_ref() {
                         meter.record(list)?;
                     }
+                    // Local exposure reads the meter's texel, so its steps come after the meter's.
+                    if finals && let Some(steps) = self.local_exposure_pass.as_ref() {
+                        steps.record(list)?;
+                    }
                     // The outline mask, the layers' targets and the skin pass's light start from
                     // nothing; so does the pick's id target, whose 0 names no object.
                     let masks = passes.iter().any(|&pass| {
@@ -7012,6 +7369,7 @@ impl FrameGraph {
                             Role::OutlineMask
                                 | Role::SkinLight
                                 | Role::Motion
+                                | Role::MotionBlur(_)
                                 | Role::Weighted
                                 | Role::Single
                                 | Role::Moment
@@ -7109,6 +7467,16 @@ impl FrameGraph {
                                 .as_ref()
                                 .expect("depth of field's steps run once they are declared")
                                 .record(list, usize::from(step))?,
+                            Role::MotionBlur(step) => self
+                                .motion_blur_pass
+                                .as_ref()
+                                .expect("motion blur's steps run once they are declared")
+                                .record(
+                                    list,
+                                    usize::from(step),
+                                    Size::Full.viewport(self.canvas, self.scale),
+                                    self.canvas_areas(),
+                                )?,
                             Role::Subsurface(step) => self
                                 .subsurface_pass
                                 .as_ref()
@@ -7263,6 +7631,7 @@ impl FrameGraph {
             Role::Bounce(step) => (P::Bounce, u32::from(step)),
             Role::Effect(step) => (P::Effect, u32::from(step)),
             Role::Dof(step) => (P::Dof, u32::from(step)),
+            Role::MotionBlur(step) => (P::MotionBlur, u32::from(step)),
             Role::FogLight(parity) => (P::FogLight, u32::from(parity)),
             Role::FogBlock => (P::FogBlock, 0),
             Role::FogSum => (P::FogSum, 0),
@@ -7392,6 +7761,17 @@ impl FrameGraph {
             .iter()
             .find_map(|&pass| role_view(self.roles[pass.index()]))
             .and_then(|view| self.declared_views.get(view.index())?.canvas_rect())
+    }
+
+    /// The texels of the camera's image that each other view covers, for the views that draw into
+    /// rectangles of the canvas.
+    fn canvas_areas(&self) -> impl Iterator<Item = [u32; 4]> + '_ {
+        self.declared_views
+            .iter()
+            .zip(&self.view_on)
+            .filter(|(_, on)| **on)
+            .filter_map(|(view, _)| view.canvas_rect())
+            .map(|rect| rect.area(self.canvas, self.scale).into())
     }
 
     /// Limits the render pass to the rectangle of the canvas that a view draws into, or to the
@@ -7534,6 +7914,7 @@ impl FrameGraph {
         self.made_views = 0;
         self.refill = 0;
         self.refill_served = 0;
+        self.owed_runs = 0;
         self.fallback_state = [0; MAX_VIEWS];
         self.fallback_newest = [0; MAX_VIEWS];
         self.fallback_draw = [0; MAX_VIEWS];
@@ -7569,11 +7950,17 @@ impl FrameGraph {
         if let Some(dof) = self.dof_pass.as_mut() {
             dof.reset_gpu();
         }
+        if let Some(blur) = self.motion_blur_pass.as_mut() {
+            blur.reset_gpu();
+        }
         if let Some(subsurface) = self.subsurface_pass.as_mut() {
             subsurface.reset_gpu();
         }
         if let Some(meter) = self.exposure_pass.as_mut() {
             meter.reset_gpu();
+        }
+        if let Some(steps) = self.local_exposure_pass.as_mut() {
+            steps.reset_gpu();
         }
         if let Some(fog) = self.fog_pass.as_mut() {
             fog.reset_gpu();
@@ -7770,6 +8157,7 @@ fn role_scope(role: Role) -> u32 {
         Role::Bounce(step) => scope::of(scope::BOUNCE, u32::from(step)),
         Role::Effect(step) => scope::of(scope::EFFECT, u32::from(step)),
         Role::Dof(step) => scope::of(scope::DOF, u32::from(step)),
+        Role::MotionBlur(step) => scope::of(scope::MOTION_BLUR, u32::from(step)),
         Role::FogLight(step) => scope::of(scope::FOG_LIGHT, u32::from(step)),
         Role::FogBlock => scope::FOG_BLOCK,
         Role::FogSum => scope::FOG_SUM,
@@ -7815,7 +8203,7 @@ fn optional_beyond_camera(pass: Pass, index: usize) -> Pass {
 /// The pass of view `index`, reading the targets of other views that its objects may show: for
 /// the camera's view, the target of every view that a texture shows, but a full-screen pass that
 /// reads what the camera's view draws, whose image of the frame before it shows, and for any other
-/// view, the targets that it names.
+/// view, the targets that it names and those that are ready before the scene draws.
 fn reads_targets(mut pass: Pass, views: &[View], named: &[ViewPassNames], index: usize) -> Pass {
     if index == ViewId::CAMERA.index() {
         for (other, view) in views.iter().enumerate().skip(1) {
@@ -7827,6 +8215,16 @@ fn reads_targets(mut pass: Pass, views: &[View], named: &[ViewPassNames], index:
     } else {
         for name in &named[index].reads {
             pass = pass.reads(name.clone());
+        }
+        let ready = views_before_scene(views);
+        for (other, view) in views.iter().enumerate().skip(1) {
+            let target = &named[other].color;
+            if ready & (1 << other) != 0
+                && view.target().shown
+                && !named[index].reads.contains(target)
+            {
+                pass = pass.reads(target.clone());
+            }
         }
     }
     pass
@@ -8038,6 +8436,187 @@ mod tests {
                 ..ViewTarget::default()
             },
         )
+    }
+
+    #[test]
+    fn passes_upload_the_layers_that_the_texture_work_of_their_frame_left() {
+        let mut frames = frame_graph(format::RGBA16_FLOAT, Antialias::Fxaa, true, false);
+        let mut views = [
+            View::default(),
+            compute_buffers(),
+            fullscreen(PassSource::SceneColor, true),
+        ];
+        let float = EffectMaps::layer_float(0);
+        views[1].compute_pass_mut().unwrap().values[float] = -1.0;
+        views[2].fullscreen_pass_mut().unwrap().values[float] = -1.0;
+        frames.sync(&views);
+        // The frame's texture work finishes the uploads after the passes were declared.
+        views[1].compute_pass_mut().unwrap().values[float] = 3.0;
+        views[2].fullscreen_pass_mut().unwrap().values[float] = 4.0;
+        frames.set_post_values(&[], &views);
+        let own = &frames.declared_views;
+        assert_eq!(own[1].compute_pass().unwrap().values[float], 3.0);
+        assert_eq!(own[2].fullscreen_pass().unwrap().values[float], 4.0);
+    }
+
+    /// Records a frame of a pass that fills an instance draw's buffers, with `value` as its first
+    /// uniform, and returns how many dispatches its list holds and the value that the pass's block
+    /// uploads, if the frame uploads it. `on` switches the pass, `builds` says what builds ahead, and
+    /// `pipelines_built` is the newest frame that drew with every pipeline built.
+    fn buffer_pass_frame(
+        frames: &mut FrameGraph,
+        view: &mut View,
+        (frame, on, value): (u32, bool, f32),
+        (builds, pipelines_built): (BuildsAhead, u32),
+    ) -> (usize, Option<f32>) {
+        view.target_mut().enabled = on;
+        view.target_mut().pace((64, 48), !builds.ahead);
+        view.compute_pass_mut().unwrap().values[0] = value;
+        let views = [View::default(), *view];
+        frames.sync(&views);
+        frames.set_post_values(&[], &views);
+        frames.set_frame_draws(!builds.ahead);
+        frames.set_compute_builds(frame, builds, pipelines_built);
+        let mut list = DrawList::with_capacity(256);
+        frames.request_buffer_passes(&mut list, &views).unwrap();
+        let mut arena = UploadArena::default();
+        arena.begin_frame().unwrap();
+        frames
+            .prepare(&mut list, (64, 48), RenderScale::FULL)
+            .unwrap();
+        frames
+            .upload(&mut list, &mut arena, Output::default(), Grading::default())
+            .unwrap();
+        frames
+            .record(
+                &mut list,
+                |_| [0.0; 4],
+                |_| true,
+                |_: &mut DrawList, _: Role| Ok(()),
+                |_| Ok(()),
+                |_| Ok(()),
+                |_| Ok(()),
+            )
+            .unwrap();
+        let uploaded = frames.compute.uploaded_value(1);
+        (operands(&list, Op::Dispatch).len(), uploaded)
+    }
+
+    #[test]
+    fn a_pass_of_buffers_that_was_on_only_while_its_pipeline_built_runs_once_after() {
+        let scene = BuildsAhead::default();
+        let mut frames = frame_graph(format::RGBA16_FLOAT, Antialias::Fxaa, true, false);
+        let mut view = compute_buffers();
+        // The scene draws since frame 9, and the pass comes in frame 10, for that frame only. The
+        // frame records its dispatch, which does nothing while the pipeline builds.
+        let mut frame = |at: (u32, bool, f32), built| {
+            buffer_pass_frame(&mut frames, &mut view, at, (scene, built))
+        };
+        assert_eq!(frame((10, true, 3.0), 9), (1, Some(3.0)));
+        assert_eq!(frame((11, false, 5.0), 9), (0, Some(3.0)));
+        assert_eq!(frame((12, false, 5.0), 9), (0, Some(3.0)));
+        // The first frame that knows the pipeline as built runs it, with the values of its turn.
+        assert_eq!(frame((13, false, 5.0), 11), (1, Some(3.0)));
+        assert_eq!(frame((14, false, 5.0), 13), (0, Some(3.0)));
+        // A later turn needs no second run.
+        assert_eq!(frame((15, true, 7.0), 14), (1, Some(7.0)));
+        assert_eq!(frame((16, false, 7.0), 15), (0, Some(7.0)));
+    }
+
+    #[test]
+    fn a_pass_of_buffers_owes_no_run_once_a_turn_came_with_its_pipeline_built() {
+        let scene = BuildsAhead::default();
+        let mut frames = frame_graph(format::RGBA16_FLOAT, Antialias::Fxaa, true, false);
+        let mut view = compute_buffers();
+        let mut frame = |at: (u32, bool, f32), built| {
+            buffer_pass_frame(&mut frames, &mut view, at, (scene, built)).0
+        };
+        assert_eq!(frame((10, true, 0.0), 9), 1);
+        assert_eq!(frame((11, true, 0.0), 9), 1);
+        assert_eq!(frame((12, true, 0.0), 11), 1);
+        assert_eq!(frame((13, false, 0.0), 12), 0);
+    }
+
+    #[test]
+    fn a_pass_of_buffers_in_the_first_frame_owes_no_run() {
+        let scene = BuildsAhead::default();
+        let mut frames = frame_graph(format::RGBA16_FLOAT, Antialias::Fxaa, true, false);
+        let mut view = compute_buffers();
+        for start in [0, 100] {
+            let mut frame = |at: (u32, bool, f32), built| {
+                buffer_pass_frame(&mut frames, &mut view, at, (scene, built)).0
+            };
+            // The first frame that draws waits for its pipelines.
+            assert_eq!(frame((start + 1, true, 0.0), 0), 1);
+            assert_eq!(frame((start + 2, false, 0.0), 0), 0);
+            // The pass's pipeline is there in each later frame, whatever else still builds.
+            assert_eq!(frame((start + 3, true, 0.0), 0), 1);
+            assert_eq!(frame((start + 4, false, 0.0), 0), 0);
+            assert_eq!(frame((start + 5, false, 0.0), start + 4), 0);
+            // A new device builds every pipeline again, and its first frame waits for them.
+            frames.reset_gpu();
+        }
+    }
+
+    #[test]
+    fn a_pass_of_buffers_that_joins_while_the_first_pipelines_build_owes_a_run() {
+        let scene = BuildsAhead::default();
+        let mut frames = frame_graph(format::RGBA16_FLOAT, Antialias::Fxaa, true, false);
+        let mut view = compute_buffers();
+        // Pipelines for other presets still build after the first drawn frame, so no frame has
+        // drawn with every pipeline built. A lost device starts that again.
+        for start in [0, 100] {
+            let mut frame = |at: (u32, bool, f32), built| {
+                buffer_pass_frame(&mut frames, &mut view, at, (scene, built)).0
+            };
+            assert_eq!(frame((start + 1, false, 0.0), 0), 0);
+            assert_eq!(frame((start + 10, true, 0.0), 0), 1);
+            assert_eq!(frame((start + 11, false, 0.0), 0), 0);
+            assert_eq!(frame((start + 12, false, 0.0), start + 11), 1);
+            assert_eq!(frame((start + 13, false, 0.0), start + 12), 0);
+            frames.reset_gpu();
+        }
+    }
+
+    #[test]
+    fn a_pass_of_buffers_that_owes_a_run_runs_on_a_new_device() {
+        let scene = BuildsAhead::default();
+        let mut frames = frame_graph(format::RGBA16_FLOAT, Antialias::Fxaa, true, false);
+        let mut view = compute_buffers();
+        // The pass is on for one frame, and the device goes while its pipeline builds.
+        let first = buffer_pass_frame(&mut frames, &mut view, (10, true, 3.0), (scene, 9));
+        assert_eq!(first, (1, Some(3.0)));
+        frames.reset_gpu();
+        // The new device's first frame waits for the pipeline and runs the pass with its values.
+        let next = buffer_pass_frame(&mut frames, &mut view, (11, false, 5.0), (scene, 0));
+        assert_eq!(next, (1, Some(3.0)));
+        let later = buffer_pass_frame(&mut frames, &mut view, (12, false, 5.0), (scene, 11));
+        assert_eq!(later.0, 0);
+    }
+
+    #[test]
+    fn a_frame_that_builds_ahead_takes_no_turn_of_a_pass_of_buffers() {
+        let ahead = BuildsAhead {
+            ahead: true,
+            stalled: true,
+        };
+        let scene = BuildsAhead {
+            ahead: false,
+            stalled: true,
+        };
+        let mut frames = frame_graph(format::RGBA16_FLOAT, Antialias::Fxaa, true, false);
+        let mut view = compute_buffers();
+        let mut frame = |at: (u32, bool, f32), builds, built| {
+            buffer_pass_frame(&mut frames, &mut view, at, (builds, built)).0
+        };
+        frame((10, true, 0.0), ahead, 9);
+        assert_eq!(frame((11, false, 0.0), scene, 10), 0, "nothing is owed");
+        // The thread that draws holds the pipeline that the frame ahead created, so the pass's
+        // first turn creates it again and counts it as not built.
+        assert_eq!(frame((12, true, 0.0), scene, 11), 1);
+        assert_eq!(frame((13, false, 0.0), scene, 11), 0);
+        assert_eq!(frame((14, false, 0.0), scene, 12), 1);
+        assert_eq!(frame((15, false, 0.0), scene, 14), 0);
     }
 
     #[test]
@@ -8377,6 +8956,50 @@ mod tests {
     }
 
     #[test]
+    fn a_plan_has_ids_for_every_view_at_a_size_of_its_own() {
+        let lens = ([1.0; 16], [1.0; 16]);
+        for (gpu_culling, scene_color) in [
+            (true, format::RGBA16_FLOAT),
+            (true, format::CANVAS),
+            (false, format::RGBA16_FLOAT),
+            (false, format::CANVAS),
+        ] {
+            let mut frames = frame_graph(scene_color, Antialias::Msaa, gpu_culling, true);
+            let mut views = vec![View::default()];
+            views.extend((1..MAX_VIEWS as u32).map(|k| {
+                View::default().with_target(ViewTarget {
+                    size: Some((16 + 4 * k, 20 + 4 * k)),
+                    shown: true,
+                    ..ViewTarget::default()
+                })
+            }));
+            let mut list = DrawList::with_capacity(65536);
+            // The bounce light's surface term gives each view the most textures: its two passes and
+            // the resolves of their colors.
+            frames.set_occlusion(true);
+            frames.set_ao(Some(Ao::default()), None, Some(lens), 0.5);
+            for _ in 0..2 {
+                frames.sync(&views);
+                frames
+                    .prepare(&mut list, (320, 180), RenderScale::FULL)
+                    .unwrap_or_else(|error| panic!("culls on the GPU: {gpu_culling}: {error:?}"));
+                frames.set_bounce(Some(BounceFrame {
+                    bounce: crate::bounce::Bounce::default(),
+                    projection: (Mat4::default(), Mat4::default()),
+                    mirrors: Default::default(),
+                }));
+                frames.request_pipelines(&mut PipelineCache::default(), 0);
+            }
+            let textures = frames.made.len();
+            // Each view takes its image, its depth and copies of their own of one sample at least.
+            assert!(
+                textures > 4 * MAX_VIEWS,
+                "{textures}: the views share no texture"
+            );
+        }
+    }
+
+    #[test]
     fn a_plan_with_more_layers_than_the_graph_has_ids_for_is_refused() {
         let mut list = DrawList::with_capacity(4096);
         layered(LAYER_VIEWS)
@@ -8388,6 +9011,19 @@ mod tests {
             Err(RecordError::GraphTexturesFull { limit: LAYER_VIEWS })
         );
         assert!(operands(&list, Op::CreateTexture).is_empty());
+    }
+
+    #[test]
+    fn a_plan_that_was_refused_is_refused_again_until_it_changes() {
+        let mut frames = layered(LAYER_VIEWS + 1);
+        let mut list = DrawList::with_capacity(4096);
+        for frame in 0..3 {
+            assert_eq!(
+                frames.prepare(&mut list, (64, 64), RenderScale::FULL),
+                Err(RecordError::GraphTexturesFull { limit: LAYER_VIEWS }),
+                "frame {frame} would draw with textures that no list made"
+            );
+        }
     }
 
     #[test]
@@ -8419,18 +9055,36 @@ mod tests {
             .unwrap();
         let states: Vec<_> = operands(&list, Op::CreateTexture)
             .into_iter()
-            .filter(|texture| texture[0] == 602 || texture[0] == 603)
+            .filter(|texture| {
+                texture[0] == IDS.compute.first_state + 2
+                    || texture[0] == IDS.compute.first_state + 3
+            })
             .collect();
         assert_eq!(states.len(), 2, "a texture for each state");
         assert_ne!(states[0][5] & texture_usage::STORAGE_BINDING, 0);
         assert_ne!(states[0][5] & texture_usage::COPY_SRC, 0);
         let views: Vec<_> = operands(&list, Op::CreateBindView)
             .into_iter()
-            .filter(|view| view[0] == 502 || view[0] == 503)
+            .filter(|view| {
+                view[0] == IDS.compute.first_view + 2 || view[0] == IDS.compute.first_view + 3
+            })
             .collect();
         assert_eq!(
             views,
-            vec![vec![502, 602, 0, 1], vec![503, 603, 0, 1]],
+            vec![
+                vec![
+                    IDS.compute.first_view + 2,
+                    IDS.compute.first_state + 2,
+                    0,
+                    1
+                ],
+                vec![
+                    IDS.compute.first_view + 3,
+                    IDS.compute.first_state + 3,
+                    0,
+                    1
+                ]
+            ],
             "each view covers all the layers of its state's texture"
         );
         let groups: Vec<_> = operands(&list, Op::CreateBindGroup)
@@ -8444,10 +9098,18 @@ mod tests {
         for group in &groups {
             assert_eq!(group[1], bind_layout::COMPUTE_HISTORY_RGBA16_FLOAT);
         }
-        assert_eq!(groups[0][10], 502, "the first state writes its own view");
-        assert_eq!(groups[0][15], 503, "and reads the second state");
-        assert_eq!(groups[1][10], 503);
-        assert_eq!(groups[1][15], 502);
+        assert_eq!(
+            groups[0][10],
+            (IDS.compute.first_view + 2),
+            "the first state writes its own view"
+        );
+        assert_eq!(
+            groups[0][15],
+            (IDS.compute.first_view + 3),
+            "and reads the second state"
+        );
+        assert_eq!(groups[1][10], (IDS.compute.first_view + 3));
+        assert_eq!(groups[1][15], (IDS.compute.first_view + 2));
         // Three runs alternate the groups, and leave the first state for the frame's readers: each
         // run writes the state that the one before read.
         list.clear();
@@ -8483,8 +9145,36 @@ mod tests {
         assert_eq!(
             copies,
             vec![
-                vec![602, 0, 0, 0, 0, target, 0, 0, 0, 0, 64, 48, 1],
-                vec![603, 0, 0, 0, 0, target, 0, 0, 0, 1, 64, 48, 1],
+                vec![
+                    IDS.compute.first_state + 2,
+                    0,
+                    0,
+                    0,
+                    0,
+                    target,
+                    0,
+                    0,
+                    0,
+                    0,
+                    64,
+                    48,
+                    1
+                ],
+                vec![
+                    IDS.compute.first_state + 3,
+                    0,
+                    0,
+                    0,
+                    0,
+                    target,
+                    0,
+                    0,
+                    0,
+                    1,
+                    64,
+                    48,
+                    1
+                ],
             ]
         );
         let view = frames.declared_views[1];
@@ -8857,9 +9547,9 @@ mod tests {
         final_pass: FinalIds {
             settings: 9,
             group: 9,
-            blank_lut: 900,
+            blank_lut: 4900,
             lut_sampler: 9,
-            blank_outline: 901,
+            blank_outline: 4901,
         },
         accumulate: AccumulateIds {
             buffer: 930,
@@ -8868,16 +9558,16 @@ mod tests {
         still_pass: FinalIds {
             settings: 931,
             group: 931,
-            blank_lut: 932,
+            blank_lut: 4932,
             lut_sampler: 933,
-            blank_outline: 934,
+            blank_outline: 4934,
         },
         output_pass: FinalIds {
             settings: 19,
             group: 200,
-            blank_lut: 902,
+            blank_lut: 4902,
             lut_sampler: 17,
-            blank_outline: 903,
+            blank_outline: 4903,
         },
         present_group: 201,
         bloom: BloomIds {
@@ -8888,24 +9578,24 @@ mod tests {
         ao: AoIds {
             buffer: 11,
             first_group: 30,
-            // The moment layer's area and search tables take 913 and 914.
-            blank: 915,
+            // The moment layer's area and search tables take 4913 and 4914.
+            blank: 4915,
         },
         effects: EffectIds {
             buffer: 12,
             sampler: 12,
             first_group: 40,
-            blank_depth: 904,
-            blank_bloom: 905,
+            blank_depth: 4904,
+            blank_bloom: 4905,
         },
         fullscreen: FullscreenIds {
             buffer: 14,
             sampler: 14,
             first_group: 150,
-            blank_color: 905,
-            blank_depth: 906,
-            first_view: 940,
-            first_scratch: 960,
+            blank_color: 4905,
+            blank_depth: 4906,
+            first_view: 4940,
+            first_scratch: 4960,
             first_layer_group: 2000,
             layer_buffer: 2100,
         },
@@ -8914,26 +9604,37 @@ mod tests {
             first_group: 300,
             first_history_group: 400,
             first_pipeline: 750,
-            first_view: 500,
-            first_state: 600,
+            first_view: 4500,
+            first_state: 4600,
         },
         dof: DofIds {
             buffer: 13,
             sampler: 13,
             first_group: 100,
         },
+        motion_blur: MotionBlurIds {
+            buffer: 26,
+            sampler: 19,
+            first_group: 240,
+        },
         exposure: ExposureIds {
             buffer: 15,
             sampler: 15,
-            cells: 907,
-            texel: 908,
-            stored: 909,
+            cells: 4907,
+            texel: 4908,
+            stored: 4909,
             first_group: 130,
             compute: Some(crate::exposure::ComputeIds {
                 histogram: 16,
                 state: 17,
                 pipelines: [700, 701],
             }),
+        },
+        local_exposure: LocalExposureIds {
+            buffer: 916,
+            sampler: 916,
+            first_texture: 4916,
+            first_group: 916,
         },
         fog: FogVolumeIds {
             buffer: 18,
@@ -8948,7 +9649,7 @@ mod tests {
         view_copy: Some(ViewCopyIds { first_group: 60 }),
         transmission: TransmissionIds {
             group: 120,
-            blank: 910,
+            blank: 4910,
         },
         subsurface: SubsurfaceIds {
             buffer: 20,
@@ -8959,7 +9660,7 @@ mod tests {
             buffer: 22,
             group: 125,
             sampler: 18,
-            blank: 911,
+            blank: 4911,
         },
         // The reflections' own bands, clear of the view copies' groups, which take 32 ids from 60.
         ssr: SsrIds {
@@ -8975,12 +9676,12 @@ mod tests {
         moment: MomentIds {
             first_group: 260,
             sampler: 152,
-            area: 913,
-            search: 914,
+            area: 4913,
+            search: 4914,
         },
         particle_depth: 121,
         material_scene: 122,
-        blank_scene_depth: 912,
+        blank_scene_depth: 4912,
     };
 
     /// One run of ids of a test graph's table: what the first one names, its id, and how many ids
@@ -9073,6 +9774,17 @@ mod tests {
             IDS.dof.first_group,
             dof::STEPS as u32,
         ));
+        buffers.push(("motion blur's block".to_string(), IDS.motion_blur.buffer, 1));
+        samplers.push((
+            "motion blur's sampler".to_string(),
+            IDS.motion_blur.sampler,
+            1,
+        ));
+        groups.push((
+            "motion blur's groups".to_string(),
+            IDS.motion_blur.first_group,
+            motion_blur::STEPS as u32,
+        ));
         buffers.push(("the meter's block".to_string(), IDS.exposure.buffer, 1));
         samplers.push(("the meter's sampler".to_string(), IDS.exposure.sampler, 1));
         textures.push(("the meter's cells".to_string(), IDS.exposure.cells, 1));
@@ -9086,6 +9798,20 @@ mod tests {
             "the meter's groups".to_string(),
             IDS.exposure.first_group,
             crate::exposure::GROUPS,
+        ));
+        let local = IDS.local_exposure;
+        let steps = crate::local_exposure::STEPS as u32;
+        buffers.push(("local exposure's block".to_string(), local.buffer, 1));
+        samplers.push(("local exposure's sampler".to_string(), local.sampler, 1));
+        textures.push((
+            "local exposure's targets".to_string(),
+            local.first_texture,
+            steps,
+        ));
+        groups.push((
+            "local exposure's groups".to_string(),
+            local.first_group,
+            steps,
         ));
         let compute = IDS
             .exposure
@@ -9287,6 +10013,7 @@ mod tests {
             scope::SSR,
             scope::EFFECT,
             scope::DOF,
+            scope::MOTION_BLUR,
             scope::FOG_LIGHT,
             scope::FOG_BLOCK,
             scope::FOG_SUM,
@@ -9847,7 +10574,8 @@ mod tests {
         let usage = texture_usage::RENDER_ATTACHMENT | texture_usage::TEXTURE_BINDING;
         let array = [1, 256, 256, 3, DEPTH_FORMAT, usage, 1, 1, view::D2_ARRAY];
         assert_eq!(operands(&list, Op::CreateTexture)[0], array);
-        let views = [[129, 1, 0, 0], [130, 1, 0, 1], [131, 1, 0, 2]];
+        let first = IDS.first_texture + LAYER_VIEWS;
+        let views = [[first, 1, 0, 0], [first + 1, 1, 0, 1], [first + 2, 1, 0, 2]];
         assert_eq!(operands(&list, Op::CreateTextureView), views);
         frames
             .record(
@@ -9867,7 +10595,7 @@ mod tests {
         for (layer, pass) in depth_passes.into_iter().enumerate() {
             let [color, resolve, depth] = [pass[0], pass[1], pass[2]];
             assert_eq!([color, resolve], [NO_TARGET; 2]);
-            assert_eq!(depth, 129 + layer as u32);
+            assert_eq!(depth, first + layer as u32);
             assert_eq!(pass[8], depth_only);
         }
         null3d_gpu::mock::MockBackend::default()
@@ -9944,8 +10672,9 @@ mod tests {
         assert_eq!(created.len(), 1);
         assert_eq!(created[0][3], 1);
         assert_eq!(created[0][8], view::D2_ARRAY);
-        assert_eq!(operands(&list, Op::CreateTextureView), [[129, 1, 0, 0]]);
-        assert_eq!(operands(&list, Op::DestroyTexture), [[130]]);
+        let first = IDS.first_texture + LAYER_VIEWS;
+        assert_eq!(operands(&list, Op::CreateTextureView), [[first, 1, 0, 0]]);
+        assert_eq!(operands(&list, Op::DestroyTexture), [[first + 1]]);
 
         // A new device has none of them.
         frames.reset_gpu();
@@ -9953,7 +10682,7 @@ mod tests {
         frames
             .prepare(&mut list, (64, 64), RenderScale::FULL)
             .unwrap();
-        assert_eq!(operands(&list, Op::CreateTextureView), [[129, 1, 0, 0]]);
+        assert_eq!(operands(&list, Op::CreateTextureView), [[first, 1, 0, 0]]);
     }
 
     #[test]
@@ -10097,17 +10826,17 @@ mod tests {
             )
         };
         let (passes, viewports) = record(&mut frames, &mut list);
-        // The scene's corner, then each level's whole target: the base first, the default weights'
-        // widest level, and the base again for its step up. The two widest levels have no weight,
-        // so they do not draw.
+        // The scene's corner, then each level's: the base first, with half the drawn rows, the
+        // default weights' widest level, and the base again for its step up. The two widest levels
+        // have no weight, so they do not draw.
         assert_eq!(viewports[0][2..4], [960, 540]);
-        assert_eq!(viewports[1][2..4], [910, 512]);
-        assert_eq!(viewports[8][2..4], [8, 4]);
+        assert_eq!(viewports[1][2..4], [480, 270]);
+        assert_eq!(viewports[8][2..4], [4, 3]);
         // The two-step pass draws the first step's whole render size, after bloom's levels.
         assert_eq!(viewports.last().unwrap()[2..4], [960, 540]);
         assert_eq!(viewports.len(), 2 + 15);
 
-        // The governor's halving draws each level into a corner of half its target, and drops the
+        // The governor's halving draws each level into a corner of half the size, and drops the
         // last level's two steps.
         frames.set_bloom(
             Some(Bloom::default()),
@@ -10119,8 +10848,8 @@ mod tests {
         only_uploads(&mut frames, &mut list, &mut arena);
         let (halved, viewports) = record(&mut frames, &mut list);
         assert_eq!(halved, passes - 2);
-        assert_eq!(viewports[1][2..4], [455, 256]);
-        assert_eq!(viewports[7][2..4], [8, 4]);
+        assert_eq!(viewports[1][2..4], [240, 135]);
+        assert_eq!(viewports[7][2..4], [4, 3]);
 
         // A smaller base declares the chain again with one level fewer.
         frames.set_bloom(
@@ -10370,6 +11099,95 @@ mod tests {
         assert_eq!(frames.graph().plan().unwrap().textures().len(), textures);
     }
 
+    /// What a frame draws motion blur with, for a canvas 720 pixels high.
+    fn blur_frame(max_blur: f32) -> MotionBlurFrame {
+        MotionBlurFrame::new(
+            motion_blur::MotionBlur {
+                max_blur,
+                ..motion_blur::MotionBlur::default()
+            },
+            10,
+            (1280, 720),
+            motion::IDENTITY,
+            Some(motion::IDENTITY),
+            1.0 / 60.0,
+        )
+    }
+
+    #[test]
+    fn motion_blur_runs_after_the_lens_and_before_bloom_and_costs_nothing_while_off() {
+        let canvas = (1280, 720);
+        for (gpu_culling, draws_motion) in [(true, true), (false, true), (false, false)] {
+            let mut frames = frame_graph(format::RGBA16_FLOAT, Antialias::Msaa, gpu_culling, false);
+            frames.allow_motion(draws_motion, draws_motion);
+            frames.set_dof(Some(dof_frame()));
+            frames.set_bloom(Some(Bloom::default()), ChainFrame::default());
+            frames.sync(&[View::default()]);
+            let mut list = DrawList::with_capacity(8192);
+            let mut pipelines = PipelineCache::default();
+            let mut draw = |frames: &mut FrameGraph, frame: u32| -> Vec<String> {
+                frames.request_pipelines(&mut pipelines, frame - 1);
+                pipelines.create_new(&mut list, frame).unwrap();
+                frames.sync(&[View::default()]);
+                list.clear();
+                frames
+                    .prepare(&mut list, canvas, RenderScale::FULL)
+                    .unwrap();
+                steps(frames).into_iter().flatten().collect()
+            };
+            draw(&mut frames, 1);
+            let without = draw(&mut frames, 2);
+            let textures = frames.graph().plan().unwrap().textures().len();
+            assert!(!without.iter().any(|name| name.starts_with("Motion")));
+
+            frames.set_motion_blur(Some(blur_frame(0.05)));
+            assert_eq!(draw(&mut frames, 3), without, "it waits for its pipelines");
+            let names = draw(&mut frames, 4);
+            let place = |name: &str| names.iter().position(|n| n == name).unwrap();
+            for step in 1..motion_blur::STEPS {
+                assert!(place(MOTION_BLUR_PASSES[step - 1]) < place(MOTION_BLUR_PASSES[step]));
+            }
+            assert!(place(DOF_PASSES[3]) < place(MOTION_BLUR_PASSES[0]));
+            assert!(place(MOTION_BLUR_PASSES[4]) < place(BLOOM_DOWN[0]));
+            assert_eq!(frames.color_output(), MOTION_BLUR_TARGETS[4]);
+            assert_eq!(frames.focused_output(), DOF_TARGETS[3]);
+            // A device that draws no motion target blurs the camera's motion alone.
+            assert_eq!(frames.motion_draws(), draws_motion);
+            assert_eq!(names.iter().any(|name| name == MOTION_PASS), draws_motion);
+            let mut arena = UploadArena::default();
+            arena.begin_frame().unwrap();
+            let mut uploads = DrawList::with_capacity(8192);
+            frames
+                .upload(
+                    &mut uploads,
+                    &mut arena,
+                    Output::default(),
+                    Grading::default(),
+                )
+                .unwrap();
+            let setup = operands(&uploads, Op::CreateBindGroup)
+                .into_iter()
+                .find(|group| group[0] == IDS.motion_blur.first_group)
+                .unwrap();
+            assert_eq!(setup[10] == IDS.motion.blank, !draws_motion, "{setup:?}");
+
+            // A moving camera declares nothing, and a longer streak needs wider tiles.
+            let compiles = frames.graph().compiles();
+            let mut moved = blur_frame(0.05);
+            moved.reproject[12] = 0.1;
+            frames.set_motion_blur(Some(moved));
+            draw(&mut frames, 5);
+            assert_eq!(frames.graph().compiles(), compiles);
+            frames.set_motion_blur(Some(blur_frame(0.2)));
+            draw(&mut frames, 6);
+            assert_eq!(frames.graph().compiles(), compiles + 1);
+
+            frames.set_motion_blur(None);
+            assert_eq!(draw(&mut frames, 7), without);
+            assert_eq!(frames.graph().plan().unwrap().textures().len(), textures);
+        }
+    }
+
     #[test]
     fn the_resolve_copies_the_opaque_color_before_a_blend_draws() {
         let canvas = (1280, 720);
@@ -10386,8 +11204,6 @@ mod tests {
             taa: taa::Taa::default(),
             size: canvas,
             projection: identity,
-            jitter: [0.0; 2],
-            last_jitter: [0.0; 2],
             reproject: identity,
             exposure_ratio: 1.0,
             reset: true,
@@ -10482,8 +11298,6 @@ mod tests {
                 taa: taa::Taa::default(),
                 size: canvas,
                 projection: identity,
-                jitter: [0.0; 2],
-                last_jitter: [0.0; 2],
                 reproject: identity,
                 exposure_ratio: 1.0,
                 reset: true,
@@ -10618,7 +11432,11 @@ mod tests {
         // On, the histogram's compute pass runs just before the final pass's render pass, and the
         // final pass binds the meter's texel at binding 12.
         frames.set_exposure(Some(exposure_frame(Meter::Histogram)));
-        assert!(frames.create_exposure_pipelines(&mut list, 2).unwrap());
+        assert!(
+            frames
+                .create_exposure_pipelines(&mut list, 2, BuildsAhead::default(), 1)
+                .unwrap()
+        );
         frames.request_pipelines(&mut pipelines, 1);
         assert!(
             !frames.exposure_draws(),
@@ -10666,6 +11484,98 @@ mod tests {
             .expect("binding 12");
         assert_eq!(texel[2], IDS.final_pass.blank_outline);
         assert!(!commands.iter().any(|(op, _)| *op == Op::Dispatch));
+    }
+
+    #[test]
+    fn local_exposure_draws_after_the_meter_and_before_the_final_pass_and_nothing_while_off() {
+        use crate::local_exposure::STEPS;
+        let canvas = (1280, 720);
+        let mut frames = frame_graph(format::RGBA16_FLOAT, Antialias::Msaa, true, false);
+        frames.sync(&[View::default()]);
+        let mut list = DrawList::with_capacity(8192);
+        let mut pipelines = PipelineCache::default();
+        let frame =
+            |frames: &mut FrameGraph, list: &mut DrawList, pipelines: &mut PipelineCache| {
+                list.clear();
+                frames.request_pipelines(pipelines, 0);
+                frames.prepare(list, canvas, RenderScale::FULL).unwrap();
+                let mut arena = UploadArena::default();
+                arena.begin_frame().unwrap();
+                frames
+                    .upload(list, &mut arena, Output::default(), Grading::default())
+                    .unwrap();
+                frames
+                    .record(
+                        list,
+                        |_| [0.0; 4],
+                        |_| false,
+                        |_, _| Ok(()),
+                        |_| Ok(()),
+                        |_| Ok(()),
+                        |_| Ok(()),
+                    )
+                    .unwrap();
+                null3d_gpu::drawlist::decode(list.words())
+                    .map(|command| command.unwrap())
+                    .map(|command| (command.op, command.operands.to_vec()))
+                    .collect::<Vec<_>>()
+            };
+        let atlas_of = |commands: &[(Op, Vec<u32>)]| {
+            let group = commands
+                .iter()
+                .find(|(op, words)| *op == Op::CreateBindGroup && words[0] == IDS.final_pass.group)
+                .expect("the final pass's group");
+            let entry = group.1[3..].chunks(5).find(|entry| entry[0] == 14);
+            entry.expect("binding 14")[2]
+        };
+        let targets = |commands: &[(Op, Vec<u32>)]| {
+            commands
+                .iter()
+                .filter(|(op, _)| *op == Op::BeginRenderPass)
+                .map(|(_, words)| words[0])
+                .collect::<Vec<_>>()
+        };
+
+        frames.set_exposure(Some(exposure_frame(crate::exposure::Meter::Downsample)));
+        let off = frame(&mut frames, &mut list, &mut pipelines);
+        let keys = pipelines.keys().len();
+        let bound = frames.upload_bound();
+        assert_eq!(atlas_of(&off), IDS.final_pass.blank_outline);
+        frames.set_local_exposure(None);
+        assert_eq!(frames.upload_bound(), bound);
+
+        // On, its steps draw between the meter's texel and the canvas, and the plan stays.
+        let plan = steps(&frames);
+        frames.set_local_exposure(Some(LocalExposure::default()));
+        assert!(!frames.still_eligible());
+        assert!(!frames.may_fold());
+        let on = frame(&mut frames, &mut list, &mut pipelines);
+        assert_eq!(pipelines.keys().len(), keys + STEPS);
+        assert_eq!(steps(&frames), plan);
+        let first = IDS.local_exposure.first_texture;
+        let drawn = targets(&on);
+        assert_eq!(
+            drawn[drawn.len() - 5..],
+            [IDS.exposure.texel, first, first + 1, first + 2, 0]
+        );
+        assert_eq!(atlas_of(&on), first + 2);
+
+        // Off again, the frame is the one from before.
+        frames.set_local_exposure(None);
+        let again = frame(&mut frames, &mut list, &mut pipelines);
+        assert_eq!(targets(&again), targets(&off));
+        assert_eq!(atlas_of(&again), IDS.final_pass.blank_outline);
+    }
+
+    #[test]
+    fn the_8_bit_path_draws_no_local_exposure() {
+        let mut frames = frame_graph(format::CANVAS, Antialias::Msaa, false, false);
+        frames.sync(&[View::default()]);
+        frames.set_local_exposure(Some(LocalExposure::default()));
+        let mut pipelines = PipelineCache::default();
+        frames.request_pipelines(&mut pipelines, 0);
+        assert!(!frames.local_exposure_built);
+        assert!(frames.local_exposure_pass.is_none());
     }
 
     #[test]
@@ -10809,7 +11719,7 @@ mod tests {
         let names: Vec<String> = steps(&frames).into_iter().flatten().collect();
         assert!(names.iter().any(|name| name == "Effect0"), "{names:?}");
         assert!(!names.iter().any(|name| name == BLOOM_DOWN[0]), "{names:?}");
-        assert_eq!(frames.effect_blooms()[0].texture, 0);
+        assert_eq!(frames.effect_blooms()[0].textures, (0, 0));
         // Bloom turns on again: the effect waits for the chain and reads its level.
         frames.set_bloom(Some(Bloom::default()), ChainFrame::default());
         frames.request_pipelines(&mut pipelines, 1);
@@ -10820,7 +11730,21 @@ mod tests {
         let names: Vec<String> = steps(&frames).into_iter().flatten().collect();
         let place = |name: &str| names.iter().position(|n| n == name).unwrap();
         assert!(place(BLOOM_UP[2]) < place("Effect0"));
-        assert_ne!(frames.effect_blooms()[0].texture, 0);
+        // The base has 360 rows here, so the effect's level lies between two drawn ones. A lower
+        // scale moves the mix with no pass declared again.
+        for thousandths in [1000, 800] {
+            frames
+                .prepare(
+                    &mut list,
+                    canvas,
+                    RenderScale::from_thousandths(thousandths),
+                )
+                .unwrap();
+            let read = frames.effect_blooms()[0];
+            assert!(read.next > 0.0 && read.next < 1.0, "{read:?}");
+            assert!(read.textures.0 != 0 && read.textures.1 != 0, "{read:?}");
+            assert_ne!(read.textures.0, read.textures.1);
+        }
     }
 
     #[test]
@@ -13337,7 +14261,8 @@ mod tests {
         assert!(
             operands(&uploaded, Op::CreateTexture)
                 .iter()
-                .all(|texture| texture[0] != 602 && texture[0] != 603),
+                .all(|texture| texture[0] != IDS.compute.first_state + 2
+                    && texture[0] != IDS.compute.first_state + 3),
             "a still canvas keeps the states"
         );
         let (prepared, uploaded, _r) = probe_frame(&mut frames, (128, 96));
@@ -13350,7 +14275,10 @@ mod tests {
         );
         let remade: Vec<_> = operands(&uploaded, Op::CreateTexture)
             .into_iter()
-            .filter(|texture| texture[0] == 602 || texture[0] == 603)
+            .filter(|texture| {
+                texture[0] == IDS.compute.first_state + 2
+                    || texture[0] == IDS.compute.first_state + 3
+            })
             .collect();
         assert!(
             remade.is_empty(),
@@ -13375,11 +14303,11 @@ mod tests {
         let states: Vec<_> = [&u2, &u3]
             .iter()
             .flat_map(|list| operands(list, Op::CreateTexture))
-            .filter(|texture| texture[0] == 602)
+            .filter(|texture| texture[0] == IDS.compute.first_state + 2)
             .collect();
         let copies: Vec<_> = operands(&r3, Op::CopyTextureToTexture)
             .into_iter()
-            .filter(|copy| copy[0] == 602)
+            .filter(|copy| copy[0] == IDS.compute.first_state + 2)
             .collect();
         eprintln!(
             "P4 state 0 made after the first frame: {states:?}; its copies once on again: {copies:?}"
@@ -13674,7 +14602,8 @@ mod tests {
         assert!(
             operands(&uploaded, Op::CreateTexture)
                 .iter()
-                .all(|texture| texture[0] != 602 && texture[0] != 603),
+                .all(|texture| texture[0] != IDS.compute.first_state + 2
+                    && texture[0] != IDS.compute.first_state + 3),
             "the pass keeps its state textures"
         );
         assert_eq!(

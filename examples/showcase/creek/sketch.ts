@@ -34,6 +34,7 @@ import {
 	type WaterShape,
 } from '@null3d/water';
 import { createWind, type WindField } from '@null3d/wind';
+import { bounceGrid } from '../../lib/bounce-grid';
 import {
 	type CameraBounds,
 	createCinematic,
@@ -43,7 +44,7 @@ import {
 } from '../../lib/cinematic';
 import { collectCreations, withScene } from '../../lib/collected';
 import { watchCrawl } from '../../lib/crawl';
-import { EFFECT_LAYER, SUN_LAYERS } from '../../lib/layers';
+import { EFFECT_LAYER, PLANT_LAYER, SUN_LAYERS } from '../../lib/layers';
 import { reportLoading } from '../../lib/progress';
 import type { ShadowReach } from '../../lib/shadow-range';
 import { createShowcaseEffects } from '../../lib/showcase-effects';
@@ -51,9 +52,11 @@ import { isMood, type Mood, type MoodMix, moodMix, moodShare } from '../../lib/s
 import { createAir } from './air';
 import { createCliff } from './cliff';
 import { createClouds } from './clouds';
+import { createSedge, type Sedge } from './cover';
 import { createFlora } from './flora';
-import { createGarden, GARDEN_FILES, loadGarden } from './garden';
+import { createGarden, GARDEN_FILES, lanternFlames, loadGarden } from './garden';
 import {
+	CASTER_LAYER,
 	CLOUD_TOP,
 	cameraFloor,
 	createLand,
@@ -69,13 +72,23 @@ import {
 	UNREFLECTED_LAYER,
 	WATER,
 } from './land';
-import { createMoodSkies, SPRAY, sprayLight as sprayLightOf } from './lights';
-import { createCreekStage } from './look';
+import { createCloseLens } from './lens';
+import {
+	createLanternFire,
+	createMoodSkies,
+	leafGlow,
+	SPRAY,
+	sprayLight as sprayLightOf,
+} from './lights';
+import { createLips } from './lip';
+import { createCreekStage, STAGE } from './look';
 import { createPlants, loadPlants, PLANT_FILES, type Plants } from './plants';
+import { createRainbow } from './rainbow';
 import { SHOTS, WIDE, WIDE_LOOK } from './route';
 import { createCreekSound } from './sound';
 import { createSteps } from './steps';
-import { createStones, type Obstacle } from './stones';
+import { createStones, lipStones, type Obstacle } from './stones';
+import { loadScans } from './surfaces';
 import { placeValley } from './valley';
 
 // The camera route, which this scene's frames and the shared route check both read.
@@ -110,6 +123,40 @@ const CAUSTICS: Record<Mood, [number, number, number]> = {
 	Night: [0, 0, 0],
 	Studio: [0.08, 0.08, 0.08],
 };
+/**
+ * The view under the water. The water swallows red first, so the far bed fades into blue green, and
+ * the surface's underside mirrors the bed. The bed's own surface draws the ripples' light on it.
+ */
+const UNDER_WATER = {
+	density: 0.24,
+	absorption: [2.1, 0.85, 0.75],
+	color: [0.1, 0.34, 0.36],
+	mirror: 1,
+	bedCaustics: 0,
+} as const;
+/** The blue light that stays in the water when the air is dark, a linear color. */
+const DEEP_LIGHT = [0.02, 0.05, 0.1] as const;
+/**
+ * The stream with the sun low or just gone, when its banks shade it: the light that the water
+ * scatters, a linear color, the light that the ripples lay on the bed, and the light that the bed
+ * takes from the sky through the surface, as a factor of the scene's.
+ */
+const SHADED_WATER = {
+	Dawn: { scatter: [0, 0.05, 0.1], ripples: 0.8, bedLight: 2.6 },
+	Dusk: { scatter: [0, 0.02, 0.05], ripples: 0.5, bedLight: 2.4 },
+} as const;
+/**
+ * The angle across the sun's disc and the moon's, in radians, which widens a shadow's edge with the
+ * gap to its caster: the real one in clear air, and a wider one through dawn's haze and in the
+ * afterglow, whose light comes from a stretch of the sky.
+ */
+const SUN_DISC = { clear: 0.0093, hazy: 0.02 } as const;
+
+/** How strongly the ripples light the bed under a sun of that color: a low, red sun hardly does. */
+const rippleLight = (sun: readonly number[]): number => {
+	const total = (color: readonly number[]) => color.reduce((sum, part) => sum + part, 0);
+	return (total(sun) / total(CAUSTICS.Midday)) ** 2;
+};
 /** The least change of a look's share that Auto writes to the scene. */
 const LOOK_STEP = 0.005;
 /** The point that the camera looks at, over the garden's middle. */
@@ -137,8 +184,54 @@ export const BOUNDS: Omit<CameraBounds, 'ground'> = {
 	clearance: 0.15,
 };
 
+/**
+ * The garden's bounce light: the box of its probes, from under the rim to the statue's head, their
+ * spacing in meters, and the linear colors that a surface sends back, by how far it faces up. The
+ * stream sends back the color of its pale bed. The bake's rays stop at the water, so one layer of
+ * the probes stands just over it, and the stones under the water take their light from there.
+ */
+const BOUNCE = {
+	min: [-28, -7.95, -28],
+	max: [28, 8.05, 28],
+	spacing: 2,
+	samples: 128,
+	ground: [0.1, 0.085, 0.045],
+	rock: [0.12, 0.11, 0.095],
+	stream: [0.18, 0.17, 0.125],
+} as const;
+/**
+ * The open sky of the moods whose sun stands in the open: the share of it that clouds cover, its
+ * brightness as a factor, below one so its blue stays deep beside the sunlit ground, and how far the
+ * afternoon opens toward it, where midday opens the whole way.
+ */
+const OPEN_SKY = { cloud: 0.12, sky: 0.72, afternoon: 0.8 } as const;
+
 const { smoothstep } = math;
+/** The strength of the sharpening, which brings out the leaves, the tiles and the raked sand. */
+const SHARPEN = 0.3;
 const params = new URL(import.meta.url).searchParams;
+
+/** The lens's faint darkening toward the picture's corners. */
+const VIGNETTE = { intensity: 0.3, size: 1.1 } as const;
+
+/**
+ * How the eye adapts along the route in each mood: the middle of its range, in stops of light, and
+ * how far it opens and closes about it. Each middle is the mean that the eye asks for over an open
+ * view, the garden, a view under the water and one under the trees, so a mood keeps its brightness.
+ * It opens less by day, when more would turn the open view pale, and closes less at night, when more
+ * would lose the cliff in the dark.
+ */
+const EYE: Record<Mood, { middle: number; opens: number; closes: number }> = {
+	Auto: { middle: -0.85, opens: 1 / 6, closes: 1 / 3 },
+	Dawn: { middle: 0.96, opens: 1 / 3, closes: 1 / 3 },
+	Morning: { middle: -0.85, opens: 1 / 6, closes: 1 / 3 },
+	Midday: { middle: -0.38, opens: 1 / 6, closes: 1 / 3 },
+	Afternoon: { middle: -0.39, opens: 1 / 6, closes: 1 / 3 },
+	Golden: { middle: 0.04, opens: 1 / 6, closes: 1 / 3 },
+	Dusk: { middle: 0.62, opens: 1 / 3, closes: 1 / 3 },
+	Night: { middle: 2.16, opens: 1 / 3, closes: 1 / 6 },
+	Studio: { middle: 0, opens: 1 / 6, closes: 1 / 3 },
+};
 
 /** The effects that the Creek's HUD offers, which its controls answer. */
 export const SUPPORTED = {
@@ -151,9 +244,9 @@ const ALWAYS_REFLECT = params.get('reflect') === 'always';
 /** The reflection target's share of the render size that the address names, for the same bisect. */
 const REFLECT_SCALE = Number(params.get('reflection-scale')) || undefined;
 /**
- * The parts of the scene that the address leaves out, any of `plants`, `water`, `fog` and
- * `clouds`, for a bisect or a measure by difference. Without fog, the mist over the water goes too,
- * as the HUD's fog switch takes it. Without clouds, their dome stays.
+ * The parts and effects of the scene that the address leaves out, any of `plants`, `water`, `fog`,
+ * `clouds`, `bounce` and `exposure`, for a bisect or a measure by difference. Without fog, the mist
+ * over the water goes too, as the HUD's fog switch takes it. Without clouds, their dome stays.
  */
 const WITHOUT = new Set((params.get('without') ?? '').split(',').filter(Boolean));
 /**
@@ -174,8 +267,8 @@ const LATER = { group: 'detail', progressive: true } as const;
  */
 const CASCADE_PROBE = params.has('cascade-probe');
 /**
- * The light's rays at the start: `on` draws them across the valley, and `garden` draws them finely
- * near the camera, for a low view among the trees.
+ * The light's rays at the start: on across the valley, unless the address says `off`. `garden` draws
+ * them finely near the camera, for a low view among the trees.
  */
 const SHAFTS = params.get('shafts');
 /**
@@ -189,11 +282,10 @@ const STILL_ROUTE = params.has('still-route');
  */
 const RENDER_SCALE = Number(params.get('render-scale')) || undefined;
 /**
- * False when the address asks for the sun's contact shadows and the scene's screen-space bounce
- * light: the demo draws without them, because their passes cost a share of the frame and the
- * pictures with and without them are the same at Low, Medium and High.
+ * True draws the sun's contact shadows and the scene's bounce light, at the preset's own settings.
+ * `?effects=off` leaves both out, for a cost run or a bisect.
  */
-const EFFECTS = params.get('effects') === 'on';
+const EFFECTS = params.get('effects') !== 'off';
 /**
  * The strength of a gust that the address sends, and the sketch time when it sends it. A held frame
  * runs no update, so a picture test names the send in its address. The place is the camera's, and
@@ -274,8 +366,8 @@ const FOAM_BOX = { origin: [LIPS.west - 1, 9], size: [LIPS.east - LIPS.west + 2,
  * are its own, and its ends lie square across the creek, on the lips' straight edges, so the water
  * ends where the rim does. The shape gives the bed and the current at each point, so every part of
  * the water carries the creek's own flow, out of the pool both ways. The stones that break the
- * surface give it the foam. The reflection draws layer 0 alone, which leaves out what lies on or
- * under the water.
+ * surface give it the foam. The reflection draws layer 0 and the plants, which leaves out what lies
+ * on or under the water.
  */
 function createCreekWater(
 	ctx: SketchContext,
@@ -310,30 +402,34 @@ function createCreekWater(
 		shapes: [sheet],
 		level: WATER,
 		camera,
-		layers: 1,
+		layers: 1 | PLANT_LAYER,
 		// The creek runs smooth between its foam: the swell is a tenth of a lake's, and the fine
 		// ripples are faint, so a low view along the water shows no even lines of them.
 		waveAmplitude: 0.1,
-		ripple: 0.35,
+		ripple: 0.2,
 		wind,
 		...(reflectScale !== undefined && { reflectionScale: reflectScale }),
 		...(alwaysReflect && { reflectionEvery: { low: 1, medium: 1, high: 1, ultra: 1 } }),
+		// The water takes its depth from the stream's own bed, so the strip over each lip keeps the
+		// creek's color where the ground behind it falls away.
 		bed: 'shape',
-		// The stream's own bed gives the water all its depth. Its tint absorbs so little over that
-		// depth that the pale bed shows through everywhere, as the concept's shallow creek does.
+		// The tint absorbs so little over the creek's depth that the pale bed shows through
+		// everywhere, as the concept's shallow creek does.
 		material: {
 			alphaMode: 'opaque',
-			attenuationColor: '#5b97a2',
-			attenuationDistance: 4,
+			attenuationColor: '#3f9aa8',
+			attenuationDistance: 2.8,
 		},
 		// The stones' own trails carry the foam downstream both ways from the pool, so the map draws
 		// round marks with no stretch of its own: a trail as long as the reach adds none. On High its
 		// texels are 2 cm, so no step shows in the foam's outline close up.
+		// A slow stream carries thin foam, which its bed shows through.
+		foamOpacity: 0.85,
 		foam: foamMap(
 			ctx,
 			obstacles.map((stone) => ({
 				...stone,
-				...(stone.x < POOL.x && { reach: FOAM_REACH_WEST }),
+				...(stone.x < POOL.x && { reach: stone.reach ?? FOAM_REACH_WEST }),
 			})),
 			{
 				origin: FOAM_BOX.origin,
@@ -408,15 +504,23 @@ export default defineSketch(async (ctx) => {
 	const maps = grownFirst ? await Promise.all([sky, assets.builtinEnvironment('room')]) : undefined;
 	const sun = scene.createDirectionalLight({
 		castShadows: tierCastShadows,
-		layers: SUN_LAYERS,
+		layers: SUN_LAYERS | CASTER_LAYER,
 		// Two cascades over a wider distance: one box fitted to the camera dropped casters at its
 		// edge as the camera moved, which made the shadows under the trees change.
-		shadow: { distance: SHADOW_REACH.distance, normalBias: 0.04, cascades: 2 },
+		shadow: {
+			distance: SHADOW_REACH.distance,
+			normalBias: 0.04,
+			cascades: 2,
+			angularSize: SUN_DISC.clear,
+		},
 	});
-	// Bloom, auto exposure and the vignette start off; the HUD's Post buttons turn each on. Ambient
-	// occlusion starts on, so the scene's shadows read.
+	// Each mood sets its own automatic exposure; the HUD's Post buttons turn each effect on or off.
+	const vignettes = !WITHOUT.has('vignette');
 	post.set({
+		vignette: vignettes && VIGNETTE,
 		ao: { radius: 0.5 },
+		// The stones' shaded sides and the lane under the trees open up, and the bright foam holds back.
+		localExposure: { shadows: 0.7, highlights: 0.85 },
 		bloom: tierBloom ? { blend: 'add', intensity: 0.2, threshold: 1 } : false,
 	});
 	const camera = scene.createPerspectiveCamera({
@@ -424,7 +528,7 @@ export default defineSketch(async (ctx) => {
 		near: 0.05,
 		// Past the cloud's dome, which carries the sea of cloud to the horizon.
 		far: 2000,
-		layers: 1 | UNREFLECTED_LAYER | EFFECT_LAYER,
+		layers: 1 | UNREFLECTED_LAYER | EFFECT_LAYER | PLANT_LAYER,
 		// The camera takes the route's opening pose at once, so even a frame drawn before the
 		// route's first step shows the opening view, never the origin inside the far bank.
 		position: WIDE,
@@ -440,8 +544,10 @@ export default defineSketch(async (ctx) => {
 	/** A scratch place for the camera, which the gust control reads. */
 	const here: number[] = [0, 0, 0];
 
-	const land = createLand(ctx, detail.land, detail.texture);
-	createCliff(ctx, land.rim, detail.texture);
+	const scans = await loadScans(ctx);
+	const land = createLand(ctx, detail.land, scans);
+	const wallShrubs = createCliff(ctx, land.rim, scans);
+	createLips(ctx, scans);
 	page.post('loading', 'Gathering the cloud');
 	const clouds = await createClouds(ctx, quality.preset, CLOUD_OPTIONS);
 	page.post(
@@ -461,7 +567,7 @@ export default defineSketch(async (ctx) => {
 	if (!grownFirst) page.post('growing', { done: 0, total: groups });
 	const garden = grownFirst ? loadGarden(ctx) : firstFrame.then(() => loadGarden(ctx, LATER));
 	const gardenModels = grownFirst ? await garden : undefined;
-	if (gardenModels) createGarden(ctx, gardenModels, detail.rock, detail.texture);
+	if (gardenModels) createGarden(ctx, gardenModels, detail.rock, scans);
 	else {
 		// The page's loading card waits for the garden to stand, or for its load to fail.
 		engine.settleAfter(
@@ -470,7 +576,7 @@ export default defineSketch(async (ctx) => {
 				// shows in one frame. The sun's shadow fit takes the garden in when it shows, so its edge
 				// can move for a frame or two; the picture references are drawn from the settled scene.
 				const collected = collectCreations(scene);
-				createGarden(withScene(ctx, collected.scene), models, detail.rock, detail.texture);
+				createGarden(withScene(ctx, collected.scene), models, detail.rock, scans);
 				collected.hide();
 				await Promise.all([scene.warmUp(), engine.resident(LATER.group)]);
 				collected.show();
@@ -481,18 +587,24 @@ export default defineSketch(async (ctx) => {
 			{ beforeFirstFrame: true },
 		);
 	}
-	createSteps(ctx, detail.rock, detail.texture);
+	createSteps(ctx, detail.rock, scans);
 	const stones = createStones(
 		ctx,
-		detail.rock,
-		detail.texture,
+		scans,
 		gardenModels?.boulders ?? garden.then((models) => models.boulders),
 	);
+	/** The garden's plants, with the shrubs that root in the wall. */
+	const planted = () => {
+		const valley = placeValley();
+		return { ...valley, plants: [...valley.plants, ...wallShrubs] };
+	};
 	let plants: Plants | undefined;
+	let sedge: Sedge | undefined;
 	if (!WITHOUT.has('plants')) {
 		if (grownFirst) {
 			page.post('loading', 'Planting the garden');
-			plants = createPlants(ctx, wind, placeValley(), await loadPlants(ctx));
+			plants = createPlants(ctx, wind, planted(), await loadPlants(ctx), scans);
+			sedge = await createSedge(ctx, wind, camera);
 		} else
 			engine.settleAfter(
 				firstFrame
@@ -501,11 +613,19 @@ export default defineSketch(async (ctx) => {
 						// The plants join hidden, so their pipelines and their group's textures are ready
 						// before they show in one frame.
 						const collected = collectCreations(scene);
-						const made = createPlants(withScene(ctx, collected.scene), wind, placeValley(), models);
+						const made = createPlants(
+							withScene(ctx, collected.scene),
+							wind,
+							planted(),
+							models,
+							scans,
+						);
 						collected.hide();
+						sedge = await createSedge(ctx, wind, camera);
 						await Promise.all([scene.warmUp(), engine.resident(LATER.group)]);
 						collected.show();
 						plants = made;
+						plants.setGlow(leafGlow(look));
 						stood();
 					}, failed),
 				{ beforeFirstFrame: true },
@@ -523,7 +643,7 @@ export default defineSketch(async (ctx) => {
 				REFLECT_SCALE as 0.25 | 0.5 | 1 | undefined,
 				wind.field,
 			);
-	const underwater = water && createUnderwater(ctx, camera, water);
+	const underwater = water && createUnderwater(ctx, camera, water, UNDER_WATER);
 	// A fall at each lip, where the creek's sheet ends: it leaves with the creek's own width, drops
 	// close to the rock under the lip and into the cloud. It lies past the water's edge, so the
 	// reflection leaves it out.
@@ -540,27 +660,39 @@ export default defineSketch(async (ctx) => {
 						speed: FALL.speed,
 						drop: FALL.drop,
 						spread: FALL.spread,
+						narrow: FALL.narrow,
 						apron: FALL.apron,
-						// The cloud draws before the falls, so each fall fades out into it below the cloud's
-						// tops, and its water bursts into mist over the drop above them.
-						fadeBelow: CLOUD_TOP,
+						// Fine enough that the water turns over the lip as a curve.
+						mesh: { across: 48, down: 64 },
+						// The cloud draws before the falls, so each fall melts over its last third into the
+						// spray that climbs round its foot.
+						fadeBelow: CLOUD_TOP + FALL.melt,
+						fadeDepth: FALL.melt,
+						clearDepth: FALL.clear,
+						clearColor: FALL.color,
+						stones: lipStones(x).map(({ along, size }) => [along, size] as const),
 						// The cloud draws the bright mist at each fall's foot, so the fall makes none of its
 						// own, which its spray light would draw greyer over the cloud's.
 						mist: 0,
+						// White water in open shade is a pale grey blue, so its ropes and its froth show.
+						material: { color: '#dde6ea' },
 						layers: UNREFLECTED_LAYER,
 						wind: wind.field,
 					});
 				}),
 			)
 		: [];
+	const rainbow = water && !WITHOUT.has('rainbow') ? createRainbow(ctx, camera) : undefined;
 	const flora = await createFlora(ctx);
-	// The bare garden has no crowns yet, so no leaves fall; the mist and the motes still drift.
+	// The bare garden has no crowns yet, so no leaves fall; the mist still drifts.
 	const air = await createAir(ctx, [], wind.field);
 	// The creek, the falls, the wind and the leaves, which the page's speaker button starts.
 	const sound = createCreekSound(ctx, camera, wind);
 	const fit = () => {
 		stones.fit(quality.preset);
+		land.setRelief(quality.settings.parallax && !WITHOUT.has('relief'));
 		clouds.fit(quality.preset);
+		sedge?.fit();
 	};
 	fit();
 
@@ -585,23 +717,78 @@ export default defineSketch(async (ctx) => {
 	const STUDIO: MoodMix = { from: 'Studio', to: 'Studio', share: 0 };
 	/** The light of the caustics on the stream's bed, blended between the look's moods. */
 	const caustics: [number, number, number] = [0, 0, 0];
+	/** The width of the main light's disc now, kept and written in place. */
+	const disc: { angularSize: number } = { angularSize: SUN_DISC.clear };
+	/** The light that the water scatters in the view under it: the air's, and a little of its own. */
+	const underAir: [number, number, number] = [0, 0, 0];
+	/** The part of that light that the look sets, whatever the air's color. */
+	const deepLight: [number, number, number] = [...DEEP_LIGHT];
 	quality.onChange(() => {
 		fit();
 	});
 	// The moods' own sky lights, which only dusk, dawn and golden hour turn up.
 	const moodSkies = createMoodSkies(scene);
-	/** Gives the scene a look: its fireflies, its air and its water's caustics. */
+	const lanternFire = createLanternFire(ctx, lanternFlames());
+	/** False while the fireflies' switch is off. */
+	let fireflies = true;
+	/** Lights the fireflies that the hour calls for. */
+	const showFireflies = () =>
+		flora.nightLights(fireflies ? moodShare(look, 'Night') + moodShare(look, 'Dusk') : 0);
+	/** How far the sky has opened now, from 0 to 1. */
+	let openSky = 0;
+	/** The eye's settings, kept and written in place, so a change of look allocates nothing. */
+	const eye = { minEv: 0, maxEv: 0, compensation: 0, speedUp: 0.5, speedDown: 0.35 };
+	let adapts = !WITHOUT.has('exposure');
+	const showEye = (): void => {
+		const from = EYE[look.from];
+		const to = EYE[look.to];
+		const middle = math.lerp(from.middle, to.middle, look.share);
+		// The range counts the scene's light, so a brighter picture stands lower in it.
+		eye.minEv = -middle - math.lerp(from.opens, to.opens, look.share);
+		eye.maxEv = -middle + math.lerp(from.closes, to.closes, look.share);
+		eye.compensation = -middle;
+		post.set({ autoExposure: adapts && eye });
+	};
+	/** Gives the scene a look: its fireflies, its air and the ripples' light on the stream's bed. */
 	const showLook = (mix: MoodMix): void => {
 		look.from = mix.from;
 		look.to = mix.to;
 		look.share = mix.share;
+		const opened = moodShare(look, 'Midday') + OPEN_SKY.afternoon * moodShare(look, 'Afternoon');
+		clouds.setClear(opened);
+		if (opened !== openSky)
+			stage.setWeather({
+				cloud: math.lerp(STAGE.cloudCoverage, OPEN_SKY.cloud, opened),
+				sky: math.lerp(1, OPEN_SKY.sky, opened),
+			});
+		openSky = opened;
 		moodSkies.setLook(look);
-		flora.nightLights(moodShare(look, 'Night') + moodShare(look, 'Dusk'));
+		clouds.setEvening(moodShare(look, 'Dusk'));
+		lanternFire.setLook(look);
+		plants?.setGlow(leafGlow(look));
+		showFireflies();
+		showEye();
 		air.setLook(look);
 		const a = CAUSTICS[look.from];
 		const b = CAUSTICS[look.to];
 		for (let c = 0; c < 3; c++) caustics[c] = math.lerp(a[c] as number, b[c] as number, look.share);
-		water?.setCaustics(caustics);
+		const dawn = moodShare(look, 'Dawn');
+		const dusk = moodShare(look, 'Dusk');
+		const open = 1 - dawn - dusk;
+		// The light comes from a wider stretch of the sky in both, so its shadows blur more.
+		disc.angularSize = math.lerp(SUN_DISC.hazy, SUN_DISC.clear, open);
+		sun.setShadow(disc);
+		// The bed's own surface draws the light that the ripples gather, so real shadows cut it. The
+		// water's surface lays none of its own over it.
+		const { Dawn, Dusk } = SHADED_WATER;
+		const ripples = rippleLight(caustics) * open + Dawn.ripples * dawn + Dusk.ripples * dusk;
+		stones.setRipples(ripples);
+		land.setBed(ripples, open + Dawn.bedLight * dawn + Dusk.bedLight * dusk);
+		for (let c = 0; c < 3; c++)
+			deepLight[c] =
+				(DEEP_LIGHT[c] as number) +
+				(Dawn.scatter[c] as number) * dawn +
+				(Dusk.scatter[c] as number) * dusk;
 	};
 	const choose = (mood: Mood) => {
 		stage.set(mood);
@@ -618,24 +805,33 @@ export default defineSketch(async (ctx) => {
 		stage,
 		start: {
 			sky: true,
-			// Every showcase starts with the air clear, and the HUD's Fog switch adds the haze.
-			// `?fog=on` starts the haze on, as a cost run and a picture need it with the shafts.
-			fog: params.get('fog') === 'on',
-			shafts: SHAFTS === 'on' || SHAFTS === 'garden',
-			fireflies: false,
+			// The haze and the sun's rays through it give the scene its depth, so both start on.
+			// `?fog=off` and `?shafts=off` start without them, for a cost run or a bisect.
+			fog: params.get('fog') !== 'off',
+			shafts: SHAFTS !== 'off',
+			fireflies: true,
 			shadows: tierCastShadows,
 			ao: true,
 			environment: true,
 			bloom: tierBloom,
 			dof: false,
-			exposure: false,
-			vignette: false,
+			exposure: adapts,
+			vignette: vignettes,
 		},
 		supported: SUPPORTED,
+		own: ['exposure', 'vignette'],
 		apply(id, on) {
 			switch (id) {
+				case 'exposure':
+					adapts = on;
+					showEye();
+					break;
+				case 'vignette':
+					post.set({ vignette: on && VIGNETTE });
+					break;
 				case 'fireflies':
-					air.setFireflies(on);
+					fireflies = on;
+					showFireflies();
 					break;
 				case 'fog':
 					// The mist over the water is haze too, so the fog switch hides it with the fog. The
@@ -691,6 +887,9 @@ export default defineSketch(async (ctx) => {
 		falls[1]?.setLight(eastLight);
 	};
 	// The clouds and the falls take the air's color now too, since a held frame runs no update.
+	/** The bow follows the eye and the sun. The moon and the afterglow draw none. */
+	const bendLight = () =>
+		rainbow?.update(stage.light, 1 - moodShare(look, 'Night') - moodShare(look, 'Dusk'));
 	clouds.update(stage.airColor, stage.light);
 	lightFalls();
 
@@ -703,8 +902,31 @@ export default defineSketch(async (ctx) => {
 	});
 	// The camera stands at the route's opening pose now, so the shadows reach as far as it needs.
 	controls.fitShadows();
+	post.set({ sharpen: SHARPEN });
+	bendLight();
+	const closeLens = createCloseLens(ctx, target, WATER);
 	/** True once the address's gust has been sent, so one send reaches the field. */
 	let gustSent = false;
+	// The shade takes the light that the sunlit ground and rock beside it send back. The plants stay
+	// out of the bake, since a ray would meet their leaf cards as solid walls.
+	const bounce = WITHOUT.has('bounce')
+		? undefined
+		: bounceGrid(ctx, params, {
+				file: new URL('./bounce-light.json', import.meta.url),
+				box: { min: BOUNCE.min, max: BOUNCE.max },
+				spacing: BOUNCE.spacing,
+				samples: BOUNCE.samples,
+				layers: 1,
+				albedo: (object, _instance, normal) => {
+					const up = normal[1] as number;
+					if (up > 0.999 && object !== land.ground) return BOUNCE.stream;
+					return up > 0.55 ? BOUNCE.ground : BOUNCE.rock;
+				},
+			});
+	if (grownFirst) {
+		await bounce?.ready;
+		bounce?.update();
+	}
 	const crawl = watchCrawl(ctx, () => page.post('too-heavy', {}));
 
 	return {
@@ -726,6 +948,7 @@ export default defineSketch(async (ctx) => {
 			// The field's box follows the camera, so it steps before anything reads it.
 			wind.update();
 			plants?.update();
+			bounce?.update();
 			stage.update(dt);
 			clouds.update(stage.airColor, stage.light);
 			lightFalls();
@@ -748,11 +971,18 @@ export default defineSketch(async (ctx) => {
 				camera.setPosition(px, py, pz);
 				camera.lookAt(tx, ty, tz);
 			}
+			bendLight();
 			// After the camera moves, so the view under the water turns the frame the camera dips.
-			underwater?.update(stage.airColor, caustics);
+			for (let c = 0; c < 3; c++)
+				underAir[c] = (stage.airColor[c] as number) + (deepLight[c] as number);
+			underwater?.update(underAir, caustics);
 			const lens = controls.lens();
+			camera.getPosition(here);
+			closeLens(here, lens === null && film.mode === 'auto');
 			if (lens) post.set(lens);
 			water?.update();
+			// The sedge's blades are culled by the frame's own view.
+			sedge?.update();
 		},
 		onLateUpdate(dt) {
 			// The particles start where the frame's objects stand, after the wind's field has stepped.

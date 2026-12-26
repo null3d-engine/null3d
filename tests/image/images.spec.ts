@@ -7,18 +7,21 @@ import { expect, type Page, test } from '@playwright/test';
 import { readSwitches } from '../../bench/lib/parity.ts';
 import { watchConsole } from '../../packages/cli/src/page.js';
 import { recordedWords } from '../../packages/cli/src/shader-words.js';
+import { lostDraws } from '../lib/browser-test.js';
 import {
 	clearCandidate,
 	environmentNamed,
 	type ImageRun,
 	imageProblems,
 	referenceDigest,
+	reportProblems,
 	runIn,
 	runWordList,
 	sharedReferenceProblems,
 	tiersOf,
 	unlistedWordProblems,
 } from '../lib/images.ts';
+import { lostDrawProblems } from '../lib/lost-draws.ts';
 import { loadResult } from '../lib/page-result.ts';
 import { failureText, type ItemResult } from '../lib/runs.ts';
 import { IMAGE_RUNS, IMAGE_TESTS } from './manifest.ts';
@@ -55,14 +58,18 @@ async function runProblems(
 		);
 		results.set(run.id, result);
 		const first = run.sameAs === undefined ? undefined : results.get(run.sameAs);
-		const found = result.ok
-			? [
-					...imageProblems(run, result, place, first?.ok ? first : undefined),
-					...(await wordProblems(page, run)),
-				]
-			: [failureText(result)];
+		// A picture that lacks a draw is no candidate for a reference, so nothing compares or saves it.
+		const lost = lostDrawProblems(lostDraws.take(page));
+		const found = !result.ok
+			? [failureText(result), ...lost]
+			: lost.length > 0
+				? lost
+				: [
+						...imageProblems(run, result, place, first?.ok ? first : undefined),
+						...(await wordProblems(page, run)),
+					];
 		const where = run.mode?.name ?? run.tier;
-		for (const problem of [...found, ...pageErrors.splice(0)])
+		for (const problem of [...found, ...reportProblems(pageErrors.splice(0), run.reports)])
 			problems.push(`${where}: ${problem}`);
 	}
 	return problems;

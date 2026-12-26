@@ -78,7 +78,7 @@
 //! With the depth prepass, each camera view first draws its opaque draws' depth, from the same
 //! index list and draw records, with each draw's own vertex shader and a fragment shader that
 //! writes nothing ([`Prepass::OwnVertexShader`], [`opaque`]). The opaque pass then shades only
-//! where its depth equals the prepass's.
+//! where its depth equals the prepass's. A mirror view draws its opaque draws once, without it.
 //!
 //! # Memory
 //!
@@ -98,8 +98,9 @@ mod transparent;
 
 use std::collections::TryReserveError;
 
+use null3d_core::alloc::keep_blocks;
 use null3d_core::cells::CELL_SHIFT;
-use null3d_core::culling::{BucketedCull, NO_BUCKET};
+use null3d_core::culling::{BucketedCull, CullSpace, NO_BUCKET};
 use null3d_core::handle::Handle;
 use null3d_core::instances::InstanceBatch;
 use null3d_core::snapshot::SCENE_TARGET;
@@ -117,6 +118,7 @@ use crate::bounce::BounceIds;
 use crate::cells::CellCulling;
 use crate::cloud_history::CloudHistoryIds;
 use crate::cloud_noise;
+use crate::cloud_shadow::{CloudShadowIds, CloudShadowPass};
 use crate::compute::ComputePassIds;
 use crate::debug_lines::LinesPass;
 use crate::dfg;
@@ -127,21 +129,23 @@ use crate::exposure::ExposureIds;
 use crate::final_pass::FinalIds;
 use crate::fog_volume::FogVolumeIds;
 use crate::frame::{
-    CanvasOutput, FrameBuilder, FrameInput, HaltFigures, KeyCounts, MaterialStorage, MeshBuffers,
-    ParityLists, RecordError, SceneSettings, StillMarks, UploadArena, bind_frame_group, drawn_rows,
-    joined_rows, settled, unbound_buffer_bytes,
+    AddedRows, CanvasOutput, FrameBuilder, FrameInput, HIDDEN, HaltFigures, KeyCounts,
+    LayoutWanted, MaterialStorage, MeshBuffers, ParityLists, RecordError, SceneSettings,
+    StillMarks, UploadArena, bind_frame_group, drawn_rows, joined_rows, out_of_memory, settled,
+    unbound_buffer_bytes,
 };
 use crate::frame_graph::{
     DrawnViews, FrameGraph, GraphIds, PrepassColor, Role, ShadowPasses, TilePasses,
 };
 use crate::fullscreen::FullscreenIds;
 use crate::graph::{GraphError, RenderGraph, RenderScale};
-use crate::levels::FadeListing;
 use crate::light_grid::{LightGrid, LightGrids, LightLimits};
+use crate::local_exposure::LocalExposureIds;
 use crate::materials::{MATERIAL_FLOATS, MATERIAL_TEXELS};
 use crate::meshes::{MeshMoves, MeshSlot, MeshStorage, Packing};
 use crate::moment::MomentIds;
 use crate::motion::MotionIds;
+use crate::motion_blur::MotionBlurIds;
 use crate::occlusion::Occluders;
 use crate::output::{Antialias, SceneColor};
 use crate::particles::{ParticleIds, ParticlePass};
@@ -216,8 +220,10 @@ mod ids {
         pub MOTION_VIEW = DOF + 1, 1;
         /// The motion pass's block: the last frame's view and clock.
         pub MOTION_BLOCK = MOTION_VIEW + 1, 1;
+        /// The uniform buffer of motion blur's steps.
+        pub MOTION_BLUR = MOTION_BLOCK + 1, 1;
         /// The particle systems' buffers, three for each system from here.
-        pub PARTICLE_BUFFERS = MOTION_BLOCK + 1, ParticleIds::BUFFERS;
+        pub PARTICLE_BUFFERS = MOTION_BLUR + 1, ParticleIds::BUFFERS;
         /// The table of object ranges, which the vertex shaders of custom materials that read an
         /// instance's index or an object's id search.
         pub OBJECT_RANGES = PARTICLE_BUFFERS + ParticleIds::BUFFERS, 1;
@@ -227,8 +233,10 @@ mod ids {
         pub SUBSURFACE = PROBE_LISTS + 1, 1;
         /// The uniform buffer of the physical sky's values.
         pub PHYSICAL_SKY = SUBSURFACE + 1, 1;
+        /// The uniform buffers of the map of the clouds' shadows: its own, then its sky's values.
+        pub CLOUD_SHADOW = PHYSICAL_SKY + 1, 2;
         /// The uniform buffer of the full-screen passes' blocks.
-        pub FULLSCREEN = PHYSICAL_SKY + 1, 1;
+        pub FULLSCREEN = CLOUD_SHADOW + 2, 1;
         /// The uniform buffer of screen-space reflections' steps.
         pub SSR = FULLSCREEN + 1, 1;
         /// The uniform buffer of screen-space bounce light's steps.
@@ -237,8 +245,10 @@ mod ids {
         pub FOG_VOLUME = BOUNCE + 1, 1;
         /// The uniform buffer of the automatic exposure's meter.
         pub EXPOSURE = FOG_VOLUME + 1, 1;
+        /// The uniform buffer of local exposure's steps.
+        pub LOCAL_EXPOSURE = EXPOSURE + 1, 1;
         /// The still-camera accumulation's blend's values.
-        pub ACCUMULATE = EXPOSURE + 1, 1;
+        pub ACCUMULATE = LOCAL_EXPOSURE + 1, 1;
         /// The settings of the final pass's still build, which draws a still view's accumulated
         /// color.
         pub STILL_SETTINGS = ACCUMULATE + 1, 1;
@@ -362,14 +372,20 @@ mod ids {
         pub SKY_TABLES = MOMENT_SEARCH + 1, crate::physical_sky::TEXTURES;
         /// The noise field of the volumetric cloud tier, which the renderer makes at its first use.
         pub CLOUD_NOISE = SKY_TABLES + crate::physical_sky::TEXTURES, 1;
+        /// The view of the layer that holds the map of the clouds' shadows.
+        pub CLOUD_SHADOW_VIEW = CLOUD_NOISE + 1, 1;
+        /// The texels that the map binds in the place of the noise field and of the sky's tables.
+        pub CLOUD_SHADOW_FIELD = CLOUD_SHADOW_VIEW + 1, 2;
         /// The automatic exposure's cells, its texel, which the final pass reads, and its stored
         /// texel.
-        pub EXPOSURE_CELLS = CLOUD_NOISE + 1, 1;
+        pub EXPOSURE_CELLS = CLOUD_SHADOW_FIELD + 2, 1;
         pub EXPOSURE_TEXEL = EXPOSURE_CELLS + 1, 1;
         pub EXPOSURE_STORED = EXPOSURE_TEXEL + 1, 1;
+        /// The targets of local exposure's steps.
+        pub LOCAL_EXPOSURE_TEXTURES = EXPOSURE_STORED + 1, crate::local_exposure::STEPS as u32;
         /// The blank color grading table and outline mask that the final pass's still build owns,
         /// so that it never destroys the final pass's.
-        pub STILL_BLANK_LUT = EXPOSURE_STORED + 1, 1;
+        pub STILL_BLANK_LUT = LOCAL_EXPOSURE_TEXTURES + crate::local_exposure::STEPS as u32, 1;
         pub STILL_BLANK_OUTLINE = STILL_BLANK_LUT + 1, 1;
         /// Two pairs of the reflection probes' maps and the chain that each probe's filter draws
         /// through (see [`crate::probes::ProbeTextures`]).
@@ -438,9 +454,11 @@ mod ids {
         pub FOG_SAMPLER = FULLSCREEN_SAMPLER + 1, 1;
         /// The linear sampler of the automatic exposure's meter.
         pub EXPOSURE_SAMPLER = FOG_SAMPLER + 1, 1;
+        /// The linear sampler of local exposure's steps.
+        pub LOCAL_EXPOSURE_SAMPLER = EXPOSURE_SAMPLER + 1, 1;
         /// The linear sampler of the first step of the two-step pass's color grading table, which
         /// it owns so that it never destroys the final pass's.
-        pub OUTPUT_LUT_SAMPLER = EXPOSURE_SAMPLER + 1, 1;
+        pub OUTPUT_LUT_SAMPLER = LOCAL_EXPOSURE_SAMPLER + 1, 1;
         /// The color grading table's sampler that the final pass's still build owns.
         pub STILL_LUT_SAMPLER = OUTPUT_LUT_SAMPLER + 1, 1;
         /// The linear sampler of temporal anti-aliasing's history.
@@ -453,8 +471,12 @@ mod ids {
         pub CLOUD_HISTORY_SAMPLER = CLOUD_SAMPLER + 1, 1;
         /// The sampler of the texel that particle systems without a wind field bind.
         pub PARTICLE_WIND_SAMPLER = CLOUD_HISTORY_SAMPLER + 1, 1;
+        /// The linear sampler of motion blur's steps.
+        pub MOTION_BLUR_SAMPLER = PARTICLE_WIND_SAMPLER + 1, 1;
+        /// The sampler of the texels that the map of the clouds' shadows binds in others' places.
+        pub CLOUD_SHADOW_SAMPLER = MOTION_BLUR_SAMPLER + 1, 1;
         /// The samplers of materials' maps.
-        pub SAMPLERS = PARTICLE_WIND_SAMPLER + 1, FALLBACK_IDS - SAMPLERS;
+        pub SAMPLERS = CLOUD_SHADOW_SAMPLER + 1, FALLBACK_IDS - SAMPLERS;
     }
 
     id_table! { COMPUTE_PIPELINE_IDS:
@@ -502,8 +524,10 @@ mod ids {
         pub PARTICLE_DEPTH_COPY_GROUP = PARTICLE_DEPTH_GROUPS + MAX_VIEWS as u32, 1;
         /// The physical sky's bind groups, after the particles'.
         pub SKY_GROUPS = PARTICLE_DEPTH_COPY_GROUP + 1, crate::physical_sky::GROUPS;
+        /// The bind groups of the map of the clouds' shadows.
+        pub CLOUD_SHADOW_GROUP = SKY_GROUPS + crate::physical_sky::GROUPS, 3;
         /// The bind group of each full-screen pass, by its view's place, after the physical sky's.
-        pub FULLSCREEN_GROUPS = SKY_GROUPS + crate::physical_sky::GROUPS, MAX_VIEWS as u32;
+        pub FULLSCREEN_GROUPS = CLOUD_SHADOW_GROUP + 3, MAX_VIEWS as u32;
         /// The bind group of each step of screen-space reflections, after the full-screen passes'.
         pub SSR_GROUPS = FULLSCREEN_GROUPS + MAX_VIEWS as u32, crate::ssr::STEPS as u32;
         /// The bind group of each step of screen-space bounce light, after screen-space
@@ -524,9 +548,11 @@ mod ids {
         pub FOG_GROUPS = MATERIAL_SCENE_GROUPS + 2, crate::fog_volume::GROUPS;
         /// The bind groups of the automatic exposure's meter, after the fog's.
         pub EXPOSURE_GROUPS = FOG_GROUPS + crate::fog_volume::GROUPS, crate::exposure::GROUPS;
+        /// The bind group of each step of local exposure, after the meter's.
+        pub LOCAL_EXPOSURE_GROUPS = EXPOSURE_GROUPS + crate::exposure::GROUPS, crate::local_exposure::STEPS as u32;
         /// The motion pass's frame group for each frame parity and each slot of the streamed ring,
         /// whose slot before it holds the last frame's dynamic rows.
-        MOTION_FRAME_GROUPS = EXPOSURE_GROUPS + crate::exposure::GROUPS, 2 * RING;
+        MOTION_FRAME_GROUPS = LOCAL_EXPOSURE_GROUPS + crate::local_exposure::STEPS as u32, 2 * RING;
         /// Group 0 of each compute pass. WebGL2 runs no compute pass, so nothing uses this band,
         /// and it keeps the builder's table the same shape as the other path's.
         pub COMPUTE_GROUPS = MOTION_FRAME_GROUPS + 2 * RING, MAX_VIEWS as u32;
@@ -545,8 +571,10 @@ mod ids {
         /// The bind group of GPU picking's resolve pass, after the one-sample layer's. It numbers
         /// with the other groups, not with the buffers, so that a view's group cannot take its id.
         pub PICK_GROUP = SINGLE_GROUPS + SingleIds::GROUPS, 1;
-        /// The bind groups of materials' maps, after the pick's.
-        pub TEXTURE_GROUPS = PICK_GROUP + 1, FALLBACK_IDS - TEXTURE_GROUPS;
+        /// The bind group of each step of motion blur, after the pick's.
+        pub MOTION_BLUR_GROUPS = PICK_GROUP + 1, crate::motion_blur::STEPS as u32;
+        /// The bind groups of materials' maps, after motion blur's.
+        pub TEXTURE_GROUPS = MOTION_BLUR_GROUPS + crate::motion_blur::STEPS as u32, FALLBACK_IDS - TEXTURE_GROUPS;
         /// The bind group of each layer that the fragment form of a compute pass draws.
         pub FALLBACK_GROUPS = FALLBACK_IDS,
             MAX_VIEWS as u32 * crate::fullscreen::MAX_FALLBACK_LAYERS;
@@ -604,6 +632,8 @@ pub struct CpuCulledConfig {
     /// True to draw each camera view's opaque objects' depth in a depth prepass, before the opaque
     /// pass shades them.
     pub depth_prepass: bool,
+    /// True to draw the depth prepass in the mirror views too, for a benchmark that measures it.
+    pub mirror_prepass: bool,
     /// How a depth prepass that a screen step splits from the opaque pass starts the stand-in
     /// color that it never draws.
     pub prepass_color: PrepassColor,
@@ -627,6 +657,7 @@ impl Default for CpuCulledConfig {
             cell_culling: true,
             light_limits: LightLimits::default(),
             depth_prepass: false,
+            mirror_prepass: false,
             prepass_color: PrepassColor::default(),
             cascade_depth: CascadeDepth::default(),
             float16_targets: true,
@@ -649,18 +680,25 @@ pub const fn max_sources(max_texture_size: u32) -> u32 {
 /// Bits of a source in an index list entry: those below the cell index.
 pub const MAX_SOURCE_BITS: u32 = CELL_SHIFT;
 
-/// The layouts a frame builds besides the scene's, which its passes draw.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-struct LayoutWanted {
-    /// The outlined objects, which the outline view draws into the mask.
-    outlines: bool,
-    /// The objects whose material has a scatter radius, which the subsurface view draws.
-    scatters: bool,
-    /// The objects whose material keeps its display color, which the tone view draws into the
-    /// mask.
-    tones: bool,
-    /// True when the scene's draws get their motion pipelines.
-    motion: bool,
+/// The kinds of view, each with culling of its own.
+const VIEW_KINDS: usize = 6;
+
+/// The most words that some rows list in one view of the scene's layout, and in one view of any
+/// other layout.
+#[derive(Clone, Copy, Debug, Default)]
+struct ListWords {
+    scene: u32,
+    others: u32,
+}
+
+impl ListWords {
+    /// The words of both sets of rows.
+    fn and(&self, more: &ListWords) -> ListWords {
+        ListWords {
+            scene: self.scene.saturating_add(more.scene),
+            others: self.others.saturating_add(more.others),
+        }
+    }
 }
 
 /// Records one draw list per frame for the WebGL2 path.
@@ -701,16 +739,16 @@ pub struct CpuCulledRenderer {
     /// True when the check of what pieces cull changed a mesh's mode in the frame before, which
     /// rebuilds the layouts.
     pieces_switched: bool,
-    /// True when the scene's layout was built with the depth prepass's pipelines.
-    layout_prepass: bool,
-    /// True when the layout was built while the depth prepass wrote the bounce light's surface
-    /// term, which changes the prepass pipelines' color target.
-    layout_mask: bool,
     clusters: Clusters,
     /// Each mesh's tree of cluster patches, as its GPU buffers, by the mesh's id minus one.
     patch_buffers: Vec<PatchBuffers>,
     /// Grid-cell culling: the still scene objects in cell order, and each cell's box.
     cells: CellCulling,
+    /// The working space that every view's culling uses in turn.
+    cull_space: CullSpace,
+    /// The words that the rows which joined since the layouts were built will list in a view, by
+    /// the batch that holds the rows.
+    words_ahead: Vec<(Handle, ListWords)>,
     culling: Culling,
     /// The camera's blockers for software occlusion culling.
     occluders: Occluders,
@@ -764,6 +802,7 @@ pub struct CpuCulledRenderer {
     particles: ParticlePass,
     /// The physical sky's tables.
     physical_sky: PhysicalSkyPass,
+    cloud_shadow: CloudShadowPass,
     /// True once the volumetric cloud tier's noise field is on the GPU.
     cloud_noise_made: bool,
     /// The vertex pages' vertex and index buffers.
@@ -825,6 +864,7 @@ impl CpuCulledRenderer {
             config.cascade_depth,
         );
         settings.set_depth_prepass(config.depth_prepass);
+        settings.set_mirror_prepass(config.mirror_prepass);
         settings.share_map_units(sizes::SHARED_MAP_UNITS as usize);
         settings.place_sky_light_buffers(ids::SKY_LIGHT_BUFFERS);
         Self {
@@ -912,10 +952,21 @@ impl CpuCulledRenderer {
                             sampler: ids::DOF_SAMPLER,
                             first_group: ids::DOF_GROUPS,
                         },
+                        motion_blur: MotionBlurIds {
+                            buffer: ids::MOTION_BLUR,
+                            sampler: ids::MOTION_BLUR_SAMPLER,
+                            first_group: ids::MOTION_BLUR_GROUPS,
+                        },
                         fog: FogVolumeIds {
                             buffer: ids::FOG_VOLUME,
                             sampler: ids::FOG_SAMPLER,
                             first_group: ids::FOG_GROUPS,
+                        },
+                        local_exposure: LocalExposureIds {
+                            buffer: ids::LOCAL_EXPOSURE,
+                            sampler: ids::LOCAL_EXPOSURE_SAMPLER,
+                            first_texture: ids::LOCAL_EXPOSURE_TEXTURES,
+                            first_group: ids::LOCAL_EXPOSURE_GROUPS,
                         },
                         exposure: ExposureIds {
                             buffer: ids::EXPOSURE,
@@ -988,11 +1039,11 @@ impl CpuCulledRenderer {
             motion_moving: Vec::new(),
             layouts_picked: false,
             pieces_switched: false,
-            layout_prepass: false,
-            layout_mask: false,
             clusters: Clusters::default(),
             patch_buffers: Vec::new(),
             cells: CellCulling::new(config.cell_culling, true),
+            cull_space: CullSpace::default(),
+            words_ahead: Vec::new(),
             culling: Culling::new(ViewId::CAMERA),
             occluders: Occluders::default(),
             opaque: Opaque::new(ViewId::CAMERA, config.multi_draw),
@@ -1054,6 +1105,19 @@ impl CpuCulledRenderer {
                 noise: ids::CLOUD_NOISE,
                 noise_sampler: ids::CLOUD_SAMPLER,
             }),
+            cloud_shadow: CloudShadowPass::new(
+                CloudShadowIds {
+                    buffers: ids::CLOUD_SHADOW,
+                    view: ids::CLOUD_SHADOW_VIEW,
+                    blanks: ids::CLOUD_SHADOW_FIELD,
+                    blank_sampler: ids::CLOUD_SHADOW_SAMPLER,
+                    noise: [ids::CLOUD_NOISE, ids::CLOUD_SAMPLER],
+                    groups: ids::CLOUD_SHADOW_GROUP,
+                    settings: ids::SHADOWS,
+                    offset: sizes::SHADOW_CLOUDS_OFFSET,
+                },
+                true,
+            ),
             cloud_noise_made: false,
             meshes: MeshBuffers::new(ids::PAGES),
             pipelines: PipelineCache::default(),
@@ -1165,6 +1229,74 @@ impl CpuCulledRenderer {
         }
     }
 
+    /// The culling of each kind of view: the cameras', the cascades', the shadow tiles', the
+    /// outline's, the subsurface blur's and the tone mask's.
+    fn cullings(&self) -> [&Culling; VIEW_KINDS] {
+        [
+            &self.culling,
+            &self.cascade_culling,
+            &self.tile_culling,
+            &self.outline_culling,
+            &self.skin_culling,
+            &self.tone_culling,
+        ]
+    }
+
+    /// Gives every view that the frame culls its index list, before any of them culls. Each list
+    /// takes the room for its entries as its view culls.
+    fn make_lists(&mut self, frame: u32) -> Result<(), RecordError> {
+        let settings = &self.settings;
+        let (shadow, tiles) = (self.shadow.as_ref(), &self.tiles);
+        let cascades = |view: ViewId| {
+            (view.cascade_index()).is_some_and(|k| shadow.is_some_and(|shadow| shadow.draws(k)))
+        };
+        let lamps = |view: ViewId| view.tile_index().is_some_and(|k| tiles.frame(k).is_some());
+        // The outline, the subsurface and the tone views draw while their layouts hold a bucket.
+        let holds = |layout: &Layout| {
+            let any = !layout.buckets.is_empty();
+            move |_| any
+        };
+        let layout = &self.layout;
+        self.culling
+            .make_lists(layout, frame, |view| settings.view_draws(view))
+            .map_err(out_of_memory)?;
+        let layout = &self.casters;
+        self.cascade_culling
+            .make_lists(layout, frame, cascades)
+            .and_then(|()| self.tile_culling.make_lists(layout, frame, lamps))
+            .map_err(out_of_memory)?;
+        for (culling, layout) in [
+            (&mut self.outline_culling, &self.outlined),
+            (&mut self.skin_culling, &self.scattering),
+            (&mut self.tone_culling, &self.tone),
+        ] {
+            culling
+                .make_lists(layout, frame, holds(layout))
+                .map_err(out_of_memory)?;
+        }
+        Ok(())
+    }
+
+    /// The most words that rows about to join the scene list in a view, as a layout's rebuild
+    /// counts them. Rows that pick levels or thin their cards list two pairs of words, and a
+    /// camera's view may list a row again in each piece of its mesh.
+    fn words_of(&self, added: &AddedRows) -> ListWords {
+        let (picks, pieces) = if added.mesh == 0 {
+            (self.layout.scene_picks(), 0)
+        } else {
+            let levels = self.settings.levels();
+            let picks = levels.of(added.mesh).is_some() || levels.card(added.mesh).on();
+            (picks, self.settings.meshes().pieces(added.mesh - 1).len())
+        };
+        let (row, piece) = if picks { (4, 2) } else { (1, 1) };
+        let pieced = (2..=crate::pieces::MAX_PIECES).contains(&pieces);
+        let pieces = if pieced { pieces as u32 } else { 0 };
+        ListWords {
+            scene: added.rows.saturating_mul(row + piece * pieces),
+            others: added.rows.saturating_mul(row),
+        }
+    }
+
     /// The shadow cascades that the frame that culled last draws.
     fn cascades(&self) -> usize {
         self.shadow.as_ref().map_or(0, |s| s.cascades.count)
@@ -1175,17 +1307,19 @@ impl CpuCulledRenderer {
         self.tiles.shape().map_or(0, |s| s.layers as usize)
     }
 
-    /// True when this frame draws the pick that waits: the resolve pipeline and the pick pipeline
-    /// of every draw are built. A frame that gives false records no read, so the request stays.
+    /// True when this frame draws the pick that waits: no pipeline of it still builds, neither the
+    /// resolve's nor one of a draw. A frame that gives false records no read, so the request stays.
+    /// A lost pipeline never builds, so the pick does not wait for it: the read lands, and a ray
+    /// answers in its place ([`FrameBuilder::pick_covers_scene`]).
     fn pick_ready(&self, input: &FrameInput<'_>, requested: bool) -> bool {
-        if !requested {
+        let Some((resolve, _)) = self.pick.resolve.filter(|_| requested) else {
             return false;
-        }
-        let pipeline = self.pick.resolve.map(|(id, _)| id);
-        pipeline.is_some_and(|id| self.pipelines.built(id, input.pipelines_built))
-            && self.layout.draws.iter().all(|draw| {
-                draw.pick == 0 || self.pipelines.built(draw.pick, input.pipelines_built)
-            })
+        };
+        let picks = self.layout.draws.iter().map(|draw| draw.pick);
+        self.pipelines.all_settled(
+            picks.filter(|&id| id != 0).chain([resolve]),
+            input.pipelines_built,
+        )
     }
 
     /// Prepares the frame's pick while it draws one: it creates the ring's read buffers and the
@@ -1280,8 +1414,6 @@ impl CpuCulledRenderer {
             split_trees: self.config.first_provoking_vertex,
         };
         let targets = self.with_draw_index(self.graph.scene_targets());
-        self.layout_prepass = self.graph.depth_prepass();
-        self.layout_mask = self.graph.draws_surface_mask();
         let prepass = self.graph.depth_pass(Prepass::OwnVertexShader);
         let motion_targets = motion.then(|| self.with_draw_index(self.graph.motion_targets()));
         let pick_targets = self.with_draw_index(self.graph.pick_targets());
@@ -1397,6 +1529,7 @@ impl CpuCulledRenderer {
         }
         self.layouts_scattered = scatters;
         self.layouts_picked = picking;
+        self.words_ahead.clear();
         let room = self.layout.room;
         let out_of_memory = |_: TryReserveError| RecordError::OutOfMemory {
             bytes: room.rows.saturating_mul(8),
@@ -1428,7 +1561,6 @@ impl CpuCulledRenderer {
                 input.batches,
                 place,
                 RESIDENT,
-                shadows.any(),
                 |slot, key| skins.sorted_pipeline(slot, key),
                 weighted,
                 moment,
@@ -1447,7 +1579,6 @@ impl CpuCulledRenderer {
                 input.batches,
                 place,
                 RESIDENT,
-                shadows.any(),
                 |_, _| SkinnedPipeline::NotSkinned,
                 None,
                 None,
@@ -1470,7 +1601,6 @@ impl CpuCulledRenderer {
                     input.batches,
                     place,
                     RESIDENT,
-                    shadows.any(),
                     |slot, key| skins.sorted_pipeline(slot, key),
                     None,
                     None,
@@ -1522,7 +1652,10 @@ impl CpuCulledRenderer {
             .classify(input.scene, &culled)
             .map_err(out_of_memory)?;
         let views = self.settings.views().len();
-        self.culling.reserve(room, views).map_err(out_of_memory)?;
+        let space = &mut self.cull_space;
+        self.culling
+            .reserve(room, views, space)
+            .map_err(out_of_memory)?;
         self.culling
             .reserve_sorted(&self.sorted, &self.decal_layout, &self.redraw_layout)
             .map_err(out_of_memory)?;
@@ -1535,30 +1668,32 @@ impl CpuCulledRenderer {
         self.redraws
             .reserve(&self.redraw_layout, 1)
             .map_err(out_of_memory)?;
-        let cascades = self.cascades();
+        let (cascades, tiles) = (self.cascades(), self.tile_count());
+        let (outlines, skins) = (self.outline_views(), self.skin_views());
+        let tones = self.tone_views();
+        let space = &mut self.cull_space;
         self.cascade_culling
-            .reserve(self.casters.room, cascades)
+            .reserve(self.casters.room, cascades, space)
             .map_err(out_of_memory)?;
-        let tiles = self.tile_count();
         self.tile_culling
-            .reserve(self.casters.room, tiles)
+            .reserve(self.casters.room, tiles, space)
             .map_err(out_of_memory)?;
         self.outline_culling
-            .reserve(self.outlined.room, self.outline_views())
+            .reserve(self.outlined.room, outlines, space)
             .map_err(out_of_memory)?;
         self.skin_culling
-            .reserve(self.scattering.room, self.skin_views())
+            .reserve(self.scattering.room, skins, space)
             .map_err(out_of_memory)?;
         self.tone_culling
-            .reserve(self.tone.room, self.tone_views())
+            .reserve(self.tone.room, tones, space)
             .map_err(out_of_memory)?;
         self.layout.built = true;
         self.layout.built_in = input.frame;
         Ok(())
     }
 
-    /// Gives each view and each shadow cascade that has none yet its culling output, with room for
-    /// its layout. A view added after the frame culled draws nothing until the next frame culls it.
+    /// Gives each view and each shadow cascade that has none yet its culling output. A view added
+    /// after the frame culled draws nothing until the next frame culls it.
     fn add_culled_views(&mut self) -> Result<(), RecordError> {
         let views = self.settings.views().len();
         let new_views = self.culling.views() < views;
@@ -1567,22 +1702,18 @@ impl CpuCulledRenderer {
         let outlines = self.outline_views();
         let skins = self.skin_views();
         let tones = self.tone_views();
-        for (culling, layout, count) in [
-            (&mut self.culling, &self.layout, views),
-            (&mut self.cascade_culling, &self.casters, cascades),
-            (&mut self.tile_culling, &self.casters, tiles),
-            (&mut self.outline_culling, &self.outlined, outlines),
-            (&mut self.skin_culling, &self.scattering, skins),
-            (&mut self.tone_culling, &self.tone, tones),
+        let out_of_memory = |_| RecordError::OutOfMemory {
+            bytes: (views + cascades + tiles) as u32 * size_of::<cull::ViewCull>() as u32,
+        };
+        for (culling, count) in [
+            (&mut self.culling, views),
+            (&mut self.cascade_culling, cascades),
+            (&mut self.tile_culling, tiles),
+            (&mut self.outline_culling, outlines),
+            (&mut self.skin_culling, skins),
+            (&mut self.tone_culling, tones),
         ] {
-            if culling.views() < count {
-                let room = layout.room;
-                culling
-                    .add_views(room, count)
-                    .map_err(|_| RecordError::OutOfMemory {
-                        bytes: room.rows.saturating_mul(8),
-                    })?;
-            }
+            culling.add_views(count).map_err(out_of_memory)?;
         }
         // The camera views' transparent pass needs room for the sorted rows of the new views.
         if new_views {
@@ -1653,7 +1784,7 @@ impl CpuCulledRenderer {
         let tiles = (self.settings.tile_settings().tiles as usize).min(MAX_TILES);
         let cascades = (MAX_CASCADES + tiles) * per_view(&self.casters);
         let outline = per_view(&self.outlined) + per_view(&self.scattering) + per_view(&self.tone);
-        let shadows = (sizes::SHADOW_UNIFORM_BYTES + sizes::SHADOW_TILES_UNIFORM_BYTES) as usize;
+        let shadows = sizes::SHADOW_SETTINGS_BYTES as usize + CloudShadowPass::UPLOAD_BYTES;
         meshes
             + patches
             + materials
@@ -1744,11 +1875,11 @@ impl CpuCulledRenderer {
         Ok(())
     }
 
-    /// Makes the data textures, and each view's, each shadow cascade's and each shadow tile's index
-    /// list textures and draw records, big enough for their layouts, with room to grow. Binds each
-    /// view's textures again when one is new: every view after a new layout, else only the new
-    /// ones, from `first_new` for the views, the cascades and the tiles in turn. Returns true when
-    /// the resident texture is new, so it needs every row again.
+    /// Makes the data textures and each view's draw records big enough for their layouts, and each
+    /// view's index list textures big enough for the frame's list, with room to grow. Binds a
+    /// view's textures again when one is new, and those of the new views, from `first_new` for
+    /// each kind of view in turn. Returns true when the resident texture is new, so it needs every
+    /// row again.
     fn size_resources(
         &mut self,
         list: &mut DrawList,
@@ -1757,6 +1888,7 @@ impl CpuCulledRenderer {
         rebuilt: bool,
     ) -> Result<bool, RecordError> {
         let limit = self.config.max_texture_size;
+        let [seconds, _] = self.settings.clock_seconds();
         let remade = if rebuilt {
             let mut remade = self.textures.size(list, &self.layout, limit)?;
             let meshes = self.settings.meshes();
@@ -1824,12 +1956,13 @@ impl CpuCulledRenderer {
                 first_new_tone,
             ),
         ] {
-            let first = if rebuilt { 0 } else { first_new };
-            for k in first..count {
+            for k in 0..count {
                 let view = culling.view(k);
-                let listed = culling.size(list, view, layout, limit)?;
+                let listed = culling.size(list, view, input.frame, seconds, limit)?;
                 let new_view = k >= first_new;
-                draws.size(list, view, layout, skins, remade.any || listed || new_view)?;
+                if rebuilt || listed || new_view {
+                    draws.size(list, view, layout, skins, remade.any || listed || new_view)?;
+                }
             }
         }
         Ok(remade.resident)
@@ -1890,8 +2023,9 @@ impl CpuCulledRenderer {
         let mut span: Option<(u32, u32)> = None;
         for range in input.snapshot.uploads() {
             if range.target == SCENE_TARGET {
-                let Some((start, count)) =
-                    drawn_rows(&layout.drawn_slots, range.start, range.count)
+                let draws = |slot: usize| layout.drawn_slots[slot] != HIDDEN;
+                let slots = layout.drawn_slots.len();
+                let Some((start, count)) = drawn_rows(draws, slots, range.start, range.count)
                 else {
                     continue;
                 };
@@ -1976,7 +2110,8 @@ impl CpuCulledRenderer {
         let requested = self.settings.picking();
         let picking = requested || self.pick.keep > 0;
         self.graph.set_picking(picking);
-        if self.culling.culled_frame() != input.frame {
+        // A frame whose cull failed for any view culls again, and so fails with its cause.
+        if (self.cullings().iter()).any(|culling| culling.culled_frame() != input.frame) {
             self.cull(input)?;
         }
         self.add_culled_views()?;
@@ -1997,6 +2132,11 @@ impl CpuCulledRenderer {
             self.settings
                 .dof_frame(input.scene, input.parity(), input.canvas),
         );
+        self.graph.set_motion_blur(self.settings.motion_blur_frame(
+            input.scene,
+            input.parity(),
+            input.canvas,
+        ));
         self.graph.set_fog_volume(self.settings.fog_volume_frame(
             input.scene,
             input.parity(),
@@ -2004,6 +2144,8 @@ impl CpuCulledRenderer {
         ));
         self.settings.prepare_effect_maps();
         self.graph.set_exposure(self.settings.exposure_frame());
+        self.graph
+            .set_local_exposure(self.settings.local_exposure());
         self.graph.set_taa(self.settings.taa_frame(
             input.scene,
             input.parity(),
@@ -2040,7 +2182,7 @@ impl CpuCulledRenderer {
         self.graph.set_transmission(self.sorted.transmits());
         let motion = self.settings.motion_wanted();
         let motion_frame = match (motion, self.culling.frame(ViewId::CAMERA)) {
-            (true, Some(camera)) => Some(self.motion.advance(camera)),
+            (true, Some(camera)) => Some(self.motion.advance(camera, self.graph.jump_test())),
             _ => {
                 if !motion {
                     self.motion.stop();
@@ -2048,7 +2190,8 @@ impl CpuCulledRenderer {
                 None
             }
         };
-        self.graph.set_motion(motion, motion_frame);
+        self.graph
+            .set_motion(self.settings.motion_shown(), motion_frame);
         self.graph.set_weighted(self.sorted.weighs());
         self.graph.set_moment(self.sorted.moments());
         self.graph.set_single(self.sorted.singles());
@@ -2082,6 +2225,8 @@ impl CpuCulledRenderer {
         );
         self.physical_sky
             .request_pipeline(&mut self.pipelines, self.settings.physical_sky().is_some());
+        self.cloud_shadow
+            .request_pipeline(&mut self.pipelines, self.settings.cloud_shadows().is_some());
         // A pick's resolve pass draws one triangle over the render size, after the id pass.
         if picking {
             let id = self
@@ -2258,8 +2403,12 @@ impl CpuCulledRenderer {
             dfg::upload(list, arena, ids::MATERIALS, MATERIAL_TEXELS)?;
             ao::upload_blank(list, arena, ids::BLANK_AO)?;
         }
-        self.meshes
-            .upload(list, arena, self.settings.meshes().pages())?;
+        self.meshes.upload(
+            list,
+            arena,
+            self.settings.meshes_mut().pages_mut(),
+            input.frame,
+        )?;
         upload_patches(
             &mut self.patch_buffers,
             self.settings.patches(),
@@ -2309,12 +2458,23 @@ impl CpuCulledRenderer {
             &self.physical_sky,
             ids::CLOUD_NOISE,
         )?;
+        physical_sky::record_stars(
+            &mut self.physical_sky,
+            &self.settings,
+            self.background
+                .stars_built(&self.pipelines, input.pipelines_built),
+            list,
+        )?;
         // The frame's texture work recorded the uploads, so a texture that a light's image copies
         // from is on the GPU by the time the frame's passes run.
         let array = self.settings.probes().array().map_or(0, |(id, _)| id);
         let probe_layers = self.settings.probes().probe_layers();
         self.settings
             .record_light_images(list, array, probe_layers)?;
+        self.cloud_shadow
+            .record(list, arena, &self.settings, camera, |id| {
+                input.draws && self.pipelines.built(id, input.pipelines_built)
+            })?;
         self.graph.set_probe_filter(self.settings.probes().filter());
         // The frame's texture work made the passes' targets and uploads ready, so the textures
         // of the effects and the full-screen passes sample from this frame on.
@@ -2340,7 +2500,9 @@ impl CpuCulledRenderer {
                 Opaque::bind_frame(list, ViewId::SUBSURFACE, Some(camera))?;
             }
         }
-        let (probe_grid, grid_uniform) = self.settings.probe_grid_map(ids::BLANK_PROBE_GRID);
+        let (probe_grid, grid_uniform) = self
+            .settings
+            .probe_grid_map(ids::BLANK_PROBE_GRID, &uniform);
         if probe_grid != self.bound_probe_grid {
             self.bound_probe_grid = probe_grid;
             lit.probe_grid = probe_grid;
@@ -2388,7 +2550,7 @@ impl CpuCulledRenderer {
             list,
             arena,
             &self.settings,
-            (self.physical_sky.group(), self.physical_sky.cloud_group()),
+            self.physical_sky.background_groups(),
             (&self.pipelines, input.pipelines_built),
             self.graph.cloud_steps(),
         )?;
@@ -2412,25 +2574,15 @@ impl CpuCulledRenderer {
             ),
         )?;
         self.settings.particles_mut().clear_marks();
-        let new_views = first_new < views
-            || first_new_cascade < cascades
-            || first_new_tile < tiles
-            || first_new_outline < outlines
-            || first_new_skin < skin_views
-            || first_new_tone < tones;
-        let new_texture = if rebuilt || new_views {
-            let first_new = [
-                first_new,
-                first_new_cascade,
-                first_new_tile,
-                first_new_outline,
-                first_new_skin,
-                first_new_tone,
-            ];
-            self.size_resources(list, input, first_new, rebuilt)?
-        } else {
-            false
-        };
+        let first_new = [
+            first_new,
+            first_new_cascade,
+            first_new_tile,
+            first_new_outline,
+            first_new_skin,
+            first_new_tone,
+        ];
+        let new_texture = self.size_resources(list, input, first_new, rebuilt)?;
         self.upload_resident(list, input, rebuilt || new_texture)?;
         let motion_on =
             motion && self.layouts_moving && self.graph.motion_draws() && motion_frame.is_some();
@@ -2498,7 +2650,7 @@ impl CpuCulledRenderer {
                     streamed,
                 },
             )?;
-            let shadowed = self.layouts_shadowed.any();
+            let shadowed = self.settings.object_shading.drawn().shadows;
             if self.shadow.is_none() && self.cascades_held && shadowed {
                 // Receivers of point and spot light shadows read the cascades too: none now.
                 let (at, bytes) = arena.push(ShadowUniform::default().as_bytes())?;
@@ -2610,7 +2762,7 @@ impl CpuCulledRenderer {
         let particles = &self.particles;
         let vertex_draws = self.settings.vertex_draws();
         let light_textures = &self.light_textures;
-        // A view leaves out the objects whose maps show a target that it does not read.
+        // A view leaves out the objects whose maps show a target that is not ready for it.
         let settings = &self.settings;
         let hidden_in = |view: ViewId| {
             let hidden_targets = settings.hidden_targets(view);
@@ -2657,7 +2809,11 @@ impl CpuCulledRenderer {
                         background.record(list, group, &[slot, slot], Place::First, camera)?;
                     }
                     let starts = culling.culled(frame, view).bucket_starts();
-                    let shading = Shading::Lit { light_slot };
+                    let shading = if settings.draws_alone(view) {
+                        Shading::Alone { light_slot }
+                    } else {
+                        Shading::Lit { light_slot }
+                    };
                     let hidden = hidden_in(view);
                     // The opaque pass runs before the copy of its depth, so a material that reads
                     // the depth binds the blank texel here and the copy in the transparent pass.
@@ -3137,11 +3293,19 @@ impl CpuCulledRenderer {
 }
 
 impl FrameBuilder for CpuCulledRenderer {
+    fn pipeline_lost(&mut self, id: u32) {
+        self.pipelines.lose(id);
+    }
+
     fn account(&self, register: &mut null3d_core::memory::MemoryRegister) {
         let mut layouts = null3d_core::memory::MemoryUse::default();
         for layout in [&self.layout, &self.outlined, &self.scattering, &self.tone] {
             layout.account(&mut layouts);
         }
+        for culling in self.cullings() {
+            culling.account(&mut layouts);
+        }
+        layouts.add(self.cull_space.memory_use());
         register.add(null3d_core::memory::area::LAYOUTS, layouts);
         let mut casters = null3d_core::memory::MemoryUse::default();
         self.casters.account(&mut casters);
@@ -3184,16 +3348,55 @@ impl FrameBuilder for CpuCulledRenderer {
         max_sources(self.config.max_texture_size)
     }
 
-    fn reserve_sources(&mut self, sources: u32) -> Result<(), TryReserveError> {
-        self.culling.reserve_sources(sources)?;
-        self.cascade_culling.reserve_sources(sources)?;
-        self.tile_culling.reserve_sources(sources)?;
-        self.outline_culling.reserve_sources(sources)?;
-        self.skin_culling.reserve_sources(sources)?;
-        self.tone_culling.reserve_sources(sources)
+    fn reserve_sources(&mut self, sources: u32, added: &AddedRows) -> Result<(), TryReserveError> {
+        let words = self
+            .words_ahead
+            .iter()
+            .fold(self.words_of(added), |sum, (_, words)| sum.and(words));
+        // Nothing holds what is checked here, so the lists and the rows that the caller makes count
+        // together: each view's lists grow only in the frame that culls into them. Each view may see
+        // every new row beside what it lists now.
+        let mut blocks = [(0, 0); VIEW_KINDS + 1];
+        // No array of the rows takes more than a quarter of them.
+        blocks[VIEW_KINDS] = (4, added.bytes.div_ceil(4) as usize);
+        let layouts = [
+            &self.layout,
+            &self.casters,
+            &self.casters,
+            &self.outlined,
+            &self.scattering,
+            &self.tone,
+        ];
+        let mut most = sources;
+        for (k, (culling, layout)) in self.cullings().into_iter().zip(layouts).enumerate() {
+            let (views, ahead) = if k == 0 {
+                (self.settings.views().len(), words.scene)
+            } else {
+                (0, words.others)
+            };
+            let needed = layout.room.rows.saturating_add(ahead).max(sources);
+            let (short, longest) = culling.short_lists(ahead, needed, views);
+            if short > 0 {
+                most = most.max(needed);
+            }
+            blocks[k] = (short, longest * size_of::<u32>());
+        }
+        self.cull_space.try_reserve(most, 0, 0, 0)?;
+        keep_blocks(&blocks)
+    }
+
+    fn note_added(&mut self, batch: Handle, added: &AddedRows) {
+        let words = self.words_of(added);
+        self.words_ahead.push((batch, words));
+    }
+
+    fn note_removed(&mut self, batch: Handle) {
+        self.words_ahead.retain(|&(id, _)| id != batch);
     }
 
     fn cull(&mut self, input: &FrameInput<'_>) -> Result<(), RecordError> {
+        self.pipelines
+            .set_builds_ahead(self.settings.builds_ahead());
         // The capture views of a probe that captures in this frame cull with the others.
         self.settings.prepare_probe_capture(input.frame);
         // A view's turn moves on before the frame culls it: the objects it draws are the ones its
@@ -3257,13 +3460,28 @@ impl FrameBuilder for CpuCulledRenderer {
             .set_ssr(settings.ssr_frame(canvas), settings.ssr_scale());
         self.graph
             .set_bounce(settings.bounce_frame(canvas, scene, parity));
-        let prepass_changed = self.graph.depth_prepass() != self.layout_prepass;
-        let mask_changed = self.graph.draws_surface_mask() != self.layout_mask;
         // A pick that waits declares the pick's passes, and builds the layout again with their
         // pipelines, so the frame draws them with the camera's culling. The passes stay declared
         // for a few frames after a read, while its copy may still wait.
         let requested = settings.picking();
         let picking = requested || self.pick.keep > 0;
+        // A switch of the prepass, of its surface term or of the levels' fades keeps the objects'
+        // builds, and the passes that fit them, until the layouts' new pipelines are built.
+        let coming = self.layout.coming().iter().copied();
+        // The layouts pick other pipelines for the objects whose builds were lost.
+        let lost = self.pipelines.take_lost();
+        let at_once = input.pipelines_built == 0 || !self.layout.built;
+        let builds_switched = self.settings.step_switches(
+            self.graph.wants_prepass(),
+            self.graph.wants_surface_mask(),
+            at_once,
+            input.pipelines_built,
+            || !lost && self.pipelines.all_settled(coming, input.pipelines_built),
+        );
+        let switches = self.settings.switches();
+        self.graph
+            .hold_builds(switches.next().map(|_| switches.drawn()));
+        self.graph.set_mirrors_alone(switches.drawn().alone);
         let waiting = (self.layout.waiting().iter())
             .chain(self.casters.waiting())
             .chain(self.sorted.waiting())
@@ -3273,63 +3491,59 @@ impl FrameBuilder for CpuCulledRenderer {
         let skinned_appear =
             self.skins
                 .open_when_built(&self.pipelines, waiting, input.pipelines_built);
-        // A raise of the levels' threshold that waits for the pipelines that measured levels fade
-        // with takes effect once the scene's layout listed them and they, and the casters', are
-        // built.
-        let fades_built = FadeListing::all_built(
-            &self.layout.fades,
-            &self.casters.fades,
+        let particles_changed = self.settings.particles_mut().take_changed();
+        let objects_switched = self.settings.step_objects(
+            shadows.any(),
+            at_once,
+            lost,
             &self.pipelines,
             input.pipelines_built,
         );
-        let fades_switched = self.settings.set_fades_built(fades_built);
-        // The lit templates switch to or from their builds that shade area lights.
-        let area_switched = self
-            .settings
-            .update_area_shading(&mut self.pipelines, input.pipelines_built);
-        let particles_changed = self.settings.particles_mut().take_changed();
         let wanted = LayoutWanted {
             outlines,
             scatters,
             tones,
             motion,
         };
-        if particles_changed
+        let objects_changed = particles_changed
+            || objects_switched
             || input.structure_changed
             || !self.layout.built
-            || area_switched
-            || fades_switched
             || shadows != self.layouts_shadowed
-            || wanted.outlines != self.layouts_outlined
-            || wanted.scatters != self.layouts_scattered
-            || wanted.tones != self.layouts_toned
-            || wanted.motion != self.layouts_moving
-            || prepass_changed
-            || mask_changed
+            || outlines != self.layouts_outlined
+            || scatters != self.layouts_scattered
+            || tones != self.layouts_toned
+            || motion != self.layouts_moving
+            || lost
             || self.redraws_wanted() != self.redraws_built
             || picking != self.layouts_picked
             || skinned_appear
-            || self.pieces_switched
-        {
+            || self.pieces_switched;
+        if objects_changed || builds_switched || self.settings.object_shading.asks() {
+            self.settings.listed_builds(input.frame, !objects_changed);
+            if self.settings.object_shading.waits() {
+                self.settings.object_shading.list(&mut self.pipelines);
+                let listed = self.rebuild_layout(input, shadows, wanted, picking);
+                self.settings.object_shading.listed(&mut self.pipelines);
+                listed?;
+            }
             self.rebuild_layout(input, shadows, wanted, picking)?;
         }
         self.add_culled_views()?;
         self.cells.update(input);
-        let out_of_memory = |layout: &Layout| RecordError::OutOfMemory {
-            bytes: layout.room.rows.saturating_mul(8),
-        };
         self.sorted
             .gather(input.scene, input.batches, input.parity())
-            .map_err(|_| out_of_memory(&self.layout))?;
+            .map_err(out_of_memory)?;
         self.decal_layout
             .gather(input.scene, input.batches, input.parity())
-            .map_err(|_| out_of_memory(&self.layout))?;
+            .map_err(out_of_memory)?;
         let shown = self.settings.views()[ViewId::CAMERA.index()].layers();
         self.redraw_layout
             .set_layer_filter(self.settings.decal_skipped_layers(), shown);
         self.redraw_layout
             .gather(input.scene, input.batches, input.parity())
-            .map_err(|_| out_of_memory(&self.layout))?;
+            .map_err(out_of_memory)?;
+        self.make_lists(input.frame)?;
         let (settings, cells, sorted) = (&self.settings, &self.cells, &self.sorted);
         let (decal_layout, redraw_layout) = (&self.decal_layout, &self.redraw_layout);
         self.culling
@@ -3353,8 +3567,9 @@ impl FrameBuilder for CpuCulledRenderer {
                     materials: settings.materials(),
                     override_material: settings.override_material(),
                 }),
+                &mut self.cull_space,
             )
-            .map_err(|_| out_of_memory(&self.layout))?;
+            .map_err(out_of_memory)?;
         self.lights
             .set_area_light_cap(self.settings.area_light_cap());
         let main = self.culling.frame(ViewId::CAMERA).map(|frame| frame.camera);
@@ -3396,8 +3611,9 @@ impl FrameBuilder for CpuCulledRenderer {
                 None,
                 Some(settings.patches()),
                 None,
+                &mut self.cull_space,
             )
-            .map_err(|_| out_of_memory(&self.casters))?;
+            .map_err(out_of_memory)?;
         self.tile_culling
             .cull(
                 input,
@@ -3409,8 +3625,9 @@ impl FrameBuilder for CpuCulledRenderer {
                 None,
                 Some(settings.patches()),
                 None,
+                &mut self.cull_space,
             )
-            .map_err(|_| out_of_memory(&self.casters))?;
+            .map_err(out_of_memory)?;
         // The outline view sees what the camera's view sees, while some object is outlined. It
         // skips no object behind the blockers, as the hidden line shows outlined objects through
         // them.
@@ -3427,8 +3644,9 @@ impl FrameBuilder for CpuCulledRenderer {
                 None,
                 None,
                 None,
+                &mut self.cull_space,
             )
-            .map_err(|_| out_of_memory(&self.outlined))?;
+            .map_err(out_of_memory)?;
         // The subsurface view sees what the camera's view sees, while some object's material has a
         // scatter radius.
         let scatters = !self.scattering.buckets.is_empty();
@@ -3443,8 +3661,9 @@ impl FrameBuilder for CpuCulledRenderer {
                 None,
                 None,
                 None,
+                &mut self.cull_space,
             )
-            .map_err(|_| out_of_memory(&self.scattering))?;
+            .map_err(out_of_memory)?;
         // The tone view sees what the camera's view sees, while some object's material keeps its
         // display color.
         let tones = !self.tone.buckets.is_empty();
@@ -3459,8 +3678,9 @@ impl FrameBuilder for CpuCulledRenderer {
                 None,
                 None,
                 None,
+                &mut self.cull_space,
             )
-            .map_err(|_| out_of_memory(&self.tone))?;
+            .map_err(out_of_memory)?;
         // The check of what pieces cull reads the camera's counts of this frame, and a change of a
         // mesh's mode rebuilds the layouts in the next frame.
         let check = self.settings.meshes_mut().piece_check_mut();
@@ -3504,7 +3724,14 @@ impl FrameBuilder for CpuCulledRenderer {
         Ok(())
     }
 
+    fn record_loads(&mut self, frame: u32, apart: bool) -> Result<(), RecordError> {
+        self.lists
+            .record_loads(frame, self.settings.textures_mut(), apart)
+    }
+
     fn record(&mut self, input: &FrameInput<'_>) -> Result<bool, RecordError> {
+        self.pipelines
+            .set_builds_ahead(self.settings.builds_ahead());
         self.settings.set_still(self.lists.still());
         let forecast = self.upload_bound() + LinesPass::upload_bytes(&input.lines);
         let active = crate::frame::active_sources(input);
@@ -3527,7 +3754,8 @@ impl FrameBuilder for CpuCulledRenderer {
             forecast
         };
         self.pipelines.note_list(input.frame, &list);
-        let marks = StillMarks::of(input, &self.settings, &self.graph, &self.pipelines);
+        let mut marks = StillMarks::of(input, &self.settings, &self.graph, &self.pipelines);
+        marks.settled &= !self.meshes.lent();
         self.lists.restore(
             input.frame,
             list,
@@ -3583,7 +3811,11 @@ impl FrameBuilder for CpuCulledRenderer {
     }
 
     fn pick_covers_scene(&self) -> bool {
-        self.layout.draws.iter().all(|draw| draw.pick != 0) && self.sorted.is_empty()
+        let lost = |id| self.pipelines.lacks(id);
+        let drawn = |id| id != 0 && !lost(id);
+        self.layout.draws.iter().all(|draw| drawn(draw.pick))
+            && !self.pick.resolve.is_some_and(|(id, _)| lost(id))
+            && self.sorted.is_empty()
     }
 
     fn pick_target(&self, key: u32) -> Option<(u32, u32)> {
@@ -3634,6 +3866,7 @@ impl FrameBuilder for CpuCulledRenderer {
         self.background.reset_gpu();
         self.particles.reset_gpu();
         self.physical_sky.reset_gpu();
+        self.cloud_shadow.reset_gpu();
         self.cloud_noise_made = false;
         self.graph.reset_gpu();
         self.settings.forget_shadow_maps();
@@ -3673,6 +3906,11 @@ impl FrameBuilder for CpuCulledRenderer {
 
     fn list(&self, frame: u32) -> &DrawList {
         self.lists.list(frame)
+    }
+
+    fn skip(&mut self, frame: u32) -> bool {
+        self.clusters.go_stale();
+        self.lists.skip(frame)
     }
 
     fn plan_epoch(&self) -> u32 {

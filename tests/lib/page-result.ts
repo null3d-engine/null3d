@@ -1,7 +1,7 @@
 // Reads the result that a test or benchmark page publishes on its window when it finishes. The
 // command-line tool's page module reads other values that a page publishes, and the result of the
 // engine's hold mode.
-import { type ConsoleMessage, errors, type Page } from '@playwright/test';
+import { type ConsoleMessage, errors, type Page, type Request, test } from '@playwright/test';
 import { windowValue } from '../../packages/cli/src/page.js';
 import { neighbourNote } from './running-tests.ts';
 import { type ItemResult, lastSteps } from './runs.ts';
@@ -132,22 +132,71 @@ export async function pageResultWhileProgressing<T>(
 	}
 }
 
+/** The most time that a page's scripts may take to arrive before the page fails, in milliseconds. */
+const SCRIPT_WAIT_MS = 300_000;
+
+/** The scripts that a page and its workers still wait for, and when the last one arrived. */
+interface ScriptLoads {
+	readonly open: Set<Request>;
+	arrivedAt: number;
+}
+
+/** Follows the scripts that a page and its workers ask for from now on. */
+function scriptLoads(page: Page): ScriptLoads {
+	const loads: ScriptLoads = { open: new Set(), arrivedAt: Date.now() };
+	page.on('request', (request) => {
+		if (request.resourceType() === 'script') loads.open.add(request);
+	});
+	const end = (request: Request) => {
+		if (loads.open.delete(request)) loads.arrivedAt = Date.now();
+	};
+	page.on('requestfinished', end);
+	page.on('requestfailed', end);
+	return loads;
+}
+
 /**
  * Opens a page and returns the result it publishes, as the runner page records it: a page that
- * publishes nothing in time gives a failure with the steps it got through, and never throws.
+ * publishes nothing in time gives a failure with the steps it got through, and never throws. The
+ * dev server compiles a module's shaders when a page first asks for it, which can take longer than
+ * the page's own work. So the time counts from the last script that arrived, and a page whose
+ * scripts never arrive fails with their names.
  */
 export async function loadResult(page: Page, path: string, timeoutMs: number): Promise<ItemResult> {
+	const loads = scriptLoads(page);
+	const openedAt = Date.now();
+	const giveUpAt = openedAt + SCRIPT_WAIT_MS;
 	await page.goto(path);
-	try {
-		return await pageResult<ItemResult>(page, timeoutMs);
-	} catch (e) {
-		if (!(e instanceof errors.TimeoutError)) throw e;
-		return {
-			ok: false,
-			error: `no result within ${timeoutMs / 1000} s`,
-			trail: await pageTrail(page),
-			// Zero, not undefined: the page ran the instrument, and the reading is missing.
-			calibrationMs: (e as { calibrationMs?: number }).calibrationMs ?? 0,
-		};
+	let wait = timeoutMs;
+	for (;;) {
+		try {
+			return await pageResult<ItemResult>(page, wait);
+		} catch (e) {
+			if (!(e instanceof errors.TimeoutError)) throw e;
+			const now = Date.now();
+			// A script that still loads may take the time that is left to the scripts. Once all are
+			// here, the page has its whole limit from the last one that came within that time.
+			wait =
+				loads.open.size > 0
+					? Math.min(timeoutMs, giveUpAt - now)
+					: Math.min(loads.arrivedAt, giveUpAt) + timeoutMs - now;
+			if (wait > 0) {
+				// A test that runs without a limit has none to extend.
+				const { timeout } = test.info();
+				if (timeout > 0) test.info().setTimeout(timeout + wait);
+				continue;
+			}
+			const waitsFor = [...loads.open].map((request) => new URL(request.url()).pathname);
+			return {
+				ok: false,
+				error:
+					waitsFor.length > 0
+						? `the server did not send ${waitsFor.join(', ')} within ${Math.round((now - openedAt) / 1000)} s`
+						: `no result within ${timeoutMs / 1000} s`,
+				trail: await pageTrail(page),
+				// Zero, not undefined: the page ran the instrument, and the reading is missing.
+				calibrationMs: (e as { calibrationMs?: number }).calibrationMs ?? 0,
+			};
+		}
 	}
 }

@@ -10,6 +10,7 @@ import {
 	APRON_LIFT,
 	BRINK,
 	brinkAt,
+	brinkShare,
 	COLUMN_DEPTH,
 	columnDepth,
 	drawnHalf,
@@ -24,10 +25,13 @@ import {
 	MIST_DEPTH,
 	MIST_WIDTH,
 	mistBillow,
+	ROLL,
+	rollAt,
 	sideAt,
 	TONGUE,
 	WOBBLE,
 } from './fall';
+import { lipOut } from './lip';
 
 const read = (name: string) => readFileSync(join(import.meta.dirname, name), 'utf8');
 
@@ -55,11 +59,13 @@ function meshOf(sheet: FallSheet) {
 	};
 }
 
-/** How far the brink shifts a vertex out past the path, from its place across in the first coordinate. */
-function shiftOf(sheet: FallSheet, uvs: Float32Array, vertex: number): number {
+/** How far a vertex stands out past the path, from its place across and how far it has fallen. */
+function shiftOf(sheet: FallSheet, uvs: Float32Array, uvs1: Float32Array, vertex: number): number {
 	const out: [number, number] = [0, 0];
-	brinkAt((uvs[vertex * 2] as number) / sheet.halfWidth, out);
-	return out[0];
+	const across = uvs[vertex * 2] as number;
+	brinkAt(across / sheet.halfWidth, out);
+	const edge = lipOut(sheet.lipForm, across);
+	return edge + (out[0] - edge) * brinkShare(uvs1[vertex * 2 + 1] as number);
 }
 
 /** The column's vertices, as rows from the apron's top to the foot, each row round the section. */
@@ -145,11 +151,11 @@ describe('a waterfall’s column', () => {
 	};
 
 	it('starts at the lip’s height, across the lip’s width, as thin as the tongue', () => {
-		const { positions, uvs } = meshOf(SHEET);
+		const { positions, uvs, uvs1 } = meshOf(SHEET);
 		const row = lipRow();
 		expect(uvs[(row[0] as number) * 2 + 1]).toBe(0);
 		for (const v of row) {
-			expect(positions[v * 3] as number).toBeCloseTo(10 + shiftOf(SHEET, uvs, v), 5);
+			expect(positions[v * 3] as number).toBeCloseTo(10 + shiftOf(SHEET, uvs, uvs1, v), 5);
 			expect(positions[v * 3 + 1] as number).toBeCloseTo(SHEET.level + APRON_LIFT, 5);
 		}
 		const zs = row.map((v) => positions[v * 3 + 2] as number);
@@ -159,11 +165,11 @@ describe('a waterfall’s column', () => {
 	});
 
 	it('lies on the river’s surface upstream of the lip, over the apron', () => {
-		const { positions, uvs, normals } = meshOf(SHEET);
+		const { positions, uvs, uvs1, normals } = meshOf(SHEET);
 		const top = rowsOf(SHEET)[0] as number[];
 		expect(uvs[(top[0] as number) * 2 + 1] as number).toBeCloseTo(-APRON / SHEET.speed, 5);
 		for (const v of top) {
-			expect(positions[v * 3] as number).toBeCloseTo(10 - APRON + shiftOf(SHEET, uvs, v), 4);
+			expect(positions[v * 3] as number).toBeCloseTo(10 - APRON + shiftOf(SHEET, uvs, uvs1, v), 4);
 			expect(positions[v * 3 + 1] as number).toBeCloseTo(SHEET.level + APRON_LIFT, 5);
 			expect(normals[v * 3 + 1]).toBe(1);
 		}
@@ -171,11 +177,11 @@ describe('a waterfall’s column', () => {
 
 	it('reaches as far up the river as the apron it is given, on the river’s surface', () => {
 		const long = { ...SHEET, apron: 2.5 };
-		const { positions, uvs } = meshOf(long);
+		const { positions, uvs, uvs1 } = meshOf(long);
 		const top = rowsOf(long)[0] as number[];
 		expect(uvs[(top[0] as number) * 2 + 1] as number).toBeCloseTo(-2.5 / SHEET.speed, 5);
 		for (const v of top) {
-			expect(positions[v * 3] as number).toBeCloseTo(10 - 2.5 + shiftOf(long, uvs, v), 4);
+			expect(positions[v * 3] as number).toBeCloseTo(10 - 2.5 + shiftOf(long, uvs, uvs1, v), 4);
 			expect(positions[v * 3 + 1] as number).toBeCloseTo(SHEET.level + APRON_LIFT, 5);
 		}
 		// Every row before the brink lies flat on the river, between the apron's end and the brink.
@@ -184,21 +190,25 @@ describe('a waterfall’s column', () => {
 			if (t >= 0) break;
 			for (const v of row) {
 				expect(positions[v * 3] as number).toBeGreaterThanOrEqual(10 - 2.5 - 1e-4);
-				expect(positions[v * 3] as number).toBeLessThanOrEqual(10 + BRINK + 1e-4);
+				expect(positions[v * 3] as number).toBeLessThanOrEqual(10 + 1e-4);
 				expect(positions[v * 3 + 1] as number).toBeCloseTo(SHEET.level + APRON_LIFT, 5);
 			}
 		}
 	});
 
-	it('turns down at an uneven brink, never behind the lip’s line and never far past it', () => {
+	it('leaves on the lip’s straight line, and swings out to an uneven brink as it falls', () => {
 		const { positions, uvs } = meshOf(SHEET);
-		const xs = lipRow().map((v) => positions[v * 3] as number);
-		for (const x of xs) {
-			expect(x).toBeGreaterThanOrEqual(10 - 1e-6);
-			expect(x).toBeLessThanOrEqual(10 + BRINK + 1e-6);
-		}
-		// The brink is not a ruler line: across the lip it moves out by more than a third of its most.
-		expect(Math.max(...xs) - Math.min(...xs)).toBeGreaterThan(BRINK / 3);
+		for (const v of lipRow()) expect(positions[v * 3] as number).toBeCloseTo(10, 5);
+		const across = [-1, -0.6, -0.2, 0.2, 0.6, 1].map((place) => {
+			const out: [number, number] = [0, 0];
+			brinkAt(place, out);
+			expect(out[0]).toBeGreaterThanOrEqual(0);
+			expect(out[0]).toBeLessThanOrEqual(BRINK);
+			return out[0];
+		});
+		expect(Math.max(...across) - Math.min(...across)).toBeGreaterThan(BRINK / 3);
+		expect(brinkShare(0)).toBe(0);
+		expect(brinkShare(2)).toBeGreaterThan(0.95);
 		// Front and back at one place across shift alike, so the column keeps its depth: with the
 		// section's own depth taken away, a front point and the back point across from it stand
 		// equally far out.
@@ -214,8 +224,9 @@ describe('a waterfall’s column', () => {
 			expect(bare(row[k] as number)).toBeCloseTo(bare(row[around / 2 - k] as number), 4);
 	});
 
-	it('follows the path of falling water: its back on the path, its front a full depth out', () => {
+	it('follows the path of falling water: its back on the path, its front a full depth out, past its turn', () => {
 		const { positions, uvs, uvs1 } = meshOf(SHEET);
+		const roll: [number, number] = [0, 0];
 		const at: [number, number] = [0, 0];
 		for (let v = 0; v < positions.length / 3; v++) {
 			const t = uvs[v * 2 + 1] as number;
@@ -225,14 +236,29 @@ describe('a waterfall’s column', () => {
 			const side: [number, number] = [0, 0];
 			sideAt(SHEET.halfWidth, SHEET.spread, at[1], Math.sin(angle) >= 0 ? 1 : -1, side);
 			const half = side[0];
+			rollAt(at[1], roll);
+			const turned = t > 0 ? roll[0] : 1;
 			expect(positions[v * 3] as number).toBeCloseTo(
-				10 + at[0] + depth * (1 + Math.cos(angle)) + shiftOf(SHEET, uvs, v),
+				10 + (at[0] + depth * (1 + Math.cos(angle))) * turned + shiftOf(SHEET, uvs, uvs1, v),
 				3,
 			);
 			expect(positions[v * 3 + 1] as number).toBeCloseTo(SHEET.level + APRON_LIFT - at[1], 3);
 			expect(positions[v * 3 + 2] as number).toBeCloseTo(-4 + half * Math.sin(angle), 3);
 			expect(uvs1[v * 2 + 1] as number).toBeCloseTo(at[1], 3);
 		}
+	});
+
+	it('turns over the lip as a quarter round, level at first and straight down at its end', () => {
+		const at: [number, number] = [0, 0];
+		rollAt(0, at);
+		expect(at[0]).toBe(0);
+		rollAt(ROLL * 1e-4, at);
+		expect(at[1]).toBeGreaterThan(50);
+		rollAt(ROLL * (1 - 1e-6), at);
+		expect(at[0]).toBeCloseTo(1, 5);
+		expect(at[1]).toBeCloseTo(0, 4);
+		rollAt(3, at);
+		expect(at).toEqual([1, 0]);
 	});
 
 	it('never rises, stays clear of the lip’s line, and reaches the drop at its foot', () => {
@@ -250,6 +276,13 @@ describe('a waterfall’s column', () => {
 			}
 			expect(last).toBeCloseTo(SHEET.level + APRON_LIFT - SHEET.drop, 3);
 		}
+	});
+
+	it('a low `narrow` keeps the water as wide as its lip', () => {
+		const at = (narrow?: number) => drawnHalf(SHEET.halfWidth, 0, 6, narrow) / SHEET.halfWidth;
+		expect(at(0.1)).toBeCloseTo(0.9, 2);
+		expect(at()).toBeCloseTo(0.25, 2);
+		expect(() => fallSheet({ ...SHEET, narrow: 1 })).toThrow('narrow');
 	});
 
 	it('draws in over its first meters, its two sides uneven, then opens into a veil lower down', () => {
@@ -322,7 +355,7 @@ describe('a waterfall’s column', () => {
 	});
 
 	it('looks out from its middle, on every triangle and every vertex', () => {
-		const { positions, normals, indices, uvs } = meshOf(SHEET);
+		const { positions, normals, indices, uvs, uvs1 } = meshOf(SHEET);
 		const corner = (index: number) =>
 			[0, 1, 2].map((axis) => positions[(indices[index] as number) * 3 + axis] as number);
 		const at: [number, number] = [0, 0];
@@ -343,7 +376,7 @@ describe('a waterfall’s column', () => {
 			];
 			// Out from the column's middle at this height.
 			const middle = [
-				10 + at[0] + columnDepth(SHEET.halfWidth, at[1]) + shiftOf(SHEET, uvs, vertex),
+				10 + at[0] + columnDepth(SHEET.halfWidth, at[1]) + shiftOf(SHEET, uvs, uvs1, vertex),
 				-4,
 			];
 			const outward = [
@@ -550,13 +583,22 @@ describe('the column’s shader', () => {
 		const shader = read('fall.wgsl');
 		expect(shader).toContain('let on_brink = 1.0 - smoothstep(0.4, 1.5, fallen);');
 		expect(shader).toContain(
-			'alpha *= mix(smoothstep(0.0, material.softness, gap), 1.0, on_brink);',
+			'alpha *= mix(smoothstep(0.0, material.softness * mix(0.25, 1.0, material.gather), gap), 1.0, on_brink);',
 		);
 	});
 
+	const constant = (name: string, source = read('fall.wgsl')) =>
+		Number(new RegExp(`const ${name}(?:: f32)? = ([0-9.]+);`).exec(source)?.[1]);
+
+	it('measures the column round and deep as the mesh builds it', () => {
+		const mesh = read('fall.ts');
+		for (const name of ['VEIL_START', 'DEPTH_GROWTH', 'COLUMN_DEPTH', 'TONGUE']) {
+			expect(constant(name)).toBeGreaterThan(0);
+			expect(constant(name), name).toBe(constant(name, mesh));
+		}
+	});
+
 	it('sizes the froth’s clumps by the speed of the path’s water', () => {
-		const constant = (name: string) =>
-			Number(new RegExp(`const ${name}: f32 = ([0-9.]+);`).exec(read('fall.wgsl'))?.[1]);
 		expect(constant('FALL_SPEED')).toBe(FALL_SPEED);
 		expect(constant('DRAG_TIME')).toBeCloseTo(FALL_SPEED / GRAVITY, 6);
 	});

@@ -435,6 +435,44 @@ describe('the render loop', () => {
 		expect(Atomics.load(slots, Slot.PipelinesBuilt)).toBe(3);
 	});
 
+	it('reports no pipelines built for frames that only load, until a frame of the device has drawn', () => {
+		const { control, metrics, slots, drawn, renderer } = setup();
+		loop = runRenderLoop(renderer, control, metrics, {});
+		const show = (frame: number, loadsOnly: boolean) => {
+			Atomics.store(slots, Slot.LoadFrame0 + (frame & 1), loadsOnly ? frame : 0);
+			refresh(DISPLAY_HZ, 1, () => Atomics.store(slots, Slot.FramesPublished, frame));
+			return [Slot.PipelinesBuilt, Slot.FramePipelinesBuilt].map((slot) =>
+				Atomics.load(slots, slot),
+			);
+		};
+		expect(show(1, true)).toEqual([0, 1]);
+		expect(show(2, true)).toEqual([0, 2]);
+		expect(show(3, false)).toEqual([3, 3]);
+		expect(show(4, true)).toEqual([4, 4]);
+		// A new GPU device starts both counts again, with a loop of its own.
+		loop.stop();
+		Atomics.store(slots, Slot.PipelinesBuilt, 0);
+		Atomics.store(slots, Slot.FramePipelinesBuilt, 0);
+		loop = runRenderLoop(renderer, control, metrics, {});
+		expect(show(5, true)).toEqual([0, 5]);
+		expect(show(6, false)).toEqual([6, 6]);
+		expect(drawn).toEqual([1, 2, 3, 4, 5, 6]);
+	});
+
+	it('reports the pipelines built at a frame that only loads, once a frame drew while others built', () => {
+		const { control, metrics, slots, builds, renderer } = setup();
+		loop = runRenderLoop(renderer, control, metrics, {});
+		builds.behind = true;
+		Atomics.store(slots, Slot.FramesPublished, 1);
+		refresh(DISPLAY_HZ, 1);
+		expect(Atomics.load(slots, Slot.PipelinesBuilt)).toBe(0);
+		builds.behind = false;
+		Atomics.store(slots, Slot.LoadFrame0, 2);
+		Atomics.store(slots, Slot.FramesPublished, 2);
+		refresh(DISPLAY_HZ, 1);
+		expect(Atomics.load(slots, Slot.PipelinesBuilt)).toBe(2);
+	});
+
 	it('draws later frames at once while their pipelines build, and reports them built after', () => {
 		const { control, metrics, slots, drawn, builds, renderer } = setup();
 		loop = runRenderLoop(renderer, control, metrics, {});
@@ -510,6 +548,27 @@ describe('the hold loop', () => {
 		await held;
 		expect(drawn).toEqual([7]);
 		expect(Atomics.load(slots, Slot.FramesTaken)).toBe(7);
+	});
+
+	it('uploads the textures sent before the held frame, and says so once each is done', async () => {
+		const { metrics, slots, drawn, prepared, renderer, reader } = setup();
+		const hold = new HoldLoop(slots, renderer, metrics);
+		const sent = [-9, -8];
+		for (const frame of sent) {
+			Atomics.store(slots, Slot.LoadFrame0 + (frame & 1), frame);
+			Atomics.store(slots, Slot.FramesPublished, frame);
+			await Bun.sleep(20);
+			expect(Atomics.load(slots, Slot.FramesTaken)).toBe(frame);
+		}
+		expect(drawn).toEqual(sent);
+		expect(prepared).toEqual([]);
+		expect(reader.firstFrameTime).toBe(0);
+		Atomics.store(slots, Slot.FramesPublished, 1);
+		const held = hold.drawHeld();
+		refresh(DISPLAY_HZ, 2);
+		await held;
+		expect(drawn).toEqual([...sent, 1]);
+		expect(reader.firstFrameTime).toBeGreaterThan(0);
 	});
 
 	it('draws both held frames when the later one records a newer plan', async () => {

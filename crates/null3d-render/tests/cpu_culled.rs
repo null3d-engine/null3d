@@ -3,6 +3,7 @@
 
 mod common;
 
+use common::blended::blended_pair;
 use common::{BATCH_ROWS, LENS, World, base_sphere, count, far_out, grid};
 use null3d_core::cells::CELL_SHIFT;
 use null3d_core::clusters::{CLUSTER_ROWS, CLUSTER_SHIFT};
@@ -294,6 +295,7 @@ fn a_view_added_after_the_frame_culled_draws_from_the_next_frame() {
         shadow_lights: &[],
         light_table: None,
         pipelines_built: u32::MAX,
+        pipelines_replaced: false,
         draws: true,
         animations: None,
         morphs: &world.morphs,
@@ -864,6 +866,169 @@ fn a_static_batch_at_rest_is_culled_and_drawn_by_cluster() {
     }
 }
 
+/// The rows of the camera view's index list textures that the list creates, or `None`.
+fn made_list_rows(commands: &[(Op, Vec<u32>)]) -> Option<u32> {
+    let mut made = commands
+        .iter()
+        .filter(|(op, o)| *op == Op::CreateTexture && (VISIBLE..VISIBLE + 3).contains(&o[0]))
+        .map(|(_, o)| o[2]);
+    let rows = made.next()?;
+    assert_eq!(made.collect::<Vec<_>>(), [rows; 2], "the whole ring");
+    Some(rows)
+}
+
+/// Steps the world's next frame, a tenth of a second later, and returns the rows of the camera
+/// view's index list textures if it makes them.
+fn timed_list_rows(world: &mut World<CpuCulledRenderer>, mock: &mut MockBackend) -> Option<u32> {
+    const SECONDS: f32 = 0.1;
+    let frame = world.frame + 1;
+    let settings = world.renderer.settings_mut();
+    settings.set_clock(frame as f32 * SECONDS, SECONDS, frame);
+    step(world, mock, false);
+    made_list_rows(&world.commands())
+}
+
+/// The textures of a view's index list hold what the view sees, and not all that the scene has. A
+/// list that outgrows them makes them again in its own frame, before anything reads them.
+#[test]
+fn a_views_index_list_textures_follow_what_the_view_sees() {
+    const ROWS: u32 = 60_000;
+    let whole = ROWS.div_ceil(sizes::INDICES_PER_TEXTURE_ROW);
+    let mut world = World::build_sized(CpuCulledRenderer::new(CpuCulledConfig::default()), 16);
+    let mut mock = MockBackend::default();
+    let batch = world.batches.create(ROWS, true, false, 1, 1, 0.9).unwrap();
+    let rows = world.batches.get_mut(batch).unwrap();
+    rows.set_active_count(ROWS).unwrap();
+    let look = |world: &mut World<CpuCulledRenderer>, away: bool| {
+        let yaw = if away { std::f32::consts::PI } else { 0.0 };
+        world.aim([0.0, 0.0, 20.0], yaw, 0.0);
+    };
+    // Only a camera that looks away sees this object.
+    let behind = world.objects[0];
+    world.scene.set_position(behind, [0.0, 0.0, 40.0]).unwrap();
+    look(&mut world, true);
+    world.record(true);
+    mock.replay(world.renderer.list(1).words()).unwrap();
+    let small = made_list_rows(&world.commands()).unwrap();
+    assert!(small < whole / 2, "{small} rows for a view of nothing");
+    for _ in 0..3 {
+        step(&mut world, &mut mock, false);
+        assert_eq!(made_list_rows(&world.commands()), None);
+    }
+    // Every row comes into view at once.
+    look(&mut world, false);
+    step(&mut world, &mut mock, false);
+    let commands = world.commands();
+    let large = made_list_rows(&commands).unwrap();
+    assert!(large >= whole);
+    let last_made = commands
+        .iter()
+        .rposition(|(op, o)| *op == Op::CreateTexture && (VISIBLE..VISIBLE + 3).contains(&o[0]));
+    let bound = commands.iter().position(|(op, o)| {
+        *op == Op::CreateBindGroup
+            && o[3..]
+                .as_chunks::<5>()
+                .0
+                .iter()
+                .any(|entry| entry[2] == VISIBLE)
+    });
+    assert!(last_made < bound, "the groups bind the new textures");
+    let written: u32 = (0..3)
+        .flat_map(|listed| texture_writes(&commands, VISIBLE + listed))
+        .map(|write| write[4])
+        .sum();
+    assert!(written >= ROWS * 4);
+    // A look away keeps them for as long as the view lists the same, as new textures would wake a
+    // view that rests.
+    look(&mut world, true);
+    for _ in 0..100 {
+        assert_eq!(timed_list_rows(&mut world, &mut mock), None);
+    }
+    // The next list that differs goes into small textures.
+    world.aim([0.0, 0.0, 20.0], std::f32::consts::FRAC_PI_2, 0.0);
+    assert_eq!(timed_list_rows(&mut world, &mut mock), Some(small));
+}
+
+/// Textures keep their room for lists that come back within seconds, and for shorter lists that
+/// still fill a good part of them, so a view that changes seldom makes textures again.
+#[test]
+fn a_views_index_list_textures_keep_room_that_the_view_uses_again() {
+    const NEAR: u32 = 24_000;
+    const FAR: u32 = 16_000;
+    let mut world = World::build_sized(CpuCulledRenderer::new(CpuCulledConfig::default()), 16);
+    let mut mock = MockBackend::default();
+    for (rows, x) in [(NEAR, 0.0), (FAR, 15.0)] {
+        let batch = world.batches.create(rows, true, false, 1, 1, 0.9).unwrap();
+        let batch = world.batches.get_mut(batch).unwrap();
+        batch.set_active_count(rows).unwrap();
+        for position in batch.positions_mut().as_chunks_mut::<3>().0 {
+            position[0] = x;
+        }
+        batch.mark_dirty(0, rows).unwrap();
+    }
+    let both = [7.5, 0.0, 60.0];
+    world.aim(both, 0.0, 0.0);
+    world.record(true);
+    mock.replay(world.renderer.list(1).words()).unwrap();
+    let listed = |world: &World<CpuCulledRenderer>| {
+        let culled = world.renderer.culled(world.frame, ViewId::CAMERA);
+        culled.indices().len() as u32
+    };
+    assert!(listed(&world) >= NEAR + FAR);
+    assert!(made_list_rows(&world.commands()).is_some());
+    // One batch at a time: the longest list is over half of what filled the textures.
+    for k in 0..100 {
+        let x = if k % 2 == 0 { 0.0 } else { 15.0 };
+        world.aim([x, 0.0, 5.0], 0.0, 0.0);
+        assert_eq!(timed_list_rows(&mut world, &mut mock), None);
+        // The world's own batch lies with the near one.
+        let rows = if k % 2 == 0 { NEAR + BATCH_ROWS } else { FAR };
+        let listed = listed(&world);
+        assert!((rows..rows + 8).contains(&listed), "{listed} of {rows}");
+    }
+    // A glance at everything every three seconds, and between them one object in every second
+    // frame, so each frame writes a new list.
+    let behind = world.objects[0];
+    world.scene.set_position(behind, [0.0, 0.0, 120.0]).unwrap();
+    for k in 0..170 {
+        if k % 30 == 0 {
+            world.aim(both, 0.0, 0.0);
+        } else {
+            let z = if k % 2 == 0 { 100.0 } else { 140.0 };
+            world.aim([0.0, 0.0, z], std::f32::consts::PI, 0.0);
+        }
+        assert_eq!(timed_list_rows(&mut world, &mut mock), None);
+        if k % 30 != 0 {
+            assert_eq!(listed(&world), 1 - k % 2);
+        }
+    }
+}
+
+/// The rows that blend follow the others in a view's index list, so the textures have room for them
+/// too.
+#[test]
+fn a_views_index_list_textures_hold_its_blended_rows() {
+    const ROWS: u32 = 40_000;
+    let mut world = World::build_sized(CpuCulledRenderer::new(CpuCulledConfig::default()), 16);
+    let (mesh, material) = blended_pair(&mut world, &grid(1, 1), 0);
+    let batch = world
+        .batches
+        .create(ROWS, false, false, mesh, material, 0.9)
+        .unwrap();
+    let rows = world.batches.get_mut(batch).unwrap();
+    rows.set_active_count(ROWS).unwrap();
+    world.record(true);
+    let commands = world.commands();
+    let room = made_list_rows(&commands).unwrap();
+    let writes: Vec<_> = (0..3)
+        .flat_map(|listed| texture_writes(&commands, VISIBLE + listed))
+        .collect();
+    assert!(writes.iter().map(|write| write[4]).sum::<u32>() >= ROWS * 4);
+    for [_, first, _, rows, _] in writes {
+        assert!(first + rows <= room, "{first} + {rows} rows in {room}");
+    }
+}
+
 #[test]
 fn a_changed_static_batch_is_culled_by_row_until_it_is_at_rest_again() {
     let mut world = world(true);
@@ -1115,6 +1280,7 @@ fn cell_culling_lists_exactly_the_casters_that_each_cascade_lists_without_it() {
         cascades: CASCADES as u32,
         map_size: 1024,
         bias: 0.5,
+        angular_size: 0.0,
         normal_bias: 1.0,
         intensity: 1.0,
         distance: 300.0,
@@ -1719,4 +1885,93 @@ fn a_caster_whose_tree_the_scene_does_not_draw_keeps_its_whole_levels() {
     let mesh = caster_with_tree(&mut world, one_patch());
     world.record(true);
     assert!(!bound_indices(&world.commands()).contains(&(PATCH_INDEX + mesh)));
+}
+
+/// Records one frame with the camera at `pose`.
+fn record_once(world: &mut World<CpuCulledRenderer>, (at, yaw, pitch): ([f32; 3], f32, f32)) {
+    world.frame += 1;
+    world.scene.begin_frame(world.frame);
+    world.aim(at, yaw, pitch);
+    world.record(false);
+}
+
+/// A view keeps room for what it sees, so a cut from an empty sky to the whole world needs far more
+/// than any frame before it. The frame of the cut lists every row that a later look at the same
+/// place lists, when the room is there already.
+#[test]
+fn a_camera_cut_from_an_empty_view_lists_all_that_it_shows_in_the_same_frame() {
+    const ROWS: u32 = 6000;
+    let sky = ([0.0, 10.0, 0.0], 0.0, 1.5);
+    let mut most = 0;
+    for pose in poses() {
+        let (mut world, _) = spread_world(false, 400, ROWS);
+        for _ in 0..4 {
+            record_once(&mut world, sky);
+        }
+        let empty = listed(&world).len();
+        let mut looks = Vec::new();
+        for _ in 0..2 {
+            // Both frame parities, whose lists grow one after the other.
+            for _ in 0..2 {
+                record_once(&mut world, pose);
+                looks.push(listed(&world));
+            }
+            for _ in 0..4 {
+                record_once(&mut world, sky);
+            }
+        }
+        assert!(looks[0].len() > empty, "{empty} rows in the sky");
+        assert_eq!(looks[0], looks[2]);
+        assert_eq!(looks[1], looks[3]);
+        most = most.max(looks[0].len());
+    }
+    assert!(most > 100, "the fullest cut lists {most} rows");
+}
+
+/// Shadow views that start while the scene runs have no list yet, and the frame that first draws
+/// them lists every caster.
+#[test]
+fn new_shadow_views_list_all_their_casters_in_their_first_frame() {
+    let (mut world, batch) = spread_world(false, 400, 6000);
+    let rows = world.batches.get_mut(batch).unwrap();
+    rows.set_shadows(flags::CAST_SHADOWS);
+    for _ in 0..4 {
+        record_once(&mut world, poses()[0]);
+    }
+    world.cast_sun_shadows(2);
+    let mut frames = Vec::new();
+    for _ in 0..4 {
+        record_once(&mut world, poses()[0]);
+        let cascades = [0, 1].map(|cascade| {
+            let culled = world.renderer.culled(world.frame, ViewId::cascade(cascade));
+            let mut entries = culled.indices().to_vec();
+            entries.sort_unstable();
+            entries
+        });
+        frames.push(cascades);
+    }
+    assert!(frames[0].iter().any(|entries| !entries.is_empty()));
+    assert!(frames.iter().all(|cascades| *cascades == frames[0]));
+}
+
+/// A batch that shows more rows from one frame to the next is listed whole at once.
+#[test]
+fn a_batch_that_grows_lists_every_new_row_in_the_same_frame() {
+    let mut world = world(true);
+    let batch = world.batch;
+    let most = world.batches.get(batch).unwrap().capacity();
+    let mut last = 0;
+    for active in [0, 1, most / 2, most] {
+        world.frame += 1;
+        world.scene.begin_frame(world.frame);
+        let rows = world.batches.get_mut(batch).unwrap();
+        rows.set_active_count(active).unwrap();
+        world.record(false);
+        let entries = world.renderer.visible_entries(world.frame).unwrap();
+        if active == 0 {
+            last = entries;
+            continue;
+        }
+        assert_eq!(entries - last, active, "{active} of {most} rows");
+    }
 }

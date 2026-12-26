@@ -7,11 +7,28 @@
 // The terrain has no collision: a game reads `heightAt` and `normalAt` to place what stands on it.
 // The selection that picks the blocks and the build that writes their vertices run in the add-on's
 // WebAssembly module on the engine's job workers, so a frame only asks for the work.
-import type { Mesh, MeshGeometry, SketchContext, Texture, Vec3Like } from '@null3d/engine';
+import type {
+	Material,
+	Mesh,
+	MeshGeometry,
+	SketchContext,
+	Texture,
+	Vec3Like,
+} from '@null3d/engine';
 import { Blocks } from './blocks';
 import { type ChunkShape, chunkShape } from './chunk';
+import { edgeWall } from './edge-wall';
+import { type TerrainGround, terrainGround } from './ground-source';
 import { createHeightfield, type Heightfield } from './heightfield';
+import type { TerrainMaps } from './layer-maps';
+import {
+	type MapsGround,
+	mapsMaterial,
+	type TerrainVariation,
+	type TerrainWetness,
+} from './maps-material';
 import { type SplatMaterial, splatMaterial, type TerrainLayer } from './material';
+import { patchTexture } from './patch-noise';
 import { defaultSplat, type SplatFunction, splatTexture } from './splat';
 import {
 	type BuildSlot,
@@ -21,6 +38,7 @@ import {
 	WasmTerrainBuilder,
 } from './terrain-builder';
 
+export type { TerrainVariation, TerrainWetness } from './maps-material';
 export type { TerrainLayer } from './material';
 export type { SplatFunction } from './splat';
 
@@ -42,6 +60,22 @@ export interface TerrainOptions {
 	resolution?: number;
 	/** The layers of the surface, from one to four, which the splat map's channels weight. */
 	layers: readonly TerrainLayer[];
+	/**
+	 * The layers' full material maps, which `terrainMaps` packs: a color, a height, a normal, a
+	 * roughness and an occlusion for each layer, in the layers' order. The ground then takes no `map`
+	 * from its layers. The caller destroys both textures after the terrain.
+	 */
+	maps?: TerrainMaps;
+	/**
+	 * Wide patches of another tint, brightness and roughness over the ground. True takes the
+	 * defaults. The default is none. It needs `maps`.
+	 */
+	variation?: boolean | TerrainVariation;
+	/**
+	 * Where water soaks the ground, by a height, a function of the place, or both. The default is
+	 * none. It needs `maps`.
+	 */
+	wetness?: TerrainWetness;
 	/**
 	 * The weight of each layer at a point, written into `out` as red, green, blue and alpha. The
 	 * default puts grass on the low, gentle ground, soil on the drier higher ground, rock on the
@@ -72,7 +106,9 @@ export interface TerrainOptions {
 	bakedNormals?: boolean;
 	/**
 	 * True maps the third layer, the rock, from the sides on a steep face, where a map laid from above
-	 * stretches into streaks. It costs two more samples of that map. The default is false.
+	 * stretches into streaks. It costs two more samples of that map. With `maps`, every layer that a
+	 * steep face shows maps from the sides, and only the pixels of such faces pay. The default is
+	 * false.
 	 */
 	steepFaces?: boolean;
 	/**
@@ -122,6 +158,19 @@ interface Block {
 	shown: boolean;
 }
 
+/** The wall under the ground's border: its object, and the mesh and material that it draws with. */
+interface Wall {
+	readonly object: Mesh;
+	readonly mesh: MeshGeometry;
+	readonly material: Material;
+}
+
+/** How far a block's skirt hangs where the caller sets no depth, in meters: four of its cells. */
+const skirtDepth = (blockSize: number, quads: number): number => (blockSize / quads) * 4;
+
+/** The ground's material: the plain splat material, or the one with full maps. */
+type GroundMaterial = SplatMaterial['material'] | MapsGround['material'];
+
 /** The default faces along each side of a block's grid. */
 const DEFAULT_QUADS = 16;
 /** The default finest level. */
@@ -146,10 +195,11 @@ export class Terrain {
 	private readonly context: SketchContext;
 	private readonly field: Heightfield;
 	private readonly tree: Blocks;
-	private readonly material: SplatMaterial['material'];
-	private readonly splatTexture: Texture;
-	private readonly normalTexture: Texture | undefined;
-	private readonly white: Texture | undefined;
+	private readonly material: GroundMaterial;
+	/** The material with full maps, which follows the quality preset, or undefined without maps. */
+	private mapped: MapsGround | undefined;
+	/** The textures that the ground made for its material, which it destroys. */
+	private readonly textures: Texture[] = [];
 	private readonly shape: ChunkShape;
 	private readonly fixedSkirt: number | undefined;
 	/** The camera whose field of view sets the split, or undefined for the default. */
@@ -255,6 +305,8 @@ export class Terrain {
 	/** The size of a leaf of the finest level, and half of the ground's width. */
 	private readonly cellSize: number;
 	private readonly halfSize: number;
+	/** The wall under the ground's border, where the ground casts shadows and needs one. */
+	private readonly wall: Wall | undefined;
 	private stamp = 0;
 	private lastCellX = Number.NaN;
 	private lastCellZ = Number.NaN;
@@ -271,6 +323,11 @@ export class Terrain {
 	private ended = false;
 	/** The tint that the material holds, which a value equal to it leaves alone. */
 	private readonly tint: [number, number, number] = [1, 1, 1];
+	/** The options of the ground's surface, which `ground` hands on. */
+	private readonly source: Pick<
+		TerrainOptions,
+		'maps' | 'layers' | 'variation' | 'wetness' | 'splat'
+	>;
 
 	/**
 	 * @internal A terrain is made by `createTerrain`. The builder is the add-on's own; a test
@@ -304,6 +361,7 @@ export class Terrain {
 				`createTerrain() got the blocksPerUpdate ${blocksPerUpdate}, which is not a whole number of 1 or more.`,
 			);
 		this.context = context;
+		this.source = options;
 		this.fixedSkirt = options.skirt;
 		this.morph = options.morph ?? true;
 		this.cast = options.castShadows ?? true;
@@ -348,48 +406,131 @@ export class Terrain {
 			? builder(builderOptions, listener)
 			: new WasmTerrainBuilder(builderOptions, listener);
 		this.selection.selection[1] = chunkQuads;
-		const splat = options.splat ?? defaultSplat(this.field);
-		this.splatTexture = splatTexture(
-			context.textures,
-			size,
-			options.splatResolution ?? DEFAULT_SPLAT,
-			splat,
-		);
-		// The ground's normals, one texel for each height sample, which every block's surface reads.
-		this.normalTexture =
-			options.bakedNormals === false ? undefined : this.bakeNormals(context.textures);
-		const built = splatMaterial(context, {
-			layers: options.layers,
-			splat: this.splatTexture,
-			size,
-			metalness: options.metalness,
-			normals: this.normalTexture,
-			steepFaces: options.steepFaces,
-			scale: 0,
-			quads: chunkQuads,
-		});
-		this.material = built.material;
-		this.white = built.white;
+		try {
+			this.material = this.makeMaterial(options);
+		} catch (error) {
+			// An option that the material refuses leaves no half-made ground behind.
+			this.free();
+			throw error;
+		}
+		if (this.cast) this.wall = this.hangWall(chunkQuads);
 	}
 
 	/**
-	 * The ground's normals as a texture: the field's slope at one texel for each height sample,
-	 * built here in the sketch worker. A block's surface reads it, so a coarse block keeps the
-	 * relief that its vertices cannot show.
+	 * Makes the ground's material, with the splat map and the other textures that it reads: the plain
+	 * splat material, or the one with full maps where the options give them.
 	 */
-	private bakeNormals(textures: SketchContext['textures']): Texture {
-		const texels = this.field.resolution;
-		const data = new Uint8Array(texels * texels * 4);
-		this.field.writeNormalMap(texels, data);
+	private makeMaterial(options: TerrainOptions): GroundMaterial {
+		const { context, field, textures } = this;
+		const { layers, maps, metalness, steepFaces, wetness } = options;
+		const { size } = field;
+		const quads = this.shape.quads;
+		const keep = (texture: Texture): Texture => {
+			textures.push(texture);
+			return texture;
+		};
+		if (!maps && (options.variation || wetness))
+			throw new Error(
+				'createTerrain() got variation or wetness without `maps`. Pack the layers with terrainMaps() and pass its result as `maps`.',
+			);
+		const splat = keep(
+			splatTexture(
+				context.textures,
+				size,
+				options.splatResolution ?? DEFAULT_SPLAT,
+				options.splat ?? defaultSplat(field),
+			),
+		);
+		// One texel for each height sample, which every block's surface reads.
+		const baked = options.bakedNormals ?? true;
+		const groundMap =
+			baked || wetness?.at ? keep(this.bakeGround(context.textures, wetness?.at)) : undefined;
+		if (maps) {
+			this.mapped = mapsMaterial(context, {
+				layers,
+				maps,
+				splat,
+				groundMap,
+				noise: keep(patchTexture(context.textures)),
+				size,
+				metalness,
+				bakedNormals: baked,
+				steepFaces,
+				variation: options.variation === true ? {} : options.variation || undefined,
+				wetness,
+				quads,
+			});
+			return this.mapped.material;
+		}
+		const built = splatMaterial(context, {
+			layers,
+			splat,
+			size,
+			metalness,
+			normals: groundMap,
+			steepFaces,
+			scale: 0,
+			quads,
+		});
+		if (built.white) keep(built.white);
+		return built.material;
+	}
+
+	/**
+	 * The ground's own values as a texture: the field's slope at one texel for each height sample, and
+	 * how wet the place is where `wet` says so, built here in the sketch worker. A block's surface
+	 * reads it, so a coarse block keeps the relief that its vertices cannot show.
+	 */
+	private bakeGround(
+		textures: SketchContext['textures'],
+		wet: ((x: number, z: number) => number) | undefined,
+	): Texture {
+		const { field } = this;
+		const texels = field.resolution;
+		const draw = () => {
+			const data = new Uint8Array(texels * texels * 4);
+			field.writeNormalMap(texels, data);
+			if (wet) {
+				const span = field.size / texels;
+				const place = (texel: number) => (texel + 0.5) * span - field.size / 2;
+				for (let row = 0; row < texels; row++)
+					for (let column = 0; column < texels; column++) {
+						const share = Math.min(Math.max(wet(place(column), place(row)), 0), 1);
+						data[(row * texels + column) * 4 + 2] = Math.round(share * 255);
+					}
+			}
+			return data;
+		};
 		return textures.fromData({
 			width: texels,
 			height: texels,
-			data,
+			data: draw(),
+			remake: draw,
 			colorSpace: 'linear',
 			wrap: 'clamp',
 			mipmaps: true,
 			anisotropy: 8,
 		});
+	}
+
+	/**
+	 * Hangs the wall that keeps a low sun from shining in under the ground's border. It writes no
+	 * color and no depth, so only the shadow maps show it.
+	 */
+	private hangWall(quads: number): Wall | undefined {
+		const { geometry, materials, scene } = this.context;
+		// The wall starts halfway down the skirt of the finest blocks, which closes the rest.
+		const arrays = edgeWall(this.field, (this.fixedSkirt ?? skirtDepth(this.cellSize, quads)) / 2);
+		if (!arrays) return undefined;
+		// A coarser wall would part from the border that it closes, so it takes no levels. Its material
+		// draws nothing in any view, and raycasts pass through it.
+		const mesh = geometry.fromArrays({ ...arrays, computeNormals: true, levels: false });
+		const material = materials.unlit({
+			colorWrite: false,
+			depthWrite: false,
+			shadowSide: 'both',
+		});
+		return { mesh, material, object: scene.createMesh({ mesh, material, castShadows: true }) };
 	}
 
 	/** The width and depth of the ground, in meters. */
@@ -400,6 +541,29 @@ export class Terrain {
 	/** The height field, for a caller that wants to read it directly. */
 	get heightfield(): Heightfield {
 		return this.field;
+	}
+
+	/**
+	 * The ground for objects that blend into it: pass it to `groundPicture` of
+	 * `@null3d/engine/ground`, whose options it holds, with a smaller `size` and a `center` for one
+	 * place of a wide ground. It holds the patches, the wetness and the ground's color as they are at the
+	 * call. It needs the `maps` option.
+	 */
+	ground(): TerrainGround {
+		const { maps, layers, variation, wetness, splat } = this.source;
+		if (!maps)
+			throw new Error(
+				'terrain.ground() needs a ground with `maps`. Pack the layers with terrainMaps() and pass its result to createTerrain() as `maps`.',
+			);
+		return terrainGround({
+			field: this.field,
+			maps,
+			layers,
+			splat: splat ?? defaultSplat(this.field),
+			variation: variation === true ? {} : variation || undefined,
+			wetness,
+			color: [...this.tint],
+		});
 	}
 
 	/** How many blocks the ground draws: none while it is hidden. */
@@ -454,7 +618,8 @@ export class Terrain {
 		const y = eye[1] as number;
 		const fov = this.camera?.fov ?? DEFAULT_FOV;
 		const viewport = this.context.engine.viewport;
-		const quality = this.context.quality.settings;
+		const { preset, settings: quality } = this.context.quality;
+		this.mapped?.follow(preset);
 		const screen = Math.max(viewport.height * viewport.pixelRatio * quality.maxRenderScale, 1);
 		// The preset's level-of-detail threshold counts in the pixels that the buffer draws.
 		const error = this.fixedError ?? DEFAULT_ERROR * quality.lodThreshold;
@@ -705,6 +870,7 @@ export class Terrain {
 	setVisible(visible: boolean): void {
 		this.visible = visible;
 		this.blocks.forEach(this.setBlockVisible);
+		this.wall?.object.setVisible(visible);
 	}
 
 	/** Destroys the ground: every block's object and mesh, and the material's own textures. */
@@ -714,11 +880,11 @@ export class Terrain {
 		for (let i = 0; i < this.spareCount; i++) this.endBlock(this.spares[i] as Block);
 		this.spares.length = 0;
 		this.spareCount = 0;
+		this.wall?.object.destroy();
+		this.wall?.mesh.destroy();
+		this.wall?.material.destroy();
 		this.material.destroy();
-		this.splatTexture.destroy();
-		this.normalTexture?.destroy();
-		this.white?.destroy();
-		this.builder.destroy();
+		this.free();
 		this.drawnBlocks = 0;
 		this.pending = false;
 		this.busy = false;
@@ -728,6 +894,12 @@ export class Terrain {
 		this.ended = true;
 		this.settle();
 		this.reachReady();
+	}
+
+	/** Frees the textures that the material reads, and the block builder. */
+	private free(): void {
+		for (const texture of this.textures) texture.destroy();
+		this.builder.destroy();
 	}
 
 	/**
@@ -774,7 +946,7 @@ export class Terrain {
 		const blockSize = tree.blockSize(level);
 		const originX = tree.blockX(level, column);
 		const originZ = tree.blockZ(level, row);
-		const skirt = this.fixedSkirt ?? (blockSize / shape.quads) * 4;
+		const skirt = this.fixedSkirt ?? skirtDepth(blockSize, shape.quads);
 		let block = this.takeBlock(level);
 		if (block) {
 			// The mesh is the level's own, so it already carries that level's sphere: a crossing

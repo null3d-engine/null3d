@@ -1,6 +1,7 @@
 //! Custom materials built into the repository's template, as the Vite plugin builds them through
 //! the shader compiler.
 
+mod made_names;
 mod precision;
 
 use std::collections::BTreeSet;
@@ -827,8 +828,20 @@ fn a_full_shader_builds_for_both_paths_and_reports_the_attributes_it_reads() {
         [
             "webgl2",
             "webgl2_draw_index",
+            "webgl2_draw_index_receive_shadows",
             "webgl2_draw_index_tone_map",
+            "webgl2_draw_index_tone_map_receive_shadows",
+            "webgl2_receive_shadows",
+            "webgl2_skinned_draw_index_receive_shadows_skin",
+            "webgl2_skinned_draw_index_skin",
+            "webgl2_skinned_draw_index_tone_map_receive_shadows_skin",
+            "webgl2_skinned_draw_index_tone_map_skin",
+            "webgl2_skinned_receive_shadows_skin",
+            "webgl2_skinned_skin",
+            "webgl2_skinned_tone_map_receive_shadows_skin",
+            "webgl2_skinned_tone_map_skin",
             "webgl2_tone_map",
+            "webgl2_tone_map_receive_shadows",
             "webgpu",
             "webgpu_receive_shadows",
             "webgpu_tone_map",
@@ -840,6 +853,29 @@ fn a_full_shader_builds_for_both_paths_and_reports_the_attributes_it_reads() {
     let wgsl = built.variants["webgpu"].wgsl.as_ref().expect("WGSL");
     assert_eq!(wgsl.pipelines["main"].vertex, "vs");
     assert_eq!(wgsl.pipelines["main"].fragment, "fs");
+}
+
+#[test]
+fn a_full_shader_that_takes_the_joints_itself_has_no_builds_for_skinned_meshes() {
+    let skin = null3d_gpu::drawlist::permutation::SKIN;
+    let skinned = |source: &str| {
+        let built = compile(source).expect("the full shader builds");
+        let held = built.variants.values().any(|b| b.permutation & skin != 0);
+        assert_eq!(built.permutations & skin != 0, held);
+        held
+    };
+    assert!(skinned(FULL));
+    let own = FULL.replace(
+        "    i: InstanceIn,\n",
+        "    @location(6) joints: vec4u,\n    i: InstanceIn,\n",
+    );
+    assert!(!skinned(&own));
+    // A varying at the same location is no vertex attribute.
+    let varying = FULL.replace(
+        "@location(1) color: vec4f,\n}",
+        "@location(6) color: vec4f,\n}",
+    );
+    assert!(skinned(&varying));
 }
 
 #[test]
@@ -955,6 +991,32 @@ fn inputs_that_cost_something_build_only_into_materials_that_read_them() {
         let wgsl = variant.wgsl.as_ref().map_or("", |w| &*w.source);
         assert!(!wgsl.contains("object_ranges") && !wgsl.contains("world_x"));
     }
+}
+
+#[test]
+fn a_material_says_whether_its_fragment_stage_shapes_its_depth() {
+    let shapes = |source: &str| {
+        let built = compile_with(source, None, &[0]).expect("the material builds");
+        built.shapes_depth
+    };
+    let surface = |body: &str| {
+        format!(
+            "fn surface(input: SurfaceInput) -> Surface {{\n    {body}\n    return defaultSurface(input);\n}}\n"
+        )
+    };
+    assert!(!shapes(&surface("// A comment may name discard.")));
+    assert!(shapes(&surface("if input.uv.x < 0.5 { discard; }")));
+    // An alpha that a mask tests is the engine's own test, in builds of its own.
+    assert!(!shapes(
+        "fn surface(input: SurfaceInput) -> Surface {\n    var s = defaultSurface(input);\n    s.alpha = input.uv.x;\n    return s;\n}\n"
+    ));
+    let full = |output: &str, value: &str| {
+        format!(
+            "#import null3d::mesh::{{InstanceIn, clip_position, find_instance}}\n@vertex\nfn vs(@location(0) position: vec3f, i: InstanceIn) -> @builtin(position) vec4f {{\n    return clip_position(find_instance(i), position);\n}}\nstruct Out {{\n    @location(0) color: vec4f,\n    {output}\n}}\n@fragment\nfn fs() -> Out {{\n    return Out(vec4f(1.0){value});\n}}\n"
+        )
+    };
+    assert!(!shapes(&full("", "")));
+    assert!(shapes(&full("@builtin(frag_depth) depth: f32,", ", 0.5")));
 }
 
 #[test]
@@ -1293,11 +1355,53 @@ fn custom_materials_build_arrays_without_sized_array_types_in_glsl() {
             for (stage, fragment) in [(&program.vertex, false), (&program.fragment, true)] {
                 let mut breaks = precision::precision_breaks(&stage.source, fragment);
                 breaks.extend(precision::newer_built_in_calls(&stage.source));
+                breaks.extend(made_names::made_name_clashes(&stage.source));
                 assert!(breaks.is_empty(), "{name}: {breaks:#?}\n{}", stage.source);
             }
         }
     }
     assert!(checked > 30, "only {checked} GLSL programs were built");
+}
+
+/// `text` with each whole word `from` written as `to`.
+fn reworded(text: &str, from: &str, to: &str) -> String {
+    text.split_inclusive(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+        .map(|part| match part.strip_prefix(from) {
+            Some(rest) if !rest.starts_with(|c: char| c.is_ascii_alphanumeric() || c == '_') => {
+                format!("{to}{rest}")
+            }
+            _ => part.to_owned(),
+        })
+        .collect()
+}
+
+#[test]
+fn the_check_of_made_names_finds_a_planted_clash() {
+    let built = compile_with(ARRAYS, None, &[0]).expect("the surface function builds");
+    let stage = built
+        .variants
+        .values()
+        .filter_map(|variant| variant.glsl.as_ref())
+        .flat_map(|programs| programs.values())
+        .map(|program| &program.fragment.source)
+        .find(|source| source.contains(" param_1"))
+        .expect("a function with two made parameters");
+    assert_eq!(made_names::made_name_clashes(stage), Vec::<String>::new());
+    // Two variables of one function get one name.
+    let merged = made_names::made_name_clashes(&reworded(stage, "param_1", "param"));
+    assert!(
+        merged.iter().any(|clash| clash.contains("`param` twice")),
+        "{merged:#?}"
+    );
+    // A variable of a function gets a name of the whole shader.
+    let hidden = format!("float param_1 = 0.0;\n{stage}");
+    let hidden = made_names::made_name_clashes(&hidden);
+    assert!(
+        hidden
+            .iter()
+            .any(|clash| clash.contains("hides the shader's own `param_1`")),
+        "{hidden:#?}"
+    );
 }
 
 /// A surface function with an array of arrays, which WGSL allows and GLSL ES 3.00 does not.
@@ -2156,11 +2260,24 @@ fn the_diffuse_normal_reaches_only_the_builds_that_name_it() {
     // template's single-normal path unchanged.
     let named = compile_with(CROWN_LIT, None, &[0, permutation::SKIN])
         .expect("the surface with a normal of its own builds");
-    let mut wgsl = named
+    let wgsl = named
         .variants
         .values()
         .filter_map(|variant| variant.wgsl.as_ref());
-    assert!(wgsl.all(|build| build.source.contains("dot(diffuse_normal, to_sun)")));
+    // The sun's light on that normal takes the shape of a rough surface too, which reads the view.
+    for build in wgsl {
+        assert!(build.source.contains("dot(diffuse_normal, to_sun)"));
+        assert!(build.source.contains("dot(diffuse_normal, to_view"));
+        // The factor's name in the built text comes from its call, and the sun's light takes it.
+        let line = |text: &str| build.source.lines().find(|line| line.contains(text));
+        let call = line(".roughness, sun_cosine,").expect("the call of the rough model");
+        let factor = call.split_whitespace().nth(1).expect("the factor's name");
+        let sun = line("sun.diffuse = ((((sun_cosine").expect("the sun's diffuse light");
+        assert!(
+            sun.contains(&format!("* ({factor} * (vec3(1f)")),
+            "{call} {sun}"
+        );
+    }
     let plain =
         compile_with(STRIPES, None, &[0, permutation::SKIN]).expect("the plain surface builds");
     let mut wgsl = plain
@@ -2190,6 +2307,35 @@ const BAKED_SHADE: &str = "fn surface(input: SurfaceInput) -> Surface {
     return s;
 }
 ";
+
+/// A surface whose occlusion also shades direct light, by a share of its own.
+const CRACKED: &str = "fn surface(input: SurfaceInput) -> Surface {
+    var s = defaultSurface(input);
+    s.occlusion = 0.5;
+    s.occlusionDirect = 1.0;
+    return s;
+}
+";
+
+#[test]
+fn the_share_of_occlusion_in_direct_light_reaches_only_the_builds_that_name_it() {
+    let words = shading_words();
+    let named = compile_with(CRACKED, None, &words).expect("the cracked surface builds");
+    let sources = shading_sources(&named);
+    assert!(!sources.is_empty());
+    for (name, source) in &sources {
+        assert!(source.contains("crack_light"), "{name}");
+    }
+    // The field is a def, not a permutation bit, so it adds no build. A material that sets its
+    // occlusion alone has no trace of the shade.
+    let dark = CRACKED.replace("    s.occlusionDirect = 1.0;\n", "");
+    let plain = compile_with(&dark, None, &words).expect("the dark surface builds");
+    assert_eq!(build_words(&named), build_words(&plain));
+    for (name, source) in &shading_sources(&plain) {
+        assert!(!source.contains("crack_light"), "{name}");
+        assert!(!source.contains("occlusionDirect"), "{name}");
+    }
+}
 
 /// Every source of a material's shading builds, which light a surface: each WGSL module and each
 /// GLSL program's fragment stage, beside the build's name. Shadow caster, motion and pick builds
@@ -2239,6 +2385,7 @@ fn the_ambient_normal_reaches_only_the_builds_that_name_it() {
     for (name, source) in &sources {
         assert!(source.contains("ambient_normal"), "{name}");
         assert!(!source.contains("dot(diffuse_normal, to_sun)"), "{name}");
+        assert!(!source.contains("dot(ambient_normal, to_sun)"), "{name}");
     }
     // The WGSL lights the ambient light and the light around the surface by the field.
     let webgpu = &named.variants["webgpu"].wgsl.as_ref().expect("WGSL").source;
@@ -2288,6 +2435,123 @@ fn the_occlusion_by_minimum_reaches_only_the_builds_that_name_it() {
     assert_eq!(build_words(&named), build_words(&plain));
     for (name, source) in shading_sources(&plain) {
         assert!(!source.contains("joined_occlusion"), "{name}");
+    }
+}
+
+/// A surface that takes its lamps' light from a place beside it, as grass on the foot of a stone does.
+const LIT_BESIDE: &str = "fn surface(input: SurfaceInput) -> Surface {
+    var s = defaultSurface(input);
+    s.lampOffset = input.normal * 0.1;
+    return s;
+}
+";
+
+#[test]
+fn the_lamp_offset_reaches_only_the_builds_that_name_it() {
+    // A material that names the place moves the point that its lamps light in every shading build of
+    // both paths, and a material that never names it keeps the plain call.
+    let words = shading_words();
+    let named =
+        compile_with(LIT_BESIDE, None, &words).expect("the surface lit from beside it builds");
+    let sources = shading_sources(&named);
+    assert!(!sources.is_empty());
+    for (name, source) in &sources {
+        assert!(source.contains("lamp_offset"), "{name}");
+    }
+    let plain = compile_with(STRIPES, None, &words).expect("the plain surface builds");
+    assert_eq!(build_words(&named), build_words(&plain));
+    for (name, source) in shading_sources(&plain) {
+        assert!(!source.contains("lamp_offset"), "{name}");
+    }
+}
+
+/// A surface whose lights fade out before the mesh turns away from them.
+const SOFT_EDGE: &str = "fn surface(input: SurfaceInput) -> Surface {
+    var s = defaultSurface(input);
+    s.faceShade = 1.0;
+    return s;
+}
+";
+
+#[test]
+fn the_face_shade_reaches_only_the_builds_that_name_it() {
+    // A material that names the fade gets it in every shading build of both paths that receives
+    // shadows, and a material that never names it keeps the plain light.
+    let words = shading_words();
+    let named = compile_with(SOFT_EDGE, None, &words).expect("the surface with a soft edge builds");
+    let sources = shading_sources(&named);
+    assert!(!sources.is_empty());
+    for (name, source) in &sources {
+        assert_eq!(
+            source.contains("face_light"),
+            name.contains("receive_shadows"),
+            "{name}"
+        );
+    }
+    let plain = compile_with(STRIPES, None, &words).expect("the plain surface builds");
+    assert_eq!(build_words(&named), build_words(&plain));
+    for (name, source) in shading_sources(&plain) {
+        assert!(!source.contains("face_light"), "{name}");
+        assert!(!source.contains("face_shade"), "{name}");
+    }
+}
+
+/// Stained glass under a pale film: the film scatters light, and the glass colors what passes.
+const STAINED_GLASS: &str = "fn surface(input: SurfaceInput) -> Surface {
+    var s = defaultSurface(input);
+    s.transmissionColor = s.baseColor;
+    s.baseColor = vec3f(0.8);
+    s.transmission = 0.7;
+    return s;
+}
+";
+
+#[test]
+fn the_transmission_color_reaches_only_the_builds_that_name_it() {
+    // A material that names the color tints the light from behind with it on both paths, and one that
+    // only lets light through keeps the plain text and the same set of builds.
+    let words = shading_words();
+    let named = compile_with(STAINED_GLASS, None, &words).expect("the stained glass builds");
+    let sources = shading_sources(&named);
+    assert!(
+        sources
+            .iter()
+            .any(|(_, source)| source.contains("transmissionColor"))
+    );
+    let clear = STAINED_GLASS.replace("    s.transmissionColor = s.baseColor;\n", "");
+    let plain = compile_with(&clear, None, &words).expect("the plain glass builds");
+    assert_eq!(build_words(&named), build_words(&plain));
+    for (name, source) in shading_sources(&plain) {
+        assert!(!source.contains("transmissionColor"), "{name}");
+    }
+}
+
+/// A surface whose own joints hold back the sun's light.
+const OWN_SHADE: &str = "fn surface(input: SurfaceInput) -> Surface {
+    var s = defaultSurface(input);
+    s.sunlight = 0.5;
+    return s;
+}
+";
+
+#[test]
+fn the_surfaces_own_share_of_the_sun_reaches_only_the_builds_that_name_it() {
+    let words = shading_words();
+    let named = compile_with(OWN_SHADE, None, &words).expect("the surface with own shade builds");
+    let sources = shading_sources(&named);
+    assert!(!sources.is_empty());
+    for (name, source) in &sources {
+        assert_eq!(
+            source.contains("own_share"),
+            name.contains("receive_shadows"),
+            "{name}"
+        );
+    }
+    let plain = compile_with(STRIPES, None, &words).expect("the plain surface builds");
+    assert_eq!(build_words(&named), build_words(&plain));
+    for (name, source) in shading_sources(&plain) {
+        assert!(!source.contains("own_share"), "{name}");
+        assert!(!source.contains("own_sunlight"), "{name}");
     }
 }
 

@@ -68,6 +68,8 @@ pub struct World<B: FrameBuilder = GpuDrivenRenderer> {
     /// The newest frame that the thread that draws drew with every pipeline built, or `u32::MAX`
     /// for the frame being recorded, as when every pipeline is always built.
     pub pipelines_built: u32,
+    /// True when a new version of a pipeline took over before the next frame.
+    pub pipelines_replaced: bool,
     /// True when the frames that record next draw, false for frames that load only, whose draws
     /// and dispatches the thread that draws drops.
     pub draws: bool,
@@ -219,6 +221,7 @@ impl<B: FrameBuilder> World<B> {
             lights: Vec::new(),
             shadow_lights: Vec::new(),
             pipelines_built: u32::MAX,
+            pipelines_replaced: false,
             draws: true,
             light_table: None,
             render_scale: RenderScale::FULL,
@@ -232,19 +235,7 @@ impl<B: FrameBuilder> World<B> {
     pub fn cast_sun_shadows(&mut self, cascades: u32) {
         let settings = self.renderer.settings_mut();
         settings.set_sun([0.0, -1.0, 0.0], [3.0; 3]);
-        settings.set_sun_shadow(Some(SunShadow {
-            cascades,
-            map_size: 1024,
-            bias: 0.5,
-            normal_bias: 1.0,
-            intensity: 1.0,
-            distance: 40.0,
-            auto: false,
-            contact: 0.0,
-            layers: DEFAULT_LAYERS,
-            hero: None,
-            hero_size: 0,
-        }));
+        settings.set_sun_shadow(Some(sun_shadow(cascades)));
     }
 
     /// Adds a spot light at `position` that points straight down and casts shadows, with a range
@@ -278,7 +269,7 @@ impl<B: FrameBuilder> World<B> {
     }
 
     /// Adds a light of `light_kind`, and returns its object and its row in the light table.
-    fn add_light(&mut self, light_kind: u32, position: [f32; 3], range: f32) -> (Handle, u32) {
+    pub fn add_light(&mut self, light_kind: u32, position: [f32; 3], range: f32) -> (Handle, u32) {
         let object = self.scene.reserve().unwrap();
         self.scene.set_position(object, position).unwrap();
         // A quarter turn back about X points the light's -Z axis straight down.
@@ -350,6 +341,18 @@ impl<B: FrameBuilder> World<B> {
             .unwrap()
     }
 
+    /// Runs the core's part of the current frame, which then stops before it records, so none of its
+    /// changes reaches the GPU. Returns true when the next frame must rebuild the draw tables.
+    pub fn stop(&mut self) -> bool {
+        let frame = self.frame;
+        self.scene.begin_frame(frame);
+        self.scene.update_transforms(&self.jobs);
+        self.batches
+            .update(&self.jobs, frame, self.scene.cell_table_mut());
+        self.snapshot.record(frame, &self.scene, &self.batches);
+        self.renderer.skip(frame)
+    }
+
     /// Runs the core's part of the current frame, then culls and records its draw list. Returns
     /// true when the frame rebuilt the draw tables.
     pub fn record(&mut self, structure_changed: bool) -> bool {
@@ -409,14 +412,15 @@ impl<B: FrameBuilder> World<B> {
             shadow_lights: &self.shadow_lights,
             light_table: self.light_table.as_ref(),
             pipelines_built: built,
+            pipelines_replaced: self.pipelines_replaced,
             draws: self.draws,
             animations: self.animations.as_ref(),
             morphs: &self.morphs,
         };
-        let recorded = self
-            .renderer
-            .cull(&input)
-            .and_then(|()| self.renderer.record(&input));
+        // The engine records a frame whose cull failed too, so the record step must fail with it.
+        let culled = self.renderer.cull(&input);
+        let recorded = self.renderer.record(&input);
+        let recorded = culled.and(recorded);
         self.lines.clear();
         let rebuilt = recorded?;
         self.check_pipelines_first();
@@ -560,11 +564,19 @@ impl<B: FrameBuilder> World<B> {
         material + 1
     }
 
-    /// Adds a light-mapped grid as `add_light_mapped` does, whose material takes parallax from a
-    /// displacement map of `size` texels on each side, and turns parallax on. Returns the engine id
-    /// of the material.
+    /// Adds a light-mapped grid as `add_displaced` does, whose material takes parallax from its
+    /// displacement map, and turns parallax on. Returns the engine id of the material.
     pub fn add_parallax(&mut self, size: u32) -> u32 {
-        let material = self.add_light_mapped(size, false, feature::PARALLAX);
+        let material = self.add_displaced(size, feature::PARALLAX);
+        self.renderer.settings_mut().set_parallax(true);
+        material
+    }
+
+    /// Adds a light-mapped grid as `add_light_mapped` does, whose material has the features
+    /// `features` and a displacement map of `size` texels on each side. Returns the engine id of the
+    /// material.
+    pub fn add_displaced(&mut self, size: u32, features: u32) -> u32 {
+        let material = self.add_light_mapped(size, false, features);
         let settings = self.renderer.settings_mut();
         let height = settings.textures_mut().create(map_desc(size)).unwrap();
         settings
@@ -575,7 +587,6 @@ impl<B: FrameBuilder> World<B> {
             .materials_mut()
             .set_displacement_map(material - 1, height, false)
             .unwrap();
-        settings.set_parallax(true);
         material
     }
 
@@ -684,6 +695,57 @@ pub fn base_sphere(radius: f64, segments: [u32; 2]) -> Geometry {
 /// A unit box from the engine's generator, in the base vertex format.
 pub fn base_box() -> Geometry {
     base_format(box_geometry(1.0, 1.0, 1.0, [1, 1, 1]).unwrap())
+}
+
+/// The label of each render pass that `commands` record, with its draws: its own and those of the
+/// bundles that it replays, which `commands` must record too.
+pub fn pass_draws(commands: &[(Op, Vec<u32>)]) -> Vec<(u32, usize)> {
+    let mut bundles = std::collections::HashMap::<u32, usize>::new();
+    let (mut bundle, mut passes) = (None, Vec::<(u32, usize)>::new());
+    for (op, o) in commands {
+        let draws = match op {
+            Op::BeginBundle => {
+                bundle = Some(o[0]);
+                bundles.insert(o[0], 0);
+                continue;
+            }
+            Op::EndBundle => {
+                bundle = None;
+                continue;
+            }
+            Op::BeginRenderPass => {
+                passes.push((o[9], 0));
+                continue;
+            }
+            Op::ExecuteBundles => o[1..].iter().map(|id| bundles[id]).sum(),
+            Op::Draw | Op::DrawIndexed | Op::DrawIndexedIndirect => 1,
+            Op::MultiDrawIndexed => o[0] as usize,
+            _ => continue,
+        };
+        match bundle {
+            Some(id) => *bundles.get_mut(&id).unwrap() += draws,
+            None => passes.last_mut().expect("a pass draws").1 += draws,
+        }
+    }
+    passes
+}
+
+/// The shadows that a sun casts in `cascades` cascades that reach 40 meters.
+pub fn sun_shadow(cascades: u32) -> SunShadow {
+    SunShadow {
+        cascades,
+        map_size: 1024,
+        bias: 0.5,
+        angular_size: 0.0,
+        normal_bias: 1.0,
+        intensity: 1.0,
+        distance: 40.0,
+        auto: false,
+        contact: 0.0,
+        layers: DEFAULT_LAYERS,
+        hero: None,
+        hero_size: 0,
+    }
 }
 
 pub fn count(commands: &[(Op, Vec<u32>)], op: Op) -> usize {

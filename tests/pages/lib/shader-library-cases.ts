@@ -610,6 +610,25 @@ function pbrMaterial(base: V3, metalness: number, roughness: number, kernel: num
 		metalness,
 	};
 }
+/** The angle that the facets of the roughest surface tilt from its normal, in radians. */
+const FACET_TILT = Math.atan(Math.SQRT1_2);
+/** `null3d::lighting::rough_diffuse`. */
+export function roughDiffuse(
+	roughness: number,
+	nDotL: number,
+	nDotV: number,
+	lDotV: number,
+): number {
+	const tilt = FACET_TILT * roughness ** 2;
+	const aligned = lDotV - nDotL * nDotV;
+	const toward = aligned > 0 ? aligned / Math.max(nDotL, nDotV, 1e-3) : aligned;
+	const lost = (cosine: number) => cosine * (1.41 - 0.41 * cosine);
+	const kept = 0.5 - 2 / (3 * Math.PI);
+	const between = kept ** 2 / (kept - (2 / 3 - 28 / (15 * Math.PI)));
+	return (1 + tilt * (toward + between * lost(nDotL) * lost(nDotV))) / (1 + kept * tilt);
+}
+/** `null3d::lighting::crack_light`. */
+const crackLight = (openness: number) => 0.3 + 0.7 * smooth(0.3, 0.75, openness);
 /** The material that the test shader's cases build from the first two texels. */
 const materialOf = (i: Inputs) => {
 	const [r, g, b, metalness] = i.f(0);
@@ -694,6 +713,15 @@ function wrapAround(p: V3, center: V3, half: V3): V3 {
 	const relative = wrapRelative(sub(p, center), half);
 	return [0, 1, 2].map((k) => center[k]! + relative[k]!) as V3;
 }
+
+/** The angular radius of the sun's disc in radians, and the share of a disc's light that is drawn. */
+const DISC_RADIUS = 0.00467;
+const DISC_SHARE = 0.935;
+/** The mean light of the default sun's disc under a clear sky at an exposure of 1, in units of white. */
+const DEFAULT_SUN = 48_900;
+/** Radii of a disc in pixels, and how much of its drawn light the default sun's can hold at each. */
+const DISC_SIZES = [0.25, 0.5, 1, 1.25, 1.5, 1.75, 2, 2.25, 2.5, 2.75, 3, 3.6, 4.5, 6, 12];
+const HELD_SHARES = [1, 1, 1, 1, 1, 0.77, 0.84, 0.82, 0.8, 0.84, 0.88, 0.94, 0.98, 1, 1];
 
 /** Every library function in the test shader's order. */
 export const FUNCTIONS: readonly LibraryFunction[] = [
@@ -1188,7 +1216,7 @@ export const FUNCTIONS: readonly LibraryFunction[] = [
 				[...m.base, m.grazing],
 				[...m.diffuse, m.roughness],
 				[...m.specular, m.metalness],
-				m.blended,
+				[...m.blended, 1],
 			);
 		},
 	},
@@ -1205,7 +1233,7 @@ export const FUNCTIONS: readonly LibraryFunction[] = [
 				.setF(3, [0, 0, -1])
 				.setF(4, [0, 0, 1])
 				.setF(5, [1, 1, 1])
-				.setF(6, [1.2, 1.2, 1.2]),
+				.setF(6, [1.2, 1.2, 1.2, 1]),
 			...materialCase((random, i) => {
 				const normal = unit(random);
 				const facing = (v: V3) => (dot(v, normal) < 0 ? scale(v, -1) : v);
@@ -1213,7 +1241,7 @@ export const FUNCTIONS: readonly LibraryFunction[] = [
 					.setF(3, facing(unit(random)))
 					.setF(4, facing(unit(random)))
 					.setF(5, values(random, 3, 0, 3))
-					.setF(6, values(random, 3, 1, 1.5));
+					.setF(6, [...values(random, 3, 1, 1.5), between(random, 0, 1)]);
 			})(random),
 		],
 		expected: (i) => {
@@ -1221,14 +1249,21 @@ export const FUNCTIONS: readonly LibraryFunction[] = [
 			const [normal, toView, toLight, light, compensation] = [2, 3, 4, 5, 6].map((k) =>
 				xyz(i.f(k)),
 			);
-			const irradiance = scale(light!, saturate(dot(normal!, toLight!)));
+			const cosine = saturate(dot(normal!, toLight!));
+			const irradiance = scale(light!, cosine * i.f(6)[3]);
 			const brdf = brdfGgx(toLight!, toView!, normal!, m.blended, m.grazing, m.roughness);
 			const vDotH = saturate(dot(toView!, halfVector(toLight!, toView!)));
 			const fresnel = fSchlick(m.specular, m.grazing, vDotH);
+			const shape = roughDiffuse(
+				m.roughness,
+				cosine,
+				saturate(dot(normal!, toView!)),
+				dot(toLight!, toView!),
+			);
 			return floats(
 				mul(
 					mul(irradiance, scale(m.diffuse, INV_PI)),
-					map3(fresnel, (f) => 1 - f),
+					map3(fresnel, (f) => shape * (1 - f)),
 				),
 				mul(mul(irradiance, brdf), compensation!),
 			);
@@ -1610,14 +1645,17 @@ export const FUNCTIONS: readonly LibraryFunction[] = [
 	},
 	// null3d::fog's scene fog, numbered after the other modules' functions. Each curve, by the
 	// engine's codes, at points around the camera, in fog that thins with height and in fog that
-	// does not.
+	// does not, and at points that a mirror shows.
 	{
 		name: 'fog::fog_factor',
 		cases: (random) =>
 			[FOG_CURVE_NONE, FOG_CURVE_LINEAR, FOG_CURVE_EXP2, FOG_CURVE_EXPONENTIAL].flatMap((curve) =>
-				[0, 0.05].flatMap((falloff) => sceneFogCases(curve, falloff)(random)),
+				[0, 0.05].flatMap((falloff) => [
+					...sceneFogCases(curve, falloff)(random),
+					...samples((r) => mirroredFog(r, curve, falloff))(random),
+				]),
 			),
-		expected: (i) => scalar(fogFactor(i)),
+		expected: (i) => scalar(i.f(7)[3] === 1 ? mirroredFogFactor(i) : fogFactor(i)),
 	},
 	// null3d::vertex, the attribute readers. The test page sets no pipeline constants, so each
 	// scale keeps its default of 1, as on WebGL2 and for float attributes on WebGPU.
@@ -1672,7 +1710,7 @@ export const FUNCTIONS: readonly LibraryFunction[] = [
 				[...m.base, intensity + (1 - intensity) * m.metalness],
 				[...m.diffuse, m.roughness],
 				[...specular, m.metalness],
-				mix3(specular, m.base, m.metalness),
+				[...mix3(specular, m.base, m.metalness), 1],
 			);
 		},
 	},
@@ -1729,8 +1767,9 @@ export const FUNCTIONS: readonly LibraryFunction[] = [
 			const [u, v] = i.f(1);
 			// WebGPU draws a view's rows from the top, so the lookup turns them. WebGL2 draws them
 			// from the bottom, as the texture coordinates count.
-			const down = rows.fromTop ? 0.5 - (0.5 * y) / w : 0.5 + (0.5 * y) / w;
-			return floats([0.5 - (0.5 * x) / w + u, down + v]);
+			// The offset moves the place right and down the screen on both.
+			const down = 0.5 - (0.5 * y) / w + v;
+			return floats([0.5 - (0.5 * x) / w - u, rows.fromTop ? down : 1 - down]);
 		},
 	},
 	// A unit normal, the ambient light, and the colors that hemisphere lights add along x, y and z,
@@ -1994,10 +2033,13 @@ export const FUNCTIONS: readonly LibraryFunction[] = [
 			new Inputs().setF(0, [0.5, 0.5, 0.5, 1]).setF(1, [-0.5, -0.5, 0.5, 1]),
 			// A point at or behind the last camera's plane has no motion.
 			new Inputs().setF(0, [0.5, 0.5, 0.5, 1]).setF(1, [0.25, -0.25, 0.5, 0]),
+			// Two places of all zeros are an object that jumped, which gets the mark.
+			new Inputs().setF(0, [0, 0, 0, 0]).setF(1, [0, 0, 0, 0]),
 		],
 		expected: (i) => {
 			const still = i.f(0);
 			const last = i.f(1);
+			if (still[3] === 0 && last[3] === 0) return floats([4096, 0, 0, 0]);
 			if (still[3]! <= 1e-6 || last[3]! <= 1e-6) return floats([0, 0, 0, 0]);
 			const place = (c: V4): V2 => [(c[0]! / c[3]!) * 0.5 + 0.5, 0.5 - (c[1]! / c[3]!) * 0.5];
 			const now = place(still);
@@ -2102,11 +2144,6 @@ export const FUNCTIONS: readonly LibraryFunction[] = [
 		expected: (i) => scalar(backgroundShare(i)),
 	},
 	{
-		name: 'fog::background_clear',
-		cases: (random) => backgroundCases(random),
-		expected: (i) => scalar(1 - backgroundShare(i)),
-	},
-	{
 		name: 'fog::fogged_background',
 		cases: (random) =>
 			[0, 0.5, 1].flatMap((share) =>
@@ -2200,7 +2237,629 @@ export const FUNCTIONS: readonly LibraryFunction[] = [
 		expected: (i) => floats(cardPlace(xyz(i.f(0)), i.f(1), i.f(2)[0] as number)),
 		tolerance: 1e-3,
 	},
+	// null3d::fog, a cloud over the background: a half-opaque cloud of known light with no fog keeps
+	// that light, the same cloud in full fog takes the fog's color, a nearly clear pixel grows no
+	// speck, and a dense cloud covers the background whole.
+	{
+		name: 'fog::fogged_cloud',
+		cases: (random) => {
+			const cloudIn = (
+				share: number,
+				density: number,
+				light: V3,
+				opacity: number,
+				exposure: number,
+			) =>
+				new Inputs()
+					.setF(0, [0.6, 0.7, 0.8, density])
+					.setU(1, [FOG_CURVE_EXPONENTIAL])
+					.setF(2, [0, 100, 0, 1])
+					.setF(3, [0, 1, share, 0])
+					.setF(4, [0, 0, -1, opacity])
+					.setF(5, [1000, ...scale(light, opacity)])
+					.setF(6, [0, -1, 0, exposure])
+					.setF(7, [0, 0, 0]);
+			return [
+				cloudIn(0, 0, [2, 1.5, 1], 0.5, 1),
+				cloudIn(1, 1, [2, 1.5, 1], 0.5, 1),
+				cloudIn(0, 0, [2, 1.5, 1], 1e-5, 1),
+				cloudIn(0, 0, [2, 1.5, 1], 0, 1),
+				cloudIn(0, 0, [2, 1.5, 1], 0.95, 0.25),
+				...[0, 0.5, 1].flatMap((share) =>
+					samples((r) =>
+						sceneFog(r, FOG_CURVE_EXPONENTIAL, 0)
+							.setF(3, [between(r, 0, 2), between(r, 1, 32), share, 0])
+							.setF(4, [...unit(r), between(r, 0, 1)])
+							.setF(5, [between(r, 10, 500), ...values(r, 3, 0, 1)])
+							.setF(6, [...unit(r), between(r, 0.1, 4)])
+							.setF(7, values(r, 3, 0, 4)),
+					)(random),
+				),
+			];
+		},
+		expected: (i) => floats(foggedCloud(i)),
+	},
+	// null3d::ground: texels of the ground's picture, and how an object near it wears its maps.
+	{
+		name: 'ground::ground_height',
+		cases: samples((r) => new Inputs().setF(0, values(r, 4, -9, 9)).setF(1, values(r, 1, -9, 9))),
+		expected: (i) => scalar(i.f(0)[0] + i.f(0)[1] + i.f(1)[0]),
+	},
+	// The first layer takes what the other three leave, and nothing where they pass one.
+	{
+		name: 'ground::ground_weights',
+		cases: samples((r) => new Inputs().setF(0, values(r, 4, 0, 0.5))),
+		expected: (i) => {
+			const [a, b, c] = i.f(0);
+			return floats([saturate(1 - a - b - c), a, b, c]);
+		},
+	},
+	{
+		name: 'ground::ground_tint',
+		cases: samples((r) => new Inputs().setF(0, values(r, 4, 0, 1))),
+		expected: (i) => floats([...scale(xyz(i.f(0)), 2), i.f(0)[3]]),
+	},
+	{
+		name: 'ground::ground_normal',
+		cases: samples((r) => new Inputs().setF(0, values(r, 4, -2, 2))),
+		expected: (i) => floats(normalize([-i.f(0)[2], 1, -i.f(0)[3]])),
+	},
+	// Each order of the four weights, two equal ones, and three equal ones, which all stay.
+	{
+		name: 'ground::ground_strongest',
+		cases: (random) =>
+			[
+				[0.5, 0.3, 0.15, 0.05],
+				[0.05, 0.15, 0.5, 0.3],
+				[0.3, 0.05, 0.5, 0.15],
+				[1, 0, 0, 0],
+				[0.5, 0.5, 0, 0],
+				[0.3, 0.3, 0.3, 0.1],
+				values(random, 4, 0, 1),
+				values(random, 4, 0, 1),
+			].map((weights) => new Inputs().setF(0, weights)),
+		expected: (i) => {
+			const weights = i.f(0);
+			const third = [...weights].sort((a, b) => b - a)[2] as number;
+			const kept = weights.map((w) => Math.max(w - third, 0));
+			const total = kept.reduce((sum, w) => sum + w, 0);
+			return floats(total > 1e-3 ? kept.map((w) => w / total) : weights);
+		},
+	},
+	{
+		name: 'ground::ground_distance',
+		cases: samples((r) => new Inputs().setF(0, [...unit(r), between(r, -2, 2)])),
+		expected: (i) => scalar(i.f(0)[3] * i.f(0)[1]),
+	},
+	// Above the ground, at the contact, a little way under it and deep under it.
+	{
+		name: 'ground::ground_away',
+		cases: () =>
+			[0.3, 0, -0.1, -0.2, -0.5, -3].map((distance) => new Inputs().setF(0, [distance, 0.2])),
+		expected: (i) => {
+			const [distance, reach] = i.f(0);
+			return scalar(Math.max(distance, -distance - reach, 0));
+		},
+	},
+	// The object's unit normal and the height, then the place that sets the noise.
+	{
+		name: 'ground::ground_reach',
+		cases: samples((r) =>
+			new Inputs().setF(0, [...unit(r), between(r, 0.05, 1)]).setF(1, values(r, 3, -20, 20)),
+		),
+		expected: (i) => {
+			const [, up, , height] = i.f(0);
+			const place = xyz(i.f(1));
+			const uneven = 0.5 + 0.6 * value(scale(place, 2.3), 3) + 0.4 * value(scale(place, 9.7), 3);
+			return scalar(height * uneven * mix(0.2, 1, smooth(-0.8, -0.2, up)));
+		},
+		tolerance: 1e-3,
+	},
+	{
+		name: 'ground::ground_sides',
+		cases: samples((r) => new Inputs().setF(0, unit(r))),
+		expected: (i) => {
+			const shares = map3(xyz(i.f(0)), (n) => Math.max(Math.abs(n) ** 5 - 0.02, 0));
+			return floats(scale(shares, 1 / (shares[0] + shares[1] + shares[2])));
+		},
+	},
+	// Every side of a normal that points to each quarter of the ground.
+	{
+		name: 'ground::ground_fold',
+		cases: () =>
+			[0, 1, 2].flatMap((side) =>
+				[
+					[0.6, 0.5, 0.4],
+					[-0.6, 0.5, -0.4],
+				].map((normal) => new Inputs().setF(0, normal).setU(1, [side])),
+			),
+		expected: (i) => {
+			const [x, , z] = i.f(0);
+			const side = i.u(1)[0];
+			return floats([side === 0 ? Math.sign(x) : 0, side === 2 ? Math.sign(z) : 0]);
+		},
+	},
+	{
+		name: 'ground::ground_place',
+		cases: (random) =>
+			[
+				[1, 0],
+				[0, -1],
+				[0, 0],
+			].map((fold) => new Inputs().setF(0, values(random, 4, -9, 9)).setF(1, fold)),
+		expected: (i) => {
+			const [x, , z, above] = i.f(0);
+			const [a, b] = i.f(1);
+			return floats([a === 0 ? x : -a * above, b === 0 ? z : -b * above]);
+		},
+	},
+	{
+		name: 'ground::ground_tilt',
+		cases: (random) =>
+			[
+				[1, 0],
+				[0, -1],
+				[0, 0],
+			].map((fold) => new Inputs().setF(0, values(random, 2, -1, 1)).setF(1, fold)),
+		expected: (i) => {
+			const [x, z] = i.f(0);
+			const [a, b] = i.f(1);
+			return floats([a === 0 ? x : 0, -(x * a + z * b), b === 0 ? z : 0]);
+		},
+	},
+	// The distance and the reach, the two maps' heights and the softness. The last case lies under
+	// the ground, where the object shows the ground alone.
+	{
+		name: 'ground::ground_share',
+		cases: (random) => [
+			...samples((r) =>
+				new Inputs()
+					.setF(0, [between(r, 0, 0.4), between(r, 0.1, 0.3), ...values(r, 2, 0, 1)])
+					.setF(1, [between(r, 0.05, 1)]),
+			)(random),
+			new Inputs().setF(0, [-0.2, 0.1, 0, 1]).setF(1, [0.3]),
+		],
+		expected: (i) => {
+			const [away, reach, ground, own] = i.f(0);
+			const soft = i.f(1)[0];
+			const lead = 1 - Math.max(away, 0) / reach;
+			return scalar(smooth(-soft, soft, lead * 2.2 + 1.2 * (ground - own)));
+		},
+	},
+	{
+		name: 'ground::ground_turn',
+		cases: samples((r) =>
+			new Inputs().setF(0, [...unit(r), between(r, 0, 0.5)]).setF(1, [between(r, 0.1, 0.4)]),
+		),
+		expected: (i) => {
+			const [, up, , away] = i.f(0);
+			return scalar((1 - smooth(0.4, 1.6, away / i.f(1)[0])) * smooth(-0.95, -0.55, up));
+		},
+	},
+	{
+		name: 'ground::ground_beside',
+		cases: samples((r) =>
+			new Inputs()
+				.setF(0, [...unit(r), between(r, -0.1, 0.4)])
+				.setF(1, [between(r, 0.1, 0.4), between(r, 0, 1)]),
+		),
+		expected: (i) => {
+			const [x, up, z, above] = i.f(0);
+			const [reach, rise] = i.f(1);
+			const flat = Math.max(Math.hypot(x, z), 0.05);
+			const step =
+				Math.max(above, 0) * Math.min(Math.abs(up) / flat, 1.5) +
+				(0.2 + 0.4 * smooth(0.7, 0.94, rise)) * reach;
+			return floats([(x / flat) * step, 0.05 * reach - above, (z / flat) * step]);
+		},
+	},
+	{
+		name: 'ground::ground_wet',
+		cases: samples((r) => new Inputs().setF(0, values(r, 2, 0, 1))),
+		expected: (i) => scalar(saturate(i.f(0)[0] * 1.6 - i.f(0)[1] * 0.6)),
+	},
+	{
+		name: 'ground::ground_soak',
+		cases: samples((r) => new Inputs().setF(0, values(r, 4, 0.01, 1))),
+		expected: (i) => {
+			const color = xyz(i.f(0));
+			const bright = color[0] * 0.2126 + color[1] * 0.7152 + color[2] * 0.0722;
+			return floats(
+				map3(color, (c) => c * Math.max(bright * 0.7 + c * 0.3, 1e-4) ** (0.6 * i.f(0)[3])),
+			);
+		},
+		tolerance: 1e-3,
+	},
+	// In the middle, near one edge, on it and past it.
+	{
+		name: 'ground::ground_known',
+		cases: () =>
+			[
+				[0.5, 0.4],
+				[0.5, 0.985],
+				[0, 0.5],
+				[0.5, 1.2],
+			].map((at) => new Inputs().setF(0, at)),
+		expected: (i) => {
+			const [x, y] = i.f(0);
+			return scalar(smooth(0, 0.03, Math.min(x, 1 - x, y, 1 - y)));
+		},
+	},
+	// A perspective and an orthographic camera that look down at a plane, a point in front of them,
+	// and a normal that a ripple tilts from the plane's. Steep ripples look past the picture's border,
+	// down into the plane and behind the camera.
+	{
+		name: 'reflection::rippled_reflection',
+		tolerance: HALF_TOLERANCE,
+		cases: (random) =>
+			[0.1, 0.1, 0.1, 0.1, 0.6, 0.6, 1.5, 1.5, 1.5, 1.5].map((steep, k) => {
+				const orthographic = k % 2 === 1;
+				const turn = between(random, -3, 3);
+				const down = between(random, 0.3, 1);
+				const ahead: V3 = [
+					Math.sin(turn) * Math.cos(down),
+					-Math.sin(down),
+					Math.cos(turn) * Math.cos(down),
+				];
+				const right = normalize(cross(ahead, [0, 1, 0]));
+				const up = cross(right, ahead);
+				const zoom = orthographic ? 0.2 : 1.6;
+				const rows: V4[] = [
+					[...scale(right, zoom), 0],
+					[...scale(up, zoom), 0],
+					orthographic ? [...scale(ahead, -0.01), 0.5] : [0, 0, 0, 0.1],
+					orthographic ? [0, 0, 0, 1] : [...ahead, 0],
+				];
+				const position = add(
+					scale(ahead, between(random, 4, 9)),
+					add(scale(right, between(random, -1, 1)), scale(up, between(random, -1, 1))),
+				);
+				const tilted = normalize([
+					between(random, -steep, steep),
+					1,
+					between(random, -steep, steep),
+				]);
+				const inputs = new Inputs();
+				for (let column = 0; column < 4; column++)
+					inputs.setF(
+						column,
+						rows.map((row) => row[column] ?? 0),
+					);
+				return inputs
+					.setF(4, [...position, between(random, 0.5, 3)])
+					.setF(5, tilted)
+					.setF(6, [0, 1, 0]);
+			}),
+		expected: (i, target) => {
+			const row = (k: number): V4 => [i.f(0)[k]!, i.f(1)[k]!, i.f(2)[k]!, i.f(3)[k]!];
+			const position = xyz(i.f(4));
+			const plane = xyz(i.f(6));
+			const orthographic = xyz(row(3)).every((value) => value === 0);
+			const sight = normalize(orthographic ? scale(xyz(row(2)), -1) : position);
+			const mirror = (ray: V3, normal: V3) => sub(ray, scale(normal, 2 * dot(ray, normal)));
+			const bounced = mirror(sight, xyz(i.f(5)));
+			// The flat mirror shows the light that comes back up from the plane, mirrored across it.
+			const seen =
+				dot(bounced, plane) > 0
+					? mirror(bounced, plane)
+					: sub(bounced, scale(plane, dot(bounced, plane)));
+			const moved = [...add(position, scale(seen, i.f(4)[3])), 1];
+			const ahead = dot(row(3), moved) > 0;
+			const at = ahead ? moved : [...position, 1];
+			const w = dot(row(3), at);
+			const across = 0.5 + (0.5 * dot(row(0), at)) / w;
+			const down = 0.5 - (0.5 * dot(row(1), at)) / w;
+			const uv = [1 - across, target.fromTop ? down : 1 - down];
+			const past = uv.map((v) => Math.max(-v, v - 1, 0));
+			const inside = uv.map((v, k) => (v < 0 ? past[k]! : v > 1 ? 1 - past[k]! : v));
+			const held = 1 - smooth(0, 0.15, Math.max(...past));
+			const above = 1 - smooth(0, 0.2, -dot(bounced, plane));
+			return floats([...inside.map((v) => Math.min(Math.max(v, 0), 1)), ahead ? held * above : 0]);
+		},
+	},
+	// null3d::relief: a view ray that comes down to an even slope, and a ray from there to the light,
+	// against the lines' exact meeting. The coordinates lie at any turn, scale and mirroring.
+	{
+		name: 'relief::relief_uv',
+		cases: samples((r) => slopeUnderRays(r)),
+		expected: (i) => floats(slopeMeeting(i).seen),
+		tolerance: 1e-3,
+	},
+	{
+		name: 'relief::relief_light',
+		cases: (random) => [
+			...samples((r) => slopeUnderRays(r))(random),
+			// A slope away from the light shades nothing, and relief finer than a pixel fades.
+			slopeUnderRays(random, DEEP, -1),
+			slopeUnderRays(random, SLOPE_PIXEL),
+			// A light near the surface's plane, and one below it.
+			slopeUnderRays(random, DEEP, 1, [0.03, 0.04]),
+			slopeUnderRays(random, DEEP, 1, [0.06, 0.07]),
+			slopeUnderRays(random, DEEP, 1, [-0.05, -0.04]),
+			// Stones that stand over the place that the view ray found.
+			...samples((r) => {
+				const inputs = slopeUnderRays(r);
+				return inputs.setF(6, [...xyz(inputs.f(6)), 0.1]);
+			})(random),
+		],
+		expected: (i) => {
+			const { deep, depth } = slopeMeeting(i);
+			const up = dot(xyz(i.f(7)), xyz(i.f(2)));
+			const facing = Math.max(up, 0.1);
+			const way = alongSurface(i, scale(xyz(i.f(7)), (depth * deep) / facing));
+			const rise = dot(xy(i.f(6)), way) / deep;
+			const shows = (depth / i.f(0)[2]) * smooth(0, 0.1, up);
+			return scalar(1 - saturate(((rise - 1) * facing) / 0.35) * shows);
+		},
+		tolerance: 5e-3,
+	},
+	{
+		name: 'relief::relief_near',
+		cases: samples((r) =>
+			new Inputs()
+				.setF(0, [between(r, 0.001, 0.03)])
+				.setF(1, scale(unit(r), 0.01))
+				.setF(2, scale(unit(r), between(r, 0.005, 0.05))),
+		),
+		expected: (i) =>
+			scalar(smooth(0.5, 2, i.f(0)[0] / Math.min(length(xyz(i.f(1))), length(xyz(i.f(2)))))),
+	},
+	{
+		name: 'relief::relief_steps',
+		cases: uniform(2, 0.1, 1),
+		expected: (i) => scalar(Math.max(Math.floor((32 - 24 * i.f(0)[0]) * i.f(0)[1]), 1)),
+	},
+	{
+		name: 'relief::relief_shadow_steps',
+		cases: uniform(2, 0.1, 1),
+		expected: (i) => scalar(Math.max(Math.floor((8 - 4 * i.f(0)[0]) * i.f(0)[1]), 1)),
+	},
+	{
+		name: 'relief::relief_across',
+		cases: samples((r) =>
+			new Inputs()
+				.setF(0, [...scale(unit(r), 3), between(r, 0.1, 1)])
+				.setF(1, scale(unit(r), 3))
+				.setF(2, unit(r)),
+		),
+		expected: (i) => {
+			const [direction, facing] = [xyz(i.f(2)), i.f(0)[3]];
+			return floats([dot(xyz(i.f(0)), direction) / facing, dot(xyz(i.f(1)), direction) / facing]);
+		},
+		tolerance: 1e-4,
+	},
+	{
+		name: 'relief::relief_shade',
+		cases: samples((r) =>
+			new Inputs().setF(0, [between(r, -0.1, 0.5), between(r, 0.05, 1), between(r, 0.1, 1)]),
+		),
+		expected: (i) => {
+			const [over, rise, facing] = i.f(0);
+			return scalar(saturate((over * facing) / (rise * 0.35)));
+		},
+	},
+	{
+		name: 'relief::relief_foot',
+		cases: samples((r) => new Inputs().setF(0, [r(), r()])),
+		expected: (i) => scalar(Math.max(i.f(0)[0], i.f(0)[1])),
+	},
+	{
+		name: 'lighting::crack_light',
+		// From a closed crack, through the depths where the sun's disc comes into view, to a plain surface.
+		cases: () =>
+			[0, 0.2, 0.3, 0.35, 0.45, 0.5, 0.6, 0.7, 0.75, 0.9, 1].map((openness) =>
+				new Inputs().setF(0, [openness]),
+			),
+		expected: (i) => scalar(crackLight(i.f(0)[0])),
+	},
+	{
+		name: 'lighting::rough_diffuse',
+		// The light and the view as angles from the normal, and the turn between them about it.
+		cases: (random) =>
+			Array.from({ length: SAMPLES }, () => {
+				const [light, view] = [between(random, 0, 1.55), between(random, 0, 1.55)];
+				const [nDotL, nDotV] = [Math.cos(light), Math.cos(view)];
+				const turn = Math.cos(between(random, 0, Math.PI));
+				const lDotV = nDotL * nDotV + Math.sin(light) * Math.sin(view) * turn;
+				return new Inputs().setF(0, [between(random, 0.045, 1), nDotL, nDotV, lDotV]);
+			}),
+		expected: (i) => {
+			const [roughness, nDotL, nDotV, lDotV] = i.f(0);
+			return scalar(roughDiffuse(roughness, nDotL, nDotV, lDotV));
+		},
+	},
+	// null3d::sky_scattering: the light of all the pixels of a sun and of a moon, whose rims are dimmed
+	// to fade in even steps, stays that of the whole disc at any size and any place between the pixels.
+	// The brightest two suns are the engine's default one at a day's exposure and at an exposure of 1.
+	// The second meets the most that a 16-bit float holds in the few pixels inside a small disc's rim.
+	{
+		name: 'sky_scattering::disc_over',
+		cases: (random) =>
+			DISC_SIZES.flatMap((pixels) =>
+				[
+					[20_000, 0.2, 1],
+					[36_000, 0.2, 1],
+					[DEFAULT_SUN, 0.2, 1],
+					[2500, 0.01, 0],
+				].map(([light, sky, limb]) =>
+					new Inputs()
+						.setF(0, [DISC_RADIUS, DISC_RADIUS / pixels, random(), random()])
+						.setF(1, [light as number, sky as number, limb as number]),
+				),
+			),
+		expected: (i) => {
+			const pixels = i.f(0)[0] / i.f(0)[1];
+			const size = DISC_SIZES.findIndex((radius) => Math.abs(radius - pixels) < 0.01);
+			return scalar(DISC_SHARE * (i.f(1)[0] === DEFAULT_SUN ? HELD_SHARES[size]! : 1));
+		},
+		tolerance: 0.03 * DISC_SHARE,
+	},
+	// A background picture on the screen, seen by the camera and in a level mirror under it.
+	{
+		name: 'fog::fogged_picture',
+		cases: (random) =>
+			[FOG_CURVE_NONE, FOG_CURVE_LINEAR, FOG_CURVE_EXP2, FOG_CURVE_EXPONENTIAL].flatMap((curve) =>
+				[0, 1].flatMap((mirrored) =>
+					samples((r) => {
+						const [x, y, z] = unit(r);
+						return sceneFog(r, curve, 0)
+							.setF(3, [between(r, 0, 2), between(r, 1, 32), between(r, 0.2, 1), between(r, 0, 4)])
+							.setF(4, [x, Math.abs(y) + 0.3, z])
+							.setF(5, [between(r, 50, 500), ...values(r, 3, 0, 1)])
+							.setF(6, unit(r))
+							.setF(7, [0, mirrored * between(r, -4, -1), 0, mirrored]);
+					})(random),
+				),
+			),
+		expected: (i) => floats(foggedPicture(i)),
+	},
+	{
+		name: 'fog::way_start',
+		cases: samples((r) => mirroredFog(r, FOG_CURVE_EXPONENTIAL, 0)),
+		expected: (i) => floats(mirrorCrossing(i)),
+	},
+	{
+		name: 'fog::fog_path',
+		cases: (random) =>
+			[0, 0.02].flatMap((falloff) =>
+				samples((r) => sceneFog(r, FOG_CURVE_EXPONENTIAL, falloff).setF(5, [between(r, -20, 20)]))(
+					random,
+				),
+			),
+		expected: (i) => scalar(fogPathAt(xyz(i.f(4)), i) * Math.exp(-i.f(2)[2] * i.f(5)[0])),
+	},
+	{
+		name: 'fog::fog_behind',
+		cases: (random) =>
+			[FOG_CURVE_LINEAR, FOG_CURVE_EXP2, FOG_CURVE_EXPONENTIAL].flatMap((curve) =>
+				samples((r) => sceneFog(r, curve, 0).setF(5, [between(r, 0, 25), between(r, 0, 80)]))(
+					random,
+				),
+			),
+		expected: (i) => scalar(fogBehind(i, i.f(5)[0], i.f(5)[1])),
+	},
+	{
+		name: 'fog::fog_color_along',
+		cases: samples((r) =>
+			sceneFog(r, FOG_CURVE_EXPONENTIAL, 0)
+				.setF(3, [between(r, 0, 2), between(r, 1, 32), 0, between(r, 0, 4)])
+				.setF(6, unit(r)),
+		),
+		expected: (i) => floats(fogColorAlong(i, xyz(i.f(4)))),
+	},
+	{
+		name: 'fog::background_place',
+		cases: samples((r) => mirroredFog(r, FOG_CURVE_EXPONENTIAL, 0).setF(5, [between(r, 10, 500)])),
+		expected: (i) => floats(add(xyz(i.f(7)), backgroundPoint(i))),
+	},
+	{
+		name: 'lighting::bounced_occlusion',
+		// Surfaces from black to white, in full shade and in none too.
+		cases: (random) => [
+			new Inputs().setF(0, [0.9, 0.5, 0, 0]),
+			new Inputs().setF(0, [1, 0.5, 0, 1]),
+			...samples((r) => new Inputs().setF(0, values(r, 4, 0, 1)))(random),
+		],
+		expected: (i) => {
+			const [, , , occlusion] = i.f(0);
+			return floats(
+				map3(xyz(i.f(0)), (albedo) => {
+					const a = 2.0404 * albedo - 0.3324;
+					const b = -4.7951 * albedo + 0.6417;
+					const c = 2.7552 * albedo + 0.6903;
+					return Math.max(occlusion, saturate(((occlusion * a + b) * occlusion + c) * occlusion));
+				}),
+			);
+		},
+	},
 ];
+
+/** The change of the texture coordinates along `offset`, whose part out of the surface counts none. */
+function alongSurface(i: Inputs, offset: V3): V2 {
+	const [x, y] = [xyz(i.f(4)), xyz(i.f(5))];
+	const [xx, xy2, yy] = [dot(x, x), dot(x, y), dot(y, y)];
+	const [ox, oy] = [dot(offset, x), dot(offset, y)];
+	const area = xx * yy - xy2 * xy2;
+	const a = (ox * yy - oy * xy2) / area;
+	const b = (oy * xx - ox * xy2) / area;
+	const changes = i.f(1);
+	return [changes[0] * a + changes[2] * b, changes[1] * a + changes[3] * b];
+}
+
+/** How deep relief of `depth` looks on pixels of the size of a slope's: it flattens as it gets fine. */
+const slopeDepth = (depth: number) => depth * smooth(0.5, 2, depth / SLOPE_PIXEL);
+
+/**
+ * Where a case's view ray meets its slope: the coordinates, how deep from 0 to 1, and the depth of
+ * the whole relief as the pixel sees it.
+ */
+function slopeMeeting(i: Inputs): { seen: V2; deep: number; depth: number } {
+	const view = xyz(i.f(3));
+	const [u, v] = i.f(0);
+	const depth = slopeDepth(i.f(0)[2]);
+	const across = alongSurface(i, scale(view, -depth / dot(view, xyz(i.f(2)))));
+	const [su, sv, height] = i.f(6);
+	const deep = (1 - height - su * u - sv * v) / (1 + su * across[0] + sv * across[1]);
+	return { seen: [u + across[0] * deep, v + across[1] * deep], deep, depth };
+}
+
+/** The size of a pixel on a slope's surface, and the depth of relief that many pixels span. */
+const SLOPE_PIXEL = 0.01;
+const DEEP = 0.2;
+
+/**
+ * A slope that a view ray meets between its top and its bottom, `depth` deep and rising toward the
+ * light, or away from it where `toward` is -1. The part of the light's way that points out of the
+ * surface lies within `light`.
+ */
+function slopeUnderRays(
+	random: () => number,
+	depth = DEEP,
+	toward = 1,
+	[low, high]: V2 = [0.15, 0.9],
+): Inputs {
+	const normal = unit(random);
+	const side = normalize(cross(normal, Math.abs(normal[0]) < 0.8 ? [1, 0, 0] : [0, 1, 0]));
+	const up = cross(normal, side);
+	const inPlane = (x: number, y: number, z = 0) =>
+		add(add(scale(side, x), scale(up, y)), scale(normal, z));
+	const ray = (low: number, high: number) => {
+		const angle = between(random, 0, 2 * Math.PI);
+		const z = between(random, low, high);
+		const flat = Math.sqrt(1 - z * z);
+		return inPlane(Math.cos(angle) * flat, Math.sin(angle) * flat, z);
+	};
+	const pixel = SLOPE_PIXEL;
+	const turn = between(random, 0, 2 * Math.PI);
+	const stretch = between(random, 0.5, 2) * (random() < 0.5 ? -1 : 1);
+	const inputs = new Inputs()
+		.setF(0, [between(random, -1, 1), between(random, -1, 1), depth])
+		.setF(1, [
+			Math.cos(turn) * pixel,
+			Math.sin(turn) * pixel,
+			-Math.sin(turn) * pixel * stretch,
+			Math.cos(turn) * pixel * stretch,
+		])
+		.setF(2, normal)
+		.setF(3, ray(0.25, 0.9))
+		.setF(4, inPlane(pixel, 0))
+		.setF(5, inPlane(pixel * 0.2, pixel * 1.1))
+		.setF(7, ray(low, high));
+	// The slope rises along the light's way across the surface, by a little more than the light does.
+	const light = xyz(inputs.f(7));
+	const seenDepth = slopeDepth(depth);
+	const way = alongSurface(inputs, scale(light, seenDepth / Math.max(dot(light, normal), 0.1)));
+	const rise = (toward * between(random, 1.05, 1.5)) / dot(way, way);
+	const slope: V2 = [way[0] * rise, way[1] * rise];
+	const view = xyz(inputs.f(3));
+	const across = alongSurface(inputs, scale(view, -seenDepth / dot(view, normal)));
+	// A ray that sinks no faster than the slope would never meet it from above.
+	if (dot(slope, across) < -0.8) return slopeUnderRays(random, depth, toward, [low, high]);
+	const deep = between(random, 0.2, 0.8);
+	const [u, v] = inputs.f(0);
+	const seen: V2 = [u + across[0] * deep, v + across[1] * deep];
+	return inputs.setF(6, [...slope, 1 - deep - dot(slope, seen)]);
+}
 
 /**
  * A leaf card's vertex at `position`, with its card's vertex `record`, for an instance that keeps
@@ -2257,6 +2916,61 @@ function sceneFog(random: () => number, curve: number, falloff: number): Inputs 
 const sceneFogCases = (curve: number, falloff: number) =>
 	samples((random) => sceneFog(random, curve, falloff));
 
+/**
+ * A scene fog in a view that draws a reflection: the place of the camera's mirror image, and a point
+ * on the camera's side of the mirror, which stands halfway between the two places.
+ */
+function mirroredFog(random: () => number, curve: number, falloff: number): Inputs {
+	const image = scale(
+		normalize([between(random, -0.6, 0.6), -1, between(random, -0.6, 0.6)]),
+		between(random, 1, 30),
+	);
+	const toImage = normalize(image);
+	const point: V3 = [between(random, -40, 40), between(random, -10, 40), between(random, -40, 40)];
+	const behind = Math.max(dot(point, toImage) - length(image) / 2, 0);
+	return sceneFog(random, curve, falloff)
+		.setF(4, add(point, scale(toImage, -2 * behind)))
+		.setF(7, [...image, 1]);
+}
+
+/** Where the way from the camera to the case's point behind a mirror crosses the mirror. */
+function mirrorCrossing(i: Inputs): V3 {
+	const point = xyz(i.f(4));
+	const image = xyz(i.f(7));
+	const toCamera = scale(normalize(image), -1);
+	const [from, to] = [length(image) / 2, dot(point, toCamera) + length(image) / 2];
+	return mix3(image, point, from / (from + to));
+}
+
+/**
+ * The fog factor that `path` adds behind `before`: the two stretches together hide as much as one
+ * stretch of both lengths does. Linear fog that hides everything over `before` gives 1.
+ */
+function fogBehind(i: Inputs, before: number, path: number): number {
+	const curve = i.u(1)[0];
+	const density = i.f(0)[3];
+	const [near, far] = i.f(2);
+	if (curve === FOG_CURVE_LINEAR)
+		return (
+			1 - (1 - smooth(near, far, before + path)) / Math.max(1 - smooth(near, far, before), 1e-4)
+		);
+	if (curve === FOG_CURVE_EXP2)
+		return 1 - Math.exp(density * density * (before ** 2 - (before + path) ** 2));
+	if (curve === FOG_CURVE_EXPONENTIAL) return 1 - Math.exp(-density * path);
+	return 0;
+}
+
+/**
+ * The fog that the way behind a mirror adds: the whole way from the camera to the mirror and on to
+ * the point hides as much as the way to the mirror and this factor do together.
+ */
+function mirroredFogFactor(i: Inputs): number {
+	const surface = mirrorCrossing(i);
+	const way = add(xyz(i.f(4)), scale(surface, -1));
+	const path = fogPathAt(way, i) * Math.exp(-i.f(2)[2] * surface[1]);
+	return fogBehind(i, fogPathAt(surface, i), path);
+}
+
 /** The mean fog density along a ray whose rise times the falloff is `x`, as a share of the density at its start. */
 function heightRatio(x: number): number {
 	if (x === 0) return 1;
@@ -2302,6 +3016,46 @@ function foggedBackground(i: Inputs): V3 {
 	const toward = Math.max(dot(normalize(relative), scale(xyz(i.f(6)), -1)), 0);
 	const fogged = add(xyz(i.f(0)), scale(xyz(i.f(7)), glow * toward ** exponent));
 	return mix3([r, g, b], fogged, backgroundShare(i));
+}
+
+/**
+ * A background picture's light after the fog. The whole way is the far distance, whatever the
+ * pixel's direction, and in a level mirror the picture takes the part of it behind the mirror.
+ */
+function foggedPicture(i: Inputs): V3 {
+	const share = i.f(3)[2];
+	const [far, r, g, b] = i.f(5);
+	const direction = xyz(i.f(4));
+	const depth = -i.f(7)[1] / 2;
+	const before = depth === 0 ? 0 : (depth * length(direction)) / direction[1];
+	return mix3([r, g, b], fogColorAlong(i, [0, 0, -1]), share * fogBehind(i, before, far - before));
+}
+
+/** The fog's color along `way`, with the case's gray sunlight. */
+function fogColorAlong(i: Inputs, way: V3): V3 {
+	const [glow, exponent, , light] = i.f(3);
+	const added = light * glow * Math.max(-dot(normalize(way), xyz(i.f(6))), 0) ** exponent;
+	return add(xyz(i.f(0)), [added, added, added]);
+}
+
+/** A premultiplied cloud's own light after the background's fog, and the opacity that it blends with. */
+function foggedCloud(i: Inputs): [number, number, number, number] {
+	const [far, r, g, b] = i.f(5);
+	const [, , , opacity] = i.f(4);
+	const [x, y, z, exposure] = i.f(6);
+	const own = exposure / Math.max(opacity, 1e-3);
+	const drawn = new Inputs()
+		.setF(0, i.f(0))
+		.setU(1, i.u(1))
+		.setF(2, i.f(2))
+		.setF(3, i.f(3))
+		.setF(4, i.f(4))
+		.setF(5, [far, r * own, g * own, b * own])
+		.setF(6, [x, y, z])
+		.setF(7, i.f(7));
+	const t = Math.min(Math.max((opacity - 0.8) / 0.14, 0), 1);
+	const cover = t * t * (3 - 2 * t);
+	return [...foggedBackground(drawn), opacity + (1 - opacity) * cover];
 }
 
 /** Cases of the background fog: each curve, shares from none to all, a direction and a far plane. */

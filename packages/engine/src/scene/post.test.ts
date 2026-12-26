@@ -17,7 +17,10 @@ function post(
 ): {
 	post: Post;
 	dofs: [boolean, ...number[]][];
+	motionBlurs: [boolean, number, number][];
+	cuts: number[];
 	exposures: [boolean, ...number[]][];
+	localExposures: [boolean, ...number[]][];
 	needs: string[];
 	calls: [number, number][];
 	blooms: [boolean, ...number[]][];
@@ -37,8 +40,11 @@ function post(
 	const vignettes: [boolean, ...number[]][] = [];
 	const outlines: number[][] = [];
 	const dofs: [boolean, ...number[]][] = [];
+	const motionBlurs: [boolean, number, number][] = [];
+	const cuts: number[] = [];
 	const ssrs: [boolean, ...number[]][] = [];
 	const exposures: [boolean, ...number[]][] = [];
+	const localExposures: [boolean, ...number[]][] = [];
 	const sharpens: [boolean, number][] = [];
 	const taas: [number, boolean, boolean, number, boolean][] = [];
 	const needs: string[] = [];
@@ -52,6 +58,8 @@ function post(
 		...[1, 0.1, 0.9, 0.5, 3, 1, -4, 4, 0],
 		...[1, 100, 0.5, 0.5],
 		...[0],
+		...[0.5, 0.05],
+		...[0.7, 0.85],
 	);
 	expect(block.length).toBe(C.POST_VALUE_COUNT);
 	let views = 0;
@@ -113,10 +121,27 @@ function post(
 				dofs.push([on, ...values.map((v) => Math.round(v * 1e4) / 1e4)]);
 				return 0;
 			},
+			setMotionBlur(on: boolean) {
+				motionBlurs.push([
+					on,
+					at(C.POST_VALUE_MOTION_BLUR_SHUTTER),
+					at(C.POST_VALUE_MOTION_BLUR_MAX),
+				]);
+				return 0;
+			},
+			cutPost() {
+				cuts.push(motionBlurs.length);
+				return 0;
+			},
 			setAutoExposure(on: boolean) {
 				const first = C.POST_VALUE_AUTO_EXPOSURE_METERING;
 				const values = [...block.subarray(first, C.POST_VALUE_AUTO_EXPOSURE_COMPENSATION + 1)];
 				exposures.push([on, ...values.map((v) => Math.round(v * 1e4) / 1e4)]);
+				return 0;
+			},
+			setLocalExposure(on: boolean) {
+				const kept = [C.POST_VALUE_LOCAL_EXPOSURE_SHADOWS, C.POST_VALUE_LOCAL_EXPOSURE_HIGHLIGHTS];
+				localExposures.push([on, ...kept.map((place) => Math.round(at(place) * 1e4) / 1e4)]);
 				return 0;
 			},
 			setOutline(on: boolean) {
@@ -153,7 +178,10 @@ function post(
 	return {
 		post: new Post(core, hdrEffects, occlusionTargets, shaders),
 		dofs,
+		motionBlurs,
+		cuts,
 		exposures,
+		localExposures,
 		needs,
 		calls,
 		blooms,
@@ -344,6 +372,54 @@ describe('post.set', () => {
 		).not.toThrow();
 	});
 
+	it('turns local exposure on with the shares that places keep, and loads its shaders only when on', () => {
+		const { post: output, localExposures, needs } = post();
+		output.set({ localExposure: false });
+		expect([output.needsHdr, needs]).toEqual([false, []]);
+		output.set({ localExposure: {} });
+		output.set({ localExposure: { shadows: 0.6 } });
+		output.set({ localExposure: { highlights: 1 } });
+		expect(output.needsHdr).toBe(true);
+		output.set({ localExposure: false });
+		expect(localExposures).toEqual([
+			[false, 0.7, 0.85],
+			[true, 0.7, 0.85],
+			[true, 0.6, 0.85],
+			[true, 0.6, 1],
+			[false, 0.6, 1],
+		]);
+		expect(needs).toEqual(['local_exposure', 'local_exposure', 'local_exposure']);
+		expect(output.needsHdr).toBe(false);
+	});
+
+	it('refuses local exposure settings it does not know and values out of range', () => {
+		const { post: output } = post();
+		const bad = (settings: unknown) => () =>
+			output.set({ localExposure: settings } as PostSettings);
+		expect(bad({ midtones: 1 })).toThrow('E1213');
+		expect(bad({ shadows: 1.5 })).toThrow('E1213');
+		expect(bad({ highlights: -0.1 })).toThrow('E1213');
+		expect(bad({ shadows: Number.NaN })).toThrow('E1203');
+		expect(bad(true)).toThrow('E1213');
+	});
+
+	it('keeps local exposure off and its shaders unloaded where the device has no HDR target', () => {
+		const { post: output, localExposures, needs } = post(false);
+		const warnings: unknown[] = [];
+		const warn = console.warn;
+		console.warn = (message: unknown) => warnings.push(message);
+		try {
+			output.set({ localExposure: {} });
+			output.set({ localExposure: { shadows: 0.5 } });
+		} finally {
+			console.warn = warn;
+		}
+		expect(warnings).toHaveLength(1);
+		expect(String(warnings[0])).toContain('local exposure');
+		expect(needs).toEqual([]);
+		expect(localExposures).toHaveLength(2);
+	});
+
 	it('keeps automatic exposure off and its shaders unloaded where the device has no HDR target', () => {
 		const { post: output, exposures, needs } = post(false);
 		const warnings: unknown[] = [];
@@ -395,6 +471,57 @@ describe('post.set', () => {
 		expect(String(warnings[0])).toContain('depth of field');
 		expect(needs).toEqual([]);
 		expect(dofs.map(([on]) => on)).toEqual([true, true]);
+	});
+
+	it('turns motion blur on with a shutter and a longest streak, tells the core of a cut, and loads its shaders only when on', () => {
+		const { post: output, motionBlurs, cuts, needs } = post();
+		output.set({ motionBlur: false });
+		expect([output.needsHdr, needs]).toEqual([false, []]);
+		output.set({ motionBlur: {} });
+		output.set({ motionBlur: { shutter: 1.25 } });
+		output.set({ motionBlur: { maxBlur: 0.1 } });
+		output.cut();
+		expect(output.needsHdr).toBe(true);
+		output.set({ motionBlur: false });
+		const [short, long] = [Math.fround(0.05), Math.fround(0.1)];
+		expect(motionBlurs).toEqual([
+			[false, 0.5, short],
+			[true, 0.5, short],
+			[true, 1.25, short],
+			[true, 1.25, long],
+			[false, 1.25, long],
+		]);
+		expect(cuts).toEqual([4]);
+		expect([...new Set(needs)]).toEqual(['motion_blur', 'motion']);
+		expect(output.needsHdr).toBe(false);
+	});
+
+	it('refuses motion blur settings it does not know and values out of range', () => {
+		const { post: output } = post();
+		const bad = (settings: unknown) => () => output.set({ motionBlur: settings } as PostSettings);
+		expect(bad({ samples: 8 })).toThrow('E1213');
+		expect(bad({ shutter: -1 })).toThrow('E1213');
+		expect(bad({ shutter: 5 })).toThrow('E1213');
+		expect(bad({ maxBlur: 0.3 })).toThrow('E1213');
+		expect(bad({ shutter: Number.NaN })).toThrow('E1203');
+		expect(bad(true)).toThrow('E1213');
+		expect(() => output.set({ motionBlur: { shutter: 0, maxBlur: 0 } })).not.toThrow();
+	});
+
+	it('keeps motion blur off and its shaders unloaded where the device has no HDR target', () => {
+		const { post: output, needs } = post(false);
+		const warnings: unknown[] = [];
+		const warn = console.warn;
+		console.warn = (message: unknown) => warnings.push(message);
+		try {
+			output.set({ motionBlur: {} });
+			output.set({ motionBlur: { shutter: 1 } });
+		} finally {
+			console.warn = warn;
+		}
+		expect(warnings).toHaveLength(1);
+		expect(String(warnings[0])).toContain('motion blur');
+		expect(needs).toEqual([]);
 	});
 
 	it('turns screen-space reflections on with their defaults and the values given, keeps them while off, and loads their shaders only when on', () => {

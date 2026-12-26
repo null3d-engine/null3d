@@ -6,7 +6,7 @@ summary: "Parameter-by-parameter conversion; color spaces; approximations."
 
 # Porting materials and textures
 
-Most three.js materials map to `materials.standard`, which follows the same glTF metallic-roughness model and the same formulas. So the values of a `MeshStandardMaterial` or a `MeshPhysicalMaterial` carry over. Lambert, Phong and Toon materials have no direct equivalent, so they become a standard material with converted values, or a surface function.
+Most three.js materials map to `materials.standard`, which follows the same glTF metallic-roughness model. The values of a `MeshStandardMaterial` or a `MeshPhysicalMaterial` carry over. Lambert, Phong and Toon materials have no direct equivalent, so they become a standard material with converted values, or a surface function.
 
 This page goes through each three.js material, then the texture settings, then four recipes. [Materials](../api/materials.md) describes the material options, [Material layers](../api/material-layers.md) the layer options, and [Color management](../concepts/color-management.md) explains the color spaces. The material factories are in [resources.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/resources.ts).
 
@@ -22,7 +22,7 @@ This page goes through each three.js material, then the texture settings, then f
 | `roughnessMap`, `metalnessMap` | `metalnessRoughnessMap` | One texture, with roughness in green and metalness in blue, as glTF packs them. Pack two textures into one with `bunx @null3d/cli assets pack-orm`. |
 | `normalMap`, `normalScale` | `normalMap`, `normalScale: [x, y]` | Tangent space only. The frame comes from the mesh's tangents, or from the pixels around it, as in three.js. |
 | `normalMapType: ObjectSpaceNormalMap` | No equivalent | Convert the map to tangent space offline. |
-| `aoMap`, `aoMapIntensity` | `aoMap`, `aoMapIntensity` | Both engines read occlusion from the red channel. |
+| `aoMap`, `aoMapIntensity` | `aoMap`, `aoMapIntensity` | Both engines read occlusion from the red channel. In null3D the shade of a pale surface is [lighter and warmer](../api/materials.md#warm-corners). `aoMapDirectIntensity` has no counterpart in three.js: it also keeps [direct light out of cracks](../api/materials.md#cracks-in-direct-light), and is 0 by default. |
 | `lightMap`, `lightMapIntensity` | `lightMap`, `lightMapIntensity` | Usually on the second texture coordinates: give the texture `uvSet: 1`. The texture's `offset` and `repeat` become `lightMapOffset` and `lightMapRepeat`. |
 | `emissive`, `emissiveIntensity`, `emissiveMap` | The same names | `emissive` is an sRGB color, and `emissiveMap` is an sRGB texture. |
 | `envMap`, `envMapIntensity` | `scene.setEnvironment(env)` and `envIntensity` | One scene environment lights every material. A material takes no environment map of its own. |
@@ -41,7 +41,8 @@ This page goes through each three.js material, then the texture settings, then f
 | `vertexColors`, `flatShading`, `wireframe`, `fog` | The same names | Fixed when you create the material. `wireframeLinewidth` has no effect. |
 | `toneMapped: false` | `toneMapped: false` | The material keeps its color as the display shows it. |
 | `clippingPlanes` | A surface function with `alphaMode: 'mask'` | The [clipping plane recipe](#clipping-planes) cuts a mesh at a plane. Its shadow is cut at the plane too, as three.js does with `clipShadows: true`. three.js's default is `clipShadows: false`: for it, also declare `fn coverage(input: SurfaceInput) -> f32` and return `1.0`, so the whole shadow stays. |
-| `dithering`, `precision`, `shadowSide` | Nothing | The final pass always dithers. |
+| `shadowSide` | `shadowSide: 'both'` for `DoubleSide`, and nothing for the rest | [Ground that casts shadows](../concepts/shadows.md#ground-that-casts-shadows) needs it. |
+| `dithering`, `precision` | Nothing | The final pass always dithers. |
 
 The engine blends in linear color, as three.js's `WebGPURenderer` does. `WebGLRenderer` blends after tone mapping, so see-through surfaces look a little lighter in null3D.
 
@@ -75,6 +76,7 @@ glTF files with the matching `KHR_materials_*` extensions load into these option
 Both become `materials.standard` with `metalness: 0`. The standard material keeps energy as `MeshStandardMaterial` does, so the look changes a little. Check the result with parity images, and tune.
 
 - Lambert: give `roughness: 1`. The emissive values and the maps carry over.
+- [Rough surfaces](../api/materials.md#rough-surfaces) are lit more naturally than in three.js, so they look a little different.
 - Phong: start from `roughness = (2 / (shininess + 2)) ** 0.25`. A shininess of 30 gives 0.5, and 100 gives about 0.37.
 - A Phong `specular` color has no equivalent in the metalness model. Gray specular maps to roughness alone. Strongly colored specular needs a surface function.
 - A Phong `specularMap` can become a roughness map, where bright specular means low roughness. Convert it offline.

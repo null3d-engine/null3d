@@ -5,6 +5,7 @@ import type { DebugStartOptions } from '../debug/debug';
 import type { StatsRequest } from '../debug/stats-options';
 import type { ErrorCode } from '../errors/fixes';
 import { messageOf } from '../errors/message';
+import { receiveMissingVariants } from '../gpu/variants';
 import type { PowerPreference } from '../page/capabilities';
 import type { EngineCapabilities } from '../page/engine';
 import type { HoldScript, HoldScriptResult } from '../page/hold';
@@ -61,6 +62,13 @@ export interface CapturedFrame {
 	 * rather than the latest one it saw.
 	 */
 	frame: number;
+	/** In a development build, the errors of the calls that WebGL2 refused since the last capture. */
+	refused?: string;
+}
+
+/** A captured frame as an image file, with what the capture found, as a `CapturedFrame` holds it. */
+export interface CapturedImage extends Pick<CapturedFrame, 'refused'> {
+	image: Blob;
 }
 
 /** What the thread that draws needs: its canvas, the GPU path and how it paces its frames. */
@@ -173,7 +181,7 @@ export type JobWorkerInit = CoreHandoff & {
  * the canvas for the next engine.
  */
 export type RendererRequest =
-	| { type: 'capture'; image?: boolean }
+	| { type: 'capture'; id: number; image?: boolean }
 	| { type: 'lose-gpu' }
 	| { type: 'page-cache'; cached: boolean }
 	| { type: 'stop-drawing' }
@@ -235,7 +243,13 @@ export type WorkerReply =
 	 * An object pipeline whose shader variant the loaded set lacks. Its draws draw nothing, and the
 	 * page publishes the word for a production build's check.
 	 */
-	| { type: 'missing-word'; role: 'sketch' | 'render'; pipeline: string; word: number }
+	| {
+			type: 'missing-word';
+			role: 'sketch' | 'render';
+			pipeline: string;
+			word: number;
+			joints: boolean;
+	  }
 	/**
 	 * A pipeline or pass whose shader file failed to load. The engine draws without it, and the
 	 * page warns once.
@@ -278,6 +292,8 @@ export type WorkerReply =
 	 * engine keeps drawing; the page reports it through `onSketchError`.
 	 */
 	| { type: 'sketch-error'; message: string }
+	/** The error that stops the frames now, each time that it changes, which a failed capture names. */
+	| { type: 'frame-stopped'; message: string }
 	/**
 	 * The quality preset and settings after a change, for the settings that the page applies, with
 	 * the calibration's result once it has run.
@@ -366,9 +382,10 @@ export type WorkerReply =
 	| { type: 'swap-cancelled'; id: number }
 	/** The answer to a development build's inspection call: its value, or why it failed. */
 	| ({ type: 'inspect-reply'; id: number } & InspectReply)
-	| ({ type: 'captured' } & CapturedFrame)
-	| { type: 'captured-image'; image: Blob }
-	| { type: 'capture-failed'; message: string };
+	/** The answers to a capture, with the capture's own id: captures end in any order. */
+	| ({ type: 'captured'; id: number } & CapturedFrame)
+	| ({ type: 'captured-image'; id: number } & CapturedImage)
+	| { type: 'capture-failed'; id: number; message: string };
 
 /**
  * A message that the page posts to the sketch with `engine.postToSketch`, a video's frames among
@@ -458,22 +475,32 @@ export function replyToPage(message: WorkerReply, transfer: Transferable[] = [])
 	postMessage(message, { transfer });
 }
 
+/** Tells the page of each pipeline whose variant the loaded shader set lacks, from the worker `role`. */
+export function relayMissingVariants(role: 'sketch' | 'render'): void {
+	receiveMissingVariants((pipeline, word, joints) =>
+		replyToPage({ type: 'missing-word', role, pipeline, word, joints }),
+	);
+}
+
 /** Sends the page the pipeline list of the first frame, which the page stores for the next start. */
 export function sendPipelineList(list: Uint32Array): void {
 	replyToPage({ type: 'pipeline-list', list }, [list.buffer]);
 }
 
 /**
- * Sends the page a captured frame, as pixels or as an image file, once `capture` resolves, or the
- * reason it failed.
+ * Sends the page the answer to its capture `id`: the captured frame, as pixels or as an image file,
+ * once `capture` resolves, or the reason it failed.
  */
-export async function replyWithCapture(capture: Promise<CapturedFrame | Blob>): Promise<void> {
+export async function replyWithCapture(
+	id: number,
+	capture: Promise<CapturedFrame | CapturedImage>,
+): Promise<void> {
 	try {
 		const captured = await capture;
-		if (captured instanceof Blob) replyToPage({ type: 'captured-image', image: captured });
-		else replyToPage({ type: 'captured', ...captured }, [captured.pixels.buffer]);
+		if ('image' in captured) replyToPage({ type: 'captured-image', id, ...captured });
+		else replyToPage({ type: 'captured', id, ...captured }, [captured.pixels.buffer]);
 	} catch (e) {
-		replyToPage({ type: 'capture-failed', message: messageOf(e) });
+		replyToPage({ type: 'capture-failed', id, message: messageOf(e) });
 	}
 }
 

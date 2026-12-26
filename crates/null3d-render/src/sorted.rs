@@ -518,7 +518,6 @@ impl SortedLayout {
         batches: &BatchTable,
         place: impl Fn(usize, &InstanceBatch) -> (u32, u32),
         resident: u32,
-        shadows: bool,
         skin: impl Fn(usize, DrawKey) -> SkinnedPipeline,
         weighted: Option<PassTargets>,
         moment: Option<PassTargets>,
@@ -540,14 +539,8 @@ impl SortedLayout {
                 return None;
             }
             let pipeline = kind.pipeline(pipeline);
-            let receives = shadows && (decals || object & flags::RECEIVE_SHADOWS != 0);
-            let pipeline = if pipeline.template == template::DEBUG_VIEW {
-                settings.receiving(pipeline, receives)
-            } else if receives {
-                settings.receiving(pipeline, true)
-            } else {
-                pipeline
-            };
+            let receives = decals || object & flags::RECEIVE_SHADOWS != 0;
+            let pipeline = settings.receiving(pipeline, receives);
             let pipeline = settings.area_key(pipeline);
             let textures = settings.texture_group(material, pipeline);
             let page = meshes.parts(meshes.mesh(mesh - 1)?, false).first()?.page;

@@ -64,7 +64,7 @@ The opaque and transparent passes share one render pass on the GPU. The final pa
 | Motion culling | Compute, on WebGPU only, while a pass reads the motion vectors | The world matrix of every opaque object and instance in this frame and the last | The instances that moved, with both matrices |
 | Motion | Scene, while a pass reads the motion vectors | The objects that moved, and the last frame's transforms, joints, morph weights and skinned vertices | The motion vectors, tested against the scene depth |
 | Motion view | Fullscreen, in development builds, with `debug.view('motion')` | The motion vectors and the scene depth | The scene color |
-| A sketch's scene pass | Scene, one per `render.addPass({ kind: 'scene' })`, with its culling and transparent passes | The view's visible instances, and the textures it names in `reads` | Its texture, which the graph keeps between frames |
+| A sketch's scene pass | Scene, one per `render.addPass({ kind: 'scene' })`, with its culling and transparent passes | The view's visible instances, the textures it names in `reads`, and those that are ready before the scene draws | Its texture, which the graph keeps between frames |
 | A sketch's view | Scene, one opaque and one transparent pass per `scene.createView`, with its culling, after the camera's passes | The view's visible instances | A rectangle of the camera's scene color, and a depth of its own |
 | Copy | Fullscreen, one per scene pass, on WebGPU only | The scene pass's image | Its texture, with the rows turned around |
 | A sketch's full-screen pass | Fullscreen, one per `render.addPass({ kind: 'fullscreen' })` | Its input image, the scene depth if its WGSL reads it, and the textures of other passes that it reads | Its texture, which the graph keeps between frames |
@@ -72,7 +72,7 @@ The opaque and transparent passes share one render pass on the GPU. The final pa
 | Resolve | Resolve, on the 8-bit path with MSAA, while the render scale cannot drop below 1 and no effect needs the final pass | The scene color | The canvas |
 | Final pass | Fullscreen. Runs when any of these holds: the scene draws HDR color; the anti-aliasing is FXAA or none; the render scale can drop below 1; an effect needs it | The scene color | The canvas |
 
-The table lists the core passes. Each effect adds passes of its own while it is on. These are ambient occlusion, screen-space reflections, the bounce light, decals and the transparency layers. So are subsurface scattering, volumetric fog, custom effects, temporal anti-aliasing, depth of field, bloom, automatic exposure, outlines and the still accumulation.
+The table lists the core passes. Each effect adds passes of its own while it is on. These are ambient occlusion, screen-space reflections, the bounce light, decals and the transparency layers. So are subsurface scattering, volumetric fog, custom effects, temporal anti-aliasing, depth of field, bloom, automatic exposure, local exposure, outlines and the still accumulation.
 
 The pick pass runs when a page asks what is under a pixel. [The post-processing chain](post-processing.md) describes most of them, and `render.dumpGraph()` lists every pass of a frame.
 
@@ -203,7 +203,7 @@ The frame makes the copy while a material that reads it draws, or while a partic
 
 ## Motion vectors
 
-Motion vectors record how far each pixel's surface moved on the screen since the last frame. Temporal anti-aliasing uses them when a sketch turns it on with `post.set({ taa })`. The engine draws no motion blur, and no custom effect reads the motion vectors. The motion debug view, `debug.view('motion')`, reads them.
+Motion vectors record how far each pixel's surface moved on the screen since the last frame. Temporal anti-aliasing uses them when a sketch turns it on with `post.set({ taa })`, and [motion blur](post-processing.md#motion-blur) with `post.set({ motionBlur })`. No custom effect reads the motion vectors. The motion debug view, `debug.view('motion')`, reads them.
 
 The [`motion.rs`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/motion.rs) module records the pass, and [`motion.wgsl`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/motion.wgsl) draws it.
 

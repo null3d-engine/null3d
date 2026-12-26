@@ -13,13 +13,13 @@ null3D is a high-performance 3D engine for AAA-quality graphics in the browser, 
 
 ## 1. Find the docs that match the installed engine
 
-The engine docs are the source of truth. This skill describes null3D 0.3.2. A project may use another version: check it first.
+The engine docs are the source of truth. This skill describes null3D 0.3.2. A project may use another; check.
 
 1. Find the engine version: `bunx @null3d/cli --version`, or the `@null3d/engine` entry in `package.json`.
 2. Read docs pages by ID, in this order:
    - inside the null3D repository itself: `docs/<id>.md`;
    - in a null3D project: `node_modules/@null3d/engine/docs/<id>.md`.
-3. Use only the APIs that the installed engine's docs and type declarations show. Do not invent a name. When a page names a limit that affects the task, tell the user and use its workaround.
+3. Use only APIs that the installed docs and type declarations show; invent no name. When a page names a limit that affects the task, tell the user and use its workaround.
 4. When the docs and this skill disagree, follow the docs and report the difference.
 
 Doc IDs appear in backticks, for example `concepts/architecture`.
@@ -89,9 +89,18 @@ export default defineSketch(({ scene, geometry, materials }) => {
 7. If the change touches rendering or performance, check the WebGL2 path: add `?gpu=webgl2` to the dev URL, or run `bunx @null3d/cli shot --gpu webgl2`. Many Android phones do.
 8. Summarize what changed, how you verified it (images, numbers), and the engine and device limits.
 
+### A new scene looks AAA by default
+
+The user need not ask. These techniques are not optional.
+
+1. Before you build, list the techniques in `references/aaa-look.md` whose subject the scene contains.
+2. Turn all of them on in the first version. "No subject", such as rain in a dry scene, is the only reason to leave one out.
+3. Only the presets and the governor turn one off, at runtime. Never drop one for cost or phones.
+4. Give the list in your summary.
+
 ### A first visit on a phone
 
-For each scene that phones open. Computers hide these faults.
+For phones. Computers hide these faults.
 
 1. On a framework's site, start the engine from a script in the server's HTML. `useEffect` runs after hydration, seconds late. (`guides/existing-websites#start-before-hydration`)
 2. Put the build's `head` files in the page's head, and name the scene's features in `preload`. (`guides/existing-websites`, `guides/first-use-shaders`)
@@ -106,8 +115,6 @@ To optimize or review a scene, follow `references/performance.md` section 13: lo
 Tests: push suites force no GPU path, read no pixels (`references/scene-testing.md`). Use builder and adversarial reviewer subagents, with a five-minute check-in (`references/agent-teams.md`).
 
 ## 4. Rules that keep null3D fast
-
-Each rule gives its reason, which covers cases the rule does not name.
 
 1. Allocate nothing in `onUpdate`, `onFixedUpdate` or `onLateUpdate`: no `new`, no array or object literals, no closures, no `map` or `filter`. Create scratch values at setup, such as `const tmp = vec3.create()`. A garbage collection pause stalls the frame.
 2. Use an instance batch for many copies of one mesh: one engine object and one typed array, where `createMesh` calls would mean many objects. (`concepts/instances`)
@@ -139,32 +146,32 @@ A request may name an effect and no engine feature. Find how to build it before 
 - The cost it may take, in milliseconds per frame or lowest frame rate.
 
 1. Search first: the docs page (section 1), `references/api-quickref.md`, then the add-on table in section 6.
-2. Use only the calls that the docs and the type declarations show. Never invent a call or an option. When the page names a limit that the request meets, tell the user and use the page's workaround.
+2. Use only calls and options that the docs or type declarations show; never invent one. Tell the user about a limit that the request meets; use the page's workaround.
 3. If no page covers the need, build it above the public API: a custom material, vertex offset, post effect or render pass. Keep that code in the project; never imitate engine API, which breaks on the next update.
 4. Never write a second version of a feature in the add-on table. A hand-rolled copy gets no fixes.
-5. Say in your summary what the engine does not do, what you used instead, and which code lives in the project. A silent workaround reads as the real feature.
+5. Say in your summary what the engine does not do, what you used instead, and which code lives in the project.
 
 ## 6. Choosing the right tool
 
 ### Search before you hand-roll
 
-Check this table before you write a generator, control, effect or loader. Each add-on is the one place that feature lives, with both GPU paths and fixes from the engine.
+Check this table before you write a generator, control, effect or loader.
 
 | Need | Use | Docs |
 | --- | --- | --- |
 | Orbit, map, fly or first-person cameras, and drag, rotate or scale handles | `@null3d/controls` | `api/controls` |
 | Torus knots, polyhedra, lathes, extrusions and tubes | `@null3d/geometry` | `api/geometry` |
 | Far objects as camera-facing cards, or one mesh per far grid cell | `@null3d/impostors` | `api/impostors` |
-| Fire, smoke, sparks, rain and other particle effects | `@null3d/particles` | `api/particles` |
+| Fire, smoke, sparks, rain, leaves | `@null3d/particles` | `api/particles` |
 | Gaussian splats from SPZ or `KHR_gaussian_splatting` files | `@null3d/splats` | `api/splats` |
-| Hills, valleys and other ground from a height field | `@null3d/terrain` | `api/terrain` |
-| Grass that sways in the wind | `@null3d/grass` | `api/grass` |
+| Ground from a height field | `@null3d/terrain` | `api/terrain` |
+| Grass in the wind | `@null3d/grass` | `api/grass` |
 | Rigid bodies, joints and character movement | Rapier or cannon-es, run in the sketch worker; null3D has no physics API | `guides/physics` (recipe 11) |
 | Text in the scene | HTML labels with `ui.trackLabel`, a text texture, or a text mesh baked into glTF; null3D draws no text of its own | `api/ui` |
-| A river, a lake or a waterfall, with waves, foam, soft shores and a surface seen from below | `@null3d/water` | `api/water` |
-| An open sea whose waves come from GPU-transformed spectra | `@null3d/water` | `api/water` |
+| Flags, laundry, awnings and ropes in the wind | `@null3d/cloth` | `api/cloth` (recipe 27) |
+| A river, a lake, a waterfall or an open sea, with foam, soft shores and an underwater view | `@null3d/water` | `api/water` |
 | Trees that sway in the wind | a glTF or code-made mesh, with a material that reads `@null3d/wind`'s field | `api/wind` (recipe 24) |
-| Wind that plants, flags and smoke read, with travelling gusts and pushes | `@null3d/wind` | `api/wind` |
+| Wind that plants, cloth and smoke read, with gusts and pushes | `@null3d/wind` | `api/wind` |
 | Sound placed in the scene, from a sea bed to a street of cars | `@null3d/sound` | `api/sound` |
 | three.js's Reinhard and Cineon tone curves and `OutlinePass`'s soft outline. It runs no three.js code: port a scene with null3d-port-threejs | `@null3d/three-compat` | `api/three-compat` |
 
@@ -222,8 +229,10 @@ Effects:
 | Ambient occlusion | `post.set({ ao: { radius, intensity } })`, with `quality.set({ aoScale: 0.5 })` on phones and tablets | `api/post`, `concepts/post-processing` |
 | Wet streets, polished floors and metal that reflect the scene | `post.set({ ssr: { maxDistance, thickness } })` with smooth materials; `ssrScale` 0 on Low; an environment shows where rays miss. A flat mirror: a reflection pass | `api/post`, `concepts/post-processing` |
 | Depth of field, a camera's lens | `camera.setFocalLength(mm)` and `post.set({ dof: { aperture, focusDistance or focusPoint } })`; quality setting `dofSamples`, 0 on Low | `api/post`, `api/cameras`, `concepts/post-processing` |
-| An eye that adapts from bright to dark places, automatic exposure | `post.set({ autoExposure: { minEv, maxEv, speedUp, speedDown, compensation } })`, from the camera's `exposure` or `ev100`; quality setting `exposureMeter` | `api/post`, `concepts/post-processing` |
-| Crisper edges and fine detail | `post.set({ sharpen })`, 0 to 1; 0.5 is a good start | `api/post` |
+| Motion blur | `post.set({ motionBlur })`, `post.cut()` | `api/post` |
+| Automatic exposure | `post.set({ autoExposure: { minEv, maxEv, speedUp, speedDown, compensation } })`, from the camera's `exposure` or `ev100`; quality setting `exposureMeter` | `api/post`, `concepts/post-processing` |
+| Lifted shade, dimmed sky: local exposure | `post.set({ localExposure })` | `api/post` |
+| Crisper edges and detail | `post.set({ sharpen })`, 0 to 1, from 0.5 | `api/post` |
 | A custom full-screen effect, a tone curve of your own, or a lens look of grain, fringes, a streak and a speed blur | `post.addEffect({ wgsl, uniforms, order })` or `post.set({ toneMapping: wgsl })`; the lens-kit example add-on for a look | `guides/custom-passes`, `guides/lens-kit` |
 | Render to a texture: a minimap, a camera's screen | `render.addPass({ kind: 'scene', camera, writes, size })` and `textures.fromPass(pass)` | `api/render`, `guides/custom-passes` |
 | Water, mirrors and polished floors that reflect the scene | `render.addPass({ kind: 'reflection', writes, plane: { point } })`, and a custom material that sets `s.reflection` | `api/render`, `shaders/surface-functions`, `guides/custom-passes` |
@@ -262,22 +271,24 @@ rings.set({ roughness: 0.2 }); // the standard values, which defaultSurface read
 
 ## 8. When something goes wrong
 
-Most faults come from a page that is not cross-origin isolated, an object changed without a setter, the wrong texture color space, allocations in per-frame code, or a pipeline built during play. `references/testing-and-debugging.md` section 8 pairs every symptom with its cause and fix. Section 7 lists the error codes, and section 9 is the release checklist. An `EngineError` names its fix, then the docs page `errors/<code>`. Some browser tests pass on one machine and fail on another. They usually wait with a fixed sleep, compare screenshots, read an unseeded random number, or meet another checkout's server (`references/e2e-testing.md`, section 7).
+Most faults come from a page that is not cross-origin isolated, an object changed without a setter, the wrong texture color space, allocations in per-frame code, or a pipeline built during play. `references/testing-and-debugging.md` section 8 pairs every symptom with its cause and fix. Section 7 lists the error codes, and section 9 is the release checklist. An `EngineError` names its fix, then the docs page `errors/<code>`. For browser tests that fail on some machines, read `references/e2e-testing.md`, section 7.
 
 ## 9. References in this skill
 
-Read these when needed:
+Read when needed:
 
 - `references/api-quickref.md`: the API by area, with the doc for each part, before its first use in a session.
-- `references/recipes.md`: patterns for common tasks. Camera controls, animated models, thousands of moving objects, pooling, picking, labels, loading screens, HTML UI, physics, video, custom effects, large worlds, particle effects and terrain.
-- `references/performance.md`: frame and start gates, the budget model, measuring, symptom-to-fix tables, phone rules, slow first loads, staged loading, caching across visits and a review order.
-- `references/shaders.md`: the surface-function contract, built-in values, uniforms and textures, portable WGSL rules, custom post effects and custom passes.
+- `references/aaa-look.md`: every technique for the AAA look, with its setting. Read it before a new scene.
+- `references/recipes.md`: patterns for common tasks. Cameras, models, pooling, picking, labels, loading screens, UI, physics, video, effects, large worlds and terrain.
+- `references/performance.md`: frame and start gates, measuring, symptom-to-fix tables, phone rules, slow loads, caching and a review order.
+- `references/shaders.md`: the surface-function contract, uniforms, textures, portable WGSL rules, custom effects and passes.
 - `references/testing-and-debugging.md`: `bunx @null3d/cli test`, image tests, device tests, the inspector, error codes and troubleshooting.
-- `references/e2e-testing.md`: a Playwright suite for a whole app or game: the real page, readiness, a test hook, state hashes and determinism.
-- `references/scene-testing.md`: test lanes and headless CI.
+- `references/e2e-testing.md`: a Playwright suite for a whole app or game.
+- `references/scene-testing.md`: headless CI lanes.
 - `references/content-pages.md`: product and marketing pages with a 3D scene: stills, scroll-driven cameras, caching and crashes.
 
 ## 10. Before you finish
 
+- A new scene uses every technique in its list.
 - An app's browser suite passes on the dev server and on the production build. It waits for a hook, never a fixed sleep, and asserts state, not screenshots (`references/e2e-testing.md`).
 - Before a release, also work through "Before you ship" in `references/testing-and-debugging.md`. Name a game's devices from real runs (`guides/choose-devices`).

@@ -19,9 +19,10 @@ Some null3D packages ship code from other projects, as the original file or as a
 | `@null3d/controls` | three.js 0.186.1, the math and the option names of its controls | MIT | `lib/index.js` | `THIRD-PARTY-NOTICES.txt` |
 | `@null3d/geometry` | three.js 0.186.1, its generators, curves, paths and shapes; earcut 3.0.2 | MIT and ISC | `lib/index.js` | `THIRD-PARTY-NOTICES.txt` |
 | `@null3d/three-compat` | three.js 0.186.1, its tone curves and its outline pass | MIT | `lib/index.js` | `THIRD-PARTY-NOTICES.txt` |
+| `@null3d/cloth` | The Rust standard library in its solver, beside its own code | MIT | `dist/cloth.wasm` | `THIRD-PARTY-NOTICES.txt` |
 | `@null3d/grass` | None, its own code | None | `lib/index.js` | None |
 | `@null3d/impostors` | None, its own code | None | `lib/index.js` | None |
-| `@null3d/particles` | The Rust standard library in its module, beside its own code | MIT | `dist/particles.wasm` | `THIRD-PARTY-NOTICES.txt` |
+| `@null3d/particles` | The Rust standard library in its modules, beside its own code | MIT | `dist/particles.wasm`, `dist/leaves.wasm` | `THIRD-PARTY-NOTICES.txt` |
 | `@null3d/sound` | The Rust core library and libm 0.2.16 in its mixer, beside its own code | MIT | `dist/sound.wasm` | `THIRD-PARTY-NOTICES.txt` |
 | `@null3d/splats` | The Rust core library and libm 0.2.16 in its selection, beside its own code, which reads Niantic's published SPZ format | MIT | `dist/splats.wasm` | `THIRD-PARTY-NOTICES.txt` |
 | `@null3d/terrain` | The Rust core library and libm 0.2.16 in its builder, beside its own code | MIT | `dist/terrain.wasm` | `THIRD-PARTY-NOTICES.txt` |
@@ -83,6 +84,15 @@ The command-line tool and the Vite plugin put no code in a page. Their packages 
 ## The example add-ons
 
 [`examples/addons/`](https://github.com/null3d-engine/null3d/tree/main/examples/addons) holds aurora, car-paint, facades, lens-kit, screens, traffic-lanes and weather. No package publishes them. Each builds on the engine's public API and implements its techniques in its own code, so it carries the engine's license and no third-party notice.
+
+## The demos' night sky
+
+The demos' night sky reads [`examples/lib/stars.bin`](https://github.com/null3d-engine/null3d/blob/main/examples/lib/stars.bin), a list of 4,921 stars with their places, brightness and spectral types from [Wikidata](https://www.wikidata.org/wiki/Wikidata:Licensing). Wikidata's data is in the public domain (CC0 1.0), so the list carries no notice. No package holds it.
+
+The Milky Way in that sky is [`examples/lib/milky-way.jpg`](https://github.com/null3d-engine/null3d/blob/main/examples/lib/milky-way.jpg). It is made from [Deep Star Maps](https://svs.gsfc.nasa.gov/3895), which plots just over 100 million stars from the Bright Star, Tycho-2 and UCAC3 star catalogs. The picture keeps only the glow between those stars. No package holds it.
+
+- Credit: NASA/Goddard Space Flight Center Scientific Visualization Studio.
+- Visualizers: Ernie Wright (USRA) and Tom Bridgman (Global Science and Technology, Inc.).
 
 ## Where the notices are
 

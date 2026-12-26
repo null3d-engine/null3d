@@ -253,6 +253,9 @@ const MICROSECONDS_PER_MS = 1000;
  * waits for work.
  */
 const MAX_FRAMES_IN_FLIGHT = 2;
+
+/** How often hold mode's loop looks for textures to upload, in milliseconds. */
+const LOAD_POLL_MS = 4;
 /**
  * The intervals of each measurement of the display on the page's thread. Under load, one comes
  * with each check, so few keep the measurement quick.
@@ -665,15 +668,21 @@ export class Presenter {
 		const ready = this.renderer.prepare(frame);
 		if (!ready) this.held = true;
 		const building = this.renderer.building;
+		const drewNone = (this.lastPresented[0] as number) < 0;
+		const loadsOnly = frameLoadsOnly(this.slots, frame);
 		let waits = building;
-		if ((this.lastPresented[0] as number) < 0) {
+		if (drewNone) {
 			waits &&= this.renderer.holding;
-			this.record.markWarmUp(waits);
+			if (!loadsOnly) this.record.markWarmUp(waits);
 			// The stall probe times work while any build runs before the first frame, whether or not
 			// it holds the frames, so a compile that freezes the thread without holding a frame shows.
 			if (building) this.probe.step();
 		}
-		if (!building && frameAfter(frame, this.builtFrame)) {
+		// The frame builder reads the first number as a drawn frame, after which no frame waits for new
+		// pipelines, so a frame that only loads gives none before a frame has drawn. After one it
+		// does, as the frames may stop waiting there.
+		const counts = !drewNone || !loadsOnly;
+		if (!building && counts && frameAfter(frame, this.builtFrame)) {
 			this.builtFrame = frame;
 			Atomics.store(this.slots, Slot.PipelinesBuilt, frame);
 			notifySlot(this.slots, Slot.PipelinesBuilt, this.wake);
@@ -761,15 +770,38 @@ export class HoldLoop implements RenderLoop {
 	private readonly presenter: Presenter;
 	private drawn: Promise<void> | undefined;
 	private stopped = false;
+	/** The last frame that only loaded, or 0 before the first. */
+	private loaded = 0;
 
 	constructor(
 		private readonly slots: Int32Array,
-		renderer: Renderer,
+		private readonly renderer: Renderer,
 		metrics: ArrayBufferLike,
 		presented?: (at: number) => void,
 	) {
 		this.presenter = new Presenter(slots, renderer, metrics, {}, undefined, presented);
+		this.load();
 	}
+
+	/**
+	 * Uploads the textures that the sketch thread sends before the held frame, until the page asks
+	 * for that frame. Nothing shows, so a timer runs it, and it takes a frame once the upload is done.
+	 */
+	private readonly load = (): void => {
+		if (this.stopped || this.drawn) return;
+		const frame = Atomics.load(this.slots, Slot.FramesPublished);
+		if (
+			frame < 0 &&
+			frame !== this.loaded &&
+			(this.renderer.completions?.unfinished() ?? 0) < MAX_FRAMES_IN_FLIGHT
+		) {
+			this.loaded = frame;
+			this.presenter.draw(frame, 0);
+			Atomics.store(this.slots, Slot.FramesTaken, frame);
+			Atomics.notify(this.slots, Slot.FramesTaken);
+		}
+		setTimeout(this.load, LOAD_POLL_MS);
+	};
 
 	drawHeld(clockMs = CAPTURE_CLOCK_MS): Promise<void> {
 		this.drawn ??= new Promise((resolve, reject) => {

@@ -3,6 +3,7 @@
 // the statue. The ground cover is held to each mask through that mask's own function, not through
 // the rule that places it, so a mask dropped from the rule fails here; and to its budget.
 import { expect, test } from 'bun:test';
+import { grassTriangles, lowGrass } from './cover';
 import { gardenPlaces, terraceStones } from './garden';
 import {
 	alongFlight,
@@ -204,14 +205,15 @@ test("the ground cover holds the planting map's kinds within its triangle budget
 	expect(counts['autumn-clump']).toBeGreaterThanOrEqual(35);
 	expect(counts['moss-cushion']).toBeGreaterThanOrEqual(30);
 	const { full, drawn } = groundTriangles(valley.plants);
+	const tufts = lowGrass(valley);
 	const picture = groundTriangles(valley.plants, undefined, 752);
 	console.log(
 		`the ground cover: ${full} triangles at its finest level; drawn at ${LEVEL_RULER} pixels ` +
-			`high, High's 1 pixel: ${drawn}; at the pictures' 752: ${picture.drawn}`,
+			`high, High's 1 pixel: ${drawn}, and ${grassTriangles(tufts)} in ${tufts.length} tufts; at the pictures' 752: ${picture.drawn}`,
 	);
 	expect(
-		drawn,
-		`the ground cover drawn at ${LEVEL_RULER} pixels high, High's 1 pixel`,
+		drawn + grassTriangles(tufts),
+		`the ground cover and the low grass drawn at ${LEVEL_RULER} pixels high, High's 1 pixel`,
 	).toBeLessThanOrEqual(GROUND_BUDGET);
 	expect(drawn).toBeLessThan(full);
 });

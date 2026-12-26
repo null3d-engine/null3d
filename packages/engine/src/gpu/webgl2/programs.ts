@@ -14,6 +14,7 @@
 
 import { EngineError } from '../../errors/engine-error';
 import {
+	FORMAT_R8_UNORM,
 	PERMUTATION_PREPASS,
 	TEMPLATE_ACCUMULATE,
 	TEMPLATE_AO,
@@ -21,6 +22,7 @@ import {
 	TEMPLATE_AO_DEPTH,
 	TEMPLATE_BACKGROUND,
 	TEMPLATE_BACKGROUND_ATMOSPHERE,
+	TEMPLATE_BACKGROUND_ATMOSPHERE_STARS,
 	TEMPLATE_BACKGROUND_CLOUD_LAYERS,
 	TEMPLATE_BACKGROUND_CLOUD_LAYERS_HISTORY,
 	TEMPLATE_BACKGROUND_CLOUDS,
@@ -35,6 +37,7 @@ import {
 	TEMPLATE_CLOUD_MARCH,
 	TEMPLATE_CLOUD_MARCH_ATMOSPHERE,
 	TEMPLATE_CLOUD_MARCH_LAYERS,
+	TEMPLATE_CLOUD_SHADOW_LAYERS,
 	TEMPLATE_DEBUG_LINES,
 	TEMPLATE_DEBUG_LIT_CHANNEL,
 	TEMPLATE_DEBUG_LIT_CHANNEL_MAPS,
@@ -62,6 +65,9 @@ import {
 	TEMPLATE_LIGHT_MAP_VIEW_MAPS,
 	TEMPLATE_LINE,
 	TEMPLATE_LINE_LIT,
+	TEMPLATE_LOCAL_EXPOSURE_ATLAS,
+	TEMPLATE_LOCAL_EXPOSURE_GRID,
+	TEMPLATE_LOCAL_EXPOSURE_LIGHT,
 	TEMPLATE_MOMENT_COMPOSITE,
 	TEMPLATE_MOMENT_DEPTH,
 	TEMPLATE_MOMENT_LIT,
@@ -74,6 +80,10 @@ import {
 	TEMPLATE_MOMENT_UNLIT,
 	TEMPLATE_MOMENT_UNLIT_MAP,
 	TEMPLATE_MOTION,
+	TEMPLATE_MOTION_BLUR_GATHER,
+	TEMPLATE_MOTION_BLUR_LONGEST,
+	TEMPLATE_MOTION_BLUR_SETUP,
+	TEMPLATE_MOTION_BLUR_SPREAD,
 	TEMPLATE_MOTION_VIEW,
 	TEMPLATE_OUTLINE_MASK,
 	TEMPLATE_PARTICLE,
@@ -105,24 +115,19 @@ import {
 	TEMPLATE_WEIGHTED_DEPTH,
 } from '../../generated/gpu';
 import {
-	DEBUG_LINES_SHADER,
-	DEBUG_LIT_CHANNEL_MAPS_SHADER,
-	DEBUG_LIT_CHANNEL_SHADER,
-	DEBUG_VIEW_SHADER,
 	DEPTH_MAPPING_UNIFORM,
 	type DeviceShaders,
 	type GlslProgram,
 	type GlslStage,
-	LIGHT_MAP_VIEW_MAPS_SHADER,
-	LIGHT_MAP_VIEW_SHADER,
-	MOTION_VIEW_SHADER,
 	type ShaderVariants,
 } from '../../generated/shaders';
 import type { CustomShader } from '../../shared/images';
 import type { LeftOutPart } from '../../shared/left-out';
 import type { BuildTimes } from '../build-times';
+import { debugShader } from '../debug-shaders';
 import { LINE_VERTICES } from '../line-vertices';
 import { PARTICLE_RECORDS } from '../particle-records';
+import { cloudsOnly, type SunJoin } from '../sun-join';
 import { listedWord, MissingVariantError, missingVariant, variantFor } from '../variants';
 import type { DepthSetup } from './depth';
 import { leaveOutGlsl } from './leave-out';
@@ -239,17 +244,22 @@ export interface GlslTemplate {
 	readonly meshPrepass?: boolean;
 	/**
 	 * True for a template that draws the scene's objects, whose builds vary with each material's
-	 * features, so a scene draws with a few of the builds that a shader's files hold. Sprites have a
-	 * build or two in a file, so theirs compile ahead and the first sprites draw at once.
+	 * features, so a scene draws with a few of the builds that a shader's files hold.
 	 */
 	readonly objects?: boolean;
 	/**
-	 * True for a template of the scene's objects whose one build compiles once its file arrives, as
-	 * sprites' do. A particle system with a map draws nothing until its map is live, and then draws
-	 * with the map's template: often after the first frame's other programs compiled together, so
-	 * its first draw would wait for a compile of its own.
+	 * For a template whose builds compile ahead of the pipelines that take them, once a preload has
+	 * brought their file: when they start.
+	 *
+	 * - `'start'`: once the file arrives. A particle system with a map draws nothing until its map is
+	 *   live, and then draws with the map's template: often after the first frame's other programs
+	 *   compiled together, so its first draw would wait for a compile of its own.
+	 * - `'play'`: once the first frame is on the screen. Sprites, lines, decals and the backgrounds
+	 *   have a few builds in a file, so the first ones that a sketch adds during play draw at once.
+	 *   A background replaces the one before it, so a frame that waited for its program would show
+	 *   neither.
 	 */
-	readonly early?: boolean;
+	readonly early?: 'start' | 'play';
 }
 
 /**
@@ -277,7 +287,10 @@ export function buildPermutation(template: GlslTemplate, permutation: number): n
 export interface Program {
 	/** The GL program, which a second link at the first use may replace (see `prepareProgram`). */
 	program: WebGLProgram;
-	readonly source: GlslProgram;
+	/** The sources that it compiles, which may change while it waits for its turn. */
+	source: GlslProgram;
+	/** The template that gave the sources. An edit gives a custom material's later programs another. */
+	readonly defined?: GlslTemplate;
 	shaders: readonly WebGLShader[];
 	/** The location of naga's first-instance uniform, when the vertex shader has one. */
 	firstInstance: WebGLUniformLocation | null;
@@ -312,6 +325,10 @@ export interface Program {
 	 * `ProgramQueue`). The draws that use it draw nothing until then.
 	 */
 	waiting?: boolean;
+	/** Set when a program that waits for its turn is a second link (`relink`). */
+	relinks?: boolean;
+	/** The number of the last replay that set the program, for one that a pipeline draws with. */
+	setIn?: number;
 	/** In development builds, when a program of the queue started to compile. */
 	startedAt?: number;
 	/**
@@ -412,11 +429,17 @@ export function engineTemplates(shaders: DeviceShaders): (GlslTemplate | undefin
 	templates[TEMPLATE_PICK_RESOLVE] = { shader: shaders.pick_resolve, pipeline: 'main' };
 	// Sprites turn their quads to face the camera, so their prepass draws with their own vertex
 	// shader too.
-	templates[TEMPLATE_SPRITE] = { shader: shaders.sprite, pipeline: 'main', meshPrepass: true };
+	templates[TEMPLATE_SPRITE] = {
+		shader: shaders.sprite,
+		pipeline: 'main',
+		meshPrepass: true,
+		early: 'play',
+	};
 	templates[TEMPLATE_SPRITE_MAP] = {
 		shader: shaders.sprite_map,
 		pipeline: 'main',
 		meshPrepass: true,
+		early: 'play',
 	};
 	// Particles read their system's records, one for each instance.
 	templates[TEMPLATE_PARTICLE] = {
@@ -430,16 +453,33 @@ export function engineTemplates(shaders: DeviceShaders): (GlslTemplate | undefin
 		pipeline: 'main',
 		vertices: PARTICLE_RECORDS,
 		objects: true,
-		early: true,
+		early: 'start',
 	};
 	// The soft particles' depth copy reads the one-sample copy of the depth that the backend keeps.
 	templates[TEMPLATE_PARTICLE_DEPTH] = { shader: shaders.particle_depth, pipeline: 'main' };
-	templates[TEMPLATE_LINE] = { shader: shaders.line, pipeline: 'main' };
-	templates[TEMPLATE_LINE_LIT] = { shader: shaders.line_lit, pipeline: 'main' };
-	templates[TEMPLATE_BACKGROUND] = { shader: shaders.background, pipeline: 'main' };
-	templates[TEMPLATE_BACKGROUND_CUBE] = { shader: shaders.background_cube, pipeline: 'main' };
-	templates[TEMPLATE_BACKGROUND_SKY] = { shader: shaders.sky, pipeline: 'main' };
-	templates[TEMPLATE_BACKGROUND_ATMOSPHERE] = { shader: shaders.sky_physical, pipeline: 'main' };
+	templates[TEMPLATE_LINE] = { shader: shaders.line, pipeline: 'main', early: 'play' };
+	templates[TEMPLATE_LINE_LIT] = { shader: shaders.line_lit, pipeline: 'main', early: 'play' };
+	templates[TEMPLATE_BACKGROUND] = {
+		shader: shaders.background,
+		pipeline: 'main',
+		early: 'play',
+	};
+	templates[TEMPLATE_BACKGROUND_CUBE] = {
+		shader: shaders.background_cube,
+		pipeline: 'main',
+		early: 'play',
+	};
+	templates[TEMPLATE_BACKGROUND_SKY] = { shader: shaders.sky, pipeline: 'main', early: 'play' };
+	templates[TEMPLATE_BACKGROUND_ATMOSPHERE] = {
+		shader: shaders.sky_physical,
+		pipeline: 'main',
+		early: 'play',
+	};
+	templates[TEMPLATE_BACKGROUND_ATMOSPHERE_STARS] = {
+		shader: shaders.sky_stars,
+		pipeline: 'main',
+		early: 'play',
+	};
 	templates[TEMPLATE_BACKGROUND_CLOUDS] = { shader: shaders.sky_volume, pipeline: 'main' };
 	templates[TEMPLATE_BACKGROUND_CLOUDS_ATMOSPHERE] = {
 		shader: shaders.sky_volume_physical,
@@ -472,7 +512,8 @@ export function engineTemplates(shaders: DeviceShaders): (GlslTemplate | undefin
 		shader: shaders.sky_volume_layers,
 		pipeline: 'composite',
 	};
-	templates[TEMPLATE_SKY_TABLE] = { shader: shaders.sky_tables, pipeline: 'main' };
+	templates[TEMPLATE_CLOUD_SHADOW_LAYERS] = { shader: shaders.cloud_shadow, pipeline: 'main' };
+	templates[TEMPLATE_SKY_TABLE] = { shader: shaders.sky_tables, pipeline: 'main', early: 'play' };
 	// WebGL2's depth step always reads one sample: the backend keeps a copy of one sample of a
 	// multisampled depth target that a shader reads.
 	templates[TEMPLATE_AO_DEPTH] = { shader: shaders.ao, pipeline: 'depth' };
@@ -483,6 +524,10 @@ export function engineTemplates(shaders: DeviceShaders): (GlslTemplate | undefin
 	templates[TEMPLATE_DOF_BLUR] = { shader: shaders.dof, pipeline: 'gather' };
 	templates[TEMPLATE_DOF_FILTER] = { shader: shaders.dof, pipeline: 'tent' };
 	templates[TEMPLATE_DOF_COMPOSITE] = { shader: shaders.dof, pipeline: 'composite' };
+	templates[TEMPLATE_MOTION_BLUR_SETUP] = { shader: shaders.motion_blur, pipeline: 'setup' };
+	templates[TEMPLATE_MOTION_BLUR_LONGEST] = { shader: shaders.motion_blur, pipeline: 'longest' };
+	templates[TEMPLATE_MOTION_BLUR_SPREAD] = { shader: shaders.motion_blur, pipeline: 'spread' };
+	templates[TEMPLATE_MOTION_BLUR_GATHER] = { shader: shaders.motion_blur, pipeline: 'gather' };
 	// The volumetric fog's steps: the light step reads the camera's frame group as the background
 	// does, and the apply step the same one-sample copy of the depth.
 	templates[TEMPLATE_FOG_LIGHT] = { shader: shaders.fog_light, pipeline: 'light' };
@@ -527,24 +572,36 @@ export function engineTemplates(shaders: DeviceShaders): (GlslTemplate | undefin
 	templates[TEMPLATE_MOMENT_SPRITE] = { shader: shaders.moment_sprite, pipeline: 'main' };
 	templates[TEMPLATE_MOMENT_SPRITE_MAP] = { shader: shaders.moment_sprite_map, pipeline: 'main' };
 	// Decals draw in a pass of their own, never in the depth prepass.
-	templates[TEMPLATE_DECAL] = { shader: shaders.decal, pipeline: 'main' };
-	templates[TEMPLATE_DECAL_MAPS] = { shader: shaders.decal_maps, pipeline: 'main' };
+	templates[TEMPLATE_DECAL] = { shader: shaders.decal, pipeline: 'main', early: 'play' };
+	templates[TEMPLATE_DECAL_MAPS] = {
+		shader: shaders.decal_maps,
+		pipeline: 'main',
+		early: 'play',
+	};
 	// The automatic exposure meters with its downsample on WebGL2, which has no compute shaders.
 	templates[TEMPLATE_EXPOSURE_LUMINANCE] = { shader: shaders.exposure, pipeline: 'downsample' };
 	templates[TEMPLATE_EXPOSURE_ADAPT] = { shader: shaders.exposure, pipeline: 'adapt' };
+	templates[TEMPLATE_LOCAL_EXPOSURE_LIGHT] = { shader: shaders.local_exposure, pipeline: 'light' };
+	templates[TEMPLATE_LOCAL_EXPOSURE_GRID] = { shader: shaders.local_exposure, pipeline: 'grid' };
+	templates[TEMPLATE_LOCAL_EXPOSURE_ATLAS] = { shader: shaders.local_exposure, pipeline: 'atlas' };
 	if (DEV) {
 		templates[TEMPLATE_DEBUG_LINES] = {
-			shader: DEBUG_LINES_SHADER,
+			shader: debugShader('glsl', 'debug_lines'),
 			pipeline: 'main',
 			vertices: LINE_VERTICES,
 		};
 		// The debug views draw meshes in place of every material, so they draw the prepass too.
-		templates[TEMPLATE_DEBUG_VIEW] = mesh(DEBUG_VIEW_SHADER);
-		templates[TEMPLATE_LIGHT_MAP_VIEW] = mesh(LIGHT_MAP_VIEW_SHADER);
-		templates[TEMPLATE_LIGHT_MAP_VIEW_MAPS] = mesh(LIGHT_MAP_VIEW_MAPS_SHADER);
-		templates[TEMPLATE_DEBUG_LIT_CHANNEL] = mesh(DEBUG_LIT_CHANNEL_SHADER);
-		templates[TEMPLATE_DEBUG_LIT_CHANNEL_MAPS] = mesh(DEBUG_LIT_CHANNEL_MAPS_SHADER);
-		templates[TEMPLATE_MOTION_VIEW] = { shader: MOTION_VIEW_SHADER, pipeline: 'main' };
+		templates[TEMPLATE_DEBUG_VIEW] = mesh(debugShader('glsl', 'debug_view'));
+		templates[TEMPLATE_LIGHT_MAP_VIEW] = mesh(debugShader('glsl', 'light_map_view'));
+		templates[TEMPLATE_LIGHT_MAP_VIEW_MAPS] = mesh(debugShader('glsl', 'light_map_view_maps'));
+		templates[TEMPLATE_DEBUG_LIT_CHANNEL] = mesh(debugShader('glsl', 'debug_lit_channel'));
+		templates[TEMPLATE_DEBUG_LIT_CHANNEL_MAPS] = mesh(
+			debugShader('glsl', 'debug_lit_channel_maps'),
+		);
+		templates[TEMPLATE_MOTION_VIEW] = {
+			shader: debugShader('glsl', 'motion_view'),
+			pipeline: 'main',
+		};
 	}
 	return templates;
 }
@@ -604,26 +661,49 @@ function link(
 }
 
 /**
+ * What a program draws in place of its template's shading. A `mask` draws the depth prepass's surface
+ * term, the bounce light's diffuse share: the template's own mask build where it has one, else the
+ * prepass fragment that writes one. The `clouds` program shades a surface that takes the shadows of
+ * the sky's clouds and no other.
+ */
+export type ProgramRole = 'mask' | 'clouds' | undefined;
+
+/** The role of the program of a create command whose operands start with its id at `a`. */
+export function programRole(words: Uint32Array, a: number): ProgramRole {
+	// The bounce light's surface term is the one `r8unorm` color target that a mesh template draws.
+	if (words[a + 3] === FORMAT_R8_UNORM) return 'mask';
+	return cloudsOnly(words[a + 2] as number, words[a + 6] as number) ? 'clouds' : undefined;
+}
+
+/** The key of a program among the programs of a backend's pipelines. */
+export function programKey(template: number, permutation: number, role: ProgramRole): string {
+	return `${template} ${permutation}${role ? ` ${role}` : ''}`;
+}
+
+/**
  * Starts compiling and linking a template's program, in the shader variant that the permutation
  * bits pick, without waiting for the result. A mesh template's prepass program pairs the vertex
- * shader of its build with the prepass's fragment shader. With `mask`, the program draws the depth
- * prepass's surface term, the bounce light's diffuse share: the template's own mask build where it
- * has one, else the prepass fragment that writes one. With `waits`, the program compiles once
- * `startProgram` runs.
+ * shader of its build with the prepass's fragment shader. `role` names what else it draws. With
+ * `waits`, the program compiles once `startProgram` runs. `sunJoin` gives a shader that reads the
+ * sun's shadow its soft edges.
  */
 export function createProgram(
 	gl: WebGL2RenderingContext,
 	template: GlslTemplate,
 	permutation: number,
-	mask = false,
+	role?: ProgramRole,
 	waits = false,
+	sunJoin?: SunJoin,
 ): Program {
-	const build = buildPermutation(template, permutation);
+	const clouds = role === 'clouds';
+	const shaded = sunJoin?.buildOf(permutation, clouds) ?? permutation;
+	const build = buildPermutation(template, shaded);
 	const variant = variantFor(template.shader, build, 'glsl');
-	const maskPipeline = mask && variant?.glsl?.mask !== undefined;
-	const shading = variant?.glsl?.[maskPipeline ? 'mask' : template.pipeline];
+	const maskPipeline = role === 'mask' && variant?.glsl?.mask !== undefined;
+	const picked = variant?.glsl?.[maskPipeline ? 'mask' : template.pipeline];
+	const shading = picked && (sunJoin?.glsl(picked, clouds) ?? picked);
 	const source =
-		shading && build !== permutation && !maskPipeline
+		shading && build !== shaded && !maskPipeline
 			? { ...shading, fragment: PREPASS_FRAGMENT }
 			: shading;
 	if (!source)
@@ -635,6 +715,7 @@ export function createProgram(
 	return {
 		program,
 		source,
+		defined: template,
 		shaders,
 		...(waits && { waiting: true }),
 		firstInstance: null,
@@ -650,7 +731,7 @@ export function startProgram(gl: WebGL2RenderingContext, p: Program): void {
 	if (!p.waiting) return;
 	p.waiting = undefined;
 	if (DEV) p.startedAt = performance.now();
-	p.shaders = link(gl, p.source, '', p.program).shaders;
+	p.shaders = link(gl, p.source, p.relinks ? RELINK_TAIL : '', p.program).shaders;
 }
 
 /**
@@ -901,11 +982,19 @@ export function metalFault(gl: WebGL2RenderingContext, p: Program): boolean {
 
 /**
  * Starts the second link of a program whose link failed with Safari's random Metal fault: it
- * deletes the GL program and its shaders, and links the sources again into a new GL program.
+ * deletes the GL program and its shaders, and links the sources again into a new GL program. With
+ * `waits`, the link starts once `startProgram` runs.
  */
-export function relink(gl: WebGL2RenderingContext, p: Program): void {
+export function relink(gl: WebGL2RenderingContext, p: Program, waits = false): void {
 	for (const shader of p.shaders) gl.deleteShader(shader);
 	gl.deleteProgram(p.program);
+	if (waits) {
+		p.program = created(gl);
+		p.shaders = [];
+		p.relinks = true;
+		p.waiting = true;
+		return;
+	}
 	const relinked = link(gl, p.source, RELINK_TAIL);
 	p.program = relinked.program;
 	p.shaders = relinked.shaders;
@@ -1036,14 +1125,19 @@ export interface ProgramHost {
 /** How often `programLater` asks whether a program that compiles in the background is done. */
 const COMPILE_POLL_MS = 4;
 
+/** Fails a request for a program whose context went. */
+const contextGone = () => new Error('the WebGL2 context went before the program compiled');
+
 /**
  * The program host of a context that draws in a depth mode, with `KHR_parallel_shader_compile`
- * where the context has it and the device uses it.
+ * where the context has it and the device uses it. Once `over` aborts, as the renderer lost or gave
+ * up the context, `programLater` fails and leaves its program, which went with the context.
  */
 export function programHost(
 	gl: WebGL2RenderingContext,
 	depth: DepthSetup,
 	parallel: KHR_parallel_shader_compile | null = null,
+	over?: AbortSignal,
 ): ProgramHost {
 	const linked = new WeakMap<WebGLProgram, Program>();
 	return {
@@ -1055,9 +1149,12 @@ export function programHost(
 			return p.program;
 		},
 		async programLater(template) {
+			if (over?.aborted) throw contextGone();
 			const p = createProgram(gl, template, 0);
-			while (parallel && !gl.getProgramParameter(p.program, parallel.COMPLETION_STATUS_KHR))
+			while (parallel && !gl.getProgramParameter(p.program, parallel.COMPLETION_STATUS_KHR)) {
 				await new Promise((resolve) => setTimeout(resolve, COMPILE_POLL_MS));
+				if (over?.aborted) throw contextGone();
+			}
 			const inUse = gl.getParameter(gl.CURRENT_PROGRAM) as WebGLProgram | null;
 			prepareProgram(gl, p, depth);
 			gl.useProgram(inUse);

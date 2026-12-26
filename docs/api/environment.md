@@ -79,7 +79,7 @@ The analytic sky takes these settings:
 | `cloudScale` | 0.0002 | The size of the clouds' pattern. Larger values make smaller clouds |
 | `cloudSpeed` | 0.00002 | How fast the clouds drift as `time` grows |
 | `time` | 0 | The time in seconds that moves the clouds, such as the sketch's time |
-| `showSunDisc` | true | Whether the sky shows the sun's disc |
+| `showSunDisc` | true | Whether the sky shows the sun's disc. The disc shows only above the horizon |
 
 The clouds drift by `time` times `cloudSpeed`. So a new `cloudSpeed` moves them by the change times all the `time` so far, and late in a session the clouds jump across the sky. To change their speed during play, keep `cloudSpeed` fixed and give `time` a clock of the sketch's own. Each frame adds `dt` times the factor of the speed that the sketch wants:
 
@@ -125,7 +125,7 @@ The analytic sky is drawn by [sky.wgsl](https://github.com/null3d-engine/null3d/
 
 The sky's environment map takes the clouds too, with two limits. A map marches at most 16 steps. It draws them only when the page starts with `cloudSteps` above 0, because the map picks the tier's shaders at the page's start. To show clouds in reflections on WebGL2, give the `cloudSteps` option of `createEngine`.
 
-Two more settings add a second sky, which `timeOfDay` uses to fade the moon's sky in as night falls:
+Two more settings add a second sky, which `timeOfDay` uses to show the rising moon and to fade the moon's sky in as night falls:
 
 | Setting | Default | What it sets |
 | --- | --- | --- |
@@ -192,12 +192,45 @@ export default defineSketch(async ({ scene, assets }) => {
 | `moonPosition` | `[0, 1, 0]` | A point toward the moon |
 | `moonIntensity` | 0 | The moon's light above the air. It lights the air as the sun does, and the sky shows its disc, lit from the sun's side. 0 draws no moon |
 | `stars` | 0 | The stars' brightness. They show only where the sky is dark enough. 0 draws no stars |
+| `starMap` | none | A [map of the real stars](#a-map-of-the-real-stars), in place of the stars that the sky scatters itself |
+| `starTurn` | `[0, 0, 0, 1]` | The turn of the star map, as a quaternion. `timeOfDay` gives it |
+
+A cloud in front of the sun or the moon glows around it. A thin cloud shows the disc inside a soft glow a few degrees wide. The glow fades steadily as the cloud gets thicker, and a thick cloud hides the disc and the glow. The glow takes the color and the strength of the light behind the cloud, so it grows as that light rises. It shows with flat, volumetric and layered clouds, and it needs no setting. The sky's environment map leaves the glow out, so the glow does not change the light on the scene. On Low, the analytic sky that stands in draws no such glow.
 
 The sky's light is in the units of a directional light's intensity, so the exposure that suits the scene's lights suits the sky. It does not move a light: set the main light's direction and color with it, or take them from [`timeOfDay`](#time-of-day).
 
 The quality setting [`physicalSky`](../concepts/quality-presets.md) is off on Low. There the analytic sky stands in, with the same sun, moon, air and clouds, matched to the physical sky's brightness. The haze on objects stays. The first physical sky downloads its shaders, `'physical_sky'`, and the view shows the background color until its tables are drawn.
 
 The sky lights nothing by itself. [`assets.skyEnvironment()`](assets.md#environments) makes an environment of it, which follows the sky's settings as they change: [Sky, fog and environment light](../concepts/environment.md#sky-and-backgrounds) shows how.
+
+#### A map of the real stars
+
+Without a map, the sky scatters stars at random. `starMap` takes a map of real ones, so the night shows true constellations, with each star's own brightness and color. [`assets.starMapFromData`](assets.md#star-maps) makes the map from a list of stars. It also takes a picture of the Milky Way, which the sky draws as a soft glow between them. `stars` sets the brightness, as for the scattered stars.
+
+`timeOfDay` gives `starTurn`, which turns the map once a day. Its option `starLatitude` sets the latitude whose sky the night shows, and `sunRightAscension` sets the season.
+
+```ts
+import { defineSketch, timeOfDay } from '@null3d/engine';
+
+export default defineSketch(async ({ scene, assets, post, time }) => {
+  // Sirius, Betelgeuse and Rigel: right ascension, declination, magnitude, temperature in kelvins.
+  const starMap = await assets.starMapFromData([
+    101.29, -16.72, -1.46, 9900, 88.79, 7.41, 0.42, 3500, 78.63, -8.2, 0.13, 12100,
+  ]);
+  return {
+    onUpdate() {
+      const day = timeOfDay(19 + time.now / 60, { model: 'physical', starLatitude: 40 });
+      scene.setBackground({ atmosphere: { ...day.atmosphere, starMap } });
+      post.set({ exposure: day.exposure });
+    },
+  };
+});
+```
+
+- **The sun keeps its own path.** It stands toward -Z at noon, which is the pole's side at a northern latitude. The stars rise on the side where the sun rises.
+- **Stars stay points.** A star has the same small size in the sky at every resolution, and never less than a pixel to each side. Its whole light stays the same, so a moving camera does not make it flicker.
+- **The first map downloads its shaders**, `'star_map'`. The sky draws without stars until the map and its shaders are ready.
+- **On Low the analytic sky stands in**, which has no stars.
 
 #### Layered clouds
 
@@ -237,7 +270,7 @@ Each layer takes these settings. A setting left out takes its kind's default:
 | `kind` | `'stratus'`, `'stratocumulus'`, `'cumulus'`, `'cumulonimbus'`, `'altocumulus'`, `'cirrus'` | `'cumulus'` | The shape of the layer's clouds, their towers and their life. Cirrus is a thin sheet |
 | `base` | 0 to 15,000 m | Stratus 400, stratocumulus 1,000, cumulus and cumulonimbus 1,200, altocumulus 4,500, cirrus 9,000 | The height of the layer's base above the ground |
 | `thickness` | 0 to 3,000 m | Stratus 300, stratocumulus 500, cumulus 700, cumulonimbus 1,000, altocumulus 600, cirrus 0 | The depth of the layer's body. 0 makes a sheet |
-| `coverage` | 0 to 1 | 0.5 | The share of the sky that the layer covers. 0 removes the layer |
+| `coverage` | 0 to 1 | 0.5 | The share of the sky that the layer covers. 0 removes the layer. 1 closes the sky |
 | `density` | 0 to 4 | 1 | The factor of the cloud's density. At 1, light falls to a third in each 80 m of cloud |
 | `size` | 200 to 50,000 m | Stratus 6,000, stratocumulus 1,500, cumulus 2,500, cumulonimbus 15,000, altocumulus 800, cirrus 6,000 | The width of the layer's main shapes |
 | `towers` | 0 to 1 | Cumulus 0.3, cumulonimbus 1, the others 0 | The share of the layer's tower cells that hold a tower, whose surface breaks into lobes |
@@ -263,7 +296,7 @@ Where the preset's `cloudSteps` is above 0, the layers are ray marched. The marc
 
 Past that reach, each layer draws as a flat plane at the middle of its body. A far cloud spans too few pixels to tell the two apart.
 
-Each point of a cloud takes the sun's light through the air at its own height. The earth's shadow therefore climbs the towers after sunset. A short march toward the sun shades each cloud by the cloud in front of it. After sunset a cloud also takes the sky's glow along the horizon, on the side of the sun and then of the moon, so a sea of cloud keeps its shapes into the night. The air between the camera and a cloud hazes it toward the sky's own color, by `aerialPerspective`. Air below the horizon takes the sky just above it, so a deck seen from above is not shaded toward the dark ground.
+Each point of a cloud takes the sun's light through the air at its own height. The earth's shadow therefore climbs the towers after sunset. A short march toward the sun or the moon shades each cloud by the cloud in front of it. It goes toward the one that gives the cloud more light, so the moon shades the clouds at night as the sun does by day. The clouds lose the sun's color as the shadow reaches them, and then darken with the sky. As night falls they also take the sky's glow along the horizon on the moon's side, so a sea of cloud keeps its shapes into the night. The air between the camera and a cloud hazes it toward the sky's own color, by `aerialPerspective`. Air below the horizon takes the sky just above it, so a deck seen from above is not shaded toward the dark ground.
 
 A deck seen far along a grazing view holds more of the view than its coverage alone gives, because a ray through its gaps passes more cloud behind. The far sea therefore stands solid toward the horizon, where isolated cells would otherwise show the sky through it.
 
@@ -273,9 +306,123 @@ Where `cloudSteps` is 0, each layer draws as a flat plane at the middle of its b
 
 On Low, the analytic sky stands in for the physical sky. The layer that hides the most of the sky then draws as the analytic sky's flat layer.
 
-The layered clouds cast no shadow on the ground or on objects, and they draw no light shafts. A tower casts no shade on a layer beside it. The march finds each pixel's last value by its direction alone. A camera that flies through a layer therefore sees it smear for a few frames.
+The layered clouds shade the ground only after a call to [`setCloudShadows`](#shadows-of-the-clouds). They draw no light shafts. A tower casts no shade on a layer beside it. The march finds each pixel's last value by its direction alone. A camera that flies through a layer therefore sees it smear for a few frames.
 
 The layered clouds' shaders, `'cloud_layers'`, load the first time a sky sets `clouds` on a preset that marches them. A page that never sets `clouds` downloads nothing more and draws as before.
+
+### Shadows of the clouds
+
+`scene.setCloudShadows(options)` lets the sky's clouds shade the scene. Each patch of shade has the shape of its cloud, lies along the sun's rays from it and drifts with it. `null` turns the shadows off, and they are off by default.
+
+![A mountain valley under white cumulus clouds. A cloud's shade darkens the green slope, and the stony shore in front lies in the sun.](../images/api/scene/cloud-shadows.webp)
+
+The shade of one big cloud on a slope.
+
+```ts
+import { defineSketch, timeOfDay } from '@null3d/engine';
+
+export default defineSketch(({ scene, time }) => {
+  const day = timeOfDay(10, { model: 'physical' });
+  const clouds = { layers: [{ kind: 'cumulus', base: 900, coverage: 0.4, size: 900 }] } as const;
+  scene.createDirectionalLight(day.light);
+  scene.setCloudShadows({ distance: 4000 });
+  return {
+    onUpdate() {
+      // The wind moves the clouds, and their shadows move with them.
+      scene.setBackground({ atmosphere: { ...day.atmosphere, time: time.now, clouds } });
+    },
+  };
+});
+```
+
+| Option | Range | Default | What it sets |
+| --- | --- | --- | --- |
+| `intensity` | 0 to 2 | 1 | How much of the clouds' shade the scene draws. 1 matches how opaque each cloud looks. Above 1, the shade counts the clouds as so many times deeper |
+| `distance` | 1 to 1,000,000 units | 4,000 | How far from the camera the shadows reach, in every direction, up and down too. Over the last quarter they fade into one even shade |
+| `height` | 1 to 50,000 m | 1,500 | The height of clouds that come from `cloudCoverage`, which has no height of its own |
+| `clouds` | [Layered clouds](#layered-clouds) | none | Layers that cast the shadows in place of the sky's |
+| `time` | any number of seconds | 0 | The time that moves the layers of `clouds` |
+
+Cloud shadows fall on everything the sun lights, also where `receiveShadows` is off. The sun is the main directional light, which needs no `castShadows` for this. Custom materials, terrain and water take the shade too, and so does the sun's glint on the water. Unlit materials keep their color, and lamps keep their strength. The sky's light and the bounce light [dim as the clouds close](#the-skys-light-under-clouds).
+
+The strength of each shadow follows from how opaque the cloud looks from below. With the sun 55 degrees high, and without the [sky's own light](#the-skys-light-under-clouds):
+
+| Blue sky that the cloud hides | Direct sunlight left on the ground |
+| --- | --- |
+| 10% | 93% |
+| 50% | 65% |
+| 90% | 33% |
+| 95% | 28% |
+| 99% | 20% |
+
+The sky draws its clouds thinner than real ones, so that their soft edges show. The map therefore counts more depth than the sky draws, by the same factor for every `kind`. Cirrus then shades more than real cirrus does. A sky with cirrus alone looks right with a lower `intensity`, such as 0.3.
+
+Clear patches need clouds with solid middles and open sky between them. A good start is a cumulus layer with a `thickness` of 500 m, a `density` of 2, a `coverage` of 0.45 and a `size` of 500. In a mountain valley under these clouds, the slope below a big cloud keeps about 40% of the sun's direct light, and the ground in the gaps keeps all of it. Shallow, broken clouds are mostly soft edges, and their patches look pale.
+
+Two settings change the shade. A layer's `density` changes the cloud and its shadow together. `intensity` changes the shade alone, and leaves the clouds as they are: raise it above 1 for darker patches under pale clouds, and lower it for softer ones.
+
+Point the light the way the sky's sun shines, so that each shadow lies where the eye expects it.
+
+A place above a cloud stays in the sun. A mountain that rises through a layer is shaded up to the cloud and lit over it.
+
+As the sun sinks from 12 to 5 degrees above the horizon, the patches give way to one even shade, the mean of what the clouds let through. The rays then run so flat through the clouds that single patches would smear into streaks. The even shade starts far away and draws in toward the camera. It stays until the sun has set, so a closed layer of cloud holds the sun's light back at any hour. Below 5 degrees it stays as deep as it is at 5.
+
+A golden hour under broken clouds is therefore darker than one under a clear sky, although the sun may stand in a gap. To keep its full light, lower `intensity` in those hours.
+
+The clouds of `cloudCoverage`, on the physical sky and on the analytic sky, follow the camera like a picture on a dome. Their shadows stay on the ground. The two match near the scene's origin, and drift apart as the camera travels. Layered clouds match everywhere. On Low, the sky draws the layers as a simple picture of clouds, so there the shadows follow the layers and not that picture.
+
+A scene that draws its own clouds, or has a color or an image as its background, can name layers for the shadows alone. Nothing draws them:
+
+```ts
+import { defineSketch } from '@null3d/engine';
+
+export default defineSketch(({ scene, time }) => {
+  scene.createDirectionalLight({ direction: [-0.4, -1, -0.3], intensity: 3 });
+  scene.setBackground('#9fc3e6');
+  const clouds = { layers: [{ kind: 'cumulus', base: 600, coverage: 0.4, size: 700 }], wind: 6 } as const;
+  return {
+    onUpdate() {
+      scene.setCloudShadows({ clouds, time: time.now });
+    },
+  };
+});
+```
+
+If a sketch already dims its sun by hand when clouds pass, stop that, or set a lower `intensity`. Otherwise the ground darkens twice.
+
+The shadows come from a map of 256 x 256 texels round the main camera, so a shorter `distance` gives finer edges. At the default, a texel covers 31 m, and an edge blurs over about two of them. Give a camera that flies high a longer `distance`, because the ground under it counts too. Past the distance, the land takes the mean shade of the clouds, so under a cloudy sky far hills are as dark as near ones on average. Reflections and other views read the same map, so in them the patches also end at that distance from the main camera. The map draws again only when the clouds, the sun or the texel under the camera change. A still sky draws it once. Where `cloudSteps` is above 0, the map marches the layers. Elsewhere it takes each layer as a flat sheet, which costs less.
+
+The code that reads the map comes with the [soft shadow edges](../concepts/shadows.md#soft-edges-that-follow-the-distance). It downloads at the first call that turns the shadows on, together with the shader that draws the map. A scene that never makes the call draws as it does without the feature. Its shader files are about 10 bytes larger, and those of a scene with soft shadow edges about 600. The lit materials then take new shaders. Until these are built, the scene draws without the shadows. An `intensity` of 0 keeps the shaders ready, so fade the shadows with `intensity` and leave `null` for a scene that has finished with them. The map uses the texture that also holds the area lights' tables and the reflection probes. The first call can make that texture larger, and the probes then capture again. Every GPU path draws the shadows. [`cloud_shadow.rs`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/cloud_shadow.rs) draws the map.
+
+The [volumetric fog](#fog) takes the same mean shade as land past the distance, from the clouds within about nine cloud widths of the camera. Fog above a layer of cloud stays in the sun. The fog shows no shafts between the clouds. While the clouds shade the scene, the fog's grid gives up one of its slices to carry the shade: 31 are left of Medium's 32, 63 of High's 64 and 95 of Ultra's 96. The other slices keep their places, so lamps glow as before. Only lamps in the last 6% of the fog's `distance` lose their glow, or 3% on High and 2% on Ultra with WebGPU. On WebGL2 and in compatibility mode, High and Ultra lose 6% too.
+
+### The sky's light under clouds
+
+The sky draws its clouds bright from below, however deep they are, and `assets.skyEnvironment()` takes that brightness as light. Under a closed layer, the ground would then get far more light from the sky than on a clear day. While the cloud shadows are on, the engine lowers the sky's diffuse light to what real clouds of that cover and depth let through. The light of a [probe grid's live bounce](#a-bounce-that-follows-the-sun) loses the part of the sun that the clouds hold back, in step with the part of the ground in shade. Under small, scattered clouds it loses almost nothing, and under a half-covered sky about a fifth.
+
+The sky's light on level ground under a cumulus layer with a `density` of 0.4, in the units of a light's intensity:
+
+| Sky under cloud | Sun at 50°, as drawn | With cloud shadows | Sun at 15°, as drawn | With cloud shadows |
+| --- | --- | --- | --- | --- |
+| None | 0.28 | 0.28 | 0.18 | 0.18 |
+| A quarter, 700 m deep | 0.63 | 0.62 | 0.39 | 0.38 |
+| Half, 700 m deep | 0.98 | 0.86 | 0.60 | 0.48 |
+| Three quarters, 700 m deep | 1.33 | 0.93 | 0.81 | 0.39 |
+| Whole, 100 m deep | 0.68 | 0.67 | 0.42 | 0.40 |
+| Whole, 700 m deep | 1.68 | 0.90 | 1.03 | 0.21 |
+| Whole, 2,500 m deep | 1.86 | 0.71 | 1.13 | 0.10 |
+
+Light that a cloud scatters comes from the whole sky and casts no sharp shadow. The sky's light holds that light, so the clouds' shadows then leave only the sun's straight beam, which ends under a deep cloud. Trees and walls under a closed layer cast almost no shadow, and in the gaps between clouds they cast the full one. A scene that takes no light from the sky, or whose sky is clear, has no such light, so there a cloud leaves the shares of the table under [Shadows of the clouds](#shadows-of-the-clouds).
+
+A few small clouds and a thin veil change nothing that shows. The change grows with the part of the sky that the clouds hide, and with how deep they are. It fades out as the sun sinks below the horizon, so the night keeps its light. `intensity` scales it together with the shadows, and `null` turns both off.
+
+The limits:
+
+- It follows the sky's map, which takes some frames to fill. When the clouds change at once, the light eases over to them.
+- It is one value for the whole view. The light in the gap between two clouds dims as much as the light under them.
+- It follows the sky's own environment and the sun's part of the bounce. An ambient light, a hemisphere light, an HDRI and lamps that you set keep their strength. Dim those yourself if a storm needs it.
+- Reflections still show the sky as it is drawn.
+- `clouds` for the shadows alone, over a clear sky, dim the bounce. They seldom dim the sky's light, because a thick cloud over a high sun passes about as much light as a blue sky gives.
 
 ### Rules for every background
 
@@ -374,7 +521,7 @@ Development builds throw E1203, E1108 and E1213 for values that they refuse, and
 
 ## The light probe grid
 
-`setLightProbeGrid` lights the scene with a grid of irradiance probes, so light that changes with a surface's place, bounced from colored walls or sky, reaches it. Each probe holds L1 spherical harmonics of the light that its surroundings bounce back. Standard materials read the grid per pixel, with four filtered reads each. Its light takes the place of the environment's diffuse light, and the environment keeps its reflections.
+`setLightProbeGrid` lights the scene with a grid of irradiance probes, so light that changes with a surface's place, bounced from colored walls or sky, reaches it. Each probe holds L1 spherical harmonics of the light that its surroundings bounce back. Standard materials read the grid per pixel, with four filtered reads each. Its light takes the place of the environment's diffuse light. The environment keeps its reflections, which a grid with a live bounce dims in shade.
 
 A grid baked elsewhere passes in through `LightProbeGridData`, which packs its coefficients and its two masks into the texture. Each probe holds four RGB coefficients, 12 numbers: L0, then L1 along y, z and x. It also holds a validity and a sky visibility. The validity is 1 where the probe stands in open space and 0 where geometry encloses it, which stops its light leaking through the wall around it.
 
@@ -419,7 +566,7 @@ The bake casts directions from each probe with `scene.raycastBatch`, testing bot
 
 A probe that more than half of its rays leave through back faces stands inside geometry. The bake gives it no validity, and fills it from the probes around it.
 
-Where a ray hits a surface's front, `albedo` gives the surface's color for one colored bounce: the surface sends back that share of the environment's light at its normal, as a matte surface does. The bake counts no lamps, so the grid holds one colored bounce, its occlusion of the sky and which probes are enclosed.
+Where a ray hits a surface's front, `albedo` gives the surface's color for one colored bounce: the surface sends back that share of the environment's light at its normal, as a matte surface does. The bake counts no lamps, so the grid holds one colored bounce, its occlusion of the sky and which probes are enclosed. With [`liveBounce`](#a-bounce-that-follows-the-sun), the sun and the moon light that bounce too.
 
 | Option | Default | What it sets |
 | --- | --- | --- |
@@ -427,6 +574,8 @@ Where a ray hits a surface's front, `albedo` gives the surface's color for one c
 | `spacing` | 2 | The distance between probes along each axis, in meters, or one number for every axis. The grid starts at the box's least corner and takes as many probes as fit, at least two along each axis |
 | `samples` | 64 | The directions cast from each probe, 8 to 1024 |
 | `distance` | the box's diagonal | How far a ray reaches before it counts as the sky, in meters |
+| `layers` | layer 0 | The layers whose objects the rays meet, as a 32-bit mask. Put leaves, grass and what moves on other layers, so they shade no probe |
+| `liveBounce` | `false` | Bakes a bounce that follows the hour. Turn it on for every outdoor scene with a sun |
 | `environment` | none | The environment whose light a hit surface sends back. Without one, the bake counts no bounce light |
 | `environmentOptions` | those of `scene.setEnvironment` | The intensity and rotation that `scene.setEnvironment` got, so the bounce matches the scene |
 | `albedo` | none | A function that gives a hit surface's color. Without it, the bake holds sky visibility and validity alone |
@@ -453,6 +602,57 @@ export default defineSketch(async ({ scene, assets }) => {
   };
 });
 ```
+
+### A bounce that follows the sun
+
+By day, sunlit ground and walls give much of the light in shade. Bake with `liveBounce: true` for every outdoor scene with a sun. The sun, the moon and the sky then light the bounce in each frame, and a change of the hour needs no new bake.
+
+```ts
+import { bakeProbes, defineSketch } from '@null3d/engine';
+
+export default defineSketch(async ({ scene, textures }) => {
+  // Create the scene's objects first: the bake reads them.
+  const grid = bakeProbes(scene, {
+    box: { min: [-12, 0.5, -12], max: [12, 8, 12] },
+    liveBounce: true,
+    albedo: () => [0.5, 0.45, 0.4],
+  }).finish();
+  scene.setLightProbeGrid({
+    texture: grid.toTexture(textures),
+    origin: grid.origin,
+    spacing: grid.spacing,
+    counts: grid.counts,
+  });
+});
+```
+
+The grid's texture carries the mark of a live bounce, so `scene.setLightProbeGrid` needs no option for it.
+
+The bounce adds up the scene's main directional light and its fill lights. With two directional lights, such as a sun and a moon, both light it. A light below the horizon adds nothing. With no directional light, only the sky lights the bounce. With no environment, only the sun does. Ambient and hemisphere lights give the bounce nothing.
+
+Keep today's bake, without `liveBounce`, for a room that a fixed HDRI lights alone. That bake reads the HDRI's light from each direction. The live bake knows only how much light reaches level ground.
+
+Without `liveBounce`, a probe stores how much of the sky it sees, but not where. The shader guesses that the hidden part lies below, as it does over open ground. Beside a wall, level surfaces then get too much sky from above and too little from below. A bake with `liveBounce` stores the sky by direction.
+
+A bake whose rays all miss prints `null3D W1450` in a development build. Its grid is empty. Create the objects before the bake, and check its `box`, `distance` and `layers`.
+
+Bake again when the scene's geometry or colors change. The sun, the sky and the hour need no new bake.
+
+A small grid can bake in the page. In the two demos measured, a probe took about 0.4 ms, on a Mac with a development build. That is about 3 seconds for 7,569 probes and 8 seconds for 16,731.
+
+`step` spreads the bake over frames. The first step also builds the structure that finds what a ray hits, which took 106 to 111 ms in one of those demos. Run the first step behind the loading screen.
+
+For a large grid, write a file with `assets.lightProbeGridFile` and load it with `assets.loadLightProbeGrid`. Give the load a later [residency group](engine.md#residency-groups), so the first picture does not wait for it. Raise `environmentWeight` from 0 to 1 to fade the light in.
+
+The light of a live grid is an approximation. In the two demos measured, the light in shade was 34% to 45% away from exact rays on average, on rock, ground and walls. These cases miss it most:
+
+- **A low sun in a street.** The wall next to the sun is a little too bright, and the wall across from it a little too dim. The grid knows how much sky a surface sees, and not which surfaces the sun reaches.
+- **Upright rock with probes 2 m apart.** Its shade takes too much sky light. In a rocky garden, probes 1 m apart cut the average error from 45% to 31%, and the grid held seven times as many probes.
+- **A closed room inside an outdoor grid.** A little sky light leaks in, also through thick walls. Give the room's surfaces `environmentDiffuse: false`, or leave the room outside the box.
+- **Mirror images in shade.** A live grid takes the sky out of reflections where walls close it off, and puts the surroundings' light there. A probe holds soft light in four numbers per color, so it cannot tell a dark wall from a bright road close by. Closer probes do not change that. A puddle seen from above keeps a part of the sky that it mirrors, and one seen along a narrow lane comes out too dark. Use a [reflection probe](#reflection-probes) where the image matters. A clear coat and wet or glossy decals keep the whole reflection.
+- **Surfaces outside the box.** The grid's light holds for one probe spacing past its last probes, fades out over the next spacing, and the environment lights what lies beyond. So let the box reach the ground and the walls, or they take light from a sky that they do not see. In a closed room, no probe inside the box sees the sky. The grid then does not fade out, and the probes at its edge light everything outside it. One probe that sees the sky, as through a window, is enough to make it fade out.
+
+[Sky, fog and environment light](../concepts/environment.md#light-probe-grid) says how the live bounce works.
 
 A texture that is not a 3D texture throws [E1222](../errors/E1222.md): make the grid's texture with `LightProbeGridData.toTexture()`. The grid takes 32 bytes of GPU memory per probe, plus a padding slice at either end of each sub-volume, and each lit pixel reads it four times. [Sky, fog and environment light](../concepts/environment.md#light-probe-grid) gives the grid's limits, what takes its light, and how its shaders load. The [light probe module](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/light-probes.ts) builds it.
 
@@ -536,7 +736,13 @@ scene.setFog({ color: '#b8c4d0', density: 0.04, sunGlow: 1.5 });
 
 Height fog sums the fog along each line of sight. A view down into the mist then sees thick fog, and a view up sees clear air. The sun glow takes the color and the intensity of the scene's main directional light, so it follows the light as it moves. Shadows do not block the glow.
 
-`background` mixes the scene's fog into the sky and the background, as if they stood at the camera's far plane. The haze over the land then runs on over the sky it meets, so a scene needs no haze sheet. It runs from 0 to 1 and defaults to 0.
+`background` mixes the scene's fog into the sky and the background, as if they stood at the camera's far plane. The haze over the land then runs on over the sky it meets, so a scene needs no haze sheet. The clouds and the layers of the sky take the same share, so far clouds fade into the haze. It runs from 0 to 1 and defaults to 0.
+
+A physical sky already has haze of its own, thick at the horizon and clear overhead. Fog that also covers the sky grays it:
+
+- Fog of even height is full at the far plane in every direction, so the whole sky takes the `background` share, the blue overhead included.
+- Keep `background` at 0, and take the fog's color from [`timeOfDay`](#time-of-day), so the haze over the land meets the sky's color. The atmosphere's `aerialPerspective` adds the air's haze to far objects and leaves the sky alone.
+- Where the land's edge must still blend into the sky, use `heightFalloff` with `background`. A view up leaves the fog early, so the sky overhead keeps its blue. It then takes a share of about `density / heightFalloff` where that is small: 0.05 takes about 5%.
 
 At 0 the background takes no fog, and the background's color or the scene's own sheets must blend the edge; [Where the land ends](../concepts/environment.md#where-the-land-ends) says how. A material created with `fog: false` keeps its color at every distance, as [Materials](materials.md#options-fixed-at-creation) says.
 
@@ -578,7 +784,11 @@ It returns plain values, which the sketch applies to its own objects. Pass its e
 
 A second argument takes `heading` and `noonElevation`. `heading` turns the sun's path about the up axis. `noonElevation` is the noon sun's height in radians, π/3 by default.
 
+Two more options turn a [star map](#a-map-of-the-real-stars). `starLatitude` is the latitude whose stars the night shows, in degrees. It leaves the sun's path as it is. The default is the latitude of the sun's path, -30 for the default noon height. `sunRightAscension` is the sun's place among the stars in degrees: 0 in March, 90 in June, 180 in September and 270 in December.
+
 At night the sky is lit from the moon's place, a navy blue, and the sky's sun disc draws the moon. As night falls the sunset's sky fades straight into the moon's sky.
+
+The moon stands opposite the sun, so it rises as the sun sets. The main light's intensity is 0 from sunset until the sun is 5 degrees under the horizon. In that time the light turns from the sun's place to the moon's, and the sky alone lights the scene. The moon's light then grows from 0. At dawn the same steps run in reverse. A light of your own that shines from the sun's side after sunset looks like a second sunset, so leave the glow to the sky.
 
 ```ts
 import { defineSketch, timeOfDay } from '@null3d/engine';

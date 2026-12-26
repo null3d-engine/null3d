@@ -5,6 +5,8 @@
 // The translucency spec measures each effect.
 // ?custom draws the panels with a custom material whose surface function sets the transmission.
 // ?maps gives the last panel a diffuse transmission map in stripes and a color map.
+// ?instances draws the panels as one instance batch of a material that lets all its light through,
+// each in a color of its own, and ?instances=values gives the batch values in place of colors.
 // ?volume gives the panels a thick red volume, which tints the light that passes through.
 // ?leaves draws masked leaf cards with alpha to coverage in front of the panels, whose cut outlines
 // cast shadows too. Without it and ?maps, the page downloads one shader file that loads on first
@@ -15,6 +17,7 @@ import { applySketchSwitches } from '../lib/sketch-switches';
 import {
 	BOX,
 	CAMERA,
+	INSTANCE_COLORS,
 	LAMP,
 	LAMP_RANGE,
 	PANEL_SHARES,
@@ -50,7 +53,7 @@ function texels(size: number, rgba: (u: number, v: number) => [number, number, n
 	return data;
 }
 
-export default defineSketch(({ scene, materials, geometry, textures, quality }) => {
+export default defineSketch(({ scene, materials, geometry, textures, quality, post }) => {
 	applySketchSwitches(import.meta.url, quality);
 	scene.setBackground('#1b2433');
 	scene.setActiveCamera(scene.createPerspectiveCamera(CAMERA));
@@ -80,15 +83,36 @@ export default defineSketch(({ scene, materials, geometry, textures, quality }) 
 	const volume = params.has('volume')
 		? { thickness: 0.4, attenuationColor: '#e05030', attenuationDistance: 0.2 }
 		: {};
-	PANEL_SHARES.forEach((share, k) => {
-		const options = {
-			color: '#3f7a2a',
-			roughness: 0.6,
-			doubleSided: true,
-			diffuseTransmission: share,
-			diffuseTransmissionColor: '#c8e070',
-			...volume,
-		};
+	/** The options of a panel's material that lets `share` of its light through. */
+	const panelOptions = (share: number) => ({
+		color: '#3f7a2a',
+		roughness: 0.6,
+		doubleSided: true,
+		diffuseTransmission: share,
+		diffuseTransmissionColor: '#c8e070',
+		...volume,
+	});
+	const instances = params.get('instances');
+	if (instances !== null) {
+		// The spec compares the light itself, and a tone curve mixes the primaries.
+		post.set({ toneMapping: 'none' });
+		const colors = instances !== 'values';
+		const batch = scene.createInstances(panel, PANEL_X.length, {
+			material: params.has('custom')
+				? materials.shader({ ...panelOptions(1), wgsl: leafWgsl, uniforms: { share: 1 } })
+				: materials.standard(panelOptions(1)),
+			...(colors ? { colors } : { values: true }),
+			castShadows: true,
+			receiveShadows: true,
+		});
+		PANEL_X.forEach((x, k) => {
+			batch.positions.set([x, 0.1, 0], k * 3);
+			batch.colors?.set([...(INSTANCE_COLORS[k] as readonly number[]), 1], k * 4);
+		});
+		batch.markDirty();
+	}
+	(instances === null ? PANEL_SHARES : []).forEach((share, k) => {
+		const options = panelOptions(share);
 		const maps = params.has('maps') && k === 3;
 		const material = params.has('custom')
 			? materials.shader({ ...options, wgsl: leafWgsl, uniforms: { share } })

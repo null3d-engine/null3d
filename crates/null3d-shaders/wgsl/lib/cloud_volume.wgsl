@@ -1,6 +1,6 @@
 #define_import_path null3d::cloud_volume
 #import null3d::noise
-#import null3d::atmosphere::{cloud_body}
+#import null3d::atmosphere::{cloud_body, cloud_horizon_fade, CLOUD_GLOW_INSIDE, CLOUD_GLOW_NEAR}
 
 // The sky's volumetric cloud tier: a ray marched through a slab of cloud noise, lit by the sky's
 // own sun, moon and overhead light. The flat layer that the lighter tiers draw is a plane of the
@@ -44,14 +44,19 @@ const CLOUD_PATTERN_TEXELS: f32 = 14400.0;
 const CLOUD_DRIFT_TEXELS: f32 = 8000.0;
 
 /// The lights that shade the clouds: the sun's and the moon's directions and their light at the
-/// camera, and the light of the sky overhead.
+/// camera, the light of the sky overhead, and the share of the light behind the clouds below which
+/// the march stops.
 struct CloudLight {
     sun_direction: vec3f,
     sun_light: vec3f,
     moon_direction: vec3f,
     moon_light: vec3f,
     ambient: vec3f,
+    opaque: f32,
 }
+
+/// The share of the light behind a cloud below which the rest of the cloud hardly shows.
+const CLOUD_OPAQUE: f32 = 0.02;
 
 /// The cloud settings, in the flat layer's names: the pattern's scale, its drift, the share of the
 /// sky that clouds cover and their density, and the elevation and time.
@@ -196,7 +201,7 @@ fn cloud_march(
     // The field's texels under the pixel where a step stands: the footprint in the flat layer's
     // place, scaled from the plane to the step's own distance along the ray.
     let spread = footprint * texels / elevation;
-    let horizon = smoothstep(0.0, 0.03 + 0.06 * field.place.x, d.y);
+    let horizon = cloud_horizon_fade(d.y, field.place.x);
     let sun_cos = dot(d, light.sun_direction);
     let moon_cos = dot(d, light.moon_direction);
     let sun_phase = cloud_phase(sun_cos);
@@ -241,7 +246,7 @@ fn cloud_march(
                 scattered += transmittance * lit * (CLOUD_REFLECTANCE * (1.0 - absorbed));
                 transmittance *= absorbed;
                 depth += amount * step_length;
-                if transmittance < 0.02 {
+                if transmittance < light.opaque {
                     break;
                 }
             }
@@ -250,6 +255,32 @@ fn cloud_march(
     }
     let alpha = (1.0 - transmittance) * horizon;
     return vec4f(scattered * horizon, alpha);
+}
+
+/// The optical depth straight up, as `cloud_march` hides the sky by, of the slab of clouds along a
+/// ray that leaves the level of the camera at `foot` and moves `slope` along x and z for each unit it
+/// climbs. The unit is the height of the flat layer's plane, about which the slab lies. `texel` is
+/// the width that one read stands for, and `steps` the march's step count.
+fn cloud_depth_along(foot: vec2f, slope: vec2f, texel: f32, field: CloudField, steps: f32) -> f32 {
+    let cover = field.settings.z;
+    let elevation = mix(1.0, 0.1, field.place.x);
+    let texels = field.settings.x * CLOUD_PATTERN_TEXELS / elevation;
+    let drift = field.place.y * field.settings.y * CLOUD_DRIFT_TEXELS;
+    let level = max(log2(max(texel * texels, 1e-6)), 0.0);
+    var sum = 0.0;
+    for (var k = 0.5; k < steps; k += 1.0) {
+        let height = k / steps;
+        let profile = smoothstep(0.0, 0.22, height) * (1.0 - smoothstep(0.72, 1.0, height));
+        let across = (foot + slope * (0.55 + 0.9 * height)) * texels + vec2f(drift);
+        let vertical = height * 16.0 + drift * 0.15;
+        let n = cloud_noise_at(vec3f(across.x, vertical, across.y), level);
+        let shape = n.r * 0.65 + n.g * 0.35;
+        let coverage = clamp(cover + (n.a - 0.5) * 0.6, 0.0, 1.0);
+        let threshold = 1.0 - coverage;
+        sum += cloud_body(shape + n.b * 0.12 - threshold, cloud_lost_variance(level)) * profile;
+    }
+    // The slab's thickness, in the unit that the march's steps take.
+    return sum / steps * field.settings.w * CLOUD_EXTINCTION * 0.9 / elevation;
 }
 
 /// The values of the camera's cloud step, as the renderer's `clouds` module writes them.
@@ -469,6 +500,24 @@ struct CloudHistoryPlace {
     seen: bool,
 }
 
+/// The direction in which the last frame saw the clouds that stand toward the unit direction `d`: the
+/// way that their drift leads back to, along the place's x and z.
+fn cloud_direction_then(d: vec3f, frame: CloudFrame) -> vec3f {
+    return d + vec3f(frame.last.z, 0.0, frame.last.w) * d.y;
+}
+
+/// True where the clouds toward the unit direction `d` stand near a light in the unit direction `sun`
+/// or `moon`, and did not stand well inside that place in the last frame. A march far from a light
+/// stops in a cloud that still lets a little light through, and one near a light goes on. The history
+/// of the clouds that drift toward a light therefore holds too large a share for its glow.
+fn cloud_nears_light(d: vec3f, sun: vec3f, moon: vec3f) -> bool {
+    if max(dot(d, sun), dot(d, moon)) <= CLOUD_GLOW_NEAR {
+        return false;
+    }
+    let then = normalize(cloud_direction_then(d, cloud_values()));
+    return max(dot(then, sun), dot(then, moon)) <= CLOUD_GLOW_INSIDE;
+}
+
 /// Where the history holds the clouds that the unit direction `d` shows at fragment position
 /// `position`. The clouds drifted since the last frame, so the last frame saw them in the direction
 /// that their drift leads back to, along the place's x and z: exactly at the flat layer's plane,
@@ -483,7 +532,7 @@ fn cloud_history_place(d: vec3f, position: vec2f, frame: CloudFrame) -> CloudHis
     if frame.blend.y >= 0.5 {
         return CloudHistoryPlace(origin + own, true);
     }
-    let then = d + vec3f(frame.last.z, 0.0, frame.last.w) * d.y;
+    let then = cloud_direction_then(d, frame);
     let clip = frame.last_view_proj * vec4f(then, 0.0);
     if clip.w <= 0.0 {
         return CloudHistoryPlace(origin + own, false);
@@ -498,7 +547,9 @@ fn cloud_history_place(d: vec3f, position: vec2f, frame: CloudFrame) -> CloudHis
 }
 
 /// The history at `place`, within what a march gives: the spline overshoots a little at a sharp
-/// edge, so the light stays at 0 or more and the opacity from 0 to 1.
+/// edge, so the clouds' light stays at 0 or more, and the share of the light behind them that they
+/// let through, which the history keeps in `w`, from 0 to 1. A half float tells small shares apart far
+/// better than opacities near 1, and a light behind the clouds shines through at a small share.
 fn cloud_history_read(place: CloudHistoryPlace, frame: CloudFrame) -> vec4f {
     let corner = frame.last.xy;
     let read = cloud_history_filtered(place.texel, cloud_corner_origin(corner, frame), corner);
@@ -521,19 +572,33 @@ fn cloud_rounded(value: vec4f, position: vec2f, frame: CloudFrame) -> vec4f {
 /// The pixel's new value from `current`, this frame's march toward the unit direction `d` at
 /// fragment position `position`: blended with the history where the last frame saw those clouds,
 /// by the frame's share, and rounded to a value that the history holds exactly. Clouds that the
-/// last frame did not see, and a frame that keeps no history, take this frame's march alone.
-fn cloud_accumulate(current: vec4f, d: vec3f, position: vec2f) -> vec4f {
+/// last frame did not see, and a frame that keeps no history, take this frame's march alone. Where the
+/// clouds come near a light, `nears` as [`cloud_nears_light`] gives it, a nearly opaque cloud takes the
+/// share of the light that it lets through from this frame's march. Where the frame does not march the
+/// pixel in its turn, `turn` as [`cloud_marches`] gives it, that share is all that it takes, so the
+/// clouds' own light changes there no faster than around it.
+fn cloud_accumulate(
+    current: vec4f,
+    d: vec3f,
+    position: vec2f,
+    turn: bool,
+    nears: bool,
+) -> vec4f {
     let frame = cloud_values();
-    let share = frame.blend.x;
-    var blended = current;
+    let share = select(0.0, frame.blend.x, turn);
+    let now = vec4f(current.rgb, 1.0 - current.a);
+    var blended = now;
     if share < 1.0 {
         let place = cloud_history_place(d, position, frame);
         if place.seen {
-            let prior = cloud_history_read(place, frame);
+            var prior = cloud_history_read(place, frame);
+            if nears && now.a < CLOUD_OPAQUE {
+                prior.a = now.a;
+            }
             // A lobe that was born or died changes the opacity too far for the history to follow, so
             // its old value gives way to this frame's instead of trailing as a ghost.
-            let keep = 1.0 - smoothstep(0.25, 0.55, abs(prior.a - current.a));
-            blended = mix(current, mix(prior, current, share), keep);
+            let keep = 1.0 - smoothstep(0.25, 0.55, abs(prior.a - now.a));
+            blended = mix(now, mix(prior, now, share), keep);
         }
     }
     return cloud_rounded(blended, position, frame);
@@ -551,5 +616,6 @@ fn cloud_kept(d: vec3f, position: vec2f) -> vec4f {
 /// The clouds that the camera's cloud step left at the pixel at fragment position `position`, as
 /// `cloud_march` gives them: the history that the opaque pass's group binds.
 fn cloud_stored(position: vec2f) -> vec4f {
-    return textureLoad(cloud_history, vec2i(position), 0);
+    let kept = textureLoad(cloud_history, vec2i(position), 0);
+    return vec4f(kept.rgb, 1.0 - kept.a);
 }

@@ -73,6 +73,7 @@ When the user asks for less motion:
 - Bring motion that only decorates to rest. Idle spins, camera sway, drifting particles and parallax stop.
 - Keep motion that the user drives, such as turning a model by dragging, and motion that carries meaning.
 - Replace long camera flights with a cut or a short fade.
+- Turn off [motion blur](../api/post.md#reduced-motion).
 
 Whatever the setting, never flash more than three times in one second. Fast flashes can cause seizures.
 

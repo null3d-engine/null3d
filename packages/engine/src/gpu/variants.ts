@@ -55,21 +55,38 @@ export class MissingVariantError extends Error {
 	}
 }
 
-/** Hears each pipeline or pass whose variant the loaded shader set lacks, so it can skip. */
-let missingSink: ((pipeline: string, word: number) => void) | undefined;
+/**
+ * Hears each pipeline or pass whose variant the loaded shader set lacks, so it can skip. `joints` is
+ * true where no list can hold the variant: the shader takes the joints itself, which it cannot do on
+ * WebGL2.
+ */
+export type MissingVariantSink = (pipeline: string, word: number, joints: boolean) => void;
+let missingSink: MissingVariantSink | undefined;
 
 /**
  * @internal Hears each pipeline or pass whose shader variant the loaded set lacks. The drawing
  * thread sets this to publish the word, and the page logs one warning for it. A production build
  * keeps the report, because a narrowed production build is where it matters.
  */
-export function receiveMissingVariants(sink?: (pipeline: string, word: number) => void): void {
+export function receiveMissingVariants(sink?: MissingVariantSink): void {
 	missingSink = sink;
 }
 
 /** Reports a pipeline or pass whose shader variant the loaded set lacks, for it to skip. */
-export function reportMissingVariant(pipeline: string, word: number): void {
-	missingSink?.(pipeline, word);
+export function reportMissingVariant(pipeline: string, word: number, joints = false): void {
+	missingSink?.(pipeline, word, joints);
+}
+
+/** The page's warning of a missing variant, which says what the author has to do. */
+export function missingVariantWarning(pipeline: string, word: number, joints: boolean): string {
+	if (joints)
+		return `null3D: ${pipeline} takes the joints or the weights itself, at locations 6 and 7, so WebGL2 has no build of it for an animated mesh, and the mesh stays out of the picture. Take those inputs out of its vertex entry point, and find the instance with find_instance from null3d::mesh, which holds the skin on WebGL2.`;
+	return `null3D: ${pipeline} asks for the permutation word 0x${word.toString(16).padStart(8, '0')}, which the shader list lacks. The engine draws without it. Record the pages again with bunx @null3d/cli shaders record.`;
+}
+
+/** The page's report of the WebGL2 calls that the context refused, which left no other trace. */
+export function refusedCallsError(errors: string): string {
+	return `null3D: WebGL2 refused calls of the engine or the page's own code (${errors}), and the picture can lack what they draw. The browser's console names each call when the page draws without threads (?threads=off).`;
 }
 
 /** Hears each pipeline or pass whose shader file failed to load, so it can skip. */

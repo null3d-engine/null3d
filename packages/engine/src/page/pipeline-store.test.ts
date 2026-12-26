@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 import { OP_CREATE_COMPUTE_PIPELINE, OP_CREATE_RENDER_PIPELINE } from '../generated/gpu';
+import { listsSoftSun, PipelineListing } from '../gpu/early-builds';
 import { controlViews, createControlBuffer, Slot } from '../shared/control';
 import {
 	BuildStallNote,
@@ -51,6 +52,18 @@ describe('the stored pipeline list', () => {
 		);
 	});
 
+	it('keeps the list of a start whose sun drew soft edges, and its mark', () => {
+		const listing = new PipelineListing();
+		listing.add(OP_CREATE_COMPUTE_PIPELINE, Uint32Array.of(1, 4, 6), 0);
+		const list = listing.take(true)?.list as Uint32Array;
+		const { storage } = memoryStorage();
+		const store = new PipelineStore(SKETCH, CONDITIONS, storage);
+		store.save(list);
+		const read = store.read();
+		expect(Array.from(read ?? [])).toEqual(Array.from(list));
+		expect(listsSoftSun(read as Uint32Array)).toBe(true);
+	});
+
 	it('applies to the same sketch only', () => {
 		const { storage } = memoryStorage();
 		new PipelineStore(SKETCH, CONDITIONS, storage).save(LIST);
@@ -94,6 +107,8 @@ describe('the stored pipeline list', () => {
 		expect(isPipelineList([OP_CREATE_COMPUTE_PIPELINE, 4, 1.5])).toBe(false);
 		expect(isPipelineList([OP_CREATE_COMPUTE_PIPELINE, 4, -1])).toBe(false);
 		expect(isPipelineList([0, 4, 6])).toBe(false);
+		expect(isPipelineList([0xff])).toBe(false);
+		expect(isPipelineList([...LIST, 0xff, 0xff])).toBe(false);
 	});
 });
 

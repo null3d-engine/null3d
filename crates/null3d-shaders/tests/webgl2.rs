@@ -7,6 +7,8 @@
 //! links but draws wrong on WebGL2, so no other check finds it. This check builds each such
 //! variant's GLSL a second time with the def and needs the two builds to match.
 
+mod made_names;
+
 use std::collections::BTreeMap;
 use std::path::Path;
 
@@ -49,7 +51,14 @@ fn glsl_builds(
             let programs = output.glsl.expect("a GLSL build");
             let text = programs
                 .values()
-                .map(|program| format!("{}\n{}", program.vertex.source, program.fragment.source))
+                .map(|program| {
+                    let stages = [&program.vertex.source, &program.fragment.source];
+                    for stage in stages {
+                        let clashes = made_names::made_name_clashes(stage);
+                        assert!(clashes.is_empty(), "{file}, build {build}: {clashes:#?}");
+                    }
+                    stages.map(|stage| &**stage).join("\n")
+                })
                 .collect::<Vec<_>>()
                 .join("\n");
             (build, text)

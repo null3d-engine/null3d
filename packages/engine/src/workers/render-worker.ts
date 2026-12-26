@@ -7,7 +7,6 @@
 import { DEV } from '../errors/checks';
 import { messageOf } from '../errors/message';
 import {
-	receiveMissingVariants,
 	receiveUnavailableShaders,
 	recordPermutations,
 	reportPermutations,
@@ -23,6 +22,7 @@ import { DrawingHost } from './drawing-host';
 import {
 	type RendererRequest,
 	type RenderWorkerInit,
+	relayMissingVariants,
 	replyToPage,
 	replyWithCapture,
 	type ShaderPreload,
@@ -70,9 +70,7 @@ startWorker(
 					recordPermutations((word) =>
 						replyToPage({ type: 'recorded-word', role: 'render', word }),
 					);
-				receiveMissingVariants((pipeline, word) =>
-					replyToPage({ type: 'missing-word', role: 'render', pipeline, word }),
-				);
+				relayMissingVariants('render');
 				receiveUnavailableShaders((pipeline, reason) =>
 					replyToPage({ type: 'unavailable-shader', role: 'render', pipeline, reason }),
 				);
@@ -115,7 +113,7 @@ startWorker(
 			}
 		} else if (message.type === 'capture' && host.drawing && controlSlots) {
 			const capture = message.image ? captureImage : captureFrame;
-			await replyWithCapture(capture(host.drawing, controlSlots));
+			await replyWithCapture(message.id, capture(host.drawing, controlSlots));
 		} else if (message.type === 'stop-recording') {
 			replyToPage({ type: 'recorded', role: 'render', permutations: stopRecordingPermutations() });
 		} else if (message.type === 'lose-gpu') {

@@ -87,10 +87,41 @@ quality.onChange(() => {
 });
 ```
 
+`grass.destroy()` removes the grass and frees everything that `createGrass` made for it. The wind field and the camera stay. A call on the grass after it throws [E1101](../errors/E1101.md).
+
 <details>
 <summary>Technical details: how the tufts are placed</summary>
 
-Each tuft's turn and size come from integer hashes, so one seed places the same grass on every device. Each tuft's tint comes from a hash of its root's place, in the shader.
+Each tuft's turn and size come from integer hashes, so one seed places the same grass on every device.
+
+</details>
+
+### Clumps
+
+Within a tuft, the blades start close together under the ground and fan out. A few tall blades of several segments stand among more short ones of one triangle each, which hide the soil. The blades of wild grass are 1 to 2 cm wide, and those of a lawn about 1 cm. The outer blades are shorter and droop more, and no two have the same height, width or bend. The roots of wild grass are dark and dry, and a few blades are dead straw. In about a third of the tufts, a thin seed stem stands clear above the rest. From close by, each blade shows a fold along its middle and fine ribs along its length.
+
+Wild grass grows in clumps. The tufts of one clump draw toward its middle, and they share its height, its lean and its color. A tall clump is a deep green. A short one is pale, and its tips are dry. Each tuft differs a little from its neighbors.
+
+Where a `mask` ends the grass, the tufts near the edge often stay low. So a patch ends in a ragged low rim, not a wall.
+
+`clump` is the distance between the middles of two clumps, in meters, and the default is 0.5. Take less for short turf and more for tall reeds. A mown lawn grows no clumps, so give it `clump: 0`: every tuft then stands upright at close to one height, and raises no stem. A lawn stays green: it keeps the `color` that you give it, with no dry tips or roots and almost no straw.
+
+```ts
+const meadow = await createGrass(ctx, {
+  height,
+  area: { x: 0, z: 0, size: 40 },
+  count: 20000,
+  seed: 7,
+  clump: 1.1,
+});
+```
+
+<details>
+<summary>Technical details: how the clumps are made</summary>
+
+Each cell of a square grid holds the middle of one clump, at a place that the seed picks. A tuft belongs to the nearest middle, so the clumps have uneven outlines. It moves at most 0.2 meters toward it along each axis, so wide clumps leave no bare ground between them. All the shapes of tuft grow in the same clumps.
+
+The placement gives each tuft its clump's height and lean, and both GPU paths draw them from the tuft's matrix. The shader reads the clump's color from the tuft's height. A little of the tint comes from a hash of the tuft's own place.
 
 </details>
 
@@ -98,7 +129,7 @@ The blades bend in the wind add-on's field. Give `createGrass` its `wind` field,
 
 ## The blade shape
 
-Without a shape, each blade narrows to a point from its root. The `blade` option gives every blade one shape. Its `widthAt(t)` is the blade's width in meters at a share `t` of its length, from 0 at the root to 1 at the tip. Its `fold` is the degrees that each half rises from the keel.
+Without a shape, each blade narrows to a point from its root. The `blade` option gives every blade one shape. Each blade draws it a little narrower or wider. Its `widthAt(t)` is the blade's width in meters at a share `t` of its length, from 0 at the root to 1 at the tip. Its `fold` is the degrees that each half rises from the keel.
 
 A blade with a fold draws a vertex at its keel, so its two halves light apart. Give a plant's own blade with the plant's own `color`, so the cover reads as the same grass where the plant stands.
 
@@ -117,13 +148,45 @@ const grass = await createGrass(ctx, {
 
 On WebGPU and compatibility mode a compute pass builds the blade list, in [grass-blades.wgsl](https://github.com/null3d-engine/null3d/blob/main/packages/grass/src/grass-blades.wgsl). It writes each tuft's row and the count into a draw that the frame culls no further. The engine copies the count into the main view and every drawn shadow view.
 
-Give the pass the drawing `camera`, and it culls the tiles outside the view and thins the far tufts. A far tuft draws the share that its root's hash picks. Its blades widen by the inverse of that share, so the hill's cover stays the same.
+Give the pass the drawing `camera`, and it follows that camera in each frame by itself, with wind or without. Keep that camera for as long as the grass draws. When the page destroys it, the grass keeps the last view, and a development build warns once. The pass culls the tiles outside the view and thins the far tufts. A far tuft draws the share that its root's hash picks. Its blades widen by the inverse of that share, but gain no more than about one and a half pixels. The tuft also spreads out from its root, which keeps most of the ground covered.
 
 The draw shader, [grass.wgsl](https://github.com/null3d-engine/null3d/blob/main/packages/grass/src/grass.wgsl), then culls each view to its own box, from that view's matrix. The camera's view draws its frustum. A light's view draws its cascade, whose box reaches toward the light over the casters. So a shadow view does not draw the whole kept list.
 
 WebGL2 fills one instance batch for each tuft shape on the CPU. Its vertex shader applies the same share and the same per-view cull, so both paths draw the same hill. The rows are built for Ultra's share once. A preset change then changes only how many rows draw, not the memory. A page that drives the rows itself gives `compute: false`, which keeps the instance batch on both paths.
 
 The tuft meshes plan no levels of detail: the wind bends their blades in the shader, and the tufts thin with distance by themselves.
+
+## How far the grass draws
+
+Give the grass its `camera`, and it stops by itself where nobody can see it. A tuft less than two pixels tall begins to shrink into the ground, and at one pixel it is gone. A shadow map counts its own texels in the same way, so a tuft smaller than a texel casts no shadow there. Most scenes need no number.
+
+Two options end the grass sooner. Both are in meters from the camera:
+
+| Option | What ends there | Default |
+| --- | --- | --- |
+| `drawDistance` | The grass and its shadows | None |
+| `shadowDistance` | Its shadows alone | None |
+
+```ts
+const banks = await createGrass(ctx, {
+  height,
+  area: { x: 0, z: 0, size: 900 },
+  count: 50000,
+  seed: 7,
+  camera,
+  drawDistance: 300,
+  shadowDistance: 60,
+});
+```
+
+The tufts shrink one after another over the last fifth of the distance, so no line shows where the grass ends. Give the ground under it a color close to the blades' own. Then the far ground looks as if the grass went on.
+
+<details>
+<summary>Technical details: what a limit saves</summary>
+
+On WebGPU and compatibility mode, the compute pass leaves out the tufts that are gone, so they cost no vertex in any view. On WebGL2 the engine skips groups of 64 rows past `drawDistance`, and the vertex shader collapses the rest. `shadowDistance` and a shadow map's texels are tests in the vertex shader of the shadow views, on every path. They save the pixels of those tufts there, but not their vertices.
+
+</details>
 
 ## Shadows and the sway distance
 
@@ -147,6 +210,7 @@ Give the grass a `swayDistance` to stop the blades past that distance. Then a fa
 - On WebGL2 the CPU fills one instance batch for each tuft shape. It holds Ultra's share of the tufts, 1.25 times `count`. Each row takes about 210 bytes of engine memory, so 20,000 tufts take 25,000 rows, about 5.3 MB. A preset change draws fewer rows but frees none.
 - The two shaders ship compiled. The page downloads the blade-list pass, about 2 KB after Brotli, and one material build for the blades, about 26 to 30 KB on WebGPU or 39 to 59 KB on WebGL2.
 - Lower `count` for a phone. Give `swayDistance` to stop the far cascades drawing every frame.
+- On wide ground, give `drawDistance` to stop the grass where it no longer matters.
 
 <details>
 <summary>Technical details: the grass hill's frame cost</summary>

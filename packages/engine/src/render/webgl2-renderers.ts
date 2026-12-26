@@ -4,7 +4,7 @@
 import { clearWebGL2Canvas } from '../gpu/canvas-release';
 import { FenceCompletion } from '../gpu/completion';
 import type { DeviceShaderSet } from '../gpu/device-shaders';
-import { readbackWebGL2 } from '../gpu/readback';
+import { readbackWebGL2, refusedCalls } from '../gpu/readback';
 import { WebGL2Backend } from '../gpu/webgl2/backend';
 import { contextFinished, releaseContext, simulateContextLoss } from '../gpu/webgl2/context';
 import { WebGL2GpuTimer } from '../gpu/webgl2/gpu-timer';
@@ -14,7 +14,8 @@ import { frameLoadsOnly, Slot } from '../shared/control';
 import { DEV } from '../shared/dev';
 import type { ImageTable } from '../shared/images';
 import { type FrameRecorder, Phase } from '../shared/metrics';
-import { contextLoss, type GpuErrorReport, GpuReports, refusalText } from './loss';
+import type { CapturedFrame } from '../workers/protocol';
+import { ContextHold, contextLoss, type GpuErrorReport, GpuReports, refusalText } from './loss';
 import {
 	type FrameInput,
 	linearToSrgb,
@@ -36,9 +37,13 @@ const FENCE_CHECK_LIMIT_MS = 10_000;
 /**
  * Times a fence placed after no new work, from its placing to the first check that finds it
  * signaled. The browser updates a fence's state only between tasks, so each check comes in a task of
- * its own. A fence still unsignaled at the limit gives the time so far, and a lost context none.
+ * its own. A fence still unsignaled at the limit gives the time so far, and a lost context none. The
+ * check leaves the fence alone once `over` aborts, as the fence went with its context.
  */
-export function timeFence(gl: WebGL2RenderingContext): Promise<number | undefined> {
+export function timeFence(
+	gl: WebGL2RenderingContext,
+	over?: AbortSignal,
+): Promise<number | undefined> {
 	const at = performance.now();
 	const fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
 	if (!fence) return Promise.resolve(undefined);
@@ -47,6 +52,10 @@ export function timeFence(gl: WebGL2RenderingContext): Promise<number | undefine
 		const check = () => {
 			const ms = performance.now() - at;
 			let signaled: boolean;
+			if (over?.aborted) {
+				resolve(undefined);
+				return;
+			}
 			try {
 				signaled = gl.getSyncParameter(fence, gl.SYNC_STATUS) === gl.SIGNALED;
 			} catch {
@@ -95,11 +104,23 @@ export function webgl2Renderer(
 	);
 }
 
+/** Fails a capture whose context is gone: a lost context gives a black picture and no error. */
+function failIfLost(gl: WebGL2RenderingContext): void {
+	if (gl.isContextLost())
+		throw new Error('the browser took the WebGL2 context away during the capture');
+}
+
+/** The part of a captured frame that names the calls that WebGL2 refused, in a development build. */
+function refusedSince(gl: WebGL2RenderingContext): Pick<CapturedFrame, 'refused'> {
+	const refused = DEV ? refusedCalls(gl) : undefined;
+	return refused ? { refused } : {};
+}
+
 class WebGL2Renderer implements Renderer {
 	readonly tier: Tier = 'webgl2';
 	readonly transparent = false;
 	readonly completions: FenceCompletion | undefined;
-	private readonly release = new AbortController();
+	private readonly hold: ContextHold;
 	readonly lost: Promise<string>;
 
 	constructor(
@@ -107,8 +128,9 @@ class WebGL2Renderer implements Renderer {
 		private readonly gl: WebGL2RenderingContext,
 		metrics: ArrayBufferLike | undefined,
 	) {
-		this.lost = contextLoss(canvas, this.release.signal);
-		this.completions = metrics && new FenceCompletion(gl, metrics);
+		this.hold = new ContextHold(canvas);
+		this.lost = this.hold.lost;
+		this.completions = metrics && new FenceCompletion(gl, metrics, this.hold.over);
 		void this.completions?.measureReport();
 	}
 
@@ -145,19 +167,20 @@ class WebGL2Renderer implements Renderer {
 		record.addPhase(Phase.Replay, performance.now() - start);
 	}
 
-	async capture(input: FrameInput): Promise<{
-		width: number;
-		height: number;
-		pixels: Uint8Array;
-		frame: number;
-	}> {
+	async capture(input: FrameInput): Promise<CapturedFrame> {
 		this.clear(input.background);
 		const { width, height } = this.canvas;
-		return { width, height, pixels: readbackWebGL2(this.gl, width, height), frame: input.frame };
+		const pixels = readbackWebGL2(this.gl, width, height);
+		failIfLost(this.gl);
+		return { width, height, pixels, frame: input.frame, ...refusedSince(this.gl) };
 	}
 
 	simulateLoss(): void {
 		simulateContextLoss(this.gl);
+	}
+
+	keepOffered(done: AbortSignal): void {
+		void contextLoss(this.canvas, done);
 	}
 
 	confirmLoss(): Promise<string | undefined> {
@@ -166,7 +189,7 @@ class WebGL2Renderer implements Renderer {
 	}
 
 	finished(): Promise<boolean> {
-		return contextFinished(this.gl);
+		return contextFinished(this.gl, this.hold.over);
 	}
 
 	drawBlank(): void {
@@ -174,7 +197,7 @@ class WebGL2Renderer implements Renderer {
 	}
 
 	destroy(): void {
-		this.release.abort();
+		this.hold.end();
 		releaseContext(this.gl);
 	}
 }
@@ -183,12 +206,12 @@ class WebGL2SceneRenderer implements Renderer {
 	readonly tier: Tier = 'webgl2';
 	readonly transparent: boolean;
 	readonly lost: Promise<string>;
+	private readonly hold: ContextHold;
 	readonly completions: FenceCompletion | undefined;
 	/** GPU time per frame, where the context has timer queries and the page measures. */
 	private readonly timer: WebGL2GpuTimer | undefined;
 	private readonly backend: WebGL2Backend;
 	private readonly frames: FrameReplay;
-	private readonly release = new AbortController();
 	/** The control block's slots, where a development build reports the compile state of this path. */
 	private readonly slots: Int32Array;
 
@@ -217,7 +240,8 @@ class WebGL2SceneRenderer implements Renderer {
 		gpuError?: GpuErrorReport,
 		programTimes?: ProgramTimes,
 	) {
-		this.lost = contextLoss(canvas, this.release.signal);
+		this.hold = new ContextHold(canvas);
+		this.lost = this.hold.lost;
 		this.backend = new WebGL2Backend(
 			gl,
 			canvas,
@@ -228,6 +252,7 @@ class WebGL2SceneRenderer implements Renderer {
 			device.parallelCompile,
 			device.transparent,
 			device.multiDraw,
+			this.hold.over,
 		);
 		leaveOutOf(gl, device.leaveOut ?? []);
 		this.slots = new Int32Array(control);
@@ -242,10 +267,12 @@ class WebGL2SceneRenderer implements Renderer {
 		shaders.onPreloaded((features, module) => this.backend.precompile(features, module));
 		this.transparent = device.transparent;
 		this.canvasFormat = device.transparent ? gl.RGBA8 : gl.RGB8;
-		this.completions = metrics && new FenceCompletion(gl, metrics);
+		this.completions = metrics && new FenceCompletion(gl, metrics, this.hold.over);
 		void this.completions?.measureReport();
 		this.timer = metrics && WebGL2GpuTimer.create(gl, metrics);
 		this.frames = new FrameReplay(this.backend, memory, control, lists, () => this.finished());
+		// A capture that waits for builds ends at a loss.
+		this.hold.over.addEventListener('abort', () => this.frames.abandon());
 	}
 
 	/** The frame's draw list resizes the canvas, in the frame built for the new size. */
@@ -282,7 +309,7 @@ class WebGL2SceneRenderer implements Renderer {
 	/** True while a pipeline is building, and while the context is lost, which builds nothing. */
 	get building(): boolean {
 		try {
-			return this.backend.building;
+			return this.frames.building;
 		} catch (error) {
 			this.lostDuring(error);
 			return true;
@@ -299,7 +326,9 @@ class WebGL2SceneRenderer implements Renderer {
 	 * frame, nothing builds behind the frames, and a timing would measure the frame's own compiles.
 	 */
 	timeIdleWork(): Promise<number | undefined> {
-		return this.backend.parallelCompile ? timeFence(this.gl) : Promise.resolve(undefined);
+		return this.backend.parallelCompile
+			? timeFence(this.gl, this.hold.over)
+			: Promise.resolve(undefined);
 	}
 
 	/**
@@ -326,12 +355,7 @@ class WebGL2SceneRenderer implements Renderer {
 	 * Replays the frame taken last into an offscreen stand-in for the canvas, of the canvas's format
 	 * and size, once every pipeline is built, and reads its pixels back.
 	 */
-	async capture(): Promise<{
-		width: number;
-		height: number;
-		pixels: Uint8Array;
-		frame: number;
-	}> {
+	async capture(): Promise<CapturedFrame> {
 		const list = await this.frames.builtTaken();
 		const gl = this.gl;
 		const { width, height } = this.canvas;
@@ -346,8 +370,8 @@ class WebGL2SceneRenderer implements Renderer {
 		try {
 			this.frames.replayForCapture(list);
 		} catch (error) {
-			this.lostDuring(error);
-			throw new Error('the browser took the WebGL2 context away during the capture');
+			failIfLost(gl);
+			throw error;
 		} finally {
 			this.backend.canvasTarget = undefined;
 			this.backend.resetCounts();
@@ -357,11 +381,16 @@ class WebGL2SceneRenderer implements Renderer {
 		gl.bindFramebuffer(gl.FRAMEBUFFER, null);
 		gl.deleteFramebuffer(framebuffer);
 		gl.deleteRenderbuffer(color);
-		return { width, height, pixels, frame: list.frame };
+		failIfLost(gl);
+		return { width, height, pixels, frame: list.frame, ...refusedSince(gl) };
 	}
 
 	simulateLoss(): void {
 		simulateContextLoss(this.gl);
+	}
+
+	keepOffered(done: AbortSignal): void {
+		void contextLoss(this.canvas, done);
 	}
 
 	confirmLoss(): Promise<string | undefined> {
@@ -370,7 +399,7 @@ class WebGL2SceneRenderer implements Renderer {
 	}
 
 	finished(): Promise<boolean> {
-		return contextFinished(this.gl);
+		return contextFinished(this.gl, this.hold.over);
 	}
 
 	drawBlank(): void {
@@ -378,10 +407,9 @@ class WebGL2SceneRenderer implements Renderer {
 	}
 
 	destroy(): void {
-		this.frames.abandon();
-		this.release.abort();
-		if (!this.gl.isContextLost()) this.timer?.destroy();
+		if (!this.hold.over.aborted) this.timer?.destroy();
 		this.backend.destroy();
+		this.hold.end();
 		releaseContext(this.gl);
 	}
 }

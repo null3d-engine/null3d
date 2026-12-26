@@ -41,6 +41,8 @@ pixels = error × scale × render height / (2 × distance × tan(field of view /
 
 The engine folds the render height, the field of view and the threshold into one number per view, the factor. A level switches in where error × scale × factor / distance falls under 1. The threshold is 1 pixel from Medium up, and 2 on Low. The render height includes the render scale.
 
+Each view counts the rows of its own picture. A reflection uses the camera's lens and distances with the height of its own texture, up to the height of the camera's picture. It hides [small objects](#small-objects) by the camera's pixels, so a lamp that shows on the screen keeps its reflection. A scene pass uses its own camera and texture. A reflection probe's capture picks the levels that the camera's view would, because the coarse levels for its small faces would dim small lamps.
+
 So on a taller screen, or at a higher render scale, such a level switches in farther away.
 
 When the frame-budget governor, which phones and tablets run by default, lowers the render scale, coarser levels draw. When frames still take too long, the governor doubles this threshold and the shadow maps' threshold together, twice at most. `quality.set({ governorLevels: false })` keeps it from doing so ([The frame-budget governor](quality-presets.md#the-frame-budget-governor)).
@@ -64,7 +66,7 @@ An orthographic camera's pixels do not shrink with distance. So its levels given
 
 A level given by its distance or its coverage measures to the nearest point of the bounding sphere, as its author set it. Turning the camera never changes a level. A camera inside the bounds, or near its middle, measures almost no distance, so the object keeps its full detail. A view with a camera of its own, such as a render pass, picks with that camera.
 
-Mirrors and the outline effect pick as the main camera does.
+The outline effect picks as the main camera does. A mirror measures distances from the main camera too, and counts the pixels of its own picture.
 
 The same threshold hides an object of a mesh with levels that has nothing left to show. A bound that covers fewer pixels than the threshold draws nothing, and the mesh's last level holds no geometry. [Small objects](#small-objects) gives the distance and the fade.
 
@@ -332,6 +334,7 @@ A level that switches in at once can pop. The engine fades only where a switch w
 
   When the governor raises the threshold above about one and a half pixels, the switch shows, and the level fades then. A preset's own threshold, Low's two pixels among them, never makes it fade. A file's error counts as measured only where the file also gives the coverage that the tool writes beside it.
 - A level given by a distance, by a coverage or by a hand-set error changes the picture more. It fades at every threshold.
+- A mesh with a [full shader](../guides/custom-shaders.md#full-shaders) switches at once, because its shader has no code for the fade.
 
 A fading level hands over in a short band past its switch distance. The band is 8% of the distance long, and the old level and the new one both draw in it. A 4 × 4 dither pattern gives each pixel to one of them, and the share of the new level grows across the band.
 
@@ -343,6 +346,8 @@ mesh.setLevels(levels, { fade: false });
 // One level decides for itself.
 mesh.setLevels([{ mesh: low, distance: 80, fade: false }]);
 ```
+
+A draw range does not change this: its two edges fade, and a level that switches at once still does ([Distance bands](#distance-bands)).
 
 Once the governor raises the threshold above about one and a half pixels, the engine fades a level whose switch is an error that would otherwise switch at once, whatever the level says, because the switch shows at that size. The band costs a second draw there. It costs nothing at a smaller threshold, or at a preset's own threshold, so Low's phones pay for no fade until their frames run late.
 
@@ -368,7 +373,7 @@ pixels = diameter × factor / distance
 
 The object hides where its diameter gives fewer pixels than the `lodThreshold` setting, that is past the distance diameter × factor. The render height, the render scale and the governor's doubled threshold all feed the factor, so they move the hide distance too. An orthographic camera hides an object by its diameter and the camera's zoom alone.
 
-The object draws nothing past the band that follows the hide distance. That band, 8% of the hide distance long, thins the coarsest level out with the same dither. A shrinking object then fades away instead of popping. The band needs a fading build, which a level that fades has.
+The object draws nothing past the band that follows the hide distance. That band, 8% of the hide distance long, thins the coarsest level out with the same dither. A shrinking object then fades away instead of popping. The band applies where the coarsest level fades. A coarsest level that switches at once also disappears at once, with or without a draw range.
 
 A mesh whose levels all switch at once, which a small threshold keeps, disappears at the hide distance.
 
@@ -383,7 +388,7 @@ stone.setDrawRange(8, 120); // nothing nearer than 8 m, nothing past 120 m
 grass.setDrawRange(0, 60); // a far edge only
 ```
 
-The mesh draws only while the camera's distance to its nearest point lies inside the band. Each edge fades inside the range over an 8% band, through the same dither. A stone then fades in as it comes near and out as it passes. An `end` of `Infinity` gives no far edge, so `setDrawRange(0, Infinity)` draws at every distance, the same as no range at all.
+The mesh draws only while the camera's distance to its nearest point lies inside the band. Each edge fades inside the range over an 8% band, through the same dither. A stone then fades in as it comes near and out as it passes. The levels inside the band switch as [their own `fade`](#fading-between-levels) says. An `end` of `Infinity` gives no far edge, so `setDrawRange(0, Infinity)` draws at every distance, the same as no range at all.
 
 A mesh that lies outside its band costs no draw on either GPU path. The `lodFade` quality setting turns these edges off on Low, where the dither costs tile GPUs their hidden-surface removal. A row's own range, in the array that `ranges: true` makes for a batch, overrides the batch's. Write that array at setup ([The row arrays](instances.md#the-row-arrays) section explains why).
 

@@ -86,13 +86,18 @@ A `Surface` holds the values that the engine lights. Colors are linear, as the e
 | `diffuseNormal` | `vec3f` | The unit normal that lights the sun's diffuse light and the ambient and hemisphere lights at the point, in world space. It starts as the input's normal; the specular and the light through the point keep `normal` ([A normal for the diffuse light](#a-normal-for-the-diffuse-light)) |
 | `ambientNormal` | `vec3f` | The unit normal that lights the sky's light alone at the point, in world space: the ambient and hemisphere lights and the environment's diffuse light. It starts as the input's normal; the sun keeps `diffuseNormal` ([A normal for the sky's light](#a-normal-for-the-skys-light)) |
 | `emissive` | `vec3f` | Light that the point gives off itself, added after lighting |
-| `occlusion` | `f32` | How much of the ambient light and the irradiance reaches the point, from 0 to 1 |
+| `occlusion` | `f32` | How much of the ambient light and the irradiance reaches the point, from 0 to 1. |
+| `occlusionDirect` | `f32` | How much `occlusion` also shades direct light, from 0 to 1. It starts at 0 ([Occlusion in direct light](#occlusion-in-direct-light)) |
 | `occlusionByMinimum` | `bool` | True to join `occlusion` with screen-space ambient occlusion by the smaller of the two, not by their product. It starts false ([Occlusion counted once](#occlusion-counted-once)) |
 | `irradiance` | `vec3f` | Baked light that reaches the point, such as a light map's, added to the ambient light |
 | `lobe` | `vec4f` | Four values for the material's own lobe function ([A material's own lobe](#a-materials-own-lobe)) |
 | `shadowOffset` | `vec3f` | Where the sun's shadow lookup reads, relative to the point and in world space: zero by default, so the lookup reads the point itself ([Shadows](#shadows)) |
+| `lampOffset` | `vec3f` | Where the point, spot and area lights light the point, relative to it and in world space: their distance, cone and shadow count from there. It starts at zero ([Shadows](#shadows)) |
+| `faceShade` | `f32` | How far the sun and the lamps fade out before the edge of the lit side, from 0 to 1, so the mesh's triangles do not show there. It starts at zero ([Shadows](#shadows)) |
+| `sunlight` | `f32` | How much of the sun's light the surface's own relief lets through, from 0 to 1. The sun's shadow and this value join by the smaller of the two. It starts at one ([Relief in a surface function](#relief-in-a-surface-function)) |
 | `reflection` | `vec4f` | Light from the mirror direction in `rgb`, such as a reflection pass's color, and in `a` how much of it takes the place of the environment's reflection, from 0 to 1 ([Reflections](#reflections)) |
 | `transmission` | `f32` | How much of the light behind the point passes through it, from 0 to 1, in a material that lets light through ([Transmission](#transmission)) |
+| `transmissionColor` | `vec3f` | The linear color that the light behind takes as it passes through by `transmission`. It starts as the material's color times the vertex color ([A color for the light that passes](#a-color-for-the-light-that-passes)) |
 | `thickness` | `f32` | The thickness of the volume under the point, in the mesh's own units, which bends the light that passes through |
 | `diffuseTransmission` | `f32` | How much of the point's diffuse light passes through to the other side, from 0 to 1, in a material that lets light through thin surfaces ([Light through thin surfaces](#light-through-thin-surfaces)) |
 | `diffuseTransmissionColor` | `vec3f` | The linear color that tints the light that passes through to the other side |
@@ -192,7 +197,7 @@ const metal = materials.shader({ wgsl: worn, color: '#b0b4b8', textures: { detai
 - Sample a texture with the WGSL texture functions: `textureSample`, `textureSampleLevel`, `textureSampleBias`, `textureSampleGrad`, `textureGather` and `textureLoad`. `textureDimensions` and `textureNumLevels` work too. Pass the texture straight to the function. The engine keeps each texture as a layer of a texture array, so it adds the layer to each such call. A texture cannot go to a function of your own, so sample it where you need it.
 - `textureGather` draws on WebGPU alone: WebGL2's shader language has no gather, so a material that uses it fails to link there. Read the four texels with `textureLoad` where a material draws on both paths.
 - A texture array declares `var name: texture_2d_array<f32>;` instead, and the surface function picks the layer. Give the slot a texture of several layers, and each texture function takes the layer after the coordinates: `textureSampleLevel(facades, facadesSampler, uv, layer, 0.0)`.
-- The layer is the texture's own, from 0 to its depth less 1, so one array serves every facade or window in a set and the shader chooses one for each pixel. `textureNumLayers(name)` gives the number of layers. A texture array takes one map slot and one number of the uniforms, as a 2D texture does.
+- The layer is the texture's own, from 0 to its depth less 1, so one array serves every facade or window in a set and the shader chooses one for each pixel. `textureNumLayers(name)` gives the number of layers. A texture of one layer serves too, and its layer is 0. A texture array takes one map slot and one number of the uniforms, as a 2D texture does.
 - A vertex offset samples textures too, with `textureSampleLevel` or `textureLoad`, as WGSL allows in a vertex shader. A height map then moves each vertex.
 - Each texture's sampler takes the `wrap` and `filter` options of the texture. The `colorSpace` option says whether sampling turns sRGB colors into linear ones, as for the maps of a standard material.
 - Until a texture's image is on the GPU, sampling it gives white: `vec4f(1.0)`. So does a texture that the WGSL declares and the `textures` option does not give. Multiply by a texture, and the material draws with its own values until the image arrives.
@@ -256,6 +261,22 @@ fn unlit(input: SurfaceInput) -> vec4f {
 - `discard` in the function drops the pixel, which saves its blend. Write it once, after a test that holds all the reasons, as the guide to [full shaders](../guides/custom-shaders.md) explains. The material's mask and a fade between levels of detail are tests of their own beside yours. With a mask, return an opacity of 0 in place of `discard`, and the mask's own test drops the pixel.
 - `surface` and `lobe` light a surface, so the build refuses WGSL that declares either beside `unlit`.
 
+## Drop pixels with discard
+
+`discard` also works in a `surface` function, and the pixel then shows what lies behind it. Prefer `alphaMode: 'mask'` with `s.alpha`, which also smooths the edge and cuts the shadow. Use `discard` for a hole that no opacity describes.
+
+A material whose WGSL uses `discard` stays out of the [depth prepass](../concepts/quality-presets.md#the-depth-prepass), because the prepass would fill its holes. The passes that read the prepass's depth, such as ambient occlusion, then do not see its surface.
+
+One WGSL often serves solid parts and parts with holes, with a uniform that picks between them. Give the solid part's material `discards: false`, and it draws in the prepass as other solid surfaces do:
+
+```ts
+const solid = materials.shader({ wgsl: leafShader, uniforms: { holes: 0 }, discards: false });
+```
+
+The engine cannot check this. If a pixel of such a material does reach the `discard`, it stays black.
+
+WGSL that writes `frag_depth` or `sample_mask` stays out of the prepass too, and `discards: false` turns off that rule as well. Do not set it on a material that writes either one.
+
 ## A normal for the diffuse light
 
 A surface can light its diffuse and ambient light by a normal of its own, and keep `s.normal` for its gloss and the light through it. A crown of leaves uses this: the crown's outward normal lights the diffuse light, so the crown reads as the volume it stands for, while each leaf keeps its own normal for the gloss and the sun through it.
@@ -310,8 +331,26 @@ fn surface(input: SurfaceInput) -> Surface {
 ```
 
 - `occlusionByMinimum` starts false, and the two multiply.
+- Leave `s.occlusionDirect` at 0 with it. The shadow maps already hold the shade of the shapes that such an occlusion comes from.
 - Where ambient occlusion does not draw, both ways give `s.occlusion`.
 - The engine compiles the choice into the material's builds alone, where its WGSL names the field. A material that does not name it pays nothing, and its builds stay as they were.
+
+## Occlusion in direct light
+
+`s.occlusion` leaves the sun and the lamps alone. Cracks and mortar joints are too small for a shadow map, so on scanned stone, wood and ground, let the occlusion shade direct light too:
+
+```wgsl
+fn surface(input: SurfaceInput) -> Surface {
+    var s = defaultSurface(input);
+    s.occlusion = textureSample(ormMap, ormMapSampler, input.uv).r;
+    s.occlusionDirect = 1.0;
+    return s;
+}
+```
+
+- 0 leaves direct light whole, and 1 gives the full shade. [Cracks in direct light](../api/materials.md#cracks-in-direct-light) says how much light a crack keeps, and what a map needs.
+- It dims the sun, every lamp, and the `irradiance` that a material's own `lobe` gets.
+- The engine compiles the field into the material's builds alone, where its WGSL names it. Every lit shader holds the rule for the shade itself, which adds about 1% to the size of its file.
 
 ## A material's own lobe
 
@@ -334,7 +373,7 @@ fn lobe(input: LobeInput) -> vec3f {
 | `roughness` | `f32` | The surface's perceptual roughness, after the engine's filter |
 | `f0` | `vec3f` | The specular reflectance at normal incidence |
 | `specular` | `vec3f` | The specular radiance that the base lobe reflects from the light, before the layers |
-| `irradiance` | `vec3f` | The light's irradiance on the surface: the cosine, the color and the shadow |
+| `irradiance` | `vec3f` | The light's irradiance on the surface: the cosine, the color, the shadow and the shade of cracks |
 | `values` | `vec4f` | The four values that the surface function wrote to `s.lobe` |
 
 The surface function passes four values to the lobe through `s.lobe`, and the lobe reads them as `input.values`. Use them for what the lobe needs from the surface, such as a footprint, a mask or a random value. `defaultSurface` leaves them zero.
@@ -346,16 +385,21 @@ The engine calls the lobe once for the main directional light and once for each 
 A [reflection pass](../api/render.md#reflection-passes) draws the camera's view mirrored across a plane, such as water or a polished floor. A surface function reads its texture where the surface shows on the screen, and puts the color in the surface's `reflection`:
 
 ```wgsl
-#import null3d::reflection::{reflection_uv}
+#import null3d::reflection::{rippled_reflection}
 
 var mirror: texture_2d<f32>;
 
 fn surface(input: SurfaceInput) -> Surface {
     var s = defaultSurface(input);
-    let clip = camera.viewProjection * vec4f(input.relativePosition, 1.0);
-    // A tilted normal moves the place where the surface reads the reflection.
-    let uv = reflection_uv(clip, s.normal.xz * 0.05);
-    s.reflection = vec4f(textureSampleLevel(mirror, mirrorSampler, uv, 0.0).rgb, 1.0);
+    // A rippled normal moves the place where the surface reads the reflection.
+    let place = rippled_reflection(
+        camera.viewProjection,
+        input.relativePosition,
+        s.normal,
+        vec3f(0.0, 1.0, 0.0),
+        2.0,
+    );
+    s.reflection = vec4f(textureSampleLevel(mirror, mirrorSampler, place.xy, 0.0).rgb, place.z);
     return s;
 }
 ```
@@ -365,7 +409,8 @@ Give the pass's texture to the material with `textures: { mirror: textures.fromP
 - The engine lights `reflection.rgb` as the light that arrives from the mirror direction. It takes the place of that share of the environment's reflection. The material's Fresnel, metalness, specular values and roughness weigh it as they weigh the environment. Water then reflects little when you look straight down at it, and much at a low angle. A metal with roughness 0 is a perfect mirror.
 - With `a` at 1, the reflection replaces the environment's reflection. Values between 0 and 1 mix the two. The environment's diffuse light stays.
 - The reflection works with or without an environment.
-- `reflection_uv(clip, offset)` gives the texture coordinates of the point whose clip position is `clip`. The texture holds the mirrored image, so the function turns the screen's x around. `offset` moves the place in texture coordinates. A ripple's tilt, such as `s.normal.xz * 0.05`, makes the reflection waver.
+- `rippled_reflection(viewProjection, position, normal, plane, reach)` gives what a rippled surface mirrors, for any camera: the texture coordinates in `xy`, and in `z` the share of the mirror to use. Pass the surface's normal and the normal of the pass's plane, both in the world. `reach` is about how far the mirrored things stand from the surface, in the scene's units. A larger `reach` moves the reflection further. The share falls to 0 where a ripple looks past the picture's border or down into the plane. As the reflection's `a`, it lets the environment's light fill in there.
+- A flat mirror needs no normal: `reflection_uv(clip, vec2f(0.0))` gives the place of the point whose clip position is `clip`. The texture holds the mirrored image, so both functions turn the screen's x around.
 - Roughness does not blur the reflection, which keeps the pass's resolution. A reflection at a quarter of the render size looks soft.
 
 ## The scene's depth
@@ -438,6 +483,27 @@ const water = materials.shader({
 - The engine bends the light by the surface's normal, so ripples move what shows through.
 - The light from behind takes the place of that share of the diffuse light, times the base color, and the reflections stay.
 
+### A color for the light that passes
+
+`s.baseColor` colors both the light that the surface scatters and the light that passes through it. Some surfaces need a color for each. Stained glass under a pale layer of dust scatters pale light, and the light from behind keeps the glass's red. Set `s.transmissionColor` for the light that passes:
+
+```wgsl
+fn surface(input: SurfaceInput) -> Surface {
+    var s = defaultSurface(input);
+    let glass = textureSample(panes, panesSampler, input.uv).rgb;
+    s.transmissionColor = glass;
+    s.baseColor = vec3f(0.75, 0.72, 0.66);
+    s.transmission = 0.8;
+    return s;
+}
+```
+
+- `transmission` still sets the shares. Here a fifth of the light is the dust's, and the rest comes through the glass.
+- The color works at every `roughness` and `thickness`. The attenuation of a thick volume multiplies it.
+- It starts as the material's color. Give it a value wherever the function changes `s.baseColor`, or the light from behind keeps the material's color.
+- It does not touch `diffuseTransmission`, whose tint is `s.diffuseTransmissionColor`.
+- Only WGSL that names the field gets the code for it.
+
 ### Water seen from below
 
 A camera that dips under the water sees the back faces of its surface. Give the material `doubleSided: true`, or the surface does not draw from below. Then branch on `input.frontFacing`:
@@ -485,6 +551,7 @@ const grass = materials.shader({
 
 - Only WGSL that sets or reads the surface's `diffuseTransmission` or `diffuseTransmissionColor` builds the shaders that light the back. The material also needs the `diffuseTransmission` option at creation. Without the WGSL, the option throws [E1217](../errors/E1217.md).
 - The base color does not tint the light from behind. To tint it, set the color from the base color, as above.
+- In an instance batch, the [row's color](../concepts/instances.md#per-row-colors) already tints the `diffuseTransmissionColor` that `defaultSurface` returns. `s.baseColor` holds the row's color too, so do not multiply the two.
 
 ## Clear coat and sheen
 
@@ -620,6 +687,47 @@ const card = materials.shader({
 - A caster of flat geometry draws both faces. The shadow pass culls the front faces of single-sided geometry, so a flat single-sided caster is culled whole and casts nothing; such a material sets `doubleSided: true`.
 - The caster tests the coverage under the material's `alphaCutoff`. So the material takes the `mask` alpha mode, or the `blend` mode with an `alphaCutoff`, which its caster tests. A development build refuses a coverage function on any other material, because its caster would drop no texel and cast the whole shape.
 - A surface function moves where the sun's shadow lookup reads by setting `s.shadowOffset`, in world space relative to the point. A stand-in card sets it to the surface that the stored depth shows, so the card takes the shadow that falls on the surface it shows rather than on its own plane, and its own cast does not darken it. `defaultSurface` leaves it zero.
+- `s.lampOffset` does the same for the point, spot and area lights, and moves the whole light and not only its shadow. Grass on the foot of a stone sets both to the ground beside the stone, so it takes the light and the shade of that ground. Only WGSL that names the field gets the code for it.
+- `s.faceShade` lets the light fade out before the edge of the lit side, so the mesh's triangles do not show there. A normal map can light a triangle that faces away from the light. With `shadowSide: 'both'`, that triangle then lies in its own shadow, and the edge of the light looks like a saw. Set the field to 1 for such a material. `groundedMaterial` sets it. It suits smooth, even shapes, and not a sculpted stone of few triangles ([A bright line under an object](../concepts/shadows.md#a-bright-line-under-an-object)). It changes only lights that cast shadows, on objects that receive them. A material that lets light through takes no fade. Only WGSL that names the field gets the code for it.
+
+## Relief in a surface function
+
+The `null3d::relief` module of the [shader library](library.md) gives a flat surface deep joints from a height texture. The shader reads its own texture in its own loop, so the heights may sit in any channel, in a layer of an array texture, or come from noise. `1` is the top of the relief, where the mesh's surface lies, and `0` is its bottom.
+
+```wgsl
+#import null3d::mesh::{to_sun}
+#import null3d::relief::{relief_start, relief_step, relief_at, relief_uv}
+#import null3d::relief::{relief_shadow_start, relief_shadow_step, relief_shadow_at, relief_light}
+
+struct Uniforms { depth: f32 }
+var stone: texture_2d<f32>;
+
+fn surface(input: SurfaceInput) -> Surface {
+    var s = defaultSurface(input);
+    let dx = dpdx(input.uv);
+    let dy = dpdy(input.uv);
+    var march = relief_start(
+        input.uv, dx, dy, input.normal, input.viewDirection,
+        dpdx(input.relativePosition), dpdy(input.relativePosition), material.depth,
+    );
+    while march.steps > 0u {
+        relief_step(&march, textureSampleGrad(stone, stoneSampler, relief_at(march), dx, dy).a);
+    }
+    var shade = relief_shadow_start(march, to_sun());
+    while shade.steps > 0u {
+        relief_shadow_step(&shade, textureSampleGrad(stone, stoneSampler, relief_shadow_at(shade), dx, dy).a);
+    }
+    s.baseColor = textureSampleGrad(stone, stoneSampler, relief_uv(march), dx, dy).rgb;
+    s.sunlight = relief_light(shade);
+    return s;
+}
+```
+
+- `depth` is in world units. The view ray takes 9 to 30 reads, more at grazing views. The relief flattens by itself, in fewer reads, as it gets finer than two pixels. From half a pixel on, and at a depth of zero, it takes no reads.
+- The second loop finds the relief's own shade under the sun, in 5 to 8 reads. Leave it out, and the joints keep the sun's light. The shade fades out as the sun sinks to the surface's plane.
+- Read each map with `textureSampleGrad` and the changes of the first coordinates, as above. A plain `textureSample` in a loop does not compile. After the loops, it picks too small an image of the texture at the edges of stones.
+- `s.sunlight` acts only where the sun casts shadows and the object receives them. The surface takes the smaller of it and the sun's shadow, so a shadow that crosses a joint keeps one tone.
+- Mirrored, turned and stretched texture coordinates need no change.
 
 ## Library functions
 
@@ -647,6 +755,7 @@ Your WGSL shares one file with the engine's standard material, so a few rules ap
 - The WGSL cannot hold directives such as `enable`.
 - Do not declare a name that ends in `Sampler` after a texture's name, such as `detailSampler` beside `detail`. The engine declares it.
 - Call `dpdx`, `dpdy`, `fwidth` and `textureSample` in uniform control flow, outside branches that differ between pixels. Chrome rejects the shader otherwise.
+- Pixel rows count down on WebGPU and up on WebGL2, so `dpdy` has the opposite sign on the two. A direction that you build from `dpdx` and `dpdy`, such as the frame of a normal map, needs the sign of the turn between them: `sign(dot(cross(dpdx(input.relativePosition), dpdy(input.relativePosition)), input.normal))`. Without that sign, the light falls on the wrong side of each bump. On a two-sided material, also multiply the frame by `select(-1.0, 1.0, input.frontFacing)`, because a bump on the front is a hollow on the back. The standard material's normal map does this for you.
 
 <details>
 <summary>Technical details: the names that the engine declares</summary>

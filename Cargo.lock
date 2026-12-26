@@ -318,6 +318,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "null3d-cloth-wasm"
+version = "0.3.5"
+dependencies = [
+ "null3d-wind",
+]
+
+[[package]]
 name = "null3d-core"
 version = "0.3.5"
 dependencies = [
@@ -338,6 +345,14 @@ dependencies = [
 [[package]]
 name = "null3d-gpu"
 version = "0.3.5"
+
+[[package]]
+name = "null3d-leaves-wasm"
+version = "0.3.5"
+dependencies = [
+ "null3d-wave",
+ "null3d-wind",
+]
 
 [[package]]
 name = "null3d-particles-wasm"
@@ -408,10 +423,24 @@ dependencies = [
 [[package]]
 name = "null3d-water-wasm"
 version = "0.3.5"
+dependencies = [
+ "null3d-wave",
+]
+
+[[package]]
+name = "null3d-wave"
+version = "0.3.5"
+
+[[package]]
+name = "null3d-wind"
+version = "0.3.5"
 
 [[package]]
 name = "null3d-wind-wasm"
 version = "0.3.5"
+dependencies = [
+ "null3d-wind",
+]
 
 [[package]]
 name = "num-traits"

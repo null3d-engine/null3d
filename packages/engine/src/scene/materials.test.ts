@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, test } from 'bun:test';
+import { beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import { type EngineError, setErrorFixes } from '../errors/engine-error';
 import { ERROR_FIXES } from '../errors/fixes';
 import {
@@ -35,6 +35,7 @@ import {
 	MATERIAL_FEATURE_ANISOTROPY,
 	MATERIAL_FEATURE_BLEND,
 	MATERIAL_FEATURE_CASTER_COVERAGE,
+	MATERIAL_FEATURE_CASTS_BOTH_FACES,
 	MATERIAL_FEATURE_COAT_SHEEN,
 	MATERIAL_FEATURE_DECAL,
 	MATERIAL_FEATURE_DOUBLE_SIDED,
@@ -91,6 +92,7 @@ import {
 	MATERIAL_PARAM_MAP_UV_STRIDE,
 	MATERIAL_PARAM_METALNESS,
 	MATERIAL_PARAM_NORMAL_SCALE,
+	MATERIAL_PARAM_OCCLUSION_DIRECT,
 	MATERIAL_PARAM_OCCLUSION_STRENGTH,
 	MATERIAL_PARAM_OPACITY,
 	MATERIAL_PARAM_REFLECTANCE,
@@ -107,6 +109,7 @@ import {
 	SHADING_CUSTOM_BASE_COLOR,
 	SHADING_CUSTOM_FIRST,
 	SHADING_CUSTOM_OBJECT_IDS,
+	SHADING_CUSTOM_SHAPES_DEPTH,
 	SHADING_CUSTOM_TEXTURE_SHIFT,
 	SHADING_LIT,
 	SHADING_UNLIT,
@@ -128,6 +131,7 @@ import type { CustomShader } from '../shared/images';
 import { BRIGHTEST, type ColorInput } from './color';
 import { withCallValues } from './fake-call-values';
 import { CoreMemory } from './memory';
+import { checkListsRead } from './missing-lists';
 import {
 	type InternalShaderOptions,
 	type MapChanges,
@@ -156,6 +160,7 @@ const WIDTHS = new Map([
 	[MATERIAL_PARAM_EMISSIVE_INTENSITY, 1],
 	[MATERIAL_PARAM_NORMAL_SCALE, 2],
 	[MATERIAL_PARAM_OCCLUSION_STRENGTH, 1],
+	[MATERIAL_PARAM_OCCLUSION_DIRECT, 1],
 	[MATERIAL_PARAM_LIGHT_MAP_INTENSITY, 1],
 	[MATERIAL_PARAM_LIGHT_MAP_MIN_RADIANCE, 1],
 	[MATERIAL_PARAM_ALPHA_COVERAGE_SHIFT, 1],
@@ -794,6 +799,21 @@ describe('Material.set', () => {
 		expect(features).toEqual([MATERIAL_FEATURE_STILL_CASTER, 0, 0]);
 	});
 
+	test('passes the faces that cast shadows, and refuses a side it does not know', () => {
+		const { features, materials } = fakeCore();
+		materials.standard({ shadowSide: 'both' });
+		materials.unlit({ shadowSide: 'both' });
+		materials.standard({ shadowSide: 'auto' });
+		expect(features).toEqual([
+			MATERIAL_FEATURE_CASTS_BOTH_FACES,
+			MATERIAL_FEATURE_CASTS_BOTH_FACES,
+			0,
+		]);
+		expect(() => materials.standard({ shadowSide: 'back' as 'both' })).toThrow(
+			"E1217: materials.standard() got the shadow side \"back\"; it takes 'auto' or 'both'.",
+		);
+	});
+
 	test('passes the blend alpha mode with each blending', () => {
 		const { features, materials } = fakeCore();
 		materials.standard({ alphaMode: 'blend' });
@@ -1168,6 +1188,26 @@ describe('Material.set', () => {
 		const bump = thrown(() => materials.standard({ bumpScale: Number.POSITIVE_INFINITY }));
 		expect(bump.code).toBe('E1203');
 		expect(table).toHaveLength(0);
+	});
+
+	test('takes how much the occlusion map shades direct light, from 0 to 1', () => {
+		const { table, materials } = fakeCore();
+		const stone = materials.standard({ aoMapDirectIntensity: 1 });
+		const value = () => table[0]?.[MATERIAL_PARAM_OCCLUSION_DIRECT];
+		expect(value()).toBe(1);
+		stone.set({ aoMapDirectIntensity: 0.5 });
+		expect(value()).toBe(0.5);
+		stone.setUniform('aoMapDirectIntensity', 0.25);
+		expect(value()).toBe(0.25);
+		for (const [wrong, code] of [
+			[-0.1, 'E1108'],
+			[1.1, 'E1108'],
+			[Number.NaN, 'E1203'],
+		] as const) {
+			expect(thrown(() => stone.set({ aoMapDirectIntensity: wrong })).code).toBe(code);
+			expect(thrown(() => materials.standard({ aoMapDirectIntensity: wrong })).code).toBe(code);
+		}
+		expect(value()).toBe(0.25);
 	});
 
 	test('writes map values, and the transform as three.js places a texture', () => {
@@ -2299,6 +2339,22 @@ describe('materials.shader', () => {
 		]);
 	});
 
+	test('marks the shading of WGSL that shapes its depth, unless the material reaches no discard', () => {
+		const { shadings, materials } = fakeCore();
+		const wgsl = { ...compiledMaterial(), shapesDepth: true, key: 'holes' };
+		materials.shader({ wgsl });
+		materials.shader({ wgsl, discards: true });
+		materials.shader({ wgsl, discards: false });
+		materials.shader({ wgsl: compiledMaterial(), discards: true });
+		const plain = standardCustom(SHADING_CUSTOM_FIRST);
+		expect(shadings).toEqual([
+			plain | SHADING_CUSTOM_SHAPES_DEPTH,
+			plain | SHADING_CUSTOM_SHAPES_DEPTH,
+			plain,
+			standardCustom(SHADING_CUSTOM_FIRST + 1),
+		]);
+	});
+
 	test('marks WGSL that reads the scene depth, and checks its declaration', () => {
 		const { features, materials } = fakeCore();
 		const depth = { ...compiledMaterial(), sceneDepth: true };
@@ -2468,6 +2524,18 @@ describe('materials.shader', () => {
 		expect(sent).toEqual([
 			[SHADING_CUSTOM_FIRST, { variants: {}, locations: [0, 1, 5], textures: 0 }],
 		]);
+	});
+
+	test('names itself where a mesh lacks a list that its shader reads', () => {
+		const said = spyOn(console, 'error').mockImplementation(() => {});
+		const { materials } = fakeCore();
+		const wgsl = { ...compiledMaterial(), attributes: VERTEX_COLOR };
+		const custom = materials.shader({ wgsl, name: 'cloth' });
+		checkListsRead({}, () => ({ count: 4, format: 0 }), custom, 'createMesh');
+		expect(String(said.mock.calls[0]?.[0])).toStartWith(
+			'E1206: createMesh() got a mesh of 4 vertices that is valid but lacks the vertex list colors, which the shader of cloth reads',
+		);
+		said.mockRestore();
 	});
 
 	test('takes every standard option, and set changes the standard values', () => {

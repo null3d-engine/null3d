@@ -25,6 +25,7 @@ import type { ImageTable } from '../shared/images';
 import { importOnceMore } from '../shared/import-once-more';
 import { DrawingSteps, type FrameRecorder } from '../shared/metrics';
 import type { Tier } from '../shared/tier';
+import type { CapturedFrame } from '../workers/protocol';
 import { contextLoss, contextRestored, type GpuErrorReport } from './loss';
 import { freshSalt, saltShaders } from './shader-salt';
 
@@ -84,12 +85,7 @@ export interface Renderer extends CanvasHolder {
 	 * frame taken last again once they are built, since frames go on during the wait and `input` falls
 	 * behind; the returned frame names the list that drew the pixels, not `input`'s frame.
 	 */
-	capture(input: FrameInput): Promise<{
-		width: number;
-		height: number;
-		pixels: Uint8Array;
-		frame: number;
-	}>;
+	capture(input: FrameInput): Promise<CapturedFrame>;
 	/** Resolves with the browser's reason if it takes the GPU away; destroying the renderer does not. */
 	readonly lost: Promise<string>;
 	/**
@@ -99,6 +95,8 @@ export interface Renderer extends CanvasHolder {
 	confirmLoss(error: unknown): Promise<string | undefined>;
 	/** Acts out a loss of the GPU, as a driver reset would cause, so the page can test recovery. */
 	simulateLoss(): void;
+	/** See `Recoverable.keepOffered`. */
+	keepOffered?(done: AbortSignal): void;
 	/**
 	 * Resolves once the GPU has finished every frame submitted so far, with true, or once it was lost
 	 * before that, with false.

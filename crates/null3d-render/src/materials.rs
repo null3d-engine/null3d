@@ -131,6 +131,9 @@ pub struct CustomShading {
     /// True when its WGSL reads an instance's index or an object's id, which its vertex shader
     /// finds in the table of object ranges.
     pub object_ids: bool,
+    /// True when its fragment shader can leave a sample that its triangle covers, or write a depth
+    /// of its own, so a pass of its vertex shader alone draws another depth than its surface has.
+    pub shapes_depth: bool,
 }
 
 impl CustomShading {
@@ -146,6 +149,7 @@ impl CustomShading {
             row_values: true,
             caster: false,
             object_ids: false,
+            shapes_depth: false,
         })
     }
 }
@@ -240,7 +244,8 @@ impl Shading {
     }
 
     /// True when its shader is a whole shader of the sketch's, not built from the standard
-    /// material's template. Such a shader has no builds that skin in the vertex shader.
+    /// material's template. The skinning pass moves its vertices on WebGPU, and on WebGL2 the
+    /// matrix of each instance holds the vertex's skin.
     pub const fn is_full_shader(self) -> bool {
         matches!(self, Shading::Custom(custom) if !custom.row_values)
     }
@@ -256,6 +261,12 @@ impl Shading {
     /// reads an instance's index or an object's id.
     pub const fn reads_object_ids(self) -> bool {
         matches!(self, Shading::Custom(custom) if custom.object_ids)
+    }
+
+    /// True when its fragment shader decides which samples it covers or how deep they lie, as a
+    /// custom material's does whose WGSL discards pixels or writes its own depth.
+    pub const fn shapes_depth(self) -> bool {
+        matches!(self, Shading::Custom(custom) if custom.shapes_depth)
     }
 
     /// True when its shader reads the displacement map's values from the material's custom values:
@@ -392,6 +403,11 @@ pub mod feature {
     /// [`ALPHA_MASK`] the parts below the cutoff write nothing at all, so the surface cuts a shape
     /// out of the depth it holds.
     pub const NO_COLOR_WRITE: u32 = 1 << 28;
+    /// Both faces of each triangle draw into the shadow maps, each moved away from the light by a
+    /// share of its own depth slope, so ground that is no closed solid casts the side that the
+    /// light reaches and takes no stripes from it. The camera's view draws the faces that
+    /// [`DOUBLE_SIDED`] picks.
+    pub const CASTS_BOTH_FACES: u32 = 1 << 27;
     /// The material's WGSL moves its vertices by a vertex offset of its own, so its surface moves
     /// in every frame that the offset changes and its shadow follows it.
     pub const MOVING_VERTICES: u32 = 1 << 29;
@@ -403,6 +419,9 @@ pub mod feature {
     /// the mask bit and cut the shape of its shadow and its motion at the cutoff: a coverage
     /// function, or the surface's alpha.
     pub const CASTER_COVERAGE: u32 = 1 << 31;
+    /// What a surface that only casts shadows has: it writes no color and no depth, and it casts
+    /// from both faces. No camera's pass draws it, and no query of the scene meets it.
+    pub const ONLY_CASTS: u32 = NO_COLOR_WRITE | NO_DEPTH_WRITE | CASTS_BOTH_FACES;
     /// Every feature.
     pub const ALL: u32 = DOUBLE_SIDED
         | VERTEX_COLORS
@@ -432,6 +451,7 @@ pub mod feature {
         | IRIDESCENCE
         | ANISOTROPY
         | NO_COLOR_WRITE
+        | CASTS_BOTH_FACES
         | MOVING_VERTICES
         | STILL_CASTER
         | CASTER_COVERAGE;
@@ -762,6 +782,9 @@ pub mod param {
     /// intensity, which [`LIGHT_MAP_INTENSITY`] multiplies: one float. The debug views compare a
     /// texel with the black threshold at this scale, as the pixel probe does.
     pub const LIGHT_MAP_BAKE_SCALE: usize = 76;
+    /// How much the occlusion map also shades direct light, from 0 to 1. It shares the light map
+    /// scale's vec4f, which the shaders read only where an occlusion map draws.
+    pub const OCCLUSION_DIRECT: usize = 77;
     /// The first of the transforms that the row keeps apart from the base color map's: the row that
     /// gives u, 3 floats, then the row that gives v, 3 floats, and two spares that keep each pair on
     /// a texel boundary, for each map row slot from [`MapSlot::MetalRough`](super::MapSlot::MetalRough)
@@ -812,6 +835,7 @@ pub mod param {
             | METALNESS
             | ROUGHNESS
             | OCCLUSION_STRENGTH
+            | OCCLUSION_DIRECT
             | LIGHT_MAP_INTENSITY
             | LIGHT_MAP_MIN_RADIANCE
             | ALPHA_COVERAGE_SHIFT
@@ -2098,12 +2122,31 @@ impl MaterialTable {
         self.features.get(id as usize).copied().unwrap_or(0)
     }
 
+    /// True when a material's surface only casts shadows ([`feature::ONLY_CASTS`]).
+    pub fn only_casts(&self, id: u32) -> bool {
+        self.features(id) & feature::ONLY_CASTS == feature::ONLY_CASTS
+    }
+
     /// A live material's shading.
     pub fn shading(&self, id: u32) -> Result<Shading, MaterialError> {
         if !self.is_live(id) {
             return Err(MaterialError::Unknown(id));
         }
         Ok(self.shading[id as usize])
+    }
+
+    /// True when `material`, a mesh's material id plus one, or 0 for none, draws with a whole shader
+    /// of the sketch's.
+    pub(crate) fn draws_whole_shader(&self, material: u32) -> bool {
+        self.shading(material.wrapping_sub(1))
+            .is_ok_and(Shading::is_full_shader)
+    }
+
+    /// True when `material`, a mesh's material id plus one, or 0 for none, draws with a shader
+    /// whose fragment stage decides its depth or the samples it covers ([`Shading::shapes_depth`]).
+    pub(crate) fn shapes_depth(&self, material: u32) -> bool {
+        self.shading(material.wrapping_sub(1))
+            .is_ok_and(Shading::shapes_depth)
     }
 
     /// The ids that materials have taken, destroyed ones included.
@@ -2375,6 +2418,27 @@ mod tests {
     }
 
     #[test]
+    fn a_surface_only_casts_when_it_writes_nothing_and_casts_from_both_faces() {
+        const NEEDED: [u32; 3] = [
+            feature::NO_COLOR_WRITE,
+            feature::NO_DEPTH_WRITE,
+            feature::CASTS_BOTH_FACES,
+        ];
+        let every = NEEDED.iter().fold(0, |bits, bit| bits | bit);
+        let only_casts = |features: u32| {
+            let mut table = MaterialTable::with_capacity(1);
+            let material = table.create(Shading::Unlit, features, [1.0; 4]).unwrap();
+            table.only_casts(material)
+        };
+        assert!(only_casts(every));
+        assert!(only_casts(every | feature::ALPHA_MASK));
+        // A surface that still writes depth hides what lies behind it, so a camera must draw it.
+        for bit in NEEDED {
+            assert!(!only_casts(every & !bit), "without {bit:#x}");
+        }
+    }
+
+    #[test]
     fn custom_values_start_at_zero_and_change_apart_from_the_rows() {
         let mut table = MaterialTable::with_capacity(3);
         for _ in 0..3 {
@@ -2611,6 +2675,8 @@ mod tests {
             &[1.0; 2]
         );
         assert_eq!(row[param::OCCLUSION_STRENGTH], 1.0);
+        // An occlusion map leaves direct light whole, as glTF has it.
+        assert_eq!(row[param::OCCLUSION_DIRECT], 0.0);
         assert_eq!(row[param::LIGHT_MAP_INTENSITY], 1.0);
         // A light map with no least radiance draws every texel as the file holds it.
         assert_eq!(row[param::LIGHT_MAP_MIN_RADIANCE], 0.0);
@@ -2669,6 +2735,7 @@ mod tests {
             (param::ROUGHNESS, 1),
             (param::NORMAL_SCALE, 2),
             (param::OCCLUSION_STRENGTH, 1),
+            (param::OCCLUSION_DIRECT, 1),
             (param::LIGHT_MAP_INTENSITY, 1),
             (param::FLAGS, 1),
             (param::EMISSIVE_INTENSITY, 1),
@@ -2811,9 +2878,8 @@ mod tests {
     #[test]
     fn features_are_kept_and_flat_shading_no_fog_and_both_faces_are_flags_in_the_row() {
         let mut table = MaterialTable::with_capacity(4);
-        // Every bit of the word but one names a feature, so a material keeps the bits it gives.
-        // The free bit is left for a new feature.
-        assert_eq!(feature::ALL.count_zeros(), 1);
+        // Every bit of the word names a feature, so a material keeps the bits it gives.
+        assert_eq!(feature::ALL.count_zeros(), 0);
         let flat = feature::FLAT_SHADING | feature::DOUBLE_SIDED;
         table.create(Shading::Lit, flat, [1.0; 4]).unwrap();
         table

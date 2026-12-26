@@ -2,17 +2,24 @@
 // reports, or that ends it, reaches the page's failure handler, and a stop waits for the worker's
 // answer. A request that the worker never answers fails once its wait has taken longer than the
 // limit, so that a thread that stopped taking messages gives the page a named error.
-import { beforeEach, expect, test } from 'bun:test';
+import { beforeEach, expect, spyOn, test } from 'bun:test';
 import { otherVersion } from '../../../../tests/lib/other-version.ts';
 import type { EngineError } from '../errors/engine-error';
 import { setErrorFixes } from '../errors/engine-error';
 import { ERROR_FIXES } from '../errors/fixes';
+import {
+	missingVariantWarning,
+	receiveMissingVariants,
+	reportMissingVariant,
+} from '../gpu/variants';
 import { refusalText } from '../render/loss';
 import { BUILD_WAIT_LIMIT_MS } from '../render/scene-renderer';
 import { Slot } from '../shared/control';
+import { SETUP_STARTED } from '../shared/texture-progress';
 import { VERSION } from '../shared/version';
-import type { WorkerReply } from '../workers/protocol';
-import { EngineWorker, RETRY_REPLY_MS, routeJobReady, WORKER_REPLY_LIMIT_MS } from './engine';
+import { heardBytes, RETRY_REPLY_MS, SLOW_LOAD_MS } from '../shared/worker-start';
+import { relayMissingVariants, type WorkerReply } from '../workers/protocol';
+import { EngineWorker, resetMissingWords, routeJobReady, WORKER_REPLY_LIMIT_MS } from './engine';
 
 beforeEach(() => setErrorFixes(ERROR_FIXES));
 
@@ -43,6 +50,22 @@ function fakeWorker() {
 		raw: worker,
 		loadFailure,
 		threw,
+	};
+}
+
+/** Holds the clock that the code reads, so that a test passes time by hand. */
+function heldClock() {
+	// Whole milliseconds keep the sums exact, so that a wait ends on its last millisecond.
+	const start = Math.ceil(performance.now());
+	let passed = 0;
+	const spy = spyOn(performance, 'now').mockImplementation(() => start + passed);
+	// The page keeps the time of the last byte, which an earlier test may have moved ahead.
+	heardBytes();
+	return {
+		pass: (ms: number) => {
+			passed += ms;
+		},
+		restore: () => spy.mockRestore(),
 	};
 }
 
@@ -349,8 +372,8 @@ test('a request that the worker never answers fails once its wait has passed the
 	const { engineWorker, sent } = await started('render');
 	const timers = heldTimers();
 	try {
-		const answer = engineWorker.request({ type: 'capture' });
-		expect(sent).toEqual([{ type: 'capture' }]);
+		const answer = engineWorker.capture(false);
+		expect(sent).toMatchObject([{ type: 'capture', image: false }]);
 		expect(timers.armed()).toBe(1);
 		timers.fire();
 		await expect(answer).rejects.toThrow(
@@ -362,11 +385,12 @@ test('a request that the worker never answers fails once its wait has passed the
 });
 
 test('an answer resolves the request and takes the wait down with it', async () => {
-	const { engineWorker, reply } = await started('render');
+	const { engineWorker, reply, sent } = await started('render');
 	const timers = heldTimers();
 	try {
-		const answer = engineWorker.request({ type: 'capture' });
-		reply({ type: 'captured', width: 2, height: 2, pixels: new Uint8Array(16), frame: 1 });
+		const answer = engineWorker.capture(false);
+		const { id } = sent[0] as { id: number };
+		reply({ type: 'captured', id, width: 2, height: 2, pixels: new Uint8Array(16), frame: 1 });
 		await expect(answer).resolves.toMatchObject({ type: 'captured', width: 2 });
 		expect(timers.cleared).toHaveLength(1);
 		// The wait is gone, so nothing is left to fire.
@@ -378,13 +402,70 @@ test('an answer resolves the request and takes the wait down with it', async () 
 	}
 });
 
+test('two captures at once each get their own answer, whichever ends first', async () => {
+	const { engineWorker, reply, sent } = await started('render');
+	const image = engineWorker.capture(true);
+	const pixels = engineWorker.capture(false);
+	const [first, second] = sent as { id: number }[];
+	const frame = { width: 2, height: 2, pixels: new Uint8Array(16), frame: 1 };
+	reply({ type: 'captured', id: second?.id as number, ...frame });
+	reply({ type: 'captured-image', id: first?.id as number, image: new Blob() });
+	await expect(pixels).resolves.toMatchObject({ type: 'captured' });
+	await expect(image).resolves.toMatchObject({ type: 'captured-image' });
+});
+
+test('a capture that waits fails once the page lets go of the worker', async () => {
+	const { engineWorker } = await started('render');
+	const timers = heldTimers();
+	try {
+		const answer = engineWorker.capture(false).then(
+			() => 'captured',
+			(error: Error) => error.message,
+		);
+		engineWorker.detach();
+		await Promise.resolve();
+		expect(await Promise.race([answer, Promise.resolve('waiting')])).toBe('the engine stopped');
+	} finally {
+		timers.restore();
+	}
+});
+
+test('a worker that crashes fails every capture that waits', async () => {
+	const { threw, engineWorker, failures } = await started('render');
+	const settled = Promise.allSettled([engineWorker.capture(true), engineWorker.capture(false)]);
+	threw('boom');
+	expect(await settledYet(settled)).toBe(true);
+	for (const result of await settled) {
+		expect(result.status).toBe('rejected');
+		// The worker had started, so the capture hears of the crash and not of a failed start.
+		expect((result as PromiseRejectedResult).reason).toBe(failures[0]?.[0]);
+	}
+	expect(failures).toHaveLength(1);
+	expect(failures[0]?.[0].code).toBe('E1404');
+	expect(failures[0]?.[0].message).toContain('the render worker failed: boom');
+});
+
+test('an answer for the engine before reaches no capture of the engine that has the worker now', async () => {
+	const before = await started('render');
+	const gone = before.engineWorker.capture(false).catch(() => {});
+	before.engineWorker.detach();
+	await gone;
+	const now = await started('render');
+	const answer = now.engineWorker.capture(false);
+	const [old, mine] = [before.sent[0], now.sent[0]] as { id: number }[];
+	now.reply({ type: 'capture-failed', id: old?.id as number, message: 'the engine stopped' });
+	const frame = { width: 2, height: 2, pixels: new Uint8Array(16), frame: 1 };
+	now.reply({ type: 'captured', id: mine?.id as number, ...frame });
+	await expect(answer).resolves.toMatchObject({ type: 'captured' });
+});
+
 test('a wait on a hidden page starts over, since a hidden page draws no frames', async () => {
 	const { engineWorker } = await started('render');
 	const timers = heldTimers();
 	const was = page.document;
 	try {
 		page.document = { visibilityState: 'hidden' };
-		const answer = engineWorker.request({ type: 'capture' });
+		const answer = engineWorker.capture(false);
 		const settled = answer.then(
 			() => 'resolved',
 			(error: Error) => error.message,
@@ -488,6 +569,7 @@ test('the copy starts before the failed worker stops', () => {
 
 test('a copy that sends nothing fails the start with E1405, naming its script', async () => {
 	const timers = heldTimers();
+	const clock = heldClock();
 	try {
 		const first = fakeWorker();
 		const second = fakeWorker();
@@ -502,6 +584,7 @@ test('a copy that sends nothing fails the start with E1405, naming its script', 
 		first.loadFailure();
 		// The wait for the copy's first reply is armed while nothing else fails the start.
 		expect(timers.armed()).toBe(1);
+		clock.pass(RETRY_REPLY_MS);
 		timers.fire();
 		await expect(engineWorker.ready()).rejects.toThrow(
 			`the render worker did not start: its script at ${SCRIPT}, or a file that it imports, did not load, and a second copy sent nothing within ${RETRY_REPLY_MS / 1000} s.`,
@@ -516,8 +599,143 @@ test('a copy that sends nothing fails the start with E1405, naming its script', 
 		await engineWorker.stopDrawing();
 		expect(engineWorker.cleanStop).toBe(false);
 	} finally {
+		clock.restore();
 		timers.restore();
 	}
+});
+
+test("a copy's wait starts over while the core's bytes arrive", async () => {
+	const timers = heldTimers();
+	const clock = heldClock();
+	try {
+		const first = fakeWorker();
+		const second = fakeWorker();
+		const { events } = unwatched();
+		const engineWorker = new EngineWorker(
+			first.worker,
+			'render',
+			SCRIPT,
+			events,
+			() => second.worker,
+		);
+		const settled = engineWorker.ready().then(
+			() => 'ready',
+			(error: Error) => error.message,
+		);
+		first.loadFailure();
+		clock.pass(RETRY_REPLY_MS / 2);
+		heardBytes();
+		clock.pass(RETRY_REPLY_MS / 2);
+		timers.fire();
+		expect(await Promise.race([settled, Promise.resolve('waiting')])).toBe('waiting');
+		expect(timers.armed()).toBe(1);
+		// The wait counts from the last byte, not from the check before: the line or the copy is dead.
+		clock.pass(RETRY_REPLY_MS / 2);
+		timers.fire();
+		expect(await settled).toContain('a second copy sent nothing within');
+	} finally {
+		clock.restore();
+		timers.restore();
+	}
+});
+
+test('a copy that a slow line kept from loading gets a further copy, and one that was refused gets none', async () => {
+	const clock = heldClock();
+	try {
+		const copies = [fakeWorker(), fakeWorker(), fakeWorker(), fakeWorker()];
+		let started = 0;
+		const { events, restarts } = unwatched();
+		const next = () => copies[++started]?.worker as Worker;
+		const engineWorker = new EngineWorker(
+			copies[0]?.worker as Worker,
+			'render',
+			SCRIPT,
+			events,
+			next,
+		);
+		copies[0]?.loadFailure();
+		// The copy waits as long as a slow line needs, while the core's bytes arrive.
+		clock.pass(SLOW_LOAD_MS);
+		heardBytes();
+		copies[1]?.loadFailure();
+		expect(started).toBe(2);
+		// The page hears once that a worker did not load, not once for each copy.
+		expect(restarts).toEqual([['render', SCRIPT]]);
+		// The next one fails at once: the server refused it.
+		heardBytes();
+		copies[2]?.loadFailure();
+		expect(started).toBe(2);
+		await expect(engineWorker.ready()).rejects.toThrow('and a second copy failed too.');
+	} finally {
+		clock.restore();
+	}
+});
+
+test("a silent copy has longer than Safari's own limit of a minute, and 90 seconds at most", async () => {
+	const timers = heldTimers();
+	const clock = heldClock();
+	try {
+		const first = fakeWorker();
+		const second = fakeWorker();
+		const { events } = unwatched();
+		const engineWorker = new EngineWorker(
+			first.worker,
+			'render',
+			SCRIPT,
+			events,
+			() => second.worker,
+		);
+		const settled = engineWorker.ready().then(
+			() => 'ready',
+			(error: Error) => error.message,
+		);
+		first.loadFailure();
+		clock.pass(89_000);
+		timers.fire();
+		expect(await Promise.race([settled, Promise.resolve('waiting')])).toBe('waiting');
+		clock.pass(1000);
+		timers.fire();
+		expect(await settled).toContain('a second copy sent nothing within 90 s');
+	} finally {
+		clock.restore();
+		timers.restore();
+	}
+});
+
+test('a stop does not wait for a copy whose script has not run', async () => {
+	const first = fakeWorker();
+	const second = fakeWorker();
+	const { events } = unwatched();
+	const engineWorker = new EngineWorker(
+		first.worker,
+		'render',
+		SCRIPT,
+		events,
+		() => second.worker,
+	);
+	void engineWorker.ready().catch(() => {});
+	// A first worker still loads: it answers once its script runs, so its canvas stays usable.
+	expect(await settledYet(engineWorker.stopDrawing())).toBe(false);
+	first.loadFailure();
+	expect(await settledYet(engineWorker.stopDrawing())).toBe(true);
+	expect(engineWorker.cleanStop).toBe(false);
+	engineWorker.terminate();
+});
+
+test('a load failure that arrives after the worker was stopped starts no copy', () => {
+	const first = fakeWorker();
+	const { events, failures, restarts } = unwatched();
+	let copies = 0;
+	const engineWorker = new EngineWorker(first.worker, 'render', SCRIPT, events, () => {
+		copies++;
+		return fakeWorker().worker;
+	});
+	void engineWorker.ready().catch(() => {});
+	engineWorker.terminate();
+	first.loadFailure();
+	expect(copies).toBe(0);
+	expect(restarts).toEqual([]);
+	expect(failures).toEqual([]);
 });
 
 test('a reply from the copy ends the wait for it', () => {
@@ -607,6 +825,17 @@ test('a worker that ran its script keeps the messages that follow', async () => 
 	expect(fake.sent).toEqual([{ type: 'capture' }]);
 });
 
+test("the page hears that the sketch's setup begins", () => {
+	const fake = fakeWorker();
+	let started = 0;
+	const events = { ...unwatched().events, setupStarted: () => started++ };
+	new EngineWorker(fake.worker, 'sketch', SCRIPT, events);
+	fake.reply({ type: 'progress', role: 'sketch', step: 'sketch import started' });
+	expect(started).toBe(0);
+	fake.reply({ type: 'progress', role: 'sketch', step: SETUP_STARTED });
+	expect(started).toBe(1);
+});
+
 test('a loop that fails before the worker is ready fails the start', async () => {
 	const fake = fakeWorker();
 	const failures: EngineError[] = [];
@@ -643,4 +872,43 @@ test('a lost GPU reaches the page with the thread, the reason and the facts', ()
 	const facts = { cause: 'too-heavy', losses: 2, milliseconds: 2030 } as const;
 	fake.reply({ type: 'lost', role: 'render', reason: 'GPU hang', facts });
 	expect(lost).toEqual([['the render worker', 'GPU hang', facts]]);
+});
+
+test("a worker's missing variants reach the console, once for each shader that takes the joints", () => {
+	const { reply } = unstarted();
+	const page = globalThis as { __null3dMissingWords?: number[]; postMessage?: unknown };
+	const { postMessage } = page;
+	page.postMessage = (message: WorkerReply) => reply(message);
+	const warn = spyOn(console, 'warn').mockImplementation(() => {});
+	resetMissingWords();
+	try {
+		for (const role of ['sketch', 'render'] as const) {
+			relayMissingVariants(role);
+			reportMissingVariant('custom material 40', 0x40, true);
+			reportMissingVariant('custom material 41', 0x40, true);
+			reportMissingVariant('custom material 41', 0x42, true);
+			reportMissingVariant('engine template 7', 0x40);
+			reportMissingVariant('engine template 8', 0x40);
+		}
+		const said = warn.mock.calls.map(([text]) => String(text));
+		expect(said).toEqual([
+			missingVariantWarning('custom material 40', 0x40, true),
+			missingVariantWarning('custom material 41', 0x40, true),
+			missingVariantWarning('engine template 7', 0x40, false),
+		]);
+		// The list for a production build's check holds every word, also one that adds no warning.
+		expect(page.__null3dMissingWords).toEqual([0x40, 0x42]);
+		// The next engine on the page starts a list of its own and warns again.
+		resetMissingWords();
+		expect(page.__null3dMissingWords).toEqual([]);
+		reportMissingVariant('engine template 7', 0x40);
+		reportMissingVariant('custom material 40', 0x42, true);
+		expect(page.__null3dMissingWords).toEqual([0x40, 0x42]);
+		expect(warn).toHaveBeenCalledTimes(5);
+	} finally {
+		warn.mockRestore();
+		receiveMissingVariants();
+		page.postMessage = postMessage;
+		delete page.__null3dMissingWords;
+	}
 });

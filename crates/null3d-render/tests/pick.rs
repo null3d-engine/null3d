@@ -3,13 +3,14 @@
 
 mod common;
 
-use common::World;
+use common::{World, grid};
 use null3d_gpu::caps::Capabilities;
 use null3d_gpu::drawlist::{Op, format, pass_flags, template, texture_usage};
 use null3d_gpu::mock::MockBackend;
 use null3d_render::cpu_culled::{CpuCulledConfig, CpuCulledRenderer};
 use null3d_render::frame::{CanvasOutput, FrameBuilder};
 use null3d_render::gpu_driven::{GpuDrivenRenderer, RendererConfig};
+use null3d_render::materials::{Shading, feature};
 use null3d_render::output::{Antialias, SceneColor};
 use null3d_render::pick::PickRequest;
 
@@ -57,6 +58,43 @@ fn a_pick_draws_the_ids_against_the_scene_depth_and_reads_one_texel() {
     let (webgpu, webgl2) = worlds();
     check_pick(webgpu, false);
     check_pick(webgl2, true);
+}
+
+/// The pick pipelines that a pick makes over an object with a material of `features`, and whether
+/// the pick answers for the whole scene.
+fn pick_over<B: FrameBuilder>(mut world: World<B>, features: u32) -> (usize, bool) {
+    world.add_object_with(&grid(1, 1), Shading::Unlit, features);
+    let mut mock = MockBackend::with_capabilities(Capabilities::MSAA_FLOAT16);
+    let mut commands = world.step(&mut mock, true);
+    world.renderer.settings_mut().set_pick(PickRequest {
+        x: 4.0,
+        y: 3.0,
+        ring: 0,
+        slot: SLOT,
+        destination: DESTINATION,
+    });
+    commands.extend(world.step(&mut mock, true));
+    let made = operands(&commands, Op::CreateRenderPipeline);
+    let picks = made.iter().filter(|p| p[1] == template::PICK).count();
+    (picks, world.renderer.pick_covers_scene())
+}
+
+/// No query meets an object that only casts shadows, so a pick makes no pipeline for it and still
+/// answers for the whole scene.
+#[test]
+fn a_pick_passes_through_an_object_that_only_casts_shadows() {
+    // The object shows both faces, which no other object of the scene does, so its pick needs a
+    // pipeline of its own.
+    let seen = feature::DOUBLE_SIDED | feature::CASTS_BOTH_FACES;
+    let unseen = feature::DOUBLE_SIDED | feature::ONLY_CASTS;
+    let [seen, unseen] = [seen, unseen].map(|features| {
+        let (webgpu, webgl2) = worlds();
+        (pick_over(webgpu, features), pick_over(webgl2, features))
+    });
+    for (seen, unseen) in [(seen.0, unseen.0), (seen.1, unseen.1)] {
+        assert_eq!(seen, (unseen.0 + 1, true));
+        assert!(unseen.1, "the pick answers for the scene");
+    }
 }
 
 fn check_pick<B: FrameBuilder>(mut world: World<B>, rows_from_bottom: bool) {
@@ -248,6 +286,60 @@ fn a_pick_waits_for_its_pipelines_and_records_no_read_until_they_are_built() {
         "the frame that has the pipelines draws the pick and reads its pixel"
     );
     assert!(world.renderer.settings().pick().is_none());
+}
+
+#[test]
+fn a_pick_whose_shader_file_does_not_load_leaves_the_answer_to_a_ray() {
+    let (webgpu, webgl2) = worlds();
+    check_lost_pick(webgpu, template::PICK);
+    check_lost_pick(webgl2, template::PICK);
+    let (webgpu, webgl2) = worlds();
+    check_lost_pick(webgpu, template::PICK_RESOLVE);
+    check_lost_pick(webgl2, template::PICK_RESOLVE);
+}
+
+/// Loses the pick's build of template `lost` while a pick waits for it. The next frame must still
+/// read, so no later pick waits behind this one, and say that its answer is not the GPU's.
+fn check_lost_pick<B: FrameBuilder>(mut world: World<B>, lost: u32) {
+    let mut mock = MockBackend::with_capabilities(Capabilities::MSAA_FLOAT16);
+    world.step(&mut mock, true);
+    let request = PickRequest {
+        x: 4.0,
+        y: 3.0,
+        ring: 0,
+        slot: SLOT,
+        destination: DESTINATION,
+    };
+    world.renderer.settings_mut().set_pick(request);
+    // No pipeline of the frame that asks is built yet.
+    let before = world.frame.wrapping_sub(1);
+    world.pipelines_built = before;
+    let asked = world.step(&mut mock, true);
+    let ids: Vec<u32> = operands(&asked, Op::CreateRenderPipeline)
+        .into_iter()
+        .filter(|words| words[1] == lost)
+        .map(|words| words[0])
+        .collect();
+    assert!(!ids.is_empty(), "the pick asks for the build");
+    for id in ids {
+        world.renderer.pipeline_lost(id);
+    }
+    world.pipelines_built = before;
+    let waiting = world.step(&mut mock, true);
+    assert!(
+        operands(&waiting, Op::ReadBuffer).is_empty(),
+        "the pick waits for its other build"
+    );
+    // The other build is ready, and the lost one never is.
+    world.pipelines_built = world.frame.wrapping_sub(1);
+    let answered = world.step(&mut mock, true);
+    assert_eq!(
+        operands(&answered, Op::ReadBuffer).len(),
+        1,
+        "the pick with a lost build of template {lost} reads"
+    );
+    assert!(world.renderer.settings().pick().is_none());
+    assert!(!world.renderer.pick_covers_scene(), "a ray answers instead");
 }
 
 #[test]

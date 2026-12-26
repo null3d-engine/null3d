@@ -5,13 +5,16 @@
 // 2. The asset tool optimizes each one, as a project's build would: quantized meshes compressed
 //    with meshopt, and KTX2 textures.
 // 3. Each optimized model takes its KTX2 textures into its own binary chunk, so one file holds the
-//    whole model. A page then loads it by its address alone, and a build copies one file.
+//    whole model. A page then loads it by its address alone, and a build copies one file. A scene that
+//    asks for lean normals gets its normal maps encoded again, shaped for the file's compression.
 //
 // BLENDER names Blender's executable, which defaults to the one on the path.
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
+import { loadEncoder } from '../../../packages/cli/src/assets/encoder.js';
 import { run as optimize } from '../../../packages/cli/src/assets/optimize.js';
+import { type Codec, encodeLayers, leanNormal } from '../surfaces/layers';
 
 /** The threads that Blender runs with in every build. */
 const BLENDER_THREADS = 4;
@@ -20,6 +23,15 @@ const BIN_CHUNK = 0x004e4942;
 
 interface Gltf {
 	images?: { uri?: string; bufferView?: number; mimeType?: string }[];
+	textures?: { source?: number; extensions?: { KHR_texture_basisu?: { source: number } } }[];
+	materials?: {
+		name?: string;
+		normalTexture?: { index: number };
+		pbrMetallicRoughness?: {
+			baseColorTexture?: { index: number };
+			metallicRoughnessTexture?: { index: number };
+		};
+	}[];
 	bufferViews?: { buffer: number; byteOffset?: number; byteLength: number }[];
 	buffers?: { byteLength: number; uri?: string }[];
 	nodes?: { name?: string; mesh?: number; extensions?: { MSFT_lod?: { ids: number[] } } }[];
@@ -64,14 +76,119 @@ function writeGlb(json: Gltf, bin: Uint8Array): Uint8Array {
 	return out;
 }
 
-/** Moves each image that the model names by address into its binary chunk, after its other data. */
-function pack(file: string): Uint8Array {
+/** The images that the model's materials read as normal maps, by their place in the file's list. */
+function normalImages(json: Gltf): ReadonlySet<number> {
+	const found = new Set<number>();
+	for (const { normalTexture } of json.materials ?? []) {
+		const texture = normalTexture && json.textures?.[normalTexture.index];
+		const image = texture?.extensions?.KHR_texture_basisu?.source ?? texture?.source;
+		if (image !== undefined) found.add(image);
+	}
+	return found;
+}
+
+/** The arrays that hold the maps of a model's layered materials: each one's map and how it encodes. */
+const LAYER_ARRAYS = {
+	color: { map: 'baseColorTexture', codec: { format: 'etc1s', srgb: true, quality: 200 } },
+	normal: { map: 'normalTexture', codec: { format: 'uastc', srgb: false, quality: 3 } },
+	rough: { map: 'metallicRoughnessTexture', codec: { format: 'etc1s', srgb: false, quality: 200 } },
+} as const satisfies Record<string, { map: string; codec: Codec }>;
+
+type LayerMap = (typeof LAYER_ARRAYS)[keyof typeof LAYER_ARRAYS]['map'];
+
+/** The place of a material's map in the file's list of textures. */
+function mapOf(
+	material: NonNullable<Gltf['materials']>[number],
+	map: LayerMap,
+): number | undefined {
+	const holder = map === 'normalTexture' ? material : material.pbrMetallicRoughness;
+	return (holder as Partial<Record<LayerMap, { index: number }>> | undefined)?.[map]?.index;
+}
+
+/**
+ * Packs the maps of a raw model's materials into three texture arrays, one layer for each name in
+ * `parts` and in that order, so every one of those materials draws with the same textures. All the
+ * maps of one array have one size.
+ */
+async function layerArrays(
+	raw: string,
+	parts: readonly string[],
+): Promise<Map<keyof typeof LAYER_ARRAYS, Uint8Array>> {
+	const { json, bin } = readGlb(readFileSync(raw));
+	const basis = await loadEncoder();
+	const made = new Map<keyof typeof LAYER_ARRAYS, Uint8Array>();
+	for (const [name, { map, codec }] of Object.entries(LAYER_ARRAYS)) {
+		const images = parts.map((part) => {
+			const material = json.materials?.find((found) => found.name === part);
+			const texture = material && mapOf(material, map);
+			const image = texture === undefined ? undefined : json.textures?.[texture]?.source;
+			const view = image === undefined ? undefined : json.images?.[image]?.bufferView;
+			const at = view === undefined ? undefined : json.bufferViews?.[view];
+			if (!at) throw new Error(`${raw} has no ${map} for ${part}`);
+			const start = at.byteOffset ?? 0;
+			return bin.subarray(start, start + at.byteLength);
+		});
+		made.set(name as keyof typeof LAYER_ARRAYS, encodeLayers(basis, images, codec));
+	}
+	return made;
+}
+
+/** Takes the maps off the named materials, and the textures and images that nothing else uses. */
+function dropMaps(json: Gltf, parts: readonly string[]): void {
+	const slots = Object.values(LAYER_ARRAYS).map(({ map }) => map);
+	const other = (json.materials ?? []).find(
+		(material) => 'occlusionTexture' in material || 'emissiveTexture' in material,
+	);
+	if (other) throw new Error(`${other.name} has a map of a kind that this step does not move`);
+	const kept = new Set<number>();
+	for (const material of json.materials ?? [])
+		for (const map of slots) {
+			const texture = mapOf(material, map);
+			if (texture === undefined) continue;
+			if (!parts.includes(material.name ?? '')) kept.add(texture);
+			else if (map === 'normalTexture') delete material.normalTexture;
+			else delete material.pbrMetallicRoughness?.[map];
+		}
+	const textures = json.textures ?? [];
+	const order = [...kept].sort((a, b) => a - b);
+	const imageOf = (texture: number) =>
+		textures[texture]?.extensions?.KHR_texture_basisu?.source ?? textures[texture]?.source ?? 0;
+	const images = [...new Set(order.map(imageOf))].sort((a, b) => a - b);
+	for (const material of json.materials ?? [])
+		for (const map of slots) {
+			const holder = map === 'normalTexture' ? material : material.pbrMetallicRoughness;
+			const slot = (holder as Partial<Record<LayerMap, { index: number }>> | undefined)?.[map];
+			if (slot) slot.index = order.indexOf(slot.index);
+		}
+	json.textures = order.map((texture) => {
+		const { source, extensions, ...rest } = textures[texture] ?? {};
+		const image = images.indexOf(imageOf(texture));
+		return extensions?.KHR_texture_basisu
+			? { ...rest, extensions: { ...extensions, KHR_texture_basisu: { source: image } } }
+			: { ...rest, source: image };
+	});
+	json.images = images.map((image) => json.images?.[image] ?? {});
+}
+
+/**
+ * Moves each image that the model names by address into its binary chunk, after its other data.
+ * `encode` may write a normal map anew on the way. The materials that `layered` names lose their
+ * maps, which lie in texture arrays of their own.
+ */
+async function pack(
+	file: string,
+	encode?: (ktx2: Uint8Array) => Promise<Uint8Array>,
+	layered: readonly string[] = [],
+): Promise<Uint8Array> {
 	const { json, bin } = readGlb(readFileSync(file));
+	if (layered.length > 0) dropMaps(json, layered);
+	const normals = normalImages(json);
 	const parts = [bin];
 	let length = bin.length;
-	for (const image of json.images ?? []) {
+	for (const [place, image] of (json.images ?? []).entries()) {
 		if (image.uri === undefined) continue;
-		const bytes = readFileSync(join(dirname(file), decodeURIComponent(image.uri)));
+		const found = readFileSync(join(dirname(file), decodeURIComponent(image.uri)));
+		const bytes = encode && normals.has(place) ? await encode(found) : found;
 		const gap = (4 - (length % 4)) % 4;
 		parts.push(new Uint8Array(gap), bytes);
 		length += gap;
@@ -189,6 +306,13 @@ export interface SceneModels {
 	readonly leaves?: readonly string[];
 	/** Node name prefixes whose meshes keep float positions, so their node origins stay put. */
 	readonly floatPositions?: readonly string[];
+	/** True to encode the normal maps again with `leanNormal`, about half the size of the tool's. */
+	readonly leanNormals?: boolean;
+	/**
+	 * The materials of a model whose maps the build packs into three texture arrays beside it, one
+	 * layer for each, in this order. Their maps then stand in no file of their own.
+	 */
+	readonly layers?: Readonly<Record<string, readonly string[]>>;
 	/**
 	 * Options that the script gets when the command line does not give them, such as the folder of
 	 * a scene's inputs.
@@ -232,6 +356,8 @@ export async function buildScene(
 		swaying,
 		leaves = [],
 		floatPositions = [],
+		leanNormals = false,
+		layers = {},
 		options = {},
 		cards,
 	}: SceneModels,
@@ -287,7 +413,16 @@ export async function buildScene(
 				...(leaves.includes(model) ? ['--lod'] : []),
 			]);
 			if (code !== 0) throw new Error(`The asset tool failed on ${model}.glb`);
-			const packed = pack(join(optimized, `${model}.glb`));
+			const packed = await pack(
+				join(optimized, `${model}.glb`),
+				leanNormals ? leanNormal : undefined,
+				layers[model],
+			);
+			if (layers[model])
+				for (const [name, array] of await layerArrays(raw, layers[model])) {
+					writeFileSync(join(resolve(out), `${model}-${name}.ktx2`), array);
+					console.log(`${model}-${name}.ktx2: ${(array.length / 1024).toFixed(0)} KB`);
+				}
 			const mismatched = levelMismatches(packed);
 			if (mismatched.length > 0)
 				throw new Error(

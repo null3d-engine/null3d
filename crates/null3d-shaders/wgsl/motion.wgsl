@@ -22,9 +22,9 @@ enable draw_index;
 #ifdef CARDS
 #import null3d::mesh::{thinned}
 #endif
-#import null3d::motion::{last_transform, motion_block}
+#import null3d::motion::{last_places, last_transform}
 #import null3d::motion_math::surface_motion
-#import null3d::vertex::{mesh_position, transform_point}
+#import null3d::vertex::{mesh_position}
 #ifndef WEBGL2
 #import null3d::motion::{LastIn}
 #endif
@@ -152,8 +152,9 @@ fn vs(v: VertexIn, i: InstanceIn, l: LastIn) -> VertexOut {
     let relative = relative_position(found, now);
     var out: VertexOut;
     out.clip = clip_of(found, relative);
-    out.still = motion_block.last_view_proj * vec4f(relative, 1.0);
-    out.last = motion_block.last_view_proj * vec4f(transform_point(last, then), 1.0);
+    let places = last_places(found, last, relative, then);
+    out.still = places.still;
+    out.last = places.last;
 #ifdef ALPHA_MASK
     out.material = found.material;
     out.uv = vec4f(mesh_uv(v.uv0), mesh_second_uv(v.uv1));

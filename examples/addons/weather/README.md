@@ -25,7 +25,7 @@ rain.setVisible(false);
 
 | Option | Default | What it sets |
 | --- | --- | --- |
-| `layers` | Layer 0 | The layers that the rain draws on. A scene's effect layer keeps it out of a clearance guard and a reflection |
+| `layers` | Layer 0 | The layers that the rain draws on. A scene's effect layer keeps it out of a ray for solid objects and a reflection |
 | `color` | A cool gray blue, `[0.34, 0.42, 0.55]` | The light that the streaks give off, as a linear color. The streaks are not lit, so a scene gives them its light |
 | `streaks` | 4,800 | The streaks in the box of air |
 | `reach` | 62 | How far the box reaches either side of the camera, in meters. The box is 58 m tall |
@@ -53,7 +53,7 @@ library items the block uses:
 
 ```wgsl
 #import null3d::noise::{value2}
-#import null3d::reflection::{reflection_uv}
+#import null3d::reflection::{rippled_reflection}
 
 struct Uniforms {
     // The scene's own values, then the add-on's three vectors.

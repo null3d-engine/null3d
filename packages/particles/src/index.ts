@@ -6,6 +6,18 @@ import { VERSION } from './version';
 
 checkAddonVersion('@null3d/particles', VERSION);
 
+export type { LeafOutline, LeafShape } from './leaf-mesh';
+export type {
+	LaidLeaf,
+	LeafCrown,
+	LeafGround,
+	LeafStone,
+	LeafWater,
+	LeafWind,
+	Leaves,
+	LeavesOptions,
+} from './leaves';
+export { createLeaves } from './leaves';
 export type {
 	EmitterShape,
 	ParticleBurst,

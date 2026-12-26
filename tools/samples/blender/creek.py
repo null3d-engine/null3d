@@ -848,6 +848,8 @@ def build_cave(mat, rng):
 #   limit    the largest surface error a lower level may have, as a share of the height, which
 #            `level_error` measures for each level of the wood and of the bodies
 #   bark     the bark's mean color in the concept, which the wood's vertex colors bring it to
+#   plate    the width of the bark's plates, in meters
+#   sway     how far the finished tree winds to its side and to its front, in meters, as `wound` says
 #   bare     the share of the wood's height that carries no pad
 #   stub     the shortest limb, as a share of the wood's height, that carries a pad; twig is the
 #            length of bare wood at a limb's end, as such a share, that `trim_twigs` cuts where no
@@ -880,36 +882,38 @@ def build_cave(mat, rng):
 #            layer falls for each meter out from where its limbs leave, and stagger how far each
 #            pad moves up or down at random
 #   cards    needle cards at the full level; up and depth place them as `crown_cards` says, and
-#            card, lift, scatter, centered, cells, fold, bend, tint and shade shape them as
+#            card, lift, scatter, centered, upright, cells, fold, bend, tint and shade shape them as
 #            `leaf_part` says
-#   body     the size of each pad's body against the pad; bodies gives its sides around and its
-#            rows up at the full level and each lower one, and underside how much darker its
-#            underside is
+#   body     the size of each pad's body against the pad, thin how much flatter it is, and so how
+#            much lower it lies under the needles; bodies gives its sides around and its
+#            rows up at the full level and each lower one, underside how much darker its underside
+#            is, and core its light against the cards', low where it should read as the shade between
+#            the leaves and not as a surface of its own
 # The tall trunk, which the wide pine and the narrow one are both finished from.
 TALL_TRUNK = dict(
     raw='pine-tall/model.glb', sha256='907b52ee4e6bed5b47760243d8f4e917b194c23a962bda28531d47cbc7884cd6',
-    turn=-90, height=7.5, sink=0.08, limit=0.03, bark=(0.25, 0.22, 0.18),
+    turn=-90, height=7.5, sink=0.08, limit=0.03, bark=(0.27, 0.205, 0.165), plate=0.12, sway=(0.34, 0.12),
 )
 PINES = {
     'pine-tall': dict(
         TALL_TRUNK, wood=(14000, 6500, 4500),
         fan=(0.3, (3.6, 3.0, 2.4), (0.65, 1.65, 2.0, 1.75, 1.5)), wire=0.6, span=(0.42, 0.86), rigid=0.3, climb=(0.25, 0.6, 0.4, 0.0), bare=0.38, stub=0.12, twig=0.12, snug=1.0, tubes=True,
         keep=0.45, girth=0.08, drop=0.5, sag=0.2, prune=True, gap=0.14, pad=(1.0, 1.35, 1.1), vary=0.45, crest=(0.32, 0.0, 0.33),
-        taper=0.5, spacing=2.0, slope=1.5, flatten=0.9, hold=0.9, level=50, floor=0.3, deep=(1.4,), flat=3.0, rise=0.1, droop=0.1, stagger=0.3,
+        taper=0.5, spacing=2.0, slope=1.5, flatten=0.9, hold=0.9, level=50, floor=0.3, deep=(1.4,), flat=4.4, rise=0.1, droop=0.1, stagger=0.1,
         inner=0.1,
-        body=0.6, bodies=((10, 5), (6, 3), (5, 2)), underside=0.05,
-        cards=3600, up=0.6, depth=0.2, card=0.35, lift=0.6, scatter=0.2, centered=0.5, cells=(0, 1, 2),
-        fold=0.06, bend=0.55, tint=(0.585, 0.823, 0.518), shade=0.8,
+        body=0.55, thin=0.45, core=0.28, bodies=((10, 5), (6, 3), (5, 2)), underside=0.3,
+        cards=2100, up=0.5, depth=0.45, card=0.5, lift=0.3, scatter=0.25, centered=0.25, upright=0.7, cells=(0, 1, 2),
+        fold=0.06, bend=0.55, tint=(0.585, 0.823, 0.518), shade=0.5,
     ),
     'pine-low': dict(
         raw='pine-low/model.glb', sha256='0220c9fd94322434bc66b47af260208f4e9ad72e964db39c67ef41973101569f',
-        turn=-90, height=3.4, sink=0.15, wood=(8000, 3000, 1000), limit=0.03, bark=(0.17, 0.11, 0.055),
+        turn=-90, height=3.4, sink=0.15, wood=(8000, 3000, 1000), limit=0.03, bark=(0.26, 0.195, 0.155), plate=0.085, sway=(0.12, 0.05),
         fan=(0.3, (0.8,), (0.50,)), rigid=0.25, climb=(0.3, 0.3, 1.5, 0.35), bare=0.3, stub=0.12, twig=0.25, keep=0.3, girth=0.12, drop=0.08, sag=0.3, prune=True,
         gap=0.055, pad=(0.6, 0.46), taper=0.6, spacing=2.2, slope=2.0, flatten=0.8, hold=1.0, level=70,
-        floor=0.3, spread=2.0, deep=(0.5,), flat=2.2, rise=0.1, droop=0.35, stagger=0.15, inner=0.0,
-        body=0.45, bodies=((10, 5), (6, 3), (5, 2)), underside=0.1,
-        cards=3400, up=0.6, depth=0.3, card=0.3, lift=0.6, scatter=0.2, centered=0.5, cells=(0, 1, 2),
-        fold=0.08, bend=0.55, tint=(0.652, 0.861, 0.283), shade=0.7,
+        floor=0.3, spread=2.0, deep=(0.5,), flat=3.2, rise=0.1, droop=0.3, stagger=0.06, inner=0.0,
+        body=0.5, thin=0.45, core=0.28, bodies=((10, 5), (6, 3), (5, 2)), underside=0.3,
+        cards=2000, up=0.5, depth=0.45, card=0.4, lift=0.3, scatter=0.25, centered=0.25, upright=0.7, cells=(0, 1, 2),
+        fold=0.08, bend=0.55, tint=(0.652, 0.861, 0.283), shade=0.5,
     ),
     # The concept's top pine: the tall trunk with its limbs kept short, broad from its rounded top
     # down, about four fifths as wide as it is tall.
@@ -917,18 +921,120 @@ PINES = {
         TALL_TRUNK, height=7.1, wood=(12000, 4500, 1500),
         fan=(0.3, (1.4, 1.2, 1.0), (0.55, 1.0, 1.55, 1.55, 1.55)), wire=0.5, span=(0.4, 0.82), rigid=0.3, climb=(0.25, 0.6, 0.4, 0.0), bare=0.38, stub=0.12, twig=0.16, snug=1.0,
         keep=0.45, girth=0.1, drop=0.4, sag=0.3, prune=True, cap=False, gap=0.1, pad=(0.5, 1.0, 0.9), vary=0.45, crest=(0.6, 0.0, 0.45),
-        taper=0.2, spacing=2.9, slope=2.5, flatten=0.5, hold=0.9, level=50, floor=0.37, deep=(0.8,), flat=2.8, rise=0.1, droop=0.12, stagger=0.25,
+        taper=0.2, spacing=2.9, slope=2.5, flatten=0.5, hold=0.9, level=50, floor=0.37, deep=(0.8,), flat=4.2, rise=0.1, droop=0.12, stagger=0.1,
         inner=0.1,
-        body=0.6, bodies=((10, 5), (6, 3), (5, 2)), underside=0.05,
-        cards=2600, up=0.6, depth=0.2, card=0.35, lift=0.6, scatter=0.2, centered=0.5, cells=(0, 1, 2),
-        fold=0.06, bend=0.55, tint=(0.657, 0.740, 0.622), shade=0.8,
+        body=0.55, thin=0.45, core=0.28, bodies=((10, 5), (6, 3), (5, 2)), underside=0.3,
+        cards=1600, up=0.5, depth=0.45, card=0.5, lift=0.3, scatter=0.25, centered=0.25, upright=0.7, cells=(0, 1, 2),
+        fold=0.06, bend=0.55, tint=(0.657, 0.740, 0.622), shade=0.5,
     ),
 }
 
-# The needles' colors: the olive of the concept's tall pines; the low pine's tint makes it a little
-# yellower, as the concept's low pines are.
-NEEDLE_TONES = ((0.53, 0.54, 0.27), (0.55, 0.56, 0.29))
+# The needles' colors: a dark blue-green, which the low pine's tint makes a little yellower.
+NEEDLE_TONES = ((0.38, 0.46, 0.37), (0.41, 0.49, 0.36))
 NEEDLE_TWIG = (0.25, 0.2, 0.15)
+
+
+def pine_atlas(size, rng, tones):
+    """
+    A pine's needles in two tones: three cells of a branched twig from the middle of the bottom
+    edge, with an upward fan of a few long, stiff needles at each twig's end, dark at the twig and
+    lighter at the tips. The needles are few and stand well apart, so the sky still shows between them
+    where a card covers a few dozen pixels, and a fan never closes into a leaf. The last cell is the
+    opaque mat of short needles that the pads' bodies wear, as `needle_atlas` paints it.
+    """
+    cell, offsets = cells(size)
+    out = needle_atlas(size, rng, tones, NEEDLE_TWIG, mat=True)
+    for oy, ox in offsets[:3]:
+        tile = np.zeros((cell, cell, 4), np.float32)
+        fans = [((0.5, 0.4), 0.0, 9, 0.56), ((0.3, 0.1), 0.65, 7, 0.5), ((0.7, 0.12), -0.65, 7, 0.5)]
+        for (x, y), turn, count, reach in fans:
+            x, y, turn = x + rng.normal(0, 0.03), y + rng.normal(0, 0.02), turn + rng.normal(0, 0.1)
+            paint_line(tile, (0.5, 0.0), (x, y), 0.009, NEEDLE_TWIG)
+            tuft = 0.85 + 0.3 * rng.random()
+            for j in range(count):
+                a = math.pi / 2 + turn + 1.2 * (2 * (j + 0.35 + 0.3 * rng.random()) / count - 1)
+                long = reach * (0.75 + 0.25 * rng.random())
+                at = [(x + math.cos(a) * long * t, y + math.sin(a) * long * t) for t in (0.0, 0.3, 1.0)]
+                at = [(min(0.98, max(0.02, u)), min(0.98, max(0.02, v))) for u, v in at]
+                tone = np.array(tones[j % 2]) * tuft * (0.85 + 0.3 * rng.random())
+                paint_line(tile, at[0], at[1], 0.006, tone * 0.75)
+                paint_line(tile, at[1], at[2], 0.0125, tone * 1.1)
+        out[oy:oy + cell, ox:ox + cell] = tile
+    return dilate(out)
+
+
+def texel_places(obj, size):
+    """The point of the object's surface, in meters, at each texel of a map of `size` texels, and which texels hold one."""
+    mesh = obj.data
+    mesh.calc_loop_triangles()
+    corners = np.empty(len(mesh.loop_triangles) * 3, np.int32)
+    mesh.loop_triangles.foreach_get('loops', corners)
+    vertices = np.empty(len(mesh.loops), np.int32)
+    mesh.loops.foreach_get('vertex_index', vertices)
+    uv = np.empty(len(mesh.loops) * 2, np.float32)
+    mesh.uv_layers[0].data.foreach_get('uv', uv)
+    corners = corners.reshape(-1, 3)
+    at = uv.reshape(-1, 2)[corners] * size
+    co = positions(mesh)[vertices][corners]
+    a, b = at[:, 1] - at[:, 0], at[:, 2] - at[:, 0]
+    area = 0.5 * np.abs(a[:, 0] * b[:, 1] - a[:, 1] * b[:, 0])
+    which = np.repeat(np.arange(len(corners)), np.minimum(np.ceil(area * 5).astype(int) + 3, 20000))
+    r = np.random.default_rng(SEED).random((len(which), 2))
+    r = np.where(r.sum(axis=1, keepdims=True) > 1, 1 - r, r)
+    share = np.stack([1 - r.sum(axis=1), r[:, 0], r[:, 1]], axis=1)[..., None]
+    texel = np.clip((at[which] * share).sum(axis=1).astype(int), 0, size - 1)
+    places = np.zeros((size, size, 3))
+    held = np.zeros((size, size), bool)
+    places[texel[:, 1], texel[:, 0]] = (co[which] * share).sum(axis=1)
+    held[texel[:, 1], texel[:, 0]] = True
+    return places, held
+
+
+def plated(obj, maps, size, plate):
+    """
+    Lays an old pine's bark over a raw trunk's maps: long plates about `plate` meters across, each a
+    little lighter or darker than the next, with dark, deep cracks between them. The plates lie on the
+    trunk itself, so no seam of the texture cuts one.
+    """
+    def shrink(texels):
+        while texels.shape[0] > size:
+            texels = half(texels)
+        return texels.copy()
+
+    places, held = texel_places(obj, size)
+    p = places / np.array([plate, plate, 2.2 * plate])
+    p += 0.35 * np.sin(p[..., [1, 2, 0]] * 1.7 + np.array([0.3, 1.1, 2.0]))
+    # Slower waves pull the plates to uneven sizes, so they never read as a pattern.
+    p += 0.8 * np.sin(p[..., [2, 0, 1]] * 0.55 + np.array([1.9, 0.4, 2.7]))
+    weather = 0.5 + 0.25 * np.sin(places[..., 2] * 2.3 + 1.7 * np.sin(places[..., 0] * 5)) + 0.25 * np.sin(places[..., 1] * 7 + places[..., 2])
+    base = np.floor(p).astype(np.int64)
+    nearest, second = np.full(p.shape[:2], 9.0), np.full(p.shape[:2], 9.0)
+    tone = np.zeros(p.shape[:2])
+    for step in np.ndindex(3, 3, 3):
+        c = base + np.array(step) - 1
+        seed = (c[..., 0] * 73856093 ^ c[..., 1] * 19349663 ^ c[..., 2] * 83492791) & 0x7FFFFFFF
+        jitter = np.stack([(seed * k % 1009) / 1009 for k in (1, 7, 31)], axis=-1)
+        d = np.linalg.norm(c + jitter - p, axis=-1)
+        closer = d < nearest
+        second = np.where(closer, nearest, np.minimum(second, d))
+        tone = np.where(closer, (seed * 53 % 997) / 997, tone)
+        nearest = np.minimum(nearest, d)
+    rise = smoothstep(0.02, 0.3, second - nearest)
+    rise = np.where(held, rise, 1.0)
+    color = shrink(maps['Base Color'])
+    warm = np.stack([0.97 + 0.08 * tone, np.full_like(tone, 0.96), 0.97 - 0.05 * tone], axis=-1)
+    color[..., :3] *= (0.3 + 0.7 * rise)[..., None] * np.where(held[..., None], warm * (0.55 + 0.3 * tone + 0.4 * weather)[..., None], 1.0)
+    out = {**maps, 'Base Color': color}
+    if maps['Normal'] is not None:
+        raw = shrink(maps['Normal'])
+        cracks = normal_map(rise, 5)[..., :3] * 2 - 1
+        slopes = raw[..., :3] * 2 - 1
+        slopes[..., :2] += cracks[..., :2] / np.maximum(cracks[..., 2:3], 0.2)
+        raw[..., :3] = slopes / np.linalg.norm(slopes, axis=-1, keepdims=True) * 0.5 + 0.5
+        out['Normal'] = raw
+    if maps['Roughness'] is not None:
+        out['Roughness'] = shrink(maps['Roughness'])
+    return out
 
 
 def import_raw(path, name, height, turn, sink=0.0, gap=0.03):
@@ -1377,6 +1483,14 @@ def held(points, pads, grow):
     return inside_any
 
 
+def roomy(pads):
+    """
+    The pads, each at least a third as thick as it is wide, for finding the wood that belongs to
+    one: a flat pad rests on its limb, so the limb's end lies just under it and not inside it.
+    """
+    return [(c, Vector((r.x, r.y, max(r.z, 0.33 * min(r.x, r.y)))), n) for c, r, n in pads]
+
+
 def cap_trunk(plant, spec, middles, limb, axis):
     """
     Hides the trunk's top end in a pad, as a pruned pine's leader ends inside its top layer, when
@@ -1492,7 +1606,7 @@ def trim_twigs(obj, plant, bearers, spec, ends, inverse, middles, distance, pare
     # lower third, so the wood that bears the dome's clumps stays.
     c, r, _ = max(plant.pads, key=lambda pad: pad[0].z)
     gone = (z > c.z - (2 / 3 * r.z if 'crest' in spec else 0.0)) | (clear & (
-        ~borne | (~held(middles, plant.pads, spec.get('snug', 2.0)) & (z > spec['bare'] * height) & near)
+        ~borne | (~held(middles, roomy(plant.pads), spec.get('snug', 2.0)) & (z > spec['bare'] * height) & near)
     ))
     if spec.get('prune'):
         # The crown is pruned to its outline: no wood reaches out past its pads, nor hangs far
@@ -1526,7 +1640,7 @@ def trim_twigs(obj, plant, bearers, spec, ends, inverse, middles, distance, pare
     # A pad whose wood was all cut would float, so it goes too, unless it rests on a pad that
     # keeps its wood, as the side clumps of the top's dome rest on its middle.
     co = positions(mesh)
-    borne = [held(co, [pad], 2.0).any() for pad in plant.pads]
+    borne = [held(co, [pad], 2.0).any() for pad in roomy(plant.pads)]
     plant.pads = [
         pad for pad, own in zip(plant.pads, borne)
         if own or any(kept and held(np.array([pad[0]]), [other], 4.0)[0] for other, kept in zip(plant.pads, borne))
@@ -1562,7 +1676,9 @@ def pad_bodies(builder, plant, spec, around, rings):
     top, reach = plant_top(plant), plant_reach(plant)
     center = Vector(np.array([tuple(c) for c, _, _ in plant.pads]).mean(axis=0))
     shade = spec.get('shade', 0.35)
-    bodies = [(c, Vector((r.x * spec['body'], r.y * spec['body'], r.z * spec['body']))) for c, r, _ in plant.pads]
+    thin = spec.get('thin', 1.0)
+    bodies = [(c - Vector((0, 0, 0.35 * (1 - thin) * r.z)), Vector((r.x * spec['body'], r.y * spec['body'], r.z * spec['body'] * thin)))
+              for c, r, _ in plant.pads]
     for index, ((c, r), (_, _, branch)) in enumerate(zip(bodies, plant.pads)):
         rows = []
         for i in range(rings + 1):
@@ -1572,7 +1688,9 @@ def pad_bodies(builder, plant, spec, around, rings):
             for j in range(around + 1):
                 a = 2 * math.pi * j / around
                 n = Vector((spread * math.cos(a), spread * math.sin(a), lift))
-                p = c + Vector((n.x * r.x, n.y * r.y, n.z * r.z))
+                # Lumps break the outline, so the body never reads as a smooth ball between the needles.
+                rough = 1 + 0.3 * noise.noise(Vector((n.x * 2.3 + index * 5.1, n.y * 2.3, n.z * 2.3)))
+                p = c + Vector((n.x * r.x, n.y * r.y, n.z * r.z)) * rough
                 normal = Vector((n.x / r.x, n.y / r.y, n.z / r.z)).normalized()
                 out = p - center
                 out = out.normalized() if out.length > 1e-4 else normal
@@ -1580,7 +1698,7 @@ def pad_bodies(builder, plant, spec, around, rings):
                 ao = shade + (1 - shade) * float(smoothstep(-0.7, 0.7, 0.8 * normal.z + 0.5 * rim - 0.1))
                 # A layer is lighter on top and darker underneath, which is half of why it reads as a layer.
                 ao *= 1 - spec['underside'] * float(smoothstep(0.0, -0.8, normal.z))
-                color = tuple(ao * 0.85 * k for k in spec['tint'])
+                color = tuple(ao * spec.get('core', 0.85) * k for k in spec['tint'])
                 sway = (0.75 * max(0.0, p.z) / top + 0.35 * math.hypot(p.x, p.y) / reach, branch_phase(branch))
                 uv = (0.52 + 0.46 * j / around, 0.52 + 0.46 * t)
                 row.append((builder.vertex(p, uv, color, (normal + out * spec['bend']).normalized(), sway), p))
@@ -1791,6 +1909,13 @@ def round_limbs(obj, plant, tiers, middles, axis, phase, shade, name):
         light = (0.55 + 0.45 * smoothstep(0.0, 1.0, p.z)) * (1 - 0.35 * under)
         return tuple(float(light * c) for c in shade)
 
+    pads = roomy(plant.pads)
+
+    def pads_near(p):
+        """The pads that hold a point, each as (how far out in the pad it lies, the pad's middle)."""
+        out = ((((p.x - c.x) / r.x) ** 2 + ((p.y - c.y) / r.y) ** 2 + ((p.z - c.z) / r.z) ** 2, c) for c, r, _ in pads)
+        return [near for near in out if near[0] < 1]
+
     builder = Builder()
     for tier in tiers:
         for _, _, cells in tier:
@@ -1802,13 +1927,23 @@ def round_limbs(obj, plant, tiers, middles, axis, phase, shade, name):
                 pick.append(cells[-1])
             points = [Vector(tuple(middles[c])) for c in pick]
 
-            def under_a_pad(p):
-                return any(((p.x - c.x) / r.x) ** 2 + ((p.y - c.y) / r.y) ** 2 < 1.3 for c, r, _ in plant.pads)
-
-            last = max((i for i, p in enumerate(points) if under_a_pad(p)), default=-1)
+            # The limb ends in the last pad that it passes through at the pad's own height, and turns up
+            # into that pad's heart, so no bare end shows. A limb that meets no pad is left out.
+            homes = [min(pads_near(p), default=None, key=lambda near: near[0]) for p in points]
+            last = max((i for i, home in enumerate(homes) if home), default=-1)
             if last < 2:
                 continue
+            heart = homes[last][1]
             points = points[:last + 1]
+            points[-1] = points[-1].lerp(heart, 0.5)
+            points[-1].z = heart.z
+            # A limb rises or runs level to its pad: it keeps close to the line between its ends, and
+            # its corners round off, so no thin wood hangs in a hook under the crown.
+            for i in range(1, len(points) - 1):
+                level = points[0].lerp(points[-1], i / (len(points) - 1))
+                points[i] = Vector((points[i].x, points[i].y, max(points[i].z, level.z - 0.04)))
+            for _ in range(4):
+                points = [points[0]] + [(a + 2 * b + c) / 4 for a, b, c in zip(points, points[1:], points[2:])] + [points[-1]]
             radii = [0.055 * (1 - 0.55 * (i / max(len(points) - 1, 1))) for i in range(len(points))]
 
             def sway_of(p, share, cells=cells, pick=pick):
@@ -1827,6 +1962,32 @@ def round_limbs(obj, plant, tiers, middles, axis, phase, shade, name):
     bpy.ops.object.join()
 
 
+def wound(meshes, plant, spec):
+    """
+    Winds the finished tree about its upright line, as wind and age bend an old pine: it leans one way
+    low down, comes back past the middle and ends over its foot. Every part moves sideways by its height
+    alone, so each limb still ends in its own pad.
+    """
+    side, front = spec['sway']
+    turn = 2 * math.pi / (0.92 * spec['height'])
+
+    def aside(z):
+        z = np.maximum(z, 0.0)
+        return side * np.sin(turn * z), front * np.sin(1.4 * turn * z)
+
+    for mesh in meshes:
+        co = positions(mesh)
+        dx, dy = aside(co[:, 2])
+        co[:, 0] += dx
+        co[:, 1] += dy
+        mesh.vertices.foreach_set('co', co.astype(np.float32).ravel())
+        mesh.update()
+    for c, _, _ in plant.pads:
+        dx, dy = aside(c.z)
+        c.x += float(dx)
+        c.y += float(dy)
+
+
 def build_pine(name, spec, raw, leaf_mat, rng):
     """
     The pine's wood and pad bodies objects at each level and its needle cards object, its pads, its
@@ -1840,6 +2001,7 @@ def build_pine(name, spec, raw, leaf_mat, rng):
     if found != spec['sha256']:
         raise SystemExit(f"{path} is not the raw trunk that {name} is built from: its SHA-256 is {found}, not {spec['sha256']}")
     wood, maps = import_raw(path, f'{name}-raw', spec['height'], spec['turn'], spec['sink'])
+    maps = plated(wood, maps, 512, spec['plate'])
     wood.data.materials.append(raw_bark(maps, name, 512))
     # The vertex colors bring the bark's mean color to the concept's.
     shade = linear(spec['bark']) / np.maximum(linear(maps['Base Color'][..., :3].reshape(-1, 3).mean(axis=0)), 1e-3)
@@ -1881,8 +2043,12 @@ def build_pine(name, spec, raw, leaf_mat, rng):
         level = {'wood': decimated(wood, spec['wood'][k], f'{name}-wood-{k}', keep), 'bodies': bodies(k)}
         for part, obj in level.items():
             # Each level's error is measured, and one past the limit stops the build.
-            errors[f'{name}-{part}'].append(level_error(obj, full[part], limit=spec['limit'] * spec['height']))
+            # A coarser level never switches in before a finer one, however close their errors.
+            found = level_error(obj, full[part], limit=spec['limit'] * spec['height'])
+            before = errors[f'{name}-{part}']
+            before.append(max(found, round(1.1 * before[-1], 4)) if before else found)
         objects += list(level.values())
+    wound({o.data for o in objects}, plant, spec)
     raw_mesh = wood.data
     bpy.data.objects.remove(wood)
     bpy.data.meshes.remove(raw_mesh)
@@ -1906,7 +2072,7 @@ GARDEN_TONES = {
 }
 # How much darker a kind's cut-out tufts paint than the mat beneath them: the cards that face the
 # sky catch its light, and the clipped shrub's tufts would otherwise speckle its ball white.
-GARDEN_TUFT_SHADE = {'azalea': 1.0, 'clipped': 0.84, 'pale': 1.0}
+GARDEN_TUFT_SHADE = {'azalea': 1.0, 'clipped': 1.25, 'pale': 1.0}
 # The autumn clump's shrubs' main colors, which multiply their pale leaves, one shrub each in a
 # seeded order: gold and yellow orange for half the shrubs, two dull olives and a brown, as the
 # concept's low growth is gold broken with dull green. Each shrub also has a second tone: rust for
@@ -1916,13 +2082,11 @@ CLUMP_TONES = ((0.58, 0.5, 0.2), (0.58, 0.43, 0.19), (0.38, 0.39, 0.16), (0.36, 
                (0.56, 0.44, 0.19))
 CLUMP_RUST = (0.48, 0.24, 0.13)
 CLUMP_OLIVE = (0.38, 0.39, 0.16)
-# The rim conifer's sprays, from the twig outward: the concept's dark olive deep in the spray, olive
-# along it and a lighter golden olive at its tip (references/plants/checklist.md and the plant
-# review: hue about 58 to 60, lightness 0.16 to 0.29, golden tips).
-CONIFER_TONES = ((0.14, 0.15, 0.05), (0.3, 0.3, 0.12), (0.5, 0.46, 0.2))
+# The rim conifer's needles: the concept's dark olive, with some a little more golden.
+CONIFER_TONES = ((0.34, 0.36, 0.18), (0.42, 0.4, 0.19))
 # How each mound's leaves are painted: a tuft's leaf length and count, then the mat's, with
 # lengths in shares of an atlas cell.
-GARDEN_PAINT = {'azalea': (0.09, 260, 0.04, 5000), 'clipped': (0.05, 700, 0.03, 8000), 'pale': (0.08, 300, 0.04, 5000)}
+GARDEN_PAINT = {'azalea': (0.13, 90, 0.05, 4000), 'clipped': (0.1, 150, 0.045, 5000), 'pale': (0.08, 300, 0.04, 5000)}
 
 
 def leaf_clump(tile, rng, count, length, tones, patch, opaque):
@@ -2025,52 +2189,6 @@ def mound(rng, across, high, swells, swell, uneven, flat, core=0.8):
         branch = plant.branch([Vector((0, 0, 0)), middle], [0.015, 0.008], 1)
         plant.pad(tuple(middle), (size, size, sunk), branch)
     return plant
-
-
-def conifer_atlas(size, rng):
-    """
-    The rim conifer's sprays in a 2 x 2 atlas. Three cells each hold a spray from the bottom middle:
-    a twig with side shoots, all clad in short needles that run from dark olive deep in the spray
-    to golden olive at its tip. The last cell is an opaque mat of short needles every way, dark with
-    a golden speckle, for the body.
-    """
-    cell, offsets = cells(size)
-    out = np.zeros((size, size, 4), np.float32)
-    deep, olive, gold = (np.array(t) for t in CONIFER_TONES)
-
-    def tone_at(t):
-        # Dark deep in the spray, olive along it and golden over its outer part.
-        return deep + (olive - deep) * min(1.0, t * 2.5) + (gold - olive) * min(1.0, max(0.0, (t - 0.35) / 0.55))
-
-    for k, (oy, ox) in enumerate(offsets):
-        tile = np.zeros((cell, cell, 4), np.float32)
-        if k == 3:
-            tile[..., :3] = (deep + olive) * 0.5
-            tile[..., 3] = 1.0
-            for _ in range(14000):
-                base = (rng.random(), rng.random())
-                lean = rng.random() * 2 * math.pi
-                tone = tone_at(rng.random() ** 1.5) * (0.75 + 0.5 * rng.random())
-                paint_line(tile, base, (base[0] + 0.03 * math.cos(lean), base[1] + 0.03 * math.sin(lean)), 2.5 / cell, tone)
-        else:
-            shoots = [((0.5, 0.03), (0.5 + rng.normal(0, 0.04), 0.95), 0.0)]
-            for j in range(7):
-                t = 0.12 + 0.7 * j / 7 + 0.04 * rng.random()
-                side = 1 if j % 2 else -1
-                start = (0.5, t)
-                shoots.append((start, (0.5 + side * (0.18 + 0.12 * rng.random()) * (1.1 - t), t + 0.12 + 0.08 * rng.random()), t))
-            for start, end, t0 in shoots:
-                paint_line(tile, start, end, 0.006, tuple(deep * 1.2))
-                for n in range(160):
-                    a = rng.random()
-                    at = (start[0] + (end[0] - start[0]) * a, start[1] + (end[1] - start[1]) * a)
-                    t = min(1.0, at[1])
-                    lean = math.atan2(end[1] - start[1], end[0] - start[0]) + (rng.random() - 0.5) * 1.6
-                    length = 0.04 + 0.05 * rng.random()
-                    tone = tone_at(t) * (0.8 + 0.4 * rng.random())
-                    paint_line(tile, at, (at[0] + length * math.cos(lean), at[1] + length * math.sin(lean)), 0.009, tone)
-        out[oy:oy + cell, ox:ox + cell] = tile
-    return dilate(out)
 
 
 def tiered(rng, across, high, tiers, around, lean):
@@ -2246,19 +2364,22 @@ def cushion(builder, waves, across, high, around, rings, cell, scale):
 # barely moves, moss less.
 GARDEN_TUFTS = {'lift': 0.5, 'scatter': 0.3, 'centered': 0.5, 'fold': 0.1, 'bend': 0.75, 'tent': False,
                 'shade': 0.5, 'underside': 0.35, 'body': 0.92, 'tint': (1.0, 1.0, 1.0)}
+# A shrub's tufts stand up and out from its body at every angle, so its outline is leaves, and the
+# body lies in their shade.
+SHRUB_SPRAYS = {'centered': 0.3, 'lift': 0.3, 'scatter': 0.5, 'shade': 0.45, 'body': 0.84, 'core': 0.42}
 GARDEN = {
     'azalea': {'across': 1.8, 'high': 0.65, 'swells': 12, 'swell': 0.34, 'uneven': 0.25, 'flat': 0.3,
-               'tufts': 600, 'card': 0.11, 'cell': 0, 'scale': 0.5, 'sway': 0.45, 'bodies': ((10, 6), (8, 4), (6, 4))},
+               'tufts': 900, 'card': 0.16, 'cell': 0, 'scale': 0.5, 'sway': 0.45, 'sprays': SHRUB_SPRAYS, 'bodies': ((10, 6), (8, 4), (6, 4))},
     'clipped-shrub': {'across': 1.8, 'high': 1.05, 'swells': 9, 'swell': 0.38, 'uneven': 0.35, 'flat': 0.2, 'core': 0.9,
-                      'tufts': 900, 'card': 0.08, 'cell': 1, 'scale': 0.4, 'sway': 0.3,
+                      'tufts': 640, 'card': 0.2, 'cell': 1, 'scale': 0.4, 'sway': 0.3, 'sprays': {**SHRUB_SPRAYS, 'shade': 0.65, 'core': 0.6},
                       'bodies': ((10, 6), (8, 4), (6, 4))},
     'moss-cushion': {'across': 1.4, 'high': 0.3, 'cell': 2, 'matt': True, 'scale': 1.6, 'sway': 0.08, 'bodies': ((32, 6), (16, 4), (10, 3))},
     'autumn-clump': {'across': 2.2, 'high': 0.6, 'shrubs': 6, 'swells': 4, 'swell': 0.42, 'uneven': 0.6, 'flat': 0.45,
                      'tufts': 900, 'card': 0.12, 'cell': 3, 'scale': 0.5, 'sway': 0.5, 'bodies': ((8, 5), (6, 4), (5, 3)),
                      'sprays': {'centered': 0.25, 'lift': 0.35, 'scatter': 0.4, 'body': 0.82}},
     'rim-conifer': {'across': 2.2, 'high': 1.3, 'tiers': 4, 'around': 7, 'lean': 0.0, 'needles': True,
-                    'tufts': 1400, 'card': 0.45, 'cell': 3, 'tuft_cells': (0, 1, 2), 'scale': 0.5, 'sway': 0.35,
-                    'sprays': {'lift': 0.35, 'scatter': 0.3, 'centered': 0.2, 'fold': 0.12, 'slant': -0.25, 'shade': 0.78, 'body': 0.6},
+                    'tufts': 700, 'card': 0.45, 'cell': 3, 'tuft_cells': (0, 1, 2), 'scale': 0.5, 'sway': 0.35,
+                    'sprays': {'lift': 0.35, 'scatter': 0.3, 'centered': 0.2, 'fold': 0.1, 'upright': 0.6, 'shade': 0.6, 'body': 0.6, 'core': 0.35},
                     'bodies': ((8, 4), (7, 3), (6, 3))},
 }
 
@@ -2347,22 +2468,22 @@ def build_ground_plant(name, spec, tuft_mat, mat_mat, rng, ident):
 #   hang     a limb whose end hangs this many meters below where it leaves its parent is a broken
 #            one, and so is one whose end stays below `low` of the height, under the crown; each
 #            is cut back to a stub `stub` meters past `clear`
-#   taper    the length over which each limb's blunt end is rounded off, in meters
+#   taper    the length over which each limb narrows to a point, in meters
 #   base     the crown's base, as a share of the height: no pad grows below it
 #   clear    no pad grows nearer the trunk's axis than this, in meters
 #   spacing  the distance between pads along a limb, in meters
 #   past     how far the last pad stands out past the limb's end along the limb, as the leaves reach
 #            past the wood: in full on a limb that rises, a third of it on one that runs level
-#   layers, settle and droop lay the pads in tiers, as `maple_crown` says
+#   layers, wave, settle, free, droop and ragged lay the pads in tiers, as `maple_crown` says
 #   pad      a pad's half-width and half-height, in meters
 #   cards, up, depth, card, lift, scatter, centered, cells, fold, bend, tint and shade as the
 #            pines' needles take them
 MAPLE = dict(
     raw='maple-trunk/model.glb', sha256='76d0d36f36251f12098c2a9b72234224318ae7911e360eef70109c5d6c11dd63',
     turn=-90, height=5.2, sink=0.1, wood=(14000, 5000, 1600), limit=0.04, bark=(0.52, 0.39, 0.27),
-    hang=0.3, low=0.3, stub=0.3, taper=0.35, base=0.32, clear=0.35, spacing=0.5, past=0.9, pad=(0.66, 0.17),
-    layers=7, settle=0.6, droop=0.4,
-    cards=7000, up=0.55, depth=0.06, card=0.26, lift=0.55, scatter=0.25, centered=0.4, cells=(0, 1, 2, 3),
+    hang=0.3, low=0.3, stub=0.3, taper=1.1, base=0.36, clear=0.35, spacing=0.55, past=1.1, pad=(0.8, 0.09),
+    layers=5, wave=0.34, settle=0.75, free=0.3, droop=1.0, ragged=0.55,
+    cards=7000, up=0.55, depth=0.06, card=0.26, lift=0.2, scatter=0.18, centered=0.4, cells=(0, 1, 2, 3),
     fold=0.1, bend=0.6, tint=(1.0, 1.0, 1.0), shade=0.3, warm=0.9,
 )
 # The leaves' pale tones, a little warmer or cooler leaf by leaf, so the color that the scene gives
@@ -2371,7 +2492,7 @@ MAPLE_PALE = ((0.97, 0.95, 0.92), (0.98, 0.93, 0.88), (0.95, 0.95, 0.86), (0.86,
 MAPLE_TWIG = (0.32, 0.28, 0.26)
 # The colors that the previews give the three kinds of copy, from the concept's maples: red,
 # orange and yellow.
-MAPLE_TINTS = {'red': (1.0, 0.54, 0.32), 'orange': (1.0, 0.65, 0.32), 'yellow': (1.0, 0.74, 0.32)}
+MAPLE_TINTS = {'red': (0.8, 0.18, 0.15), 'orange': (0.92, 0.45, 0.15), 'yellow': (0.94, 0.68, 0.19)}
 
 
 def maple_leaf(tile, middle, angle, length, tone, patch):
@@ -2425,10 +2546,13 @@ def maple_crown(spec, ends, middles, distance, parent, kept, rng):
     trunk, a pad every `spacing` meters of wood that stands above the crown's base and clear of the
     trunk, one on the limb's end, so no cut end shows, and one past it, as `past` says. Each pad but
     the one on the end settles `settle` of the way onto the nearest of `layers` heights between the
-    crown's base and the wood's top; every pad droops by `droop` meters at the crown's rim and
-    narrows toward it, so the sprays lie in tapering tiers with dark and limbs between them. A pad
-    nearer than most of the spacing to one already grown is left out. Limb k's pads hang from
-    branch k + 1, whose phase its wood carries.
+    crown's base and the wood's top, but for a share `free` of the pads, which stay where their wood
+    is, so some leaves fill the gaps between the tiers. A tier's height wanders by `wave` meters
+    round the trunk. Every pad droops by up to `droop` meters toward the crown's rim, the higher ones
+    most, and narrows toward it, so each tier bends down at its ends and the top closes as a dome.
+    The outline is uneven: by its bearing and its tier, a pad past the limb's end reaches up to
+    `ragged` less or more of `past`. A pad nearer than most of the spacing to one already grown is
+    left out. Limb k's pads hang from branch k + 1, whose phase its wood carries.
     """
     plant = Plant()
     height = spec['height']
@@ -2436,7 +2560,15 @@ def maple_crown(spec, ends, middles, distance, parent, kept, rng):
     half, thick = spec['pad']
     base = spec['base'] * height
     reach = float(np.hypot(middles[:, 0], middles[:, 1]).max())
-    tiers = np.linspace(base + thick, float(middles[:, 2].max()), spec['layers'])
+    top = float(middles[:, 2].max())
+    tiers = np.linspace(base + thick, top, spec['layers'])
+    turns = rng.random((spec['layers'], 2)) * 2 * math.pi
+
+    def wander(p, tier):
+        """A slow wave round the trunk, from -1 to 1, of a tier's own."""
+        bearing = math.atan2(p.y, p.x)
+        return 0.6 * math.sin(2 * bearing + turns[tier][0]) + 0.4 * math.sin(3 * bearing + turns[tier][1])
+
     for k, e in enumerate(ends):
         path = root_path(e, parent)
         branch = plant.branch([Vector(middles[path[0]]), Vector(middles[e])], [0.05, 0.02], 1)
@@ -2445,7 +2577,9 @@ def maple_crown(spec, ends, middles, distance, parent, kept, rng):
         tip = Vector(middles[e])
         along = tip - Vector(middles[path[max(0, len(path) - 6)]])
         along = along.normalized() if along.length > 1e-3 else Vector((0, 0, 1))
-        spots = [(tip, False), (tip + along * spec['past'] * (1 + 2 * max(0.0, along.z)) / 3, True)]
+        own = int(np.argmin(np.abs(tiers - tip.z)))
+        past = spec['past'] * (1 + spec['ragged'] * wander(tip, (own + 1) % len(tiers)))
+        spots = [(tip, False), (tip + along * past * (1 + 2 * max(0.0, along.z)) / 3, True)]
         mark = spec['spacing']
         for c in reversed(path):
             if distance[e] - distance[c] < mark:
@@ -2456,8 +2590,11 @@ def maple_crown(spec, ends, middles, distance, parent, kept, rng):
             if p.z < base or math.hypot(p.x, p.y) < spec['clear']:
                 continue
             out = min(1.0, math.hypot(p.x, p.y) / reach)
-            layer = float(tiers[np.argmin(np.abs(tiers - p.z))])
-            q = Vector((p.x, p.y, p.z + (layer - p.z) * (spec['settle'] if settles else 0.0) - spec['droop'] * out * out))
+            tier = int(np.argmin(np.abs(tiers - p.z)))
+            layer = float(tiers[tier]) + spec['wave'] * wander(p, tier)
+            settles = settles and rng.random() > spec['free']
+            bend = spec['droop'] * out * out * (0.35 + 0.65 * max(0.0, p.z - base) / (top - base))
+            q = Vector((p.x, p.y, p.z + (layer - p.z) * (spec['settle'] if settles else 0.0) - bend))
             if any((q - c).length < 0.7 * spec['spacing'] for c, _, _ in plant.pads):
                 continue
             size = half * (0.8 + 0.4 * rng.random()) * (1.15 - 0.45 * out)
@@ -2465,19 +2602,50 @@ def maple_crown(spec, ends, middles, distance, parent, kept, rng):
     return plant
 
 
-def taper_ends(obj, ends, inverse, middles, distance, limb, length):
+def taper_ends(obj, ends, inverse, middles, distance, parent, limb, length):
     """
-    Rounds off each limb's blunt end: over its last `length` meters of wood, the wood draws in
-    toward the limb's middle line, to a fifth of its girth at the very end.
+    Draws each limb's blunt end out to a point: over its last `length` meters, or most of a shorter
+    limb, the wood narrows evenly toward the limb's middle line, to a twig at the very end. The
+    middle line runs through the middles of the slices that lie equally far along the wood.
     """
     mesh = obj.data
     co = positions(mesh)
-    left = distance[np.asarray(ends)[limb[inverse]]] - distance[inverse]
-    pull = 0.8 * np.clip(1 - left / length, 0, 1)
-    co = co + (middles[inverse] - co) * pull[:, None]
-    mesh.vertices.foreach_set('co', co.astype(np.float32).ravel())
+    out = co.copy()
+    far = distance[inverse]
+    of = limb[inverse]
+    slice_length = 0.06
+    for k, end in enumerate(ends):
+        own = np.where(of == k)[0]
+        if not len(own):
+            continue
+        last, first = distance[end], far[own].min()
+        reach = min(length, 0.8 * (last - first))
+        own = own[far[own] > last - reach]
+        if reach < 2 * slice_length or not len(own):
+            continue
+        left = np.maximum(last - far[own], 0.0)
+        slices = (left / slice_length).astype(int)
+        # A slice takes only the wood round the limb's own path, not a twig that runs beside it.
+        path, cell = [], end
+        while cell >= 0 and distance[cell] > last - reach:
+            path.append(cell)
+            cell = parent[cell]
+        steps = np.array([last - distance[c] for c in path])
+        beside = np.stack([np.interp(left, steps, middles[path][:, axis]) for axis in range(3)], axis=1)
+        near = np.linalg.norm(co[own] - beside, axis=1) < 0.2
+        own, left, slices = own[near], left[near], slices[near]
+        if not len(own):
+            continue
+        count = np.bincount(slices)
+        line = np.stack([np.bincount(slices, co[own, axis]) for axis in range(3)], axis=1)
+        held = np.where(count > 0)[0]
+        line = line[held] / count[held][:, None]
+        at = left / slice_length - 0.5
+        middle = np.stack([np.interp(at, held, line[:, axis]) for axis in range(3)], axis=1)
+        pull = 0.93 * np.clip(1 - left / reach, 0, 1)
+        out[own] += (middle - co[own]) * pull[:, None]
+    mesh.vertices.foreach_set('co', out.astype(np.float32).ravel())
     mesh.update()
-
 
 def cut_wood(obj, gone):
     """
@@ -2520,7 +2688,7 @@ def build_maple(name, spec, raw, leaf_mat, rng):
     broken = {k for k, (e, s) in enumerate(zip(ends, starts))
               if middles[e][2] < middles[s][2] - spec['hang'] or middles[e][2] < spec['low'] * spec['height']}
     plant = maple_crown(spec, ends, middles, distance, parent, set(range(len(ends))) - broken, rng)
-    taper_ends(wood, ends, inverse, middles, distance, limb, spec['taper'])
+    taper_ends(wood, ends, inverse, middles, distance, parent, limb, spec['taper'])
     pine_wood(wood, plant, inverse, limb_phases(ends, starts, distance, parent, limb), shade)
     # Each is cut where it stands out past the trunk, so the trunk's own wood, which may lead to a
     # low limb from the foot, stays whole.
@@ -2558,6 +2726,43 @@ def tinted(mat, name, tint):
     mix.inputs[7].default_value = (*linear(tint), 1.0)
     links.new(mix.outputs[2], socket)
     return copy
+
+
+# The share of a plant's vertex colors that its file stores, as the scene knows it: some go a little
+# past one, and only colors up to one fit the small numbers that the other plants' colors take.
+COLOR_SHARE = 0.5
+# The steps from 0 to 1 of the plants' sway coordinates. Normalized 16-bit numbers hold each step
+# exactly, so no thin triangle falls flat when the asset tool packs them.
+SWAY_STEPS = 257
+
+
+def write_plants(path, objects, masked, levels):
+    """
+    Exports a file of plants whose meshes all store their vertices alike, so the scene draws them with
+    fewer builds of its plant shader. The colors go out at their share, and the sway in
+    its steps.
+    """
+    meshes = {o.data for o in objects if o.type == 'MESH'}
+
+    def scale_colors(factor):
+        for mesh in meshes:
+            attr = mesh.color_attributes.active_color
+            colors = np.empty(len(attr.data) * 4, np.float32)
+            attr.data.foreach_get('color', colors)
+            colors.reshape(-1, 4)[:, :3] *= factor
+            attr.data.foreach_set('color', colors)
+
+    for mesh in meshes:
+        layer = mesh.uv_layers.get('Sway')
+        if layer is None:
+            continue
+        sway = np.empty(len(layer.data) * 2, np.float32)
+        layer.data.foreach_get('uv', sway)
+        layer.data.foreach_set('uv', np.round(sway * SWAY_STEPS) / SWAY_STEPS)
+    scale_colors(COLOR_SHARE)
+    counts = export(path, objects, masked, levels)
+    scale_colors(1 / COLOR_SHARE)
+    return counts
 
 
 def main():
@@ -2630,7 +2835,7 @@ def main():
     if wanted:
         raw = raw_folder()
         needles = material(
-            'needles', image('needles', needle_atlas(1024, np.random.default_rng((SEED, 50)), NEEDLE_TONES, NEEDLE_TWIG, mat=True)),
+            'needles', image('needles', pine_atlas(1024, np.random.default_rng((SEED, 50)), NEEDLE_TONES)),
             cutout=True, roughness=0.7,
         )
         pines = []
@@ -2640,7 +2845,7 @@ def main():
             pines += objects
             crowns[name] = (plant, ends, tiers, cut)
             errors.update(measured)
-        report.update(export(os.path.join(out, 'pines.glb'), pines, {'needles'}, errors))
+        report.update(write_plants(os.path.join(out, 'pines.glb'), pines, {'needles'}, errors))
         files.append('pines.glb')
 
     # The garden's ground plants, after the pines, from streams of their own, so they too leave
@@ -2656,7 +2861,7 @@ def main():
         moss_mat = material('garden-moss', mats_image, roughness=1.0)
         moss_mat.node_tree.nodes.get('Principled BSDF').inputs['Specular IOR Level'].default_value = 0.0
         needles = material(
-            'rim-needles', image('rim-needles', conifer_atlas(1024, np.random.default_rng((SEED, 120)))),
+            'rim-needles', image('rim-needles', pine_atlas(1024, np.random.default_rng((SEED, 120)), CONIFER_TONES)),
             cutout=True, roughness=0.7,
         )
         ground = []
@@ -2666,7 +2871,7 @@ def main():
             ground += objects
             ground_errors.update(measured)
             print(f'CREEK {name}: {high:.2f} m high, {across:.2f} m across')
-        report.update(export(os.path.join(out, 'garden.glb'), ground, {'garden-tufts', 'rim-needles'}, ground_errors))
+        report.update(write_plants(os.path.join(out, 'garden.glb'), ground, {'garden-tufts', 'rim-needles'}, ground_errors))
         files.append('garden.glb')
 
     # The maple, after the garden, from streams of its own, so it too leaves every other file as it
@@ -2678,7 +2883,7 @@ def main():
         objects, plant, ends, broken, maple_errors = build_maple('maple', MAPLE, raw_folder(), leaf_mat, np.random.default_rng((SEED, 101)))
         print(f'CREEK maple: {plant_top(plant):.1f} m high, {2 * plant_reach(plant):.1f} m across, {ends} limb ends, '
               f'{broken} broken limbs cut, {len(plant.pads)} pads')
-        report.update(export(os.path.join(out, 'maples.glb'), objects, {'maple-leaves'}, maple_errors))
+        report.update(write_plants(os.path.join(out, 'maples.glb'), objects, {'maple-leaves'}, maple_errors))
         files.append('maples.glb')
 
     for name, triangles in report.items():

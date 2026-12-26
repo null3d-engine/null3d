@@ -10,6 +10,11 @@ declare const shader: CompiledMaterial<
 		readonly sway: 'f32';
 		readonly swayDistance: 'f32';
 		readonly cull: 'f32';
+		readonly stems: 'f32';
+		readonly fold: 'f32';
+		readonly keel: 'f32';
+		readonly drawDistance: 'f32';
+		readonly shadowDistance: 'f32';
 	},
 	'wind' | 'airSettings'
 >;

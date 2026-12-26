@@ -20,6 +20,8 @@ import {
 	type ShaderVariant,
 	type ShaderVariants,
 } from '../generated/shaders';
+import { DEV } from '../shared/dev';
+import { debugShaderOf } from './debug-shaders';
 import { ShaderLoadError } from './shader-load-error';
 import { variantFor } from './variants';
 
@@ -41,6 +43,8 @@ const HDR_FEATURES: ReadonlySet<string> = new Set([
 	'dof',
 	'exposure',
 	'fog_volume',
+	'motion_blur',
+	'local_exposure',
 	'taa',
 ]);
 
@@ -53,6 +57,10 @@ export type DeviceModuleLoader = (
 	bits: number,
 	file: string | undefined,
 ) => Promise<FirstUseShaders>;
+
+/** What the console says before why a pipeline kept a custom material's shader of before a hot update. */
+export const NEW_WGSL_REFUSED =
+	'null3D could not build the new WGSL of a custom material, so its objects keep the old shader';
 
 /** The error for `what`, a file of shaders or of the code that joins them, whose load failed. */
 export function loadError(what: string, reason: unknown): ShaderLoadError {
@@ -109,12 +117,17 @@ export class DeviceShaderSet {
 	 */
 	ready(variants: ShaderVariants, permutation: number, target: 'wgsl' | 'glsl'): boolean {
 		if (variantFor(variants, permutation, target)) return true;
-		const bits = (permutation & PERMUTATION_TONE_MAP) | (this.bits & RUN_BITS);
-		const name = this.names.get(variants);
-		const file = name === undefined ? undefined : firstUseFile(name, permutation);
-		const key = this.loadModule(file, bits);
-		if (this.failures.has(key))
-			throw loadError('the shaders that a pipeline needs', this.failures.get(key));
+		const debug = DEV ? debugShaderOf(variants) : undefined;
+		const key = debug
+			? this.loadOnce(`debug ${debug.key}`, debug.load, (more) =>
+					Object.assign(variants, (more as Record<string, ShaderVariants>)[debug.name]),
+				)
+			: this.loadModuleOf(this.names.get(variants), permutation);
+		if (this.failures.has(key)) {
+			const failure = this.failures.get(key);
+			if (debug) throw new ShaderLoadError(failure, `E1451: ${(failure as Error).message}`);
+			throw loadError('the shaders that a pipeline needs', failure);
+		}
 		return this.settled.has(key);
 	}
 
@@ -162,15 +175,33 @@ export class DeviceShaderSet {
 		for (const [features, module] of this.arrived) listener(features, module);
 	}
 
+	/** Starts to load the module that holds the build of shader `name` for `permutation`, once. */
+	private loadModuleOf(name: string | undefined, permutation: number): string {
+		const bits = (permutation & PERMUTATION_TONE_MAP) | (this.bits & RUN_BITS);
+		return this.loadModule(name === undefined ? undefined : firstUseFile(name, permutation), bits);
+	}
+
 	/** Starts to load the module of `file` and `bits`, once, and returns its key. */
 	private loadModule(file: string | undefined, bits: number): string {
-		const key = moduleKey(file, bits);
+		return this.loadOnce(
+			moduleKey(file, bits),
+			() => this.load(bits, file),
+			(more) => this.add(more),
+		);
+	}
+
+	/** Starts `load` for `key`, once, hands the module it brings to `add`, and returns the key. */
+	private loadOnce(
+		key: string,
+		load: () => Promise<FirstUseShaders>,
+		add: (more: FirstUseShaders) => void,
+	): string {
 		if (this.modules.has(key)) return key;
 		this.modules.set(
 			key,
-			this.load(bits, file).then(
+			load().then(
 				(more) => {
-					this.add(more);
+					add(more);
 					this.settled.add(key);
 					return more;
 				},
@@ -197,9 +228,17 @@ export class DeviceShaderSet {
 /**
  * The keys among `files`, keys of modules of features that load on first use, whose features
  * `features` all hold: those modules hold only builds that a page with those features may draw.
+ * Every parallax build is a displacement build too, so parallax alone asks for the modules of both,
+ * and not for the builds without parallax.
  */
 export function filesFor(files: readonly string[], features: ReadonlySet<string>): string[] {
-	return files.filter((file) => file.split(FEATURE_JOIN).every((feature) => features.has(feature)));
+	return files.filter((file) => {
+		const needs = file.split(FEATURE_JOIN);
+		return needs.every(
+			(feature) =>
+				features.has(feature) || (feature === 'displacement' && needs.includes('parallax')),
+		);
+	});
 }
 
 /** The key of a module: the key of its features that load on first use, if any, and the fixed bits. */

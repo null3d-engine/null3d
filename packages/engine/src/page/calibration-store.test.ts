@@ -573,6 +573,23 @@ describe('CalibrationStore, calibrating again', () => {
 		]);
 	});
 
+	it('gives a start the render scale that play settled at with the same result', () => {
+		const { start } = stored();
+		const scale = () => start().plan.result?.scale;
+		expect(scale()).toBeUndefined();
+		// Another preset, such as the player's pick, says nothing of the stored one.
+		start().at.markScale('low', 500);
+		expect(scale()).toBeUndefined();
+		start().at.markScale('medium', 650);
+		expect(scale()).toBe(650);
+		start().at.markScale('medium', 1000);
+		expect(scale()).toBe(1000);
+		// A new measurement gives a new first scale.
+		start().at.markRoom();
+		again(start().at, 'high');
+		expect(scale()).toBeUndefined();
+	});
+
 	it("keeps the time of a climb's switch that froze past the limit as the slowest cold switch", () => {
 		const overran: PresetCheck = {
 			...CHECK,

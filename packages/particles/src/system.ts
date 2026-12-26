@@ -237,20 +237,19 @@ export class ParticleSystem {
 	update(dt?: number): void {
 		const math = particleMath();
 		if (math) {
-			const emitted = this.time === 0 ? this.buffer.emitted : -1;
-			this.time = math.frame(
-				this.time,
-				dt === undefined ? this.clock.dt : dt,
-				this.rate,
-				this.emitting ? 1 : 0,
-				this.options.prewarm ? 1 : 0,
-				emitted,
-				this.lifetime[1],
-			);
+			const { input, frames } = math;
+			input[0] = this.time;
+			input[1] = this.clock.dt;
+			if (dt !== undefined) input[1] = dt;
+			input[2] = this.rate;
+			input[3] = this.time === 0 ? this.buffer.emitted : -1;
+			input[4] = this.lifetime[1];
+			math.frame(this.emitting ? 1 : 0, this.options.prewarm ? 1 : 0);
+			this.time = frames[1] as number;
 			if (this.hasFollow) this.readFollow();
 			if (this.hasEvents) this.readEvents();
 			if (this.options.windField) this.buffer.setWind(this.options.windField, this.clock.now);
-			this.buffer.emitFrame(math.frames);
+			this.buffer.emitFrame(frames);
 			return;
 		}
 		let prewarm = false;

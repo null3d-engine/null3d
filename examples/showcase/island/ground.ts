@@ -55,7 +55,7 @@ export const FOUNTAIN_WATER = {
 	x: SQUARE.x,
 	z: SQUARE.z,
 	basin: 3.7,
-	basinAbove: 0.95,
+	basinAbove: 0.86,
 	bowl: 1.35,
 	bowlAbove: 2.9,
 } as const;
@@ -240,6 +240,58 @@ export function read(grid: Float32Array, x: number, z: number): number {
 /** How far a point lies from the nearest road's edge, in meters, past the lookup's reach if far. */
 export function roadEdge(x: number, z: number): number {
 	return read(edgeGrid, x, z);
+}
+
+/** The paths that people have worn over the banks beside the church, from the lanes to the square. */
+export const FOOTPATHS = [
+	[
+		[-121, 192],
+		[-115.5, 193.2],
+		[-110.5, 195.5],
+		[-108.6, 199],
+		[-107.2, 203],
+	],
+	[
+		[-55.5, 208.4],
+		[-61, 207.6],
+		[-67.5, 208.6],
+	],
+	[
+		[-78, 176],
+		[-77, 184],
+		[-77.8, 194],
+		[-76.4, 203],
+	],
+] as const;
+/** The half width of a path's bare middle, and how far out the grass thins, in meters. */
+const PATH_HALF = 0.4;
+const PATH_FRINGE = 0.75;
+/** The distance from the church within which every path lies, in meters. */
+const PATHS_WITHIN = 48;
+
+/** How worn the ground is underfoot, from 1 in a footpath's middle to 0 off it. */
+export function footpath(x: number, z: number): number {
+	let near = Number.POSITIVE_INFINITY;
+	if (hypot(x - CHURCH_AT.x, z - CHURCH_AT.z) > PATHS_WITHIN) return 0;
+	for (const path of FOOTPATHS)
+		for (let k = 0; k + 1 < path.length; k++) {
+			const [ax, az] = path[k] as readonly [number, number];
+			const [bx, bz] = path[k + 1] as readonly [number, number];
+			const [dx, dz] = [bx - ax, bz - az];
+			const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz)));
+			near = Math.min(near, hypot(x - ax - dx * t, z - az - dz * t));
+		}
+	return 1 - smoothstep(near, PATH_HALF, PATH_HALF + PATH_FRINGE);
+}
+
+/** Whether a point lies under the church, with a margin for its plinth. */
+export function underChurch(x: number, z: number): boolean {
+	const [dx, dz] = [Math.abs(x - CHURCH_AT.x), z - CHURCH_AT.z];
+	return (
+		(dx < 11 && dz > -20 && dz < 17) ||
+		(dx < 15 && dz > -7 && dz < 4) ||
+		(dx < 13.6 && dz > 5 && dz < 12)
+	);
 }
 
 /** Whether a point lies in the town's middle: on the square or under the church. */

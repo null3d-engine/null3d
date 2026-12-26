@@ -277,6 +277,8 @@ A game can let the player pick a preset in a menu. The `quality.setPreset` call 
 
 A change of preset can change pipelines and render targets, and building them takes time. So the engine keeps the last frame on screen until every pipeline of the new preset's frame is built, and the sketch's frames wait meanwhile. Switch presets at a menu or a loading screen, where the short wait does not show.
 
+A single setting that `quality.set` or the governor changes during play may need other shaders too. The scene then goes on with the old setting, and every object stays on screen, until the shaders for the new one are ready. If a shader file does not load, the objects that need it keep their old look, and the console shows a warning. Area lights, cloud shadows and relief change for the whole scene at once. If a shader file for one of them does not load, the whole scene goes on without that effect.
+
 ## The settings of each preset
 
 Each value is a starting point, which measurements on phones, tablets and desktops tune from release to release. A setting that changes "during play" takes a new value at any time. One that changes "with the preset" takes each new preset's value, from `quality.setPreset` and from the calibration, and `quality.set` does not take it. One that changes "at the start" is fixed while the engine runs: the preset that the engine starts with gives its value. The page's options replace the presets' values of all three kinds.
@@ -385,7 +387,9 @@ With the depth prepass, the engine first draws the depth of the opaque objects, 
 
 The prepass costs a second pass over the objects' vertices. So it saves GPU time where objects hide many others and their shading costs much, such as in a lit street of buildings. It costs time where a scene has many vertices and little overdraw.
 
-Some objects stay out of the prepass and shade as they would without it. These are blended objects, line batches, and objects whose material has an alpha cutoff or skips depth writes or the depth test.
+The mirrors of [planar reflections](../api/render.md#reflection-passes) draw no prepass. A mirror has few pixels and many vertices, and nothing reads its depth before it shades. Its picture is the same as with one.
+
+Some objects stay out of the prepass and shade as they would without it. These are blended objects, line batches, and objects whose material has an alpha cutoff or skips depth writes or the depth test. A custom shader that uses `discard`, `@builtin(frag_depth)` or `@builtin(sample_mask)` stays out too, because the prepass runs no fragment shader. If a material shares such WGSL but never reaches the `discard`, give it [`discards: false`](../shaders/surface-functions.md#drop-pixels-with-discard), and it draws in the prepass.
 
 On WebGL2, every preset turns the prepass on, except on the [lowest quality tier](#the-lowest-quality-tier). On WebGPU and in its compatibility mode, every preset leaves it off. The preset table shows this default. Ambient occlusion, [contact shadows](shadows.md#contact-shadows), screen-space bounce light and screen-space reflections read the prepass's depth.
 
@@ -439,7 +443,7 @@ Phones start at Low, tablets at Medium and desktops at High. A tablet can name H
 
 - **Texture memory.** The budget caps the GPU memory of the scene's textures. On a phone or a tablet it is at most 1,008 MiB on any preset. That is half the 2,016 MiB at which an iPad Pro's tab closed.
 - **Changing the texture budget.** The `textureMemoryMiB` option of `createEngine` replaces the preset's budget and the cap, and `quality.set({ textureMemoryMiB })` changes it during play. A page that sets a larger value on a phone removes the ceiling that keeps the tab open. Raise it only for a scene that needs it, and measure the page on the phone.
-- **Upload bytes a frame.** A frame sends at most this many texel bytes to the GPU, so loading many textures does not make one frame slow. A larger texture goes up over several frames. `quality.set({ uploadBytesPerFrame })` changes the budget during play.
+- **Upload bytes a frame.** A frame sends at most this many texel bytes to the GPU, so loading many textures does not make one frame slow. A larger texture goes up over several frames. `quality.set({ uploadBytesPerFrame })` changes the budget during play. After the setup and until the scene first settles, a slow frame may send more: as much as frames at 60 a second would have sent in its time, up to 16 MiB. No more than 32 MiB waits for the GPU then, so a GPU that answers late holds the uploads back. A budget that the sketch sets itself holds for every frame.
 - **Engine memory maximum.** The engine's WebAssembly memory is 1,024 MiB on every preset, and 1,024 MiB is the supported maximum. The `memory` option of `createEngine` takes up to 4,096 MiB, a measurement on each device. A scene that needs more memory than it has stops with [E1109](../errors/E1109.md).
 - **Recovery copies.** On a phone or a tablet the engine keeps a copy of each image and data texture after upload. The texture then draws with its map again after the browser takes the GPU away. The copy costs about the texture's size in engine memory again, and it does not count toward the texture memory budget.
 - **Turning copies off.** The `keepTextureCopies` option of `createEngine` turns it off. A texture without a copy draws without its map until the sketch gives it texels again ([When the browser takes the GPU away](../api/textures.md#when-the-browser-takes-the-gpu-away)).
@@ -606,6 +610,8 @@ flowchart LR
 
 Dynamic resolution is the first part of the frame-budget governor ([governor.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/quality/governor.ts)). A sketch can register budgets for its own systems with `quality.setBudget`. Then a step of their scale comes before each step of the render scale, and their remaining steps come once the render scale is at `minRenderScale`. [Quality API](../api/quality.md#budgets-for-the-sketchs-own-systems) gives the rule.
 
+Where the [calibration](#the-calibration) missed the target and timed the GPU over its frame, play starts at the lower render scale that its time asks for. Once the render scale has held for 10 seconds of play, the engine stores it with the calibration's result. The next visit starts at the higher of the two scales, so one visit on a hot device does not blur the later ones.
+
 The scale can stop at `minRenderScale` while frames still take too long. The governor then lowers the detail, the live shadow settings and the effects' settings, one step at a time:
 
 1. The `lodThreshold` of the [levels of detail](lod.md) doubles, twice at most. The shadow maps' threshold doubles with it. Coarser levels then draw nearer the camera, and small objects hide nearer it. A level's error stays under the threshold, so two pixels look much as one does, while far objects lose most of their vertices. This step happens only while a mesh has levels. It leaves the thinning of [leaf cards](lod.md#leaf-cards) alone, so it never thins every plant's cards at once. `quality.set({ governorLevels: false })` skips it and keeps every model's level where its distance puts it.
@@ -665,7 +671,7 @@ A lost GPU can start the tier too, on every device. The engine then begins again
 
 A sketch whose own thread limits its frames keeps the tier out. Its smaller render cannot make the sketch work cheaper, so the picture only loses detail. `defineSketch(setup, { lowestTier: false })` sets that. The [Island showcase](https://github.com/null3d-engine/null3d/tree/main/examples/showcase/island) opts out this way.
 
-A lost GPU can start the tier too. A GPU that never finished a frame, or that went away twice before a picture held for a minute, most likely cannot draw the scene at its level. The engine then starts the new device in the tier, also below a preset or a `minRenderScale` that the page or the sketch fixed, and with `lowestTier: false`. It says so in the console, and it changes no stored choice. The governor may raise the level again when the frames have time to spare. If the GPU goes away again within a minute after that, the tier stays until the next start of the page. [When the GPU goes away](../guides/loading-screens.md#when-the-gpu-goes-away) says what the page hears. `?tier=off` keeps the tier out here too.
+A lost GPU can start the tier too. A GPU that went away before its picture held for a minute may not be able to draw the scene at its level, and one such loss is enough. The third loss within ten minutes counts too, however long the pictures held. The engine then starts the new device in the tier, also below a preset or a `minRenderScale` that the page or the sketch fixed, and with `lowestTier: false`. It says so in the console, and it changes no stored choice. The governor may raise the level again when the frames have time to spare. If the GPU goes away again within a minute after that, the tier stays until the next start of the page. [When the GPU goes away](../guides/loading-screens.md#when-the-gpu-goes-away) says what the page hears. `?tier=off` keeps the tier out here too.
 
 ### Settings of an add-on's feature
 
@@ -675,6 +681,7 @@ A setting that names a `governor` follows that share: a count shrinks with it, a
 
 ## Related pages
 
+- [The AAA look](../guides/aaa-look.md): the techniques to turn on, which the presets then scale.
 - [Quality API](../api/quality.md): `ctx.quality`, its settings, `setPreset` and its errors.
 - [Loading screens and warm-up](../guides/loading-screens.md): the calibration during loading, and a preset change behind a loading screen.
 - [Phones and tablets](../guides/phones.md): pixel ratios, memory and testing on real devices.

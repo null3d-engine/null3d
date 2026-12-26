@@ -11,8 +11,9 @@ checkAddonVersion('@null3d/water', VERSION);
 export type { WaterfallMesh } from './fall';
 export type { FoamMapOptions, FoamObstacle } from './foam';
 export { foamMap } from './foam';
+export type { LipPoint, WaterLip } from './lip';
 export type { MeshDetail } from './mesh';
-export type { Ocean, OceanMaterialOptions, OceanOptions } from './ocean';
+export type { Ocean, OceanBody, OceanMaterialOptions, OceanOptions } from './ocean';
 export { createOcean, OCEAN_BANDS } from './ocean';
 export type {
 	BedDepth,

@@ -5,6 +5,8 @@
 // first prepared. Each path's renderers are in a file of their own, which a thread downloads only
 // for the path that it draws with.
 
+import { EngineError } from '../errors/engine-error';
+import type { ErrorCode } from '../errors/fixes';
 import { longWaitWarning } from '../gpu/build-times';
 import type { ListedPipelines } from '../gpu/early-builds';
 import type { JoinedBuilds } from '../gpu/effect-join';
@@ -12,6 +14,7 @@ import type { GpuMemory } from '../gpu/memory';
 import { ReadSink } from '../gpu/readback';
 import {
 	aheadPresetOf,
+	BEFORE_LOAD_FRAMES,
 	controlViews,
 	frameAfter,
 	frameBuildsAhead,
@@ -36,6 +39,8 @@ const NO_WARNINGS: readonly string[] = [];
  * worker's ten-minute reply limit: a capture that waits for a slow build still reports a stuck one.
  */
 export const BUILD_WAIT_LIMIT_MS = 300_000;
+/** How long a capture waits for a frame that draws while the newest frames stop with an error. */
+export const STOPPED_WAIT_MS = 500;
 
 /** What the scene renderers ask of a GPU backend. */
 interface SceneBackend {
@@ -54,6 +59,11 @@ interface SceneBackend {
 	 */
 	readonly holding: boolean;
 	/**
+	 * True while a new version of what the newest frame drew with builds, in a backend that does not
+	 * hold the frames for it. Read it after `building`.
+	 */
+	readonly replacing?: boolean;
+	/**
 	 * True while a pipeline that the scene of the list in `words[start, end)` needs still builds:
 	 * one that a list created other than to build a preset ahead, or one that this list draws or
 	 * dispatches with. A failed pipeline is settled. Read it after `building`.
@@ -61,6 +71,8 @@ interface SceneBackend {
 	waitsFor(words: Uint32Array, start: number, end: number): boolean;
 	/** The pipelines that build now, parked ones included. Read it after `building`. */
 	readonly pendingBuilds: number;
+	/** The pipelines whose new version has taken over from the old one. */
+	readonly replaced: number;
 	/**
 	 * The builds that run now, from the start of each to its end or failure: none that waits for
 	 * its shader file or a hold. None once none has ended for a stuck build's time
@@ -72,6 +84,11 @@ interface SceneBackend {
 	 * not started to build then builds it before the frame draws.
 	 */
 	waitForPrograms?: boolean;
+	/**
+	 * Set beside `waitForPrograms` until a frame has drawn: the frames then also wait for the new
+	 * versions of what they draw with. Later the old versions draw until each new one is there.
+	 */
+	waitForReplacements?: boolean;
 	/**
 	 * Set during a capture's replay, which draws no frame: a backend whose queue steps by the
 	 * frames' replays leaves its state as it was.
@@ -127,6 +144,8 @@ interface SceneBackend {
 	readonly gpuMemory: GpuMemory;
 	/** The backend's builds of joined effects' shaders. */
 	readonly joins: JoinedBuilds;
+	/** The render pipelines that can never be built, by id, which the frame replay takes out. */
+	readonly lostBuilds: number[];
 	/** Where the bytes of the draw lists' reads land, which the frame replay sets. */
 	readSink: ReadSink | undefined;
 	/** Has `views` tell a backend that keeps views of engine memory when the memory grows. */
@@ -209,8 +228,8 @@ export class FrameReplay {
 	private readonly views: MemoryViews;
 	private end = 0;
 	private readonly slots: Int32Array;
-	/** The newest frame whose pipelines started to build. */
-	private prepared = 0;
+	/** The newest frame whose pipelines started to build. The frames that only load come first. */
+	private prepared = BEFORE_LOAD_FRAMES;
 	/**
 	 * Where the rest of each list starts, after the pipelines it creates, by the parity of the
 	 * frame that the list holds.
@@ -282,15 +301,20 @@ export class FrameReplay {
 		return this.builtFirst;
 	}
 
-	/**
-	 * Gives the sketch thread each joined shader that failed, in a free place of its own. Those that
-	 * find no free place wait for a later frame.
-	 */
+	/** Gives the sketch thread each joined shader that failed. */
 	private reportFailedJoins(): void {
-		for (let place = Slot.JoinFailed0; place <= Slot.JoinFailed7; place++) {
-			const template = this.failedJoins[0];
-			if (template === undefined) return;
-			if (Atomics.compareExchange(this.slots, place, 0, template) === 0) this.failedJoins.shift();
+		this.report(this.failedJoins, Slot.JoinFailed0, Slot.JoinFailed7);
+	}
+
+	/**
+	 * Gives the sketch thread each of `numbers`, in a free place of its own from `first` to `last`.
+	 * Those that find no free place wait for a later frame.
+	 */
+	private report(numbers: number[], first: number, last: number): void {
+		for (let place = first; place <= last; place++) {
+			const number = numbers[0];
+			if (number === undefined) return;
+			if (Atomics.compareExchange(this.slots, place, 0, number) === 0) numbers.shift();
 		}
 	}
 
@@ -308,6 +332,18 @@ export class FrameReplay {
 		// Once the builds end, so that a warning counts them all.
 		if (DEV && !building)
 			for (const warning of this.backend.versionWarnings?.() ?? NO_WARNINGS) console.warn(warning);
+	}
+
+	/**
+	 * True while a pipeline is building. It first gives the sketch thread each pipeline that can
+	 * never be built, and how many of them still wait for a free place, so the sketch thread hears
+	 * of them no later than of the frame that has every pipeline built.
+	 */
+	get building(): boolean {
+		const { building, lostBuilds } = this.backend;
+		this.report(lostBuilds, Slot.PipelineLost0, Slot.PipelineLost7);
+		Atomics.store(this.slots, Slot.PipelinesLostWaiting, lostBuilds.length);
+		return building;
 	}
 
 	private publishState(building: boolean, started: number): void {
@@ -335,7 +371,10 @@ export class FrameReplay {
 			this.complete = false;
 			this.drewWaiting = false;
 		}
+		this.backend.waitForReplacements = !this.complete && !this.drewWaiting;
 		this.backend.compileStep?.();
+		// A view at rest replays no frame, and it must learn of a new version too.
+		Atomics.store(this.slots, Slot.PipelinesReplaced, this.backend.replaced);
 		this.backend.waitForPrograms = !this.complete;
 		const rest = this.restOf(frame);
 		// The builds ahead that remain as the last frame's read of `building` settled them.
@@ -493,11 +532,15 @@ export class FrameReplay {
 	 * sketch thread records into a taken frame's list again once the next frame is taken, so the
 	 * caller replays the list at once, before this thread can take another. It fails when the
 	 * renderer is destroyed during the wait, as after a GPU loss, or when the builds take longer
-	 * than the wait's limit. A frame that a failure cleared recorded no list, so the capture draws
-	 * the other parity's list and names that frame, the one before the taken frame.
+	 * than the wait's limit. It fails then too when no frame came that the GPU can draw, as while the
+	 * engine is paused after a loss. A frame that a failure cleared recorded no list, so the capture draws
+	 * the other parity's list and names that frame, the one before the taken frame. When both frames
+	 * stopped, a later one may still draw, so the capture gives the next frames a moment. Then it
+	 * fails with the error that stopped them, as while engine memory stays full.
 	 */
 	async builtTaken(): Promise<CaptureList> {
 		const deadline = performance.now() + BUILD_WAIT_LIMIT_MS;
+		let stoppedSince: number | undefined;
 		for (;;) {
 			if (this.abandoned)
 				throw new Error('the GPU was lost or the engine stopped during the capture');
@@ -509,10 +552,26 @@ export class FrameReplay {
 			// that waits does, and not for programs of hidden objects that a queue holds: before a
 			// frame has drawn, those wait for it, and the capture would wait for good.
 			const list = this.captureRange(frame);
-			if (list && !(this.backend.building && this.backend.holding)) return list;
+			// It also waits for new versions of the pipelines that the frames draw with.
+			const waits = this.backend.building && (this.backend.holding || !!this.backend.replacing);
+			if (list && !waits) return list;
+			if (!list && !waits) {
+				const stopped = Atomics.load(this.slots, Slot.FrameStopped);
+				if (stopped === 0) stoppedSince = undefined;
+				else {
+					stoppedSince ??= performance.now();
+					if (performance.now() - stoppedSince >= STOPPED_WAIT_MS)
+						throw new EngineError(
+							`E${stopped}` as ErrorCode,
+							'no frame could be captured, because the newest frames stopped before they drew',
+						);
+				}
+			}
 			if (performance.now() >= deadline)
 				throw new Error(
-					`the frame's pipelines were still building after ${BUILD_WAIT_LIMIT_MS / 1000} s`,
+					this.backend.building
+						? `the frame's pipelines were still building after ${BUILD_WAIT_LIMIT_MS / 1000} s`
+						: `no frame came to capture within ${BUILD_WAIT_LIMIT_MS / 1000} s, as while the engine is paused after the GPU was lost`,
 				);
 			await new Promise((resolve) => setTimeout(resolve, BUILD_POLL_MS));
 		}

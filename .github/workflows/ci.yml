@@ -849,7 +849,7 @@ jobs:
         with:
           mode: upload
           name: page-wasm
-          paths: packages/cli/dist packages/engine/dist packages/engine/src/generated packages/particles/dist packages/sound/dist packages/splats/dist packages/terrain/dist packages/vite-plugin/dist packages/water/dist packages/wind/dist target/shader-modules.json
+          paths: packages/cli/dist packages/cloth/dist packages/engine/dist packages/engine/src/generated packages/particles/dist packages/sound/dist packages/splats/dist packages/terrain/dist packages/vite-plugin/dist packages/water/dist packages/wind/dist target/shader-modules.json
 
   sketch-shaders:
     # The WGSL that the test pages load, compiled into the Vite plugin's cache with the requests that
@@ -2358,7 +2358,7 @@ jobs:
           if-no-files-found: ignore
 
   real-browsers-firefox:
-    # Firefox's share of the pages that the job above runs, in 64 shards rather than Safari's 49.
+    # Firefox's share of the pages that the job above runs, in shards of its own count.
     # Firefox compiles every build of the shaders page, and the bounce light's surface term adds a
     # program for every build of the materials that shade, so its plan nearly doubled. Its shards
     # run on Linux, which has no cap like the 50 macOS jobs that Safari's shards take, and the

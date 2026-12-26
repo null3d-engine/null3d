@@ -155,7 +155,8 @@ fn area_light(
     to_view: vec3f,
 ) -> Reflected {
     let toward = light.position_range.xyz - relative;
-    let color = light.color_decay.rgb * range_window(length(toward), light.position_range.w);
+    let gap = length(toward);
+    let color = light.color_decay.rgb * (range_window(gap, light.position_range.w) * m.openness);
     let along = light.direction_cone.xyz;
     let across = area_across(light);
     if kind == KIND_TUBE {
@@ -216,20 +217,21 @@ fn cluster_lights(relative: vec3f) -> vec2u {
 /// The map that a spot light projects over its cone at a surface: the map's color where the cone's
 /// square covers the surface, and white outside the square, where the light shows one color.
 /// `relative` is the surface's position relative to the camera, `normal` its unit normal, `to_view`
-/// the unit direction toward the camera, and `to_light` the unit direction from the surface toward
-/// the light. The light's record holds the map's layer in the light tables plus one, the number of
-/// its size above that, and the up axis that it reads with (see null3d::tables's image_of).
+/// the unit direction toward the camera, and `offset` the way from the surface to the light in
+/// meters, whose length sets how large the map's texels lie there. The light's record holds the
+/// map's layer in the light tables plus one, the number of its size above that, and the up axis
+/// that it reads with (see null3d::tables's image_of).
 fn spot_map(
     light: PointLight,
     relative: vec3f,
     normal: vec3f,
     to_view: vec3f,
-    to_light: vec3f,
+    offset: vec3f,
 ) -> vec3f {
     let forward = light.direction_cone.xyz;
     let up = light.up_image.xyz;
     let right = cross(forward, up);
-    let ray = -to_light;
+    let ray = -offset;
     let depth = dot(ray, forward);
     let cone_cos = light.direction_cone.w;
     // The half extent of the cone's square, where the map's edge lies, over the depth along the
@@ -245,12 +247,31 @@ fn spot_map(
     // pictures stay sharp close up.
     let texels = image_of(light.up_image.w).y;
     let texel = 2.0 * depth * stretch / texels;
-    let camera_distance = mix(1.0, length(relative), frame.camera_position.w);
+    let eye = frame.camera_position;
+    let camera_distance = mix(1.0, length(eye.xyz - relative), eye.w);
     let pixel = 2.0 * camera_distance / (frame.projection[0][0] * frame.target_size.x);
     let footprint = pixel / max(abs(dot(normal, to_view)), 0.1);
     let level = log2(max(footprint / texel, 1e-6));
     return light_image(light.up_image.w, uv, level);
 }
+
+#ifdef CUSTOM_FACE_SHADE
+/// The dot product of the mesh's normal and the way to a light at which the fade ends. On a
+/// smooth, even shape with a few dozen parts around it, the triangles turn away from the light below
+/// this value. A sculpted shape of few triangles can keep some that turn away above it.
+const FACE_FADE: f32 = 0.2;
+
+/// The mesh's unit normal, and the share by which a light fades where it turns away, which the
+/// fragment shader sets before it gathers the lights.
+var<private> face_shade: vec4f;
+
+/// How much of a light that casts shadows reaches the surface, for the unit direction `to_light`:
+/// all of it where the mesh's normal clearly faces the light, and none of the fading share where it
+/// looks away.
+fn face_light(to_light: vec3f) -> f32 {
+    return 1.0 - face_shade.w * (1.0 - smoothstep(0.0, FACE_FADE, dot(face_shade.xyz, to_light)));
+}
+#endif
 
 /// One point or spot light of a cluster, ready for a surface to shade: the unit direction from the
 /// surface toward the light, and the light's color after its distance and cone attenuation, its
@@ -299,12 +320,15 @@ fn cluster_sample(
         strength *= light_shadow(u32(tile) - 1u, seen, side, face_normal, to_light, gap);
 #else
         strength *= light_shadow(u32(tile) - 1u, seen, mesh_normal, face_normal, to_light, gap);
+#ifdef CUSTOM_FACE_SHADE
+        strength *= face_light(to_light);
+#endif
 #endif
     }
 #endif
     var incoming = light.color_decay.rgb * strength;
     if (light.up_image.w > 0.5) {
-        incoming *= spot_map(light, relative, normal, to_view, to_light);
+        incoming *= spot_map(light, relative, normal, to_view, offset);
     }
 #ifdef COAT_SHEEN
     // The layers gather their light first, and the sheen keeps part of it from the base.
