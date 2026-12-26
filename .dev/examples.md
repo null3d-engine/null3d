@@ -1186,8 +1186,8 @@ At the low-sun moods, haze can hide the garden under a bright veil. Two settings
 
 - **The fog follows the sky's mean light as the sun drops.** A fog color taken from the sky 3 degrees up, averaged all around, holds the sunset's glow at dusk. The rest of the sky has gone dark by then. The exposure rises to make up for the dark sky. That fog then shows about four times brighter than the sky around it, and hides every shaded surface. So the physical model's fog turns from the horizon's color to the sky's mean color over the sun's last ten degrees of height. The analytic model does the same ([D-143](decisions/D-143-physical-sky.md#fog-follows-the-mean-sky-light)).
 - **The haze is thin.** Creek's stage takes 1.4 of its fog's density in the morning, 1.2 at golden hour and 1.5 at dusk (`haze` in `look.ts`).
-- **The Island's dawn keeps its blue sky.** A thick haze scatters the low sun over the whole sky and turns it white. So the Island's dawn takes a little more than its fog's own density, a lower exposure and only half of the sun tint that would keep the shade blue.
-- **The Island's light shafts fade at night.** The strength that shows them by day lays a gray veil over the moonlit harbor. It also draws a bright line at the sea's far edge, because the sky takes only a small share of the fog. So the strength falls as the lamps come to full power.
+- **The Island's light shafts are weak.** Strong shafts light the haze in front of the whole sky, not only where a tree breaks the light. At dawn they turned the sky to one flat gray, and by night they laid a gray veil over the moonlit harbor. They also drew a bright line at the sea's far edge. So their strength is 2 by day, half of that at dawn, and a quarter at night, once the lamps are at full power.
+- **The Island's dawn keeps its blue sky.** Its haze is thinner than its fog's own density. A thick haze scatters the low sun over the whole sky and turns it white.
 
 The device plans time the Creek with `?grown`, so they measure the finished garden. Their runs are in [tested devices](tested-devices.md).
 
