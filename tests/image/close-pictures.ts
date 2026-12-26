@@ -17,6 +17,7 @@ function closePairs(
 
 const WEBGPU: readonly Tier[] = ['webgpu'];
 const HDR_TIERS: readonly Tier[] = ['webgpu', 'webgl2'];
+const COMPAT: readonly Tier[] = ['compat'];
 
 export const CLOSE_PICTURES: readonly ClosePictures[] = [
 	...closePairs(
@@ -33,6 +34,18 @@ export const CLOSE_PICTURES: readonly ClosePictures[] = [
 		],
 		'Ambient light alone lights the scene, so the occlusion moves each pixel a few levels: px>=4 is 2.7 to 6.9% in the creases and contact rims, by up to 17 to 42 levels.',
 	),
+	{
+		tests: ['ao-off', 'ao-quarter'],
+		reason:
+			'Ambient light alone lights the scene, and compatibility mode at Medium draws the quarter-scale occlusion as softly as the wide one: px>=4 4.8% against the scene without it, by up to 44 levels on a Mac with an Apple GPU and 41 on SwiftShader, where WebGPU moves 8.2%.',
+		tiers: COMPAT,
+	},
+	{
+		tests: ['alpha-mask', 'alpha-coverage-no-msaa'],
+		reason:
+			'Without MSAA, alpha to coverage cuts the cards as the mask does, and the two differ only on the cut edges: px>=4 0.63% on a Mac with an Apple GPU, by up to 114 levels.',
+		tiers: COMPAT,
+	},
 	{
 		tests: ['bloom-strong', 'bloom-scale-50'],
 		reason:
