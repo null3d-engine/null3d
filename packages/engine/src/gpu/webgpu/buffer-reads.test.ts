@@ -12,7 +12,8 @@ import {
 import { MemoryViews } from '../../shared/memory-views';
 import { READ_FAILED } from '../../shared/slot';
 import { ReadSink } from '../readback';
-import { BufferReads, LONG_CALL_MS, READ_TRIES, RETRY_MS } from './buffer-reads';
+import { BufferReads } from './buffer-reads';
+import { LONG_CALL_MS, READ_TRIES, RETRY_MS } from './mapped';
 
 const scope = globalThis as { GPUMapMode?: unknown };
 beforeAll(() => {
@@ -27,8 +28,11 @@ const settle = async () => {
 	for (let turn = 0; turn < 8; turn++) await Promise.resolve();
 };
 
+/** What fails: the map, the call for its bytes, or those bytes, which come back empty. */
+type Step = 'mapAsync' | 'getMappedRange' | 'an empty range';
+
 /** A buffer of four bytes whose map, or whose mapped bytes, fail the first `failures` times. */
-function failing(step: 'mapAsync' | 'getMappedRange', failures: number) {
+function failing(step: Step, failures: number) {
 	const calls = { maps: 0, unmaps: 0 };
 	let left = failures;
 	const fails = (at: string) => at === step && left-- > 0;
@@ -42,7 +46,7 @@ function failing(step: 'mapAsync' | 'getMappedRange', failures: number) {
 		getMappedRange() {
 			if (fails('getMappedRange'))
 				throw new DOMException('getMappedRange failed', 'OperationError');
-			return Uint8Array.of(1, 2, 3, 4).buffer;
+			return fails('an empty range') ? new ArrayBuffer(0) : Uint8Array.of(1, 2, 3, 4).buffer;
 		},
 		unmap: () => calls.unmaps++,
 	} as unknown as GPUBuffer;
@@ -67,7 +71,7 @@ describe('BufferReads', () => {
 		jest.useRealTimers();
 	});
 
-	for (const step of ['mapAsync', 'getMappedRange'] as const) {
+	for (const step of ['mapAsync', 'getMappedRange', 'an empty range'] as const) {
 		it(`asks again a little later after ${step} fails, with no new frame`, async () => {
 			const reads = new BufferReads();
 			const { sink, slot } = engineMemory();

@@ -112,7 +112,7 @@ describe('CulledCounts', () => {
 	});
 
 	it('skips the counts of a frame whose readback fails, and reads those of the next', async () => {
-		for (const step of ['mapAsync', 'getMappedRange'] as const) {
+		for (const step of ['mapAsync', 'getMappedRange', 'an empty range'] as const) {
 			const { device, encoder, readbacks } = fakeDevice();
 			const counts = new CulledCounts(device);
 			const views: DrawBuffer = { name: 'views', draws: new Map([[0, [36, 5]]]) };
@@ -123,7 +123,8 @@ describe('CulledCounts', () => {
 					counts.copy(encoder);
 					if (frame === 0 && readbacks.length === 1)
 						Object.assign(readbacks[0] as object, {
-							[step]: () => {
+							[step === 'an empty range' ? 'getMappedRange' : step]: () => {
+								if (step === 'an empty range') return new ArrayBuffer(0);
 								const error = new Error(`${step} failed`);
 								if (step === 'mapAsync') return Promise.reject(error);
 								throw error;

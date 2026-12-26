@@ -10,18 +10,7 @@
 import { messageOf } from '../../errors/message';
 import { DEV } from '../../shared/dev';
 import type { ReadSink } from '../readback';
-
-/** The times that a read asks for its bytes before it gives up. */
-export const READ_TRIES = 3;
-
-/** How long, in ms, a read that failed waits before it asks again. */
-export const RETRY_MS = 100;
-
-/**
- * How long, in ms, a failed call for the mapped bytes may hold the thread for the read to try again.
- * Safari can hold it for many seconds before it fails, and another try could hold it as long.
- */
-export const LONG_CALL_MS = 1000;
+import { LONG_CALL_MS, mappedRange, READ_TRIES, RETRY_MS } from './mapped';
 
 /** One read: its buffer's range, and where its bytes go. */
 class BufferRead {
@@ -45,7 +34,7 @@ class BufferRead {
 		const asked = performance.now();
 		try {
 			sink?.bytes.set(
-				new Uint8Array(buffer.getMappedRange(this.offset, this.size)),
+				new Uint8Array(mappedRange(buffer, this.size, this.offset)),
 				this.destination,
 			);
 		} catch (error) {

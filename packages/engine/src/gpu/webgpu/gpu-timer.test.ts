@@ -30,7 +30,7 @@ type Writes = GPURenderPassTimestampWrites | undefined;
 
 /** The step of a read of the timestamps that fails, and which read, counted from 1. */
 interface ReadFailure {
-	step: 'mapAsync' | 'getMappedRange';
+	step: 'mapAsync' | 'getMappedRange' | 'an empty range';
 	read: number;
 }
 
@@ -88,6 +88,10 @@ function fakeDevice(doneLag: number, copyLag: number, failing?: ReadFailure) {
 				if (failing?.step === 'getMappedRange' && failing.read === reads) {
 					failing.read = 0;
 					throw new Error('getMappedRange failed');
+				}
+				if (failing?.step === 'an empty range' && failing.read === reads) {
+					failing.read = 0;
+					return new ArrayBuffer(0);
 				}
 				const words = new Uint32Array(length / 4);
 				for (let q = 0; 2 * q < words.length; q++) {
@@ -248,7 +252,7 @@ describe('the WebGPU GPU timer', () => {
 	});
 
 	it('leaves a frame whose timestamps cannot be read untimed, and times every other', async () => {
-		for (const step of ['mapAsync', 'getMappedRange'] as const) {
+		for (const step of ['mapAsync', 'getMappedRange', 'an empty range'] as const) {
 			const { frames } = await timedFrames(60, 1, 0, true, alternating, { step, read: 10 });
 			expect([step, frames.length, new Set(frames).size]).toEqual([step, 59, 59]);
 		}
