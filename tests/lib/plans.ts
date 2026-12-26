@@ -3619,8 +3619,133 @@ export const recordPlan = (): PlanItem<Check>[] => [
 	},
 ];
 
+/** The pages that check large uploads, GPU losses and the first frames on phones. */
+const uploadsLossPlan = (): PlanItem<Check>[] => {
+	const checks = checksPlan();
+	const picked = (id: string) => checks.filter((item) => item.id === id);
+	const items: PlanItem<Check>[] = [
+		...picked(CAPABILITIES),
+		pageItem(
+			'texture-rewrites',
+			'texture-rewrites',
+			{ kind: 'probe', tier: 'webgl2' },
+			{ timeoutSeconds: 90 },
+		),
+		...picked('uploads'),
+		...TIERS.flatMap((tier) =>
+			(['static', 'dynamic'] as const).map((batch) =>
+				pageItem(
+					`large-matrices-${tier}-${batch}`,
+					'large-matrices',
+					{ kind: 'probe', tier },
+					{ switches: [`gpu=${tier}`, `batch=${batch}`], timeoutSeconds: 150 },
+				),
+			),
+		),
+		...TIERS.flatMap((tier) => picked(`texture-4096-${tier}`)),
+		...TIERS.flatMap((tier) =>
+			(
+				[
+					['geometry', []],
+					['instances', ['instances']],
+					['lose', ['instances', 'lose', 'tier=off']],
+				] as const
+			).map(([name, switches]) =>
+				pageItem(
+					`mesh-churn-${tier}-${name}`,
+					'mesh-churn',
+					{ kind: 'probe', tier },
+					{ switches: [`gpu=${tier}`, 'replay-delay=50', ...switches], timeoutSeconds: 120 },
+				),
+			),
+		),
+		...soakPlan().filter(({ id }) => /^recovery-.*-(pipelined|single-threaded)$/.test(id)),
+		...TIERS.flatMap((tier) => [
+			...picked(`warm-up-${tier}`),
+			...picked(`engine-${tier}-pipelined`),
+		]),
+	];
+	// A slow link to the phone needs minutes for a page's files.
+	return items.map((item) => ({ ...item, timeoutSeconds: item.timeoutSeconds + 300 }));
+};
+
+/** Creek and Island on a phone: the start, the frames, the memory and three pictures. */
+const showcaseLookPlan = (): PlanItem<Check>[] => [
+	pageItem(CAPABILITIES, 'capabilities', { kind: 'capabilities' }),
+	...(['creek', 'island'] as const).flatMap((demo) =>
+		TIERS.flatMap((tier) =>
+			(['chosen', 'low', 'indirect'] as const).map((preset) =>
+				pageItem(
+					`look-${demo}-${tier}-${preset}`,
+					'demo-device',
+					{ kind: 'probe', tier },
+					{
+						switches: [
+							`gpu=${tier}`,
+							`demo=${demo}`,
+							...(preset === 'low' ? ['preset=low'] : preset === 'indirect' ? ['direct=off'] : []),
+							'pictures',
+							'target-fps=display',
+							'seconds=8',
+							'windows=3',
+							'slow=250',
+						],
+						timeoutSeconds: 900,
+						load: PRODUCTION_BUILD,
+					},
+				),
+			),
+		),
+	),
+];
+
+/** The pages of the uploads-loss plan that had no result, from their production builds. */
+const bundledLossPlan = (): PlanItem<Check>[] => [
+	pageItem(
+		'loss-trail-webgl2',
+		'loss-trail',
+		{ kind: 'probe', tier: 'webgl2' },
+		{
+			switches: ['gpu=webgl2', 'replay-delay=50', 'tier=off'],
+			timeoutSeconds: 900,
+			load: PRODUCTION_BUILD,
+		},
+	),
+	...(
+		[
+			['fallback', ['render=main', 'direct=off', 'lose-gpu', 'tier=off']],
+			['fallback-kept', ['render=main', 'direct=off', 'tier=off']],
+			['worker', ['lose-gpu', 'tier=off']],
+		] as const
+	).map(([name, switches]) =>
+		pageItem(
+			`looks-${name}`,
+			'scene',
+			{ kind: 'probe', tier: 'webgpu' },
+			{
+				switches: ['gpu=webgpu', 'preset=medium', 'looks', ...switches],
+				timeoutSeconds: 900,
+				load: PRODUCTION_BUILD,
+			},
+		),
+	),
+	...uploadsLossPlan()
+		.filter(({ id }) => /^(recovery|warm-up|engine)-/.test(id))
+		.map((item) => ({
+			...item,
+			path: loadPath(
+				PRODUCTION_BUILD,
+				item.path.slice(1) + (item.id.startsWith('recovery') ? '&looks' : ''),
+			),
+			timeoutSeconds: 900,
+		})),
+];
+
 export const PLANS: Readonly<Record<string, (settings?: PlanSettings) => PlanItem<Check>[]>> = {
 	record: recordPlan,
+	'uploads-loss': uploadsLossPlan,
+	'bundled-loss': bundledLossPlan,
+	'showcase-look': showcaseLookPlan,
 	checks: checksPlan,
 	smoke: smokePlan,
 	devices: devicesPlan,

@@ -18,6 +18,8 @@ const stopAfterMs = Number(params.get('stop-after') ?? '0');
 const minFrames = Number(params.get('frames') ?? '0');
 /** How long the engine has to start a new device and draw again after a loss. */
 const RECOVERY_MS = 1000;
+/** With ?looks, when the page reads the engine's quality again after the capture. */
+const LOOKS_MS = [5000, 15_000, 30_000];
 /**
  * The most times the page doubles its measurement to reach the fewest frames: from one second, the
  * measurements then take 15 seconds in all, within the test's wait.
@@ -62,7 +64,9 @@ run('scene', async () => {
 	if (!canvas) throw new Error('the page has no canvas');
 	const engine = await createEngine({
 		canvas,
-		sketch: new URL(params.get('sketch') ?? './sketches/boxes-sketch.ts', import.meta.url),
+		sketch: params.has('sketch')
+			? new URL(params.get('sketch') as string, import.meta.url)
+			: new URL('./sketches/boxes-sketch.ts', import.meta.url),
 		maxPixelRatio: 1,
 	});
 	const failures: string[] = [];
@@ -83,7 +87,17 @@ run('scene', async () => {
 		await engine.presetChecked;
 	}
 	const stats = live ? await measureFrames(engine) : undefined;
+	const looks = [{ afterMs: 0, ...engine.quality }];
 	const capture = await engine.captureFrame();
+	let later: string | undefined;
+	if (params.has('looks')) {
+		const start = performance.now();
+		for (const afterMs of LOOKS_MS) {
+			await new Promise((resolve) => setTimeout(resolve, start + afterMs - performance.now()));
+			looks.push({ afterMs, ...engine.quality });
+		}
+		later = toBase64((await engine.captureFrame()).pixels);
+	}
 	if (stopAfterMs > 0) await new Promise((resolve) => setTimeout(resolve, stopAfterMs));
 	await engine.destroy();
 	return {
@@ -91,6 +105,8 @@ run('scene', async () => {
 		capabilities: engine.capabilities,
 		stats,
 		failures,
+		looks,
+		later,
 		width: capture.width,
 		height: capture.height,
 		pixels: toBase64(capture.pixels),

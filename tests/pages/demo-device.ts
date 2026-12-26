@@ -46,6 +46,29 @@ const WINDOWS = Math.max(1, Math.floor(Number(params.get('windows') ?? 1)));
  * belong to the long frame itself rather than to a sampled frame near it.
  */
 const SLOW_MS = Number(params.get('slow') ?? 0);
+/** With ?pictures, the page captures the settled scene, the scene after the measure, and one later. */
+const PICTURES = params.has('pictures');
+/** The play between the second picture and the third. */
+const PICTURE_PAUSE_MS = 20_000;
+
+/** The captured frame as a JPEG file in base64. */
+async function jpegOf(frame: {
+	width: number;
+	height: number;
+	pixels: Uint8Array;
+}): Promise<string> {
+	const canvas = document.createElement('canvas');
+	canvas.width = frame.width;
+	canvas.height = frame.height;
+	const context = canvas.getContext('2d');
+	if (!context) throw new Error('the page has no 2D canvas for its pictures');
+	context.putImageData(
+		new ImageData(new Uint8ClampedArray(frame.pixels), frame.width, frame.height),
+		0,
+		0,
+	);
+	return canvas.toDataURL('image/jpeg', 0.9).split(',')[1] ?? '';
+}
 /** The window's changes while the page measures, so a slow frame says whether one caused it. */
 const events: { at: number; what: 'resized' | 'shown' | 'hidden' }[] = [];
 window.addEventListener('resize', () => events.push({ at: performance.now(), what: 'resized' }));
@@ -277,6 +300,15 @@ run('demo-device', async () => {
 		},
 	);
 	const sceneSettled = stretch.settled;
+	const pictures: { second: number; jpeg: string }[] = [];
+	const settledAt = performance.now();
+	const takePicture = async () => {
+		if (!PICTURES) return;
+		const second = Math.round((performance.now() - settledAt) / 1000);
+		pictures.push({ second, jpeg: await jpegOf(await engine.captureFrame()) });
+		note(`took picture ${pictures.length} at ${second} s`);
+	};
+	await takePicture();
 	// A bisect turns shared switches off before the measure, so a pass that hangs is absent from the
 	// frames that follow.
 	for (const id of OFF) {
@@ -362,6 +394,11 @@ run('demo-device', async () => {
 			`the page drew ${pageFrames.count} frames in ${((performance.now() - startedAt) / 1000).toFixed(1)} s without an overlay`,
 		);
 	}
+	await takePicture();
+	if (PICTURES) {
+		await new Promise((resolve) => setTimeout(resolve, PICTURE_PAUSE_MS));
+		await takePicture();
+	}
 	const heading = OVERLAY ? overlayFigure('heading') : null;
 	const triangles = OVERLAY ? overlayCount(overlayFigure('triangles')) : null;
 	const objects = OVERLAY ? overlayCount(overlayFigure('objects')) : null;
@@ -411,6 +448,7 @@ run('demo-device', async () => {
 		viewport,
 		drawingBuffer,
 		demo: demo.name,
+		...(PICTURES && { pictures }),
 		heading,
 		measured: metrics !== undefined,
 		// False when the measure began before the scene had loaded, so the route may have stood still.
