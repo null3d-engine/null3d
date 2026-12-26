@@ -117,6 +117,7 @@ struct TraceBlock {
     inverse_projection: Mat4,
     corners: [f32; 4],
     ray: [f32; 4],
+    traced: [f32; 4],
 }
 
 /// Bytes of the uniform buffer: a block for each step.
@@ -221,7 +222,9 @@ impl SsrPass {
 
     /// Makes the buffer when the GPU lacks it, uploads the settings when they changed, and binds
     /// the steps to `sources` when their groups are new or the frame made the plan's textures
-    /// again. `grid` is the screen texture's drawn corner.
+    /// again. `grid` is the screen texture's drawn corner, which the pyramid and the march count
+    /// in, and `traced` the trace's own drawn corner: the grid, or fewer texels when the
+    /// reflections' scale is below the screen texture's.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn prepare(
         &mut self,
@@ -231,6 +234,7 @@ impl SsrPass {
         canvas: (u32, u32),
         scale: RenderScale,
         grid: (u32, u32),
+        traced: (u32, u32),
         sources: &StepSources,
         textures_made: bool,
     ) -> Result<(), RecordError> {
@@ -242,7 +246,7 @@ impl SsrPass {
             )?;
             self.created = true;
         }
-        let blocks = blocks(frame, canvas, scale, grid);
+        let blocks = blocks(frame, canvas, scale, grid, traced);
         if self.uploaded != Some(blocks) {
             for (step, level) in blocks.levels.iter().enumerate() {
                 let (at, bytes) = arena.push(bytes_of(level))?;
@@ -345,8 +349,14 @@ impl SsrPass {
 }
 
 /// The steps' blocks for a canvas of `canvas` pixels at render scale `scale`, on a grid whose drawn
-/// corner is `grid`.
-fn blocks(frame: &TraceFrame, canvas: (u32, u32), scale: RenderScale, grid: (u32, u32)) -> Blocks {
+/// corner is `grid`, with the trace over its own corner `traced`.
+fn blocks(
+    frame: &TraceFrame,
+    canvas: (u32, u32),
+    scale: RenderScale,
+    grid: (u32, u32),
+    traced: (u32, u32),
+) -> Blocks {
     let render = Size::Full.viewport(canvas, scale);
     let mut levels = [LevelBlock::default(); LEVELS];
     for (index, level) in levels.iter_mut().enumerate() {
@@ -373,6 +383,7 @@ fn blocks(frame: &TraceFrame, canvas: (u32, u32), scale: RenderScale, grid: (u32
                 frame.steps.clamp(1, MAX_STEPS) as f32,
                 0.0,
             ],
+            traced: [traced.0 as f32, traced.1 as f32, 0.0, 0.0],
         },
     }
 }
@@ -487,6 +498,7 @@ mod tests {
                 (320, 180),
                 RenderScale::FULL,
                 grid,
+                grid,
                 &sources,
                 false,
             )
@@ -548,12 +560,13 @@ mod tests {
             "inverse_projection: mat4x4f,",
             "corners: vec4f,",
             "ray: vec4f,",
+            "traced: vec4f,",
         ] {
             let found = source[at..].find(field).map(|k| k + at);
             assert!(found.is_some(), "ssr.wgsl lacks {field} in order");
             at = found.unwrap();
         }
-        assert_eq!(std::mem::size_of::<TraceBlock>(), 160);
+        assert_eq!(std::mem::size_of::<TraceBlock>(), 176);
         assert_eq!(std::mem::size_of::<LevelBlock>(), 16);
         let globals = include_str!("../../null3d-shaders/wgsl/lib/globals.wgsl");
         let mut at = globals.find("hemisphere_z: vec4f,").unwrap();

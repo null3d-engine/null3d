@@ -63,6 +63,7 @@ run('image', async () => {
 		morphTargets: params.has('morphTargets') ? Number(params.get('morphTargets')) : undefined,
 		cloudSteps: params.has('cloudSteps') ? Number(params.get('cloudSteps')) : undefined,
 		largeWorld: params.has('largeWorld'),
+		leaveOut: params.get('leaveOut')?.split(',') as EngineOptions['leaveOut'],
 	});
 	// The newest message of each name that the sketch posted, so a tool reads what the sketch
 	// measured beside the frame it drew. A sketch posts at its setup, long before the held frame.

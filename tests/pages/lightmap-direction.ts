@@ -63,13 +63,16 @@ run('lightmap-direction', async () => {
 	// A still scene settles once the light map's texels reach the GPU: wait until a frame differs
 	// from the one before only by the pixels that rounding moves, and take it. The captures wait
 	// for a frame after the one before, so a material swap shows in the next frame that the page
-	// reads.
+	// reads. A frame counts only once the anti-aliasing has settled: while the bounce light's
+	// verdict measures the new material, frames hold steady on the output that the measure draws
+	// with, and the verdict may then move the edges.
 	const steady = async (): Promise<Frame> => {
 		let before = await engine.captureFrame();
 		const until = performance.now() + 120_000;
 		while (performance.now() < until) {
 			const next = await engine.captureFrame();
-			if (next.width === before.width && next.height === before.height) {
+			const settled = engine.quality.antialiasSettled;
+			if (settled && next.width === before.width && next.height === before.height) {
 				const moved = changedShare(next, before);
 				if (moved < 0.001) return next;
 			}

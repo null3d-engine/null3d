@@ -160,9 +160,12 @@ export interface CoreGlue extends CoreErrors {
 	): number;
 	/**
 	 * Records the frame's draw list. `built` is the newest frame that the thread that draws drew
-	 * with every pipeline built. `draws` is 1 for a frame that draws and 0 for one that only loads,
-	 * whose draws and dispatches the thread that draws drops: work that lasts across frames then
-	 * waits for the next frame that draws.
+	 * with every pipeline built, and `joinsBuilt` the same frame for the joined effects' pipelines,
+	 * whose build fails when a file that joins them never arrives. The two differ only in the
+	 * frames after a restart, which count every pipeline as built while joined effects wait for
+	 * their real builds. `draws` is 1 for a frame that draws and 0 for one that only loads, whose
+	 * draws and dispatches the thread that draws drops: work that lasts across frames then waits
+	 * for the next frame that draws.
 	 */
 	recordFrame(
 		frame: number,
@@ -170,6 +173,7 @@ export interface CoreGlue extends CoreErrors {
 		height: number,
 		scale: number,
 		built: number,
+		joinsBuilt: number,
 		draws: number,
 	): number;
 	/**
@@ -1289,6 +1293,45 @@ export interface CoreGlue extends CoreErrors {
 	 */
 	holdOcclusionCheck(held: boolean): number;
 	/**
+	 * Notes that the page draws fixed frames, as hold mode and a replay do: their
+	 * first frame creates every pipeline that a later frame draws with, where a live start builds
+	 * some behind its first frame. The WebGL2 path ignores it.
+	 */
+	setFixedFrames(fixed: boolean): number;
+	/**
+	 * 1 while a pipeline that a live start builds behind its first frame is not yet built or not
+	 * yet asked for, so frames still draw without it; 0 once every such pipeline is built.
+	 */
+	latePipelinesPending(): number;
+	/**
+	 * Readies the bounce light's measure while control slot `slot` is not 0, and has it count in
+	 * run `run`, from 1, each count raising the slot once it is in engine memory. A run of 0 counts
+	 * nothing, and a slot of 0 forgets the measure.
+	 */
+	measureBounce(run: number, slot: number): number;
+	/**
+	 * Takes the count of the bounce light's measure that came back, once the page saw its slot rise:
+	 * the texels that the light changes plus 1, or 0 when no count of the current run came back.
+	 * The texels that the count read go in the call values' first word.
+	 */
+	takeBounceMeasure(): number;
+	/**
+	 * 1 while a count of the bounce light's measure is on its way back: a recorded frame counted,
+	 * and the page has not taken the count yet; else 0.
+	 */
+	bounceMeasurePending(): number;
+	/**
+	 * 1 when the camera's drawn objects changed as a whole since the bounce light's verdict marked
+	 * them, which then moves the mark; else 0. A `mark` of 1 moves the mark to the view as it
+	 * stands either way. 0 before the first recorded frame.
+	 */
+	bounceViewChanged(mark: number): number;
+	/**
+	 * A key of where the lights that give light stand and which way they point, in coarse steps,
+	 * from the frame that last ran, for the bounce light's verdict.
+	 */
+	bounceLightPlaces(): number;
+	/**
 	 * Grades the canvas color with the color grading table in a 3D texture, or with none for 0,
 	 * from the next frame on, with the post-processing values' intensity and domain.
 	 */
@@ -1849,6 +1892,13 @@ const REQUIRED_FUNCTIONS: readonly (keyof CoreGlue)[] = [
 	'setMomentTransparency',
 	'setOcclusionBuffer',
 	'holdOcclusionCheck',
+	'setFixedFrames',
+	'latePipelinesPending',
+	'measureBounce',
+	'takeBounceMeasure',
+	'bounceMeasurePending',
+	'bounceViewChanged',
+	'bounceLightPlaces',
 	'setLut',
 	'setGrade',
 	'setVignette',

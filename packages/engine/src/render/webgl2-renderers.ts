@@ -367,8 +367,9 @@ class WebGL2SceneRenderer implements Renderer {
 		gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
 		gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, color);
 		this.backend.canvasTarget = { framebuffer, width, height };
+		let digests: string[] | undefined;
 		try {
-			this.frames.replayForCapture(list);
+			digests = this.frames.replayForCapture(list);
 		} catch (error) {
 			failIfLost(gl);
 			throw error;
@@ -382,7 +383,7 @@ class WebGL2SceneRenderer implements Renderer {
 		gl.deleteFramebuffer(framebuffer);
 		gl.deleteRenderbuffer(color);
 		failIfLost(gl);
-		return { width, height, pixels, frame: list.frame, ...refusedSince(gl) };
+		return { width, height, pixels, frame: list.frame, ...refusedSince(gl), digests };
 	}
 
 	simulateLoss(): void {

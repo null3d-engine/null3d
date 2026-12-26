@@ -753,11 +753,11 @@ fn a_fading_cut_out_drops_its_fragments_with_one_command_on_webgpu() {
                     "{name} drops no fading level"
                 );
             }
-            // WebGL2 keeps a command for each test. Its mask program writes only the surface term
-            // and cuts no shape.
+            // WebGL2's shading keeps a command for each test. Its mask program, which draws the
+            // depth prepass, cuts the same shape with one command.
             for (pipeline, program) in variant.glsl.iter().flatten() {
                 webgl2 += 1;
-                let expected = if pipeline == "mask" { 0 } else { 2 };
+                let expected = if pipeline == "mask" { 1 } else { 2 };
                 let drops = program.fragment.source.matches("discard;").count();
                 assert_eq!(drops, expected, "{name} {pipeline}");
             }

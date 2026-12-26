@@ -33,12 +33,12 @@ use super::ids;
 use super::skin::Skins;
 use crate::debug_view::DebugView;
 use crate::frame::{
-    FrameInput, HIDDEN, KeyCounts, REBUILD_BYTES_PER_SOURCE, RecordError, SceneSettings,
-    UploadArena, bucket_of, collect_bucket_keys, put_u32,
+    FrameInput, HIDDEN, KeyCounts, NO_MATERIAL, REBUILD_BYTES_PER_SOURCE, RecordError,
+    SceneSettings, UploadArena, bucket_of, collect_bucket_keys, put_u32,
 };
 use crate::levels::{
-    BucketKey, StageWatches, drop_lost_fades, expand_level_keys, is_fade_key, key_level, level_key,
-    links_of, measured_fade_pipelines,
+    BucketKey, StageWatches, bucket_place, drop_lost_fades, expand_level_keys, is_fade_key,
+    key_level, level_key, links_of, measured_fade_pipelines, sort_by_bucket,
 };
 use crate::object_ranges::{ObjectRanges, STREAMED_KEY};
 use crate::outline::mask_keys;
@@ -683,9 +683,7 @@ impl Layout {
                 {
                     continue;
                 }
-                let single = key_counts
-                    .binary_search_by_key(&key, |&(key, _)| key)
-                    .is_ok_and(|at| key_counts[at].1 == 1);
+                let single = bucket_place(key_counts, &key).is_ok_and(|at| key_counts[at].1 == 1);
                 if !single || patches.of(key.3).is_none() {
                     continue;
                 }
@@ -698,14 +696,10 @@ impl Layout {
                 }
                 treed_keys.push((key, slot as u32));
             }
-            treed_keys.sort_unstable_by_key(|&(key, _)| key);
+            sort_by_bucket(&mut treed_keys);
             treed_keys.dedup_by_key(|pair| pair.0);
         }
-        let treed = |key: &BucketKey| {
-            treed_keys
-                .binary_search_by_key(key, |&(key, _)| key)
-                .is_ok()
-        };
+        let treed = |key: &BucketKey| bucket_place(&treed_keys, key).is_ok();
         let eligible = |key: &BucketKey| !treed(key) && levels.may_pick(key.3, key.0.permutation);
         // A level may name a material of its own, so its bucket key comes from the level's mesh and
         // material, while it keeps the fields of the bucket that names it: its group, and the
@@ -767,7 +761,7 @@ impl Layout {
         let measured_fades = builds.measured;
         // The keys whose sources draw in a distance band, which need a fade bucket beside each of
         // their levels only while the quality settings fade those bands.
-        let mut ranged_keys: Vec<BucketKey> = Vec::new();
+        let mut ranged_keys: Vec<(BucketKey, u32)> = Vec::new();
         if fades || next.is_some_and(bands_fade) {
             for slot in 0..scene.capacity() as usize + 1 {
                 let [start, end] = scene
@@ -775,18 +769,18 @@ impl Layout {
                     .get(slot * 2..slot * 2 + 2)
                     .map_or([0.0, f32::INFINITY], |range| [range[0], range[1]]);
                 if start > 0.0 || end.is_finite() {
-                    ranged_keys.extend(scene_key(slot));
+                    ranged_keys.extend(scene_key(slot).map(|key| (key, 0)));
                 }
             }
             for (_, batch) in batches.iter() {
                 if !batch_ranges(batches, batch).is_none() {
-                    ranged_keys.extend(batch_key(batch));
+                    ranged_keys.extend(batch_key(batch).map(|key| (key, 0)));
                 }
             }
-            ranged_keys.sort_unstable();
-            ranged_keys.dedup();
+            sort_by_bucket(&mut ranged_keys);
+            ranged_keys.dedup_by_key(|entry| entry.0);
         }
-        let ranged = |key: &BucketKey| ranged_keys.binary_search(key).is_ok();
+        let ranged = |key: &BucketKey| bucket_place(&ranged_keys, key).is_ok();
         let next_keys = next.map(|next| (next, key_counts.clone()));
         let whole = |material| settings.materials().draws_whole_shader(material);
         expand_level_keys(
@@ -806,6 +800,15 @@ impl Layout {
                 !pipeline.writes_depth() && !settings.only_casts(material)
             });
 
+        // A pair that drops fragments draws its depth in the prepass with the mask entry of its
+        // shading build: a masked or fading pair of one of the engine's own mesh templates, or a
+        // masked custom material whose WGSL names its mask. A custom material that reads the
+        // scene's depth stays out, as the prepass runs before the copy that its surface reads
+        // exists.
+        let materials = settings.materials();
+        let names_mask = move |material: u32| {
+            material != NO_MATERIAL && materials.names_its_mask_without_scene_depth(material - 1)
+        };
         // A caster's two pipelines draw into the cascades and into the tiles.
         let pipelines_in = move |pipelines: &mut PipelineCache,
                                  key: DrawKey,
@@ -815,10 +818,12 @@ impl Layout {
             Drawn::Casters => shadows.pipelines(pipelines, key),
             // The camera's passes never draw a surface that only casts shadows.
             Drawn::Scene if settings.only_casts(material) => (0, 0),
-            _ => {
-                let follows = !settings.materials().shapes_depth(material);
-                pipelines.opaque(key, targets, prepass.if_on(follows))
+            Drawn::Scene => {
+                let masked = key.cuts_in_prepass(names_mask(material));
+                let follows = masked || !settings.materials().shapes_depth(material);
+                pipelines.opaque_with(key, targets, prepass.if_on(follows), masked)
             }
+            _ => pipelines.opaque(key, targets, prepass),
         };
         let pipelines_of = move |pipelines: &mut PipelineCache, key: DrawKey, material: u32| {
             pipelines_in(pipelines, key, material, targets, prepass)
@@ -968,8 +973,7 @@ impl Layout {
             // before the surfaces that write color. Only the scene's own layout draws them.
             let holdout =
                 drawn == Drawn::Scene && pipeline.state & state_flags::NO_COLOR_WRITE != 0;
-            let cluster_object = treed_keys
-                .binary_search_by_key(&key, |&(key, _)| key)
+            let cluster_object = bucket_place(&treed_keys, &key)
                 .ok()
                 .map(|at| treed_keys[at].1);
             // A camera's view culls each piece of a mesh with pieces on its own, where the piece's

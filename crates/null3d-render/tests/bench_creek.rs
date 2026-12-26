@@ -148,6 +148,7 @@ fn record_frame<B: FrameBuilder>(
         light_table: world.light_table.as_ref(),
         pipelines_built: frame,
         pipelines_replaced: false,
+        joins_built: frame,
         draws: true,
         animations: world.animations.as_ref(),
         morphs: &world.morphs,

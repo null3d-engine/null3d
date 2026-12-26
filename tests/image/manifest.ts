@@ -245,11 +245,11 @@ const CREEK_WATER_SIZE = [640, 360] as const;
 /**
  * The volumetric fog: the sun's rays between the pillars, and the street lamps' cones at night with
  * the shadow of the box under the middle lamp, each beside the same fog with its sun glow alone, on
- * every tier. With Medium's coarse grid, which WebGL2 and compatibility mode draw at most, every
- * tier must draw the first tier's image, with no cell's edge showing. Turned on during play, it
- * draws the image of turning it on in the setup. At half the render scale the apply step draws into
- * the corner of its target. With no slices, as on Low, and
- * on a device with no HDR target, which the page's switch that turns HDR off stands in for, the fog
+ * every tier. With Medium's coarse grid, which compatibility mode draws at most, every tier must
+ * draw the first tier's image, with no cell's edge showing. Turned on during play, it draws the
+ * image of turning it on in the setup. At half the render scale the apply step draws into the
+ * corner of its target. With no slices, as on Low, and on a device with no HDR target, which the
+ * page's switch that turns HDR off stands in for, the fog
  * keeps its glow and draws the image without the volumetric fog.
  */
 function fogVolumeTests(): ImageTest[] {
@@ -384,12 +384,14 @@ const EXPOSURE_SIZE = [320, 180] as const;
  * every tier. A dark hall and a sunny street both adapt toward middle gray, with the percentile
  * and the mean meters, a center weight, a compensation and a range that stops the eye short. The
  * eye adapts with bloom and AgX too, and at half the render scale. Turning it on during play draws
- * the image of turning it on at the start, as the meter's first frame takes its stops at once. On
- * the dark hall the range holds the eye at one stop, so the mean meter, the center weight and the
- * downsample meter draw the dark test's picture there: the metres move the eye on the sunny street
- * and on the dark hall once the range is opened (`resume-status/examples/area-light-hold-notes.md`),
- * and this scene's range is the part that decides the picture. A device with no HDR target keeps
- * the camera's exposure.
+ * the image of turning it on at the start, as the meter's first frame takes its stops at once. The
+ * dark hall needs more stops than the eye's default range gives, so the meter tests open its dark
+ * end, and the meters then move the eye each by its own amount: the mean meter, the center weight
+ * and the downsample meter each draw their own picture beside the percentile meter's. WebGL2 has
+ * no compute, so it always meters with the downsample meter, which draws the percentile meter's
+ * picture there. The compensation, bloom and half-scale tests keep the default range, and a
+ * range that stops the eye short has a test of its own. A device with no HDR target keeps the
+ * camera's exposure.
  */
 function exposureTests(): ImageTest[] {
 	const test = (name: string, query: string): ImageTest => ({
@@ -400,18 +402,18 @@ function exposureTests(): ImageTest[] {
 	});
 	return [
 		test('exposure-off', '?light=dark'),
-		test('exposure-dark', '?light=dark&auto'),
+		test('exposure-dark', '?light=dark&auto&min=-6'),
 		test('exposure-bright', '?light=bright&auto'),
-		{ ...test('exposure-mean', '?light=dark&auto&metering=mean'), samePicture: 'exposure-dark' },
-		{ ...test('exposure-center', '?light=dark&auto&center=1'), samePicture: 'exposure-dark' },
+		test('exposure-mean', '?light=dark&auto&min=-6&metering=mean'),
+		test('exposure-center', '?light=dark&auto&min=-6&center=1'),
 		test('exposure-compensation', '?light=dark&auto&comp=1'),
 		test('exposure-range', '?light=dark&auto&min=-2'),
 		test('exposure-bloom', '?light=dark&auto&bloom'),
-		{ ...test('exposure-later', '?light=dark&auto&later'), reference: 'exposure-dark' },
+		{ ...test('exposure-later', '?light=dark&auto&min=-6&later'), reference: 'exposure-dark' },
 		test('exposure-scale-50', '?scale=0.5&light=dark&auto'),
 		{
-			...test('exposure-downsample', '?light=dark&auto&meter=downsample'),
-			samePicture: 'exposure-dark',
+			...test('exposure-downsample', '?light=dark&auto&min=-6&meter=downsample'),
+			tiers: ['webgpu', 'compat'],
 		},
 		{
 			...test('exposure-8-bit', '?light=dark&auto'),
@@ -1049,6 +1051,18 @@ function probeTests(): ImageTest[] {
 		test('probe-rough', '?rough'),
 		test('probe-flat', '?flat'),
 		test('probe-blend', '?two'),
+		// The room with a bright lamp, at Medium in compatibility mode, which keeps the 8-bit path
+		// there: the probe's captures store the light encoded and its filter decodes it, so the
+		// mirror floor reflects the lamp and the walls as HDR color does. The lamp is far brighter
+		// than the other probe tests' light, so this one holds the encoding's range to a picture.
+		{
+			name: 'probe-lamp-compat',
+			sketch: `${PROBE_SKETCH}?lamp=5000`,
+			hold: 0,
+			tiers: ['compat'],
+			switches: ['preset=medium'],
+			expect: { hdr: false },
+		},
 		{
 			name: 'probe-capture',
 			page: 'tests/pages/probe-capture.html',
@@ -1177,6 +1191,23 @@ const S1_CELLS_DEVICE_TOLERANCE = { maxDiffRatio: 0.003 };
  * Firefox draw the full crowd. .dev/decisions/D-88-software-gpu-loads.md gives the figures.
  */
 const S5_SWIFTSHADER_COUNT = 100;
+
+/**
+ * S5's characters in the test that every thread mode draws the crowd alike without multisampling.
+ * Two characters in one draw are enough to change its order. A few dozen change it at thousands of
+ * pixels on Apple's GPU when the culling's order shows, and keep the test quick on SwiftShader.
+ */
+const S5_REPEAT_COUNT = 24;
+
+/**
+ * The small S5 crowd's bound of free pixel grouping without anti-aliasing. Its thread modes
+ * differed in 9 of 12 runs on WebGPU and 7 of 12 in compatibility mode on an M3 Max, by up to 219
+ * pixels and 20 levels; WebGL2 matched in 12 of 12 (D-499).
+ */
+const S5_SINGLE_SAMPLE_FREE_GROUPING = {
+	webgpu: { none: { pixels: 250, levels: 24 } },
+	compat: { none: { pixels: 250, levels: 24 } },
+};
 
 /**
  * S6's objects on SwiftShader: the ones nearest the camera's start, which fill the held view's
@@ -1540,12 +1571,15 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 	// The other backgrounds: three.js's sky with clouds, an environment that blurs, dims and turns
 	// behind spheres it lights, and a cube map of six pictures. The parity test compares each with
 	// three.js.
+	// The sky names High's step count, so the software renderer marches its clouds too and does not
+	// draw the flat layer of `background-sky-flat`.
 	...BACKGROUND_SCENES.map(
 		(bg): ImageTest => ({
 			name: `background-${bg}`,
 			sketch: `tests/pages/sketches/backgrounds-sketch.ts?bg=${bg}`,
 			size: [BACKGROUNDS_IMAGE.width, BACKGROUNDS_IMAGE.height],
 			hold: 0,
+			...(bg === 'sky' && { switches: ['cloudSteps=32'], timeoutSeconds: 120 }),
 		}),
 	),
 	// The sky with the flat layer, a picture of its own for the pair below: the tier's march blends
@@ -1573,7 +1607,7 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 	// The sky's volumetric cloud tier: the flat layer that the lighter presets draw, the High
 	// tier's march and the Ultra tier's, then the sky's environment map with the clouds on spheres
 	// from mirror to rough, for the analytic sky and for the physical sky. Each test sets the step
-	// count itself, so a GPU path whose preset stops at Medium draws the tier too.
+	// count itself, so compatibility mode, whose preset stops at Medium, draws the tier too.
 	{
 		name: 'clouds-flat',
 		sketch: 'tests/pages/sketches/clouds-sketch.ts?mode=sky',
@@ -2249,7 +2283,7 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 	// Car-sized boxes standing on a street, in the last cascade from above, and from a low angle in
 	// the first cascade and in the last. Each box's shadow must meet its base with no lit line
 	// between them. The bounce light draws on WebGPU and WebGL2 but not on compatibility mode's
-	// 8-bit path (D-284), so every tier keeps a picture of its own.
+	// 8-bit path at Medium (D-284), so every tier keeps a picture of its own.
 	...['', 'near', 'far'].map(
 		(view): ImageTest => ({
 			name: view === '' ? 'shadows-contact' : `shadows-contact-${view}`,
@@ -2374,7 +2408,7 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 	),
 	// Point light shadows: one point light among casters on every side, whose shadows fall across
 	// the six tiles of its cube onto the ground and a wall. The switch turns point light shadows
-	// on, as the presets of WebGL2 and compatibility mode leave them off.
+	// on, as compatibility mode's presets, which stop at Medium, leave them off.
 	{
 		name: 'point-shadows',
 		sketch: 'tests/pages/sketches/point-shadows-sketch.ts',
@@ -2835,9 +2869,6 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 			hold: 0,
 			size: [480, 270],
 			timeoutSeconds: 60,
-			// Compatibility mode draws the 8-bit path, where the light draws nothing, so there the
-			// bounce test draws the plain room's picture. The other tiers show the light.
-			...(variant === 'bounce' && { samePicture: 'bounce-off' }),
 		}),
 	),
 	// The same room with a polished metal floor and a white diffuse box on it. The metal floor's
@@ -2854,8 +2885,6 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 			hold: 0,
 			size: [480, 270],
 			timeoutSeconds: 60,
-			// Compatibility mode draws no bounce light, so there its picture is the plain room's.
-			...(variant === 'bounce' && { samePicture: 'bounce-gloss-off' }),
 		}),
 	),
 	// The room's light with a hemisphere light added, which the parity test compares with three.js:
@@ -2980,8 +3009,8 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 	// colored squares, over a floor, a wall and a sphere in the beam. The map's colors tint the
 	// light, and its pattern shows the projection on both GPU paths and in compatibility mode. The
 	// bounce light adds the beam's reflected light to the wall beside the sphere and to the sphere's
-	// lower edge on WebGPU and WebGL2, but not on compatibility mode's 8-bit path (D-284), so every
-	// tier keeps a picture of its own.
+	// lower edge on WebGPU and WebGL2, but not on compatibility mode's 8-bit path at Medium (D-284), so
+	// every tier keeps a picture of its own.
 	{
 		name: 'spot-map',
 		sketch: 'tests/pages/sketches/spot-map-sketch.ts',
@@ -3440,6 +3469,15 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		hold: 0,
 		timeoutSeconds: 60,
 	},
+	// A masked card with relief at a grazing view: parallax shifts where the card reads its maps, the
+	// alpha among them, so the holes' edges move with the view. Its prepass copies hold the depth
+	// prepass's cut to the shading's, pixel for pixel.
+	{
+		name: 'relief-mask',
+		sketch: 'tests/pages/sketches/relief-mask-sketch.ts',
+		hold: 0,
+		size: [480, 270],
+	},
 	// Masked materials under MSAA: cards cut by vertex alpha at three cutoffs, with the standard and
 	// the unlit material, crossing each other, and a batch of tilted cards. The parity test compares
 	// it with three.js's alphaTest.
@@ -3496,8 +3534,8 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		size: [MASK_IMAGE.width, MASK_IMAGE.height],
 	},
 	// A masked card 0.3 m in front of thin blades, with ambient occlusion and contact shadows on.
-	// The depth prepass leaves the card out, so the screen texture holds the blades behind it, and
-	// the card must take none of their darkening: no blocks on it.
+	// The depth prepass cuts the card with its mask, so the screen texture holds the blades through
+	// its holes, and the card must take none of their darkening: no blocks on it.
 	{ name: 'alpha-mask-ao', sketch: 'tests/pages/sketches/alpha-mask-screen-sketch.ts', hold: 0 },
 	// Wide lines: widths in pixels and in world units, round joins, colors at each point, dashes, a
 	// loop and a blended line, over a floor and in front of a wall. The parity test compares it with
@@ -4654,6 +4692,22 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 			...(scene === 's1-cells' && { deviceTolerance: S1_CELLS_DEVICE_TOLERANCE }),
 		}),
 	),
+	// A small S5 crowd without multisampling, whose thread modes must hand the GPU the same bytes and
+	// draw alike. The culling on the GPU claims each draw's copies in a new order every frame, and a
+	// GPU may pack the fragments of neighboring triangles into one 2x2 group in the order the copies
+	// arrive, so without the order pass the texture slopes, and the mip levels they pick, move. On
+	// Apple's GPU the pictures still fall into a few exact states, which the test's bound of free
+	// pixel grouping holds; every other GPU must draw the modes exactly alike.
+	{
+		name: 's5-single-sample',
+		page: 'bench/pages/null3d/s5.html',
+		size: [PARITY_CANVAS.width, PARITY_CANVAS.height],
+		hold: HOLD_TIME,
+		modes: ['pipelined', 'low latency'],
+		switches: ['anim=every', 'aa=none', `n=${S5_REPEAT_COUNT}`],
+		timeoutSeconds: 90,
+		freeGrouping: S5_SINGLE_SAMPLE_FREE_GROUPING,
+	},
 	// S1-cells culled without grid cells, which must draw what skipping whole cells draws.
 	{
 		name: 's1-cells-off',
@@ -4687,13 +4741,14 @@ function copyWithSwitch(name: string, suffix: string, extra: string): ImageTest 
 /**
  * The scenes that draw again with the depth prepass switched the other way from their GPU path's
  * presets, which must match their images: with it on the WebGPU tiers, and without it on WebGL2,
- * whose presets draw it. The scenes are shadows, masked cards that stay out of the prepass, decals
+ * whose presets draw it. The scenes are shadows, masked cards that the prepass cuts, decals
  * whose depth bias the prepass keeps, see-through objects that draw after it, an orthographic
  * camera whose near plane cuts a slab, S2, and skinned characters with shadows. The depth debug
  * view replaces every material, and a background texture and the sky draw after the prepass,
  * behind its depth, in its render pass. Custom materials draw their prepass depth with their own
  * vertex shader, a vertex offset that samples a texture among them, and masked ones with their
- * own mask and fade, which must drop the same fragments as the pass that shades them. The shadows
+ * own mask and fade, which must drop the same fragments as the pass that shades them. A masked
+ * card with relief at a grazing view holds the prepass to the parallax's shifted reads. The shadows
  * test's ground, which the near plane cuts, caught WebGL2's prepass when it drew with a program of
  * its own (D-43).
  */
@@ -4711,6 +4766,7 @@ const PREPASS_SCENES = [
 	'custom-textures',
 	'custom-cutout',
 	'custom-cutout-hard',
+	'relief-mask',
 ];
 
 /**

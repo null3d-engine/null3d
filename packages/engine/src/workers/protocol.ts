@@ -64,6 +64,8 @@ export interface CapturedFrame {
 	frame: number;
 	/** In a development build, the errors of the calls that WebGL2 refused since the last capture. */
 	refused?: string;
+	/** The digests of the lists that the thread that draws replayed, under ?digest=on. */
+	digests?: string[];
 }
 
 /** A captured frame as an image file, with what the capture found, as a `CapturedFrame` holds it. */
@@ -83,6 +85,8 @@ export interface RendererSetup extends FramePacing {
 	glTiming?: GlTimingMode;
 	/** `every` for ?gpu-samples, which times every drawn frame rather than one in eleven. */
 	gpuSamples?: 'every';
+	/** True when the ?digest= test switch asks for the digests of the drawn lists. */
+	digests?: boolean;
 	/** The features whose shader files load before the first frame, as `createEngine` lists them. */
 	preload?: readonly string[];
 	/**

@@ -125,7 +125,7 @@ export const CLOUD_DEVICES: readonly CloudDevice[] = [
 		browser: 'chrome',
 		allowNoWebgpu: true,
 		standIn:
-			'Automate has no Redmi Note 12 4G; the Tab A9 Plus has an Adreno 619, of the same Adreno 6xx line with compatibility mode only, and little memory',
+			'Automate has no Redmi Note 12 4G; the Tab A9 Plus has an Adreno 619, of the same Adreno 6xx line, and little memory, though Chrome gives it core WebGPU',
 	},
 	{
 		runner: 'bswin11-chrome',

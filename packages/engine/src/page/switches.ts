@@ -1,8 +1,8 @@
 // URL switches that let one device exercise every engine path: ?gpu=, ?threads=off, ?render=main,
-// ?sketch-thread=main, ?latency=, ?uploads=copy, ?multidraw=off, ?depth=, ?compile=wait, ?shaders=fresh,
-// ?check=fresh, ?wake=message, ?hdr=off, ?scene-format=, ?half=, ?compression=, ?leave-out= and
-// ?load-frames=on or off. Twelve more
-// set what the benchmarks vary: ?fps= for a fixed frame rate, ?jobs= for the job worker count,
+// ?sketch-thread=main, ?latency=, ?uploads=copy, ?multidraw=off, ?float-readback=off, ?depth=,
+// ?compile=wait, ?shaders=fresh, ?check=fresh, ?wake=message, ?hdr=off, ?scene-format=, ?half=,
+// ?compression=, ?leave-out= and ?load-frames=on or off. Twelve more set what the benchmarks vary:
+// ?fps= for a fixed frame rate, ?jobs= for the job worker count,
 // ?memory= for the shared memory's maximum, ?queue= for the frames that may wait on the GPU,
 // ?cells=off for culling without grid cells, ?prepass=on or off for the depth prepass,
 // ?moments=on or off for moment transparency, ?prepass-color= for how a prepass that a screen
@@ -18,7 +18,9 @@
 // and ?join=off for custom effects
 // in a pass each, none joined, for pages that measure what joining saves. ?replay-delay= makes the
 // thread that draws wait before it replays each frame's list, for a test of memory that the sketch
-// thread frees while the list may still point at it. ?hold starts hold mode for image tests, ?preset= fixes the quality preset,
+// thread frees while the list may still point at it. ?digest=on publishes, with hold mode's frame,
+// digests of what the engine handed the GPU, and ?digest=fault first changes one upload's byte, for
+// the image tests' check of thread modes. ?hold starts hold mode for image tests, ?preset= fixes the quality preset,
 // ?aa= fixes the anti-aliasing mode, ?min-ratio= sets the fewest device pixels per CSS pixel,
 // ?tier=lowest starts in the lowest quality tier, ?target-fps= sets the frame rate that the
 // engine defends, ?bench publishes the running engine
@@ -149,6 +151,12 @@ export interface Switches {
 	 * The engine probes and draws as if the browser never offered it.
 	 */
 	multiDraw: boolean;
+	/**
+	 * False when ?float-readback=off reports the WebGL2 path's float targets as a device whose
+	 * float framebuffers are complete but read nothing back, so the scene draws into 8-bit color
+	 * while the passes that only need complete targets, such as the weighted layer's, still draw.
+	 */
+	floatReadback: boolean;
 	/**
 	 * The depth mode that ?depth= asks the WebGL2 path to draw with, or undefined for the device's
 	 * own. A device without `EXT_clip_control` cannot draw `reversed`, and draws its own instead.
@@ -447,6 +455,19 @@ export interface Switches {
 	 */
 	replayDelay: number | undefined;
 	/**
+	 * `on` when ?digest=on asks the thread that draws for the digests of the lists that it replays,
+	 * which hold mode publishes with its frame, so an image test can check that every thread mode
+	 * hands the GPU the same commands and bytes. `fault` does the same, and first changes one byte
+	 * of the first drawn frame's first buffer upload, for the test that shows the check fails then.
+	 */
+	digest: 'on' | 'fault' | undefined;
+	/**
+	 * True when ?bounce-counts=on, in a development build, has a held frame whose bounce light the
+	 * verdict measures in HDR color count the 8-bit path's estimate of it too, and publish both
+	 * counts with the held frame's facts, for the test that checks the estimate against the measure.
+	 */
+	bounceCounts: boolean;
+	/**
 	 * True when ?load-frames=on lets a frame run its resource commands without drawing while the
 	 * setup's textures still upload, false when ?load-frames=off stops it, and undefined for the
 	 * engine's own choice: on for every device, so the first drawn frame holds every map.
@@ -653,6 +674,7 @@ function readSwitches(params: SwitchValues): Switches {
 		latency: oneOf(params.get('latency'), ['pipelined', 'low'] as const),
 		copyUploads: params.get('uploads') === 'copy',
 		multiDraw: params.get('multidraw') !== 'off',
+		floatReadback: params.get('float-readback') !== 'off',
 		depth: oneOf(params.get('depth'), ['reversed', 'reversed-gl', 'standard'] as const),
 		compression: params
 			.get('compression')
@@ -719,6 +741,8 @@ function readSwitches(params: SwitchValues): Switches {
 				? (params.get('gl-timing') as GlTimingMode)
 				: 'calls',
 		replayDelay: whole(params.get('replay-delay'), MAX_REPLAY_DELAY_MS),
+		digest: oneOf(params.get('digest'), ['on', 'fault'] as const),
+		bounceCounts: DEV && params.get('bounce-counts') === 'on',
 		loadFrames: onOff(params.get('load-frames')),
 	};
 }

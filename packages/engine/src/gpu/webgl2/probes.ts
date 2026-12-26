@@ -37,7 +37,10 @@ export interface ProbeFilter {
 	prepare(host: ProgramHost): Promise<void>;
 	/**
 	 * Makes layer `layer` of `probes` from `faces`, the six capture views' images, through `chain`,
-	 * as the draw list's `ProbeFilter` command says. It changes the context's bindings, which the
+	 * as the draw list's `ProbeFilter` command says. `encoded` says how the faces hold their light,
+	 * as the command's last word does, and the copy into the chain decodes what capture views on
+	 * the 8-bit path stored encoded. It
+	 * changes the context's bindings, which the
 	 * caller sets again: the program, the active texture unit with its texture and sampler, uniform
 	 * block binding 0, the framebuffer and the viewport. It leaves no framebuffer, texture or
 	 * sampler bound. The first filter on a pair of textures counts the bytes of its buffer in
@@ -49,6 +52,7 @@ export interface ProbeFilter {
 		chain: ProbeTexture,
 		layer: number,
 		faces: readonly ProbeTexture[],
+		encoded: number,
 		memory: GpuMemory,
 	): void;
 }
@@ -168,7 +172,7 @@ export function probeFilter(shader: ShaderVariant<Pipeline>): ProbeFilter {
 	/** The first layer of the shared array that holds a probe's map: the light tables' layers
 	 * (crate::light_tables) come first, so the probes follow them. */
 	const PROBE_LAYER_BASE = 3;
-	const run: ProbeFilter['run'] = (host, probes, chain, layer, faces, memory) => {
+	const run: ProbeFilter['run'] = (host, probes, chain, layer, faces, encoded, memory) => {
 		const { gl } = host;
 		const { programs, sampler, unit } = keep(host);
 		const pair = pairOf(gl, probes, chain, memory);
@@ -178,10 +182,11 @@ export function probeFilter(shader: ShaderVariant<Pipeline>): ProbeFilter {
 		gl.activeTexture(gl.TEXTURE0 + unit);
 		gl.bindSampler(unit, sampler);
 		gl.useProgram(programs.gather);
+		const gather = pair.steps.gather(encoded);
 		for (let face = 0; face < 6; face++) {
 			const image = faces[face] as ProbeTexture;
 			gl.bindTexture(image.target, image.texture);
-			draw(gl, binding, pair, chain, face, 0, pair.steps.gather);
+			draw(gl, binding, pair, chain, face, 0, gather);
 		}
 		gl.bindTexture(chain.target, chain.texture);
 		gl.generateMipmap(chain.target);
