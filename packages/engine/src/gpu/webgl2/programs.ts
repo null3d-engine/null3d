@@ -1125,14 +1125,19 @@ export interface ProgramHost {
 /** How often `programLater` asks whether a program that compiles in the background is done. */
 const COMPILE_POLL_MS = 4;
 
+/** Fails a request for a program whose context went. */
+const contextGone = () => new Error('the WebGL2 context went before the program compiled');
+
 /**
  * The program host of a context that draws in a depth mode, with `KHR_parallel_shader_compile`
- * where the context has it and the device uses it.
+ * where the context has it and the device uses it. Once `over` aborts, as the renderer lost or gave
+ * up the context, `programLater` fails and leaves its program, which went with the context.
  */
 export function programHost(
 	gl: WebGL2RenderingContext,
 	depth: DepthSetup,
 	parallel: KHR_parallel_shader_compile | null = null,
+	over?: AbortSignal,
 ): ProgramHost {
 	const linked = new WeakMap<WebGLProgram, Program>();
 	return {
@@ -1144,9 +1149,12 @@ export function programHost(
 			return p.program;
 		},
 		async programLater(template) {
+			if (over?.aborted) throw contextGone();
 			const p = createProgram(gl, template, 0);
-			while (parallel && !gl.getProgramParameter(p.program, parallel.COMPLETION_STATUS_KHR))
+			while (parallel && !gl.getProgramParameter(p.program, parallel.COMPLETION_STATUS_KHR)) {
 				await new Promise((resolve) => setTimeout(resolve, COMPILE_POLL_MS));
+				if (over?.aborted) throw contextGone();
+			}
 			const inUse = gl.getParameter(gl.CURRENT_PROGRAM) as WebGLProgram | null;
 			prepareProgram(gl, p, depth);
 			gl.useProgram(inUse);
