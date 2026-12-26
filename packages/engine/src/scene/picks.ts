@@ -13,7 +13,8 @@
 
 import { EngineError } from '../errors/engine-error';
 import type { Vec2Like } from '../math/types';
-import { GpuEpoch, PickRead0, READ_FAILED } from '../shared/slot';
+import { READ_FAILED } from '../shared/control';
+import { GpuEpoch, PickRead0 } from '../shared/slot';
 import type { CoreMemory, ViewHolder } from './memory';
 import type { QueryTarget, QueryTargets } from './queries';
 
