@@ -11,7 +11,7 @@ Safari compiles a scene's programs one after another, and a first visit to Islan
 ## Rule
 
 - The pictures do not change, and WebGL2 does not change.
-- The start download and the number of requests do not grow.
+- The number of requests does not grow, and the start download by less than 1 KB.
 - A text that the engine cannot cut for sure goes to the browser whole.
 - No frame in play pays for a cut, unless it makes a program.
 
@@ -49,6 +49,8 @@ A compute pipeline keeps its whole text, because it has one stage.
 
 ## Consequences
 
+- The start download is 0.3 KB larger.
+- A browser's message about a faulty shader names a line of the cut text, and shows that line.
 - A program holds two modules while it builds. Two shaders whose parts are equal share one.
 - The cut runs on the thread that draws, once for each shader and entry point while the module lives.
 - An add-on's or a sketch's own WGSL goes through the same cut.
