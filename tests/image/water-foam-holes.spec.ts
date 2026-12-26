@@ -23,7 +23,7 @@ const DARK = 0.65;
 /** The least and the most pixels of a small hole. A gap between two patches of foam is larger. */
 const SMALL = [4, 500] as const;
 /** The most small holes in the thick foam of all places, and the least in the thinner foam. */
-const MOST = 900;
+const MOST = 500;
 const LEAST = 400;
 
 async function draw(page: Page, tier: Tier, place: number): Promise<Buffer> {
