@@ -70,4 +70,12 @@ describe('the count of the pipelines of a switch', () => {
 			expect(builds.switchPipelines('medium')).toBeUndefined();
 		}
 	});
+
+	it('leaves no queued frame once the calibration has ended', () => {
+		const { builds, built, draw } = ahead({ stalled: true });
+		expect(builds.countsSwitch('medium')).toBe(true);
+		builds.end();
+		expect(draw(37)).toBe(false);
+		expect(built).toEqual([]);
+	});
 });

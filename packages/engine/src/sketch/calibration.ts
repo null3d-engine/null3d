@@ -92,6 +92,11 @@ function timedHost(
 	waits: () => void,
 ) {
 	let away = 0;
+	/** The first and the last time that the watch saw the page away, since the frame that runs. */
+	let awayFrom: number | undefined;
+	let awayTo: number | undefined;
+	/** The least hidden time that the clock has not yet left out, since the frame that runs. */
+	let hiddenFloor = 0;
 	const now = () => host.now() - away;
 	let start = Number.POSITIVE_INFINITY;
 	let reported = Number.NEGATIVE_INFINITY;
@@ -109,18 +114,40 @@ function timedHost(
 		if (stopped()) return false;
 		const resumes = host.resumes();
 		const before = host.now();
+		hiddenFloor = 0;
+		awayFrom = undefined;
+		awayTo = undefined;
 		waits();
 		const drawn = await host.drawFrame();
 		if (host.resumes() !== resumes) away += host.now() - before;
+		hiddenFloor = 0;
+		awayFrom = undefined;
+		awayTo = undefined;
 		if (stopped()) return false;
 		if (drawn) tick();
 		return drawn;
+	};
+	/**
+	 * Notes whether the page is away now. The first and the last time that the watch saw it away
+	 * give a lower bound of the hidden time that the clock has not yet left out.
+	 */
+	const sampleAway = () => {
+		if (host.away?.() === true) {
+			const at = host.now();
+			awayFrom ??= at;
+			awayTo = at;
+			return true;
+		}
+		if (awayFrom !== undefined && awayTo !== undefined) hiddenFloor += awayTo - awayFrom;
+		awayFrom = undefined;
+		awayTo = undefined;
+		return false;
 	};
 	const clock: CheckHost = Object.create(host, {
 		now: { value: now },
 		drawFrame: { value: drawFrame },
 	});
-	return { clock, tick, begin };
+	return { clock, tick, begin, sampleAway, hiddenFloor: () => hiddenFloor };
 }
 
 /** The preset one step above `preset`, or undefined above `highest`. */
@@ -245,7 +272,7 @@ export async function calibratePreset(
 		hold: { value: () => (stopped ? Promise.resolve() : given.hold()) },
 	});
 	const timing: CalibrationTiming = { ...CALIBRATION_TIMING, ...host.timing };
-	const { clock, tick, begin } = timedHost(
+	const { clock, tick, begin, sampleAway, hiddenFloor } = timedHost(
 		host,
 		timing.limitMs,
 		report,
@@ -302,6 +329,8 @@ export async function calibratePreset(
 	let trying: QualityPreset | undefined;
 	/** The preset of the switch that runs, until it draws at play's rate. */
 	let switchingTo: QualityPreset | undefined;
+	/** The lighter preset that a late step down switched to, whose trial may end past the limit. */
+	let lateTarget: QualityPreset | undefined;
 	/** When the switch that runs began, on the calibration's clock. */
 	let switchFrom = 0;
 	/** The pipelines that the start counted for the switch that runs. */
@@ -391,6 +420,7 @@ export async function calibratePreset(
 		switchFrom = from;
 		switchCounted = counted;
 		if (late) {
+			lateTarget = to;
 			// The grace and the window of a trial each end with a whole frame, which takes no longer
 			// than one of the heavier preset.
 			const frameMs = 1000 / roundRate(rounds.at(-1) as PresetCheckRound);
@@ -469,7 +499,7 @@ export async function calibratePreset(
 		clearTimeout(timer);
 		timer = undefined;
 		if (stopped || deadline === Number.POSITIVE_INFINITY) return;
-		if (host.away?.()) {
+		if (sampleAway()) {
 			timer = setTimeout(watch, AWAY_POLL_MS);
 			return;
 		}
@@ -478,9 +508,12 @@ export async function calibratePreset(
 			resumesSeen = resumed;
 			returnedUntil = host.now() + LIMIT_STALL_MS;
 		}
-		const waitMs = Math.max(deadline - clock.now(), returnedUntil - host.now());
+		// The hidden time that no frame has left out yet does not count, so the clock may pass the
+		// deadline by that much at most.
+		const hardLeft = deadline - (clock.now() - hiddenFloor());
+		const waitMs = Math.min(Math.max(deadline - clock.now(), returnedUntil - host.now()), hardLeft);
 		if (waitMs <= 0) framesStopped();
-		else timer = setTimeout(watch, waitMs);
+		else timer = setTimeout(watch, Math.min(waitMs, AWAY_POLL_MS));
 	};
 	/**
 	 * Watches for frames that stop a short time past the clock's time `limit`, and never past the
@@ -505,7 +538,7 @@ export async function calibratePreset(
 	const stalledEnd = (): PresetCheck => {
 		if (end === Number.POSITIVE_INFINITY) return at(host.preset);
 		times ??= { readingMs: Math.round(spentMs), warmUpMs: since() - Math.round(spentMs) };
-		const overrunMs = Math.max(0, Math.round(clock.now() - end));
+		const overrunMs = Math.max(0, Math.round(clock.now() - hiddenFloor() - end));
 		if (builtAtSwitch !== undefined && switchingTo === builtAtSwitch) {
 			const check = at(builtAtSwitch);
 			return { ...check, times: { ...(check.times as CalibrationTimes), overrunMs } };
@@ -537,7 +570,8 @@ export async function calibratePreset(
 			};
 		}
 		const stalled = trying ?? host.preset;
-		const check = at(lastHeld ?? lowered(stalled, 1));
+		// The late step down's target got no round, so the next start measures it.
+		const check = at(lastHeld ?? lowered(stalled, 1), stalled === lateTarget);
 		return { ...check, times: { ...(check.times as CalibrationTimes), stalled, overrunMs } };
 	};
 
@@ -586,7 +620,8 @@ export async function calibratePreset(
 			resumes?.endedAt === first && resumes.rounds.some((round) => round.preset === first);
 		const found = heldBefore ? holds() : await trial(TRIES);
 		if (found === 'stopped') return undefined;
-		if (found === 'untested') return at(first);
+		// A resumed run's earlier rounds are no result at a preset that its trial did not measure.
+		if (found === 'untested') return at(first, (resumes?.rounds.length ?? 0) > 0);
 		// A first preset that misses steps down, one preset at a time, until one holds or Low is
 		// reached. Each step is judged against the last preset that the steps kept. A step that gains
 		// too little on it is kept only as a way down: a preset that holds without that gain, or a

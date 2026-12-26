@@ -245,9 +245,19 @@ export class BuildsAhead {
 		}
 	}
 
-	/** Lets the core drop the sky tiers of the other presets: the calibration has ended. */
+	/**
+	 * Lets the core drop the sky tiers of the other presets, and stops any pass left: the calibration
+	 * has ended.
+	 */
 	end(): void {
 		this.keepSkyTiers(false);
+		this.again = false;
+		if (this.probes.length === 0 && !this.prebuilding) return;
+		this.probes.length = 0;
+		this.prebuilding = false;
+		this.passPresets.clear();
+		this.host.buildAhead(undefined);
+		Atomics.store(this.host.slots, Slot.BuildingAhead, 0);
 	}
 
 	/** Tells the core whether to keep the GPU objects of the sky tiers in frames that skip them. */
