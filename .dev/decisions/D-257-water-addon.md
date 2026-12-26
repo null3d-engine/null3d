@@ -688,6 +688,11 @@ The bubbles are about 18, 60 and 130 to the meter. A cell pattern gives each bub
 walls' width follows how thick the foam lies. In thick foam they close up. In thin foam they draw out
 to a lace of threads, and at the edge the threads part into short pieces. The holes show clear water.
 
+In thick foam the walls reach past the middle of the largest bubbles. Walls that stop short of it leave a net
+of dark holes, seen from two meters above. Lumps and noise shift where the walls close, so the rim of a patch
+opens unevenly. The noise fades where a pixel covers its grains, or it would flicker. Walls that close sooner
+turn the patches into smooth white sheets. `tests/image/water-foam-holes.spec.ts` counts the small holes.
+
 An older layer cut round holes in a white sheet and filled them with a milky tint. It read as paint,
 and its relief ran on under the clear water, which drew cracks between the clumps. The relief now
 ends with the foam, and the milky tint is a fifth as strong. The new layer reads the foam map no
@@ -714,11 +719,18 @@ since the foam's softer edges take from its share there.
 
 | Share of white over all strengths | 3 m | 5 m | 8 m | 14 m | 40 m |
 | --- | --- | --- | --- | --- | --- |
-| The near layer with the far layer's share | 59% | 53% | 55% | 61% | 63% |
+| The near layer with the far layer's share | 62% | 60% | 61% | 64% | 63% |
+
+| Share of white at one strength | 0.2 | 0.3 | 0.4 | 0.5 | 0.6 |
+| --- | --- | --- | --- | --- | --- |
+| Mean of 3, 5, 8 and 14 m | 9% | 26% | 45% | 70% | 88% |
+| 40 m | 7% | 24% | 46% | 69% | 86% |
 
 One threshold for every strength showed less than half of the far share close by.
 `tests/image/water-foam-amount.spec.ts` holds the four near shares within 20% of each other and of
-the far one, on the three GPU paths.
+the far one, on the three GPU paths. Too much weak foam can hide too little strong foam in that sum. So
+the test also compares weak, middling and strong foam by themselves, each as a mean of the four heights.
+Weak foam stays a little above its far share, or a stone in a slow stream loses its wake.
 
 Where the foam closes, its walls meet and the sheet would read as flat paint. There each bubble keeps
 a small dome with a darker line round it, and the foam is brightest where it lies thickest. The domes

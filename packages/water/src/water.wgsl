@@ -525,7 +525,7 @@ const FOAM_MILK: vec3f = vec3f(0.24, 0.5, 0.41);
 /// same share of the water as the strands far off: the map's value at which about half of the water is
 /// foam, where the map marks little white water and where it marks much, and how far that value falls
 /// for each meter that a pixel covers. The foam's softer edges at a distance would take from its share.
-const FOAM_CLEAR: vec3f = vec3f(0.86, 0.36, 8.0);
+const FOAM_CLEAR: vec3f = vec3f(0.92, 0.36, 8.0);
 /// The meters under a pixel past which the foam's share needs no more help.
 const FOAM_CLEAR_FAR: f32 = 0.02;
 /// How much the thickness of the near foam changes over a meter at its steep places. The foam's edge is
@@ -1681,7 +1681,7 @@ fn surface(input: SurfaceInput) -> Surface {
             let patches = foam_patches(laid, flow, frame.time);
             let wake = max(patches.x, patches.y);
             let piled = 0.25 * beside * (ahead - 1.3 * (1.0 - kept));
-            let clear = mix(FOAM_CLEAR.x, FOAM_CLEAR.y, smoothstep(0.0, 0.5, marked))
+            let clear = mix(FOAM_CLEAR.x, FOAM_CLEAR.y, smoothstep(0.0, 0.65, marked))
                 - FOAM_CLEAR.z * min(footprint, FOAM_CLEAR_FAR);
             let lies = 1.1 * marked - clear + torn * (1.1 * (froth - 0.5) + piled);
             let laying = lies + torn * (patches.x - 0.5);
@@ -1694,12 +1694,13 @@ fn surface(input: SurfaceInput) -> Surface {
             let heap = (laying + 0.45 * near.lump + 0.35 * near.streak + 0.5) / 1.25;
             let dense = saturate(heap) * contact;
             // The walls between the bubbles close up in thick foam and draw out to threads in thin
-            // foam, the wide ones last. A thread is thick here and thin there, and at the foam's edge it
-            // parts where it is thin, into short pieces.
+            // foam, the wide ones last. Lumps shift where they close, and so does fine noise while a
+            // pixel resolves it, so the holes beside a closed patch differ in size. A thread is thick
+            // here and thin there, and at the foam's edge it parts where it is thin, into short pieces.
             let half = mix(
                 vec3f(0.07, 0.1, 0.12) * (1.0 + 1.2 * near.uneven),
-                vec3f(1.1, 0.8, 0.5),
-                smoothstep(vec3f(0.15, 0.25, 0.3), vec3f(0.85, 1.1, 1.2), vec3f(dense)),
+                vec3f(1.7, 1.3, 0.8),
+                smoothstep(vec3f(0.15, 0.2, 0.25), vec3f(0.75, 0.9, 1.0), vec3f(dense + 0.25 * near.lump + 0.2 * near.uneven * resolved.x)),
             );
             let blur = 3.0 * footprint * BUBBLES;
             let wide = wall_cover(near.walls.x, half.x, blur.x, resolved.x);
