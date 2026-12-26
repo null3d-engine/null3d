@@ -398,6 +398,48 @@ describe('WebGPUBackend', () => {
 		expect(backend.counts.dispatches).toBe(1);
 	});
 
+	it('draws no depth until the pipeline that shades the same surface is built', async () => {
+		const { device } = fakeDevice();
+		const backend = new WebGPUBackend(device, undefined, 'rgba8unorm', SHADERS);
+		backend.canvasTarget = { createView: () => ({}) } as unknown as GPUTexture;
+		await settle();
+		const pipeline = (id: number): [number, ...number[]] => [
+			G.OP_CREATE_RENDER_PIPELINE,
+			...[id, G.TEMPLATE_INSTANCED_LIT, 0],
+			...[G.FORMAT_RGBA8_UNORM, G.FORMAT_DEPTH32_FLOAT, 1, 0, G.VERTEX_ALL, 0, 0],
+		];
+		// The shared depth pipeline is there, and a new material's own builds until the test ends it.
+		const shared = drawList(pipeline(2));
+		backend.prepare(shared, 0, shared.length);
+		await settle();
+		const build = device.createRenderPipelineAsync.bind(device);
+		let finish = () => {};
+		const held = new Promise<void>((resolve) => {
+			finish = resolve;
+		});
+		device.createRenderPipelineAsync = (descriptor) => held.then(() => build(descriptor));
+		const words = drawList(
+			pipeline(3),
+			[G.OP_BEGIN_RENDER_PASS, ...[0, G.NO_TARGET, G.NO_TARGET, 0, 0, 0, 0, 0, G.PASS_CLEAR_COLOR]],
+			[G.OP_SET_PIPELINE, 2, 3],
+			[G.OP_DRAW, 3, 1, 0, 0],
+			[G.OP_SET_PIPELINE, 2],
+			[G.OP_DRAW, 6, 1, 0, 0],
+			[G.OP_SET_PIPELINE, 3],
+			[G.OP_DRAW, 9, 1, 0, 0],
+			[G.OP_END_RENDER_PASS],
+		);
+		const from = backend.prepare(words, 0, words.length);
+		replayFrom(backend, words, from);
+		// Only the draw that names no other pipeline draws, and the others count as skipped.
+		expect([backend.counts.drawCalls, backend.counts.skippedDraws]).toEqual([1, 2]);
+		// The counts add up: all three draws draw now, and no more are skipped.
+		finish();
+		await settle();
+		replayFrom(backend, words, from);
+		expect([backend.counts.drawCalls, backend.counts.skippedDraws]).toEqual([4, 2]);
+	});
+
 	it('keeps a list waiting only for the pipelines that it dispatches or draws with, its bundles’ too', async () => {
 		const { device } = fakeDevice();
 		const backend = new WebGPUBackend(device, undefined, 'rgba8unorm', SHADERS);

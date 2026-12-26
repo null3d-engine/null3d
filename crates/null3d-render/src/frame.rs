@@ -68,7 +68,7 @@ use crate::output::{Antialias, Output, OutputUniform, SceneColor, ToneMapping};
 use crate::particles::ParticleTable;
 use crate::physical_sky::{AerialUniform, Atmosphere, PhysicalSkyPass};
 use crate::physical_sky_light::{AirModel, StandInCache};
-use crate::pipelines::{DepthBias, DrawKey, PipelineCache};
+use crate::pipelines::{CustomDepth, DepthBias, DrawKey, PipelineCache};
 use crate::probe_grid::{ProbeGrid, ProbeGridUniform};
 use crate::probes::{ProbeError, ProbeList, ProbeSettings, Probes};
 use crate::shadow_tiles::{MAX_TILES, TileSettings};
@@ -4647,6 +4647,12 @@ impl SceneSettings {
         sways(&self.materials, material)
     }
 
+    /// How the depth of the material, by engine id, can draw before the pass that shades it, as its
+    /// WGSL says: nothing for a material of the engine's own.
+    pub fn custom_depth(&self, material: u32) -> CustomDepth {
+        custom_depth(&self.materials, material)
+    }
+
     /// True when the material, by engine id, casts with its own caster builds: a custom material
     /// with a vertex offset or a coverage function.
     pub fn casts_its_own_way(&self, material: u32) -> bool {
@@ -5151,6 +5157,26 @@ fn write_layers(textures: &TextureStore, maps: &EffectMaps, values: &mut [f32]) 
 /// offset of its own WGSL, which its shadows follow.
 fn sways(materials: &MaterialTable, material: u32) -> bool {
     material != NO_MATERIAL && materials.features(material - 1) & feature::MOVING_VERTICES != 0
+}
+
+/// How the depth of the material of `materials` with engine id `material` can draw before the pass
+/// that shades it, as its WGSL says: nothing for a material of the engine's own.
+///
+/// A custom material whose WGSL names its mask has a build of its shader that returns the surface's
+/// alpha, which the camera's depth prepass draws its depth with. A shadow catcher shades without
+/// that test, so it stays out. A custom material that builds into the engine's template and
+/// declares no vertex offset keeps its vertices. A whole shader of the sketch's places them itself.
+fn custom_depth(materials: &MaterialTable, material: u32) -> CustomDepth {
+    if material == NO_MATERIAL {
+        return CustomDepth::default();
+    }
+    let Ok(Shading::Custom(custom)) = materials.shading(material - 1) else {
+        return CustomDepth::default();
+    };
+    CustomDepth {
+        cuts_mask: materials.names_its_mask(material - 1),
+        keeps_vertices: custom.row_values && !sways(materials, material),
+    }
 }
 
 /// True when the material, by engine id, casts with its own caster builds: a custom material with a
@@ -5965,6 +5991,43 @@ mod tests {
             caster: true,
             object_ids: false,
         })
+    }
+
+    #[test]
+    fn a_custom_material_keeps_its_vertices_only_without_an_offset_or_a_shader_of_its_own() {
+        let mut table = MaterialTable::with_capacity(8);
+        let mut depth_of = |shading, features| {
+            let id = table.create(shading, features, [1.0; 4]).expect("material") + 1;
+            custom_depth(&table, id)
+        };
+        let keeps = CustomDepth {
+            cuts_mask: false,
+            keeps_vertices: true,
+        };
+        assert_eq!(depth_of(card_shading(), 0), keeps);
+        assert_eq!(
+            depth_of(card_shading(), feature::CASTER_COVERAGE),
+            CustomDepth {
+                cuts_mask: true,
+                ..keeps
+            }
+        );
+        let catcher = feature::CASTER_COVERAGE | feature::SHADOW_CATCHER;
+        assert_eq!(depth_of(card_shading(), catcher), keeps);
+        // A vertex offset moves the vertices, and a whole shader of the sketch's places them.
+        let nothing = CustomDepth::default();
+        assert_eq!(depth_of(card_shading(), feature::MOVING_VERTICES), nothing);
+        let Shading::Custom(card) = card_shading() else {
+            unreachable!("a card is a custom material");
+        };
+        let whole = Shading::Custom(crate::materials::CustomShading {
+            row_values: false,
+            ..card
+        });
+        assert_eq!(depth_of(whole, 0), nothing);
+        // The engine's own materials and no material at all have no WGSL that says anything.
+        assert_eq!(depth_of(Shading::Lit, 0), nothing);
+        assert_eq!(custom_depth(&table, 0), nothing);
     }
 
     #[test]

@@ -165,6 +165,18 @@ impl Prepass {
     }
 }
 
+/// How a pair's depth can draw, as its material's WGSL says. The default says nothing, as for a
+/// material of the engine's own, or a whole shader of the sketch's.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct CustomDepth {
+    /// The WGSL names its mask, so the material has a prepass build that tests it. A pair of one of
+    /// the engine's own templates that drops fragments has one too ([`DrawKey::cuts_in_prepass`]).
+    pub cuts_mask: bool,
+    /// The material builds into the engine's template and declares no vertex offset, so its vertex
+    /// shader places each vertex as the depth template does.
+    pub keeps_vertices: bool,
+}
+
 /// What a mesh and material pair decides about the pipeline that draws it: the template of the
 /// material's shading, the permutation bits of the pair's features, the mesh's vertex format, and
 /// the material's state flags and depth bias. Its order is the order in which builders sort their
@@ -220,9 +232,9 @@ impl DrawKey {
     /// depth template places the vertices of the engine's templates as they do, with the same faces
     /// and depth bias. The prepass cannot follow a pair that blends, discards fragments by their
     /// alpha or by a fading level of detail's dither, lets light through, skips the depth test or
-    /// depth writes, or has a line material, whose fragment shader cuts out round ends and dashes. A pair whose template places its own vertices
-    /// ([`DrawKey::places_own_vertices`]) takes only the key's faces and state, and draws with its
-    /// own vertex shader.
+    /// depth writes, or has a line material, whose fragment shader cuts out round ends and dashes.
+    /// A pair that draws its own depth ([`DrawKey::draws_own_depth`]) takes only the key's faces and
+    /// state, and draws with its own vertex shader.
     pub const fn prepass(self) -> Option<DrawKey> {
         let unfit = state_flags::BLEND
             | state_flags::LINE_LIST
@@ -296,16 +308,37 @@ impl DrawKey {
                 == 0
     }
 
-    /// True for a pair whose template places its vertices in a way that the depth template does not
-    /// follow: a custom material, whose vertex offset may move them, a displaced standard material,
-    /// or a sprite material, whose quads turn to face the camera. The prepass draws such a pair
-    /// with its own vertex shader on every path, as WebGL2 draws every pair
-    /// ([`Prepass::OwnVertexShader`]).
+    /// True for a pair whose template may place its vertices in a way that the depth template does
+    /// not follow: a custom material, whose vertex offset may move them, a displaced standard
+    /// material, or a sprite material, whose quads turn to face the camera. The key alone does not
+    /// tell a custom material that keeps its vertices from one that moves them:
+    /// [`DrawKey::draws_own_depth`] does, with what the material's WGSL says.
     pub const fn places_own_vertices(self) -> bool {
         self.template >= template::CUSTOM_FIRST
             || self.permutation & permutation::DISPLACEMENT != 0
             || self.template == template::SPRITE
             || self.template == template::SPRITE_MAP
+    }
+
+    /// True for a pair whose depth only its own vertex shader draws where its surface lies, so the
+    /// prepass and the occluders' pass draw it with its own template's build on every path, as
+    /// WebGL2 draws every pair ([`Prepass::OwnVertexShader`]). A pair that places its own vertices
+    /// draws so, apart from a custom material that keeps them (`custom`): its vertex shader finds
+    /// the position with the same library functions, in the same order, as the depth template's,
+    /// and both mark it invariant, so WebGPU gives both the same depth, as it does for the engine's
+    /// own mesh templates (D-43). A masked pair still draws its own, whose build tests the mask
+    /// ([`DrawKey::mask_prepass_fits`]), and so does an engine template's pair that drops fragments
+    /// ([`DrawKey::builtin_cutout_prepass_fits`]).
+    pub const fn draws_own_depth(self, custom: CustomDepth) -> bool {
+        self.builtin_cutout_prepass_fits()
+            || self.places_own_vertices()
+                && !(custom.keeps_vertices
+                    && self.template >= template::CUSTOM_FIRST
+                    && self.permutation
+                        & (permutation::DISPLACEMENT
+                            | permutation::CARDS
+                            | permutation::ALPHA_MASK)
+                        == 0)
     }
 
     /// True for a pair that blends and culls no faces, whose transparent draws can show its back
@@ -604,15 +637,21 @@ impl PipelineCache {
     /// The id of the pipeline that draws an opaque pair with `key` into the occluders' pass of
     /// occlusion culling, a pass of depth alone of one sample beside a scene pass's `targets`, and
     /// whether it is the pair's own template's build; or 0 for a pair that hides nothing, as one
-    /// that blends or cuts holes. Most pairs draw with the depth template. A pair that places its
-    /// own vertices, such as a custom material that moves them, draws with its own template's
-    /// prepass build, as the depth prepass does, so its depth lies where its surface does.
-    pub fn occluder(&mut self, key: DrawKey, targets: PassTargets) -> (u32, bool) {
+    /// that blends or cuts holes. Most pairs draw with the depth template. A pair that draws its own
+    /// depth ([`DrawKey::draws_own_depth`]), such as a custom material that moves its vertices,
+    /// draws with its own template's prepass build, as the depth prepass does, so its depth lies
+    /// where its surface does.
+    pub fn occluder(
+        &mut self,
+        key: DrawKey,
+        targets: PassTargets,
+        custom: CustomDepth,
+    ) -> (u32, bool) {
         let Some(depth) = key.prepass() else {
             return (0, false);
         };
         let targets = targets.occluder_depth();
-        if !key.places_own_vertices() {
+        if !key.draws_own_depth(custom) {
             return (self.id(depth.in_pass(targets)), false);
         }
         let shading = key.after_prepass().in_pass(targets);
@@ -628,12 +667,16 @@ impl PipelineCache {
     /// The ids of the pipelines that draw an opaque pair with `key` into a scene pass's `targets`:
     /// the one that shades it, and with a `prepass`, the one that draws its depth first, or 0 for a
     /// pair that stays out of it. After a depth prepass the pair shades only at the depth that the
-    /// prepass found.
+    /// prepass found. A custom material's pair draws its depth as if it moved its vertices.
     pub fn opaque(&mut self, key: DrawKey, targets: PassTargets, prepass: Prepass) -> (u32, u32) {
-        self.opaque_with(key, targets, prepass, false)
+        self.opaque_with(key, targets, prepass, CustomDepth::default())
     }
 
-    /// [`Self::opaque`], with a pair that drops fragments (`masked`) joining the depth prepass
+    /// [`Self::opaque`], for a pair whose depth draws as `custom` says. On WebGPU a custom material
+    /// that keeps its vertices draws its depth with the depth template, so such materials share one
+    /// depth pipeline for each vertex format, faces and bias.
+    ///
+    /// A pair that drops fragments ([`CustomDepth::cuts_mask`]) joins the depth prepass
     /// through a build that keeps a fragment only where the shading keeps every sample of it. On
     /// WebGPU a custom material's own prepass build draws it, and every other such pair draws with
     /// the mask entry of the build that shades it, as WebGL2 draws every one: the same vertex
@@ -643,16 +686,16 @@ impl PipelineCache {
     /// nearer, so an edge that the coverage leaves part covered keeps its samples, and a fragment
     /// hidden behind one that wrote pays no light. The ambient occlusion, contact shadows, bounce
     /// light and reflections that read the prepass's depth then see the pair. A pair whose depth
-    /// the prepass cannot draw that way keeps out, as without `masked`.
+    /// the prepass cannot draw that way keeps out, as without `cuts_mask`.
     pub fn opaque_with(
         &mut self,
         key: DrawKey,
         targets: PassTargets,
         prepass: Prepass,
-        masked: bool,
+        custom: CustomDepth,
     ) -> (u32, u32) {
         let fits = key.mask_prepass_fits() || key.builtin_cutout_prepass_fits();
-        let cut = masked && prepass != Prepass::Off && fits;
+        let cut = custom.cuts_mask && prepass != Prepass::Off && fits;
         let template = match key.prepass() {
             Some(depth) if !cut && prepass != Prepass::Off => Some(depth),
             _ => None,
@@ -693,9 +736,9 @@ impl PipelineCache {
             Some(depth)
         } else {
             // The depth template's own build draws the depth, or the shading template's where the
-            // pair places its own vertices.
+            // pair draws its own depth.
             template.map(|depth| {
-                if prepass == Prepass::OwnVertexShader || key.places_own_vertices() {
+                if prepass == Prepass::OwnVertexShader || key.draws_own_depth(custom) {
                     own(depth.state)
                 } else {
                     depth.in_pass(targets.depth_only())
@@ -788,6 +831,18 @@ mod tests {
     use null3d_gpu::drawlist::{decode, format, permutation, state_flags, template, vertex};
 
     use super::*;
+
+    /// A custom material whose WGSL names its mask.
+    const CUTS_MASK: CustomDepth = CustomDepth {
+        cuts_mask: true,
+        keeps_vertices: false,
+    };
+
+    /// A custom material whose WGSL declares no vertex offset.
+    const KEEPS_VERTICES: CustomDepth = CustomDepth {
+        cuts_mask: false,
+        keeps_vertices: true,
+    };
 
     const TARGETS: PassTargets = PassTargets {
         color_format: format::CANVAS,
@@ -1377,8 +1432,8 @@ mod tests {
         for key in out {
             assert_eq!(key.prepass(), None, "{key:?}");
         }
-        // A custom material and a sprite place their own vertices, so they draw their depth with
-        // their own vertex shader on every path, with the depth key's faces and state.
+        // A custom material that may move its vertices and a sprite draw their depth with their
+        // own vertex shader on every path, with the depth key's faces and state.
         for template in [
             template::CUSTOM_FIRST + 3,
             template::SPRITE,
@@ -1402,6 +1457,94 @@ mod tests {
             base.after_prepass().state,
             state_flags::CULL_NONE | state_flags::DEPTH_EQUAL | state_flags::NO_DEPTH_WRITE
         );
+    }
+
+    #[test]
+    fn custom_materials_that_keep_their_vertices_share_the_depth_template_on_webgpu() {
+        let custom = |n: u32| DrawKey {
+            template: template::CUSTOM_FIRST + n,
+            permutation: permutation::RECEIVE_SHADOWS,
+            ..lit(vertex::UV0)
+        };
+        let mask = PassTargets {
+            mask_format: format::R8_UNORM,
+            ..TARGETS
+        };
+        // A standard material and two custom ones of the same vertex format draw their depth with
+        // one pipeline, with the bounce light's surface term and without it, and one more draws
+        // their depth as occluders.
+        for targets in [TARGETS, mask] {
+            let mut cache = PipelineCache::default();
+            let way = Prepass::DepthTemplate;
+            let (_, shared) = cache.opaque(lit(vertex::UV0), targets, way);
+            assert_eq!(
+                cache.keys()[shared as usize - 1].template,
+                template::SHADOW_DEPTH
+            );
+            let shading = [0, 1].map(|n| {
+                let (shading, depth) = cache.opaque_with(custom(n), targets, way, KEEPS_VERTICES);
+                assert_eq!(depth, shared);
+                shading
+            });
+            assert_ne!(shading[0], shading[1]);
+            // Each custom material still shades with its own template, at the prepass's depth.
+            assert_eq!(
+                cache.keys()[shading[1] as usize - 1],
+                custom(1).after_prepass().in_pass(targets)
+            );
+            let occluder = cache.occluder(lit(vertex::UV0), targets, CustomDepth::default());
+            assert_eq!(cache.occluder(custom(0), targets, KEEPS_VERTICES), occluder);
+            assert_eq!(cache.occluder(custom(1), targets, KEEPS_VERTICES), occluder);
+            assert!(!occluder.1);
+        }
+        // WebGL2 needs the shading program's own vertex shader, whatever the material says.
+        let mut cache = PipelineCache::default();
+        let (_, own) =
+            cache.opaque_with(custom(0), TARGETS, Prepass::OwnVertexShader, KEEPS_VERTICES);
+        assert_eq!(
+            cache.keys()[own as usize - 1].template,
+            template::CUSTOM_FIRST
+        );
+    }
+
+    #[test]
+    fn only_a_custom_material_that_keeps_its_vertices_leaves_its_depth_to_the_template() {
+        let custom = DrawKey {
+            template: template::CUSTOM_FIRST,
+            ..lit(vertex::UV0)
+        };
+        assert!(custom.draws_own_depth(CustomDepth::default()));
+        assert!(custom.draws_own_depth(CUTS_MASK));
+        assert!(!custom.draws_own_depth(KEEPS_VERTICES));
+        assert!(!lit(0).draws_own_depth(CustomDepth::default()));
+        // A displacement moves the vertices. The depth template has no build for opaque leaf
+        // cards, and none that tests a custom material's mask. A sprite turns to face the camera.
+        let own = [
+            DrawKey {
+                permutation: permutation::DISPLACEMENT,
+                ..custom
+            },
+            DrawKey {
+                permutation: permutation::CARDS,
+                ..custom
+            },
+            DrawKey {
+                permutation: permutation::ALPHA_MASK,
+                ..custom
+            },
+            DrawKey {
+                template: template::INSTANCED_STANDARD_MAPS,
+                permutation: permutation::DISPLACEMENT,
+                ..custom
+            },
+            DrawKey {
+                template: template::SPRITE,
+                ..custom
+            },
+        ];
+        for key in own {
+            assert!(key.draws_own_depth(KEEPS_VERTICES), "{key:?}");
+        }
     }
 
     #[test]
@@ -1440,7 +1583,7 @@ mod tests {
     #[test]
     fn occluders_draw_depth_alone_of_one_sample() {
         let mut cache = PipelineCache::default();
-        let (depth, own) = cache.occluder(lit(0), TARGETS);
+        let (depth, own) = cache.occluder(lit(0), TARGETS, CustomDepth::default());
         assert!(!own);
         let keys = cache.keys();
         let depth = keys[depth as usize - 1];
@@ -1528,7 +1671,7 @@ mod tests {
         assert_eq!(own.color_format, format::R8_UNORM);
         assert_eq!(own.state & state_flags::NO_COLOR_WRITE, 0);
         // The occluders' pass of occlusion culling still draws depth alone.
-        let (occluders, _) = cache.occluder(lit(0), targets);
+        let (occluders, _) = cache.occluder(lit(0), targets, CustomDepth::default());
         let occluders = cache.keys()[occluders as usize - 1];
         assert_eq!(occluders.color_format, format::NONE);
     }
@@ -1590,7 +1733,8 @@ mod tests {
         };
         assert!(masked.mask_prepass_fits());
         let mut cache = PipelineCache::default();
-        let (shading, depth) = cache.opaque_with(masked, TARGETS, Prepass::DepthTemplate, true);
+        let (shading, depth) =
+            cache.opaque_with(masked, TARGETS, Prepass::DepthTemplate, CUTS_MASK);
         assert_eq!((shading, depth), (1, 2));
         let keys = cache.keys();
         // The opaque pass writes depth as it does without a prepass, and draws at the prepass's
@@ -1620,10 +1764,20 @@ mod tests {
             (format::CANVAS, TARGETS.samples)
         );
         // Without a build that tests the mask, or where the pair keeps out, nothing draws depth.
-        assert_eq!(cache.opaque_with(masked, TARGETS, Prepass::Off, true).1, 0);
         assert_eq!(
             cache
-                .opaque_with(masked, TARGETS, Prepass::DepthTemplate, false)
+                .opaque_with(masked, TARGETS, Prepass::Off, CUTS_MASK)
+                .1,
+            0
+        );
+        assert_eq!(
+            cache
+                .opaque_with(
+                    masked,
+                    TARGETS,
+                    Prepass::DepthTemplate,
+                    CustomDepth::default()
+                )
                 .1,
             0
         );
@@ -1649,7 +1803,7 @@ mod tests {
             assert!(!key.mask_prepass_fits(), "{key:?}");
             assert_eq!(
                 cache
-                    .opaque_with(key, TARGETS, Prepass::DepthTemplate, true)
+                    .opaque_with(key, TARGETS, Prepass::DepthTemplate, CUTS_MASK)
                     .1,
                 0,
                 "{key:?}"
@@ -1670,7 +1824,7 @@ mod tests {
             ..TARGETS
         };
         let mut cache = PipelineCache::default();
-        let (_, depth) = cache.opaque_with(masked, targets, Prepass::DepthTemplate, true);
+        let (_, depth) = cache.opaque_with(masked, targets, Prepass::DepthTemplate, CUTS_MASK);
         let depth = cache.keys()[depth as usize - 1];
         assert_eq!(
             depth.color_format,
@@ -1744,7 +1898,8 @@ mod tests {
         assert!(!masked.mask_prepass_fits());
         assert!(masked.cuts_in_prepass(false));
         let mut cache = PipelineCache::default();
-        let (shading, depth) = cache.opaque_with(masked, targets, Prepass::DepthTemplate, true);
+        let (shading, depth) =
+            cache.opaque_with(masked, targets, Prepass::DepthTemplate, CUTS_MASK);
         assert_eq!((shading, depth), (1, 2));
         let keys = cache.keys();
         let ready = masked.in_pass(targets);
@@ -1779,7 +1934,7 @@ mod tests {
             mask_format: format::R8_UNORM,
             ..targets
         };
-        let (_, depth) = cache.opaque_with(masked, surface, Prepass::DepthTemplate, true);
+        let (_, depth) = cache.opaque_with(masked, surface, Prepass::DepthTemplate, CUTS_MASK);
         let depth = cache.keys()[depth as usize - 1];
         assert_eq!(depth.color_format, format::R8_UNORM);
         assert_eq!(depth.state & state_flags::NO_COLOR_WRITE, 0);
@@ -1790,7 +1945,7 @@ mod tests {
             permutation: permutation::ALPHA_MASK,
             ..lit(0)
         };
-        let (shading, depth) = cache.opaque_with(plain, targets, Prepass::DepthTemplate, true);
+        let (shading, depth) = cache.opaque_with(plain, targets, Prepass::DepthTemplate, CUTS_MASK);
         let shading = cache.keys()[shading as usize - 1];
         assert_eq!(shading, plain.after_prepass().in_pass(targets));
         let depth = cache.keys()[depth as usize - 1];
@@ -1806,7 +1961,7 @@ mod tests {
         };
         assert!(fading.builtin_cutout_prepass_fits());
         assert_eq!(fading.prepass(), None);
-        let (_, depth) = cache.opaque_with(fading, targets, Prepass::DepthTemplate, true);
+        let (_, depth) = cache.opaque_with(fading, targets, Prepass::DepthTemplate, CUTS_MASK);
         let depth = cache.keys()[depth as usize - 1];
         assert_eq!(
             depth.permutation,
@@ -1830,14 +1985,15 @@ mod tests {
             ..masked
         };
         assert!(displaced.builtin_cutout_prepass_fits());
-        let (_, depth) = cache.opaque_with(displaced, targets, Prepass::DepthTemplate, true);
+        let (_, depth) = cache.opaque_with(displaced, targets, Prepass::DepthTemplate, CUTS_MASK);
         let depth = cache.keys()[depth as usize - 1];
         let relief = permutation::DISPLACEMENT | permutation::PARALLAX;
         assert_eq!(depth.permutation & relief, relief);
         // WebGL2's prepass draws the same build, and names no color where it writes no surface
         // term (D-269).
         for key in [plain, fading, displaced] {
-            let (shading, depth) = cache.opaque_with(key, targets, Prepass::OwnVertexShader, true);
+            let (shading, depth) =
+                cache.opaque_with(key, targets, Prepass::OwnVertexShader, CUTS_MASK);
             let shading = cache.keys()[shading as usize - 1];
             let depth = cache.keys()[depth as usize - 1];
             assert_eq!(
@@ -1845,13 +2001,16 @@ mod tests {
                 shading.permutation | permutation::PREPASS
             );
             assert_eq!(depth.color_format, format::NONE, "{key:?}");
-            assert_eq!(cache.opaque_with(key, targets, Prepass::Off, true).1, 0);
+            assert_eq!(
+                cache.opaque_with(key, targets, Prepass::Off, CUTS_MASK).1,
+                0
+            );
         }
         // The basic material joins with and without its map.
         for template in [template::INSTANCED_UNLIT, template::INSTANCED_UNLIT_MAP] {
             let key = DrawKey { template, ..masked };
             assert!(key.builtin_cutout_prepass_fits(), "template {template}");
-            let (_, depth) = cache.opaque_with(key, targets, Prepass::DepthTemplate, true);
+            let (_, depth) = cache.opaque_with(key, targets, Prepass::DepthTemplate, CUTS_MASK);
             let depth = cache.keys()[depth as usize - 1];
             assert_eq!(depth.template, template);
             assert_ne!(depth.permutation & permutation::PREPASS, 0);
@@ -1870,7 +2029,7 @@ mod tests {
         assert!(!blended.builtin_cutout_prepass_fits());
         assert_eq!(
             cache
-                .opaque_with(blended, targets, Prepass::DepthTemplate, true)
+                .opaque_with(blended, targets, Prepass::DepthTemplate, CUTS_MASK)
                 .1,
             0
         );

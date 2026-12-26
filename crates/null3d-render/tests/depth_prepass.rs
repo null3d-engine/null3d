@@ -9,7 +9,7 @@ mod common;
 use std::collections::HashMap;
 
 use common::{World, grid};
-use null3d_gpu::drawlist::{Op, permutation, state_flags, template, vertex};
+use null3d_gpu::drawlist::{Op, layout, permutation, state_flags, template, vertex};
 use null3d_gpu::mock::MockBackend;
 use null3d_render::cpu_culled::{CpuCulledConfig, CpuCulledRenderer};
 use null3d_render::frame::FrameBuilder;
@@ -213,6 +213,9 @@ fn a_masked_custom_material_draws_its_own_depth_build_in_the_prepass_bundle() {
     let mut mock = MockBackend::default();
     let first = world.step(&mut mock, true);
     let steady = world.step(&mut mock, false);
+    // The masked standard material draws its depth with its own build too, so both bind the
+    // frame's group.
+    check_depth_groups(&first);
     // The custom material's pipelines: the one that shades, and the one that draws its depth.
     let custom: Vec<(u32, Vec<u32>)> = first
         .iter()
@@ -390,6 +393,232 @@ fn a_masked_custom_material_stays_out_of_the_prepass_without_a_build_for_its_mas
         custom.iter().all(|o| o[2] & permutation::PREPASS == 0),
         "no depth prepass build"
     );
+}
+
+/// A custom material that the engine's template builds, as WGSL with a surface function gives it,
+/// or a whole shader of the sketch's.
+fn opaque_custom(template: u32, whole_shader: bool) -> Shading {
+    Shading::Custom(CustomShading {
+        template,
+        attributes: vertex::UV0,
+        base_color: !whole_shader,
+        textures: 0,
+        transmission: false,
+        row_values: !whole_shader,
+        caster: false,
+        object_ids: false,
+    })
+}
+
+/// The first frame of `renderer`'s world with an object of each of the `materials`, a shading and
+/// its feature bits.
+fn first_frame<B: FrameBuilder>(renderer: B, materials: &[(Shading, u32)]) -> Commands {
+    let mut world = World::build(renderer);
+    for &(shading, features) in materials {
+        world.add_object_with(&grid(1, 1), shading, features);
+    }
+    world.step(&mut MockBackend::default(), true)
+}
+
+/// The templates of the pipelines that the commands create with the prepass bit, which the prepass
+/// and the occluders' pass draw with, in order.
+fn depth_templates(commands: &[(Op, Vec<u32>)]) -> Vec<u32> {
+    let mut templates: Vec<u32> = commands
+        .iter()
+        .filter(|(op, o)| *op == Op::CreateRenderPipeline && o[2] & permutation::PREPASS != 0)
+        .map(|(_, o)| o[1])
+        .collect();
+    templates.sort_unstable();
+    templates
+}
+
+#[test]
+fn custom_materials_that_keep_their_vertices_add_no_depth_pipeline_on_webgpu() {
+    let still = |n| (opaque_custom(template::CUSTOM_FIRST + n, false), 0);
+    for gpu_occlusion in [false, true] {
+        let builder = || {
+            GpuDrivenRenderer::new(RendererConfig {
+                depth_prepass: true,
+                gpu_occlusion,
+                ..RendererConfig::default()
+            })
+        };
+        // The mock replays each frame, so it also checks that a bundle binds the groups that the
+        // depth template's pipeline reads. A standard object on the same mesh takes the same
+        // depth pipelines as the custom ones.
+        let standard = first_frame(builder(), &[(Shading::Lit, 0)]);
+        let custom = first_frame(
+            builder(),
+            &[(Shading::Lit, 0), still(0), still(1), still(2)],
+        );
+        let depth = depth_templates(&custom);
+        assert!(!depth.is_empty());
+        assert_eq!(depth, depth_templates(&standard));
+        assert!(depth.iter().all(|&t| t == template::SHADOW_DEPTH));
+        let shading = pipelines(&custom)
+            .values()
+            .filter(|&&kind| kind == Kind::AfterPrepass)
+            .count();
+        let before = pipelines(&standard)
+            .values()
+            .filter(|&&kind| kind == Kind::AfterPrepass)
+            .count();
+        assert_eq!(
+            shading,
+            before + 3,
+            "each custom material shades on its own"
+        );
+    }
+}
+
+#[test]
+fn each_depth_draw_on_webgpu_waits_for_the_pipeline_that_shades_its_surface() {
+    let still = |n| (opaque_custom(template::CUSTOM_FIRST + n, false), 0);
+    let moves = (
+        opaque_custom(template::CUSTOM_FIRST + 2, false),
+        feature::MOVING_VERTICES,
+    );
+    let materials = [(Shading::Lit, 0), still(0), still(1), moves];
+    for gpu_occlusion in [false, true] {
+        let commands = first_frame(
+            GpuDrivenRenderer::new(RendererConfig {
+                depth_prepass: true,
+                gpu_occlusion,
+                ..RendererConfig::default()
+            }),
+            &materials,
+        );
+        check_depth_groups(&commands);
+        let templates: HashMap<u32, (u32, bool)> = commands
+            .iter()
+            .filter(|(op, _)| *op == Op::CreateRenderPipeline)
+            .map(|(_, o)| (o[0], (o[1], o[2] & permutation::PREPASS != 0)))
+            .collect();
+        // What the depth draws wait for, by the template that shades, and how often.
+        let mut waits: HashMap<u32, usize> = HashMap::new();
+        for (_, set) in commands.iter().filter(|(op, _)| *op == Op::SetPipeline) {
+            let (own, depth) = templates[&set[0]];
+            assert_eq!(set.len(), if depth { 2 } else { 1 }, "{set:?}");
+            if !depth {
+                continue;
+            }
+            let (shading, of_depth) = templates[&set[1]];
+            assert!(!of_depth, "{set:?} waits for a pipeline that draws depth");
+            assert!(own == shading || own == template::SHADOW_DEPTH);
+            *waits.entry(shading).or_default() += 1;
+        }
+        // Each custom material's own pipeline, in the prepass and in the occluders' pass.
+        let each = 1 + usize::from(gpu_occlusion);
+        for n in 0..3 {
+            assert_eq!(waits[&(template::CUSTOM_FIRST + n)], each, "{waits:?}");
+        }
+    }
+}
+
+/// Checks that each draw which writes depth alone in the bundles binds the layout that its pipeline
+/// reads as its first group: the depth layout for the depth template, and the frame's for a
+/// template that draws its own depth. A GPU refuses the frame otherwise.
+fn check_depth_groups(commands: &[(Op, Vec<u32>)]) {
+    let mut templates = HashMap::new();
+    let mut layouts = HashMap::new();
+    let (mut group, mut pipeline, mut checked) = (0, 0, 0);
+    for (op, o) in commands {
+        match op {
+            Op::CreateRenderPipeline if o[2] & permutation::PREPASS != 0 => {
+                templates.insert(o[0], o[1]);
+            }
+            Op::CreateBindGroup => {
+                layouts.insert(o[0], o[1]);
+            }
+            Op::BeginBundle => (group, pipeline) = (0, 0),
+            Op::SetBindGroup if o[0] == 0 => group = o[1],
+            Op::SetPipeline => pipeline = o[0],
+            Op::DrawIndexedIndirect => {
+                let Some(&template) = templates.get(&pipeline) else {
+                    continue;
+                };
+                let expected = if template == template::SHADOW_DEPTH {
+                    layout::DEPTH
+                } else {
+                    layout::FRAME
+                };
+                assert_eq!(layouts[&group], expected, "template {template}");
+                checked += 1;
+            }
+            _ => {}
+        }
+    }
+    assert!(checked > 0, "no bundle draws depth");
+}
+
+#[test]
+fn a_masked_custom_material_that_keeps_its_vertices_draws_its_own_depth_on_webgpu() {
+    // The depth template cannot test the mask, so the pair's own build draws, and the mock checks
+    // that the bundle binds the frame's group for it.
+    let masked = (
+        opaque_custom(template::CUSTOM_FIRST, false),
+        feature::ALPHA_MASK | feature::CASTER_COVERAGE,
+    );
+    for gpu_occlusion in [false, true] {
+        let commands = first_frame(
+            GpuDrivenRenderer::new(RendererConfig {
+                depth_prepass: true,
+                gpu_occlusion,
+                ..RendererConfig::default()
+            }),
+            &[masked],
+        );
+        check_depth_groups(&commands);
+        // Its cuts hide nothing for certain, so the occluders' pass leaves it out.
+        let own = depth_templates(&commands)
+            .iter()
+            .filter(|&&t| t == template::CUSTOM_FIRST)
+            .count();
+        assert_eq!(own, 1);
+    }
+}
+
+#[test]
+fn a_custom_material_that_places_its_own_vertices_draws_its_own_depth_on_webgpu() {
+    let moves = (
+        opaque_custom(template::CUSTOM_FIRST, false),
+        feature::MOVING_VERTICES,
+    );
+    let whole = (opaque_custom(template::CUSTOM_FIRST + 1, true), 0);
+    for gpu_occlusion in [false, true] {
+        let commands = first_frame(
+            GpuDrivenRenderer::new(RendererConfig {
+                depth_prepass: true,
+                gpu_occlusion,
+                ..RendererConfig::default()
+            }),
+            &[moves, whole],
+        );
+        let depth = depth_templates(&commands);
+        // One for the prepass, and with occlusion culling one for the occluders' pass.
+        let each = 1 + usize::from(gpu_occlusion);
+        for template in [template::CUSTOM_FIRST, template::CUSTOM_FIRST + 1] {
+            assert_eq!(
+                depth.iter().filter(|&&t| t == template).count(),
+                each,
+                "{depth:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn webgl2_draws_the_depth_of_every_custom_material_with_its_own_vertex_shader() {
+    let commands = first_frame(
+        CpuCulledRenderer::new(CpuCulledConfig {
+            depth_prepass: true,
+            ..CpuCulledConfig::default()
+        }),
+        &[(opaque_custom(template::CUSTOM_FIRST, false), 0)],
+    );
+    let depth = depth_templates(&commands);
+    assert!(depth.contains(&template::CUSTOM_FIRST), "{depth:?}");
+    assert!(!depth.contains(&template::SHADOW_DEPTH), "{depth:?}");
 }
 
 #[test]
