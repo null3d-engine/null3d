@@ -24,6 +24,10 @@
 const LEAST_SHARE: f32 = 1e-4;
 /// How far the edge of the open sky's cone spreads to either side, in the cosine of the angle.
 const CONE_SOFTNESS: f32 = 0.7;
+/// The roughness up to which a level surface reads that cone whole, and the one from which it reads
+/// the probes' soft sky alone.
+const CONE_WHOLE: f32 = 0.4;
+const CONE_GONE: f32 = 0.8;
 
 @group(0) @binding(10) var probe_grid_map: texture_3d<f32>;
 
@@ -139,8 +143,10 @@ fn probe_grid_share(grid: ProbeGrid, world: vec3f) -> f32 {
 /// Its open share is the sky that the probes see that way, over the sky that open ground sees that
 /// way, so a surface in the open keeps the whole sky. Any other grid leaves the reflection whole.
 ///
-/// `level` is the upward part of the mesh's own unit normal. A level surface, such as a puddle,
-/// keeps more of the sky that it mirrors overhead.
+/// `level` is the upward part of the mesh's own unit normal. A smooth level surface, such as a
+/// puddle, keeps more of the sky that it mirrors overhead. `roughness` is the surface's perceptual
+/// roughness, which takes that extra sky away again: rough ground gathers light from far more than
+/// the spot of sky overhead.
 ///
 /// Past the grid's box, the weight falls to 0, and the environment lights the surface alone.
 fn probe_grid_light(
@@ -151,6 +157,7 @@ fn probe_grid_light(
     level: f32,
     environment: vec3f,
     covered: f32,
+    roughness: f32,
 ) -> GridLight {
     // The caller checks the grid is set, so this runs only where its light applies.
     let probes = grid_sample(grid, world, normal);
@@ -180,12 +187,14 @@ fn probe_grid_light(
     // mirrors the strip would turn dark. A level surface that mirrors the sky overhead therefore
     // reads the open sky as a cone around its middle, as wide as the open share, with a wide soft
     // edge. The part over open ground divides it, as it divides the soft share. The cone fades in
-    // over the reflection's height and over how level the surface is, so no edge shows.
+    // over the reflection's height and over how level the surface is, so no edge shows. It fades out
+    // over the roughness: a rough surface reflects a wide lobe, which the soft sky describes.
     let edge = 1.0 - 2.0 * mask.x;
     let middle = mask.yzw / max(length(mask.yzw), LEAST_SHARE);
     let cone = smoothstep(edge - CONE_SOFTNESS, edge + CONE_SOFTNESS, dot(middle, toward.yzx))
         / smoothstep(-CONE_SOFTNESS, CONE_SOFTNESS, up);
-    let overhead = smoothstep(0.3, 0.9, up) * smoothstep(0.8, 0.98, level);
+    let overhead = smoothstep(0.3, 0.9, up) * smoothstep(0.8, 0.98, level)
+        * (1.0 - smoothstep(CONE_WHOLE, CONE_GONE, roughness));
     let reflected_open = mix(soft_open, max(soft_open, min(cone, 1.0)), overhead);
     // The probes' light along the reflection, as the radiance of a wide lobe.
     var around = probes.even * 0.886227;
