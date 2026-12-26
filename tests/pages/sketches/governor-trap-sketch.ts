@@ -1,12 +1,14 @@
-// The trap sketch: a light scene whose frames are cheap for each pixel, so the two-step pass's
-// upscale dominates them below the whole render scale, as on a software renderer (D-237). It starts
+// The trap sketch: a light scene whose frames are cheap for each pixel at the whole render scale.
+// Below it, the two-step pass's upscale costs a software renderer about what the smaller scene
+// saves, and the backdrop's color takes more work, so the step always makes the frames slower, as
+// it did when the upscale alone cost more (D-237). It starts
 // with the governor off and one step of render scale allowed. On 'governor' it turns the governor
 // on or off. It posts each change of the render scale with its own frame count, so the page can
 // tell how many frames came between the step down and its return.
 import { defineSketch } from '@null3d/engine';
 import { TRAP } from '../lib/governor-trap';
 
-/** The turns of the backdrop's loop at each pixel below the whole scale on WebGL2. */
+/** The turns of the backdrop's loop at each pixel below the whole scale. */
 const SLOW_TURNS = 1500;
 
 /** A backdrop whose color takes `turns` turns of a loop. */
@@ -24,7 +26,7 @@ fn surface(input: SurfaceInput) -> Surface {
 }
 `;
 
-export default defineSketch(({ scene, materials, geometry, quality, page, engine }) => {
+export default defineSketch(({ scene, materials, geometry, quality, page }) => {
 	quality.set({ minRenderScale: TRAP.minScale, maxRenderScale: 1, governor: false });
 	scene.setBackground('#a8c0d8');
 	scene.createAmbientLight({ intensity: 0.6 });
@@ -39,18 +41,16 @@ export default defineSketch(({ scene, materials, geometry, quality, page, engine
 			material: looks[k] as (typeof looks)[number],
 			position: [k * 1.2 - 1.8, 0, -3],
 		});
-	const slows = engine.capabilities.tier === 'webgl2';
 	const backdrop = materials.shader({
 		wgsl: BACKDROP,
 		color: '#a8c0d8',
 		uniforms: { turns: 0 },
 	});
-	if (slows)
-		scene.createMesh({
-			mesh: geometry.plane({ width: 40, height: 40 }),
-			material: backdrop,
-			position: [0, 0, -10],
-		});
+	scene.createMesh({
+		mesh: geometry.plane({ width: 40, height: 40 }),
+		material: backdrop,
+		position: [0, 0, -10],
+	});
 	const slow = (on: boolean) => backdrop.setUniform('turns', on ? SLOW_TURNS : 0);
 	scene.setActiveCamera(
 		scene.createPerspectiveCamera({
