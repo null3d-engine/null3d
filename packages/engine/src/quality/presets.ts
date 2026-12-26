@@ -528,8 +528,9 @@ export interface QualitySettings {
 	textureMemoryMiB: number;
 	/**
 	 * The texel bytes that one frame may upload, so that loading many textures does not make one
-	 * frame slow. A larger texture goes up in bands of rows over several frames. It takes a whole
-	 * number from 65,536 (64 KiB) to 67,108,864 (64 MiB), and changes during play.
+	 * frame slow. A larger texture goes up in bands of rows over several frames. Until the scene
+	 * first settles, a slow frame may upload more, unless the sketch sets this itself. It takes a
+	 * whole number from 65,536 (64 KiB) to 67,108,864 (64 MiB), and changes during play.
 	 */
 	uploadBytesPerFrame: number;
 	/**

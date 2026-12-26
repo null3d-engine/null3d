@@ -57,7 +57,7 @@ The options draw the same picture.
 
 ## Decision
 
-The backend runs one build for each processor that the browser reports, and never fewer than four. An iPhone gets 4, the number that got through. A fixed 4 would cost a computer much of its speed: Island started 5.5 s later. The cost of about 3 per cent on Island is over the rule, and we take it so that one rule fits every browser. The iPhone's figures come from one phone. A device that reports 8 processors gets 8, such as a Pixel 9, a Galaxy S25 and an iPad Pro 13 of 2025. No first visit has shown that number to work on any of them.
+The backend runs one build for each processor that the browser reports, and never fewer than four. An iPhone gets 4, the number that got through. A fixed 4 would cost a computer much of its speed: Island started 5.5 s later. The cost of about 3 per cent on Island is over the rule, and we take it so that one rule fits every browser. The iPhone's figures come from one phone. A device that reports 8 processors gets 8, such as a Pixel 9, a Galaxy S25 and an iPad Pro 13 of 2025. A first visit to Island got through on each of them.
 
 The queue (`gpu/build-queue.ts`) takes every background build of the backend, those of the sky's light and of the reflection probes among them. The one-point pass on a new device (`gpu/webgpu/first-pass.ts`) and the start-up probe of the draw path build outside it, one small pipeline each. It starts the builds in this order: those that a frame needs, those of the last start's list, then those that no frame needs yet, as another preset's. A build for another preset moves to the front once the scene draws with it or creates it again. When no build has ended for the time after which builds count as stuck, one more may start.
 
@@ -66,9 +66,18 @@ The queue (`gpu/build-queue.ts`) takes every background build of the backend, th
 - `PipelinesCompiling` counts the builds that the browser runs. A build that waits for its turn stays in `PipelinesPending`, so a loading bar moves as each build ends.
 - The builds of the last start's list that have not started are dropped once the first frame has drawn.
 - A read of a GPU buffer that fails no longer ends the thread that draws. It asks again with the next frame, and gives up after a few tries.
-- The upload ring takes no upload while pipelines build, and lets its free buffers go (`StagingRing.take`). Those uploads take `queue.writeBuffer`. For the memory of a mapped buffer, Safari waits until its GPU process has done everything before it, the builds too. On Creek one such call took 4.6 s with 4 builds at once, and 13.7 s with no limit. A `queue.writeBuffer` waits only when the 2 MB of messages between the two processes are full. That happens as well: on Island such calls took 1.0 to 1.6 s. No phone has run this part yet.
+- The upload ring takes no upload while pipelines build, and lets its free buffers go (`StagingRing.take`). Those uploads take `queue.writeBuffer`. For the memory of a mapped buffer, Safari waits until its GPU process has done everything before it, the builds too. On Creek one such call took 4.6 s with 4 builds at once, and 13.7 s with no limit. A `queue.writeBuffer` waits only when the 2 MB of messages between the two processes are full. That happens as well: on Island such calls took 1.0 to 1.6 s. The table after this list has the iPhone's times without the ring.
 - The change of route holds no more bytes at once than the ring did, because a ring buffer comes back only when the GPU has finished with it. Behind a GPU that does not answer, the ring's three buffers of up to 16 MiB each (`MAX_CAPACITY`) are soon used up, and the rest goes through the queue in both cases. The engine's ring, run with a device that never answers, gave 225 to 229 MiB for five unfinished frames of 45 MiB each, and 225 MiB without the ring. For five frames of 0.1 MiB it gave 3.2 and 0.5 MiB. This counts one copy of each upload, not what a browser keeps inside.
 - Five frames can wait unfinished behind a call of 13.7 s, though the pacing allows two (`MAX_FRAMES_IN_FLIGHT`). The frame tracker lets the oldest frame go after 1 s, and the next ones after 2, 4 and 8 s more.
 - Builds that run for a minute with none ending count as never to end, and the ring then works again (`ENDLESS_BUILD_MS`). The time after which builds count as stuck is too short for this: without a limit, the iPhone went on after 34.6 s with no build ended.
 - A lost device refuses the builds that have not started, so nothing waits for them.
 - WebGL2 has a queue of its own ([D-500](D-500-first-visit-on-a-phone.md)).
+
+Four first visits to Creek on an iPhone 18 Pro, with the change of route and without it. Each visit had shader texts of its own, so no stored program served it.
+
+| | With | Without | Without | With |
+| --- | --- | --- | --- | --- |
+| Longest wait for a mapped range | under 0.5 s | 4.3 s | 5.3 s | under 0.5 s |
+| Longest time without a frame | 5.9 s | 5.8 s | 9.9 s | 5.9 s |
+| First frame | 31.9 s | 29.5 s | 29.2 s | 29.3 s |
+| Loading finished | 68.6 s | 65.0 s | 66.6 s | 65.7 s |
