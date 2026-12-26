@@ -476,10 +476,13 @@ that darkens itself.
     wood's: Fisher's linear discriminant over the red and green shares of the linear color. The card
     takes the vector's product with the color that it reads anyway. This costs no read and no texture.
     The shares leave the brightness out, so the baked shade does not move a leaf toward the wood.
+    Where the two mean colors lie closer than the color bytes' rounding, the whole card is leaf: a
+    vector from rounding alone would put dark speckles on the crown.
 
     The sun's light from behind fades from the crown's side toward the sun to nothing at its middle, by
     the stored depth. The length of the mean normal dims it too, as it dims the light on the front.
-    The sky's light from behind passes everywhere.
+    The sky's light from behind passes everywhere. The fade acts through the light that the shadows
+    leave, so a card that receives no shadows passes the sun's light everywhere, as its mesh does.
 
     The eye stands up to 19 degrees off the nearest view of a five by five grid. A stored normal can
     then face away from the eye. A leaf shows its other side there, so its normal turns about, as the

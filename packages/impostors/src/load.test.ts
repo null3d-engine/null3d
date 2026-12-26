@@ -61,8 +61,12 @@ describe('loadImpostorAtlas', () => {
 		expect(await load({ ...FILE, leafLight })).toEqual(leafLight as never);
 		expect(await load(FILE)).toBeUndefined();
 		expect(() => checkImpostorFile({ ...FILE, leafLight: { share: 0.1 } }, 'f')).toThrow(
-			'a share, a color and a mask',
+			'a share from 0 to 1, a color and a mask',
 		);
+		for (const share of [-1, 5])
+			expect(() => checkImpostorFile({ ...FILE, leafLight: { ...leafLight, share } }, 'f')).toThrow(
+				'a share from 0 to 1',
+			);
 	});
 
 	test('resolves the images against an absolute address', async () => {

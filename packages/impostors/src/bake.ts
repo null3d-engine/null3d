@@ -536,8 +536,9 @@ function leafLightOf(
 			tint[k] = (tint[k] as number) + cover * part.through * (part.throughColor[k] as number);
 	});
 	if (share === 0) return undefined;
-	// The groups' counts, their sums of the red and green shares, and the sums' products.
-	const groups = [new Float64Array(6), new Float64Array(6)] as const;
+	// The groups' counts, their sums of the red and green shares, the sums' products, and the sums of
+	// what the color bytes' rounding may move a share by.
+	const groups = [new Float64Array(7), new Float64Array(7)] as const;
 	const fineWidth = width * samples;
 	for (let y = 0; y < height; y++)
 		for (let x = 0; x < width; x++) {
@@ -552,14 +553,20 @@ function leafLightOf(
 				}
 			if (leaves > 0 === wood > 0) continue;
 			const at = (y * width + x) * 4;
-			const r = srgbToLinear((color[at] as number) / 255);
-			const g = srgbToLinear((color[at + 1] as number) / 255);
-			const sum = r + g + srgbToLinear((color[at + 2] as number) / 255);
+			const [red8, green8, blue8] = [color[at], color[at + 1], color[at + 2]] as [
+				number,
+				number,
+				number,
+			];
+			const r = srgbToLinear(red8 / 255);
+			const g = srgbToLinear(green8 / 255);
+			const sum = r + g + srgbToLinear(blue8 / 255);
 			if (sum === 0) continue;
+			const rounding = (halfByte(red8) + halfByte(green8) + halfByte(blue8)) / sum;
 			const red = r / sum;
 			const green = g / sum;
 			const group = groups[leaves > 0 ? 0 : 1];
-			[1, red, green, red * red, red * green, green * green].forEach((value, k) => {
+			[1, red, green, red * red, red * green, green * green, rounding].forEach((value, k) => {
 				group[k] = (group[k] as number) + value;
 			});
 		}
@@ -570,13 +577,22 @@ function leafLightOf(
 	};
 }
 
-/** The mask of `leafLightOf` from the two groups' sums. */
+/** The linear light by which the rounding of an sRGB byte may move its color. */
+function halfByte(value: number): number {
+	return srgbToLinear((value + 0.5) / 255) - srgbToLinear(value / 255);
+}
+
+/**
+ * The mask of `leafLightOf` from the two groups' sums. Groups whose mean colors lie closer than the
+ * color bytes' rounding may move them have one color, so every texel counts as a leaf.
+ */
 function colorMask(leaves: Float64Array, wood: Float64Array): [number, number, number] {
-	const [n = 0, red = 0, green = 0, rr = 0, rg = 0, gg = 0] = leaves;
-	const [m = 0, woodRed = 0, woodGreen = 0, wrr = 0, wrg = 0, wgg = 0] = wood;
+	const [n = 0, red = 0, green = 0, rr = 0, rg = 0, gg = 0, off = 0] = leaves;
+	const [m = 0, woodRed = 0, woodGreen = 0, wrr = 0, wrg = 0, wgg = 0, woodOff = 0] = wood;
 	if (n === 0 || m === 0) return [1, 1, 1];
 	const [ar, ag] = [red / n, green / n];
 	const [br, bg] = [woodRed / m, woodGreen / m];
+	if (Math.hypot(ar - br, ag - bg) <= off / n + woodOff / m) return [1, 1, 1];
 	// The spread within the groups, each group weighted alike. The floor keeps two flat colors apart.
 	const a = (rr / n - ar * ar + wrr / m - br * br) / 2 + LEAST_SPREAD;
 	const b = (rg / n - ar * ag + wrg / m - br * bg) / 2;
@@ -1358,6 +1374,11 @@ function work(part: ImpostorBakePart, keep: number): Work {
 		throw new RangeError(
 			`bakeImpostorAtlas() got a part with a diffuse transmission of ${through}. Give one from 0 to 1.`,
 		);
+	const throughColor = part.diffuseTransmissionColor ?? [1, 1, 1];
+	if (!(throughColor.length === 3 && throughColor.every((value) => value >= 0 && value <= 1)))
+		throw new RangeError(
+			`bakeImpostorAtlas() got a part with a diffuse transmission color of ${throughColor}. Give three numbers from 0 to 1.`,
+		);
 	if (part.records !== undefined && part.records.length !== vertices * 4)
 		throw new RangeError(
 			`bakeImpostorAtlas() got ${part.records.length} card record numbers for ${vertices} vertices. Give four for each, or none.`,
@@ -1391,7 +1412,7 @@ function work(part: ImpostorBakePart, keep: number): Work {
 		doubleSided: part.doubleSided ?? false,
 		roughness: Math.round(roughness * 255),
 		through,
-		throughColor: part.diffuseTransmissionColor ?? [1, 1, 1],
+		throughColor,
 	};
 }
 

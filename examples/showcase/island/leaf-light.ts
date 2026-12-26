@@ -1,8 +1,8 @@
 /**
  * The light that comes through each plant's leaves, so a crown seen against the sky glows yellow-green
  * rather than standing black: the share that leaves the sunny side, and its linear color. Broad leaves
- * let the most through, and a cypress's scales and a pine's needles the least. The plants' meshes draw
- * with it, and the build bakes it into their far cards.
+ * let the most through, and a cypress's scales and a pine's needles the least. The build bakes it
+ * into the plants' far cards, whose meshes must let the same light through.
  */
 export const LEAF_LIGHT = {
 	cypress: { share: 0.04, color: [0.62, 0.85, 0.25] },

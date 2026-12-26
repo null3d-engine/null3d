@@ -72,7 +72,11 @@ export interface ImpostorOptions {
 	readonly tint?: ColorInput;
 	/** The roughness that the cards light with, as the standard material's. */
 	readonly roughness?: number;
-	/** The light that the object's leaves let through: the bake's `leafLight`. The default is none. */
+	/**
+	 * The light that the object's leaves let through: the bake's `leafLight`. The default is none. With
+	 * `receiveShadows`, only the crown's side toward the sun passes the sun's light on. Without it, the
+	 * whole crown does, as an object that receives no shadows.
+	 */
 	readonly leafLight?: ImpostorLeafLight;
 	/** The metalness that the cards light with, as the standard material's. */
 	readonly metalness?: number;
