@@ -13,6 +13,7 @@ import type {
 	Scene,
 	Texture,
 } from '@null3d/engine';
+import type { ImpostorLeafLight } from './bake';
 import cardsShader from './cards.wgsl';
 import { heightFit, type OctahedralAtlas } from './octahedral';
 
@@ -71,6 +72,8 @@ export interface ImpostorOptions {
 	readonly tint?: ColorInput;
 	/** The roughness that the cards light with, as the standard material's. */
 	readonly roughness?: number;
+	/** The light that the object's leaves let through: the bake's `leafLight`. The default is none. */
+	readonly leafLight?: ImpostorLeafLight;
 	/** The metalness that the cards light with, as the standard material's. */
 	readonly metalness?: number;
 	/** How the cards use their alpha: `mask` by default, since a bake cuts its object out. */
@@ -267,7 +270,13 @@ export function createImpostors(ctx: ImpostorContext, options: ImpostorOptions):
 			// fit the views' heights, and 1 for a card that blends over the scene.
 			picture: [room, fit[0] as number, fit[1] as number, options.alphaMode === 'blend' ? 1 : 0],
 			offset: [offset[0] / width, offset[1] / height, offset[2] / width, 0],
+			leafMask: [...(options.leafLight?.mask ?? [0, 0, 0]), 0],
 		},
+		// Only a card whose leaves let light through draws with the builds that light its back.
+		...(options.leafLight && {
+			diffuseTransmission: options.leafLight.share,
+			diffuseTransmissionColor: options.leafLight.color,
+		}),
 		alphaMode: options.alphaMode ?? 'mask',
 		// A far card reads several texels a pixel, so its alpha changes within each pixel. A fade
 		// centered on the cutoff keeps the cover that the cut gives the card near, where a fade

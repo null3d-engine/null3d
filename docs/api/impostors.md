@@ -107,6 +107,7 @@ The options give the atlases, the cards and their look:
 | `size` | The width and height of each card, in world units | The atlas's cells, one unit each |
 | `tint` | A color that multiplies every card's view | None |
 | `roughness`, `metalness` | How the cards light, as the standard material's options | The standard material's |
+| `leafLight` | The light that the leaves let through, as the bake gives it | None |
 | `alphaMode` | How a card uses its alpha | `mask` |
 | `alphaCutoff` | The outline value under which a masked card draws nothing. A lower one widens the card's shape | 0.5 |
 | `room` | How many times taller a view's picture is than a card's height | 1 |
@@ -144,6 +145,8 @@ A bake's picture is taller than the card by its `room`, and its `offset` places 
 A card's light comes from the scene's lights, as a mesh's does. The surface atlas holds each view's normal, so the sun lights the side of the tree that it would light on the mesh. `roughness` and `metalness` set how the cards light, as the standard material's options do.
 
 Give the cards the bake's `roughness`. Leaves less rough than 1 show part of the sun's light as highlights. A fully matte card misses them, so it is darker in the sun than its mesh.
+
+Give the cards the bake's `leafLight` too. Leaves that let light through glow when the sun stands behind the tree, and a card without it stays dark there. The card uses the same light as a material with [`diffuseTransmission`](material-layers.md#light-through-thin-surfaces). The trunk and the branches let no light through. Only the side of the crown toward the sun passes the sun's light on, and it fades toward the crown's middle. The light from the sky passes everywhere.
 
 ### Cast and receive shadows
 
@@ -205,6 +208,8 @@ The bake also returns `depth`, the distance that the stored depth spans in every
 
 It returns `roughness` too, the parts' weighted roughness. Pass it to `createImpostors` as `roughness`.
 
+For parts with a `diffuseTransmission`, it returns `leafLight`: the share, the color, and a `mask` of three numbers that tells a leaf from wood by its color. The atlases have no free channel, so the card works the mask out for each point from the color that it reads anyway. The mask is as good as the difference between the two colors. Where wood has the color of the leaves, it lets light through too.
+
 The demo's bake in [`examples/impostors/forest.ts`](https://github.com/null3d-engine/null3d/blob/main/examples/impostors/forest.ts) shows the whole loop.
 
 ## Bake the atlases
@@ -212,6 +217,8 @@ The demo's bake in [`examples/impostors/forest.ts`](https://github.com/null3d-en
 `bakeImpostorAtlas(options)` draws a mesh from every cell's direction into the color and surface atlases. It takes the grid, the texels on each side of a cell, the parts that make the object, and the object's bounds in its own frame. A part gives its positions, normals, texture coordinates and indices, and its color: either vertex colors or a color map, with an optional coverage map. A part that draws leaves names the leaf atlas's cell and draws both sides.
 
 A part also gives its material's `roughness`, 1 by default. The bake weights each part's roughness by the share of the views that it covers.
+
+A part of leaves gives its material's `diffuseTransmission` and `diffuseTransmissionColor`, so the card lets the same light through. The default lets none through.
 
 ```ts
 import { bakeImpostorAtlas, octahedralAtlas } from '@null3d/impostors';
@@ -261,7 +268,7 @@ The bake's `room` is the factor between the two: the picture's height divided by
 
 ## Load a baked atlas
 
-A bake in the sketch costs time at each start. `bunx @null3d/cli assets impostor` runs the same bake ahead of time, on a glTF model. It writes a JSON file and the two atlases as PNG images ([the `null3d` command](../cli/null3d.md#assets)). `loadImpostorAtlas(assets, url)` loads the three files, through the package's [load.ts](https://github.com/null3d-engine/null3d/blob/main/packages/impostors/src/load.ts) and [atlas-file.ts](https://github.com/null3d-engine/null3d/blob/main/packages/impostors/src/atlas-file.ts). It returns the two textures, the grid, and the card's `size`, `room`, `depth`, `offset` and `roughness`. These are the fields that `createImpostors` takes from a bake:
+A bake in the sketch costs time at each start. `bunx @null3d/cli assets impostor` runs the same bake ahead of time, on a glTF model. It writes a JSON file and the two atlases as PNG images ([the `null3d` command](../cli/null3d.md#assets)). `loadImpostorAtlas(assets, url)` loads the three files, through the package's [load.ts](https://github.com/null3d-engine/null3d/blob/main/packages/impostors/src/load.ts) and [atlas-file.ts](https://github.com/null3d-engine/null3d/blob/main/packages/impostors/src/atlas-file.ts). It returns the two textures, the grid, and the card's `size`, `room`, `depth`, `offset` and `roughness`. For a model whose leaves let light through, it also returns `leafLight`. These are the fields that `createImpostors` takes from a bake:
 
 ```sh
 bunx @null3d/cli assets impostor models/pine.glb --out public/trees
@@ -275,7 +282,7 @@ const pine = await loadImpostorAtlas(assets, 'trees/pine-impostor.json');
 
 The images load from the JSON file's folder, with their mipmaps. The color atlas loads in sRGB, and the surface atlas loads linear. The files hold the same texels as a bake in the sketch, for the same model, grid and texels. The loader throws when the JSON file is not an impostor atlas file. It also throws for a version of the format that the package does not read. Bake the model again with the command of the same version. If your own JSON file describes the atlases, store the `version` of the bake's file in it, and pass that number to `checkImpostorVersion` before you load the images.
 
-The command reads the model's base color factors and textures, alpha modes and cutoffs, and double-sided flags. A base color texture must be a PNG or JPEG image, so bake the source model, not the one that `assets optimize` wrote with KTX2 textures. A part that needs more, such as a leaf atlas's cells, bakes in the sketch with `bakeImpostorAtlas`.
+The command reads the model's base color factors and textures, alpha modes and cutoffs, and double-sided flags. It also reads the share and the color of `KHR_materials_diffuse_transmission`, without its textures. A base color texture must be a PNG or JPEG image, so bake the source model, not the one that `assets optimize` wrote with KTX2 textures. A part that needs more, such as a leaf atlas's cells, bakes in the sketch with `bakeImpostorAtlas`.
 
 The bake stores each point's normal in the frame of its picture. At draw time the card turns that normal into the object's frame and by the copy's turn, and lights it, so a turned copy lights as its turned mesh does. The bake reads the mesh's own normals, and makes them where the part gives none. On the back face of a part that draws both sides, it turns the normal toward the eye, as the engine's materials do.
 
@@ -293,6 +300,8 @@ The bake decides the result:
   catches the sun everywhere. It reads flat and bright, and its trunk lights like a crown.
 - Bake the crown's own shelter into the color with `occlusion`. A flat card otherwise lights its
   middle as brightly as its rim, where the mesh's crown shades its inside.
+- Give the leaves' part the `diffuseTransmission` that its mesh draws with, and pass the bake's
+  `leafLight` to the cards. Without it, a card seen against the sun is darker than its mesh.
 - Set `occlusion` for each kind of tree.
   [Find the occlusion for a new tree](#find-the-occlusion-for-a-new-tree) gives the steps.
 - Store enough views that no direction lies far from one, and choose the texels in a cell against
@@ -334,6 +343,8 @@ Then fit the light:
 5. Raise the occlusion when the card is too bright, and lower it when the card is too dark. Bake again and measure again.
 
 Aim for a mean within 15% at each sun. The light of a card changes evenly with the occlusion, so two bakes, at 0 and at 1, give the value between them. A single angle with the sun ahead of the camera can lie further off, because a few lit leaves on a dark crown give most of the light there. A crown can also show pale patches low down with the sun ahead, where the card has no leaves to shade it. Judge by the pictures at the end.
+
+A loose, deep crown can stay too bright at an occlusion of 1, because its leaves also shade each other from the sun. Bake such a tree in a sketch, and lower the `tint` and the `diffuseTransmission` of its leaves' part by one factor.
 
 For a plant much smaller than 80 pixels, compare the card with the mesh at the same distance through a longer lens. A small mesh loses thin parts between its pixels.
 
@@ -387,6 +398,8 @@ const bake = bakeImpostorAtlas({
       alphaCutoff: 0.5,
       doubleSided: true,
       roughness: 0.7, // the material's roughness, which the cards then light with
+      diffuseTransmission: 0.1, // the light that passes through the leaves, as their material's
+      diffuseTransmissionColor: [0.7, 1, 0.3],
     },
   ],
   min,
@@ -396,7 +409,8 @@ const color = textures.fromData({ ...bake.color, colorSpace: 'srgb', wrap: 'clam
 const surface = textures.fromData({ ...bake.surface, colorSpace: 'linear', wrap: 'clamp', mipmaps: true });
 // Stand the copies with the bake's own figures:
 // createImpostors(ctx, { color, surface, atlas: bake.atlas, positions, size: bake.size,
-//   room: bake.room, depth: bake.depth, offset: bake.offset, roughness: bake.roughness })
+//   room: bake.room, depth: bake.depth, offset: bake.offset, roughness: bake.roughness,
+//   leafLight: bake.leafLight })
 ```
 
 ## Hand the near meshes over to the cards
