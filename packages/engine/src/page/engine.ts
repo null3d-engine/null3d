@@ -2182,10 +2182,12 @@ export class EngineWorker {
 	 * Asks the worker to stop: to run the sketch's onDestroy, and to free its GPU objects and device
 	 * where it draws. Settles once it answers or its thread ends, also when that thread ended before
 	 * the call. A worker whose start or frame loop failed still runs, so the stop waits for its
-	 * answer.
+	 * answer. A copy whose script has not run may never run, and holds nothing that it could free, so
+	 * the stop does not wait for it.
 	 */
 	stopDrawing(): Promise<void> {
 		this.stoppedCleanly = false;
+		if (this.retried && !this.scriptLoaded) return Promise.resolve();
 		const answered = new Promise<void>((resolve) => {
 			this.answerStop = resolve;
 		});

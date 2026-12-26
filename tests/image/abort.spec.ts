@@ -3,6 +3,7 @@
 // later start still runs.
 import { expect, test } from '@playwright/test';
 import { pageResult } from '../lib/page-result.ts';
+import { routeUntilEnded } from '../lib/routes.ts';
 
 test('a cancelled start rejects, and the next start runs', async ({ page }) => {
 	// A cancelled start reports no failure of its job workers: it ends them itself.
@@ -26,4 +27,31 @@ test('a cancelled start rejects, and the next start runs', async ({ page }) => {
 	// The cancelled starts stopped every worker they started, and the last engine stopped its own,
 	// but for the workers that kept the canvases, which stop as the canvases leave the page.
 	await expect.poll(() => page.workers().length).toBe(0);
+});
+
+test("a start cancelled while the render worker's copy still loads ends at once", async ({
+	page,
+}) => {
+	let asked = 0;
+	let free = () => {};
+	const freed = new Promise<void>((resolve) => {
+		free = resolve;
+	});
+	await routeUntilEnded(page.context(), /\/render-worker[^/]*\.(js|ts)(\?|$)/, async (route) => {
+		if (asked++ === 0) return route.abort('timedout');
+		await freed;
+		await route.fallback();
+	});
+	const said: string[] = [];
+	page.on('console', (message) => said.push(message.text()));
+	await page.goto('abort.html?start=held');
+	const result = await pageResult<{ held: string; cancelMs: number; error?: string }>(page, 45_000);
+	free();
+	expect(result.error).toBeUndefined();
+	expect(result.held).toBe('cancelled while held');
+	// Chrome can ask for one copy's script twice, so the count has no upper limit.
+	expect(asked).toBeGreaterThan(1);
+	// A stop that waited for the worker's answer would take its whole limit of 30 seconds.
+	expect(result.cancelMs).toBeLessThan(8000);
+	expect(said.filter((text) => text.includes('GPU that hangs'))).toEqual([]);
 });

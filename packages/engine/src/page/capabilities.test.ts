@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from 'bun:test';
+import { heardBytes, SLOW_LOAD_MS } from '../shared/worker-start';
 import type { WorkerProbe } from '../workers/probe-worker';
 import { forgetWorkerProbe, pageWorkerProbe, probeFloatTarget, probeWorker } from './capabilities';
 
@@ -130,6 +131,7 @@ type ProbeBehavior =
 	| 'fails-in-words'
 	| 'blocked'
 	| 'throws'
+	| 'fails-slowly'
 	| 'silent';
 
 const ANSWER: WorkerProbe = {
@@ -151,6 +153,8 @@ const probes = {
 	started: 0,
 	terminated: 0,
 	requests: [] as unknown[],
+	/** How far the slow scripts moved the clock that the page reads, in ms. */
+	passed: 0,
 };
 
 /**
@@ -165,6 +169,12 @@ class FakeProbeWorker extends EventTarget {
 		setTimeout(() => {
 			// A script that did not load fails with a plain event and no message, as Firefox sends it.
 			if (behavior === 'fails') return this.dispatchEvent(new Event('error'));
+			if (behavior === 'fails-slowly') {
+				// The core's bytes arrive while the script waits for the line, until the browser gives up.
+				probes.passed += SLOW_LOAD_MS;
+				heardBytes();
+				return this.dispatchEvent(new Event('error'));
+			}
 			const fail = (message: string) =>
 				this.dispatchEvent(Object.assign(new Event('error'), { message }));
 			// Safari words the failure of an import that names something the file does not hold.
@@ -187,7 +197,7 @@ class FakeProbeWorker extends EventTarget {
 
 /** Makes the next probe workers act as `behaviors` say, in turn. */
 function fakeProbeWorkers(behaviors: ProbeBehavior[]): typeof probes {
-	Object.assign(probes, { behaviors, started: 0, terminated: 0, requests: [] });
+	Object.assign(probes, { behaviors, started: 0, terminated: 0, requests: [], passed: 0 });
 	globalThis.Worker = FakeProbeWorker as unknown as typeof Worker;
 	return probes;
 }
@@ -243,6 +253,19 @@ describe('the worker probe', () => {
 			error: 'the probe worker failed to start',
 		});
 		expect(counts).toMatchObject({ started: 2, terminated: 2 });
+	});
+
+	it('starts a further copy while a slow line keeps the copies from loading', async () => {
+		const real = performance.now;
+		// The clock runs on, moved by the time that the slow scripts waited.
+		performance.now = () => real.call(performance) + probes.passed;
+		try {
+			const counts = fakeProbeWorkers(['fails', 'fails-slowly', 'fails-slowly', 'answers']);
+			expect(await probeWorker([10, 20])).toEqual(ANSWER);
+			expect(counts).toMatchObject({ started: 4, terminated: 4 });
+		} finally {
+			performance.now = real;
+		}
 	});
 
 	it('tries no copy of a worker whose script ran and threw', async () => {
