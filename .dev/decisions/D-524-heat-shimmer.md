@@ -1,6 +1,6 @@
 # D-524: Heat shimmer as an effect of the particles add-on
 
-Status: decided. The code and its tests are written. No build has compiled the shader yet, and no browser has drawn it.
+Status: decided and built. `createHeatShimmer` draws on WebGPU, compatibility mode and WebGL2. Its picture test passes on each path with no anti-aliasing, FXAA, MSAA and temporal anti-aliasing, and its frame path allocates nothing. The view from under the water draws the same picture to the byte with the shared waves. The core's WebAssembly files and the production build's worker scripts have the same bytes as without the change, so the engine's core and workers gain no byte from them.
 
 Summary: `createHeatShimmer` of `@null3d/particles` bends the picture behind boxes of hot air. It is a custom effect over the scene's color and depth, so the engine has no code for it. The waves of the bend are the shader library's `null3d::bend`, which the view from under the water uses too.
 
