@@ -369,7 +369,7 @@ class WebGPUSceneRenderer implements Renderer {
 	}
 
 	finished(): Promise<boolean> {
-		return deviceFinished(this.device);
+		return deviceFinished(this.device, () => this.backend.browserBuilds);
 	}
 
 	drawBlank(): void {

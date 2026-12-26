@@ -4,6 +4,7 @@
 import { messageOf } from '../errors/message';
 import type { MemoryViews } from '../shared/memory-views';
 import { READ_FAILED } from '../shared/slot';
+import { readMapped } from './webgpu/mapped';
 
 const BYTES_PER_PIXEL = 4;
 /** WebGPU copies texture rows into buffers at offsets aligned to this many bytes. */
@@ -110,8 +111,7 @@ async function finishReadback(pending: PendingReadback): Promise<Uint8Array> {
 	let out: Uint8Array;
 	try {
 		out = new Uint8Array(rowBytes * height);
-		await buffer.mapAsync(GPUMapMode.READ);
-		const mapped = new Uint8Array(buffer.getMappedRange());
+		const mapped = new Uint8Array(await readMapped(buffer, alignedRow * height));
 		for (let y = 0; y < height; y++)
 			out.set(mapped.subarray(y * alignedRow, y * alignedRow + rowBytes), y * rowBytes);
 	} finally {

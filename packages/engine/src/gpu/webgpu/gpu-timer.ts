@@ -27,6 +27,7 @@ import {
 	UNTIMED,
 } from '../../shared/metrics';
 import { GpuMemory } from '../memory';
+import { mappedRange } from './mapped';
 import { wgslOf } from './pipelines';
 import { submitOne } from './reusable';
 
@@ -301,7 +302,7 @@ export class GpuTimer {
 		const count = FIRST_PASS + 2 * timed + (later ? 2 : 0);
 		let mapped: Uint32Array;
 		try {
-			mapped = new Uint32Array(buffer.getMappedRange(0, count * TIMESTAMP_BYTES));
+			mapped = new Uint32Array(mappedRange(buffer, count * TIMESTAMP_BYTES));
 		} catch {
 			// The browser lost the frame's times, so the frame goes unrecorded.
 			buffer.unmap();
