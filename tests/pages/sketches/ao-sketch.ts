@@ -5,6 +5,9 @@
 // WebGL2 and compatibility mode leave it at 0. ?sun adds a sun and its shadows, so the test shows
 // that the occlusion darkens only the ambient light. ?custom gives the large sphere a custom
 // material whose vertex offset swells it in bands, so its depth comes from its own vertex shader.
+// ?dark takes the shapes a tenth as light under ten times the light. The scene without occlusion is
+// then the same picture, and a dark surface bounces almost no light back into its corners, so the
+// picture shows the occlusion itself.
 // ?identity adds a custom effect that returns each pixel as it reads it, so the image must not
 // change.
 // ?scale= draws at that render scale, with a
@@ -23,6 +26,7 @@ import {
 	AO_SETTINGS,
 	AO_SHAPES,
 } from '../../../bench/scenes/ao';
+import { linearColor } from '../../../packages/engine/src/scene/color';
 
 const params = new URL(import.meta.url).searchParams;
 const name = params.get('ao');
@@ -31,6 +35,9 @@ const AO =
 const AO_SCALE = Number(params.get('aoscale') ?? 0.5);
 const SUN = params.has('sun');
 const CUSTOM = params.has('custom');
+const DARK = params.has('dark');
+/** How many times darker the shapes are under ?dark, and how many times stronger the light. */
+const DARKER = DARK ? 10 : 1;
 const IDENTITY = params.has('identity');
 
 /** Returns each pixel as it reads it. */
@@ -82,7 +89,7 @@ export default defineSketch(({ scene, materials, geometry, post, quality, time, 
 		target: [...AO_CAMERA.target],
 	});
 	scene.setActiveCamera(camera);
-	scene.createAmbientLight({ color: AO_AMBIENT.color, intensity: AO_AMBIENT.intensity });
+	scene.createAmbientLight({ color: AO_AMBIENT.color, intensity: AO_AMBIENT.intensity * DARKER });
 	if (SUN)
 		scene.createDirectionalLight({
 			direction: [-1, -2, -1.5],
@@ -97,9 +104,14 @@ export default defineSketch(({ scene, materials, geometry, post, quality, time, 
 				? geometry.box({ width: x, height: y, depth: z })
 				: geometry.sphere({ radius: x });
 		const custom = CUSTOM && shape.kind === 'sphere' && x > 0.5;
+		const paint = linearColor(shape.color, 'the shape');
+		paint[0] /= DARKER;
+		paint[1] /= DARKER;
+		paint[2] /= DARKER;
+		const color = DARK ? paint : shape.color;
 		const material = custom
-			? materials.shader({ wgsl: swell, color: shape.color, roughness: 1, metalness: 0 })
-			: materials.standard({ color: shape.color, roughness: 1, metalness: 0 });
+			? materials.shader({ wgsl: swell, color, roughness: 1, metalness: 0 })
+			: materials.standard({ color, roughness: 1, metalness: 0 });
 		scene.createMesh({ mesh, material, position: [...shape.position] });
 	}
 	page.onMessage((message) => {

@@ -84,6 +84,9 @@ The **streak** reads a level of bloom's chain with `effectBloom`. That level hol
 passed bloom's threshold, already blurred. The streak spreads that light sideways, so it never
 blurs the picture a second time. The spread carries the light's own color, so a red reflection
 flares red rather than taking a tint of its own. Bloom must be on, or the streak adds nothing.
+The ten reads lie a share of the picture's shorter side apart, because the glow's width is such a
+share too. So the streak has the same shape on a phone's small picture as on a large one. Reads a
+fixed number of pixels apart would show as stripes on a small picture.
 
 The **speed blur** adds samples along the line from each pixel to the middle. It reads neighboring
 pixels, so it draws its own pass.

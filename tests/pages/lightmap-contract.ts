@@ -3,9 +3,25 @@
 // engine and gives their difference, and the difference of the same map at an intensity of 1, which
 // is pi times darker. The sketch builds the map from the light's own values, so the test keeps no
 // reference image.
+//
+// With ?rough the quad is rough, and the page gives the live light as a share of the light map's
+// from three sides instead.
 import { createEngine } from '@null3d/engine';
 import { changedShare, difference, type Frame } from './lib/frame-difference';
 import { run } from './lib/result';
+
+/** The sides that the page looks at a rough quad from, by the names of the sketch's messages. */
+const SIDES = ['front', 'lamp-side', 'far-side'] as const;
+
+/** The sum of a frame's light over its pixels, from the green channel's sRGB values. */
+function lightOf({ pixels }: Frame): number {
+	let sum = 0;
+	for (let at = 1; at < pixels.length; at += 4) {
+		const value = (pixels[at] as number) / 255;
+		sum += value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+	}
+	return sum;
+}
 
 /** What the page publishes. */
 interface LightMapContractResult {
@@ -29,9 +45,12 @@ run('lightmap-contract', async () => {
 	const canvas = document.querySelector('canvas');
 	if (!canvas) throw new Error('the page has no canvas');
 	let settled = 0;
+	const rough = new URLSearchParams(location.search).has('rough');
+	const sketch = new URL('./sketches/lightmap-contract-sketch.ts', import.meta.url);
+	if (rough) sketch.searchParams.set('rough', '');
 	const engine = await createEngine({
 		canvas,
-		sketch: new URL('./sketches/lightmap-contract-sketch.ts', import.meta.url),
+		sketch,
 		maxPixelRatio: 1,
 		onSketchMessage(name) {
 			if (name === 'settled') settled++;
@@ -66,13 +85,28 @@ run('lightmap-contract', async () => {
 		return before;
 	};
 
+	/** The frame after the sketch did what the message asks for. */
+	const frameAfter = async (message: string): Promise<Frame> => {
+		const before = settled;
+		engine.postToSketch(message);
+		await waitFor(() => settled > before, 60_000, `the sketch's answer to '${message}'`);
+		return steady();
+	};
+
+	if (rough) {
+		const shares: Record<string, number> = {};
+		for (const side of SIDES) {
+			await frameAfter('live');
+			const lamp = await frameAfter(side);
+			shares[side] = lightOf(lamp) / lightOf(await frameAfter('map'));
+		}
+		await engine.destroy();
+		return { tier: engine.capabilities.tier, shares, failures };
+	}
+
 	const live = await steady();
-	engine.postToSketch('map');
-	await waitFor(() => settled >= 1, 60_000, 'the light map’s frame');
-	const mapped = await steady();
-	engine.postToSketch('low');
-	await waitFor(() => settled >= 2, 60_000, 'the map at intensity 1’s frame');
-	const low = await steady();
+	const mapped = await frameAfter('map');
+	const low = await frameAfter('low');
 	await engine.destroy();
 	const fromLive = difference(mapped, live);
 	const fromLiveLow = difference(low, live);

@@ -261,6 +261,22 @@ fn unlit(input: SurfaceInput) -> vec4f {
 - `discard` in the function drops the pixel, which saves its blend. Write it once, after a test that holds all the reasons, as the guide to [full shaders](../guides/custom-shaders.md) explains. The material's mask and a fade between levels of detail are tests of their own beside yours. With a mask, return an opacity of 0 in place of `discard`, and the mask's own test drops the pixel.
 - `surface` and `lobe` light a surface, so the build refuses WGSL that declares either beside `unlit`.
 
+## Drop pixels with discard
+
+`discard` also works in a `surface` function, and the pixel then shows what lies behind it. Prefer `alphaMode: 'mask'` with `s.alpha`, which also smooths the edge and cuts the shadow. Use `discard` for a hole that no opacity describes.
+
+A material whose WGSL uses `discard` stays out of the [depth prepass](../concepts/quality-presets.md#the-depth-prepass), because the prepass would fill its holes. The passes that read the prepass's depth, such as ambient occlusion, then do not see its surface.
+
+One WGSL often serves solid parts and parts with holes, with a uniform that picks between them. Give the solid part's material `discards: false`, and it draws in the prepass as other solid surfaces do:
+
+```ts
+const solid = materials.shader({ wgsl: leafShader, uniforms: { holes: 0 }, discards: false });
+```
+
+The engine cannot check this. If a pixel of such a material does reach the `discard`, it stays black.
+
+WGSL that writes `frag_depth` or `sample_mask` stays out of the prepass too, and `discards: false` turns off that rule as well. Do not set it on a material that writes either one.
+
 ## A normal for the diffuse light
 
 A surface can light its diffuse and ambient light by a normal of its own, and keep `s.normal` for its gloss and the light through it. A crown of leaves uses this: the crown's outward normal lights the diffuse light, so the crown reads as the volume it stands for, while each leaf keeps its own normal for the gloss and the sun through it.
@@ -535,6 +551,7 @@ const grass = materials.shader({
 
 - Only WGSL that sets or reads the surface's `diffuseTransmission` or `diffuseTransmissionColor` builds the shaders that light the back. The material also needs the `diffuseTransmission` option at creation. Without the WGSL, the option throws [E1217](../errors/E1217.md).
 - The base color does not tint the light from behind. To tint it, set the color from the base color, as above.
+- In an instance batch, the [row's color](../concepts/instances.md#per-row-colors) already tints the `diffuseTransmissionColor` that `defaultSurface` returns. `s.baseColor` holds the row's color too, so do not multiply the two.
 
 ## Clear coat and sheen
 
@@ -738,6 +755,7 @@ Your WGSL shares one file with the engine's standard material, so a few rules ap
 - The WGSL cannot hold directives such as `enable`.
 - Do not declare a name that ends in `Sampler` after a texture's name, such as `detailSampler` beside `detail`. The engine declares it.
 - Call `dpdx`, `dpdy`, `fwidth` and `textureSample` in uniform control flow, outside branches that differ between pixels. Chrome rejects the shader otherwise.
+- Pixel rows count down on WebGPU and up on WebGL2, so `dpdy` has the opposite sign on the two. A direction that you build from `dpdx` and `dpdy`, such as the frame of a normal map, needs the sign of the turn between them: `sign(dot(cross(dpdx(input.relativePosition), dpdy(input.relativePosition)), input.normal))`. Without that sign, the light falls on the wrong side of each bump. On a two-sided material, also multiply the frame by `select(-1.0, 1.0, input.frontFacing)`, because a bump on the front is a hollow on the back. The standard material's normal map does this for you.
 
 <details>
 <summary>Technical details: the names that the engine declares</summary>

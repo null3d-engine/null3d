@@ -11,12 +11,13 @@ use null3d_gpu::drawlist::{
     Op, buffer_usage as usage_flags, layout as bind_layout, resource_kind, template,
 };
 use null3d_gpu::mock::MockBackend;
+use null3d_render::effects::{EFFECT_FLOATS, EffectMaps};
 use null3d_render::feature_instances::{INSTANCE_BYTES, INSTANCE_FLOATS};
 use null3d_render::frame::{FrameBuilder, RecordError};
 use null3d_render::gpu_driven::{
     RendererConfig, feature_buffer_ids, feature_relative_buffer, view_indirect_buffer,
 };
-use null3d_render::view::ViewId;
+use null3d_render::view::{Compute, ComputeBuffers, View, ViewId, ViewTarget};
 
 /// A world whose first object draws a feature-instance draw of `capacity` instances, with `count`
 /// as the page's count, as its first frame records. `bounds` are the object's bounds flags, as the
@@ -213,6 +214,53 @@ fn the_count_reaches_the_draw_after_the_compute_step() {
     // The last copy follows the last compute dispatch: a count that a compute pass writes is
     // final before the pass that reads it.
     assert!(last_copy > dispatch);
+}
+
+/// A pass that comes during play must not stop the thread that draws. The first commands of a list
+/// build their pipelines in the background, and a later one builds at once.
+#[test]
+fn the_pipeline_of_a_pass_that_fills_the_draw_is_among_the_first_commands() {
+    let (mut world, instances, counts) = with_feature_draw(64, 0, flags::CUSTOM_BOUNDS);
+    const SHADER: u32 = 900;
+    let pass = Compute {
+        template: SHADER,
+        workgroup: [64, 1, 1],
+        dispatch: Some([1, 1, 1]),
+        format: 0,
+        after_scene: false,
+        values: [0.0; EFFECT_FLOATS],
+        maps: EffectMaps::NONE,
+        buffers: Some(ComputeBuffers {
+            counts,
+            instances,
+            instances_bytes: 64 * INSTANCE_BYTES,
+        }),
+        history: false,
+        layers: 1,
+        steps: 1,
+        reset: 0,
+    };
+    let target = ViewTarget {
+        shown: false,
+        ..ViewTarget::default()
+    };
+    let view = View::compute(pass, target);
+    assert!(world.renderer.settings_mut().add_view(view).is_some());
+    world.frame += 1;
+    world.record(false);
+    let commands = world.commands();
+    let first_other = commands
+        .iter()
+        .position(|(op, _)| !matches!(op, Op::CreateRenderPipeline | Op::CreateComputePipeline))
+        .unwrap();
+    let creates: Vec<usize> = commands
+        .iter()
+        .enumerate()
+        .filter(|(_, (op, o))| *op == Op::CreateComputePipeline && o[1] == SHADER)
+        .map(|(index, _)| index)
+        .collect();
+    assert_eq!(creates.len(), 1, "the frame creates the pipeline once");
+    assert!(creates[0] < first_other);
 }
 
 #[test]

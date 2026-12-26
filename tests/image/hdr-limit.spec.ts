@@ -40,16 +40,19 @@ const LIT = 100;
 /** The lowest value of each channel that counts as white, out of 255. */
 const WHITE = 250;
 /**
- * How far from the sphere's center bloom's glow must reach, in pixels. Bloom's first step limits
- * the sphere's light to a ceiling above the threshold, so its glow reaches less far than its light
+ * How far from the sphere's center bloom's glow must reach, in pixels. Bloom's first step holds
+ * back the light of so small and bright a sphere, so its glow reaches less far than its light
  * alone would carry it.
  */
 const GLOW_RADIUS = 20;
 /**
- * The darkest channel that a pixel within the glow's radius may have, out of 255. Under the
- * default curve, a Mac's GPU draws 60 to 76 there, and a frame without bloom draws 0 to 5.
+ * The darkest channel that a pixel within the glow's radius may have, out of 255: 85% of the value
+ * that a Mac's GPU draws for this sphere. A frame without bloom draws 0 to 5 there. With one
+ * sample per pixel, a light smaller than a few pixels glows less, because fewer of the pixels that
+ * it touches hold its light.
  */
-const GLOW_FLOOR = 40;
+const GLOW_FLOOR = 41;
+const ONE_SAMPLE_GLOW_FLOOR = 33;
 /**
  * The most pixels within the glow's radius that may draw white: the sphere and a small core around
  * it. A Mac's GPU draws 53 to 68, and bloom without its first step's limit draws 472 to 511.
@@ -169,10 +172,12 @@ function largestStep(
  * no more than a small core to white.
  */
 function expectGlow(image: Image, id: string): void {
+	const floor = id.includes('compat') ? ONE_SAMPLE_GLOW_FLOOR : GLOW_FLOOR;
 	const sphere = darkest(image, SPHERE, 1);
 	expect.soft(sphere.value, `${id}: the sphere at ${sphere.at}`).toBeGreaterThanOrEqual(WHITE);
 	const glow = darkest(image, SPHERE, GLOW_RADIUS);
-	expect.soft(glow.value, `${id}: the glow at ${glow.at}`).toBeGreaterThanOrEqual(GLOW_FLOOR);
+	console.log(`HDRLIMIT ${id}: the glow draws ${glow.value} at least`);
+	expect.soft(glow.value, `${id}: the glow at ${glow.at}`).toBeGreaterThanOrEqual(floor);
 	const clipped = whiteCount(image, SPHERE, GLOW_RADIUS);
 	expect.soft(clipped, `${id}: white pixels in the glow`).toBeLessThanOrEqual(CLIPPED_MOST);
 }

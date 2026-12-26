@@ -389,6 +389,10 @@ describe('the grass batches', () => {
 			scales: new Float32Array(capacity * 3),
 			values: new Float32Array(capacity * 4),
 			active: capacity,
+			ranges: [] as [number, number][],
+			setDrawRange(start: number, end: number) {
+				this.ranges.push([start, end]);
+			},
 			setActiveCount(count: number) {
 				this.active = count;
 			},
@@ -584,6 +588,26 @@ describe('the grass batches', () => {
 		expect(uploads.map((upload) => upload.width)).toEqual([1, 1]);
 		expect(Object.keys(options.textures).sort()).toEqual(['airSettings', 'wind']);
 	});
+	test('the limits reach the shader, and a batch skips the rows past them', async () => {
+		const limited = async (options: Partial<Parameters<typeof createGrass>[1]>) => {
+			const { ctx, made, materials } = context('high');
+			await createGrass(ctx, { ...field, ...options });
+			const { drawDistance, shadowDistance } = (
+				materials[0] as { uniforms: Record<string, number> }
+			).uniforms;
+			return { limits: [drawDistance, shadowDistance], ranges: made[0]?.ranges };
+		};
+		expect(await limited({})).toEqual({ limits: [0, 0], ranges: [] });
+		// The batch's range ends past the limit, where the shader has shrunk every tuft away.
+		const near = await limited({ drawDistance: 100, shadowDistance: 30 });
+		expect(near.limits).toEqual([100, 30]);
+		expect(near.ranges?.length).toBe(1);
+		expect(near.ranges?.[0]?.[0]).toBe(0);
+		expect((near.ranges?.[0]?.[1] ?? 0) * 0.92).toBeGreaterThan(100);
+		// No limit is a limit of 0 in the shader.
+		const none = { drawDistance: Number.POSITIVE_INFINITY, shadowDistance: -1 };
+		expect(await limited(none)).toEqual({ limits: [0, 0], ranges: [] });
+	});
 	test('a mown lawn raises no stem, and a flat blade shows no fold', async () => {
 		const uniformsOf = async (options: Partial<Parameters<typeof createGrass>[1]>) => {
 			const { ctx, materials } = context('high');
@@ -662,9 +686,11 @@ describe('the grass batches', () => {
 			},
 			quality: { preset: 'high', onChange: () => () => {} },
 		} as unknown as SketchContext;
-		const grass = await createGrass(ctx, { ...field, camera } as unknown as Parameters<
-			typeof createGrass
-		>[1]);
+		const grass = await createGrass(ctx, {
+			...field,
+			camera,
+			drawDistance: 120,
+		} as unknown as Parameters<typeof createGrass>[1]);
 		expect(grass.batches).toEqual([]);
 		expect(grass.draws.length).toBe(1);
 		expect(made[0]?.capacity).toBe(125);
@@ -704,6 +730,8 @@ describe('the grass batches', () => {
 		// Then the middle of the shifted view, across and up per unit along it.
 		expect(values[20]).toBeCloseTo((2 * 0.25 * 960) / 540, 12);
 		expect(values[21]).toBeCloseTo(-1, 12);
+		// Last the distance limit, which the pass and the draw's shader share.
+		expect(values[22]).toBe(120);
 		// The tuft data holds three texels for each tuft: its place and turn, the rest of its place
 		// and its size, and its clump.
 		const data = uploads.find((upload) => upload.width === 2048);

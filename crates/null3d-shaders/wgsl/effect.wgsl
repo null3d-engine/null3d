@@ -37,7 +37,8 @@
 struct EffectBlock {
     /// xy: the drawn corner in pixels, the render size. zw: the targets' size in texels.
     size: vec4f,
-    /// The sketch time in seconds, the seconds since the frame before, and two spares.
+    /// The sketch time in seconds, the seconds since the frame before, the wider bloom level's share
+    /// of the glow that the effect reads, and a spare.
     clock: vec4f,
     /// The inverse of the camera's projection matrix, which places a depth in view space.
     inverse_projection: mat4x4f,
@@ -53,7 +54,7 @@ struct EffectBlock {
     /// The output's width and height in pixels, its texture's height, and 1 for a full-screen pass
     /// of the render graph, or 0 for an effect, whose output has the input image's sizes.
     drawn: vec4f,
-    /// xy: the scale from the image's place to the bloom level's texture place. zw: its offset.
+    /// xy: the scale from the image's place to the finer bloom level's texture place. zw: its offset.
     /// An effect that reads no bloom reads zeros.
     bloom: vec4f,
 }
@@ -70,6 +71,7 @@ struct EffectBlock {
 #endif
 #ifdef EFFECT_BLOOM
 @group(0) @binding(4) var effect_bloom_texture: texture_2d<f32>;
+@group(0) @binding(5) var effect_bloom_wider: texture_2d<f32>;
 #endif
 
 /// What an effect reads for each pixel.
@@ -144,17 +146,34 @@ fn effectColor(uv: vec2f) -> vec4f {
 }
 
 #ifdef EFFECT_BLOOM
+/// The texture coordinates of the image's place `uv` in a level of bloom's chain whose texture has
+/// `size` texels, of which the image spans `span`. The place stops half a texel inside the image's
+/// edge, so that a read mixes in no texel outside the drawn part.
+fn effect_bloom_place(uv: vec2f, span: vec2f, size: vec2u) -> vec2f {
+    let margin = min(0.5 / max(abs(span), vec2f(1e-6)), vec2f(0.5));
+    let inside = clamp(uv, margin, 1.0 - margin);
+    return inside * span / vec2f(size) + effect_block.bloom.zw;
+}
+
 /// The glow of the bloom chain's level that the effect reads at `uv` on the image, from 0 at the
 /// top left to 1 at the bottom right: linear high dynamic range color after the exposure, before
 /// the tone curve. A place outside the image reads its edge. The chain's step down already
 /// thresholded the glow, so the level holds light that passed a pixel's luminance test, blurred
-/// wider at each level.
+/// wider at each level. The chain's sizes follow the render size, so the glow is a mix of the two
+/// drawn levels nearest to the effect's, which keeps its width on the screen.
 fn effectBloom(uv: vec2f) -> vec3f {
-    let at = vec2f(
-        uv.x * effect_block.bloom.x + effect_block.bloom.z,
-        uv.y * effect_block.bloom.y + effect_block.bloom.w,
-    );
-    return textureSampleLevel(effect_bloom_texture, effect_sampler, at, 0.0).rgb;
+    let size = textureDimensions(effect_bloom_texture);
+    let span = effect_block.bloom.xy * vec2f(size);
+    let at = effect_bloom_place(uv, span, size);
+    let glow = textureSampleLevel(effect_bloom_texture, effect_sampler, at, 0.0).rgb;
+    let wider = effect_block.clock.z;
+    if wider <= 0.0 {
+        return glow;
+    }
+    // Each level's texels are twice as wide as those of the level before it.
+    let beside = effect_bloom_place(uv, 0.5 * span, textureDimensions(effect_bloom_wider));
+    let rest = textureSampleLevel(effect_bloom_wider, effect_sampler, beside, 0.0).rgb;
+    return mix(glow, rest, wider);
 }
 #endif
 

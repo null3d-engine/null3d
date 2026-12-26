@@ -17,6 +17,7 @@ pub const H_SIZE: usize = 4;
 /// The ground's samples along each side, its near corner in x and z, and the meters between samples.
 pub const H_SIDE: usize = 6;
 pub const H_CORNER: usize = 7;
+pub const H_CORNER_Z: usize = 8;
 pub const H_CELL: usize = 9;
 /// The step that the leaves are ready for, which is the first one that the sketch asks for. Steps
 /// count from the start of a round.
@@ -58,9 +59,83 @@ pub const H_ACTIVE_AT: usize = 68;
 pub const H_HEAD_AT: usize = 69;
 /// The rounds of steps that are over since the sketch's start.
 pub const H_PAST: usize = 70;
+/// Above 0 where the rows' alpha holds each leaf's age, for the add-on's own shader.
+pub const H_AGED: usize = 71;
+/// How many places the leaves have, and where the list of them starts.
+pub const H_PLACES: usize = 72;
+pub const H_PLACE_AT: usize = 73;
+/// Where the list of the laid leaves starts. They follow the crowns' own among the leaves.
+pub const H_LAID_AT: usize = 74;
+/// The leaves that the crowns have, which are the first ones.
+pub const H_OWN: usize = 75;
+/// The rows at rest up to the last one in use.
+pub const H_USED: usize = 76;
+/// How far the edges of the driest leaf reach over its middle, as a share of its length. A leaf that
+/// lies on its back tips over toward them. At 0 every leaf lies flat on its back.
+pub const H_ARCH: usize = 77;
+/// The first and the count of the colors that a laid leaf without a color of its own takes.
+pub const H_LAID_COLORS: usize = 78;
+/// The place whose map the header holds, counted from 1.
+pub const H_LOOKS: usize = 80;
+/// The points of the finest leaf shape, on which a lying leaf stands: how many, and where the list of
+/// them starts. A shape of the page's own has none, and lies on its middle.
+pub const H_POINTS: usize = 81;
+pub const H_POINTS_AT: usize = 82;
+/// The pool of ground maps for the places of laid leaves: how many maps it has, where the list of the
+/// places that hold them starts, where the first map starts, and the most samples along a map's side.
+/// The list counts places from 1, and has 0 for a free map.
+pub const H_POOL: usize = 83;
+pub const H_POOL_AT: usize = 84;
+pub const H_POOL_MAPS: usize = 85;
+pub const H_POOL_SIDE: usize = 86;
 /// The length of the header. The lists follow it.
 #[cfg(test)]
-pub const HEADER: usize = 72;
+pub const HEADER: usize = 87;
+
+/// The numbers of the header that belong to one place's map of the ground. Each place keeps its own
+/// at its start, in this order.
+pub const MAP: [usize; 13] = [
+    H_SIDE,
+    H_CORNER,
+    H_CORNER_Z,
+    H_CELL,
+    H_LOST,
+    H_HEIGHT_AT,
+    H_FLOW_AT,
+    H_WET_AT,
+    H_SHELTER_AT,
+    H_NEAR_AT,
+    H_FILL_AT,
+    H_GUST_AT,
+    H_HEAD_AT,
+];
+/// The first leaf of a place, and how many it has.
+pub const P_FIRST: usize = 13;
+pub const P_COUNT: usize = 14;
+/// The middle and the radius of the ball that holds the place's leaves.
+pub const P_MIDDLE: usize = 15;
+pub const P_RADIUS: usize = 18;
+/// Above 0 while the place's leaves are in use.
+pub const P_IN_USE: usize = 19;
+/// The first of the place's rows at rest, and how many rows it takes up.
+pub const P_ROW: usize = 20;
+pub const P_ROWS: usize = 21;
+/// The least wind over the ordinary one that lifts any leaf of the place, the least ordinary wind
+/// that one settled in, and the last step at which a wind there could lift one.
+pub const P_LEAST: usize = 22;
+pub const P_GRIP: usize = 23;
+pub const P_STIRS: usize = 24;
+/// The map of the pool that the place holds, counted from 1, or 0 for none, and above 0 once the
+/// place's map is filled. Without one, no wind lifts the place's leaves.
+pub const P_MAP: usize = 25;
+pub const P_READY: usize = 26;
+pub const PLACE: usize = 27;
+
+/// A laid leaf: its place, the ground's slope there, its length, its color and how loose it lies. A
+/// length of 0 and a color below 0 leave the choice to chance. The last number is the height that the
+/// leaf has in its pile, counted in leaves, which the module works out before the start.
+pub const LAID: usize = 11;
+pub const D_LAYER: usize = 10;
 
 /// A water: its level, the strength of its long waves, and how far the wind lifts it.
 pub const WATER: usize = 3;
@@ -108,4 +183,8 @@ pub const L_TRIES: usize = 29;
 pub const L_WATER: usize = 30;
 /// The next leaf that lies in the same cell, counted from 1.
 pub const L_NEXT: usize = 31;
-pub const LEAF: usize = 32;
+/// The place whose map it reads, counted from 0.
+pub const L_HOME: usize = 32;
+/// How loose it lies, from 0 for one that no wind lifts to 1.
+pub const L_LOOSE: usize = 33;
+pub const LEAF: usize = 34;

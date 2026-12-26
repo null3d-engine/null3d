@@ -20,6 +20,7 @@ The demos in `examples/` serve two readers. A developer who clones this reposito
 | `examples/lib/land.ts` | Land made in code as rings that widen with distance, fine under the camera and coarse at the horizon. A demo gives each point's height and color. The forest, the wind and the sound demos stand on it |
 | `examples/forest/woods.ts` | The forest demo's scenery: its four kinds of tree, the rows of the trees and the understory, the land and its ridges, and the cut-out cards that draw the far trees on phones |
 | `examples/forest/planting.ts` | The forest demo's build: one batch for each kind of tree and one for the understory, the far rows as cards, the hero fir and the counts that each preset draws. The sketch keeps the look and the frame, so it stays under the feature demos' 150-line rule |
+| `examples/lib/map-frame.wgsl` | The WGSL that a demo's own shader reads a normal map with on a mesh without tangents: the directions in which the texture coordinates grow, true on every GPU path and for a mirrored texture |
 | `examples/lib/sway.ts` | The plants' material that the demos share, whose vertices bend in the wind add-on's field. It reads the field at each copy's root and fades out by the sway distance. Each vertex's weight comes from its height or from its second texture coordinates |
 | `examples/vegetation-wind/crowns.ts`, `plants.ts`, `planting.ts` | The wind demo's scenery: leafy trees whose crowns are cut-out sprays of leaves or needles on a trunk and limbs of bark, ferns with a cut-out frond, the meadow's texture, the land, and the grove's oaks, birches, firs and undergrowth in one instance batch per kind, each kind with its own sway. The meadow's grass is the grass add-on's |
 | `examples/rooftop/town.ts`, `build.ts` | The cloth demo's scenery: the terrace, its walls, door, pots and clothes posts, the town on the hill across the valley, and the mesh builder and the textures of plaster, floor tiles and roof tiles that they share |
@@ -1056,7 +1057,9 @@ and a hero car with two screens.
   grading controls, which a job worker bakes into its table, so the kit keeps no table of its own.
   Its one effect draws the color fringes, the anamorphic streak, the grain and the speed blur, each
   off at 0. The streak reads level 2 of bloom's chain with `effectBloom`, so it spreads the light
-  that bloom already thresholded and blurred instead of blurring the picture again. D-173 ruling 5
+  that bloom already thresholded and blurred instead of blurring the picture again. Its reads lie a
+  share of the picture's shorter side apart, and `tests/image/lens-tube.spec.ts` holds that a thin
+  bright tube's streak has no stripes and no hard edge from 180 rows to 2160. D-173 ruling 5
   keeps it to the core's parts: it adds no second way to do any of them. The speed blur follows the
   camera's travel, so a held frame has none. The picture tests in `tests/image/manifest.ts` draw
   each part alone, one look to a test: `lens-grade`, `lens-vignette`, `lens-sharpen`,

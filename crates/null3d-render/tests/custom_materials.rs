@@ -33,6 +33,7 @@ fn custom(textures: u32) -> Shading {
         row_values: false,
         caster: false,
         object_ids: false,
+        shapes_depth: false,
     })
 }
 

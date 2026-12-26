@@ -31,6 +31,22 @@ struct Backdrop {
     layer: vec4f,
 }
 
+/// The direction in the world that the view looks in at `place`, in normalized device coordinates.
+/// It is linear in `place`, so a triangle over the view interpolates it exactly, and its length has
+/// no meaning. The direction is square to two planes: the points that `view_proj` puts at the
+/// place's x, and those that it puts at its y. The depth takes no part, so a view that a mirror's
+/// plane clips gives the same direction. An orthographic camera looks the same way everywhere.
+fn view_direction(place: vec2f, view_proj: mat4x4f, camera_position: vec4f) -> vec3f {
+    if camera_position.w == 0.0 {
+        return -camera_position.xyz;
+    }
+    let rows = transpose(view_proj);
+    let ahead = rows[3].xyz;
+    let direction = cross(rows[0].xyz - place.x * ahead, rows[1].xyz - place.y * ahead);
+    // The product points behind the camera or ahead of it, by the turn of the view's axes.
+    return direction * sign(dot(direction, ahead));
+}
+
 /// A corner of the box around the camera, and the direction in the world that it stands for.
 struct BoxCorner {
     clip: vec4f,

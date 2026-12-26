@@ -23,6 +23,7 @@ use null3d_gpu::drawlist::{
 use super::ids;
 use crate::frame::{RecordError, UploadArena};
 use crate::light_grid::{CLUSTER_PARAMS_BYTES, LightGrids, ViewLights};
+use crate::pipelines::{BuildsAhead, Created};
 use crate::view::{MAX_VIEWS, ViewId};
 
 /// The compute pipelines of the light clustering pass, in the order the pass dispatches them.
@@ -81,14 +82,14 @@ pub(super) struct LightClusters {
     /// whose grid lists no light in the frame.
     workgroups: [Option<[u32; 3]>; MAX_VIEWS],
     /// True once the pass's pipelines exist.
-    pipelines: bool,
+    pipelines: Created,
 }
 
 impl Default for LightClusters {
     fn default() -> Self {
         Self {
             workgroups: [None; MAX_VIEWS],
-            pipelines: false,
+            pipelines: Created::default(),
         }
     }
 }
@@ -96,20 +97,25 @@ impl Default for LightClusters {
 impl LightClusters {
     /// Records the creation of the pass's compute pipelines, once. Returns true when it recorded
     /// them.
-    pub(super) fn create_pipelines(&mut self, list: &mut DrawList) -> Result<bool, RecordError> {
-        if self.pipelines {
+    pub(super) fn create_pipelines(
+        &mut self,
+        list: &mut DrawList,
+        frame: u32,
+        builds: BuildsAhead,
+        pipelines_built: u32,
+    ) -> Result<bool, RecordError> {
+        if !(self.pipelines).wanted(frame, builds, pipelines_built) {
             return Ok(false);
         }
         for (id, template) in PIPELINES {
             list.push(Op::CreateComputePipeline, &[id, template, 0])?;
         }
-        self.pipelines = true;
         Ok(true)
     }
 
     /// Forgets the pipelines, after the thread that draws replaced the GPU.
     pub(super) fn forget_gpu(&mut self) {
-        self.pipelines = false;
+        self.pipelines = Created::default();
     }
 
     /// Uploads each grid's light list and the parameters of its dispatches when they differ from

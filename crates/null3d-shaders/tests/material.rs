@@ -994,6 +994,32 @@ fn inputs_that_cost_something_build_only_into_materials_that_read_them() {
 }
 
 #[test]
+fn a_material_says_whether_its_fragment_stage_shapes_its_depth() {
+    let shapes = |source: &str| {
+        let built = compile_with(source, None, &[0]).expect("the material builds");
+        built.shapes_depth
+    };
+    let surface = |body: &str| {
+        format!(
+            "fn surface(input: SurfaceInput) -> Surface {{\n    {body}\n    return defaultSurface(input);\n}}\n"
+        )
+    };
+    assert!(!shapes(&surface("// A comment may name discard.")));
+    assert!(shapes(&surface("if input.uv.x < 0.5 { discard; }")));
+    // An alpha that a mask tests is the engine's own test, in builds of its own.
+    assert!(!shapes(
+        "fn surface(input: SurfaceInput) -> Surface {\n    var s = defaultSurface(input);\n    s.alpha = input.uv.x;\n    return s;\n}\n"
+    ));
+    let full = |output: &str, value: &str| {
+        format!(
+            "#import null3d::mesh::{{InstanceIn, clip_position, find_instance}}\n@vertex\nfn vs(@location(0) position: vec3f, i: InstanceIn) -> @builtin(position) vec4f {{\n    return clip_position(find_instance(i), position);\n}}\nstruct Out {{\n    @location(0) color: vec4f,\n    {output}\n}}\n@fragment\nfn fs() -> Out {{\n    return Out(vec4f(1.0){value});\n}}\n"
+        )
+    };
+    assert!(!shapes(&full("", "")));
+    assert!(shapes(&full("@builtin(frag_depth) depth: f32,", ", 0.5")));
+}
+
+#[test]
 fn reading_one_input_turns_on_only_its_own_code() {
     let reads = |body: &str| {
         let source = format!(
@@ -2234,15 +2260,24 @@ fn the_diffuse_normal_reaches_only_the_builds_that_name_it() {
     // template's single-normal path unchanged.
     let named = compile_with(CROWN_LIT, None, &[0, permutation::SKIN])
         .expect("the surface with a normal of its own builds");
-    let mut wgsl = named
+    let wgsl = named
         .variants
         .values()
         .filter_map(|variant| variant.wgsl.as_ref());
     // The sun's light on that normal takes the shape of a rough surface too, which reads the view.
-    assert!(
-        wgsl.all(|build| build.source.contains("dot(diffuse_normal, to_sun)")
-            && build.source.contains("dot(diffuse_normal, to_view"))
-    );
+    for build in wgsl {
+        assert!(build.source.contains("dot(diffuse_normal, to_sun)"));
+        assert!(build.source.contains("dot(diffuse_normal, to_view"));
+        // The factor's name in the built text comes from its call, and the sun's light takes it.
+        let line = |text: &str| build.source.lines().find(|line| line.contains(text));
+        let call = line(".roughness, sun_cosine,").expect("the call of the rough model");
+        let factor = call.split_whitespace().nth(1).expect("the factor's name");
+        let sun = line("sun.diffuse = ((((sun_cosine").expect("the sun's diffuse light");
+        assert!(
+            sun.contains(&format!("* ({factor} * (vec3(1f)")),
+            "{call} {sun}"
+        );
+    }
     let plain =
         compile_with(STRIPES, None, &[0, permutation::SKIN]).expect("the plain surface builds");
     let mut wgsl = plain

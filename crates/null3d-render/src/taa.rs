@@ -21,12 +21,15 @@
 //!
 //! The resolve finds where each pixel's surface lay in the last frame from two parts: the motion
 //! target gives the surface's own move, the grass's wind among it, and the pixel's depth and the
-//! last frame's camera give the camera's part. The offsets follow the Halton sequence of bases 2
-//! and 3, eight frames long, as Unreal Engine's does.
+//! last frame's camera give the camera's part. The history averages frames whose offsets nearly
+//! cancel, so it holds the light close to the middle of each pixel, and neither frame's offset
+//! counts in the lookup. The offsets follow the Halton sequence of bases 2 and 3, eight frames long,
+//! as Unreal Engine's does.
 //!
-//! The phone path reads one depth sample where the scene's depth is multisampled, samples the
-//! history with four taps, and skips the transparency mask and the brightness weighting. It keeps
-//! the same pipelines, so turning it on builds nothing of its own.
+//! The phone path reads one depth sample of the pixel where the scene's depth is multisampled,
+//! samples the history with four taps, and skips the transparency mask and the brightness
+//! weighting. Both paths also read one depth sample of each neighbor. The phone path keeps the same
+//! pipelines, so turning it on builds nothing of its own.
 
 use null3d_gpu::drawlist::{
     DrawList, Op, address, buffer_usage as usage, compare, filter, format, layout as bind_layout,
@@ -67,8 +70,9 @@ pub struct Taa {
     /// True to move the projection by the sequence's offsets. False keeps it still, so the
     /// resolve only blends frames, for measuring what the offsets add.
     pub jitter: bool,
-    /// True for the phone path, which reads one depth sample, samples the history with four taps,
-    /// and skips the transparency mask and the brightness weighting.
+    /// True for the phone path, which reads one depth sample of the pixel and one of each neighbor,
+    /// samples the history with four taps, and skips the transparency mask and the brightness
+    /// weighting.
     pub phone: bool,
     /// The transparency signals that lower the history: see [`Reactive`].
     pub reactive: Reactive,
@@ -152,8 +156,8 @@ pub(crate) struct LastView {
     pub(crate) at: [f64; 3],
 }
 
-/// The matrix that takes a point of this frame's clip space, from the projection with its offset,
-/// to the last frame's clip space without its offset: the inverse of this frame's matrix, the
+/// The matrix that takes a point of this frame's clip space to the last frame's, both without their
+/// offsets: the inverse of this frame's matrix, the
 /// move from this camera's place to the last one's, then the last view's matrix. `None` when this
 /// frame's matrix has no inverse.
 pub(crate) fn reprojection(view_proj: &Mat4, at: [f64; 3], last: &LastView) -> Option<Mat4> {
@@ -177,12 +181,6 @@ pub struct TaaFrame {
     pub size: (u32, u32),
     /// The camera's projection, whose terms turn a depth value into a distance.
     pub projection: Mat4,
-    /// This frame's sub-pixel jitter in clip space, which the resolve takes off the pixel's own
-    /// place before it reprojects.
-    pub jitter: [f32; 2],
-    /// The last frame's sub-pixel jitter in clip space. The history's pixels hold the surfaces
-    /// that the last frame's offset put there, so the resolve moves its sample by that offset.
-    pub last_jitter: [f32; 2],
     /// From this frame's clip space to the last frame's: see [`reprojection`].
     pub reproject: Mat4,
     /// This frame's exposure over the last frame's, which the history takes before the blend.
@@ -204,10 +202,6 @@ struct Block {
     /// The projection's terms that give a distance from a depth value: x * depth + y over
     /// z * depth + w.
     depth: [f32; 4],
-    /// This frame's jitter in clip space.
-    jitter: [f32; 4],
-    /// The last frame's jitter in clip space, which moves the history's sample.
-    last_jitter: [f32; 4],
     /// x: the share of the history that a pixel keeps. y: 1 while the histories hold no frame. z:
     /// this frame's exposure over the last frame's. w: unused.
     settings: [f32; 4],
@@ -437,8 +431,6 @@ impl TaaPass {
                 1.0 / height as f32,
             ],
             depth: [-m[15], m[14], m[11], -m[10]],
-            jitter: [frame.jitter[0], frame.jitter[1], 0.0, 0.0],
-            last_jitter: [frame.last_jitter[0], frame.last_jitter[1], 0.0, 0.0],
             settings: [
                 frame.taa.feedback.clamp(0.0, 0.99),
                 if frame.reset { 1.0 } else { 0.0 },

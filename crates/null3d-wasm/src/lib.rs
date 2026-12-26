@@ -83,8 +83,8 @@ use null3d_render::motion_blur::{self, MotionBlur};
 use null3d_render::outline::Outline;
 use null3d_render::output::{Antialias, Output, SceneColor, ToneMapping};
 use null3d_render::patches::{PatchError, PatchTree};
-use null3d_render::physical_sky::Atmosphere;
-use null3d_render::pipelines::DepthBias;
+use null3d_render::physical_sky::{Atmosphere, StarMap};
+use null3d_render::pipelines::{BuildsAhead, DepthBias};
 use null3d_render::probe_grid::ProbeGrid;
 use null3d_render::probes::ProbeSettings;
 use null3d_render::shadow_tiles::TileSettings;
@@ -610,7 +610,8 @@ pub fn last_error_detail(index: u32) -> u32 {
 /// every object, with no grid cells skipped first. With `depth_prepass`, each camera view draws its
 /// opaque objects' depth before it shades them. `prepass_color` is how such a prepass starts the
 /// stand-in color that it never draws, where a screen step splits it from the opaque pass
-/// (`constants::prepass_color`), which a benchmark page measures on WebGL2. `skinning` is the code
+/// (`constants::prepass_color`), which a benchmark page measures on WebGL2. With `mirror_prepass`,
+/// the mirrors of planar reflections draw such a prepass too. `skinning` is the code
 /// of WebGPU's skinning mode
 /// (`constants::SKINNING`): the skinning pass with or without its savings, or the vertex shader of
 /// each pass; an unknown code takes the default. With `index_instances`, WebGPU's vertex shaders
@@ -753,6 +754,7 @@ pub fn init_engine(
     cell_culling: bool,
     depth_prepass: bool,
     prepass_color: u32,
+    mirror_prepass: bool,
     skinning: u32,
     index_instances: bool,
     large_world: bool,
@@ -830,6 +832,7 @@ pub fn init_engine(
                 max_texture_size: max_texture_size.max(CpuCulledConfig::default().max_texture_size),
                 cell_culling,
                 depth_prepass,
+                mirror_prepass,
                 prepass_color: PrepassColor::from_code(prepass_color),
                 cascade_depth,
                 ..CpuCulledConfig::default()
@@ -844,6 +847,7 @@ pub fn init_engine(
                 ),
                 cell_culling,
                 depth_prepass,
+                mirror_prepass,
                 skinning: SkinningMode::from_code(skinning).unwrap_or_default(),
                 index_instances,
                 gpu_occlusion: gpu_occlusion && !direct_draws,
@@ -3262,8 +3266,9 @@ pub fn mesh_format(mesh: u32) -> u32 {
 /// colors, for the engine's own tests. A shading from `shading::CUSTOM_FIRST` up is a custom
 /// material's: its template in the low 16 bits, the vertex attributes that its shader reads from
 /// `shading::CUSTOM_ATTRIBUTE_SHIFT`, `shading::CUSTOM_BASE_COLOR`, the number of textures
-/// that its WGSL declares from `shading::CUSTOM_TEXTURE_SHIFT`, and
-/// `shading::CUSTOM_TRANSMISSION` when its WGSL has the builds that let light through. Its features
+/// that its WGSL declares from `shading::CUSTOM_TEXTURE_SHIFT`,
+/// `shading::CUSTOM_TRANSMISSION` when its WGSL has the builds that let light through, and
+/// `shading::CUSTOM_SHAPES_DEPTH` when it discards pixels or writes its own depth. Its features
 /// (`constants::material_feature`) and its depth bias are fixed from now on. The bias takes
 /// three.js's `polygonOffsetUnits` as `bias_constant` and its `polygonOffsetFactor` as
 /// `bias_slope`, whose positive values push the surface away. A custom material whose vertex offset
@@ -3295,13 +3300,15 @@ pub fn create_material(
         shading::PARTICLE => Shading::Particle,
         custom if custom >= shading::CUSTOM_FIRST => Shading::Custom(CustomShading {
             template: custom & 0xffff,
-            attributes: (custom >> shading::CUSTOM_ATTRIBUTE_SHIFT) & 0xff,
+            attributes: (custom >> shading::CUSTOM_ATTRIBUTE_SHIFT)
+                & shading::CUSTOM_ATTRIBUTE_MASK,
             base_color: custom & shading::CUSTOM_BASE_COLOR != 0,
             textures: (custom >> shading::CUSTOM_TEXTURE_SHIFT) & 7,
             transmission: custom & shading::CUSTOM_TRANSMISSION != 0,
             row_values: custom & shading::CUSTOM_ROW_VALUES != 0,
             caster: custom & shading::CUSTOM_CASTER != 0,
             object_ids: custom & shading::CUSTOM_OBJECT_IDS != 0,
+            shapes_depth: custom & shading::CUSTOM_SHAPES_DEPTH != 0,
         }),
         _ => Shading::Lit,
     };
@@ -6101,8 +6108,9 @@ pub fn set_occlusion_buffer(pixels: u32) -> u32 {
 
 // Draws the source `kind` (`background_kind`) behind every object in the camera's view, with the
 // background's values, or only the background color for `NONE`. A texture, an environment or a
-// cube map is cube texture or texture `texture`; the analytic and the physical sky take none. The TypeScript API checks the
-// values. Fails for a texture that is not live.
+// cube map is cube texture or texture `texture`, the physical sky's is its star map, a 3D texture,
+// or 0 for none, and the analytic sky takes none. The TypeScript API checks the values. Fails for a
+// texture that is not live, or a star map that is not a 3D texture.
 /// Draws a background source behind every object, or none.
 #[wasm_bindgen(js_name = setBackgroundSource)]
 pub fn set_background_source(kind: u32, texture: u32) -> u32 {
@@ -6115,12 +6123,17 @@ pub fn set_background_source(kind: u32, texture: u32) -> u32 {
         let atmosphere = atmosphere_of(&values[..]);
         let (intensity, blur, rotation) =
             (value(at::INTENSITY), value(at::BLUR), three(at::ROTATION));
+        let turn = std::array::from_fn(|k| value(at::STAR_TURN + k as u32));
         let settings = e.renderer.settings_mut();
         let texture = match texture_or_none(settings, texture) {
             Ok(texture) => texture,
             Err(failure) => return failure,
         };
         use constants::background_kind as kind_of;
+        let mapped = kind == kind_of::ATMOSPHERE && !texture.is_none();
+        if mapped && !settings.textures().is_volume(texture) {
+            return render_failure(render_detail::NOT_A_VOLUME, 0);
+        }
         let source = match kind {
             kind_of::TEXTURE => Some(BackgroundSource::Texture(texture)),
             kind_of::ENVIRONMENT => Some(BackgroundSource::Environment(texture)),
@@ -6142,6 +6155,7 @@ pub fn set_background_source(kind: u32, texture: u32) -> u32 {
             rotation,
             sun_visibility: 1.0,
         }));
+        settings.set_star_map(mapped.then_some(StarMap { texture, turn }));
         0
     })
 }
@@ -6295,6 +6309,20 @@ pub fn set_cloud_steps(steps: u32) -> u32 {
 pub fn set_keep_sky_tiers(keep: bool) -> u32 {
     with_engine(|e| {
         e.renderer.settings_mut().set_keep_sky_tiers(keep);
+        0
+    })
+}
+
+/// Says whether the next frame builds the pipelines of another quality preset ahead (`ahead`), and
+/// whether such builds stall the frames (`stalled`), so that the thread that draws holds them. Read
+/// the stall after the newest built frame, which `recordFrame` takes: a frame then never counts a
+/// held pipeline as built. Both stay until the next call.
+#[wasm_bindgen(js_name = setBuildsAhead)]
+pub fn set_builds_ahead(ahead: bool, stalled: bool) -> u32 {
+    with_engine(|e| {
+        e.renderer
+            .settings_mut()
+            .set_builds_ahead(BuildsAhead { ahead, stalled });
         0
     })
 }

@@ -117,6 +117,9 @@ pub(super) struct Draw {
     /// The id of its render pipeline. In the casters' layout, the pipeline that draws into the
     /// shadow cascades, or 0 while the cascades are off.
     pub(super) pipeline: u32,
+    /// The id of the render pipeline that draws it in a view without the depth prepass that the
+    /// other views have.
+    pub(super) alone: u32,
     /// The id of the render pipeline that draws its depth in the depth prepass, or 0 for a draw
     /// that the prepass leaves out. In the casters' layout, the pipeline that draws into the
     /// shadow atlas's tiles, or 0 while the tiles are off.
@@ -576,7 +579,7 @@ impl Layout {
             if pipeline.sorts() {
                 return None;
             }
-            let receives = shadows.any() && object & flags::RECEIVE_SHADOWS != 0;
+            let receives = object & flags::RECEIVE_SHADOWS != 0;
             let pipeline = settings.receiving(pipeline, receives);
             let pipeline = settings.area_key(pipeline);
             let textures = settings.texture_group(material, pipeline);
@@ -806,18 +809,25 @@ impl Layout {
         // A caster's two pipelines draw into the cascades and into the tiles.
         let pipelines_in = move |pipelines: &mut PipelineCache,
                                  key: DrawKey,
+                                 material: u32,
                                  targets: PassTargets,
                                  prepass: Prepass| match drawn {
             Drawn::Casters => shadows.pipelines(pipelines, key),
-            _ => pipelines.opaque(key, targets, prepass),
+            // The camera's passes never draw a surface that only casts shadows.
+            Drawn::Scene if settings.only_casts(material) => (0, 0),
+            _ => {
+                let follows = !settings.materials().shapes_depth(material);
+                pipelines.opaque(key, targets, prepass.if_on(follows))
+            }
         };
-        let pipelines_of = move |pipelines: &mut PipelineCache, key: DrawKey| {
-            pipelines_in(pipelines, key, targets, prepass)
+        let pipelines_of = move |pipelines: &mut PipelineCache, key: DrawKey, material: u32| {
+            pipelines_in(pipelines, key, material, targets, prepass)
         };
+        let alone = drawn == Drawn::Scene && builds.alone;
         // A bucket that fades with a build that can never draw leaves its levels to switch at once.
         if pipelines.lacks_any() && !self.codes {
-            drop_lost_fades(key_counts, |key, _| {
-                let (shading, _) = pipelines_of(pipelines, key);
+            drop_lost_fades(key_counts, |key, material| {
+                let (shading, _) = pipelines_of(pipelines, key, material);
                 pipelines.lacks(shading)
             });
         }
@@ -839,15 +849,19 @@ impl Layout {
             );
             let targets = next.targets(targets);
             let prepass = Prepass::OwnVertexShader.if_on(next.prepass);
-            for &((pipeline, ..), _) in &keys {
-                let (first, depth) = pipelines_in(pipelines, pipeline, targets, prepass);
-                self.coming
-                    .extend([first, depth].into_iter().filter(|&id| id != 0));
+            for &((pipeline, _, _, _, material, _), _) in &keys {
+                let (first, depth) = pipelines_in(pipelines, pipeline, material, targets, prepass);
+                let alone = next.alone.then(|| pipelines.alone(first, depth));
+                let ids = [first, depth, alone.unwrap_or(0)];
+                self.coming.extend(ids.into_iter().filter(|&id| id != 0));
             }
         }
         if settings.lists_fades() {
-            for (pipeline, _) in measured_fade_pipelines(key_counts, levels, whole) {
-                pipelines_of(pipelines, pipeline);
+            for (pipeline, material) in measured_fade_pipelines(key_counts, levels, whole) {
+                let (first, prepass) = pipelines_of(pipelines, pipeline, material);
+                if alone {
+                    pipelines.alone(first, prepass);
+                }
             }
         }
         self.waiting.clear();
@@ -855,13 +869,14 @@ impl Layout {
             if !skins.hides(slot) {
                 continue;
             }
-            if let Some((pipeline, ..)) = any_key(slot) {
-                let (first, prepass) = pipelines_of(pipelines, pipeline);
+            if let Some((pipeline, _, _, _, material, _)) = any_key(slot) {
+                let (first, prepass) = pipelines_of(pipelines, pipeline, material);
                 // The outlined layout's buckets draw with both pipelines of the outline mask.
                 let second = (drawn == Drawn::Outlined)
                     .then(|| pipelines.id(mask_keys(pipeline).1.in_pass(targets)));
+                let alone = alone.then(|| pipelines.alone(first, prepass));
                 self.waiting.extend(
-                    [first, prepass, second.unwrap_or(0)]
+                    [first, prepass, alone.or(second).unwrap_or(0)]
                         .into_iter()
                         .filter(|&id| id != 0),
                 );
@@ -921,11 +936,7 @@ impl Layout {
                 }
                 _ => (0, 0),
             };
-            let (first, prepass) = if unseen {
-                (0, 0)
-            } else {
-                pipelines_of(pipelines, pipeline)
-            };
+            let (first, prepass) = pipelines_of(pipelines, pipeline, material);
             // Each key's bucket of rows is at twice its place in the keys.
             let bands = |key: &BucketKey| fades && ranged(key);
             let links = links_of(
@@ -979,6 +990,11 @@ impl Layout {
             let culls_back =
                 pipeline.state & (state_flags::CULL_NONE | state_flags::CULL_FRONT) == 0;
             let pipeline = first;
+            let alone = if alone {
+                pipelines.alone(first, prepass)
+            } else {
+                first
+            };
             for shift in [0, CLUSTER_SHIFT] {
                 let bucket = self.buckets.len() as u32;
                 self.buckets.push(Bucket {
@@ -1045,6 +1061,7 @@ impl Layout {
                     crate::pieces::piece_parts(meshes.piece_parts(mesh - 1), pieces, |k, part| {
                         self.draws.push(Draw {
                             pipeline,
+                            alone,
                             prepass,
                             textures,
                             motion: motion_pipeline,
@@ -1074,6 +1091,7 @@ impl Layout {
                 for part in parts {
                     let draw = Draw {
                         pipeline,
+                        alone,
                         prepass,
                         textures,
                         motion: motion_pipeline,

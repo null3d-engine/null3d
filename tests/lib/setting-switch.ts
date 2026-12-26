@@ -13,6 +13,8 @@ interface SettingSwitchResult {
 	pictures: string[];
 	skippedDraws: number;
 	failures: string[];
+	/** True when the engine measured which preset the scene runs with. */
+	calibrated: boolean;
 }
 
 export interface SettingSwitch {
@@ -23,15 +25,15 @@ export interface SettingSwitch {
 	to: Record<string, unknown>;
 	/** The names of the shader files that the change asks for, or none when the page has them. */
 	files?: RegExp;
-	/** The least share of the pixels that the change shows in. */
-	shows: number;
+	/** The least share of the pixels that the change shows in, or none where it may show in none. */
+	shows?: number;
 }
 
 /** The longest that a page may take, in ms, and a test with its two pages. */
 const PAGE_LIMIT_MS = 60_000;
 export const SWITCH_TEST_LIMIT_MS = 3 * PAGE_LIMIT_MS;
 /** The most that a channel may differ for two pixels to count as the same. */
-const CHANNEL = 8;
+export const CHANNEL = 8;
 /** The share of pixels that may differ between two pictures of one state. */
 const MAX_DIFFERENT = 0.002;
 
@@ -43,11 +45,15 @@ const addressOf = (tier: string, sketch: string, start: object, changed?: object
 		...(changed && { to: JSON.stringify(changed) }),
 	})}`;
 
-async function drawn(page: Page): Promise<SettingSwitchResult & { drawn: Buffer[] }> {
+/** The page's result, where frames may leave draws out if `skips`. */
+async function drawn(
+	page: Page,
+	skips = false,
+): Promise<SettingSwitchResult & { drawn: Buffer[] }> {
 	const found = await pageResult<SettingSwitchResult>(page, PAGE_LIMIT_MS);
 	expect(found.error).toBeUndefined();
 	expect(found.failures).toEqual([]);
-	expect(found.skippedDraws, 'the draws that frames skipped').toBe(0);
+	if (!skips) expect(found.skippedDraws, 'the draws that frames skipped').toBe(0);
 	return { ...found, drawn: found.pictures.map((pixels) => Buffer.from(pixels, 'base64')) };
 }
 
@@ -107,6 +113,40 @@ export async function switchWithFilesGone(
 	expect(new Set(missed).size, 'each warning comes once').toBe(missed.length);
 }
 
+/**
+ * Changes the settings on `tier`, where the shader files that `files` names lack every build with
+ * the permutation bit `bit`, as after a build with a shader list that is too short. Returns the
+ * pictures before the change and after it. The console warns of each missing build once.
+ */
+export async function switchWithBuildsGone(
+	page: Page,
+	tier: 'webgpu' | 'compat' | 'webgl2',
+	{ sketch, from, to, files, bit }: Required<Omit<SettingSwitch, 'shows'>> & { bit: number },
+): Promise<[Buffer, Buffer]> {
+	const warnings: string[] = [];
+	page.on('console', (message) => {
+		if (message.text().includes('which the shader list lacks')) warnings.push(message.text());
+	});
+	await routeUntilEnded(page.context(), files, async (route) => {
+		const response = await route.fetch();
+		const body = (await response.text()).replace(/permutation: (\d+)/g, (entry, word) =>
+			Number(word) & bit ? 'permutation: -1' : entry,
+		);
+		await route.fulfill({ response, body });
+	});
+	await page.goto(addressOf(tier, sketch, from, to));
+	await reached(page, 'drawn');
+	expect(warnings, 'the missing builds before the change').toEqual([]);
+	await sendOn(page);
+	await reached(page, 'switched');
+	await sendOn(page);
+	const pictures = (await drawn(page, true)).drawn as [Buffer, Buffer];
+	endRoutes(page);
+	expect(warnings.length, 'the warnings of the missing builds').toBeGreaterThan(0);
+	expect(new Set(warnings).size, 'each warning comes once').toBe(warnings.length);
+	return pictures;
+}
+
 /** Changes the settings on `tier` as `change` says, with the files that it asks for held back. */
 export async function switchWithFilesHeld(
 	page: Page,
@@ -136,7 +176,8 @@ export async function switchWithFilesHeld(
 	endRoutes(page);
 	expect(switched.tier).toBe(tier === 'compat' ? 'webgpu-compat' : tier);
 	const [before, after] = switched.drawn as [Buffer, Buffer];
-	expect(differentShare(after, before, CHANNEL), 'what the change shows').toBeGreaterThan(shows);
+	if (shows !== undefined)
+		expect(differentShare(after, before, CHANNEL), 'what the change shows').toBeGreaterThan(shows);
 
 	await page.goto(address({ ...from, ...to }));
 	const [still] = (await drawn(page)).drawn as [Buffer];
@@ -144,4 +185,26 @@ export async function switchWithFilesHeld(
 		differentShare(after, still, CHANNEL),
 		'the picture against a page that starts so',
 	).toBeLessThanOrEqual(MAX_DIFFERENT);
+}
+
+/**
+ * Changes the settings on `tier` to `to`, on a page whose browser stalled earlier starts while they
+ * built other presets ahead. The calibration's frames for those presets then only count their
+ * pipelines, and the change needs some of them. Each builds slowly, and no frame may miss one.
+ */
+export async function switchAfterStalls(
+	page: Page,
+	tier: 'webgpu' | 'compat' | 'webgl2',
+	{ sketch, to, shows }: Required<Pick<SettingSwitch, 'sketch' | 'to' | 'shows'>>,
+): Promise<void> {
+	const query = new URLSearchParams({ sketch, to: JSON.stringify(to) });
+	await page.goto(`setting-switch.html?gpu=${tier}&threads=off&stall&${query}`);
+	await reached(page, 'drawn');
+	await sendOn(page);
+	await reached(page, 'switched');
+	await sendOn(page);
+	const switched = await drawn(page);
+	expect(switched.calibrated, 'the calibration ran').toBe(true);
+	const [before, after] = switched.drawn as [Buffer, Buffer];
+	expect(differentShare(after, before, CHANNEL), 'what the change shows').toBeGreaterThan(shows);
 }
