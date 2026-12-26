@@ -246,12 +246,13 @@ for (const gpu of GPUS) {
 			).toBeLessThan(Math.max(0.1, result.off * 0.05));
 			// Neither effect is a surface that the motion target carries: the rain is a blended draw
 			// with no motion, and the fog draws after the resolve. The resolve does not clean either
-			// up, so its change stays near the unresolved figure. A later technique that fixes one
-			// fails this and the record is revisited.
+			// up, so its change stays near the unresolved figure. The rain's change falls by an eighth
+			// with its drops as bright and as long, so the limit lies a fifth below. A later
+			// technique that fixes one fails this and the record is revisited.
 			expect(
 				result.on,
 				`the resolve lowered the ${effect}'s change from ${result.off.toFixed(3)} to ${result.on.toFixed(3)}`,
-			).toBeGreaterThan(result.off * 0.9);
+			).toBeGreaterThan(result.off * 0.8);
 		});
 	}
 }

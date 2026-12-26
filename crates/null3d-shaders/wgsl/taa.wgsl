@@ -24,18 +24,18 @@
 // Below the whole render scale the frame draws a corner of targets as large as the canvas: their
 // first rows on WebGPU, and their last rows on WebGL2, whose rows count from the bottom.
 //
-// The phone path reads one depth sample, samples the history with four taps, and skips the opaque
-// comparison and the brightness weighting, so a device whose speed picked the Low preset pays less
-// per pixel. It draws the same picture, a little softer.
+// The phone path reads one depth sample of the pixel where the full path takes the nearest of
+// several, samples the history with four taps, and skips the opaque comparison and the brightness
+// weighting, so a device whose speed picked the Low preset pays less per pixel. Both paths also
+// read one depth sample of each neighbor. It draws the same picture, a little softer.
 #import null3d::color::{limit_hdr}
 #import null3d::fullscreen::{triangle}
 #import null3d::temporal::{TemporalBox, temporal_rgb, temporal_weight, temporal_widen, temporal_ycocg}
 
 /// The resolve's values: the matrix from this frame's clip space to the last frame's, the drawn
-/// corner in pixels and its reciprocal, the terms that turn a depth value into a distance, this
-/// frame's jitter in clip space, the history's share, whether the histories hold a frame, the
-/// exposure's change since the frame before, whether the opaque-only copy is bound, and whether the
-/// phone path draws.
+/// corner in pixels and its reciprocal, the terms that turn a depth value into a distance, the
+/// history's share, whether the histories hold a frame, the exposure's change since the frame before,
+/// whether the opaque-only copy is bound, and whether the phone path draws.
 struct Block {
     reproject: mat4x4f,
     /// xy: the drawn corner's size in pixels. zw: its reciprocal.
@@ -43,10 +43,6 @@ struct Block {
     /// The inverse projection's terms that give a distance from a depth value: the view-space z is
     /// (x * depth + y) / (z * depth + w).
     depth: vec4f,
-    /// The sub-pixel jitter of this frame's projection, in clip space.
-    jitter: vec4f,
-    /// The sub-pixel jitter that the last frame's projection had, in clip space.
-    last_jitter: vec4f,
     /// x: the share of the history that a pixel keeps, where nothing rejects it. y: 1 while the
     /// histories hold no frame. z: this frame's exposure over the last frame's. w: unused.
     settings: vec4f,
@@ -96,6 +92,26 @@ fn depth_of(texel: vec2i) -> f32 {
 #else
     return textureLoad(scene_depth, texel, 0).x;
 #endif
+}
+
+/// The distance of the nearest surface in the 3 x 3 pixels around the texel, whose own distance is
+/// `distance`. A thin surface and the one behind it take turns in a pixel as the sub-pixel shift
+/// changes, and this distance stays the thin surface's through those turns.
+fn nearest_around(texel: vec2i, distance: f32) -> f32 {
+    let first = corner_origin();
+    let last = first + vec2i(block.size.xy) - 1;
+    var nearest = distance;
+    for (var y = -1; y <= 1; y++) {
+        for (var x = -1; x <= 1; x++) {
+            if (x == 0 && y == 0) {
+                continue;
+            }
+            // One sample is enough of a neighbor, as its whole pixel lies beside this one.
+            let place = clamp(texel + vec2i(x, y), first, last);
+            nearest = min(nearest, distance_of(textureLoad(scene_depth, place, 0).x));
+        }
+    }
+    return nearest;
 }
 
 /// The rows of the targets, which are as tall as the canvas, as the histories are.
@@ -205,33 +221,31 @@ fn vs(@builtin(vertex_index) vertex: u32) -> @builtin(position) vec4f {
 fn resolve(@builtin(position) at: vec4f) -> @location(0) vec4f {
     let size = block.size.xy;
     let texel = vec2i(at.xy);
-    // The pixel's texture coordinates with the top left as the origin, where the motion target
+    // The coordinates of the pixel's middle with the top left as the origin, where the motion target
     // and the reprojection count from. On WebGL2 the drawn corner's top row is the target's last.
 #ifdef WEBGL2
     let from_top = vec2f(at.x, target_rows() - at.y);
 #else
     let from_top = at.xy;
 #endif
-    let uv = (from_top + 0.5) / size;
+    let uv = from_top / size;
     let current = color_at(texel);
     let depth = depth_of(texel);
-    let distance = distance_of(depth);
+    let distance = nearest_around(texel, distance_of(depth));
     let phone = block.parity.w > 0.5;
     var history_weight = block.settings.x;
     var history = current;
-    // The pixel's point lies a fraction of a pixel along this frame's jitter, so its clip position
-    // takes that fraction off the one the pixel's center maps to.
-    let ndc = vec2f(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0) - block.jitter.xy;
+    // The history averages frames whose sub-pixel shifts nearly cancel, so each of its pixels
+    // holds the light close to its middle, whatever the shift of the frame that wrote it last. The
+    // lookup therefore goes from this pixel's middle to where that point lay, without either frame's shift.
+    let ndc = vec2f(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0);
     let last = block.reproject * vec4f(ndc, depth, 1.0);
     if (block.settings.y < 0.5 && last.w > 1e-6) {
         let then = last.xy / last.w;
         let last_uv = vec2f(then.x * 0.5 + 0.5, 0.5 - then.y * 0.5);
         let motion_uv = textureLoad(motion, texel, 0).xy;
-        // Where the surface, which moved by `motion_uv` since the last frame, showed then. The
-        // history's pixels hold the surfaces that the last frame's offset put there, so the
-        // sample moves by that offset across the image, whose y counts down.
-        let last_offset = vec2f(block.last_jitter.x, -block.last_jitter.y) * 0.5;
-        let history_uv = last_uv - motion_uv + last_offset;
+        // Where the surface, which moved by `motion_uv` since the last frame, showed then.
+        let history_uv = last_uv - motion_uv;
         if (
             history_uv.x >= 0.0
                 && history_uv.x <= 1.0

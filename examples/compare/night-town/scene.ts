@@ -2106,7 +2106,7 @@ export const NIGHT_LOOK = {
 	bloomChain: {
 		intensity: 3.07,
 		knee: 0.01,
-		weights: [0, 0.0916, 0.2194, 0.1308, 0.1398, 0.1492, 0.1058, 0.149, 0.0145],
+		weights: [0, 0.0515, 0.261, 0.1025, 0.1347, 0.1827, 0.0542, 0.2133],
 	},
 	ao: { radius: 0.8, intensity: 1, scale: 0.5 },
 	/** A night grade: cool teal shadows, warm highlights and a little more contrast. */

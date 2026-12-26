@@ -4,6 +4,11 @@
 // sends back, which is the irradiance divided by pi, and the material sets `lightMapIntensity` to
 // pi, as the guide states for a bake that holds radiance. A third frame draws the same map at an
 // intensity of 1, which is pi times darker: the match is not of two frames that ignore the map.
+//
+// The quad is smooth and has no highlight, because a light map holds the light that a surface sends
+// out evenly to all sides. With ?rough the quad is as rough as it can be, and its live light changes
+// with the side that the camera sees it from. The messages 'front', 'lamp-side' and 'far-side' move
+// the camera. This view has no tone curve and a dimmer lamp, so that a frame's values give the light.
 import { defineSketch, type Material, type Mesh } from '@null3d/engine';
 import { toHalfFloat } from '../../../packages/engine/src/scene/half-float';
 import { blobUrl, lightMapUrl } from '../lib/light-map-files';
@@ -12,13 +17,19 @@ import { blobUrl, lightMapUrl } from '../lib/light-map-files';
 const SIZE = 64;
 /** The point light's place, in meters. */
 const LIGHT = [0.8, 0.9, 2.2] as const;
-/** The light's intensity in candela. */
-const INTENSITY = 30;
+/** True for the rough quad, which the page measures from three sides. */
+const ROUGH = new URL(import.meta.url).searchParams.has('rough');
+/** The light's intensity in candela. The rough quad's stays below white, where a frame clips. */
+const INTENSITY = ROUGH ? 11 : 30;
 /** The light's range, far past the quad. */
 const RANGE = 50;
 /** The quad's half width and half height. */
 const HALF_WIDTH = 1.2;
 const HALF_HEIGHT = 0.7;
+/** The camera's distance from the middle of the quad. */
+const DISTANCE = 3.2;
+/** The angle in degrees from the quad's normal to the camera, for each side that it looks from. */
+const SIDES: Record<string, number> = { front: 0, 'lamp-side': 55, 'far-side': -55 };
 
 /**
  * The radiance that a white surface sends back under the point light, at each texel of the map, as
@@ -70,22 +81,22 @@ function quad() {
 	return { positions, normals, uvs, indices };
 }
 
-export default defineSketch(async ({ scene, materials, geometry, assets, page }) => {
-	scene.setActiveCamera(
-		scene.createPerspectiveCamera({
-			fov: 35,
-			near: 0.1,
-			far: 50,
-			position: [0, 0, 3.2],
-			target: [0, 0, 0],
-		}),
-	);
+export default defineSketch(async ({ scene, materials, geometry, assets, page, post }) => {
+	const camera = scene.createPerspectiveCamera({
+		fov: 35,
+		near: 0.1,
+		far: 50,
+		position: [0, 0, DISTANCE],
+		target: [0, 0, 0],
+	});
+	scene.setActiveCamera(camera);
+	if (ROUGH) post.set({ toneMapping: 'none' });
 	const radiance = blobUrl(radianceHalves(), 'application/octet-stream');
 	const map = await assets.loadLightMap(
 		lightMapUrl({ width: SIZE, height: SIZE, encoding: 'rgba16float', radiance }),
 		{ uvSet: 0 },
 	);
-	const look = { color: '#ffffff', roughness: 1, metalness: 0 };
+	const look = { color: '#ffffff', roughness: ROUGH ? 1 : 0, metalness: 0, specularIntensity: 0 };
 	const live = materials.standard(look);
 	const mapped = materials.standard({
 		...look,
@@ -106,7 +117,16 @@ export default defineSketch(async ({ scene, materials, geometry, assets, page })
 		low: { material: low, intensity: 0 },
 	};
 	page.onMessage((message) => {
-		const next = typeof message === 'string' ? byMessage[message] : undefined;
+		if (typeof message !== 'string') return;
+		const side = SIDES[message];
+		if (side !== undefined) {
+			const angle = (side * Math.PI) / 180;
+			camera.setPosition(DISTANCE * Math.sin(angle), 0, DISTANCE * Math.cos(angle));
+			camera.lookAt(0, 0, 0);
+			page.post('settled');
+			return;
+		}
+		const next = byMessage[message];
 		if (!next) return;
 		for (const mesh of quads) mesh.setMaterial(next.material);
 		light.setIntensity(next.intensity);

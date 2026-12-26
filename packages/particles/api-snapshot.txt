@@ -30,6 +30,14 @@ export type EmitterShape = {
 	type: 'point';
 };
 
+export interface LaidLeaf {
+	readonly at: readonly [x: number, y: number, z: number];
+	readonly color?: ColorInput;
+	readonly loose?: number;
+	readonly normal?: readonly [x: number, y: number, z: number];
+	readonly size?: number;
+}
+
 export interface LeafCrown {
 	readonly at: readonly [x: number, y: number, z: number];
 	readonly colors?: readonly ColorInput[];
@@ -40,10 +48,16 @@ export interface LeafGround {
 	readonly center?: readonly [x: number, z: number];
 	height(x: number, z: number): number;
 	readonly samples?: number;
-	readonly size: number;
+	readonly size?: number;
 }
 
-export type LeafShape = 'maple' | 'oval';
+export interface LeafOutline {
+	readonly joint?: number;
+	readonly ribs?: readonly number[];
+	readonly side: readonly (readonly [across: number, along: number])[];
+}
+
+export type LeafShape = 'chestnut' | 'maple' | 'oak' | 'oval' | 'willow' | LeafOutline;
 
 export interface LeafStone {
 	readonly at: readonly [x: number, y: number, z: number];
@@ -81,14 +95,16 @@ export interface Leaves {
 }
 
 export interface LeavesOptions {
+	readonly camera?: Object3D;
 	readonly castShadows?: boolean;
 	readonly colors?: readonly ColorInput[];
 	readonly count?: number;
 	readonly detail?: number;
 	readonly dry?: number;
 	readonly fall?: number;
-	readonly from: readonly LeafCrown[];
+	readonly from?: readonly LeafCrown[];
 	readonly ground: LeafGround;
+	readonly laid?: readonly LaidLeaf[];
 	readonly layers?: number;
 	readonly material?: Material;
 	readonly mesh?: MeshGeometry;
@@ -100,6 +116,8 @@ export interface LeavesOptions {
 	readonly shape?: LeafShape;
 	readonly size?: readonly [number, number];
 	readonly stones?: readonly LeafStone[];
+	readonly under?: ColorInput;
+	readonly veins?: number;
 	readonly water?: LeafWater | readonly LeafWater[];
 	readonly wind?: LeafWind;
 }

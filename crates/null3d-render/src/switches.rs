@@ -9,13 +9,15 @@
 use null3d_gpu::drawlist::format;
 
 use crate::frame_graph::MASK_FORMAT;
-use crate::pipelines::{PassTargets, built_by};
+use crate::pipelines::{PassTargets, PipelineCache, built_by};
 
 /// Which builds the opaque objects draw with.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Builds {
     /// A depth prepass comes before the pass that shades them.
     pub prepass: bool,
+    /// The mirrors draw without the prepass that the other views have.
+    pub alone: bool,
     /// The prepass writes the bounce light's surface term.
     pub mask: bool,
     /// The buckets of sources that draw in a distance band have fade buckets.
@@ -94,12 +96,123 @@ impl Switches {
     }
 }
 
+/// The features of the frame that change which builds the scene's objects draw with. The builds of
+/// each may come in shader files that load on first use, and leave out the code of the features that
+/// are off, so a scene without them does not pay for it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct ObjectBuilds {
+    /// A light casts shadows, so the objects that receive shadows read the shadow maps.
+    pub shadows: bool,
+    /// The sky's clouds cast shadows, so every object that the sun lights reads them.
+    pub clouds: bool,
+    /// The scene holds a rectangle or tube light whose tables have arrived, so the lit templates
+    /// shade area lights (decision records D-145 and D-156). A build without their code skips
+    /// them.
+    pub areas: bool,
+    /// The materials with parallax draw it, as the quality preset says.
+    pub parallax: bool,
+}
+
+impl Default for ObjectBuilds {
+    /// The builds of a scene that casts no shadow and holds no area light, on a preset that draws
+    /// parallax.
+    fn default() -> Self {
+        Self {
+            shadows: false,
+            clouds: false,
+            areas: false,
+            parallax: true,
+        }
+    }
+}
+
+/// The builds that the scene's objects draw with, and the change that waits. The layouts of every
+/// pass hold such objects, so while a change waits, they are all built once as after it. That lists
+/// exactly the pipelines that the change needs: none of an object that it leaves alone, or that has
+/// left the scene.
+#[derive(Debug, Default)]
+pub(crate) struct ObjectShading {
+    drawn: ObjectBuilds,
+    wanted: ObjectBuilds,
+    /// The pipelines of the layouts as after the change, or `None` until they are listed.
+    coming: Option<Vec<u32>>,
+    /// The builds that the objects draw with while the layouts are built as after the change.
+    held: ObjectBuilds,
+}
+
+impl ObjectShading {
+    /// The builds that the objects draw with.
+    pub fn drawn(&self) -> ObjectBuilds {
+        self.drawn
+    }
+
+    /// True while the objects wait for the pipelines of a change.
+    pub fn waits(&self) -> bool {
+        self.drawn != self.wanted
+    }
+
+    /// True while a change waits whose pipelines no layouts have listed.
+    pub fn asks(&self) -> bool {
+        self.waits() && self.coming.is_none()
+    }
+
+    /// Takes the builds that this frame wants. The objects move `at_once`, as before the first
+    /// frame, or once every listed pipeline is there or can never be built. An object with such a lost
+    /// build keeps its pipeline (see [`PipelineCache::id`]). `lost` says that a build was lost since
+    /// the list was made. Returns true when the objects move, so the layouts take their keys again.
+    pub fn step(
+        &mut self,
+        wanted: ObjectBuilds,
+        at_once: bool,
+        lost: bool,
+        pipelines: &PipelineCache,
+        pipelines_built: u32,
+    ) -> bool {
+        if wanted != self.wanted {
+            self.wanted = wanted;
+            self.coming = None;
+        }
+        let moves = self.waits()
+            && (at_once
+                || !lost
+                    && self.coming.as_ref().is_some_and(|coming| {
+                        pipelines.all_settled(coming.iter().copied(), pipelines_built)
+                    }));
+        if moves {
+            self.drawn = wanted;
+        }
+        if !self.waits() {
+            self.coming = None;
+        }
+        moves
+    }
+
+    /// Starts the list of the pipelines that a waiting change needs: until [`Self::listed`], the
+    /// layouts are built as after the change.
+    pub fn list(&mut self, pipelines: &mut PipelineCache) {
+        self.held = std::mem::replace(&mut self.drawn, self.wanted);
+        pipelines.note_ids();
+    }
+
+    /// Ends the list that [`Self::list`] started.
+    pub fn listed(&mut self, pipelines: &mut PipelineCache) {
+        self.drawn = self.held;
+        self.coming = Some(pipelines.take_noted());
+    }
+
+    /// Forgets every pipeline, after the thread that draws replaced the GPU.
+    pub fn forget(&mut self) {
+        *self = Self::default();
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     const PREPASS: Builds = Builds {
         prepass: true,
+        alone: false,
         mask: false,
         bands: false,
         measured: false,

@@ -257,6 +257,17 @@ fn multiscatter_compensation(f0: vec3f, dfg: vec2f) -> vec3f {
     return 1.0 + f0 * (1.0 / (dfg.x + dfg.y) - 1.0);
 }
 
+/// How much of the light from all directions reaches a surface of diffuse color `albedo` whose
+/// ambient `occlusion` counts only the light that comes straight in. The walls of a pale corner
+/// light each other, and each bounce takes their color, so the corner stays light and warm. A dark
+/// surface keeps its occlusion. The fit is Jimenez, Wu, Pesce and Jarabo's.
+fn bounced_occlusion(albedo: vec3f, occlusion: f32) -> vec3f {
+    let a = 2.0404 * albedo - 0.3324;
+    let b = 0.6417 - 4.7951 * albedo;
+    let c = 2.7552 * albedo + 0.6903;
+    return max(vec3f(occlusion), saturate(((occlusion * a + b) * occlusion + c) * occlusion));
+}
+
 /// How much of the environment's specular light ambient occlusion lets through, after Lagarde and
 /// de Rousiers.
 fn specular_occlusion(n_dot_v: f32, occlusion: f32, roughness: f32) -> f32 {

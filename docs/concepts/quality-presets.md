@@ -387,6 +387,8 @@ With the depth prepass, the engine first draws the depth of the opaque objects, 
 
 The prepass costs a second pass over the objects' vertices. So it saves GPU time where objects hide many others and their shading costs much, such as in a lit street of buildings. It costs time where a scene has many vertices and little overdraw.
 
+The mirrors of [planar reflections](../api/render.md#reflection-passes) draw no prepass. A mirror has few pixels and many vertices, and nothing reads its depth before it shades. Its picture is the same as with one, apart from opaque custom shaders that use `discard` or write their own depth. The prepass cannot draw such a shader's depth, so only a mirror without one shows it right.
+
 Some objects stay out of the prepass and shade as they would without it. These are blended objects, line batches, and objects whose material has an alpha cutoff or skips depth writes or the depth test.
 
 On WebGL2, every preset turns the prepass on, except on the [lowest quality tier](#the-lowest-quality-tier). On WebGPU and in its compatibility mode, every preset leaves it off. The preset table shows this default. Ambient occlusion, [contact shadows](shadows.md#contact-shadows), screen-space bounce light and screen-space reflections read the prepass's depth.
@@ -667,7 +669,7 @@ A lost GPU can start the tier too, on every device. The engine then begins again
 
 A sketch whose own thread limits its frames keeps the tier out. Its smaller render cannot make the sketch work cheaper, so the picture only loses detail. `defineSketch(setup, { lowestTier: false })` sets that. The [Island showcase](https://github.com/null3d-engine/null3d/tree/main/examples/showcase/island) opts out this way.
 
-A lost GPU can start the tier too. A GPU that never finished a frame, or that went away twice before a picture held for a minute, most likely cannot draw the scene at its level. The engine then starts the new device in the tier, also below a preset or a `minRenderScale` that the page or the sketch fixed, and with `lowestTier: false`. It says so in the console, and it changes no stored choice. The governor may raise the level again when the frames have time to spare. If the GPU goes away again within a minute after that, the tier stays until the next start of the page. [When the GPU goes away](../guides/loading-screens.md#when-the-gpu-goes-away) says what the page hears. `?tier=off` keeps the tier out here too.
+A lost GPU can start the tier too. A GPU that went away before its picture held for a minute may not be able to draw the scene at its level, and one such loss is enough. The third loss within ten minutes counts too, however long the pictures held. The engine then starts the new device in the tier, also below a preset or a `minRenderScale` that the page or the sketch fixed, and with `lowestTier: false`. It says so in the console, and it changes no stored choice. The governor may raise the level again when the frames have time to spare. If the GPU goes away again within a minute after that, the tier stays until the next start of the page. [When the GPU goes away](../guides/loading-screens.md#when-the-gpu-goes-away) says what the page hears. `?tier=off` keeps the tier out here too.
 
 ### Settings of an add-on's feature
 

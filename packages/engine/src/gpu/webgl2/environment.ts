@@ -202,8 +202,10 @@ export function environmentGenerator(
 	cloudShaders?: CloudShaders,
 ): CubeGenerator {
 	const variants = { webgl2: shader };
-	const kept = new WeakMap<WebGL2RenderingContext, Kept>();
-	const preparing = new WeakMap<WebGL2RenderingContext, Promise<void>>();
+	// Each device has a host of its own. A context that comes back after a loss is the same object
+	// with none of its programs, so what a device made is kept by its host, not by its context.
+	const kept = new WeakMap<ProgramHost, Kept>();
+	const preparing = new WeakMap<ProgramHost, Promise<void>>();
 	const pipelines: Pipeline[] = ['trace', 'blur', 'half', 'prefilter', 'panorama', 'sky', 'blend'];
 	const makeClouds = (host: ProgramHost): Kept['clouds'] => {
 		if (!cloudShaders) return undefined;
@@ -244,7 +246,7 @@ export function environmentGenerator(
 	};
 	const keep = (host: ProgramHost): Kept => {
 		const { gl } = host;
-		let made = kept.get(gl);
+		let made = kept.get(host);
 		if (made) return made;
 		const programs = {} as Record<Pipeline, WebGLProgram>;
 		for (const pipeline of pipelines)
@@ -256,7 +258,7 @@ export function environmentGenerator(
 			samplers: makeSamplers(gl),
 			units: unitsOf(host, programs),
 		};
-		kept.set(gl, made);
+		kept.set(host, made);
 		return made;
 	};
 	/**
@@ -277,15 +279,15 @@ export function environmentGenerator(
 	};
 	const prepare = (host: ProgramHost): Promise<void> => {
 		const { gl } = host;
-		let ready = preparing.get(gl);
+		let ready = preparing.get(host);
 		if (!ready) {
 			const programs = {} as Record<Pipeline, WebGLProgram>;
 			const built = pipelines.map(async (pipeline) => {
 				programs[pipeline] = await host.programLater({ shader: variants, pipeline });
 			});
 			ready = Promise.all(built).then(() => {
-				if (!kept.has(gl))
-					kept.set(gl, {
+				if (!kept.has(host))
+					kept.set(host, {
 						programs,
 						clouds: makeClouds(host),
 						layers: new Map(),
@@ -293,7 +295,7 @@ export function environmentGenerator(
 						units: unitsOf(host, programs),
 					});
 			});
-			preparing.set(gl, ready);
+			preparing.set(host, ready);
 		}
 		return ready;
 	};

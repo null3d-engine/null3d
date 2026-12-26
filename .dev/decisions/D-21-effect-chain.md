@@ -2,7 +2,7 @@
 
 Status: decided and built. Bloom draws a mip chain, the only bloom in the core ([D-53](D-53-technique-defaults.md) ruling 1, after prototype P2). Low's base of 64 is the owner's decision, with the Pixel 11 as a known exception to the rule on bloom's GPU time. On the 8-bit path, turning bloom on moves the engine to HDR color with FXAA. Ambient occlusion darkens the ambient light in the opaque pass. Its prepass takes 1.6% of the owner's iPad's GPU time, under the rule's 10%. Tasks: M2-F1, M2-F2, M2-F7.
 
-Summary: Bloom draws a mip chain with bases of 64 on Low and 512 elsewhere, and misses its cost rule only on the Pixel 11. Its first step takes no more light from a pixel than 128 times the larger of white and the threshold's upper edge, so a sun's or a moon's disc glows round instead of as a white block. The final pass reads Low's coarse base with a B-spline, where the glow is rounded. On the 8-bit path, turning bloom on moves the engine to HDR color with FXAA. Ambient occlusion runs `GTAOPass`'s steps at half size on the ambient light alone, within 0.04% of its pixels at 46% of its GPU time.
+Summary: Bloom draws a mip chain with bases of 64 on Low and 512 elsewhere, and misses its cost rule only on the Pixel 11. Its first step reads every pixel once, so a small light glows the same wherever it lies and does not blink as it moves. The step also holds back small lights far above white, so a sun's or a moon's disc glows round instead of as a white block. Wide bright areas keep their light. The final pass reads Low's coarse base with a B-spline, where the glow is rounded. On the 8-bit path, turning bloom on moves the engine to HDR color with FXAA. Ambient occlusion runs `GTAOPass`'s steps at half size on the ambient light alone, within 0.04% of its pixels at 46% of its GPU time.
 
 ## Question
 
@@ -27,11 +27,11 @@ Summary: Bloom draws a mip chain with bases of 64 on Low and 512 elsewhere, and 
 | Measure | Mip chain (built) | `UnrealBloomPass`'s steps |
 | --- | --- | --- |
 | Passes before the final pass | 15 with the default weights: 8 steps down and 7 up. 11 at a base of 128, and 9 at Low's base of 64 | 11: the bright pass, then a blur across and a blur down for each of 5 levels |
-| Texture reads per pixel of the canvas, over all passes | 7.6 at 1920 x 1080 with a base of 512; 3.8 on the iPad's 2388 x 1668 at 512; 2.7 on a phone's 540 x 932 at a base of 128 | About 10.8 at any size: 5.5 in the blurs, 0.25 in the bright pass, and 5 in the final pass |
+| Texture reads per pixel of the canvas, over all passes | 9.1 at 1600 x 900, 8.7 at 1920 x 1080, 7.1 at 2560 x 1440 and 2.9 at 3840 x 2160, all with a base of 512; 5.2 on a phone's 540 x 932 at Low's 64 | About 10.8 at any size: 5.5 in the blurs, 0.25 in the bright pass, and 5 in the final pass |
 | Reads in the final pass | 1 | 5, one per level |
 | Glow's size | A share of the canvas's shorter side, the same at any pixel ratio, render scale, base and orientation | A number of pixels, so it shrinks as the pixel ratio grows and grows at a lower render scale |
 | Glow's measures across sizes (P2, bloom scene, strong) | Mean distance 0.437 of the height at 640 x 360, at 1280 x 720 and at render scale 0.5 | 0.467, 0.413 and 0.466 |
-| Flicker of small bright points | A Karis average on the first step | None |
+| Glow of a lamp of one pixel, by where it lies | Within 2.4% of its mean | Not measured |
 | Memory | About 5 MB at a base of 512, whatever the canvas's size; 0.3 MB at 128 on a phone | 0.66 of the scene color's pixels, in its format |
 
 The counts come from `texels_per_pixel` in `crates/null3d-render/src/bloom.rs`. Every engine that the technique review read draws a mip chain, apart from three.js and Babylon.js ([D-53](D-53-technique-defaults.md)).
@@ -59,6 +59,8 @@ The cost on PowerVR does not follow the texels. The prototype's 512, 384 and 256
 
 Passes alone do not explain it, though. On the built chain, each halving of the base removes one level and two passes. Between bases of 256 and 64 it saves about 0.3 ms per pass. But the chain's 11 passes at a base of 128 cost about 1.1 ms more than three.js's 11 passes. So each of the chain's passes costs more on this GPU. Two causes are likely, and no run has measured them. One is the levels' `rgba16float` format. The other is each step up blending into its level, so a tile GPU must load the level's earlier contents.
 
+The timings in this section and the next are of a first step with 13 taps. The first step that reads every pixel adds reads, not passes ([The first step](#the-first-step)). No device has timed it.
+
 The engine cannot tell PowerVR apart (hard rule 14), so the preset and the governor set the passes.
 
 ### The base for each preset
@@ -72,7 +74,7 @@ The rule: the base is about half the render's shorter side at the preset's lowes
 | High | Desktops, at 2 | 1080 to 1440 | 0.75 | 405 to 540 | 512 |
 | Ultra | Desktops | 1080 and up | 1 | 540 and up | 512 |
 
-Low takes 64 for its cost on the phones ([Low's base and the Pixel 11](#lows-base-and-the-pixel-11)). The base never takes more than half the canvas's shorter side, whatever the preset, so a small canvas drops its finest levels too.
+Low takes 64 for its cost on the phones ([Low's base and the Pixel 11](#lows-base-and-the-pixel-11)). The base never takes more than half the shorter side of the image that the frame draws, whatever the preset, so a small canvas drops its finest levels too.
 
 ### The built chain on the phones
 
@@ -127,9 +129,19 @@ What the figures show:
 
 ### Keeping the glow's size
 
-The glow's size is set by its widest levels, as a share of the screen. A chain whose base is half as large and which has one level fewer ends at the same widest level. Its finest level folds into the base, with the share of the light that the finest levels had. So the reference chain has 10 levels, from 512 texels on the shorter side down to 1. A base of 256 is reference level 1, and so on.
+The weights stand for ten reference levels, from 512 texels on the shorter side down to 1. The glow's size is set by the widest of them, as a share of the screen. The levels that a frame draws often have other sizes: at 900 rows the base has 450 texels, and a render scale of 0.75 at 1080 rows gives it 405.
 
-The governor's step uses the same rule. Every level draws into a corner of half its target, so level k takes the size of level k + 1. The passes of the last level do not run. That makes no GPU object. A new `bloomSize` makes the targets again, as a new shadow map size does.
+So each reference level's weight goes to the two drawn levels around its size. It is split by the squares of their widths, so the squared width of the whole glow stays. A reference level finer than the base folds into the base. With sizes in halves of the base and no split, the glow at 900 rows is 14% wider than at 1080. With the split, a unit test holds its width within 0.1% at eight heights from 300 to 2160.
+
+A level's texels are exactly twice as wide as those of the level above it. Where they do not fit the image, the last ones reach past its edge. A read of a level turns back at that edge, as in a mirror. Levels that round to whole texels across the image instead change their width in jumps: a base that shrinks from 385 rows to 384 takes the widest level from 4 texels to 3. In the engine, one such step of the render scale moved a lamp's light by 4 points between near and far.
+
+The mirror matters for a light near the right or the bottom edge. Without it, a last texel that hangs over the edge joins or leaves a level in one step of the scale, and brings light of its own. In the walk of the render scale below, one such step moved the light of a lamp at the right edge by 27%, and of one in the bottom right corner by 73%. With the mirror the largest steps are 3.6% and 7.6%. At 720, 800 and 900 rows, a lamp glows the same in all four corners within 1.6%. Without the mirror the strongest corner glowed 1.1 to 1.7 times the weakest.
+
+A custom effect that reads a level takes it by the same split, from the two drawn levels around the reference level that it names. Its glow keeps its width on the screen at every scale, and its reads stop inside the picture. As the render scale goes from 1 to 0.5, the share of the third level's glow close to a lamp stays from 0.188 to 0.204, and its light within 3%. An effect that reads the drawn level alone gets 0.200 at the full scale and 0.116 at half.
+
+The governor's step uses the same rule: it halves the base, and the split follows. Every level draws into a corner of half its target, and the passes of the last level do not run. A lower render scale works the same way. The targets keep their size, the drawn corner shrinks where half the drawn image has fewer rows than the base, and only numbers in the uniform block change. So neither makes a GPU object. A new `bloomSize` makes the targets again, as a new shadow map size does.
+
+The adaptive render scale moves in small steps while a scene runs, so no step may show. A unit test walks 750 scales on six canvases, and no step moves the glow's width by 1%. `tests/image/bloom-steady.spec.ts` walks a live engine at 1080 rows through 101 scales from 1 to 0.5, a frame for each. No step changes the glow's light by more than 1.0%, or its share within any distance by more than 0.4 points. Over the whole walk the light falls slowly by 4.5%. The walk makes no texture. While the adaptive scale may drop, the target of the pass that enlarges the picture is always there, so a change from the full scale makes none either. A sketch that fixes the scale by hand gets that target when its scale first leaves 1.
 
 ### The shorter side, not the height
 
@@ -151,49 +163,76 @@ On a Mac's GPU WebGPU draws the scene in `rg11b10ufloat`, with 6 bits of precisi
 
 `UnrealBloomPass`'s steps' references differ by 0.005% too. So the small format loses light, most in blue, and 16-bit levels avoid it. On a Mac they cost 0.07 to 0.13 ms more: one or two steps of the GPU timer. This likely explains the prototype's WebGL2 difference of up to 7 of 255 as well.
 
-### The first step's ceiling
+### The first step
 
-The physical sky draws the moon's disc as its light over its solid angle, about 6.4e-5 steradians. At a night exposure the disc is thousands of times brighter than white, over about 85 pixels at 1080 rows. The sun's disc reaches the HDR limit of 65,472.
+The first step takes the scene color down to the base. It decides whether a small light glows the same as it moves.
 
-The first step's Karis average tames one bright pixel among dark ones. On the disc every tap of a group is as bright, so the average changes nothing. Without a ceiling, every level of the chain stays far past white. The tone curve then clips the tent of each coarse texel to a flat, hard-edged square of white.
+A filter of 13 taps, laid out for a step of one half, skips pixels where the step is larger: 3.5 times at 900 rows with a base of 256, and 2.1 times at 1080 with 512. A lamp of one pixel that falls between the taps gives no glow, and one under a tap gives too much. Far lamps and the glitter on water then blink as the camera moves. The same gaps draw a square around the noon sun. A Karis average, which weighs a group of taps by its brightness, does not help, because no weight brings back a pixel that no tap reads.
 
-The first step scales each tap, in its own hue, until its brightest channel is at most a ceiling. The ceiling is 128 times the larger of white and the threshold's upper edge, both in exposed color. The ceiling follows the threshold, so a high threshold never cuts off its own brightest lights.
+So the first step reads every pixel once, under a tent that reaches one base texel to each side. The tents of neighboring texels add up to one everywhere. Where a base texel spans 4 pixels or more, the reads are blocks of 2 x 2 pixels, one bilinear read each, which costs a quarter.
 
-The ceiling applies to the brightest channel. Luminance weighs blue at 0.07, so a ceiling on luminance would let a pure blue light keep 14 times the ceiling in its blue channel.
+`tests/image/bloom-steady.spec.ts` draws 36 lamps of one pixel, 20 times white, each at its own place between the texels. The figures are the weakest and the strongest glow as a share of the mean. The figures are of WebGPU. Compatibility mode and WebGL2 agree within 0.005.
 
-The figures come from held frames of a scratch scene at 1920 x 1080. Chrome for Testing 156 drew them on WebGPU, on a MacBook Pro M5 Max. The command-line tool's runner drew one page at a time through the engine's hold mode.
-
-No other browser ran on the machine. Each pair drew the same tree twice: with the ceiling, and with the first step of its parent, e98468131.
-
-The scene is the website's night: `timeOfDay(22.5, { model: 'physical' })`, `moonIntensity` 0.8, the moon 30 degrees up, cloud coverage 0.16 and haze 0.15. Bloom has intensity 0.26, threshold 1.2 and knee 0.6. A white pixel has every channel at 250 or more.
-
-| Measure, within 150 pixels of the disc | No ceiling | Ceiling of 128 |
+| Rows, base | 13 taps with a Karis average | Every pixel (built) |
 | --- | --- | --- |
-| White pixels, Medium | 324 | 90, the disc itself |
-| White pixels, Ultra | 324 | 90 |
-| White pixels, Medium with automatic exposure | 1,144 | 136 |
-| White pixels, the afternoon sun's disc in view, Medium | 1,660 | 98 |
-| Light in a ring of 12 to 200 pixels, its spread over 13 frames that move the moon by 0.01 degrees each | 4.44% | 4.89% |
+| 900, 512 | 0.012 to 2.079 | 0.998 to 1.001 |
+| 1080, 512 | 0.208 to 1.395 | 0.977 to 1.008 |
+| 1440, 512 | 0.049 to 1.926 | 0.976 to 1.013 |
+| 2160, 512 | 0.094 to 4.140 | 0.984 to 1.008 |
+| 540, Low's 64 | 0.004 to 10.70 | 0.991 to 1.011 |
+| 1080, Low's 64 | 0.014 to 23.64 | 0.998 to 1.003 |
 
-The ceiling keeps the disc's own pixels: only bloom reads the limited light.
+The reads per pixel of the canvas, over all passes, by `texels_per_pixel`:
 
-The same scene drew ceilings of 32, 64, 128 and 256. Its threshold's upper edge is 1.98 in exposed color, so they limit a pixel to 63, 127, 253 and 507. At 32 and 64 the moon's glow shrinks to a few pixels around the disc. At 256 a slightly square core shows again.
+| Canvas, base | 13 taps with a Karis average | Every pixel (built) |
+| --- | --- | --- |
+| 1600 x 900, 512 | 3.4 | 9.1 |
+| 1920 x 1080, 512 | 7.6 | 8.7 |
+| 2560 x 1440, 512 | 4.7 | 7.1 |
+| 3840 x 2160, 512 | 2.7 | 2.9 |
+| 540 x 932, Low's 64 | 4.4 | 5.2 |
 
-The demos' glowing objects give off at most 40 times white before the exposure. Windows give off 6, lanterns 12, neon 20 and the subsurface demo 40, which its exposure of 0.25 brings to 10. At the demos' exposures they stay below the ceiling, so their glow does not change.
+The old base was a power of two, 256 at 900 rows. The built one has 450 texels there, so below 1024 rows the chain draws one level and two passes more than the old one did: 15 instead of 13. All stay under the 10.8 of `UnrealBloomPass`'s steps. The GPU time is not measured: it needs a quiet machine and the phones.
 
-On a Mac with an Apple GPU, `bun run test:images` drew the 139 tests whose scenes turn bloom on: 387 pictures on three GPU paths. 375 matched their references.
+### Holding back very bright light
 
-`hdr-limit-bloom` and `hdr-limit-nan-bloom` moved on all three paths, since their sphere gives off 100,000. Six pictures of the Creek demo differ from their references by 0.11% to 0.43% of their pixels. They differ by the same amounts with and without the ceiling, so the ceiling does not move them.
+The physical sky draws the moon's disc as its light over its solid angle, about 6.4e-5 steradians. At a night exposure the disc is thousands of times brighter than white, over about 85 pixels at 1080 rows. The sun's disc reaches the HDR limit of 65,472. With all that light in the chain, every level stays far past white. The tone curve then clips the tent of each coarse texel to a flat, hard-edged square of white.
 
-`tests/image/hdr-limit.spec.ts` guards the ceiling. Within 20 pixels of the sphere, at most 300 pixels may draw white. The ceiling draws 53 to 68 there. The chain without it draws 472 to 511 with the same settings.
+A ceiling on each pixel's light cures the white square, but not the shape of a small sun's glow. A pixel that the disc covers by a hundredth is then as bright as one inside it, so the disc's stepped outline shows in the glow.
+
+So the first step bends the light instead, in its own hue. It takes the brightest channel over the larger of white and the threshold's upper edge, both in exposed color. Above 1 it scales the light by that ratio to the power -0.08, and above 50 by a further power of -0.8. So a lamp at 10 times white keeps 83% of its light, and past the bend ten times more light gives 1.3 times the glow. The bend follows the threshold, so a high threshold never cuts off its own brightest lights.
+
+It takes the brightest channel because luminance weighs blue at 0.07. A bend on luminance would let a pure blue light keep 14 times as much in its blue channel.
+
+That hold is for small lights. A light that covers a few reads can reach each texel with more or less of them as it moves, and the strongest reads then decide the glow. A wide bright area, such as the sky around the sun behind thin cloud, has no such fault: its mean does not depend on where the grid falls. Held back like a lamp, it would keep 62% of its light at 60 times white.
+
+So the first step also measures how even the reads of each base texel are: the square of their mean brightness over the mean of its square. The measure is 1 for even reads, and on black it is the share of the reads that a light covers. Up to 0.1 the hold acts in full. From there to 0.9 the step goes smoothly to the light itself. An even area gives at most the light of 64 times the threshold's upper edge or white, or what the hold leaves of it where that is more. The measure needs no more texture reads.
+
+The ceiling matters for a small lamp far past white. The texels inside it are even and those on its rim are not, so a high ceiling makes its glow uneven as the lamp moves over the grid. In a model of a lamp 1,000 times white, 0.8 pixels in radius and with four samples per pixel, the glow lies from 0.63 to 1.37 times its mean at a ceiling of 128, and from 0.75 to 1.31 at 64. With the hold alone it lies from 0.79 to 1.29. The price is that a wide area brighter than 64 times white glows up to half as much as at 128.
+
+The change is this wide because an evenness moves too: a lower render scale lays coarser texels over the same lamp. With a change from 0.5 to 1, a lone soft lamp 60 times white lost 7.4% of its light as the scale went from 1 to 0.5. With 0.1 to 0.9 it loses 4.5%, and the figures below are better as well.
+
+| Light, at 1024 or 1080 rows | Glow |
+| --- | --- |
+| A disc 60 times white, against its glow with no hold | 70% at a radius of 1 pixel, 88% at 2.3, 93% at 5, 97% from 10 to 30 and 98% at 40. It never falls as the disc grows |
+| A patch 40 pixels wide with a fine texture, up to 60 times white, at 36 places | Within 0.9% of its mean |
+| The same patch, up to 100 times white | Within 5.9% of its mean. The ceiling limits each read by itself, so the glow follows how sharp the pixels draw the texture at each place |
+| A lamp from 300 to 100,000 times white, 2.4 pixels in radius, for each pixel it lights | 0.978 to 1.025 of its mean |
+| The same lamp, 1.2 pixels in radius | 0.935 to 1.054 |
+
+The gentle power is there because the first step no longer loses light. Without it, a small lamp's glow would be stronger than the average glow of the 13 taps.
+
+With 2 x 2 blocks, on Low and at 2160 rows, a lamp far past the bend and less than 2 pixels in radius still changes its glow as it moves. In a model with one sample per pixel it gives from 0.5 to 1.8 times its mean. A block's four pixels mix before the hold, so a block that such a lamp fills glows little more than one that it touches. A lamp 20 times white does not show it.
+
+`tests/image/hdr-limit.spec.ts` guards the bend. Within 20 pixels of a sphere that gives off 100,000, at most 300 pixels may draw white. The glow at that distance must reach 85% of what the engine draws on a Mac: 48 of 255 on WebGPU and WebGL2, with four samples per pixel, and 39 in compatibility mode, with one. With one sample per pixel, a light smaller than a few pixels glows less, because the hold counts each pixel apart and fewer pixels hold the light.
 
 ### Low's smooth read
 
-On Low the ceiling leaves a light-gray square around the moon, the same as without it. Low's base of 64 makes one texel about 17 pixels wide at 1080 rows, wider than the disc.
+On Low the bend leaves a light-gray square around the moon. Low's base of 64 makes one texel about 17 pixels wide at 1080 rows, wider than the disc.
 
 The disc's light gathers in a block of one to four base texels. The final pass's linear read spreads that block over a square with straight ramps for sides. The tone curve flattens its top.
 
-Lower ceilings do not fix it. With ceilings of 32 and 8, the square barely changes, since the Karis average already limits a texel that the disc covers in part. Only near 2 does it soften, and that would dim Low's lanterns and neon.
+Taking less light does not fix it. Only a limit near twice white softens the square, and that would dim Low's lanterns and neon.
 
 So the final pass reads a coarse base with a cubic B-spline in four linear taps, as Unity's URP reads bloom in its high-quality filtering. It does so when the base has at most 128 texels on its short side and each of its rows spans more than 4 rows of the canvas. Low's base of 64 meets both on a canvas whose short side passes 256 pixels, in portrait or landscape. Any base of 128 texels or fewer would meet them too.
 
@@ -203,7 +242,7 @@ The B-spline turns the block into a soft, rounded glow, and the disc stays sharp
 
 `hdr-limit-bloom-low` guards the read. It draws the HDR limit's sphere on Low at 640 x 360, where a base texel spans 5.6 pixels, more than the sphere. From 5 to 20 pixels from the sphere's center, the darkest channel may change by at most 60 of 255 between neighboring pixels. The B-spline read draws 35 there on a Mac's GPU, and the linear read 103 to 104, at the block's edge. The test also draws the scene at half the render scale, where the B-spline read draws 50 to 51 and the linear read 82.
 
-The four taps cost little. On a phone's canvas of 540 x 932, Low's chain and final pass read 4.41 texels per pixel, against 1.41 with one linear read and about 10.8 for `UnrealBloomPass`'s steps. So Low's bloom still reads fewer texels than three.js's (`texels_per_pixel` in `crates/null3d-render/src/bloom.rs`). No phone has timed the four taps in this change.
+The four taps cost little. On a phone's canvas of 540 x 932, Low's chain and final pass read 5.2 texels per pixel, against 2.2 with one linear read and about 10.8 for `UnrealBloomPass`'s steps. So Low's bloom still reads fewer texels than three.js's (`texels_per_pixel` in `crates/null3d-render/src/bloom.rs`). No phone has timed the four taps in this change.
 
 `bench/run.ts --compare` timed S1 with bloom on Low, 5 rounds against the merge base on a MacBook Pro M5 Max. The GPU time per frame went from 2.758 to 2.796 ms, 0.8% more, with 0.3% noise. The passes after bloom, the final pass among them, took 0.03 ms of it. `bun run bench:gpu-check` times S4 and S6 without bloom, so it cannot see the read.
 
@@ -215,11 +254,11 @@ The porting skill's `scripts/map-bloom.mjs` holds the mapping, after the prototy
 
 | Source, at the canvas's shorter side | Largest gap | Half the light within, chain / source | 90% within, chain / source |
 | --- | --- | --- | --- |
-| `UnrealBloomPass` soft, 360 | 1.4% | 12 / 12 px | 134 / 136 px |
-| `UnrealBloomPass` strong, 360 | 0.7% | 35 / 35 px | 237 / 240 px |
-| `UnrealBloomPass` soft, 1080 | 0.7% | 12 / 12 px | 136 / 136 px |
-| `UnrealBloomPass` strong, 1080 | 0.7% | 35 / 35 px | 238 / 241 px |
-| pmndrs `BloomEffect` defaults, 1080 | 0.6% | 19 / 19 px | 326 / 337 px |
+| `UnrealBloomPass` soft, 360 | 1.0% | 12 / 12 px | 127 / 136 px |
+| `UnrealBloomPass` strong, 360 | 0.6% | 34 / 35 px | 239 / 240 px |
+| `UnrealBloomPass` soft, 1080 | 0.8% | 12 / 12 px | 136 / 136 px |
+| `UnrealBloomPass` strong, 1080 | 0.6% | 35 / 35 px | 238 / 241 px |
+| pmndrs `BloomEffect` defaults, 1080 | 1.4% | 19 / 19 px | 326 / 337 px |
 
 Soft is a strength of 0.5, a radius of 0.2 and a threshold of 1; strong 1, 0.8 and 0.8. The smoothed and the plain fits drew the same images. In the test scene they differ by at most 5 of 255, and both lie equally close to three.js. The skill holds tables by radius at 1080, and the script fits any canvas size. The match holds at one canvas size, because three.js's glow spans pixels.
 
@@ -240,7 +279,7 @@ The owner accepted the strong bloom's look beside three.js's. So the parity scen
 
 ### Bloom's cost on a Mac
 
-The bloom page of the effect cost test ran in Chrome on a MacBook Pro M5 Max. It drew with WebGPU at 1920 x 1080 CSS pixels, a pixel ratio of 1 and the governor off. Each figure is bloom's GPU time, on less off, the median of three rounds, in two runs. The timer counts in steps of about 0.066 ms, and other helpers used a Mac.
+These timings are of the first step with 13 taps too. The bloom page of the effect cost test ran in Chrome on a MacBook Pro M5 Max. It drew with WebGPU at 1920 x 1080 CSS pixels, a pixel ratio of 1 and the governor off. Each figure is bloom's GPU time, on less off, the median of three rounds, in two runs. The timer counts in steps of about 0.066 ms, and other helpers used a Mac.
 
 | Base | Scale 1 | Scale 0.5 |
 | --- | --- | --- |
@@ -335,16 +374,16 @@ Its preset rows. The quality setting `aoScale` sets its targets' share of the re
 
 ## Look
 
-For the first step's ceiling, the options differ in look, and the ceiling of 128 looks best. Without a ceiling, a sun's or a moon's disc sits in a flat square of white.
+For very bright light, the options differ in look. With no hold, a sun's or a moon's disc sits in a flat square of white. With a ceiling, the glow is soft, but around a small sun it has corners. With the bend and the read of every pixel it is round. On Low the B-spline read turns the remaining square into a rounded glow.
 
-At 32 or 64 times the threshold's edge, the glow shrinks to a few pixels, and the disc reads as a bare point. At 256 a square core shows again. At 128 the glow is soft and round, and the disc stays sharp. On Low the B-spline read turns the remaining square into a rounded glow.
+The same views were drawn with the 13 taps and with every pixel, at 900 and 1440 rows: the noon sun, a harbor with lamps at night, moonlight and a golden evening on the sea, and lanterns by a creek at night. The pairs look alike in glow, glitter and lamps. The mean light of the settled pictures differs by at most 0.05 points in the harbor and on the moonlit sea, and by 0.1 points of 23.5% in the evening. These pictures came before the rule for even reads, when a lone soft lamp 60 times brighter than white glowed 18% less than with the 13 taps. With the rule it glows 6 to 7% more at 1080 rows and above, and 20% more at 900, where the 13 taps missed part of it.
 
 ## Decision
 
-1. Bloom draws a mip chain, and it is the only bloom in the core. The first step down limits the scene color to 65,472 and keeps what passes the threshold and its soft knee. It takes a 13-tap filter with a normalized Karis average. Later steps take the 13-tap filter alone. Each step up blends a 3 x 3 tent of the level below into its own level by a mix, through premultiplied blending. The final pass reads the base once, with a cubic B-spline in four taps on Low's coarse base, and mixes, adds or screens it in.
-   - The first step scales the light it keeps, in its own hue, until no channel passes a ceiling. The ceiling is 128 times the larger of white and the threshold's upper edge, in exposed color.
-   - Public settings: `intensity` (0.15), `threshold` (0), `knee` (0.1), `blend` (`'mix'`, energy-conserving), and `weights`, each of 10 reference levels' share of the glow. The default weights are the shares of Bevy's natural preset over 8 levels. The mixes of the steps up come from the weights, so no extra uniform layout or binding is needed.
-   - The levels have the canvas's shape and a fixed number of texels on its shorter side, at most half of it. The quality setting `bloomSize` sets the base: 64 on Low, 512 on Medium, High and Ultra. Low's 64 is the owner's decision, with the Pixel 11 as a known exception to the cost rule. The governor's step halves a larger base once, by corners, with no GPU object. On Low it has no bloom step.
+1. Bloom draws a mip chain, and it is the only bloom in the core. The first step down limits the scene color to 65,472 and keeps what passes the threshold and its soft knee. It reads every pixel, or every block of 2 x 2 where a base texel spans 4 pixels or more, under a tent. Later steps take the 13-tap filter. Each step up blends a 3 x 3 tent of the level below into its own level by a mix, through premultiplied blending. The final pass reads the base once, with a cubic B-spline in four taps on Low's coarse base, and mixes, adds or screens it in.
+   - The first step holds back the light it keeps, in its own hue, by its brightest channel over the larger of white and the threshold's upper edge, in exposed color. The power is -0.08 above 1, and a further -0.8 above 50. Where a texel's reads are even, it takes their whole light instead, up to 64 or what the hold leaves, whichever is more.
+   - Public settings: `intensity` (0.15), `threshold` (0), `knee` (0.1), `blend` (`'mix'`, energy-conserving), and `weights`, each of 10 reference levels' share of the glow. The default weights are the shares of Bevy's natural preset over 8 levels. A weight goes to the two drawn levels around its reference level's size. The mixes of the steps up come from those shares, so no extra uniform layout or binding is needed.
+   - The levels have the canvas's shape and a fixed number of texels on its shorter side, at most half of the drawn image's. The quality setting `bloomSize` sets the base: 64 on Low, 512 on Medium, High and Ultra. Low's 64 is the owner's decision, with the Pixel 11 as a known exception to the cost rule. The governor's step halves a larger base once, by corners, with no GPU object. On Low it has no bloom step.
    - The levels are always `rgba16float`.
    - The frame writes the settings only when an input changes, and finds the textures by name once per compile of the graph.
    - It meets the rules. It reads fewer texels than `UnrealBloomPass`'s steps at every canvas size of the presets, and the final pass reads one texture, with four taps a pixel on Low's coarse base. A new render scale and the governor's step make no GPU object, and the glow keeps its size. On the Galaxy S25 and the Pixel 9, Low's chain costs less than three.js's steps at both render scales. On the Pixel 11 it costs 0.4 to 0.7 ms more, a known exception to the rule (the owner's ruling). The mapping reaches `UnrealBloomPass`'s and pmndrs's look within the sanity comparison, so the `three-compat` add-on needs no `UnrealBloomPass` halo.
@@ -364,22 +403,24 @@ At 32 or 64 times the threshold's edge, the glow shrinks to a few pixels, and th
 - `UnrealBloomPass`'s steps in the core, or as a mode, to keep a port's numbers and its look. Its glow follows the pixel ratio and the render scale, it reads more texels on every preset's canvas, and its final pass reads five textures. [D-52](D-52-intent-parity.md) asks for the best technique, and the mapping reaches three.js's look, so no mode stays (D-53 ruling 1).
 - Levels in the scene color's format. On WebGPU's `rg11b10ufloat` the chain loses light, most in blue, and draws differently from WebGL2.
 - A base sized on the height, as Bevy and Filament do. Turning a phone would change the glow's size.
-- A base of 384 on Low. It is no power of two, so the glow's widest level would grow by a third. It also cost more than 256 rows on all three phones.
+- A base of 384 on Low. It cost more than 256 rows on all three phones.
 - Filament's mobile kernels on Low. The Pixel 11's cost is in its passes, not its reads. On Adreno and Mali the chain at Low's size already costs less than three.js's steps. Fewer passes, through a smaller base, do more.
-- A base that follows the render scale during play. It would make targets at each new scale, or need a second set of corners, for a glow whose cost hardly follows the scale.
+- A base of exactly 1/2 or 1/4 of the drawn image, so that a plain 2 x 2 or 4 x 4 block feeds each texel. It costs less at 1440 rows, but the glow's core changes where 1/2 becomes 1/4, near 1080 rows, and the adaptive render scale crosses that point while a scene runs.
+- 13 taps with other weights, or with a weight per group for its brightness, on the first step. They still skip pixels, so a small light still blinks. Wider weights also make thin lines uneven along their length.
+- Blocks of 2 x 2 pixels at every size. With a base texel of 2 pixels a tent then takes 4 reads, too few to weigh them evenly, so a small light's glow varies with its place.
+- A round window in place of the tent. Neighboring windows do not add up to one, so the glow varies again.
 - A three.js `UnrealBloomPass` halo in the `three-compat` add-on. The mapped chain stays within the sanity comparison on the test scenes.
 - Bloom on the 8-bit path's display color. The scene shaders clip color at white before bloom could see it, so an emissive light at 12 glows as one at 1. Its levels would also be 8-bit, which bands in the dark tails of a glow.
 - Bloom off in compatibility mode with MSAA, with the docs naming the tier. The owner allowed the move, and the image tests' presets use MSAA there, so no test would draw bloom in that mode.
 - An option of `createEngine` that names the effects a page will use, so the engine starts on HDR color. A page rarely knows its sketch's effects, and the move costs two frames once.
-- A Karis average on every step down, in place of the first step's ceiling. On the coarse levels a sun's or a moon's disc is one bright texel among dark ones, so the average would tame it. But it would tame every bright light's wide glow too, so ordinary bloom would lose most of its reach.
+- A Karis average on every step down, in place of the first step's hold on bright light. On the coarse levels a sun's or a moon's disc is one bright texel among dark ones, so the average would tame it. But it would tame every bright light's wide glow too, so ordinary bloom would lose most of its reach.
 - A limit on the brightness of the sky's discs alone, in the sky shaders. It fixes only the sky: an emissive or a sun's highlight far past white still draws a block. Reflections of the moon on water would dim, and the analytic sky's sun would need its own limit.
-- A ceiling on luminance. Luminance weighs blue at 0.07, so a saturated blue light would keep 14 times the ceiling in its blue channel and draw a block.
-- A ceiling in fixed units, with no regard for the threshold. A threshold above the ceiling would then cut off every light, and the brightest first.
-- A smooth roll-off below the ceiling. It would tame lights below the ceiling too, and move pictures of ordinary bloom, for no change in the disc's look.
-- A ceiling that falls with the base on Low. Ceilings of 32 and 8 leave Low's square as it is, as the Karis average limits the moon's texels already. Only a ceiling near 2 softens it, and with the default threshold that limits Low's lights at 2 times white, so lanterns and neon would lose most of their glow on phones.
+- A bend in fixed units, with no regard for the threshold. A threshold above the bend would then hold back every light, and the brightest first.
+- A weight of 1 / (1 + brightness) for each read, divided by the sum of the weights, in place of the hold. A wide area keeps its light, but in a model a lamp of 2.4 pixels' radius glows from 0.48 to 2.97 times its mean as it moves, against 0.98 to 1.02 with the built rule. A lamp of one pixel, 20 times white, loses 93% of its glow.
+- A hard ceiling, at 32, 64, 128 or 256 times the threshold's upper edge. At 32 and 64 the moon's glow shrinks to a few pixels, and at 256 a square core shows. At 128 the moon's glow is soft, but a small sun's glow has corners. The built ceiling of 64 acts only where the reads are even, and the hold sets the glow's shape.
+- A stronger hold on Low. Only a limit near 2 softens Low's square, and with the default threshold that limits Low's lights at 2 times white, so lanterns and neon would lose most of their glow on phones.
 - A finer base on Low, which would round the glow by itself. It would undo the owner's ruling on Low's cost on the phones.
 - The B-spline read on every base. A base of 512 has texels of 2 to 4 pixels, which show no square, so the extra taps would buy nothing on Medium and up.
-- Ceilings of 32, 64 and 256 times the threshold's upper edge. 32 and 64 shrink the moon's glow to a few pixels; 256 shows a square core again.
 - A composite pass at half size that sums the levels, as three.js draws. It writes and reads a half-size target once more per frame, to save four texture reads per pixel in the final pass.
 
 ## Notes for later effects
@@ -403,6 +444,6 @@ At 32 or 64 times the threshold's edge, the glow shrinks to a few pixels, and th
 - Code: `crates/null3d-render/src/bloom.rs`, `Size::ShortSide` in `graph.rs`, the frame graph's bloom passes and `setCanvasOutput`, `wgsl/bloom.wgsl` and the final pass's `BLOOM` build, the `bloomSize` quality setting and the governor's bloom step, `effectsOutput` in `page/limits.ts`, and `gpu/device-shaders.ts`.
 - Ambient occlusion's code: `crates/null3d-render/src/ao.rs`, the frame graph's ambient occlusion passes, `wgsl/ao.wgsl` and `wgsl/lib/gtao.wgsl`. Also the frame uniform's `occlusion` values, the frame group's binding 11, the `aoScale` quality setting and the governor's step. Also `occlusionTargets` in `page/limits.ts`, and the WebGL2 backend's copy of a multisampled depth.
 - Ambient occlusion's tests: the `ao-*` image tests, the parity scenes `ao-default` and `ao-wide`, `crates/null3d-render/tests/ambient_occlusion.rs`, and the `ao` device plan with its three.js page.
-- Tests: the bloom image tests with null3D's own references, `bloom-switch.spec.ts` and the render scale test with bloom. Also the parity scenes `bloom-soft` and `bloom-strong` as sanity comparisons, and `bench:allocation --bloom`. Also the mapping's tests in `tools/lib/bloom-mapping.test.ts`, and the `bloom` and `bloom-sizes` device plans.
+- Tests: the bloom image tests with null3D's own references, `bloom-steady.spec.ts`, `bloom-switch.spec.ts` and the render scale test with bloom. Also the parity scenes `bloom-soft` and `bloom-strong` as sanity comparisons, and `bench:allocation --bloom`. Also the mapping's tests in `tools/lib/bloom-mapping.test.ts`, and the `bloom` and `bloom-sizes` device plans.
 - Bloom's steps and the final pass's BLOOM builds load on first use ([D-56](D-56-first-use-shader-files.md)). The frames keep the final pass without bloom until those pipelines are built, so turning bloom on skips no draw.
 - Docs: `concepts/post-processing`, `api/post`, `api/quality`, `concepts/quality-presets`, `concepts/color-management`, `concepts/backends`, the mapping's composer and bloom entries, and both skills. The porting skill's `references/post-processing.md` holds the bloom tables, and its `scripts/map-bloom.mjs` the mapping.

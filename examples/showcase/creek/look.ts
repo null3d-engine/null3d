@@ -3,6 +3,7 @@
 // one place and a test can hold them.
 import type { DirectionalLight, Environment, SketchContext } from '@null3d/engine';
 import { createMoods, type Stage, type StageMap, type StageOptions } from '../../lib/stage';
+import { loadStars } from '../../lib/stars';
 import { CLOUD_TOP } from './land';
 
 /**
@@ -116,5 +117,10 @@ export function createCreekStage(
 		backgroundFog,
 		volumetric,
 		...(cloudClock !== undefined && { cloudClock }),
+		// The sky of an autumn night at the creek's latitude.
+		starMap: () => loadStars(ctx.assets),
+		starLatitude: 35,
+		sunRightAscension: 240,
+		starScale: 3,
 	});
 }

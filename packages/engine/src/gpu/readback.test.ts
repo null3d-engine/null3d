@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
-import { captureWebGPU, readbackWebGPU } from './readback';
+import { captureWebGPU, readbackWebGPU, refusedCalls } from './readback';
 
 const scope = globalThis as {
 	GPUBufferUsage?: unknown;
@@ -24,10 +24,12 @@ interface FakeOptions {
 	lost?: GPUDeviceLostInfo;
 	/** True when the map succeeds. */
 	maps?: boolean;
+	/** True when the mapped bytes cannot be had. */
+	unreadable?: boolean;
 }
 
 /** A device whose 2 x 1 texture holds two pixels, and whose map succeeds or fails as asked. */
-function fakeDevice({ outOfMemory, lost, maps = false }: FakeOptions) {
+function fakeDevice({ outOfMemory, lost, maps = false, unreadable }: FakeOptions) {
 	const scopes: string[] = [];
 	const log: string[] = [];
 	const row = new Uint8Array(256);
@@ -52,7 +54,10 @@ function fakeDevice({ outOfMemory, lost, maps = false }: FakeOptions) {
 			return {
 				mapAsync: () =>
 					maps ? Promise.resolve() : Promise.reject(new Error('map async was not successful')),
-				getMappedRange: () => row.buffer,
+				getMappedRange: () => {
+					if (unreadable) throw new Error('getMappedRange failed');
+					return row.buffer;
+				},
 				unmap: () => {},
 				destroy: () => log.push('buffer destroyed'),
 			};
@@ -106,6 +111,14 @@ describe('a WebGPU readback', () => {
 		);
 	});
 
+	it('frees the buffer of a picture whose mapped bytes cannot be read, and gives the error', async () => {
+		const { device, log } = fakeDevice({ maps: true, unreadable: true });
+		await expect(captureWebGPU(device, 2, 1, 'rgba8unorm', () => {})).rejects.toThrow(
+			'the readback failed: getMappedRange failed',
+		);
+		expect(log.slice(-2)).toEqual(['buffer destroyed', 'texture destroyed']);
+	});
+
 	it('closes its error scope when the drawing throws', async () => {
 		const { device, scopes, log } = fakeDevice({ maps: true });
 		const failing = captureWebGPU(device, 2, 1, 'rgba8unorm', () => {
@@ -114,5 +127,28 @@ describe('a WebGPU readback', () => {
 		await expect(failing).rejects.toThrow('the replay failed');
 		expect(scopes).toEqual([]);
 		expect(log).toContain('texture destroyed');
+	});
+});
+
+describe('the refused calls of a WebGL2 context', () => {
+	/** A context with the error constants of WebGL2, which holds `errors` as the browser does. */
+	const context = (...errors: number[]) =>
+		({
+			INVALID_ENUM: 0x500,
+			INVALID_VALUE: 0x501,
+			INVALID_OPERATION: 0x502,
+			OUT_OF_MEMORY: 0x505,
+			INVALID_FRAMEBUFFER_OPERATION: 0x506,
+			getError: () => errors.shift() ?? 0,
+		}) as unknown as WebGL2RenderingContext;
+
+	it('are the names of every error that it holds, once', () => {
+		const gl = context(0x502, 0x501);
+		expect(refusedCalls(gl)).toBe('INVALID_OPERATION, INVALID_VALUE');
+		expect(refusedCalls(gl)).toBeUndefined();
+	});
+
+	it('leave out the error of a lost context', () => {
+		expect(refusedCalls(context(0x9242))).toBeUndefined();
 	});
 });

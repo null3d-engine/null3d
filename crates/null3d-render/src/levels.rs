@@ -517,7 +517,8 @@ pub(crate) struct KeyLinks {
     pub switch: Switch,
     pub next: Option<u32>,
     pub fade: Option<u32>,
-    /// True when the level takes over from the one before it at once, whatever fade bucket it has.
+    /// True when the level takes over from the one before it at once, whatever fade bucket it has,
+    /// and for a base level.
     pub at_once: bool,
     /// How the bucket's mesh thins its leaf cards, where its pipeline has the CARDS builds.
     pub card: Card,
@@ -606,7 +607,7 @@ pub(crate) fn links_of(
         switch: set.switch(level),
         next: find(next),
         fade,
-        at_once: level > 0 && !set.fades_at(level, measured_fades),
+        at_once: !set.fades_at(level, measured_fades),
         card,
     }
 }
@@ -1006,7 +1007,7 @@ mod tests {
         };
         assert_eq!(
             [0, 1, 2].map(|level| at_once(level, false)),
-            [false, true, false]
+            [true, true, false]
         );
     }
 

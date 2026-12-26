@@ -659,7 +659,8 @@ fn a_masked_caster_with_a_map_reads_its_alpha_on_both_paths() {
 
 #[test]
 fn standard_and_custom_materials_receive_shadows_and_unlit_ones_do_not() {
-    let world = shadowed(SUN);
+    let mut world = shadowed(SUN);
+    world.record(true);
     let key = |template: u32| DrawKey {
         template,
         permutation: permutation::VERTEX_COLOR,
@@ -754,27 +755,45 @@ fn a_surface_that_only_casts_shadows_costs_the_camera_no_draw() {
 }
 
 #[test]
-fn a_moved_object_that_no_opaque_pass_draws_takes_its_shadow_along() {
-    for features in [feature::ONLY_CASTS, feature::BLEND] {
+fn an_object_that_no_opaque_pass_draws_uploads_its_matrix_when_it_moves_or_arrives() {
+    // The frame of a move uploads the changed rows alone, or every row at once. A new object changes
+    // the scene's structure, so its frame uploads every row.
+    let cases = [feature::ONLY_CASTS, feature::BLEND]
+        .into_iter()
+        .flat_map(|features| {
+            [(false, false), (true, false), (true, true)]
+                .map(|(everything, late)| (features, everything, late))
+        });
+    for (features, everything, late) in cases {
         let mut world = shadowed(SUN);
         let table = world.renderer.settings_mut().materials_mut();
         let material = table.create(Shading::Unlit, features, [1.0; 4]).unwrap() + 1;
-        let object = world.objects[0];
+        let mut object = world.objects[0];
         let commands = [Command::set_material(object, material)];
         world.scene.apply_commands(&commands, world.frame).unwrap();
         world.record(true);
         world.frame += 1;
         world.scene.begin_frame(world.frame);
-        world.scene.set_position(object, [0.0, 1.0, 0.0]).unwrap();
-        world.record(false);
+        if late {
+            object = world.add_object_at(&grid(1, 1), Shading::Unlit, features, [0.0, 1.0, 0.0]);
+            let casts = [Command::set_flags(
+                object,
+                flags::CAST_SHADOWS,
+                flags::CAST_SHADOWS,
+            )];
+            world.scene.apply_commands(&casts, world.frame).unwrap();
+        } else {
+            world.scene.set_position(object, [0.0, 1.0, 0.0]).unwrap();
+        }
+        world.record(everything);
         let slot = world.scene.resolve(object).unwrap();
-        // The scene's matrices, 48 bytes each: the write must cover the moved object's own.
+        // The scene's matrices, 48 bytes each: the write must cover the object's own.
         let matrix = slot * 48;
         assert!(
             operands(&world.commands(), Op::WriteBuffer)
                 .iter()
                 .any(|o| o[0] == 2 && o[1] <= matrix && matrix + 48 <= o[1] + o[3]),
-            "the frame uploads the moved caster's matrix: {features:#x}"
+            "the frame uploads the caster's matrix: {features:#x}, {everything}, {late}"
         );
     }
 }
