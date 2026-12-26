@@ -1058,8 +1058,14 @@ export function vehicleTrim({ materials }: Pick<SketchContext, 'materials'>): Ma
 	return materials.shader({ wgsl: VEHICLE_TRIM, vertexColors: true });
 }
 
-const VEHICLE_SHADE = /* wgsl */ `
+/**
+ * The soft shade under a vehicle, and thin ropes. Both are plain see-through surfaces, so one shader
+ * draws them and the page builds one program for the two.
+ */
+const SHADE_AND_ROPE = /* wgsl */ `
 struct Uniforms {
+    // A rope's radius, in meters, or 0 for the shade under a vehicle.
+    radius: f32,
     // The patch's half width and half length, in meters.
     half: vec2f,
     // The vehicle's half width and half length.
@@ -1070,7 +1076,47 @@ struct Uniforms {
     rear: f32,
 }
 
+/// The least radius that a rope draws with, in pixels.
+const LEAST: f32 = 0.6;
+/// The radii, in pixels, over which a rope changes from one even face to a round form.
+const EVEN: f32 = 1.5;
+const ROUND: f32 = 4.0;
+
+/// The size of a pixel at a distance along the view, in meters.
+fn pixelAt(distance: f32) -> f32 {
+    return 2.0 * abs(distance) / (camera.projection[1][1] * frame.resolution.y);
+}
+
+/// The radius that a rope draws with at a distance along the view, in meters.
+fn drawnRadius(distance: f32) -> f32 {
+    return max(material.radius, LEAST * pixelAt(distance));
+}
+
+fn vertexOffset(input: VertexInput) -> vec3f {
+    if (material.radius == 0.0) {
+        return vec3f(0.0);
+    }
+    let place = object.worldMatrix * vec4f(input.position, 1.0);
+    let more = drawnRadius((camera.viewProjection * place).w) - material.radius;
+    return input.normal * more / length(object.worldMatrix[0].xyz);
+}
+
+fn rope(input: SurfaceInput) -> Surface {
+    var s = defaultSurface(input);
+    let distance = (camera.viewProjection * vec4f(input.relativePosition, 1.0)).w;
+    // A thin rope shows its lit side in one pixel and its shaded side in the next, which reads as
+    // dashes. So it takes the light of one face that looks at the eye.
+    let round = smoothstep(EVEN, ROUND, material.radius / pixelAt(distance));
+    s.normal = normalize(mix(input.viewDirection, normalize(input.normal), round));
+    // The square root keeps a dark rope in sight before a bright sky.
+    s.alpha = sqrt(material.radius / drawnRadius(distance));
+    return s;
+}
+
 fn surface(input: SurfaceInput) -> Surface {
+    if (material.radius > 0.0) {
+        return rope(input);
+    }
     var s = defaultSurface(input);
     let at = (input.uv * 2.0 - 1.0) * material.half;
     // Under the floor little of the sky is seen, and more of it toward the edge.
@@ -1104,13 +1150,40 @@ export function vehicleShade(
 	{ body, track, front, rear }: Stance,
 ): Material {
 	return materials.shader({
-		wgsl: VEHICLE_SHADE,
+		wgsl: SHADE_AND_ROPE,
 		alphaMode: 'blend',
 		depthWrite: false,
 		specularIntensity: 0,
 		// The ground is uneven, so the patch wins over a surface that lies a little higher.
 		depthBias: { constant: -8, slopeScale: -8 },
-		uniforms: { half: [body[0] + SHADE_REACH, body[1] + SHADE_REACH], body, track, front, rear },
+		uniforms: {
+			radius: 0,
+			half: [body[0] + SHADE_REACH, body[1] + SHADE_REACH],
+			body,
+			track,
+			front,
+			rear,
+		},
+	});
+}
+
+/**
+ * A thin rope or wire of one radius. Far off, where it would be thinner than a pixel, it draws about a
+ * pixel wide and more see-through, so it fades with distance and never breaks into dashes.
+ */
+export function ropeSkin(
+	{ materials }: Pick<SketchContext, 'materials'>,
+	radius: number,
+	color: string,
+): Material {
+	return materials.shader({
+		wgsl: SHADE_AND_ROPE,
+		alphaMode: 'blend',
+		depthWrite: false,
+		specularIntensity: 0,
+		color,
+		roughness: 1,
+		uniforms: { radius, half: [0, 0], body: [0, 0], track: 0, front: 0, rear: 0 },
 	});
 }
 

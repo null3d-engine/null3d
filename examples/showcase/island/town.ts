@@ -102,7 +102,7 @@ import {
 } from './kit';
 import { loadLandmarks, TOWN_MODEL } from './landmarks';
 import { lawnSurface } from './lawn';
-import { tieBoats } from './mooring';
+import { ROPE_RADIUS, tieBoats } from './mooring';
 import {
 	dressDoorstep,
 	loadObjects,
@@ -173,6 +173,7 @@ import {
 	type LampGlass,
 	lampGlass,
 	loadTownScans,
+	ropeSkin,
 	SCAN_FILES,
 	SCANS,
 	type ScanName,
@@ -3556,6 +3557,11 @@ export function harbourStone(): { paving: Build; walls: Build; rubble: RubbleSto
 	return { paving: b, walls: wallStone, rubble };
 }
 
+/** The hemp of the mooring ropes. */
+const ROPE_COLOR = '#ad9d80';
+/** A yacht's steel stays: their radius in meters, as the model builds them, and their color. */
+const STAY = { radius: 0.012, color: '#9fa3a8' } as const;
+
 function createHarbour(
 	ctx: SketchContext,
 	surfaces: Surfaces,
@@ -3669,12 +3675,17 @@ function createHarbour(
 		const onQuay = x > QUAY_FROM && x < QUAY_TO && z < quayWallZ(x) && z > quayWallZ(x) - 8;
 		return onQuay ? (line[0] as (typeof line)[0]).y + COPING_RISE : undefined;
 	};
-	const ties = build();
-	tieBoats(ties, boats, stoneAt);
+	const [ties, ropes] = [build(), build()];
+	tieBoats(ties, ropes, boats, stoneAt);
 	surfaces.once(() => finish(ties), {
 		material: () => materials.standard({ vertexColors: true, roughness: 0.75 }),
 		castShadows: true,
 		receiveShadows: true,
+	});
+	surfaces.once(() => finish(ropes), {
+		material: () => ropeSkin(ctx, ROPE_RADIUS, ROPE_COLOR),
+		castShadows: false,
+		receiveShadows: false,
 	});
 	const COLORS = [
 		[0.6, 0.08, 0.06, 1],
@@ -6118,7 +6129,16 @@ async function settleLandmarks(
 			}
 		const hull = boatHull(ctx);
 		const yachts: ModelStanding[] = props.yacht
-			? [{ model: props.yacht, options: { castShadows: false, skins: { hull, cabin: hull } } }]
+			? [
+					{
+						model: props.yacht,
+						options: {
+							castShadows: false,
+							skins: { hull, cabin: hull, stays: ropeSkin(ctx, STAY.radius, STAY.color) },
+							shadeless: ['stays'],
+						},
+					},
+				]
 			: [];
 		swap(kit.props.sailboats, yachts);
 		const skiffs: ModelStanding[] = props.skiff

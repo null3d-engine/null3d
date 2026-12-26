@@ -7,12 +7,15 @@ describe('the harbour ropes', () => {
 	const quay = (_x: number, z: number) => (z < 0 ? 2 : undefined);
 
 	it('ties a boat that lies stern to the quay, and leaves one at anchor free', () => {
-		const b = build();
+		const [b, ropes] = [build(), build()];
 		const near = { x: 0, z: 7, yaw: 0, size: 1 };
 		const far = { x: 40, z: 60, yaw: 0, size: 1 };
-		expect(tieBoats(b, [near, far], quay)).toBe(1);
-		expect(Math.max(...b.positions.filter((_, k) => k % 3 === 2))).toBeLessThan(7);
-		expect(b.indices.every((at) => at < b.positions.length / 3)).toBe(true);
+		expect(tieBoats(b, ropes, [near, far], quay)).toBe(1);
+		for (const { positions, indices } of [b, ropes]) {
+			expect(Math.max(...positions.filter((_, k) => k % 3 === 2))).toBeLessThan(7);
+			expect(indices.length).toBeGreaterThan(0);
+			expect(indices.every((at) => at < positions.length / 3)).toBe(true);
+		}
 	});
 
 	it('hangs each rope below the line between its ends', () => {
