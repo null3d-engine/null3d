@@ -10,7 +10,7 @@ import * as Slot from './slot';
 export { Slot };
 
 /** The Int32 slots at the start of the control block, one for every name in the slot table. */
-export const SLOT_COUNT = 110;
+export const SLOT_COUNT = 111;
 /**
  * What the thread that draws stores in a read's slot when the browser failed to give the read's
  * bytes: the read is over, and its bytes never come.
