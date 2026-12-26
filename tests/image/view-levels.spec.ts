@@ -21,9 +21,12 @@ const PATHS = [
 	{ path: 'webgl2', tier: 'webgl2' },
 ];
 
-/** The triangles of a frame without the mirror, and those that the mirror adds at each scale. */
+/**
+ * The triangles of a frame without the mirror, and those that the mirror adds at each scale. The
+ * camera's view draws no depth prepass, so it draws each object once, as a mirror does.
+ */
 async function drawn(page: Page, path: string, tier: string, meshes: string) {
-	await page.goto(`view-levels.html?gpu=${path}&case=${meshes}`);
+	await page.goto(`view-levels.html?gpu=${path}&case=${meshes}&prepass=off`);
 	const { error, triangles, ...result } = await pageResult<Result>(page, 200_000);
 	expect(error).toBeUndefined();
 	test.skip(result.tier !== tier, `this browser has no ${path}`);

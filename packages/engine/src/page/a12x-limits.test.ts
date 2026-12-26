@@ -29,6 +29,7 @@ const PLAIN: DeviceOptions = {
 	transparent: false,
 	depthPrepass: false,
 	prepassColor: undefined,
+	mirrorPrepass: false,
 	largeWorld: false,
 	expectedObjects: 0,
 	gpuOcclusion: false,
