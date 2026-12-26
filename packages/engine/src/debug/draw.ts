@@ -260,6 +260,8 @@ export class DebugDraw extends SketchDebug implements ViewHolder {
 	private readonly shaders = new Set<string>();
 	/** The load of the shaders that the view asked for last needs, until it ends. */
 	private viewLoad: Promise<void> | undefined;
+	/** The code of the view that loads, and what runs once it shows. */
+	private loadingView: { readonly code: number; shown?: () => void } | undefined;
 	/** Ends the wait of that load without its answer, for `reason`. */
 	private endWait: ((reason: string) => void) | undefined;
 	/** True once the sketch has ended, when no view loads any more. */
@@ -401,10 +403,15 @@ export class DebugDraw extends SketchDebug implements ViewHolder {
 	/**
 	 * Sets the core's debug view, which the next recorded frame draws, and then runs `shown`. A view
 	 * whose shaders the thread that draws lacks waits for them first. When they do not load, the
-	 * view stays as it is and the error is reported. A later call for the view asks for them again.
+	 * view stays as it is and the error is reported. A later call for the view asks for them again,
+	 * and a call for the view that still loads leaves that load and its time limit as they are.
 	 */
 	private setView(code: number, shown?: () => void): void {
 		if (this.ended) return;
+		if (this.viewLoad && this.loadingView?.code === code) {
+			if (shown) this.loadingView.shown = shown;
+			return;
+		}
 		this.endWait?.('a later view replaced it');
 		const missing = shadersOf(code).filter((name) => !this.shaders.has(name));
 		const load = this.host.loadDebugShaders;
@@ -414,19 +421,21 @@ export class DebugDraw extends SketchDebug implements ViewHolder {
 			this.showView(code, shown);
 			return;
 		}
+		const view = { code, shown };
 		const loading = this.answered(load(missing)).then((failure) => {
 			if (failure === undefined) for (const name of missing) this.shaders.add(name);
 			// A later call replaced this one.
 			if (this.viewLoad !== loading) return;
 			this.viewLoad = undefined;
 			if (failure === undefined) {
-				this.showView(code, shown);
+				this.showView(code, view.shown);
 				return;
 			}
 			this.viewError = debugShaderError(failure);
 			this.host.failed?.(this.viewError);
 		});
 		this.viewLoad = loading;
+		this.loadingView = view;
 	}
 
 	/** The answer of `load`, or why there is none when the wait for it ends first. */

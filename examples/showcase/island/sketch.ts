@@ -29,6 +29,7 @@ import {
 import { CAMERA_LAYERS, SUN_LAYERS } from '../../lib/layers';
 import { createShowcaseEffects } from '../../lib/showcase-effects';
 import { createMoods, HOURS, isMood } from '../../lib/stage';
+import { loadStars } from '../../lib/stars';
 import { BIRD_COUNT, createBirds, ROOST_LAMPS } from './birds';
 import { createBounce } from './bounce';
 import { createIslandCloth } from './cloth';
@@ -605,6 +606,11 @@ export default defineSketch(
 			heading: HEADING,
 			turnAt: SUN_TURN,
 			sunHourAt: SUN_HOUR,
+			// The sky of a late summer night over the Mediterranean, with the Milky Way in the south.
+			starScale: 3,
+			starMap: () => loadStars(assets),
+			starLatitude: 40,
+			sunRightAscension: 160,
 			fogDensity: 0.00005,
 			// The haze lies low over the sea and thins above the hills, so the far water fades into the
 			// sky that it meets and the crowns stay clear.

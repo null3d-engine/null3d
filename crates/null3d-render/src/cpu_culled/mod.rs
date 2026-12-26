@@ -78,7 +78,7 @@
 //! With the depth prepass, each camera view first draws its opaque draws' depth, from the same
 //! index list and draw records, with each draw's own vertex shader and a fragment shader that
 //! writes nothing ([`Prepass::OwnVertexShader`], [`opaque`]). The opaque pass then shades only
-//! where its depth equals the prepass's.
+//! where its depth equals the prepass's. A mirror view draws its opaque draws once, without it.
 //!
 //! # Memory
 //!
@@ -130,8 +130,9 @@ use crate::final_pass::FinalIds;
 use crate::fog_volume::FogVolumeIds;
 use crate::frame::{
     AddedRows, CanvasOutput, FrameBuilder, FrameInput, HIDDEN, HaltFigures, KeyCounts,
-    MaterialStorage, MeshBuffers, ParityLists, RecordError, SceneSettings, StillMarks, UploadArena,
-    bind_frame_group, drawn_rows, joined_rows, out_of_memory, settled, unbound_buffer_bytes,
+    LayoutWanted, MaterialStorage, MeshBuffers, ParityLists, RecordError, SceneSettings,
+    StillMarks, UploadArena, bind_frame_group, drawn_rows, joined_rows, out_of_memory, settled,
+    unbound_buffer_bytes,
 };
 use crate::frame_graph::{
     DrawnViews, FrameGraph, GraphIds, PrepassColor, Role, ShadowPasses, TilePasses,
@@ -631,6 +632,8 @@ pub struct CpuCulledConfig {
     /// True to draw each camera view's opaque objects' depth in a depth prepass, before the opaque
     /// pass shades them.
     pub depth_prepass: bool,
+    /// True to draw the depth prepass in the mirror views too, for a benchmark that measures it.
+    pub mirror_prepass: bool,
     /// How a depth prepass that a screen step splits from the opaque pass starts the stand-in
     /// color that it never draws.
     pub prepass_color: PrepassColor,
@@ -654,6 +657,7 @@ impl Default for CpuCulledConfig {
             cell_culling: true,
             light_limits: LightLimits::default(),
             depth_prepass: false,
+            mirror_prepass: false,
             prepass_color: PrepassColor::default(),
             cascade_depth: CascadeDepth::default(),
             float16_targets: true,
@@ -675,20 +679,6 @@ pub const fn max_sources(max_texture_size: u32) -> u32 {
 
 /// Bits of a source in an index list entry: those below the cell index.
 pub const MAX_SOURCE_BITS: u32 = CELL_SHIFT;
-
-/// The layouts a frame builds besides the scene's, which its passes draw.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-struct LayoutWanted {
-    /// The outlined objects, which the outline view draws into the mask.
-    outlines: bool,
-    /// The objects whose material has a scatter radius, which the subsurface view draws.
-    scatters: bool,
-    /// The objects whose material keeps its display color, which the tone view draws into the
-    /// mask.
-    tones: bool,
-    /// True when the scene's draws get their motion pipelines.
-    motion: bool,
-}
 
 /// The kinds of view, each with culling of its own.
 const VIEW_KINDS: usize = 6;
@@ -874,6 +864,7 @@ impl CpuCulledRenderer {
             config.cascade_depth,
         );
         settings.set_depth_prepass(config.depth_prepass);
+        settings.set_mirror_prepass(config.mirror_prepass);
         settings.share_map_units(sizes::SHARED_MAP_UNITS as usize);
         settings.place_sky_light_buffers(ids::SKY_LIGHT_BUFFERS);
         Self {
@@ -1570,7 +1561,6 @@ impl CpuCulledRenderer {
                 input.batches,
                 place,
                 RESIDENT,
-                shadows.any(),
                 |slot, key| skins.sorted_pipeline(slot, key),
                 weighted,
                 moment,
@@ -1589,7 +1579,6 @@ impl CpuCulledRenderer {
                 input.batches,
                 place,
                 RESIDENT,
-                shadows.any(),
                 |_, _| SkinnedPipeline::NotSkinned,
                 None,
                 None,
@@ -1612,7 +1601,6 @@ impl CpuCulledRenderer {
                     input.batches,
                     place,
                     RESIDENT,
-                    shadows.any(),
                     |slot, key| skins.sorted_pipeline(slot, key),
                     None,
                     None,
@@ -2470,6 +2458,13 @@ impl CpuCulledRenderer {
             &self.physical_sky,
             ids::CLOUD_NOISE,
         )?;
+        physical_sky::record_stars(
+            &mut self.physical_sky,
+            &self.settings,
+            self.background
+                .stars_built(&self.pipelines, input.pipelines_built),
+            list,
+        )?;
         // The frame's texture work recorded the uploads, so a texture that a light's image copies
         // from is on the GPU by the time the frame's passes run.
         let array = self.settings.probes().array().map_or(0, |(id, _)| id);
@@ -2555,7 +2550,7 @@ impl CpuCulledRenderer {
             list,
             arena,
             &self.settings,
-            (self.physical_sky.group(), self.physical_sky.cloud_group()),
+            self.physical_sky.background_groups(),
             (&self.pipelines, input.pipelines_built),
             self.graph.cloud_steps(),
         )?;
@@ -2655,7 +2650,7 @@ impl CpuCulledRenderer {
                     streamed,
                 },
             )?;
-            let shadowed = self.layouts_shadowed.any();
+            let shadowed = self.settings.object_shading.drawn().shadows;
             if self.shadow.is_none() && self.cascades_held && shadowed {
                 // Receivers of point and spot light shadows read the cascades too: none now.
                 let (at, bytes) = arena.push(ShadowUniform::default().as_bytes())?;
@@ -2814,7 +2809,11 @@ impl CpuCulledRenderer {
                         background.record(list, group, &[slot, slot], Place::First, camera)?;
                     }
                     let starts = culling.culled(frame, view).bucket_starts();
-                    let shading = Shading::Lit { light_slot };
+                    let shading = if settings.draws_alone(view) {
+                        Shading::Alone { light_slot }
+                    } else {
+                        Shading::Lit { light_slot }
+                    };
                     let hidden = hidden_in(view);
                     // The opaque pass runs before the copy of its depth, so a material that reads
                     // the depth binds the blank texel here and the copy in the transparent pass.
@@ -3396,6 +3395,8 @@ impl FrameBuilder for CpuCulledRenderer {
     }
 
     fn cull(&mut self, input: &FrameInput<'_>) -> Result<(), RecordError> {
+        self.pipelines
+            .set_builds_ahead(self.settings.builds_ahead());
         // The capture views of a probe that captures in this frame cull with the others.
         self.settings.prepare_probe_capture(input.frame);
         // A view's turn moves on before the frame culls it: the objects it draws are the ones its
@@ -3480,6 +3481,7 @@ impl FrameBuilder for CpuCulledRenderer {
         let switches = self.settings.switches();
         self.graph
             .hold_builds(switches.next().map(|_| switches.drawn()));
+        self.graph.set_mirrors_alone(switches.drawn().alone);
         let waiting = (self.layout.waiting().iter())
             .chain(self.casters.waiting())
             .chain(self.sorted.waiting())
@@ -3489,17 +3491,14 @@ impl FrameBuilder for CpuCulledRenderer {
         let skinned_appear =
             self.skins
                 .open_when_built(&self.pipelines, waiting, input.pipelines_built);
-        // The lit templates switch to or from their builds that shade area lights.
-        let area_switched = self
-            .settings
-            .update_area_shading(&mut self.pipelines, input.pipelines_built);
         let particles_changed = self.settings.particles_mut().take_changed();
-        let clouds_switched = self
-            .settings
-            .update_cloud_shading(&mut self.pipelines, input.pipelines_built);
-        let parallax_switched = self
-            .settings
-            .update_parallax(&mut self.pipelines, input.pipelines_built);
+        let objects_switched = self.settings.step_objects(
+            shadows.any(),
+            at_once,
+            lost,
+            &self.pipelines,
+            input.pipelines_built,
+        );
         let wanted = LayoutWanted {
             outlines,
             scatters,
@@ -3507,23 +3506,27 @@ impl FrameBuilder for CpuCulledRenderer {
             motion,
         };
         let objects_changed = particles_changed
-            || clouds_switched
-            || parallax_switched
+            || objects_switched
             || input.structure_changed
             || !self.layout.built
-            || area_switched
             || shadows != self.layouts_shadowed
-            || wanted.outlines != self.layouts_outlined
-            || wanted.scatters != self.layouts_scattered
-            || wanted.tones != self.layouts_toned
-            || wanted.motion != self.layouts_moving
+            || outlines != self.layouts_outlined
+            || scatters != self.layouts_scattered
+            || tones != self.layouts_toned
+            || motion != self.layouts_moving
             || lost
             || self.redraws_wanted() != self.redraws_built
             || picking != self.layouts_picked
             || skinned_appear
             || self.pieces_switched;
-        if objects_changed || builds_switched {
+        if objects_changed || builds_switched || self.settings.object_shading.asks() {
             self.settings.listed_builds(input.frame, !objects_changed);
+            if self.settings.object_shading.waits() {
+                self.settings.object_shading.list(&mut self.pipelines);
+                let listed = self.rebuild_layout(input, shadows, wanted, picking);
+                self.settings.object_shading.listed(&mut self.pipelines);
+                listed?;
+            }
             self.rebuild_layout(input, shadows, wanted, picking)?;
         }
         self.add_culled_views()?;
@@ -3727,6 +3730,8 @@ impl FrameBuilder for CpuCulledRenderer {
     }
 
     fn record(&mut self, input: &FrameInput<'_>) -> Result<bool, RecordError> {
+        self.pipelines
+            .set_builds_ahead(self.settings.builds_ahead());
         self.settings.set_still(self.lists.still());
         let forecast = self.upload_bound() + LinesPass::upload_bytes(&input.lines);
         let active = crate::frame::active_sources(input);

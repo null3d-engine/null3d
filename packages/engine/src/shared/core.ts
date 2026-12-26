@@ -44,6 +44,7 @@ export interface CoreGlue extends CoreErrors {
 		cellCulling: boolean,
 		depthPrepass: boolean,
 		prepassColor: number,
+		mirrorPrepass: boolean,
 		skinning: number,
 		indexInstances: boolean,
 		largeWorld: boolean,
@@ -1036,6 +1037,11 @@ export interface CoreGlue extends CoreErrors {
 	 * that draw neither; else the first such frame frees them.
 	 */
 	setKeepSkyTiers(keep: boolean): number;
+	/**
+	 * Says whether the next frame builds another preset's pipelines ahead, and whether such builds
+	 * stall the frames, so that the core knows which pipelines the thread that draws may hold.
+	 */
+	setBuildsAhead(ahead: boolean, stalled: boolean): number;
 	/** Removes the scene pass of a view place, or fails with the render graph's error. */
 	removeScenePass(place: number): number;
 	/** Switches the scene pass of a view place on or off. */
@@ -1768,6 +1774,7 @@ const REQUIRED_FUNCTIONS: readonly (keyof CoreGlue)[] = [
 	'setPhysicalSky',
 	'setCloudSteps',
 	'setKeepSkyTiers',
+	'setBuildsAhead',
 	'removeScenePass',
 	'setScenePassEnabled',
 	'setScenePassEvery',

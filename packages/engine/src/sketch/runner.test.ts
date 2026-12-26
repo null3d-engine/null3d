@@ -142,6 +142,7 @@ const KEPT_ARGUMENTS = new Set([
 	'setCanvasOutput',
 	'drawDebugLines',
 	'setKeepSkyTiers',
+	'setBuildsAhead',
 	'setBounceRays',
 	'setContactSteps',
 	'pipelinesReplaced',
@@ -882,6 +883,7 @@ async function start(
 				joinEffects: true,
 				depthPrepass: false,
 				prepassColor: C.PREPASS_COLOR_LOAD,
+				mirrorPrepass: false,
 				skinning: C.SKINNING_VERTEX,
 				indexInstances: false,
 				shadowDepthBits: 16,
@@ -3279,6 +3281,69 @@ describe('SketchRunner', () => {
 				expect(Atomics.load(control.slots, Slot.HeldFrame)).toBe(4);
 			}
 		});
+	});
+
+	it('records the frames of warm-ups in the setup before it ends, though a debug view loads', async () => {
+		type Inner = { frame(play?: boolean): number; readonly started: boolean };
+		const inner = SketchRunner.prototype as unknown as Inner;
+		const record = inner.frame;
+		/** Whether the setup had ended at each frame that a warm-up in the setup recorded. */
+		const ended: boolean[] = [];
+		const frame = spyOn(inner, 'frame').mockImplementation(function (this: Inner, play) {
+			if (play === false) ended.push(this.started);
+			return record.call(this, play);
+		});
+		try {
+			const { stopDrawing } = await start(
+				({ scene, debug }) => {
+					void scene.warmUp();
+					debug.view('normals');
+					void scene.warmUp();
+					return {};
+				},
+				undefined,
+				{
+					drawing: { presentedMs: 16, completedMs: 16 },
+					loadDebugShaders: () => Bun.sleep(30).then(() => undefined),
+				},
+			);
+			await Bun.sleep(50);
+			stopDrawing();
+			expect(ended).toEqual([false, false]);
+		} finally {
+			frame.mockRestore();
+		}
+	});
+
+	it('ends a warm-up during play only once the debug view that loads shows', async () => {
+		let arrive: (failure?: string) => void = () => {};
+		const { runner, control, stopDrawing } = await start(() => ({}), undefined, {
+			drawing: { presentedMs: 16, completedMs: 16 },
+			loadDebugShaders: () => new Promise((resolve) => (arrive = resolve)),
+		});
+		let now = 0;
+		const play = async (frames: number) => {
+			for (let k = 0; k < frames; k++) {
+				now += 16;
+				Atomics.store(control.slots, Slot.FramesPublished, runner.step(now));
+				Atomics.notify(control.slots, Slot.FramesPublished);
+				await Bun.sleep(5);
+			}
+		};
+		try {
+			await play(2);
+			runner.context.debug.view('normals');
+			let warm = false;
+			const warmUp = runner.context.scene.warmUp().then(() => (warm = true));
+			await play(20);
+			expect(warm).toBe(false);
+			arrive();
+			await play(20);
+			expect(warm).toBe(true);
+			await warmUp;
+		} finally {
+			stopDrawing();
+		}
 	});
 
 	it('records the scene again when the GPU is lost while the setup waits for its pipelines', async () => {
@@ -6382,7 +6447,7 @@ describe('SketchRunner and quality presets', () => {
 			const passes = { [morph('medium')]: [2, 0], [morph('high')]: [12, 3] };
 			const seen = new Map<number, number>();
 			let last = 0;
-			const { runner, metrics, stopDrawing } = await start(
+			const { runner, calls, metrics, stopDrawing } = await start(
 				({ engine }) => {
 					engine.settleAfter(growth);
 					return {};
@@ -6420,6 +6485,14 @@ describe('SketchRunner and quality presets', () => {
 			const counted = (runner as unknown as { ahead: aheadModule.BuildsAhead }).ahead;
 			expect(counted.switchPipelines('high')).toBe(15);
 			expect(counted.switchPipelines('medium')).toBe(2);
+			// The core hears of the stall before the first frame, and of each frame that only counts.
+			const told = calls
+				.filter((call) => call[0] === 'setBuildsAhead')
+				.map((call) => call.slice(1));
+			expect(told[0]).toEqual([false, true]);
+			expect(told.every(([, stalled]) => stalled)).toBe(true);
+			expect(told.filter(([ahead]) => ahead).length).toBeGreaterThanOrEqual(4);
+			expect(told.at(-1)).toEqual([false, true]);
 		},
 		scaledBudget(10_000),
 	);

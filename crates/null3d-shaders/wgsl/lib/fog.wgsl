@@ -38,6 +38,36 @@ struct Fog {
     background: f32,
     /// The fog's curve: `OFF`, `LINEAR`, `EXP2` or `EXPONENTIAL`.
     curve: u32,
+    /// In a view that draws a planar reflection, the place of the camera's mirror image relative to
+    /// the camera, and 1 in `w`. 0 in every other view.
+    mirror: vec4f,
+}
+
+/// Where the way through the air to a point starts, relative to the camera: at the camera, or on
+/// the mirror in a view that draws a reflection. The mirror's own surface shows the air between the
+/// camera and the mirror, so the reflection holds only the air behind the mirror. `mirror` is
+/// `Fog.mirror`. The mirror stands halfway between the camera and its image.
+fn way_start(mirror: vec4f, relative_position: vec3f) -> vec3f {
+    if (mirror.w == 0.0) {
+        return vec3f(0.0);
+    }
+    let apart = dot(mirror.xyz, mirror.xyz);
+    let share = 0.5 * apart / max(apart - dot(relative_position, mirror.xyz), 1e-6);
+    return mix(mirror.xyz, relative_position, clamp(share, 0.0, 1.0));
+}
+
+/// The way through the fog between two places relative to the camera, scaled by the mean density
+/// along it where the fog thins with height. `rise` is the first place's height over the camera.
+fn fog_path(fog: Fog, way: vec3f, rise: f32) -> f32 {
+    let path = length(way);
+    if (fog.shape.z == 0.0) {
+        return path;
+    }
+    let share = fog.shape.w * fog_height_ratio(fog.shape.z * way.y);
+    if (rise == 0.0) {
+        return path * share;
+    }
+    return path * share * exp(min(-fog.shape.z * rise, 40.0));
 }
 
 /// The factor of linear fog: 0 up to `near`, 1 from `far`, and a smooth step between them. `near`
@@ -75,18 +105,34 @@ fn fog_height_ratio(climb: f32) -> f32 {
     return select(exact, 1.0 + climb * (climb / 6.0 - 0.5), abs(climb) < SERIES_LIMIT);
 }
 
+/// The factor that a stretch of `path` through the fog adds behind a stretch of `before`, which
+/// something else already draws. Laid over each other, the two hide as much as one stretch of both
+/// lengths hides.
+fn fog_behind(fog: Fog, before: f32, path: f32) -> f32 {
+    let k = fog.color.w * path;
+    let exponential = 1.0 - exp(-select(k, k * (k + 2.0 * fog.color.w * before), fog.curve == EXP2));
+    let clear = 1.0 - smoothstep(fog.shape.x, fog.shape.y, before);
+    let whole = 1.0 - smoothstep(fog.shape.x, fog.shape.y, before + path);
+    return select(exponential, 1.0 - whole / max(clear, 1e-4), fog.curve == LINEAR);
+}
+
 /// The factor of the scene's `fog` at a point, by its position relative to the camera: 0 where
 /// the scene has no fog. The curve takes the point's distance, scaled by the mean density along
 /// the way where the fog thins with height. Fog at its base density hides as much over that path
 /// as the fog hides on the way to the point.
+///
+/// In a reflection the factor is what the way behind the mirror adds. With the fog that the
+/// mirror's surface takes over the way before it, the two hide as much as the whole way hides.
 fn fog_factor(fog: Fog, relative_position: vec3f) -> f32 {
     if (fog.curve == OFF) {
         return 0.0;
     }
-    var path = length(relative_position);
-    if (fog.shape.z != 0.0) {
-        path *= fog.shape.w * fog_height_ratio(fog.shape.z * relative_position.y);
+    if (fog.mirror.w != 0.0) {
+        let start = way_start(fog.mirror, relative_position);
+        let before = fog_path(fog, start, 0.0);
+        return fog_behind(fog, before, fog_path(fog, relative_position - start, start.y));
     }
+    let path = fog_path(fog, relative_position, 0.0);
     let k = fog.color.w * path;
     let exponential = 1.0 - exp(-select(k, k * k, fog.curve == EXP2));
     return select(exponential, smoothstep(fog.shape.x, fog.shape.y, path), fog.curve == LINEAR);
@@ -97,7 +143,14 @@ fn fog_factor(fog: Fog, relative_position: vec3f) -> f32 {
 /// brightest toward the sun. `light_direction` is the unit direction that the sun's light travels,
 /// and `light_color` its exposed color.
 fn fog_color(fog: Fog, relative_position: vec3f, light_direction: vec3f, light_color: vec3f) -> vec3f {
-    let toward_sun = max(dot(normalize(relative_position), -light_direction), 0.0);
+    let way = relative_position - way_start(fog.mirror, relative_position);
+    return fog_color_along(fog, way, light_direction, light_color);
+}
+
+/// The color of the scene's `fog` along `way`, the way that the view takes through it, as
+/// `fog_color` gives it toward a point.
+fn fog_color_along(fog: Fog, way: vec3f, light_direction: vec3f, light_color: vec3f) -> vec3f {
+    let toward_sun = max(dot(normalize(way), -light_direction), 0.0);
     // A glow of power zero fills every direction alike. `pow` of zero raised to zero is undefined
     // on some GPUs, which turned the glow, and so the whole sky, black away from the sun, so such
     // a glow takes its value without a power.
@@ -114,13 +167,19 @@ fn apply_fog(c: vec3f, fog_color: vec3f, factor: f32) -> vec3f {
     return mix(c, fog_color, factor);
 }
 
+/// The place relative to the camera that a background takes its fog at: `far` along `direction` from
+/// where the view starts, which is the camera's mirror image in a view that draws a reflection.
+fn background_place(fog: Fog, direction: vec3f, far: f32) -> vec3f {
+    return fog.mirror.xyz * fog.mirror.w + normalize(direction) * far;
+}
+
 /// The share of fog over the background along `direction`, `far` from the camera, from 0, no fog,
 /// to `fog.background`, the most that the background takes. It is the fog that a surface at that
 /// distance takes, so the far edge of the land and the sky behind it meet on one color. The
 /// direction's rise shortens the path through fog that thins with height, which leaves the sky
 /// overhead lighter than the haze at the horizon.
 fn background_share(fog: Fog, direction: vec3f, far: f32) -> f32 {
-    return fog.background * fog_factor(fog, normalize(direction) * far);
+    return fog.background * fog_factor(fog, background_place(fog, direction, far));
 }
 
 /// A background's exposed linear color after the fog, mixed toward the fog's own as the mesh
@@ -138,9 +197,35 @@ fn fogged_background(
     if share <= 0.0 {
         return color;
     }
-    let relative = normalize(direction) * far;
+    let relative = background_place(fog, direction, far);
     let fogged = fog_color(fog, relative, light_direction, light_color);
     return mix(color, fogged, share);
+}
+
+/// The exposed linear color of a background that is a picture on the screen, after the fog. Such a
+/// picture has no place in the world, so all of it takes the fog of a surface `far` away along the
+/// horizon, where the land meets it. In a view that draws a reflection, the mirror's surface shows
+/// the part of that fog up to the mirror, and the picture takes the rest. The part up to the mirror
+/// follows `direction`, the way that the pixel looks.
+fn fogged_picture(
+    fog: Fog,
+    color: vec3f,
+    direction: vec3f,
+    far: f32,
+    light_direction: vec3f,
+    light_color: vec3f,
+) -> vec3f {
+    if (fog.curve == OFF || fog.background <= 0.0) {
+        return color;
+    }
+    let horizon = vec3f(0.0, 0.0, -far);
+    var before = 0.0;
+    if (fog.mirror.w != 0.0) {
+        before = fog_path(fog, way_start(fog.mirror, background_place(fog, direction, far)), 0.0);
+    }
+    let behind = max(fog_path(fog, horizon, 0.0) - before, 0.0);
+    let share = fog.background * fog_behind(fog, before, behind);
+    return mix(color, fog_color_along(fog, horizon, light_direction, light_color), share);
 }
 
 /// A cloud over the background, after the fog that the background takes: the cloud's own exposed

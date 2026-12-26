@@ -25,6 +25,10 @@ struct Uniforms {
     // the mesh's own normals hold at the blade's edges.
     fold: f32,
     keel: f32,
+    // The distances from the camera past which no grass draws and none casts a shadow, in meters: 0
+    // for no limit.
+    drawDistance: f32,
+    shadowDistance: f32,
 }
 
 var wind: texture_2d_array<f32>;
@@ -385,6 +389,37 @@ fn tuft_density(place: vec3f, eye: vec3f) -> f32 {
 fn tuft_kept(place: vec3f, eye: vec3f) -> bool {
     return tuft_hash(place) < tuft_density(place, eye);
 }
+
+/// The height of a tuft's tall blades at a size and a clump height of 1, in meters.
+const TUFT_GROWN: f32 = 0.45;
+/// The height of a tuft in the picture, in pixels, at which it begins to shrink and at which it is
+/// gone. A shadow map counts its own texels in the same way.
+const PIXELS_WHOLE: f32 = 2.0;
+const PIXELS_GONE: f32 = 1.0;
+/// The share of a distance limit past which the tufts begin to shrink.
+const LIMIT_FADE: f32 = 0.8;
+/// The part of the fade that one tuft takes to shrink, so the tufts do not go all at once.
+const SHRINK: f32 = 0.3;
+
+/// How much of the grass stands for its height in the picture, from 0 to 1. `tall` is the tuft's
+/// height scale, `depth` its distance along the view, and `scale` the pixels that one meter spans
+/// at a depth of 1.
+fn share_by_size(tall: f32, depth: f32, scale: f32) -> f32 {
+    return smoothstep(PIXELS_GONE, PIXELS_WHOLE, TUFT_GROWN * tall * scale / max(depth, 1e-3));
+}
+
+/// How much of the grass stands inside a distance limit in meters, from 0 to 1. A limit of 0 is
+/// none.
+fn share_by_limit(away: f32, limit: f32) -> f32 {
+    return 1.0 - select(0.0, smoothstep(limit * LIMIT_FADE, limit, away), limit > 0.0);
+}
+
+/// The height that a tuft keeps, from 0 to 1, where `share` of the grass stands. The tufts of high
+/// hash shrink into the ground first, one after another. `density` is the share of the tufts that
+/// draw at the place.
+fn tuft_height_kept(place: vec3f, density: f32, share: f32) -> f32 {
+    return saturate((share * (1.0 + SHRINK) - tuft_hash(place) / density) / SHRINK);
+}
 // </tuft-density>
 
 /// A tuft's reach from its root, in meters: the farthest that a blade of the biggest tuft lies from
@@ -416,6 +451,15 @@ fn vertexOffset(input: VertexInput) -> vec3f {
     // A far tuft draws a share of the time. The tufts that the share leaves out collapse to their
     // root, so WebGL2's batch draws the same hill that the compute list builds.
     var width = 1.0;
+    let away = length(root - camera.position);
+    // The matrix of a light's view is its own, where the camera's view holds one matrix twice.
+    let in_light = any(engine_frame.view_proj[0] != engine_frame.camera_view_proj[0])
+        || any(engine_frame.view_proj[1] != engine_frame.camera_view_proj[1]);
+    var share = share_by_limit(away, material.drawDistance);
+    if (in_light) {
+        share *= share_by_limit(away, material.shadowDistance);
+    }
+    var density = 1.0;
     if (material.cull > 0.5) {
         if (!tuft_kept(root, camera.position)) {
             return -input.position;
@@ -438,7 +482,24 @@ fn vertexOffset(input: VertexInput) -> vec3f {
             || clip.y < -clip.w - reach || clip.y > clip.w + reach) {
             return -input.position;
         }
-        width = 1.0 / tuft_density(root, camera.position);
+        density = tuft_density(root, camera.position);
+        width = 1.0 / density;
+        // A tuft that is too small in the picture shrinks away, in the camera's view and in every
+        // shadow map. One that is too small for a shadow map's own texels casts no shadow there.
+        let tall = length(object.worldMatrix[1].xyz);
+        let depth = (engine_frame.camera_view_proj * vec4f(relative, 1.0)).w;
+        share *= share_by_size(
+            tall, depth, abs(engine_frame.projection[1].y) * engine_frame.camera_target.y * 0.5,
+        );
+        if (in_light) {
+            let rows = transpose(engine_frame.view_proj);
+            share *= share_by_size(tall, clip.w, length(rows[1].xyz) * engine_frame.target_size.y * 0.5);
+        }
+    }
+    // A shrinking tuft sinks to its root as a whole, with its bend.
+    let kept = tuft_height_kept(root, density, share);
+    if (kept <= 0.0) {
+        return -input.position;
     }
     var offset = vec3f(0.0);
     if (material.windStrength > 0.0) {
@@ -474,7 +535,6 @@ fn vertexOffset(input: VertexInput) -> vec3f {
             // past the sway distance stands still and its shadow keeps the layer that a far
             // cascade cached.
             if (material.swayDistance > 0.0) {
-                let away = length(root - camera.position);
                 bend *= 1.0 - smoothstep(material.swayDistance * 0.8, material.swayDistance, away);
             }
             if (bend > 0.0) {
@@ -491,12 +551,12 @@ fn vertexOffset(input: VertexInput) -> vec3f {
     // Wide blades that stand close hide each other, so the tuft also spreads out from its root.
     let side = input.colors.rg - 0.5;
     let wide = 2.0 * length(side) * (width - 1.0);
-    let most = WIDEN_MOST * length(root - camera.position);
+    let most = WIDEN_MOST * away;
     let gain = (width - 1.0) * min(1.0, most / max(wide, 1e-6));
     let wider = side * gain + (input.position.xz - side) * (TUFT_SPREAD * (width - 1.0));
     offset.x += wider.x;
     offset.z += wider.y;
-    return offset;
+    return offset * kept - input.position * (1.0 - kept);
 }
 
 fn surface(input: SurfaceInput) -> Surface {

@@ -485,6 +485,13 @@ export const ENGINE_PARTS: readonly EnginePart[] = [
 		loadedBy: 'page-assets.js',
 		onFirstCall: true,
 	},
+	// The maker of a star map loads with the first map.
+	{
+		name: 'page-star-map.js',
+		module: 'scene/star-map.ts',
+		loadedBy: 'page-assets.js',
+		onFirstCall: true,
+	},
 	{ name: 'page-panorama.js', module: 'scene/panorama.ts', loadedBy: 'page-sketch-runner.js' },
 	{ name: 'page-sprites.js', module: 'scene/sprites.ts', loadedBy: 'page-sketch-runner.js' },
 	{ name: 'page-lines.js', module: 'scene/lines.ts', loadedBy: 'page-sketch-runner.js' },
@@ -665,6 +672,12 @@ export const ENGINE_PARTS: readonly EnginePart[] = [
 	{
 		name: 'sketch-worker-builtin-environments.js',
 		module: 'scene/builtin-environments.ts',
+		loadedBy: 'sketch-worker-assets.js',
+		onFirstCall: true,
+	},
+	{
+		name: 'sketch-worker-star-map.js',
+		module: 'scene/star-map.ts',
 		loadedBy: 'sketch-worker-assets.js',
 		onFirstCall: true,
 	},

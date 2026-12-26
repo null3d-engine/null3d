@@ -275,6 +275,9 @@ pub(super) struct Bucket {
     /// The id of its render pipeline. In the casters' layout, the pipeline that draws into the
     /// shadow cascades, or 0 while the cascades are off.
     pub(super) pipeline: u32,
+    /// The id of the render pipeline that draws it in a view without the depth prepass that the
+    /// other views have.
+    pub(super) alone: u32,
     /// The id of the render pipeline that draws its depth in the depth prepass or the occluders'
     /// pass, or 0 for a bucket that the pass leaves out. In the outlined layout, the pipeline that
     /// marks the parts that nothing hides, after `pipeline` marked every part. In the casters'
@@ -1501,7 +1504,7 @@ impl Layout {
             if pipeline.sorts() {
                 return None;
             }
-            let receives = shadows.any() && object & flags::RECEIVE_SHADOWS != 0;
+            let receives = object & flags::RECEIVE_SHADOWS != 0;
             let pipeline = settings.receiving(pipeline, receives);
             let pipeline = settings.area_key(pipeline);
             let group = settings.texture_group(material, pipeline);
@@ -1803,6 +1806,8 @@ impl Layout {
                     )
                 }
                 Drawn::Casters => shadows.pipelines(pipelines, pipeline),
+                // The camera's passes never draw a surface that only casts shadows.
+                Drawn::Scene if settings.only_casts(material) => (0, 0),
                 Drawn::Scene => {
                     let masked = pipeline.mask_prepass_fits() && cuts_mask(material);
                     pipelines.opaque_with(pipeline, targets, prepass, masked)
@@ -1815,6 +1820,7 @@ impl Layout {
         let pipelines_of = |pipelines: &mut PipelineCache, pipeline: DrawKey, material: u32| {
             pipelines_in(pipelines, pipeline, material, targets, prepass)
         };
+        let alone = drawn == Drawn::Scene && builds.alone;
         // A bucket that fades with a build that can never draw leaves its levels to switch at once.
         if pipelines.lacks_any() && !self.codes {
             drop_lost_fades(key_counts, |key, material| {
@@ -1847,13 +1853,17 @@ impl Layout {
                     pipeline
                 };
                 let (first, second) = pipelines_in(pipelines, pipeline, material, targets, prepass);
-                self.coming
-                    .extend([first, second].into_iter().filter(|&id| id != 0));
+                let alone = next.alone.then(|| pipelines.alone(first, second));
+                let ids = [first, second, alone.unwrap_or(0)];
+                self.coming.extend(ids.into_iter().filter(|&id| id != 0));
             }
         }
         if settings.lists_fades() && !self.index_instances {
             for (pipeline, material) in measured_fade_pipelines(key_counts, levels, whole) {
-                pipelines_of(pipelines, pipeline, material);
+                let (first, second) = pipelines_of(pipelines, pipeline, material);
+                if alone {
+                    pipelines.alone(first, second);
+                }
             }
         }
         self.waiting.clear();
@@ -1863,8 +1873,9 @@ impl Layout {
             }
             if let Some((pipeline, _, _, _, material, _)) = any_key(slot as usize) {
                 let (first, second) = pipelines_of(pipelines, pipeline, material);
-                self.waiting
-                    .extend([first, second].into_iter().filter(|&id| id != 0));
+                let alone = alone.then(|| pipelines.alone(first, second));
+                let ids = [first, second, alone.unwrap_or(0)];
+                self.waiting.extend(ids.into_iter().filter(|&id| id != 0));
             }
         }
 
@@ -2096,6 +2107,11 @@ impl Layout {
                     (pipelines.id(pipeline.in_pass(targets)), 0, false)
                 }
             };
+            let alone = if alone {
+                pipelines.alone(pipeline, prepass)
+            } else {
+                pipeline
+            };
             let base = if by_index { &mut indexed } else { &mut copied };
             self.parallax |= parallax;
             // The pass targets that this bucket's material samples, so a pass that draws the
@@ -2116,6 +2132,7 @@ impl Layout {
             let record = feature.and_then(|id| settings.feature_instances().record(id));
             self.buckets.push(Bucket {
                 pipeline,
+                alone,
                 prepass,
                 prepass_own,
                 // A feature-instance draw takes the count that its add-on gives, which the
@@ -3703,7 +3720,9 @@ mod tests {
     /// to it, so they stop drawing where it takes over, and the levels after it still draw.
     #[test]
     fn a_level_that_only_casts_shadows_keeps_its_place_in_the_set() {
-        use null3d_core::levels::Switch;
+        use null3d_core::levels::{AT_ONCE, Switch};
+        /// The place of the switch word in a bucket's record.
+        const SWITCH_WORD: usize = 14;
 
         // Whether each level's bucket has a pipeline, with the first level's features given.
         let drawn_levels = |only_casts_first: bool| {
@@ -3763,6 +3782,9 @@ mod tests {
                 .levels
                 .next
                 .expect("the first level links to the second");
+            // The culling shader's record of the second level says that it takes over at once.
+            let word = layout.bucket_records[next as usize * BUCKET_WORDS as usize + SWITCH_WORD];
+            assert_eq!(word, AT_ONCE | Switch::Error as u32);
             [bucket.pipeline, layout.buckets[next as usize].pipeline].map(|id| id != 0)
         };
         assert_eq!(drawn_levels(true), [false, true]);

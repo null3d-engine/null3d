@@ -1,7 +1,7 @@
 // The first switch to a debug view downloads its shader file. Until the file is there, the canvas
 // must keep the normal picture while the sketch runs on, and then it must show the view. When the
 // file does not load, the normal picture must stay and a coded error must come. A second request
-// must then load the file and show the view. A held picture must show the view that the sketch asked
+// must then load the file and show the view. A warm-up must wait for the view that loads. A held picture must show the view that the sketch asked
 // for, or fail.
 import { expect, type Page, test } from '@playwright/test';
 import { holdResult } from '../../packages/cli/src/page.js';
@@ -35,6 +35,10 @@ const askNormals = (page: Page) =>
 const lastFrame = (page: Page) =>
 	page.evaluate(() => (globalThis as unknown as { lastFrame: number }).lastFrame);
 
+/** True once the scene's warm-up after the last call for a view has ended. */
+const isWarm = (page: Page) =>
+	page.evaluate(() => (globalThis as unknown as { warm: boolean }).warm);
+
 /** True when each channel of `color` is within 2 of `wanted`. */
 const near = (color: number[], wanted: number[]) =>
 	color.every((channel, at) => Math.abs(channel - (wanted[at] ?? 0)) <= 2);
@@ -67,6 +71,7 @@ for (const gpu of ['webgpu', 'webgl2'] as const)
 			const before = await lastFrame(page);
 			for (let look = 0; look < 10; look++) expect(near(await middle(page), RED)).toBe(true);
 			expect(await lastFrame(page), 'the sketch runs on').toBeGreaterThan(before + 5);
+			expect(await isWarm(page), 'a warm-up waits for the view').toBe(false);
 			release();
 			const seen: number[][] = [];
 			await expect
@@ -77,6 +82,7 @@ for (const gpu of ['webgpu', 'webgl2'] as const)
 				.toBe(true);
 			// No look between the two pictures shows a frame without the square.
 			expect(seen.filter((color) => !near(color, RED) && !near(color, FACING))).toEqual([]);
+			await expect.poll(() => isWarm(page)).toBe(true);
 		});
 
 		test(`a debug view whose shaders do not load keeps the picture and gives E1451, and the next call loads them, on ${gpu}, ${mode.name}`, async ({
@@ -90,6 +96,7 @@ for (const gpu of ['webgpu', 'webgl2'] as const)
 			await routeUntilEnded(page.context(), VIEW_FILE, (route) => route.abort());
 			await page.goto(`debug-view-load.html?gpu=${gpu}&${mode.query}`);
 			await page.locator('body[data-drawn]').waitFor();
+			await expect.poll(async () => near(await middle(page), RED)).toBe(true);
 			await askNormals(page);
 			await expect.poll(() => errors.length).toBeGreaterThan(0);
 			expect(errors[0]).toContain("the debug drawing 'debug_view' did not load");

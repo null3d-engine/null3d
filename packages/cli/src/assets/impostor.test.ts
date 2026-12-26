@@ -117,7 +117,6 @@ describe('parseImpostorArgs', () => {
 			keep: 1,
 			mip: 0,
 			occlusion: 0,
-			normalTrim: { viewer: 0, up: 0 },
 		});
 	});
 
@@ -141,15 +140,10 @@ describe('parseImpostorArgs', () => {
 		] as const)
 			for (const value of bad) expect(() => settings(option, value)).toThrow(`${option} takes`);
 		expect(settings('--occlusion', '1').occlusion).toBe(1);
-		expect(settings('--normal-trim-viewer', '0.4').normalTrim).toEqual({ viewer: 0.4, up: 0 });
-		expect(settings('--normal-trim-up', '0.5').normalTrim).toEqual({ viewer: 0, up: 0.5 });
 		for (const value of ['-0.1', '1.1', 'much', ''])
 			expect(() => settings('--occlusion', value)).toThrow(
 				'--occlusion takes a number from 0 to 1',
 			);
-		for (const option of ['--normal-trim-viewer', '--normal-trim-up'])
-			for (const value of ['-0.1', '1', 'much', ''])
-				expect(() => settings(option, value)).toThrow(UsageError);
 	});
 
 	it('names the three files after the model', () => {
@@ -379,7 +373,7 @@ describe('assets impostor', () => {
 		);
 		const atlas = octahedralAtlas(9);
 		expect(file.version).toBe(IMPOSTOR_FILE_VERSION);
-		expect(file.version).toBe(5);
+		expect(file.version).toBe(6);
 		expect(file.atlas).toEqual(atlas);
 		expect(file.texels).toBe(8);
 		expect(file.color).toBe('square-impostor-color.png');
@@ -419,7 +413,7 @@ describe('assets impostor', () => {
 		expect(Array.from(surface.data)).toEqual(Array.from(uprightImage(bake.surface).data));
 		// The square faces +z, so the front view draws it red, and some texels stay empty.
 		expect(color.data.some((byte, i) => i % 4 === 0 && byte === 255)).toBe(true);
-		expect(color.data.some((byte, i) => i % 4 === 3 && byte === 0)).toBe(true);
+		expect(surface.data.some((byte, i) => i % 4 === 3 && byte === 0)).toBe(true);
 	});
 
 	it('hands each light setting to the bake', async () => {
@@ -445,8 +439,6 @@ describe('assets impostor', () => {
 			for (const [options, light] of [
 				[[], {}],
 				[['--occlusion', '0.8'], { occlusion: 0.8 }],
-				[['--normal-trim-viewer', '0.4'], { normalTrim: { viewer: 0.4 } }],
-				[['--normal-trim-up', '0.5'], { normalTrim: { up: 0.5 } }],
 			] as const) {
 				const out = join(scratch, 'light-out');
 				expect(await run([path, '--out', out, '--views', '9', '--texels', '16', ...options])).toBe(
@@ -462,8 +454,8 @@ describe('assets impostor', () => {
 		} finally {
 			log.mockRestore();
 		}
-		// Every setting changes the atlases, so none is lost on the way.
-		expect(seen.size).toBe(4);
+		// The setting changes the atlases, so it is not lost on the way.
+		expect(seen.size).toBe(2);
 	});
 
 	it('hands the samples, the kept leaves and the texture level to the bake', async () => {

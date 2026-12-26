@@ -243,14 +243,14 @@ export default defineSketch(({ post }) => {
 - Each level spreads light twice as far as the one before. The eighth spreads it over about a quarter of the canvas's shorter side, and the tenth over all of it. The engine divides the weights by their sum. Levels past the last one with a weight cost nothing.
 - The glow keeps its size as a share of the screen at any pixel ratio, render scale and orientation. The quality setting `bloomSize` sets how many texels the chain's largest level has, which trades the glow's detail for cost.
 - A setting that a call leaves out keeps its value, also while bloom is off. `post.set({ bloom: {} })` turns bloom on with the values it had.
-- Bloom takes no more light from a pixel than a ceiling: 128 times the larger of white and the threshold's upper edge, `threshold` plus `knee`, after the exposure. So a sun's or a moon's disc gives a soft, round glow. A light past the ceiling glows as a light at the ceiling does. For a wider glow around it, raise `intensity`.
+- Bloom holds back a small, very bright light, so a sun's or a moon's disc gives a soft, round glow. The hold starts gently at the larger of white and the threshold's upper edge, `threshold` plus `knee`, after the exposure: a lone lamp 60 times as bright glows 30% less than its light would give if it is one pixel in radius, and 7% less at 5 pixels. From 50 times that value it is strong, and a light 10 times brighter glows about 1.3 times as strongly. A wide bright area keeps its whole light, up to 64 times that value. For a wider glow around a small light, raise `intensity`.
 - The threshold and its soft edge keep their meaning at any exposure: the engine scales them with the exposure, as it scales the scene's light. In a scene in real units, give them in the scene's units, such as 40,000 for about white at EV100 15.
 - In WebGPU's compatibility mode with MSAA, turning bloom on moves the engine to HDR color with FXAA. On a WebGL2 device with no float target, bloom stays off. [The post-processing chain](../concepts/post-processing.md#effects-on-devices-without-hdr-color) explains both.
 - `post.set` allocates nothing, so a sketch can change bloom's settings every frame.
 
 ## Ambient occlusion
 
-Ambient occlusion darkens the ambient light in corners, in creases and under objects. It uses ground-truth ambient occlusion (GTAO), and it is off by default. Its pass is in [ao.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/ao.rs).
+Ambient occlusion darkens the ambient light in corners, in creases and under objects. The shade of a pale surface keeps [some light in the surface's color](materials.md#warm-corners). It uses ground-truth ambient occlusion (GTAO), and it is off by default. Its pass is in [ao.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/ao.rs).
 
 ```ts
 import { defineSketch } from '@null3d/engine';
@@ -604,7 +604,7 @@ A moving camera has no still-camera accumulation to smooth its frames. Temporal 
 | `taa` | `true` turns it on, `{}` keeps the values it had, and `false` turns it off. | Off |
 | `taa.feedback` | The history's share of each pixel, from 0 to 0.99. A higher value smooths more and leaves a longer trail. | 0.9 |
 | `taa.jitter` | True moves the projection by the frame's sub-pixel offset. | True |
-| `taa.phone` | True takes the cheaper path: one depth sample, four history taps, and no transparency mask or brightness weighting. | False |
+| `taa.phone` | True takes the cheaper path: one depth sample from each of nine pixels, four history taps, and no transparency mask or brightness weighting. | False |
 | `taa.reactive` | `'both'`, `'alpha'`, `'opaque'` or `'off'`: the signals that lower the history over a blended surface. | `'both'` |
 | `taa.exposure` | True scales the history by this frame's exposure over the last frame's. | True |
 
@@ -657,7 +657,7 @@ post.set({ toneMapping: reinhard });
 
 - Effects run on linear HDR color, after the exposure and before bloom and the tone curve. At most 8 run at once.
 - The engine joins effects that read only their own pixel into fewer passes, at every render scale. The last of these passes folds into the final pass only while bloom, depth of field and FXAA are off. A render scale that can drop below the whole canvas also stops the fold ([The post-processing chain](../concepts/post-processing.md#below-the-whole-canvass-render-scale)).
-- `effectBloom(input.uv)` returns the glow of the level that `bloomLevel` names, as linear HDR color after the exposure: an anamorphic streak, a glare or a halo can read bloom's chain instead of blurring the picture again. Bloom's chain holds light that passed its threshold, blurred wider at each level, with level 0 the narrowest. The level is drawn while `post.set({ bloom })` has bloom on, and a level that the chain does not draw reads black. An effect that calls `effectBloom` draws in a pass of its own.
+- `effectBloom(input.uv)` returns the glow of the level that `bloomLevel` names, as linear HDR color after the exposure: an anamorphic streak, a glare or a halo can read bloom's chain instead of blurring the picture again. Bloom's chain holds light that passed its threshold, blurred wider at each level, with level 0 the narrowest. A level's width is a share of the picture's shorter side, the height on a wide picture: the light that it spreads covers the same part of the picture at any canvas size, render scale and `bloomSize`, as a mix of the two drawn levels around it. An effect that reads the level at several places therefore spaces its reads by a share of `min(input.size.x, input.size.y)`. With reads a fixed number of pixels apart, a small picture shows stripes and hard edges. A level finer than the chain's largest reads that one. The level is drawn while `post.set({ bloom })` has bloom on, and a level that the chain does not draw reads black. An effect that calls `effectBloom` draws in a pass of its own.
 - `setEffectUniform` allocates nothing, so a sketch can call it every frame. Keep a vector's values in one array that the sketch changes in place.
 - An effect samples a texture as `textureSampleLevel(name, nameSampler, uv, 0.0)`. A render pass's texture holds its bottom row first: sample it at `effectPassUv(input.uv)`. A reflection pass's texture on the HDR WebGPU path starts at the top row instead: sample it at `input.uv`. The textures are fixed when the effect is added, and an effect with textures draws in a pass of its own.
 - Effects and custom curves need HDR color. On a device without it they stay off, and development builds warn once.
