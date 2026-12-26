@@ -332,6 +332,42 @@ describe('names that two add-ons cannot share', () => {
 		second.destroy();
 	});
 
+	it('restores the first host’s debug view when the second host lets its view go', () => {
+		const quality = qualityOn('medium');
+		const namespaces = new AddonNamespaces();
+		const namespace = namespaces.claim({ name: 'water', package: '@test/water' });
+		const first = new FeatureHost({ quality, tier: 'webgpu', namespace, namespaces });
+		const second = new FeatureHost({ quality, tier: 'webgpu', namespace, namespaces });
+		const firstCalls: boolean[] = [];
+		const secondCalls: boolean[] = [];
+		first.add(
+			glow({
+				name: 'water',
+				debugViews: [{ name: 'test-water-restore', set: (active) => firstCalls.push(active) }],
+			}),
+		);
+		second.add(
+			glow({
+				name: 'water',
+				debugViews: [{ name: 'test-water-restore', set: (active) => secondCalls.push(active) }],
+			}),
+		);
+		try {
+			expect(activateAddonDebugView('test-water-restore')).toBe(true);
+			expect(secondCalls).toEqual([true]);
+			second.remove('water');
+			expect(secondCalls).toEqual([true, false]);
+			expect(firstCalls).toEqual([true]);
+			expect(hasAddonDebugView('test-water-restore')).toBe(true);
+			activateAddonDebugView(undefined);
+			expect(firstCalls).toEqual([true, false]);
+		} finally {
+			activateAddonDebugView(undefined);
+			first.destroy();
+			second.destroy();
+		}
+	});
+
 	it('keeps the debug view of a second host of one add-on when the first lets its view go', () => {
 		const quality = qualityOn('medium');
 		const namespaces = new AddonNamespaces();

@@ -3054,7 +3054,7 @@ async function startEngine(
 	const messageHandlers = new Set<(name: string, data: unknown) => void>();
 	if (options.onSketchMessage) messageHandlers.add(options.onSketchMessage);
 	// The add-on features' figures, which the stats overlay shows beside the engine's own. Each
-	// add-on keeps its list, so two add-ons show side by side and one that stops leaves the other's.
+	// host keeps its list, so two hosts show side by side and one that stops leaves the other's.
 	const featureLists = new Map<string, readonly FeatureStats[]>();
 	let features: readonly FeatureStats[] = [];
 	// Messages sent before the page listens wait for the first handler. The newest are kept when a

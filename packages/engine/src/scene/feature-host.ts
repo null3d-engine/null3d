@@ -81,8 +81,16 @@ interface Hosted {
 	announced: boolean;
 }
 
-/** The number of the next feature host, so each host's budgets have a key of their own. */
-let hosts = 0;
+/** The key of the thread's counter of feature hosts on its global object. */
+const HOSTS = Symbol.for('null3d.featureHosts');
+
+/** Returns the next host number of this thread, shared by every copy of this module. */
+function nextHost(): number {
+	const thread = globalThis as { [HOSTS]?: number };
+	const host = (thread[HOSTS] ?? 0) + 1;
+	thread[HOSTS] = host;
+	return host;
+}
 
 /** The name of the budget that a feature of one host registers with the sketch's quality. */
 function budgetName(addon: string, feature: string, host: number): string {
@@ -131,7 +139,7 @@ export interface FeatureHandle {
  */
 export class FeatureHost {
 	/** This host's number, which gives its figures and budgets a key of their own. */
-	private readonly id = ++hosts;
+	private readonly id = nextHost();
 	private readonly registry = new FeatureRegistry();
 	private readonly hosted = new Map<string, Hosted>();
 	private readonly namespaces: AddonNamespaces;
