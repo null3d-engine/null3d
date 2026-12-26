@@ -67,7 +67,7 @@ export class StagingRing {
 
 	/**
 	 * `memory` counts the staging buffers' bytes with the rest of the backend's GPU memory. `building`
-	 * says whether the browser builds pipelines now, during which the ring makes no buffer.
+	 * says whether the browser builds pipelines now, during which the ring takes no uploads.
 	 */
 	constructor(
 		private readonly device: GPUDevice,
@@ -194,23 +194,25 @@ export class StagingRing {
 	 * bigger one, a free slot far larger than they need by a smaller one, and a new slot is made
 	 * while the ring has room. No slot grows past the largest capacity.
 	 *
-	 * While pipelines build, the ring keeps the slots that it has and makes none. Safari asks its GPU
-	 * process for the memory of a buffer that is mapped as it is made, and the call waits until that
-	 * process has answered the builds before it. A buffer that was mapped again has its memory in the
-	 * page already.
+	 * While pipelines build, the ring takes no slot, and it lets its free ones go, as the uploads then
+	 * hold memory of the browser's instead. Safari asks its GPU process for the memory of a mapped
+	 * buffer, and the call waits until that process has done the builds before it.
 	 */
 	private take(size: number): boolean {
 		if (size > MAX_CAPACITY) return false;
+		if (this.building()) {
+			this.dropFree();
+			return false;
+		}
 		const recent = Math.max(this.windowPeak, this.lastWindowPeak);
 		const needed = Math.min(MAX_CAPACITY, Math.max(MIN_CAPACITY, recent, size));
 		const fitting = 2 ** Math.ceil(Math.log2(needed));
-		const building = this.building();
 		let slot: Slot | undefined;
 		let small = -1;
 		for (let i = this.slots.length - 1; i >= 0; i--) {
 			const candidate = this.slots[i] as Slot;
 			if (!candidate.free) continue;
-			if (!building && candidate.capacity > fitting * SHRINK_RATIO) {
+			if (candidate.capacity > fitting * SHRINK_RATIO) {
 				this.drop(candidate);
 				this.slots.splice(i, 1);
 				if (small > i) small--;
@@ -218,7 +220,6 @@ export class StagingRing {
 			else small = i;
 		}
 		if (!slot) {
-			if (building) return false;
 			if (small >= 0) {
 				this.drop(this.slots[small] as Slot);
 				this.slots.splice(small, 1);
@@ -239,6 +240,16 @@ export class StagingRing {
 		this.slot = slot;
 		this.used = 0;
 		return true;
+	}
+
+	/** Destroys the buffers that no frame uses. */
+	private dropFree(): void {
+		for (let i = this.slots.length - 1; i >= 0; i--) {
+			const slot = this.slots[i] as Slot;
+			if (!slot.free) continue;
+			this.drop(slot);
+			this.slots.splice(i, 1);
+		}
 	}
 
 	private create(capacity: number): Slot {

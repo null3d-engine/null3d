@@ -4453,10 +4453,10 @@ impl FrameGraph {
 
     /// Records the pipeline of each pass of `views` that fills the buffers of an instance draw, and
     /// returns true when the frame created one. A pass that is off but owes a run needs its pipeline
-    /// too, as on a new device that took the place of a lost one. The frame records them among its first commands, so
-    /// they build in the background while the frames go on. A pass that writes a texture creates its
-    /// own in [`FrameGraph::prepare`], so that a pass which a sketch switches on shows its image at
-    /// once.
+    /// too, as on a new device that took the place of a lost one. The frame records them among its
+    /// first commands, so they build in the background while the frames go on. A pass that writes a
+    /// texture creates its own in [`FrameGraph::prepare`], so that a pass which a sketch switches on
+    /// shows its image at once.
     pub(crate) fn request_buffer_passes(
         &mut self,
         list: &mut DrawList,
