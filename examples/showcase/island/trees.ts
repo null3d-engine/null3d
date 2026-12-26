@@ -160,7 +160,7 @@ const POSIES: readonly Posy[] = [
 	{ x: -76, z: 198.9, count: 22, bloom: 'mallow' },
 	{ x: -71.2, z: 199.1, count: 24, bloom: 'poppy' },
 ];
-/** How far off a tuft of it still shows, in meters: past it, its blades stand about a pixel high. */
+/** How far off a tuft of it still shows, in meters. Its blades stand about a pixel high there. */
 const BANK_REACH = 300;
 const BANK_COLOR = '#8d7a43';
 
@@ -1494,6 +1494,7 @@ export async function createTrees(
 		// Thin flat blades, since a wide folded one shows a dark half.
 		blade: { widthAt: (t) => 0.0052 * (1 - t) ** 0.7, fold: 0 },
 		where: town.grassy,
+		drawDistance: BANK_REACH,
 		maxSlope: 1.4,
 		color: BANK_COLOR,
 		wind: wind.field,
@@ -1502,7 +1503,7 @@ export async function createTrees(
 		// has drawn, and this grass arrives later than that. The page places the tufts itself there.
 		compute: !ctx.engine.capabilities.directDraws,
 	});
-	for (const batch of straw.batches) unmirrored(batch).setDrawRange(0, BANK_REACH);
+	for (const batch of straw.batches) unmirrored(batch);
 	ctx.quality.onChange(() => straw.fit(ctx.quality.preset));
 	return {
 		// The island's sound reads the same air, for the wind's and the leaves' levels.
