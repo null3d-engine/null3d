@@ -1762,6 +1762,7 @@ export class SketchRunner {
 			if (DEV) this.stopAddonNotes?.();
 			throw error;
 		} finally {
+			this.textures.landed = undefined;
 			// The reservation comes back before the progress flush, which runs the page's reporter.
 			this.endLoads();
 			this.residency.endSetup();
@@ -3260,7 +3261,8 @@ export class SketchRunner {
 				await this.publishLoads();
 				if (this.frameStopped === 0) {
 					this.sending = false;
-					this.sendTexels();
+					// A stopped engine takes no load frames, and a chain of them would not yield.
+					if (Atomics.load(this.sketch.control.slots, Slot.Running) !== 0) this.sendTexels();
 				}
 			}
 			return this.holdsFrames ? frame : this.recorded.frame;
