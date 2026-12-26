@@ -555,7 +555,7 @@ export default defineSketch(async (ctx) => {
 	if (!grownFirst) page.post('growing', { done: 0, total: groups });
 	const garden = grownFirst ? loadGarden(ctx) : firstFrame.then(() => loadGarden(ctx, LATER));
 	const gardenModels = grownFirst ? await garden : undefined;
-	if (gardenModels) createGarden(ctx, gardenModels, detail.rock, scans);
+	if (gardenModels) createGarden(ctx, gardenModels, scans);
 	else {
 		// The page's loading card waits for the garden to stand, or for its load to fail.
 		engine.settleAfter(
@@ -564,7 +564,7 @@ export default defineSketch(async (ctx) => {
 				// shows in one frame. The sun's shadow fit takes the garden in when it shows, so its edge
 				// can move for a frame or two; the picture references are drawn from the settled scene.
 				const collected = collectCreations(scene);
-				createGarden(withScene(ctx, collected.scene), models, detail.rock, scans);
+				createGarden(withScene(ctx, collected.scene), models, scans);
 				collected.hide();
 				await Promise.all([scene.warmUp(), engine.resident(LATER.group)]);
 				collected.show();

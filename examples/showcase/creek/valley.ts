@@ -10,7 +10,7 @@ import { type LevelView, levelAt, levelDistances, math } from '@null3d/engine';
 import { routePosition, routeTimeline } from '../../lib/cinematic';
 import { Noise, random } from '../../lib/procedural';
 import { LEAFY_ERRORS, LOW_SHRUB_ERRORS, SHRUB_ERRORS } from './fronds';
-import { gardenPlaces, lowestGround, terraceStones, underGarden } from './garden';
+import { gardenPlaces, lowestGround, shelfRocks, underGarden } from './garden';
 import {
 	bearingOf,
 	flights,
@@ -786,7 +786,7 @@ function nearest(
 function rootsAt(x: number, z: number, trunk: number): boolean {
 	if (bare(x, z)) return false;
 	const { statue, gate, lanterns, rocks, ring } = gardenPlaces();
-	return [statue, gate, ...lanterns, ...rocks, ...ring, ...terraceStones()].every(
+	return [statue, gate, ...lanterns, ...rocks, ...ring, ...shelfRocks()].every(
 		(m) => Math.hypot(x - m.x, z - m.z) > m.reach + trunk,
 	);
 }
@@ -1092,9 +1092,21 @@ const sinkOf = ({ kind, x, z, size }: Spot<PlantKind>): number => {
 	const fall = rimFall(x, z, reach);
 	return fall > 0 ? fall + SLOPE.bed : 0;
 };
-/** True where a plant stands without sinking too deep. */
-const seated = (plant: Spot<PlantKind>): boolean =>
-	sinkOf(plant) <= SLOPE.deepest * SIZES[plant.kind].height * plant.size;
+/**
+ * How far the ground may fall away under a moss cushion's rim, as a share of its size: past that it
+ * would stand out of a shelf's edge like a plate.
+ */
+const CUSHION_FALL = 0.4;
+/** True where a plant stands without sinking too deep, and a moss cushion without hanging over an edge. */
+const seated = (plant: Spot<PlantKind>): boolean => {
+	const { kind, x, z, size } = plant;
+	if (
+		kind === 'moss-cushion' &&
+		groundHeight(x, z) - lowestGround(x, z, footOf(plant)) > CUSHION_FALL * size
+	)
+		return false;
+	return sinkOf(plant) <= SLOPE.deepest * SIZES[kind].height * size;
+};
 
 /** How near a fern or a hosta needs another plant, a tree or a stone, in meters. */
 const SHELTER = 1.2;

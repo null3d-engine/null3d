@@ -1,16 +1,16 @@
 // The Creek garden's built things and its big rocks: the bronze Buddha on its oval slab, over a
 // raised ledge of rough dark rock on the terrace; the roofed gate on its landing on the ridge, with
 // a dragon at each end of its ridge and a lantern on each side; the lanterns by the creek and at
-// the front; the mossy boulders by the gravel and on the slopes; and low walls of grey rock across
-// the statue's hill. Each model is finished in Blender from a Tripo3D base
+// the front; the mossy boulders by the gravel and on the slopes; and dark rocks in the edges of
+// the shelves on the statue's hill. Each model is finished in Blender from a Tripo3D base
 // (tools/samples/blender/creek_tripo.py), which the asset tool optimized and the sample-assets
 // repository holds. Each part carries its own lower levels, so every copy picks its own level of
 // detail. Places follow the concept picture, read from the opening view onto this land, and every
 // model is seated on the lowest ground under its footprint, so no part of it hangs over a slope.
-import { type LoadGltfOptions, type MeshArrays, quat, type SketchContext } from '@null3d/engine';
+import { type LoadGltfOptions, type MeshArrays, math, type SketchContext } from '@null3d/engine';
 import { groundedMaterial } from '@null3d/engine/ground';
 import { type Part, partsOf, type Stand, standPart, tintedPart } from '../../lib/blender-models';
-import { Noise, random, rock } from '../../lib/procedural';
+import { Noise, random } from '../../lib/procedural';
 import { sampleUrl } from '../../lib/samples';
 import { bronze } from './bronze';
 import {
@@ -19,6 +19,7 @@ import {
 	flights,
 	gravelPlace,
 	groundHeight,
+	groundSlope,
 	LANDING,
 	LEDGE,
 	ledgeTop,
@@ -31,8 +32,9 @@ import {
 	TERRACE,
 } from './land';
 import { TREES, TRUNK } from './pines';
-import { mossy, TEXTURED_MOSS } from './stones';
+import { type BrokenPlace, standBroken, TEXTURED_MOSS } from './stones';
 import {
+	bankRock,
 	boulderCaster,
 	boulderRock,
 	castInside,
@@ -221,7 +223,7 @@ const BOULDERS: readonly RockPlace[] = [
  * middle, in meters.
  */
 const HILL = {
-	groups: 52,
+	groups: 32,
 	group: [3, 5],
 	spread: 1.5,
 	reach: [TERRACE.top + 0.2, TERRACE.top + TERRACE.slope * 0.85],
@@ -232,34 +234,32 @@ const HILL = {
 } as const;
 
 /**
- * The low walls of stacked stone across the statue's hill, as the concept's terraces: how far each
- * wall runs from the terrace's middle, the first below the ring of blocks round the ledge and the
- * rest down the slope; the bearings that the walls span, over the hill's side toward the creek; the
- * spacing of a wall's points along it; the lengths of its stretches and of the gaps between them;
- * how far past the ledge's oval they stop; the sizes of its stones, as half their length in meters;
- * how far its back row of stones stands uphill of its front row, and its top course uphill of its
- * line, as shares of a stone's size; how much smaller the top course's stones are; and how far a
- * stone's footprint reaches, as a share of its size. They keep off the steps, and off the rocks set
- * by hand, as the hill's outcrops do; the hill's own rocks keep off them.
+ * The rocks in the edges and the faces of the hill's shelves: how many places are tried; how far from the terrace's
+ * middle they lie; how far the ground must fall over how many meters for an edge; the sizes of the
+ * rocks, in meters, and the power that makes small ones the most common; how close two may stand, as
+ * a share of their sizes' sum; the noise over which a run of them breaks off; how far a rock's
+ * footprint reaches, how far its top stands over the edge and how far its foot sinks under the
+ * lowest ground, as shares of its size; and how many shapes they take and how far each is stretched
+ * and leans. They keep off the steps, the landing and the garden's other rocks.
  */
-const TERRACE_WALLS = {
-	rings: [TERRACE.top + 1.4, TERRACE.top + 2.6, TERRACE.top + 3.8, TERRACE.top + 5],
-	bearings: [0.3, 3],
-	spacing: 0.4,
-	stretch: [5, 10],
-	gap: [0.8, 1.3],
-	ledge: 0.8,
-	size: [0.42, 0.65],
-	back: 1.1,
-	top: 0.55,
-	smaller: 0.8,
-	reach: 1.1,
+const SHELF_ROCKS = {
+	tries: 5000,
+	out: [TERRACE.top - 0.4, TERRACE.top + 7.5],
+	fall: 0.42,
+	over: 0.6,
+	size: [0.3, 0.95],
+	small: 1.7,
+	touch: 0.52,
+	runs: -0.34,
+	reach: 0.8,
+	proud: 0.16,
+	sunk: 0.35,
+	shapes: 3,
+	sides: [0.8, 1.25],
+	lean: 0.3,
 } as const;
-/**
- * Linear colors of the walls' stones: a grey that leans cool, so the rock texture's warm cast
- * leaves it grey, and moss over their tops and in the seams between them.
- */
-const TERRACE_TONES = { stone: [0.058, 0.0605, 0.064], moss: TEXTURED_MOSS } as const;
+/** How far an unstretched broken stone reaches over and under its middle, as a share of its size. */
+const BROKEN_HALF = 0.6;
 
 /** True for a footprint that would lie on or beside a flight of steps. */
 const onStairs = (x: number, z: number, reach: number) =>
@@ -275,9 +275,9 @@ const onStairs = (x: number, z: number, reach: number) =>
 const WOOD_ROCKS = { groups: 13, water: 2.5, across: 22, back: 24 } as const;
 
 /** The outcrops on the hill: groups of small copies of the big boulders, sunk deep so they read as bedrock. */
-function hillRocks(walls: readonly TerracePoint[][]): RockPlace[] {
+function hillRocks(): RockPlace[] {
 	const next = random(101);
-	return rockGroups(walls, HILL.groups, next, () => {
+	return rockGroups(HILL.groups, next, () => {
 		const bearing = next() * Math.PI * 2;
 		const out = HILL.reach[0] + (HILL.reach[1] - HILL.reach[0]) * Math.sqrt(next());
 		return [TERRACE.x + Math.cos(bearing) * out, TERRACE.z + Math.sin(bearing) * out];
@@ -285,14 +285,13 @@ function hillRocks(walls: readonly TerracePoint[][]): RockPlace[] {
 }
 
 /** The outcrops between the trees of the wood behind the creek, clear of the water, the gravel and the hill. */
-function woodRocks(walls: readonly TerracePoint[][]): RockPlace[] {
+function woodRocks(): RockPlace[] {
 	const next = random(107);
 	const clear = (x: number, z: number, reach: number) =>
 		streamZ(x) - z > streamHalf(x) + WOOD_ROCKS.water + reach &&
 		gravelPlace(x, z).edge > reach + 0.2 &&
 		Math.hypot(x - TERRACE.x, z - TERRACE.z) > HILL.reach[1];
 	return rockGroups(
-		walls,
 		WOOD_ROCKS.groups,
 		next,
 		() => [(next() * 2 - 1) * WOOD_ROCKS.across, -next() * WOOD_ROCKS.back],
@@ -302,19 +301,14 @@ function woodRocks(walls: readonly TerracePoint[][]): RockPlace[] {
 
 /**
  * Groups of small copies of the big boulders, sunk deep, about the points that `pick` gives, clear of
- * the steps, the terrace, its walls and the mapped pines, and where `clear` holds for a rock's reach.
+ * the steps, the terrace and the mapped pines, and where `clear` holds for a rock's reach.
  */
 function rockGroups(
-	walls: readonly TerracePoint[][],
 	groups: number,
 	next: () => number,
 	pick: () => readonly [number, number],
 	clear: (x: number, z: number, reach: number) => boolean = () => true,
 ): RockPlace[] {
-	// A hill rock keeps off the terrace walls, wide enough for their back rows and stones' reach.
-	const band = TERRACE_WALLS.size[1] * (TERRACE_WALLS.back + TERRACE_WALLS.reach);
-	const onWall = (x: number, z: number, reach: number) =>
-		walls.some((wall) => wall.some((point) => Math.hypot(x - point.x, z - point.z) < reach + band));
 	const onPine = (x: number, z: number, reach: number) =>
 		TREES.some(([, px, pz, , size]) => Math.hypot(x - px, z - pz) < reach + TRUNK * size + 0.1);
 	const rocks: RockPlace[] = [];
@@ -331,13 +325,7 @@ function rockGroups(
 			if (!onTop(x, z) || Math.hypot(x, z) > rimRadius(bearingOf(x, z)) - reach - 0.5) continue;
 			if (Math.hypot(x - LANDING.x, z - LANDING.z) < HILL.landing + reach) continue;
 			if (Math.hypot(x - TERRACE.x, z - TERRACE.z) < LEDGE.long + reach + 0.3) continue;
-			if (
-				onStairs(x, z, reach) ||
-				onWall(x, z, reach) ||
-				onPine(x, z, reach) ||
-				!clear(x, z, reach)
-			)
-				continue;
+			if (onStairs(x, z, reach) || onPine(x, z, reach) || !clear(x, z, reach)) continue;
 			const sink = HILL.sink[0] + (HILL.sink[1] - HILL.sink[0]) * next();
 			mine.push({ model, x, z, yaw: next() * Math.PI * 2, size, sink });
 		}
@@ -433,8 +421,6 @@ export interface GardenPlaces {
 	 * with the height of its top.
 	 */
 	readonly ring: readonly (Placed & { readonly model: 0 | 1; readonly top: number })[];
-	/** The terrace walls' lines across the hill, each stretch a list of points along it. */
-	readonly walls: readonly TerracePoint[][];
 }
 
 /** A point of a ledge's outline, in world meters. */
@@ -461,149 +447,60 @@ export function underRock(x: number, z: number, reach: number): boolean {
 	);
 }
 
-/** One point along a terrace wall's line on the ground, with its bearing from the terrace. */
-export interface TerracePoint {
-	readonly x: number;
-	readonly z: number;
-	readonly bearing: number;
+/** A rock in a shelf's edge or face: where its middle stands, its turn, its size and its vertical stretch. */
+export interface ShelfRock extends BrokenPlace {
+	readonly tall: number;
+	readonly reach: number;
 }
 
-/** The terrace walls' lines, each stretch a list of points along it, as the garden places them. */
-export function terraceWalls(): readonly TerracePoint[][] {
-	return gardenPlaces().walls;
-}
+let shelfList: readonly ShelfRock[] | undefined;
 
 /**
- * The terrace walls' lines, found from the land and the rocks placed by hand: each wall follows the
- * hill's slope at one distance from the terrace's middle, with a little wander, and breaks into
- * stretches with gaps, stopped short of the steps, the ledge, the rim and the rocks given, the
- * boulders, outcrops and ledge blocks. Each stretch is a list of points along it.
+ * The rocks in the edges of the hill's shelves, found once from the land: broken runs of rough rocks,
+ * each let into a shelf's edge or into its face, and tall enough that its foot lies in the ground
+ * below. They break the faces, so no shelf reads as one smooth cut.
  */
-function wallLines(ledge: Ledge, fixed: readonly Placed[]): TerracePoint[][] {
-	const noise = new Noise(76);
+export function shelfRocks(): readonly ShelfRock[] {
+	shelfList ??= placeShelfRocks();
+	return shelfList;
+}
+
+function placeShelfRocks(): ShelfRock[] {
 	const next = random(76);
-	const between = (range: readonly [number, number]) => range[0] + (range[1] - range[0]) * next();
-	const walls: TerracePoint[][] = [];
-	// A wall breaks where a rock stands on its line; a stone of its back row that would still meet
-	// the rock is left out where the stones are laid.
-	const clear = TERRACE_WALLS.size[1] * TERRACE_WALLS.reach;
-	TERRACE_WALLS.rings.forEach((radius, ring) => {
-		const step = TERRACE_WALLS.spacing / radius;
-		const [from, to] = TERRACE_WALLS.bearings;
-		let run: TerracePoint[] = [];
-		const close = () => {
-			// A stretch too short to hold a few stones is left out.
-			if (run.length * TERRACE_WALLS.spacing > TERRACE_WALLS.size[1] * 6) walls.push(run);
-			run = [];
-		};
-		// The wall stands and breaks in turn, each stretch and gap of its own length.
-		let standing = true;
-		let left = between(TERRACE_WALLS.stretch);
-		for (let bearing = from; bearing <= to; bearing += step) {
-			left -= TERRACE_WALLS.spacing;
-			if (left < 0) {
-				standing = !standing;
-				left = between(standing ? TERRACE_WALLS.stretch : TERRACE_WALLS.gap);
-			}
-			const out = radius + 0.25 * noise.value2(bearing * 3, ring * 5.1);
-			const x = TERRACE.x + Math.cos(bearing) * out;
-			const z = TERRACE.z + Math.sin(bearing) * out;
-			const stands =
-				standing &&
-				Math.hypot(x, z) <
-					rimRadius(bearingOf(x, z)) - TERRACE_WALLS.size[1] * TERRACE_WALLS.reach - 0.5 &&
-				!nearLedge(ledge, x, z, TERRACE_WALLS.ledge) &&
-				!onStairs(x, z, TERRACE_WALLS.size[1] * TERRACE_WALLS.reach) &&
-				!fixed.some((rock) => Math.hypot(x - rock.x, z - rock.z) < rock.reach + clear);
-			if (stands) run.push({ x, z, bearing });
-			else close();
-		}
-		close();
-	});
-	return walls;
-}
-
-/** A stone of a terrace wall: where it stands, its turn about y and its small tilt, and its size. */
-export interface TerraceStone extends Placed {
-	/** The stone's tilt about its long and its short side, in radians. */
-	readonly tilt: readonly [number, number];
-	/** Whether it lies in the top course, on the rows under it, rather than on the ground. */
-	readonly capping: boolean;
-}
-
-let wallStones: readonly TerraceStone[] | undefined;
-
-/**
- * The terrace walls' stones, laid once: along each stretch, a front row seated on the lowest ground under each
- * stone, so its face stands out of the slope; a back row behind it over the front row's joints, so
- * the wall has thickness; and a top course of smaller stones over both. Each lies along its wall.
- */
-export function terraceStones(): readonly TerraceStone[] {
-	wallStones ??= layTerraceStones();
-	return wallStones;
-}
-
-function layTerraceStones(): TerraceStone[] {
-	const next = random(77);
-	const stones: TerraceStone[] = [];
-	const between = (range: readonly [number, number]) => range[0] + (range[1] - range[0]) * next();
-	for (const wall of gardenPlaces().walls) {
-		// The wall's length along its points, so each row's stones are laid by distance.
-		const lengths = [0];
-		for (let k = 1; k < wall.length; k++) {
-			const [a, b] = [wall[k - 1] as TerracePoint, wall[k] as TerracePoint];
-			lengths.push((lengths[k - 1] as number) + Math.hypot(b.x - a.x, b.z - a.z));
-		}
-		const total = lengths[lengths.length - 1] as number;
-		const at = (distance: number): TerracePoint => {
-			let k = 1;
-			while (k < wall.length - 1 && (lengths[k] as number) < distance) k++;
-			const [a, b] = [wall[k - 1] as TerracePoint, wall[k] as TerracePoint];
-			const t =
-				(distance - (lengths[k - 1] as number)) /
-				((lengths[k] as number) - (lengths[k - 1] as number) || 1);
-			return {
-				x: a.x + (b.x - a.x) * t,
-				z: a.z + (b.z - a.z) * t,
-				bearing: a.bearing + (b.bearing - a.bearing) * t,
-			};
-		};
-		const lay = (row: 'front' | 'back' | 'top', offset: number) => {
-			for (let distance = offset; distance < total; ) {
-				const size = between(TERRACE_WALLS.size) * (row === 'top' ? TERRACE_WALLS.smaller : 1);
-				const middle = Math.min(total, distance + size);
-				const point = at(middle);
-				// Uphill is toward the terrace's middle, against the bearing.
-				const up = row === 'back' ? TERRACE_WALLS.back : row === 'top' ? TERRACE_WALLS.top : 0;
-				const x = point.x - Math.cos(point.bearing) * up * size;
-				const z = point.z - Math.sin(point.bearing) * up * size;
-				const reach = size * TERRACE_WALLS.reach;
-				distance += size * 1.75;
-				// A stone whose footprint would meet a hill rock's is left out, so no two cross.
-				if (underRock(x, z, reach)) continue;
-				const ground = lowestGround(x, z, reach);
-				// The top course rests on the rows under it; the rows stand on the lowest ground under them.
-				const y = row === 'top' ? groundHeight(x, z) + size * 0.48 : ground + size * 0.02;
-				stones.push({
-					x,
-					y,
-					z,
-					yaw:
-						Math.atan2(-Math.sin(point.bearing), Math.cos(point.bearing)) +
-						Math.PI / 2 +
-						(next() - 0.5) * 0.3,
-					size,
-					reach,
-					tilt: [(next() - 0.5) * 0.12, (next() - 0.5) * 0.12],
-					capping: row === 'top',
-				});
-			}
-		};
-		lay('front', 0);
-		lay('back', TERRACE_WALLS.size[0] * 0.9);
-		lay('top', TERRACE_WALLS.size[0] * 0.5);
+	const noise = new Noise(76);
+	const { out, over, fall, size: sizes, reach: share } = SHELF_ROCKS;
+	const { gate, lanterns } = gardenPlaces();
+	const placed: ShelfRock[] = [];
+	for (let k = 0; k < SHELF_ROCKS.tries; k++) {
+		const bearing = next() * Math.PI * 2;
+		const far = math.lerp(out[0], out[1], next());
+		const [x, z] = [TERRACE.x + Math.cos(bearing) * far, TERRACE.z + Math.sin(bearing) * far];
+		const size = math.lerp(sizes[0], sizes[1], next() ** SHELF_ROCKS.small);
+		const turn = next() * Math.PI * 2;
+		if (noise.fbm2(x * 0.45, z * 0.45, 2) < SHELF_ROCKS.runs) continue;
+		const [sx, sz] = groundSlope(x, z, over / 2);
+		const steep = Math.hypot(sx, sz);
+		if (steep < 1e-3) continue;
+		// An edge or a face: the ground falls away on the low side.
+		const here = groundHeight(x, z);
+		const [ux, uz] = [(sx / steep) * over, (sz / steep) * over];
+		if (here - groundHeight(x - ux, z - uz) < fall) continue;
+		const reach = size * share;
+		if (Math.hypot(x, z) > rimRadius(bearingOf(x, z)) - size - 0.5) continue;
+		if (Math.hypot(x - LANDING.x, z - LANDING.z) < LANDING.radius + reach) continue;
+		if (onStairs(x, z, reach - 0.5) || underRock(x, z, reach * 0.3)) continue;
+		if ([gate, ...lanterns].some((m) => Math.hypot(x - m.x, z - m.z) < m.reach + size)) continue;
+		if (TREES.some(([, px, pz, , s]) => Math.hypot(x - px, z - pz) < reach + TRUNK * s + 0.1))
+			continue;
+		const crowds = (other: ShelfRock) =>
+			Math.hypot(x - other.x, z - other.z) < SHELF_ROCKS.touch * (size + other.size);
+		if (placed.some(crowds)) continue;
+		const top = here + SHELF_ROCKS.proud * size;
+		const foot = lowestGround(x, z, reach) - SHELF_ROCKS.sunk * size;
+		const tall = Math.max((top - foot) / (2 * BROKEN_HALF * size), 1);
+		placed.push({ x, y: top - tall * BROKEN_HALF * size, z, turn, size, tall, reach });
 	}
-	return stones;
+	return placed;
 }
 
 let placeList: GardenPlaces | undefined;
@@ -681,10 +578,8 @@ export function gardenPlaces(): GardenPlaces {
 		),
 		model: rock.model,
 	});
-	// The rocks by hand stand first; the walls keep off them, and the hill's own rocks off the walls.
 	const fixed = [...BOULDERS, ...outcrops(ledge)].map(placeRock);
-	const walls = wallLines(ledge, [...fixed, ...ring]);
-	const rocks = [...fixed, ...[...hillRocks(walls), ...woodRocks(walls)].map(placeRock)];
+	const rocks = [...fixed, ...[...hillRocks(), ...woodRocks()].map(placeRock)];
 	placeList = {
 		ledge,
 		statue: {
@@ -703,7 +598,6 @@ export function gardenPlaces(): GardenPlaces {
 		],
 		ring,
 		rocks,
-		walls,
 	};
 	return placeList;
 }
@@ -774,13 +668,12 @@ function ledgeArrays(ledge: Ledge): MeshArrays {
 
 /**
  * Stands the garden's models: the statue on its slab over the rock ledge, the gate with its roof
- * dragons and its two lanterns, the other lanterns and the boulders; and lays the low rock walls
- * across the hill. Returns a test of whether a point lies under one of them, where nothing grows.
+ * dragons and its two lanterns, the other lanterns and the boulders; and sets the rocks
+ * in the edges of the hill's shelves. Returns a test of whether a point lies under one of them, where nothing grows.
  */
 export function createGarden(
 	ctx: SketchContext,
 	models: GardenModels,
-	detail: number,
 	scans: Scans,
 ): (x: number, z: number) => boolean {
 	const { scene, geometry, materials } = ctx;
@@ -810,34 +703,16 @@ export function createGarden(
 		const mine = [...places.rocks, ...places.ring].filter((rock) => rock.model === model);
 		castInside(scene, part.mesh, standPart(ctx, part, mine, boulders), mine, caster);
 	}
-	// The terrace walls: broken grey stones with moss on their tops and in their seams, two shapes
-	// for variety, with the cliff rock's grain.
-	const stones = terraceStones();
-	for (const shape of [0, 1]) {
-		const mine = stones.filter((_, k) => k % 2 === shape);
-		const mesh = geometry.fromArrays(
-			mossy(rock(91 + shape, detail, [1, 0.7, 0.85], 0.04), 93 + shape, 0.55, TERRACE_TONES),
-		);
-		const batch = scene.createInstances(mesh, mine.length, {
-			material: stoneMaterial,
-			castShadows: true,
-			receiveShadows: true,
-		});
-		mine.forEach(({ x, y, z, yaw, size, tilt }, row) => {
-			const turn = quat.fromEuler(quat.create(), tilt[0], yaw, tilt[1], 'YXZ');
-			batch.positions.set([x, y, z], row * 3);
-			batch.rotations.set(turn, row * 4);
-			batch.scales.set([size, size, size], row * 3);
-		});
-		batch.markDirty();
-	}
+	// The rocks in the shelves' edges: dark stones cut by flat faces, as the banks wear them.
+	const cut = { ...SHELF_ROCKS, seed: 91, cover: 0.45, next: random(77) };
+	standBroken(ctx, shelfRocks(), bankRock(materials, scans), cut);
 	return underGarden;
 }
 
-let feetList: readonly Placed[] | undefined;
+let feetList: readonly Pick<Placed, 'x' | 'z' | 'reach'>[] | undefined;
 
 /**
- * True for a point under the statue, the gate, a lantern, a boulder or a terrace wall's stone,
+ * True for a point under the statue, the gate, a lantern, a boulder or a rock in a shelf's edge,
  * where nothing grows.
  */
 export function underGarden(x: number, z: number): boolean {
@@ -849,7 +724,7 @@ export function underGarden(x: number, z: number): boolean {
 			...places.lanterns,
 			...places.rocks,
 			...places.ring,
-			...terraceStones(),
+			...shelfRocks(),
 		];
 	}
 	return feetList.some((f) => Math.hypot(x - f.x, z - f.z) < f.reach);

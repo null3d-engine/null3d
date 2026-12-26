@@ -3,7 +3,7 @@
 // the statue. The ground cover is held to each mask through that mask's own function, not through
 // the rule that places it, so a mask dropped from the rule fails here; and to its budget.
 import { expect, test } from 'bun:test';
-import { gardenPlaces, terraceStones } from './garden';
+import { gardenPlaces, shelfRocks } from './garden';
 import {
 	alongFlight,
 	bearingOf,
@@ -54,7 +54,7 @@ const models = (() => {
 		...places.lanterns.map((f) => ({ ...f, kind: 'a lantern' })),
 		...places.rocks.map((f) => ({ ...f, kind: 'a hill rock' })),
 		...places.ring.map((f) => ({ ...f, kind: "a block of the ledge's ring" })),
-		...terraceStones().map((f) => ({ ...f, kind: 'a terrace wall stone' })),
+		...shelfRocks().map((f) => ({ ...f, kind: 'a shelf rock' })),
 	];
 })();
 
@@ -255,6 +255,11 @@ test('the low, wide plants lie on the ground all round, and no plant sinks out o
 	for (const { kind, x, y, z, size } of valley.plants) {
 		const at = `the ${kind} at ${x.toFixed(2)}, ${z.toFixed(2)}`;
 		const { height, reach } = SIZES[kind];
+		if (kind === 'moss-cushion')
+			expect(
+				airUnder({ x, y, z }, RESTS * reach * size, groundHeight),
+				`${at}: the air under a cushion's rim, in meters`,
+			).toBeLessThan(0.45 * size);
 		if (kind === 'autumn-clump' || kind === 'azalea')
 			expect(
 				airUnder({ x, y, z }, RESTS * reach * size, groundHeight),

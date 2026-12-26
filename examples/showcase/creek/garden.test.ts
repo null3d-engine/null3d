@@ -11,11 +11,9 @@ import {
 	nearLedge,
 	RING,
 	SLAB_REACH,
-	type TerracePoint,
-	terraceStones,
-	terraceWalls,
+	shelfRocks,
 } from './garden';
-import { alongFlight, flights, groundHeight, STAIRS } from './land';
+import { alongFlight, flights, groundHeight, groundSlope, STAIRS, TERRACE } from './land';
 import { slabPlaces, wallPlaces } from './steps';
 
 /** The ground's lowest point under a footprint, read densely: its middle and four rings. */
@@ -30,20 +28,6 @@ function lowest(x: number, z: number, reach: number): number {
 			);
 		}
 	return low;
-}
-
-/** The ground's highest point under a footprint, read densely: its middle and four rings. */
-function highest(x: number, z: number, reach: number): number {
-	let high = groundHeight(x, z);
-	for (const share of [0.25, 0.5, 0.75, 1])
-		for (let k = 0; k < 24; k++) {
-			const angle = (k / 24) * Math.PI * 2;
-			high = Math.max(
-				high,
-				groundHeight(x + Math.cos(angle) * reach * share, z + Math.sin(angle) * reach * share),
-			);
-		}
-	return high;
 }
 
 test('each lantern, the gate and every rock stands on the lowest ground under its footprint', () => {
@@ -155,62 +139,36 @@ test("a dragon stands on each end of the gate's ridge, facing out, its base insi
 	}
 });
 
-test('the terrace walls lie across the hill, off the steps and clear of the ledge', () => {
+test('broken runs of rock stand in the shelves’ edges, footed in the ground and off the steps', () => {
+	const rocks = shelfRocks();
 	const { ledge } = gardenPlaces();
-	const walls = terraceWalls();
-	let length = 0;
-	for (const wall of walls) {
-		for (let k = 1; k < wall.length; k++) {
-			const [a, b] = [wall[k - 1], wall[k]] as [TerracePoint, TerracePoint];
-			length += Math.hypot(b.x - a.x, b.z - a.z);
-		}
-		for (const point of wall) {
-			expect(nearLedge(ledge, point.x, point.z, 0), 'a terrace wall on the ledge').toBe(false);
-			for (const flight of flights()) {
-				const { t, side } = alongFlight(flight, point.x, point.z);
-				if (t > 0 && t < 1)
-					expect(side, 'a terrace wall across the steps').toBeGreaterThan(STAIRS.half + 1);
-			}
+	expect(rocks.length).toBeGreaterThan(60);
+	for (const { x, y, z, size, tall, reach } of rocks) {
+		const at = `the shelf rock at ${x.toFixed(1)}, ${z.toFixed(1)}`;
+		// Its underside, unstretched over half its size below its middle, lies in the lowest ground.
+		expect(y - 0.6 * size * tall - lowest(x, z, reach), `the air under ${at}`).toBeLessThan(0.02);
+		expect(nearLedge(ledge, x, z, 0), `${at} on the ledge`).toBe(false);
+		for (const flight of flights()) {
+			const { t, side } = alongFlight(flight, x, z);
+			if (t > 0 && t < 1)
+				expect(side, `${at} across the steps`).toBeGreaterThan(STAIRS.half + reach);
 		}
 	}
-	// Enough wall that the hill reads as terraced rock from the opening view.
-	expect(length, 'the walls across the hill').toBeGreaterThan(30);
 });
 
-test("each terrace wall's stone rests on the ground or on the rows under it, clear of the rocks", () => {
-	const stones = terraceStones();
-	const rows = stones.filter((stone) => !stone.capping);
-	const { rocks, ring } = gardenPlaces();
-	expect(stones.length).toBeGreaterThan(60);
-	for (const stone of stones) {
-		// A stone's flattened underside lies about a third of its size under its middle, and a row
-		// stone's top about two thirds of its size over it.
-		const underside = stone.y - stone.size * 0.35;
-		if (stone.capping) {
-			// A top stone rests on the highest ground under it or on the top of a row stone it overlaps.
-			const tops = rows
-				.filter(
-					(row) => Math.hypot(row.x - stone.x, row.z - stone.z) < (row.size + stone.size) * 0.8,
-				)
-				.map((row) => row.y + row.size * 0.65);
-			const support = Math.max(highest(stone.x, stone.z, stone.size), ...tops);
-			expect(
-				underside - support,
-				'a top stone over the stones and the ground under it',
-			).toBeLessThan(0.02);
-		} else {
-			expect(
-				underside - lowest(stone.x, stone.z, stone.size * 1.1),
-				'the air under a stone',
-			).toBeLessThan(0.02);
+test('the hill’s front and right side rise in steep faces between calm tops', () => {
+	let [steep, calm, count] = [0, 0, 0];
+	for (let bearing = -0.5; bearing < 1.9; bearing += 0.02)
+		for (let out = TERRACE.top + 0.8; out < TERRACE.top + 5; out += 0.1) {
+			const [x, z] = [TERRACE.x + Math.cos(bearing) * out, TERRACE.z + Math.sin(bearing) * out];
+			if (flights().some((flight) => alongFlight(flight, x, z).side < 3)) continue;
+			const slope = Math.hypot(...groundSlope(x, z, 0.1));
+			count++;
+			if (slope > 1.2) steep++;
+			else if (slope < 0.6) calm++;
 		}
-		// No stone's footprint meets a rock's or a ledge block's.
-		for (const rock of [...rocks, ...ring])
-			expect(
-				Math.hypot(stone.x - rock.x, stone.z - rock.z),
-				`a wall stone inside the rock at ${rock.x.toFixed(1)}, ${rock.z.toFixed(1)}`,
-			).toBeGreaterThan(rock.reach + stone.size * 1.1);
-	}
+	expect(steep / count, 'the share of steep rock').toBeGreaterThan(0.2);
+	expect(calm / count, 'the share of calm tops').toBeGreaterThan(0.35);
 });
 
 test('the walls stop short of the ledge, clear of the blocks of rock round it', () => {
