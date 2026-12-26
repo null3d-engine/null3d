@@ -255,6 +255,27 @@ describe('the names that add-ons release', () => {
 		expect(namespaces.get('water')).toBeUndefined();
 	});
 
+	it('lets one add-on register the same feature names in two features, and keeps them until both go', () => {
+		const namespaces = new AddonNamespaces();
+		claim(namespaces, { name: 'water' });
+		claim(namespaces, { name: 'ocean' });
+		const names = {
+			feature: 'water',
+			outputs: ['spray'],
+			slots: [] as const,
+			debugViews: ['water-bounds'],
+		};
+		namespaces.claimFeature('water', names);
+		namespaces.claimFeature('water', names);
+		expect(() => namespaces.claimFeature('ocean', names)).toThrow(
+			/E1225: FeatureHost.add\(\) got the feature 'water' for the add-on 'ocean', which the add-on 'water' registers already\./,
+		);
+		namespaces.releaseFeature('water', names);
+		expect(() => namespaces.claimFeature('ocean', names)).toThrow(/E1225/);
+		namespaces.releaseFeature('water', names);
+		namespaces.claimFeature('ocean', names);
+	});
+
 	it('gives a released feature’s names to another add-on', () => {
 		const namespaces = new AddonNamespaces();
 		claim(namespaces, { name: 'water' });

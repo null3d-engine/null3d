@@ -311,6 +311,31 @@ describe('names that two add-ons cannot share', () => {
 		terrain.destroy();
 	});
 
+	it('lets one add-on add the same feature name to two hosts, and keeps the name until both let it go', () => {
+		const quality = qualityOn('medium');
+		const namespaces = new AddonNamespaces();
+		const namespace = namespaces.claim({ name: 'water', package: '@test/water' });
+		const terrain = new FeatureHost({
+			quality,
+			tier: 'webgpu',
+			namespace: namespaces.claim({ name: 'terrain', package: '@test/terrain' }),
+			namespaces,
+		});
+		const first = new FeatureHost({ quality, tier: 'webgpu', namespace, namespaces });
+		const second = new FeatureHost({ quality, tier: 'webgpu', namespace, namespaces });
+		const one = first.add(glow({ name: 'water' }));
+		const two = second.add(glow({ name: 'water' }));
+		expect([one.name, two.name]).toEqual(['water', 'water']);
+		expect(() => terrain.add(glow({ name: 'water' }))).toThrow(/E1225/);
+		second.remove('water');
+		expect(() => terrain.add(glow({ name: 'water' }))).toThrow(/E1225/);
+		first.remove('water');
+		expect(terrain.add(glow({ name: 'water' })).name).toBe('water');
+		first.destroy();
+		second.destroy();
+		terrain.destroy();
+	});
+
 	it('refuses an output name that another add-on publishes', () => {
 		const { water, terrain } = twoHosts();
 		water.add(glow({ name: 'waves', outputs: { spray: { default: 'black' } } }));
