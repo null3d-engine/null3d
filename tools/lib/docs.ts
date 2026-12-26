@@ -309,7 +309,7 @@ export function presetDeviceTable(): string {
 	});
 	return `${markdownTable(['Device', 'Main pointer', 'Smaller screen edge', 'Starting preset'], rows)}
 
-A memory reading under ${LOW_MEMORY_GB} GB lowers the starting preset by one.`;
+A memory reading under ${LOW_MEMORY_GB} GB lowers the starting preset by one, and so does a reading of ${LOW_MEMORY_GB} GB on a tablet.`;
 }
 
 /** The highest preset of each GPU path, from the chooser's constants. */

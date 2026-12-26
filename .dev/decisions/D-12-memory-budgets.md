@@ -1,6 +1,6 @@
 # D-12: Memory budgets per preset
 
-Status: decided for the texture budgets and the WebAssembly maximum. Built: each preset applies its texture budget, and phones and tablets cap it at 1008 MiB ([D-69](D-69-texture-budget.md)). Every row of the iPad and the S24+ is measured; a 4 GB iPad is not. Task: M1-L3. Test: T-25.
+Status: decided for the texture budgets and the WebAssembly maximum. Built: each preset applies its texture budget, and phones and tablets cap it at 1008 MiB ([D-69](D-69-texture-budget.md)). Every row of the iPad and the S24+ is measured; a 4 GB iPad is not. A tablet with 4 GB or less keeps its preset's budget and draws a smaller canvas ([D-523](D-523-small-tablets.md)). Task: M1-L3. Test: T-25.
 
 Summary: Keep the texture budgets of 256 to 2048 MiB and the 1024 MiB WebAssembly maximum. The iPad's tab died at 2016 MiB of GPU textures, so Low and Medium stay under half; the S24+ held 7296 MiB.
 

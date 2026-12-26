@@ -495,7 +495,14 @@ fn shaded(texel: vec4f, shade: f32) -> vec4f {
 /// and some GPUs store the sum as infinity, which the tone mapping curves would turn into black.
 fn scene_texel(pixel: vec2i) -> vec4f {
     let texel = textureLoad(scene_color, pixel, 0);
+#ifdef EFFECT_CHAIN
     return vec4f(limit_hdr(texel.rgb * eye_factor), texel.a);
+#else ifdef UPSCALE
+    // The first step's display color holds the exposure already, and its format holds its range.
+    return texel;
+#else
+    return vec4f(limit_hdr(texel.rgb * eye_factor), texel.a);
+#endif
 }
 
 @vertex
@@ -613,7 +620,7 @@ fn pixel_color(position: vec2f) -> vec4f {
 /// Scene color `texel` at `uv` on the drawn corner as the canvas shows it before the dither: tone
 /// mapped and encoded, and multiplied by its coverage. Display color stays as it is, and so does
 /// the color of a surface that the tone mask marks, which skips the curve.
-fn display(texel: vec4f, uv: vec2f, render: vec2f) -> vec4f {
+fn mapped_display(texel: vec4f, uv: vec2f, render: vec2f) -> vec4f {
     let flags = settings.output.flags;
     if (flags & DISPLAY_COLOR) != 0u {
         return texel;
@@ -638,6 +645,21 @@ fn display(texel: vec4f, uv: vec2f, render: vec2f) -> vec4f {
     let shown = mix(mapped, saturate(exposed), unmapped_at(uv, render));
     let encoded = saturate(linear_to_srgb(shown));
     return vec4f(encoded * coverage, coverage);
+}
+
+/// Texel `texel` of the drawn corner as the canvas shows it before the dither. The second of the
+/// two steps reads the first one's display color, which it takes as it is. The upscale reads up to
+/// twelve texels for each pixel, so its build leaves the tone curve out of each read: a phone's GPU
+/// pays for that code even where a flag skips it. The build with folded effects keeps the curve,
+/// because it reads scene color.
+fn display(texel: vec4f, uv: vec2f, render: vec2f) -> vec4f {
+#ifdef EFFECT_CHAIN
+    return mapped_display(texel, uv, render);
+#else ifdef UPSCALE
+    return texel;
+#else
+    return mapped_display(texel, uv, render);
+#endif
 }
 
 /// Canvas color `color`, multiplied by its coverage, as canvas pixel `position` shows it last:
@@ -832,24 +854,25 @@ fn fs(@builtin(position) position: vec4f) -> @location(0) vec4f {
     let rounds = select(1u, 0u, whole);
     for (var round = 0u; round < rounds; round++) {
         // GSR 1 with every tap named. The offsets count corner rows from the top, and the four
-        // nearest texels are this row and the one below it.
-        let t0 = corner_display(first + vec2f(0.0, 2.0), render, size, light, shade);
-        let t1 = corner_display(first + vec2f(1.0, 2.0), render, size, light, shade);
-        let t2 = corner_display(first + vec2f(-1.0, 1.0), render, size, light, shade);
+        // nearest texels are this row and the one below it. A pixel with no edge blends these four
+        // alone, so it never reads the eight around them, which are most of the upscale's cost.
         let t3 = corner_display(first + vec2f(0.0, 1.0), render, size, light, shade);
         let t4 = corner_display(first + vec2f(1.0, 1.0), render, size, light, shade);
-        let t5 = corner_display(first + vec2f(2.0, 1.0), render, size, light, shade);
-        let t6 = corner_display(first + vec2f(-1.0, 0.0), render, size, light, shade);
         let t7 = corner_display(first, render, size, light, shade);
         let t8 = corner_display(first + vec2f(1.0, 0.0), render, size, light, shade);
-        let t9 = corner_display(first + vec2f(2.0, 0.0), render, size, light, shade);
-        let t10 = corner_display(first + vec2f(0.0, -1.0), render, size, light, shade);
-        let t11 = corner_display(first + vec2f(1.0, -1.0), render, size, light, shade);
         // The bilinear blend of the four nearest texels, which stays the result where the edge vote
         // finds no edge, and the base that the sharpening corrects.
         let bilinear = mix(mix(t7, t8, share.x), mix(t3, t4, share.x), share.y);
         let vote = abs(t4.g - t3.g) + abs(bilinear.g - t3.g) + abs(bilinear.g - t4.g);
         if vote > GSR_EDGE {
+            let t0 = corner_display(first + vec2f(0.0, 2.0), render, size, light, shade);
+            let t1 = corner_display(first + vec2f(1.0, 2.0), render, size, light, shade);
+            let t2 = corner_display(first + vec2f(-1.0, 1.0), render, size, light, shade);
+            let t5 = corner_display(first + vec2f(2.0, 1.0), render, size, light, shade);
+            let t6 = corner_display(first + vec2f(-1.0, 0.0), render, size, light, shade);
+            let t9 = corner_display(first + vec2f(2.0, 0.0), render, size, light, shade);
+            let t10 = corner_display(first + vec2f(0.0, -1.0), render, size, light, shade);
+            let t11 = corner_display(first + vec2f(1.0, -1.0), render, size, light, shade);
             let mean = (t3.g + t4.g + t7.g + t8.g) * 0.25;
             let c00 = t3.g - mean;
             let c10 = t4.g - mean;

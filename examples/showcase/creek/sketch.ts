@@ -43,7 +43,7 @@ import {
 } from '../../lib/cinematic';
 import { collectCreations, withScene } from '../../lib/collected';
 import { watchCrawl } from '../../lib/crawl';
-import { EFFECT_LAYER, SUN_LAYERS } from '../../lib/layers';
+import { EFFECT_LAYER, PLANT_LAYER, SUN_LAYERS } from '../../lib/layers';
 import { reportLoading } from '../../lib/progress';
 import type { ShadowReach } from '../../lib/shadow-range';
 import { createShowcaseEffects } from '../../lib/showcase-effects';
@@ -424,7 +424,7 @@ export default defineSketch(async (ctx) => {
 		near: 0.05,
 		// Past the cloud's dome, which carries the sea of cloud to the horizon.
 		far: 2000,
-		layers: 1 | UNREFLECTED_LAYER | EFFECT_LAYER,
+		layers: 1 | UNREFLECTED_LAYER | PLANT_LAYER | EFFECT_LAYER,
 		// The camera takes the route's opening pose at once, so even a frame drawn before the
 		// route's first step shows the opening view, never the origin inside the far bank.
 		position: WIDE,
@@ -502,10 +502,13 @@ export default defineSketch(async (ctx) => {
 						// before they show in one frame.
 						const collected = collectCreations(scene);
 						const made = createPlants(withScene(ctx, collected.scene), wind, placeValley(), models);
+						// The lowest quality tier draws the plants with other pipelines, which the warm-up
+						// builds only where the plants ask for them before it.
+						plants = made;
+						made.fit(quality.governor.lowest);
 						collected.hide();
 						await Promise.all([scene.warmUp(), engine.resident(LATER.group)]);
 						collected.show();
-						plants = made;
 						stood();
 					}, failed),
 				{ beforeFirstFrame: true },
@@ -561,6 +564,7 @@ export default defineSketch(async (ctx) => {
 	const fit = () => {
 		stones.fit(quality.preset);
 		clouds.fit(quality.preset);
+		plants?.fit(quality.governor.lowest);
 	};
 	fit();
 

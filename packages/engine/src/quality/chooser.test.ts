@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 import type { Tier } from '../shared/tier';
+import type { PresetCheck } from './check';
 import {
 	afterCrashes,
 	antialiasChoice,
@@ -16,6 +17,8 @@ import {
 	memoryPreset,
 	type PresetRequest,
 	presetCapped,
+	slowLowest,
+	startsUnmeasured,
 	TABLET_MIN_EDGE,
 	textureMemoryCap,
 	uncheckedPreset,
@@ -95,6 +98,14 @@ describe('deviceKind and hintedPreset', () => {
 		expect(
 			hintedPreset(hints({ coarsePointer: true, screenMinEdge: 380, deviceMemoryGB: 0.5 })),
 		).toBe('low');
+	});
+
+	it('starts a tablet of 4 GB at Low, and one with more memory at Medium', () => {
+		const tablet = (deviceMemoryGB: number | null) =>
+			hints({ coarsePointer: true, screenMinEdge: 800, deviceMemoryGB });
+		expect(hintedPreset(tablet(4))).toBe('low');
+		expect(hintedPreset(tablet(8))).toBe('medium');
+		expect(hintedPreset(tablet(null))).toBe('medium');
 	});
 
 	it('never raises the preset for more memory, and ignores a missing reading', () => {
@@ -255,6 +266,54 @@ describe('afterCrashes', () => {
 	});
 });
 
+describe('slowLowest', () => {
+	/** A calibration that ended at `endedAt`, whose rounds ran at each preset's rate. */
+	const ended = (endedAt: QualityPreset, rates: Partial<Record<QualityPreset, number>>) => ({
+		endedAt,
+		targetFps: 60,
+		rounds: Object.entries(rates).map(([preset, fps]) => ({
+			preset: preset as QualityPreset,
+			presentedFps: fps + 1,
+			completedFps: fps,
+		})),
+	});
+
+	it('starts in the lowest tier where Low ran under a quarter of its target', () => {
+		expect(slowLowest(ended('low', { medium: 0.3, low: 1.1 }))).toBe(true);
+		expect(slowLowest(ended('low', { low: 14.9 }))).toBe(true);
+	});
+
+	it('starts outside it where the governor can still reach the target at Low', () => {
+		expect(slowLowest(ended('low', { medium: 8, low: 15 }))).toBe(false);
+		expect(slowLowest(ended('low', { low: 40 }))).toBe(false);
+	});
+
+	it('starts outside it with no result, and with one that ended above Low or never measured Low', () => {
+		expect(slowLowest(undefined)).toBe(false);
+		expect(slowLowest(ended('medium', { low: 1, medium: 2 }))).toBe(false);
+		expect(slowLowest(ended('low', { medium: 1 }))).toBe(false);
+	});
+});
+
+describe('startsUnmeasured', () => {
+	const check: PresetCheck = {
+		from: 'low',
+		targetFps: 60,
+		rounds: [],
+		endedAt: 'low',
+		reused: true,
+	};
+
+	it('is true at Low with no measurement', () => {
+		expect(startsUnmeasured('low', undefined)).toBe(true);
+	});
+
+	it('is false with a measurement, and at another preset', () => {
+		expect(startsUnmeasured('low', check)).toBe(false);
+		expect(startsUnmeasured('medium', undefined)).toBe(false);
+	});
+});
+
 describe('crashLowest', () => {
 	it('starts in the lowest tier after two crashed starts', () => {
 		expect(crashLowest(2)).toBe(true);
@@ -305,6 +364,14 @@ describe('calibrationCeiling', () => {
 			hints({ coarsePointer: true, screenMinEdge: TABLET_MIN_EDGE, deviceMemoryGB: 2 }),
 		])
 			expect(calibrationCeiling(device, 'webgpu')).toBe(hintedPreset(device));
+	});
+
+	it('lets a tablet of 4 GB, which starts at Low, climb as far as one with more memory', () => {
+		const tablet = { coarsePointer: true, screenMinEdge: 800 };
+		for (const tier of ['webgpu', 'webgpu-compat', 'webgl2'] as const)
+			expect(calibrationCeiling(hints({ ...tablet, deviceMemoryGB: 4 }), tier)).toBe(
+				calibrationCeiling(hints({ ...tablet, deviceMemoryGB: 8 }), tier),
+			);
 	});
 });
 

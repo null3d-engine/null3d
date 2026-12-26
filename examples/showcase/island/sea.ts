@@ -57,6 +57,8 @@ const BAY_BANDS: readonly OceanBand[] = [
 const CREST_FOAM = 0.3;
 /** The seconds between two reads of the ocean's heights. The surf's places move in every frame. */
 const HEIGHT_STEP = 0.15;
+/** The same in the lowest quality tier, whose devices take a tenth of a frame's time for each read. */
+const LOWEST_HEIGHT_STEP = 0.45;
 /** The breakers that take the bay, the lines of vertices across each one, and where its crest's lip sits. */
 const BREAKERS = 38;
 const BREAKER_ACROSS = 8;
@@ -554,7 +556,8 @@ export function createSea(
 			// The crests cross the bay at a few meters a second, so their places follow every frame. The
 			// ocean's heights cost a transform of its spectra, so they are read at a slower rate, and the
 			// crests keep the height of the place they stood at until the next read.
-			const resample = t - read >= HEIGHT_STEP;
+			const step = ctx.quality.governor.lowest ? LOWEST_HEIGHT_STEP : HEIGHT_STEP;
+			const resample = t - read >= step;
 			if (resample) read = t;
 			surf.update(t, resample);
 			surfGeometry.updateVertices('positions', surf.positions);

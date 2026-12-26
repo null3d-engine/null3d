@@ -109,11 +109,12 @@ export const QUALITY_SETTINGS = {
 	},
 	// The texels on each side of the square that blends each shadow's edge. The shaders read it
 	// from a uniform, so it changes during play with no new pipeline. Tablets draw at a pixel ratio
-	// of 2, where the smaller square's edges look jagged, so Medium takes the larger one too.
+	// of 2, where the smaller square's edges look jagged, so Medium takes the larger one too. One
+	// reads the four texels around the point once, for the lowest quality tier.
 	shadowFilter: {
 		presets: [3, 5, 5, 5],
 		changes: 'live',
-		values: [3, 5],
+		values: [1, 3, 5],
 	},
 	// The frames between two draws of each far shadow cascade. The nearest cascade draws in every
 	// frame, and a far cascade keeps its layer of the shadow map in between.
@@ -515,10 +516,10 @@ export interface QualitySettings {
 	uploadBytesPerFrame: number;
 	/**
 	 * The texels on each side of the square of shadow map texels that blend into each point's
-	 * shadow: 3 or 5. A larger square gives softer shadow edges and costs more per pixel that
-	 * receives shadows. It changes during play.
+	 * shadow: 3 or 5, or 1 to blend only the four texels around the point. A larger square gives
+	 * softer shadow edges and costs more per pixel that receives shadows. It changes during play.
 	 */
-	shadowFilter: 3 | 5;
+	shadowFilter: 1 | 3 | 5;
 	/**
 	 * How often each far shadow cascade draws: once in this many frames, a whole number from 1 to
 	 * 8. The nearest cascade draws in every frame, and the far ones take turns. A far cascade that a
@@ -798,7 +799,8 @@ export interface QualitySettings {
 	/**
 	 * True when the engine draws the depth of the opaque objects before it shades them, so it
 	 * shades each pixel once, for its nearest surface. Every preset turns it on for WebGL2 and off
-	 * for WebGPU. The page's `depthPrepass` option of `createEngine` gives its first value. It
+	 * for WebGPU. A tablet with 4 GB of memory or less that starts in the lowest quality tier turns
+	 * it on. The page's `depthPrepass` option of `createEngine` gives its first value. It
 	 * changes during play, and ambient occlusion, contact shadows, the bounce light and
 	 * screen-space reflections still draw the prepass while they run, as they read its depth.
 	 */
@@ -934,6 +936,18 @@ export function defaultMinPixelRatio(
 		: presetValue('minPixelRatio', preset, tier);
 }
 
+/** The most device pixels per CSS pixel of the canvas at Low on a tablet with 4 GB or less. */
+export const SMALL_TABLET_PIXEL_RATIO = 1;
+
+/**
+ * The fewest device pixels per CSS pixel that such a tablet draws the scene at. Low's own render
+ * scale floor keeps the scene at half of one, so only the lowest quality tier goes down to this.
+ */
+export const SMALL_TABLET_MIN_PIXEL_RATIO = 1 / 3;
+
+/** The render scale that such a tablet starts the lowest quality tier at, on its smaller canvas. */
+export const SMALL_TABLET_TIER_SCALE = 0.5;
+
 /**
  * The lowest quality tier's render scale floor: a third of the canvas's width and height, below
  * Low's half. The governor enters the tier when the render scale has held at the preset's floor
@@ -948,11 +962,22 @@ export const LOWEST_TIER_SCALE = 1 / 3;
 export const LOWEST_TIER_REFLECTION = 0.25;
 
 /**
+ * The lowest quality tier's shadow settings: the short lookup that reads the shadow map once a
+ * pixel, and far cascades that draw every 8th frame, also while a moving caster touches them. Wind
+ * moves plants in every frame, so a garden's far cascade would otherwise draw in each.
+ */
+export const LOWEST_TIER_SHADOWS = {
+	shadowFilter: 1,
+	farCascadeInterval: 8,
+	followMovingCasters: false,
+} as const satisfies Partial<QualitySettings>;
+
+/**
  * The cuts that the lowest quality tier applies, on the GPU path `tier`: the render scale's floor
  * at the tier's, unless the settings' floor is lower, bloom off, the reflection passes' textures
- * at a quarter of the render size, and WebGL2's depth prepass off. The sun's cast shadows stay on:
- * switching them off and on with the tier read as a flash in the picture, so the tier takes its
- * savings from the render scale, bloom and reflections instead (D-472). A sketch that reads the
+ * at a quarter of the render size, a shorter shadow lookup with fewer draws of far cascades, and
+ * WebGL2's depth prepass off. The sun's cast shadows stay on: switching them off and on with the
+ * tier read as a flash in the picture (D-472). A sketch that reads the
  * settings sees the cuts while the tier applies (D-382).
  */
 export function lowestTierCuts(
@@ -963,6 +988,7 @@ export function lowestTierCuts(
 		minRenderScale: Math.min(min, LOWEST_TIER_SCALE),
 		bloom: false,
 		reflectionScale: LOWEST_TIER_REFLECTION,
+		...LOWEST_TIER_SHADOWS,
 		...(tier === 'webgl2' ? { depthPrepass: false } : {}),
 	};
 }
@@ -970,15 +996,32 @@ export function lowestTierCuts(
 /**
  * The settings that a start in the lowest quality tier takes on the GPU path `tier`: the cuts,
  * with the render scale fixed at the tier's floor. The four presets keep their own values, and the
- * governor applies the same cuts when it enters the tier during play (D-382).
+ * governor applies the same cuts when it enters the tier during play (D-382). On a tablet with 4 GB
+ * or less, where `small` is true, the canvas at Low is smaller already (`capPixels`), so the scale
+ * starts at the one that keeps the same picture, and the governor takes it down to the floor for a
+ * scene that still misses. Such a tablet also draws the depth prepass on WebGPU: its GPU shades so
+ * slowly that shading each pixel once saves more than drawing the objects twice costs. The page's
+ * `options` win over both: its own `maxPixelRatio` leaves the canvas as large as any other device's,
+ * so the scale starts at the floor, and its own `depthPrepass` stays.
  */
-export function lowestTierSettings(tier: Tier): Partial<QualitySettings> {
-	return { ...lowestTierCuts(tier), maxRenderScale: LOWEST_TIER_SCALE };
+export function lowestTierSettings(
+	tier: Tier,
+	small = false,
+	options: Partial<QualitySettings> = {},
+): Partial<QualitySettings> {
+	const capped = small && options.maxPixelRatio === undefined;
+	const prepass = small && tier !== 'webgl2' && options.depthPrepass === undefined;
+	return {
+		...lowestTierCuts(tier),
+		maxRenderScale: capped ? SMALL_TABLET_TIER_SCALE : LOWEST_TIER_SCALE,
+		...(prepass ? { depthPrepass: true } : {}),
+	};
 }
 
 /**
  * The settings that the lowest quality tier replaces, for a frame loop to give back when it
- * leaves: the render scale's range, bloom, the reflection passes' share and the depth prepass.
+ * leaves: the render scale's range, bloom, the reflection passes' share, the shadow settings and
+ * the depth prepass.
  */
 export function tierRestoreSettings(settings: QualitySettings): Partial<QualitySettings> {
 	return {
@@ -986,6 +1029,9 @@ export function tierRestoreSettings(settings: QualitySettings): Partial<QualityS
 		maxRenderScale: settings.maxRenderScale,
 		bloom: settings.bloom,
 		reflectionScale: settings.reflectionScale,
+		shadowFilter: settings.shadowFilter,
+		farCascadeInterval: settings.farCascadeInterval,
+		followMovingCasters: settings.followMovingCasters,
 		depthPrepass: settings.depthPrepass,
 	};
 }
@@ -1018,6 +1064,27 @@ export function capTextureMemory(
 ): QualitySettings {
 	if (options.textureMemoryMiB === undefined)
 		settings.textureMemoryMiB = Math.min(settings.textureMemoryMiB, capMiB);
+	return settings;
+}
+
+/**
+ * `settings` for `preset` on a tablet with 4 GB or less, where `small` is true. Every render target
+ * has the canvas's size, whatever the render scale, so a tablet's canvas costs such a device more
+ * memory than its textures do. Low then draws the canvas at no more than one device pixel per CSS
+ * pixel. The scene keeps at least half of one there, and a third in the lowest quality tier. A
+ * page's own pixel ratio settings in `options` stay as they are, and every other preset keeps its
+ * values: a scene that a calibration raises above Low has shown room for them.
+ */
+export function capPixels(
+	settings: QualitySettings,
+	options: Partial<QualitySettings>,
+	preset: QualityPreset,
+	small: boolean,
+): QualitySettings {
+	if (!small || preset !== 'low' || options.maxPixelRatio !== undefined) return settings;
+	settings.maxPixelRatio = Math.min(settings.maxPixelRatio, SMALL_TABLET_PIXEL_RATIO);
+	if (options.minPixelRatio === undefined)
+		settings.minPixelRatio = Math.max(settings.minPixelRatio, SMALL_TABLET_MIN_PIXEL_RATIO);
 	return settings;
 }
 

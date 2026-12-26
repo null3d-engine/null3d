@@ -1,13 +1,15 @@
 // Chooses the quality preset when the engine starts, from facts that describe the device and never
 // from browser or GPU names. The GPU path sets the highest preset. The main pointer and the
 // screen's smaller edge tell a phone from a tablet from a desktop, and each kind of device starts
-// at its own preset. A memory reading under 4 GB lowers that preset, and nothing raises it. Starts
-// that crashed the tab lower it further (page/start-marker.ts). These functions are pure, so tests
-// call them with any device.
+// at its own preset. A memory reading under 4 GB lowers that preset, or of 4 GB on a tablet, and
+// nothing raises it. Starts that crashed the tab lower it further (page/start-marker.ts). These
+// functions are pure, so tests call them with any device.
 
 import { MOBILE_TEXTURE_MEMORY_MIB } from '../../quality/settings.js';
 import type { Tier } from '../shared/tier';
+import type { PresetCheck } from './check';
 import { lowered, presetIndex, type QualityPreset, type QualitySettings } from './presets';
+import { FAR_MISS_PERCENT } from './target';
 
 /**
  * The facts about the device that the engine chooses a quality preset from. The page reads them
@@ -145,15 +147,39 @@ export function presetCapped(wanted: QualityPreset | 'auto', tier: Tier): boolea
 	return wanted !== 'auto' && withinTier(wanted, tier) !== wanted;
 }
 
+/**
+ * True for a tablet whose memory reads 4 GB or less. Its render targets cover a tablet's pixels in a
+ * phone's memory, so it starts at Low, and Low takes a smaller canvas there (`capPixels`). The
+ * calibration can still raise it to the GPU path's ceiling where the reading is not under 4 GB.
+ */
+export function smallTablet(hints: DeviceHints): boolean {
+	const { deviceMemoryGB } = hints;
+	return (
+		deviceKind(hints) === 'tablet' && deviceMemoryGB !== null && deviceMemoryGB <= LOW_MEMORY_GB
+	);
+}
+
+/**
+ * True for a start at Low with no measurement of the scene behind it, `check`. A small tablet begins
+ * such a start in the lowest tier, whoever chose Low: a heavy scene's first frame at the whole
+ * render scale can take longer than its GPU's driver allows, and the page then loses the GPU.
+ */
+export function startsUnmeasured(preset: QualityPreset, check: PresetCheck | undefined): boolean {
+	return preset === 'low' && check === undefined;
+}
+
 /** True when the device's memory reads under 4 GB. A browser that reports none counts as enough. */
 function lowMemory(hints: DeviceHints): boolean {
 	return hints.deviceMemoryGB !== null && hints.deviceMemoryGB < LOW_MEMORY_GB;
 }
 
-/** The preset that the hints give: the device's own, one lower when its memory reads under 4 GB. */
+/**
+ * The preset that the hints give: the device's own, one lower when its memory reads under 4 GB, or
+ * 4 GB on a tablet.
+ */
 export function hintedPreset(hints: DeviceHints): QualityPreset {
 	const preset = DEVICE_PRESETS[deviceKind(hints)];
-	return lowMemory(hints) ? lowered(preset, 1) : preset;
+	return lowMemory(hints) || smallTablet(hints) ? lowered(preset, 1) : preset;
 }
 
 /**
@@ -228,6 +254,22 @@ export function visitorPreset(
  */
 export function crashLowest(crashedStarts: number): boolean {
 	return crashedStarts >= 2;
+}
+
+/**
+ * True when the calibration `check` ended at Low and Low ran under a quarter of its target there. No
+ * render scale of the preset can then hold the target, so a start that runs this result begins in
+ * the lowest quality tier, and its first frame takes the small render targets. The governor leaves
+ * the tier once the frames have room.
+ */
+export function slowLowest(
+	check: Pick<PresetCheck, 'rounds' | 'targetFps' | 'endedAt'> | undefined,
+): boolean {
+	if (check?.endedAt !== 'low') return false;
+	const round = check.rounds.findLast(({ preset }) => preset === 'low');
+	if (!round) return false;
+	const rate = Math.min(round.presentedFps, round.completedFps);
+	return rate * FAR_MISS_PERCENT < check.targetFps * 100;
 }
 
 /**

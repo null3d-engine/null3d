@@ -14,6 +14,7 @@ import type { CalibrationTiming, KnownSwitches, PresetCheck } from '../quality/c
 import {
 	BUILD_AHEAD,
 	type BuildAhead,
+	capPixels,
 	capTextureMemory,
 	checkSettings,
 	defaultMinPixelRatio,
@@ -47,6 +48,14 @@ export interface QualityStart {
 	 * options give the texture memory. Without it, there is no cap.
 	 */
 	textureCapMiB?: number;
+	/**
+	 * True where the engine alone chose a start in the lowest quality tier, as on a small tablet. A
+	 * sketch that keeps the tier out then starts outside it. A start after crashes, or one that the
+	 * page's switch asked for, stays in the tier.
+	 */
+	lowestYields?: boolean;
+	/** True on a tablet with 4 GB or less, where Low draws fewer pixels (`capPixels`). */
+	smallTablet?: boolean;
 	/**
 	 * True when the engine keeps its copy of each texture's texels after their upload, so a map
 	 * comes back after the GPU is lost, at the cost of one more copy of each image in memory. The
@@ -173,7 +182,7 @@ export interface QualityGovernor {
 	 * The shadow filter that shadows draw with now: `settings.shadowFilter`, or 3 after the last of
 	 * the shadow steps.
 	 */
-	readonly shadowFilter: 3 | 5;
+	readonly shadowFilter: 1 | 3 | 5;
 	/**
 	 * The texels on the short side of bloom's largest level now: `settings.bloomSize`, or half as
 	 * many after the governor's step that follows the shadow steps, while bloom is on. The glow keeps
@@ -488,6 +497,8 @@ export class SketchQuality implements Quality {
 	private restart = false;
 	/** The settings that the sketch chose itself since the preset it last asked for. */
 	private readonly owned = new Set<QualitySettingName>();
+	/** The settings that the sketch chose while the lowest quality tier applied, with its values. */
+	private chosenInTier: Partial<QualitySettings> = {};
 	/**
 	 * The settings that every preset keeps: those that the page's options give, and those fixed
 	 * when the engine starts, at their start values.
@@ -498,6 +509,7 @@ export class SketchQuality implements Quality {
 	/** The preset of the engine's own choice. */
 	private automatic: QualityPreset;
 	private readonly textureCapMiB: number;
+	private readonly smallTablet: boolean;
 	/** How many times the sketch asked for a preset, which ends a calibration that runs. */
 	private requests = 0;
 
@@ -525,6 +537,7 @@ export class SketchQuality implements Quality {
 		this.choice = start.choice ?? 'auto';
 		this.automatic = start.automatic ?? start.preset;
 		this.textureCapMiB = start.textureCapMiB ?? Number.POSITIVE_INFINITY;
+		this.smallTablet = start.smallTablet ?? false;
 		const { settings } = this;
 		this.governor = governor ?? {
 			steps: 0,
@@ -582,8 +595,11 @@ export class SketchQuality implements Quality {
 				'E1213',
 				`quality.set() would give minRenderScale ${lowest}, above maxRenderScale ${highest}. Give both in one call to change them together.`,
 			);
-		for (const [name, value] of Object.entries(settings))
-			if (value !== undefined) this.owned.add(name as QualitySettingName);
+		for (const [name, value] of Object.entries(settings)) {
+			if (value === undefined) continue;
+			this.owned.add(name as QualitySettingName);
+			if (this.governor.lowest) Object.assign(this.chosenInTier, { [name]: value });
+		}
 		return this.update(this.preset, {
 			...settings,
 			...(raisesCap && { maxRenderScale: lowest }),
@@ -599,7 +615,11 @@ export class SketchQuality implements Quality {
 	private pixelFloor(cap: number | undefined): Partial<QualitySettings> {
 		if (this.chose('minPixelRatio')) return {};
 		if (this.owned.has('minRenderScale')) return { minPixelRatio: 0 };
-		const chosen = this.chose('maxPixelRatio') ? (cap ?? this.settings.maxPixelRatio) : undefined;
+		if (!this.chose('maxPixelRatio') && cap === undefined) {
+			const { minPixelRatio } = this.presetValues(this.preset, this.options);
+			return { minPixelRatio };
+		}
+		const chosen = cap ?? this.settings.maxPixelRatio;
 		return { minPixelRatio: defaultMinPixelRatio(this.preset, chosen, this.tier) };
 	}
 
@@ -629,6 +649,7 @@ export class SketchQuality implements Quality {
 		this.choice = wanted === 'auto' ? wanted : next;
 		this.requests++;
 		this.owned.clear();
+		this.chosenInTier = {};
 		return this.update(next, this.presetValues(next, this.options), undefined, this.choice);
 	}
 
@@ -643,6 +664,16 @@ export class SketchQuality implements Quality {
 	/** True when the sketch chose the setting itself since the preset it last asked for. */
 	owns(name: QualitySettingName): boolean {
 		return this.owned.has(name);
+	}
+
+	/**
+	 * The settings that the sketch chose while the lowest quality tier applied, with its values,
+	 * once. The tier's cuts win over them while it applies, and its end gives them to the sketch.
+	 */
+	takeChosenInTier(): Partial<QualitySettings> {
+		const chosen = this.chosenInTier;
+		this.chosenInTier = {};
+		return chosen;
 	}
 
 	/**
@@ -693,9 +724,11 @@ export class SketchQuality implements Quality {
 		return this.presetValues(to, kept as Partial<QualitySettings>);
 	}
 
-	/** The settings of `preset`, with `kept`'s values, under the device's texture memory cap. */
+	/** The settings of `preset`, with `kept`'s values, under the device's memory caps. */
 	private presetValues(preset: QualityPreset, kept: Partial<QualitySettings>): QualitySettings {
-		return capTextureMemory(presetSettings(preset, kept, this.tier), kept, this.textureCapMiB);
+		const settings = presetSettings(preset, kept, this.tier);
+		capTextureMemory(settings, kept, this.textureCapMiB);
+		return capPixels(settings, kept, preset, this.smallTablet);
 	}
 
 	/** The GPU path whose preset values apply, from the start. */

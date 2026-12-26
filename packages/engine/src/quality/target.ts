@@ -53,3 +53,11 @@ export function maxTargetFps(target: TargetFps | undefined, fpsCap: number | und
 export function checkTargetFps(refreshHz: number, highest = CHECK_MAX_FPS): number {
 	return Math.min(highest, refreshHz > 0 ? refreshHz : CHECK_MAX_FPS);
 }
+
+/**
+ * The frame time, as a percentage of the budget, from which a miss counts as far: a quarter of the
+ * target's rate. A quarter of the pixels, which Low's lowest render scale draws, cannot make up for
+ * it. The governor then takes the scale to its floor in one step, and a start that runs a stored
+ * calibration with such a miss at Low begins in the lowest quality tier.
+ */
+export const FAR_MISS_PERCENT = 400;

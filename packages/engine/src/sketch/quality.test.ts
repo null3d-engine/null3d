@@ -14,6 +14,7 @@ import {
 	type QualitySettingName,
 	type QualitySettings,
 	SKETCH_SETTINGS,
+	SMALL_TABLET_MIN_PIXEL_RATIO,
 	START_SETTINGS,
 } from '../quality/presets';
 import {
@@ -358,6 +359,28 @@ describe('the texture memory cap of phones and tablets', () => {
 		const own = medium({ textureCapMiB: 1008, options: { textureMemoryMiB: 1500 } });
 		await own.quality.setPreset('ultra');
 		expect(own.quality.settings.textureMemoryMiB).toBe(1500);
+	});
+});
+
+describe('Low on a tablet with little memory', () => {
+	it('keeps its smaller canvas through the changes that a sketch makes', async () => {
+		const { quality } = medium({ smallTablet: true });
+		expect(quality.settings.maxPixelRatio).toBe(MEDIUM.maxPixelRatio);
+		await quality.setPreset('low');
+		expect(quality.settings).toMatchObject({
+			maxPixelRatio: 1,
+			minPixelRatio: SMALL_TABLET_MIN_PIXEL_RATIO,
+		});
+		await quality.set({ bloom: false });
+		expect(quality.settings).toMatchObject({
+			maxPixelRatio: 1,
+			minPixelRatio: SMALL_TABLET_MIN_PIXEL_RATIO,
+		});
+		await quality.setPreset('medium');
+		expect(quality.settings).toMatchObject({
+			maxPixelRatio: MEDIUM.maxPixelRatio,
+			minPixelRatio: MEDIUM.minPixelRatio,
+		});
 	});
 });
 

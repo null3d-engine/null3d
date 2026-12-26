@@ -285,7 +285,7 @@ fn pick_color(key: u32) -> vec4f {
 #endif
 #ifdef CUSTOM_LOBE
 #import null3d::lighting::{Reflected}
-#import null3d::lights::{cluster_lights, cluster_sample, grid_word, light_of}
+#import null3d::lights::{cluster_lights, cluster_sample, grid_word, light_of, light_reaches}
 #import null3d::lights::{KIND_RECT, area_light}
 #import null3d::math::{half_vector}
 #import null3d::tables::{AreaTerms, area_terms}
@@ -2152,7 +2152,11 @@ fn clustered_lobed_light(
     var have_terms = false;
 #endif
     for (var k = 0u; k < found.y; k++) {
-        let light = light_of(grid_word(found.x + k));
+        let row = grid_word(found.x + k);
+        if !light_reaches(row, relative) {
+            continue;
+        }
+        let light = light_of(row);
         let kind = bitcast<u32>(light.penumbra.y);
 #ifdef AREA_LIGHTS
         if kind >= KIND_RECT {

@@ -195,6 +195,8 @@ When frames run long on a phone or a tablet, the [frame-budget governor](quality
 
 The filter softens each shadow's edge over a square of shadow map texels. The `shadowFilter` quality setting gives the texels on each side: 3 on Low, and 5 on Medium, High and Ultra. [`shadows.wgsl`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/lib/shadows.wgsl) filters the receiver's reads. Each read takes four texels.
 
+A value of 1 reads the four texels around the point once, for the [lowest quality tier](quality-presets.md#the-lowest-quality-tier). It blends no cascade into the next and draws no hero shadow, so use it only where nothing else reaches the frame rate.
+
 So a 3 x 3 square takes 4 reads, and a 5 x 5 square takes 9. A larger square gives softer edges and costs more on every pixel that receives shadows.
 
 `quality.set({ shadowFilter: 3 })` changes it during play. The tiles of spot and point lights use the same filter, over texels of the tile.
@@ -488,7 +490,7 @@ Keep a hero in scenes where it stands alone: a showroom floor, a starting grid, 
 
 - Only one directional light casts shadows: the first one you created among those that are visible and share a layer with the camera. It casts them when it has `castShadows`. Up to three more directional lights light surfaces as fill and rim lights, and cast none. A fifth directional light lights nothing.
 - Rectangle and tube lights cast no shadows. Put a shadowed spot light beside one.
-- The lowest quality tier keeps the sun's cast shadows on, and takes its savings from the render scale, bloom and reflections. A sketch or page that sets the quality setting `castShadows` to false still draws none ([Quality presets](quality-presets.md#the-lowest-quality-tier)).
+- The lowest quality tier keeps the sun's cast shadows on, and takes its savings from the render scale, bloom, reflections and the shadows' own cost. There a surface reads the shadow map once in place of 4 or 9 times, and the far cascades draw in every eighth frame, whether or not something moves in them. A sketch or page that sets the quality setting `castShadows` to false still draws none ([Quality presets](quality-presets.md#the-lowest-quality-tier)).
 - Each spot light with `castShadows` casts shadows while it holds a tile of the atlas. Each point light with `castShadows` casts them while it holds six, where the preset's `pointLightShadows` is on.
 - A caster draws into every cascade whose box it reaches, however far toward the light it stands.
 - The light's layers choose the casters: an object casts only when its layer mask shares a bit with the light's. The light still lights every object in a view that it shares a layer with. So an object with `castShadows` on a layer that the light lacks casts nothing, with no warning, and the light shines through it. Give the light that layer too ([Layers and shadows](render-layers.md#layers-and-shadows)).

@@ -48,6 +48,7 @@ changed nothing: its first frame took 139.9 s, slower than the 107.0 s of the de
 named no refused target and no lost context on the first page. The render worker blocks in the
 driver's first draw of each new program.
 
-The owner's ruling records this tablet out of scope for the garden at Low. Mid-range Android tablets
-are accepted as slow at Low for this milestone, and the governor has no step below the half-scale
-floor.
+The engine treats this tablet as a small one: it starts at Low, on a smaller canvas, in the lowest
+quality tier. Creek then plays at 10.6 to 10.9 frames a second, the island at 6.1 to 8.0 and Skyway at
+12.4 to 16.7. [D-523](../../decisions/D-523-small-tablets.md) has the figures, and the
+[`small-tablet` plan](../../devices.md#the-small-tablet-plan) checks them.

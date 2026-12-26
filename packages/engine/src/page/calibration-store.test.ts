@@ -430,6 +430,56 @@ describe('CalibrationStore', () => {
 		expect(plan(UNFINISHED, true).resumes).toBeUndefined();
 	});
 
+	it("waits for headroom before a small tablet's first calibration, and then measures", () => {
+		const { storage } = memoryStorage();
+		const start = (more: Partial<StartChoice> = {}) =>
+			new CalibrationStore(GAME, { storage }).plan(NO_HISTORY, undefined, {
+				chooses: true,
+				fresh: false,
+				replays: false,
+				from: 'low',
+				ceiling: 'high',
+				waitsForRoom: true,
+				...more,
+			});
+		expect(start()).toEqual({ result: undefined, calibrates: false, roomMs: 30_000 });
+		// A device that does not wait measures at once, and so does a page that asks for it.
+		expect(start({ waitsForRoom: false }).calibrates).toBe(true);
+		expect(start({ fresh: true }).calibrates).toBe(true);
+		// Play showed lasting headroom, so the next start measures, and its result then runs.
+		new CalibrationStore(GAME, { storage }).markRoom();
+		expect(start().calibrates).toBe(true);
+		calibrate(new CalibrationStore(GAME, { storage }), { ...CHECK, endedAt: 'medium' });
+		const later = start();
+		expect([later.calibrates, later.result?.check.endedAt]).toEqual([false, 'medium']);
+	});
+
+	it('measures a small tablet that ran Low far too slowly again after headroom, never by age', () => {
+		const { storage } = memoryStorage();
+		let now = 0;
+		const store = () => new CalibrationStore(GAME, { storage, now: () => now });
+		const start = (waitsForRoom: boolean) =>
+			store().plan(NO_HISTORY, undefined, {
+				chooses: true,
+				fresh: false,
+				replays: false,
+				from: 'low',
+				ceiling: 'high',
+				waitsForRoom,
+			});
+		calibrate(store(), {
+			...LOW,
+			rounds: [{ ...round('low'), presentedFps: 1.1, completedFps: 1.1 }],
+		});
+		for (let k = 0; k < 2 * RECALIBRATE_STARTS; k++) expect(start(true).calibrates).toBe(false);
+		now = 2 * RECALIBRATE_AGE_MS;
+		const old = start(true);
+		expect([old.result?.check.endedAt, old.calibrates]).toEqual(['low', false]);
+		expect(old.roomMs).toBeGreaterThanOrEqual(RECALIBRATE_ROOM_MS);
+		store().markRoom();
+		expect(start(true).calibrates).toBe(true);
+	});
+
 	it('takes the result of a calibration that ended after one that ran out of time', () => {
 		for (const endedAt of ['low', 'high'] as const) {
 			const store = new CalibrationStore(GAME, { storage: memoryStorage().storage });

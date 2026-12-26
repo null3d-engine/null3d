@@ -1,6 +1,7 @@
 # D-382: The lowest quality tier, taken when the half-scale floor still misses
 
-Status: decided and built. The owner approved the tier. The settings surface, the page's start
+Status: decided and built. The owner approved the tier. [D-523](D-523-small-tablets.md) adds a shorter
+shadow lookup to its cuts, lets a far miss enter it at once, and starts small tablets in it. The settings surface, the page's start
 switch, and the governor's entry, exit and cooldown are built, with their tests. The depth prepass is
 a live setting in the core. The engine applies the bloom cut to its own drawing. The further cuts are
 measured on the Galaxy Tab S8 and ranked below. Code: the quality presets, the governor, the quality
@@ -67,7 +68,8 @@ should the engine do for that class? How far should it go?
 The owner ruled on the look losses. The tier keeps the planting, the cloud sea and the creek. It
 takes two cuts only: the reflection at a quarter size, and the maple leaves beyond 60 m. It does
 not take the plants, the cloud sea, the creek, the particles, the falls or the fog. A coarser
-planting level would be the next lever, and it waits for the owner.
+planting level would be the next lever, and it waits for the owner. [D-523](D-523-small-tablets.md)
+replaces this rule for the plants and the cloud sea, which small tablets cannot draw whole.
 
 Creek does not make the leaves cut. It was built, and taken out before the tier reached `main`. The
 cut gave the leaves' mesh an empty level at 60 m, and the engine refuses such a level with E1221: a

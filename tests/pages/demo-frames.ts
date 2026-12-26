@@ -9,6 +9,7 @@
 import type { Engine } from '@null3d/engine';
 import { DEMOS } from '../../examples/demos';
 import { startDemo } from '../../examples/lib/run';
+import { MemoryFigure, memoryFigures } from '../../packages/engine/src/shared/metrics';
 import { progress, run } from './lib/result';
 
 const params = new URLSearchParams(location.search);
@@ -96,6 +97,22 @@ async function settledScale(engine: Engine): Promise<string | null> {
 	}
 }
 
+/**
+ * The bytes of the textures and of the buffers that the GPU backend holds, picture buffers and
+ * shadow maps among them, as the thread that draws published them during the last measure. Null
+ * before it has published any.
+ */
+function gpuMemory(): { textureBytes: number; bufferBytes: number } | null {
+	const buffer = (globalThis as { __null3dMetrics?: ArrayBufferLike }).__null3dMetrics;
+	if (!buffer) return null;
+	const figures = memoryFigures(buffer);
+	if (!figures[MemoryFigure.GpuPublishes]) return null;
+	return {
+		textureBytes: figures[MemoryFigure.GpuTextureBytes] as number,
+		bufferBytes: figures[MemoryFigure.GpuBufferBytes] as number,
+	};
+}
+
 run('demo-frames', async () => {
 	const name = params.get('demo');
 	const demo = DEMOS.find((candidate) => candidate.name === name);
@@ -170,6 +187,8 @@ run('demo-frames', async () => {
 	});
 	countingPageFrames = false;
 	const pageSeconds = (performance.now() - startedAt) / 1000;
+	const memory = gpuMemory();
+	const { preset, lowestTier, pixelRatio } = engine.quality;
 	const renderScale = await settledScale(engine).catch(() => null);
 	const bytesTotal = downloadedBytes();
 	const { tier } = engine.capabilities;
@@ -222,6 +241,13 @@ run('demo-frames', async () => {
 		pageFps: pageSeconds > 0 ? pageFrames / pageSeconds : null,
 		// The render scale at the end of the measure, after the governor's steps.
 		renderScale,
+		// The preset and the tier that the measure ended in, and the canvas that it drew.
+		preset,
+		lowestTier,
+		canvas: { width: canvas.width, height: canvas.height, pixelRatio },
+		// What the GPU holds for the scene, and how often the browser took the GPU away.
+		gpuMemory: memory,
+		gpuLosses: metrics.gpuLosses,
 		cpuMs: metrics.cpuMs,
 		// Each thread's own busy time, so a cost run can read the sketch thread apart from the rest.
 		threads: metrics.threads,

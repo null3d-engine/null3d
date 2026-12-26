@@ -227,6 +227,9 @@ export const DEMOS: readonly Demo[] = [
 		sound: true,
 		hold: 0.5,
 		cinematic: true,
+		// The town's lamps are point lights, and no control or preset takes any other light than those,
+		// the sun, the sky's light, the environment and ambient occlusion.
+		leaveOut: ['area_lights', 'probes', 'screen_reflections', 'shadow_catcher'],
 		// A software GPU builds the pipelines of the town, the trees and the water, and draws the
 		// island's first frame slowly while the heavy shards share a runner. The figure leaves room
 		// for that load.
@@ -248,6 +251,8 @@ export const DEMOS: readonly Demo[] = [
 		hold: 1,
 		cinematic: true,
 		focus: false,
+		// Every light of the city is a point or a spot light, and its glowing signs light nothing.
+		leaveOut: ['area_lights', 'probes', 'shadow_catcher'],
 		timeoutSeconds: 300,
 	},
 	{

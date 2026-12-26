@@ -304,6 +304,8 @@ export type Check =
 	 * holds the figures, and nothing judges them.
 	 */
 	| { kind: 'probe'; tier: Tier }
+	/** A showcase as a visitor's small tablet starts it, which must play within its memory budget. */
+	| { kind: 'playable'; tier: Tier; demo: SmallTabletDemo }
 	/** The sky map cost page: each stage of a sky map's refresh, timed on one GPU path. */
 	| { kind: 'sky-map'; tier: Tier }
 	/** The sky refresh page: the frames from a sun move until the sky's light follows it. */
@@ -3030,6 +3032,67 @@ export function calibrationPlan({ runs = CALIBRATION_RUNS }: PlanSettings = {}):
 	];
 }
 
+/**
+ * What each large showcase must keep to on a tablet with 4 GB of memory: the fewest frames a second,
+ * and the most GPU memory in MiB, which counts its textures, picture buffers, shadow maps and
+ * buffers together. Each limit stands a little outside what the scene does on a Galaxy Tab A9 Plus,
+ * so content that makes the scene heavier fails (D-523). Raise a rate when its scene gets faster:
+ * the goal is 10 frames a second, which the island does not reach.
+ */
+export const SMALL_TABLET_LIMITS = {
+	creek: { fps: 8, gpuMiB: 192 },
+	island: { fps: 5, gpuMiB: 440 },
+	skyway: { fps: 10, gpuMiB: 128 },
+} as const;
+type SmallTabletDemo = keyof typeof SMALL_TABLET_LIMITS;
+
+/**
+ * Each large showcase as a visitor on a tablet with 4 GB of memory opens it: the engine picks the
+ * preset and the lowest quality tier itself. The page draws for a while first, so the measure
+ * covers what the governor settled on. A showcase fails when it draws too few frames, holds too
+ * much GPU memory, or loses the GPU, so a heavier scene shows up here before a visitor meets it.
+ */
+export function smallTabletPlan(): PlanItem<Check>[] {
+	return [
+		pageItem(CAPABILITIES, 'capabilities', { kind: 'capabilities' }),
+		...(Object.keys(SMALL_TABLET_LIMITS) as SmallTabletDemo[]).flatMap((demo) =>
+			(['webgpu', 'webgl2'] as const).map((tier) =>
+				pageItem(
+					`small-tablet-${demo}-${tier}`,
+					'demo-frames',
+					{ kind: 'playable', tier, demo },
+					{
+						switches: [`gpu=${tier}`, `demo=${demo}`, 'settle=20', 'seconds=10'],
+						timeoutSeconds: 300,
+					},
+				),
+			),
+		),
+	];
+}
+
+/** What a run of a showcase on a small tablet found wrong, from the page's figures. */
+export function playableProblems(demo: SmallTabletDemo, result: ItemResult): string[] {
+	const limits = SMALL_TABLET_LIMITS[demo];
+	const page = result as ItemResult & {
+		failures?: string[];
+		presentedFps?: number;
+		gpuLosses?: number;
+		gpuMemory?: { textureBytes: number; bufferBytes: number } | null;
+	};
+	const problems = (page.failures ?? []).map((failure) => `the engine failed with ${failure}`);
+	const fps = page.presentedFps ?? 0;
+	if (fps < limits.fps)
+		problems.push(`${demo} drew ${fps.toFixed(1)} frames a second, under ${limits.fps}`);
+	if (page.gpuLosses) problems.push(`the browser took the GPU away ${page.gpuLosses} times`);
+	if (page.gpuMemory) {
+		const mib = (page.gpuMemory.textureBytes + page.gpuMemory.bufferBytes) / 2 ** 20;
+		if (mib > limits.gpuMiB)
+			problems.push(`${demo} holds ${mib.toFixed(0)} MiB of GPU memory, over ${limits.gpuMiB}`);
+	} else problems.push('the page reported no GPU memory');
+	return problems;
+}
+
 /** The showcase demos that the demos plan measures. */
 const MEASURED_DEMOS = ['skyway', 'island', 'showroom'] as const;
 
@@ -3900,6 +3963,7 @@ export const PLANS: Readonly<Record<string, (settings?: PlanSettings) => PlanIte
 	sky: skyPlan,
 	aurora: auroraPlan,
 	demos: demosPlan,
+	'small-tablet': smallTabletPlan,
 	calibration: calibrationPlan,
 	'calibration-visits': calibrationVisitsPlan,
 	'showroom-shadow': showroomShadowPlan,
@@ -4862,6 +4926,8 @@ export function judge(
 		case 'probe':
 			// The page reports what it found, and the run's result holds it.
 			return [];
+		case 'playable':
+			return playableProblems(check.demo, result);
 		case 'effect':
 		case 'environment':
 		case 'grass':

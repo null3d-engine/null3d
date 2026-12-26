@@ -33,7 +33,12 @@ const LAMP_HEIGHT = 9;
  * reaches over the road, and the thickness of its pole and its arm, in meters.
  */
 const POST = { across: STREET / 2 + 0.8, reach: 3.6, pole: 0.26, arm: 0.16 };
-const LAMP_RANGE = 64;
+/**
+ * How far a lamp's light reaches at each preset, in meters. Each pixel of the city adds up the lamps
+ * that reach it, so Low ends them past the pool of light under each one, where a lamp gives less than
+ * a tenth of its brightest.
+ */
+const LAMP_RANGE: Record<QualityPreset, number> = { low: 32, medium: 64, high: 64, ultra: 64 };
 /** The strength of one lamp's light, and of a searchlight, when the city's lights burn fully. */
 const LAMP_INTENSITY = 2200;
 const BEAM_INTENSITY = 90_000;
@@ -336,7 +341,7 @@ export function createCity(
 				position: [head.x, head.y, head.z],
 				color: [head.colour[0] as number, head.colour[1] as number, head.colour[2] as number],
 				intensity: LAMP_INTENSITY,
-				range: LAMP_RANGE,
+				range: LAMP_RANGE[ctx.quality.preset],
 			}),
 		);
 	}
@@ -444,7 +449,9 @@ fn surface(input: SurfaceInput) -> Surface {
 	}
 
 	return {
-		fit(_preset) {},
+		fit(preset) {
+			for (const light of streetLights) light.setRange(LAMP_RANGE[preset]);
+		},
 		power(share) {
 			headGlow.setUniform('power', share);
 			// A lit sign reads by day too, so it keeps nearly half its light while the city sleeps.

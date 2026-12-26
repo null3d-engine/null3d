@@ -119,14 +119,13 @@ function waveAt(
 	wave: [number, number],
 	i: number,
 	j: number,
-	kx: number,
-	kz: number,
+	frequency: number,
 	t: number,
 	n: number,
 ): void {
 	const at = (j * n + i) * 4;
 	const mirror = (((n - j) % n) * n + ((n - i) % n)) * 4;
-	const angle = Math.sqrt(GRAVITY * Math.hypot(kx, kz)) * t;
+	const angle = frequency * t;
 	const cos = Math.cos(angle);
 	const sin = Math.sin(angle);
 	const ar = data[at] as number;
@@ -148,17 +147,71 @@ function reversed(value: number, bits: number): number {
 	return result;
 }
 
-/** One axis of the inverse transform, at `offset` and `stride`, in place. */
-function transform(
-	real: Float64Array,
-	imaginary: Float64Array,
-	offset: number,
-	stride: number,
-	n: number,
-): void {
+/**
+ * What a transform of `n` points reads in every pass and never changes: each index with its bits
+ * turned around, and the cosine and sine of every butterfly, stage after stage, with 1, 2, 4 and so
+ * on up to n / 2 to a stage. The two arrays hold one axis pair's numbers while it transforms.
+ */
+interface Tables {
+	readonly turned: Uint32Array;
+	readonly cosines: Float64Array;
+	readonly sines: Float64Array;
+	readonly real: Float64Array;
+	readonly imaginary: Float64Array;
+}
+
+/** The tables of each size of transform, made at its first use. */
+const tablesBySize = new Map<number, Tables>();
+
+/** The tables of a transform of `n` points. */
+function tablesOf(n: number): Tables {
+	const known = tablesBySize.get(n);
+	if (known) return known;
 	const bits = Math.round(Math.log2(n));
+	const cosines = new Float64Array(n);
+	const sines = new Float64Array(n);
+	for (let length = 2; length <= n; length <<= 1) {
+		const half = length >> 1;
+		const angle = (2 * Math.PI) / length;
+		for (let j = 0; j < half; j++) {
+			cosines[half + j] = Math.cos(angle * j);
+			sines[half + j] = Math.sin(angle * j);
+		}
+	}
+	const tables: Tables = {
+		turned: Uint32Array.from({ length: n }, (_, i) => reversed(i, bits)),
+		cosines,
+		sines,
+		real: new Float64Array(n * n),
+		imaginary: new Float64Array(n * n),
+	};
+	tablesBySize.set(n, tables);
+	return tables;
+}
+
+/** Each wave's angular frequency in radians a second, by the size of the transform and the tile. */
+const frequenciesBySize = new Map<string, Float64Array>();
+
+/** The angular frequency of every wave of a tile, in rows as the spectrum holds them. */
+function frequenciesOf(n: number, tile: number): Float64Array {
+	const key = `${n} ${tile}`;
+	const known = frequenciesBySize.get(key);
+	if (known) return known;
+	const frequencies = new Float64Array(n * n);
+	for (let j = 0; j < n; j++)
+		for (let i = 0; i < n; i++)
+			frequencies[j * n + i] = Math.sqrt(
+				GRAVITY * Math.hypot(waveNumber(i, n, tile), waveNumber(j, n, tile)),
+			);
+	frequenciesBySize.set(key, frequencies);
+	return frequencies;
+}
+
+/** One axis of the inverse transform, at `offset` and `stride`, in place. */
+function transform(tables: Tables, offset: number, stride: number, n: number): void {
+	const { turned, cosines, sines, real, imaginary } = tables;
 	for (let i = 0; i < n; i++) {
-		const j = reversed(i, bits);
+		const j = turned[i] as number;
 		if (j <= i) continue;
 		const a = offset + i * stride;
 		const b = offset + j * stride;
@@ -171,11 +224,10 @@ function transform(
 	}
 	for (let length = 2; length <= n; length <<= 1) {
 		const half = length >> 1;
-		const angle = (2 * Math.PI) / length;
 		for (let start = 0; start < n; start += length)
 			for (let j = 0; j < half; j++) {
-				const cos = Math.cos(angle * j);
-				const sin = Math.sin(angle * j);
+				const cos = cosines[half + j] as number;
+				const sin = sines[half + j] as number;
 				const p = offset + (start + j) * stride;
 				const q = p + half * stride;
 				const vr = (real[q] as number) * cos - (imaginary[q] as number) * sin;
@@ -202,17 +254,18 @@ export function waveField(
 	n: number = GRID,
 	out: Float32Array = new Float32Array(n * n),
 ): Float32Array {
-	const real = new Float64Array(n * n);
-	const imaginary = new Float64Array(n * n);
+	const tables = tablesOf(n);
+	const { real, imaginary } = tables;
+	const frequencies = frequenciesOf(n, band.tile);
 	const wave: [number, number] = [0, 0];
 	for (let j = 0; j < n; j++)
 		for (let i = 0; i < n; i++) {
-			waveAt(data, wave, i, j, waveNumber(i, n, band.tile), waveNumber(j, n, band.tile), t, n);
+			waveAt(data, wave, i, j, frequencies[j * n + i] as number, t, n);
 			real[j * n + i] = wave[0];
 			imaginary[j * n + i] = wave[1];
 		}
-	for (let j = 0; j < n; j++) transform(real, imaginary, j * n, 1, n);
-	for (let i = 0; i < n; i++) transform(real, imaginary, i, n, n);
+	for (let j = 0; j < n; j++) transform(tables, j * n, 1, n);
+	for (let i = 0; i < n; i++) transform(tables, i, n, n);
 	for (let at = 0; at < n * n; at++) out[at] = real[at] as number;
 	return out;
 }

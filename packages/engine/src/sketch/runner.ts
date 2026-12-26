@@ -72,6 +72,7 @@ import {
 	presetSettings,
 	presetValue,
 	type QualityPreset,
+	type QualitySettingName,
 	type QualitySettings,
 	SKETCH_SETTINGS,
 	tierRestoreSettings,
@@ -1048,8 +1049,13 @@ export class SketchRunner {
 	private stepChanges = 0;
 	/** The governor's count of tier changes when the sketch last took the tier's settings. */
 	private tierChanges = 0;
+	/** True from a change of the tier until the sketch's handlers heard of it. */
+	private tierMoved = false;
 	/** The settings that the tier replaced, to give back when it leaves, or undefined outside it. */
 	private tierRestore: Partial<QualitySettings> | undefined;
+	/** The preset behind `tierRestore`, and the sketch's requests for one when it was read. */
+	private tierPreset: QualityPreset;
+	private tierRequests = 0;
 	/** The `Slot.LossLevel` that a GPU loss put the level at, or 0 while no loss holds it down. */
 	private lossLevel = 0;
 	/**
@@ -1364,6 +1370,7 @@ export class SketchRunner {
 			device,
 			settings: () => this.quality.settings,
 		});
+		this.tierPreset = sketch.quality.preset;
 		const { governor } = this;
 		const bloomSize = () => this.bloomSetting / 2 ** governor.bloomHalvings;
 		this.quality = new SketchQuality(
@@ -1374,8 +1381,11 @@ export class SketchRunner {
 				textures.applyQuality(update.settings, changed);
 				sketch.applyQuality(update);
 				// A preset or the sketch gives the settings their own values again, and the tier
-				// keeps its cuts.
-				if (this.governor.lowest) this.applyTierSettings();
+				// keeps its cuts. A new preset's values are the ones that the tier's end gives back.
+				this.followTierPreset(update.preset);
+				// Turning the governor off ends the tier inside this call, so the settings go back before
+				// the sketch's next change.
+				if (this.governor.lowest || this.tierRestore) this.applyTierSettings();
 			},
 			() => this.settle(true),
 			() => this.renderScale() / FULL_SCALE,
@@ -1387,7 +1397,7 @@ export class SketchRunner {
 					return governor.farInterval;
 				},
 				get shadowFilter() {
-					return governor.filter as 3 | 5;
+					return governor.filter as 1 | 3 | 5;
 				},
 				get bloomSize() {
 					return bloomSize();
@@ -1649,7 +1659,13 @@ export class SketchRunner {
 			this.fixed = new FixedClock(options.fixedRate, options.maxFixedSteps);
 			// A sketch whose own thread limits its frames keeps the governor out of the lowest tier:
 			// its smaller render cannot speed the sketch work, so the cut only loses the picture.
-			if (options.lowestTier === false) this.governor.setLowestTier(false);
+			if (options.lowestTier === false) {
+				this.governor.setLowestTier(false);
+				if (this.sketch.quality.lowestYields) {
+					this.governor.leaveStart();
+					this.applyTierSettings();
+				}
+			}
 			const live = !this.holdsFrames && !this.records;
 			if (options.downloads !== undefined) {
 				const { pageUrl, listed = {} } = this.sketch;
@@ -3665,12 +3681,35 @@ export class SketchRunner {
 	}
 
 	/**
+	 * Takes the values that the lowest quality tier's end gives back from `preset`, where the sketch
+	 * or the calibration moved to it in the tier. A setting that the sketch still owns keeps the
+	 * value that it had before the tier.
+	 */
+	private followTierPreset(preset: QualityPreset): void {
+		const { quality, tierRestore } = this;
+		const requests = quality.presetRequests;
+		if (preset === this.tierPreset && requests === this.tierRequests) return;
+		this.tierPreset = preset;
+		this.tierRequests = requests;
+		if (!tierRestore) return;
+		const { options, optionsAfterTier } = this.sketch.quality;
+		const path = this.sketch.capabilities.tier;
+		const values = tierRestoreSettings(
+			presetSettings(preset, optionsAfterTier ?? options, path),
+		) as Record<string, unknown>;
+		for (const name of Object.keys(values))
+			if (quality.owns(name as QualitySettingName)) delete values[name];
+		this.tierRestore = { ...tierRestore, ...values };
+	}
+
+	/**
 	 * Applies the lowest quality tier's cuts when the governor enters it, and gives the settings
 	 * back when it leaves. The sketch's own choice of a preset does not keep them: a preset gives
 	 * the settings its own values again.
 	 */
 	private applyTierSettings(): void {
 		const { governor, quality } = this;
+		if (governor.tierChanges !== this.tierChanges) this.tierMoved = true;
 		this.tierChanges = governor.tierChanges;
 		const { settings } = quality;
 		const { tier } = this.sketch.capabilities;
@@ -3695,7 +3734,7 @@ export class SketchRunner {
 					true,
 				);
 		} else if (this.tierRestore) {
-			const restore = { ...this.tierRestore };
+			const restore = { ...this.tierRestore, ...quality.takeChosenInTier() };
 			this.tierRestore = undefined;
 			this.crashTier = false;
 			const { optionsAfterTier } = this.sketch.quality;
@@ -3715,6 +3754,10 @@ export class SketchRunner {
 					restore.maxRenderScale ?? settings.maxRenderScale,
 					settings.minRenderScale,
 				);
+			} else if (restore.minRenderScale !== undefined && restore.maxRenderScale !== undefined) {
+				// The sketch may have capped the scale in the tier. The floor that comes back stays under
+				// its cap.
+				restore.minRenderScale = Math.min(restore.minRenderScale, restore.maxRenderScale);
 			}
 			void quality.setGoverned(restore);
 		}
@@ -4396,7 +4439,10 @@ export class SketchRunner {
 			}
 			const change = this.quality.takeChange();
 			if (change !== 0) {
-				if (change === RESTART_CHANGE) restart = true;
+				// A handler may also change what an object draws with as the tier begins or ends,
+				// such as the shadows on a plant, so that frame waits too.
+				if (change === RESTART_CHANGE || this.tierMoved) restart = true;
+				this.tierMoved = false;
 				this.notify(this.quality.handlers, this.quality);
 			}
 			this.followBudgets();

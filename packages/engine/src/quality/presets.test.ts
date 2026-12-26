@@ -4,6 +4,7 @@ import { ERROR_FIXES } from '../errors/fixes';
 import { DEFAULT_MAXIMUM_MIB, MAX_MAXIMUM_MIB, MIN_MAXIMUM_MIB } from '../page/loader';
 import { PLANNED_SETTINGS, SETTING_DOCS, settingRows } from './preset-docs';
 import {
+	capPixels,
 	capTextureMemory,
 	checkedSettings,
 	checkSettings,
@@ -27,6 +28,7 @@ import {
 	type Setting,
 	type SettingValues,
 	SKETCH_SETTINGS,
+	SMALL_TABLET_MIN_PIXEL_RATIO,
 	takesValue,
 	targetFpsOption,
 	tierRestoreSettings,
@@ -101,7 +103,7 @@ describe('the preset table', () => {
 	it('orders each list of choices from the lightest to the heaviest', () => {
 		expect(QUALITY_SETTINGS.antialias.values).toEqual(['none', 'fxaa', 'msaa']);
 		expect(QUALITY_SETTINGS.shadowMapSize.values).toEqual([512, 1024, 2048, 4096]);
-		expect(QUALITY_SETTINGS.shadowFilter.values).toEqual([3, 5]);
+		expect(QUALITY_SETTINGS.shadowFilter.values).toEqual([1, 3, 5]);
 	});
 
 	it('keeps every preset within the portable GPU budget', () => {
@@ -296,6 +298,53 @@ describe('the preset table', () => {
 			for (const text of values) expect(text).not.toMatch(/undefined|NaN/);
 		}
 		expect(Object.keys(SETTING_DOCS)).toEqual(ROWS.map((row) => row.name));
+	});
+});
+
+describe('capPixels', () => {
+	it('draws fewer pixels at Low on a tablet with little memory', () => {
+		const low = capPixels(presetSettings('low'), {}, 'low', true);
+		expect([low.maxPixelRatio, low.minPixelRatio]).toEqual([1, SMALL_TABLET_MIN_PIXEL_RATIO]);
+		expect(capPixels(presetSettings('low'), {}, 'low', false)).toEqual(presetSettings('low'));
+		// A scene that shows room above Low takes the pixels of the preset that it earned.
+		expect(capPixels(presetSettings('medium'), {}, 'medium', true)).toEqual(
+			presetSettings('medium'),
+		);
+	});
+
+	it("keeps the page's own pixel ratio settings", () => {
+		const cap = { maxPixelRatio: 1.5 };
+		expect(capPixels(presetSettings('low', cap), cap, 'low', true)).toEqual(
+			presetSettings('low', cap),
+		);
+		const floor = { minPixelRatio: 0.75 };
+		const low = capPixels(presetSettings('low', floor), floor, 'low', true);
+		expect([low.maxPixelRatio, low.minPixelRatio]).toEqual([1, 0.75]);
+	});
+
+	it('starts the lowest tier at the same picture on the smaller canvas, with room below it', () => {
+		const start = lowestTierSettings('webgpu', true);
+		expect([start.minRenderScale, start.maxRenderScale]).toEqual([LOWEST_TIER_SCALE, 0.5]);
+		expect(lowestTierSettings('webgpu').maxRenderScale).toBe(LOWEST_TIER_SCALE);
+		// The pixel floor leaves the tier its whole range, and Low's own floor stays at half.
+		const low = capPixels(presetSettings('low'), {}, 'low', true);
+		expect(low.minPixelRatio).toBeLessThanOrEqual(LOWEST_TIER_SCALE * low.maxPixelRatio);
+		expect(low.minRenderScale).toBe(0.5);
+	});
+
+	it('draws the depth prepass in the lowest tier on such a tablet, on WebGPU alone', () => {
+		expect(lowestTierSettings('webgpu', true).depthPrepass).toBe(true);
+		expect(lowestTierSettings('webgpu').depthPrepass).toBeUndefined();
+		expect(lowestTierSettings('webgl2', true).depthPrepass).toBe(false);
+	});
+
+	it("keeps the page's own pixel ratio and depth prepass in that start", () => {
+		// The page's own ratio leaves the canvas whole, so the scale starts at the tier's floor.
+		const whole = lowestTierSettings('webgpu', true, { maxPixelRatio: 2 });
+		expect(whole.maxRenderScale).toBe(LOWEST_TIER_SCALE);
+		expect(whole.depthPrepass).toBe(true);
+		const plain = lowestTierSettings('webgpu', true, { depthPrepass: false });
+		expect([plain.maxRenderScale, plain.depthPrepass]).toEqual([0.5, undefined]);
 	});
 });
 
@@ -721,6 +770,11 @@ describe('the lowest quality tier', () => {
 		expect(cuts.castShadows).toBeUndefined();
 		expect(cuts.bloom).toBe(false);
 		expect(cuts.reflectionScale).toBe(LOWEST_TIER_REFLECTION);
+		expect(cuts).toMatchObject({
+			shadowFilter: 1,
+			farCascadeInterval: 8,
+			followMovingCasters: false,
+		});
 		expect(cuts.depthPrepass).toBe(false);
 		expect(lowestTierCuts('webgpu', 0.25).minRenderScale).toBe(0.25);
 		expect(lowestTierCuts('webgpu').depthPrepass).toBeUndefined();
@@ -733,6 +787,9 @@ describe('the lowest quality tier', () => {
 			maxRenderScale: settings.maxRenderScale,
 			bloom: settings.bloom,
 			reflectionScale: settings.reflectionScale,
+			shadowFilter: settings.shadowFilter,
+			farCascadeInterval: settings.farCascadeInterval,
+			followMovingCasters: settings.followMovingCasters,
 			depthPrepass: settings.depthPrepass,
 		});
 	});

@@ -50,7 +50,7 @@ The engine caps the ratio at the preset's value, which is lowest on the Low pres
 
 When frames take too long, the engine draws the scene at a lower render scale ([governor.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/quality/governor.ts)): a part of the canvas's width and height. It then scales the image up to the canvas. On the Low preset, the scale can drop to 0.5, a quarter of the pixels.
 
-If frames still miss the target there, the [lowest quality tier](../concepts/quality-presets.md#the-lowest-quality-tier) takes it to a third. It rises again when the frames have time to spare. [Quality presets](../concepts/quality-presets.md#dynamic-resolution) explains when the scale moves.
+If frames still miss the target there, the [lowest quality tier](../concepts/quality-presets.md#the-lowest-quality-tier) takes it to a third. Frames that take four times their budget or longer go there in a few seconds, and a tablet with 4 GB of memory or less starts there on its first run. It rises again when the frames have time to spare. [Quality presets](../concepts/quality-presets.md#dynamic-resolution) explains when the scale moves.
 
 Text and fine lines in the scene get softer at a lower scale. The anti-aliasing works at the render size. The final pass then scales the image up to the canvas with an edge-aware upscaler.
 
