@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'bun:test';
+import { entryPart } from './entry-part';
 import { leaveOut } from './leave-out';
-import { overridesRead, readConstants } from './override-reads';
+import { overridesOf, readConstants } from './override-reads';
 
 const SOURCE = [
 	'@id(1000) override position_scale: f32 = 1.0;',
@@ -22,17 +23,17 @@ const SOURCE = [
 
 describe('the overrides that an entry point reads', () => {
 	it('counts the reads of every function that the entry point calls, at any depth', () => {
-		expect([...overridesRead(SOURCE, 'vertex')].sort()).toEqual([1000, 1002]);
-		expect([...overridesRead(SOURCE, 'fragment')]).toEqual([1100]);
-		expect([...overridesRead(SOURCE, 'compute', 'main')]).toEqual([1000]);
+		expect([...overridesOf(entryPart(SOURCE, 'vs'))].sort()).toEqual([1000, 1002]);
+		expect([...overridesOf(entryPart(SOURCE, 'fs'))]).toEqual([1100]);
+		expect([...overridesOf(entryPart(SOURCE, 'main'))]).toEqual([1000]);
 	});
 
 	it('loses the read that a left-out function held', () => {
-		expect([...overridesRead(leaveOut(SOURCE, ['screen_reflections']), 'fragment')]).toEqual([]);
+		expect([...overridesOf(entryPart(leaveOut(SOURCE, ['screen_reflections']), 'fs'))]).toEqual([]);
 	});
 
 	it('gives a stage only the values that it reads', () => {
-		const read = () => overridesRead(SOURCE, 'vertex');
+		const read = () => overridesOf(entryPart(SOURCE, 'vs'));
 		expect(readConstants({ 1000: 2, 1100: 0 }, read)).toEqual({ 1000: 2 });
 		expect(readConstants({ 1100: 0 }, read)).toBeUndefined();
 		expect(readConstants(undefined, read)).toBeUndefined();

@@ -24,6 +24,7 @@ export {
 	stageUnitCount,
 } from './gpu/webgl2/programs';
 export { WebGPUBackend } from './gpu/webgpu/backend';
+export { entryPart } from './gpu/webgpu/entry-part';
 export type { RenderTemplate } from './gpu/webgpu/pipelines';
 export {
 	STAGING_MAX_BYTES,
