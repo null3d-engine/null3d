@@ -5668,8 +5668,19 @@ describe('SketchRunner and quality presets', () => {
 		// A later visit measures nothing, and starts from what the page stored.
 		const calibrated = { ...first.check, reused: true } as PresetCheck;
 		expect((await scaleAfter({ calibrated })).scale).toBe(0.65);
-		// Where an earlier visit's play settled, this one starts at the scale that it settled at.
+		// An earlier visit that settled higher shows that the measurement was too low.
 		expect((await scaleAfter({ calibrated, settledScale: 900 })).scale).toBe(0.9);
+		// One that settled lower, on a hot device, does not lower this visit.
+		expect((await scaleAfter({ calibrated, settledScale: 500 })).scale).toBe(0.65);
+		// A preset that held the target, or one that the processor held back, starts whole.
+		const measured = (times: object): PresetCheck => ({
+			...calibrated,
+			rounds: calibrated.rounds.map((round) => ({ ...round, ...times })),
+		});
+		const held = measured({ presentedFps: 58.5, completedFps: 58.5 });
+		expect((await scaleAfter({ calibrated: held, settledScale: 750 })).scale).toBe(1);
+		const processor = measured({ cpuMs: 40 });
+		expect((await scaleAfter({ calibrated: processor, settledScale: 500 })).scale).toBe(1);
 		// Without the timer's figure, without the governor, and with a fixed scale, it stays whole.
 		expect((await scaleAfter({ calibrateTo: 'low' }, { gpuMs: undefined })).scale).toBe(1);
 		expect(

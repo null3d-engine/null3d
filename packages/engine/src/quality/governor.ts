@@ -1465,17 +1465,16 @@ export class GovernorLoop {
 	}
 
 	/**
-	 * Starts the render scale at `settled`, in thousandths, where an earlier start settled at one.
-	 * Without it, the scale starts where the GPU time that `check` measured at `preset` fits the
-	 * target. So play on a slow GPU does not begin with many steps down.
+	 * Starts the render scale where the GPU time that `check` measured at `preset` fits the target,
+	 * so play on a slow GPU does not begin with many steps down. Where an earlier start settled
+	 * higher, at `settled` thousandths, the measurement was too low and the scale starts there. A
+	 * lower one says nothing of the measurement: the device was hot, or the CPU held the frames.
 	 */
 	startScale(check: PresetCheck, preset: QualityPreset, settled?: number): void {
-		if (settled !== undefined) {
-			this.governor.startAt(settled);
-			return;
-		}
+		const { governor } = this;
 		const targetFps = Math.min(check.targetFps, this.maxTargetHz);
-		this.governor.startScale(firstScale(check, preset, targetFps));
+		governor.startScale(firstScale(check, preset, targetFps));
+		if (settled !== undefined && settled > governor.scale) governor.startAt(settled);
 	}
 
 	/**

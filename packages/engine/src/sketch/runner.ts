@@ -2217,7 +2217,7 @@ export class SketchRunner {
 
 	/**
 	 * Starts play at the render scale that `check` measured for `preset`, where the governor runs, or
-	 * at `settled` where an earlier start settled at one and still runs the engine's preset.
+	 * at `settled` where an earlier start of the engine's preset settled higher.
 	 */
 	private startScale(check: PresetCheck, preset: QualityPreset, settled?: number): void {
 		if (!this.quality.settings.governor) return;
