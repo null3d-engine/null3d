@@ -17,7 +17,7 @@ afterAll(() => {
 /** A device whose buffers map at once, and which lists every buffer it made. */
 function fakeDevice() {
 	const buffers: { size: number; destroyed: boolean }[] = [];
-	const state = { lost: false, fails: false };
+	const state = { lost: false, fails: false, empty: false };
 	const device = {
 		createBuffer({ size }: GPUBufferDescriptor) {
 			const buffer = {
@@ -25,7 +25,7 @@ function fakeDevice() {
 				destroyed: false,
 				getMappedRange: () => {
 					if (state.lost) throw new Error('getMappedRange failed');
-					return new ArrayBuffer(size);
+					return new ArrayBuffer(state.empty ? 0 : size);
 				},
 				unmap() {},
 				mapAsync: () => (state.fails ? Promise.reject(new Error('no map')) : Promise.resolve()),
@@ -127,6 +127,24 @@ describe('StagingRing', () => {
 		building = false;
 		expect(await frame(ring, [4096])).toEqual([true]);
 	});
+
+	for (const step of ['lost', 'empty'] as const)
+		it(`keeps the uploads and rests where the browser gives ${step === 'lost' ? 'no memory' : 'an empty range'}`, async () => {
+			const { device, buffers, state } = fakeDevice();
+			const memory = new GpuMemory();
+			const ring = new StagingRing(device, memory);
+			expect(await frame(ring, [100])).toEqual([true]);
+			state[step] = true;
+			// Every write of the frame is refused, so the caller hands the same bytes to the queue. The
+			// browser is asked once, since each call can hold the thread for many seconds.
+			expect(await frame(ring, [100, 200])).toEqual([false, false]);
+			expect(buffers.map((buffer) => buffer.destroyed)).toEqual([true]);
+			expect(memory.bytes[BUFFER_BYTES]).toBe(0);
+			state[step] = false;
+			expect(await frame(ring, [100])).toEqual([false]);
+			for (let k = 0; k < WINDOW_FRAMES; k++) await frame(ring, []);
+			expect(await frame(ring, [100])).toEqual([true]);
+		});
 
 	it('leaves the uploads to the queue when a lost device took the mapped memory', async () => {
 		const { device, buffers, state } = fakeDevice();
