@@ -1536,6 +1536,47 @@ describe('WebGL2Backend', () => {
 		expect(backend.aheadUnbuilt).toBe(1);
 	});
 
+	it('compiles a held program once a list of the scene creates its pipeline again, before any list draws with it', async () => {
+		const linked = new Set<object>();
+		const parallel = { COMPLETION_STATUS_KHR: 0x91b1 };
+		let programs = 0;
+		const { gl } = fakeContext(false, (name, args) => {
+			if (name === 'getExtension' && args[0] === 'KHR_parallel_shader_compile') return parallel;
+			if (name === 'getProgramParameter' && args[1] === parallel.COMPLETION_STATUS_KHR)
+				return linked.has(args[0] as object);
+			if (name === 'linkProgram') {
+				programs++;
+				linked.add(args[0] as object);
+			}
+			return undefined;
+		});
+		const canvas = { width: 4, height: 4 } as OffscreenCanvas;
+		const backend = new WebGL2Backend(gl, canvas, await loadGlslShaders(0), true, 'reversed');
+		const stage = { source: '', uniformBlocks: [], textures: [] };
+		const shader: ShaderVariants = {
+			table: { permutation: 0, wgsl: null, glsl: { main: { vertex: stage, fragment: stage } } },
+		};
+		backend.defineTemplate(G.TEMPLATE_CUSTOM_FIRST, { shader, pipeline: 'main' });
+		const create = Uint32Array.of(
+			G.OP_CREATE_RENDER_PIPELINE | (11 << 8),
+			...[5, G.TEMPLATE_CUSTOM_FIRST, 0, G.FORMAT_RGBA8_UNORM, G.FORMAT_NONE],
+			...[1, G.STATE_CULL_NONE, 0, 0, 0],
+		);
+		const before = programs;
+		backend.holdAhead = true;
+		backend.prepare(create, 0, create.length, true);
+		expect(backend.building).toBe(false);
+		expect(programs).toBe(before);
+		backend.prepare(create, 0, create.length);
+		expect(backend.pendingBuilds).toBe(1);
+		while (backend.building);
+		expect(programs).toBe(before + 1);
+		// It is there for a list that draws with it.
+		const sets = Uint32Array.of(G.OP_SET_PIPELINE | (2 << 8), 5);
+		backend.prepare(sets, 0, sets.length, true);
+		expect(backend.aheadUnbuilt).toBe(0);
+	});
+
 	it('holds the programs ahead after a stall until a list that does not build ahead draws with them', async () => {
 		const linked = new Set<object>();
 		const parallel = { COMPLETION_STATUS_KHR: 0x91b1 };

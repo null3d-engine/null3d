@@ -24,6 +24,7 @@ use super::opaque;
 use super::skin::{MAX_SKINNED_BUFFERS, Skinning};
 use crate::frame::{RecordError, UploadArena};
 use crate::motion::{self, CameraHistory, ChangedRanges, JumpTest, MotionFrame};
+use crate::pipelines::{BuildsAhead, Created};
 use crate::skinning::{JOINTS_PER_ROW, TEXELS_PER_JOINT};
 use crate::view::{ViewFrame, ViewId};
 
@@ -39,7 +40,7 @@ pub(super) struct Motion {
     /// True once the motion view's frame buffer, motion block, blank map and its group exist.
     made: bool,
     /// True once the motion view's culling pipeline is created.
-    pipeline_made: bool,
+    pipeline: Created,
     /// The byte ranges of the matrix buffer that this frame and the last uploaded.
     matrices: ChangedRanges,
     /// Bytes of each copy of the last frame's matrices, rows of each copy of its joints, and bytes
@@ -60,12 +61,17 @@ pub(super) struct Motion {
 impl Motion {
     /// Records the creation of the motion view's culling pipeline, the first time the motion pass
     /// draws. Returns true when it recorded it. Pipelines come first in a frame's list.
-    pub(super) fn create_pipeline(&mut self, list: &mut DrawList) -> Result<bool, RecordError> {
-        if self.pipeline_made {
+    pub(super) fn create_pipeline(
+        &mut self,
+        list: &mut DrawList,
+        frame: u32,
+        builds: BuildsAhead,
+        pipelines_built: u32,
+    ) -> Result<bool, RecordError> {
+        if !(self.pipeline).wanted(frame, builds, pipelines_built) {
             return Ok(false);
         }
         super::cull::create_motion_pipeline(list)?;
-        self.pipeline_made = true;
         Ok(true)
     }
 

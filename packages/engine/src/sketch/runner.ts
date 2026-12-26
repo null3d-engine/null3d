@@ -998,6 +998,8 @@ export class SketchRunner {
 	private gpuEpoch = 0;
 	/** True while the page lets a still view accumulate its frames, as the frame loop last read it. */
 	private stillEnabled = true;
+	/** What the core last heard: 1 for a frame that builds ahead, plus 2 where such builds stall. */
+	private buildsAhead = 0;
 	/** The pipelines that new versions had replaced when the frame loop last read their count. */
 	private replacedPipelines = 0;
 	/** True once the core draws the clouds with the reference march that the page asked for. */
@@ -4720,6 +4722,13 @@ export class SketchRunner {
 		const built = this.takeBuilt(slots, glue);
 		const probe = this.takeProbe(built);
 		const loadsOnly = probe || this.loadsOnlyFrame(play);
+		// Read after the newest built frame: a frame that the thread that draws names as built
+		// without a pipeline that it holds comes after the stall that holds it.
+		const buildsAhead = (probe ? 1 : 0) | (this.aheadStalled() ? 2 : 0);
+		if (buildsAhead !== this.buildsAhead) {
+			this.buildsAhead = buildsAhead;
+			glue.setBuildsAhead(probe, buildsAhead >= 2);
+		}
 		for (let place = Slot.JoinFailed0; place <= Slot.JoinFailed7; place++) {
 			const joinFailed = Atomics.exchange(slots, place, 0);
 			if (joinFailed !== 0) this.post.dropJoin(joinFailed);
