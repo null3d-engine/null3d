@@ -915,6 +915,71 @@ describe('WebGPUBackend', () => {
 		expect(log.filter((entry) => entry.startsWith('dispatch'))).toEqual(['dispatch 2 x 1 x 1']);
 	});
 
+	/** A fresh backend, and how many shader modules and compute pipelines it made since. */
+	async function counting() {
+		const { device, log } = fakeDevice();
+		let modules = 0;
+		device.createShaderModule = () => {
+			modules++;
+			return {} as GPUShaderModule;
+		};
+		const backend = new WebGPUBackend(device, undefined, 'rgba8unorm', SHADERS);
+		await settle();
+		log.length = 0;
+		modules = 0;
+		const made = () => ({
+			modules,
+			builds: log.filter((entry) => entry.endsWith('build compute')).length,
+		});
+		return { backend, made };
+	}
+
+	const OCCLUSION = [
+		G.TEMPLATE_OCCLUSION_EARLY,
+		G.TEMPLATE_OCCLUSION_LATE,
+		G.TEMPLATE_DEPTH_PYRAMID,
+	];
+	const occlusionCommands = drawList(
+		...OCCLUSION.map((template, k): [number, ...number[]] => [
+			G.OP_CREATE_COMPUTE_PIPELINE,
+			...[k + 1, template, 0],
+		]),
+	);
+
+	it('makes no shader module for a command that takes a build under way', async () => {
+		const { backend, made } = await counting();
+		backend.buildEarly(Uint32Array.of(G.OP_CREATE_COMPUTE_PIPELINE, G.TEMPLATE_SKIN, 0));
+		await settle();
+		expect(made()).toEqual({ modules: 1, builds: 1 });
+		const words = drawList([G.OP_CREATE_COMPUTE_PIPELINE, 1, G.TEMPLATE_SKIN, 0]);
+		backend.prepare(words, 0, words.length);
+		await settle();
+		expect(made()).toEqual({ modules: 1, builds: 1 });
+	});
+
+	it('gives the builds of a preloaded feature to the commands that ask for them', async () => {
+		const { backend, made } = await counting();
+		backend.precompile(['occlusion'], {});
+		await settle();
+		const first = made();
+		expect(first.builds).toBe(OCCLUSION.length);
+		backend.prepare(occlusionCommands, 0, occlusionCommands.length);
+		await settle();
+		expect(made()).toEqual(first);
+		expect(backend.building).toBe(false);
+		expect(backend.counts.pipelines).toBe(OCCLUSION.length);
+	});
+
+	it('builds a preloaded feature that the last start listed once', async () => {
+		const { backend, made } = await counting();
+		const list = OCCLUSION.flatMap((template) => [G.OP_CREATE_COMPUTE_PIPELINE, template, 0]);
+		backend.buildEarly(Uint32Array.from(list));
+		backend.precompile(['occlusion'], {});
+		backend.prepare(occlusionCommands, 0, occlusionCommands.length);
+		await settle();
+		expect(made().builds).toBe(OCCLUSION.length);
+	});
+
 	it('waits for a listed build that is still running when its command comes', async () => {
 		const { device, log } = fakeDevice();
 		let finish: (pipeline: unknown) => void = () => {};
