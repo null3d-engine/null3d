@@ -496,474 +496,462 @@ const ROUTE = routeShots(params, SHOTS);
 /** The places that the camera's route visits, where the island's people walk as models. */
 const WATCH = ROUTE.map((shot) => shot.position);
 
-export default defineSketch(
-	// The island's frames are limited by the sketch thread, not the GPU: the governor's lowest tier
-	// would cut the render to a third and turn the effects off without gaining a frame, so the page
-	// keeps full quality and plays at the rate the scene gives.
-	async (ctx) => {
-		const { scene, assets, post, page, time } = ctx;
-		const preset = ctx.quality.preset;
-		// A phone's range stands still. The stretchable range follows the town as the camera draws back,
-		// which on a phone would grow the shadow maps again over the far hills.
-		const stretchable = preset !== 'low';
-		page.post('loading', 'Raising the island');
-		// The species and the lawns take seconds to grow. A live page draws the island without them,
-		// on either GPU path, and lets them appear as they land; a held picture, a replay, or a page
-		// that asks with `?grown` waits, so its first frame shows the finished scene.
-		const grownFirst = ctx.engine.held || params.has('grown');
-		// Older sample files draw an older town. A picture must never show one, and a visitor still gets
-		// the scene, with the error in the page's log.
-		const wrong = wrongFiles();
-		if (wrong && grownFirst) throw wrong;
-		if (wrong) console.error(wrong);
-		// A first frame that waits for every model starts every download now, beside the build, and
-		// each load below takes its bytes from memory. A file that fails is reported by its load.
-		if (grownFirst)
-			void assets.preload([...TOWN_FILES, ...plantFiles(), LIFE_MODEL]).catch(() => {});
-		// The sky's light map builds on the GPU, and on a software GPU that takes minutes. Nothing that
-		// the visitor's controls need depends on it, so it builds beside the scene's own build and the
-		// stage takes it when it arrives. The room lights the studio alone, so the stage makes its map
-		// the first time the studio is picked.
-		const sky = assets.skyEnvironment();
-		const sun = scene.createDirectionalLight({
-			castShadows: true,
-			layers: SUN_LAYERS | CASTER_LAYER,
-			// The offsets keep the ground from shadowing itself in the far cascades, whose wide texels would
-			// band it in rings around the camera. One texel of each cascade caps them, so near things stay tight.
-			shadow: {
-				distance: SHADOW_DISTANCE[preset],
-				normalBias: 1,
-				bias: 1,
-				contactDistance: 0.25,
-				// The sun's true size in the sky: a shadow is sharp at a wall's foot and soft far from its edge.
-				angularSize: 0.0093,
-				// The range covers the whole town, so the near shadows of chairs and railings need a fourth, shorter
-				// cascade and fine texels where the frame has the time for them.
-				...((preset === 'high' || preset === 'ultra') && { cascades: 4, mapSize: 4096 }),
-			},
-		});
-		// Warm light thrown back from the dry ground lifts the shadows' undersides, so they do not read sky blue
-		// by day. It follows the hour: by night it fades to a faint, cool moonlit glow, so the beaches and
-		// houses settle into the dark instead of glowing.
-		const ambient = scene.createHemisphereLight({
-			skyColor: AMBIENT_DAY.sky,
-			groundColor: AMBIENT_DAY.ground,
-			// The first frame may draw before the sky's light is ready, with neither sun nor moon up.
-			intensity: AMBIENT_NIGHT.intensity,
-		});
-		// Ambient occlusion and a light bloom start on, so the shade and the bright glints both read.
-		// The shaded lanes and the sunlit walls keep their own detail in one picture, by day and by
-		// lamplight. The HUD's Post buttons turn each effect on or off.
-		post.set({
-			ao: { radius: 0.7 },
-			bloom: BLOOM,
-		});
-		const camera = scene.createPerspectiveCamera({
-			fov: FOV,
-			near: 0.3,
-			far: 42000,
-			layers: CAMERA_LAYERS,
-		});
-		scene.setActiveCamera(camera);
-		const opening = ROUTE[0]?.target ?? [0, 25, 0];
-		const target: [number, number, number] = [opening[0], opening[1], opening[2]];
+export default defineSketch(async (ctx) => {
+	const { scene, assets, post, page, time } = ctx;
+	const preset = ctx.quality.preset;
+	// A phone's range stands still. The stretchable range follows the town as the camera draws back,
+	// which on a phone would grow the shadow maps again over the far hills.
+	const stretchable = preset !== 'low';
+	page.post('loading', 'Raising the island');
+	// The species and the lawns take seconds to grow. A live page draws the island without them,
+	// on either GPU path, and lets them appear as they land; a held picture, a replay, or a page
+	// that asks with `?grown` waits, so its first frame shows the finished scene.
+	const grownFirst = ctx.engine.held || params.has('grown');
+	// Older sample files draw an older town. A picture must never show one, and a visitor still gets
+	// the scene, with the error in the page's log.
+	const wrong = wrongFiles();
+	if (wrong && grownFirst) throw wrong;
+	if (wrong) console.error(wrong);
+	// A first frame that waits for every model starts every download now, beside the build, and
+	// each load below takes its bytes from memory. A file that fails is reported by its load.
+	if (grownFirst) void assets.preload([...TOWN_FILES, ...plantFiles(), LIFE_MODEL]).catch(() => {});
+	// The sky's light map builds on the GPU, and on a software GPU that takes minutes. Nothing that
+	// the visitor's controls need depends on it, so it builds beside the scene's own build and the
+	// stage takes it when it arrives. The room lights the studio alone, so the stage makes its map
+	// the first time the studio is picked.
+	const sky = assets.skyEnvironment();
+	const sun = scene.createDirectionalLight({
+		castShadows: true,
+		layers: SUN_LAYERS | CASTER_LAYER,
+		// The offsets keep the ground from shadowing itself in the far cascades, whose wide texels would
+		// band it in rings around the camera. One texel of each cascade caps them, so near things stay tight.
+		shadow: {
+			distance: SHADOW_DISTANCE[preset],
+			normalBias: 1,
+			bias: 1,
+			contactDistance: 0.25,
+			// The sun's true size in the sky: a shadow is sharp at a wall's foot and soft far from its edge.
+			angularSize: 0.0093,
+			// The range covers the whole town, so the near shadows of chairs and railings need a fourth, shorter
+			// cascade and fine texels where the frame has the time for them.
+			...((preset === 'high' || preset === 'ultra') && { cascades: 4, mapSize: 4096 }),
+		},
+	});
+	// Warm light thrown back from the dry ground lifts the shadows' undersides, so they do not read sky blue
+	// by day. It follows the hour: by night it fades to a faint, cool moonlit glow, so the beaches and
+	// houses settle into the dark instead of glowing.
+	const ambient = scene.createHemisphereLight({
+		skyColor: AMBIENT_DAY.sky,
+		groundColor: AMBIENT_DAY.ground,
+		// The first frame may draw before the sky's light is ready, with neither sun nor moon up.
+		intensity: AMBIENT_NIGHT.intensity,
+	});
+	// Ambient occlusion and a light bloom start on, so the shade and the bright glints both read.
+	// The shaded lanes and the sunlit walls keep their own detail in one picture, by day and by
+	// lamplight. The HUD's Post buttons turn each effect on or off.
+	post.set({
+		ao: { radius: 0.7 },
+		bloom: BLOOM,
+	});
+	const camera = scene.createPerspectiveCamera({
+		fov: FOV,
+		near: 0.3,
+		far: 42000,
+		layers: CAMERA_LAYERS,
+	});
+	scene.setActiveCamera(camera);
+	const opening = ROUTE[0]?.target ?? [0, 25, 0];
+	const target: [number, number, number] = [opening[0], opening[1], opening[2]];
 
-		// The analytic sky that Low would draw matches the physical sky only in its mean light over the whole
-		// sphere, so away from the sun it reads far darker and deeper in hue. The island's sky fills half of many
-		// views, so it keeps the physical sky on every preset.
-		// The island draws no screen-space bounce light on any preset: its open daylight gains little from
-		// it, and the frame keeps the time.
-		// The scene runs below the engine's frame target, so the quality governor would trade resolution
-		// for frames while the route moves, and the flythrough would soften. The island keeps the full
-		// render scale on every preset instead: the picture stays sharp, and the frame rate is what it is.
-		ctx.quality.set({
-			physicalSky: true,
-			bounceRays: 0,
-			minRenderScale: 1,
-			maxRenderScale: 1,
-			// A phone's governor keeps its frame steps, but never raises the level threshold: raised,
-			// it draws a model's coarse level near the camera, and the keep's coarse level carries
-			// half its slit windows, so its towers lose their windows at the range a visitor looks.
-			governorLevels: false,
-			// The walls, the roads and the crowns are seen across the ground at a glancing angle, where a
-			// texture without anisotropy blurs into its own average.
-			maxAnisotropy: 16,
-			// The sun's disk blurs a shadow's edge over more than a texel or two of its map, so a caster may
-			// change by that much unseen. The town's shutters and tiles then cast from their plain levels.
-			lodShadowThreshold: 2,
-			// The far shadow maps draw in every other frame, which saves many triangles. A far moving shadow
-			// then lags behind its caster by up to a frame, and more shows on a slow device. The nearest map
-			// draws in each frame.
-			followMovingCasters: false,
-			farCascadeInterval: 2,
-		});
+	// The analytic sky that Low would draw matches the physical sky only in its mean light over the whole
+	// sphere, so away from the sun it reads far darker and deeper in hue. The island's sky fills half of many
+	// views, so it keeps the physical sky on every preset.
+	// The island draws no screen-space bounce light on any preset: its open daylight gains little from
+	// it, and the frame keeps the time.
+	ctx.quality.set({
+		physicalSky: true,
+		bounceRays: 0,
+		// The governor may lower the render scale and the effects on a phone, and leaves the level
+		// threshold alone. At the threshold's limit the church draws without its rose window from across
+		// the square, and the keep without half its windows, its corner stones and its battlements.
+		governorLevels: false,
+		// The walls, the roads and the crowns are seen across the ground at a glancing angle, where a
+		// texture without anisotropy blurs into its own average.
+		maxAnisotropy: 16,
+		// The sun's disk blurs a shadow's edge over more than a texel or two of its map, so a caster may
+		// change by that much unseen. The town's shutters and tiles then cast from their plain levels.
+		lodShadowThreshold: 2,
+		// The far shadow maps draw in every other frame, which saves many triangles. A far moving shadow
+		// then lags behind its caster by up to a frame, and more shows on a slow device. The nearest map
+		// draws in each frame.
+		followMovingCasters: false,
+		farCascadeInterval: 2,
+	});
 
-		// The mood: a summer morning at its start, with a little cloud and a thin haze for depth. `Auto`
-		// moves the sun and the moon across the sky; the other moods hold an hour. The controls and the
-		// camera's route come before the town: they need no part of it, and they post the HUD, so a
-		// visitor gets the controls while the island is still rising.
-		const stage = createMoods(ctx, sun, sky, () => assets.builtinEnvironment('room'), {
-			heading: HEADING,
-			turnAt: SUN_TURN,
-			sunHourAt: SUN_HOUR,
-			// The sky of a late summer night over the Mediterranean, with the Milky Way in the south.
-			starScale: 3,
-			starMap: () => loadStars(assets),
-			starLatitude: 40,
-			sunRightAscension: 160,
-			fogDensity: 0.00005,
-			// The haze lies low over the sea and thins above the hills, so the far water fades into the
-			// sky that it meets and the crowns stay clear.
-			fogHeight: { height: 0, falloff: 0.0005 },
-			// The studio's own haze would hide the island from an opening view hundreds of meters out.
-			studioFog: 0.00006,
-			backgroundFog: Number(params.get('background-fog') ?? 0.1),
-			exposureScale: 4.4,
-			environmentScale: 0.75,
-			sunScale: 1.2,
-			aerialPerspective: 1.5,
-			ozone: 1.6,
-			cloudCoverage: 0.3,
-			clouds: SUMMER_CLOUDS,
-			// The eye sees little color by moonlight, and the lamps keep their own.
-			nightEye: 0.8,
-			exposureAt: {
-				Dawn: 1.15,
-				Golden: 2,
-				Dusk: 4.2,
-				Night: 0.8,
-			},
-			// A clear moon lights the sea's own blue over the dim sky, and the sea then glows. This moon is
-			// weak and almost white, so the sea stays darker than the sky at the horizon and the lamps
-			// lead. The sky's light makes up for a part of it in the town.
-			sunAt: { Night: 0.5 },
-			// The low sun keeps the walls warm, and a little less red in it leaves blue in the shade and on
-			// the sea.
-			sunTintAt: { Dawn: [0.72, 1, 1.85], Golden: [0.85, 1, 1.35], Night: [1.55, 1.35, 1] },
-			environmentAt: { Dawn: 1.5, Dusk: 5.5, Night: 1.8 },
-			// A morning haze pales the hills with distance and leaves the near walls clear. It is gray at
-			// dusk, and would cover the last light over the sea.
-			// At noon it would gray the blue sky and the clouds that stand in it.
-			haze: { Dawn: 5, Midday: 0.35, Golden: 0.35, Dusk: 0.03 },
-			fogTint: [0.62, 0.88, 1.3],
-			volumetric: SHAFTS,
-			backdrop: [0.02, 0.025, 0.04],
-		});
-		// The lens follows the hour. The vignette eases from its strength by day to its strength by
-		// night. The eye settles around the hour's own brightness, so a dark lane and a bright harbor
-		// come a little closer, and the night stays night.
-		const lens = { vignette: true, exposure: true };
-		let shade = Number.NaN;
-		let least = Number.NaN;
-		let high = Number.NaN;
-		const byLamps = ({ day, night }: { day: number; night: number }): number =>
-			day + (night - day) * stage.lamps;
-		const updateLens = (): void => {
-			const dark = byLamps(VIGNETTE);
-			if (lens.vignette && !(Math.abs(dark - shade) < LENS_STEP)) {
-				shade = dark;
-				post.set({ vignette: { intensity: dark, size: VIGNETTE.size } });
-			}
-			const sunny = valueAt(FULL_SUN, stage.hours);
-			const opened = !(Math.abs(sunny - high) < LENS_STEP);
-			if (opened) {
-				high = sunny;
-				const { low, high: day } = KEPT;
-				post.set({
-					localExposure: {
-						shadows: low.shadows + (day.shadows - low.shadows) * sunny,
-						highlights: low.highlights + (day.highlights - low.highlights) * sunny,
-					},
-				});
-			}
-			const mean = valueAt(BRIGHTNESS, stage.hours);
-			const low = mean - byLamps(EYE) - valueAt(TWILIGHT, stage.hours);
-			if (lens.exposure && (opened || !(Math.abs(low - least) < LENS_STEP))) {
-				least = low;
-				post.set({
-					autoExposure: {
-						minEv: low,
-						maxEv: mean + EYE.close,
-						compensation: mean + SUN_LIFT * sunny,
-					},
-				});
-			}
-		};
-		const start = params.get('mood');
-		if (isMood(start)) stage.set(start);
-		else stage.setHour(MORNING);
-
-		// The scene's controls: which effects its HUD offers, what each of its own does, and the state each
-		// starts in. The shared part, the sky, the fog, the environment light, the shadows and the lens,
-		// lives in `createShowcaseEffects`.
-		const controls = createShowcaseEffects(ctx, {
-			camera,
-			sun,
-			...(stretchable && { shadowReach: SHADOW_REACH }),
-			stage,
-			start: {
-				lod: true,
-				sky: true,
-				// The haze is part of the summer light, so it starts on. The HUD's Fog switch clears the air,
-				// and `?fog=off` starts the scene without it.
-				fog: params.get('fog') !== 'off',
-				// `?shafts=off` starts without the lit part of the air, for a cost run or a bisect.
-				shafts: params.get('shafts') !== 'off',
-				shadows: true,
-				contact: true,
-				ao: true,
-				environment: true,
-				bloom: true,
-				dof: false,
-				exposure: true,
-				vignette: true,
-			},
-			supported: SUPPORTED,
-			own: ['exposure', 'vignette'],
-			apply(id, on) {
-				switch (id) {
-					case 'contact':
-						sun.setShadow({ contactDistance: on ? 0.25 : 0 });
-						break;
-					case 'ao':
-						post.set({ ao: on ? { radius: 0.7 } : false });
-						break;
-					case 'bloom':
-						post.set({ bloom: on ? BLOOM : false });
-						break;
-					case 'vignette':
-						lens.vignette = on;
-						shade = Number.NaN;
-						if (!on) post.set({ vignette: false });
-						break;
-					case 'exposure':
-						lens.exposure = on;
-						least = Number.NaN;
-						if (!on) post.set({ autoExposure: false });
-						break;
-				}
-			},
-			mood: (picked) => stage.set(picked),
-			hour: (hours) => stage.setHour(hours),
-			film: () => film,
-			fov: FOV,
-			focalLength: DSLR_FOCAL_LENGTH,
-			focus: target,
-			dslr: params.has('dslr'),
-		});
-
-		const film = createCinematic(ctx, camera, {
-			shots: ROUTE,
-			start: routeStart(params),
-			target,
-			groups: controls.groups,
-			// The island spans kilometres, so a scroll flies eight times as far as the default, and the
-			// keys pan twice as fast. R and F rise four times as fast as the pan speed's default.
-			wheelSpeed: 8,
-			speed: 840,
-			riseSpeed: 28,
-			bounds: {
-				...BOUNDS,
-				// The camera keeps just above the turf and the sea, so a scroll reaches the ground.
-				clearance: 0.6,
-				ground: (x, z) => Math.max(groundHeight(x, z), SEA_LEVEL),
-			},
-		});
-		// The camera stands at the route's opening pose now, so the shadows reach as far as it needs.
-		controls.fitShadows();
-
-		// The island's one wind field: the trees, the lawns and the pools' water read the same air.
-		const wind = createIslandWind(ctx, camera);
-		const land = createLand(ctx);
-		// The ground's first blocks start to build for the first view while the rest of the setup
-		// runs, and the page's loading card waits for them.
-		const first = new Float32Array(6);
-		routePosition(routeTimeline(ROUTE), routeStart(params), first);
-		land.update(first);
-		ctx.engine.settleAfter(land.ready);
-		const sea = createSea(ctx, camera);
-		let night: TownNight | undefined;
-		// `?pool=N` sets how many lights follow the view, so a cost run compares counts.
-		const askedPool = params.get('pool');
-		const pool = askedPool === null ? undefined : Number(askedPool);
-		// The parts that arrive after a live page's first frame stand one after another.
-		const pace = inTurns(scene);
-		const town = createTown(ctx, {
-			...(pool !== undefined && Number.isFinite(pool) && { lights: Math.max(0, pool) }),
-			...(grownFirst ? {} : { load: LATER, pace }),
-			ground: land.ground(),
-			wind,
-		});
-		// The town's models stand in the kit's place once they land, and its night takes over then.
-		const settleTown = async (): Promise<unknown> => {
-			const made = await town.settle();
-			night = made.night;
-			return made.failure;
-		};
-		// A first frame that waits for the town starts its models' loads now, beside the trees' build.
-		const townSettled = grownFirst ? settleTown() : undefined;
-		// `?poolwater=off` is a documented cost switch, like `?walkers`: the pools within reach of the
-		// camera draw with the water add-on, and the switch leaves them as the gardens' flat quads for
-		// a cost run. Every far pool keeps its quad either way.
-		const poolAsked = params.get('poolwater');
-		const poolwater = poolAsked === 'off' ? undefined : createPoolWater(ctx, camera, wind.field);
-		page.post('loading', 'Growing the trees');
-		// The people and the vehicles move by one motion system, as models or as placeholders. A held frame waits for them, so it never catches a placeholder, and
-		// it fails with a file that is missing.
-		const life = grownFirst ? await loadLifeModels(ctx) : undefined;
-		// `?walkers=12` sets how many people draw as skinned walkers, so a cost run can compare counts.
-		const walkers = Number(params.get('walkers'));
-		const trafficOptions: TrafficOptions = {
-			watch: WATCH,
-			...(Number.isFinite(walkers) && walkers > 0 && { walkers }),
-		};
-		let traffic = life && createTraffic(ctx, life, trafficOptions);
-		// The crows fly their own errands between the perches, and roost while the town's lamps are
-		// lit. `?birds=N` sets how many fly, so a cost run can compare counts.
-		const asked = params.get('birds');
-		const birdCount = asked === null ? BIRD_COUNT : Number(asked);
-		const birds = createBirds(ctx, camera, {
-			count: Number.isFinite(birdCount) ? birdCount : BIRD_COUNT,
-			night: () => stage.lamps >= ROOST_LAMPS,
-		});
-		// A live page loads the models after its first frame, so the load never holds the first frame.
-		// The loading card hides the roads meanwhile, so placeholders stand only when a model fails.
-		const settleTraffic = async (): Promise<void> => {
-			try {
-				const models = await loadLifeModels(ctx, LATER);
-				await pace();
-				traffic = createTraffic(ctx, models, trafficOptions);
-			} catch (error) {
-				console.error(
-					'island: the people and vehicle models did not load or stand, so placeholders move',
-					error,
-				);
-				traffic = createTraffic(ctx, createPlaceholderModels(ctx), trafficOptions);
-				throw error;
-			} finally {
-				if (traffic) sound.setTraffic(traffic);
-			}
-		};
-		// The sea, the surf, the wind, the leaves and the traffic, which the page's speaker button starts.
-		const sound = createIslandSound(ctx, camera);
-		if (traffic) sound.setTraffic(traffic);
-		let trees: { update(): void; wind: Wind } | undefined;
-		let cloth: { update(): void } | undefined;
-		/** The light that sunlit walls and paving send into the town's shade, once its grid is here. */
-		let bounce: BounceGrid | undefined;
-		/**
-		 * The downloads that a live page starts once its first frame has drawn: the forest's species
-		 * and lawns, the town's models and the people and vehicles. Started with the setup, they would
-		 * take every connection of a server that speaks HTTP/1.1, and the first frame's own code and
-		 * shader files would wait behind them. Each appears as it lands, and the page's growth bar
-		 * counts the three.
-		 */
-		const batches = 3;
-		let stood = 0;
-		// The page's loading card waits for the three, for the light that the stage's maps give and for
-		// the bounce light. The cloth stands before any of the three can end. A
-		// batch that failed fails the whole once all have ended, so an island without a part never
-		// chooses the quality preset.
-		let end: (failure?: unknown) => void = () => {};
-		const grown = new Promise<void>((resolve, reject) => {
-			end = (failure) => (failure === undefined ? resolve() : reject(failure));
-		});
-		let failure: unknown;
-		const landed = (error?: unknown): void => {
-			failure ??= error;
-			page.post('growing', { done: ++stood, total: batches });
-			if (stood === batches) end(failure);
-		};
-		if (!grownFirst) {
-			page.post('growing', { done: 0, total: batches });
-			ctx.engine.settleAfter(grown);
-			ctx.engine.settleAfter(stage.ready());
+	// The mood: a summer morning at its start, with a little cloud and a thin haze for depth. `Auto`
+	// moves the sun and the moon across the sky; the other moods hold an hour. The controls and the
+	// camera's route come before the town: they need no part of it, and they post the HUD, so a
+	// visitor gets the controls while the island is still rising.
+	const stage = createMoods(ctx, sun, sky, () => assets.builtinEnvironment('room'), {
+		heading: HEADING,
+		turnAt: SUN_TURN,
+		sunHourAt: SUN_HOUR,
+		// The sky of a late summer night over the Mediterranean, with the Milky Way in the south.
+		starScale: 3,
+		starMap: () => loadStars(assets),
+		starLatitude: 40,
+		sunRightAscension: 160,
+		fogDensity: 0.00005,
+		// The haze lies low over the sea and thins above the hills, so the far water fades into the
+		// sky that it meets and the crowns stay clear.
+		fogHeight: { height: 0, falloff: 0.0005 },
+		// The studio's own haze would hide the island from an opening view hundreds of meters out.
+		studioFog: 0.00006,
+		backgroundFog: Number(params.get('background-fog') ?? 0.1),
+		exposureScale: 4.4,
+		environmentScale: 0.75,
+		sunScale: 1.2,
+		aerialPerspective: 1.5,
+		ozone: 1.6,
+		cloudCoverage: 0.3,
+		clouds: SUMMER_CLOUDS,
+		// The eye sees little color by moonlight, and the lamps keep their own.
+		nightEye: 0.8,
+		exposureAt: {
+			Dawn: 1.15,
+			Golden: 2,
+			Dusk: 4.2,
+			Night: 0.8,
+		},
+		// A clear moon lights the sea's own blue over the dim sky, and the sea then glows. This moon is
+		// weak and almost white, so the sea stays darker than the sky at the horizon and the lamps
+		// lead. The sky's light makes up for a part of it in the town.
+		sunAt: { Night: 0.5 },
+		// The low sun keeps the walls warm, and a little less red in it leaves blue in the shade and on
+		// the sea.
+		sunTintAt: { Dawn: [0.72, 1, 1.85], Golden: [0.85, 1, 1.35], Night: [1.55, 1.35, 1] },
+		environmentAt: { Dawn: 1.5, Dusk: 5.5, Night: 1.8 },
+		// A morning haze pales the hills with distance and leaves the near walls clear. It is gray at
+		// dusk, and would cover the last light over the sea.
+		// At noon it would gray the blue sky and the clouds that stand in it.
+		haze: { Dawn: 5, Midday: 0.35, Golden: 0.35, Dusk: 0.03 },
+		fogTint: [0.62, 0.88, 1.3],
+		volumetric: SHAFTS,
+		backdrop: [0.02, 0.025, 0.04],
+	});
+	// The lens follows the hour. The vignette eases from its strength by day to its strength by
+	// night. The eye settles around the hour's own brightness, so a dark lane and a bright harbor
+	// come a little closer, and the night stays night.
+	const lens = { vignette: true, exposure: true };
+	let shade = Number.NaN;
+	let least = Number.NaN;
+	let high = Number.NaN;
+	const byLamps = ({ day, night }: { day: number; night: number }): number =>
+		day + (night - day) * stage.lamps;
+	const updateLens = (): void => {
+		const dark = byLamps(VIGNETTE);
+		if (lens.vignette && !(Math.abs(dark - shade) < LENS_STEP)) {
+			shade = dark;
+			post.set({ vignette: { intensity: dark, size: VIGNETTE.size } });
 		}
-		const loadLater = (): void => {
-			cloth = createIslandCloth(ctx, camera, wind);
-			void createTrees(ctx, camera, { wind, load: LATER, pace })
-				.then((grown) => {
-					trees = grown;
-					sound.setWind(grown.wind);
-					return grown.failure;
-				})
-				.then(
-					(failed) => landed(failed),
-					(error: unknown) => {
-						console.error(error);
-						landed(error);
-					},
-				);
-			void settleTown().then(landed, landed);
-			if (params.get('bounce') !== 'off') bounce = createBounce(ctx, params);
-			void settleTraffic().then(() => landed(), landed);
-		};
-		// A step that throws ends the wait as a failure, so the loading card never waits for ever.
-		if (!grownFirst) void ctx.engine.firstFrame.then(loadLater).catch(end);
-		if (grownFirst) {
-			cloth = createIslandCloth(ctx, camera, wind);
-			const grown = await createTrees(ctx, camera, { wind });
-			trees = grown;
-			sound.setWind(grown.wind);
-			// A held frame waits for the town's models too, so it never catches the code-built
-			// landmarks beside the model ones. A file that failed ends the page here, so a picture
-			// never shows the plainer town that a live page falls back to.
-			const missing = (await townSettled) ?? grown.failure;
-			if (missing !== undefined) throw missing;
-			if (params.get('bounce') !== 'off') bounce = createBounce(ctx, params);
-			await bounce?.ready;
-			// The stage writes the light its maps give before the first frame draws.
-			await stage.ready();
+		const sunny = valueAt(FULL_SUN, stage.hours);
+		const opened = !(Math.abs(sunny - high) < LENS_STEP);
+		if (opened) {
+			high = sunny;
+			const { low, high: day } = KEPT;
+			post.set({
+				localExposure: {
+					shadows: low.shadows + (day.shadows - low.shadows) * sunny,
+					highlights: low.highlights + (day.highlights - low.highlights) * sunny,
+				},
+			});
 		}
+		const mean = valueAt(BRIGHTNESS, stage.hours);
+		const low = mean - byLamps(EYE) - valueAt(TWILIGHT, stage.hours);
+		if (lens.exposure && (opened || !(Math.abs(low - least) < LENS_STEP))) {
+			least = low;
+			post.set({
+				autoExposure: {
+					minEv: low,
+					maxEv: mean + EYE.close,
+					compensation: mean + SUN_LIFT * sunny,
+				},
+			});
+		}
+	};
+	const start = params.get('mood');
+	if (isMood(start)) stage.set(start);
+	else stage.setHour(MORNING);
 
-		// The clouds shade the land while the sky and the shadows both show, and never in the studio.
-		// `?cloud-shade=off` starts without them, for a cost run or a bisect.
-		const shaded = params.get('cloud-shade') !== 'off';
-		const cloudShade = { ...CLOUD_SHADE, clouds: SHADE_CLOUDS, time: 0, intensity: 0 };
-		const updateCloudShade = (): void => {
-			const lit = controls.on.sky && controls.on.shadows && stage.mood !== 'Studio';
-			cloudShade.intensity = lit ? CLOUD_SHADE.intensity : 0;
-			cloudShade.time = time.now;
-			scene.setCloudShadows(cloudShade);
-		};
-		const eye: [number, number, number] = [0, 0, 0];
-		return {
-			onUpdate(dt) {
-				const t = time.now;
-				stage.update(dt);
-				if (shaded) updateCloudShade();
-				bounce?.update();
-				// The scene's own ambient takes the hour, eased by the same share as the town's lamps.
-				const dawn = dawnShare(stage.hours);
-				const ambientNow = ambientAt(stage.lamps, dawn);
-				ambient.setColor(ambientNow.sky);
-				ambient.setGroundColor(ambientNow.ground);
-				ambient.setIntensity(
-					ambientNow.intensity * (1 - (1 - AMBIENT_AT_DUSK) * duskShare(stage.hours)),
-				);
-				updateLens();
-				controls.update(t);
-				film.update(dt);
-				const lens = controls.lens();
-				if (lens) post.set(lens);
-				camera.getPosition(eye);
-				// The shared field follows the camera and its gusts fade, so it steps before every reader:
-				// the trees sway with it and the pools' ripples and surface take it next.
-				wind.update();
-				night?.update(eye, Math.max(stage.lamps, LAMPS_AT_DAWN * dawn), stage.hours);
-				land.update(eye);
-				town.update(t);
-				sea.update();
-				traffic?.update(film.clock);
-				birds.update();
-				trees?.update();
-				cloth?.update();
-				poolwater?.update();
-			},
-			onLateUpdate(dt) {
-				sound.update(dt);
-			},
-		};
-	},
-	{ lowestTier: false },
-);
+	// The scene's controls: which effects its HUD offers, what each of its own does, and the state each
+	// starts in. The shared part, the sky, the fog, the environment light, the shadows and the lens,
+	// lives in `createShowcaseEffects`.
+	const controls = createShowcaseEffects(ctx, {
+		camera,
+		sun,
+		...(stretchable && { shadowReach: SHADOW_REACH }),
+		stage,
+		start: {
+			lod: true,
+			sky: true,
+			// The haze is part of the summer light, so it starts on. The HUD's Fog switch clears the air,
+			// and `?fog=off` starts the scene without it.
+			fog: params.get('fog') !== 'off',
+			// `?shafts=off` starts without the lit part of the air, for a cost run or a bisect.
+			shafts: params.get('shafts') !== 'off',
+			shadows: true,
+			contact: true,
+			ao: true,
+			environment: true,
+			bloom: true,
+			dof: false,
+			exposure: true,
+			vignette: true,
+		},
+		supported: SUPPORTED,
+		own: ['exposure', 'vignette'],
+		apply(id, on) {
+			switch (id) {
+				case 'contact':
+					sun.setShadow({ contactDistance: on ? 0.25 : 0 });
+					break;
+				case 'ao':
+					post.set({ ao: on ? { radius: 0.7 } : false });
+					break;
+				case 'bloom':
+					post.set({ bloom: on ? BLOOM : false });
+					break;
+				case 'vignette':
+					lens.vignette = on;
+					shade = Number.NaN;
+					if (!on) post.set({ vignette: false });
+					break;
+				case 'exposure':
+					lens.exposure = on;
+					least = Number.NaN;
+					if (!on) post.set({ autoExposure: false });
+					break;
+			}
+		},
+		mood: (picked) => stage.set(picked),
+		hour: (hours) => stage.setHour(hours),
+		film: () => film,
+		fov: FOV,
+		focalLength: DSLR_FOCAL_LENGTH,
+		focus: target,
+		dslr: params.has('dslr'),
+	});
+
+	const film = createCinematic(ctx, camera, {
+		shots: ROUTE,
+		start: routeStart(params),
+		target,
+		groups: controls.groups,
+		// The island spans kilometres, so a scroll flies eight times as far as the default, and the
+		// keys pan twice as fast. R and F rise four times as fast as the pan speed's default.
+		wheelSpeed: 8,
+		speed: 840,
+		riseSpeed: 28,
+		bounds: {
+			...BOUNDS,
+			// The camera keeps just above the turf and the sea, so a scroll reaches the ground.
+			clearance: 0.6,
+			ground: (x, z) => Math.max(groundHeight(x, z), SEA_LEVEL),
+		},
+	});
+	// The camera stands at the route's opening pose now, so the shadows reach as far as it needs.
+	controls.fitShadows();
+
+	// The island's one wind field: the trees, the lawns and the pools' water read the same air.
+	const wind = createIslandWind(ctx, camera);
+	const land = createLand(ctx);
+	// The ground's first blocks start to build for the first view while the rest of the setup
+	// runs, and the page's loading card waits for them.
+	const first = new Float32Array(6);
+	routePosition(routeTimeline(ROUTE), routeStart(params), first);
+	land.update(first);
+	ctx.engine.settleAfter(land.ready);
+	const sea = createSea(ctx, camera);
+	let night: TownNight | undefined;
+	// `?pool=N` sets how many lights follow the view, so a cost run compares counts.
+	const askedPool = params.get('pool');
+	const pool = askedPool === null ? undefined : Number(askedPool);
+	// The parts that arrive after a live page's first frame stand one after another.
+	const pace = inTurns(scene);
+	const town = createTown(ctx, {
+		...(pool !== undefined && Number.isFinite(pool) && { lights: Math.max(0, pool) }),
+		...(grownFirst ? {} : { load: LATER, pace }),
+		ground: land.ground(),
+		wind,
+	});
+	// The town's models stand in the kit's place once they land, and its night takes over then.
+	const settleTown = async (): Promise<unknown> => {
+		const made = await town.settle();
+		night = made.night;
+		return made.failure;
+	};
+	// A first frame that waits for the town starts its models' loads now, beside the trees' build.
+	const townSettled = grownFirst ? settleTown() : undefined;
+	// `?poolwater=off` is a documented cost switch, like `?walkers`: the pools within reach of the
+	// camera draw with the water add-on, and the switch leaves them as the gardens' flat quads for
+	// a cost run. Every far pool keeps its quad either way.
+	const poolAsked = params.get('poolwater');
+	const poolwater = poolAsked === 'off' ? undefined : createPoolWater(ctx, camera, wind.field);
+	page.post('loading', 'Growing the trees');
+	// The people and the vehicles move by one motion system, as models or as placeholders. A held frame waits for them, so it never catches a placeholder, and
+	// it fails with a file that is missing.
+	const life = grownFirst ? await loadLifeModels(ctx) : undefined;
+	// `?walkers=12` sets how many people draw as skinned walkers, so a cost run can compare counts.
+	const walkers = Number(params.get('walkers'));
+	const trafficOptions: TrafficOptions = {
+		watch: WATCH,
+		...(Number.isFinite(walkers) && walkers > 0 && { walkers }),
+	};
+	let traffic = life && createTraffic(ctx, life, trafficOptions);
+	// The crows fly their own errands between the perches, and roost while the town's lamps are
+	// lit. `?birds=N` sets how many fly, so a cost run can compare counts.
+	const asked = params.get('birds');
+	const birdCount = asked === null ? BIRD_COUNT : Number(asked);
+	const birds = createBirds(ctx, camera, {
+		count: Number.isFinite(birdCount) ? birdCount : BIRD_COUNT,
+		night: () => stage.lamps >= ROOST_LAMPS,
+	});
+	// A live page loads the models after its first frame, so the load never holds the first frame.
+	// The loading card hides the roads meanwhile, so placeholders stand only when a model fails.
+	const settleTraffic = async (): Promise<void> => {
+		try {
+			const models = await loadLifeModels(ctx, LATER);
+			await pace();
+			traffic = createTraffic(ctx, models, trafficOptions);
+		} catch (error) {
+			console.error(
+				'island: the people and vehicle models did not load or stand, so placeholders move',
+				error,
+			);
+			traffic = createTraffic(ctx, createPlaceholderModels(ctx), trafficOptions);
+			throw error;
+		} finally {
+			if (traffic) sound.setTraffic(traffic);
+		}
+	};
+	// The sea, the surf, the wind, the leaves and the traffic, which the page's speaker button starts.
+	const sound = createIslandSound(ctx, camera);
+	if (traffic) sound.setTraffic(traffic);
+	let trees: { update(): void; wind: Wind } | undefined;
+	let cloth: { update(): void } | undefined;
+	/** The light that sunlit walls and paving send into the town's shade, once its grid is here. */
+	let bounce: BounceGrid | undefined;
+	/**
+	 * The downloads that a live page starts once its first frame has drawn: the forest's species
+	 * and lawns, the town's models and the people and vehicles. Started with the setup, they would
+	 * take every connection of a server that speaks HTTP/1.1, and the first frame's own code and
+	 * shader files would wait behind them. Each appears as it lands, and the page's growth bar
+	 * counts the three.
+	 */
+	const batches = 3;
+	let stood = 0;
+	// The page's loading card waits for the three, for the light that the stage's maps give and for
+	// the bounce light. The cloth stands before any of the three can end. A
+	// batch that failed fails the whole once all have ended, so an island without a part never
+	// chooses the quality preset.
+	let end: (failure?: unknown) => void = () => {};
+	const grown = new Promise<void>((resolve, reject) => {
+		end = (failure) => (failure === undefined ? resolve() : reject(failure));
+	});
+	let failure: unknown;
+	const landed = (error?: unknown): void => {
+		failure ??= error;
+		page.post('growing', { done: ++stood, total: batches });
+		if (stood === batches) end(failure);
+	};
+	if (!grownFirst) {
+		page.post('growing', { done: 0, total: batches });
+		ctx.engine.settleAfter(grown);
+		ctx.engine.settleAfter(stage.ready());
+	}
+	const loadLater = (): void => {
+		cloth = createIslandCloth(ctx, camera, wind);
+		void createTrees(ctx, camera, { wind, load: LATER, pace })
+			.then((grown) => {
+				trees = grown;
+				sound.setWind(grown.wind);
+				return grown.failure;
+			})
+			.then(
+				(failed) => landed(failed),
+				(error: unknown) => {
+					console.error(error);
+					landed(error);
+				},
+			);
+		void settleTown().then(landed, landed);
+		if (params.get('bounce') !== 'off') bounce = createBounce(ctx, params);
+		void settleTraffic().then(() => landed(), landed);
+	};
+	// A step that throws ends the wait as a failure, so the loading card never waits for ever.
+	if (!grownFirst) void ctx.engine.firstFrame.then(loadLater).catch(end);
+	if (grownFirst) {
+		cloth = createIslandCloth(ctx, camera, wind);
+		const grown = await createTrees(ctx, camera, { wind });
+		trees = grown;
+		sound.setWind(grown.wind);
+		// A held frame waits for the town's models too, so it never catches the code-built
+		// landmarks beside the model ones. A file that failed ends the page here, so a picture
+		// never shows the plainer town that a live page falls back to.
+		const missing = (await townSettled) ?? grown.failure;
+		if (missing !== undefined) throw missing;
+		if (params.get('bounce') !== 'off') bounce = createBounce(ctx, params);
+		await bounce?.ready;
+		// The stage writes the light its maps give before the first frame draws.
+		await stage.ready();
+	}
+
+	// The clouds shade the land while the sky and the shadows both show, and never in the studio.
+	// `?cloud-shade=off` starts without them, for a cost run or a bisect.
+	const shaded = params.get('cloud-shade') !== 'off';
+	const cloudShade = { ...CLOUD_SHADE, clouds: SHADE_CLOUDS, time: 0, intensity: 0 };
+	const updateCloudShade = (): void => {
+		const lit = controls.on.sky && controls.on.shadows && stage.mood !== 'Studio';
+		cloudShade.intensity = lit ? CLOUD_SHADE.intensity : 0;
+		cloudShade.time = time.now;
+		scene.setCloudShadows(cloudShade);
+	};
+	const eye: [number, number, number] = [0, 0, 0];
+	return {
+		onUpdate(dt) {
+			const t = time.now;
+			stage.update(dt);
+			if (shaded) updateCloudShade();
+			bounce?.update();
+			// The scene's own ambient takes the hour, eased by the same share as the town's lamps.
+			const dawn = dawnShare(stage.hours);
+			const ambientNow = ambientAt(stage.lamps, dawn);
+			ambient.setColor(ambientNow.sky);
+			ambient.setGroundColor(ambientNow.ground);
+			ambient.setIntensity(
+				ambientNow.intensity * (1 - (1 - AMBIENT_AT_DUSK) * duskShare(stage.hours)),
+			);
+			updateLens();
+			controls.update(t);
+			film.update(dt);
+			const lens = controls.lens();
+			if (lens) post.set(lens);
+			camera.getPosition(eye);
+			// The shared field follows the camera and its gusts fade, so it steps before every reader:
+			// the trees sway with it and the pools' ripples and surface take it next.
+			wind.update();
+			night?.update(eye, Math.max(stage.lamps, LAMPS_AT_DAWN * dawn), stage.hours);
+			land.update(eye);
+			town.update(t);
+			sea.update();
+			traffic?.update(film.clock);
+			birds.update();
+			trees?.update();
+			cloth?.update();
+			poolwater?.update();
+		},
+		onLateUpdate(dt) {
+			sound.update(dt);
+		},
+	};
+});
