@@ -73,6 +73,13 @@ export interface QualityStart {
 	 * start calibrates nothing.
 	 */
 	calibrateTo?: QualityPreset;
+	/** The stored calibration whose result this start runs, where the start calibrates nothing. */
+	calibrated?: PresetCheck;
+	/**
+	 * The render scale, in thousandths, that play settled at in an earlier start of the same result
+	 * (`Governor.settledScale`). This start's play begins there where the measurement asks for less.
+	 */
+	settledScale?: number;
 	/** The longest that a start waits for the scene to settle before it calibrates, in ms. */
 	calibrationLoadMs?: number;
 	/**
@@ -140,6 +147,8 @@ export interface QualityUpdate {
 	choice?: QualityPreset | 'auto';
 	/** True in the one update that tells of lasting headroom at the preset that the engine chose. */
 	room?: true;
+	/** The render scale that play settled at, in thousandths, in the one update that tells of it. */
+	settledScale?: number;
 }
 
 /**
