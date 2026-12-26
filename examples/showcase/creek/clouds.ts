@@ -299,9 +299,12 @@ fn standing(p: vec2f, rise: f32) -> f32 {
     return (1.0 - near_falls(p, vec2f(1.0), 7.0, 14.0)) * smoothstep(0.38, 0.58, textureSampleLevel(billows, billowsSampler, held / 88.0 + vec2f(0.075, 0.063), 0.0).b);
 }
 
-/// How far the sea lies lower round the west fall, in meters, so the dark wall shows beside the water.
+/// How far the sea lies lower at the west fall, in meters, so the dark wall shows beside the water.
+const SUNK: f32 = 4.5;
+
+/// How far the sea lies lower at a place, in meters: most at the west fall, and less with distance.
 fn sunk_at(p: vec2f) -> f32 {
-    return 4.5 * (1.0 - smoothstep(10.0, 26.0, length(p - material.falls.xy)));
+    return SUNK * (1.0 - smoothstep(10.0, 26.0, length(p - material.falls.xy)));
 }
 
 /// How much of a far tower stands at the last point that cloud_at read, from 0 to 1.
@@ -465,7 +468,10 @@ fn rock_fade(rock: vec3f, dir: vec3f) -> vec3f {
     let climb = mix(1.5, 4.5, saturate(0.75 * slow + 0.35 * fine_tongue)) * (1.0 - 0.3 * wet);
     let torn = near_falls(at.xz, vec2f(0.0, 1.0), 5.0, 18.0);
     let top = material.top - sunk_at(at.xz);
-    let sea = 1.0 - smoothstep(0.0, 1.0, (at.y - (top + 1.5 + torn)) / climb);
+    // At the west fall the sea lies so low that the rock would reach the hidden floor in clear air and
+    // end on a cut line. There the rock's own height counts too, so it is all cloud at the floor.
+    let floored = sunk_at(rock.xz) / SUNK * (1.0 - smoothstep(0.0, 1.0, (rock.y - (material.top - FLOOR_UNDER)) / climb));
+    let sea = max(1.0 - smoothstep(0.0, 1.0, (at.y - (top + 1.5 + torn)) / climb), floored);
     // Over the cloud's own height at the wall, a thin mist grows slowly downward where the wisps
     // stand, so the rock pales over several meters before the cloud hides it.
     let over = clamp((at.y - max(cloud_at(at, 1.0).x, top)) / 4.5, 0.0, 1.0);
