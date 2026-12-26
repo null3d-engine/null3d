@@ -1,9 +1,12 @@
 // The compute-side proof of M3-E9: an add-on's compute pass writes the instance draw's count word
 // and its per-instance rows, and the engine draws exactly what the GPU wrote. The page fills
 // nothing on the CPU: the field of quads exists only because the compute shader wrote it.
-// WebGL2 has no compute pass, so the page refuses to run there.
+// WebGL2 has no compute pass, so the page refuses to run there. With `?late=1` in the sketch's
+// address, the draw arrives after the first frame, on a live page.
 import { defineFeature, defineSketch } from '@null3d/engine';
 
+/** True when the draw arrives after the first frame, on a live page. */
+const LATE = new URL(import.meta.url).searchParams.get('late') === '1';
 /** The most instances that the draw holds. The shader writes and counts 42 of them. */
 const CAPACITY = 64;
 
@@ -94,23 +97,28 @@ export default defineSketch(async ({ scene, render, engine }) => {
 		band: 'normal',
 		views: ['main'],
 	});
-	const draw = await scene.addComputeInstances(drawFeature, {
-		shader: QUADS,
-		vertices: {
-			positions: new Float32Array([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0]),
-			indices: new Uint16Array([0, 1, 2, 0, 2, 3]),
-			computeNormals: true,
-		},
-		capacity: CAPACITY,
-		count: 0,
-	});
-	// The add-on's own write: the count word and every per-instance row come from this dispatch,
-	// and the frame draws what it wrote.
-	render.addPass({
-		kind: 'compute',
-		description: compute,
-		wgsl: FILL,
-		buffers: [draw.counts, draw.instances],
-		dispatch: [1, 1, 1],
-	});
+	const add = async (): Promise<void> => {
+		const draw = await scene.addComputeInstances(drawFeature, {
+			shader: QUADS,
+			vertices: {
+				positions: new Float32Array([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0]),
+				indices: new Uint16Array([0, 1, 2, 0, 2, 3]),
+				computeNormals: true,
+			},
+			capacity: CAPACITY,
+			count: 0,
+		});
+		// The add-on's own write: the count word and every per-instance row come from this dispatch,
+		// and the frame draws what it wrote.
+		render.addPass({
+			kind: 'compute',
+			description: compute,
+			wgsl: FILL,
+			buffers: [draw.counts, draw.instances],
+			dispatch: [1, 1, 1],
+		});
+	};
+	if (LATE) engine.settleAfter(engine.firstFrame.then(add));
+	else await add();
+	return {};
 });

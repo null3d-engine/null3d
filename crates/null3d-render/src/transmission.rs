@@ -32,7 +32,9 @@
 //! level that the roughness sets. Where the opaque surface under that point stands in front of the
 //! surface, as the depth code in the alpha says, the shader samples the surface's own pixel
 //! instead. Views other than the camera's have no copy: there such surfaces show the environment's
-//! light through them.
+//! light through them. The camera's transparent pass leaves such surfaces out until the copy
+//! draws, as while the copy's pipeline builds: they appear from the first frame whose copy draws,
+//! as any new object waits for its pipeline.
 
 use null3d_gpu::drawlist::permutation::DEPTH_MULTISAMPLED;
 use null3d_gpu::drawlist::{

@@ -35,6 +35,21 @@ function apart(a: Uint8Array, b: Uint8Array, part: Part, steps: number): number 
 	return count / ((right - left) * (bottom - top));
 }
 
+/** The share of a part in which the dark rock behind the water shows. */
+function bare(picture: Uint8Array, [left, top, right, bottom]: Part): number {
+	let count = 0;
+	for (let y = top; y < bottom; y++)
+		for (let x = left; x < right; x++) {
+			const i = (y * WIDTH + x) * 4;
+			const brightness =
+				0.2126 * (picture[i] as number) +
+				0.7152 * (picture[i + 1] as number) +
+				0.0722 * (picture[i + 2] as number);
+			if (brightness < 35) count++;
+		}
+	return count / ((right - left) * (bottom - top));
+}
+
 /** A part of the picture, in pixels: left, top, right and bottom. */
 type Part = readonly [left: number, top: number, right: number, bottom: number];
 
@@ -77,6 +92,11 @@ test('a stone on the edge opens a gap in the falling water below it', async ({ p
 	const share = apart(whole, parted, [280, 200, 680, 500], 24);
 	console.log(`two stones on the edge: ${(share * 100).toFixed(2)}% of the pixels change`);
 	expect(share).toBeGreaterThan(0.015);
+	// Just under the edge the sheet is still whole and only thins beside a stone, so the river and the
+	// fall meet with no wide hole between them.
+	const open = bare(parted, [350, 210, 610, 235]);
+	console.log(`two stones on the edge: rock shows in ${(open * 100).toFixed(2)}% under the edge`);
+	expect(open).toBeLessThan(0.01);
 	// The rest of the fall, far below the stones, stays as it is.
 	expect(apart(whole, parted, [380, 520, 580, 540], 24)).toBeLessThan(0.1);
 });

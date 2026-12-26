@@ -22,7 +22,7 @@ The upload's bytes follow from the sizes: four bytes a texel.
 | Bytes a second at 30 Hz | 120 MiB | 7.5 MiB |
 | Frames to upload at the Low preset's 2 MiB budget | 2 | 1 |
 
-Each device ran the page at the High preset, which WebGL2 caps at Medium. The frame columns give the middle frame's GPU and CPU time with refreshes and without them in the same drawing, so their difference is the upload's share of a frame. The refresh columns give the sketch's middle time for twenty rectangle reads and four whole-canvas reads, so they include the browser's image data.
+Each device ran the page at the High preset, whose WebGL2 page drew Medium's settings in that run. The frame columns give the middle frame's GPU and CPU time with refreshes and without them in the same drawing, so their difference is the upload's share of a frame. The refresh columns give the sketch's middle time for twenty rectangle reads and four whole-canvas reads, so they include the browser's image data.
 
 | Device and browser | Path | Frame interval | Frame GPU, with / without | Frame CPU, with / without | One rectangle refresh | One whole refresh |
 | --- | --- | --- | --- | --- | --- | --- |

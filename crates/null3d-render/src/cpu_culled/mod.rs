@@ -114,7 +114,7 @@ use crate::accumulate::AccumulateIds;
 use crate::ao::{self, AoIds};
 use crate::background::{BackgroundIds, BackgroundPass, Place};
 use crate::bloom::BloomIds;
-use crate::bounce::BounceIds;
+use crate::bounce::{BounceIds, MeasureIds};
 use crate::cells::CellCulling;
 use crate::cloud_history::CloudHistoryIds;
 use crate::cloud_noise;
@@ -241,8 +241,12 @@ mod ids {
         pub SSR = FULLSCREEN + 1, 1;
         /// The uniform buffer of screen-space bounce light's steps.
         pub BOUNCE = SSR + 1, 1;
+        /// The uniform buffer of the bounce light's measure, and the buffer that its counts copy
+        /// into.
+        pub BOUNCE_MEASURE = BOUNCE + 1, 1;
+        pub BOUNCE_READ = BOUNCE_MEASURE + 1, 1;
         /// The uniform buffer of the volumetric fog's steps (see [`crate::fog_volume`]).
-        pub FOG_VOLUME = BOUNCE + 1, 1;
+        pub FOG_VOLUME = BOUNCE_READ + 1, 1;
         /// The uniform buffer of the automatic exposure's meter.
         pub EXPOSURE = FOG_VOLUME + 1, 1;
         /// The uniform buffer of local exposure's steps.
@@ -381,8 +385,10 @@ mod ids {
         pub EXPOSURE_CELLS = CLOUD_SHADOW_FIELD + 2, 1;
         pub EXPOSURE_TEXEL = EXPOSURE_CELLS + 1, 1;
         pub EXPOSURE_STORED = EXPOSURE_TEXEL + 1, 1;
+        /// The grid of counts that the bounce light's measure draws.
+        pub BOUNCE_COUNTS = EXPOSURE_STORED + 1, 1;
         /// The targets of local exposure's steps.
-        pub LOCAL_EXPOSURE_TEXTURES = EXPOSURE_STORED + 1, crate::local_exposure::STEPS as u32;
+        pub LOCAL_EXPOSURE_TEXTURES = BOUNCE_COUNTS + 1, crate::local_exposure::STEPS as u32;
         /// The blank color grading table and outline mask that the final pass's still build owns,
         /// so that it never destroys the final pass's.
         pub STILL_BLANK_LUT = LOCAL_EXPOSURE_TEXTURES + crate::local_exposure::STEPS as u32, 1;
@@ -532,9 +538,9 @@ mod ids {
         pub SSR_GROUPS = FULLSCREEN_GROUPS + MAX_VIEWS as u32, crate::ssr::STEPS as u32;
         /// The bind group of each step of screen-space bounce light, after screen-space
         /// reflections'.
-        pub BOUNCE_GROUPS = SSR_GROUPS + crate::ssr::STEPS as u32, crate::bounce::STEPS as u32;
+        pub BOUNCE_GROUPS = SSR_GROUPS + crate::ssr::STEPS as u32, crate::bounce::GROUPS;
         /// The bind group of the motion debug view's step, after screen-space bounce light's.
-        pub MOTION_VIEW_GROUP = BOUNCE_GROUPS + crate::bounce::STEPS as u32, 1;
+        pub MOTION_VIEW_GROUP = BOUNCE_GROUPS + crate::bounce::GROUPS, 1;
         /// The bind group of the still-camera accumulation's blend, after the motion view's step.
         pub ACCUMULATE_GROUP = MOTION_VIEW_GROUP + 1, 1;
         /// The bind group of the final pass's still build.
@@ -920,6 +926,12 @@ impl CpuCulledRenderer {
                         bounce: BounceIds {
                             buffer: ids::BOUNCE,
                             first_group: ids::BOUNCE_GROUPS,
+                            measure: MeasureIds {
+                                block: ids::BOUNCE_MEASURE,
+                                read: ids::BOUNCE_READ,
+                                counts: ids::BOUNCE_COUNTS,
+                                group: ids::BOUNCE_GROUPS + crate::bounce::STEPS as u32,
+                            },
                         },
                         effects: EffectIds {
                             buffer: ids::EFFECTS,
@@ -2209,8 +2221,11 @@ impl CpuCulledRenderer {
         // pass's pipelines the frame asks for.
         self.graph
             .set_scaling(self.settings.render_scaling(), input.render_scale);
-        self.graph
-            .request_pipelines(&mut self.pipelines, input.pipelines_built);
+        self.graph.request_pipelines(
+            &mut self.pipelines,
+            input.pipelines_built,
+            input.joins_built,
+        );
         self.graph.request_fullscreen_pipelines(
             &mut self.pipelines,
             input.pipelines_built,
@@ -2749,6 +2764,7 @@ impl CpuCulledRenderer {
         let (culling, opaque, lines) = (&self.culling, &self.opaque, &self.lines);
         let blended_layer = self.graph.weighted_declared() || self.graph.moment_declared();
         let single_layer = self.graph.single_declared();
+        let copied = self.graph.transmission_copied();
         let (cascade_culling, cascade_draws) = (&self.cascade_culling, &self.cascade_draws);
         let (tile_culling, tile_draws) = (&self.tile_culling, &self.tile_draws);
         let (outline_culling, outline_draws) = (&self.outline_culling, &self.outline_draws);
@@ -2946,7 +2962,7 @@ impl CpuCulledRenderer {
                     )
                 }
                 Role::Transparent(view) if culling.frame(view).is_some() => {
-                    let rows = SortedRows::transparent(view, blended_layer, single_layer);
+                    let rows = SortedRows::transparent(view, blended_layer, single_layer, copied);
                     let at = opaque.sorted_records_at(view, layout);
                     let draws = ids::draws_group(view);
                     let light_slot = light_textures.slot(view);
@@ -3122,7 +3138,9 @@ impl CpuCulledRenderer {
                         culling.patch_view(frame, ViewId::CAMERA),
                     )
                 }
-                Role::FogLight(_) => {
+                // The fog's light step and the transparency layers' composites read the camera's
+                // frame values.
+                Role::FogLight(_) | Role::WeightedComposite | Role::MomentComposite => {
                     let slot = opaque.frame_slot(ViewId::CAMERA);
                     let group =
                         ids::frame_group(ViewId::CAMERA) + light_textures.slot(ViewId::CAMERA);
@@ -3330,6 +3348,14 @@ impl FrameBuilder for CpuCulledRenderer {
         &self.settings
     }
 
+    fn take_bounce_measure(&mut self) -> Option<(u32, u32)> {
+        self.graph.take_bounce_measure()
+    }
+
+    fn bounce_measure_pending(&self) -> bool {
+        self.graph.bounce_measure_pending()
+    }
+
     fn settings_mut(&mut self) -> &mut SceneSettings {
         &mut self.settings
     }
@@ -3460,6 +3486,8 @@ impl FrameBuilder for CpuCulledRenderer {
             .set_ssr(settings.ssr_frame(canvas), settings.ssr_scale());
         self.graph
             .set_bounce(settings.bounce_frame(canvas, scene, parity));
+        self.graph
+            .set_bounce_measure(settings.bounce_measure_frame());
         // A pick that waits declares the pick's passes, and builds the layout again with their
         // pipelines, so the frame draws them with the camera's culling. The passes stay declared
         // for a few frames after a read, while its copy may still wait.

@@ -189,7 +189,7 @@ quality.set({ dofSamples: 16 });
 post.set({ dof: { aperture: 2 } });
 ```
 
-WebGL2 and WebGPU's compatibility mode run Medium at most, so they draw 22 taps, the most that path runs. More taps cost more and fill a wide blur more smoothly. A new tap count changes only the gather's settings, so it makes no GPU object.
+WebGPU's compatibility mode runs Medium at most, so it draws 22 taps, the most that path runs. More taps cost more and fill a wide blur more smoothly. A new tap count changes only the gather's settings, so it makes no GPU object.
 
 ### What depth of field costs
 
@@ -382,7 +382,8 @@ The [post-processing API](../api/post.md#ambient-occlusion) lists the settings a
 - It darkens only the ambient light, and the light that light maps add. Direct light and highlights keep their strength, so a surface in the sun keeps its sunlight in a corner, as in the real world.
 - Blended objects draw over the surfaces that ambient occlusion saw, so they take none.
 - A thin object far away, such as a blade of grass, covers only a texel or two. The horizon step cannot know which way that surface faces, so the texel takes the mean occlusion of the surfaces around it where that is brighter. Without this, short grass on open ground stands in dark dots. The floor of a narrow gap lies below the surfaces around it, so it keeps its shade.
-- The depth prepass leaves out masked surfaces and levels of detail while they fade, so ambient occlusion may see only what lies behind them. Such a surface takes the occlusion only where ambient occlusion saw a surface at its own depth, such as a leaf on the ground. A petal in front of grass takes none of the grass's occlusion.
+- On every GPU path, the depth prepass holds the masked surfaces of the standard and basic materials, with their relief. It holds their levels of detail while they fade too, so ambient occlusion sees them. A masked custom material whose shader does not name its mask stays out.
+- Where the prepass leaves a surface out, ambient occlusion may see only what lies behind it. Such a surface takes the occlusion only where ambient occlusion saw a surface at its own depth, such as a leaf on the ground. A petal in front of grass takes none of the grass's occlusion.
 
 ### Where ambient occlusion draws
 
@@ -442,7 +443,7 @@ A reflection takes the place of the environment's reflection where its ray hits 
 
 The quality setting `ssrScale` sets the size of the trace's grid, as a share of the render size each way. High and Ultra draw at half size, and Medium at a quarter. Low, which phones start with, sets 0, so phones keep the environment's light even when the sketch turns the reflections on. `ssrSteps` sets the most steps of each ray's march: 24 on Medium, 48 on High and 64 on Ultra. Rays that cross much of the screen need more steps.
 
-Screen-space reflections and ambient occlusion share one grid, at the larger of their scales. Like ambient occlusion, the reflections need float targets, which WebGL2 draws into only with the `EXT_color_buffer_float` extension. On the 8-bit path the copy holds display color, so the reflections look a little grayer there.
+Screen-space reflections and ambient occlusion share one grid, at the larger of their scales. The trace keeps its own scale on that grid: at a quarter beside half-size ambient occlusion, contact shadows or bounce light, it casts one ray for each block of 2 x 2 texels, so it costs what a quarter costs. Like ambient occlusion, the reflections need float targets, which WebGL2 draws into only with the `EXT_color_buffer_float` extension. On the 8-bit path the copy holds display color, so the reflections look a little grayer there.
 
 ### What screen-space reflections cost
 
@@ -481,7 +482,7 @@ The light draws on ambient occlusion's grid, at half the render size, and it reu
 quality.set({ bounceRays: 8 });
 ```
 
-- The quality setting `bounceRays` is the number of rays each texel casts: 0 draws none. High sets 4 and Ultra 8. Low and Medium set 0, and WebGL2, which ends at Medium, sets 4 there. A change takes effect during play and makes no GPU object.
+- The quality setting `bounceRays` is the number of rays each texel casts: 0 draws none. High sets 4 and Ultra 8. Low and Medium set 0, and WebGL2 sets 4 at Medium. A change takes effect during play and makes no GPU object.
 - The light is one frame behind the scene, as screen-space reflections are. The first frame after it turns on shows none.
 - The light draws nothing on the 8-bit path, whose copy holds display color. Compatibility mode with MSAA draws that path until a feature moves it to HDR color.
 - A scene with a plain [light probe grid](environment.md#light-probe-grid) draws no bounce light. The grid already holds one bounce, with the validity and sky-occlusion terms that the screen cannot supply. Beside a grid with a live bounce, the light draws. It takes the place of the grid's own bounce first, and of the grid's sky light only past that.

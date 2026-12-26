@@ -7,8 +7,8 @@
 // must draw whole. `?fog=full` adds fog that hides the background, and `?layer=cover` an add-on's sky
 // layer that covers the whole sky. In `?mode=sky`, `?away=0.035` turns the camera from the sun and
 // puts the sun that high, and `?clear` leaves the clouds out. The step count comes from the page's
-// `?cloudSteps=` switch, which the manifest sets for each tier, so a GPU path whose preset stops at
-// Medium draws the tier too.
+// `?cloudSteps=` switch, which the manifest sets for each tier, so compatibility mode, whose
+// preset stops at Medium, draws the tier too.
 import { type CloudLayers, defineFeature, defineSketch, timeOfDay } from '@null3d/engine';
 import cover from './sky-layer-light.wgsl';
 

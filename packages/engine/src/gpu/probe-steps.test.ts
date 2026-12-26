@@ -9,15 +9,26 @@ describe('the draws of a probe filter', () => {
 	const at = (place: number) => (place * stride) / 4;
 
 	it('copies each face, makes six layers of the chain down to one texel, then fills each level', () => {
-		// One copy draw that every face shares, 7 smaller levels of 6 layers, and 7 levels.
-		expect(steps.count).toBe(1 + 6 * 7 + 7);
+		// Three copy draws that every face shares, one for each way a face holds light, 7 smaller
+		// levels of 6 layers, and 7 levels.
+		expect(steps.count).toBe(3 + 6 * 7 + 7);
 		expect(steps.values.byteLength).toBe(steps.count * stride);
 		expect(stride).toBeGreaterThanOrEqual(PROBE_STEP_BYTES);
-		const places = new Set([steps.gather]);
+		const places = new Set([steps.gather(0), steps.gather(1), steps.gather(2)]);
 		for (let layer = 0; layer < 6; layer++)
 			for (let level = 1; level < 8; level++) places.add(steps.half(layer, level));
 		for (let level = 0; level < 7; level++) places.add(steps.prefilter(level));
 		expect(places.size).toBe(steps.count);
+	});
+
+	it('decodes the light that capture views on the 8-bit path stored encoded, and no other', () => {
+		for (const encoded of [0, 1, 2]) {
+			const place = at(steps.gather(encoded));
+			expect([...words.slice(place, place + 4)]).toEqual([0, 0, 128, 128]);
+			expect(words[place + 5]).toBe(encoded);
+		}
+		expect(words[at(steps.half(0, 1)) + 5]).toBe(0);
+		expect(words[at(steps.prefilter(0)) + 5]).toBe(0);
 	});
 
 	it('gives each half draw its layer and its level size', () => {

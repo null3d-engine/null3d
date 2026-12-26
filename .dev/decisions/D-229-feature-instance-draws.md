@@ -32,8 +32,8 @@ capacity and the docs say so.
 The count's buffer and the draw's indirect arguments are the engine's, not the add-on's: an add-on
 that handed the engine a raw buffer would own a surface that the engine must validate and keep.
 
-A session fixes its GPU path at its first frame. A draw that arrives later cannot take a path that
-has no indirect draw, so the frame refuses it with an error rather than draw nothing.
+A session fixes its GPU path at its first frame. A draw that arrives later draws on that path, so a
+scene may load its plants after its first frame on every device.
 
 ## Data
 
@@ -93,24 +93,25 @@ same picture on both paths.
   view's compacted instances.
 - A scene that holds a feature-instance draw takes the indirect path for the whole session. The
   direct-draw path, which the start-up probe picks on Apple's GPUs
-  ([D-174](D-174-apple-gpu-direct-draws.md)), counts every draw on the CPU. It makes no indirect
-  buffer, so the count copy would have nowhere to write. The first frame picks the path before it
-  creates any path state, and a scene that holds such a draw takes the indirect path then. A draw
-  that the scene adds after that frame cannot draw on the direct path, and the frame refuses it
-  ([A draw that arrives after the first frame](#a-draw-that-arrives-after-the-first-frame)). The
-  sketch's setup creates the shipped draws before the first frame, so they take the indirect path.
+  ([D-174](D-174-apple-gpu-direct-draws.md)), counts every other draw on the CPU. The first frame
+  picks the path before it creates any path state, and a scene that holds such a draw by then takes
+  the indirect path.
 
 ### A draw that arrives after the first frame
 
-The path choice is final. A device that draws directly keeps no indirect draw, and no frame builds
-one later. A draw that the scene adds after the first frame therefore cannot draw its count. The
-frame returns an error, which the page receives as E1506, instead of drawing nothing and saying
-nothing. The message tells the page to create the draw in the sketch's setup and await it there.
+The path choice is final. A draw that the scene adds after the first frame draws on the path that
+the builder has. On the direct path, each view that draws such a bucket then makes its buffer of
+indirect draws. The frame writes the template's words of these buckets alone, copies the add-on's
+count over them as on the indirect path, and records one `DrawIndexedIndirect` for each. Every other
+bucket still draws with the count that the CPU found.
 
-The render test `a_draw_made_after_the_first_frame_is_refused_on_the_direct_path` records a first
-frame on the direct path, adds a draw, and expects `FeatureDrawAfterFirstFrame`. Its neighbour
-`a_draw_made_after_the_first_frame_draws_on_the_indirect_path` records the same sequence without the
-direct path, and the draw reaches the indirect entry and its count copy.
+A page loads its large models after the first frame, so its first picture comes early. Creek's sedge
+arrives so. An engine that refuses such a draw stops the page on the devices that draw directly.
+
+The render test `a_draw_made_after_the_first_frame_draws_on_the_direct_path` records a first frame
+on the direct path, adds a draw, and finds its reset, its count copy and its indirect draw in the
+camera's view and in a shadow view. The page test `a feature-instance draw that arrives late draws
+the same frame on both paths` compares the pictures of the two paths.
 
 ### WebGL2
 
@@ -164,10 +165,11 @@ Consequences:
 - **Converting the rows as they reach the buffer.** The engine would add the camera offset to a
   page's rows when it uploads them, and give the add-on's compute pass the camera offset in its
   block. That repeats an upload of the drawn rows in every frame where the camera moves.
-- **Moving a session to the indirect path after its first frame.** The direct path builds no
-  indirect buffers, no cull pipeline and no bundles. A late move would rebuild every GPU object of
-  the session in the middle of a frame. The engine refuses the draw instead, and its error names
-  the fault.
+- **Moving a session to the indirect path after its first frame.** The direct path builds no cull
+  pipeline and no bundles. A late move would rebuild every GPU object of the session in the middle
+  of a frame. The draw's own indirect entries cost a write and a copy for each view instead.
+- **Refusing a draw that arrives after the first frame.** The page then shows nothing on the devices
+  that draw directly, and works on every other device, so its author does not see the fault.
 
 ## Consequences
 
@@ -282,6 +284,42 @@ The render test `a_draw_records_nothing_while_its_feature_is_not_ready` reads bo
 recorded commands: the ready frame copies the count word and draws the reserved indirect entry, and
 the unready frame does neither. The adapter's tests check that the page's `ready` reaches the core
 once per change, and that the WebGL2 batch draws none of its rows while unready.
+
+## A fill pass that joins during play
+
+`render.addPass` holds the frames until every pipeline of the scene is built, so that no material
+shows a new pass's texture blank. A pass that fills this draw's buffers has no texture, and until it
+has run its draw shows as many rows as the sketch's own count, which is 0 unless the sketch sets one.
+So such a pass starts no hold. A sketch that sets a count of its own keeps it at 0 until the pass has
+run, or rows that nothing wrote show for that time.
+
+The hold was costly. On Island, the bank grass arrives with the last models and adds a compute pass
+for each of its shapes. The hold then waited for the pipelines of all those models, and for those
+that the few frames in between asked for. On an iPhone 18 Pro, on a first visit at Low with 4 builds
+at a time, the picture stood still from about 81 to 174 s. On a Mac, with each pipeline's build
+slowed by a quarter of a second, it stood still for 20.9 s while 81 pipelines were built. With the
+grass left on the CPU the longest stop there was 1.4 s, and with the pass kept but its hold left out
+it was 1.7 s or less. Those are one run each, on a busy machine.
+
+The frame creates the pass's pipeline among its first commands. Only those build in the background: a
+pipeline that a list creates later builds at once and stops the thread that draws for that time.
+
+A frame that comes before the pass's pipeline is built records its dispatch, which does nothing. So
+the pass runs as soon as its own pipeline is there. A sketch may switch such a pass off again before
+that, and draw its rows with a count of its own. The pass then owes a run. The first frame that knows
+every pipeline as built runs it once, with the values of its last turn. That knowledge is one number
+for the whole scene. It stays at 0 while any pipeline builds after the first drawn frame, such as one
+for another preset. Until it moves, only a pipeline that existed by the first drawn frame counts as
+built, because that frame waits for it. So a pass that owes a run may wait for the pipelines of other
+objects. The build may also end just before the thread that draws takes the frame of the pass's own
+turn. The pass has then run already and runs a second time, so the docs ask that each run writes its
+whole result.
+
+`tests/image/late-pass.spec.ts` builds an object's pipeline slowly while such a pass joins. With the
+hold put back, no frame reached the GPU while the pipeline built. Without it, 91 did.
+
+A pass that writes a texture still starts the full hold, and so do scene passes, full-screen passes,
+effects and tone curves.
 
 ## The shadow picture
 

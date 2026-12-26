@@ -1,6 +1,6 @@
 // A mirror floor under one of each thing that a mirror draws: solid boxes that hide each other, two
-// boxes in one place, whose faces tie at every depth, masked leaves before and behind a box, see-through
-// panes, sprites, a sky and fog. The floor is a clear mirror, so a difference in the mirror's
+// boxes in one place, whose faces tie at every depth, masked leaves before and behind a box, a custom
+// shader with holes, see-through panes, sprites, a sky and fog. The floor is a clear mirror, so a difference in the mirror's
 // picture shows in the frame.
 import { defineSketch } from '@null3d/engine';
 
@@ -17,6 +17,16 @@ fn surface(input: SurfaceInput) -> Surface {
     s.roughness = 0.1;
     s.reflection = vec4f(textureSampleLevel(mirror, mirrorSampler, uv, 0.0).rgb, 1.0);
     return s;
+}
+`;
+
+const holedWgsl = /* wgsl */ `
+fn surface(input: SurfaceInput) -> Surface {
+    let cell = fract(input.uv * 4.0) - 0.5;
+    if dot(cell, cell) < 0.09 {
+        discard;
+    }
+    return defaultSurface(input);
 }
 `;
 
@@ -59,6 +69,9 @@ export default defineSketch(async ({ scene, geometry, materials, textures, rende
 		[3, 2.1],
 	] as const)
 		scene.createMesh({ mesh: card, material: leaf, position: [x, 1.1, z] });
+
+	const holed = materials.shader({ wgsl: holedWgsl, color: '#b060d0' });
+	scene.createMesh({ mesh: card, material: holed, position: [0, 1.1, 1] });
 
 	const pane = materials.standard({ color: '#80c0ff', alphaMode: 'blend', opacity: 0.45 });
 	for (const [x, z] of [

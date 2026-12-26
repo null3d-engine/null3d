@@ -8,9 +8,11 @@
 // missing from the report.
 // From the repository root:
 //   bun run limits
+
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { CLOSE_PICTURES } from '../tests/image/close-pictures.ts';
 import { IMAGE_RUNS } from '../tests/image/manifest.ts';
 import { SCRIPT_RUNS } from '../tests/image/script-runs.ts';
 import { referenceProblemsOnDisk } from '../tests/lib/images.ts';
@@ -52,7 +54,10 @@ function baseRef(): string {
 function referenceRow(): Row {
 	// The command-line tool draws a script's pictures from its own spec rather than the image page,
 	// so its runs are not in the manifest the page draws; its references still belong to a test.
-	const { files, problems } = referenceProblemsOnDisk([...IMAGE_RUNS, ...SCRIPT_RUNS]);
+	const { files, problems } = referenceProblemsOnDisk(
+		[...IMAGE_RUNS, ...SCRIPT_RUNS],
+		CLOSE_PICTURES,
+	);
 	return {
 		limit: 'picture references',
 		owner: 'tests/image/manifest.ts and tests/image/script-runs.ts',

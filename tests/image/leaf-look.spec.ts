@@ -4,6 +4,7 @@
 // on both of their sides, and only a loose one leaves its place in a gust.
 import { expect, type Page, test } from '@playwright/test';
 import { type Image, imageOf } from '../lib/frame-pixels.ts';
+import { srgbToLinear } from '../lib/splat-cloud.ts';
 
 const SKETCH = './sketches/leaf-look-sketch.ts';
 const image = (page: Page, gpu: string, view: string, hold = 1) =>
@@ -24,8 +25,17 @@ function leavesOf({ width, height, rgb }: Image): [left: Color[], right: Color[]
 	return halves;
 }
 
-/** The mean green of a half's leaves, which stands for their light. */
-const light = (half: Color[]) => half.reduce((sum, [, green]) => sum + green, 0) / half.length;
+/** The mean green of a half's leaves in linear light, which stands for the light that they get. */
+const light = (half: Color[]) =>
+	half.reduce((sum, [, green]) => sum + srgbToLinear(green), 0) / half.length;
+
+/**
+ * The share of the free sky that the open half's leaves see beside the dark room. The room's wall is
+ * 6 m long, reaches 2 m above and below the leaves, and stands 0 to 2 m from them. By its form
+ * factor for a level surface it hides 16% to 48% of their sky, on the face and the underside alike,
+ * and 32% as the mean over the pixels of the leaves.
+ */
+const SKY_BESIDE_ROOM = 0.68;
 
 for (const gpu of ['webgpu', 'compat', 'webgl2'] as const) {
 	test(`light shines through each leaf in its own color, on ${gpu}`, async ({ page }) => {
@@ -60,9 +70,11 @@ for (const gpu of ['webgpu', 'compat', 'webgl2'] as const) {
 		expect(Math.abs(blown.length / left.length - 1)).toBeLessThan(0.05);
 	});
 
-	for (const [name, view, without] of [
-		['the shadow of a roof', 'shade', 'roof=off'],
-		['the dark that the light probes hold', 'grid', 'probes=off'],
+	// The share of its light that the open half keeps, and the most that the dark one may keep. The
+	// sky's light still reaches a leaf under the roof, and nothing reaches one in the closed room.
+	for (const [name, view, without, keeps, most] of [
+		['the shadow of a roof', 'shade', 'roof=off', 1, 0.6],
+		['the dark that the light probes hold', 'grid', 'probes=off', SKY_BESIDE_ROOM, 0.05],
 	] as const)
 		test(`a leaf stands in ${name}, on ${gpu}`, async ({ page }) => {
 			const [open, dark] = leavesOf(await image(page, gpu, view)).map(light) as [number, number];
@@ -73,7 +85,7 @@ for (const gpu of ['webgpu', 'compat', 'webgl2'] as const) {
 			const found = JSON.stringify({ open, dark, left, right });
 			// Without it, both halves are alike, so it alone makes the right one dark.
 			expect(Math.abs(left - right) / left, found).toBeLessThan(0.1);
-			expect(dark, found).toBeLessThan(0.8 * open);
-			expect(Math.abs(open - left) / left, found).toBeLessThan(0.15);
+			expect(dark / right, found).toBeLessThan(most);
+			expect(Math.abs(open / (keeps * left) - 1), found).toBeLessThan(0.15);
 		});
 }

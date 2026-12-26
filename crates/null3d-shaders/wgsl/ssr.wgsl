@@ -5,11 +5,13 @@
 // - `reduce` makes one level of a depth pyramid: each texel keeps the nearest depth of the 2 x 2
 //   texels of the level below it. The engine draws with reversed depth, so the nearest depth is the
 //   largest. The first level is ambient occlusion's depth copy, one texel per texel of the grid.
-// - `trace` marches each texel's mirror ray through the pyramid, as AMD's FidelityFX SSSR marches
+// - `trace` marches the mirror ray of each texel of its own corner through the pyramid, as AMD's FidelityFX SSSR marches
 //   it: where a cell holds nothing nearer than the ray, the ray crosses the cell and climbs a
 //   level; where it does, the ray stops at the cell's nearest depth or its edge, and drops a level.
-//   It writes the length of the ray to its hit, in world units, or 0 for a miss, into z of the
-//   screen texture. A ray that leaves the screen first writes its length to the screen's edge.
+//   Its corner is the grid's, or smaller when the reflections' scale is below the screen
+//   texture's: each of its texels then marches from the grid texel at its center. It writes the
+//   length of the ray to its hit, in world units, or 0 for a miss, into z of its target, which the
+//   screen texture's last step copies into z of the screen texture. A ray that leaves the screen first writes its length to the screen's edge.
 //   x and y hold no occlusion and the texel's depth, and w no contact shadow, until the last of
 //   the screen texture's steps writes them.
 //
@@ -36,6 +38,10 @@ struct Trace {
     /// pass and still hit it, in world units, the most steps of the march, and a spare. The
     /// projection says whether the camera is orthographic.
     ray: vec4f,
+    /// xy: the trace's own drawn corner, in its texels: the grid's corner, or fewer texels when the
+    /// reflections' scale is below the screen texture's, so each traced texel stands for a block of
+    /// the grid. zw: spares.
+    traced: vec4f,
 }
 
 #ifdef REDUCE
@@ -187,10 +193,17 @@ fn exit_of_cell(
     return t;
 }
 
+/// The texel of the grid that a texel of the trace's own corner marches from: the grid texel at the
+/// center of the block that it stands for.
+fn grid_texel(own: vec2i) -> vec2i {
+    let at = floor((vec2f(own) + 0.5) * trace.corners.zw / trace.traced.xy);
+    return min(vec2i(at), vec2i(trace.corners.zw) - 1);
+}
+
 @fragment
 fn trace_rays(@builtin(position) position: vec4f) -> @location(0) vec4f {
     let rows = i32(textureDimensions(level_0).y);
-    let texel = vec2i(i32(position.x), turned(i32(position.y), rows));
+    let texel = grid_texel(vec2i(i32(position.x), turned(i32(position.y), rows)));
     let depth = depth_at(0, texel);
     if depth <= 0.0 {
         // The far plane: nothing to reflect from.

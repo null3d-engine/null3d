@@ -6,7 +6,7 @@
 
 mod common;
 
-use common::{World, count};
+use common::{World, base_sphere, count};
 use null3d_gpu::caps::Capabilities;
 use null3d_gpu::drawlist::{
     NO_TARGET, Op, format, layout, pass_flags, permutation, resource_kind, template, texture_usage,
@@ -15,6 +15,7 @@ use null3d_gpu::mock::MockBackend;
 use null3d_render::cpu_culled::{CpuCulledConfig, CpuCulledRenderer};
 use null3d_render::frame::{CanvasOutput, FrameBuilder, linear_to_srgb};
 use null3d_render::gpu_driven::{GpuDrivenRenderer, RendererConfig};
+use null3d_render::materials::{Shading, feature};
 use null3d_render::output::{Antialias, Output, SceneColor, ToneMapping};
 use null3d_render::view::ViewId;
 
@@ -294,6 +295,54 @@ fn the_8_bit_path_tone_maps_in_the_scene_shaders_and_adds_no_pass() {
     let (webgpu, webgl2) = worlds(format::CANVAS, false);
     check_eight_bit_frame(webgpu);
     check_eight_bit_frame(webgl2);
+}
+
+/// The permutations of the composite pipelines that a world's frames make for a blended sphere in
+/// the camera's weighted layer, or in its moment layer with `moment`.
+fn composite_permutations<B: FrameBuilder>(mut world: World<B>, moment: bool) -> Vec<u32> {
+    let (features, composite) = if moment {
+        (feature::BLEND, template::MOMENT_COMPOSITE)
+    } else {
+        (
+            feature::WEIGHTED | feature::BLEND,
+            template::WEIGHTED_COMPOSITE,
+        )
+    };
+    world.add_object_with(&base_sphere(0.5, [8, 8]), Shading::Lit, features);
+    world
+        .renderer
+        .settings_mut()
+        .set_moment_transparency(moment);
+    let mut device = hdr_device();
+    let mut made = Vec::new();
+    for _ in 0..4 {
+        let commands = world.step(&mut device, true);
+        made.extend(
+            operands(&commands, Op::CreateRenderPipeline)
+                .into_iter()
+                .filter(|o| o[1] == composite)
+                .map(|o| o[2]),
+        );
+    }
+    made
+}
+
+#[test]
+fn the_weighted_and_moment_composites_tone_map_their_light_only_on_the_8_bit_path() {
+    for moment in [false, true] {
+        for (scene, tone_map) in [(format::CANVAS, true), (format::RGBA16_FLOAT, false)] {
+            let (webgpu, webgl2) = worlds(scene, false);
+            let builders = [
+                ("WebGPU", composite_permutations(webgpu, moment)),
+                ("WebGL2", composite_permutations(webgl2, moment)),
+            ];
+            for (builder, made) in builders {
+                let case = format!("{builder}, moment {moment}, scene color {scene}: {made:?}");
+                assert_eq!(made.len(), 1, "{case}");
+                assert_eq!(made[0] & permutation::TONE_MAP != 0, tone_map, "{case}");
+            }
+        }
+    }
 }
 
 /// The clear color of the frame's first render pass.

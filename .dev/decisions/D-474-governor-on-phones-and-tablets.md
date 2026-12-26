@@ -35,7 +35,7 @@ Rejected:
 
 - **Off on every device.** A warm phone or tablet would fall below its target and stay there. No device would reach the lowest tier during play.
 - **On for every device, as before.** A busy desktop shows a worse picture during play.
-- **On for Low and Medium, off for High and Ultra.** Heat belongs to the device and not to the preset. A desktop runs Medium where the check lowers it, or where its browser draws with WebGL2 or in compatibility mode. Its picture would still change during play. A tablet that a page starts at High would have no guard.
+- **On for Low and Medium, off for High and Ultra.** Heat belongs to the device and not to the preset. A desktop runs Medium where the check lowers it. Its picture would still change during play. A tablet that a page starts at High would have no guard.
 
 ## Consequences
 

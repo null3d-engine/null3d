@@ -24,6 +24,9 @@
 // also reports whether the sketch built pipelines ahead, the stalls of the stored note at the first
 // frame and as it ends, and the stalls that it counted. It always reports whether the GPU path
 // compiles pipelines in the background, which the builds ahead need, and whether they ran.
+// ?scene=grid has the sketch ask for High's bounce light and light its scene with a light probe
+// grid, and ?scene=scatter has it ask for High's subsurface blur and give it a material that
+// scatters, with the bounce light off.
 import {
 	createEngine,
 	type EngineOptions,
@@ -85,6 +88,8 @@ run('quality', async () => {
 	const calibrate = params.get('calibrate');
 	const light = new URL('./sketches/quality-sketch.ts', import.meta.url);
 	if (calibrate !== null) light.searchParams.set('calibrate', calibrate);
+	const scene = params.get('scene');
+	if (scene !== null) light.searchParams.set('scene', scene);
 	const addon = params.get('addon');
 	if (addon !== null) light.searchParams.set('addon', addon);
 	const calibration: StartupProgress[] = [];

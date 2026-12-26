@@ -107,6 +107,20 @@ export interface EarlyBuild<P> {
 	readonly done: Promise<P>;
 }
 
+/** The build that `done` answers, which notes how it ended. */
+export function earlyBuild<P>(done: Promise<P>): EarlyBuild<P> {
+	const made: EarlyBuild<P> = { pipeline: undefined, failed: false, done };
+	done.then(
+		(pipeline) => {
+			made.pipeline = pipeline;
+		},
+		() => {
+			made.failed = true;
+		},
+	);
+	return made;
+}
+
 /**
  * Starts a listed pipeline's build from the command's operands, with a zero id first: the build,
  * or undefined while its shader has not arrived, or null when it does not build ahead.
@@ -188,16 +202,7 @@ export class EarlyBuilds<P> {
 				}
 			if (build === undefined) still.push(waiting);
 			if (!build) continue;
-			const made: EarlyBuild<P> = { pipeline: undefined, failed: false, done: build };
-			build.then(
-				(pipeline) => {
-					made.pipeline = pipeline;
-				},
-				() => {
-					made.failed = true;
-				},
-			);
-			this.started.set(key, made);
+			this.started.set(key, earlyBuild(build));
 		}
 		this.waiting = still;
 		if (still.length > 0) this.timer = setTimeout(() => this.look(), WAIT_MS);

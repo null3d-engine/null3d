@@ -1,6 +1,7 @@
 // A lost GPU comes back with nothing in it, so everything that the engine made for itself has to be
 // made again: the programs and maps of the sky, the clouds and the reflection probe, the water, the
-// waterfall and the shadows. A scene that holds them all must show each of them again.
+// waterfall and the shadows. A scene that holds them all must show each of them again. The add-ons
+// draw their pictures again too, such as the spray's and the waves', since a desktop keeps no copy.
 import { expect, type Page, test } from '@playwright/test';
 import { ENGINE_MODES } from '../lib/engine-checks.ts';
 import { pageResult } from '../lib/page-result.ts';
@@ -37,10 +38,9 @@ const LEAN_SHARE = 0.5;
 
 /** The picture of a live page that draws `sketch`. */
 async function pictureOf(page: Page, sketch: string, switches: string, seconds = 1) {
-	// The loss lowers the quality for a while, which ?tier=off keeps away from the picture. The waterfall's
-	// textures come from code, so ?copies keeps the texels that they need after the loss.
+	// The loss lowers the quality for a while, which ?tier=off keeps away from the picture.
 	await page.goto(
-		`scene.html?gpu=webgl2&preset=medium&tier=off&copies&seconds=${seconds}&sketch=${encodeURIComponent(sketch)}&${switches}`,
+		`scene.html?preset=medium&tier=off&seconds=${seconds}&sketch=${encodeURIComponent(sketch)}&${switches}`,
 	);
 	const result = await pageResult<Picture>(page, 120_000);
 	expect(result.error).toBeUndefined();
@@ -95,10 +95,16 @@ const differences = (one: number[][], other: number[][]) =>
 const added = (withFall: number[][], bare: number[][]) =>
 	differences(withFall, bare).reduce((sum, part) => sum + part, 0);
 
-for (const mode of ENGINE_MODES)
-	test(`the whole scene comes back after the WebGL2 context is lost, ${mode.name}`, async ({
-		page,
-	}) => {
+const CASES = [
+	...ENGINE_MODES.map(({ name, query }) => ({
+		name: `the WebGL2 context is lost, ${name}`,
+		query: `gpu=webgl2&${query}`,
+	})),
+	{ name: 'the WebGPU device is lost', query: 'gpu=webgpu' },
+];
+
+for (const mode of CASES)
+	test(`the whole scene comes back after ${mode.name}`, async ({ page }) => {
 		test.setTimeout(240_000);
 		const lost = `${mode.query}&lose-gpu`;
 		const before = await partsOf(page, mode.query, 'fall');
@@ -119,8 +125,8 @@ for (const mode of ENGINE_MODES)
 		expect(again).toBeGreaterThan(spray * SPRAY_SHARE);
 	});
 
-for (const mode of ENGINE_MODES)
-	test(`the wind blows again after the WebGL2 context is lost, ${mode.name}`, async ({ page }) => {
+for (const mode of CASES)
+	test(`the wind blows again after ${mode.name}`, async ({ page }) => {
 		test.setTimeout(240_000);
 		const before = await leanOf(page, mode.query);
 		const after = await leanOf(page, `${mode.query}&lose-gpu`);

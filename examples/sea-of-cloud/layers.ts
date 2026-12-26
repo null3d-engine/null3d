@@ -144,10 +144,10 @@ export function gradeAt(share: number): GradingSettings {
 
 /**
  * Sets the cloud steps that each preset draws, draws the whole canvas, and keeps both in step with
- * the governor. Low and Medium draw the flat layers, and WebGL2 stops at Medium, so the demo asks
- * for the physical sky's march on every preset: a phone at Low would otherwise draw the analytic
- * sky's smooth slab instead of a sea of cloud. The steps follow the preset and do not change while
- * it runs, so a slow frame never makes the clouds coarser under the player.
+ * the governor. Low and Medium draw the flat layers, and compatibility mode stops at Medium, so the
+ * demo asks for the physical sky's march on every preset: a phone at Low would otherwise draw the
+ * analytic sky's smooth slab instead of a sea of cloud. The steps follow the preset and do not
+ * change while it runs, so a slow frame never makes the clouds coarser under the player.
  */
 export function applyCloudPreset(quality: Quality): void {
 	const fit = () => {

@@ -104,6 +104,11 @@ pub mod shading {
     /// Where a custom shading holds the optional vertex attributes (`vertex::*` bits) that its
     /// vertex stage reads.
     pub const CUSTOM_ATTRIBUTE_SHIFT: u32 = 16;
+    /// The bits of the vertex attributes, once shifted down.
+    pub const CUSTOM_ATTRIBUTE_MASK: u32 = 0x7f;
+    /// The bit of a custom shading whose fragment shader discards pixels or writes its own depth,
+    /// which keeps its surfaces out of the passes that draw depth with the vertex shader alone.
+    pub const CUSTOM_SHAPES_DEPTH: u32 = 1 << 23;
     /// The bit of a custom shading whose shader reads the material's base color and opacity, as the
     /// standard template does.
     pub const CUSTOM_BASE_COLOR: u32 = 1 << 24;
@@ -514,6 +519,8 @@ pub mod texture_stat {
     pub const MEMORY_FLOOR: u32 = 23;
     /// The bytes of the texels in engine memory that the next frame can start to upload.
     pub const WAITING_BYTES: u32 = 24;
+    /// 1 while one texture has no texels, on the GPU or in engine memory, and 0 otherwise.
+    pub const EMPTY: u32 = 25;
 }
 
 /// The parts of the number that `shadowCasters` returns.
@@ -1229,6 +1236,7 @@ pub fn typescript() -> String {
                 ("CUSTOM_ROW_VALUES", shading::CUSTOM_ROW_VALUES),
                 ("CUSTOM_CASTER", shading::CUSTOM_CASTER),
                 ("CUSTOM_OBJECT_IDS", shading::CUSTOM_OBJECT_IDS),
+                ("CUSTOM_SHAPES_DEPTH", shading::CUSTOM_SHAPES_DEPTH),
             ],
         ),
         // The row flags that a material may change after its creation.
@@ -1697,6 +1705,7 @@ pub fn typescript() -> String {
                 ("HELD_BACK_LEVELS", texture_stat::HELD_BACK_LEVELS),
                 ("MEMORY_FLOOR", texture_stat::MEMORY_FLOOR),
                 ("WAITING_BYTES", texture_stat::WAITING_BYTES),
+                ("EMPTY", texture_stat::EMPTY),
             ],
         ),
         (

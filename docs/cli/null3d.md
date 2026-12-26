@@ -864,7 +864,7 @@ bunx @null3d/cli assets impostor models/pine.glb --out public/trees --views 25 -
 
 `--occlusion` does as `occlusion` in `bakeImpostorAtlas`. For a tree, start with `--occlusion 0.7`. [Find the occlusion for a new tree](../api/impostors.md#find-the-occlusion-for-a-new-tree) says how to go on from there.
 
-It writes three files, named after the model. `pine-impostor.json` describes the bake: its grid, the card's size, its room, its depth, the middle of the model's bounds as its offset, and the roughness that the cards light with. The image `pine-impostor-color.png` holds the color atlas in sRGB, with a part of the normals in its alpha. The image `pine-impostor-surface.png` holds the other parts of the normals, the depth and the distance from each view's outline. Keep it as PNG, as `loadImpostorAtlas` reads it. A file of an older format is refused with a message that says to bake it again.
+It writes three files, named after the model. `pine-impostor.json` describes the bake: its grid, the card's size, its room, its depth, the middle of the model's bounds as its offset, and the roughness that the cards light with. For a model whose leaves let light through, it holds that light too. The image `pine-impostor-color.png` holds the color atlas in sRGB, with a part of the normals in its alpha. The image `pine-impostor-surface.png` holds the other parts of the normals, the depth and the distance from each view's outline. Keep it as PNG, as `loadImpostorAtlas` reads it. A file of an older format is refused with a message that says to bake it again.
 
 Each image is upright: its top left cell is the grid's first cell. In the sketch, the add-on's `loadImpostorAtlas` loads the three files ([Impostors](../api/impostors.md#load-a-baked-atlas)).
 

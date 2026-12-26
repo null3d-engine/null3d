@@ -58,8 +58,6 @@ export interface CheckHost {
 	 * stall, or work that the sketch named and that failed.
 	 */
 	failed(): boolean;
-	/** The heaviest preset that the GPU path allows. */
-	readonly highest: QualityPreset;
 	/** The calibration's times, where a test shortens them; without it, the constants apply. */
 	readonly timing?: Partial<CalibrationTiming>;
 	/**

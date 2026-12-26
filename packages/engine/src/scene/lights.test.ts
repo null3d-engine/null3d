@@ -10,6 +10,7 @@ import { type EngineError, setErrorFixes } from '../errors/engine-error';
 import { ERROR_FIXES } from '../errors/fixes';
 import * as C from '../generated/core';
 import { fromHex } from '../math/color';
+import { lightingState } from '../quality/bounce-verdict';
 import type { CoreGlue } from '../shared/core';
 import { withCallValues } from './fake-call-values';
 import { CoreMemory } from './memory';
@@ -477,6 +478,79 @@ describe('directions', () => {
 		const turn = [0, Math.SQRT1_2, 0, Math.SQRT1_2] as const;
 		expectClose(rotation(scene.createDirectionalLight({ rotation: turn })), turn);
 		expectClose(rotation(scene.createSpotLight({ range: 1, rotation: turn })), turn);
+	});
+});
+
+describe('the lighting state', () => {
+	test('comes back to the same key when the lighting comes back, and only then', () => {
+		const { scene } = fakeCore();
+		const start = lightingState(scene);
+		const lamp = scene.createPointLight({ range: 5 });
+		const lit = lightingState(scene);
+		expect(lit).not.toBe(start);
+		// Hidden, dimmed to 0 or turned black, the lamp gives no light: the key of a scene without it.
+		lamp.setVisible(false);
+		expect(lightingState(scene)).toBe(start);
+		lamp.setVisible(true);
+		expect(lightingState(scene)).toBe(lit);
+		lamp.setIntensity(0);
+		expect(lightingState(scene)).toBe(start);
+		lamp.setIntensity(1);
+		expect(lightingState(scene)).toBe(lit);
+		// A small change keeps the state, and a change of a step or more makes another.
+		lamp.setIntensity(1.1);
+		expect(lightingState(scene)).toBe(lit);
+		lamp.setIntensity(3);
+		const brighter = lightingState(scene);
+		expect(brighter).not.toBe(lit);
+		lamp.setIntensity(1);
+		expect(lightingState(scene)).toBe(lit);
+		lamp.setColor([1, 0, 0]);
+		const red = lightingState(scene);
+		expect(red).not.toBe(lit);
+		lamp.setColor([0, 0, 0]);
+		expect(lightingState(scene)).toBe(start);
+		lamp.setColor([1, 1, 1]);
+		expect(lightingState(scene)).toBe(lit);
+		// A hidden lamp whose intensity goes to 0 and back still gives no light.
+		lamp.setVisible(false);
+		lamp.setIntensity(0);
+		lamp.setIntensity(1);
+		expect(lightingState(scene)).toBe(start);
+		lamp.setVisible(true);
+		// Another light, even of the same kind and values, is another state, and its going ends it.
+		const second = scene.createPointLight({ range: 5 });
+		expect(lightingState(scene)).not.toBe(lit);
+		expect(lightingState(scene)).not.toBe(start);
+		second.destroy();
+		expect(lightingState(scene)).toBe(lit);
+		lamp.destroy();
+		expect(lightingState(scene)).toBe(start);
+	});
+
+	test('counts two lights that trade intensities, or move by the same amount, as a new state', () => {
+		const { scene } = fakeCore();
+		const left = scene.createPointLight({ range: 5 });
+		const right = scene.createPointLight({ range: 5 });
+		left.setIntensity(1);
+		right.setIntensity(8);
+		const first = lightingState(scene);
+		left.setIntensity(8);
+		right.setIntensity(1);
+		const traded = lightingState(scene);
+		expect(traded).not.toBe(first);
+		// One brightens by a step as the other dims by one.
+		left.setIntensity(1);
+		right.setIntensity(8);
+		expect(lightingState(scene)).toBe(first);
+		left.setIntensity(2);
+		right.setIntensity(4);
+		expect(lightingState(scene)).not.toBe(first);
+		expect(lightingState(scene)).not.toBe(traded);
+		// The order in which the lights came does not count: the same lights and values, the same key.
+		left.setIntensity(1);
+		right.setIntensity(8);
+		expect(lightingState(scene)).toBe(first);
 	});
 });
 

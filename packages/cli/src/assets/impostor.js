@@ -28,6 +28,7 @@ import { shownBytes } from './report.js';
 import { CARD_ATTRIBUTE } from './shaders.js';
 
 /** @import { Document, Material, Primitive, Texture, TextureInfo } from '@gltf-transform/core' */
+/** @import { DiffuseTransmission } from '@gltf-transform/extensions' */
 /** @import { ImpostorBakeMap, ImpostorBakeOptions, ImpostorBakePart } from '@null3d/impostors/bake' */
 
 /** The views when the command names none: a five by five grid, which a far crown needs. */
@@ -275,6 +276,7 @@ function primitivePart(primitive, matrix, images) {
 		alphaCutoff: alphaMode === 'MASK' ? (material?.getAlphaCutoff() ?? 0.5) : 0.5,
 		doubleSided: material?.getDoubleSided() ?? false,
 		roughness: materialRoughness(material, images),
+		...leafLight(material),
 	};
 	if (texture && info) {
 		const slot = slotCoordinates(info);
@@ -349,6 +351,24 @@ function materialRoughness(material, images) {
 	let sum = 0;
 	for (let i = 1; i < data.length; i += 4) sum += /** @type {number} */ (data[i]);
 	return (factor * sum) / ((data.length / 4) * 255);
+}
+
+/**
+ * The light that passes through a material's surface, as `KHR_materials_diffuse_transmission` gives
+ * its share and color, or nothing for a material without it. The extension's textures are left out.
+ *
+ * @param {Material | null} material
+ * @returns {Pick<ImpostorBakePart, 'diffuseTransmission' | 'diffuseTransmissionColor'>}
+ */
+function leafLight(material) {
+	const through = /** @type {DiffuseTransmission | null | undefined} */ (
+		material?.getExtension('KHR_materials_diffuse_transmission')
+	);
+	if (!through) return {};
+	return {
+		diffuseTransmission: through.getDiffuseTransmissionFactor(),
+		diffuseTransmissionColor: through.getDiffuseTransmissionColorFactor(),
+	};
 }
 
 /** The image types that the bake decodes. */
@@ -459,6 +479,7 @@ export async function bakeModelImpostor(input, out, views, texels, settings = {}
 		depth: bake.depth,
 		offset: bake.offset,
 		roughness: bake.roughness,
+		...(bake.leafLight && { leafLight: bake.leafLight }),
 		min,
 		max,
 	};

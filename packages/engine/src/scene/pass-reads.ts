@@ -15,7 +15,8 @@ import {
 	FORMAT_RGBA8_UNORM,
 	FORMAT_RGBA16_FLOAT,
 } from '../generated/gpu';
-import { PassRead0, READ_FAILED } from '../shared/slot';
+import { READ_FAILED } from '../shared/control';
+import { PassRead0 } from '../shared/slot';
 import { halfToFloat } from './half-float';
 import type { CoreMemory, ViewHolder } from './memory';
 

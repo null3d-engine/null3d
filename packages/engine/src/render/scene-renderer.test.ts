@@ -347,6 +347,32 @@ describe('FrameReplay', () => {
 		expect(replay.prepare(3)).toBe(true);
 	});
 
+	it.each([
+		[1, true],
+		[0, false],
+	])(
+		'ends the wait before builds of a frame whose list names frame %d as built: %p',
+		(named, draws) => {
+			const { slots, backend, replay } = setup();
+			backend.building = true;
+			expect(replay.prepare(1)).toBe(false);
+			backend.building = false;
+			expect(replay.prepare(1)).toBe(true);
+			replay.replay(1);
+			// The next frame asks for pipelines that it waits for. A list that names the first frame
+			// lets them build behind the frames, as the order passes do after a live start's first
+			// frame. A list that counts every pipeline as built may skip no draw, so it waits.
+			Atomics.store(slots, Slot.FrameBuilt0, named);
+			const prepareList = backend.prepare.bind(backend);
+			backend.prepare = (words: Uint32Array, start: number, end: number) => {
+				backend.building = true;
+				return prepareList(words, start, end);
+			};
+			expect(replay.prepare(2)).toBe(draws);
+			expect(Atomics.load(slots, Slot.PipelinesBuilt)).toBe(1);
+		},
+	);
+
 	it('keeps the frames waiting after a load-only frame, which draws nothing', () => {
 		const { backend, replay } = setup();
 		expect(replay.prepare(1)).toBe(true);
@@ -804,6 +830,24 @@ describe('FrameReplay', () => {
 			const taken = replay.builtTaken();
 			now = BUILD_WAIT_LIMIT_MS;
 			await expect(taken).rejects.toThrow(`still building after ${BUILD_WAIT_LIMIT_MS / 1000} s`);
+		} finally {
+			performance.now = clock;
+		}
+	});
+
+	it('says that no frame came when a paused engine outlasts the limit after a GPU loss', async () => {
+		const { slots, replay } = setup();
+		// The list of the taken frame is from before the loss, and no builds run.
+		Atomics.store(slots, Slot.FramesTaken, 1);
+		Atomics.store(slots, Slot.GpuEpoch, 1);
+		Atomics.store(slots, Slot.Paused, 1);
+		const clock = performance.now;
+		let now = 0;
+		performance.now = () => now;
+		try {
+			const taken = replay.builtTaken();
+			now = BUILD_WAIT_LIMIT_MS;
+			await expect(taken).rejects.toThrow('no frame came to capture');
 		} finally {
 			performance.now = clock;
 		}

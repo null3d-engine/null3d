@@ -258,6 +258,20 @@ GPU paths, without work on the page's thread?
   row index that its shader names, and the read that compares them keeps that index
   ([D-271](D-271-a-fallback-pass-writes-the-image.md)).
 - The add-on owns the ocean as it owns the river (D-173).
+- A page's own reads take the heights from the sketch's thread, since a read back from the GPU comes
+  frames late. Each band is transformed there at whole steps of 0.2 seconds alone. One complex
+  transform gives two real fields: the heights, and how fast they change. A read blends the two steps
+  about its time by both, so the height and its speed have no jump, and depend on the time alone.
+  - Over a whole tile, the blend misses the exact sum by at most 0.6 mm in the default sea. In a
+    storm with waves of 10 m it misses by 0.8 mm. Steps of 0.25 seconds miss by 1.9 mm there.
+    Small steep tiles miss by more: a sea of a 20 m tile and a 5 m tile misses by 1.2 mm.
+  - `update` works out one band's next step in a frame, and only while a page reads. With a read in
+    every frame, one frame in four transforms. That frame takes 0.64 ms, where a transform of all
+    three bands at each new time takes 11.6 ms (medians in V8 on a busy M-series Mac).
+  - The reads differ from the heights that the GPU draws, on all three paths, since the GPU keeps
+    16-bit floats. The gap is at most 3.9 mm for the small waves of the `ocean-waves` test. It is 10
+    to 12 mm in the default sea, and 16 to 17 mm in the storm. With a transform at each read, WebGPU
+    shows 9.3 mm and 14.3 mm there.
 - A pass may not read its own texture. WebGL2 draws a fragment form one texel for each pixel. So a
   stage that each pixel computes alone is the form that both paths share.
 
@@ -996,9 +1010,10 @@ just under 4,000 triangles, below the count at which the engine plans levels for
   and mesh, the carried wave set, the wave copies, the foam map and the size gates. The demo
   `examples/water` draws both bodies and the view from below. The package's own page
   (`packages/water/page`, which the tarball leaves out) gives the listing check's page, cost and
-  allocation gates a scene to measure. Its camera circles 0.4 m above the water, turned by orbit
-  controls, so the view from under the water adds its effect and asks for the surface's height in
-  every frame, and the gates measure that path.
+  allocation gates a scene to measure. Its lake drains over an uneven lip into a gorge, so the river's
+  end and the waterfall draw their shared edge. Its camera swings before that fall, turned by orbit
+  controls. It never comes near the water, so the view from under the water adds no effect there.
+  `tests/image/water-frame-alloc.spec.ts` checks that path, with the camera low over a river's mouth.
 - **A frame's numbers.** The view from under the water turns the camera's three axes from lists it
   made once, and works the lens out only when the field of view changes; it made the axes afresh in
   every frame before. With the page's camera near the water the allocation gate read 107 to 135
@@ -1020,10 +1035,19 @@ just under 4,000 triangles, below the count at which the engine plans levels for
   the first body's fallback.
 - **The numeric calls.** `waveHeight`, `surfaceHeight` and `currentAt` stay for callers that pass
   numbers. They write through the list forms.
-- **The zero reading.** At the fix's head the gate read zero bytes a frame at every preset. It ran
-  on Chrome 156.
-- **The frame-loop test.** It runs the path with the engine paused and finds no allocation in the
-  add-on's own code. On the code before the fix it found 109 bytes an iteration in five places.
+- **Calls into the math module.** A call that enters the add-on's WebAssembly module makes an object
+  for each fraction that it passes or returns, however long the page has run. With fractions as
+  arguments, the frame's view made 73 to 155 bytes a frame after 40,000 frames. So the module holds a
+  list of fractions for what a call takes and one for its answer. The calls pass whole numbers only.
+- **The first minute.** Until the browser has optimized the frame's view, it makes objects of the
+  fractions inside each function too. That is 80 to 310 bytes a frame on Chrome 156. It ends within
+  3,600 frames and does not come back. The allocation gate samples after 20 s, so it reads part of
+  it.
+- **The frame-loop test.** `tests/image/water-frame-alloc.spec.ts` runs the path with the engine
+  paused and finds no allocation in the add-on's own code. One case runs it as a hot loop. That case
+  alone cannot see the module's calls, since the browser builds them into the loop. So the other cases
+  run it one frame at a time, after 3,600 frames. Their camera stands close to and above the water
+  where a river and a lake mix, over a river with one speed, above a lake, and beside the water.
 - The demo's tour is one loop of shots through the route of `examples/lib/cinematic.ts`, as a
   function of the time. It drifts down the river along the bank and dives under the lake for about
   24 s. It then rises, turns to face back over the scene, and circles the valley back to its first

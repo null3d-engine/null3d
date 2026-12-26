@@ -20,11 +20,15 @@
 //!   second.
 //! - `wind_state()` gives the 33 64-bit floats of the synchronous field: seventeen settings in the
 //!   request's order, then four ring slots. The add-on writes them when its settings change.
-//! - `wind_sample(x, y, z, time)` works out one place from that state and returns a pointer to its
-//!   three 64-bit velocity values.
-//! - `wind_update(...)` builds the solver's 32 uniform values from that state and the frame's step,
-//!   camera and box, writes the time the air has run to, and returns the number of runs the frame
-//!   owes. Its pointers are `wind_values()` and `wind_solved()`.
+//! - `wind_input()` gives eight 64-bit floats, which the add-on writes before a call that takes
+//!   fractions. The calls themselves carry whole numbers only: the browser makes an object for each
+//!   fraction that crosses a call it does not inline.
+//! - `wind_sample()` takes x, y, z and the time, and works out that place from the state. It returns
+//!   a pointer to the three 64-bit velocity values.
+//! - `wind_update(drawn, held)` takes the step, the pressure's steps, the camera's x and z, the box's
+//!   size, the push radius, the time and the time that the air has run to. It builds the solver's 32
+//!   uniform values from them and the state, writes the new time the air has run to, and returns the
+//!   number of runs the frame owes. Its pointers are `wind_values()` and `wind_solved()`.
 //!
 //! The module keeps its buffers made once, so a call in every frame allocates nothing.
 
@@ -148,6 +152,9 @@ const STATE_FLOATS: usize = SETTINGS_FLOATS + RING_SLOTS * SLOT_FLOATS;
 /// The floats of a capture pass's values.
 const VALUES_FLOATS: usize = 32;
 
+/// The most floats that a call takes.
+const INPUT_FLOATS: usize = 8;
+
 /// A fixed buffer of 64-bit numbers, aligned for the add-on's views.
 #[repr(C, align(8))]
 struct Floats<const N: usize>([f64; N]);
@@ -155,6 +162,7 @@ struct Floats<const N: usize>([f64; N]);
 thread_local! {
     static STATE: RefCell<Floats<STATE_FLOATS>> = const { RefCell::new(Floats([0.0; STATE_FLOATS])) };
     static VALUES: RefCell<Floats<VALUES_FLOATS>> = const { RefCell::new(Floats([0.0; VALUES_FLOATS])) };
+    static INPUT: RefCell<Floats<INPUT_FLOATS>> = const { RefCell::new(Floats([0.0; INPUT_FLOATS])) };
     static SAMPLE: RefCell<Floats<4>> = const { RefCell::new(Floats([0.0; 4])) };
     static SOLVED: RefCell<Floats<1>> = const { RefCell::new(Floats([0.0; 1])) };
 }
@@ -163,6 +171,17 @@ thread_local! {
 #[unsafe(no_mangle)]
 pub extern "C" fn wind_state() -> *mut f64 {
     STATE.with_borrow_mut(|state| state.0.as_mut_ptr())
+}
+
+/// The address of the floats that the add-on writes before a call that takes them.
+#[unsafe(no_mangle)]
+pub extern "C" fn wind_input() -> *mut f64 {
+    INPUT.with_borrow_mut(|floats| floats.0.as_mut_ptr())
+}
+
+/// The first `N` floats that the add-on wrote.
+fn taken<const N: usize>() -> [f64; N] {
+    INPUT.with_borrow(|floats| std::array::from_fn(|k| floats.0[k]))
 }
 
 /// The address of the solver's 32 uniform values.
@@ -215,7 +234,8 @@ fn read_state() -> (Settings, [Slot; RING_SLOTS]) {
 /// Works out the air at one place from the synchronous state and returns the address of its three
 /// values: the velocity across the ground in the first and third, and zero in the second.
 #[unsafe(no_mangle)]
-pub extern "C" fn wind_sample(x: f64, y: f64, z: f64, time: f64) -> *const f64 {
+pub extern "C" fn wind_sample() -> *const f64 {
+    let [x, y, z, time] = taken();
     let (mut settings, ring) = read_state();
     settings.time = time;
     let mut out = [0.0f64; 3];
@@ -229,23 +249,20 @@ pub extern "C" fn wind_sample(x: f64, y: f64, z: f64, time: f64) -> *const f64 {
 }
 
 /// Builds the solver's 32 uniform values from the synchronous state, updates the time the air has
-/// run to, and answers the number of solver runs that this frame owes. Twelve arguments carry the
-/// frame's step, camera and state; the last two are 1 when the frame draws and when the engine
-/// steps the sketch itself.
-#[allow(clippy::too_many_arguments)]
+/// run to, and answers the number of solver runs that this frame owes. `drawn` is 1 when the frame
+/// draws, and `held` is 1 when the engine steps the sketch itself.
 #[unsafe(no_mangle)]
-pub extern "C" fn wind_update(
-    step_seconds: f64,
-    pressure_steps: f64,
-    camera_x: f64,
-    camera_z: f64,
-    box_size: f64,
-    push_radius: f64,
-    now: f64,
-    solved: f64,
-    drawn: i32,
-    held: i32,
-) -> f64 {
+pub extern "C" fn wind_update(drawn: i32, held: i32) -> u32 {
+    let [
+        step_seconds,
+        pressure_steps,
+        camera_x,
+        camera_z,
+        box_size,
+        push_radius,
+        now,
+        solved,
+    ] = taken();
     let (settings, ring) = read_state();
     VALUES.with_borrow_mut(|buffer| {
         let v = &mut buffer.0;
@@ -276,14 +293,14 @@ pub extern "C" fn wind_update(
     // The time the air has run to stays as it was when the frame owes no runs.
     SOLVED.with_borrow_mut(|out| out.0[0] = solved);
     if drawn == 0 {
-        return 0.0;
+        return 0;
     }
     // The sketch time is a sum of frame times, so a frame that owes exactly one step can read a
     // hair under it. A held frame runs at most ten seconds of air, and a live frame at most the
     // cycles of one live frame's span.
     let owed = ((now - solved) / step_seconds + 1e-6).floor();
     if owed <= 0.0 {
-        return 0.0;
+        return 0;
     }
     let most = if held != 0 {
         (MAX_AIR_SECONDS / step_seconds + 1e-6).floor().max(1.0)
@@ -297,7 +314,7 @@ pub extern "C" fn wind_update(
         solved + cycles * step_seconds
     };
     SOLVED.with_borrow_mut(|out| out.0[0] = next);
-    cycles * (pressure_steps + 2.0)
+    (cycles * (pressure_steps + 2.0)) as u32
 }
 
 /// The ground setting's pack divisor: its whole part is the pressure count and its fraction is
@@ -508,11 +525,15 @@ mod tests {
             f[15] = s.surge_hold;
             f[16] = s.surge_turn;
         });
-        let steps = wind_update(0.033, 16.0, 0.0, 0.0, 128.0, 6.0, 1.0, 0.0, 1, 0);
-        assert!(steps > 0.0);
+        let give = |values: &[f64]| {
+            INPUT.with_borrow_mut(|floats| floats.0[..values.len()].copy_from_slice(values));
+        };
+        give(&[0.033, 16.0, 0.0, 0.0, 128.0, 6.0, 1.0, 0.0]);
+        assert!(wind_update(1, 0) > 0);
         let solved = SOLVED.with_borrow(|out| out.0[0]);
         assert!(solved > 0.0);
-        let _ = wind_sample(1.0, 2.0, 3.0, 1.0);
+        give(&[1.0, 2.0, 3.0, 1.0]);
+        let _ = wind_sample();
         assert_eq!(SOLVED.with_borrow(|out| out.0[0]), solved);
     }
 }

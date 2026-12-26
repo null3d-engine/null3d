@@ -890,6 +890,7 @@ export function showLeaves(
 	// Nothing grows the module's memory from here on, so its views stay good.
 	const { buffer } = leaves.memory;
 	const block = new Float32Array(buffer, at, ready.length);
+	const input = new Float64Array(buffer, leaves.leaves_input(), 5);
 	/** The rows of one kind of number: those of the leaves in motion, and those of the leaves at rest. */
 	const kind = (from: number, width: number) => {
 		const own = rowsAt + (moving + count) * from * 4;
@@ -1009,21 +1010,31 @@ export function showLeaves(
 
 	let active = 0;
 	let destroyed = false;
-	/** Each batch with the setting that says how far it draws, and how far and what it draws now. */
+	/** Each batch, whether its leaves rest, and the rows that it draws now. */
 	const ranges = [
-		{ batch: resting[0], rests: true, setting: 'drawDistance', to: 0, rows: -1 },
-		{ batch: resting[1], rests: true, setting: 'restingShadowDistance', to: 0, rows: -1 },
-		{ batch: loose[0], rests: false, setting: 'drawDistance', to: 0, rows: -1 },
-		{ batch: loose[1], rests: false, setting: 'shadowDistance', to: 0, rows: -1 },
+		{ batch: resting[0], rests: true, rows: -1 },
+		{ batch: resting[1], rests: true, rows: -1 },
+		{ batch: loose[0], rests: false, rows: -1 },
+		{ batch: loose[1], rests: false, rows: -1 },
 	];
+	/** How far each batch draws by the settings, and how far it draws now. */
+	const wanted = new Float64Array(4);
+	const reached = new Float64Array(4);
 	const setRanges = () => {
+		// Each setting is read by its own name: the browser makes an object of a fraction that it reads
+		// by a key from a list.
 		const { settings } = shared.feature;
-		for (const range of ranges) {
-			const to = Math.min(settings[range.setting] as number, settings.drawDistance as number);
+		wanted[0] = settings.drawDistance as number;
+		wanted[1] = settings.restingShadowDistance as number;
+		wanted[2] = settings.drawDistance as number;
+		wanted[3] = settings.shadowDistance as number;
+		for (let k = 0; k < ranges.length; k++) {
+			const range = ranges[k] as (typeof ranges)[number];
+			const to = Math.min(wanted[k] as number, wanted[0] as number);
 			const rows = to > 0 ? (range.rests ? (block[L.H_USED] as number) : moving) : 0;
 			if (rows !== range.rows) range.batch?.setActiveCount(rows);
-			if (to !== range.to && to > 0) range.batch?.setDrawRange(0, to);
-			range.to = to;
+			if (to !== reached[k] && to > 0) range.batch?.setDrawRange(0, to);
+			reached[k] = to;
 			range.rows = rows;
 		}
 	};
@@ -1032,7 +1043,11 @@ export function showLeaves(
 	const trembles = new Float32Array(1);
 	/** Tells the shader how much the wind shakes the leaves near the camera. */
 	const tremble = () => {
-		const wind = leaves.leaves_wind(eye[0] as number, eye[2] as number, time.now);
+		input[0] = eye[0] as number;
+		input[1] = eye[2] as number;
+		input[2] = time.now;
+		leaves.leaves_wind();
+		const wind = input[0] as number;
 		const now = Math.fround(Math.min(1, Math.max(0, (wind - TREMBLES[0]) / TREMBLES[1])));
 		if (now === trembles[0]) return;
 		trembles[0] = now;
@@ -1050,13 +1065,10 @@ export function showLeaves(
 	/** Shows the laid leaves near the camera, and fills up to `samples` of the next map there. */
 	const near = (samples: number): boolean => {
 		const { drawDistance, laidLeaves } = shared.feature.settings;
-		const wants = leaves.leaves_near(
-			eye[0] as number,
-			eye[1] as number,
-			eye[2] as number,
-			drawDistance as number,
-			laidLeaves as number,
-		);
+		for (let k = 0; k < 3; k++) input[k] = eye[k] as number;
+		input[3] = drawDistance as number;
+		input[4] = laidLeaves as number;
+		const wants = leaves.leaves_near();
 		if (wants !== filling) row = 0;
 		filling = wants;
 		if (wants === 0) return false;
@@ -1079,10 +1091,13 @@ export function showLeaves(
 		setRanges();
 		if (drawn) tremble();
 		active = leaves.leaves_run(stepAt(time.now));
-		const changes = leaves.leaves_draw(time.now);
+		input[0] = time.now;
+		const changes = leaves.leaves_draw();
 		for (let k = 0; k < changes; k++) {
 			const row = changed[k] as number;
-			for (const batch of resting) {
+			// By index: a loop over a list's values makes an object for its place in the list.
+			for (let b = 0; b < resting.length; b++) {
+				const batch = resting[b] as InstanceBatch;
 				lay(batch.positions, places, row);
 				lay(batch.rotations, turns, row);
 				lay(batch.scales, sizes, row);
@@ -1090,7 +1105,8 @@ export function showLeaves(
 				batch.markDirty(row, 1);
 			}
 		}
-		for (const batch of loose) {
+		for (let b = 0; b < loose.length; b++) {
+			const batch = loose[b] as InstanceBatch;
 			batch.positions.set(places.loose);
 			batch.rotations.set(turns.loose);
 			batch.scales.set(sizes.loose);

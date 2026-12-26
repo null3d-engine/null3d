@@ -19,6 +19,7 @@
 
 import type { ShaderVariant } from '../../generated/shaders';
 import type { GeneratorSource } from '../../shared/images';
+import type { BuildQueue } from '../build-queue';
 import {
 	blendShare,
 	blendStep,
@@ -57,10 +58,10 @@ type Pipeline = Step['pipeline'];
 /** A generator that fills every level of every face of a cube texture on the GPU. */
 export interface CubeGenerator {
 	/**
-	 * Builds the device's pipelines in the background, so that the map waits for no build. A map on
-	 * a device that has none builds them at once.
+	 * Builds the device's pipelines in the background, each at its turn in `queue`, so that the map
+	 * waits for no build. A map on a device that has none builds them at once.
 	 */
-	prepare(device: GPUDevice): Promise<void>;
+	prepare(device: GPUDevice, queue: BuildQueue): Promise<void>;
 	/**
 	 * Fills every level of every face of a shared-exponent cube texture with `COPY_DST` usage from
 	 * `source`, in one submit. A sky map's source does nothing: its stages fill it.
@@ -156,8 +157,8 @@ export function environmentGenerator(
 	if (!wgsl) throw new Error('the environment shader has no WebGPU build');
 	const kept = new WeakMap<GPUDevice, Kept>();
 	const preparing = new WeakMap<GPUDevice, Promise<void>>();
-	/** The layouts, the samplers and how to build each pipeline, at once or in the background. */
-	const build = (device: GPUDevice, background: boolean): [Kept, Promise<void>] => {
+	/** The layouts, the samplers and how to build each pipeline: at its turn in `queue`, or at once. */
+	const build = (device: GPUDevice, queue?: BuildQueue): [Kept, Promise<void>] => {
 		const fragment = GPUShaderStage.FRAGMENT;
 		const uniforms: GPUBindGroupLayoutEntry = {
 			binding: 0,
@@ -334,19 +335,21 @@ export function environmentGenerator(
 			};
 		}
 		const names: Pipeline[] = ['trace', 'blur', 'half', 'prefilter', 'panorama', 'sky', 'blend'];
-		if (!background) {
+		if (!queue) {
 			for (const name of names) made.pipelines[name] = device.createRenderPipeline(describe(name));
 			return [made, Promise.resolve()];
 		}
 		const built = names.map(async (name) => {
-			made.pipelines[name] = await device.createRenderPipelineAsync(describe(name));
+			made.pipelines[name] = await queue.run(() =>
+				device.createRenderPipelineAsync(describe(name)),
+			);
 		});
 		return [made, Promise.all(built).then(() => undefined)];
 	};
 	const keep = (device: GPUDevice): Kept => {
 		let made = kept.get(device);
 		if (!made) {
-			[made] = build(device, false);
+			[made] = build(device);
 			kept.set(device, made);
 		}
 		return made;
@@ -372,10 +375,10 @@ export function environmentGenerator(
 		made.builds ??= layerBuilds(device, kept, made);
 		return made.builds;
 	};
-	const prepare = (device: GPUDevice): Promise<void> => {
+	const prepare = (device: GPUDevice, queue: BuildQueue): Promise<void> => {
 		let ready = preparing.get(device);
 		if (!ready) {
-			const [made, built] = build(device, true);
+			const [made, built] = build(device, queue);
 			ready = built.then(() => {
 				if (!kept.has(device)) kept.set(device, made);
 			});

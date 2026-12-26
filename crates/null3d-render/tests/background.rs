@@ -385,24 +385,45 @@ fn the_sky_draws_the_cloud_tier<B: FrameBuilder>(mut world: World<B>) {
     );
     assert!(background_draw(&commands, sky[0], 1).is_some());
 
-    // A step count builds the tier's own box and draws it over the sky in the same pass.
+    // A step count builds the tier's own box, and the box that draws the tier from the step's
+    // history, which every scene color keeps. The step marches in a pass of its own, and the
+    // camera's box blends its history over the sky in the same pass as the sky.
     world.renderer.settings_mut().set_cloud_steps(32);
     let commands = world.step(&mut mock, false);
     let cloud = cloud_pipelines(&commands, LAST);
     assert_eq!(cloud.len(), 1, "the tier builds its box");
-    let (group, draw) = background_draw(&commands, cloud[0], 1).expect("the march draws");
+    let made = |template: u32| -> Vec<u32> {
+        commands
+            .iter()
+            .filter(|(op, o)| *op == Op::CreateRenderPipeline && o[1] == template)
+            .map(|(_, o)| o[0])
+            .collect()
+    };
+    let composite = made(template::BACKGROUND_CLOUDS_HISTORY);
+    assert_eq!(composite.len(), 1, "the tier builds its history's box");
+    let march = made(template::CLOUD_MARCH);
+    assert_eq!(march.len(), 1, "the step builds its march");
+    let set_at = |pipeline: u32| {
+        commands
+            .iter()
+            .position(|(op, o)| *op == Op::SetPipeline && o[0] == pipeline)
+    };
+    let march_at = set_at(march[0]).expect("the step marches");
+    let sky_at = set_at(sky[0]).expect("the sky draws");
+    let cloud_at = set_at(composite[0]).expect("the history's box draws");
+    assert!(
+        march_at < sky_at,
+        "the step marches before the camera draws"
+    );
+    assert!(cloud_at > sky_at, "the clouds blend over the sky");
+    assert!(
+        set_at(cloud[0]).is_none(),
+        "the tier's own box draws only in a frame without the history"
+    );
+    let (group, draw) = background_draw(&commands, composite[0], 1).expect("the box draws");
     assert!(group != 0, "the box binds the noise field's group");
     assert_eq!(draw, vec![36, 1, 0, 0], "a box of twelve triangles");
-    let sky_at = commands
-        .iter()
-        .position(|(op, o)| *op == Op::SetPipeline && o[0] == sky[0])
-        .expect("the sky draws");
-    let cloud_at = commands
-        .iter()
-        .position(|(op, o)| *op == Op::SetPipeline && o[0] == cloud[0])
-        .expect("the march draws");
-    assert!(cloud_at > sky_at, "the clouds blend over the sky");
-    let (before, after) = draws_around(&commands, cloud[0]);
+    let (before, after) = draws_around(&commands, composite[0]);
     assert!(before >= 2, "the object and the sky draw first");
     assert_eq!(after, 0, "the tier's box ends the pass");
 
@@ -411,6 +432,7 @@ fn the_sky_draws_the_cloud_tier<B: FrameBuilder>(mut world: World<B>) {
     let commands = world.step(&mut mock, false);
     assert!(cloud_pipelines(&commands, LAST).is_empty());
     assert!(background_draw(&commands, cloud[0], 1).is_none());
+    assert!(background_draw(&commands, composite[0], 1).is_none());
     assert!(background_draw(&commands, sky[0], 1).is_some());
 }
 
