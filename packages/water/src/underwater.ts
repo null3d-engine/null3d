@@ -160,16 +160,7 @@ export function createUnderwater(
 			camera.getRotation(turn);
 			const math = waterMath();
 			if (math) {
-				math.underwaterFrame(
-					turn[0] as number,
-					turn[1] as number,
-					turn[2] as number,
-					turn[3] as number,
-					air,
-					light,
-					color,
-					out,
-				);
+				math.underwaterFrame(turn, air, light, color, out);
 				for (let c = 0; c < 3; c++) {
 					right[c] = out[c] as number;
 					up[c] = out[3 + c] as number;
