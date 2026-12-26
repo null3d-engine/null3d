@@ -101,22 +101,25 @@ export function reflectionCadence(
 			camera.getPosition(pose);
 			camera.getRotation(turn);
 			let still = true;
-			let move = 0;
-			let same = 0;
+			// The sums stay in the list: a number that is whole in one frame and a fraction in the next
+			// becomes an object. The first is the move's square, the second how alike the turns are.
+			motion[0] = 0;
+			motion[1] = 0;
 			if (posed) {
 				for (let k = 0; k < 3; k++) {
 					const step = (pose[k] as number) - (held[k] as number);
 					if (Math.abs(step) > STILL_MOVE) still = false;
-					move += step * step;
+					motion[0] = (motion[0] as number) + step * step;
 				}
 				for (let k = 0; k < 4; k++) {
 					const part = turn[k] as number;
 					if (Math.abs(part - (held[k + 3] as number)) > STILL_TURN) still = false;
-					same += part * (held[k + 3] as number);
+					motion[1] = (motion[1] as number) + part * (held[k + 3] as number);
 				}
 			}
-			motion[0] = Math.sqrt(move);
-			motion[1] = still ? 0 : 2 * Math.acos(Math.min(Math.abs(same), 1));
+			motion[0] = Math.sqrt(motion[0] as number);
+			if (still) motion[1] = 0;
+			else motion[1] = 2 * Math.acos(Math.min(Math.abs(motion[1] as number), 1));
 			const unseen = seen !== undefined && !seen(pose, turn, motion);
 			// Each cadence that the pass is given draws it once more, so hidden water gives none.
 			const changed = unseen !== hidden || (!unseen && !still !== moving);
