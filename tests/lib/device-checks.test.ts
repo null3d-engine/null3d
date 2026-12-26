@@ -14,9 +14,11 @@ import {
 	judge,
 	NONE_MISSING,
 	SHOWCASE_SCENES,
+	SMALL_TABLET_LIMITS,
 	SMOKE_IMAGE_TESTS,
 	SUSTAINED_REST_SECONDS,
 	showcasePlan,
+	smallTabletPlan,
 	smokePlan,
 	soakPlan,
 	soakSummary,
@@ -640,5 +642,45 @@ describe('the page that the checks plan draws twice', () => {
 		expect(reading(lost, drew)).toContain('the cold draw lost');
 		expect(reading(drew, lost)).toContain('does not belong to the first use');
 		expect(reading(drew, drew)).toContain('lost none');
+	});
+});
+
+describe('the small tablet plan', () => {
+	const pages = smallTabletPlan().slice(1);
+	const [first] = pages;
+	const problemsOf = (page: Record<string, unknown>): string[] | 'skip' =>
+		judge(first?.check as never, { ok: true, ...page } as unknown as ItemResult, NONE_MISSING);
+	const { fps, gpuMiB } = SMALL_TABLET_LIMITS.creek;
+	const plays = {
+		presentedFps: fps,
+		gpuLosses: 0,
+		gpuMemory: { textureBytes: (gpuMiB - 1) * 2 ** 20, bufferBytes: 2 ** 20 },
+		failures: [],
+	};
+
+	it('opens each large showcase on both GPU paths, with the engine choosing the preset', () => {
+		expect(pages.map(({ id }) => id)).toEqual([
+			'small-tablet-creek-webgpu',
+			'small-tablet-creek-webgl2',
+			'small-tablet-island-webgpu',
+			'small-tablet-island-webgl2',
+			'small-tablet-skyway-webgpu',
+			'small-tablet-skyway-webgl2',
+		]);
+		for (const { path } of pages) expect(path).not.toContain('preset=');
+	});
+
+	it('passes a showcase at the least rate and the whole memory limit', () => {
+		expect(problemsOf(plays)).toEqual([]);
+	});
+
+	it('fails a slow showcase, a heavy one, one that lost the GPU and one that told no memory', () => {
+		expect(problemsOf({ ...plays, presentedFps: fps - 1 })).toHaveLength(1);
+		expect(problemsOf({ ...plays, presentedFps: undefined })).toHaveLength(1);
+		const heavy = { textureBytes: gpuMiB * 2 ** 20, bufferBytes: 2 ** 20 };
+		expect(problemsOf({ ...plays, gpuMemory: heavy })).toHaveLength(1);
+		expect(problemsOf({ ...plays, gpuLosses: 1 })).toHaveLength(1);
+		expect(problemsOf({ ...plays, gpuMemory: null })).toHaveLength(1);
+		expect(problemsOf({ ...plays, failures: ['E1302: the GPU is gone'] })).toHaveLength(1);
 	});
 });

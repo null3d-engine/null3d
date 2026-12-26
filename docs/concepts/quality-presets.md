@@ -14,7 +14,7 @@ A quality preset is one row of settings: the pixel ratio cap, anti-aliasing, sha
 ```mermaid
 flowchart TD
     hints["Main pointer and smaller screen edge"] --> start["Starting preset"]
-    memory["Memory reading under 4 GB"] -- "one lower" --> start
+    memory["Memory reading under 4 GB,<br/>or of 4 GB on a tablet"] -- "one lower" --> start
     named["createEngine preset option,<br/>or the ?preset= switch"] -- "replaces" --> start
     kept["Stored calibration,<br/>or the player's pick"] -- "replaces" --> start
     start --> cap{"Highest preset<br/>of the GPU path"}
@@ -62,6 +62,10 @@ export default defineSketch(({ quality }) => {
 ## How the engine chooses a preset
 
 The engine starts from the kind of device. A coarse main pointer, as on a touch screen, marks a phone or a tablet, and the screen's smaller edge tells them apart. That edge stays the same when the device turns and when the browser's address bar hides.
+
+A tablet that reports 4 GB of memory or less starts at Low, because it fills a large screen with a phone's memory. Low then also draws a smaller canvas there: at most one device pixel per CSS pixel, where Low allows 1.5 elsewhere. Every picture buffer has the canvas's size at any render scale, so the canvas is what saves the memory. The scene keeps at least half a device pixel per CSS pixel at Low, and a third in the lowest quality tier. A `maxPixelRatio` that the page or the sketch sets replaces both values, and a `minPixelRatio` replaces the second one. The other presets keep their values on such a tablet.
+
+Such a tablet's first start also begins in the [lowest quality tier](#the-lowest-quality-tier), and runs no calibration. Every other start at Low with no calibration behind it begins there too, such as one whose preset the page or the player chose. A heavy scene's frame at the whole render scale can take seconds there, and a GPU driver ends a page's GPU after about two. The governor raises the picture from there within seconds when the frames have time to spare. Once play has kept lasting headroom at Low for 30 seconds, the next start runs the [calibration](#the-calibration), so a fast tablet still gets a heavier preset.
 
 The engine never picks a preset from the GPU's name or from whether it draws in software. It uses the device's pointer, screen and memory, and the GPU path caps the preset it picks.
 
@@ -407,7 +411,7 @@ On every GPU path, the cutoff of the standard and basic materials joins the prep
 
 On WebGL2 a masked custom material that reads the scene's depth stays out, as the prepass draws before that depth exists. The prepass keeps only the pixels that the cutoff keeps. Levels of detail of the standard and basic materials join it while they fade, with only the pixels that the fade keeps.
 
-On WebGL2, every preset turns the prepass on, except on the [lowest quality tier](#the-lowest-quality-tier). On WebGPU and in its compatibility mode, every preset leaves it off. The preset table shows this default. Ambient occlusion, [contact shadows](shadows.md#contact-shadows), screen-space bounce light and screen-space reflections read the prepass's depth.
+On WebGL2, every preset turns the prepass on, except on the [lowest quality tier](#the-lowest-quality-tier). On WebGPU and in its compatibility mode, every preset leaves it off, and only a tablet with 4 GB of memory or less that starts in that tier draws it. The preset table shows this default. Ambient occlusion, [contact shadows](shadows.md#contact-shadows), screen-space bounce light and screen-space reflections read the prepass's depth.
 
 So they draw the prepass while they run, whatever the preset or the option says. Bounce light runs on High and Ultra on WebGPU and WebGL2, so those presets draw the prepass there.
 
@@ -653,11 +657,13 @@ Hold mode has no governor.
 
 ### The lowest quality tier
 
-Some devices reach the lowest render scale and still miss the target. Below the four presets sits a lowest tier for the phones, tablets and other devices that cannot hold the target at their preset's floor. The governor enters it when the render scale has held at its floor for 5 seconds and frames still miss the target, and only where that floor is below the whole render size. So a desktop reaches the tier during play only when the sketch turns the governor on. A preset whose floor is the whole canvas, such as Ultra, never enters the tier: its drop to a third would be a cliff that a transient miss can trigger, and the picture would change while the preset name stayed the same.
+Some devices reach the lowest render scale and still miss the target. Below the four presets sits a lowest tier for the phones, tablets and other devices that cannot hold the target at their preset's floor. The governor enters it when the render scale has held at its floor for 5 seconds and frames still miss the target, and only where that floor is below the whole render size. Where the frames take four times their budget or longer, and the smaller picture could not make up for that, the governor does not wait: it takes the scale to its floor and enters the tier within a few seconds. So a desktop reaches the tier during play only when the sketch turns the governor on. A preset whose floor is the whole canvas, such as Ultra, never enters the tier: its drop to a third would be a cliff that a transient miss can trigger, and the picture would change while the preset name stayed the same.
 
 The tier cuts the render scale's floor to one third of the canvas's width and height, on phones too. At a pixel ratio of 1.5, the scene then has half a device pixel per CSS pixel, and [thin geometry breaks up](#thin-geometry-at-a-low-render-scale). A [`minPixelRatio`](#a-floor-in-css-pixels) stops the scale earlier.
 
-The tier also turns bloom off, and draws reflection passes at a quarter of the render size. WebGL2 draws no depth prepass in the tier. The sun's cast shadows stay on: switching them off and on with the tier read as a flash in the picture, so the tier takes its savings from the render scale, bloom and reflections instead.
+The tier also turns bloom off, and draws reflection passes at a quarter of the render size. WebGL2 draws no depth prepass in the tier.
+
+The sun's cast shadows stay on, because switching them off and on with the tier read as a flash in the picture. They get cheaper instead. Each pixel reads the shadow map once, with a `shadowFilter` of 1. Far cascades draw every 8th frame, also while something moves in them, so a far shadow can trail its object for a moment. A [hero shadow](shadows.md#a-hero-shadow) falls back to the cascades' own map.
 
 The engine applies the bloom cut to its own drawing. Bloom stays off even when `post.set` turns it on, and the sketch's `quality.onChange` handler hears of it.
 
@@ -668,7 +674,7 @@ On a Galaxy Tab S8, the four cuts took a scene from 4.5 to 5.3 frames a second t
 
 </details>
 
-The tier changes live settings that a sketch can read. These are `minRenderScale`, `bloom` and `reflectionScale`, and `depthPrepass` where the GPU path draws it. The four presets keep their values, so no other look changes. `quality.governor.lowest` reports whether the tier applies.
+The tier changes live settings that a sketch can read. These are `minRenderScale`, `bloom`, `reflectionScale`, `shadowFilter`, `farCascadeInterval` and `followMovingCasters`, and `depthPrepass` where the GPU path draws it. The four presets keep their values, so no other look changes. `quality.governor.lowest` reports whether the tier applies.
 
 A `minRenderScale` that the sketch sets itself wins over the tier's floor and cap. The scale stays at or above it in the tier and after it, and the tier keeps its other cuts.
 
@@ -681,9 +687,11 @@ The entry goes on trial as a step down does. Frames that come clearly slower aft
 
 A lost GPU can start the tier too, on every device. The engine then begins again in the tier when the pictures before the loss had held for less than a minute, or when the losses repeat. It goes below a fixed preset and below `lowestTier: false`, because the other way is the end of the game. It leaves the tier as described above, and stores nothing. [When the GPU goes away](../guides/loading-screens.md#when-the-gpu-goes-away) has the rules.
 
-`?tier=lowest` starts a page in the tier, for tests, devices and a known weak class. A page that starts in the tier also caps the render scale at one third, or at the scale of its `minPixelRatio`, so it draws at that scale from the first frame. The governor then runs on every device, because only the governor can leave the tier. The governor stays the default path to the tier.
+A stored calibration can start it as well. When the calibration ended at Low, and Low ran under a quarter of its target there, the next start that runs this result begins in the tier. A [tablet with 4 GB of memory](#how-the-engine-chooses-a-preset) or less begins there at Low until it has a result.
 
-A sketch whose own thread limits its frames keeps the tier out. Its smaller render cannot make the sketch work cheaper, so the picture only loses detail. `defineSketch(setup, { lowestTier: false })` sets that. The [Island showcase](https://github.com/null3d-engine/null3d/tree/main/examples/showcase/island) opts out this way.
+`?tier=lowest` starts a page in the tier, for tests, devices and a known weak class. A page that starts in the tier also caps the render scale at one third, or at the scale of its `minPixelRatio`, so it draws at that scale from the first frame. On a tablet with 4 GB of memory or less, whose canvas is smaller, the scale starts at a half, and the governor takes it to a third when the frames still miss by far. Such a start also draws the [depth prepass](#the-depth-prepass) on WebGPU. The governor then runs on every device, because only the governor can leave the tier. The governor stays the default path to the tier.
+
+A sketch whose own thread limits its frames keeps the tier out. Its smaller render cannot make the sketch work cheaper, so the picture only loses detail. `defineSketch(setup, { lowestTier: false })` sets that. A small tablet then starts such a sketch at Low's whole render scale, so check that its first frame there takes well under two seconds. The [Sea of cloud example](https://github.com/null3d-engine/null3d/tree/main/examples/sea-of-cloud) opts out this way.
 
 A lost GPU can start the tier too. A GPU that never finished a frame, or that went away twice before a picture held for a minute, most likely cannot draw the scene at its level. The engine then starts the new device in the tier, also below a preset or a `minRenderScale` that the page or the sketch fixed, and with `lowestTier: false`. It says so in the console, and it changes no stored choice. The governor may raise the level again when the frames have time to spare. If the GPU goes away again within a minute after that, the tier stays until the next start of the page. [When the GPU goes away](../guides/loading-screens.md#when-the-gpu-goes-away) says what the page hears. `?tier=off` keeps the tier out here too.
 

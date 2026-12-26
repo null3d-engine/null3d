@@ -342,9 +342,6 @@ const ROUTE = routeShots(params, SHOTS);
 const WATCH = ROUTE.map((shot) => shot.position);
 
 export default defineSketch(
-	// The island's frames are limited by the sketch thread, not the GPU: the governor's lowest tier
-	// would cut the render to a third and turn the effects off without gaining a frame, so the page
-	// keeps full quality and plays at the rate the scene gives.
 	async (ctx) => {
 		const { scene, assets, post, page, time } = ctx;
 		const preset = ctx.quality.preset;
@@ -403,14 +400,14 @@ export default defineSketch(
 		// views, so it keeps the physical sky on every preset.
 		// The island draws no screen-space bounce light on any preset: its open daylight gains little from
 		// it, and the frame keeps the time.
-		// The scene runs below the engine's frame target, so the quality governor would trade resolution
-		// for frames while the route moves, and the flythrough would soften. The island keeps the full
-		// render scale on every preset instead: the picture stays sharp, and the frame rate is what it is.
+		// The scene runs below the engine's frame target, so above Low the quality governor would trade
+		// resolution for frames while the route moves, and the flythrough would soften. Those presets keep
+		// the full render scale instead: the picture stays sharp, and the frame rate is what it is. Low
+		// keeps its own range, as its devices need the smaller picture to play at all.
 		ctx.quality.set({
 			physicalSky: true,
 			bounceRays: 0,
-			minRenderScale: 1,
-			maxRenderScale: 1,
+			...(preset !== 'low' && { minRenderScale: 1, maxRenderScale: 1 }),
 			// A phone's governor keeps its frame steps, but never raises the level threshold: raised,
 			// it draws a model's coarse level near the camera, and the keep's coarse level carries
 			// half its slit windows, so its towers lose their windows at the range a visitor looks.
@@ -418,6 +415,17 @@ export default defineSketch(
 			// The walls, the roads and the crowns are seen across the ground at a glancing angle, where a
 			// texture without anisotropy blurs into its own average.
 			maxAnisotropy: 16,
+		});
+		// The engine's first check can still settle on another preset after this start, with the scale as
+		// the sketch left it. Low then takes a range whose floor is the lowest quality tier's, since a
+		// floor that the sketch sets wins over the tier's. Every other preset takes the whole scale. The
+		// tier keeps its own scale while it applies, and its end calls the handler again.
+		ctx.quality.onChange((quality) => {
+			if (quality.governor.lowest) return;
+			const { minRenderScale } = quality.settings;
+			if (quality.preset !== 'low') {
+				if (minRenderScale !== 1) quality.set({ minRenderScale: 1, maxRenderScale: 1 });
+			} else if (minRenderScale === 1) quality.set({ minRenderScale: 1 / 3 });
 		});
 
 		// The mood: a summer morning at its start, with a little cloud and a thin haze for depth. `Auto`
@@ -682,5 +690,7 @@ export default defineSketch(
 			},
 		};
 	},
-	{ lowestTier: false },
+	// Above Low the fixed render scale keeps the governor out of its lowest tier. At Low the tier
+	// stays open, for the devices that cannot play the island otherwise.
+	{ lowestTier: true },
 );

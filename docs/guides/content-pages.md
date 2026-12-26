@@ -401,7 +401,7 @@ return {
 The window runs on the real clock. The sketch's step is capped at a quarter of a second. A sum of steps would count a long stall as a short one, and overstate the frame rate.
 
 - Run the check before the canvas shows. A check that starts after it can never stop a slow scene from showing.
-- Do not wait for the governor's lowest tier, `quality.governor.lowest`, before you judge. It takes 15 to 25 seconds to reach.
+- Do not wait for the governor's lowest tier, `quality.governor.lowest`, before you judge. It takes 5 to 25 seconds to reach, and longest where the frames miss by little.
 - A paused engine neither settles nor measures, so the stills stay while the page pauses it. A scene that pauses for reduced motion from its start keeps its stills for good. Under reduced motion, a decorative scene can show its stills and skip the engine.
 
 ### Devices that never finish building

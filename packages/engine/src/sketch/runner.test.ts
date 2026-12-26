@@ -3039,6 +3039,128 @@ describe('SketchRunner', () => {
 		expect(context.quality.settings.depthPrepass).toBe(true);
 	});
 
+	it('gives back what the sketch chose in the lowest tier, where the cuts won meanwhile', async () => {
+		const { runner, context } = await start(() => ({}));
+		const governor = governorOf(runner);
+		governor.enterLowest(0);
+		runner.step(0);
+		void context.quality.set({
+			shadowFilter: 3,
+			farCascadeInterval: 1,
+			followMovingCasters: false,
+			bloom: true,
+			maxRenderScale: 0.5,
+		});
+		runner.step(1000 / 60);
+		expect(context.quality.settings).toMatchObject({ shadowFilter: 1, bloom: false });
+		governor.exitLowest(0);
+		runner.step(2000 / 60);
+		expect(context.quality.settings).toMatchObject({
+			shadowFilter: 3,
+			farCascadeInterval: 1,
+			followMovingCasters: false,
+			bloom: true,
+			minRenderScale: 0.5,
+			maxRenderScale: 0.5,
+		});
+	});
+
+	it('keeps what the sketch sets right after it turned the governor off in the lowest tier', async () => {
+		const { runner, context } = await start(() => ({}));
+		governorOf(runner).enterLowest(0);
+		runner.step(0);
+		void context.quality.set({ governor: false });
+		void context.quality.set({ shadowFilter: 3, bloom: false, reflectionScale: 1 });
+		runner.step(1000 / 60);
+		expect(context.quality.governor.lowest).toBe(false);
+		expect(context.quality.settings).toMatchObject({
+			shadowFilter: 3,
+			bloom: false,
+			reflectionScale: 1,
+			farCascadeInterval: MEDIUM.settings.farCascadeInterval,
+		});
+	});
+
+	for (const [why, lowestYields] of [
+		['the engine chose', true],
+		["the page's switch asked for", false],
+	] as const)
+		it(`lets a sketch that keeps the tier out leave a start that ${why}: ${lowestYields}`, async () => {
+			const tier = lowestTierSettings('webgpu');
+			const { runner, calls, context } = await start(
+				() => ({}),
+				{ lowestTier: false },
+				{
+					quality: {
+						...MEDIUM,
+						settings: { ...MEDIUM.settings, ...tier },
+						options: tier,
+						optionsAfterTier: {},
+						lowest: true,
+						lowestYields,
+					},
+				},
+			);
+			runner.step(0);
+			expect(context.quality.governor.lowest).toBe(!lowestYields);
+			expect(context.quality.settings.shadowFilter).toBe(
+				lowestYields ? MEDIUM.settings.shadowFilter : 1,
+			);
+			const scale = calls.find((call) => call[0] === 'recordFrame')?.[4];
+			expect(scale).toBe(lowestYields ? 1000 : 333);
+		});
+
+	it('gives back the values of a preset that the sketch asks for in the lowest tier', async () => {
+		const { runner, context } = await start(() => ({}));
+		const governor = governorOf(runner);
+		await context.quality.set({ reflectionScale: 1 });
+		governor.enterLowest(0);
+		runner.step(0);
+		void context.quality.setPreset('low');
+		runner.step(1000 / 60);
+		expect(context.quality.governor.lowest).toBe(true);
+		expect(context.quality.settings).toMatchObject({ shadowFilter: 1, farCascadeInterval: 8 });
+		governor.exitLowest(0);
+		runner.step(2000 / 60);
+		const { shadowFilter, farCascadeInterval, followMovingCasters, bloom, reflectionScale } =
+			presetSettings('low', {}, 'webgpu');
+		expect(context.quality.settings).toMatchObject({
+			shadowFilter,
+			farCascadeInterval,
+			followMovingCasters,
+			bloom,
+			reflectionScale,
+		});
+	});
+
+	it("holds the frame in which the sketch's handlers hear of the lowest tier", async () => {
+		const control = controlViews(createControlBuffer(false));
+		const heard: boolean[] = [];
+		const { runner } = await start(
+			({ quality }) => {
+				quality.onChange(() => heard.push(quality.governor.lowest));
+				return {};
+			},
+			undefined,
+			{ control },
+		);
+		const hold = () => Atomics.load(control.slots, Slot.PipelineHold);
+		const governor = governorOf(runner);
+		runner.step(0);
+		governor.enterLowest(0);
+		// The tier moves in one frame, and the handlers hear of it in the next at the latest.
+		let frame = runner.step(1000 / 60);
+		while (heard.length === 0) frame = runner.step(2000 / 60);
+		expect([heard, hold()]).toEqual([[true], frame]);
+		// The hold ends once the thread that draws reports the frame's pipelines built.
+		Atomics.store(control.slots, Slot.PipelinesBuilt, frame);
+		runner.step(3000 / 60);
+		expect(hold()).toBe(frame);
+		governor.exitLowest(0);
+		while (heard.length === 1) frame = runner.step(4000 / 60);
+		expect([heard, hold()]).toEqual([[true, false], frame]);
+	});
+
 	it('draws the effects of every joined shader that failed alone, from the next step on', async () => {
 		const control = controlViews(createControlBuffer(false));
 		const { runner } = await start(() => ({}), undefined, { control });

@@ -33,6 +33,7 @@ import {
 	type SwitchTimes,
 	slowestSwitches,
 } from '../quality/check';
+import { slowLowest } from '../quality/chooser';
 import { isPreset, presetIndex, type QualityPreset } from '../quality/presets';
 import type { Tier } from '../shared/tier';
 import type { QualityStart } from '../sketch/quality';
@@ -274,6 +275,11 @@ export interface StartChoice {
 	from: QualityPreset;
 	/** The heaviest preset that a calibration tries. */
 	ceiling: QualityPreset;
+	/**
+	 * True on a device whose GPU may lose a calibration's first frames, which draw at the whole render
+	 * scale. The first calibration then waits until play has shown lasting headroom.
+	 */
+	waitsForRoom?: boolean;
 }
 
 /** The stored calibration of one game, which `key` names. */
@@ -307,12 +313,14 @@ export class CalibrationStore {
 	 * engine chooses its preset, it crashed in none of the last starts, it does not rest, and it has
 	 * a preset to try: the first time when no result is stored, and again from the stored preset
 	 * when that is due. A start that runs a stored result below the ceiling watches play for
-	 * lasting headroom. A preset that the page, a switch or the player fixes never calibrates.
+	 * lasting headroom. So does a start that waits for headroom before the game's first calibration,
+	 * and before the next one where Low ran by far too slowly.
+	 * A preset that the page, a switch or the player fixes never calibrates.
 	 */
 	plan(
 		history: Omit<StartHistory, 'lastTier'>,
 		died: QualityPreset | undefined,
-		{ chooses, fresh, replays, from, ceiling }: StartChoice,
+		{ chooses, fresh, replays, from, ceiling, waitsForRoom = false }: StartChoice,
 	): CalibrationPlan {
 		const result = chooses && !fresh ? this.read(history, died) : undefined;
 		const open =
@@ -322,10 +330,15 @@ export class CalibrationStore {
 			history.crashed === 0 &&
 			(from !== 'low' || ceiling !== 'low');
 		if (!open) return { result, calibrates: false };
+		if (waitsForRoom && !result && !fresh && !this.showedRoom())
+			return { result, calibrates: false, roomMs: RECALIBRATE_ROOM_MS };
 		const switches = this.knownSwitches();
 		const calibrates = { calibrates: true, ...(switches && { switches }) };
 		if (!result) return { result, ...calibrates, resumes: fresh ? undefined : this.resumes() };
-		if (this.dueAgain(ceiling)) return { result, ...calibrates };
+		// Its age alone never sends a small tablet that ran Low by far too slowly back to the whole
+		// render scale, where such a scene can end the page's GPU.
+		const slow = waitsForRoom && slowLowest(result.check) && !this.showedRoom();
+		if (!slow && this.dueAgain(ceiling)) return { result, ...calibrates };
 		return { result, calibrates: false, roomMs: this.roomWait(ceiling) };
 	}
 
@@ -369,10 +382,20 @@ export class CalibrationStore {
 		return RECALIBRATE_ROOM_MS * 2 ** holds;
 	}
 
-	/** Marks lasting headroom at the stored preset, which the next start calibrates again for. */
+	/** True where play showed lasting headroom, or a calibration measured a preset that held. */
+	private showedRoom(): boolean {
+		const { room, unfinished } = this.stored();
+		return room === true || unfinished !== undefined;
+	}
+
+	/**
+	 * Marks lasting headroom at the preset that plays, which the next start calibrates for: again
+	 * from a stored result, or for the first time in a game that has none.
+	 */
 	markRoom(): void {
 		const stored = this.stored();
-		if (stored.ended && stored.check && !stored.room) this.write({ ...stored, room: true });
+		if (stored.ended === (stored.check !== undefined) && !stored.room)
+			this.write({ ...stored, room: true });
 	}
 
 	/**
@@ -442,7 +465,7 @@ export class CalibrationStore {
 			this.write(
 				stored.again && stored.check
 					? this.keep(beganAt(stored.check, stored.again))
-					: this.blank(),
+					: { ...this.blank(), room: stored.room },
 			);
 	}
 

@@ -669,6 +669,8 @@ export async function createTrees(
 	noBandFade();
 	ctx.quality.onChange(noBandFade);
 	const { species, cypress: cypressModel } = await loadPlants(ctx, load);
+	/** The trees' meshes and their far cards. */
+	const crowns: InstanceBatch[] = [];
 	/**
 	 * Stands one plant: its wood and leaves as near meshes that sway, and its card for every copy
 	 * past the hand-over distance.
@@ -694,10 +696,17 @@ export async function createTrees(
 		// group's own wood and leaves draw only to its own switch, so a frame takes one group's
 		// cards rather than every tree of the species at once.
 		const cards = standCards(ctx, card, stands);
+		crowns.push(cards.batch);
 		const groups = handOverGroups(stands, cardHandOver(ctx, camera, card, stands));
 		for (const { stands: own, switchDistance } of groups) {
-			handOverMeshes(markPlant(standPart(ctx, wood, own, woodMaterial)), switchDistance);
-			handOverMeshes(markPlant(standPart(ctx, leaves, own, leavesMaterial)), switchDistance);
+			for (const [part, material] of [
+				[wood, woodMaterial],
+				[leaves, leavesMaterial],
+			] as const) {
+				const batch = markPlant(standPart(ctx, part, own, material));
+				handOverMeshes(batch, switchDistance);
+				crowns.push(batch);
+			}
 		}
 		const earliest = groups[0]?.switchDistance;
 		if (earliest !== undefined) handOverCards(cards.batch, earliest);
@@ -772,8 +781,19 @@ export async function createTrees(
 	for (const lawn of lawns) {
 		for (const batch of lawn.batches) markPlant(batch).setDrawRange(0, GRASS_REACH);
 	}
+	/**
+	 * In the lowest quality tier no shadow falls on the trees. A crown's many small leaves cover each
+	 * pixel several times, and a tablet with little memory spends as long on their shadow lookups as
+	 * on the rest of the picture.
+	 */
+	const fitCrowns = () => {
+		const { lowest } = ctx.quality.governor;
+		for (const batch of crowns) batch.setReceiveShadows(!lowest);
+	};
+	fitCrowns();
 	ctx.quality.onChange(() => {
 		for (const lawn of lawns) lawn.fit(ctx.quality.preset);
+		fitCrowns();
 	});
 	return {
 		// The island's sound reads the same air, for the wind's and the leaves' levels.

@@ -1,7 +1,7 @@
 // The governor's trap page (lib/governor-trap.ts): it tunes the canvas to a size where the whole
 // scale's frames miss the target rate but stay well under half a second, then turns the governor
-// on. On a software renderer the first step below the whole scale turns on the two-step upscale,
-// which costs more than the smaller scene saves, so the frames come slower, and the page reports
+// on. The first step below the whole scale turns on the two-step upscale, and the sketch draws a
+// heavier backdrop there, so on a software renderer the frames come slower, and the page reports
 // each render scale change. On a software renderer the governor takes that step back and keeps the
 // whole scale after it (D-237).
 import { createEngine, type Engine } from '@null3d/engine';

@@ -102,7 +102,7 @@ try {
 - On a weak device, the canvas waits for a speed check once `engine.settled` resolves. The sketch counts frames in `onUpdate` over about 4 seconds of the real clock (`performance.now()`). The sketch's step is capped at a quarter of a second, so a sum of steps overstates the rate. Under about 12 frames a second, the stills stay.
 - A `dt` of 0 marks a pause and starts the window again. A strong device shows the canvas without the check.
 - Run the check before the canvas shows. A check that starts after it can never stop a slow scene from showing.
-- Do not wait for the governor's lowest tier (`quality.governor.lowest`) before you judge: it takes 15 to 25 seconds to reach.
+- Do not wait for the governor's lowest tier (`quality.governor.lowest`) before you judge: it takes 5 to 25 seconds to reach.
 - A paused engine neither settles nor measures, so the stills stay while it is paused. A scene that pauses for reduced motion from its start keeps its stills for good, so it can skip the engine.
 - A device whose stages never finish building keeps the stills. An iPad 10, an iPhone 16 on iOS 18 and a Moto G71 took 90 to 140 s or more, with warm-ups over 20 s.
 - Meanwhile the engine runs unseen, and a canvas that fades in minutes later surprises the reader. So a page can give up after a limit of its own. Decide whether stills alone are acceptable for your page. If they are not, give those devices a lighter scene.

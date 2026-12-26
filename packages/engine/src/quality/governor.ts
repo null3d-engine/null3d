@@ -82,15 +82,15 @@ import * as Role from '../shared/role';
 import { HELD_PERCENT } from '../shared/stats';
 import { BUDGET_STEPS, FULL_SCALE, SCALE_STEP, thousandths } from './budget';
 import type { HeadroomWatch } from './headroom';
-import { LOWEST_TIER_SCALE, QUALITY_SETTINGS } from './presets';
+import { FAR_MISS_PERCENT, LOWEST_TIER_SCALE, QUALITY_SETTINGS } from './presets';
 import { CHECK_MAX_FPS, checkTargetFps, ROOM_PERCENT, WINDOW_MS } from './target';
 
 /** The longest interval between two draws of a far shadow cascade, in frames. */
 export const LONGEST_FAR_INTERVAL = QUALITY_SETTINGS.farCascadeInterval.values.max;
 /** The longest interval between two updates of a far character's pose, in frames. */
 export const LONGEST_ANIMATION_INTERVAL = QUALITY_SETTINGS.farAnimationInterval.values.max;
-/** The lightest shadow filter, in texels on each side. */
-export const LIGHTEST_FILTER = QUALITY_SETTINGS.shadowFilter.values[0];
+/** The lightest shadow filter that a step takes, in texels on each side. The lowest tier goes lower. */
+export const LIGHTEST_FILTER = QUALITY_SETTINGS.shadowFilter.values[1];
 /** The detail steps: each doubles the threshold of the levels of detail. */
 export const DETAIL_STEPS = 2;
 
@@ -271,7 +271,9 @@ const GRACE_UNTIL = 11;
  * slower of the two counted at no more than `LAST_HALF_CAP_PERCENT` of the faster.
  */
 const LAST_HALF_US = 12;
-const STATE_SIZE = 13;
+/** The render scale that the step on trial jumped to the floor from, in thousandths, or 0 for none. */
+const JUMPED_FROM = 13;
+const STATE_SIZE = 14;
 
 /**
  * The most that the slower of a second's last two windows counts for in its last half, as a
@@ -722,8 +724,12 @@ export class Governor {
 	 * would go on trial against a second that was slow already. The first held frame after a step
 	 * is judged, though it began in the settle time: on a page whose frames take seconds, it gives
 	 * the trial's verdict within the trial's bound.
+	 *
+	 * `built` says that a load or a pipeline build held the frame. The entry of the lowest tier can
+	 * ask for new pipelines, which a slow device builds for longer than the trial's bound, so the
+	 * tier's trial then starts at the first frame that draws with them.
 	 */
-	gap(now: number, heldUs = 0, budgetUs = 0): void {
+	gap(now: number, heldUs = 0, budgetUs = 0, built = false): void {
 		const { state } = this;
 		const lowered = state[LOWERED_AT] as number;
 		const tier = (state[LOWERED_TIER] as number) !== 0;
@@ -736,6 +742,8 @@ export class Governor {
 					else this.undoLower(now);
 					return;
 				}
+			} else if (built && tier) {
+				state[LOWERED_AT] = now;
 			} else if (now - lowered > LOWER_TRIAL_MS) {
 				if (tier) this.undoLowest(now);
 				else this.undoLower(now);
@@ -792,6 +800,7 @@ export class Governor {
 		// the windows it spans, and the last of them completes the second that judges a trial.
 		const missed = this.missed(frame, delay, budget);
 		const tier = (state[LOWERED_TIER] as number) !== 0;
+		const tried = (state[LOWERED_AT] as number) >= 0;
 		if (this.lowerFailed(now)) {
 			if (tier) this.undoLowest(now);
 			else this.undoLower(now);
@@ -799,8 +808,13 @@ export class Governor {
 		}
 		this.followFloor();
 		if (missed) {
-			if (this.lowestReady(now)) this.enterLowest(now);
-			else this.lower(now);
+			// A step down that held, and frames that still miss, make two judged seconds in a row: a
+			// miss that lasts. Only such a miss may take the render scale down by more than one step.
+			// In the lowest tier one second is enough: the tier says that the device misses by far,
+			// and a small step there saves less than a moving camera changes the frame time.
+			const far = tried && this.scaleMisses(this.lowest ? this.low : LOWEST_FLOOR, budget);
+			if (this.lowestReady(now, far)) this.enterLowest(now, far);
+			else this.lower(now, (tried || this.lowest) && this.scaleMisses(this.low, budget));
 			return;
 		}
 		const calm = delay * 100 <= budget * ROOM_DELAY_PERCENT;
@@ -843,37 +857,58 @@ export class Governor {
 	 * and no failed entry has closed the tier for a wait. The floor must be below the whole render
 	 * size: where the preset already draws the whole canvas, the tier's drop to a third is a cliff
 	 * that a transient miss can trigger, and the picture changes while the preset name stays the
-	 * same (D-472).
+	 * same (D-472). Where `far` says that even the tier's scale would miss, the sustained window
+	 * could show nothing new, so the tier enters at once.
 	 */
-	private lowestReady(now: number): boolean {
+	private lowestReady(now: number, far: boolean): boolean {
 		return (
 			this.tiered &&
 			!this.lowest &&
 			this.low < FULL_SCALE &&
 			this.scale <= this.low &&
-			this.floorWindows * WINDOW_MS >= RAISE_AFTER_MS &&
+			(far || this.floorWindows * WINDOW_MS >= RAISE_AFTER_MS) &&
 			now >= this.lowestWait &&
 			(this.floorUntil[this.level()] as number) <= now
 		);
 	}
 
 	/**
-	 * Enters the lowest quality tier: its floor falls, and its cuts reach the sketch's settings and
-	 * the engine's own shadow and bloom gates. The entry goes on trial as a step down does, so frames
-	 * that the cuts slow take the tier back and close it for a wait that doubles with each failure.
+	 * True when the frames of the last second missed the target by far, and would still miss it at
+	 * the render scale `scale`, in thousandths, with all of their time in the pixels, which the scale
+	 * squared counts. The rest of a frame's time stays at any scale, so the frames there come no
+	 * faster than this. Never on a software device, whose steps of the scale can cost more than they
+	 * save (`setSoftware`).
 	 */
-	private enterLowest(now: number): void {
+	private scaleMisses(scale: number, budget: number): boolean {
+		const frame = this.state[SECOND_US] as number;
+		if (this.software || scale >= this.scale || frame * 100 < budget * FAR_MISS_PERCENT)
+			return false;
+		const share = Math.ceil((scale * 100) / this.scale);
+		const pixels = Math.ceil((share * share) / 100);
+		return Math.round(frame / 100) * pixels > Math.round((budget * 100) / HELD_PERCENT);
+	}
+
+	/**
+	 * Enters the lowest quality tier: its floor falls, and its cuts reach the sketch's settings and
+	 * the engine's own shadow and bloom gates. Where `far` says that even the tier's scale would
+	 * miss, the scale goes to the tier's floor with the entry. The entry goes on trial as a step down
+	 * does, so frames that the cuts slow take the tier back and close it for a wait that doubles with
+	 * each failure.
+	 */
+	private enterLowest(now: number, far: boolean): void {
 		const { state } = this;
 		this.lowest = true;
 		this.lowestLow = this.rangeLow;
 		this.lowestHigh = this.rangeHigh;
 		this.rangeLow = Math.min(this.rangeLow, LOWEST_FLOOR);
 		this.applyRange();
+		if (far) this.scale = this.low;
 		this.floorWindows = 0;
 		this.tierChanges++;
 		state[LOWERED_AT] = now;
 		state[LOWERED_FRAME_US] = this.reference(false);
 		state[LOWERED_SCALE_STEP] = 0;
+		state[JUMPED_FROM] = 0;
 		state[LOWERED_TIER] = 1;
 		this.settle(true, now);
 	}
@@ -920,6 +955,16 @@ export class Governor {
 		state[LOWERED_TIER] = 0;
 		this.tierChanges++;
 		this.settle(true, now);
+	}
+
+	/**
+	 * Leaves the tier that the page started in, for a sketch that keeps the tier out, before the
+	 * first frame.
+	 */
+	leaveStart(): void {
+		if (!this.lowest) return;
+		this.leaveLowest();
+		this.scale = this.high;
 	}
 
 	/** Leaves the tier without a trial, as turning the governor off does: no wait follows. */
@@ -988,13 +1033,19 @@ export class Governor {
 	 * as long as that one did. Otherwise the level held, and the frames got heavier, so its wait
 	 * starts again from its shortest. A level that a failed step down closed takes no step until its
 	 * wait has passed. The step goes on trial (`lowerFailed`).
+	 *
+	 * With `far`, even the lowest scale would miss, so the scale goes there in one step: a page of
+	 * one frame a second would otherwise draw every scale between for two seconds or more, each of
+	 * which must miss too. A floor that a failed step closed is walked to as before.
 	 */
-	private lower(now: number): void {
+	private lower(now: number, far: boolean): void {
 		const left = this.level();
 		const { budgetLevel, state } = this;
 		const scale = this.scale;
 		let moved = true;
-		if ((this.floorUntil[Math.min(LEVELS - 1, left + 1)] as number) > now) moved = false;
+		state[JUMPED_FROM] = 0;
+		if (far && !this.scaleClosed && this.jump(now)) state[JUMPED_FROM] = scale;
+		else if ((this.floorUntil[Math.min(LEVELS - 1, left + 1)] as number) > now) moved = false;
 		else if (
 			budgetLevel < this.budgetSteps &&
 			(budgetLevel <= this.scaleSteps() || this.scale <= this.low || this.scaleClosed)
@@ -1018,6 +1069,15 @@ export class Governor {
 			state[LOWERED_TIER] = 0;
 		}
 		this.settle(moved, now);
+	}
+
+	/** Takes the scale to its floor, and tells whether no failed step had closed that level. */
+	private jump(now: number): boolean {
+		const { scale } = this;
+		this.scale = this.low;
+		if ((this.floorUntil[this.level()] as number) <= now) return true;
+		this.scale = scale;
+		return false;
 	}
 
 	/**
@@ -1072,7 +1132,9 @@ export class Governor {
 		floorAfter[level] = Math.min(LONGEST_RAISE_AFTER_MS, wait * 2);
 		state[LOWERED_AT] = -1;
 		state[LOWERED_TIER] = 0;
-		this.stepUp();
+		const jumped = state[JUMPED_FROM] as number;
+		if (jumped > 0) this.scale = Math.min(this.high, Math.max(this.low, jumped));
+		else this.stepUp();
 		this.settle(true, now);
 	}
 
@@ -1231,7 +1293,11 @@ export class Governor {
 		const shadowStepsTaken = Math.max(0, this.steps - detailSteps);
 		const doublings = Math.min(shadowStepsTaken, intervalSteps);
 		const farInterval = Math.min(LONGEST_FAR_INTERVAL, this.intervalSetting << doublings);
-		const filter = shadowStepsTaken > intervalSteps ? LIGHTEST_FILTER : this.filterSetting;
+		// The lowest tier's own lookup is lighter still, so a later step never raises it.
+		const filter =
+			shadowStepsTaken > intervalSteps
+				? Math.min(LIGHTEST_FILTER, this.filterSetting)
+				: this.filterSetting;
 		const bloomHalvings = Math.min(bloomSteps, Math.max(0, this.steps - shadowSteps));
 		// Ambient occlusion's steps run in order: the first takes its target to the lowest scale
 		// above none, and the last draws none.
@@ -1465,7 +1531,8 @@ export class GovernorLoop {
 			if (judges) {
 				const gap = now - last;
 				const held = !heldByLoad && this.heldFrame(gap, resumed);
-				governor.gap(this.clock(now), held ? Math.round(gap * 1000) : 0, this.budgetUs());
+				const heldUs = held ? Math.round(gap * 1000) : 0;
+				governor.gap(this.clock(now), heldUs, this.budgetUs(), heldByLoad);
 			}
 		} else {
 			if (now - (times[0] as number) < WINDOW_MS) return;

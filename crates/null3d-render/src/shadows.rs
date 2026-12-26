@@ -144,7 +144,7 @@ pub struct ShadowSettings {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ShadowQuality {
     /// The texels on each side of the square of comparisons that blend into each receiver's
-    /// shadow: 3 or 5.
+    /// shadow: 3 or 5, or 1 for the four nearest texels alone.
     pub filter: u32,
     /// Far cascades draw once in this many frames, from 1 to [`MAX_INTERVAL`].
     pub far_interval: u32,

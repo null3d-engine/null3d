@@ -504,6 +504,16 @@ describe('the shadow steps', () => {
 		expect(controller.stepChanges - before).toBe(4);
 	});
 
+	it("keeps the lowest tier's lookup through the steps after the shadows'", () => {
+		const { controller, untilStep } = shadowed(3, 5, 2);
+		controller.setBloom(true, 512);
+		for (let k = 0; k < 8 && controller.bloomHalvings === 0; k++) untilStep(SLOW);
+		expect([controller.filter, controller.bloomHalvings]).toEqual([3, 1]);
+		// The tier's values leave no shadow step, and the bloom step stays.
+		controller.setShadows(1, 8, false);
+		expect([controller.filter, controller.bloomHalvings]).toEqual([1, 1]);
+	});
+
 	it('takes no step while off, and draws the highest scale with the settings as set', () => {
 		const { controller, ladder } = shadowed(3, 5, 2);
 		ladder(SLOW);
@@ -1264,6 +1274,25 @@ describe('the governor in the frame loop', () => {
 		);
 	});
 
+	it('keeps the lowest tier through a long build that its entry asked for', () => {
+		const { run, resolution, scene } = loop();
+		const { governor } = resolution;
+		governor.setLowestTier(true);
+		run(70, 70, GRACE_MS);
+		for (let k = 0; k < 600 && !governor.lowest; k++) run(70, 70, 70);
+		expect(governor.lowest).toBe(true);
+		const { tierChanges } = governor;
+		// The entry's frame starts the builds, and the next frame draws once they have ended.
+		scene.started++;
+		run(70, 70, 70);
+		run(2 * LOWER_TRIAL_MS, 5, 1);
+		expect([governor.lowest, governor.tierChanges]).toEqual([true, tierChanges]);
+		// The trial then starts, and a page that comes back after a pause still fails it.
+		run(70, 70, 70);
+		run(2 * LOWER_TRIAL_MS, 5, 1, { resumed: true });
+		expect(governor.lowest).toBe(false);
+	});
+
 	it('pauses again for builds after a time with none', () => {
 		const { run } = loop();
 		run(BUDGET, BUDGET / 2, GRACE_MS + 1000);
@@ -1425,6 +1454,11 @@ describe('the governor in the frame loop', () => {
 				}
 				expect(resolution.governor.scale).toBeLessThanOrEqual(FULL_SCALE - 3 * SCALE_STEP);
 			}
+		});
+
+		it('takes the scale to its floor within seconds on a page of one frame a second', () => {
+			const { run } = loop();
+			expect(run(1000, 1000, GRACE_MS + 7000)).toBe(500);
 		});
 
 		it('takes no step from a held frame of the start, so a step goes on trial against play', () => {
@@ -1696,6 +1730,84 @@ describe("the governor's documented order", () => {
 	});
 });
 
+describe('a page that misses its target by far', () => {
+	/** A second per frame, as the showcase scenes draw at on a tablet with a weak GPU. */
+	const FAR = { frame: 1000, delay: 1000 };
+
+	/** A governor over the frames of the whole range, with the tier enabled. */
+	function whole(low = 500) {
+		const it = controlled(low);
+		it.controller.setLowestTier(true);
+		return it;
+	}
+
+	it('takes one step, then the floor, then the tier at its own floor', () => {
+		const { controller, judge } = whole();
+		const seen: [number, boolean][] = [];
+		for (let window = 0; !controller.lowest && window < 400; window++)
+			if (judge(FAR) || controller.lowest) seen.push([controller.scale, controller.lowest]);
+		expect(seen).toEqual([
+			[950, false],
+			[500, false],
+			[LOWEST_FLOOR, true],
+		]);
+	});
+
+	it('reaches the tier within six seconds, not after every scale between', () => {
+		const { controller, judge } = whole();
+		let windows = 0;
+		while (!controller.lowest && windows < 400) {
+			judge(FAR);
+			windows++;
+		}
+		expect(windows * WINDOW_MS).toBeLessThanOrEqual(6000);
+	});
+
+	it('walks one step at a time while the floor could hold the target', () => {
+		// At a third of the target, the floor's quarter of the pixels could hold it.
+		const { controller, run } = whole();
+		const scales = new Set(run(OVER_BUDGET, 60_000));
+		expect(scales.has(900)).toBe(true);
+		expect(scales.has(700)).toBe(true);
+		expect(controller.scale).toBeLessThanOrEqual(500);
+	});
+
+	it('takes one step only for a single far second, as after a hitch', () => {
+		const { controller, run } = whole();
+		run(FAR, DROP_AFTER_MS);
+		run(EASY, 3000);
+		expect([controller.scale, controller.lowest]).toEqual([950, false]);
+	});
+
+	it('gives the whole jump back when the frames at the floor came slower', () => {
+		const { controller, judge, untilStep } = whole();
+		untilStep(FAR);
+		untilStep(FAR);
+		expect(controller.scale).toBe(500);
+		while (controller.scale === 500) judge({ frame: 2000, delay: 2000 });
+		expect(controller.scale).toBe(950);
+		// The floor stays closed for its wait, so the next steps walk toward it.
+		untilStep(FAR);
+		untilStep(FAR);
+		expect(controller.scale).toBeGreaterThan(500);
+	});
+
+	it('leaves the tier as it does after the slow walk', () => {
+		const { controller, judge } = whole();
+		for (let window = 0; !controller.lowest && window < 400; window++) judge(FAR);
+		for (let window = 0; controller.lowest && window < 400; window++) judge(EASY);
+		expect([controller.lowest, controller.low, controller.scale]).toEqual([false, 500, 500]);
+	});
+
+	it('never jumps on a software device', () => {
+		const { controller, untilStep } = whole();
+		controller.setSoftware(true);
+		untilStep(FAR);
+		untilStep(FAR);
+		expect(controller.scale).toBe(900);
+	});
+});
+
 describe('the lowest quality tier', () => {
 	/** The windows of the sustained floor: the time after which the tier may enter. */
 	const SUSTAINED = RAISE_AFTER_MS / WINDOW_MS;
@@ -1810,6 +1922,20 @@ describe('the lowest quality tier', () => {
 		const closedUntil = FLOOR_AFTER_MS / WINDOW_MS;
 		for (let window = 0; window < closedUntil; window++) judge(SLOW);
 		expect(controller.lowest).toBe(false);
+	});
+
+	it('goes to the floor with its first step where the frames miss by far in the tier', () => {
+		const start = (frames: Frames) => {
+			const { controller, untilStep } = controlled(500, 500);
+			controller.setLowestTier(true);
+			controller.startLowest(500, 500);
+			controller.setRange(LOWEST_FLOOR, 500);
+			untilStep(frames);
+			return controller.scale;
+		};
+		expect(start({ frame: 300, delay: 300 })).toBe(LOWEST_FLOOR);
+		// Frames that the smaller picture could bring back take one step at a time.
+		expect(start(SLOW)).toBe(500 - SCALE_STEP);
 	});
 
 	it('starts in the tier as a page asks, and gives the preset range back when it leaves', () => {

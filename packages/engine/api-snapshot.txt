@@ -2450,7 +2450,7 @@ export interface QualityGovernor {
 	readonly farAnimationInterval: number;
 	readonly farCascadeInterval: number;
 	readonly lowest: boolean;
-	readonly shadowFilter: 3 | 5;
+	readonly shadowFilter: 1 | 3 | 5;
 	readonly ssrScale: number;
 	readonly steps: number;
 }
@@ -2497,7 +2497,7 @@ export interface QualitySettings {
 	reflectionScale: 0.25 | 0.5 | 1;
 	shadowCascadeBlend: number;
 	shadowCascades: number;
-	shadowFilter: 3 | 5;
+	shadowFilter: 1 | 3 | 5;
 	shadowMapSize: number;
 	shadowTileSize: number;
 	shadowTiles: number;

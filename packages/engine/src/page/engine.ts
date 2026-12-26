@@ -33,6 +33,9 @@ import {
 	gpuOcclusionChoice,
 	memoryPreset,
 	type PresetRequest,
+	slowLowest,
+	smallTablet,
+	startsUnmeasured,
 	textureMemoryCap,
 	uncheckedPreset,
 	visitorPreset,
@@ -40,6 +43,7 @@ import {
 } from '../quality/chooser';
 import { readDeviceHints } from '../quality/device-hints';
 import {
+	capPixels,
 	capTextureMemory,
 	checkedSettings,
 	checkSettings,
@@ -4016,12 +4020,16 @@ async function startEngine(
 			playNote = new firstRunParts.PlayNote(gameKey);
 		}
 		const calibrateTo = calibrationCeiling(presetRequest.hints, tier);
+		const small = smallTablet(hints);
+		// The `?tier=off` switch keeps the governor out of the tier, and a start keeps its values.
+		const lowestAllowed = switches.lowestTier !== 'off';
 		const plan = calibrationStore?.plan(history, died, {
 			chooses: choosesItself,
 			fresh: switches.freshCheck,
 			replays: replay !== undefined,
 			from: chosen,
 			ceiling: calibrateTo,
+			waitsForRoom: small && lowestAllowed,
 		});
 		const calibrated = plan?.result;
 		runsCalibrated = calibrated !== undefined;
@@ -4047,13 +4055,24 @@ async function startEngine(
 		const gpuOcclusion =
 			tier === 'webgl2' ? false : gpuOcclusionChoice(kind, pageSettings.gpuOcclusion);
 		// A start that crashed the tab twice begins in the lowest tier, as a page's switch does: the
-		// engine has already lowered the preset, and the tier is the last step down (D-382).
-		// The `?tier=off` switch keeps the governor out of the tier, and a start keeps its values.
-		const lowestAllowed = switches.lowestTier !== 'off';
+		// engine has already lowered the preset, and the tier is the last step down (D-382). So does a
+		// start whose stored calibration ran Low far below its target. A calibration measures Low at
+		// the whole render scale, so a start that calibrates again begins outside the tier. A small
+		// tablet with no stored result begins in the tier too, whoever chose Low: a heavy scene's
+		// first frame at the whole scale can take longer than the GPU's driver allows, which ends the
+		// page's GPU. The `?preset=` switch and hold mode keep Low's own picture for a test.
+		const crashed = switches.preset === undefined && crashLowest(history.crashed);
 		const startLowest =
 			lowestAllowed &&
 			(switches.lowestTier === 'lowest' ||
-				(switches.preset === undefined && crashLowest(history.crashed)));
+				crashed ||
+				(!calibrates &&
+					(slowLowest(calibrated?.check) ||
+						(small &&
+							hold === undefined &&
+							replay === undefined &&
+							switches.preset === undefined &&
+							startsUnmeasured(preset, calibrated?.check)))));
 		const antialias = antialiasChoice(
 			kind,
 			tier,
@@ -4067,26 +4086,33 @@ async function startEngine(
 			governor: governorRuns(kind, startLowest),
 		};
 		const tierSettings = startLowest
-			? { ...optionsAfterTier, ...lowestTierSettings(tier) }
+			? { ...optionsAfterTier, ...lowestTierSettings(tier, small, optionsAfterTier) }
 			: optionsAfterTier;
 		const textureCapMiB = textureMemoryCap(kind);
 		const quality: QualityStart = {
 			preset,
-			settings: capTextureMemory(
-				checkedSettings(chosenForSettings, preset, tierSettings, tier),
+			settings: capPixels(
+				capTextureMemory(
+					checkedSettings(chosenForSettings, preset, tierSettings, tier),
+					tierSettings,
+					textureCapMiB,
+				),
 				tierSettings,
-				textureCapMiB,
+				preset,
+				small,
 			),
 			options: tierSettings,
 			optionsAfterTier,
 			textureCapMiB,
+			smallTablet: small,
 			keepCopies: keepTextureCopies,
 			highest: withinTier('ultra', tier),
 			choice: visitorChoice ?? presetRequest.wanted,
 			automatic,
 			...planned,
 			lowest: startLowest,
-			afterCrashes: startLowest && switches.lowestTier !== 'lowest',
+			afterCrashes: startLowest && crashed && switches.lowestTier !== 'lowest',
+			lowestYields: startLowest && !crashed && switches.lowestTier !== 'lowest',
 			lowestAllowed,
 			tier,
 			msaaUntilSceneCopy: pageSettings.antialias === undefined && antialias === 'msaa',
