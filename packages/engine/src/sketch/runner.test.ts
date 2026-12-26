@@ -4104,10 +4104,14 @@ describe('SketchRunner and the settled signal', () => {
 		const MIB = 1024 * 1024;
 		/** A scene with a waiting texture, and the upload budgets in MiB that the core got since the last read. */
 		async function loading(callbacks?: (context: SketchContext) => object) {
-			const textures = { waiting: 1 };
+			const textures = { waiting: 1, sent: 0 };
 			const waits = () => textures.waiting;
+			const stat = waitingTextures(waits, waits, waits);
 			const scene = await settling(callbacks, {
-				answers: { textureStat: waitingTextures(waits, waits, waits) },
+				answers: {
+					textureStat: (field) =>
+						field === C.TEXTURE_STAT_LAST_FRAME_BYTES ? textures.sent * MIB : stat(field),
+				},
 			});
 			const option = textureOption(C.TEXTURE_OPTION_UPLOAD_BUDGET, 0).slice(0, -1);
 			const budgets = () =>
@@ -4137,6 +4141,30 @@ describe('SketchRunner and the settled signal', () => {
 			scene.textures.waiting = 1;
 			scene.pause(1000);
 			expect(scene.budgets()).toEqual([]);
+		});
+
+		it('leaves no more than a limit waiting for the GPU, however long the GPU answers nothing', async () => {
+			const scene = await loading();
+			const completion = new FrameRecorder(scene.metrics, Role.Completion);
+			const finish = (frame: number) => {
+				completion.begin(frame);
+				completion.commit(1);
+			};
+			scene.textures.sent = 14;
+			scene.pause(1000);
+			scene.pause(1000);
+			expect(scene.budgets()).toEqual([16]);
+			scene.textures.sent = 4;
+			scene.pause(1000);
+			expect(scene.budgets()).toEqual([4]);
+			// With no room left, a frame sends the least that the core knows: one row of a texture.
+			scene.textures.sent = 0;
+			scene.pause(1000);
+			scene.pause(1000);
+			expect(scene.budgets()).toEqual([1 / MIB]);
+			finish(scene.runner.step(scene.now()) - 1);
+			scene.pause(1000);
+			expect(scene.budgets()).toEqual([16]);
 		});
 
 		it("is a new preset's own at once, and never replaces the budget that the sketch chose", async () => {
