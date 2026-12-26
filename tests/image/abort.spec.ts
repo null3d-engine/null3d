@@ -49,7 +49,7 @@ test("a start cancelled while the render worker's copy still loads ends at once"
 	free();
 	expect(result.error).toBeUndefined();
 	expect(result.held).toBe('cancelled while held');
-	// Chrome can ask for one copy's script twice, so the count has no upper limit.
+	// The test page starts a copy of its own when a worker does not load, so the count has no upper limit.
 	expect(asked).toBeGreaterThan(1);
 	// A stop that waited for the worker's answer would take its whole limit of 30 seconds.
 	expect(result.cancelMs).toBeLessThan(8000);
