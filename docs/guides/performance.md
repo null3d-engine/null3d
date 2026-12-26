@@ -329,7 +329,7 @@ Other calls upload only what they changed. `measure` counts the rebuilding frame
 | A new [debug view](../api/debug.md#debug-views), in development builds | A rebuild |
 | `setMorphWeight` | The object's weights. On WebGPU, the skinning pass morphs the mesh again |
 | `post.set` that turns bloom or ambient occlusion on or off, and `post.addEffect` or `post.removeEffect` | New passes. The scene keeps drawing without the new pass until its pipelines are built, so the effect shows a few frames later |
-| `render.addPass`, `render.removePass` | New passes, and the pass's texture |
+| `render.addPass`, `render.removePass` | New passes, and the pass's texture. After `addPass`, the picture stands still until every pipeline that the scene needs is built, unless the pass [fills an instance draw's buffers](../api/render.md#a-pass-that-fills-an-instance-draws-buffers) |
 | `render.setPassEnabled`, `post.setEffectUniform`, `scene.setBackground` and `scene.setEnvironment` | Nothing: they change values that the GPU reads. The first background of each kind builds one pipeline |
 
 An object's setter that rebuilds does so even when the value does not change. An instance batch's `setCastShadows`, `setReceiveShadows` and `setOccluder` rebuild only when the value changes.
@@ -503,7 +503,7 @@ The engine lights each pixel with the point and spot lights of its cluster only,
 
 The camera lists up to 1,024 point and spot lights in a frame, the ones nearest to it, and up to 128 in each cluster.
 
-Rectangle and tube lights join the same clusters, and cost a pixel several times what a point light costs ([area_shading.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/area_shading.rs)).
+Rectangle and tube lights join the same clusters, and cost a pixel several times what a point light costs ([switches.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/switches.rs)).
 
 - The quality preset's `areaLights` caps how many shade in a frame, the ones that give the camera the most light first. The caps are 4 on Low, 8 on Medium, 16 on High and 32 on Ultra.
 - A light that crosses the cap fades over 8 frames, and while it fades, it shades beside the lights that the cap keeps.
