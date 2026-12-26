@@ -187,6 +187,11 @@ const LEAF_ROWS = [
 const PAST = 1 / LEAF_FILL;
 /** The share of the shrub's leaves that grow deep inside a clump, and the light that reaches them. */
 const INNER = { every: 5, depth: 0.74, light: 0.4 } as const;
+/**
+ * How high the dark heart of a shrub's clump stands and how wide its foot is, as shares of the clump's
+ * radius: narrow, so its flat sides stay behind the lowest leaves.
+ */
+const HEART = { high: 0.62, foot: 0.34 } as const;
 /** The clumps that a shrub's leaves gather in. */
 const CLUMPS = 6;
 
@@ -520,12 +525,12 @@ export function shrub(shape: number, level: LeafyLevel | 3 = 0, autumn = false):
 		return { at: [Math.cos(turn) * out, up, Math.sin(turn) * out] as Vec, size };
 	});
 	for (const { at, size } of clumps) {
-		const heart = size * 0.62;
-		const top = leaves.add([at[0], at[1] + heart, at[2]], [0, 1, 0], gray(0.09));
+		const top = leaves.add([at[0], at[1] + size * HEART.high, at[2]], [0, 1, 0], gray(0.09));
+		const foot = size * HEART.foot;
 		const ring = Array.from({ length: sides }, (_, k) => {
 			const turn = (k / sides) * Math.PI * 2;
 			const [x, z] = [Math.cos(turn), Math.sin(turn)];
-			return leaves.add([at[0] + x * heart, -0.04, at[2] + z * heart], [x, 0, z], gray(0.04));
+			return leaves.add([at[0] + x * foot, -0.04, at[2] + z * foot], [x, 0, z], gray(0.04));
 		});
 		ring.forEach((a, k) => {
 			leaves.face(top, ring[(k + 1) % sides] as number, a);
