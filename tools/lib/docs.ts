@@ -398,6 +398,8 @@ ${presetDeviceTable()}
 
 ${presetCeilingTable()}
 
+WebGPU's compatibility mode runs on a reduced GPU, so it stops at Medium.
+
 ## Rules of the calibration
 
 ${calibrationTable()}

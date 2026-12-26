@@ -257,7 +257,7 @@ The rules that these demos follow, and why:
 
 - The instances demo's columns cast and receive no shadows and carry no row colors. It gets its depth from the low sun, the sky's light, the lamp, ambient occlusion and fog.
 - They leave the count of shadow cascades to the preset: 2 on Low, 3 on Medium and High, and 4 on Ultra. They set only the shadow distance. A light that names 4 cascades draws 4 on a phone too.
-- Point lights cast shadows only on the presets with `pointLightShadows`, High and Ultra. WebGL2 and WebGPU's compatibility mode run at most Medium. There the math demo's lamp lights the pad, but casts no shadows.
+- Point lights cast shadows only on the presets with `pointLightShadows`, High and Ultra. WebGPU's compatibility mode runs at most Medium. There, and on Low and Medium, the math demo's lamp lights the pad, but casts no shadows.
 - Strong ambient and environment light fill in the lamp's shadows. So the math demo keeps its fill light low and its lamp and floor bright, and the crates' shadows show.
 - The owner asked for drones that fly at varying speeds, so that the chase moves as a lively whole. Each drone follows the lamp's path at a lag of its own, up to 1.6 s. It circles that point on a ring of its own, 1.8 to 4.2 m out. Its orbit speed differs from its neighbors' and wobbles a little. So the flock stretches into a stream after each turn of the lamp: the drones with short lags cut in, and the long ones trail. The rings keep the drones apart, and the slots spread over them by the golden angle. One shared lag would crowd the drones together on each turn of the path. Fixed slots in one turning ring keep the spacing, but move the flock as one block. Each drone is four instance batches' rows: a body, two crossed arms, four rotors and a tail light.
 - The lamp stays in view. No drone comes within 1.6 m of the lamp: one that would is pushed out to that distance. The rings fly lower than the lamp, so the default camera looks over the flock at it. On the lamp's near side, a drone comes no closer than 1.3 m to the line from the lamp to the camera. One whose slot falls there steps sideways out of it. The camera's place is an input, so this holds while the user orbits, and a held frame stays exact.
@@ -423,7 +423,7 @@ These rules show on the page's "about this comparison" panel, from `FAIRNESS_RUL
 
 - The same scene description in both engines: the same seed, layout, meshes, surfaces, lights, camera path and fixed-step simulation.
 - The same pixel ratio, the device class's cap, with 4x MSAA, the same effects and the high-performance GPU.
-- null3D's quality governor off, a fixed preset (High, which WebGL2 caps at Medium), and every pixel drawn. Ambient occlusion draws at half the render size each way in both engines.
+- null3D's quality governor off, a fixed preset (High), and every pixel drawn. Ambient occlusion draws at half the render size each way in both engines.
 - three.js 0.187.0 on WebGPURenderer, on the backend of the GPU path, WebGPU or WebGL2, in one worker with an OffscreenCanvas. It uses its add-ons and the methods of its official examples. On WebGPU it draws through the comparison's drawing pipeline, at full detail.
 - One engine at a time: each runs on a page of its own.
 - One memory definition: the browser's measurement of the whole page and its workers, with null3D's shared memory counted once.
@@ -636,7 +636,7 @@ scene hands it.
 `sea-of-cloud: Sunset timelapse` shows the physical sky's layered clouds through an evening and into the night ([D-468](decisions/D-468-layered-clouds.md)). A timelapse clock runs from late afternoon past sunset and the blue hour into the moonlit night at 120 times real speed, and loops. The camera stands 3 km above the ground over a sea of stratocumulus and looks toward the sunset, a little below the horizon. The wind carries the sea from the view's right to its left. A drag turns the view in place.
 
 - The scene is the sky's opt-in `clouds` option, with four layers at their real heights: a sea of stratocumulus at 1.5 km, cumulus towers from 1.2 km that reach 4.8 km, storm towers that reach 10.5 km and spread anvils, and cirrus at 9 km. Without the option, the sky draws the clouds of the five flat keys.
-- Without a request, Low and Medium draw each layer as a plane, and so do WebGL2 and compatibility mode, which stop at Medium. So the sketch asks for the cloud march, and for the physical sky that draws it, on every preset. It asks at its start as well as on a change of preset, because the first frame draws before any change brings a settings notice.
+- Without a request, Low and Medium draw each layer as a plane, and so does compatibility mode, which stops at Medium. So the sketch asks for the cloud march, and for the physical sky that draws it, on every preset. It asks at its start as well as on a change of preset, because the first frame draws before any change brings a settings notice.
 - The sky is the whole scene, so the sketch asks for more steps than the engine gives. Each preset takes the next preset's: 32 on Medium and 48 on High, from the engine's 32 and 48, and 64 on Ultra, above the engine's highest. Low, which phones run, takes 16.
 - The frame-budget governor does not lower `cloudSteps`, so the sketch registers a budget for the clouds. As the budget's scale falls, the sketch sets fewer steps, down to half of the preset's. Hold mode keeps the budget whole. A change of preset sets the preset's steps again.
 - The request also overrides the image tests' `cloudSteps=0` switch, so the software set marches this demo's clouds, as it does for the tier's own tests.
@@ -862,8 +862,8 @@ town's own finish, frames and shop fronts.
   a room rather than a painted pane.
 - The add-on's own cost is about 1.0 ms of GPU time a frame against a plain wall on both WebGPU
   paths at every preset, and 0.85 ms at Low and 0.05 to 0.49 ms at Medium, High and Ultra on
-  WebGL2. Compatibility mode and WebGL2 stop at Medium, so their High and Ultra cells measure
-  Medium's work, and the spread over those three cells is the run's. The figures come from a quiet
+  WebGL2. That run's High and Ultra cells on compatibility mode and WebGL2 drew Medium's settings,
+  so they measure Medium's work, and the spread over those three cells is the run's. The figures come from a quiet
   window on a Mac's M3 Max in Chrome 156 at 1920 by 1080
   ([run](tested-devices/macbook-pro-m3-max-chrome/20261027-093120-facades-cost.md)). The add-on's
   README gives them and the command.
@@ -1000,13 +1000,12 @@ and a hero car with two screens.
   | --- | --- | --- |
   | Low, 30,000 cars | 118 fps, GPU 5.0 ms | 120 fps, GPU 7.0 ms |
   | Medium, 50,000 cars | 119 fps, GPU 5.3 ms | 108 fps, GPU 11.9 ms |
-  | High, 75,000 cars | 102 fps, GPU 5.6 ms | WebGL2 caps the settings at Medium |
-  | Ultra, 100,000 cars | 91 fps, GPU 5.8 ms | WebGL2 caps the settings at Medium |
+  | High, 75,000 cars | 102 fps, GPU 5.6 ms | not measured: the run drew Medium's settings |
+  | Ultra, 100,000 cars | 91 fps, GPU 5.8 ms | not measured: the run drew Medium's settings |
 
   The GPU time barely rises from Low to Ultra. The same pixels shade the same towers, and the count
-  changes the vertices alone. The scene's updates threw no error at any preset. On WebGL2 the
-  settings stop at Medium, but the demo's counts follow the preset that the page asked for. So
-  `preset=high` there draws High's cars at Medium settings.
+  changes the vertices alone. The scene's updates threw no error at any preset. The run's WebGL2
+  pages drew Medium's settings at High and Ultra, so those two WebGL2 cells hold no figure.
 
   These rows draw the full hull, which the demo keeps at Medium and above. At Low it draws the light
   hull, measured on the same Mac at a canvas of 618 x 1372 device pixels, the size that a cloud
@@ -1084,17 +1083,17 @@ and a hero car with two screens.
   every preset on WebGPU and in compatibility mode, and about a tenth of a millisecond for each
   megapixel of the canvas. WebGL2 keeps no whole-look figure, because its own frame moves by about
   a millisecond between rounds. Each of the effect's four marks resolves on every path, between 0.19
-  and 0.70 ms at the highest preset its path allows. The grade and the vignette stay inside the
-  final pass and read under what the method resolves, and the sharpening's first step reads 1.32 ms
+  and 0.70 ms at the highest preset that the run drew on its path. The grade and the vignette stay
+  inside the final pass and read under what the method resolves, and the sharpening's first step reads 1.32 ms
   on WebGPU and 1.09 in compatibility mode. The add-on's README holds every cell with its range
   ([run](tested-devices/macbook-pro-m3-max-chrome/20261031-0700-lens-cost.md)).
-- **On a phone**, WebGL2 runs Medium at most. Low draws 6,000 cars, about 900 towers, 162
+- **On a phone**, Low draws 6,000 cars, about 900 towers, 162
   lamps, the rain and reflections at a quarter of the render size. Medium draws 9,000 cars and
   raises the reflection scale. A cloud Galaxy S24 measured two windows in a row at Low. The first 5
   s after its first frame presented 7.2 frames a second, with a 95th percentile of 408 ms and a 99th
   of 2,227 ms; the next 5 s presented 29.4, with a 95th percentile of 33.4 ms and a 99th of 66.7 ms,
-  which holds the device's 30 Hz display. At the High preset, which WebGL2 caps at Medium and 9,000
-  cars, the two windows presented 20.9 and 28.0. So the stalls are the demo's first seconds, not its
+  which holds the device's 30 Hz display. At the High preset, whose WebGL2 page drew Medium's settings
+  and 9,000 cars, the two windows presented 20.9 and 28.0. So the stalls are the demo's first seconds, not its
   steady play: the engine built no pipeline, skipped no draw and rebuilt no table in either window,
   and both windows carry upload spikes of about 1.2 MB, so neither explains the first window. Night
   town's first window had no such stall. A cold phone's first seconds therefore need their own

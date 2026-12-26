@@ -280,6 +280,14 @@ export class DebugDraw extends SketchDebug implements ViewHolder {
 		core.holdViews(this);
 	}
 
+	/**
+	 * True while one of the core's debug views replaces the lit picture. Such a view draws no
+	 * screen-space bounce light.
+	 */
+	get showsCoreView(): boolean {
+		return this.coreView !== C.DEBUG_VIEW_LIT;
+	}
+
 	/** Forgets the arrays' views, which the next point makes again. */
 	dropViews(): void {
 		this.generation = -1;

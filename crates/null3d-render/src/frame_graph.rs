@@ -171,7 +171,7 @@ use null3d_gpu::pass_role::{self, PassRole};
 use crate::accumulate::{self, AccumulateIds, AccumulatePass};
 use crate::ao::{self, Ao, AoIds, AoPass, Contact, StepSources};
 use crate::bloom::{self, Bloom, BloomIds, BloomPass, ChainFrame, LEVELS, STEPS};
-use crate::bounce::{self, BounceFrame, BounceIds, BouncePass};
+use crate::bounce::{self, BounceFrame, BounceIds, BounceMeasure, BouncePass, MeasureFrame};
 use crate::camera::Mat4;
 use crate::cloud_history::{self, CloudFrame, CloudSteps};
 use crate::compute::{ComputePassIds, ComputePasses};
@@ -496,6 +496,9 @@ const AO_TARGETS: [&str; ao::STEPS] = ["aoDepth", "aoHorizon", "aoResult"];
 const BOUNCE_PASSES: [&str; bounce::STEPS] = ["BounceTrace", "BounceDenoise"];
 /// Screen-space bounce light's traced target, which only its denoise reads.
 const BOUNCE_RAW: &str = "bounceRaw";
+/// The 8-bit path's estimate of the bounce light, which its denoise writes and only the measure
+/// reads.
+const BOUNCE_ESTIMATE: &str = "bounceEstimate";
 /// The motion view's culling pass on WebGPU, and the buffer of its compacted instances and
 /// indirect draws.
 const MOTION_CULLING: &str = "MotionCulling";
@@ -1274,6 +1277,16 @@ pub(crate) struct FrameGraph {
     /// True once screen-space bounce light's pipelines, ambient occlusion's steps' and the color
     /// copy's are built.
     bounce_built: bool,
+    /// What the 8-bit path's estimate of the bounce light draws with while the page counts its
+    /// measure, and true once the estimate's pipelines, ambient occlusion's steps' and the color
+    /// copy's are built.
+    estimate: Option<BounceFrame>,
+    estimate_built: bool,
+    /// The bounce light's measure, what it counts with while the page asks for it, and whether its
+    /// pipeline is built.
+    bounce_measure: BounceMeasure,
+    measure_frame: Option<MeasureFrame>,
+    measure_built: bool,
     /// The camera's view in the frame whose color copy the next frame's reflections read, with the
     /// copy's texture as that frame made it, or `None` before a frame copied for them.
     last_view: Option<(LastView, MadeTexture)>,
@@ -1392,7 +1405,7 @@ pub(crate) struct FrameGraph {
     /// The words of the frame's reflection probe filter, which runs after the capture views'
     /// passes and before the camera's first render pass, or `None` in a frame that captures no
     /// probe (see [`crate::probes`]).
-    probe_filter: Option<[u32; 10]>,
+    probe_filter: Option<[u32; 11]>,
     /// The id of the texture in the draw lists' first slot. The other slots follow it.
     first_texture: u32,
     /// The texture that the draw lists made in each slot, with the size it was made at and, for a
@@ -1466,6 +1479,7 @@ impl FrameGraph {
     /// passes draw color in the format of the canvas output's scene color, and the scene's color
     /// and depth targets have the samples of its anti-aliasing mode. Targets that live within one
     /// render pass are transient when `transient_attachments` says the device has them.
+    #[optimize(size)]
     pub(crate) fn new(
         gpu_culling: bool,
         canvas: CanvasOutput,
@@ -1641,6 +1655,11 @@ impl FrameGraph {
             bounce_ids: ids.bounce,
             bounce: None,
             bounce_built: false,
+            estimate: None,
+            estimate_built: false,
+            bounce_measure: BounceMeasure::new(ids.bounce.measure),
+            measure_frame: None,
+            measure_built: false,
             last_view: None,
             views: 0,
             debug_lines: None,
@@ -1940,7 +1959,7 @@ impl FrameGraph {
     /// The screen texture's grid as a share of the render size: the largest scale of the features
     /// that draw on it.
     fn screen_scale(&self) -> f32 {
-        let ao = if self.screen_draws() {
+        let ao = if self.screen_draws() || self.estimate_draws() {
             self.ao_scale
         } else {
             0.0
@@ -1951,6 +1970,15 @@ impl FrameGraph {
             0.0
         };
         ao.max(ssr)
+    }
+
+    /// The drawn corner of screen-space reflections' trace: the screen texture's grid at their own
+    /// scale, which stays below the grid's when ambient occlusion, contact shadows or bounce light
+    /// draw it larger. The pyramid and the march keep to the grid, and each traced texel stands
+    /// for a block of it, so a smaller scale casts fewer rays.
+    fn trace_corner(&self) -> (u32, u32) {
+        let screen = self.screen_scale();
+        ao::corner(self.canvas, self.scale, self.ssr_scale.min(screen))
     }
 
     /// Turns screen-space reflections on with what their trace draws with, and the size of their
@@ -1976,12 +2004,25 @@ impl FrameGraph {
     /// Turns screen-space bounce light on with what its steps draw with, or off with `None`, for
     /// the next frames. The passes are declared again only when it turns on or off. The light
     /// draws on the screen texture's grid, which ambient occlusion's steps leave, so it keeps
-    /// those steps running too.
+    /// those steps running too. A frame of the 8-bit path's estimate turns the estimate on in its
+    /// place, which draws nothing that the picture shows.
     pub(crate) fn set_bounce(&mut self, frame: Option<BounceFrame>) {
-        if frame.is_some() != self.bounce.is_some() {
+        let (frame, estimate) = match frame {
+            Some(estimate) if estimate.estimate.is_some() => (None, Some(estimate)),
+            frame => (frame, None),
+        };
+        if frame.is_some() != self.bounce.is_some() || estimate.is_some() != self.estimate.is_some()
+        {
             self.declared = false;
         }
         self.bounce = frame;
+        self.estimate = estimate;
+    }
+
+    /// True while the 8-bit path's estimate of the bounce light runs for its measure: the page
+    /// counts the measure, and the estimate's pipelines are built.
+    fn estimate_draws(&self) -> bool {
+        self.estimate.is_some() && self.estimate_built
     }
 
     /// True while screen-space bounce light draws: the quality settings asked for it, and its
@@ -1989,6 +2030,34 @@ impl FrameGraph {
     /// the surface term that it reads.
     pub(crate) fn bounce_draws(&self) -> bool {
         self.bounce.is_some() && self.bounce_built && self.draws_surface_mask()
+    }
+
+    /// Readies the bounce light's measure with `frame` while the page asks for it, which counts
+    /// while its run is not 0, or forgets it with `None`. A count reads only frames that draw the
+    /// bounce light.
+    pub(crate) fn set_bounce_measure(&mut self, frame: Option<MeasureFrame>) {
+        self.measure_frame = frame;
+    }
+
+    /// True while the page asks for the bounce light's measure in a frame that asks for the light:
+    /// the frame may still move between HDR color and the 8-bit path, so a still view does not
+    /// count it as finished.
+    pub(crate) fn bounce_measuring(&self) -> bool {
+        self.measure_frame.is_some_and(|frame| frame.run != 0)
+            && (self.bounce.is_some() || self.estimate.is_some())
+    }
+
+    /// True while a count of the bounce light's measure is on its way back.
+    pub(crate) fn bounce_measure_pending(&self) -> bool {
+        self.bounce_measure.pending()
+    }
+
+    /// Takes the count of the bounce light's measure that came back, once the page saw its control
+    /// slot rise: the texels that the light changes and the texels read, or nothing when no count
+    /// was on its way or it belongs to an earlier run.
+    pub(crate) fn take_bounce_measure(&mut self) -> Option<(u32, u32)> {
+        let run = self.measure_frame.map_or(0, |frame| frame.run);
+        self.bounce_measure.take(run)
     }
 
     /// Screen-space bounce light's steps, made when first asked for.
@@ -2000,7 +2069,10 @@ impl FrameGraph {
     /// True while the frame copies the camera's opaque color: for surfaces that let light through,
     /// or for screen-space reflections and bounce light, which read it in the next frame.
     fn copy_wanted(&self) -> bool {
-        self.transmission_wanted || self.ssr.is_some() || self.bounce.is_some()
+        self.transmission_wanted
+            || self.ssr.is_some()
+            || self.bounce.is_some()
+            || self.estimate.is_some()
     }
 
     /// Writes the screen texture's grid and screen-space reflections' values into the camera's
@@ -2243,7 +2315,7 @@ impl FrameGraph {
         } else {
             0
         };
-        let ao = if self.screen_draws() || self.ssr_draws() {
+        let ao = if self.screen_draws() || self.ssr_draws() || self.estimate_draws() {
             AoPass::UPLOAD_BYTES
         } else {
             0
@@ -2253,8 +2325,13 @@ impl FrameGraph {
         } else {
             0
         };
-        let bounce = if self.bounce_draws() {
+        let bounce = if self.bounce_draws() || self.estimate_draws() {
             BouncePass::UPLOAD_BYTES
+                + if self.measure_frame.is_some() {
+                    BounceMeasure::UPLOAD_BYTES
+                } else {
+                    0
+                }
         } else {
             0
         };
@@ -2717,11 +2794,13 @@ impl FrameGraph {
         }
     }
 
-    /// Gives the frame the camera's cloud step, or none with `None`. The 8-bit path keeps no
-    /// history. The passes are declared again only when the step starts or stops.
+    /// Gives the frame the camera's cloud step, or none with `None`. The histories hold the
+    /// clouds' light in targets of their own, and the camera's draw tone maps what it reads from
+    /// them as it tone maps the sky, so the 8-bit path keeps them as HDR color does. The passes are
+    /// declared again only when the step starts or stops.
     pub(crate) fn set_clouds(&mut self, clouds: Option<CloudFrame>) {
         let was = self.clouds.is_some();
-        self.clouds = clouds.filter(|_| self.scene_color.is_hdr());
+        self.clouds = clouds;
         self.clouds_restarted = false;
         if self.clouds.is_some() != was {
             self.declared = false;
@@ -3156,8 +3235,9 @@ impl FrameGraph {
     }
 
     /// True while the copy of the camera's opaque color draws: some object lets light through,
-    /// and the copy's pipeline is built. Until then such objects draw nothing either, as their
-    /// pipelines load from the same shader file.
+    /// and the copy's pipeline is built. Until then the camera's transparent pass leaves such
+    /// objects out (`SortedRows::leaves_out_transmission`): a pipeline of theirs can be built
+    /// before the copy's, and would draw them with nothing behind them.
     pub(crate) fn transmission_draws(&self) -> bool {
         self.transmission_wanted && self.transmission_built
     }
@@ -3231,6 +3311,7 @@ impl FrameGraph {
     /// `scene`, or `None` where the device cannot draw the layer.
     pub(crate) fn moment_targets(&self, scene: PassTargets) -> Option<PassTargets> {
         self.moment_targets.then_some(PassTargets {
+            permutation: scene.permutation & !permutation::TONE_MAP,
             color_format: moment::STORE_FORMAT,
             depth_format: DEPTH_FORMAT,
             samples: 1,
@@ -3250,9 +3331,12 @@ impl FrameGraph {
     }
 
     /// The textures of the camera's weighted layer, for the pipelines of a pass whose targets are
-    /// `scene`, or `None` where the device cannot draw the layer.
+    /// `scene`, or `None` where the device cannot draw the layer. The sums hold the surfaces' light
+    /// on every path, so the 8-bit path's builds leave out the output transform here, and the
+    /// composite applies it.
     pub(crate) fn weighted_targets(&self, scene: PassTargets) -> Option<PassTargets> {
         self.weighted_targets.then_some(PassTargets {
+            permutation: scene.permutation & !permutation::TONE_MAP,
             color_format: weighted::SUM_FORMAT,
             depth_format: DEPTH_FORMAT,
             samples: 1,
@@ -3701,6 +3785,7 @@ impl FrameGraph {
     /// cascade's and each shadow tile's culling and shadow passes, each view's depth prepass with
     /// the prepass and its opaque pass, the debug lines pass, which is off, each view's
     /// transparent pass, then the resolve pass and the final pass, of which one runs.
+    #[optimize(size)]
     fn declare(&mut self, views: &[View], names: &[ViewNames]) {
         self.graph.clear();
         self.roles.clear();
@@ -4056,9 +4141,11 @@ impl FrameGraph {
                 .creates(TAA_OPAQUE, Target::color(taa::FORMAT));
             self.add(copy, Role::Taa(taa::OPAQUE_STEP as u8));
         }
-        self.transmission_declared =
-            (self.transmission_draws() || self.ssr_draws() || self.bounce_draws())
-                && !views.is_empty();
+        self.transmission_declared = (self.transmission_draws()
+            || self.ssr_draws()
+            || self.bounce_draws()
+            || self.estimate_draws())
+            && !views.is_empty();
         if self.transmission_declared {
             // The copy reads the scene color and depth as the opaque pass and the debug lines
             // leave them, before the transparent pass draws into them. For screen-space
@@ -4076,6 +4163,9 @@ impl FrameGraph {
                 copy.optional().creates(TRANSMISSION_COLOR, target)
             };
             self.add(copy, Role::TransmissionCopy);
+            if self.estimate_draws() {
+                self.declare_estimate();
+            }
         }
         self.particle_depth_declared = self.particle_depth_draws() && !views.is_empty();
         if self.particle_depth_declared {
@@ -4938,6 +5028,50 @@ impl FrameGraph {
         }
     }
 
+    /// Declares the 8-bit path's estimate of the bounce light after the camera's color copy, which
+    /// it reads as the opaque pass left it. Where no prepass ran ambient occlusion's steps, the
+    /// depth copy takes the scene depth as the opaque pass left it, and the horizon step its
+    /// normals. The estimate takes the trace's place, and the denoise writes the estimate's own
+    /// target, which only the measure reads.
+    #[optimize(size)]
+    fn declare_estimate(&mut self) {
+        let no_clear = !self.gpu_culling;
+        let step = |name: &'static str, target: &'static str, format: u32| {
+            let pass = Pass::new(name, PassKind::Fullscreen).size(ao::SIZE);
+            if no_clear {
+                pass.creates_overwriting(target, Target::color(format))
+            } else {
+                pass.creates(target, Target::color(format))
+            }
+        };
+        if !self.screen_draws() {
+            self.ao_steps();
+            if !self.ssr_draws() {
+                let depth = step(AO_PASSES[0], AO_TARGETS[0], ao::FORMATS[0]);
+                self.add(depth.reads_so_far(SCENE_DEPTH), Role::Ao(0));
+            }
+            let horizon = step(AO_PASSES[1], AO_TARGETS[1], ao::FORMATS[1]);
+            self.add(horizon.reads(AO_TARGETS[0]), Role::Ao(1));
+        }
+        let trace = Pass::new(BOUNCE_PASSES[0], PassKind::Fullscreen)
+            .size(ao::SIZE)
+            .reads(AO_TARGETS[0])
+            .reads(AO_TARGETS[1])
+            .reads_so_far(TRANSMISSION_COLOR)
+            .creates(BOUNCE_RAW, Target::color(bounce::FORMAT).array());
+        self.add(trace, Role::Bounce(0));
+        let denoise = Pass::new(BOUNCE_PASSES[1], PassKind::Fullscreen)
+            .size(ao::SIZE)
+            .reads(BOUNCE_RAW)
+            .reads(AO_TARGETS[0])
+            .reads(AO_TARGETS[1])
+            .creates(
+                BOUNCE_ESTIMATE,
+                Target::color(bounce::FORMAT).array().shown(),
+            );
+        self.add(denoise, Role::Bounce(1));
+    }
+
     /// Declares the camera's weighted layer after its transparent pass (see [`crate::weighted`]).
     /// The weighted pass draws into its two sums with the scene's depth as its depth target. A
     /// scene of one sample lends its own depth. A multisampled scene's pass creates a depth target
@@ -5538,11 +5672,13 @@ impl FrameGraph {
     /// draw once their pipelines are built, by `pipelines_built`, the newest frame that the thread
     /// that draws drew with every pipeline built. Until then the frame keeps its passes without
     /// them: a pass whose pipeline still builds, or waits for its shader file, draws nothing, and a
-    /// final pass that draws nothing leaves the canvas without its frame.
+    /// final pass that draws nothing leaves the canvas without its frame. The joined effects go by
+    /// `joins_built` instead (see [`crate::frame::FrameInput::joins_built`]).
     pub(crate) fn request_pipelines(
         &mut self,
         pipelines: &mut PipelineCache,
         pipelines_built: u32,
+        joins_built: u32,
     ) {
         let wanted = self.bloom_wanted();
         let final_bloom = self.final_pass.request_pipeline(pipelines, wanted);
@@ -5579,10 +5715,10 @@ impl FrameGraph {
                 pipelines,
                 &self.effects[..self.effect_count],
                 &self.effect_joins,
-                pipelines_built,
+                joins_built,
             );
         }
-        self.request_effect_joins(pipelines, pipelines_built);
+        self.request_effect_joins(pipelines, joins_built);
         let built = match (wanted, final_bloom, self.bloom_pass.as_mut()) {
             (true, Some(final_bloom), Some(bloom)) => {
                 let (down, up) = bloom.request_pipelines(pipelines);
@@ -5642,11 +5778,12 @@ impl FrameGraph {
                 .request_pipelines(pipelines, fog.clouds, pipelines_built)
         });
         self.note_built(BuiltGroup::Fog, fog_built, FrameGraph::declare_again);
-        let steps_built = (self.screen_steps() || self.ssr.is_some()) && {
-            let steps = self.ao_steps();
-            steps.request_pipelines(pipelines);
-            pipelines.all_built(steps.pipeline_ids(), pipelines_built)
-        };
+        let steps_built = (self.screen_steps() || self.ssr.is_some() || self.estimate.is_some())
+            && {
+                let steps = self.ao_steps();
+                steps.request_pipelines(pipelines);
+                pipelines.all_built(steps.pipeline_ids(), pipelines_built)
+            };
         let ssr_built = self.ssr.is_some()
             && {
                 let steps = self.ssr_steps();
@@ -5700,25 +5837,49 @@ impl FrameGraph {
                 self.declared = false;
             }
         }
-        let bounce_built = self.bounce.is_some()
-            && {
-                let steps = self.bounce_steps();
-                steps.request_pipelines(pipelines);
-                pipelines.all_built(steps.pipeline_ids(), pipelines_built)
+        for estimate in [false, true] {
+            let asked = if estimate {
+                self.estimate.is_some()
+            } else {
+                self.bounce.is_some()
+            };
+            let built = asked
+                && {
+                    let steps = self.bounce_steps();
+                    steps.request_pipelines(pipelines, estimate);
+                    pipelines.all_built(steps.pipeline_ids(estimate), pipelines_built)
+                }
+                && steps_built
+                && transmission_built;
+            let was = (self.bounce_draws(), self.estimate_draws());
+            if estimate {
+                self.estimate_built = built;
+            } else {
+                self.bounce_built = built;
             }
-            && steps_built
-            && transmission_built;
-        if bounce_built != self.bounce_built {
-            let was = self.bounce_draws();
-            self.bounce_built = bounce_built;
-            if self.bounce_draws() != was {
+            if (self.bounce_draws(), self.estimate_draws()) != was {
                 self.declared = false;
             }
         }
+        // The measure's pipeline is asked for only while the page readies the measure, behind the
+        // first frame like the other late pipelines, so a count that starts later finds it built.
+        // Held frames, which are all recorded before the thread that draws reports one drawn, ask
+        // for it with the frames that count. A frame counts nothing until it is built.
+        let counts = self.measure_frame.is_some_and(|frame| frame.run != 0);
+        self.measure_built = self.measure_frame.is_some()
+            && (self.bounce.is_some() || self.estimate.is_some())
+            && (pipelines_built != 0 || counts)
+            && {
+                let id = self.bounce_measure.request_pipeline(pipelines);
+                pipelines.built(id, pipelines_built)
+            };
         let weighted_built = self.weighted_wanted && {
-            let composite =
-                self.weighted
-                    .request_composite(pipelines, self.scene_color.format(), self.samples);
+            let composite = self.weighted.request_composite(
+                pipelines,
+                self.scene_color.format(),
+                self.samples,
+                !self.scene_color.is_hdr(),
+            );
             let depth = self
                 .weighted_copies_depth()
                 .then(|| self.weighted.request_depth(pipelines, DEPTH_FORMAT));
@@ -5745,9 +5906,12 @@ impl FrameGraph {
         self.note_built(BuiltGroup::Single, single_built, FrameGraph::declare_again);
         let moment_built = self.moment_wanted && {
             let format = self.scene_color.format();
-            let composite = self
-                .moment
-                .request_composite(pipelines, format, self.samples);
+            let composite = self.moment.request_composite(
+                pipelines,
+                format,
+                self.samples,
+                !self.scene_color.is_hdr(),
+            );
             let (edges, blend, resolve) = self.moment.request_aliasing(pipelines, format);
             let depth = self
                 .moment_copies_depth()
@@ -6822,10 +6986,14 @@ impl FrameGraph {
         arena: &mut UploadArena,
     ) -> Result<(), RecordError> {
         let screen = self.screen_draws();
-        let projection = match (screen, self.ssr.filter(|_| self.ssr_draws())) {
-            (true, _) => self.projection,
-            (false, Some(frame)) => frame.projection,
-            (false, None) => return Ok(()),
+        // The estimate runs the depth copy and the horizon step after the opaque pass, where no
+        // prepass ran them.
+        let estimate = self.estimate.filter(|_| !screen && self.estimate_draws());
+        let projection = match (screen, self.ssr.filter(|_| self.ssr_draws()), estimate) {
+            (true, ..) => self.projection,
+            (false, Some(frame), _) => frame.projection,
+            (false, None, Some(frame)) => frame.projection,
+            (false, None, None) => return Ok(()),
         };
         let (ao, contact) = if screen {
             (self.ao, self.contact)
@@ -6838,10 +7006,11 @@ impl FrameGraph {
         };
         let depth = id(AO_TARGETS[0]);
         let reflects = self.ssr_draws();
+        let traced = reflects.then(|| self.trace_corner());
         // The reflections' binding is an array of layers, so the blank array stands in while the
         // reflections draw none.
         let blank = self.ao_ids.blank;
-        let sources: StepSources = if screen {
+        let sources: StepSources = if screen || estimate.is_some() {
             let horizon = id(AO_TARGETS[1]);
             let trace = if reflects {
                 id(SSR_TARGETS[ssr::LEVELS])
@@ -6871,7 +7040,7 @@ impl FrameGraph {
             .as_mut()
             .expect("ambient occlusion's steps exist once it is declared");
         pass.prepare(
-            list, arena, ao, contact, projection, canvas, scale, grid, &sources, reflects, made,
+            list, arena, ao, contact, projection, canvas, scale, grid, &sources, traced, made,
         )
     }
 
@@ -6895,9 +7064,11 @@ impl FrameGraph {
             sources[level] = id(SSR_TARGETS[level - 1]);
         }
         let grid = ao::corner(self.canvas, self.scale, self.screen_scale());
+        let traced = self.trace_corner();
         let (canvas, scale, made) = (self.canvas, self.scale, self.textures_made);
-        self.ssr_steps()
-            .prepare(list, arena, &frame, canvas, scale, grid, &sources, made)
+        self.ssr_steps().prepare(
+            list, arena, &frame, canvas, scale, grid, traced, &sources, made,
+        )
     }
 
     /// Records screen-space bounce light's objects and settings while it draws, and binds its steps
@@ -6907,7 +7078,16 @@ impl FrameGraph {
         list: &mut DrawList,
         arena: &mut UploadArena,
     ) -> Result<(), RecordError> {
-        let Some(frame) = self.bounce.filter(|_| self.bounce_draws()) else {
+        let estimating = self.estimate_draws();
+        let drawn = if self.bounce_draws() {
+            Some(false)
+        } else {
+            estimating.then_some(true)
+        };
+        self.bounce_measure.note_frame(drawn);
+        let Some(frame) =
+            (self.bounce.filter(|_| self.bounce_draws())).or(self.estimate.filter(|_| estimating))
+        else {
             return Ok(());
         };
         let id = |name: &str| {
@@ -6916,14 +7096,32 @@ impl FrameGraph {
         };
         let depth = id(AO_TARGETS[0]);
         let normals = id(AO_TARGETS[1]);
-        let mask = id(SURFACE_MASK);
+        // The estimate reads no surface term, as no prepass writes one, and the measure reads its
+        // own target: the depth copy stands in for the term.
+        let (screen, mask) = if estimating {
+            (id(BOUNCE_ESTIMATE), depth)
+        } else {
+            (id(AO_TARGETS[ao::STEPS - 1]), id(SURFACE_MASK))
+        };
         let copy = id(TRANSMISSION_COLOR);
         let raw = id(BOUNCE_RAW);
         let sources = [[depth, normals, copy, mask], [depth, normals, raw, mask]];
         let corner = ao::corner(self.canvas, self.scale, self.screen_scale());
         let (canvas, scale, made) = (self.canvas, self.scale, self.textures_made);
         self.bounce_steps()
-            .prepare(list, arena, &frame, canvas, scale, corner, &sources, made)
+            .prepare(list, arena, &frame, canvas, scale, corner, &sources, made)?;
+        self.bounce_measure.prepare(
+            list,
+            arena,
+            &frame,
+            self.measure_frame,
+            self.measure_built,
+            canvas,
+            scale,
+            corner,
+            [depth, normals, screen, mask],
+            made,
+        )
     }
 
     /// Makes each texture of the plan whose shape or size differs from what the draw lists made,
@@ -7116,9 +7314,17 @@ impl FrameGraph {
         self.first_texture + LAYER_VIEWS + first_view + layer
     }
 
-    /// Sets the frame's reflection probe filter, which [`Self::record`] records.
-    pub(crate) fn set_probe_filter(&mut self, filter: Option<[u32; 10]>) {
-        self.probe_filter = filter;
+    /// Sets the frame's reflection probe filter, which [`Self::record`] records, and fills its last
+    /// word, how the capture views' targets hold their light: 0 as it is on HDR color, and on the
+    /// 8-bit path encoded, 1 in sRGB textures where a copy fills each target and 2 as the sRGB
+    /// code where a view draws into its target directly.
+    pub(crate) fn set_probe_filter(&mut self, filter: Option<[u32; 11]>) {
+        let encoded =
+            u32::from(self.scene_color.encodes_captures()) << u32::from(self.view_copies.is_none());
+        self.probe_filter = filter.map(|mut words| {
+            words[10] = encoded;
+            words
+        });
     }
 
     /// Records the plan's render and compute passes, then `finish`'s commands after them, such as
@@ -7357,6 +7563,17 @@ impl FrameGraph {
                     if finals && let Some(meter) = self.exposure_pass.as_ref() {
                         meter.record(list)?;
                     }
+                    // The bounce light's measure counts the screen texture that the camera's
+                    // opaque pass is about to read, once the denoise has written it.
+                    let opaque = passes.iter().any(|&pass| {
+                        matches!(self.roles[pass.index()], Role::Opaque(ViewId::CAMERA))
+                    });
+                    if opaque
+                        && !self.estimate_draws()
+                        && let Some(measure) = self.measure_frame
+                    {
+                        self.bounce_measure.record(list, measure.slot)?;
+                    }
                     // Local exposure reads the meter's texel, so its steps come after the meter's.
                     if finals && let Some(steps) = self.local_exposure_pass.as_ref() {
                         steps.record(list)?;
@@ -7435,7 +7652,7 @@ impl FrameGraph {
                                 let corner = if step < ssr::LEVELS {
                                     ssr::level_corner(grid, step + 1)
                                 } else {
-                                    grid
+                                    self.trace_corner()
                                 };
                                 self.ssr_pass
                                     .as_ref()
@@ -7450,6 +7667,7 @@ impl FrameGraph {
                                     list,
                                     usize::from(step),
                                     ao::corner(self.canvas, self.scale, self.screen_scale()),
+                                    self.estimate_draws(),
                                 )?,
                             Role::Effect(index) => {
                                 let unit = self.effect_units[usize::from(index)];
@@ -7515,7 +7733,11 @@ impl FrameGraph {
                                 }
                                 record(list, Role::Weighted)?;
                             }
-                            Role::WeightedComposite => self.weighted.record_composite(list)?,
+                            Role::WeightedComposite => {
+                                self.weighted.record_composite(list, |list| {
+                                    record(list, Role::WeightedComposite)
+                                })?
+                            }
                             Role::Single => {
                                 self.single.record_depth(list)?;
                                 record(list, Role::Single)?;
@@ -7528,7 +7750,11 @@ impl FrameGraph {
                                 record(list, Role::Moment)?;
                             }
                             Role::MomentColour => record(list, Role::MomentColour)?,
-                            Role::MomentComposite => self.moment.record_composite(list)?,
+                            Role::MomentComposite => {
+                                self.moment.record_composite(list, |list| {
+                                    record(list, Role::MomentComposite)
+                                })?
+                            }
                             Role::MomentSmaaEdges => self.moment.record_edges(list)?,
                             Role::MomentSmaaBlend => self.moment.record_blend(list)?,
                             Role::MomentSmaaResolve => self.moment.record_resolve(list)?,
@@ -7541,6 +7767,15 @@ impl FrameGraph {
                     }
                     list.push(Op::EndRenderPass, &[])?;
                     self.make_transmission_levels(list, passes)?;
+                    // The estimate's measure counts the target that its denoise just wrote.
+                    if self.estimate_draws()
+                        && passes
+                            .iter()
+                            .any(|&pass| matches!(self.roles[pass.index()], Role::Bounce(1)))
+                        && let Some(measure) = self.measure_frame
+                    {
+                        self.bounce_measure.record(list, measure.slot)?;
+                    }
                     if swapped_step {
                         marks.push(step_start..list.len());
                     }
@@ -7935,6 +8170,7 @@ impl FrameGraph {
         if let Some(ssr) = self.ssr_pass.as_mut() {
             ssr.reset_gpu();
         }
+        self.bounce_measure.reset_gpu();
         if let Some(bounce) = self.bounce_pass.as_mut() {
             bounce.reset_gpu();
         }
@@ -8331,7 +8567,7 @@ mod tests {
         reflection.follow_camera(1, 1);
         frames.sync(&[View::default(), reflection]);
         // A device's first frame counts the second step's build as built, so the frame may drop.
-        frames.request_pipelines(&mut PipelineCache::default(), 0);
+        frames.request_pipelines(&mut PipelineCache::default(), 0, 0);
         let mut list = DrawList::with_capacity(256);
         let half = RenderScale::from_thousandths(500);
         let made = |frames: &FrameGraph| {
@@ -8684,7 +8920,7 @@ mod tests {
             .upload(&mut list, &mut arena, Output::default(), Grading::default())
             .unwrap();
         // The final pass asks for its pipeline before it records, as the thread that draws does.
-        frames.request_pipelines(&mut PipelineCache::default(), 0);
+        frames.request_pipelines(&mut PipelineCache::default(), 0, 0);
         let mut calls = Vec::new();
         list.clear();
         frames
@@ -8987,8 +9223,9 @@ mod tests {
                     bounce: crate::bounce::Bounce::default(),
                     projection: (Mat4::default(), Mat4::default()),
                     mirrors: Default::default(),
+                    estimate: None,
                 }));
-                frames.request_pipelines(&mut PipelineCache::default(), 0);
+                frames.request_pipelines(&mut PipelineCache::default(), 0, 0);
             }
             let textures = frames.made.len();
             // Each view takes its image, its depth and copies of their own of one sample at least.
@@ -9226,7 +9463,7 @@ mod tests {
         }));
         frames.sync(&[View::default()]);
         frames.set_motion(true, None);
-        frames.request_pipelines(&mut PipelineCache::default(), 0);
+        frames.request_pipelines(&mut PipelineCache::default(), 0, 0);
         frames.allow_motion(true, true);
         frames.set_picking(true);
         let mut list = DrawList::with_capacity(4096);
@@ -9344,12 +9581,12 @@ mod tests {
         frames.sync(&[View::default()]);
         let mut list = DrawList::with_capacity(8192);
         let mut pipelines = PipelineCache::default();
-        frames.request_pipelines(&mut pipelines, 1);
+        frames.request_pipelines(&mut pipelines, 1, 1);
         frames
             .prepare(&mut list, (64, 64), RenderScale::FULL)
             .unwrap();
         pipelines.create_new(&mut list, 2).unwrap();
-        frames.request_pipelines(&mut pipelines, 2);
+        frames.request_pipelines(&mut pipelines, 2, 2);
         frames
             .prepare(&mut list, (64, 64), RenderScale::FULL)
             .unwrap();
@@ -9399,7 +9636,7 @@ mod tests {
         frames.set_scaling(true, RenderScale::from_thousandths(500));
         frames.sync(&[View::default(), fullscreen(PassSource::None, true)]);
         // A device's first frame counts the second step's build as built, so the frame may drop.
-        frames.request_pipelines(&mut PipelineCache::default(), 0);
+        frames.request_pipelines(&mut PipelineCache::default(), 0, 0);
         let mut list = DrawList::with_capacity(256);
         frames
             .prepare(&mut list, (64, 48), RenderScale::from_thousandths(500))
@@ -9497,7 +9734,7 @@ mod tests {
         frames
             .prepare(&mut list, (64, 64), RenderScale::FULL)
             .unwrap();
-        frames.request_pipelines(&mut pipelines, 0);
+        frames.request_pipelines(&mut pipelines, 0, 0);
         frames.sync(&[View::default()]);
         frames
             .prepare(&mut list, (64, 64), RenderScale::FULL)
@@ -9670,6 +9907,12 @@ mod tests {
         bounce: BounceIds {
             buffer: 25,
             first_group: 230,
+            measure: crate::bounce::MeasureIds {
+                block: 3001,
+                read: 3002,
+                counts: 3003,
+                group: 232,
+            },
         },
         weighted: WeightedIds { first_group: 140 },
         single: SingleIds { first_group: 280 },
@@ -10084,9 +10327,9 @@ mod tests {
             frames.set_moment(true);
             let mut list = DrawList::with_capacity(65536);
             let mut pipelines = PipelineCache::default();
-            frames.request_pipelines(&mut pipelines, 1);
+            frames.request_pipelines(&mut pipelines, 1, 1);
             pipelines.create_new(&mut list, 2).unwrap();
-            frames.request_pipelines(&mut pipelines, 2);
+            frames.request_pipelines(&mut pipelines, 2, 2);
             assert!(frames.moment_draws());
             // The first declaration with the layer, then the declarations again that a step to a
             // lighter preset makes: a render scale below the canvas's, and a setting that
@@ -10200,7 +10443,7 @@ mod tests {
         frames.set_bloom(Some(Bloom::default()), ChainFrame::default());
         frames.set_tone_curve(Some(CUSTOM));
         let mut pipelines = PipelineCache::default();
-        frames.request_pipelines(&mut pipelines, 0);
+        frames.request_pipelines(&mut pipelines, 0, 0);
         let templates: Vec<u32> = pipelines.keys().iter().map(|key| key.template).collect();
         // The curve's plain and bloom builds come first, and the first step draws with the bloom
         // one. Neither step keeps a build of the pass's own curves.
@@ -10223,7 +10466,7 @@ mod tests {
             frames.set_scaling(true, scale);
             frames.set_sharpen(sharpen);
             let mut pipelines = PipelineCache::default();
-            frames.request_pipelines(&mut pipelines, pipelines_built);
+            frames.request_pipelines(&mut pipelines, pipelines_built, pipelines_built);
             upscales(&pipelines)
         };
         let half = RenderScale::from_thousandths(500);
@@ -10744,7 +10987,7 @@ mod tests {
 
         let chain = ChainFrame::default();
         frames.set_bloom(Some(Bloom::default()), chain);
-        frames.request_pipelines(&mut PipelineCache::default(), 0);
+        frames.request_pipelines(&mut PipelineCache::default(), 0, 0);
         frames
             .prepare(&mut list, canvas, RenderScale::FULL)
             .unwrap();
@@ -10781,7 +11024,7 @@ mod tests {
             .upload(&mut list, &mut arena, output, Grading::default())
             .unwrap();
         frames.set_scaling(true, RenderScale::from_thousandths(500));
-        frames.request_pipelines(&mut PipelineCache::default(), 0);
+        frames.request_pipelines(&mut PipelineCache::default(), 0, 0);
         let only_uploads =
             |frames: &mut FrameGraph, list: &mut DrawList, arena: &mut UploadArena| {
                 list.clear();
@@ -10860,7 +11103,7 @@ mod tests {
             },
         );
         frames.sync(&[View::default()]);
-        frames.request_pipelines(&mut PipelineCache::default(), 0);
+        frames.request_pipelines(&mut PipelineCache::default(), 0, 0);
         frames
             .prepare(&mut list, canvas, RenderScale::FULL)
             .unwrap();
@@ -10907,9 +11150,9 @@ mod tests {
         frames.sync(&[View::default()]);
         let mut pipelines = PipelineCache::default();
         // Bloom draws once a frame drew with its pipelines built.
-        frames.request_pipelines(&mut pipelines, 0);
+        frames.request_pipelines(&mut pipelines, 0, 0);
         pipelines.create_new(&mut list, 1).unwrap();
-        frames.request_pipelines(&mut pipelines, 1);
+        frames.request_pipelines(&mut pipelines, 1, 1);
         frames
             .prepare(&mut list, canvas, RenderScale::FULL)
             .unwrap();
@@ -10996,7 +11239,7 @@ mod tests {
         frames.sync(&[View::default()]);
         let mut list = DrawList::with_capacity(8192);
         let mut pipelines = PipelineCache::default();
-        frames.request_pipelines(&mut pipelines, 1);
+        frames.request_pipelines(&mut pipelines, 1, 1);
         pipelines.create_new(&mut list, 1).unwrap();
         frames
             .prepare(&mut list, canvas, RenderScale::FULL)
@@ -11008,7 +11251,7 @@ mod tests {
 
         // Off, the frame declares, asks for and uploads nothing of depth of field.
         frames.set_dof(None);
-        frames.request_pipelines(&mut pipelines, 1);
+        frames.request_pipelines(&mut pipelines, 1, 1);
         frames
             .prepare(&mut list, canvas, RenderScale::FULL)
             .unwrap();
@@ -11027,13 +11270,13 @@ mod tests {
         frames.set_bloom(Some(Bloom::default()), ChainFrame::default());
         frames.set_dof(Some(dof_frame()));
         frames.sync(&[View::default()]);
-        frames.request_pipelines(&mut pipelines, 1);
+        frames.request_pipelines(&mut pipelines, 1, 1);
         assert!(
             !frames.dof_draws(),
             "depth of field waits for its pipelines"
         );
         pipelines.create_new(&mut list, 2).unwrap();
-        frames.request_pipelines(&mut pipelines, 2);
+        frames.request_pipelines(&mut pipelines, 2, 2);
         assert!(frames.dof_draws());
         frames.sync(&[View::default()]);
         frames
@@ -11126,7 +11369,7 @@ mod tests {
             let mut list = DrawList::with_capacity(8192);
             let mut pipelines = PipelineCache::default();
             let mut draw = |frames: &mut FrameGraph, frame: u32| -> Vec<String> {
-                frames.request_pipelines(&mut pipelines, frame - 1);
+                frames.request_pipelines(&mut pipelines, frame - 1, frame - 1);
                 pipelines.create_new(&mut list, frame).unwrap();
                 frames.sync(&[View::default()]);
                 list.clear();
@@ -11210,11 +11453,11 @@ mod tests {
             parity: 1,
         }));
         let list_pipelines = |frames: &mut FrameGraph, pipelines: &mut PipelineCache| {
-            frames.request_pipelines(pipelines, 1);
+            frames.request_pipelines(pipelines, 1, 1);
             pipelines
                 .create_new(&mut DrawList::with_capacity(8192), 2)
                 .unwrap();
-            frames.request_pipelines(pipelines, 2);
+            frames.request_pipelines(pipelines, 2, 2);
         };
         list_pipelines(&mut frames, &mut pipelines);
         frames.sync(&[View::default()]);
@@ -11303,10 +11546,10 @@ mod tests {
                 reset: true,
                 parity: 1,
             }));
-            frames.request_pipelines(&mut pipelines, 1);
+            frames.request_pipelines(&mut pipelines, 1, 1);
             assert!(!frames.taa_draws(), "it waits for its pipelines");
             pipelines.create_new(&mut list, 2).unwrap();
-            frames.request_pipelines(&mut pipelines, 2);
+            frames.request_pipelines(&mut pipelines, 2, 2);
             assert!(frames.taa_draws());
             frames.sync(&[View::default()]);
             frames
@@ -11356,7 +11599,7 @@ mod tests {
         frames.sync(&[View::default()]);
         frames.set_dof(Some(dof_frame()));
         let mut pipelines = PipelineCache::default();
-        frames.request_pipelines(&mut pipelines, 0);
+        frames.request_pipelines(&mut pipelines, 0, 0);
         assert!(!frames.dof_draws());
         assert!(
             pipelines
@@ -11383,7 +11626,7 @@ mod tests {
         frames.sync(&[View::default()]);
         let mut list = DrawList::with_capacity(8192);
         let mut pipelines = PipelineCache::default();
-        frames.request_pipelines(&mut pipelines, 1);
+        frames.request_pipelines(&mut pipelines, 1, 1);
         pipelines.create_new(&mut list, 1).unwrap();
         frames
             .prepare(&mut list, canvas, RenderScale::FULL)
@@ -11418,7 +11661,7 @@ mod tests {
         // Off, the frame declares, asks for, uploads and records nothing of the meter, and the
         // final pass binds the blank texel with its flag clear.
         frames.set_exposure(None);
-        frames.request_pipelines(&mut pipelines, 1);
+        frames.request_pipelines(&mut pipelines, 1, 1);
         assert_eq!(pipelines.keys().len(), keys);
         assert_eq!(frames.upload_bound(), bound);
         let commands = record(&mut frames, &mut list);
@@ -11437,12 +11680,12 @@ mod tests {
                 .create_exposure_pipelines(&mut list, 2, BuildsAhead::default(), 1)
                 .unwrap()
         );
-        frames.request_pipelines(&mut pipelines, 1);
+        frames.request_pipelines(&mut pipelines, 1, 1);
         assert!(
             !frames.exposure_draws(),
             "the meter waits for its pipelines"
         );
-        frames.request_pipelines(&mut pipelines, 2);
+        frames.request_pipelines(&mut pipelines, 2, 2);
         assert!(frames.exposure_draws());
         frames
             .prepare(&mut list, canvas, RenderScale::FULL)
@@ -11470,7 +11713,7 @@ mod tests {
 
         // Off again, the final pass binds the blank texel.
         frames.set_exposure(None);
-        frames.request_pipelines(&mut pipelines, 2);
+        frames.request_pipelines(&mut pipelines, 2, 2);
         let commands = record(&mut frames, &mut list);
         let final_group = commands
             .iter()
@@ -11497,7 +11740,7 @@ mod tests {
         let frame =
             |frames: &mut FrameGraph, list: &mut DrawList, pipelines: &mut PipelineCache| {
                 list.clear();
-                frames.request_pipelines(pipelines, 0);
+                frames.request_pipelines(pipelines, 0, 0);
                 frames.prepare(list, canvas, RenderScale::FULL).unwrap();
                 let mut arena = UploadArena::default();
                 arena.begin_frame().unwrap();
@@ -11573,7 +11816,7 @@ mod tests {
         frames.sync(&[View::default()]);
         frames.set_local_exposure(Some(LocalExposure::default()));
         let mut pipelines = PipelineCache::default();
-        frames.request_pipelines(&mut pipelines, 0);
+        frames.request_pipelines(&mut pipelines, 0, 0);
         assert!(!frames.local_exposure_built);
         assert!(frames.local_exposure_pass.is_none());
     }
@@ -11584,7 +11827,7 @@ mod tests {
         frames.sync(&[View::default()]);
         frames.set_exposure(Some(exposure_frame(crate::exposure::Meter::Downsample)));
         let mut pipelines = PipelineCache::default();
-        frames.request_pipelines(&mut pipelines, 0);
+        frames.request_pipelines(&mut pipelines, 0, 0);
         assert!(!frames.exposure_draws());
         assert!(
             pipelines.keys().is_empty()
@@ -11615,9 +11858,9 @@ mod tests {
         frames.set_bloom(Some(Bloom::default()), ChainFrame::default());
         frames.sync(&[View::default()]);
         let mut pipelines = PipelineCache::default();
-        frames.request_pipelines(&mut pipelines, 0);
+        frames.request_pipelines(&mut pipelines, 0, 0);
         pipelines.create_new(&mut list, 1).unwrap();
-        frames.request_pipelines(&mut pipelines, 1);
+        frames.request_pipelines(&mut pipelines, 1, 1);
         // As a frame does, the passes are declared after the pipelines are asked for, so the
         // effect declares its read of the chain once bloom's pipelines are built.
         frames.sync(&[View::default()]);
@@ -11656,9 +11899,9 @@ mod tests {
         frames.set_bloom(Some(Bloom::default()), ChainFrame::default());
         frames.sync(&[View::default()]);
         let mut pipelines = PipelineCache::default();
-        frames.request_pipelines(&mut pipelines, 0);
+        frames.request_pipelines(&mut pipelines, 0, 0);
         pipelines.create_new(&mut list, 1).unwrap();
-        frames.request_pipelines(&mut pipelines, 1);
+        frames.request_pipelines(&mut pipelines, 1, 1);
         frames.sync(&[View::default()]);
         frames
             .prepare(&mut list, canvas, RenderScale::FULL)
@@ -11701,9 +11944,9 @@ mod tests {
         frames.set_bloom(Some(Bloom::default()), ChainFrame::default());
         frames.sync(&[View::default()]);
         let mut pipelines = PipelineCache::default();
-        frames.request_pipelines(&mut pipelines, 0);
+        frames.request_pipelines(&mut pipelines, 0, 0);
         pipelines.create_new(&mut list, 1).unwrap();
-        frames.request_pipelines(&mut pipelines, 1);
+        frames.request_pipelines(&mut pipelines, 1, 1);
         frames.sync(&[View::default()]);
         frames
             .prepare(&mut list, canvas, RenderScale::FULL)
@@ -11711,7 +11954,7 @@ mod tests {
         assert!(frames.bloom_draws());
         // Bloom turns off under the effect: the frame still draws, and the effect reads blank.
         frames.set_bloom(None, ChainFrame::default());
-        frames.request_pipelines(&mut pipelines, 1);
+        frames.request_pipelines(&mut pipelines, 1, 1);
         frames.sync(&[View::default()]);
         frames
             .prepare(&mut list, canvas, RenderScale::FULL)
@@ -11722,7 +11965,7 @@ mod tests {
         assert_eq!(frames.effect_blooms()[0].textures, (0, 0));
         // Bloom turns on again: the effect waits for the chain and reads its level.
         frames.set_bloom(Some(Bloom::default()), ChainFrame::default());
-        frames.request_pipelines(&mut pipelines, 1);
+        frames.request_pipelines(&mut pipelines, 1, 1);
         frames.sync(&[View::default()]);
         frames
             .prepare(&mut list, canvas, RenderScale::FULL)
@@ -11778,7 +12021,7 @@ mod tests {
                      built: u32,
                      list: &mut DrawList| {
             frames.set_effects(&chain, joins, [0.0; 2], None);
-            frames.request_pipelines(pipelines, built);
+            frames.request_pipelines(pipelines, built, built);
             pipelines.create_new(list, built + 1).unwrap();
             frames.sync(&[View::default()]);
             frames.prepare(list, canvas, RenderScale::FULL).unwrap();
@@ -11889,6 +12132,61 @@ mod tests {
     }
 
     #[test]
+    fn effects_that_a_restart_adds_draw_alone_until_their_join_is_really_built() {
+        let canvas = (1280, 720);
+        let mut frames = frame_graph(format::RGBA16_FLOAT, Antialias::Msaa, true, false);
+        frames.sync(&[View::default()]);
+        let mut list = DrawList::with_capacity(8192);
+        frames
+            .prepare(&mut list, canvas, RenderScale::FULL)
+            .unwrap();
+        let effect = |template| Effect {
+            template,
+            depth: false,
+            bloom: None,
+            values: [0.0; effects::EFFECT_FLOATS],
+            maps: EffectMaps::NONE,
+        };
+        let chain = [effect(CUSTOM), effect(CUSTOM + 1)];
+        let mut joins = EffectJoins::default();
+        joins.groups[0] = (2, CUSTOM + 10);
+        joins.fold = Some((0, CUSTOM + 11));
+        let mut pipelines = PipelineCache::default();
+        let mut frame = |frame: u32, built: u32, joins_built: u32| {
+            frames.set_effects(&chain, &joins, [0.0; 2], None);
+            frames.request_pipelines(&mut pipelines, built, joins_built);
+            pipelines.create_new(&mut list, frame).unwrap();
+            frames.sync(&[View::default()]);
+            frames
+                .prepare(&mut list, canvas, RenderScale::FULL)
+                .unwrap();
+            let names = steps(&frames)
+                .into_iter()
+                .flatten()
+                .collect::<Vec<String>>();
+            let joined = pipelines
+                .keys()
+                .iter()
+                .any(|key| key.template >= CUSTOM + 10);
+            let passes = names
+                .iter()
+                .filter(|name| name.starts_with("Effect"))
+                .count();
+            (passes, joined)
+        };
+        // The frames of a restart count every pipeline as built, so the effects draw alone at once
+        // and hold the frame for their builds. Their join keeps the real state, so it asks for no
+        // pipeline until the effects are really built, and no frame counts a join as built before
+        // the thread that draws could report its build failed.
+        assert_eq!(frame(5, 0, 4), (2, false));
+        assert_eq!(frame(6, 0, 4), (2, false));
+        // Once the thread that draws drew the restart, the group and the fold ask, and draw once
+        // they are built.
+        assert_eq!(frame(7, 6, 6), (2, true));
+        assert_eq!(frame(8, 7, 7), (0, true));
+    }
+
+    #[test]
     fn the_8_bit_path_runs_no_effects() {
         let mut frames = frame_graph(format::CANVAS, Antialias::Msaa, true, false);
         let effect = Effect {
@@ -11909,20 +12207,20 @@ mod tests {
         frames.sync(&[View::default()]);
         let mut pipelines = PipelineCache::default();
         let mut list = DrawList::with_capacity(4096);
-        frames.request_pipelines(&mut pipelines, 0);
+        frames.request_pipelines(&mut pipelines, 0, 0);
         pipelines.create_new(&mut list, 1).unwrap();
         // The sketch turns bloom on in frame 5, after the thread that draws drew frame 3.
         frames.set_bloom(Some(Bloom::default()), ChainFrame::default());
-        frames.request_pipelines(&mut pipelines, 3);
+        frames.request_pipelines(&mut pipelines, 3, 3);
         pipelines.create_new(&mut list, 5).unwrap();
         assert!(!frames.bloom_draws(), "bloom waits for its pipelines");
         frames
             .prepare(&mut list, (320, 180), RenderScale::FULL)
             .unwrap();
         assert_eq!(steps(&frames).last().unwrap(), &["Final"]);
-        frames.request_pipelines(&mut pipelines, 4);
+        frames.request_pipelines(&mut pipelines, 4, 4);
         assert!(!frames.bloom_draws());
-        frames.request_pipelines(&mut pipelines, 5);
+        frames.request_pipelines(&mut pipelines, 5, 5);
         assert!(
             frames.bloom_draws(),
             "bloom draws once a frame drew them built"
@@ -11932,10 +12230,10 @@ mod tests {
             .unwrap();
         assert_eq!(steps(&frames).last().unwrap(), &["FinalBloom"]);
         frames.set_bloom(None, ChainFrame::default());
-        frames.request_pipelines(&mut pipelines, 6);
+        frames.request_pipelines(&mut pipelines, 6, 6);
         assert!(!frames.bloom_draws());
         frames.set_bloom(Some(Bloom::default()), ChainFrame::default());
-        frames.request_pipelines(&mut pipelines, 6);
+        frames.request_pipelines(&mut pipelines, 6, 6);
         assert!(frames.bloom_draws(), "built pipelines draw at once");
     }
 
@@ -11988,13 +12286,24 @@ mod tests {
     }
 
     #[test]
-    fn a_frame_without_a_high_range_scene_draws_the_clouds_with_no_history() {
+    fn the_8_bit_path_keeps_the_cloud_histories_as_hdr_color_does() {
         let mut list = DrawList::with_capacity(8192);
-        let mut frames = frame_graph(format::CANVAS, Antialias::Msaa, false, false);
-        let without = pass_names(&mut frames, &mut list);
-        frames.set_clouds(Some(CloudFrame::still(0, true)));
-        assert!(!frames.clouds_on());
-        assert_eq!(pass_names(&mut frames, &mut list), without);
+        for gpu_culling in [true, false] {
+            let names = |scene_color, list: &mut DrawList| {
+                let mut frames = frame_graph(scene_color, Antialias::Msaa, gpu_culling, false);
+                let without = pass_names(&mut frames, list);
+                frames.set_clouds(Some(CloudFrame::still(0, true)));
+                assert!(frames.clouds_on());
+                let with = pass_names(&mut frames, list);
+                assert_ne!(with, without);
+                with.into_iter()
+                    .filter(|name| CLOUD_PASSES.contains(&name.as_str()))
+                    .collect::<Vec<_>>()
+            };
+            let hdr = names(format::RGBA16_FLOAT, &mut list);
+            assert!(!hdr.is_empty());
+            assert_eq!(names(format::CANVAS, &mut list), hdr);
+        }
     }
 
     /// The names of the graph's passes for one camera view, in the order of its steps, as the
@@ -12019,7 +12328,7 @@ mod tests {
             assert_eq!(pass_names(&mut frames, &mut list), without);
             assert!(!frames.motion_draws());
 
-            frames.request_pipelines(&mut PipelineCache::default(), 0);
+            frames.request_pipelines(&mut PipelineCache::default(), 0, 0);
             let names = pass_names(&mut frames, &mut list);
             let motion: Vec<&str> = names
                 .iter()
@@ -12075,7 +12384,7 @@ mod tests {
             assert_eq!(steps(&frames), without);
 
             frames.set_outline(Some(Outline::default()), true);
-            frames.request_pipelines(&mut PipelineCache::default(), 0);
+            frames.request_pipelines(&mut PipelineCache::default(), 0, 0);
             frames
                 .prepare(&mut list, (320, 180), RenderScale::FULL)
                 .unwrap();
@@ -12255,7 +12564,7 @@ mod tests {
                 frames.depth_prepass(),
                 "ambient occlusion needs the prepass's depth"
             );
-            frames.request_pipelines(&mut PipelineCache::default(), 0);
+            frames.request_pipelines(&mut PipelineCache::default(), 0, 0);
             frames.sync(&[View::default(), shown()]);
             frames
                 .prepare(&mut list, (320, 180), RenderScale::FULL)
@@ -12435,8 +12744,9 @@ mod tests {
             bounce: crate::bounce::Bounce::default(),
             projection: (Mat4::default(), Mat4::default()),
             mirrors: Default::default(),
+            estimate: None,
         }));
-        frames.request_pipelines(&mut PipelineCache::default(), 0);
+        frames.request_pipelines(&mut PipelineCache::default(), 0, 0);
         frames.sync(&[View::default(), inset]);
         frames
             .prepare(&mut list, (320, 180), RenderScale::FULL)
@@ -12466,8 +12776,9 @@ mod tests {
             bounce: crate::bounce::Bounce::default(),
             projection: (Mat4::default(), Mat4::default()),
             mirrors: Default::default(),
+            estimate: None,
         }));
-        frames.request_pipelines(&mut PipelineCache::default(), 0);
+        frames.request_pipelines(&mut PipelineCache::default(), 0, 0);
         frames.sync(&[View::default()]);
         frames
             .prepare(&mut list, (320, 180), RenderScale::FULL)
@@ -12534,7 +12845,7 @@ mod tests {
                 .prepare(&mut list, (320, 180), RenderScale::FULL)
                 .unwrap();
             frames.set_ao(Some(Ao::default()), None, Some(lens), 0.5);
-            frames.request_pipelines(&mut PipelineCache::default(), 0);
+            frames.request_pipelines(&mut PipelineCache::default(), 0, 0);
             frames.sync(&[View::default(), shown()]);
             frames
                 .prepare(&mut list, (320, 180), RenderScale::FULL)
@@ -12639,10 +12950,10 @@ mod tests {
                 frames.depth_prepass(),
                 "the trace reads the prepass's depth"
             );
-            frames.request_pipelines(&mut pipelines, 1);
+            frames.request_pipelines(&mut pipelines, 1, 1);
             assert!(!frames.ssr_draws());
             pipelines.create_new(&mut list, 2).unwrap();
-            frames.request_pipelines(&mut pipelines, 2);
+            frames.request_pipelines(&mut pipelines, 2, 2);
             assert!(frames.ssr_draws());
             frames.sync(&[View::default(), shown()]);
             list.clear();
@@ -12753,7 +13064,7 @@ mod tests {
             pipelines.create_new(&mut list, 3).unwrap();
             for (ao, contact) in [(None, Some(contact)), (Some(Ao::default()), None)] {
                 frames.set_ao(ao, contact, Some(([1.0; 16], [1.0; 16])), 0.5);
-                frames.request_pipelines(&mut pipelines, 3);
+                frames.request_pipelines(&mut pipelines, 3, 3);
                 frames.sync(&[View::default(), shown()]);
                 frames
                     .prepare(&mut list, canvas, RenderScale::FULL)
@@ -12887,7 +13198,7 @@ mod tests {
             let mut list = DrawList::with_capacity(4096);
             let mut pipelines = PipelineCache::default();
             let mut frame = |frames: &mut FrameGraph, list: &mut DrawList| {
-                frames.request_pipelines(&mut pipelines, 0);
+                frames.request_pipelines(&mut pipelines, 0, 0);
                 frames.sync(&[View::default(), shown()]);
                 frames.prepare(list, (320, 180), RenderScale::FULL).unwrap();
             };
@@ -12982,7 +13293,7 @@ mod tests {
         frames.sync(&[View::default()]);
         let mut list = DrawList::with_capacity(8192);
         let mut pipelines = PipelineCache::default();
-        frames.request_pipelines(&mut pipelines, 1);
+        frames.request_pipelines(&mut pipelines, 1, 1);
         pipelines.create_new(&mut list, 1).unwrap();
         frames
             .prepare(&mut list, canvas, RenderScale::FULL)
@@ -12996,7 +13307,7 @@ mod tests {
         for (frame, objects) in [(Some(subsurface_frame()), false), (None, true)] {
             frames.set_subsurface(frame, objects);
             frames.sync(&[View::default()]);
-            frames.request_pipelines(&mut pipelines, 1);
+            frames.request_pipelines(&mut pipelines, 1, 1);
             frames
                 .prepare(&mut list, canvas, RenderScale::FULL)
                 .unwrap();
@@ -13014,13 +13325,13 @@ mod tests {
         frames.set_effects(&[effect], &EffectJoins::default(), [0.0; 2], None);
         frames.set_subsurface(Some(subsurface_frame()), true);
         frames.sync(&[View::default()]);
-        frames.request_pipelines(&mut pipelines, 1);
+        frames.request_pipelines(&mut pipelines, 1, 1);
         assert!(
             !frames.subsurface_draws(),
             "the blur waits for its steps' pipelines"
         );
         pipelines.create_new(&mut list, 2).unwrap();
-        frames.request_pipelines(&mut pipelines, 2);
+        frames.request_pipelines(&mut pipelines, 2, 2);
         assert!(frames.subsurface_draws());
         frames.sync(&[View::default()]);
         frames
@@ -13108,7 +13419,7 @@ mod tests {
         let mut frames = frame_graph(format::RGBA8_UNORM, Antialias::Msaa, true, false);
         frames.set_subsurface(Some(subsurface_frame()), true);
         let mut pipelines = PipelineCache::default();
-        frames.request_pipelines(&mut pipelines, 1);
+        frames.request_pipelines(&mut pipelines, 1, 1);
         assert!(!frames.subsurface_wanted());
         assert!(!frames.subsurface_draws());
     }
@@ -13127,7 +13438,7 @@ mod tests {
             frames.set_transparent(true);
             let mut list = DrawList::with_capacity(8192);
             let mut pipelines = PipelineCache::default();
-            frames.request_pipelines(&mut pipelines, 1);
+            frames.request_pipelines(&mut pipelines, 1, 1);
             frames
                 .prepare(&mut list, canvas, RenderScale::FULL)
                 .unwrap();
@@ -13139,14 +13450,14 @@ mod tests {
             frames.set_weighted_targets(false);
             assert!(frames.weighted_targets(frames.scene_targets()).is_none());
             frames.set_weighted(true);
-            frames.request_pipelines(&mut pipelines, 1);
+            frames.request_pipelines(&mut pipelines, 1, 1);
             assert!(!frames.weighted_draws());
             assert_eq!(pipelines.keys().len(), keys);
 
             // The layer waits for its own pipelines.
             frames.set_weighted_targets(true);
             frames.set_weighted(true);
-            frames.request_pipelines(&mut pipelines, 1);
+            frames.request_pipelines(&mut pipelines, 1, 1);
             assert!(
                 !frames.weighted_draws(),
                 "the layer waits for its pipelines"
@@ -13157,7 +13468,7 @@ mod tests {
                 "the layer asks for the depth copy only for a multisampled scene"
             );
             pipelines.create_new(&mut list, 2).unwrap();
-            frames.request_pipelines(&mut pipelines, 2);
+            frames.request_pipelines(&mut pipelines, 2, 2);
             assert!(frames.weighted_draws());
             frames.sync(&[View::default(), shown()]);
             frames
@@ -13261,9 +13572,9 @@ mod tests {
             frames.set_soft_particles(true, true);
             let mut list = DrawList::with_capacity(16384);
             let mut pipelines = PipelineCache::default();
-            frames.request_pipelines(&mut pipelines, 1);
+            frames.request_pipelines(&mut pipelines, 1, 1);
             pipelines.create_new(&mut list, 2).unwrap();
-            frames.request_pipelines(&mut pipelines, 2);
+            frames.request_pipelines(&mut pipelines, 2, 2);
             frames.sync(&views);
             frames
                 .prepare(&mut list, canvas, RenderScale::FULL)
@@ -13277,7 +13588,7 @@ mod tests {
             frames.set_single_targets(false);
             assert_eq!(frames.single_targets(scene).is_some(), !hdr);
             frames.set_single(true);
-            frames.request_pipelines(&mut pipelines, 2);
+            frames.request_pipelines(&mut pipelines, 2, 2);
             assert_eq!(pipelines.keys().len() > keys, !hdr);
             frames.set_single_targets(true);
             let layer_targets = frames.single_targets(scene).unwrap();
@@ -13295,7 +13606,7 @@ mod tests {
 
             // The layer waits for its own pipelines: the composite and the depth copy.
             frames.set_single(true);
-            frames.request_pipelines(&mut pipelines, 2);
+            frames.request_pipelines(&mut pipelines, 2, 2);
             assert!(!frames.single_draws(), "the layer waits for its pipelines");
             assert_eq!(pipelines.keys().len(), keys + 2);
             let composite = pipelines
@@ -13331,7 +13642,7 @@ mod tests {
                 (layer_targets.color_format, DEPTH_FORMAT, 1)
             );
             pipelines.create_new(&mut list, 3).unwrap();
-            frames.request_pipelines(&mut pipelines, 3);
+            frames.request_pipelines(&mut pipelines, 3, 3);
             assert!(frames.single_draws());
             frames.sync(&views);
             frames
@@ -13504,7 +13815,7 @@ mod tests {
         assert!(frames.single_targets(frames.scene_targets()).is_none());
         frames.set_single(true);
         let mut pipelines = PipelineCache::default();
-        frames.request_pipelines(&mut pipelines, 1);
+        frames.request_pipelines(&mut pipelines, 1, 1);
         assert!(
             !pipelines
                 .keys()
@@ -13513,7 +13824,7 @@ mod tests {
         );
         let mut list = DrawList::with_capacity(8192);
         pipelines.create_new(&mut list, 2).unwrap();
-        frames.request_pipelines(&mut pipelines, 2);
+        frames.request_pipelines(&mut pipelines, 2, 2);
         assert!(!frames.single_draws());
         frames.sync(&[View::default()]);
         frames
@@ -13537,9 +13848,9 @@ mod tests {
         frames.set_moment(true);
         let mut list = DrawList::with_capacity(65536);
         let mut pipelines = PipelineCache::default();
-        frames.request_pipelines(&mut pipelines, 1);
+        frames.request_pipelines(&mut pipelines, 1, 1);
         pipelines.create_new(&mut list, 2).unwrap();
-        frames.request_pipelines(&mut pipelines, 2);
+        frames.request_pipelines(&mut pipelines, 2, 2);
         frames.sync(&[View::default(), shown()]);
         frames
             .prepare(&mut list, canvas, RenderScale::FULL)
@@ -13592,9 +13903,9 @@ mod tests {
         frames.set_dof(Some(dof_frame()));
         let mut list = DrawList::with_capacity(65536);
         let mut pipelines = PipelineCache::default();
-        frames.request_pipelines(&mut pipelines, 1);
+        frames.request_pipelines(&mut pipelines, 1, 1);
         pipelines.create_new(&mut list, 2).unwrap();
-        frames.request_pipelines(&mut pipelines, 2);
+        frames.request_pipelines(&mut pipelines, 2, 2);
         frames.sync(&[View::default(), shown()]);
         frames
             .prepare(&mut list, canvas, RenderScale::FULL)
@@ -13620,7 +13931,7 @@ mod tests {
             frames.set_transparent(true);
             let mut list = DrawList::with_capacity(65536);
             let mut pipelines = PipelineCache::default();
-            frames.request_pipelines(&mut pipelines, 1);
+            frames.request_pipelines(&mut pipelines, 1, 1);
             frames
                 .prepare(&mut list, canvas, RenderScale::FULL)
                 .unwrap();
@@ -13632,7 +13943,7 @@ mod tests {
             frames.set_moment_targets(false);
             assert!(frames.moment_targets(frames.scene_targets()).is_none());
             frames.set_moment(true);
-            frames.request_pipelines(&mut pipelines, 1);
+            frames.request_pipelines(&mut pipelines, 1, 1);
             assert!(!frames.moment_draws());
             assert_eq!(pipelines.keys().len(), keys);
 
@@ -13640,7 +13951,7 @@ mod tests {
             // and the depth copy of a multisampled scene.
             frames.set_moment_targets(true);
             frames.set_moment(true);
-            frames.request_pipelines(&mut pipelines, 1);
+            frames.request_pipelines(&mut pipelines, 1, 1);
             assert!(!frames.moment_draws(), "the layer waits for its pipelines");
             assert_eq!(
                 pipelines.keys().len(),
@@ -13648,7 +13959,7 @@ mod tests {
                 "the layer asks for the depth copy only for a multisampled scene"
             );
             pipelines.create_new(&mut list, 2).unwrap();
-            frames.request_pipelines(&mut pipelines, 2);
+            frames.request_pipelines(&mut pipelines, 2, 2);
             assert!(frames.moment_draws());
             frames.sync(&[View::default(), shown()]);
             frames
@@ -13728,7 +14039,7 @@ mod tests {
         let canvas = (320, 180);
         let prepared = |frames: &mut FrameGraph, pipelines: &mut PipelineCache| {
             let mut list = DrawList::with_capacity(8192);
-            frames.request_pipelines(pipelines, 2);
+            frames.request_pipelines(pipelines, 2, 2);
             frames.sync(&[View::default()]);
             frames
                 .prepare(&mut list, canvas, RenderScale::FULL)
@@ -13766,13 +14077,13 @@ mod tests {
     fn build_transmission(frames: &mut FrameGraph, pipelines: &mut PipelineCache) {
         let mut list = DrawList::with_capacity(1024);
         frames.set_transmission(true);
-        frames.request_pipelines(pipelines, 1);
+        frames.request_pipelines(pipelines, 1, 1);
         assert!(
             !frames.transmission_draws(),
             "the copy waits for its pipeline"
         );
         pipelines.create_new(&mut list, 2).unwrap();
-        frames.request_pipelines(pipelines, 2);
+        frames.request_pipelines(pipelines, 2, 2);
         assert!(frames.transmission_draws());
     }
 
@@ -13787,7 +14098,7 @@ mod tests {
             frames.set_transparent(true);
             let mut list = DrawList::with_capacity(8192);
             let mut pipelines = PipelineCache::default();
-            frames.request_pipelines(&mut pipelines, 1);
+            frames.request_pipelines(&mut pipelines, 1, 1);
             frames
                 .prepare(&mut list, canvas, RenderScale::FULL)
                 .unwrap();
@@ -13797,7 +14108,7 @@ mod tests {
 
             // Unused, the frame declares, asks for and binds nothing of the copy.
             frames.set_transmission(false);
-            frames.request_pipelines(&mut pipelines, 1);
+            frames.request_pipelines(&mut pipelines, 1, 1);
             frames.sync(&[View::default(), shown()]);
             frames
                 .prepare(&mut list, canvas, RenderScale::FULL)
@@ -14006,9 +14317,9 @@ mod tests {
         let mut pipelines = PipelineCache::default();
         frames.sync(&[View::default()]);
         frames.set_ssr(Some(trace_frame()), 0.5);
-        frames.request_pipelines(&mut pipelines, 1);
+        frames.request_pipelines(&mut pipelines, 1, 1);
         pipelines.create_new(&mut list, 2).unwrap();
-        frames.request_pipelines(&mut pipelines, 2);
+        frames.request_pipelines(&mut pipelines, 2, 2);
         assert!(frames.ssr_draws());
         let copy_format = |frames: &FrameGraph| {
             let plan = frames.graph().plan().unwrap();
@@ -14033,6 +14344,51 @@ mod tests {
         assert_eq!(copy_format(&frames), format::RGBA16_FLOAT);
     }
 
+    /// Ambient occlusion holds the screen texture's grid at half the render size, and the
+    /// reflections' quarter scale still traces a quarter: the trace keeps its own corner, and the
+    /// screen texture's steps read each traced length for the block of the grid it stands for.
+    #[test]
+    fn the_reflections_trace_their_own_scale_below_a_larger_screen_grid() {
+        let canvas = (320, 180);
+        let lens = ([1.0; 16], [1.0; 16]);
+        let mut frames = frame_graph(format::RGBA16_FLOAT, Antialias::Msaa, true, false);
+        let mut list = DrawList::with_capacity(8192);
+        let mut pipelines = PipelineCache::default();
+        frames.sync(&[View::default()]);
+        frames.set_ao(Some(Ao::default()), None, Some(lens), 0.5);
+        frames.set_ssr(Some(trace_frame()), 0.25);
+        frames.request_pipelines(&mut pipelines, 1, 1);
+        pipelines.create_new(&mut list, 2).unwrap();
+        frames.request_pipelines(&mut pipelines, 2, 2);
+        assert!(frames.screen_draws() && frames.ssr_draws());
+        let mut prepare = |frames: &mut FrameGraph| {
+            list.clear();
+            frames.sync(&[View::default()]);
+            frames
+                .prepare(&mut list, canvas, RenderScale::FULL)
+                .unwrap();
+        };
+        prepare(&mut frames);
+        assert_eq!(frames.screen_scale(), 0.5);
+        assert_eq!(frames.trace_corner(), (80, 45));
+        frames.set_ssr(Some(trace_frame()), 0.5);
+        prepare(&mut frames);
+        assert_eq!(
+            frames.trace_corner(),
+            (160, 90),
+            "a trace at the grid's scale fills it"
+        );
+        frames.set_ao(None, None, None, 0.5);
+        frames.set_ssr(Some(trace_frame()), 0.25);
+        prepare(&mut frames);
+        assert_eq!(
+            frames.screen_scale(),
+            0.25,
+            "the reflections alone set the grid"
+        );
+        assert_eq!(frames.trace_corner(), (80, 45));
+    }
+
     /// The bounce light reads the frame before's opaque color, so it declares the copy and keeps
     /// it even when nothing else wants it: no surface lets light through, and the reflections are
     /// off.
@@ -14044,7 +14400,7 @@ mod tests {
         frames.set_ssr(None, 0.0);
         let mut list = DrawList::with_capacity(8192);
         let mut pipelines = PipelineCache::default();
-        frames.request_pipelines(&mut pipelines, 1);
+        frames.request_pipelines(&mut pipelines, 1, 1);
         frames
             .prepare(&mut list, canvas, RenderScale::FULL)
             .unwrap();
@@ -14056,11 +14412,12 @@ mod tests {
             bounce: crate::bounce::Bounce::default(),
             projection: (Mat4::default(), Mat4::default()),
             mirrors: Default::default(),
+            estimate: None,
         }));
-        frames.request_pipelines(&mut pipelines, 1);
+        frames.request_pipelines(&mut pipelines, 1, 1);
         assert!(!frames.bounce_draws(), "the light waits for its pipelines");
         pipelines.create_new(&mut list, 2).unwrap();
-        frames.request_pipelines(&mut pipelines, 2);
+        frames.request_pipelines(&mut pipelines, 2, 2);
         assert!(frames.bounce_draws());
         frames.sync(&[View::default()]);
         frames
@@ -14086,6 +14443,98 @@ mod tests {
             trace_at < copy_at,
             "the trace reads the copy that the frame before kept"
         );
+    }
+
+    /// On the 8-bit path the bounce light's measure counts an estimate in the trace's place: after
+    /// the opaque pass and its color copy, from the scene depth that the opaque pass left, with no
+    /// prepass. The measure reads the estimate's denoised target, so it records after the denoise.
+    #[test]
+    fn the_8_bit_path_measures_its_estimate_after_the_opaque_pass_and_its_copy() {
+        let canvas = (320, 180);
+        let mut frames = frame_graph(format::CANVAS, Antialias::Msaa, false, true);
+        frames.sync(&[View::default()]);
+        frames.set_ssr(None, 0.0);
+        frames.set_bounce(Some(BounceFrame {
+            bounce: crate::bounce::Bounce::default(),
+            projection: (Mat4::default(), Mat4::default()),
+            mirrors: Default::default(),
+            estimate: Some(crate::bounce::Estimate::new(Some(0), [0.0; 4])),
+        }));
+        frames.set_bounce_measure(Some(MeasureFrame {
+            slot: 1,
+            run: 1,
+            brightest: 1.0,
+        }));
+        let mut list = DrawList::with_capacity(8192);
+        let mut pipelines = PipelineCache::default();
+        frames.request_pipelines(&mut pipelines, 1, 1);
+        pipelines.create_new(&mut list, 2).unwrap();
+        frames.request_pipelines(&mut pipelines, 2, 2);
+        assert!(frames.bounce_measuring());
+        assert!(
+            !frames.bounce_draws(),
+            "the 8-bit path draws no bounce light"
+        );
+        frames.sync(&[View::default()]);
+        // The measure counts only the second frame in a row that draws the light.
+        drawn_frame(&mut frames, canvas);
+        frames.sync(&[View::default()]);
+        let (_prepared, recorded) = drawn_frame(&mut frames, canvas);
+        let names: Vec<String> = steps(&frames).into_iter().flatten().collect();
+        let at = |name: &str| names.iter().position(|step| step == name);
+        let opaque = at("Opaque").expect("the opaque pass draws");
+        let copy = at(TRANSMISSION_PASS).expect("the estimate declares the color copy");
+        let depth = at(AO_PASSES[0]).expect("the depth copy takes the opaque pass's depth");
+        let horizon = at(AO_PASSES[1]).expect("the horizon step makes the normals");
+        let trace = at(BOUNCE_PASSES[0]).expect("the estimate takes the trace's place");
+        let denoise = at(BOUNCE_PASSES[1]).expect("the estimate is denoised");
+        assert!(
+            opaque < copy && copy < trace && depth < horizon && horizon < trace && trace < denoise,
+            "{names:?}"
+        );
+        assert!(opaque < depth, "{names:?}");
+        assert!(
+            names.iter().all(|name| !name.starts_with("Prepass")),
+            "the estimate adds no prepass: {names:?}"
+        );
+        // The measure samples the estimate after its step, so it never lives in tile memory.
+        let graph = frames.graph();
+        let plan = graph.plan().unwrap();
+        let estimate = graph.find_resource(BOUNCE_ESTIMATE).unwrap();
+        let Some(Surface::Texture(index)) = plan.texture_of(estimate) else {
+            panic!("the estimate has a texture");
+        };
+        let usage = plan.textures()[index as usize].usage;
+        assert_eq!(usage & texture_usage::TRANSIENT_ATTACHMENT, 0);
+        assert_ne!(usage & texture_usage::TEXTURE_BINDING, 0);
+        // The denoise's pass stores the estimate, which the measure reads after it.
+        let denoise_step = plan
+            .steps()
+            .iter()
+            .find(|step| {
+                plan.attachments(step)
+                    .iter()
+                    .any(|attachment| attachment.resource == estimate)
+            })
+            .expect("the denoise draws into the estimate");
+        assert!(
+            plan.attachments(denoise_step)
+                .iter()
+                .all(|attachment| attachment.store == StoreOp::Store)
+        );
+        // The measure's count is copied out after the denoise's render pass and its own.
+        let commands: Vec<Op> = null3d_gpu::drawlist::decode(recorded.words())
+            .map(|command| command.unwrap().op)
+            .collect();
+        let count = commands
+            .iter()
+            .position(|op| *op == Op::CopyTextureToBuffer)
+            .expect("the measure copies its count out");
+        let passes_before = commands[..count]
+            .iter()
+            .filter(|op| **op == Op::BeginRenderPass)
+            .count();
+        assert_eq!(passes_before, denoise + 2, "{names:?}");
     }
 
     #[test]
@@ -14553,7 +15002,7 @@ mod tests {
             0,
             &[View::default(), stopped],
         );
-        frames.request_pipelines(&mut PipelineCache::default(), 0);
+        frames.request_pipelines(&mut PipelineCache::default(), 0, 0);
         let (prepared, refilled) = drawn_frame(&mut frames, (64, 48));
         let target = frames.view_target(ViewId::from_index(1)).unwrap();
         assert!(
@@ -14632,7 +15081,7 @@ mod tests {
         let mut list = DrawList::with_capacity(65536);
         frames.set_bloom(Some(Bloom::default()), ChainFrame::default());
         for frame in 0..3 {
-            frames.request_pipelines(&mut pipelines, frame);
+            frames.request_pipelines(&mut pipelines, frame, frame);
             frames.sync(&views);
             pipelines.create_new(&mut list, frame + 1).unwrap();
             probe_frame(&mut frames, (64, 48));
@@ -14690,7 +15139,7 @@ mod tests {
         probe_frame(&mut frames, (64, 48));
         let view = shown();
         // In the builders' order: the pipelines are asked for before the views are synced.
-        frames.request_pipelines(&mut PipelineCache::default(), 0);
+        frames.request_pipelines(&mut PipelineCache::default(), 0, 0);
         frames.request_fullscreen_pipelines(
             &mut PipelineCache::default(),
             0,

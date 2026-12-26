@@ -284,8 +284,9 @@ export interface Quality {
 	/** The preset that the engine runs. */
 	readonly preset: QualityPreset;
 	/**
-	 * The heaviest preset that the GPU path allows. `setPreset` caps a heavier request at this one,
-	 * so a page can tell which presets this device cannot run.
+	 * The heaviest preset that the GPU path allows: Ultra on WebGPU and WebGL2, and Medium in
+	 * WebGPU's compatibility mode. `setPreset` caps a heavier request at this one, so a page can tell
+	 * which presets this device cannot run.
 	 */
 	readonly highest: QualityPreset;
 	/**

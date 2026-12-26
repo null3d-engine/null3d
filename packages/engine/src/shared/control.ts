@@ -10,12 +10,16 @@ import * as Slot from './slot';
 export { Slot };
 
 /** The Int32 slots at the start of the control block, one for every name in the slot table. */
-export const SLOT_COUNT = 111;
+export const SLOT_COUNT = 121;
 /**
  * What the thread that draws stores in a read's slot when the browser failed to give the read's
  * bytes: the read is over, and its bytes never come.
  */
 export const READ_FAILED = -1;
+/** The `DigestLists` slot's value that asks the thread that draws for its lists' digests. */
+export const DIGEST_ON = 1;
+/** The value that asks for the digests after a change to one byte of the first buffer upload. */
+export const DIGEST_FAULT = 2;
 /** Int32 values per input event record. */
 export const INPUT_EVENT_INTS = 8;
 /** Input events the ring holds, a power of two; older unread events are overwritten. */

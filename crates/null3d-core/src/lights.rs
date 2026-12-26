@@ -1051,6 +1051,61 @@ impl LightTable {
             });
         }
     }
+
+    /// A key of where the lights that give light stand and which way they point, in coarse steps,
+    /// for the bounce light's verdict: it comes back the same while no light crosses a step, so a
+    /// light that moves a little never asks for a measure, and one that moves far does. A
+    /// direction counts in [`PLACE_ANGLE_STEP`] bands of height above the horizon and of turn
+    /// about the up axis, each centered on the axes and on the diagonals between them, so a light
+    /// that points straight down or along an axis never sits on a step. A point, spot or area
+    /// light's position counts in steps of [`PLACE_RANGE_SHARE`] of its range, the part of the
+    /// scene that it lights, and its range in steps of half a doubling. A spot light's cone counts
+    /// in angle steps too. Lights that are hidden or give no light count for nothing. It walks the
+    /// table and allocates nothing.
+    #[optimize(size)]
+    pub fn place_key(&self, scene: &SceneStorage, parity: usize) -> u32 {
+        let world = scene.world(parity);
+        let mut key = 0x9e37_79b9_u32;
+        for (index, row) in self.rows.iter().enumerate().skip(1) {
+            if matches!(row.kind, kind::NONE | kind::AMBIENT) {
+                continue;
+            }
+            let Some(slot) = lit_slot(scene, row.object) else {
+                continue;
+            };
+            let s = slot as usize;
+            let colors = if row.kind == kind::HEMISPHERE { 2 } else { 1 };
+            let dark = row.colors[..colors].iter().flatten().all(|c| *c <= 0.0);
+            let [intensity, range, _, angle, ..] = row.values;
+            if world.radii()[s] == HIDDEN_RADIUS || intensity <= 0.0 || dark {
+                continue;
+            }
+            let m = world.matrix(s);
+            let pointing = if row.kind == kind::HEMISPHERE {
+                up(m)
+            } else {
+                forward(m)
+            };
+            let mut light = mix_key(index as u32 ^ row.kind << 24, direction_step(pointing));
+            if matches!(row.kind, kind::POINT | kind::SPOT | kind::RECT | kind::TUBE) {
+                let step = f64::from(range) * PLACE_RANGE_SHARE;
+                for at in scene.cell_position(slot, parity).absolute() {
+                    let steps = if step > 0.0 {
+                        (at / step).round() as i64
+                    } else {
+                        0
+                    };
+                    light = mix_key(light, steps as u32 ^ (steps >> 32) as u32);
+                }
+                light = mix_key(light, half_doublings(range));
+                if row.kind == kind::SPOT {
+                    light = mix_key(light, (angle / PLACE_ANGLE_STEP).round() as u32);
+                }
+            }
+            key = mix_key(key, light);
+        }
+        key
+    }
 }
 
 /// Where a point, spot or area light stands for a view: its cell position, its position relative to the
@@ -1165,6 +1220,57 @@ fn past(code: u32, limit: u32) -> CoreError {
 /// the core's download carries one cosine.
 fn cosine(angle: f32) -> f32 {
     f64::from(angle).cos() as f32
+}
+
+/// The angle, in radians, of one step of a light's direction in [`LightTable::place_key`]: a
+/// sixteenth of a turn, 22.5 degrees, so a sun that crosses the sky from dawn to noon crosses
+/// four steps, and a light that sways a few degrees crosses none.
+pub const PLACE_ANGLE_STEP: f32 = std::f32::consts::PI / 8.0;
+
+/// The share of a local light's range that one step of its position spans in
+/// [`LightTable::place_key`]: a light that moves a quarter of the distance it lights moves what
+/// it lights by about as much as a sun that turns one angle step.
+pub const PLACE_RANGE_SHARE: f64 = 0.25;
+
+/// The step of `direction`, a unit vector: its height above the horizon in bands of
+/// [`PLACE_ANGLE_STEP`], and its turn about the up axis in 16 sectors near the horizon and 8
+/// higher up, about as wide on the sky. Bands and sectors center on 0, so the axes and the
+/// diagonals between them sit in the middle of one, and the bands around straight up and straight
+/// down are one sector each.
+fn direction_step(direction: [f32; 3]) -> u32 {
+    let height = direction[1].clamp(-1.0, 1.0).asin();
+    let band = (height / PLACE_ANGLE_STEP).round();
+    // The sectors that fit the circle at each band's height, as multiples of 8: the circle at 45
+    // and 67.5 degrees is 0.71 and 0.38 times the horizon's.
+    let turns = match band.abs() as u32 {
+        0 | 1 => 16.0,
+        2 | 3 => 8.0,
+        _ => 1.0,
+    };
+    let turn = direction[2]
+        .atan2(direction[0])
+        .rem_euclid(2.0 * std::f32::consts::PI);
+    let sector = (turn / (2.0 * std::f32::consts::PI) * turns).round() % turns;
+    ((band + 8.0) as u32) << 8 | sector as u32
+}
+
+/// `value` in steps of half a doubling, as the lighting state's other steps count: 0 for none.
+fn half_doublings(value: f32) -> u32 {
+    if value > 0.0 && value.is_finite() {
+        ((value.log2() * 2.0).round() + 512.0).clamp(1.0, 1023.0) as u32
+    } else {
+        0
+    }
+}
+
+/// `key` and `value` hashed into one, with MurmurHash3's finish, so a value moves every bit.
+fn mix_key(key: u32, value: u32) -> u32 {
+    let mut h = (key ^ value).wrapping_mul(0xcc9e_2d51);
+    h ^= h >> 16;
+    h = h.wrapping_mul(0x85eb_ca6b);
+    h ^= h >> 13;
+    h = h.wrapping_mul(0xc2b2_ae35);
+    h ^ h >> 16
 }
 
 /// The slot of a light's object, or `None` before the frame that creates the object.

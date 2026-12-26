@@ -1635,6 +1635,22 @@ impl MaterialTable {
         self.unmapped > 0
     }
 
+    /// True when the material, by id, is a custom material whose WGSL names its mask, which a build
+    /// of its shader then tests in the camera's depth prepass. A shadow catcher shades without that
+    /// test, so it never counts.
+    pub fn names_its_mask(&self, id: u32) -> bool {
+        self.features(id) & (feature::CASTER_COVERAGE | feature::SHADOW_CATCHER)
+            == feature::CASTER_COVERAGE
+    }
+
+    /// True when the material, by id, names its mask, as [`Self::names_its_mask`] says, and reads
+    /// no copy of the camera's opaque depth.
+    pub fn names_its_mask_without_scene_depth(&self, id: u32) -> bool {
+        self.features(id)
+            & (feature::CASTER_COVERAGE | feature::SHADOW_CATCHER | feature::SCENE_DEPTH)
+            == feature::CASTER_COVERAGE
+    }
+
     /// True when the material, by id, reads the copy of the camera's opaque depth.
     pub fn reads_scene_depth(&self, id: u32) -> bool {
         self.is_live(id) && self.features(id) & feature::SCENE_DEPTH != 0

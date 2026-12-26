@@ -3,6 +3,7 @@ import type { Tier } from '../shared/tier';
 import {
 	afterCrashes,
 	antialiasChoice,
+	CALIBRATION_CEILING,
 	calibrationCeiling,
 	choosePreset,
 	crashLowest,
@@ -15,7 +16,6 @@ import {
 	MOBILE_TEXTURE_MEMORY_MIB,
 	memoryPreset,
 	type PresetRequest,
-	presetCapped,
 	TABLET_MIN_EDGE,
 	textureMemoryCap,
 	uncheckedPreset,
@@ -160,28 +160,32 @@ describe('uncheckedPreset', () => {
 		expect(uncheckedPreset(request({ wanted: 'ultra' }), 'webgpu')).toBe(
 			choosePreset(request(), 'webgpu'),
 		);
+		// The guess keeps within the GPU path's ceiling.
+		expect(uncheckedPreset(request(), 'webgpu-compat')).toBe('medium');
 	});
 });
 
 describe('choosePreset', () => {
-	it("caps the preset at each GPU path's highest", () => {
-		const tiers: [Tier, QualityPreset][] = [
-			['webgpu', 'ultra'],
-			['webgpu-compat', 'medium'],
-			['webgl2', 'medium'],
-		];
-		for (const [tier, highest] of tiers) {
-			expect(choosePreset(request({ wanted: 'ultra' }), tier)).toBe(highest);
-			expect(choosePreset(request({ wanted: 'low' }), tier)).toBe('low');
+	it('runs the preset that the page names, Ultra included, on WebGPU and WebGL2', () => {
+		for (const tier of ['webgpu', 'webgl2'] as const) {
+			for (const wanted of ['low', 'medium', 'high', 'ultra'] as const)
+				expect(choosePreset(request({ wanted }), tier)).toBe(wanted);
+			expect(choosePreset(request(), tier)).toBe('high');
 		}
-		expect(choosePreset(request(), 'webgpu')).toBe('high');
-		expect(choosePreset(request(), 'webgl2')).toBe('medium');
+	});
+
+	it('caps the preset at Medium in compatibility mode', () => {
+		expect(choosePreset(request({ wanted: 'ultra' }), 'webgpu-compat')).toBe('medium');
+		expect(choosePreset(request({ wanted: 'high' }), 'webgpu-compat')).toBe('medium');
+		expect(choosePreset(request({ wanted: 'low' }), 'webgpu-compat')).toBe('low');
+		expect(choosePreset(request(), 'webgpu-compat')).toBe('medium');
 	});
 
 	it('takes the preset that the page names over the hints', () => {
 		const phone = hints({ coarsePointer: true, screenMinEdge: 390 });
 		expect(choosePreset(request({ wanted: 'high', hints: phone }), 'webgpu')).toBe('high');
 		expect(choosePreset(request({ wanted: 'low' }), 'webgpu')).toBe('low');
+		expect(choosePreset(request({ hints: phone }), 'webgpu')).toBe('low');
 	});
 
 	it('starts one preset lower after a crashed start, and at low after two', () => {
@@ -192,14 +196,13 @@ describe('choosePreset', () => {
 	});
 
 	it('lowers the capped preset after a crash, so the start after it runs lighter than the one that crashed', () => {
-		// A desktop runs medium on WebGL2, so a crash there moves it to low.
-		expect(choosePreset(request({ crashedStarts: 1 }), 'webgl2')).toBe('low');
+		expect(choosePreset(request({ crashedStarts: 1 }), 'webgpu-compat')).toBe('low');
 		expect(choosePreset(request({ wanted: 'ultra', crashedStarts: 1 }), 'webgpu-compat')).toBe(
 			'low',
 		);
 	});
 
-	it('picks the expected preset on each device and browser of the team', () => {
+	it('picks the expected preset on each device and GPU path of the team', () => {
 		const mac = hints({ screenMinEdge: 982, deviceMemoryGB: 8 });
 		const macWithoutReading = hints({ screenMinEdge: 982 });
 		const iPad = hints({ coarsePointer: true, screenMinEdge: 834 });
@@ -207,7 +210,7 @@ describe('choosePreset', () => {
 		const cases: [name: string, hints: DeviceHints, tier: Tier, preset: QualityPreset][] = [
 			['a MacBook Pro in Chrome and Brave', mac, 'webgpu', 'high'],
 			['a MacBook Pro in Safari and Firefox', macWithoutReading, 'webgpu', 'high'],
-			['a MacBook Pro with WebGL2 forced', mac, 'webgl2', 'medium'],
+			['a MacBook Pro with WebGL2 forced', mac, 'webgl2', 'high'],
 			['a MacBook Pro in compatibility mode', mac, 'webgpu-compat', 'medium'],
 			['the iPad Pro in Safari and Brave', iPad, 'webgpu', 'medium'],
 			['the iPad Pro with WebGL2 forced', iPad, 'webgl2', 'medium'],
@@ -223,12 +226,13 @@ describe('visitorPreset', () => {
 		expect(visitorPreset(undefined, 'webgpu', 0)).toBeUndefined();
 	});
 
-	it('caps the visitor pick by the GPU path, and lowers it after crashed starts', () => {
-		expect(visitorPreset('ultra', 'webgpu', 0)).toBe('ultra');
-		expect(visitorPreset('ultra', 'webgl2', 0)).toBe('medium');
+	it('runs every pick on WebGPU and WebGL2, caps it in compatibility mode, and lowers it after crashed starts', () => {
+		for (const tier of ['webgpu', 'webgl2'] as const)
+			for (const pick of ['low', 'medium', 'high', 'ultra'] as const)
+				expect(visitorPreset(pick, tier, 0)).toBe(pick);
+		expect(visitorPreset('ultra', 'webgpu-compat', 0)).toBe('medium');
 		expect(visitorPreset('high', 'webgpu', 1)).toBe('medium');
 		expect(visitorPreset('high', 'webgpu', 2)).toBe('low');
-		expect(visitorPreset('low', 'webgpu', 0)).toBe('low');
 	});
 });
 
@@ -239,11 +243,17 @@ describe('memoryPreset', () => {
 		expect(
 			memoryPreset(request({ hints: hints({ coarsePointer: true, screenMinEdge: 390 }) })),
 		).toBe('low');
-	});
-
-	it('is one preset lower after a crashed start, and low after two', () => {
 		expect(memoryPreset(request({ crashedStarts: 1 }))).toBe('medium');
 		expect(memoryPreset(request({ crashedStarts: 2 }))).toBe('low');
+	});
+});
+
+describe('withinTier', () => {
+	it("caps a preset at the GPU path's highest: Medium in compatibility mode alone", () => {
+		expect(withinTier('ultra', 'webgpu')).toBe('ultra');
+		expect(withinTier('ultra', 'webgl2')).toBe('ultra');
+		expect(withinTier('high', 'webgpu-compat')).toBe('medium');
+		expect(withinTier('low', 'webgpu-compat')).toBe('low');
 	});
 });
 
@@ -278,23 +288,15 @@ describe('crashTier', () => {
 	});
 });
 
-describe('withinTier', () => {
-	it("caps a preset at the GPU path's highest", () => {
-		expect(withinTier('ultra', 'webgpu')).toBe('ultra');
-		expect(withinTier('ultra', 'webgl2')).toBe('medium');
-		expect(withinTier('high', 'webgpu-compat')).toBe('medium');
-		expect(withinTier('low', 'webgl2')).toBe('low');
-	});
-});
-
 describe('calibrationCeiling', () => {
 	const phone = { coarsePointer: true, screenMinEdge: 384 };
 
-	it('is High, or the ceiling of a GPU path that stops below it, and never Ultra', () => {
+	it('is High on WebGPU and WebGL2 and Medium in compatibility mode, and never Ultra', () => {
+		expect(CALIBRATION_CEILING).toBe('high');
 		for (const device of [hints(), hints({ ...phone, deviceMemoryGB: 8 }), hints(phone)]) {
 			expect(calibrationCeiling(device, 'webgpu')).toBe('high');
-			for (const tier of ['webgpu-compat', 'webgl2'] as const)
-				expect(calibrationCeiling(device, tier)).toBe('medium');
+			expect(calibrationCeiling(device, 'webgl2')).toBe('high');
+			expect(calibrationCeiling(device, 'webgpu-compat')).toBe('medium');
 		}
 	});
 
@@ -305,20 +307,6 @@ describe('calibrationCeiling', () => {
 			hints({ coarsePointer: true, screenMinEdge: TABLET_MIN_EDGE, deviceMemoryGB: 2 }),
 		])
 			expect(calibrationCeiling(device, 'webgpu')).toBe(hintedPreset(device));
-	});
-});
-
-describe('presetCapped', () => {
-	it('reports a page that asked for a heavier preset than the path runs', () => {
-		expect(presetCapped('high', 'webgl2')).toBe(true);
-		expect(presetCapped('ultra', 'webgl2')).toBe(true);
-		expect(presetCapped('ultra', 'webgpu-compat')).toBe(true);
-	});
-
-	it('reports no cap for a preset the path runs, or for the engine choice', () => {
-		expect(presetCapped('medium', 'webgl2')).toBe(false);
-		expect(presetCapped('high', 'webgpu')).toBe(false);
-		expect(presetCapped('auto', 'webgl2')).toBe(false);
 	});
 });
 

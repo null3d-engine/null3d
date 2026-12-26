@@ -484,6 +484,87 @@ fn a_still_view_rests_with_gpu_occlusion_culling_and_its_check() {
     holds(&mut world, &mut device, 3 * CHECK_PERIOD);
 }
 
+/// True when the commands dispatch the order pass of the culled copies, with the templates of the
+/// compute pipelines that the frames so far created, which the commands extend.
+fn orders(commands: &[(Op, Vec<u32>)], created: &mut HashMap<u32, u32>) -> bool {
+    let mut pipeline = 0;
+    let mut ordered = false;
+    for (op, operands) in commands {
+        match op {
+            Op::CreateComputePipeline => {
+                created.insert(operands[0], operands[1]);
+            }
+            Op::SetComputePipeline => pipeline = created[&operands[0]],
+            Op::Dispatch => ordered |= pipeline == template::CULL_ORDER,
+            _ => {}
+        }
+    }
+    ordered
+}
+
+#[test]
+fn a_still_view_accumulates_no_frame_whose_copies_wait_for_the_order_passes() {
+    let (mut world, _) = worlds(Antialias::Msaa);
+    let mut device = device();
+    let mut created = HashMap::new();
+    let mut ordered = false;
+    // The thread that draws keeps one frame behind, so every late pipeline, the order passes
+    // among them, builds behind the first frame. No frame accumulates before the camera orders
+    // its copies.
+    for _ in 0..REST_FRAMES {
+        world.pipelines_built = world.frame - 1;
+        let commands = step(&mut world, &mut device);
+        ordered |= orders(&commands, &mut created);
+        if world.renderer.still().samples() > 0 {
+            assert!(
+                ordered,
+                "a frame accumulated before the camera ordered its copies"
+            );
+        }
+    }
+    assert!(ordered);
+    world.pipelines_built = u32::MAX;
+    rest(&mut world, &mut device);
+}
+
+/// The frame that the order passes are held back to: enough frames before it for a still view to
+/// rest, were unordered frames allowed to accumulate.
+const ORDER_HELD_UNTIL: u32 = 40;
+
+#[test]
+fn a_still_view_accumulates_no_frame_while_the_order_passes_are_held_back() {
+    let (mut world, _) = worlds(Antialias::Msaa);
+    let mut device = device();
+    let mut created = HashMap::new();
+    let mut first_ordered: Option<u32> = None;
+    let mut most = 0;
+    // The graph asks for the still view's pipelines under the same condition as the culling asks
+    // for the order passes, the thread that draws having drawn a frame, so the frame inputs alone
+    // always build the two together, and the still view could not accumulate an unordered frame
+    // even without its own rule. The hook holds back only the order passes, as a change that
+    // split the two requests would: every other pipeline builds one frame behind, and each frame
+    // before the order passes are built draws its copies unordered.
+    world.renderer.hold_order_until(ORDER_HELD_UNTIL);
+    for _ in 0..REST_FRAMES {
+        world.pipelines_built = world.frame;
+        let commands = step(&mut world, &mut device);
+        if orders(&commands, &mut created) {
+            first_ordered.get_or_insert(world.frame);
+        }
+        if first_ordered.is_none() {
+            most = most.max(world.renderer.still().samples());
+        }
+    }
+    assert!(first_ordered.is_some_and(|frame| frame > ORDER_HELD_UNTIL));
+    assert_eq!(most, 0, "an unordered frame accumulated");
+    assert!(
+        world.renderer.still().samples() > 0,
+        "the ordered frames accumulate"
+    );
+    world.pipelines_built = u32::MAX;
+    rest(&mut world, &mut device);
+}
+
 /// The index list textures of WebGL2 get smaller some seconds after a view stops needing their room.
 /// That changes the frame's draw list, so a view that rests must leave it for a frame that draws.
 /// The camera looks at the rows and then away, alone or under a sun. A spot light keeps the tile that

@@ -308,7 +308,7 @@ A page that turns that off with `?load-frames=off` can capture the scene before 
 
 Pass `preset: 'low'` to `createEngine` ([engine.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/engine.ts)). The engine picks a preset from the device's pointer, screen and memory. It never reads the GPU's name ([chooser.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/quality/chooser.ts)).
 
-The GPU path caps the preset it picks at Medium on WebGL2. A software runner reports the hints of a desktop, so the engine starts it at High. A memory reading under 4 GB lowers the start by one. The calibration then spends up to 6 seconds after the scene settles measuring frames that the CPU cannot draw in time. A test browser that emulates touch and a small screen counts as a phone or a tablet, and calibrates too.
+A software runner reports the hints of a desktop, so the engine starts it at High, or at Medium in compatibility mode, which caps the preset there. A memory reading under 4 GB lowers the start by one. The calibration then spends up to 6 seconds after the scene settles measuring frames that the CPU cannot draw in time. A test browser that emulates touch and a small screen counts as a phone or a tablet, and calibrates too.
 
 Naming the preset skips the calibration. The calibration runs only when the engine chooses the preset itself, so a named preset, the `?preset=` switch and hold mode skip it ([engine.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/engine.ts)). A test that must measure a known preset names it.
 
@@ -378,7 +378,7 @@ A scene that looks right and runs well in one setup can fail in another. Before 
 | `?gpu=webgpu&direct=on` | WebGPU with direct draws, which holds more memory on some devices |
 | `?gpu=compat` | WebGPU's compatibility mode, with fewer features |
 | `?gpu=webgl2` | WebGL2, where the CPU culls and the draw calls cost more |
-| `?preset=low` to `?preset=ultra` | Each quality preset. High on WebGL2 and compatibility runs at Medium. With no preset, the start-up check picks one |
+| `?preset=low` to `?preset=ultra` | Each quality preset. High and Ultra in compatibility mode run at Medium. With no preset, the start-up check picks one |
 
 Follow these rules when you measure:
 
@@ -408,7 +408,7 @@ Let the engine pick the GPU path in a test that asserts state, as it does for yo
 
 A forced path that the browser lacks does not fall back: the start fails with [E1301](../errors/E1301.md). A page that sets its ready mark only after the start then never sets it, and each test waits out its timeout.
 
-Playwright's default headless Chromium reports `navigator.gpu`, but its adapter request resolves to null without `--enable-unsafe-webgpu`. The engine then draws WebGL2 at Medium. On a Linux CI runner with no GPU, that switch alone offers no adapter. There, start Chromium with the switches that the `null3d` command uses for SwiftShader, a GPU in software:
+Playwright's default headless Chromium reports `navigator.gpu`, but its adapter request resolves to null without `--enable-unsafe-webgpu`. The engine then draws with WebGL2. On a Linux CI runner with no GPU, that switch alone offers no adapter. There, start Chromium with the switches that the `null3d` command uses for SwiftShader, a GPU in software:
 
 ```ts
 // playwright.config.ts
@@ -470,6 +470,7 @@ When the path that you ship matters, test it once on a machine with a GPU. There
 | `?depth=reversed`, `?depth=reversed-gl`, `?depth=standard` | Force a WebGL2 depth mode. `reversed-gl` draws as browsers without the `EXT_clip_control` extension do, such as Firefox |
 | `?uploads=copy` | On WebGL2, upload a copy of the data, as browsers that refuse to read shared memory need |
 | `?multidraw=off` | On WebGL2, draw as a browser without the `WEBGL_multi_draw` extension does: the engine probes none and draws the whole levels of a cluster tree in place of its patches ([Levels of detail](../concepts/lod.md#cluster-levels)) |
+| `?float-readback=off` | On WebGL2, draw as a device whose float render targets are complete but read nothing back: the scene draws into 8-bit color, and the passes that need only complete float targets, such as the weighted transparency layer's, still draw |
 | `?compile=wait` | On WebGL2, compile shader programs one at a time between frames, the drawn ones first, as on browsers without the `KHR_parallel_shader_compile` extension |
 | `?compression=bc`, `?compression=astc,etc2`, `?compression=none` | Keep KTX2 textures to the compressed formats that the list names, of those the device has, as on a device with only those. `none` gives every KTX2 texture `rgba8unorm` |
 | `?wake=message` | Make the worker threads wake each other with messages, as browsers without `Atomics.waitAsync` need, such as Firefox before 145 |

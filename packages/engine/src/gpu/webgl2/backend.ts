@@ -3134,7 +3134,8 @@ export class WebGL2Backend implements ViewHolder {
 			this.probeFaces[face] = this.textureOf(words[a + 4 + face] as number);
 		this.beforeGenerator();
 		const layer = words[a + 2] as number;
-		code.run(this.programHost, probes, chain, layer, this.probeFaces, this.gpuMemory);
+		const encoded = words[a + 10] as number;
+		code.run(this.programHost, probes, chain, layer, this.probeFaces, encoded, this.gpuMemory);
 		this.afterGenerator();
 	}
 

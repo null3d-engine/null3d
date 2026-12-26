@@ -494,10 +494,24 @@ export function probePackedRounding(gl: WebGL2RenderingContext): boolean | null 
 }
 
 /**
- * What a WebGL2 context offers. `multiDraw` false reports the context as a device without
- * `WEBGL_multi_draw`, which a page switch uses to draw the fallback that such a device takes.
+ * How the start-up probe reports a device other than it is, for page switches that draw the paths
+ * of devices that lack a part: `multiDraw` false reports a WebGL2 context without
+ * `WEBGL_multi_draw`, and `floatReadback` false reports its float targets as complete targets that
+ * read nothing back.
  */
-function probeWebGL2(powerPreference?: PowerPreference, multiDraw = true): WebGL2Report {
+export interface ProbeAs {
+	multiDraw: boolean;
+	floatReadback: boolean;
+}
+
+/** The probe of the device as it is. */
+const AS_IT_IS: ProbeAs = { multiDraw: true, floatReadback: true };
+
+/** What a WebGL2 context offers, reported as `as` says. */
+function probeWebGL2(
+	powerPreference?: PowerPreference,
+	{ multiDraw, floatReadback }: ProbeAs = AS_IT_IS,
+): WebGL2Report {
 	const empty: WebGL2Report = {
 		available: false,
 		extensions: {},
@@ -538,13 +552,13 @@ function probeWebGL2(powerPreference?: PowerPreference, multiDraw = true): WebGL
 			maxUniformBlockSize: gl.getParameter(gl.MAX_UNIFORM_BLOCK_SIZE) as number,
 			sharedMemoryUploads: probeSharedUploads(gl),
 			floatRenderTargets: {
-				rgba16f: probeFloatTarget(gl, gl.RGBA16F),
-				rgba32f: probeFloatTarget(gl, gl.RGBA32F),
+				rgba16f: readsAs(probeFloatTarget(gl, gl.RGBA16F), floatReadback),
+				rgba32f: readsAs(probeFloatTarget(gl, gl.RGBA32F), floatReadback),
 				r11fG11fB10f: {
-					...probeFloatTarget(gl, gl.R11F_G11F_B10F),
+					...readsAs(probeFloatTarget(gl, gl.R11F_G11F_B10F), floatReadback),
 					roundsTowardZero: probePackedRounding(gl),
 				},
-				rg16f: probeFloatTarget(gl, gl.RG16F, false),
+				rg16f: readsAs(probeFloatTarget(gl, gl.RG16F, false), floatReadback),
 			},
 			renderer: debug ? String(gl.getParameter(debug.UNMASKED_RENDERER_WEBGL)) : null,
 		};
@@ -563,6 +577,11 @@ function probeWebGL2(powerPreference?: PowerPreference, multiDraw = true): WebGL
  * because a page that gives up draws on its own thread for the whole session.
  */
 const WORKER_PROBE_TIMEOUTS_MS = [5000, 10_000] as const;
+
+/** A float target's test, with its read-back as `readsBack` allows. */
+function readsAs<T extends { readsBack: boolean }>(target: T, readsBack: boolean): T {
+	return readsBack ? target : { ...target, readsBack: false };
+}
 
 /**
  * Runs the probe worker on the GPU that `powerPreference` picks, with each of `timeoutsMs` in turn
@@ -733,14 +752,14 @@ export type PowerPreference = 'high-performance' | 'low-power';
 
 /**
  * Probes the browser and device, on the GPU that `powerPreference` picks. Runs on the page's main
- * thread. `hints` are the device hints when the page has read them already. `multiDraw` false
- * reports WebGL2 without `WEBGL_multi_draw`, as the ?multidraw=off switch asks. An abort of `signal`
- * ends the probe worker, unless another start waits for it.
+ * thread. `hints` are the device hints when the page has read them already. `as` reports the
+ * device without a part, as the ?multidraw=off and ?float-readback=off switches ask. An abort of
+ * `signal` ends the probe worker, unless another start waits for it.
  */
 export async function probeCapabilities(
 	powerPreference?: PowerPreference,
 	hints: DeviceHints = readDeviceHints(),
-	multiDraw = true,
+	as: ProbeAs = AS_IT_IS,
 	signal?: AbortSignal,
 ): Promise<CapabilityReport> {
 	const pending = Promise.all([
@@ -749,7 +768,7 @@ export async function probeCapabilities(
 	]);
 	// The WebGL2 test blocks this thread, so it runs while the adapter request and the probe worker
 	// are under way.
-	const webgl2 = probeWebGL2(powerPreference, multiDraw);
+	const webgl2 = probeWebGL2(powerPreference, as);
 	const [webgpu, worker] = await pending;
 	// The probe worker measures the draw paths on a device of its own, which the render worker's
 	// device answers the same way for the browser and the driver.

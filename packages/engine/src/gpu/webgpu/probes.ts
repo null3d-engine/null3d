@@ -38,8 +38,10 @@ export interface ProbeFilter {
 	prepare(device: GPUDevice, queue: BuildQueue): Promise<void>;
 	/**
 	 * Records into `encoder` the filter that makes layer `layer` of `probes` from `faces`, the six
-	 * capture views' images, through `chain`, as the draw list's `ProbeFilter` command says. The
-	 * first filter on a pair of textures counts the bytes of what it keeps in `memory`.
+	 * capture views' images, through `chain`, as the draw list's `ProbeFilter` command says.
+	 * `encoded` says how the faces hold their light, as the command's last word does, and the copy
+	 * into the chain decodes what capture views on the 8-bit path stored encoded. The first filter
+	 * on a pair of textures counts the bytes of what it keeps in `memory`.
 	 */
 	run(
 		device: GPUDevice,
@@ -48,6 +50,7 @@ export interface ProbeFilter {
 		chain: GPUTexture,
 		layer: number,
 		faces: readonly GPUTexture[],
+		encoded: number,
 		memory: GpuMemory,
 	): void;
 }
@@ -241,12 +244,22 @@ export function probeFilter(shader: ShaderVariant<Pipeline>): ProbeFilter {
 	/** The first layer of the shared array that holds a probe's map: the light tables' layers
 	 * (crate::light_tables) come first, so the probes follow them. */
 	const PROBE_LAYER_BASE = 3;
-	const run: ProbeFilter['run'] = (device, encoder, probes, chain, layer, faces, memory) => {
+	const run: ProbeFilter['run'] = (
+		device,
+		encoder,
+		probes,
+		chain,
+		layer,
+		faces,
+		encoded,
+		memory,
+	) => {
 		const made = keep(device);
 		const pair = pairOf(device, made, probes, chain, memory);
 		const { steps } = pair;
 		const { pipelines } = made;
 		const chainLevels = chain.mipLevelCount;
+		const gather = steps.gather(encoded);
 		for (let face = 0; face < 6; face++) {
 			const image = faces[face] as GPUTexture;
 			let group = pair.faceGroups.get(image);
@@ -266,7 +279,7 @@ export function probeFilter(shader: ShaderVariant<Pipeline>): ProbeFilter {
 				pair.chainPasses[face * chainLevels] as GPURenderPassDescriptor,
 				pipelines.gather,
 				group,
-				steps.gather,
+				gather,
 			);
 		}
 		for (let face = 0; face < 6; face++)

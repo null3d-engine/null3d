@@ -295,6 +295,9 @@ struct Engine {
     /// The engine frame that drew the pick whose answer landed, or `NO_PICK_FRAME`. The sketch casts
     /// a ray from that frame's camera to find the texture coordinates of the picked pixel.
     pick_frame: u32,
+    /// The camera's drawn objects at the bounce light's last measure, which finds a change of the
+    /// view as a whole.
+    bounce_view: null3d_render::bounce::ViewMark,
 
     /// The world matrix that `worldMatrix` copies last, which TypeScript reads in place, so a read
     /// passes no array across and allocates nothing.
@@ -386,7 +389,8 @@ impl Engine {
 
     /// The frame builder, and the frame's input for it. The frame's upload list and its lights are
     /// recorded once, by the frame's first step. `pipelines_built` is the newest frame that the
-    /// thread that draws drew with every pipeline built, and `draws` is false for a frame that
+    /// thread that draws drew with every pipeline built, `joins_built` the same frame for the
+    /// joined effects (see [`FrameInput::joins_built`]), and `draws` is false for a frame that
     /// loads only, whose draws and dispatches the thread that draws drops. The input takes the
     /// render scale that the frame draws at, which is the whole canvas's while the pipeline that
     /// scales the image up still builds, whatever `asked_scale` is.
@@ -396,7 +400,7 @@ impl Engine {
         canvas: (u32, u32),
         asked_scale: RenderScale,
         jobs: &'static JobSystem,
-        pipelines_built: u32,
+        (pipelines_built, joins_built): (u32, u32),
         draws: bool,
     ) -> (&mut dyn FrameBuilder, FrameInput<'_>) {
         let render_scale = self.renderer.drawn_scale(asked_scale, pipelines_built);
@@ -429,6 +433,7 @@ impl Engine {
             light_table: Some(&self.lights),
             pipelines_built,
             pipelines_replaced: self.pipelines_replaced,
+            joins_built,
             draws,
             animations: self.animations.as_ref(),
             morphs: &self.morphs,
@@ -877,6 +882,7 @@ pub fn init_engine(
         pick_recorded: false,
         pick_covered: false,
         pick_frame: NO_PICK_FRAME,
+        bounce_view: null3d_render::bounce::ViewMark::default(),
 
         post_values: Box::new(POST_DEFAULTS),
         environment_values: Box::new([0.0; constants::environment_value::COUNT as usize]),
@@ -1387,6 +1393,7 @@ pub fn cull_frame(frame: u32, width: u32, height: u32, scale: u32, built: u32, d
     };
     with_engine(|e| {
         let scale = RenderScale::from_thousandths(scale);
+        let built = (built, built);
         let (renderer, input) = e.frame(frame, (width, height), scale, jobs, built, draws != 0);
         match renderer.cull(&input) {
             Ok(()) => 0,
@@ -1402,7 +1409,9 @@ pub fn cull_frame(frame: u32, width: u32, height: u32, scale: u32, built: u32, d
 // count as done, such as the physical sky's tables, waits for the next frame that draws.
 /// Records the frame's upload list and its draw list for a canvas of this size in device pixels.
 /// The scene draws at a render scale of `scale` thousandths of the canvas's width and height, from
-/// 1 to 1000. `draws` is 1 for a frame that draws and 0 for a frame that loads only.
+/// 1 to 1000. `joins_built` is `built` for the joined effects' pipelines (see
+/// [`FrameInput::joins_built`]). `draws` is 1 for a frame that draws and 0 for a frame that loads
+/// only.
 #[wasm_bindgen(js_name = recordFrame)]
 pub fn record_frame(
     frame: u32,
@@ -1410,13 +1419,14 @@ pub fn record_frame(
     height: u32,
     scale: u32,
     built: u32,
+    joins_built: u32,
     draws: u32,
 ) -> u32 {
     let spent = heap_reserve_spent();
     let failed = if spent {
         reserve_spent_failure()
     } else {
-        record_whole_frame(frame, width, height, scale, built, draws)
+        record_whole_frame(frame, width, height, scale, built, joins_built, draws)
     };
     if failed != 0 {
         // Every failure ends here, so no frame publishes the list that its parity held before, and
@@ -1450,6 +1460,7 @@ fn record_whole_frame(
     height: u32,
     scale: u32,
     built: u32,
+    joins_built: u32,
     draws: u32,
 ) -> u32 {
     let Some(jobs) = JOBS.get() else {
@@ -1460,6 +1471,7 @@ fn record_whole_frame(
         // to the next sync, which reports it.
         let _ = e.queries.note_new_meshes(e.renderer.settings(), jobs);
         let scale = RenderScale::from_thousandths(scale);
+        let built = (built, joins_built);
         let (renderer, input) = e.frame(frame, (width, height), scale, jobs, built, draws != 0);
         let picked = renderer.settings().picking();
         let recorded = renderer.record(&input);
@@ -6093,6 +6105,85 @@ pub fn hold_occlusion_check(held: bool) -> u32 {
         e.renderer.hold_occlusion_check(held);
         0
     })
+}
+
+/// Notes that the page draws fixed frames, as hold mode and a replay do: their first
+/// frame creates every pipeline that a later frame draws with, where a live start builds some
+/// behind its first frame.
+#[wasm_bindgen(js_name = setFixedFrames)]
+pub fn set_fixed_frames(fixed: bool) -> u32 {
+    with_engine(|e| {
+        e.renderer.set_fixed_frames(fixed);
+        0
+    })
+}
+
+/// Readies the bounce light's measure while control slot `slot` is not 0, and has it count in run
+/// `run`, from 1, each count raising the slot once it is in engine memory. A run of 0 counts
+/// nothing, and a slot of 0 forgets the measure.
+#[wasm_bindgen(js_name = measureBounce)]
+pub fn measure_bounce(run: u32, slot: u32) -> u32 {
+    with_engine(|e| {
+        e.renderer.settings_mut().measure_bounce(run, slot);
+        0
+    })
+}
+
+/// Takes the count of the bounce light's measure that came back, once the page saw its slot rise:
+/// the texels that the light changes plus 1, or 0 when no count of the current run came back. The
+/// texels that the count read go in the call values' first word.
+#[wasm_bindgen(js_name = takeBounceMeasure)]
+pub fn take_bounce_measure() -> u32 {
+    with_engine(|e| match e.renderer.take_bounce_measure() {
+        Some((counted, texels)) => {
+            e.call_values[0] = f64::from(texels);
+            counted.saturating_add(1)
+        }
+        None => 0,
+    })
+}
+
+/// 1 while a count of the bounce light's measure is on its way back: a recorded frame counted, and
+/// the page has not taken the count yet; else 0.
+#[wasm_bindgen(js_name = bounceMeasurePending)]
+pub fn bounce_measure_pending() -> u32 {
+    with_engine(|e| u32::from(e.renderer.bounce_measure_pending()))
+}
+
+/// 1 when the camera's drawn objects changed as a whole since the bounce light's verdict marked
+/// them, which then moves the mark; else 0. A `mark` of 1 moves the mark to the view as it stands
+/// either way, as the verdict does once it measured the view. 0 before the first recorded frame.
+#[wasm_bindgen(js_name = bounceViewChanged)]
+pub fn bounce_view_changed(mark: u32) -> u32 {
+    with_engine(|e| {
+        let settings = e.renderer.settings();
+        let Some((canvas, scale)) = settings.last_frame_size() else {
+            return 0;
+        };
+        let parity = e.scene.parity();
+        let Some(view) = settings.view_frame(ViewId::CAMERA, &e.scene, parity, canvas, scale)
+        else {
+            return 0;
+        };
+        u32::from(
+            e.bounce_view
+                .check(&e.scene, &e.batches, parity, &view, mark != 0),
+        )
+    })
+}
+
+/// A key of where the lights that give light stand and which way they point, in coarse steps,
+/// from the frame that last ran, for the bounce light's verdict ([`LightTable::place_key`]).
+#[wasm_bindgen(js_name = bounceLightPlaces)]
+pub fn bounce_light_places() -> u32 {
+    with_engine(|e| e.lights.place_key(&e.scene, e.scene.parity()))
+}
+
+/// 1 while a pipeline that a live start builds behind its first frame is not yet built or not yet
+/// asked for, so frames still draw without it; 0 once every such pipeline is built.
+#[wasm_bindgen(js_name = latePipelinesPending)]
+pub fn late_pipelines_pending() -> u32 {
+    with_engine(|e| u32::from(e.renderer.late_pipelines_pending()))
 }
 
 /// Sets the pixels that software occlusion culling's buffer holds about from the next frame on,

@@ -339,6 +339,11 @@ pub struct FrameInput<'a> {
     /// recorded, as a lit one does when the soft edges of the sun's shadow arrive. The list stays
     /// the same, and what it draws changes, so a still view starts its accumulation again.
     pub pipelines_replaced: bool,
+    /// The same frame for the joined effects' pipelines, whose build fails when a file that joins
+    /// them never arrives, and whose effects then draw alone. It differs from `pipelines_built`
+    /// only while the frames after a restart count every pipeline as built: a joined pass then
+    /// still waits for its real build, so a join whose build fails never enters a frame.
+    pub joins_built: u32,
     /// True when the thread that draws runs the frame's draws. A frame that loads only runs its
     /// creations, uploads, copies and texture generators but no draw, dispatch or render bundle,
     /// so work that a builder records once and then counts as done waits for a frame that draws,
@@ -405,6 +410,7 @@ impl<'a> StillMarks<'a> {
         Self {
             settled: settled(input, settings.still_enabled())
                 && graph.still_eligible()
+                && !graph.bounce_measuring()
                 && !pipelines.reads_clock()
                 && pipelines.every_built(input.pipelines_built),
             words: graph.word_marks(),
@@ -488,6 +494,23 @@ pub trait FrameBuilder {
     /// Holds GPU occlusion culling's passes on in every frame, without its check's trials, for a
     /// test that compares the image with culling and without it. Elsewhere it does nothing.
     fn hold_occlusion_check(&mut self, _held: bool) {}
+    /// Notes that the page draws fixed frames, as hold mode and a replay do, whose
+    /// first frame must create every pipeline that a later frame draws with. A live start builds
+    /// some behind its first frame instead. Elsewhere it does nothing.
+    fn set_fixed_frames(&mut self, _fixed: bool) {}
+    /// True while a pipeline that a live start builds behind its first frame is not yet built, or
+    /// not yet asked for: until then a frame draws without it, so the scene has not settled.
+    /// Elsewhere it is false.
+    fn late_pipelines_pending(&self) -> bool {
+        false
+    }
+    /// Takes the count of the bounce light's measure that came back, once the page saw the slot
+    /// that [`SceneSettings::measure_bounce`] named rise: the texels that the light changes and the
+    /// texels read, or nothing when no count of the current run came back.
+    fn take_bounce_measure(&mut self) -> Option<(u32, u32)>;
+    /// True while a count of the bounce light's measure is on its way back: a recorded frame
+    /// counted, and the page has not taken the count yet.
+    fn bounce_measure_pending(&self) -> bool;
     /// The ranges of cluster-tree patches that a recorded frame's views draw, the shadow views
     /// included, where the builder walks the trees. Zero where the views draw the trees' whole
     /// levels. `None` where the GPU path picks the patches itself.
@@ -1473,6 +1496,9 @@ pub struct SceneSettings {
     sky_light_buffers: u32,
     /// The control slot that a capture raises once its coefficients are in engine memory.
     sky_light_slot: u32,
+    /// The page's run of the bounce light's measure and the control slot that a count raises, while
+    /// the page measures.
+    bounce_measure: Option<(u32, u32)>,
     /// The CPU model of the physical sky's air, once the scene drew a physical sky.
     air: Option<AirModel>,
     /// True while the quality settings draw the physical sky, else the analytic sky stands in.
@@ -1768,6 +1794,7 @@ impl SceneSettings {
             star_map: None,
             sky_light_buffers: 0,
             sky_light_slot: 0,
+            bounce_measure: None,
             air: None,
             physical_sky: true,
             cloud_steps: 0,
@@ -2507,6 +2534,19 @@ impl SceneSettings {
         })
     }
 
+    /// Screen-space bounce light's settings while the quality settings ask for rays, no debug view
+    /// draws and the scene sets no light probe grid, or only one whose bounce is live, on either
+    /// path.
+    fn bounce_asked(&self) -> Option<Bounce> {
+        (self.bounce_rays > 0
+            && !self.debug_view.is_debug()
+            && self.probe_grid.is_none_or(|grid| grid.live_bounce))
+        .then(|| Bounce {
+            rays: self.bounce_rays,
+            ..Bounce::default()
+        })
+    }
+
     /// Sets the samples that each texel of screen-space bounce light gathers, from 0, which draws
     /// none, to [`bounce::MAX_RAYS`], from the next recorded frame on.
     pub fn set_bounce_rays(&mut self, rays: u32) {
@@ -2514,14 +2554,28 @@ impl SceneSettings {
     }
 
     /// What screen-space bounce light's steps draw with in a frame of a canvas of `canvas` pixels,
-    /// or `None` while it draws nothing or without a camera.
+    /// or `None` while it draws nothing or without a camera. On the 8-bit path, while the page
+    /// counts the light's measure, the frame holds the estimate of the light that HDR color would
+    /// draw, which the steps bound from the display's color for the measure alone.
     pub(crate) fn bounce_frame(
         &self,
         canvas: (u32, u32),
         scene: &SceneStorage,
         parity: usize,
     ) -> Option<BounceFrame> {
-        let bounce = self.bounce()?;
+        let (bounce, estimate) = match self.bounce() {
+            Some(bounce) => (bounce, None),
+            None => {
+                let counts = self.bounce_measure.is_some_and(|(run, _)| run != 0);
+                let bounce = self.bounce_asked().filter(|_| counts)?;
+                let curve = self.tone_curve().is_none();
+                let estimate = bounce::Estimate::new(
+                    curve.then_some(self.output.tone_mapping as u32),
+                    self.scene_vignette(),
+                );
+                (bounce, Some(estimate))
+            }
+        };
         let view = self.views.first()?;
         view.camera()?;
         let mut mirrors = [[0.0; 4]; bounce::MAX_MIRRORS];
@@ -2535,6 +2589,34 @@ impl SceneSettings {
             bounce,
             projection: self.camera_projection(canvas)?,
             mirrors,
+            estimate,
+        })
+    }
+
+    /// Readies the bounce light's measure while control slot `slot` is not 0, so its pipeline
+    /// builds behind the first frame that draws the light, and has it count in run `run`, from 1,
+    /// raising the slot when a count lands. A run of 0 counts nothing. Slot 0, the frame counter,
+    /// never takes a count, and forgets the measure.
+    pub fn measure_bounce(&mut self, run: u32, slot: u32) {
+        self.bounce_measure = (slot > 0).then_some((run, slot));
+    }
+
+    /// What the bounce light's measure counts with in a frame, while the page readies it: the
+    /// brightest diffuse light that the bounce light may take the place of is the environment's,
+    /// or unbounded while a reflection probe may light a surface.
+    #[optimize(size)]
+    pub(crate) fn bounce_measure_frame(&self) -> Option<bounce::MeasureFrame> {
+        let (run, slot) = self.bounce_measure?;
+        let brightest = if self.probes.any() {
+            bounce::UNBOUNDED_LIGHT
+        } else {
+            let (_, uniform) = self.environment_map(0);
+            bounce::brightest_diffuse(&uniform.sh, uniform.params[1])
+        };
+        Some(bounce::MeasureFrame {
+            slot,
+            run,
+            brightest,
         })
     }
 
@@ -5035,35 +5117,45 @@ impl SceneSettings {
         self.lighting.fog = fog;
     }
 
-    /// The color that a view's target clears to: its own color for a view other than the
-    /// camera's that has one, else the camera's.
+    /// The color that a view's target clears to: for a probe's capture view, the background as
+    /// the view stores it; for any other view but the camera's, its own color where it has one;
+    /// else the camera's.
     pub(crate) fn clear_color_of(&self, view: ViewId) -> [f32; 4] {
-        match self.views.get(view.index()).and_then(|v| v.target().clear) {
-            Some([r, g, b, a]) if view != ViewId::CAMERA => {
+        let drawn = self.views.get(view.index());
+        let capture = drawn.is_some_and(|v| v.captured_face().is_some());
+        match drawn.and_then(|v| v.target().clear) {
+            Some([r, g, b, a]) if view != ViewId::CAMERA && !capture => {
                 let [r, g, b, _] = self.canvas.scene_color.clear_color(
                     Some([r, g, b]),
                     false,
                     self.drawn_output(),
+                    false,
                 );
                 [r * a, g * a, b * a, a]
             }
-            _ => self.clear_color(),
+            _ => self.clear_color_as(capture),
         }
     }
 
-    /// The color that clears the color targets, as the scene's render passes hold it: black in a
-    /// debug view.
-    pub(crate) fn clear_color(&self) -> [f32; 4] {
-        let background = if self.debug_view.is_debug() {
+    /// The color that clears the color targets, as the scene's render passes hold it, black in a
+    /// debug view, and as a probe's capture view stores it where `capture` is true.
+    fn clear_color_as(&self, capture: bool) -> [f32; 4] {
+        self.canvas.scene_color.clear_color(
+            self.drawn_background(),
+            self.canvas.transparent,
+            self.drawn_output(),
+            capture,
+        )
+    }
+
+    /// The linear background color that the scene's render passes clear to: black in a debug
+    /// view, and none without a background color.
+    fn drawn_background(&self) -> Option<[f32; 3]> {
+        if self.debug_view.is_debug() {
             Some([0.0; 3])
         } else {
             self.lighting.background
-        };
-        self.canvas.scene_color.clear_color(
-            background,
-            self.canvas.transparent,
-            self.drawn_output(),
-        )
+        }
     }
 
     /// What a mesh and material pair, by engine ids, asks of the pipeline that draws it, or `None`
@@ -5359,6 +5451,11 @@ impl SceneSettings {
                 output_uniform.flags |= OutputUniform::SCENE_COLOR_TRUNCATES;
             }
         }
+        // A probe's capture view on the 8-bit path stores light, which the probe's filter decodes,
+        // so the surfaces that reflect the probe take the tone curve once.
+        if view.captured_face().is_some() && self.canvas.scene_color.encodes_captures() {
+            output_uniform.tone_mapping = OutputUniform::CAPTURE_RADIANCE;
+        }
         let uniform = FrameUniform {
             view_proj,
             view: camera.view,
@@ -5532,7 +5629,7 @@ pub(crate) fn collect_bucket_keys(
             out.push((key, batch.capacity()));
         }
     }
-    out.sort_unstable_by_key(|&(key, _)| key);
+    crate::levels::sort_by_bucket(out);
     out.dedup_by(|next, kept| {
         let same = next.0 == kept.0;
         if same {
@@ -5545,8 +5642,7 @@ pub(crate) fn collect_bucket_keys(
 /// The bucket of a key in a table that [`collect_bucket_keys`] made, or `None` for no key.
 pub(crate) fn bucket_of(table: &[(BucketKey, u32)], key: Option<BucketKey>) -> Option<u32> {
     let key = key?;
-    table
-        .binary_search_by_key(&key, |&(k, _)| k)
+    crate::levels::bucket_place(table, &key)
         .ok()
         .map(|bucket| bucket as u32)
 }

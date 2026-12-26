@@ -124,8 +124,8 @@ slower. The compatibility mode rows at Medium came from unpaired pages of the ca
 They are guides only, and the record's runs place the methods in turns.
 
 **The record's runs.** A Mac, the iPad Pro 13 and the Galaxy S25 ran both methods in turns at each
-preset and path. The Galaxy S25 stands in for the S24 class, by the owner's ruling. WebGL2 and
-compatibility mode cap the preset at Medium, so their rows stop there. Each figure is the median GPU
+preset and path. The Galaxy S25 stands in for the S24 class, by the owner's ruling. The run's WebGL2
+and compatibility pages drew Medium's settings above Medium, so their rows stop there. Each figure is the median GPU
 time per frame over five seconds, after a three second settle. The vertex view is the same page at a
 quarter of the render scale with the sun's shadows off. Its frame then follows the vertex work that
 the two methods differ in. A Mac ran with the machine to itself. The iPad and the S25 are cloud

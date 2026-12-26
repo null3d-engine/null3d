@@ -64,7 +64,7 @@ Take the rules above.
 - The result records `endedAt`, so a check that took a step back ends at the preset it restored, not at the round that missed.
 - `CheckStore` confirms a result at once when it held its start preset or rose above it. A lowering still needs the second start (D-471).
 - `lowestTierCuts` no longer sets `castShadows`. `lowestReady` requires the render-scale floor to be below the whole canvas.
-- A sketch's `setPreset` marks the update with the preset as the visitor's choice, which the page stores. The page reads it only when it chooses the preset itself, caps it by the GPU path and applies the crash caps.
+- A sketch's `setPreset` marks the update with the preset as the visitor's choice, which the page stores. The page reads it only when it chooses the preset itself, and applies the crash caps.
 
 ## Alternatives rejected
 

@@ -131,7 +131,7 @@ The start grows by about 0.5 KB: the setter of `post.set`, the camera's focal le
 
 ### Image tests
 
-`dof-off`, `dof-far-field` (focus on the post 2 m away), `dof-near-field` (focus on the lights 16 m away), `dof-both` (focus on the box 6 m away), `dof-hexagon`, `dof-point`, `dof-later`, `dof-scale-50` and `dof-8-bit`, on WebGPU, compatibility mode and WebGL2, with references for a Mac's GPU and for CI's software GPU. The point, the switch during play and the 8-bit path draw their twins' images. WebGL2 and compatibility mode run Medium at most, so their references draw 22 taps, and core WebGPU's draw High's 43.
+`dof-off`, `dof-far-field` (focus on the post 2 m away), `dof-near-field` (focus on the lights 16 m away), `dof-both` (focus on the box 6 m away), `dof-hexagon`, `dof-point`, `dof-later`, `dof-scale-50` and `dof-8-bit`, on WebGPU, compatibility mode and WebGL2, with references for a Mac's GPU and for CI's software GPU. The point, the switch during play and the 8-bit path draw their twins' images. Compatibility mode runs Medium at most, so its references draw 22 taps, and core WebGPU's and WebGL2's draw High's 43.
 
 ## Decision
 
@@ -140,7 +140,7 @@ Option D, with the API of option A. The quality setting `dofSamples` takes 0, 16
 | Preset | Taps | Why |
 | --- | --- | --- |
 | Low | 0 (off) | Phones run Low. The owner ruled that Low stays off for now: 16 taps take about 13% of a 60 Hz frame on the iPad at full render scale, and no Android phone could time it (see the cloud figures above) |
-| Medium | 22 | The most that WebGL2 and compatibility mode run. Round disks with a fine grain at their edges |
+| Medium | 22 | The most that compatibility mode runs. Round disks with a fine grain at their edges |
 | High | 43 | Desktops. Smooth disks, at about 1 ms at 1920 x 1080 |
 | Ultra | 71 | Desktops with time to spare |
 

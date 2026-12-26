@@ -79,7 +79,9 @@ export type CalibrationReporter = (done: number, total: number, preset: QualityP
  * The host with the calibration's own clock, which stands still while the page is hidden or paused.
  * After `begin`, each frame and each `tick` report the progress when a report is due. `begin` takes
  * the ms that the limit counts from before it, and gives the time at which the limit ends. Each
- * frame tells `waits` as it begins to wait, and once `stopped` gives true, no frame draws.
+ * frame tells `waits` as it begins to wait. Once `stopped` gives true, no frame draws and nothing
+ * reports: a switch that a stall left behind still asks whether to go on when its frame comes, and
+ * a report then would reach the page after the calibration's end.
  */
 function timedHost(
 	host: CheckHost,
@@ -98,7 +100,7 @@ function timedHost(
 		return start + limitMs;
 	};
 	const tick = () => {
-		if (now() < start || now() - reported < REPORT_INTERVAL_MS) return;
+		if (stopped() || now() < start || now() - reported < REPORT_INTERVAL_MS) return;
 		reported = now();
 		report(Math.min(now() - start, limitMs), limitMs, host.preset);
 	};
