@@ -3439,6 +3439,23 @@ describe('SketchRunner', () => {
 			expect(state.loads).toHaveLength(3);
 		});
 
+		it('sends no more load frames once the engine stops before a failed setup ends', async () => {
+			const drawing = { presentedMs: 16, completedMs: 16 };
+			const { state, answers } = textureCore();
+			const control = controlViews(createControlBuffer(false));
+			const failed = start(
+				async (context) => {
+					for (let k = 0; k < 4; k++) context.textures.fromData({ width: 8, height: 8, data });
+					Atomics.store(control.slots, Slot.Running, 0);
+					throw new Error('the setup failed');
+				},
+				undefined,
+				{ drawing, answers, control },
+			);
+			await expect(failed).rejects.toThrow('the setup failed');
+			expect(state.loads).toEqual([]);
+		});
+
 		it('sends the textures of a swapped scene during its setup too', async () => {
 			const drawing = { presentedMs: 16, completedMs: 16 };
 			const { state, answers } = textureCore();
