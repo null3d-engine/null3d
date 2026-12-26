@@ -37,6 +37,7 @@ import {
 	LIGHT_VALUE_SHADOW_MAP_SIZE,
 	TEXTURE_OPTION_KEEP_COPIES,
 	TEXTURE_OPTION_UPLOAD_ALL,
+	TEXTURE_OPTION_UPLOAD_BUDGET,
 	TEXTURE_STAT_IMAGES_SENT,
 	TEXTURE_STAT_LAST_FRAME_BYTES,
 	TEXTURE_STAT_UPLOAD_BUDGET,
@@ -514,6 +515,15 @@ const WARM_QUIET_FRAMES = 16;
  * step cap does not stretch it over more frames.
  */
 const SETTLE_QUIET_MS = 300;
+
+/** How long a frame takes at the full rate, in milliseconds. */
+const FULL_RATE_MS = 1000 / 60;
+
+/**
+ * The most texel bytes that one slow frame of a load uploads. Two such frames may wait for the GPU
+ * at once, so a phone holds no more than twice this beside its textures.
+ */
+const LOAD_UPLOAD_BYTES = 16 * 1024 * 1024;
 /**
  * The longest hold of a start's first sight, in ms of the sketch's clock from its first frame: past
  * it, the first frame shows whatever still loads or builds, so work that never ends cannot keep the
@@ -851,6 +861,12 @@ export class SketchRunner {
 	 * the scene settled, or that work which the sketch named failed first.
 	 */
 	private settledReported = false;
+	/** The texel bytes a frame that the core holds, where the sketch did not choose them itself. */
+	private uploadBudget = 0;
+	/** The time of the last frame that `paceUploads` saw, or below 0 before the first. */
+	private uploadedAt = -1;
+	/** True once the scene has settled and uploads keep to the setting. */
+	private uploadsPaced = false;
 
 	/** True once a development build has named the lighting that the scene never used. */
 	private namedUnusedLighting = false;
@@ -1355,6 +1371,7 @@ export class SketchRunner {
 		// The core takes every texture setting of the preset before the setup runs, so a sketch's own
 		// budget wins until the setting changes. The page applies the settings it owns.
 		textures.applyQuality(sketch.quality.settings, SKETCH_SETTINGS);
+		this.uploadBudget = sketch.quality.settings.uploadBytesPerFrame;
 		// The page's own setting, which is not one of the preset's: it keeps the copies that bring
 		// each texture's map back after the GPU is lost.
 		glue.setTextureOption(TEXTURE_OPTION_KEEP_COPIES, sketch.quality.keepCopies === true ? 1 : 0);
@@ -1411,6 +1428,8 @@ export class SketchRunner {
 				this.applyFrameSettings(update.settings, update.preset);
 				this.applyQualityGates(update.settings);
 				textures.applyQuality(update.settings, changed);
+				if (changed.includes('uploadBytesPerFrame'))
+					this.uploadBudget = update.settings.uploadBytesPerFrame;
 				sketch.applyQuality(update);
 				// A preset or the sketch gives the settings their own values again, and the tier
 				// keeps its cuts.
@@ -3109,6 +3128,29 @@ export class SketchRunner {
 		return glue.readsLastFrame() === 0 && glue.probesWaiting() === 0 && glue.pickWaiting() === 0;
 	}
 
+	/**
+	 * Sets the texel bytes that this frame may upload until the scene first settles. The setting
+	 * suits the full frame rate, and the browser's builds of shaders draw out the frames of a load. So
+	 * a frame may upload as much as the full rate would have sent since the frame before, up to a
+	 * limit. A budget that the sketch chose itself stays.
+	 */
+	private paceUploads(play: boolean): void {
+		if (this.uploadsPaced) return;
+		const now = this.clock.frameMs;
+		const passed = this.uploadedAt < 0 ? 0 : now - this.uploadedAt;
+		this.uploadedAt = now;
+		const setting = this.quality.settings.uploadBytesPerFrame;
+		let budget = setting;
+		if (this.settledReported) this.uploadsPaced = true;
+		else if (play && !this.holdsFrames && this.textures.waitingFullGroups !== 0) {
+			const frames = Math.max(1, Math.round(passed / FULL_RATE_MS));
+			budget = Math.max(setting, Math.min(setting * frames, LOAD_UPLOAD_BYTES));
+		}
+		if (this.quality.owns('uploadBytesPerFrame') || budget === this.uploadBudget) return;
+		this.uploadBudget = budget;
+		this.sketch.glue.setTextureOption(TEXTURE_OPTION_UPLOAD_BUDGET, budget);
+	}
+
 	/** True once the setup function has returned, so the frame loop may step the sketch. */
 	get started(): boolean {
 		return this.setUp;
@@ -4721,6 +4763,7 @@ export class SketchRunner {
 		const built = this.takeBuilt(slots, glue);
 		const probe = this.takeProbe(built);
 		const loadsOnly = probe || this.loadsOnlyFrame(play);
+		this.paceUploads(play);
 		// Read after the newest built frame: a frame that the thread that draws names as built
 		// without a pipeline that it holds comes after the stall that holds it.
 		const buildsAhead = (probe ? 1 : 0) | (this.aheadStalled() ? 2 : 0);
