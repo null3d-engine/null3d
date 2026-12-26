@@ -397,7 +397,9 @@ export function environmentGenerator(
 		gl.deleteBuffer(uniforms);
 		for (const t of made) gl.deleteTexture(t);
 	};
-	const skyMaps = new Map<WebGLTexture, SkyMap>();
+	// The generator outlives a renderer whose context was lost, and nothing releases that renderer's
+	// maps one by one. So each map lives only as long as the texture that it fills.
+	const skyMaps = new WeakMap<WebGLTexture, SkyMap>();
 	const skyStage: CubeGenerator['skyStage'] = (
 		host,
 		target,

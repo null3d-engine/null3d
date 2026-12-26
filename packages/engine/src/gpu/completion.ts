@@ -436,16 +436,21 @@ export class FenceCompletion {
 	private checksSet = 0;
 	/**
 	 * The early check of the fences, made once so that setting it allocates nothing. Once every fence
-	 * signaled, it clears the checks that still wait.
+	 * signaled, or the context is lost, it clears the checks that still wait.
 	 */
 	private readonly earlyCheck = () => {
 		this.collect();
-		if (this.tail === this.head) this.clearChecks();
+		if (this.over?.aborted || this.tail === this.head) this.clearChecks();
 	};
 
+	/**
+	 * `over` aborts once the renderer lost or gave up its context. The tracker then makes no more GL
+	 * calls: its fences went with the context, and the context that comes back refuses them.
+	 */
 	constructor(
 		private readonly gl: WebGL2RenderingContext,
 		metrics: ArrayBufferLike,
+		private readonly over?: AbortSignal,
 	) {
 		this.frames = new InFlight(new FrameRecorder(metrics, Role.Completion));
 	}
@@ -484,8 +489,9 @@ export class FenceCompletion {
 		next: () => Promise<void> = nextTask,
 		pause: () => Promise<void> = pauseReport,
 	): Promise<number | undefined> {
-		const { gl } = this;
+		const { gl, over } = this;
 		const time = async () => {
+			if (over?.aborted) return undefined;
 			const start = performance.now();
 			const fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
 			gl.flush();
@@ -496,12 +502,12 @@ export class FenceCompletion {
 					if (at - start > REPORT_LIMIT_MS) return undefined;
 					await next();
 					const hop = performance.now() - at;
-					if (hop > REPORT_HOP_MS) return undefined;
+					if (over?.aborted || hop > REPORT_HOP_MS) return undefined;
 					at += hop;
 				}
 				return performance.now() - start;
 			} finally {
-				gl.deleteSync(fence);
+				if (!over?.aborted) gl.deleteSync(fence);
 			}
 		};
 		return measureReport(this.frames, time, pause);
@@ -524,7 +530,7 @@ export class FenceCompletion {
 		for (let forgotten = this.frames.takeForgotten(); forgotten > 0; forgotten--) {
 			const slot = this.tail++ % SLOTS;
 			const fence = this.fences[slot] ?? null;
-			if (fence) gl.deleteSync(fence);
+			if (fence && !this.over?.aborted) gl.deleteSync(fence);
 			this.fences[slot] = null;
 		}
 		return unfinished;
@@ -532,9 +538,11 @@ export class FenceCompletion {
 
 	/**
 	 * Records the frames whose fences have signaled, oldest first, as finished now. The frames it
-	 * finds finished together share the time since the last completion.
+	 * finds finished together share the time since the last completion. A lost context's frames stay
+	 * unfinished.
 	 */
 	private collect(): void {
+		if (this.over?.aborted) return;
 		const { gl } = this;
 		this.seen[CHECKED] = performance.now();
 		let done = 0;
