@@ -32,8 +32,13 @@ export class RunningBuilds {
 		return this.running.size;
 	}
 
+	/** The ms since the last build ended, or since builds began to run after none ran. */
+	idleMs(now = performance.now()): number {
+		return now - this.progressAt;
+	}
+
 	/** The builds that run now, or none once none has ended for `STUCK_BUILD_MS` before `now`. */
 	compiling(now = performance.now()): number {
-		return now - this.progressAt < STUCK_BUILD_MS ? this.running.size : 0;
+		return this.idleMs(now) < STUCK_BUILD_MS ? this.running.size : 0;
 	}
 }
