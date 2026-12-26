@@ -20,23 +20,28 @@ const extraSwitches =
 	process.env.NULL3D_SWITCHES && readSwitches(process.env.NULL3D_SWITCHES, 'NULL3D_SWITCHES');
 
 /**
- * How long a visual page may take: twelve starts of a scene, which take longest for S4 in CI. On
- * CI's software GPU the first start and its growth took 236 seconds, before any of the twelve
- * starts ran, so the wait takes seven minutes and the test's own limit, thirty seconds longer,
- * contains it. A shard runs three of these tests on one GPU path, so its worst case is twenty-two
- * and a half minutes of waits inside the shard's twenty-eight.
+ * How long a visual page may take: twelve starts of a scene. On CI's software GPU the first start
+ * and its growth took 236 seconds, before any of the twelve starts ran, so the wait takes seven
+ * minutes and the test's own limit, thirty seconds longer, contains it.
  */
 const VISUAL_TIMEOUT_MS = 420_000;
+/**
+ * How long S5's visual page may take. It takes the longest: 3.9 to 6.8 minutes on WebGPU across
+ * CI's machines, and on the slowest its pipelines alone took more than six. Each of its tests has a
+ * CI shard of its own, whose limit is twenty-eight minutes.
+ */
+const S5_VISUAL_TIMEOUT_MS = 600_000;
 
 for (const { scene, shadows, n } of SHADOW_SCENES)
 	for (const gpu of ['webgpu', 'webgl2'] as const)
 		test(`${scene}'s shadows stay still and keep their edges on ${gpu}`, async ({ page }) => {
-			test.setTimeout(VISUAL_TIMEOUT_MS + 30_000);
+			const timeoutMs = scene === 's5' ? S5_VISUAL_TIMEOUT_MS : VISUAL_TIMEOUT_MS;
+			test.setTimeout(timeoutMs + 30_000);
 			const { errors } = watchConsole(page);
 			const path = visualPagePath(scene, gpu, { n, shadows, images: true });
 			const switches = extraSwitches ? `&${extraSwitches}` : '';
 			await page.goto(`http://localhost:${HTTP_PORT}${path}${switches}`);
-			const result = await pageResult<VisualResult>(page, VISUAL_TIMEOUT_MS);
+			const result = await pageResult<VisualResult>(page, timeoutMs);
 			expect(result.error).toBeUndefined();
 			expect(errors).toEqual([]);
 			saveVisualResult(join(REPO_ROOT, 'test-results', 'visual', scene, gpu), result);
