@@ -14,6 +14,8 @@ The owner ruled that every preset is selectable at all times on every GPU path, 
 
 The owner later ruled again for compatibility mode: "Go back to the way it was. If it's a reduced GPU, don't try to draw High." Compatibility mode runs on a reduced GPU, so it stops at Medium, whatever a page, the `?preset=` switch, a menu or the calibration asks for, as on main before this record. Core WebGPU and WebGL2 keep every preset. Each path keeps its own stored result. The rest of this record measured compatibility mode at High before that ruling. Its parts about High's light in compatibility mode now hold only where a page or a sketch turns on the bounce light or the skin blur there.
 
+The lead decided two questions that ruling left open, under the owner's standing word not to wait for approvals; the owner may overrule either. WebGL2 keeps every preset: the ruling is about a reduced GPU, and WebGL2 is an older API, not a reduced GPU. The calibration still picks only what the device runs. Compatibility mode keeps its moves to HDR color with FXAA, for blending, screen-space reflections and the cloud march: they decide how those surfaces look at the presets that compatibility mode runs, not whether High draws.
+
 Redrawing the references found that S5 drew differently in each thread mode on a Mac without multisampling. The owner ruled that the engine's determinism is proved on what it hands the GPU, byte for byte, in every thread mode, on every path and GPU. Pictures stay exact, except where the GPU groups pixels freely: an Apple GPU drawing without multisampling may differ within a bound set from the measured states. The engine takes no per-triangle slopes to remove that freedom.
 
 ## Data

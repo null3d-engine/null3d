@@ -34,11 +34,12 @@ export const SHADOW_MAX_DIFFERENT_PERCENT = 0.5;
  * The shadow-catcher scene's limit in compatibility mode alone, in percent of the pixels. The
  * material draws nothing where the light reaches it, so the sun's shadow fills the frame and its
  * softness sets the material's alpha. Core WebGPU and WebGL2 match three.js closely, under three.js's
- * own rule. Compatibility mode runs at its Medium ceiling, whose FXAA smooths the shadow's edge; the
- * smoothing then shows across the whole penumbra, where an opaque surface would show only a
- * brightness change. The `shadows` scene's limit of 0.5% therefore does not hold there. With the
- * 3 x 3 filter, on a Mac's GPU, 0.019% of the pixels differ on core WebGPU and 0.017% on WebGL2,
- * and 2.382% in compatibility mode. `.dev/image-tests.md` records the figures.
+ * own rule. On compatibility mode's 8-bit path, FXAA smoothed the shadow's edge after the color was
+ * encoded, and that showed across the whole penumbra, where an opaque surface would show only a
+ * brightness change: with the 3 x 3 filter, on a Mac's GPU, 0.019% of the pixels differed on core
+ * WebGPU, 0.017% on WebGL2 and 2.382% in compatibility mode. The material blends, so the blend rule
+ * now draws compatibility mode in HDR color with FXAA, and CI's software GPU measures 0.206% there,
+ * against 2.377% on the 8-bit path. `.dev/image-tests.md` records the figures.
  */
 export const SHADOW_CATCHER_MAX_DIFFERENT_PERCENT = 2.5;
 
@@ -726,9 +727,9 @@ export const FEATURE_SCENES: readonly FeatureScene[] = [
 	// A shadow-catcher plane against three.js's ShadowMaterial: both show the directional light's
 	// shadow in the material's color and nothing where the light reaches the plane. The shadow edges
 	// differ as the other shadow scenes' do, so core WebGPU and WebGL2 take that limit. Compatibility
-	// mode has one of its own, because the surface shows nothing where the light reaches it: the
-	// edges its Medium ceiling smooths with FXAA change the material's alpha over the whole penumbra,
-	// where the `shadows` scene changes only the brightness of an opaque surface.
+	// mode has one of its own, because the surface shows nothing where the light reaches it: on the
+	// 8-bit path, FXAA changed the material's alpha over the whole penumbra, where the `shadows` scene
+	// changes only the brightness of an opaque surface. The limit's comment gives the figures.
 	{
 		test: 'shadow-catcher',
 		twin: `${TWINS}/shadow-catcher.html`,

@@ -374,7 +374,7 @@ A scene that looks right and runs well in one setup can fail in another. Before 
 | `?gpu=webgpu&direct=on` | WebGPU with direct draws, which holds more memory on some devices |
 | `?gpu=compat` | WebGPU's compatibility mode, with fewer features |
 | `?gpu=webgl2` | WebGL2, where the CPU culls and the draw calls cost more |
-| `?preset=low` to `?preset=ultra` | Each quality preset. High on WebGL2 and compatibility runs at Medium. With no preset, the start-up check picks one |
+| `?preset=low` to `?preset=ultra` | Each quality preset. High and Ultra in compatibility mode run at Medium. With no preset, the start-up check picks one |
 
 Follow these rules when you measure:
 
@@ -404,7 +404,7 @@ Let the engine pick the GPU path in a test that asserts state, as it does for yo
 
 A forced path that the browser lacks does not fall back: the start fails with [E1301](../errors/E1301.md). A page that sets its ready mark only after the start then never sets it, and each test waits out its timeout.
 
-Playwright's default headless Chromium reports `navigator.gpu`, but its adapter request resolves to null without `--enable-unsafe-webgpu`. The engine then draws WebGL2 at Medium. On a Linux CI runner with no GPU, that switch alone offers no adapter. There, start Chromium with the switches that the `null3d` command uses for SwiftShader, a GPU in software:
+Playwright's default headless Chromium reports `navigator.gpu`, but its adapter request resolves to null without `--enable-unsafe-webgpu`. The engine then draws with WebGL2. On a Linux CI runner with no GPU, that switch alone offers no adapter. There, start Chromium with the switches that the `null3d` command uses for SwiftShader, a GPU in software:
 
 ```ts
 // playwright.config.ts
