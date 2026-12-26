@@ -32,8 +32,8 @@ capacity and the docs say so.
 The count's buffer and the draw's indirect arguments are the engine's, not the add-on's: an add-on
 that handed the engine a raw buffer would own a surface that the engine must validate and keep.
 
-A session fixes its GPU path at its first frame. A draw that arrives later cannot take a path that
-has no indirect draw, so the frame refuses it with an error rather than draw nothing.
+A session fixes its GPU path at its first frame. A draw that arrives later draws on that path, so a
+scene may load its plants after its first frame on every device.
 
 ## Data
 
@@ -93,24 +93,25 @@ same picture on both paths.
   view's compacted instances.
 - A scene that holds a feature-instance draw takes the indirect path for the whole session. The
   direct-draw path, which the start-up probe picks on Apple's GPUs
-  ([D-174](D-174-apple-gpu-direct-draws.md)), counts every draw on the CPU. It makes no indirect
-  buffer, so the count copy would have nowhere to write. The first frame picks the path before it
-  creates any path state, and a scene that holds such a draw takes the indirect path then. A draw
-  that the scene adds after that frame cannot draw on the direct path, and the frame refuses it
-  ([A draw that arrives after the first frame](#a-draw-that-arrives-after-the-first-frame)). The
-  sketch's setup creates the shipped draws before the first frame, so they take the indirect path.
+  ([D-174](D-174-apple-gpu-direct-draws.md)), counts every other draw on the CPU. The first frame
+  picks the path before it creates any path state, and a scene that holds such a draw by then takes
+  the indirect path.
 
 ### A draw that arrives after the first frame
 
-The path choice is final. A device that draws directly keeps no indirect draw, and no frame builds
-one later. A draw that the scene adds after the first frame therefore cannot draw its count. The
-frame returns an error, which the page receives as E1506, instead of drawing nothing and saying
-nothing. The message tells the page to create the draw in the sketch's setup and await it there.
+The path choice is final. A draw that the scene adds after the first frame draws on the path that
+the builder has. On the direct path, each view that draws such a bucket then makes its buffer of
+indirect draws. The frame writes the template's words of these buckets alone, copies the add-on's
+count over them as on the indirect path, and records one `DrawIndexedIndirect` for each. Every other
+bucket still draws with the count that the CPU found.
 
-The render test `a_draw_made_after_the_first_frame_is_refused_on_the_direct_path` records a first
-frame on the direct path, adds a draw, and expects `FeatureDrawAfterFirstFrame`. Its neighbour
-`a_draw_made_after_the_first_frame_draws_on_the_indirect_path` records the same sequence without the
-direct path, and the draw reaches the indirect entry and its count copy.
+A page loads its large models after the first frame, so its first picture comes early. Creek's sedge
+arrives so. An engine that refuses such a draw stops the page on the devices that draw directly.
+
+The render test `a_draw_made_after_the_first_frame_draws_on_the_direct_path` records a first frame
+on the direct path, adds a draw, and finds its reset, its count copy and its indirect draw in the
+camera's view and in a shadow view. The page test `a feature-instance draw that arrives late draws
+the same frame on both paths` compares the pictures of the two paths.
 
 ### WebGL2
 
@@ -164,10 +165,11 @@ Consequences:
 - **Converting the rows as they reach the buffer.** The engine would add the camera offset to a
   page's rows when it uploads them, and give the add-on's compute pass the camera offset in its
   block. That repeats an upload of the drawn rows in every frame where the camera moves.
-- **Moving a session to the indirect path after its first frame.** The direct path builds no
-  indirect buffers, no cull pipeline and no bundles. A late move would rebuild every GPU object of
-  the session in the middle of a frame. The engine refuses the draw instead, and its error names
-  the fault.
+- **Moving a session to the indirect path after its first frame.** The direct path builds no cull
+  pipeline and no bundles. A late move would rebuild every GPU object of the session in the middle
+  of a frame. The draw's own indirect entries cost a write and a copy for each view instead.
+- **Refusing a draw that arrives after the first frame.** The page then shows nothing on the devices
+  that draw directly, and works on every other device, so its author does not see the fault.
 
 ## Consequences
 

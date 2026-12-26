@@ -749,13 +749,6 @@ const DOCS = {
 			"A resolve pass cannot resolve its target into the canvas. The target is not multisampled, not in the canvas's format and size, or read by another running pass.",
 		],
 	},
-	E1506: {
-		title: 'Feature draw after the first frame',
-		cause:
-			'A draw whose instance count the GPU writes was created after the engine recorded its first frame, on a device that draws its scene directly. The direct path counts every draw on the CPU and keeps no indirect draw, so the frame has nowhere to copy the count. The frame records no draw.',
-		example:
-			'E1506: the frame failed: a draw whose instance count the GPU writes arrived after the first frame, and this device draws directly.',
-	},
 } satisfies Record<ErrorCode, Omit<ErrorEntry, 'fix'>>;
 
 /** Every code's docs text with its fix, in code order. */
