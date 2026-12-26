@@ -87,7 +87,10 @@ import {
 	HOUSE_KINDS,
 	keep,
 	lighthouse,
-	palm,
+	palmCrown,
+	palmCrownFar,
+	palmTrunk,
+	palmTrunkFar,
 	parasol,
 	pavilion,
 	planter,
@@ -3706,15 +3709,11 @@ function createHarbour(
 			(line[k] as (typeof line)[0]).wide > 8 &&
 			roadEdge(p.x, p.z) >= PALM_ROAD_CLEAR,
 	);
-	const trees = surfaces.stand(() => finish(palm()), palms.length, {
-		material: () => materials.standard({ vertexColors: true, roughness: 0.9, doubleSided: true }),
-		castShadows: true,
-		receiveShadows: true,
-	});
-	palms.forEach((p, k) => {
-		row(trees, k, p.x, p.y, p.z, next() * 6.3, undefined, 0.8 + next() * 0.35);
-	});
-	markPlant(trees);
+	standPalms(
+		ctx,
+		surfaces,
+		palms.map(({ x, y, z }) => ({ x, y, z, yaw: next() * 6.3, scale: 0.8 + next() * 0.35 })),
+	);
 	return {
 		lighthouse: [light],
 		at: [end.x, 1.9, end.z],
@@ -3736,6 +3735,46 @@ export interface ParasolSpot {
 
 /** How far a palm's trunk stands from every road's edge, in meters. */
 const PALM_ROAD_CLEAR = 1.5;
+
+/** The error in meters at which a palm drops the bases of its old leaves and takes broader leaflets. */
+const FAR_PALM_ERROR = 0.04;
+
+/** The bark of a palm: the fine grain of old wood, which reads as the trunk's dry fibers. */
+const PALM_FIBERS: TownSurface = {
+	unwrapped: 1,
+	planks: 12,
+	tile: 1,
+	hue: 0.4,
+	relief: 3,
+	drift: 0.8,
+};
+
+/** Stands palms at their places: the trunks in their bark, and the crowns of fronds on them. */
+function standPalms(
+	{ materials }: SketchContext,
+	surfaces: Surfaces,
+	places: readonly { x: number; y: number; z: number; yaw: number; scale: number }[],
+): void {
+	const trunks = surfaces.stand(() => finish(palmTrunk()), places.length, {
+		far: { mesh: () => finish(palmTrunkFar()), error: FAR_PALM_ERROR },
+		material: surfaces.rubble,
+		castShadows: true,
+		receiveShadows: true,
+	});
+	surfaces.later(trunks, 'boards', PALM_FIBERS);
+	const crowns = surfaces.stand(() => finish(palmCrown()), places.length, {
+		far: { mesh: () => finish(palmCrownFar()), error: FAR_PALM_ERROR },
+		material: () => materials.standard({ vertexColors: true, roughness: 0.9, doubleSided: true }),
+		castShadows: true,
+		receiveShadows: true,
+	});
+	for (const form of [trunks, crowns]) {
+		places.forEach(({ x, y, z, yaw, scale }, k) => {
+			row(form, k, x, y, z, yaw, undefined, scale);
+		});
+		markPlant(form);
+	}
+}
 
 /** The beach: tight rows of parasols from the back of the sand, in clubs with palms right behind. */
 /** The parasols' places on the sand: in clubs, off the houses and the roads. */
@@ -3976,15 +4015,17 @@ function createBeach(ctx: SketchContext, surfaces: Surfaces): Form {
 		if (inland(x, z) > 20 && !inWater(x, z) && roadEdge(x, z) >= PALM_ROAD_CLEAR)
 			palms.push([x, z]);
 	}
-	const trees = surfaces.stand(() => finish(palm()), palms.length, {
-		material: () => materials.standard({ vertexColors: true, roughness: 0.9, doubleSided: true }),
-		castShadows: true,
-		receiveShadows: true,
-	});
-	palms.forEach(([x, z], k) => {
-		row(trees, k, x, groundHeight(x, z), z, next() * 6.3, undefined, 0.8 + next() * 0.45);
-	});
-	markPlant(trees);
+	standPalms(
+		ctx,
+		surfaces,
+		palms.map(([x, z]) => ({
+			x,
+			y: groundHeight(x, z),
+			z,
+			yaw: next() * 6.3,
+			scale: 0.8 + next() * 0.45,
+		})),
+	);
 	return set;
 }
 
