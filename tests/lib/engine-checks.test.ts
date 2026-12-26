@@ -136,6 +136,42 @@ describe('the start stage checks of the engine page', () => {
 				'first-frame',
 			]),
 		).toEqual([]);
+		// A texture group's report between two of the calibration's splits one run of reports.
+		expect(
+			stageProblems([
+				'core-download',
+				'core',
+				'pipelines',
+				'calibration',
+				'texture-decode',
+				'calibration',
+				'sketch',
+				'first-frame',
+			]),
+		).toEqual([]);
+		// A report after the start's end, as from a calibration that already ended, is no such run.
+		expect(
+			stageProblems([
+				'core-download',
+				'core',
+				'calibration',
+				'texture-decode',
+				'calibration',
+				'sketch',
+				'first-frame',
+				'calibration',
+			]).length,
+		).toBe(1);
+		expect(
+			stageProblems([
+				'core-download',
+				'core',
+				'calibration',
+				'sketch',
+				'calibration',
+				'first-frame',
+			]).length,
+		).toBe(1);
 		expect(
 			stageProblems(['core-download', 'core', 'sketch', 'calibration', 'first-frame']).length,
 		).toBe(1);
