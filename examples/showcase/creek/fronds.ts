@@ -1,5 +1,5 @@
 // The garden's leafy ground plants, built leaf by leaf: ferns, whose arching fronds carry pairs of
-// leaflets, hostas, whose ribbed leaves bow over on their stalks, low shrubs and round clipped ones.
+// leaflets, sedges, whose narrow blades bow over all round the tuft, low shrubs and round clipped ones.
 // Each kind comes in a few shapes, so no two neighbours look alike. Each vertex carries its color: deep green at the foot, more yellow
 // toward the light, and brown at the tips of the older leaves.
 import { type MeshArrays, math } from '@null3d/engine';
@@ -21,7 +21,7 @@ export type LeafyLevel = 0 | 1 | 2;
 /** Linear colors of the leaves: in the plant's heart, in the light, and where a leaf has withered. */
 const LEAF = {
 	fern: { deep: [0.02, 0.05, 0.012], fresh: [0.075, 0.15, 0.026], dry: [0.15, 0.075, 0.026] },
-	hosta: { deep: [0.017, 0.045, 0.014], fresh: [0.052, 0.112, 0.03], dry: [0.16, 0.1, 0.034] },
+	sedge: { deep: [0.026, 0.042, 0.012], fresh: [0.12, 0.155, 0.035], dry: [0.24, 0.15, 0.055] },
 } as const;
 
 /** The place in the leaves' picture that leaves a color as it is. */
@@ -689,92 +689,62 @@ export function hanger(shape: number, level: LeafyLevel | 3 = 0): MeshArrays {
 	return leaves.arrays();
 }
 
-/** The steps along a hosta's leaf, and the points across it, at each level. */
+/** A sedge's blades at each level: their share of the plant's, the steps along one and the points across it. */
 const BLADES = [
-	{ along: 6, across: 5 },
-	{ along: 4, across: 3 },
-	{ along: 2, across: 3 },
+	{ share: 1, along: 7, across: 3 },
+	{ share: 1, along: 4, across: 2 },
+	{ share: 0.5, along: 3, across: 2 },
 ] as const;
 
-/** One shape of hosta: a low mound of broad, ribbed leaves that bow over on their stalks. */
-export function hosta(shape: number, level: LeafyLevel = 0): MeshArrays {
+/** One shape of sedge: a tuft of narrow blades, upright in its heart, that bow over all round it. */
+export function sedge(shape: number, level: LeafyLevel = 0): MeshArrays {
 	const next = random(5200 + shape);
-	const blade = BLADES[level];
+	const { share, along, across } = BLADES[level];
 	const leaves = new Leaves();
-	const count = 13 + 4 * shape;
+	const count = 36 + 4 * shape;
 	for (let f = 0; f < count; f++) {
-		const heading = f * 2.39996 + 0.5 * next();
+		const heading = f * 2.39996 + 0.6 * next();
+		// The outer blades are older: longer, lower and drier at their ends.
 		const age = (f + next()) / count;
-		const stalk = 0.1 + 0.13 * age + 0.05 * next();
-		const length = stalk + 0.2 + 0.1 * next();
-		const width = (length - stalk) * (0.3 + 0.07 * next());
-		const line = arch(heading, length, 1.3 - 0.45 * age, -0.35 - 0.7 * age, 9);
-		const wilt = next() < 0.3 ? 0.4 + 0.6 * next() : 0;
+		const length = 0.38 + 0.24 * age + 0.1 * next();
+		const rise = 1.5 - 0.5 * age - 0.15 * next();
+		const fall = 0.5 - 1.5 * age - 0.3 * next();
+		const lit = 0.3 + 0.7 * next();
+		const wilt = next() < 0.25 ? 0.5 + 0.5 * next() : 0.35 * age;
+		const foot = 0.05 * Math.sqrt(next());
+		// The kept blades run from the first to the last, so a simpler tuft reaches as far.
+		if (Math.floor((f + 1) * share) === Math.floor(f * share)) continue;
+		const width = 0.011 / Math.sqrt(share);
+		const line = arch(heading, length, rise, fall, along);
 		const side: Vec = [-Math.sin(heading), 0, Math.cos(heading)];
-		const lit = 0.35 + 0.65 * next();
-		const rows: number[][] = [];
-		for (let k = 0; k <= blade.along; k++) {
-			const t = k / blade.along;
-			const place = (stalk + (length - stalk) * t) / length;
-			const step = Math.min(8.999, place * 9);
-			const [from, to] = [line[Math.floor(step)], line[Math.floor(step) + 1]] as [
-				(typeof line)[number],
-				(typeof line)[number],
-			];
-			const at = mix(from.at, to.at, step % 1);
-			const up = mix(from.up, to.up, step % 1);
-			// The blade is broad near its stalk, and its outline comes to a short point.
-			const half = width * Math.sqrt(Math.max(0, 1 - (1.9 * t ** 0.8 - 0.9) ** 2)) + 0.0015;
-			const row: number[] = [];
-			for (let c = 0; c < blade.across; c++) {
-				const u = (c / (blade.across - 1)) * 2 - 1;
-				// The halves fold up from the midrib, and the edge waves.
-				const lift =
-					half * (0.42 * Math.abs(u) - 0.24 * u * u) + 0.006 * Math.sin(t * 14 + f) * u * u;
-				const tone = mix(LEAF.hosta.deep, LEAF.hosta.fresh, lit * (0.35 + 0.65 * t));
-				const dried = Math.min(1, Math.max(0, wilt * (1.7 * t - 0.75 + 0.6 * Math.abs(u))));
-				row.push(
-					leaves.add(
-						[
-							at[0] + side[0] * half * u + up[0] * lift,
-							at[1] + up[1] * lift,
-							at[2] + side[2] * half * u + up[2] * lift,
-						],
-						[up[0] - side[0] * u * 0.35, up[1], up[2] - side[2] * u * 0.35],
-						mix(tone, LEAF.hosta.dry, dried).map((part) => part * 1.25) as unknown as Vec,
-						leafPlace('hosta', t, u),
-					),
+		const [fx, fz] = [Math.cos(heading) * foot, Math.sin(heading) * foot];
+		const rows = line.map(({ at, up }, k) => {
+			const t = k / along;
+			const half = width * Math.min(1, 0.55 + 1.5 * t) * (1 - t ** 3) + 0.0012;
+			const tone = mix(LEAF.sedge.deep, LEAF.sedge.fresh, lit * (0.25 + 0.75 * t));
+			const color = mix(tone, LEAF.sedge.dry, Math.min(1, Math.max(0, wilt * (1.8 * t - 0.6))));
+			return Array.from({ length: across }, (_, c) => {
+				const u = (c / (across - 1)) * 2 - 1;
+				// The blade is a shallow keel: its edges stand over its middle.
+				const lift = across > 2 ? half * 0.5 * Math.abs(u) : 0;
+				return leaves.add(
+					[
+						at[0] + fx + side[0] * half * u + up[0] * lift,
+						at[1] + up[1] * lift,
+						at[2] + fz + side[2] * half * u + up[2] * lift,
+					],
+					[up[0] - side[0] * u * 0.4, up[1], up[2] - side[2] * u * 0.4],
+					color,
+					leafPlace('blade', t, u),
 				);
-			}
-			rows.push(row);
-		}
-		for (let k = 0; k < blade.along; k++)
-			for (let c = 0; c < blade.across - 1; c++) {
+			});
+		});
+		for (let k = 0; k < along; k++)
+			for (let c = 0; c < across - 1; c++) {
 				const [a, b] = [rows[k] as number[], rows[k + 1] as number[]];
 				leaves.face(a[c] as number, b[c] as number, a[c + 1] as number);
 				leaves.face(a[c + 1] as number, b[c] as number, b[c + 1] as number);
 			}
-		// Far off, the leaves hide their stalks.
-		if (level === 2) continue;
-		// The stalk is a narrow blade from the foot to the leaf.
-		const last = Math.max(1, Math.round((stalk / length) * 9));
-		let left = -1;
-		let right = -1;
-		for (let k = 0; k <= last; k++) {
-			const { at, up } = line[k] as (typeof line)[number];
-			const pair = [-1, 1].map((hand) =>
-				leaves.add(
-					[at[0] + side[0] * 0.006 * hand, at[1], at[2] + side[2] * 0.006 * hand],
-					up,
-					mix(LEAF.hosta.deep, LEAF.hosta.fresh, 0.5),
-				),
-			) as [number, number];
-			if (k > 0) {
-				leaves.face(left, pair[0], right);
-				leaves.face(right, pair[0], pair[1]);
-			}
-			[left, right] = pair;
-		}
 	}
 	return leaves.arrays();
 }

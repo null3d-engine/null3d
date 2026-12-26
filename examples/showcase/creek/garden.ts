@@ -135,8 +135,8 @@ const SEAT = 0.03;
 export function lowestGround(x: number, z: number, reach: number): number {
 	let low = groundHeight(x, z);
 	for (const share of [0.5, 1])
-		for (let k = 0; k < 12; k++) {
-			const angle = (k / 12) * Math.PI * 2;
+		for (let k = 0; k < 24; k++) {
+			const angle = (k / 24) * Math.PI * 2;
 			const r = reach * share;
 			low = Math.min(low, groundHeight(x + Math.cos(angle) * r, z + Math.sin(angle) * r));
 		}
@@ -253,7 +253,7 @@ const SHELF_ROCKS = {
 	runs: -0.34,
 	reach: 0.8,
 	proud: 0.16,
-	sunk: 0.35,
+	sunk: 0.9,
 	shapes: 3,
 	sides: [0.8, 1.25],
 	lean: 0.3,
@@ -439,11 +439,16 @@ export function nearLedge(ledge: Ledge, x: number, z: number, margin: number): b
 	return Math.hypot(across / (LEDGE.long + margin), along / (LEDGE.wide + margin)) < 1;
 }
 
-/** True for a footprint of the given reach that meets a rock's or a ledge block's footprint. */
-export function underRock(x: number, z: number, reach: number): boolean {
+/**
+ * True for a footprint of the given reach that meets the footprint of a rock or a ledge block whose
+ * top stands over the height `above`; without one, of any rock or block.
+ */
+export function underRock(x: number, z: number, reach: number, above = -Infinity): boolean {
 	const { rocks, ring } = gardenPlaces();
 	return [...rocks, ...ring].some(
-		(rock) => Math.hypot(x - rock.x, z - rock.z) < rock.reach + reach,
+		(rock) =>
+			Math.hypot(x - rock.x, z - rock.z) < rock.reach + reach &&
+			rock.y + BOULDER_HEIGHT[rock.model] * rock.size > above,
 	);
 }
 
@@ -488,7 +493,7 @@ function placeShelfRocks(): ShelfRock[] {
 		const reach = size * share;
 		if (Math.hypot(x, z) > rimRadius(bearingOf(x, z)) - size - 0.5) continue;
 		if (Math.hypot(x - LANDING.x, z - LANDING.z) < LANDING.radius + reach) continue;
-		if (onStairs(x, z, reach - 0.5) || underRock(x, z, reach * 0.3)) continue;
+		if (onStairs(x, z, reach - 0.5) || underRock(x, z, reach * 0.3, here - over)) continue;
 		if ([gate, ...lanterns].some((m) => Math.hypot(x - m.x, z - m.z) < m.reach + size)) continue;
 		if (TREES.some(([, px, pz, , s]) => Math.hypot(x - px, z - pz) < reach + TRUNK * s + 0.1))
 			continue;

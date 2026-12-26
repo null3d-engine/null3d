@@ -1,5 +1,5 @@
 // The pictures that the garden's leaves wear, drawn in code: the broad leaves of the low shrubs and
-// the hostas, with their veins, their relief and their uneven edges, and the needles of the small
+// the sedges, with their veins, their relief and their uneven edges, and the needles of the small
 // conifers on the rim. Each picture is a square of two by two cells.
 import { math, type SketchContext, type Texture } from '@null3d/engine';
 import { Noise, random } from '../../lib/procedural';
@@ -10,12 +10,12 @@ const { clamp, lerp, smoothstep } = math;
 const SIDE = 512;
 const CELL = SIDE / 2;
 
-/** The cells of the leaves' picture: two shrub leaves, the hosta's blade, and plain white. */
-export type LeafCell = 'shrub' | 'worn' | 'hosta' | 'plain';
+/** The cells of the leaves' picture: two shrub leaves, the sedge's blade, and plain white. */
+export type LeafCell = 'shrub' | 'worn' | 'blade' | 'plain';
 const CELLS: Record<LeafCell, readonly [number, number]> = {
 	shrub: [0, 0],
 	worn: [1, 0],
-	hosta: [0, 1],
+	blade: [0, 1],
 	plain: [1, 1],
 };
 /** The share of a cell's width and length that its leaf fills, so no leaf touches the next cell. */
@@ -120,10 +120,10 @@ function shrubLeaf(
 	};
 }
 
-/** A hosta's blade at a point: veins that run from its root to its tip, side by side with the edge. */
-function hostaLeaf(noise: Noise, along: number, across: number): LeafPoint {
+/** A sedge's blade at a point: veins that run from its root to its tip, side by side with the edge. */
+function sedgeBlade(noise: Noise, along: number, across: number): LeafPoint {
 	const away = Math.abs(across);
-	const ribs = away * 7;
+	const ribs = away * 3;
 	const line = ribs - Math.round(ribs);
 	const mottle = noise.fbm2(along * 7 + 40, across * 9, 2);
 	const vein = Math.max(ridge(across, 0.05), 0.6 * ridge(line, 0.16));
@@ -157,16 +157,16 @@ export function leafTexels(): { color: Uint8Array; relief: Uint8Array } {
 	const spread = (texel: number) => 0.5 + ((texel + 0.5) / CELL - 0.5) / LEAF_FILL;
 	const acrossAt = Float64Array.from({ length: CELL }, (_, i) => 2 * spread(i) - 1);
 	const bendAt = acrossAt.map((across) => veinBend(Math.abs(across)));
-	for (const cell of ['shrub', 'worn', 'hosta'] as const) {
+	for (const cell of ['shrub', 'worn', 'blade'] as const) {
 		const [column, row] = CELLS[cell];
 		for (let j = 0; j < CELL; j++) {
 			const along = spread(j);
-			const edge = cell === 'hosta' ? undefined : shrubRow(LOOKS[cell], noise, along);
+			const edge = cell === 'blade' ? undefined : shrubRow(LOOKS[cell], noise, along);
 			for (let i = 0; i < CELL; i++) {
 				const across = acrossAt[i] as number;
 				const leaf =
-					cell === 'hosta' || !edge
-						? hostaLeaf(noise, along, across)
+					cell === 'blade' || !edge
+						? sedgeBlade(noise, along, across)
 						: shrubLeaf(LOOKS[cell], noise, edge, along, across, bendAt[i] as number);
 				heights[j * CELL + i] = leaf.height;
 				const k = ((row * CELL + j) * SIDE + column * CELL + i) * 4;
