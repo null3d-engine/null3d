@@ -4452,7 +4452,8 @@ impl FrameGraph {
     }
 
     /// Records the pipeline of each pass of `views` that fills the buffers of an instance draw, and
-    /// returns true when the frame created one. The frame records them among its first commands, so
+    /// returns true when the frame created one. A pass that is off but owes a run needs its pipeline
+    /// too, as on a new device that took the place of a lost one. The frame records them among its first commands, so
     /// they build in the background while the frames go on. A pass that writes a texture creates its
     /// own in [`FrameGraph::prepare`], so that a pass which a sketch switches on shows its image at
     /// once.
@@ -4464,7 +4465,8 @@ impl FrameGraph {
         let mut created = false;
         for (place, view) in views.iter().enumerate().skip(1) {
             let pass = view.compute_pass().filter(|pass| pass.buffers.is_some());
-            if let Some(pass) = pass.filter(|_| view.target().enabled) {
+            let wanted = view.target().enabled || self.compute.owes(place);
+            if let Some(pass) = pass.filter(|_| wanted) {
                 created |= self.compute.request_pipeline(list, place, pass)?;
             }
         }
@@ -8563,6 +8565,22 @@ mod tests {
             assert_eq!(frame((start + 13, false, 0.0), start + 12), 0);
             frames.reset_gpu();
         }
+    }
+
+    #[test]
+    fn a_pass_of_buffers_that_owes_a_run_runs_on_a_new_device() {
+        let scene = BuildsAhead::default();
+        let mut frames = frame_graph(format::RGBA16_FLOAT, Antialias::Fxaa, true, false);
+        let mut view = compute_buffers();
+        // The pass is on for one frame, and the device goes while its pipeline builds.
+        let first = buffer_pass_frame(&mut frames, &mut view, (10, true, 3.0), (scene, 9));
+        assert_eq!(first, (1, Some(3.0)));
+        frames.reset_gpu();
+        // The new device's first frame waits for the pipeline and runs the pass with its values.
+        let next = buffer_pass_frame(&mut frames, &mut view, (11, false, 5.0), (scene, 0));
+        assert_eq!(next, (1, Some(3.0)));
+        let later = buffer_pass_frame(&mut frames, &mut view, (12, false, 5.0), (scene, 11));
+        assert_eq!(later.0, 0);
     }
 
     #[test]
