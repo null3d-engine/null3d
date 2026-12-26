@@ -20,11 +20,10 @@ const ROPE_REACH = 7;
 /** How far in from the stone's edge a bollard stands, in meters. */
 const BOLLARD_IN = 0.45;
 /** A rope's radius, its sag for each meter of its span, its parts along and its sides. */
-const ROPE_RADIUS = 0.016;
+export const ROPE_RADIUS = 0.016;
 const ROPE_SAG = 0.11;
 const ROPE_PARTS = 10;
 const ROPE_SIDES = 5;
-const ROPE: Color = [0.42, 0.34, 0.22];
 const IRON: Color = [0.045, 0.036, 0.03];
 const RUST: Color = [0.16, 0.075, 0.035];
 
@@ -106,11 +105,12 @@ function ring(b: Build, x: number, y: number, z: number, nx: number, nz: number)
 }
 
 /**
- * The ties of every boat whose stern lies near stone. `stone` gives the height of the quay or the
- * mole at a place, and nothing over water. Returns how many boats it tied.
+ * The ties of every boat whose stern lies near stone: the iron, and the ropes. `stone` gives the
+ * height of the quay or the mole at a place, and nothing over water. Returns how many boats it tied.
  */
 export function tieBoats(
 	b: Build,
+	ropes: Build,
 	boats: readonly MooredBoat[],
 	stone: (x: number, z: number) => number | undefined,
 ): number {
@@ -145,7 +145,7 @@ export function tieBoats(
 				12,
 				IRON,
 			);
-			tube(b, hanging(cleat, [px, top + 0.3, pz]), ROPE_RADIUS, ROPE_SIDES, ROPE);
+			tube(ropes, hanging(cleat, [px, top + 0.3, pz]), ROPE_RADIUS, ROPE_SIDES, [1, 1, 1]);
 			// Two turns lie around the bollard's waist.
 			const turns: Point[] = [];
 			for (let k = 0; k <= 20; k++) {
@@ -156,7 +156,7 @@ export function tieBoats(
 					pz + Math.sin(angle) * 0.112,
 				]);
 			}
-			tube(b, turns, ROPE_RADIUS, ROPE_SIDES, ROPE);
+			tube(ropes, turns, ROPE_RADIUS, ROPE_SIDES, [1, 1, 1]);
 		}
 		ring(b, sx - fx * (edge - 0.02), height - 0.75, sz - fz * (edge - 0.02), fx, fz);
 	}
