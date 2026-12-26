@@ -29,7 +29,7 @@ import { placeShare } from './objects';
 
 /** The parts that each form's file may hold, as `island-props.py` builds them. */
 export const PROP_FORMS = {
-	yacht: ['hull', 'deck', 'cabin', 'glass', 'rig', 'sail'],
+	yacht: ['hull', 'deck', 'cabin', 'glass', 'rig', 'stays', 'sail'],
 	skiff: ['hull', 'wood', 'engine'],
 	'rock-a': ['stone'],
 	'rock-b': ['stone'],
@@ -419,6 +419,8 @@ export interface ModelOptions extends PropOptions {
 	readonly skins?: Readonly<Partial<Record<PropPartName, Material>>>;
 	/** The parts whose copies take a tint from their stands. */
 	readonly tint?: readonly PropPartName[];
+	/** The parts that take no shadow, such as ones too thin to show it. */
+	readonly shadeless?: readonly PropPartName[];
 }
 
 /**
@@ -441,6 +443,7 @@ export function standModel(
 				standProp(ctx, part, stands, {
 					...options,
 					tinted: (options.tint ?? []).includes(name),
+					...(options.shadeless?.includes(name) && { receiveShadows: false }),
 					...(options.skins?.[name] && { material: options.skins[name] }),
 				}),
 			);

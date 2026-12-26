@@ -503,8 +503,10 @@ def yacht_hull(model, detail):
 
 
 def yacht_rig(model, detail):
-    """The mast, the boom and the standing rigging, all in brushed metal, and a furled mainsail."""
+    """The mast and the boom in brushed metal, the thin stays that hold them, and a furled mainsail."""
     rig = model.shape('rig', 'metal')
+    # The sketch draws the stays with a material of its own, which knows their radius.
+    wires = model.shape('stays', 'metal')
     sail = model.shape('sail', 'canvas')
     masthead = (0, 12.1, 0.74)
     tube(rig, [(0, 1.50, 0.90), (0, 7.0, 0.82), masthead],
@@ -525,7 +527,7 @@ def yacht_rig(model, detail):
             ((0, 6.6, 0.8), (-1.05, 1.12, -1.6)),
         ]
     for a, b in stays:
-        tube(rig, [a, b], [0.012, 0.012], 3, WHITE, 0.4, caps=(False, False))
+        tube(wires, [a, b], [0.012, 0.012], 3, WHITE, 0.4, caps=(False, False))
     if detail <= 1:
         # The mainsail furls along the boom, thickest at its foot.
         if detail == 0:
@@ -1088,7 +1090,7 @@ def bench(model, detail):
 # Each row is the form's name, the function that builds it, the parts it may build and whether a
 # view picks lower levels of it. The sail and the glazing of a distant yacht may be left out.
 FORMS = (
-    ('yacht', yacht, ('hull', 'deck', 'cabin', 'glass', 'rig', 'sail'), True),
+    ('yacht', yacht, ('hull', 'deck', 'cabin', 'glass', 'rig', 'stays', 'sail'), True),
     ('skiff', skiff, ('hull', 'wood', 'engine'), True),
     ('rock-a', rock_a, ('stone',), True),
     ('rock-b', rock_b, ('stone',), True),
