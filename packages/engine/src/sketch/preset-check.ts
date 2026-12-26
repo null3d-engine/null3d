@@ -17,6 +17,7 @@ import {
 	type CheckTiming,
 	checkTargetFps,
 	frameRate,
+	gpuSamplesFor,
 	type PresetCheck,
 	type PresetCheckRound,
 	type RoomReading,
@@ -333,8 +334,8 @@ function roundOf(
 	gpu?: RingSums,
 ): PresetCheckRound {
 	const delayMs = gpuDelayMs(host, completed, checkTargetFps(0, host.maxTargetFps));
-	const gpuMs =
-		gpu && (gpu.sums[SUM_RECORDS] as number) >= CHECK_GPU_SAMPLES ? meanBusyMs(gpu) : undefined;
+	const enough = gpuSamplesFor(completed.sums[SUM_RECORDS] as number);
+	const gpuMs = gpu && (gpu.sums[SUM_RECORDS] as number) >= enough ? meanBusyMs(gpu) : undefined;
 	const cpuMs = cpuWork(meanBusyMs(presented), meanBusyMs(sketch) ?? 0, host.stepSharesDraw);
 	return {
 		preset: host.preset,

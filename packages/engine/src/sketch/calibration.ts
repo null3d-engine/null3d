@@ -544,7 +544,10 @@ export async function calibratePreset(
 		targetFps = checkTargetFps(targetFps, host.maxTargetFps);
 
 		const first = host.preset;
-		const found = resumes?.endedAt === first ? holds() : await trial(TRIES);
+		// An earlier run that ended at a preset without a trial of it leaves that trial to this one.
+		const heldBefore =
+			resumes?.endedAt === first && resumes.rounds.some((round) => round.preset === first);
+		const found = heldBefore ? holds() : await trial(TRIES);
 		if (found === 'stopped') return undefined;
 		if (found === 'untested') return at(first);
 		// A first preset that misses steps down, one preset at a time, until one holds or Low is

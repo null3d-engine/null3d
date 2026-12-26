@@ -708,6 +708,31 @@ test('a slow device ends inside the limit, give or take one of its frames', asyn
 	}
 });
 
+test('goes on at a lighter preset that got no trial, measures it, and climbs back where it holds', async () => {
+	// Medium missed for a reason that has passed, such as a busy browser, and Low got no trial.
+	const resumes = {
+		...checkStart('medium', 60, 60),
+		rounds: [{ preset: 'medium', presentedFps: 6, completedFps: 6 }],
+		reused: false,
+		unfinished: true,
+		endedAt: 'low',
+	} as const;
+	const well = await calibrate(
+		{ start: 'low' },
+		{ resumes: { ...resumes, rounds: [...resumes.rounds] } },
+	);
+	expect(well.measured).toEqual(['medium', 'low', 'medium', 'high']);
+	expect(well.result).toMatchObject({ endedAt: 'high' });
+	// A device that really is too slow keeps Low, now with its own round.
+	const slow = await calibrate(
+		{ start: 'low', rates: { low: 16, medium: 6 } },
+		{ resumes: { ...resumes, rounds: [...resumes.rounds] } },
+	);
+	expect(slow.measured).toEqual(['medium', 'low']);
+	expect(slow.result).toMatchObject({ endedAt: 'low' });
+	expect(slow.result?.unfinished).toBeUndefined();
+});
+
 test('time in the background does not count', async () => {
 	const { host, measured } = await calibrate({ resumeAt: 1500, resumeMs: 60_000 });
 	expect(measured).toEqual(['low', 'medium', 'high']);

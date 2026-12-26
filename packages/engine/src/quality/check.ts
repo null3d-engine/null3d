@@ -30,9 +30,16 @@ export {
 
 /**
  * The fewest frames that the GPU timer must time in a round for its mean to stand for the round's
- * GPU work. A round times every frame; with fewer, as at a low rate, the delay stands in.
+ * GPU work, where the round has that many. With fewer, the delay stands in.
  */
 export const CHECK_GPU_SAMPLES = 10;
+/** The fewest timed frames of a round at a low rate, which has less than twice the frames above. */
+const FEWEST_GPU_SAMPLES = 3;
+
+/** The frames that the GPU timer must time in a round that completed `frames` frames. */
+export function gpuSamplesFor(frames: number): number {
+	return Math.min(CHECK_GPU_SAMPLES, Math.max(FEWEST_GPU_SAMPLES, Math.ceil(frames / 2)));
+}
 /**
  * A round misses clearly when its rate stays under this share of the hold line: a second round
  * could not make the preset hold, so it gets none. A round that misses by less gets its second
