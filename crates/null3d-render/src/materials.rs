@@ -2355,7 +2355,7 @@ mod tests {
     fn templates_from_64_to_the_first_custom_one_belong_to_the_engine() {
         let mut table = MaterialTable::with_capacity(1);
         let first = template::CUSTOM_FIRST;
-        assert_eq!(first, 128);
+        assert_eq!(first, 132);
         let id = table
             .create(CustomShading::standard(first), 0, [1.0; 4])
             .unwrap();

@@ -415,17 +415,17 @@ test.describe('on a phone', () => {
 	test("a later visit starts play at the render scale that the stored round's GPU time asks for", async ({
 		page,
 	}) => {
+		const key = 'null3d.calibration:webgpu:phone-scale';
 		const query = 'gpu=webgpu&target-fps=2&key=phone-scale';
 		await openQuality(page, query);
 		// The store then says that Low held here with almost two frames of GPU time in each frame.
-		await page.evaluate(() => {
-			const key = 'null3d.calibration:phone-scale';
-			const stored = JSON.parse(localStorage.getItem(key) ?? '{}');
+		await page.evaluate((name) => {
+			const stored = JSON.parse(localStorage.getItem(name) ?? '{}');
 			stored.check.endedAt = 'low';
 			const slow = { presentedFps: 1, completedFps: 1, gpuMs: 900, cpuMs: 1 };
 			Object.assign(stored.check.rounds[0], slow);
-			localStorage.setItem(key, JSON.stringify(stored));
-		});
+			localStorage.setItem(name, JSON.stringify(stored));
+		}, key);
 		const later = await openQuality(page, query);
 		expect([later.mode.preset, later.mode.calibrates]).toEqual(['low', false]);
 		// The light scene leaves room, so the governor can have raised the scale by a few steps.
@@ -436,23 +436,21 @@ test.describe('on a phone', () => {
 	test('a later visit starts play at a higher render scale that an earlier visit settled at', async ({
 		page,
 	}) => {
+		const key = 'null3d.calibration:webgpu:phone-settled';
 		const query = 'gpu=webgpu&target-fps=2&key=phone-settled';
 		await openQuality(page, query);
 		const kept = () =>
-			page.evaluate(
-				() => JSON.parse(localStorage.getItem('null3d.calibration:phone-settled') ?? '{}').scale,
-			);
+			page.evaluate((name) => JSON.parse(localStorage.getItem(name) ?? '{}').scale, key);
 		// The light scene holds the whole scale, which play stores once no step came for a while.
 		await expect.poll(kept, { timeout: 60_000 }).toBe(1000);
-		await page.evaluate(() => {
-			const key = 'null3d.calibration:phone-settled';
-			const stored = JSON.parse(localStorage.getItem(key) ?? '{}');
+		await page.evaluate((name) => {
+			const stored = JSON.parse(localStorage.getItem(name) ?? '{}');
 			// A round that asks for the lowest scale, though play settled near the whole one.
 			stored.check.endedAt = 'low';
 			const slow = { presentedFps: 1, completedFps: 1, gpuMs: 900, cpuMs: 1 };
 			Object.assign(stored.check.rounds[0], slow);
-			localStorage.setItem(key, JSON.stringify({ ...stored, scale: 900 }));
-		});
+			localStorage.setItem(name, JSON.stringify({ ...stored, scale: 900 }));
+		}, key);
 		const later = await openQuality(page, query);
 		expect(later.mode.calibrates).toBe(false);
 		expect(later.quality.renderScale).toBeGreaterThanOrEqual(0.9);
