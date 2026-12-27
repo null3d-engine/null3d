@@ -1,6 +1,6 @@
 # D-534: Capsule shadows over the screen texture's occlusion
 
-Status: decided and built; the picture tests pass on WebGPU, compatibility mode and WebGL2. A GPU timing of the pass on a real device is pending. Task: #935 piece 2.
+Status: decided and built; the picture tests pass on WebGPU, compatibility mode and WebGL2. A GPU timing of the pass on a real device is pending. Task: soft shadows under people.
 
 Summary: A scene gives capsules for its people, and one instanced pass after ambient occlusion's denoise step darkens the first channel of the screen texture wherever a capsule hides the sky. The pass blends with the smaller of its value and the target's and writes only that channel, so the shade counts once beside ambient occlusion. It draws on every preset, runs without ambient occlusion where float targets exist, and adds no pass, pipeline or shader variant to a scene without capsules.
 
@@ -30,15 +30,15 @@ The picture tests (`tests/image/capsule-shadows.spec.ts`, sketch `tests/pages/sk
 | WebGL2, High | 14.7 | 2,410 | 2.0 | 3.0 |
 | WebGL2, Low | 14.0 | 2,405 | 2.0 | 2.7 |
 
-The same tests show the picture unchanged to the byte with a sun and no ambient light, with a wall whose pixels the capsule's box covers but which faces away from the capsule, and with the capsule far above the floor. A scene with no capsules, and one with a strength of 0, draws the same picture to the byte. The frame-graph test `capsule_shadows_run_after_the_denoise_step_and_only_with_capsules` checks that a scene without capsules declares no capsule pass, asks for no capsule pipeline, and adds no upload bytes.
+The same tests show the picture unchanged to the byte with a sun and no ambient light, and with a scene that has no capsules or a strength of 0. With a wall whose pixels the capsule's box covers but which faces away from the capsule, and with the capsule far above the floor, no pixel changes by more than two levels, a rounding difference at the box's edge. A cap of two levels, one channel at a time, shows a patch would fail it: the patch takes up to 14 levels across thousands of pixels. The frame-graph test `capsule_shadows_run_after_the_denoise_step_and_only_with_capsules` checks that a scene without capsules declares no capsule pass, asks for no capsule pipeline, and adds no upload bytes.
 
 The blend's rule: at a surface where ambient occlusion leaves an ambient share of a and a capsule hides h of the sky, the capsule writes c = 1 - h, clamped to 0 to 1. Multiply blending gives a * c, so a = 0.5 and h = 0.3 give 0.35 and count the feet's shade twice. The smallest blend gives min(a, c) = max(a * c, min(a, c)), so the same place keeps 0.5. The shader writes only the first channel, so the depth, reflected ray length and contact shadow that the denoise wrote stay.
 
-The core WebAssembly files measured at 531.3 KB after Brotli on WebGPU and 523.0 KB on WebGL2 in `bun run build`, within the 535 KB and 528 KB budgets. The capsule shader's builds are first-use files of their own (`js/shaders-capsules-wgsl.js` and `js/shaders-capsules-glsl.js`), so a page without capsules downloads none of it.
+The core WebAssembly files measured 531.3 KB after Brotli on WebGPU and 523.0 KB on WebGL2 in `bun run build`, within the 535 KB and 528 KB budgets. Against the shared base commit `273023ead3`, the threaded cores grew by 1,700 bytes on WebGPU and 1,744 on WebGL2, 0.3%, and the single-threaded cores by 1,253 and 2,128 bytes; no measured file grew by the 2% the size check limits. The capsule shader's builds are first-use files of their own (`js/shaders-capsules-wgsl.js` and `js/shaders-capsules-glsl.js`), so a page without capsules downloads none of it.
 
 ## Look
 
-One capsule per person at radius 0.25 m, reach 1.5 m, strength 0.6, on the first try from the design note, softens the ground and the walls around the capsule without turning the floor black. Its darkest shade takes the ambient light by about a third at the feet, less than a full occlusion, as a person hides part of the sky. The patch has no edge at its reach: the largest step between neighbouring pixels is a level or two, against six chosen as the limit. This record has no side-by-side against a person model; the demo's people are the next check.
+One capsule per person at radius 0.25 m, reach 1.5 m, strength 0.6, on the first try from the design note, softens the ground and the walls around the capsule without turning the floor black. Its darkest pixel hides about three tenths of the ambient light, less than a full occlusion, as a person hides part of the sky. The patch has no edge at its reach: the largest step between neighbouring pixels is 2.0 to 2.7 levels out of 255, against six chosen as the limit, and the floor is unchanged where the patch ends. This record has no side-by-side against a person model; the demo's people are the next check.
 
 ## Decision
 
