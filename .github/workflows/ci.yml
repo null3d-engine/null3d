@@ -1420,8 +1420,11 @@ jobs:
     # drawings writes every picture it draws, which the times do not hold, and the drawings that a
     # late test draws matter most: a shard that ends at its limit before them has drawn nothing.
     # So a drawing run takes more room, and an ordinary run keeps the tighter limit that ends a
-    # hang early.
-    timeout-minutes: ${{ inputs['drawn-images'] && 35 || 25 }}
+    # hang early. In run 52091367284 ten shards were cancelled at 35 minutes while writing their
+    # drawings: shards 26, 56 and 83 held the new bloom-steady, cloud-shadows and cloud-light specs,
+    # and shards 40, 44, 61, 70, 71, 92 and 101 held slow image specs that drew late. Main's same
+    # shards took 10 to 14 minutes in its ordinary runs; 75 minutes lets the drawing run finish.
+    timeout-minutes: ${{ inputs['drawn-images'] && 75 || 25 }}
     strategy:
       fail-fast: false
       matrix:
