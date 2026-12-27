@@ -99,7 +99,7 @@ turret?.rotateY(0.5);
 
 [scene.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/scene.ts) holds it.
 
-The settings include each mesh's draw range and each light's picture. A copied picture takes one of the places that [light pictures](lights.md#spot-light-maps) share. The handlers that `on` added and the animations that `scene.animateProperty` started stay with the source. A copy of a directional light names the source's object as its hero shadow, even when `clone` copies that object too.
+The settings include each mesh's draw range and each light's picture. A copied picture shares its source's place among the [light pictures](lights.md#spot-light-maps), so it takes none of the 32 places. The handlers that `on` added and the animations that `scene.animateProperty` started stay with the source. A copy of a directional light names the source's object as its hero shadow, even when `clone` copies that object too.
 
 `scene.createInstances(prefab, count, options)` draws many copies of a model with instance batches, one for each mesh of the model. The batches share one set of rows, so each row places a whole copy. Write the returned batch's `positions`, `rotations` and `scales` as for a batch of one mesh. [scene.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/scene.ts) holds the batch of a model too.
 

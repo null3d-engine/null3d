@@ -2894,7 +2894,7 @@ export class PointLight extends Light {
 	 * light shows it. Set it at setup or now and then, not in every frame.
 	 */
 	setMap(map: LightPattern | null): void {
-		setLightPicture(this, map, 'setMap', true);
+		setLightPicture(this, map, 'setMap', true, false);
 	}
 
 	/** @internal A copy shows the same pattern. */
@@ -2959,8 +2959,7 @@ export class SpotLight extends Light {
 	 * at setup or now and then, not in every frame.
 	 */
 	setMap(map: LightImagePixels | Texture | null): void {
-		if (map instanceof Texture) checkMapTexture('setMap', map, this);
-		setLightPicture(this, map, 'setMap', false);
+		setLightPicture(this, map, 'setMap', false, true);
 	}
 
 	/** @internal A copy shows the same picture. */
@@ -3077,7 +3076,7 @@ export class RectAreaLight extends Light {
 	 * of milliseconds, so set it at setup or now and then, not in every frame.
 	 */
 	setImage(image: LightImagePixels | null): void {
-		setLightPicture(this, image, 'setImage', false);
+		setLightPicture(this, image, 'setImage', false, false);
 	}
 
 	/** @internal A copy shows the same picture. */
@@ -3100,20 +3099,28 @@ export type LightPicture = LightImagePixels | Texture;
 /**
  * Shows `picture` on `light` in place of the one it shows, or frees its place for `null`.
  * `everyDirection` says whether the light takes a picture of every direction, as a lamp's pattern
- * is, or a flat one.
+ * is, or a flat one. `takesTexture` says whether the light accepts a still texture as its picture.
  */
 function setLightPicture(
 	light: Light,
 	picture: LightPicture | null,
 	call: string,
 	everyDirection: boolean,
+	takesTexture: boolean,
 ): void {
 	if (DEV) checkLive(call, light);
 	if (picture === null) {
 		light.dropImage();
 		return;
 	}
-	if (DEV && !(picture instanceof Texture)) checkLightImage(call, picture, light, everyDirection);
+	if (picture instanceof Texture) {
+		if (DEV && !takesTexture)
+			throw new EngineError(
+				'E1108',
+				`${call}() got a texture on ${light.describe()}, which takes a picture of pixels. Give the picture's pixels instead.`,
+			);
+		if (takesTexture) checkMapTexture(call, picture, light);
+	} else if (DEV) checkLightImage(call, picture, light, everyDirection);
 	writeLightPicture(light, picture, call);
 }
 

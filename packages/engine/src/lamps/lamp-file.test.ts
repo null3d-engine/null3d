@@ -133,6 +133,21 @@ describe('reading a lamp file', () => {
 		];
 		for (const [text, reason] of cases) expect(refusal(text)).toContain(reason);
 	});
+
+	test('refuses a count that claims more values than the file holds before allocating them', () => {
+		const rows = [
+			'IESNA:LM-63-2002',
+			'TILT=NONE',
+			'1 -1 1 2 2 1 2 0 0 0',
+			'1 1 50',
+			'0 90',
+			'0 90',
+			'100',
+		].join('\n');
+		expect(refusal(rows)).toContain('the candela values its counts of angles give');
+		const tilt = 'IESNA:LM-63-2002\nTILT=INCLUDE\n1\n3\n0 90\n1 1 50\n';
+		expect(refusal(tilt)).toContain('the tilt angles its count gives');
+	});
 });
 
 describe("a lamp's pattern in every direction", () => {

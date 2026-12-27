@@ -14,7 +14,7 @@ Lamp makers publish how strongly a real lamp shines in each direction as an IES 
 - A scene that shows no pattern downloads none of the reader's code and adds no texture read to its lights.
 - One pattern takes one of the 32 places for light pictures, however many lights show it and however many copies exist.
 - The light summed over the sphere agrees with the file's lumens within 2 percent.
-- The core keeps its WebAssembly budget, and any growth is measured in the commit.
+- No WebAssembly or JavaScript budget is raised here. The shared branch's core files sit at 103.1 to 103.4 percent of the 510 KB WebGPU and 503 KB WebGL2 budgets before this change, and the change adds its measured growth to the commit.
 
 ## Data
 
@@ -25,8 +25,8 @@ Lamp makers publish how strongly a real lamp shines in each direction as an IES 
 | Both sides of each fold | equal to 5 decimal places | `packages/engine/src/lamps/lamp-file.test.ts` |
 | Picture memory for one pattern place | 174,760 bytes of half floats over 8 mip levels, 128 x 128 down to 1 x 1, four channels | `halves` in `crates/null3d-render/src/light_tables.rs` and `lightImageHalves` in `packages/engine/src/scene/light-images.ts` |
 | Reader data on the page | 262,144 bytes as one Float32Array, 128 x 128 x 4 | `sphere` in `packages/engine/src/lamps/lamp-file.ts` |
-| Core WebAssembly after Brotli against 4a657150d7 | threaded WebGPU -97 bytes, threaded WebGL2 -681 bytes, single WebGPU +41 bytes, single WebGL2 -170 bytes; raw grows 15 to 30 bytes | `bun tools/build-wasm.ts --check-size --base 4a657150d7` |
-| Picture code after Brotli against 4a657150d7 | `js/page-light-images.js` 572 to 804 bytes (+40.6 percent) and `js/sketch-worker-light-images.js` 586 to 804 bytes (+37.2 percent), both under their first-use file budget | `bun tools/build-wasm.ts --check-size --base 4a657150d7` |
+| Core WebAssembly after Brotli against 4a657150d7 | threaded WebGPU -97 bytes, threaded WebGL2 -681 bytes, single WebGPU +41 bytes, single WebGL2 -170 bytes; raw grows 15 to 30 bytes. All four remain over the inherited budget at 103.1 to 103.4 percent of 510 KB WebGPU and 503 KB WebGL2 | `bun tools/build-wasm.ts --check-size --base 4a657150d7`, after the base tree built its shaders and pages |
+| Picture code after Brotli against 4a657150d7 | `js/page-light-images.js` 572 to 804 bytes (+40.6 percent) and `js/sketch-worker-light-images.js` 586 to 804 bytes (+37.2 percent), both inside the 18.5 KB first-use file budget | `bun tools/build-wasm.ts --check-size --base 4a657150d7` |
 
 ## Look
 
@@ -36,7 +36,7 @@ On the `lamp-pattern` picture, WebGPU, compatibility mode and WebGL2 draw the sa
 
 - **Map.** The pattern is one square layer in the light tables that already hold spot maps and rectangle pictures. The square is an octahedral map of all directions, centred on the light's -Y axis so a lamp without a turn hangs as the file gives it. The file's horizontal angle 0 lies along the light's -Z axis, and the light's own rotation turns the map. The shader tells a pattern from a spot light's picture by the cone cosine, which is below -1 for a point light, and reads only the largest level. Both keep the folds free of seams: the reader puts outer texel centres on the map's edges, and the sampler clamps there.
 - **Value.** The pattern is the shape alone, divided by the lamp's peak. `intensity: lamp.peak` in candela gives the file's real level, and a bulb of another output scales as `lamp.peak * lumens / lamp.lumens`. The file's factors apply to both the peak and the grid. The reader uses the third factor in every edition but LM-63-2019, where that field names the file's kind.
-- **Sharing.** A pattern object is the key: the scene keeps the lights that show each one, and one of them holds the place. Another light with the same object shares that place through the core's counted holders, and the last light to leave frees it. A picture on one light that takes a new place leaves the others alone. Plain pixel pictures do not share, because a sketch may change its array between calls.
+- **Sharing.** A pattern object is the key: the scene keeps the lights that show each one, and one of them holds the place. Another light with the same object shares that place through the core's counted holders, and the last light to leave frees it. A picture on one light that takes a new place leaves the others alone; a light that needs a new place when all 32 are taken throws E1501, while shared patterns and copies need none. Plain pixel pictures do not share, because a sketch may change its array between calls.
 - **Copies.** `scene.clone` makes each copy share its source's place, for lamp patterns, spot maps and rectangle pictures alike. A picture that the sketch thread has not written yet goes to the copy by a task of its own.
 - **Spot lights.** `lamp.cone(angle)` resamples the same file as a flat picture over the cone, up to 1.4 radians, and takes the existing spot map path.
 - **Reader.** `readLampFile` sits in its own entry, `@null3d/engine/lamps`, and loads on first use. It accepts every LM-63 edition with photometric type C, and the mirrored angle sets from 0 to 90, 0 to 180 and 90 to 270 degrees. Type A, type B and broken files throw E1452 with the reason.

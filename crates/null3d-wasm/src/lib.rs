@@ -4939,6 +4939,9 @@ pub fn finish_light_image(light: u32) -> u32 {
 #[wasm_bindgen(js_name = shareLightImage)]
 pub fn share_light_image(from: u32, to: u32) -> u32 {
     with_engine(|e| {
+        if let Err(error) = e.lights.object(to) {
+            return core_failure(error);
+        }
         let tables = e.renderer.settings_mut().light_tables_mut();
         u32::from(tables.share_image(from, to))
     })

@@ -87,12 +87,19 @@ function parse(text: string) {
 		if (value > words.length - at) refuse(`it ends before ${what} says.`);
 		return value;
 	};
-	const list = (length: number, what: string) => Float64Array.from({ length }, () => next(what));
+	const list = (length: number, what: string, shortage: string) => {
+		if (length > words.length - at) refuse(`it ends before ${shortage}`);
+		return Float64Array.from({ length }, () => next(what));
+	};
 
 	// How the lamp's output changes when the whole fixture tilts does not change its pattern.
 	if (tilt[1]?.trim().toUpperCase() === 'INCLUDE') {
 		next('the lamp to luminaire geometry');
-		list(2 * count('the number of tilt angles'), 'a tilt angle or factor');
+		list(
+			2 * count('the number of tilt angles'),
+			'a tilt angle or factor',
+			'the tilt angles its count gives.',
+		);
 	}
 	next('the number of lamps');
 	next('the lumens per lamp');
@@ -112,8 +119,8 @@ function parse(text: string) {
 	const factor = multiplier * ballast * (/^\s*IES:/i.test(text) ? 1 : third);
 	next('the input watts');
 
-	const vertical = list(rows, 'a vertical angle');
-	const horizontal = list(columns, 'a horizontal angle');
+	const vertical = list(rows, 'a vertical angle', 'the vertical angles its count gives.');
+	const horizontal = list(columns, 'a horizontal angle', 'the horizontal angles its count gives.');
 	checkAngles(vertical, 'vertical', 180);
 	checkAngles(horizontal, 'horizontal', 360);
 	if (rows < 2) refuse('it has one vertical angle, and a pattern needs two or more.');
@@ -127,7 +134,11 @@ function parse(text: string) {
 			`its horizontal angles run from ${first} to ${last} degrees. They must run from 0 to 0, 90, 180 or 360, or from 90 to 270.`,
 		);
 
-	const candela = list(rows * columns, 'a candela value');
+	const candela = list(
+		rows * columns,
+		'a candela value',
+		'the candela values its counts of angles give.',
+	);
 	if (at !== words.length)
 		refuse(`it holds ${words.length - at} more numbers than its counts of angles give.`);
 	let peak = 0;

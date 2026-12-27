@@ -13,7 +13,7 @@ import { fromHex } from '../math/color';
 import { lightingState } from '../quality/bounce-verdict';
 import type { CoreGlue } from '../shared/core';
 import { withCallValues } from './fake-call-values';
-import type { LightPattern } from './light-images';
+import type { LightImagePixels, LightPattern } from './light-images';
 import { CoreMemory } from './memory';
 import { type Light, type PointLight, Scene } from './scene';
 import { Texture, type Textures } from './textures';
@@ -819,6 +819,27 @@ describe("lamps' patterns on point lights", () => {
 			() => scene.createRectAreaLight({ range: 4, image: pattern() }),
 		];
 		for (const call of calls) expect(thrown(call).code).toBe('E1108');
+	});
+
+	test('a light that takes pixels refuses a texture', () => {
+		const { scene } = fakeCore();
+		const texture = new Texture(9, 4, 4, 1, 'rgba8unorm', 'srgb', 0, {
+			droppedLevelsOf: () => 0,
+			destroy: () => undefined,
+		} as unknown as Textures);
+		const calls = [
+			() => scene.createPointLight({ range: 4, map: texture as unknown as LightPattern }),
+			() =>
+				scene.createRectAreaLight({
+					range: 4,
+					image: texture as unknown as LightImagePixels,
+				}),
+		];
+		for (const call of calls) {
+			const error = thrown(call);
+			expect(error.code).toBe('E1108');
+			expect(error.message).toContain('takes a picture of pixels');
+		}
 	});
 });
 
