@@ -7,8 +7,8 @@
 // The block between the solver markers is byte for byte the same as the one in `state.fallback.wgsl`,
 // which draws the WebGL2 fragment form. A test compares them and fails when one is edited alone.
 //
-// The push list arrives as a small texture of two texels for each push: the place, radius and
-// acceleration, then two spare numbers, the foam strength and an impulse mark. The current arrives
+// The push list arrives as a small texture of two texels for each push: the place as a share of the box,
+// radius and acceleration, then two spare numbers, the foam strength and an impulse mark. The current arrives
 // as a small texture whose red and green hold its velocity along x and z.
 struct ComputeBlock {
     size: vec4f,
@@ -133,7 +133,7 @@ fn grid_pushes(p: vec2f, box: GridBox) -> vec3f {
         let a = push_read(vec2i(i * 2, 0));
         let b = push_read(vec2i(i * 2 + 1, 0));
         let radius = max(a.z, 1e-3);
-        let distance = length(p - a.xy);
+        let distance = length(p - (box.origin + a.xy * box.size));
         let w = clamp(1.0 - distance / radius, 0.0, 1.0);
         let fall = w * w * (3.0 - 2.0 * w);
         accel += a.w * fall;

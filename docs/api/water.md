@@ -224,13 +224,13 @@ water.update();
 | Option | Takes | Default | What it sets |
 | --- | --- | --- | --- |
 | `origin`, `size` | Two numbers each, in meters | Required | The world area that the grid covers |
-| `width`, `height` | Whole numbers from 8 to 512 | 256, 256 | The grid's texels along x and along z |
+| `width`, `height` | Whole numbers from 8 to 512 | By preset, from the box | Fixed texels along x and z. Without them the preset chooses the grid's long side and the box's aspect the other. The lightest preset gives 64 texels and the heaviest 256 on WebGPU and 192 on WebGL2; the governor lowers the size while frames run long |
 | `speed` | A finite number from 0, in meters a second | 1.2 | The speed of a ripple across the grid. The call refuses a speed, timestep and texel size that the solver cannot hold steady |
 | `damping` | A finite number from 0, in each second | 0.8 | How fast a wave's velocity fades |
 | `foamLife` | A finite number above 0, in seconds | 6 | The time over which foam halves when nothing feeds it |
 | `flow` | A current with `currentAt(x, z, out)` | The water shapes' current | The current that foam drifts along. A sea has none unless the page gives one |
 | `dt` | A finite number above 0, in seconds | 1/60 | The time that one solver run advances |
-| `steps` | A whole number from 1 to 8 | 1 | The runs that each frame records |
+| `steps` | A whole number from 1 to 8 | By preset | The most runs that one drawn live frame records. The preset gives 2, 3, 4 and 5 on WebGPU and 2, 2, 3 and 4 on WebGL2, and the governor lowers the cap while frames run long |
 
 Each push lasts for one frame: call `push` again every frame while a thing pushes. A steady push gives an acceleration in meters a second squared. An impulse gives a velocity jump in meters a second, and takes `impulse: true`.
 
@@ -242,9 +242,13 @@ Each push lasts for one frame: call `push` again every frame while a thing pushe
 | `foam` | A number from 0 to 1 | 0 | How much foam the push feeds |
 | `impulse` | `true` or `false` | `false` | True for a one-frame impulse, such as a fish rising |
 
-One frame takes 256 pushes at most; one more throws an error. `state.setSteps(n)` changes the runs each frame, where 0 pauses the solver. `state.clearPushes()` drops pushes that have not reached the grid yet.
+One frame takes 256 pushes at most; one more throws an error. `state.setSteps(n)` sets the most runs that one drawn live frame records, where 0 pauses the solver; `state.clearPushes()` drops pushes that have not reached the grid yet.
 
-The grid keeps four numbers in each texel: height in meters, vertical velocity in meters a second, foam thickness and the foam's age in seconds. It runs as one pass with history: a compute pass on WebGPU and in compatibility mode, and a fragment pass with the same solver on WebGL2. A page whose surface has a grid shows it; the pass runs while a material reads the texture. A custom water shader reads `state.texture` as `texture_2d_array<f32>`, names the layer that `state.texture.layer` gives, and reads the height from red, the velocity from green, the foam from blue and the age from alpha. Call `state.update()` once each frame after the pushes, and `state.destroy()` when the grid goes.
+The solver follows the sketch's clock with the fixed `dt`. Each drawn live frame records the whole runs that the time since the last one owes, up to the frame's cap: a 120 Hz page records one run every other frame, a 30 Hz page two, and a frame longer than the cap drops the runs beyond it. A held frame, a replay and the first frame after a long pause run the time they owe up to 10 seconds, so the picture carries the state that the hold built. `state.runs` gives the runs recorded since the grid was made. Across presets and the governor, the grid is a feature of the water add-on: `waterStateGrid` sets the long side in texels, `waterStateSteps` the live cap, and the feature's budget lets the governor lower both while frames run long. A change of the grid's size makes its pass and texture again, so a custom reader takes `state.texture` again after a preset or governor change. The technique stays on; only its resolution and runs follow the budget.
+
+Each push's place travels to the GPU as a share of the grid's box rather than a world coordinate, so half precision keeps it within about a twentieth of a texel at the presets' sizes. A push outside the box is not held inside it: keep pushed places inside the box and clear of its six-texel border fade.
+
+The grid keeps four numbers in each texel: height in meters, vertical velocity in meters a second, foam thickness and the foam's age in seconds. It runs as one pass with history: a compute pass on WebGPU and in compatibility mode, and a fragment pass with the same solver on WebGL2. A page whose surface has a grid shows it; the pass runs while a material reads the texture. A custom water shader reads `state.texture` as `texture_2d_array<f32>`, names the layer that `state.texture.layer` gives, and reads the height from red, the velocity from green, the foam from blue and the age from alpha. Call `state.update()` once each frame after the pushes, and `state.destroy()` when the grid goes. On a WebGL2 device whose float targets fail the engine's probe, the grid keeps no pass: `state.pass` is undefined, `width`, `height` and `size` are 0, `texture` is a neutral black texel, pushes are ignored, and the surface draws with no state.
 
 ## Wind on the surface
 
@@ -764,10 +768,15 @@ near the eye and spends its vertices far away.
   add-on's ocean row and its budget, and the frame's GPU time holds the transform's share.
 - **A state grid.** The grid adds one pass of the sketch's 31, with history, while a surface shows
   its texture. Its memory is 32 bytes for each texel of one state on WebGPU and in compatibility
-  mode, and 24 on WebGL2: a 256 by 256 grid takes 2 MiB or 1.5 MiB, and a 128 by 128 grid takes
-  512 KiB or 384 KiB. A flow map takes 32 KiB, and the push list takes 4 KiB. The pass reads about
-  six texels each run and does its work once for each texel of the grid, not each pixel of the
-  picture. A surface without `state` makes no pass, keeps no grid and draws as it did before.
+  mode, and 24 on WebGL2: at full quality the 256 by 256 grid takes 2 MiB or 1.5 MiB, and the
+  lightest preset's 64 by 64 grid takes 128 KiB or 96 KiB. A flow map takes 32 KiB, and the push
+  list takes 4 KiB. Each texel reads its own state and four neighbours, five more texels for the
+  foam's advection where a flow map is set, and two texels for every push that the frame holds, up
+  to 512 reads at the 256-push cap: a harbour with 32 steady pushes and no flow reads 69 texels a
+  run. The work
+  runs once for each texel of the grid, not each pixel of the picture. The preset rows and the
+  governor choose the grid's size and the runs a frame records; a surface without `state` makes no
+  pass, keeps no grid and draws as it did before.
 
 <details>
 <summary>Technical details: what the water's memory figure counts</summary>

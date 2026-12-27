@@ -1,4 +1,6 @@
 import { describe, expect, test } from 'bun:test';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { oceanMesh } from './ocean';
 
 describe('the sea’s mesh', () => {
@@ -44,5 +46,29 @@ describe('the sea’s mesh', () => {
 		const count = (segments + 1) ** 2;
 		for (const index of indices) expect(index).toBeLessThan(count);
 		expect(indices.length).toBe(segments * segments * 6);
+	});
+});
+
+describe('the sea’s memory foam', () => {
+	test('shows foam where a steady push above half strength leaves it', () => {
+		const shader = readFileSync(join(import.meta.dirname, 'ocean.wgsl'), 'utf8');
+		const match =
+			/let memoryFoam = smoothstep\(([\d.]+), ([\d.]+), grid\.b \* aged \* \(([\d.]+) \+ ([\d.]+) \* flecks\)\);/.exec(
+				shader,
+			);
+		expect(match).not.toBeNull();
+		if (!match) throw new Error('the shader has no memory-foam formula');
+		const [low, high, base, lift] = match.slice(1).map(Number) as number[];
+		const smooth = (edge0: number, edge1: number, x: number) => {
+			const t = Math.min(1, Math.max(0, (x - edge0) / (edge1 - edge0)));
+			return t * t * (3 - 2 * t);
+		};
+		// A boat push feeds 0.85, and the flecks vary from 0 to 1.
+		expect(smooth(low as number, high as number, 0.85 * (base as number))).toBeGreaterThan(0.1);
+		expect(
+			smooth(low as number, high as number, 0.85 * ((base as number) + (lift as number) * 0.5)),
+		).toBeGreaterThan(0.8);
+		// A weak push below the band still shows none.
+		expect(smooth(low as number, high as number, 0.12)).toBe(0);
 	});
 });

@@ -86,7 +86,7 @@ import { creekSheet } from './river';
 import { SHOTS, WIDE, WIDE_LOOK } from './route';
 import { createCreekSound } from './sound';
 import { createSteps } from './steps';
-import { createStones, lipStones, type Obstacle } from './stones';
+import { createStones, FOAM_BOX, lipStones, type Obstacle, stateFoamSources } from './stones';
 import { loadScans } from './surfaces';
 import { placeValley } from './valley';
 
@@ -366,8 +366,6 @@ const CLOSE_SHOT: Shot = {
 };
 /** How far the foam reaches round each mark of the foam map, in meters. */
 const FOAM_REACH = 0.25;
-/** The foam map's box on the ground, over the whole creek. */
-const FOAM_BOX = { origin: [LIPS.west - 1, 9], size: [LIPS.east - LIPS.west + 2, 11.5] } as const;
 
 /**
  * The creek's water, drawn by the add-on. One sheet follows the creek from lip to lip: its columns
@@ -386,6 +384,7 @@ function createCreekWater(
 	alwaysReflect: boolean,
 	reflectScale: 0.25 | 0.5 | 1 | undefined,
 	wind: WindField,
+	withState: boolean,
 ): Water {
 	return createWater(ctx, {
 		shapes: [creekSheet(columns)],
@@ -425,12 +424,12 @@ function createCreekWater(
 		}),
 		// The state grid holds the ripples and foam that the stones feed, drifting with the creek's
 		// own current and thinning downstream, over the box of the foam map.
-		state: {
-			origin: FOAM_BOX.origin,
-			size: FOAM_BOX.size,
-			width: 256,
-			height: 128,
-		},
+		...(withState && {
+			state: {
+				origin: FOAM_BOX.origin,
+				size: FOAM_BOX.size,
+			},
+		}),
 	});
 }
 
@@ -644,12 +643,10 @@ export default defineSketch(async (ctx) => {
 				ALWAYS_REFLECT,
 				REFLECT_SCALE as 0.25 | 0.5 | 1 | undefined,
 				wind.field,
+				!WITHOUT.has('state'),
 			);
-	// The stones that feed the state grid: the larger marks of the foam map, spread over the whole
-	// creek so the frame's push list stays well under its limit.
-	const foamMarks = stones.obstacles.filter((mark) => mark.r >= 0.4);
-	const foamStep = Math.max(1, Math.ceil(foamMarks.length / 96));
-	const foamSources = foamMarks.filter((_, index) => index % foamStep === 0).slice(0, 96);
+	// The stones in the current that break the surface feed the state grid, one push each.
+	const foamSources = stateFoamSources(stones.rocks, FOAM_BOX);
 	const foamPush = { x: 0, z: 0, radius: 1, strength: 0, foam: 0 };
 	// The maples' leaves lie on the ground and ride the creek. They come with the garden's plants.
 	let leaves: Leaves | undefined;
@@ -1055,11 +1052,12 @@ export default defineSketch(async (ctx) => {
 			if (lens) post.set(lens);
 			if (water?.state) {
 				for (let index = 0; index < foamSources.length; index++) {
-					const mark = foamSources[index] as (typeof foamSources)[number];
-					foamPush.x = mark.x;
-					foamPush.z = mark.z;
-					foamPush.radius = mark.r + 0.6;
-					foamPush.foam = Math.min(1, 0.35 + 0.55 * mark.strength);
+					const source = foamSources[index] as (typeof foamSources)[number];
+					foamPush.x = source.x;
+					foamPush.z = source.z;
+					foamPush.radius = source.radius;
+					foamPush.strength = source.strength;
+					foamPush.foam = source.foam;
 					water.state.push(foamPush);
 				}
 			}

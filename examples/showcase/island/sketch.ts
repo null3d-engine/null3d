@@ -34,6 +34,7 @@ import { BIRD_COUNT, createBirds, ROOST_LAMPS } from './birds';
 import { createBounce } from './bounce';
 import { createIslandCloth } from './cloth';
 import { wrongFiles } from './files';
+import { HARBOUR_BOAT_FOAM, HARBOUR_BOAT_RADIUS, harbourBoatMoorings } from './harbour-state';
 import { GOLF, SEA_LEVEL } from './island';
 import { createLand } from './land';
 import { LIFE_MODEL, loadLifeModels, plantFiles } from './models';
@@ -783,9 +784,16 @@ export default defineSketch(async (ctx) => {
 	routePosition(routeTimeline(ROUTE), routeStart(params), first);
 	land.update(first);
 	ctx.engine.settleAfter(land.ready);
-	const sea = createSea(ctx, camera);
-	const boatMoorings = mooringSpots();
-	const boatPush = { x: 0, z: 0, radius: 3.5, strength: 0.3, foam: 0.12 };
+	// `?harbour-state=off` leaves the harbour's state grid out, for a cost run or a look comparison.
+	const sea = createSea(ctx, camera, params.get('harbour-state') !== 'off');
+	const boatMoorings = harbourBoatMoorings(mooringSpots());
+	const boatPush = {
+		x: 0,
+		z: 0,
+		radius: HARBOUR_BOAT_RADIUS,
+		strength: 0.3,
+		foam: HARBOUR_BOAT_FOAM,
+	};
 	let night: TownNight | undefined;
 	// `?pool=N` sets how many lights follow the view, so a cost run compares counts.
 	const askedPool = params.get('pool');

@@ -114,7 +114,7 @@ fn grid_pushes(p: vec2f, box: GridBox) -> vec3f {
         let a = push_read(vec2i(i * 2, 0));
         let b = push_read(vec2i(i * 2 + 1, 0));
         let radius = max(a.z, 1e-3);
-        let distance = length(p - a.xy);
+        let distance = length(p - (box.origin + a.xy * box.size));
         let w = clamp(1.0 - distance / radius, 0.0, 1.0);
         let fall = w * w * (3.0 - 2.0 * w);
         accel += a.w * fall;

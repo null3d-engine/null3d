@@ -414,57 +414,58 @@ export function createOcean(ctx: SketchContext, options: OceanOptions): Ocean {
 			})
 		: mirror;
 	const shoreOrigin: [number, number] = shore ? [shore.map.origin[0], shore.map.origin[1]] : [0, 0];
-	const shoreSize: [number, number] = shore ? [shore.map.size[0], shore.map.size[1]] : [0, 0];
 	const shoreShapeRow: [number, number, number, number] = shore
 		? [shore.shape.period, shore.shape.breakHeight, shore.shape.breakDepth, shore.shape.runUp]
 		: [1, 1, 1, 0];
-	const materialOptions = {
-		color: '#0b3444',
-		roughness: 0.04,
-		metalness: 0,
-		ior: 1.33,
-		transmission: 1,
-		doubleSided: true,
-		alphaMode: 'blend' as const,
-		thickness: 0.6,
-		...options.material,
-		attenuationColor,
-		attenuationDistance,
-		wgsl: oceanShader,
-		sceneInputs: ['sceneDepth' as const],
-		textures: {
-			bands: field,
-			mirror,
-			surfaceState: state?.texture ?? mirror,
-			shoreMap: shoreTexture,
-		},
-		uniforms: {
-			tiles: [tiles[0] as number, tiles[1] as number, tiles[2] as number] as [
-				number,
-				number,
-				number,
-			],
-			foam,
-			count: layerCount,
-			softness,
-			body,
-			absorption: absorbs,
-			stateBox: state
-				? ([state.origin[0], state.origin[1], state.size[0], state.size[1]] as [
-						number,
-						number,
-						number,
-						number,
-					])
-				: ([0, 0, 0, 0] as [number, number, number, number]),
-			stateLayer: 0,
-			surf: 0,
-			shoreOrigin,
-			shoreSize,
-			shoreShape: shoreShapeRow,
-		},
+	const stateBox: readonly [number, number, number, number] = state
+		? [state.origin[0], state.origin[1], state.size[0], state.size[1]]
+		: [0, 0, 0, 0];
+	let stateLayer = 0;
+	let stateTexture = state?.texture ?? mirror;
+	// The shore's size is zeroed when its breakers and wash are left out, so the sea reads as a
+	// plain sea without them.
+	let shoreDrawn = true;
+	const shoreSizeNow = (): [number, number] =>
+		shoreDrawn && shore ? [shore.map.size[0], shore.map.size[1]] : [0, 0];
+	/** Makes a sea material with the state texture that the grid holds now. */
+	const makeOceanMaterial = (surf: number) => {
+		const shoreSize = shoreSizeNow();
+		return materials.shader({
+			color: '#0b3444',
+			roughness: 0.04,
+			metalness: 0,
+			ior: 1.33,
+			transmission: 1,
+			doubleSided: true,
+			alphaMode: 'blend',
+			thickness: 0.6,
+			...options.material,
+			attenuationColor,
+			attenuationDistance,
+			wgsl: oceanShader,
+			sceneInputs: ['sceneDepth'],
+			textures: { bands: field, mirror, surfaceState: stateTexture, shoreMap: shoreTexture },
+			uniforms: {
+				tiles: [tiles[0] as number, tiles[1] as number, tiles[2] as number] as [
+					number,
+					number,
+					number,
+				],
+				foam,
+				count: layerCount,
+				softness,
+				body,
+				absorption: absorbs,
+				stateBox,
+				stateLayer,
+				surf,
+				shoreOrigin,
+				shoreSize,
+				shoreShape: shoreShapeRow,
+			},
+		});
 	};
-	const material = materials.shader(materialOptions);
+	let material = makeOceanMaterial(0);
 	// The waves move the grid's vertices in the shader, so the flat grid takes no levels.
 	const grid = geometry.fromArrays({ ...oceanMesh(reach, segments), levels: false });
 	const mesh = scene.createMesh({
@@ -483,16 +484,7 @@ export function createOcean(ctx: SketchContext, options: OceanOptions): Ocean {
 	let washGeometry: ReturnType<typeof geometry.fromArrays> | undefined;
 	let washObject: ReturnType<typeof scene.createMesh> | undefined;
 	if (shore) {
-		surfMaterial = materials.shader({
-			...materialOptions,
-			textures: {
-				bands: field,
-				mirror,
-				surfaceState: state?.texture ?? mirror,
-				shoreMap: shoreTexture,
-			},
-			uniforms: { ...materialOptions.uniforms, surf: 1 },
-		});
+		surfMaterial = makeOceanMaterial(1);
 		surfGeometry = geometry.fromArrays(makeSurfMesh(shore.map, shore.shape));
 		surfObject = scene.createMesh({
 			mesh: surfGeometry,
@@ -514,7 +506,7 @@ export function createOcean(ctx: SketchContext, options: OceanOptions): Ocean {
 			wgsl: washShader,
 			textures: { shoreMap: shoreTexture },
 			uniforms: {
-				shoreBox: [shoreOrigin[0], shoreOrigin[1], shoreSize[0], shoreSize[1]] as [
+				shoreBox: [shoreOrigin[0], shoreOrigin[1], shore.map.size[0], shore.map.size[1]] as [
 					number,
 					number,
 					number,
@@ -570,7 +562,6 @@ export function createOcean(ctx: SketchContext, options: OceanOptions): Ocean {
 		}),
 	);
 
-	let stateLayer = 0;
 	const eye: [number, number, number] = [0, 0, 0];
 	// The sea on this thread, which a page that never reads it does without.
 	let heights: SeaHeights | undefined;
@@ -596,6 +587,20 @@ export function createOcean(ctx: SketchContext, options: OceanOptions): Ocean {
 			return every;
 		},
 		update() {
+			if (state && state.texture !== stateTexture) {
+				stateTexture = state.texture;
+				stateLayer = stateTexture.layer;
+				const previous = material;
+				material = makeOceanMaterial(0);
+				mesh.setMaterial(material);
+				previous.destroy();
+				if (surfMaterial && surfObject) {
+					const previousSurf = surfMaterial;
+					surfMaterial = makeOceanMaterial(1);
+					surfObject.setMaterial(surfMaterial);
+					previousSurf.destroy();
+				}
+			}
 			if (state) {
 				state.update();
 				const layer = state.texture.layer;
@@ -639,9 +644,10 @@ export function createOcean(ctx: SketchContext, options: OceanOptions): Ocean {
 			washObject?.setVisible(on);
 		},
 		setShoreDrawn(on) {
+			shoreDrawn = on;
 			surfObject?.setVisible(on);
 			washObject?.setVisible(on);
-			const size: [number, number] = on && shore ? [shore.map.size[0], shore.map.size[1]] : [0, 0];
+			const size = shoreSizeNow();
 			material.setUniform('shoreSize', size);
 			surfMaterial?.setUniform('shoreSize', size);
 		},

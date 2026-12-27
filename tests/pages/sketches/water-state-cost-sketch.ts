@@ -1,6 +1,6 @@
-// The water state grid's cost, for the effect cost page: a lake whose surface reads a 256 by 256
-// grid that a steady push feeds, with the reflection at the longest cadence so its cost does not
-// hide the grid's. The page's 'water-state' message turns the solver pass on, 'water-state-off'
+// The water state grid's cost, for the effect cost page: a lake whose surface reads the preset's
+// grid (64 texels at Low up to 256 at Ultra on WebGPU, 192 on WebGL2) that a steady push feeds,
+// with the reflection at the longest cadence so its cost does not hide the grid's. The page's 'water-state' message turns the solver pass on, 'water-state-off'
 // turns it off while the surface keeps reading the last state, and 'settled' follows.
 import { defineSketch } from '@null3d/engine';
 import { createWater } from '@null3d/water';
@@ -29,7 +29,7 @@ export default defineSketch((ctx) => {
 		shapes: { kind: 'lake', shore, depth: 4, shoreWidth: 4 },
 		camera,
 		reflectionEvery: { low: 16, medium: 16, high: 16, ultra: 16 },
-		state: { origin: [-32, -32], size: [64, 64], width: 256, height: 256 },
+		state: { origin: [-32, -32], size: [64, 64] },
 	});
 	const push = { x: 0, z: 0, radius: 4, strength: 2, foam: 0.5 };
 	let settle: (() => void) | undefined;

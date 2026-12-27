@@ -7,7 +7,8 @@
 import type { PerspectiveCamera, QualityPreset, SketchContext } from '@null3d/engine';
 import { createOcean, type OceanBand, type WaterState } from '@null3d/water';
 import { PLANT_LAYER } from '../../lib/layers';
-import { BAY, HARBOUR, SEA_LEVEL } from './island';
+import { HARBOUR_STATE_BOX } from './harbour-state';
+import { BAY, SEA_LEVEL } from './island';
 import { groundHeight } from './plan';
 
 /** How far the sea reaches past the camera, in meters: past the horizon's haze. */
@@ -53,6 +54,7 @@ const SHORE = {
 export function createSea(
 	ctx: SketchContext,
 	camera: PerspectiveCamera,
+	withState = true,
 ): { update(): void; state?: WaterState } {
 	const detail = OCEAN_DETAIL[ctx.quality.preset];
 	const ocean = createOcean(ctx, {
@@ -75,13 +77,13 @@ export function createSea(
 		// takes the water's own blue.
 		body: { color: SEA_BODY, distance: 8 },
 		// The harbour's moored boats push the surface and leave foam that lingers round their hulls.
-		state: {
-			origin: [HARBOUR.x - HARBOUR.rx - 8, HARBOUR.z - HARBOUR.rz - 8],
-			size: [2 * (HARBOUR.rx + 8), 2 * (HARBOUR.rz + 8)],
-			width: 256,
-			height: 160,
-			steps: 2,
-		},
+		// The preset chooses the grid's size, and its clock steps the solver with the sketch's time.
+		...(withState && {
+			state: {
+				origin: HARBOUR_STATE_BOX.origin,
+				size: HARBOUR_STATE_BOX.size,
+			},
+		}),
 		// The bay's beach: the swell slows and breaks as the bed rises, and the wash follows it up
 		// the sand. The depth is the ground's height under the sea's own level.
 		shore: {

@@ -547,7 +547,8 @@ fn surface(input: SurfaceInput) -> Surface {
     let flecks = 0.55 * value2(p * 0.7 + vec2f(frame.time * 0.15, 0.0))
         + 0.45 * value2(p * 1.9 - vec2f(0.0, frame.time * 0.11));
     let aged = 1.0 - 0.25 * smoothstep(1.5, 6.0, grid.a);
-    let memoryFoam = smoothstep(0.35, 0.65, grid.b * aged * (0.35 + 0.65 * flecks));
+    // The foam band matches the river's: foam shows where a push's own foam passes about 0.35.
+    let memoryFoam = smoothstep(0.2, 0.5, grid.b * aged * (0.35 + 0.65 * flecks));
     let breaker = shore_break(p, shore.r, shore.a, frame.time, material.shoreShape)
         * shore_edge(p, material.shoreOrigin, material.shoreSize);
     let shoreFoam = smoothstep(0.3, 0.8, breaker * (0.45 + 0.55 * flecks));
