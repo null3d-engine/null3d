@@ -123,9 +123,16 @@ export async function allocatingPlaces(
 		}
 		const each = (place: string) =>
 			samples.map((found) => (found.get(place) ?? 0) / sampledIterations);
+		// A place counts only when it allocates in every stretch of the round: rapid code that the
+		// browser installs late makes one burst in a stretch, and is left out.
 		over = [...new Set(samples.flatMap((found) => [...found.keys()]))]
-			.map((place) => ({ place, bytesPerIteration: Math.max(...each(place)) }))
-			.filter(({ bytesPerIteration }) => bytesPerIteration > MAX_BYTES_PER_ITERATION);
+			.map((place) => ({
+				place,
+				bytesPerIteration: Math.max(...each(place)),
+				least: Math.min(...each(place)),
+			}))
+			.filter(({ least }) => least > MAX_BYTES_PER_ITERATION)
+			.map(({ place, bytesPerIteration }) => ({ place, bytesPerIteration }));
 		if (over.length === 0 || over.some(({ place }) => Math.min(...each(place)) >= endAt)) break;
 	}
 	return over;

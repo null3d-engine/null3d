@@ -4573,10 +4573,13 @@ function readUniform(
 	}
 	const count = UNIFORM_FLOATS[type];
 	if (value.length !== count) return false;
-	// The typed array's copy converts a part that is not a number, such as a string or null, so
-	// each part's kind is tested first, in every build.
-	for (let k = 0; k < count; k++) if (typeof value[k] !== 'number') return false;
-	numbers.set(value);
+	// Each part is copied one at a time, which converts no part that is not a number: each part's
+	// kind is tested first, in every build.
+	for (let k = 0; k < count; k++) {
+		const part = value[k];
+		if (typeof part !== 'number') return false;
+		numbers[k] = part;
+	}
 	return numbersFit(type, numbers, count);
 }
 

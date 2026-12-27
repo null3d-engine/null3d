@@ -1034,6 +1034,8 @@ export class SketchRunner {
 	/** The page's count of canvas size changes when the viewport last read them. */
 	private viewportSerial = -1;
 	private gpuEpoch = 0;
+	/** Reports a texture whose remake after a GPU reset failed, made once so a reset makes no closure. */
+	private readonly reportRemake = (error: Error): void => this.report(error);
 	/** True while the page lets a still view accumulate its frames, as the frame loop last read it. */
 	private stillEnabled = true;
 	/** What the core last heard: 1 for a frame that builds ahead, plus 2 where such builds stall. */
@@ -5223,7 +5225,7 @@ export class SketchRunner {
 		if (epoch === this.gpuEpoch) return;
 		// A new GPU device has none of the old one's objects: this frame creates them all again.
 		if (glue.resetGpu() !== 0) this.report(coreFailure(glue, 'the GPU reset'));
-		this.context.textures.remakeLost((error) => this.report(error));
+		this.context.textures.remakeLost(this.reportRemake);
 		this.gpuEpoch = epoch;
 		this.builtBefore = 0;
 	}

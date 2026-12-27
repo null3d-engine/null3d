@@ -10,7 +10,7 @@ declare const shader: CompiledMaterial<
 		readonly halfway: 'f32';
 		readonly under: 'vec3f';
 		readonly painted: 'f32';
-		readonly trembles: 'f32';
+		readonly trembles: 'vec4f';
 	},
 	never
 >;
