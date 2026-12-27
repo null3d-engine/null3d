@@ -469,6 +469,37 @@ export function cardWidthFloor(size, extent) {
 }
 
 /**
+ * The box of a mesh's leaf-card vertices: the positions of vertices with a nonzero rank in the
+ * vertex card record, skipping fixed pieces. Zeros when no vertex is a card.
+ *
+ * @param {ArrayLike<number>} positions Three values for each vertex.
+ * @param {ArrayLike<number>} record Four values for each vertex: the card anchor in the units of
+ *   its positions, then its card's rank. A rank above 0 marks a card vertex.
+ * @returns {number[]} The three sides of the box.
+ */
+export function cardExtent(positions, record) {
+	const min = [Infinity, Infinity, Infinity];
+	const max = [-Infinity, -Infinity, -Infinity];
+	const count = Math.floor(Math.min(positions.length / 3, record.length / 4));
+	for (let v = 0; v < count; v++) {
+		const rank = /** @type {number} */ (record[v * 4 + 3]);
+		if (!(rank > 0)) continue;
+		for (let k = 0; k < 3; k++) {
+			const value = /** @type {number} */ (positions[v * 3 + k]);
+			const low = /** @type {number} */ (min[k]);
+			const high = /** @type {number} */ (max[k]);
+			if (value < low) min[k] = value;
+			if (value > high) max[k] = value;
+		}
+	}
+	return [0, 1, 2].map((k) => {
+		const low = /** @type {number} */ (min[k]);
+		const high = /** @type {number} */ (max[k]);
+		return low <= high ? high - low : 0;
+	});
+}
+
+/**
  * The least share of its cards that a crown keeps: {@link CARD_FLOOR}, or more where its median
  * card is wide against the crown, so that a grown card stays within {@link CARD_WIDTH_SHARE} of
  * the crown's width.
@@ -515,7 +546,8 @@ function triangleArea(positions, indices, t) {
  * @param {Float32Array} positions Three values for each vertex.
  * @param {Uint32Array} indices
  * @param {{ floor?: number }} [options] `floor` sets the mesh's least keep share in place of the
- *   share that its crown's shape gives.
+ *   share that its crown's shape gives. A caller's `floor` also bounds the lower levels that a
+ *   far map or a mirror may pick.
  * @returns {CardPlan | null}
  */
 export function planCards(positions, indices, options = {}) {
@@ -540,7 +572,7 @@ export function planCards(positions, indices, options = {}) {
 	const size = /** @type {number} */ (sizes[sizes.length >> 1]);
 	const shapeFloor = cardWidthFloor(size, extent);
 	const floor = Math.min(1, Math.max(CARD_FLOOR, options.floor ?? shapeFloor));
-	const widthFloor = Math.min(floor, shapeFloor);
+	const widthFloor = options.floor === undefined ? Math.min(floor, shapeFloor) : floor;
 	const middles = new Float64Array(cards.length * 3);
 	for (const [i, card] of cards.entries()) middles.set(card.middle, i * 3);
 	const order = rankPoints(middles, cards.length);

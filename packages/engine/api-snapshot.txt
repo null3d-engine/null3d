@@ -3733,6 +3733,7 @@ export interface CardPlan {
 	widthFloor: number;
 }
 
+export function cardExtent(positions: ArrayLike<number>, record: ArrayLike<number>): number[];
 export function cardFloor(size: number, extent: readonly number[]): number;
 export function cardLevelValue(size: number, share: number): number;
 export function cardWidthFloor(size: number, extent: readonly number[]): number;

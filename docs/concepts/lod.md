@@ -217,7 +217,7 @@ The tool orders the vertices coarsest level first, so a coarse level reads a str
 
 Some levels keep a copy of their vertices instead: a level whose base mesh the engine had to split into parts cannot share them. Each level stores its error in the units of the mesh's own positions. The tool stores the levels with the `MSFT_lod` glTF extension.
 
-A mesh of leaf cards stores each card's anchor and rank in a vertex attribute of its own, `_CARD`, and its median card size, its floor and each level's share of the cards in the node's extras, as `NULL3D_cards`. The loader reads the crown's box from the mesh's positions for the floor that its width asks for. Each of its levels draws the base mesh's vertices with the triangles of its leading cards.
+A mesh of leaf cards stores each card's anchor and rank in a vertex attribute of its own, `_CARD`, and its median card size, its floor and each level's share of the cards in the node's extras, as `NULL3D_cards`. The loader reads the crown's box from the mesh's card vertices, whose rank in `_CARD` is above zero, so its fixed pieces do not change the width floor. Each of its levels draws the base mesh's vertices with the triangles of its leading cards.
 
 Each node with levels keeps its errors in its extras, as `NULL3D_lod_error`. It also writes the screen coverage that each error implies, in `MSFT_screencoverage`, for a screen 1,080 pixels high.
 

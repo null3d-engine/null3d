@@ -1989,19 +1989,24 @@ card_pixels)` and remembers the camera's factor as its cap; a mirror uses its pi
 The camera's card level picker stops at the mesh's floor. It compares the clamped keep with the
 level's switch share, so the lower levels that a far map or mirror may use never change the camera's
 picked level. A test checks that the camera still picks the floor's level when lower levels exist.
-`tests/levels.rs` also checks that the culling shader repeats the rule and the bounds growth.
+`crates/null3d-core/tests/culling.rs` checks that the CPU culler grows the bound for the far
+cascade and mirror on every set order, and `tests/levels.rs` checks that the culling shader repeats
+the rule and the bounds growth and that the bound holds the grown vertices.
 
 The card planner writes levels below the fixed floor down to the width floor, with `CARD_SHARES`
 running from 0.7 to 0.011. A file's stored levels stop at the old floor, so the glTF loader builds
 the lower levels from the stored `_CARD` record and base indices: the fixed pieces and the leading
 ranked cards of each share, down to the width floor. The loader checks the levels against the
-planner in a unit test. A mesh's width floor is read from its stored crown box, as D-470 gives.
+planner in a unit test. A mesh's width floor is read from the box of its card vertices only: a
+fixed vertex at rank zero outside the crown does not lower it. A caller's explicit planner floor
+also bounds the lower levels.
 
-The culling shader grows only the far map's and mirror's frustum and occlusion test bounds, by the
-factor that the lower keep asks for beyond the camera's bounds (`CARD_GROW * sqrt(floor / keep)`).
-The bounds that levels and cards measure from do not move, so the camera's picture keeps its
-geometry. Without this growth the lower keep let cards poke past the far cascade's bounds and left
-bright patches on cliff leaves.
+The culling shader and the CPU culler both grow only the far map's and mirror's frustum and
+occlusion test bounds, by the factor that the lower keep asks for beyond the camera's bounds
+(`CARD_GROW * sqrt(floor / keep)`). The bounds that levels and cards measure from do not move, so
+the camera's picture keeps its geometry. On WebGL2 the CPU culler (`null3d_core::culling`) applies
+the same per-view growth with the view's card links and keep share. Without this growth the lower
+keep let cards poke past the far cascade's bounds and left bright patches on cliff leaves.
 
 In the Creek opening view at Low, 617 by 1,130 at render scale 0.5, WebGPU, the settled far cascade
 fall from 846,207 to 734,721 triangles a frame and the mirror from 417,580 to 369,739; the camera's

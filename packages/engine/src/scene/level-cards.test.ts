@@ -9,6 +9,7 @@ import {
 	CARD_PULL,
 	CARD_RANK_SCALE,
 	CARD_SHARES,
+	cardExtent,
 	cardFloor,
 	cardWidthFloor,
 	findCards,
@@ -279,7 +280,21 @@ describe('the thinning plan', () => {
 	test('plans nothing for too few cards, and takes a floor of its own', () => {
 		const few = leafCrown(8);
 		expect(planCards(few.positions, few.indices)).toBeNull();
-		expect(planCards(crown.positions, crown.indices, { floor: 0.3 })?.floor).toBe(0.3);
+		const raised = planCards(crown.positions, crown.indices, { floor: 0.3 });
+		expect(raised?.floor).toBe(0.3);
+		expect(raised?.widthFloor).toBe(0.3);
+		expect(
+			raised?.levels.every(
+				(level) => ((1 - CARD_BAND) * level.share) / CARD_MARGIN ** 2 >= 0.3 - 1e-9,
+			),
+		).toBe(true);
+	});
+
+	test('reads a card box from card vertices only, skipping fixed pieces outside it', () => {
+		const positions = new Float32Array([0, 0, 0, 2, 0, 0, 2, 1, 0, 0, 1, 0, 20, 20, 0]);
+		const record = new Float32Array(5 * 4);
+		for (let v = 0; v < 4; v++) record[v * 4 + 3] = 1;
+		expect(cardExtent(positions, record)).toEqual([2, 1, 0]);
 	});
 });
 

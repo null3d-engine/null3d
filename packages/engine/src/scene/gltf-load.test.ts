@@ -1326,25 +1326,30 @@ test("a file's card mesh gains the lower levels that a far map or mirror can pic
 		.map((level) => level.share);
 	expect(plan.widthFloor).toBeLessThan(CARD_FLOOR);
 	expect(oldShares.length).toBeLessThan(plan.levels.length);
+	// Move the fixed pieces far outside the crown's box: the loader's width floor must still come
+	// from the card vertices alone.
+	const filePositions = crown.positions.slice();
+	for (let v = 0; v < plan.record.length / 4; v++)
+		if (plan.record[v * 4 + 3] === 0) filePositions.set([20, 20, 0], v * 3);
 	const min = [0, 1, 2].map((k) =>
 		Math.min(
 			...Array.from(
-				{ length: crown.positions.length / 3 },
-				(_, i) => crown.positions[i * 3 + k] as number,
+				{ length: filePositions.length / 3 },
+				(_, i) => filePositions[i * 3 + k] as number,
 			),
 		),
 	);
 	const max = [0, 1, 2].map((k) =>
 		Math.max(
 			...Array.from(
-				{ length: crown.positions.length / 3 },
-				(_, i) => crown.positions[i * 3 + k] as number,
+				{ length: filePositions.length / 3 },
+				(_, i) => filePositions[i * 3 + k] as number,
 			),
 		),
 	);
 	const card = primitive(ACCESSORS, {
 		material: painted,
-		positions: { array: crown.positions, normalized: false },
+		positions: { array: filePositions, normalized: false },
 		cards: { array: plan.record, normalized: false },
 		indices: crown.indices,
 		min: min as [number, number, number],

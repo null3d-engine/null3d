@@ -17,7 +17,13 @@
 // caller hands it the engine's objects and error class.
 
 import { needlePlacement } from '@null3d/baked-light/placement';
-import { CARD_BAND, CARD_MARGIN, CARD_SHARES, cardWidthFloor } from '../../levels/cards.js';
+import {
+	CARD_BAND,
+	CARD_MARGIN,
+	CARD_SHARES,
+	cardExtent,
+	cardWidthFloor,
+} from '../../levels/cards.js';
 import type { CheckMode } from '../errors/checks';
 import type { EngineError } from '../errors/engine-error';
 import {
@@ -855,7 +861,7 @@ export function setFileLevels(
 			if (shares && geometry && own?.cards && cards) {
 				let extra = lowerCardLevelCache.get(mesh);
 				if (!extra) {
-					const extent = [0, 1, 2].map((k) => (own.max[k] as number) - (own.min[k] as number));
+					const extent = cardExtent(own.positions.array, own.cards.array);
 					const widthFloor = cardWidthFloor(cards.size, extent);
 					extra = [];
 					for (const lowerLevel of lowerCardLevels(

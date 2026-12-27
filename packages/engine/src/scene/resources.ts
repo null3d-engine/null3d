@@ -1,7 +1,7 @@
 // Meshes and materials, created through `ctx.geometry` and `ctx.materials`. Each is created once
 // and shared by any number of objects and instance batches.
 
-import { CARD_WIDTH_SHARE } from '../../levels/cards.js';
+import { CARD_WIDTH_SHARE, cardExtent } from '../../levels/cards.js';
 import { DEV } from '../errors/checks';
 import { EngineError } from '../errors/engine-error';
 import {
@@ -456,30 +456,18 @@ const levelsError = (
 ) => new EngineError(code, message);
 
 /**
- * The least share of a file card mesh's cards that its crown width asks for, from the stored
- * positions' box and the card size. A file stores no crown width, so the loader reads it from the
- * vertices. 1 when no width can be read, which keeps the mesh's own floor.
+ * The least share of a file card mesh's cards that its crown width asks for, from the card
+ * vertices' box and the card size. A file stores no crown width, so the loader reads it from the
+ * card record's vertices. 1 when no width can be read, which keeps the mesh's own floor.
  */
-function cardWidthFloorOf(positions: VertexValues, size: number): number {
-	const values = valuesOf(positions).array;
-	let minX = Number.POSITIVE_INFINITY;
-	let minY = Number.POSITIVE_INFINITY;
-	let minZ = Number.POSITIVE_INFINITY;
-	let maxX = Number.NEGATIVE_INFINITY;
-	let maxY = Number.NEGATIVE_INFINITY;
-	let maxZ = Number.NEGATIVE_INFINITY;
-	for (let i = 0; i + 2 < values.length; i += 3) {
-		const x = values[i] as number;
-		const y = values[i + 1] as number;
-		const z = values[i + 2] as number;
-		if (x < minX) minX = x;
-		if (x > maxX) maxX = x;
-		if (y < minY) minY = y;
-		if (y > maxY) maxY = y;
-		if (z < minZ) minZ = z;
-		if (z > maxZ) maxZ = z;
-	}
-	const width = [maxX - minX, maxY - minY, maxZ - minZ].sort((a, b) => a - b)[1] ?? 0;
+function cardWidthFloorOf(
+	positions: VertexValues,
+	size: number,
+	record: VertexValues | undefined,
+): number {
+	if (!record) return 1;
+	const extent = cardExtent(valuesOf(positions).array, valuesOf(record).array);
+	const width = [...extent].sort((a, b) => a - b)[1] ?? 0;
 	if (!(width > 0) || !(size > 0)) return 1;
 	const ratio = size / (CARD_WIDTH_SHARE * width);
 	return Math.min(1, ratio * ratio);
@@ -1980,7 +1968,7 @@ export class Geometry {
 			{
 				size: cards.size,
 				floor: cards.floor,
-				widthFloor: cardWidthFloorOf(arrays.positions, cards.size),
+				widthFloor: cardWidthFloorOf(arrays.positions, cards.size, arrays.targets),
 			},
 			call,
 		);

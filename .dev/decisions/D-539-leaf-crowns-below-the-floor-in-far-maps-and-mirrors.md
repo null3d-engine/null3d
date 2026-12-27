@@ -15,7 +15,7 @@ A crown never draws under a fixed share of its cards, and a far cascade of the s
 - The cards that stay grow so the card's outer edge moves by about one of the view's own texels or pixels more: one outline unit is `sqrt(2) / 0.6 = 2.357` units of grown card width. The share that growth gives is the lower share.
 - The camera's card geometry does not change: its chosen level and keep share are unchanged, including its stop at the mesh's fixed floor.
 - The ground shade keeps its darkness and its outline within about a texel, and a crown lit by the far map does not shade itself in patches.
-- Mesh bounds cover the grown cards in the far map's and mirror's culling tests, while their level and card measures keep the camera's bounds.
+- Mesh bounds cover the grown cards in the far map's and mirror's culling tests on both GPU and CPU culling, while their level and card measures keep the camera's bounds.
 
 ## Data
 
@@ -88,9 +88,9 @@ The camera's own card draws are unchanged: its opaque triangle count stays about
 
 The conservative outline-limited share is taken. The full own-texel rule, which took the keep to the view's card size without a bound, changed the crown's shadow edges by more than a texel and showed bright and dark patches on far-lit crowns; it is rejected. Keeping the mesh's fixed floor in far maps and mirrors gives almost no triangle fall, because a far cascade already draws its cards near the floor; it is rejected.
 
-The rule is in `null3d_core::levels`: a far cascade sets its card factor to `1 / (texel * pixels)` and remembers the camera's factor to cap the old keep; a mirror uses its own pixel factor; both call the shared lower-share target. The LevelRule picks card levels by the keep share, clamped to the mesh's floor for the camera and at the lower share for these views. `cull.wgsl` repeats the rule and grows the far view's and mirror's bounding tests to the card growth that the keep asks for; its level and card measures keep the camera's bounds. The vertex shader's existing cover growth serves the lower shares without a change.
+The rule is in `null3d_core::levels`: a far cascade sets its card factor to `1 / (texel * pixels)` and remembers the camera's factor to cap the old keep; a mirror uses its own pixel factor; both call the shared lower-share target. The LevelRule picks card levels by the keep share, clamped to the mesh's floor for the camera and at the lower share for these views. `cull.wgsl` repeats the rule and grows the far view's and mirror's bounding tests to the card growth that the keep asks for; the CPU culler (`null3d_core::culling`, used by WebGL2) grows its far-map and mirror bounds by the same factor, and both keep their level and card measures on the camera's bounds. The vertex shader's existing cover growth serves the lower shares without a change.
 
-The card planner's shares run from 0.7 down to 0.011, and it builds levels down to the crown's width floor. A file's levels stop at the old fixed floor, so the glTF loader builds the lower levels from the stored card record and base indices: the fixed pieces and the leading ranked cards of each share, down to the width floor. The loader checks the share thresholds and stops at the crown's width floor. The planner builds the same levels for meshes made in code. A file's width floor is read from its crown box, as D-470 gives.
+The card planner's shares run from 0.7 down to 0.011, and it builds levels down to the crown's width floor. A file's levels stop at the old fixed floor, so the glTF loader builds the lower levels from the stored card record and base indices: the fixed pieces and the leading ranked cards of each share, down to the width floor. The loader checks the share thresholds and stops at the crown's width floor. The planner builds the same levels for meshes made in code, and a caller's explicit `floor` also bounds them. A file's width floor is read from its card vertices' box (the stored record's rank above zero), leaving out fixed pieces, as D-470 gives.
 
 Rejected:
 
@@ -102,7 +102,15 @@ Rejected:
 ## Consequences
 
 - `packages/engine/levels/cards.js` exports the extended `CARD_SHARES` and builds lower levels to the width floor; `packages/engine/src/scene/gltf.ts` adds lower levels from a file's stored card record at load; `packages/engine/src/scene/resources.ts` passes the crown width floor.
-- `crates/null3d-core/src/levels.rs` adds the lower-share target and the floor-aware card level pick; `crates/null3d-render/src/frame.rs` gives the far cascades and mirrors their own card factor and lower flag; `crates/null3d-shaders/wgsl/cull.wgsl` repeats the rule and widens only the culling bounds.
+- `crates/null3d-core/src/levels.rs` adds the lower-share target and the floor-aware card level pick; `crates/null3d-render/src/frame.rs` gives the far cascades and mirrors their own card factor and lower flag; `crates/null3d-shaders/wgsl/cull.wgsl` repeats the rule and widens only the culling bounds; `crates/null3d-core/src/culling.rs` widens the CPU culler's bounds by the same factor on WebGL2.
 - `crates/null3d-render` passes the camera factor, the texel flag, the lower flag and the card size through the culling header; the bucket records and instance bucket add the crown width floor. `packages/engine/src/generated/gpu.ts` moves `SIZE_BUCKET_WORDS` to 20 and `SIZE_CULL_PARAMS_BYTES` to 4,400.
 - A file's extra card levels add one draw per level and view; Creek's opening view measured 112 more draw calls a frame, against 111,000 fewer far-cascade triangles.
 - `docs/concepts/lod.md` and [D-470](D-470-look-alike-leaf-card-levels.md) describe the lower rule and levels.
+
+## References and screenshots
+
+The changed held frames come from the wider far-map and mirror card bounds and the lower card levels: Creek opening at Low differs in 26.87% of pixels at Midday and 24.25% at Golden on WebGPU, and 24.34% at Midday on WebGL2. Once the branch merges onto the #915 head, redraw the Creek references for `chrome-real-gpu` and `chromium-swiftshader` on every tier, and the `linux` WebGL2 set for the four shared views: `demo-creek` (webgpu, compat, webgl2), `creek-render-scale-opening`, `creek-render-scale-route`, `creek-water-close` (webgpu, compat, webgl2), and `creek-gust` (webgl2). Island's paired pictures are unchanged. The docs shot `api/quality/presets-side-by-side` has no WebP in this tree and is not shown on `api/quality` at this head; when it is placed, it must be drawn from this head. The shot `concepts/quality-presets/presets-side-by-side` uses Skyway and holds.
+
+## Record note
+
+The first change `27eb96127a` carries a `Docs-Checked:` trailer that names this record as D-536. The record was renumbered D-539 in `3aa8e8997a` when soft lamp shadows took D-536. The earlier trailer was left as it was rather than rewrite history.

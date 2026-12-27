@@ -503,6 +503,64 @@ fn a_card_mesh_without_levels_draws_its_copy_on_the_webgl2_path() {
 }
 
 #[test]
+fn the_far_and_mirror_card_bounds_cover_the_grown_vertices() {
+    // Three leaf-card vertices one unit from their anchors. At the camera floor the mesh's bound
+    // grows to four; a far cascade or a mirror that keeps fewer cards grows the bound by the same
+    // factor as the cards, and that bound must still hold every grown vertex.
+    let mut world = cpu_world();
+    let format = vertex::MORPH | vertex::CARDS;
+    let mut floats = Vec::new();
+    for position in [[1.0f32, 0.0, 0.0], [0.0, 1.0, 0.0], [-1.0, 0.0, 0.0]] {
+        floats.extend(position);
+        floats.extend([0.0, 0.0, 1.0]);
+        floats.extend([0.0, 0.0, 0.0, 65_536.0]);
+    }
+    let geometry = Geometry::from_floats(format, &floats, vec![0, 1, 2]);
+    let mesh = world.add_object_with(&geometry, Shading::Lit, feature::ALPHA_MASK);
+    let card = Card {
+        size: 1.0,
+        floor: CARD_FLOOR,
+        width_floor: 0.01,
+    };
+    assert_eq!(
+        world.renderer.settings_mut().set_mesh_card(mesh, card),
+        Some(true)
+    );
+    let radius = world
+        .renderer
+        .settings()
+        .meshes()
+        .mesh(mesh - 1)
+        .unwrap()
+        .radius;
+    assert!(radius >= 4.0 - 1e-4, "camera-floor radius {radius}");
+    let camera = LevelRule::new(100.0, 1.0, false, 1.0, 0.0).with_cards(100.0, 6.0);
+    let lens = LightLens::Parallel { texel: 0.8 };
+    let rules = [
+        ("mirror", camera.at_share(1.0).below_floor()),
+        (
+            "far cascade",
+            LevelRule::for_light(&camera, lens, 1.0).with_far_cards(lens, 6.0),
+        ),
+    ];
+    let center = [1.402, 0.0, -45.0];
+    for (name, rule) in rules {
+        let distance = rule.distances(center, radius);
+        let keep = rule.keep_share(&card, 1.0, distance, 1.0);
+        assert!(
+            keep < CARD_FLOOR,
+            "{name}: keep {keep} reaches under the floor"
+        );
+        let grown_vertex = (CARD_GROW / keep.sqrt()) * 1.0;
+        let bound = radius * (CARD_GROW * (card.floor / keep.max(1e-4)).sqrt()).max(1.0);
+        assert!(
+            bound >= grown_vertex - 1e-4,
+            "{name}: bound {bound} misses grown vertex {grown_vertex}"
+        );
+    }
+}
+
+#[test]
 fn each_object_draws_the_level_that_its_distance_picks_on_the_job_workers() {
     let mut world = cpu_world();
     let [_, coarse] = give_levels(&mut world, 0);
@@ -2086,6 +2144,7 @@ fn the_culling_shader_repeats_the_core_level_rule() {
         "let hide = 2.0 * s.radius * (bitcast<f32>(params.debug.w) / bias);",
         "passes = keep_share(s, s.bucket) < min(share * share, 1.0);",
         "out.bound = out.radius * grow;",
+        "grow = max(1.0, CARD_GROW * sqrt(bucket.card_floor / max(keep, 1e-4)));",
         "let bounds = screen_bounds(s.center, s.bound);",
         "let seen = shown && !occluded(s.center, s.bound);",
         "append_to(s, new_fade - 1u, draws_before, max(t, 1e-6), false);",

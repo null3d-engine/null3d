@@ -318,6 +318,23 @@ describe('the automatic levels of a mesh made in code', () => {
 		expect(LEVEL_CARD_MARGIN).toBe(CARD_MARGIN);
 	});
 
+	test('read the width floor of a file card mesh from its card vertices alone', () => {
+		const { geometry, record } = engine();
+		const positions = new Float32Array([0, 0, 0, 2, 0, 0, 2, 1, 0, 20, 20, 0]);
+		const targets = new Float32Array(4 * 4);
+		for (let v = 0; v < 3; v++) targets[v * 4 + 3] = 1;
+		geometry.fromCardArrays(
+			{
+				positions,
+				computeNormals: true,
+				indices: new Uint32Array([0, 1, 2]),
+				targets,
+			},
+			{ size: 0.2, floor: 0.0625 },
+		);
+		expect(record.cards.at(-1)?.widthFloor).toBeCloseTo((0.2 / (0.45 * 1)) ** 2, 5);
+	});
+
 	test('refuse the cards option for a mesh made without leaf cards', async () => {
 		const { geometry } = engine();
 		const mesh = geometry.fromArrays(strip(100));
