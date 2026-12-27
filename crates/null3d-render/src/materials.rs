@@ -785,6 +785,12 @@ pub mod param {
     /// How much the occlusion map also shades direct light, from 0 to 1. It shares the light map
     /// scale's vec4f, which the shaders read only where an occlusion map draws.
     pub const OCCLUSION_DIRECT: usize = 77;
+    /// The packed surface-mask rule amounts of moss, dirt and rust, six bits each from the lowest
+    /// bits up, in the float after the occlusion map's direct shade. Zero draws none of them.
+    pub const SURFACE_MASKS: usize = 78;
+    /// The surface-mask edge-wear amount, six bits, in the spare float after the other mask amounts.
+    /// Zero draws no wear.
+    pub const SURFACE_MASKS_WEAR: usize = 79;
     /// The first of the transforms that the row keeps apart from the base color map's: the row that
     /// gives u, 3 floats, then the row that gives v, 3 floats, and two spares that keep each pair on
     /// a texel boundary, for each map row slot from [`MapSlot::MetalRough`](super::MapSlot::MetalRough)
@@ -836,6 +842,8 @@ pub mod param {
             | ROUGHNESS
             | OCCLUSION_STRENGTH
             | OCCLUSION_DIRECT
+            | SURFACE_MASKS
+            | SURFACE_MASKS_WEAR
             | LIGHT_MAP_INTENSITY
             | LIGHT_MAP_MIN_RADIANCE
             | ALPHA_COVERAGE_SHIFT

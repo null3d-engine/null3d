@@ -1,7 +1,7 @@
 ---
 id: guides/assets-pipeline
 title: "The asset pipeline (the `assets` command)"
-summary: "optimize, convert, pack-orm, normal-from-bump, env, impostor, pad, audit; LODs; texture compression; blockers and stored trees; budget reports; texture budget files."
+summary: "optimize, convert, pack-orm, normal-from-bump, masks, env, impostor, pad, audit; LODs; texture compression; blockers and stored trees; budget reports; texture budget files."
 ---
 
 # The asset pipeline (the `assets` command)
@@ -33,6 +33,7 @@ The command's sub-commands:
 - [`convert`](#convert-other-formats): turns another format into glTF.
 - [`pack-orm`](#pack-occlusion-roughness-and-metalness): packs occlusion, roughness and metalness into one texture.
 - [`normal-from-bump`](#normal-maps-from-bump-maps): makes a normal map from a bump map.
+- [`masks`](../cli/null3d.md#assets-masks): bakes the shared surface masks for moss, dirt, rust and edge wear.
 - [`env`](#environment-maps): filters an HDR image into an environment map.
 - [`impostor`](../cli/null3d.md#assets): bakes impostor atlases for the `@null3d/impostors` cards ([Impostors](../api/impostors.md#load-a-baked-atlas)).
 - [`pad`](../cli/null3d.md#assets-pad): fills the space between UV islands in a finished model's textures.
@@ -655,6 +656,16 @@ The map tiles: the texels at each edge take their neighbors from the opposite ed
 The options and their defaults are in [the command page's table](../cli/null3d.md#assets).
 
 A `.ktx2` output is UASTC with every mip level, as `assets optimize` encodes normal maps. A `.png` output keeps the height map's size.
+
+## Surface masks
+
+`assets masks` bakes the shared surface masks of a model's materials ([masks.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/masks.js), [materials](../api/materials.md#surface-masks)). It reads the model's positions, normals and texture coordinates, then writes one RGBA8 linear PNG for each material and a JSON manifest beside them:
+
+```sh
+bunx @null3d/cli assets masks models/wall.glb public/masks/wall
+```
+
+The red channel holds ambient occlusion, green signed curvature, blue porosity and alpha lowness along the model's up axis. Give a PNG to a standard material's `surfaceMasks` option with `colorSpace: 'linear'`. The mask fills the occlusion map slot, so the material takes `aoMap` or `surfaceMasks`, not both. The options and their defaults are in [the command page's table](../cli/null3d.md#assets-masks).
 
 ## Environment maps
 

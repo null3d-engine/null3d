@@ -18,7 +18,7 @@ import {
 import { type GroundMaps, type GroundPicture, groundPicture } from '@null3d/engine/ground';
 import type { TerrainGround } from '@null3d/terrain';
 import type { Wind } from '@null3d/wind';
-import { type Part, standPart } from '../../lib/blender-models';
+import { maskedPart, type Part, standPart } from '../../lib/blender-models';
 import { INTERIOR_LAYER, markPlant } from '../../lib/layers';
 import { Noise, random } from '../../lib/procedural';
 import { createSway, type Sway } from '../../lib/sway';
@@ -5545,6 +5545,9 @@ export const TOWN_FILES: readonly string[] = [
 	...SCAN_FILES,
 ];
 
+/** The baked surface masks of the props' weathered teak, from `assets masks` on the props model. */
+const WOOD_MASK = new URL('./masks/props-teak-masks.png', import.meta.url).href;
+
 /** The distance from the eye to which the walls' loose stones draw, in meters. */
 const STONES_REACH = 130;
 /** How far a stone's plain far form stands off its full one, for a stone a meter long, in meters. */
@@ -5944,7 +5947,7 @@ async function settleLandmarks(
 		failure ??= error;
 	};
 	// The model files load together. Each may fail without losing the others' models.
-	const [loaded, models, houseModels, props, objects, cliffs] = await Promise.all([
+	const [loaded, models, houseModels, props, objects, cliffs, woodMask] = await Promise.all([
 		loadTownScans(ctx, load).catch((error: unknown) =>
 			missed('the scanned surfaces are unavailable, so the painted ones stand', error),
 		),
@@ -5963,6 +5966,15 @@ async function settleLandmarks(
 		loadCliffs(ctx, load).catch((error: unknown) =>
 			missed("the banks' rock is unavailable, so the ground's own slope shows", error),
 		),
+		ctx.assets
+			.loadTexture(WOOD_MASK, { colorSpace: 'linear', wrap: 'clamp', group: load?.group })
+			.catch((error: unknown) => {
+				missed(
+					'the weathered wood masks are unavailable, so the props keep their own materials',
+					error,
+				);
+				return undefined;
+			}),
 	]);
 	const scans = loaded && { ...loaded, ...(ground && { ground: townGround(ctx, ground) }) };
 	if (scans)
@@ -6128,21 +6140,51 @@ async function settleLandmarks(
 				missed('a stone model could not stand, so its code-built stones stay', error);
 			}
 		const hull = boatHull(ctx);
+		const wood = (part: Part) =>
+			woodMask === undefined
+				? part.material
+				: maskedPart(ctx.materials, part, '#ead8c2', 0.85, {
+						texture: woodMask,
+						moss: 0.55,
+						dirt: 0.65,
+						rust: 0.25,
+						wear: 0.85,
+					});
+		const deck = props.yacht?.parts.deck ?? props.skiff?.parts.wood;
+		const weathered = deck === undefined ? undefined : wood(deck);
 		const yachts: ModelStanding[] = props.yacht
 			? [
 					{
 						model: props.yacht,
 						options: {
 							castShadows: false,
-							skins: { hull, cabin: hull, stays: ropeSkin(ctx, STAY.radius, STAY.color) },
+							skins: {
+								hull,
+								cabin: hull,
+								stays: ropeSkin(ctx, STAY.radius, STAY.color),
+								...(weathered && { deck: weathered }),
+							},
 							shadeless: ['stays'],
 						},
 					},
 				]
 			: [];
 		swap(kit.props.sailboats, yachts);
+		const skiffWood = props.skiff?.parts.wood;
 		const skiffs: ModelStanding[] = props.skiff
-			? [{ model: props.skiff, options: { castShadows: false, tint: ['hull'], skins: { hull } } }]
+			? [
+					{
+						model: props.skiff,
+						options: {
+							castShadows: false,
+							tint: ['hull'],
+							skins: {
+								hull,
+								...(skiffWood && weathered && { wood: weathered }),
+							},
+						},
+					},
+				]
 			: [];
 		swap(kit.props.skiffs, skiffs);
 		// The parasol and its two loungers go in together, so a missing part keeps the kit whole.

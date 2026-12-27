@@ -232,9 +232,10 @@ fn pick_color(key: u32) -> vec4f {
 #endif
 #import null3d::vertex::{mesh_position, mesh_second_uv, mesh_uv}
 #ifdef MAPS
+#import null3d::noise::{value2, value3}
 #import null3d::mesh::{map_layer, map_ready, map_unit, straight_texel, world_direction}
 #import null3d::mesh::{material_light_map_direction, material_light_map_uv}
-#import null3d::mesh::{MapUvRows, material_map_uv, material_occlusion_direct}
+#import null3d::mesh::{MapUvRows, material_map_uv, material_occlusion_direct, material_surface_masks}
 #import null3d::material_maps::{NORMAL_SLOT, map_change, map_place}
 #ifdef WEBGL2
 #import null3d::material_maps::{unit_texel, unit_0_map, unit_1_map, unit_2_map, unit_3_map}
@@ -1418,6 +1419,46 @@ fn base_color_of(raw: RawUv) -> vec4f {
     return straight_texel(m, base_color_texel(m.maps.x, map_uv(u32(m.strengths.z), 0u, raw)));
 }
 
+#ifdef MAPS
+/// The weights of the surface mask rules at a point, from the mask texel's channels: red holds
+/// ambient occlusion, green signed curvature (0.5 flat, above convex, below cavity), blue porosity
+/// and alpha lowness from the mesh's top to its bottom. `field` packs the four rule amounts, six
+/// bits each. `world` and `normal` are the point and the unit normal in world space, whose up is
+/// +y, so moss gathers on top, dirt low in cavities and rust streaks down porous vertical faces,
+/// while wear follows convex curvature.
+struct SurfaceMaskWeights {
+    moss: f32,
+    dirt: f32,
+    rust: f32,
+    wear: f32,
+}
+
+fn surface_mask_rules(texture: vec4f, field: vec2f, world: vec3f, normal: vec3f) -> SurfaceMaskWeights {
+    let bits = u32(field.x);
+    let amount_moss = f32(bits & 63u) / 63.0;
+    let amount_dirt = f32((bits >> 6u) & 63u) / 63.0;
+    let amount_rust = f32((bits >> 12u) & 63u) / 63.0;
+    let amount_wear = f32(u32(field.y) & 63u) / 63.0;
+    let curvature = texture.g * 2.0 - 1.0;
+    let convex = smoothstep(0.12, 0.55, curvature);
+    let cavity = smoothstep(0.12, 0.55, -curvature);
+    let porosity = texture.b;
+    let lowness = texture.a;
+    let vertical = 1.0 - abs(normal.y);
+    let broad = value3(world * 0.42 + vec3f(3.1, 7.7, 1.3));
+    let fine = value3(world * 2.7 + vec3f(11.3, 5.2, 9.1));
+    let streak = value2(vec2f(world.x * 1.35 + world.z * 0.77, world.y * 0.16));
+    let streak_flow = smoothstep(0.38, 0.8, streak * (0.35 + 1.05 * vertical));
+    let top = smoothstep(0.38, 0.82, normal.y * (0.55 + 0.45 * broad) * (0.75 + 0.25 * texture.r));
+    let low = smoothstep(0.38, 0.92, lowness * (0.58 + 0.42 * broad));
+    let moss = amount_moss * top;
+    let dirt = amount_dirt * clamp(low + cavity * smoothstep(0.2, 0.7, lowness + 0.18) * 0.6, 0.0, 1.0);
+    let rust = amount_rust * smoothstep(0.22, 0.75, porosity) * streak_flow * (0.65 + 0.35 * fine);
+    let wear = amount_wear * convex * (0.55 + 0.45 * fine);
+    return SurfaceMaskWeights(clamp(moss, 0.0, 1.0), clamp(dirt, 0.0, 1.0), clamp(rust, 0.0, 1.0), clamp(wear, 0.0, 1.0));
+}
+#endif
+
 /// The surface with the material's texture maps: each map that has an image multiplies or
 /// replaces the values that it holds, and the normal map bends the normal last.
 fn with_maps(surface: Surface, input: SurfaceInput) -> Surface {
@@ -1439,8 +1480,10 @@ fn with_maps(surface: Surface, input: SurfaceInput) -> Surface {
         s.roughness *= texel.g;
         s.metalness *= texel.b;
     }
+    var occlusion_value = vec4f(1.0);
     if map_ready(m.maps.w) {
         let texel = occlusion_texel(m.maps.w, map_uv(flags, 3u, raw));
+        occlusion_value = texel;
         s.occlusion = (texel.r - 1.0) * m.strengths.x + 1.0;
         occlusion_direct = material_occlusion_direct(map_material);
     }
@@ -1572,6 +1615,35 @@ fn with_maps(surface: Surface, input: SurfaceInput) -> Surface {
     // the baked light. A light map without a direction lights the surface evenly. The weight is
     // the surface's own half-Lambert term against the bake's, so a surface that faces as the bake
     // did keeps its light.
+    if map_ready(m.maps.w) {
+        let mask_field = material_surface_masks(map_material);
+        if mask_field.x > 0.0 || mask_field.y > 0.0 {
+            // The occlusion map carries the shared mask tile when the material has masks: red is
+            // its ambient occlusion, and green, blue and alpha hold curvature, porosity and
+            // lowness. The rules work in world space before lighting, so all three GPU paths draw
+            // the same layers.
+            let world = input.relativePosition + engine_frame.camera_world.xyz;
+            let weights = surface_mask_rules(occlusion_value, mask_field, world, s.normal);
+            let dirt_weight = weights.dirt * 0.82;
+            let rust_weight = weights.rust * 0.85;
+            let moss_weight = weights.moss * 0.86;
+            let wear_weight = weights.wear * 0.7;
+            let dirt_tone = s.baseColor * vec3f(0.52, 0.45, 0.34) + vec3f(0.018, 0.014, 0.009);
+            s.baseColor = mix(s.baseColor, dirt_tone, dirt_weight);
+            let rust_tone = s.baseColor * vec3f(1.45, 0.48, 0.2) + vec3f(0.16, 0.045, 0.012);
+            s.baseColor = mix(s.baseColor, rust_tone, rust_weight);
+            let moss_tone = s.baseColor * vec3f(0.42, 0.72, 0.28) + vec3f(0.028, 0.048, 0.012);
+            s.baseColor = mix(s.baseColor, moss_tone, moss_weight);
+            let wear_tone = min(s.baseColor * 1.35 + vec3f(0.04), vec3f(1.0));
+            s.baseColor = mix(s.baseColor, wear_tone, wear_weight);
+            s.roughness = clamp(mix(s.roughness, 0.96, moss_weight * 0.8), 0.0, 1.0);
+            s.roughness = clamp(max(s.roughness, 0.86 * dirt_weight), 0.0, 1.0);
+            s.roughness = clamp(max(s.roughness, 0.88 * rust_weight), 0.0, 1.0);
+            s.roughness = mix(s.roughness, min(s.roughness, 0.55), wear_weight * 0.45);
+            s.metalness *= 1.0 - max(moss_weight, rust_weight * 0.85);
+            s.occlusion *= 1.0 - 0.25 * max(moss_weight, dirt_weight * 0.6);
+        }
+    }
     if map_ready(light_map_direction) {
         let at = light_map_at(map_uv(flags, 5u, raw));
         let stored = light_direction_texel(at).rgb * 2.0 - 1.0;

@@ -389,6 +389,8 @@ export type {
 	StandardMaps,
 	StandardOptions,
 	StandardValues,
+	SurfaceMaskAmounts,
+	SurfaceMaskOptions,
 	TorusOptions,
 	UnlitOptions,
 	UnlitValues,

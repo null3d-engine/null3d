@@ -1718,6 +1718,7 @@ declare class Material<Values extends MaterialOptions = MaterialOptions> {
 	protected readonly oneCall: string;
 	set(options: Values): void;
 	setMaps(changes: MapChanges): void;
+	setSurfaceMasks(amounts: SurfaceMaskAmounts | false): void;
 	setSwaySpeed(flat: number, perScale?: number): void;
 	setUniform<Name extends keyof Values & string>(name: Name, value: NonNullable<Values[Name]>): void;
 }
@@ -3090,6 +3091,7 @@ export interface StandardMaps {
 }
 
 export interface StandardOptions extends StandardBaseOptions, StandardMaps {
+	readonly surfaceMasks?: SurfaceMaskOptions;
 }
 
 export interface StandardValues extends MaterialOptions {
@@ -3178,6 +3180,17 @@ export interface StatsOverlayOptions {
 
 export interface StopOptions {
 	fade?: number;
+}
+
+export interface SurfaceMaskAmounts {
+	readonly dirt?: number;
+	readonly moss?: number;
+	readonly rust?: number;
+	readonly wear?: number;
+}
+
+export interface SurfaceMaskOptions extends SurfaceMaskAmounts {
+	readonly texture: Texture;
 }
 
 export type SwapStage = 'dispose' | 'first-frame' | 'prepare' | 'setup' | 'texture-decode' | 'texture-upload';

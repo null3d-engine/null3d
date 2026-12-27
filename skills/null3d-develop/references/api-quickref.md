@@ -430,12 +430,16 @@ const glow = materials.unlit({ color: '#ffcc00' });      // its color as it is, 
 paint.set({ roughness: 0.4 });  // changes only the options you pass; set() is for setup, several values at once
 paint.setUniform('roughness', 0.4);  // one value per call and no allocation: the call for a value a frame changes
 paint.setMaps({ lightMap: map.texture, lightMapDirection: map.directionTexture });  // changes maps in place, no new material; null takes one away, a map left out stays
+paint.setSurfaceMasks({ moss: 0.4, wear: 0.8 });  // partial amounts, or false to turn the mask rules off while AO stays
 
 const brick = materials.standard({   // setMaps changes the maps later; the mesh needs texture coordinates
   map: color,                        // sRGB texture; multiplies color (its alpha multiplies opacity)
   metalnessRoughnessMap: orm,        // linear: roughness in G, metalness in B, as glTF packs them
   aoMap: orm, aoMapIntensity: 1,     // linear: occlusion in R darkens ambient light
   aoMapDirectIntensity: 1,           // 0 to 1, default 0: the map also shades direct light in cracks; 1 for scanned stone, wood and ground
+  // surfaceMasks: { texture, moss: 0.6, dirt: 0.5, rust: 0.4, wear: 0.7 },  // one linear RGBA bake from
+  //   `assets masks`: AO in R, curvature in G, porosity in B, lowness in A; fills the aoMap slot
+  //   (give aoMap or surfaceMasks, not both); rules for moss, dirt, rust and edge wear before light
   normalMap: normals, normalScale: [1, 1],   // linear, tangent space
   // bumpMap: heights, bumpScale: 1,          // linear; a normalMap wins over it
   // displacementMap: heights,                // linear; moves vertices along their normals,

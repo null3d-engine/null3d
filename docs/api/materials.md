@@ -169,6 +169,7 @@ const brick = materials.standard({
 | `bumpMap` | Standard | R, linear | Bends normals by the change of its heights, scaled by `bumpScale`. See [Relief](#relief) |
 | `displacementMap` | Standard | R, linear | Moves each vertex along its normal, by `displacementScale` and `displacementBias`. See [Relief](#relief) |
 | `aoMap` | Standard | R, linear | Darkens the ambient light by `aoMapIntensity`, and [direct light in cracks](#cracks-in-direct-light) by `aoMapDirectIntensity` |
+| `surfaceMasks` | Standard | RGBA, linear | Its texture fills the occlusion map slot with curvature, porosity and lowness beside occlusion, and runs the moss, dirt, rust and wear rules. See [Surface masks](#surface-masks) |
 | `emissiveMap` | Standard | RGB, sRGB | Multiplies `emissive` times `emissiveIntensity` |
 | `lightMap` | Standard | RGB | Adds baked light to the ambient light, times `lightMapIntensity` |
 | `lightMapDirection` | Standard with `lightMap` | RGB, linear | The light map's own texture, whose second mip level holds each texel's light direction. It bends the light with the normal |
@@ -265,6 +266,45 @@ Light that passes through a surface from behind takes no such shade.
 
 </details>
 
+## Surface masks
+
+Moss, dirt, rust and pale worn edges can come from rules over one shared mask map instead of painted layers. The map holds four channels:
+
+| Channel | Meaning |
+| --- | --- |
+| Red | Ambient occlusion. It shades light as `aoMap` does |
+| Green | Signed curvature: 0.5 is flat, above 0.5 is a convex edge and below 0.5 is a cavity |
+| Blue | Porosity, from 0 for a sealed surface to 1 for a porous one |
+| Alpha | Lowness, from 0 at the top of the model to 1 at its bottom |
+
+Bake the map from a glTF model with [`assets masks`](../cli/null3d.md#assets-masks):
+
+```sh
+bunx @null3d/cli assets masks models/wall.glb public/masks/wall
+```
+
+It writes one PNG for each material and a manifest beside them. Load a PNG with `colorSpace: 'linear'` and give it to a standard material:
+
+```ts
+const masks = await assets.loadTexture('/masks/wall_material_0_masks.png', { colorSpace: 'linear' });
+const wall = materials.standard({
+  map: color,
+  normalMap: normals,
+  surfaceMasks: { texture: masks, moss: 0.6, dirt: 0.5, rust: 0.4, wear: 0.7 },
+});
+```
+
+`moss`, `dirt`, `rust` and `wear` are shares from 0 to 1, with the defaults shown above. The rules layer dirt first, then rust, moss and wear. Each changes the surface before the engine lights it, in world space, so WebGPU, compatibility mode and WebGL2 draw the same layers:
+
+- Dirt gathers low and in cavities. It darkens and warms the base color and raises the roughness.
+- Rust runs down porous vertical faces in streaks, in a red-brown tone with a high roughness.
+- Moss gathers on top faces, more in occluded and rough places. It takes the color toward moss green, raises the roughness and cuts the metalness and occlusion.
+- Wear lightens convex edges and lowers their roughness.
+
+The mask fills the occlusion map slot. Its red channel is the material's occlusion, and the other three channels carry curvature, porosity and lowness. A material therefore takes `aoMap` or `surfaceMasks`, never both: a development build throws [E1217](../errors/E1217.md) for both. The mask takes no new texture unit, sampler or binding, because it shares the occlusion map's place. A material without `surfaceMasks` samples and runs nothing of the rules.
+
+Change the amounts at run time with `material.setSurfaceMasks({ moss, dirt, rust, wear })`. Omitted fields keep their amounts. `material.setSurfaceMasks(false)` turns the rules off while the mask's red channel keeps shading occlusion; give amounts again to turn them on. A development build throws E1217 for a material created without `surfaceMasks`, and `setMaps` refuses `aoMap` on a masked material. An amount outside 0 to 1 throws [E1108](../errors/E1108.md).
+
 ## Texture coordinate transform
 
 `uvTransform` places every map of a material on the texture coordinates: `offset`, `repeat` and `rotation` in radians. The engine turns the coordinates by `rotation` about their origin, scales them by `repeat`, and then adds `offset`: u' = repeat.u × (u cos r + v sin r) + offset.u, and v' = repeat.v × (v cos r − u sin r) + offset.v. A transform that leaves a value out takes its default. `set` changes the transform at any time.
@@ -350,6 +390,7 @@ These options are fixed when you create the material. Most of them choose the ma
 | `contactShadows` | Standard | true | Takes the main directional light's contact shadows. With `false`, the surface takes none and keeps the shadow map's shadows. Use it on grass, leaf cards and other thin surfaces that crowd together or sway, where contact shadows make them dark and grainy and flicker as they move. [Shadows](../concepts/shadows.md#grass-and-other-thin-surfaces) explains why |
 | `wireframe` | Both | false | Draws the edges of each triangle as lines one pixel wide, with the material's own shading. See [Wireframe](#wireframe) |
 | `parallax` | Standard | false | With a `displacementMap`, adds parallax occlusion mapping. See [Relief](#relief) |
+| `surfaceMasks` | Standard | None | Given at all, fills the occlusion map slot with the mask texture and runs the moss, dirt, rust and wear rules; `setSurfaceMasks` changes the amounts or turns them off. See [Surface masks](#surface-masks) |
 | `name` | All | `material <n>` | The material's name, which `material.name` gives and the lighting report shows. See [Material names](#material-names) |
 | `sceneInputs` | Custom | None | The scene inputs that the material's WGSL reads, which fix its shader. `['sceneDepth']` binds the copy of the opaque scene's depth. See [The scene behind a surface](#the-scene-behind-a-surface) |
 

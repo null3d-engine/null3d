@@ -1,7 +1,7 @@
 ---
 id: cli/null3d
 title: "The `null3d` command"
-summary: "create, upgrade, shot, replay, timed scripts, test, bench frames, bench start, mcp, check-addon, lighting-report, assets (including lightmap, uv-audit, impostor, pad and audit), shaders record, shaders verify."
+summary: "create, upgrade, shot, replay, timed scripts, test, bench frames, bench start, mcp, check-addon, lighting-report, assets (including masks, lightmap, uv-audit, impostor, pad and audit), shaders record, shaders verify."
 ---
 
 # The `null3d` command
@@ -31,7 +31,7 @@ The command needs Node 20.19 or later, or Node 22.12 or later, as Vite 8 does.
 | [`mcp`](#mcp) | Connect a coding agent to the live scene. |
 | [`check-addon`](#check-addon) | Run the engine's checks for add-ons on a package. |
 | [`lighting-report`](#lighting-report) | Read the scene's lighting report in a headless browser, and fail for a lighting fault. |
-| [`assets`](#assets) | Optimize and convert models and textures, bake impostor atlases, and audit a model's images. |
+| [`assets`](#assets) | Optimize and convert models and textures, bake surface masks and impostor atlases, and audit a model's images. |
 | [`shaders record`](#shaders-record) | Record the shader words that your pages draw with. |
 | [`shaders verify`](#shaders-verify) | Check a production build against its shader list. |
 | [Where the commands draw](#where-the-commands-draw) | Which GPU and browser each command uses. |
@@ -737,7 +737,7 @@ The report gives the environment, the reflection probes and the probe grid. It g
 
 ## assets
 
-The commands are in [assets.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets.js), with each step in [optimize.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/optimize.js), [env.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/env.js), [convert.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/convert.js), [pack-orm.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/pack-orm.js), [normal-from-bump.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/normal-from-bump.js), [impostor.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/impostor.js), [pad.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/pad.js), [audit.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/audit.js), [uv-audit.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/uv-audit.js), [texture-audit.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/texture-audit.js), [lightmap-report.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/lightmap-report.js), [lightmap-diff.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/lightmap-diff.js) and [budget.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/budget.js).
+The commands are in [assets.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets.js), with each step in [optimize.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/optimize.js), [env.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/env.js), [convert.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/convert.js), [pack-orm.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/pack-orm.js), [normal-from-bump.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/normal-from-bump.js), [masks.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/masks.js), [impostor.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/impostor.js), [pad.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/pad.js), [audit.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/audit.js), [uv-audit.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/uv-audit.js), [texture-audit.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/texture-audit.js), [lightmap-report.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/lightmap-report.js), [lightmap-diff.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/lightmap-diff.js) and [budget.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/budget.js).
 
 `assets optimize` makes glTF models smaller and faster to load and draw. It merges equal meshes, materials and textures into one copy. It stores each mesh's vertices as 8-bit and 16-bit integers, in the order that the GPU reads them fastest. It stores each animation clip at the rate of keys that the engine keeps, so the engine copies the keys at load.
 
@@ -843,6 +843,26 @@ bunx @null3d/cli assets normal-from-bump textures/stone_bump.png textures/stone_
 | `--max-texture-size <pixels>` | The largest side of a `.ktx2` texture: a power of two up to 4096 | 2048 |
 
 Both exit with 1 when an image cannot be read. [The asset pipeline](../guides/assets-pipeline.md#pack-occlusion-roughness-and-metalness) says what each makes.
+
+### assets masks
+
+`assets masks` bakes the [surface masks](../api/materials.md#surface-masks) of a model's materials into RGBA8 linear PNG images and a JSON manifest. The red channel holds ambient occlusion, green signed curvature, blue porosity and alpha lowness along the model's up axis. The command reads the model's shape, normals and texture coordinates. It welds equal vertex positions and marks convex edges and concave corners with the dihedral angle between their faces.
+
+```sh
+bunx @null3d/cli assets masks models/wall.glb public/masks/wall --size 512
+```
+
+It writes `<model>_material_<n>_masks.png` for each material and `<model>_masks.json` beside them. The manifest holds the version, size, channel names and, for each material, its index, name, file, height bounds and the SHA-256 of the pixel data. Texels outside the UV islands are filled from their neighbours. Equal input gives equal output bytes.
+
+| Option | Effect | Without it |
+| --- | --- | --- |
+| `--size <texels>` | Each map's side: a power of two from 16 to 2048 | 512 |
+| `--uv <0\|1>` | Which texture coordinates the model's materials use | 0 |
+| `--porosity <0..1>` | The value that the blue porosity channel stores | 0.6 |
+| `--curvature <number>` | How strongly a bend changes the stored curvature, above 0 | 0.8 |
+| `--edge-width <share>` | The share of the map's side over which a sharp edge's curvature fades, above 0 and up to 0.25 | 0.012 |
+
+It writes nothing and exits with 1 when the model cannot be read or has no material with texture coordinates. A material of the engine reads the baked map in its occlusion map slot with [`surfaceMasks`](../api/materials.md#surface-masks).
 
 `assets impostor` bakes a model's impostor atlases ahead of time, for the cards of [`@null3d/impostors`](../api/impostors.md). It draws every mesh of the model's scene from each cell of an octahedral grid. It uses the add-on's own bake, so the atlases match a bake in the sketch texel for texel.
 

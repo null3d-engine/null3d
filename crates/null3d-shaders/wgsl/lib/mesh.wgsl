@@ -571,6 +571,16 @@ fn material_occlusion_direct(id: u32) -> f32 {
 #endif
 }
 
+/// The packed surface-mask rule amounts of material `id`: moss, dirt and rust in the first float,
+/// six bits each from the lowest bits up, and wear in the second, six bits. Zero draws no masks.
+fn material_surface_masks(id: u32) -> vec2f {
+#ifdef WEBGL2
+    return textureLoad(materials, vec2u(19u, id), 0).zw;
+#else
+    return materials[id].light_map_bake.zw;
+#endif
+}
+
 /// The texel of a material's row where the transforms of the maps of the row slots from the second
 /// up start, two texels for each.
 const MATERIAL_MAP_UV_TEXEL: u32 = 20u;

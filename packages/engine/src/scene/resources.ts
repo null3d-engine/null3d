@@ -123,6 +123,8 @@ import {
 	MATERIAL_PARAM_SPECULAR_INTENSITY,
 	MATERIAL_PARAM_SUBSURFACE_COLOR,
 	MATERIAL_PARAM_SUBSURFACE_RADIUS,
+	MATERIAL_PARAM_SURFACE_MASKS,
+	MATERIAL_PARAM_SURFACE_MASKS_WEAR,
 	MATERIAL_PARAM_THICKNESS,
 	MATERIAL_PARAM_TRANSMISSION,
 	MATERIAL_PARAM_UV_U,
@@ -2594,11 +2596,51 @@ export interface StandardBaseOptions extends StandardValues, MaterialFeatures, M
 }
 
 /**
+ * The surfaces' shared mask rules: moss on top, dirt low, rust down vertical porous faces and wear
+ * on convex edges. The texture packs the bake's channels in one RGBA8 linear map, stored in the
+ * occlusion map slot: red is ambient occlusion, green signed curvature (0.5 flat, above convex
+ * edges, below cavities), blue porosity and alpha lowness from the top of the mesh to its bottom.
+ * The rules run before lighting on WebGPU, compatibility mode and WebGL2.
+ *
+ * @category api/materials
+ */
+export interface SurfaceMaskAmounts {
+	/** The share of moss on top faces, 0 to 1. It is 0.6 by default. */
+	readonly moss?: number;
+	/** The share of dirt low and in cavities, 0 to 1. It is 0.5 by default. */
+	readonly dirt?: number;
+	/** The share of rust streaks down porous vertical faces, 0 to 1. It is 0.4 by default. */
+	readonly rust?: number;
+	/** The share of pale wear on convex edges, 0 to 1. It is 0.7 by default. */
+	readonly wear?: number;
+}
+
+/**
+ * The mask texture and rule amounts that `materials.standard` takes, which `setSurfaceMasks`
+ * changes at run time. The texture fills the occlusion map slot.
+ *
+ * @category api/materials
+ */
+export interface SurfaceMaskOptions extends SurfaceMaskAmounts {
+	/** The RGBA8 linear mask texture that the asset tool bakes, sampled at the first coordinates. */
+	readonly texture: Texture;
+}
+
+/**
  * Options of `materials.standard`.
  *
  * @category api/materials
  */
-export interface StandardOptions extends StandardBaseOptions, StandardMaps {}
+export interface StandardOptions extends StandardBaseOptions, StandardMaps {
+	/**
+	 * The shared surface masks: one RGBA8 map with ambient occlusion in red, signed curvature in
+	 * green, porosity in blue and lowness in alpha, and the amounts of the moss, dirt, rust and wear
+	 * rules. It fills the occlusion map slot, so a material gives either `aoMap` or `surfaceMasks`.
+	 * Without `surfaceMasks` the material draws as before. A development build throws E1217 for a
+	 * material that gives both.
+	 */
+	readonly surfaceMasks?: SurfaceMaskOptions;
+}
 
 /**
  * The values of an unlit material, which `set` changes at any time.
@@ -3006,6 +3048,33 @@ const RANGED_NAMES: readonly string[] = [
 	'anisotropy',
 	'edgeFade',
 ];
+
+/** The row float that packs the four surface-mask rule amounts; the core names it param::SURFACE_MASKS. */
+
+/** The default amounts of the surface-mask rules, from moss to wear. */
+const SURFACE_MASK_DEFAULTS = [0.6, 0.5, 0.4, 0.7] as const;
+
+/**
+ * Packs the four amounts from 0 to 1, six bits each: moss, dirt and rust into the first float, and
+ * wear into the second. Throws E1108 for an amount out of range.
+ */
+function packSurfaceMaskAmounts(masks: SurfaceMaskAmounts, call: string): [number, number] {
+	const values = [masks.moss, masks.dirt, masks.rust, masks.wear];
+	const bits = [0, 0, 0, 0];
+	for (let k = 0; k < 4; k++) {
+		const value = values[k] ?? SURFACE_MASK_DEFAULTS[k]!;
+		if (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > 1)
+			throw new EngineError(
+				'E1108',
+				`${call}() got a surface mask amount ${String(value)}; give a number from 0 to 1.`,
+			);
+		bits[k] = Math.round(value * 63);
+	}
+	return [
+		(bits[0] as number) + (bits[1] as number) * 64 + (bits[2] as number) * 4096,
+		bits[3] as number,
+	];
+}
 
 /** A map option, with the core's slot that it fills. */
 type MapOption = readonly [
@@ -4830,6 +4899,9 @@ export class Material<Values extends MaterialOptions = MaterialOptions> {
 	 */
 	mapState: MapState | undefined;
 
+	/** @internal The four surface-mask rule amounts, from moss to wear, where the material has masks. */
+	surfaceMaskAmounts: Float64Array | undefined;
+
 	/** @internal The name that the material's create call or its model file gave it, or empty. */
 	givenName = '';
 
@@ -5110,6 +5182,45 @@ export class Material<Values extends MaterialOptions = MaterialOptions> {
 	}
 
 	/**
+	 * Changes the rule amounts of a standard material created with `surfaceMasks`, or turns the
+	 * rules off with `false` while its mask texture still shades occlusion. A field left out keeps
+	 * its amount. Throws E1108 for an amount out of 0 to 1, and a development build throws E1217
+	 * for a material created without `surfaceMasks`. Throws E1101 once the material is destroyed.
+	 */
+	setSurfaceMasks(amounts: SurfaceMaskAmounts | false): void {
+		const call = `${this.call.replace(/\.set$/, '')}.setSurfaceMasks`;
+		const id = this.id;
+		const current = this.surfaceMaskAmounts;
+		if (current === undefined) {
+			if (DEV)
+				throw new EngineError(
+					'E1217',
+					`${call}() changes the rule amounts of a material created with surfaceMasks; create the material with surfaceMasks to use the rules.`,
+				);
+			return;
+		}
+		const next =
+			amounts === false
+				? [0, 0, 0, 0]
+				: [
+						amounts.moss ?? current[0]!,
+						amounts.dirt ?? current[1]!,
+						amounts.rust ?? current[2]!,
+						amounts.wear ?? current[3]!,
+					];
+		const packed = packSurfaceMaskAmounts(
+			{ moss: next[0], dirt: next[1], rust: next[2], wear: next[3] },
+			call,
+		);
+		current.set(next);
+		this.core.callValues()[0] = packed[0];
+		sendValue(this.core, id, MATERIAL_PARAM_SURFACE_MASKS, call);
+		this.core.callValues()[0] = packed[1];
+		sendValue(this.core, id, MATERIAL_PARAM_SURFACE_MASKS_WEAR, call);
+		this.noteLighting();
+	}
+
+	/**
 	 * Changes the maps of a standard material or a decal in place. A texture sets a map, `null`
 	 * takes the map away, and a map left out stays. Every object that uses the material changes with
 	 * it. The material keeps its place in the engine's table of materials, so light maps for many
@@ -5147,11 +5258,18 @@ export class Material<Values extends MaterialOptions = MaterialOptions> {
 							? `${call}() got ${key}, which stays as the material was created: a height map changes the material's pipeline and its strength. Create a new material with it.`
 							: `${call}() got ${key}, which is no map that it changes. It takes the maps of materials.standard() and lightMapDirection.`,
 					);
+		const masksHold = state.options.surfaceMasks !== undefined;
+		if (DEV && masksHold && changes.aoMap !== undefined)
+			throw new EngineError(
+				'E1217',
+				`${call}() changes aoMap of a material created with surfaceMasks, whose mask texture fills the occlusion map slot. Create the material with the texture it needs.`,
+			);
 		const held = state.options;
 		const next: StandardOptions = { ...held };
 		for (const key of CHANGEABLE_MAPS) {
 			const value = changes[key];
 			if (value === undefined) continue;
+			if (masksHold && key === 'aoMap') continue;
 			const map = value ?? undefined;
 			const refused = refusedChange(key, map, state, call);
 			if (refused !== undefined) {
@@ -5637,6 +5755,15 @@ export class Materials {
 		// Standard materials and decals change their maps in place; the other kinds keep theirs.
 		if (shading === SHADING_LIT && (made.features & MATERIAL_FEATURE_SHADOW_CATCHER) === 0)
 			material.mapState = new MapState({ ...options }, made.features, layered);
+		if (options.surfaceMasks !== undefined) {
+			const masks = options.surfaceMasks;
+			material.surfaceMaskAmounts = new Float64Array([
+				masks.moss ?? SURFACE_MASK_DEFAULTS[0],
+				masks.dirt ?? SURFACE_MASK_DEFAULTS[1],
+				masks.rust ?? SURFACE_MASK_DEFAULTS[2],
+				masks.wear ?? SURFACE_MASK_DEFAULTS[3],
+			]);
+		}
 		material.wholeOnly = wholeOnly;
 		material.facesBoth = facesBoth;
 		if (DEV) material.recordInspector(options as Values, true);
@@ -5686,6 +5813,13 @@ export class Materials {
 			checkValues(options, call);
 			checkFeatures(options, call);
 		}
+		const masks = options.surfaceMasks;
+		if (masks !== undefined && options.aoMap !== undefined)
+			throw new EngineError(
+				'E1217',
+				`${call}() got both aoMap and surfaceMasks; the mask texture's red channel holds the occlusion, so give one texture with both.`,
+			);
+		const packedMasks = masks === undefined ? undefined : packSurfaceMaskAmounts(masks, call);
 		const opacity = options.opacity ?? 1;
 		const features =
 			(featureBits(options) & ~MATERIAL_FEATURE_COAT_SHEEN) |
@@ -5759,6 +5893,15 @@ export class Materials {
 		}
 		const direction = drawnDirection(options, layered);
 		if (direction) putMap(core, id, MAP_SLOT_LIGHT_MAP_DIRECTION, direction, call);
+		// The shared surface masks fill the occlusion map slot: its red channel stays the occlusion
+		// that the material reads, and green, blue and alpha carry curvature, porosity and lowness.
+		if (masks !== undefined) {
+			putMap(core, id, MAP_SLOT_OCCLUSION, masks.texture, call);
+			core.callValues()[0] = packedMasks?.[0] ?? 0;
+			sendValue(core, id, MATERIAL_PARAM_SURFACE_MASKS, call);
+			core.callValues()[0] = packedMasks?.[1] ?? 0;
+			sendValue(core, id, MATERIAL_PARAM_SURFACE_MASKS_WEAR, call);
+		}
 		// Blended surfaces and surfaces that let light through draw their base level alone.
 		const wholeOnly = (features & (MATERIAL_FEATURE_BLEND | MATERIAL_FEATURE_TRANSMISSION)) !== 0;
 		const facesBoth = (features & MATERIAL_FEATURE_DOUBLE_SIDED) !== 0;

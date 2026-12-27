@@ -103,6 +103,8 @@ import {
 	MATERIAL_PARAM_SPECULAR_INTENSITY,
 	MATERIAL_PARAM_SUBSURFACE_COLOR,
 	MATERIAL_PARAM_SUBSURFACE_RADIUS,
+	MATERIAL_PARAM_SURFACE_MASKS,
+	MATERIAL_PARAM_SURFACE_MASKS_WEAR,
 	MATERIAL_PARAM_UV_U,
 	MATERIAL_PARAM_UV_V,
 	SHADING_CUSTOM_ATTRIBUTE_SHIFT,
@@ -161,6 +163,8 @@ const WIDTHS = new Map([
 	[MATERIAL_PARAM_NORMAL_SCALE, 2],
 	[MATERIAL_PARAM_OCCLUSION_STRENGTH, 1],
 	[MATERIAL_PARAM_OCCLUSION_DIRECT, 1],
+	[MATERIAL_PARAM_SURFACE_MASKS, 1],
+	[MATERIAL_PARAM_SURFACE_MASKS_WEAR, 1],
 	[MATERIAL_PARAM_LIGHT_MAP_INTENSITY, 1],
 	[MATERIAL_PARAM_LIGHT_MAP_MIN_RADIANCE, 1],
 	[MATERIAL_PARAM_ALPHA_COVERAGE_SHIFT, 1],
@@ -1233,6 +1237,46 @@ describe('Material.set', () => {
 			expect(thrown(() => materials.standard({ aoMapDirectIntensity: wrong })).code).toBe(code);
 		}
 		expect(value()).toBe(0.25);
+	});
+
+	test('reads the shared surface masks from the occlusion map slot and packs their amounts', () => {
+		const { table, maps, materials } = fakeCore();
+		const mask = texture(9);
+		const stone = materials.standard({ surfaceMasks: { texture: mask } });
+		const row = () => table[0]![MATERIAL_PARAM_SURFACE_MASKS];
+		const wear = () => table[0]![MATERIAL_PARAM_SURFACE_MASKS_WEAR];
+		expect(maps).toEqual([[1, MAP_SLOT_OCCLUSION, 9, 0]]);
+		expect(row()).toBe(38 + 32 * 64 + 25 * 4096);
+		expect(wear()).toBe(44);
+		stone.setSurfaceMasks({ moss: 1 });
+		expect(row()).toBe(63 + 32 * 64 + 25 * 4096);
+		expect(wear()).toBe(44);
+		stone.setSurfaceMasks({ dirt: 0.5, rust: 0.5, wear: 0.5 });
+		expect(row()).toBe(63 + 32 * 64 + 32 * 4096);
+		expect(wear()).toBe(32);
+		stone.setSurfaceMasks(false);
+		expect(row()).toBe(0);
+		expect(wear()).toBe(0);
+		expect(maps).toHaveLength(1);
+		for (const wrong of [-0.1, 1.1, Number.NaN, Number.POSITIVE_INFINITY]) {
+			const made = thrown(() =>
+				materials.standard({ surfaceMasks: { texture: mask, moss: wrong } }),
+			);
+			expect(made.code).toBe('E1108');
+			const changed = thrown(() => stone.setSurfaceMasks({ moss: wrong }));
+			expect(changed.code).toBe('E1108');
+		}
+		expect(row()).toBe(0);
+		expect(wear()).toBe(0);
+		const both = thrown(() => materials.standard({ aoMap: mask, surfaceMasks: { texture: mask } }));
+		expect(both.code).toBe('E1217');
+		const plain = materials.standard();
+		expect(thrown(() => plain.setSurfaceMasks({ moss: 0.5 })).code).toBe('E1217');
+		expect(thrown(() => stone.setMaps({ aoMap: mask })).code).toBe('E1217');
+		stone.setMaps({ map: mask });
+		expect(maps.map((entry) => entry[1])).toEqual([MAP_SLOT_OCCLUSION, MAP_SLOT_BASE_COLOR]);
+		stone.destroy();
+		expect(thrown(() => stone.setSurfaceMasks({ moss: 0.5 })).code).toBe('E1101');
 	});
 
 	test('writes map values, and the transform as three.js places a texture', () => {
