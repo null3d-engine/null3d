@@ -79,12 +79,12 @@ export function houseLook(ctx: Pick<SketchContext, 'materials'>, scans: TownScan
 
 /** The colors of the plastered walls: whitewash most of all, with cream, ochre and pale rose. */
 const PLASTERS = [
-	[0.74, 0.71, 0.65],
-	[0.77, 0.74, 0.69],
-	[0.72, 0.65, 0.53],
-	[0.74, 0.71, 0.65],
+	[0.8, 0.775, 0.72],
+	[0.82, 0.8, 0.755],
+	[0.74, 0.67, 0.55],
+	[0.79, 0.765, 0.71],
 	[0.68, 0.53, 0.35],
-	[0.75, 0.73, 0.68],
+	[0.81, 0.79, 0.74],
 	[0.7, 0.55, 0.45],
 ] as const;
 /** The tones of the bare stone walls. */

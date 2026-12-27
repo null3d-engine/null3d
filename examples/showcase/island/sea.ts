@@ -4,7 +4,7 @@
 // their own places, so the surf moves with the water rather than lying on a still level. Everything
 // the scene knows about the sea stays in this module, so a body of another kind can take its place
 // by changing this file alone.
-import type { Camera, MeshArrays, QualityPreset, SketchContext } from '@null3d/engine';
+import type { MeshArrays, PerspectiveCamera, QualityPreset, SketchContext } from '@null3d/engine';
 import { createOcean, type Ocean, type OceanBand } from '@null3d/water';
 import { INTERIOR_LAYER, PLANT_LAYER } from '../../lib/layers';
 import { Noise, random } from '../../lib/procedural';
@@ -45,6 +45,9 @@ const HEIGHT_STEP = 0.15;
 const BREAKERS = 38;
 const BREAKER_ACROSS = 8;
 const BREAKER_LIP = 0.78;
+/** How far a crest's ends lead its middle, and how far its middle bows, as shares of its length. */
+const CREST_SLANT = 0.13;
+const CREST_BOW = 0.09;
 /** The shore foam's steps along the bay, and its lines of vertices across. */
 const FOAM_STEPS = 320;
 const FOAM_ACROSS = 20;
@@ -56,7 +59,7 @@ const WET_STEPS = 720;
 const WET_ACROSS = 12;
 /** The linear color of the film that darkens the wet sand, and how much of the dry sand it hides. */
 const WET_FILM = [0.13, 0.075, 0.035] as const;
-const WET_DEPTH = 0.74;
+const WET_DEPTH = 0.5;
 /** How far the film reaches out under the thin water at the shore, in meters, so no dry strip shows there. */
 const WET_UNDER = 5;
 
@@ -157,17 +160,18 @@ function breakers(ocean: Ocean): Breakers {
 		const duty = 0.65 + next() * 0.25;
 		const phase = next();
 		const start = next() * (1 - duty);
-		const lead = -9 + next() * 18;
-		const bow = -5 + next() * 10;
-		const width = 5 + next() * 9;
+		const [askew, bowed] = [next() * 2 - 1, next() * 2 - 1];
+		const width = 2.5 + next() * 3.5;
 		const lift = 0.1 + next() * 0.18;
-		const strength = 0.7 + next() * 0.3;
+		const strength = 0.45 + next() * 0.4;
 		const seed = next() * 40;
 		// A crest keeps inside the sand's bearings, and alternate crests lean opposite ways, so
 		// neighbouring lines cross rather than run parallel.
 		const room = Math.min(place, 1 - place) * 2 * arc + 12;
 		const length = Math.min(reach, room);
 		const lean = c % 2 === 0 ? 1 : -1;
+		// The waves turn toward the shore as the water gets shallow, so a crest never stands across it.
+		const [lead, bow] = [askew * CREST_SLANT * length, bowed * CREST_BOW * length];
 		const sweep = (lean * length) / (BAY.radius - 40);
 		const count = Math.max(4, Math.round(length / 2.5));
 		const angle = BAY.from + BAY.sweep * place - sweep * 0.5;
@@ -227,13 +231,14 @@ function breakers(ocean: Ocean): Breakers {
 				// wander and the noise tear the line into white patches.
 				const skew = crest.lead * (2 * u - 1) + crest.bow * Math.sin(u * Math.PI);
 				const wander = 3.5 * noise.fbm2(a * 7 + crest.seed, q * 5 + t * 0.04, 2);
-				const patches = smoothstep01(noise.fbm2(a * 22 + crest.seed * 3, t * 0.09, 2), -0.4, 0.15);
+				const patches = smoothstep01(noise.fbm2(a * 22 + crest.seed * 3, t * 0.09, 2), -0.12, 0.3);
 				const centre = r0 - skew - wander;
 				const at = crest.first + k * (BREAKER_ACROSS + 1);
 				if (resample)
 					heights[crest.heights + k] = ocean.heightAt(BAY.x + cx * centre, BAY.z + cz * centre);
 				const water = heights[crest.heights + k] as number;
-				const across = crest.width * lump;
+				// The crest is thickest near its middle and runs out to a thread at both ends.
+				const across = crest.width * lump * (0.3 + 0.7 * ends);
 				for (let w = 0; w <= BREAKER_ACROSS; w++) {
 					const f = w / BREAKER_ACROSS;
 					// White water runs from the raised lip back over the seaward face, and a thin surge
@@ -246,7 +251,7 @@ function breakers(ocean: Ocean): Breakers {
 					positions[vertex] = BAY.x + cx * rr;
 					positions[vertex + 1] = water + 0.06 + profile * crest.lift * fade;
 					positions[vertex + 2] = BAY.z + cz * rr;
-					const alpha = ends * fade * crest.strength * profile * (0.75 + 0.25 * patches);
+					const alpha = ends * fade * crest.strength * profile * (0.12 + 0.88 * patches);
 					colors[(at + w) * 4] = 1;
 					colors[(at + w) * 4 + 1] = 1;
 					colors[(at + w) * 4 + 2] = 1;
@@ -274,8 +279,9 @@ interface ShoreFoam {
 }
 
 /**
- * The sand that the last waves left wet: a dark film on the beach, from the waterline up to a dry
- * edge of shallow arcs, one for each tongue of water that ran up and sank in.
+ * The sand that the last waves left wet: a thin shining film on the beach, from the waterline up to a
+ * dry edge of shallow arcs, one for each tongue of water that ran up and sank in. The ground below
+ * is dark of its own.
  */
 function wetSand(): MeshArrays {
 	const noise = new Noise(433);
@@ -388,9 +394,39 @@ function shoreFoam(ocean: Ocean): ShoreFoam {
 }
 
 /**
+ * Makes the test of a sphere against the camera's view. It widens the view to the cone round its
+ * corners, so it may keep a sphere that the view just misses, and never drops one that it shows.
+ */
+function sphereInView(
+	{ engine }: Pick<SketchContext, 'engine'>,
+	camera: PerspectiveCamera,
+	centre: readonly [number, number, number],
+	radius: number,
+): () => boolean {
+	const eye: [number, number, number] = [0, 0, 0];
+	const turn: [number, number, number, number] = [0, 0, 0, 1];
+	return () => {
+		camera.getPosition(eye);
+		camera.getRotation(turn);
+		const [x, y, z, w] = turn;
+		const [dx, dy, dz] = [centre[0] - eye[0], centre[1] - eye[1], centre[2] - eye[2]];
+		const away = Math.hypot(dx, dy, dz);
+		if (away <= radius) return true;
+		// The view looks down its own minus z axis.
+		const ahead =
+			-(dx * 2 * (x * z + w * y) + dy * 2 * (y * z - w * x) + dz * (1 - 2 * (x * x + y * y))) /
+			away;
+		const { width, height } = engine.viewport;
+		const up = Math.tan((camera.fov * Math.PI) / 360);
+		const corner = Math.atan(up * Math.hypot(1, width / Math.max(1, height)));
+		return Math.acos(Math.min(1, Math.max(-1, ahead))) <= corner + Math.asin(radius / away);
+	};
+}
+
+/**
  * Makes the sea, and returns the call that keeps its surface and its surf up to date.
  */
-export function createSea(ctx: SketchContext, camera: Camera): { update(): void } {
+export function createSea(ctx: SketchContext, camera: PerspectiveCamera): { update(): void } {
 	const detail = OCEAN_DETAIL[ctx.quality.preset];
 	const ocean = createOcean(ctx, {
 		camera,
@@ -445,6 +481,8 @@ export function createSea(ctx: SketchContext, camera: Camera): { update(): void 
 			alphaMode: 'blend',
 			depthWrite: false,
 			doubleSided: true,
+			// The ground's far blocks lie a little higher than its near ones, so the film draws in front.
+			depthBias: { constant: -4, slopeScale: -4 },
 		}),
 		castShadows: false,
 		receiveShadows: true,
@@ -476,10 +514,17 @@ export function createSea(ctx: SketchContext, camera: Camera): { update(): void 
 	const radius = BAY.radius + 40;
 	foamMesh.setBounds(centre, radius);
 	surfMesh.setBounds(centre, radius);
-	let read = 0;
+	const inView = sphereInView(ctx, camera, centre, radius);
+	let read = Number.NEGATIVE_INFINITY;
 	return {
 		update() {
 			ocean.update();
+			// The surf and the foam lie in the bay alone, and no mirror holds them, so they rest while the
+			// view misses it. The first frame that sees the bay again reads the water's heights anew.
+			if (!inView()) {
+				read = Number.NEGATIVE_INFINITY;
+				return;
+			}
 			const t = ctx.time.now;
 			// The crests cross the bay at a few meters a second, so their places follow every frame. The
 			// ocean's heights cost a transform of its spectra, so they are read at a slower rate, and the

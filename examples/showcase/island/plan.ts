@@ -4,6 +4,7 @@
 // the rest. Nothing stands on a road, in a plot or too close to its own kind. The plan decodes as the
 // module loads; the ground bakes, and the terraces, trees and shrubs are placed, at their first read,
 // so a scene's code loads before that work runs.
+import { hash01 } from '../../lib/compare-scene';
 import { random } from '../../lib/procedural';
 import {
 	bake,
@@ -420,10 +421,41 @@ export function groundHeight(x: number, z: number): number {
 	return bakedHeight(x, z);
 }
 
-/** The sides of the grids that the ground is drawn on near the camera and a little way off, in cells. */
-const DRAWN_GRIDS = [1024, 768, 512, 384] as const;
+/** The squares along each side of the grid that the ground is drawn on near the camera. */
+export const NEAR_GRID = 1024;
+/** The same count on that grid and on the grids that the ground is drawn on a little way off. */
+export const DRAWN_GRIDS = [NEAR_GRID, 768, 512, 384] as const;
 /** How far over the ground a thin sheet may lie to clear the ground's faces, in meters. */
 const MOST_LIFT = 0.28;
+
+/**
+ * The least and most height at a point of the straight faces that span a ground's heights, on a grid of
+ * so many squares a side. A square may be split along either diagonal, and each gives one of the two.
+ */
+export function faceSpan(
+	x: number,
+	z: number,
+	cells: number,
+	height: (x: number, z: number) => number,
+): readonly [low: number, high: number] {
+	const side = GROUND / cells;
+	const [u, v] = [(x + GROUND / 2) / side, (z + GROUND / 2) / side];
+	const [i, k] = [Math.floor(u), Math.floor(v)];
+	const [s, t] = [u - i, v - k];
+	const corner = (a: number, c: number) =>
+		height((i + a) * side - GROUND / 2, (k + c) * side - GROUND / 2);
+	const [h00, h10, h01, h11] = [corner(0, 0), corner(1, 0), corner(0, 1), corner(1, 1)];
+	const one =
+		s > t ? h00 + s * (h10 - h00) + t * (h11 - h10) : h00 + t * (h01 - h00) + s * (h11 - h01);
+	const other =
+		s + t < 1
+			? h00 + s * (h10 - h00) + t * (h01 - h00)
+			: h11 + (1 - s) * (h01 - h11) + (1 - t) * (h10 - h11);
+	return [Math.min(one, other), Math.max(one, other)];
+}
+
+/** The higher of the two heights that `faceSpan` gives. */
+export const faceHeight = (...at: Parameters<typeof faceSpan>): number => faceSpan(...at)[1];
 
 /**
  * The height of the ground's drawn faces at a point, or of the ground itself where that is higher. A
@@ -433,23 +465,7 @@ const MOST_LIFT = 0.28;
 export function facedGround(x: number, z: number): number {
 	const ground = groundHeight(x, z);
 	let high = ground;
-	for (const cells of DRAWN_GRIDS) {
-		const side = GROUND / cells;
-		const [u, v] = [(x + GROUND / 2) / side, (z + GROUND / 2) / side];
-		const [i, k] = [Math.floor(u), Math.floor(v)];
-		const [s, t] = [u - i, v - k];
-		const corner = (a: number, c: number) =>
-			groundHeight((i + a) * side - GROUND / 2, (k + c) * side - GROUND / 2);
-		const [h00, h10, h01, h11] = [corner(0, 0), corner(1, 0), corner(0, 1), corner(1, 1)];
-		// A cell's square may be split along either diagonal, so both are read.
-		const one =
-			s > t ? h00 + s * (h10 - h00) + t * (h11 - h10) : h00 + t * (h01 - h00) + s * (h11 - h01);
-		const other =
-			s + t < 1
-				? h00 + s * (h10 - h00) + t * (h01 - h00)
-				: h11 + (1 - s) * (h01 - h11) + (1 - t) * (h10 - h11);
-		high = Math.max(high, one, other);
-	}
+	for (const cells of DRAWN_GRIDS) high = Math.max(high, faceHeight(x, z, cells, groundHeight));
 	return Math.min(high, ground + MOST_LIFT);
 }
 
@@ -581,7 +597,7 @@ function markPlots(): Uint8Array {
 }
 
 /** Whether a place's ground is taken by a plot or a drive. */
-function inPlot(x: number, z: number): boolean {
+export function inPlot(x: number, z: number): boolean {
 	const [i, j] = [toCell(x), toCell(z)];
 	return i >= 0 && j >= 0 && i < SIDE && j < SIDE && taken[cellAt(i, j)] === 1;
 }
@@ -983,6 +999,66 @@ function inParkSightLine(x: number, z: number): boolean {
 	return Math.abs((x - ex) * dz - (z - ez) * dx) < near + Math.max(0, along) * spread;
 }
 
+/**
+ * The trees that stand beside the tour's way down to the coast road and along it: the place of each in
+ * x and z, and the largest size it grows to, so that the camera passes its crown and not through it.
+ */
+const TRIMMED: readonly (readonly [x: number, z: number, scale: number])[] = [
+	[68.5, -497.2, 1.44],
+	[80.2, -490.3, 1.22],
+	[246.2, -469.8, 0.88],
+	[429.3, -343, 0.82],
+	[151, -465.6, 1.15],
+	[152.1, -477.9, 1.08],
+	[332.7, -418.5, 1.17],
+	[234.2, -473.7, 0.7],
+	[110.6, -487.8, 0.85],
+	[143.5, -480.5, 1.42],
+	[146.8, -477.8, 0.95],
+	[203.3, -482.9, 1.65],
+	[281.1, -454.6, 1.3],
+	[296.7, -441.7, 0.9],
+	[323.7, -427.1, 1.65],
+	[354.2, -71.6, 0.82],
+	[405.9, -104.2, 0.68],
+	[83.7, 93, 1.2],
+];
+
+/** The size of a tree at a place, held down where the tour passes its crown. */
+function trimmed(x: number, z: number, scale: number): number {
+	for (const [tx, tz, most] of TRIMMED)
+		if (Math.abs(x - tx) < 0.5 && Math.abs(z - tz) < 0.5) return Math.min(scale, most);
+	return scale;
+}
+
+/** How far from a trunk's middle its root flare reaches for each kind, in meters at a scale of 1. */
+const ROOTS = [0.3, 0.55, 0.45, 0.9] as const;
+/** How far under the ground a tree stands on the flat, and how far the ground may fall away under its foot, in meters. */
+const TREE_SUNK = 0.15;
+const TREE_FALL_MOST = 2.8;
+/** How much deeper a tree stands for each meter that the ground falls away under its foot. */
+const TREE_SLOPE_SUNK = 0.4;
+
+/**
+ * The height at which a tree stands: under the lowest ground around its root flare, so on a slope
+ * the downhill side of the trunk still grows from the soil.
+ */
+export function treeFoot(kind: number, x: number, z: number, scale: number): number {
+	const reach = (ROOTS[kind] ?? ROOTS[OAK]) * scale;
+	const middle = groundHeight(x, z);
+	let least = middle;
+	for (const ring of [0.6 * reach, 1.15 * reach])
+		for (let k = 0; k < 12; k++) {
+			const a = (k / 12) * Math.PI * 2;
+			least = Math.min(least, groundHeight(x + Math.cos(a) * ring, z + Math.sin(a) * ring));
+		}
+	return least - TREE_SUNK - (middle - least) * TREE_SLOPE_SUNK;
+}
+
+/** Whether the ground falls away too steeply under a tree's foot for the tree to stand there. */
+const tooSteep = (x: number, z: number, foot: number): boolean =>
+	groundHeight(x, z) - foot > TREE_FALL_MOST * (1 + TREE_SLOPE_SUNK) + TREE_SUNK;
+
 /** Places the trees, with an olive near each of the terraces' olive places. */
 function placeTrees(terraceOlives: readonly (readonly [number, number])[]): TreeSpot[] {
 	const natural = naturalGrid();
@@ -1017,14 +1093,11 @@ function placeTrees(terraceOlives: readonly (readonly [number, number])[]): Tree
 		const own = random(
 			Math.imul(Math.round(x * 10), 83492791) ^ Math.imul(Math.round(z * 10), 2654435),
 		);
-		const spot = {
-			kind,
-			x,
-			y: y - 0.15,
-			z,
-			turn: own() * Math.PI * 2,
-			scale: size[0] + (size[1] - size[0]) * own(),
-		};
+		const turn = own() * Math.PI * 2;
+		const scale = trimmed(x, z, size[0] + (size[1] - size[0]) * own());
+		const foot = treeFoot(kind, x, z, scale);
+		if (tooSteep(x, z, foot)) return false;
+		const spot = { kind, x, y: foot, z, turn, scale };
 		spots.push(spot);
 		const key = lookupKey(x, z);
 		const list = near.get(key);
@@ -1053,7 +1126,7 @@ function placeTrees(terraceOlives: readonly (readonly [number, number])[]): Tree
 			spots.push({
 				kind: CYPRESS,
 				x,
-				y: groundHeight(x, z) - 0.1,
+				y: treeFoot(CYPRESS, x, z, 1.1),
 				z,
 				turn: next() * 6.3,
 				scale: 1.1,
@@ -1211,28 +1284,34 @@ function placeFills(): TreeSpot[] {
 			const kind = pick < 0.2 + fold * 0.6 ? CYPRESS : pick > 0.85 + fold ? OLIVE : OAK;
 			if (inParkSightLine(x, z)) continue;
 			const low = inView(x, z);
-			spots.push({
-				kind: low ? OLIVE : kind,
-				x,
-				y: y - 0.15,
-				z,
-				turn,
-				scale: low ? 0.8 : 1 + size * 0.5,
-			});
+			const grown = low ? OLIVE : kind;
+			const scale = trimmed(x, z, low ? 0.8 : 1 + size * 0.5);
+			const foot = treeFoot(grown, x, z, scale);
+			if (tooSteep(x, z, foot)) continue;
+			spots.push({ kind: grown, x, y: foot, z, turn, scale });
 		}
 	return spots;
 }
 
+/** The parts of a meter that tell two places apart, and the salt of the share that stands. */
+const STAND_GRAIN = 64;
+const STAND_SALT = 311;
+
+/** The share of the plan above which a place's plant stands, from 0 to 1, by a hash of the place. */
+export function standsFrom({ x, z }: { readonly x: number; readonly z: number }): number {
+	return hash01(Math.round(x * STAND_GRAIN), Math.round(z * STAND_GRAIN), STAND_SALT);
+}
+
 /**
- * The spots that stand at a share of the plan, each by a hash of its place in the list, so a larger
- * share keeps every spot of a smaller one and quality levels only ever add trees.
+ * The spots that stand at a share of the plan, each by a hash of its place. So a larger share keeps
+ * every spot of a smaller one and quality levels only ever add trees, and a change in one part of the
+ * island leaves the rest as it is.
  */
-export function standing<T>(spots: readonly T[], share: number): T[] {
-	return spots.filter((_, k) => {
-		let h = Math.imul(k + 1, 2654435761);
-		h = Math.imul(h ^ (h >>> 15), 1540483477);
-		return ((h ^ (h >>> 13)) >>> 0) / 2 ** 32 < share;
-	});
+export function standing<T extends { readonly x: number; readonly z: number }>(
+	spots: readonly T[],
+	share: number,
+): T[] {
+	return spots.filter((spot) => standsFrom(spot) < share);
 }
 
 /** How far a house's door may stand from a road's edge with no strip drawn between them, in meters. */
@@ -1318,7 +1397,8 @@ function placeShrubs(): ShrubSpot[] {
 	const spots: ShrubSpot[] = [];
 	const add = (x: number, z: number, scale: number, wild: boolean) => {
 		if (read(edgeGrid, x, z) < 0.8 || inland(x, z) < 5) return;
-		if (inWater(x, z)) return;
+		// The bathers' sand stays bare: the beds stand there, and no bush roots in it.
+		if (inWater(x, z) || sandAt(x, z) > 0.05) return;
 		spots.push({ x, y: groundHeight(x, z) - 0.1, z, scale, wild });
 	};
 	for (const lot of LOTS) {
@@ -1434,7 +1514,7 @@ export const fillSpots = (): readonly TreeSpot[] => growPlan().fills;
 export const shrubSpots = (): readonly ShrubSpot[] => growPlan().shrubs;
 
 /** The fingerprint of the stored plan, which the plan tests and the browser test both hold it to. */
-export const PLAN_FINGERPRINT = 2539866892;
+export const PLAN_FINGERPRINT = 4290548939;
 
 /**
  * A number that changes with any road, house, tree, wall or sample of the ground, to the millimeter. A

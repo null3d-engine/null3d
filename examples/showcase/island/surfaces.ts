@@ -1,6 +1,8 @@
 // The scanned surfaces that the island's town shares: plaster, rubble, roof tiles, cobbles, asphalt,
-// limestone, painted and bare boards, flagstones and soil. Three texture arrays hold them, one layer
-// each: a color, the normal, and the roughness with the occlusion. One shader draws them all, so every wall, roof and street of the town shares its textures.
+// limestone, painted and bare boards, flagstones, soil and cliff. Three texture arrays hold them, one
+// layer each: a color, the normal, and the roughness with the occlusion. The rubble holds its height
+// in place of the roughness, and its stones stand out of their joints for an eye that comes close. One
+// shader draws them all, so every wall, roof and street of the town shares its textures.
 //
 // The scans keep their own detail, while the mesh's vertex colors and each copy's color set the
 // tone, so the same plaster serves a white house and an ochre one.
@@ -13,6 +15,8 @@ export interface TownScans {
 	readonly color: Texture;
 	readonly normal: Texture;
 	readonly rough: Texture;
+	/** Whether stones stand out of their joints, which the quality setting for relief decides. */
+	readonly deep: boolean;
 	/** The ground that the walls stand in, for the surfaces whose foot blends into it. */
 	readonly ground?: GroundPicture;
 }
@@ -28,12 +32,14 @@ export const SCAN_FILES = [
 const SCATTER = 1;
 const CUT = 2;
 const TIDE = 4;
+const DUST_FREE = 8;
+const DEEP = 16;
 /** The place over those bits where the number of boards starts. */
-const BOARDS = 8;
+const BOARDS = 32;
 
 /** Loads the town's scanned surfaces. */
 export async function loadTownScans(
-	{ assets }: Pick<SketchContext, 'assets'>,
+	{ assets, quality }: Pick<SketchContext, 'assets' | 'quality'>,
 	load?: Pick<LoadTextureOptions, 'group'>,
 ): Promise<TownScans> {
 	// An array of layers arrives whole, so it takes the load's group and not its reduced first map.
@@ -43,18 +49,18 @@ export async function loadTownScans(
 		assets.loadTexture(SCAN_FILES[1], tiled),
 		assets.loadTexture(SCAN_FILES[2], tiled),
 	]);
-	return { color, normal, rough };
+	return { color, normal, rough, deep: quality.settings.parallax };
 }
 
 /**
  * Each surface: its layer in the arrays, the meters that one repeat covers, and the scan's mean
  * linear color, which turns the scan into a share about one.
  */
-const SCANS = {
+export const SCANS = {
 	plaster: { layer: 0, tile: 2, mean: [0.68, 0.651, 0.629] },
 	rubble: { layer: 1, tile: 2, mean: [0.376, 0.243, 0.136] },
 	tile: { layer: 2, tile: 2.5, mean: [0.311, 0.086, 0.026] },
-	cobble: { layer: 3, tile: 1.8, mean: [0.211, 0.193, 0.165] },
+	cobble: { layer: 3, tile: 1.8, mean: [0.447, 0.346, 0.227] },
 	asphalt: { layer: 4, tile: 3, mean: [0.107, 0.106, 0.093] },
 	// The town's stone has the stucco's fine pits, closer together.
 	limestone: { layer: 0, tile: 1.2, mean: [0.68, 0.651, 0.629] },
@@ -62,6 +68,7 @@ const SCANS = {
 	boards: { layer: 6, tile: 2, mean: [0.082, 0.058, 0.044] },
 	flags: { layer: 7, tile: 2.12, mean: [0.312, 0.222, 0.15] },
 	soil: { layer: 8, tile: 2, mean: [0.29, 0.246, 0.118] },
+	cliff: { layer: 9, tile: 5.75, mean: [0.344, 0.219, 0.116] },
 } as const;
 
 /** The name of one of the town's scanned surfaces. */
@@ -69,7 +76,12 @@ export type ScanName = keyof typeof SCANS;
 
 const TOWN_SURFACE = /* wgsl */ `
 #import examples::map_frame::{map_frame}
+#import null3d::mesh::{to_sun}
 #import null3d::noise::{value2, value3, random2}
+#import null3d::relief::{
+    relief_at, relief_light, relief_shadow_at, relief_shadow_start, relief_shadow_step, relief_start,
+    relief_step, relief_uv,
+}
 #import null3d::ground::{
     ground_away, ground_beside, ground_distance, ground_fold, ground_height, ground_known,
     ground_normal, ground_place, ground_reach, ground_share, ground_sides, ground_strongest,
@@ -105,8 +117,8 @@ struct Uniforms {
     crumble: f32,
     // How far loose grains scatter over the edge of a crumbled sheet, in meters.
     loose: f32,
-    // How much pale dust lies on that edge, from 0 to 1.
-    dust: f32,
+    // The meters across a stone of the gravel that lies on a path, or 0 for a surface without any.
+    stones: f32,
     // The height of a course of cut blocks, in meters, whose joints the shader draws, or 0.
     courses: f32,
     // What else the surface shows, one kind to a bit, and over those bits how many boards one repeat
@@ -127,6 +139,18 @@ const SCATTER: u32 = 1u;
 const CUT: u32 = 2u;
 /// A wall that stands in the sea, with the dark band of the waves and weed at its foot.
 const TIDE: u32 = 4u;
+/// An edge that no road dust lies on, such as a garden path's gravel.
+const DUST_FREE: u32 = 8u;
+/// Stones that stand out of their joints, for an eye that comes close.
+const DEEP: u32 = 16u;
+
+/// The distances from the eye over which the depth fades out, in meters.
+const DEEP_NEAR: f32 = 9.0;
+const DEEP_FAR: f32 = 16.0;
+/// How squarely the eye must look at a surface for its depth to begin and to show in full, as the
+/// cosine from straight on.
+const FLAT: f32 = 0.1;
+const STEEP: f32 = 0.4;
 
 var scanColor: texture_2d_array<f32>;
 var scanNormal: texture_2d_array<f32>;
@@ -136,7 +160,7 @@ var groundTints: texture_2d<f32>;
 var groundColors: texture_2d_array<f32>;
 
 /// The meters that one repeat of each of the ground's layers covers.
-const GROUND_TILES: vec4f = vec4f(3.0, 3.5, 8.0, 5.6);
+const GROUND_TILES: vec4f = vec4f(3.0, 3.5, 5.5, 5.6);
 
 fn is(kind: u32) -> bool {
     return (u32(material.kinds + 0.5) & kind) != 0u;
@@ -144,22 +168,33 @@ fn is(kind: u32) -> bool {
 
 /// How many boards one repeat of the scan holds, or 0 for a surface that shows it whole.
 fn boards() -> f32 {
-    return floor((material.kinds + 0.5) / 8.0);
+    return floor((material.kinds + 0.5) / 32.0);
 }
 
 /// The rubble that shows where plaster has come off, with its repeats and its mean color.
 const RUBBLE: i32 = 1;
+const PLASTER: i32 = 0;
+/// The paving's stones. Some squares of one repeat hold one gray stone, whose red is near its blue. It
+/// stays gray here and there and else takes the sand of the rest, so the strays keep to no pattern.
+const SETTS: i32 = 3;
+const SETT_SQUARES: f32 = 4.0;
+const SETT_STRAYS: f32 = 0.3;
+const SETT_WARM: vec3f = vec3f(1.42, 1.2, 0.9);
 const RUBBLE_REPEATS: f32 = 0.5;
+/// How rough its stones are, and how far its joints lie under them, in meters.
+const RUBBLE_ROUGH: f32 = 0.86;
+const RUBBLE_DEEP: f32 = 0.05;
 const RUBBLE_MEAN: vec3f = vec3f(0.376, 0.243, 0.136);
 /// The fresh lime where the plaster broke.
 const PLASTER_BREAK: vec3f = vec3f(0.62, 0.58, 0.5);
-/// The pale dust that lies on a road's edge.
+/// The dust that lies on a road's edge, beside soil and beside the town's pale sand.
 const ROAD_DUST: vec3f = vec3f(0.23, 0.195, 0.145);
+const ROAD_SAND: vec3f = vec3f(0.4, 0.335, 0.235);
+/// The size of the gravel along an asphalt's edge, in meters.
+const ROAD_GRAVEL: f32 = 0.02;
 /// The warm limestone that the bare rubble is made of.
 const BARE_STONE: vec3f = vec3f(0.42, 0.34, 0.24);
 
-/// How near two places lie that tell which way the plaster's edge faces, in meters.
-const LIP_STEP: f32 = 0.004;
 /// The share of a board's width between its gaps, and the number of a board with little damage.
 const PLANK_SHARE: f32 = 0.7;
 const PLANK_CLEAN: f32 = 10.0;
@@ -174,15 +209,151 @@ fn plasterGone(p: vec3f, height: f32) -> f32 {
         - 0.14 * smoothstep(1.8, 3.2, height) + 0.22 * (1.0 - smoothstep(0.0, 1.6, height));
 }
 
+/// How broad the pieces are in which plaster breaks, in meters.
+const CHIP: f32 = 0.06;
+
+/// The middle of the piece of plaster that grows from a cell, in cells.
+fn chipMiddle(cell: vec2f) -> vec2f {
+    return cell + 0.12 + 0.76 * vec2f(random2(cell + 0.5), random2(cell.yx + 23.5));
+}
+
+/// Whether a piece of plaster is gone, above 0, or still holds: all of it by the height at its middle.
+fn chipGone(p: vec3f, u: vec2f, along: vec3f, height: f32, holds: f32, cell: vec2f) -> f32 {
+    let away = chipMiddle(cell) * CHIP - u;
+    let there = plasterGone(p + along * away.x + vec3f(0.0, away.y, 0.0), height + away.y);
+    return there - holds + 0.05 * (random2(cell + 71.5) - 0.5);
+}
+
+/// The broken plaster at a place of a wall. x is how far the edge of the hole is, in meters, above 0
+/// inside it. y is how far the next crack between two pieces that hold is, and zw the way to the hole.
+fn plasterChip(p: vec3f, u: vec2f, along: vec3f, height: f32, holds: f32) -> vec4f {
+    // The pieces' straight sides are a little rough.
+    let w = u / CHIP + 0.1 * (vec2f(value2(u * 60.0), value2(u * 60.0 + 9.0)) - 0.5);
+    let home = floor(w);
+    var mine = home;
+    var least = 1e3;
+    for (var k = 0; k < 9; k++) {
+        let cell = home + vec2f(f32(k % 3) - 1.0, f32(k / 3) - 1.0);
+        let off = chipMiddle(cell) - w;
+        let far = dot(off, off);
+        if (far < least) {
+            least = far;
+            mine = cell;
+        }
+    }
+    let middle = chipMiddle(mine);
+    let lost = chipGone(p, u, along, height, holds, mine) > 0.0;
+    var edge = 1.0;
+    var crack = 1.0;
+    var way = vec2f(0.0);
+    for (var k = 0; k < 25; k++) {
+        let cell = mine + vec2f(f32(k % 5) - 2.0, f32(k / 5) - 2.0);
+        if (k == 12) {
+            continue;
+        }
+        let other = chipMiddle(cell);
+        let toward = normalize(other - middle);
+        let border = dot(0.5 * (other + middle) - w, toward);
+        if (border >= max(edge, crack) || border > 0.7) {
+            continue;
+        }
+        if ((chipGone(p, u, along, height, holds, cell) > 0.0) != lost) {
+            if (border < edge) {
+                edge = border;
+                way = toward;
+            }
+        } else if (random2(cell + mine) > 0.45) {
+            crack = min(crack, border);
+        }
+    }
+    return vec4f(select(-edge, edge, lost) * CHIP, crack * CHIP, way);
+}
+
 /// How many times longer than high a cut block is.
 const BLOCK_LONG: f32 = 1.7;
 
 /// How near two places lie that tell which way a stone's grain leans, in meters.
-const GRAIN_STEP: f32 = 0.004;
+const GRAIN_STEP: f32 = 0.0022;
 
 /// The height of a cut stone's face: the dents of the mason's tool, and fine pores.
 fn stoneGrain(p: vec3f) -> f32 {
-    return 0.45 * value3(p * 31.0) + 0.35 * value3(p.zxy * 83.0) + 0.2 * value3(p.yzx * 11.0);
+    // The pores are flat, as the beds in which the stone grew are.
+    let q = p * vec3f(1.0, 1.7, 1.0);
+    return 0.45 * value3(q * 64.0) + 0.35 * value3(q.zxy * 150.0) + 0.2 * value3(q.yzx * 23.0);
+}
+
+/// The stone that lies over a place of a bed of gravel, in steps of one stone: the way from its
+/// middle in xy, with 1 at its rim, its own number from 0 to 1 in z, and in w how far the place lies
+/// from the middle, which is 1 or more where no stone lies. The value cover is the share of the stones that lie.
+fn gravelStone(p: vec2f, cover: f32) -> vec4f {
+    var found = vec4f(0.0, 0.0, 0.0, 9.0);
+    let cell = floor(p);
+    for (var k = 0; k < 9; k++) {
+        // The numbers start far from 0, so a cell on either side of an axis holds one place.
+        let one = cell + vec2f(f32(k % 3), f32(k / 3)) + 4095.0;
+        let own = random2(one);
+        if (random2(one + 0.25) > cover) {
+            continue;
+        }
+        let middle = one - 4096.0 + 0.5 + 0.7 * (vec2f(own, random2(one.yx + 0.5)) - 0.5);
+        let way = (p - middle) / vec2f(0.42 + 0.28 * random2(one + 0.75), 0.38 + 0.24 * own);
+        let away = length(way);
+        if (away < found.w) {
+            found = vec4f(way, own, away);
+        }
+    }
+    return found;
+}
+
+/// The stones at a place as gravelStone gives them, with a few larger ones on the small ones.
+fn strewn(ground: vec2f, size: f32, cover: f32, large: f32) -> vec4f {
+    let big = gravelStone(ground.yx / (size * 2.3) + 7.0, large);
+    if (big.w < 1.0) {
+        return vec4f(big.y, big.x, big.zw);
+    }
+    return gravelStone(ground / size, cover);
+}
+
+/// How far a place lies from a crumb's middle, as a share of its size: broken faces cut its round
+/// outline, and most crumbs are smaller than their cell lets them be.
+fn crumb(stone: vec4f) -> f32 {
+    let turn = 6.283 * fract(stone.z * 5.17);
+    let a = vec2f(cos(turn), sin(turn));
+    let b = vec2f(a.x * -0.31 - a.y * 0.95, a.y * -0.31 + a.x * 0.95);
+    let faces = max(max(dot(stone.xy, a), dot(stone.xy, b)), dot(stone.xy, -0.75 * (a + b)));
+    let small = fract(stone.z * 23.3);
+    return max(stone.w, 1.45 * faces) * (1.0 + 1.9 * small * small);
+}
+
+/// A stone's own color, as a share of its bed's.
+fn pebble(stone: vec4f) -> vec3f {
+    return mix(0.72, 1.5, stone.z) * mix(vec3f(1.06, 1.0, 0.9), vec3f(0.95, 1.0, 1.06), fract(stone.z * 7.31));
+}
+
+/// The roughness and the occlusion of a layer, from what its third map gives. The rubble's holds the
+/// height of its stones where the others hold their roughness, since it is about as rough all over.
+fn coarseness(layer: i32, read: vec2f) -> vec2f {
+    return vec2f(select(read.x, RUBBLE_ROUGH, layer == RUBBLE), read.y);
+}
+
+/// The place on the rubble's scan where the eye's ray meets its stones, and in z how much sunlight
+/// reaches it past the stones around it. The value share scales how far the joints lie under them.
+fn sunk(input: SurfaceInput, at: vec2f, dx: vec2f, dy: vec2f, n: vec3f, dp1: vec3f, dp2: vec3f, share: f32) -> vec3f {
+    // Seen flat along the surface, a ray crosses several joints between two reads, so the depth goes.
+    let steep = smoothstep(FLAT, STEEP, abs(dot(n, input.viewDirection)));
+    let depth = RUBBLE_DEEP * share * steep * (1.0 - smoothstep(DEEP_NEAR, DEEP_FAR, length(input.relativePosition)));
+    if (depth <= 0.0) {
+        return vec3f(at, 1.0);
+    }
+    var ray = relief_start(at, dx, dy, n, input.viewDirection, dp1, dp2, depth);
+    while (ray.steps > 0u) {
+        relief_step(&ray, textureSampleGrad(scanRough, scanRoughSampler, relief_at(ray), RUBBLE, dx, dy).g);
+    }
+    var beam = relief_shadow_start(ray, to_sun());
+    while (beam.steps > 0u) {
+        relief_shadow_step(&beam, textureSampleGrad(scanRough, scanRoughSampler, relief_shadow_at(beam), RUBBLE, dx, dy).g);
+    }
+    return vec3f(relief_uv(ray), relief_light(beam));
 }
 
 fn surface(input: SurfaceInput) -> Surface {
@@ -226,25 +397,53 @@ fn surface(input: SurfaceInput) -> Surface {
     }
 
     let layer = i32(material.layer + 0.5);
+    var sunlight = 1.0;
     var texel = textureSampleGrad(scanColor, scanColorSampler, place, layer, dx, dy);
+    var next = place;
+    var other = texel;
+    var change = 0.0;
+    if (is(SCATTER) && fract(area) > 0.55) {
+        // Toward the next area the wall changes to that area's shift. The brighter stone of the two
+        // stays longer, so the change runs along stones and leaves no blurred band.
+        next += (sin(vec2f(3.7, 7.3) * (floor(area) + 1.0)) - sin(vec2f(3.7, 7.3) * floor(area))) * 5.0;
+        other = textureSampleGrad(scanColor, scanColorSampler, next, layer, dx, dy);
+        let taller = dot(other.rgb - texel.rgb, vec3f(0.6)) / material.mean.x;
+        let over = (fract(area) - 0.55) / 0.45;
+        let stones = smoothstep(0.42, 0.58, 0.15 + 0.7 * over + 0.3 * taller);
+        change = mix(stones * smoothstep(0.0, 0.2, over), 1.0, smoothstep(0.8, 1.0, over));
+    }
+    if (is(DEEP)) {
+        // The ray meets the stones of the shift that shows. Where one shift gives way to the other the
+        // wall is flat, since a stone of the one would throw its shade on a stone of the other. The
+        // depth comes back slowly, or the stones there would stretch.
+        let settled = smoothstep(0.08, 0.45, abs(fract(area - 0.275) - 0.5));
+        let shown = select(place, next, change > 0.5);
+        let met = sunk(input, shown, dx, dy, n, dp1, dp2, settled);
+        sunlight = met.z;
+        place += met.xy - shown;
+        next += met.xy - shown;
+        texel = textureSampleGrad(scanColor, scanColorSampler, place, layer, dx, dy);
+        other = textureSampleGrad(scanColor, scanColorSampler, next, layer, dx, dy);
+    }
     // The normal's first part lies in the color planes and its second in alpha, and so do the
     // roughness and the occlusion.
     var lie = textureSampleGrad(scanNormal, scanNormalSampler, place, layer, dx, dy).ga;
     var rough = textureSampleGrad(scanRough, scanRoughSampler, place, layer, dx, dy).ga;
-    if (is(SCATTER) && fract(area) > 0.55) {
-        // Toward the next area the wall changes to that area's shift. The brighter stone of the two
-        // stays longer, so the change runs along stones and leaves no blurred band.
-        let next = place + (sin(vec2f(3.7, 7.3) * (floor(area) + 1.0)) - sin(vec2f(3.7, 7.3) * floor(area))) * 5.0;
-        let other = textureSampleGrad(scanColor, scanColorSampler, next, layer, dx, dy);
-        let taller = dot(other.rgb - texel.rgb, vec3f(0.6)) / material.mean.x;
-        let over = (fract(area) - 0.55) / 0.45;
-        let stones = smoothstep(0.42, 0.58, 0.15 + 0.7 * over + 0.3 * taller);
-        let change = mix(stones * smoothstep(0.0, 0.2, over), 1.0, smoothstep(0.8, 1.0, over));
+    if (change > 0.0) {
         texel = mix(texel, other, change);
         lie = mix(lie, textureSampleGrad(scanNormal, scanNormalSampler, next, layer, dx, dy).ga, change);
         rough = mix(rough, textureSampleGrad(scanRough, scanRoughSampler, next, layer, dx, dy).ga, change);
     }
-    let share = texel.rgb / material.mean;
+    rough = coarseness(layer, rough);
+    if (layer == SETTS && random2(floor(place * SETT_SQUARES)) > SETT_STRAYS) {
+        let gray = 1.0 - smoothstep(1.46, 1.62, texel.r / max(texel.b, 0.001));
+        texel = vec4f(texel.rgb * mix(vec3f(1.0), SETT_WARM, gray), texel.a);
+    }
+    var share = texel.rgb / material.mean;
+    if (layer == PLASTER) {
+        // The scan's grains are pink and brown, which reads as noise on a painted wall.
+        share = mix(vec3f(1.0), share, 0.3);
+    }
     var color = tone * mix(vec3f(dot(share, vec3f(0.3, 0.59, 0.11))), share, material.hue);
     var roughness = s.roughness * rough.x;
     var occlusion = rough.y;
@@ -263,8 +462,50 @@ fn surface(input: SurfaceInput) -> Surface {
         let inside = input.uv.x - (bite - 0.12) * material.crumble;
         let grain = 0.6 * value2(ground * 31.0) + 0.4 * value2(ground * 83.0);
         s.alpha = clamp(0.5 + (inside - material.loose * (grain - 0.25)) * 28.0, 0.0, 1.0);
-        let grit = (1.0 - smoothstep(0.0, 0.75, inside)) * smoothstep(0.2, 0.75, value2(ground * 2.1 + 31.0) + 0.35 * (value2(ground * 27.0) - 0.5));
-        color = mix(color, ROAD_DUST * (0.7 + 0.6 * value2(ground * 41.0)), 0.8 * grit * material.dust);
+        let pixel = sqrt(length(dp1) * length(dp2));
+        if (!is(DUST_FREE)) {
+            // Tires leave their rubber in two bands of each lane, which wander a little and wear off in places.
+            let lane = input.uv.x + 0.3 * (value2(ground * 0.3) - 0.5);
+            let worn = exp(-pow((lane - 0.8) / 0.3, 2.0)) + exp(-pow((lane - 2.25) / 0.3, 2.0));
+            color *= 1.0 - 0.36 * worn * (0.4 + 0.6 * value2(ground * 0.8 + 13.0));
+            // Wheels and wind carry the shoulder's sand over the edge. It lies thick at the edge itself
+            // and thins out in drifts, first from the tops of the asphalt's stones.
+            let sand = mix(ROAD_DUST, ROAD_SAND, input.uv.y) * (0.78 + 0.44 * grain);
+            let blown = 1.0 - inside / (0.3 + 0.9 * value2(ground * 0.6 + 31.0) + 0.4 * value2(ground * 2.7));
+            let shown = 0.35 * (grain - 0.5) - 0.3 * (dot(share, vec3f(0.333)) - 1.0);
+            let lain = smoothstep(0.25, 0.75, blown + shown);
+            color = mix(color, sand, 0.92 * lain);
+            bent *= 1.0 - 0.6 * lain;
+            occlusion = mix(occlusion, 1.0, 0.6 * lain);
+            // Crumbs of the asphalt and small stones lie on both sides of the edge, thickest along it.
+            let near = 1.0 - smoothstep(0.2, 0.7, pixel / ROAD_GRAVEL);
+            let along = (1.0 - smoothstep(0.0, select(0.7, 0.2, inside < 0.0), abs(inside))) * smoothstep(0.35, 0.8, 0.6 * value2(ground * 1.3 + 57.0) + 0.4 * value2(ground * 6.1));
+            if (near * along > 0.0) {
+                let stone = strewn(ground, ROAD_GRAVEL, 0.8 * along, 0.2 * along);
+                let lies = near * (1.0 - smoothstep(0.88, 1.0, crumb(stone)));
+                // One stone in three is a crumb of the asphalt itself.
+                let kind = select(sand, tone, fract(stone.z * 13.7) < 0.33);
+                color = mix(color, kind * pebble(stone), lies);
+                bent = mix(bent, vec2f(stone.x, -stone.y) * 0.55, lies);
+                s.alpha = max(s.alpha, lies);
+            }
+        }
+        if (material.stones > 0.0) {
+            // The gravel thins out over its edge: the bed ends first, in a ragged line, and past it
+            // fewer and fewer single stones lie in the grass.
+            let cover = clamp(inside / max(material.loose, 0.01) + 0.1, 0.0, 1.0);
+            let bed = smoothstep(0.5, 0.62, cover + 0.3 * (grain - 0.5));
+            let near = 1.0 - smoothstep(0.2, 0.7, pixel / material.stones);
+            if (near > 0.0) {
+                let stone = strewn(ground, material.stones, cover, 0.2 * cover);
+                let lies = 1.0 - smoothstep(0.88, 1.0, stone.w);
+                // The soil between the stones is darker, and less of the sky reaches it.
+                color *= mix(vec3f(1.0), mix(vec3f(0.5, 0.47, 0.42), pebble(stone), lies), near);
+                occlusion *= mix(1.0, mix(0.55, 1.0, lies), near);
+                bent = mix(bent, vec2f(stone.x, -stone.y) * 0.55 * lies, near * lies);
+                s.alpha = mix(s.alpha, max(bed, lies), near);
+            }
+        }
     }
 
     if (material.foot > 0.0 && abs(n.y) < 0.5) {
@@ -304,27 +545,36 @@ fn surface(input: SurfaceInput) -> Surface {
         if (material.bare > 0.0) {
             gone = plasterGone(p, height) - (1.0 - material.bare);
         }
-        if (gone > -0.03) {
-            let uv = vec2f(side, -p.y) * RUBBLE_REPEATS;
-            let step1 = dx / material.repeats * RUBBLE_REPEATS;
-            let step2 = dy / material.repeats * RUBBLE_REPEATS;
-            let stone = textureSampleGrad(scanColor, scanColorSampler, uv, RUBBLE, step1, step2);
-            let cut = textureSampleGrad(scanNormal, scanNormalSampler, uv, RUBBLE, step1, step2).ga;
-            let coarse = textureSampleGrad(scanRough, scanRoughSampler, uv, RUBBLE, step1, step2).ga;
-            let open = smoothstep(0.0, 0.004, gone);
-            color = mix(color, BARE_STONE * stone.rgb / RUBBLE_MEAN, open);
-            roughness = mix(roughness, coarse.x, open);
-            // The plaster's broken edge is a thin pale lip. The stone behind it lies in a narrow shade.
-            let lip = smoothstep(-0.014, -0.004, gone) * (1.0 - open);
-            color = mix(color, PLASTER_BREAK, 0.7 * lip);
-            occlusion = mix(occlusion, coarse.y * mix(0.55, 1.0, smoothstep(0.0, 0.02, gone)), open);
-            bent = mix(bent, cut * 2.0 - 1.0, open);
-            // The lip bends toward the hole, so the sun catches its upper rim or its lower one.
-            if (lip > 0.0) {
-                let here = gone + 1.0 - material.bare;
-                let steep = vec2f(plasterGone(p + right * LIP_STEP, height), plasterGone(p + top * LIP_STEP, height)) - here;
-                bent += 0.6 * lip * steep / max(length(steep), 1e-6);
+        if (gone > -0.09) {
+            let u = vec2f(side, p.y);
+            let pixel = max(length(dp1), length(dp2));
+            let chip = plasterChip(p, u, along, height, 1.0 - material.bare);
+            // Farther off, where a chip is smaller than a pixel, the smooth patch stands for the chips.
+            let fine = 1.0 - smoothstep(0.35, 0.9, pixel / CHIP);
+            let blur = max(pixel, 0.0004) * 0.7;
+            let open = mix(smoothstep(-0.006, 0.006, gone), smoothstep(-blur, blur, chip.x), fine);
+            if (open > 0.0) {
+                let uv = vec2f(side, -p.y) * RUBBLE_REPEATS;
+                let step1 = dx / material.repeats * RUBBLE_REPEATS;
+                let step2 = dy / material.repeats * RUBBLE_REPEATS;
+                let stone = textureSampleGrad(scanColor, scanColorSampler, uv, RUBBLE, step1, step2);
+                let cut = textureSampleGrad(scanNormal, scanNormalSampler, uv, RUBBLE, step1, step2).ga;
+                let coarse = coarseness(RUBBLE, textureSampleGrad(scanRough, scanRoughSampler, uv, RUBBLE, step1, step2).ga);
+                color = mix(color, BARE_STONE * stone.rgb / RUBBLE_MEAN, open);
+                roughness = mix(roughness, coarse.x, open);
+                // The stone lies in a narrow shade behind the plaster's edge.
+                occlusion = mix(occlusion, coarse.y * mix(1.0, mix(0.45, 1.0, smoothstep(0.0, 0.03, chip.x)), fine), open);
+                bent = mix(bent, cut * 2.0 - 1.0, open);
             }
+            // The broken edge crumbles to pale lime over a finger's breadth at most, and leans to the hole.
+            let crumbs = 0.007 * value2(u * 130.0) + 0.006 * value2(u * 41.0);
+            let rim = (1.0 - open) * (1.0 - smoothstep(crumbs * 0.6, crumbs + 0.001, -chip.x)) * fine;
+            color = mix(color, PLASTER_BREAK * (0.7 + 0.4 * value2(u * 210.0)), 0.6 * rim);
+            bent += 0.55 * rim * chip.zw;
+            // Hairline cracks run on from the hole between chips that still hold.
+            let near = smoothstep(-0.055, -0.005, gone) * (1.0 - smoothstep(0.0012, 0.004, pixel));
+            let crack = (1.0 - open) * (1.0 - smoothstep(0.0004, 0.0011 + pixel, chip.y)) * near;
+            color *= 1.0 - 0.42 * crack;
         }
     }
 
@@ -336,16 +586,18 @@ fn surface(input: SurfaceInput) -> Surface {
         color *= mix(vec3f(0.74, 0.71, 0.66), vec3f(1.1, 1.07, 1.03), smoothstep(0.28, 0.7, cloud));
         // The fine parts fade out before they grow smaller than a pixel.
         let pixel = max(length(dp1), length(dp2));
-        let near = 1.0 - smoothstep(0.004, 0.016, pixel);
+        let near = 1.0 - smoothstep(0.0015, 0.004, pixel);
         let lichen = smoothstep(0.6, 0.72, 0.6 * value3(q * 3.7 + 53.0) + 0.4 * value3(q.yzx * 27.0));
         color = mix(color, color * vec3f(0.6, 0.58, 0.5), 0.65 * lichen * (0.45 + 0.55 * max(n.y, 0.0)));
         if (near > 0.0) {
             let here = stoneGrain(p);
             let slope = vec2f(stoneGrain(p + right * GRAIN_STEP), stoneGrain(p + top * GRAIN_STEP)) - here;
             bent -= clamp(slope * 1.5, vec2f(-0.5), vec2f(0.5)) * near;
-            let pit = smoothstep(0.34, 0.22, here) * near;
-            color *= 1.0 - 0.42 * pit;
-            occlusion *= 1.0 - 0.4 * pit;
+            // The pits gather in level bands, with dense stone between them.
+            let bed = value3(vec3f(q.x * 1.7, q.y * 15.0, q.z * 1.7) + 83.0);
+            let pit = smoothstep(0.36, 0.24, here) * smoothstep(0.42, 0.68, bed) * near;
+            color *= 1.0 - 0.22 * pit;
+            occlusion *= 1.0 - 0.2 * pit;
         }
     }
 
@@ -388,6 +640,7 @@ fn surface(input: SurfaceInput) -> Surface {
     s.baseColor = color;
     s.roughness = mix(clamp(roughness, 0.05, 1.0), 0.18, soaked);
     s.occlusion *= occlusion;
+    s.sunlight = sunlight;
     s.occlusionDirect = 1.0;
     let rise = sqrt(max(1.0 - dot(bent, bent), 0.05));
     var mapped = normalize(right * bent.x + top * bent.y + n * rise);
@@ -472,12 +725,16 @@ export interface TownSurface {
 	readonly crumble?: number;
 	/** How far loose grains scatter over the edge of a crumbled sheet, in meters. */
 	readonly loose?: number;
-	/** How much pale dust lies on that edge, from 0 to 1. All of it is the default. */
-	readonly dust?: number;
+	/** The meters across a stone of the gravel on a path, whose stones thin out over `loose` meters. */
+	readonly stones?: number;
+	/** Whether pale dust lies on that edge. It does by default. */
+	readonly dust?: boolean;
 	/** The height of a course of cut blocks, in meters, whose joints show. None is the default. */
 	readonly courses?: number;
 	/** True for a wall that stands in the sea: the waves' dark band and weed at its foot. */
 	readonly tide?: boolean;
+	/** True for rubble whose stones stand out of their joints, seen close by and along the wall. */
+	readonly deep?: boolean;
 	/** What the scan's own roughness is multiplied by. */
 	readonly roughness?: number;
 	/**
@@ -506,9 +763,11 @@ export function townSurface(
 		planks = 0,
 		crumble = 0,
 		loose = 0,
-		dust = 1,
+		dust = true,
+		stones = 0,
 		courses = 0,
 		tide = false,
+		deep = false,
 		roughness = 1,
 		climb = 0,
 	}: TownSurface = {},
@@ -534,12 +793,14 @@ export function townSurface(
 			unwrapped,
 			crumble,
 			loose,
-			dust,
+			stones,
 			courses,
 			kinds:
-				(name === 'rubble' ? SCATTER : 0) +
+				(name === 'rubble' && unwrapped === 0 ? SCATTER : 0) +
 				(name === 'limestone' ? CUT : 0) +
 				(tide ? TIDE : 0) +
+				(dust ? 0 : DUST_FREE) +
+				(scans.deep && deep ? DEEP : 0) +
 				BOARDS * planks,
 			climb: ground ? climb : 0,
 			groundBase: ground?.uniforms.groundBase ?? 0,

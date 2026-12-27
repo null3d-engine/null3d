@@ -14,7 +14,7 @@ export const POOL_BAND = 0.08;
 const POOL_LIFT = 0.006;
 /** How far from the camera a pool draws with the water add-on, in meters. */
 export const POOL_NEAR = 70;
-/** The side of the cell in which the body is rebuilt as the camera moves, in meters. */
+/** The side of the cell in which the pools within reach are looked up as the camera moves, in meters. */
 const NEAR_CELL = 20;
 /**
  * The side of a pool body's mesh cell, in meters. The add-on runs a surface two cells past its shore
@@ -22,6 +22,25 @@ const NEAR_CELL = 20;
  * grid step that follows them must stay within the coping's width and out of sight under it.
  */
 const POOL_CELL = 0.08;
+/**
+ * A lake smaller than a table, high over the island and out of every view. The engine builds a
+ * surface's shader programs when the surface first joins the scene, so this one has them built while
+ * the page loads. The first pool that the camera comes to then draws at once.
+ */
+const SPARE: { readonly shape: LakeShape; readonly level: number } = {
+	shape: {
+		kind: 'lake',
+		shore: [
+			[0, 0],
+			[0.5, 0],
+			[0.5, 0.5],
+			[0, 0.5],
+		],
+		depth: 1.2,
+		shoreWidth: 0.3,
+	},
+	level: 4000,
+};
 /** A pool's water, which shares the wind's crests. */
 const POOL_MATERIAL = {
 	attenuationColor: '#2e7f9c',
@@ -84,8 +103,8 @@ function water(
 		waveAmplitude: 0.01,
 		ripple: 0,
 		reflectionScale: 0.5,
-		// A pool lies far below the eye line and spans a few meters, so its mirror repeats a scene that
-		// the eye barely reads in it: at High the body draws its reflection every second frame.
+		// A pool lies far below the eye line and spans a few meters, so the eye barely reads its mirror.
+		// The body draws it less often while the camera stands still, and in each frame while it moves.
 		reflectionEvery: { high: 3 },
 		material: POOL_MATERIAL,
 	});
@@ -101,24 +120,36 @@ export function createPoolWater(
 	camera: Camera,
 	wind: WindField | undefined,
 ): { readonly bodies: number; update(): void } {
+	const spare = water(ctx, camera, wind, [SPARE.shape], SPARE.level);
 	let waters: Water[] = [];
 	let cell = '';
+	/** The pools that the body holds, by their places in the plan. */
+	let held = '';
 	const here: [number, number, number] = [0, 0, 0];
-	/** The pools in reach, at the nearest pool's level, in one body; none when the camera is away. */
-	const rebuild = () => {
-		const [x, , z] = here;
-		const inReach = POOLS.map((pool) => {
-			const [px, pz] = centre(pool);
-			return { pool, distance: Math.hypot(px - x, pz - z) };
+	const centres = POOLS.map(centre);
+	/**
+	 * Puts the pools in reach, at the nearest pool's level, in one body, and none when the camera is
+	 * away. A body that already holds those pools stays: a new one makes the engine upload its tables.
+	 */
+	const gather = () => {
+		const [x, y, z] = here;
+		const inReach = POOLS.map((pool, index) => {
+			const [px, pz] = centres[index] as readonly [number, number];
+			return { pool, index, distance: Math.hypot(px - x, pool.level - y, pz - z) };
 		})
 			.filter(({ distance }) => distance <= POOL_NEAR)
 			.sort((a, b) => a.distance - b.distance);
+		const nearest = inReach[0];
+		const band = nearest && Math.round(nearest.pool.level / POOL_BAND);
+		const banded = inReach
+			.filter(({ pool }) => Math.round(pool.level / POOL_BAND) === band)
+			.sort((a, b) => a.index - b.index);
+		const wanted = banded.map(({ index }) => index).join();
+		if (wanted === held) return;
+		held = wanted;
 		for (const body of waters) body.destroy();
 		waters = [];
-		const nearest = inReach[0];
-		if (!nearest) return;
-		const band = Math.round(nearest.pool.level / POOL_BAND);
-		const banded = inReach.filter(({ pool }) => Math.round(pool.level / POOL_BAND) === band);
+		if (banded.length === 0) return;
 		const level = Math.max(...banded.map(({ pool }) => pool.level));
 		waters = [
 			water(
@@ -130,20 +161,23 @@ export function createPoolWater(
 			),
 		];
 	};
-	camera.getPosition(here);
-	cell = `${Math.floor(here[0] / NEAR_CELL)},${Math.floor(here[2] / NEAR_CELL)}`;
-	rebuild();
+	/** Looks the pools up again when the camera has entered another cell. */
+	const follow = () => {
+		camera.getPosition(here);
+		const next = here.map((at) => Math.floor(at / NEAR_CELL)).join();
+		if (next === cell) return;
+		cell = next;
+		gather();
+	};
+	follow();
 	return {
 		get bodies() {
 			return waters.length;
 		},
 		update() {
-			camera.getPosition(here);
-			const next = `${Math.floor(here[0] / NEAR_CELL)},${Math.floor(here[2] / NEAR_CELL)}`;
-			if (next !== cell) {
-				cell = next;
-				rebuild();
-			}
+			follow();
+			// The spare surface rests its mirror while no view holds it.
+			spare.update();
 			for (const body of waters) body.update();
 		},
 	};

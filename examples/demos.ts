@@ -226,10 +226,14 @@ export const DEMOS: readonly Demo[] = [
 		assets:
 			'Shows how thousands of trees load from optimized glTF models built by script in Blender, with levels of detail and far cards, and how the loops of the sea, the surf, the wind, the leaves, the cars and the bus load once the speaker button starts the sound.',
 		momentTransparency: true,
+		targetFps: 30,
 		controls: SHOWCASE_CONTROLS,
 		sound: true,
 		hold: 0.5,
 		cinematic: true,
+		// Every mood and preset keeps to the sun, the sky's light, the environment, the lamps' points of
+		// light, the grid of bounced light and the light that the screen shows.
+		leaveOut: ['area_lights', 'screen_reflections', 'shadow_catcher'],
 		// A software GPU builds the pipelines of the town, the trees and the water, and draws the
 		// island's first frame slowly while the heavy shards share a runner. The figure leaves room
 		// for that load.

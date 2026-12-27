@@ -15,6 +15,7 @@ import { dirname, join, resolve } from 'node:path';
 import { loadEncoder } from '../../../packages/cli/src/assets/encoder.js';
 import { run as optimize } from '../../../packages/cli/src/assets/optimize.js';
 import { type Codec, encodeLayers, leanNormal } from '../surfaces/layers';
+import { evenTypes } from './even-types';
 
 /** The threads that Blender runs with in every build. */
 const BLENDER_THREADS = 4;
@@ -55,7 +56,8 @@ function readGlb(bytes: Uint8Array): { json: Gltf; bin: Uint8Array } {
 	return { json, bin };
 }
 
-function writeGlb(json: Gltf, bin: Uint8Array): Uint8Array {
+/** One binary glTF file of the JSON and the binary chunk. */
+export function writeGlb(json: Gltf, bin: Uint8Array): Uint8Array {
 	const pad = (n: number) => (4 - (n % 4)) % 4;
 	const text = new TextEncoder().encode(JSON.stringify(json));
 	const jsonBytes = new Uint8Array(text.length + pad(text.length)).fill(0x20);
@@ -214,28 +216,6 @@ async function pack(
 	return writeGlb(json, merged);
 }
 
-/**
- * Marks the mesh of every node whose name starts with one of `prefixes` to keep its positions as
- * floats. The asset tool quantizes a mesh into its own bounds and moves that offset into the node,
- * which moves the node's origin; a part whose origin a scene reads, such as a wheel on its axle,
- * keeps it this way.
- */
-function keepOrigins(file: string, prefixes: readonly string[]): void {
-	if (prefixes.length === 0) return;
-	const { json, bin } = readGlb(readFileSync(file));
-	let marked = 0;
-	for (const node of json.nodes ?? []) {
-		if (node.mesh === undefined || !node.name) continue;
-		if (!prefixes.some((prefix) => (node.name as string).startsWith(prefix))) continue;
-		const mesh = json.meshes?.[node.mesh];
-		if (!mesh) continue;
-		mesh.extras = { ...mesh.extras, quantizePositions: false };
-		marked++;
-	}
-	if (marked === 0) throw new Error(`No node of ${file} starts with ${prefixes.join(', ')}`);
-	writeFileSync(file, writeGlb(json, bin));
-}
-
 /** Each named node's triangles in a binary glTF file, and whether its mesh carries the sway. */
 function parts(bytes: Uint8Array): { name: string; triangles: number; sway: boolean }[] {
 	const { json } = readGlb(bytes);
@@ -304,8 +284,11 @@ export interface SceneModels {
 	 * their meshes that the file gives none.
 	 */
 	readonly leaves?: readonly string[];
-	/** Node name prefixes whose meshes keep float positions, so their node origins stay put. */
-	readonly floatPositions?: readonly string[];
+	/**
+	 * Stores every part of the models in one set of number types, as `evenTypes` says. The list holds
+	 * the node name prefixes of parts that share a material with parts whose picture repeats.
+	 */
+	readonly evenTypes?: readonly string[];
 	/** True to encode the normal maps again with `leanNormal`, about half the size of the tool's. */
 	readonly leanNormals?: boolean;
 	/**
@@ -343,6 +326,25 @@ export function chosenModels(
 }
 
 /**
+ * Compresses a binary glTF file that a script of this folder wrote, and writes it as
+ * `<model>.glb` into a folder. It holds meshes alone, with levels of its own.
+ */
+export async function packGenerated(raw: string, model: string, out: string): Promise<void> {
+	const optimized = join(dirname(raw), 'optimized');
+	if ((await optimize([raw, optimized])) !== 0)
+		throw new Error(`The asset tool failed on ${model}.glb`);
+	const packed = await pack(join(optimized, `${model}.glb`));
+	const mismatched = levelMismatches(packed);
+	if (mismatched.length > 0)
+		throw new Error(
+			`${model}.glb stores levels unlike their full level:\n${mismatched.join('\n')}`,
+		);
+	writeFileSync(join(out, `${model}.glb`), packed);
+	const triangles = parts(packed).reduce((sum, part) => sum + part.triangles, 0);
+	console.log(`${model}.glb: ${(packed.length / 1024).toFixed(0)} KB, ${triangles} triangles`);
+}
+
+/**
  * Runs a scene's Blender script and writes its optimized, packed models into the folder that
  * `args`, the command line's by default, names first. The options after the folder go to the
  * script: `--preview <folder>` renders each model with Cycles there, `--models <a,b>` builds only
@@ -355,7 +357,7 @@ export async function buildScene(
 		blockers = [],
 		swaying,
 		leaves = [],
-		floatPositions = [],
+		evenTypes: repeating,
 		leanNormals = false,
 		layers = {},
 		options = {},
@@ -398,7 +400,10 @@ export async function buildScene(
 			const written = join(scratch, 'blender', `${model}.glb`);
 			if (!existsSync(written))
 				throw new Error(`Blender wrote no ${model}.glb:\n${built.stdout}\n${built.stderr}`);
-			keepOrigins(written, floatPositions);
+			if (repeating) {
+				const { json, bin } = evenTypes(readGlb(readFileSync(written)), repeating);
+				writeFileSync(written, writeGlb(json, bin));
+			}
 		}
 		mkdirSync(resolve(out), { recursive: true });
 		for (const model of chosen) {

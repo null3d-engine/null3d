@@ -1,4 +1,4 @@
-// The island's harbour and beach props: a sailing yacht, an open fishing boat, three boulders, a
+// The island's harbour and beach props: a sailing yacht, an open fishing boat, five boulders, a
 // beach parasol, a sun lounger and a harbour bench. A script builds them in Blender
 // (tools/samples/blender/island-props.py), and the asset tool optimizes them, so they load as a
 // developer ships models: quantized meshes and KTX2 textures. They live in the sample-assets
@@ -9,9 +9,23 @@
 // batch over its copies, so the harbour's boats and the coast's thousands of stones cost a few draw
 // calls and each copy picks its own level. A boat's origin is its waterline, and every other
 // form's origin is its ground point, with the front toward +z as the code-built kit forms have it.
-import type { InstanceBatch, LoadGltfOptions, Material, SketchContext } from '@null3d/engine';
-import { type Part, partsOf, placed, type Stand } from '../../lib/blender-models';
+import {
+	type InstanceBatch,
+	type LoadGltfOptions,
+	type Material,
+	quat,
+	type SketchContext,
+} from '@null3d/engine';
+import {
+	type Part,
+	partsOf,
+	placedTurned,
+	type Stand,
+	swayingPart,
+} from '../../lib/blender-models';
 import { sampleUrl } from '../../lib/samples';
+import type { Sway } from '../../lib/sway';
+import { placeShare } from './objects';
 
 /** The parts that each form's file may hold, as `island-props.py` builds them. */
 export const PROP_FORMS = {
@@ -20,8 +34,13 @@ export const PROP_FORMS = {
 	'rock-a': ['stone'],
 	'rock-b': ['stone'],
 	'rock-c': ['stone'],
+	'rock-d': ['stone'],
+	'rock-e': ['stone'],
 	parasol: ['canvas', 'pole'],
+	'parasol-striped': ['canvas', 'panel', 'pole'],
 	lounger: ['frame', 'fabric'],
+	'lounger-flat': ['frame', 'fabric'],
+	towel: ['fabric'],
 	bench: ['timber', 'iron'],
 } as const;
 
@@ -31,19 +50,28 @@ export type PropForm = keyof typeof PROP_FORMS;
 /** A part name that some form builds. */
 export type PropPartName = (typeof PROP_FORMS)[PropForm][number];
 
-/** The forms with two lower levels of detail. The small props need none. */
-export const LEVELED_FORMS: readonly PropForm[] = ['yacht', 'skiff', 'rock-a', 'rock-b', 'rock-c'];
-
 /** The boulder forms, in the file's order. */
-export const ROCK_FORMS = ['rock-a', 'rock-b', 'rock-c'] as const;
+export const ROCK_FORMS = ['rock-a', 'rock-b', 'rock-c', 'rock-d', 'rock-e'] as const;
+
+/** The forms with two lower levels of detail: the large ones, and the beach's, which stand in hundreds. */
+export const LEVELED_FORMS: readonly PropForm[] = [
+	'yacht',
+	'skiff',
+	...ROCK_FORMS,
+	'parasol',
+	'parasol-striped',
+	'lounger',
+	'lounger-flat',
+	'towel',
+];
 
 /** The one file that holds every prop. */
 export const PROPS_MODEL = sampleUrl('sources/showcase/island-props/props.glb');
 
-/** The two loungers beside each parasol, in its own frame, as the code-built parasol places them. */
+/** The two loungers of each parasol, one on each side of its pole, in the parasol's own frame. */
 export const LOUNGER_OFFSETS = [
-	{ x: -0.9, z: -1 },
-	{ x: -0.9, z: 0.45 },
+	{ x: -0.68, z: 0.12 },
+	{ x: 0.68, z: 0.12 },
 ] as const;
 
 /** One form's parts, as the file carries them. A lower level of a distant form may leave one out. */
@@ -58,7 +86,13 @@ export interface Props {
 	readonly skiff: PropModel | undefined;
 	readonly rocks: readonly PropModel[];
 	readonly parasol: PropModel | undefined;
+	/** The parasol whose every second panel is of another cloth. */
+	readonly stripedParasol: PropModel | undefined;
 	readonly lounger: PropModel | undefined;
+	/** The lounger with its back let down. */
+	readonly flatLounger: PropModel | undefined;
+	/** A towel that lies over a lounger's foot end and falls over its side. */
+	readonly towel: PropModel | undefined;
 	readonly bench: PropModel | undefined;
 }
 
@@ -91,7 +125,10 @@ export async function loadProps({ assets }: SketchContext, load?: LoadGltfOption
 		skiff: readModel(part, 'skiff', ['hull']),
 		rocks,
 		parasol: readModel(part, 'parasol', ['canvas', 'pole']),
+		stripedParasol: readModel(part, 'parasol-striped', ['canvas', 'panel', 'pole']),
 		lounger: readModel(part, 'lounger', ['frame', 'fabric']),
+		flatLounger: readModel(part, 'lounger-flat', ['frame', 'fabric']),
+		towel: readModel(part, 'towel', ['fabric']),
 		bench: readModel(part, 'bench', ['timber', 'iron']),
 	};
 }
@@ -100,8 +137,110 @@ export async function loadProps({ assets }: SketchContext, load?: LoadGltfOption
 export interface PropStand extends Stand {
 	/** A scale for each axis, for a copy that is flattened or stretched its own way. */
 	readonly scale?: readonly [number, number, number];
-	/** The row's tint, which multiplies its material. It needs the options' `colors`. */
+	/** The row's tint, which multiplies its material. It needs the options' `tinted`. */
 	readonly color?: readonly number[];
+}
+
+/** How far a parasol leans at most, in radians, and how much deeper than its neighbor's its pole goes. */
+export const PARASOL_LEAN = 0.15;
+const POLE_SUNK = 0.24;
+/** The share of the parasols whose canvas is not their club's own, and those canvases' colors. */
+const STRAY_SHARE = 0.18;
+const STRAY_CANVASES = [
+	[0.62, 0.3, 0.17],
+	[0.26, 0.42, 0.5],
+	[0.74, 0.62, 0.36],
+] as const;
+
+/** The light that shines through a parasol's natural panels, whose rows carry no tint of their own. */
+const NATURAL_GLOW = [0.86, 0.72, 0.5] as const;
+/** The light through a dyed cloth takes its color from the parasol's own row. */
+const DYED_GLOW = [1, 1, 1] as const;
+
+/** Whether a parasol's canvas is dyed orange or blue, rather than left cream. */
+const dyed = ({ color: [red = 1, green = 1, blue = 1] = [] }: PropStand): boolean =>
+	blue > red || red > green * 1.6;
+
+/** How far a parasol's loose hem flutters for each meter a second of wind, in meters. */
+const HEM_FLUTTER = 0.006;
+
+/**
+ * A parasol's cloth: one sheet that shows from both sides, with some of the sun shining through as
+ * `glow`, which the parasol's row tints. The wind moves its hem between the ribs, which hold the
+ * rest of it.
+ */
+export function parasolCloth(
+	sway: Sway,
+	part: Part,
+	glow: readonly [number, number, number],
+): Material {
+	return swayingPart(
+		sway,
+		part,
+		{
+			sway: 0,
+			stiffness: 1,
+			rustle: HEM_FLUTTER,
+			roughness: 0.9,
+			translucency: { share: 0.35, color: glow },
+		},
+		false,
+	);
+}
+
+/** The shares of the parasols in plain cream and in a dye that have two colors of cloth. */
+const STRIPED_SHARE = { cream: 0.2, dyed: 0.55 } as const;
+
+/**
+ * The beach's parasols as the models that stand for them. Some have every second panel in natural
+ * cloth beside their own color. `cloth` makes the material of a part from the light through it.
+ */
+export function parasolModels(
+	{ parasol, stripedParasol }: Pick<Props, 'parasol' | 'stripedParasol'>,
+	stands: readonly PropStand[],
+	cloth: (part: Part, glow: readonly [number, number, number]) => Material,
+): ModelStanding[] {
+	const canvas = parasol?.parts.canvas;
+	if (!parasol || !canvas) return [];
+	const own = cloth(canvas, DYED_GLOW);
+	const striped = (stand: PropStand) =>
+		stripedParasol !== undefined &&
+		placeShare(stand.x, stand.z, 219) < (dyed(stand) ? STRIPED_SHARE.dyed : STRIPED_SHARE.cream);
+	const options = { castShadows: true, tint: ['canvas'] as const };
+	return [
+		{
+			model: parasol,
+			stands: stands.filter((stand) => !striped(stand)),
+			options: { ...options, skins: { canvas: own } },
+		},
+		{
+			model: stripedParasol ?? parasol,
+			stands: stands.filter(striped),
+			options: { ...options, skins: { canvas: own, panel: cloth(canvas, NATURAL_GLOW) } },
+		},
+	];
+}
+
+/**
+ * The parasols as people put them up: each pole goes into the sand by hand, so it stands at its own
+ * height and leans its own way, and the sun has faded some canvases more than others.
+ */
+export function parasolStands(spots: readonly PropStand[]): PropStand[] {
+	return spots.map((spot) => {
+		const own = (channel: number) => placeShare(spot.x, spot.z, 211 + channel);
+		const stray = own(0) < STRAY_SHARE ? STRAY_CANVASES[Math.floor(own(1) * 3)] : undefined;
+		const faded = 0.76 + 0.3 * own(2);
+		const [red = 1, green = 1, blue = 1] = stray ?? spot.color ?? [];
+		const wide = 0.93 + 0.1 * own(3);
+		return {
+			...spot,
+			y: spot.y - POLE_SUNK * own(5),
+			yaw: spot.yaw + own(6) * Math.PI * 2,
+			lean: PARASOL_LEAN * own(4),
+			scale: [wide, 1, wide],
+			color: [red, green, blue].map((part) => Math.min(1, part * faded)).concat(1),
+		};
+	});
 }
 
 /** How a prop's copies draw. */
@@ -111,14 +250,8 @@ export interface PropOptions {
 	 * one from the part, for a material that samples the part's own maps.
 	 */
 	readonly material?: Material | ((part: Part) => Material);
-	/** Adds a tint per copy. */
-	readonly colors?: boolean;
-	/**
-	 * A factor on each axis that multiplies every copy's row scale, for a form that must stand at
-	 * the size of the code-built form it replaces rather than the size of its file. It leaves the
-	 * copy's place alone, and so its seat on the ground.
-	 */
-	readonly fit?: readonly [number, number, number];
+	/** Tints each copy with its row's color. Without it, every copy is white. */
+	readonly tinted?: boolean;
 	/**
 	 * How far a copy stands below its row, in meters at a scale of 1, for a form whose origin is
 	 * its base that takes a code-built form's place: a stone stands at the ground, while the
@@ -156,6 +289,85 @@ export function loungerStands(
 	return stands;
 }
 
+/** The cushions' cloths, of which each parasol's pair shares one, and the towels'. */
+const CUSHION_CLOTHS = [
+	[0.93, 0.9, 0.82],
+	[0.8, 0.68, 0.48],
+	[0.4, 0.56, 0.64],
+] as const;
+const TOWEL_CLOTHS = [
+	[0.72, 0.2, 0.13],
+	[0.12, 0.42, 0.48],
+	[0.88, 0.62, 0.2],
+	[0.9, 0.88, 0.84],
+] as const;
+/** The shares of the loungers that lie flat, that lost their cushions and that carry a towel. */
+const FLAT_SHARE = 0.2;
+const BARE_SHARE = 0.13;
+const TOWEL_SHARE = 0.24;
+/** The share of the loungers that somebody turned toward the sun, and how far, in radians. */
+const TURNED_SHARE = 0.14;
+const TURNED_MOST = 0.55;
+
+/** The loungers as a day at the beach leaves them, sorted by what stands at each place. */
+export interface LoungerSets {
+	readonly raised: readonly PropStand[];
+	readonly flat: readonly PropStand[];
+	/** The loungers of each kind that still have their cushions, tinted with their cloth. */
+	readonly raisedCushions: readonly PropStand[];
+	readonly flatCushions: readonly PropStand[];
+	readonly towels: readonly PropStand[];
+}
+
+/** Sorts the loungers: some backs lie down, some cushions are gone, and some people left a towel. */
+export function loungerSets(stands: readonly Stand[]): LoungerSets {
+	const sets = {
+		raised: [] as PropStand[],
+		flat: [] as PropStand[],
+		raisedCushions: [] as PropStand[],
+		flatCushions: [] as PropStand[],
+		towels: [] as PropStand[],
+	};
+	stands.forEach((stand, k) => {
+		const own = (channel: number) => placeShare(stand.x, stand.z, 231 + channel);
+		// A pair's two loungers follow each other in the list, and share the first one's cloth.
+		const pair = stands[k - (k % LOUNGER_OFFSETS.length)] ?? stand;
+		const cloth = placeShare(pair.x, pair.z, 239);
+		const tint = CUSHION_CLOTHS[cloth < 0.5 ? 0 : cloth < 0.78 ? 1 : 2];
+		const worn = 0.86 + 0.14 * own(0);
+		const most = own(1) < TURNED_SHARE ? TURNED_MOST : 0.07;
+		const placed = { ...stand, yaw: stand.yaw + most * (2 * own(2) - 1) };
+		const cushioned = { ...placed, color: [...(tint ?? []).map((part) => part * worn), 1] };
+		const flat = own(3) < FLAT_SHARE;
+		(flat ? sets.flat : sets.raised).push(placed);
+		if (own(4) < BARE_SHARE) return;
+		(flat ? sets.flatCushions : sets.raisedCushions).push(cushioned);
+		if (own(5) >= TOWEL_SHARE) return;
+		const towel = TOWEL_CLOTHS[Math.floor(own(6) * TOWEL_CLOTHS.length)] ?? TOWEL_CLOTHS[0];
+		sets.towels.push({ ...placed, color: [...towel, 1] });
+	});
+	return sets;
+}
+
+/** The beach's loungers with what lies on them, as the models that stand for them. */
+export function loungerModels(
+	{ lounger, flatLounger, towel }: Pick<Props, 'lounger' | 'flatLounger' | 'towel'>,
+	stands: readonly Stand[],
+): ModelStanding[] {
+	if (!lounger) return [];
+	const sets = loungerSets(stands);
+	const low = flatLounger ?? lounger;
+	const frame = { castShadows: true, parts: ['frame'] } as const;
+	const cloth = { castShadows: true, parts: ['fabric'], tint: ['fabric'] } as const;
+	return [
+		{ model: lounger, stands: sets.raised, options: frame },
+		{ model: low, stands: sets.flat, options: frame },
+		{ model: lounger, stands: sets.raisedCushions, options: cloth },
+		{ model: low, stands: sets.flatCushions, options: cloth },
+		...(towel ? [{ model: towel, stands: sets.towels, options: cloth }] : []),
+	];
+}
+
 /** Stands one part over its copies, each at its own place, turn, size and tint. */
 export function standProp(
 	{ scene }: SketchContext,
@@ -165,20 +377,20 @@ export function standProp(
 ): InstanceBatch {
 	const material =
 		typeof options.material === 'function' ? options.material(part) : options.material;
-	const [fx, fy, fz] = options.fit ?? [1, 1, 1];
 	const batch = scene.createInstances(part.mesh, stands.length, {
 		material: material ?? part.material,
-		...(options.colors ? { colors: true } : {}),
+		// White changes no tint, and one row layout for every part keeps the shaders' builds few.
+		colors: true,
 		castShadows: options.castShadows ?? false,
 		receiveShadows: options.receiveShadows ?? true,
 		...(options.layers === undefined ? {} : { layers: options.layers }),
 	});
 	stands.forEach((stand, row) => {
 		const drop = (options.drop ?? 0) * (stand.scale?.[1] ?? stand.size);
-		const { position, rotation, scale } = placed(
+		const { position, rotation, scale } = placedTurned(
 			part,
 			[stand.x, stand.y - drop, stand.z],
-			stand.yaw,
+			quat.fromEuler(quat.create(), stand.lean ?? 0, stand.yaw, 0, 'YXZ'),
 			stand.size,
 		);
 		batch.positions.set(position, row * 3);
@@ -186,14 +398,14 @@ export function standProp(
 		if (stand.scale)
 			batch.scales.set(
 				[
-					part.scale[0] * stand.scale[0] * fx,
-					part.scale[1] * stand.scale[1] * fy,
-					part.scale[2] * stand.scale[2] * fz,
+					part.scale[0] * stand.scale[0],
+					part.scale[1] * stand.scale[1],
+					part.scale[2] * stand.scale[2],
 				],
 				row * 3,
 			);
-		else batch.scales.set([scale[0] * fx, scale[1] * fy, scale[2] * fz], row * 3);
-		if (options.colors && stand.color) batch.colors?.set(stand.color, row * 4);
+		else batch.scales.set(scale, row * 3);
+		if (options.tinted && stand.color) batch.colors?.set(stand.color, row * 4);
 	});
 	batch.markDirty();
 	return batch;
@@ -207,11 +419,6 @@ export interface ModelOptions extends PropOptions {
 	readonly skins?: Readonly<Partial<Record<PropPartName, Material>>>;
 	/** The parts whose copies take a tint from their stands. */
 	readonly tint?: readonly PropPartName[];
-	/**
-	 * A factor on each axis for each form, which brings that form to the size of the code-built
-	 * form it replaces. A form that the table leaves out takes the size of its file.
-	 */
-	readonly fits?: Readonly<Partial<Record<PropForm, readonly [number, number, number]>>>;
 }
 
 /**
@@ -226,7 +433,6 @@ export function standModel(
 ): InstanceBatch[] {
 	const made: InstanceBatch[] = [];
 	if (stands.length === 0) return made;
-	const fit = options.fits?.[model.form];
 	try {
 		for (const name of options.parts ?? PROP_FORMS[model.form]) {
 			const part = model.parts[name];
@@ -234,8 +440,7 @@ export function standModel(
 			made.push(
 				standProp(ctx, part, stands, {
 					...options,
-					colors: (options.tint ?? []).includes(name),
-					...(fit && { fit }),
+					tinted: (options.tint ?? []).includes(name),
 					...(options.skins?.[name] && { material: options.skins[name] }),
 				}),
 			);
@@ -247,13 +452,18 @@ export function standModel(
 	}
 }
 
-/** A batch's row arrays, which `standsOf` reads and a real `InstanceBatch` provides. */
+/** Row arrays, which `standsOf` reads and a batch or a form of the town's kit provides. */
 export interface PropSource {
 	readonly count: number;
 	readonly positions: Float32Array;
 	readonly rotations: Float32Array;
 	readonly scales: Float32Array;
 	readonly colors: Float32Array | undefined;
+}
+
+/** What a model takes the place of: its rows, and the way to take it out. */
+interface Replaceable extends PropSource {
+	destroy(): void;
 }
 
 /**
@@ -302,7 +512,7 @@ export interface ModelStanding {
  */
 function replaceRows(
 	ctx: SketchContext,
-	kit: InstanceBatch,
+	kit: Replaceable,
 	rows: readonly PropStand[],
 	standings: readonly ModelStanding[],
 ): InstanceBatch[] {
@@ -321,7 +531,7 @@ function replaceRows(
 /** Stands models over a code-built batch's own rows, and then removes the batch. */
 export function replaceBatch(
 	ctx: SketchContext,
-	kit: InstanceBatch,
+	kit: Replaceable,
 	standings: readonly ModelStanding[],
 ): InstanceBatch[] {
 	return replaceRows(ctx, kit, standsOf(kit), standings);
@@ -335,7 +545,7 @@ export function replaceBatch(
 export function replaceWithForms(
 	ctx: SketchContext,
 	models: readonly PropModel[],
-	kit: InstanceBatch,
+	kit: Replaceable,
 	options: ModelOptions = {},
 ): InstanceBatch[] {
 	if (models.length === 0) return [];

@@ -3,10 +3,10 @@
 // people who hide at a door or a car, and a plan that repeats for a seed and changes with another.
 // Every mover is also held clear of the island's standing objects at a fine step of its timeline.
 import { describe, expect, it } from 'bun:test';
-import type { Material, MeshGeometry, SketchContext } from '@null3d/engine';
+import { type Material, type MeshGeometry, type SketchContext, vec3 } from '@null3d/engine';
 import { QUAY_FROM, QUAY_TO, quayWallZ, SEA_LEVEL, sandAt } from './island';
 import { HOUSE_KINDS } from './kit';
-import { doorOf, LOTS, ROADS, roadEdge, slopeAt } from './plan';
+import { doorOf, LOTS, ROAD_VERGE, ROADS, roadEdge, slopeAt } from './plan';
 import { STREET } from './routes';
 import {
 	BUS_HALF_LENGTH,
@@ -650,7 +650,7 @@ describe('the people', () => {
 			const half = (HOUSE_KINDS[lot.kind] as { half: readonly [number, number] }).half;
 			return { x: lot.x, z: lot.z, yaw: lot.yaw, hw: half[0], hd: half[1] };
 		});
-		let leastRoad = Number.POSITIVE_INFINITY;
+		let farthest = Number.NEGATIVE_INFINITY;
 		let worst = '';
 		let inside = 0;
 		for (let seconds = 0; seconds <= 600; seconds += 0.25) {
@@ -659,10 +659,9 @@ describe('the people', () => {
 			});
 			PLAN.vehicles.forEach((vehicle, k) => {
 				const pose = poses[k] as Pose;
-				// The drawn model's own size, not the plan's larger box: 3.7 by 1.86 m for the car and
-				// 4.9 by 2.33 for the bus, which is what a visitor sees.
-				const hl = vehicle.kind === 'bus' ? 2.45 : 1.85;
-				const hw = vehicle.kind === 'bus' ? 1.17 : 0.93;
+				// The drawn model's own size, not the plan's longer box, which is what a visitor sees.
+				const hl = vehicle.kind === 'bus' ? 3.25 : 1.85;
+				const hw = vehicle.kind === 'bus' ? BUS_HALF_WIDTH : 0.93;
 				const [c, s] = [Math.cos(pose.yaw), Math.sin(pose.yaw)];
 				for (const [u, v] of [
 					[hl, hw],
@@ -673,8 +672,8 @@ describe('the people', () => {
 					const x = pose.x + u * s + v * c;
 					const z = pose.z + u * c - v * s;
 					const edge = roadEdge(x, z);
-					if (edge < leastRoad) {
-						leastRoad = edge;
+					if (edge > farthest) {
+						farthest = edge;
 						worst = `${vehicle.kind} at ${seconds.toFixed(1)} s`;
 					}
 					for (const house of houses) {
@@ -691,9 +690,8 @@ describe('the people', () => {
 		}
 		// No corner of any vehicle enters a house, at any sampled moment.
 		expect(inside).toBe(0);
-		// A corner may leave the drawn road on the tightest bend, where a real one overhangs the
-		// verge; the figure is recorded so a change that widens it shows.
-		console.log(`least road edge under a vehicle corner: ${leastRoad.toFixed(2)} m at ${worst}`);
+		// On the tightest bend a corner may pass over the asphalt's edge, and it stays over the flat shoulder.
+		expect(farthest, worst).toBeLessThan(ROAD_VERGE);
 	});
 
 	it('keeps every visible person outside every vehicle body, parked cars included', () => {
@@ -1036,6 +1034,47 @@ describe('the fade of an actor', () => {
 			});
 		}
 		expect(values).toBeGreaterThan(10);
+	});
+
+	it('turns a wheel about its axle, wherever the file puts its origin', () => {
+		const { batches, ctx } = fakeScene();
+		const mesh = {} as MeshGeometry;
+		const material = {} as Material;
+		const axle = [0.6, 0.3, 1.1] as const;
+		const wheel = { radius: 0.3, front: true, axle };
+		const corner = [0.5, 0, 0.8] as const;
+		const car = [axle, corner].map((position) => ({ mesh, material, position, wheel }));
+		const traffic = createTraffic(
+			ctx,
+			{ car, bus: [], people: [] },
+			{
+				people: 0,
+				cars: 1,
+				parkedCars: 0,
+				bus: false,
+				walkers: 0,
+				watch: [[0, 0, 0] as const],
+			},
+		);
+		const reach = vec3.distance(axle, corner);
+		const turns = new Set<string>();
+		for (let t = 0; t < 20; t += 0.37) {
+			traffic.update(t);
+			const [centered, cornered] = batches as [(typeof batches)[number], (typeof batches)[number]];
+			const size = centered.scales[0] as number;
+			// The axle, read back from the corner through the wheel's own turn, is where the centered one stands.
+			const back = vec3.transformQuat(
+				vec3.create(),
+				vec3.sub(vec3.create(), axle, corner),
+				Array.from(cornered.rotations.subarray(0, 4)) as [number, number, number, number],
+			);
+			for (let axis = 0; axis < 3; axis++) {
+				const found = (cornered.positions[axis] as number) + (back[axis] as number) * size;
+				expect(Math.abs(found - (centered.positions[axis] as number))).toBeLessThan(reach * 1e-3);
+			}
+			turns.add((centered.rotations[0] as number).toFixed(2));
+		}
+		expect(turns.size).toBeGreaterThan(10);
 	});
 
 	it('keeps every visible stretch fully drawn, its middle and its turn alike', () => {

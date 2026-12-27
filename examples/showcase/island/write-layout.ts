@@ -11,6 +11,7 @@ import {
 	cutCircles,
 	dropOffGround,
 	dropSpareRoads,
+	levelStreets,
 	mendGates,
 	shiftJoins,
 	spaceJunctions,
@@ -95,6 +96,7 @@ mendGates(lots);
 const { added, stairRoads, counts } = addLayers(roads, lots, stairs);
 const ways = clearWays(dropOffGround([...lots, ...added], stairs));
 const staying = dropSpareRoads(roads, ways.lots);
+levelStreets(staying.roads, staying.lots, stairs);
 const every = [...staying.roads, ...stairRoads];
 const text = `${JSON.stringify({
 	baseHouses: lots.length,

@@ -604,19 +604,24 @@ function harbourBed(x: number, z: number, height: number): number {
 	return bed > -QUAY_BED ? bed : Math.max(bed, Math.min(-QUAY_BED, rubbleMound(x, z)));
 }
 
-/** The harbour's bed drops straight down at the quay's wall, so boats float right up to it. */
+/** The harbour's bed drops under the quay's paving, so boats float right up to its wall. */
 function quayBed(x: number, z: number, height: number): number {
 	if (x < QUAY_FROM - 8 || x > QUAY_TO + 8) return height;
 	const past = z - quayWallZ(x);
-	if (past <= 0) return height;
+	if (past <= -QUAY_UNDER) return height;
 	const share =
-		smoothstep(past, 0, 1) *
+		smoothstep(past, -QUAY_UNDER, 1 - QUAY_UNDER) *
 		smoothstep(x, QUAY_FROM - 8, QUAY_FROM) *
 		(1 - smoothstep(x, QUAY_TO, QUAY_TO + 8));
-	const bed = -Math.min(11, QUAY_BED + past * 0.12);
+	const bed = -Math.min(11, QUAY_BED + Math.max(0, past) * 0.12);
 	return height + (Math.min(height, bed) - height) * share;
 }
 
+/**
+ * How far under the quay's paving the bed starts to drop, in meters. The drop spans more than one of the
+ * ground's drawn faces, so none of them slopes up through the water before the wall.
+ */
+const QUAY_UNDER = 3.6;
 /** How deep the water stands right at the quay's wall, in meters. */
 const QUAY_BED = 4;
 /** How fast the rubble by the harbour's walls falls away, as a rise over a run. */
@@ -696,6 +701,9 @@ function shoalDepth(off: number): number {
 	return off * 0.035 + ((eased * eased) / (2 * SHOAL_EASE) + past - eased) * SHOAL_FALL;
 }
 
+/** How far behind the waterline the town's ground has risen out of the beach's sand, in meters. */
+const SAND_RISE = 34;
+
 /** The land's form at a point, in meters: its hills, coast and flats, before the shelves are cut. */
 export function formHeight(x: number, z: number): number {
 	const d = inland(x, z);
@@ -772,7 +780,9 @@ export function formHeight(x: number, z: number): number {
 	}
 	const across = Math.abs(x - townMiddle(z)) / townWidth(z);
 	const town = (1 - smoothstep(across, 1, 2.6)) * smoothstep(z, 10, 80);
-	const level = Math.min(townLevel(z), 2.2 + d * 0.45);
+	const quayside = Math.min(townLevel(z), 2.2 + d * 0.45);
+	// Beside the beach the town's ground rises out of the sand, so no step cuts the waterline.
+	const level = quayside + (dune - quayside) * sand * (1 - smoothstep(d, 0, SAND_RISE));
 	return harbourBed(x, z, height + (level - height) * town);
 }
 

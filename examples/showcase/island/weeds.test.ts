@@ -67,6 +67,31 @@ describe('the banks between the houses', () => {
 		expect([...tufts, ...leaves, ...flowers, ...shrubs].filter((spot) => spot.x > 20)).toEqual([]);
 		expect(grit.filter((spot) => spot.x > 20).length).toBeGreaterThan(5);
 	});
+
+	it('blooms where a group is named, and only on free ground', () => {
+		const posy = { z: 0, count: 20, bloom: 'poppy' } as const;
+		const { blooms } = bankGrowth(circle, ground, () => 0, undefined, [
+			{ ...posy, x: 5 },
+			{ ...posy, x: -10 },
+			{ ...posy, x: -25 },
+		]);
+		const [inside, edge] = [
+			blooms.poppy.filter((spot) => spot.x > 0),
+			blooms.poppy.filter((spot) => spot.x <= 0),
+		];
+		expect(inside.length).toBe(20);
+		expect(edge.length).toBeGreaterThan(0);
+		expect(edge.length).toBeLessThan(20);
+		expect(edge.every((spot) => spot.x > -10)).toBe(true);
+		expect(blooms.chamomile).toEqual([]);
+	});
+
+	it('lets few stones lie on a slope, and none stand on the ground', () => {
+		const steep = bankGrowth(circle, { ...ground, height: (x) => x * 0.6 }, () => 0);
+		const level = bankGrowth(circle, ground, () => 0);
+		expect(steep.stones.length).toBeLessThan(level.stones.length / 3);
+		for (const stone of level.stones) expect(stone.y).toBeLessThan(0);
+	});
 });
 
 describe('the edge of the paving', () => {
@@ -76,8 +101,9 @@ describe('the edge of the paving', () => {
 	const out = (spot: { x: number; z: number }) =>
 		Math.max(Math.abs(spot.x - floor.x) - floor.halfX, Math.abs(spot.z - floor.z) - floor.halfZ);
 
-	it('hangs grass over the edge and scatters grit a step inside it', () => {
-		for (const spot of tufts) expect(Math.abs(out(spot))).toBeLessThan(0.6);
+	it('roots its grass in the soil by the edge and scatters grit a step inside it', () => {
+		for (const spot of tufts) expect(out(spot)).toBeGreaterThan(0.09);
+		for (const spot of tufts) expect(out(spot)).toBeLessThan(0.45);
 		for (const spot of grit) expect(out(spot)).toBeLessThanOrEqual(1e-6);
 		for (const spot of grit) expect(out(spot)).toBeGreaterThan(-0.9);
 	});

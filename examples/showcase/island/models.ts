@@ -14,8 +14,8 @@
 // with a walk clip each, a standing far proxy for each of them, a hatchback and a minibus. The
 // clothing and the vehicle bodies carry a plain white material, so a scene multiplies a colour of
 // its own into each copy exactly; the skin, hair, glass, wheels and trim keep their textures. A
-// vehicle's wheels are parts of their own, each with its origin on its axle, so a scene turns each
-// by the distance travelled over its radius.
+// vehicle's wheels are parts of their own, so a scene turns each about its axle by the distance
+// travelled over its radius.
 
 import type { LoadGltfOptions, Material, Prefab, SketchContext, Texture } from '@null3d/engine';
 import type { OctahedralAtlas } from '@null3d/impostors';
@@ -76,14 +76,16 @@ export interface Plants {
 	readonly species: Record<Species, Plant>;
 	/** The cypress, or undefined while the loaded trees file has none. */
 	readonly cypress: Plant | undefined;
+	/** The oleander's leaves with pale flowers, or undefined while the loaded shrubs file has none. */
+	readonly paleOleander: Part | undefined;
 }
 
 /** The figures that the build wrote beside a model's cards: their grid and each plant's card. */
 interface CardFigures {
-	readonly atlas: OctahedralAtlas;
 	readonly species: Record<
 		string,
 		{
+			readonly atlas: OctahedralAtlas;
 			readonly size: [number, number];
 			readonly room: number;
 			readonly depth: number;
@@ -190,7 +192,7 @@ async function cardOf(
 	return {
 		color,
 		surface,
-		atlas: figures.atlas,
+		atlas: at.atlas,
 		size: at.size,
 		room: at.room,
 		depth: at.depth,
@@ -299,6 +301,7 @@ export async function loadPlants(ctx: SketchContext, load?: LoadGltfOptions): Pr
 	return {
 		species,
 		cypress: await optionalPlant(ctx, tree, 'cypress', treeFigures, load),
+		paleOleander: optionalModelPart(shrub, 'oleander-pale-leaves'),
 	};
 }
 
@@ -321,21 +324,32 @@ const PERSON_MESHES: readonly { readonly name: string; readonly tint?: TintRole 
 	{ name: 'shoes', tint: 'feet' },
 ];
 
-/** The wheels of a vehicle: their names, and which pair steers into a curve. */
+/** The wheels of a vehicle: their names, which pair steers into a curve, and the side of each along x. */
 const WHEELS = [
-	{ name: 'wheel-fl', front: true },
-	{ name: 'wheel-fr', front: true },
-	{ name: 'wheel-bl', front: false },
-	{ name: 'wheel-br', front: false },
+	{ name: 'wheel-fl', front: true, side: 1 },
+	{ name: 'wheel-fr', front: true, side: -1 },
+	{ name: 'wheel-bl', front: false, side: 1 },
+	{ name: 'wheel-br', front: false, side: -1 },
 ] as const;
 
-/** Each vehicle's measures in meters: the radius of its wheels, and how it stands on the road. */
-const VEHICLES: Readonly<Record<'hatchback' | 'minibus', { radius: number; stance: Stance }>> = {
+/**
+ * Each vehicle's size as a share of its model's, and the model's measures in meters: the radius of its
+ * wheels, and how it stands on the road. The minibus is modeled as small as a van, and the town's bus
+ * carries people who stand.
+ */
+const VEHICLES: Readonly<
+	Record<'hatchback' | 'minibus', { size: number; radius: number; stance: Stance }>
+> = {
 	hatchback: {
+		size: 1,
 		radius: 0.29,
 		stance: { body: [0.755, 1.81], track: 0.655, front: 1.13, rear: -1.05 },
 	},
-	minibus: { radius: 0.34, stance: { body: [0.95, 2.44], track: 0.82, front: 1.46, rear: -1.28 } },
+	minibus: {
+		size: 1.3,
+		radius: 0.34,
+		stance: { body: [0.95, 2.44], track: 0.82, front: 1.46, rear: -1.28 },
+	},
 };
 
 /** The materials that both vehicles share. */
@@ -366,9 +380,9 @@ function optionalModelPart(part: (name: string) => Part, name: string): Part | u
 	}
 }
 
-/** A loaded part as an instance part, with the place that its node gives it. */
-function trafficPartOf(part: Part, tint?: TintRole): TrafficPart {
-	const place = placed(part, [0, 0, 0], 0, 1);
+/** A loaded part as an instance part, with the place that its node gives it at the model's size. */
+function trafficPartOf(part: Part, tint?: TintRole, size = 1): TrafficPart {
+	const place = placed(part, [0, 0, 0], 0, size);
 	return {
 		mesh: part.mesh,
 		material: part.material,
@@ -390,12 +404,18 @@ function vehicleParts(
 	hidden: string[],
 	looks: VehicleLooks,
 ): TrafficPart[] {
-	const { radius, stance } = VEHICLES[name];
-	const parts: TrafficPart[] = [shadePart(ctx, stance)];
+	const { size, radius, stance } = VEHICLES[name];
+	const stands: Stance = {
+		body: [stance.body[0] * size, stance.body[1] * size],
+		track: stance.track * size,
+		front: stance.front * size,
+		rear: stance.rear * size,
+	};
+	const parts: TrafficPart[] = [shadePart(ctx, stands)];
 	const add = (id: string, tint?: TintRole, material?: Material): boolean => {
 		const found = optionalModelPart(part, `${name}-${id}`);
 		if (!found) return false;
-		parts.push({ ...trafficPartOf(found, tint), ...(material && { material }) });
+		parts.push({ ...trafficPartOf(found, tint, size), ...(material && { material }) });
 		hidden.push(`${name}-${id}`);
 		return true;
 	};
@@ -409,9 +429,17 @@ function vehicleParts(
 			const found = optionalModelPart(part, `${name}-${wheel.name}`);
 			if (found) {
 				parts.push({
-					...trafficPartOf(found),
+					...trafficPartOf(found, undefined, size),
 					material: looks.trim,
-					wheel: { radius, front: wheel.front },
+					wheel: {
+						radius: radius * size,
+						front: wheel.front,
+						axle: [
+							wheel.side * stands.track,
+							radius * size,
+							wheel.front ? stands.front : stands.rear,
+						],
+					},
 				});
 				hidden.push(`${name}-${wheel.name}`);
 			}
