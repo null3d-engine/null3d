@@ -866,7 +866,7 @@ export async function createGrass(ctx: SketchContext, options: GrassOptions): Pr
 		const tips = sway * change * (1 + 0.8 * sway * speed);
 		for (const entry of draws) entry.material.setSwaySpeed(0, tips);
 	};
-	setPace();
+	setPace(options.wind);
 	const setSwayDistance = (distance: number) => {
 		live('grass.setSwayDistance');
 		for (const entry of draws) entry.material.setUniform('swayDistance', distance);

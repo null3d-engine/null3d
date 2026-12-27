@@ -132,10 +132,10 @@ export const QUALITY_SETTINGS = {
 		changes: 'live',
 		values: { min: 1, max: 8, whole: true, heavierBelow: true },
 	},
-	// Whether a far cascade draws in every frame while a moving caster touches it. Every preset
-	// turns it on: a far cascade that keeps its turns leaves each moving shadow behind its caster
-	// until the next turn, and a camera high above a town sees nothing nearer than the far
-	// cascades. D-16 gives the figures.
+	// Whether a far cascade draws out of turn once a caster in it may have moved by a texel.
+	// Every preset turns it on: a far cascade that keeps its turns leaves each moving shadow behind
+	// its caster until the next turn, and a camera high above a town sees nothing nearer than the
+	// far cascades. D-528 gives the rule and the figures.
 	followMovingCasters: {
 		presets: [true, true, true, true],
 		changes: 'live',
@@ -555,11 +555,11 @@ export interface QualitySettings {
 	farCascadeInterval: number;
 	/**
 	 * True when a far shadow cascade draws before its turn once a caster in it may have moved by a
-	 * texel of its map since it last drew, so moving shadows stay under their casters. False keeps each far cascade to its
-	 * turns of `farCascadeInterval` frames: a moving shadow in a far cascade then trails its
-	 * caster by up to that many frames less one, and the frames draw fewer shadow passes. The
-	 * governor then leaves `farCascadeInterval` as set, so the trail never grows. Every preset turns
-	 * it on. It changes during play.
+	 * texel of its map since it last drew, so moving shadows stay under their casters. False keeps
+	 * each far cascade to its turns of `farCascadeInterval` frames: a moving shadow in a far
+	 * cascade then trails its caster by up to that many frames less one, and the frames draw fewer
+	 * shadow passes. The governor then leaves `farCascadeInterval` as set, so the trail never
+	 * grows. Every preset turns it on. It changes during play.
 	 */
 	followMovingCasters: boolean;
 	/**

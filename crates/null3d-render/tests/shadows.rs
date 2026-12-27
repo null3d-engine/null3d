@@ -890,6 +890,366 @@ fn far_cascades_cull_and_draw_in_turn_and_keep_their_layers_in_between() {
     assert_eq!(drawn(&world.step(&mut mock, false)).0.len(), 2);
 }
 
+/// The cascades that draw depth in a frame's list, given the layers from the first frame.
+fn cascade_draws(commands: &[(Op, Vec<u32>)], layers: &[u32]) -> Vec<usize> {
+    operands(commands, Op::BeginRenderPass)
+        .iter()
+        .filter(|pass| pass[0] == NO_TARGET)
+        .map(|pass| layers.iter().position(|&layer| layer == pass[2]).unwrap())
+        .collect()
+}
+
+#[test]
+fn a_caster_hidden_or_shown_through_its_parent_draws_every_cascade() {
+    let quality = ShadowQuality {
+        filter: 3,
+        far_interval: 2,
+        follow_movers: true,
+        ..ShadowQuality::default()
+    };
+    let mut world = shadowed(SUN);
+    world.renderer.settings_mut().set_shadow_quality(quality);
+    let ball = world.objects[2];
+    let parent = world.scene.reserve().unwrap();
+    world
+        .scene
+        .apply_commands(
+            &[
+                Command::create(
+                    parent,
+                    Handle::NONE,
+                    null3d_render::frame::NO_MESH,
+                    flags::VISIBLE,
+                ),
+                Command::set_parent_keeping_world(ball, parent),
+                Command::set_dynamic(ball, true),
+            ],
+            world.frame,
+        )
+        .unwrap();
+    let mut mock = MockBackend::default();
+    let first = world.step(&mut mock, true);
+    let layers: Vec<u32> = operands(&first, Op::CreateTextureView)
+        .iter()
+        .map(|view| view[0])
+        .collect();
+    assert_eq!(cascade_draws(&first, &layers), vec![0, 1, 2]);
+    assert_eq!(
+        cascade_draws(&world.step(&mut mock, false), &layers).len(),
+        2
+    );
+
+    world
+        .scene
+        .apply_commands(&[Command::set_visible(parent, false)], world.frame)
+        .unwrap();
+    let hidden = world.step(&mut mock, false);
+    assert_eq!(
+        cascade_draws(&hidden, &layers),
+        vec![0, 1, 2],
+        "hiding a child's parent draws every cascade at once"
+    );
+    assert_eq!(
+        cascade_draws(&world.step(&mut mock, false), &layers).len(),
+        2
+    );
+
+    world
+        .scene
+        .apply_commands(&[Command::set_visible(parent, true)], world.frame)
+        .unwrap();
+    let shown = world.step(&mut mock, false);
+    assert_eq!(
+        cascade_draws(&shown, &layers),
+        vec![0, 1, 2],
+        "showing a child's parent draws every cascade at once"
+    );
+    assert_eq!(
+        cascade_draws(&world.step(&mut mock, false), &layers).len(),
+        2
+    );
+}
+
+#[test]
+fn a_static_caster_that_appears_or_vanishes_draws_every_cascade() {
+    let quality = ShadowQuality {
+        filter: 3,
+        far_interval: 2,
+        follow_movers: true,
+        ..ShadowQuality::default()
+    };
+    let mut world = shadowed(SUN);
+    world.renderer.settings_mut().set_shadow_quality(quality);
+    let mut mock = MockBackend::default();
+    let first = world.step(&mut mock, true);
+    let layers: Vec<u32> = operands(&first, Op::CreateTextureView)
+        .iter()
+        .map(|view| view[0])
+        .collect();
+    assert_eq!(
+        cascade_draws(&world.step(&mut mock, false), &layers).len(),
+        2
+    );
+
+    let caster = world.add_object_at(&base_box(), Shading::Lit, 0, [1.0, 0.0, 0.0]);
+    world
+        .scene
+        .apply_commands(
+            &[Command::set_flags(
+                caster,
+                flags::CAST_SHADOWS,
+                flags::CAST_SHADOWS,
+            )],
+            world.frame,
+        )
+        .unwrap();
+    let created = world.step(&mut mock, true);
+    assert_eq!(
+        cascade_draws(&created, &layers),
+        vec![0, 1, 2],
+        "a new static caster draws every cascade at once"
+    );
+    assert_eq!(
+        cascade_draws(&world.step(&mut mock, false), &layers).len(),
+        2
+    );
+
+    world
+        .scene
+        .apply_commands(&[Command::set_visible(caster, false)], world.frame)
+        .unwrap();
+    let hidden = world.step(&mut mock, false);
+    assert_eq!(
+        cascade_draws(&hidden, &layers),
+        vec![0, 1, 2],
+        "hiding a static caster draws every cascade at once"
+    );
+    assert_eq!(
+        cascade_draws(&world.step(&mut mock, false), &layers).len(),
+        2
+    );
+
+    world
+        .scene
+        .apply_commands(&[Command::set_visible(caster, true)], world.frame)
+        .unwrap();
+    let shown = world.step(&mut mock, false);
+    assert_eq!(
+        cascade_draws(&shown, &layers),
+        vec![0, 1, 2],
+        "showing a static caster draws every cascade at once"
+    );
+    assert_eq!(
+        cascade_draws(&world.step(&mut mock, false), &layers).len(),
+        2
+    );
+
+    world
+        .scene
+        .apply_commands(&[Command::set_layers(caster, 0)], world.frame)
+        .unwrap();
+    let left = world.step(&mut mock, false);
+    assert_eq!(
+        cascade_draws(&left, &layers),
+        vec![0, 1, 2],
+        "a caster that leaves the light's layers draws every cascade at once"
+    );
+    assert_eq!(
+        cascade_draws(&world.step(&mut mock, false), &layers).len(),
+        2
+    );
+
+    world
+        .scene
+        .apply_commands(&[Command::set_layers(caster, DEFAULT_LAYERS)], world.frame)
+        .unwrap();
+    let back = world.step(&mut mock, false);
+    assert_eq!(
+        cascade_draws(&back, &layers),
+        vec![0, 1, 2],
+        "a caster that joins the light's layers draws every cascade at once"
+    );
+    assert_eq!(
+        cascade_draws(&world.step(&mut mock, false), &layers).len(),
+        2
+    );
+
+    world
+        .scene
+        .apply_commands(&[Command::destroy(caster)], world.frame)
+        .unwrap();
+    let gone = world.step(&mut mock, true);
+    assert_eq!(
+        cascade_draws(&gone, &layers),
+        vec![0, 1, 2],
+        "a destroyed static caster draws every cascade at once"
+    );
+}
+
+#[test]
+fn batch_rows_that_leave_or_join_a_far_cascade_draw_it_at_once() {
+    let quality = ShadowQuality {
+        filter: 3,
+        far_interval: 4,
+        follow_movers: true,
+        ..ShadowQuality::default()
+    };
+    let mut world = World::build_still(GpuDrivenRenderer::new(RendererConfig::default()));
+    let [lit_box, unlit_box, ball, _] = world.objects[..] else {
+        panic!("four objects")
+    };
+    let both = flags::CAST_SHADOWS | flags::RECEIVE_SHADOWS;
+    world
+        .scene
+        .apply_commands(
+            &[
+                Command::set_flags(lit_box, both, both),
+                Command::set_flags(ball, both, both),
+                Command::set_flags(unlit_box, flags::RECEIVE_SHADOWS, flags::RECEIVE_SHADOWS),
+            ],
+            world.frame,
+        )
+        .unwrap();
+    world.renderer.settings_mut().set_sun_shadow(Some(SUN));
+    world.renderer.settings_mut().set_shadow_quality(quality);
+    let batch = world.batches.get_mut(world.batch).unwrap();
+    batch.set_shadows(flags::CAST_SHADOWS);
+    batch.scales_mut().fill(1.0);
+    for (row, at) in batch
+        .positions_mut()
+        .as_chunks_mut::<3>()
+        .0
+        .iter_mut()
+        .enumerate()
+        .take(8)
+    {
+        at.copy_from_slice(&[FAR_CARD[0] + row as f32 * 0.1, FAR_CARD[1], FAR_CARD[2]]);
+    }
+    batch.set_active_count(8).unwrap();
+    let mut mock = MockBackend::default();
+    let first = world.step(&mut mock, true);
+    let layers: Vec<u32> = operands(&first, Op::CreateTextureView)
+        .iter()
+        .map(|view| view[0])
+        .collect();
+    // The far cascade is cascade 2, due when the frame number is 1 modulo 4.
+    let advance_off_turn = |world: &mut World, mock: &mut MockBackend| {
+        while world.frame % 4 == 1 {
+            let _ = world.step(mock, false);
+        }
+    };
+    advance_off_turn(&mut world, &mut mock);
+    world
+        .batches
+        .get_mut(world.batch)
+        .unwrap()
+        .set_active_count(4)
+        .unwrap();
+    let removed = world.step(&mut mock, false);
+    assert!(
+        cascade_draws(&removed, &layers).contains(&2),
+        "rows that leave the far cascade draw it at once: {:?}",
+        cascade_draws(&removed, &layers)
+    );
+    advance_off_turn(&mut world, &mut mock);
+    world
+        .batches
+        .get_mut(world.batch)
+        .unwrap()
+        .set_active_count(8)
+        .unwrap();
+    let added = world.step(&mut mock, false);
+    assert!(
+        cascade_draws(&added, &layers).contains(&2),
+        "rows that join the far cascade draw it at once: {:?}",
+        cascade_draws(&added, &layers)
+    );
+}
+
+#[test]
+fn batch_rows_that_change_while_the_light_ignores_them_leave_far_cascades_alone() {
+    let quality = ShadowQuality {
+        filter: 3,
+        far_interval: 4,
+        follow_movers: true,
+        ..ShadowQuality::default()
+    };
+    let mut world = World::build_still(GpuDrivenRenderer::new(RendererConfig::default()));
+    let [lit_box, unlit_box, ball, _] = world.objects[..] else {
+        panic!("four objects")
+    };
+    let both = flags::CAST_SHADOWS | flags::RECEIVE_SHADOWS;
+    world
+        .scene
+        .apply_commands(
+            &[
+                Command::set_flags(lit_box, both, both),
+                Command::set_flags(ball, both, both),
+                Command::set_flags(unlit_box, flags::RECEIVE_SHADOWS, flags::RECEIVE_SHADOWS),
+            ],
+            world.frame,
+        )
+        .unwrap();
+    world.renderer.settings_mut().set_sun_shadow(Some(SUN));
+    world.renderer.settings_mut().set_shadow_quality(quality);
+    let batch = world.batches.get_mut(world.batch).unwrap();
+    batch.set_shadows(flags::CAST_SHADOWS);
+    batch.scales_mut().fill(1.0);
+    for (row, at) in batch
+        .positions_mut()
+        .as_chunks_mut::<3>()
+        .0
+        .iter_mut()
+        .enumerate()
+        .take(8)
+    {
+        at.copy_from_slice(&[FAR_CARD[0] + row as f32 * 0.1, FAR_CARD[1], FAR_CARD[2]]);
+    }
+    batch.set_active_count(8).unwrap();
+    let mut mock = MockBackend::default();
+    let first = world.step(&mut mock, true);
+    let layers: Vec<u32> = operands(&first, Op::CreateTextureView)
+        .iter()
+        .map(|view| view[0])
+        .collect();
+    let advance_off_turn = |world: &mut World, mock: &mut MockBackend| {
+        while world.frame % 4 == 1 {
+            let _ = world.step(mock, false);
+        }
+    };
+    advance_off_turn(&mut world, &mut mock);
+    world.batches.get_mut(world.batch).unwrap().set_layers(0);
+    let hidden = world.step(&mut mock, false);
+    assert!(
+        cascade_draws(&hidden, &layers).contains(&2),
+        "a batch that leaves the light's layers draws the far cascade at once"
+    );
+    advance_off_turn(&mut world, &mut mock);
+    world
+        .batches
+        .get_mut(world.batch)
+        .unwrap()
+        .set_active_count(4)
+        .unwrap();
+    let changed = world.step(&mut mock, false);
+    assert!(
+        !cascade_draws(&changed, &layers).contains(&2),
+        "rows that change in a batch the light ignores leave the far cascade to its turns: {:?}",
+        cascade_draws(&changed, &layers)
+    );
+    advance_off_turn(&mut world, &mut mock);
+    world
+        .batches
+        .get_mut(world.batch)
+        .unwrap()
+        .set_layers(DEFAULT_LAYERS);
+    let back = world.step(&mut mock, false);
+    assert!(
+        cascade_draws(&back, &layers).contains(&2),
+        "a batch that rejoins the light's layers draws the far cascade at once"
+    );
+}
+
 /// A frame's count of the far cascade's depth passes over a run, with a card of `features` at
 /// `position`, whose vertex offset sways out to `sway` meters, or at every distance for 0.
 fn far_cascade_draws(features: u32, position: [f32; 3], sway: f32) -> usize {
