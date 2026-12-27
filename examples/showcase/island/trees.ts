@@ -1380,7 +1380,7 @@ export async function createTrees(
 	const town = townGrowth();
 	if (vines) {
 		const yards = [...shrubs.filter(inTown), ...fit.thin(town.shrubs, treeShare).map(footed)];
-		standVines(ctx, sway, vines, vinePlaces(HOUSE_LOTS, yards, drawnGround));
+		standVines(ctx, sway, vines, vinePlaces(HOUSE_LOTS, yards, drawnGround), fit, treeShare);
 	}
 	// The bushes in flower stand where people planted them, by the houses and along the roads.
 	const planted = shrubs.filter((spot) => !spot.wild);
