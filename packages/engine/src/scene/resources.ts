@@ -2060,8 +2060,9 @@ export interface DepthBias {
  * On tiled stone, plaster and ground standard materials, set `hexTiling: true` as the default
  * practice. Leave it off for maps whose direction must follow the mesh, such as wood grain, and
  * for cloth weave, cutout cards, foam and decals. A material whose normal map's slot holds a
- * height map (`bumpMap` or `displacementMap`), or that has a `lightMap`, keeps the plain read:
- * those maps stay on the mesh's grid and cannot turn with the color pattern.
+ * height map (`bumpMap` or `displacementMap`), one with a `displacementMap` beside a `normalMap`,
+ * or one with a `lightMap`, keeps the plain read: those maps stay on the mesh's grid and cannot
+ * turn with the color pattern.
  *
  * @category api/materials
  */
@@ -2330,8 +2331,9 @@ export interface StandardValues extends MaterialOptions {
 	 * The engine's default is false, which reads each map once, so directional and cutout maps keep
 	 * their own grid. For tiled stone, plaster and ground standard materials, `hexTiling: true` is
 	 * the default practice; leave it off for directional maps, cloth weave, cutout cards, foam and
-	 * decals. A material with `bumpMap`, `displacementMap` or `lightMap` keeps the plain read while
-	 * hex tiling is set, because those maps stay on the mesh's grid. Each active map costs three
+	 * decals. A material with `bumpMap`, `displacementMap` (also beside a `normalMap`) or `lightMap`
+	 * keeps the plain read while hex tiling is set, because those maps stay on the mesh's grid. Each
+	 * active map costs three
 	 * reads in place of one; `false` or a strength of 0 restores the ordinary picture. Change it
 	 * later with `set`.
 	 */

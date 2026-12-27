@@ -1,9 +1,10 @@
 // A tiled stone wall for the hex-tiling image test: periodic color, normal, roughness and
 // occlusion maps on a large plane. ?hex=off reads each map once; the default reads each through
 // three hex-tiled copies. ?strength= and ?scale= pass the hex-tiling settings. ?maps= picks a map
-// set: all (default), color, normal, roughness, ao, anisotropy, bump, displacement or light. The
-// bump, displacement and light sets pair a color map with a map that stays on the mesh's grid, so
-// hex tiling is ignored for them.
+// set: all (default), color, normal, roughness, ao, anisotropy, bump, displacement,
+// displacement-normal, displacement-normal-parallax or light. The bump, displacement and light
+// sets pair a color map with a map that stays on the mesh's grid, so hex tiling is ignored for
+// them, with or without a normal map beside a displacement map and with or without parallax.
 import { defineSketch, type HexTiling } from '@null3d/engine';
 import { HEX_SIZE, hexMapData } from './hex-tiling-maps.ts';
 
@@ -84,6 +85,18 @@ export default defineSketch(({ scene, materials, geometry, textures }) => {
 					...(MAPS === 'bump' ? { map, bumpMap: normalMap, bumpScale: 1.5 } : {}),
 					...(MAPS === 'displacement'
 						? { map, displacementMap: normalMap, displacementScale: 0.15, parallax: true }
+						: {}),
+					...(MAPS === 'displacement-normal'
+						? { map, normalMap, displacementMap: normalMap, displacementScale: 0.15 }
+						: {}),
+					...(MAPS === 'displacement-normal-parallax'
+						? {
+								map,
+								normalMap,
+								displacementMap: normalMap,
+								displacementScale: 0.15,
+								parallax: true,
+							}
 						: {}),
 					...(MAPS === 'light' ? { map, lightMap } : {}),
 				});

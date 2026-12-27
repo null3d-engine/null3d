@@ -398,6 +398,9 @@ const NOTHING_SHOWN_SRGB: vec3f = vec3f(0.05, 0.1, 0.4);
 #ifdef MAPS
 /// The material that the pixel shows, which names the transforms that its row keeps for its maps.
 var<private> map_material: u32;
+/// True when the pixel's material has a ready displacement map. Its layer lives in the material's
+/// custom values; a normal map in its own slot leaves no row flag for it.
+var<private> map_displaces: bool;
 /// The scale of the light map's texture coordinates along u and v, then their offset along u and
 /// v, which the fragment shader reads once.
 var<private> light_map_uv: vec4f;
@@ -854,8 +857,9 @@ fn hex_taps(base: MapUv, strength: f32, scale: f32) -> HexTaps {
 }
 
 /// True when the material's maps can turn in hex cells. A height map in the normal map's slot
-/// drives vertex displacement or relief on the mesh's own grid, and a baked light map holds
-/// world-space light; neither can turn with the color pattern, so those materials keep the plain
+/// drives vertex displacement or relief on the mesh's own grid; a displacement map moves vertices
+/// and relief even beside a normal map, where no row flag marks it; and a baked light map holds
+/// world-space light. None can turn with the color pattern, so those materials keep the plain
 /// read. A decal projects its maps over a box rather than tiling them, so its maps keep the plain
 /// read too.
 fn hex_material_ok(flags: u32) -> bool {
@@ -863,6 +867,9 @@ fn hex_material_ok(flags: u32) -> bool {
     return false;
 #else
     if (flags & (BUMP_MAP | HEIGHT_NORMALS)) != 0u {
+        return false;
+    }
+    if map_displaces {
         return false;
     }
 #ifndef COAT_SHEEN
@@ -3681,6 +3688,7 @@ fn load_cut_values(in: VertexOut) {
     material_row = material_of(in.material);
 #ifdef MAPS
     map_material = in.material;
+    map_displaces = map_ready(custom_value(map_material, 0u).x);
 #endif
 #ifdef ALPHA_HASH
     hash_place = in.mesh_place;

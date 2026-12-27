@@ -151,7 +151,13 @@ for (const tier of TIERS)
 for (const tier of TIERS)
 	test(`hex tiling stays off beside a height or light map on ${tier}`, async ({ page }) => {
 		test.setTimeout(300_000);
-		for (const maps of ['bump', 'displacement', 'light'] as const) {
+		for (const maps of [
+			'bump',
+			'displacement',
+			'displacement-normal',
+			'displacement-normal-parallax',
+			'light',
+		] as const) {
 			const on = await draw(page, tier, `?maps=${maps}`);
 			const off = await draw(page, tier, `?maps=${maps}&hex=off`);
 			expect(changed(on, off, 0), `a ${maps} material draws the plain read`).toBe(0);

@@ -11,7 +11,7 @@ How should the standard material hide the repeat of a tiled map? It must add no 
 ## Rule
 
 - Every surface map that shades the surface reads through the same three-cell lattice and blend. The material's own map transforms apply first.
-- A map that holds geometry or baked light keeps the plain read. This covers `bumpMap`, `displacementMap` with or without `parallax`, `lightMap` and `lightMapDirection`. A height map moves vertices or depth on the mesh's grid. A light map belongs to a baked layout. Turning either per cell would break the geometry or bake it describes. A standard material with one keeps the plain read while `hexTiling` is set. A decal ignores `hexTiling` too. A custom material rejects it in a development build.
+- A map that holds geometry or baked light keeps the plain read. This covers `bumpMap`, `displacementMap` with or without `parallax` and beside a normal map, `lightMap` and `lightMapDirection`. A height map moves vertices or depth on the mesh's grid. A light map belongs to a baked layout. Turning either per cell would break the geometry or bake it describes. A standard material with one keeps the plain read while `hexTiling` is set. A decal ignores `hexTiling` too. A custom material rejects it in a development build.
 - The setting is a pair of material values, not a shader permutation word. A material without hex tiling pays the branch that skips it and no extra reads.
 - Strength runs from 0 to 1. A strength of 0 draws exactly as hex tiling off. Scale is above 0. Defaults are strength 1 and scale 1, one cell to a map repeat.
 - On tiled stone, plaster and ground standard materials, setting `hexTiling: true` is the default practice. Leave it off for directional maps such as wood grain, cloth weave, cutout cards, foam and decals. The engine default stays false so those maps keep their own grid.
@@ -24,7 +24,7 @@ How should the standard material hide the repeat of a tiled map? It must add no 
 | Repeat difference across one map repeat, left wall of the test sketch, 320 × 180 (mean RGB levels) | 3.7 | 31.5 | Mac, Chrome, WebGPU, compatibility mode and WebGL2 |
 | Pixels that differ between strength 0 and off (320 × 180) | 0 | 0 | Mac, Chrome, all three paths |
 | Isolated map change share at 320 × 180, normal / roughness / occlusion | 0 | 0.88 / 0.49 / 0.064 WebGPU; 0.87 / 0.49 / 0.054 compatibility; 0.87 / 0.42 / 0.006 WebGL2 | Mac, Chrome, `?maps=normal`, `roughness`, `ao` |
-| Pixels that change on a bump, displacement with parallax or light-map material | 0 | 0 | Mac, Chrome, all three paths |
+| Pixels that change on a bump, displacement (alone, or beside a normal map, with or without parallax) or light-map material | 0 | 0 | Mac, Chrome, all three paths |
 | Anisotropy map change share, 320 × 180, constant direction map | 0 | 0.85 WebGPU, 0.85 compatibility, 0.84 WebGL2 | Mac, Chrome, `?maps=anisotropy` |
 | Mean channel difference from WebGPU, same picture (levels out of 255) | 0 | 0.36 compatibility, 0.76 WebGL2 | Mac, Chrome |
 | Pixels that differ from WebGPU by more than 16 levels at 320 × 180 | 0 | 0 compatibility, 0.017% WebGL2 | Mac, Chrome |
@@ -46,7 +46,7 @@ The lattice hash, weights and continuity checks, and the anisotropy direction fa
 
 The test sketch's wall repeats a bright fleck and a wavy light-and-dark pattern every tile when off. With hex tiling on, the flecks fall at different angles and positions in each cell. The wavy bands cross without a grid, and the three-cell weights leave no seam. The normal map keeps the same cells as the color map, so the relief of each cell turns with its color. Strength 0 or `hexTiling: false` restores the old picture exactly.
 
-A material with a bump map, a displacement map with or without parallax, or a light map stays on the plain read. Its relief and baked light therefore stay aligned with its color map. The image test checks that each draws identically with hex tiling on and off on all three paths.
+A material with a bump map, a displacement map with or without parallax and even beside a normal map, or a light map stays on the plain read. Its relief and baked light therefore stay aligned with its color map. The image test checks that each draws identically with hex tiling on and off on all three paths.
 
 The anisotropy map turns each tap's direction back into the map's first coordinates before the blend. Where the turned directions cancel, the lobe fades by the summed length of the blended vector. A sum shorter than a small threshold takes the first tap's direction, so a zero direction never reaches the shading. The test map points one way everywhere, so its cells cancel in many places; the picture changes and draws a valid direction on all three paths.
 
