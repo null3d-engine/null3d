@@ -219,7 +219,7 @@ Interaction:
 | Labels above objects | `ui.trackLabel` in the sketch, `engine.labels.bind` on the page | `api/ui` |
 | A product or marketing page | Fallback page first, stills and no loader, the canvas at `engine.settled`, pause off screen | `guides/content-pages`, `references/content-pages.md` |
 | A scene on an existing website | Engine and sketch as one static folder; start before hydration (section 3) | `guides/existing-websites` |
-| Accessibility and reduced motion | Meaning in HTML around the canvas; `preferences.reducedMotion` brings decorative motion to rest | `guides/accessibility` |
+| Accessibility and reduced motion | Meaning in HTML around the canvas; `preferences.reducedMotion`; the sketch stops decorative motion | `guides/accessibility` |
 
 Effects:
 
@@ -231,7 +231,7 @@ Effects:
 | Color grading from a `.cube` or `.3dl` file, and a vignette | `post.set({ lut: await assets.loadLut(url), vignette: { intensity, size } })` | `api/post`, `api/assets` |
 | Color grading made in code, with no file | `post.set({ lut: await assets.lutFromData({ size, data }) })`: three numbers per texel, red fastest, as a `.cube` file | `api/assets` |
 | Outlines around chosen meshes | `post.set({ outline: { color, width } })` and `mesh.setOutlined(true)` | `api/post`, `api/objects` |
-| Ambient occlusion | `post.set({ ao: { radius, intensity } })`, with `quality.set({ aoScale: 0.5 })` on phones and tablets | `api/post`, `concepts/post-processing` |
+| Ambient occlusion | `post.set({ ao: { radius, intensity } })`, with `quality.set({ aoScale: 0.5 })` if frames run slow | `api/post`, `concepts/post-processing` |
 | Wet streets, polished floors and metal that reflect the scene | `post.set({ ssr: { maxDistance, thickness } })` with smooth materials; `ssrScale` 0 on Low; an environment shows where rays miss. A flat mirror: a reflection pass | `api/post`, `concepts/post-processing` |
 | Depth of field, a camera's lens | `camera.setFocalLength(mm)` and `post.set({ dof: { aperture, focusDistance or focusPoint } })`; quality setting `dofSamples`, 0 on Low | `api/post`, `api/cameras`, `concepts/post-processing` |
 | Motion blur | `post.set({ motionBlur })`, `post.cut()` | `api/post` |
