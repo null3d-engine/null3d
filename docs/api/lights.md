@@ -144,7 +144,7 @@ A rectangle light can show a picture over its area, such as a shop window or a s
 
 The color and intensity tint the picture, and the light gives out its intensity times the picture's average color. A mostly dark picture, such as thin neon tubes on black, lights little around it, so paint a faint glow around the tubes to light more. Pictures follow the same limits as [spot light maps](#spot-light-maps).
 
-`setImage(null)` goes back to one color. A new picture allocates and takes up to a few tens of milliseconds, so set it at setup or now and then. A copy that [`scene.clone`](scene.md#models-and-copies) makes shows the same picture from a place of its own, as for [spot light maps](#spot-light-maps).
+`setImage(null)` goes back to one color. A new picture allocates and takes up to a few tens of milliseconds, so set it at setup or now and then. A copy that [`scene.clone`](scene.md#models-and-copies) makes shows the same picture from the same place, as for [spot light maps](#spot-light-maps).
 
 <details>
 <summary>Technical details: what area lights download</summary>
@@ -328,6 +328,10 @@ Code that draws a picture, such as a canvas or a generated pattern, gives its sR
 ## Patterns of real lamps
 
 A real lamp is not the same in every direction. A wall lamp throws a cone with a ring up the wall, and a street lamp throws most of its light along the road. Lamp makers publish this as a photometric file, with the ending `.ies`. `readLampFile` reads such a file into a pattern for a point light's `map`. It is in an entry point of its own, `@null3d/engine/lamps`, so a page that does not import it downloads none of it. [lamp-file.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/lamps/lamp-file.ts) is the reader.
+
+![A wall lamp's two cones and ring on the wall, ceiling and floor, two street lamps with one pattern and one turned, a spot light's flat picture and a plain point light, with a post's shadow across the floor.](../images/api/lights/lamp-pattern.webp)
+
+A wall lamp's cones and ring, two street lamps that share a pattern, and a spot light.
 
 ```ts
 import { defineSketch } from '@null3d/engine';

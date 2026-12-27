@@ -1,8 +1,9 @@
 // The images of lights: a picture that a rectangle light shows over its area, such as a shop
 // window or a screen, that a spot light projects over its cone, such as a gobo pattern (decision
-// record D-145), or the pattern of a real lamp that a point light throws in every direction. The engine keeps each image as a layer of the light tables' texture, in linear
-// half floats with every mip level, so the shaders read a sharp image in a mirror-like reflection
-// and a blurred one in a rough surface. A picture keeps its detail up to the largest image size,
+// record D-145), or the pattern of a real lamp that a point light throws in every direction. The
+// engine keeps each image as a layer of the light tables' texture, in linear half floats with
+// every mip level, so the shaders read a sharp image in a mirror-like reflection and a blurred one
+// in a rough surface. A picture keeps its detail up to the largest image size,
 // and a smaller one costs less memory. This module turns the sketch's pixels into those
 // texels.
 

@@ -5,6 +5,12 @@
 		"date": "2026-12-23",
 		"reason": "drawn on a Mac's SwiftShader with CI=1 after the demo's ground took full material maps and its view moved to the lake; CI's own drawing replaces it if it differs"
 	},
+	"chromium-swiftshader/compat/lamp-pattern.png": {
+		"test": "lamp-pattern",
+		"tier": "compat",
+		"date": "2026-12-26",
+		"reason": "drawn on a Mac's SwiftShader with CI=1 for a new test; CI's own drawing replaces it if it differs"
+	},
 	"chromium-swiftshader/compat/terrain-maps-low.png": {
 		"test": "terrain-maps-low",
 		"tier": "compat",
@@ -40,6 +46,12 @@
 		"tier": "webgl2",
 		"date": "2026-10-25",
 		"reason": "drawn on a Mac's SwiftShader with CI=1 from the branch that moved the picture; the branch was not pushed yet, so no CI run could draw it"
+	},
+	"chromium-swiftshader/webgl2/lamp-pattern.png": {
+		"test": "lamp-pattern",
+		"tier": "webgl2",
+		"date": "2026-12-26",
+		"reason": "drawn on a Mac's SwiftShader with CI=1 for a new test; CI's own drawing replaces it if it differs"
 	},
 	"chromium-swiftshader/webgl2/proto-ao-bitmask-quarter.png": {
 		"test": "proto-ao-bitmask-quarter",
@@ -214,6 +226,12 @@
 		"tier": "webgpu",
 		"date": "2026-12-07",
 		"reason": "a new test: the branch has had no CI run that drew it; replace with CI's drawing"
+	},
+	"chromium-swiftshader/webgpu/lamp-pattern.png": {
+		"test": "lamp-pattern",
+		"tier": "webgpu",
+		"date": "2026-12-26",
+		"reason": "drawn on a Mac's SwiftShader with CI=1 for a new test; CI's own drawing replaces it if it differs"
 	},
 	"chromium-swiftshader/webgpu/lens-aberration.png": {
 		"test": "lens-aberration",

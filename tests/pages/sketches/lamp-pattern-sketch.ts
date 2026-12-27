@@ -20,10 +20,10 @@ export default defineSketch(({ scene, materials, geometry }) => {
 
 	const stone = materials.standard({ color: '#b9b4aa', roughness: 0.9 });
 	const slab = geometry.box({ width: 20, height: 0.2, depth: 8 });
-	scene.createMesh({ mesh: slab, material: stone, position: [0, -0.1, 0] });
-	scene.createMesh({ mesh: slab, material: stone, position: [0, 5.1, 0] });
+	scene.createMesh({ mesh: slab, material: stone, position: [0, -0.1, 0], receiveShadows: true });
+	scene.createMesh({ mesh: slab, material: stone, position: [0, 5.1, 0], receiveShadows: true });
 	const wall = geometry.box({ width: 20, height: 5, depth: 0.2 });
-	scene.createMesh({ mesh: wall, material: stone, position: [0, 2.5, -4.1] });
+	scene.createMesh({ mesh: wall, material: stone, position: [0, 2.5, -4.1], receiveShadows: true });
 
 	const wallLamp = readLampFile(lampText(wallStrength, 5, 0));
 	const street = readLampFile(lampText(streetStrength, 5, 15));

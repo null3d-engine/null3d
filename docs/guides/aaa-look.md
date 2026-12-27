@@ -109,7 +109,8 @@ The numbers are a first guess. Set them on full-size pictures of your own scene.
 | One finer shadow for the main subject | A statue, a car or a character close to the camera | `sun.setShadow({ hero: mesh })` ([A hero shadow](../concepts/shadows.md#a-hero-shadow)) |
 | Many lamps | Streets, towns and halls | `scene.createPointLight` and `scene.createSpotLight` ([Lights](../api/lights.md)) |
 | Area lights | Windows, signs and long tubes | `scene.createRectAreaLight` and `scene.createTubeLight` ([Area lights](../api/lights.md#area-lights)) |
-| A picture in a lamp's light | Window frames, leaves and patterned lamps | `map` on a spot light ([Spot light maps](../api/lights.md#spot-light-maps)) |
+| A picture in a lamp's light | Window frames and leaves | `map` on a spot light ([Spot light maps](../api/lights.md#spot-light-maps)) |
+| Patterns of real lamps | Every wall lamp and street lamp close to a wall or a road | `readLampFile` and `map` on a point light ([Patterns of real lamps](../api/lights.md#patterns-of-real-lamps)) |
 | Ambient occlusion | Every scene | `post.set({ ao: { radius: 0.5 } })` ([Ambient occlusion](../api/post.md#ambient-occlusion)) |
 
 ## Sky and air

@@ -1678,6 +1678,19 @@
 		"verdict": "shots-api__raycast.md"
 	},
 	{
+		"id": "api/lights/lamp-pattern",
+		"pages": ["api/lights#Patterns of real lamps"],
+		"source": "reference",
+		"images": ["webgpu/lamp-pattern.png"],
+		"alt": "A wall lamp's two cones and ring on the wall, ceiling and floor, two street lamps with one pattern and one turned, a spot light's flat picture and a plain point light, with a post's shadow across the floor.",
+		"caption": "A wall lamp's cones and ring, two street lamps that share a pattern, and a spot light.",
+		"files": [
+			"tests/pages/sketches/lamp-pattern-sketch.ts",
+			"tests/image/references/chrome-real-gpu/webgpu/lamp-pattern.png"
+		],
+		"verdict": "shots-api__lights.md"
+	},
+	{
 		"id": "api/lights/lights-kinds",
 		"pages": ["api/lights#Kinds of light"],
 		"source": "reference",

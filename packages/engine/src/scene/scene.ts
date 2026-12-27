@@ -2953,9 +2953,10 @@ export class SpotLight extends Light {
 	 * sRGB pixels, or a texture that the engine copies once: a texture larger than 512 texels a
 	 * side is reduced, and one that changes every frame, such as a video's or a render pass's,
 	 * throws E1112, because the copy would show a single frame. The picture blurs where its detail
-	 * is finer than the screen's pixels, as on a surface far from the camera. Up to 32 lights show
-	 * pictures at once, and every kind of light shares those places. A new picture takes up to
-	 * a few tens of milliseconds, so set it at setup or now and then, not in every frame.
+	 * is finer than the screen's pixels, as on a surface far from the camera. Up to 32 pictures
+	 * show at once, and every kind of light shares those places. A copy, and a light that shows the
+	 * same lamp pattern, share one. A new picture takes up to a few tens of milliseconds, so set it
+	 * at setup or now and then, not in every frame.
 	 */
 	setMap(map: LightImagePixels | Texture | null): void {
 		if (map instanceof Texture) checkMapTexture('setMap', map, this);
@@ -3071,9 +3072,9 @@ export class RectAreaLight extends Light {
 	 * picture's average color, so a mostly dark picture lights little around it. The picture's top
 	 * row lies along the light's +Y axis, and it reads the right way round from the lit side. The
 	 * engine keeps the picture's detail up to 512 texels a side, so shiny surfaces show it sharp
-	 * and rough ones blurred. Up to 32 lights show pictures at once. A new picture allocates and
-	 * takes up to a few tens of milliseconds, so set it at setup or now and then, not in every
-	 * frame.
+	 * and rough ones blurred. Up to 32 pictures show at once, and every kind of light shares those
+	 * places. A copy shares its light's place. A new picture allocates and takes up to a few tens
+	 * of milliseconds, so set it at setup or now and then, not in every frame.
 	 */
 	setImage(image: LightImagePixels | null): void {
 		setLightPicture(this, image, 'setImage', false);
