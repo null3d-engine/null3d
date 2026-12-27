@@ -33,7 +33,7 @@ export interface Generators {
 
 /** Runs reflection probes' filters in a context. */
 export interface ProbeFilter {
-	/** Compiles the context's programs in the background where the context can. */
+	/** Compiles the host's programs in the background where the context can. */
 	prepare(host: ProgramHost): Promise<void>;
 	/**
 	 * Makes layer `layer` of `probes` from `faces`, the six capture views' images, through `chain`,
@@ -57,7 +57,7 @@ export interface ProbeFilter {
 	): void;
 }
 
-/** What a context keeps: the programs, the sampler and the texture unit the programs read. */
+/** What a program host keeps: the programs, the sampler and the texture unit the programs read. */
 interface Kept {
 	programs: Record<'gather' | 'prefilter', WebGLProgram>;
 	sampler: WebGLSampler;

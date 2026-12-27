@@ -1071,6 +1071,8 @@ export class SketchRunner {
 	 * the settings' pixel floor does not raise.
 	 */
 	private crashTier = false;
+	/** True once a sketch with `lowestTier: false` ended the tier, until a sketch that allows it starts. */
+	private tierLeft = false;
 	/** The GPU epoch whose start level the sketch has taken. */
 	private levelEpoch = 0;
 	/** The budgets' count of changes when the governor last took the steps that they allow. */
@@ -1709,13 +1711,41 @@ export class SketchRunner {
 	 */
 	private keepOutOfTier(): void {
 		const { governor } = this;
-		const { lowest, lowestYields } = this.sketch.quality;
 		governor.setLowestTier(false);
-		if (!governor.lowest || this.lossLevel !== 0 || (lowest && !lowestYields)) return;
+		if (!governor.lowest || this.lossLevel !== 0) return;
+		if (governor.pinned && !this.sketch.quality.lowestYields) return;
 		governor.leaveForSketch();
 		this.applyTierSettings();
 		// The settings gave the range back only now, so the scale rises after them.
 		governor.takeHighest();
+		this.tierLeft = true;
+	}
+
+	/**
+	 * Lets the lowest quality tier in for the sketch that a swap is about to start, unless the page's
+	 * switch keeps it out. A tier that only the sketch before it ended starts again, as a page's start
+	 * in it does: a heavy scene's first frame at the whole render scale can lose a small tablet's GPU.
+	 */
+	private allowTier(): void {
+		const { governor, quality } = this;
+		const { lowestAllowed, smallTablet, optionsAfterTier } = this.sketch.quality;
+		governor.setLowestTier(lowestAllowed !== false);
+		const again = this.tierLeft && !governor.lowest;
+		this.tierLeft = false;
+		if (!again) return;
+		const { settings } = quality;
+		const { minRenderScale, maxRenderScale } = settings;
+		this.tierRestore = tierRestoreSettings(settings);
+		governor.startLowest(thousandths(minRenderScale), thousandths(maxRenderScale));
+		const tier = lowestTierSettings(this.sketch.capabilities.tier, smallTablet, optionsAfterTier);
+		const floor = quality.owns('minRenderScale') ? minRenderScale : tier.minRenderScale;
+		const cap = Math.min(maxRenderScale, tier.maxRenderScale ?? 1);
+		void quality.setGoverned({
+			...tier,
+			minRenderScale: floor,
+			maxRenderScale: Math.max(cap, floor ?? 0),
+		});
+		this.applyTierSettings();
 	}
 
 	/** Reserves the first job worker for frames again, once a setup's loads end. */
@@ -2029,7 +2059,7 @@ export class SketchRunner {
 		try {
 			this.fixed = new FixedClock(options.fixedRate, options.maxFixedSteps);
 			if (options.lowestTier === false) this.keepOutOfTier();
-			else this.governor.setLowestTier(this.sketch.quality.lowestAllowed !== false);
+			else this.allowTier();
 			if (options.downloads !== undefined) {
 				const { pageUrl, listed = {} } = this.sketch;
 				listedAddresses(options.downloads, pageUrl);

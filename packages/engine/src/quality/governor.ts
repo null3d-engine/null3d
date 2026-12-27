@@ -391,7 +391,7 @@ export class Governor {
 	/** The time before which no entry into the tier follows an exit, in whole ms, or -1. */
 	private lowestWait = -1;
 	/** True when the page started in the tier, which the governor's own switch does not end. */
-	private pinned = false;
+	pinned = false;
 	/** The figures of the window to judge, by the `WINDOW_END` to `BUDGET_US` indices. */
 	readonly window = new Int32Array(BUDGET_US + 1);
 	private readonly state = new Int32Array(STATE_SIZE);

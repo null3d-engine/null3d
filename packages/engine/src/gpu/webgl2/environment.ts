@@ -9,7 +9,7 @@
 // any frame reads it. Each step waits for the GPU between the pack and the unpack: Firefox on a Mac
 // fills the pixel pack buffer late, and an unpack that does not wait reads the bytes that the
 // buffer held before. The GL objects of a map go at the end of the call; the programs and the
-// sampler stay for the next map in the context.
+// sampler stay for the next map of the same program host.
 //
 // A sky map runs in stages, which the engine core spreads over frames (D-118), each a few faces of
 // its draws, as `skyStages` plans them. Its texels wait in two pixel pack buffers: the chain's
@@ -77,8 +77,8 @@ export type LevelRead = (level: number, size: number) => void;
 /** A generator that fills every level of every face of a cube texture on the GPU. */
 export interface CubeGenerator {
 	/**
-	 * Compiles the context's programs in the background where the context can, so that the map
-	 * waits for no compile. A map in a context that has none compiles them at once.
+	 * Compiles the host's programs in the background where the context can, so that the map waits
+	 * for no compile. A map of a host that has none compiles them at once.
 	 */
 	prepare(host: ProgramHost): Promise<void>;
 	/**
@@ -130,7 +130,7 @@ export interface CubeGenerator {
 }
 
 /**
- * What a context keeps between maps: the programs, and the samplers of the cube textures and of
+ * What a program host keeps between maps: the programs, and the samplers of the cube textures and of
  * the panorama.
  */
 interface Kept {
