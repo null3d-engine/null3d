@@ -3153,13 +3153,15 @@ describe('SketchRunner', () => {
 			stopDrawing();
 		}
 	}
+	const LOW = { preset: 'low', settings: presetSettings('low', GOVERNED, 'webgpu') } as const;
 	/** A small tablet's start in the tier, which the engine chose or the page's switch asked for. */
 	const tierStart = (lowestYields: boolean): Partial<QualityStart> => {
-		const tier = lowestTierSettings('webgpu', true);
+		const tier = { ...GOVERNED, ...lowestTierSettings('webgpu', true) };
 		return {
-			settings: { ...MEDIUM.settings, ...tier },
+			preset: LOW.preset,
+			settings: { ...LOW.settings, ...tier },
 			options: tier,
-			optionsAfterTier: {},
+			optionsAfterTier: GOVERNED,
 			lowest: true,
 			lowestYields,
 			smallTablet: true,
@@ -3178,21 +3180,58 @@ describe('SketchRunner', () => {
 				expect(run.scale()).toBe(scale);
 			}));
 
-	it('starts in the tier again at a swap back from a sketch that ended it', () =>
+	for (const [where, quality] of [
+		['that started in it', tierStart(true)],
+		['whose governor entered it', { ...LOW, smallTablet: true }],
+	] as const)
+		it(`starts a small tablet ${where} in the tier again at each swap back from a sketch that ended it`, () =>
+			withSwaps(quality, async (run) => {
+				if (!run.governor.lowest) run.governor.enterLowest(0);
+				run.step();
+				for (let round = 0; round < 2; round++) {
+					await run.swap(false);
+					await run.swap(false);
+					expect([run.governor.lowest, run.scale()]).toEqual([false, 1000]);
+					await run.swap(true);
+					expect([run.governor.lowest, run.scale()]).toEqual([true, 500]);
+					const { shadowFilter, depthPrepass } = run.context.quality.settings;
+					expect([shadowFilter, depthPrepass]).toEqual([1, true]);
+				}
+				// The frames had room, so the governor gives back the settings from before the tier.
+				run.governor.exitLowest(0);
+				run.step();
+				expect(run.context.quality.settings).toEqual(LOW.settings);
+				// Only the governor ended the tier this time, so a later swap leaves it ended.
+				await run.swap(true);
+				expect(run.governor.lowest).toBe(false);
+			}));
+
+	for (const [why, quality, governor] of [
+		['on a device that is no small tablet', LOW, true],
+		['at a preset above Low', { smallTablet: true }, true],
+		['with the governor off, which alone could end it', tierStart(true), false],
+	] as const)
+		it(`does not start the tier again at a swap back ${why}`, () =>
+			withSwaps(quality, async (run) => {
+				if (!run.governor.lowest) run.governor.enterLowest(0);
+				run.step();
+				await run.swap(false);
+				await run.context.quality.set({ governor });
+				await run.swap(true);
+				expect([run.governor.lowest, run.scale()]).toEqual([false, 1000]);
+				if (!governor) return;
+				run.governor.enterLowest(0);
+				run.step();
+				await run.swap(false);
+				expect([run.governor.lowest, run.scale()]).toEqual([false, 1000]);
+			}));
+
+	it("keeps a sketch's own lowest scale where the tier starts again", () =>
 		withSwaps(tierStart(true), async (run) => {
 			await run.swap(false);
-			await run.swap(false);
-			expect([run.governor.lowest, run.scale()]).toEqual([false, 1000]);
+			await run.context.quality.set({ minRenderScale: 0.7 });
 			await run.swap(true);
-			expect([run.governor.lowest, run.scale()]).toEqual([true, 500]);
-			expect(run.context.quality.settings).toMatchObject({ shadowFilter: 1, depthPrepass: true });
-			// The frames had room, so the governor gives back the settings from before the tier.
-			run.governor.exitLowest(0);
-			run.step();
-			expect(run.context.quality.settings).toEqual(MEDIUM.settings);
-			// Only the governor ended the tier this time, so a later swap leaves it ended.
-			await run.swap(true);
-			expect(run.governor.lowest).toBe(false);
+			expect([run.governor.lowest, run.scale()]).toEqual([true, 700]);
 		}));
 
 	it('leaves a tier that the governor entered, at a swap to a sketch that keeps it out', async () => {
@@ -3205,7 +3244,8 @@ describe('SketchRunner', () => {
 				expect(run.governor.lowest).toBe(true);
 				await run.swap(false);
 				expect(run.governor.lowest).toBe(false);
-				expect(run.context.quality.settings.shadowFilter).toBe(MEDIUM.settings.shadowFilter);
+				const { shadowFilter } = quality.preset === 'low' ? LOW.settings : MEDIUM.settings;
+				expect(run.context.quality.settings.shadowFilter).toBe(shadowFilter);
 			});
 	});
 

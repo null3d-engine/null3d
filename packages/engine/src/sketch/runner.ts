@@ -1073,6 +1073,8 @@ export class SketchRunner {
 	private crashTier = false;
 	/** True once a sketch with `lowestTier: false` ended the tier, until a sketch that allows it starts. */
 	private tierLeft = false;
+	/** True where a sketch with `lowestTier: false` ends a tier that the governor did not enter itself. */
+	private tierYields = false;
 	/** The GPU epoch whose start level the sketch has taken. */
 	private levelEpoch = 0;
 	/** The budgets' count of changes when the governor last took the steps that they allow. */
@@ -1503,6 +1505,7 @@ export class SketchRunner {
 				thousandths(presetValue('maxRenderScale', preset, path)),
 			);
 			this.crashTier = sketch.quality.afterCrashes === true;
+			this.tierYields = sketch.quality.lowestYields === true;
 			this.tierRestore = tierRestoreSettings(
 				presetSettings(preset, sketch.quality.optionsAfterTier, path),
 			);
@@ -1713,7 +1716,7 @@ export class SketchRunner {
 		const { governor } = this;
 		governor.setLowestTier(false);
 		if (!governor.lowest || this.lossLevel !== 0) return;
-		if (governor.pinned && !this.sketch.quality.lowestYields) return;
+		if (governor.pinned && !this.tierYields) return;
 		governor.leaveForSketch();
 		this.applyTierSettings();
 		// The settings gave the range back only now, so the scale rises after them.
@@ -1723,21 +1726,24 @@ export class SketchRunner {
 
 	/**
 	 * Lets the lowest quality tier in for the sketch that a swap is about to start, unless the page's
-	 * switch keeps it out. A tier that only the sketch before it ended starts again, as a page's start
-	 * in it does: a heavy scene's first frame at the whole render scale can lose a small tablet's GPU.
+	 * switch keeps it out. On a small tablet at Low, a tier that only the sketch before it ended starts
+	 * again, as the page's start there does: a heavy scene's first frame at the whole render scale can
+	 * lose the GPU. The governor has to run, since only it can end the tier.
 	 */
 	private allowTier(): void {
 		const { governor, quality } = this;
 		const { lowestAllowed, smallTablet, optionsAfterTier } = this.sketch.quality;
 		governor.setLowestTier(lowestAllowed !== false);
-		const again = this.tierLeft && !governor.lowest;
+		const { settings } = quality;
+		const small = smallTablet === true && quality.preset === 'low' && settings.governor;
+		const again = this.tierLeft && small && !governor.lowest;
 		this.tierLeft = false;
 		if (!again) return;
-		const { settings } = quality;
+		this.tierYields = true;
 		const { minRenderScale, maxRenderScale } = settings;
 		this.tierRestore = tierRestoreSettings(settings);
 		governor.startLowest(thousandths(minRenderScale), thousandths(maxRenderScale));
-		const tier = lowestTierSettings(this.sketch.capabilities.tier, smallTablet, optionsAfterTier);
+		const tier = lowestTierSettings(this.sketch.capabilities.tier, true, optionsAfterTier);
 		const floor = quality.owns('minRenderScale') ? minRenderScale : tier.minRenderScale;
 		const cap = Math.min(maxRenderScale, tier.maxRenderScale ?? 1);
 		void quality.setGoverned({
