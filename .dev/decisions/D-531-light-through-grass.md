@@ -31,10 +31,10 @@ default on WebGPU, compatibility mode and WebGL2. "Affected" counts the pixels w
 moves by more than 0.004; "frame" is the mean linear brightness of the whole picture. The WebGPU
 rows follow. WebGL2 matches WebGPU within 0.01 of the affected ratio and 0.001 of the frame ratio.
 Compatibility mode caps the preset at Medium, so its grass draws 0.6 of the High count: its changed
-pixel shares are smaller (12.3% against 18.6% on Island park toward), its affected ratios are 0.05
-to 0.06 lower on Creek and 0.13 to 0.34 lower on vegetation-wind, and its frame ratios are up to
-0.017 higher (Creek bank toward 1.11 and 1.0020; Creek back 1.12 and 1.0041; vegetation-wind
-toward 1.90 and 1.0207; back 1.61 and 1.0302).
+pixel shares differ (12.3% against 18.6% on Island park toward; 3.1% against 2.2% on Creek toward
+and 3.5% against 2.2% behind), its affected ratios are 0.05 to 0.06 lower on Creek and 0.13 to 0.34
+lower on vegetation-wind, and its frame ratios are up to 0.017 higher (Creek bank toward 1.11 and
+1.0020; Creek back 1.12 and 1.0041; vegetation-wind toward 1.90 and 1.0207; back 1.61 and 1.0302).
 
 | Place and view | Changed pixels | Affected ratio | Frame ratio |
 | --- | --- | --- | --- |
