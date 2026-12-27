@@ -50,6 +50,7 @@ import {
 	TURF_STEP,
 	turf,
 } from './lawn';
+import { LEAF_LIGHT } from './leaf-light';
 import { unmirrored } from './mirror';
 import {
 	loadPlants,
@@ -906,19 +907,6 @@ const SWAY: Record<PlantKind, SwayLook> = {
 	oleander: { sway: 0.015, stiffness: 1.5, rustle: 0.02 },
 };
 
-/**
- * The light that comes through each plant's leaves, so a crown seen against the sky glows yellow-green
- * rather than standing black: the share that leaves the sunny side, and its linear color. Broad leaves
- * let the most through, and a cypress's scales and a pine's needles the least.
- */
-const LEAF_LIGHT: Record<PlantKind, NonNullable<SwayLook['translucency']>> = {
-	cypress: { share: 0.04, color: [0.62, 0.85, 0.25] },
-	'stone-pine': { share: 0.08, color: [0.72, 0.9, 0.34] },
-	olive: { share: 0.08, color: [0.8, 0.95, 0.5] },
-	'holm-oak': { share: 0.1, color: [0.74, 1, 0.28] },
-	// The flowers share the leaves' map, so the light keeps nearly all of its colors.
-	oleander: { share: 0.06, color: [0.95, 1, 0.8] },
-};
 /** How a plant's leaves move, and the light that comes through them. */
 const leafLook = (kind: PlantKind): SwayLook => ({ ...SWAY[kind], translucency: LEAF_LIGHT[kind] });
 
@@ -1159,6 +1147,7 @@ const SPIRE_SLIMMER = 0.24;
  */
 function standCards(
 	ctx: SketchContext,
+	kind: PlantKind,
 	card: PlantCard,
 	stands: readonly Stand[],
 	castShadows: boolean,
@@ -1181,7 +1170,8 @@ function standCards(
 		room: card.room,
 		depth: card.depth,
 		offset: card.offset,
-		roughness: card.roughness,
+		roughness: kind === 'oleander' ? card.roughness : 1,
+		leafLight: card.leafLight,
 		castShadows,
 		receiveShadows: true,
 	});
@@ -1269,7 +1259,7 @@ export async function createTrees(
 		// group's own wood and leaves draw only to its own switch, so a frame takes one group's
 		// cards rather than every tree of the species at once.
 		const stands = inOrder(grown);
-		const cards = standCards(ctx, card, stands, false).batch;
+		const cards = standCards(ctx, kind, card, stands, false).batch;
 		fit.rows(cards, stands, treeShare);
 		const pixels = kind === 'cypress' ? SPIRE_HAND_OVER_PIXELS : CARD_HAND_OVER_PIXELS;
 		const groups = handOverGroups(grown, cardHandOver(ctx, camera, card, grown, pixels));
@@ -1299,7 +1289,7 @@ export async function createTrees(
 			fit.rows(casters, stands, treeShare);
 			fit.drawn((zoom) => handOverMeshes(casters, reach(zoom) * CASTER_OVERLAP));
 		}
-		const casters = standCards(ctx, card, stands, true).batch;
+		const casters = standCards(ctx, kind, card, stands, true).batch;
 		casters.setLayers(CASTER_LAYER);
 		fit.rows(casters, stands, treeShare);
 		fit.drawn((zoom) => handOverCards(casters, reach(zoom)));

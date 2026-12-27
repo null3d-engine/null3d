@@ -18,7 +18,7 @@
 // travelled over its radius.
 
 import type { LoadGltfOptions, Material, Prefab, SketchContext, Texture } from '@null3d/engine';
-import type { OctahedralAtlas } from '@null3d/impostors';
+import type { ImpostorLeafLight, OctahedralAtlas } from '@null3d/impostors';
 import { type Part, partsOf, placed } from '../../lib/blender-models';
 import { sampleUrl } from '../../lib/samples';
 import { OBJECTS_MODEL } from './objects';
@@ -62,6 +62,8 @@ export interface PlantCard {
 	readonly offset: readonly [number, number, number];
 	/** The roughness that the cards light with: the plant's own, weighted by what the views show. */
 	readonly roughness: number;
+	/** The light that comes through the leaves, as the bake stored it beside the card. */
+	readonly leafLight?: ImpostorLeafLight;
 }
 
 /** One plant's parts: its swaying wood and leaves, and its far card. */
@@ -91,6 +93,7 @@ interface CardFigures {
 			readonly depth: number;
 			readonly offset: [number, number, number];
 			readonly roughness: number;
+			readonly leafLight?: ImpostorLeafLight;
 		}
 	>;
 }
@@ -198,6 +201,7 @@ async function cardOf(
 		depth: at.depth,
 		offset: at.offset,
 		roughness: at.roughness,
+		leafLight: at.leafLight,
 	};
 }
 
