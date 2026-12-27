@@ -1,16 +1,20 @@
 ---
 id: guides/aaa-look
 title: The AAA look
-summary: "The rendering techniques of the AAA look, grouped, with when to use it and the setting that turns it on, and what the engine does not have."
+summary: "Every rendering technique for the AAA look: what each one does, when a scene uses it and the setting that turns it on; what the presets turn off; what the engine does not have; and what a browser cannot run."
 ---
 
 # The AAA look
 
-Read this guide when you start a scene that must look like the best current games. It lists the engine's techniques, when a scene needs each one, and the setting that turns it on.
+Read this guide when you start a scene that must look like the best current games. It lists every technique for that look, says what each does, when a scene needs it, and gives the setting that turns it on.
 
-These techniques are not optional. Apply every one whose subject your scene contains, wherever the engine and the device can run it. Only a quality preset or the engine's quality control turns one off, while the scene runs, when the measured frame rate requires it.
+A scene that aims at AAA quality uses every technique in these tables by default. They are not optional extras or a menu to choose from by taste. Leave one out only when the scene has no subject for it, such as rain in a dry place. A quality preset or the engine's quality control also turns one off at runtime when the measured frame rate requires it.
 
-Many of them are off until you ask, because the engine does not know what your scene contains.
+Several techniques are off until you ask, because the engine does not know what your scene contains. Turn on every one whose subject is in the scene.
+
+The same standard applies to every device. There is no lighter look for phones. A quality preset changes how finely the engine draws the techniques, and the calibration picks the preset that holds the frame rate.
+
+The guide has four parts. It lists the techniques the engine has and the performance that keeps them on. It then gives the practices the engine leaves to you, and what the engine does not have with the nearest thing that works today.
 
 ## How to use the list
 
@@ -27,6 +31,7 @@ Some techniques do the same job, so a scene takes one of them at a time:
 - One tone curve.
 - The live sky or an HDRI as the scene's light.
 - MSAA, which the preset picks, or temporal anti-aliasing. Compare the two on a moving picture: the temporal one calms leaves and softens everything else.
+- A live sky's clouds or layered clouds at real heights for the sky's cloud picture. The cloud shadows and the sky's light under clouds work with both.
 
 A phone needs no list of its own. The same scene, with the same light and colors, runs there at a lower preset. Its first visit is shorter when many surfaces share a material and differ in values alone ([Fewer shader programs, a faster start](start-time.md#fewer-shader-programs-a-faster-start)).
 
@@ -46,6 +51,9 @@ export default defineSketch(async ({ scene, assets, textures, post }) => {
   const day = timeOfDay('afternoon', { model: 'physical' });
   scene.setBackground({ atmosphere: { ...day.atmosphere, cloudCoverage: 0.3 } });
   scene.setEnvironment(await assets.skyEnvironment());
+
+  // Cloud shade that drifts with the clouds, and dims the sky's light with them.
+  scene.setCloudShadows({ distance: 4000 });
 
   // A sun whose shadows soften with the distance to the object that casts them.
   scene.createDirectionalLight({
@@ -93,159 +101,369 @@ The numbers are a first guess. Set them on full-size pictures of your own scene.
 
 ## Light and shadow
 
-| Technique | When to use it | Setting |
-| --- | --- | --- |
-| Lights in real units | Scenes with a sun and lamps, or a day that passes | `ev100` in `post.set`, with lights in [lux and candela](../api/post.md#lights-in-real-units) |
-| Light from the sky | Every outdoor scene | `scene.setEnvironment(await assets.skyEnvironment())` ([The environment](../api/environment.md#the-environment)) |
-| Light from an HDRI | Products, rooms and scenes with a fixed hour | `assets.loadEnvironment` and `scene.setEnvironment` ([Environments](../api/assets.md#environments)) |
-| Bounce light that follows the sun | Every outdoor scene with shade | `liveBounce: true` in `bakeProbes` ([A bounce that follows the sun](../api/environment.md#a-bounce-that-follows-the-sun)) |
-| Reflections that dim in the shade | Wet stone, glass and metal in streets and under trees | It comes with `liveBounce` |
-| Bounce light in screen space | Colored surfaces close to each other | No call. The preset sets `bounceRays` ([Quality presets](../concepts/quality-presets.md#the-settings-of-each-preset)) |
-| Light maps | Fixed light on fixed walls, such as an interior | `assets.loadLightMap` ([Baked light](../api/assets.md#baked-light)) |
-| Reflection probes | Rooms, shaded streets and polished objects | `scene.createReflectionProbe` ([Reflection probes](../api/environment.md#reflection-probes)) |
-| Sun shadows | Every sunlit scene | `castShadows: true` on the directional light ([Shadows](../concepts/shadows.md)) |
-| Shadow edges that soften with distance | Tall objects in sun | `shadow: { angularSize: 0.0093 }` ([Soft edges](../concepts/shadows.md#soft-edges-that-follow-the-distance)) |
-| Ground that casts its own shadow | Ground meshes that are open sheets, over a cellar or under a low sun. Terrain does it by itself | `shadowSide: 'both'` on the ground's material ([Ground that casts shadows](../concepts/shadows.md#ground-that-casts-shadows)) |
-| Simple shapes that cast the shadow of detailed ones | Trees and models with many triangles | `colorWrite: false`, `depthWrite: false` and `shadowSide: 'both'` on the simple shape's material ([Objects that only cast shadows](../api/materials.md#objects-that-only-cast-shadows)) |
-| Contact shadows | Small objects on the ground | On with the sun's shadows. `contactDistance` sets the reach ([Contact shadows](../concepts/shadows.md#contact-shadows)) |
-| One finer shadow for the main subject | A statue, a car or a character close to the camera | `sun.setShadow({ hero: mesh })` ([A hero shadow](../concepts/shadows.md#a-hero-shadow)) |
-| Many lamps | Streets, towns and halls | `scene.createPointLight` and `scene.createSpotLight` ([Lights](../api/lights.md)) |
-| Area lights | Windows, signs and long tubes | `scene.createRectAreaLight` and `scene.createTubeLight` ([Area lights](../api/lights.md#area-lights)) |
-| A picture in a lamp's light | Window frames, leaves and patterned lamps | `map` on a spot light ([Spot light maps](../api/lights.md#spot-light-maps)) |
-| Ambient occlusion | Every scene | `post.set({ ao: { radius: 0.5 } })` ([Ambient occlusion](../api/post.md#ambient-occlusion)) |
+| Technique | What it does | When to use it | Setting |
+| --- | --- | --- | --- |
+| Lights in real units | The sun, sky and lamps keep real brightness ratios, and one exposure sets the picture | Scenes with a sun and lamps, or a day that passes | `ev100` in `post.set`, with lights in [lux and candela](../api/post.md#lights-in-real-units) |
+| Light from the sky | The live sky lights every surface and fills shade with its color | Every outdoor scene | `scene.setEnvironment(await assets.skyEnvironment())` ([The environment](../api/environment.md#the-environment)) |
+| Light from an HDRI | A photographed environment lights and reflects on the scene | Products, rooms and scenes with a fixed hour | `assets.loadEnvironment` and `scene.setEnvironment` ([Environments](../api/assets.md#environments)) |
+| Light probe grid | Baked light from the scene around each point fills shade with bounce light | Every scene with bounce light | `bakeProbes` and `scene.setLightProbeGrid` ([The light probe grid](../api/environment.md#the-light-probe-grid)) |
+| Bounce light that follows the sun | Ground and walls send sunlight back into the shade, and the bounce follows the sun and sky | Every outdoor scene with shade | `liveBounce: true` in `bakeProbes` ([A bounce that follows the sun](../api/environment.md#a-bounce-that-follows-the-sun)) |
+| Hemisphere light | Cheap light from the sky above and the ground below fills shade with direction | Overcast fill, and where no environment map is set | `scene.createHemisphereLight` ([Hemisphere lights](../api/lights.md#hemisphere-lights)) |
+| Reflections that dim in the shade | Reflections darken where the sky that a place sees is blocked | Wet stone, glass and metal in streets and under trees | It comes with `liveBounce` |
+| Large-scale occlusion | The sky's light dims where buildings, hills or crowns hide much of the sky | Wide shaded streets, valleys and tree crowns | It comes with `liveBounce` in `bakeProbes` |
+| Bounce light in screen space | Nearby surfaces send their light and color onto each other | Colored surfaces close to each other | No call. The preset sets `bounceRays` ([Quality presets](../concepts/quality-presets.md#the-settings-of-each-preset)) |
+| Light maps | Fixed light on fixed walls, baked into a map and a direction | Interiors and scenes with fixed light | `assets.loadLightMap` ([Baked light](../api/assets.md#baked-light)) |
+| Reflection probes | A room or street keeps a small picture of its surroundings for its reflections | Rooms, shaded streets and polished objects | `scene.createReflectionProbe` ([Reflection probes](../api/environment.md#reflection-probes)) |
+| A chain of reflections | Screen-space reflections show what is in view, probes show the room, and the environment fills the rest | Every glossy surface, so a reflection never falls back to black | Nothing to set beyond smooth materials and an environment ([Screen-space reflections](../api/post.md#screen-space-reflections)) |
+| Screen-space reflections | Wet stone, polished floors and glass mirror what is in view | Wet stone, polished floors and water | `post.set({ ssr: {} })` ([Screen-space reflections](../api/post.md#screen-space-reflections)) |
+| Planar reflections | A mirror shows the scene exactly as it stands on its own side | Still pools, mirrors and polished floors | A pass of kind `'reflection'` ([Reflection passes](../api/render.md#reflection-passes)) |
+| Cascaded sun shadows | Near shadows stay sharp and distant ones stay covered, in boxes that follow the camera | Every sunlit scene | `castShadows: true` on the directional light. The preset sets `shadow: { cascades }` ([Shadows](../concepts/shadows.md)) |
+| Shadow edges that soften with distance | A shadow's edge blurs more as the caster stands farther from the receiver | Tall objects in sun | `shadow: { angularSize: 0.0093 }` ([Soft edges](../concepts/shadows.md#soft-edges-that-follow-the-distance)) |
+| Ground that casts its own shadow | An open ground sheet shadows a cellar or the land behind a hill, from both sides | Ground meshes that are open sheets, over a cellar or under a low sun. Terrain does it by itself | `shadowSide: 'both'` on the ground's material ([Ground that casts shadows](../concepts/shadows.md#ground-that-casts-shadows)) |
+| Simple shapes that cast the shadow of detailed ones | A simple proxy casts the shadow, and the detailed model pays nothing for the shadow map | Trees and models with many triangles | `colorWrite: false`, `depthWrite: false` and `shadowSide: 'both'` on the proxy's material ([Objects that only cast shadows](../api/materials.md#objects-that-only-cast-shadows)) |
+| Contact shadows | Small objects darken the ground at their feet and join it | Small objects on the ground | On with the sun's shadows. `contactDistance` sets the reach ([Contact shadows](../concepts/shadows.md#contact-shadows)) |
+| One finer shadow for the main subject | The main subject casts a sharper shadow than the rest of the scene | A statue, a car or a character close to the camera | `sun.setShadow({ hero: mesh })` ([A hero shadow](../concepts/shadows.md#a-hero-shadow)) |
+| Many lamps | Any number of point and spot lights reach nearby surfaces, with no setting for each light | Streets, towns and halls | `scene.createPointLight` and `scene.createSpotLight` ([Lights](../api/lights.md)) |
+| Area lights | Window, sign and tube lights light a surface softly, with a highlight that follows the light's shape | Windows, signs and long tubes | `scene.createRectAreaLight` and `scene.createTubeLight` ([Area lights](../api/lights.md#area-lights)) |
+| A picture in a lamp's light | A spot light throws a chosen picture, such as a window frame or a leaf pattern | Window frames, leaves and patterned lamps | `map` on a spot light ([Spot light maps](../api/lights.md#spot-light-maps)) |
+| Ambient occlusion | Crevices, corners and contacts darken the ambient light | Every scene | `post.set({ ao: { radius: 0.5 } })` ([Ambient occlusion](../api/post.md#ambient-occlusion)) |
+| Occlusion in color and on highlights | Occlusion darkens the ambient light in the surface's color, and leaves the sharp highlight separate | Every surface with an `aoMap`, and ambient occlusion everywhere | Nothing to set beyond the `aoMap` ([Warm corners](../api/materials.md#warm-corners)) |
 
 ## Sky and air
 
-| Technique | When to use it | Setting |
-| --- | --- | --- |
-| Physical sky | Every scene with open sky | `scene.setBackground({ atmosphere })` ([The physical sky](../api/environment.md#the-physical-sky)) |
-| Air that turns far hills blue | Wide land and sea | `aerialPerspective` in the atmosphere |
-| Volumetric clouds | Scenes with open sky | `clouds` in the atmosphere. A thin cloud glows around the sun or the moon behind it. High and Ultra march the clouds ([Layered clouds](../api/environment.md#layered-clouds)) |
-| Shadows of the clouds on land and water | Wide land and sea under broken clouds | `scene.setCloudShadows({ distance: 4000 })` ([Shadows of the clouds](../api/environment.md#shadows-of-the-clouds)) |
-| Sky light that dims under clouds | Overcast scenes and storms | It comes with `scene.setCloudShadows` ([The light under clouds](../api/environment.md#the-skys-light-under-clouds)) |
-| Moon and stars | Night | `moonPosition`, `moonIntensity` and `stars` in the atmosphere |
-| True constellations | Nights with a clear, dark sky | `starMap` in the atmosphere, from `assets.starMapFromData` ([A map of the real stars](../api/environment.md#a-map-of-the-real-stars)) |
-| One hour for sun, sky, fog and exposure | A day that passes | `timeOfDay(hours)` ([Time of day](../api/environment.md#time-of-day)) |
-| Haze and height fog | Every outdoor scene, for distance and scale. Leave the fog's `background` at 0 under a physical sky, or the blue turns gray | `scene.setFog` ([Fog](../api/environment.md#fog)) |
-| Volumetric light | Sun between trees, windows, lamps and mist | `volumetric` in the fog ([Volumetric fog](../api/environment.md#volumetric-fog)) |
-| A layer of your own in the sky, such as an aurora | Northern nights | `scene.setSkyLayer`. The [aurora add-on](https://github.com/null3d-engine/null3d/tree/main/examples/addons/aurora) is one to copy |
+| Technique | What it does | When to use it | Setting |
+| --- | --- | --- | --- |
+| Physical sky | The sky's light, haze and sun follow air scattering, and far hills turn blue | Every scene with open sky | `scene.setBackground({ atmosphere })` ([The physical sky](../api/environment.md#the-physical-sky)) |
+| Layered clouds at real heights | Up to four layers of cloud at real heights, which the camera can stand under, inside or over | Scenes with open sky, and views through or above cloud | `clouds: { layers: [...] }` in the atmosphere ([Layered clouds](../api/environment.md#layered-clouds)) |
+| Volumetric clouds | Clouds light and shadow through their depth, and a thin cloud glows round the sun or moon behind it | Scenes with open sky | `clouds` in the atmosphere. High and Ultra march the clouds. Low and Medium draw a flat layer ([Layered clouds](../api/environment.md#layered-clouds)) |
+| Air that turns far hills blue | Far land and sea lose contrast and turn blue with distance | Wide land and sea | `aerialPerspective` in the atmosphere |
+| Shadows of the clouds on land and water | Cloud shade patches lie on land, water and fog and drift with the clouds | Wide land and sea under broken clouds | `scene.setCloudShadows({ distance: 4000 })`. Do not also dim the sun by hand ([Shadows of the clouds](../api/environment.md#shadows-of-the-clouds)) |
+| Sky light that dims under clouds | The sky's light and the bounce light fall as clouds close, so overcast scenes go flat and cool | Overcast scenes and storms | It comes with `scene.setCloudShadows` ([The sky's light under clouds](../api/environment.md#the-skys-light-under-clouds)) |
+| Moon and stars | A moon with its phase, and stars, light and show at night | Night | `moonPosition`, `moonIntensity` and `stars` in the atmosphere |
+| True constellations | The real star map shows at night, with the Milky Way | Nights with a clear, dark sky | `starMap` in the atmosphere, from `assets.starMapFromData` ([A map of the real stars](../api/environment.md#a-map-of-the-real-stars)) |
+| One hour for sun, sky, fog and exposure | One value sets the light, colors, fog and exposure for a time of day, and the day passes smoothly | A day that passes | `timeOfDay(hours)` ([Time of day](../api/environment.md#time-of-day)) |
+| Haze and height fog | Distance fades into tinted haze that is thicker near the ground | Every outdoor scene, for distance and scale. Leave the fog's `background` at 0 under a physical sky, or the blue turns gray | `scene.setFog` ([Fog](../api/environment.md#fog)) |
+| Volumetric light | Sun shafts and lamp cones light the air, with cells lit in volume | Sun between trees, windows, lamps and mist | `volumetric` in the fog ([Volumetric fog](../api/environment.md#volumetric-fog)) |
+| A layer of your own in the sky | An extra layer draws over the core sky, such as an aurora, and can light the scene | Northern nights and stylized skies | `scene.setSkyLayer`. The [aurora add-on](https://github.com/null3d-engine/null3d/tree/main/examples/addons/aurora) is one to copy |
+| Rain, wet streets and puddles | Falling streaks, dark wet ground and rings where drops land in puddles | Rain scenes and the time after rain | Copy the [weather add-on](https://github.com/null3d-engine/null3d/tree/main/examples/addons/weather). `rain` on water adds its rings ([Rain on the surface](../api/water.md#rain-on-the-surface)) |
 
 ## Surfaces
 
-| Technique | When to use it | Setting |
-| --- | --- | --- |
-| Full material maps | Every surface near the camera | `map`, `normalMap`, `metalnessRoughnessMap` (roughness in green, metalness in blue) and `aoMap` ([Texture maps](../api/materials.md#texture-maps)) |
-| Dry plaster, clay and stone | Walls, unglazed tiles, bare rock and dry earth | `roughness` near 0.9 or above, so the surface looks chalky ([Rough surfaces](../api/materials.md#rough-surfaces)) |
-| Warm corners on pale walls | Plaster, pale stone, sand and snow | Nothing to set beyond the occlusion: an `aoMap` or ambient occlusion ([Warm corners](../api/materials.md#warm-corners)) |
-| Dark cracks in sunlit stone | Stone, brick, bark, roof tiles and moss with joints or cracks | `aoMapDirectIntensity: 1` with an `aoMap`, or `s.occlusionDirect = 1.0` in your own WGSL. No shadow map can hold cracks this small. Keep the map near white on open faces: one that is dark all over loses sunlight everywhere ([Cracks in direct light](../api/materials.md#cracks-in-direct-light)) |
-| Anisotropic filtering | Ground, walls and roofs that the camera sees at a slant | `anisotropy: 8` when you load a texture or a model ([Textures](../api/textures.md#options)) |
-| Relief | Paving, bark and stone close to the camera | `displacementMap` with `parallax: true` ([Relief](../api/materials.md#relief)) |
-| Roughness kept in the distance | Every model with a normal map | `bunx @null3d/cli assets optimize` ([The roughness bake](assets-pipeline.md#the-roughness-bake)) |
-| Decals | Stains, cracks, leaves and signs on walls and floors | `materials.decal` ([Decals](../api/materials.md#decals)) |
-| Clear coat | Car paint, lacquer and glazed tiles | `clearcoat` ([Clear coat and sheen](../api/material-layers.md#clear-coat-and-sheen)) |
-| Sheen | Velvet, wool and moss | `sheenColor` |
-| Iridescence | Shells, soap and oil | `iridescence` ([Iridescence and anisotropy](../api/material-layers.md#iridescence-and-anisotropy)) |
-| Stretched highlights | Brushed metal, hair and polished wood | `anisotropy` on the material |
-| Glass, ice and gems | Anything that bends the light behind it | `transmission`, `ior`, `thickness` and `dispersion` ([Transmission](../api/material-layers.md#transmission)) |
-| Light through leaves and cloth | Plants, sails, curtains and paper | `diffuseTransmission` ([Light through thin surfaces](../api/material-layers.md#light-through-thin-surfaces)) |
-| Light under the surface | Skin, wax and marble | `subsurfaceRadius` ([Light under the surface](../api/material-layers.md#light-under-the-surface)) |
-| Glints in paint | Metallic car paint | Copy the [car paint add-on](car-paint.md) |
-| Rooms behind windows | Towns and towers | Copy the [facades add-on](https://github.com/null3d-engine/null3d/tree/main/examples/addons/facades) |
-| Wet streets | Rain and the time after it | Copy the [weather add-on](https://github.com/null3d-engine/null3d/tree/main/examples/addons/weather) |
+| Technique | What it does | When to use it | Setting |
+| --- | --- | --- | --- |
+| Full material maps | Normal, roughness, metalness and occlusion maps let each surface catch light in its own way | Every surface near the camera | `map`, `normalMap`, `metalnessRoughnessMap` (roughness in green, metalness in blue) and `aoMap` ([Texture maps](../api/materials.md#texture-maps)) |
+| Energy-compensated highlights | Rough metal keeps its brightness, and the highlight does not add light the material lacks | Every metal and glossy surface | Nothing to set. `materials.standard` uses it ([Materials](../api/materials.md)) |
+| Dry plaster, clay and stone | Rough surfaces look chalky and flat, brighter with the sun behind the viewer and darker against it | Walls, unglazed tiles, bare rock and dry earth | `roughness` near 0.9 or above ([Rough surfaces](../api/materials.md#rough-surfaces)) |
+| Warm corners on pale walls | Corners of pale plaster keep warmth and color where they would go gray | Plaster, pale stone, sand and snow | Nothing to set beyond the occlusion: an `aoMap` or ambient occlusion ([Warm corners](../api/materials.md#warm-corners)) |
+| Dark cracks in sunlit stone | Joints, cracks and moss gaps darken in direct sun, though no shadow map can hold them | Stone, brick, bark, roof tiles and moss with joints or cracks | `aoMapDirectIntensity: 1` with an `aoMap`, or `s.occlusionDirect = 1.0` in your own WGSL. Keep the map near white on open faces ([Cracks in direct light](../api/materials.md#cracks-in-direct-light)) |
+| Specular anti-aliasing | The highlight widens where the normal turns fast across a pixel, so normal-mapped surfaces do not sparkle | Shiny surfaces with a normal map | Nothing to set. The filter uses the normal's change across a pixel ([Materials](../api/materials.md)) |
+| Anisotropic filtering | Slanted ground, walls and roofs stay sharp into the distance | Ground, walls and roofs that the camera sees at a slant | `anisotropy: 8` when you load a texture or a model ([Textures](../api/textures.md#options)) |
+| Bump maps | Bends the normals by the change of the height map, so fine grain catches light on a flat shape | Fine grain on stone and wood whose shape need not change | `bumpMap` ([Relief](../api/materials.md#relief)) |
+| Relief | Parallax occlusion moves the surface's detail with the view, so stone, bark and paving show depth | Paving, bark and stone close to the camera | `displacementMap` with `parallax: true` ([Relief](../api/materials.md#relief)) |
+| Shadows inside relief | Relief stones shade each other as the sun drops | Relief seen at a low sun | It comes with `parallax: true` ([Relief](../api/materials.md#relief)) |
+| Real geometry for near relief | Actual bricks, stones and tiles show their edges and cast real shadows | Close objects where a flat edge would show | Geometry with instances and levels of detail ([Levels of detail](../concepts/lod.md)) |
+| Roughness kept in the distance | Normal detail goes into the roughness mip levels, so sparkle does not break up far away | Every model with a normal map | `bunx @null3d/cli assets optimize` ([The roughness bake](assets-pipeline.md#the-roughness-bake)) |
+| Decals | Stains, cracks, leaves and signs project onto walls and floors and take the scene's light | Stains, cracks, leaves and signs on walls and floors | `materials.decal` ([Decals](../api/materials.md#decals)) |
+| Mesh decals | A blended mesh with a depth offset marks the surface under it | Marks that a projected decal cannot hold | A blended material on a mesh just over the surface |
+| Clear coat | A thin glossy layer adds lacquer highlights over the base material | Car paint, lacquer and glazed tiles | `clearcoat` ([Clear coat and sheen](../api/material-layers.md#clear-coat-and-sheen)) |
+| Sheen | Soft fibers catch light at the edges, as on velvet, wool and moss | Velvet, wool and moss | `sheenColor` ([Clear coat and sheen](../api/material-layers.md#clear-coat-and-sheen)) |
+| Iridescence | A thin film shifts color with the view, as on shells, soap and oil | Shells, soap and oil | `iridescence` ([Iridescence and anisotropy](../api/material-layers.md#iridescence-and-anisotropy)) |
+| Stretched highlights | Highlights stretch along the brush or fiber direction | Brushed metal, hair and polished wood | `anisotropy` on the material ([Iridescence and anisotropy](../api/material-layers.md#iridescence-and-anisotropy)) |
+| Glass, ice and gems | Light passes through, bends, tints and disperses | Anything that bends the light behind it | `transmission`, `ior`, `thickness` and `dispersion` ([Transmission](../api/material-layers.md#transmission)) |
+| Light through leaves and cloth | Thin surfaces glow where light comes from behind them | Plants, sails, curtains and paper | `diffuseTransmission` ([Light through thin surfaces](../api/material-layers.md#light-through-thin-surfaces)) |
+| Light under the surface | Light spreads inside skin, wax and marble, with a blur on High and Ultra | Skin, wax and marble | `subsurfaceRadius` ([Light under the surface](../api/material-layers.md#light-under-the-surface)) |
+| Glints in paint | Small bright flecks sparkle in metallic car paint | Metallic car paint | Copy the [car paint add-on](car-paint.md) |
+| Rooms behind windows | A window shows a room behind it with depth and parallax | Towns and towers | Copy the [facades add-on](https://github.com/null3d-engine/null3d/tree/main/examples/addons/facades) |
+| Moss and lichen | A soft fibrous surface takes sky light from its own normal, for the open side of a stone | Shaded rock, bark and roofs | A surface function with `sheenColor`, `ambientNormal` and occlusion ([Surface functions](../shaders/surface-functions.md)) |
+| Holograms and custom styles | A custom surface or lobe draws pure light, screens or a drawn style | Holograms, signs and stylized looks | `materials.shader` with an unlit surface or a custom lobe ([Surface functions](../shaders/surface-functions.md)) |
 
 ## Land, plants and cloth
 
-| Technique | When to use it | Setting |
-| --- | --- | --- |
-| Terrain with full maps in each layer | Every terrain | `terrainMaps` and `maps` ([Full material maps](../api/terrain.md#full-material-maps)) |
-| Repeats that do not show | Wide ground and far hills | `farTile`, `hideRepeat` and `variation` in the terrain |
-| Rock that does not stretch on steep ground | Cliffs in a terrain | `steepFaces` |
-| Wet ground at the water | Beaches and banks | `wetness` in the terrain, with `porosity` in each layer ([Wet ground](../api/terrain.md#wet-ground)) |
-| Objects that blend into the ground | Rocks, walls, steps and roots | `groundPicture` and `groundedMaterial` ([Blending into the ground](../api/ground.md)) |
-| Grass in clumps | Every natural ground | `createGrass`, with `clump` for the size of the clumps ([Clumps](../api/grass.md#clumps)) |
-| Wind that plants, cloth and water share | Every plant | `createWind` ([Wind](../api/wind.md)) |
-| Levels of detail with a fade | Every large scene | `bunx @null3d/cli assets optimize --lod`, or `mesh.setLevels` ([Levels of detail](../concepts/lod.md)) |
-| Cluster levels | Large meshes that reach from near to far, such as a cliff | `bunx @null3d/cli assets optimize --clusters` ([Cluster levels](../concepts/lod.md#cluster-levels)) |
-| Impostors | Far woods and far crowds of one object | `createImpostors` ([Impostors](../api/impostors.md)) |
-| Cloth and ropes | Flags, awnings, laundry, sails and bunting | `createCloth` ([Cloth](../api/cloth.md)) |
+| Technique | What it does | When to use it | Setting |
+| --- | --- | --- | --- |
+| Terrain around the camera | The ground draws as blocks that follow the camera, detailed near and coarse far | Every terrain | `createTerrain` ([Terrain](../api/terrain.md)) |
+| Terrain with full maps in each layer | Each ground layer has its own normal, roughness and occlusion, blended by height | Every terrain | `terrainMaps` and `maps` ([Full material maps](../api/terrain.md#full-material-maps)) |
+| Repeats that do not show | Far tiles, variation and hidden repeats keep large ground from showing its pattern | Wide ground and far hills | `farTile`, `hideRepeat` and `variation` in the terrain ([Variation](../api/terrain.md#variation)) |
+| Rock that does not stretch on steep ground | The rock layer maps from the sides on steep faces, so cliffs do not streak | Cliffs in a terrain | `steepFaces` |
+| Wet ground at the water | Ground darkens and smooths near a water level, with each layer's porosity | Beaches and banks | `wetness` in the terrain, with `porosity` in each layer ([Wet ground](../api/terrain.md#wet-ground)) |
+| Objects that blend into the ground | Rocks, walls, steps and roots sink into the ground and share its dirt, with no hard join | Rocks, walls, steps and roots | `groundPicture` and `groundedMaterial` ([Blending into the ground](../api/ground.md)) |
+| Cliffs as meshes on the height field | Mesh cliffs stand on the height field and blend into its ground | Rocky slopes and outcrops | Meshes with `groundedMaterial` ([Blending into the ground](../api/ground.md)) |
+| Grass blades made on the GPU | Dense tufts of bent blades build and draw on the GPU, with the preset's share | Every natural ground | `createGrass` ([Grass](../api/grass.md)) |
+| Grass in clumps | Tufts in a clump share height, lean and color, so a meadow reads as plants and not a carpet | Every natural ground | `createGrass`, with `clump` for the size of the clumps ([Clumps](../api/grass.md#clumps)) |
+| Wind that plants, cloth and water share | One field moves grass, leaves, cloth and water's crests, with gusts and pushes | Every plant | `createWind`. Plants read the field in a vertex offset, as [sway.ts](https://github.com/null3d-engine/null3d/blob/main/examples/lib/sway.ts) shows ([Wind](../api/wind.md)) |
+| Leaves that look alike at each level | Card levels keep the crown's shape and density far off, and thin cards as they shrink | Trees and foliage seen through levels | `bunx @null3d/cli assets optimize --lod`, and `cardThinning` ([Leaf cards](../concepts/lod.md#leaf-cards)) |
+| Levels of detail with a fade | Near meshes give way to lighter ones with a short cross-fade and no pop | Every large scene | `bunx @null3d/cli assets optimize --lod`, or `mesh.setLevels` ([Levels of detail](../concepts/lod.md)) |
+| Cluster levels | A large static mesh draws in clusters of triangles, detailed near and coarse far | Large meshes that reach from near to far, such as a cliff | `bunx @null3d/cli assets optimize --clusters` ([Cluster levels](../concepts/lod.md#cluster-levels)) |
+| Impostors | Far objects draw as camera-facing cards that blend a few stored views and light from baked normals | Far woods and far crowds of one object | `createImpostors` ([Impostors](../api/impostors.md)) |
+| Far blocks as one mesh | Many copies of a far mesh draw in one draw for each far grid cell | Forest blocks and skylines of one mesh far off | `mergeFarGeometry` ([Merged far geometry](../api/impostors.md#merged-far-geometry)) |
+| Cloth and ropes | Cloth solved near the camera and bent in the vertex shader far off, with sheen and thin-surface light | Flags, awnings, laundry, sails and bunting | `createCloth` ([Cloth](../api/cloth.md)) |
 
 ## Water and effects
 
-| Technique | When to use it | Setting |
-| --- | --- | --- |
-| Rivers and lakes with foam and refraction | Still and running water | `createWater` ([Water](../api/water.md)) |
-| Caustics | Clear water over a bed that the sun reaches | `water.setCaustics([0.6, 0.55, 0.4])`. They start at 0, which draws none |
-| Open sea | Coasts and ships | `createOcean` ([The ocean](../api/water.md#the-ocean)) |
-| The color of deep water | Every sea, and lakes seen from under the surface | `body` in `createOcean`, and `absorption` in `createUnderwater` ([The color of deep water](../api/water.md#the-color-of-deep-water)) |
-| Waterfalls | Cliffs and weirs | `createWaterfall` ([Waterfalls](../api/water.md#waterfalls)) |
-| The view from under the water | A camera that can dive | `createUnderwater` ([The view from under the water](../api/water.md#the-view-from-under-the-water)) |
-| Rings of rain on water | Rain over a lake or a river | `rain` on the water ([Rain on the surface](../api/water.md#rain-on-the-surface)) |
-| Mirror images of what is in view | Wet stone, polished floors and water | `post.set({ ssr: {} })` ([Screen-space reflections](../api/post.md#screen-space-reflections)) |
-| True mirrors | Still pools and mirrors | A pass of kind `'reflection'` ([Reflection passes](../api/render.md#reflection-passes)) |
-| Particles with soft edges and flipbooks | Spray, smoke, dust, sparks and falling leaves | `createParticles`, with `softness` and `flipbook` ([Particles](../api/particles.md)) |
-| Leaves that settle | Ground under trees, gardens, streams and yards | `createLeaves`, with `from` for the crowns that drop leaves and `laid` for leaves that you place ([Leaves that settle](../api/particles.md#leaves-that-settle)) |
-| See-through surfaces with no sort | Smoke, glass and leaves that cross each other | `alphaMode: 'blend'` with `blending: 'weighted'` ([Weighted blending](../api/materials.md#weighted-blending)) |
-| Gaussian splats | Places and objects captured from photographs | [Gaussian splats](../api/splats.md) |
+| Technique | What it does | When to use it | Setting |
+| --- | --- | --- | --- |
+| Rivers and lakes | Water with waves the current carries, depth color, refraction, a soft shore and foam | Still and running water | `createWater` ([Water](../api/water.md)) |
+| The water's own reflection | The surface mirrors the scene above it at the preset's resolution and cadence | Every river, lake and sea that gives `camera` | It comes with `createWater` and `createOcean`. `reflectionEvery`, `reflectionFollowsBudget`, `reflectionScale` and `layers` set it ([The water's options](../api/water.md#the-waters-options)) |
+| Caustics | Sunlight focuses on the bed in bright lines that follow the ripples | Clear water over a bed that the sun reaches | `water.setCaustics([0.6, 0.55, 0.4])`. They start at 0, which draws none |
+| Open sea | A sea of spectral wave bands, transformed on the GPU, with breaking crests and shore foam | Coasts and ships | `createOcean` ([The ocean](../api/water.md#the-ocean)) |
+| The color of deep water | Deep water takes a color of its own that hides the bed, and absorbs light with depth | Every sea, and lakes seen from under the surface | `body` in `createOcean`, and `absorption` in `createUnderwater` ([The color of deep water](../api/water.md#the-color-of-deep-water)) |
+| Waterfalls | Falling water that thickens, spreads, turns white and dissolves into mist at its foot | Cliffs and weirs | `createWaterfall` ([Waterfalls](../api/water.md#waterfalls)) |
+| The view from under the water | The surface seen from below mirrors the bed and bends the view | A camera that can dive | `createUnderwater` ([The view from under the water](../api/water.md#the-view-from-under-the-water)) |
+| Rings of rain on water | Drops ring the surface where they land | Rain over a lake or a river | `rain` on the water, or `water.setRain(amount)` ([Rain on the surface](../api/water.md#rain-on-the-surface)) |
+| Particles with soft edges and flipbooks | Spray, smoke, dust, sparks and falling leaves draw with soft intersections and animated sheets | Spray, smoke, dust, sparks and falling leaves | `createParticles`, with `softness` and `flipbook` ([Particles](../api/particles.md)) |
+| Dust and pollen in light | Fine motes show in sunbeams and glow near the sun | Sunlit woods, windows and still air | `createParticles` with small sizes, in the color of the light at their place ([Particles](../api/particles.md)) |
+| Leaves that settle | Leaves fall, land on ground and water, gather, float, go over a fall and blow away again | Ground under trees, gardens, streams and yards | `createLeaves`, with `from` for the crowns that drop leaves and `laid` for leaves that you place ([Leaves that settle](../api/particles.md#leaves-that-settle)) |
+| See-through surfaces with no sort | Overlapping blended surfaces draw in any order with no sorting faults | Smoke, glass and leaves that cross each other | `alphaMode: 'blend'` with `blending: 'weighted'` ([Weighted blending](../api/materials.md#weighted-blending)) |
+| Gaussian splats | Captured places and objects draw as soft splats | Places and objects captured from photographs | [Gaussian splats](../api/splats.md) |
 
 ## Camera and finish
 
-| Technique | When to use it | Setting |
-| --- | --- | --- |
-| Tone curve | Every scene | `toneMapping`. The default is `'agx-punchy'` ([Tone mapping](../api/post.md#tone-mapping-and-exposure)) |
-| Grade and white balance | Every scene: one mild grade for each time of day | `grading`, or `lut` with a table ([Color grading](../api/post.md#color-grading)) |
-| Night sight: dim things lose color and lean to blue, and lamps keep theirs | Moonlit scenes | A `lut` from `assets.lutFromData` that changes the dim colors but not the orange of lamplight, with `lutIntensity` rising as the light leaves the sky. Copy [night-eye.ts](https://github.com/null3d-engine/null3d/blob/main/examples/lib/night-eye.ts) |
-| Automatic exposure | Routes between sun and shade | `autoExposure` with narrow `minEv` and `maxEv` ([Automatic exposure](../api/post.md#automatic-exposure)) |
-| Local exposure | A bright sky over a shaded street. Set `shadows: 1` where black must stay black, and raise `highlights` toward 1 where sunlit white turns gray | `localExposure` ([Local exposure](../api/post.md#local-exposure)) |
-| Bloom | Sun glints, lamps and fire. A white wall must not glow | `bloom` ([Bloom](../api/post.md#bloom)) |
-| Smooth edges | Every scene | No call. The preset picks MSAA or FXAA ([Anti-aliasing](../concepts/quality-presets.md#anti-aliasing)) |
-| Temporal anti-aliasing | Leaves and highlights that shimmer, where it looks better than MSAA in motion | `taa: true` ([Temporal anti-aliasing](../api/post.md#temporal-anti-aliasing)) |
-| Sharpening | Every scene. Reduce it when outlines look bright | `sharpen` ([Sharpening](../api/post.md#sharpening)) |
-| Vignette | Every scene, so weak that nobody sees it | `vignette` ([Vignette](../api/post.md#vignette)) |
-| Depth of field | Close shots. In a wide view, it makes the place look like a toy | `dof` ([Depth of field](../api/post.md#depth-of-field)) |
-| Motion blur | Fast scenes, such as races, with a switch for the player | `motionBlur` ([Motion blur](../api/post.md#motion-blur)) |
-| Outlines | An object that the player points at or picks | `outline` ([Outlines](../api/post.md#outlines)) |
-| A lens for each view | Every scene with composed views | `camera.setFocalLength(mm)` ([Focal length](../api/cameras.md#focal-length)) |
-| Film grain and an anamorphic streak | Moody scenes | Copy the [lens kit](lens-kit.md) |
-| A camera that a person seems to hold | Slow tours and scenic shots | Move the point that the camera looks at by a few slow waves, under a tenth of a degree in all, and less with a long lens. Leaves and thin lines flicker more, so compare it with the plain route |
+| Technique | What it does | When to use it | Setting |
+| --- | --- | --- | --- |
+| Tone curve | Bright light rolls off to white with a chosen filmic shape, and the default is AgX Punchy | Every scene | `toneMapping`: `'agx-punchy'` (default), `'agx'`, `'aces'`, `'neutral'` or a custom curve ([Tone mapping](../api/post.md#tone-mapping-and-exposure)) |
+| Grade and white balance | One mild grade sets the mood of each time of day, with a three-way grade or a lookup table | Every scene: one mild grade for each time of day | `grading`, or `lut` with a table ([Color grading](../api/post.md#color-grading)) |
+| Night sight | Dim things lose color and lean to blue at night, while orange lamplight keeps its color | Moonlit scenes | A `lut` from `assets.lutFromData`, with `lutIntensity` rising as the light leaves the sky. Copy [night-eye.ts](https://github.com/null3d-engine/null3d/blob/main/examples/lib/night-eye.ts) |
+| Automatic exposure | The exposure follows the scene's brightness within narrow limits, without pumping | Routes between sun and shade | `autoExposure` with narrow `minEv` and `maxEv` ([Automatic exposure](../api/post.md#automatic-exposure)) |
+| Local exposure | A bright sky and a shaded street both keep detail in one frame | A bright sky over a shaded street. Set `shadows: 1` where black must stay black, and raise `highlights` toward 1 where sunlit white turns gray | `localExposure` ([Local exposure](../api/post.md#local-exposure)) |
+| Bloom | Sun glints, lamps and fire glow with a soft halo | Sun glints, lamps and fire. A white wall must not glow | `bloom` ([Bloom](../api/post.md#bloom)) |
+| Smooth edges | Edges are anti-aliased, and the preset picks MSAA 4x or FXAA | Every scene | No call. The preset picks MSAA or FXAA ([Anti-aliasing](../concepts/quality-presets.md#anti-aliasing)) |
+| Temporal anti-aliasing | Jittered history calms shimmer on leaves and highlights at some softness | Leaves and highlights that shimmer, where it looks better than MSAA in motion | `taa: true` ([Temporal anti-aliasing](../api/post.md#temporal-anti-aliasing)) |
+| Sharpening | A light unsharp mask restores crispness lost to anti-aliasing and upscaling | Every scene. Reduce it when outlines look bright | `sharpen` ([Sharpening](../api/post.md#sharpening)) |
+| Vignette | The frame corners darken a little, drawing the eye inward | Every scene, so weak that nobody sees it | `vignette` ([Vignette](../api/post.md#vignette)) |
+| Dither | One step of fixed noise after the tone curve keeps smooth gradients from showing bands | Every scene | Nothing to set; the final pass dithers ([Color management](../concepts/color-management.md)) |
+| Depth of field | A lens blurs what lies before and behind the focus point | Close shots. With `focusPoint`, the focus can follow a face's eyes. In a wide view, it makes the place look like a toy | `dof`, with `focusDistance` or `focusPoint` ([Depth of field](../api/post.md#depth-of-field)) |
+| Motion blur | Fast motion leaves a shutter's streak | Fast scenes, such as races, with a switch for the player | `motionBlur` ([Motion blur](../api/post.md#motion-blur)) |
+| Outlines | A slick rim marks an object that the player points at or picks | An object that the player points at or picks | `outline` ([Outlines](../api/post.md#outlines)) |
+| A lens for each view | A real lens length sets the field of view and the compression of each view | Every scene with composed views | `camera.setFocalLength(mm)` ([Focal length](../api/cameras.md#focal-length)) |
+| Film grain and an anamorphic streak | Slight noise and a horizontal streak from bright lights give a film character | Moody scenes | Copy the [lens kit](lens-kit.md) |
+| Chromatic aberration | Color fringes grow at the frame's edges | Damage, speed and some lenses | Copy the [lens kit](lens-kit.md) |
+| A camera that a person seems to hold | Slow small sway makes a view feel filmed by hand | Slow tours and scenic shots | Move the point that the camera looks at by a few slow waves, under a tenth of a degree in all, and less with a long lens. Leaves and thin lines flicker more, so compare it with the plain route |
+| Reduced motion | Camera shake and motion blur turn off when the visitor asks for less motion | Every scene with shake or motion blur | Check `preferences.reducedMotion` ([Motion](accessibility.md#motion)) |
 
 The art of the scene decides two more effects of the lens. Color fringes at the edges suit damage and speed, and the [lens kit](lens-kit.md) draws them. Dirt on the lens suits a camera that is part of the story, and it needs a [custom effect](../api/post.md#custom-effects).
 
-Some people get sick from motion on the screen. Turn camera shake and motion blur off when `preferences.reducedMotion` is true ([Accessibility](accessibility.md#motion)).
+## Performance and pipeline
+
+These techniques keep the list above on screen at a frame rate that holds. They are part of the AAA look, not a separate task.
+
+| Technique | What it does | When to use it | Setting |
+| --- | --- | --- | --- |
+| Quality presets and calibration | The engine picks Low to Ultra from the device, then calibrates once to the heaviest preset that holds the target frame rate | Every scene | Leave the preset to the engine. `createEngine({ preset })` fixes one, and `quality.setPreset` switches in play ([Quality presets](../concepts/quality-presets.md)) |
+| Frame-budget governor | When frames run long, the governor lowers the render scale and budgets first, then detail, one step at a time | Phones and tablets. Desktops can turn it on | On by default on phones and tablets. `quality.set({ governor: true })` turns it on elsewhere ([The frame-budget governor](../api/quality.md#the-frame-budget-governor)) |
+| Dynamic resolution | The scene draws at a lower render scale when the GPU is slow, then scales the image up | Every scene on a slower device | No call. `minRenderScale` and `maxRenderScale` set the range ([Render scale](../api/quality.md#render-scale)) |
+| GPU occlusion culling | Large opaque objects hide what lies wholly behind them before the draw list is built | Large scenes with big blockers | On at High and Ultra on WebGPU desktops. `setOccluder(true)` marks a blocker; WebGL2 has `softwareOcclusion` by option ([Occlusion culling](../concepts/culling.md#gpu-occlusion-culling-on-webgpu)) |
+| Warm-up and build ahead | Pipelines build before the frame that needs them, so a preset switch or a new object does not freeze a frame | Every scene, and above all a first view on a phone | `await scene.warmUp()` and `engine.resident(group)` for later groups. The calibration builds the presets' shaders ahead ([Loading screens](loading-screens.md#pipelines-and-warm-up), [Start time](start-time.md)) |
+| Fewer shader programs | Shared materials with values set per object or row need fewer pipelines, so a phone starts sooner | Every scene | Share one material and vary its values ([Fewer shader programs](start-time.md#fewer-shader-programs-a-faster-start)) |
+| Instance batches | Many copies of one mesh draw in one draw from typed arrays | Many copies of one mesh | `scene.createInstances` ([Instance batches](../concepts/instances.md)) |
+| Optimized assets | KTX2 textures and optimized glTF use less download, memory and bandwidth, with roughness mips and levels baked in | Every shipped scene | `bunx @null3d/cli assets optimize <in> <out>`, then `bunx @null3d/cli assets audit` ([Assets pipeline](assets-pipeline.md)) |
+| Start budget and first view | A start stays within its download and build budget, and the first view draws before the rest loads | Every scene | List the first view's files in `downloads`, and start the rest after the first frame ([Start time](start-time.md), [Loading screens](loading-screens.md)) |
+| Tile memory | Targets that live in one pass stay in the GPU's tile memory on phones, saving memory traffic and power | Every scene on phones and tablets | Nothing to set. The engine discards targets that no later pass reads and takes transient attachments where the browser has them ([Backends](../concepts/backends.md)) |
+
+## Characters and small life
+
+| Technique | What it does | When to use it | Setting |
+| --- | --- | --- | --- |
+| Skinned characters and morph targets | Characters bend at their joints, and faces move through morph targets | Animated people and animals | `assets.loadGltf`, animation clips and `setMorphWeight` ([Animation](../api/animation.md), [Morph targets](../api/animation.md#morph-targets)) |
+| Crowds | Many far characters update less often, and skinned instances share draws | Crowds and distant people | `farAnimationInterval` sets the update cadence ([Crowds](../api/animation.md#crowds)), with instance batches ([Instance batches](../concepts/instances.md)) |
+| Joint overrides and look-at | A pose can override one joint, and a head or a lamp can turn to look at a point | Characters that look at things, and props held at a joint | Joint overrides and look-at ([Joint overrides](../api/animation.md#joint-overrides), [Looking at a point](../api/animation.md#looking-at-a-point)) |
+| Small life | Birds, fish and insects move and flock as instances whose bodies bend in the shader | Sky, water and ground with small animals | Instance batches driven by the sketch ([Instance batches](../concepts/instances.md)) |
+
+## Practices the engine leaves to you
+
+The engine cannot check or draw these. They make as much difference to the look as the techniques above, so apply them on every scene.
+
+| Practice | What to do |
+| --- | --- |
+| Placement by rules | Write the rules for slope, water, shade and neighbors before you place a plant |
+| Effects placed by the same rules | Leaves fall only under trees, and mist lies only in hollows |
+| Dressed edges | Grass at walls, leaves in corners, and moss on the shaded side |
+| Composition | Give each view a focal point, clear shapes and quiet areas |
+| Trim sheets | Share one texture for cornices, sills and beams |
+| Steady texel density | Choose one texel density target for each distance band |
+| Scanned materials with light removed | Use CC0 scans, and remove their baked light |
+| Correct base colors | Keep base colors in a measured range for the material |
+| Crown normals bent outward | New tree models lose this easily, so check each crown |
+| Light before color | Review each view in gray before any grade |
+| Key, fill and rim light | Turn the sun to suit the main views |
+| Focal point | Put the most contrast on the subject |
+| Color plan for each time | Choose three to five colors for each time of day |
+| Sky and land that agree | One sky drives the light, the fog and the reflections |
+| Scale cues | Doors, steps, birds and haze tell the viewer the size of the place |
+| Lights with a reason | Each lamp has a cause in the story |
+| Quiet areas | Leave places where the eye can rest |
+| Composed views | Choose five to eight named views for each scene, each with one subject |
+| Photo match | Put each named view beside a photograph of a similar place |
+| Fresh-eyes review | Judge full-size pictures with the checklist below, and never only your own |
+| Quiet interface | Judge the picture with the interface hidden, then shown |
+| Good sound | Give water, wind and sea their sound |
+| Weather as one control | One helper sets the fog, the clouds, the wetness and the light together for each mood |
+| Decals along a path | Draw a trail of marks as mesh strips along the path |
+| Visual target, then one finished area | Agree on the picture before building, and finish one area to judge the rest by |
+| Portrait focus on the eyes | Keep `dof.focusPoint` on the eyes as the head moves, so the background stays blurred |
 
 ## What the presets turn off
 
-You do not write a lighter version of the scene. The presets do this work:
+You do not write a lighter version of the scene. The scene, its art and the light's colors stay the same at every preset. A preset changes how finely the engine computes the techniques and which of them it draws. The only reason is runtime speed: the calibration and the governor move the preset down when the measured frame rate requires it.
 
-- **Low** turns off ambient occlusion, contact shadows, volumetric light and screen-space reflections. It also turns off screen-space bounce light, depth of field, relief, soft particles and the soft edges of sun shadows.
-- **Medium** draws them all but ambient occlusion. On WebGPU, it also leaves contact shadows and screen-space bounce light off.
-- **High and Ultra** draw them all. Only these two march the clouds, blur the light under skin and draw the shadows of point lights.
+- **Low** turns off ambient occlusion, contact shadows, volumetric light, screen-space reflections and screen-space bounce light. It also turns off depth of field, parallax relief, soft particles, the soft edges of sun shadows and the subsurface blur of skin. It draws the flat cloud layer and the analytic sky in place of the physical sky's tables.
+- **Low** also lowers settings: fewer shadow cascades and smaller shadow maps, fewer area lights and smaller probe maps. The reflection is a quarter of the size, and level-of-detail fades and point light shadows are off. FXAA replaces MSAA, and anisotropic filtering stops at 2x.
+- **Medium** draws the rest except ambient occlusion. On WebGPU, it also leaves contact shadows and screen-space bounce light off. It draws the flat cloud layer and leaves the subsurface blur of skin off. Cloud march steps, volumetric fog and point light shadows wait for High and Ultra.
+- **High and Ultra** draw the full list. They march the clouds, blur the light under skin, and draw the shadows of point lights. They also enable GPU occlusion culling on WebGPU desktops, full ambient occlusion, contact shadows, screen-space reflections and bounce light. Ultra raises the cascade count, shadow map size, hero shadow tile, area lights, anisotropic filtering and reflection scale above High.
 
-[Quality preset tables](../concepts/quality-preset-tables.md) lists each setting.
+[Quality preset tables](../concepts/quality-preset-tables.md) lists the value of every setting at each preset.
 
-The settings that no preset turns off, such as bloom, grading and local exposure, draw on every preset. Some of them need [HDR color](../concepts/post-processing.md#effects-on-devices-without-hdr-color), which a few old devices lack. To test a preset, pass it to `createEngine`, or call `quality.set` during play ([Switching presets](../concepts/quality-presets.md#switching-presets)).
+The settings that no preset turns off, such as bloom, grading, local exposure, sharpening and the tone curve, draw on every preset. Some of them need [HDR color](../concepts/post-processing.md#effects-on-devices-without-hdr-color), which a few old devices lack. WebGPU's compatibility mode stops at Medium. To test a preset, pass it to `createEngine`, or call `quality.setPreset` during play ([Switching presets](../concepts/quality-presets.md#switching-presets)).
 
 ## What the engine does not have
 
-These techniques are missing. Some have a substitute.
+These techniques are not in the engine. Each row says what works today instead. A scene still aims at the AAA look with what the engine has. Use the substitute, and apply every other technique in this guide as it is.
 
-| Missing | What to use |
+### Light and shadow
+
+| Missing | What works today |
 | --- | --- |
-| Rays between the clouds in the fog | Nothing. The fog takes one mean shade of the clouds for the whole view |
-| Shadows past the last cascade | Raise the shadow `distance` |
+| Shadows past the last cascade, and shadows of far hills | Raise the shadow `distance`. The cascades cover the view around the camera only |
+| A cached far shadow map for the sun | Far sun cascades redraw at the preset's interval. The sun keeps no cache |
+| Shadows of hills and mountains from the height map, and mountain shades in the evening air | The sky and the fog read no land shadow. Marched clouds and the sky are not blocked by hills |
+| Soft shadow edges from lamps | `angularSize` softens the sun only. Point and spot light shadows keep a fixed blur |
+| Soft shade under people (capsule shadows) | Contact shadows and ambient occlusion darken the ground at the feet |
+| Colored shadows, as through stained glass or thin cloth | `diffuseTransmission` lights the thin surface itself, and its shadow stays gray |
+| Hair shadows from strands | Cut-out hair cards cast shadows from the shadow maps |
 | Light profiles of real lamps (IES) | Draw the profile into a picture, and give it to a spot light as its `map` |
-| Several fog layers, and mist in one place | Soft particles for the mist |
-| Particles that take light and shadow | Color each effect for its place. The leaves of `createLeaves` take both |
-| Trails and ribbons | Lines, or a mesh that you update |
-| Waves that break on a shore, and wakes behind boats | A material of your own on the beach |
-| Decals that change only roughness or only darkness | A decal with a color close to the wall's |
-| Shared masks for moss, dirt and worn edges | A [surface function](../shaders/surface-functions.md) with noise and slope |
-| Detail maps and tiling without repeats on standard materials | A surface function |
-| Hair, eyes and skin detail | Cut-out cards with `anisotropy`, and `subsurfaceRadius` |
-| Lens flares | The streak of the lens kit |
-| Wide color and HDR output | Nothing. The canvas is 8-bit sRGB |
-| Hardware ray tracing | A live bounce, reflection probes, mirrors and screen-space reflections. Browsers do not give a page the ray hardware |
-| Mesh shaders | Cluster levels. Browsers do not give a page this GPU stage |
-| Learned upscaling | The spatial upscaler, which the presets run |
+| Glowing surfaces as light | Screen-space bounce light carries the glow of what is in view. The probe bake counts no lamps or glowing surfaces |
+| Reflections that follow the hour, and probes lit again by traced rays | `probe.capture()` draws the scene into the probe again. The bounce follows the sun and sky from one bake |
+| Nested probe grids, and a second coarse level | One light probe grid serves the place that the camera visits most |
+| Shaped light beyond a spot light's still picture, and a moving light mask | A spot light takes a still picture as its `map`. The sun takes none |
+| Light grids in two sizes, and sky light over the whole land | One probe grid serves the scene |
+| Ambient light by open direction near the camera | A probe grid gives each place its open side, and a custom surface can name its own sky normal. Screen-space occlusion has no direction |
+| Light that follows moving walls and carried lamps | The live bounce follows the sun, the moon and the sky from a bake that runs once |
+| Lamps and lit windows in the bake, and later bounces | The probe bake counts the sun and the sky. Screen-space bounce light adds the first bounce of what is in view |
+| Area lights with the sun's rough diffuse rule, and a light reference for later bounces | Area lights keep Lambert shade. Use the live probe grid and screen-space bounce light for the first bounces |
+| Sky visibility in the lit fog | The fog takes one sky light everywhere |
+| Local fog volumes, mist in one place, and uneven fog | Soft particles can stand for the mist |
+| Fog in the sky's color by direction, and several fog layers | One fog color, with `sunGlow` toward the sun. `aerialPerspective` colors far land by direction. The fog has one height layer |
+| Cloud and terrain shadows inside the fog | `setCloudShadows` dims the fog by one mean shade for the whole view, with no rays between the clouds |
+
+### Sky and air
+
+| Missing | What works today |
+| --- | --- |
+| Rays between the clouds in the fog | Nothing. The fog takes one mean cloud shade for the whole view |
+| Clouds in front of hills | Marched clouds draw in the sky behind the scene. A cloud sea in front needs a sky layer or a custom effect |
+| Hills mirrored in the sea when they are off screen | A reflection pass draws what is in view. A march over the land's height map is not there |
+| Rainbow | `scene.setSkyLayer` can draw an arc in the sky |
+| Lightning that lights clouds, fog and land together | The sound example draws a bolt. No flash lights the scene |
+| Dry ground under roofs, and snow with tracks | Keep emitters and wet ground out of covered places by hand |
+| Snow, and snow or sand that covers upper faces | A surface function covers the upper faces by normal |
+
+### Surfaces, materials and weather
+
+| Missing | What works today |
+| --- | --- |
+| One material for all tools (OpenPBR) | `materials.standard` and the material layers hold the glTF model |
+| Occlusion that fades at glancing angles, and bumps that hide shade | Dark cracks show at a silhouette edge |
+| Anisotropic highlights and glints in surface functions | `anisotropy` works on standard materials, and the car paint add-on draws glints. Surface functions have neither |
+| Leaf cover kept in small mip levels | Impostors keep their cover, and `alphaToCoverage` smooths the edges. Mip levels take a plain average |
+| Parallax relief on terrain layers | `displacementMap` with `parallax: true` works on meshes. Terrain layers do not take it |
+| Hex tiling, and no visible texture repeat on standard materials | Terrain layers hide repeats with `hideRepeat`, `farTile` and `variation`. Other materials need a surface function |
+| Detail maps, and a second larger texture scale, as standard material options | A surface function can add a second read. Terrain layers have `farTile` |
+| Mask-driven layers, height-based blending and three-sided projection on standard materials | Terrain blends four layers by height and maps its rock from the sides with `steepFaces`. A surface function blends other materials |
+| Moss, dirt and wear by rule, edge wear and cavity dirt | A surface function with noise and slope. Bake curvature to vertex colors in the model tool |
+| Stains that sink in, and decals that change one property | A decal with a color close to the wall's comes nearest |
+| Wetness on every material | Terrain layers have `wetness` and `porosity`. The weather add-on does other surfaces with one factor |
+| Puddles that fill from the lowest point | The weather add-on places puddles by noise |
+| Running water down surfaces | The weather add-on rings wet ground, and `rain` rings water. Running water is not there |
+| A cheaper subsurface form for phones | `subsurfaceRadius` blur draws on High and Ultra. A lookup form for phones is not there |
+| A waterline band on surfaces other than terrain | Terrain `wetness` at a water level. Other materials need vertex colors or a surface function |
+| Footprints and ground that takes marks | Decals can mark a few prints |
+| Shadows inside deep relief beyond parallax | `parallax: true` draws relief shadows. A second march for deep relief is not there |
+| Retroreflection, shiny road signs, and glints on signs | A bright `roughness` and light color come nearest. The car paint add-on draws glints in paint |
+| A toon material | Custom `lobe` functions can draw a stylized light |
+| Fine grain up close, as a second small texture pair | A surface function adds the second read |
+| Displacement by compute, and hardware tessellation | `displacementMap` moves the vertices that the mesh has. Put the relief in the mesh |
+
+### Water, particles, cloth and characters
+
+| Missing | What works today |
+| --- | --- |
+| Ripples and wakes from boats, falls, fish and feet | The foam map can mark where the water breaks |
+| Foam with a memory that drifts and thins | The surface works out its foam afresh in each frame |
+| Waves that know the shore, and wash on the sand | A material of your own on the beach. Terrain `wetness` gives a still wet band |
+| Flow maps for foam in any direction | The current carries the waves, and foam trails only toward +x |
+| River rapids and their standing waves | `currents`, `foamMap` and waterfalls |
+| Light scattered inside waves | Nothing |
+| Things that float and rock | Read `surfaceHeight` at a few hull points and move the boat in the sketch |
+| Light through grass blades | Leaves use `diffuseTransmission`. Grass blades have no backlight of their own |
+| Plants that move when a body passes | `wind.push` moves the air, and only the three newest pushes last |
+| Lit and shadowed particles | Give each effect the color of the light at its place |
+| Six-way lit smoke | `flipbook` plays smoke in one light |
+| Sorting inside a particle system | `weighted` blending needs no sort for other surfaces |
+| Flipbooks blended by motion vectors | `flipbook` cross-fades the frames |
+| Heat shimmer | A custom effect can bend the picture |
+| Trails and ribbons as particles | Wide lines, or a mesh that you update |
+| Particles as meshes, lights or decals | An instance batch for debris, and point lights for a few sparks |
+| Baked cloth in textures | A vertex offset can read a texture that another tool baked |
+| Destruction and cutting of models | A model in parts with a physics library can break |
+| Soft bodies | A physics library can move the vertices |
+| Plants that can be cut | Hide or change the instances that a cut reaches |
+| Eyes and tears | `clearcoat` on the eye gives the wet highlight |
+| Wrinkles and sweat, and maps that follow the face's shape | Morph targets move the face, and no map follows them |
+| Hair as strands, and hair shading on cards | Cut-out hair cards with `anisotropy` |
+| Skin detail: pores and fine hair | `subsurfaceRadius`, sheen and a normal map |
+| Secondary motion, and clothes that lag behind | A sketch can drive the joints with springs |
+| People in weather: dirt, water and snow on characters | A second set of maps can show the dirty state |
+| Crowds with baked poses | Far characters update less often. There are no baked poses |
+| Foot placement by a limb solver | Joint overrides and look-at |
+| Motion matching | Inertial transitions between clips ([Inertial transitions](../api/animation.md#inertial-transitions)) |
+
+### Large worlds
+
+| Missing | What works today |
+| --- | --- |
+| Many ground materials, beyond four layers on one terrain | Four layers per terrain, with `farTile` |
+| Texture levels streamed by view | The texture memory budget drops levels, and loads are progressive. Levels do not follow the camera |
+| A stored picture of the blended ground, and virtual texturing of the ground | Four terrain layers with `hideRepeat`, `farTile` and `variation` |
+| One or two layers read per pixel on terrain | A terrain takes four layers at most |
+| World streaming by grid cells | Levels stream by distance. There is no grid of world cells |
+| HLOD that merges mixed buildings and bakes their textures | `mergeFarGeometry` merges copies of one mesh |
+| Erosion and water-cut hills in the height field | Take the height map from a terrain tool |
+
+### Color, output, tools and performance
+
+| Missing | What works today |
+| --- | --- |
+| Richer screen colors (Display P3) | The canvas is 8-bit sRGB |
+| Brighter-than-white display (HDR output) | The canvas is 8-bit sRGB. The tone curve and bloom stand for bright glints |
+| Metering from the light rather than the surface color | Narrow `minEv` and `maxEv` limit the error |
+| An exposure compensation curve and a metering mask | Center weights, limits and one `compensation` offset |
+| A tone curve with a straight middle, two blended curves, and a natural sunset curve | A custom tone curve in WGSL, or a lookup table, draws one |
+| Lens flare and ghosts | The [lens kit](lens-kit.md) has the streak. Ghosts need a custom effect |
+| Lens dirt | A custom effect can draw it. The scene's art decides where it belongs |
+| Temporal upscaling | The spatial upscaler and render scale do the job. Temporal anti-aliasing softens the picture |
+| An even blend between fixed steps for frame pacing | Raise `fixedRate` for steadier steps |
+| Spatiotemporal blue noise | Gradient noise inside ambient occlusion and depth of field |
+| Exposure check views | Read each picture in gray in an image editor |
+| Look checks in tools: wrong surface colors, uneven texel density, picture differences, and a gray and chrome ball scene | Compare colors with published values, and use `bunx @null3d/cli test` for changed pixels |
+| A path-traced reference, and a FLIP comparison | `lighting-report` in the command line tool names lighting faults. `bunx @null3d/cli test` counts changed pixels |
+
+## What a browser cannot run
+
+These techniques need GPU features that browsers do not give a page. A web scene must look right without them, because the web build and older phones draw the same scene. Where a device has one, it is not optional either. It is on by default, and only the presets or the quality control turn it off.
+
+| Technique | What a browser blocks | What works today |
+| --- | --- | --- |
+| Hardware ray tracing for shadows, reflections and bounce light | No browser ships ray hardware, and WebGPU has no ray tracing | The live probe grid, reflection probes, mirrors and screen-space reflections. A ray tree in a compute shader is too slow for every pixel of every frame |
+| Surface caches for live bounce light (Lumen, surfels) | The fast form needs ray hardware | The live probe grid with a live sun and sky bounce, and screen-space bounce light near the camera |
+| Path-traced light inside skin | The fast form needs ray hardware | `subsurfaceRadius` blur on High and Ultra |
+| Mesh shaders and micro-meshes | WebGPU has no mesh shader stage | Cluster levels and mesh pieces. Fine clusters that run in compute are not in the engine |
+| Hardware tessellation | WebGPU has no tessellation stage | `displacementMap` moves the vertices that the mesh has |
+| Variable-rate shading | WebGPU has no such feature | Effects at half size, such as ambient occlusion, reflections and depth of field |
+| Async compute | WebGPU has one queue | Every pass runs in order in one queue |
+| Sparse virtual textures and virtual shadow maps | WebGPU has no sparse textures | The texture memory budget and cascaded shadows |
+| Neural texture compression | The WebGPU standard has no tensor hardware | KTX2 block-compressed textures |
+| Learned upscaling (DLSS, XeSS, MetalFX and neural upscalers) | A page cannot load the vendor libraries | The spatial upscaler, and temporal anti-aliasing |
+| Frame generation | A page does not control when the display shows a frame | None. The scene draws each frame |
+| Even frame pacing from the display's clock | A page cannot plan when a frame shows | Fixed steps, with `fixedRate` for steadier steps |
 
 ## Judge the picture
 

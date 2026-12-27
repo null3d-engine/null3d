@@ -9,7 +9,7 @@ metadata:
 
 # Building with null3D
 
-null3D is a high-performance 3D engine for AAA-quality graphics in the browser, with a Rust core compiled to WebAssembly. Sketch code runs in a worker, the engine draws from another worker, and scene data lives in shared typed arrays. The same sketch code renders with WebGPU where the browser has it and with WebGL2 elsewhere. Most mistakes come from writing null3D as if it were three.js.
+null3D is a high-performance 3D engine for AAA-quality graphics in the browser, with a Rust core compiled to WebAssembly. Sketch code runs in a worker, the engine draws from another worker, and scene data lives in shared typed arrays. The same code draws on WebGPU and WebGL2. Most mistakes come from writing null3D as if it were three.js.
 
 ## 1. Find the docs that match the installed engine
 
@@ -93,10 +93,11 @@ export default defineSketch(({ scene, geometry, materials }) => {
 
 The user need not ask. These techniques are not optional.
 
-1. Before you build, list the techniques in `references/aaa-look.md` whose subject the scene contains.
+1. Before you build, list every technique in `references/aaa-look.md` whose subject the scene contains.
 2. Turn all of them on in the first version. "No subject", such as rain in a dry scene, is the only reason to leave one out.
-3. Only the presets and the governor turn one off, at runtime. Never drop one for cost or phones.
-4. Give the list in your summary.
+3. Only the presets and the governor turn one off, at runtime. Never drop one for cost or phones. A preset changes drawing fineness, never the scene's art.
+4. Where the engine lacks one, use the guide's substitute and practices.
+5. Give the list and substitutes in your summary.
 
 ### A first visit on a phone
 
@@ -201,7 +202,11 @@ Materials:
 | A custom look that still gets lights, shadows and fog | `materials.shader({ wgsl })` with `fn surface` in the WGSL | `shaders/surface-functions` |
 | A fully custom effect, such as a hologram | `materials.shader({ wgsl })` with a `@vertex` entry point that takes an `InstanceIn`, and a `@fragment` one | `guides/custom-shaders` |
 
-Lighting and shadows: surfaces take up to four directional lights (the first visible casts shadows), the ambient and hemisphere lights, and clustered point and spot lights. A shadowed directional light covers most outdoor scenes, and its layers choose the casters. Hemisphere light is cheap fill. Point and spot lights cost little unshadowed. Rectangle and tube lights cost several times a point light. Contact shadows ground small objects on High and Ultra, and WebGL2's Medium. An environment gives standard materials reflections and soft diffuse light. Set it up before play: the GPU filters the whole map in one frame. The physical atmosphere hazes distant land blue. Indoors, give each room its own reflection probe. (`api/lights`, `concepts/lighting`, `concepts/environment`, `concepts/shadows`; every option and default is in `references/api-quickref.md` section 7.)
+Lighting and shadows: surfaces take four directional lights at most. The first visible one casts shadows. They also take ambient, hemisphere and clustered point and spot lights. A shadowed directional light covers most outdoor scenes, and its layers choose the casters.
+
+Hemisphere light is cheap fill. Point and spot lights cost little unshadowed. Rectangle and tube lights cost several times a point light. Contact shadows ground small objects on High and Ultra, and WebGL2's Medium.
+
+An environment gives standard materials reflections and soft diffuse light; the GPU filters its map at setup. The physical atmosphere hazes distant land blue. Indoors, give each room its own reflection probe. (`api/lights`, `concepts/lighting`, `concepts/environment`, `concepts/shadows`; options and defaults in `references/api-quickref.md` section 7.)
 
 Interaction:
 
@@ -251,7 +256,7 @@ Effects:
 
 ## 7. Custom shaders in brief
 
-Prefer surface functions. You describe the surface; the engine adds lighting, shadows, fog and instancing, on both backends. The material's WGSL goes in one `wgsl` option, tagged so the Vite plugin compiles it, and the material takes every `materials.standard` option. Animate the WGSL from `frame.time`; use a uniform only for requested reduced-motion control.
+Prefer surface functions. You describe the surface; the engine adds lighting, shadows, fog and instancing on both backends. Its WGSL goes in a tagged `wgsl` option, and the material takes every `materials.standard` option. Animate the WGSL from `frame.time`; use a uniform only for requested reduced-motion control.
 
 ```ts
 const rings = materials.shader({
@@ -278,7 +283,7 @@ Most faults come from a page that is not cross-origin isolated, an object change
 Read when needed:
 
 - `references/api-quickref.md`: the API by area, with the doc for each part, before its first use in a session.
-- `references/aaa-look.md`: every technique for the AAA look, with its setting. Read it before a new scene.
+- `references/aaa-look.md`: every AAA-look technique, its setting, presets, and missing techniques with substitutes. Read it before a new scene.
 - `references/recipes.md`: patterns for common tasks. Cameras, models, pooling, picking, labels, loading screens, UI, physics, video, effects, large worlds and terrain.
 - `references/performance.md`: frame and start gates, measuring, symptom-to-fix tables, phone rules, slow loads, caching and a review order.
 - `references/shaders.md`: the surface-function contract, uniforms, textures, portable WGSL rules, custom effects and passes.
