@@ -33,7 +33,7 @@ How should the standard material hide the repeat of a tiled map? It must add no 
 | Off-path cost against the parent build | not measured: machine load stayed 19 to 38 through the ten-minute quiet wait | n/a | `hex-cost` on the base worktree at `e28930c88b` |
 | GPU time, anisotropy map alone, High preset, load 6.7 to 8.4 | 3.073 ms WebGPU, 3.136 ms compatibility, 4.162 ms WebGL2 | 3.697 ms WebGPU, 3.709 ms compatibility, 4.170 ms WebGL2 | Mac, Chrome, same page with `?maps=anisotropy` |
 | Island golf turf, close view, 640 × 360, pixels differing by more than 1 level between hex off and on | 0 | 55% | Mac, Chrome, WebGPU, High preset |
-| Tests: `hex-tiling.spec.ts`, 13 tests, and `hex-lattice.test.ts`, 4 checks | n/a | 13 passed in 44.8 s; 4 lattice checks pass | Mac, Chrome, WebGPU, compatibility mode and WebGL2 |
+| Tests: `hex-tiling.spec.ts`, 13 tests, and `hex-lattice.test.ts`, 4 checks | n/a | 13 passed in 56.0 s; 4 lattice checks pass | Mac, Chrome, WebGPU, compatibility mode and WebGL2 |
 | Core wasm after Brotli, size gate | 529.4 KB WebGPU, 521.2 KB WebGL2 (threaded) | passes, 99.0% of 535 KB and 98.7% of 528 KB | `bun run build:check-size` |
 
 The repeat, isolation, anisotropy and ignored-map figures come from `tests/image/hex-tiling.spec.ts` and `tests/pages/sketches/hex-tiling-sketch.ts`. The four-map cost comes from `tests/pages/hex-cost.html` and `tests/image/hex-cost.spec.ts`: the sketch fills the view with a standard material and toggles `hexTiling` on one material in eight alternating rounds of one second after a four-second warm-up. The off path made 4 map reads per pixel and the on path 12.
