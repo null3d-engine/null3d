@@ -220,14 +220,16 @@ with the demo's camera, grade, layers and tower model, so its reference is redra
   off, and a low sun that lights only the lowest metres of a base draws ragged specks there. Finer
   steps of the light march and a more exact height of each point were tried too, and the specks
   stayed. A step that stays translucent is subdivided, so a ray that grazes a surface does not band.
-  `tests/image/cloud-light.spec.ts` counts the jumps between places six pixels apart. It finds 26 to
-  30 on the noon deck, over 220 with the lower stop and over 1,800 with the fixed lengths. It finds
-  at most 350 under a sun on the horizon, and over 4,000 with two halvings. The order of two layers
-  that overlap may change the shade by less than 1 level, and a third layer must darken the lowest
-  by a fifth, also with a thin sheet between them. A close view of the towers' bases counts the
-  places that fall by 16 levels or more across two rows of pixels. It finds 57 on WebGPU, 40 in
-  compatibility mode and 53 on WebGL2, against a limit of 150, and 344, 298 and 326 with a trial
-  ramp 12 cm high, which fails on every path.
+  `tests/image/cloud-light.spec.ts` counts the jumps between places six pixels apart. It finds 24
+  on WebGPU, 44 in compatibility mode and 29 on WebGL2 on the noon deck, over 220 with the lower
+  stop and over 1,800 with the fixed lengths. It finds at most 235 under a sun on the horizon, and
+  over 4,000 with two halvings. The order of two layers that overlap may change the shade by less
+  than 1 level, and a third layer must darken the lowest by a fifth, also with a thin sheet between
+  them. A close view of the towers' bases counts the places that fall by 16 levels or more across
+  two rows of pixels. It finds 57 on WebGPU, 104 in compatibility mode and 53 on WebGL2, against a
+  limit of 150, and 344, 420 and 326 with a trial ramp 12 cm high, which fails on every path. These
+  tests run at Medium in compatibility mode, the ceiling that path takes
+  ([D-499](D-499-every-preset-on-every-path.md)), so its counts differ from the other paths.
 - **The reach.** The march stops 60 km from the camera, and hands each layer over to its plane over
   the last quarter of that reach. Planes past the reach keep the far clouds, at the detail that a
   far cloud's few pixels hold.
