@@ -1,6 +1,6 @@
 // Starts Creek live (tests/pages/creek-clouds.html) and captures its sea of cloud once the scene has
 // settled. The page's switches reach the sketch: `still-route` and `view=` hold the camera,
-// `cloud-clock=` holds the clouds at one time, `cloud-reference` marches the reference, and
+// `cloud-clock=` holds the clouds and the sky at one time, `cloud-reference` marches the reference, and
 // `without=clouds` leaves the cloud out. `?width=` and `?height=` set the canvas's size in pixels.
 // `?wait=` lets that many frames pass before the capture, and `?frames=` averages that many frames
 // in a row, which the reference needs. `?again=` captures one more frame that many frames later,

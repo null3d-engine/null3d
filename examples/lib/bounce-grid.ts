@@ -1,14 +1,12 @@
 // The bounce light of a demo: a light probe grid that follows the hour, from a file that ships
-// beside the demo. The file loads after the first picture, and the grid's light fades in, so the
-// start downloads nothing for it and no frame waits. `?bake-grid` in the page's address bakes the
+// beside the demo. No frame waits for the file, and the page's loading card does, so the light is whole
+// in the first picture that a viewer sees. `?bake-grid` in the page's address bakes the
 // grid from the scene instead and hands the file's bytes to `bun tools/bake-grid.ts`, which saves them.
 import type { BakeProbesOptions, SketchContext } from '@null3d/engine';
 import { BAKED_END, BAKED_PART } from './bounce-grid-words';
 
 /** The characters of one part, which one console message carries. */
 const PART = 1 << 20;
-/** How long the grid's light takes to fade in, in seconds. */
-const FADE = 1;
 
 /** What a demo's bounce light bakes from, and where its file lies. */
 export interface BounceGridOptions extends Omit<BakeProbesOptions, 'liveBounce' | 'environment'> {
@@ -30,11 +28,12 @@ function told(ready: Promise<void>): Promise<void> {
 
 /**
  * Lights a demo with its baked grid. Call it once every object that the bake counts is in the
- * scene. A page that holds one picture waits for `ready` before its first frame, and the light is
- * then whole from that frame on.
+ * scene, and before the scene settles, since the page's loading card waits for the file. A page that
+ * holds one picture waits for `ready` before its first frame. The light is whole from the first
+ * `update` after the file is in.
  */
 export function bounceGrid(
-	{ scene, assets, time, engine }: SketchContext,
+	{ scene, assets, engine }: SketchContext,
 	params: URLSearchParams,
 	options: BounceGridOptions,
 ): BounceGrid {
@@ -53,17 +52,16 @@ export function bounceGrid(
 		return { update() {}, ready: told(ready) };
 	}
 	let grid: Awaited<ReturnType<typeof assets.loadLightProbeGrid>> | undefined;
-	let from = 0;
 	const ready = assets.loadLightProbeGrid(file, { group: 'bounce-light' }).then((loaded) => {
 		grid = loaded;
-		// A held picture draws one moment, whatever its time, so its light is whole at once.
-		from = time.now > 0 && !engine.held ? time.now : time.now - FADE;
 	});
+	// The demo draws on without the light when the file fails, so the card opens then too.
+	engine.settleAfter(ready.catch(() => {}));
 	const update = (): void => {
 		if (!grid) return;
-		grid.environmentWeight = Math.min(1, (time.now - from) / FADE);
+		grid.environmentWeight = 1;
 		scene.setLightProbeGrid(grid);
-		if (grid.environmentWeight === 1) grid = undefined;
+		grid = undefined;
 	};
 	return { update, ready: told(ready) };
 }

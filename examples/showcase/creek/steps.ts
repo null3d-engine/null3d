@@ -20,7 +20,7 @@ import { mossyRock, type Scans, standRock } from './surfaces';
  */
 const SLAB = {
 	overlap: 0.08,
-	sink: 0.35,
+	sink: 0.42,
 	lift: 0.03,
 	width: 0.12,
 	edge: 0.06,
@@ -39,7 +39,7 @@ const STRIPS = 6;
  */
 const TREAD = [0.23, 0.212, 0.18] as const;
 const RISER = [0.09, 0.082, 0.07] as const;
-const MOSS = [0.12, 0.11, 0.028] as const;
+const MOSS = [0.08, 0.092, 0.026] as const;
 /**
  * Linear colors of the wall stones: a dark grey stone, so the low walls of stacked rock read darker
  * than the bright moss band beside them, and moss as light as the ground's.
@@ -249,7 +249,7 @@ export interface WallStone {
  */
 export function wallPlaces(): WallStone[] {
 	const next = random(75);
-	const { ledge } = gardenPlaces();
+	const { ledge, ring } = gardenPlaces();
 	const places: WallStone[] = [];
 	for (const flight of flights()) {
 		const [dx, dz] = [flight.to[0] - flight.from[0], flight.to[1] - flight.from[1]];
@@ -266,6 +266,8 @@ export function wallPlaces(): WallStone[] {
 					const x = flight.from[0] + fx * along - fz * side * out;
 					const z = flight.from[1] + fz * along + fx * side * out;
 					if (nearLedge(ledge, x, z, WALL.ledge)) continue;
+					if (ring.some((block) => Math.hypot(x - block.x, z - block.z) <= block.reach + size))
+						continue;
 					// The lower course sits down in the ground; the upper rests on it.
 					const y = lowestGround(x, z, size * WALL.reach) + (row === 1 ? size * 0.3 : -size * 0.15);
 					// Each stone lies along the flight, its long side with the wall.

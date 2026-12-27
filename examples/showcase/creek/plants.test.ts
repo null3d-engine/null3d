@@ -4,6 +4,8 @@
 import { expect, test } from 'bun:test';
 import type { MeshGeometry, SketchContext } from '@null3d/engine';
 import { type Part, standPart } from '../../lib/blender-models';
+import { spreadColors } from './plants';
+import { placeValley } from './valley';
 
 /** A part's rows as one placement writes them. */
 interface Rows {
@@ -58,4 +60,22 @@ test('a narrowed tree narrows about its placed foot, its parts keeping their pla
 		expect(narrow.scales[1]).toBeCloseTo(full.scales[1] as number, 5);
 		expect(narrow.scales[2]).toBeCloseTo(full.scales[2] as number, 5);
 	}
+});
+
+test('neighboring autumn plants take different colors, and every color shows', () => {
+	const spots = placeValley().plants.filter(
+		({ kind }) => kind === 'azalea' || kind === 'autumn-clump',
+	);
+	const kinds = spreadColors(spots);
+	expect(new Set(kinds).size).toBe(3);
+	const alike = spots.filter((spot, k) => {
+		let [near, kind] = [Number.POSITIVE_INFINITY, -1];
+		spots.forEach((other, m) => {
+			const away = Math.hypot(other.x - spot.x, other.z - spot.z);
+			if (m !== k && away < near) [near, kind] = [away, kinds[m] as number];
+		});
+		return kind === kinds[k];
+	});
+	// Colors dealt by chance would match the nearest plant for one plant in three.
+	expect(alike.length / spots.length).toBeLessThan(0.2);
 });

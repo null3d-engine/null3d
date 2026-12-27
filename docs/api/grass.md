@@ -184,7 +184,7 @@ The tufts shrink one after another over the last fifth of the distance, so no li
 <details>
 <summary>Technical details: what a limit saves</summary>
 
-On WebGPU and compatibility mode, the compute pass leaves out the tufts that are gone, so they cost no vertex in any view. On WebGL2 the engine skips groups of 64 rows past `drawDistance`, and the vertex shader collapses the rest. `shadowDistance` and a shadow map's texels are tests in the vertex shader of the shadow views, on every path. They save the pixels of those tufts there, but not their vertices.
+On WebGPU and compatibility mode, the compute pass leaves out the tufts that are gone, so they cost no vertex in any view. On WebGL2 the engine skips groups of 64 rows past `drawDistance`, and the vertex shader collapses the rest. `shadowDistance` and a shadow map's texels are tests in the vertex shader of the shadow views, on every path. They save the pixels of those tufts there, but not their vertices. While the camera is farther than `shadowDistance` from every tuft of a draw, that draw leaves the shadow maps, so it costs them nothing. For a wide field, make several smaller beds: each one then leaves by itself.
 
 </details>
 

@@ -342,6 +342,11 @@ export interface CinematicOptions {
 	 * drives may leave it off, since the camera belongs to the vehicle. The default is on.
 	 */
 	focus?: boolean;
+	/**
+	 * True holds the route at its start, so a test or a measurement sees one view. The user may still
+	 * take the camera.
+	 */
+	still?: boolean;
 }
 
 /** What a scene that the user drives gives the cinematic camera. */
@@ -743,7 +748,7 @@ export function createCinematic(
 	/** The scene's time at which the overlay opened, in seconds. */
 	let openedAt = 0;
 	/** The clock that the route runs on, in seconds. */
-	const clock = (): number => (covered ? 0 : time.now - openedAt);
+	const clock = (): number => (covered || options.still ? 0 : time.now - openedAt);
 	page.onMessage((type) => {
 		if (type !== OPENED_MESSAGE || !covered) return;
 		covered = false;

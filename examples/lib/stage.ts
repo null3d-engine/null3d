@@ -294,6 +294,11 @@ export interface StageOptions {
 	 */
 	clouds?: CloudLayers;
 	/**
+	 * The time in seconds at which the sky's clouds hold still, so a measurement can compare two
+	 * pictures of one sky. Left out, they drift with the scene's time.
+	 */
+	cloudClock?: number;
+	/**
 	 * A factor on each channel of the fog's color while the sun stands high, such as a cool tint that
 	 * keeps the haze blue on a clear day. It fades out as the sun sinks, so the low sun colors the
 	 * haze alone. The default is none.
@@ -303,6 +308,13 @@ export interface StageOptions {
 	aerialPerspective?: number;
 	/** The factor of the air's ozone, which deepens the blue of the twilight sky. Left out, the sky's own. */
 	ozone?: number;
+	/**
+	 * The share of the sun's light that the land under the horizon gives back to the scene, from 0 to 1,
+	 * such as a high one for a scene above a sea of clouds. It holds while the sun gives the main light;
+	 * under the moon the sky takes its own share back, so a bright land does not lift the night. Left
+	 * out, the sky's own.
+	 */
+	groundAlbedo?: number;
 	/**
 	 * A factor on the exposure in some moods, such as a brighter golden hour. It moves between moods
 	 * with the light, and multiplies `exposureScale`. A mood that it leaves out takes 1.
@@ -630,6 +642,7 @@ export function createMoods(
 					aerialPerspective: options.aerialPerspective,
 				}),
 				...(options.ozone !== undefined && { ozone: options.ozone }),
+				groundAlbedo: undefined as number | undefined,
 			},
 		},
 		backgroundOptions: { intensity: skyScale },
@@ -910,12 +923,13 @@ export function createMoods(
 
 	/** Writes the eased values into the scene, leaving out each part that is off. */
 	const apply = (): void => {
-		clouds.time = time.now;
+		clouds.time = options.cloudClock ?? time.now;
 		const air = look.background.atmosphere;
 		air.sunIntensity = current.sunLight;
 		air.moonIntensity = current.moonLight;
 		air.stars = current.stars * starsShown;
 		air.cloudCoverage = current.clouds;
+		air.groundAlbedo = source === 'sunPosition' ? options.groundAlbedo : undefined;
 		air.time = clouds.time;
 		// The sky keeps its own call in every frame: its clouds drift with the time.
 		if (shown.sky) {
