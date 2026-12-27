@@ -637,9 +637,8 @@ fn without_the_prepass_no_pipeline_draws_depth_alone_or_tests_for_equal_depth() 
     assert_eq!(executed, 1);
 }
 
-/// The permutation bits and the state of each pipeline that a first frame makes for an opaque custom
-/// material, whose fragment stage shapes its own depth or not.
-fn custom_builds<B: FrameBuilder>(renderer: B, shapes_depth: bool) -> Vec<(u32, u32)> {
+/// The first frame for an opaque custom material, whose fragment stage shapes its own depth or not.
+fn custom_frame<B: FrameBuilder>(renderer: B, shapes_depth: bool) -> Commands {
     let mut world = World::build(renderer);
     let Shading::Custom(custom) = CustomShading::standard(template::CUSTOM_FIRST) else {
         unreachable!("the shading of a custom material");
@@ -649,17 +648,41 @@ fn custom_builds<B: FrameBuilder>(renderer: B, shapes_depth: bool) -> Vec<(u32, 
         ..custom
     });
     world.add_object_with(&grid(1, 1), shading, 0);
-    world
-        .step(&mut MockBackend::default(), true)
+    world.step(&mut MockBackend::default(), true)
+}
+
+/// The permutation bits and state of each pipeline that `commands` creates for the custom material.
+fn custom_builds(commands: &Commands) -> Vec<(u32, u32)> {
+    commands
         .iter()
         .filter(|(op, o)| *op == Op::CreateRenderPipeline && o[1] == template::CUSTOM_FIRST)
         .map(|(_, o)| (o[2], o[6]))
         .collect()
 }
 
+/// How many WebGPU depth draws in `commands` wait for the custom material's shading pipeline.
+fn custom_depth_draws(commands: &Commands) -> usize {
+    let pipelines: HashMap<u32, (u32, bool)> = commands
+        .iter()
+        .filter(|(op, _)| *op == Op::CreateRenderPipeline)
+        .map(|(_, o)| (o[0], (o[1], o[2] & permutation::PREPASS != 0)))
+        .collect();
+    let shading = pipelines
+        .iter()
+        .filter(|(_, p)| p.0 == template::CUSTOM_FIRST && !p.1)
+        .map(|(&id, _)| id)
+        .collect::<Vec<_>>();
+    assert_eq!(shading.len(), 1, "one custom shading pipeline");
+    commands
+        .iter()
+        .filter(|(op, o)| *op == Op::SetPipeline && o.len() == 2 && o[1] == shading[0])
+        .count()
+}
+
 /// A shader that discards pixels or writes its own depth has another depth than its triangles, so
 /// nothing draws its depth with its vertex stage alone: neither the prepass nor the occluders' pass
-/// of occlusion culling.
+/// of occlusion culling. A custom material that keeps its vertices shares the engine's depth
+/// template on WebGPU, so its depth draws there wait for its shading pipeline.
 #[test]
 fn a_custom_shader_that_shapes_its_depth_stays_out_of_the_prepass_and_hides_nothing() {
     let gpu = |depth_prepass, gpu_occlusion, shapes_depth| {
@@ -668,35 +691,73 @@ fn a_custom_shader_that_shapes_its_depth_stays_out_of_the_prepass_and_hides_noth
             gpu_occlusion,
             ..RendererConfig::default()
         };
-        custom_builds(GpuDrivenRenderer::new(config), shapes_depth)
+        custom_frame(GpuDrivenRenderer::new(config), shapes_depth)
     };
     let cpu = |shapes_depth| {
         let config = CpuCulledConfig {
             depth_prepass: true,
             ..CpuCulledConfig::default()
         };
-        custom_builds(CpuCulledRenderer::new(config), shapes_depth)
+        custom_frame(CpuCulledRenderer::new(config), shapes_depth)
     };
-    let builds = [
-        (gpu(true, false, false), gpu(true, false, true)),
-        (gpu(false, true, false), gpu(false, true, true)),
-        (cpu(false), cpu(true)),
-    ];
-    for (plain, shaped) in builds {
-        assert!(
-            plain
-                .iter()
-                .any(|(bits, _)| bits & permutation::PREPASS != 0),
-            "{plain:?}"
-        );
-        assert_eq!(shaped.len(), 1, "one build, which shades: {shaped:?}");
-        let (bits, state) = shaped[0];
-        assert_eq!(bits & permutation::PREPASS, 0);
+    let after_prepass = state_flags::DEPTH_EQUAL | state_flags::NO_DEPTH_WRITE;
+    for (depth_prepass, gpu_occlusion) in [(true, false), (false, true)] {
+        let plain = gpu(depth_prepass, gpu_occlusion, false);
+        let shaped = gpu(depth_prepass, gpu_occlusion, true);
+        let plain_builds = custom_builds(&plain);
         assert_eq!(
-            state & (state_flags::DEPTH_EQUAL | state_flags::NO_DEPTH_WRITE),
-            0
+            plain_builds
+                .iter()
+                .filter(|(bits, _)| bits & permutation::PREPASS != 0)
+                .count(),
+            0,
+            "the shared depth template draws its depth: {plain_builds:?}"
+        );
+        assert_eq!(
+            plain_builds
+                .iter()
+                .any(|(_, state)| state & after_prepass == after_prepass),
+            depth_prepass,
+            "the plain material shades after the prepass when there is one: {plain_builds:?}"
+        );
+        assert_eq!(
+            custom_depth_draws(&plain),
+            1,
+            "one depth draw for the plain material"
+        );
+        let shaped_builds = custom_builds(&shaped);
+        assert_eq!(
+            shaped_builds.len(),
+            1,
+            "one build, which shades: {shaped_builds:?}"
+        );
+        let (bits, state) = shaped_builds[0];
+        assert_eq!(bits & permutation::PREPASS, 0);
+        assert_eq!(state & after_prepass, 0);
+        assert_eq!(
+            custom_depth_draws(&shaped),
+            0,
+            "no depth draw for the shaped material"
         );
     }
+    let plain = custom_builds(&cpu(false));
+    assert!(
+        plain
+            .iter()
+            .any(|(bits, _)| bits & permutation::PREPASS != 0),
+        "{plain:?}"
+    );
+    assert!(
+        plain
+            .iter()
+            .any(|(_, state)| state & after_prepass == after_prepass),
+        "{plain:?}"
+    );
+    let shaped = custom_builds(&cpu(true));
+    assert_eq!(shaped.len(), 1, "one build, which shades: {shaped:?}");
+    let (bits, state) = shaped[0];
+    assert_eq!(bits & permutation::PREPASS, 0);
+    assert_eq!(state & after_prepass, 0);
 }
 
 /// The first frame and a steady frame of the WebGL2 builder, with the prepass or without it.
