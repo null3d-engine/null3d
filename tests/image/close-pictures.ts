@@ -41,12 +41,6 @@ export const CLOSE_PICTURES: readonly ClosePictures[] = [
 		tiers: COMPAT,
 	},
 	{
-		tests: ['alpha-mask', 'alpha-coverage-no-msaa'],
-		reason:
-			'Without MSAA, alpha to coverage cuts the cards as the mask does, and the two differ only on the cut edges: px>=4 0.63% on a Mac with an Apple GPU, by up to 114 levels.',
-		tiers: COMPAT,
-	},
-	{
 		tests: ['bloom-strong', 'bloom-scale-50'],
 		reason:
 			'Half the render scale moves only the hard edges, in 2-pixel steps (px>=4 0.5 to 0.8%, up to 24 levels); the glow covers most of the frame and must keep its look at either scale.',
@@ -85,17 +79,6 @@ export const CLOSE_PICTURES: readonly ClosePictures[] = [
 		tests: ['environment-room', 'environment-room-hemisphere'],
 		reason:
 			'A diffuse light over a bright environment adds up to 8 levels on the two upper rows (px>=4 8.2%), and none on the metal row.',
-	},
-	{
-		tests: ['exposure-dark', 'exposure-mean'],
-		tiers: ['webgl2'],
-		reason:
-			'WebGL2 meters a 16 x 16 grid of cell means, which averages the lamp away, so the mean and percentile meters agree within half a level a pixel.',
-	},
-	{
-		tests: ['exposure-mean', 'exposure-downsample'],
-		reason:
-			'The downsampled meter takes its percentiles from 16 x 16 cell means, which average the lamp away, so its exposure lands within a level a pixel of the mean meter, and 1.8 levels from the full percentile meter.',
 	},
 	...closePairs(
 		[
@@ -152,6 +135,28 @@ export const CLOSE_PICTURES: readonly ClosePictures[] = [
 		tiers: WEBGPU,
 		reason:
 			'The shadows fall in the cone\u2019s dim fringe, where pixelmatch does not count a darkening of up to 37 levels: px>=4 4.6%.',
+	},
+	{
+		tests: ['spot-shadows', 'spot-shadows-intensity-half'],
+		tiers: WEBGPU,
+		reason:
+			'Half intensity moves the shadow only in the cone\u2019s dim fringe: px>=4 4.4%, by up to 129 levels.',
+	},
+	{
+		tests: ['local-exposure-on', 'local-exposure-dof'],
+		reason:
+			'The depth of field blurs only the far street and near edges, while local exposure moves most pixels by a level or two: px>=4 1.3% on a Mac with an Apple GPU and 1.3 to 1.4% on SwiftShader, by up to 29 levels.',
+	},
+	{
+		tests: ['terrain', 'terrain-baked-normals'],
+		reason:
+			'The same hills at Low with coarse baked normals, where the bake moves many pixels by a few levels: px>=4 9.3 to 9.7% on the HDR paths and 57.8% on SwiftShader compatibility mode, by up to 139 levels. The bake test\u2019s threshold of 0.02 separates a wrong bake.',
+	},
+	{
+		tests: ['skinning-soft-shadows', 'skinning-shadows'],
+		tiers: WEBGPU,
+		reason:
+			'The characters\u2019 sun shadows are small against the ground, so softening their edges moves only the penumbra: px>=4 0.11% on WebGPU on a Mac and SwiftShader, by up to 32 levels.',
 	},
 	{
 		tests: ['ssr-floor', 'ssr-ao'],

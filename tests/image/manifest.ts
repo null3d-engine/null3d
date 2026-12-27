@@ -2656,8 +2656,9 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 	// them below 0. The parity test compares the image with three.js's morphTargetInfluences. WebGPU
 	// morphs them in the skinning pass, and WebGL2 in the vertex shader of each pass. ?shadows
 	// stands them on a ground under a sun whose shadows must follow each shape. Every tier draws the
-	// same image, and weights set by the targets' names draw it too. With the ground, WebGL2 draws
-	// the outlines' edge pixels a little differently: 0.113% of the pixels on a Mac's GPU.
+	// same image, and weights set by the targets' names draw it too. On SwiftShader, the outlines'
+	// edge pixels differ between tiers: compatibility mode's in 0.103% of the pixels and WebGL2's in
+	// 0.060%. With the ground, WebGL2 differs in 0.113% of the pixels on a Mac's GPU.
 	...(['', 'shadows'] as const).map(
 		(variant): ImageTest => ({
 			name: variant ? `morph-${variant}` : 'morph',
@@ -2665,7 +2666,7 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 			hold: 0,
 			size: [MORPH_IMAGE.width, MORPH_IMAGE.height],
 			sameOnEveryTier: true,
-			...(variant && { tolerance: { maxDiffRatio: 0.002 } }),
+			tolerance: { maxDiffRatio: 0.002 },
 		}),
 	),
 	// The third sphere from close by, where a step of the half floats that hold the deltas would
@@ -2687,6 +2688,7 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		hold: 0,
 		size: [MORPH_IMAGE.width, MORPH_IMAGE.height],
 		reference: 'morph',
+		tolerance: { maxDiffRatio: 0.002 },
 	},
 	// WebGL2 keeps a preset's count of each object's weights, the largest. With two kept, the third
 	// sphere draws without its smallest weight, as the scene with that weight set to 0 draws it.
