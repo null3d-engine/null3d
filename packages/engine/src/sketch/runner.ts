@@ -3854,9 +3854,10 @@ export class SketchRunner {
 		if (!tierRestore) return;
 		const { options, optionsAfterTier } = this.sketch.quality;
 		const path = this.sketch.capabilities.tier;
-		const values = tierRestoreSettings(
-			presetSettings(preset, optionsAfterTier ?? options, path),
-		) as Record<string, unknown>;
+		const next = presetSettings(preset, optionsAfterTier ?? options, path);
+		const values = tierRestoreSettings(next) as Record<string, unknown>;
+		// A lost GPU's tier holds the governor's own switch too, which the preset sets again.
+		if (tierRestore.governor !== undefined) values.governor = next.governor;
 		for (const name of Object.keys(values))
 			if (quality.owns(name as QualitySettingName)) delete values[name];
 		this.tierRestore = { ...tierRestore, ...values };

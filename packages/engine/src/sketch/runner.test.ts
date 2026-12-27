@@ -3259,6 +3259,20 @@ describe('SketchRunner', () => {
 			expect(run.governor.lowest).toBe(true);
 		}));
 
+	it("turns the governor on after a lost GPU's tier, where the sketch asked for a preset in it", () =>
+		withSwaps({}, async (run) => {
+			const { quality } = run.context;
+			await quality.set({ governor: false });
+			Atomics.store(run.slots, Slot.LossLevel, 1);
+			Atomics.add(run.slots, Slot.GpuEpoch, 1);
+			run.step();
+			void quality.setPreset('medium');
+			run.step();
+			run.governor.exitLowest(0);
+			run.step();
+			expect([run.governor.lowest, quality.settings.governor]).toEqual([false, true]);
+		}));
+
 	it("keeps the page's switch against the tier after a swap", () =>
 		withSwaps({ lowestAllowed: false }, async (run) => {
 			await run.swap(true);
