@@ -556,7 +556,17 @@ const SITE_PAGE = {
 		'',
 		'export default defineConfig({',
 		"\tbase: './',",
-		'\tplugins: [null3d({ urlSwitches: true })],',
+		'\tplugins: [',
+		'\t\tnull3d({',
+		'\t\t\turlSwitches: true,',
+		'\t\t\tshaders: {',
+		'\t\t\t\tmodules: [',
+		"\t\t\t\t\t'../null3d/examples/lib/map-frame.wgsl',",
+		"\t\t\t\t\t'../null3d/examples/showcase/creek/ripple-light.wgsl',",
+		'\t\t\t\t],',
+		'\t\t\t},',
+		'\t\t}),',
+		'\t],',
 		"\tresolve: { dedupe: ['@null3d/engine', '@null3d/controls'] },",
 		// The build's report of each file's compressed size compresses every chunk again, and the
 		// test never reads it.
