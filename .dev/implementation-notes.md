@@ -1865,9 +1865,13 @@ A mean hides a small fault, so one more view stands close to the east fall's foo
 The sea moves as a timelapse apart from the wind: the two billow copies shear apart and rise on
 their own clocks, the billows swell and sink at a phase that follows the fine layer, and the far
 towers climb and fade on slow cycles. The measured clock freezes all of it for the grain test. The
-moving-view test compares the fine detail of the moving cloud's soft edges with the held cloud's,
-under the same march. It allows 1.3 times. The figures are 1.08 on WebGPU and 1.10 on WebGL2. Only
-edges over bare background count, because the rock's own texture shows through thin mist.
+moving-view test holds the frame and the scene at one time. It samples the clouds at 10, 12, 16 and
+20 seconds of their own clock. The held frame and clock make each picture and its masks repeat to
+the byte. Each sample's soft edges are compared with the held cloud's at 8 seconds, under the same
+march, with a limit of 1.3 times. The figures run from 1.035 to 1.108 on WebGPU and from 1.005 to
+1.113 on WebGL2. The clouds at 10 and 12 seconds differ by 1.64 levels. The code before the wall fade
+gives the same figures within 0.001. Only edges over bare background count, because the rock's
+own texture shows through thin mist.
 
 The cliff's foot must sink into the cloud with no outline. Three rules keep it so:
 
@@ -1879,6 +1883,19 @@ The cliff's foot must sink into the cloud with no outline. Three rules keep it s
 
 The measurements run with `NULL3D_CLOUD_COST=1 bun run test:browser -- creek-cloud-grain.spec.ts
 --workers=1` on a quiet machine.
+
+## Creek's wall fade
+
+The cloud's rock fade runs on the rock's height above the hidden floor everywhere, with no grazing
+term. The north wall's left corner and the west wall's step therefore fade smoothly. The step
+across the west wall's line is 3% of brightness at Midday, and up to 9% at Golden. The figures for
+the morning (4%), Night (9%), Dawn and Dusk (11%) come from the first trial of this fade. The far
+wall ends on a short shelf in the cloud, and at Golden a dark strip stands beside it.
+
+The fade also softens the rock at the opening view's right wall foot. That change covers 988 pixels
+above 4 levels, at most 12, at Midday, and 115 pixels, at most 7, at Golden. It also softens the
+west view's bottom-right wall foot. There 8,053 pixels differ above 4 levels, at most 54, at
+Midday, and 3,228 pixels, at most 14, at Golden.
 
 ## Creek's sea of cloud toward a low sun
 

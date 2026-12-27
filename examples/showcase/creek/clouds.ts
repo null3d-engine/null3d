@@ -468,14 +468,10 @@ fn rock_fade(rock: vec3f, dir: vec3f) -> vec3f {
     let climb = mix(1.5, 4.5, saturate(0.75 * slow + 0.35 * fine_tongue)) * (1.0 - 0.3 * wet);
     let torn = near_falls(at.xz, vec2f(0.0, 1.0), 5.0, 18.0);
     let top = material.top - sunk_at(at.xz);
-    // In two places the rock would reach the hidden floor in clear air and end on a cut line: at the
-    // west fall, where the sea lies low, and where the ray runs far along the wall, so it passes the
-    // smooth line high over the rock that it ends on. There the rock's own height counts too, so it is
-    // all cloud at the floor. Along the wall it fades over twice the height. A steep ray stays out of
-    // this, for beside the wall it would lose one crag and keep the next, with a hard edge between.
-    let grazing = smoothstep(5.0, 11.0, ahead) * (1.0 - smoothstep(0.5, 0.65, -dir.y));
-    let low = (rock.y - (material.top - FLOOR_UNDER)) / (climb * (1.0 + grazing));
-    let floored = max(sunk_at(rock.xz) / SUNK, grazing) * (1.0 - smoothstep(0.0, 1.0, low));
+    // Rock that a ray meets in clear air would end at the hidden floor on a cut line. So the rock's own
+    // height counts too, and it is all cloud at the floor.
+    let low = (rock.y - (material.top - FLOOR_UNDER)) / climb;
+    let floored = 1.0 - smoothstep(0.0, 1.0, low);
     let sea = max(1.0 - smoothstep(0.0, 1.0, (at.y - (top + 1.5 + torn)) / climb), floored);
     // Over the cloud's own height at the wall, a thin mist grows slowly downward where the wisps
     // stand, so the rock pales over several meters before the cloud hides it.
