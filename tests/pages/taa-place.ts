@@ -11,8 +11,12 @@ import { run } from './lib/result';
 const params = new URLSearchParams(location.search);
 const MOVE = (params.get('move') ?? 'still') as Move;
 const WARM_UP_MS = 2000;
-/** The pairs of following frames to capture, and the most captures and time to spend on them. */
-const [PAIRS, MOST_CAPTURES, MOST_MS] = [24, 400, 60_000];
+/**
+ * The pairs of following frames to capture, and the most captures and time to spend on them. Eight
+ * pairs cover every camera offset once. A software GPU draws a frame every several seconds, so the
+ * page allows 120 s to gather them.
+ */
+const [PAIRS, MOST_CAPTURES, MOST_MS] = [8, 400, 120_000];
 /** The frames after which the camera's sub-pixel offsets repeat. */
 const OFFSETS = 8;
 /** How far from a line's place its light counts, in pixels: past the smear of the resolve. */

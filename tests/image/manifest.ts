@@ -2481,9 +2481,10 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 			hold: 0,
 			switches: [`cloudSteps=${steps}`],
 			size: [640, 360],
-			// The 32-step layer timed out at 180 s on SwiftShader in run 52129157875;
-			// the other cloud-shadow modes finish within it.
-			timeoutSeconds: steps === 32 ? 600 : 180,
+			// The 32-step layer timed out at 180 s on SwiftShader in run 52129157875. Its
+			// capture then hit the 600 s worker reply limit in run 52141978961 on all three
+			// tiers, and webgl2 returned its frame at 625 s. The other modes finish within 180 s.
+			timeoutSeconds: steps === 32 ? 1200 : 180,
 		}),
 	),
 	// The same land under a layer of full cover, lit by the sky's own light, which holds what the clouds
@@ -3450,6 +3451,8 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		sketch: 'tests/pages/sketches/standard-maps-sketch.ts',
 		hold: 0,
 		size: [MAPS_IMAGE.width, MAPS_IMAGE.height],
+		// The half-precision copy took over 60 s on Firefox's software renderer in run 52141978961.
+		timeoutSeconds: 180,
 	},
 	// Bump maps, displacement maps with the normal or bump map of their heights, and wireframes of
 	// the standard and unlit materials. The parity test draws the same scene with three.js. A
@@ -3727,6 +3730,9 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		sketch: 'tests/pages/sketches/relief-march-sketch.ts?view=front',
 		hold: 0,
 		size: [640, 360],
+		// Linux Firefox's software renderer rounds the brick seams another way: 0.550% of the
+		// pixels differ from a Mac's picture, past the 0.5% device tolerance.
+		devices: ['linux'],
 	},
 	{
 		name: 'relief-march-side',
@@ -3739,6 +3745,9 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		sketch: 'tests/pages/sketches/relief-march-sketch.ts?view=graze',
 		hold: 0,
 		size: [640, 360],
+		// Linux Firefox's software renderer rounds the brick seams another way: 0.939% of the
+		// pixels differ from a Mac's picture, past the 0.5% device tolerance.
+		devices: ['linux'],
 	},
 	// The same wall with its texture coordinates turned by a quarter: the light must still fall into the
 	// joints from the sun's side.
@@ -3764,6 +3773,9 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		hold: 0,
 		size: [640, 360],
 		tolerance: { threshold: 0.02, maxDiffRatio: 0.0005 },
+		// Linux Firefox's software renderer rounds the brick seams another way: 0.941% of the
+		// pixels differ from a Mac's picture, past the 0.5% device tolerance.
+		devices: ['linux'],
 	},
 	// Rounded stones with a normal map, under a sun nearly in the wall's plane. The relief's own shade
 	// fades out there, so the stones' sides that face the sun stay lit.
@@ -4604,7 +4616,8 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		// other devices take against a Mac's picture. It keeps its own reference, as the close-up
 		// beside this one does.
 		devices: ['linux'],
-		timeoutSeconds: 600,
+		// The route took longer than its 600 s limit in run 52141978961 (its last step at 557 s).
+		timeoutSeconds: 1200,
 	},
 	// The Creek's water from just above the stream, looking along it, so its surface fills the
 	// frame. The bank views draw the stream a few dozen pixels wide, and a fault in the surface's

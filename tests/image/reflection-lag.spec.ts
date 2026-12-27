@@ -113,10 +113,12 @@ function lateShare(frames: ReturnType<typeof decodePngRgba>[], look = 4): number
 	return worst;
 }
 
+// Still-camera accumulation blends frames after the camera stops, so a still view's own
+// convergence would count against the reflection's late share.
 for (const [path, query] of [
-	['WebGPU', 'gpu=webgpu'],
-	['compatibility mode', 'gpu=compat'],
-	['WebGL2', 'gpu=webgl2'],
+	['WebGPU', 'gpu=webgpu&still-camera=off'],
+	['compatibility mode', 'gpu=compat&still-camera=off'],
+	['WebGL2', 'gpu=webgl2&still-camera=off'],
 ] as const)
 	test(`a reflection changes in the frame of the camera's move on ${path}`, async ({ page }) => {
 		// The page starts, and then the capture waits for the frames the measure reads.
@@ -149,7 +151,10 @@ test('the measure sees a reflection that lags', async ({ page }, testInfo) => {
 	// The window is twice the cadence, so the arrival cannot fall outside it on a machine that
 	// presents two of its drawn frames as one.
 	const late = async (every: number) =>
-		lateShare(await record(page, `gpu=webgpu&every=${every}&jump=${LAG_JUMP}`), LAG_EVERY * 2);
+		lateShare(
+			await record(page, `gpu=webgpu&every=${every}&jump=${LAG_JUMP}&still-camera=off`),
+			LAG_EVERY * 2,
+		);
 	const [without, lagging] = [await late(1), await late(LAG_EVERY)];
 	console.log(`late share without a lag: ${without.toFixed(3)}, with one: ${lagging.toFixed(3)}`);
 	expect(without).toBeLessThan(MOST_LATE);

@@ -38,8 +38,12 @@ function samePixels(a: Uint8Array, b: Uint8Array): boolean {
 	return true;
 }
 
-/** The most bytes one frame may upload for the refresh to count as part of the rectangle. */
-const PART_BYTES = 512 * 1024;
+/**
+ * The most bytes one frame may upload for the refresh to count as part of the rectangle. On a slow
+ * SwiftShader frame a refresh can wait while the upload ahead still waits, coalescing up to about
+ * 866 KiB of marker movement, still far below the 4 MiB whole canvas.
+ */
+const PART_BYTES = 1024 * 1024;
 
 run('canvas-texture', async () => {
 	const canvas = document.querySelector('canvas');

@@ -384,6 +384,8 @@ test('the showcase HUD names the shadows, the bloom and the quality', ALONE, asy
 	const errors = await openHud(page, PART_WINDOW);
 
 	await pick(page, 'Lighting', 'lighting', 'Shadows', 'Shadows: off');
+	// The island starts with bloom on, so the first pick turns it off and the next turns it on.
+	await pick(page, 'Post', 'post', 'Bloom', 'Bloom: off');
 	await pick(page, 'Post', 'post', 'Bloom', 'Bloom: on');
 	// Quality is a radio group of the presets.
 	await pick(page, 'Quality', 'quality', 'Medium', 'quality: medium');

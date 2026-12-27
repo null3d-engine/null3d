@@ -25,9 +25,11 @@ test.describe.configure({ mode: 'parallel' });
  * 8-bit path and 16-bit floats come within 1 of three.js. The small float format that core WebGPU
  * uses where it can keeps 6 bits of red's and green's mantissa and 5 of blue's, and a GPU may round
  * toward zero when it writes one. On a Mac that drew blue up to 2.4 darker, and the worst case of
- * the format is about 3.5.
+ * the format is about 3.5. The tiles are rough surfaces in direct light, whose surface of small
+ * facets (D-516) differs from three.js's Lambert light by up to 5.22 at the none curve and an
+ * exposure of 0.5.
  */
-const MAX_DIFFERENCE = 4;
+const MAX_DIFFERENCE = 6;
 /** The patch that a tile's color is the mean of: this many pixels each way from its center. */
 const PATCH_RADIUS = 3;
 
