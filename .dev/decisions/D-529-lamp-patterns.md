@@ -25,7 +25,8 @@ Lamp makers publish how strongly a real lamp shines in each direction as an IES 
 | Both sides of each fold | equal to 5 decimal places | `packages/engine/src/lamps/lamp-file.test.ts` |
 | Picture memory for one pattern place | 174,760 bytes of half floats over 8 mip levels, 128 x 128 down to 1 x 1, four channels | `halves` in `crates/null3d-render/src/light_tables.rs` and `lightImageHalves` in `packages/engine/src/scene/light-images.ts` |
 | Reader data on the page | 262,144 bytes as one Float32Array, 128 x 128 x 4 | `sphere` in `packages/engine/src/lamps/lamp-file.ts` |
-| Core WebAssembly after Brotli against 4a657150d7 | threaded WebGPU -97 bytes, threaded WebGL2 -681 bytes, single WebGPU +41 bytes, single WebGL2 -170 bytes; raw grows 15 to 30 bytes | `measure` of `tools/lib/size-report.ts` on both builds |
+| Core WebAssembly after Brotli against 4a657150d7 | threaded WebGPU -97 bytes, threaded WebGL2 -681 bytes, single WebGPU +41 bytes, single WebGL2 -170 bytes; raw grows 15 to 30 bytes | `bun tools/build-wasm.ts --check-size --base 4a657150d7` |
+| Picture code after Brotli against 4a657150d7 | `js/page-light-images.js` 572 to 804 bytes (+40.6 percent) and `js/sketch-worker-light-images.js` 586 to 804 bytes (+37.2 percent), both under their first-use file budget | `bun tools/build-wasm.ts --check-size --base 4a657150d7` |
 
 ## Look
 
