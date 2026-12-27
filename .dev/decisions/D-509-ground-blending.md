@@ -1,6 +1,6 @@
 # D-509: Objects that blend into the ground
 
-Status: decided by the terrain helper, for the owner's review. Built: the picture, the material, the shader library module, `terrain.ground()` and the tests. Not measured: phones.
+Status: decided and built. The owner approved objects blended into the ground as one of the AAA look features. The picture, the material, the shader library module, `terrain.ground()` and the tests are in place. Not measured: phones.
 
 Summary: A rock, a wall or a root wears the ground's own tiled maps near its foot. A small picture of the ground gives it the height, the layers and the tint. The band follows the distance to the ground, takes the ground's light at the contact, and climbs 0.18 m by default. It lives in the entry point `@null3d/engine/ground` and takes all six textures of a custom material.
 
