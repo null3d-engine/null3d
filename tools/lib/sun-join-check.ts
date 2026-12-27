@@ -1,8 +1,10 @@
 // Checks that the soft edges of the sun's shadow fit every built shader that reads that shadow. The
 // engine joins them as text on the page, by the names of the functions there
 // (`packages/engine/src/gpu/sun-joiner.ts`), so an edit of the shadow library that no longer fits
-// must stop the shader build, not leave a page with hard edges. The shader build runs this file
-// after it writes the modules, and a unit test runs the same check on one small module of each kind.
+// must stop the shader build, not leave a page with hard edges. It also refuses a joined shader
+// that reads a resource its joined functions read and does not declare, such as the light tables
+// of the clouds' shadows. The shader build runs this file after it writes the modules, and a unit
+// test runs the same check on one small module of each kind.
 // An imported module stays in memory until its process ends, and the modules hold gigabytes, so the
 // check reads them in runs of its own file, one after another, each with a small share of them.
 //   bun tools/lib/sun-join-check.ts [folder of the modules] [first module] [count of modules]
@@ -64,8 +66,14 @@ function joinBelow(
 	if (own) faults.push(`${path} ships ${own[0]}, which only the soft edges may hold`);
 	if (!READS_SUN.test(source)) return 0;
 	try {
-		if (textures) joiners.glsl.joinStage(value as GlslStage);
-		else joiners.wgsl.join(source);
+		const problems = textures
+			? (() => {
+					const joined = joiners.glsl.joinStage(value as GlslStage);
+					return joiners.glsl.problems(joined.source, joined.textures);
+				})()
+			: joiners.wgsl.problems(joiners.wgsl.join(source));
+		for (const problem of problems)
+			faults.push(`${path}: the soft shadow edges do not fit a shader: ${problem}`);
 	} catch (error) {
 		faults.push(`${path}: ${error instanceof Error ? error.message : String(error)}`);
 	}
