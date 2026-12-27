@@ -154,3 +154,24 @@ The alternatives considered were:
   `GPU-Checked: de29dda02f..30142b0064 not judged: s4 medium 2.97 to 3.18 ms (+7.1%, same, noise 0.6%); s6 medium 6.10 to 7.99 ms (+28.4%, slower, noise 3.1%); s4 high 4.96 to 4.38 ms (+6.9%, same, noise 42.3%); s6 high 10.61 to 11.08 ms (+6.1%, same, noise 1.7%); the benchmark pages changed between the commits`.
   The benchmark pages changed between the two commits, so the check judged nothing. The run
   overlapped another helper's Island picture test, so its timings are not a quiet-machine verdict.
+
+## Owed picture redraws
+
+The state grid changes the foam and ripples in four existing Creek pictures. At `30142b0064`, on
+the three real-GPU paths, these 12 runs fail against their stale references:
+
+- `creek-water-close`: WebGPU 8.376 per cent of pixels differ, red +7.57 levels; compatibility
+  mode and WebGL2 fail too.
+- `demo-creek`: WebGPU 0.868 per cent (blue +1.52), compatibility mode 0.639 per cent (blue
+  +1.12), WebGL2 0.809 per cent (blue +1.31).
+- `creek-render-scale-opening`: WebGPU 1.287 per cent, compatibility mode 0.892 per cent, WebGL2
+  2.660 per cent (blue +2.83).
+- `creek-render-scale-route`: WebGPU 0.939 per cent, compatibility mode 0.836 per cent, WebGL2
+  1.587 per cent (red +2.05).
+
+These pictures are not redrawn on this branch: it sits before the shared reference commits, and
+the combined #931 branch moves the same Creek and Island pictures through the state grid, shore
+waves, crown floor, clean shade, hex tiling, fog and surface masks. The four Creek references on
+the `chrome-real-gpu`, `chromium-swiftshader` and `linux` sets are redrawn once on the combined
+#931 branch after it merges onto #915's main, with a CI drawn-images run for SwiftShader and
+Firefox Linux. Until then, the 12 real-GPU runs fail on the older references.
