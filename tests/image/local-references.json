@@ -1,9 +1,51 @@
 {
+	"chromium-swiftshader/compat/cloud-shadows-grass.png": {
+		"test": "cloud-shadows-grass",
+		"tier": "compat",
+		"date": "2026-12-27",
+		"reason": "drawn on this Mac's SwiftShader with CI=1 for the grass backlight change; CI's own Linux SwiftShader drawing replaces a file if it differs"
+	},
+	"chromium-swiftshader/compat/creek-render-scale-opening.png": {
+		"test": "creek-render-scale-opening",
+		"tier": "compat",
+		"date": "2026-12-27",
+		"reason": "drawn on this Mac's SwiftShader with CI=1 for the grass backlight change; CI's own Linux SwiftShader drawing replaces a file if it differs"
+	},
+	"chromium-swiftshader/compat/creek-render-scale-route.png": {
+		"test": "creek-render-scale-route",
+		"tier": "compat",
+		"date": "2026-12-27",
+		"reason": "drawn on this Mac's SwiftShader with CI=1 for the grass backlight change; CI's own Linux SwiftShader drawing replaces a file if it differs"
+	},
+	"chromium-swiftshader/compat/creek-water-close.png": {
+		"test": "creek-water-close",
+		"tier": "compat",
+		"date": "2026-12-27",
+		"reason": "drawn on this Mac's SwiftShader with CI=1 for the grass backlight change; CI's own Linux SwiftShader drawing replaces a file if it differs"
+	},
+	"chromium-swiftshader/compat/demo-creek.png": {
+		"test": "demo-creek",
+		"tier": "compat",
+		"date": "2026-12-27",
+		"reason": "drawn on this Mac's SwiftShader with CI=1 for the grass backlight change; CI's own Linux SwiftShader drawing replaces a file if it differs"
+	},
+	"chromium-swiftshader/compat/demo-island.png": {
+		"test": "demo-island",
+		"tier": "compat",
+		"date": "2026-12-27",
+		"reason": "drawn on this Mac's SwiftShader with CI=1 for the grass backlight change; CI's own Linux SwiftShader drawing replaces a file if it differs"
+	},
 	"chromium-swiftshader/compat/demo-terrain.png": {
 		"test": "demo-terrain",
 		"tier": "compat",
 		"date": "2026-12-23",
 		"reason": "drawn on a Mac's SwiftShader with CI=1 after the demo's ground took full material maps and its view moved to the lake; CI's own drawing replaces it if it differs"
+	},
+	"chromium-swiftshader/compat/demo-vegetation-wind.png": {
+		"test": "demo-vegetation-wind",
+		"tier": "compat",
+		"date": "2026-12-27",
+		"reason": "drawn on this Mac's SwiftShader with CI=1 for the grass backlight change; CI's own Linux SwiftShader drawing replaces a file if it differs"
 	},
 	"chromium-swiftshader/compat/terrain-maps-low.png": {
 		"test": "terrain-maps-low",
@@ -23,6 +65,18 @@
 		"date": "2026-12-23",
 		"reason": "the terrain's full material maps, drawn on a Mac by the pinned browser before the branch has a CI image run"
 	},
+	"chromium-swiftshader/compat/vegetation-grass-shadow.png": {
+		"test": "vegetation-grass-shadow",
+		"tier": "compat",
+		"date": "2026-12-27",
+		"reason": "drawn on this Mac's SwiftShader with CI=1 for the grass backlight change; CI's own Linux SwiftShader drawing replaces a file if it differs"
+	},
+	"chromium-swiftshader/compat/vegetation-grass.png": {
+		"test": "vegetation-grass",
+		"tier": "compat",
+		"date": "2026-12-27",
+		"reason": "drawn on this Mac's SwiftShader with CI=1 for the grass backlight change; CI's own Linux SwiftShader drawing replaces a file if it differs"
+	},
 	"chromium-swiftshader/compat/water-edge-sea.png": {
 		"test": "water-edge-sea",
 		"tier": "compat",
@@ -34,6 +88,54 @@
 		"tier": "compat",
 		"date": "2026-12-23",
 		"reason": "drawn on a Mac's SwiftShader with CI=1 for a new scene of the water add-on; CI's own drawing replaces it if it differs"
+	},
+	"chromium-swiftshader/webgl2/cloud-shadows-grass.png": {
+		"test": "cloud-shadows-grass",
+		"tier": "webgl2",
+		"date": "2026-12-27",
+		"reason": "drawn on this Mac's SwiftShader with CI=1 for the grass backlight change; CI's own Linux SwiftShader drawing replaces a file if it differs"
+	},
+	"chromium-swiftshader/webgl2/creek-gust.png": {
+		"test": "creek-gust",
+		"tier": "webgl2",
+		"date": "2026-12-27",
+		"reason": "drawn on this Mac's SwiftShader with CI=1 for the grass backlight change; CI's own Linux SwiftShader drawing replaces a file if it differs"
+	},
+	"chromium-swiftshader/webgl2/creek-render-scale-opening.png": {
+		"test": "creek-render-scale-opening",
+		"tier": "webgl2",
+		"date": "2026-12-27",
+		"reason": "drawn on this Mac's SwiftShader with CI=1 for the grass backlight change; CI's own Linux SwiftShader drawing replaces a file if it differs"
+	},
+	"chromium-swiftshader/webgl2/creek-render-scale-route.png": {
+		"test": "creek-render-scale-route",
+		"tier": "webgl2",
+		"date": "2026-12-27",
+		"reason": "drawn on this Mac's SwiftShader with CI=1 for the grass backlight change; CI's own Linux SwiftShader drawing replaces a file if it differs"
+	},
+	"chromium-swiftshader/webgl2/creek-water-close.png": {
+		"test": "creek-water-close",
+		"tier": "webgl2",
+		"date": "2026-12-27",
+		"reason": "drawn on this Mac's SwiftShader with CI=1 for the grass backlight change; CI's own Linux SwiftShader drawing replaces a file if it differs"
+	},
+	"chromium-swiftshader/webgl2/demo-creek.png": {
+		"test": "demo-creek",
+		"tier": "webgl2",
+		"date": "2026-12-27",
+		"reason": "drawn on this Mac's SwiftShader with CI=1 for the grass backlight change; CI's own Linux SwiftShader drawing replaces a file if it differs"
+	},
+	"chromium-swiftshader/webgl2/demo-island.png": {
+		"test": "demo-island",
+		"tier": "webgl2",
+		"date": "2026-12-27",
+		"reason": "drawn on this Mac's SwiftShader with CI=1 for the grass backlight change; CI's own Linux SwiftShader drawing replaces a file if it differs"
+	},
+	"chromium-swiftshader/webgl2/demo-vegetation-wind.png": {
+		"test": "demo-vegetation-wind",
+		"tier": "webgl2",
+		"date": "2026-12-27",
+		"reason": "drawn on this Mac's SwiftShader with CI=1 for the grass backlight change; CI's own Linux SwiftShader drawing replaces a file if it differs"
 	},
 	"chromium-swiftshader/webgl2/gltf-texture-transform.png": {
 		"test": "gltf-texture-transform",
@@ -64,6 +166,18 @@
 		"tier": "webgl2",
 		"date": "2026-12-23",
 		"reason": "the terrain's full material maps, drawn on a Mac by the pinned browser before the branch has a CI image run"
+	},
+	"chromium-swiftshader/webgl2/vegetation-grass-shadow.png": {
+		"test": "vegetation-grass-shadow",
+		"tier": "webgl2",
+		"date": "2026-12-27",
+		"reason": "drawn on this Mac's SwiftShader with CI=1 for the grass backlight change; CI's own Linux SwiftShader drawing replaces a file if it differs"
+	},
+	"chromium-swiftshader/webgl2/vegetation-grass.png": {
+		"test": "vegetation-grass",
+		"tier": "webgl2",
+		"date": "2026-12-27",
+		"reason": "drawn on this Mac's SwiftShader with CI=1 for the grass backlight change; CI's own Linux SwiftShader drawing replaces a file if it differs"
 	},
 	"chromium-swiftshader/webgl2/water-edge-sea.png": {
 		"test": "water-edge-sea",
@@ -113,6 +227,12 @@
 		"date": "2026-10-31",
 		"reason": "a Mac drew this set before the branch's CI run; the CI session redraws it from CI's own SwiftShader"
 	},
+	"chromium-swiftshader/webgpu/cloud-shadows-grass.png": {
+		"test": "cloud-shadows-grass",
+		"tier": "webgpu",
+		"date": "2026-12-27",
+		"reason": "drawn on this Mac's SwiftShader with CI=1 for the grass backlight change; CI's own Linux SwiftShader drawing replaces a file if it differs"
+	},
 	"chromium-swiftshader/webgpu/clouds-layers-planes-ground.png": {
 		"test": "clouds-layers-planes-ground",
 		"tier": "webgpu",
@@ -131,17 +251,47 @@
 		"date": "2026-12-15",
 		"reason": "the cloud march's layered towers draw slowly on SwiftShader; drawn locally in the repository's SwiftShader environment while CI's own drawing is too slow under its timeout"
 	},
+	"chromium-swiftshader/webgpu/creek-render-scale-opening.png": {
+		"test": "creek-render-scale-opening",
+		"tier": "webgpu",
+		"date": "2026-12-27",
+		"reason": "drawn on this Mac's SwiftShader with CI=1 for the grass backlight change; CI's own Linux SwiftShader drawing replaces a file if it differs"
+	},
+	"chromium-swiftshader/webgpu/creek-render-scale-route.png": {
+		"test": "creek-render-scale-route",
+		"tier": "webgpu",
+		"date": "2026-12-27",
+		"reason": "drawn on this Mac's SwiftShader with CI=1 for the grass backlight change; CI's own Linux SwiftShader drawing replaces a file if it differs"
+	},
+	"chromium-swiftshader/webgpu/creek-water-close.png": {
+		"test": "creek-water-close",
+		"tier": "webgpu",
+		"date": "2026-12-27",
+		"reason": "drawn on this Mac's SwiftShader with CI=1 for the grass backlight change; CI's own Linux SwiftShader drawing replaces a file if it differs"
+	},
 	"chromium-swiftshader/webgpu/custom-cutout-motion.png": {
 		"test": "custom-cutout-motion",
 		"tier": "webgpu",
 		"date": "2026-10-29",
 		"reason": "M3-V2 landing at cd7029591: this machine's SwiftShader run drew the new tests, and no CI run exists for them"
 	},
+	"chromium-swiftshader/webgpu/demo-creek.png": {
+		"test": "demo-creek",
+		"tier": "webgpu",
+		"date": "2026-12-27",
+		"reason": "drawn on this Mac's SwiftShader with CI=1 for the grass backlight change; CI's own Linux SwiftShader drawing replaces a file if it differs"
+	},
 	"chromium-swiftshader/webgpu/demo-depth-only.png": {
 		"test": "demo-depth-only",
 		"tier": "webgpu",
 		"date": "2026-10-27",
 		"reason": "drawn on a Mac's SwiftShader with CI=1 from the branch that added the pictures; the branch's CI run has not drawn them yet"
+	},
+	"chromium-swiftshader/webgpu/demo-island.png": {
+		"test": "demo-island",
+		"tier": "webgpu",
+		"date": "2026-12-27",
+		"reason": "drawn on this Mac's SwiftShader with CI=1 for the grass backlight change; CI's own Linux SwiftShader drawing replaces a file if it differs"
 	},
 	"chromium-swiftshader/webgpu/demo-replay.png": {
 		"test": "demo-replay",
@@ -172,6 +322,12 @@
 		"tier": "webgpu",
 		"date": "2026-12-23",
 		"reason": "drawn on a Mac's SwiftShader with CI=1 after the demo's ground took full material maps and its view moved to the lake; CI's own drawing replaces it if it differs"
+	},
+	"chromium-swiftshader/webgpu/demo-vegetation-wind.png": {
+		"test": "demo-vegetation-wind",
+		"tier": "webgpu",
+		"date": "2026-12-27",
+		"reason": "drawn on this Mac's SwiftShader with CI=1 for the grass backlight change; CI's own Linux SwiftShader drawing replaces a file if it differs"
 	},
 	"chromium-swiftshader/webgpu/gltf-clearcoat-car-paint.png": {
 		"test": "gltf-clearcoat-car-paint",
@@ -316,6 +472,18 @@
 		"tier": "webgpu",
 		"date": "2026-10-29",
 		"reason": "drawn on a Mac's SwiftShader with CI=1, for the block morph that moves the far blocks' silhouette; the branch was not pushed when the set was drawn"
+	},
+	"chromium-swiftshader/webgpu/vegetation-grass-shadow.png": {
+		"test": "vegetation-grass-shadow",
+		"tier": "webgpu",
+		"date": "2026-12-27",
+		"reason": "drawn on this Mac's SwiftShader with CI=1 for the grass backlight change; CI's own Linux SwiftShader drawing replaces a file if it differs"
+	},
+	"chromium-swiftshader/webgpu/vegetation-grass.png": {
+		"test": "vegetation-grass",
+		"tier": "webgpu",
+		"date": "2026-12-27",
+		"reason": "drawn on this Mac's SwiftShader with CI=1 for the grass backlight change; CI's own Linux SwiftShader drawing replaces a file if it differs"
 	},
 	"chromium-swiftshader/webgpu/water-bounds.png": {
 		"test": "water-bounds",

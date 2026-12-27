@@ -562,7 +562,7 @@ fn vertexOffset(input: VertexInput) -> vec3f {
     return offset * kept - input.position * (1.0 - kept);
 }
 
-/// The tint that light takes on its way through a blade, over the blade's own color.
+/// The tint that light takes on its way through a wild blade, over the blade's own color.
 const THROUGH_TINT = vec3f(1.15, 1.1, 0.6);
 
 fn surface(input: SurfaceInput) -> Surface {
@@ -622,10 +622,11 @@ fn surface(input: SurfaceInput) -> Surface {
     s.baseColor *= 1.0 + 0.25 * middle + 0.1 * ribbed * cos(rib);
     s.roughness = min(1.0, s.roughness + 0.12 + 0.05 * ribbed * cos(rib));
     // A blade is thick at its root and thin toward its tip, so the tip lets more light through. The
-    // light takes the blade's own color and turns a little yellower. The front keeps its light.
+    // light takes the blade's own color: wild grass turns a little yellower, and a lawn keeps the
+    // color that it is given. The front keeps its light.
     let through = material.translucency * up;
     s.baseColor *= 1.0 + through;
     s.diffuseTransmission = through / (1.0 + through);
-    s.diffuseTransmissionColor = s.baseColor * THROUGH_TINT;
+    s.diffuseTransmissionColor = s.baseColor * mix(THROUGH_TINT, vec3f(1.0), mown);
     return s;
 }

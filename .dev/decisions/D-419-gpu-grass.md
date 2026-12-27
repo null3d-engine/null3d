@@ -221,3 +221,19 @@ the grass of Ghost of Tsushima. The rest was judged on pictures of the creek's s
   change the choice from frame to frame as the camera moves.
 - The fold and the ribs of a blade are shaded, not built, and they fade out where a pixel is too wide
   to hold them.
+
+**Light through the blades.** A low sun behind the grass now lights its tips in the blades' own
+color, through the engine's diffuse transmission, with the option `translucency` from 0 to 1 and a
+default of 0.8 ([D-531](D-531-light-through-grass.md)). The sun and sky keep the lit upper normal,
+and the light from behind and the gloss take the camera-facing side of the blade. A mown lawn keeps
+the color it is given, so a white lawn stays white (red per blue 1.30 before the fix, 1.066 after,
+below the test's 1.1 limit); wild grass turns a little yellower. The sun's shadow map shades the
+glow, and with a sun in front the field's brightness moves by less than 5 per cent. The option
+stays set at creation even at 0: leaving it out selects the engine's plain builds, whose shadow
+lookup skips a surface whose normal faces away from the sun, and the grass would lose the wall's
+shadow on its front light. The 20,000-tuft stress hill measured 7.21 and 7.14 ms a frame at the
+default and 0 on WebGPU, and 15.61 and 15.35 ms on WebGL2 in one busy-machine pair; a second pair
+spread more widely. The one WGSL compiles 240 light-through builds of 513, each 12.5 to 15.3 per
+cent larger than a plain build. The new `grass-backlight` spec guards the glow, color, tips, shadow
+and front brightness on all three paths, and the planted faults fail it. Every reference picture
+with grass can change; the list is in D-531.
