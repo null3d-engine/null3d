@@ -562,14 +562,14 @@ variants.webgl2 = { defs = ["WEBGL2"], permutations = ["DRAW_INDEX", "SKIN", "MO
 file = "pick.wgsl"
 by_device = true
 pipelines.main = { vertex = "vs", fragment = "fs" }
-variants.webgpu = { defs = ["MAP", "MATERIAL_MAPS"], permutations = ["SKIN", "INSTANCE_INDEX", "VERTEX_COLOR", "ALPHA_MASK", "CARDS"], targets = ["wgsl"] }
+variants.webgpu = { defs = ["MAP", "MATERIAL_MAPS", "JOINTS_AFTER_MAPS"], permutations = ["SKIN", "INSTANCE_INDEX", "VERTEX_COLOR", "ALPHA_MASK", "CARDS"], targets = ["wgsl"] }
 variants.webgl2 = { defs = ["WEBGL2", "MAP", "MATERIAL_MAPS"], permutations = ["DRAW_INDEX", "SKIN", "MORPH", "VERTEX_COLOR", "ALPHA_MASK", "CARDS"], targets = ["glsl"] }
 
 [shaders.pick_texture_maps]
 file = "pick.wgsl"
 by_device = true
 pipelines.main = { vertex = "vs", fragment = "fs" }
-variants.webgpu = { defs = ["MAP"], permutations = ["SKIN", "INSTANCE_INDEX", "VERTEX_COLOR", "ALPHA_MASK", "CARDS"], targets = ["wgsl"] }
+variants.webgpu = { defs = ["MAP", "JOINTS_AFTER_MAPS"], permutations = ["SKIN", "INSTANCE_INDEX", "VERTEX_COLOR", "ALPHA_MASK", "CARDS"], targets = ["wgsl"] }
 variants.webgl2 = { defs = ["WEBGL2", "MAP"], permutations = ["DRAW_INDEX", "SKIN", "MORPH", "VERTEX_COLOR", "ALPHA_MASK", "CARDS"], targets = ["glsl"] }
 
 # GPU picking's resolve: one triangle over the render size, which copies the id target that the
