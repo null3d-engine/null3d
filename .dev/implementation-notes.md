@@ -2008,4 +2008,4 @@ fall from 846,207 to 734,721 triangles a frame and the mirror from 417,580 to 36
 opaque pass stays about 604,000 to 606,000 and the near cascade 169,802 to 169,856. The Island
 opening far cascade changes by 172 triangles from the bounds growth alone. Creek's held pictures at
 Midday and Golden differ only on leaf cards' shading (26.9% and 24.3% of pixels, mean 1.70 and 1.03
-levels); the Island pairs match. The crown table by texels is in D-536.
+levels); the Island pairs match. The crown table by texels is in D-539.

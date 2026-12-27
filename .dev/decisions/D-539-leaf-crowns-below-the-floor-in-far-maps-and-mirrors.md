@@ -1,4 +1,4 @@
-# D-536: Leaf crowns below the floor in far shadow maps and mirrors
+# D-539: Leaf crowns below the floor in far shadow maps and mirrors
 
 Status: decided and built. Task: #931.
 
@@ -74,7 +74,7 @@ The crown sizes below are the stored card meshes' widths and median cards in the
 | birch-leaves | 26.0 | 1.07 | 0.0084 | 0.0625 → 0.0246 | 4.0 → 6.3 | 0.125 → 0.042 |
 | oak-leaves | 27.1 | 1.65 | 0.0183 | 0.0625 → 0.0326 | 6.1 → 8.5 | 0.125 → 0.054 |
 
-The Island opening view's far cascade measured 203,208 before and 203,380 after, a difference of 172 triangles from the wider culling bounds; the table gives the rule's picks for the listed crowns at the reference distance. The Island pairs at Midday and Golden have no differing pixels in the paired run. A second capture of Golden differed by 1.97% of pixels, with a mean difference of 0.02 levels and a maximum of 23, which is the demo's own frame noise.
+The Island opening view's far cascade measured 203,208 before and 203,380 after, a difference of 172 triangles from the wider culling bounds; the table gives the rule's picks for the listed crowns at the reference distance. The picture evidence covers Creek as before and the Island pairs unchanged: the Island pairs at Midday and Golden have no differing pixels in the paired run. A second capture of Golden differed by 1.97% of pixels, with a mean difference of 0.02 levels and a maximum of 23, which is the demo's own frame noise.
 
 ## Look
 
