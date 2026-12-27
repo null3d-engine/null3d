@@ -53,7 +53,7 @@ paint.set({ roughness: 0.2, emissive: '#ff4000', emissiveIntensity: 0.5 });
 
 A feature that changes what a shader costs is a variant of the shader, which the engine compiles only for the materials that need it. Other options change the pipeline's state. Either way, the option is fixed when you create the material. The [`shaders.toml`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/shaders.toml) manifest lists the variants, and the [`variants.ts`](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/gpu/variants.ts) and [`pipelines.rs`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/pipelines.rs) modules turn the options into a pipeline key.
 
-Texture maps are the exception: [`setMaps`](../api/materials.md#changing-the-maps) changes them in place, and the next frame picks the variant again.
+Texture maps are the exception: [`setMaps`](../api/materials.md#changing-the-maps) changes them in place, and the next frame picks the variant again. Hex tiling is a value too: [`hexTiling`](../api/materials.md#hiding-a-repeating-map) needs no variant, and a material with it off pays no extra map reads.
 
 | Option | Where it goes |
 | --- | --- |

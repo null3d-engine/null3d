@@ -399,7 +399,29 @@ fn material_of(id: u32) -> Material {
     let volume = textureLoad(materials, vec2u(18u, id), 0);
     m.least_radiance = volume.z;
     m.coverage_shift = volume.w;
+#ifdef MAPS
+    let light_bake = textureLoad(materials, vec2u(19u, id), 0);
+    m.hex_strength = light_bake.z;
+    m.hex_scale = light_bake.w;
+#endif
     return m;
+#else
+#ifdef MAPS
+    return Material(
+        materials[id].color,
+        materials[id].emissive,
+        materials[id].surface,
+        materials[id].strengths,
+        materials[id].uv_u,
+        materials[id].uv_v,
+        materials[id].maps,
+        materials[id].more_maps,
+        materials[id].specular,
+        materials[id].volume.z,
+        materials[id].volume.w,
+        materials[id].light_map_bake.z,
+        materials[id].light_map_bake.w,
+    );
 #else
     return Material(
         materials[id].color,
@@ -414,6 +436,7 @@ fn material_of(id: u32) -> Material {
         materials[id].volume.z,
         materials[id].volume.w,
     );
+#endif
 #endif
 }
 

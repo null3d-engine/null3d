@@ -362,6 +362,7 @@ export type {
 	DecalValues,
 	DepthBias,
 	Geometry,
+	HexTiling,
 	IntegerArray,
 	LevelsOption,
 	MapChanges,

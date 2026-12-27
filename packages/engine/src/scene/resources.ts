@@ -98,6 +98,8 @@ import {
 	MATERIAL_PARAM_EMISSIVE,
 	MATERIAL_PARAM_EMISSIVE_INTENSITY,
 	MATERIAL_PARAM_ENV_INTENSITY,
+	MATERIAL_PARAM_HEX_TILING_SCALE,
+	MATERIAL_PARAM_HEX_TILING_STRENGTH,
 	MATERIAL_PARAM_IOR,
 	MATERIAL_PARAM_IRIDESCENCE,
 	MATERIAL_PARAM_IRIDESCENCE_IOR,
@@ -2050,6 +2052,30 @@ export interface DepthBias {
 }
 
 /**
+ * The hex-tiling settings of a standard material's maps. Hex tiling reads each map three times,
+ * through three rotated and shifted copies of the texture on a triangular lattice, and blends
+ * them so the repeat pattern of a tiled map no longer shows. Each map costs three reads in place
+ * of one while it is on. It is useful for stone, plaster, ground and other surfaces whose texture
+ * repeats visibly. A map whose direction must follow the mesh, such as wood grain, can turn from
+ * cell to cell, so leave hex tiling off there.
+ *
+ * @category api/materials
+ */
+export interface HexTiling {
+	/**
+	 * How strongly each cell turns and shifts its copy of the map, from 0 to 1. At 0 the copies
+	 * line up with the ordinary read; at 1 each cell takes a full random turn and offset. The
+	 * default is 1.
+	 */
+	strength?: number;
+	/**
+	 * How large the hex cells are in map coordinates, above 0: larger values make smaller, more
+	 * frequent cells. The default is 1, one cell for each repeat of the map.
+	 */
+	scale?: number;
+}
+
+/**
  * The values of a standard material, which `set` changes at any time.
  *
  * @category api/materials
@@ -2295,6 +2321,13 @@ export interface StandardValues extends MaterialOptions {
 	 * The default is 0.
 	 */
 	anisotropyRotation?: number;
+	/**
+	 * True to read each of the material's maps through hex tiling, or the hex-tiling settings.
+	 * The default is false, which reads each map once. Each active map costs three reads in place
+	 * of one while it is on; `false` restores the ordinary picture. Give it, or change it later
+	 * with `set`, to hide the repeat of a tiled surface.
+	 */
+	hexTiling?: boolean | HexTiling;
 }
 
 /**
@@ -3392,6 +3425,39 @@ function checkComponents(
 		checkNumber(call, label, numbers[k] as number, least, most);
 }
 
+/** The strength and scale that a `hexTiling` option gives, or `undefined` when it is off or absent. */
+function hexTilingValues(
+	option: StandardValues['hexTiling'],
+): readonly [number, number] | undefined {
+	if (option === undefined || option === false) return undefined;
+	if (option === true) return [1, 1];
+	if (typeof option !== 'object' || option === null) return undefined;
+	return [option.strength ?? 1, option.scale ?? 1];
+}
+
+/** Throws E1217 for a malformed `hexTiling`, and E1203 or E1108 for a bad strength or scale. */
+function checkHexTiling(option: StandardValues['hexTiling'], call: string): void {
+	if (option === undefined || typeof option === 'boolean') return;
+	if (typeof option !== 'object' || option === null || Array.isArray(option))
+		throw new EngineError(
+			'E1217',
+			`${call}() got the hexTiling ${JSON.stringify(option)}; it takes a boolean or an object with strength from 0 to 1 and scale above 0.`,
+		);
+	const { strength = 1, scale = 1 } = option;
+	if (typeof strength !== 'number' || typeof scale !== 'number')
+		throw new EngineError(
+			'E1217',
+			`${call}() got the hexTiling ${JSON.stringify(option)}; its strength and scale take numbers.`,
+		);
+	checkNumber(call, 'hexTiling.strength', strength, 0, 1);
+	checkNumber(call, 'hexTiling.scale', scale, 0, F32_LIMIT);
+	if (!(scale > 0))
+		throw new EngineError(
+			'E1108',
+			`${call}() got the hexTiling.scale ${scale}; it takes a number above 0.`,
+		);
+}
+
 /**
  * Throws, for the numbers of `values`, E1203 for one that is not finite and E1108 for a finite one
  * outside its range, and E1217 for a light map decode that the engine does not know. Call it
@@ -3439,6 +3505,7 @@ function checkValues(values: AnyValues, call: string): void {
 			);
 	}
 	if (anisotropyRotation !== undefined) checkNumber(call, 'anisotropyRotation', anisotropyRotation);
+	checkHexTiling((values as StandardValues).hexTiling, call);
 	if (angleFade !== undefined) {
 		checkComponents(call, 'angleFade', angleFade, 0, Math.PI);
 		if (!(angleFade.length === 2 && angleFade[0] <= angleFade[1]))
@@ -3705,6 +3772,13 @@ function writeValues(
 			numbers[0] = value;
 			sendValue(core, id, MATERIAL_PARAM_ANISOTROPY_ROTATION, call);
 		}
+	}
+	if ('hexTiling' in values && values.hexTiling !== undefined) {
+		const hex = hexTilingValues(values.hexTiling) ?? [0, 1];
+		numbers[0] = hex[0];
+		sendValue(core, id, MATERIAL_PARAM_HEX_TILING_STRENGTH, call);
+		numbers[0] = hex[1];
+		sendValue(core, id, MATERIAL_PARAM_HEX_TILING_SCALE, call);
 	}
 	// The film's thickness at each end of its map's green channel.
 	const thickness = (values as { iridescenceThicknessRange?: readonly [number, number] })

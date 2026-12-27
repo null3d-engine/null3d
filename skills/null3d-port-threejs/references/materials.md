@@ -80,6 +80,8 @@ Every `materials.standard` option in section 1 is built, and the material shades
 
 A material with a clear coat or a sheen takes no `lightMap`, `specularIntensityMap`, `specularColorMap` or `diffuseTransmission`: the layers' maps take their places. Bake the light map into the base color, or split the object across two materials.
 
+null3D also adds `hexTiling` to `materials.standard`, which three.js has no equivalent of: `hexTiling: true` reads each surface map through three rotated, shifted copies so a tiled map's repeat stops showing. Use it on stone, plaster and ground; maps that hold geometry or baked light keep a single read. See `api/materials#hiding-a-repeating-map`.
+
 glTF files with `KHR_materials_ior`, `KHR_materials_specular`, `KHR_materials_transmission`, `KHR_materials_volume`, `KHR_materials_dispersion`, `KHR_materials_clearcoat`, `KHR_materials_sheen`, `KHR_materials_iridescence` and `KHR_materials_anisotropy` load into these options. `KHR_materials_diffuse_transmission` loads into `diffuseTransmission` and `diffuseTransmissionColor`, which light leaves and petals from behind; three.js's `GLTFLoader` ignores that extension. The draft `KHR_materials_volume_scatter` loads into `subsurfaceRadius` and `subsurfaceColor`, whose blur spreads skin's light under its surface on the High and Ultra presets; three.js has no such blur. The transmission and thickness textures load into `transmissionMap` and `thicknessMap`.
 
 ## 3. MeshBasicMaterial

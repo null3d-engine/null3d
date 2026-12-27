@@ -1207,6 +1207,11 @@ export interface HemisphereLightOptions extends NodeOptions {
 	skyColor?: ColorInput;
 }
 
+export interface HexTiling {
+	scale?: number;
+	strength?: number;
+}
+
 export interface HoldDump {
 	at: number;
 	path?: string;
@@ -3111,6 +3116,7 @@ export interface StandardValues extends MaterialOptions {
 	emissiveIntensity?: number;
 	envIntensity?: number;
 	environmentDiffuse?: boolean;
+	hexTiling?: HexTiling | boolean;
 	ior?: number;
 	iridescence?: number;
 	iridescenceIor?: number;

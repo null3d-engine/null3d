@@ -1408,6 +1408,8 @@ pub fn typescript() -> String {
                 ("NORMAL_SCALE", param::NORMAL_SCALE as u32),
                 ("OCCLUSION_STRENGTH", param::OCCLUSION_STRENGTH as u32),
                 ("OCCLUSION_DIRECT", param::OCCLUSION_DIRECT as u32),
+                ("HEX_TILING_STRENGTH", param::HEX_TILING_STRENGTH as u32),
+                ("HEX_TILING_SCALE", param::HEX_TILING_SCALE as u32),
                 ("LIGHT_MAP_INTENSITY", param::LIGHT_MAP_INTENSITY as u32),
                 (
                     "LIGHT_MAP_MIN_RADIANCE",

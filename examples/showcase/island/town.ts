@@ -4234,6 +4234,7 @@ function createGolf(ctx: SketchContext, surfaces: Surfaces): void {
 			map: grainMap(ctx, 61, 190),
 			vertexColors: true,
 			roughness: 0.95,
+			hexTiling: true,
 		}),
 	);
 	surfaces.once(() => finish(onGroundUvs(b, TURF_GRAIN_TILE)), {
@@ -5615,6 +5616,7 @@ export function createTown(ctx: SketchContext, options: TownOptions): Town {
 				vertexColors: true,
 				roughness: 1,
 				specularIntensity: 0.2,
+				hexTiling: true,
 			}),
 		),
 		rubble: shared(() =>
@@ -5624,6 +5626,7 @@ export function createTown(ctx: SketchContext, options: TownOptions): Town {
 				roughness: 1,
 				specularIntensity: 0.15,
 				uvTransform: { repeat: [0.6, 0.6] },
+				hexTiling: true,
 			}),
 		),
 		ashlar: shared(() =>
@@ -5632,6 +5635,7 @@ export function createTown(ctx: SketchContext, options: TownOptions): Town {
 				vertexColors: true,
 				roughness: 0.9,
 				uvTransform: { repeat: [0.42, 0.42] },
+				hexTiling: true,
 			}),
 		),
 		tile: shared(() =>
@@ -5640,6 +5644,7 @@ export function createTown(ctx: SketchContext, options: TownOptions): Town {
 				vertexColors: true,
 				roughness: 0.8,
 				uvTransform: { repeat: [0.5, 0.5] },
+				hexTiling: true,
 			}),
 		),
 	};

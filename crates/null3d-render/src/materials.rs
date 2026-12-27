@@ -785,6 +785,12 @@ pub mod param {
     /// How much the occlusion map also shades direct light, from 0 to 1. It shares the light map
     /// scale's vec4f, which the shaders read only where an occlusion map draws.
     pub const OCCLUSION_DIRECT: usize = 77;
+    /// How strongly the standard material's maps read through the hex-tiled copies, from 0 to 1:
+    /// 0 disables hex tiling and reads each map once. It shares the light map scale's vec4f.
+    pub const HEX_TILING_STRENGTH: usize = 78;
+    /// The scale of the hex-tiling cells in map coordinates, above 0: larger values make smaller,
+    /// more frequent cells. It shares the light map scale's vec4f.
+    pub const HEX_TILING_SCALE: usize = 79;
     /// The first of the transforms that the row keeps apart from the base color map's: the row that
     /// gives u, 3 floats, then the row that gives v, 3 floats, and two spares that keep each pair on
     /// a texel boundary, for each map row slot from [`MapSlot::MetalRough`](super::MapSlot::MetalRough)
@@ -836,6 +842,8 @@ pub mod param {
             | ROUGHNESS
             | OCCLUSION_STRENGTH
             | OCCLUSION_DIRECT
+            | HEX_TILING_STRENGTH
+            | HEX_TILING_SCALE
             | LIGHT_MAP_INTENSITY
             | LIGHT_MAP_MIN_RADIANCE
             | ALPHA_COVERAGE_SHIFT
@@ -1217,6 +1225,7 @@ const DEFAULT_ROW: [f32; MATERIAL_FLOATS] = {
     row[param::OCCLUSION_STRENGTH] = 1.0;
     row[param::LIGHT_MAP_INTENSITY] = 1.0;
     row[param::LIGHT_MAP_BAKE_SCALE] = 1.0;
+    row[param::HEX_TILING_SCALE] = 1.0;
     row[param::EMISSIVE_INTENSITY] = 1.0;
     row[param::ENV_INTENSITY] = 1.0;
     row[param::UV_U] = 1.0;
@@ -2771,6 +2780,9 @@ mod tests {
         assert_eq!(row[param::OCCLUSION_STRENGTH], 1.0);
         // An occlusion map leaves direct light whole, as glTF has it.
         assert_eq!(row[param::OCCLUSION_DIRECT], 0.0);
+        // Hex tiling starts off, with one cell per map repeat.
+        assert_eq!(row[param::HEX_TILING_STRENGTH], 0.0);
+        assert_eq!(row[param::HEX_TILING_SCALE], 1.0);
         assert_eq!(row[param::LIGHT_MAP_INTENSITY], 1.0);
         // A light map with no least radiance draws every texel as the file holds it.
         assert_eq!(row[param::LIGHT_MAP_MIN_RADIANCE], 0.0);
@@ -2830,6 +2842,8 @@ mod tests {
             (param::NORMAL_SCALE, 2),
             (param::OCCLUSION_STRENGTH, 1),
             (param::OCCLUSION_DIRECT, 1),
+            (param::HEX_TILING_STRENGTH, 1),
+            (param::HEX_TILING_SCALE, 1),
             (param::LIGHT_MAP_INTENSITY, 1),
             (param::FLAGS, 1),
             (param::EMISSIVE_INTENSITY, 1),

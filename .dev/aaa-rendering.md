@@ -64,6 +64,7 @@ A scene uses every row whose subject it contains. The linked guide gives the det
 | Cloud shadows on land and water | Wide land and sea | [Sky](aaa-light.md#sky-night-and-weather) | Built: `scene.setCloudShadows`. The fog takes one mean shade, with no rays between the clouds |
 | Screen-space and planar reflections | Water, wet stone and polished floors | [Reflections](aaa-light.md#reflections) | Built: `ssr`, and a reflection pass. The water makes its own |
 | Full material maps | Every surface near the camera | [Detail](aaa-surfaces.md#detail-tiling-and-blending) | Built: the maps of `materials.standard` |
+| Hex tiling | Ground, plaster and long walls whose map repeats | [Detail](aaa-surfaces.md#detail-tiling-and-blending) | Built: `hexTiling` on `materials.standard` |
 | Terrain layers with normal and roughness | Every terrain | [Detail](aaa-surfaces.md#detail-tiling-and-blending) | Built: `terrainMaps` and `maps` |
 | Anisotropic filtering | Ground, walls and roofs seen at an angle | [Detail](aaa-surfaces.md#detail-tiling-and-blending) | Built: `anisotropy` on each load |
 | Close detail, and large color changes that hide repeats | Ground, cliffs and long walls | [Detail](aaa-surfaces.md#detail-tiling-and-blending) | Partly: `farTile`, `hideRepeat` and `variation` on terrain. Other materials need a surface function |

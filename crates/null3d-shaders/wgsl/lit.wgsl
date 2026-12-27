@@ -763,6 +763,210 @@ fn specular_color_texel(layer: f32, at: MapUv) -> vec4f {
     return textureSampleGrad(specular_color_map, specular_color_sampler, at.uv, l, at.dx, at.dy);
 }
 #endif
+
+/// One copy that a hex-tiled map reads, and the turn that its cell gave the map's coordinates.
+struct HexTap {
+    at: MapUv,
+    cs: f32,
+    sn: f32,
+}
+
+/// The three copies that a hex-tiled map reads, the first coordinates and their weights. When `on`
+/// is false the first copy is the ordinary single read and the weights are unused.
+struct HexTaps {
+    base: MapUv,
+    a: HexTap,
+    b: HexTap,
+    c: HexTap,
+    weight: vec3f,
+    on: bool,
+}
+
+/// The hash of a hex cell, as three numbers from 0 up to 1, the same bits on every GPU.
+fn hex_hash(cell: vec2i) -> vec3f {
+    let seed = vec3u(bitcast<u32>(cell.x), bitcast<u32>(cell.y), 0u);
+    var p = seed * 1664525u + 1013904223u;
+    p.x += p.y * p.z;
+    p.y += p.z * p.x;
+    p.z += p.x * p.y;
+    p ^= p >> vec3u(16u);
+    p.x += p.y * p.z;
+    p.y += p.z * p.x;
+    p.z += p.x * p.y;
+    return vec3f(f32(p.x >> 8u), f32(p.y >> 8u), f32(p.z >> 8u)) / 16777216.0;
+}
+
+/// The centre in map coordinates of triangular-lattice cell `(i, j)`, whose basis vectors are
+/// `(1, 0)` and `(1/2, sqrt(3)/2)` scaled by `inv_scale`.
+fn hex_center(cell: vec2i, inv_scale: f32) -> vec2f {
+    let at = vec2f(f32(cell.x) + 0.5 * f32(cell.y), f32(cell.y) * 0.8660254037844386);
+    return at * inv_scale;
+}
+
+/// One cell's rotated and shifted read of `base`, around `center`: its coordinates, their changes
+/// across the pixel and up the row, and the cell's turn.
+fn hex_tap(base: MapUv, center: vec2f, cell: vec2i, strength: f32) -> HexTap {
+    let r = hex_hash(cell);
+    let angle = r.x * 6.283185307179586 * strength;
+    let cs = cos(angle);
+    let sn = sin(angle);
+    let rel = base.uv - center;
+    let offset = (vec2f(r.y, r.z) - 0.5) * strength;
+    let uv = vec2f(cs * rel.x - sn * rel.y, sn * rel.x + cs * rel.y) + center + offset;
+    let dx = vec2f(cs * base.dx.x - sn * base.dx.y, sn * base.dx.x + cs * base.dx.y);
+    let dy = vec2f(cs * base.dy.x - sn * base.dy.y, sn * base.dy.x + cs * base.dy.y);
+    return HexTap(MapUv(uv, dx, dy), cs, sn);
+}
+
+/// The three hex-tiled reads of `base`: the three lattice centres of the Delaunay triangle that
+/// holds the pixel, and their barycentric weights. The weights are continuous across the triangle
+/// edges and add up to one. A strength of zero, or a bad scale, reads the map once.
+fn hex_taps(base: MapUv, strength: f32, scale: f32) -> HexTaps {
+    let flat = HexTap(base, 1.0, 0.0);
+    let off = HexTaps(base, flat, flat, flat, vec3f(1.0, 0.0, 0.0), false);
+    if !(strength > 0.0) || !(scale > 0.0) {
+        return off;
+    }
+    let inv_scale = 1.0 / scale;
+    let q = base.uv * scale;
+    let v = q.y * 1.1547005383792517;
+    let u = q.x - 0.5 * v;
+    let cell = vec2i(floor(vec2f(u, v)));
+    let f = vec2f(u, v) - vec2f(f32(cell.x), f32(cell.y));
+    var i0 = cell;
+    var i1 = cell + vec2i(1, 0);
+    var i2 = cell + vec2i(0, 1);
+    var weight = vec3f(1.0 - f.x - f.y, f.x, f.y);
+    if f.x + f.y > 1.0 {
+        i0 = cell + vec2i(1, 0);
+        i1 = cell + vec2i(0, 1);
+        i2 = cell + vec2i(1, 1);
+        weight = vec3f(1.0 - f.y, 1.0 - f.x, f.x + f.y - 1.0);
+    }
+    return HexTaps(
+        base,
+        hex_tap(base, hex_center(i0, inv_scale), i0, strength),
+        hex_tap(base, hex_center(i1, inv_scale), i1, strength),
+        hex_tap(base, hex_center(i2, inv_scale), i2, strength),
+        weight,
+        true,
+    );
+}
+
+/// The hex taps of the map in `slot`.
+fn hex_map_taps(flags: u32, slot: u32, raw: RawUv) -> HexTaps {
+    return hex_taps(map_uv(flags, slot, raw), material_row.hex_strength, material_row.hex_scale);
+}
+
+/// A map sampled at `taps`, weighted, when hex tiling is on; otherwise the first tap alone.
+fn mix_hex(a: vec4f, b: vec4f, c: vec4f, weight: vec3f) -> vec4f {
+    return a * weight.x + b * weight.y + c * weight.z;
+}
+
+fn hex_metal_rough(flags: u32, raw: RawUv) -> vec4f {
+    let t = hex_map_taps(flags, 1u, raw);
+    let layer = material_row.maps.y;
+    if !t.on {
+        return metal_rough_texel(layer, t.a.at);
+    }
+    return mix_hex(
+        metal_rough_texel(layer, t.a.at),
+        metal_rough_texel(layer, t.b.at),
+        metal_rough_texel(layer, t.c.at),
+        t.weight,
+    );
+}
+
+fn hex_occlusion(flags: u32, raw: RawUv) -> vec4f {
+    let t = hex_map_taps(flags, 3u, raw);
+    let layer = material_row.maps.w;
+    if !t.on {
+        return occlusion_texel(layer, t.a.at);
+    }
+    return mix_hex(
+        occlusion_texel(layer, t.a.at),
+        occlusion_texel(layer, t.b.at),
+        occlusion_texel(layer, t.c.at),
+        t.weight,
+    );
+}
+
+fn hex_emissive(flags: u32, raw: RawUv) -> vec4f {
+    let t = hex_map_taps(flags, 4u, raw);
+    let layer = material_row.more_maps.x;
+    if !t.on {
+        return emissive_texel(layer, t.a.at);
+    }
+    return mix_hex(
+        emissive_texel(layer, t.a.at),
+        emissive_texel(layer, t.b.at),
+        emissive_texel(layer, t.c.at),
+        t.weight,
+    );
+}
+
+fn hex_light(flags: u32, raw: RawUv) -> vec4f {
+    let t = hex_map_taps(flags, 5u, raw);
+    let layer = material_row.more_maps.y;
+    if !t.on {
+        return light_texel(layer, t.a.at);
+    }
+    return mix_hex(
+        light_texel(layer, t.a.at),
+        light_texel(layer, t.b.at),
+        light_texel(layer, t.c.at),
+        t.weight,
+    );
+}
+
+fn hex_specular_intensity(layer: f32, flags: u32, slot: u32, raw: RawUv) -> vec4f {
+    let t = hex_map_taps(flags, slot, raw);
+    if !t.on {
+        return specular_intensity_texel(layer, t.a.at);
+    }
+    return mix_hex(
+        specular_intensity_texel(layer, t.a.at),
+        specular_intensity_texel(layer, t.b.at),
+        specular_intensity_texel(layer, t.c.at),
+        t.weight,
+    );
+}
+
+fn hex_specular_color(layer: f32, flags: u32, slot: u32, raw: RawUv) -> vec4f {
+    let t = hex_map_taps(flags, slot, raw);
+    if !t.on {
+        return specular_color_texel(layer, t.a.at);
+    }
+    return mix_hex(
+        specular_color_texel(layer, t.a.at),
+        specular_color_texel(layer, t.b.at),
+        specular_color_texel(layer, t.c.at),
+        t.weight,
+    );
+}
+
+/// The anisotropy direction map at `raw` through hex tiling. Each tap's direction is turned back
+/// into the first coordinates before the directions are weighted, so the map's flow follows its
+/// texture. With hex tiling off, the single read is unchanged.
+fn hex_anisotropy(layer: f32, flags: u32, raw: RawUv) -> vec4f {
+    let t = hex_map_taps(flags, 7u, raw);
+    let a = specular_color_texel(layer, t.a.at);
+    if !t.on {
+        return a;
+    }
+    let b = specular_color_texel(layer, t.b.at);
+    let c = specular_color_texel(layer, t.c.at);
+    let da = vec2f(a.rg * 2.0 - 1.0);
+    let db = vec2f(b.rg * 2.0 - 1.0);
+    let dc = vec2f(c.rg * 2.0 - 1.0);
+    let turned = vec2f(t.a.cs * da.x + t.a.sn * da.y, -t.a.sn * da.x + t.a.cs * da.y) * t.weight.x
+        + vec2f(t.b.cs * db.x + t.b.sn * db.y, -t.b.sn * db.x + t.b.cs * db.y) * t.weight.y
+        + vec2f(t.c.cs * dc.x + t.c.sn * dc.y, -t.c.sn * dc.x + t.c.cs * dc.y) * t.weight.z;
+    let size = length(turned);
+    let direction = select(vec2f(0.0), turned / size, size > 0.0);
+    let mixed = mix_hex(a, b, c, t.weight);
+    return vec4f(direction * 0.5 + 0.5, mixed.ba);
+}
 #endif
 
 // The copy of the camera's opaque depth, which a surface function reads with `sceneDepth`. The
@@ -1415,7 +1619,16 @@ fn map_coordinates(input: SurfaceInput) -> RawUv {
 /// color and the alpha that the surface takes from the map.
 fn base_color_of(raw: RawUv) -> vec4f {
     let m = material_row;
-    return straight_texel(m, base_color_texel(m.maps.x, map_uv(u32(m.strengths.z), 0u, raw)));
+    let t = hex_map_taps(u32(m.strengths.z), 0u, raw);
+    if !t.on {
+        return straight_texel(m, base_color_texel(m.maps.x, t.a.at));
+    }
+    return mix_hex(
+        straight_texel(m, base_color_texel(m.maps.x, t.a.at)),
+        straight_texel(m, base_color_texel(m.maps.x, t.b.at)),
+        straight_texel(m, base_color_texel(m.maps.x, t.c.at)),
+        t.weight,
+    );
 }
 
 /// The surface with the material's texture maps: each map that has an image multiplies or
@@ -1435,17 +1648,17 @@ fn with_maps(surface: Surface, input: SurfaceInput) -> Surface {
         s.alpha *= texel.a;
     }
     if map_ready(m.maps.y) {
-        let texel = metal_rough_texel(m.maps.y, map_uv(flags, 1u, raw));
+        let texel = hex_metal_rough(flags, raw);
         s.roughness *= texel.g;
         s.metalness *= texel.b;
     }
     if map_ready(m.maps.w) {
-        let texel = occlusion_texel(m.maps.w, map_uv(flags, 3u, raw));
+        let texel = hex_occlusion(flags, raw);
         s.occlusion = (texel.r - 1.0) * m.strengths.x + 1.0;
         occlusion_direct = material_occlusion_direct(map_material);
     }
     if map_ready(m.more_maps.x) {
-        s.emissive *= emissive_texel(m.more_maps.x, map_uv(flags, 4u, raw)).rgb;
+        s.emissive *= hex_emissive(flags, raw).rgb;
     }
     specular_texel = vec4f(1.0);
 #ifdef COAT_SHEEN
@@ -1458,7 +1671,7 @@ fn with_maps(surface: Surface, input: SurfaceInput) -> Surface {
     let intensity_kind = (kinds >> INTENSITY_FAMILY_SHIFT) & 3u;
     let color_kind = (kinds >> COLOR_FAMILY_SHIFT) & 3u;
     if map_ready(m.more_maps.y) {
-        let texel = light_texel(m.more_maps.y, map_uv(flags, 5u, raw));
+        let texel = hex_light(flags, raw);
         if layer_kind == 1u {
             s.iridescence *= texel.r;
         } else {
@@ -1467,17 +1680,35 @@ fn with_maps(surface: Surface, input: SurfaceInput) -> Surface {
         }
     }
     if map_ready(m.more_maps.z) {
-        let at = map_uv(flags, 6u, raw);
-        let texel = specular_intensity_texel(m.more_maps.z, at);
+        let t = hex_map_taps(flags, 6u, raw);
+        let layer = m.more_maps.z;
+        let a = specular_intensity_texel(layer, t.a.at);
         if intensity_kind == 1u {
+            var texel = a;
+            if t.on {
+                texel = mix_hex(
+                    a,
+                    specular_intensity_texel(layer, t.b.at),
+                    specular_intensity_texel(layer, t.c.at),
+                    t.weight,
+                );
+            }
             s.iridescenceThickness = mix(film_row.z, film_row.w, texel.g);
         } else {
             let scale = coat_sheen_row.coat.zw;
-            s.clearcoatNormal = bent_normal(texel, scale, at, input, position_dx, position_dy);
+            if t.on {
+                let frame = tangent_frame(input, t.base, position_dx, position_dy);
+                let n = hex_bent_normal(a, scale, frame, t.a.cs, t.a.sn) * t.weight.x
+                    + hex_bent_normal(specular_intensity_texel(layer, t.b.at), scale, frame, t.b.cs, t.b.sn) * t.weight.y
+                    + hex_bent_normal(specular_intensity_texel(layer, t.c.at), scale, frame, t.c.cs, t.c.sn) * t.weight.z;
+                s.clearcoatNormal = normalize(n);
+            } else {
+                s.clearcoatNormal = bent_normal(a, scale, t.a.at, input, position_dx, position_dy);
+            }
         }
     }
     if map_ready(m.more_maps.w) {
-        let texel = specular_color_texel(m.more_maps.w, map_uv(flags, 7u, raw));
+        let texel = hex_specular_color(m.more_maps.w, flags, 7u, raw);
         if color_kind == 0u {
             s.sheenColor *= select(vec3f(1.0), texel.rgb, (kinds & SHEEN_COLOR_MAP) != 0u);
             s.sheenRoughness *= select(1.0, texel.a, (kinds & SHEEN_ROUGHNESS_MAP) != 0u);
@@ -1496,7 +1727,7 @@ fn with_maps(surface: Surface, input: SurfaceInput) -> Surface {
     // A material that lets light through a thin surface keeps its diffuse transmission maps in
     // the specular maps' slots, which read the same channels.
     if map_ready(m.more_maps.z) {
-        let texel = specular_intensity_texel(m.more_maps.z, map_uv(flags, 6u, raw));
+        let texel = hex_specular_intensity(m.more_maps.z, flags, 6u, raw);
 #ifdef TRANSLUCENCY
         s.diffuseTransmission *= texel.a;
 #else
@@ -1504,7 +1735,7 @@ fn with_maps(surface: Surface, input: SurfaceInput) -> Surface {
 #endif
     }
     if map_ready(m.more_maps.w) {
-        let texel = specular_color_texel(m.more_maps.w, map_uv(flags, 7u, raw));
+        let texel = hex_specular_color(m.more_maps.w, flags, 7u, raw);
 #ifdef TRANSLUCENCY
         s.diffuseTransmissionColor *= texel.rgb;
 #else
@@ -1516,10 +1747,10 @@ fn with_maps(surface: Surface, input: SurfaceInput) -> Surface {
     // The transmission and thickness maps keep row slots of their own beside the specular maps,
     // which sample the same texture arrays at layers of their own.
     if map_ready(volume_layers.x) {
-        s.transmission *= specular_intensity_texel(volume_layers.x, map_uv(flags, TRANSMISSION_SLOT, raw)).r;
+        s.transmission *= hex_specular_intensity(volume_layers.x, flags, TRANSMISSION_SLOT, raw).r;
     }
     if map_ready(volume_layers.y) {
-        s.thickness *= specular_color_texel(volume_layers.y, map_uv(flags, THICKNESS_SLOT, raw)).g;
+        s.thickness *= hex_specular_color(volume_layers.y, flags, THICKNESS_SLOT, raw).g;
     }
 #endif
     // A height map in the normal map's slot bends the normal only in the builds that read it, so
@@ -1540,9 +1771,16 @@ fn with_maps(surface: Surface, input: SurfaceInput) -> Surface {
     }
 #endif
     if heights == 0u && map_ready(m.maps.z) {
-        let at = map_uv(flags, NORMAL_SLOT, raw);
-        let texel = normal_texel(m.maps.z, at);
-        s.normal = bent_normal(texel, m.surface.zw, at, input, position_dx, position_dy);
+        let t = hex_map_taps(flags, NORMAL_SLOT, raw);
+        if t.on {
+            let frame = tangent_frame(input, t.base, position_dx, position_dy);
+            let n = hex_bent_normal(normal_texel(m.maps.z, t.a.at), m.surface.zw, frame, t.a.cs, t.a.sn) * t.weight.x
+                + hex_bent_normal(normal_texel(m.maps.z, t.b.at), m.surface.zw, frame, t.b.cs, t.b.sn) * t.weight.y
+                + hex_bent_normal(normal_texel(m.maps.z, t.c.at), m.surface.zw, frame, t.c.cs, t.c.sn) * t.weight.z;
+            s.normal = normalize(n);
+        } else {
+            s.normal = bent_normal(normal_texel(m.maps.z, t.a.at), m.surface.zw, t.a.at, input, position_dx, position_dy);
+        }
     }
 #ifdef COAT_SHEEN
 #ifndef CUSTOM
@@ -1554,13 +1792,18 @@ fn with_maps(surface: Surface, input: SurfaceInput) -> Surface {
         if heights == 0u && map_ready(m.maps.z) {
             frame_at = map_uv(flags, NORMAL_SLOT, raw);
         }
+        // The anisotropy direction map turns with its own coordinates, so hex tiling gives its
+        // frame the map's first coordinates rather than a tap's.
+        if material_row.hex_strength > 0.0 && color_kind == 1u && map_ready(m.more_maps.w) {
+            frame_at = map_uv(flags, 7u, raw);
+        }
         let frame = tangent_frame(input, frame_at, position_dx, position_dy);
         s.anisotropyTangent = frame[0];
         s.anisotropyBitangent = frame[1];
         // Its map takes the specular color map's slot in the iridescence family, which the row
         // names by that slot's kind.
         if color_kind == 1u && map_ready(m.more_maps.w) {
-            let texel = specular_color_texel(m.more_maps.w, map_uv(flags, 7u, raw));
+            let texel = hex_anisotropy(m.more_maps.w, flags, raw);
             s.anisotropyDirection = texel.rg;
             s.anisotropyMapStrength = texel.b;
         }
@@ -1643,6 +1886,21 @@ fn bent_normal(
     let bent = vec3f((texel.xy * 2.0 - 1.0) * scale, texel.z * 2.0 - 1.0);
     let frame = tangent_frame(input, at, position_dx, position_dy);
     return normalize(frame[0] * bent.x + frame[1] * bent.y + frame[2] * bent.z);
+}
+/// One hex tap's world normal, bent by a normal-map texel in its cell's turned frame. `frame` is
+/// the map's frame at its first coordinates; the cell's turn turns the normal's tangent components
+/// back into that frame, so a mesh's own tangents and a map's own direction both stay true.
+fn hex_bent_normal(
+    texel: vec4f,
+    scale: vec2f,
+    frame: mat3x3f,
+    cs: f32,
+    sn: f32,
+) -> vec3f {
+    let bent = vec3f((texel.xy * 2.0 - 1.0) * scale, texel.z * 2.0 - 1.0);
+    let along = cs * bent.x + sn * bent.y;
+    let across = -sn * bent.x + cs * bent.y;
+    return normalize(frame[0] * along + frame[1] * across + frame[2] * bent.z);
 }
 #endif
 

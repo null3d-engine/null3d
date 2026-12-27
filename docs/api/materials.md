@@ -106,6 +106,7 @@ Roughness and metalness.
 | `anisotropyRotation` | Radians | 0 | The direction along which the reflection stretches |
 | `uvTransform` | An offset, a repeat and a rotation | None | Where every map sits on the texture coordinates |
 | `mapUvTransforms` | A transform for a map, by the map's option name | None | Where one map sits, where it differs from the others |
+| `hexTiling` | `true` or `false`, or settings for `strength` and `scale` | false | Reads each surface map through three rotated, shifted copies, so a repeat stops showing. See [Hiding a repeating map](#hiding-a-repeating-map) |
 
 A number that takes 0 or more, or 1 or more, stops at the largest 32-bit float, about 3.4e38. So do the two thicknesses of `iridescenceThicknessRange`. Every other number stays within that float on either side, such as `anisotropyRotation`, each number of a scale or a texture transform, and the depth bias.
 
@@ -270,6 +271,27 @@ Light that passes through a surface from behind takes no such shade.
 `uvTransform` places every map of a material on the texture coordinates: `offset`, `repeat` and `rotation` in radians. The engine turns the coordinates by `rotation` about their origin, scales them by `repeat`, and then adds `offset`: u' = repeat.u × (u cos r + v sin r) + offset.u, and v' = repeat.v × (v cos r − u sin r) + offset.v. A transform that leaves a value out takes its default. `set` changes the transform at any time.
 
 `mapUvTransforms` places one map by its option name, such as `emissiveMap`, where it differs from the others. A map without one keeps the transform that `uvTransform` gives it. Two maps that share a slot, as a sheen map and an anisotropy map do, share one transform too. A glTF file keeps a transform for each of its textures, so the loader places each map with its own.
+
+## Hiding a repeating map
+
+A map that repeats across a large wall, floor or hillside shows its repeat: the eye finds the same stone or patch again and again. `hexTiling` reads each map through three copies on a triangular lattice and blends them. Each cell of the lattice turns and shifts its copy by its own amount, and the three cells around each pixel meet with smooth weights, so the repeat goes away without a seam.
+
+```ts
+// sketch.ts
+const stone = materials.standard({
+  map: color,
+  normalMap: bumps,
+  metalnessRoughnessMap: packed,
+  roughness: 0.95,
+  hexTiling: true,
+});
+```
+
+- One cell covers one repeat of the map by default. `hexTiling: { strength, scale }` tunes it. `strength` runs from 0 to 1, default 1: 0 leaves the copies lined up, and a material whose strength is 0 draws exactly as one without hex tiling. `scale` is above 0, default 1: larger values make smaller, more frequent cells. `set` changes either at any time.
+- The material's `uvTransform` and `mapUvTransforms` apply before hex tiling. Each map gets its cells in its own transformed coordinates, so maps that share a transform (the default) share cells and weights, and a normal map stays lined up with the color map. The clear coat normal map turns with its cell, and the anisotropy map's direction turns back into the map's first coordinates before the blend.
+- Every surface map is read three times in place of once: base color, metalness and roughness, occlusion, emissive, normal, the layer maps, the specular maps and the transmission, thickness and diffuse transmission maps. Maps that hold geometry or baked light keep their single read: `bumpMap`, `displacementMap` with or without `parallax`, `lightMap` and `lightMapDirection`. A material whose only maps are those draws the same with hex tiling on.
+- A map with a direction of its own, such as wood grain, can turn from cell to cell. Use a plain read where that direction must follow the mesh, and hex tiling on stone, plaster, ground and other surfaces whose repeat is not part of their structure.
+- Hex tiling costs three reads for each active map, and a hash, a sine and a cosine for each cell that places a map's three copies at the pixel. It adds no shader variant: the setting is a material value, so materials with it off pay only the branch that skips it. It works on every GPU path, WebGPU, WebGPU compatibility mode and WebGL2, and every quality preset. A scene can set `strength` to 0 at run time if it measures that the cost is too high for its frame rate.
 
 ## Changing a material
 
