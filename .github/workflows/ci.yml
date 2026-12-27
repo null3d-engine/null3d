@@ -1346,7 +1346,7 @@ jobs:
     # the page's build.
     needs: build
     runs-on: ubuntu-latest
-    timeout-minutes: 36
+    timeout-minutes: 60
     env:
       NULL3D_REQUIRE_FRESH_SHADERS: "1"
       HUSKY: "0"
@@ -1388,9 +1388,11 @@ jobs:
       # starts them in a browser. Its limit ends a stuck browser before the job's, with the step
       # named as the one that ran out of time. A cold run measured 18m37s when the shader cache
       # stamp changes, and the bounce light's surface term adds a program for every build of the
-      # materials that shade, so a cold run over the larger set needs more room.
+      # materials that shade, so a cold run over the larger set needs more room. In run
+      # 52129157875 the site build started at 15:41 and the 32-minute step limit expired at 15:59
+      # while it still compiled the demos' new shaders, so the step takes 55 minutes.
       - name: The packed packages in a fresh project
-        timeout-minutes: 32
+        timeout-minutes: 55
         env:
           # The build job's generated shader modules, which the artifact beside them carries. The
           # plugin uses them instead of the release asset, which no release offers yet, and instead
@@ -1422,9 +1424,11 @@ jobs:
     # So a drawing run takes more room, and an ordinary run keeps the tighter limit that ends a
     # hang early. In run 52091367284 ten shards were cancelled at 35 minutes while writing their
     # drawings: shards 26, 56 and 83 held the new bloom-steady, cloud-shadows and cloud-light specs,
-    # and shards 40, 44, 61, 70, 71, 92 and 101 held slow image specs that drew late. Main's same
-    # shards took 10 to 14 minutes in its ordinary runs; 75 minutes lets the drawing run finish.
-    timeout-minutes: ${{ inputs['drawn-images'] && 75 || 25 }}
+    # and shards 40, 44, 61, 70, 71, 92 and 101 held slow image specs that drew late. In run
+    # 52129157875 shards 44 and 83 were still cancelled at 75 minutes after 47 of 85 and 29 of 81
+    # tests: shard 44 was in the impostor-outline tests and shard 83 in cloud-light. Main's same
+    # shards took 10 to 14 minutes in its ordinary runs; 120 minutes lets the drawing run finish.
+    timeout-minutes: ${{ inputs['drawn-images'] && 120 || 25 }}
     strategy:
       fail-fast: false
       matrix:
@@ -1576,7 +1580,9 @@ jobs:
     name: browser (heavy tests, ${{ matrix.shard }} of ${{ strategy.job-total }})
     needs: [build, sketch-shaders]
     runs-on: ubuntu-latest
-    timeout-minutes: ${{ inputs['drawn-images'] && 35 || 25 }}
+    # A drawing run also holds the slow demo-sea-of-cloud page, now allowed 15 minutes, so it
+    # takes 50 minutes against the ordinary 25.
+    timeout-minutes: ${{ inputs['drawn-images'] && 50 || 25 }}
     strategy:
       fail-fast: false
       matrix:

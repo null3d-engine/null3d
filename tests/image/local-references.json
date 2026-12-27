@@ -1,10 +1,4 @@
 {
-	"chromium-swiftshader/compat/terrain-maps.png": {
-		"test": "terrain-maps",
-		"tier": "compat",
-		"date": "2026-12-23",
-		"reason": "the terrain's full material maps, drawn on a Mac by the pinned browser before the branch has a CI image run"
-	},
 	"chromium-swiftshader/compat/water-edge-sea.png": {
 		"test": "water-edge-sea",
 		"tier": "compat",

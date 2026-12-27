@@ -571,9 +571,9 @@ export const DEMOS: readonly Demo[] = [
 			"A large cumulus fills the view as an evening runs as a timelapse over a sea of cloud, through sunset and into the moonlit night. The camera stands above the sea, looking a little above the horizon, and the physical sky reddens it. A dark, lumpy deck runs along the base of the view and cumulus towers climb from it. At night the view rises above the cloud tops and looks down on the faces that the moon lights. The wind carries the clouds across the view while the towers grow, stand and fade. The time of day runs by itself or holds at the hour the panel sets, and the timelapse plays or pauses. The panel sets the hour, the timelapse's speed, the camera's height, the clouds' speed, cover, growth and size, and the haze.",
 		hold: 2,
 		// The held frame marches clouds that fill the view on every preset, and the capture draws
-		// that frame twice, so a software GPU's capture takes minutes on CI. The image test guide's
-		// section on the feature demos gives the measured times.
-		timeoutSeconds: 420,
+		// that frame twice, so a software GPU's capture takes minutes on CI. Runs 52091367284 and
+		// 52129157875 timed out at 420 s after 122 presented frames, so it takes 15 minutes.
+		timeoutSeconds: 900,
 	},
 	{
 		name: 'contact-shadows',
@@ -785,7 +785,9 @@ export const DEMOS: readonly Demo[] = [
 		summary:
 			'A campfire in an autumn glade at dusk: flames from a flipbook made in code, rising embers, thin smoke lit from below, and blinking fireflies. The GPU moves every particle, and the sketch writes only the births. Leaves fall from the birches, lie on the grass, gather against the stones of the fire, and lift again in a gust.',
 		hold: 4,
-		timeoutSeconds: 60,
+		// Runs 52091367284 and 52129157875 timed out at 60 s after 242 presented frames
+		// on SwiftShader, so the particles demo takes 5 minutes there.
+		timeoutSeconds: 300,
 	},
 	{
 		name: 'security-camera',
