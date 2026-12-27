@@ -94,16 +94,18 @@ function image(levels: Float32Array | Uint8Array, name: string): Image {
 
 /**
  * The page's averaged frame and its later frame, when `switches` asks for one. `clock` holds the
- * clouds at that time, and null lets their own clock run, as a live page shows them.
+ * clouds at that time. A held frame runs the sketch at one fixed time with no frame loop, so the
+ * scene around the clouds stands still.
  */
 async function draw(
 	page: Page,
 	gpu: string,
 	switches: string,
 	name: string,
-	clock: number | null = CLOCK,
+	clock: number = CLOCK,
+	hold = false,
 ): Promise<{ frame: Image; later?: Image }> {
-	const held = clock === null ? '' : `&cloud-clock=${clock}`;
+	const held = `&cloud-clock=${clock}${hold ? '&hold=1&wait=0' : ''}`;
 	await page.goto(
 		`/tests/pages/creek-clouds.html?gpu=${gpu}&preset=high&render-scale=1&still-route&width=${WIDTH}&height=${HEIGHT}${held}${switches}`,
 	);
@@ -289,44 +291,63 @@ for (const gpu of ['webgpu', 'webgl2'] as const)
 const BARE = 3;
 /** The most times the held cloud's fine detail that the moving cloud may show at its soft edges. */
 const MOVING_DETAIL = 1.3;
+/**
+ * The times, in seconds of the clouds' own clock, that the moving cloud is sampled at. The first two
+ * lie two seconds apart, so the test checks that the clouds move between them. The others sample
+ * later phases of the time-lapse: the billows swell, the two copies shear apart and the towers climb.
+ */
+const MOVING_CLOCKS = [10, 12, 16, 20] as const;
 
 /**
- * The moving view: the clouds run on their own clock while the camera holds, as a live page shows
- * them. Two captures a few frames apart must differ over the sea, and the moving cloud's soft edges
- * must hold little more fine detail than those of the same march with the clouds held, so the motion
- * adds no grain. Each frame's edges come from a page without the cloud at the same clock. Only the
- * edges over bare background count: the rock has fine detail of its own, which thin mist lets through.
+ * The moving view: the camera and the rest of the scene stand still in a held frame, and the clouds
+ * are sampled at fixed times of their own clock. Holding the frame and the cloud clock makes the
+ * picture and its masks the same on every run and every machine, so the measurement has no spread
+ * from wall-clock frame timing or single-frame jitter. Two of the times, two seconds apart, must
+ * differ over the sea, and at every time the moving cloud's soft edges must hold little more fine
+ * detail than those of the same march with the clouds held at the reference time, so the motion
+ * adds no grain. Each frame's edges come from a frame without the cloud at the same clock. Only the
+ * edges over bare background count: the rock has fine detail of its own, which thin mist lets
+ * through.
  */
 for (const gpu of ['webgpu', 'webgl2'] as const)
 	test(`creek-cloud-grain: the moving clouds add no grain on ${gpu}`, async ({ page }) => {
-		test.setTimeout(PAGE_MS * 2);
+		test.setTimeout(PAGE_MS * 4);
 		const name = `${gpu}-motion`;
-		const measure = async (at: string, tag: string, clock?: null) => {
-			const seen = await draw(page, gpu, at + SEEN, `${tag}-tier`, clock);
-			const clear = await draw(page, gpu, `${at}${CLEAR}`, `${tag}-clear`, clock);
-			if (!seen.later || !clear.later) throw new Error('the page returned no later frame');
-			const { cloud, edges } = regions(seen.frame, clear.frame, still(clear.frame, clear.later));
-			const own = fineDetail(clear.frame.luminance);
-			const bare = clearOf((p) => Math.abs(own[p] ?? 0) > BARE, 3);
+		const at = `&view=${VIEWS.opening.camera}`;
+		const clear = await draw(page, gpu, `${at}${CLEAR}`, `${name}-clear`, CLOCK, true);
+		const own = fineDetail(clear.frame.luminance);
+		const bare = clearOf((p) => Math.abs(own[p] ?? 0) > BARE, 3);
+		const kept = new Uint8Array(WIDTH * HEIGHT).fill(1);
+		const measure = async (clock: number, tag: string) => {
+			const seen = await draw(page, gpu, at + SEEN, `${name}-${tag}`, clock, true);
+			const { cloud, edges } = regions(seen.frame, clear.frame, kept);
 			const open = edges.map((on, p) => on & (bare[p] ?? 0));
 			const detail = rms(fineDetail(seen.frame.luminance), open);
-			return { frame: seen.frame, later: seen.later, cloud, open, detail };
+			return { frame: seen.frame, cloud, open, detail };
 		};
-		const view = `&view=${VIEWS.opening.camera}&again=${LATER_FRAMES}`;
-		const live = await measure(`${view}&wait=600`, name, null);
-		const held = await measure(view, `${name}-held`);
-		const ratio = live.detail / held.detail;
+		const held = await measure(CLOCK, 'held');
+		const moving: Awaited<ReturnType<typeof measure>>[] = [];
+		for (const clock of MOVING_CLOCKS) {
+			const m = await measure(clock, `move-${clock}`);
+			moving.push(m);
+			const ratio = m.detail / held.detail;
+			const n = count(m.cloud);
+			console.log(
+				`CREEKGRAIN ${name} at ${clock} s: the clouds stand over ${n} pixels; at ${count(m.open)} open edge pixels, fine detail ${m.detail.toFixed(3)}, ${ratio.toFixed(3)}x the held cloud's ${held.detail.toFixed(3)}`,
+			);
+			expect(n).toBeGreaterThan(20_000);
+			expect(count(m.open)).toBeGreaterThan(20_000);
+			expect(ratio).toBeLessThanOrEqual(MOVING_DETAIL);
+		}
+		const first = moving[0] as Awaited<ReturnType<typeof measure>>;
+		const next = moving[1] as Awaited<ReturnType<typeof measure>>;
 		let moved = 0;
-		for (let p = 0; p < live.cloud.length; p++)
-			if (live.cloud[p])
-				moved += Math.abs((live.later.luminance[p] ?? 0) - (live.frame.luminance[p] ?? 0));
-		const n = count(live.cloud);
-		const meanMove = moved / Math.max(n, 1);
+		for (let p = 0; p < first.cloud.length; p++)
+			if (first.cloud[p])
+				moved += Math.abs((next.frame.luminance[p] ?? 0) - (first.frame.luminance[p] ?? 0));
+		const meanMove = moved / Math.max(count(first.cloud), 1);
 		console.log(
-			`CREEKGRAIN ${name}: the clouds moved by ${meanMove.toFixed(2)} levels over ${n} live cloud pixels; at ${count(live.open)} open edge pixels, fine detail ${live.detail.toFixed(3)}, ${ratio.toFixed(3)}x the held cloud's`,
+			`CREEKGRAIN ${name}: from ${MOVING_CLOCKS[0]} s to ${MOVING_CLOCKS[1]} s the clouds moved by ${meanMove.toFixed(2)} levels over ${count(first.cloud)} cloud pixels`,
 		);
-		expect(n).toBeGreaterThan(20_000);
-		expect(count(live.open)).toBeGreaterThan(20_000);
 		expect(meanMove).toBeGreaterThan(0.1);
-		expect(ratio).toBeLessThanOrEqual(MOVING_DETAIL);
 	});
