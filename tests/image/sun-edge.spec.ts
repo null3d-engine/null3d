@@ -129,8 +129,9 @@ for (const gpu of ['webgpu', 'compat', 'webgl2'])
 		expect(clear, 'the disc is neither black nor white').toBeGreaterThan(0.1);
 		expect(clear, 'the disc is neither black nor white').toBeLessThan(0.8);
 		expect(Math.abs(foggy / clear - 1), 'the difference in light').toBeLessThan(0.1);
-		// Fog over the whole sky hides the sun.
-		const picture = await greens(page, gpu, 'fog=1&hour=10', LARGE);
+		// Fog over the whole sky hides the sun. With the air's aerial perspective off the fog keeps
+		// one colour, so a hidden sun leaves the picture even.
+		const picture = await greens(page, gpu, 'fog=1&hour=10&aerial=0', LARGE);
 		const [least, most] = [Math.min(...picture), Math.max(...picture)];
 		console.log(`SUNEDGE full fog ${gpu}: ${least} to ${most} in the whole picture`);
 		expect(most - least, 'the picture shows even fog').toBeLessThan(6);

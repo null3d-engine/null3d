@@ -1,7 +1,8 @@
 // The sun of a clear physical sky in the middle of the view, or with `?moon` the full moon, which
 // stands across from it. `?hour=` is the time of day, `?fov=` the view's height in degrees, and
 // `?right=` and `?up=` turn the camera from the disc by parts of the view's height. `?fog=` is the share
-// of the sky that fog hides, and `?veil=` the opacity of an even sheet of high cloud, which stands as
+// of the sky that fog hides, `?aerial=0` leaves the air's aerial perspective out so the fog keeps one
+// colour, and `?veil=` the opacity of an even sheet of high cloud, which stands as
 // a plane, or with `?steps=` is marched in so many steps. `?light=` is a share of the usual exposure,
 // and `?linear` leaves out the tone curve.
 import { defineSketch, timeOfDay } from '@null3d/engine';
@@ -41,6 +42,7 @@ export default defineSketch(({ scene, post, quality }) => {
 	scene.setBackground({
 		atmosphere: {
 			...atmosphere,
+			aerialPerspective: number('aerial', 1),
 			cloudCoverage: 0,
 			stars: 0,
 			...(veil && { clouds: { layers: [sheet], wind: 0 } }),

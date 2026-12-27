@@ -61,7 +61,7 @@ A scene uses every row whose subject it contains. The linked guide gives the det
 | Haze and height fog | Every outdoor scene, for distance and scale | [Fog](aaa-light.md#fog-and-haze) | Built: `scene.setFog` |
 | Volumetric light and sun shafts | Trees, windows, lamps and mist | [Volumetric lighting](aaa-light.md#volumetric-lighting) | Built: `volumetric` in the fog |
 | Marched clouds | Scenes with open sky | [Sky](aaa-light.md#sky-night-and-weather) | Built: `clouds` in the atmosphere |
-| Cloud shadows on land and water | Wide land and sea | [Sky](aaa-light.md#sky-night-and-weather) | Built: `scene.setCloudShadows`. The fog takes one mean shade, with no rays between the clouds |
+| Cloud shadows on land and water | Wide land and sea | [Sky](aaa-light.md#sky-night-and-weather) | Built: `scene.setCloudShadows`. The lit fog reads the cloud shadow map at each cell, so rays between clouds show in the haze; hills past the cascades do not shade it yet |
 | Screen-space and planar reflections | Water, wet stone and polished floors | [Reflections](aaa-light.md#reflections) | Built: `ssr`, and a reflection pass. The water makes its own |
 | Full material maps | Every surface near the camera | [Detail](aaa-surfaces.md#detail-tiling-and-blending) | Built: the maps of `materials.standard` |
 | Terrain layers with normal and roughness | Every terrain | [Detail](aaa-surfaces.md#detail-tiling-and-blending) | Built: `terrainMaps` and `maps` |

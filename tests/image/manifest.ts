@@ -2503,7 +2503,8 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		size: [640, 360],
 		timeoutSeconds: 180,
 	},
-	// The same land in volumetric fog, whose sunlight the clouds dim by their mean shade.
+	// The same land in volumetric fog, whose sunlight the cloud shadow map dims at each cell, so the
+	// clouds cast rays and shade patches through the haze.
 	{
 		name: 'cloud-shadows-fog',
 		sketch: 'tests/pages/sketches/cloud-shadows-sketch.ts?mode=layers&fog=0.012',

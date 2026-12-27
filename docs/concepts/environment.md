@@ -266,7 +266,7 @@ Every lit mesh of a standard material takes the grid's light, whatever else its 
 
 ## Fog
 
-Fog fades objects toward one color with their distance from the camera, as air does over a landscape. A sketch sets it with `scene.setFog`, and [Sky, environment and fog](../api/environment.md#fog) lists the options. The [`fog.ts`](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/fog.ts) module holds the settings, and [`fog.wgsl`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/lib/fog.wgsl) mixes the fog into each pixel. The distance is the straight line from the camera to each point.
+Fog fades objects toward the air's color with their distance from the camera, as air does over a landscape. A sketch sets it with `scene.setFog`, and [Sky, environment and fog](../api/environment.md#fog) lists the options. The [`fog.ts`](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/fog.ts) module holds the settings, and [`fog.wgsl`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/lib/fog.wgsl) mixes the fog into each pixel. The distance is the straight line from the camera to each point.
 
 A point therefore keeps its fog as the camera turns, and fog at the screen's edges does not shift.
 
@@ -274,11 +274,11 @@ A curve sets how the fog thickens. The default, exponential fog, follows light t
 
 Real mist lies low and thins with height. With a `heightFalloff`, the fog's density falls by a factor of e every 1 / `heightFalloff` units up. The engine sums that density along each line of sight with an exact formula, as Filament does. A view down into the mist then sees thick fog, and a view across its top sees thin fog.
 
-With a `sunGlow`, the fog toward the main directional light takes some of that light's color, as haze around a low sun does. The glow follows the light and its intensity. Shadows do not block it.
+With a `sunGlow`, the fog toward the main directional light takes some of that light's color, as haze around a low sun does. The glow follows the light and its intensity. Shadows do not block it. While an atmosphere sky draws the scene and its `aerialPerspective` is above 0, the fog takes the clear sky's color in the viewing direction instead, from the same air that hazes far land, so `color` and `sunGlow` apply only to other backgrounds or with `aerialPerspective: 0`.
 
-The engine mixes the fog into each pixel's color as it shades the pixel, after lighting and before the tone mapping. Fog therefore needs no pass and no texture. It costs about 15 arithmetic operations and one or two exponentials per pixel, and nothing in a scene without fog. The mix happens in linear color.
+The engine mixes the fog into each pixel's color as it shades the pixel, after lighting and before the tone mapping. Fog therefore needs no pass and no texture. It costs about 15 arithmetic operations and one or two exponentials per pixel, and the sky's color by direction adds a few dozen operations and no read. Nothing runs in a scene without fog. The mix happens in linear color.
 
-The sky and the background can take the same fog as a surface at the camera's far plane. They do so at the share that the fog's `background` option sets, above 0; the default is 0. The haze over the land can then continue over the sky it meets. A material created with `fog: false` keeps its color at every distance.
+The sky and the background can take the same fog as a surface at the camera's far plane. They do so at the share that the fog's `background` option sets, above 0; the default is 0. The haze over the land can then continue over the sky it meets, and under an atmosphere sky the fog takes the sky's own color in each direction, so the sky keeps its gradient. A material created with `fog: false` keeps its color at every distance.
 
 ### Volumetric fog
 
@@ -306,7 +306,7 @@ The engine lights a grid of cells that follow the camera's view, a technique cal
 
 The grid's columns and rows cover the view, and its slices run away from the camera, thin near it and thicker far away. Each frame runs three stages:
 
-1. The light step lights each cell once. It finds how dense the fog is there, from the fog's `density` and `heightFalloff`. It adds the sun's light where the sun's shadow map sees the cell, and the light of each point and spot light of the cell's cluster, through its shadow. A phase function sets how much of each light the fog sends toward the camera. It sends most when the camera looks into the light, as `anisotropy` sets.
+1. The light step lights each cell once. It finds how dense the fog is there, from the fog's `density` and `heightFalloff`. It adds the sun's light where the sun's shadow cascades see the cell, dimmed by the cloud shadow map at the cell's own place when `setCloudShadows` is on, and the light of each point and spot light of the cell's cluster, through its shadow. A phase function sets how much of each light the fog sends toward the camera. It sends most when the camera looks into the light, as `anisotropy` sets.
 2. The sum adds up, for each cell, the light of the cells in front of it, dimmed by the fog between them. It runs in two steps: the first sums each block of 8 slices, and the second joins the blocks. So its cost grows with the slices, not with their square.
 3. The apply step adds the summed light at each pixel's depth to the scene's color, after the transparent objects and before the custom effects. It reads the grid through a smooth cubic filter over the 16 nearest cells, so the cells' edges never show, even on Medium's coarse grid.
 
@@ -314,7 +314,7 @@ Each frame moves the cells' sample points a little, and blends each cell's light
 
 </details>
 
-The fog of the section above stays as it is: it dims each surface and mixes in the fog's color. The grid only adds the light that the sun and the lamps scatter toward the camera, and while it draws it replaces the sun glow. Past the grid's `distance`, the fog scatters the sun's light without shadows, in a closed formula, so no edge shows where the grid ends.
+The fog of the section above stays as it is: it dims each surface and mixes in the fog's color. The grid only adds the light that the sun and the lamps scatter toward the camera, and while it draws it replaces the sun glow. Past the grid's `distance`, the fog scatters the sun's light without land shadows, in a closed formula, under the cloud shade carried from the grid's edge, so no edge shows where the grid ends. The land shades the fog only inside the sun's shadow cascades; hills beyond the last cascade do not shade the haze yet.
 
 The sky and the background take that far light too, at the share of the fog that `background` gives them. At 1 they take it at the horizon as a surface at the camera's far plane does, so the far edge of a sea and the sky behind it meet on one light. The light fades within some degrees over the horizon, so the sky above keeps its color. At 0, the default, they take only the light inside the grid, and a bright line can show at the horizon of a wide, hazy sea.
 

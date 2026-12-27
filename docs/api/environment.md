@@ -394,7 +394,7 @@ The shadows come from a map of 256 x 256 texels round the main camera, so a shor
 
 The code that reads the map comes with the [soft shadow edges](../concepts/shadows.md#soft-edges-that-follow-the-distance). It downloads at the first call that turns the shadows on, together with the shader that draws the map. A scene that never makes the call draws as it does without the feature. Its shader files are about 10 bytes larger, and those of a scene with soft shadow edges about 600. The lit materials then take new shaders. Until these are built, the scene draws without the shadows. An `intensity` of 0 keeps the shaders ready, so fade the shadows with `intensity` and leave `null` for a scene that has finished with them. The map uses the texture that also holds the area lights' tables and the reflection probes. The first call can make that texture larger, and the probes then capture again. Every GPU path draws the shadows. [`cloud_shadow.rs`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/cloud_shadow.rs) draws the map.
 
-The [volumetric fog](#fog) takes the same mean shade as land past the distance, from the clouds within about nine cloud widths of the camera. Fog above a layer of cloud stays in the sun. The fog shows no shafts between the clouds. While the clouds shade the scene, the fog's grid gives up one of its slices to carry the shade: 31 are left of Medium's 32, 63 of High's 64 and 95 of Ultra's 96. The other slices keep their places, so lamps glow as before. Only lamps in the last 6% of the fog's `distance` lose their glow, or 3% on High and 2% on Ultra with WebGPU. On WebGL2 and in compatibility mode, High and Ultra lose 6% too.
+The [volumetric fog](#fog) reads the same map: where the map's rays reach, each cell of the fog's grid takes the cloud shade at its own place, so the clouds cast broad rays and dark patches through the lit fog. Past the map's distance the fog takes the map's measured mean shade. Fog above a layer of cloud stays in the sun. Past the fog grid's `distance`, the far haze takes the cloud shade at the grid's edge, so the rays end with the grid instead of a second march. The land shades the fog only inside the sun's shadow cascades; hills beyond the last cascade do not shade the haze yet. While the clouds shade the scene, the fog's grid gives up one of its slices to carry the cloud shade from the last cell to the far haze: 31 are left of Medium's 32, 63 of High's 64 and 95 of Ultra's 96. The other slices keep their places, so lamps glow as before. Only lamps in the last 6% of the fog's `distance` lose their glow, or 3% on High and 2% on Ultra with WebGPU. On WebGL2 and in compatibility mode, High and Ultra lose 6% too.
 
 ### The sky's light under clouds
 
@@ -723,14 +723,14 @@ scene.setFog({ color: '#b8c4d0', density: 0.04, sunGlow: 1.5 });
 
 | Option | Curves | Default | What it sets |
 | --- | --- | --- | --- |
-| `color` | All | none | The fog's color, in any form that `setBackground` takes. Its linear components run from 0 to 65504, so fog can be [brighter than white](../concepts/color-management.md#the-range-of-a-color) |
+| `color` | All | none | The fog's color, in any form that `setBackground` takes. Its linear components run from 0 to 65504, so fog can be [brighter than white](../concepts/color-management.md#the-range-of-a-color). With an atmosphere sky and `aerialPerspective` above 0, the fog takes the clear sky's colour in each direction instead |
 | `curve` | All | `'exponential'` | How the fog thickens: `'exponential'`, `'exp2'` or `'linear'` |
 | `density` | Exponential and exp2 | 0.01 | How fast the fog thickens, 0 or more. At 0.01, exponential fog hides about two thirds of an object 100 units away |
 | `near` | Linear | 1 | The distance where the fog starts |
 | `far` | Linear | 1000 | The distance from which the fog hides every object. It must be above `near` |
 | `height` | All | 0 | The height where the fog has its `density`, or its `near` and `far` |
 | `heightFalloff` | All | 0 | How fast the fog thins with height, 0 or more. The fog's density falls to about a third every 1 / `heightFalloff` units up, and grows below `height`. 0 keeps the fog the same at every height |
-| `sunGlow` | All | 0 | How much of the main directional light the fog scatters toward the camera, 0 or more. Fog toward that light glows in its color |
+| `sunGlow` | All | 0 | How much of the main directional light the fog scatters toward the camera, 0 or more. Fog toward that light glows in its color. With an atmosphere sky and `aerialPerspective` above 0, the sky's own scattering gives the glow instead |
 | `sunGlowExponent` | All | 8 | How tightly the glow gathers around the light's direction, above 0. Higher values make a smaller glow |
 | `background` | All | 0 | How much of the fog the sky and the background take, from 0 to 1. At 1 they take the fog of a surface at the camera's far plane, so the haze over the land continues over the sky it meets; 0 leaves them unfogged |
 
@@ -738,13 +738,12 @@ Height fog sums the fog along each line of sight. A view down into the mist then
 
 `background` mixes the scene's fog into the sky and the background, as if they stood at the camera's far plane. The haze over the land then runs on over the sky it meets, so a scene needs no haze sheet. The clouds and the layers of the sky take the same share, so far clouds fade into the haze. It runs from 0 to 1 and defaults to 0.
 
-A physical sky already has haze of its own, thick at the horizon and clear overhead. Fog that also covers the sky grays it:
+A physical or atmosphere sky already has haze of its own, thick at the horizon and clear overhead. While the air's `aerialPerspective` is above 0, the fog takes the clear sky's color in the viewing direction, worked out from the same air that colors far land and drawn from the sky's scattering: the fog's `color` and `sunGlow` are not used. The far land and the fog then meet the sky's own gradient at any height, and a sky with a `background` share of 1 keeps its blue overhead and its warm horizon.
 
-- Fog of even height is full at the far plane in every direction, so the whole sky takes the `background` share, the blue overhead included.
-- Keep `background` at 0, and take the fog's color from [`timeOfDay`](#time-of-day), so the haze over the land meets the sky's color. The atmosphere's `aerialPerspective` adds the air's haze to far objects and leaves the sky alone.
-- Where the land's edge must still blend into the sky, use `heightFalloff` with `background`. A view up leaves the fog early, so the sky overhead keeps its blue. It then takes a share of about `density / heightFalloff` where that is small: 0.05 takes about 5%.
+- With an atmosphere sky and `aerialPerspective` above 0, a `background` share of 1 blends the far edge of the land into the sky's color in that direction. `color` remains the fallback for other skies.
+- Without an atmosphere sky, as with `sky`, an HDRI or a picture background, or with `aerialPerspective: 0`, the fog keeps its one `color` and its `sunGlow`. Then keep `background` at 0, or use `heightFalloff` with `background` so a view up leaves the fog early: the share is about `density / heightFalloff` where that is small, 0.05 takes about 5%.
 
-At 0 the background takes no fog, and the background's color or the scene's own sheets must blend the edge; [Where the land ends](../concepts/environment.md#where-the-land-ends) says how. A material created with `fog: false` keeps its color at every distance, as [Materials](materials.md#options-fixed-at-creation) says.
+The fog's color by direction is an approximation of the sky the air draws: it matches the sky's horizon and gradient within a few levels of 255, and it holds one color for the sky's clouds. It costs no texture read: a few dozen arithmetic operations for each fogged pixel, and a few hundred small steps on the processor for each view's eight heights, once a frame. At `background: 0` the background takes no fog, and the background's color or the scene's own sheets must blend the edge; [Where the land ends](../concepts/environment.md#where-the-land-ends) says how. A material created with `fog: false` keeps its color at every distance, as [Materials](materials.md#options-fixed-at-creation) says.
 
 The engine mixes the fog into each pixel as it shades the pixel, before the tone mapping, so fog adds almost no work. The fog applies from the next frame. The `null3d::fog` module of the [shader library](../shaders/library.md#null3dfog) holds the same formulas for WGSL shaders, and the [fog module](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/fog.ts) holds the engine's own code, with its curves in [fog.wgsl](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/lib/fog.wgsl).
 
@@ -768,7 +767,7 @@ scene.setFog({
 | `anisotropy` | 0.6 | How much light the fog scatters forward, from -0.95 to 0.95. At 0 it scatters light evenly in every direction. Values toward 0.95 gather the light around the lights, as haze around a low sun does |
 | `distance` | 100 | How far along the view the lit fog reaches, above 0. A shorter reach gives finer rays near the camera |
 
-The lit fog takes the fog's `density` and `heightFalloff`, so it lights the same air that dims the objects. It takes `density` with every curve, the linear one too. While it draws, its own light of the sun replaces `sunGlow`, with the shadows. Past its `distance`, the fog still scatters the sun's light, without shadows, so no edge shows.
+The lit fog takes the fog's `density` and `heightFalloff`, so it lights the same air that dims the objects. It takes `density` with every curve, the linear one too. While it draws, its own light of the sun replaces `sunGlow`, with the shadows. The sun's light is shaded by the sun's shadow cascades where they reach, and under `setCloudShadows` each cell of the fog reads the cloud shadow map at its place, so bright gaps and cloud shade show as rays through the lit fog. Past its `distance`, the fog still scatters the sun's light in closed form, without land shadows, under the cloud shade carried from the grid's edge, so no edge shows.
 
 An `intensity` above 1 acts only inside the `distance`, where it makes the rays bolder. Past it, the fog scatters the light with an intensity of 1 at most, so bold rays lay no veil over the far land and the sky.
 

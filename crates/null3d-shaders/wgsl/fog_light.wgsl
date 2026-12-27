@@ -21,7 +21,7 @@
 #import null3d::noise::{pcg3d, to_unit}
 #import null3d::shadows::{shadows, light_shadow, no_plane, sun_texels}
 #ifdef CLOUD_FOG
-#import null3d::shadows::{sun_soft_cloud_mean, sun_soft_cloud_open}
+#import null3d::shadows::{sun_soft_clouds}
 #endif
 
 @group(1) @binding(0) var<uniform> settings: FogStep;
@@ -79,12 +79,14 @@ fn sun_seen(relative: vec3f) -> f32 {
 }
 
 #ifdef CLOUD_FOG
-/// The mean share of the sun's light that the clouds let through to the air at `relative`.
+/// The share of the sun's light that the clouds let through to the air at `relative`: the cloud
+/// shadow map's value where its rays reach, fading to the map's measured mean past them, so the
+/// shafts the clouds cast show across the fog.
 fn clouds_open(relative: vec3f) -> f32 {
     if shadows.clouds.along.w <= 0.0 {
         return 1.0;
     }
-    return sun_soft_cloud_open(sun_soft_cloud_mean(), relative);
+    return sun_soft_clouds(relative);
 }
 #endif
 

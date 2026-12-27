@@ -1,6 +1,6 @@
 #define_import_path null3d::sky_scattering
 #import null3d::color::{HDR_LIMIT}
-#import null3d::fog::{fog_height_ratio, way_start}
+#import null3d::fog::{Fog, background_share, fog_color_along, fog_height_ratio, fogged_background, way_start}
 
 // The physical sky's air: Rayleigh and Mie scattering and ozone over a round planet, after
 // Hillaire's "A Scalable and Production Ready Sky and Atmosphere Rendering Technique" (2020), as
@@ -365,6 +365,50 @@ struct Aerial {
     moon: vec4f,
     /// The moon's light at the camera, and 1 while the scene draws the physical sky, else 0.
     moon_light: vec4f,
+    /// The clear sky's colour for the fog at eight elevations from the horizon to straight up: each
+    /// row holds the sun's Rayleigh and Mie scattering integrals, the moon's Rayleigh and Mie
+    /// integrals, and the multiple-scattering and ground term. The last term's fourth number is 1
+    /// when the sky colours the fog.
+    sun_ray_a: vec4f,
+    sun_mie_a: vec4f,
+    moon_ray_a: vec4f,
+    moon_mie_a: vec4f,
+    amb_a: vec4f,
+    sun_ray_b: vec4f,
+    sun_mie_b: vec4f,
+    moon_ray_b: vec4f,
+    moon_mie_b: vec4f,
+    amb_b: vec4f,
+    sun_ray_c: vec4f,
+    sun_mie_c: vec4f,
+    moon_ray_c: vec4f,
+    moon_mie_c: vec4f,
+    amb_c: vec4f,
+    sun_ray_d: vec4f,
+    sun_mie_d: vec4f,
+    moon_ray_d: vec4f,
+    moon_mie_d: vec4f,
+    amb_d: vec4f,
+    sun_ray_e: vec4f,
+    sun_mie_e: vec4f,
+    moon_ray_e: vec4f,
+    moon_mie_e: vec4f,
+    amb_e: vec4f,
+    sun_ray_f: vec4f,
+    sun_mie_f: vec4f,
+    moon_ray_f: vec4f,
+    moon_mie_f: vec4f,
+    amb_f: vec4f,
+    sun_ray_g: vec4f,
+    sun_mie_g: vec4f,
+    moon_ray_g: vec4f,
+    moon_mie_g: vec4f,
+    amb_g: vec4f,
+    sun_ray_h: vec4f,
+    sun_mie_h: vec4f,
+    moon_ray_h: vec4f,
+    moon_mie_h: vec4f,
+    amb_h: vec4f,
 }
 
 /// Rayleigh's phase function.
@@ -412,4 +456,194 @@ fn aerial_perspective(air: Aerial, c: vec3f, position: vec3f, mirror: vec4f) -> 
     let mie_light = air.sun_light.xyz * mie_phase(cos_sun, g) + air.moon_light.xyz * mie_phase(cos_moon, g) + again;
     let scattered = (rayleigh * rayleigh_light + mie_scattering * mie_light) * ((1.0 - through) / max(depth, vec3f(1e-6)));
     return c * through + scattered;
+}
+
+
+
+
+/// True when the frame's air gives the fog the sky's colour by direction.
+fn sky_colors_fog(air: Aerial) -> bool {
+    return air.amb_h.w > 0.5;
+}
+
+/// The clear sky's colour coefficients at a height `y`, the sine of the elevation, blended between
+/// the nearest two rows the frame's air holds.
+struct SkyTerms {
+    sun_ray: vec3f,
+    sun_mie: vec3f,
+    moon_ray: vec3f,
+    moon_mie: vec3f,
+    amb: vec3f,
+}
+
+fn sky_mix_ab(air: Aerial, f: f32) -> SkyTerms {
+    return SkyTerms(
+        mix(air.sun_ray_a.rgb, air.sun_ray_b.rgb, f),
+        mix(air.sun_mie_a.rgb, air.sun_mie_b.rgb, f),
+        mix(air.moon_ray_a.rgb, air.moon_ray_b.rgb, f),
+        mix(air.moon_mie_a.rgb, air.moon_mie_b.rgb, f),
+        mix(air.amb_a.rgb, air.amb_b.rgb, f),
+    );
+}
+
+fn sky_mix_bc(air: Aerial, f: f32) -> SkyTerms {
+    return SkyTerms(
+        mix(air.sun_ray_b.rgb, air.sun_ray_c.rgb, f),
+        mix(air.sun_mie_b.rgb, air.sun_mie_c.rgb, f),
+        mix(air.moon_ray_b.rgb, air.moon_ray_c.rgb, f),
+        mix(air.moon_mie_b.rgb, air.moon_mie_c.rgb, f),
+        mix(air.amb_b.rgb, air.amb_c.rgb, f),
+    );
+}
+
+fn sky_mix_cd(air: Aerial, f: f32) -> SkyTerms {
+    return SkyTerms(
+        mix(air.sun_ray_c.rgb, air.sun_ray_d.rgb, f),
+        mix(air.sun_mie_c.rgb, air.sun_mie_d.rgb, f),
+        mix(air.moon_ray_c.rgb, air.moon_ray_d.rgb, f),
+        mix(air.moon_mie_c.rgb, air.moon_mie_d.rgb, f),
+        mix(air.amb_c.rgb, air.amb_d.rgb, f),
+    );
+}
+
+fn sky_mix_de(air: Aerial, f: f32) -> SkyTerms {
+    return SkyTerms(
+        mix(air.sun_ray_d.rgb, air.sun_ray_e.rgb, f),
+        mix(air.sun_mie_d.rgb, air.sun_mie_e.rgb, f),
+        mix(air.moon_ray_d.rgb, air.moon_ray_e.rgb, f),
+        mix(air.moon_mie_d.rgb, air.moon_mie_e.rgb, f),
+        mix(air.amb_d.rgb, air.amb_e.rgb, f),
+    );
+}
+
+fn sky_mix_ef(air: Aerial, f: f32) -> SkyTerms {
+    return SkyTerms(
+        mix(air.sun_ray_e.rgb, air.sun_ray_f.rgb, f),
+        mix(air.sun_mie_e.rgb, air.sun_mie_f.rgb, f),
+        mix(air.moon_ray_e.rgb, air.moon_ray_f.rgb, f),
+        mix(air.moon_mie_e.rgb, air.moon_mie_f.rgb, f),
+        mix(air.amb_e.rgb, air.amb_f.rgb, f),
+    );
+}
+
+fn sky_mix_fg(air: Aerial, f: f32) -> SkyTerms {
+    return SkyTerms(
+        mix(air.sun_ray_f.rgb, air.sun_ray_g.rgb, f),
+        mix(air.sun_mie_f.rgb, air.sun_mie_g.rgb, f),
+        mix(air.moon_ray_f.rgb, air.moon_ray_g.rgb, f),
+        mix(air.moon_mie_f.rgb, air.moon_mie_g.rgb, f),
+        mix(air.amb_f.rgb, air.amb_g.rgb, f),
+    );
+}
+
+fn sky_mix_gh(air: Aerial, f: f32) -> SkyTerms {
+    return SkyTerms(
+        mix(air.sun_ray_g.rgb, air.sun_ray_h.rgb, f),
+        mix(air.sun_mie_g.rgb, air.sun_mie_h.rgb, f),
+        mix(air.moon_ray_g.rgb, air.moon_ray_h.rgb, f),
+        mix(air.moon_mie_g.rgb, air.moon_mie_h.rgb, f),
+        mix(air.amb_g.rgb, air.amb_h.rgb, f),
+    );
+}
+
+fn sky_terms(air: Aerial, y: f32) -> SkyTerms {
+    if y <= 0.0043633 {
+        return sky_mix_ab(air, y / 0.0043633);
+    }
+    if y <= 0.0130896 {
+        return sky_mix_bc(air, (y - 0.0043633) / (0.0130896 - 0.0043633));
+    }
+    if y <= 0.0348995 {
+        return sky_mix_cd(air, (y - 0.0130896) / (0.0348995 - 0.0130896));
+    }
+    if y <= 0.1045285 {
+        return sky_mix_de(air, (y - 0.0348995) / (0.1045285 - 0.0348995));
+    }
+    if y <= 0.309017 {
+        return sky_mix_ef(air, (y - 0.1045285) / (0.309017 - 0.1045285));
+    }
+    if y <= 0.7071068 {
+        return sky_mix_fg(air, (y - 0.309017) / (0.7071068 - 0.309017));
+    }
+    if y <= 1.0 {
+        return sky_mix_gh(air, (y - 0.7071068) / (1.0 - 0.7071068));
+    }
+    return sky_mix_gh(air, (y - 0.7071068) / (1.0 - 0.7071068));
+}
+
+/// The clear sky's exposed linear light in the unit `direction` from the frame's air: each
+/// Rayleigh coefficient times Rayleigh's phase toward the sun or the moon, each Mie coefficient
+/// times Mie's phase toward it, and the multiple-scattering and ground term.
+fn sky_ring_color(air: Aerial, direction: vec3f) -> vec3f {
+    let terms = sky_terms(air, clamp(direction.y, 0.0, 1.0));
+    let g = air.shape.w;
+    var color = terms.amb;
+    let sun_light = air.sun_light.xyz;
+    if sun_light.x + sun_light.y + sun_light.z > 0.0 {
+        let to_sun = dot(direction, air.sun.xyz);
+        color += terms.sun_ray * rayleigh_phase(to_sun) + terms.sun_mie * mie_phase(to_sun, g);
+    }
+    let moon_light = air.moon_light.xyz;
+    if moon_light.x + moon_light.y + moon_light.z > 0.0 {
+        let to_moon = dot(direction, air.moon.xyz);
+        color += terms.moon_ray * rayleigh_phase(to_moon) + terms.moon_mie * mie_phase(to_moon, g);
+    }
+    return color;
+}
+
+/// The fog's color along `way` in the frame's air: the clear sky's color in the way's direction
+/// when the air gives the fog its colour, else the fog's own color and sun glow.
+fn fog_color_in_air(air: Aerial, fog: Fog, way: vec3f, light_direction: vec3f, light_color: vec3f) -> vec3f {
+    if !sky_colors_fog(air) {
+        return fog_color_along(fog, way, light_direction, light_color);
+    }
+    let length_way = length(way);
+    let direction = select(vec3f(0.0, 0.0, -1.0), way / max(length_way, 1e-6), length_way > 1e-6);
+    return sky_ring_color(air, direction);
+}
+
+/// The fog's color toward `relative` in the frame's air, as `fog_color` gives it, with the sky's
+/// color by direction when the air gives it.
+fn fog_color_sky(fog: Fog, relative: vec3f, light_direction: vec3f, light_color: vec3f, air: Aerial) -> vec3f {
+    return fog_color_in_air(air, fog, relative - way_start(fog.mirror, relative), light_direction, light_color);
+}
+
+/// A background after the fog, as `fogged_background` gives it, with the sky's color by direction
+/// when the air gives it.
+fn fogged_background_sky(
+    fog: Fog,
+    color: vec3f,
+    direction: vec3f,
+    far: f32,
+    light_direction: vec3f,
+    light_color: vec3f,
+    air: Aerial,
+) -> vec3f {
+    if !sky_colors_fog(air) {
+        return fogged_background(fog, color, direction, far, light_direction, light_color);
+    }
+    let share = background_share(fog, direction, far);
+    if share <= 0.0 {
+        return color;
+    }
+    let len = length(direction);
+    let toward = select(vec3f(0.0, 0.0, -1.0), direction / max(len, 1e-6), len > 1e-6);
+    return mix(color, sky_ring_color(air, toward), share);
+}
+
+/// A cloud over the background, after the fog, with the sky's color by direction when the air gives
+/// it, as `fogged_cloud` gives it.
+fn fogged_cloud_sky(
+    fog: Fog,
+    cloud: vec4f,
+    exposure: f32,
+    direction: vec3f,
+    far: f32,
+    light_direction: vec3f,
+    light_color: vec3f,
+    air: Aerial,
+) -> vec4f {
+    let own = cloud.rgb * (exposure / max(cloud.a, 1e-3));
+    let color = fogged_background_sky(fog, own, direction, far, light_direction, light_color, air);
+    return vec4f(color, mix(cloud.a, 1.0, smoothstep(0.8, 0.94, cloud.a)));
 }

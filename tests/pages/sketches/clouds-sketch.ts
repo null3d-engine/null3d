@@ -111,11 +111,20 @@ export default defineSketch(async ({ scene, geometry, materials, assets, post })
 	// The physical sky draws its own light, so its exposure, its light and its map come from
 	// `timeOfDay`, as the physical sky's own tests take them.
 	const day = physical ? timeOfDay('goldenHour', { heading: 2.2 }) : undefined;
-	const clouds = layered ? { ...layered, time: 1200 } : PHYSICAL_CLOUDS;
+	const clear = params.has('clear');
+	const clouds = layered
+		? {
+				...layered.clouds,
+				layers: clear
+					? (layered.clouds.layers ?? []).map((layer) => ({ ...layer, coverage: 0 }))
+					: layered.clouds.layers,
+				time: 1200,
+			}
+		: { ...PHYSICAL_CLOUDS, ...(clear && { cloudCoverage: 0 }) };
 	scene.setBackground(
 		day
 			? { atmosphere: { ...day.atmosphere, ...clouds } }
-			: { sky: params.has('clear') ? { ...SKY, cloudCoverage: 0 } : SKY },
+			: { sky: clear ? { ...SKY, cloudCoverage: 0 } : SKY },
 	);
 	// Fog that hides the whole background, whose color every cloud must then take.
 	if (params.get('fog') === 'full')

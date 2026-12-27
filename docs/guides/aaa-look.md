@@ -126,8 +126,10 @@ The numbers are a first guess. Set them on full-size pictures of your own scene.
 | Moon and stars | Night | `moonPosition`, `moonIntensity` and `stars` in the atmosphere |
 | True constellations | Nights with a clear, dark sky | `starMap` in the atmosphere, from `assets.starMapFromData` ([A map of the real stars](../api/environment.md#a-map-of-the-real-stars)) |
 | One hour for sun, sky, fog and exposure | A day that passes | `timeOfDay(hours)` ([Time of day](../api/environment.md#time-of-day)) |
-| Haze and height fog | Every outdoor scene, for distance and scale. Leave the fog's `background` at 0 under a physical sky, or the blue turns gray | `scene.setFog` ([Fog](../api/environment.md#fog)) |
+| Haze and height fog | Every outdoor scene, for distance and scale. Under a physical sky the fog takes the clear sky's colour in each direction | `scene.setFog` ([Fog](../api/environment.md#fog)) |
 | Volumetric light | Sun between trees, windows, lamps and mist | `volumetric` in the fog ([Volumetric fog](../api/environment.md#volumetric-fog)) |
+| Fog in the sky's colour | Every outdoor scene with a physical sky and fog: the haze matches the sky's colour in each view direction | Nothing to set: an atmosphere sky with `aerialPerspective` above 0 colours the fog; `color` and `sunGlow` apply to other skies ([Fog](../api/environment.md#fog)) |
+| Cloud shade and land shadows in the fog | Wide land and sea under broken clouds with lit fog: rays between clouds and the sun's shadows show in the haze | `scene.setCloudShadows({ distance })` with `volumetric` in the fog; the sun's shadow cascades shade the land inside their reach ([Volumetric fog](../api/environment.md#volumetric-fog)) |
 | A layer of your own in the sky, such as an aurora | Northern nights | `scene.setSkyLayer`. The [aurora add-on](https://github.com/null3d-engine/null3d/tree/main/examples/addons/aurora) is one to copy |
 
 ## Surfaces
@@ -230,7 +232,6 @@ These techniques are missing. Some have a substitute.
 
 | Missing | What to use |
 | --- | --- |
-| Rays between the clouds in the fog | Nothing. The fog takes one mean shade of the clouds for the whole view |
 | Shadows past the last cascade | Raise the shadow `distance` |
 | Light profiles of real lamps (IES) | Draw the profile into a picture, and give it to a spot light as its `map` |
 | Several fog layers, and mist in one place | Soft particles for the mist |

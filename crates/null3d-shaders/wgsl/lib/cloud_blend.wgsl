@@ -1,5 +1,5 @@
 #define_import_path null3d::cloud_blend
-#import null3d::fog::{fogged_background, fogged_cloud}
+#import null3d::sky_scattering::{fogged_background_sky, fogged_cloud_sky}
 #import null3d::globals::Frame
 #import null3d::tonemap
 
@@ -25,9 +25,9 @@ fn cloud_over_sky(
     let far = frame.camera_range.y;
     let sun = frame.sun_direction.xyz;
     let sun_color = frame.sun_color.xyz;
-    let cloud = fogged_cloud(frame.fog, clouds, scale, direction, far, sun, sun_color);
+    let cloud = fogged_cloud_sky(frame.fog, clouds, scale, direction, far, sun, sun_color, frame.aerial);
 #ifdef TONE_MAP
-    let behind = fogged_background(frame.fog, sky * scale, direction, far, sun, sun_color);
+    let behind = fogged_background_sky(frame.fog, sky * scale, direction, far, sun, sun_color, frame.aerial);
     let both = finished(mix(behind, cloud.rgb, cloud.a), position);
     let kept = finished(behind, position) * (1.0 - cloud.a);
     return vec4f(max(both - kept, vec3f(0.0)), cloud.a);

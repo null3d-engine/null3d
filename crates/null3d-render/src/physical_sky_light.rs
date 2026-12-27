@@ -106,6 +106,15 @@ fn to_ground(origin: Vec3, direction: Vec3) -> Option<f32> {
     (discriminant >= 0.0 && b <= 0.0).then(|| (-b - discriminant.sqrt()).max(0.0))
 }
 
+/// The ground hit, the ray's length and the number of sky-march steps that the shaders' sky view
+/// table takes along it: fewer along a short ray, up to 30 along a long one.
+fn sky_steps(origin: Vec3, direction: Vec3) -> (Option<f32>, f32, usize) {
+    let ground = to_ground(origin, direction);
+    let span = ground.unwrap_or_else(|| to_sphere(origin, direction, TOP_RADIUS));
+    let steps = ((12.0 + 18.0 * (span / 150.0).clamp(0.0, 1.0)).floor() as usize).max(1);
+    (ground, span, steps)
+}
+
 /// Bruneton's mapping of a height `r` from the center and the cosine `mu` of an angle from
 /// straight up onto 0 to 1 each way, as the shaders' transmittance table maps them.
 fn transmittance_coords(r: f32, mu: f32) -> (f32, f32) {
@@ -295,10 +304,96 @@ impl AirModel {
     /// The sky's light in the unit direction `d` seen from `r` from the center, from the sun and
     /// the moon of `atmosphere`, without the discs, the stars and the clouds.
     pub fn sky(&self, atmosphere: &Atmosphere, r: f32, d: Vec3) -> Vec3 {
+        self.sky_march(atmosphere, r, d, SKY_STEPS)
+    }
+
+    /// The sky's light in the unit direction `d`, with the number of steps that the shaders' sky
+    /// view table takes: fewer along a short ray, up to 30 along a long one. The fog's direction
+    /// colours read this, so they match the sky the shaders draw.
+    pub fn sky_line(&self, atmosphere: &Atmosphere, r: f32, d: Vec3) -> Vec3 {
+        let (_, _, steps) = sky_steps([0.0, r, 0.0], d);
+        self.sky_march(atmosphere, r, d, steps)
+    }
+
+    /// The fog's sky-colour coefficients for the view ray at height `up` (the sine of its
+    /// elevation): the integrals of the sun's and the moon's Rayleigh and Mie scattering along the
+    /// ray, and of the multiple scattering and the ground's light. The sky's light toward any
+    /// direction at that elevation is each Rayleigh coefficient times Rayleigh's phase toward its
+    /// light, each Mie coefficient times Mie's phase, plus the last. The coefficients are marched
+    /// along the vertical plane through the sun (or the moon when the sun gives no light).
+    pub fn sky_coeffs(&self, atmosphere: &Atmosphere, r: f32, up: f32) -> [[f32; 3]; 5] {
+        let up = up.clamp(0.0, 1.0);
+        let lights = [
+            (atmosphere.sun(), atmosphere.sun_intensity),
+            (atmosphere.moon(), atmosphere.moon_intensity),
+        ];
+        let main = if atmosphere.sun_intensity > 0.0 {
+            lights[0].0
+        } else {
+            lights[1].0
+        };
+        let reach = (main[0] * main[0] + main[2] * main[2]).sqrt();
+        let heading = if reach > 1e-6 {
+            [main[0] / reach, main[2] / reach]
+        } else {
+            [1.0, 0.0]
+        };
+        let across = (1.0 - up * up).max(0.0).sqrt();
+        let d = [across * heading[0], up, across * heading[1]];
         let origin = [0.0, r, 0.0];
-        let ground = to_ground(origin, d);
-        let span = ground.unwrap_or_else(|| to_sphere(origin, d, TOP_RADIUS));
-        let dt = span / SKY_STEPS as f32;
+        let (ground, span, steps) = sky_steps(origin, d);
+        let dt = span / steps as f32;
+        let mut out = [[0.0f32; 3]; 5];
+        let mut through = [1.0f32; 3];
+        for i in 0..steps {
+            let p = add(origin, scale(d, (i as f32 + 0.3) * dt));
+            let pr = dot(p, p).sqrt();
+            let up_at = scale(p, 1.0 / pr);
+            let m = medium_at(&self.air, pr - BOTTOM_RADIUS);
+            let scattering = add(m.rayleigh, [m.mie; 3]);
+            let step: Vec3 = m.extinction.map(|e| (-e * dt).exp());
+            let share: Vec3 = std::array::from_fn(|c| (1.0 - step[c]) / m.extinction[c].max(1e-9));
+            for (k, (toward, intensity)) in lights.iter().enumerate() {
+                if *intensity <= 0.0 {
+                    continue;
+                }
+                let mu = dot(up_at, *toward);
+                let lit = self.light_at(pr, mu, *intensity);
+                let through_share = mul(through, share);
+                let weighted = mul(through_share, lit);
+                let again = self.multiscatter(pr, mu);
+                let ray = k * 2;
+                for c in 0..3 {
+                    out[ray][c] += weighted[c] * m.rayleigh[c];
+                    out[ray + 1][c] += weighted[c] * m.mie;
+                    out[4][c] += through_share[c] * again[c] * *intensity * scattering[c];
+                }
+            }
+            through = mul(through, step);
+        }
+        if let Some(t) = ground {
+            let p = add(origin, scale(d, t));
+            let pr = dot(p, p).sqrt();
+            let up_at = scale(p, 1.0 / pr);
+            for (toward, intensity) in lights {
+                if intensity <= 0.0 {
+                    continue;
+                }
+                let mu = dot(up_at, toward);
+                let lit = self.light_at(pr, mu, intensity);
+                for c in 0..3 {
+                    out[4][c] += through[c] * lit[c] * mu.max(0.0) * self.air.ground[0] / PI;
+                }
+            }
+        }
+        out
+    }
+
+    /// The sky's light in the unit direction `d`, marched in `steps` steps.
+    fn sky_march(&self, atmosphere: &Atmosphere, r: f32, d: Vec3, steps: usize) -> Vec3 {
+        let origin = [0.0, r, 0.0];
+        let (ground, span, _) = sky_steps(origin, d);
+        let dt = span / steps as f32;
         let g = atmosphere.mie_directional_g;
         let lights = [
             (atmosphere.sun(), atmosphere.sun_intensity),
@@ -310,7 +405,7 @@ impl AirModel {
         });
         let mut light = [0.0; 3];
         let mut through = [1.0; 3];
-        for i in 0..SKY_STEPS {
+        for i in 0..steps {
             let p = add(origin, scale(d, (i as f32 + 0.3) * dt));
             let pr = dot(p, p).sqrt();
             let up = scale(p, 1.0 / pr);
@@ -1054,5 +1149,43 @@ mod tests {
                 "{name} changes no physical light"
             );
         }
+    }
+
+    #[test]
+    fn the_fog_sky_coefficients_match_the_sky_the_shaders_draw() {
+        let mut worst = 0.0f32;
+        for (sun_elev, sun_az) in [(8f32, 270f32), (35.0, 30.0)] {
+            let e = sun_elev.to_radians();
+            let az = sun_az.to_radians();
+            let a = Atmosphere {
+                sun_position: [e.cos() * az.cos(), e.sin(), e.cos() * az.sin()],
+                sun_intensity: 3.6,
+                ..Atmosphere::default()
+            };
+            let model = AirModel::new(a.air());
+            let r = BOTTOM_RADIUS + a.height_of(0.0);
+            let sun = unit(a.sun_position);
+            let g = a.mie_directional_g;
+            for up in [0.0f32, 0.0087, 0.0175, 0.1045] {
+                let terms = model.sky_coeffs(&a, r, up);
+                for delta in [0f32, 15.0, 45.0, 90.0, 140.0, 180.0] {
+                    let view_az = az + delta.to_radians();
+                    let across = (1.0 - up * up).sqrt();
+                    let d = [across * view_az.cos(), up, across * view_az.sin()];
+                    let truth = model.sky_line(&a, r, d);
+                    let c = dot(d, sun);
+                    for k in 0..3 {
+                        let got = terms[0][k] * rayleigh_phase(c)
+                            + terms[1][k] * mie_phase(c, g)
+                            + terms[4][k];
+                        worst = worst.max((got - truth[k]).abs());
+                    }
+                }
+            }
+        }
+        assert!(
+            worst < 0.05,
+            "the fog's sky colour stays within 0.05 of the sky: {worst}"
+        );
     }
 }

@@ -301,7 +301,7 @@ impl SkyUniform {
 /// The air between the camera and each surface, laid out as the shaders' `Aerial` in
 /// `null3d::sky_scattering`: lengths in the scene's units, light exposed. All zero without a physical sky.
 #[repr(C)]
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct AerialUniform {
     pub rayleigh: [f32; 4],
     pub shape: [f32; 4],
@@ -309,9 +309,28 @@ pub struct AerialUniform {
     pub sun_light: [f32; 4],
     pub moon: [f32; 4],
     pub moon_light: [f32; 4],
+    /// The clear sky's colour for the fog at eight elevations from the horizon to straight up:
+    /// each row's five `vec4f`s hold the sun's Rayleigh coefficient, the sun's Mie coefficient,
+    /// the moon's Rayleigh and Mie coefficients, and the multiple-scattering and ground term, in
+    /// RGB. The last term's fourth number is 1 when the sky colours the fog.
+    pub sky: [[f32; 4]; 40],
 }
 
-const _: () = assert!(std::mem::size_of::<AerialUniform>() == 96);
+const _: () = assert!(std::mem::size_of::<AerialUniform>() == 736);
+
+impl Default for AerialUniform {
+    fn default() -> Self {
+        Self {
+            rayleigh: [0.0; 4],
+            shape: [0.0; 4],
+            sun: [0.0; 4],
+            sun_light: [0.0; 4],
+            moon: [0.0; 4],
+            moon_light: [0.0; 4],
+            sky: [[0.0; 4]; 40],
+        }
+    }
+}
 
 impl AerialUniform {
     /// The values for a camera at height `y` in the scene, in a frame whose light takes the factor
@@ -345,6 +364,25 @@ impl AerialUniform {
         let again: [f32; 3] = std::array::from_fn(|c| {
             (again_sun[c] * a.sun_intensity + again_moon[c] * a.moon_intensity) * light
         });
+        let mut sky = [[0.0f32; 4]; 40];
+        const ROWS: [f32; 8] = [
+            0.0,
+            0.004_363_3,
+            0.013_089_6,
+            0.034_899_5,
+            0.104_528_5,
+            0.309_017,
+            std::f32::consts::FRAC_1_SQRT_2,
+            1.0,
+        ];
+        for (row, up) in ROWS.iter().enumerate() {
+            let terms = model.sky_coeffs(a, radius, *up);
+            for (term, value) in terms.iter().enumerate() {
+                let at = row * 5 + term;
+                sky[at] = [value[0] * light, value[1] * light, value[2] * light, 0.0];
+            }
+        }
+        sky[39][3] = 1.0;
         Self {
             rayleigh: [r[0], r[1], r[2], air.mie[0] * mie_density * path],
             shape: [
@@ -357,6 +395,7 @@ impl AerialUniform {
             sun_light: [sun_light[0], sun_light[1], sun_light[2], again[1]],
             moon: [moon[0], moon[1], moon[2], again[2]],
             moon_light: [moon_light[0], moon_light[1], moon_light[2], 1.0],
+            sky,
         }
     }
 }
@@ -894,6 +933,32 @@ impl PhysicalSkyPass {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_aerial_uniform_colours_the_fog_from_its_sky_and_leaves_it_alone_without_air() {
+        let atmosphere = Atmosphere::default();
+        let model = AirModel::new(atmosphere.air());
+        let air = AerialUniform::of(&atmosphere, &model, 0.0, 1.0);
+        assert_eq!(air.sky[39][3], 1.0, "the sky colours the fog");
+        assert!(
+            air.sky[4][0] > air.sky[39][0],
+            "the sunlit horizon is brighter than the zenith"
+        );
+        let none = AerialUniform::of(
+            &Atmosphere {
+                aerial_perspective: 0.0,
+                ..atmosphere
+            },
+            &model,
+            0.0,
+            1.0,
+        );
+        assert_eq!(
+            none,
+            AerialUniform::default(),
+            "no air keeps the fog's own colour"
+        );
+    }
 
     #[test]
     fn a_star_map_hides_the_scattered_stars_and_keeps_a_day_without_stars() {

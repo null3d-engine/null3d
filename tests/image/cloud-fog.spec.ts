@@ -2,8 +2,9 @@
 // haze near the horizon fades into the haze. In fog that hides the whole background, a cloud must
 // therefore draw the fog's own color. A cloud that only loses its light to the fog draws dark there,
 // and a band of far cloud then stands black over the horizon. This spec draws each sky's march in
-// full fog and holds the sky to one color. An add-on's sky layer that covers the whole sky follows the
-// same rule. The spec needs no reference picture.
+// full fog beside the same sky with its clouds cleared, and holds the two pictures to the same
+// colors: under full fog the clouds and the sky layer show only the fog's color in each direction.
+// The spec needs no reference picture.
 import { expect, test } from '@playwright/test';
 import { pageResult } from '../lib/page-result.ts';
 import { IMAGE_RUNS } from './manifest.ts';
@@ -36,34 +37,51 @@ for (const { name, test: drawn, switches } of SKIES)
 	for (const run of IMAGE_RUNS.filter((other) => other.test === drawn))
 		test(`${name}: full fog hides the sky's clouds and layers on ${run.tier}`, async ({ page }) => {
 			test.setTimeout(PAGE_MS);
-			const url = run.path.replace(/(mode(?:%3D|=)\w+)/, (mode) =>
-				mode.includes('%3D')
-					? `${mode}${switches.replaceAll('&', '%26').replaceAll('=', '%3D')}`
-					: `${mode}${switches}`,
-			);
+			/** The page address with the test's switches followed by `extra`. */
+			const address = (extra = '') => {
+				const added = `${switches}${extra}`;
+				return run.path.replace(/(mode(?:%3D|=)\w+)/, (mode) =>
+					mode.includes('%3D')
+						? `${mode}${added.replaceAll('&', '%26').replaceAll('=', '%3D')}`
+						: `${mode}${added}`,
+				);
+			};
+			const draw = async (url: string) => {
+				await page.goto(url);
+				const result = await pageResult<Frame>(page, PAGE_MS);
+				expect(result.error).toBeUndefined();
+				return {
+					width: result.width,
+					height: result.height,
+					pixels: new Uint8Array(Buffer.from(result.pixels, 'base64')),
+				};
+			};
+			const url = address();
 			expect(url).toContain('full');
-			await page.goto(url);
-			const frame = await pageResult<Frame>(page, PAGE_MS);
-			expect(frame.error).toBeUndefined();
-			const pixels = new Uint8Array(Buffer.from(frame.pixels, 'base64'));
-			const low = [255, 255, 255];
-			const high = [0, 0, 0];
-			for (let top = 0; top + BLOCK <= frame.height * SKY_SHARE; top += BLOCK)
-				for (let left = 0; left + BLOCK <= frame.width; left += BLOCK)
+			const cloudy = await draw(url);
+			const clear = await draw(address('&clear=1'));
+			let worst = 0;
+			let lowest = 255;
+			for (let top = 0; top + BLOCK <= cloudy.height * SKY_SHARE; top += BLOCK)
+				for (let left = 0; left + BLOCK <= cloudy.width; left += BLOCK)
 					for (let c = 0; c < 3; c++) {
-						let sum = 0;
+						let sumA = 0;
+						let sumB = 0;
 						for (let y = top; y < top + BLOCK; y++)
-							for (let x = left; x < left + BLOCK; x++)
-								sum += pixels[(y * frame.width + x) * 4 + c] as number;
-						const mean = sum / (BLOCK * BLOCK);
-						low[c] = Math.min(low[c] as number, mean);
-						high[c] = Math.max(high[c] as number, mean);
+							for (let x = left; x < left + BLOCK; x++) {
+								const at = (y * cloudy.width + x) * 4 + c;
+								sumA += cloudy.pixels[at] as number;
+								sumB += clear.pixels[at] as number;
+							}
+						const a = sumA / (BLOCK * BLOCK);
+						const b = sumB / (BLOCK * BLOCK);
+						worst = Math.max(worst, Math.abs(a - b));
+						lowest = Math.min(lowest, a);
 					}
 			console.log(
-				`CLOUDFOG ${name} ${run.tier} low ${low.map((v) => v.toFixed(1))} high ${high.map((v) => v.toFixed(1))}`,
+				`CLOUDFOG ${name} ${run.tier} worst block difference ${worst.toFixed(2)}, lowest ${lowest.toFixed(1)}`,
 			);
-			for (let c = 0; c < 3; c++)
-				expect((high[c] as number) - (low[c] as number)).toBeLessThanOrEqual(SPREAD);
+			expect(worst, 'the clouds show only the fog color in full fog').toBeLessThanOrEqual(SPREAD);
 			// The fog is lit well above black, so an empty frame cannot pass.
-			expect(Math.min(...low)).toBeGreaterThan(40);
+			expect(lowest).toBeGreaterThan(5);
 		});
