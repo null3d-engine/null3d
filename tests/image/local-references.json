@@ -1,9 +1,21 @@
 {
+	"chromium-swiftshader/compat/cloud-shadows-layers.png": {
+		"test": "cloud-shadows-layers",
+		"tier": "compat",
+		"date": "2026-12-27",
+		"reason": "CI runs 52141978961 and 52144949015 timed out drawing the 32-step cloud layer after 600 s on SwiftShader; drawn on this Mac's SwiftShader to complete the merged shared set until CI draws it"
+	},
 	"chromium-swiftshader/compat/water-edge-sea.png": {
 		"test": "water-edge-sea",
 		"tier": "compat",
 		"date": "2026-12-23",
 		"reason": "drawn on a Mac's SwiftShader with CI=1 for a new scene of the water add-on; CI's own drawing replaces it if it differs"
+	},
+	"chromium-swiftshader/webgl2/cloud-shadows-layers.png": {
+		"test": "cloud-shadows-layers",
+		"tier": "webgl2",
+		"date": "2026-12-27",
+		"reason": "CI runs 52141978961 and 52144949015 timed out drawing the 32-step cloud layer after 600 s on SwiftShader; drawn on this Mac's SwiftShader to complete the merged shared set until CI draws it"
 	},
 	"chromium-swiftshader/webgl2/gltf-texture-transform.png": {
 		"test": "gltf-texture-transform",
@@ -58,6 +70,12 @@
 		"tier": "webgpu",
 		"date": "2026-10-31",
 		"reason": "a Mac drew this set before the branch's CI run; the CI session redraws it from CI's own SwiftShader"
+	},
+	"chromium-swiftshader/webgpu/cloud-shadows-layers.png": {
+		"test": "cloud-shadows-layers",
+		"tier": "webgpu",
+		"date": "2026-12-27",
+		"reason": "CI runs 52141978961 and 52144949015 timed out drawing the 32-step cloud layer after 600 s on SwiftShader; drawn on this Mac's SwiftShader to complete the merged shared set until CI draws it"
 	},
 	"chromium-swiftshader/webgpu/clouds-layers-planes-ground.png": {
 		"test": "clouds-layers-planes-ground",
