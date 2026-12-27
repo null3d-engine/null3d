@@ -228,7 +228,7 @@ default of 0.8 ([D-531](D-531-light-through-grass.md)). The sun and sky keep the
 and the light from behind and the gloss take the camera-facing side of the blade. A mown lawn keeps
 the color it is given, so a white lawn stays white (red per blue 1.30 before the fix, 1.066 after,
 below the test's 1.1 limit); wild grass turns a little yellower. The sun's shadow map shades the
-glow, and with a sun in front the field's brightness moves by less than 5 per cent. The option
+glow, and with a sun in front the field's brightness stays within its 7 per cent limit. The option
 stays set at creation even at 0: leaving it out selects the engine's plain builds, whose shadow
 lookup skips a surface whose normal faces away from the sun, and the grass would lose the wall's
 shadow on its front light. The 20,000-tuft stress hill measured 7.21 and 7.14 ms a frame at the

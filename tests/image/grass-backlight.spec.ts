@@ -67,7 +67,7 @@ const brightness = ([r, g, b]: readonly [number, number, number]) => r + g + b;
 
 /** The rows that hold a blade, from the first to the last. */
 function bladeRows(pictures: readonly Picture[]): readonly [number, number] {
-	const { pixels, width, height } = pictures[0] as Picture;
+	const { width, height } = pictures[0] as Picture;
 	let first = height;
 	let last = -1;
 	for (const picture of pictures) {
