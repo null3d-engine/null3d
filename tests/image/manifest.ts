@@ -1660,12 +1660,14 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		switches: ['cloudSteps=32'],
 		timeoutSeconds: 600,
 	},
+	// The sea view with 32 cloud steps times out at 180 s on SwiftShader in runs
+	// 52091367284 and 52129157875; the cloud-fog layered page takes about 4 minutes.
 	{
 		name: 'clouds-layers-sea',
 		sketch: 'tests/pages/sketches/clouds-sketch.ts?mode=sea',
 		hold: 0,
 		switches: ['cloudSteps=32'],
-		timeoutSeconds: 180,
+		timeoutSeconds: 600,
 	},
 	{
 		name: 'clouds-layers-planes',
@@ -2479,7 +2481,9 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 			hold: 0,
 			switches: [`cloudSteps=${steps}`],
 			size: [640, 360],
-			timeoutSeconds: 180,
+			// The 32-step layer timed out at 180 s on SwiftShader in run 52129157875;
+			// the other cloud-shadow modes finish within it.
+			timeoutSeconds: steps === 32 ? 600 : 180,
 		}),
 	),
 	// The same land under a layer of full cover, lit by the sky's own light, which holds what the clouds
