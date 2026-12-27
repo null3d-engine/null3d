@@ -44,15 +44,6 @@ export const SHADOW_MAX_DIFFERENT_PERCENT = 0.5;
 export const SHADOW_CATCHER_MAX_DIFFERENT_PERCENT = 2.5;
 
 /**
- * The limit for ambient occlusion. null3D finds the occlusion at half the render size from the depth
- * alone, and three.js at the whole size with a normal pass of its own, so the soft edges of the
- * darkened areas differ a little. With GTAOPass's defaults under 0.1% of the pixels differ, which
- * three.js's own rule passes, and with the wider search under 0.1% too. `.dev/image-tests.md` records
- * the measured shares.
- */
-export const AO_MAX_DIFFERENT_PERCENT = 1;
-
-/**
  * The limit for the strong bloom, a sanity comparison: null3D draws bloom through its own mip chain,
  * with `UnrealBloomPass`'s settings mapped onto it (D-21). The strong glow's widest haze reaches the
  * frame's edges, where three.js's fades, so the pixels near the edges differ by three.js's rule.
@@ -789,19 +780,6 @@ export const FEATURE_SCENES: readonly FeatureScene[] = [
 			switches: 'antialias=none',
 			webglOnly: true,
 			...(bloom === 'strong' && { limit: BLOOM_STRONG_MAX_DIFFERENT_PERCENT }),
-		}),
-	),
-	// Ambient occlusion with GTAOPass's defaults and with a wider search, against three.js's
-	// GTAOPass. The scene has ambient light alone, so darkening only the ambient light, as null3D
-	// does, matches GTAOPass darkening the whole image. The composer's targets have no MSAA, so
-	// null3D's page draws without anti-aliasing too.
-	...(['default', 'wide'] as const).map(
-		(ao): FeatureScene => ({
-			test: `ao-${ao}`,
-			twin: `${TWINS}/ao.html?ao=${ao}`,
-			switches: 'antialias=none',
-			webglOnly: true,
-			limit: AO_MAX_DIFFERENT_PERCENT,
 		}),
 	),
 	// A color grading table from a .cube file against three.js's LUTPass after its OutputPass, by

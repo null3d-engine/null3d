@@ -33,8 +33,8 @@ On a phone or tablet whose WebGPU device reports no transient attachments, FXAA 
 | `OutputPass` | Nothing | The engine's final pass tone maps and converts to sRGB for the display once |
 | `GammaCorrectionShader`, `SRGBShader` in a `ShaderPass` | Delete | Keeping it applies gamma twice |
 | `UnrealBloomPass(resolution, strength, radius, threshold)` | `bloom: { intensity, threshold, knee: 0.01, blend: 'add', weights }` | A mip chain, so map the settings (section 5). `resolution` is not needed: bloom takes the canvas's size |
-| `GTAOPass` with `updateGtaoMaterial({ radius, thickness, distanceExponent, distanceFallOff, scale, samples })` | `ao: { radius, thickness, distanceExponent, distanceFalloff, scale, samples }` | `GTAOPass`'s own search and denoise at half size, so keep the numbers; `blendIntensity` becomes `intensity`. Add `quality.set({ aoScale: 0.5 })` where phones and tablets should draw it |
-| `SSAOPass` (`kernelRadius`, `minDistance`, `maxDistance`) | `ao: { radius, intensity }` | Start with radius in world units about the original kernel radius |
+| `GTAOPass` with `updateGtaoMaterial({ radius, thickness, distanceExponent, distanceFallOff, scale, samples })` | `ao: { radius, thickness, distanceExponent, distanceFalloff, scale, samples }` | The settings keep their names; `blendIntensity` becomes `intensity`. null3D's search is its own, with each depth sample a slab as deep as `thickness`, 0.1 by default, so keep `radius` and `scale` and tune `thickness` by eye. Add `quality.set({ aoScale: 0.5 })` where phones and tablets should draw it |
+| `SSAOPass` (`kernelRadius`, `minDistance`, `maxDistance`) | `ao: { radius, intensity }` | Start with radius in world units about the original kernel radius, and tune `thickness` by eye |
 | `SAOPass`, N8AO | `ao: { radius, intensity }` | Same |
 | `FXAAPass`, `ShaderPass(FXAAShader)` | `createEngine({ antialias: 'fxaa' })` on the page | FXAA runs inside the final pass; the Low preset uses it, except on phones with full WebGPU and transient attachments |
 | `SMAAPass` | MSAA, which the presets from Medium use, or `createEngine({ antialias: 'fxaa' })` | No SMAA |
@@ -204,5 +204,5 @@ For `CustomToneMapping`, copy the body of the app's patched `CustomToneMapping` 
 - Exposure in effects: with an exposure other than 1, scale a ported effect's thresholds by the exposure.
 - Effect order: effects run before bloom. A three.js pass after `UnrealBloomPass` now runs before it, so bloom spreads its result.
 - Debug views turn effects and the custom tone curve off.
-- Ambient occlusion: `GTAOPass` darkens the whole image, and null3D only the ambient light. A sunlit corner keeps its sunlight, so the port looks lighter where direct light falls. On the Low and Medium presets `aoScale` is 0, so it draws nothing there until the sketch sets the scale.
+- Ambient occlusion: `GTAOPass` darkens the whole image, and null3D only the ambient light. A sunlit corner keeps its sunlight, so the port looks lighter where direct light falls. null3D treats each depth sample as a slab as deep as `thickness`, 0.1 by default, so thin objects cast less shade on the walls behind them than in three.js. On the Low and Medium presets `aoScale` is 0, so it draws nothing there until the sketch sets the scale.
 - Pixel ratio: many three.js composers render at the full device pixel ratio. Compare at a fixed pixel ratio.

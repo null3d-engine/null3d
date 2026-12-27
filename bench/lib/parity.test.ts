@@ -374,8 +374,6 @@ describe('feature scenes', () => {
 			'gltf-toy-car',
 			'shadows',
 			'bloom-strong',
-			'ao-default',
-			'ao-wide',
 			'lut-vignette',
 			'outline-plain',
 			'outline-hidden',

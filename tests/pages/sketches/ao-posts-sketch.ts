@@ -1,8 +1,9 @@
-// Thin posts at several distances before a wall, in one color, lit by ambient light alone. Each post
-// hides only a little of the sky from the wall beside it, and less the farther it stands before the
-// wall. The depth that ambient occlusion reads shows only the front of a post, so a search that takes
-// it for solid all the way back draws a dark halo on the wall. The color is dark under a strong
-// light, so almost no light bounces back. ?ao turns the occlusion on.
+// Thin posts at several distances before a wall, in one color and lit by ambient light alone. Each
+// post hides only a little of the sky from the wall beside it, and less the farther it stands before
+// the wall. The depth that ambient occlusion reads shows only the front of a post, so a search that
+// takes each depth sample as a slab as deep as its thickness leaves the wall far behind a post its
+// light. The color is dark under a strong light, so almost no light bounces back. ?ao turns the
+// occlusion on.
 import { defineSketch } from '@null3d/engine';
 
 const params = new URL(import.meta.url).searchParams;

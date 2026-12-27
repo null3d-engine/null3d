@@ -1,15 +1,18 @@
-// Ambient occlusion's steps, as three.js's GTAOPass draws them, at a fraction of the render size.
-// Each step is one triangle over its target's drawn corner:
+// Ambient occlusion's steps, at a fraction of the render size. Each step is one triangle over its
+// target's drawn corner:
 //
 // - `depth` copies one texel of the depth that the depth prepass left per pixel: the depth of the
 //   surface whose occlusion the pixel finds. The MULTISAMPLED build reads sample 0 of a
 //   multisampled depth target. The depth binds as unfilterable floats, since compatibility mode
 //   reads no depth texture type with textureLoad.
-// - `horizon` is three.js's GTAOShader: it rebuilds the surface's normal from the depth around it,
-//   then searches each of a few slices around the view for the horizons that hide the sky, and
-//   writes how open the surface is, with the normal. It also marches the sun's contact shadows
-//   through the depth copy. It writes the occlusion, the normal's x and y, and the contact shadows.
-//   The normal faces the camera, so its z follows from x and y.
+// - `horizon` rebuilds the surface's normal from the depth around it, then searches each of a few
+//   slices around the view. It treats each depth sample as a slab of the set thickness deep,
+//   cuts the sky in the slice into sectors of equal light, counts the sectors that no slab hides,
+//   and writes how open the surface is, with the normal. The shade fades with a sample's distance
+//   and across a wide span follows the straight surface through the span's ends, and three samples
+//   in a row on one straight surface count as one. It also marches the sun's contact shadows
+//   through the depth copy. It writes the occlusion, the normal's x and y, and the contact
+//   shadows. The normal faces the camera, so its z follows from x and y.
 // - `denoise` blurs over the 5 x 5 texels around each texel, with the weights of three.js's
 //   PoissonDenoiseShader: it keeps the taps on the pixel's own surface, by their occlusion, their
 //   distance from its plane and their normal. It writes the occlusion beside the depth, which the
@@ -54,10 +57,10 @@ struct Settings {
     corners: vec4f,
     /// xy: the scene depth target's size in pixels. zw: the size of the steps' targets.
     extents: vec4f,
-    /// three.js's radius, thickness, distance exponent and distance falloff.
+    /// Ambient occlusion's radius, slab thickness, distance exponent and distance falloff.
     horizon: vec4f,
-    /// three.js's scale, the slices around the view, the steps along each slice, and 1 while the
-    /// denoise copies screen-space reflections' ray lengths, else 0.
+    /// Ambient occlusion's scale, the slices around the view, the steps along each slice, and 1
+    /// while the denoise copies screen-space reflections' ray lengths, else 0.
     shape: vec4f,
     /// The denoise's luma and normal phi, then the drawn corner of screen-space reflections' trace
     /// while they draw: the steps' corner, or fewer texels when their scale is below the steps'.
@@ -223,8 +226,12 @@ const SEARCH_BIAS: f32 = 0.01;
 const FADE_SHARE: f32 = 0.615;
 /// The sectors of a slice's half circle, one for each bit of its mask.
 const SECTORS: f32 = 32.0;
-/// How far three samples may bend from one straight line and still count as one surface.
+/// How far three samples may bend from one straight line and still count as one surface: the sine
+/// of the largest angle between the steps from one sample to the next.
 const LINE_BEND: f32 = 0.1;
+/// How wide a span's arc may be before its fade follows the straight surface through its ends
+/// rather than blending the fades at its ends.
+const WIDE_SPAN: f32 = 0.8;
 
 /// The light that a surface gathers in a slice, from the camera's direction to a direction at
 /// `angle` from it, GTAO's integral with the solid angle in it. `across` and `up` are that
@@ -268,41 +275,183 @@ struct Slice {
     edges: vec2f,
     /// Rounds a part of a sector up or down, which the denoise averages.
     dither: f32,
+    /// The texel's own seed for the dither of a partial sector.
+    seed: u32,
 }
 
-/// The sectors of the sky that a surface hides between `front` and `back`, two places in the slice
-/// as seen from the searching texel, on one `side` of the camera's direction. A front near the
-/// radius hides less, from the camera's side down, so the shade fades out with distance.
-fn hidden_sectors(front: vec2f, back: vec2f, in_slice: Slice, side: f32) -> u32 {
-    let reach = length(front);
+/// How much of an occluder at `reach` from the surface counts: full near the surface and nothing
+/// at the radius, over the share of the radius that XeGTAO fades its samples.
+fn reach_fade(reach: f32) -> f32 {
     let radius = settings.horizon.x;
-    let fade = max(FADE_SHARE * settings.horizon.w * radius, 1e-6);
-    let weight = saturate((radius - reach) / fade);
-    if weight <= 0.0 || dot(front, in_slice.normal) <= SEARCH_BIAS * reach {
+    let width = max(FADE_SHARE * settings.horizon.w * radius, 1e-6);
+    return saturate((radius - reach) / width);
+}
+
+/// A pseudo-random number from a sector and a seed, so that a part of eight hides about that share
+/// of a slab's sectors across the denoise's 5 x 5 texels.
+fn sector_hash(sector: u32, seed: u32) -> u32 {
+    var h = sector * 0x9E3779B9u ^ seed;
+    h ^= h >> 16u;
+    h *= 0x7FEB352Du;
+    h ^= h >> 15u;
+    h *= 0x846CA68Bu;
+    h ^= h >> 16u;
+    return h;
+}
+
+/// The steps between a sector hidden whole and one not hidden at all: the share of a set of this
+/// many that a partial fade hides, which the hash picks and the denoise averages.
+const FADE_STEPS: u32 = 8u;
+/// The fade from which a sector hides whole, and below which it hides not at all.
+const FADE_FULL: f32 = (f32(FADE_STEPS) - 0.5) / f32(FADE_STEPS);
+const FADE_NONE: f32 = 0.5 / f32(FADE_STEPS);
+
+/// The sectors of the sky that a surface hides between `front` and `back`, two places in the slice
+/// as seen from the searching texel, on one `side` of the camera's direction. The fade falls from
+/// the front face's reach to the back face's across the span. A sector hides whole where the fade
+/// is full, not at all where it is nearly nothing, and in between by the share of eighths that its
+/// fade calls for. A hash of the sector and the texel picks that share, so that the denoise
+/// averages it over its texels. `span` tells this span apart from the others of the same texel in
+/// the hash.
+fn hidden_sectors(front: vec2f, back: vec2f, in_slice: Slice, side: f32, span: u32) -> u32 {
+    let reach_front = length(front);
+    let reach_back = length(back);
+    let front_fade = reach_fade(reach_front);
+    let back_fade = reach_fade(reach_back);
+    if max(front_fade, back_fade) <= 0.0
+        || dot(front, in_slice.normal) <= SEARCH_BIAS * reach_front
+    {
         return 0u;
     }
     let near = light_place(front.x, front.y, in_slice.normal, in_slice.edges, side);
     let far = light_place(back.x, back.y, in_slice.normal, in_slice.edges, side);
-    let ends = vec2f(mix(far, near, weight), far) * SECTORS + in_slice.dither;
-    let low = sectors_below(u32(min(ends.x, ends.y)));
-    let high = sectors_below(u32(max(ends.x, ends.y)));
-    return high & ~low;
+    let low_place = min(near, far) * SECTORS;
+    let high_place = max(near, far) * SECTORS;
+    let low = u32(max(floor(low_place + in_slice.dither), 0.0));
+    let high = u32(min(ceil(high_place + in_slice.dither), SECTORS));
+    if high <= low {
+        return 0u;
+    }
+    let low_fade = select(back_fade, front_fade, near < far);
+    let high_fade = select(front_fade, back_fade, near < far);
+    let span_width = high_place - low_place;
+    let seed = in_slice.seed ^ (span * 0x9E3779B9u);
+    // The directions the span's ends take in the slice, from 0 at the camera's direction to one
+    // side of the normal's quarter turn and to the other. An end under the surface takes the
+    // quarter turn on its side, as `light_place` gives it the edge there.
+    let edge_angle = select(-0.5 * PI, 0.5 * PI, side > 0.0);
+    let angle_front = select(
+        atan2(front.x, front.y),
+        edge_angle,
+        dot(front, in_slice.normal) <= 0.0,
+    );
+    let angle_back = select(atan2(back.x, back.y), edge_angle, dot(back, in_slice.normal) <= 0.0);
+    let angle_low = select(angle_back, angle_front, near < far);
+    let angle_high = select(angle_front, angle_back, near < far);
+    // The straight line through the ends. Along it, a direction between the ends meets the line at
+    // a distance of the line's distance from the surface over the sine of its angle from the line,
+    // so a wide span fades as the surface does, which stays near full until near its far end.
+    let between = back - front;
+    let apart = length(between);
+    let aside = abs(front.x * back.y - front.y * back.x) / max(apart, 1e-6);
+    let line_angle = atan2(between.x, between.y);
+    let wide = abs(angle_high - angle_low) > WIDE_SPAN && apart > 1e-6;
+    var sectors = 0u;
+    var first = low;
+    var last = high;
+    if span_width <= 1e-5 || low_fade == high_fade {
+        let eighths = round(saturate(0.5 * (low_fade + high_fade)) * f32(FADE_STEPS));
+        if eighths >= f32(FADE_STEPS) {
+            sectors = sectors_below(high) & ~sectors_below(low);
+            last = low;
+        } else if eighths < 0.5 {
+            last = low;
+        }
+    } else {
+        let slope = (high_fade - low_fade) / span_width;
+        let anchor = low_place - 0.5;
+        let full_at = anchor + (FADE_FULL - low_fade) / slope;
+        let some_at = anchor + (FADE_NONE - low_fade) / slope;
+        if slope > 0.0 {
+            var full_start = high;
+            if low_fade >= FADE_FULL {
+                full_start = low;
+            } else if high_fade >= FADE_FULL {
+                full_start = u32(clamp(ceil(full_at), f32(low), f32(high)));
+            }
+            var some_start = high;
+            if low_fade >= FADE_NONE {
+                some_start = low;
+            } else if high_fade >= FADE_NONE {
+                some_start = u32(clamp(ceil(some_at), f32(low), f32(high)));
+            }
+            sectors = sectors_below(high) & ~sectors_below(full_start);
+            first = some_start;
+            last = full_start;
+        } else {
+            var full_end = low;
+            if low_fade >= FADE_FULL {
+                full_end = high;
+                if high_fade < FADE_FULL {
+                    full_end = u32(clamp(floor(full_at) + 1.0, f32(low), f32(high)));
+                }
+            }
+            var some_end = low;
+            if low_fade >= FADE_NONE {
+                some_end = high;
+                if high_fade < FADE_NONE {
+                    some_end = u32(clamp(floor(some_at) + 1.0, f32(low), f32(high)));
+                }
+            }
+            sectors = sectors_below(full_end) & ~sectors_below(low);
+            first = full_end;
+            last = some_end;
+        }
+    }
+    for (var sector = first; sector < last; sector++) {
+        let part = select(
+            0.5,
+            saturate((f32(sector) + 0.5 - low_place) / max(span_width, 1e-4)),
+            span_width > 1e-5,
+        );
+        var fade = mix(low_fade, high_fade, part);
+        if wide {
+            let angle = mix(angle_low, angle_high, part);
+            let reach = aside / max(abs(sin(angle - line_angle)), 1e-5);
+            fade = reach_fade(reach);
+        }
+        let eighths = u32(round(saturate(fade) * f32(FADE_STEPS)));
+        if eighths >= FADE_STEPS || sector_hash(sector, seed) % FADE_STEPS < eighths {
+            sectors |= 1u << sector;
+        }
+    }
+    return sectors;
 }
 
 /// The sectors that three samples in a row hide together, where they lie on one straight surface
 /// that rises toward the camera, such as a floor seen along its length. Slabs alone would leave
 /// gaps of sky between them. `before` is the sample ahead of the three, or the surface itself: the
-/// line reaches back to it where the line has sunk under it by there.
-fn joined_sectors(before: vec2f, a: vec2f, b: vec2f, c: vec2f, in_slice: Slice, side: f32) -> u32 {
+/// line reaches back to it where the line has sunk under it by there. `span` names the three's
+/// part of the hash that dithers each sector (`hidden_sectors`).
+fn joined_sectors(
+    before: vec2f,
+    a: vec2f,
+    b: vec2f,
+    c: vec2f,
+    in_slice: Slice,
+    side: f32,
+    span: u32,
+) -> u32 {
     let first = b - a;
     let second = c - b;
     let bend = abs(first.x * second.y - first.y * second.x);
-    if first.y <= 0.0 || bend >= LINE_BEND * abs(first.x * second.x) {
+    if first.y <= 0.0 || bend >= LINE_BEND * length(first) * length(second) {
         return 0u;
     }
-    var mask = hidden_sectors(c, b, in_slice, side) | hidden_sectors(b, a, in_slice, side);
+    var mask = hidden_sectors(c, b, in_slice, side, span)
+        | hidden_sectors(b, a, in_slice, side, span + 1u);
     if a.y - first.y * (a.x - before.x) / first.x <= before.y {
-        mask |= hidden_sectors(a, before, in_slice, side);
+        mask |= hidden_sectors(a, before, in_slice, side, span + 2u);
     }
     return mask;
 }
@@ -357,7 +506,7 @@ fn horizon(@builtin(position) position: vec4f) -> @location(0) vec4f {
             gathered(-in_slice.y, in_slice.x, tilt - 0.5 * PI, in_slice),
             gathered(in_slice.y, -in_slice.x, tilt + 0.5 * PI, in_slice),
         );
-        let half_circle = Slice(in_slice, edges, shift);
+        let half_circle = Slice(in_slice, edges, shift, u32(texel.x) * 0x9E3779B9u ^ u32(texel.y) * 0x85EBCA6Bu);
         var hidden = 0u;
         for (var side = 1.0; side >= -1.0; side -= 2.0) {
             var before = vec2f(0.0);
@@ -369,9 +518,10 @@ fn horizon(@builtin(position) position: vec4f) -> @location(0) vec4f {
                 let c = vec2f(dot(delta, tangent), dot(delta, to_view));
                 // The surface behind a sample does not show, so the sample stands for a slab.
                 let behind = vec2f(c.x, c.y - settings.horizon.y);
-                hidden |= hidden_sectors(c, behind, half_circle, side);
+                let span = u32(step) * 8u + select(4u, 0u, side < 0.0);
+                hidden |= hidden_sectors(c, behind, half_circle, side, span);
                 if step >= 2 {
-                    hidden |= joined_sectors(before, a, b, c, half_circle, side);
+                    hidden |= joined_sectors(before, a, b, c, half_circle, side, span + 1u);
                 }
                 before = a;
                 a = b;

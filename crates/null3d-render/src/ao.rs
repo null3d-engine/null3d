@@ -1,17 +1,22 @@
-//! Ambient occlusion: how much of the sky each surface sees, as three.js's GTAOPass finds it, which
-//! the camera's opaque pass multiplies its ambient light by. The render graph's ambient occlusion
-//! passes run between the depth prepass and the opaque pass (see [`crate::frame_graph`]), each a
-//! full-screen step into a target of half the render size:
+//! Ambient occlusion: how much of the sky each surface sees, which the camera's opaque pass
+//! multiplies its ambient light by. The render graph's ambient occlusion passes run between the
+//! depth prepass and the opaque pass (see [`crate::frame_graph`]), each a full-screen step into a
+//! target of half the render size:
 //!
 //! 1. The depth step copies one texel of the prepass's depth per pixel: sample 0 of a multisampled
 //!    target. The opaque pass draws the same depth, so the occlusion lines up with its surfaces.
-//! 2. The horizon step is three.js's GTAO: it rebuilds each surface's normal from the depth around
-//!    it, and searches a few slices around the view for the horizons that hide the sky. It also
-//!    marches the sun's contact shadows through the depth copy.
+//! 2. The horizon step rebuilds each surface's normal from the depth around it, and searches a few
+//!    slices around the view. It treats each depth sample as a slab of the set `thickness` deep,
+//!    and counts the sectors of each slice's half circle that no slab hides; the fade from each
+//!    slab's front face to its back face decides how much of a distant sector counts. Three
+//!    samples in a row on one straight surface count as one surface, so a surface seen at a low
+//!    angle leaves no gaps of sky between its samples. The step also marches the sun's contact
+//!    shadows through the depth copy.
 //! 3. The denoise step blurs the occlusion over the 5 x 5 texels around each texel, with the
 //!    weights of three.js's Poisson denoise that keep it to the pixel's own surface, and writes it
 //!    beside the depth. The same taps blur the contact shadows into the fourth channel, which
-//!    smooths the noise of each march's start.
+//!    smooths the noise of each march's start. The hash that picks each partial sector's share
+//!    spreads it over the 5 x 5 texels, so the denoise averages the share the fade calls for.
 //!
 //! The sun's contact shadows use the same steps, as they read the same depth copy. When they draw
 //! without ambient occlusion, the horizon step skips its search and the denoise writes no
@@ -19,7 +24,7 @@
 //!
 //! The opaque pass then reads the four texels around each pixel, weighted by how close their depth
 //! lies to the pixel's own (`null3d::gtao`). It darkens only the ambient light, the light that
-//! comes from all around, where three.js's pass darkens the finished image, direct light included.
+//! comes from all around, not the finished image, so direct light keeps its strength.
 //!
 //! Every step reads a target that another step wrote, never its own. The settings live in one
 //! uniform block that every step reads, uploaded only when a setting, the camera's lens, the
@@ -78,16 +83,18 @@ pub const MAX_SCALE: f32 = 0.5;
 /// instead, so the blur keeps to one surface at every scale of scene.
 const DENOISE: [f32; 2] = [10.0, 3.0];
 
-/// How ambient occlusion looks, with three.js's GTAOPass's meanings.
+/// How ambient occlusion looks.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Ao {
-    /// How far from a surface the search for the horizons reaches, in world units.
+    /// How far from a surface the search reaches, in world units.
     pub radius: f32,
-    /// How far in front of a surface, along the view, an occluder still counts, in world units.
+    /// How deep behind a surface, along the view, a depth sample hides the sky, as a slab, in
+    /// world units.
     pub thickness: f32,
     /// How the search's steps spread over the radius: above 1 they gather near the surface.
     pub distance_exponent: f32,
-    /// From 0 to 1: how much less the farther steps count.
+    /// From 0 to 1: how much less the farther samples count. A sample's hidden sky fades over the
+    /// outer part of the radius; at 0 it counts in full out to the radius.
     pub distance_falloff: f32,
     /// The power that the occlusion is raised to: above 1 darkens it.
     pub scale: f32,

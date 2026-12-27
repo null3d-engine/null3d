@@ -653,9 +653,9 @@ function realUnitsTests(): ImageTest[] {
 const AO_SKETCH = 'tests/pages/sketches/ao-sketch.ts';
 
 /**
- * Ambient occlusion with three.js's defaults and with a wider search, and the scene without it, on
- * every tier. The parity test compares the two with three.js's GTAOPass. The sun's test shows that
- * the occlusion darkens only the ambient light, beside the sun's shadows. Ambient occlusion at half
+ * Ambient occlusion with the engine's defaults and with a wider search, and the scene without it,
+ * on every tier. The sun's test shows that the occlusion darkens only the ambient light, beside the
+ * sun's shadows. Ambient occlusion at half
  * the render scale draws into the corners of the same targets, and a quarter-size scale into a
  * smaller corner. A custom effect that returns each pixel as it reads it must leave the occlusion's
  * image as it was. Compatibility mode starts on the 8-bit path with MSAA, and the effect moves it to

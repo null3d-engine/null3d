@@ -250,7 +250,7 @@ export default defineSketch(({ post }) => {
 
 ## Ambient occlusion
 
-Ambient occlusion darkens the ambient light in corners, in creases and under objects. The shade of a pale surface keeps [some light in the surface's color](materials.md#warm-corners). It uses ground-truth ambient occlusion (GTAO), and it is off by default. Its pass is in [ao.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/ao.rs).
+Ambient occlusion darkens the ambient light in corners, in creases and under objects. The shade of a pale surface keeps [some light in the surface's color](materials.md#warm-corners). It counts the sectors of the sky that nearby depth samples hide, and it is off by default. Its pass is in [ao.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/ao.rs).
 
 ```ts
 import { defineSketch } from '@null3d/engine';
@@ -266,9 +266,9 @@ export default defineSketch(({ post, quality }) => {
 | --- | --- | --- |
 | `ao` | Its settings to turn it on, or `false` to turn it off. | Off |
 | `ao.radius` | How far from a surface the search reaches, in world units: a number from 0 up. | 0.25 |
-| `ao.thickness` | How far in front of a surface, along the view, an object still hides it: a number from 0 up. | 1 |
+| `ao.thickness` | How deep behind a surface, along the view, a depth sample hides the sky, as a slab: a number from 0 up. | 0.1 |
 | `ao.distanceExponent` | How the search's steps spread over the radius: a number above 0. Higher values gather them near the surface. | 1 |
-| `ao.distanceFalloff` | How much less the farther steps count: a number from 0 to 1. | 1 |
+| `ao.distanceFalloff` | How much less the farther samples count: a number from 0 to 1. | 1 |
 | `ao.scale` | The power that the occlusion is raised to: a number from 0 up. Above 1 darkens it. | 1 |
 | `ao.samples` | The depth samples of each pixel's search: a whole number from 1 to 64, with 3 directions below 30 and 5 from 30. | 16 |
 | `ao.intensity` | How much of the occlusion reaches the ambient light: a number from 0 to 1. | 1 |

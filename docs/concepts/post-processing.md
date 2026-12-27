@@ -356,7 +356,7 @@ A custom tone curve replaces the built-in curves. Its WGSL declares `fn toneCurv
 
 ## Ambient occlusion
 
-Ambient occlusion darkens the light that comes from all around where nearby surfaces hide a surface from it. That happens in corners, in creases and under objects that rest on the ground. It uses ground-truth ambient occlusion (GTAO), at half the render size.
+Ambient occlusion darkens the light that comes from all around where nearby surfaces hide a surface from it. That happens in corners, in creases and under objects that rest on the ground. It counts the sectors of the sky that the depth samples around each point hide, at half the render size.
 
 ![A scene without and with ambient occlusion: dark creases under the spheres and behind the boxes.](../images/concepts/post-processing/ambient-occlusion.webp)
 
@@ -366,15 +366,15 @@ Ambient occlusion with a wider radius than the default (radius 0.8, scale 1.5).
 post.set({ ao: { radius: 0.5, intensity: 1 } });
 ```
 
-The [post-processing API](../api/post.md#ambient-occlusion) lists the settings and their defaults. The [`ao.rs`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/ao.rs) module draws the targets, [`gtao.wgsl`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/lib/gtao.wgsl) holds the horizon search, and [`ao.wgsl`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/ao.wgsl) draws the step in the opaque pass.
+The [post-processing API](../api/post.md#ambient-occlusion) lists the settings and their defaults. The [`ao.rs`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/ao.rs) module draws the targets, [`ao.wgsl`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/ao.wgsl) holds the search over the depth, and [`gtao.wgsl`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/lib/gtao.wgsl) reads the result in the opaque pass.
 
 <details>
 <summary>Technical details: how ambient occlusion draws</summary>
 
 1. The depth prepass draws the opaque objects' depth. Ambient occlusion turns the prepass on while it draws.
 2. A first step copies the depth of one pixel under each texel.
-3. The horizon step rebuilds each surface's normal from the depth around it. Then it searches 3 slices around the view for the surfaces that hide the sky, and finds how open the surface is. Each sample's depth follows the surface's slope from the one depth that its texel holds. So a flat surface does not hide itself at any render scale, even at a grazing angle, such as a far sea.
-4. A blur over the 5 x 5 texels around each texel smooths the result along each surface, and keeps it apart from other surfaces. The search turns its slices by a different angle at each texel of a repeating 5 x 5 pattern, so on an even surface the blur takes each angle once and the noise averages out. A texel counts only when it lies near the surface's plane, within a share of the surface's distance from the camera, so the front of a box keeps its own shade before the wall behind it, at any scale of scene.
+3. The horizon step rebuilds each surface's normal from the depth around it. Then it searches 3 slices around the view for the surfaces that hide the sky. Each sample's depth follows the surface's slope from the one depth that its texel holds. It treats each sample as a slab as deep behind its surface as `ao.thickness`, cuts the sky over the point into 32 sectors of equal light in each slice, and counts the sectors that no slab hides. A sector counts in full near the point and not at all at the radius, with a fade that follows the slab's depth where a span is wide. Three samples in a row on one straight surface count as one surface, so a floor seen at a low angle leaves no gaps of sky between its samples. A hash picks part of a sector's share at each texel, so the denoise below averages it.
+4. A blur over the 5 x 5 texels around each texel smooths the result along each surface, and keeps it apart from other surfaces. The search turns its slices by a different angle at each texel of a repeating 5 x 5 pattern, so on an even surface the blur takes each angle once and the noise averages out, and the hash of a partial sector spreads its share over the same texels. A texel counts only when it lies near the surface's plane, within a share of the surface's distance from the camera, so the front of a box keeps its own shade before the wall behind it, at any scale of scene.
 5. The opaque pass reads the four texels around each pixel, and darkens its ambient light. The texels whose depth lies near the pixel's own get the most weight.
 
 </details>
