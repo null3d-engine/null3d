@@ -7,6 +7,8 @@ import { LISTED_PERMUTATIONS } from '../generated/shader-permutations';
 import type { ShaderVariant, ShaderVariants } from '../generated/shaders';
 import { DEV } from '../shared/dev';
 
+export { refusedCallsError } from './refused-calls';
+
 /** The variant built with exactly the bits of `permutation`, with output for `target`. */
 function exactly<Pipeline extends string>(
 	shader: ShaderVariants<Pipeline>,
@@ -82,11 +84,6 @@ export function missingVariantWarning(pipeline: string, word: number, joints: bo
 	if (joints)
 		return `null3D: ${pipeline} takes the joints or the weights itself, at locations 6 and 7, so WebGL2 has no build of it for an animated mesh, and the mesh stays out of the picture. Take those inputs out of its vertex entry point, and find the instance with find_instance from null3d::mesh, which holds the skin on WebGL2.`;
 	return `null3D: ${pipeline} asks for the permutation word 0x${word.toString(16).padStart(8, '0')}, which the shader list lacks. The engine draws without it. Record the pages again with bunx @null3d/cli shaders record.`;
-}
-
-/** The page's report of the WebGL2 calls that the context refused, which left no other trace. */
-export function refusedCallsError(errors: string): string {
-	return `null3D: WebGL2 refused calls of the engine or the page's own code (${errors}), and the picture can lack what they draw. The browser's console names each call when the page draws without threads (?threads=off).`;
 }
 
 /** Hears each pipeline or pass whose shader file failed to load, so it can skip. */
