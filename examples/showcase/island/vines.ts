@@ -15,6 +15,7 @@ import { markPlant } from '../../lib/layers';
 import { sampleUrl } from '../../lib/samples';
 import type { Sway } from '../../lib/sway';
 import { DOORS, placeShare } from './objects';
+import { inOrder, type PerPreset, type PresetFit, type Thinned } from './preset-fit';
 
 /** The file that holds every form of the plant. */
 export const VINES_MODEL = sampleUrl('sources/showcase/island-vines/vines.glb');
@@ -129,13 +130,16 @@ const RAILS: Partial<Record<number, readonly Rail[]>> = {
 /** The length of rail that one spilling plant covers at true size, in meters. */
 const SPILL = 2.1;
 
-/** A plant of a yard or a roadside: its foot and its size. */
-export interface YardPlant {
+/** A plant of a yard or a roadside: its foot, its size and the plan's share it stands from. */
+export interface YardPlant extends Thinned {
 	readonly x: number;
 	readonly y: number;
 	readonly z: number;
 	readonly scale: number;
 }
+
+/** A place of a vine form, with the share of the plan that its yard stands from. */
+export type VineStand = Stand & Thinned;
 
 /** The share of the yards' plants that flower, and the plan's size from which one is a group of three. */
 const FLOWERING = 0.34;
@@ -170,10 +174,10 @@ export function vinePlaces(
 	lots: readonly VineLot[],
 	yards: readonly YardPlant[],
 	ground: (x: number, z: number) => number,
-): { forms: Record<VineForm, Stand[]>; petals: Stand[] } {
+): { forms: Record<VineForm, VineStand[]>; petals: Stand[] } {
 	const forms = Object.fromEntries(FORMS.map((form) => [form, []])) as unknown as Record<
 		VineForm,
-		Stand[]
+		VineStand[]
 	>;
 	const petals: Stand[] = [];
 	for (const lot of lots) {
@@ -230,6 +234,7 @@ export function vinePlaces(
 				z: pz,
 				yaw: way * 3,
 				size: Math.min(scale, GROUP_FROM) * (0.8 + placeShare(px, pz, 48) * 0.35),
+				from: yard.from,
 			});
 		}
 	}
@@ -248,15 +253,21 @@ const LEAVES: SwayLook = {
 /** How far from the camera a climbing plant's shadow draws, in meters. Past it, it covers few pixels. */
 const SHADE_REACH = 130;
 
-/** Stands the plants over their places, near ones with their shadows and far ones without. */
+/**
+ * Stands the plants over their places, near ones with their shadows and far ones without. The yard
+ * plants draw the rows that the preset stands.
+ */
 export function standVines(
 	ctx: SketchContext,
 	sway: Sway,
 	vines: Vines,
 	places: ReturnType<typeof vinePlaces>,
+	fit: PresetFit,
+	share: PerPreset,
 ): void {
 	for (const form of FORMS) {
-		const stands = places.forms[form];
+		const yards = form === 'bush' || form === 'shrub';
+		const stands = yards ? inOrder(places.forms[form]) : places.forms[form];
 		if (stands.length === 0) continue;
 		const { wood, leaves } = vines.forms[form];
 		for (const [part, look, cutout] of [
@@ -264,11 +275,14 @@ export function standVines(
 			[leaves, LEAVES, true],
 		] as const) {
 			const material = swayingPart(sway, part, look, cutout);
-			markPlant(standPart(ctx, part, stands, material, true, true)).setDrawRange(0, SHADE_REACH);
-			markPlant(standPart(ctx, part, stands, material, false, true)).setDrawRange(
-				SHADE_REACH,
-				Number.POSITIVE_INFINITY,
-			);
+			for (const shadows of [true, false] as const) {
+				const batch = markPlant(standPart(ctx, part, stands, material, shadows, true));
+				batch.setDrawRange(
+					shadows ? 0 : SHADE_REACH,
+					shadows ? SHADE_REACH : Number.POSITIVE_INFINITY,
+				);
+				if (yards) fit.rows(batch, stands, share);
+			}
 		}
 	}
 	if (places.petals.length > 0)
