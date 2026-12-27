@@ -173,7 +173,7 @@ test('the mask bake fills gaps across the whole map and neutral-fills an empty m
 	expect(pixel(island, 63, 63)[0]!).toBeGreaterThan(200);
 	const empty = masks.find((mask) => mask.name === 'empty')!;
 	expect(empty.texels).toBe(0);
-	const neutral = [255, 128, Math.round(0.4 * 255), 128];
+	const neutral = [255, 128, 0, 0];
 	for (const [x, y] of [
 		[0, 0],
 		[31, 17],

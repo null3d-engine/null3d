@@ -260,14 +260,14 @@ function inside(ax, ay, bx, by, cx, cy, px, py) {
 /**
  * Fills the texels that no triangle covered with the value of their nearest covered texel, so a
  * mip level never averages a gap's zeros into an island. A map with no covered texel takes neutral
- * values: open occlusion, flat curvature, the chosen porosity and middle lowness.
+ * values: open occlusion, flat curvature, zero porosity and top lowness, so no dirt, rust or wear
+ * rule fires.
  *
  * @param {Uint8Array} data
  * @param {Uint8Array} covered
  * @param {number} size
- * @param {number} porosity
  */
-function fillMasks(data, covered, size, porosity) {
+function fillMasks(data, covered, size) {
 	const count = size * size;
 	const have = new Uint8Array(covered);
 	/** @type {Int32Array} */
@@ -279,8 +279,8 @@ function fillMasks(data, covered, size, porosity) {
 			const pixel = at * 4;
 			data[pixel] = 255;
 			data[pixel + 1] = 128;
-			data[pixel + 2] = byte(porosity);
-			data[pixel + 3] = 128;
+			data[pixel + 2] = 0;
+			data[pixel + 3] = 0;
 		}
 		return;
 	}
@@ -556,7 +556,7 @@ export function bakeMasks(doc, options) {
 			data[pixel + 2] = byte(porosity);
 			data[pixel + 3] = byte(lowness);
 		}
-		fillMasks(data, covered, size, porosity);
+		fillMasks(data, covered, size);
 		const name = bucket.material?.getName() || `material_${index < 0 ? 0 : index}`;
 		results.push({
 			index,

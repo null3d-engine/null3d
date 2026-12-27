@@ -852,7 +852,7 @@ Both exit with 1 when an image cannot be read. [The asset pipeline](../guides/as
 bunx @null3d/cli assets masks models/wall.glb public/masks/wall --size 512
 ```
 
-It writes `<model>_material_<n>_masks.png` for each material and `<model>_masks.json` beside them. The manifest holds the version, size, channel names, the options used and, for each material, its index, name, file, height bounds and the SHA-256 of the pixel data. Each texel outside the UV islands takes the value of its nearest covered texel; a material with no covered texels gets a neutral map with occlusion 1, curvature 0.5, the chosen porosity and lowness 0.5. Equal input gives equal output bytes. Porosity is one value for the whole bake. Smooth vertex curvature is measured within each primitive; sharp edges above 25 degrees are shared across primitives and materials.
+It writes `<model>_material_<n>_masks.png` for each material and `<model>_masks.json` beside them. The manifest holds the version, size, channel names, the options used and, for each material, its index, name, file, height bounds and the SHA-256 of the pixel data. Each texel outside the UV islands takes the value of its nearest covered texel; a material with no covered texels gets a neutral map with occlusion 1, curvature 0.5, zero porosity and top lowness, so no dirt, rust or wear rule fires on it. Equal input gives equal output bytes. Porosity is one value for the whole bake. Smooth vertex curvature is measured within each primitive; sharp edges above 25 degrees are shared across primitives and materials.
 
 | Option | Effect | Without it |
 | --- | --- | --- |
