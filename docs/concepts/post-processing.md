@@ -403,7 +403,7 @@ Ambient occlusion adds the depth prepass and three small passes at half the rend
 <details>
 <summary>Technical details: what ambient occlusion costs</summary>
 
-The engine's ambient occlusion scene ran on a MacBook Pro in Chrome, at 3,024 x 1,518 pixels. There the earlier three.js-style search added 2.42 ms of GPU time per frame, and 1.18 ms at a render scale of 0.5. three.js's `GTAOPass` added about 5.3 ms to the same scene and canvas, more than twice as much. On the S6 benchmark page at High, the bitmask search raises the frame's GPU time by about 1.1 ms over that search, from 11.00 to 12.37 ms.
+The engine's ambient occlusion scene ran on a MacBook Pro in Chrome, at 3,024 x 1,518 pixels. There the earlier three.js-style search added 2.42 ms of GPU time per frame, and 1.18 ms at a render scale of 0.5. three.js's `GTAOPass` added about 5.3 ms to the same scene and canvas, more than twice as much. On the S6 benchmark page at High, the bitmask search raises the frame's GPU time by about 1.4 ms over that search, from 11.00 to 12.37 ms.
 
 - Its targets take 20 bytes per texel at half size, 5 bytes per pixel of the canvas. They exist only while ambient occlusion draws.
 - The depth prepass costs a second pass over the opaque objects' vertices. In a scene with many vertices it adds time of its own. [Quality presets](quality-presets.md#the-depth-prepass) says when the prepass pays.

@@ -538,7 +538,7 @@ Where the governor runs, by default on phones and tablets, it lowers the far cas
 Each post effect adds full-screen work, which grows with the pixels drawn:
 
 - Bloom draws a chain of small passes. In the engine's effect cost test, it added about 0.8 ms of GPU time per frame at 1920 x 1080 on a MacBook Pro. A smaller base, as on Low, costs less, and saves the most on phones ([The post-processing chain](../concepts/post-processing.md#what-bloom-costs)).
-- Ambient occlusion adds the depth prepass and three passes at half size. On the S6 benchmark page at High on a MacBook Pro, the search raises the frame's GPU time by about 1.1 ms over the three.js-style search it replaced, from 11.00 to 12.37 ms. Low and Medium leave it off.
+- Ambient occlusion adds the depth prepass and three passes at half size. In the engine's ambient occlusion scene at 3,024 x 1,518 pixels on a MacBook Pro, the earlier three.js-style search added 2.42 ms per frame, where three.js's `GTAOPass` added about 5.3 ms. On the S6 benchmark page at High, the bitmask search raises the frame's GPU time by about 1.4 ms over that search, from 11.00 to 12.37 ms. Low and Medium leave it off.
 - Each custom effect that reads other pixels costs a full-screen pass. The engine joins the effects that read only their own pixel, and can fold the last into the final pass ([Custom passes](custom-passes.md#cost)).
 - A scene pass culls and draws the scene again, at the size of its texture. Keep the texture small, and give the pass a cadence with `render.setPassEvery` so it draws in some frames only. A pass that nothing shows costs nothing ([Render to a texture](custom-passes.md#drawing-less-often)).
 

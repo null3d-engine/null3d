@@ -109,12 +109,14 @@ judged the run passed.
 | s4 Medium | 3.23 | 3.21 | -0.2% | 0.2% | same |
 
 The GPU check's limit for a page's GPU time is 25% and 0.3 ms, and a change within twice its noise
-is same. At S6 High the new search adds about 1.4 ms to the frame, inside the limit. A second run
-of the same comparison gave S6 High 10.83 to 11.89 ms (+10.7%, noise 2.4%), S4 High 5.13 to 4.23 ms
-(-18.0%, noise 16.0%) and Medium within 0.3%. S4 draws no ambient occlusion, and its High readings
-swung from -18% to +37% with noise 16% to 25%; the check reads them same. The new search does more
-arithmetic than the old: the slab and its joined spans each take a sector mask, and the
-partial-sector loop runs a constant 32 steps.
+is same. At S6 High the new search adds about 1.4 ms to the frame, inside the limit. S4 draws no
+ambient occlusion, and its High readings swung from -18% to +37% with noise 16% to 25% across runs;
+the check reads them same. The new search does more arithmetic than the old: the slab and its
+joined spans each take a sector mask, and the partial-sector loop runs a constant 32 steps.
+
+An earlier run of the comparison was not judged, since it ran at head 98a617adf1 with uncommitted
+changes and before the base checkout's test scene settings were committed. It gave S6 High 10.83
+to 11.89 ms (+10.7%, noise 2.4%) and S4 High 5.13 to 4.23 ms (-18.0%, noise 16.0%).
 
 The first record of the GPU check, on commit 98a617adf1, printed a not-judged line whose commit
 body said the GPU times were all same within the noise while its trailer printed slower and faster
@@ -196,8 +198,14 @@ floor at a low angle by 0.1 and more.
   the shared sample rework, so their references are already due. `ao-default` and `ao-wide` pass
   at this head within the existing 0.1% and 1-level limits. On the shared head every AO-using
   picture test runs: `ao-default`, `ao-wide`, `ao-sun`, `ao-scale-50`, `ao-quarter`, `ao-custom`,
-  `ao-identity-effect` and `ao-prepass-color-clear`; the demo pages that set `ao`;
-  `script-demo-island`, the island and creek tests; each moved reference redraws from CI's drawn
-  folder, and the ambient occlusion docs screenshot follows its reference.
+  `ao-identity-effect`, `ao-prepass-color-clear`, `ssr-ao`, `contact-shadows-ao`, `alpha-mask-ao`
+  and `cloud-shadows-valley` (webgpu); the demo pages that set `ao`; `script-demo-island`; the
+  island and creek tests. At this head `ssr-ao` holds. `contact-shadows-ao` and `alpha-mask-ao`
+  fail on all three tiers and `cloud-shadows-valley` fails on webgpu, and all three already fail
+  at the base: base against head moves 8.55% to 8.97% of the pixels there for contact shadows,
+  14.13% to 14.75% for alpha masks and 3.14% for the valley's clouds. `light-hooks` and
+  `impostor-depth` draw with ambient occlusion too, but compare pictures within one run and hold
+  no reference pictures. Each moved reference redraws from CI's drawn folder, and the ambient
+  occlusion docs screenshot follows its reference.
 - The branch keeps the earlier trial commit and an empty record of a GPU check for another change
   in its history. A squash merge leaves both out.
