@@ -40,7 +40,7 @@ A held page (`--page`) loads in hold mode at the low and high quality presets, o
 
 A live page (`--live`) loads at every quality preset on each GPU path, because a page can switch between the presets while it runs, and draws until its word set stops growing. It draws at least fifteen seconds, then until five seconds pass with no new word, and at most sixty seconds. `--live-ms`, `--settle-ms` and `--max-ms` set those times. The recorder presses every button of the page's controls HUD, when it has one, so the words of those states reach the list.
 
-Without either option, the command records `/` both ways. It writes `shader-permutations.txt`, or the file that `--out` names. [The `null3d` command](../cli/null3d.md#shaders-record) lists every option.
+Without either option, the command records `/` both ways. It writes `shader-permutations.txt`, or the file that `--out` names. Add `--pipelines <file>` to write the first-frame pipeline list in the same run ([Ship the first frame's pipelines for a first visit](#ship-the-first-frames-pipelines-for-a-first-visit)). [The `null3d` command](../cli/null3d.md#shaders-record) lists every option.
 
 Some states arrive only after the page has drawn for a while. An idle camera can turn a mesh into a level of detail's fading band. A day and night cycle can change the look. A stage can load after the first frame.
 
@@ -107,6 +107,34 @@ The `saveRecordedWords` call ends the page's recording, waits until the engine p
 Run the tests on each GPU path at every preset, as the switches in the address above do for one of them.
 
 The test browser must take the WebGPU path, or the WebGPU words never reach the list. [Testing your sketch](testing.md#the-browser-and-the-gpu-path) gives the setup.
+
+### Ship the first frame's pipelines for a first visit
+
+A repeat visit builds the first frame's pipelines ahead of their commands. The engine keeps a list of them in the browser's storage, with the start's conditions: the GPU path, fixed shader bits, preset and canvas format. A first visit has no stored list. To build its pipelines ahead too, record a pipeline list and ship it with the page.
+
+`shaders record --pipelines <file>` writes the pipeline list in the same run as the shader permutation list. It reads each page's first-frame pipeline list with the conditions that name it. A start with no stored list uses the shipped list for its conditions:
+
+```sh
+bunx @null3d/cli shaders record --page / --live / --pipelines pipeline-lists.json
+```
+
+Name the file in the plugin's options. The path is relative to Vite's root:
+
+```ts
+// vite.config.ts
+import null3d from '@null3d/vite-plugin';
+import { defineConfig } from 'vite';
+
+export default defineConfig({
+  plugins: [null3d({ pipelineList: 'pipeline-lists.json' })],
+});
+```
+
+The build ships the file with the page only when it is there. No build starts a browser. The file is JSON with `version` 1 and a `lists` array. Each list holds its `conditions` and its `commands`. A command names an engine template by its number, or a custom material's or effect's template by the content key of its shader and its place in that key's group. A list still matches when custom materials finish loading in another order.
+
+A stale, broken or missing list never stops a scene. The engine skips unknown entries without a message in production, and builds missing pipelines as today. Record the list again after a scene gains a material, a feature or a level.
+
+On WebGL2, a start also draws one hidden pixel with each program before its first frame, so the driver finishes each shader during the load rather than in the first frames ([A fast start](start-time.md#pipelines-on-phones)). Where builds ahead stall the page, such as Safari on an iPhone, the engine builds and draws nothing ahead. WebGPU and its compatibility mode draw no hidden pixels.
 
 ### Build with the list
 

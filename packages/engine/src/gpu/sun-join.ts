@@ -5,13 +5,7 @@
 // it every shader that it picks for a pipeline, and swaps the pipelines that it built before the
 // code arrived.
 
-import {
-	PERMUTATION_CASTER,
-	PERMUTATION_MOTION,
-	PERMUTATION_PREPASS,
-	PERMUTATION_RECEIVE_SHADOWS,
-	STATE_CLOUD_SHADOWS_ONLY,
-} from '../generated/gpu';
+import { PERMUTATION_RECEIVE_SHADOWS } from '../generated/gpu';
 import type { GlslProgram, ShaderVariants, WgslShader } from '../generated/shaders';
 import { SUN_JOIN_PRELOAD } from '../shared/images';
 import { loadError } from './device-shaders';
@@ -28,16 +22,7 @@ const RETRY_WAITS: readonly (number | undefined)[] = [250, 500, undefined];
 /** The function in every shader that reads the sun's shadow, on both GPU paths. */
 const READS_SUN = ' sun_shadow_unmixed(';
 
-/** True for a build that shades a surface that receives shadows. */
-export function readsSun(permutation: number): boolean {
-	const shades = PERMUTATION_PREPASS | PERMUTATION_CASTER | PERMUTATION_MOTION;
-	return (permutation & PERMUTATION_RECEIVE_SHADOWS) !== 0 && (permutation & shades) === 0;
-}
-
-/** True for a pipeline whose surface takes the shadows of the sky's clouds and no other. */
-export function cloudsOnly(permutation: number, stateFlags: number): boolean {
-	return (stateFlags & STATE_CLOUD_SHADOWS_ONLY) !== 0 && readsSun(permutation);
-}
+export { cloudsOnly, readsSun } from './sun-reads';
 
 /** What the console says before why a pipeline could not take the soft edges. */
 export const SOFT_REFUSED =

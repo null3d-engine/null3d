@@ -3,10 +3,12 @@ import { SHADING_CUSTOM_FIRST } from '../../generated/core';
 import * as G from '../../generated/gpu';
 import type { DeviceShaders, FirstUseShaders } from '../../generated/shaders';
 import { GpuLostError } from '../../render/loss';
+import { controlViews, createControlBuffer, Slot } from '../../shared/control';
 import { type CustomShader, ImageTable, SUN_JOIN_PRELOAD } from '../../shared/images';
 import { MemoryViews } from '../../shared/memory-views';
 import { buildsAtOnce } from '../build-queue';
 import type { DeviceShaderSet } from '../device-shaders';
+import type { ListedCommand, PipelineList } from '../early-builds';
 import { JOINED_SHADER } from '../effect-join';
 import { ReadSink } from '../readback';
 import { STUCK_BUILD_MS } from '../running-builds';
@@ -30,6 +32,19 @@ beforeAll(() => Object.assign(scope, GLOBALS));
 afterAll(() => {
 	for (const name of Object.keys(GLOBALS)) delete scope[name];
 });
+
+/** A pipeline list from flat create commands: each op, then its operands after its id. */
+function earlyList(...words: number[]): PipelineList {
+	const commands: ListedCommand[] = [];
+	for (let i = 0; i < words.length; ) {
+		const op = words[i] as number;
+		const count = op === G.OP_CREATE_RENDER_PIPELINE ? 9 : 2;
+		const template = words[i + 1] as number;
+		commands.push({ op, template, operands: words.slice(i + 2, i + 1 + count) });
+		i += 1 + count;
+	}
+	return { commands };
+}
 
 /** The device's shaders: each one a single build, whose every pipeline has the same entry points. */
 const SHADER = {
@@ -878,17 +893,123 @@ describe('WebGPUBackend', () => {
 			[G.OP_CREATE_COMPUTE_PIPELINE, 2, G.TEMPLATE_CULL, 0],
 		);
 		backend.prepare(words, 0, words.length);
-		expect(Array.from(backend.takeListing()?.list ?? [])).toEqual([
-			G.OP_CREATE_COMPUTE_PIPELINE,
-			G.TEMPLATE_SKIN,
-			0,
-			G.OP_CREATE_COMPUTE_PIPELINE,
-			G.TEMPLATE_CULL,
-			0,
-		]);
+		expect(backend.takeListing()?.list).toEqual(
+			earlyList(
+				G.OP_CREATE_COMPUTE_PIPELINE,
+				G.TEMPLATE_SKIN,
+				0,
+				G.OP_CREATE_COMPUTE_PIPELINE,
+				G.TEMPLATE_CULL,
+				0,
+			),
+		);
 		// After the first frame, the lists create pipelines that no list keeps.
 		backend.prepare(drawList([G.OP_CREATE_COMPUTE_PIPELINE, 3, G.TEMPLATE_CULL, 0]), 0, 4);
 		expect(backend.takeListing()).toBeUndefined();
+	});
+
+	it('matches a stored list by content key when custom compute shaders load in the other order', async () => {
+		const operands = (permutation: number) => [permutation];
+		const keyedList: PipelineList = {
+			commands: [
+				{
+					op: G.OP_CREATE_COMPUTE_PIPELINE,
+					template: { key: 'a', place: 0 },
+					operands: operands(2),
+				},
+				{
+					op: G.OP_CREATE_COMPUTE_PIPELINE,
+					template: { key: 'b', place: 0 },
+					operands: operands(4),
+				},
+			],
+		};
+		const numericList: PipelineList = {
+			commands: [
+				{
+					op: G.OP_CREATE_COMPUTE_PIPELINE,
+					template: G.TEMPLATE_CUSTOM_FIRST,
+					operands: operands(2),
+				},
+				{
+					op: G.OP_CREATE_COMPUTE_PIPELINE,
+					template: G.TEMPLATE_CUSTOM_FIRST + 1,
+					operands: operands(4),
+				},
+			],
+		};
+		const start = async (order: readonly (readonly [string, number])[]) => {
+			const { device, log } = fakeDevice();
+			const images = new ImageTable();
+			const backend = new WebGPUBackend(
+				device,
+				undefined,
+				'rgba8unorm',
+				SHADERS,
+				undefined,
+				images,
+			);
+			await settle();
+			log.length = 0;
+			for (const [name, template] of order)
+				images.setShader(template, {
+					kind: 'compute',
+					key: name,
+					place: 0,
+					variants: {
+						compute: {
+							permutation: 0,
+							wgsl: { source: `@compute @workgroup_size(1) fn ${name}() {}`, pipelines: {} },
+							glsl: null,
+						},
+					},
+					locations: [],
+					textures: 0,
+				});
+			return {
+				backend,
+				builds: () => log.filter((entry) => entry.includes('build compute')).length,
+			};
+		};
+		const swapped = [
+			['b', G.TEMPLATE_CUSTOM_FIRST],
+			['a', G.TEMPLATE_CUSTOM_FIRST + 1],
+		] as const;
+		const words = drawList(
+			[G.OP_CREATE_COMPUTE_PIPELINE, 1, G.TEMPLATE_CUSTOM_FIRST, 4],
+			[G.OP_CREATE_COMPUTE_PIPELINE, 2, G.TEMPLATE_CUSTOM_FIRST + 1, 2],
+		);
+		const keyed = await start(swapped);
+		keyed.backend.buildEarly(keyedList);
+		await settle();
+		expect(keyed.builds()).toBe(2);
+		keyed.backend.prepare(words, 0, words.length);
+		await settle();
+		expect(keyed.builds()).toBe(2);
+		expect(keyed.backend.takeListing()?.list?.commands.map((command) => command.template)).toEqual([
+			{ key: 'b', place: 0 },
+			{ key: 'a', place: 0 },
+		]);
+		const numbered = await start(swapped);
+		numbered.backend.buildEarly(numericList);
+		await settle();
+		expect(numbered.builds()).toBe(2);
+		numbered.backend.prepare(words, 0, words.length);
+		await settle();
+		expect(numbered.builds()).toBe(4);
+	});
+
+	it('builds nothing ahead where builds ahead stalled the page', async () => {
+		const { device, log } = fakeDevice();
+		const backend = new WebGPUBackend(device, undefined, 'rgba8unorm', SHADERS);
+		await settle();
+		log.length = 0;
+		const { slots } = controlViews(createControlBuffer(false));
+		backend.watchStall(slots);
+		Atomics.store(slots, Slot.BuildsAheadStall, 1);
+		backend.buildEarly(earlyList(G.OP_CREATE_COMPUTE_PIPELINE, G.TEMPLATE_SKIN, 0));
+		expect(log).toEqual([]);
+		backend.destroy();
 	});
 
 	it('builds a stored list ahead of its commands, which take the builds instead of building again', async () => {
@@ -896,7 +1017,7 @@ describe('WebGPUBackend', () => {
 		const backend = new WebGPUBackend(device, undefined, 'rgba8unorm', SHADERS);
 		await settle();
 		log.length = 0;
-		backend.buildEarly(Uint32Array.of(G.OP_CREATE_COMPUTE_PIPELINE, G.TEMPLATE_SKIN, 0));
+		backend.buildEarly(earlyList(G.OP_CREATE_COMPUTE_PIPELINE, G.TEMPLATE_SKIN, 0));
 		expect(log).toEqual(['background build compute']);
 		await settle();
 		const words = drawList(
@@ -950,7 +1071,7 @@ describe('WebGPUBackend', () => {
 
 	it('makes no shader module for a command that takes a build under way', async () => {
 		const { backend, made } = await counting();
-		backend.buildEarly(Uint32Array.of(G.OP_CREATE_COMPUTE_PIPELINE, G.TEMPLATE_SKIN, 0));
+		backend.buildEarly(earlyList(G.OP_CREATE_COMPUTE_PIPELINE, G.TEMPLATE_SKIN, 0));
 		await settle();
 		expect(made()).toEqual({ modules: 1, builds: 1 });
 		const words = drawList([G.OP_CREATE_COMPUTE_PIPELINE, 1, G.TEMPLATE_SKIN, 0]);
@@ -978,7 +1099,7 @@ describe('WebGPUBackend', () => {
 			const { backend, made } = await counting();
 			const list = OCCLUSION.flatMap((template) => [G.OP_CREATE_COMPUTE_PIPELINE, template, 0]);
 			if (when === 'before') backend.precompile(['occlusion'], {});
-			backend.buildEarly(Uint32Array.from(list));
+			backend.buildEarly(earlyList(...list));
 			if (when === 'after') backend.precompile(['occlusion'], {});
 			backend.prepare(occlusionCommands, 0, occlusionCommands.length);
 			await settle();
@@ -1033,7 +1154,7 @@ describe('WebGPUBackend', () => {
 			return later;
 		};
 		log.length = 0;
-		backend.buildEarly(Uint32Array.of(G.OP_CREATE_COMPUTE_PIPELINE, G.TEMPLATE_SKIN, 0));
+		backend.buildEarly(earlyList(G.OP_CREATE_COMPUTE_PIPELINE, G.TEMPLATE_SKIN, 0));
 		const words = drawList([G.OP_CREATE_COMPUTE_PIPELINE, 1, G.TEMPLATE_SKIN, 0]);
 		backend.prepare(words, 0, words.length);
 		expect(log).toEqual(['slow build compute']);
@@ -1070,7 +1191,7 @@ describe('WebGPUBackend', () => {
 	it('takes the builds of an unmarked list while the edges are hard, and builds anew once a light has asked for soft ones', async () => {
 		for (const soft of [false, true]) {
 			const { backend, log, built, soften } = await receiving();
-			backend.buildEarly(Uint32Array.of(G.OP_CREATE_RENDER_PIPELINE, ...RECEIVER));
+			backend.buildEarly(earlyList(G.OP_CREATE_RENDER_PIPELINE, ...RECEIVER));
 			expect(log).toEqual([HARD_BUILD]);
 			if (soft) soften();
 			const words = drawList([G.OP_CREATE_RENDER_PIPELINE, 1, ...RECEIVER]);
@@ -1147,7 +1268,7 @@ describe('WebGPUBackend', () => {
 		await settle();
 		log.length = 0;
 		backend.buildEarly(
-			Uint32Array.of(
+			earlyList(
 				G.OP_CREATE_COMPUTE_PIPELINE,
 				SHADING_CUSTOM_FIRST,
 				G.FORMAT_RGBA16_FLOAT,
@@ -1302,11 +1423,9 @@ describe('WebGPUBackend', () => {
 			'dispatch 1 x 1 x 1',
 		]);
 		// The list of the first frame names the pipeline once.
-		expect(Array.from(backend.takeListing()?.list ?? [])).toEqual([
-			G.OP_CREATE_COMPUTE_PIPELINE,
-			G.TEMPLATE_SKIN,
-			0,
-		]);
+		expect(backend.takeListing()?.list).toEqual(
+			earlyList(G.OP_CREATE_COMPUTE_PIPELINE, G.TEMPLATE_SKIN, 0),
+		);
 	});
 
 	it('draws a capture of a frame that resolves into the canvas into color targets of its own', () => {
@@ -1997,7 +2116,7 @@ async function refusingBackend(
 	const operands = [
 		...[template, 0, G.FORMAT_RGBA8_UNORM, G.FORMAT_DEPTH32_FLOAT, 1, 0, G.VERTEX_ALL, 0, 0],
 	];
-	if (early) backend.buildEarly(Uint32Array.of(G.OP_CREATE_RENDER_PIPELINE, ...operands));
+	if (early) backend.buildEarly(earlyList(G.OP_CREATE_RENDER_PIPELINE, ...operands));
 	const words = drawList(
 		[G.OP_CREATE_RENDER_PIPELINE, 1, ...operands],
 		[G.OP_BEGIN_RENDER_PASS, ...[0, G.NO_TARGET, G.NO_TARGET, 0, 0, 0, 0, 0, G.PASS_CLEAR_COLOR]],
@@ -2206,7 +2325,7 @@ describe('WebGPUBackend, when the GPU driver refuses a pipeline', () => {
 			for (const ends of ['builds', 'fails']) {
 				const { backend, builds, reports, list } = await heldBuilds();
 				if (way === 'early build')
-					backend.buildEarly(Uint32Array.of(G.OP_CREATE_RENDER_PIPELINE, ...command.slice(2)));
+					backend.buildEarly(earlyList(G.OP_CREATE_RENDER_PIPELINE, ...command.slice(2)));
 				list(command);
 				if (way === 'second try') {
 					builds[0]?.reject(refusal('internal'));
@@ -2296,7 +2415,7 @@ describe('WebGPUBackend, when the GPU driver refuses a pipeline', () => {
 		const render = create(1, G.TEMPLATE_INSTANCED_LIT);
 		const compute = [G.TEMPLATE_SKIN, 0];
 		backend.buildEarly(
-			Uint32Array.of(render[0], ...render.slice(2), G.OP_CREATE_COMPUTE_PIPELINE, ...compute),
+			earlyList(render[0] as number, ...render.slice(2), G.OP_CREATE_COMPUTE_PIPELINE, ...compute),
 		);
 		const computes = spyOn(backend.device, 'createComputePipelineAsync');
 		expect(builds).toHaveLength(atOnce);
@@ -2311,7 +2430,7 @@ describe('WebGPUBackend, when the GPU driver refuses a pipeline', () => {
 		const { backend, builds, reports } = await heldBuilds();
 		const atOnce = fillPlaces(backend);
 		const [op, , ...operands] = create(1, G.TEMPLATE_INSTANCED_LIT);
-		backend.buildEarly(Uint32Array.of(op, ...operands));
+		backend.buildEarly(earlyList(op, ...operands));
 		backend.takeListing();
 		for (const build of builds) build.resolve(PIPELINE);
 		await settle();

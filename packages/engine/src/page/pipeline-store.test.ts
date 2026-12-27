@@ -1,32 +1,30 @@
 import { describe, expect, it } from 'bun:test';
 import { OP_CREATE_COMPUTE_PIPELINE, OP_CREATE_RENDER_PIPELINE } from '../generated/gpu';
-import { listsSoftSun, PipelineListing } from '../gpu/early-builds';
+import {
+	isPipelineList,
+	listsSoftSun,
+	type PipelineList,
+	PipelineListing,
+} from '../gpu/early-builds';
 import { controlViews, createControlBuffer, Slot } from '../shared/control';
 import {
 	BuildOrderNote,
 	BuildStallNote,
-	isPipelineList,
 	PipelineStore,
+	parsePipelineListFile,
 	pipelineConditions,
 	STALL_HOLD_MS,
 } from './pipeline-store';
 
 const SKETCH = 'https://example.com/sketch.js';
-const LIST = Uint32Array.of(
-	OP_CREATE_RENDER_PIPELINE,
-	3,
-	5,
-	1,
-	2,
-	1,
-	0,
-	3,
-	0,
-	0,
-	OP_CREATE_COMPUTE_PIPELINE,
-	4,
-	6,
-);
+const RENDER = OP_CREATE_RENDER_PIPELINE;
+const COMPUTE = OP_CREATE_COMPUTE_PIPELINE;
+const LIST: PipelineList = {
+	commands: [
+		{ op: RENDER, template: 3, operands: [5, 1, 2, 1, 0, 3, 0, 0] },
+		{ op: COMPUTE, template: { key: 'material-key', place: 1 }, operands: [6] },
+	],
+};
 
 /** A localStorage stand-in that keeps its items in a map, or refuses every call when `blocked`. */
 function memoryStorage(blocked = false) {
@@ -45,24 +43,22 @@ function memoryStorage(blocked = false) {
 const CONDITIONS = pipelineConditions('webgpu', 0, 'medium', 'bgra8unorm');
 
 describe('the stored pipeline list', () => {
-	it('gives back the list that a start with the same conditions stored', () => {
+	it('gives back the list that a start with the same conditions stored, keys and all', () => {
 		const { storage } = memoryStorage();
 		new PipelineStore(SKETCH, CONDITIONS, storage).save(LIST);
-		expect(Array.from(new PipelineStore(SKETCH, CONDITIONS, storage).read() ?? [])).toEqual(
-			Array.from(LIST),
-		);
+		expect(new PipelineStore(SKETCH, CONDITIONS, storage).read()).toEqual(LIST);
 	});
 
 	it('keeps the list of a start whose sun drew soft edges, and its mark', () => {
 		const listing = new PipelineListing();
-		listing.add(OP_CREATE_COMPUTE_PIPELINE, Uint32Array.of(1, 4, 6), 0);
-		const list = listing.take(true)?.list as Uint32Array;
+		listing.add(COMPUTE, Uint32Array.of(1, 4, 6), 0);
+		const list = listing.take(true)?.list as PipelineList;
 		const { storage } = memoryStorage();
 		const store = new PipelineStore(SKETCH, CONDITIONS, storage);
 		store.save(list);
 		const read = store.read();
-		expect(Array.from(read ?? [])).toEqual(Array.from(list));
-		expect(listsSoftSun(read as Uint32Array)).toBe(true);
+		expect(read).toEqual(list);
+		expect(listsSoftSun(read)).toBe(true);
 	});
 
 	it('applies to the same sketch only', () => {
@@ -83,33 +79,63 @@ describe('the stored pipeline list', () => {
 			expect(new PipelineStore(SKETCH, conditions, storage).read()).toBeUndefined();
 	});
 
-	it('reads storage that refuses or holds other text as empty, and stores nothing there', () => {
-		const blocked = memoryStorage(true);
-		const refused = new PipelineStore(SKETCH, CONDITIONS, blocked.storage);
-		refused.save(LIST);
-		expect(refused.read()).toBeUndefined();
+	it('reads a missing, stale, broken or old-shaped list as none', () => {
 		const { items, storage } = memoryStorage();
 		const store = new PipelineStore(SKETCH, CONDITIONS, storage);
+		expect(store.read()).toBeUndefined();
+		items.set(
+			`null3d.pipelines:${SKETCH}`,
+			JSON.stringify({
+				conditions: pipelineConditions('webgl2', 0, 'medium', 'bgra8unorm'),
+				list: LIST,
+			}),
+		);
+		expect(store.read()).toBeUndefined();
 		for (const text of [
 			'not json',
 			'null',
 			'{"conditions":1}',
-			JSON.stringify({ conditions: CONDITIONS, list: [1, 2] }),
+			JSON.stringify({ conditions: CONDITIONS, list: [RENDER, 3, 5] }),
+			JSON.stringify({ conditions: CONDITIONS, list: { commands: [{ op: RENDER }] } }),
 		]) {
 			items.set(`null3d.pipelines:${SKETCH}`, text);
 			expect(store.read()).toBeUndefined();
 		}
 	});
 
-	it('takes whole create commands of whole numbers only', () => {
-		expect(isPipelineList(Array.from(LIST))).toBe(true);
-		expect(isPipelineList([])).toBe(false);
-		expect(isPipelineList([OP_CREATE_COMPUTE_PIPELINE, 4])).toBe(false);
-		expect(isPipelineList([OP_CREATE_COMPUTE_PIPELINE, 4, 1.5])).toBe(false);
-		expect(isPipelineList([OP_CREATE_COMPUTE_PIPELINE, 4, -1])).toBe(false);
-		expect(isPipelineList([0, 4, 6])).toBe(false);
-		expect(isPipelineList([0xff])).toBe(false);
-		expect(isPipelineList([...LIST, 0xff, 0xff])).toBe(false);
+	it('reads storage that refuses as empty, and stores nothing there', () => {
+		const blocked = memoryStorage(true);
+		const refused = new PipelineStore(SKETCH, CONDITIONS, blocked.storage);
+		refused.save(LIST);
+		expect(refused.read()).toBeUndefined();
+	});
+
+	it('takes whole commands of named templates only', () => {
+		expect(isPipelineList(LIST)).toBe(true);
+		expect(isPipelineList({ commands: [] })).toBe(true);
+		expect(isPipelineList([RENDER, 3, 5])).toBe(false);
+		expect(isPipelineList({ commands: [{ op: COMPUTE, template: 4 }] })).toBe(false);
+		expect(isPipelineList({ commands: [{ op: COMPUTE, template: 4, operands: [-1] }] })).toBe(
+			false,
+		);
+		expect(isPipelineList({ commands: [{ op: 0, template: 4, operands: [6] }] })).toBe(false);
+		expect(isPipelineList({ commands: [LIST.commands[1]], softSun: false })).toBe(false);
+	});
+});
+
+describe('the shipped pipeline list file', () => {
+	it('reads the lists by their conditions, and leaves a broken entry or file out', () => {
+		const conditions = CONDITIONS;
+		const text = JSON.stringify({
+			version: 1,
+			lists: [
+				{ conditions, list: LIST },
+				{ conditions: 'broken', list: { commands: [{ op: 1 }] } },
+			],
+		});
+		expect(parsePipelineListFile(text).get(conditions)).toEqual(LIST);
+		expect(parsePipelineListFile(text).has('broken')).toBe(false);
+		expect(parsePipelineListFile('not json').size).toBe(0);
 	});
 });
 

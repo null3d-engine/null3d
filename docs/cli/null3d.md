@@ -554,7 +554,7 @@ Each run holds these fields:
 | `order`, `missing` | The marks from the earliest, and the marks that the canvas did not hold when the run ended |
 | `performanceMarks` | The same marks from the page's performance timeline, at full precision |
 | `pipelines` | The first frame's pipeline count from the canvas |
-| `pipelineLists` | Each pipeline list that the engine stored: its `key`, its `conditions` as the engine stores them, its length in `words`, and its `render` and `compute` pipelines |
+| `pipelineLists` | Each pipeline list that the engine stored: its `key`, its `conditions` as the engine stores them, its number of `commands`, and its `render` and `compute` pipelines |
 | `listedPipelines`, `pipelinesAgree` | The stored list's pipelines, and `true` when they equal the canvas's count. `false` is a fault in the engine |
 | `shaderText` | The shader text of the page and its workers: `glslBytes` and `programs` on WebGL2, `wgslBytes` and `modules` on WebGPU |
 | `mayReuseShaders` | `true` for each run after the first under its profile, which can take its compiled shaders from your GPU driver's cache. `false` does not make a run cold: an earlier command or another tool can have left the same shaders in that cache |
@@ -1649,11 +1649,12 @@ flowchart LR
     plugin --> build["A production build that<br/>copies only those builds"]
 ```
 
-`shaders record` writes the list of the shader permutation words that your pages draw with ([shader-record.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/shader-record.js)). The Vite plugin's `shaders.list` option names the list, and a production build then copies only the builds of those words. Without a list, a build copies the engine's whole shader set: thousands of files and gigabytes, although a page downloads a few of them. [Build only the shader permutations you draw with](../guides/shader-builds.md#build-only-the-shader-permutations-you-draw-with) explains the list.
+`shaders record` writes the list of the shader permutation words that your pages draw with ([shader-record.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/shader-record.js)). The Vite plugin's `shaders.list` option names the list, and a production build then copies only the builds of those words. Without a list, a build copies the engine's whole shader set: thousands of files and gigabytes, although a page downloads a few of them. [Build only the shader permutations you draw with](../guides/shader-builds.md#build-only-the-shader-permutations-you-draw-with) explains the list. With `--pipelines`, the same run also writes each page's first-frame pipeline list, which the plugin's `pipelineList` option ships for first visits ([Ship the first frame's pipelines for a first visit](../guides/shader-builds.md#ship-the-first-frames-pipelines-for-a-first-visit)).
 
 ```sh
 bunx @null3d/cli shaders record
 bunx @null3d/cli shaders record --page / --page /level-2.html --live /
+bunx @null3d/cli shaders record --page / --live / --pipelines pipeline-lists.json
 bunx @null3d/cli shaders record --live / --scroll
 bunx @null3d/cli shaders record --live / --live-ms 60000
 bunx @null3d/cli shaders record --base http://localhost:8080 --live /game.html --click "#play"
@@ -1674,7 +1675,8 @@ bunx @null3d/cli shaders record --manual --gpu webgl2 --preset low
 | `--steps <file>` | A module whose default export, or `steps` export, is a function of `{ page, log, path }` that drives the page through its states. Use it for action-gated and time-based states | The recorder presses the controls HUD instead |
 | `--extra <words>` | Words to add by hand, as hexadecimal numbers joined by commas, such as `0x10,0x14` | Only the recorded words |
 | `--out <file>` | The list to write | `shader-permutations.txt` |
-| `--replace` | Writes the run's words alone | The words join those that the list holds |
+| `--pipelines <file>` | Also writes the first-frame pipeline list of each page, by its GPU path, fixed shader bits, preset and canvas format | No pipeline list file |
+| `--replace` | Writes the run's words alone, and with `--pipelines` its recorded pipeline lists alone | The words and lists join those that the files hold |
 | `--manual` | Opens the `--live` page, or `/`, in a browser window for you to play through. Enter saves its words, and Ctrl-C asks before it discards them | The pages load headless and the recorder drives them |
 | `--gpu <path>` | With `--manual`: `webgpu`, `compat` or `webgl2` | The engine picks the GPU path |
 | `--preset <name>` | With `--manual`: `low`, `medium`, `high` or `ultra` | The engine picks the preset |

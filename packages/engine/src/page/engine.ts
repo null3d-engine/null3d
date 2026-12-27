@@ -12,6 +12,7 @@ import { messageOf } from '../errors/message';
 import { FORMAT_CANVAS, PERMUTATION_HALF, SIZE_MAX_MATERIALS } from '../generated/gpu';
 import { SHADER_FEATURES, type ShaderFeature } from '../generated/shader-features';
 import { SHIPPED_GPU_PATHS } from '../generated/shader-permutations';
+import type { PipelineList } from '../gpu/early-builds';
 import {
 	missingVariantWarning,
 	receiveMissingVariants,
@@ -193,6 +194,7 @@ import {
 	BuildStallNote,
 	PipelineStore,
 	pipelineConditions,
+	shippedPipelineList,
 } from './pipeline-store';
 import type { PlayNote } from './play-note';
 import { type PointerLockOptions, requestPointerLock } from './pointer-lock';
@@ -1720,7 +1722,7 @@ interface WorkerEvents {
 	/** What a replay gave, after the sketch thread ran the recording's frames. */
 	replay?(result: ReplayResult): void;
 	/** The pipeline list of the pipelines that the first frame built, which the page stores. */
-	pipelineList?(list: Uint32Array): void;
+	pipelineList?(list: PipelineList): void;
 }
 
 /**
@@ -3248,6 +3250,13 @@ async function startEngine(
 	let calibration: CalibrationProgress | undefined;
 	/** The stored list of the first frame's pipelines, on a start that keeps one. */
 	let pipelineStore: PipelineStore | undefined;
+	/** The recording that gathers the words of each thread that draws, when the page records them. */
+	let recording: PermutationRecording | undefined;
+	/** Keeps the first frame's pipeline list, or hands it to the recording. */
+	const hearPipelineList = (list: PipelineList): void => {
+		pipelineStore?.save(list);
+		recording?.list(list);
+	};
 	/**
 	 * The stored note of the stalls that builds ahead gave this sketch's starts, on a start that
 	 * keeps the list. The calibration's reports and the settled signal hand it this start's stalls,
@@ -3510,7 +3519,7 @@ async function startEngine(
 				endCheck();
 			}
 		},
-		pipelineList: (list) => pipelineStore?.save(list),
+		pipelineList: hearPipelineList,
 		stats: (show) => statsSwitch.show(show),
 		labelSlot: (id, table, slot, generation) => pageLabels?.setSlot(id, table, slot, generation),
 		jobsWanted: (count) => growJobs?.(count),
@@ -4235,7 +4244,7 @@ async function startEngine(
 		engineThreads = [...threadRoles(mode)];
 		// A recording run gathers the words of every thread that draws, and publishes them where the
 		// tool that writes the build's list reads them.
-		const recording =
+		recording =
 			switches.permutations === 'record'
 				? new PermutationRecording(
 						renderThread === 'render-worker'
@@ -4264,7 +4273,7 @@ async function startEngine(
 		// page's stop once the page has shown every state that it offers.
 		if (recording && hold === undefined)
 			(globalThis as { __null3dStopRecording?: () => void }).__null3dStopRecording = stopRecording;
-		if (recording && renderThread === 'main') recordPermutations((word) => recording.heard(word));
+		if (recording && renderThread === 'main') recordPermutations((word) => recording?.heard(word));
 		if (renderThread === 'main') receiveMissingVariants(publishMissingWord);
 		if (renderThread === 'main') receiveUnavailableShaders(publishUnavailableShader);
 		// The dev server compares each word that the page draws with against the project's list.
@@ -4303,21 +4312,26 @@ async function startEngine(
 			expectedObjects,
 			gpuOcclusion: quality.settings.gpuOcclusion,
 		});
-		// A live start keeps the list of its first frame's pipelines, and builds the list that the last
-		// start at the same preset kept as soon as the thread that draws can. A hold, a replay and a
-		// recording of permutation words draw what they hold, so they neither read nor keep one.
-		if (hold === undefined && replay === undefined && !rendererSetup.recordPermutations) {
-			pipelineStore = new PipelineStore(
-				sketchKey(sketchUrl),
-				pipelineConditions(
-					tier,
-					device.shaderBits,
-					preset,
-					tier === 'webgl2' ? undefined : (report.webgpu.preferredCanvasFormat ?? undefined),
-				),
-			);
+		const conditions = pipelineConditions(
+			tier,
+			device.shaderBits,
+			preset,
+			tier === 'webgl2' ? undefined : (report.webgpu.preferredCanvasFormat ?? undefined),
+		);
+		// A recording keeps the first frame's pipeline list with its words, so one run writes both
+		// lists. A live start keeps the list of its first frame's pipelines, and builds the list that
+		// the last start at the same preset kept as soon as the thread that draws can. A hold, a
+		// replay and a recording of permutation words draw what they hold, so they neither read nor
+		// keep one.
+		if (recording) {
+			recording.setPipelineTarget(sketchKey(sketchUrl), conditions);
 			rendererSetup.keepBuilds = true;
-			if (!switches.freshBuilds) rendererSetup.earlyBuilds = pipelineStore.read();
+		}
+		if (hold === undefined && replay === undefined && !rendererSetup.recordPermutations) {
+			pipelineStore = new PipelineStore(sketchKey(sketchUrl), conditions);
+			rendererSetup.keepBuilds = true;
+			if (!switches.freshBuilds)
+				rendererSetup.earlyBuilds = pipelineStore.read() ?? shippedPipelineList(conditions);
 			// A start after enough stalls of earlier starts' builds ahead builds none.
 			stallNote = new BuildStallNote(sketchKey(sketchUrl));
 			stallNote.start(slots);
@@ -4471,7 +4485,7 @@ async function startEngine(
 				sketch,
 				...images,
 				presented: () => labels.update(),
-				listBuilds: rendererSetup.keepBuilds ? (list) => pipelineStore?.save(list) : undefined,
+				listBuilds: rendererSetup.keepBuilds ? hearPipelineList : undefined,
 				fail: (reason, facts) => gpuLost('the page', reason, facts),
 				gpuChanged,
 				fault: (error) => onFailure(failureError('the drawing on the page', messageOf(error))),

@@ -61,7 +61,11 @@ run('soft-switch', async () => {
 		frames.push(await settled());
 	}
 	const key = Object.keys(localStorage).find((name) => name.startsWith('null3d.pipelines'));
-	const stored = key && (JSON.parse(localStorage.getItem(key) as string) as { list: number[] });
+	const stored =
+		key &&
+		(JSON.parse(localStorage.getItem(key) as string) as {
+			list: { commands: unknown[]; softSun?: true };
+		});
 	channel.close();
 	await engine.destroy();
 	return {

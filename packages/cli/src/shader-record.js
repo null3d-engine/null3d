@@ -7,6 +7,7 @@ import { resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 import { switchedPath } from './page.js';
+import { recordedPipelineList } from './pipeline-lists.js';
 import { heldWarning, MISSED_GROUP, readLoading, waitForLoads } from './shader-loading.js';
 import { recordedWords } from './shader-words.js';
 
@@ -338,6 +339,7 @@ export async function loadSteps(file) {
  *   maxMs?: number,
  *   scrollDwell?: number,
  *   steps?: (context: { page: Page, log: (line: string) => void, path: string }) => Promise<void> | void,
+ *   onPipeline?: (entry: { sketch: string, conditions: string, list: { commands: { op: number, template: number | { key: string, place: number }, operands: number[] }[], softSun?: true } }) => void,
  * }} options
  * @returns {Promise<number[]>}
  */
@@ -345,7 +347,16 @@ async function recordPage(
 	browser,
 	base,
 	target,
-	{ click, log, liveMs = LIVE_MS, settleMs = SETTLE_MS, maxMs = MAX_MS, scrollDwell = 0, steps },
+	{
+		click,
+		log,
+		liveMs = LIVE_MS,
+		settleMs = SETTLE_MS,
+		maxMs = MAX_MS,
+		scrollDwell = 0,
+		steps,
+		onPipeline,
+	},
 ) {
 	// A server of the project may serve a local certificate, which this browser does not trust.
 	const tab = await browser.newPage({ ignoreHTTPSErrors: true });
@@ -390,6 +401,14 @@ async function recordPage(
 			}
 		}
 		const found = await recordedWords(tab);
+		if (onPipeline) {
+			const pipeline = await recordedPipelineList(tab);
+			if (!pipeline)
+				throw new Error(
+					'the page published no pipeline list. A page records one only when it draws its first frame.',
+				);
+			onPipeline(pipeline);
+		}
 		if (!target.live) {
 			// A held page names the groups that its loads start in the setup, which the held frame
 			// cannot make resident. The messages reach the page after the held result, so the state
@@ -428,6 +447,7 @@ async function recordPage(
  *   maxMs?: number,
  *   scrollDwell?: number,
  *   steps?: (context: { page: Page, log: (line: string) => void, path: string }) => Promise<void> | void,
+ *   onPipeline?: (entry: { sketch: string, conditions: string, list: { commands: { op: number, template: number | { key: string, place: number }, operands: number[] }[], softSun?: true } }) => void,
  *   log?: (line: string) => void,
  * }} options
  * @returns {Promise<number[]>}
@@ -444,6 +464,7 @@ export async function recordWords({
 	maxMs,
 	scrollDwell,
 	steps,
+	onPipeline,
 	log = console.log,
 }) {
 	const words = new Set(extra.map((word) => word >>> 0));
@@ -463,6 +484,7 @@ export async function recordWords({
 					maxMs,
 					scrollDwell,
 					steps,
+					onPipeline,
 				});
 			// A page that fails gets a second try, since a page that times out beside others is often
 			// slow rather than broken. A group that never became resident fails the run at once: a

@@ -149,7 +149,12 @@ import {
 	type WgslSource,
 } from './wgsl.ts';
 import { WgslModules } from './wgsl-modules.ts';
-import { WORDS_PATH, WordBuilds, type WordReports } from './word-builds.ts';
+import {
+	contentKey as sourceContentKey,
+	WORDS_PATH,
+	WordBuilds,
+	type WordReports,
+} from './word-builds.ts';
 import { directImports, workerPreloadPlugin } from './worker-preload.ts';
 
 export type { AssetOptions } from './assets.ts';
@@ -212,6 +217,14 @@ export interface Null3dPluginOptions {
 	 * WGSL that the project's own shaders share and import from.
 	 */
 	shaders?: ShaderOptions;
+	/**
+	 * The file that lists the pipelines that a page's first frame builds, as `bunx @null3d/cli
+	 * shaders record --pipelines` writes it, relative to Vite's root. The build ships the list with
+	 * the page, and a start with no stored list builds those pipelines ahead of their commands. The
+	 * build takes the file only when it is there. A list that the scene outgrew, or that another
+	 * version wrote, costs builds that no frame takes, never a wrong picture.
+	 */
+	pipelineList?: string;
 	/**
 	 * Write a copy of each of the build's files, compressed at Brotli's best quality, beside the file
 	 * with `.br` after its name, for a host that sends such copies. Many hosts compress on the fly at
@@ -1036,6 +1049,9 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 	let shaders = listedCompiler(wordBuilds.compiler, listedWords);
 	/** The modules of WGSL that the project's shaders share, in a project whose options list some. */
 	let shared: WgslModules | undefined;
+	/** The content key of a WGSL text and the shared modules that it reaches. */
+	const contentKeyOf = (source: string): Promise<string | undefined> =>
+		shared === undefined ? Promise.resolve(sourceContentKey(source)) : shared.contentKey(source);
 	/** The shared modules that the WGSL of each file reaches, by file. */
 	const sharedOf = new Map<string, readonly string[]>();
 	/**
@@ -1444,6 +1460,16 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 			const https = options.https
 				? httpsOptions(readCertificate(root, options.certDir ?? DEV_CERT_DIR), !!options.http2)
 				: undefined;
+			let pipelineText: string | undefined;
+			if (options.pipelineList !== undefined) {
+				const file = resolve(root, options.pipelineList);
+				if (existsSync(file))
+					try {
+						pipelineText = readFileSync(file, 'utf8');
+					} catch {
+						// A file that cannot be read ships no list.
+					}
+			}
 			return {
 				// Development checks stay in dev builds; release builds drop them as dead code.
 				define: {
@@ -1452,6 +1478,9 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 					...(options.urlSwitches === undefined
 						? {}
 						: { __NULL3D_URL_SWITCHES__: JSON.stringify(options.urlSwitches) }),
+					...(pipelineText === undefined
+						? {}
+						: { __NULL3D_PIPELINE_LISTS__: JSON.stringify(pipelineText) }),
 				},
 				server: {
 					headers: { ...ISOLATION_HEADERS },
@@ -1714,7 +1743,8 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 				}
 				const pack = new ShaderPack();
 				const builds = new ModuleBuilds(needsGlsl());
-				const value = builds.value(pack, compiled.shader, key);
+				const content = await contentKeyOf(text.replaceAll('\r\n', '\n'));
+				const value = builds.value(pack, compiled.shader, key, content);
 				return {
 					code: `export default ${value};\n${unpacker(pack)}${finishBuilds(id, builds)}`,
 					map: { mappings: '' },
@@ -1750,7 +1780,8 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 						const key = keyOf(file, path, literal);
 						if (key !== undefined) hot.remember(key, shader);
 						out ??= new MagicString(code);
-						out.overwrite(start, end, builds.value(pack, shader, key));
+						const content = await contentKeyOf(compiled.source.text);
+						out.overwrite(start, end, builds.value(pack, shader, key, content));
 					}
 					if (out && !pack.empty) out.append(`${unpacker(pack)}${finishBuilds(file, builds)}`);
 					if (keyOf(file, path) !== undefined && tagged.shaders.length > 0)

@@ -149,6 +149,7 @@ export interface Null3dPluginOptions {
 	certDir?: string;
 	http2?: boolean;
 	https?: boolean;
+	pipelineList?: string;
 	precompress?: boolean;
 	shaders?: ShaderOptions;
 	urlSwitches?: boolean;

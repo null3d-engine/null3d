@@ -17,6 +17,7 @@ import { controlViews, createControlBuffer, Slot } from '../../shared/control';
 import { type CustomShader, ImageTable } from '../../shared/images';
 import { createMetricsBuffer, type FrameRecorder } from '../../shared/metrics';
 import { type DeviceShaderSet, loadError } from '../device-shaders';
+import type { ListedCommand, PipelineList } from '../early-builds';
 import { WebGL2Backend } from './backend';
 
 /** A WebGL2 context without extensions that lists its calls; every program links. */
@@ -55,6 +56,19 @@ const stage = { source: '', uniformBlocks: [], textures: [] };
 const shader: ShaderVariants = {
 	table: { permutation: 0, wgsl: null, glsl: { main: { vertex: stage, fragment: stage } } },
 };
+
+/** A pipeline list from flat create commands: each op, then its operands after its id. */
+function earlyList(...words: number[]): PipelineList {
+	const commands: ListedCommand[] = [];
+	for (let i = 0; i < words.length; ) {
+		const op = words[i] as number;
+		const count = op === G.OP_CREATE_RENDER_PIPELINE ? 9 : 2;
+		const template = words[i + 1] as number;
+		commands.push({ op, template, operands: words.slice(i + 2, i + 1 + count) });
+		i += 1 + count;
+	}
+	return { commands };
+}
 
 function pipelineOperands(id: number, template: number): number[] {
 	return [id, template, 0, G.FORMAT_RGBA16_FLOAT, G.FORMAT_NONE, 1, 0, G.VERTEX_ALL, 0, 0];
@@ -165,7 +179,7 @@ describe('the WebGL2 compile queue', () => {
 		for (let k = 0; k < count; k++)
 			list.push(G.OP_CREATE_RENDER_PIPELINE, ...pipelineOperands(0, first + k).slice(1));
 		const before = links();
-		backend.buildEarly(Uint32Array.from(list));
+		backend.buildEarly(earlyList(...list));
 		expect(links() - before).toBe(0);
 	});
 

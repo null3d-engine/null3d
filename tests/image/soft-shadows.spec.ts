@@ -4,14 +4,14 @@
 // a list that fits what it drew, so the next one starts fast. A sun that turns soft and hard again
 // during play must reach the same pictures as a start of each kind.
 import { expect, type Page, test } from '@playwright/test';
-import { listsSoftSun } from '../../packages/engine/src/gpu/early-builds.ts';
+import { listsSoftSun, type PipelineList } from '../../packages/engine/src/gpu/early-builds.ts';
 import { pageResult } from '../lib/page-result.ts';
 
 interface SwitchResult {
 	error?: string;
 	tier: string;
 	frames: string[];
-	list: number[] | null;
+	list: PipelineList | null;
 	failures: string[];
 	warnings: string[];
 }
@@ -60,8 +60,8 @@ for (const { query, tier } of TIERS) {
 			const result = await visit(page, query, [size]);
 			expect(result.tier).toBe(tier);
 			// The list that the visit leaves says which edges it built.
-			expect(result.list?.length).toBeGreaterThan(0);
-			expect(listsSoftSun(result.list ?? [])).toBe(size > 0);
+			expect(result.list?.commands.length ?? 0).toBeGreaterThan(0);
+			expect(listsSoftSun(result.list ?? undefined)).toBe(size > 0);
 			visits.push({ soft: size > 0, frame: result.frames[0] as string });
 		}
 		const [fresh, , hard] = visits.map(({ frame }) => frame) as [string, string, string];
