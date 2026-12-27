@@ -6551,21 +6551,24 @@ export class Scene implements ViewHolder {
 	 * Gives the capsules whose soft shadows darken the ambient light where they stand: their patch
 	 * on the ground and on walls near them. `capsules` holds seven numbers for each one: the two
 	 * ends of its segment in world space in meters, `ax, ay, az, bx, by, bz`, then its radius in
-	 * meters. One upright capsule from a standing person's feet to their head, with a radius of
-	 * about 0.25 m and a height of about 1.6 m, is enough far away; two legs and a body look better
-	 * near the camera. `count` gives how many of the array's capsules draw, from 0 to all of them;
-	 * the default draws all of them.
+	 * meters. The ends are the centres of the capsule's two end spheres: an upright capsule for a
+	 * standing person has its bottom end about its radius above the ground, so the sphere rests on
+	 * the ground and covers the feet, and its top end about its radius below the top of the head.
+	 * A radius of about 0.25 m and a height of about 1.6 m are enough far away; two legs and a
+	 * body look better near the camera. `count` gives how many of the array's capsules draw, from
+	 * 0 to all of them; the default draws all of them.
 	 *
 	 * Each call replaces the capsules, so a sketch that moves people fills a typed array of its own
 	 * and passes it in each frame, and the call allocates nothing. Null or a count of 0 removes the
 	 * capsules. The patch darkens the sky's light and the bounce light alone, never the sun's
 	 * direct light, which the shadow map already handles, and fades to nothing about 1.5 m from
 	 * the capsule's surface. Where ambient occlusion already darkens a surface, the darker of the
-	 * two counts, so one shade is never counted twice. The shadows draw on every quality preset,
-	 * with or without ambient occlusion, and stay off on a device whose float render targets are
-	 * missing or where the page leaves out `'screen_light'`. Throws E1213 for a count out of
-	 * range, a radius that is not positive, or an array whose length is not a multiple of seven,
-	 * and E1203 for a number that is not finite.
+	 * two counts, so one shade is never counted twice. While ambient occlusion is on, its
+	 * `ao.intensity` scales the capsule shadows' darkening too. The shadows draw on every quality
+	 * preset, with or without ambient occlusion, and stay off on a device whose float render
+	 * targets are missing or where the page leaves out `'screen_light'`. Throws E1213 for a count
+	 * out of range or an array whose length is not a multiple of seven. Development builds throw
+	 * E1213 for a radius that is not positive and E1203 for a number that is not finite.
 	 */
 	setCapsuleShadows(capsules: ArrayLike<number> | null, count?: number): void {
 		const call = 'setCapsuleShadows';
@@ -6626,9 +6629,10 @@ export class Scene implements ViewHolder {
 			this.capsuleCapacity = capacity;
 			this.capsuleView = undefined;
 		}
+		if (capsules === null) return;
 		const view = this.capsuleArray();
 		const length = drawn * C.CAPSULE_FLOATS;
-		for (let k = 0; k < length; k++) view[k] = capsules![k] as number;
+		for (let k = 0; k < length; k++) view[k] = capsules[k] as number;
 		core.check(core.glue.setCapsules(drawn), call, undefined, true);
 		this.capsuleGiven = true;
 		if (this.capsuleStrength > 0) this.needCapsules();
@@ -6646,6 +6650,7 @@ export class Scene implements ViewHolder {
 		if (strength < 0 || strength > 1)
 			throw new EngineError('E1213', `${call}() got ${strength} for strength; it takes 0 to 1.`);
 		this.capsuleStrength = strength;
+		if (strength > 0 && this.capsuleGiven) this.needCapsules();
 		const { core } = this;
 		core.callValues()[0] = strength;
 		core.check(core.glue.setCapsuleStrength(), call, undefined, true);

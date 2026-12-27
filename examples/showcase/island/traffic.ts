@@ -3463,7 +3463,10 @@ export function createTraffic(
 	// follows the share that the person draws with, so the patch fades with them, and people past
 	// the reach draw none, where their patch would be a dot a pixel wide.
 	const CAPSULE_RADIUS = 0.25;
-	const CAPSULE_BOTTOM = 0.35;
+	// The ends of a capsule's segment are the centres of its end spheres, so the bottom end stands
+	// one radius above the ground: the sphere rests on it, covers the person's feet, and hands the
+	// floor a soft patch.
+	const CAPSULE_BOTTOM = CAPSULE_RADIUS;
 	const CAPSULE_TOP = 1.35;
 	const CAPSULE_REACH = 60;
 	const capsuleList = new Float32Array(plan.people.length * 7);

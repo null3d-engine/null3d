@@ -421,9 +421,9 @@ scene.setCapsuleShadows(capsules, count);
 scene.setCapsuleShadowStrength(0.6);
 ```
 
-`scene.setCapsuleShadows` takes seven numbers for each capsule: the two ends of its segment in world space in meters, then its radius. One upright capsule from a person's feet to their head, with a radius of about 0.25 m and a height of about 1.6 m, is enough far away; two legs and a body read better near the camera. `count` gives how many of the array's capsules draw, so a sketch fills a typed array of its own and passes it in each frame, and the call allocates nothing. `scene.setCapsuleShadowStrength` sets how much of the ambient light a capsule hides at most, from 0 to 1, and starts at 0.6. [The Scene API](../api/scene.md#capsule-shadows) describes the calls.
+`scene.setCapsuleShadows` takes seven numbers for each capsule: the two ends of its segment in world space in meters, then its radius. The ends are the centres of the capsule's two end spheres. For a standing person, put the bottom end about its radius above the ground, so the sphere rests on the ground and covers the feet, and the top end about its radius below the top of the head. A radius of about 0.25 m and a height of about 1.6 m are enough far away; two legs and a body read better near the camera. `count` gives how many of the array's capsules draw, so a sketch fills a typed array of its own and passes it in each frame, and the call allocates nothing. `scene.setCapsuleShadowStrength` sets how much of the ambient light a capsule hides at most, from 0 to 1, and starts at 0.6. While ambient occlusion is on, its `ao.intensity` scales the capsule shadows' darkening as well; at 0 they disappear. [The Scene API](../api/scene.md#capsule-shadows) describes the calls.
 
-The patch is darkest beside the capsule and fades to nothing about 1.5 m from its surface. A scene that gives no capsules adds no pass, no pipeline and no shader variant; the shader downloads when the sketch first gives capsules.
+The patch is darkest beside the capsule and fades to nothing about 1.5 m from its surface. A scene that gives no capsules adds no pass, no pipeline and no shader variant; the shader downloads when the sketch first gives capsules or raises the strength above 0.
 
 <details>
 <summary>Technical details: how capsule shadows draw</summary>
@@ -431,7 +431,7 @@ The patch is darkest beside the capsule and fades to nothing about 1.5 m from it
 1. Ambient occlusion's steps copy the scene's depth at half the render size, rebuild each surface's normal from the depth around it, and blur the occlusion. Capsule shadows draw after the blur, into the first channel of the same target.
 2. Each capsule draws one box around its segment, grown by its radius and the reach. At each pixel of the box the fragment rebuilds the surface's position from the depth copy and takes its normal from the horizon step. It finds the point of the capsule's segment nearest to the surface, treats it as the centre of a sphere of the capsule's radius, and writes the share of the ambient light that the sphere hides: the cosine between the normal and the direction to the centre, times the sphere's share of the sky at that distance, faded to nothing at the reach.
 3. The pass blends with the smaller of its value and the target's, and writes only the first channel. Where ambient occlusion already darkened a surface, the darker of the two counts, so one shade is never counted twice. The depth, the reflection length and the contact shadows stay as the blur wrote them.
-4. A surface inside or beside the capsule's own radius keeps its light, and its normal faces away from the segment, so a person does not darken their own body.
+4. A surface on or near the capsule's own surface keeps its light, and its normal faces away from the segment, so a person does not darken their own body. The hidden share fades in from nothing at the capsule's surface over a margin of about 8 cm, so a capsule that touches a surface leaves no hard ring where it meets it.
 
 </details>
 

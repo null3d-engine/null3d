@@ -12,9 +12,9 @@
 // the capsule's segment nearest to the surface, treats that point as the centre of a sphere of the
 // capsule's radius, and writes the share of the ambient light that the sphere hides: the cosine of
 // the angle between the surface's normal and the direction to the sphere's centre, times the
-// sphere's share of the sky at that distance, faded to nothing at the reach. The surface's own
-// capsule, such as the person's body, hides none of its own light: its normal faces away from the
-// segment, and a small margin around the capsule's radius keeps its pixels as they are.
+// sphere's share of the sky at that distance, faded to nothing at the reach. A surface on or very
+// near its own capsule, such as the person's body and feet, keeps its light: the hidden share fades
+// in from nothing at the capsule's surface over a margin, so a pixel beside it takes no step.
 //
 // Positions are in the camera's view space, from texture coordinates of the render size that count
 // from the top left. A texel of the steps stands for the pixel of the scene under its center.
@@ -58,9 +58,9 @@ struct Varyings {
     @location(1) @interpolate(flat, either) b: vec3f,
 }
 
-/// How near a surface inside or beside a capsule's own radius keeps its own light: the margin that
-/// a person's body keeps when it stands outside its capsule.
-const SELF_MARGIN: f32 = 0.02;
+/// How far outside a capsule's surface the hidden share fades in from nothing, which keeps a
+/// person's body and feet unshaded and softens the edge where a capsule meets a surface.
+const SELF_MARGIN: f32 = 0.08;
 
 /// The smallest squared distance that the share divides by, so a surface at the capsule's centre
 /// hides all of it without dividing by nothing.
@@ -158,16 +158,13 @@ fn fs(in: Varyings) -> @location(0) vec4f {
     let to_center = a + along * t - p;
     let square = max(dot(to_center, to_center), NEAREST);
     let distance = sqrt(square);
-    // A pixel inside or beside the capsule's own surface keeps its light, so a person does not
-    // darken their own body.
-    if distance < radius + SELF_MARGIN {
-        return vec4f(1.0);
-    }
     let toward = to_center / distance;
     let open = max(dot(normal, toward), 0.0);
-    // The share of the sky that a sphere at the nearest point hides, faded to nothing at the reach.
+    // The share of the sky that a sphere at the nearest point hides, faded in from the capsule's
+    // own surface and out to nothing at the reach.
     let reach = max(settings.values.y, 1e-3);
+    let near = smoothstep(radius, radius + SELF_MARGIN, distance);
     let fade = 1.0 - smoothstep(0.0, reach, distance - radius);
-    let hidden = clamp(open * radius * radius / square * fade * settings.values.x, 0.0, 1.0);
+    let hidden = clamp(open * radius * radius / square * near * fade * settings.values.x, 0.0, 1.0);
     return vec4f(1.0 - hidden);
 }

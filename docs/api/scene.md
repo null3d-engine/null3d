@@ -182,13 +182,15 @@ A decal is a mesh of `geometry.box()` with a `materials.decal` material, which p
 
 `scene.setCapsuleShadows(capsules, count)` gives the capsules whose soft shadows darken the ambient light on the ground and on walls near them: [Capsule shadows](../concepts/post-processing.md#capsule-shadows). `capsules` holds seven numbers for each capsule: the two ends of its segment in world space in meters, `ax, ay, az, bx, by, bz`, then its radius in meters. `count` is how many of the array's capsules draw, from 0 to all of them. Each call replaces the capsules, so a sketch fills a typed array of its own and passes it in each frame, and the call allocates nothing. Null or a count of 0 removes them.
 
+The two ends are the centres of the capsule's two end spheres. For a standing person, put the bottom end about its radius above the ground, so the sphere rests on the ground and covers the feet, and the top end about its radius below the top of the head.
+
 ```ts
 const capsules = new Float32Array(18 * 7);
-// Each frame: write x, y, z of each person's feet and head, then the radius.
+// Each frame: write x, y, z of each end sphere's centre, bottom then top, then the radius.
 scene.setCapsuleShadows(capsules, people);
 ```
 
-`scene.setCapsuleShadowStrength(strength)` sets how much of the ambient light a capsule hides at most, from 0 to 1. It starts at 0.6 and stays until another call sets it; 0 turns the shadows off. The patch darkens the sky's light and the bounce light alone, never the sun's direct light, which the shadow map already handles. Where ambient occlusion already darkens a surface, the darker of the two counts, so one shade is never counted twice. The shadows draw on every quality preset, with or without ambient occlusion. They stay off on a device whose float render targets are missing, and where the page leaves out `'screen_light'`.
+`scene.setCapsuleShadowStrength(strength)` sets how much of the ambient light a capsule hides at most, from 0 to 1. It starts at 0.6 and stays until another call sets it; 0 turns the shadows off. The patch darkens the sky's light and the bounce light alone, never the sun's direct light, which the shadow map already handles. Where ambient occlusion already darkens a surface, the darker of the two counts, so one shade is never counted twice. While ambient occlusion is on, its `ao.intensity` scales the capsule shadows' darkening as well; at 0 they disappear. The shadows draw on every quality preset, with or without ambient occlusion. They stay off on a device whose float render targets are missing, and where the page leaves out `'screen_light'`.
 
 ## Drawing every mesh with one material
 

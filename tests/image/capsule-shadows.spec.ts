@@ -2,8 +2,11 @@
 // (tests/pages/sketches/capsule-shadows-sketch.ts). With ambient light alone, the floor around
 // the capsule is darker than without it, and the patch fades out with no hard edge. With the sun
 // alone and no ambient light the picture does not change, since the patch darkens the sky's light
-// and never the sun's. A wall right in front of the capsule, and a floor far below it, take no
-// patch. With no capsules, or a strength of 0, the picture stays as it was to the byte.
+// and never the sun's. A wall right in front of the capsule, a floor far below it, and a slab
+// under the capsule's feet take no patch. With no capsules, or a strength of 0, the picture stays
+// as it was to the byte, and a blended sheet beside the capsule draws the same. With ambient
+// occlusion on, the darker of the occlusion and the capsule counts, ambient occlusion's intensity
+// scales the patch, and bounce light and contact shadows keep their values.
 import { expect, type Page, test } from '@playwright/test';
 import { imageRuns } from '../lib/images.ts';
 import { pageResult } from '../lib/page-result.ts';
@@ -222,5 +225,191 @@ for (const tier of ['webgpu', 'compat', 'webgl2']) {
 		const plain = await picture(page, pathOf(tier, ''));
 		const off = await picture(page, pathOf(tier, '?capsules&strength=0'));
 		expect(differences(plain, off), 'pixels a strength of 0 changed').toBe(0);
+	});
+
+	test(`capsule shadows fade softly with the bottom end at its radius and just above it on ${tier}`, async ({
+		page,
+	}) => {
+		test.setTimeout(180_000);
+		const plain = await picture(page, pathOf(tier, ''));
+		for (const at of ['radius', '0.3']) {
+			const shaded = await picture(page, pathOf(tier, `?capsules&at=${at}`));
+			const patch = patchOf(plain, shaded);
+			console.log(
+				`CAPSULE at ${at} ${tier}: most ${patch.most.toFixed(1)} levels, ${patch.changed} changed pixels, step ${patch.step.toFixed(1)}, rim ${patch.rim.toFixed(1)}`,
+			);
+			expect(patch.changed, `${at}: pixels the patch changes`).toBeGreaterThan(200);
+			expect(patch.most, `${at}: the darkest pixel of the patch`).toBeGreaterThan(6);
+			expect(patch.step, `${at}: the largest step between neighbors`).toBeLessThan(6);
+			expect(patch.rim, `${at}: darkening where the patch meets unchanged floor`).toBeLessThan(4);
+		}
+	});
+
+	test(`capsule shadows leave a slab under the capsule's feet unchanged on ${tier}`, async ({
+		page,
+	}) => {
+		test.setTimeout(180_000);
+		const plain = await picture(page, pathOf(tier, ''));
+		const body = await picture(page, pathOf(tier, '?body&at=radius'));
+		const shaded = await picture(page, pathOf(tier, '?body&at=radius&capsules'));
+		const { width, height } = body;
+		const isBody = (x: number, y: number) => light(plain, x, y) - light(body, x, y) > 5;
+		let bodyPixels = 0;
+		let changed = 0;
+		let most = 0;
+		for (let y = 3; y < height - 3; y++)
+			for (let x = 3; x < width - 3; x++) {
+				if (!isBody(x, y)) continue;
+				let solid = true;
+				for (let dy = -3; dy <= 3 && solid; dy++)
+					for (let dx = -3; dx <= 3 && solid; dx++) solid = isBody(x + dx, y + dy);
+				if (!solid) continue;
+				bodyPixels++;
+				const p = 4 * (y * width + x);
+				const delta = (c: number) =>
+					Math.abs((body.pixels[p + c] as number) - (shaded.pixels[p + c] as number));
+				most = Math.max(most, delta(0), delta(1), delta(2));
+				if (delta(0) > 2 || delta(1) > 2 || delta(2) > 2) changed++;
+			}
+		expect(bodyPixels, 'the body slab covers part of the picture').toBeGreaterThan(150);
+		console.log(
+			`CAPSULE body ${tier}: ${bodyPixels} pixels, most ${most} levels, ${changed} changed`,
+		);
+		expect(changed, 'pixels the patch changed on the slab at the feet').toBe(0);
+		const floorPatch = patchOf(plain, shaded);
+		expect(
+			floorPatch.changed,
+			'pixels the patch changes on the floor around the slab',
+		).toBeGreaterThan(100);
+	});
+
+	test(`capsule shadows count the darker of ambient occlusion and the capsule on ${tier}`, async ({
+		page,
+	}) => {
+		test.setTimeout(180_000);
+		const plain = await picture(page, pathOf(tier, '?wall&near=1.35'));
+		const aoOnly = await picture(page, pathOf(tier, '?wall&near=1.35&ao'));
+		const capOnly = await picture(page, pathOf(tier, '?wall&near=1.35&capsules'));
+		const both = await picture(page, pathOf(tier, '?wall&near=1.35&ao&capsules'));
+		const { width, height } = plain;
+		const dark = (image: Picture, x: number, y: number) => light(plain, x, y) - light(image, x, y);
+		let overlap = 0;
+		let excess = 0;
+		let smaller = 0;
+		let strong = 0;
+		let strongChanged = 0;
+		for (let y = 0; y < height; y++)
+			for (let x = 0; x < width; x++) {
+				const ao = dark(aoOnly, x, y);
+				const cap = dark(capOnly, x, y);
+				const sum = dark(both, x, y);
+				if (ao > 6 && cap > 4) {
+					overlap++;
+					excess += sum - Math.max(ao, cap);
+					smaller += Math.min(ao, cap);
+				}
+				if (ao > cap + 6) {
+					strong++;
+					for (const [dx, dy] of [
+						[0, 0],
+						[1, 0],
+						[-1, 0],
+						[0, 1],
+						[0, -1],
+					] as const) {
+						const nx = x + dx;
+						const ny = y + dy;
+						if (nx < 0 || ny < 0 || nx >= width || ny >= height) continue;
+						if (Math.abs(light(aoOnly, nx, ny) - light(both, nx, ny)) > 2) {
+							strongChanged++;
+							break;
+						}
+					}
+				}
+			}
+		console.log(
+			`CAPSULE ao ${tier}: ${overlap} overlap pixels, excess ${(excess / Math.max(overlap, 1)).toFixed(2)} against smaller ${(smaller / Math.max(overlap, 1)).toFixed(2)}, ${strong} strong ao pixels, ${strongChanged} changed`,
+		);
+		expect(overlap, 'pixels where both ambient occlusion and the capsule darken').toBeGreaterThan(
+			50,
+		);
+		expect(
+			excess / overlap,
+			'the combined darkening past the darker of the two: a product blend adds the smaller',
+		).toBeLessThan(0.35 * (smaller / overlap));
+		expect(strong, 'pixels where ambient occlusion is clearly darker').toBeGreaterThan(20);
+		expect(strongChanged, 'pixels ambient occlusion darkened that the capsule changed').toBe(0);
+	});
+
+	test(`capsule shadows follow ambient occlusion's intensity on ${tier}`, async ({ page }) => {
+		test.setTimeout(180_000);
+		const plain = await picture(page, pathOf(tier, '?ao'));
+		const full = await picture(page, pathOf(tier, '?ao&capsules'));
+		const half = await picture(page, pathOf(tier, '?ao&intensity=0.5&capsules'));
+		const zero = await picture(page, pathOf(tier, '?ao&intensity=0&capsules'));
+		const zeroPlain = await picture(page, pathOf(tier, '?ao&intensity=0'));
+		const fullPatch = patchOf(plain, full);
+		const halfPatch = patchOf(plain, half);
+		console.log(
+			`CAPSULE intensity ${tier}: full ${fullPatch.most.toFixed(1)} levels, half ${halfPatch.most.toFixed(1)} levels`,
+		);
+		expect(fullPatch.most, 'the capsule patch at intensity 1').toBeGreaterThan(8);
+		const ratio = halfPatch.most / fullPatch.most;
+		expect(ratio, 'the patch at half intensity against full').toBeGreaterThan(0.25);
+		expect(ratio, 'the patch at half intensity against full').toBeLessThan(0.8);
+		expect(differences(zeroPlain, zero), 'pixels the patch changed at intensity 0').toBe(0);
+	});
+
+	test(`capsule shadows leave a sunlit scene with bounce light and contact shadows unchanged on ${tier}`, async ({
+		page,
+	}) => {
+		test.setTimeout(180_000);
+		const plain = await picture(page, pathOf(tier, '?sun&bounce'));
+		const shaded = await picture(page, pathOf(tier, '?sun&bounce&capsules'));
+		expect(differences(plain, shaded), 'pixels the patch changed under the sun').toBe(0);
+		const wallPlain = await picture(page, pathOf(tier, '?wall&ao&bounce'));
+		const wallShaded = await picture(page, pathOf(tier, '?wall&ao&bounce&capsules'));
+		expect(
+			differences(wallPlain, wallShaded),
+			'pixels the patch changed with ambient occlusion, bounce light and contact shadows',
+		).toBeGreaterThan(100);
+	});
+
+	test(`capsule shadows leave a blended sheet beside the capsule unchanged on ${tier}`, async ({
+		page,
+	}) => {
+		test.setTimeout(180_000);
+		const floor = await picture(page, pathOf(tier, ''));
+		const plain = await picture(page, pathOf(tier, '?sheet'));
+		const shaded = await picture(page, pathOf(tier, '?sheet&capsules'));
+		const { width, height } = plain;
+		const isSheet = (x: number, y: number) => {
+			const p = 4 * (y * width + x);
+			return (
+				Math.abs((floor.pixels[p] as number) - (plain.pixels[p] as number)) > 4 ||
+				Math.abs((floor.pixels[p + 1] as number) - (plain.pixels[p + 1] as number)) > 4 ||
+				Math.abs((floor.pixels[p + 2] as number) - (plain.pixels[p + 2] as number)) > 4
+			);
+		};
+		let sheet = 0;
+		let changed = 0;
+		let most = 0;
+		for (let y = 3; y < height - 3; y++)
+			for (let x = 3; x < width - 3; x++) {
+				if (!isSheet(x, y)) continue;
+				let solid = true;
+				for (let dy = -3; dy <= 3 && solid; dy++)
+					for (let dx = -3; dx <= 3 && solid; dx++) solid = isSheet(x + dx, y + dy);
+				if (!solid) continue;
+				sheet++;
+				const p = 4 * (y * width + x);
+				const delta = (c: number) =>
+					Math.abs((plain.pixels[p + c] as number) - (shaded.pixels[p + c] as number));
+				most = Math.max(most, delta(0), delta(1), delta(2));
+				if (delta(0) > 0 || delta(1) > 0 || delta(2) > 0) changed++;
+			}
+		console.log(`CAPSULE sheet ${tier}: ${sheet} pixels, most ${most} levels, ${changed} changed`);
+		expect(sheet, 'the blended sheet covers part of the picture').toBeGreaterThan(1000);
+		expect(changed, 'pixels of the blended sheet changed by a capsule').toBe(0);
 	});
 }

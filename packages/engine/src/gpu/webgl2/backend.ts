@@ -3953,6 +3953,10 @@ export class WebGL2Backend implements ViewHolder {
 	 */
 	private setBlend(mode: number): void {
 		const gl = this.gl;
+		// The smallest mode sets GL's equation, which every later blend would keep: restore it
+		// when leaving that mode, including for a pipeline that turns blending off.
+		if (this.blend === G.STATE_BLEND_MIN && mode !== G.STATE_BLEND_MIN)
+			gl.blendEquationSeparate(gl.FUNC_ADD, gl.FUNC_ADD);
 		if (!mode) gl.disable(gl.BLEND);
 		else {
 			if (!this.blend) gl.enable(gl.BLEND);
@@ -3960,7 +3964,6 @@ export class WebGL2Backend implements ViewHolder {
 				gl.blendEquationSeparate(gl.MIN, gl.FUNC_ADD);
 				gl.blendFunc(gl.ONE, gl.ONE);
 			} else {
-				if (this.blend === G.STATE_BLEND_MIN) gl.blendEquationSeparate(gl.FUNC_ADD, gl.FUNC_ADD);
 				if (mode === G.STATE_BLEND_ADDITIVE) gl.blendFunc(gl.ONE, gl.ONE);
 				else if (mode === G.STATE_BLEND_MULTIPLY)
 					gl.blendFuncSeparate(gl.DST_COLOR, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE);
