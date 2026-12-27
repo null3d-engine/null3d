@@ -278,6 +278,11 @@ const PRESET_LAID = [150, 350, 1000, 16_384] as const;
 interface Distances {
 	host: FeatureHost;
 	feature: FeatureHandle;
+	/**
+	 * The settings that a frame reads, in the order draw distance, shadow distance, resting shadow
+	 * distance and laid leaves. The quality callback writes them, so a frame reads no getter.
+	 */
+	values: Float64Array;
 	/** The sets of leaves that read them. */
 	sets: number;
 }
@@ -711,26 +716,31 @@ function fillRows(
 	first: number,
 	count: number,
 ): number {
-	const side = block[at + SIDE] as number;
+	const side = (block[at + SIDE] as number) | 0;
 	const cell = block[at + CELL] as number;
 	const heights = block[at + HEIGHT_AT] as number;
 	const flows = block[at + FLOW_AT] as number;
 	const wets = block[at + WET_AT] as number;
 	const lost = at + LOST;
 	if (first === 0) {
-		block[lost] = Number.POSITIVE_INFINITY;
-		for (let k = 0; k < waters.length; k++)
-			block[lost] = Math.min(block[lost] as number, (waters[k] as LeafWater).level);
+		let level = Number.POSITIVE_INFINITY;
+		for (let k = 0; k < waters.length; k++) {
+			const water = (waters[k] as LeafWater).level;
+			if (water < level) level = water;
+		}
+		block[lost] = level;
 	}
-	const end = Math.min(side, first + count);
+	const end = (side < first + count ? side : first + count) | 0;
 	for (let j = first; j < end; j++) {
 		const z = (block[at + CORNER_Z] as number) + j * cell;
 		for (let i = 0; i < side; i++) {
 			const x = (block[at + CORNER] as number) + i * cell;
 			const n = j * side + i;
 			const y = ground.height(x, z);
-			block[heights + n] = Number.isFinite(y) ? y : Number.NaN;
-			if (y < (block[lost] as number) && Number.isFinite(y)) block[lost] = y;
+			// A finite height lies between the infinities, which leaves NaN out too.
+			const finite = y > Number.NEGATIVE_INFINITY && y < Number.POSITIVE_INFINITY;
+			block[heights + n] = finite ? y : Number.NaN;
+			if (finite && y < (block[lost] as number)) block[lost] = y;
 			const water = waterOver(waters, x, z);
 			block[wets + n] = water;
 			block[flows + n * 2] = water > 0 ? FLOW[0] : 0;
@@ -739,7 +749,8 @@ function fillRows(
 	}
 	if (end < side) return end;
 	const lowest = block[lost] as number;
-	block[lost] = (Number.isFinite(lowest) ? lowest : 0) - 12;
+	const known = lowest > Number.NEGATIVE_INFINITY && lowest < Number.POSITIVE_INFINITY;
+	block[lost] = (known ? lowest : 0) - 12;
 	return 0;
 }
 
@@ -800,6 +811,7 @@ function takeDistances(ctx: SketchContext): Distances {
 		page: ctx.page,
 		namespace: NAMESPACE,
 	});
+	const values = known?.values ?? new Float64Array(4);
 	const feature = host.add(
 		defineFeature({
 			name: 'leaves',
@@ -812,9 +824,15 @@ function takeDistances(ctx: SketchContext): Distances {
 				},
 				laidLeaves: { presets: PRESET_LAID, values: { min: 0, max: MOST_LEAVES } },
 			},
+			quality: (_preset, _settings, own) => {
+				values[0] = own.settings.drawDistance as number;
+				values[1] = own.settings.shadowDistance as number;
+				values[2] = own.settings.restingShadowDistance as number;
+				values[3] = own.settings.laidLeaves as number;
+			},
 		}),
 	);
-	const shared = Object.assign(known ?? { sets: 0 }, { host, feature });
+	const shared = Object.assign(known ?? { sets: 0 }, { host, feature, values });
 	shared.sets++;
 	DISTANCES.set(ctx.quality, shared);
 	return shared;
@@ -848,7 +866,7 @@ function leaveDistances(ctx: SketchContext, shared: Distances): void {
  */
 export async function createLeaves(ctx: SketchContext, options: LeavesOptions): Promise<Leaves> {
 	check(options);
-	const start = leavesBlock(options, stepAt(ctx.time.now));
+	const start = leavesBlock(options, stepAt(ctx.time));
 	writeLeafAir(start, options.wind);
 	const { block, module } = await runTask<StartedLeaves>(LEAVES_TASK, start, [start.buffer]);
 	const { exports } = await WebAssembly.instantiate(module, {});
@@ -861,8 +879,15 @@ export async function createLeaves(ctx: SketchContext, options: LeavesOptions): 
 	}
 }
 
-/** The step that the leaves stand at, at a time of the sketch. */
-const stepAt = (time: number): number => Math.ceil(time * L.RATE - 1e-6);
+/**
+ * The step that the leaves stand at, at the sketch's time. It takes the clock and gives a whole
+ * number, since the browser makes an object for a fraction that a call passes.
+ */
+const stepAt = (time: { readonly now: number }): number => {
+	const scaled = time.now * L.RATE - 1e-6;
+	const whole = scaled | 0;
+	return scaled > whole ? whole + 1 : whole;
+};
 
 /** Destroys what a set of leaves made, the newest first. */
 function destroyAll(own: { destroy(): void }[]): void {
@@ -881,8 +906,8 @@ export function showLeaves(
 	own: { destroy(): void }[],
 ): Leaves {
 	const { scene, time } = ctx;
-	const count = ready[L.H_COUNT] as number;
-	const moving = ready[L.H_MOVING] as number;
+	const count = (ready[L.H_COUNT] as number) | 0;
+	const moving = (ready[L.H_MOVING] as number) | 0;
 	const at = leaves.leaves_block(ready.length);
 	new Float32Array(leaves.memory.buffer, at, ready.length).set(ready);
 	const rowsAt = leaves.leaves_rows();
@@ -958,6 +983,9 @@ export function showLeaves(
 	};
 	const veins = options.veins ?? 1;
 	const { under } = options;
+	// The tremble amount crosses to the material as the first place of a list, which passes no
+	// fraction across a call.
+	const trembleValue: [number, number, number, number] = [0, 0, 0, 0];
 	// The veins need texture coordinates, which a mesh of the page's own may not have.
 	const drawn = hasOwnLook(options)
 		? made(
@@ -969,7 +997,7 @@ export function showLeaves(
 						veins,
 						under: under === undefined ? [0, 0, 0] : linearOf(under),
 						painted: under === undefined ? 0 : 1,
-						trembles: 0,
+						trembles: trembleValue,
 					},
 					vertexColors: !options.mesh,
 				}),
@@ -1021,16 +1049,16 @@ export function showLeaves(
 	const wanted = new Float64Array(4);
 	const reached = new Float64Array(4);
 	const setRanges = () => {
-		// Each setting is read by its own name: the browser makes an object of a fraction that it reads
-		// by a key from a list.
-		const { settings } = shared.feature;
-		wanted[0] = settings.drawDistance as number;
-		wanted[1] = settings.restingShadowDistance as number;
-		wanted[2] = settings.drawDistance as number;
-		wanted[3] = settings.shadowDistance as number;
+		const { values } = shared;
+		wanted[0] = values[0] as number;
+		wanted[1] = values[2] as number;
+		wanted[2] = values[0] as number;
+		wanted[3] = values[1] as number;
 		for (let k = 0; k < ranges.length; k++) {
 			const range = ranges[k] as (typeof ranges)[number];
-			const to = Math.min(wanted[k] as number, wanted[0] as number);
+			const reach = wanted[k] as number;
+			const most = wanted[0] as number;
+			const to = reach < most ? reach : most;
 			const rows = to > 0 ? (range.rests ? (block[L.H_USED] as number) : moving) : 0;
 			if (rows !== range.rows) range.batch?.setActiveCount(rows);
 			if (to !== reached[k] && to > 0) range.batch?.setDrawRange(0, to);
@@ -1038,9 +1066,9 @@ export function showLeaves(
 			range.rows = rows;
 		}
 	};
-	/** How much the leaves tremble. A list holds it, because a number that a closure keeps takes memory
-	 * at each change. */
-	const trembles = new Float32Array(1);
+	/** How much the leaves tremble, the last sent and the one being worked out. A store to a float
+	 * list rounds to the shader's precision without a call, and holds the numbers out of closures. */
+	const trembles = new Float32Array(2);
 	/** Tells the shader how much the wind shakes the leaves near the camera. */
 	const tremble = () => {
 		input[0] = eye[0] as number;
@@ -1048,10 +1076,13 @@ export function showLeaves(
 		input[2] = time.now;
 		leaves.leaves_wind();
 		const wind = input[0] as number;
-		const now = Math.fround(Math.min(1, Math.max(0, (wind - TREMBLES[0]) / TREMBLES[1])));
+		const x = (wind - TREMBLES[0]) / TREMBLES[1];
+		trembles[1] = x <= 0 ? 0 : x >= 1 ? 1 : x;
+		const now = trembles[1] as number;
 		if (now === trembles[0]) return;
 		trembles[0] = now;
-		drawn?.setUniform('trembles', now);
+		trembleValue[0] = now;
+		if (drawn) drawn.setUniform('trembles', trembleValue);
 	};
 
 	/** Copies one row's numbers of a kind into a batch of the leaves at rest. */
@@ -1064,16 +1095,26 @@ export function showLeaves(
 	let row = 0;
 	/** Shows the laid leaves near the camera, and fills up to `samples` of the next map there. */
 	const near = (samples: number): boolean => {
-		const { drawDistance, laidLeaves } = shared.feature.settings;
+		const { values } = shared;
+		const drawDistance = values[0] as number;
+		const laidLeaves = values[3] as number;
 		for (let k = 0; k < 3; k++) input[k] = eye[k] as number;
-		input[3] = drawDistance as number;
-		input[4] = laidLeaves as number;
+		input[3] = drawDistance;
+		input[4] = laidLeaves;
 		const wants = leaves.leaves_near();
 		if (wants !== filling) row = 0;
 		filling = wants;
 		if (wants === 0) return false;
-		const place = (block[L.H_PLACE_AT] as number) + (wants - 1) * L.PLACE;
-		const rows = Math.max(1, Math.round(samples / (block[place + SIDE] as number)));
+		const place = ((block[L.H_PLACE_AT] as number) | 0) + (wants - 1) * L.PLACE;
+		const side = (block[place + SIDE] as number) | 0;
+		// A frame's fill takes a whole number of rows, worked out without a call that would box the
+		// fraction; an endless fill keeps the endless count.
+		let rows: number;
+		if (samples === Number.POSITIVE_INFINITY) rows = samples;
+		else {
+			rows = ((samples + side / 2) / side) | 0;
+			if (rows < 1) rows = 1;
+		}
 		row = fillRows(block, place, ground, waters, row, rows);
 		if (row === 0) {
 			leaves.leaves_mapped(wants);
@@ -1090,7 +1131,7 @@ export function showLeaves(
 		if (options.laid?.length) near(SAMPLES_A_FRAME);
 		setRanges();
 		if (drawn) tremble();
-		active = leaves.leaves_run(stepAt(time.now));
+		active = leaves.leaves_run(stepAt(time));
 		input[0] = time.now;
 		const changes = leaves.leaves_draw();
 		for (let k = 0; k < changes; k++) {

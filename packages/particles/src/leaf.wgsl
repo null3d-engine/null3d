@@ -19,8 +19,9 @@ struct Uniforms {
     // The color of the undersides, and 1 where the page gives one.
     under: vec3f,
     painted: f32,
-    // How much the wind shakes the leaves, from 0 to 1.
-    trembles: f32,
+    // How much the wind shakes the leaves, from 0 to 1, in the first place of a vector so that a
+    // frame gives it as a list, which passes no fraction across a call.
+    trembles: vec4f,
 }
 
 /// Half the width of a rib at the joint and of a side vein, as shares of the coordinates.
@@ -118,7 +119,7 @@ fn vertexOffset(input: VertexInput) -> vec3f {
     let phase = frame.time * (PACE.x + PACE.y * own) + own * 40.0;
     let shake = (0.5 + 0.5 * sin(phase)) * (0.5 + 0.5 * sin(phase * 0.23 + 2.0));
     let lifts = max(0.0, dot(input.position.xz, vec2f(cos(own * 50.0), sin(own * 50.0))));
-    return vec3f(0.0, material.trembles * TREMBLE * shake * lifts, 0.0);
+    return vec3f(0.0, material.trembles.x * TREMBLE * shake * lifts, 0.0);
 }
 
 fn surface(input: SurfaceInput) -> Surface {
