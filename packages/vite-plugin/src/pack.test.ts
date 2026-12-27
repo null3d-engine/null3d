@@ -367,8 +367,12 @@ const SHARE = process.env.NULL3D_PACK_SHARE || undefined;
 /** The parts that the modules split into, 1 without a share. */
 const PARTS = SHARE ? Number(SHARE.split('/')[1]) : 1;
 
-/** The time that compiling every module of the repository may take on a CI runner. */
-const COMPILE_ALL_MS = scaledBudget(600_000);
+/**
+ * The time that compiling every module of the repository may take on a CI runner. A part holds
+ * more build weight since the Creek and Island work added its modules: 61.4 against 42.1, so a
+ * part that took up to 7.1 minutes on main's cache takes up to about 10.5 minutes cold.
+ */
+const COMPILE_ALL_MS = scaledBudget(900_000);
 
 /** A module's compiled shaders, as the plugin compiles them. Shaders that do not compile are left out. */
 async function compiledShaders(file: string, compiler: ShaderCompiler): Promise<CompiledWgsl[]> {
