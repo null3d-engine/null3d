@@ -16,6 +16,7 @@ import {
 	LAYOUT_BACKGROUND_LAYER,
 	LAYOUT_BLOOM,
 	LAYOUT_BOUNCE,
+	LAYOUT_CAPSULE,
 	LAYOUT_CLOUD_HISTORY,
 	LAYOUT_CLOUDS,
 	LAYOUT_CLOUDS_ATMOSPHERE,
@@ -100,8 +101,10 @@ import {
 	STATE_ALPHA_TO_COVERAGE,
 	STATE_BLEND,
 	STATE_BLEND_ADDITIVE,
+	STATE_BLEND_MIN,
 	STATE_BLEND_MULTIPLY,
 	STATE_BLEND_NORMAL,
+	STATE_COLOR_RED_ONLY,
 	STATE_CULL_FRONT,
 	STATE_CULL_NONE,
 	STATE_DEPTH_EQUAL,
@@ -131,6 +134,7 @@ import {
 	TEMPLATE_BOUNCE_ESTIMATE,
 	TEMPLATE_BOUNCE_MEASURE,
 	TEMPLATE_BOUNCE_TRACE,
+	TEMPLATE_CAPSULE,
 	TEMPLATE_CLOUD_MARCH,
 	TEMPLATE_CLOUD_MARCH_ATMOSPHERE,
 	TEMPLATE_CLOUD_MARCH_LAYERS,
@@ -258,6 +262,7 @@ import type {
 import type { CustomShader } from '../../shared/images';
 import type { LeftOutPart } from '../../shared/left-out';
 import type { BuildQueue } from '../build-queue';
+import { CAPSULE_RECORDS } from '../capsule-records';
 import { debugShader } from '../debug-shaders';
 import { LINE_VERTICES } from '../line-vertices';
 import { PARTICLE_RECORDS } from '../particle-records';
@@ -644,6 +649,10 @@ const BLENDS: Readonly<Record<number, GPUBlendState>> = {
 		color: { srcFactor: 'dst', dstFactor: 'one-minus-src-alpha' },
 		alpha: { srcFactor: 'zero', dstFactor: 'one' },
 	},
+	[STATE_BLEND_MIN]: {
+		color: { srcFactor: 'one', dstFactor: 'one', operation: 'min' },
+		alpha: { srcFactor: 'one', dstFactor: 'one', operation: 'min' },
+	},
 };
 
 /** The formats whose mip levels the GPU makes: 8-bit color, as the draw list allows. */
@@ -664,8 +673,10 @@ function colorTargets(
 	permutation: number,
 	stateFlags: number,
 ): GPUColorTargetState[] {
-	const blend = BLENDS[stateFlags & STATE_BLEND];
-	const writeMask = stateFlags & STATE_NO_COLOR_WRITE ? 0 : ALL_CHANNELS;
+	const blend =
+		stateFlags & STATE_BLEND_MIN ? BLENDS[STATE_BLEND_MIN] : BLENDS[stateFlags & STATE_BLEND];
+	const writeMask =
+		stateFlags & STATE_NO_COLOR_WRITE ? 0 : stateFlags & STATE_COLOR_RED_ONLY ? 1 : ALL_CHANNELS;
 	const first: GPUColorTargetState = { format: colorFormat, blend, writeMask };
 	const two = (permutation & PERMUTATION_WEIGHTED) !== 0 || template === TEMPLATE_WEIGHTED_DEPTH;
 	return two ? [first, { format: 'r16float', blend, writeMask }] : [first];
@@ -1360,6 +1371,17 @@ export class Pipelines {
 				texture: { sampleType: 'unfilterable-float', viewDimension: '2d-array' },
 			},
 		]);
+		// Capsule shadows read their settings in the vertex shader too, which sizes each capsule's
+		// box and places it, then the depth copy and the horizon step's target in the fragment.
+		this.defineLayout(LAYOUT_CAPSULE, 'capsule shadows', [
+			{
+				binding: 0,
+				visibility: GPUShaderStage.VERTEX | fragment,
+				buffer: { type: 'uniform' },
+			},
+			unfiltered(1),
+			unfiltered(2),
+		]);
 		// Screen-space reflections' steps read every texture with textureLoad too: a level of the
 		// depth pyramid reads the level below it, and the trace ambient occlusion's depth copy and
 		// the pyramid's six levels above it.
@@ -1867,6 +1889,14 @@ export class Pipelines {
 		] as const) {
 			this.defineTemplate(id, { label, shader, pipeline, layouts: [layout], vertexBuffers: [] });
 		}
+		// Capsule shadows draw one box around each capsule's reach, from the capsule's own record.
+		this.defineTemplate(TEMPLATE_CAPSULE, {
+			label: 'capsule shadows',
+			shader: shaders.capsule,
+			pipeline: 'main',
+			layouts: [LAYOUT_CAPSULE],
+			vertexBuffers: [CAPSULE_RECORDS],
+		});
 		// The volumetric fog's light step reads the camera's frame group, as the background does,
 		// then its own settings, the last frame's grid and a sampler, as a step of bloom does.
 		this.defineTemplate(TEMPLATE_FOG_LIGHT, {

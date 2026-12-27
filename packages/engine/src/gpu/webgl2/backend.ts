@@ -844,7 +844,8 @@ export class WebGL2Backend implements ViewHolder {
 	private depthMask = true;
 	/** GL's depth function, which starts as the depth mode's own. */
 	private depthFunc: number;
-	private colorMask = true;
+	/** The color channels that draws write, as a mask from red's bit up. */
+	private colorMask = 0xf;
 	private blend = 0;
 	private alphaToCoverage = false;
 	private offsetFactor = 0;
@@ -1859,8 +1860,8 @@ export class WebGL2Backend implements ViewHolder {
 			depth,
 			depthWrite: depth && (flags & (G.STATE_NO_DEPTH_WRITE | G.STATE_NO_DEPTH_TEST)) === 0,
 			depthFunc: this.depthFuncOf(flags),
-			colorWrite: (flags & G.STATE_NO_COLOR_WRITE) === 0,
-			blend: flags & G.STATE_BLEND,
+			colorWrite: flags & G.STATE_NO_COLOR_WRITE ? 0 : flags & G.STATE_COLOR_RED_ONLY ? 1 : 0xf,
+			blend: flags & G.STATE_BLEND_MIN ? G.STATE_BLEND_MIN : flags & G.STATE_BLEND,
 			alphaToCoverage: (flags & G.STATE_ALPHA_TO_COVERAGE) !== 0,
 			offsetUnits: sign * ((words[a + 8] as number) | 0),
 			offsetFactor: sign * floatOfBits(words[a + 9] as number),
@@ -2737,7 +2738,7 @@ export class WebGL2Backend implements ViewHolder {
 		gl.bindFramebuffer(gl.FRAMEBUFFER, this.clearFramebuffer);
 		const scissor = gl.isEnabled(gl.SCISSOR_TEST);
 		gl.disable(gl.SCISSOR_TEST);
-		gl.colorMask(true, true, true, true);
+		this.setColorMask(0xf);
 		for (let layer = 0; layer < count; layer++) {
 			gl.framebufferTextureLayer(
 				gl.FRAMEBUFFER,
@@ -3144,7 +3145,7 @@ export class WebGL2Backend implements ViewHolder {
 		this.setScissorTest(false);
 		this.setDepthTest(false);
 		this.setCullFace(0);
-		this.setColorMask(true);
+		this.setColorMask(0xf);
 		if (this.blend) this.setBlend(0);
 		this.setAlphaToCoverage(false);
 		this.useVertexArray(null);
@@ -3196,7 +3197,7 @@ export class WebGL2Backend implements ViewHolder {
 		this.setScissorTest(false);
 		this.setDepthTest(false);
 		this.setCullFace(0);
-		this.setColorMask(true);
+		this.setColorMask(0xf);
 		if (this.blend) this.setBlend(0);
 		this.setAlphaToCoverage(false);
 		this.editTexture(MIP_UNIT, gl.TEXTURE_2D_ARRAY, source.texture);
@@ -3700,7 +3701,7 @@ export class WebGL2Backend implements ViewHolder {
 		this.indexBuffer = 0;
 		let clear = 0;
 		if (flags & G.PASS_CLEAR_COLOR && color !== G.NO_TARGET) {
-			this.setColorMask(true);
+			this.setColorMask(0xf);
 			const clearColor = this.clearColor;
 			if (
 				clearColor[0] !== floats[a + 3] ||
@@ -3762,7 +3763,7 @@ export class WebGL2Backend implements ViewHolder {
 					: this.soloFramebuffer(this.need(this.textures, this.passResolve, 'texture'));
 			gl.bindFramebuffer(gl.READ_FRAMEBUFFER, framebuffer);
 			gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, into);
-			this.setColorMask(true);
+			this.setColorMask(0xf);
 			const width = this.passWidth;
 			const height = this.passHeight;
 			gl.blitFramebuffer(0, 0, width, height, 0, 0, width, height, gl.COLOR_BUFFER_BIT, gl.NEAREST);
@@ -3939,11 +3940,11 @@ export class WebGL2Backend implements ViewHolder {
 		return flags & G.STATE_DEPTH_EQUAL ? gl.EQUAL : this.nearerPasses();
 	}
 
-	/** Lets draws write color, or keeps the color targets as they are. */
-	private setColorMask(on: boolean): void {
-		if (on === this.colorMask) return;
-		this.gl.colorMask(on, on, on, on);
-		this.colorMask = on;
+	/** Lets draws write the color channels of `mask`, from red's bit up. */
+	private setColorMask(mask: number): void {
+		if (mask === this.colorMask) return;
+		this.gl.colorMask((mask & 1) !== 0, (mask & 2) !== 0, (mask & 4) !== 0, (mask & 8) !== 0);
+		this.colorMask = mask;
 	}
 
 	/**
@@ -3955,10 +3956,16 @@ export class WebGL2Backend implements ViewHolder {
 		if (!mode) gl.disable(gl.BLEND);
 		else {
 			if (!this.blend) gl.enable(gl.BLEND);
-			if (mode === G.STATE_BLEND_ADDITIVE) gl.blendFunc(gl.ONE, gl.ONE);
-			else if (mode === G.STATE_BLEND_MULTIPLY)
-				gl.blendFuncSeparate(gl.DST_COLOR, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE);
-			else gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+			if (mode === G.STATE_BLEND_MIN) {
+				gl.blendEquationSeparate(gl.MIN, gl.FUNC_ADD);
+				gl.blendFunc(gl.ONE, gl.ONE);
+			} else {
+				if (this.blend === G.STATE_BLEND_MIN) gl.blendEquationSeparate(gl.FUNC_ADD, gl.FUNC_ADD);
+				if (mode === G.STATE_BLEND_ADDITIVE) gl.blendFunc(gl.ONE, gl.ONE);
+				else if (mode === G.STATE_BLEND_MULTIPLY)
+					gl.blendFuncSeparate(gl.DST_COLOR, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE);
+				else gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+			}
 		}
 		this.blend = mode;
 	}

@@ -408,6 +408,7 @@ impl<B: FrameBuilder> World<B> {
             structure_changed,
             jobs,
             lines: self.lines.lines(),
+            capsules: null3d_render::capsule::Capsules::NONE,
             lights: &self.lights,
             shadow_lights: &self.shadow_lights,
             light_table: self.light_table.as_ref(),

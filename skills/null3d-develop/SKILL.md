@@ -221,23 +221,24 @@ Effects:
 | Need | Use | Docs |
 | --- | --- | --- |
 | Tone mapping and exposure | `post.set({ toneMapping, exposure })`; `ev100` for lights in real units | `api/post` |
-| A sign, panel or heads-up display that keeps its exact color | `materials.unlit({ color, toneMapped: false })`; on the HDR path a blended surface keeps the curve | `api/materials`, `concepts/color-management` |
+| A sign or panel that keeps its exact color | `materials.unlit({ color, toneMapped: false })`; on the HDR path a blended surface keeps the curve | `api/materials`, `concepts/color-management` |
 | Bloom | `post.set({ bloom: { intensity, threshold, knee, blend, weights } })`; quality setting `bloomSize` | `api/post`, `concepts/post-processing` |
 | Color grading from a `.cube` or `.3dl` file, and a vignette | `post.set({ lut: await assets.loadLut(url), vignette: { intensity, size } })` | `api/post`, `api/assets` |
 | Color grading made in code, with no file | `post.set({ lut: await assets.lutFromData({ size, data }) })`: three numbers per texel, red fastest, as a `.cube` file | `api/assets` |
 | Outlines around chosen meshes | `post.set({ outline: { color, width } })` and `mesh.setOutlined(true)` | `api/post`, `api/objects` |
 | Ambient occlusion | `post.set({ ao: { radius, intensity } })`, with `quality.set({ aoScale: 0.5 })` on phones and tablets | `api/post`, `concepts/post-processing` |
+| Capsule shadows | `scene.setCapsuleShadows(capsules, count)`, `scene.setCapsuleShadowStrength(s)` | `api/scene`, `concepts/post-processing` |
 | Wet streets, polished floors and metal that reflect the scene | `post.set({ ssr: { maxDistance, thickness } })` with smooth materials; `ssrScale` 0 on Low; an environment shows where rays miss. A flat mirror: a reflection pass | `api/post`, `concepts/post-processing` |
 | Depth of field, a camera's lens | `camera.setFocalLength(mm)` and `post.set({ dof: { aperture, focusDistance or focusPoint } })`; quality setting `dofSamples`, 0 on Low | `api/post`, `api/cameras`, `concepts/post-processing` |
 | Motion blur | `post.set({ motionBlur })`, `post.cut()` | `api/post` |
 | Automatic exposure | `post.set({ autoExposure: { minEv, maxEv, speedUp, speedDown, compensation } })`, from the camera's `exposure` or `ev100`; quality setting `exposureMeter` | `api/post`, `concepts/post-processing` |
 | Lifted shade, dimmed sky: local exposure | `post.set({ localExposure })` | `api/post` |
 | Crisper edges and detail | `post.set({ sharpen })`, 0 to 1, from 0.5 | `api/post` |
-| A custom full-screen effect, a tone curve of your own, or a lens look of grain, fringes, a streak and a speed blur | `post.addEffect({ wgsl, uniforms, order })` or `post.set({ toneMapping: wgsl })`; the lens-kit example add-on for a look | `guides/custom-passes`, `guides/lens-kit` |
+| A custom effect, tone curve, or lens look of grain, fringes, a streak and a speed blur | `post.addEffect({ wgsl, uniforms, order })` or `post.set({ toneMapping: wgsl })`; the lens-kit example add-on for a look | `guides/custom-passes`, `guides/lens-kit` |
 | Render to a texture: a minimap, a camera's screen | `render.addPass({ kind: 'scene', camera, writes, size })` and `textures.fromPass(pass)` | `api/render`, `guides/custom-passes` |
 | Water, mirrors and polished floors that reflect the scene | `render.addPass({ kind: 'reflection', writes, plane: { point } })`, and a custom material that sets `s.reflection` | `api/render`, `shaders/surface-functions`, `guides/custom-passes` |
 | Water waves, noise fields or any texture that a compute shader makes each frame | `render.addPass({ kind: 'compute', description, wgsl, format, values, fallback })` and `textures.fromPass(pass)`; WebGPU only, with the fallback fragment form on WebGL2 | `api/render`, `api/features` |
-| Glass, gems and clear water that show what lies behind them, bent and blurred | `materials.standard({ transmission: 1, thickness, ior, roughness })`, or a custom material that sets `s.transmission` | `api/material-layers`, `shaders/surface-functions` |
+| Glass, gems and water that show what lies behind them, bent and blurred | `materials.standard({ transmission: 1, thickness, ior, roughness })`, or a custom material that sets `s.transmission` | `api/material-layers`, `shaders/surface-functions` |
 | Leaves and paper lit from behind | `materials.standard({ diffuseTransmission })` | `api/material-layers` |
 | Skin and wax whose light spreads under the surface | `materials.standard({ subsurfaceRadius })`, on High and Ultra | `api/material-layers` |
 | Car paint, varnish, wet stone; velvet and cloth | `materials.standard({ clearcoat: 1, clearcoatRoughness })` or `{ sheenColor, sheenRoughness }`, or a custom material that sets `s.clearcoat` or `s.sheenColor` | `api/material-layers`, `shaders/surface-functions` |

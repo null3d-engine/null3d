@@ -1621,6 +1621,8 @@ export class SketchRunner {
 			this.preloads.need('cloud_shadow');
 			this.preloads.needCloudShadows();
 		};
+		scene.needCapsules = () => this.preloads.need('capsules');
+		scene.screenTargets = device.occlusionTargets;
 		scene.probeHost = {
 			sendGenerator: (id) => textures.sendProbeGenerator(id),
 			floatTargets: device.occlusionTargets,

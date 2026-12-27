@@ -147,6 +147,8 @@ pub enum PassRole {
     MotionBlur = 64,
     /// A step of local exposure.
     LocalExposure = 65,
+    /// The capsule shadows over the camera's ambient occlusion.
+    Capsule = 66,
 }
 
 impl PassRole {
@@ -224,6 +226,7 @@ impl PassRole {
             Self::Clouds => "clouds",
             Self::MotionBlur => "motion blur",
             Self::LocalExposure => "local exposure",
+            Self::Capsule => "capsule shadows",
         }
     }
 
@@ -328,6 +331,7 @@ impl PassRole {
         Self::Clouds,
         Self::MotionBlur,
         Self::LocalExposure,
+        Self::Capsule,
     ];
 }
 

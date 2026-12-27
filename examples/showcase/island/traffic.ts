@@ -49,6 +49,7 @@ import {
 	type PrefabInstance,
 	quat,
 	type SketchContext,
+	type Vec3Like,
 	vec3,
 } from '@null3d/engine';
 import { random } from '../../lib/procedural';
@@ -3458,6 +3459,48 @@ export function createTraffic(
 	const personState: PersonState = { x: 0, y: 0, z: 0, yaw: 0, hidden: false, fade: 0 };
 	const personWalk: PersonStride = { bob: 0, roll: 0, sway: 0 };
 
+	// Capsule shadows: one upright capsule for each person in view near the camera. Its radius
+	// follows the share that the person draws with, so the patch fades with them, and people past
+	// the reach draw none, where their patch would be a dot a pixel wide.
+	const CAPSULE_RADIUS = 0.25;
+	const CAPSULE_BOTTOM = 0.35;
+	const CAPSULE_TOP = 1.35;
+	const CAPSULE_REACH = 60;
+	const capsuleList = new Float32Array(plan.people.length * 7);
+	const capsuleState: PersonState = { x: 0, y: 0, z: 0, yaw: 0, hidden: false, fade: 0 };
+	const cameraPlace: Vec3Like = [0, 0, 0];
+	const setCapsules = ctx.scene.setCapsuleShadows;
+	const writeCapsules = (seconds: number): void => {
+		if (!setCapsules) return;
+		const camera = ctx.scene.shownCamera;
+		let reach = Number.POSITIVE_INFINITY;
+		if (camera) {
+			camera.getWorldPosition(cameraPlace);
+			reach = CAPSULE_REACH;
+		}
+		const reach2 = reach * reach;
+		let count = 0;
+		for (const person of plan.people) {
+			const state = personAt(person, seconds, capsuleState);
+			if (state.hidden || state.fade <= 0) continue;
+			if (camera) {
+				const dx = state.x - (cameraPlace[0] as number);
+				const dz = state.z - (cameraPlace[2] as number);
+				if (dx * dx + dz * dz > reach2) continue;
+			}
+			const at = count * 7;
+			capsuleList[at] = state.x;
+			capsuleList[at + 1] = state.y + CAPSULE_BOTTOM;
+			capsuleList[at + 2] = state.z;
+			capsuleList[at + 3] = state.x;
+			capsuleList[at + 4] = state.y + CAPSULE_TOP;
+			capsuleList[at + 5] = state.z;
+			capsuleList[at + 6] = CAPSULE_RADIUS * state.fade;
+			count++;
+		}
+		setCapsules.call(ctx.scene, capsuleList, count);
+	};
+
 	const driveVehicle = (
 		mover: BoundMover<VehicleActor>,
 		seconds: number,
@@ -3515,6 +3558,7 @@ export function createTraffic(
 				walker.copy.setRotationEuler(0, state.yaw, 0);
 			}
 		}
+		writeCapsules(seconds);
 	};
 	update(0);
 
@@ -3522,6 +3566,7 @@ export function createTraffic(
 		for (const batch of batches) batch.destroy();
 		for (const walker of walkers) walker.copy.destroy();
 		for (const material of owned) material.destroy();
+		if (setCapsules) setCapsules.call(ctx.scene, null);
 	};
 
 	const carParts = carMovers[0]?.parts.length ?? 0;

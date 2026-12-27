@@ -74,6 +74,7 @@ pub mod background;
 pub mod bloom;
 pub mod bounce;
 pub mod camera;
+pub mod capsule;
 mod cells;
 pub mod chunk_list;
 mod cloud_history;

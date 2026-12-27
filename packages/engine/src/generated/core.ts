@@ -31,6 +31,9 @@ export const FLAG_TRACKED = 256;
 
 export const LAYERS_DEFAULT = 1;
 
+export const CAPSULE_DEFAULT_STRENGTH_BITS = 1058642330;
+export const CAPSULE_FLOATS = 7;
+
 export const CELL_SIZE = 1024;
 export const CELL_MAX = 512;
 
@@ -616,6 +619,7 @@ export const SCOPE_SINGLE = 53;
 export const SCOPE_SINGLE_COMPOSITE = 54;
 export const SCOPE_CLOUDS = 55;
 export const SCOPE_MOTION_BLUR = 56;
+export const SCOPE_CAPSULE_SHADOWS = 57;
 
 export const TEXTURE_FORMAT_SRGB = 9;
 export const TEXTURE_FORMAT_LINEAR = 2;

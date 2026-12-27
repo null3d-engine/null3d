@@ -37,6 +37,7 @@ use crate::background::{Background, BackgroundSource, SkyLayer};
 use crate::bloom::{Bloom, ChainFrame};
 use crate::bounce::{self, Bounce, BounceFrame};
 use crate::camera::{Lens, Mat4, multiply};
+use crate::capsule::Capsules;
 use crate::cloud_history::{
     CloudFrame, CloudHistoryState, CloudSource, CloudView, REFERENCE_FRAMES, REFERENCE_STEPS,
     SETTLED_FRAMES,
@@ -323,6 +324,9 @@ pub struct FrameInput<'a> {
     /// The lines that the sketch drew for the frame, which development builds draw over the
     /// camera's view. Release builds draw none.
     pub lines: DebugLines<'a>,
+    /// The capsules that the scene gives for the frame, whose soft shadows darken the ambient
+    /// light where they stand. A scene that gives none draws no pass for them.
+    pub capsules: Capsules<'a>,
     /// The point and spot lights that the camera sees, with positions relative to it (see
     /// [`LightTable::visible`]).
     pub lights: &'a [VisibleLight],
@@ -1559,6 +1563,9 @@ pub struct SceneSettings {
     /// The steps of each march of the main directional light's contact shadows, which the quality
     /// settings set: 0 draws none.
     contact_steps: u32,
+    /// Capsule shadows' strength: how much of the ambient light a capsule hides at most, from 0 to
+    /// 1, where 0 draws none.
+    capsule_strength: f32,
     /// Depth of field's settings while the sketch turns it on.
     dof: Option<Dof>,
     /// The taps of depth of field's gather, which the quality settings set.
@@ -1835,6 +1842,7 @@ impl SceneSettings {
             ao: None,
             ao_scale: ao::MAX_SCALE,
             contact_steps: 0,
+            capsule_strength: crate::capsule::DEFAULT_STRENGTH,
             dof: None,
             dof_taps: dof::TAP_COUNTS[1],
             motion_blur: None,
@@ -2654,6 +2662,22 @@ impl SceneSettings {
     fn contact_reach(&self) -> Option<f32> {
         let reach = self.lighting.sun_shadow?.contact;
         (reach > 0.0 && self.contact_steps > 0 && !self.debug_view.is_debug()).then_some(reach)
+    }
+
+    /// Capsule shadows' strength while they may draw: while the scene turns them on, no debug view
+    /// draws, and the sketch gives at least one capsule. A strength of 0 draws none.
+    pub fn capsule_strength(&self) -> f32 {
+        if self.debug_view.is_debug() {
+            0.0
+        } else {
+            self.capsule_strength
+        }
+    }
+
+    /// Sets capsule shadows' strength from 0, which draws none, to 1, which hides the whole of the
+    /// ambient light under a capsule, from the next recorded frame on.
+    pub fn set_capsule_strength(&mut self, strength: f32) {
+        self.capsule_strength = strength.clamp(0.0, 1.0);
     }
 
     /// The main directional light's contact shadows for a frame whose camera view has the values

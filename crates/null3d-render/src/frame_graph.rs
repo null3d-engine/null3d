@@ -173,6 +173,7 @@ use crate::ao::{self, Ao, AoIds, AoPass, Contact, StepSources};
 use crate::bloom::{self, Bloom, BloomIds, BloomPass, ChainFrame, LEVELS, STEPS};
 use crate::bounce::{self, BounceFrame, BounceIds, BounceMeasure, BouncePass, MeasureFrame};
 use crate::camera::Mat4;
+use crate::capsule::{CapsuleIds, CapsulePass, CapsuleShadow, Capsules};
 use crate::cloud_history::{self, CloudFrame, CloudSteps};
 use crate::compute::{ComputePassIds, ComputePasses};
 use crate::dof::{self, DofFrame, DofIds, DofPass, DofSources};
@@ -246,6 +247,8 @@ pub(crate) struct GraphIds {
     pub(crate) present_group: u32,
     pub(crate) bloom: BloomIds,
     pub(crate) ao: AoIds,
+    /// The uniform buffer, vertex buffer and bind group of capsule shadows.
+    pub(crate) capsule: CapsuleIds,
     pub(crate) effects: EffectIds,
     pub(crate) fullscreen: FullscreenIds,
     /// The GPU objects of the compute passes.
@@ -735,6 +738,9 @@ pub(crate) enum Role {
     /// A step of screen-space bounce light, by its place: the trace, then the denoise. The graph
     /// records it itself.
     Bounce(u8),
+    /// Draws the capsule shadows over the screen texture's first channel, after ambient occlusion's
+    /// denoise step. The graph records it itself.
+    Capsule,
     /// A pass of the custom effects, a lone effect or a group, by its place among the effects'
     /// passes. The graph records it itself.
     Effect(u8),
@@ -1250,6 +1256,14 @@ pub(crate) struct FrameGraph {
     ao_ids: AoIds,
     /// Ambient occlusion's settings while it draws.
     ao: Option<Ao>,
+    /// Capsule shadows' settings while they draw.
+    capsule: Option<CapsuleShadow>,
+    /// The GPU objects that capsule shadows take.
+    capsule_ids: CapsuleIds,
+    /// Capsule shadows' pass and its GPU objects, once a frame first gives capsules.
+    capsule_pass: Option<CapsulePass>,
+    /// True once capsule shadows' pipeline is built.
+    capsule_built: bool,
     /// The main directional light's contact shadows while they draw, which ambient occlusion's
     /// steps march.
     contact: Option<Contact>,
@@ -1549,6 +1563,10 @@ impl FrameGraph {
             bloom_ids: ids.bloom,
             bloom: None,
             bloom_built: false,
+            capsule: None,
+            capsule_ids: ids.capsule,
+            capsule_pass: None,
+            capsule_built: false,
             ao_built: false,
             bloom_chain: ChainFrame::default(),
             bloom_textures: CompileCache::default(),
@@ -1904,7 +1922,38 @@ impl FrameGraph {
     /// screen-space bounce light draw, as the bounce light reads the depth copy and the normals
     /// that the steps leave.
     fn screen_steps(&self) -> bool {
-        self.ao.is_some() || self.contact.is_some() || self.bounce.is_some()
+        self.ao.is_some()
+            || self.contact.is_some()
+            || self.bounce.is_some()
+            || self.capsules_wanted()
+    }
+
+    /// True while capsule shadows are on: the scene gives capsules and a strength above 0.
+    fn capsules_wanted(&self) -> bool {
+        self.capsule.is_some()
+    }
+
+    /// True while capsule shadows' pass draws: the scene gives capsules, the screen texture's
+    /// steps draw, and the pass's pipeline is built.
+    pub(crate) fn capsule_draws(&self) -> bool {
+        self.capsules_wanted() && self.capsule_built && self.screen_draws()
+    }
+
+    /// Sets capsule shadows' strength and the camera's view matrix for the next frames, with
+    /// `has` false for a frame that gives no capsule. The passes are declared again only when the
+    /// pass starts or stops drawing.
+    pub(crate) fn set_capsules(&mut self, strength: f32, has: bool, view: Option<Mat4>) {
+        let shadow = match (has, view) {
+            (true, Some(view)) if strength > 0.0 => Some(CapsuleShadow {
+                strength: strength.clamp(0.0, 1.0),
+                view,
+            }),
+            _ => None,
+        };
+        if shadow.is_some() != self.capsule.is_some() {
+            self.declared = false;
+        }
+        self.capsule = shadow;
     }
 
     /// Sets ambient occlusion's settings and the main directional light's contact shadows for the
@@ -2081,8 +2130,14 @@ impl FrameGraph {
     /// copy the next frame reads. Call it once a frame, after [`FrameGraph::prepare`].
     pub(crate) fn write_screen_values(&mut self, uniform: &mut FrameUniform, eye: [f64; 3]) {
         if self.screen_draws() || self.ssr_draws() || self.bounce_draws() {
+            // Capsule shadows alone read the occlusion that the steps leave at full strength;
+            // ambient occlusion's intensity, where it draws, scales the channel as a whole.
             let strength = if self.screen_draws() {
-                uniform.occlusion[0]
+                if self.ao.is_none() && self.capsules_wanted() {
+                    1.0
+                } else {
+                    uniform.occlusion[0]
+                }
             } else {
                 0.0
             };
@@ -2320,6 +2375,11 @@ impl FrameGraph {
         } else {
             0
         };
+        let capsule = if self.capsule_draws() {
+            CapsulePass::UPLOAD_BYTES
+        } else {
+            0
+        };
         let ssr = if self.ssr_draws() {
             SsrPass::UPLOAD_BYTES
         } else {
@@ -2410,6 +2470,7 @@ impl FrameGraph {
             }
             + bloom
             + ao
+            + capsule
             + ssr
             + bounce
             + effects
@@ -5007,6 +5068,17 @@ impl FrameGraph {
             }
             self.add(pass, Role::Ao(step as u8));
         }
+        if self.capsules_wanted() {
+            // Capsule shadows darken the screen texture's first channel as the denoise leaves it,
+            // taking each surface from the depth copy and the horizon step's target.
+            let last = ao::STEPS - 1;
+            let pass = Pass::new("CapsuleShadows", PassKind::Fullscreen)
+                .size(ao::SIZE)
+                .reads(AO_TARGETS[0])
+                .reads(AO_TARGETS[1])
+                .writes_layer(AO_TARGETS[last], 0);
+            self.add(pass, Role::Capsule);
+        }
         if self.bounce_draws() {
             // The trace reads the color copy as the frame before left it, and the denoise writes
             // the light into the screen texture's second layer.
@@ -5793,6 +5865,15 @@ impl FrameGraph {
             && steps_built;
         let ao_built = steps_built && self.screen_steps();
         self.note_built(BuiltGroup::Screen, ao_built, FrameGraph::declare_again);
+        self.capsule_built = false;
+        if self.capsules_wanted() {
+            let ids = self.capsule_ids;
+            let pass = self
+                .capsule_pass
+                .get_or_insert_with(|| CapsulePass::new(ids));
+            let id = pass.request_pipeline(pipelines);
+            self.capsule_built = pipelines.built(id, pipelines_built);
+        }
         self.note_built(BuiltGroup::Bloom, built, FrameGraph::bloom_switched);
         let permutation = self.scene_color.permutation();
         let transmission_built = self.copy_wanted() && {
@@ -6021,14 +6102,19 @@ impl FrameGraph {
     /// its binding of the scene color when the frame made the plan's textures. The final pass
     /// grades with `grading`. Call it after [`FrameGraph::prepare`], and after the frame's texture
     /// uploads, so a color grading table whose last texels this frame uploads grades it.
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn upload(
         &mut self,
         list: &mut DrawList,
         arena: &mut UploadArena,
         output: Output,
         grading: Grading,
+        capsules: Capsules<'_>,
+        eye: Option<[f64; 3]>,
+        buffer_bytes: u32,
     ) -> Result<(), RecordError> {
         self.upload_ao(list, arena)?;
+        self.upload_capsules(list, arena, capsules, eye, buffer_bytes)?;
         self.upload_ssr(list, arena)?;
         self.upload_bounce(list, arena)?;
         self.upload_subsurface(list, arena)?;
@@ -7044,6 +7130,53 @@ impl FrameGraph {
         )
     }
 
+    /// Records the settings of capsule shadows and the frame's capsules relative to the camera
+    /// while the pass draws, and binds the pass to the depth copy and the horizon step's target.
+    fn upload_capsules(
+        &mut self,
+        list: &mut DrawList,
+        arena: &mut UploadArena,
+        capsules: Capsules<'_>,
+        eye: Option<[f64; 3]>,
+        buffer_bytes: u32,
+    ) -> Result<(), RecordError> {
+        let Some(shadow) = self.capsule.filter(|_| self.capsule_draws()) else {
+            return Ok(());
+        };
+        let Some(eye) = eye.filter(|_| !capsules.is_empty()) else {
+            return Ok(());
+        };
+        let id = |name: &str| {
+            self.sampled_id(name)
+                .expect("capsule shadows read the depth copy and the horizon step's target")
+        };
+        let textures = [id(AO_TARGETS[0]), id(AO_TARGETS[1])];
+        let (canvas, scale, grid, made) = (
+            self.canvas,
+            self.scale,
+            self.screen_scale(),
+            self.textures_made,
+        );
+        let pass = self
+            .capsule_pass
+            .as_mut()
+            .expect("capsule shadows' pass exists once it is declared");
+        pass.prepare(
+            list,
+            arena,
+            shadow,
+            capsules,
+            self.projection,
+            canvas,
+            scale,
+            grid,
+            textures,
+            eye,
+            buffer_bytes,
+            made,
+        )
+    }
+
     /// Records screen-space reflections' objects and settings while they draw, and binds their
     /// steps to the depth copy and the pyramid's levels.
     fn upload_ssr(
@@ -7646,6 +7779,14 @@ impl FrameGraph {
                                     usize::from(step),
                                     ao::corner(self.canvas, self.scale, self.screen_scale()),
                                 )?,
+                            Role::Capsule => self
+                                .capsule_pass
+                                .as_ref()
+                                .expect("capsule shadows' pass runs once it is declared")
+                                .record(
+                                    list,
+                                    ao::corner(self.canvas, self.scale, self.screen_scale()),
+                                )?,
                             Role::Ssr(step) => {
                                 let grid = ao::corner(self.canvas, self.scale, self.screen_scale());
                                 let step = usize::from(step);
@@ -7819,6 +7960,7 @@ impl FrameGraph {
             (Role::Clouds(parity), _) => self
                 .clouds
                 .is_some_and(|clouds| clouds.marches && clouds.parity == parity),
+            (Role::Capsule, _) => self.capsule_draws(),
             _ => true,
         }
     }
@@ -7864,6 +8006,7 @@ impl FrameGraph {
             Role::Ao(step) => (P::Ao, u32::from(step)),
             Role::Ssr(step) => (P::Ssr, u32::from(step)),
             Role::Bounce(step) => (P::Bounce, u32::from(step)),
+            Role::Capsule => (P::Capsule, 0),
             Role::Effect(step) => (P::Effect, u32::from(step)),
             Role::Dof(step) => (P::Dof, u32::from(step)),
             Role::MotionBlur(step) => (P::MotionBlur, u32::from(step)),
@@ -8167,6 +8310,9 @@ impl FrameGraph {
         if let Some(ao) = self.ao_pass.as_mut() {
             ao.reset_gpu();
         }
+        if let Some(capsule) = self.capsule_pass.as_mut() {
+            capsule.reset_gpu();
+        }
         if let Some(ssr) = self.ssr_pass.as_mut() {
             ssr.reset_gpu();
         }
@@ -8391,6 +8537,7 @@ fn role_scope(role: Role) -> u32 {
         Role::Ao(step) => scope::of(scope::AO, u32::from(step)),
         Role::Ssr(step) => scope::of(scope::SSR, u32::from(step)),
         Role::Bounce(step) => scope::of(scope::BOUNCE, u32::from(step)),
+        Role::Capsule => scope::CAPSULE_SHADOWS,
         Role::Effect(step) => scope::of(scope::EFFECT, u32::from(step)),
         Role::Dof(step) => scope::of(scope::DOF, u32::from(step)),
         Role::MotionBlur(step) => scope::of(scope::MOTION_BLUR, u32::from(step)),
@@ -8721,7 +8868,15 @@ mod tests {
             .prepare(&mut list, (64, 48), RenderScale::FULL)
             .unwrap();
         frames
-            .upload(&mut list, &mut arena, Output::default(), Grading::default())
+            .upload(
+                &mut list,
+                &mut arena,
+                Output::default(),
+                Grading::default(),
+                Capsules::NONE,
+                None,
+                0,
+            )
             .unwrap();
         frames
             .record(
@@ -8875,7 +9030,15 @@ mod tests {
         arena.begin_frame().unwrap();
         list.clear();
         frames
-            .upload(&mut list, &mut arena, Output::default(), Grading::default())
+            .upload(
+                &mut list,
+                &mut arena,
+                Output::default(),
+                Grading::default(),
+                Capsules::NONE,
+                None,
+                0,
+            )
             .unwrap();
         // Group 0 binds the pass's block, the draw's count word and its rows.
         let group = operands(&list, Op::CreateBindGroup)
@@ -8917,7 +9080,15 @@ mod tests {
         arena.begin_frame().unwrap();
         list.clear();
         frames
-            .upload(&mut list, &mut arena, Output::default(), Grading::default())
+            .upload(
+                &mut list,
+                &mut arena,
+                Output::default(),
+                Grading::default(),
+                Capsules::NONE,
+                None,
+                0,
+            )
             .unwrap();
         // The final pass asks for its pipeline before it records, as the thread that draws does.
         frames.request_pipelines(&mut PipelineCache::default(), 0, 0);
@@ -8998,7 +9169,15 @@ mod tests {
         arena.begin_frame().unwrap();
         list.clear();
         frames
-            .upload(&mut list, &mut arena, Output::default(), Grading::default())
+            .upload(
+                &mut list,
+                &mut arena,
+                Output::default(),
+                Grading::default(),
+                Capsules::NONE,
+                None,
+                0,
+            )
             .unwrap();
         let pipeline = IDS.compute.first_pipeline + 1;
         // A texture pass names its target's format: a code of 0 would take the instance buffers'
@@ -9099,7 +9278,15 @@ mod tests {
         arena.begin_frame().unwrap();
         list.clear();
         frames
-            .upload(&mut list, &mut arena, Output::default(), Grading::default())
+            .upload(
+                &mut list,
+                &mut arena,
+                Output::default(),
+                Grading::default(),
+                Capsules::NONE,
+                None,
+                0,
+            )
             .unwrap();
         let scratch = IDS.fullscreen.first_scratch + 1;
         assert!(operands(&list, Op::CreateTexture).iter().any(|texture| {
@@ -9288,7 +9475,15 @@ mod tests {
         arena.begin_frame().unwrap();
         list.clear();
         frames
-            .upload(&mut list, &mut arena, Output::default(), Grading::default())
+            .upload(
+                &mut list,
+                &mut arena,
+                Output::default(),
+                Grading::default(),
+                Capsules::NONE,
+                None,
+                0,
+            )
             .unwrap();
         let states: Vec<_> = operands(&list, Op::CreateTexture)
             .into_iter()
@@ -9747,7 +9942,15 @@ mod tests {
         arena.begin_frame().unwrap();
         list.clear();
         frames
-            .upload(&mut list, &mut arena, Output::default(), Grading::default())
+            .upload(
+                &mut list,
+                &mut arena,
+                Output::default(),
+                Grading::default(),
+                Capsules::NONE,
+                None,
+                0,
+            )
             .unwrap();
         // The camera's group differs from the blank one, so a draw before the copy exists binds
         // the texel at the far plane.
@@ -9817,6 +10020,11 @@ mod tests {
             first_group: 30,
             // The moment layer's area and search tables take 4913 and 4914.
             blank: 4915,
+        },
+        capsule: CapsuleIds {
+            buffer: 27,
+            vertices: 28,
+            group: 250,
         },
         effects: EffectIds {
             buffer: 12,
@@ -9962,6 +10170,13 @@ mod tests {
             IDS.ao.first_group,
             ao::STEPS as u32,
         ));
+        buffers.push(("capsule shadows' block".to_string(), IDS.capsule.buffer, 1));
+        buffers.push((
+            "capsule shadows' vertices".to_string(),
+            IDS.capsule.vertices,
+            1,
+        ));
+        groups.push(("capsule shadows' group".to_string(), IDS.capsule.group, 1));
         buffers.push(("the effects' block".to_string(), IDS.effects.buffer, 1));
         samplers.push(("the effects' sampler".to_string(), IDS.effects.sampler, 1));
         textures.push((
@@ -11021,7 +11236,15 @@ mod tests {
         let output = Output::default();
         arena.begin_frame().unwrap();
         frames
-            .upload(&mut list, &mut arena, output, Grading::default())
+            .upload(
+                &mut list,
+                &mut arena,
+                output,
+                Grading::default(),
+                Capsules::NONE,
+                None,
+                0,
+            )
             .unwrap();
         frames.set_scaling(true, RenderScale::from_thousandths(500));
         frames.request_pipelines(&mut PipelineCache::default(), 0, 0);
@@ -11033,7 +11256,15 @@ mod tests {
                     .unwrap();
                 arena.begin_frame().unwrap();
                 frames
-                    .upload(list, arena, output, Grading::default())
+                    .upload(
+                        list,
+                        arena,
+                        output,
+                        Grading::default(),
+                        Capsules::NONE,
+                        None,
+                        0,
+                    )
                     .unwrap();
                 let ops: Vec<Op> = null3d_gpu::drawlist::decode(list.words())
                     .map(|command| command.unwrap().op)
@@ -11047,7 +11278,15 @@ mod tests {
             .unwrap();
         arena.begin_frame().unwrap();
         frames
-            .upload(&mut list, &mut arena, output, Grading::default())
+            .upload(
+                &mut list,
+                &mut arena,
+                output,
+                Grading::default(),
+                Capsules::NONE,
+                None,
+                0,
+            )
             .unwrap();
         only_uploads(&mut frames, &mut list, &mut arena);
         let record = |frames: &mut FrameGraph, list: &mut DrawList| {
@@ -11189,7 +11428,15 @@ mod tests {
         arena.begin_frame().unwrap();
         list.clear();
         frames
-            .upload(&mut list, &mut arena, Output::default(), Grading::default())
+            .upload(
+                &mut list,
+                &mut arena,
+                Output::default(),
+                Grading::default(),
+                Capsules::NONE,
+                None,
+                0,
+            )
             .unwrap();
         let layouts: Vec<u32> = operands(&list, Op::CreateBindGroup)
             .iter()
@@ -11302,7 +11549,15 @@ mod tests {
         arena.begin_frame().unwrap();
         list.clear();
         frames
-            .upload(&mut list, &mut arena, Output::default(), Grading::default())
+            .upload(
+                &mut list,
+                &mut arena,
+                Output::default(),
+                Grading::default(),
+                Capsules::NONE,
+                None,
+                0,
+            )
             .unwrap();
         let layouts: Vec<u32> = operands(&list, Op::CreateBindGroup)
             .iter()
@@ -11406,6 +11661,9 @@ mod tests {
                     &mut arena,
                     Output::default(),
                     Grading::default(),
+                    Capsules::NONE,
+                    None,
+                    0,
                 )
                 .unwrap();
             let setup = operands(&uploads, Op::CreateBindGroup)
@@ -11479,7 +11737,15 @@ mod tests {
         arena.begin_frame().unwrap();
         list.clear();
         frames
-            .upload(&mut list, &mut arena, Output::default(), Grading::default())
+            .upload(
+                &mut list,
+                &mut arena,
+                Output::default(),
+                Grading::default(),
+                Capsules::NONE,
+                None,
+                0,
+            )
             .unwrap();
         // The copy reads the scene color as the opaque pass resolved it, and the resolve reads it
         // with the blended surfaces.
@@ -11575,7 +11841,15 @@ mod tests {
             arena.begin_frame().unwrap();
             list.clear();
             frames
-                .upload(&mut list, &mut arena, Output::default(), Grading::default())
+                .upload(
+                    &mut list,
+                    &mut arena,
+                    Output::default(),
+                    Grading::default(),
+                    Capsules::NONE,
+                    None,
+                    0,
+                )
                 .unwrap();
             let layouts: Vec<u32> = operands(&list, Op::CreateBindGroup)
                 .iter()
@@ -11639,7 +11913,15 @@ mod tests {
             arena.begin_frame().unwrap();
             list.clear();
             frames
-                .upload(list, &mut arena, Output::default(), Grading::default())
+                .upload(
+                    list,
+                    &mut arena,
+                    Output::default(),
+                    Grading::default(),
+                    Capsules::NONE,
+                    None,
+                    0,
+                )
                 .unwrap();
             frames
                 .record(
@@ -11745,7 +12027,15 @@ mod tests {
                 let mut arena = UploadArena::default();
                 arena.begin_frame().unwrap();
                 frames
-                    .upload(list, &mut arena, Output::default(), Grading::default())
+                    .upload(
+                        list,
+                        &mut arena,
+                        Output::default(),
+                        Grading::default(),
+                        Capsules::NONE,
+                        None,
+                        0,
+                    )
                     .unwrap();
                 frames
                     .record(
@@ -12057,7 +12347,15 @@ mod tests {
         arena.begin_frame().unwrap();
         list.clear();
         frames
-            .upload(&mut list, &mut arena, Output::default(), Grading::default())
+            .upload(
+                &mut list,
+                &mut arena,
+                Output::default(),
+                Grading::default(),
+                Capsules::NONE,
+                None,
+                0,
+            )
             .unwrap();
         let bound: Vec<Vec<u32>> = operands(&list, Op::CreateBindGroup)
             .into_iter()
@@ -12083,7 +12381,15 @@ mod tests {
         arena.begin_frame().unwrap();
         list.clear();
         frames
-            .upload(&mut list, &mut arena, Output::default(), Grading::default())
+            .upload(
+                &mut list,
+                &mut arena,
+                Output::default(),
+                Grading::default(),
+                Capsules::NONE,
+                None,
+                0,
+            )
             .unwrap();
         let layouts: Vec<u32> = operands(&list, Op::CreateBindGroup)
             .iter()
@@ -12446,7 +12752,15 @@ mod tests {
             list.clear();
             let output = Output::default();
             frames
-                .upload(&mut list, &mut arena, output, Grading::default())
+                .upload(
+                    &mut list,
+                    &mut arena,
+                    output,
+                    Grading::default(),
+                    Capsules::NONE,
+                    None,
+                    0,
+                )
                 .unwrap();
             let groups = operands(&list, Op::CreateBindGroup);
             assert_eq!(
@@ -12660,7 +12974,15 @@ mod tests {
             let mut arena = UploadArena::default();
             arena.begin_frame().unwrap();
             frames
-                .upload(&mut list, &mut arena, Output::default(), Grading::default())
+                .upload(
+                    &mut list,
+                    &mut arena,
+                    Output::default(),
+                    Grading::default(),
+                    Capsules::NONE,
+                    None,
+                    0,
+                )
                 .unwrap();
             list.clear();
             frames.set_ao(Some(Ao::default()), None, Some(lens), 0.25);
@@ -12804,7 +13126,15 @@ mod tests {
         let mut arena = UploadArena::default();
         arena.begin_frame().unwrap();
         frames
-            .upload(&mut list, &mut arena, Output::default(), Grading::default())
+            .upload(
+                &mut list,
+                &mut arena,
+                Output::default(),
+                Grading::default(),
+                Capsules::NONE,
+                None,
+                0,
+            )
             .unwrap();
         list.clear();
         frames
@@ -12853,7 +13183,15 @@ mod tests {
             let mut arena = UploadArena::default();
             arena.begin_frame().unwrap();
             frames
-                .upload(&mut list, &mut arena, Output::default(), Grading::default())
+                .upload(
+                    &mut list,
+                    &mut arena,
+                    Output::default(),
+                    Grading::default(),
+                    Capsules::NONE,
+                    None,
+                    0,
+                )
                 .unwrap();
             list.clear();
             frames
@@ -13021,7 +13359,15 @@ mod tests {
             arena.begin_frame().unwrap();
             list.clear();
             frames
-                .upload(&mut list, &mut arena, Output::default(), Grading::default())
+                .upload(
+                    &mut list,
+                    &mut arena,
+                    Output::default(),
+                    Grading::default(),
+                    Capsules::NONE,
+                    None,
+                    0,
+                )
                 .unwrap();
             let groups = operands(&list, Op::CreateBindGroup);
             assert!(
@@ -13082,7 +13428,15 @@ mod tests {
                 arena.begin_frame().unwrap();
                 list.clear();
                 frames
-                    .upload(&mut list, &mut arena, Output::default(), Grading::default())
+                    .upload(
+                        &mut list,
+                        &mut arena,
+                        Output::default(),
+                        Grading::default(),
+                        Capsules::NONE,
+                        None,
+                        0,
+                    )
                     .unwrap();
                 if contact.is_some() {
                     let trace_texture = frames.sampled_id(SSR_TARGETS[ssr::LEVELS]).unwrap();
@@ -13183,6 +13537,120 @@ mod tests {
     }
 
     #[test]
+    fn capsule_shadows_run_after_the_denoise_step_and_only_with_capsules() {
+        let lens = ([1.0; 16], [1.0; 16]);
+        let view = [1.0; 16];
+        for (format, antialias, gpu_culling) in [
+            (format::RGBA16_FLOAT, Antialias::Msaa, true),
+            (format::CANVAS, Antialias::Msaa, false),
+        ] {
+            let mut frames = frame_graph(format, antialias, gpu_culling, true);
+            let mut list = DrawList::with_capacity(4096);
+            let mut pipelines = PipelineCache::default();
+            let frame =
+                |frames: &mut FrameGraph, list: &mut DrawList, pipelines: &mut PipelineCache| {
+                    frames.request_pipelines(pipelines, 0, 0);
+                    frames.sync(&[View::default(), shown()]);
+                    frames.prepare(list, (320, 180), RenderScale::FULL).unwrap();
+                };
+            frame(&mut frames, &mut list, &mut pipelines);
+            let nothing = frames.upload_bound();
+            // A scene without capsules has no capsule pass and asks for no capsule pipeline.
+            assert!(frames.graph().find_pass("CapsuleShadows").is_none());
+            assert!(
+                pipelines
+                    .keys()
+                    .iter()
+                    .all(|key| key.template != template::CAPSULE)
+            );
+            assert_eq!(frames.upload_bound(), nothing);
+
+            // Capsules alone run the screen texture's steps without ambient occlusion, and draw
+            // after the denoise step and before the opaque pass.
+            frames.set_ao(None, None, Some(lens), 0.5);
+            frames.set_capsules(0.6, true, Some(view));
+            assert!(
+                frames.depth_prepass(),
+                "capsule shadows need the depth prepass's copy"
+            );
+            frame(&mut frames, &mut list, &mut pipelines);
+            let names = steps(&frames);
+            let at = |name: &str| names.iter().position(|step| step.iter().any(|p| p == name));
+            let (horizon, denoise, capsule, opaque) = (
+                at("AoHorizon").unwrap(),
+                at("AoDenoise").unwrap(),
+                at("CapsuleShadows").unwrap(),
+                at("Opaque").unwrap(),
+            );
+            assert!(horizon < denoise && denoise <= capsule && capsule < opaque);
+            assert!(frames.graph().find_resource(AO_TARGETS[1]).is_some());
+            assert!(frames.ao_texture().is_some());
+            assert!(frames.capsule_draws());
+            assert_eq!(
+                pipelines
+                    .keys()
+                    .iter()
+                    .filter(|key| key.template == template::CAPSULE)
+                    .count(),
+                1
+            );
+            assert_eq!(
+                frames.upload_bound(),
+                nothing + AoPass::UPLOAD_BYTES + CapsulePass::UPLOAD_BYTES
+            );
+
+            // The upload makes the capsule vertex buffer and its group, and writes one record.
+            let mut arena = UploadArena::default();
+            arena.begin_frame().unwrap();
+            list.clear();
+            let records = [0.0, 0.3, 0.0, 0.0, 1.35, 0.0, 0.25];
+            frames
+                .upload(
+                    &mut list,
+                    &mut arena,
+                    Output::default(),
+                    Grading::default(),
+                    Capsules::new(&records),
+                    Some([0.0, 0.0, 0.0]),
+                    1 << 20,
+                )
+                .unwrap();
+            let made = operands(&list, Op::CreateBuffer);
+            let vertices = made
+                .iter()
+                .find(|operands| operands[0] == IDS.capsule.vertices)
+                .expect("the capsule vertex buffer is made");
+            assert!(vertices[1] >= null3d_gpu::drawlist::sizes::CAPSULE_RECORD_BYTES);
+            assert!(
+                operands(&list, Op::WriteBuffer)
+                    .iter()
+                    .any(|operands| operands[0] == IDS.capsule.vertices)
+            );
+            assert!(
+                operands(&list, Op::CreateBindGroup)
+                    .iter()
+                    .any(|operands| operands[0] == IDS.capsule.group)
+            );
+
+            // With ambient occlusion as well, the capsule pass keeps its place after the denoise.
+            frames.set_ao(Some(Ao::default()), None, Some(lens), 0.5);
+            frame(&mut frames, &mut list, &mut pipelines);
+            let names = steps(&frames);
+            let at = |name: &str| names.iter().position(|step| step.iter().any(|p| p == name));
+            assert!(at("AoHorizon").unwrap() < at("CapsuleShadows").unwrap());
+            assert!(at("CapsuleShadows").unwrap() < at("Opaque").unwrap());
+
+            // A strength of 0 or no capsules removes the pass again.
+            frames.set_capsules(0.0, true, Some(view));
+            frame(&mut frames, &mut list, &mut pipelines);
+            assert!(frames.graph().find_pass("CapsuleShadows").is_none());
+            frames.set_capsules(0.6, false, Some(view));
+            frame(&mut frames, &mut list, &mut pipelines);
+            assert!(frames.graph().find_pass("CapsuleShadows").is_none());
+        }
+    }
+
+    #[test]
     fn contact_shadows_alone_run_the_steps_of_ambient_occlusion() {
         let lens = ([1.0; 16], [1.0; 16]);
         let contact = Contact {
@@ -13246,7 +13714,15 @@ mod tests {
             let mut arena = UploadArena::default();
             arena.begin_frame().unwrap();
             frames
-                .upload(&mut list, &mut arena, Output::default(), Grading::default())
+                .upload(
+                    &mut list,
+                    &mut arena,
+                    Output::default(),
+                    Grading::default(),
+                    Capsules::NONE,
+                    None,
+                    0,
+                )
                 .unwrap();
             let turned = Contact {
                 to_light: [1.0, 0.0, 0.0],
@@ -13353,7 +13829,15 @@ mod tests {
         arena.begin_frame().unwrap();
         list.clear();
         frames
-            .upload(&mut list, &mut arena, Output::default(), Grading::default())
+            .upload(
+                &mut list,
+                &mut arena,
+                Output::default(),
+                Grading::default(),
+                Capsules::NONE,
+                None,
+                0,
+            )
             .unwrap();
         let layouts: Vec<u32> = operands(&list, Op::CreateBindGroup)
             .iter()
@@ -13488,7 +13972,15 @@ mod tests {
             arena.begin_frame().unwrap();
             list.clear();
             frames
-                .upload(&mut list, &mut arena, Output::default(), Grading::default())
+                .upload(
+                    &mut list,
+                    &mut arena,
+                    Output::default(),
+                    Grading::default(),
+                    Capsules::NONE,
+                    None,
+                    0,
+                )
                 .unwrap();
             let groups: Vec<(u32, u32)> = operands(&list, Op::CreateBindGroup)
                 .iter()
@@ -13685,7 +14177,15 @@ mod tests {
             arena.begin_frame().unwrap();
             list.clear();
             frames
-                .upload(&mut list, &mut arena, Output::default(), Grading::default())
+                .upload(
+                    &mut list,
+                    &mut arena,
+                    Output::default(),
+                    Grading::default(),
+                    Capsules::NONE,
+                    None,
+                    0,
+                )
                 .unwrap();
             let first = IDS.single.first_group;
             let groups: Vec<(u32, u32)> = operands(&list, Op::CreateBindGroup)
@@ -13992,7 +14492,15 @@ mod tests {
             arena.begin_frame().unwrap();
             list.clear();
             frames
-                .upload(&mut list, &mut arena, Output::default(), Grading::default())
+                .upload(
+                    &mut list,
+                    &mut arena,
+                    Output::default(),
+                    Grading::default(),
+                    Capsules::NONE,
+                    None,
+                    0,
+                )
                 .unwrap();
             let groups: Vec<(u32, u32)> = operands(&list, Op::CreateBindGroup)
                 .iter()
@@ -14155,7 +14663,15 @@ mod tests {
             arena.begin_frame().unwrap();
             list.clear();
             frames
-                .upload(&mut list, &mut arena, Output::default(), Grading::default())
+                .upload(
+                    &mut list,
+                    &mut arena,
+                    Output::default(),
+                    Grading::default(),
+                    Capsules::NONE,
+                    None,
+                    0,
+                )
                 .unwrap();
             assert!(
                 operands(&list, Op::CreateBindGroup)
@@ -14277,7 +14793,15 @@ mod tests {
             arena.begin_frame().unwrap();
             list.clear();
             frames
-                .upload(&mut list, &mut arena, Output::default(), Grading::default())
+                .upload(
+                    &mut list,
+                    &mut arena,
+                    Output::default(),
+                    Grading::default(),
+                    Capsules::NONE,
+                    None,
+                    0,
+                )
                 .unwrap();
             let groups = operands(&list, Op::CreateBindGroup);
             let group = groups
@@ -14566,6 +15090,9 @@ mod tests {
                 &mut arena,
                 Output::default(),
                 Grading::default(),
+                Capsules::NONE,
+                None,
+                0,
             )
             .unwrap();
         let mut recorded = DrawList::with_capacity(65536);
@@ -14599,6 +15126,9 @@ mod tests {
                 &mut arena,
                 Output::default(),
                 Grading::default(),
+                Capsules::NONE,
+                None,
+                0,
             )
             .unwrap();
         let mut recorded = DrawList::with_capacity(65536);

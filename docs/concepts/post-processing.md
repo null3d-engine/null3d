@@ -1,7 +1,7 @@
 ---
 id: concepts/post-processing
 title: The post-processing chain
-summary: "The passes after the scene: ambient occlusion, reflections, custom effects, depth of field, motion blur, bloom, exposure, outlines and the final pass's tone mapping."
+summary: "The passes after the scene: ambient occlusion, capsule shadows, reflections, custom effects, depth of field, motion blur, bloom, exposure, outlines and the final pass's tone mapping."
 ---
 
 # The post-processing chain
@@ -411,6 +411,33 @@ The engine's ambient occlusion scene ran on a MacBook Pro in Chrome, at 3,024 x 
 </details>
 
 - Turning ambient occlusion on or off adds or removes passes. The scene keeps drawing without the new pass until its pipelines are built, so the occlusion shows a few frames later.
+
+## Capsule shadows
+
+Capsule shadows darken the ambient light on the ground and on walls near a person or another upright object that the scene gives as a capsule. The shadow map draws the sun's shadow, so capsule shadows leave the sun's direct light as it is and darken only the sky's light and the bounce light. A person in shade then stands on a soft dark patch instead of seeming to float.
+
+```ts
+scene.setCapsuleShadows(capsules, count);
+scene.setCapsuleShadowStrength(0.6);
+```
+
+`scene.setCapsuleShadows` takes seven numbers for each capsule: the two ends of its segment in world space in meters, then its radius. One upright capsule from a person's feet to their head, with a radius of about 0.25 m and a height of about 1.6 m, is enough far away; two legs and a body read better near the camera. `count` gives how many of the array's capsules draw, so a sketch fills a typed array of its own and passes it in each frame, and the call allocates nothing. `scene.setCapsuleShadowStrength` sets how much of the ambient light a capsule hides at most, from 0 to 1, and starts at 0.6. [The Scene API](../api/scene.md#capsule-shadows) describes the calls.
+
+The patch is darkest beside the capsule and fades to nothing about 1.5 m from its surface. A scene that gives no capsules adds no pass, no pipeline and no shader variant; the shader downloads when the sketch first gives capsules.
+
+<details>
+<summary>Technical details: how capsule shadows draw</summary>
+
+1. Ambient occlusion's steps copy the scene's depth at half the render size, rebuild each surface's normal from the depth around it, and blur the occlusion. Capsule shadows draw after the blur, into the first channel of the same target.
+2. Each capsule draws one box around its segment, grown by its radius and the reach. At each pixel of the box the fragment rebuilds the surface's position from the depth copy and takes its normal from the horizon step. It finds the point of the capsule's segment nearest to the surface, treats it as the centre of a sphere of the capsule's radius, and writes the share of the ambient light that the sphere hides: the cosine between the normal and the direction to the centre, times the sphere's share of the sky at that distance, faded to nothing at the reach.
+3. The pass blends with the smaller of its value and the target's, and writes only the first channel. Where ambient occlusion already darkened a surface, the darker of the two counts, so one shade is never counted twice. The depth, the reflection length and the contact shadows stay as the blur wrote them.
+4. A surface inside or beside the capsule's own radius keeps its light, and its normal faces away from the segment, so a person does not darken their own body.
+
+</details>
+
+- It draws on every quality preset, with or without ambient occlusion. Where ambient occlusion is off, its steps still draw the depth copy and the normals at half size, and capsule shadows darken the same channel alone.
+- It needs float render targets, as ambient occlusion does. On a WebGL2 device without `EXT_color_buffer_float`, the shadows stay off and development builds warn once in the console. They stay off too where the page leaves `'screen_light'` out of its shaders.
+- What it costs: pixels inside a capsule's box read the depth copy and the normal once at half size, and do the arithmetic of one capsule. Pixels outside every box cost nothing, and the opaque pass keeps the four reads of the screen texture that it already made. A frame with no capsules draws none of it.
 
 ## Screen-space reflections
 
