@@ -225,7 +225,8 @@ const SEARCH_BIAS: f32 = 0.01;
 /// falloff of 1, as XeGTAO weighs its samples.
 const FADE_SHARE: f32 = 0.615;
 /// The sectors of a slice's half circle, one for each bit of its mask.
-const SECTORS: f32 = 32.0;
+const SECTOR_COUNT: u32 = 32u;
+const SECTORS: f32 = f32(SECTOR_COUNT);
 /// How far three samples may bend from one straight line and still count as one surface: the sine
 /// of the largest angle between the steps from one sample to the next.
 const LINE_BEND: f32 = 0.1;
@@ -336,26 +337,6 @@ fn hidden_sectors(front: vec2f, back: vec2f, in_slice: Slice, side: f32, span: u
     let high_fade = select(front_fade, back_fade, near < far);
     let span_width = high_place - low_place;
     let seed = in_slice.seed ^ (span * 0x9E3779B9u);
-    // The directions the span's ends take in the slice, from 0 at the camera's direction to one
-    // side of the normal's quarter turn and to the other. An end under the surface takes the
-    // quarter turn on its side, as `light_place` gives it the edge there.
-    let edge_angle = select(-0.5 * PI, 0.5 * PI, side > 0.0);
-    let angle_front = select(
-        atan2(front.x, front.y),
-        edge_angle,
-        dot(front, in_slice.normal) <= 0.0,
-    );
-    let angle_back = select(atan2(back.x, back.y), edge_angle, dot(back, in_slice.normal) <= 0.0);
-    let angle_low = select(angle_back, angle_front, near < far);
-    let angle_high = select(angle_front, angle_back, near < far);
-    // The straight line through the ends. Along it, a direction between the ends meets the line at
-    // a distance of the line's distance from the surface over the sine of its angle from the line,
-    // so a wide span fades as the surface does, which stays near full until near its far end.
-    let between = back - front;
-    let apart = length(between);
-    let aside = abs(front.x * back.y - front.y * back.x) / max(apart, 1e-6);
-    let line_angle = atan2(between.x, between.y);
-    let wide = abs(angle_high - angle_low) > WIDE_SPAN && apart > 1e-6;
     var sectors = 0u;
     var first = low;
     var last = high;
@@ -408,21 +389,50 @@ fn hidden_sectors(front: vec2f, back: vec2f, in_slice: Slice, side: f32, span: u
             last = some_end;
         }
     }
-    for (var sector = first; sector < last; sector++) {
-        let part = select(
-            0.5,
-            saturate((f32(sector) + 0.5 - low_place) / max(span_width, 1e-4)),
-            span_width > 1e-5,
+    if first < last {
+        // Only a span with a sector whose fade is partial reaches here. Its directions and line
+        // are needed only for those sectors.
+        let edge_angle = select(-0.5 * PI, 0.5 * PI, side > 0.0);
+        let angle_front = select(
+            atan2(front.x, front.y),
+            edge_angle,
+            dot(front, in_slice.normal) <= 0.0,
         );
-        var fade = mix(low_fade, high_fade, part);
-        if wide {
-            let angle = mix(angle_low, angle_high, part);
-            let reach = aside / max(abs(sin(angle - line_angle)), 1e-5);
-            fade = reach_fade(reach);
-        }
-        let eighths = u32(round(saturate(fade) * f32(FADE_STEPS)));
-        if eighths >= FADE_STEPS || sector_hash(sector, seed) % FADE_STEPS < eighths {
-            sectors |= 1u << sector;
+        let angle_back =
+            select(atan2(back.x, back.y), edge_angle, dot(back, in_slice.normal) <= 0.0);
+        let angle_low = select(angle_back, angle_front, near < far);
+        let angle_high = select(angle_front, angle_back, near < far);
+        // The straight line through the ends. Along it, a direction between the ends meets the
+        // line at a distance of the line's distance from the surface over the sine of its angle
+        // from the line, so a wide span fades as the surface does, which stays near full until
+        // near its far end.
+        let between = back - front;
+        let apart = length(between);
+        let aside = abs(front.x * back.y - front.y * back.x) / max(apart, 1e-6);
+        let line_angle = atan2(between.x, between.y);
+        let wide = abs(angle_high - angle_low) > WIDE_SPAN && apart > 1e-6;
+        // Every texel runs the same count of steps, for the driver reason the contact loop gives:
+        // a loop whose count differs between the pixels of a work group runs wrongly on Adreno
+        // 830. The sectors outside the span's partial range only pass the test and leave.
+        for (var sector = 0u; sector < SECTOR_COUNT; sector++) {
+            if sector < first || sector >= last {
+                continue;
+            }
+            let part = select(
+                0.5,
+                saturate((f32(sector) + 0.5 - low_place) / max(span_width, 1e-4)),
+                span_width > 1e-5,
+            );
+            var fade = mix(low_fade, high_fade, part);
+            if wide {
+                let angle = mix(angle_low, angle_high, part);
+                let reach = aside / max(abs(sin(angle - line_angle)), 1e-5);
+                fade = reach_fade(reach);
+            }
+            let eighths = u32(round(saturate(fade) * f32(FADE_STEPS)));
+            if eighths >= FADE_STEPS || sector_hash(sector, seed) % FADE_STEPS < eighths {
+                sectors |= 1u << sector;
+            }
         }
     }
     return sectors;

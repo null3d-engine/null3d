@@ -268,7 +268,7 @@ export default defineSketch(({ post, quality }) => {
 | `ao.radius` | How far from a surface the search reaches, in world units: a number from 0 up. | 0.25 |
 | `ao.thickness` | How deep behind a surface, along the view, a depth sample hides the sky, as a slab: a number from 0 up. | 0.1 |
 | `ao.distanceExponent` | How the search's steps spread over the radius: a number above 0. Higher values gather them near the surface. | 1 |
-| `ao.distanceFalloff` | How much less the farther samples count: a number from 0 to 1. | 1 |
+| `ao.distanceFalloff` | How much less the farther samples count: a number from 0 to 1. A sample's hidden sky fades over the outer part of the radius; at 0 it counts in full out to the radius. | 1 |
 | `ao.scale` | The power that the occlusion is raised to: a number from 0 up. Above 1 darkens it. | 1 |
 | `ao.samples` | The depth samples of each pixel's search: a whole number from 1 to 64, with 3 directions below 30 and 5 from 30. | 16 |
 | `ao.intensity` | How much of the occlusion reaches the ambient light: a number from 0 to 1. | 1 |
