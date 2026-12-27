@@ -244,7 +244,7 @@ export class Ui {
 		const { objects, offsets, generations, matrix, view, anchor, projected, core } = this;
 		const used = this.used;
 		const used3d = this.used3d;
-		const camera = this.scene.shownCamera;
+		const camera = this.scene.activeCamera;
 		const viewing = camera !== undefined && this.cameras.viewOf(camera, width, height, view);
 		if (viewing && region.capacity3d > 0) writeCamera(region, parity, view);
 		const layers = camera?.layers ?? 0;

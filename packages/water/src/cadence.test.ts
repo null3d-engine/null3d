@@ -88,7 +88,7 @@ function fakeContext(start: QualityPreset = 'medium') {
 			},
 		},
 		scene: {
-			shownCamera: undefined as unknown,
+			activeCamera: undefined as unknown,
 			createMesh: (options: { mesh: unknown }) => {
 				const { mesh } = options;
 				meshes.push(mesh as MeshArrays);
@@ -194,7 +194,8 @@ function fakeContext(start: QualityPreset = 'medium') {
 /** A camera at a place and a turn, which a test moves and turns. */
 function fakeCamera(): {
 	readonly isOrthographic: boolean;
-	parentObject: unknown;
+	setParent(next: unknown): void;
+	getParent(): unknown;
 	readonly lensShift: readonly [number, number];
 	readonly fov: number;
 	getPosition(out: { [index: number]: number }): void;
@@ -204,9 +205,13 @@ function fakeCamera(): {
 } {
 	const place = [0, 1, 0];
 	const turn = [0, 0, 0, 1];
+	let parent: unknown = null;
 	return {
+		setParent(next: unknown) {
+			parent = next;
+		},
 		isOrthographic: false,
-		parentObject: null,
+		getParent: () => parent,
 		lensShift: [0, 0],
 		fov: 45,
 		getPosition(out) {
@@ -231,7 +236,7 @@ function fakeCamera(): {
 
 /** Makes the canvas show `camera`, as `scene.setActiveCamera` does. */
 function show(context: ReturnType<typeof fakeContext>, camera: unknown): void {
-	(context.ctx.scene as unknown as { shownCamera: unknown }).shownCamera = camera;
+	(context.ctx.scene as unknown as { activeCamera: unknown }).activeCamera = camera;
 }
 
 /** A number as a half float holds it, for numbers that are not tiny. */
@@ -409,7 +414,7 @@ describe('the reflection cadence', () => {
 		const context = fakeContext('high');
 		const camera = fakeCamera();
 		show(context, camera);
-		camera.parentObject = {};
+		camera.setParent({});
 		const water = waterOn(context, { camera: camera as unknown as Camera });
 		camera.to(5, 1, 20);
 		camera.turnTo(Math.PI);

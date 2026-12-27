@@ -4841,7 +4841,7 @@ export class SketchRunner {
 		problems: HoldScriptProblem[],
 	): Object3D | undefined {
 		const { scene } = this.context;
-		const found = step.target === '#camera' ? scene.shownCamera : scene.find(step.target);
+		const found = step.target === '#camera' ? scene.activeCamera : scene.find(step.target);
 		if (found !== undefined) return found;
 		const near = scene.nearNames(step.target.replace(/^#/, ''));
 		const where =
