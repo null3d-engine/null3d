@@ -535,12 +535,12 @@ The count of different shader programs sets a phone's first wait, not the count 
 | --- | --- |
 | Each different WGSL text | Values and uniforms, set with `set` |
 | Standard materials with a map beside ones without any | Which maps, their pictures and their size |
-| Mask, hash, weighted blending, transmission, diffuse transmission, coat or sheen, bump, displacement, parallax | `'normal'`, `'additive'` and `'multiply'` blending, `doubleSided`, depth options |
+| Mask, hash, weighted blending, transmission, diffuse transmission, coat or sheen, bump, displacement, parallax | `'normal'`, `'additive'` and `'multiply'` blending, `doubleSided` and depth options share their program in the picture; one-sided and two-sided casters together need one more small shadow depth program |
 | Objects with `receiveShadows` beside ones without, in one material | More objects, instances or materials with the same features |
 | The first area light, for every standard lit surface | More point and spot lights |
 | Shadow casters: solid, cut-out, and each displaced or custom moving one | |
 | Fading levels, and leaf cards that thin out | |
-| On WebGL2, skins, vertex colors and instance colors. On WebGPU, a lit surface needs only another vertex stage for colors | Most skins on WebGPU |
+| On WebGL2, skins; and vertex colors, instance colors and row values on every surface. On WebGPU, vertex colors, instance colors and row values on unlit surfaces and decals | Most skins on WebGPU. On a WebGPU lit surface, colors and row values add only another vertex stage |
 
 When you design a scene's materials:
 
