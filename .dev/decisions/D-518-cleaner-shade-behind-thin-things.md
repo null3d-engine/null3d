@@ -98,22 +98,31 @@ edge. The exact column of the posts holds the exact shade at the wall point unde
 Cost, on a Mac's GPU with the benchmark pages at WebGPU, chrome-real-gpu: the old search is the
 base commit 273023ead3, built in a second checkout with the ambient occlusion test scene's settings
 held equal on both sides, so that the benchmark pages match and the run judges. Each page ran four
-rounds of five warm-up and five measured seconds, in WebGPU, on the 273023ead3 base and this head.
+rounds of five warm-up and five measured seconds, in WebGPU, on the base and this head. The check
+judged the run passed.
 
 | Scene and preset | Old, ms | This change, ms | Change | Noise | Result |
 | --- | --- | --- | --- | --- | --- |
-| s6 High, which draws ambient occlusion at radius 0.5 | 10.83 | 11.89 | +10.7% | 2.4% | same |
-| s4 High, which draws none | 5.13 | 4.23 | -18.0% | 16.0% | same |
-| s6 Medium, where the presets leave ambient occlusion off | 7.74 | 7.78 | -0.3% | 0.4% | same |
-| s4 Medium | 3.23 | 3.23 | -0.1% | 0.8% | same |
+| s6 High, which draws ambient occlusion at radius 0.5 | 11.00 | 12.37 | +10.8% | 4.6% | same |
+| s4 High, which draws none | 3.22 | 4.14 | +37.3% | 24.6% | same |
+| s6 Medium, where the presets leave ambient occlusion off | 7.60 | 7.73 | +1.8% | 2.8% | same |
+| s4 Medium | 3.23 | 3.21 | -0.2% | 0.2% | same |
 
-The GPU check's limit for a page's GPU time is 25% and 0.3 ms. At S6 High the new search adds about
-1.1 ms to the frame, inside the limit, and it does more arithmetic than the old search: the slab and
-its joined spans each take a sector mask, and the partial-sector loop runs a constant 32 steps.
+The GPU check's limit for a page's GPU time is 25% and 0.3 ms, and a change within twice its noise
+is same. At S6 High the new search adds about 1.4 ms to the frame, inside the limit. A second run
+of the same comparison gave S6 High 10.83 to 11.89 ms (+10.7%, noise 2.4%), S4 High 5.13 to 4.23 ms
+(-18.0%, noise 16.0%) and Medium within 0.3%. S4 draws no ambient occlusion, and its High readings
+swung from -18% to +37% with noise 16% to 25%; the check reads them same. The new search does more
+arithmetic than the old: the slab and its joined spans each take a sector mask, and the
+partial-sector loop runs a constant 32 steps.
+
 The first record of the GPU check, on commit 98a617adf1, printed a not-judged line whose commit
 body said the GPU times were all same within the noise while its trailer printed slower and faster
 for s6. Its figures differed by more than their noise, so that record's words do not stand; the
 measurement here replaces it.
+
+How this cost was produced: `bun run bench:gpu-check --base <checkout of 273023ead3 with
+bench/scenes/ao.ts at this head> --runs 4 --seconds 5`.
 
 ## Look
 
