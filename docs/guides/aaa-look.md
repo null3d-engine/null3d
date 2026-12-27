@@ -105,6 +105,8 @@ The numbers are a first guess. Set them on full-size pictures of your own scene.
 | Reflection probes | Rooms, shaded streets and polished objects | `scene.createReflectionProbe` ([Reflection probes](../api/environment.md#reflection-probes)) |
 | Sun shadows | Every sunlit scene | `castShadows: true` on the directional light ([Shadows](../concepts/shadows.md)) |
 | Shadow edges that soften with distance | Tall objects in sun | `shadow: { angularSize: 0.0093 }` ([Soft edges](../concepts/shadows.md#soft-edges-that-follow-the-distance)) |
+| Ground that casts its own shadow | Ground meshes that are open sheets, over a cellar or under a low sun. Terrain does it by itself | `shadowSide: 'both'` on the ground's material ([Ground that casts shadows](../concepts/shadows.md#ground-that-casts-shadows)) |
+| Simple shapes that cast the shadow of detailed ones | Trees and models with many triangles | `colorWrite: false`, `depthWrite: false` and `shadowSide: 'both'` on the simple shape's material ([Objects that only cast shadows](../api/materials.md#objects-that-only-cast-shadows)) |
 | Contact shadows | Small objects on the ground | On with the sun's shadows. `contactDistance` sets the reach ([Contact shadows](../concepts/shadows.md#contact-shadows)) |
 | One finer shadow for the main subject | A statue, a car or a character close to the camera | `sun.setShadow({ hero: mesh })` ([A hero shadow](../concepts/shadows.md#a-hero-shadow)) |
 | Many lamps | Streets, towns and halls | `scene.createPointLight` and `scene.createSpotLight` ([Lights](../api/lights.md)) |
@@ -120,6 +122,7 @@ The numbers are a first guess. Set them on full-size pictures of your own scene.
 | Air that turns far hills blue | Wide land and sea | `aerialPerspective` in the atmosphere |
 | Volumetric clouds | Scenes with open sky | `clouds` in the atmosphere. A thin cloud glows around the sun or the moon behind it. High and Ultra march the clouds ([Layered clouds](../api/environment.md#layered-clouds)) |
 | Shadows of the clouds on land and water | Wide land and sea under broken clouds | `scene.setCloudShadows({ distance: 4000 })` ([Shadows of the clouds](../api/environment.md#shadows-of-the-clouds)) |
+| Sky light that dims under clouds | Overcast scenes and storms | It comes with `scene.setCloudShadows` ([The light under clouds](../api/environment.md#the-skys-light-under-clouds)) |
 | Moon and stars | Night | `moonPosition`, `moonIntensity` and `stars` in the atmosphere |
 | True constellations | Nights with a clear, dark sky | `starMap` in the atmosphere, from `assets.starMapFromData` ([A map of the real stars](../api/environment.md#a-map-of-the-real-stars)) |
 | One hour for sun, sky, fog and exposure | A day that passes | `timeOfDay(hours)` ([Time of day](../api/environment.md#time-of-day)) |
@@ -173,13 +176,14 @@ The numbers are a first guess. Set them on full-size pictures of your own scene.
 | Rivers and lakes with foam and refraction | Still and running water | `createWater` ([Water](../api/water.md)) |
 | Caustics | Clear water over a bed that the sun reaches | `water.setCaustics([0.6, 0.55, 0.4])`. They start at 0, which draws none |
 | Open sea | Coasts and ships | `createOcean` ([The ocean](../api/water.md#the-ocean)) |
+| The color of deep water | Every sea, and lakes seen from under the surface | `body` in `createOcean`, and `absorption` in `createUnderwater` ([The color of deep water](../api/water.md#the-color-of-deep-water)) |
 | Waterfalls | Cliffs and weirs | `createWaterfall` ([Waterfalls](../api/water.md#waterfalls)) |
 | The view from under the water | A camera that can dive | `createUnderwater` ([The view from under the water](../api/water.md#the-view-from-under-the-water)) |
 | Rings of rain on water | Rain over a lake or a river | `rain` on the water ([Rain on the surface](../api/water.md#rain-on-the-surface)) |
 | Mirror images of what is in view | Wet stone, polished floors and water | `post.set({ ssr: {} })` ([Screen-space reflections](../api/post.md#screen-space-reflections)) |
 | True mirrors | Still pools and mirrors | A pass of kind `'reflection'` ([Reflection passes](../api/render.md#reflection-passes)) |
 | Particles with soft edges and flipbooks | Spray, smoke, dust, sparks and falling leaves | `createParticles`, with `softness` and `flipbook` ([Particles](../api/particles.md)) |
-| Leaves that settle | Ground under trees, gardens, streams and yards | `createLeaves` ([Leaves that settle](../api/particles.md#leaves-that-settle)) |
+| Leaves that settle | Ground under trees, gardens, streams and yards | `createLeaves`, with `from` for the crowns that drop leaves and `laid` for leaves that you place ([Leaves that settle](../api/particles.md#leaves-that-settle)) |
 | See-through surfaces with no sort | Smoke, glass and leaves that cross each other | `alphaMode: 'blend'` with `blending: 'weighted'` ([Weighted blending](../api/materials.md#weighted-blending)) |
 | Gaussian splats | Places and objects captured from photographs | [Gaussian splats](../api/splats.md) |
 
@@ -228,8 +232,9 @@ These techniques are missing. Some have a substitute.
 | --- | --- |
 | Rays between the clouds in the fog | Nothing. The fog takes one mean shade of the clouds for the whole view |
 | Shadows past the last cascade | Raise the shadow `distance` |
+| Light profiles of real lamps (IES) | Draw the profile into a picture, and give it to a spot light as its `map` |
 | Several fog layers, and mist in one place | Soft particles for the mist |
-| Particles that take light and shadow | Color each effect for its place |
+| Particles that take light and shadow | Color each effect for its place. The leaves of `createLeaves` take both |
 | Trails and ribbons | Lines, or a mesh that you update |
 | Waves that break on a shore, and wakes behind boats | A material of your own on the beach |
 | Decals that change only roughness or only darkness | A decal with a color close to the wall's |
