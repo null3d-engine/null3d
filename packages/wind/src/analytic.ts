@@ -573,6 +573,104 @@ export function steadyVelocity(
 	out[1] = vz;
 }
 
+/**
+ * The most that a turning wave's air moves, as a share of its strength: a vortex whose speed grows
+ * with the distance from its center and falls off as a bell is fastest a little way out.
+ */
+const WAVE_PEAK = 0.43;
+/** The most that the swirl's noise slopes across the ground, in shares of its strength. */
+const SWIRL_PEAK = 1.6;
+/** The most that the swirl's slope changes for each noise cell that its pattern drifts. */
+const SWIRL_BEND = 6;
+/** The time over which the grid takes a new push or gust in, in seconds. */
+const ARRIVAL = 0.25;
+/** The most that a long gust's pulse changes in a second, as a share of the gust's strength. */
+const PULSE_SLOPE = 0.4 * 1.5 * 1.3;
+/** The most of a long gust's strength that its pulse gives. */
+const PULSE_TOP = 1.2;
+
+/**
+ * The most that the air may do now at any place: its top speed in meters a second, and how fast it
+ * may change in meters a second each second, written into `out` in that order.
+ *
+ * A plant that springs about the long gusts moves by the spring's swing too, so `frequency`, in
+ * hertz, and `damping`, as a share of the damping that stops a swing at once, add the most that the
+ * swing may give. A frequency of zero follows the air alone. The numbers bound every place, since
+ * they read no place: a caller turns them into how far its vertices may move in a time, and so
+ * allocates nothing and samples nothing.
+ */
+export function airPace(
+	state: FieldState,
+	pushes: readonly (Push | undefined)[],
+	t: number,
+	frequency: number,
+	damping: number,
+	out: { [index: number]: number },
+): void {
+	let speed = Math.abs(state.speed) + SWIRL_PEAK * Math.abs(state.swirl);
+	let change = SWIRL_BEND * Math.abs(state.swirl * state.swirlScale * state.swirlDrift);
+	const wave = Math.abs(state.gustStrength);
+	const passing = Math.abs(state.gustSpeed) / state.gustRadius;
+	speed += WAVE_PEAK * wave;
+	change += wave * passing;
+	for (let i = 0; i < pushes.length; i++) {
+		const slot = pushes[i];
+		if (!slot || slot.strength === 0) continue;
+		const age = t - slot.born;
+		const gust = i === GUST_SLOT;
+		const life = gust ? SENT_LIFE : PUSH_LIFE;
+		if (age < 0 || age >= life) continue;
+		const strength = Math.abs(slot.strength);
+		speed += WAVE_PEAK * strength;
+		change += strength * (WAVE_PEAK / (age < ARRIVAL ? ARRIVAL : life) + (gust ? passing : 0));
+	}
+	if (state.surgeStrength > 0) {
+		surgePace(state, t, frequency, damping);
+		speed += scratchPair[0] as number;
+		change += scratchPair[1] as number;
+	}
+	out[0] = speed;
+	out[1] = change;
+}
+
+/**
+ * The most that the long gusts and the swing about them may give at the time `t`, written into the
+ * scratch pair as `airPace` gives them. Each time that a gust starts or stops rising or falling sets
+ * a swing going, which dies away by the spring's damping, whatever the copy's own rate.
+ */
+function surgePace(state: FieldState, t: number, frequency: number, damping: number): void {
+	const longest = SURGE_RISE + state.surgeHold * (1 + SURGE_SPREAD) + SURGE_FALL + SURGE_REST;
+	const cycle = Math.max(state.surgeEvery, longest);
+	const seed = Math.floor(state.seed);
+	const omega = 2 * Math.PI * frequency;
+	const now = Math.floor(t / cycle);
+	let speed = 0;
+	let change = 0;
+	for (let slot = now - 1; slot <= now; slot++) {
+		const age = t - slot * cycle - toUnit(lattice(slot, 1, seed)) * (cycle - longest);
+		if (age < 0) continue;
+		const stretch = 2 * toUnit(lattice(slot, 2, seed)) - 1;
+		const top = SURGE_RISE + state.surgeHold * (1 + SURGE_SPREAD * stretch);
+		const level = Math.min(1, age / SURGE_RISE, (top + SURGE_FALL - age) / SURGE_FALL);
+		if (level > 0) {
+			speed += PULSE_TOP * level;
+			change += PULSE_SLOPE * level;
+			if (age < SURGE_RISE) change += PULSE_TOP / SURGE_RISE;
+			else if (age > top) change += PULSE_TOP / SURGE_FALL;
+		}
+		if (omega <= 0) continue;
+		let swing = 0;
+		for (let corner = 0; corner < 4; corner++) {
+			const since = age - (corner & 1 ? SURGE_RISE : 0) - (corner & 2 ? top : 0);
+			if (since >= 0) swing += Math.exp(-damping * omega * since);
+		}
+		change += swing / SURGE_RISE;
+		speed += swing / (SURGE_RISE * omega);
+	}
+	scratchPair[0] = speed * state.surgeStrength;
+	scratchPair[1] = change * state.surgeStrength;
+}
+
 /** The divergence of the field at a place and a time, in a second, measured over a short step. */
 export function divergence(
 	state: FieldState,

@@ -653,6 +653,11 @@ export interface CoreGlue extends CoreErrors {
 	 */
 	setMaterialValues(material: number, at: number, count: number): number;
 	/**
+	 * Gives a material the most that its vertex offset moves a vertex in a second, in meters, from
+	 * the first two call values: what every copy moves by, and what each unit of a copy's scale adds.
+	 */
+	setMaterialSwaySpeed(material: number): number;
+	/**
 	 * Gives a material a map in `slot` (a `MAP_SLOT_*` code): a texture's handle, or none with 0.
 	 * The shader reads it at the second texture coordinates when `secondUv` is 1.
 	 */
@@ -1427,10 +1432,10 @@ export interface CoreGlue extends CoreErrors {
 	setPixelRatio(): number;
 	/**
 	 * The shadow filter's texels on each side, 3 or 5, the frames between two draws of a far
-	 * shadow cascade, from 1 to 8, whether a far cascade draws in every frame while a moving
-	 * caster touches it, the taps of the disc that blends the soft edges of a light with an angular
-	 * size, or 0 for none, and, as the first call value, the share of each cascade's length over
-	 * which it blends into the next, from 0 to 0.5, from the next frame on.
+	 * shadow cascade, from 1 to 8, whether a far cascade draws out of turn to follow a moving
+	 * caster, the taps of the disc that blends the soft edges of a light with an angular size, or
+	 * 0 for none, and, as the first call value, the share of each cascade's length over which it
+	 * blends into the next, from 0 to 0.5, from the next frame on.
 	 */
 	setShadowQuality(
 		filter: number,
@@ -1748,6 +1753,7 @@ const REQUIRED_FUNCTIONS: readonly (keyof CoreGlue)[] = [
 	'createMaterial',
 	'setMaterialValue',
 	'setMaterialValues',
+	'setMaterialSwaySpeed',
 	'setMaterialMap',
 	'setMaterialDisplacement',
 	'destroyMaterial',
