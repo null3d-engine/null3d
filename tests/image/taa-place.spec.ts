@@ -23,8 +23,16 @@ interface Places {
 
 const PAGE_MS = 150_000;
 
-async function places(page: import('@playwright/test').Page, gpu: string, query: string) {
-	await page.goto(`taa-place.html?gpu=${gpu}&preset=high&${query}`);
+async function places(
+	page: import('@playwright/test').Page,
+	gpu: string,
+	query: string,
+	held = false,
+) {
+	// On a slow software GPU a capture takes longer than a frame, so the engine advances several
+	// frames between captures and no pair follows another. Hold the engine to one frame a second
+	// there, so each capture reads the next frame.
+	await page.goto(`taa-place.html?gpu=${gpu}&preset=high&${query}${held ? '&fps=1' : ''}`);
 	const found = await pageResult<Places>(page, PAGE_MS);
 	expect(found.error).toBeUndefined();
 	expect(found.lines).toBeGreaterThan(100);
@@ -44,10 +52,11 @@ for (const gpu of ['webgpu', 'compat', 'webgl2'])
 		['while the camera turns fast', 'move=turn'],
 		['that move by themselves', 'move=object'],
 	] as const)
-		test(`smoothing keeps lines at their places ${name} on ${gpu}`, async ({ page }) => {
+		test(`smoothing keeps lines at their places ${name} on ${gpu}`, async ({ page }, testInfo) => {
 			test.setTimeout(2 * PAGE_MS + 30_000);
-			const plain = await places(page, gpu, `${query.replace(/&(phone|blur)/, '')}&taa=0`);
-			const smooth = await places(page, gpu, query);
+			const held = testInfo.project.name.includes('swiftshader');
+			const plain = await places(page, gpu, `${query.replace(/&(phone|blur)/, '')}&taa=0`, held);
+			const smooth = await places(page, gpu, query, held);
 			// Without the resolve the lines show where the page expects them. SwiftShader measures
 			// 0.165 px to the side on a fast turn at webgl2, so the limit is 0.2.
 			expect(plain.off).toBeLessThan(0.5);
