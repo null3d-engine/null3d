@@ -44,7 +44,7 @@ import { type RoadPoint, SPINE } from './routes';
 import { createSea } from './sea';
 import { SHADOW_DISTANCE, SHADOW_REACH } from './shadow';
 import { createIslandSound } from './sound';
-import { createTown, TOWN_FILES, type TownNight } from './town';
+import { createTown, mooringSpots, TOWN_FILES, type TownNight } from './town';
 import { createPlaceholderModels, createTraffic, type TrafficOptions } from './traffic';
 import { CASTER_LAYER, createIslandWind, createTrees } from './trees';
 
@@ -784,6 +784,8 @@ export default defineSketch(async (ctx) => {
 	land.update(first);
 	ctx.engine.settleAfter(land.ready);
 	const sea = createSea(ctx, camera);
+	const boatMoorings = mooringSpots();
+	const boatPush = { x: 0, z: 0, radius: 3.5, strength: 0.3, foam: 0.12 };
 	let night: TownNight | undefined;
 	// `?pool=N` sets how many lights follow the view, so a cost run compares counts.
 	const askedPool = params.get('pool');
@@ -955,6 +957,15 @@ export default defineSketch(async (ctx) => {
 			night?.update(eye, Math.max(stage.lamps, LAMPS_AT_DAWN * dawn), stage.hours);
 			land.update(eye);
 			town.update(t);
+			if (sea.state) {
+				for (let k = 0; k < boatMoorings.length; k++) {
+					const mooring = boatMoorings[k] as readonly [number, number, number];
+					boatPush.x = mooring[0];
+					boatPush.z = mooring[1];
+					boatPush.strength = 0.28 + 0.12 * Math.sin(t * 1.3 + k);
+					sea.state.push(boatPush);
+				}
+			}
 			sea.update();
 			traffic?.update(film.clock);
 			birds.update();

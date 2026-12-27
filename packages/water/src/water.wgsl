@@ -11,6 +11,23 @@
 #import null3d::reflection::{reflection_uv}
 
 struct Uniforms {
+    // The world point and the size in meters that the state grid covers, or a size of zero when the
+    // surface has none. The grid's texel size comes from its texture's dimensions.
+    stateBox: vec4f,
+    // The light that the ripples focus on the bed, a linear color whose brightness is its strength.
+    caustics: vec3f,
+    // The wind field's texture layer in the low 8 bits, then 1 for a foam map that marks white
+    // water, then 1 for a bed that the shapes describe, then the state grid's texture layer in the
+    // next 8 bits. The flag after the vector fills its gap.
+    flags: f32,
+    // The world point and the size in meters that the foam map covers.
+    foamOrigin: vec2f,
+    foamSize: vec2f,
+    // The world point and the size in meters that the junction map covers, and no size without one.
+    junctionOrigin: vec2f,
+    junctionSize: vec2f,
+    // The rate for each meter at which the water takes each color out of the light.
+    absorption: vec3f,
     // How tall the ripples stand, as a factor of their base height.
     ripple: f32,
     // The height of the long waves and of the wind's lift, as a factor of their base height.
@@ -19,34 +36,13 @@ struct Uniforms {
     softness: f32,
     // The share of the water's color that reads the whole way the view runs through it, not its depth.
     viewPath: f32,
-    // The light that the ripples focus on the bed, a linear color whose brightness is its strength.
-    caustics: vec3f,
-    // The world point and the size in meters that the foam map covers.
-    foamOrigin: vec2f,
-    foamSize: vec2f,
     // How much of the water a full fleck of foam or white water covers, from 0 to 1.
     foamOpacity: f32,
-    // 1 when the foam map's other values turn the flecks into white water, and 0 when the map holds one
-    // value alone.
-    foamSolid: f32,
-    // The world point and the size in meters that the junction map covers, and no size without one.
-    junctionOrigin: vec2f,
-    junctionSize: vec2f,
-    // 1 when the bed comes from the shapes' own depth, in each vertex's color, and 0 when it comes
-    // from the copy of the scene's depth behind the pixel.
-    bedFromShape: f32,
     // The wind field's box across the ground in meters, and 0 without a field.
     windBox: f32,
-    // The wind's strength: 0 for a water surface that names no field, and 1 for one that does.
-    windStrength: f32,
-    // The layer of the field's texture that holds the newest state.
-    windLayer: f32,
-    // The slope that a gust raises in a short ripple of its own, or 0 for water that shows none.
-    windRipple: f32,
-    // How hard rain falls on the surface, from 0 for none to 1 for a downpour.
-    rain: f32,
-    // The rate for each meter at which the water takes each color out of the light.
-    absorption: vec3f,
+    // The slope that a gust raises in a short ripple of its own and the rain amount, packed as
+    // whole numbers: the ripple in 1/1024ths in the low 12 bits, the rain in 1/2048ths above them.
+    windRain: f32,
 }
 
 // The mirrored view of the scene above the water, which the reflection pass draws.
@@ -62,6 +58,9 @@ var junctionMap: texture_2d<f32>;
 // a plain texture and its box, so the water takes no dependency on the wind add-on.
 var wind: texture_2d_array<f32>;
 var airSettings: texture_2d<f32>;
+// The state grid: height, velocity, foam thickness and foam age. It keeps two states, so its layer
+// holds the one that the last run wrote.
+var surfaceState: texture_2d_array<f32>;
 
 // <wind-steady>
 /// The height over which the air slows to the ground, in meters.
@@ -909,9 +908,62 @@ fn air_here(world: vec3f) -> vec4f {
         world,
         camera.position.xz - vec2f(material.windBox * 0.5),
         material.windBox,
-        i32(material.windLayer),
+        wind_layer(),
         air_reading(),
     );
+}
+
+/// The packed uniform flags: the wind field's texture layer in the low 8 bits, then 1 for a foam
+/// map that marks white water, then 1 for a bed that the shapes describe.
+fn packed_flags() -> i32 {
+    return i32(floor(material.flags + 0.5));
+}
+
+/// The layer of the wind field's texture that holds the newest state.
+fn wind_layer() -> i32 {
+    return packed_flags() & 255;
+}
+
+/// 1 when the foam map's other values turn the flecks into white water, and 0 when not.
+fn foam_solid() -> f32 {
+    return select(0.0, 1.0, ((packed_flags() >> 8) & 1) == 1);
+}
+
+/// 1 when the bed comes from the shapes' own depth, in each vertex's color, and 0 when it comes
+/// from the copy of the scene's depth behind the pixel.
+fn bed_from_shape() -> f32 {
+    return select(0.0, 1.0, ((packed_flags() >> 9) & 1) == 1);
+}
+
+/// The slope that a gust raises in a short ripple of its own, or 0 for water that shows none.
+fn wind_ripple() -> f32 {
+    let rain = floor(material.windRain / 4096.0);
+    return (material.windRain - 4096.0 * rain) / 1024.0;
+}
+
+/// How hard rain falls on the surface, from 0 for none to 1 for a downpour.
+fn rain_amount() -> f32 {
+    return floor(material.windRain / 4096.0) / 2048.0;
+}
+
+/// The layer of the state grid's texture that holds the state that its last run wrote.
+fn state_layer() -> i32 {
+    return (packed_flags() >> 10) & 255;
+}
+
+/// The state grid at a world point, or zero when the surface has no grid or the point lies outside
+/// its box. The grid fades to nothing at its border, so the edge reads as still water.
+fn state_sample(p: vec2f) -> vec4f {
+    if (material.stateBox.z <= 0.0) { return vec4f(0.0); }
+    let uv = (p - material.stateBox.xy) / material.stateBox.zw;
+    if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) { return vec4f(0.0); }
+    return textureSampleLevel(surfaceState, surfaceStateSampler, uv, state_layer(), 0.0);
+}
+
+/// The state grid's texel size along x and z, in meters. A grid without one keeps zero.
+fn state_cell() -> vec2f {
+    if (material.stateBox.z <= 0.0) { return vec2f(0.0); }
+    return material.stateBox.zw / vec2f(textureDimensions(surfaceState).xy);
 }
 
 fn vertexOffset(input: VertexInput) -> vec3f {
@@ -922,7 +974,7 @@ fn vertexOffset(input: VertexInput) -> vec3f {
     // The vertex stage has no screen-space derivative to fade by, and a displaced vertex is
     // geometry rather than a pixel, so the fine ripples keep their full detail here.
     var lift = waves(input.position.xz, frame.time, current, false, 0.0).x * (1.0 - flatness);
-    if (material.windStrength > 0.0) {
+    if (material.windBox > 0.0) {
         // The steady air over the surface: its speed lifts a long wave, and its direction sets where
         // the crest stands. The page works out the same air, so the height that it reads and the view
         // from under the water follow the surface that is drawn. The grid's own wakes stay out of it.
@@ -1070,7 +1122,7 @@ fn stillness(speed: f32, roughness: f32) -> f32 {
     let spread = material.ripple * RIPPLE_SPREAD + roughness * roughness;
     let sharp = 1.0 - smoothstep(SHARP_SPREAD.x, SHARP_SPREAD.y, spread);
     let flows = smoothstep(0.05, 0.2, speed);
-    return (1.0 - waves) * (1.0 - flows) * sharp * (1.0 - material.bedFromShape);
+    return (1.0 - waves) * (1.0 - flows) * sharp * (1.0 - bed_from_shape());
 }
 
 /// How the mirror's columns and rows run against the picture's: its columns run the other way, and its
@@ -1458,24 +1510,35 @@ fn surface(input: SurfaceInput) -> Surface {
     }
     let share = j.y;
     let current = current_of(input.uv, input.uv1);
+    let grid = state_sample(p);
     let w = shared_waves(p, frame.time, current, share, true, footprint);
     // Rain's rings tilt the surface beside its waves. The branch reads a uniform, so dry water
     // skips the rings' work.
     var slope = w.yz;
-    if material.rain > 0.0 {
-        slope += rain_rings(p, frame.time, current.xy * current.z, material.rain, footprint);
+    // The state grid adds the short ripples and wakes that its pushes made, from the slope of its
+    // height across the two grid axes.
+    if (material.stateBox.z > 0.0) {
+        let cell = state_cell();
+        let left = state_sample(p - vec2f(cell.x, 0.0)).r;
+        let right = state_sample(p + vec2f(cell.x, 0.0)).r;
+        let down = state_sample(p - vec2f(0.0, cell.y)).r;
+        let up = state_sample(p + vec2f(0.0, cell.y)).r;
+        slope += vec2f((right - left) / max(2.0 * cell.x, 1e-4), (up - down) / max(2.0 * cell.y, 1e-4));
+    }
+    if rain_amount() > 0.0 {
+        slope += rain_rings(p, frame.time, current.xy * current.z, rain_amount(), footprint);
     }
     // A gust raises short crests of its own, so a surface that asks shows the air that the trees and
     // the lawns read. The waves run with the air and take its speed, at a feature a small basin can
     // show, so a pool's reflection moves with the wind rather than only with the clock.
-    if (material.windRipple > 0.0 && material.windStrength > 0.0) {
+    if (wind_ripple() > 0.0 && material.windBox > 0.0) {
         let air = air_here(input.worldPosition);
         let gust = clamp(air.a / 6.0, 0.0, 1.0);
         let heading = normalize(air.xz + vec2f(1e-4, 0.0));
         let across = vec2f(-heading.y, heading.x);
         let along = dot(p, heading) * 14.0 - frame.time * (4.0 + 3.0 * gust);
         let cross = dot(p, across) * 21.0 + frame.time * 5.0;
-        slope += (heading * cos(along) + across * 0.6 * cos(cross)) * (material.windRipple * 0.07 * gust);
+        slope += (heading * cos(along) + across * 0.6 * cos(cross)) * (wind_ripple() * 0.07 * gust);
     }
     s.normal = normalize(vec3f(-slope.x, 1.0, -slope.y));
     let seen = below_eye(input.relativePosition);
@@ -1495,18 +1558,18 @@ fn surface(input: SurfaceInput) -> Surface {
     let depth = mix(
         gap * abs(input.viewDirection.y),
         max(input.vertexColor.a, 0.0),
-        material.bedFromShape,
+        bed_from_shape(),
     );
     // The same depth with the ground above the water below zero, so that its change on screen holds
     // across the water's edge.
-    let level = mix(behind * abs(input.viewDirection.y), input.vertexColor.a, material.bedFromShape);
+    let level = mix(behind * abs(input.viewDirection.y), input.vertexColor.a, bed_from_shape());
     // The point of the bed behind the pixel, from the camera. The waves do not move it. The rows of the
     // picture may run against the direction in which the GPU takes a change.
     let bedPoint = input.relativePosition * (ground / max(distance, 1e-4));
     let bedAcross = dpdx(bedPoint);
     let bedDown = dpdy(bedPoint);
     let sunRay = ray_of_sun();
-    var faced = mix(faces_sun(bedPoint, bedAcross, bedDown, sunRay), 1.0, material.bedFromShape);
+    var faced = mix(faces_sun(bedPoint, bedAcross, bedDown, sunRay), 1.0, bed_from_shape());
     // The change between two pixels also reads as a steep side where one thing ends in front of
     // another. So where the bed looks turned from the sun, both neighbors say which way it faces.
     let seenAcross = dpdx(input.relativePosition);
@@ -1566,13 +1629,13 @@ fn surface(input: SurfaceInput) -> Surface {
         let beside = bend_beside(view, bent);
         if beside < bent {
             bent = max(beside, 0.02);
-            if material.bedFromShape < 0.5 {
+            if bed_from_shape() < 0.5 {
                 // On the last pixel beside a thing even the short view can land on the thing. The
                 // pixel's own ground then gives the depth, or the thing's edge would shine as if dry.
                 let there = depth_there(view, landing(view, bent));
                 shown = select(there, nearer, there < 0.0);
             }
-        } else if material.bedFromShape < 0.5 {
+        } else if bed_from_shape() < 0.5 {
             let fitted = fitted_bend(view, depth);
             bent = fitted.x;
             shown = max(fitted.y, 0.0);
@@ -1603,7 +1666,11 @@ fn surface(input: SurfaceInput) -> Surface {
     let stoneFoam = smoothstep(0.71 - foamEdge, 0.71 + foamEdge, near * (0.205 + 0.95 * flecks));
     let span = across / max(abs(input.viewDirection.y), 1e-3);
     let edgeFoam = edge_foam(depth, w.x, current.z * share, flecks, levelChange, span);
-    var foam = max(edgeFoam, stoneFoam) * material.foamOpacity;
+    // Foam that the state grid kept from earlier frames: boat wakes, a fall's boil and the trails
+    // they leave. The same flecks break it into patches, and its age thins it before it dies.
+    let aged = 1.0 - 0.25 * smoothstep(1.5, 6.0, grid.a);
+    let memoryFoam = smoothstep(0.35 - foamEdge, 0.35 + foamEdge, grid.b * aged * (0.35 + 0.75 * flecks));
+    var foam = max(max(edgeFoam, stoneFoam), memoryFoam) * material.foamOpacity;
     // Thin foam close up is lace, since its bubbles gather in lines round clear holes.
     if material.foamOpacity < 1.0 && foam > 0.0 && footprint < LACE_FAR {
         let lace = foam_lace(p, current.xy * current.z, frame.time);
@@ -1628,7 +1695,7 @@ fn surface(input: SurfaceInput) -> Surface {
     var marked = 0.0;
     var taken = 0.0;
     var comes = 0.0;
-    if material.foamSolid > 0.0 {
+    if foam_solid() > 0.0 {
         let runs = smoothstep(FOAM_RUNS.x, FOAM_RUNS.y, current.z * share);
         let breaks = marks.b * mix(FOAM_CALM, 1.0, smoothstep(0.0, FOAM_FULL, current.z * share));
         marked = max(marks.g, breaks);

@@ -10,7 +10,9 @@ declare const shader: CompiledMaterial<
 		readonly softness: 'f32';
 		readonly body: 'vec4f';
 		readonly absorption: 'vec3f';
+		readonly stateBox: 'vec4f';
+		readonly stateLayer: 'f32';
 	},
-	'bands' | 'mirror'
+	'bands' | 'mirror' | 'surfaceState'
 >;
 export default shader;

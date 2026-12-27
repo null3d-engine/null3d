@@ -29,6 +29,13 @@ export type {
 } from './shape';
 export { waterBody } from './shape';
 export type { OceanBand } from './spectrum';
+export type {
+	WaterPush,
+	WaterState,
+	WaterStateFlow,
+	WaterStateOptions,
+} from './state';
+export { createWaterState, MAX_PUSHES } from './state';
 export type { Underwater, UnderwaterOptions } from './underwater';
 export { createUnderwater } from './underwater';
 export type { FoamMap, Water, WaterMaterialOptions, WaterOptions, WaterWind } from './water';

@@ -1,7 +1,7 @@
 ---
 id: api/water
 title: "Water (@null3d/water)"
-summary: "createWater: a river and a lake from one shape, with waves that the current carries, ripples, caustics, foam, rain rings, a soft shore that reads the scene's depth or the shape's bed, a reflection whose cadence follows the preset, and createUnderwater for the view from below the surface. createWaterfall: a fall from a river's lip, with spray and mist. createOcean: an open sea of spectra transformed on the GPU."
+summary: "createWater: a river and a lake from one shape, with waves that the current carries, ripples, caustics, foam, rain rings, waves and foam that objects push and that keep their state, a soft shore that reads the scene's depth or the shape's bed, a reflection whose cadence follows the preset, and createUnderwater for the view from below the surface. createWaterfall: a fall from a river's lip, with spray and mist. createOcean: an open sea of spectra transformed on the GPU, which also reads a state grid."
 ---
 
 # Water (@null3d/water)
@@ -150,6 +150,7 @@ the bed at a point, and the current there.
 | `wind` | A wind field's `texture`, `size`, `air` and `steadyAt` | None | The wind that lifts a long, low swell on the surface and shifts its crest. The surface works the air out once for each vertex. A field without `steadyAt` throws an error |
 | `windRipple` | A number from 0 | 0 | The slope that the wind raises in short crests of its own, at a feature of a few tenths of a meter. At 0 the surface's waves run with their clocks alone |
 | `rain` | A number from 0 to 1 | 0 | How hard rain falls on the surface. Each drop rings the surface where it lands. 0 draws no rings and costs nothing |
+| `state` | A `WaterState` or its options | None | A grid that keeps short ripples, wakes and drifting foam between frames. `createWaterState` makes one, and a water may make its own from options. Without one the surface has no grid and pays nothing |
 
 The package's [water.ts](https://github.com/null3d-engine/null3d/blob/main/packages/water/src/water.ts) reads these options, and [water.wgsl](https://github.com/null3d-engine/null3d/blob/main/packages/water/src/water.wgsl) draws the surface.
 
@@ -199,6 +200,51 @@ only where the water runs, so leave that channel at 0 if you do not want it.
 
 The foam reaches `trail × (1 + r / reach)` meters toward +x from a mark, so a mark with a shorter
 reach trails further in proportion to its radius.
+
+## Ripples, wakes and foam with a memory
+
+`createWater` and `createOcean` take a `state` option that gives the surface a grid which keeps its state from frame to frame. Objects push the grid: boats, falling water, a fish rising, a fountain's streams. The surface reads the grid's height as short ripples in its normal, and the foam that the grid holds as foam that drifts with the current and thins out. Without `state` the surface has no grid and the page pays nothing for it.
+
+Give the water or the sea the options for a grid, or a grid that `createWaterState` made to share between surfaces. A water that makes its own grid also gives it the current of its shapes, so foam drifts with the river or the lake.
+
+```ts
+// sketch.ts
+const water = createWater(ctx, {
+  shapes,
+  state: { origin: [-60, -20], size: [120, 40], width: 256, height: 96 },
+});
+
+// Each frame, for a boat or another thing that pushes the water.
+water.state?.push({ x: boatX, z: boatZ, radius: 2.5, strength: 2, foam: 0.4 });
+water.update();
+```
+
+`createWaterState(ctx, options)` makes a grid alone; `createWater` and `createOcean` take it as `state` too. The grid is a world-anchored box. Its edges fade the state to nothing, so the box does not reflect waves back into the water. Keep the pushed places inside the box.
+
+| Option | Takes | Default | What it sets |
+| --- | --- | --- | --- |
+| `origin`, `size` | Two numbers each, in meters | Required | The world area that the grid covers |
+| `width`, `height` | Whole numbers from 8 to 512 | 256, 256 | The grid's texels along x and along z |
+| `speed` | A finite number from 0, in meters a second | 1.2 | The speed of a ripple across the grid. The call refuses a speed, timestep and texel size that the solver cannot hold steady |
+| `damping` | A finite number from 0, in each second | 0.8 | How fast a wave's velocity fades |
+| `foamLife` | A finite number above 0, in seconds | 6 | The time over which foam halves when nothing feeds it |
+| `flow` | A current with `currentAt(x, z, out)` | The water shapes' current | The current that foam drifts along. A sea has none unless the page gives one |
+| `dt` | A finite number above 0, in seconds | 1/60 | The time that one solver run advances |
+| `steps` | A whole number from 1 to 8 | 1 | The runs that each frame records |
+
+Each push lasts for one frame: call `push` again every frame while a thing pushes. A steady push gives an acceleration in meters a second squared. An impulse gives a velocity jump in meters a second, and takes `impulse: true`.
+
+| Push field | Takes | Default | What it sets |
+| --- | --- | --- | --- |
+| `x`, `z` | Numbers, in meters | Required | The push's middle in the world |
+| `radius` | A finite number from 0.001, in meters | Required | How far the push reaches |
+| `strength` | A finite number | Required | The upward acceleration at the middle, or a velocity jump for an impulse |
+| `foam` | A number from 0 to 1 | 0 | How much foam the push feeds |
+| `impulse` | `true` or `false` | `false` | True for a one-frame impulse, such as a fish rising |
+
+One frame takes 256 pushes at most; one more throws an error. `state.setSteps(n)` changes the runs each frame, where 0 pauses the solver. `state.clearPushes()` drops pushes that have not reached the grid yet.
+
+The grid keeps four numbers in each texel: height in meters, vertical velocity in meters a second, foam thickness and the foam's age in seconds. It runs as one pass with history: a compute pass on WebGPU and in compatibility mode, and a fragment pass with the same solver on WebGL2. A page whose surface has a grid shows it; the pass runs while a material reads the texture. A custom water shader reads `state.texture` as `texture_2d_array<f32>`, names the layer that `state.texture.layer` gives, and reads the height from red, the velocity from green, the foam from blue and the age from alpha. Call `state.update()` once each frame after the pushes, and `state.destroy()` when the grid goes.
 
 ## Wind on the surface
 
@@ -567,6 +613,7 @@ export default defineSketch(async (ctx) => {
 | `layers` | A 32-bit mask | The camera's layers | The layers that the reflection draws |
 | `reflectionScale` | `1`, `0.5` or `0.25` | The quality preset's `reflectionScale`: 0.25 on Low, 0.5 on Medium and High, 1 on Ultra | The reflection's size as a share of the render size each way |
 | `material` | The standard material values | None | The surface's material, such as the water's tint and its thickness |
+| `state` | A `WaterState` or its options | None | A grid that keeps short ripples, wakes and drifting foam between frames. Without one the sea has no grid and pays nothing |
 
 `OCEAN_BANDS` holds the default bands. Give a band of your own to change the sea: a wider tile
 holds longer waves, and a taller significant height lifts them further.
@@ -662,6 +709,12 @@ near the eye and spends its vertices far away.
   so leave room for the sketch's own. Each transform pass runs on a 128 by 128 grid, with a band
   to a layer, and the reflection draws at the reflection scale. The stats overlay names the
   add-on's ocean row and its budget, and the frame's GPU time holds the transform's share.
+- **A state grid.** The grid adds one pass of the sketch's 31, with history, while a surface shows
+  its texture. Its memory is 32 bytes for each texel of one state on WebGPU and in compatibility
+  mode, and 24 on WebGL2: a 256 by 256 grid takes 2 MiB or 1.5 MiB, and a 128 by 128 grid takes
+  512 KiB or 384 KiB. A flow map takes 32 KiB, and the push list takes 4 KiB. The pass reads about
+  six texels each run and does its work once for each texel of the grid, not each pixel of the
+  picture. A surface without `state` makes no pass, keeps no grid and draws as it did before.
 
 <details>
 <summary>Technical details: what the water's memory figure counts</summary>

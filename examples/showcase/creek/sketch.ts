@@ -423,6 +423,14 @@ function createCreekWater(
 			reach: FOAM_REACH,
 			trail: FOAM_REACH,
 		}),
+		// The state grid holds the ripples and foam that the stones feed, drifting with the creek's
+		// own current and thinning downstream, over the box of the foam map.
+		state: {
+			origin: FOAM_BOX.origin,
+			size: FOAM_BOX.size,
+			width: 256,
+			height: 128,
+		},
 	});
 }
 
@@ -637,6 +645,12 @@ export default defineSketch(async (ctx) => {
 				REFLECT_SCALE as 0.25 | 0.5 | 1 | undefined,
 				wind.field,
 			);
+	// The stones that feed the state grid: the larger marks of the foam map, spread over the whole
+	// creek so the frame's push list stays well under its limit.
+	const foamMarks = stones.obstacles.filter((mark) => mark.r >= 0.4);
+	const foamStep = Math.max(1, Math.ceil(foamMarks.length / 96));
+	const foamSources = foamMarks.filter((_, index) => index % foamStep === 0).slice(0, 96);
+	const foamPush = { x: 0, z: 0, radius: 1, strength: 0, foam: 0 };
 	// The maples' leaves lie on the ground and ride the creek. They come with the garden's plants.
 	let leaves: Leaves | undefined;
 	if (water && !WITHOUT.has('plants') && !WITHOUT.has('leaves')) {
@@ -1039,6 +1053,16 @@ export default defineSketch(async (ctx) => {
 			closeLens(here, lens === null && film.mode === 'auto' && !VIEW);
 			showShade(false);
 			if (lens) post.set(lens);
+			if (water?.state) {
+				for (let index = 0; index < foamSources.length; index++) {
+					const mark = foamSources[index] as (typeof foamSources)[number];
+					foamPush.x = mark.x;
+					foamPush.z = mark.z;
+					foamPush.radius = mark.r + 0.6;
+					foamPush.foam = Math.min(1, 0.35 + 0.55 * mark.strength);
+					water.state.push(foamPush);
+				}
+			}
 			water?.update();
 			// The grasses' blades are culled by the frame's own view.
 			grasses?.update();

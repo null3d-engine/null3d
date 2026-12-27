@@ -20,11 +20,33 @@ struct Uniforms {
     body: vec4f,
     // How fast the water takes each color out of the bed's light, as a rate for each meter.
     absorption: vec3f,
+    // The world point and the size in meters that the state grid covers, or a size of zero when the
+    // sea has none. The grid's texel size comes from its texture's dimensions.
+    stateBox: vec4f,
+    // The layer of the state grid's texture that holds the state that its last run wrote.
+    stateLayer: f32,
 }
 
 // The three bands of the sea, a layer each, and the mirror of the scene above the water.
 var bands: texture_2d_array<f32>;
 var mirror: texture_2d<f32>;
+// The state grid: height, velocity, foam thickness and foam age. It keeps two states, so its layer
+// holds the one that the last run wrote.
+var surfaceState: texture_2d_array<f32>;
+
+/// The state grid at a world point, or zero when the sea has no grid or the point lies outside it.
+fn state_sample(p: vec2f) -> vec4f {
+    if (material.stateBox.z <= 0.0) { return vec4f(0.0); }
+    let uv = (p - material.stateBox.xy) / material.stateBox.zw;
+    if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) { return vec4f(0.0); }
+    return textureSampleLevel(surfaceState, surfaceStateSampler, uv, i32(material.stateLayer), 0.0);
+}
+
+/// The state grid's texel size along x and z, in meters. A grid without one keeps zero.
+fn state_cell() -> vec2f {
+    if (material.stateBox.z <= 0.0) { return vec2f(0.0); }
+    return material.stateBox.zw / vec2f(textureDimensions(surfaceState).xy);
+}
 
 /// The least fall of a view that enters a wave near the eye's own height.
 const LEAST_FALL: f32 = 0.1;
@@ -364,16 +386,28 @@ fn surface(input: SurfaceInput) -> Surface {
     var s = defaultSurface(input);
     let p = input.worldPosition.xz;
     let wave = sea(p);
+    let grid = state_sample(p);
+    var waveSlope = vec2f(wave.y, wave.z);
+    // The state grid adds the short ripples and wakes that its pushes made, from the slope of its
+    // height across the two grid axes.
+    if (material.stateBox.z > 0.0) {
+        let cell = state_cell();
+        let left = state_sample(p - vec2f(cell.x, 0.0)).r;
+        let right = state_sample(p + vec2f(cell.x, 0.0)).r;
+        let down = state_sample(p - vec2f(0.0, cell.y)).r;
+        let up = state_sample(p + vec2f(0.0, cell.y)).r;
+        waveSlope += vec2f((right - left) / max(2.0 * cell.x, 1e-4), (up - down) / max(2.0 * cell.y, 1e-4));
+    }
     // The normal faces the eye. One that points away from an eye under the water would light the
     // surface at its most grazing angle, and turn it into a mirror.
-    s.normal = normalize(vec3f(-wave.y, 1.0, -wave.z)) * select(-1.0, 1.0, input.frontFacing);
+    s.normal = normalize(vec3f(-waveSlope.x, 1.0, -waveSlope.y)) * select(-1.0, 1.0, input.frontFacing);
     let seen = below_eye(input.relativePosition);
     let clip = camera.viewProjection * vec4f(seen, 1.0);
     let still = reflection_uv(clip, vec2f(0.0));
     let rise = to_horizon(seen, still);
     let place = input.fragCoord.xy / frame.resolution;
     let distance = distance_of(input.fragCoord.z);
-    let seen_at = in_view(hold_below(vec2f(wave.y, wave.z) * 0.06, rise), rise, place, distance);
+    let seen_at = in_view(hold_below(waveSlope * 0.06, rise), rise, place, distance);
     let mirrorUv = still + off_the_shore(rise) + seen_at.xy;
     s.reflection = vec4f(textureSampleLevel(mirror, mirrorSampler, mirrorUv, 0.0).rgb, seen_at.z);
     // The water's depth: the gap between the sheet and the geometry behind the pixel along the view
@@ -428,7 +462,9 @@ fn surface(input: SurfaceInput) -> Surface {
     let crest = smoothstep(material.foam, material.foam * 1.7, wave.x);
     let flecks = 0.55 * value2(p * 0.7 + vec2f(frame.time * 0.15, 0.0))
         + 0.45 * value2(p * 1.9 - vec2f(0.0, frame.time * 0.11));
-    let foam = crest * smoothstep(0.35, 0.75, flecks);
+    let aged = 1.0 - 0.25 * smoothstep(1.5, 6.0, grid.a);
+    let memoryFoam = smoothstep(0.35, 0.65, grid.b * aged * (0.35 + 0.65 * flecks));
+    let foam = max(crest * smoothstep(0.35, 0.75, flecks), memoryFoam);
     // The tint colors the light that passes through the water, and foam covers it.
     s.transmissionColor = mix(s.baseColor, vec3f(0.82), foam);
     if input.frontFacing {

@@ -561,10 +561,10 @@ describe('the bed that the water reads', () => {
 		const water = waterOn(context, { shapes: BEDDED, bed: 'shape' } as Partial<WaterOptions>);
 		const options = context.shaderOptions.at(-1) as {
 			vertexColors?: boolean;
-			uniforms: { bedFromShape: number };
+			uniforms: { flags: number };
 		};
 		expect(options.vertexColors).toBe(true);
-		expect(options.uniforms.bedFromShape).toBe(1);
+		expect(options.uniforms.flags & 512).toBe(512);
 		const colors = context.meshes.at(-1)?.colors as Float32Array;
 		expect(colors).toBeDefined();
 		// The first vertex stands at the river's start, where the bed is 0.4 m deep.
@@ -592,10 +592,10 @@ describe('the bed that the water reads', () => {
 		const water = waterOn(context, { shapes: BEDDED } as Partial<WaterOptions>);
 		const options = context.shaderOptions.at(-1) as {
 			vertexColors?: boolean;
-			uniforms: { bedFromShape: number };
+			uniforms: { flags: number };
 		};
 		expect(options.vertexColors).toBeUndefined();
-		expect(options.uniforms.bedFromShape).toBe(0);
+		expect(options.uniforms.flags & 512).toBe(0);
 		expect(context.meshes.at(-1)?.colors).toBeUndefined();
 		water.destroy();
 	});
@@ -674,9 +674,13 @@ describe('the water’s color along a low view', () => {
 });
 
 describe('the rain on the surface', () => {
-	/** The rain that the surface's uniforms start with. */
-	const startingRain = (context: ReturnType<typeof fakeContext>) =>
-		(context.shaderOptions.at(-1) as { uniforms?: { rain?: number } }).uniforms?.rain;
+	/** The rain that the surface's uniforms start with, from the whole part of its packed value. */
+	const startingRain = (context: ReturnType<typeof fakeContext>) => {
+		const packed =
+			(context.shaderOptions.at(-1) as { uniforms?: { windRain?: number } }).uniforms?.windRain ??
+			0;
+		return Math.floor(packed / 4096) / 2048;
+	};
 
 	it('is off by default', () => {
 		const context = fakeContext();
@@ -688,12 +692,12 @@ describe('the rain on the surface', () => {
 	it('starts at the amount that the page asks for, and follows setRain', () => {
 		const context = fakeContext();
 		const water = waterOn(context, { rain: 0.4 });
-		expect(startingRain(context)).toBe(0.4);
+		expect(startingRain(context)).toBeCloseTo(0.4, 3);
 		water.setRain(1);
 		// An unchanged amount, as a storm sets it every frame, sends nothing.
 		water.setRain(1);
 		water.setRain(0);
-		expect(context.materialSets).toEqual([{ rain: 1 }, { rain: 0 }]);
+		expect(context.materialSets).toEqual([{ windRain: 4096 * 2048 }, { windRain: 0 }]);
 		water.destroy();
 	});
 

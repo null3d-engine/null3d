@@ -21,6 +21,7 @@ import fftFallbackShader from './fft.fallback.wgsl';
 import fftShader from './fft.wgsl';
 import oceanShader from './ocean.wgsl';
 import { GRID, type OceanBand, PASSES, SeaHeights, spectrum } from './spectrum';
+import { createWaterState, isWaterState, type WaterState, type WaterStateOptions } from './state';
 import { NAMESPACE, WATER_ORDER } from './water';
 
 /** The meters of the gap to the bed over which the water fades to nothing at a shore. */
@@ -123,6 +124,12 @@ export interface OceanOptions {
 	readonly reflectionScale?: 1 | 0.5 | 0.25;
 	/** The standard material values, such as the water's tint and its thickness. */
 	readonly material?: OceanMaterialOptions;
+	/**
+	 * A state grid that keeps short ripples, wakes and drifting foam between frames. Give its options
+	 * to make one for this sea, or a grid that `createWaterState` made to share it. Without a grid the
+	 * sea has none and pays nothing.
+	 */
+	readonly state?: WaterState | WaterStateOptions;
 }
 
 /**
@@ -135,6 +142,8 @@ export interface Ocean {
 	readonly level: number;
 	/** The bands of the sea, in the order that they sum. */
 	readonly bands: readonly OceanBand[];
+	/** The state grid that the sea reads, when it has one. */
+	readonly state?: WaterState;
 	/** The frames between two draws of the reflection now. */
 	readonly reflectionEvery: number;
 	/**
@@ -251,6 +260,17 @@ export function createOcean(ctx: SketchContext, options: OceanOptions): Ocean {
 	const softness = options.softness ?? SOFTNESS;
 	const reach = options.reach ?? REACH;
 	const segments = options.segments ?? SEGMENTS;
+	// The state grid, when the sea has one: its options make one that this sea owns, or a page
+	// shares the grid that it made.
+	let state: WaterState | undefined;
+	let ownState = false;
+	if (options.state) {
+		if (isWaterState(options.state)) state = options.state;
+		else {
+			ownState = true;
+			state = createWaterState(ctx, options.state);
+		}
+	}
 
 	// Each band's spectrum, uploaded once as a layer of one texture. The spectrum holds the waves'
 	// amplitudes and phases, and the transform only turns them through time.
@@ -350,7 +370,7 @@ export function createOcean(ctx: SketchContext, options: OceanOptions): Ocean {
 		attenuationDistance,
 		wgsl: oceanShader,
 		sceneInputs: ['sceneDepth'],
-		textures: { bands: field, mirror },
+		textures: { bands: field, mirror, surfaceState: state?.texture ?? mirror },
 		uniforms: {
 			tiles: [tiles[0] as number, tiles[1] as number, tiles[2] as number],
 			foam,
@@ -358,6 +378,10 @@ export function createOcean(ctx: SketchContext, options: OceanOptions): Ocean {
 			softness,
 			body,
 			absorption: absorbs,
+			stateBox: state
+				? [state.origin[0], state.origin[1], state.size[0], state.size[1]]
+				: [0, 0, 0, 0],
+			stateLayer: 0,
 		},
 	});
 	// The waves move the grid's vertices in the shader, so the flat grid takes no levels.
@@ -399,6 +423,7 @@ export function createOcean(ctx: SketchContext, options: OceanOptions): Ocean {
 		}),
 	);
 
+	let stateLayer = 0;
 	const eye: [number, number, number] = [0, 0, 0];
 	// The sea on this thread, which a page that never reads it does without.
 	let heights: SeaHeights | undefined;
@@ -418,10 +443,19 @@ export function createOcean(ctx: SketchContext, options: OceanOptions): Ocean {
 	return {
 		level,
 		bands,
+		state,
 		get reflectionEvery() {
 			return every;
 		},
 		update() {
+			if (state) {
+				state.update();
+				const layer = state.texture.layer;
+				if (layer !== stateLayer) {
+					stateLayer = layer;
+					material.setUniform('stateLayer', stateLayer);
+				}
+			}
 			now[0] = ctx.time.now;
 			heights?.prepare(now);
 			camera.getPosition(eye);
@@ -457,6 +491,7 @@ export function createOcean(ctx: SketchContext, options: OceanOptions): Ocean {
 			mesh.destroy();
 			grid.destroy();
 			material.destroy();
+			if (ownState) state?.destroy();
 			render.removePass(reflection);
 			render.removePass(bandPass);
 			for (const pass of passes) render.removePass(pass);

@@ -77,7 +77,7 @@ A scene uses every row whose subject it contains. The linked guide gives the det
 | Wind in plants | Every plant | [Plants](aaa-worlds.md#plants) | Built: `createWind` |
 | Levels of detail and impostors | Every large scene | [Geometry](aaa-worlds.md#geometry-and-detail) | Built: `mesh.setLevels` and `createImpostors` |
 | Objects blended into the ground | Rocks, walls and roots | [Terrain](aaa-worlds.md#terrain-and-contact-with-the-ground) | Built: `groundPicture` and `groundedMaterial` |
-| Water with depth color, foam and refraction | Sea, rivers and pools | [Water](aaa-worlds.md#water) | Built: `createWater` and `createOcean`. Shore waves and wakes are not in the engine |
+| Water with depth color, foam and refraction | Sea, rivers and pools | [Water](aaa-worlds.md#water) | Built: `createWater`, `createOcean` and the state grid for wakes and drifting foam. Shore waves are not in the engine |
 | Particles for spray, dust and leaves | Falls, fire, dry ground and trees | [Particles](aaa-worlds.md#particles-and-effects) | Built: `createParticles`. Scene lights and shadows do not reach them |
 | Leaves that settle, float and blow away | Gardens, streams and yards | [Particles](aaa-worlds.md#particles-and-effects) | Built: `createLeaves`, with `laid` for leaves that you place |
 | Cloth, ropes and flags | Towns, ships and clothes | [Cloth](aaa-worlds.md#cloth-ropes-and-breaking-things) | Built: `createCloth` |
@@ -101,7 +101,7 @@ This list joins the four guides' own lists. The order weighs what a viewer sees 
 | 2 | [Lit and shadowed particles](aaa-worlds.md#particles-and-effects) | Mist glows in sun and darkens in shade |
 | 3 | [Decals that change one property](aaa-surfaces.md#decals) | Stains sink into the surface and do not cover it |
 | 4 | [Leaf cover kept in small mips](aaa-image.md#clean-edges-upscaling-and-noise) | Far trees stay full |
-| 5 | [Shore waves and wakes](aaa-worlds.md#water) | Water answers to the shore and to the things in it |
+| 5 | [Shore waves and wash](aaa-worlds.md#water) | Waves slow, stand up and break on the sand, and the wash dries on it |
 | 6 | [Fog that takes the sky's color, local mist, and rays between the clouds](aaa-light.md#fog-and-haze) | The hard line where the sea meets the sky goes away, and the haze shows sun and shade |
 | 7 | [Shadows past the last cascade](aaa-light.md#sun-and-lamp-shadows) | Far hills get shape, and valleys go dark at sunset |
 
