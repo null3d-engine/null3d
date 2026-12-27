@@ -21,7 +21,7 @@
 #import null3d::fullscreen::{triangle}
 #import null3d::color::{limit_hdr}
 #import null3d::local_exposure::{
-    LAST_SLICE, LOWEST, SOFT_TEXELS, Settings, TILES, soft_corner, stops_of, tile_corner
+    LAST_SLICE, LEAST_WEIGHT, LOWEST, SOFT_TEXELS, Settings, TILES, soft_corner, stops_of, tile_corner
 }
 
 @group(0) @binding(0) var<uniform> settings: Settings;
@@ -113,7 +113,7 @@ fn blurred_cell(place: vec2f, cells: vec2f) -> vec2f {
             }
         }
     }
-    return sum.xy / sum.z;
+    return sum.xy / max(sum.z, LEAST_WEIGHT);
 }
 
 /// The brightness image around `uv`, blurred wide, with its weight.
@@ -131,7 +131,7 @@ fn soft(uv: vec2f) -> vec2f {
             sum += vec3f(value.r * value.g, value.g, 1.0) * weight;
         }
     }
-    return sum.xy / sum.z;
+    return sum.xy / max(sum.z, LEAST_WEIGHT);
 }
 
 @fragment
