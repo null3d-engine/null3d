@@ -70,6 +70,7 @@ export interface Ocean {
 	heightAt(x: number, z: number): number;
 	readonly level: number;
 	readonly reflectionEvery: number;
+	readonly shore?: OceanShoreState;
 	readonly state?: WaterState;
 	update(): void;
 }
@@ -102,8 +103,27 @@ export interface OceanOptions {
 	readonly reflectionFollowsBudget?: boolean;
 	readonly reflectionScale?: 0.25 | 0.5 | 1;
 	readonly segments?: number;
+	readonly shore?: OceanShore;
 	readonly softness?: number;
 	readonly state?: WaterState | WaterStateOptions;
+}
+
+export interface OceanShore {
+	readonly breakDepth?: number;
+	readonly breakHeight?: number;
+	readonly depthAt: (x: number, z: number) => number;
+	readonly dryTime?: number;
+	readonly height?: number;
+	readonly origin: readonly [x: number, z: number];
+	readonly period?: number;
+	readonly runUp?: number;
+	readonly size: readonly [x: number, z: number];
+	readonly width?: number;
+}
+
+export interface OceanShoreState {
+	readonly map: ShoreMap;
+	readonly shape: ShoreShape;
 }
 
 export type RiverDepth = ((x: number, z: number, along: number) => number) | number | readonly number[];
@@ -122,6 +142,23 @@ export interface RiverShape {
 	mesh?: MeshDetail;
 	middle: readonly WaterPoint[];
 	speed?: number;
+}
+
+export interface ShoreMap {
+	readonly cell: readonly [x: number, z: number];
+	readonly data: Float32Array;
+	readonly height: number;
+	readonly origin: readonly [x: number, z: number];
+	readonly size: readonly [x: number, z: number];
+	readonly width: number;
+}
+
+export interface ShoreShape {
+	readonly breakDepth: number;
+	readonly breakHeight: number;
+	readonly dryTime: number;
+	readonly period: number;
+	readonly runUp: number;
 }
 
 export interface Underwater {
@@ -295,12 +332,22 @@ export interface WaterfallOptions extends WaterLip {
 	readonly wind?: ParticleWindField;
 }
 
+export declare function bakeShoreMap(options: OceanShore, shape?: ShoreShape): ShoreMap;
 export declare function createOcean(ctx: SketchContext, options: OceanOptions): Ocean;
 export declare function createUnderwater({ post, time }: SketchContext, camera: PerspectiveCamera, water: Water, options?: UnderwaterOptions): Underwater;
 export declare function createWater(ctx: SketchContext, options: WaterOptions): Water;
 export declare function createWaterState(ctx: SketchContext, options: WaterStateOptions): WaterState;
 export declare function createWaterfall(ctx: SketchContext, options: WaterfallOptions): Promise<Waterfall>;
 export declare function foamMap({ textures }: SketchContext, obstacles: readonly FoamObstacle[], options: FoamMapOptions): FoamMap;
+export declare function shoreBreakAt(map: ShoreMap, x: number, z: number, time: number, shape: ShoreShape): number;
+export declare function shoreShape(options: OceanShore): ShoreShape;
+export declare function shoreTurn(x: number, z: number, tau: number, time: number, period: number): number;
+export declare function shoreWaveAt(map: ShoreMap, x: number, z: number, time: number, shape: ShoreShape): number;
+export declare function shoreWobble(x: number, z: number): number;
+export declare function surfMesh(map: ShoreMap, shape: ShoreShape): MeshArrays;
+export declare function washEnvelope(x: number, z: number, time: number, shape: ShoreShape): number;
+export declare function washMesh(map: ShoreMap, shape: ShoreShape): MeshArrays;
+export declare function washNow(x: number, z: number, time: number, shape: ShoreShape): number;
 export declare function waterBody(shape: WaterShape): WaterBody;
 export declare function waveHeight(x: number, z: number, t: number, level: number, current: readonly [x: number, z: number], ripple: number, waveAmplitude?: number): number;
 
@@ -332,11 +379,15 @@ declare const shader: CompiledMaterial<{
 	readonly body: 'vec4f';
 	readonly count: 'f32';
 	readonly foam: 'f32';
+	readonly shoreOrigin: 'vec2f';
+	readonly shoreShape: 'vec4f';
+	readonly shoreSize: 'vec2f';
 	readonly softness: 'f32';
 	readonly stateBox: 'vec4f';
 	readonly stateLayer: 'f32';
+	readonly surf: 'f32';
 	readonly tiles: 'vec3f';
-}, 'bands' | 'mirror' | 'surfaceState'>;
+}, 'bands' | 'mirror' | 'shoreMap' | 'surfaceState'>;
 
 // shader, from packages/water/src/water.wgsl.d.ts
 declare const shader: CompiledMaterial<{

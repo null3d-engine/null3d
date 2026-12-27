@@ -1,0 +1,142 @@
+// The wash on the sand: the thin film that each shore wave leaves as its swash runs up the beach
+// and drains, the dark wet line it leaves behind, and the bright foam at the swash's front. The
+// film dries over the shore's dry time: the farthest height still wet at a point is the greatest
+// reach of the recent swashes, each less than the one before by the drying over one period. The
+// shore wave's clock gives both the reach and its memory, so the wash needs no state and draws the
+// same on every GPU path.
+#import null3d::noise::{value2}
+
+struct Uniforms {
+    // The world point and the size in meters that the shore map covers, or a size of zero without
+    // a shore.
+    shoreBox: vec4f,
+    // The shore's breakers: seconds between them, the height at the break in meters, the depth at
+    // which they break in meters, and the meters that the swash runs up the sand.
+    shoreShape: vec4f,
+    // The seconds over which the wet film dries, the wet film's coverage from 0 to 1, and two
+    // spare numbers.
+    wash: vec4f,
+    // The linear color of the wet film, and the roughness of the wet sand.
+    film: vec4f,
+}
+
+// The shore map: depth in meters, the shore normal toward the deeper water in x and z, and the
+// swell's travel time from the waterline in seconds.
+var shoreMap: texture_2d<f32>;
+
+// <water-shore>
+/// The most travel time the shore map stores, in seconds.
+const SHORE_TAU_LIMIT: f32 = 60.0;
+
+/// The fade of the shore's own work over the map's border, so a box's edge never shows.
+fn shore_edge(p: vec2f, origin: vec2f, size: vec2f) -> f32 {
+    let uv = (p - origin) / size;
+    return smoothstep(0.0, 0.12, uv.x) * smoothstep(0.0, 0.12, 1.0 - uv.x)
+        * smoothstep(0.0, 0.12, uv.y) * smoothstep(0.0, 0.12, 1.0 - uv.y);
+}
+
+/// The wobble that makes breakers arrive at different times along the shore, in radians.
+fn shore_wobble(p: vec2f) -> f32 {
+    return 1.7 * sin(dot(p, vec2f(0.031, 0.047)) + 0.9) + 0.8 * sin(dot(p, vec2f(0.079, -0.061)) + 2.1);
+}
+
+/// The turn of a shore breaker at a point, in radians: the swell's clock plus its travel time from
+/// the waterline, so the crests move toward the shore as the time rises.
+fn shore_turn(p: vec2f, tau: f32, time: f32, period: f32) -> f32 {
+    return 6.2831853 * (time / period + tau / period) + shore_wobble(p);
+}
+
+/// The height in meters that the shore swell adds at a point of `depth` below the water and travel
+/// time `tau` from the waterline. It stands up as the bed rises and dies at the waterline.
+fn shore_wave(p: vec2f, depth: f32, tau: f32, time: f32, shape: vec4f) -> f32 {
+    if (depth <= 0.0 || tau >= SHORE_TAU_LIMIT) { return 0.0; }
+    let growth = clamp(0.6 * pow(max(shape.z, 0.1) / max(depth, 0.08), 0.25), 0.6, 1.25);
+    let standing = smoothstep(shape.z, shape.z * 0.35, depth);
+    let turn = shore_turn(p, tau, time, shape.x);
+    let crest = sin(turn) + 0.32 * standing * sin(2.0 * turn + 0.7);
+    let land = smoothstep(0.0, 0.3, depth);
+    let far = 1.0 - smoothstep(SHORE_TAU_LIMIT * 0.8, SHORE_TAU_LIMIT, tau);
+    return shape.y * growth * land * far * crest;
+}
+
+/// The share of white water that a shore breaker leaves at a point.
+fn shore_break(p: vec2f, depth: f32, tau: f32, time: f32, shape: vec4f) -> f32 {
+    if (depth <= 0.0 || depth >= shape.z || tau >= SHORE_TAU_LIMIT) { return 0.0; }
+    let turn = shore_turn(p, tau, time, shape.x);
+    let breaking = smoothstep(shape.z, shape.z * 0.45, depth);
+    let behind = 0.5 + 0.5 * cos(turn - 0.9);
+    return breaking * smoothstep(0.35, 0.9, behind);
+}
+// </water-shore>
+
+/// The meters above the waterline that the swash reaches at a turn, before its set varies.
+fn wash_shape(turn: f32) -> f32 {
+    return pow(max(0.5 + 0.5 * sin(turn - 1.2), 0.0), 1.25);
+}
+
+/// The turn at which a swash reaches the farthest up the sand.
+const WASH_PEAK_TURN: f32 = 1.2 + 1.5707963;
+
+/// The share of the run-up that the slow set of waves gives at `time`.
+fn wash_set(p: vec2f, time: f32, period: f32) -> f32 {
+    return 0.78 + 0.22 * sin(time / (period * 5.3) + 1.4 * sin(dot(p, vec2f(0.013, 0.017))));
+}
+
+/// The meters that the swash runs up the sand at `time`.
+fn wash_reach(p: vec2f, time: f32, period: f32, runUp: f32) -> f32 {
+    let turn = shore_turn(p, 0.0, time, period);
+    return runUp * wash_set(p, time, period) * wash_shape(turn);
+}
+
+/// The farthest height above the waterline that is still wet, in meters: the decaying reach of
+/// each recent swash at its peak, the newest at its full height and the older ones less by the
+/// drying since.
+fn wash_envelope(p: vec2f, time: f32, period: f32, runUp: f32, dry: f32) -> f32 {
+    let turn = shore_turn(p, 0.0, time, period);
+    let cycles = floor((turn - WASH_PEAK_TURN) / 6.2831853);
+    var most = 0.0;
+    for (var m = 0; m < 8; m = m + 1) {
+        let k = cycles - f32(m);
+        let peak = period * ((WASH_PEAK_TURN + 6.2831853 * k - shore_wobble(p)) / 6.2831853);
+        let reach = runUp * wash_set(p, peak, period);
+        most = max(most, reach * exp(-(time - peak) / dry));
+    }
+    return most;
+}
+
+fn surface(input: SurfaceInput) -> Surface {
+    var s = defaultSurface(input);
+    let p = input.worldPosition.xz;
+    let uv = (p - material.shoreBox.xy) / material.shoreBox.zw;
+    if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) {
+        s.alpha = 0.0;
+        return s;
+    }
+    let shore = textureSampleLevel(shoreMap, shoreMapSampler, uv, 0.0);
+    // The height of the point above the waterline, in meters.
+    let h = -shore.r;
+    let period = material.shoreShape.x;
+    let runUp = material.shoreShape.w;
+    let dry = material.wash.x;
+    let now = wash_reach(p, frame.time, period, runUp);
+    let envelope = wash_envelope(p, frame.time, period, runUp, dry);
+    // The map's border fades the wash so a box's edge never shows.
+    let edge = shore_edge(p, material.shoreBox.xy, material.shoreBox.zw);
+    // The film that the recent swashes left, the thin sheet of the swash now, and the bright line
+    // at the front of the swash.
+    let film = smoothstep(envelope + 0.08, envelope - 0.08, h) * edge;
+    let sheet = smoothstep(now + 0.025, now - 0.05, h) * edge * smoothstep(0.02, 0.1, now);
+    let front = (1.0 - smoothstep(0.0, 0.09, abs(h - now))) * edge * smoothstep(0.02, 0.1, now);
+    let flecks = 0.55 * value2(p * 0.9 + vec2f(frame.time * 0.12, 0.0))
+        + 0.45 * value2(p * 2.3 - vec2f(0.0, frame.time * 0.09));
+    let foam = clamp(front * (0.5 + 0.5 * flecks) + sheet * 0.35 * smoothstep(0.55, 0.85, flecks), 0.0, 1.0);
+    let cover = clamp(film * material.wash.y + sheet * 0.15 + foam * 0.9, 0.0, 1.0);
+    if (cover <= 0.001) {
+        s.alpha = 0.0;
+        return s;
+    }
+    s.baseColor = mix(material.film.rgb, vec3f(0.82), foam);
+    s.roughness = mix(material.film.w, 0.55, foam);
+    s.alpha = cover;
+    return s;
+}

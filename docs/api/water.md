@@ -1,7 +1,7 @@
 ---
 id: api/water
 title: "Water (@null3d/water)"
-summary: "createWater: a river and a lake from one shape, with waves that the current carries, ripples, caustics, foam, rain rings, waves and foam that objects push and that keep their state, a soft shore that reads the scene's depth or the shape's bed, a reflection whose cadence follows the preset, and createUnderwater for the view from below the surface. createWaterfall: a fall from a river's lip, with spray and mist. createOcean: an open sea of spectra transformed on the GPU, which also reads a state grid."
+summary: "createWater: a river and a lake from one shape, with waves that the current carries, ripples, caustics, foam, rain rings, waves and foam that objects push and that keep their state, a soft shore that reads the scene's depth or the shape's bed, a reflection whose cadence follows the preset, and createUnderwater for the view from below the surface. createWaterfall: a fall from a river's lip, with spray and mist. createOcean: an open sea of spectra transformed on the GPU, which also reads a state grid and breaks on a shore with a wash that dries."
 ---
 
 # Water (@null3d/water)
@@ -614,6 +614,7 @@ export default defineSketch(async (ctx) => {
 | `reflectionScale` | `1`, `0.5` or `0.25` | The quality preset's `reflectionScale`: 0.25 on Low, 0.5 on Medium and High, 1 on Ultra | The reflection's size as a share of the render size each way |
 | `material` | The standard material values | None | The surface's material, such as the water's tint and its thickness |
 | `state` | A `WaterState` or its options | None | A grid that keeps short ripples, wakes and drifting foam between frames. Without one the sea has no grid and pays nothing |
+| `shore` | An `OceanShore` | None | A shore where the swell slows, stands up and breaks, and a wash that runs up the sand and leaves a wet line that dries. Without one the sea draws none of this and pays nothing |
 
 `OCEAN_BANDS` holds the default bands. Give a band of your own to change the sea: a wider tile
 holds longer waves, and a taller significant height lifts them further.
@@ -654,6 +655,52 @@ leaves that color out and absorbs nothing. The sky and what stands above the sea
 the tint of the material's `color`, so the dark default darkens them too. The color and the distance hold for the life of the sea: to change them, destroy it and
 make another.
 
+### Shore waves and the wash
+
+A sea with a `shore` breaks its swell on a beach. The sea bakes a map of the shore once at setup
+from `depthAt`, the depth of the water at a point: positive under the surface, zero or negative on
+dry land. The map holds the depth, the shore's normal toward deeper water and the travel time of the
+swell from the waterline. The swell slows in the shallows, so the fronts of its breakers follow the
+depth contours and curve toward the shore. Each breaker stands up as the bed rises, breaks in white
+water, and its foam spreads behind the crest.
+
+The wash follows the same clock. Each swash runs up the sand and drains, and the wet film that it
+leaves dries over `dryTime`. The farthest height that is still wet is the decaying reach of the
+recent swashes, so the dark wet line stays after the water has drained and narrows between waves.
+The sea draws a finer mesh of its own along the breakers and another for the wash on the sand; the
+sea's own surface hands the shallow band to them and cross-fades where the water deepens past the
+break. All of it draws on WebGPU, in compatibility mode and on WebGL2, and it adds no pass.
+
+```ts
+const ocean = createOcean(ctx, {
+  camera,
+  shore: {
+    origin: [-120, -60],
+    size: [240, 120],
+    depthAt: (x, z) => SEA_LEVEL - groundHeight(x, z),
+  },
+});
+```
+
+`bakeShoreMap`, `surfMesh`, `washMesh` and the shape functions are exported for a page that bakes
+or tests its own map. `ocean.shore` gives the baked map and shape. `ocean.heightAt` includes the
+shore wave.
+
+| Option | Takes | Default | What it sets |
+| --- | --- | --- | --- |
+| `origin` | `[x, z]` in meters | Required | The world point that the map's first corner covers |
+| `size` | `[x, z]` in meters | Required | The world size that the map covers |
+| `width`, `height` | Whole numbers from 8 to 512 | 256 | The map's texels each way |
+| `depthAt` | A function of `x` and `z` that returns meters | Required | The water's depth at a point: positive under the surface, negative on land. The map is baked from it once, and the surf and wash meshes take their heights from it |
+| `period` | A number of at least 0.5 seconds | 9 | The seconds between two breakers |
+| `breakHeight` | A number above 0, in meters | 0.9 | The height that a breaker reaches at its break |
+| `breakDepth` | A number of at least 0.2, in meters | 3 | The depth at which the swell starts to break |
+| `runUp` | A number above 0, in meters | 1.2 | The meters above the waterline that the swash runs up the sand |
+| `dryTime` | A number above 0, in seconds | 12 | The seconds over which the wet film dries |
+
+Keep the box around the beach and the water where it breaks: the map's border fades the shore's
+waves, foam and wash to nothing, and the sea draws its own surface past the fade.
+
 ### The ocean object
 
 `createOcean` returns an object. Call `update()` once in each frame, after the camera moves. It moves the mesh about the camera, and follows it for the reflection's cadence, which draws in every frame while the view moves. [The API reference](reference/water.md#ocean) lists every member.
@@ -663,6 +710,12 @@ near the eye and spends its vertices far away.
 
 ## Costs and limits
 
+- **A shore's memory and cost.** The shore map is one `rgba16float` texture of `width` by
+  `height` texels, 8 bytes a texel: 1.125 MiB for a 384 by 384 map. The surf and wash meshes hold
+  about 1.6 m cells over the breaker band and the sand that the wash reaches, and draw with the
+  materials of the add-on. The map is baked once at setup; nothing allocates in a frame. The wet
+  line needs no state: the wash shader works out the drying from the swash's own clock at its
+  recent peaks, in a loop of eight steps.
 - **The scene's depth.** The surface declares `sceneInputs: ['sceneDepth']` and its textures. The
   engine gives a depth-reading material room for its own maps; an engine that refuses them stops
   the call with E1217. The depth gives the water its depth behind each pixel, so a shore fades

@@ -236,7 +236,6 @@ These techniques are missing. Some have a substitute.
 | Several fog layers, and mist in one place | Soft particles for the mist |
 | Particles that take light and shadow | Color each effect for its place. The leaves of `createLeaves` take both |
 | Trails and ribbons | Lines, or a mesh that you update |
-| Waves that break on a shore, and wakes behind boats | A material of your own on the beach |
 | Decals that change only roughness or only darkness | A decal with a color close to the wall's |
 | Shared masks for moss, dirt and worn edges | A [surface function](../shaders/surface-functions.md) with noise and slope |
 | Detail maps and tiling without repeats on standard materials | A surface function |
