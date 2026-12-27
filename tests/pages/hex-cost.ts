@@ -1,8 +1,8 @@
 // Measures what hex tiling costs on this device: the wall of tests/pages/sketches/hex-cost-sketch.ts,
 // timed with hex tiling off and on in alternating rounds. The same material and maps draw on both
-// sides, so only the three reads per map and the lattice work differ. ?scale= draws at that render
-// scale with the frame-budget governor off unless ?governor is given. ?rounds=, ?seconds= and
-// ?warm-up= set the measurement.
+// sides, so only the three reads per map and the lattice work differ. ?maps=four (the default) or
+// anisotropy picks the wall's maps. ?scale= draws at that render scale with the frame-budget
+// governor off unless ?governor is given. ?rounds=, ?seconds= and ?warm-up= set the measurement.
 import { createEngine } from '@null3d/engine';
 import { featureCost } from './lib/feature-cost';
 import { run } from './lib/result';
@@ -10,6 +10,8 @@ import { run } from './lib/result';
 const params = new URLSearchParams(location.search);
 const scale = Number(params.get('scale') ?? '1');
 const fixed = !params.has('governor');
+const maps = params.get('maps') ?? 'four';
+if (maps !== 'four' && maps !== 'anisotropy') throw new Error(`the page takes no maps ${maps}`);
 const rounds = params.get('rounds');
 if (rounds !== null && !(Number.isSafeInteger(Number(rounds)) && Number(rounds) >= 1))
 	throw new Error(`the page takes no round count ${rounds}`);
@@ -25,7 +27,7 @@ run('hex-cost', async () => {
 	if (!canvas) throw new Error('the page has no canvas');
 	const sketch = new URL('./sketches/hex-cost-sketch.ts', import.meta.url);
 	// The fixed flag comes last, so a decimal scale never ends the address as a JavaScript extension.
-	sketch.search = `?scale=${scale}&fixed=${fixed ? 1 : 0}`;
+	sketch.search = `?maps=${maps}&scale=${scale}&fixed=${fixed ? 1 : 0}`;
 	const engine = await createEngine({ canvas, sketch });
 	const failures: string[] = [];
 	engine.onFailure((error) => failures.push(error.code));
@@ -50,6 +52,7 @@ run('hex-cost', async () => {
 		tier: engine.capabilities.tier,
 		hdr: engine.capabilities.hdr,
 		scale,
+		maps,
 		buffer,
 		window: [innerWidth, innerHeight],
 		devicePixelRatio,

@@ -796,7 +796,7 @@ fn hex_hash(cell: vec2i) -> vec3f {
     return vec3f(f32(p.x >> 8u), f32(p.y >> 8u), f32(p.z >> 8u)) / 16777216.0;
 }
 
-/// The centre in map coordinates of triangular-lattice cell `(i, j)`, whose basis vectors are
+/// The center in map coordinates of triangular-lattice cell `(i, j)`, whose basis vectors are
 /// `(1, 0)` and `(1/2, sqrt(3)/2)` scaled by `inv_scale`.
 fn hex_center(cell: vec2i, inv_scale: f32) -> vec2f {
     let at = vec2f(f32(cell.x) + 0.5 * f32(cell.y), f32(cell.y) * 0.8660254037844386);
@@ -818,7 +818,7 @@ fn hex_tap(base: MapUv, center: vec2f, cell: vec2i, strength: f32) -> HexTap {
     return HexTap(MapUv(uv, dx, dy), cs, sn);
 }
 
-/// The three hex-tiled reads of `base`: the three lattice centres of the Delaunay triangle that
+/// The three hex-tiled reads of `base`: the three lattice centers of the Delaunay triangle that
 /// holds the pixel, and their barycentric weights. The weights are continuous across the triangle
 /// edges and add up to one. A strength of zero, or a bad scale, reads the map once.
 fn hex_taps(base: MapUv, strength: f32, scale: f32) -> HexTaps {
@@ -853,9 +853,36 @@ fn hex_taps(base: MapUv, strength: f32, scale: f32) -> HexTaps {
     );
 }
 
+/// True when the material's maps can turn in hex cells. A height map in the normal map's slot
+/// drives vertex displacement or relief on the mesh's own grid, and a baked light map holds
+/// world-space light; neither can turn with the color pattern, so those materials keep the plain
+/// read. A decal projects its maps over a box rather than tiling them, so its maps keep the plain
+/// read too.
+fn hex_material_ok(flags: u32) -> bool {
+#ifdef DECAL
+    return false;
+#else
+    if (flags & (BUMP_MAP | HEIGHT_NORMALS)) != 0u {
+        return false;
+    }
+#ifndef COAT_SHEEN
+    if map_ready(material_row.more_maps.y) {
+        return false;
+    }
+#endif
+    return true;
+#endif
+}
+
+/// True when the material's hex tiling is on, the scale can place cells, and its maps can turn.
+fn hex_active(flags: u32) -> bool {
+    return material_row.hex_strength > 0.0 && material_row.hex_scale > 0.0 && hex_material_ok(flags);
+}
+
 /// The hex taps of the map in `slot`.
 fn hex_map_taps(flags: u32, slot: u32, raw: RawUv) -> HexTaps {
-    return hex_taps(map_uv(flags, slot, raw), material_row.hex_strength, material_row.hex_scale);
+    let strength = select(0.0, material_row.hex_strength, hex_active(flags));
+    return hex_taps(map_uv(flags, slot, raw), strength, material_row.hex_scale);
 }
 
 /// A map sampled at `taps`, weighted, when hex tiling is on; otherwise the first tap alone.
@@ -947,7 +974,9 @@ fn hex_specular_color(layer: f32, flags: u32, slot: u32, raw: RawUv) -> vec4f {
 
 /// The anisotropy direction map at `raw` through hex tiling. Each tap's direction is turned back
 /// into the first coordinates before the directions are weighted, so the map's flow follows its
-/// texture. With hex tiling off, the single read is unchanged.
+/// texture. Where the turned directions cancel, the lobe fades with the summed length and the
+/// first tap keeps a unit fallback direction, so no zero direction reaches the shading. With hex
+/// tiling off, the single read is unchanged.
 fn hex_anisotropy(layer: f32, flags: u32, raw: RawUv) -> vec4f {
     let t = hex_map_taps(flags, 7u, raw);
     let a = specular_color_texel(layer, t.a.at);
@@ -959,13 +988,16 @@ fn hex_anisotropy(layer: f32, flags: u32, raw: RawUv) -> vec4f {
     let da = vec2f(a.rg * 2.0 - 1.0);
     let db = vec2f(b.rg * 2.0 - 1.0);
     let dc = vec2f(c.rg * 2.0 - 1.0);
-    let turned = vec2f(t.a.cs * da.x + t.a.sn * da.y, -t.a.sn * da.x + t.a.cs * da.y) * t.weight.x
+    let turned_a = vec2f(t.a.cs * da.x + t.a.sn * da.y, -t.a.sn * da.x + t.a.cs * da.y);
+    let first_size = length(turned_a);
+    let first = select(vec2f(1.0, 0.0), turned_a / max(first_size, 1e-6), first_size > 1e-6);
+    let turned = turned_a * t.weight.x
         + vec2f(t.b.cs * db.x + t.b.sn * db.y, -t.b.sn * db.x + t.b.cs * db.y) * t.weight.y
         + vec2f(t.c.cs * dc.x + t.c.sn * dc.y, -t.c.sn * dc.x + t.c.cs * dc.y) * t.weight.z;
     let size = length(turned);
-    let direction = select(vec2f(0.0), turned / size, size > 0.0);
+    let direction = select(first, turned / max(size, 1e-6), size > 1e-3);
     let mixed = mix_hex(a, b, c, t.weight);
-    return vec4f(direction * 0.5 + 0.5, mixed.ba);
+    return vec4f(direction * 0.5 + 0.5, mixed.b * size, mixed.a);
 }
 #endif
 
@@ -1707,12 +1739,10 @@ fn with_maps(surface: Surface, input: SurfaceInput) -> Surface {
             }
         }
     }
-    if map_ready(m.more_maps.w) {
+    if color_kind == 0u && map_ready(m.more_maps.w) {
         let texel = hex_specular_color(m.more_maps.w, flags, 7u, raw);
-        if color_kind == 0u {
-            s.sheenColor *= select(vec3f(1.0), texel.rgb, (kinds & SHEEN_COLOR_MAP) != 0u);
-            s.sheenRoughness *= select(1.0, texel.a, (kinds & SHEEN_ROUGHNESS_MAP) != 0u);
-        }
+        s.sheenColor *= select(vec3f(1.0), texel.rgb, (kinds & SHEEN_COLOR_MAP) != 0u);
+        s.sheenRoughness *= select(1.0, texel.a, (kinds & SHEEN_ROUGHNESS_MAP) != 0u);
     }
 #else
     if map_ready(m.more_maps.y) {
@@ -1794,7 +1824,7 @@ fn with_maps(surface: Surface, input: SurfaceInput) -> Surface {
         }
         // The anisotropy direction map turns with its own coordinates, so hex tiling gives its
         // frame the map's first coordinates rather than a tap's.
-        if material_row.hex_strength > 0.0 && color_kind == 1u && map_ready(m.more_maps.w) {
+        if hex_active(flags) && color_kind == 1u && map_ready(m.more_maps.w) {
             frame_at = map_uv(flags, 7u, raw);
         }
         let frame = tangent_frame(input, frame_at, position_dx, position_dy);

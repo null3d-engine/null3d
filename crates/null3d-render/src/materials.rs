@@ -783,13 +783,13 @@ pub mod param {
     /// texel with the black threshold at this scale, as the pixel probe does.
     pub const LIGHT_MAP_BAKE_SCALE: usize = 76;
     /// How much the occlusion map also shades direct light, from 0 to 1. It shares the light map
-    /// scale's vec4f, which the shaders read only where an occlusion map draws.
+    /// bake's vec4f, which the shaders read only where an occlusion map draws.
     pub const OCCLUSION_DIRECT: usize = 77;
     /// How strongly the standard material's maps read through the hex-tiled copies, from 0 to 1:
-    /// 0 disables hex tiling and reads each map once. It shares the light map scale's vec4f.
+    /// 0 disables hex tiling and reads each map once. It shares the light map bake's vec4f.
     pub const HEX_TILING_STRENGTH: usize = 78;
     /// The scale of the hex-tiling cells in map coordinates, above 0: larger values make smaller,
-    /// more frequent cells. It shares the light map scale's vec4f.
+    /// more frequent cells. It shares the light map bake's vec4f.
     pub const HEX_TILING_SCALE: usize = 79;
     /// The first of the transforms that the row keeps apart from the base color map's: the row that
     /// gives u, 3 floats, then the row that gives v, 3 floats, and two spares that keep each pair on

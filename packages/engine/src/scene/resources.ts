@@ -2055,9 +2055,13 @@ export interface DepthBias {
  * The hex-tiling settings of a standard material's maps. Hex tiling reads each map three times,
  * through three rotated and shifted copies of the texture on a triangular lattice, and blends
  * them so the repeat pattern of a tiled map no longer shows. Each map costs three reads in place
- * of one while it is on. It is useful for stone, plaster, ground and other surfaces whose texture
- * repeats visibly. A map whose direction must follow the mesh, such as wood grain, can turn from
- * cell to cell, so leave hex tiling off there.
+ * of one while it is on.
+ *
+ * On tiled stone, plaster and ground standard materials, set `hexTiling: true` as the default
+ * practice. Leave it off for maps whose direction must follow the mesh, such as wood grain, and
+ * for cloth weave, cutout cards, foam and decals. A material whose normal map's slot holds a
+ * height map (`bumpMap` or `displacementMap`), or that has a `lightMap`, keeps the plain read:
+ * those maps stay on the mesh's grid and cannot turn with the color pattern.
  *
  * @category api/materials
  */
@@ -2323,9 +2327,13 @@ export interface StandardValues extends MaterialOptions {
 	anisotropyRotation?: number;
 	/**
 	 * True to read each of the material's maps through hex tiling, or the hex-tiling settings.
-	 * The default is false, which reads each map once. Each active map costs three reads in place
-	 * of one while it is on; `false` restores the ordinary picture. Give it, or change it later
-	 * with `set`, to hide the repeat of a tiled surface.
+	 * The engine's default is false, which reads each map once, so directional and cutout maps keep
+	 * their own grid. For tiled stone, plaster and ground standard materials, `hexTiling: true` is
+	 * the default practice; leave it off for directional maps, cloth weave, cutout cards, foam and
+	 * decals. A material with `bumpMap`, `displacementMap` or `lightMap` keeps the plain read while
+	 * hex tiling is set, because those maps stay on the mesh's grid. Each active map costs three
+	 * reads in place of one; `false` or a strength of 0 restores the ordinary picture. Change it
+	 * later with `set`.
 	 */
 	hexTiling?: boolean | HexTiling;
 }
@@ -2654,7 +2662,8 @@ export interface UnlitValues extends MaterialOptions {
  * The values of a decal material, which `set` changes at any time: the standard material's values
  * that a decal draws, and how the decal fades. A decal ignores the material layers (clear coat,
  * sheen, iridescence and anisotropy), the light map, the reflection probes, the light through the
- * surface, the subsurface and the relief maps, so those values draw nothing.
+ * surface, the subsurface, the relief maps and hex tiling, so those values draw nothing and the
+ * decal's maps keep their plain reads.
  *
  * @category api/materials
  */
@@ -2674,6 +2683,7 @@ export interface DecalValues
 		| 'dispersion'
 		| 'attenuationColor'
 		| 'attenuationDistance'
+		| 'hexTiling'
 	> {
 	/**
 	 * The angles in radians, from the decal's direction, at which the decal starts to fade and
@@ -2693,8 +2703,8 @@ export interface DecalValues
 
 /**
  * Options of `materials.decal`: its values and the standard material's maps, which the decal
- * projects along its box. The light map, the transmission and thickness maps and the maps of the
- * features that a decal does not draw are ignored.
+ * projects along its box. The light map, the transmission and thickness maps, hex tiling and the
+ * maps of the features that a decal does not draw are ignored.
  *
  * @category api/materials
  */
@@ -2777,7 +2787,8 @@ type MapValues =
 	| 'displacementBias'
 	| 'lightMapOffset'
 	| 'lightMapRepeat'
-	| 'lightMapDecode';
+	| 'lightMapDecode'
+	| 'hexTiling';
 
 /**
  * Options of `materials.shader`: the material's WGSL, the first values of its uniforms, and the
@@ -5868,7 +5879,7 @@ export class Materials {
 	decal(options: DecalOptions = {}): Material<DecalValues> {
 		return this.create<DecalValues>(
 			SHADING_LIT,
-			options,
+			{ ...options, hexTiling: undefined },
 			'materials.decal',
 			MATERIAL_FEATURE_DECAL,
 		);
@@ -5917,8 +5928,9 @@ export class Materials {
 	 * the material's shape, and its shadow caster and motion build test that alpha. It also throws
 	 * E1217 for `transmission` where the WGSL never sets the surface's `transmission`, and for
 	 * `diffuseTransmission` where it never names the surface's `diffuseTransmission` or
-	 * `diffuseTransmissionColor`: only WGSL that does has the builds that let light through.
-	 * When
+	 * `diffuseTransmissionColor`: only WGSL that does has the builds that let light through. It
+	 * also throws E1217 for `hexTiling`, which reads the standard material's maps; custom materials
+	 * take no standard maps. When
 	 * TypeScript can see the WGSL, a wrong name or a value of the wrong kind also fails the type
 	 * check.
 	 */
@@ -5977,6 +5989,11 @@ export class Materials {
 				'E1217',
 				`${call}() got subsurfaceRadius; custom materials draw no subsurface blur. Give it to materials.standard.`,
 			);
+		if (DEV && (options as StandardValues).hexTiling !== undefined)
+			throw new EngineError(
+				'E1217',
+				`${call}() got hexTiling; custom materials take no standard maps. Give it to materials.standard.`,
+			);
 		const translucent = builds(compiled, PERMUTATION_TRANSLUCENCY);
 		if (DEV && options.diffuseTransmission !== undefined && !translucent)
 			throw new EngineError(
@@ -6033,6 +6050,7 @@ export class Materials {
 				alphaToCoverage: alpha ? (options.alphaToCoverage ?? 'centered') : false,
 				diffuseTransmission,
 				subsurfaceRadius: undefined,
+				hexTiling: undefined,
 			},
 			call,
 			layered,

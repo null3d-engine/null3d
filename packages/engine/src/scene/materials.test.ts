@@ -1279,6 +1279,20 @@ describe('Material.set', () => {
 		);
 	});
 
+	test('takes hexTiling on standard materials alone and ignores it on decals', () => {
+		const { table, materials } = fakeCore();
+		const custom = thrown(() => materials.shader({ wgsl: compiledMaterial(), hexTiling: true }));
+		expect(custom.code).toBe('E1217');
+		expect(custom.message).toContain('hexTiling');
+		const decal = materials.decal({ hexTiling: true } as never);
+		expect([
+			table[0]?.[MATERIAL_PARAM_HEX_TILING_STRENGTH],
+			table[0]?.[MATERIAL_PARAM_HEX_TILING_SCALE],
+		]).toEqual([0, 1]);
+		decal.set({ color: '#808080' });
+		expect(table[0]?.[MATERIAL_PARAM_HEX_TILING_STRENGTH]).toBe(0);
+	});
+
 	test('writes map values, and the transform as three.js places a texture', () => {
 		const { table, materials } = fakeCore();
 		const stone = materials.standard({ normalScale: [0.5, -1], aoMapIntensity: 0.25 });

@@ -130,3 +130,42 @@ test('hex tiling draws alike on every GPU path', async ({ page }) => {
 		expect(changed(base as Picture, other, 16), `pixels far apart on ${tier}`).toBeLessThan(0.002);
 	}
 });
+
+for (const tier of TIERS)
+	test(`hex tiling turns each isolated surface map on ${tier}`, async ({ page }) => {
+		test.setTimeout(300_000);
+		// Normal, roughness and occlusion each change the picture on their own when they turn, so a
+		// shader that turned only the color map would fail. The occlusion map's share is smallest on
+		// WebGL2, where the ambient light reads it with a coarser filter.
+		for (const [maps, least] of [
+			['normal', 0.4],
+			['roughness', 0.2],
+			['ao', 0.003],
+		] as const) {
+			const on = await draw(page, tier, `?maps=${maps}`);
+			const off = await draw(page, tier, `?maps=${maps}&hex=off`);
+			expect(changed(on, off, 1), `${maps} map changes with hex tiling`).toBeGreaterThan(least);
+		}
+	});
+
+for (const tier of TIERS)
+	test(`hex tiling stays off beside a height or light map on ${tier}`, async ({ page }) => {
+		test.setTimeout(300_000);
+		for (const maps of ['bump', 'displacement', 'light'] as const) {
+			const on = await draw(page, tier, `?maps=${maps}`);
+			const off = await draw(page, tier, `?maps=${maps}&hex=off`);
+			expect(changed(on, off, 0), `a ${maps} material draws the plain read`).toBe(0);
+		}
+	});
+
+for (const tier of TIERS)
+	test(`hex tiling blends anisotropy directions safely on ${tier}`, async ({ page }) => {
+		test.setTimeout(300_000);
+		const on = await draw(page, tier, '?maps=anisotropy');
+		const off = await draw(page, tier, '?maps=anisotropy&hex=off');
+		const zero = await draw(page, tier, '?maps=anisotropy&strength=0');
+		expect(changed(zero, off, 0), 'anisotropy at strength 0 draws the off picture').toBe(0);
+		// A constant anisotropy direction map turns in each cell and blends to a largely different
+		// lobe, and its strength fades where the turned directions cancel without drawing a NaN.
+		expect(changed(on, off, 1), 'the anisotropy map changes with hex tiling').toBeGreaterThan(0.2);
+	});
