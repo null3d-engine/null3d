@@ -5199,10 +5199,11 @@ const POOL_LUMEN = 45;
 /** The lamps nearest the camera that also cast a soft shadow down their street. */
 const SHADOWED_LAMPS = 2;
 /**
- * The share of a shadowed lamp's light that its spot contributes. The point fill keeps the rest,
- * so the two lights together give the lamp's light as it was and the night keeps its look.
+ * The ratio of a shadowed lamp's spot light to its point fill. The spot takes 0.35 / 1.35 of the
+ * lamp's light, about 25.9%, and the fill keeps 1 / 1.35, about 74.1%, so the two lights together
+ * give the lamp's light as it was and the night keeps its look.
  */
-const SHADOWED_SHARE = 0.35;
+const SHADOWED_SPOT_RATIO = 0.35;
 /** The soft edge's angle across the lamp's glowing globe, in radians. */
 const SHADOWED_ANGLE = 0.08;
 /** How far the camera may move, in meters, before the pool takes the lamps nearest it again. */
@@ -5374,9 +5375,9 @@ function createTownNight(ctx: SketchContext, count = POOL_COUNT): TownNight & Ni
 				}
 				light.setVisible(true);
 				light.setPosition(place.x, place.y + 3.8, place.z);
-				// A shadowed lamp's point fill takes the share that its spot gives, so the pair
-				// lights the street as one lamp did.
-				const fill = i < shadowed.length ? 1 / (1 + SHADOWED_SHARE) : 1;
+				// A shadowed lamp's point fill keeps the rest of the lamp's light after its
+				// spot's share, so the pair lights the street as one lamp did.
+				const fill = i < shadowed.length ? 1 / (1 + SHADOWED_SPOT_RATIO) : 1;
 				light.setIntensity(POOL_LUMEN * lamps * place.share * fill);
 			}
 			for (let i = 0; i < shadowed.length; i++) {
@@ -5389,7 +5390,7 @@ function createTownNight(ctx: SketchContext, count = POOL_COUNT): TownNight & Ni
 				light.setVisible(true);
 				light.setPosition(place.x, place.y + 3.8, place.z);
 				light.setIntensity(
-					(POOL_LUMEN * lamps * place.share * SHADOWED_SHARE) / (1 + SHADOWED_SHARE),
+					(POOL_LUMEN * lamps * place.share * SHADOWED_SPOT_RATIO) / (1 + SHADOWED_SPOT_RATIO),
 				);
 			}
 		},
