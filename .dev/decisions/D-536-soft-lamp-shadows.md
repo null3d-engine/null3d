@@ -1,4 +1,4 @@
-# D-534: Soft edges for spot and point lamp shadows
+# D-536: Soft edges for spot and point lamp shadows
 
 Status: decided and built. Task: AAA technique, soft lamp shadows.
 
