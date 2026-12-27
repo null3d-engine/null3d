@@ -70,8 +70,8 @@ function engine(options: { split?: boolean; format?: number; parts?: number } = 
 	const formats = new Map<number, number>();
 	const formatOf = (mesh: number) => formats.get(mesh) ?? options.format ?? 0;
 	const record = {
-		/** The card size and floor that each mesh of leaf cards took, in the order it took them. */
-		cards: [] as { mesh: number; size: number; floor: number }[],
+		/** The card size, floor and width floor that each mesh of leaf cards took, in order. */
+		cards: [] as { mesh: number; size: number; floor: number; widthFloor: number }[],
 		/** The shader features that the geometry asked the thread that draws for, in order. */
 		preloads: [] as string[],
 		levels: new Map<number, number[]>(),
@@ -107,8 +107,13 @@ function engine(options: { split?: boolean; format?: number; parts?: number } = 
 		},
 		callValues: () => callValues,
 		setMeshCards: (mesh: number) => {
-			const [size, floor] = new Float64Array(memory.buffer, callValues, 2);
-			record.cards.push({ mesh, size: size as number, floor: floor as number });
+			const [size, floor, widthFloor] = new Float64Array(memory.buffer, callValues, 3);
+			record.cards.push({
+				mesh,
+				size: size as number,
+				floor: floor as number,
+				widthFloor: widthFloor as number,
+			});
 			return 0;
 		},
 		createLevelMesh: (base: number) => {
@@ -281,7 +286,12 @@ describe('the automatic levels of a mesh made in code', () => {
 				})),
 				side: 1,
 				ms: 0,
-				cards: { record: new Float32Array(102 * 4), size: 0.5, floor: 0.0625 },
+				cards: {
+					record: new Float32Array(102 * 4),
+					size: 0.5,
+					floor: 0.0625,
+					widthFloor: 0.05,
+				},
 			};
 		};
 		const updates = record.updates;
@@ -289,7 +299,7 @@ describe('the automatic levels of a mesh made in code', () => {
 		expect(asked[0]?.cards).toBe(true);
 		// The record goes in once, then the cards thin by it.
 		expect(record.updates).toBe(updates + 1);
-		expect(record.cards).toEqual([{ mesh: mesh.id, size: 0.5, floor: 0.0625 }]);
+		expect(record.cards).toEqual([{ mesh: mesh.id, size: 0.5, floor: 0.0625, widthFloor: 0.05 }]);
 		expect(levels).toHaveLength(2);
 		// Each level switches by the card size at which its dropped cards have shrunk away.
 		const values = record.values.get(mesh.id) ?? [];

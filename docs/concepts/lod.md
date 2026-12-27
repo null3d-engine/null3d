@@ -110,9 +110,9 @@ In each frame, the pass that picks each copy's level also works out the share of
 
 A copy draws every card while a median card spans more pixels than the `cardThinning` quality setting times the `lodThreshold` setting. `cardThinning` is 12 on every preset. Farther away, the share falls with the square of the distance, so the plant keeps about the same number of cards per pixel of its crown.
 
-The share never falls under the mesh's floor, a sixteenth of the cards. A narrow crown, such as a cypress, has a higher floor, so its grown cards do not stand out past its sides.
+In the camera's picture, the share never falls under the mesh's floor, a sixteenth of the cards. A narrow crown, such as a cypress, has a higher floor, so its grown cards do not stand out past its sides. A far cascade and a mirror can pick levels under that floor, down to the crown's width floor. The planner writes those levels, and the loader adds them from the stored card record when a file stops at the fixed floor. The camera stops at its own floor, so the lower levels change nothing that it draws.
 
-The vertex shader shrinks the cards past the share to nothing over a short band, and grows the cards that stay. The lower levels hold only the leading cards of the rank. A level switches in only once the shader has shrunk every card that it drops, so the switch changes no pixel and needs no fade. A cascade of the sun's shadows thins each copy by the camera's share, so the shadow shows the cards that the camera sees. A spot or point light's shadow keeps its depth while the camera moves, so it thins by the light's own map's texels: a share that followed the camera would be stale there.
+The vertex shader shrinks the cards past the share to nothing over a short band, and grows the cards that stay. The lower levels hold only the leading cards of the rank. A level switches in only once the shader has shrunk every card that it drops, so the switch changes no pixel and needs no fade. The near cascade of the sun's shadows thins each copy by the camera's share, so its shadow shows the cards that the camera sees. A far cascade thins by its own texels, and a mirror by its own pixels: each may keep fewer cards than the camera's share and grow the kept cards a little more, so their outer edge moves by about one of its own texels or pixels more, and never beyond the crown's width floor. That can take a far map or a mirror under the mesh's floor, while the camera's picture and the near cascade keep the camera's share and floor. A spot or point light's shadow keeps its depth while the camera moves, so it thins by the light's own map's texels: a share that followed the camera would be stale there.
 
 ```ts
 const crown = geometry.fromArrays({ ...crownArrays, levels: { cards: true } });
@@ -130,9 +130,10 @@ The thinning moves each vertex before the material reads it, so it works with ev
 With `k` the share that a copy keeps and `r` a card's place in the rank, from 0 to 1:
 
 - `k = clamp((median card's size in pixels / (cardThinning × lodThreshold))², floor, 1)`, measured at the nearest point of the copy's bounds, or by the camera's zoom for an orthographic camera.
+- A far cascade of the sun's shadows or a mirror keeps the camera's grown card width in its own texels or pixels and allows it to grow by about one outline unit more: `sqrt(2) / 0.6` units of card width, which moves a card's outer edge by one texel or pixel. It takes the share that growth gives, no more than the camera's and no less than the crown's width floor.
 - A card ranked past `k` shrinks over a band, to nothing at `k / 0.7`.
 - Every card that still draws grows by the square root of the cover that the share drops, so the cards together cover the same area.
-- A level that keeps the share `s` of the cards switches in once `k` falls under `0.7 s / 1.03²`.
+- A level that keeps the share `s` of the cards switches in once `k` falls under `0.7 s / 1.03²`. The camera keeps its floor; a far cascade or a mirror may pick a lower level, down to the crown's width floor.
 
 The frame-budget governor's raise of `lodThreshold` leaves the share alone, so one of its steps never thins every plant at once. The rule is in [levels.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-core/src/levels.rs), the thinning in [vertex.wgsl](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/lib/vertex.wgsl), and the planner in [cards.js](https://github.com/null3d-engine/null3d/blob/main/packages/engine/levels/cards.js).
 
@@ -216,7 +217,7 @@ The tool orders the vertices coarsest level first, so a coarse level reads a str
 
 Some levels keep a copy of their vertices instead: a level whose base mesh the engine had to split into parts cannot share them. Each level stores its error in the units of the mesh's own positions. The tool stores the levels with the `MSFT_lod` glTF extension.
 
-A mesh of leaf cards stores each card's anchor and rank in a vertex attribute of its own, `_CARD`, and its median card size, its floor and each level's share of the cards in the node's extras, as `NULL3D_cards`. Each of its levels draws the base mesh's vertices with the triangles of its leading cards.
+A mesh of leaf cards stores each card's anchor and rank in a vertex attribute of its own, `_CARD`, and its median card size, its floor and each level's share of the cards in the node's extras, as `NULL3D_cards`. The loader reads the crown's box from the mesh's positions for the floor that its width asks for. Each of its levels draws the base mesh's vertices with the triangles of its leading cards.
 
 Each node with levels keeps its errors in its extras, as `NULL3D_lod_error`. It also writes the screen coverage that each error implies, in `MSFT_screencoverage`, for a screen 1,080 pixels high.
 
@@ -408,7 +409,7 @@ The setting is 1 texel on every preset. Low's smaller maps have larger texels, s
 
 The choice does not depend on the camera. Far cascades and the tiles of spot and point lights keep their depth between draws. That depth stays right as the camera moves. A cascade picks the same level for a caster while the camera moves inside it.
 
-The normal bias moves each receiver up to one texel along its surface's normal. A caster's level that errs by less than a texel stays within that offset, so it does not shadow its own surface. A near cascade, whose texels are small, draws a near caster at a fine level, and a far cascade draws the same caster coarser.
+The normal bias moves each receiver up to one texel along its surface's normal. A caster's level that errs by less than a texel stays within that offset, so it does not shadow its own surface. A near cascade, whose texels are small, draws a near caster at a fine level, and a far cascade draws the same caster coarser. [Leaf cards](#leaf-cards) thin in each shadow map by that map's own rule.
 
 A cluster tree picks its patches in each shadow map by the same rule. Each cascade and tile draws its own cut through the tree: fine patches where its texels are small, and coarse ones where they are large. The camera's cut is never reused for a shadow map.
 

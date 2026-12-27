@@ -3660,9 +3660,11 @@ impl GpuDrivenRenderer {
             for cascade in (0..cascades).filter(|&cascade| shadow.draws(cascade)) {
                 let view = ViewId::cascade(cascade);
                 let frame = shadow.view_frame(cascade);
-                let shadow_detail = self
-                    .settings
-                    .shadow_level_view(input.canvas, shadow.lens(cascade));
+                let shadow_detail = self.settings.shadow_level_view(
+                    input.canvas,
+                    shadow.lens(cascade),
+                    cascade > 0,
+                );
                 opaque::upload(list, arena, view, &frame)?;
                 let (layout, casters, cells) = (&self.layout, &self.casters, &self.cells);
                 if self.config.direct_draws {

@@ -61,6 +61,8 @@ export interface CardPlan {
 	size: number;
 	/** The least share of its cards that the mesh keeps. */
 	floor: number;
+	/** The least share of its cards that the crown's own width asks for, at most 1. */
+	widthFloor: number;
 	/** The mesh's card count. */
 	cards: number;
 }
@@ -73,6 +75,9 @@ export function findCards(
 
 /** The farthest-point order of `count` points, from the point nearest the middle of their box. */
 export function rankPoints(points: Float64Array | Float32Array, count: number): Uint32Array;
+
+/** The least share of its cards that a crown's own width asks for, from its median card and its box's sides. */
+export function cardWidthFloor(size: number, extent: readonly number[]): number;
 
 /** The least share of its cards that a crown keeps, from its median card and its box's sides. */
 export function cardFloor(size: number, extent: readonly number[]): number;

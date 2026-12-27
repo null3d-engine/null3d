@@ -46,8 +46,14 @@ export const CARD_BAND = 0.3;
  */
 export const CARD_MARGIN = 1.03;
 
-/** The shares of the cards that the lower levels keep, from the most detailed down. */
-export const CARD_SHARES = [0.7, 0.5, 0.35, 0.25, 0.18, 0.125, 0.09];
+/**
+ * The shares of the cards that the lower levels keep, from the most detailed down. The shares
+ * below the fixed floor serve the far shadow maps and mirrors, which thin below it by their own
+ * texels or pixels; the camera stops at its floor.
+ */
+export const CARD_SHARES = [
+	0.7, 0.5, 0.35, 0.25, 0.18, 0.125, 0.09, 0.07, 0.054, 0.042, 0.032, 0.025, 0.019, 0.015, 0.011,
+];
 
 /** A rank in a card record counts in parts of this many, so a 16-bit integer holds it. */
 export const CARD_RANK_SCALE = 65536;
@@ -105,6 +111,7 @@ const CARD_SHAPES = new Map([
  *   crown's card area that it keeps, and the leading indices that draw them.
  * @property {number} size The median card's size: its reach times the square root of two.
  * @property {number} floor The least share of its cards that the mesh keeps.
+ * @property {number} widthFloor The least share that its crown's width asks for, at most 1.
  * @property {number} cards The mesh's card count.
  */
 
@@ -447,19 +454,30 @@ export function rankPoints(points, count) {
 }
 
 /**
+ * The least share of its cards that a crown keeps from its width alone: where a grown card stays
+ * within {@link CARD_WIDTH_SHARE} of the crown's width, at most 1. The width is the middle of the
+ * crown box's three sides, so a column takes its narrow width and a flat crown its wide one.
+ *
+ * @param {number} size The median card's size.
+ * @param {number[]} extent The crown box's three sides.
+ */
+export function cardWidthFloor(size, extent) {
+	const width = /** @type {number} */ ([...extent].sort((a, b) => a - b)[1]);
+	if (!(width > 0)) return 1;
+	const ratio = size / (CARD_WIDTH_SHARE * width);
+	return Math.min(1, ratio * ratio);
+}
+
+/**
  * The least share of its cards that a crown keeps: {@link CARD_FLOOR}, or more where its median
  * card is wide against the crown, so that a grown card stays within {@link CARD_WIDTH_SHARE} of
- * the crown's width. The width is the middle of the crown box's three sides, so a column takes
- * its narrow width and a flat crown its wide one.
+ * the crown's width.
  *
  * @param {number} size The median card's size.
  * @param {number[]} extent The crown box's three sides.
  */
 export function cardFloor(size, extent) {
-	const width = /** @type {number} */ ([...extent].sort((a, b) => a - b)[1]);
-	if (!(width > 0)) return 1;
-	const ratio = size / (CARD_WIDTH_SHARE * width);
-	return Math.min(1, Math.max(CARD_FLOOR, ratio * ratio));
+	return Math.max(CARD_FLOOR, cardWidthFloor(size, extent));
 }
 
 /**
@@ -520,7 +538,9 @@ export function planCards(positions, indices, options = {}) {
 	const centre = min.map((v, k) => (v + /** @type {number} */ (max[k])) / 2);
 	const sizes = cards.map((card) => card.reach * Math.SQRT2).sort((a, b) => a - b);
 	const size = /** @type {number} */ (sizes[sizes.length >> 1]);
-	const floor = Math.min(1, Math.max(CARD_FLOOR, options.floor ?? cardFloor(size, extent)));
+	const shapeFloor = cardWidthFloor(size, extent);
+	const floor = Math.min(1, Math.max(CARD_FLOOR, options.floor ?? shapeFloor));
+	const widthFloor = Math.min(floor, shapeFloor);
 	const middles = new Float64Array(cards.length * 3);
 	for (const [i, card] of cards.entries()) middles.set(card.middle, i * 3);
 	const order = rankPoints(middles, cards.length);
@@ -587,16 +607,17 @@ export function planCards(positions, indices, options = {}) {
 	const levels = [];
 	let last = indices.length;
 	for (const share of CARD_SHARES) {
-		const kept = Math.min(cards.length, Math.ceil(share * cards.length));
+		const kept = Math.min(cards.length, Math.max(1, Math.ceil(share * cards.length - 1e-9)));
 		// The share of the crown's card area that the level's leading cards cover, which its switch
 		// follows: a level draws once the keep share falls to this share's shrink band.
 		const areaShare = kept > 0 ? /** @type {number} */ (areaEnds[kept - 1]) : 0;
-		// A level draws while the keep share stays at or below this, which the floor must reach.
-		if (((1 - CARD_BAND) * areaShare) / (CARD_MARGIN * CARD_MARGIN) < floor) break;
+		// A level draws while the keep share stays at or below this, which the crown's width floor
+		// must reach: the camera holds its floor, and a far map or mirror goes lower.
+		if (((1 - CARD_BAND) * areaShare) / (CARD_MARGIN * CARD_MARGIN) < widthFloor) break;
 		const indexCount = kept > 0 ? /** @type {number} */ (ends[kept - 1]) : fixedIndices;
 		if (indexCount >= last) continue;
 		levels.push({ share: areaShare, indexCount });
 		last = indexCount;
 	}
-	return { record, indices: indexOut, levels, size, floor, cards: cards.length };
+	return { record, indices: indexOut, levels, size, floor, widthFloor, cards: cards.length };
 }

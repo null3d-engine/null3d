@@ -2458,10 +2458,11 @@ impl Layout {
                 // The level that the bucket draws, which the levels debug view writes beside each
                 // copy in place of the fade value.
                 bucket.level,
-                // How the mesh thins its leaf cards: a median card's size, 0 for none, and the
-                // least share of the cards that draws.
+                // How the mesh thins its leaf cards: a median card's size, 0 for none, the least
+                // share of the cards that draws, and the least share its crown's width asks for.
                 bucket.levels.card.size.to_bits(),
                 bucket.levels.card.floor.to_bits(),
+                bucket.levels.card.width_floor.to_bits(),
                 bucket.capacity,
             ]);
         }

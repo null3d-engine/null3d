@@ -1,6 +1,7 @@
 // Meshes and materials, created through `ctx.geometry` and `ctx.materials`. Each is created once
 // and shared by any number of objects and instance batches.
 
+import { CARD_WIDTH_SHARE } from '../../levels/cards.js';
 import { DEV } from '../errors/checks';
 import { EngineError } from '../errors/engine-error';
 import {
@@ -454,6 +455,36 @@ const levelsError = (
 	message: string,
 ) => new EngineError(code, message);
 
+/**
+ * The least share of a file card mesh's cards that its crown width asks for, from the stored
+ * positions' box and the card size. A file stores no crown width, so the loader reads it from the
+ * vertices. 1 when no width can be read, which keeps the mesh's own floor.
+ */
+function cardWidthFloorOf(positions: VertexValues, size: number): number {
+	const values = valuesOf(positions).array;
+	let minX = Number.POSITIVE_INFINITY;
+	let minY = Number.POSITIVE_INFINITY;
+	let minZ = Number.POSITIVE_INFINITY;
+	let maxX = Number.NEGATIVE_INFINITY;
+	let maxY = Number.NEGATIVE_INFINITY;
+	let maxZ = Number.NEGATIVE_INFINITY;
+	for (let i = 0; i + 2 < values.length; i += 3) {
+		const x = values[i] as number;
+		const y = values[i + 1] as number;
+		const z = values[i + 2] as number;
+		if (x < minX) minX = x;
+		if (x > maxX) maxX = x;
+		if (y < minY) minY = y;
+		if (y > maxY) maxY = y;
+		if (z < minZ) minZ = z;
+		if (z > maxZ) maxZ = z;
+	}
+	const width = [maxX - minX, maxY - minY, maxZ - minZ].sort((a, b) => a - b)[1] ?? 0;
+	if (!(width > 0) || !(size > 0)) return 1;
+	const ratio = size / (CARD_WIDTH_SHARE * width);
+	return Math.min(1, ratio * ratio);
+}
+
 /** A plan of a mesh's levels that runs on the job workers. */
 interface LevelPlan {
 	promise: Promise<readonly MeshLevel[]>;
@@ -503,9 +534,10 @@ export class MeshGeometry {
 	private fromFile = false;
 	/**
 	 * The mesh's leaf cards, while its vertex shader thins them: the median card's size in mesh
-	 * units, and the least share of its card area that it draws.
+	 * units, the least share of its card area that it draws, and the least share its crown's width
+	 * asks for.
 	 */
-	private leafCards: { size: number; floor: number } | undefined;
+	private leafCards: { size: number; floor: number; widthFloor: number } | undefined;
 	/** True when the file holds pieces of the mesh's list. */
 	private filePieces = false;
 	/**
@@ -737,15 +769,20 @@ export class MeshGeometry {
 
 	/**
 	 * @internal Thins the mesh's leaf cards with distance, from the record that its vertices hold:
-	 * `cards` gives the median card's size in mesh units and the least share of its card area that
-	 * it draws. Undefined draws every card whole. The bounds of every object that draws the mesh
-	 * grow to hold each card wherever thinning puts it.
+	 * `cards` gives the median card's size in mesh units, the least share of its card area that it
+	 * draws, and the least share that the crown's width asks for. Undefined draws every card whole.
+	 * The bounds of every object that draws the mesh grow to hold each card wherever thinning puts
+	 * it.
 	 */
-	setLeafCards(cards: { size: number; floor: number } | undefined, call: string): void {
+	setLeafCards(
+		cards: { size: number; floor: number; widthFloor: number } | undefined,
+		call: string,
+	): void {
 		if (cards === this.leafCards) return;
 		const values = this.core.callValues();
 		values[0] = cards?.size ?? 0;
 		values[1] = cards?.floor ?? 1;
+		values[2] = cards?.widthFloor ?? 1;
 		this.core.check(this.core.glue.setMeshCards(this.id), call, 'a mesh', true);
 		this.leafCards = cards;
 	}
@@ -906,7 +943,10 @@ export class MeshGeometry {
 			// The record goes in before the cards thin, so no frame thins them by the placeholder.
 			const layout = this.vertexLayout();
 			updateVertices(this.core, this.id, layout, 'targets', cards.record, 0, layout.count, call);
-			this.setLeafCards({ size: cards.size, floor: cards.floor }, call);
+			this.setLeafCards(
+				{ size: cards.size, floor: cards.floor, widthFloor: cards.widthFloor },
+				call,
+			);
 		}
 		const old = this.built;
 		const made: MeshGeometry[] = [];
@@ -1936,7 +1976,14 @@ export class Geometry {
 		const problem = arraysProblem(arrays);
 		if (problem) throw new EngineError('E1206', `${call}() ${problem}`);
 		const mesh = this.taken(this.arraysMesh(arrays, call, true), arrays, call);
-		mesh.setLeafCards(cards, call);
+		mesh.setLeafCards(
+			{
+				size: cards.size,
+				floor: cards.floor,
+				widthFloor: cardWidthFloorOf(arrays.positions, cards.size),
+			},
+			call,
+		);
 		return mesh;
 	}
 

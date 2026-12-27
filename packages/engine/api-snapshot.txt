@@ -3730,10 +3730,12 @@ export interface CardPlan {
 	levels: CardLevel[];
 	record: Float32Array;
 	size: number;
+	widthFloor: number;
 }
 
 export function cardFloor(size: number, extent: readonly number[]): number;
 export function cardLevelValue(size: number, share: number): number;
+export function cardWidthFloor(size: number, extent: readonly number[]): number;
 
 export function findCards(positions: Float32Array, indices: Uint32Array): null | {
 	cards: Card[];

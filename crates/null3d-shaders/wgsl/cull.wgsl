@@ -146,6 +146,13 @@ const HIDDEN_WORD: u32 = 1u;
 /// The smallest distance that the level rule compares, in meters. A camera inside an instance's
 /// bounds measures this distance, so the instance keeps its base level.
 const LEAST_DISTANCE: f32 = 1.0e-3;
+/// The least keep share of any mesh in the camera's picture (`CARD_FLOOR` in `levels.rs`).
+const CARD_FLOOR: f32 = 0.0625;
+/// How much a kept card grows for its share's cover (`CARD_GROW` in `levels.rs`).
+const CARD_GROW: f32 = 0.9288;
+/// How much wider a far map's or mirror's grown card may get, in its own texels or pixels, while
+/// its outer edge moves by one (`CARD_OUTLINE_STEP` in `levels.rs`).
+const CARD_OUTLINE_STEP: f32 = 2.357;
 /// The share of a bounding sphere's radius that the camera's level distance takes off the distance
 /// to its center (`LEVEL_RADIUS_SHARE` in `levels.rs`).
 const LEVEL_RADIUS_SHARE: f32 = 0.5;
@@ -216,10 +223,16 @@ struct CullParams {
     measure: vec4f,
     /// The first word is 1 while the levels debug view draws, whose copies carry each source's
     /// level code in place of the fade value. The second is 1 for a view whose positions start at
-    /// its eye, where pieces take the cone test. The third holds the bits of the camera's card
+    /// its eye, where pieces take the cone test. The third holds the bits of the view's card
     /// factor, which thins leaf cards in every view, 0 where cards never thin. The last holds the
     /// bits of the factor that small bounds hide by, which is the camera's in a mirror.
     debug: vec4u,
+    /// Leaf-card thinning besides the view's card factor: the first word holds the bits of the
+    /// camera's card factor while the view's own factor is a far map's texels, the second is 1
+    /// when that factor counts world texels directly, the third is 1 when the view may keep fewer
+    /// cards than a mesh's fixed floor, and the fourth holds the bits of the card size in pixels
+    /// or texels at which thinning starts.
+    card_extra: vec4u,
     /// The word of the indirect draws' buffer where the view's list of large buckets starts, in a
     /// view that orders its copies while its layout has large buckets, or 0 (see `large_entry`).
     order_list: u32,
@@ -268,9 +281,11 @@ struct Bucket {
     /// beside each copy.
     level: u32,
     /// The size of a median leaf card of the bucket's mesh, in its units, 0 for a mesh without
-    /// cards, and the least share of its cards that draws.
+    /// cards, the least share of its cards that draws, and the least share that its crown's width
+    /// asks for.
     card_size: f32,
     card_floor: f32,
+    card_width_floor: f32,
     /// The copies that the bucket's slice holds. A copy past it stays out, since it would land in
     /// the next bucket's slice and draw that bucket's mesh with this copy's matrix.
     capacity: u32,
@@ -399,6 +414,9 @@ struct Survivor {
     r2: vec4f,
     center: vec3f,
     radius: f32,
+    /// The radius that the view's culling tests use: `radius`, grown for a far map or a mirror so
+    /// the bounds hold the cards that thin below the mesh's floor.
+    bound: f32,
     /// The largest axis scale of the instance's world matrix.
     scale: f32,
     /// The source's distance range and own local radius (see `ranges_of`).
@@ -433,13 +451,24 @@ fn survivor(i: u32) -> Survivor {
     let own = out.ranges.z;
     out.radius = select(bucket.radius * scale, own * scale, own > 0.0);
     out.scale = scale;
+    // A far map or a mirror may grow its kept cards below the mesh's floor. Its bounding tests
+    // take the growth that its own keep share asks for beyond the camera's bounds, while its
+    // level and card rules keep measuring by the camera's bounds so the camera's picture stays
+    // the same.
+    out.bucket = b;
+    var grow = 1.0;
+    if params.card_extra.z != 0u && bucket.card_size > 0.0 {
+        let keep = keep_share(out, b);
+        grow = max(1.0, CARD_GROW * sqrt(bucket.card_floor / max(keep, 1e-4)));
+    }
+    out.bound = out.radius * grow;
     for (var p = 0u; p < 6u; p++) {
         let plane = params.planes[p];
-        if dot(plane.xyz, out.center) + plane.w < -out.radius {
+        if dot(plane.xyz, out.center) + plane.w < -out.bound {
+            out.bucket = HIDDEN;
             return out;
         }
     }
-    out.bucket = b;
     return out;
 }
 
@@ -476,15 +505,24 @@ fn switch_distance(bucket: Bucket, scale: f32, radius: f32, factor: f32, bias: f
 /// The camera's distance for leaf cards to a sphere whose nearest point lies `nearest` away: that
 /// distance, or 1 for an orthographic camera, whose pixels do not shrink with distance
 /// (`Distances::level` in `levels.rs`).
-fn card_distance(nearest: f32) -> f32 {
+fn camera_card_distance(nearest: f32) -> f32 {
     return select(nearest, 1.0, params.levels.y > 0.5);
 }
 
+/// The view's distance for leaf cards: the camera's distance, or 1 for a far map whose own texels
+/// count directly.
+fn card_distance(nearest: f32) -> f32 {
+    return select(camera_card_distance(nearest), 1.0, params.card_extra.y != 0u);
+}
+
+
 /// The share of its leaf cards that an instance in view draws through bucket `b`, as
 /// `LevelRule::keep_share` gives it: the square of the distance at which a median card covers the
-/// view's card size over the camera's distance, from the cards' floor to 1, and no more than the
-/// bucket's level holds (`LevelLink::card_share`). 1 for a bucket without cards and for a view
-/// whose cards never thin.
+/// view's card size over the view's distance. A far map or a mirror may keep fewer cards than the
+/// mesh's fixed floor: its grown cards then stay within about one of its own texels or pixels
+/// wider than the camera's grown card, and never under the crown's width floor. No copy keeps
+/// more than its bucket's level holds (`LevelLink::card_share`). 1 for a bucket without cards and
+/// for a view whose cards never thin.
 fn keep_share(s: Survivor, b: u32) -> f32 {
     let cards = bitcast<f32>(params.debug.z);
     let size = buckets[b].card_size;
@@ -492,9 +530,28 @@ fn keep_share(s: Survivor, b: u32) -> f32 {
         return 1.0;
     }
     let bias = select(1.0, buckets[s.bucket].bias, buckets[s.bucket].bias > 0.0);
-    let distance = card_distance(max(length(s.center) - s.radius, LEAST_DISTANCE));
-    let ratio = size * s.scale * cards / bias / distance;
-    let keep = clamp(ratio * ratio, buckets[b].card_floor, 1.0);
+    let nearest = max(length(s.center) - s.radius, LEAST_DISTANCE);
+    let view = size * s.scale * cards / bias / card_distance(nearest);
+    let view_keep = view * view;
+    let camera_cards = bitcast<f32>(params.card_extra.x);
+    var old_raw = view_keep;
+    if camera_cards > 0.0 {
+        let camera = size * s.scale * camera_cards / bias / camera_card_distance(nearest);
+        old_raw = camera * camera;
+    }
+    let old_keep = clamp(old_raw, buckets[b].card_floor, 1.0);
+    var keep = old_keep;
+    if params.card_extra.z != 0u {
+        let pixels = bitcast<f32>(params.card_extra.w);
+        if pixels > 0.0 && view_keep > 0.0 {
+            let units = pixels * sqrt(view_keep);
+            let grown_old = CARD_GROW / sqrt(old_keep);
+            let grown_new = grown_old + CARD_OUTLINE_STEP / units;
+            let ratio = CARD_GROW / grown_new;
+            let lower_keep = ratio * ratio;
+            keep = clamp(lower_keep, min(buckets[b].card_width_floor, old_keep), old_keep);
+        }
+    }
     if (buckets[b].level_switch & SWITCH_MEASURE) == SWITCH_CARDS && buckets[b].value > 0.0 {
         let most = size / buckets[b].value;
         return min(keep, most * most);
@@ -559,7 +616,17 @@ fn level_of(s: Survivor) -> Level {
     var next = buckets[s.bucket].next;
     if next != 0u && whole > 0.0 {
         let cards = card_distance(nearest);
-        while next != 0u && switch_distance(buckets[next - 1u], s.scale, s.radius, factor, bias) < distance_for(buckets[next - 1u], distance, error, cards) {
+        while next != 0u {
+            let candidate = buckets[next - 1u];
+            var passes = switch_distance(candidate, s.scale, s.radius, factor, bias) < distance_for(candidate, distance, error, cards);
+            if measure_of(candidate) == SWITCH_CARDS {
+                let size = buckets[s.bucket].card_size;
+                let share = select(0.0, size / candidate.value, candidate.value > 0.0);
+                passes = keep_share(s, s.bucket) < min(share * share, 1.0);
+            }
+            if !passes {
+                break;
+            }
             out.before = out.bucket;
             out.bucket = next - 1u;
             next = buckets[out.bucket].next;
@@ -934,7 +1001,7 @@ fn early_one(i: u32) {
         return;
     }
     // A sphere that reaches the camera's plane covers much of the screen.
-    let bounds = screen_bounds(s.center, s.radius);
+    let bounds = screen_bounds(s.center, s.bound);
     let span = max(bounds.high.x - bounds.low.x, bounds.high.y - bounds.low.y);
     if bounds.valid && span < f32(params.occlusion.info.w) {
         return;
@@ -964,7 +1031,7 @@ fn late(
             let level = level_of(s);
             // A hidden instance draws nothing, so its history says it did not draw.
             let shown = !level.hidden;
-            let seen = shown && !occluded(s.center, s.radius);
+            let seen = shown && !occluded(s.center, s.bound);
             atomicStore(&indirect[params.occlusion.info.z + i], select(0u, 1u, seen));
             if seen {
                 piece_occlusion = true;

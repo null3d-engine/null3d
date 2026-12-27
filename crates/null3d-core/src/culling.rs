@@ -953,9 +953,9 @@ impl LevelChoice<'_> {
         let picked = self
             .rule
             .pick(self.links, home, scale, radius, distance, bias, range);
-        let keep =
-            self.rule
-                .keep_share(&self.links[home as usize].card, scale, distance.level, bias);
+        let keep = self
+            .rule
+            .keep_share(&self.links[home as usize].card, scale, distance, bias);
         (picked, keep)
     }
 }

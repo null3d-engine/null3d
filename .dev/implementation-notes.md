@@ -1973,3 +1973,39 @@ as most columns of the picture share. A cloud that curves over 12 or more of the
 a line.
 `creek-evening.spec.ts` checks that the sky shows through the evening's violet, and that the glow
 lies on the sun's side.
+
+## Leaf crowns below the floor in far shadow maps and mirrors
+
+A far cascade of the sun's shadows and a mirror may keep fewer cards than the mesh's fixed floor
+(D-470), by their own texels or pixels, down to the crown's width floor. The camera, the near
+cascade, the camera-following lenses and the light tiles keep the camera's share and floor.
+
+A lower view keeps the camera's grown card width in its own units and allows the card's outer edge
+to move by one of them more: the grown card factor rises by `sqrt(2) / 0.6 / (card in units)`, which
+is 2.357 units of card width per outline unit. The share that growth gives is clamped between the
+crown's width floor and the old keep. A far cascade reads its own texels with `1 / (texel *
+card_pixels)` and remembers the camera's factor as its cap; a mirror uses its pixel factor.
+
+The camera's card level picker stops at the mesh's floor. It compares the clamped keep with the
+level's switch share, so the lower levels that a far map or mirror may use never change the camera's
+picked level. A test checks that the camera still picks the floor's level when lower levels exist.
+`tests/levels.rs` also checks that the culling shader repeats the rule and the bounds growth.
+
+The card planner writes levels below the fixed floor down to the width floor, with `CARD_SHARES`
+running from 0.7 to 0.011. A file's stored levels stop at the old floor, so the glTF loader builds
+the lower levels from the stored `_CARD` record and base indices: the fixed pieces and the leading
+ranked cards of each share, down to the width floor. The loader checks the levels against the
+planner in a unit test. A mesh's width floor is read from its stored crown box, as D-470 gives.
+
+The culling shader grows only the far map's and mirror's frustum and occlusion test bounds, by the
+factor that the lower keep asks for beyond the camera's bounds (`CARD_GROW * sqrt(floor / keep)`).
+The bounds that levels and cards measure from do not move, so the camera's picture keeps its
+geometry. Without this growth the lower keep let cards poke past the far cascade's bounds and left
+bright patches on cliff leaves.
+
+In the Creek opening view at Low, 617 by 1,130 at render scale 0.5, WebGPU, the settled far cascade
+fall from 846,207 to 734,721 triangles a frame and the mirror from 417,580 to 369,739; the camera's
+opaque pass stays about 604,000 to 606,000 and the near cascade 169,802 to 169,856. The Island
+opening far cascade changes by 172 triangles from the bounds growth alone. Creek's held pictures at
+Midday and Golden differ only on leaf cards' shading (26.9% and 24.3% of pixels, mean 1.70 and 1.03
+levels); the Island pairs match. The crown table by texels is in D-536.

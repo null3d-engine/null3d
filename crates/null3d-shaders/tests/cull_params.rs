@@ -105,6 +105,7 @@ fn the_culling_header_mirrors_the_shader_field_for_field() {
         ("levels", offset_of!(CullHeader, levels)),
         ("measure", offset_of!(CullHeader, measure)),
         ("debug", offset_of!(CullHeader, debug)),
+        ("card_extra", offset_of!(CullHeader, card_extra)),
         ("order_list", offset_of!(CullHeader, order_list)),
     ];
     let header: Vec<(&str, usize)> = members

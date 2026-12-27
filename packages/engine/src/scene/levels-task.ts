@@ -79,6 +79,8 @@ export interface TaskCards {
 	size: number;
 	/** The least share of its card area that the mesh draws. */
 	floor: number;
+	/** The least share of its card area that the crown's width alone asks for, at most 1. */
+	widthFloor: number;
 }
 
 /** The planned levels, and the time the planner took on the worker, in ms. */
@@ -239,7 +241,12 @@ export async function run(
 		ms: performance.now() - began,
 		...(pieces && { pieces }),
 		...(cardPlan && {
-			cards: { record: cardPlan.record, size: cardPlan.size, floor: cardPlan.floor },
+			cards: {
+				record: cardPlan.record,
+				size: cardPlan.size,
+				floor: cardPlan.floor,
+				widthFloor: cardPlan.widthFloor,
+			},
 		}),
 	};
 	const transfer: ArrayBufferLike[] = [];

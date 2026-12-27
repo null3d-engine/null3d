@@ -1842,9 +1842,15 @@ pub struct CullHeader {
     /// Where the view measures errors and the size of a bound that hides.
     pub measure: [f32; 4],
     /// 1 in the first word while the levels debug view draws, and 1 in the second for a view
-    /// whose pieces take the cone test. The third holds the camera's card factor, and the fourth
+    /// whose pieces take the cone test. The third holds the view's card factor, and the fourth
     /// the factor that small bounds hide by, which the camera has in a mirror.
     pub debug: [u32; 4],
+    /// Leaf-card thinning besides the view's card factor: the first word holds the camera's card
+    /// factor while the view's own factor is a far map's texels, the second is 1 when that factor
+    /// counts world texels directly, the third is 1 when the view may keep fewer cards than a
+    /// mesh's fixed floor, and the fourth holds the bits of the card size in pixels or texels at
+    /// which thinning starts.
+    pub card_extra: [u32; 4],
     /// The word of the view's indirect draws buffer where its list of large buckets starts, in a
     /// view that orders its copies while its layout has large buckets, or 0.
     pub order_list: u32,
@@ -1903,8 +1909,9 @@ pub mod sizes {
     /// threshold bias that picks the levels, 1 for none, the measure that the switch value names,
     /// the level that the bucket draws, which the levels debug view writes beside each copy, the
     /// size of a median leaf card of the mesh, 0 for none, the least share of its cards that
-    /// draws, and the copies that the bucket's slice holds.
-    pub const BUCKET_WORDS: u32 = 19;
+    /// draws, the least share that the crown's width asks for, and the copies that the bucket's
+    /// slice holds.
+    pub const BUCKET_WORDS: u32 = 20;
     /// A bucket record's first joint that sends the culling shader to each source's own: the
     /// buckets that skinned objects share, whose vertex shaders skin, read the first joint of each
     /// object's skin from a data texture of 32-bit indices, at the object's source.

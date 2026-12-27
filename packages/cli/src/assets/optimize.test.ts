@@ -934,7 +934,9 @@ describe('the leaf card step', () => {
 		const scale = node.scale?.[0] ?? 1;
 		expect(cards.size * scale).toBeCloseTo(meters, 4);
 		expect(cards.shares.length).toBeGreaterThan(0);
-		expect(cards.floor).toBeLessThanOrEqual(cards.shares.at(-1) as number);
+		// The levels go down to the crown's width floor, under the fixed floor where it allows.
+		expect(cards.shares).toEqual([...cards.shares].sort((a, b) => b - a));
+		expect(cards.shares.at(-1) as number).toBeLessThan(cards.shares[0] as number);
 		// Each level is a share of the cards, on the base mesh's vertices, with the trunk whole.
 		const lod = node.extensions?.MSFT_lod as { ids: number[] };
 		expect(lod.ids).toHaveLength(cards.shares.length);

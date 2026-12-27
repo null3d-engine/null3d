@@ -209,10 +209,12 @@ struct InstanceBucket {
     /// The level of detail that the bucket draws. The vertex shader reads none of it, but the
     /// record's stride holds it.
     level: u32,
-    /// The size of a median leaf card of the bucket's mesh, 0 for none, and the least share of its
-    /// cards that draws. The vertex shader reads none of them, but the record's stride holds them.
+    /// The size of a median leaf card of the bucket's mesh, 0 for none, the least share of its
+    /// cards that draws, and the least share that the crown's width asks for. The vertex shader
+    /// reads none of them, but the record's stride holds them.
     card_size: f32,
     card_floor: f32,
+    card_width_floor: f32,
     /// The copies that the bucket's slice holds. The vertex shader reads none of it, but the
     /// record's stride holds it.
     capacity: u32,
