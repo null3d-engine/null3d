@@ -7,6 +7,7 @@
 // the ground must round down into the rock, or the rim cuts a straight edge against the sky.
 import { expect, test } from 'bun:test';
 import { brinkAt, drawnHalf, fallPlace, fallTime } from '../../../packages/water/src/fall';
+import { scaledBudget } from '../../../tests/lib/run-budget.ts';
 import {
 	aroundNoise,
 	pillars,
@@ -416,23 +417,27 @@ test('beside each fall the mesh paints no moss, so no patch there takes the shap
 	expect(seen, 'vertices beside the falls').toBeGreaterThan(1000);
 });
 
-test('the plants on the wall root in its drawn face at every detail of the land', () => {
-	const line = rimLine();
-	const spots = wallGrowth(wallArrays(line, 48), line.length / 3);
-	expect(spots.length).toBeGreaterThan(50);
-	for (const [quads, most] of [
-		[160, 0.2],
-		[224, 0.1],
-		[256, 0.1],
-	] as const) {
-		const { rim } = landArrays(quads);
-		const moved = rootOn(wallArrays(rim), rim.length / 3, spots).map((spot, k) => {
-			const from = spots[k] as (typeof spots)[number];
-			return Math.hypot(spot.x - from.x, spot.z - from.z);
-		});
-		// The same place on every device, but for what a coarser face cuts off a crag, which is the most
-		// on the coarsest land.
-		moved.sort((a, b) => a - b);
-		expect(moved[Math.floor(moved.length / 2)], `at ${quads}`).toBeLessThan(most);
-	}
-}, 60_000);
+test(
+	'the plants on the wall root in its drawn face at every detail of the land',
+	() => {
+		const line = rimLine();
+		const spots = wallGrowth(wallArrays(line, 48), line.length / 3);
+		expect(spots.length).toBeGreaterThan(50);
+		for (const [quads, most] of [
+			[160, 0.2],
+			[224, 0.1],
+			[256, 0.1],
+		] as const) {
+			const { rim } = landArrays(quads);
+			const moved = rootOn(wallArrays(rim), rim.length / 3, spots).map((spot, k) => {
+				const from = spots[k] as (typeof spots)[number];
+				return Math.hypot(spot.x - from.x, spot.z - from.z);
+			});
+			// The same place on every device, but for what a coarser face cuts off a crag, which is the most
+			// on the coarsest land.
+			moved.sort((a, b) => a - b);
+			expect(moved[Math.floor(moved.length / 2)], `at ${quads}`).toBeLessThan(most);
+		}
+	},
+	scaledBudget(60_000),
+);
