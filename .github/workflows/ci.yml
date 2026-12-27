@@ -1259,7 +1259,7 @@ jobs:
     # After a change to the shader crates the caches are empty, and the parts compile for 28 minutes
     # in all (run 51947298653). The shares hold about equal numbers of builds: a custom material that
     # names the surface's alpha, or is unlit, has over four times the builds of a plain one. A part
-    # then takes 3.8 to 7.1 minutes, by the speed of its runner, of the test's 10. A part whose inputs
+    # then takes 5.5 to 10.5 minutes, by the speed of its runner, of the test's 15. A part whose inputs
     # passed in an earlier run passes again, as the shader-compiler shards do. Its key, which the
     # passes job works out, names the files that decide what the compiler and the shader modules
     # hold, the plugin and the test helpers that its tests import, and the repository's WGSL that the
@@ -1420,8 +1420,11 @@ jobs:
     # drawings writes every picture it draws, which the times do not hold, and the drawings that a
     # late test draws matter most: a shard that ends at its limit before them has drawn nothing.
     # So a drawing run takes more room, and an ordinary run keeps the tighter limit that ends a
-    # hang early.
-    timeout-minutes: ${{ inputs['drawn-images'] && 35 || 25 }}
+    # hang early. In run 52091367284 ten shards were cancelled at 35 minutes while writing their
+    # drawings: shards 26, 56 and 83 held the new bloom-steady, cloud-shadows and cloud-light specs,
+    # and shards 40, 44, 61, 70, 71, 92 and 101 held slow image specs that drew late. Main's same
+    # shards took 10 to 14 minutes in its ordinary runs; 75 minutes lets the drawing run finish.
+    timeout-minutes: ${{ inputs['drawn-images'] && 75 || 25 }}
     strategy:
       fail-fast: false
       matrix:

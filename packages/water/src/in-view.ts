@@ -29,8 +29,8 @@ export function boxesInView(
 	const sides = new Float64Array(12);
 	return (place, turn, motion) => {
 		// The mirror draws for the camera that the canvas shows, whichever one this follows.
-		if (scene.shownCamera !== camera) return true;
-		if (camera.isOrthographic || camera.parentObject) return true;
+		if (scene.activeCamera !== camera) return true;
+		if (camera.isOrthographic || camera.getParent()) return true;
 		const shift = camera.lensShift;
 		const { width, height } = engine.viewport;
 		if (shift[0] !== 0 || shift[1] !== 0 || !(width > 0 && height > 0)) return true;

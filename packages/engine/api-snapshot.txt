@@ -2698,6 +2698,7 @@ export interface RoomReading {
 }
 
 declare class Scene implements ViewHolder {
+	get activeCamera(): Camera | undefined;
 	addComputeInstances<const Wgsl extends CompiledWgsl | string = CompiledWgsl | string>(description: FeatureDescription, options: ComputeInstancesOptions<Wgsl>): Promise<ComputeInstances<Wgsl>>;
 	addFeatureDraw<const Wgsl extends CompiledWgsl | string>(description: FeatureDescription, options: FeatureDrawOptions<Wgsl>): Promise<FeatureDraw<Wgsl>>;
 	addFeatureInstances<const Wgsl extends CompiledWgsl | string>(description: FeatureDescription, options: FeatureInstancesOptions<Wgsl>): Promise<FeatureInstances<Wgsl>>;

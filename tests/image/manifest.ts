@@ -2656,8 +2656,9 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 	// them below 0. The parity test compares the image with three.js's morphTargetInfluences. WebGPU
 	// morphs them in the skinning pass, and WebGL2 in the vertex shader of each pass. ?shadows
 	// stands them on a ground under a sun whose shadows must follow each shape. Every tier draws the
-	// same image, and weights set by the targets' names draw it too. With the ground, WebGL2 draws
-	// the outlines' edge pixels a little differently: 0.113% of the pixels on a Mac's GPU.
+	// same image, and weights set by the targets' names draw it too. On SwiftShader, the outlines'
+	// edge pixels differ between tiers: compatibility mode's in 0.103% of the pixels and WebGL2's in
+	// 0.060%. With the ground, WebGL2 differs in 0.113% of the pixels on a Mac's GPU.
 	...(['', 'shadows'] as const).map(
 		(variant): ImageTest => ({
 			name: variant ? `morph-${variant}` : 'morph',
@@ -2665,17 +2666,21 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 			hold: 0,
 			size: [MORPH_IMAGE.width, MORPH_IMAGE.height],
 			sameOnEveryTier: true,
-			...(variant && { tolerance: { maxDiffRatio: 0.002 } }),
+			tolerance: { maxDiffRatio: 0.002 },
 		}),
 	),
 	// The third sphere from close by, where a step of the half floats that hold the deltas would
-	// show. The parity test compares it with three.js's deltas in 32-bit floats.
+	// show. The parity test compares it with three.js's deltas in 32-bit floats. Compatibility
+	// mode's 8-bit path averages the samples of antialiased edges after the tone mapping, so the
+	// sphere's outline differs from WebGPU's in 0.107% of the pixels on a Mac's GPU; WebGL2 differs
+	// in 0.044%, and every differing pixel sits on an outline edge.
 	{
 		name: 'morph-closeup',
 		sketch: 'tests/pages/sketches/morph-sketch.ts?closeup',
 		hold: 0,
 		size: [MORPH_IMAGE.width, MORPH_IMAGE.height],
 		sameOnEveryTier: true,
+		tolerance: { maxDiffRatio: 0.002 },
 	},
 	{
 		name: 'morph-names',
@@ -2683,6 +2688,7 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		hold: 0,
 		size: [MORPH_IMAGE.width, MORPH_IMAGE.height],
 		reference: 'morph',
+		tolerance: { maxDiffRatio: 0.002 },
 	},
 	// WebGL2 keeps a preset's count of each object's weights, the largest. With two kept, the third
 	// sphere draws without its smallest weight, as the scene with that weight set to 0 draws it.
@@ -4576,7 +4582,12 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		// mirror on other pixels than a Mac's GPU does: 0.979 per cent of them, past the device
 		// tolerance. It keeps its own reference, as the two Creek views beside it do.
 		devices: ['linux'],
-		timeoutSeconds: 600,
+		// Linux Firefox's software renderer draws the new Creek scene slowly: in run
+		// 52091367284 rev 5e4dbfc3b6 it took 293.6 s to its first frame, presented the
+		// 31st frame at 309 s and the 32nd at 534 s, and had not reported by 600 s.
+		// Main passed this page and the two beside it in 90 to 96 s. The longer limit
+		// leaves room for the held frame's capture.
+		timeoutSeconds: 1200,
 	},
 	{
 		name: 'creek-render-scale-route',
@@ -4605,7 +4616,7 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		// device's first run after the mirror change failed in CI's Firefox shard 12 while every
 		// page in that shard reported and passed, which is the shape of a device-side comparison.
 		devices: ['linux'],
-		timeoutSeconds: 600,
+		timeoutSeconds: 1200,
 	},
 	// The hero demo at both tile sizes. The car stands in the same place and its shadow falls the
 	// same way; the larger tile draws its edge sharper, which shows that the detail the preset pays

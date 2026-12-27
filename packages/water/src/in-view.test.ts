@@ -36,8 +36,8 @@ describe('the test of a water’s boxes against the view', () => {
 			for (let k = 0; k < 4; k++) turn[k] = (turn[k] as number) / length;
 			const place = new Float64Array([pick(-10, 10), pick(1, 10), pick(-10, 10)]);
 			const fov = pick(20, 80);
-			const camera = { isOrthographic: false, parentObject: null, lensShift: [0, 0], fov };
-			const context = { engine, scene: { shownCamera: camera } } as unknown as SketchContext;
+			const camera = { isOrthographic: false, getParent: () => null, lensShift: [0, 0], fov };
+			const context = { engine, scene: { activeCamera: camera } } as unknown as SketchContext;
 			const seen = boxesInView(camera as unknown as Camera, context, box)(place, turn, atRest);
 			const [x, y, z, w] = turn as unknown as [number, number, number, number];
 			const high = Math.tan((fov * Math.PI) / 360);

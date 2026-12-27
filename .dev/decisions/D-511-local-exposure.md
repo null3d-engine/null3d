@@ -1,6 +1,6 @@
 # D-511: Local exposure
 
-Status: proposed. Built: the setting, its steps and their shaders, on all three GPU paths. The GPU cost is still to be measured, and the owner's ruling is pending. Gap 2 of the [image guide](../aaa-image.md).
+Status: decided and built. The owner approved local exposure as one of the AAA look features. The setting, its steps, their shaders and the tests are in place on all three GPU paths. The GPU cost is counted, not measured; no GPU time figure exists yet.
 
 Summary: `post.set({ localExposure })` lifts the dark places of one picture and dims the bright ones, and keeps the contrast inside each place. Three small steps of a fixed size measure the brightness around each pixel, with a bilateral grid that keeps edges. The final pass applies one gain per pixel, before bloom's glow and the tone curve. By default dark places keep 70% of their distance from middle gray and bright ones 85%. It is off by default.
 

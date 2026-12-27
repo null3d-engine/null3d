@@ -613,10 +613,13 @@ const SHADERS_SECONDS_PER_PROGRAM = 1.8;
  *
  * The relief materials add many builds of the standard material, and the modules that hold them
  * are uneven in size: a part loads every `parts`-th module, and a few large modules can meet in
- * one. At 350 the sampled set's largest part held 629 programs. At 340 the largest part of any
- * set holds 557, so each page stays near its share ([Test memory](tests.md)).
+ * one. At 350 the sampled set's largest part held 629 programs. At 340 the largest part held 557 on
+ * the main build's full shader list, but the branch's new shader modules shifted the shares and put
+ * two large modules together: 636 programs in the base set and 682 in the sampled set. At 240 the
+ * largest part of any set holds 548 programs on that full list (and 492 on the recorded 442-word
+ * list), so each page stays near its share ([Test memory](tests.md)).
  */
-export const SHADER_PROGRAMS_PER_PART = 340;
+export const SHADER_PROGRAMS_PER_PART = 240;
 
 /** The parts of a set of programs: enough that none holds more than that many programs. */
 const partsOf = (set: ShaderSet) => Math.ceil(glslProgramCountOf(set) / SHADER_PROGRAMS_PER_PART);

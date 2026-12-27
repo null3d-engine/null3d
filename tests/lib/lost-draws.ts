@@ -3,7 +3,7 @@
 // therefore reads the consoles of its pages through this record, and fails on such a message
 // (`tests/lib/browser-test.js`).
 import type { Browser, BrowserContext, ConsoleMessage, Page } from '@playwright/test';
-import { refusedCallsError } from '../../packages/engine/src/gpu/variants.ts';
+import { refusedCallsError } from '../../packages/engine/src/gpu/refused-calls.ts';
 
 /** A console message that says that the engine left something out of a page's picture. */
 export interface LostDraw {

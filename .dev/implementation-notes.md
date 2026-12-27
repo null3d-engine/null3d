@@ -1916,13 +1916,15 @@ A mean hides a small fault, so one more view stands close to the east fall's foo
 The sea moves as a timelapse apart from the wind: the two billow copies shear apart and rise on
 their own clocks, the billows swell and sink at a phase that follows the fine layer, and the far
 towers climb and fade on slow cycles. The measured clock freezes all of it for the grain test. The
-moving-view test holds the frame and the scene at one time. It samples the clouds at 10, 12, 16 and
-20 seconds of their own clock. The held frame and clock make each picture and its masks repeat to
-the byte. Each sample's soft edges are compared with the held cloud's at 8 seconds, under the same
-march, with a limit of 1.3 times. The figures run from 1.035 to 1.108 on WebGPU and from 1.005 to
-1.113 on WebGL2. The clouds at 10 and 12 seconds differ by 1.64 levels. The code before the wall fade
-gives the same figures within 0.001. Only edges over bare background count, because the rock's
-own texture shows through thin mist.
+moving-view test holds the frame and the scene at time 1 with `hold=1&wait=0`. It samples the clouds
+at 10, 12, 16 and 20 seconds of their own clock. The held frame and clock make each picture and its
+masks repeat to the byte. Each sample's soft edges are compared with the held cloud's at 8 seconds,
+under the same march, with a limit of 1.3 times. The figures run from 1.035 to 1.108 on WebGPU and
+from 1.005 to 1.113 on WebGL2. The clouds at 10 and 12 seconds differ by 1.64 levels. The code before
+the wall fade gives the same figures within 0.001. Only edges over bare background count, because the
+rock's own texture shows through thin mist. The held frame turns off the still view's accumulation
+and passes no live frame before the capture. So this test does not run the live accumulation and
+dither path, and a fault that grains only while live frames advance would pass it.
 
 The cliff's foot must sink into the cloud with no outline. Three rules keep it so:
 

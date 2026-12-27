@@ -188,6 +188,8 @@ Each piece of work lands through a pull request of its own, and CI's run of that
 
 48. Documentation and skills track no tasks. No page under `docs/`, no guide in `.dev/`, no skill and no README says that something is planned, in progress, next or due. None assigns work to a demo, a pull request, a branch, a step or a session. A page says what the engine does, and what it does not do, as present facts. A demo appears only as an example of what it shows. Tasks belong in pull requests and issues. The one exception is a plan that the owner asks for, in a file of its own that says it is a plan: the [native port plan](.dev/native-port.md). The rule covers new text in decision records, and asks for no rewrite of old ones. The docs style check refuses the plain cases. This is the owner's ruling.
 
+49. Sample assets live in `null3d-engine/sample-assets`, and every change to them lands there through a pull request of its own. The sample pull request is squash-merged into that repository's `main` before the engine pull request that uses the change is merged. The engine then pins that merged `main` commit. An engine pull request does not merge while it pins a commit from a sample pull request that is not yet on `main`. This is the owner's ruling.
+
 ## Performance work
 
 The benchmarks compare null3D with three.js in the same browser. [Benchmarks](.dev/benchmarks.md) says how to run them and read them. [Device sessions](.dev/devices.md) covers phones, tablets and a Mac's browser apps. [Implementation notes](.dev/implementation-notes.md) holds the habits and browser faults behind the hard rules. These points apply to every change:

@@ -1,6 +1,6 @@
 # D-501: Full material maps for the terrain
 
-Status: decided by the terrain helper, for the owner's review. Built: the material, the maps made in code, the demo and the tests. Not drawn: a comparison picture with three-read hex tiling. Not measured: phones.
+Status: decided and built. The owner approved full material maps as one of the AAA look techniques. The material, the maps made in code, the demo and the tests are in place. Not drawn: a comparison picture with three-read hex tiling. Not measured: phones.
 
 Summary: A terrain given `maps` draws with a second material whose layers each carry a color, a height, a normal, a roughness and an occlusion, packed in two texture arrays, so a layer costs two reads. Shifted reads hide the repeat, a wider tile keeps relief on far slopes, wide patches vary the color, and a height band or a function wets the ground. A terrain without `maps` keeps its own smaller shader and its cost. At 1600 x 900 on an Apple M5 Max, full maps add 0.6 to 0.7 ms of GPU time at High on WebGPU, and 0.25 to 0.4 ms at Low, where the material reads its maps fewer times.
 

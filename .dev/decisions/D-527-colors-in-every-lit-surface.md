@@ -34,9 +34,9 @@ At Low, Island draws with 154 render programs in both cases. They keep their 82 
 | Distinct pixel texts, and the large ones among them | 105, 63 | 93, 51 |
 | All programs, first form of the change | 44.5 and 44.1 s | 38.4 and 38.2 s |
 
-How the data was produced: a page took the programs that Chrome built for the demo. It built each one alone through `createRenderPipelineAsync`, in the order before, after, after, before. Each run changed every decimal number in the texts by a tiny amount, so no program came from an earlier run. The Mac had a load of 3 to 9.
+How the data was produced: a page took the programs that Chrome built for the demo. It built each one alone through `createRenderPipelineAsync`, in the order before, after, after, before. Each run changed every decimal number in the texts by a tiny amount, so no program came from an earlier run. A Mac with an Apple GPU had a load of 3 to 9.
 
-The stage counts of the final form come from the programs Chrome built for Island at Low on this commit. They are 154 render programs, 93 distinct pixel texts, 51 large ones and 82 vertex texts, as in the first form. Its texts together are 3.8 per cent larger. No compile time was measured again for the final form: the Mac had a load of 20 to 30.
+The stage counts of the final form come from the programs Chrome built for Island at Low on this commit. They are 154 render programs, 93 distinct pixel texts, 51 large ones and 82 vertex texts, as in the first form. Its texts together are 3.8 per cent larger. No compile time was measured again for the final form: a Mac with an Apple GPU had a load of 20 to 30.
 
 ## Look
 

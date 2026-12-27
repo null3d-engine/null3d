@@ -4111,7 +4111,7 @@ export class Scene implements ViewHolder {
 	needCloudShadows: () => void = () => {};
 	private viewsGeneration = -1;
 	private currentViews: SceneViews | undefined;
-	private activeCamera: Camera | undefined;
+	private activeCameraValue: Camera | undefined;
 	/** The camera that fits the shadow cascades in place of the active camera, for debugging. */
 	private shadowCamera: Camera | undefined;
 	/** @internal The area lights' tables, which load with the first rectangle or tube light. */
@@ -4392,7 +4392,7 @@ export class Scene implements ViewHolder {
 		this.setFog(null);
 		this.overrideMaterial = null;
 		this.setDecalLayers(C.LAYERS_DEFAULT);
-		this.activeCamera = undefined;
+		this.activeCameraValue = undefined;
 		this.shadowCamera = undefined;
 		this.passCameras.fill(undefined);
 		this.objectSlots.length = 0;
@@ -4450,7 +4450,7 @@ export class Scene implements ViewHolder {
 	 * camera as it stands when the ring no longer holds the frame, on the camera's layers.
 	 */
 	private pickForEvent(frame: number, numbers: Float64Array, ray: Ray): PointerTarget | null {
-		const camera = this.activeCamera;
+		const camera = this.activeCameraValue;
 		const live = camera !== undefined && camera.destroyedFrame === -1 ? camera : undefined;
 		const layers = this.frameCameras.frameRay(frame, numbers, ray, live);
 		return layers < 0 ? null : this.queries.pick(ray, layers, numbers);
@@ -4472,7 +4472,7 @@ export class Scene implements ViewHolder {
 	 * the frames that ran no sketch code, such as the setup's.
 	 */
 	keepFrameCamera(frame: number, width: number, height: number): void {
-		this.frameCameras.record(frame, this.activeCamera, width, height);
+		this.frameCameras.record(frame, this.activeCameraValue, width, height);
 	}
 
 	/** @internal */
@@ -4480,9 +4480,12 @@ export class Scene implements ViewHolder {
 		return this.time.frame;
 	}
 
-	/** @internal The camera that the canvas shows, which each frame draws from. */
-	get shownCamera(): Camera | undefined {
-		return this.activeCamera;
+	/**
+	 * The camera that the canvas shows, which each frame draws from, or undefined before a camera
+	 * is active or after the active one is removed.
+	 */
+	get activeCamera(): Camera | undefined {
+		return this.activeCameraValue;
 	}
 
 	/** @internal */
@@ -4987,7 +4990,7 @@ export class Scene implements ViewHolder {
 	/** @internal */
 	lensChanged(camera: Camera): void {
 		camera.updateLens();
-		if (camera === this.activeCamera) camera.sendLens(this.core);
+		if (camera === this.activeCameraValue) camera.sendLens(this.core);
 		if (camera === this.shadowCamera) camera.sendLens(this.core, C.CAMERA_TARGET_SHADOWS);
 		const passes = this.passCameras;
 		for (let place = 1; place < passes.length; place++) {
@@ -6178,7 +6181,7 @@ export class Scene implements ViewHolder {
 
 	/** Draws the scene from this camera. */
 	setActiveCamera(camera: Camera): void {
-		this.activeCamera = camera;
+		this.activeCameraValue = camera;
 		this.lensChanged(camera);
 		this.lightingEdits++;
 	}
@@ -6747,7 +6750,7 @@ export class Scene implements ViewHolder {
 	 */
 	lightingCameras(out: number[]): number {
 		let count = 0;
-		const active = this.activeCamera;
+		const active = this.activeCameraValue;
 		if (active !== undefined && active.destroyedFrame === -1) out[count++] = active.layers;
 		const passes = this.passCameras;
 		for (let place = 1; place < passes.length; place++) {
@@ -6820,7 +6823,7 @@ export class Scene implements ViewHolder {
 				return batch && (batch.id === id || batch.parts.includes(id)) ? batch : undefined;
 			},
 			writeCamera: (input) => {
-				const camera = this.activeCamera;
+				const camera = this.activeCameraValue;
 				const live = camera !== undefined && camera.destroyedFrame === -1 ? camera : undefined;
 				this.frameCameras.queryCamera(live, input);
 			},
@@ -6914,7 +6917,7 @@ export class Scene implements ViewHolder {
 	 * itself, which each call reuses.
 	 */
 	private rayHitAt(x: number, y: number, frame: number): RaycastHit | null {
-		const active = this.activeCamera;
+		const active = this.activeCameraValue;
 		const live = active !== undefined && active.destroyedFrame === -1 ? active : undefined;
 		// The ray and hit are made once, when the first pick needs them.
 		if (!this.pickRay) this.pickRay = { origin: [0, 0, 0], direction: [0, 0, 0] };

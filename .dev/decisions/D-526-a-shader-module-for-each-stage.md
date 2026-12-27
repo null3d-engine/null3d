@@ -30,7 +30,7 @@ Island at Low draws with 154 render programs from 99 texts. Cut by entry point, 
 
 Creek at Low has 76 programs from 46 texts. Its texts become 41 vertex and 55 pixel ones, so it gains less.
 
-How the data was produced: a page took the programs that Chrome built for the demo and built each one alone, through `createRenderPipelineAsync`. The order of the runs was whole, cut, cut, whole. Each run changed every decimal number in the texts by a tiny amount, the same for the whole run, so no program came from an earlier run. The Mac had a load of 3 to 17. No phone has run this yet.
+How the data was produced: a page took the programs that Chrome built for the demo and built each one alone, through `createRenderPipelineAsync`. The order of the runs was whole, cut, cut, whole. Each run changed every decimal number in the texts by a tiny amount, the same for the whole run, so no program came from an earlier run. A Mac with an Apple GPU had a load of 3 to 17. No phone has run this yet.
 
 Other parts of a program cost little in the same test: other pipeline state took 0 to 4 ms and functions that nothing calls 0 to 5 ms.
 

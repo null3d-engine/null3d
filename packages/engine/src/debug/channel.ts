@@ -272,7 +272,7 @@ export class DebugChannel {
 		if (typeof selector === 'number' && Number.isInteger(selector) && selector > 0)
 			return scene.objectAt(selector);
 		if (typeof selector !== 'string') return undefined;
-		if (selector === '#camera') return scene.shownCamera;
+		if (selector === '#camera') return scene.activeCamera;
 		if (selector.startsWith('#')) {
 			const slot = Number(selector.slice(1));
 			return Number.isInteger(slot) && slot > 0 ? scene.objectAt(slot) : undefined;
