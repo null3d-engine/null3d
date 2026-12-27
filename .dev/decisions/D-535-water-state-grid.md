@@ -145,4 +145,12 @@ The alternatives considered were:
   budget: 110.5 KB raw, 42.1 KB gzip and 35.9 KB Brotli, against 64, 24 and 18.5 KB. The base before
   this record was 66.1 KB raw, 18.9 KB Brotli of code, already over the raw and Brotli code budgets;
   this work adds 44.4 KB raw and 17.0 KB Brotli. The warning does not fail the gate (D-225: the owner
-  ruled that an add-on over a size budget warns). The full start-budget check runs at the fixed head.
+  ruled that an add-on over a size budget warns).
+- The full `build:check-size` ran at `30142b0064` against `origin/main` `de29dda02f`. The core wasm
+  is 529.4 of 535 KB Brotli on WebGPU and 520.9 of 528 KB on WebGL2. The largest start is 262.5 of
+  273 KB Brotli, for the pipelined WebGPU page. The gate passed; the branch's earlier growth
+  trailers explain the core and page files.
+- `bun run bench:gpu-check` at the same head printed:
+  `GPU-Checked: de29dda02f..30142b0064 not judged: s4 medium 2.97 to 3.18 ms (+7.1%, same, noise 0.6%); s6 medium 6.10 to 7.99 ms (+28.4%, slower, noise 3.1%); s4 high 4.96 to 4.38 ms (+6.9%, same, noise 42.3%); s6 high 10.61 to 11.08 ms (+6.1%, same, noise 1.7%); the benchmark pages changed between the commits`.
+  The benchmark pages changed between the two commits, so the check judged nothing. The run
+  overlapped another helper's Island picture test, so its timings are not a quiet-machine verdict.
