@@ -22,16 +22,20 @@ const HALF_SIDE: f32 = 60.0;
 /// The cascades of the town's sun.
 const CASCADES: u32 = 2;
 
-/// A town of objects at seeded places, each with a mesh of its own, that cast the sun's shadows.
-/// Every third mesh has a lower level, and every fifth object is on layer 1 alone, which the
-/// second view leaves out. Returns the town, that view and the objects.
-fn town(direct_draws: bool) -> (World, ViewId, Vec<Handle>) {
-    let renderer = GpuDrivenRenderer::new(RendererConfig {
-        direct_draws,
-        ..RendererConfig::default()
-    });
-    let mut world = World::build_sized(renderer, HOUSES + 32);
-    world.cast_sun_shadows(CASCADES);
+/// A town of objects at seeded places, each with a mesh of its own. With `shadows` its objects
+/// cast the sun's shadows. With `every_level` every mesh has a lower level; otherwise every third
+/// mesh does. With `second_view` every fifth object is on layer 1 alone, which the second view
+/// leaves out. Returns the town, the second view where it is asked for, and the objects.
+fn town_with(
+    config: RendererConfig,
+    shadows: bool,
+    every_level: bool,
+    second_view: bool,
+) -> (World, Option<ViewId>, Vec<Handle>) {
+    let mut world = World::build_sized(GpuDrivenRenderer::new(config), HOUSES + 32);
+    if shadows {
+        world.cast_sun_shadows(CASCADES);
+    }
     let mut rng = Rng::new(7);
     let mut houses = Vec::new();
     for k in 0..HOUSES {
@@ -39,7 +43,7 @@ fn town(direct_draws: bool) -> (World, ViewId, Vec<Handle>) {
         let geometry = base_sphere(1.0, [6 + k % 20, 4 + k / 20]);
         let (center, radius) = bounding_sphere(&geometry);
         let mesh = meshes.add(&geometry).unwrap() + 1;
-        if k % 3 == 0 {
+        if every_level || k % 3 == 0 {
             let lower = meshes.add(&base_sphere(1.0, [4, 3])).unwrap() + 1;
             world
                 .renderer
@@ -62,15 +66,65 @@ fn town(direct_draws: bool) -> (World, ViewId, Vec<Handle>) {
             Command::create(house, Handle::NONE, mesh, shown),
             Command::set_material(house, 1),
         ];
-        if k % 5 == 0 {
+        if second_view && k % 5 == 0 {
             commands.push(Command::set_layers(house, 2));
         }
         world.scene.apply_commands(&commands, world.frame).unwrap();
         houses.push(house);
     }
-    let second = world.add_view([0.0, 2.0, 0.0]);
-    world.renderer.settings_mut().set_layers(second, 1);
+    let second = second_view.then(|| {
+        let view = world.add_view([0.0, 2.0, 0.0]);
+        world.renderer.settings_mut().set_layers(view, 1);
+        view
+    });
     (world, second, houses)
+}
+
+/// A town of objects at seeded places, each with a mesh of its own, that cast the sun's shadows.
+/// Every third mesh has a lower level, and every fifth object is on layer 1 alone, which the
+/// second view leaves out. Returns the town, that view and the objects.
+fn town(direct_draws: bool) -> (World, ViewId, Vec<Handle>) {
+    let (world, second, houses) = town_with(
+        RendererConfig {
+            direct_draws,
+            ..RendererConfig::default()
+        },
+        true,
+        false,
+        true,
+    );
+    (world, second.unwrap(), houses)
+}
+
+/// A town with no shadows, so only the camera's view draws, and a renderer configured by `config`.
+/// With `every_level` every house has a lower level, whose buckets the frame's copy count visits.
+fn street(leave_out_unseen: bool, direct_draws: bool, every_level: bool) -> World {
+    let (world, ..) = town_with(
+        RendererConfig {
+            direct_draws,
+            leave_out_unseen,
+            ..RendererConfig::default()
+        },
+        false,
+        every_level,
+        false,
+    );
+    world
+}
+
+/// The draws of `op` that the frame records inside its bundles.
+fn bundle_draws(commands: &[(Op, Vec<u32>)], op: Op) -> usize {
+    let mut recording = false;
+    let mut draws = 0;
+    for (o, _) in commands {
+        match *o {
+            Op::BeginBundle => recording = true,
+            Op::EndBundle => recording = false,
+            _ if recording && *o == op => draws += 1,
+            _ => {}
+        }
+    }
+    draws
 }
 
 /// Every view that the town draws: its two cameras' views, then the cascades of its sun.
@@ -148,4 +202,95 @@ fn a_view_that_sees_the_same_buckets_keeps_its_bundles() {
     world.aim([0.0, 2.0, 0.0], 2.0, 0.0);
     let turned = world.step(&mut mock, false);
     assert!(count(&turned, Op::BeginBundle) > 0);
+}
+
+/// A view's bundle holds only the buckets that it sees, and with the switch off it holds every
+/// bucket again.
+#[test]
+fn a_bundle_holds_only_the_buckets_its_view_sees_and_the_switch_keeps_all() {
+    let mut culled = street(true, false, false);
+    let mut kept = street(false, false, false);
+    culled.aim([0.0, 0.0, 20.0], 0.0, 0.0);
+    kept.aim([0.0, 0.0, 20.0], 0.0, 0.0);
+    let mut mock_culled = MockBackend::default();
+    let mut mock_kept = MockBackend::default();
+    let culled_commands = culled.step(&mut mock_culled, true);
+    let kept_commands = kept.step(&mut mock_kept, true);
+    let held = culled.renderer.drawn_buckets(ViewId::CAMERA);
+    let every = kept.renderer.drawn_buckets(ViewId::CAMERA);
+    let held_count = held.iter().filter(|&&h| h).count();
+    let culled_draws = bundle_draws(&culled_commands, Op::DrawIndexedIndirect);
+    let kept_draws = bundle_draws(&kept_commands, Op::DrawIndexedIndirect);
+    assert!(held_count < every.len(), "some buckets lie out of the view");
+    assert!(
+        culled_draws < kept_draws,
+        "the bundle keeps unseen buckets: {culled_draws} of {kept_draws}"
+    );
+    assert_eq!(
+        held_count, culled_draws,
+        "one draw for each bucket the view sees"
+    );
+    assert_eq!(
+        every.len(),
+        kept_draws,
+        "one draw for each bucket with the switch off"
+    );
+}
+
+/// The direct path leaves out every bucket whose count is 0 with the switch on, and with it off
+/// leaves out only a level bucket whose count is 0, as it did before.
+#[test]
+fn the_switch_restores_the_old_direct_draw_list() {
+    let mut single_new = street(true, true, false);
+    let mut single_old = street(false, true, false);
+    let mut level_new = street(true, true, true);
+    let mut level_old = street(false, true, true);
+    for world in [
+        &mut single_new,
+        &mut single_old,
+        &mut level_new,
+        &mut level_old,
+    ] {
+        world.aim([0.0, 0.0, 20.0], 0.0, 0.0);
+    }
+    let mut mock = MockBackend::default();
+    let single_new_draws = count(&single_new.step(&mut mock, true), Op::DrawIndexed);
+    let single_old_draws = count(&single_old.step(&mut mock, true), Op::DrawIndexed);
+    let level_new_draws = count(&level_new.step(&mut mock, true), Op::DrawIndexed);
+    let level_old_draws = count(&level_old.step(&mut mock, true), Op::DrawIndexed);
+    let copies = |world: &World| {
+        world
+            .renderer
+            .drawn_buckets(ViewId::CAMERA)
+            .iter()
+            .filter(|&&copy| copy)
+            .count()
+    };
+    let buckets = |world: &World| world.renderer.drawn_buckets(ViewId::CAMERA).len();
+    let single_copies = copies(&single_new);
+    let single_buckets = buckets(&single_new);
+    let level_copies = copies(&level_new);
+    assert!(single_copies < single_buckets, "some buckets hold no copy");
+    assert_eq!(
+        single_new_draws, single_copies,
+        "the switch on leaves out each bucket of count 0"
+    );
+    assert!(
+        single_old_draws > single_copies,
+        "the switch off keeps a single-level bucket of count 0: {} draws, {single_copies} copies",
+        single_old_draws
+    );
+    assert!(
+        single_old_draws < single_buckets,
+        "the switch off still leaves out the level buckets of count 0: {} draws of {single_buckets}",
+        single_old_draws
+    );
+    assert_eq!(
+        level_new_draws, level_copies,
+        "the switch on leaves out each level bucket of count 0"
+    );
+    assert_eq!(
+        level_old_draws, level_copies,
+        "with every bucket a level bucket, the switch off leaves the same draws out"
+    );
 }

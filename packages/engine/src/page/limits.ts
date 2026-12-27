@@ -173,8 +173,9 @@ export interface CoreDevice extends SceneOutput {
 	 */
 	directDraws: boolean;
 	/**
-	 * False when ?unseen=off keeps a draw of every bucket in each view's bundles, seen or not, for
-	 * pages that compare what leaving the unseen buckets out saves.
+	 * False when ?unseen=off restores the earlier WebGPU draw lists: every bucket in each view's
+	 * bundles, and the direct path's level-only skip of count 0. Pages compare what leaving the
+	 * unseen buckets out saves.
 	 */
 	leaveOutUnseen: boolean;
 	/**

@@ -9,8 +9,10 @@
 //! the same frame, with the same spheres and a little room at the edge, as the count of the
 //! levels' copies does (see [`super::copies`]). So a bucket that the shader places a copy in is
 //! always seen, also in the frame of a camera cut. Occlusion is the GPU's alone, and may still
-//! leave a seen bucket empty. A bucket that more than [`MOST_TESTED`] sources draw is seen in every
-//! view: one of so many most often is, and the test of them all would cost more than the draw.
+//! leave a seen bucket empty. A feature-instance bucket, and a bucket that more than [`MOST_TESTED`]
+//! sources draw whose copies the frame does not count, is seen in every view: one of so many most
+//! often is, and the test of them all would cost more than the draw. A bucket of a level set whose
+//! copies the frame counts is seen where that count places a copy.
 //!
 //! A view's bundles are recorded again when the buckets that it sees change.
 
@@ -25,7 +27,7 @@ use crate::frame::{CellOffsets, HIDDEN};
 use crate::view::ViewId;
 
 /// The most sources of a bucket that the CPU tests against each view.
-const MOST_TESTED: u32 = 64;
+pub(super) const MOST_TESTED: u32 = 64;
 
 /// The bits of one word of a set of buckets.
 const BITS: usize = u64::BITS as usize;
@@ -137,7 +139,8 @@ impl Seen {
 impl Layout {
     /// Sorts the buckets into those whose sources the frames test and those that every view sees.
     /// Runs when the layout is built. The sources of the level sets whose copies the frames count
-    /// are left to that count.
+    /// are left to that count, which notes each bucket it places a copy in. The other buckets of
+    /// more than [`MOST_TESTED`] sources, and the feature-instance buckets, stay in every view.
     pub(super) fn note_tested_sources(&mut self) {
         let buckets = self.buckets.len();
         let mut seen = std::mem::take(&mut self.seen);

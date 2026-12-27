@@ -1214,9 +1214,11 @@ impl Layout {
     /// Marks [`FIXED`] the level sets whose slices can hold every source of the set in each of
     /// their buckets within the layout's room for fixed slots in all, in bucket order. The build gives
     /// each bucket of a set a slot for every source of the set, so such a set never outgrows its
-    /// slices, and the frames count none of its copies. Its levels' draws stay in the bundles
-    /// while they hold no copy. A set with pieces or a tree of cluster patches stays counted:
-    /// its idle levels leave many draws out.
+    /// slices, and the frames count none of its copies. Its buckets follow the same per-view test
+    /// as other buckets of their size: a bucket of at most
+    /// [`MOST_TESTED`](super::seen::MOST_TESTED) sources is tested against each view, and one of
+    /// more sources stays in every bundle. A set with pieces or a tree of cluster patches stays
+    /// counted: its idle levels leave many draws out.
     fn fix_small_sets(&mut self) {
         let buckets = self.buckets.len();
         // A set's base bucket is a level's bucket that no other bucket links to.
@@ -4384,6 +4386,7 @@ mod tests {
                 super::super::opaque::Bundle::Opaque,
                 0,
                 &|_| false,
+                true,
             )
             .unwrap();
             null3d_gpu::drawlist::decode(list.words())
@@ -4421,6 +4424,7 @@ mod tests {
                 super::super::opaque::Bundle::Opaque,
                 counts,
                 &|_| false,
+                true,
             )
             .unwrap();
             null3d_gpu::drawlist::decode(list.words())

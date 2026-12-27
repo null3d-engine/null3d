@@ -374,7 +374,7 @@ The engine's own passes build for the first frame only what it draws with. Their
 
 Every object and instance row with the same shading model, mesh and material goes into one bucket, which one draw call draws. Separate objects from `createMesh` batch the same way as the rows of an instance batch.
 
-On WebGPU, a view's draw bundle leaves out the buckets whose copies lie outside its view, so the view replays only draws that may show. A bucket of more than 64 sources, and a bucket whose count the GPU writes, stays in every view's bundle. A view records its bundle again in the frame where the buckets it sees change.
+On WebGPU, a view's draw bundle leaves out the buckets whose copies lie outside its view, so the view replays only draws that may show. A feature-instance bucket, and a bucket of more than 64 sources whose copies the frame does not count, stays in every view's bundle. A bucket whose copies the frame counts stays in the views where a copy lands. A view records its bundle again in the frame where the buckets it sees change.
 
 <details>
 <summary>Technical details: direct and indirect draws</summary>

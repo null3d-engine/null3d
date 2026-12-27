@@ -1075,8 +1075,9 @@ pub struct RendererConfig {
     /// 0 counts the copies of every set in every frame, as the tests of the count ask.
     pub fixed_level_slots: u32,
     /// True to leave the draws of the buckets that a view cannot see out of the view's bundles, as
-    /// `seen.rs` finds them. False keeps a draw of every bucket in each view, as the tests of the
-    /// buckets ask.
+    /// `seen.rs` finds them, and out of a direct pass's draws when their count is 0. False restores
+    /// the earlier draw lists: every bucket in each view's bundle, and on the direct path only a
+    /// level bucket whose count is 0 left out.
     pub leave_out_unseen: bool,
 }
 
@@ -3169,9 +3170,17 @@ impl GpuDrivenRenderer {
                 for parity in 0..2 {
                     let kind = Bundle::Motion(parity);
                     let view = ViewId::MOTION;
-                    opaque::record_bundle(list, view, moving, meshes, targets, kind, 0, &|_| {
-                        false
-                    })?;
+                    opaque::record_bundle(
+                        list,
+                        view,
+                        moving,
+                        meshes,
+                        targets,
+                        kind,
+                        0,
+                        &|_| false,
+                        self.config.leave_out_unseen,
+                    )?;
                 }
             }
         }
@@ -3248,7 +3257,17 @@ impl GpuDrivenRenderer {
                 let targets = self.graph.outline_targets();
                 let (outlined, meshes) = (&self.outlined, &self.meshes);
                 let kind = Bundle::Outline;
-                opaque::record_bundle(list, view, outlined, meshes, targets, kind, 0, &|_| false)?;
+                opaque::record_bundle(
+                    list,
+                    view,
+                    outlined,
+                    meshes,
+                    targets,
+                    kind,
+                    0,
+                    &|_| false,
+                    self.config.leave_out_unseen,
+                )?;
             }
         }
         if tone_drawn && (upload_everything || buffers_remade || new_tone) {
@@ -3266,7 +3285,17 @@ impl GpuDrivenRenderer {
                 let targets = self.graph.outline_targets();
                 let (tone, meshes) = (&self.tone, &self.meshes);
                 let kind = Bundle::Tone;
-                opaque::record_bundle(list, view, tone, meshes, targets, kind, 0, &|_| false)?;
+                opaque::record_bundle(
+                    list,
+                    view,
+                    tone,
+                    meshes,
+                    targets,
+                    kind,
+                    0,
+                    &|_| false,
+                    self.config.leave_out_unseen,
+                )?;
             }
         }
         if skin_drawn && (upload_everything || buffers_remade || groups_remade || new_skin) {
@@ -3291,7 +3320,17 @@ impl GpuDrivenRenderer {
                 let hidden = |group| textures.group_pass_views(group) & hidden_targets != 0;
                 let (scattering, meshes) = (&self.scattering, &self.meshes);
                 let kind = Bundle::Subsurface;
-                opaque::record_bundle(list, view, scattering, meshes, targets, kind, 0, &hidden)?;
+                opaque::record_bundle(
+                    list,
+                    view,
+                    scattering,
+                    meshes,
+                    targets,
+                    kind,
+                    0,
+                    &hidden,
+                    self.config.leave_out_unseen,
+                )?;
             }
         }
         let first_cascade_to_apply = if upload_everything || buffers_remade {
@@ -3346,7 +3385,17 @@ impl GpuDrivenRenderer {
             } else {
                 (self.settings.cascade_depth().targets(), Bundle::Opaque)
             };
-            opaque::record_bundle(list, view, casters, meshes, targets, kind, 0, &|_| false)?;
+            opaque::record_bundle(
+                list,
+                view,
+                casters,
+                meshes,
+                targets,
+                kind,
+                0,
+                &|_| false,
+                self.config.leave_out_unseen,
+            )?;
         }
         let changed = motion_on.then_some(self.motion.changed_matrices());
         // The scene's layout holds no blended object, which can still cast and take an outline.
@@ -3942,6 +3991,7 @@ impl GpuDrivenRenderer {
         let single_layer = self.graph.single_declared();
         let copied = self.graph.transmission_copied();
         let direct_draws = self.config.direct_draws;
+        let leave_out_unseen = self.config.leave_out_unseen;
         let direct = &self.direct;
         // A direct draw's instance count changes every frame, so the direct path records the
         // draws in the pass instead of replaying a bundle.
@@ -3965,6 +4015,7 @@ impl GpuDrivenRenderer {
                     kind,
                     direct.counts(view),
                     &hidden,
+                    leave_out_unseen,
                 )
             };
         let pick_pipeline = self.pick.resolve.map_or(0, |(id, _)| id);
@@ -4152,6 +4203,7 @@ impl GpuDrivenRenderer {
                         counts,
                         first_draw,
                         &hidden,
+                        leave_out_unseen,
                     )
                 }
                 Role::PickResolve => {
@@ -4323,6 +4375,7 @@ impl GpuDrivenRenderer {
             kind,
             first_draw,
             &hidden,
+            self.config.leave_out_unseen,
         )?;
         if depth_pass != Prepass::Off && !alone {
             let depth = Bundle::Prepass;
@@ -4335,6 +4388,7 @@ impl GpuDrivenRenderer {
                 depth,
                 first_draw,
                 &hidden,
+                self.config.leave_out_unseen,
             )?;
         }
         Ok(())
@@ -4359,6 +4413,7 @@ impl GpuDrivenRenderer {
             targets,
             &hidden,
             &self.occluder_buckets,
+            self.config.leave_out_unseen,
         )
     }
 
