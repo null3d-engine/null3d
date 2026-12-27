@@ -12,8 +12,9 @@
 // group holds its settings, the last frame's grid and a sampler.
 //
 // Under clouds that shade the scene (CLOUD_FOG), the sun's light at each cell also passes through
-// the clouds' mean shade above it, as the land past the shadows' distance takes it. The first tile
-// past the drawn slices then holds that shade at the grid's reach, which the apply step reads.
+// the cloud shadow map's shade at the cell's own place, fading to the map's measured mean past its
+// reach, so the clouds cast rays through the haze. The first tile past the drawn slices then holds
+// the cloud shade at the grid's reach, which the apply step reads for the far haze.
 #import null3d::fullscreen::{triangle}
 #import null3d::fog_volume::{FogStep, SLICES_PER_ROW, fog_edge_distance, fog_grid_place, fog_phase, fog_point, fog_slice_edge}
 #import null3d::lighting::{distance_attenuation, spot_attenuation}

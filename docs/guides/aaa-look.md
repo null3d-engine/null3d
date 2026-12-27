@@ -128,7 +128,7 @@ The numbers are a first guess. Set them on full-size pictures of your own scene.
 | One hour for sun, sky, fog and exposure | A day that passes | `timeOfDay(hours)` ([Time of day](../api/environment.md#time-of-day)) |
 | Haze and height fog | Every outdoor scene, for distance and scale. Under a physical sky the fog takes the clear sky's colour in each direction | `scene.setFog` ([Fog](../api/environment.md#fog)) |
 | Volumetric light | Sun between trees, windows, lamps and mist | `volumetric` in the fog ([Volumetric fog](../api/environment.md#volumetric-fog)) |
-| Fog in the sky's colour | Every outdoor scene with a physical sky and fog: the haze matches the sky's colour in each view direction | Nothing to set: an atmosphere sky with `aerialPerspective` above 0 colours the fog; `color` and `sunGlow` apply to other skies ([Fog](../api/environment.md#fog)) |
+| Fog in the sky's colour | Every outdoor scene with a physical sky and fog: the haze matches the sky's colour in each view direction | Nothing to set: while the physical sky draws with `aerialPerspective` above 0 it colours the fog; `color` and `sunGlow` apply to the Low preset and other skies ([Fog](../api/environment.md#fog)) |
 | Cloud shade and land shadows in the fog | Wide land and sea under broken clouds with lit fog: rays between clouds and the sun's shadows show in the haze | `scene.setCloudShadows({ distance })` with `volumetric` in the fog; the sun's shadow cascades shade the land inside their reach ([Volumetric fog](../api/environment.md#volumetric-fog)) |
 | A layer of your own in the sky, such as an aurora | Northern nights | `scene.setSkyLayer`. The [aurora add-on](https://github.com/null3d-engine/null3d/tree/main/examples/addons/aurora) is one to copy |
 

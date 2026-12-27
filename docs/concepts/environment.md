@@ -274,7 +274,7 @@ A curve sets how the fog thickens. The default, exponential fog, follows light t
 
 Real mist lies low and thins with height. With a `heightFalloff`, the fog's density falls by a factor of e every 1 / `heightFalloff` units up. The engine sums that density along each line of sight with an exact formula, as Filament does. A view down into the mist then sees thick fog, and a view across its top sees thin fog.
 
-With a `sunGlow`, the fog toward the main directional light takes some of that light's color, as haze around a low sun does. The glow follows the light and its intensity. Shadows do not block it. While an atmosphere sky draws the scene and its `aerialPerspective` is above 0, the fog takes the clear sky's color in the viewing direction instead, from the same air that hazes far land, so `color` and `sunGlow` apply only to other backgrounds or with `aerialPerspective: 0`.
+With a `sunGlow`, the fog toward the main directional light takes some of that light's color, as haze around a low sun does. The glow follows the light and its intensity. Shadows do not block it. While the physical sky draws the scene and its `aerialPerspective` is above 0, the fog takes the clear sky's color in the viewing direction instead, from the same air that hazes far land, so `color` and `sunGlow` apply only to the Low preset, other backgrounds or with `aerialPerspective: 0`.
 
 The engine mixes the fog into each pixel's color as it shades the pixel, after lighting and before the tone mapping. Fog therefore needs no pass and no texture. It costs about 15 arithmetic operations and one or two exponentials per pixel, and the sky's color by direction adds a few dozen operations and no read. Nothing runs in a scene without fog. The mix happens in linear color.
 
@@ -515,7 +515,7 @@ The volume is 64 texels on each side, with four bytes a texel, so it takes 1 MB 
 
 `timeOfDay` works out the settings that change together through a day, from one value: an hour from 0 to 24, or a preset. The [`time-of-day.ts`](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/time-of-day.ts) module holds the tables behind it. They are the sky's sun and air, the main light, the fog's color and glow, an ambient light, the sky's intensity and the exposure. Each comes from the same sky model as the sky background.
 
-With the analytic sky, the fog takes the color of the sky's horizon by day and fades to the sky's average color at dusk. With the physical sky, the fog takes the sky's mean light by day and through dusk. That is the light that the exposure follows, so the fog stays as dim as the sky around it. A fog of the horizon's color would carry the sky's brightest band over the whole scene.
+With the analytic sky, the fog takes the color of the sky's horizon by day and fades to the sky's average color at dusk. With the physical model, the helper's fog color is the sky's mean light by day and through dusk, then the moon sky's horizon light at night. That is the light that the exposure follows, so a single fog color stays as dim as the sky around it. While the physical sky draws and `aerialPerspective` is above 0, the fog takes the sky's own color in each viewing direction instead, so `color` and `sunGlow` apply only on the Low preset, when `aerialPerspective` is 0, or with another background.
 
 ```ts
 import { defineSketch, timeOfDay } from '@null3d/engine';
@@ -547,7 +547,7 @@ The result holds plain values. Apply them to your own objects, as above:
 | `sky` | `scene.setBackground({ sky })`. Add the clouds and their `time` of your own: `{ ...day.sky, cloudCoverage: 0.3 }` |
 | `skyIntensity` | The sky background's and the sky environment's `intensity` |
 | `light` | The main directional light: `direction`, a linear `color` and `intensity`. By day it is the sun. It gives no light from sunset until the moon stands clear of the horizon, and turns to the moon in that time. At night it is the moon, a cool light |
-| `fog` | `scene.setFog`: the sky's horizon color by day and its average at dusk, and the `sunGlow`. Choose the curve and the density for your scene |
+| `fog` | `scene.setFog`: the sky's horizon color by day and its average at dusk, and the `sunGlow`. Choose the curve and the density for your scene. While the physical sky draws and `aerialPerspective` is above 0, the fog takes the sky's own color in each direction instead; Low keeps the color |
 | `ambient` | An ambient light's `color` and `intensity`, for a scene without the sky's environment. A scene lit by the sky's environment needs none |
 | `exposure` | `post.set({ exposure })`: 1 by day, up to 3.5 at night |
 
@@ -558,7 +558,7 @@ With `{ model: 'physical' }`, the values match the physical sky instead, from a 
 | `atmosphere` | `scene.setBackground({ atmosphere })`: the real sun, its light above the air, and at night the moon and the stars. Add your scene's clouds and haze: `{ ...day.atmosphere, aerialPerspective: 2 }` |
 | `skyIntensity` | 1: the physical sky dims by itself after sunset |
 | `light` | The sun through the air, which reddens as it sets. Its light goes out as its disc sets, and the glowing sky lights the scene through the ambient light and the sky's environment. The light turns to the moon's place while it gives none, then the moon's light rises as night falls: no light sweeps across the scene. The moon stands opposite the sun, so it is highest at midnight. Its light and its sky are brightest then, and fade as it sinks toward dawn |
-| `fog` | The sky's mean light, with no glow: the aerial perspective already glows toward the sun. At night it takes the moon sky's horizon light |
+| `fog` | The fallback fog color, the sky's mean light, and the `sunGlow` (0): the aerial perspective already glows toward the sun. At night it takes the moon sky's horizon light. While the physical sky draws and `aerialPerspective` is above 0, the fog takes the clear sky's color in each direction instead; Low keeps the color |
 | `exposure` | Follows the sky's mean light, as an eye adapts: about 0.55 by day, up to 4 through dusk, and 1.1 once night has fallen. It holds at 1.1 until dawn, so the night is brightest under the midnight moon |
 
 The helper gives values and leaves them to the sketch. A scene keeps its own light, fog curve and density, and post settings, which a call that applied them would overwrite.

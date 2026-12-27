@@ -1,7 +1,9 @@
 // Fog in the sky's colour: with a physical sky, the fog's colour in each direction is the clear
 // sky's colour in that direction, not one constant colour. A sky with its whole share of fog is
-// compared with the same sky unfogged, near the horizon at several sun directions; a far unlit wall
-// that takes the fog as a surface does is compared with the fogged sky above it. Needs no reference
+// compared with the same sky unfogged, near the horizon at several sun directions and under the
+// moon; a far unlit wall that takes the fog as a surface does is compared with the fogged sky above
+// it. Where the fog has no sky colour to take (the Low preset's stand-in sky, aerial perspective
+// off, the analytic sky), the fog keeps its own one colour in every direction. Needs no reference
 // picture.
 import { expect, type Page, test } from '@playwright/test';
 import { pageResult } from '../lib/page-result.ts';
@@ -28,10 +30,19 @@ const WALL_ROWS = [148, 158] as const;
 const CENTER = [240, 400] as const;
 /** The sun directions, as azimuth from +X toward +Z and height in degrees. */
 const SUNS = [
-	{ sun: 270, elev: 8 },
-	{ sun: 120, elev: 8 },
-	{ sun: 30, elev: 35 },
+	{ sun: 270, elev: 8, moon: false },
+	{ sun: 120, elev: 8, moon: false },
+	{ sun: 30, elev: 35, moon: false },
+	{ sun: 250, elev: 30, moon: true },
 ] as const;
+/** Skies that draw no physical sky, where the fog keeps its own constant colour. */
+const FALLBACKS = [
+	{ name: 'Low preset', query: 'preset=low&sun=270&elev=8' },
+	{ name: 'aerial perspective off', query: 'sun=270&elev=8&aerial=0' },
+	{ name: 'analytic sky', query: 'sun=270&elev=8&sky=analytic' },
+] as const;
+/** The encoded fog colour that the fog's grey `#808080` takes. */
+const FOG_GREY = [128, 128, 128] as const;
 
 /** The mean encoded color of the pixels in `rows` by `columns`. */
 function block(
@@ -69,13 +80,14 @@ async function draw(page: Page, gpu: string, query: string): Promise<Frame> {
 }
 
 for (const gpu of ['webgpu', 'compat', 'webgl2'])
-	for (const { sun, elev } of SUNS)
-		test(`the fog matches the sky near the horizon under the sun at ${sun} degrees on ${gpu}`, async ({
+	for (const { sun, elev, moon } of SUNS)
+		test(`the fog matches the sky near the horizon under the ${moon ? 'moon' : 'sun'} at ${sun} degrees on ${gpu}`, async ({
 			page,
 		}) => {
 			test.setTimeout(4 * PAGE_MS);
-			const off = await draw(page, gpu, `sun=${sun}&elev=${elev}`);
-			const on = await draw(page, gpu, `sun=${sun}&elev=${elev}&fog=on`);
+			const light = `sun=${sun}&elev=${elev}${moon ? '&moon=1' : ''}`;
+			const off = await draw(page, gpu, light);
+			const on = await draw(page, gpu, `${light}&fog=on`);
 			const clear = [
 				block(off, SKY_ROWS, BLOCKS[0]),
 				block(off, SKY_ROWS, BLOCKS[1]),
@@ -87,7 +99,7 @@ for (const gpu of ['webgpu', 'compat', 'webgl2'])
 				block(on, SKY_ROWS, BLOCKS[2]),
 			] as const;
 			console.log(
-				`FOGSKY ${gpu} sun ${sun} elev ${elev}: off ${clear[0].map((v) => v.toFixed(1))} | ${clear[1].map((v) => v.toFixed(1))} | ${clear[2].map((v) => v.toFixed(1))}; fogged ${fogged[0].map((v) => v.toFixed(1))} | ${fogged[1].map((v) => v.toFixed(1))} | ${fogged[2].map((v) => v.toFixed(1))}`,
+				`FOGSKY ${gpu} ${moon ? 'moon' : 'sun'} ${sun} elev ${elev}: off ${clear[0].map((v) => v.toFixed(1))} | ${clear[1].map((v) => v.toFixed(1))} | ${clear[2].map((v) => v.toFixed(1))}; fogged ${fogged[0].map((v) => v.toFixed(1))} | ${fogged[1].map((v) => v.toFixed(1))} | ${fogged[2].map((v) => v.toFixed(1))}`,
 			);
 			expect(
 				apart(fogged[0], clear[0]),
@@ -102,16 +114,45 @@ for (const gpu of ['webgpu', 'compat', 'webgl2'])
 				'fog colour at block 2 matches the clear sky',
 			).toBeLessThan(8);
 			// One constant fog colour would give the same block everywhere; the sky varies across
-			// the view as the sun goes round.
+			// the view as the light moves.
 			const spread = Math.max(apart(fogged[0], fogged[2]), apart(fogged[0], fogged[1]));
-			console.log(`FOGSKY ${gpu} sun ${sun} spread ${spread.toFixed(2)}`);
+			console.log(`FOGSKY ${gpu} ${moon ? 'moon' : 'sun'} ${sun} spread ${spread.toFixed(2)}`);
 			expect(spread, 'the fogged sky keeps the sky’s direction').toBeGreaterThan(1.5);
 			// The far wall takes the surface fog, which is the sky's colour in its direction too.
-			const wall = await draw(page, gpu, `sun=${sun}&elev=${elev}&fog=on&wall=1`);
+			const wall = await draw(page, gpu, `${light}&fog=on&wall=1`);
 			const wallColor = block(wall, WALL_ROWS, CENTER);
 			const skyColor = block(on, WALL_ROWS, CENTER);
 			console.log(
-				`FOGSKY ${gpu} sun ${sun} wall ${wallColor.map((v) => v.toFixed(1))} sky ${skyColor.map((v) => v.toFixed(1))}`,
+				`FOGSKY ${gpu} ${moon ? 'moon' : 'sun'} ${sun} wall ${wallColor.map((v) => v.toFixed(1))} sky ${skyColor.map((v) => v.toFixed(1))}`,
 			);
 			expect(apart(wallColor, skyColor), 'the far wall takes the sky’s colour').toBeLessThan(6);
+		});
+
+for (const gpu of ['webgpu', 'compat', 'webgl2'])
+	for (const { name, query } of FALLBACKS)
+		test(`the fog keeps its own colour with ${name} on ${gpu}`, async ({ page }) => {
+			test.setTimeout(3 * PAGE_MS);
+			const clear = await draw(page, gpu, query);
+			const on = await draw(page, gpu, `${query}&fog=on`);
+			const fogged = [
+				block(on, SKY_ROWS, BLOCKS[0]),
+				block(on, SKY_ROWS, BLOCKS[1]),
+				block(on, SKY_ROWS, BLOCKS[2]),
+			] as const;
+			const changed = Math.max(
+				apart(fogged[0], block(clear, SKY_ROWS, BLOCKS[0])),
+				apart(fogged[1], block(clear, SKY_ROWS, BLOCKS[1])),
+				apart(fogged[2], block(clear, SKY_ROWS, BLOCKS[2])),
+			);
+			console.log(
+				`FOGSKY ${gpu} ${name}: fogged ${fogged[0].map((v) => v.toFixed(1))} | ${fogged[1].map((v) => v.toFixed(1))} | ${fogged[2].map((v) => v.toFixed(1))}, changed ${changed.toFixed(1)}`,
+			);
+			// The fog takes no sky colour, so its whole background share is its own grey.
+			for (const color of fogged)
+				expect(apart(color, FOG_GREY), 'fog keeps its own colour').toBeLessThan(4);
+			expect(
+				Math.max(apart(fogged[0], fogged[1]), apart(fogged[0], fogged[2])),
+				'the fallback fog is one colour in every direction',
+			).toBeLessThan(1.5);
+			expect(changed, 'the fog still draws over the sky').toBeGreaterThan(10);
 		});

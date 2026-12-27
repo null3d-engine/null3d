@@ -1,12 +1,14 @@
 // A dark unlit plain under broken clouds, with the lit fog lit by a low sun. The clouds shade the
 // fog through their shadow map, so rays between cloud patches show in the haze; ?shade=off draws
-// the same scene with no cloud shadows, whose fog light is even across the view. The physical sky
-// has no aerial perspective and the fog takes no background share, so the fog keeps one dark color
-// and the sun's light in the fog is the only difference between the two pictures.
+// the same scene with no cloud shadows, whose fog light is even across the view. ?shade=mean keeps
+// the cloud shadows' strength but shrinks their map's reach to almost nothing, so every fog cell
+// takes the map's mean shade instead of its own value; the test compares the two patterns. The
+// physical sky has no aerial perspective and the fog takes no background share, so the fog keeps
+// one dark color and the sun's light in the fog is the only difference between the pictures.
 import { type CloudLayers, defineSketch } from '@null3d/engine';
 
 const params = new URL(import.meta.url).searchParams;
-const SHADE = params.get('shade') !== 'off';
+const SHADE = params.get('shade') ?? 'on';
 const SUN = Number(params.get('sun') ?? 250);
 const ELEV = Number(params.get('elev') ?? 22);
 const radians = (degrees: number) => (degrees * Math.PI) / 180;
@@ -52,7 +54,8 @@ export default defineSketch(({ scene, geometry, materials, quality, post }) => {
 			aerialPerspective: 0,
 		},
 	});
-	if (SHADE) scene.setCloudShadows({ distance: 1400 });
+	if (SHADE === 'on') scene.setCloudShadows({ distance: 1400 });
+	else if (SHADE === 'mean') scene.setCloudShadows({ distance: 1 });
 	scene.setFog({
 		color: '#0a0c10',
 		density: 0.004,

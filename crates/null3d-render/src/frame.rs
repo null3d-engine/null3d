@@ -10,6 +10,7 @@
 
 use std::collections::TryReserveError;
 use std::ops::Range;
+use std::sync::Mutex;
 
 use null3d_core::animation::Animations;
 use null3d_core::cells::{CellPosition, MAX_CELLS, ORIGIN_CELL};
@@ -1474,6 +1475,24 @@ pub(crate) struct LayoutWanted {
     pub motion: bool,
 }
 
+/// What identifies one computation of the aerial perspective's values: the frame, the sky's
+/// generation, the camera's height and the view's light, and whether the sky colours the fog.
+#[derive(Clone, Copy, PartialEq)]
+struct AerialKey {
+    frame: u32,
+    sky: u32,
+    y: u32,
+    light: u32,
+    fog: bool,
+}
+
+/// The aerial perspective's values that `SceneSettings::aerial` last computed, and the key they
+/// answer. A frame asks for them many times for the same view, and its views share the answer.
+struct AerialCache {
+    key: AerialKey,
+    value: AerialUniform,
+}
+
 /// What the sketch sets and changes rarely: meshes, materials, textures, the views, the lights, the
 /// fog and the output settings.
 pub struct SceneSettings {
@@ -1524,6 +1543,11 @@ pub struct SceneSettings {
     stand_in: Option<(crate::background::Sky, f32)>,
     /// The last analytic stand-in, kept so repeated sky values skip the physical sky's light march.
     stand_in_cache: StandInCache,
+    /// The aerial perspective's values from the last call and what they answer, so a frame's
+    /// views share one sky march.
+    aerial_cache: Mutex<Option<AerialCache>>,
+    /// Counts the changes to the sky that alter the aerial perspective's values.
+    sky_generation: u32,
     /// The views, the camera's first.
     views: Vec<View>,
     /// The names that each view gives the render graph, by view.
@@ -1805,6 +1829,8 @@ impl SceneSettings {
             mirror_prepass: false,
             stand_in: None,
             stand_in_cache: StandInCache::default(),
+            aerial_cache: Mutex::new(None),
+            sky_generation: 0,
             views: vec![View::default()],
             view_names: vec![ViewNames::default()],
             lighting: Lighting {
@@ -4012,6 +4038,7 @@ impl SceneSettings {
     /// Brings the sky maps, the air's model and the analytic stand-in in line with the background
     /// and the quality settings.
     fn update_sky(&mut self) {
+        self.sky_generation = self.sky_generation.wrapping_add(1);
         self.stand_in = None;
         let Some(background) = self.background else {
             return;
@@ -4047,11 +4074,36 @@ impl SceneSettings {
     }
 
     /// The aerial perspective's values for a camera at height `y` in the world, in a frame whose
-    /// exposure is `exposure`: all zero without a physical sky.
+    /// exposure is `exposure`: all zero without an atmosphere background that draws. The sky's
+    /// direction colour rows for the fog are computed only while the scene has fog and the
+    /// physical sky itself draws; the values are kept for the frame's other views.
     fn aerial(&self, y: f32, exposure: f32) -> AerialUniform {
         match (self.atmosphere(), &self.air, self.background) {
             (Some(atmosphere), Some(model), Some(background)) if !self.debug_view.is_debug() => {
-                AerialUniform::of(atmosphere, model, y, background.intensity * exposure)
+                let light = background.intensity * exposure;
+                let fog = self.lighting.fog.is_some() && self.physical_sky().is_some();
+                let key = AerialKey {
+                    frame: self.frame(),
+                    sky: self.sky_generation,
+                    y: y.to_bits(),
+                    light: light.to_bits(),
+                    fog,
+                };
+                if let Some(cached) = self
+                    .aerial_cache
+                    .lock()
+                    .unwrap_or_else(|error| error.into_inner())
+                    .as_ref()
+                    && cached.key == key
+                {
+                    return cached.value;
+                }
+                let value = AerialUniform::of(atmosphere, model, y, light, fog);
+                *self
+                    .aerial_cache
+                    .lock()
+                    .unwrap_or_else(|error| error.into_inner()) = Some(AerialCache { key, value });
+                value
             }
             _ => AerialUniform::default(),
         }

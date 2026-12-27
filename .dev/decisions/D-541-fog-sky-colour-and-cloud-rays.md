@@ -3,11 +3,12 @@
 Status: decided and built. Task: #931, the light and air part of the second AAA pass: rays in
 distant haze, and fog in the sky's colour.
 
-Summary: with an atmosphere sky and `aerialPerspective` above 0, the fog takes the clear sky's
-colour in each viewing direction from the frame's air, with no texture read, and keeps its one
-`color` for other skies. With `setCloudShadows`, each cell of the volumetric fog reads the cloud
-shadow map at its place, so bright gaps and cloud shade show as rays through the lit fog. Both
-draw on WebGPU, compatibility mode and WebGL2 with no new pass, texture, or shader variant.
+Summary: with the physical sky drawing and `aerialPerspective` above 0, the fog takes the clear
+sky's colour in each viewing direction from the frame's air, with no texture read, and keeps its
+one `color` for other skies, including the Low preset's analytic stand-in sky. With
+`setCloudShadows`, each cell of the volumetric fog reads the cloud shadow map at its place, so
+bright gaps and cloud shade show as rays through the lit fog. Both draw on WebGPU, compatibility
+mode and WebGL2 with no new pass, texture, or shader variant.
 
 ## Question
 
@@ -16,17 +17,20 @@ the sun's shadows in the haze, on every GPU path, without a new pass, texture or
 
 ## Rule
 
-- Every fogged pixel takes the clear sky's colour in its viewing direction while the frame draws
-  an atmosphere sky with `aerialPerspective` above 0. Other backgrounds (analytic `sky`, an HDRI,
-  a picture, a plain color), and a physical sky with `aerialPerspective: 0`, keep the existing
-  `color` and `sunGlow`.
+- Every fogged pixel takes the clear sky's colour in its viewing direction while the quality
+  settings draw the physical sky itself and `aerialPerspective` is above 0, and the scene has fog.
+  The Low preset turns the physical sky off and draws the analytic stand-in sky, so it keeps the
+  existing `color` and `sunGlow`. So do other backgrounds (analytic `sky`, an HDRI, a picture, a
+  plain color), and a physical sky with `aerialPerspective: 0`.
 - The sky's colour is the physical sky model's, split by elevation into the sun's and the moon's
   Rayleigh and Mie scattering integrals and the multiple-scattering and ground term; the phase
   functions use the view direction and the sun and moon directions, so the horizon glow keeps its
   sharp azimuthal shape.
-- The technique is on by default for every scene with a fog and an atmosphere sky. It has no
-  switch: a scene that measures a cost it cannot afford turns the fog off with `setFog(null)`, or
-  its volumetric part off. It costs no texture read.
+- The technique is on by default for every scene whose physical sky draws and that has fog. It has
+  no switch: a scene that measures a cost it cannot afford turns the fog off with `setFog(null)`,
+  or its volumetric part off. `setFog(null)` stops the sky rows' march; a scene without fog and the
+  Low preset pay none. The rows are marched once for each frame that needs them and kept for that
+  frame's views. It costs no texture read.
 - Under cloud shadows, each fog cell takes the cloud shadow map's value at its world place where
   the map's rays reach, fading to the map's measured mean past its distance. The far haze past the
   fog grid's `distance` takes the cloud shade at the grid's edge, carried in the grid's spare tile.
@@ -43,15 +47,25 @@ encoded colour of three blocks 0.3 to 1.1 degrees over the horizon, fog at `back
 grey `color`, beside the same sky unfogged. The blocks differ by at most 3.3 levels of 255 under
 suns at azimuths 270, 120 and 30 degrees and heights 8 and 35 degrees; one constant grey would
 differ by 20 to 100 levels. Across the view the fogged sky keeps the sky's own gradient, 11.6 to
-59.2 levels between blocks. A far unlit wall that takes the surface fog matches the fogged sky in
-the same block to 0.1 levels on all three paths. Without the change the fogged blocks are one
-constant color.
+59.2 levels between blocks. Under a moon of intensity 3.6 at azimuth 250 degrees and height 30
+degrees, with the sun 40 degrees under the horizon, the blocks differ by at most 0.8 levels and the
+gradient is 22.9 levels. A far unlit wall that takes the surface fog matches the fogged sky in the
+same block to 0.1 levels on all three paths. With the Low preset, `aerialPerspective: 0` or the
+analytic sky, the fogged blocks are 128, 128, 128 on all three paths, the grey fog's own colour,
+and differ from the clear sky by 72.8 to 126.9 levels. Without the change the fogged blocks are one
+constant color in the physical skies.
 
 Rays, `fog-rays.spec.ts` on Chrome on a Mac: a dark unlit plain through lit fog under broken
-clouds at High, with cloud shadows on and off. The ratio of the two pictures' block brightness over
-the fog has mean 0.778, spread 0.080 and range 0.708 to 0.990 on both WebGPU and WebGL2; a single
-mean shade would give a constant ratio (spread 0) and fail the test. Compatibility mode skips the
-picture when the device has no HDR target, where the lit fog is not drawn.
+clouds, with cloud shadows on and off, and a mean-only control that keeps the cloud shadows'
+strength but sets their distance to 1 unit so every fog cell takes the map's mean. The ratio of the
+on and off pictures' block brightness over the fog has mean 0.778, spread 0.080 and range 0.708 to
+0.990 on both WebGPU and WebGL2. The mean path also varies across the view, because the cloud
+shade changes with height, so the spread alone does not guard the per-cell map: the block grid
+scaled to a mean of one differs from the mean-only control's by 0.035 per block on WebGPU and 0.035
+on WebGL2, against the test's 0.02 floor. On base `2c7d38f4ca`, where both pictures read the map's
+mean, the same test gives ratio mean 0.820, spread 0.068, range 0.776 to 0.995 and pattern 0.0004
+on WebGPU and WebGL2, and fails the floor. Compatibility mode skips the picture when the device has
+no HDR target, where the lit fog is not drawn.
 
 Cost, `fog-sky-cost.spec.ts`: the same physical sky and dense fog, with the air's aerial
 perspective on (sky-coloured fog) and off (one-colour fog) in eight alternating rounds of one
@@ -71,10 +85,10 @@ state moves these figures widely: the WebGPU delta is within noise, and the WebG
 delta of 0.04 to 0.06 ms per frame is the eight sky rows that the processor marches for the view.
 Neither run is a quiet-machine verdict. Memory: no new GPU allocation; the frame's uniform block
 holds 640 more bytes for the air's sky-colour table.
-Budgets: core wasm after Brotli is 543,853 bytes WebGPU (531.1 of 535 KiB) and 535,025 bytes
-WebGL2 (522.5 of 528 KiB) threaded, and 542,554 bytes WebGPU and 534,154 bytes WebGL2 single
-threaded, all inside their budgets; the frame uniform grows within the same block. The start's
-JavaScript is at most 263.6 KB of its 273.0 KB budget, on pipelined WebGPU (96.6%).
+Budgets: core wasm after Brotli is 543,350 bytes WebGPU (530.6 of 535 KiB) and 533,536 bytes
+WebGL2 (521.0 of 528 KiB) threaded, and 542,011 bytes WebGPU and 532,716 bytes WebGL2 single
+threaded, all inside their budgets; the frame uniform grows within the same block. The largest
+start is pipelined, WebGPU at 269,932 of 279,552 bytes after Brotli (96.6%).
 
 ## Look
 
@@ -91,15 +105,23 @@ and no cloud structure in the haze.
 - The frame's `Aerial` block carries eight elevation rows of the clear sky's colour, each five
   RGB coefficients: the sun's and moon's Rayleigh and Mie scattering integrals and the
   multiple-scattering and ground term. The processor marches the existing air model once for each
-  row when the sky changes, and the shader evaluates each row's phases toward the sun and moon
-  from the view direction. Rejected: a ring of horizon samples per bearing, which either missed
-  the sharp glow near a low sun at 22.5-degree spacing or needed too many samples; a shader-side
-  atmosphere march, which is heavier per pixel and would miss the tables' multiple scattering.
+  row for each frame whose physical sky draws and whose scene has fog, keeping them for that
+  frame's views; without fog, or on the Low preset's stand-in sky, it leaves the rows zero. The
+  shader evaluates each row's phases toward the sun and moon from the view direction. Rejected: a
+  ring of horizon samples per bearing, which either missed the sharp glow near a low sun at
+  22.5-degree spacing or needed too many samples; a shader-side atmosphere march, which is heavier
+  per pixel and would miss the tables' multiple scattering.
+- The coefficient march runs in the vertical plane through the sun while the sun's light reaches
+  the camera, and through the moon when the sun is below the air and the moon lights the sky.
 - Only missing light phases are evaluated: a sun or moon with no light skips its two phase terms.
 - The lit fog reads the cloud shadow map at each cell where it reaches, replacing the mean. This
   makes the same four map reads the mean already made; no read is added. Rejected: keeping the
   mean, which hides the cloud rays; reading the map in the apply step, which has no frame group
   and would need a new layout.
+- The rays test holds a mean-only control: the same scene with cloud shadows at a distance of 1
+  unit, so every fog cell reads the map's mean while the elevation factor stays. Its normalized
+  block pattern must differ from the full map's. Rejected: the earlier spread-only check, which
+  the base commit passed because the mean path still varied with height.
 - The far haze past the grid takes the cloud shade at the grid's edge, in the spare tile that
   already carried the mean shade; rejected a second ray march for its cost and bindings.
 - Land shadows stay on the sun's shadow cascades; the far shadow map is a separate technique and
@@ -107,9 +129,12 @@ and no cloud structure in the haze.
 
 ## Consequences
 
-- `crates/null3d-render/src/physical_sky.rs` grows `AerialUniform` to 736 bytes and writes the
-  sky's coefficient rows in `AerialUniform::of`; `physical_sky_light.rs` adds `AirModel::sky_coeffs`
-  and `sky_line`; `null3d-gpu`'s frame uniform grows from 1264 to 1904 bytes.
+- `crates/null3d-render/src/physical_sky.rs` grows `AerialUniform` to 736 bytes; `AerialUniform::of`
+  takes whether the fog needs the sky rows and marches them only then; `physical_sky_light.rs`
+  adds `AirModel::sky_coeffs` and `sky_line`; `frame.rs` gates `SceneSettings::aerial` on fog and
+  the physical sky drawing and caches its answer per frame in a mutex keyed by the frame, sky
+  generation, height, light and fog flag; `null3d-gpu`'s frame uniform grows from 1264 to 1904
+  bytes.
 - `crates/null3d-shaders/wgsl/lib/sky_scattering.wgsl` holds `sky_terms`, `sky_ring_color`,
   `fog_color_sky`, `fogged_background_sky` and `fogged_cloud_sky`; `mesh.wgsl`, `particle.wgsl`,
   `sky.wgsl`, `sky_physical.wgsl`, `background_layer.wgsl`, `background_cube.wgsl` and
@@ -118,12 +143,22 @@ and no cloud structure in the haze.
   `CLOUD_FOG`; `fog_volume.wgsl` is unchanged and reads the local shade from the spare tile.
 - Docs: `docs/api/environment.md`, `docs/concepts/environment.md`, `docs/guides/aaa-look.md` and
   the skill references describe the sky colour and the cloud rays, with the far-hill limit.
+  `packages/engine/src/scene/time-of-day.ts` and the generated reference say that the helper's fog
+  colour and glow are fallbacks for `aerialPerspective: 0` or another background, and that an
+  atmosphere background with aerial perspective on takes the sky's colour by direction. The two
+  docs screenshots built from changed references are redrawn: `docs/images/index/showcase-island.webp`
+  (mean change 45.88 red, 35.94 green and 34.62 blue levels of 255; its old drawing was from before
+  the shared branch's later island changes) and `docs/images/api/scene/cloud-shadows.webp` (mean
+  change 5.54 red, 5.38 green and 7.11 blue levels).
 - Tests: `tests/image/fog-sky.spec.ts` and `tests/image/fog-rays.spec.ts` (new), the updated
-  `tests/image/cloud-fog.spec.ts` and `tests/image/sun-edge.spec.ts`, Rust tests
-  `the_fog_sky_coefficients_match_the_sky_the_shaders_draw` and
+  `tests/image/cloud-fog.spec.ts` (with a relative brightness guard) and `tests/image/sun-edge.spec.ts`,
+  Rust tests `the_fog_sky_coefficients_match_the_sky_the_shaders_draw`,
+  `the_fog_sky_coefficients_follow_the_moon_when_the_sun_is_below_the_air`,
+  `the_sky_rows_march_only_while_the_fog_needs_them` and
   `the_aerial_uniform_colours_the_fog_from_its_sky_and_leaves_it_alone_without_air`, and new
   reference pictures for the changed look in `cloud-shadows-fog`, `cloud-shadows-valley`,
-  `demo-creek`, `demo-island`, `creek-render-scale-opening` and `creek-render-scale-route`.
+  `demo-creek`, `demo-island`, `creek-render-scale-opening`, `creek-render-scale-route` and
+  `script-demo-island` (turned, walked and closer): 19 pictures.
 - The cost page `tests/image/fog-sky-cost.spec.ts` measures the sky colour's arithmetic; a
   quiet-machine figure and the SwiftShader and Linux reference sets for the changed pictures are
   still owed.

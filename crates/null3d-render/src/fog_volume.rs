@@ -148,7 +148,8 @@ pub struct FogVolumeFrame {
     /// The direction that the sun's light travels, and its exposed color.
     pub sun_direction: [f32; 3],
     pub sun_color: [f32; 3],
-    /// True while the sky's clouds shade the scene, whose mean shade then dims the sun in the fog.
+    /// True while the sky's clouds shade the scene: each step then dims the sun by the cloud
+    /// shadow map at its cell, and the spare tile carries the shade at the grid's edge.
     pub clouds: bool,
 }
 

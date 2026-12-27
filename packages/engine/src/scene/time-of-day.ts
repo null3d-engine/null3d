@@ -128,7 +128,9 @@ export interface TimeOfDay {
 	 * The fog's linear color and the glow toward the main light, for `scene.setFog`. With the
 	 * analytic model the color is the sky's horizon by day and its average at dusk. With the
 	 * physical model it is the sky's mean light by day and through dusk, then the moon sky's
-	 * horizon light at night.
+	 * horizon light at night. An atmosphere background with `aerialPerspective` above 0 gives the
+	 * fog the sky's own color in each viewing direction instead, so these values apply where
+	 * `aerialPerspective` is 0 or the background is another sky.
 	 */
 	fog: { color: [number, number, number]; sunGlow: number };
 	/**
@@ -238,10 +240,13 @@ const EXPOSURE: readonly (readonly [number, number])[] = [
  * a navy night sky lit from the moon's place. The moon rises opposite the setting sun, and takes
  * over as the main light once it stands clear of the horizon.
  *
- * Each value comes from the model of the sky that the background draws, so the fog takes that sky's horizon
- * color by day and its average at dusk. With the physical model it takes the sky's mean light by
- * day and through dusk, then the moon sky's horizon light at night. Throws a `RangeError` for an
- * hour that is not a finite number, or an unknown preset.
+ * Each value comes from the model of the sky that the background draws, so the fog's color and
+ * glow follow that sky: the horizon color by day and its average at dusk, or with the physical
+ * model the sky's mean light by day and the moon sky's horizon light at night. An atmosphere
+ * background with `aerialPerspective` above 0 gives the fog the clear sky's color in each viewing
+ * direction instead, so the fog color and glow apply where `aerialPerspective` is 0 or the
+ * background is another sky. Throws a `RangeError` for an hour that is not a finite number, or an
+ * unknown preset.
  *
  * Give it `out`, an object of a previous call, and it writes the new settings into that object: a
  * day cycle then allocates nothing, so a sketch can move the time in every frame. `bun run
@@ -694,11 +699,14 @@ function physicalDay(
 	// the twilight's fill does not fall away between the two.
 	const sunShare = sunLight * (1 - handover);
 	const moonSkyShare = MOON_SKY_LIGHT * handover * moonShare;
-	// The physical model's fog takes the sky's mean light by day and through dusk, then the moon
+	// The physical model's fog color is the sky's mean light by day and through dusk, then the moon
 	// sky's horizon light at night, not the sky's light along the horizon. A fog of the horizon's
 	// light carries the brightest band of the sky over the whole scene and washes its shaded
 	// surfaces, while the exposure follows the mean; a low sun makes that band its own glow. The
-	// analytic model's fog takes the horizon color by day and fades to its average at dusk.
+	// analytic model's fog color is the horizon color by day and fades to its average at dusk. With
+	// the atmosphere background and aerial perspective on, the fog takes the clear sky's color in
+	// each view direction instead; these values are its fallback color at `aerialPerspective` 0 and
+	// for other backgrounds.
 	const fogColor = out.fog.color;
 	scale(fogColor, SET_MEAN, sunShare);
 	add(fogColor, fogColor, scale(MOON_HORIZON, MOON_HORIZON, moonSkyShare));

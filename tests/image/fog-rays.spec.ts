@@ -1,9 +1,10 @@
 // Rays in distant haze: the lit fog reads the cloud shadow map, so patches of cloud shade the sun's
 // light in the fog by their own place along the view ray, and rays between the clouds show. The
-// page draws a dark plain through lit fog under broken clouds, with cloud shadows on and off. With
-// the map read at each fog cell the ratio of the two pictures varies across the screen with the
-// cloud patches; a single mean shade would scale every pixel of the fog alike. Needs no reference
-// picture.
+// page draws a dark plain through lit fog under broken clouds, with cloud shadows on and off, and
+// with a mean-only control that keeps the shadows' strength but shrinks their map's reach so every
+// cell takes the map's mean. The on picture must vary across the screen with the cloud patches,
+// and its pattern must differ from the mean-only control's; on a build that scales the fog by one
+// mean, the two pictures have the same pattern. Needs no reference picture.
 import { expect, type Page, test } from '@playwright/test';
 import { pageResult } from '../lib/page-result.ts';
 
@@ -51,21 +52,29 @@ function blocks({ width, pixels }: Frame): number[][] {
 	return out;
 }
 
-async function draw(page: Page, gpu: string, shade: 'on' | 'off'): Promise<Frame> {
+async function draw(page: Page, gpu: string, shade: 'on' | 'off' | 'mean'): Promise<Frame> {
 	await page.goto(`fog-rays.html?gpu=${gpu}&shade=${shade}`);
 	const frame = await pageResult<Frame>(page, PAGE_MS);
 	expect(frame.error).toBeUndefined();
 	return frame;
 }
 
+/** The block grid scaled to a mean of one, so a scale on the whole picture cancels. */
+function normalized(grid: number[][]): number[] {
+	const flat = grid.flat();
+	const average = flat.reduce((sum, value) => sum + value, 0) / flat.length;
+	return flat.map((value) => value / Math.max(average, 1e-6));
+}
+
 for (const gpu of ['webgpu', 'compat', 'webgl2'])
 	test(`the fog's sun light follows the cloud shade across the view on ${gpu}`, async ({
 		page,
 	}) => {
-		test.setTimeout(3 * PAGE_MS);
+		test.setTimeout(4 * PAGE_MS);
 		const on = await draw(page, gpu, 'on');
 		test.skip(!on.hdr, 'this GPU path draws no volumetric fog');
 		const off = await draw(page, gpu, 'off');
+		const meanOnly = await draw(page, gpu, 'mean');
 		const withShade = blocks(on);
 		const clear = blocks(off);
 		const ratios: number[] = [];
@@ -85,12 +94,22 @@ for (const gpu of ['webgpu', 'compat', 'webgl2'])
 		);
 		const low = Math.min(...ratios);
 		const high = Math.max(...ratios);
+		const mine = normalized(withShade);
+		const control = normalized(blocks(meanOnly));
+		const pattern =
+			mine.reduce((sum, value, index) => sum + Math.abs(value - (control[index] as number)), 0) /
+			mine.length;
 		console.log(
-			`FOGRAYS ${gpu}: mean -> on ${(lit / ratios.length).toFixed(1)} off ${(kept / ratios.length).toFixed(1)}, ratio mean ${mean.toFixed(3)} spread ${spread.toFixed(3)} range ${low.toFixed(3)}..${high.toFixed(3)}`,
+			`FOGRAYS ${gpu}: mean -> on ${(lit / ratios.length).toFixed(1)} off ${(kept / ratios.length).toFixed(1)}, ratio mean ${mean.toFixed(3)} spread ${spread.toFixed(3)} range ${low.toFixed(3)}..${high.toFixed(3)}, mean-control pattern ${pattern.toFixed(4)}`,
 		);
 		// The clouds hold back some sun light from the fog, and the shade varies with the cloud
 		// patches along the rays rather than shading all the fog by one number.
 		expect(mean, 'clouds dim the fog light on average').toBeLessThan(0.97);
 		expect(spread, 'the cloud shade varies across the fog').toBeGreaterThan(0.02);
 		expect(high - low, 'bright gaps and dark patches stand side by side').toBeGreaterThan(0.08);
+		// A build that dims every cell by the map's mean gives the same pattern as this control.
+		expect(
+			pattern,
+			'the per-cell cloud map changes the pattern from the mean-only control',
+		).toBeGreaterThan(0.02);
 	});

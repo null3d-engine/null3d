@@ -335,7 +335,9 @@ impl Default for AerialUniform {
 impl AerialUniform {
     /// The values for a camera at height `y` in the scene, in a frame whose light takes the factor
     /// `light`: the background's intensity times the exposure. `model` holds the air's tables.
-    pub fn of(atmosphere: &Atmosphere, model: &AirModel, y: f32, light: f32) -> Self {
+    /// `fog` is true while the scene draws fog and the physical sky itself draws its colour, which
+    /// adds the sky's direction colour rows for the fog; without it those rows stay zero.
+    pub fn of(atmosphere: &Atmosphere, model: &AirModel, y: f32, light: f32, fog: bool) -> Self {
         let a = atmosphere;
         if a.aerial_perspective <= 0.0 {
             return Self::default();
@@ -365,24 +367,26 @@ impl AerialUniform {
             (again_sun[c] * a.sun_intensity + again_moon[c] * a.moon_intensity) * light
         });
         let mut sky = [[0.0f32; 4]; 40];
-        const ROWS: [f32; 8] = [
-            0.0,
-            0.004_363_3,
-            0.013_089_6,
-            0.034_899_5,
-            0.104_528_5,
-            0.309_017,
-            std::f32::consts::FRAC_1_SQRT_2,
-            1.0,
-        ];
-        for (row, up) in ROWS.iter().enumerate() {
-            let terms = model.sky_coeffs(a, radius, *up);
-            for (term, value) in terms.iter().enumerate() {
-                let at = row * 5 + term;
-                sky[at] = [value[0] * light, value[1] * light, value[2] * light, 0.0];
+        if fog {
+            const ROWS: [f32; 8] = [
+                0.0,
+                0.004_363_3,
+                0.013_089_6,
+                0.034_899_5,
+                0.104_528_5,
+                0.309_017,
+                std::f32::consts::FRAC_1_SQRT_2,
+                1.0,
+            ];
+            for (row, up) in ROWS.iter().enumerate() {
+                let terms = model.sky_coeffs(a, radius, *up);
+                for (term, value) in terms.iter().enumerate() {
+                    let at = row * 5 + term;
+                    sky[at] = [value[0] * light, value[1] * light, value[2] * light, 0.0];
+                }
             }
+            sky[39][3] = 1.0;
         }
-        sky[39][3] = 1.0;
         Self {
             rayleigh: [r[0], r[1], r[2], air.mie[0] * mie_density * path],
             shape: [
@@ -938,7 +942,7 @@ mod tests {
     fn the_aerial_uniform_colours_the_fog_from_its_sky_and_leaves_it_alone_without_air() {
         let atmosphere = Atmosphere::default();
         let model = AirModel::new(atmosphere.air());
-        let air = AerialUniform::of(&atmosphere, &model, 0.0, 1.0);
+        let air = AerialUniform::of(&atmosphere, &model, 0.0, 1.0, true);
         assert_eq!(air.sky[39][3], 1.0, "the sky colours the fog");
         assert!(
             air.sky[4][0] > air.sky[39][0],
@@ -952,12 +956,16 @@ mod tests {
             &model,
             0.0,
             1.0,
+            true,
         );
         assert_eq!(
             none,
             AerialUniform::default(),
             "no air keeps the fog's own colour"
         );
+        let without = AerialUniform::of(&atmosphere, &model, 0.0, 1.0, false);
+        assert_eq!(without.sky, [[0.0; 4]; 40], "no fog marches no sky rows");
+        assert!(without.rayleigh[0] > 0.0, "the air still hazes far land");
     }
 
     #[test]

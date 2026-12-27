@@ -16,6 +16,17 @@ use crate::sky_light::{Sh, Vec3, cloud_fbm, cloud_heights, cloud_noise, project,
 
 const PI: f32 = std::f32::consts::PI;
 
+#[cfg(test)]
+thread_local! {
+    /// The sky-colour coefficient marches on this thread, so a test can see a frame skip them.
+    static SKY_COEFF_MARCHES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
+fn sky_coeff_marches() -> usize {
+    SKY_COEFF_MARCHES.with(|count| count.get())
+}
+
 /// The CPU tables' sizes: angles by heights.
 const TRANSMITTANCE: (usize, usize) = (64, 16);
 const MULTISCATTER: (usize, usize) = (16, 16);
@@ -320,18 +331,19 @@ impl AirModel {
     /// ray, and of the multiple scattering and the ground's light. The sky's light toward any
     /// direction at that elevation is each Rayleigh coefficient times Rayleigh's phase toward its
     /// light, each Mie coefficient times Mie's phase, plus the last. The coefficients are marched
-    /// along the vertical plane through the sun (or the moon when the sun gives no light).
+    /// along the vertical plane through the sun, or through the moon while the sun's light does not
+    /// reach the camera.
     pub fn sky_coeffs(&self, atmosphere: &Atmosphere, r: f32, up: f32) -> [[f32; 3]; 5] {
+        #[cfg(test)]
+        SKY_COEFF_MARCHES.with(|count| count.set(count.get() + 1));
         let up = up.clamp(0.0, 1.0);
         let lights = [
             (atmosphere.sun(), atmosphere.sun_intensity),
             (atmosphere.moon(), atmosphere.moon_intensity),
         ];
-        let main = if atmosphere.sun_intensity > 0.0 {
-            lights[0].0
-        } else {
-            lights[1].0
-        };
+        let sun_reach = self.light_at(r, lights[0].0[1], lights[0].1);
+        let sun_lit = sun_reach[0] + sun_reach[1] + sun_reach[2] > 0.0;
+        let main = if sun_lit { lights[0].0 } else { lights[1].0 };
         let reach = (main[0] * main[0] + main[2] * main[2]).sqrt();
         let heading = if reach > 1e-6 {
             [main[0] / reach, main[2] / reach]
@@ -1186,6 +1198,75 @@ mod tests {
         assert!(
             worst < 0.05,
             "the fog's sky colour stays within 0.05 of the sky: {worst}"
+        );
+    }
+
+    #[test]
+    fn the_sky_rows_march_only_while_the_fog_needs_them() {
+        let (atmosphere, model) = model();
+        let before = sky_coeff_marches();
+        let without = crate::physical_sky::AerialUniform::of(&atmosphere, &model, 0.0, 1.0, false);
+        assert_eq!(
+            sky_coeff_marches() - before,
+            0,
+            "a scene without fog marches no sky rows"
+        );
+        assert_eq!(without.sky[39][3], 0.0);
+        let with = crate::physical_sky::AerialUniform::of(&atmosphere, &model, 0.0, 1.0, true);
+        assert_eq!(
+            sky_coeff_marches() - before,
+            8,
+            "fog marches the eight sky rows once"
+        );
+        assert_eq!(with.sky[39][3], 1.0);
+    }
+
+    #[test]
+    fn the_fog_sky_coefficients_follow_the_moon_when_the_sun_is_below_the_air() {
+        let moon_az = 250f32.to_radians();
+        let moon_elev = 30f32.to_radians();
+        let moon = [
+            moon_elev.cos() * moon_az.cos(),
+            moon_elev.sin(),
+            moon_elev.cos() * moon_az.sin(),
+        ];
+        let a = Atmosphere {
+            sun_position: [-0.5, -0.35, 0.8],
+            sun_intensity: 3.6,
+            moon_position: moon,
+            moon_intensity: 0.8,
+            ..Atmosphere::default()
+        };
+        let model = AirModel::new(a.air());
+        let r = BOTTOM_RADIUS + a.height_of(0.0);
+        let moon = unit(a.moon_position);
+        let g = a.mie_directional_g;
+        let mut worst = 0.0f32;
+        for up in [0.0f32, 0.0087, 0.1045, 0.309017] {
+            let terms = model.sky_coeffs(&a, r, up);
+            assert!(
+                terms[2].iter().chain(terms[3].iter()).any(|v| *v > 0.0),
+                "the moon scatters into the sky"
+            );
+            for delta in [0f32, 30.0, 90.0, 180.0] {
+                let view_az = moon_az + delta.to_radians();
+                let across = (1.0 - up * up).sqrt();
+                let d = [across * view_az.cos(), up, across * view_az.sin()];
+                let truth = model.sky_line(&a, r, d);
+                let c = dot(d, moon);
+                for k in 0..3 {
+                    let got = terms[0][k] * rayleigh_phase(c)
+                        + terms[1][k] * mie_phase(c, g)
+                        + terms[2][k] * rayleigh_phase(c)
+                        + terms[3][k] * mie_phase(c, g)
+                        + terms[4][k];
+                    worst = worst.max((got - truth[k]).abs());
+                }
+            }
+        }
+        assert!(
+            worst < 0.05,
+            "the moonlit fog sky stays within 0.05 of the sky: {worst}"
         );
     }
 }

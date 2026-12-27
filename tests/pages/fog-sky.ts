@@ -3,7 +3,7 @@ import { createEngine } from '@null3d/engine';
 import { run, toBase64 } from './lib/result';
 
 /** The switches that the page passes on to the sketch. */
-const SWITCHES = ['sun', 'elev', 'fog', 'wall'];
+const SWITCHES = ['sun', 'elev', 'fog', 'wall', 'aerial', 'moon', 'sky'];
 
 run('fog-sky', async () => {
 	const canvas = document.querySelector('canvas');

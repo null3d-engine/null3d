@@ -62,6 +62,7 @@ for (const { name, test: drawn, switches } of SKIES)
 			const clear = await draw(address('&clear=1'));
 			let worst = 0;
 			let lowest = 255;
+			let highest = 0;
 			for (let top = 0; top + BLOCK <= cloudy.height * SKY_SHARE; top += BLOCK)
 				for (let left = 0; left + BLOCK <= cloudy.width; left += BLOCK)
 					for (let c = 0; c < 3; c++) {
@@ -77,11 +78,14 @@ for (const { name, test: drawn, switches } of SKIES)
 						const b = sumB / (BLOCK * BLOCK);
 						worst = Math.max(worst, Math.abs(a - b));
 						lowest = Math.min(lowest, a);
+						highest = Math.max(highest, a);
 					}
 			console.log(
-				`CLOUDFOG ${name} ${run.tier} worst block difference ${worst.toFixed(2)}, lowest ${lowest.toFixed(1)}`,
+				`CLOUDFOG ${name} ${run.tier} worst block difference ${worst.toFixed(2)}, lowest ${lowest.toFixed(1)}, highest ${highest.toFixed(1)}`,
 			);
 			expect(worst, 'the clouds show only the fog color in full fog').toBeLessThanOrEqual(SPREAD);
-			// The fog is lit well above black, so an empty frame cannot pass.
-			expect(lowest).toBeGreaterThan(5);
+			// The sky is lit and has a gradient, so a near-black or flat empty frame cannot pass.
+			expect(lowest, 'the fog is not black').toBeGreaterThan(5);
+			expect(highest, 'the sky has a bright region').toBeGreaterThan(30);
+			expect(highest / Math.max(lowest, 1), 'the sky keeps its gradient').toBeGreaterThan(1.2);
 		});
