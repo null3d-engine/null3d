@@ -13,7 +13,7 @@ A scale with an odd number of negative axes, such as `[-1, 1, 1]`, reverses each
 - A mirror changes no pixel: a sheet and a closed model at scale -1 draw the same as the same geometry with its vertices mirrored and its triangles wound back at scale 1, lit from one side, on every GPU path.
 - One sign per object or row, from the determinant of its transform, never once per pixel.
 - The sign costs no new varying or output: WebGL2 has one flat output left and no spare location.
-- A negative-scale object draws in one draw, as a positive one does. A batch that mixes signs draws in two parts only when its material culls faces or blends both faces.
+- A negative-scale object draws in one draw, as a positive one does. A batch that mixes signs draws in two parts only when its material culls faces or blends both faces without `forceSinglePass`.
 - A change of sign takes effect in the frame after the update, as a change of object does.
 
 ## Data
@@ -33,11 +33,11 @@ Picture proof on Chrome on a Mac with the real GPU, 320 by 180, a two-sided shee
 | Shadowed one-sided pair | 0.0525 | 14.0% | 0.0020 | 0.93% |
 | Two-sided sheet in a mirror | 0.0855 | 19.4% | 0.0011 | 0% |
 
-The before column is the frozen build of the branch's base, commit `0e7435c579`. The after column is each case's worst figure on WebGPU, compatibility mode and WebGL2 at the fixed head. All 30 cases failed on the base and all 30 passed after: a mean under 0.003 and a share under 1 per cent. The shadow's share is the largest after the fix because a shadow map's fixed texels land a little differently on the two translated casters; its mean stays under 0.0021.
+The before column is the frozen build of the branch's base, commit `0e7435c579`. The after column is each case's worst figure on WebGPU, compatibility mode and WebGL2 at the fixed head. All 30 cases failed on the base and all 30 passed after: a mean under 0.003 and a share under 1 per cent except the shadow. The shadow pair allows 1.2 per cent and measures 0.93 per cent. Its share is the largest after the fix because a shadow map's fixed texels land a little differently on the two translated casters; its mean stays under 0.0021.
 
 ## Look
 
-The proof pictures are drawn by `tests/pages/negative-scale.html` with `tests/pages/sketches/negative-scale-sketch.ts` and judged by `tests/image/negative-scale.spec.ts`. The camera is orthographic so the translated pair sees the same light and view direction, and each case compares the left object's box moved right by the objects' 90-pixel distance with the same box at the right object. Each pair must match within a mean channel difference of 0.003 and a share of changed pixels under 1 per cent. Before the fix the pairs differ by a mean of 0.032 to 0.086 and 9 to 19 per cent of pixels.
+The proof pictures are drawn by `tests/pages/negative-scale.html` with `tests/pages/sketches/negative-scale-sketch.ts` and judged by `tests/image/negative-scale.spec.ts`. The camera is orthographic so the translated pair sees the same light and view direction, and each case compares the left object's box moved right by the objects' 90-pixel distance with the same box at the right object. Each pair must match within a mean channel difference of 0.003 and a share of changed pixels under 1 per cent; the shadow pair allows 1.2 per cent. Before the fix the pairs differ by a mean of 0.032 to 0.086 and 9 to 19 per cent of pixels.
 
 ## Decision
 
