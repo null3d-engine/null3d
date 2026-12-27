@@ -33,6 +33,7 @@ describe('parseSwitches', () => {
 			sceneFormat: undefined,
 			half: undefined,
 			cells: true,
+			unseen: true,
 			prepass: undefined,
 			moments: undefined,
 			prepassColor: undefined,

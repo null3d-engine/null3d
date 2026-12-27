@@ -8,6 +8,7 @@ use std::collections::HashMap;
 use common::{BATCH_ROWS, SCENE_CAPACITY, World, base_sphere, count, far_out};
 use null3d_core::handle::Handle;
 use null3d_core::layers::DEFAULT_LAYERS;
+use null3d_core::levels::Switch;
 use null3d_core::lights::{POINT_CONE, VisibleLight, kind};
 use null3d_core::scene::{Command, NO_PARENT, flags};
 use null3d_core::world::SphereArrays;
@@ -443,7 +444,7 @@ fn a_new_canvas_size_resizes_the_canvas_and_its_targets_in_the_same_frame() {
 
 #[test]
 fn a_structure_change_rebuilds_the_buckets() {
-    let mut world = World::new();
+    let mut world = World::drawing_all();
     let mut mock = MockBackend::default();
     world.record(true);
     mock.replay(world.renderer.list(1).words()).unwrap();
@@ -1469,20 +1470,35 @@ fn the_direct_path_uploads_each_bucket_s_visible_copies() {
 }
 
 /// The direct path's instance buffer binds at vertex slot 1 and no group reads it, so the device's
-/// largest buffer bounds it, not its largest storage binding. A batch that draws inside a distance
-/// band takes a fading bucket beside its bucket, which doubles its rows: the compacted layout then
-/// passes the binding, while the sources still fit the binding that they must obey.
+/// largest buffer bounds it, not its largest storage binding. A mesh that switches to a level in a
+/// fading band draws every copy through the fade buckets of both levels, so the compacted layout
+/// holds each copy twice and reaches past the binding, while the sources still fit the binding that
+/// they must obey.
 #[test]
 fn the_direct_path_sizes_its_instance_buffer_past_the_storage_binding() {
     /// The box mesh that the world's first objects draw, by engine id.
     const BOX: u32 = 1;
     let binding = 1024 * 1024;
-    let rows = 10_000;
+    let rows = 15_000;
     let mut world = World::with_config(RendererConfig {
         direct_draws: true,
         storage_binding_bytes: binding,
         ..RendererConfig::default()
     });
+    // A lower level that switches 18.5 meters from the camera, inside its fading band at 20
+    // meters, so every row at the origin takes a copy in both levels' fade buckets.
+    let lower = world
+        .renderer
+        .settings_mut()
+        .meshes_mut()
+        .add(&base_sphere(0.5, [8, 6]))
+        .unwrap()
+        + 1;
+    world
+        .renderer
+        .settings_mut()
+        .set_mesh_levels(BOX, &[lower], &[18.5], &[Switch::Distance], &[0], 0b10)
+        .unwrap();
     let slot = world.scene.slots().resolve(world.objects[0]).unwrap() as usize;
     let material = world.scene.materials()[slot];
     let batch = world
@@ -1491,7 +1507,6 @@ fn the_direct_path_sizes_its_instance_buffer_past_the_storage_binding() {
         .unwrap();
     let batch = world.batches.get_mut(batch).unwrap();
     batch.set_active_count(rows).unwrap();
-    batch.set_draw_range(0.0, 100.0);
     world.record(true);
     let commands = world.commands();
     let visible = commands

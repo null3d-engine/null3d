@@ -762,6 +762,7 @@ pub fn init_engine(
     gpu_occlusion: bool,
     direct_draws: bool,
     shadow_depth_bits: u32,
+    leave_out_unseen: bool,
 ) -> u32 {
     // An engine never runs without the heap's reserve, which its small requests need.
     #[cfg(target_arch = "wasm32")]
@@ -853,6 +854,7 @@ pub fn init_engine(
                 index_instances,
                 gpu_occlusion: gpu_occlusion && !direct_draws,
                 direct_draws,
+                leave_out_unseen,
                 cascade_depth,
                 ..RendererConfig::default()
             }))

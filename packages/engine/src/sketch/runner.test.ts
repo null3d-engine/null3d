@@ -894,6 +894,7 @@ async function start(
 				transparent: false,
 				shaderBits: 0,
 				cellCulling: true,
+				leaveOutUnseen: true,
 				joinEffects: true,
 				depthPrepass: false,
 				prepassColor: C.PREPASS_COLOR_LOAD,
