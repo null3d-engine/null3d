@@ -2669,13 +2669,17 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		}),
 	),
 	// The third sphere from close by, where a step of the half floats that hold the deltas would
-	// show. The parity test compares it with three.js's deltas in 32-bit floats.
+	// show. The parity test compares it with three.js's deltas in 32-bit floats. Compatibility
+	// mode's 8-bit path averages the samples of antialiased edges after the tone mapping, so the
+	// sphere's outline differs from WebGPU's in 0.107% of the pixels on a Mac's GPU; WebGL2 differs
+	// in 0.044%, and every differing pixel sits on an outline edge.
 	{
 		name: 'morph-closeup',
 		sketch: 'tests/pages/sketches/morph-sketch.ts?closeup',
 		hold: 0,
 		size: [MORPH_IMAGE.width, MORPH_IMAGE.height],
 		sameOnEveryTier: true,
+		tolerance: { maxDiffRatio: 0.002 },
 	},
 	{
 		name: 'morph-names',
