@@ -217,8 +217,9 @@ export interface WaterState {
 	destroy(): void;
 	readonly height: number;
 	readonly origin: readonly [x: number, z: number];
-	readonly pass: RenderPass;
+	readonly pass: RenderPass | undefined;
 	push(push: WaterPush): void;
+	readonly runs: number;
 	setEnabled(on: boolean): void;
 	setSteps(steps: number): void;
 	readonly size: readonly [x: number, z: number];

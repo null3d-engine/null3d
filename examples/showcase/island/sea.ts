@@ -8,7 +8,8 @@ import type { MeshArrays, PerspectiveCamera, QualityPreset, SketchContext } from
 import { createOcean, type Ocean, type OceanBand, type WaterState } from '@null3d/water';
 import { INTERIOR_LAYER, PLANT_LAYER } from '../../lib/layers';
 import { Noise, random } from '../../lib/procedural';
-import { BAY, HARBOUR, SEA_LEVEL } from './island';
+import { HARBOUR_STATE_BOX } from './harbour-state';
+import { BAY, SEA_LEVEL } from './island';
 import { groundHeight } from './plan';
 
 /** How far the sea reaches past the camera, in meters: past the horizon's haze. */
@@ -426,6 +427,7 @@ function sphereInView(
 export function createSea(
 	ctx: SketchContext,
 	camera: PerspectiveCamera,
+	withState = true,
 ): { update(): void; state?: WaterState } {
 	const detail = OCEAN_DETAIL[ctx.quality.preset];
 	const ocean = createOcean(ctx, {
@@ -448,13 +450,13 @@ export function createSea(
 		// takes the water's own blue.
 		body: { color: SEA_BODY, distance: 8 },
 		// The harbour's moored boats push the surface and leave foam that lingers round their hulls.
-		state: {
-			origin: [HARBOUR.x - HARBOUR.rx - 8, HARBOUR.z - HARBOUR.rz - 8],
-			size: [2 * (HARBOUR.rx + 8), 2 * (HARBOUR.rz + 8)],
-			width: 256,
-			height: 160,
-			steps: 2,
-		},
+		// The preset chooses the grid's size, and its clock steps the solver with the sketch's time.
+		...(withState && {
+			state: {
+				origin: HARBOUR_STATE_BOX.origin,
+				size: HARBOUR_STATE_BOX.size,
+			},
+		}),
 		material: {
 			color: '#ffffff',
 			attenuationColor: '#38b9e4',

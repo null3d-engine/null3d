@@ -109,6 +109,12 @@ export default defineSketch((ctx) => {
 	let firstGpu: number[] = [];
 	let firstCpu: number[] = [];
 	let posted = false;
+	/** The GPU runs that carried the push and the one unpushed run before the first read. */
+	let pushedRuns = 0;
+	let extraRuns = 0;
+	let counted = 0;
+	/** The GPU run total when the unpushed wait began. */
+	let waitBase = 0;
 	const post = (laterGpu: number[], laterCpu: number[]): void => {
 		if (posted) return;
 		posted = true;
@@ -123,7 +129,7 @@ export default defineSketch((ctx) => {
 	};
 	const read = (): void => {
 		const begin = time.now;
-		void render.readPass(state.pass, REGION).then((result) => {
+		void render.readPass(state.pass!, REGION).then((result) => {
 			const gpu: number[] = [];
 			for (let k = 0; k < result.data.length; k += 4)
 				gpu.push(
@@ -133,17 +139,19 @@ export default defineSketch((ctx) => {
 					result.data[k + 3] as number,
 				);
 			if (phase === 2) {
-				// The pass ran the thirty pushing frames and this frame's one unpushed run.
-				for (let step = 0; step < PUSH_FRAMES; step++) reference.step([STEP_PUSH]);
-				reference.step([]);
+				// The pass ran the runs that the pushing frames owed, then one unpushed run.
+				for (let step = 0; step < pushedRuns; step++) reference.step([STEP_PUSH]);
+				for (let step = 0; step < extraRuns; step++) reference.step([]);
 				firstGpu = gpu;
 				firstCpu = square(reference.state);
 				phase = 3;
 				frames = 0;
 				pending = result.frames;
+				waitBase = state.runs;
 				state.setSteps(1);
 			} else {
-				for (let step = 0; step < WAIT_FRAMES; step++) reference.step([]);
+				// The CPU steps the runs that the waiting frames actually recorded.
+				for (let step = waitBase; step < state.runs; step++) reference.step([]);
 				const laterCpu = square(reference.state);
 				pending = result.frames;
 				post(gpu, laterCpu);
@@ -161,16 +169,21 @@ export default defineSketch((ctx) => {
 				state.setSteps(1);
 				phase = 1;
 				frames = 0;
+				counted = state.runs;
 			}
 			if (phase === 1) {
 				if (frames < PUSH_FRAMES) {
 					state.push(PUSH);
 					frames++;
 					state.update();
+					pushedRuns += state.runs - counted;
+					counted = state.runs;
 				} else {
 					// One unpushed run, then the first read takes the state that run wrote. No run
 					// follows until that read lands, so the thread's replay keeps pace with the GPU.
 					state.update();
+					extraRuns = state.runs - counted;
+					counted = state.runs;
 					state.setSteps(0);
 					phase = 2;
 					read();

@@ -3,11 +3,19 @@ import { readFileSync } from 'node:fs';
 import type { SketchContext } from '@null3d/engine';
 import {
 	createWaterState,
+	holdsState,
 	MAX_PUSHES,
+	MAX_STATE_SECONDS,
+	STATE_BUDGET_MIN,
+	STATE_BUDGET_MS,
 	STATE_DAMPING,
 	STATE_DT,
 	STATE_FOAM_LIFE,
+	STATE_GRID_SIDE,
+	STATE_GRID_SIDE_WEBGL2,
 	STATE_SPEED,
+	STATE_STEPS,
+	STATE_STEPS_WEBGL2,
 	type StatePushStep,
 	StateReference,
 	type StateSettings,
@@ -62,34 +70,124 @@ function peak(grid: StateReference, channel: number): number {
 /** One steady push at the middle of the grid. */
 const MIDDLE: StatePushStep = { x: 16.5, z: 16.5, radius: 3, accel: 2, foam: 0 };
 
-/** A sketch context whose pass and textures are stubbed out to record what the add-on gives them. */
-function context(record: {
+type Preset = 'low' | 'medium' | 'high' | 'ultra';
+
+interface Recorded {
 	passes?: unknown[];
 	textures?: unknown[];
 	steps?: number[];
 	uniforms?: unknown[][];
 	removed?: unknown[];
-}): SketchContext {
-	const pass = { enabled: true, live: true, name: 'water-state', place: 1 };
-	const texture = { destroy: () => {}, update: () => {} };
-	return {
+	removedPasses?: unknown[];
+	budgets?: { name: string; ms: number; min: number; scale: number }[];
+	enabled?: boolean[];
+	pushes?: Float32Array[];
+}
+
+/** A sketch context whose pass, textures, clock, quality and engine are stubbed out. */
+function context(
+	record: Recorded,
+	options: {
+		preset?: Preset;
+		tier?: string;
+		hdr?: boolean;
+		held?: boolean;
+	} = {},
+) {
+	const pass = { enabled: true, live: true, name: 'water-state', place: 1, steps: 0 };
+	const passTextures: { layer: number; destroy(): void }[] = [];
+	const engine = {
+		capabilities: { tier: options.tier ?? 'webgpu', hdr: options.hdr ?? true },
+		held: options.held ?? false,
+	};
+	const time = { now: 0, dt: 1 / 60, frame: 0, held: false, drawn: true };
+	const handlers = new Set<() => void>();
+	const budgetScales = new Set<(scale: number) => void>();
+	let currentScale = 1;
+	const quality = {
+		preset: options.preset ?? 'high',
+		settings: {},
+		governor: { lowest: false },
+		setBudget: (given: {
+			name: string;
+			ms: number;
+			min?: number;
+			onScale?: (scale: number) => void;
+		}) => {
+			const handler = given.onScale;
+			const entry = {
+				name: given.name,
+				ms: given.ms,
+				min: given.min ?? 0,
+				get scale() {
+					return currentScale;
+				},
+				remove() {
+					if (handler) budgetScales.delete(handler);
+				},
+			};
+			record.budgets?.push(entry);
+			if (handler) budgetScales.add(handler);
+			return entry;
+		},
+		onChange: (handler: () => void) => {
+			handlers.add(handler);
+			return () => handlers.delete(handler);
+		},
+		/** Moves to another preset and runs the quality handlers. */
+		setPreset(next: Preset) {
+			quality.preset = next;
+			for (const handler of [...handlers]) handler();
+		},
+		/** Turns the governor's budget step to a share and runs its handlers. */
+		scale(scale: number) {
+			currentScale = scale;
+			for (const handler of [...budgetScales]) handler(scale);
+		},
+	};
+	const textures = {
+		fromPass: (given: unknown) => {
+			const made = { layer: 0, destroy() {}, pass: given };
+			passTextures.push(made);
+			return made;
+		},
+		fromData: (given: { data: Float32Array; width: number; height: number }) => {
+			record.textures?.push(given);
+			const made = {
+				layer: 0,
+				width: given.width,
+				height: given.height,
+				last: given.data,
+				destroy() {},
+				update(data: Float32Array) {
+					made.last = new Float32Array(data);
+					record.pushes?.push(new Float32Array(data));
+				},
+			};
+			return made;
+		},
+	};
+	const ctx = {
 		render: {
-			addPass: (given: unknown) => {
+			addPass: (given: Record<string, unknown>) => {
 				record.passes?.push(given);
-				return pass;
+				const made = { ...pass, steps: given.steps as number, size: given.size };
+				return made;
 			},
-			removePass: (given: unknown) => record.removed?.push(given),
+			removePass: (given: unknown) => {
+				record.removed?.push(given);
+				record.removedPasses?.push(given);
+			},
 			setPassUniforms: (_pass: unknown, values: number[]) => record.uniforms?.push([...values]),
 			setPassSteps: (_pass: unknown, steps: number) => record.steps?.push(steps),
+			setPassEnabled: (_pass: unknown, on: boolean) => record.enabled?.push(on),
 		},
-		textures: {
-			fromPass: () => texture,
-			fromData: (given: unknown) => {
-				record.textures?.push(given);
-				return texture;
-			},
-		},
+		textures,
+		engine,
+		time,
+		quality,
 	} as unknown as SketchContext;
+	return { ctx, quality, engine, time };
 }
 
 describe('the shaders', () => {
@@ -189,14 +287,14 @@ describe('the solver on this thread', () => {
 
 describe('createWaterState', () => {
 	test('it makes one history compute pass with a WebGL2 fallback and two textures', () => {
-		const record = {
-			passes: [] as unknown[],
-			textures: [] as unknown[],
-			uniforms: [] as unknown[][],
-			steps: [] as number[],
-			removed: [] as unknown[],
+		const record: Recorded = {
+			passes: [],
+			textures: [],
+			uniforms: [],
+			steps: [],
+			removed: [],
 		};
-		const ctx = context(record);
+		const { ctx, time } = context(record);
 		const state = createWaterState(ctx, {
 			origin: [-10, -5],
 			size: [20, 10],
@@ -204,28 +302,31 @@ describe('createWaterState', () => {
 			height: 32,
 			steps: 2,
 		});
-		const pass = record.passes[0] as Record<string, unknown>;
+		const pass = record.passes?.[0] as Record<string, unknown>;
 		expect(pass.kind).toBe('compute');
 		expect(pass.history).toBe(true);
 		expect(pass.format).toBe('rgba16float');
-		expect(pass.steps).toBe(2);
+		expect(pass.steps).toBe(0);
 		expect(pass.size).toEqual([64, 32]);
 		expect(pass.fallback).toBeDefined();
-		expect(record.textures.length).toBe(2);
+		expect(record.textures?.length).toBe(2);
 		expect(state.cell).toEqual([20 / 64, 10 / 32]);
 		state.update();
-		expect(record.uniforms.length).toBe(1);
-		expect((record.uniforms[0] as number[])[0]).toBe(-10);
-		expect((record.uniforms[0] as number[])[11]).toBe(0);
+		expect(record.uniforms?.length).toBe(1);
+		expect(((record.uniforms as number[][])[0] as number[])[0]).toBe(-10);
+		expect(((record.uniforms as number[][])[0] as number[])[11]).toBe(0);
 		state.setSteps(4);
-		expect(record.steps).toEqual([4]);
+		time.now += 4 * STATE_DT;
+		state.update();
+		expect(record.steps?.at(-1)).toBe(4);
+		expect(state.runs).toBe(4);
 		state.destroy();
 		expect(record.removed).toEqual([state.pass]);
 	});
 
 	test('pushes reach the uniform count and clear after the frame', () => {
-		const record = { uniforms: [] as unknown[][], textures: [] as unknown[] };
-		const state = createWaterState(context(record), {
+		const record: Recorded = { uniforms: [], textures: [] };
+		const state = createWaterState(context(record).ctx, {
 			origin: [0, 0],
 			size: [16, 16],
 			width: 32,
@@ -233,16 +334,16 @@ describe('createWaterState', () => {
 		});
 		state.push({ x: 4, z: 5, radius: 1, strength: 2, foam: 0.5 });
 		state.update();
-		expect((record.uniforms[0] as number[])[11]).toBe(1);
+		expect(((record.uniforms as number[][])[0] as number[])[11]).toBe(1);
 		state.update();
-		expect((record.uniforms[1] as number[])[11]).toBe(0);
+		expect(((record.uniforms as number[][])[1] as number[])[11]).toBe(0);
 		for (let i = 0; i < MAX_PUSHES; i++) state.push({ x: 0, z: 0, radius: 1, strength: 1 });
 		expect(() => state.push({ x: 0, z: 0, radius: 1, strength: 1 })).toThrow(/256 pushes/);
 		state.clearPushes();
 	});
 
-	test('it refuses options outside the solver’s range', () => {
-		const ctx = context({});
+	test('it refuses options outside the solver’s range and gives the right CFL advice', () => {
+		const { ctx } = context({});
 		expect(() => createWaterState(ctx, { origin: [0, 0], size: [0, 10] })).toThrow(/size above 0/);
 		expect(() => createWaterState(ctx, { origin: [0, 0], size: [10, 10], width: 7 })).toThrow(
 			/8 to 512/,
@@ -259,16 +360,16 @@ describe('createWaterState', () => {
 				speed: 5,
 				dt: STATE_DT,
 			}),
-		).toThrow(/too fine/);
+		).toThrow(/lower dt, or use more texels/);
 		expect(() => createWaterState(ctx, { origin: [0, 0], size: [10, 10], foamLife: 0 })).toThrow(
 			/foam life/,
 		);
 	});
 
 	test('the flow map is sampled once from the current the options give', () => {
-		const record = { textures: [] as unknown[] };
+		const record: Recorded = { textures: [] };
 		let calls = 0;
-		const state = createWaterState(context(record), {
+		const state = createWaterState(context(record).ctx, {
 			origin: [0, 0],
 			size: [16, 16],
 			width: 32,
@@ -282,7 +383,7 @@ describe('createWaterState', () => {
 			},
 		});
 		expect(calls).toBe(64 * 64);
-		const flowTexture = record.textures[0] as {
+		const flowTexture = record.textures?.[0] as {
 			width: number;
 			height: number;
 			data: Float32Array;
@@ -290,6 +391,126 @@ describe('createWaterState', () => {
 		expect(flowTexture.width).toBe(64);
 		expect(flowTexture.data[0]).toBeCloseTo(0.5, 3);
 		expect(flowTexture.data[1]).toBeCloseTo(-0.25, 3);
+		state.destroy();
+	});
+
+	test('pushes upload relative to the grid box', () => {
+		const record: Recorded = { textures: [], pushes: [] };
+		const { ctx, time } = context(record);
+		const state = createWaterState(ctx, {
+			origin: [100, -50],
+			size: [16, 16],
+			width: 32,
+			height: 32,
+		});
+		state.push({ x: 104, z: -46, radius: 2, strength: 1, foam: 0.5 });
+		time.now += STATE_DT;
+		state.update();
+		const data = record.pushes?.[0] as Float32Array;
+		expect(data[0]).toBeCloseTo(0.25, 3);
+		expect(data[1]).toBeCloseTo(0.25, 3);
+		expect(data[2]).toBeCloseTo(2, 3);
+		state.destroy();
+	});
+
+	test('the presets choose the grid size and steps, and the governor scales them', async () => {
+		const record: Recorded = { passes: [], budgets: [], removed: [], steps: [] };
+		const { ctx, quality, time } = context(record, { preset: 'low' });
+		const state = createWaterState(ctx, { origin: [0, 0], size: [32, 32] });
+		const side = (row: readonly number[], preset: Preset) =>
+			row[['low', 'medium', 'high', 'ultra'].indexOf(preset)] as number;
+		const expectGrid = (preset: Preset) => {
+			const long = side(STATE_GRID_SIDE, preset);
+			expect(state.width).toBe(long);
+			expect(state.height).toBe(long);
+			expect(((record.passes as { size: number[] }[]).at(-1) as { size: number[] }).size).toEqual([
+				long,
+				long,
+			]);
+		};
+		expectGrid('low');
+		expect(record.budgets?.[0]?.ms).toBe(STATE_BUDGET_MS[0] as number);
+		expect(record.budgets?.[0]?.min).toBe(STATE_BUDGET_MIN);
+		quality.setPreset('high');
+		await Promise.resolve();
+		expectGrid('high');
+		expect(record.removed?.length).toBeGreaterThan(0);
+		const before = state.width;
+		quality.scale(0.5);
+		await Promise.resolve();
+		expect(state.width).toBe(Math.round(before * 0.5));
+		// The governor also halves the live run cap, so a long frame runs fewer steps.
+		time.now = 0.1;
+		state.update();
+		expect(record.steps?.at(-1)).toBe(Math.round((STATE_STEPS[2] as number) * 0.5));
+		state.destroy();
+	});
+
+	test('WebGL2 picks its own lighter grid and step rows', async () => {
+		const record: Recorded = { passes: [] };
+		const { ctx, quality } = context(record, { preset: 'high', tier: 'webgl2', hdr: true });
+		const state = createWaterState(ctx, { origin: [0, 0], size: [32, 32] });
+		expect(state.width).toBe(STATE_GRID_SIDE_WEBGL2[2] as number);
+		quality.setPreset('ultra');
+		await Promise.resolve();
+		expect(state.width).toBe(STATE_GRID_SIDE_WEBGL2[3] as number);
+		state.destroy();
+	});
+
+	test('the solver follows the clock at any frame rate and held frames catch up', () => {
+		const rate = (steps: number, preset: Preset = 'high') => {
+			const record: Recorded = {};
+			const { ctx, time } = context(record, { preset });
+			const state = createWaterState(ctx, { origin: [0, 0], size: [16, 16] });
+			const frames = Math.round(1 / steps);
+			for (let frame = 0; frame < frames; frame++) {
+				time.now += steps;
+				state.update();
+			}
+			return state;
+		};
+		// The same second of sketch time records the same runs at 120 Hz and at 30 Hz.
+		expect(rate(1 / 120).runs).toBe(60);
+		expect(rate(1 / 30).runs).toBe(60);
+		// A live frame can record at most the preset's cap.
+		expect(rate(1 / 10, 'low').runs).toBeLessThanOrEqual(2 * 10);
+		expect(STATE_STEPS[0]).toBe(2);
+		expect(STATE_STEPS_WEBGL2[0]).toBe(2);
+		// A held frame runs the time that the hold owes, up to the cap.
+		const record: Recorded = {};
+		const { ctx, time, engine } = context(record, { preset: 'high', held: true });
+		const held = createWaterState(ctx, { origin: [0, 0], size: [16, 16] });
+		time.now = 1;
+		time.drawn = false;
+		held.update();
+		expect(held.runs).toBe(0);
+		time.drawn = true;
+		held.update();
+		expect(held.runs).toBe(60);
+		time.now = 30;
+		held.update();
+		expect(held.runs - 60).toBe(Math.floor(MAX_STATE_SECONDS / STATE_DT + 1e-6));
+		void engine;
+		held.destroy();
+	});
+
+	test('a WebGL2 device whose float targets fail the probe keeps no grid', () => {
+		const record: Recorded = { passes: [], textures: [], steps: [], uniforms: [] };
+		expect(holdsState({ tier: 'webgl2', hdr: false })).toBe(false);
+		expect(holdsState({ tier: 'webgl2', hdr: true })).toBe(true);
+		const { ctx, time } = context(record, { tier: 'webgl2', hdr: false });
+		const state = createWaterState(ctx, { origin: [0, 0], size: [16, 16] });
+		expect(state.pass).toBeUndefined();
+		expect(state.width).toBe(0);
+		expect(state.height).toBe(0);
+		expect(state.size).toEqual([0, 0]);
+		expect(record.passes?.length ?? 0).toBe(0);
+		expect(record.textures?.length).toBe(1);
+		for (let i = 0; i < MAX_PUSHES + 2; i++) state.push({ x: 1, z: 1, radius: 1, strength: 1 });
+		time.now = 1;
+		state.update();
+		expect(record.steps?.length ?? 0).toBe(0);
+		expect(state.runs).toBe(0);
 		state.destroy();
 	});
 });

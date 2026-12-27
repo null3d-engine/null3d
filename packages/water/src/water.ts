@@ -7,7 +7,6 @@
 // until a page asks for it, rings the surface where its drops land.
 import {
 	type Camera,
-	declareAddonNamespace,
 	defineFeature,
 	FeatureHost,
 	type MeshArrays,
@@ -23,6 +22,7 @@ import { BOX, boxesInView } from './in-view';
 import { type Junctions, junctions } from './junction';
 import { startWaterMath, waterMath } from './math-wasm';
 import { bodyMesh, type MeshDetail } from './mesh';
+import { NAMESPACE } from './namespace';
 import { type SampledBody, type WaterBody, type WaterShape, waterBody } from './shape';
 import {
 	createWaterState,
@@ -42,12 +42,7 @@ import waterShader from './water.wgsl';
  */
 export const WATER_ORDER = -0.5;
 
-/** The add-on's names, claimed once as the sketch's module loads. */
-export const NAMESPACE = declareAddonNamespace({
-	name: 'water',
-	package: '@null3d/water',
-	errorCodes: [2200, 2299],
-});
+export { NAMESPACE };
 
 /** The ripple strength that the water takes when the caller gives none. */
 const RIPPLE = 1;
@@ -702,58 +697,65 @@ export function createWater(ctx: SketchContext, options: WaterOptions): Water {
 	if (wind) writeReading(wind.air, held);
 	const airSettings = wind ? readingTexture(ctx.textures, held) : calm.airSettings;
 	const { attenuationColor = '#93b59a', attenuationDistance = 0.9 } = options.material ?? {};
-	// The packed flags carry the wind layer, the foam map's white-water mark and the shape's bed.
+	// The packed flags carry the wind layer, the foam map's white-water mark, the shape's bed and
+	// whether the surface has a wind field.
 	const windRipple = options.windRipple ?? 0;
 	let windLayer = 0;
 	let stateLayer = 0;
-	const flags = (foam?.solid ? 256 : 0) + (bedFromShape ? 512 : 0);
+	const flags = (foam?.solid ? 256 : 0) + (bedFromShape ? 512 : 0) + (wind ? 1 << 18 : 0);
 	let windRain = Math.round(windRipple * 1024) + 4096 * Math.round(rain * 2048);
-	const material = materials.shader({
-		color: '#ffffff',
-		roughness: 0.03,
-		metalness: 0,
-		ior: 1.33,
-		transmission: 1,
-		// Both faces draw, so the surface shows from under the water too.
-		doubleSided: true,
-		alphaMode: 'blend',
-		thickness: 0.5,
-		...options.material,
-		attenuationColor,
-		attenuationDistance,
-		// The shape's bed rides in the vertex colors, which the material reads there.
-		...(bedFromShape && { vertexColors: true }),
-		wgsl: waterShader,
-		// The water's depth comes from the scene's own bed behind each pixel, or from the shapes.
-		sceneInputs: ['sceneDepth'],
-		textures: {
-			mirror,
-			foamMap,
-			junctionMap,
-			wind: windTexture,
-			airSettings,
-			surfaceState: state?.texture ?? calm.wind,
-		},
-		uniforms: {
-			ripple,
-			waveAmplitude,
-			softness: options.softness ?? SOFTNESS,
-			viewPath: options.colorAlongView ?? 0,
-			caustics: [0, 0, 0],
-			foamOrigin: [foamOrigin[0], foamOrigin[1]],
-			foamSize: [foamSize[0], foamSize[1]],
-			foamOpacity,
-			junctionOrigin: junction ? [junction.origin[0], junction.origin[1]] : [0, 0],
-			junctionSize: junction ? [junction.size[0], junction.size[1]] : [0, 0],
-			windBox: wind?.size ?? 0,
-			flags: flags + windLayer + 1024 * stateLayer,
-			windRain,
-			absorption: absorption(attenuationColor, attenuationDistance),
-			stateBox: state
-				? [state.origin[0], state.origin[1], state.size[0], state.size[1]]
-				: [0, 0, 0, 0],
-		},
-	});
+	const causticLight: [number, number, number] = [0, 0, 0];
+	let stateTexture = state?.texture ?? calm.wind;
+	const stateBox: readonly [number, number, number, number] = state
+		? [state.origin[0], state.origin[1], state.size[0], state.size[1]]
+		: [0, 0, 0, 0];
+	/** Makes the surface material with the state texture that the grid holds now. */
+	const makeMaterial = () =>
+		materials.shader({
+			color: '#ffffff',
+			roughness: 0.03,
+			metalness: 0,
+			ior: 1.33,
+			transmission: 1,
+			// Both faces draw, so the surface shows from under the water too.
+			doubleSided: true,
+			alphaMode: 'blend',
+			thickness: 0.5,
+			...options.material,
+			attenuationColor,
+			attenuationDistance,
+			// The shape's bed rides in the vertex colors, which the material reads there.
+			...(bedFromShape && { vertexColors: true }),
+			wgsl: waterShader,
+			// The water's depth comes from the scene's own bed behind each pixel, or from the shapes.
+			sceneInputs: ['sceneDepth'],
+			textures: {
+				mirror,
+				foamMap,
+				junctionMap,
+				wind: windTexture,
+				airSettings,
+				surfaceState: stateTexture,
+			},
+			uniforms: {
+				ripple,
+				waveAmplitude,
+				softness: options.softness ?? SOFTNESS,
+				viewPath: options.colorAlongView ?? 0,
+				caustics: [causticLight[0], causticLight[1], causticLight[2]],
+				foamOrigin: [foamOrigin[0], foamOrigin[1]],
+				foamSize: [foamSize[0], foamSize[1]],
+				foamOpacity,
+				junctionOrigin: junction ? [junction.origin[0], junction.origin[1]] : [0, 0],
+				junctionSize: junction ? [junction.size[0], junction.size[1]] : [0, 0],
+				windBox: wind?.size ?? 0,
+				flags: flags + windLayer + 1024 * stateLayer,
+				windRain,
+				absorption: absorption(attenuationColor, attenuationDistance),
+				stateBox,
+			},
+		});
+	let material = makeMaterial();
 	let meshBytes = 0;
 	const surfaces = arrays.map((shape) => {
 		meshBytes += meshArrayBytes(shape);
@@ -823,7 +825,6 @@ export function createWater(ctx: SketchContext, options: WaterOptions): Water {
 		}),
 	);
 	const current: [number, number] = [0, 0];
-	const causticLight: [number, number, number] = [0, 0, 0];
 	const still: [number, number] = [0, 0];
 	const carried: [number, number] = [0, 0];
 	// The share of the river's waves and the surface's flatness at a point, and the lists that the
@@ -920,6 +921,16 @@ export function createWater(ctx: SketchContext, options: WaterOptions): Water {
 			return every;
 		},
 		update() {
+			// A grid that changed its size has a texture of its own now, so the surface takes a
+			// material that samples it.
+			if (state && state.texture !== stateTexture) {
+				stateTexture = state.texture;
+				stateLayer = stateTexture.layer;
+				const previous = material;
+				material = makeMaterial();
+				for (const { object } of surfaces) object.setMaterial(material);
+				previous.destroy();
+			}
 			// The state grid packs this frame's pushes before the surface reads its newest state.
 			if (state) {
 				state.update();

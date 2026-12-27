@@ -356,34 +356,40 @@ export function createOcean(ctx: SketchContext, options: OceanOptions): Ocean {
 	reflections++;
 	const mirror = textures.fromPass(reflection);
 
-	const material = materials.shader({
-		color: '#0b3444',
-		roughness: 0.04,
-		metalness: 0,
-		ior: 1.33,
-		transmission: 1,
-		doubleSided: true,
-		alphaMode: 'blend',
-		thickness: 0.6,
-		...options.material,
-		attenuationColor,
-		attenuationDistance,
-		wgsl: oceanShader,
-		sceneInputs: ['sceneDepth'],
-		textures: { bands: field, mirror, surfaceState: state?.texture ?? mirror },
-		uniforms: {
-			tiles: [tiles[0] as number, tiles[1] as number, tiles[2] as number],
-			foam,
-			count: layerCount,
-			softness,
-			body,
-			absorption: absorbs,
-			stateBox: state
-				? [state.origin[0], state.origin[1], state.size[0], state.size[1]]
-				: [0, 0, 0, 0],
-			stateLayer: 0,
-		},
-	});
+	const stateBox: readonly [number, number, number, number] = state
+		? [state.origin[0], state.origin[1], state.size[0], state.size[1]]
+		: [0, 0, 0, 0];
+	let stateLayer = 0;
+	let stateTexture = state?.texture ?? mirror;
+	/** Makes the sea's material with the state texture that the grid holds now. */
+	const makeMaterial = () =>
+		materials.shader({
+			color: '#0b3444',
+			roughness: 0.04,
+			metalness: 0,
+			ior: 1.33,
+			transmission: 1,
+			doubleSided: true,
+			alphaMode: 'blend',
+			thickness: 0.6,
+			...options.material,
+			attenuationColor,
+			attenuationDistance,
+			wgsl: oceanShader,
+			sceneInputs: ['sceneDepth'],
+			textures: { bands: field, mirror, surfaceState: stateTexture },
+			uniforms: {
+				tiles: [tiles[0] as number, tiles[1] as number, tiles[2] as number],
+				foam,
+				count: layerCount,
+				softness,
+				body,
+				absorption: absorbs,
+				stateBox,
+				stateLayer,
+			},
+		});
+	let material = makeMaterial();
 	// The waves move the grid's vertices in the shader, so the flat grid takes no levels.
 	const grid = geometry.fromArrays({ ...oceanMesh(reach, segments), levels: false });
 	const mesh = scene.createMesh({
@@ -423,7 +429,6 @@ export function createOcean(ctx: SketchContext, options: OceanOptions): Ocean {
 		}),
 	);
 
-	let stateLayer = 0;
 	const eye: [number, number, number] = [0, 0, 0];
 	// The sea on this thread, which a page that never reads it does without.
 	let heights: SeaHeights | undefined;
@@ -448,6 +453,14 @@ export function createOcean(ctx: SketchContext, options: OceanOptions): Ocean {
 			return every;
 		},
 		update() {
+			if (state && state.texture !== stateTexture) {
+				stateTexture = state.texture;
+				stateLayer = stateTexture.layer;
+				const previous = material;
+				material = makeMaterial();
+				mesh.setMaterial(material);
+				previous.destroy();
+			}
 			if (state) {
 				state.update();
 				const layer = state.texture.layer;

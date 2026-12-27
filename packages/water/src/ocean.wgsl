@@ -463,7 +463,8 @@ fn surface(input: SurfaceInput) -> Surface {
     let flecks = 0.55 * value2(p * 0.7 + vec2f(frame.time * 0.15, 0.0))
         + 0.45 * value2(p * 1.9 - vec2f(0.0, frame.time * 0.11));
     let aged = 1.0 - 0.25 * smoothstep(1.5, 6.0, grid.a);
-    let memoryFoam = smoothstep(0.35, 0.65, grid.b * aged * (0.35 + 0.65 * flecks));
+    // The foam band matches the river's: foam shows where a push's own foam passes about 0.35.
+    let memoryFoam = smoothstep(0.2, 0.5, grid.b * aged * (0.35 + 0.65 * flecks));
     let foam = max(crest * smoothstep(0.35, 0.75, flecks), memoryFoam);
     // The tint colors the light that passes through the water, and foam covers it.
     s.transmissionColor = mix(s.baseColor, vec3f(0.82), foam);
