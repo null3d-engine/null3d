@@ -210,9 +210,10 @@ export const DEMOS: readonly Demo[] = [
 		// the screen shows.
 		leaveOut: ['area_lights', 'screen_reflections', 'shadow_catcher'],
 		// A software GPU draws the scene with its bloom, its water and its models, which takes it
-		// well past a minute on a loaded runner, past three on an emulated Firefox GPU, and past five
-		// while the machine runs other work.
-		timeoutSeconds: 600,
+		// well past a minute on a loaded runner, past three on an emulated Firefox GPU, and past ten
+		// on CI's Linux Firefox software renderer with the current scene. The longer limit leaves
+		// room for its held frame's capture.
+		timeoutSeconds: 1200,
 	},
 	{
 		name: 'island',

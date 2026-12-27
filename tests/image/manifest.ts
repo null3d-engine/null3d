@@ -4580,7 +4580,12 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		// mirror on other pixels than a Mac's GPU does: 0.979 per cent of them, past the device
 		// tolerance. It keeps its own reference, as the two Creek views beside it do.
 		devices: ['linux'],
-		timeoutSeconds: 600,
+		// Linux Firefox's software renderer draws the new Creek scene slowly: in run
+		// 52091367284 rev 5e4dbfc3b6 it took 293.6 s to its first frame, presented the
+		// 31st frame at 309 s and the 32nd at 534 s, and had not reported by 600 s.
+		// Main passed this page and the two beside it in 90 to 96 s. The longer limit
+		// leaves room for the held frame's capture.
+		timeoutSeconds: 1200,
 	},
 	{
 		name: 'creek-render-scale-route',
@@ -4609,7 +4614,7 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		// device's first run after the mirror change failed in CI's Firefox shard 12 while every
 		// page in that shard reported and passed, which is the shape of a device-side comparison.
 		devices: ['linux'],
-		timeoutSeconds: 600,
+		timeoutSeconds: 1200,
 	},
 	// The hero demo at both tile sizes. The car stands in the same place and its shadow falls the
 	// same way; the larger tile draws its edge sharper, which shows that the detail the preset pays
