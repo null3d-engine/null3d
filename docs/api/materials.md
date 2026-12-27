@@ -447,7 +447,7 @@ An object with an odd number of negative scale axes, such as `scale: [-1, 1, 1]`
 - A reflection pass needs no change: its view keeps the winding of the camera's view, so it does not turn the facing again.
 - Raycasts and light probes read the mesh's outside: a ray hits the back of a mirrored closed mesh from inside it, as it does a closed mesh at a positive scale.
 
-Instance batches may hold rows of both signs in one batch. The engine culls and draws the rows of each sign with their own culling, and the two kinds of rows share one pipeline where the material culls no faces. Changing an object's or a row's scale sign at any time updates its lighting, culling and draw order, with a rebuild of the tables that the GPU reads on the frame after the change. An entirely negative-scale object draws in one draw, as a positive one does. A batch that mixes signs draws in two parts, one for each sign.
+Instance batches may hold rows of both signs in one batch. A mixed batch draws in one part when its material is opaque and culls no faces: every row shares one pipeline and one draw, and its facing still follows each row's own transform. A mixed batch draws in two parts, one for each sign, when its material culls faces or blends a double-sided material. Changing an object's or a row's scale sign at any time updates its lighting, culling and draw order, with a rebuild of the tables that the GPU reads on the frame after the change. An entirely negative-scale object draws in one draw, as a positive one does.
 
 ## Double-sided blended surfaces
 

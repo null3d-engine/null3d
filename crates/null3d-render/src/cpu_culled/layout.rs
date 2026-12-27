@@ -1315,7 +1315,10 @@ fn picks_any(scene_buckets: &[u32], links: &[LevelLink]) -> bool {
 impl Layout {
     /// True when some scene slot picks its level or thins its cards.
     pub(super) fn scene_picks(&self) -> bool {
-        picks_any(&self.scene_buckets, &self.level_links)
+        picks_any(
+            &self.scene_buckets[..self.scene_rows as usize],
+            &self.level_links,
+        )
     }
 
     /// Makes room in each ring slot of draw records for `bytes` bytes of the transparent and decal
@@ -1323,7 +1326,9 @@ impl Layout {
     /// `decals` as rows that draw.
     pub(super) fn add_sorted(&mut self, bytes: u32, sorted: &[u32], decals: &[u32]) {
         self.draws_slot_bytes = self.sorted_records_at + bytes;
-        self.drawn_slots.clone_from(&self.scene_buckets);
+        self.drawn_slots.clear();
+        self.drawn_slots
+            .extend_from_slice(&self.scene_buckets[..self.scene_rows as usize]);
         for &slot in sorted.iter().chain(decals) {
             self.drawn_slots[slot as usize] = 0;
         }

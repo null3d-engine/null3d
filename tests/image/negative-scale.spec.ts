@@ -49,10 +49,12 @@ const MATCH_MEAN = 0.003;
 /**
  * The most share of pixels whose channels differ by more than 8 steps. A shadow map's fixed
  * texels land a little differently on the two translated casters, so their shadow edges differ
- * over up to about 0.8 per cent of the box; a wrong facing moves 6 to 17 per cent of the canvas,
- * and hides a one-sided mirrored object whole.
+ * over up to about 0.9 per cent of the box; a wrong facing moves 6 to 17 per cent of the canvas,
+ * and hides a one-sided mirrored object whole. The shadow gets its own limit, since that figure
+ * is close to the general one on WebGL2.
  */
 const MATCH_SHARE = 0.01;
+const SHADOW_SHARE = 0.012;
 
 /**
  * Where a pair sits in the 320 by 180 picture. The sketch places both objects at x -1.2 and 1.2,
@@ -123,5 +125,6 @@ for (const gpu of GPUS)
 			expect(figures.left, `${testCase}: the left object draws`).toBeGreaterThan(0.002);
 			expect(figures.right, `${testCase}: the right object draws`).toBeGreaterThan(0.002);
 			expect(figures.mean, `${testCase}: the pair matches`).toBeLessThan(MATCH_MEAN);
-			expect(figures.share, `${testCase}: few pixels differ`).toBeLessThan(MATCH_SHARE);
+			const shareLimit = testCase === 'shadow' ? SHADOW_SHARE : MATCH_SHARE;
+			expect(figures.share, `${testCase}: few pixels differ`).toBeLessThan(shareLimit);
 		});

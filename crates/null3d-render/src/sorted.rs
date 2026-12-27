@@ -826,6 +826,7 @@ impl SortedLayout {
                     .map_or(NOT_SORTED, |key| bucket_of(Some(key)));
                 let mixed = mirror_bucket != NOT_SORTED;
                 let table_base = if mixed {
+                    self.batch_buckets.try_reserve(batch.capacity() as usize)?;
                     let base = self.batch_buckets.len() as u32;
                     for row in 0..batch.capacity() {
                         let chosen = if batch.row_mirrored(row) {

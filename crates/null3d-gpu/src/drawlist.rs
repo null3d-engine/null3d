@@ -1446,7 +1446,8 @@ pub mod state_flags {
     /// build's text, so the flag needs no build of its own.
     pub const CLOUD_SHADOWS_ONLY: u32 = 2048;
     /// Draws a mesh whose transform mirrors it: a negative determinant turns every triangle's
-    /// winding over, so the backend swaps which face `CULL_NONE` and `CULL_FRONT` keep.
+    /// winding over, so the backend swaps the default back-face cull to front and `CULL_FRONT` to
+    /// back. `CULL_NONE` stays none.
     pub const MIRRORED: u32 = 4096;
     /// Every flag.
     pub const ALL: u32 = CULL_NONE
