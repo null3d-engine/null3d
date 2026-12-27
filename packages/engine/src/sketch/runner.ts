@@ -1702,6 +1702,22 @@ export class SketchRunner {
 		if (tasks) tasks.reserveFrameWorker = false;
 	}
 
+	/**
+	 * Keeps the governor out of the lowest quality tier for the sketch that is about to start. A tier
+	 * that already runs ends, and the scene draws at the whole render scale from its first frame. The
+	 * tier stays where crashes, a lost GPU or the page's switch asked for it.
+	 */
+	private keepOutOfTier(): void {
+		const { governor } = this;
+		const { lowest, lowestYields } = this.sketch.quality;
+		governor.setLowestTier(false);
+		if (!governor.lowest || this.lossLevel !== 0 || (lowest && !lowestYields)) return;
+		governor.leaveForSketch();
+		this.applyTierSettings();
+		// The settings gave the range back only now, so the scale rises after them.
+		governor.takeHighest();
+	}
+
 	/** Reserves the first job worker for frames again, once a setup's loads end. */
 	private endLoads(): void {
 		const tasks = jobTasks();
@@ -1735,13 +1751,7 @@ export class SketchRunner {
 				);
 			// A sketch whose own thread limits its frames keeps the governor out of the lowest tier:
 			// its smaller render cannot speed the sketch work, so the cut only loses the picture.
-			if (options.lowestTier === false) {
-				this.governor.setLowestTier(false);
-				if (this.sketch.quality.lowestYields) {
-					this.governor.leaveStart();
-					this.applyTierSettings();
-				}
-			}
+			if (options.lowestTier === false) this.keepOutOfTier();
 			const live = !this.holdsFrames && !this.records;
 			if (options.downloads !== undefined) {
 				const { pageUrl, listed = {} } = this.sketch;
@@ -2018,7 +2028,8 @@ export class SketchRunner {
 		this.beginResidency();
 		try {
 			this.fixed = new FixedClock(options.fixedRate, options.maxFixedSteps);
-			this.governor.setLowestTier(options.lowestTier !== false);
+			if (options.lowestTier === false) this.keepOutOfTier();
+			else this.governor.setLowestTier(this.sketch.quality.lowestAllowed !== false);
 			if (options.downloads !== undefined) {
 				const { pageUrl, listed = {} } = this.sketch;
 				listedAddresses(options.downloads, pageUrl);

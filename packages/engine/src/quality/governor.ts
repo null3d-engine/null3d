@@ -957,13 +957,19 @@ export class Governor {
 		this.settle(true, now);
 	}
 
-	/**
-	 * Leaves the tier that the page started in, for a sketch that keeps the tier out, before the
-	 * first frame.
-	 */
-	leaveStart(): void {
+	/** Leaves the tier for a sketch that keeps it out, and ends the trial of an entry. */
+	leaveForSketch(): void {
 		if (!this.lowest) return;
+		this.state[LOWERED_AT] = -1;
+		this.state[LOWERED_TIER] = 0;
 		this.leaveLowest();
+	}
+
+	/**
+	 * Draws at the highest render scale of the range at once. A wider range alone keeps the scale,
+	 * which then rises only as the frames have room.
+	 */
+	takeHighest(): void {
 		this.scale = this.high;
 	}
 
