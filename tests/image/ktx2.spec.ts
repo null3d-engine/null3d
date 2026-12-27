@@ -141,9 +141,13 @@ interface CacheVisit {
 	textures: { format: string; bytes: number }[];
 }
 
-/** One visit of the texture cache page with the KTX2 test files, in the page's browser profile. */
+/**
+ * One visit of the texture cache page with the KTX2 test files, in the page's browser profile. The
+ * address names the preset, so no visit waits for a calibration, which no check here reads. The page
+ * itself names none, since device runs time its loads at the device's own preset.
+ */
 async function cacheVisit(page: Page, query: string): Promise<CacheVisit> {
-	await page.goto(`texture-cache.html?${query}`);
+	await page.goto(`texture-cache.html?${query}&preset=low`);
 	const result = await pageResult<CacheVisit>(page, 60_000);
 	expect(result.error).toBeUndefined();
 	return result;

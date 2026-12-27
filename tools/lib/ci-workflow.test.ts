@@ -698,19 +698,44 @@ describe("CI's workflow", () => {
 
 	it('runs each production build test file in one part, which builds every page that it loads', () => {
 		const words = (text: unknown) => String(text).split(/\s+/).filter(Boolean);
+		const textOf = (file: string) => readFileSync(join(ROOT, 'tests/image', file), 'utf8');
 		const parts = combinations(jobNamed('browser-production'));
 		// A part runs `later` after `tests`, once the package that those files load has packed.
 		const files = parts.flatMap(({ tests, later }) => [...words(tests), ...words(later)]);
 		expect(files.toSorted()).toEqual([...PRODUCTION_BUILD_TESTS].sort());
-		for (const { pages, tests, later } of parts) {
+		// Those runs leave out the tests that run alone, so one part names each file that holds any.
+		const alone = parts.flatMap((part) => words(part.alone));
+		expect(alone.toSorted()).toEqual(
+			PRODUCTION_BUILD_TESTS.filter((file) => /\bALONE\b/.test(textOf(file))).toSorted(),
+		);
+		for (const { pages, tests, later, alone } of parts) {
 			const built = words(pages);
 			for (const page of built) expect(PRODUCTION_BUILD_PAGES as readonly string[]).toContain(page);
-			for (const file of [...words(tests), ...words(later)]) {
-				const text = readFileSync(join(ROOT, 'tests/image', file), 'utf8');
-				for (const page of PRODUCTION_BUILD_PAGES.filter((p) => text.includes(`${p}.html`)))
-					expect(built, `${file} loads ${page}.html`).toContain(page);
-			}
+			const own = [...words(tests), ...words(later), ...words(alone)];
+			const loadedBy = (page: string) =>
+				own.filter((file) => textOf(file).includes(`${page}.html`));
+			for (const page of PRODUCTION_BUILD_PAGES)
+				if (loadedBy(page).length > 0)
+					expect(built, `${loadedBy(page).join(', ')} loads ${page}.html`).toContain(page);
+			// A page that no file of the part loads is a build that nothing reads.
+			for (const page of built) expect(loadedBy(page), `a test of ${page}.html`).not.toEqual([]);
 		}
+	});
+
+	it('runs each list of production build tests in a step that only an empty list skips', () => {
+		const steps = (jobNamed('browser-production').steps ?? []).filter(({ run }) =>
+			run?.includes('test:browser'),
+		);
+		// A failed test leaves the later steps to run. A failed page build leaves them no page.
+		const runsAfterFailure = (list: string) =>
+			`matrix.${list} != '' && !cancelled() && steps.pages.outcome == 'success'`;
+		const run = (list: string) => `bun run test:browser ${expression(`matrix.${list}`)} --project`;
+		expect(steps.map((step) => [step.if, step.run])).toEqual([
+			[undefined, `${run('tests')} "production build"`],
+			[runsAfterFailure('later'), `${run('later')} "production build"`],
+			// One worker, so that no test runs beside a test that runs alone.
+			[runsAfterFailure('alone'), `${run('alone')} "production build, alone" --workers=1`],
+		]);
 	});
 
 	it('fills the browser and sample caches in a job that no other job waits for', () => {

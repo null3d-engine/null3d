@@ -43,7 +43,7 @@ use crate::levels::{
 use crate::object_ranges::{ObjectRanges, STREAMED_KEY};
 use crate::outline::mask_keys;
 use crate::pieces::Piece;
-use crate::pipelines::{DrawKey, PassTargets, PipelineCache, Prepass};
+use crate::pipelines::{CustomDepth, DrawKey, PassTargets, PipelineCache, Prepass};
 use crate::shadows::CasterPasses;
 use crate::subsurface::skin_key;
 use crate::switches::Builds;
@@ -819,9 +819,14 @@ impl Layout {
             // The camera's passes never draw a surface that only casts shadows.
             Drawn::Scene if settings.only_casts(material) => (0, 0),
             Drawn::Scene => {
-                let masked = key.cuts_in_prepass(names_mask(material));
-                let follows = masked || !settings.materials().shapes_depth(material);
-                pipelines.opaque_with(key, targets, prepass.if_on(follows), masked)
+                let custom = CustomDepth {
+                    cuts_mask: key.cuts_in_prepass(names_mask(material)),
+                    ..CustomDepth::default()
+                };
+                // The masked build runs the material's own surface function, so it also drops the
+                // pixels that the function discards.
+                let follows = custom.cuts_mask || !settings.materials().shapes_depth(material);
+                pipelines.opaque_with(key, targets, prepass.if_on(follows), custom)
             }
             _ => pipelines.opaque(key, targets, prepass),
         };

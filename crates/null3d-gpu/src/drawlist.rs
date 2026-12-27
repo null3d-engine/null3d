@@ -106,7 +106,7 @@ pub enum Op {
     /// label where the target would have been, and the absent target is named by the length and
     /// by nothing else.
     BeginRenderPass = 16,
-    /// [render pipeline id]
+    /// [render pipeline id, optional second id]: draws draw nothing while either one builds.
     SetPipeline = 17,
     /// [group index, bind group id, dynamic offset count, offsets...]
     SetBindGroup = 18,

@@ -14,6 +14,10 @@ import { endRoutes, routeUntilEnded } from '../lib/routes.ts';
 // build runs these tests, because a bundler decides which addresses the engine fetches: an
 // address that Vite inlines as data: is blocked by such a policy, which the dev server never shows.
 
+// Each test opens pages of its own, and the worker-close checks start 20 browser contexts each, so
+// the tests run in parallel rather than hold one worker for the whole file.
+test.describe.configure({ mode: 'parallel' });
+
 /**
  * Serves every response to the page with `policy`, as a host that sets the header on every file
  * does: a worker takes the policy of its own script's response, not the page's.

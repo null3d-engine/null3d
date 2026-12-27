@@ -2,7 +2,7 @@
 
 Status: decided and built. Task: none.
 
-Summary: One job, `browser-production`, builds the production pages of the browser tests once, in two parts, and runs their tests. Every other browser job leaves them out, which saves about 4.7 minutes in each of 48 jobs of a full run. In run 39554447893 every browser job built those pages, for 283 s on average, while only 2 of the 40 shards read them.
+Summary: One job, `browser-production`, builds the production pages of the browser tests once, in three parts, and runs their tests. Every other browser job leaves them out, which saves about 4.7 minutes in each of 48 jobs of a full run. In run 39554447893 every browser job built those pages, for 283 s on average, while only 2 of the 40 shards read them.
 
 ## Question
 
@@ -31,10 +31,10 @@ How the data was produced: the logs of the run's browser jobs, from the line tha
 - `bun run build:test-pages` holds the build, up to four pages at a time. Each page, or the pages that it names, writes into a folder of its own, and the folders merge into the output folder. The Playwright config runs it before the production server, unless `NULL3D_PRODUCTION_PAGES` says otherwise.
 - With `NULL3D_PRODUCTION_PAGES=skip`, a run starts no production server and has no production build project. The `browser`, `browser-alone`, `browser-city`, `showcase` and `skill-sketches` jobs set it.
 - `browser-production` builds the pages once. Then it runs the production build project, and then that project's tests that run alone, one at a time. Both runs set `NULL3D_PRODUCTION_PAGES=prebuilt`, which serves the built pages and builds none. Playwright runs projects side by side, so the tests that run alone need a run of their own to have the machine to themselves.
-- The job runs in two parts. Each part builds only the pages that its test files load, so no page builds twice ([Two parts, and no CDN build](#two-parts-and-no-cdn-build)).
+- The job runs in three parts. Each part builds only the pages that its test files load, and only the engine test page builds in two of them ([Three parts, and no CDN build](#three-parts-and-no-cdn-build)).
 - The 40 shards' weights come from the times of run 39554447893 over the test list without the production build.
 
-## Two parts, and no CDN build
+## Three parts, and no CDN build
 
 As one job, in full run 39813231961, it took 18 minutes. The build took 314 s, the tests 611 s and the tests that run alone 133 s.
 
@@ -48,12 +48,40 @@ As one job, in full run 39813231961, it took 18 minutes. The build took 314 s, t
 | Test time of the errors, sketch shaders and stats files | 242 s |
 
 - Only `cdn-script-tag.spec.ts` reads the CDN build, and it runs in the `browser` shards, which make the build themselves. So the job does not make it.
-- A page's build reads about a gigabyte, so a part's pages build side by side, up to four at once. The job still splits by test file, so each part builds only the pages that its tests load and no page builds twice. A test file needs every page whose HTML it names. The files that load the engine test page hold most of the test time. They make one part, with the engine, KTX2 and texture cache pages. The errors, sketch shaders, stats and glTF files make the other, with their four pages.
-- Of the glTF tests, only one check loads the engine test page: a page without glTF files downloads no part of the loader. That check is about the engine test page, so it sits in `engine.spec.ts`, beside the check that such a page downloads no first-use file. The loader's file patterns sit in `tests/lib/gltf-loader-files.ts`, which both files read. Its test file, `gltf.spec.ts`, loads only `gltf-files.html`. So the glTF tests and their page run in the second part, and no page builds twice. The KTX2 tests stay in the first part, since the policy and CDN tests load the KTX2 page too.
-- In run 40056066922, with the glTF tests in the first part, the first part took 11.7 minutes and the second 5.5. The first part's tests took 580 s of test time on its 2 workers. Of that, the engine tests took 304 s, the glTF tests 179 s and the KTX2 tests 68 s. Its four page builds took 205 s.
-- Three parts would take each part under 9 minutes. But the KTX2 tests load the engine test page too, so two parts would each build it. The two-part split does each piece of work once ([D-218](D-218-efficient-ci-jobs.md)).
-- The pipeline parity page builds in the second part, since no other test file loads that page. With it, the first part took 24 to 30 minutes and the second 15 to 19, and in run 51497467579, on a slow machine, the first part passed a 30-minute limit with every finished test green. Without it, the first part's four pages all build at once, where a fifth waited and took 61 s. The limit of each part is 40 minutes.
-- The production server waits for its port, not the engine test page, since one part builds no engine test page. A part's run names its test files before `--project`, which takes every name that follows it, and its run of the tests that run alone passes with no tests, since the second part has none.
+- A page's build reads about a gigabyte, so a part's pages build side by side, up to four at once. The job still splits by test file, so each part builds only the pages that its tests load. A test file needs every page whose HTML it names.
+- Of the glTF tests, only one check loads the engine test page: a page without glTF files downloads no part of the loader. That check is about the engine test page, so it sits in `engine.spec.ts`, beside the check that such a page downloads no first-use file. The loader's file patterns sit in `tests/lib/gltf-loader-files.ts`, which both files read. Its test file, `gltf.spec.ts`, loads only `gltf-files.html`, so it can run in any part at the cost of that one page.
+
+### The rule that sets the count of parts
+
+The parts keep the browser shards' rule ([Image tests](../image-tests.md#ci)). A part's tests at twice their time, with its page builds and 2.3 minutes of setup, stay under 22 minutes. A slow runner then still ends well inside the job's limit of 25 minutes.
+
+| Part | Pages built | Tests | Page builds | The rule | The whole job |
+| --- | --- | --- | --- | --- | --- |
+| The engine, readiness marks and glTF tests | 2 | 8.2 minutes | 0.5 minutes | 19.2 minutes | 11.2 minutes |
+| The policy, path fallback, KTX2, errors and CDN tests, and the tests that run alone | 5 | 6.6 minutes | 2.1 minutes | 17.6 minutes | 11.3 minutes |
+| The sketch shaders, stats, runtime levels, residency, later groups, build-ahead and pipeline parity tests | 7 | 5.1 minutes | 2.6 minutes | 15.1 minutes | 10.0 minutes |
+
+These are the times of run 51941537178, the first of this split. Run 51937948196 came before it, with the errors tests in the third part and path fallback tests that calibrated. Its second and third parts gave 23.9 and 22.3 minutes by the rule. Without the errors tests, the third part's times in that run give about 20.9 minutes.
+
+- Two parts do not meet the rule. The job's tests take 19.9 minutes in all in that run, so each of two even parts takes 10 minutes. By the rule that is over 22 minutes before any page builds.
+- Three parts meet it. They build the engine test page twice, which costs one more page build of about half a minute.
+- The tests of `engine.spec.ts` that run alone run in the second part, beside the policy test's own. In the first part they would add about 2 minutes to the longest test file. The workflow's `alone` names the files whose tests that run alone a part runs.
+- `path-fallback.spec.ts` and `content-security-policy.spec.ts` run their tests in parallel. Each test opens pages of its own. In order, one file holds one worker while the second worker has nothing left to run.
+
+### Pages that name their preset
+
+The KTX2, glTF, errors and sketch shaders pages name the preset Low, and the texture cache and path fallback tests name it in the page's address. A page that leaves the preset to the engine calibrates for up to 6 seconds at each start ([D-489](D-489-calibration-at-first-run.md)). Each test starts with an empty browser profile, so no start finds a stored result. None of these tests reads the calibration.
+
+The cost multiplies in the worker-close checks of `content-security-policy.spec.ts`. Each of the five opens 20 browser contexts, because the fault that they look for comes and goes. The engine test page still leaves the preset to the engine. So the production build's tests cover a start that calibrates, under the strict policy too. The two path fallback tests of the starter project leave it to the engine as well, so they cover a refused shader at such a start. The other 13 tests of that file start the engine up to four times each. On one machine the file's 15 tests took 379 s of worker time without the preset and 131 s with it.
+
+| Test time on CI's runners | Before the calibration (runs 51622859725, 51685257320 and 51749627914) | With it, and no named preset (runs 51833747718, 51847453203, 51911560913 and 51929586048) |
+| --- | --- | --- |
+| `content-security-policy.spec.ts` | 230 to 408 s | 703 to 930 s |
+| `gltf.spec.ts` | 77 to 105 s | 434 to 531 s |
+| `errors.spec.ts` | 99 to 110 s | 144 to 184 s |
+| `ktx2.spec.ts` | 85 to 106 s | 129 to 183 s |
+
+- The production server waits for its port, not the engine test page, since one part builds no engine test page. A part's run names its test files before `--project`, which takes every name that follows it.
 
 ### The builds run side by side
 
@@ -62,5 +90,5 @@ Measured on a Mac at `02528d7dd` with the side-by-side build: one page's build t
 ## Consequences
 
 - `tests/playwright.config.ts` reads the switch, whose name `tests/lib/server.ts` holds. `tools/shard-times.ts` lists the tests with the switch at `skip`, as the shards run them.
-- `tools/lib/ci-workflow.test.ts` checks that only `browser-production` builds the pages, and that every other job that runs the browser tests sets the switch to `skip`. It also checks that each production build test file runs in one part, and that the part builds every page whose HTML the file names. `tests/lib/server.ts` holds the lists of pages and test files.
+- `tools/lib/ci-workflow.test.ts` checks that only `browser-production` builds the pages, and that every other job that runs the browser tests sets the switch to `skip`. It also checks that each production build test file runs in one part, that its tests that run alone run in one part, and that the job's steps run each of those lists. Each part must build every page whose HTML its files name, and no other page. `tests/lib/server.ts` holds the lists of pages and test files.
 - [Image tests](../image-tests.md#ci) describes the job, and AGENTS.md names the command.

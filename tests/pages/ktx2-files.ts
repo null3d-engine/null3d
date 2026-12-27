@@ -21,6 +21,9 @@ run('ktx2-files', async () => {
 		canvas,
 		sketch,
 		maxPixelRatio: 1,
+		// A named preset runs no calibration, which no check of this page reads and which would hold
+		// the sketch's first frames for seconds on a software GPU.
+		preset: 'low',
 		onProgress: (stage, figures) => {
 			if ((stage === 'texture-decode' || stage === 'texture-upload') && figures)
 				progress.push({
