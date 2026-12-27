@@ -136,6 +136,13 @@ describe('the shipped pipeline list file', () => {
 		expect(parsePipelineListFile(text).get(conditions)).toEqual(LIST);
 		expect(parsePipelineListFile(text).has('broken')).toBe(false);
 		expect(parsePipelineListFile('not json').size).toBe(0);
+		for (const version of [undefined, 0, 2]) {
+			const file = {
+				...(version === undefined ? {} : { version }),
+				lists: [{ conditions, list: LIST }],
+			};
+			expect(parsePipelineListFile(JSON.stringify(file)).size).toBe(0);
+		}
 	});
 });
 

@@ -204,6 +204,32 @@ describe('the hidden draws', () => {
 		draws.stop();
 	});
 
+	it('draws a pipeline with other cull, depth or offset state instead of sharing its key', () => {
+		const { gl, calls, finishFence } = fakeContext();
+		const { host } = fakeHost(gl, { programs: new Map([['5 0 ', program()]]) });
+		const draws = new WarmDraws(host, gl);
+		const variants = [
+			command({ flags: G.STATE_CULL_NONE }),
+			command({ flags: G.STATE_CULL_FRONT }),
+			command({ flags: G.STATE_NO_DEPTH_WRITE }),
+			command({ flags: G.STATE_DEPTH_EQUAL }),
+			command({ flags: G.STATE_NO_DEPTH_TEST }),
+		];
+		variants.push(
+			Uint32Array.of(0, 5, 0, G.FORMAT_RGBA8_UNORM, G.FORMAT_NONE, 1, 0, G.VERTEX_ALL, 2, 0),
+		);
+		for (const one of variants) draws.created(one);
+		for (const [k] of variants.entries()) {
+			draws.step();
+			expect(
+				calls.filter((call) => call === 'drawArraysInstanced'),
+				`variant ${k}`,
+			).toHaveLength(k + 1);
+			finishFence();
+		}
+		draws.stop();
+	});
+
 	it('uses the pipeline target formats and sample count, and a vertex layout of its own', () => {
 		const { gl, calls } = fakeContext();
 		const programValue = program();

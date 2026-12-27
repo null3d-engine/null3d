@@ -35,9 +35,11 @@ export function parsePipelineListFile(text: string): Map<string, PipelineList> {
 	const lists = new Map<string, PipelineList>();
 	try {
 		const file = JSON.parse(text) as {
+			readonly version?: unknown;
 			readonly lists?: readonly { readonly conditions?: unknown; readonly list?: unknown }[];
 		} | null;
-		for (const entry of file?.lists ?? [])
+		if (file?.version !== 1) return lists;
+		for (const entry of file.lists ?? [])
 			if (typeof entry?.conditions === 'string' && isPipelineList(entry.list))
 				lists.set(entry.conditions, entry.list);
 	} catch {

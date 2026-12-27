@@ -134,14 +134,7 @@ import type { SunJoin } from '../sun-join';
 import { listedWord, MissingVariantError, missingVariant, variantFor } from '../variants';
 import type { DepthSetup } from './depth';
 import { leaveOutGlsl } from './leave-out';
-import {
-	MIN_STAGE_TEXTURE_UNITS,
-	MIN_UNIFORM_BLOCK_SLOTS,
-	NO_SAMPLER,
-	type ProgramRole,
-	slotOf,
-	UPLOAD_UNIT,
-} from './program-bindings';
+import { NO_SAMPLER, type ProgramRole, slotOf, UPLOAD_UNIT } from './program-bindings';
 
 export {
 	MIN_STAGE_TEXTURE_UNITS,

@@ -5,9 +5,18 @@
 import * as G from '../../generated/gpu';
 import { type ProgramRole, programKey, programRole } from './program-bindings';
 
-/** The flags of a pipeline that change what a driver builds for it. */
+/** The flags of a pipeline that change the GL state that a driver builds for it. */
 const BUILT_FLAGS =
-	G.STATE_BLEND | G.STATE_NO_COLOR_WRITE | G.STATE_ALPHA_TO_COVERAGE | G.STATE_LINE_LIST;
+	G.STATE_BLEND |
+	G.STATE_NO_COLOR_WRITE |
+	G.STATE_ALPHA_TO_COVERAGE |
+	G.STATE_LINE_LIST |
+	G.STATE_CULL_NONE |
+	G.STATE_CULL_FRONT |
+	G.STATE_NO_DEPTH_WRITE |
+	G.STATE_NO_DEPTH_TEST |
+	G.STATE_DEPTH_EQUAL |
+	G.STATE_DEPTH_OR_EQUAL;
 
 /** The key of the hidden draw of a pipeline from its command's state. */
 export function warmDrawKey(
@@ -19,8 +28,10 @@ export function warmDrawKey(
 	samples: number,
 	flags: number,
 	vertexFormat: number,
+	offsetUnits: number,
+	offsetFactor: number,
 ): string {
-	return `${programKey(template, permutation, role)}/${colorFormat}/${depthFormat}/${samples}/${flags & BUILT_FLAGS}/${vertexFormat}`;
+	return `${programKey(template, permutation, role)}/${colorFormat}/${depthFormat}/${samples}/${flags & BUILT_FLAGS}/${vertexFormat}/${offsetUnits}/${offsetFactor}`;
 }
 
 /**
@@ -37,5 +48,7 @@ export function warmKeyOf(words: Uint32Array, a: number): string {
 		words[a + 5] as number,
 		words[a + 6] as number,
 		words[a + 7] as number,
+		words[a + 8] as number,
+		words[a + 9] as number,
 	);
 }
