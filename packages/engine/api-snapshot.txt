@@ -1515,6 +1515,7 @@ export interface LightProbeGridOptions {
 }
 
 export interface LightShadowOptions {
+	angularSize?: number;
 	bias?: number;
 	intensity?: number;
 	normalBias?: number;

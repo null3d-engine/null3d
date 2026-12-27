@@ -1,9 +1,9 @@
-// The soft edges of the sun's shadow on the thread that draws. A light with an angular size asks
-// for them, with a name that the sketch sends among the features to preload. The shaders of the
-// scene's materials hold no code for them: `sun-joiner.ts` puts it in, as text, with the shader
-// file that holds it. Both load the first time a light asks. Each backend has a `SunJoin`, passes
-// it every shader that it picks for a pipeline, and swaps the pipelines that it built before the
-// code arrived.
+// The soft edges of shadows on the thread that draws. A sun or a spot or point light with an
+// angular size asks for them, with a name that the sketch sends among the features to preload. The
+// shaders of the scene's materials hold no code for them: `sun-joiner.ts` puts it in, as text, with
+// the shader file that holds it. Both load the first time a light asks. Each backend has a
+// `SunJoin`, passes it every shader that it picks for a pipeline, and swaps the pipelines that it
+// built before the code arrived.
 
 import {
 	PERMUTATION_CASTER,
@@ -41,7 +41,7 @@ export function cloudsOnly(permutation: number, stateFlags: number): boolean {
 
 /** What the console says before why a pipeline could not take the soft edges. */
 export const SOFT_REFUSED =
-	'null3D could not build a material with soft sun shadows on this GPU, so its objects keep the hard edges';
+	'null3D could not build a material with soft shadow edges on this GPU, so its objects keep the hard edges';
 
 /** A backend's soft edges of the sun's shadow: whether a light asked for them, and their shaders. */
 export class SunJoin {
@@ -179,7 +179,7 @@ export class SunJoin {
 				this.news = true;
 				break;
 			} catch (reason) {
-				if (wait === undefined) this.warn(loadError('the shaders of soft sun shadows', reason));
+				if (wait === undefined) this.warn(loadError('the shaders of soft shadow edges', reason));
 				else await new Promise((resolve) => setTimeout(resolve, wait));
 			}
 		}
@@ -191,7 +191,7 @@ export class SunJoin {
 		if (this.told) return;
 		this.told = true;
 		console.warn(
-			`null3D: the sun's shadows keep edges of a fixed width: ${error instanceof Error ? error.message : String(error)}`,
+			`null3D: the shadows keep edges of a fixed width: ${error instanceof Error ? error.message : String(error)}`,
 		);
 	}
 }

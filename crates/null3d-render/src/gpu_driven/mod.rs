@@ -2215,7 +2215,9 @@ impl GpuDrivenRenderer {
             input.render_scale,
         );
         let tile_settings = self.settings.tile_settings();
-        let filter = self.settings.shadow_quality().filter;
+        let quality = self.settings.shadow_quality();
+        let filter = quality.filter;
+        let soft_taps = quality.soft_taps;
         if self.settings.take_tiles_stale() {
             self.tiles.forget_drawn();
         }
@@ -2225,6 +2227,7 @@ impl GpuDrivenRenderer {
             input,
             tile_settings,
             filter,
+            soft_taps,
             camera.as_ref(),
             settings.meshes(),
             &sways,

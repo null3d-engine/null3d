@@ -870,6 +870,15 @@ export interface LightShadowOptions {
 	 * shader.
 	 */
 	intensity?: number;
+	/**
+	 * The size of the light as a glowing disc, as the angle in radians across it, from 0 to 0.2.
+	 * Above 0, each shadow's edge is sharp where the caster touches the surface and widens with
+	 * the distance between them, as real shadows do. A street lamp's globe, about 0.2 m across at
+	 * 3 m, is 0.067 rad. The quality setting `softShadowSamples` gives the samples of each edge,
+	 * and 0 there keeps every edge at the fixed width of `shadowFilter`. The default is 0, which
+	 * costs nothing.
+	 */
+	angularSize?: number;
 }
 
 /**
@@ -2525,6 +2534,11 @@ export class Light extends Object3D {
 	 */
 	pendingImage: LightImagePixels | null = null;
 
+	/** @internal The light's own choice of cast shadows, which the quality setting may hold off. */
+	protected cast = false;
+	/** @internal True while the light's shadow has an angular size, so its edges draw soft. */
+	protected soft = false;
+
 	protected override get looksDownMinusZ(): boolean {
 		return true;
 	}
@@ -2532,6 +2546,28 @@ export class Light extends Object3D {
 	/** @internal */
 	override get lightingRole(): number {
 		return LIGHTING_RANGE;
+	}
+
+	/** @internal Records the light's own choice, for creating a light whose flag already follows the quality setting's hold. */
+	rememberCastShadows(cast: boolean): void {
+		this.cast = cast;
+	}
+
+	/** @internal Takes over the shadow choices of the light that this one is a copy of. */
+	copyShadowChoices(source: Light): void {
+		this.cast = source.cast;
+		this.soft = source.soft;
+	}
+
+	/** @internal Notes the light's angular size and asks for soft edges when it casts shadows. */
+	protected noteShadowSoft(angularSize: number | undefined): void {
+		if (angularSize !== undefined) this.soft = angularSize > 0;
+		this.askSoftEdges();
+	}
+
+	/** @internal Asks for the code of soft edges, when the light casts shadows that need it. */
+	protected askSoftEdges(): void {
+		if (this.cast && this.soft) this.scene.needSoftSun();
 	}
 
 	/** @internal True when the light gives light: its intensity is above 0, with a color above black. */
@@ -2750,11 +2786,6 @@ export class Light extends Object3D {
  * @category api/lights
  */
 export class DirectionalLight extends Light {
-	/** The light's own choice of cast shadows, which the quality setting may hold off. */
-	private cast = false;
-	/** True while the light's shadow has an angular size, so its edges draw soft. */
-	private soft = false;
-
 	/** @internal */
 	override get lightingRole(): number {
 		return LIGHTING_DIRECTIONAL;
@@ -2775,25 +2806,6 @@ export class DirectionalLight extends Light {
 		this.cast = cast;
 		this.applyQualityShadows();
 		this.askSoftEdges();
-	}
-
-	/**
-	 * @internal Records the light's own choice, for creating a light whose flag already follows the
-	 * quality setting's hold.
-	 */
-	rememberCastShadows(cast: boolean): void {
-		this.cast = cast;
-	}
-
-	/** @internal Takes over the shadow choices of the light that this one is a copy of. */
-	copyShadowChoices(source: DirectionalLight): void {
-		this.cast = source.cast;
-		this.soft = source.soft;
-	}
-
-	/** Asks for the code of soft edges, when the light casts shadows that need it. */
-	private askSoftEdges(): void {
-		if (this.cast && this.soft) this.scene.needSoftSun();
 	}
 
 	/** @internal Sets the core's flag from the light's own choice and the quality setting's hold. */
@@ -2841,8 +2853,7 @@ export class DirectionalLight extends Light {
 	override shadow(call: string, shadow: DirectionalShadowOptions | LightShadowOptions): void {
 		super.shadow(call, shadow);
 		const { hero, angularSize } = shadow as DirectionalShadowOptions;
-		if (angularSize !== undefined) this.soft = angularSize > 0;
-		this.askSoftEdges();
+		this.noteShadowSoft(angularSize);
 		if (hero !== undefined) this.setHeroShadow(hero);
 	}
 }
@@ -2871,12 +2882,20 @@ export class PointLight extends Light {
 	 * quality preset's `pointLightShadows` is on, and each takes six tiles of `shadowTiles`.
 	 */
 	setCastShadows(cast: boolean): void {
+		this.cast = cast;
 		this.setFlag('setCastShadows', C.FLAG_CAST_SHADOWS, cast);
+		this.askSoftEdges();
 	}
 
 	/** Changes how the light's shadows draw. Settings that `shadow` leaves out keep their values. */
 	setShadow(shadow: LightShadowOptions): void {
 		this.shadow('setShadow', shadow);
+	}
+
+	/** @internal */
+	override shadow(call: string, shadow: DirectionalShadowOptions | LightShadowOptions): void {
+		super.shadow(call, shadow);
+		this.noteShadowSoft((shadow as LightShadowOptions).angularSize);
 	}
 }
 
@@ -2989,12 +3008,20 @@ export class SpotLight extends Light {
 	 * camera cast them first.
 	 */
 	setCastShadows(cast: boolean): void {
+		this.cast = cast;
 		this.setFlag('setCastShadows', C.FLAG_CAST_SHADOWS, cast);
+		this.askSoftEdges();
 	}
 
 	/** Changes how the light's shadows draw. Settings that `shadow` leaves out keep their values. */
 	setShadow(shadow: LightShadowOptions): void {
 		this.shadow('setShadow', shadow);
+	}
+
+	/** @internal */
+	override shadow(call: string, shadow: DirectionalShadowOptions | LightShadowOptions): void {
+		super.shadow(call, shadow);
+		this.noteShadowSoft((shadow as LightShadowOptions).angularSize);
 	}
 }
 
@@ -5274,8 +5301,7 @@ export class Scene implements ViewHolder {
 		// A light's flag follows the quality setting's hold, which the copy takes from the light it
 		// copies.
 		for (const [source, made] of copies)
-			if (source instanceof DirectionalLight && made instanceof DirectionalLight)
-				made.copyShadowChoices(source);
+			if (source instanceof Light && made instanceof Light) made.copyShadowChoices(source);
 		try {
 			for (const [source, made] of copies) source.animation?.copyTo(made, copies);
 		} catch (error) {
@@ -6267,7 +6293,7 @@ export class Scene implements ViewHolder {
 		const castShadows = options.castShadows === true;
 		const flags = castShadows && (!directional || this.shadowsAllowed) ? C.FLAG_CAST_SHADOWS : 0;
 		const light = this.create(kind, options, C.CORE_NO_MESH, 0, flags, 0, call, ORIGIN);
-		if (light instanceof DirectionalLight) light.rememberCastShadows(castShadows);
+		light.rememberCastShadows(castShadows);
 		const { core } = this;
 		try {
 			light.id = core.checkGrowth(core.glue.createLight(light.handle, type), call, options.name);

@@ -36,8 +36,9 @@
 // holds its cone. A point light has six tiles in a row, one per face of a cube around it. Each
 // light's record in the light list holds its first tile plus one, or 0 without one, and the
 // tiles' uniform block holds each tile's matrix with the light's biases. The tiles' filter has the
-// cascades' size, through the comparison sampler, which tests four texels against one depth and
-// blends them.
+// cascades' size: WebGPU gathers four texels at once through the non-filtering sampler, WebGL2
+// fetches each texel, and both compare the depths themselves. A light whose shadow has an angular
+// size adds a fixed blocker search and a disc of comparison taps, read from the same float atlas.
 
 /// The cascades of the main directional light's shadows, as the core writes them each frame.
 struct ShadowCascades {
@@ -77,7 +78,8 @@ struct ShadowTiles {
     /// Each tile's texel size per meter of distance from its light, the light's bias and normal
     /// bias in meters, and the light's tiles: 1 for a spot light, 6 for a point light.
     params: array<vec4f, 24>,
-    /// The filter's values for the atlas's tiles, as the cascades' `kernel` holds them.
+    /// The filter's values for the atlas's tiles, as the cascades' `kernel` holds them. The fourth
+    /// value holds the taps of a soft edge's disc.
     kernel: vec4f,
 }
 
@@ -141,11 +143,19 @@ struct ShadowSettings {
     hero: ShadowHero,
 #ifdef SUN_JOIN
     clouds: SunSoftClouds,
+    /// Each tile's light's angular size in radians across its emitting disc, or 0 for hard edges,
+    /// in groups of four for the uniform layout's sixteen-byte stride. The soft edge reads it; a
+    /// shader without the join has neither the field nor the bytes.
+    angular: array<vec4f, 6>,
 #endif
 }
 
 @group(0) @binding(6) var<uniform> shadows: ShadowSettings;
-@group(0) @binding(9) var shadow_atlas: texture_depth_2d_array;
+// The atlas is read as floats on every path, so a soft lamp edge can read its depths and
+// compare them itself. WebGL2 fetches each texel with texelFetch; WebGPU gathers four texels at
+// once through the non-filtering sampler at binding 14. A depth format binds as an
+// unfilterable-float texture on both paths (see `implementation-notes.md`).
+@group(0) @binding(9) var shadow_atlas: texture_2d_array<f32>;
 
 /// The most cascades that the main directional light has.
 const MAX_CASCADES: u32 = 4u;
@@ -663,6 +673,48 @@ fn sun_layer(
     return sun_filtered(shadows.cascades.kernel, uv, cascade, clip.z, plane);
 }
 
+/// The depths that four texels of the atlas's layer `layer` store: the texel at `first`, in whole
+/// texels from the tile's corner, the next along x, the next along y and the next along both.
+/// `size` is the texels on each side of a tile. Texels past the tile's edge read the edge's own.
+fn tile_stored(first: vec2f, layer: u32, size: f32) -> vec4f {
+#ifdef WEBGL2
+    let last = vec2i(i32(size) - 1);
+    let near = clamp(vec2i(first), vec2i(0), last);
+    let far = clamp(vec2i(first) + 1, vec2i(0), last);
+    return vec4f(
+        textureLoad(shadow_atlas, near, layer, 0).x,
+        textureLoad(shadow_atlas, vec2i(far.x, near.y), layer, 0).x,
+        textureLoad(shadow_atlas, vec2i(near.x, far.y), layer, 0).x,
+        textureLoad(shadow_atlas, far, layer, 0).x,
+    );
+#else
+    return textureGather(0, shadow_atlas, shadow_texels, (first + 1.0) / size, layer).wzxy;
+#endif
+}
+
+/// The share of the light that reaches a point at `uv` in a tile of `size` texels, comparing the
+/// four texels around it at depth `depth` with linear weights: the comparison sampler's blend,
+/// read from the atlas's floats.
+fn tile_lit(uv: vec2f, layer: u32, depth: f32, size: f32) -> f32 {
+    let at = uv * size - 0.5;
+    let first = floor(at);
+    let s = at - first;
+    let part = vec4f(
+        (1.0 - s.x) * (1.0 - s.y),
+        s.x * (1.0 - s.y),
+        (1.0 - s.x) * s.y,
+        s.x * s.y,
+    );
+    return dot(part, step(tile_stored(first, layer, size), vec4f(depth)));
+}
+
+/// The blend of the block of 2 x 2 texels from `first` on (`tile_stored`), with the weights `x` of
+/// its two columns and `y` of its two rows.
+fn tile_block(first: vec2f, x: vec2f, y: vec2f, layer: u32, depth: f32, size: f32) -> f32 {
+    let stored = tile_stored(first, layer, size);
+    return dot(x.xyxy * y.xxyy, step(stored, vec4f(depth)));
+}
+
 /// The comparison of `depth` with layer `layer` of the shadow atlas around `uv`, blended over the
 /// filter's square of texels with even weights. `kernel` holds the texels on each side of a layer,
 /// the size of one texel and the filter's square. Each sample of the comparison sampler blends four
@@ -671,44 +723,48 @@ fn sun_layer(
 /// Castaño's filter for The Witness).
 fn filtered(kernel: vec4f, uv: vec2f, layer: u32, depth: f32) -> f32 {
     let size = kernel.x;
-    let texel = kernel.y;
     let taps = kernel.z;
-    if taps < 3.0 {
-        return textureSampleCompareLevel(shadow_atlas, shadow_sampler, uv, layer, depth);
-    }
-    // The texel corner nearest to the point, and the point's place from the texel center before
-    // that corner, from 0 to 1 on each axis.
     let corner = floor(uv * size + 0.5);
     let s = uv * size + 0.5 - corner;
-    let origin = (corner - 0.5) * texel;
-    var weights: array<vec2f, 3>;
-    var offsets: array<vec2f, 3>;
-    var samples = 2u;
-    var total = 16.0;
+    let t = vec2f(1.0) - s;
+    if taps < 3.0 {
+        return tile_block(corner - 1.0, vec2f(t.x, s.x), vec2f(t.y, s.y), layer, depth, size);
+    }
     if taps < 5.0 {
-        weights[0] = 3.0 - 2.0 * s;
-        weights[1] = 1.0 + 2.0 * s;
-        offsets[0] = (2.0 - s) / weights[0] - 1.0;
-        offsets[1] = s / weights[1] + 1.0;
-    } else {
-        samples = 3u;
-        total = 144.0;
-        weights[0] = 4.0 - 3.0 * s;
-        weights[1] = vec2f(7.0);
-        weights[2] = 1.0 + 3.0 * s;
-        offsets[0] = (3.0 - 2.0 * s) / weights[0] - 2.0;
-        offsets[1] = (3.0 + s) / 7.0;
-        offsets[2] = s / weights[2] + 2.0;
+        let b = vec2f(2.0) - s;
+        let c = vec2f(1.0) + s;
+        let x0 = vec2f(t.x, b.x);
+        let y0 = vec2f(t.y, b.y);
+        let x1 = vec2f(c.x, s.x);
+        let y1 = vec2f(c.y, s.y);
+        let first = corner - 2.0;
+        let sum = tile_block(first, x0, y0, layer, depth, size)
+            + tile_block(first + vec2f(2.0, 0.0), x1, y0, layer, depth, size)
+            + tile_block(first + vec2f(0.0, 2.0), x0, y1, layer, depth, size)
+            + tile_block(first + 2.0, x1, y1, layer, depth, size);
+        return sum / 16.0;
     }
-    var sum = 0.0;
-    for (var row = 0u; row < samples; row += 1u) {
-        for (var column = 0u; column < samples; column += 1u) {
-            let at = origin + vec2f(offsets[column].x, offsets[row].y) * texel;
-            let lit = textureSampleCompareLevel(shadow_atlas, shadow_sampler, at, layer, depth);
-            sum += weights[column].x * weights[row].y * lit;
-        }
-    }
-    return sum / total;
+    let b = vec2f(3.0) - 2.0 * s;
+    let c = vec2f(4.0) - s;
+    let d = vec2f(3.0) + s;
+    let e = vec2f(1.0) + 2.0 * s;
+    let x0 = vec2f(t.x, b.x);
+    let y0 = vec2f(t.y, b.y);
+    let x1 = vec2f(c.x, d.x);
+    let y1 = vec2f(c.y, d.y);
+    let x2 = vec2f(e.x, s.x);
+    let y2 = vec2f(e.y, s.y);
+    let first = corner - 3.0;
+    var sum = tile_block(first, x0, y0, layer, depth, size);
+    sum += tile_block(first + vec2f(2.0, 0.0), x1, y0, layer, depth, size);
+    sum += tile_block(first + vec2f(4.0, 0.0), x2, y0, layer, depth, size);
+    sum += tile_block(first + vec2f(0.0, 2.0), x0, y1, layer, depth, size);
+    sum += tile_block(first + vec2f(2.0, 2.0), x1, y1, layer, depth, size);
+    sum += tile_block(first + vec2f(4.0, 2.0), x2, y1, layer, depth, size);
+    sum += tile_block(first + vec2f(0.0, 4.0), x0, y2, layer, depth, size);
+    sum += tile_block(first + vec2f(2.0, 4.0), x1, y2, layer, depth, size);
+    sum += tile_block(first + vec2f(4.0, 4.0), x2, y2, layer, depth, size);
+    return sum / 144.0;
 }
 
 /// The face of a point light's cube that a direction from the light points through, in the order
@@ -779,10 +835,133 @@ fn light_shadow(
 #endif
     // The light's shadow strength rides in the fourth value's half step past its tile count.
     let intensity = (params.w - floor(params.w)) * 2.0;
+#ifdef SUN_JOIN
+    let angular = lamp_soft_angular(first);
+    if angular > 0.0 && shadows.tiles.kernel.w > 0.5 {
+        return mix(1.0, lamp_soft_shadow(tile, clip, ndc.z, uv, params, angular, gap), intensity);
+    }
+#endif
     return mix(1.0, filtered(shadows.tiles.kernel, uv, tile, ndc.z), intensity);
 }
 
 #ifdef SUN_JOIN
+/// The taps of the fixed disc that searches for the casters of a soft lamp shadow. Twelve places
+/// over the search disc find the nearer casters without missing a small one often.
+const LAMP_SOFT_SEARCH_TAPS: u32 = 12u;
+/// The least gap, in meters, that a blocker in a soft lamp shadow counts: one that touches the
+/// receiver does not make its edge wider than a texel.
+const LAMP_SOFT_LEAST_GAP: f32 = 0.01;
+/// The most meters of gap between a soft lamp's caster and receiver that widen an edge.
+const LAMP_SOFT_GAP: f32 = 20.0;
+/// The widest radius of a soft lamp's edge, in meters.
+const LAMP_SOFT_RADIUS: f32 = 0.5;
+/// The smallest radius of a soft lamp's disc, in texels of the tile.
+const LAMP_SOFT_LEAST_TEXELS: f32 = 1.7;
+
+/// The angular size of the light that tile `tile` belongs to, from the packed angular values.
+fn lamp_soft_angular(tile: u32) -> f32 {
+    let group = shadows.angular[tile >> 2u];
+    let lane = tile & 3u;
+    return select(
+        select(select(group.w, group.z, lane == 2u), group.y, lane == 1u),
+        group.x,
+        lane == 0u,
+    );
+}
+
+/// The perspective projection's constants for the depth of a tile: the change of clip depth per
+/// unit of view depth, and its value at the far plane times that change. These recover the distance
+/// along the tile's view axis from a stored reversed depth, `m14 / (depth + m10)`.
+fn lamp_soft_projection(tile: u32) -> vec2f {
+    let m = shadows.tiles.view_proj[tile];
+    let row_z = vec3f(m[0].z, m[1].z, m[2].z);
+    let row_w = vec3f(m[0].w, m[1].w, m[2].w);
+    let m10 = -dot(row_z, row_w) / max(dot(row_w, row_w), 1e-20);
+    let m14 = m[3].z + m10 * m[3].w;
+    return vec2f(m10, m14);
+}
+
+/// The distance along the tile's view axis from its light to the surface at stored depth `depth`.
+fn lamp_soft_axis(depth: f32, projection: vec2f) -> f32 {
+    return projection.y / max(depth + projection.x, 1e-6);
+}
+
+/// The next direction of a soft lamp's disc after `turn`, a golden angle on.
+fn lamp_soft_turn(turn: vec2f) -> vec2f {
+    return vec2f(
+        turn.x * -0.737368878 - turn.y * 0.675490294,
+        turn.x * 0.675490294 + turn.y * -0.737368878,
+    );
+}
+
+/// How much of a point or spot light reaches a receiver at `clip` through the tile `tile` of the
+/// shadow atlas, with a soft edge whose radius follows the gap to the casters. `uv` is the
+/// receiver's place in the tile, `depth` its depth there, `params` the light's tile values,
+/// `angular` its angular size in radians, and `gap` its distance from the light in meters. A
+/// fixed disc of `LAMP_SOFT_SEARCH_TAPS` texel loads finds the mean gap of the blockers, the
+/// golden-angle disc of `shadows.tiles.kernel.w` comparison taps blends the edge, and the width
+/// stops at the tile's taps and the edge's cap.
+fn lamp_soft_shadow(
+    tile: u32,
+    clip: vec4f,
+    depth: f32,
+    uv: vec2f,
+    params: vec4f,
+    angular: f32,
+    gap: f32,
+) -> f32 {
+    let kernel = shadows.tiles.kernel;
+    let size = kernel.x;
+    let texel_uv = kernel.y;
+    let taps = u32(kernel.w);
+    let slope = tan(angular * 0.5);
+    let axis = max(clip.w, 1e-4);
+    let texel = max(params.x * axis, 1e-6);
+    let ratio = gap / axis;
+    let projection = lamp_soft_projection(tile);
+    let reach_texels = max(slope / max(params.x, 1e-6), LAMP_SOFT_LEAST_TEXELS);
+    let search_texels = min(reach_texels, 0.5 * f32(taps));
+    let least_axis = LAMP_SOFT_LEAST_GAP / max(ratio, 1e-4);
+    let at = uv * size;
+    let last = vec2f(size - 1.0);
+    var turn = vec2f(1.0, 0.0);
+    var gaps = 0.0;
+    var hidden = 0.0;
+    for (var k = 0u; k < LAMP_SOFT_SEARCH_TAPS; k++) {
+        let out = sqrt((f32(k) + 0.5) / f32(LAMP_SOFT_SEARCH_TAPS));
+        let place = clamp(floor(at + turn * (out * search_texels)), vec2f(0.0), last);
+        turn = lamp_soft_turn(turn);
+        let stored = textureLoad(shadow_atlas, vec2i(place), tile, 0).x;
+        let blocker_axis = lamp_soft_axis(stored, projection);
+        let away = axis - blocker_axis;
+        if away > least_axis {
+            let gap_b = away * max(ratio, 1e-4);
+            let root = sqrt(max(gap_b, LAMP_SOFT_LEAST_GAP));
+            gaps += root;
+            hidden += 1.0 / root;
+        }
+    }
+    if hidden < 1e-4 {
+        return 1.0;
+    }
+    let mean_gap = gaps / hidden;
+    let widest = min(min(LAMP_SOFT_RADIUS, slope * LAMP_SOFT_GAP), 0.5 * f32(taps) * texel);
+    let radius = clamp(slope * mean_gap, 0.0, widest);
+    let radius_texels = clamp(radius / texel, LAMP_SOFT_LEAST_TEXELS, 0.5 * f32(taps));
+    let radius_uv = radius_texels * texel_uv;
+    let low = vec2f(texel_uv * 0.5);
+    let high = vec2f(1.0 - texel_uv * 0.5);
+    var sum = 0.0;
+    var ring = vec2f(1.0, 0.0);
+    for (var k = 0u; k < taps; k++) {
+        let out = sqrt((f32(k) + 0.5) / f32(taps));
+        let place = clamp(uv + ring * (out * radius_uv), low, high);
+        ring = lamp_soft_turn(ring);
+        sum += tile_lit(place, tile, depth, size);
+    }
+    return sum / f32(taps);
+}
+
 /// The lookup that `sun_shadow` mixes, in the shaders of a scene whose sun has an angular size: the
 /// soft edges, or the fixed filter while the quality settings turn them off.
 fn sun_shadow_unmixed(relative: vec3f, mesh_normal: vec3f, face_normal: vec3f, to_light: vec3f) -> f32 {
@@ -1327,12 +1506,13 @@ fn sun_soft_hero(
     let rise = SUN_SOFT_RISE * edge / soft.x * length(row);
     var turn = vec2f(1.0, 0.0);
     var sum = vec2f(0.0);
+    let size = shadows.tiles.kernel.x;
     for (var k = 0u; k < taps_in_disc; k++) {
         let out = sqrt((f32(k) + 0.5) / soft.y);
         let at = uv + turn * (out * radius);
         turn = sun_soft_turn(turn);
-        let open = textureSampleCompareLevel(shadow_atlas, shadow_sampler, at, layer, clip.z);
-        let above = textureSampleCompareLevel(shadow_atlas, shadow_sampler, at, layer, clip.z + rise * out);
+        let open = tile_lit(at, layer, clip.z, size);
+        let above = tile_lit(at, layer, clip.z + rise * out, size);
         sum += vec2f(open, sun_soft_weight(open, above));
     }
     return sum.x / sum.y;

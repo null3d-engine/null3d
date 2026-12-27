@@ -40,7 +40,7 @@ Each table gives when to use a technique and its setting. The engine docs page `
 | Light maps | Fixed light on fixed walls, such as an interior | `assets.loadLightMap` (`api/assets#baked-light`) |
 | Reflection probes | Rooms, shaded streets and polished objects | `scene.createReflectionProbe` (`api/environment#reflection-probes`) |
 | Sun shadows | Every sunlit scene | `castShadows: true` on the directional light (`concepts/shadows`) |
-| Shadow edges that soften with distance | Tall objects in sun | `shadow: { angularSize: 0.0093 }` (`concepts/shadows#soft-edges-that-follow-the-distance`) |
+| Shadow edges that soften with distance | Tall objects in sun, street lamps at night | `shadow: { angularSize: 0.0093 }` on the sun, or 0.05 to 0.1 on a spot or point light (`concepts/shadows#soft-edges-that-follow-the-distance`) |
 | Ground that casts its own shadow | Ground meshes that are open sheets, over a cellar or under a low sun. Terrain does it by itself | `shadowSide: 'both'` on the ground's material (`concepts/shadows#ground-that-casts-shadows`) |
 | Simple shapes that cast the shadow of detailed ones | Trees and models with many triangles | `colorWrite: false`, `depthWrite: false` and `shadowSide: 'both'` on the simple shape's material (`api/materials#objects-that-only-cast-shadows`) |
 | Contact shadows | Small objects on the ground | On with the sun's shadows. `contactDistance` sets the reach (`concepts/shadows#contact-shadows`) |

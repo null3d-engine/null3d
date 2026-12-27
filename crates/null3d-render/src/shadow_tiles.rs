@@ -78,7 +78,10 @@ use null3d_core::morph::NOT_LINKED;
 use null3d_core::scene::{SceneStorage, flags};
 use null3d_core::snapshot::SCENE_TARGET;
 use null3d_core::world::{HIDDEN_RADIUS, MATRIX_FLOATS};
-use null3d_gpu::drawlist::sizes::{SHADOW_HERO_UNIFORM_BYTES, SHADOW_TILES_UNIFORM_BYTES};
+use null3d_gpu::drawlist::sizes::{
+    SHADOW_ANGULAR_BYTES, SHADOW_CLOUDS_BYTES, SHADOW_HERO_UNIFORM_BYTES,
+    SHADOW_TILES_UNIFORM_BYTES,
+};
 use null3d_gpu::drawlist::{DrawList, Op, format};
 
 use crate::camera::{Affine, Mat4, ViewDepth, multiply, view_matrix};
@@ -132,6 +135,10 @@ const NEAR_SHARE: f32 = 1e-3;
 /// tile drew.
 pub const FILTER_REACH: u32 = 3;
 
+/// The texels that a soft edge's widest disc or search reads past the point it filters. A tile of a
+/// light with an angular size keeps this many texels inside each edge instead.
+pub const SOFT_REACH: u32 = 16;
+
 /// The most tiles that draw again in one frame because a caster or a light moved, apart from
 /// tiles that hold no depth of their light yet (decision record D-61). Two point lights' cubes:
 /// the High preset's sixteen tiles and the Ultra preset's twenty-four take two frames at most.
@@ -182,6 +189,8 @@ struct TileKey {
     direction: [f32; 3],
     angle: f32,
     range: f32,
+    /// True while the light's edges draw soft, which widens the tile's view to hold their disc.
+    soft: bool,
     layers: u32,
 }
 
@@ -215,7 +224,12 @@ impl TileShape {
         } else {
             (light.direction, light.angle.min(MAX_HALF_ANGLE).tan())
         };
-        let margin = 1.0 - 2.0 * FILTER_REACH as f32 / size.max(4 * FILTER_REACH) as f32;
+        let reach = if light.angular_size > 0.0 {
+            SOFT_REACH
+        } else {
+            FILTER_REACH
+        };
+        let margin = 1.0 - 2.0 * reach as f32 / size.max(4 * reach) as f32;
         Self {
             axes: view_axes(direction),
             half_tan: half_tan / margin,
@@ -266,8 +280,8 @@ pub struct TileUniform {
     /// Each tile's texel size per meter of distance from its light, its light's bias and normal
     /// bias in meters, and the tiles of its light: 1 for a spot light, 6 for a point light.
     pub params: [[f32; 4]; MAX_TILES],
-    /// The texels on each side of a tile, the size of one texel in texture coordinates, and the
-    /// texels on each side of the shadow filter's square.
+    /// The texels on each side of a tile, the size of one texel in texture coordinates, the
+    /// texels on each side of the shadow filter's square, and the taps of a soft edge's disc.
     pub kernel: [f32; 4],
 }
 
@@ -282,6 +296,38 @@ impl Default for TileUniform {
 }
 
 const _: () = assert!(std::mem::size_of::<TileUniform>() == SHADOW_TILES_UNIFORM_BYTES as usize);
+
+/// The spot and point lights' angular sizes, laid out at the end of the soft-edge join's
+/// `ShadowSettings` block so a shader without the join keeps the block it had.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct TileAngular {
+    /// Four tiles' angular sizes in radians, packed for the uniform layout's sixteen-byte stride.
+    pub values: [[f32; 4]; MAX_TILES / 4],
+}
+
+const _: () = assert!(std::mem::size_of::<TileAngular>() == SHADOW_ANGULAR_BYTES as usize);
+
+impl TileAngular {
+    /// The uniform as bytes, for an upload.
+    pub fn as_bytes(&self) -> &[u8] {
+        // SAFETY: the struct is `repr(C)` and made only of `f32`s, so it has no padding, and any
+        // bytes of it are initialized.
+        unsafe {
+            std::slice::from_raw_parts(
+                (self as *const Self).cast::<u8>(),
+                std::mem::size_of::<Self>(),
+            )
+        }
+    }
+
+    /// True while every tile's angular size is 0.
+    fn is_zero(&self) -> bool {
+        self.values
+            .iter()
+            .all(|group| group.iter().all(|&value| value == 0.0))
+    }
+}
 
 /// The sun's hero tile as receivers read it, laid out as the shaders' `ShadowHero` structure.
 #[repr(C)]
@@ -423,6 +469,10 @@ pub struct ShadowTiles {
     uniform: TileUniform,
     /// The uniform that the GPU holds, or `None` before the first upload.
     held: Option<TileUniform>,
+    /// Each tile's light's angular size, at the tail of the join's shadow settings block.
+    angular: TileAngular,
+    /// The angular sizes that the GPU holds, or `None` before the first upload.
+    held_angular: Option<TileAngular>,
     /// The sun's hero tile, which takes the last layer while the light names a hero.
     hero: HeroSlot,
     /// True when the frame planned last had a hero, so a change makes the atlas again.
@@ -462,6 +512,8 @@ impl ShadowTiles {
             ranked: Vec::new(),
             uniform: TileUniform::default(),
             held: None,
+            angular: TileAngular::default(),
+            held_angular: None,
             hero: HeroSlot::default(),
             hero_on: false,
             hero_uniform: HeroUniform::default(),
@@ -532,6 +584,7 @@ impl ShadowTiles {
         input: &FrameInput<'_>,
         settings: TileSettings,
         filter: u32,
+        soft_taps: u32,
         camera: Option<&ViewFrame>,
         meshes: &MeshStorage,
         sways: &dyn Fn(u32) -> bool,
@@ -575,8 +628,9 @@ impl ShadowTiles {
         self.mark_posed_casters(input, shadows, meshes, sways);
         self.mark_moved_batches(input, shadows);
         self.uniform = TileUniform::default();
+        self.angular = TileAngular::default();
         let size = shape.size as f32;
-        self.uniform.kernel = [size, 1.0 / size, filter as f32, 0.0];
+        self.uniform.kernel = [size, 1.0 / size, filter as f32, soft_taps as f32];
         let mut fresh = 0;
         for k in 0..self.lit.len() {
             let lit = self.lit[k];
@@ -594,9 +648,11 @@ impl ShadowTiles {
                     direction: light.direction,
                     angle: light.angle,
                     range: light.range,
+                    soft: light.angular_size > 0.0,
                     layers: light.layers,
                 };
                 self.uniform.view_proj[tile] = view.view_proj;
+                self.angular.values[tile / 4][tile % 4] = light.angular_size;
                 // The tile count shares the fourth value with the light's shadow intensity, which
                 // takes half a step each: the count is the whole part and the intensity twice the
                 // rest, so neither needs a value of its own.
@@ -820,6 +876,17 @@ impl ShadowTiles {
             list.push(Op::WriteBuffer, &[uniform, offset, at, bytes])?;
             self.held = Some(self.uniform);
         }
+        // The soft-edge join's angular sizes follow the clouds, on the joined shaders alone.
+        let angular = tiles && (self.held_angular.is_some() || !self.angular.is_zero());
+        if angular && self.held_angular.as_ref() != Some(&self.angular) {
+            let (at, bytes) = arena.push(self.angular.as_bytes())?;
+            let angular_offset = offset
+                + SHADOW_TILES_UNIFORM_BYTES
+                + SHADOW_HERO_UNIFORM_BYTES
+                + SHADOW_CLOUDS_BYTES;
+            list.push(Op::WriteBuffer, &[uniform, angular_offset, at, bytes])?;
+            self.held_angular = Some(self.angular);
+        }
         // A hero that the light turned off writes its cleared values once, so receivers stop
         // reading its layer.
         let hero = self.hero.key.is_some() || self.held_hero.is_some();
@@ -856,6 +923,7 @@ impl ShadowTiles {
         });
         self.hero = HeroSlot::default();
         self.held = None;
+        self.held_angular = None;
         self.held_hero = None;
         self.last_new_pipeline = 0;
     }
@@ -1001,6 +1069,7 @@ impl ShadowTiles {
                             direction: [0.0; 3],
                             angle: 0.0,
                             range: 0.0,
+                            soft: false,
                             layers: 0,
                         });
                         slot.clean = false;
@@ -1505,6 +1574,7 @@ mod tests {
             bias: 0.5,
             normal_bias: 1.0,
             intensity: 1.0,
+            angular_size: 0.0,
             layers: 1,
         }
     }
@@ -1585,6 +1655,42 @@ mod tests {
         let row = (m[0] * m[0] + m[4] * m[4] + m[8] * m[8]).sqrt();
         let texel = 2.0 * w * uniform.target_size[2] / row;
         assert!((texel - 4.0 * view.texel_per_meter).abs() < 1e-6, "{texel}");
+    }
+
+    #[test]
+    fn a_soft_spot_tile_holds_the_cone_with_the_soft_reach_to_spare() {
+        let mut light = spot([0.0, -1.0, 0.0], 0.5);
+        light.angular_size = 0.05;
+        let at = [2.0, 5.0, -1.0];
+        let view = TileView::of(&light, 0, at, 256);
+        let inside = 1.0 - 2.0 * SOFT_REACH as f32 / 256.0;
+        let (sin, cos) = 0.5f32.sin_cos();
+        let edge = [at[0] + 6.0 * sin, at[1] - 6.0 * cos, at[2]];
+        let [x, y, depth] = project(&view.view_proj, edge);
+        let largest = x.abs().max(y.abs());
+        assert!((largest - inside).abs() < 1e-4, "{x} {y}");
+        assert!((0.0..1.0).contains(&depth));
+        let half_tan = 0.5f32.tan() / inside;
+        assert!((view.texel_per_meter - 2.0 * half_tan / 256.0).abs() < 1e-7);
+    }
+
+    #[test]
+    fn the_tile_projection_gives_the_light_space_distance_of_a_stored_depth() {
+        let light = spot([0.0, -1.0, 0.0], 0.5);
+        let at = [2.0, 5.0, -1.0];
+        let view = TileView::of(&light, 0, at, 256);
+        let m = &view.view_proj;
+        let row_z = [m[2], m[6], m[10]];
+        let row_w = [m[3], m[7], m[11]];
+        let dot = |a: [f32; 3], b: [f32; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+        let m10 = -dot(row_z, row_w) / dot(row_w, row_w);
+        let m14 = m[14] + m10 * m[15];
+        for distance in [0.5f32, 2.0, 4.0, 8.0] {
+            let point = [at[0], at[1] - distance, at[2]];
+            let [_, _, depth] = project(m, point);
+            let axis = m14 / (depth + m10);
+            assert!((axis - distance).abs() < 1e-4, "{axis} at {distance}");
+        }
     }
 
     #[test]

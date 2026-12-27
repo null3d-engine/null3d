@@ -49,6 +49,29 @@ const LIT_GLSL = (await buildsOf(SAMPLES[1]))
 	.flatMap((build) => Object.values(build.glsl ?? {}))
 	.find((program) => program.fragment.source.includes(' sun_shadow_unmixed(')) as GlslProgram;
 
+/** The smallest built build of `kind` that reads both the sun's shadow and a lamp's. */
+async function lampHost(kind: 'wgsl' | 'glsl'): Promise<ShaderVariants[string]> {
+	const textOf = (build: ShaderVariants[string]) =>
+		kind === 'wgsl'
+			? [build.wgsl?.source ?? '']
+			: Object.values(build.glsl ?? {}).map((program) => program.fragment.source);
+	const files = builtModules(FOLDER)
+		.filter((name) => name.includes(kind))
+		.sort((a, b) => statSync(join(FOLDER, a)).size - statSync(join(FOLDER, b)).size);
+	for (const name of files) {
+		const text = readFileSync(join(FOLDER, name), 'utf8');
+		if (!text.includes('light_shadow(')) continue;
+		for (const build of Object.values(await buildsOf(name)))
+			if (
+				textOf(build).some(
+					(source) => / light_shadow\(/.test(source) && source.includes(' sun_shadow_unmixed('),
+				)
+			)
+				return build;
+	}
+	throw new Error(`no built ${kind} module receives both sun and lamp shadows`);
+}
+
 /** The text of the function `name` in a built shader. */
 function functionOf(source: string, name: string): string {
 	const text = new RegExp(
@@ -75,10 +98,12 @@ describe('the soft edges in the built shaders', () => {
 		expect(joined).toContain(LIT.source.slice(end, LIT.source.indexOf('fn sun_shadow_unmixed(')));
 		expect(joined.split('fn sun_shadow_unmixed(').length).toBe(2);
 		expect(joined).toContain('fn sun_soft_fixed(');
-		const own = functionOf(LIT.source, 'sun_shadow');
-		const after = LIT.source.slice(LIT.source.indexOf(own) + own.length);
-		expect(joined.endsWith(after)).toBe(true);
 		expect(functionOf(joined, 'sun_shadow')).toContain('sun_soft_clouds(');
+		// The join also replaces the lamp lookup, which follows the sun's lookup in the shader.
+		const local = functionOf(LIT.source, 'light_shadow');
+		const after = LIT.source.slice(LIT.source.indexOf(local) + local.length);
+		expect(joined.endsWith(after)).toBe(true);
+		expect(functionOf(joined, 'light_shadow')).toContain('lamp_soft_shadow(');
 	});
 
 	test('refuse a shader without the lookup, with another one, or with a name of theirs', () => {
@@ -95,6 +120,22 @@ describe('the soft edges in the built shaders', () => {
 		expect(refusal(`${LIT.source}\nfn sun_soft_disc() {\n}\n`)).toThrow(
 			'it already declares sun_soft_disc',
 		);
+	});
+});
+
+describe('the soft edge of a point or spot lamp', () => {
+	test('joins the lamp shadow lookup and its own helpers', async () => {
+		const wgsl = (await lampHost('wgsl')).wgsl as WgslShader;
+		const joined = joiners.wgsl.join(wgsl.source);
+		expect(joined.match(/fn lamp_soft_shadow\(/g)).toHaveLength(1);
+		expect(functionOf(joined, 'light_shadow')).toContain('lamp_soft_shadow(');
+		const glsl = Object.values((await lampHost('glsl')).glsl ?? {}).find(
+			(program) =>
+				/ light_shadow\(/.test(program.fragment.source) &&
+				program.fragment.source.includes(' sun_shadow_unmixed('),
+		) as GlslProgram;
+		const glslJoined = joiners.glsl.joinStage(glsl.fragment);
+		expect(glslJoined.source).toContain('lamp_soft_shadow(');
 	});
 });
 

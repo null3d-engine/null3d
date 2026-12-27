@@ -13,6 +13,7 @@ import {
 	type PointLight,
 	quat,
 	type SketchContext,
+	type SpotLight,
 	type Texture,
 } from '@null3d/engine';
 import { type GroundMaps, type GroundPicture, groundPicture } from '@null3d/engine/ground';
@@ -5195,6 +5196,12 @@ export function windowsLit(lit: boolean, hours: number): number {
 const POOL_COUNT = 32;
 const POOL_RANGE = 12;
 const POOL_LUMEN = 45;
+/** The lamps nearest the camera that also cast a soft shadow down their street. */
+const SHADOWED_LAMPS = 2;
+/** The share of a lamp's light that its shadowed spot contributes. */
+const SHADOWED_SHARE = 0.35;
+/** The soft edge's angle across the lamp's glowing globe, in radians. */
+const SHADOWED_ANGLE = 0.08;
 /** How far the camera may move, in meters, before the pool takes the lamps nearest it again. */
 const POOL_STEP = 4;
 
@@ -5308,6 +5315,17 @@ function createTownNight(ctx: SketchContext, count = POOL_COUNT): TownNight & Ni
 			castShadows: false,
 		}),
 	);
+	const shadowed = Array.from({ length: Math.min(SHADOWED_LAMPS, pool) }, () =>
+		scene.createSpotLight({
+			color: [...LAMP_GLOW],
+			intensity: 0,
+			range: POOL_RANGE,
+			angle: 1.15,
+			penumbra: 0.6,
+			castShadows: true,
+			shadow: { angularSize: SHADOWED_ANGLE },
+		}),
+	);
 	/** The lamps that the pool holds, from the nearest on. */
 	let held: typeof places = [];
 	let at: [number, number, number] | undefined;
@@ -5335,6 +5353,7 @@ function createTownNight(ctx: SketchContext, count = POOL_COUNT): TownNight & Ni
 			panes?.setUniform('glow', lit ? ROOM_GLOW * lamps : 0);
 			if (!lit) {
 				for (const light of lights) light.setVisible(false);
+				for (const light of shadowed) light.setVisible(false);
 				return;
 			}
 			if (!at || Math.hypot(at[0] - eye[0], at[1] - eye[1], at[2] - eye[2]) > POOL_STEP) {
@@ -5351,6 +5370,17 @@ function createTownNight(ctx: SketchContext, count = POOL_COUNT): TownNight & Ni
 				light.setVisible(true);
 				light.setPosition(place.x, place.y + 3.8, place.z);
 				light.setIntensity(POOL_LUMEN * lamps * place.share);
+			}
+			for (let i = 0; i < shadowed.length; i++) {
+				const light = shadowed[i] as SpotLight;
+				const place = held[i];
+				if (!place) {
+					light.setVisible(false);
+					continue;
+				}
+				light.setVisible(true);
+				light.setPosition(place.x, place.y + 3.8, place.z);
+				light.setIntensity(POOL_LUMEN * lamps * place.share * SHADOWED_SHARE);
 			}
 		},
 	};

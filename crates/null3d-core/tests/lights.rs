@@ -152,11 +152,19 @@ fn point_and_spot_lights_that_cast_shadows_list_where_they_stand_in_view_or_not(
         .lights
         .set_value(spot, value::SHADOW_BIAS, 2.0)
         .unwrap();
+    world
+        .lights
+        .set_value(spot, value::SHADOW_ANGULAR_SIZE, 0.07)
+        .unwrap();
     world.commands.push(Command::set_layers(spot_object, 0b11));
     // A point light behind the camera casts too, but the view does not see it.
     let behind_object = world.object([0.0, 0.0, 30.0], NO_TURN, Handle::NONE, shadowed);
     let behind = world.lights.create(behind_object, kind::POINT).unwrap();
     world.lights.set_value(behind, value::RANGE, 1.0).unwrap();
+    world
+        .lights
+        .set_value(behind, value::SHADOW_ANGULAR_SIZE, 0.05)
+        .unwrap();
     // Lights without the flag, and directional lights with it, list nothing here.
     let plain = world.ranged(kind::POINT, [0.0, 0.0, -5.0], 2.0);
     let sun = world.object([0.0; 3], NO_TURN, Handle::NONE, shadowed);
@@ -172,6 +180,7 @@ fn point_and_spot_lights_that_cast_shadows_list_where_they_stand_in_view_or_not(
     assert_close(s.direction, [0.0, -1.0, 0.0]);
     assert_eq!((s.angle, s.range), (0.5, 8.0));
     assert_eq!((s.bias, s.normal_bias), (2.0, 0.02));
+    assert_eq!(s.angular_size, 0.07);
     assert_eq!(s.layers, 0b11);
     assert_eq!(
         *b,
@@ -189,6 +198,7 @@ fn point_and_spot_lights_that_cast_shadows_list_where_they_stand_in_view_or_not(
             bias: 0.01,
             normal_bias: 0.02,
             intensity: 1.0,
+            angular_size: 0.05,
             layers: DEFAULT_LAYERS,
         }
     );

@@ -2017,9 +2017,13 @@ pub mod sizes {
     pub const SHADOW_CLOUDS_BYTES: u32 = 80;
     pub const SHADOW_CLOUDS_OFFSET: u32 =
         SHADOW_UNIFORM_BYTES + SHADOW_TILES_UNIFORM_BYTES + SHADOW_HERO_UNIFORM_BYTES;
-    /// Bytes of the frame's shadow settings: the cascades' block, the tiles' block, the hero's and
-    /// the clouds', one binding of the frame's group (D-146).
-    pub const SHADOW_SETTINGS_BYTES: u32 = SHADOW_CLOUDS_OFFSET + SHADOW_CLOUDS_BYTES;
+    /// Bytes of the spot and point lights' angular sizes: four values for each of the 24 tiles.
+    pub const SHADOW_ANGULAR_BYTES: u32 = 96;
+    /// Where the lights' angular sizes follow the clouds' block, for the soft-edge join alone.
+    pub const SHADOW_ANGULAR_OFFSET: u32 = SHADOW_CLOUDS_OFFSET + SHADOW_CLOUDS_BYTES;
+    /// Bytes of the frame's shadow settings: the cascades' block, the tiles' block, the hero's, the
+    /// clouds' and the soft lamps' angular sizes, one binding of the frame's group (D-146).
+    pub const SHADOW_SETTINGS_BYTES: u32 = SHADOW_ANGULAR_OFFSET + SHADOW_ANGULAR_BYTES;
     /// Bytes of the background's uniform block: ten vectors, which the cube map, the sky, a plain
     /// color and a sky layer's sun visibility read (see `null3d_render::background`).
     pub const BACKGROUND_UNIFORM_BYTES: u32 = 160;

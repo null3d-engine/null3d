@@ -1,13 +1,14 @@
-// Puts the soft edges of the sun's shadow, and the shadows of the sky's clouds, into the shaders of a
-// scene's materials, as text. The thread that draws loads this module, and the shader file that holds
-// the functions, the first time a scene's sun has an angular size or its clouds cast shadows
-// (`sun-join.ts`), so other pages download neither.
+// Puts the soft edges of the sun's and lamps' shadows, and the shadows of the sky's clouds, into the
+// shaders of a scene's materials, as text. The thread that draws loads this module, and the shader
+// file that holds the functions, the first time a scene's sun or a lamp has an angular size or its
+// clouds cast shadows (`sun-join.ts`), so other pages download neither.
 //
 // The shader file is a build of the library's shadow functions in their SUN_JOIN form. A join gives
-// a shader every item there whose name starts with `sun_soft_`, and the functions that `REPLACED` names
-// in place of the shader's own. Those items call the shader's other shadow functions, so a join
-// first checks that the shader has each of them with the same text. It finds every item by its name
-// and refuses a shader that lacks one, so a shader never draws with a part of the join.
+// a shader every item there whose name starts with `sun_soft_` or `lamp_soft_`, and the functions
+// that `REPLACED` names in place of the shader's own. Those items call the shader's other shadow
+// functions, so a join first checks that the shader has each of them with the same text. It finds
+// every item by its name and refuses a shader that lacks one, so a shader never draws with a part of
+// the join. A shader without local lights takes only the sun's part.
 
 import type { GlslStage, ShaderVariants } from '../generated/shaders';
 
@@ -27,13 +28,18 @@ const CONTACT = /\bcontact(?:_\d+)?\b/g;
  * The shader's own functions that the join replaces. On WebGL2, the function that compares four
  * texels then reads their depths itself, because one texture unit cannot serve both ways to read.
  */
-const REPLACED = { wgsl: [ENTRY, MIXED], glsl: ['sun_texels', ENTRY, MIXED] } as const;
+const REPLACED = {
+	wgsl: [ENTRY, MIXED, LOCAL],
+	glsl: ['sun_texels', ENTRY, MIXED, LOCAL],
+} as const;
 
 /** The join's copy of the function that `ENTRY` names, which draws while the settings turn soft edges off. */
 const FIXED = 'sun_soft_fixed';
 
 /** The start of the name of each item that only a join has. */
-const OWN = /^sun_soft_|^SunSoft[A-Z]|^SUN_SOFT_/;
+// The soft lamp code reads `tile_lit`, which no shader without SUN_JOIN calls, so the join adds it
+// with its own helpers.
+const OWN = /^sun_soft_|^SunSoft[A-Z]|^SUN_SOFT_|^lamp_soft_|^LampSoft[A-Z]|^LAMP_SOFT_|^tile_lit$/;
 
 /** The struct of the frame's shadow settings, which the join's build ends with values of its own. */
 const SETTINGS = 'ShadowSettings';
@@ -49,6 +55,9 @@ const STRUCT = /^struct (\w+) \{\n[\s\S]*?\n\};?$/gm;
 const CONSTANT = /^const (?:(?:highp )?\w+(?:\[\d+\])* )?(\w+)(?::| =)[^\n]*;$/gm;
 /** The names in a text. */
 const NAMES = /\b[A-Za-z_]\w*/g;
+
+/** The join's own lamp items, which a shader without local lights does not take. */
+const LAMP_OWN = /^lamp_soft_|^LampSoft[A-Z]|^LAMP_SOFT_/;
 
 /** An item of a built shader: its text and where it starts. */
 interface Item {
@@ -114,6 +123,7 @@ export class SunJoiner {
 	/** `source`, a shader that receives shadows, with the soft edges. Throws when they do not fit it. */
 	join(source: string): string {
 		const host = itemsOf(source, FUNCTION);
+		const local = host.has(LOCAL);
 		const refuse = (why: string): never => {
 			throw new Error(`the soft shadow edges do not fit a shader: ${why}`);
 		};
@@ -125,7 +135,8 @@ export class SunJoiner {
 		const { text: old, at: start } = settings as Item;
 		const constants = itemsOf(source, CONSTANT);
 		for (const [name, text] of this.shared)
-			if (constants.get(name)?.text !== text) refuse(`its constant ${name} is another one`);
+			if (constants.get(name)?.text !== text && !(name === 'LOCAL_BIAS_FLOOR' && !local))
+				refuse(`its constant ${name} is another one`);
 		const fixed = plain(this.functions.get(FIXED)?.text ?? '').replaceAll(FIXED, ENTRY);
 		// GLSL declares a struct before the struct that holds it, so the join's own come first.
 		let joined = `${source.slice(0, start)}${this.head}${this.settings}`;
@@ -135,9 +146,11 @@ export class SunJoiner {
 		let waiting = '';
 		for (const [name, item] of this.functions) {
 			if (OWN.test(name)) {
+				if (!local && LAMP_OWN.test(name)) continue;
 				waiting += `${item.text}\n\n`;
 				continue;
 			}
+			if (name === LOCAL && !local) continue;
 			const own = host.get(name);
 			if (!own) refuse(`it has no function ${name}`);
 			const { text, at } = own as Item;
@@ -148,7 +161,8 @@ export class SunJoiner {
 				copied = at + text.length;
 				waiting = '';
 			} else if (plain(text) !== plain(item.text)) refuse(`its function ${name} is another one`);
-			if (name === MIXED) break;
+			if (name === MIXED && !local) break;
+			if (name === LOCAL) break;
 		}
 		return joined + source.slice(copied);
 	}

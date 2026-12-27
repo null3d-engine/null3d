@@ -224,6 +224,8 @@ export default defineSketch(({ scene }) => {
 
 `angularSize` is the angle across the light's disc in radians, from 0 to 0.2. The real sun is 0.0093. A larger value gives the wider edges of a hazy sky. Set it for a low sun too: with hard edges, a long shadow's edge on a slope can break into comb teeth, and 0.0093 smooths them. 0.02 is the largest size that looks clean. Above it, the widest edges can show ripples. The default, 0, keeps the fixed [filter](#filtering).
 
+Point and spot lights take the same `angularSize` on their `shadow` option and `setShadow`. Their glowing part is a disc, so its edges soften with the gap to the casters in the same way. A 0.2 m lamp globe 3 m from a surface is about 0.067 rad across from there. A soft lamp's edge stops growing at a gap of 20 m or a width of 0.5 m, whichever comes first, and its disc takes at most half the `softShadowSamples` taps in the tile's texels, so a wider edge uses the tile's full reach. The tile keeps room for the disc beside its casters, which makes its texels about 3% larger than a hard lamp's on a 1,024-texel tile.
+
 The width of an edge is a length in the world: the gap to the caster times the angle. It stays the same in every cascade. It stops growing at a gap of 100 m or a width of 1 m, whichever comes first. An edge never gets narrower than the blur that hides the map's texels, about 2 texels of the cascade on each side.
 
 A shadow map holds one depth for each texel. So a low thing inside the wide edge of a high thing's shadow, such as a curb below a roof's edge, can show faint light in its own shade. Sizes above 0.02 show it most.
@@ -232,7 +234,7 @@ The `softShadowSamples` quality setting gives the number of samples that blend e
 
 The shader code of soft edges downloads the first time a light asks for them. The first frame waits for it when you set `angularSize` as you create the light. When you set it later, the shadows keep hard edges for a moment while the engine builds the materials' shaders in the background. On WebGL2 without `KHR_parallel_shader_compile`, as in Chrome on some Android phones, the shaders build one before each frame, and the materials in view change first. A scene without an `angularSize` downloads none of it.
 
-The light's [hero shadow](#a-hero-shadow) softens in the same way. Spot and point lights keep the fixed filter.
+The light's [hero shadow](#a-hero-shadow) softens in the same way. A soft lamp uses the same joined code, so a scene with no `angularSize` on its sun or lamps downloads none of it. On Low, `softShadowSamples` is 0 and every light keeps the fixed filter.
 
 ## Shadows of the clouds
 
@@ -640,7 +642,7 @@ Both keep the shadow map as a depth texture array of 16-bit depths, `depth16unor
 
 A tile's view is a perspective view, which spends most of its depth's steps near its light. In 16 bits, one step near a tile's far end would be about 1.5% of the distance from the light: 15 cm at 10 m.
 
-The atlas is read with the GPU's depth comparison, which blends the tests of the four nearest texels, and the filter blends several comparisons. On WebGL2 the shaders read it as a `sampler2DArrayShadow` through a comparison sampler. The directional light's filter reads the depths of the shadow map's texels and compares them itself. WebGPU reads four texels at once.
+The atlas's depths are read as floats on every path, as the directional light's shadow map is: WebGPU gathers four texels at once with `textureGather`, and WebGL2 fetches each texel with `texelFetch`. The shaders blend the comparisons themselves across the four nearest texels, and the filter blends several comparisons. A soft lamp edge uses the same float depths to find the casters' distance.
 
 WebGL2's shading language has no such read, so there it reads each texel on its own. Each comparison on WebGL2 reads the map at its own level, which Apple's GPUs run faster than a read at a set level.
 
