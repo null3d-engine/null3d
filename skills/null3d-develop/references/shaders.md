@@ -117,7 +117,7 @@ const stripes = materials.shader({
 stripes.set({ roughness: 0.4 });
 ```
 
-Materials from the same WGSL share one shader and its pipelines. Make one WGSL per look, and many materials from it.
+Materials from the same WGSL share one shader and its pipelines. Make one WGSL per look, and many materials from it. Each new WGSL, and each new set of fixed options on it, is one more program that a phone compiles on a first visit (`references/performance.md` section 13, "Content that costs builds").
 
 `s.alpha` works with the material's `alphaMode`: `'mask'` draws nothing below `alphaCutoff`, `'hash'` draws a share of the surface that the alpha sets, and `'blend'` blends the surface over what lies behind it, in the transparent pass. A masked material cuts its shadow and its motion too, because its caster and its motion build run the same surface function with the same inputs. `alphaToCoverage` and the `'hash'` mode need WGSL that sets or reads `s.alpha`; without it they throw E1217.
 
