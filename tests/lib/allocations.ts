@@ -23,7 +23,7 @@ export interface SamplingPlan {
 	warmUpRuns: number;
 	/** Iterations of each short run. */
 	warmUpIterations: number;
-	/** Iterations while the profiler samples. */
+	/** Iterations while the profiler samples, in each stretch of a round. */
 	sampledIterations: number;
 	/** The source files whose allocations count, by their address. */
 	counted: RegExp;
@@ -33,8 +33,10 @@ export interface SamplingPlan {
 	 */
 	pauseEngine?: boolean;
 	/**
-	 * Bytes per iteration that end the check at once when a place reaches them. Without it, the check
-	 * samples such a place again after more warm-up.
+	 * Bytes per iteration that end the check at once when a place reaches them in both stretches of a
+	 * round. A round then samples two stretches, one after the other. In one stretch alone they are a
+	 * single event, such as fast code that the browser installs late, and the check samples the place
+	 * again after more warm-up, as it does without this value.
 	 */
 	endAt?: number;
 }
@@ -70,7 +72,7 @@ const SAMPLING_INTERVAL = 64;
  */
 const MAX_BYTES_PER_ITERATION = 0.01;
 
-/** The bytes that each place in the counted files allocated, by its function and line. */
+/** Adds the bytes that each place in the counted files allocated, by its function and line. */
 function placesIn(node: ProfileNode, counted: RegExp, found: Map<string, number>): void {
 	const { functionName, url, lineNumber } = node.callFrame;
 	if (node.selfSize > 0 && counted.test(url)) {
@@ -98,26 +100,33 @@ export async function allocatingPlaces(
 		});
 	const cdp = await page.context().newCDPSession(page);
 	await cdp.send('HeapProfiler.enable');
+	const { endAt = Number.POSITIVE_INFINITY, sampledIterations } = plan;
+	const stretches = plan.endAt === undefined ? 1 : 2;
 	let over: Allocation[] = [];
 	for (let round = 0; round < ROUNDS; round++) {
 		await runLoop(plan.warmUpIterations, plan.warmUpRuns);
 		await page.waitForTimeout(OPTIMIZE_MS);
-		// Garbage that an iteration makes dies young, so the profiler must keep the samples that
-		// collections free.
-		await cdp.send('HeapProfiler.startSampling', {
-			samplingInterval: SAMPLING_INTERVAL,
-			includeObjectsCollectedByMinorGC: true,
-			includeObjectsCollectedByMajorGC: true,
-		});
-		await runLoop(plan.sampledIterations, 1);
-		const { profile } = await cdp.send('HeapProfiler.stopSampling');
-		const found = new Map<string, number>();
-		placesIn(profile.head as ProfileNode, plan.counted, found);
-		over = [...found]
-			.map(([place, bytes]) => ({ place, bytesPerIteration: bytes / plan.sampledIterations }))
+		const samples: Map<string, number>[] = [];
+		for (let stretch = 0; stretch < stretches; stretch++) {
+			// Garbage that an iteration makes dies young, so the profiler must keep the samples that
+			// collections free.
+			await cdp.send('HeapProfiler.startSampling', {
+				samplingInterval: SAMPLING_INTERVAL,
+				includeObjectsCollectedByMinorGC: true,
+				includeObjectsCollectedByMajorGC: true,
+			});
+			await runLoop(sampledIterations, 1);
+			const { profile } = await cdp.send('HeapProfiler.stopSampling');
+			const found = new Map<string, number>();
+			placesIn(profile.head as ProfileNode, plan.counted, found);
+			samples.push(found);
+		}
+		const each = (place: string) =>
+			samples.map((found) => (found.get(place) ?? 0) / sampledIterations);
+		over = [...new Set(samples.flatMap((found) => [...found.keys()]))]
+			.map((place) => ({ place, bytesPerIteration: Math.max(...each(place)) }))
 			.filter(({ bytesPerIteration }) => bytesPerIteration > MAX_BYTES_PER_ITERATION);
-		const { endAt = Number.POSITIVE_INFINITY } = plan;
-		if (over.length === 0 || over.some((place) => place.bytesPerIteration >= endAt)) break;
+		if (over.length === 0 || over.some(({ place }) => Math.min(...each(place)) >= endAt)) break;
 	}
 	return over;
 }
