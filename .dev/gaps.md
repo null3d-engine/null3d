@@ -94,7 +94,7 @@ Each line gives the feature, the pages that cover it, and the workaround, where 
 - An official Rapier adapter, `@null3d/rapier`. The `physics` entry. Run the physics library in the sketch worker.
 
 - Creek's near spray. The showcase cloud's bright mist at the west fall's foot draws up to 30 levels too dark, so the opening view's grain check reads 5.5 levels from its reference against a limit of 2. The error is that one bright patch; the far sea and the rest of the view match. The owner accepted it as an open gap with the cloud's grain work.
-- Creek's cloud near the west wall. Seen from the island with the hanging plants, a thin line marks where a near billow ends against the mist behind it. The step across it is 3% of brightness at Midday, up to 9% at Golden and 7% at Night. Giving the billow's top the light of the mist did not lower it. No workaround.
+- Creek's cloud near the west wall. Seen from the island with the hanging plants, a thin line marks where a near billow ends against the mist behind it. The step across it is 3% of brightness at Midday, 4% in the morning, up to 9% at Golden and at Night, and 11% at Dawn and Dusk. The far wall ends there on a short shelf in the cloud, and at Golden a dark strip stands beside it. No workaround.
 
 ## Decided limits
 
