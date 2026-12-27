@@ -232,7 +232,7 @@ fn pick_color(key: u32) -> vec4f {
 #endif
 #import null3d::vertex::{mesh_position, mesh_second_uv, mesh_uv}
 #ifdef MAPS
-#import null3d::noise::{value2, value3}
+#import null3d::noise::{value3}
 #import null3d::mesh::{map_layer, map_ready, map_unit, straight_texel, world_direction}
 #import null3d::mesh::{material_light_map_direction, material_light_map_uv}
 #import null3d::mesh::{MapUvRows, material_map_uv, material_occlusion_direct, material_surface_masks}
@@ -1447,13 +1447,13 @@ fn surface_mask_rules(texture: vec4f, field: vec2f, world: vec3f, normal: vec3f)
     let vertical = 1.0 - abs(normal.y);
     let broad = value3(world * 0.42 + vec3f(3.1, 7.7, 1.3));
     let fine = value3(world * 2.7 + vec3f(11.3, 5.2, 9.1));
-    let streak = value2(vec2f(world.x * 1.35 + world.z * 0.77, world.y * 0.16));
+    let streak = value3(vec3f(world.x * 1.1 + world.z * 0.35, world.y * 0.16, world.z * 1.0 - world.x * 0.35));
     let streak_flow = smoothstep(0.38, 0.8, streak * (0.35 + 1.05 * vertical));
-    let top = smoothstep(0.38, 0.82, normal.y * (0.55 + 0.45 * broad) * (0.75 + 0.25 * texture.r));
+    let top = smoothstep(0.38, 0.82, normal.y * (0.55 + 0.45 * broad) * (1.0 - 0.25 * texture.r));
     let low = smoothstep(0.38, 0.92, lowness * (0.58 + 0.42 * broad));
     let moss = amount_moss * top;
     let dirt = amount_dirt * clamp(low + cavity * smoothstep(0.2, 0.7, lowness + 0.18) * 0.6, 0.0, 1.0);
-    let rust = amount_rust * smoothstep(0.22, 0.75, porosity) * streak_flow * (0.65 + 0.35 * fine);
+    let rust = amount_rust * smoothstep(0.22, 0.75, porosity) * smoothstep(0.25, 0.55, vertical) * streak_flow * (0.65 + 0.35 * fine);
     let wear = amount_wear * convex * (0.55 + 0.45 * fine);
     return SurfaceMaskWeights(clamp(moss, 0.0, 1.0), clamp(dirt, 0.0, 1.0), clamp(rust, 0.0, 1.0), clamp(wear, 0.0, 1.0));
 }

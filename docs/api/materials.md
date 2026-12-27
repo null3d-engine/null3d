@@ -298,10 +298,10 @@ const wall = materials.standard({
 
 - Dirt gathers low and in cavities. It darkens and warms the base color and raises the roughness.
 - Rust runs down porous vertical faces in streaks, in a red-brown tone with a high roughness.
-- Moss gathers on top faces, more in occluded and rough places. It takes the color toward moss green, raises the roughness and cuts the metalness and occlusion.
+- Moss gathers on top faces in patches set by noise, and more where occlusion is low. It takes the color toward moss green, raises the roughness and cuts the metalness and occlusion.
 - Wear lightens convex edges and lowers their roughness.
 
-The mask fills the occlusion map slot. Its red channel is the material's occlusion, and the other three channels carry curvature, porosity and lowness. A material therefore takes `aoMap` or `surfaceMasks`, never both: a development build throws [E1217](../errors/E1217.md) for both. The mask takes no new texture unit, sampler or binding, because it shares the occlusion map's place. A material without `surfaceMasks` samples and runs nothing of the rules.
+The mask fills the occlusion map slot. Its red channel is the material's occlusion, and the other three channels carry curvature, porosity and lowness. A material therefore takes `aoMap` or `surfaceMasks`, never both: it throws [E1217](../errors/E1217.md) for both. The mask samples the coordinates that its texture's `uvSet` names, as `aoMap` does; load it with `uvSet: 1` when the model was baked with `--uv 1`. The mask takes no new texture unit, sampler or binding, because it shares the occlusion map's place. A material without `surfaceMasks` samples and runs nothing of the rules.
 
 Change the amounts at run time with `material.setSurfaceMasks({ moss, dirt, rust, wear })`. Omitted fields keep their amounts. `material.setSurfaceMasks(false)` turns the rules off while the mask's red channel keeps shading occlusion; give amounts again to turn them on. A development build throws E1217 for a material created without `surfaceMasks`, and `setMaps` refuses `aoMap` on a masked material. An amount outside 0 to 1 throws [E1108](../errors/E1108.md).
 

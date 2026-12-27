@@ -2838,6 +2838,8 @@ mod tests {
             (param::NORMAL_SCALE, 2),
             (param::OCCLUSION_STRENGTH, 1),
             (param::OCCLUSION_DIRECT, 1),
+            (param::SURFACE_MASKS, 1),
+            (param::SURFACE_MASKS_WEAR, 1),
             (param::LIGHT_MAP_INTENSITY, 1),
             (param::FLAGS, 1),
             (param::EMISSIVE_INTENSITY, 1),

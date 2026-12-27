@@ -233,11 +233,11 @@ null3d assets lightmap-report
 	--threshold: string = "0.001"
 	--uv: string = "1"
 null3d assets masks <arguments>
-	--curvature: string
+	--curvature: string = "0.8"
 	--edge-width: string = "0.012"
 	--help, -h: boolean = false
-	--porosity: string
-	--size: string
+	--porosity: string = "0.6"
+	--size: string = "512"
 	--uv: string = "0"
 null3d assets normal-from-bump <arguments>
 	--clamp: boolean = false

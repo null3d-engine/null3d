@@ -2622,7 +2622,7 @@ export interface SurfaceMaskAmounts {
  * @category api/materials
  */
 export interface SurfaceMaskOptions extends SurfaceMaskAmounts {
-	/** The RGBA8 linear mask texture that the asset tool bakes, sampled at the first coordinates. */
+	/** The RGBA8 linear mask texture that the asset tool bakes, sampled at the coordinates its uvSet names, as the occlusion map is. */
 	readonly texture: Texture;
 }
 
@@ -2636,8 +2636,7 @@ export interface StandardOptions extends StandardBaseOptions, StandardMaps {
 	 * The shared surface masks: one RGBA8 map with ambient occlusion in red, signed curvature in
 	 * green, porosity in blue and lowness in alpha, and the amounts of the moss, dirt, rust and wear
 	 * rules. It fills the occlusion map slot, so a material gives either `aoMap` or `surfaceMasks`.
-	 * Without `surfaceMasks` the material draws as before. A development build throws E1217 for a
-	 * material that gives both.
+	 * Without `surfaceMasks` the material draws as before. Throws E1217 for a material that gives both.
 	 */
 	readonly surfaceMasks?: SurfaceMaskOptions;
 }
@@ -3048,8 +3047,6 @@ const RANGED_NAMES: readonly string[] = [
 	'anisotropy',
 	'edgeFade',
 ];
-
-/** The row float that packs the four surface-mask rule amounts; the core names it param::SURFACE_MASKS. */
 
 /** The default amounts of the surface-mask rules, from moss to wear. */
 const SURFACE_MASK_DEFAULTS = [0.6, 0.5, 0.4, 0.7] as const;
@@ -5814,7 +5811,7 @@ export class Materials {
 			checkFeatures(options, call);
 		}
 		const masks = options.surfaceMasks;
-		if (masks !== undefined && options.aoMap !== undefined)
+		if (masks !== undefined && options.aoMap != null)
 			throw new EngineError(
 				'E1217',
 				`${call}() got both aoMap and surfaceMasks; the mask texture's red channel holds the occlusion, so give one texture with both.`,

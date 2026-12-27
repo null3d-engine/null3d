@@ -18,10 +18,10 @@ const DEFAULT_POROSITY = 0.6;
 const DEFAULT_CURVATURE = 0.8;
 
 const OPTIONS = /** @type {const} */ ({
-	size: { type: 'string', default: String(DEFAULT_SIZE) },
+	size: { type: 'string', default: '512' },
 	uv: { type: 'string', default: '0' },
-	porosity: { type: 'string', default: String(DEFAULT_POROSITY) },
-	curvature: { type: 'string', default: String(DEFAULT_CURVATURE) },
+	porosity: { type: 'string', default: '0.6' },
+	curvature: { type: 'string', default: '0.8' },
 	'edge-width': { type: 'string', default: '0.012' },
 	help: { type: 'boolean', short: 'h', default: false },
 });
@@ -258,45 +258,48 @@ function inside(ax, ay, bx, by, cx, cy, px, py) {
 }
 
 /**
- * Fills the texels that no triangle covered from their covered neighbours, a few rings deep.
+ * Fills the texels that no triangle covered with the value of their nearest covered texel, so a
+ * mip level never averages a gap's zeros into an island. A map with no covered texel takes neutral
+ * values: open occlusion, flat curvature, the chosen porosity and middle lowness.
  *
  * @param {Uint8Array} data
  * @param {Uint8Array} covered
  * @param {number} size
- * @returns {Uint8Array}
+ * @param {number} porosity
  */
-function padMasks(data, covered, size) {
-	let have = covered;
-	for (let pass = 0; pass < 8; pass++) {
-		const next = new Uint8Array(have);
-		const copy = new Uint8Array(data);
-		let filled = false;
-		for (let y = 0; y < size; y++)
-			for (let x = 0; x < size; x++) {
-				const at = y * size + x;
-				if (have[at]) continue;
-				const sum = [0, 0, 0, 0];
-				let count = 0;
-				for (let dy = -1; dy <= 1; dy++)
-					for (let dx = -1; dx <= 1; dx++) {
-						const nx = x + dx;
-						const ny = y + dy;
-						if (nx < 0 || ny < 0 || nx >= size || ny >= size) continue;
-						const near = ny * size + nx;
-						if (!have[near]) continue;
-						for (let c = 0; c < 4; c++) sum[c] = (sum[c] ?? 0) + (data[near * 4 + c] ?? 0);
-						count++;
-					}
-				if (count === 0) continue;
-				for (let c = 0; c < 4; c++) copy[at * 4 + c] = Math.round((sum[c] ?? 0) / count);
-				next[at] = 1;
-				filled = true;
-			}
-		data.set(copy);
-		have = next;
-		if (!filled) break;
+function fillMasks(data, covered, size, porosity) {
+	const count = size * size;
+	const have = new Uint8Array(covered);
+	/** @type {Int32Array} */
+	const queue = new Int32Array(count);
+	let tail = 0;
+	for (let at = 0; at < count; at++) if (have[at]) queue[tail++] = at;
+	if (tail === 0) {
+		for (let at = 0; at < count; at++) {
+			const pixel = at * 4;
+			data[pixel] = 255;
+			data[pixel + 1] = 128;
+			data[pixel + 2] = byte(porosity);
+			data[pixel + 3] = 128;
+		}
+		return;
 	}
-	return have;
+	for (let head = 0; head < tail; head++) {
+		const at = queue[head] ?? 0;
+		const x = at % size;
+		const y = (at - x) / size;
+		for (const near of [
+			x > 0 ? at - 1 : -1,
+			x + 1 < size ? at + 1 : -1,
+			y > 0 ? at - size : -1,
+			y + 1 < size ? at + size : -1,
+		]) {
+			if (near < 0 || have[near]) continue;
+			for (let c = 0; c < 4; c++) data[near * 4 + c] = data[at * 4 + c] ?? 0;
+			have[near] = 1;
+			queue[tail++] = near;
+		}
+	}
 }
 
 /**
@@ -553,7 +556,7 @@ export function bakeMasks(doc, options) {
 			data[pixel + 2] = byte(porosity);
 			data[pixel + 3] = byte(lowness);
 		}
-		padMasks(data, covered, size);
+		fillMasks(data, covered, size, porosity);
 		const name = bucket.material?.getName() || `material_${index < 0 ? 0 : index}`;
 		results.push({
 			index,
@@ -630,11 +633,17 @@ export async function run(args) {
 	}
 	mkdirSync(parsed.output, { recursive: true });
 	const stem = basename(parsed.model, extname(parsed.model));
-	/** @type {{ version: number; size: number; channels: { red: string; green: string; blue: string; alpha: string }; materials: { index: number; name: string; file: string; bounds: [number, number]; sha256: string }[] }} */
+	/** @type {{ version: number; size: number; channels: { red: string; green: string; blue: string; alpha: string }; options: { uv: number; porosity: number; curvature: number; edgeWidth: number }; materials: { index: number; name: string; file: string; bounds: [number, number]; sha256: string }[] }} */
 	const manifest = {
 		version: 1,
 		size: parsed.size,
 		channels: { red: 'occlusion', green: 'curvature', blue: 'porosity', alpha: 'lowness' },
+		options: {
+			uv: parsed.uv,
+			porosity: parsed.porosity,
+			curvature: parsed.curvature,
+			edgeWidth: parsed.edgeWidth,
+		},
 		materials: [],
 	};
 	for (const material of baked) {

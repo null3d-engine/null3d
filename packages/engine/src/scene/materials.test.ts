@@ -1270,11 +1270,19 @@ describe('Material.set', () => {
 		expect(wear()).toBe(0);
 		const both = thrown(() => materials.standard({ aoMap: mask, surfaceMasks: { texture: mask } }));
 		expect(both.code).toBe('E1217');
+		const none = materials.standard({
+			...{ aoMap: null },
+			surfaceMasks: { texture: mask },
+		} as never);
+		expect(none.id).toBeGreaterThan(0);
 		const plain = materials.standard();
 		expect(thrown(() => plain.setSurfaceMasks({ moss: 0.5 })).code).toBe('E1217');
 		expect(thrown(() => stone.setMaps({ aoMap: mask })).code).toBe('E1217');
 		stone.setMaps({ map: mask });
-		expect(maps.map((entry) => entry[1])).toEqual([MAP_SLOT_OCCLUSION, MAP_SLOT_BASE_COLOR]);
+		expect(maps.filter((entry) => entry[0] === 1).map((entry) => entry[1])).toEqual([
+			MAP_SLOT_OCCLUSION,
+			MAP_SLOT_BASE_COLOR,
+		]);
 		stone.destroy();
 		expect(thrown(() => stone.setSurfaceMasks({ moss: 0.5 })).code).toBe('E1101');
 	});

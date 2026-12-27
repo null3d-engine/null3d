@@ -133,6 +133,55 @@ test('the mask bake stores occlusion, convex curvature, porosity and lowness', (
 	expect(bottom.data.length).toBe(64 * 64 * 4);
 });
 
+test('the mask bake fills gaps across the whole map and neutral-fills an empty material', () => {
+	const doc = new Document();
+	const buffer = doc.createBuffer();
+	const accessor = (array: number[], type: 'VEC3' | 'VEC2' | 'SCALAR') =>
+		doc
+			.createAccessor()
+			.setType(type)
+			.setBuffer(buffer)
+			.setArray(type === 'SCALAR' ? new Uint16Array(array) : new Float32Array(array));
+	const scene = doc.createScene();
+	const node = doc.createNode('quads');
+	scene.addChild(node);
+	const mesh = doc.createMesh('quads');
+	const quad = (name: string, u0: number, u1: number) => {
+		const material = doc.createMaterial(name);
+		const primitive = doc
+			.createPrimitive()
+			.setAttribute('POSITION', accessor([0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0], 'VEC3'))
+			.setAttribute('NORMAL', accessor([0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1], 'VEC3'))
+			.setAttribute('TEXCOORD_0', accessor([u0, 0, u1, 0, u1, 1, u0, 1], 'VEC2'))
+			.setIndices(accessor([0, 1, 2, 0, 2, 3], 'SCALAR'))
+			.setMaterial(material);
+		mesh.addPrimitive(primitive);
+	};
+	// One island covers a quarter of the map; the other material's coordinates lie outside it.
+	quad('island', 0.25, 0.5);
+	quad('empty', 2, 3);
+	node.setMesh(mesh);
+	const masks = bakeMasks(doc, { size: 64, porosity: 0.4 });
+	const island = masks.find((mask) => mask.name === 'island')!;
+	const pixel = (mask: (typeof masks)[number], x: number, y: number) => [
+		...mask.data.subarray((y * 64 + x) * 4, (y * 64 + x) * 4 + 4),
+	];
+	// A texel 14 texels outside the island takes its nearest island texel, not zeros.
+	expect(pixel(island, 45, 24)).not.toEqual([0, 0, 0, 0]);
+	expect(pixel(island, 45, 24)[0]!).toBeGreaterThan(200);
+	expect(pixel(island, 45, 24)[1]!).toBeGreaterThan(100);
+	expect(pixel(island, 63, 63)[0]!).toBeGreaterThan(200);
+	const empty = masks.find((mask) => mask.name === 'empty')!;
+	expect(empty.texels).toBe(0);
+	const neutral = [255, 128, Math.round(0.4 * 255), 128];
+	for (const [x, y] of [
+		[0, 0],
+		[31, 17],
+		[63, 63],
+	])
+		expect(pixel(empty, x as number, y as number)).toEqual(neutral);
+});
+
 test('a sharp cube corner stays flat for the edge pass and a smooth vertex bends', () => {
 	const doc = cubeDocument();
 	const primitive = doc.getRoot().listMeshes()[0]!.listPrimitives()[0]!;
@@ -182,6 +231,7 @@ test('the masks command writes deterministic images and a manifest', async () =>
 			blue: 'porosity',
 			alpha: 'lowness',
 		});
+		expect(manifest.options).toEqual({ uv: 0, porosity: 0.6, curvature: 0.8, edgeWidth: 0.012 });
 		expect(manifest.materials.length).toBe(6);
 		expect(manifest.materials[0].file).toBe('cube_material_0_masks.png');
 		const png = readFileSync(join(out, manifest.materials[0].file));

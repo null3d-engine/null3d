@@ -665,7 +665,7 @@ A `.ktx2` output is UASTC with every mip level, as `assets optimize` encodes nor
 bunx @null3d/cli assets masks models/wall.glb public/masks/wall
 ```
 
-The red channel holds ambient occlusion, green signed curvature, blue porosity and alpha lowness along the model's up axis. Give a PNG to a standard material's `surfaceMasks` option with `colorSpace: 'linear'`. The mask fills the occlusion map slot, so the material takes `aoMap` or `surfaceMasks`, not both. The options and their defaults are in [the command page's table](../cli/null3d.md#assets-masks).
+The red channel holds ambient occlusion, green signed curvature, blue porosity and alpha lowness along the model's up axis. Texels outside the UV islands take their nearest covered texel's value; a material with no covered texels gets a neutral map. Give a PNG to a standard material's `surfaceMasks` option with `colorSpace: 'linear'`, and match its `uvSet` to the `--uv` option of the bake. The mask fills the occlusion map slot, so the material takes `aoMap` or `surfaceMasks`, not both. The options and their defaults are in [the command page's table](../cli/null3d.md#assets-masks).
 
 ## Environment maps
 

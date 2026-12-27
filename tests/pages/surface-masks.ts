@@ -1,12 +1,17 @@
-// Captures the four surface-mask rules beside their controls, with the rules on and then turned off.
-// The test reads the mean color inside each plane and checks that each rule changes its surface in
-// the direction it names, and that turning the rules off leaves the picture as the control's.
+// Captures the four surface-mask rules beside their controls and negative faces, with the rules on,
+// off and on again. The test reads the mean color inside each plane and checks each rule's
+// direction, the negative faces, the occlusion that remains off, and the three GPU paths.
 import { createEngine, type Engine } from '@null3d/engine';
 import { run } from './lib/result';
 
 export const COLUMNS = [-1.2, -0.4, 0.4, 1.2] as const;
-export const ROWS = { masked: 0.55, control: -0.55 } as const;
-export const VIEW_HEIGHT = 2;
+export const ROWS = {
+	masked: 0.84,
+	control: 0.28,
+	negative: -0.28,
+	negativeControl: -0.84,
+} as const;
+export const VIEW_HEIGHT = 2.4;
 
 /** The captures that follow a change: the engine holds one frame ahead, so the second is new. */
 const CAPTURES = 2;
@@ -27,11 +32,11 @@ function meanColor(
 	x: number,
 	worldY: number,
 ): number[] {
-	const half = frame.height / VIEW_HEIGHT;
+	// The camera is rolled half a turn, so view x is -world x and view y is -world y.
 	const viewWidth = (VIEW_HEIGHT * frame.width) / frame.height;
-	const px = Math.round((x / viewWidth + 0.5) * frame.width);
-	const py = Math.round((1 - (worldY + 1) / 2) * frame.height);
-	const reach = Math.max(4, Math.round(half * 0.04));
+	const px = Math.round((0.5 - x / viewWidth) * frame.width);
+	const py = Math.round((0.5 + worldY / VIEW_HEIGHT) * frame.height);
+	const reach = Math.max(4, Math.round((frame.height / VIEW_HEIGHT) * 0.04));
 	const sum = [0, 0, 0];
 	let count = 0;
 	for (let y = Math.max(0, py - reach); y <= Math.min(frame.height - 1, py + reach); y++)
@@ -46,8 +51,11 @@ function meanColor(
 function sample(frame: { width: number; height: number; pixels: Uint8Array }) {
 	const out: Record<string, number[]> = {};
 	for (let k = 0; k < COLUMNS.length; k++) {
-		out[`${k}`] = meanColor(frame, COLUMNS[k] as number, ROWS.masked);
-		out[`${k}-control`] = meanColor(frame, COLUMNS[k] as number, ROWS.control);
+		const x = COLUMNS[k] as number;
+		out[`${k}`] = meanColor(frame, x, ROWS.masked);
+		out[`${k}-control`] = meanColor(frame, x, ROWS.control);
+		out[`${k}-negative`] = meanColor(frame, x, ROWS.negative);
+		out[`${k}-negative-control`] = meanColor(frame, x, ROWS.negativeControl);
 	}
 	return out;
 }

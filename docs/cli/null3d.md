@@ -852,12 +852,12 @@ Both exit with 1 when an image cannot be read. [The asset pipeline](../guides/as
 bunx @null3d/cli assets masks models/wall.glb public/masks/wall --size 512
 ```
 
-It writes `<model>_material_<n>_masks.png` for each material and `<model>_masks.json` beside them. The manifest holds the version, size, channel names and, for each material, its index, name, file, height bounds and the SHA-256 of the pixel data. Texels outside the UV islands are filled from their neighbours. Equal input gives equal output bytes.
+It writes `<model>_material_<n>_masks.png` for each material and `<model>_masks.json` beside them. The manifest holds the version, size, channel names, the options used and, for each material, its index, name, file, height bounds and the SHA-256 of the pixel data. Each texel outside the UV islands takes the value of its nearest covered texel; a material with no covered texels gets a neutral map with occlusion 1, curvature 0.5, the chosen porosity and lowness 0.5. Equal input gives equal output bytes. Porosity is one value for the whole bake. Smooth vertex curvature is measured within each primitive; sharp edges above 25 degrees are shared across primitives and materials.
 
 | Option | Effect | Without it |
 | --- | --- | --- |
 | `--size <texels>` | Each map's side: a power of two from 16 to 2048 | 512 |
-| `--uv <0\|1>` | Which texture coordinates the model's materials use | 0 |
+| `--uv <0\|1>` | Which texture coordinates the model's materials use. Load the mask with the same `uvSet` | 0 |
 | `--porosity <0..1>` | The value that the blue porosity channel stores | 0.6 |
 | `--curvature <number>` | How strongly a bend changes the stored curvature, above 0 | 0.8 |
 | `--edge-width <share>` | The share of the map's side over which a sharp edge's curvature fades, above 0 and up to 0.25 | 0.012 |
