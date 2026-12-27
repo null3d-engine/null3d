@@ -4775,11 +4775,17 @@ impl SceneSettings {
         }
         let materials = &self.materials;
         let sway_speed = |material: u32| materials.sway_speed(material.wrapping_sub(1));
-        self.moving_casters
-            .update(scene, input.batches, input.structure_changed, |material| {
+        self.moving_casters.update(
+            scene,
+            input.batches,
+            input.structure_changed,
+            parity,
+            shadow.layers,
+            |material| {
                 (sways(materials, material) && !casts_still(materials, material))
                     .then(|| materials.sway(material - 1))
-            });
+            },
+        );
         let moving = &self.moving_casters;
         // A still view has no moving caster for a far cascade to follow, so every cascade draws in
         // each frame while nothing outside the list changed: the frames of one parity then hold the
@@ -4806,6 +4812,11 @@ impl SceneSettings {
             |bounds, texel, enough| {
                 if !quality.follow_movers {
                     return 0.0;
+                }
+                // A structure change may have made a caster appear or disappear without its
+                // slot's own move showing it: a new or destroyed object, a mesh or cast flag.
+                if input.structure_changed {
+                    return f32::INFINITY;
                 }
                 moving.largest_move(&casters, bounds, texel, enough, sway_speed)
             },

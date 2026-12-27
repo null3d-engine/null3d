@@ -598,6 +598,7 @@ describe('the grass batches', () => {
 			},
 		} as unknown as WindField;
 		const grass = await createGrass(ctx, { ...field, sway: 0.1, wind });
+		expect(paces[0]).toBeCloseTo(0.1 * 1.16);
 		grass.setWindLayer(wind);
 		expect(paces.at(-1)).toBeCloseTo(0.1 * 1.16);
 		gust = [10, 8];
@@ -861,6 +862,10 @@ describe('the memory of grass that goes', () => {
 		texture: { layer: 0 },
 		size: 64,
 		air: { base: still, gust: still, swirl: still, sent: still, surge: still },
+		pace: (_spring: number, _damping: number, out: number[]) => {
+			out[0] = 0;
+			out[1] = 0;
+		},
 	} as unknown as WindField;
 
 	for (const tier of ['webgl2', 'webgpu'] as const)

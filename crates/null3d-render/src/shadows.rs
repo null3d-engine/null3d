@@ -81,7 +81,7 @@ use null3d_core::instances::BatchTable;
 use null3d_core::levels::LightLens;
 use null3d_core::math::max_axis_scale;
 use null3d_core::scene::{NO_PARENT, SceneStorage, flags};
-use null3d_core::world::WorldArrays;
+use null3d_core::world::{HIDDEN_RADIUS, WorldArrays};
 use null3d_gpu::drawlist::sizes::{SHADOW_SETTINGS_BYTES, SHADOW_UNIFORM_BYTES};
 use null3d_gpu::drawlist::{DrawList, Op, address, buffer_usage, compare, format};
 
@@ -153,8 +153,8 @@ pub struct ShadowSettings {
 }
 
 /// The shadow settings that the quality settings give every light: the filter's size, how often
-/// far cascades draw, whether moving casters make them draw in every frame, and the band over which
-/// one cascade blends into the next.
+/// far cascades draw, whether a far cascade draws out of turn to follow a caster, and the band over
+/// which one cascade blends into the next.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ShadowQuality {
     /// The texels on each side of the square of comparisons that blend into each receiver's
@@ -162,9 +162,10 @@ pub struct ShadowQuality {
     pub filter: u32,
     /// Far cascades draw once in this many frames, from 1 to [`MAX_INTERVAL`].
     pub far_interval: u32,
-    /// True when a far cascade draws out of turn once a caster in its box may have moved by a texel
-    /// since its layer drew, so moving shadows follow their casters. False keeps every far cascade to its turns, and a moving
-    /// caster's shadow there stays where the layer last drew it until the next turn.
+    /// True when a far cascade draws out of turn once a caster in its box may have moved by a
+    /// texel since its layer drew, so moving shadows follow their casters. False keeps every far
+    /// cascade to its turns, and a moving caster's shadow there stays where the layer last drew it
+    /// until the next turn.
     pub follow_movers: bool,
     /// The share of each cascade's length over which it blends into the next cascade
     /// ([`ShadowSettings::blend`]).
@@ -895,16 +896,16 @@ pub struct CasterFrame<'a> {
     pub seconds: f32,
 }
 
-/// The casters that move without a change of the scene's structure: each dynamic object, and each
-/// object under a dynamic one, that has a mesh and casts shadows, and each dynamic instance batch
-/// that casts shadows. These travel, and their matrices of two frames tell how far. A caster whose
-/// material moves its vertices by a vertex offset of its own counts too, as its shadow may sway in
-/// every frame, unless the material holds its casters still: its offset then follows the view that
-/// draws it, so a caster that only shadow passes draw keeps the layer's shadow. The speed that the
-/// material gives tells how far it sways in a time, and a material that gives none may sway by any
-/// distance. A material whose offset fades out at a distance from the camera carries that distance
-/// here, and a caster of it that stands farther away than that does not sway. The list follows the
-/// scene's structure, so it changes only in frames where the structure changed.
+/// The scene's shadow casters, which each frame tells whether they show: every object with a mesh
+/// and casting shadows, and every instance batch that casts shadows. A dynamic object, an object
+/// under a dynamic one, or a dynamic instance batch travels, and its matrices of two frames tell
+/// how far. A caster whose material moves its vertices by a vertex offset of its own counts by the
+/// speed the material gives, unless the material holds its casters still: its offset then follows
+/// the view that draws it, so a caster that only shadow passes draw keeps the layer's shadow. A
+/// material that gives no speed may sway by any distance. A material whose offset fades out at a
+/// distance from the camera carries that distance here, and a caster of it that stands farther
+/// away than that does not sway. Any other caster counts only when it appears or disappears. The
+/// list follows the scene's structure, so it changes only in frames where the structure changed.
 #[derive(Debug, Default)]
 pub struct MovingCasters {
     slots: Vec<(u32, Mover)>,
@@ -925,17 +926,17 @@ struct Mover {
     material: u32,
     /// The distance from the camera out to which it sways, or 0 at every distance.
     sway: f32,
-    /// True while it shows.
+    /// True while it shows in the light's layers.
     shown: bool,
     /// True in a frame in which it came or went.
     switched: bool,
 }
 
 impl Mover {
-    /// How a caster moves that travels or not, and whose material sways it out to `sway`. `None`
-    /// for one that does neither.
-    fn of(travels: bool, material: u32, sway: Option<f32>) -> Option<Self> {
-        (travels || sway.is_some()).then_some(Self {
+    /// How a caster moves that travels or not, and whose material sways it out to `sway`. One that
+    /// neither travels nor sways counts only when it appears or disappears.
+    fn of(travels: bool, material: u32, sway: Option<f32>) -> Self {
+        Self {
             travels,
             material: if sway.is_some() {
                 material
@@ -945,7 +946,7 @@ impl Mover {
             sway: sway.unwrap_or(0.0),
             shown: true,
             switched: false,
-        })
+        }
     }
 }
 
@@ -963,29 +964,39 @@ const LIMB_SPEED: f32 = 3.0;
 const MOST_MEASURED: usize = 4096;
 
 impl MovingCasters {
-    /// Lists the scene's moving casters again when its structure changed, or when the list was
-    /// never built. `moving` gives a material's sway distance by engine id, or `None` for a
-    /// material that does not move its vertices by a vertex offset: 0 sways at every distance.
-    /// Allocates only when the list grows past its largest size so far.
+    /// Lists the scene's casters again when its structure changed, or when the list was never
+    /// built. `parity` is the frame's parity, whose world tells which casters show, and `layers`
+    /// the light's layer mask. `moving` gives a material's sway distance by engine id, or `None`
+    /// for a material that does not move its vertices by a vertex offset: 0 sways at every
+    /// distance. Allocates only when the list grows past its largest size so far.
     pub fn update(
         &mut self,
         scene: &SceneStorage,
         batches: &BatchTable,
         structure_changed: bool,
+        parity: usize,
+        layers: u32,
         moving: impl Fn(u32) -> Option<f32>,
     ) {
         if !self.built || structure_changed {
             self.built = true;
             self.list(scene, batches, moving);
         }
+        let world = scene.world(parity);
+        let slot_layers = scene.layers();
         for (slot, mover) in &mut self.slots {
-            let shown = scene.flags()[*slot as usize] & flags::VISIBLE != 0;
+            let s = *slot as usize;
+            let shown = world.radii()[s] != HIDDEN_RADIUS && slot_layers[s] & layers != 0;
             mover.switched = shown != mover.shown;
             mover.shown = shown;
         }
-        for ((id, mover), scale) in self.batches.iter().zip(&mut self.batch_scale) {
+        for ((id, mover), scale) in self.batches.iter_mut().zip(&mut self.batch_scale) {
+            let batch = batches.get(*id);
+            let shown = batch.is_ok_and(|batch| batch.layers() & layers != 0);
+            mover.switched = shown != mover.shown;
+            mover.shown = shown;
             if mover.material != NO_MATERIAL
-                && let Ok(batch) = batches.get(*id)
+                && let Ok(batch) = batch
                 && scale.1 != Some(batch.version())
             {
                 let largest = batch.scales().iter().fold(0.0_f32, |m, s| m.max(s.abs()));
@@ -1006,9 +1017,8 @@ impl MovingCasters {
         self.batch_scale.clear();
         for (id, batch) in batches.iter() {
             let material = batch.material();
-            if batch.shadows() & flags::CAST_SHADOWS != 0
-                && let Some(mover) = Mover::of(batch.is_dynamic(), material, moving(material))
-            {
+            if batch.shadows() & flags::CAST_SHADOWS != 0 {
+                let mover = Mover::of(batch.is_dynamic(), material, moving(material));
                 self.batches.push((id, mover));
                 self.batch_scale.push((0.0, None));
             }
@@ -1029,11 +1039,8 @@ impl MovingCasters {
         };
         let high = scene.slots().high_water() as usize;
         for slot in 0..high {
-            if meshes[slot] != 0
-                && slot_flags[slot] & flags::CAST_SHADOWS != 0
-                && let Some(mover) =
-                    Mover::of(travels(slot), materials[slot], moving(materials[slot]))
-            {
+            if meshes[slot] != 0 && slot_flags[slot] & flags::CAST_SHADOWS != 0 {
+                let mover = Mover::of(travels(slot), materials[slot], moving(materials[slot]));
                 self.slots.push((slot as u32, mover));
             }
         }
@@ -1049,19 +1056,16 @@ impl MovingCasters {
     pub fn sway(&self, frame: &CasterFrame) -> bool {
         let (scene, parity) = (frame.scene, frame.parity);
         let world = scene.world(parity);
-        let (slot_flags, slot_layers) = (scene.flags(), scene.layers());
+        let slot_layers = scene.layers();
         let sways = |mover: &Mover| mover.material != NO_MATERIAL;
         let near = |mover: &Mover, at, radius| !beyond_sway(at, radius, mover.sway, frame.camera);
         self.slots.iter().any(|(slot, mover)| {
             let s = *slot as usize;
+            let radius = world.spheres().radii[s];
             sways(mover)
-                && slot_flags[s] & flags::VISIBLE != 0
+                && radius != HIDDEN_RADIUS
                 && slot_layers[s] & frame.layers != 0
-                && near(
-                    mover,
-                    place(scene, world, scene.cells(), s),
-                    world.spheres().radii[s],
-                )
+                && near(mover, place(scene, world, scene.cells(), s), radius)
         }) || self.batches.iter().any(|(id, mover)| {
             sways(mover)
                 && frame.batches.get(*id).is_ok_and(|batch| {
@@ -1069,8 +1073,9 @@ impl MovingCasters {
                     let rows = batch.frame_active_count(parity) as usize;
                     batch.layers() & frame.layers != 0
                         && (0..rows).any(|r| {
-                            let at = place(scene, world, batch.cells(), r);
-                            near(mover, at, world.spheres().radii[r])
+                            let radius = world.spheres().radii[r];
+                            radius != HIDDEN_RADIUS
+                                && near(mover, place(scene, world, batch.cells(), r), radius)
                         })
                 })
         })
@@ -1120,10 +1125,9 @@ impl MovingCasters {
                 }
             };
         let worlds = [scene.world(parity), scene.world(parity ^ 1)];
-        let slot_layers = scene.layers();
         for (slot, mover) in &self.slots {
             let s = *slot as usize;
-            if !(mover.shown || mover.switched) || slot_layers[s] & frame.layers == 0 {
+            if !(mover.shown || mover.switched) {
                 continue;
             }
             let travelled = if mover.switched {
@@ -1155,22 +1159,31 @@ impl MovingCasters {
             let Ok(batch) = frame.batches.get(*id) else {
                 continue;
             };
-            let swayed = sway(mover, scale.0);
-            if batch.layers() & frame.layers == 0 || !mover.travels && swayed <= most {
+            if !(mover.shown || mover.switched) {
                 continue;
             }
+            let swayed = sway(mover, scale.0);
             let worlds = [batch.world(parity), batch.world(parity ^ 1)];
-            let rows = batch.frame_active_count(parity) as usize;
+            let active = batch.frame_active_count(parity) as usize;
             let known = batch.frame_active_count(parity ^ 1) as usize;
+            let rows = if mover.shown { active } else { 0 };
+            if !mover.travels && swayed <= most && !mover.switched && rows == known {
+                continue;
+            }
             for r in 0..rows.max(known) {
-                let travelled = if !mover.travels {
+                let in_now = r < rows;
+                let edge = r >= rows.min(known);
+                let row_worlds = if in_now { worlds } else { [worlds[1]; 2] };
+                let travelled = if mover.switched || edge {
+                    f32::INFINITY
+                } else if !mover.travels {
                     0.0
-                } else if r >= rows.min(known) || rows > MOST_MEASURED {
+                } else if active > MOST_MEASURED {
                     f32::INFINITY
                 } else {
                     way(worlds, r)
                 };
-                let moved = measure(worlds, batch.cells(), r, travelled, mover, swayed, most);
+                let moved = measure(row_worlds, batch.cells(), r, travelled, mover, swayed, most);
                 most = most.max(moved);
                 if most > enough {
                     return most;

@@ -48,9 +48,9 @@
 // what the smaller scene saves (D-237). A shadow step happens only where the scene has a light
 // that casts shadows, and only where the step changes what the frame draws: the far cascades
 // need a directional light with two cascades or more, and the filter any light that casts shadows.
-// The far cascades' step also needs far cascades that draw in every frame while moving casters
-// touch them: where they keep their turns instead, a longer interval would leave moving shadows
-// further behind their casters. A bloom step happens only while the sketch has bloom on, above the
+// The far cascades' step also needs far cascades that follow moving casters: where they keep
+// their turns instead, a longer interval would leave moving shadows further behind their
+// casters. A bloom step happens only while the sketch has bloom on, above the
 // smallest base: it halves the base, and the chain drops its narrowest level, so the glow keeps its
 // size. Ambient occlusion's steps happen only while it draws, and only after the render scale, the
 // budgets, the detail and shadow steps and bloom's base: its target's scale falls to the lowest
@@ -408,7 +408,7 @@ export class Governor {
 	/** The settings that the shadow steps start from. */
 	private intervalSetting = 1;
 	private filterSetting: number = LIGHTEST_FILTER;
-	/** True when far cascades draw in every frame while moving casters touch them. */
+	/** True when far cascades draw out of turn to follow moving casters. */
 	private followMovers = true;
 	/** The cascades of the main directional light's shadows, or 0 for none. */
 	private cascades = 0;
