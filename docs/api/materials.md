@@ -437,6 +437,18 @@ const caster = materials.unlit({ colorWrite: false, depthWrite: false, shadowSid
 scene.createMesh({ mesh: geometry.box(), material: caster, castShadows: true });
 ```
 
+## Mirrored objects and negative scales
+
+An object with an odd number of negative scale axes, such as `scale: [-1, 1, 1]`, mirrors its mesh. A mirror turns every triangle's winding on the screen over, so the GPU calls the outside of the mesh its back. The engine reads the sign of the transform's determinant for each object and each row of an instance batch, and follows the mesh's own side:
+
+- The outside of a lit mesh keeps its light. Its normals, bump and displacement maps, normal-map tangent frame, custom surface `frontFacing`, terrain, water, foliage and debug views all place the facing by the mesh's outside. A two-sided sheet or closed model at scale -1 draws as the same geometry with its vertices mirrored and its triangles wound back at scale 1.
+- One-sided materials cull the side they culled before: the outside of a mirrored mesh still draws and its inside still culls. Shadow casters keep their face and bias by the same side.
+- A blended two-sided material draws the mesh's back faces first, then its front faces, as it does without the mirror. `forceSinglePass` keeps one draw in the mesh's order.
+- A reflection pass needs no change: its view keeps the winding of the camera's view, so it does not turn the facing again.
+- Raycasts and light probes read the mesh's outside: a ray hits the back of a mirrored closed mesh from inside it, as it does a closed mesh at a positive scale.
+
+Instance batches may hold rows of both signs in one batch. The engine culls and draws the rows of each sign with their own culling, and the two kinds of rows share one pipeline where the material culls no faces. Changing an object's or a row's scale sign at any time updates its lighting, culling and draw order, with a rebuild of the tables that the GPU reads on the frame after the change. An entirely negative-scale object draws in one draw, as a positive one does. A batch that mixes signs draws in two parts, one for each sign.
+
 ## Double-sided blended surfaces
 
 A blended surface with `doubleSided: true` draws in two draws. Its back faces draw first, then its front faces. So the near side of a glass box or a sphere always covers its far side, whatever the order of the mesh's triangles. Neighbors that share the mesh and the material draw together: all their back faces, then all their front faces.

@@ -296,6 +296,7 @@ fn frame(world: &mut World, jobs: &JobSystem, frame: u32, rng: &mut Rng) {
                 start,
                 end,
                 bucket,
+                bucket_base: 0,
                 base,
                 cell,
             });

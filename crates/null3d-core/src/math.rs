@@ -316,6 +316,20 @@ pub(crate) fn compose4(position: [f32x4; 3], rotation: [f32x4; 4], scale: [f32x4
 /// Each element takes the same operations in the same order as [`mul`], so the results match it
 /// bit for bit.
 #[inline(always)]
+/// True when the affine transform `m` mirrors its mesh: the determinant of its 3 x 3 part is
+/// negative, so an odd number of its axes turn about and each triangle's winding reverses.
+pub fn affine_mirrored(m: &Affine) -> bool {
+    let a = [f64::from(m[0]), f64::from(m[1]), f64::from(m[2])];
+    let b = [f64::from(m[4]), f64::from(m[5]), f64::from(m[6])];
+    let c = [f64::from(m[8]), f64::from(m[9]), f64::from(m[10])];
+    let bc = [
+        b[1] * c[2] - b[2] * c[1],
+        b[2] * c[0] - b[0] * c[2],
+        b[0] * c[1] - b[1] * c[0],
+    ];
+    a[0] * bc[0] + a[1] * bc[1] + a[2] * bc[2] < 0.0
+}
+
 pub(crate) fn mul4(m: &Affine4, b: &Affine) -> Affine4 {
     let zero = f32x4::splat(0.0);
     m.map(|row| {

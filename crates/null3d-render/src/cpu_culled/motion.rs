@@ -179,6 +179,7 @@ impl Motion {
                 self.resident.add(slot.base + range.start, range.count);
             }
             mark(slot.bucket);
+            mark(slot.mirror_bucket);
         }
         let parity = input.parity();
         for slot in layout.batches.iter().filter(|slot| slot.dynamic) {
@@ -188,6 +189,7 @@ impl Motion {
                 .is_ok_and(|batch| batch.frame_active_count(parity) > 0);
             if active {
                 mark(slot.bucket);
+                mark(slot.mirror_bucket);
             }
         }
     }

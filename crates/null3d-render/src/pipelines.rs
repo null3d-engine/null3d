@@ -302,7 +302,7 @@ impl DrawKey {
         {
             return None;
         }
-        let faces = state_flags::CULL_NONE | state_flags::CULL_FRONT;
+        let faces = state_flags::CULL_NONE | state_flags::CULL_FRONT | state_flags::MIRRORED;
         let kept = permutation::SKIN | permutation::INSTANCE_INDEX | permutation::CARDS;
         Some(DrawKey {
             template: template::SHADOW_DEPTH,
@@ -371,6 +371,23 @@ impl DrawKey {
             || self.permutation & permutation::DISPLACEMENT != 0
             || self.template == template::SPRITE
             || self.template == template::SPRITE_MAP
+    }
+
+    /// The same key with the state that a mesh whose transform mirrors it draws with: the backend
+    /// swaps which faces its cull mode keeps.
+    pub const fn mirrored(self) -> DrawKey {
+        DrawKey {
+            state: self.state | state_flags::MIRRORED,
+            ..self
+        }
+    }
+
+    /// The same key without the mirrored mark, for a pipeline that culls no faces.
+    pub const fn unmirrored(self) -> DrawKey {
+        DrawKey {
+            state: self.state & !state_flags::MIRRORED,
+            ..self
+        }
     }
 
     /// True for a pair that blends and culls no faces, whose transparent draws can show its back
@@ -1028,7 +1045,8 @@ impl PipelineCache {
             let faces = key.state
                 & (state_flags::CULL_NONE
                     | state_flags::CULL_FRONT
-                    | state_flags::CLOUD_SHADOWS_ONLY);
+                    | state_flags::CLOUD_SHADOWS_ONLY
+                    | state_flags::MIRRORED);
             let depth = own(faces | state_flags::NO_COLOR_WRITE);
             // An engine template's prepass runs the shading build's own cut, so a cut that keeps
             // a fragment whole or not at all finds the same pixels in both passes. A custom
@@ -2523,6 +2541,54 @@ mod tests {
                 .1,
             0
         );
+    }
+
+    #[test]
+    fn a_mirrored_pair_keeps_its_mark_and_turns_its_back_faces_over_with_it() {
+        let base = DrawKey {
+            template: template::INSTANCED_STANDARD_MAPS,
+            permutation: 0,
+            vertex_format: 0,
+            state: state_flags::MIRRORED,
+            bias: DepthBias::NONE,
+        };
+        let prepass = base
+            .prepass()
+            .expect("a mirrored lit pair takes the depth template");
+        assert_eq!(
+            prepass.state,
+            state_flags::MIRRORED | state_flags::NO_COLOR_WRITE
+        );
+        let glass = DrawKey {
+            state: state_flags::CULL_NONE | state_flags::MIRRORED | state_flags::BLEND_NORMAL,
+            ..base
+        };
+        assert_eq!(
+            glass.faces(false).state,
+            state_flags::CULL_FRONT | state_flags::MIRRORED | state_flags::BLEND_NORMAL
+        );
+        assert_eq!(
+            glass.faces(true).state,
+            state_flags::MIRRORED | state_flags::BLEND_NORMAL
+        );
+        assert_eq!(
+            base.after_prepass().state & state_flags::MIRRORED,
+            state_flags::MIRRORED
+        );
+        assert_eq!(
+            base.shadowed(true, false).state & state_flags::MIRRORED,
+            state_flags::MIRRORED
+        );
+        assert_eq!(
+            base.weighted().state & state_flags::MIRRORED,
+            state_flags::MIRRORED
+        );
+        assert_eq!(
+            base.moment().state & state_flags::MIRRORED,
+            state_flags::MIRRORED
+        );
+        assert_eq!(base.mirrored(), base);
+        assert_eq!(base.unmirrored().state & state_flags::MIRRORED, 0);
     }
 
     #[test]

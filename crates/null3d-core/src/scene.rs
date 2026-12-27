@@ -619,6 +619,11 @@ pub struct SceneStorage {
     /// cleared at the start of each transform update. Unlike `changed`, this leaves out an object
     /// that was recomputed but holds its pose, which is what the still-camera comparison reads.
     rows_changed: Bitset,
+    /// The slots whose world transform mirrors their mesh: its 3 x 3 part has a negative
+    /// determinant.
+    mirrored: Bitset,
+    /// True when an update changed any slot's mirror bit since [`Self::take_mirror_changed`].
+    mirror_changed: bool,
     dead_pending: Bitset,
     dead_pending_any: bool,
     order: Vec<u32>,
@@ -691,6 +696,8 @@ impl SceneStorage {
             changed_frames: vec![0; rows],
             changed: Bitset::new(rows as u32),
             rows_changed: Bitset::new(rows as u32),
+            mirrored: Bitset::new(rows as u32),
+            mirror_changed: false,
             dead_pending: Bitset::new(rows as u32),
             dead_pending_any: false,
             order: vec![0; rows],
@@ -770,6 +777,7 @@ impl SceneStorage {
             vec_bytes(&self.changed_frames),
             self.changed.memory_use(),
             self.rows_changed.memory_use(),
+            self.mirrored.memory_use(),
             self.dead_pending.memory_use(),
             vec_bytes(&self.order),
             vec_bytes(&self.child_offsets),
@@ -822,6 +830,7 @@ impl SceneStorage {
             &mut self.late,
             &mut self.changed,
             &mut self.rows_changed,
+            &mut self.mirrored,
             &mut self.dead_pending,
         ] {
             bits.grow(rows as u32);
@@ -1184,6 +1193,17 @@ impl SceneStorage {
     /// recomputed but that holds its pose, which the still-camera comparison reads.
     pub fn rows_changed(&self) -> &Bitset {
         &self.rows_changed
+    }
+
+    /// The slots whose world transform mirrors their mesh: the determinant of its 3 x 3 part is
+    /// negative, so each triangle's winding on the screen reverses.
+    pub fn mirrored(&self) -> &Bitset {
+        &self.mirrored
+    }
+
+    /// True when a transform update changed any slot's mirror bit since the last call.
+    pub fn take_mirror_changed(&mut self) -> bool {
+        std::mem::take(&mut self.mirror_changed)
     }
 
     /// Writes a position and marks the object dirty.
@@ -1806,6 +1826,7 @@ impl SceneStorage {
         let used_words = self.slots.high_water().div_ceil(64) as usize;
         self.dirty.words_mut()[..used_words].fill(0);
         self.build_changed_bits(jobs);
+        self.note_mirrored_words(used_words);
         self.world_version = self.world_version.wrapping_add(1);
     }
 
@@ -1878,6 +1899,46 @@ impl SceneStorage {
         let changed = self.changed.words_mut()[..used_words].iter_mut();
         for (changed, late) in changed.zip(self.late.words()) {
             *changed |= late;
+        }
+        self.note_mirrored_words(used_words);
+    }
+
+    /// Notes whether each slot whose changed bit is set mirrors its mesh in this frame's world
+    /// matrix, and flags a change in the batch of mirror bits. The update has already written the
+    /// current parity's matrices.
+    fn note_mirrored_words(&mut self, used_words: usize) {
+        let parity = self.parity();
+        let Self {
+            world,
+            changed,
+            mirrored,
+            mirror_changed,
+            ..
+        } = self;
+        let world = &world[parity];
+        for w in 0..used_words {
+            let bits = changed.words()[w];
+            if bits == 0 {
+                continue;
+            }
+            let mut word = mirrored.words()[w];
+            let mut todo = bits;
+            let mut differs = false;
+            while todo != 0 {
+                let bit = todo.trailing_zeros();
+                let slot = (w * 64 + bit as usize) as u32;
+                let now = crate::math::affine_mirrored(world.matrix(slot as usize));
+                let mask = 1u64 << bit;
+                if (word & mask != 0) != now {
+                    word = if now { word | mask } else { word & !mask };
+                    differs = true;
+                }
+                todo &= todo - 1;
+            }
+            if differs {
+                mirrored.words_mut()[w] = word;
+                *mirror_changed = true;
+            }
         }
     }
 
@@ -3815,5 +3876,31 @@ mod tests {
         let (cell, local) = cell_and_translation(&scene, h);
         assert_eq!(scene.cell_table().coords(cell), [0, 0, 3]);
         assert_eq!(local, [0.0, 0.0, 1.0]);
+    }
+
+    #[test]
+    fn a_mirrored_object_marks_its_slot_and_flags_a_change_of_sign() {
+        let jobs = JobSystem::new(0);
+        let mut scene = SceneStorage::with_capacity(4);
+        let (root, command) = object(&mut scene, [0.0; 3], Handle::NONE, SHOWN);
+        scene.apply_commands(&[command], 1).unwrap();
+        scene.update_transforms(&jobs);
+        let slot = scene.resolve(root).unwrap();
+        assert!(!scene.mirrored().get(slot));
+        scene.take_mirror_changed();
+        scene.set_scale(root, [-1.0, 1.0, 1.0]).unwrap();
+        scene.begin_frame(2);
+        scene.update_transforms(&jobs);
+        assert!(scene.mirrored().get(slot));
+        assert!(scene.take_mirror_changed());
+        scene.set_scale(root, [-1.0, -1.0, 1.0]).unwrap();
+        scene.begin_frame(3);
+        scene.update_transforms(&jobs);
+        assert!(!scene.mirrored().get(slot));
+        assert!(scene.take_mirror_changed());
+        scene.begin_frame(4);
+        scene.update_transforms(&jobs);
+        assert!(!scene.mirrored().get(slot));
+        assert!(!scene.take_mirror_changed());
     }
 }

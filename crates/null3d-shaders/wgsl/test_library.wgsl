@@ -546,6 +546,11 @@ fn run(function: u32, u: array<vec4u, 8>, f: array<vec4f, 8>) -> Results {
 #ifdef LIGHTING
         case 166u: { return triple(null3d::lighting::bounced_occlusion(f[0].xyz, f[0].w)); }
 #endif
+#ifdef VERTEX
+        case 167u: {
+            return scalar(select(0.0, 1.0, null3d::vertex::transform_mirrored(transform(f))));
+        }
+#endif
         // Any other number gives back its first input texel. The page's probe draws such a row,
         // so whole numbers take the same way to the target as the library's results.
         default: { return whole(u[0]); }

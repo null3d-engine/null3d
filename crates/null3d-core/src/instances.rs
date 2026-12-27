@@ -247,6 +247,11 @@ pub struct InstanceBatch {
     world: [WorldArrays; 2],
     dirty: Bitset,
     dirty_any: bool,
+    /// The rows whose world transform mirrors their mesh: its 3 x 3 part has a negative
+    /// determinant, so each triangle's winding on the screen reverses.
+    mirrored: Bitset,
+    /// Set by an update that changed any row's mirror bit, until [`Self::take_mirror_changed`].
+    mirror_changed: AtomicBool,
     changed: [Bitset; 2],
     changed_any: [bool; 2],
     ranges: Vec<RowRange>,
@@ -289,6 +294,7 @@ impl InstanceBatch {
             self.world[0].memory_use(),
             self.world[1].memory_use(),
             self.dirty.memory_use(),
+            self.mirrored.memory_use(),
             self.changed[0].memory_use(),
             self.changed[1].memory_use(),
             vec_bytes(&self.ranges),
@@ -508,6 +514,8 @@ impl InstanceBatch {
             ],
             dirty,
             dirty_any: true,
+            mirrored: Bitset::try_new(capacity)?,
+            mirror_changed: AtomicBool::new(false),
             changed: [Bitset::try_new(capacity)?, Bitset::try_new(capacity)?],
             changed_any: [false; 2],
             ranges: Vec::with_capacity(MAX_ROW_RANGES),
@@ -948,6 +956,22 @@ impl InstanceBatch {
         &self.dirty
     }
 
+    /// True when row `row`'s world transform mirrors its mesh: the determinant of its 3 x 3 part is
+    /// negative. Valid after the row's update.
+    pub fn row_mirrored(&self, row: u32) -> bool {
+        self.mirrored.get(row)
+    }
+
+    /// The number of rows whose world transform mirrors their mesh.
+    pub fn mirrored_rows(&self) -> u32 {
+        self.mirrored.count_ones()
+    }
+
+    /// True when an update changed any row's mirror bit since the last call.
+    pub fn take_mirror_changed(&mut self) -> bool {
+        std::mem::replace(self.mirror_changed.get_mut(), false)
+    }
+
     /// The world output of frame parity `parity` (0 or 1).
     pub fn world(&self, parity: usize) -> &WorldArrays {
         &self.world[parity & 1]
@@ -1116,6 +1140,8 @@ impl InstanceBatch {
             mixed: self.mixed,
             moved: self.moved.words_mut().as_mut_ptr(),
             moved_any: &self.moved_any,
+            mirrored: self.mirrored.words_mut().as_mut_ptr(),
+            mirror_changed: &self.mirror_changed,
             positions: rows.positions,
             rotations: rows.rotations,
             scales: rows.scales,
@@ -1333,6 +1359,10 @@ struct RowKernel {
     mixed: bool,
     moved: *mut u64,
     moved_any: *const AtomicBool,
+    /// The words of the bitset of rows whose world matrix mirrors their mesh.
+    mirrored: *mut u64,
+    /// Set when a row's mirror bit changes.
+    mirror_changed: *const AtomicBool,
     positions: *const f32,
     rotations: *const f32,
     scales: *const f32,
@@ -1433,6 +1463,53 @@ impl RowKernel {
         }
     }
 
+    /// Notes whether the four rows starting at `row`, whose world matrices are `matrices` one per
+    /// lane, mirror their mesh, and flags a change from the last update.
+    ///
+    /// # Safety
+    /// The four rows belong to the calling chunk's word, and no other thread writes it.
+    #[inline(always)]
+    unsafe fn note_mirrored4(&self, row: usize, matrices: &math::Affine4) {
+        let a = [matrices[0][0], matrices[0][1], matrices[0][2]];
+        let b = [matrices[1][0], matrices[1][1], matrices[1][2]];
+        let c = [matrices[2][0], matrices[2][1], matrices[2][2]];
+        let bc = [
+            b[1] * c[2] - b[2] * c[1],
+            b[2] * c[0] - b[0] * c[2],
+            b[0] * c[1] - b[1] * c[0],
+        ];
+        let det = a[0] * bc[0] + a[1] * bc[1] + a[2] * bc[2];
+        let mask = det.simd_lt(f32x4::splat(0.0)).to_bitmask();
+        // SAFETY: the word and the rows' bits belong to this chunk.
+        unsafe {
+            let word = self.mirrored.add(row / 64);
+            let shift = row % 64;
+            if (*word >> shift) & 0xF != mask {
+                *word = (*word & !(0xF << shift)) | (mask << shift);
+                (*self.mirror_changed).store(true, Ordering::Relaxed);
+            }
+        }
+    }
+
+    /// Notes whether row `row`, whose world matrix is `matrix`, mirrors its mesh, and flags a
+    /// change from the last update.
+    ///
+    /// # Safety
+    /// The row belongs to the calling chunk's word, and no other thread writes it.
+    #[inline(always)]
+    unsafe fn note_mirrored(&self, row: usize, matrix: &Affine) {
+        let mirrored = crate::math::affine_mirrored(matrix);
+        // SAFETY: the word and the row's bit belong to this chunk.
+        unsafe {
+            let word = self.mirrored.add(row / 64);
+            let mask = 1u64 << (row % 64);
+            if (*word & mask != 0) != mirrored {
+                *word ^= mask;
+                (*self.mirror_changed).store(true, Ordering::Relaxed);
+            }
+        }
+    }
+
     /// Recomputes rows `row..row + 4`, one SIMD lane per row. The results match
     /// [`RowKernel::compute`] bit for bit.
     ///
@@ -1484,6 +1561,7 @@ impl RowKernel {
                 matrices[r][0] * cx + matrices[r][1] * cy + matrices[r][2] * cz + matrices[r][3]
             });
             self.out.write4(row, &matrices, centers, radii);
+            self.note_mirrored4(row, &matrices);
             if !self.colors.is_null() {
                 let (colors, values) = (self.colors.add(row * 4), self.values.add(row * 4));
                 self.out.write_values4(row, colors, values);
@@ -1532,6 +1610,7 @@ impl RowKernel {
                 sphere[3] = crate::world::UNBOUNDED_RADIUS;
             }
             self.out.write(row, &matrix, sphere);
+            self.note_mirrored(row, &matrix);
             if !self.colors.is_null() {
                 let (color, values) = (self.colors.add(row * 4), self.values.add(row * 4));
                 self.out.write_values(row, color, values);
@@ -1572,6 +1651,7 @@ impl RowKernel {
                 &matrix,
                 sprites::sphere(&matrix, self.local_radius, bits),
             );
+            self.note_mirrored(row, &matrix);
         }
     }
 
@@ -1616,6 +1696,7 @@ impl RowKernel {
             let matrix = lines::pack(&segment, &line.look, self.local_radius);
             self.out
                 .write(row, &matrix, math::world_sphere(&matrix, self.local_radius));
+            self.note_mirrored(row, &matrix);
         }
     }
 
@@ -1770,6 +1851,8 @@ pub struct BatchTable {
     /// True when the last update recomputed any row, so a batch moved. The still-camera
     /// accumulation reads it: a frame with no other change is still only when no batch row moved.
     changed: bool,
+    /// True when an update changed any row's mirror bit since [`Self::take_mirror_changed`].
+    mirror_changed: bool,
     epoch: AtomicU32,
     /// The world output of destroyed batches, each with the frame that frees it: until then a
     /// thread may still read it for a frame that drew the batch.
@@ -1808,6 +1891,7 @@ impl BatchTable {
             work: Vec::new(),
             work_needed: 0,
             changed: true,
+            mirror_changed: false,
             epoch: AtomicU32::new(0),
             retired: Vec::new(),
         }
@@ -1817,6 +1901,11 @@ impl BatchTable {
     /// updated reads as changed.
     pub fn changed(&self) -> bool {
         self.changed
+    }
+
+    /// True when an update changed any row's mirror bit since the last call.
+    pub fn take_mirror_changed(&mut self) -> bool {
+        std::mem::take(&mut self.mirror_changed)
     }
 
     /// The number of batches the table holds.
@@ -2046,6 +2135,9 @@ impl BatchTable {
             // SAFETY: `rows` points at the arrays of a live batch, which the loop does not write:
             // `finish` writes only the batch it runs on, and a source's rows belong to another.
             unsafe { batch.finish(cells, &rows) };
+            if batch.take_mirror_changed() {
+                self.mirror_changed = true;
+            }
         }
     }
 
@@ -2902,5 +2994,27 @@ mod tests {
         batch.set_unculled(false);
         batch.update(&jobs, 3, &mut cells);
         assert!(batch.world(1).radii()[0].is_finite());
+    }
+
+    #[test]
+    fn a_mirrored_row_sets_its_mark_and_a_new_sign_flags_a_change() {
+        let jobs = JobSystem::new(0);
+        let mut cells = CellTable::new();
+        let mut batch = InstanceBatch::new(2, false, false, 0, 0, 1.0);
+        batch.scales_mut()[0] = -1.0;
+        batch.update(&jobs, 1, &mut cells);
+        assert!(batch.row_mirrored(0));
+        assert!(!batch.row_mirrored(1));
+        assert_eq!(batch.mirrored_rows(), 1);
+        assert!(batch.take_mirror_changed());
+        batch.update(&jobs, 2, &mut cells);
+        assert!(!batch.take_mirror_changed());
+        batch.scales_mut()[0] = 1.0;
+        batch.scales_mut()[3] = -1.0;
+        batch.mark_dirty(0, 2).unwrap();
+        batch.update(&jobs, 3, &mut cells);
+        assert!(!batch.row_mirrored(0));
+        assert!(batch.row_mirrored(1));
+        assert!(batch.take_mirror_changed());
     }
 }

@@ -2772,6 +2772,15 @@ export const FUNCTIONS: readonly LibraryFunction[] = [
 			);
 		},
 	},
+	{
+		name: 'vertex::transform_mirrored',
+		cases: transformCase,
+		expected: (i) => {
+			const [a, b, c] = rows(i).map(xyz) as [V3, V3, V3];
+			return scalar(dot(a, cross(b, c)) < 0 ? 1 : 0);
+		},
+		tolerance: 0,
+	},
 ];
 
 /** The change of the texture coordinates along `offset`, whose part out of the surface counts none. */

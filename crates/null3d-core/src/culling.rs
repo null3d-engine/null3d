@@ -573,6 +573,9 @@ pub struct CullRun {
     pub end: u32,
     /// The bucket of every visible row, or [`BY_ROW`] to look each row up in the row buckets.
     pub bucket: u32,
+    /// The first place in the row bucket table of the row that the run's first position lists,
+    /// which a run that looks each row up adds to the row index. 0 for the scene's own table.
+    pub bucket_base: u32,
     /// Added to each visible row to make its list entry.
     pub base: u32,
     /// The cell index of every row, or [`ROW_CELLS`] to look each row up in its set's cells.
@@ -1305,7 +1308,7 @@ pub fn cull_into_buckets<'a>(
             let level_rows = levels.map(|choice| (choice, (choice.rows)(run.set)));
             for &row in &dst[..visible] {
                 let bucket = if run.bucket == BY_ROW {
-                    row_buckets[row as usize]
+                    row_buckets[(run.bucket_base + row) as usize]
                 } else {
                     run.bucket
                 };
@@ -1432,7 +1435,7 @@ pub fn cull_into_buckets<'a>(
             };
             for &row in visible {
                 let home = if run.bucket == BY_ROW {
-                    row_buckets[row as usize]
+                    row_buckets[(run.bucket_base + row) as usize]
                 } else {
                     run.bucket
                 };
