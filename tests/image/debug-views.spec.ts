@@ -17,6 +17,25 @@ interface Result {
 	frame?: number;
 }
 
+/** The debug shader module that view `view` loads, by its file name, or undefined for the lit view. */
+function shaderOf(view: string): string | undefined {
+	switch (view) {
+		case 'lit':
+			return undefined;
+		case 'motion':
+			return 'motion-view';
+		case 'lightmap':
+		case 'lightmap-direction':
+		case 'lightmap-zero':
+			return 'light-map-view';
+		case 'lightmap-weight':
+		case 'environment-share':
+			return 'debug-lit-channel';
+		default:
+			return 'debug-view';
+	}
+}
+
 test.beforeEach(({ browserName: _browserName }, testInfo) => {
 	test.skip(testInfo.project.name === 'production build', 'no debug views in a production build');
 });
@@ -27,6 +46,11 @@ for (const gpu of ['webgpu', 'webgl2'] as const)
 			page,
 		}) => {
 			test.setTimeout(120_000);
+			const modules: string[] = [];
+			page.on('request', (request) => {
+				const match = /\/shaders-([a-z0-9-]+)-(?:wgsl|glsl)\b/.exec(request.url());
+				if (match) modules.push(match[1] as string);
+			});
 			await page.goto(`debug-views.html?gpu=${gpu}&preset=high&view=${view}`);
 			const result = await pageResult<Result>(page, 90_000);
 			expect(result.tier).toBe(gpu);
@@ -34,4 +58,7 @@ for (const gpu of ['webgpu', 'webgl2'] as const)
 			expect(result.settled, 'the scene settled').toBeUndefined();
 			expect(result.capture, 'a frame was captured').toBeUndefined();
 			expect(result.frame, 'a frame was drawn').toBeGreaterThan(0);
+			const module = shaderOf(view);
+			if (module !== undefined)
+				expect(modules, `${view} loads its debug shaders`).toContain(module);
 		});

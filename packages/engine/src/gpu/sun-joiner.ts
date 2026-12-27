@@ -12,7 +12,12 @@
 // tables of the clouds' shadows in a shader that reads none: the join adds its declaration, and a
 // WebGL2 stage also adds the texture and sampler its bind group names.
 
-import type { GlslStage, GlslTexture, ShaderVariants } from '../generated/shaders';
+import type {
+	GlslStage,
+	GlslTexture,
+	GlslUniformBlock,
+	ShaderVariants,
+} from '../generated/shaders';
 
 /** The function that the join replaces in every shader, where the shader reads the sun's shadow. */
 const ENTRY = 'sun_shadow_unmixed';
@@ -58,7 +63,7 @@ const VARIABLE = /^((?:@(?:group|binding)\(\d+\)\s+)+)(var(?:<[^>]*>)?\s+\w+\s*:
 /** A texture uniform of a built GLSL stage, whose name names its group and binding. */
 const SAMPLER = /^uniform\s+[^;\n]*?\b(_group_(\d+)_binding_(\d+)_[a-z]+)\s*;\s*$/gm;
 /** A uniform block of a built GLSL stage, whose member names the group and binding it sits at. */
-const BLOCK = /^layout\(std140\)\s+uniform\s+\w+\s*\{\s*([^}]*)\}\s*;\s*$/gm;
+const BLOCK = /^layout\(std140\)\s+uniform\s+(\w+)\s*\{\s*([^}]*)\}\s*;\s*$/gm;
 /** A member of a uniform block: its type and the instance name that names its group and binding. */
 const MEMBER =
 	/(?:(?:lowp|mediump|highp)\s+)?([A-Za-z_]\w*)\s+(_group_(\d+)_binding_(\d+)_[a-z]+)\s*;/g;
@@ -74,8 +79,18 @@ interface Resource {
 	readonly shape: string;
 	/** True for a GLSL texture uniform, which its stage's textures list also names. */
 	readonly texture: boolean;
+	/** For a GLSL uniform block member, the block's name, which its stage's uniformBlocks also names. */
+	readonly block?: string;
 	/** For a GLSL texture uniform, the sampler that the stage binds at its unit, or null for none. */
 	readonly sampler?: GlslTexture['sampler'];
+}
+
+/** True when two placements of a block are the same group and binding. */
+function samePlace(
+	a: { group: number; binding: number },
+	b: { group: number; binding: number },
+): boolean {
+	return a.group === b.group && a.binding === b.binding;
 }
 
 /** The words of `text` in a line, for a comparison that ignores the layout of white space. */
@@ -132,7 +147,8 @@ function resourcesOf(
 	}
 	for (const match of source.matchAll(BLOCK)) {
 		const declaration = match[0];
-		for (const member of (match[1] as string).matchAll(MEMBER)) {
+		const block = match[1] as string;
+		for (const member of (match[2] as string).matchAll(MEMBER)) {
 			const type = member[1] as string;
 			const name = member[2] as string;
 			resources.push({
@@ -142,6 +158,7 @@ function resourcesOf(
 				declaration,
 				shape: shape(`${type} ${name};`),
 				texture: false,
+				block,
 			});
 		}
 	}
@@ -281,9 +298,13 @@ export class SunJoiner {
 
 	/**
 	 * What `source`, a shader that `join` made, lacks from the resources that its joined functions
-	 * read. With `textures`, a WebGL2 stage's texture list is checked against them too.
+	 * read. With `textures` and `uniformBlocks`, a WebGL2 stage's lists are checked against them too.
 	 */
-	problems(source: string, textures?: readonly GlslTexture[]): string[] {
+	problems(
+		source: string,
+		textures?: readonly GlslTexture[],
+		uniformBlocks?: readonly GlslUniformBlock[],
+	): string[] {
 		const held = new Map(
 			resourcesOf(source, this.target).map((resource) => [resource.name, resource]),
 		);
@@ -307,6 +328,12 @@ export class SunJoiner {
 					!sameSampler(entry.sampler, resource.sampler ?? null)
 				)
 					problems.push(`its stage names another texture or sampler for ${resource.name}`);
+			}
+			if (this.target === 'glsl' && own.block !== undefined && uniformBlocks !== undefined) {
+				const entry = uniformBlocks.find((block) => block.name === own.block);
+				if (entry === undefined) problems.push(`its stage binds no uniform block for ${own.block}`);
+				else if (!samePlace(entry, own))
+					problems.push(`its stage binds ${own.block} at another group or binding`);
 			}
 		}
 		return problems;
@@ -374,8 +401,31 @@ export class SunJoiner {
 				);
 			}
 		}
-		const joined: GlslStage = { ...stage, source, textures: [...textures, ...added] };
-		const problems = this.problems(joined.source, joined.textures);
+		const heldBlocks = new Map(
+			resourcesOf(stage.source, 'glsl')
+				.filter((resource) => resource.block !== undefined)
+				.map((resource) => [resource.name, resource.block as string]),
+		);
+		const uniformBlocks = [...stage.uniformBlocks];
+		for (const resource of this.resources) {
+			if (resource.block === undefined) continue;
+			const block = heldBlocks.get(resource.name) ?? resource.block;
+			const entry = uniformBlocks.find((held) => held.name === block);
+			if (entry === undefined) {
+				uniformBlocks.push({ name: block, group: resource.group, binding: resource.binding });
+			} else if (!samePlace(entry, resource)) {
+				throw new Error(
+					`the soft shadow edges do not fit a shader: its ${block} sits at another group or binding`,
+				);
+			}
+		}
+		const joined: GlslStage = {
+			...stage,
+			source,
+			textures: [...textures, ...added],
+			uniformBlocks,
+		};
+		const problems = this.problems(joined.source, joined.textures, joined.uniformBlocks);
 		if (problems.length > 0)
 			throw new Error(`the soft shadow edges do not fit a shader: ${problems.join('; ')}`);
 		return joined;

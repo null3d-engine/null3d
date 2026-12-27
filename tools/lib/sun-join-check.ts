@@ -69,7 +69,7 @@ function joinBelow(
 		const problems = textures
 			? (() => {
 					const joined = joiners.glsl.joinStage(value as GlslStage);
-					return joiners.glsl.problems(joined.source, joined.textures);
+					return joiners.glsl.problems(joined.source, joined.textures, joined.uniformBlocks);
 				})()
 			: joiners.wgsl.problems(joiners.wgsl.join(source));
 		for (const problem of problems)

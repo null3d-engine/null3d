@@ -13,7 +13,7 @@ import {
 	PERMUTATION_RECEIVE_SHADOWS,
 	STATE_CLOUD_SHADOWS_ONLY,
 } from '../generated/gpu';
-import type { GlslProgram, ShaderVariants, WgslShader } from '../generated/shaders';
+import type { GlslProgram, GlslStage, ShaderVariants, WgslShader } from '../generated/shaders';
 import { SHADERS as DEBUG_GLSL } from '../generated/shaders-debug-view-glsl';
 import { SHADERS as DEBUG_WGSL } from '../generated/shaders-debug-view-wgsl';
 import { SHADERS as WGSL_JOIN } from '../generated/shaders-sun-join-wgsl';
@@ -129,7 +129,43 @@ describe('the debug views that draw shadows', () => {
 			binding: 3,
 			sampler: { group: 0, binding: 13 },
 		});
-		expect(joiners.glsl.problems(glslJoined.source, glslJoined.textures)).toEqual([]);
+		expect(
+			joiners.glsl.problems(glslJoined.source, glslJoined.textures, glslJoined.uniformBlocks),
+		).toEqual([]);
+	});
+
+	test('add a uniform block that a joined function reads and the stage lacks', () => {
+		const pattern =
+			/^layout\(std140\) uniform (\w+) \{ ShadowSettings _group_0_binding_6_fs; \};\n/m;
+		const found = pattern.exec(glsl.fragment.source);
+		expect(found).not.toBeNull();
+		const blockName = found?.[1] as string;
+		const stage: GlslStage = {
+			...glsl.fragment,
+			source: glsl.fragment.source.replace(pattern, ''),
+			uniformBlocks: glsl.fragment.uniformBlocks.filter((block) => block.name !== blockName),
+		};
+		const joined = joiners.glsl.joinStage(stage);
+		const added =
+			/^layout\(std140\) uniform (\w+) \{ ShadowSettings _group_0_binding_6_fs; \};$/m.exec(
+				joined.source,
+			);
+		expect(added).not.toBeNull();
+		const addedName = added?.[1] as string;
+		expect(joined.uniformBlocks).toContainEqual({ name: addedName, group: 0, binding: 6 });
+		expect(joiners.glsl.problems(joined.source, joined.textures, joined.uniformBlocks)).toEqual([]);
+		const withoutBlock = joined.uniformBlocks.filter(
+			(block) => block.group !== 0 || block.binding !== 6,
+		);
+		expect(joiners.glsl.problems(joined.source, joined.textures, withoutBlock)).toContain(
+			`its stage binds no uniform block for ${addedName}`,
+		);
+		const moved = joined.uniformBlocks.map((block) =>
+			block.name === addedName ? { ...block, binding: 7 } : block,
+		);
+		expect(joiners.glsl.problems(joined.source, joined.textures, moved)).toContain(
+			`its stage binds ${addedName} at another group or binding`,
+		);
 	});
 
 	test('refuse a joined shader that reads a resource it does not declare', () => {
@@ -149,15 +185,15 @@ describe('the debug views that draw shadows', () => {
 			'',
 		);
 		expect(withoutUniform).not.toBe(glslJoined.source);
-		expect(joiners.glsl.problems(withoutUniform, glslJoined.textures)).toContain(
-			'it reads _group_0_binding_3_fs at group 0, binding 3, and does not declare it',
-		);
+		expect(
+			joiners.glsl.problems(withoutUniform, glslJoined.textures, glslJoined.uniformBlocks),
+		).toContain('it reads _group_0_binding_3_fs at group 0, binding 3, and does not declare it');
 		const withoutTexture = glslJoined.textures.filter(
 			(texture) => texture.group !== 0 || texture.binding !== 3,
 		);
-		expect(joiners.glsl.problems(glslJoined.source, withoutTexture)).toContain(
-			'its stage names no texture for _group_0_binding_3_fs',
-		);
+		expect(
+			joiners.glsl.problems(glslJoined.source, withoutTexture, glslJoined.uniformBlocks),
+		).toContain('its stage names no texture for _group_0_binding_3_fs');
 	});
 
 	test("the shader check refuses a host that binds another variable at the table's place", async () => {

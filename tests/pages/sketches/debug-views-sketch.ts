@@ -1,8 +1,10 @@
 // A scene with the features whose tables and joined functions the debug views' shaders must carry: a
 // sun of angular size whose shadow edges soften, sky clouds whose shadows fall on the ground,
-// screen-space bounce light, and spot and point lights that cast shadows. The scene has a standard
-// material, a light-mapped one, an unlit one and an instance batch, so the views take every path
-// they have. `?view=` names the debug view to draw.
+// screen-space bounce light, and spot and point lights that cast shadows. The bounce setting stays
+// on for every view, but the engine keeps the screen-space bounce pass out while a core debug view
+// replaces the lit picture, so only the lit view draws it. The scene has a standard material, a
+// light-mapped one, an unlit one and an instance batch, so the views take every path they have.
+// `?view=` names the debug view to draw.
 import { type DebugView, defineSketch } from '@null3d/engine';
 
 const view = (new URL(import.meta.url).searchParams.get('view') ?? 'lit') as DebugView;
