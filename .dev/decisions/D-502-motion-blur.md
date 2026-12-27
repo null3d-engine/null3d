@@ -1,6 +1,6 @@
 # D-502: Motion blur
 
-Status: proposed. Built: the setting, its passes and their shaders, on both GPU paths. The look and the GPU cost are being measured, and the owner's ruling is pending. Technique 26 of the technique review.
+Status: decided and built. The setting, its passes, their shaders, the motion blur demo and the tests are in place on all three GPU paths. The owner ruled for a small demo of its own and no motion blur in the Creek or the Island. The GPU figures are provisional, and WebGL2 and phones have no figure. Technique 26 of the technique review.
 
 Summary: `post.set({ motionBlur })` blurs the camera's moves and moving objects along their streaks, with a tile-based reconstruction filter on linear HDR color, after depth of field and before bloom. The shutter is a fixed time in sixtieths of a second, so a streak keeps its length at every frame rate, and `maxBlur` caps it as a share of the image's height. It is off by default, and draws 6, 10, 16 and 24 samples on Low, Medium, High and Ultra.
 
