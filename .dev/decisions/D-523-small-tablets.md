@@ -1,8 +1,8 @@
 # D-523: A tablet with 4 GB of memory starts small, and the showcases have a floor there
 
-Status: decided and built: the start of a small tablet, the shorter shadow lookup, the lighter showcases, and the `small-tablet` device plan. Creek and Skyway reach 10 frames a second on a Galaxy Tab A9 Plus, and the island does not. Two parts have no figure from the tablet: the island's trees without received shadows, and a run of the plan itself, whose limits come from the same scenes in a hand-made run.
+Status: decided and built: the start of a small tablet, the shorter shadow lookup, the lighter showcases, and the `small-tablet` device plan. Creek and Skyway reach 10 frames a second on a Galaxy Tab A9 Plus, and the island does not. The plan itself has not run on the tablet: a hand-made run with the plan's steps stayed inside its limits.
 
-Summary: A tablet that reports 4 GB or less starts at Low, on a canvas of one device pixel per CSS pixel, in the lowest quality tier, with the depth prepass on WebGPU. With lighter shadows, clouds and wind in that tier, a Galaxy Tab A9 Plus (Adreno 619) draws Creek at 10.6 to 10.9 frames a second, the island at 6.1 to 8.0 and Skyway at 12.4 to 16.7, on WebGPU and WebGL2. Release 0.3.5 draws them at 1 to 3, or loses the GPU.
+Summary: A tablet that reports 4 GB or less starts at Low, on a canvas of one device pixel per CSS pixel, in the lowest quality tier, with the depth prepass on WebGPU. With lighter shadows, clouds and wind in that tier, a Galaxy Tab A9 Plus (Adreno 619) draws Creek at 10.6 to 12.2 frames a second, the island at 5.9 to 8.0 and Skyway at 12.4 to 17.2, on WebGPU and WebGL2. Release 0.3.5 draws them at 1 to 3, or loses the GPU.
 
 ## Question
 
@@ -17,18 +17,22 @@ The release's showcases do not play on a tablet with 4 GB of memory. What must t
 
 ## Data
 
-The Galaxy Tab A9 Plus (SM-X216B, Adreno 619, 4 GB, Android 14, Chrome 152), 800 by 1112 CSS pixels, with the scene's camera moving. The engine chose every setting itself, and the governor went to a third of the canvas in each run.
+The Galaxy Tab A9 Plus (SM-X216B, Adreno 619, 4 GB, Android 14, Chrome 152), 800 by 1112 CSS pixels, with the scene's camera moving. The engine chose every setting itself, and the governor went to a third of the canvas in each run. The first runs came before the last fixes of the scenes, and the last runs after them.
 
-| Scene and GPU path | Release 0.3.5 | This build | GPU time of a frame | GPU memory |
-| --- | --- | --- | --- | --- |
-| Creek, WebGPU | the driver refuses the water (E1307), then the GPU goes away (E1302) | 10.9 fps | 76 ms | 141 MiB |
-| Creek, WebGL2 | not measured | 10.6 fps | no timer | not measured |
-| Island, WebGPU | 1.1 fps at Low | 6.1 and 7.9 fps | 145 and 117 ms | 351 MiB |
-| Island, WebGL2 | 0.9 fps at Low | 8.0 fps | no timer | not measured |
-| Skyway, WebGPU | 1 to 3 fps at Low | 12.4 fps | not measured | 85 MiB |
-| Skyway, WebGL2 | 1 to 3 fps at Low | 16.7 fps | no timer | not measured |
+| Scene and GPU path | Release 0.3.5 | First runs | Last runs | First picture | GPU memory |
+| --- | --- | --- | --- | --- | --- |
+| Creek, WebGPU | the driver refuses the water (E1307), then the GPU goes away (E1302) | 10.9 fps | 12.1 fps | 32 s | 141 MiB |
+| Creek, WebGL2 | not measured | 10.6 fps | 12.2 fps | 19 s | 139 MiB |
+| Island, WebGPU | 1.1 fps at Low | 6.1 and 7.9 fps | 7.9 fps | 54 s | 356 MiB |
+| Island, WebGL2 | 0.9 fps at Low | 8.0 fps | 5.9 and 6.0 fps | 29 and 27 s | 387 and 391 MiB |
+| Skyway, WebGPU | 1 to 3 fps at Low | 12.4 fps | 13.6 fps | 20 s | 83 MiB |
+| Skyway, WebGL2 | 1 to 3 fps at Low | 16.7 fps | 17.2 fps | 15 s | 90 MiB |
 
-The two island figures come from two runs at different points of its camera's path.
+In the first runs, a frame took the GPU 76 ms in Creek and 117 to 145 ms on the island, on WebGPU. The island's figures differ with the point of its camera's path. The time of the first picture includes the tool that carries the build to the tablet: the engine itself starts after 6 to 16 s of it.
+
+The tier has to be there from the start. With `?preset=low`, which starts Creek at Low outside the tier, the browser lost the GPU before or soon after the first picture on both paths.
+
+The island's main memory needs watching on WebGL2. In one of its last two runs, a frame failed three times about a minute after the start, because the engine got no more memory (E1109). It drew on. In the other run the engine's memory reached 557 MiB of its 1024 MiB after 90 seconds, with no failure.
 
 What each change is worth on the same tablet, on WebGPU, with the render scale pinned:
 
@@ -42,7 +46,7 @@ What each change is worth on the same tablet, on WebGPU, with the render scale p
 
 Changes that gain nothing there: coarser levels of detail and thinner leaf cards (5.7 fps in Creek), and no light from the environment map (5.8 fps in Creek).
 
-How the data was produced: a production build of the three demos, opened in a BrowserStack Automate session of the tablet. Each run let the scene settle for 50 seconds or more, then counted frames for 6 to 8 seconds. The GPU times come from timestamp queries around each pass.
+How the data was produced: a production build of the three demos, opened in a BrowserStack Automate session of the tablet. Each of the first runs let the scene settle for 50 seconds or more, then counted frames for 6 to 8 seconds. The last runs took the steps of the `small-tablet` plan: 20 seconds after the scene settled, then a count of 10 seconds. The GPU times come from timestamp queries around each pass.
 
 ## Look
 
