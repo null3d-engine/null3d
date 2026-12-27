@@ -74,7 +74,7 @@ A `read` in each frame also takes the task's promise, which the engine makes. Un
 
 `setBase(speed, heading)` sets the steady wind in meters a second, and the heading it blows toward in radians. `gust(at, strength)` sends a gust from a ground place `[x, z]`, whose wave travels along the heading. `push(at, strength)` shoves the air about a place, as a body moving through it does; a negative strength turns the other way. `setSurges({ strength, every, hold, turn })` turns on [long gusts](#long-gusts). `setSurges(null)` turns them off.
 
-`sample(x, y, z, out)` gives the analytic air at a world place, from the add-on's WebAssembly module or the TypeScript form before the module loads, for a level or a test. `update()` places the box about the camera and sends the values. The [API reference](reference/wind.md#wind) lists every member with its type.
+`sample(x, y, z, out)` gives the analytic air at a world place, from the add-on's WebAssembly module or the TypeScript form before the module loads, for a level or a test. In the first minutes of a page, the browser makes a few small number objects for each call that passes changing fractions. `update()` places the box about the camera and sends the values. The [API reference](reference/wind.md#wind) lists every member with its type.
 
 The ring holds the three newest pushes, and each fades over three seconds. A page that pushes often therefore keeps a wake behind the body it moves. The newest gust has a slot of its own, so a page's pushes never push its gust out. A gust's wave travels for as long as its reach holds it.
 
@@ -588,6 +588,19 @@ The box follows the camera, so update the material's `origin` values in each fra
 A vertex offset that reads the field orders the pass before every pass that draws the material. The shadows and the motion vectors therefore move with the plant.
 
 Trees and plants sway through such a material. The [forest demo](https://github.com/null3d-engine/null3d/tree/main/examples/forest) draws the bark of its trees made in code with one custom material, and their leaf cards with a standard material. The bark's vertex offset samples this field's block at each vertex, as the example above does. Its sway fades to nothing at the material's `swayDistance`. So a tree past it stands still, and its far shadow cascades keep their layers.
+
+Nearer plants sway, but by little between two frames. `field.pace(spring, damping, out)` writes the most that the air may do now at any place: its top speed, then how fast it may change in a second. `spring` and `damping` are those of the plant's own swing after a long gust, and a `spring` of 0 leaves the swing out. Turn the two numbers into the most that a tip moves in a second, and give that to the material in each frame. For the material above, whose tips lean by 0.08 meters for each meter a second of air:
+
+```ts
+const pace = [0, 0];
+onUpdate(() => {
+	wind.update();
+	wind.field.pace(0, 0, pace);
+	plants.setSwaySpeed(0, 0.08 * pace[1]);
+});
+```
+
+The far shadow cascades then draw in their turns, and more often only while a gust moves the shadows by a texel or more ([Update rates](../concepts/shadows.md#update-rates)).
 
 A tree loaded from a glTF file sways the same way: give its meshes such a material with `setMaterial`. The grass package, [`@null3d/grass`](grass.md), reads the field for its blades. Its `swayDistanceFor(preset)` gives each quality preset's sway distance.
 

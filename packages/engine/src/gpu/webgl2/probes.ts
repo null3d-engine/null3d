@@ -37,7 +37,10 @@ export interface ProbeFilter {
 	prepare(host: ProgramHost): Promise<void>;
 	/**
 	 * Makes layer `layer` of `probes` from `faces`, the six capture views' images, through `chain`,
-	 * as the draw list's `ProbeFilter` command says. It changes the context's bindings, which the
+	 * as the draw list's `ProbeFilter` command says. `encoded` says how the faces hold their light,
+	 * as the command's last word does, and the copy into the chain decodes what capture views on
+	 * the 8-bit path stored encoded. It
+	 * changes the context's bindings, which the
 	 * caller sets again: the program, the active texture unit with its texture and sampler, uniform
 	 * block binding 0, the framebuffer and the viewport. It leaves no framebuffer, texture or
 	 * sampler bound. The first filter on a pair of textures counts the bytes of its buffer in
@@ -49,6 +52,7 @@ export interface ProbeFilter {
 		chain: ProbeTexture,
 		layer: number,
 		faces: readonly ProbeTexture[],
+		encoded: number,
 		memory: GpuMemory,
 	): void;
 }
@@ -98,8 +102,10 @@ function draw(
 /** The filter of reflection probes, from the probe shader's GLSL build. */
 export function probeFilter(shader: ShaderVariant<Pipeline>): ProbeFilter {
 	const variants = { webgl2: shader };
-	const kept = new WeakMap<WebGL2RenderingContext, Kept>();
-	const preparing = new WeakMap<WebGL2RenderingContext, Promise<void>>();
+	// Each device has a host of its own. A context that comes back after a loss is the same object
+	// with none of its programs, so what a device made is kept by its host, not by its context.
+	const kept = new WeakMap<ProgramHost, Kept>();
+	const preparing = new WeakMap<ProgramHost, Promise<void>>();
 	const pairs = new WeakMap<WebGLTexture, Pair>();
 	const pipelines = ['gather', 'prefilter'] as const;
 	const makeSampler = (gl: WebGL2RenderingContext): WebGLSampler => {
@@ -117,27 +123,26 @@ export function probeFilter(shader: ShaderVariant<Pipeline>): ProbeFilter {
 		unit: host.unit(programs.prefilter, 0, 1),
 	});
 	const keep = (host: ProgramHost): Kept => {
-		let known = kept.get(host.gl);
+		let known = kept.get(host);
 		if (known) return known;
 		const programs = {} as Kept['programs'];
 		for (const pipeline of pipelines)
 			programs[pipeline] = host.program({ shader: variants, pipeline });
 		known = made(host, programs);
-		kept.set(host.gl, known);
+		kept.set(host, known);
 		return known;
 	};
 	const prepare = (host: ProgramHost): Promise<void> => {
-		const { gl } = host;
-		let ready = preparing.get(gl);
+		let ready = preparing.get(host);
 		if (!ready) {
 			const programs = {} as Kept['programs'];
 			const built = pipelines.map(async (pipeline) => {
 				programs[pipeline] = await host.programLater({ shader: variants, pipeline });
 			});
 			ready = Promise.all(built).then(() => {
-				if (!kept.has(gl)) kept.set(gl, made(host, programs));
+				if (!kept.has(host)) kept.set(host, made(host, programs));
 			});
-			preparing.set(gl, ready);
+			preparing.set(host, ready);
 		}
 		return ready;
 	};
@@ -167,7 +172,7 @@ export function probeFilter(shader: ShaderVariant<Pipeline>): ProbeFilter {
 	/** The first layer of the shared array that holds a probe's map: the light tables' layers
 	 * (crate::light_tables) come first, so the probes follow them. */
 	const PROBE_LAYER_BASE = 3;
-	const run: ProbeFilter['run'] = (host, probes, chain, layer, faces, memory) => {
+	const run: ProbeFilter['run'] = (host, probes, chain, layer, faces, encoded, memory) => {
 		const { gl } = host;
 		const { programs, sampler, unit } = keep(host);
 		const pair = pairOf(gl, probes, chain, memory);
@@ -177,10 +182,11 @@ export function probeFilter(shader: ShaderVariant<Pipeline>): ProbeFilter {
 		gl.activeTexture(gl.TEXTURE0 + unit);
 		gl.bindSampler(unit, sampler);
 		gl.useProgram(programs.gather);
+		const gather = pair.steps.gather(encoded);
 		for (let face = 0; face < 6; face++) {
 			const image = faces[face] as ProbeTexture;
 			gl.bindTexture(image.target, image.texture);
-			draw(gl, binding, pair, chain, face, 0, pair.steps.gather);
+			draw(gl, binding, pair, chain, face, 0, gather);
 		}
 		gl.bindTexture(chain.target, chain.texture);
 		gl.generateMipmap(chain.target);

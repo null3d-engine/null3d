@@ -26,7 +26,8 @@ export default defineSketch((ctx) => {
 		],
 	});
 	// A time between two of the solver's steps, as a running view's clock has. The solver's steps for
-	// it are asked for once, so the loop runs the part that every frame runs.
+	// it are asked for once, so the loop runs the part that every frame runs. A request for new steps
+	// is a message to a worker, which makes objects of its own.
 	scope.__null3dClothFrameLoop = (iterations) => {
 		(time as { now: number }).now = 2.3751;
 		for (let i = 0; i < iterations; i++) cloth.update();

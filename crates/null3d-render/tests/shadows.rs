@@ -21,10 +21,14 @@ use null3d_gpu::mock::MockBackend;
 use null3d_render::cpu_culled::{CpuCulledConfig, CpuCulledRenderer};
 use null3d_render::frame::FrameBuilder;
 use null3d_render::gpu_driven::{GpuDrivenRenderer, RendererConfig};
-use null3d_render::materials::{CustomShading, MapSlot, Shading, feature};
+use null3d_render::materials::{CustomShading, MapSlot, Shading, SwaySpeed, feature};
 use null3d_render::pipelines::{DepthBias, DrawKey};
 use null3d_render::shadows::ShadowQuality;
 use null3d_render::view::ViewId;
+
+/// The camera's dispatches in a frame: its culling, its order pass, and the two passes that place
+/// the copies of the scene's large bucket through its table.
+const CAMERA_DISPATCHES: usize = 4;
 
 /// Three cascades of 1,024 texels on each side, out to 60 m, on the default layer.
 const SUN: SunShadow = SunShadow {
@@ -73,6 +77,7 @@ fn card_shading() -> Shading {
         row_values: false,
         caster: true,
         object_ids: false,
+        shapes_depth: false,
     })
 }
 
@@ -156,9 +161,9 @@ fn each_cascade_culls_the_casters_and_draws_their_depth_into_its_layer() {
         assert_eq!(view[1..], [map[0], 0, layer as u32]);
     }
 
-    // One culling dispatch for the camera and one per cascade. Each cascade then draws into the
-    // view of its layer, with no color, before the camera's pass samples the map.
-    assert_eq!(count(&commands, Op::Dispatch), 4);
+    // The camera's dispatches, and one culling dispatch per cascade. Each cascade then draws into
+    // the view of its layer, with no color, before the camera's pass samples the map.
+    assert_eq!(count(&commands, Op::Dispatch), CAMERA_DISPATCHES + 3);
     let passes = operands(&commands, Op::BeginRenderPass);
     let depth_only: Vec<u32> = passes
         .iter()
@@ -329,7 +334,8 @@ fn turning_shadows_off_rebuilds_the_tables_and_leaves_a_map_of_one_texel() {
         "the views of its layers go"
     );
     assert_eq!(bind_groups(&commands, layout::FRAME).len(), 1);
-    assert_eq!(count(&commands, Op::Dispatch), 1);
+    // The camera's dispatches alone.
+    assert_eq!(count(&commands, Op::Dispatch), CAMERA_DISPATCHES);
     let passes = operands(&commands, Op::BeginRenderPass);
     assert!(passes.iter().all(|p| p[0] != NO_TARGET));
     let pipelines = operands(&commands, Op::CreateRenderPipeline);
@@ -353,7 +359,8 @@ fn turning_shadows_off_rebuilds_the_tables_and_leaves_a_map_of_one_texel() {
     let commands = world.commands();
     assert_eq!(shadow_maps(&commands)[0][1..4], [512, 512, 2]);
     assert_eq!(operands(&commands, Op::CreateTextureView).len(), 2);
-    assert_eq!(count(&commands, Op::Dispatch), 3);
+    // The camera's dispatches, and the culling of each cascade.
+    assert_eq!(count(&commands, Op::Dispatch), CAMERA_DISPATCHES + 2);
 
     // A still frame makes nothing again, and draws both cascades.
     world.frame = 4;
@@ -362,7 +369,7 @@ fn turning_shadows_off_rebuilds_the_tables_and_leaves_a_map_of_one_texel() {
     let commands = world.commands();
     assert!(shadow_maps(&commands).is_empty());
     assert_eq!(count(&commands, Op::CreateBindGroup), 0);
-    assert_eq!(count(&commands, Op::Dispatch), 3);
+    assert_eq!(count(&commands, Op::Dispatch), CAMERA_DISPATCHES + 2);
     assert_eq!(count(&commands, Op::ExecuteBundles), 3);
 }
 
@@ -659,7 +666,8 @@ fn a_masked_caster_with_a_map_reads_its_alpha_on_both_paths() {
 
 #[test]
 fn standard_and_custom_materials_receive_shadows_and_unlit_ones_do_not() {
-    let world = shadowed(SUN);
+    let mut world = shadowed(SUN);
+    world.record(true);
     let key = |template: u32| DrawKey {
         template,
         permutation: permutation::VERTEX_COLOR,
@@ -754,27 +762,45 @@ fn a_surface_that_only_casts_shadows_costs_the_camera_no_draw() {
 }
 
 #[test]
-fn a_moved_object_that_no_opaque_pass_draws_takes_its_shadow_along() {
-    for features in [feature::ONLY_CASTS, feature::BLEND] {
+fn an_object_that_no_opaque_pass_draws_uploads_its_matrix_when_it_moves_or_arrives() {
+    // The frame of a move uploads the changed rows alone, or every row at once. A new object changes
+    // the scene's structure, so its frame uploads every row.
+    let cases = [feature::ONLY_CASTS, feature::BLEND]
+        .into_iter()
+        .flat_map(|features| {
+            [(false, false), (true, false), (true, true)]
+                .map(|(everything, late)| (features, everything, late))
+        });
+    for (features, everything, late) in cases {
         let mut world = shadowed(SUN);
         let table = world.renderer.settings_mut().materials_mut();
         let material = table.create(Shading::Unlit, features, [1.0; 4]).unwrap() + 1;
-        let object = world.objects[0];
+        let mut object = world.objects[0];
         let commands = [Command::set_material(object, material)];
         world.scene.apply_commands(&commands, world.frame).unwrap();
         world.record(true);
         world.frame += 1;
         world.scene.begin_frame(world.frame);
-        world.scene.set_position(object, [0.0, 1.0, 0.0]).unwrap();
-        world.record(false);
+        if late {
+            object = world.add_object_at(&grid(1, 1), Shading::Unlit, features, [0.0, 1.0, 0.0]);
+            let casts = [Command::set_flags(
+                object,
+                flags::CAST_SHADOWS,
+                flags::CAST_SHADOWS,
+            )];
+            world.scene.apply_commands(&casts, world.frame).unwrap();
+        } else {
+            world.scene.set_position(object, [0.0, 1.0, 0.0]).unwrap();
+        }
+        world.record(everything);
         let slot = world.scene.resolve(object).unwrap();
-        // The scene's matrices, 48 bytes each: the write must cover the moved object's own.
+        // The scene's matrices, 48 bytes each: the write must cover the object's own.
         let matrix = slot * 48;
         assert!(
             operands(&world.commands(), Op::WriteBuffer)
                 .iter()
                 .any(|o| o[0] == 2 && o[1] <= matrix && matrix + 48 <= o[1] + o[3]),
-            "the frame uploads the moved caster's matrix: {features:#x}"
+            "the frame uploads the caster's matrix: {features:#x}, {everything}, {late}"
         );
     }
 }
@@ -809,15 +835,15 @@ fn far_cascades_cull_and_draw_in_turn_and_keep_their_layers_in_between() {
         turns.push(drawn(&world.step(&mut mock, false)));
     }
     // The first frame draws every cascade. Then the near one culls and draws in every frame, and
-    // the far ones take turns: the camera's culling and one per cascade that draws.
+    // the far ones take turns: the camera's dispatches, and one culling per cascade that draws.
     assert_eq!(
         turns,
         [
-            (vec![0, 1, 2], 4),
-            (vec![0, 2], 3),
-            (vec![0, 1], 3),
-            (vec![0, 2], 3),
-            (vec![0, 1], 3)
+            (vec![0, 1, 2], CAMERA_DISPATCHES + 3),
+            (vec![0, 2], CAMERA_DISPATCHES + 2),
+            (vec![0, 1], CAMERA_DISPATCHES + 2),
+            (vec![0, 2], CAMERA_DISPATCHES + 2),
+            (vec![0, 1], CAMERA_DISPATCHES + 2)
         ]
     );
     // New GPU objects draw every cascade again.
@@ -826,32 +852,40 @@ fn far_cascades_cull_and_draw_in_turn_and_keep_their_layers_in_between() {
     let (cascades, _) = drawn(&world.step(&mut mock, false));
     assert_eq!(cascades, [0, 1, 2]);
 
-    // A dynamic caster in every box keeps every cascade drawing, so its shadow follows it.
+    // A dynamic caster that moves far in every box keeps every cascade drawing, so its shadow
+    // follows it. One that rests, or creeps, leaves the far cascades to their turns.
     let ball = world.objects[2];
     let dynamic = [Command::set_dynamic(ball, true)];
     world.scene.apply_commands(&dynamic, world.frame).unwrap();
-    let mut turns = vec![drawn(&world.step(&mut mock, true)).0];
-    for _ in 0..3 {
-        turns.push(drawn(&world.step(&mut mock, false)).0);
-    }
-    assert_eq!(turns, [[0, 1, 2]; 4]);
-    // Without following movers, the far cascades keep their turns around the dynamic caster,
-    // after one more draw of the layers that held it.
+    world.step(&mut mock, true);
+    let place = world.scene.world_matrix(ball).unwrap();
+    let mut walk = |world: &mut World, step: f32| -> Vec<usize> {
+        (1..5)
+            .map(|frame| {
+                let x = place[3] + step * frame as f32;
+                let to = [x, place[7], place[11]];
+                world.scene.set_position(ball, to).unwrap();
+                drawn(&world.step(&mut mock, false)).0.len()
+            })
+            .collect()
+    };
+    assert_eq!(walk(&mut world, 0.5), [3; 4]);
+    walk(&mut world, 0.0);
+    assert_eq!(walk(&mut world, 0.0), [2; 4]);
+    assert_eq!(walk(&mut world, 0.001), [2; 4]);
+    // Without following movers, the far cascades keep their turns around the moving caster.
     let turned = ShadowQuality {
         follow_movers: false,
         ..quality
     };
     world.renderer.settings_mut().set_shadow_quality(turned);
-    let turns: Vec<_> = (0..4)
-        .map(|_| drawn(&world.step(&mut mock, false)).0.len())
-        .collect();
-    assert_eq!(turns, [3, 2, 2, 2]);
+    assert_eq!(walk(&mut world, 0.5), [2; 4]);
     world.renderer.settings_mut().set_shadow_quality(quality);
-    assert_eq!(drawn(&world.step(&mut mock, false)).0, [0, 1, 2]);
+    walk(&mut world, 0.0);
     // A hidden caster draws nowhere, and a still one again: the far cascades take turns.
     let hidden = [Command::set_visible(ball, false)];
     world.scene.apply_commands(&hidden, world.frame).unwrap();
-    // The layers that held the caster draw once more without it.
+    // The layers that held the caster draw at once without it.
     assert_eq!(drawn(&world.step(&mut mock, false)).0, [0, 1, 2]);
     assert_eq!(drawn(&world.step(&mut mock, false)).0.len(), 2);
     let still = [
@@ -863,9 +897,374 @@ fn far_cascades_cull_and_draw_in_turn_and_keep_their_layers_in_between() {
     assert_eq!(drawn(&world.step(&mut mock, false)).0.len(), 2);
 }
 
+/// The cascades that draw depth in a frame's list, given the layers from the first frame.
+fn cascade_draws(commands: &[(Op, Vec<u32>)], layers: &[u32]) -> Vec<usize> {
+    operands(commands, Op::BeginRenderPass)
+        .iter()
+        .filter(|pass| pass[0] == NO_TARGET)
+        .map(|pass| layers.iter().position(|&layer| layer == pass[2]).unwrap())
+        .collect()
+}
+
+#[test]
+fn a_caster_hidden_or_shown_through_its_parent_draws_every_cascade() {
+    let quality = ShadowQuality {
+        filter: 3,
+        far_interval: 2,
+        follow_movers: true,
+        ..ShadowQuality::default()
+    };
+    let mut world = shadowed(SUN);
+    world.renderer.settings_mut().set_shadow_quality(quality);
+    let ball = world.objects[2];
+    let parent = world.scene.reserve().unwrap();
+    world
+        .scene
+        .apply_commands(
+            &[
+                Command::create(
+                    parent,
+                    Handle::NONE,
+                    null3d_render::frame::NO_MESH,
+                    flags::VISIBLE,
+                ),
+                Command::set_parent_keeping_world(ball, parent),
+                Command::set_dynamic(ball, true),
+            ],
+            world.frame,
+        )
+        .unwrap();
+    let mut mock = MockBackend::default();
+    let first = world.step(&mut mock, true);
+    let layers: Vec<u32> = operands(&first, Op::CreateTextureView)
+        .iter()
+        .map(|view| view[0])
+        .collect();
+    assert_eq!(cascade_draws(&first, &layers), vec![0, 1, 2]);
+    assert_eq!(
+        cascade_draws(&world.step(&mut mock, false), &layers).len(),
+        2
+    );
+
+    world
+        .scene
+        .apply_commands(&[Command::set_visible(parent, false)], world.frame)
+        .unwrap();
+    let hidden = world.step(&mut mock, false);
+    assert_eq!(
+        cascade_draws(&hidden, &layers),
+        vec![0, 1, 2],
+        "hiding a child's parent draws every cascade at once"
+    );
+    assert_eq!(
+        cascade_draws(&world.step(&mut mock, false), &layers).len(),
+        2
+    );
+
+    world
+        .scene
+        .apply_commands(&[Command::set_visible(parent, true)], world.frame)
+        .unwrap();
+    let shown = world.step(&mut mock, false);
+    assert_eq!(
+        cascade_draws(&shown, &layers),
+        vec![0, 1, 2],
+        "showing a child's parent draws every cascade at once"
+    );
+    assert_eq!(
+        cascade_draws(&world.step(&mut mock, false), &layers).len(),
+        2
+    );
+}
+
+#[test]
+fn a_static_caster_that_appears_or_vanishes_draws_every_cascade() {
+    let quality = ShadowQuality {
+        filter: 3,
+        far_interval: 2,
+        follow_movers: true,
+        ..ShadowQuality::default()
+    };
+    let mut world = shadowed(SUN);
+    world.renderer.settings_mut().set_shadow_quality(quality);
+    let mut mock = MockBackend::default();
+    let first = world.step(&mut mock, true);
+    let layers: Vec<u32> = operands(&first, Op::CreateTextureView)
+        .iter()
+        .map(|view| view[0])
+        .collect();
+    assert_eq!(
+        cascade_draws(&world.step(&mut mock, false), &layers).len(),
+        2
+    );
+
+    let caster = world.add_object_at(&base_box(), Shading::Lit, 0, [1.0, 0.0, 0.0]);
+    world
+        .scene
+        .apply_commands(
+            &[Command::set_flags(
+                caster,
+                flags::CAST_SHADOWS,
+                flags::CAST_SHADOWS,
+            )],
+            world.frame,
+        )
+        .unwrap();
+    let created = world.step(&mut mock, true);
+    assert_eq!(
+        cascade_draws(&created, &layers),
+        vec![0, 1, 2],
+        "a new static caster draws every cascade at once"
+    );
+    assert_eq!(
+        cascade_draws(&world.step(&mut mock, false), &layers).len(),
+        2
+    );
+
+    world
+        .scene
+        .apply_commands(&[Command::set_visible(caster, false)], world.frame)
+        .unwrap();
+    let hidden = world.step(&mut mock, false);
+    assert_eq!(
+        cascade_draws(&hidden, &layers),
+        vec![0, 1, 2],
+        "hiding a static caster draws every cascade at once"
+    );
+    assert_eq!(
+        cascade_draws(&world.step(&mut mock, false), &layers).len(),
+        2
+    );
+
+    world
+        .scene
+        .apply_commands(&[Command::set_visible(caster, true)], world.frame)
+        .unwrap();
+    let shown = world.step(&mut mock, false);
+    assert_eq!(
+        cascade_draws(&shown, &layers),
+        vec![0, 1, 2],
+        "showing a static caster draws every cascade at once"
+    );
+    assert_eq!(
+        cascade_draws(&world.step(&mut mock, false), &layers).len(),
+        2
+    );
+
+    world
+        .scene
+        .apply_commands(&[Command::set_layers(caster, 0)], world.frame)
+        .unwrap();
+    let left = world.step(&mut mock, false);
+    assert_eq!(
+        cascade_draws(&left, &layers),
+        vec![0, 1, 2],
+        "a caster that leaves the light's layers draws every cascade at once"
+    );
+    assert_eq!(
+        cascade_draws(&world.step(&mut mock, false), &layers).len(),
+        2
+    );
+
+    world
+        .scene
+        .apply_commands(&[Command::set_layers(caster, DEFAULT_LAYERS)], world.frame)
+        .unwrap();
+    let back = world.step(&mut mock, false);
+    assert_eq!(
+        cascade_draws(&back, &layers),
+        vec![0, 1, 2],
+        "a caster that joins the light's layers draws every cascade at once"
+    );
+    assert_eq!(
+        cascade_draws(&world.step(&mut mock, false), &layers).len(),
+        2
+    );
+
+    world
+        .scene
+        .apply_commands(&[Command::destroy(caster)], world.frame)
+        .unwrap();
+    let gone = world.step(&mut mock, true);
+    assert_eq!(
+        cascade_draws(&gone, &layers),
+        vec![0, 1, 2],
+        "a destroyed static caster draws every cascade at once"
+    );
+}
+
+#[test]
+fn batch_rows_that_leave_or_join_a_far_cascade_draw_it_at_once() {
+    let quality = ShadowQuality {
+        filter: 3,
+        far_interval: 4,
+        follow_movers: true,
+        ..ShadowQuality::default()
+    };
+    let mut world = World::build_still(GpuDrivenRenderer::new(RendererConfig::default()));
+    let [lit_box, unlit_box, ball, _] = world.objects[..] else {
+        panic!("four objects")
+    };
+    let both = flags::CAST_SHADOWS | flags::RECEIVE_SHADOWS;
+    world
+        .scene
+        .apply_commands(
+            &[
+                Command::set_flags(lit_box, both, both),
+                Command::set_flags(ball, both, both),
+                Command::set_flags(unlit_box, flags::RECEIVE_SHADOWS, flags::RECEIVE_SHADOWS),
+            ],
+            world.frame,
+        )
+        .unwrap();
+    world.renderer.settings_mut().set_sun_shadow(Some(SUN));
+    world.renderer.settings_mut().set_shadow_quality(quality);
+    let batch = world.batches.get_mut(world.batch).unwrap();
+    batch.set_shadows(flags::CAST_SHADOWS);
+    batch.scales_mut().fill(1.0);
+    for (row, at) in batch
+        .positions_mut()
+        .as_chunks_mut::<3>()
+        .0
+        .iter_mut()
+        .enumerate()
+        .take(8)
+    {
+        at.copy_from_slice(&[FAR_CARD[0] + row as f32 * 0.1, FAR_CARD[1], FAR_CARD[2]]);
+    }
+    batch.set_active_count(8).unwrap();
+    let mut mock = MockBackend::default();
+    let first = world.step(&mut mock, true);
+    let layers: Vec<u32> = operands(&first, Op::CreateTextureView)
+        .iter()
+        .map(|view| view[0])
+        .collect();
+    // The far cascade is cascade 2, due when the frame number is 1 modulo 4.
+    let advance_off_turn = |world: &mut World, mock: &mut MockBackend| {
+        while world.frame % 4 == 1 {
+            let _ = world.step(mock, false);
+        }
+    };
+    advance_off_turn(&mut world, &mut mock);
+    world
+        .batches
+        .get_mut(world.batch)
+        .unwrap()
+        .set_active_count(4)
+        .unwrap();
+    let removed = world.step(&mut mock, false);
+    assert!(
+        cascade_draws(&removed, &layers).contains(&2),
+        "rows that leave the far cascade draw it at once: {:?}",
+        cascade_draws(&removed, &layers)
+    );
+    advance_off_turn(&mut world, &mut mock);
+    world
+        .batches
+        .get_mut(world.batch)
+        .unwrap()
+        .set_active_count(8)
+        .unwrap();
+    let added = world.step(&mut mock, false);
+    assert!(
+        cascade_draws(&added, &layers).contains(&2),
+        "rows that join the far cascade draw it at once: {:?}",
+        cascade_draws(&added, &layers)
+    );
+}
+
+#[test]
+fn batch_rows_that_change_while_the_light_ignores_them_leave_far_cascades_alone() {
+    let quality = ShadowQuality {
+        filter: 3,
+        far_interval: 4,
+        follow_movers: true,
+        ..ShadowQuality::default()
+    };
+    let mut world = World::build_still(GpuDrivenRenderer::new(RendererConfig::default()));
+    let [lit_box, unlit_box, ball, _] = world.objects[..] else {
+        panic!("four objects")
+    };
+    let both = flags::CAST_SHADOWS | flags::RECEIVE_SHADOWS;
+    world
+        .scene
+        .apply_commands(
+            &[
+                Command::set_flags(lit_box, both, both),
+                Command::set_flags(ball, both, both),
+                Command::set_flags(unlit_box, flags::RECEIVE_SHADOWS, flags::RECEIVE_SHADOWS),
+            ],
+            world.frame,
+        )
+        .unwrap();
+    world.renderer.settings_mut().set_sun_shadow(Some(SUN));
+    world.renderer.settings_mut().set_shadow_quality(quality);
+    let batch = world.batches.get_mut(world.batch).unwrap();
+    batch.set_shadows(flags::CAST_SHADOWS);
+    batch.scales_mut().fill(1.0);
+    for (row, at) in batch
+        .positions_mut()
+        .as_chunks_mut::<3>()
+        .0
+        .iter_mut()
+        .enumerate()
+        .take(8)
+    {
+        at.copy_from_slice(&[FAR_CARD[0] + row as f32 * 0.1, FAR_CARD[1], FAR_CARD[2]]);
+    }
+    batch.set_active_count(8).unwrap();
+    let mut mock = MockBackend::default();
+    let first = world.step(&mut mock, true);
+    let layers: Vec<u32> = operands(&first, Op::CreateTextureView)
+        .iter()
+        .map(|view| view[0])
+        .collect();
+    let advance_off_turn = |world: &mut World, mock: &mut MockBackend| {
+        while world.frame % 4 == 1 {
+            let _ = world.step(mock, false);
+        }
+    };
+    advance_off_turn(&mut world, &mut mock);
+    world.batches.get_mut(world.batch).unwrap().set_layers(0);
+    let hidden = world.step(&mut mock, false);
+    assert!(
+        cascade_draws(&hidden, &layers).contains(&2),
+        "a batch that leaves the light's layers draws the far cascade at once"
+    );
+    advance_off_turn(&mut world, &mut mock);
+    world
+        .batches
+        .get_mut(world.batch)
+        .unwrap()
+        .set_active_count(4)
+        .unwrap();
+    let changed = world.step(&mut mock, false);
+    assert!(
+        !cascade_draws(&changed, &layers).contains(&2),
+        "rows that change in a batch the light ignores leave the far cascade to its turns: {:?}",
+        cascade_draws(&changed, &layers)
+    );
+    advance_off_turn(&mut world, &mut mock);
+    world
+        .batches
+        .get_mut(world.batch)
+        .unwrap()
+        .set_layers(DEFAULT_LAYERS);
+    let back = world.step(&mut mock, false);
+    assert!(
+        cascade_draws(&back, &layers).contains(&2),
+        "a batch that rejoins the light's layers draws the far cascade at once"
+    );
+}
+
 /// A frame's count of the far cascade's depth passes over a run, with a card of `features` at
 /// `position`, whose vertex offset sways out to `sway` meters, or at every distance for 0.
 fn far_cascade_draws(features: u32, position: [f32; 3], sway: f32) -> usize {
+    far_cascade_draws_at(features, position, sway, SwaySpeed::UNKNOWN)
+}
+
+/// As [`far_cascade_draws`], for a card whose vertices move by at most `speed`.
+fn far_cascade_draws_at(features: u32, position: [f32; 3], sway: f32, speed: SwaySpeed) -> usize {
     let quality = ShadowQuality {
         filter: 3,
         far_interval: 2,
@@ -883,6 +1282,12 @@ fn far_cascade_draws(features: u32, position: [f32; 3], sway: f32) -> usize {
         .set_sway(material - 1, sway)
         .unwrap();
     world
+        .renderer
+        .settings_mut()
+        .materials_mut()
+        .set_sway_speed(material - 1, speed)
+        .unwrap();
+    world
         .scene
         .apply_commands(
             &[Command::set_flags(
@@ -893,6 +1298,12 @@ fn far_cascade_draws(features: u32, position: [f32; 3], sway: f32) -> usize {
             world.frame,
         )
         .unwrap();
+    far_cascade_passes(&mut world, |_, _| ())
+}
+
+/// A frame's count of the far cascade's depth passes over a run of `world`, which `change` changes
+/// before each frame but the first.
+fn far_cascade_passes(world: &mut World, mut change: impl FnMut(&mut World, u32)) -> usize {
     let mut mock = MockBackend::default();
     let first = world.step(&mut mock, true);
     let layers: Vec<u32> = operands(&first, Op::CreateTextureView)
@@ -905,7 +1316,12 @@ fn far_cascade_draws(features: u32, position: [f32; 3], sway: f32) -> usize {
             .any(|pass| pass[0] == NO_TARGET && pass[2] == layers[2])
     };
     let mut count = usize::from(far(&first));
-    for _ in 1..8 {
+    for frame in 1..8 {
+        change(world, frame);
+        world
+            .renderer
+            .settings_mut()
+            .set_clock(frame as f32 / 60.0, 1.0 / 60.0, frame);
         count += usize::from(far(&world.step(&mut mock, false)));
     }
     count
@@ -928,6 +1344,131 @@ fn a_still_card_in_a_far_cascade_leaves_its_layer_cached() {
         moving, 8,
         "a moving card redraws the far cascade in every frame"
     );
+}
+
+#[test]
+fn a_card_that_sways_by_less_than_a_texel_leaves_a_far_cascade_to_its_turns() {
+    let sways = |flat, scaled| {
+        let speed = SwaySpeed { flat, scaled };
+        far_cascade_draws_at(feature::MOVING_VERTICES, FAR_CARD, 0.0, speed)
+    };
+    let fixed = far_cascade_draws(0, FAR_CARD, 0.0);
+    assert_eq!(sways(0.01, 0.0), fixed, "a breeze keeps the turns");
+    assert_eq!(
+        sways(0.0, 0.01),
+        fixed,
+        "and so does one by the copy's scale"
+    );
+    assert_eq!(sways(1000.0, 0.0), 8, "a storm draws every frame");
+    assert_eq!(sways(0.0, 1000.0), 8, "and so does one by the copy's scale");
+}
+
+/// The far cascade's passes over a run with a dynamic batch, whose rows stand around [`FAR_CARD`]
+/// with the scale `scale` and whose material gives `speed`. `moves` moves a row in each frame.
+fn far_cascade_draws_around_a_batch(scale: f32, speed: SwaySpeed, moves: bool) -> usize {
+    let quality = ShadowQuality {
+        filter: 3,
+        far_interval: 2,
+        follow_movers: true,
+        ..ShadowQuality::default()
+    };
+    let mut world = shadowed(SUN);
+    world.renderer.settings_mut().set_shadow_quality(quality);
+    let batch = world.batches.get_mut(world.batch).unwrap();
+    batch.set_shadows(flags::CAST_SHADOWS);
+    let material = batch.material();
+    batch.scales_mut().fill(scale);
+    for (row, at) in batch
+        .positions_mut()
+        .as_chunks_mut::<3>()
+        .0
+        .iter_mut()
+        .enumerate()
+    {
+        at.copy_from_slice(&[FAR_CARD[0] + row as f32 * 0.1, FAR_CARD[1], FAR_CARD[2]]);
+    }
+    world
+        .renderer
+        .settings_mut()
+        .materials_mut()
+        .set_sway_speed(material - 1, speed)
+        .unwrap();
+    far_cascade_passes(&mut world, |world, frame| {
+        if moves {
+            let batch = world.batches.get_mut(world.batch).unwrap();
+            batch.positions_mut()[1] = FAR_CARD[1] + frame as f32 * 0.5;
+        }
+    })
+}
+
+#[test]
+fn a_dynamic_batch_is_followed_while_its_rows_move() {
+    let still = SwaySpeed {
+        flat: 0.0,
+        scaled: 0.0,
+    };
+    let fixed = far_cascade_draws(0, FAR_CARD, 0.0);
+    let draws = far_cascade_draws_around_a_batch;
+    assert_eq!(
+        draws(1.0, still, false),
+        fixed,
+        "no row and no vertex moves"
+    );
+    assert_eq!(draws(1.0, still, true), 8, "a row that moves is followed");
+    assert_eq!(
+        draws(1.0, SwaySpeed::UNKNOWN, false),
+        fixed,
+        "the speed of a material with no vertex offset does not count"
+    );
+}
+
+#[test]
+fn a_caster_of_a_few_texels_leaves_a_far_cascade_to_its_turns() {
+    let fixed = far_cascade_draws(0, FAR_CARD, 0.0);
+    let draws = |scale| far_cascade_draws_around_a_batch(scale, SwaySpeed::UNKNOWN, true);
+    assert_eq!(draws(0.01), fixed, "a speck keeps the turns");
+    assert_eq!(draws(1.0), 8, "a box is followed");
+}
+
+/// How often the far cascade draws in eight frames of a dynamic caster that stands in it, with a sun
+/// map of `map_size` texels on each side. `add` adds the caster at a position.
+fn far_cascade_draws_of_a_figure(
+    map_size: u32,
+    add: impl Fn(&mut World, [f32; 3]) -> Handle,
+) -> usize {
+    let mut world = shadowed(SunShadow { map_size, ..SUN });
+    world
+        .renderer
+        .settings_mut()
+        .set_shadow_quality(ShadowQuality {
+            filter: 3,
+            far_interval: 2,
+            follow_movers: true,
+            ..ShadowQuality::default()
+        });
+    let figure = add(&mut world, FAR_CARD);
+    let commands = [
+        Command::set_dynamic(figure, true),
+        Command::set_flags(figure, flags::CAST_SHADOWS, flags::CAST_SHADOWS),
+    ];
+    world.scene.apply_commands(&commands, world.frame).unwrap();
+    far_cascade_passes(&mut world, |_, _| ())
+}
+
+/// The limbs' bound passes a fine map's texel in each frame, and not a coarse map's.
+#[test]
+fn a_figure_that_stands_draws_a_far_cascade_once_its_limbs_can_pass_a_texel() {
+    let (coarse, fine) = (512, 4096);
+    let statue = |world: &mut World, at| world.add_object_at(&base_box(), Shading::Lit, 0, at);
+    let skinned = |world: &mut World, at| world.add_skinned(at);
+    let morphed = |world: &mut World, at| world.add_morphed(at, [0.0, 0.0]).0;
+    let turns = far_cascade_draws_of_a_figure(coarse, statue);
+    assert!(turns < 8, "a far cascade takes turns");
+    assert_eq!(far_cascade_draws_of_a_figure(fine, statue), turns);
+    assert_eq!(far_cascade_draws_of_a_figure(coarse, skinned), turns);
+    assert_eq!(far_cascade_draws_of_a_figure(coarse, morphed), turns);
+    assert_eq!(far_cascade_draws_of_a_figure(fine, skinned), 8);
+    assert_eq!(far_cascade_draws_of_a_figure(fine, morphed), 8);
 }
 
 /// The card stands about 50 m from the camera. A sway distance short of that leaves it still,

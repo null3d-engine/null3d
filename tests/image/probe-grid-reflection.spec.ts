@@ -13,7 +13,8 @@
 // Water in a narrow lane, seen from above, mirrors the strip of sky between the walls. The probes
 // hold soft light and spread the strip, so the water keeps a part of the sky, more in its middle
 // than at its sides. A reflection probe must bring the whole strip back, with the grid as without
-// it.
+// it. Ground as rough as sand reflects a wide lobe, most of which the walls close off, so it must
+// keep only the soft share of the sky, which is far less than the water keeps.
 import { expect, type Page, test } from '@playwright/test';
 import { loadResult } from '../lib/page-result.ts';
 import { failureText } from '../lib/runs.ts';
@@ -142,5 +143,25 @@ for (const gpu of ['webgpu', 'compat', 'webgl2']) {
 		expect(strip(live)).toBeGreaterThan(wall(live) * 1.1);
 		expect(Math.abs(strip(both) / strip(probe) - 1)).toBeLessThan(0.02);
 		expect(strip(both)).toBeGreaterThan(wall(both) * 2);
+	});
+
+	test(`rough level ground in a lane keeps less of the sky than a puddle, ${gpu}`, async ({
+		page,
+	}) => {
+		test.setTimeout(360_000);
+		const query = `gpu=${gpu}&preset=high`;
+		const share = async (roughness: number) => {
+			const view = `view=puddle&rough=${roughness}`;
+			const bare = mean(await draw(page, query, view), STRIP)[1];
+			return mean(await draw(page, query, `${view}&grid=live`), STRIP)[1] / bare;
+		};
+		const [smooth, damp, rough] = [await share(0.05), await share(0.4), await share(0.95)];
+		console.log(
+			`${gpu}: a puddle keeps ${smooth.toFixed(3)} of the sky, damp ground ${damp.toFixed(3)} and rough ground ${rough.toFixed(3)}`,
+		);
+		// The sky closes in as the surface gets rougher, but never leaves the ground black.
+		expect(Math.abs(damp / smooth - 1)).toBeLessThan(0.1);
+		expect(rough).toBeLessThan(smooth * 0.75);
+		expect(rough).toBeGreaterThan(smooth * 0.25);
 	});
 }

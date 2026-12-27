@@ -1145,8 +1145,9 @@ impl Compiler {
                     resolve,
                     load,
                     // A target that a copy reads keeps its contents even when no later pass uses
-                    // it, as GPU picking's resolved ids do.
-                    store: if keeps || later || state.target.copy_source {
+                    // it, as GPU picking's resolved ids do, and so does one that shaders sample
+                    // outside the graph's passes.
+                    store: if keeps || later || state.target.copy_source || state.target.shown {
                         StoreOp::Store
                     } else {
                         StoreOp::Discard
@@ -1376,13 +1377,13 @@ fn kept_usage(graph: Decls<'_>, resource: u16, target: Target) -> (u32, bool) {
 /// within one render pass, and that the device can keep in tile memory, is transient.
 fn frame_texture(state: &ResourceState, transient_attachments: bool) -> PlannedTexture {
     let target = state.target;
-    let one_pass = state.attach_steps == 1
-        && state.storage.is_empty()
-        && (target.resolves() || state.sampled.is_empty());
+    let sampled = !state.sampled.is_empty() || target.shown;
+    let one_pass =
+        state.attach_steps == 1 && state.storage.is_empty() && (target.resolves() || !sampled);
     let mut usage = usage_of(
         target,
         state.attach_steps > 0,
-        !state.sampled.is_empty(),
+        sampled,
         !state.storage.is_empty(),
     );
     if transient_attachments && one_pass && target.layers == 1 && !target.copy_source {

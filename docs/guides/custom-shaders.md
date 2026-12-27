@@ -70,6 +70,7 @@ The plugin takes WGSL as a full shader when its `@vertex` entry point takes an `
 - A mesh with [levels of detail](../concepts/lod.md#fading-between-levels) switches from one level to the next at once, and so does the edge of a draw distance. The fade between two levels needs code that a full shader lacks.
 - The options for faces and depth apply, such as `doubleSided` and `depthBias`.
 - The standard values, uniforms and textures do not reach a full shader. `vertexColors` and the `mask` alpha mode change nothing. The shader reads the colors and discards pixels itself. Gather every reason to drop a pixel in one variable and write one `discard`: with two tests, the engine's own line shader left black gaps in the surface behind it on a Pixel 7. The build stops at a texture that a full shader declares.
+- A full shader that uses `discard` or writes `@builtin(frag_depth)` stays out of the [depth prepass](../concepts/quality-presets.md#the-depth-prepass), whose depth would not match its pixels.
 
 | Location | Attribute | WGSL type |
 | --- | --- | --- |
@@ -238,6 +239,7 @@ The length of your WGSL matters little. The same lit programs with twice the tex
 - Use one material for surfaces that differ only in values. Give it a uniform, vertex colors or a value per instance ([Instances](../concepts/instances.md)).
 - Put small textures in one atlas or a texture array, so that one material serves them all.
 - Leave materials out of the first view when they show later, and warm them up behind the first frame ([A later loading stage](loading-screens.md#a-later-loading-stage)).
+- Give the materials of one WGSL the same fixed options, because each mix compiles the shader again ([Fewer shader programs, a faster start](start-time.md#fewer-shader-programs-a-faster-start)).
 
 A test scene with 10 custom materials and several standard ones draws its first frame on that iPhone with 36 programs and 1.9 MB of GLSL. To count your own page's programs, run `bunx @null3d/cli bench start` with `--page '/?gpu=webgl2'` on a build with the plugin's `urlSwitches` option ([bench start](../cli/null3d.md#bench-start)).
 

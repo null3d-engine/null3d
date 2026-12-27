@@ -10,6 +10,7 @@
 mod common;
 
 use common::{World, count};
+use null3d_core::handle::Handle;
 use null3d_gpu::drawlist::{Op, format, template};
 use null3d_gpu::mock::MockBackend;
 use null3d_render::background::{Background, BackgroundSource};
@@ -17,7 +18,7 @@ use null3d_render::cpu_culled::{CpuCulledConfig, CpuCulledRenderer};
 use null3d_render::frame::{CanvasOutput, FrameBuilder};
 use null3d_render::gpu_driven::{GpuDrivenRenderer, RendererConfig};
 use null3d_render::output::{Antialias, SceneColor};
-use null3d_render::physical_sky::Atmosphere;
+use null3d_render::physical_sky::{Atmosphere, StarMap};
 use null3d_render::physical_sky_light::{AirModel, analytic_stand_in};
 use null3d_render::view::ViewId;
 
@@ -669,4 +670,184 @@ fn the_sky_tiers_hold_no_texture_while_they_do_not_draw_unless_kept_on_webgl2() 
             ..CpuCulledConfig::default()
         }),
     ));
+}
+
+/// A 3D texture for a star map, whose texels wait for the next frame.
+fn star_texture<B: FrameBuilder>(world: &mut World<B>) -> Handle {
+    let textures = world.renderer.settings_mut().textures_mut();
+    let texture = textures
+        .create_volume(4, 4, 6, format::RGBA8_UNORM)
+        .unwrap();
+    textures.set_data(texture, 4, 4).unwrap().0.fill(0);
+    texture
+}
+
+/// The GPU id of a star map's texture while the GPU holds it.
+fn held<B: FrameBuilder>(world: &mut World<B>, texture: Handle) -> Option<u32> {
+    world
+        .renderer
+        .settings_mut()
+        .textures_mut()
+        .held_volume(texture)
+}
+
+/// A sky with a map of the real stars draws with the map's own pipeline and group once the map and
+/// the pipeline are on the GPU, and with the plain sky, whose stars stay out, until then. A map
+/// that dies gives the plain sky back, and turning the map draws no table again. The frame that
+/// uploads a map draws it, so a held first frame holds its stars.
+fn a_star_map_draws_in_place_of_the_scattered_stars<B: FrameBuilder>(mut world: World<B>) {
+    let mut mock = MockBackend::default();
+    world.step(&mut mock, true);
+    let texture = star_texture(&mut world);
+    let map = StarMap {
+        texture,
+        turn: [0.0, 0.0, 0.0, 1.0],
+    };
+    let settings = world.renderer.settings_mut();
+    settings.set_background_source(physical(Atmosphere {
+        stars: 1.0,
+        ..Atmosphere::default()
+    }));
+    let commands = world.step(&mut mock, false);
+    assert!(
+        pipelines_of(&commands, template::BACKGROUND_ATMOSPHERE_STARS).is_empty(),
+        "a sky without a map asks for nothing of it"
+    );
+    let plain = pipelines_of(&commands, template::BACKGROUND_ATMOSPHERE)[0];
+    let tables = pipelines_of(&commands, template::SKY_TABLE)[0];
+
+    world.renderer.settings_mut().set_star_map(Some(map));
+    // The thread that draws has built the pipelines up to the frame before this one.
+    world.pipelines_built = world.frame - 1;
+    let commands = world.step(&mut mock, false);
+    let mapped = pipelines_of(&commands, template::BACKGROUND_ATMOSPHERE_STARS)[0];
+    assert!(draws_with(&commands, plain) && !draws_with(&commands, mapped));
+    world.pipelines_built = world.frame - 1;
+    let commands = world.step(&mut mock, false);
+    assert!(draws_with(&commands, mapped) && !draws_with(&commands, plain));
+
+    let first = held(&mut world, texture);
+    let turned = StarMap {
+        turn: [0.6, 0.0, 0.0, 0.8],
+        ..map
+    };
+    world.renderer.settings_mut().set_star_map(Some(turned));
+    let commands = world.step(&mut mock, false);
+    assert!(steps(&commands, tables).is_empty());
+    assert!(draws_with(&commands, mapped));
+
+    let settings = world.renderer.settings_mut();
+    settings.textures_mut().destroy(texture, 0).unwrap();
+    let commands = world.step(&mut mock, false);
+    assert!(draws_with(&commands, plain) && !draws_with(&commands, mapped));
+
+    // A new map takes the id of the one that died, and the sky's group then holds the new texture.
+    let old = held(&mut world, texture);
+    let texture = star_texture(&mut world);
+    let settings = world.renderer.settings_mut();
+    settings.set_star_map(Some(StarMap { texture, ..map }));
+    let commands = world.step(&mut mock, false);
+    assert!(draws_with(&commands, mapped) && !draws_with(&commands, plain));
+    let id = held(&mut world, texture);
+    assert_eq!(
+        (old, id),
+        (None, first),
+        "the new map takes the old one's id"
+    );
+    let made = commands
+        .iter()
+        .position(|(op, o)| *op == Op::CreateTexture && Some(o[0]) == id)
+        .expect("the frame makes the map's texture");
+    let names = |(op, o): &(Op, Vec<u32>)| *op == Op::CreateBindGroup && o.contains(&id.unwrap());
+    assert!(commands[made..].iter().any(names));
+    let commands = world.step(&mut mock, false);
+    assert!(!commands.iter().any(names), "the group is kept");
+
+    // A preset without the physical sky frees its tables. When the sky returns, its stars do too.
+    world.renderer.settings_mut().set_physical_sky(false);
+    let commands = world.step(&mut mock, false);
+    assert!(!destroyed(&commands).is_empty() && !draws_with(&commands, mapped));
+    world.renderer.settings_mut().set_physical_sky(true);
+    let commands = world.step(&mut mock, false);
+    assert!(commands.iter().any(names), "the group is made again");
+    assert!(draws_with(&commands, mapped) && !draws_with(&commands, plain));
+
+    // A sky that stands still writes its block again only when the map goes or comes.
+    let (_, group) = commands.iter().find(|c| names(c)).unwrap();
+    let writes = |commands: &[(Op, Vec<u32>)]| {
+        commands
+            .iter()
+            .filter(|(op, o)| *op == Op::WriteBuffer && o[0] == group[5])
+            .count()
+    };
+    assert_eq!(writes(&commands), 1, "the block is written once");
+    for (shown, drawn, gone) in [(None, plain, mapped), (Some(texture), mapped, plain)] {
+        world
+            .renderer
+            .settings_mut()
+            .set_star_map(shown.map(|texture| StarMap { texture, ..map }));
+        for expected in [1, 0] {
+            let commands = world.step(&mut mock, false);
+            assert!(draws_with(&commands, drawn) && !draws_with(&commands, gone));
+            assert!(steps(&commands, tables).is_empty());
+            assert_eq!(writes(&commands), expected);
+        }
+    }
+
+    // A map that dies while the scene names it leaves the block of a scene without one, so the
+    // scattered stars come back: taking the map off then writes nothing more.
+    let settings = world.renderer.settings_mut();
+    settings.textures_mut().destroy(texture, 0).unwrap();
+    let commands = world.step(&mut mock, false);
+    assert!(draws_with(&commands, plain) && !draws_with(&commands, mapped));
+    assert_eq!(writes(&commands), 1);
+    world.renderer.settings_mut().set_star_map(None);
+    assert_eq!(writes(&world.step(&mut mock, false)), 0);
+}
+
+/// A scene whose first frame has the sky and its star map at once writes nothing that the frame has
+/// read, which the mock backend refuses, and it shows the stars once the pipelines are built.
+fn a_first_frame_holds_the_sky_and_its_star_map<B: FrameBuilder>(mut world: World<B>) {
+    let mut mock = MockBackend::default();
+    let texture = star_texture(&mut world);
+    let settings = world.renderer.settings_mut();
+    settings.set_star_map(Some(StarMap {
+        texture,
+        turn: [0.0, 0.0, 0.0, 1.0],
+    }));
+    settings.set_background_source(physical(Atmosphere {
+        stars: 1.0,
+        ..Atmosphere::default()
+    }));
+    let commands = world.step(&mut mock, true);
+    let mapped = pipelines_of(&commands, template::BACKGROUND_ATMOSPHERE_STARS)[0];
+    let mut drawn = draws_with(&commands, mapped);
+    for _ in 0..3 {
+        drawn |= draws_with(&world.step(&mut mock, false), mapped);
+    }
+    assert!(drawn, "the stars show");
+}
+
+#[test]
+fn a_first_frame_holds_the_sky_and_its_star_map_on_webgpu() {
+    a_first_frame_holds_the_sky_and_its_star_map(World::new());
+}
+
+#[test]
+fn a_first_frame_holds_the_sky_and_its_star_map_on_webgl2() {
+    a_first_frame_holds_the_sky_and_its_star_map(World::build(CpuCulledRenderer::new(
+        CpuCulledConfig::default(),
+    )));
+}
+
+#[test]
+fn a_star_map_draws_in_place_of_the_scattered_stars_on_webgpu() {
+    a_star_map_draws_in_place_of_the_scattered_stars(World::new());
+}
+
+#[test]
+fn a_star_map_draws_in_place_of_the_scattered_stars_on_webgl2() {
+    a_star_map_draws_in_place_of_the_scattered_stars(World::build(CpuCulledRenderer::new(
+        CpuCulledConfig::default(),
+    )));
 }

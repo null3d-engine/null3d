@@ -6,7 +6,9 @@
 // environment. It also checks the floor beyond the near probe's box, which only a further probe
 // can light: a held picture whose second probe never captures draws that half black, and a
 // reference drawn from such a picture records the fault, so this check is the one that sees it. So
-// the spec fails even before a test has references.
+// the spec fails even before a test has references. On the 8-bit path, where a probe's capture
+// views store light in 8-bit targets, the spec checks that a bright lamp's reflection matches HDR
+// color's, and that a glass ball in a capture reflects as it does on HDR color.
 import { expect, type Page, test } from '@playwright/test';
 import { pageResult } from '../lib/page-result.ts';
 import { IMAGE_RUNS } from './manifest.ts';
@@ -17,6 +19,7 @@ interface Frame {
 	error?: string;
 	width: number;
 	pixels: string;
+	hdr: boolean;
 }
 
 interface Image {
@@ -33,12 +36,19 @@ const COLORS = {
 	green: ([r, g, b]: Rgb) => g > r + 60 && g > b + 60,
 } as const;
 
-async function imageOf(page: Page, path: string): Promise<Image> {
+async function imageOf(page: Page, path: string, hdr?: boolean): Promise<Image> {
 	await page.goto(path);
 	const frame = await pageResult<Frame>(page, 60_000);
 	expect(frame.error).toBeUndefined();
+	if (hdr !== undefined) expect(frame.hdr, `${path} draws on HDR color: ${hdr}`).toBe(hdr);
 	const pixels = new Uint8Array(Buffer.from(frame.pixels, 'base64'));
 	return { width: frame.width, height: pixels.length / 4 / frame.width, pixels };
+}
+
+/** The image page's address of the probe room with the sketch's switches `room`, at `query`. */
+function roomPath(room: string, query: string): string {
+	const sketch = encodeURIComponent(`/tests/pages/sketches/probe-sketch.ts?${room}`);
+	return `/tests/pages/image.html?${query}&hold=0&size=320x180&sketch=${sketch}`;
 }
 
 function pixelOf(image: Image, column: number, row: number): Rgb {
@@ -118,3 +128,58 @@ for (const name of ['probe-room', 'probe-rough', 'probe-flat', 'probe-blend'])
 				.toBeGreaterThan(40);
 		}
 	});
+
+/** The most that the floor's mean brightness may differ between the 8-bit path and HDR color. */
+const LAMP_TOLERANCE = 4;
+/** The most that the reflected glass ball's mean brightness may differ between the paths. */
+const GLASS_TOLERANCE = 4;
+/** The mirror floor where it reflects the glass ball, west of the chrome ball's own reflection. */
+const GLASS_BALL = [0.27, 0.42, 0.43, 0.6] as const;
+/** The rough floor in front of the camera, which reflects the lamp near the ceiling. */
+const LAMP_FLOOR = [0, 1, 0.6, 1] as const;
+
+for (const lamp of [50, 500, 5000, 100_000])
+	test(`probe-rough with a lamp of ${lamp}: the 8-bit path reflects the lamp as HDR color does`, async ({
+		page,
+	}) => {
+		test.setTimeout(180_000);
+		// Medium keeps compatibility mode on the 8-bit path, where the capture views store light in
+		// 8-bit targets, and core WebGPU on HDR color, where they store it in 16-bit floats. The
+		// brightest lamp passes the shaders' light limit, so its capture holds the top code.
+		const room = `rough&lamp=${lamp}`;
+		const eightBit = await imageOf(page, roomPath(room, 'gpu=compat&preset=medium'), false);
+		const hdr = await imageOf(page, roomPath(room, 'gpu=webgpu&preset=medium'), true);
+		const [a, b] = [brightness(eightBit, LAMP_FLOOR), brightness(hdr, LAMP_FLOOR)];
+		expect(Math.abs(a - b), `the floor's mean, 8-bit ${a} and HDR ${b}`).toBeLessThan(
+			LAMP_TOLERANCE,
+		);
+	});
+
+test("probe-room on WebGPU's 8-bit path: a glass ball in a capture reflects as on HDR color", async ({
+	page,
+}) => {
+	test.setTimeout(180_000);
+	// The ball is on a layer that only the probe's captures draw, so the mirror floor shows it only
+	// through the probe, and a lamp beside it lights it. Every view but the camera's binds a blank
+	// copy for glass to read, so in a capture the light from behind is none on both paths, and the
+	// 8-bit path's sum after the tone curve gives what HDR color's sum gives.
+	const room = 'glass&always';
+	const eightBit = await imageOf(page, roomPath(room, 'gpu=webgpu&hdr=off&preset=medium'), false);
+	const hdr = await imageOf(page, roomPath(room, 'gpu=webgpu&preset=medium'), true);
+	const [a, b] = [brightness(eightBit, GLASS_BALL), brightness(hdr, GLASS_BALL)];
+	expect(Math.abs(a - b), `the reflected ball's mean, 8-bit ${a} and HDR ${b}`).toBeLessThan(
+		GLASS_TOLERANCE,
+	);
+});
+
+test('probe-rough with a display-color panel: the 8-bit path reflects it as HDR color does', async ({
+	page,
+}) => {
+	test.setTimeout(180_000);
+	// A material that keeps its display color skips the tone curve where the camera draws it, but a
+	// capture stores its color as light on both paths, so a surface that reflects it tone maps it.
+	const eightBit = await imageOf(page, roomPath('rough&panel', 'gpu=compat&preset=medium'), false);
+	const hdr = await imageOf(page, roomPath('rough&panel', 'gpu=webgpu&preset=medium'), true);
+	const [a, b] = [brightness(eightBit, LAMP_FLOOR), brightness(hdr, LAMP_FLOOR)];
+	expect(Math.abs(a - b), `the floor's mean, 8-bit ${a} and HDR ${b}`).toBeLessThan(LAMP_TOLERANCE);
+});

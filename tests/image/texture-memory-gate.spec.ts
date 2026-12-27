@@ -4,6 +4,11 @@
 // the setup, and the gate holds them until the first view's full chains are up and their copies are
 // freed. The page reports the engine's wasm size after residency; the wasm memory keeps the size
 // that it grew to, so that is the peak.
+//
+// `?load-frames=off` stops the upload-only frames that the engine otherwise publishes during a
+// setup. The whole-scene control then holds every map until the first drawn frame, as its peak
+// assumes. With those frames on, the setup drains its texels in steps and the control's peak falls
+// below the gated run's, so the comparison would no longer measure the gate.
 import { expect, test } from '@playwright/test';
 import { pageResult } from '../lib/page-result.ts';
 
@@ -19,6 +24,16 @@ const GROUP_TOTAL = 438;
 const GROUP_FIRST_VIEW = 60;
 const GROUP_DETAIL = GROUP_TOTAL - GROUP_FIRST_VIEW;
 
+/**
+ * The share of the whole-scene peak, in percent, that the gate has to save in the progressive
+ * run.
+ */
+const GATE_SAVING_PERCENT = 5;
+/** The per-frame upload budget of the runs that only need the setup's whole-scene peak. */
+const UPLOAD_BYTES = 8388608;
+/** The smallest per-frame upload budget that the quality setting takes. */
+const SLOW_UPLOAD_BYTES = 65536;
+
 /** A size in MiB, to one decimal place, for the log's figures. */
 const mib = (bytes: number | null): number => Math.round(((bytes ?? 0) / (1024 * 1024)) * 10) / 10;
 
@@ -31,14 +46,14 @@ async function run(page: import('@playwright/test').Page, query: string): Promis
 for (const gpu of ['webgpu', 'webgl2'] as const) {
 	test(`the gate lowers the engine-memory peak of the later group, on ${gpu}`, async ({ page }) => {
 		test.setTimeout(300_000);
-		const base = `gpu=${gpu}&ktx2=1&memory=1&wave=0&upload=8388608`;
+		const base = `gpu=${gpu}&ktx2=1&memory=1&wave=0&load-frames=off`;
 		// The whole-scene peak: every load starts in the setup and waits together.
-		const whole = await run(page, `${base}&mode=all&copies=off`);
+		const whole = await run(page, `${base}&upload=${UPLOAD_BYTES}&mode=all&copies=off`);
 		expect(whole.error).toBeUndefined();
 		expect(whole.wasmBytes).not.toBeNull();
 		// The later group's loads start after the setup, and the gate holds them until the first
 		// view's full chains are up.
-		const gated = await run(page, `${base}&mode=first-frame&copies=off`);
+		const gated = await run(page, `${base}&upload=${UPLOAD_BYTES}&mode=first-frame&copies=off`);
 		expect(gated.error).toBeUndefined();
 		expect(gated.wasmBytes).not.toBeNull();
 		console.log(
@@ -56,23 +71,33 @@ for (const gpu of ['webgpu', 'webgl2'] as const) {
 			empty: 0,
 		});
 		// With a progressive first view, the held copy stays until the full chain swaps in. The
-		// gate waits for that full chain, so the later group's data follows the freed copy.
-		const progressive = await run(page, `${base}&mode=first-frame&copies=off&progressive=1`);
+		// gate waits for that full chain, so the later group's data follows the freed copy. The slow
+		// upload budget keeps the first view's full chains in engine memory long enough that a gate
+		// which let the later group in early would hold both groups' data at once.
+		const progressive = await run(
+			page,
+			`${base}&upload=${SLOW_UPLOAD_BYTES}&mode=first-frame&copies=off&progressive=1`,
+		);
 		expect(progressive.error).toBeUndefined();
 		// The ungated progressive run starts every load in the setup, so its first view's copies and
-		// the later group's data wait together. A gate that read the first-map mask would let the
-		// later group in while the copies are held, and the gated run would not be lower.
-		const progressiveWhole = await run(page, `${base}&mode=all&copies=off&progressive=1`);
+		// the later group's data wait together. A gate that let the later group in while the earlier
+		// group still uploaded would peak near this whole-scene figure, not a twentieth below it.
+		const progressiveWhole = await run(
+			page,
+			`${base}&upload=${UPLOAD_BYTES}&mode=all&copies=off&progressive=1`,
+		);
 		expect(progressiveWhole.error).toBeUndefined();
 		console.log(
 			`engine memory on ${gpu}, progressive on, recovery copies off: whole scene ${mib(progressiveWhole.wasmBytes)} MiB, gated ${mib(progressive.wasmBytes)} MiB`,
 		);
-		expect(progressive.wasmBytes as number).toBeLessThan(progressiveWhole.wasmBytes as number);
+		expect((progressive.wasmBytes as number) * 100).toBeLessThan(
+			(progressiveWhole.wasmBytes as number) * (100 - GATE_SAVING_PERCENT),
+		);
 		expect(progressive.atEnd).toMatchObject({ magenta: 0, empty: 0 });
 		// With recovery copies kept, a group's data stays after its upload, so the gate cannot
 		// lower the peak. The page reports the figure; the later group still completes.
 		if (gpu === 'webgpu') {
-			const kept = await run(page, `${base}&mode=first-frame&copies=on`);
+			const kept = await run(page, `${base}&upload=${UPLOAD_BYTES}&mode=first-frame&copies=on`);
 			expect(kept.error).toBeUndefined();
 			console.log(
 				`engine memory on ${gpu}, recovery copies on: gated ${mib(kept.wasmBytes)} MiB, against ${mib(gated.wasmBytes)} MiB with copies off`,

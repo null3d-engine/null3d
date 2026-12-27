@@ -18,6 +18,7 @@ describe('parseSwitches', () => {
 			latency: undefined,
 			copyUploads: false,
 			multiDraw: true,
+			floatReadback: true,
 			depth: undefined,
 			compression: undefined,
 			parallelCompile: true,
@@ -35,6 +36,7 @@ describe('parseSwitches', () => {
 			prepass: undefined,
 			moments: undefined,
 			prepassColor: undefined,
+			mirrorPrepass: false,
 			occlusion: undefined,
 			occlusionBuffer: undefined,
 			occlusionCheck: true,
@@ -70,9 +72,17 @@ describe('parseSwitches', () => {
 			glTiming: undefined,
 			gpuSamples: undefined,
 			replayDelay: undefined,
+			digest: undefined,
+			bounceCounts: false,
 			loadFrames: undefined,
 			leaveOut: undefined,
 		});
+	});
+
+	it('reads ?digest= as on or fault, and leaves the digests off otherwise', () => {
+		expect(parseSwitches('?digest=on').digest).toBe('on');
+		expect(parseSwitches('?digest=fault').digest).toBe('fault');
+		expect(parseSwitches('?digest=off').digest).toBeUndefined();
 	});
 
 	it('reads ?leave-out= as the kinds of lighting that it names, and drops any other name', () => {
@@ -166,6 +176,12 @@ describe('parseSwitches', () => {
 		expect(parseSwitches('?prepass-color=clear').prepassColor).toBe('clear');
 		expect(parseSwitches('?prepass-color=none').prepassColor).toBe('none');
 		expect(parseSwitches('?prepass-color=other').prepassColor).toBeUndefined();
+	});
+
+	it('draws the depth prepass in mirrors with ?mirror-prepass=on alone', () => {
+		expect(parseSwitches('?mirror-prepass=on').mirrorPrepass).toBe(true);
+		expect(parseSwitches('?mirror-prepass=off').mirrorPrepass).toBe(false);
+		expect(parseSwitches('?prepass=on').mirrorPrepass).toBe(false);
 	});
 
 	it('turns GPU occlusion culling on or off with ?occlusion=, and leaves it to the page otherwise', () => {

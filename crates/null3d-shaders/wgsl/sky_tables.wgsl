@@ -233,7 +233,7 @@ fn panorama_step(uv: vec2f) -> vec3f {
             values.cloud_layers[3],
             texel,
             0.0,
-        );
+        ).rgb;
     }
     let through = transmittance(r, d.y);
     return clouds(
@@ -250,7 +250,7 @@ fn panorama_step(uv: vec2f) -> vec3f {
         values.moon.xyz,
         texel,
         0.0,
-    );
+    ).rgb;
 }
 
 @fragment

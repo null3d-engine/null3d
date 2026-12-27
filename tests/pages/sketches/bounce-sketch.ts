@@ -11,6 +11,12 @@
 // screen color where the reflection lies is red: a diffuse gather that read that color would bounce
 // red onto the white box. The panel's albedo is black, so the bake, whose metal floor albedo is
 // black too, bounces none of the panel's red. `bounce-gloss` measures the box against the bake.
+//
+// ?saturated=<intensity> darkens the room: no environment light, a black background, white walls
+// and floor, and a pure blue glowing panel of that emissive intensity on the back wall. The floor's
+// bounce light is then pure blue, whose luminance is a fourteenth of its blue, so a measure that
+// judged luminance would call it negligible where its blue moves the picture. The bounce verdict
+// spec checks that compatibility mode keeps HDR color for it.
 import { bakeProbes, defineSketch, type QueryTarget } from '@null3d/engine';
 
 const params = new URL(import.meta.url).searchParams;
@@ -20,9 +26,10 @@ type Colour = readonly [number, number, number];
 export default defineSketch(
 	async ({ scene, assets, materials, geometry, textures, quality, post }) => {
 		const gloss = params.has('gloss');
+		const saturated = params.get('saturated');
 		const environment = await assets.builtinEnvironment('room');
-		scene.setEnvironment(environment);
-		scene.setBackground('#20242c');
+		scene.setEnvironment(saturated === null ? environment : null);
+		scene.setBackground(saturated === null ? '#20242c' : '#000000');
 		// The reference variants draw no bounce light, whatever preset the page runs: the image test
 		// sets the light itself, so a preset's own value cannot hide a fault.
 		quality.set({ bounceRays: 0 });
@@ -66,10 +73,24 @@ export default defineSketch(
 		});
 		colours.set(floor, gloss ? black : white);
 		// The gloss room's walls are white: the bake's box stays neutral, so the only color the room
-		// can send the box is the panel's reflection, which the bake cannot see.
+		// can send the box is the panel's reflection, which the bake cannot see. The dark room's
+		// walls are white too, so the panel's blue is the only color in it.
+		const plain = gloss || saturated !== null;
 		surface(white, [6, 3, 0.2], [0, 1.5, -3.1]);
-		surface(gloss ? white : red, [0.2, 3, 6], [-3.1, 1.5, 0]);
-		surface(gloss ? white : green, [0.2, 3, 6], [3.1, 1.5, 0]);
+		surface(plain ? white : red, [0.2, 3, 6], [-3.1, 1.5, 0]);
+		surface(plain ? white : green, [0.2, 3, 6], [3.1, 1.5, 0]);
+		if (saturated !== null) {
+			scene.createMesh({
+				mesh: geometry.box({ width: 5.9, height: 2.9, depth: 0.08 }),
+				material: materials.standard({
+					color: '#000000',
+					roughness: 1,
+					emissive: '#0000ff',
+					emissiveIntensity: Number(saturated),
+				}),
+				position: [0, 1.5, -2.95],
+			});
+		}
 		if (gloss) {
 			// A white diffuse box stands on the metal floor. The floor in front of the box reflects the
 			// back wall at the panel's height, so the panel's red reaches the gather around the box's

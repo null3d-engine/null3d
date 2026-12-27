@@ -62,6 +62,15 @@ export interface CapturedFrame {
 	 * rather than the latest one it saw.
 	 */
 	frame: number;
+	/** In a development build, the errors of the calls that WebGL2 refused since the last capture. */
+	refused?: string;
+	/** The digests of the lists that the thread that draws replayed, under ?digest=on. */
+	digests?: string[];
+}
+
+/** A captured frame as an image file, with what the capture found, as a `CapturedFrame` holds it. */
+export interface CapturedImage extends Pick<CapturedFrame, 'refused'> {
+	image: Blob;
 }
 
 /** What the thread that draws needs: its canvas, the GPU path and how it paces its frames. */
@@ -76,6 +85,8 @@ export interface RendererSetup extends FramePacing {
 	glTiming?: GlTimingMode;
 	/** `every` for ?gpu-samples, which times every drawn frame rather than one in eleven. */
 	gpuSamples?: 'every';
+	/** True when the ?digest= test switch asks for the digests of the drawn lists. */
+	digests?: boolean;
 	/** The features whose shader files load before the first frame, as `createEngine` lists them. */
 	preload?: readonly string[];
 	/**
@@ -377,7 +388,7 @@ export type WorkerReply =
 	| ({ type: 'inspect-reply'; id: number } & InspectReply)
 	/** The answers to a capture, with the capture's own id: captures end in any order. */
 	| ({ type: 'captured'; id: number } & CapturedFrame)
-	| { type: 'captured-image'; id: number; image: Blob }
+	| ({ type: 'captured-image'; id: number } & CapturedImage)
 	| { type: 'capture-failed'; id: number; message: string };
 
 /**
@@ -486,11 +497,11 @@ export function sendPipelineList(list: Uint32Array): void {
  */
 export async function replyWithCapture(
 	id: number,
-	capture: Promise<CapturedFrame | Blob>,
+	capture: Promise<CapturedFrame | CapturedImage>,
 ): Promise<void> {
 	try {
 		const captured = await capture;
-		if (captured instanceof Blob) replyToPage({ type: 'captured-image', id, image: captured });
+		if ('image' in captured) replyToPage({ type: 'captured-image', id, ...captured });
 		else replyToPage({ type: 'captured', id, ...captured }, [captured.pixels.buffer]);
 	} catch (e) {
 		replyToPage({ type: 'capture-failed', id, message: messageOf(e) });

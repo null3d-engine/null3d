@@ -3,13 +3,20 @@
 // sun on the horizon lights from below. `?scene=low-first` and `?scene=high-first` hold the same two
 // layers, which overlap, in both orders. `?scene=third` puts a high layer over the two of
 // `?scene=pair`. `?scene=over-sheet` holds a thin sheet between a low deck and a high layer,
-// `?scene=sheet` leaves out the high layer, and `?scene=no-sheet` leaves out the sheet.
+// `?scene=sheet` leaves out the high layer, and `?scene=no-sheet` leaves out the sheet. `?scene=base`
+// looks closely at the bases of towers.
 import { type CloudLayer, defineSketch, timeOfDay } from '@null3d/engine';
 
 interface View {
 	hour: number;
 	/** How far over the horizon the camera looks, in degrees. */
 	pitch: number;
+	/** The camera's vertical field of view, in degrees: 40 where it is left out. */
+	fov?: number;
+	/** Which clouds the sky holds: 0 where it is left out. */
+	seed?: number;
+	/** How crisp the clouds look: the engine's default where it is left out. */
+	definition?: number;
 	layers: CloudLayer[];
 }
 
@@ -22,6 +29,13 @@ const PAIR: CloudLayer[] = [
 const DECK: CloudLayer = { kind: 'stratus', coverage: 0.6 };
 const SHEET: CloudLayer = { kind: 'cirrus', base: 1500, coverage: 0.5 };
 const OVER: CloudLayer = { kind: 'altocumulus', base: 2500, coverage: 0.9 };
+const TOWERS: CloudLayer = {
+	kind: 'cumulus',
+	coverage: 0.45,
+	thickness: 500,
+	towers: 0.5,
+	top: 2600,
+};
 const VIEWS: Record<string, View> = {
 	deck: { hour: 12, pitch: 20, layers: [{ kind: 'stratocumulus', coverage: 0.8, density: 2 }] },
 	horizon: { hour: 18, pitch: 15, layers: [{ kind: 'cumulus', coverage: 0.55, towers: 0 }] },
@@ -32,10 +46,16 @@ const VIEWS: Record<string, View> = {
 	sheet: { hour: 12, pitch: 20, layers: [DECK, SHEET] },
 	'over-sheet': { hour: 12, pitch: 20, layers: [DECK, SHEET, OVER] },
 	'no-sheet': { hour: 12, pitch: 20, layers: [DECK, OVER] },
+	base: { hour: 12, pitch: 16, fov: 16, seed: 4, definition: 0.65, layers: [TOWERS] },
 };
-const { hour, pitch, layers } = VIEWS[
-	new URL(import.meta.url).searchParams.get('scene') ?? 'deck'
-] as View;
+const {
+	hour,
+	pitch,
+	fov = 40,
+	seed = 0,
+	definition,
+	layers,
+} = VIEWS[new URL(import.meta.url).searchParams.get('scene') ?? 'deck'] as View;
 
 export default defineSketch(({ scene, post, quality }) => {
 	quality.set({ physicalSky: true });
@@ -48,7 +68,7 @@ export default defineSketch(({ scene, post, quality }) => {
 	const [toX, toZ] = flat > 1e-6 ? [x / flat, z / flat] : [0, 1];
 	scene.setActiveCamera(
 		scene.createPerspectiveCamera({
-			fov: 40,
+			fov,
 			position: [0, 0, 0],
 			target: [toX * Math.cos(up), Math.sin(up), toZ * Math.cos(up)],
 		}),
@@ -57,7 +77,7 @@ export default defineSketch(({ scene, post, quality }) => {
 		atmosphere: {
 			...atmosphere,
 			stars: 0,
-			clouds: { layers, wind: 0, boil: 0, growth: 0, seed: 0 },
+			clouds: { layers, wind: 0, boil: 0, growth: 0, seed, definition },
 		},
 	});
 });

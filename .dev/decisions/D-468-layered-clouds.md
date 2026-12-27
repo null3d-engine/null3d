@@ -157,7 +157,9 @@ last with a new tower, the tower's surface breaks into lobes that pulse over a f
 old storm tower spreads a shoulder-topped anvil. The earth's shadow climbs the towers after sunset,
 and the air hazes each cloud toward the sky's own color. The edge's style follows `definition`:
 the soft end sprays as its detail moves, and the crisp end holds a firm, solid edge. Neither end
-dithers, and the layered march shows its steps only as streaks at the edges of far clouds.
+dithers, and the layered march shows its steps only as streaks at the edges of far clouds. Each
+body's base grows from nothing over a short height above the floor, which the billows make uneven,
+so a low cloud ends softly and the base stays flat.
 
 A scene that does not set `clouds` draws its clouds as before. Its pictures and its cost do not
 move.
@@ -218,11 +220,16 @@ with the demo's camera, grade, layers and tower model, so its reference is redra
   off, and a low sun that lights only the lowest metres of a base draws ragged specks there. Finer
   steps of the light march and a more exact height of each point were tried too, and the specks
   stayed. A step that stays translucent is subdivided, so a ray that grazes a surface does not band.
-  `tests/image/cloud-light.spec.ts` counts the jumps between places six pixels apart. It finds 26 to
-  30 on the noon deck, over 220 with the lower stop and over 1,800 with the fixed lengths. It finds
-  at most 350 under a sun on the horizon, and over 4,000 with two halvings. The order of two layers
-  that overlap may change the shade by less than 1 level, and a third layer must darken the lowest
-  by a fifth, also with a thin sheet between them.
+  `tests/image/cloud-light.spec.ts` counts the jumps between places six pixels apart. It finds 24
+  on WebGPU, 44 in compatibility mode and 29 on WebGL2 on the noon deck, over 220 with the lower
+  stop and over 1,800 with the fixed lengths. It finds at most 235 under a sun on the horizon, and
+  over 4,000 with two halvings. The order of two layers that overlap may change the shade by less
+  than 1 level, and a third layer must darken the lowest by a fifth, also with a thin sheet between
+  them. A close view of the towers' bases counts the places that fall by 16 levels or more across
+  two rows of pixels. It finds 57 on WebGPU, 104 in compatibility mode and 53 on WebGL2, against a
+  limit of 150, and 344, 420 and 326 with a trial ramp 12 cm high, which fails on every path. These
+  tests run at Medium in compatibility mode, the ceiling that path takes
+  ([D-499](D-499-every-preset-on-every-path.md)), so its counts differ from the other paths.
 - **The reach.** The march stops 60 km from the camera, and hands each layer over to its plane over
   the last quarter of that reach. Planes past the reach keep the far clouds, at the detail that a
   far cloud's few pixels hold.
@@ -235,6 +242,11 @@ with the demo's camera, grade, layers and tower model, so its reference is redra
   are too small for the march to draw add a small, even share to the extinction that a tower's
   light reads. The noise erodes the column, so its sides and top billow. An old storm tower's top
   spreads into an anvil whose spread stays inside its cell.
+- **The base.** A body's density grows from nothing over a short height above the floor of its
+  layer, so a tower's column or a full deck ends softly instead of on a cut line and the base
+  stays flat. That height is 14% of the layer's depth, at most 100 m, and the billows lift the
+  start of the ramp by up to 35% of it. The ramp reads the billow channel that the density
+  already reads, so the march reads the field no more often than before.
 - **The history.** The march shares the volumetric clouds' history and its step. While the layers
   draw, the history's source holds the camera's place in kilometers. A move of up to 1 km keeps a
   quarter of the history, as a turn does, and a longer jump starts it again. A drift moves the
@@ -295,6 +307,10 @@ Rejected:
   follow.
 - **A uniform block of its own.** WebGL2's second bind group has no free slot.
 - **A light volumetric tier on Medium.** The owner keeps Medium flat.
+- **A base that grows over a larger share of the depth.** A ramp of 30% of the layer's depth with
+  50% unevenness turned the bases round and made small clouds pale.
+- **A base held back by a threshold on the noise value.** It kept the edge crisp, with a ramp
+  about 10 m high.
 - **A darker base.** A trial dimmed the sky's light at a point by the cloud that stands over it,
   from the point's own density and its height in the layer. In a harbor scene at noon, the
   undersides of the cumulus stand as bright as their tops, and the stronger of two trials made them

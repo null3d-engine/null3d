@@ -680,13 +680,15 @@ export function createCloth(ctx: SketchContext, options: ClothOptions): Cloth {
 	let waited = 0;
 	const world = new Float64Array(16);
 	const shared = typeof SharedArrayBuffer !== 'undefined';
+	const whiteTexel = new Uint8Array([255, 255, 255, 255]);
 	const white = ctx.textures.fromData({
 		width: 1,
 		height: 1,
-		data: new Uint8Array([255, 255, 255, 255]),
+		data: whiteTexel,
+		remake: () => whiteTexel,
 	});
 
-	const weave = ctx.textures.fromData(weaveOf());
+	const weave = ctx.textures.fromData({ ...weaveOf(), remake: () => weaveOf().data });
 
 	const guard = (call: string) => {
 		if (destroyed)
@@ -833,7 +835,9 @@ export function createCloth(ctx: SketchContext, options: ClothOptions): Cloth {
 	const setClock = () => {
 		alpha[0] = Math.min(1.5, Math.max(-1, time.now * RATE - shownStep + 1));
 		alpha[1] = Math.max(-1.5, alpha[0] - time.dt * RATE);
-		for (const g of groups) {
+		// By index: a loop over a list's values makes an object for its place in the list.
+		for (let n = 0; n < groups.length; n++) {
+			const g = groups[n] as Group;
 			if (g.dead) continue;
 			g.material.setUniform('alpha', alpha);
 			for (let k = 0; k < g.hung.length; k++) pose(g, k);
@@ -883,12 +887,22 @@ export function createCloth(ctx: SketchContext, options: ClothOptions): Cloth {
 	};
 	const spot = new Float64Array(3);
 
+	/** The speed of the fastest point of a call's pieces, in meters a second. */
+	const fastest = (group: Group): number => {
+		const from = (block[L.H_PIECE_AT] as number) + group.first * L.PIECE + L.C_FASTEST;
+		let most = 0;
+		for (let k = 0; k < group.places.length; k++)
+			most = Math.max(most, block[from + k * L.PIECE] as number);
+		return most;
+	};
+
 	/** Shows an answer: the solved shapes in their meshes and the rows in their batches. */
 	const show = () => {
 		shownStep = step;
 		for (const g of groups) {
 			if (g.dead || g.first < 0) continue;
 			(g.far.values as Float32Array).set(g.rows);
+			g.material.setSwaySpeed(0, fastest(g));
 			for (const hung of g.hung) hung.places.set(hung.next);
 			for (const slot of g.slots) {
 				const held = block[
@@ -1072,7 +1086,13 @@ export function createCloth(ctx: SketchContext, options: ClothOptions): Cloth {
 	const stripes = (colors: readonly ColorInput[], count: number): Texture => {
 		const data = new Uint8Array(count * 4);
 		for (let k = 0; k < count; k++) data.set(bytes(colors[k % colors.length] as ColorInput), k * 4);
-		return ctx.textures.fromData({ width: count, height: 1, data, filter: 'nearest' });
+		return ctx.textures.fromData({
+			width: count,
+			height: 1,
+			data,
+			remake: () => data,
+			filter: 'nearest',
+		});
 	};
 
 	/** Takes a call's pieces out of the scene, and frees what the call made. */
@@ -1484,7 +1504,8 @@ export function createCloth(ctx: SketchContext, options: ClothOptions): Cloth {
 			const lead = time.held ? 0 : Math.min(ahead * time.dt, 0.1);
 			wanted = Math.ceil((time.now + lead) * RATE - 1e-6);
 			setClock();
-			if (!inFlight && (wanted > step || stale || Number.isNaN(step))) send();
+			// The step is not a number before the first request, and no comparison with it holds then.
+			if (!inFlight && (!(wanted <= step) || stale)) send();
 		},
 		destroy() {
 			if (destroyed) return;

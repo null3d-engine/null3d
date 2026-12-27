@@ -84,6 +84,7 @@ import {
 	PERMUTATION_DEPTH_MULTISAMPLED,
 	PERMUTATION_DISPLACEMENT,
 	PERMUTATION_INSTANCE_INDEX,
+	PERMUTATION_LOD_FADE,
 	PERMUTATION_MOTION,
 	PERMUTATION_PARALLAX,
 	PERMUTATION_PICK,
@@ -116,6 +117,7 @@ import {
 	TEMPLATE_AO_DEPTH_MS,
 	TEMPLATE_BACKGROUND,
 	TEMPLATE_BACKGROUND_ATMOSPHERE,
+	TEMPLATE_BACKGROUND_ATMOSPHERE_STARS,
 	TEMPLATE_BACKGROUND_CLOUD_LAYERS,
 	TEMPLATE_BACKGROUND_CLOUD_LAYERS_HISTORY,
 	TEMPLATE_BACKGROUND_CLOUDS,
@@ -126,6 +128,8 @@ import {
 	TEMPLATE_BACKGROUND_SKY,
 	TEMPLATE_BLOOM,
 	TEMPLATE_BOUNCE_DENOISE,
+	TEMPLATE_BOUNCE_ESTIMATE,
+	TEMPLATE_BOUNCE_MEASURE,
 	TEMPLATE_BOUNCE_TRACE,
 	TEMPLATE_CLOUD_MARCH,
 	TEMPLATE_CLOUD_MARCH_ATMOSPHERE,
@@ -133,6 +137,9 @@ import {
 	TEMPLATE_CLOUD_SHADOW_LAYERS,
 	TEMPLATE_CLUSTER,
 	TEMPLATE_CULL,
+	TEMPLATE_CULL_ORDER,
+	TEMPLATE_CULL_ORDER_PLACE,
+	TEMPLATE_CULL_ORDER_PREFIX,
 	TEMPLATE_DEBUG_LINES,
 	TEMPLATE_DEBUG_LIT_CHANNEL,
 	TEMPLATE_DEBUG_LIT_CHANNEL_MAPS,
@@ -242,9 +249,15 @@ import {
 	VERTEX_TYPE_UNORM8,
 	VERTEX_TYPE_UNORM16,
 } from '../../generated/gpu';
-import type { DeviceShaders, ShaderVariants, WgslShader } from '../../generated/shaders';
+import type {
+	DeviceShaders,
+	ShaderVariants,
+	WgslPipeline,
+	WgslShader,
+} from '../../generated/shaders';
 import type { CustomShader } from '../../shared/images';
 import type { LeftOutPart } from '../../shared/left-out';
+import type { BuildQueue } from '../build-queue';
 import { debugShader } from '../debug-shaders';
 import { LINE_VERTICES } from '../line-vertices';
 import { PARTICLE_RECORDS } from '../particle-records';
@@ -264,8 +277,9 @@ import {
 	vertexAttribute,
 	vertexStride,
 } from '../vertex-format';
+import { entryPart } from './entry-part';
 import { leaveOut } from './leave-out';
-import { overridesRead, readConstants, type ShaderStage } from './override-reads';
+import { overridesOf, readConstants } from './override-reads';
 
 declare const __NULL3D_DEV__: boolean | undefined;
 
@@ -331,12 +345,18 @@ export interface RenderTemplate {
 	 */
 	readonly ownPrepass?: boolean;
 	/**
-	 * True for a template whose shader has a masked build of its own depth prepass, whose fragment
-	 * stage returns the surface's alpha: a custom material that names its mask. A masked pair then
-	 * draws the prepass with that build, which keeps the fragments that the opaque pass keeps, and
-	 * a pair without it keeps the empty fragment.
+	 * True for a template whose shader has a cut-out build of its own depth prepass, whose fragment
+	 * stage keeps a fragment only where the shading keeps every sample of it: a custom material that
+	 * names its mask. A masked pair then draws the prepass with that build, which keeps the
+	 * fragments that the opaque pass keeps, and a pair without it keeps the empty fragment.
 	 */
 	readonly prepassCutout?: boolean;
+	/**
+	 * True for a template whose masked and fading pairs draw the depth prepass with the mask entry
+	 * of the build that shades them, which drops the fragments that the shading drops: the standard
+	 * and basic materials, each with and without its maps.
+	 */
+	readonly prepassMaskEntry?: boolean;
 	/**
 	 * True for a template whose fragment shader runs in pipelines that draw depth only, as the
 	 * masked casters' does: it discards the fragments that their alpha cuts. Other templates draw
@@ -357,13 +377,61 @@ function drawsOwnPrepass(template: RenderTemplate, permutation: number): boolean
 }
 
 /**
- * True when a prepass pipeline of `template` takes the build that shades and an empty fragment. A
- * masked pair of a material that names its mask takes its own build, which returns the surface's
- * alpha.
+ * The engine's own mesh templates whose masked and fading pairs draw the depth prepass with the mask
+ * entry of their shading build: the standard and basic materials, each with and without its maps.
+ */
+const MASK_ENTRY_PREPASS_TEMPLATES: ReadonlySet<number> = new Set([
+	TEMPLATE_INSTANCED_LIT,
+	TEMPLATE_INSTANCED_STANDARD_MAPS,
+	TEMPLATE_INSTANCED_UNLIT,
+	TEMPLATE_INSTANCED_UNLIT_MAP,
+]);
+
+/** True when a pipeline word drops fragments, by its mask or by its level fade's dither. */
+const dropsFragments = (permutation: number) =>
+	(permutation & (PERMUTATION_ALPHA_MASK | PERMUTATION_LOD_FADE)) !== 0;
+
+/**
+ * True when a pipeline of `template` draws the depth prepass of a masked pair with the template's
+ * cut-out prepass build, whose fragment keeps only the fragments that the opaque pass keeps.
+ */
+function drawsCutoutPrepass(template: RenderTemplate, permutation: number): boolean {
+	return (
+		template.prepassCutout === true &&
+		(permutation & PERMUTATION_PREPASS) !== 0 &&
+		dropsFragments(permutation)
+	);
+}
+
+/**
+ * True when a pipeline of `template` draws the depth prepass of a masked or fading pair with the
+ * mask entry of the build that shades the pair.
+ */
+function drawsMaskEntryPrepass(template: RenderTemplate, permutation: number): boolean {
+	return (
+		template.prepassMaskEntry === true &&
+		(permutation & PERMUTATION_PREPASS) !== 0 &&
+		dropsFragments(permutation)
+	);
+}
+
+/**
+ * True when a prepass pipeline of `template` takes the build that shades: with an empty fragment
+ * where the template draws its own vertices, or with the build's mask entry for a pair that drops
+ * fragments. A masked pair of a template with a cut-out prepass build takes that build instead.
  */
 function drawsShadingBuild(template: RenderTemplate, permutation: number): boolean {
-	const cutout = template.prepassCutout === true && (permutation & PERMUTATION_ALPHA_MASK) !== 0;
-	return drawsOwnPrepass(template, permutation) && !cutout;
+	return (
+		(drawsOwnPrepass(template, permutation) && !drawsCutoutPrepass(template, permutation)) ||
+		drawsMaskEntryPrepass(template, permutation)
+	);
+}
+
+/** A shader module and its text, with the number of pipeline stages being built that hold it. */
+interface HeldModule {
+	readonly module: GPUShaderModule;
+	readonly code: string;
+	uses: number;
 }
 
 /**
@@ -458,6 +526,26 @@ const HEIGHT_BINDING = 2 * SIZE_MAP_SLOTS;
 
 /** The culling shader's compute entry point. */
 const CULL_ENTRY_POINT = 'main';
+
+/**
+ * The entry points of the culling shader's order passes, by template: the order of each bucket's
+ * slice, and the two passes that place a large bucket's copies.
+ */
+const CULL_ORDER_ENTRY_POINTS: Readonly<Record<number, string>> = {
+	[TEMPLATE_CULL_ORDER]: 'order_copies',
+	[TEMPLATE_CULL_ORDER_PREFIX]: 'order_prefix',
+	[TEMPLATE_CULL_ORDER_PLACE]: 'order_place',
+};
+
+/** True for a template that the culling shader's build of the start runs: culling or its order. */
+function isCullTemplate(template: number): boolean {
+	return template === TEMPLATE_CULL || CULL_ORDER_ENTRY_POINTS[template] !== undefined;
+}
+
+/** The culling shader's entry point that a culling template runs. */
+function cullEntryPoint(template: number): string {
+	return CULL_ORDER_ENTRY_POINTS[template] ?? CULL_ENTRY_POINT;
+}
 
 /** The entry points of occlusion culling's two phases, in the culling shader's occlusion build. */
 const OCCLUSION_ENTRY_POINTS: Readonly<Record<number, string>> = {
@@ -771,22 +859,19 @@ export class Pipelines {
 	private exposureLayout: GPUPipelineLayout | undefined;
 	private readonly mipmap: WgslShader | undefined;
 	/**
-	 * The shader modules that the pipelines being built still need, with the number of descriptors
-	 * that hold each. A module is released once its last pipeline settles: each live module costs
-	 * about a megabyte in Safari's GPU process, whose budget is small. A prepared module that no
-	 * pipeline uses waits with a count of zero until the first drawn frame. Each entry keeps the
-	 * text that its module compiled, so the override scan reads that text without a second stub.
+	 * The shader modules that the pipelines being built still need, by shader and by the entry point
+	 * whose part of the shader each holds, or '' for a whole one. A module is released once its last
+	 * pipeline settles: each live module costs about a megabyte in Safari's GPU process, whose
+	 * budget is small. A prepared module that no pipeline uses waits with a count of zero until the
+	 * first drawn frame.
 	 */
-	private readonly modules = new Map<
-		WgslShader,
-		{ module: GPUShaderModule; code: string; uses: number }
-	>();
-	/** The overrides that each shader's entry points read, by stage and entry point. */
+	private readonly modules = new Map<WgslShader, Map<string, HeldModule>>();
+	/** The same modules by their text, so equal parts of two shaders share one. */
+	private readonly modulesByCode = new Map<string, HeldModule>();
+	/** The overrides that each shader's entry points read, by entry point. */
 	private readonly overrideReads = new WeakMap<WgslShader, Map<string, ReadonlySet<number>>>();
-	/** The shaders that each descriptor holds, so building its pipeline releases them. */
-	private readonly descriptorShaders = new WeakMap<object, WgslShader[]>();
-	/** The descriptors whose shaders were released already. */
-	private readonly released = new WeakSet<object>();
+	/** The modules that each descriptor holds, so building its pipeline releases them. */
+	private readonly descriptorModules = new WeakMap<object, HeldModule[]>();
 	/** The module of the fragment shader that writes nothing, made at its first use. */
 	private emptyFragment: GPUShaderModule | undefined;
 	/** The pipelines that make mip levels, by the format they draw. */
@@ -1380,22 +1465,22 @@ export class Pipelines {
 			...effectEntries,
 			unfiltered(3, true),
 		]);
-		// An effect that reads a level of bloom's chain binds the level after its depth, which it
-		// samples with its linear sampler.
-		const bloomLevel: GPUBindGroupLayoutEntry = {
-			binding: 4,
+		// An effect that reads a level of bloom's chain binds the two drawn levels nearest to it after
+		// its depth, which it samples with its linear sampler.
+		const bloomLevels: GPUBindGroupLayoutEntry[] = [4, 5].map((binding) => ({
+			binding,
 			visibility: fragment,
 			texture: {},
-		};
+		}));
 		this.defineLayout(LAYOUT_EFFECT_BLOOM, 'effect bloom', [
 			...effectEntries,
 			unfiltered(3),
-			bloomLevel,
+			...bloomLevels,
 		]);
 		this.defineLayout(LAYOUT_EFFECT_BLOOM_DEPTH_MS, 'effect bloom depth ms', [
 			...effectEntries,
 			unfiltered(3, true),
-			bloomLevel,
+			...bloomLevels,
 		]);
 		// Depth of field's composite: an effect's entries with the scene's depth, then the blurred
 		// image, which it reads with the linear sampler.
@@ -1601,6 +1686,7 @@ export class Pipelines {
 				meshLocations,
 				vertexBuffers: INSTANCE_BUFFERS,
 				ownPrepass: id === TEMPLATE_SPRITE || id === TEMPLATE_SPRITE_MAP,
+				prepassMaskEntry: MASK_ENTRY_PREPASS_TEMPLATES.has(id),
 				depthFragment: id === TEMPLATE_SHADOW_CUTOUT || id === TEMPLATE_SHADOW_CUTOUT_MAP,
 			});
 		}
@@ -1666,6 +1752,8 @@ export class Pipelines {
 			[TEMPLATE_SSR_TRACE, 'ssr trace', shaders.ssr, 'trace', LAYOUT_SSR_TRACE],
 			[TEMPLATE_BOUNCE_TRACE, 'bounce trace', shaders.bounce, 'trace', LAYOUT_BOUNCE],
 			[TEMPLATE_BOUNCE_DENOISE, 'bounce denoise', shaders.bounce, 'denoise', LAYOUT_BOUNCE],
+			[TEMPLATE_BOUNCE_MEASURE, 'bounce measure', shaders.bounce, 'measure', LAYOUT_BOUNCE],
+			[TEMPLATE_BOUNCE_ESTIMATE, 'bounce estimate', shaders.bounce, 'estimate', LAYOUT_BOUNCE],
 			[
 				TEMPLATE_EXPOSURE_LUMINANCE,
 				'exposure cells',
@@ -1832,18 +1920,20 @@ export class Pipelines {
 			multisampledLayouts: [LAYOUT_TRANSMISSION_COPY_MS],
 			vertexBuffers: [],
 		});
+		// The transparency layers' composites read the camera's frame group, whose output settings
+		// their 8-bit builds apply, then their own sums.
 		this.defineTemplate(TEMPLATE_WEIGHTED_COMPOSITE, {
 			label: 'weighted composite',
 			shader: shaders.weighted_composite,
 			pipeline: 'main',
-			layouts: [LAYOUT_WEIGHTED_COMPOSITE],
+			layouts: [LAYOUT_FRAME, LAYOUT_WEIGHTED_COMPOSITE],
 			vertexBuffers: [],
 		});
 		this.defineTemplate(TEMPLATE_MOMENT_COMPOSITE, {
 			label: 'moment composite',
 			shader: shaders.moment_composite,
 			pipeline: 'main',
-			layouts: [LAYOUT_MOMENT_COMPOSITE],
+			layouts: [LAYOUT_FRAME, LAYOUT_MOMENT_COMPOSITE],
 			vertexBuffers: [],
 		});
 		this.defineTemplate(TEMPLATE_MOMENT_DEPTH, {
@@ -1952,6 +2042,14 @@ export class Pipelines {
 			shader: shaders.sky_physical,
 			pipeline: 'main',
 			layouts: [LAYOUT_FRAME, LAYOUT_ATMOSPHERE],
+			vertexBuffers: [],
+		});
+		// The physical sky with a star map, which stands where the clouds' group holds their noise.
+		this.defineTemplate(TEMPLATE_BACKGROUND_ATMOSPHERE_STARS, {
+			label: 'background atmosphere stars',
+			shader: shaders.sky_stars,
+			pipeline: 'main',
+			layouts: [LAYOUT_FRAME, LAYOUT_CLOUDS_ATMOSPHERE],
 			vertexBuffers: [],
 		});
 		// The volumetric cloud tier: the same box, blended over the sky, whose own group adds the
@@ -2359,58 +2457,80 @@ export class Pipelines {
 		return made;
 	}
 
-	/** Creates the shader module of `shader` ahead of the pipelines that will share it. */
+	/**
+	 * Creates the modules of `shader` ahead of the pipelines that will share them: one for each entry
+	 * point of its render pipelines, or a whole one for compute.
+	 */
 	prepareModule(label: string, shader: WgslShader): void {
-		this.module(label, shader, false);
+		const entries = Object.values(shader.pipelines).flatMap((each) => [each.vertex, each.fragment]);
+		for (const entry of entries.length > 0 ? entries : ['']) this.part(label, shader, entry);
 	}
 
-	/**
-	 * The ids of the overrides that `shader`'s `stage` entry point reads in the text that compiles.
-	 * Call it after `module` has made the shader's module, whose text it scans.
-	 */
-	private reads(shader: WgslShader, stage: ShaderStage, entryPoint?: string): ReadonlySet<number> {
+	/** The ids of the overrides that `shader`'s entry point `entry` reads in the text that compiles. */
+	private reads(shader: WgslShader, entry: string): ReadonlySet<number> {
 		let byEntry = this.overrideReads.get(shader);
 		if (!byEntry) {
 			byEntry = new Map();
 			this.overrideReads.set(shader, byEntry);
 		}
-		const key = `${stage} ${entryPoint ?? ''}`;
-		let read = byEntry.get(key);
+		let read = byEntry.get(entry);
 		if (!read) {
-			const code = this.modules.get(shader)?.code ?? leaveOut(shader.source, this.leftOut);
-			read = overridesRead(code, stage, entryPoint);
-			byEntry.set(key, read);
+			read = overridesOf(this.part('', shader, entry).code);
+			byEntry.set(entry, read);
 		}
 		return read;
 	}
 
-	/** The module for a descriptor: made or shared, and held until the descriptor is released. */
-	private module(label: string, shader: WgslShader, hold = true): GPUShaderModule {
-		let entry = this.modules.get(shader);
-		if (!entry) {
-			const code = leaveOut(shader.source, this.leftOut);
-			entry = { module: this.device.createShaderModule({ label, code }), code, uses: 0 };
-			this.modules.set(shader, entry);
+	/** The module that holds what `shader`'s entry point `entry` uses, or all of `shader`. */
+	private part(label: string, shader: WgslShader, entry: string): HeldModule {
+		let byEntry = this.modules.get(shader);
+		if (!byEntry) {
+			byEntry = new Map();
+			this.modules.set(shader, byEntry);
 		}
-		if (hold) entry.uses++;
-		return entry.module;
+		let held = byEntry.get(entry);
+		if (!held) {
+			const source = leaveOut(shader.source, this.leftOut);
+			const code = entry ? entryPart(source, entry) : source;
+			held = this.modulesByCode.get(code);
+			if (!held) {
+				held = { module: this.device.createShaderModule({ label, code }), code, uses: 0 };
+				this.modulesByCode.set(code, held);
+			}
+			byEntry.set(entry, held);
+		}
+		return held;
 	}
 
-	/** A compute pipeline descriptor that holds `shader` until its pipeline settles. */
-	private computed(
-		descriptor: GPUComputePipelineDescriptor,
+	/**
+	 * The module for a stage of a pipeline, which joins `held`, the modules that the pipeline's
+	 * descriptor holds until its release.
+	 */
+	private module(
+		held: HeldModule[],
+		label: string,
 		shader: WgslShader,
-	): GPUComputePipelineDescriptor {
-		this.hold(descriptor, shader);
-		return descriptor;
+		entry = '',
+	): GPUShaderModule {
+		const part = this.part(label, shader, entry);
+		part.uses++;
+		held.push(part);
+		return part.module;
 	}
 
-	/** Records that `descriptor` holds `shader`, which its release lets go. */
-	private hold(descriptor: object, shader: WgslShader): void {
-		const shaders = this.descriptorShaders.get(descriptor);
-		if (shaders) {
-			if (!shaders.includes(shader)) shaders.push(shader);
-		} else this.descriptorShaders.set(descriptor, [shader]);
+	/** The descriptor of a compute pipeline, which holds `shader` until its pipeline settles. */
+	private computed(
+		label: string,
+		shader: WgslShader,
+		layout: GPUPipelineLayout,
+		entryPoint: string,
+		constants?: Record<string, number>,
+	): GPUComputePipelineDescriptor {
+		const held: HeldModule[] = [];
+		const module = this.module(held, label, shader);
+		const descriptor = { label, layout, compute: { module, entryPoint, constants } };
+		this.descriptorModules.set(descriptor, held);
+		return descriptor;
 	}
 
 	/**
@@ -2419,14 +2539,12 @@ export class Pipelines {
 	 * same descriptor changes nothing.
 	 */
 	release(descriptor: object): void {
-		if (this.released.has(descriptor)) return;
-		this.released.add(descriptor);
-		for (const shader of this.descriptorShaders.get(descriptor) ?? []) {
-			const entry = this.modules.get(shader);
-			if (!entry) continue;
-			entry.uses = Math.max(0, entry.uses - 1);
-			if (entry.uses === 0) this.modules.delete(shader);
-		}
+		const modules = this.descriptorModules.get(descriptor);
+		if (!modules) return;
+		this.descriptorModules.delete(descriptor);
+		let unused = false;
+		for (const held of modules) if (--held.uses === 0) unused = true;
+		if (unused) this.dropUnused(modules);
 	}
 
 	/**
@@ -2434,12 +2552,24 @@ export class Pipelines {
 	 * has drawn, so a shader prepared for a pipeline that never came does not stay.
 	 */
 	releasePrepared(): void {
-		for (const [shader, entry] of this.modules) if (entry.uses === 0) this.modules.delete(shader);
+		this.dropUnused([...this.modulesByCode.values()]);
 	}
 
-	/** The shader modules held now: one per shader whose pipelines are still being built. */
+	/** Forgets those of `modules` that no descriptor holds. */
+	private dropUnused(modules: readonly HeldModule[]): void {
+		for (const held of modules)
+			if (held.uses === 0 && this.modulesByCode.get(held.code) === held)
+				this.modulesByCode.delete(held.code);
+		for (const [shader, byEntry] of this.modules) {
+			for (const [entry, held] of byEntry)
+				if (held.uses === 0 && modules.includes(held)) byEntry.delete(entry);
+			if (byEntry.size === 0) this.modules.delete(shader);
+		}
+	}
+
+	/** The shader modules held now: those whose pipelines are still being built. */
 	get liveModules(): number {
-		return this.modules.size;
+		return this.modulesByCode.size;
 	}
 
 	/**
@@ -2462,7 +2592,8 @@ export class Pipelines {
 		const t = this.templates[template];
 		if (!t) throw new Error(`unknown render template ${template}`);
 		const ownPrepass = drawsOwnPrepass(t, permutation);
-		const cutoutPrepass = ownPrepass && !drawsShadingBuild(t, permutation);
+		const cutoutPrepass = drawsCutoutPrepass(t, permutation);
+		const maskEntry = drawsMaskEntryPrepass(t, permutation);
 		const clouds = cloudsOnly(permutation, stateFlags);
 		const shaded = this.sunJoin?.buildOf(permutation, clouds) ?? permutation;
 		const build = this.buildWord(template, shaded);
@@ -2473,15 +2604,24 @@ export class Pipelines {
 				`render template ${template}: ${missingVariant(build)}`,
 			);
 		const shader = this.sunJoin?.wgsl(picked, clouds) ?? picked;
-		const module = this.module(t.label, shader);
 		// The depth prepass draws into the bounce light's surface term, an `r8unorm` target: the
 		// template's own mask build writes the surface's diffuse share there. A masked custom pair
 		// keeps its coverage build, whose fragment cuts the shape's holes and writes the material
-		// row's diffuse share, so a hole never writes depth or a mask. A template without a mask
-		// build keeps every fragment and writes one, so the gather treats it as a diffuse surface.
+		// row's diffuse share, so a hole never writes depth or a mask. A masked or fading pair of an
+		// engine template draws with its shading build's mask entry, which cuts the same holes, with
+		// or without the surface term. A template without a mask build keeps every fragment and
+		// writes one, so the gather treats it as a diffuse surface.
 		const surfaceMask = colorFormat === 'r8unorm';
-		const maskPipeline = surfaceMask && !cutoutPrepass && shader.pipelines.mask !== undefined;
+		if (maskEntry && shader.pipelines.mask === undefined)
+			throw new Error(`render template ${template} has no mask entry for its cut-out prepass`);
+		const maskPipeline =
+			maskEntry || (surfaceMask && !cutoutPrepass && shader.pipelines.mask !== undefined);
 		const entryPoints = shader.pipelines[maskPipeline ? 'mask' : t.pipeline];
+		// A prepass that draws with the template's own vertex shader, or one that writes the
+		// surface term without a mask build, takes a fragment that writes nothing, or one. The
+		// cut-out prepass build keeps its own fragment, which drops the fragments that the mask or
+		// the fade drops.
+		const emptyFragment = !maskPipeline && !cutoutPrepass && (ownPrepass || surfaceMask);
 		const skins = (permutation & PERMUTATION_SKIN) !== 0;
 		const byIndex = (permutation & PERMUTATION_INSTANCE_INDEX) !== 0;
 		const multisampled =
@@ -2532,31 +2672,33 @@ export class Pipelines {
 			});
 			this.pipelineLayouts.set(key, layout);
 		}
+		const held: HeldModule[] = [];
+		const { vertex = '', fragment = '' } = entryPoints ?? {};
 		const descriptor: GPURenderPipelineDescriptor = {
 			label: t.label,
 			layout,
 			vertex: {
-				module,
-				entryPoint: entryPoints?.vertex,
+				module: this.module(held, t.label, shader, vertex),
+				entryPoint: vertex,
 				buffers: vertexBuffers(t, vertexFormat, permutation),
 				constants: readConstants(scaleConstants(t, vertexFormat, permutation), () =>
-					this.reads(shader, 'vertex', entryPoints?.vertex),
+					this.reads(shader, vertex),
 				),
 			},
 			fragment: colorFormat
 				? {
-						module:
-							!maskPipeline && (ownPrepass ? !cutoutPrepass : surfaceMask)
-								? this.emptyFragmentModule()
-								: module,
-						entryPoint:
-							!maskPipeline && (ownPrepass ? !cutoutPrepass : surfaceMask)
-								? 'fs'
-								: entryPoints?.fragment,
+						module: emptyFragment
+							? this.emptyFragmentModule()
+							: this.module(held, t.label, shader, fragment),
+						entryPoint: emptyFragment ? 'fs' : fragment,
 						targets: colorTargets(colorFormat, template, permutation, stateFlags),
 					}
 				: t.depthFragment && !ownPrepass
-					? { module, entryPoint: entryPoints?.fragment, targets: [] }
+					? {
+							module: this.module(held, t.label, shader, fragment),
+							entryPoint: fragment,
+							targets: [],
+						}
 					: undefined,
 			primitive: {
 				topology: stateFlags & STATE_LINE_LIST ? 'line-list' : 'triangle-list',
@@ -2583,7 +2725,7 @@ export class Pipelines {
 				alphaToCoverageEnabled: (stateFlags & STATE_ALPHA_TO_COVERAGE) !== 0,
 			},
 		};
-		this.hold(descriptor, shader);
+		this.descriptorModules.set(descriptor, held);
 		return descriptor;
 	}
 
@@ -2599,9 +2741,10 @@ export class Pipelines {
 	/**
 	 * Starts to build the pipelines that make mip levels, in the background, for each format whose
 	 * levels the GPU makes. The first texture of each format then makes its levels without a
-	 * compile inside the frame. `failed` hears a build that fails, which is made again at first use.
+	 * compile inside the frame. `queue` gives each its turn. `failed` hears a build that fails, which
+	 * is made again at first use.
 	 */
-	prebuildMipmaps(failed?: (error: unknown) => void): void {
+	prebuildMipmaps(queue: BuildQueue, failed?: (error: unknown) => void): void {
 		if (!this.mipmap) return;
 		for (const format of MIP_FORMATS) {
 			for (const [entry, pipelines] of [
@@ -2609,16 +2752,18 @@ export class Pipelines {
 				['scale', this.scalePipelines],
 			] as const) {
 				const descriptor = this.mipDescriptor(format, entry);
-				this.device.createRenderPipelineAsync(descriptor).then(
-					(pipeline) => {
-						if (!pipelines.has(format)) pipelines.set(format, pipeline);
-						this.release(descriptor);
-					},
-					(error: unknown) => {
-						this.release(descriptor);
-						failed?.(error);
-					},
-				);
+				queue
+					.run(() => this.device.createRenderPipelineAsync(descriptor))
+					.then(
+						(pipeline) => {
+							if (!pipelines.has(format)) pipelines.set(format, pipeline);
+							this.release(descriptor);
+						},
+						(error: unknown) => {
+							this.release(descriptor);
+							failed?.(error);
+						},
+					);
 			}
 		}
 	}
@@ -2664,15 +2809,19 @@ export class Pipelines {
 	): GPURenderPipelineDescriptor {
 		const shader = this.mipmap;
 		if (!shader) throw missingShaderError('mip level', 0);
-		const module = this.module('mipmaps', shader);
-		const entryPoints = shader.pipelines[entry];
+		const held: HeldModule[] = [];
+		const { vertex, fragment } = shader.pipelines[entry] as WgslPipeline;
 		const descriptor: GPURenderPipelineDescriptor = {
 			label: entry === 'main' ? 'mipmaps' : 'mip scale',
 			layout: 'auto',
-			vertex: { module, entryPoint: entryPoints?.vertex },
-			fragment: { module, entryPoint: entryPoints?.fragment, targets: [{ format }] },
+			vertex: { module: this.module(held, 'mipmaps', shader, vertex), entryPoint: vertex },
+			fragment: {
+				module: this.module(held, 'mipmaps', shader, fragment),
+				entryPoint: fragment,
+				targets: [{ format }],
+			},
 		};
-		this.hold(descriptor, shader);
+		this.descriptorModules.set(descriptor, held);
 		return descriptor;
 	}
 
@@ -2704,15 +2853,10 @@ export class Pipelines {
 			const shader = variantFor(custom.shader, 0, 'wgsl')?.wgsl;
 			if (!shader) throw new Error(`the compute pass's shader has not arrived`);
 			return this.computed(
-				{
-					label: `compute pass ${template}`,
-					layout: this.computePipelineLayout(permutation),
-					compute: {
-						module: this.module('compute pass', shader),
-						entryPoint: computeEntryPoint(shader.source),
-					},
-				},
+				`compute pass ${template}`,
 				shader,
+				this.computePipelineLayout(permutation),
+				computeEntryPoint(shader.source),
 			);
 		}
 		if (template === TEMPLATE_SKIN) {
@@ -2720,82 +2864,42 @@ export class Pipelines {
 			const color = (permutation & PERMUTATION_VERTEX_COLOR) !== 0 ? ' color' : '';
 			const shader = variantFor(this.skin, permutation, 'wgsl')?.wgsl;
 			if (!shader) throw missingShaderError('skinning', permutation);
-			const module = this.module('skin', shader);
 			const constants = readConstants(
 				this.floatSkinnedDirections ? { [NARROW_DIRECTIONS_ID]: 0 } : undefined,
-				() => this.reads(shader, 'compute', 'main'),
+				() => this.reads(shader, ''),
 			);
-			return this.computed(
-				{
-					label: `skin${tangent}${color}`,
-					layout: this.skinLayout,
-					compute: { module, entryPoint: 'main', constants },
-				},
-				shader,
-			);
+			return this.computed(`skin${tangent}${color}`, shader, this.skinLayout, 'main', constants);
 		}
 		if (template === TEMPLATE_CULL && permutation & PERMUTATION_MOTION) {
 			const shader = variantFor(this.cullMotion, permutation, 'wgsl')?.wgsl;
 			if (!shader) throw missingShaderError('motion culling', permutation);
-			return this.computed(
-				{
-					label: 'cull motion',
-					layout: this.cullLayout,
-					compute: {
-						module: this.module('cull motion', shader),
-						entryPoint: CULL_ENTRY_POINT,
-					},
-				},
-				shader,
-			);
+			return this.computed('cull motion', shader, this.cullLayout, CULL_ENTRY_POINT);
 		}
-		if (template === TEMPLATE_CULL) {
+		if (isCullTemplate(template)) {
 			if (!this.cull) throw missingShaderError('culling', 0);
+			const entryPoint = cullEntryPoint(template);
 			return this.computed(
-				{
-					label: 'cull',
-					layout: this.cullLayout,
-					compute: { module: this.module('cull', this.cull), entryPoint: CULL_ENTRY_POINT },
-				},
+				entryPoint === CULL_ENTRY_POINT ? 'cull' : `cull ${entryPoint}`,
 				this.cull,
+				this.cullLayout,
+				entryPoint,
 			);
 		}
 		const phase = OCCLUSION_ENTRY_POINTS[template];
 		if (phase) {
 			const shader = variantFor(this.occlusion, 0, 'wgsl')?.wgsl;
 			if (!shader) throw missingShaderError('occlusion culling', 0);
-			return this.computed(
-				{
-					label: `occlusion ${phase}`,
-					layout: this.cullLayout,
-					compute: { module: this.module('occlusion', shader), entryPoint: phase },
-				},
-				shader,
-			);
+			return this.computed(`occlusion ${phase}`, shader, this.cullLayout, phase);
 		}
 		if (template === TEMPLATE_CLUSTER) {
 			const shader = this.cluster ? variantFor(this.cluster, 0, 'wgsl')?.wgsl : undefined;
 			if (!shader) throw missingShaderError('cluster', 0);
-			return this.computed(
-				{
-					label: 'cluster cull',
-					layout: this.clusterLayout,
-					compute: { module: this.module('cluster cull', shader), entryPoint: 'main' },
-				},
-				shader,
-			);
+			return this.computed('cluster cull', shader, this.clusterLayout, 'main');
 		}
 		if (template === TEMPLATE_DEPTH_PYRAMID) {
 			const shader = variantFor(this.pyramid, 0, 'wgsl')?.wgsl;
 			if (!shader) throw missingShaderError('depth pyramid', 0);
-			return this.computed(
-				{
-					label: 'depth pyramid',
-					layout: this.pyramidLayout,
-					compute: { module: this.module('depth pyramid', shader), entryPoint: 'main' },
-				},
-				shader,
-			);
+			return this.computed('depth pyramid', shader, this.pyramidLayout, 'main');
 		}
 		if (template === TEMPLATE_FEATURE_ROWS) {
 			const shader = variantFor(this.featureRows, 0, 'wgsl')?.wgsl;
@@ -2803,14 +2907,7 @@ export class Pipelines {
 			this.featureRowsLayout ??= this.device.createPipelineLayout({
 				bindGroupLayouts: [this.layout(LAYOUT_FEATURE_ROWS)],
 			});
-			return this.computed(
-				{
-					label: 'feature rows',
-					layout: this.featureRowsLayout,
-					compute: { module: this.module('feature rows', shader), entryPoint: 'main' },
-				},
-				shader,
-			);
+			return this.computed('feature rows', shader, this.featureRowsLayout, 'main');
 		}
 		const exposureEntry = EXPOSURE_ENTRY_POINTS[template];
 		if (exposureEntry) {
@@ -2819,17 +2916,7 @@ export class Pipelines {
 			this.exposureLayout ??= this.device.createPipelineLayout({
 				bindGroupLayouts: [this.layout(LAYOUT_EXPOSURE)],
 			});
-			return this.computed(
-				{
-					label: `exposure ${exposureEntry}`,
-					layout: this.exposureLayout,
-					compute: {
-						module: this.module('exposure histogram', shader),
-						entryPoint: exposureEntry,
-					},
-				},
-				shader,
-			);
+			return this.computed(`exposure ${exposureEntry}`, shader, this.exposureLayout, exposureEntry);
 		}
 		if (
 			template === TEMPLATE_LIGHT_DEPTH ||
@@ -2844,28 +2931,16 @@ export class Pipelines {
 			const shader = multisampled ? this.lightDepthMs : this.lightDepth;
 			if (!shader) throw missingShaderError('light depth', 0);
 			return this.computed(
-				{
-					label: clear ? 'light depth clear' : 'light depth',
-					layout: multisampled ? this.lightDepthMsLayout : this.lightDepthLayout,
-					compute: {
-						module: this.module('light depth', shader),
-						entryPoint: clear ? 'clear_reduction' : 'reduce_depth',
-					},
-				},
+				clear ? 'light depth clear' : 'light depth',
 				shader,
+				multisampled ? this.lightDepthMsLayout : this.lightDepthLayout,
+				clear ? 'clear_reduction' : 'reduce_depth',
 			);
 		}
 		const entryPoint = LIGHT_ENTRY_POINTS[template];
 		if (!entryPoint) throw new Error(`unknown compute template ${template}`);
 		const shader = this.lightClusters;
 		if (!shader) throw missingShaderError('light clustering', 0);
-		return this.computed(
-			{
-				label: entryPoint,
-				layout: this.lightLayout,
-				compute: { module: this.module('light clusters', shader), entryPoint },
-			},
-			shader,
-		);
+		return this.computed(entryPoint, shader, this.lightLayout, entryPoint);
 	}
 }

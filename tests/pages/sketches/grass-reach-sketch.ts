@@ -7,6 +7,9 @@
 // over a wide view, where a tuft is smaller than a texel, and lowers the ground under the grass, so
 // that the offset which keeps a surface from shading itself hides no shade.
 //
+// ?map=wide spreads a large map over a wide view, where a tuft is taller than two texels but would
+// be too small to see if the picture had to show the whole of the map.
+//
 // ?look=far looks down on a patch of grass far away, and ?fov= picks the lens, which sets how many
 // pixels a tuft takes.
 //
@@ -17,6 +20,7 @@ import { createGrass } from '@null3d/grass';
 const params = new URL(import.meta.url).searchParams;
 const FAR = params.get('look') === 'far';
 const COARSE = params.get('map') === 'coarse';
+const WIDE = params.get('map') === 'wide';
 /** The limit that a switch names, or none. */
 const limit = (name: string) => (params.has(name) ? Number(params.get(name)) : undefined);
 
@@ -31,7 +35,7 @@ export default defineSketch(async (ctx) => {
 		castShadows: true,
 		shadow: COARSE
 			? { cascades: 1, mapSize: 256, distance: 400 }
-			: { cascades: 1, mapSize: 2048, distance: 40 },
+			: { cascades: 1, mapSize: 2048, distance: WIDE ? 100 : 40 },
 	});
 	const camera = scene.createPerspectiveCamera({
 		fov: FAR ? Number(params.get('fov')) : 90,
@@ -48,7 +52,7 @@ export default defineSketch(async (ctx) => {
 			roughness: 1,
 			specularIntensity: 0,
 		}),
-		position: [0, COARSE ? -4 : 0, 0],
+		position: [0, COARSE || WIDE ? -4 : 0, 0],
 		rotation: [-Math.SQRT1_2, 0, 0, Math.SQRT1_2],
 		receiveShadows: true,
 	});

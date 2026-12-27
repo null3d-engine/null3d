@@ -606,6 +606,7 @@ impl Layout {
                 self.clusters[tree as usize].slot = bucket.base;
             }
         }
+        self.place_tables();
         // The table goes up whole: every bucket's slice is this frame's, and the culling shader
         // reads the table before it places a copy.
         self.mark_records(0..self.buckets.len() as u32);

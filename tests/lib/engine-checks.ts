@@ -334,8 +334,14 @@ export function engineProblems(
 	// The texture, pipeline and memory-wait stages report while a load decodes, a pipeline builds or
 	// the browser refuses memory, so they sit among the start's own stages: the texture and pipeline
 	// stages after the core, and the memory wait before it. The upload and pipeline stages can come
-	// after the start resolves.
-	const startStages = result.stages.filter((stage) => !OPTIONAL_STAGES.has(stage));
+	// after the start resolves. A calibration reports while a texture group reports, so an optional
+	// stage can split the calibration's reports in two: a run of them counts once. Every other start
+	// stage reports once, and a second report of it is a fault.
+	const startStages = result.stages
+		.filter((stage) => !OPTIONAL_STAGES.has(stage))
+		.filter(
+			(stage, index, stages) => stage !== 'calibration' || stages[index - 1] !== 'calibration',
+		);
 	const at = (stage: string) => result.stages.indexOf(stage);
 	const core = at('core');
 	const misplaced =

@@ -39,11 +39,13 @@ struct FogStep {
     /// The inverse projection's terms that turn a depth value into the view-space z: z is
     /// (x × depth + y) / (z × depth + w).
     depth: vec4f,
-    /// The unit direction of the camera's view, relative to the camera.
+    /// The unit direction of the camera's view, relative to the camera, and in `w` the factor that
+    /// brings `sun_color` past the grid's reach down to an intensity of 1.
     forward: vec4f,
     /// The camera's right and up axes, scaled to the view's edge: by the tangent of half the field
     /// of view each way for a perspective camera, and by half the view's width and height for an
-    /// orthographic one.
+    /// orthographic one. In `w`, `right` holds the share of the fog that the background takes, and
+    /// `up` the distance of the camera's far plane.
     right: vec4f,
     up: vec4f,
     /// The direction that the sun's light travels in `xyz`, and the fog's anisotropy in `w`:

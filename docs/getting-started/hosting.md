@@ -152,6 +152,8 @@ export default defineConfig({ base: 'https://cdn.example.com/my-game/', plugins:
 
 A browser starts a worker only from a script of the page's own origin. So for each worker, the engine makes a small script in the page's memory, at a `blob:` address, which has the page's origin ([worker-start.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/shared/worker-start.ts)). That script imports the worker's real script from the CDN. You copy no worker file to your own origin.
 
+A worker's script from another origin gets one try. When it does not load, the engine starts no second copy, as it does for a script on the page's own origin. The start then fails, and the error names the cause that the engine found. If the script of the worker that tests the graphics device is lost, the start goes on, and the page draws on its own thread. A very slow line can cause both. Your page can offer a reload.
+
 The CDN must send this header on every file of the build: the scripts, the workers' scripts and the `.wasm` files.
 
 ```http
@@ -291,7 +293,7 @@ The engine and some add-ons ship code from other projects, under their licenses.
 
 ## Caches between visits
 
-A repeat visit starts sooner when the browser keeps what the first visit downloaded and made. Seven caches do that, and each keeps something else:
+A repeat visit starts sooner when the browser keeps what the first visit downloaded and made. Eight caches do that, and each keeps something else:
 
 | Cache | What it keeps | Who sets it up |
 | --- | --- | --- |
@@ -301,6 +303,7 @@ A repeat visit starts sooner when the browser keeps what the first visit downloa
 | The cache of derived data | Data that the engine and add-ons make from files, such as transcoded KTX2 textures and parsed glTF models, and data that your sketch makes itself | The engine, with no setup ([derived-cache.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/derived-cache.ts), [indexed-db-cache.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/indexed-db-cache.ts)). `assets.cache` gives your sketch its own namespace, and `defineSketch`'s `cache` option takes a store of your own or `false` ([Caching](../api/assets.md#caching)) |
 | The stored calibration | The quality preset that the device held, or that the player picked | The engine, in `localStorage` ([Quality presets](../concepts/quality-presets.md#after-the-calibration)) |
 | The stored pipeline list | Which GPU pipelines the first frame needed, so the next start builds them while it loads | The engine, in `localStorage` ([Loading screens](../guides/loading-screens.md#repeat-visits)) |
+| The build order | The answer that this browser builds WebGPU pipelines one after another, so the next start hands it two at a time from its first one | The engine, in `localStorage` |
 | The back/forward cache | The whole running page, for the browser's back and forward buttons | The browser ([Content pages](../guides/content-pages.md#second-visits-and-navigation)) |
 
 The HTTP cache and a service worker's cache keep files, so a repeat visit downloads less. The code cache and the cache of derived data keep the work done on those files, so a repeat visit skips it. A page whose KTX2 files are all in it never downloads the transcoder, and a repeat load of a model skips the parse. The browser can delete any of them to free space, and the engine then downloads or makes the data again.
@@ -322,9 +325,9 @@ Over HTTP/1.1 a browser opens at most six connections to one server, and each la
 
 Vite names its own files in `assets/` with a hash of their content. The null3D plugin does the same for the shader copies and the tables of shared shader paragraphs that it emits. Such a file under a given name never changes, and a changed file has a new name.
 
-Vite names a page or worker chunk before the plugin edits a copy name inside it. A chunk may therefore keep its name when only a copy changes. A browser that kept an old chunk can then ask for a copy that the new build removed. The engine warns and draws without that shader.
+A script that names a shader copy also takes a new name when the copy changes.
 
-Keep each earlier build's files in `assets/` on the host when a new build ships, so an old chunk still finds the copy it names. Keep a build's files while a browser may still run its page.
+A page that is already open still asks for the files of its own build, such as the shaders of a feature that it uses for the first time. Keep each earlier build's files in `assets/` on the host while a browser may still run that build's page. Without such a file, the engine warns and draws without that shader.
 
 Serve one build's files together. Serve them with a long cache lifetime, and serve the HTML page so that browsers check it each time:
 
@@ -376,7 +379,7 @@ The dev server compresses its answers to every request from another device, and 
 
 </details>
 
-Serve every development page and every preview over HTTPS. The exception is a page on `localhost` or `127.0.0.1`, which is a secure context already. A phone or tablet reaches the page over a network address, and that address needs HTTPS. Without a secure context the engine runs single-threaded and falls back to WebGL2, whose highest preset is Medium, with no error.
+Serve every development page and every preview over HTTPS. The exception is a page on `localhost` or `127.0.0.1`, which is a secure context already. A phone or tablet reaches the page over a network address, and that address needs HTTPS. Without a secure context the engine runs single-threaded and falls back to WebGL2, with no error. WebGL2 runs every preset, but with less of the GPU's help.
 
 HTTPS alone does not give a test browser WebGPU. Playwright's default headless Chromium reports `navigator.gpu` but offers no adapter without `--enable-unsafe-webgpu`, so the engine draws WebGL2. A suite that asserts state passes on either path. [Testing your sketch](../guides/testing.md#the-browser-and-the-gpu-path) says when a test needs WebGPU, and gives the switches for a machine with no GPU.
 

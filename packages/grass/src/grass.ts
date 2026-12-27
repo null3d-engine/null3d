@@ -25,6 +25,10 @@ declare const __NULL3D_DEV__: boolean | undefined;
 /** True in development builds, and whenever no bundler has defined the constant. */
 const DEV: boolean = typeof __NULL3D_DEV__ === 'undefined' ? true : __NULL3D_DEV__;
 
+/** A blade's own swing after a long gust, in hertz, as the blades' shader has it. */
+const BLADE_SPRING = 1.4;
+/** The share of the damping that would stop a blade's swing at once, as the blades' shader has it. */
+const BLADE_DAMPING = 0.3;
 /** The share of the High count that each preset draws. */
 const PRESET_SHARE: Record<QualityPreset, number> = {
 	low: 0.35,
@@ -257,6 +261,8 @@ export interface GrassDraw {
 export interface GrassMaterial {
 	/** Sets one of the material's uniforms, by the name of its WGSL's field. */
 	setUniform(name: string, value: number): void;
+	/** Gives the most that the blades' tips move in a second, in meters, as a material takes it. */
+	setSwaySpeed(flat: number, perScale?: number): void;
 }
 
 /**
@@ -643,6 +649,7 @@ export async function createGrass(ctx: SketchContext, options: GrassOptions): Pr
 	const airSettings = held
 		? readingTexture(ctx.textures, held)
 		: stillTextures(ctx.textures).airSettings;
+	const sway = options.sway ?? 0.04;
 	const materialOptions = (): Omit<ShaderOptions, 'wgsl'> => ({
 		...(options.wind
 			? { textures: { wind: options.wind.texture, airSettings } }
@@ -660,7 +667,7 @@ export async function createGrass(ctx: SketchContext, options: GrassOptions): Pr
 			windBox: options.wind?.size ?? 0,
 			windStrength: options.wind ? 1 : 0,
 			windLayer: 0,
-			sway: options.sway ?? 0.04,
+			sway,
 			swayDistance: options.swayDistance ?? 0,
 			cull: options.camera ? 1 : 0,
 			stems: spacingOf(options) ? STEM_TUFTS : 0,
@@ -732,7 +739,8 @@ export async function createGrass(ctx: SketchContext, options: GrassOptions): Pr
 	for (let shape = 0; shape < shapes; shape++) {
 		const shapeHigh = Math.ceil(high / shapes);
 		const wanted = Math.ceil(shapeHigh * PRESET_SHARE.ultra);
-		const rows = ordered(placeTufts(options, shape, wanted), shapeHigh);
+		const place = () => ordered(placeTufts(options, shape, wanted), shapeHigh);
+		const rows = place();
 		const capacity = rows.length;
 		capacities.push(capacity);
 		if (compute) {
@@ -769,7 +777,7 @@ export async function createGrass(ctx: SketchContext, options: GrassOptions): Pr
 			);
 			draw.object.setCastShadows(true);
 			draw.object.setReceiveShadows(true);
-			const texture = tuftTexture(ctx.textures, rows);
+			const texture = tuftTexture(ctx.textures, rows, place);
 			// The pass's values: the camera's place and flag, its right, up and forward with its
 			// lens, then the tufts that the preset draws, the material's index, the data texture's
 			// width and the distance limit.
@@ -858,7 +866,19 @@ export async function createGrass(ctx: SketchContext, options: GrassOptions): Pr
 		// The base wind, the long gusts and a sent gust travel through the steady field, which the
 		// settings carry. They go up when any changes, so a page's controls reach the blades at once.
 		if (held && writeReading(field.air, held)) airSettings.update(held);
+		if (held) setPace(field);
 	};
+	// Tells the engine how fast the tips may move now, so the far shadow maps keep their turns while
+	// the blades' shadows move by less than their texels. A tip bends across by the air's speed, and
+	// sinks by the square of that bend. Grass that reads no wind stands still.
+	const pace: [number, number] = [0, 0];
+	const setPace = (field?: WindField) => {
+		field?.pace(BLADE_SPRING, BLADE_DAMPING, pace);
+		const [speed, change] = pace;
+		const tips = sway * change * (1 + 0.8 * sway * speed);
+		for (const entry of draws) entry.material.setSwaySpeed(0, tips);
+	};
+	setPace(options.wind);
 	const setSwayDistance = (distance: number) => {
 		live('grass.setSwayDistance');
 		for (const entry of draws) entry.material.setUniform('swayDistance', distance);
@@ -898,7 +918,25 @@ const TUFT_TEXELS = 3;
  * The rounding keeps a half float's precision under a millimetre, where a whole place in meters
  * would land centimeters from the tuft that the CPU path would place.
  */
-function tuftTexture(textures: Textures, tufts: readonly GrassTuft[]): Texture {
+function tuftTexture(
+	textures: Textures,
+	tufts: readonly GrassTuft[],
+	again: () => readonly GrassTuft[],
+): Texture {
+	const data = tuftTexels(tufts);
+	return textures.fromData({
+		width: TUFT_COLUMNS,
+		height: data.length / (TUFT_COLUMNS * 4),
+		format: 'rgba16float',
+		colorSpace: 'linear',
+		filter: 'nearest',
+		data,
+		remake: () => tuftTexels(again()),
+	});
+}
+
+/** The numbers of the tuft data, as `tuftTexture` describes them. */
+function tuftTexels(tufts: readonly GrassTuft[]): Float32Array {
 	const texels = Math.max(1, tufts.length) * TUFT_TEXELS;
 	const height = Math.ceil(texels / TUFT_COLUMNS);
 	const data = new Float32Array(TUFT_COLUMNS * height * 4);
@@ -910,14 +948,7 @@ function tuftTexture(textures: Textures, tufts: readonly GrassTuft[]): Texture {
 		data.set([tuft.x - x, tuft.y - y, tuft.z - z, tuft.size], (k * TUFT_TEXELS + 1) * 4);
 		data.set([tuft.height, tuft.leanX, tuft.leanZ, 0], (k * TUFT_TEXELS + 2) * 4);
 	});
-	return textures.fromData({
-		width: TUFT_COLUMNS,
-		height,
-		format: 'rgba16float',
-		colorSpace: 'linear',
-		filter: 'nearest',
-		data,
-	});
+	return data;
 }
 
 /** The texels of the field's settings: the air, the gust, the swirl, the sent gust and the long gusts. */
@@ -980,7 +1011,13 @@ function writeReading(air: WindField['air'], out: Float32Array): boolean {
 
 /** The texture that holds the field's settings, one texel for each of its vectors. */
 function readingTexture(textures: Textures, data: Float32Array): Texture {
-	return textures.fromData({ width: READING_TEXELS, height: 1, format: 'rgba16float', data });
+	return textures.fromData({
+		width: READING_TEXELS,
+		height: 1,
+		format: 'rgba16float',
+		data,
+		remake: () => data,
+	});
 }
 
 /** A still field's textures, for grass that names no wind field. */
@@ -991,8 +1028,21 @@ function stillTextures(textures: Textures): { wind: Texture; airSettings: Textur
 	if (held) return held;
 	const black = new Float32Array(4);
 	const made = {
-		wind: textures.fromData({ width: 1, height: 1, depth: 1, format: 'rgba16float', data: black }),
-		airSettings: textures.fromData({ width: 1, height: 1, format: 'rgba16float', data: black }),
+		wind: textures.fromData({
+			width: 1,
+			height: 1,
+			depth: 1,
+			format: 'rgba16float',
+			data: black,
+			remake: () => black,
+		}),
+		airSettings: textures.fromData({
+			width: 1,
+			height: 1,
+			format: 'rgba16float',
+			data: black,
+			remake: () => black,
+		}),
 	};
 	STILL.set(textures, made);
 	return made;

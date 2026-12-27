@@ -42,6 +42,8 @@ run('uploads', async () => {
 		shaders,
 		new UploadRoutes(true),
 	);
+	// The ring makes no buffer while pipelines build, as the backend's own first ones do now.
+	while (backend.buildsCompiling > 0) await new Promise((resolve) => setTimeout(resolve, 10));
 	const total = SIZES.reduce((sum, size) => sum + size, 0);
 	const memory = new TestMemory(total + SIZES.length * 256 + 64 * KIB, 256);
 	const sources = SIZES.map((size) => memory.put(new Uint8Array(size)));

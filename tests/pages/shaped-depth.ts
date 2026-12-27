@@ -1,0 +1,16 @@
+// Draws the scene of sketches/shaped-depth-sketch.ts, custom shaders that discard pixels or write
+// their own depth in front of solid boxes, and gives the held frame's pixels. The spec compares them
+// with and without the depth prepass (?prepass=on).
+import { createEngine } from '@null3d/engine';
+import { run, toBase64 } from './lib/result';
+
+run('shaped-depth', async () => {
+	const canvas = document.querySelector('canvas');
+	if (!canvas) throw new Error('the page has no canvas');
+	const sketch = new URL('./sketches/shaped-depth-sketch.ts', import.meta.url);
+	const engine = await createEngine({ canvas, sketch, maxPixelRatio: 1 });
+	const { width, height, pixels } = await engine.captureFrame();
+	const tier = engine.capabilities.tier;
+	await engine.destroy();
+	return { tier, width, height, pixels: toBase64(pixels) };
+});

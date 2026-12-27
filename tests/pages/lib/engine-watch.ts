@@ -94,3 +94,13 @@ export function watchEngine(): () => void {
 	}, WATCH_MS);
 	return () => clearInterval(timer);
 }
+
+/**
+ * Resolves once the bounce light's verdict has answered for the scene as it stands. Until then the
+ * verdict may still move the frames to another anti-aliasing mode, whose edges differ.
+ */
+export async function antialiasSettled(engine: {
+	readonly quality: { readonly antialiasSettled: boolean };
+}): Promise<void> {
+	while (!engine.quality.antialiasSettled) await new Promise((resolve) => setTimeout(resolve, 50));
+}

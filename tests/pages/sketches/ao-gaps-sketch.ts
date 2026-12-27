@@ -1,8 +1,8 @@
 // Tiles on a wall with narrow gaps between them, in one color, lit by ambient light alone. The
 // gaps are a few pixels wide and as deep as a tile is thick, so ambient occlusion's steps, which run
 // at half the render size, see the floor of each as a texel or two that no texel beside it
-// continues. The floor lies behind the tiles, and the occlusion must darken it. ?ao turns the
-// occlusion on.
+// continues. The floor lies behind the tiles, and the occlusion must darken it. The color is
+// dark under a strong light, so almost no light bounces back into a gap. ?ao turns the occlusion on.
 import { defineSketch } from '@null3d/engine';
 
 const params = new URL(import.meta.url).searchParams;
@@ -36,8 +36,8 @@ export default defineSketch(({ scene, geometry, materials, post, quality }) => {
 			target: [0, 0, 0],
 		}),
 	);
-	scene.createAmbientLight({ color: '#ffffff', intensity: 3 });
-	const material = materials.standard({ color: [0.2, 0.2, 0.2], roughness: 1, metalness: 0 });
+	scene.createAmbientLight({ color: '#ffffff', intensity: 30 });
+	const material = materials.standard({ color: [0.02, 0.02, 0.02], roughness: 1, metalness: 0 });
 	const box = (width: number, height: number, x: number, z: number) =>
 		scene.createMesh({
 			mesh: geometry.box({ width, height, depth: THICK }),

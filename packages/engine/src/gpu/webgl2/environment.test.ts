@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'bun:test';
 import type { GlslProgram, ShaderVariant } from '../../generated/shaders';
 import { ENVIRONMENT_SHADER } from '../../generated/shaders-environment-glsl';
-import { buildLayer } from './environment';
+import { PROBE_SHADER } from '../../generated/shaders-probe-glsl';
+import type { GpuMemory } from '../memory';
+import { buildLayer, environmentGenerator } from './environment';
+import { probeFilter } from './probes';
 import { type ProgramHost, textureUnitOf, textureUnitsOf } from './programs';
 
 /** The environment shader's WebGL2 build, by pipeline, which a map's generator is given. */
@@ -60,5 +63,82 @@ describe("a sky map's blend", () => {
 		const map = unitOf(blend, 0, 1);
 		const fresh = unitOf(blend, 0, 7);
 		expect(map).not.toBe(fresh);
+	});
+});
+
+describe('the programs of a device', () => {
+	/** A context whose every call gives an object, which the devices of the test share. */
+	const gl = new Proxy({}, { get: () => () => ({}) }) as WebGL2RenderingContext;
+	/** A device's host on that context, with the pipelines that it compiled. */
+	const device = () => {
+		const compiled: string[] = [];
+		const host = {
+			gl,
+			programLater: async ({ pipeline }: { pipeline: string }) => {
+				compiled.push(pipeline);
+				return {};
+			},
+			unit: () => 0,
+		} as unknown as ProgramHost;
+		return { host, compiled };
+	};
+
+	it('are its own, also on the context that an earlier device lost', async () => {
+		const { webgl2: probe } = PROBE_SHADER;
+		for (const made of [environmentGenerator(LAYER as never), probeFilter(probe as never)]) {
+			const lost = device();
+			const next = device();
+			await made.prepare(lost.host);
+			await made.prepare(next.host);
+			await made.prepare(next.host);
+			expect(lost.compiled.length).toBeGreaterThan(0);
+			expect(next.compiled).toEqual(lost.compiled);
+		}
+	});
+});
+
+describe('the sky maps of a generator', () => {
+	/** A context that answers every number the maps ask of it, and an object to every other call. */
+	const gl = new Proxy(
+		{},
+		{
+			get: (_, name) => () => {
+				if (name === 'getParameter') return 256;
+				return {};
+			},
+		},
+	) as WebGL2RenderingContext;
+	const memory = { addTextures() {}, addBuffers() {} } as unknown as GpuMemory;
+
+	it('go with their textures when a lost context leaves them without a release', async () => {
+		const generator = environmentGenerator(LAYER as never);
+		/** The textures of some renderers that are gone, each with a map that a stage was drawn for. */
+		const lost = Array.from({ length: 20 }, () => {
+			const host = { gl, program: () => ({}), unit: () => 0, slot: () => 0 };
+			const texture = {} as WebGLTexture;
+			const words = new Uint32Array(64);
+			generator.skyStage(
+				host as unknown as ProgramHost,
+				texture,
+				16,
+				3,
+				words,
+				new Float32Array(words.buffer),
+				0,
+				memory,
+				null,
+				undefined,
+				undefined,
+				null,
+				false,
+			);
+			return new WeakRef(texture);
+		});
+		await new Promise((done) => setTimeout(done, 0));
+		Bun.gc(true);
+		// The collector may still see a texture or two on the stack.
+		expect(lost.filter((texture) => texture.deref()).length).toBeLessThan(5);
+		// The generator itself is still in use, as it is after the page's next renderer starts.
+		expect(generator.release).toBeFunction();
 	});
 });

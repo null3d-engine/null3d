@@ -15,6 +15,7 @@ export const SWAY_DISTANCE = 120;
  * the wind add-on's own test holds equal.
  */
 const swayShader = /* wgsl */ `
+#import examples::map_frame::{map_frame, map_normal}
 #import null3d::noise::{lattice, to_unit, value3}
 
 var colorMap: texture_2d<f32>;
@@ -512,9 +513,13 @@ fn surface(input: SurfaceInput) -> Surface {
         // The alpha grows with the map's level instead, so far off they close into ragged tufts.
         let grown = 1.0 + material.thicken * clamp(level - SHARP_LEVEL, 0.0, GROWING_LEVELS);
         s.alpha = min(texel.a * grown, 1.0);
+#ifndef ALPHA_MASK
+        // A build that cuts by the alpha drops the pixel itself. Some phones refuse a shader of
+        // fading leaves with a second drop.
         if (material.cutout > 1.5 && s.alpha < SOLID_ALPHA) {
             discard;
         }
+#endif
 #ifdef CASTER
         // A shadow map keeps or drops each texel whole. The map's smallest levels average the
         // leaves with the gaps around them, to an alpha under the cutoff everywhere, so a coarse
@@ -526,12 +531,7 @@ fn surface(input: SurfaceInput) -> Surface {
     }
     if (material.normalMapOn > 0.5) {
         let n = s.normal;
-        let across1 = cross(n, dp1);
-        let across2 = cross(dp2, n);
-        let t = across2 * duv1.x + across1 * duv2.x;
-        let b = across2 * duv1.y + across1 * duv2.y;
-        let scale = inverseSqrt(max(max(dot(t, t), dot(b, b)), 1e-20));
-        let mapped = normalize(t * (bent.x * scale) + b * (bent.y * scale) + n * bent.z);
+        let mapped = map_normal(n, bent, map_frame(n, input.frontFacing, dp1, dp2, duv1, duv2));
         s.normal = mapped;
         s.diffuseNormal = mapped;
         s.ambientNormal = mapped;
@@ -680,6 +680,8 @@ export function createSway(
 				diffuseTransmissionColor: settings.translucency.color,
 			}),
 			swayDistance,
+			// Only the blended leaves that write depth reach the WGSL's discard.
+			discards: settings.blended === 'depth',
 			textures: {
 				colorMap: settings.map ?? white,
 				normalMap: settings.normalMap ?? white,
@@ -702,25 +704,62 @@ export function createSway(
 				cutout: settings.cutout ? (settings.blended === 'depth' ? 2 : 1) : 0,
 				normalMapOn: settings.normalMap ? 1 : 0,
 				ormMapOn: settings.ormMap ? 1 : 0,
-				spring: settings.spring ?? 0.45,
+				spring: settings.spring ?? SPRING,
 				thicken: settings.thicken ?? 0,
 			},
 		});
 	};
-	const made: ReturnType<typeof make>[] = [];
+	const made: { material: ReturnType<typeof make>; settings: SwayMaterialOptions }[] = [];
+	const pace: [number, number] = [0, 0];
 	return {
 		material(settings) {
 			const material = make(settings);
-			made.push(material);
+			made.push({ material, settings });
 			return material;
 		},
 		update() {
-			for (const material of made) material.setUniform('windLayer', wind.field.texture.layer);
+			for (const { material, settings } of made) {
+				material.setUniform('windLayer', wind.field.texture.layer);
+				// The far shadow maps keep their turns while the plants' shadows move by less than
+				// their texels, so the engine gets the most that a tip may move in a second now.
+				wind.field.pace(settings.spring ?? SPRING, DAMPING, pace);
+				const tips = tipSpeed(settings, pace);
+				if (settings.perSize) material.setSwaySpeed(0, tips / Math.abs(settings.sizeBase ?? 1));
+				else material.setSwaySpeed(tips);
+			}
 			// The base wind, the long gusts and a sent gust reach the plants through the settings. The
 			// texels go up when any of them changes, not once a frame.
 			if (writeAirSettings(wind.field.air, held)) airSettings.update(held);
 		},
 	};
+}
+
+/** A plant's own swing after a long gust, in hertz, unless its settings name one. */
+const SPRING = 0.45;
+/** The strongest wind that bends a plant further, in meters a second, as the shader has it. */
+const TOP_SPEED = 14;
+/** The share of the damping that would stop a plant's swing at once, as the shader has it. */
+const DAMPING = 0.2;
+/** The most that a plant's own slow sway changes its lean in a second, as a share of the lean. */
+const FLUTTER = 0.34;
+/** The most that a leaf's ripple moves it in a second, in shares of its reach. */
+const RIPPLE = 8.4;
+
+/**
+ * The most that a tip moves in a second, in meters, for a copy at its reference size, in air whose
+ * top speed and fastest change `pace` holds: the lean follows the air, the plant's own sway swings
+ * about that lean, and the leaves ripple about both.
+ */
+export function tipSpeed(
+	settings: Pick<SwayMaterialOptions, 'sway' | 'rustle'>,
+	pace: readonly [number, number],
+): number {
+	const speed = Math.min(pace[0], TOP_SPEED);
+	const change = pace[1];
+	return (
+		settings.sway * (change + FLUTTER * speed) +
+		(settings.rustle ?? 0) * (RIPPLE * speed + 1.05 * change)
+	);
 }
 
 /**

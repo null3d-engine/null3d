@@ -26,6 +26,20 @@ pub fn compose(a: Quat, b: Quat) -> Quat {
     ]
 }
 
+/// The vector that the turn `q` takes to `v`.
+pub fn turned_back(q: Quat, v: V3) -> V3 {
+    let [x, y, z, w] = q;
+    let along = 2.0 * dot([x, y, z], v);
+    let keeps = 2.0 * w * w - 1.0;
+    let side = [
+        y * v[2] - z * v[1],
+        z * v[0] - x * v[2],
+        x * v[1] - y * v[0],
+    ];
+    let axis = [x, y, z];
+    std::array::from_fn(|c| along * axis[c] + keeps * v[c] - 2.0 * w * side[c])
+}
+
 /// The turn by `angle` radians about a unit axis.
 pub fn about(axis: V3, angle: f32) -> Quat {
     let (s, c) = (angle * 0.5).sin_cos();

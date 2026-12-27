@@ -34,7 +34,7 @@ use null3d_gpu::pass_role::{self, PassRole};
 use crate::bloom::{Area, CornerMap, bytes_of};
 use crate::frame::{LINEAR_LEVEL, RecordError, UploadArena, clamp_sampler};
 use crate::graph::{RenderScale, Size};
-use crate::pipelines::{DepthBias, PipelineCache, PipelineKey, built_by_or_first};
+use crate::pipelines::{BuildsAhead, Created, DepthBias, PipelineCache, PipelineKey};
 
 /// How the meter averages the scene's brightness.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -242,7 +242,7 @@ pub(crate) struct ExposurePass {
     /// The downsample's pipelines, once asked for.
     pipelines: Option<[u32; 2]>,
     /// The frame whose list created the histogram's compute pipelines, once it did.
-    compute_frame: Option<u32>,
+    compute_created: Created,
     created: bool,
     /// The texture that the groups read, or `None` before they exist.
     bound: Option<u32>,
@@ -261,7 +261,7 @@ impl ExposurePass {
             ids,
             rows_from_bottom,
             pipelines: None,
-            compute_frame: None,
+            compute_created: Created::default(),
             created: false,
             bound: None,
             metered: None,
@@ -289,9 +289,7 @@ impl ExposurePass {
         pipelines_built: u32,
     ) -> bool {
         if self.path(meter) == Meter::Histogram {
-            return self
-                .compute_frame
-                .is_some_and(|frame| built_by_or_first(frame, pipelines_built));
+            return (self.compute_created).built(pipelines.builds_ahead(), pipelines_built);
         }
         let ids = *self
             .pipelines
@@ -300,16 +298,19 @@ impl ExposurePass {
     }
 
     /// Records the creation of the histogram's compute pipelines in the list of `frame`, unless
-    /// they exist or the builder has no compute. Returns true when it recorded them.
+    /// the GPU has them (see [`Created::wanted`]) or the builder has no compute. Returns true when it
+    /// recorded them.
     pub(crate) fn create_compute_pipelines(
         &mut self,
         list: &mut DrawList,
         frame: u32,
+        builds: BuildsAhead,
+        pipelines_built: u32,
     ) -> Result<bool, RecordError> {
         let Some(compute) = self.ids.compute else {
             return Ok(false);
         };
-        if self.compute_frame.is_some() {
+        if !(self.compute_created).wanted(frame, builds, pipelines_built) {
             return Ok(false);
         }
         for (id, template) in compute.pipelines.into_iter().zip([
@@ -318,7 +319,6 @@ impl ExposurePass {
         ]) {
             list.push(Op::CreateComputePipeline, &[id, template, 0])?;
         }
-        self.compute_frame = Some(frame);
         Ok(true)
     }
 
@@ -602,7 +602,7 @@ impl ExposurePass {
         self.bound = None;
         self.metered = None;
         self.current = None;
-        self.compute_frame = None;
+        self.compute_created = Created::default();
     }
 }
 
@@ -752,8 +752,15 @@ mod tests {
     fn webgpu_bins_the_grid_in_one_compute_pass() {
         let mut pass = ExposurePass::new(ids(true), false);
         let mut list = DrawList::with_capacity(64);
-        assert!(pass.create_compute_pipelines(&mut list, 3).unwrap());
-        assert!(!pass.create_compute_pipelines(&mut list, 4).unwrap());
+        assert!(
+            pass.create_compute_pipelines(&mut list, 3, BuildsAhead::default(), 0)
+                .unwrap()
+        );
+        assert!(
+            !pass
+                .create_compute_pipelines(&mut list, 4, BuildsAhead::default(), 0)
+                .unwrap()
+        );
         let mut pipelines = PipelineCache::default();
         // The pipelines that frame 3 created are built once the thread that draws has drawn it.
         assert!(!pass.request_pipelines(&mut pipelines, Meter::Histogram, 2));

@@ -51,12 +51,12 @@ const paths = (process.env.NULL3D_LENS_GPUS ?? 'webgpu,compat,webgl2').split(','
 const marks = (process.env.NULL3D_LENS_MARKS ?? '').split(',').filter(Boolean);
 /**
  * The presets that each GPU path allows, from the lightest to the heaviest. The chooser caps
- * compatibility mode and WebGL2 at Medium, so a heavier preset there draws Medium's settings.
+ * compatibility mode at Medium, so a heavier preset there draws Medium's settings.
  */
 const PATH_PRESETS: Readonly<Record<string, readonly string[]>> = {
 	webgpu: ['low', 'medium', 'high', 'ultra'],
 	compat: ['low', 'medium'],
-	webgl2: ['low', 'medium'],
+	webgl2: ['low', 'medium', 'high', 'ultra'],
 };
 /** The marks that draw the add-on's effect, which the page repeats. */
 const EFFECT_MARKS = new Set(['aberration', 'streak', 'grain', 'speed']);

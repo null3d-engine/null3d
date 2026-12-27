@@ -54,6 +54,9 @@ export interface Wind {
 export interface WindField {
 	readonly air: WindReading;
 	readonly origin: [number, number];
+	pace(spring: number, damping: number, out: {
+		[index: number]: number;
+	}): void;
 	readonly size: number;
 	steadyAt(place: ArrayLike<number>, out: {
 		[index: number]: number;

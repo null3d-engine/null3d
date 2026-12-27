@@ -417,10 +417,24 @@ fn layer_density(
     let band = edge_ramp(definition);
     let density = smoothstep(band.x, band.y, ramp)
         * shape.x
-        * mix(0.5, 1.0, smoothstep(0.0, 0.3, excess));
+        * mix(0.5, 1.0, smoothstep(0.0, 0.3, excess))
+        * base_share(h - heights.x, heights.y - heights.x, n.b);
     let in_tower = smoothstep(0.0, 0.2, tower.x) * smoothstep(heights.y, heights.y + 0.15, h);
     let heads = select(0.0, HEAD_LIGHT * shape.x * in_tower, detailed && excess > -0.35);
     return FieldSample(density, up, ramp, density + heads);
+}
+
+/// The share of a layer's depth over which a base grows to its full density, the most kilometres
+/// that it takes, and the share of that height by which the billows lift the base.
+const BASE_SOFT: f32 = 0.14;
+const BASE_SOFTEST: f32 = 0.1;
+const BASE_UNEVEN: f32 = 0.35;
+
+/// The share of its density that a body keeps `rise` kilometres above the floor of a layer `depth`
+/// kilometres deep. A full body, such as a tower's column, is dense down to the floor and would end
+/// there on a cut line, so it thins to nothing over a short height that `billow` makes uneven.
+fn base_share(rise: f32, depth: f32, billow: f32) -> f32 {
+    return smoothstep(0.0, 1.0, rise / min(depth * BASE_SOFT, BASE_SOFTEST) - BASE_UNEVEN * billow);
 }
 
 /// Where a body's density ramp starts and ends, in the noise's units above the coverage's

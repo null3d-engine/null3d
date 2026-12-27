@@ -262,8 +262,8 @@ impl AoPass {
     /// each step to its `sources` when its group is new or the frame made the plan's textures
     /// again. `ao` is ambient occlusion's settings while it draws, `contact` the contact
     /// shadows' while they draw, `projection` the camera's projection matrix and `inverse` its
-    /// inverse. The denoise copies screen-space reflections' ray lengths from the third source
-    /// while `reflections`.
+    /// inverse. While screen-space reflections draw, `reflections` holds their trace's drawn
+    /// corner, and the denoise copies their ray lengths from the third source.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn prepare(
         &mut self,
@@ -276,7 +276,7 @@ impl AoPass {
         scale: RenderScale,
         ao_scale: f32,
         sources: &StepSources,
-        reflections: bool,
+        reflections: Option<(u32, u32)>,
         textures_made: bool,
     ) -> Result<(), RecordError> {
         let ids = self.ids;
@@ -422,7 +422,8 @@ pub(crate) fn upload_blank(
 }
 
 /// The steps' block for a canvas of `canvas` pixels at render scale `scale`, with ambient
-/// occlusion's settings `ao` while it draws, and contact shadows' `contact` while they draw.
+/// occlusion's settings `ao` while it draws, contact shadows' `contact` while they draw, and the
+/// drawn corner of screen-space reflections' trace while they draw.
 fn block(
     ao: Option<Ao>,
     contact: Option<Contact>,
@@ -430,10 +431,11 @@ fn block(
     canvas: (u32, u32),
     scale: RenderScale,
     ao_scale: f32,
-    reflections: bool,
+    reflections: Option<(u32, u32)>,
 ) -> Block {
     let render = Size::Full.viewport(canvas, scale);
     let drawn = corner(canvas, scale, ao_scale);
+    let traced = reflections.unwrap_or(drawn);
     let extent = SIZE.extent(canvas);
     let occlusion = ao.is_some();
     let ao = ao.unwrap_or_default();
@@ -471,9 +473,9 @@ fn block(
             ao.scale,
             slices as f32,
             steps as f32,
-            f32::from(u8::from(reflections)),
+            f32::from(u8::from(reflections.is_some())),
         ],
-        denoise: [luma, normal, 0.0, 0.0],
+        denoise: [luma, normal, traced.0 as f32, traced.1 as f32],
         contact,
         march: [march[0], march[1], f32::from(u8::from(occlusion)), 0.0],
     }
@@ -542,7 +544,7 @@ mod tests {
                 scale,
                 ao_scale,
                 &sources,
-                false,
+                None,
                 false,
             )
             .unwrap();

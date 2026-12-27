@@ -526,6 +526,7 @@ async function runSequence(
 		Atomics.store(slots, Slot.FrameRest0 + parity, rests && !loadOnly ? 1 : 0);
 		Atomics.store(slots, Slot.FrameEpoch0 + parity, Atomics.load(slots, Slot.GpuEpoch));
 		const built = Atomics.load(slots, Slot.PipelinesBuilt);
+		Atomics.store(slots, Slot.FrameBuilt0 + parity, built);
 		if (!loadOnly && (built === 0 || built >= newestCreated)) stillFrames.add(frame);
 	};
 

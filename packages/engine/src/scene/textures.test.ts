@@ -10,6 +10,7 @@ import {
 	TEXTURE_FORMAT_SRGB,
 	TEXTURE_PREMULTIPLIED_ALPHA,
 	TEXTURE_STAT_BUDGET_EPOCH,
+	TEXTURE_STAT_EMPTY,
 	TEXTURE_STAT_HELD_BACK_LEVELS,
 	TEXTURE_STAT_MAX_SIZE,
 	TEXTURE_STAT_RELOAD_LEVEL,
@@ -73,6 +74,8 @@ function fakeCore(
 	let nextImage = 0;
 	/** True while a texture of the fake core waits for its texels. */
 	let uploading = false;
+	/** True once the fake core's GPU went away with the only copy of its textures' texels. */
+	let empty = false;
 	/** False while the fake core has no texels of a texture, as before its first upload. */
 	let regionReady = true;
 	const glue = {
@@ -125,7 +128,9 @@ function fakeCore(
 							? Number(uploading) * 2
 							: field === TEXTURE_STAT_HELD_BACK_LEVELS
 								? (heldBack.get(texture) ?? 0)
-								: 0,
+								: field === TEXTURE_STAT_EMPTY
+									? Number(empty)
+									: 0,
 		setTexturePriority: (texture: number, priority: number) => {
 			priorities.push([texture, priority]);
 			return 0;
@@ -164,6 +169,9 @@ function fakeCore(
 	);
 	return {
 		textures,
+		lose: () => {
+			empty = true;
+		},
 		created,
 		images,
 		data,
@@ -654,6 +662,58 @@ describe('textures.fromData', () => {
 		]);
 	});
 
+	const unexpected = (error: Error) => {
+		throw error;
+	};
+
+	test('makes the texels of a texture again once a lost GPU took the only copy', () => {
+		const { textures, data, memory, lose } = fakeCore();
+		let calls = 0;
+		const made = textures.fromData({
+			width: 1,
+			height: 2,
+			sourceFormat: 'rgb8',
+			flipY: true,
+			data: Uint8Array.from([1, 1, 1, 2, 2, 2]),
+			remake: () => {
+				calls++;
+				return Uint8Array.from([3, 3, 3, 4, 4, 4]);
+			},
+		});
+		textures.remakeLost(unexpected);
+		expect([calls, data.length]).toEqual([0, 1]);
+		lose();
+		textures.remakeLost(unexpected);
+		expect([calls, data.length]).toEqual([1, 2]);
+		expect([...new Uint8Array(memory.buffer, DATA_ADDRESS, 8)]).toEqual([
+			4, 4, 4, 255, 3, 3, 3, 255,
+		]);
+		made.destroy();
+		textures.remakeLost(unexpected);
+		expect(calls).toBe(1);
+	});
+
+	test('a remake that fails names itself, and the other textures still get their texels', () => {
+		const { textures, data, lose } = fakeCore();
+		const plain = { width: 1, height: 1, data: new Uint8Array(4) };
+		textures.fromData({
+			...plain,
+			remake: () => {
+				throw new Error('no picture');
+			},
+		});
+		textures.fromData({ ...plain, remake: () => new Uint8Array(8) });
+		textures.fromData({ ...plain, remake: () => new Uint8Array(4) });
+		lose();
+		const messages: string[] = [];
+		textures.remakeLost((error) => messages.push(error.message));
+		expect(messages).toHaveLength(2);
+		expect(messages[0]).toStartWith('E1208: textures.fromData remake() failed');
+		expect(messages[0]).toContain('no picture');
+		expect(messages[1]).toContain('got 8 numbers for 1 x 1 x 1 texels, not 4');
+		expect(data).toHaveLength(4);
+	});
+
 	test('flipY works with an rgb8 source, and turns each layer on its own', () => {
 		const { textures, memory } = fakeCore();
 		textures.fromData({
@@ -858,6 +918,52 @@ describe('loads of textures again for the texture memory budget', () => {
 		expect(calls.map(([texture]) => texture)).toEqual([10, 11, 12]);
 	});
 
+	/** Runs `work` with timers that end at once, and returns the waits that were asked for. */
+	async function atOnce(work: () => Promise<void> | void): Promise<number[]> {
+		const waits: number[] = [];
+		const [wait, warn] = [globalThis.setTimeout, console.warn];
+		globalThis.setTimeout = ((run: () => void, ms = 0) => {
+			waits.push(ms);
+			return wait(run, 0);
+		}) as unknown as typeof setTimeout;
+		console.warn = () => {};
+		try {
+			await work();
+			// Each turn runs the timers that are due, so a chain of retries ends on a busy machine too.
+			for (let turn = 0; turn < 50; turn++) await new Promise((resolve) => wait(resolve, 0));
+		} finally {
+			globalThis.setTimeout = wait;
+			console.warn = warn;
+		}
+		return waits;
+	}
+
+	test('ask again for a file whose first request fails, and give up after some tries', async () => {
+		const asked: number[] = [];
+		const { textures, failed, bump } = budgetCore(asked);
+		const tries = [0, 0];
+		const once = textures.fromImage(image(), {}, 0, 'assets.loadTexture');
+		textures.reloadsFrom(once, async () => {
+			if (++(tries as [number, number])[0] === 1) throw new Error('HTTP 503');
+		});
+		const gone = textures.fromImage(image(), {}, 0, 'assets.loadTexture');
+		textures.reloadsFrom(gone, async () => {
+			(tries as [number, number])[1]++;
+			throw new Error('HTTP 503');
+		});
+		asked.push(once.handle, gone.handle);
+		bump();
+		const waits = await atOnce(() => void textures.pollBudget());
+		expect(tries).toEqual([2, 4]);
+		expect(failed).toEqual([gone.handle]);
+		expect(waits).toEqual([1000, 1000, 4000, 16_000]);
+		// The next loss of the GPU asks for the file once more.
+		asked.push(gone.handle);
+		bump();
+		await atOnce(() => void textures.pollBudget());
+		expect(tries).toEqual([2, 8]);
+	});
+
 	test('give up on a texture whose file does not load again, and on one the sketch refilled', async () => {
 		const asked: number[] = [];
 		const { textures, failed, bump } = budgetCore(asked);
@@ -868,14 +974,7 @@ describe('loads of textures again for the texture memory budget', () => {
 		refilled.update(image());
 		asked.push(broken.handle, refilled.handle);
 		bump();
-		const warn = console.warn;
-		console.warn = () => {};
-		try {
-			textures.pollBudget();
-			await new Promise((resolve) => setTimeout(resolve, 0));
-		} finally {
-			console.warn = warn;
-		}
+		await atOnce(() => void textures.pollBudget());
 		expect(failed.sort()).toEqual([broken.handle, refilled.handle].sort());
 	});
 

@@ -1,11 +1,12 @@
 // How much of the water its white water covers, from close by to far off. Close to the camera it is
 // drawn as bubbles and threads, and far off as strands. The two must cover the same share of the water,
-// so that white water does not thin out or thicken as the camera moves in. On each GPU path.
+// so that white water does not thin out or thicken as the camera moves in. That holds for weak foam by
+// itself too, which a sum over all strengths would hide. On each GPU path.
 import { expect, type Page, test } from '@playwright/test';
 import type { Tier } from '../../bench/lib/parity.ts';
 import { loadResult } from '../lib/page-result.ts';
 import { failureText } from '../lib/runs.ts';
-import { WIDE } from '../pages/sketches/water-foam-amount-scene.ts';
+import { STRENGTHS, WIDE } from '../pages/sketches/water-foam-amount-scene.ts';
 import { manifestRun } from './manifest.ts';
 
 const HEIGHT = 540;
@@ -20,10 +21,14 @@ const PLACES = [0, 9, -9, 20, -20] as const;
 const WHITE = 60;
 /** How far a share may lie from the far one, as a part of it. */
 const APART = 0.2;
+/** The bands of weak, middling and strong foam: the first, and the one after the last. */
+const GROUPS = { weak: [1, 3], middling: [3, 5], strong: [5, STRENGTHS] } as const;
+/** How far a group's mean share from close by may lie from its far one, as a part of the water. */
+const GROUP_APART = 0.05;
 
-/** The share of the water that is white from a height over it. */
-async function white(page: Page, tier: Tier, up: number): Promise<number> {
-	let count = 0;
+/** The share of the water that is white from a height over it, in each band of strength. */
+async function white(page: Page, tier: Tier, up: number): Promise<number[]> {
+	const count = new Array<number>(STRENGTHS).fill(0);
 	for (const at of PLACES) {
 		const url = new URL(manifestRun('water-fall', tier, 'pipelined').path, 'http://localhost');
 		url.searchParams.set('size', `${WIDTH}x${HEIGHT}`);
@@ -39,9 +44,14 @@ async function white(page: Page, tier: Tier, up: number): Promise<number> {
 				(picture[i] as number) + (picture[i + 1] as number) + (picture[i + 2] as number) >
 				3 * WHITE
 			)
-				count++;
+				(count[Math.floor((((i / 4) % WIDTH) * STRENGTHS) / WIDTH)] as number)++;
 	}
-	return count / (WIDTH * HEIGHT * PLACES.length);
+	return count.map((white) => (white * STRENGTHS) / (WIDTH * HEIGHT * PLACES.length));
+}
+
+/** The mean share of a range of bands. */
+function mean(bands: readonly number[], first = 0, end = bands.length): number {
+	return bands.slice(first, end).reduce((sum, share) => sum + share, 0) / (end - first);
 }
 
 for (const tier of ['webgpu', 'webgl2', 'compat'] as const)
@@ -49,13 +59,22 @@ for (const tier of ['webgpu', 'webgl2', 'compat'] as const)
 		page,
 	}) => {
 		test.setTimeout(400_000);
-		const far = await white(page, tier, FAR);
-		const shares: number[] = [];
-		for (const up of NEAR) shares.push(await white(page, tier, up));
+		const farBands = await white(page, tier, FAR);
+		const nearBands: number[][] = [];
+		for (const up of NEAR) nearBands.push(await white(page, tier, up));
+		const far = mean(farBands);
+		const shares = nearBands.map((bands) => mean(bands));
 		const seen = NEAR.map((up, k) => `${up} m ${((shares[k] as number) * 100).toFixed(1)}%`);
 		console.log(`${tier}: ${seen.join(', ')}, far off ${(far * 100).toFixed(1)}%`);
 		expect(far).toBeGreaterThan(0.3);
 		for (const [k, share] of shares.entries())
 			expect.soft(Math.abs(share / far - 1), seen[k]).toBeLessThan(APART);
 		expect(Math.max(...shares) / Math.min(...shares)).toBeLessThan(1 + APART);
+		for (const [name, [first, end]] of Object.entries(GROUPS)) {
+			const close = mean(nearBands.map((bands) => mean(bands, first, end)));
+			const away = mean(farBands, first, end);
+			const both = `${name} foam: ${(close * 100).toFixed(1)}% close by, ${(away * 100).toFixed(1)}% far off`;
+			console.log(`${tier}: ${both}`);
+			expect.soft(Math.abs(close - away), both).toBeLessThan(GROUP_APART);
+		}
 	});

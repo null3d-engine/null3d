@@ -84,15 +84,9 @@ describe.skipIf(!built)('the particles WebAssembly', () => {
 			},
 		];
 		for (const row of cases) {
-			const next = math.frame(
-				row.time,
-				row.dt,
-				row.rate,
-				row.emitting,
-				row.prewarm,
-				row.emitted,
-				row.longest,
-			);
+			math.input.set([row.time, row.dt, row.rate, row.emitted, row.longest]);
+			math.frame(row.emitting, row.prewarm);
+			const next = math.frames[1] as number;
 			if (Number.isNaN(row.want[1])) expect(next).toBeNaN();
 			else expect(next).toBe(row.want[1] as number);
 			for (let k = 0; k < 5; k++) {

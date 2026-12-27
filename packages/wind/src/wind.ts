@@ -11,6 +11,7 @@ import {
 	type Texture,
 } from '@null3d/engine';
 import {
+	airPace,
 	analyticVelocity,
 	createPushRing,
 	createReading,
@@ -87,6 +88,20 @@ export interface WindField {
 	 * follow a surface that a shader moves by the steady field. It holds no push and no wake.
 	 */
 	steadyAt(place: ArrayLike<number>, out: { [index: number]: number }): void;
+	/**
+	 * The most that the air may do now at any place, written into `out`: its top speed in meters a
+	 * second, then how fast it may change, in meters a second each second. It rises while a long
+	 * gust comes and goes, and falls in the calm between two. A material that bends in the wind
+	 * turns it into the most that its vertices move in a second and gives that to
+	 * `material.setSwaySpeed`, so the far shadow maps draw again only when a shadow has moved far
+	 * enough to see.
+	 *
+	 * @param spring The plant's own swing after a long gust, in hertz, or 0 for one that follows the
+	 *   air alone.
+	 * @param damping The share of the damping that would stop that swing at once.
+	 * @param out The two numbers.
+	 */
+	pace(spring: number, damping: number, out: { [index: number]: number }): void;
 }
 
 /**
@@ -415,11 +430,13 @@ export function createWind(ctx: SketchContext, options: WindOptions): Wind {
 	// texture, which holds the field's neutral black, but its box has no width, so every sample is
 	// the steady field that `shaders/field.wgsl` works out. A box of no width asks for the same.
 	const holds = box > 0 && holdsField(ctx.engine.capabilities);
+	const black = new Uint8Array(4);
 	const neutral = ctx.textures.fromData({
 		width: 1,
 		height: 1,
 		depth: 1,
-		data: new Uint8Array(4),
+		data: black,
+		remake: () => black,
 	});
 	type Pass = ReturnType<typeof ctx.render.addPass>;
 	/** The texture of the grid that the readers sample now. */
@@ -463,6 +480,9 @@ export function createWind(ctx: SketchContext, options: WindOptions): Wind {
 		air: createReading(air),
 		steadyAt(place, out) {
 			steadyVelocity(air, field.air.sent, place, out);
+		},
+		pace(spring, damping, out) {
+			airPace(air, pushes.slots, ctx.time.now, spring, damping, out);
 		},
 	};
 
@@ -538,20 +558,18 @@ export function createWind(ctx: SketchContext, options: WindOptions): Wind {
 		if (math) {
 			if (wasmDirty) syncWasm(math);
 			camera.getPosition(place);
-			const steps = math.update(
-				stepSeconds,
-				pressureSteps,
-				place[0] as number,
-				place[2] as number,
-				box,
-				air.pushRadius,
-				ctx.time.now,
-				solved[0] as number,
-				ctx.time.drawn ? 1 : 0,
-				ctx.engine.held ? 1 : 0,
-			);
+			const { input } = math;
+			input[0] = stepSeconds;
+			input[1] = pressureSteps;
+			input[2] = place[0] as number;
+			input[3] = place[2] as number;
+			input[4] = box;
+			input[5] = air.pushRadius;
+			input[6] = ctx.time.now;
+			input[7] = solved[0] as number;
+			const steps = math.update(ctx.time.drawn ? 1 : 0, ctx.engine.held ? 1 : 0);
 			copyValues(math.values);
-			solved[0] = math.solved();
+			solved[0] = math.solved[0] as number;
 			if (pass) {
 				ctx.render.setPassSteps(pass, steps);
 				ctx.render.setPassUniforms(pass, values);
@@ -579,7 +597,12 @@ export function createWind(ctx: SketchContext, options: WindOptions): Wind {
 		const math = windMath();
 		if (math) {
 			if (wasmDirty) syncWasm(math);
-			math.sample(x, y, z, ctx.time.now, out);
+			const { input } = math;
+			input[0] = x;
+			input[1] = y;
+			input[2] = z;
+			input[3] = ctx.time.now;
+			math.sample(out);
 			return out;
 		}
 		return analyticVelocity(air, pushes.slots, x, y, z, ctx.time.now, out);

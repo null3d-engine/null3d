@@ -371,7 +371,7 @@ While the engine holds frames or replays, the sketch's `assets` calls run one at
 
 A scene that streams its content, such as a splat scan, can draw once the parts nearest the camera are in. The rest then stream in after the first frame. The engine's splat demo drew its first frame after 8.8 seconds that way, over the simulated phone connection. It took 29.1 seconds when it waited for every part. The [splats demo](https://github.com/null3d-engine/null3d/tree/main/examples/splats) streams the scan's nearest chunks first.
 
-A model that appears after the first frame draws once its pipelines are built, on both GPU paths. Without `KHR_parallel_shader_compile`, as in Chrome on some Android phones, the WebGL2 programs compile one at a time between frames, and the programs that a frame draws with go first. Each compile can hold a frame for most of a second on such a phone, and an object whose program waits draws nothing until its turn. To show a later group of models whole, load it in a later residency group, create its objects hidden, and wait for `scene.warmUp()` and `engine.resident(group)` together, as [A later loading stage](loading-screens.md#a-later-loading-stage) shows. The wait works in a production build too, where the shader files of a new material load on first use.
+A model that appears after the first frame draws once its pipelines are built, on both GPU paths. On WebGPU the engine gives the browser a few pipelines at a time: one for each processor that the browser reports, and at least four. Where the browser builds them one after another, as Safari on an iPhone does, the engine notices that and gives it two at a time. The pipelines that a frame draws with go first. So a model that arrives with many others can wait for its turn. Without `KHR_parallel_shader_compile`, as in Chrome on some Android phones, the WebGL2 programs compile one at a time between frames, and the programs that a frame draws with go first. Each compile can hold a frame for most of a second on such a phone, and an object whose program waits draws nothing until its turn. To show a later group of models whole, load it in a later residency group, create its objects hidden, and wait for `scene.warmUp()` and `engine.resident(group)` together, as [A later loading stage](loading-screens.md#a-later-loading-stage) shows. The wait works in a production build too, where the shader files of a new material load on first use.
 
 On such a phone, a `scene.warmUp()` after the first frame waits for every program in the queue, not only for the ones that its objects need. The queue also holds the programs of hidden objects that the scene created before, and they compile first. While the frames draw, the queue compiles one program before each frame, and a warm-up does not speed it up. Each program takes about 0.35 to 0.8 seconds on a Pixel 9. So 10 hidden programs take some 5 seconds, and 250 take well over a minute. `engine.settled` waits for the same queue, so a loading screen that awaits it waits for the programs of hidden objects too. So start a warm-up for a later area well before the player gets there, or create fewer hidden objects up front.
 
@@ -381,7 +381,7 @@ The same holds for work that the first view does not need. Light maps that a sce
 
 ## The calibration
 
-When the engine picks the quality preset itself, a game's first run on a device calibrates it, for 6 seconds at most after the scene has settled. A scene that the setup loads itself is measured before play, so `createEngine` waits for it behind the loading screen ([The calibration](../concepts/quality-presets.md#the-calibration)). A later start runs the stored result, and adds no time, until the result is due for a [calibration again](../concepts/quality-presets.md#calibrating-again).
+When the engine picks the quality preset itself, a game's first run on a device calibrates it. The calibration takes 6 seconds at most after the scene has settled, or 8 after a preset that misses the target clearly. A scene that the setup loads itself is measured before play, so `createEngine` waits for it behind the loading screen ([The calibration](../concepts/quality-presets.md#the-calibration)). A later start runs the stored result, and adds no time, until the result is due for a [calibration again](../concepts/quality-presets.md#calibrating-again).
 
 A page or a tool that measures steady play waits for `engine.presetChecked`, because the calibration can change the preset inside the measured window.
 
@@ -389,7 +389,7 @@ A page or a tool that measures steady play waits for `engine.presetChecked`, bec
 
 Building the first frame's pipelines is the largest processor cost of a start on a phone. Each pipeline is one compile on the device's GPU driver. A repeat visit builds them faster, because the browser and the engine keep what they compiled.
 
-- Keep the first view's pipelines few. A pipeline serves every object of one shading model, vertex format and set of material features, as the [Performance guide](performance.md#how-the-engine-batches-builds-pipelines-and-times-frames) lists. A new feature on one material, such as a normal map, makes a new pipeline.
+- Keep the first view's shader programs few. [Fewer shader programs, a faster start](#fewer-shader-programs-a-faster-start) lists what makes a new one, and what to do.
 - Warm up behind the loading screen, so play builds no pipeline ([Loading screens and warm-up](loading-screens.md#pipelines-and-warm-up)).
 - Time the start on the phones and tablets of your audience. A desktop browser that emulates a phone builds pipelines at the computer's speed.
 - Read the development build's console on the phone. When a first frame waits 3 seconds or longer for its pipelines, the engine warns, and names the shaders that took longest by the file that holds them ([build-times.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/gpu/build-times.ts)).
@@ -415,12 +415,84 @@ The engine keeps a list of the pipelines that a sketch's first frame needed, in 
 
 The list holds each pipeline that the GPU built up to and including the first frame that draws. That includes the pipelines of the frames before it, which only upload the setup's textures. `load.firstFramePipelines` and the `first-frame` progress report count the same pipelines, and the list holds up to 512 of them. A start stores one list. After a lost GPU device, or when the page comes back from the browser's back and forward cache, the engine draws again and keeps the list that the start stored. A GPU lost before the first frame leaves the list to the new device.
 
+### Fewer shader programs, a faster start
+
+The number of different shader programs in a scene sets the wait of a first visit on a phone. The number of objects does not. A thousand stones of one material share one lit program, and ten materials with WGSL of their own need ten or more.
+
+The browser compiles each program on the device, the first time a visitor comes. Safari compiles them one after another. Chrome compiles several at a time, so the same scene waits for less time there. Fewer programs shorten the wait in every browser.
+
+On an iPhone 18 Pro with Safari, a first visit to the Island demo built 200 pipelines, and the last one ended after about 150 seconds.
+
+A program has a vertex stage, which places the mesh, and a pixel stage, which colors it. The lit pixel stage is the costly one, because it holds the engine's whole lighting code. On WebGPU, Safari compiles a stage that several programs share once. WebGL2 links every pair of stages. On WebGPU in Safari's engine on a MacBook Pro, one more program took:
+
+| What is new in it | Time |
+| --- | --- |
+| A lit pixel stage that no other program has | 0.45 to 0.51 s |
+| Nothing but its blending, depth or culling state | 0 to 4 ms |
+
+On a Mac with an M3 Max, the Island demo's 154 programs at Low took about 38 seconds to build with 93 different pixel stages. With 105, they took about 44 seconds. The pictures stay equal to the byte, or differ in a few pixels by one or two levels on one path.
+
+#### What makes a new program
+
+| In the scene | What it adds |
+| --- | --- |
+| The material's kind: standard, unlit, or custom | A program for each kind. Sprites, lines, particles and decals are kinds of their own |
+| WGSL of your own | A program for each different text. Materials of the same text share it |
+| Texture maps | One program for the standard materials without a map, and one for those with any map. Which maps a material has does not matter, apart from the rows below. Unlit materials, sprites, particles and decals split in the same way. A material with `anisotropy` takes the shader with maps |
+| A normal map on a mesh with tangents | A program beside that of a mesh without them |
+| `bumpMap`, `displacementMap`, `parallax` | A program for each mix |
+| `alphaMode: 'mask'` or `'hash'`, and `alphaToCoverage` | A program for each way to cut the surface out |
+| `blending: 'weighted'` | A program that writes the weighted layer |
+| `transmission`, `diffuseTransmission` | A program for each |
+| A clear coat, a sheen, iridescence or anisotropy | One program for all four |
+| `subsurfaceRadius` | A second program, which draws the light under the surface |
+| `receiveShadows` | While a light casts shadows, a program for the lit objects that take them, and one for those that do not |
+| `castShadows` | Depth programs that the solid casters share, and others for cut-out casters, with and without a base color map |
+| Rectangle and tube lights | Another program for each standard lit surface of the scene, from the first such light on |
+| Skins and morph targets | On WebGL2, a program beside that of a still mesh. WebGPU poses most of them in a compute pass, and they then share the still mesh's program |
+| Vertex colors, instance colors and row values | On WebGPU, another vertex stage. A lit surface keeps its pixel stage. On WebGL2, and for unlit surfaces and decals, a whole program |
+| Leaf cards that thin out with distance | A program beside that of a mesh without them, in the picture and in the shadows |
+| Levels of detail that fade | A program for the fade of each material that has such a level |
+| A displacement map, or a vertex offset or a cut-out in your WGSL | Programs of its own for its shadows, and for the depth prepass and motion where they run |
+| A post effect | The programs of its passes |
+| The quality preset | The passes and effects that it turns on, each with its programs |
+
+These rows multiply. A cut-out material with and without a coat, on objects with and without shadows, needs four programs.
+
+These make no new program:
+
+- Colors, roughness, and every other value that `set` changes. Uniforms of your own are such values.
+- The pictures in the textures, and their size.
+- More objects, more instances and more materials with the same features.
+- Point and spot lights. Every lit program holds their code already, so their number and settings do not count. On WebGPU, the first one adds the compute passes that list the lights ([Pipelines on phones](#pipelines-on-phones)). [Leave out](#leave-out-lighting-that-the-scene-never-uses) the kinds that the scene never uses, which makes each program smaller.
+- Blending with `'normal'`, `'additive'` or `'multiply'`, `doubleSided`, and the depth options. They make another pipeline, but it shares its program in the picture. Where one-sided and two-sided objects both cast shadows, the shadows need one more small depth program.
+
+#### What to do
+
+This removes copies of shaders, and no technique of the picture:
+
+- Share materials of one kind, and change values. Give a wall and a roof one set of features, with a color and roughness of their own.
+- Tint copies with instance colors or vertex colors, in place of materials with another WGSL.
+- Write few custom materials, and give each one uniforms. Five kinds of rock can be one WGSL with five sets of values. Put their pictures in one texture array, and let a uniform choose the layer ([Textures in WGSL](../shaders/surface-functions.md#textures)).
+- Give the odd material what its neighbors have. Where the other standard materials have maps, give the one without them a plain white base color map. It then needs no program of its own, on a mesh with texture coordinates. The surface reads its maps in every frame, so do not do this for one that fills the screen. Give the solid objects of one material the same `receiveShadows`.
+- Keep a feature to the surfaces that show it. A coat of 0 has the program of a coat.
+- Create the lights, materials and effects of the first view in the setup. Their programs then build behind the loading screen, and not while the visitor looks ([Loading screens and warm-up](loading-screens.md#pipelines-and-warm-up)).
+
+#### Count them
+
+- `(await engine.measure(1)).load.firstFramePipelines` gives the pipelines up to the first frame. The canvas holds the same figure in `data-null3d-pipelines-count`.
+- `onProgress` reports the stage `'pipelines'` until the scene has settled. Its last `total` counts the later stages' builds too.
+- `bunx @null3d/cli bench start` prints the first frame's count of a production build, and its [budget](../cli/null3d.md#bench-start) can fail a build that goes over it.
+- A development build warns in the console when one shader of your own has 12 builds or more. It does not count the builds of standard and unlit materials.
+
+The figures count pipelines, and pipelines that differ only in state share a program. So they are the upper limit of the programs. Compare a scene with itself, at the same preset and on the same GPU path.
+
 ### One shader, many builds
 
 The GPU compiles a custom shader once for each different way that the scene draws with it. The number grows quickly, because the ways multiply:
 
-- **Material features**: a cut-out, blending, vertex colors, a level-of-detail fade.
-- **Object features**: instance colors, which an instance batch has with `colors: true`.
+- **Material features**: a cut-out, a coat, vertex colors, a level-of-detail fade.
+- **Object features**: shadows that fall on the object, and instance colors, which an instance batch has with `colors: true`.
 - **The mesh's vertex layout** on WebGPU: which attributes the mesh holds, such as a second UV set or tangents.
 - **The pass**: the shadow maps and the depth prepass use builds of their own.
 
@@ -430,7 +502,7 @@ To need fewer builds:
 
 - Give the meshes that share a shader the same attributes. Export every model of a kind with the same set.
 - Give those attributes the same number format too, because a UV set in 32-bit floats and one in 16-bit integers make two layouts. The asset tool keeps floats for a UV set with a value outside 0 to 1, or with triangles too narrow for 16 bits. It keeps floats for vertex colors with a value above 1 too. Store such colors at half strength, and double them again with each copy's instance color.
-- Give every batch of a shader `colors: true`, or none. White changes no color. In the demo above, this step alone cut 18 builds to 12.
+- Give every batch of a shader `colors: true`, or none. White changes no color. On WebGPU a lit surface shares its pixel stage either way, so this saves vertex stages there, and whole programs on WebGL2. In the demo above, this step alone cut 18 builds to 12.
 - Pass a choice as a uniform where both sides cost little, instead of making a second material with another option.
 - Keep a cut-out apart from solid parts. The cut-out test on solid parts slows every frame on a phone.
 - Build what the first view needs behind the loading screen, and warm up later stages one at a time ([A later loading stage](loading-screens.md#a-later-loading-stage)).

@@ -50,10 +50,22 @@ const SMALL_SCENE_COLOR: u32 = 1024u;
 /// The flag that tells the scene shaders that the device writes the packed small float format by
 /// rounding toward zero, so the dither adds the half step that the conversion takes away.
 const SCENE_COLOR_TRUNCATES: u32 = 2048u;
+/// The tone-mapping code of a reflection probe's capture view on the 8-bit path, past every
+/// operator's: the scene shaders store the exposed light itself in place of the display's color.
+/// The probe's filter decodes it, so a surface that reflects the probe takes the tone curve once.
+const RADIANCE: u32 = 5u;
 
 /// Exposed linear scene color after the tone mapping: linear color from 0 to 1. Without tone
-/// mapping, the exposed color is clipped at 1.
+/// mapping, the exposed color is clipped at 1. A probe's capture view on the 8-bit path stores the
+/// light `c` as `e = log2(1 + 16 c) / 20`, which `(2^(20 e) - 1) / 16` gives back: values from 0 to
+/// 1 up to the scene shaders' limit, and the 8-bit write clips brighter light at that limit. The
+/// logarithm spreads the codes evenly over the light's stops, and the sRGB code on top gives dark
+/// light finer ones. An average of two values, as MSAA's resolve takes, gives light between the
+/// two lights.
 fn tone_map(exposed: vec3f, settings: Output) -> vec3f {
+    if settings.tone_mapping == RADIANCE {
+        return log2(1.0 + 16.0 * max(exposed, vec3f(0.0))) / 20.0;
+    }
     if settings.tone_mapping == AGX {
         return tone_map_agx(exposed);
     }

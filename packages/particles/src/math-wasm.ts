@@ -7,15 +7,8 @@
 interface ParticleExports {
 	readonly memory: WebAssembly.Memory;
 	particle_frames(): number;
-	particle_frame(
-		time: number,
-		dt: number,
-		rate: number,
-		emitting: number,
-		prewarm: number,
-		emitted: number,
-		longest: number,
-	): number;
+	particle_input(): number;
+	particle_frame(emitting: number, prewarm: number): void;
 	mat_input(): number;
 	mat_output(): number;
 	mat_invert(): number;
@@ -23,18 +16,16 @@ interface ParticleExports {
 
 /** The loaded particles math: its buffers and the calls over them. */
 export interface ParticleMath {
-	/** The five numbers that one frame gives the core's emitter. */
+	/**
+	 * What the next `frame` takes: the system's time, the step, the rate, the count emitted so far and
+	 * the longest lifetime. A list carries them because the browser makes an object for each fraction
+	 * that crosses into the module.
+	 */
+	readonly input: Float64Array;
+	/** The five numbers that one frame gives the core's emitter. The second is the new time. */
 	readonly frames: Float64Array;
-	/** Computes the frame's numbers and answers the system's new time. */
-	frame(
-		time: number,
-		dt: number,
-		rate: number,
-		emitting: number,
-		prewarm: number,
-		emitted: number,
-		longest: number,
-	): number;
+	/** Computes the frame's numbers from `input`. `emitting` and `prewarm` are 1 or 0. */
+	frame(emitting: number, prewarm: number): void;
 	/** Inverts a 4x4 matrix into `out`, as the engine's matrix inverse. */
 	invert(source: Float64Array, out: Float64Array): void;
 }
@@ -48,14 +39,15 @@ export function createParticleMath(module: WebAssembly.Instance): ParticleMath {
 	const exports = module.exports as unknown as ParticleExports;
 	const buffer = exports.memory.buffer;
 	const frames = new Float64Array(buffer, exports.particle_frames(), 5);
-	const input = new Float64Array(buffer, exports.mat_input(), 16);
+	const input = new Float64Array(buffer, exports.particle_input(), 5);
+	const matrix = new Float64Array(buffer, exports.mat_input(), 16);
 	const output = new Float64Array(buffer, exports.mat_output(), 16);
 	return {
+		input,
 		frames,
-		frame: (time, dt, rate, emitting, prewarm, emitted, longest) =>
-			exports.particle_frame(time, dt, rate, emitting, prewarm, emitted, longest),
+		frame: (emitting, prewarm) => exports.particle_frame(emitting, prewarm),
 		invert(source, out) {
-			input.set(source);
+			matrix.set(source);
 			exports.mat_invert();
 			out.set(output);
 		},

@@ -5,12 +5,14 @@
 // view, which pieces must cut, with their draw calls. The scene is the rock field of
 // `sketches/mesh-pieces-sketch.ts`, whose file holds its pieces, or with ?scene=houses the village
 // of `sketches/mesh-facing-pieces-sketch.ts`, whose house takes facing pieces once its copies draw:
-// that side waits until its triangles fall below the whole side's. Each side captures a frame and
-// measures again while its window records none, since a software GPU may take longer than the
-// window to draw a heavy field once. The village's ?file= and ?copies= reach its sketch; with ?copies= no
-// side waits, since too few copies take no pieces. The address's GPU switches, such as ?gpu= and
-// ?direct=, reach both engines.
+// that side waits until its triangles fall below the whole side's. Each side measures once the
+// scene has settled, over windows that grow until they hold enough frames for their median to be
+// that of a frame that draws no shadow cascade again, since a software GPU may take longer than a
+// window to draw a heavy field once. The village's ?file= and ?copies= reach its sketch; with
+// ?copies= no side waits, since too few copies take no pieces. The address's GPU switches, such as
+// ?gpu= and ?direct=, reach both engines.
 import { createEngine, type Engine } from '@null3d/engine';
+import { antialiasSettled } from './lib/engine-watch';
 import { differingPixels } from './lib/occlusion';
 import { run } from './lib/result';
 import { HOUSE_VIEWS } from './sketches/mesh-facing-pieces-sketch';
@@ -24,8 +26,16 @@ const WAITS = HOUSES && !params.has('copies');
 
 /** Seconds of drawing that each side measures its triangles over, in the first view. */
 const MEASURE_SECONDS = 0.5;
-/** The most measures that a side takes while it waits for a frame in the window to draw. */
+/** The most measures that a side takes while it waits for its window to hold enough frames. */
 const FRAME_WAITS = 40;
+/**
+ * The frames that a window must hold before its median counts, so the median is the count of a
+ * frame that draws no shadow cascade again, where a window of two frames would average one that
+ * does with one that does not.
+ */
+const LEAST_FRAMES = 5;
+/** The longest window that a side measures over, in seconds, as its windows grow. */
+const LONGEST_SECONDS = 4;
 /** The most measures that the side with pieces takes while it waits for its pieces to plan. */
 const PLAN_WAITS = 40;
 
@@ -51,14 +61,17 @@ async function start(pieces: boolean): Promise<Engine> {
 }
 
 /**
- * Measures the engine over a window that holds a drawn frame. A software GPU may take longer than
- * the window to draw a heavy field once, and a window that records no frame has no triangles to
- * judge, so the measurement repeats while it records none.
+ * Measures the engine over a window that holds enough drawn frames. A software GPU may take longer
+ * than the window to draw a heavy field once, and a window that records no frame has no triangles
+ * to judge, so the measurement repeats over longer windows while it records too few.
  */
 async function measureDrawn(engine: Engine): Promise<Awaited<ReturnType<Engine['measure']>>> {
-	let measured = await engine.measure(MEASURE_SECONDS);
-	for (let k = 0; measured.triangles.count === 0 && k < FRAME_WAITS; k++)
-		measured = await engine.measure(MEASURE_SECONDS);
+	let seconds = MEASURE_SECONDS;
+	let measured = await engine.measure(seconds);
+	for (let k = 0; measured.triangles.count < LEAST_FRAMES && k < FRAME_WAITS; k++) {
+		seconds = Math.min(seconds * 2, LONGEST_SECONDS);
+		measured = await engine.measure(seconds);
+	}
 	return measured;
 }
 
@@ -86,12 +99,17 @@ async function framesOf(pieces: boolean, failures: string[], whole = 0) {
 	// A capture waits for the thread that draws, so the measurement that follows holds a frame even
 	// where that thread's first draw compiles its shaders for longer than the window.
 	await engine.captureFrame();
+	// The shadow cascades draw the casters again in each frame until the scene settles, and in a
+	// frame now and then after it, so a side measures once the scene has settled.
+	await engine.settled.catch(() => undefined);
+	await antialiasSettled(engine);
 	let measured = await measureDrawn(engine);
 	for (let k = 0; WAITS && pieces && measured.triangles.median >= whole && k < PLAN_WAITS; k++)
 		measured = await measureDrawn(engine);
 	const frames: Uint8Array[] = [];
 	for (let view = 0; view < VIEWS.length; view++) {
 		await turn(engine, view);
+		await antialiasSettled(engine);
 		frames.push((await engine.captureFrame()).pixels);
 	}
 	const facts = {

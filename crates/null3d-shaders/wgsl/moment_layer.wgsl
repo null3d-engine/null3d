@@ -6,7 +6,10 @@
 // optical depth gives the share of the scene that the layer covers, one minus the transmittance
 // through every surface it holds. The colour sum divides by its weights, and the composite writes
 // the average colour premultiplied by that share, for normal blending to put over the scene. A
-// pixel that no moment surface reached keeps the scene's colour.
+// pixel that no moment surface reached keeps the scene's colour. The colour sum holds the surfaces'
+// exposed light on every path, so on the 8-bit path (the TONE_MAP build) the composite applies the
+// output transform to the average, as the final pass applies it to HDR colour, with the frame's
+// settings from the camera's frame group.
 //
 // `depth` copies the scene depth into the target of one sample that the layer's passes test
 // against. The MULTISAMPLED build reads the first sample of a multisampled depth, on WebGPU;
@@ -14,14 +17,20 @@
 // the scene's do, so each step reads the pixel it draws.
 
 #import null3d::fullscreen::{triangle}
+#ifdef TONE_MAP
+#import null3d::globals::Frame
+#import null3d::tonemap
+
+@group(0) @binding(0) var<uniform> frame: Frame;
+#endif
 
 #ifdef MULTISAMPLED
 @group(0) @binding(0) var scene_depth: texture_multisampled_2d<f32>;
 #else ifdef DEPTH
 @group(0) @binding(0) var scene_depth: texture_2d<f32>;
 #else
-@group(0) @binding(0) var moment_store: texture_2d<f32>;
-@group(0) @binding(1) var colour_sum: texture_2d<f32>;
+@group(1) @binding(0) var moment_store: texture_2d<f32>;
+@group(1) @binding(1) var colour_sum: texture_2d<f32>;
 #endif
 
 /// The least weight that the colour sum's average divides by, so a pixel whose surfaces cover
@@ -67,6 +76,18 @@ fn composite(@builtin(position) at: vec4f) -> @location(0) vec4f {
     }
     let total = textureLoad(colour_sum, texel, 0);
     let average = total.rgb / max(total.a, LEAST_WEIGHT);
-    return vec4f(average * (1.0 - shown), 1.0 - shown);
+#ifdef TONE_MAP
+    let colour = null3d::tonemap::finish(
+        average,
+        at.xy,
+        frame.occlusion.y,
+        frame.output,
+        frame.target_size.xy,
+        frame.vignette,
+    ).rgb;
+#else
+    let colour = average;
+#endif
+    return vec4f(colour * (1.0 - shown), 1.0 - shown);
 }
 #endif

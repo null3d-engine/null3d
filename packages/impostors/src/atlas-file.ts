@@ -8,6 +8,7 @@
 // where `textures.fromData` puts the last row of the bake's own data, so both routes give one
 // texture.
 
+import type { ImpostorLeafLight } from './bake';
 import type { OctahedralAtlas } from './octahedral';
 
 /**
@@ -18,7 +19,7 @@ import type { OctahedralAtlas } from './octahedral';
 export const IMPOSTOR_FILE_FORMAT = 'null3d-impostor';
 
 /** The version of the impostor atlas file's format that this package reads and writes. */
-export const IMPOSTOR_FILE_VERSION = 5;
+export const IMPOSTOR_FILE_VERSION = 6;
 
 /**
  * What an impostor atlas file holds: the bake's grid and figures, and the names of its two images.
@@ -28,13 +29,13 @@ export const IMPOSTOR_FILE_VERSION = 5;
 export interface ImpostorAtlasFile {
 	/** Always `"null3d-impostor"`. */
 	readonly format: typeof IMPOSTOR_FILE_FORMAT;
-	/** The format's version: 5. */
+	/** The format's version: 6. */
 	readonly version: number;
 	/** The cells across and down. */
 	readonly atlas: OctahedralAtlas;
 	/** The texels on each side of a cell. */
 	readonly texels: number;
-	/** The color atlas's PNG file, next to this file: sRGB color, with the coverage in alpha. */
+	/** The color atlas's PNG file, next to this file: sRGB color, with the normal's part toward the viewer in alpha. */
 	readonly color: string;
 	/** The surface atlas's PNG file, next to this file: linear normals, depth and outline distances. */
 	readonly surface: string;
@@ -51,6 +52,8 @@ export interface ImpostorAtlasFile {
 	readonly offset: readonly [number, number, number];
 	/** The roughness that the cards light with, from 0 to 1, as the bake's `roughness`. */
 	readonly roughness: number;
+	/** The light that the object's leaves let through, as the bake's `leafLight`, where they let any. */
+	readonly leafLight?: ImpostorLeafLight;
 	/** The object's bounds in its own frame: the smallest corner. */
 	readonly min: readonly [number, number, number];
 	/** The object's bounds in its own frame: the largest corner. */
@@ -100,9 +103,14 @@ export function checkImpostorFile(value: unknown, name: string): ImpostorAtlasFi
 	if (!(Array.isArray(file.size) && file.size.length === 2 && file.size.every(finite)))
 		return fail('its size needs a width and a height');
 	if (!(finite(file.room) && finite(file.depth))) return fail('it needs a room and a depth');
-	const roughness = file.roughness;
-	if (!(typeof roughness === 'number' && roughness >= 0 && roughness <= 1))
-		return fail('its roughness needs a number from 0 to 1');
+	const part = (n: unknown) => typeof n === 'number' && n >= 0 && n <= 1;
+	if (!part(file.roughness)) return fail('its roughness needs a number from 0 to 1');
+	const leaves = file.leafLight;
+	if (
+		leaves !== undefined &&
+		!(leaves && part(leaves.share) && triple(leaves.color) && triple(leaves.mask))
+	)
+		return fail('its leaf light needs a share from 0 to 1, a color and a mask');
 	if (!(triple(file.min) && triple(file.max))) return fail('its bounds need two corners');
 	if (!triple(file.offset)) return fail('its offset needs three numbers');
 	return file as ImpostorAtlasFile;

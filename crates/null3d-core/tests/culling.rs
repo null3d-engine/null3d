@@ -763,6 +763,7 @@ fn cull_levels_with_ranges(
     let choice = LevelChoice {
         rule: LevelRule {
             factor: 100.0,
+            bounds: 100.0,
             p11: 1.0,
             orthographic: false,
             band,

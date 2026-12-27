@@ -6,6 +6,7 @@ import { Document, NodeIO } from '@gltf-transform/core';
 import {
 	EXTMeshGPUInstancing,
 	EXTMeshoptCompression,
+	KHRMaterialsDiffuseTransmission,
 	KHRNodeVisibility,
 	KHRTextureTransform,
 } from '@gltf-transform/extensions';
@@ -51,6 +52,8 @@ interface ModelOptions {
 	roughness?: number;
 	/** A metallic-roughness image, its bytes and its MIME type. */
 	roughnessImage?: { bytes: Uint8Array; mimeType: string };
+	/** The light that passes through the material: its share and its linear color. */
+	through?: { share: number; color: [number, number, number] };
 }
 
 /** A model of one square, written as a binary glTF file, and its path. */
@@ -80,6 +83,15 @@ async function squareModel(name: string, options: ModelOptions = {}): Promise<st
 				.setImage(options.roughnessImage.bytes)
 				.setMimeType(options.roughnessImage.mimeType),
 		);
+	if (options.through)
+		material.setExtension(
+			'KHR_materials_diffuse_transmission',
+			doc
+				.createExtension(KHRMaterialsDiffuseTransmission)
+				.createDiffuseTransmission()
+				.setDiffuseTransmissionFactor(options.through.share)
+				.setDiffuseTransmissionColorFactor(options.through.color),
+		);
 	const primitive = doc
 		.createPrimitive()
 		.setAttribute('POSITION', accessor(new Float32Array(SQUARE.positions), 'VEC3'))
@@ -94,7 +106,7 @@ async function squareModel(name: string, options: ModelOptions = {}): Promise<st
 		.setScale(options.scale ?? [1, 1, 1]);
 	doc.getRoot().setDefaultScene(doc.createScene('scene').addChild(node));
 	const path = join(scratch, `${name}.glb`);
-	await new NodeIO().write(path, doc);
+	await (await glTFIO()).write(path, doc);
 	return path;
 }
 
@@ -117,7 +129,6 @@ describe('parseImpostorArgs', () => {
 			keep: 1,
 			mip: 0,
 			occlusion: 0,
-			normalTrim: { viewer: 0, up: 0 },
 		});
 	});
 
@@ -141,15 +152,10 @@ describe('parseImpostorArgs', () => {
 		] as const)
 			for (const value of bad) expect(() => settings(option, value)).toThrow(`${option} takes`);
 		expect(settings('--occlusion', '1').occlusion).toBe(1);
-		expect(settings('--normal-trim-viewer', '0.4').normalTrim).toEqual({ viewer: 0.4, up: 0 });
-		expect(settings('--normal-trim-up', '0.5').normalTrim).toEqual({ viewer: 0, up: 0.5 });
 		for (const value of ['-0.1', '1.1', 'much', ''])
 			expect(() => settings('--occlusion', value)).toThrow(
 				'--occlusion takes a number from 0 to 1',
 			);
-		for (const option of ['--normal-trim-viewer', '--normal-trim-up'])
-			for (const value of ['-0.1', '1', 'much', ''])
-				expect(() => settings(option, value)).toThrow(UsageError);
 	});
 
 	it('names the three files after the model', () => {
@@ -220,6 +226,18 @@ describe('impostorParts', () => {
 		});
 		const { parts } = impostorParts(await new NodeIO().read(path));
 		expect((parts[0] as ImpostorBakePart).roughness).toBe(0.6);
+	});
+
+	it('takes the light that the material lets through', async () => {
+		const path = await squareModel('leaf', {
+			through: { share: 0.1, color: [0.7, 1, 0.3] },
+		});
+		const { parts } = impostorParts(await (await glTFIO()).read(path));
+		const part = parts[0] as ImpostorBakePart;
+		expect(part.diffuseTransmission).toBe(0.1);
+		expect(part.diffuseTransmissionColor).toEqual([0.7, 1, 0.3]);
+		const solid = impostorParts(await new NodeIO().read(await squareModel('solid')));
+		expect((solid.parts[0] as ImpostorBakePart).diffuseTransmission).toBeUndefined();
 	});
 
 	it('reads packed vertex colours at full precision, and rounds the coverage once', () => {
@@ -363,6 +381,7 @@ describe('assets impostor', () => {
 			translation: [0, 0.5, 0],
 			color: [1, 0, 0, 1],
 			roughness: 0.4,
+			through: { share: 0.1, color: [0.7, 1, 0.3] },
 		});
 		const out = join(scratch, 'out');
 		const log = spyOn(console, 'log').mockImplementation(() => {});
@@ -379,7 +398,7 @@ describe('assets impostor', () => {
 		);
 		const atlas = octahedralAtlas(9);
 		expect(file.version).toBe(IMPOSTOR_FILE_VERSION);
-		expect(file.version).toBe(5);
+		expect(file.version).toBe(6);
 		expect(file.atlas).toEqual(atlas);
 		expect(file.texels).toBe(8);
 		expect(file.color).toBe('square-impostor-color.png');
@@ -397,6 +416,8 @@ describe('assets impostor', () => {
 					alphaCutoff: 0.5,
 					doubleSided: false,
 					roughness: 0.4,
+					diffuseTransmission: 0.1,
+					diffuseTransmissionColor: [0.7, 1, 0.3],
 					colors: Array.from({ length: 16 }, () => 1),
 				},
 			],
@@ -413,13 +434,15 @@ describe('assets impostor', () => {
 		// The cards light with the material's roughness.
 		expect(file.roughness).toBeCloseTo(0.4, 2);
 		expect(file.roughness).toBe(bake.roughness);
+		expect(file.leafLight?.share).toBeCloseTo(0.1, 6);
+		expect(file.leafLight).toEqual(bake.leafLight);
 		const color = readPng(join(out, file.color));
 		const surface = readPng(join(out, file.surface));
 		expect(Array.from(color.data)).toEqual(Array.from(uprightImage(bake.color).data));
 		expect(Array.from(surface.data)).toEqual(Array.from(uprightImage(bake.surface).data));
 		// The square faces +z, so the front view draws it red, and some texels stay empty.
 		expect(color.data.some((byte, i) => i % 4 === 0 && byte === 255)).toBe(true);
-		expect(color.data.some((byte, i) => i % 4 === 3 && byte === 0)).toBe(true);
+		expect(surface.data.some((byte, i) => i % 4 === 3 && byte === 0)).toBe(true);
 	});
 
 	it('hands each light setting to the bake', async () => {
@@ -445,8 +468,6 @@ describe('assets impostor', () => {
 			for (const [options, light] of [
 				[[], {}],
 				[['--occlusion', '0.8'], { occlusion: 0.8 }],
-				[['--normal-trim-viewer', '0.4'], { normalTrim: { viewer: 0.4 } }],
-				[['--normal-trim-up', '0.5'], { normalTrim: { up: 0.5 } }],
 			] as const) {
 				const out = join(scratch, 'light-out');
 				expect(await run([path, '--out', out, '--views', '9', '--texels', '16', ...options])).toBe(
@@ -462,8 +483,8 @@ describe('assets impostor', () => {
 		} finally {
 			log.mockRestore();
 		}
-		// Every setting changes the atlases, so none is lost on the way.
-		expect(seen.size).toBe(4);
+		// The setting changes the atlases, so it is not lost on the way.
+		expect(seen.size).toBe(2);
 	});
 
 	it('hands the samples, the kept leaves and the texture level to the bake', async () => {

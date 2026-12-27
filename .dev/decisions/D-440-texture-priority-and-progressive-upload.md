@@ -62,15 +62,19 @@ The memory test is `tests/image/texture-memory-gate.spec.ts` on the KTX2 mode of
 
 The whole-scene run starts every load in the setup. The gated run starts the later group after the first frame. The gate holds its loads until the first view's full chains are up and their copies are freed.
 
+The test passes `?load-frames=off`. The whole-scene run then uploads no texels before the first drawn frame and holds every map at once. Upload-only frames let a setup publish frames that upload and free the waiting texels in steps. The whole-scene peak then falls to 43.6 MiB on WebGPU and 76.8 MiB on WebGL2, below the gated run's peak. The comparison would no longer measure the gate.
+
 | GPU | Recovery copies | Whole scene, MiB | Later group gated, MiB | Progressive first view, gated, MiB | Progressive whole scene, MiB |
 | --- | --- | --- | --- | --- | --- |
-| WebGPU | off | 94.5 | 72.0 | 72.7 | 82.8 |
-| WebGL2 | off | 169.7 | 138.6 | 140.9 | 159.8 |
-| WebGPU | on | | 82.3 | | |
+| WebGPU | off | 94.5 | 72.3 | 72.5 | 82.8 |
+| WebGL2 | off | 169.7 | 139.3 | 141.3 | 157.8 |
+| WebGPU | on | | 82.2 | | |
 
-The figures come from one run at the head that adds the ungated progressive run. The WebAssembly memory's capacity varies between runs. A later run can report other values while the order holds. The gate lowers the peak by 22.5 MiB on WebGPU and 31.1 MiB on WebGL2.
+The figures come from one run of the memory test. The WebAssembly memory's capacity varies between runs. A later run can report other values while the order holds. The gate lowers the peak by 22.2 MiB on WebGPU and 30.4 MiB on WebGL2.
 
-The progressive first view sits between the gated run and the whole scene. Its ungated run is above its gated run, which is what fails a return to the first-map gate. With recovery copies kept, the gate's peak rises to 82.3 MiB from 72.0 MiB. The kept copies raise it, and it stays below the whole scene's 94.5 MiB.
+The progressive first view sits between the gated run and the whole scene. Its gated run uses the smallest upload budget that the quality setting takes. The first view's full chains then wait in engine memory for many frames. A gate that lets the later group in during those frames holds both groups' texels at once. It reaches the whole-scene figure and fails the test, which requires a save of at least a twentieth of that peak.
+
+With recovery copies kept, the gate's peak rises to 82.2 MiB from 72.3 MiB. The kept copies raise it, and it stays below the whole scene's 94.5 MiB.
 
 ### The Creek showcase
 

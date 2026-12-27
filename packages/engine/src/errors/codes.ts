@@ -178,7 +178,7 @@ const DOCS = {
 	E1208: {
 		title: 'Invalid argument',
 		cause:
-			"A call received an argument or option it cannot use. A texture call can get an option the engine does not know, an image without pixels or larger than the device takes, data that does not fit the texture's size and format, or numbers that make no color grading table or environment. With a KTX2 file, it can be an option that the file cannot take, or an update of its texture. A glTF load can get a `decodedMemoryMiB` outside 64 to 16,384, or an `anisotropy` outside 1 to 16.",
+			"A call received an argument or option it cannot use. A texture call can get an option the engine does not know, an image without pixels or larger than the device takes, data that does not fit the texture's size and format, or numbers that make no color grading table or environment. A `remake` function of `fromData` can throw or return data that does not fit, after the browser took the GPU away. With a KTX2 file, it can be an option that the file cannot take, or an update of its texture. A glTF load can get a `decodedMemoryMiB` outside 64 to 16,384, or an `anisotropy` outside 1 to 16.",
 		example:
 			'E1208: textures.fromData() got 12 numbers for 2 x 2 x 1 texels, not 16: give four per texel.',
 		see: ['api/textures', 'api/assets'],
@@ -748,13 +748,6 @@ const DOCS = {
 			'The pass draws into more than four color targets, or into color targets of more than 32 bytes per sample in all.',
 			"A resolve pass cannot resolve its target into the canvas. The target is not multisampled, not in the canvas's format and size, or read by another running pass.",
 		],
-	},
-	E1506: {
-		title: 'Feature draw after the first frame',
-		cause:
-			'A draw whose instance count the GPU writes was created after the engine recorded its first frame, on a device that draws its scene directly. The direct path counts every draw on the CPU and keeps no indirect draw, so the frame has nowhere to copy the count. The frame records no draw.',
-		example:
-			'E1506: the frame failed: a draw whose instance count the GPU writes arrived after the first frame, and this device draws directly.',
 	},
 } satisfies Record<ErrorCode, Omit<ErrorEntry, 'fix'>>;
 
