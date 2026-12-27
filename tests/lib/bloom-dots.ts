@@ -58,16 +58,6 @@ export function shiftOf(k: number): [number, number] {
 	return [(k % DOTS) / DOTS, Math.floor(k / DOTS) / DOTS];
 }
 
-/** The pixels whose middle bright lamp `k` of `radius` pixels covers: those that one sample lights. */
-export function coveredBy(k: number, radius: number): number {
-	const [right, down] = shiftOf(k);
-	const reach = Math.ceil(radius) + 1;
-	let count = 0;
-	for (let y = -reach; y <= reach; y++)
-		for (let x = -reach; x <= reach; x++) if (Math.hypot(x - right, y - down) < radius) count++;
-	return count;
-}
-
 /** Where the spread of the glow is compared: distances from the lone lamp, as shares of the height. */
 export const REACHES = [0.03, 0.06, 0.12, 0.25];
 

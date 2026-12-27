@@ -383,7 +383,9 @@ test('the showcase HUD names Auto and Studio', ALONE, async ({ page }) => {
 test('the showcase HUD names the shadows, the bloom and the quality', ALONE, async ({ page }) => {
 	const errors = await openHud(page, PART_WINDOW);
 
+	// The island opens with its summer light's shadows and bloom on, so each first pick turns it off.
 	await pick(page, 'Lighting', 'lighting', 'Shadows', 'Shadows: off');
+	await pick(page, 'Post', 'post', 'Bloom', 'Bloom: off');
 	await pick(page, 'Post', 'post', 'Bloom', 'Bloom: on');
 	// Quality is a radio group of the presets.
 	await pick(page, 'Quality', 'quality', 'Medium', 'quality: medium');

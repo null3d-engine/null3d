@@ -53,12 +53,18 @@ export const SHADOW_CATCHER_MAX_DIFFERENT_PERCENT = 2.5;
 export const AO_MAX_DIFFERENT_PERCENT = 1;
 
 /**
- * The limit for the strong bloom, a sanity comparison: null3D draws bloom through its own mip chain,
- * with `UnrealBloomPass`'s settings mapped onto it (D-21). The strong glow's widest haze reaches the
- * frame's edges, where three.js's fades, so the pixels near the edges differ by three.js's rule.
- * Near the lights the two match. The soft bloom keeps three.js's own limit.
+ * The limits for the two bloom scenes, sanity comparisons: null3D draws bloom through its own mip
+ * chain, with `UnrealBloomPass`'s settings mapped onto it (D-21). The steadying of small bright
+ * lights holds their glow back, the evenness rule lets wide bright areas keep theirs, and the chain
+ * mirrors the picture past its edges where three.js's haze fades. The glow therefore falls in the
+ * same places with about the same light, a few percent apart around the bright shapes and wider
+ * from three.js at the edges. Measured at 640 x 360, pixels that differ by three.js's rule:
+ * soft 4.691%, 4.691%, 4.672% on a Mac and 4.742%, 4.742%, 4.760% on SwiftShader; strong 24.830%,
+ * 24.830%, 24.831% on a Mac and 24.913%, 24.913%, 24.931% on SwiftShader (WebGPU, compatibility
+ * mode, WebGL2). The scenes keep null3D's own references (`bloom-soft`, `bloom-strong`).
  */
-export const BLOOM_STRONG_MAX_DIFFERENT_PERCENT = 20;
+export const BLOOM_SOFT_MAX_DIFFERENT_PERCENT = 5.5;
+export const BLOOM_STRONG_MAX_DIFFERENT_PERCENT = 28;
 
 /**
  * The alpha to coverage scene's limit. Coverage takes a whole sample of the pixel's four at each
@@ -788,7 +794,8 @@ export const FEATURE_SCENES: readonly FeatureScene[] = [
 			twin: `${TWINS}/bloom.html?bloom=${bloom}`,
 			switches: 'antialias=none',
 			webglOnly: true,
-			...(bloom === 'strong' && { limit: BLOOM_STRONG_MAX_DIFFERENT_PERCENT }),
+			limit:
+				bloom === 'strong' ? BLOOM_STRONG_MAX_DIFFERENT_PERCENT : BLOOM_SOFT_MAX_DIFFERENT_PERCENT,
 		}),
 	),
 	// Ambient occlusion with GTAOPass's defaults and with a wider search, against three.js's

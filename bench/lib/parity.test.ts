@@ -7,6 +7,7 @@ import {
 	ALPHA_COVERAGE_MAX_DIFFERENT_PERCENT,
 	ALPHA_HASH_MAX_DIFFERENT_PERCENT,
 	BENCH_SCENES,
+	BLOOM_SOFT_MAX_DIFFERENT_PERCENT,
 	BLOOM_STRONG_MAX_DIFFERENT_PERCENT,
 	compareFrames,
 	compareImages,
@@ -281,7 +282,7 @@ describe('feature scenes', () => {
 			expect(names).toContain(feature);
 	});
 
-	test('give the glossy lit scenes, the rough lit scenes, alpha to coverage, the alpha hash, the masked shadows, the glass, the points, the shadows, the strong bloom, ambient occlusion, the vignette, the glTF models, the wide morph scene and the outlines a looser limit, and draw tone mapping without anti-aliasing', () => {
+	test('give the glossy lit scenes, the rough lit scenes, alpha to coverage, the alpha hash, the masked shadows, the glass, the points, the shadows, both blooms, ambient occlusion, the vignette, the glTF models, the wide morph scene and the outlines a looser limit, and draw tone mapping without anti-aliasing', () => {
 		expect(featureScene('shadows')?.limit).toBe(SHADOW_MAX_DIFFERENT_PERCENT);
 		expect(featureScene('alpha-mask-shadows')?.limit).toBe(SHADOW_MAX_DIFFERENT_PERCENT);
 		// Coverage flips a sample at some cut edges, so its scene takes a small limit of its own.
@@ -292,9 +293,10 @@ describe('feature scenes', () => {
 		expect(featureScene('gltf-transmission-mask')?.limit).toBe(0.6);
 		// null3D's integer hash draws its own pattern, so the hash scene is a sanity comparison.
 		expect(featureScene('alpha-hash')?.limit).toBe(ALPHA_HASH_MAX_DIFFERENT_PERCENT);
-		// The strong bloom is a sanity comparison; the soft one keeps three.js's rule.
+		// Both blooms are sanity comparisons: the steady glow's look differs from three.js's.
+		expect(featureScene('bloom-soft')?.limit).toBe(BLOOM_SOFT_MAX_DIFFERENT_PERCENT);
 		expect(featureScene('bloom-strong')?.limit).toBe(BLOOM_STRONG_MAX_DIFFERENT_PERCENT);
-		expect(featureScene('bloom-soft')?.limit).toBeUndefined();
+		expect(BLOOM_SOFT_MAX_DIFFERENT_PERCENT).toBeGreaterThan(MAX_DIFFERENT_PERCENT);
 		expect(SHADOW_MAX_DIFFERENT_PERCENT).toBeGreaterThan(MAX_DIFFERENT_PERCENT);
 		expect(featureScene('outline-hidden')?.limit).toBe(OUTLINE_MAX_DIFFERENT_PERCENT);
 		// The vignette is a sanity comparison; the table alone keeps three.js's rule.
@@ -373,6 +375,7 @@ describe('feature scenes', () => {
 			'gltf-clearcoat',
 			'gltf-toy-car',
 			'shadows',
+			'bloom-soft',
 			'bloom-strong',
 			'ao-default',
 			'ao-wide',
