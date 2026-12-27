@@ -227,7 +227,9 @@ export default defineSketch(async (ctx) => {
 			plane: { point: [0, 0, 0] },
 		});
 		const floor = scene.createMesh({
-			mesh: geometry.plane({ width: 200, height: 200 }),
+			// A 20 m plane covers the view and keeps the clipped triangle small: SwiftShader
+			// interpolates the 200 m plane's clip position off by several pixels.
+			mesh: geometry.plane({ width: 20, height: 20 }),
 			material: materials.shader({
 				wgsl: mirrorWgsl,
 				textures: { mirror: textures.fromPass(pass) },

@@ -23,12 +23,14 @@ const FINE = [1920, 1080] as const;
 /**
  * The per cent of the pixels that the field covers, in a band of rows far from the camera and in one
  * close to it, with smoothed edges and without. It is what a field of upright tufts with flat blades
- * covers at the same count. The page draws more tufts on WebGPU, at a higher preset.
+ * covers at the same count. WebGPU and WebGL2 draw the High preset's share of the tufts;
+ * compatibility mode stops at Medium, which draws 0.6 of them. SwiftShader measures 24.97 and 5.82
+ * for compatibility mode with smoothed edges, so its near band's reference is 5.0.
  */
 const COVERED: Record<Tier, Record<'msaa' | 'none', readonly [number, number]>> = {
 	webgpu: { msaa: [34.54, 8.08], none: [19.81, 5.93] },
-	compat: { msaa: [21.54, 4.84], none: [11.67, 3.5] },
-	webgl2: { msaa: [21.58, 4.83], none: [11.67, 3.5] },
+	compat: { msaa: [21.54, 5.0], none: [11.67, 3.5] },
+	webgl2: { msaa: [34.54, 8.08], none: [19.81, 5.93] },
 };
 /**
  * The least and the most of that cover that the field may have. Smoothed edges count a thin blade by
