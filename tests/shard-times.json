@@ -1130,6 +1130,7 @@
 				"a kept copy brings a map back after a GPU loss on webgpu": 25,
 				"a page in the back/forward cache gives its GPU back and draws its map again on webgl2": 10,
 				"a page in the back/forward cache gives its GPU back and draws its map again on webgpu": 23,
+				"a scene in the light of the sky and a probe draws on after a GPU loss on webgl2": 25,
 				"the engine draws on after a GPU loss on webgl2, drawing on the main thread": 4,
 				"the engine draws on after a GPU loss on webgl2, low latency": 5,
 				"the engine draws on after a GPU loss on webgl2, pipelined": 5,
