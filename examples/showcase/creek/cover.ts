@@ -152,10 +152,6 @@ export async function createGrasses(
 			swayDistance: swayDistance(),
 			shadowDistance: GRASS_SHADE,
 			camera,
-			// A device that draws directly takes no draw whose count the GPU writes once its first frame
-			// has drawn, and a live page grows the grass later than that. The page places the tufts itself
-			// there.
-			compute: !ctx.engine.capabilities.directDraws,
 			...bed,
 		});
 	const beds = await Promise.all([
