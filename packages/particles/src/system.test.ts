@@ -48,8 +48,8 @@ function fakeBuffer(capacity = 64) {
 		set(values: ParticleValues) {
 			state.sets.push(values);
 		},
-		setWind(field: ParticleWindField | undefined, time: number) {
-			state.winds.push({ field, time });
+		setWind(field: ParticleWindField | undefined, time: number | { readonly now: number }) {
+			state.winds.push({ field, time: typeof time === 'number' ? time : time.now });
 		},
 		setEmitterFollow(last: Mat4Like, now: Mat4Like, toLocal: Mat4Like) {
 			state.follows.push(

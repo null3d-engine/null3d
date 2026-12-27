@@ -414,22 +414,6 @@ function stillMotion(): MotionValues {
 	};
 }
 
-/** How far a particle may move from its birth place in `lifetime` seconds at `speed`. */
-function reach(m: MotionValues, speed: number, lifetime: number): number {
-	const g = Math.sqrt(m.gx * m.gx + m.gy * m.gy + m.gz * m.gz);
-	const turbulence = 2 * m.turbulence;
-	// The air carries a particle at most this fast, so its bounds grow by that much over its life.
-	const blown = m.windSpeed * lifetime;
-	if (m.drag < LITTLE_DRAG)
-		return speed * lifetime + 0.5 * g * lifetime * lifetime + turbulence + blown;
-	const tx = m.wx + m.gx / m.drag;
-	const ty = m.wy + m.gy / m.drag;
-	const tz = m.wz + m.gz / m.drag;
-	const end = Math.sqrt(tx * tx + ty * ty + tz * tz);
-	const settle = Math.min(lifetime, 1 / m.drag);
-	return end * lifetime + (speed + end) * settle + turbulence + blown;
-}
-
 /** The places of the values in a buffer's block of values, which the particle shaders read. */
 const V = {
 	gravity: 0,
@@ -865,7 +849,7 @@ export class ParticleBuffer implements ViewHolder {
 		this.emitterSpeed = speed[1] as number;
 		this.emitterLifetime = lifetime[1] as number;
 		this.emitterVelocity = velocity;
-		this.updateGrow(this.lastValues.size?.[1], this.lastValues.aspect);
+		this.updateGrow();
 	}
 
 	/** The axes of the frame whose y axis is the emitter's direction, as three columns. */
@@ -985,13 +969,29 @@ export class ParticleBuffer implements ViewHolder {
 		this.object.setBounds(center, radius);
 	}
 
-	/** How far a particle may move, which the culling sphere grows by. */
-	private updateGrow(size: number | undefined, aspect: number | undefined): void {
-		const add = this.emitterVelocity;
+	/**
+	 * Works out how far a particle may move from its birth place in its life, which the culling sphere
+	 * grows by. It takes its numbers from the buffer's own fields, since a wind that changes in every
+	 * frame calls it in every frame, and a call makes an object for each fraction that it passes.
+	 */
+	private updateGrow(): void {
+		const { motion: m, emitterVelocity: add, emitterLifetime: lifetime } = this;
 		const extra = add ? Math.hypot(add[0] as number, add[1] as number, add[2] as number) : 0;
-		const high = Math.max(size ?? 0, this.initial.size?.[1] ?? 0.1);
-		const ratio = Math.max(1, aspect ?? this.initial.aspect ?? 1);
-		this.grow = reach(this.motion, this.emitterSpeed + extra, this.emitterLifetime) + high * ratio;
+		const speed = this.emitterSpeed + extra;
+		const high = Math.max(this.lastValues.size?.[1] ?? 0, this.initial.size?.[1] ?? 0.1);
+		const ratio = Math.max(1, this.lastValues.aspect ?? this.initial.aspect ?? 1);
+		// The air carries a particle at most as fast as its own speed over the particle's life.
+		const drift = 2 * m.turbulence + m.windSpeed * lifetime + high * ratio;
+		if (m.drag < LITTLE_DRAG) {
+			const g = Math.sqrt(m.gx * m.gx + m.gy * m.gy + m.gz * m.gz);
+			this.grow = speed * lifetime + 0.5 * g * lifetime * lifetime + drift;
+			return;
+		}
+		const tx = m.wx + m.gx / m.drag;
+		const ty = m.wy + m.gy / m.drag;
+		const tz = m.wz + m.gz / m.drag;
+		const end = Math.sqrt(tx * tx + ty * ty + tz * tz);
+		this.grow = end * lifetime + (speed + end) * Math.min(lifetime, 1 / m.drag) + drift;
 	}
 
 	/** Keeps the emitter's copy of the motion in step with the buffer's values. */
@@ -1020,7 +1020,7 @@ export class ParticleBuffer implements ViewHolder {
 		m.restitution = values.restitution ?? m.restitution;
 		m.friction = values.friction ?? m.friction;
 		this.lastValues = values;
-		this.updateGrow(values.size?.[1], values.aspect);
+		this.updateGrow();
 	}
 
 	/** Changes the values that `values` gives, from the next frame on; the rest keep theirs. */
@@ -1080,9 +1080,10 @@ export class ParticleBuffer implements ViewHolder {
 	/**
 	 * Gives the buffer the field of air that moves its particles, or removes it, from the next frame
 	 * on. Call it once per frame for a field, because the box follows the camera and the texture's
-	 * newest layer moves. `time` is the sketch time, which the field's gust and swirl read.
+	 * newest layer moves. `time` is the sketch time, which the field's gust and swirl read. Give the
+	 * sketch's `time` object: a time given as a number costs a small object in each frame.
 	 */
-	setWind(field: ParticleWindField | undefined, time: number): void {
+	setWind(field: ParticleWindField | undefined, time: number | { readonly now: number }): void {
 		this.views();
 		const b = this.block;
 		const e = this.emitterView;
@@ -1094,7 +1095,7 @@ export class ParticleBuffer implements ViewHolder {
 			this.frameValues[FRAME_WIND_TEXTURE] = 0;
 			if (held) e.fill(0, F.windTime, F.windSurge + 4);
 			this.motion.windSpeed = 0;
-			this.updateGrow(this.lastValues.size?.[1], this.lastValues.aspect);
+			this.updateGrow();
 			this.core.glue.markParticleValues(this.id);
 			return;
 		}
@@ -1112,21 +1113,26 @@ export class ParticleBuffer implements ViewHolder {
 		b[V.windBox + 3] = 0;
 		this.frameValues[FRAME_WIND_TEXTURE] = texture.handle;
 		if (held) {
-			e[F.windTime] = time;
+			// One store for each form: a choice between the two would make an object for the time.
+			if (typeof time === 'number') e[F.windTime] = time;
+			else e[F.windTime] = time.now;
 			e[F.windOrigin] = origin[0];
 			e[F.windOrigin + 1] = origin[1];
 			e[F.windSize] = size;
 			e[F.windStrength] = 1;
 		}
 		// The fastest air that the field holds, for the bounds that the culling sphere grows by.
-		this.motion.windSpeed =
+		const fastest =
 			Math.abs(air.base[0] ?? 0) +
 			Math.abs(air.gust[0] ?? 0) +
 			Math.abs(air.swirl[0] ?? 0) +
 			Math.abs(air.sent[2] ?? 0) +
 			// A long gust's pulse lifts it to a fifth above its strength.
 			1.2 * Math.abs(air.surge[0] ?? 0);
-		this.updateGrow(this.lastValues.size?.[1], this.lastValues.aspect);
+		if (fastest !== this.motion.windSpeed) {
+			this.motion.windSpeed = fastest;
+			this.updateGrow();
+		}
 		this.core.glue.markParticleValues(this.id);
 	}
 

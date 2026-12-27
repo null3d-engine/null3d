@@ -196,7 +196,7 @@ The core gives the object its culling sphere after each frame. The sphere covers
 
 ## The wind field
 
-`setWind(field, time)` gives the buffer a field of air, as the wind add-on's field is, or removes it with `undefined`. Call it once per frame for a field: the box follows the camera and the texture's newest state moves. The vertex shader samples the field once for each particle, at the place where the particle passes. The field's air replaces the fixed `wind`. `time` is the sketch time, which the field's gust and swirl read. A buffer without a field binds one texel and takes no read.
+`setWind(field, time)` gives the buffer a field of air, as the wind add-on's field is, or removes it with `undefined`. Call it once per frame for a field: the box follows the camera and the texture's newest state moves. The vertex shader samples the field once for each particle, at the place where the particle passes. The field's air replaces the fixed `wind`. `time` is the sketch's `time` object, whose `now` the field's gust and swirl read. A number works too, but in each frame it costs a small object that the browser must clear away. A buffer without a field binds one texel and takes no read.
 
 ![A row of dust carried sideways across the floor by the wind field.](../images/concepts/particle-buffer/particles-wind-field.webp)
 

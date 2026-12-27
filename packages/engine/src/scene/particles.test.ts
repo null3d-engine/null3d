@@ -326,6 +326,40 @@ describe('the emitter', () => {
 		expect(b.core.f64(SUB_MATRICES, 16).length).toBe(16);
 	});
 
+	test('a wind field gives the events its time, and grows the bounds by its fastest air', () => {
+		const b = configured();
+		const block = b.core.f64(EMITTER, b.emitterFloats());
+		const field = (speed: number) =>
+			({
+				texture: { layer: 1, handle: 12 },
+				origin: [3, 4],
+				size: 64,
+				air: {
+					base: [speed, 0, 0, 0],
+					gust: [0, 0, 0, 0],
+					swirl: [0, 0, 0, 0],
+					sent: [0, 0, 0, 0],
+					surge: [0, 0, 0, 0],
+				},
+			}) as unknown as ParticleWindField;
+		const radius = () => {
+			emitFrame(b.particles, 0.5, 1, 12, true);
+			return b.bounds.at(-1)?.[3] as number;
+		};
+		const still = radius();
+		// The time comes as a number, or as the sketch's own time object.
+		b.particles.setWind(field(2), 40.125);
+		expect([...block]).toContain(40.125);
+		b.particles.setWind(field(2), { now: 41.625 });
+		expect([...block]).toContain(41.625);
+		// The longest life is four seconds.
+		expect(radius()).toBeCloseTo(still + 2 * 4, 9);
+		b.particles.setWind(field(5), { now: 42 });
+		expect(radius()).toBeCloseTo(still + 5 * 4, 9);
+		b.particles.setWind(undefined, { now: 43 });
+		expect(radius()).toBeCloseTo(still, 9);
+	});
+
 	test('a frame writes its span, rate, flags and matrices, and takes the births box from the core', () => {
 		const b = configured();
 		b.particles.setEmitterFollow(IDENTITY, IDENTITY, IDENTITY);
