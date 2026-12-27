@@ -54,7 +54,9 @@ The Island showcase's held pictures moved from their references by these shares 
 `demo-island` by 2.311% on WebGPU, 1.839% in compatibility mode and 1.097% on WebGL2; and
 `script-demo-island-turned`, `-walked` and `-closer` on WebGL2 by 0.469%, 0.602% and 1.073%. The
 changes sit on the bay, where the breakers, the foam and the wet film draw instead of the painted
-band and the sketch's own breakers.
+band and the sketch's own breakers. On the merged state grid head, `demo-island` passes on all three
+paths and `script-demo-island-closer` moved another 0.585%, so its real-GPU reference was redrawn
+on the merged head.
 
 The shore's cost, measured by `tests/image/water-shore-cost.spec.ts` as an on/off ablation at Low
 preset and 1920 by 1080 on a synthetic 120 m beach with a 192 by 96 map: the frame took 3.859 ms
@@ -117,3 +119,12 @@ The alternatives considered were:
   and `recipes` describe the option; the maintainer guides mark shore waves and the wash as built.
 - The shore's own tests are `packages/water/src/shore.test.ts` and
   `tests/image/water-shore.spec.ts`, which fails without the shore and without the drying film.
+- Merged `hiddentao/aaa-state-grid` at `30142b0064` (the state grid's clock, presets, guard and push
+  fixes) as `1e19dd0c09`. The shore and surf materials rebuild with the state texture when the
+  grid's size changes. The shore wave, swash and drying film read the sketch clock and keep no
+  stepped state of their own.
+- Owed, not local faults: the software (chromium-swiftshader) references for `demo-island` and
+  `script-demo-island-*` are stale on this base from an earlier shared look change, so a CI
+  `drawn-images` run is owed once the #931 branch is prepared for merge. The merged state grid also
+  pushes Creek's breaking stones and Island harbour boat foam, so the Creek and Island showcase
+  pictures are to be redrawn on the merged head later.
