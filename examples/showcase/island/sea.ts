@@ -39,8 +39,6 @@ const BAY_BANDS: readonly OceanBand[] = [
 ];
 /** The height at which a crest breaks into foam, in meters. */
 const CREST_FOAM = 0.3;
-/** The seconds between two reads of the ocean's heights. The surf's places move in every frame. */
-const HEIGHT_STEP = 0.15;
 /** The breakers that take the bay, the lines of vertices across each one, and where its crest's lip sits. */
 const BREAKERS = 38;
 const BREAKER_ACROSS = 8;
@@ -130,8 +128,8 @@ interface Breakers {
 	readonly mesh: MeshArrays;
 	readonly positions: Float32Array;
 	readonly colors: Float32Array;
-	/** Places the crests and writes their vertices, reading the water's heights when `resample` asks. */
-	update(t: number, resample: boolean): void;
+	/** Places the crests and writes their vertices, reading the water's heights each frame. */
+	update(t: number): void;
 }
 
 /**
@@ -212,7 +210,7 @@ function breakers(ocean: Ocean): Breakers {
 	const positions = new Float32Array(vertices * 3);
 	const colors = new Float32Array(vertices * 4);
 	const heights = new Float32Array(steps);
-	const update = (t: number, resample: boolean): void => {
+	const update = (t: number): void => {
 		for (const crest of crests) {
 			// A crest comes in from its own distance offshore, white as it gathers, and dies away as it
 			// reaches the sand. Each keeps its own run and time, so the lines never arrive together.
@@ -234,8 +232,7 @@ function breakers(ocean: Ocean): Breakers {
 				const patches = smoothstep01(noise.fbm2(a * 22 + crest.seed * 3, t * 0.09, 2), -0.12, 0.3);
 				const centre = r0 - skew - wander;
 				const at = crest.first + k * (BREAKER_ACROSS + 1);
-				if (resample)
-					heights[crest.heights + k] = ocean.heightAt(BAY.x + cx * centre, BAY.z + cz * centre);
+				heights[crest.heights + k] = ocean.heightAt(BAY.x + cx * centre, BAY.z + cz * centre);
 				const water = heights[crest.heights + k] as number;
 				// The crest is thickest near its middle and runs out to a thread at both ends.
 				const across = crest.width * lump * (0.3 + 0.7 * ends);
@@ -260,7 +257,7 @@ function breakers(ocean: Ocean): Breakers {
 			}
 		}
 	};
-	update(0, true);
+	update(0);
 	return {
 		// The vertices move in every frame, so the mesh plans no levels.
 		mesh: { positions, colors, uvs, indices, computeNormals: true, levels: false },
@@ -515,26 +512,18 @@ export function createSea(ctx: SketchContext, camera: PerspectiveCamera): { upda
 	foamMesh.setBounds(centre, radius);
 	surfMesh.setBounds(centre, radius);
 	const inView = sphereInView(ctx, camera, centre, radius);
-	let read = Number.NEGATIVE_INFINITY;
 	return {
 		update() {
 			ocean.update();
 			// The surf and the foam lie in the bay alone, and no mirror holds them, so they rest while the
-			// view misses it. The first frame that sees the bay again reads the water's heights anew.
-			if (!inView()) {
-				read = Number.NEGATIVE_INFINITY;
-				return;
-			}
+			// view misses it.
+			if (!inView()) return;
 			const t = ctx.time.now;
-			// The crests cross the bay at a few meters a second, so their places follow every frame. The
-			// ocean's heights cost a transform of its spectra, so they are read at a slower rate, and the
-			// crests keep the height of the place they stood at until the next read.
-			const resample = t - read >= HEIGHT_STEP;
-			if (resample) read = t;
-			surf.update(t, resample);
+			// The crests cross the bay at a few meters a second, so their places and the heights under
+			// them follow every frame.
+			surf.update(t);
 			surfGeometry.updateVertices('positions', surf.positions);
 			surfGeometry.updateVertices('colors', surf.colors);
-			if (!resample) return;
 			foam.update(t);
 			foamGeometry.updateVertices('positions', foam.positions);
 			foamGeometry.updateVertices('colors', foam.colors);
