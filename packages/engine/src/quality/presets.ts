@@ -540,10 +540,10 @@ export interface QualitySettings {
 	 */
 	shadowFilter: 3 | 5;
 	/**
-	 * The samples that blend each soft shadow edge of a directional light with an `angularSize`: 0,
-	 * 16, 24 or 32. More samples keep more detail in a wide edge and cost more in the pixels near
-	 * edges. 0 draws every edge with the fixed square of `shadowFilter`. It changes nothing for
-	 * a light with no angular size. It changes during play.
+	 * The samples that blend each soft shadow edge of a light with an `angularSize`: 0, 16, 24 or
+	 * 32. More samples keep more detail in a wide edge and cost more in the pixels near edges. 0
+	 * draws every edge with the fixed square of `shadowFilter`. It changes nothing for a light with
+	 * no angular size. It changes during play.
 	 */
 	softShadowSamples: 0 | 16 | 24 | 32;
 	/**

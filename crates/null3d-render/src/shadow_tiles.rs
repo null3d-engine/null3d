@@ -217,14 +217,17 @@ struct TileShape {
 }
 
 impl TileShape {
-    /// The view of `face` of `light`, for tiles of `size` texels on each side.
-    fn of(light: &LightShadow, face: u32, size: u32) -> Self {
+    /// The view of `face` of `light`, for tiles of `size` texels on each side, with `soft_taps`
+    /// the taps of a soft edge's disc: above 0 while the lights' edges may draw soft.
+    fn of(light: &LightShadow, face: u32, size: u32, soft_taps: u32) -> Self {
         let (direction, half_tan) = if light.kind == kind::POINT {
             (FACE_DIRECTIONS[face as usize], 1.0)
         } else {
             (light.direction, light.angle.min(MAX_HALF_ANGLE).tan())
         };
-        let reach = if light.angular_size > 0.0 {
+        // A light whose edges draw soft keeps room for its disc. A light with an angular size on
+        // a preset whose taps are 0 draws the fixed filter, so its tile keeps the filter's reach.
+        let reach = if light.angular_size > 0.0 && soft_taps > 0 {
             SOFT_REACH
         } else {
             FILTER_REACH
@@ -621,7 +624,8 @@ impl ShadowTiles {
         for lit in &self.lit {
             let light = &shadows[lit.shadow as usize];
             for face in 0..lit.faces {
-                self.shapes[(lit.first + face) as usize] = TileShape::of(light, face, shape.size);
+                self.shapes[(lit.first + face) as usize] =
+                    TileShape::of(light, face, shape.size, soft_taps);
             }
         }
         self.mark_moved_casters(input, shadows, meshes, sways);
@@ -648,7 +652,7 @@ impl ShadowTiles {
                     direction: light.direction,
                     angle: light.angle,
                     range: light.range,
-                    soft: light.angular_size > 0.0,
+                    soft: light.angular_size > 0.0 && soft_taps > 0,
                     layers: light.layers,
                 };
                 self.uniform.view_proj[tile] = view.view_proj;
@@ -1489,8 +1493,19 @@ impl TileView {
     /// tiles of `size` texels on each side. A spot light's one tile holds its cone with
     /// [`FILTER_REACH`] texels to spare on each side, so the shadow filter never reads past what
     /// the tile drew. A point light's tiles each hold a quarter turn with the same margin.
-    pub fn of(light: &LightShadow, face: u32, position: [f32; 3], size: u32) -> Self {
-        Self::from_shape(&TileShape::of(light, face, size), light, position, size)
+    pub fn of(
+        light: &LightShadow,
+        face: u32,
+        position: [f32; 3],
+        size: u32,
+        soft_taps: u32,
+    ) -> Self {
+        Self::from_shape(
+            &TileShape::of(light, face, size, soft_taps),
+            light,
+            position,
+            size,
+        )
     }
 
     fn from_shape(shape: &TileShape, light: &LightShadow, position: [f32; 3], size: u32) -> Self {
@@ -1597,7 +1612,7 @@ mod tests {
     fn a_spot_tile_holds_the_cone_with_the_filter_s_reach_to_spare() {
         let light = spot([0.0, -1.0, 0.0], 0.5);
         let at = [2.0, 5.0, -1.0];
-        let view = TileView::of(&light, 0, at, 256);
+        let view = TileView::of(&light, 0, at, 256, 0);
         // A point on the cone's edge, 6 m along it, lands the filter's reach inside the tile.
         let (sin, cos) = 0.5f32.sin_cos();
         let edge = [at[0] + 6.0 * sin, at[1] - 6.0 * cos, at[2]];
@@ -1622,7 +1637,7 @@ mod tests {
     fn a_tile_s_pass_sees_the_light_as_its_camera_and_the_tile_as_its_target() {
         let light = spot([0.0, -1.0, 0.0], 0.5);
         let at = [2.0, 5.0, -1.0];
-        let view = TileView::of(&light, 0, at, 256);
+        let view = TileView::of(&light, 0, at, 256, 0);
         let shading = ShadingCamera {
             view_proj: std::array::from_fn(|k| k as f32),
             view: std::array::from_fn(|k| k as f32 + 20.0),
@@ -1662,7 +1677,7 @@ mod tests {
         let mut light = spot([0.0, -1.0, 0.0], 0.5);
         light.angular_size = 0.05;
         let at = [2.0, 5.0, -1.0];
-        let view = TileView::of(&light, 0, at, 256);
+        let view = TileView::of(&light, 0, at, 256, 24);
         let inside = 1.0 - 2.0 * SOFT_REACH as f32 / 256.0;
         let (sin, cos) = 0.5f32.sin_cos();
         let edge = [at[0] + 6.0 * sin, at[1] - 6.0 * cos, at[2]];
@@ -1675,10 +1690,32 @@ mod tests {
     }
 
     #[test]
+    fn a_soft_light_with_no_taps_keeps_the_filter_s_reach_and_view() {
+        // Low draws softShadowSamples 0, so the shader takes the fixed filter and the tile keeps
+        // the hard margin and texels, and a light with an angular size draws the same view as one
+        // without.
+        let hard = spot([0.0, -1.0, 0.0], 0.5);
+        let mut soft = hard;
+        soft.angular_size = 0.15;
+        let at = [2.0, 5.0, -1.0];
+        let shape = TileShape::of(&soft, 0, 1024, 0);
+        let hard_shape = TileShape::of(&hard, 0, 1024, 0);
+        assert_eq!(shape, hard_shape);
+        let soft_shape = TileShape::of(&soft, 0, 1024, 24);
+        let ratio =
+            (1.0 - 2.0 * FILTER_REACH as f32 / 1024.0) / (1.0 - 2.0 * SOFT_REACH as f32 / 1024.0);
+        assert!((soft_shape.half_tan - shape.half_tan * ratio).abs() < 1e-6);
+        let view = TileView::of(&soft, 0, at, 1024, 0);
+        let hard_view = TileView::of(&hard, 0, at, 1024, 0);
+        assert_eq!(view.view_proj, hard_view.view_proj);
+        assert_eq!(view.texel_per_meter, hard_view.texel_per_meter);
+    }
+
+    #[test]
     fn the_tile_projection_gives_the_light_space_distance_of_a_stored_depth() {
         let light = spot([0.0, -1.0, 0.0], 0.5);
         let at = [2.0, 5.0, -1.0];
-        let view = TileView::of(&light, 0, at, 256);
+        let view = TileView::of(&light, 0, at, 256, 0);
         let m = &view.view_proj;
         let row_z = [m[2], m[6], m[10]];
         let row_w = [m[3], m[7], m[11]];
@@ -1699,7 +1736,7 @@ mod tests {
         light.kind = kind::POINT;
         let at = [1.0, 2.0, 3.0];
         for (face, direction) in FACE_DIRECTIONS.iter().enumerate() {
-            let view = TileView::of(&light, face as u32, at, 512);
+            let view = TileView::of(&light, face as u32, at, 512, 0);
             // Straight along the face lands in the middle, and the edge of a quarter turn inside.
             let ahead: [f32; 3] = std::array::from_fn(|k| at[k] + direction[k] * 3.0);
             let [x, y, _] = project(&view.view_proj, ahead);
@@ -1719,7 +1756,7 @@ mod tests {
         light.kind = kind::POINT;
         let at = [3.0, -1.0, 2.0];
         let views: Vec<TileView> = (0..POINT_FACES as u32)
-            .map(|face| TileView::of(&light, face, at, 256))
+            .map(|face| TileView::of(&light, face, at, 256, 0))
             .collect();
         // Directions over a sphere, the cube's edges and corners among them.
         let steps = [-1.0, -0.99, -0.5, -0.1, 0.0, 0.1, 0.5, 0.99, 1.0];
@@ -1752,7 +1789,7 @@ mod tests {
 
     #[test]
     fn wide_cones_stop_at_the_steepest_tile_and_vertical_lights_have_axes() {
-        let view = TileView::of(&spot([0.0, 1.0, 0.0], 1.5), 0, [0.0; 3], 1024);
+        let view = TileView::of(&spot([0.0, 1.0, 0.0], 1.5), 0, [0.0; 3], 1024, 0);
         assert!(view.view_proj.iter().all(|v| v.is_finite()));
         let half_tan = MAX_HALF_ANGLE.tan() / inside(1024);
         assert!((view.texel_per_meter - 2.0 * half_tan / 1024.0).abs() < 1e-6);
@@ -1773,7 +1810,7 @@ mod tests {
         let mut light = spot([0.0; 3], 0.0);
         light.kind = kind::POINT;
         let faces: Vec<TileShape> = (0..POINT_FACES as u32)
-            .map(|face| TileShape::of(&light, face, 512))
+            .map(|face| TileShape::of(&light, face, 512, 0))
             .collect();
         let touched = |center: [f32; 3], radius: f32| -> Vec<usize> {
             (0..POINT_FACES)
@@ -1800,14 +1837,14 @@ mod tests {
         // 5 m behind the camera, the light reaches 5 m into the view through its -z face alone.
         let behind = [0.0, 0.0, 5.0];
         let met: Vec<u32> = (0..POINT_FACES as u32)
-            .filter(|&f| TileShape::of(&light, f, 512).meets(behind, 10.0, &frustum))
+            .filter(|&f| TileShape::of(&light, f, 512, 0).meets(behind, 10.0, &frustum))
             .collect();
         assert_eq!(met, [5]);
         // In front of the camera, every face meets the view.
         let ahead = [0.0, 0.0, -20.0];
         assert!(
             (0..POINT_FACES as u32)
-                .all(|f| TileShape::of(&light, f, 512).meets(ahead, 10.0, &frustum))
+                .all(|f| TileShape::of(&light, f, 512, 0).meets(ahead, 10.0, &frustum))
         );
     }
 

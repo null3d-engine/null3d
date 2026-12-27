@@ -5198,7 +5198,10 @@ const POOL_RANGE = 12;
 const POOL_LUMEN = 45;
 /** The lamps nearest the camera that also cast a soft shadow down their street. */
 const SHADOWED_LAMPS = 2;
-/** The share of a lamp's light that its shadowed spot contributes. */
+/**
+ * The share of a shadowed lamp's light that its spot contributes. The point fill keeps the rest,
+ * so the two lights together give the lamp's light as it was and the night keeps its look.
+ */
 const SHADOWED_SHARE = 0.35;
 /** The soft edge's angle across the lamp's glowing globe, in radians. */
 const SHADOWED_ANGLE = 0.08;
@@ -5320,8 +5323,10 @@ function createTownNight(ctx: SketchContext, count = POOL_COUNT): TownNight & Ni
 			color: [...LAMP_GLOW],
 			intensity: 0,
 			range: POOL_RANGE,
-			angle: 1.15,
-			penumbra: 0.6,
+			// The cone holds the whole ground pool, so the spot and the point fill together give
+			// the lamp's light as one point light did.
+			angle: 1.5,
+			penumbra: 0.05,
 			castShadows: true,
 			shadow: { angularSize: SHADOWED_ANGLE },
 		}),
@@ -5369,7 +5374,10 @@ function createTownNight(ctx: SketchContext, count = POOL_COUNT): TownNight & Ni
 				}
 				light.setVisible(true);
 				light.setPosition(place.x, place.y + 3.8, place.z);
-				light.setIntensity(POOL_LUMEN * lamps * place.share);
+				// A shadowed lamp's point fill takes the share that its spot gives, so the pair
+				// lights the street as one lamp did.
+				const fill = i < shadowed.length ? 1 / (1 + SHADOWED_SHARE) : 1;
+				light.setIntensity(POOL_LUMEN * lamps * place.share * fill);
 			}
 			for (let i = 0; i < shadowed.length; i++) {
 				const light = shadowed[i] as SpotLight;
@@ -5380,7 +5388,9 @@ function createTownNight(ctx: SketchContext, count = POOL_COUNT): TownNight & Ni
 				}
 				light.setVisible(true);
 				light.setPosition(place.x, place.y + 3.8, place.z);
-				light.setIntensity(POOL_LUMEN * lamps * place.share * SHADOWED_SHARE);
+				light.setIntensity(
+					(POOL_LUMEN * lamps * place.share * SHADOWED_SHARE) / (1 + SHADOWED_SHARE),
+				);
 			}
 		},
 	};

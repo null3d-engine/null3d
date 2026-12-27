@@ -4,11 +4,12 @@
 // clouds cast shadows (`sun-join.ts`), so other pages download neither.
 //
 // The shader file is a build of the library's shadow functions in their SUN_JOIN form. A join gives
-// a shader every item there whose name starts with `sun_soft_` or `lamp_soft_`, and the functions
+// a shader the items there whose name starts with `sun_soft_` or `lamp_soft_`, and the functions
 // that `REPLACED` names in place of the shader's own. Those items call the shader's other shadow
 // functions, so a join first checks that the shader has each of them with the same text. It finds
 // every item by its name and refuses a shader that lacks one, so a shader never draws with a part of
-// the join. A shader without local lights takes only the sun's part.
+// the join. A shader without local lights takes only the sun's part; a shader without the sun's
+// lookup takes only the lamp's part and the functions that it reads.
 
 import type { GlslStage, ShaderVariants } from '../generated/shaders';
 
@@ -124,6 +125,11 @@ export class SunJoiner {
 	join(source: string): string {
 		const host = itemsOf(source, FUNCTION);
 		const local = host.has(LOCAL);
+		// A shader that reads the sun's shadow (even one that lacks the lookup itself) takes the
+		// sun's part and is refused if it does not fit. A shader with only a lamp lookup takes only
+		// the functions that its lamp lookup reads.
+		const localOnly = local && !host.has(ENTRY) && !host.has(MIXED);
+		const reachable = localOnly ? this.reachableFrom(LOCAL) : undefined;
 		const refuse = (why: string): never => {
 			throw new Error(`the soft shadow edges do not fit a shader: ${why}`);
 		};
@@ -134,8 +140,16 @@ export class SunJoiner {
 		if (!settings || !this.settings.startsWith(members)) refuse(`its ${SETTINGS} are other ones`);
 		const { text: old, at: start } = settings as Item;
 		const constants = itemsOf(source, CONSTANT);
+		const used = new Set<string>();
+		if (reachable)
+			for (const name of reachable)
+				for (const word of this.functions.get(name)?.text.match(NAMES) ?? []) used.add(word);
 		for (const [name, text] of this.shared)
-			if (constants.get(name)?.text !== text && !(name === 'LOCAL_BIAS_FLOOR' && !local))
+			if (
+				(!reachable || used.has(name)) &&
+				constants.get(name)?.text !== text &&
+				!(name === 'LOCAL_BIAS_FLOOR' && !local)
+			)
 				refuse(`its constant ${name} is another one`);
 		const fixed = plain(this.functions.get(FIXED)?.text ?? '').replaceAll(FIXED, ENTRY);
 		// GLSL declares a struct before the struct that holds it, so the join's own come first.
@@ -145,6 +159,7 @@ export class SunJoiner {
 		// before its callers, and the join's build keeps that order.
 		let waiting = '';
 		for (const [name, item] of this.functions) {
+			if (reachable && !reachable.has(name)) continue;
 			if (OWN.test(name)) {
 				if (!local && LAMP_OWN.test(name)) continue;
 				waiting += `${item.text}\n\n`;
@@ -165,6 +180,21 @@ export class SunJoiner {
 			if (name === LOCAL) break;
 		}
 		return joined + source.slice(copied);
+	}
+
+	/** The functions of the join's file that `start` reads, directly or through other functions. */
+	private reachableFrom(start: string): Set<string> {
+		const seen = new Set<string>([start]);
+		const queue = [start];
+		while (queue.length > 0) {
+			const text = this.functions.get(queue.pop() as string)?.text ?? '';
+			for (const word of text.match(NAMES) ?? [])
+				if (this.functions.has(word) && !seen.has(word)) {
+					seen.add(word);
+					queue.push(word);
+				}
+		}
+		return seen;
 	}
 
 	/**
@@ -196,6 +226,9 @@ export class SunJoiner {
 
 	/** A fragment shader of WebGL2 with the soft edges, which fetch the shadow map's texels. */
 	joinStage(stage: GlslStage): GlslStage {
+		// A shader that reads no sun shadow keeps its cascades as the depth texture that its own sun
+		// lookup reads, so only a joined sun changes the shadow map's declaration.
+		if (!stage.source.includes(ENTRY)) return { ...stage, source: this.join(stage.source) };
 		const isMap = (texture: { group: number; binding: number }) =>
 			texture.group === SHADOW_MAP.group && texture.binding === SHADOW_MAP.binding;
 		const map = stage.textures.find(isMap);

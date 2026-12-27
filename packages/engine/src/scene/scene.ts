@@ -4132,7 +4132,7 @@ function propertyPath(
 export class Scene implements ViewHolder {
 	/** @internal The scene API's checks and errors, for code that loads on first use. */
 	readonly checks: SceneChecks = SCENE_CHECKS;
-	/** @internal Asks for the code of the soft edges of the sun's shadow. */
+	/** @internal Asks for the code of the soft edges of shadows. */
 	needSoftSun: () => void = () => {};
 	/** @internal Asks for the code that reads the shadows of the sky's clouds. */
 	needCloudShadows: () => void = () => {};

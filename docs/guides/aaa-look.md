@@ -104,7 +104,7 @@ The numbers are a first guess. Set them on full-size pictures of your own scene.
 | Light maps | Fixed light on fixed walls, such as an interior | `assets.loadLightMap` ([Baked light](../api/assets.md#baked-light)) |
 | Reflection probes | Rooms, shaded streets and polished objects | `scene.createReflectionProbe` ([Reflection probes](../api/environment.md#reflection-probes)) |
 | Sun shadows | Every sunlit scene | `castShadows: true` on the directional light ([Shadows](../concepts/shadows.md)) |
-| Shadow edges that soften with distance | Tall objects in sun | `shadow: { angularSize: 0.0093 }` ([Soft edges](../concepts/shadows.md#soft-edges-that-follow-the-distance)) |
+| Shadow edges that soften with distance | Tall objects in sun, and street lamps | `shadow: { angularSize: 0.0093 }` on the sun, or about `0.06` on a lamp ([Soft edges](../concepts/shadows.md#soft-edges-that-follow-the-distance)) |
 | Ground that casts its own shadow | Ground meshes that are open sheets, over a cellar or under a low sun. Terrain does it by itself | `shadowSide: 'both'` on the ground's material ([Ground that casts shadows](../concepts/shadows.md#ground-that-casts-shadows)) |
 | Simple shapes that cast the shadow of detailed ones | Trees and models with many triangles | `colorWrite: false`, `depthWrite: false` and `shadowSide: 'both'` on the simple shape's material ([Objects that only cast shadows](../api/materials.md#objects-that-only-cast-shadows)) |
 | Contact shadows | Small objects on the ground | On with the sun's shadows. `contactDistance` sets the reach ([Contact shadows](../concepts/shadows.md#contact-shadows)) |
@@ -216,7 +216,7 @@ Some people get sick from motion on the screen. Turn camera shake and motion blu
 
 You do not write a lighter version of the scene. The presets do this work:
 
-- **Low** turns off ambient occlusion, contact shadows, volumetric light and screen-space reflections. It also turns off screen-space bounce light, depth of field, relief, soft particles and the soft edges of sun shadows.
+- **Low** turns off ambient occlusion, contact shadows, volumetric light and screen-space reflections. It also turns off screen-space bounce light, depth of field, relief, soft particles and the soft edges of shadows.
 - **Medium** draws them all but ambient occlusion. On WebGPU, it also leaves contact shadows and screen-space bounce light off.
 - **High and Ultra** draw them all. Only these two march the clouds, blur the light under skin and draw the shadows of point lights.
 

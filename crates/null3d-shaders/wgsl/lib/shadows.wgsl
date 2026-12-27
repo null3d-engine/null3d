@@ -838,16 +838,38 @@ fn light_shadow(
 #ifdef SUN_JOIN
     let angular = lamp_soft_angular(first);
     if angular > 0.0 && shadows.tiles.kernel.w > 0.5 {
-        return mix(1.0, lamp_soft_shadow(tile, clip, ndc.z, uv, params, angular, gap), intensity);
+        // A material that casts both faces passes no triangle normal, so its plane takes the
+        // mesh's normal instead.
+        let plane_normal = select(mesh_normal, face_normal, dot(face_normal, face_normal) > 1e-6);
+        return mix(
+            1.0,
+            lamp_soft_shadow(
+                tile,
+                relative,
+                clip,
+                ndc.z,
+                uv,
+                params,
+                plane_normal,
+                to_light,
+                angular,
+                gap,
+            ),
+            intensity,
+        );
     }
 #endif
     return mix(1.0, filtered(shadows.tiles.kernel, uv, tile, ndc.z), intensity);
 }
 
 #ifdef SUN_JOIN
-/// The taps of the fixed disc that searches for the casters of a soft lamp shadow. Twelve places
-/// over the search disc find the nearer casters without missing a small one often.
+/// The taps of the wide disc that searches for the casters of a soft lamp shadow: twelve places
+/// spread evenly over the search disc.
 const LAMP_SOFT_SEARCH_TAPS: u32 = 12u;
+/// The near taps of a soft lamp shadow's blocker search, on a ring around the receiver at
+/// `LAMP_SOFT_LEAST_TEXELS`: they cover the hole at the centre of the wide disc, so a narrow
+/// caster over the receiver meets a tap.
+const LAMP_SOFT_NEAR_TAPS: u32 = 4u;
 /// The least gap, in meters, that a blocker in a soft lamp shadow counts: one that touches the
 /// receiver does not make its edge wider than a texel.
 const LAMP_SOFT_LEAST_GAP: f32 = 0.01;
@@ -857,6 +879,15 @@ const LAMP_SOFT_GAP: f32 = 20.0;
 const LAMP_SOFT_RADIUS: f32 = 0.5;
 /// The smallest radius of a soft lamp's disc, in texels of the tile.
 const LAMP_SOFT_LEAST_TEXELS: f32 = 1.7;
+/// The steepest that a soft lamp receiver's plane rises toward the light, as the tangent of its
+/// angle to the tile's view: a steeper surface takes this slope.
+const LAMP_SOFT_PLANE_SLOPE: f32 = 10.0;
+/// How far, in meters, a soft lamp receiver's plane lies toward the light of the surface, which
+/// covers the rounding of the stored depths.
+const LAMP_SOFT_PLANE_MARGIN: f32 = 0.01;
+/// The most that a caster's back face moves toward the light, in meters (`CASTER_OFFSET_MAX`),
+/// which the margin of a receiver's plane also covers where the receiver casts both faces.
+const LAMP_SOFT_CASTER_MARGIN: f32 = 0.05;
 
 /// The angular size of the light that tile `tile` belongs to, from the packed angular values.
 fn lamp_soft_angular(tile: u32) -> f32 {
@@ -894,19 +925,160 @@ fn lamp_soft_turn(turn: vec2f) -> vec2f {
     );
 }
 
+/// The plane of a soft lamp receiver in the texels of a tile: where the receiver lies, in texels
+/// from the tile's corner, its distance along the tile's view axis there less a margin toward the
+/// light, and how that distance changes per texel along each axis.
+struct LampSoftPlane {
+    at: vec2f,
+    axis: f32,
+    slope: vec2f,
+}
+
+/// The distance along the tile's view axis at the texel center `center` on a receiver's plane.
+fn lamp_soft_plane_axis(plane: LampSoftPlane, center: vec2f) -> f32 {
+    return plane.axis + dot(center - plane.at, plane.slope);
+}
+
+/// The plane of a soft lamp receiver (`LampSoftPlane`) in tile `tile`: through the receiver's
+/// point `relative` before the light's biases move it, with unit normal `normal`, less a margin
+/// toward the light, its distance along the tile's view axis changing as the surface tilts across
+/// the tile. `to_light` is the unit direction toward the light, `gap` its distance from the
+/// receiver, `texel_per_meter` the light's tile value and `size` the texels on each side of the
+/// tile. Each row of the tile's perspective matrix gives one clip coordinate of a step along the
+/// surface; requiring the step to lie in the surface's plane and solving for the change of the
+/// axis distance against the change of the clip x and y coordinates gives the slopes. A surface
+/// nearly edge-on to the view stops at `LAMP_SOFT_PLANE_SLOPE`. A plane that cannot be formed
+/// lies beyond every depth, so every comparison keeps the receiver's own depth.
+fn lamp_soft_plane(
+    tile: u32,
+    relative: vec3f,
+    normal: vec3f,
+    to_light: vec3f,
+    gap: f32,
+    texel_per_meter: f32,
+    size: f32,
+) -> LampSoftPlane {
+    let m = shadows.tiles.view_proj[tile];
+    let clip = m * vec4f(relative, 1.0);
+    let q = clip.xy / max(clip.w, 1e-4);
+    if clip.w <= 1e-4 || abs(q.x) > 1.25 || abs(q.y) > 1.25 || dot(normal, normal) < 1e-12 {
+        return LampSoftPlane(vec2f(0.0), 1e30, vec2f(0.0));
+    }
+    let row_x = vec3f(m[0].x, m[1].x, m[2].x);
+    let row_y = vec3f(m[0].y, m[1].y, m[2].y);
+    let row_w = vec3f(m[0].w, m[1].w, m[2].w);
+    var flip = vec2f(0.5, -0.5);
+#ifdef WEBGL2
+    // WebGL2 keeps the rows of a drawn texture bottom first.
+    flip.y = 0.5;
+#endif
+    let at = (q * flip + 0.5) * size;
+    let texel = texel_per_meter * gap;
+    let margin = (LAMP_SOFT_PLANE_MARGIN + min(texel, LAMP_SOFT_CASTER_MARGIN)) * abs(dot(row_w, to_light));
+    // Along a step `step` that lies in the surface (dot(normal, step) = 0), the clip x and y
+    // coordinates change by `(a_x . step) / w` and `(a_y . step) / w`, and the axis distance
+    // `w` by `row_w . step`. Solving `w row_w = t_x a_x + t_y a_y + mu normal` gives the axis
+    // distance's change per unit of clip x and y.
+    let a_x = row_x - q.x * row_w;
+    let a_y = row_y - q.y * row_w;
+    let b = clip.w * row_w;
+    let det = dot(a_x, cross(a_y, normal));
+    if abs(det) < 1e-12 {
+        return LampSoftPlane(at, clip.w - margin, vec2f(0.0));
+    }
+    var slope = vec2f(
+        dot(b, cross(a_y, normal)) / (det * flip.x * size),
+        dot(a_x, cross(b, normal)) / (det * flip.y * size),
+    );
+    let rate = length(slope) / max(texel, 1e-6);
+    slope *= min(1.0, LAMP_SOFT_PLANE_SLOPE / max(rate, 1e-6));
+    return LampSoftPlane(at, clip.w - margin, slope);
+}
+
+/// The search's counts for the texel that holds stored depth `stored`: the root of the blocker's
+/// gap to the receiver and one over that root where the texel lies closer to the light than the
+/// receiver's reference distance by more than `least_axis`, and zero otherwise. `projection` gives
+/// the tile's distance along its view axis from a stored depth (`lamp_soft_projection`), and
+/// `ratio` is the receiver's gap over its axis distance, which turns a distance along the axis
+/// into meters.
+fn lamp_soft_blocker(
+    stored: f32,
+    projection: vec2f,
+    reference: f32,
+    least_axis: f32,
+    ratio: f32,
+) -> vec2f {
+    let away = reference - lamp_soft_axis(stored, projection);
+    if away <= least_axis {
+        return vec2f(0.0);
+    }
+    let gap = away * max(ratio, 1e-4);
+    let root = sqrt(max(gap, LAMP_SOFT_LEAST_GAP));
+    return vec2f(root, 1.0 / root);
+}
+
+/// The share of a soft lamp's light that reaches a point at `uv` in tile `tile` of `size` texels,
+/// with `depth` the receiver's biased depth and `plane` its receiver plane: the four texels around
+/// the point compare with the receiver plane's depth at each texel's center, or with the receiver's
+/// own depth where that lies nearer the light, with linear weights, as the sun's filter compares
+/// its cascade's texels (`sun_texels`). `projection` is the tile's (`lamp_soft_projection`).
+fn lamp_soft_lit(
+    uv: vec2f,
+    tile: u32,
+    depth: f32,
+    plane: LampSoftPlane,
+    projection: vec2f,
+    size: f32,
+) -> f32 {
+    let at = uv * size - 0.5;
+    let first = floor(at);
+    let s = at - first;
+    let part = vec4f(
+        (1.0 - s.x) * (1.0 - s.y),
+        s.x * (1.0 - s.y),
+        (1.0 - s.x) * s.y,
+        s.x * s.y,
+    );
+    let stored = tile_stored(first, tile, size);
+    let last = vec2f(size - 1.0);
+    let near = clamp(first, vec2f(0.0), last);
+    let far = clamp(first + 1.0, vec2f(0.0), last);
+    let half = vec2f(0.5);
+    let a0 = max(lamp_soft_plane_axis(plane, near + half), 1e-6);
+    let a1 = max(lamp_soft_plane_axis(plane, vec2f(far.x, near.y) + half), 1e-6);
+    let a2 = max(lamp_soft_plane_axis(plane, vec2f(near.x, far.y) + half), 1e-6);
+    let a3 = max(lamp_soft_plane_axis(plane, far + half), 1e-6);
+    let references = max(
+        vec4f(depth),
+        vec4f(
+            projection.y / a0 - projection.x,
+            projection.y / a1 - projection.x,
+            projection.y / a2 - projection.x,
+            projection.y / a3 - projection.x,
+        ),
+    );
+    return dot(part, step(stored, references));
+}
+
 /// How much of a point or spot light reaches a receiver at `clip` through the tile `tile` of the
-/// shadow atlas, with a soft edge whose radius follows the gap to the casters. `uv` is the
-/// receiver's place in the tile, `depth` its depth there, `params` the light's tile values,
-/// `angular` its angular size in radians, and `gap` its distance from the light in meters. A
-/// fixed disc of `LAMP_SOFT_SEARCH_TAPS` texel loads finds the mean gap of the blockers, the
-/// golden-angle disc of `shadows.tiles.kernel.w` comparison taps blends the edge, and the width
-/// stops at the tile's taps and the edge's cap.
+/// shadow atlas, with a soft edge whose radius follows the gap to the casters. `relative` is the
+/// receiver's point relative to the camera before the light's biases move it, `depth` its biased
+/// depth at `uv`, `params` the light's tile values, `normal` the unit normal of the receiver's
+/// surface, `to_light` the unit direction toward the light, `angular` the light's angular size in
+/// radians, and `gap` its distance from the light in meters. One texel at the receiver's own place
+/// and four on a ring around it, then a wide disc of `LAMP_SOFT_SEARCH_TAPS` loads, find the mean
+/// gap of the blockers against the receiver's plane; the golden-angle disc of
+/// `shadows.tiles.kernel.w` taps blends the edge against that plane; and the width stops at the
+/// tile's taps and the edge's cap.
 fn lamp_soft_shadow(
     tile: u32,
+    relative: vec3f,
     clip: vec4f,
     depth: f32,
     uv: vec2f,
     params: vec4f,
+    normal: vec3f,
+    to_light: vec3f,
     angular: f32,
     gap: f32,
 ) -> f32 {
@@ -919,27 +1091,44 @@ fn lamp_soft_shadow(
     let texel = max(params.x * axis, 1e-6);
     let ratio = gap / axis;
     let projection = lamp_soft_projection(tile);
+    let plane = lamp_soft_plane(tile, relative, normal, to_light, gap, params.x, size);
     let reach_texels = max(slope / max(params.x, 1e-6), LAMP_SOFT_LEAST_TEXELS);
     let search_texels = min(reach_texels, 0.5 * f32(taps));
     let least_axis = LAMP_SOFT_LEAST_GAP / max(ratio, 1e-4);
     let at = uv * size;
     let last = vec2f(size - 1.0);
-    var turn = vec2f(1.0, 0.0);
     var gaps = 0.0;
     var hidden = 0.0;
+    // One texel at the receiver's own place: a narrow caster over the receiver is stored there.
+    let centre = clamp(floor(at), vec2f(0.0), last);
+    let centre_stored = textureLoad(shadow_atlas, vec2i(centre), tile, 0).x;
+    let centre_reference = min(axis, lamp_soft_plane_axis(plane, centre + vec2f(0.5)));
+    let centre_found = lamp_soft_blocker(centre_stored, projection, centre_reference, least_axis, ratio);
+    gaps += centre_found.x;
+    hidden += centre_found.y;
+    // Four texels on a ring at the filter's own reach, at the corners of its square.
+    let ring = LAMP_SOFT_LEAST_TEXELS * vec2f(0.70710678, -0.70710678);
+    var side = vec2f(1.0, 1.0);
+    for (var k = 0u; k < LAMP_SOFT_NEAR_TAPS; k++) {
+        let place = clamp(floor(at + side * ring), vec2f(0.0), last);
+        side = vec2f(side.y, -side.x);
+        let stored = textureLoad(shadow_atlas, vec2i(place), tile, 0).x;
+        let reference = min(axis, lamp_soft_plane_axis(plane, place + vec2f(0.5)));
+        let found = lamp_soft_blocker(stored, projection, reference, least_axis, ratio);
+        gaps += found.x;
+        hidden += found.y;
+    }
+    // The wide disc: places spread evenly over its area, so a far caster is met wherever it lies.
+    var turn = vec2f(1.0, 0.0);
     for (var k = 0u; k < LAMP_SOFT_SEARCH_TAPS; k++) {
         let out = sqrt((f32(k) + 0.5) / f32(LAMP_SOFT_SEARCH_TAPS));
         let place = clamp(floor(at + turn * (out * search_texels)), vec2f(0.0), last);
         turn = lamp_soft_turn(turn);
         let stored = textureLoad(shadow_atlas, vec2i(place), tile, 0).x;
-        let blocker_axis = lamp_soft_axis(stored, projection);
-        let away = axis - blocker_axis;
-        if away > least_axis {
-            let gap_b = away * max(ratio, 1e-4);
-            let root = sqrt(max(gap_b, LAMP_SOFT_LEAST_GAP));
-            gaps += root;
-            hidden += 1.0 / root;
-        }
+        let reference = min(axis, lamp_soft_plane_axis(plane, place + vec2f(0.5)));
+        let found = lamp_soft_blocker(stored, projection, reference, least_axis, ratio);
+        gaps += found.x;
+        hidden += found.y;
     }
     if hidden < 1e-4 {
         return 1.0;
@@ -952,12 +1141,12 @@ fn lamp_soft_shadow(
     let low = vec2f(texel_uv * 0.5);
     let high = vec2f(1.0 - texel_uv * 0.5);
     var sum = 0.0;
-    var ring = vec2f(1.0, 0.0);
+    var ring_turn = vec2f(1.0, 0.0);
     for (var k = 0u; k < taps; k++) {
         let out = sqrt((f32(k) + 0.5) / f32(taps));
-        let place = clamp(uv + ring * (out * radius_uv), low, high);
-        ring = lamp_soft_turn(ring);
-        sum += tile_lit(place, tile, depth, size);
+        let place = clamp(uv + ring_turn * (out * radius_uv), low, high);
+        ring_turn = lamp_soft_turn(ring_turn);
+        sum += lamp_soft_lit(place, tile, depth, plane, projection, size);
     }
     return sum / f32(taps);
 }

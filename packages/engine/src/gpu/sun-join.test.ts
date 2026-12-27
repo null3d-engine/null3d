@@ -72,6 +72,26 @@ async function lampHost(kind: 'wgsl' | 'glsl'): Promise<ShaderVariants[string]> 
 	throw new Error(`no built ${kind} module receives both sun and lamp shadows`);
 }
 
+/** The smallest built build of `kind` that reads a lamp's shadow and not the sun's. */
+async function lampOnlyHost(kind: 'wgsl' | 'glsl'): Promise<ShaderVariants[string]> {
+	const textOf = (build: ShaderVariants[string]) =>
+		kind === 'wgsl'
+			? [build.wgsl?.source ?? '']
+			: Object.values(build.glsl ?? {}).map((program) => program.fragment.source);
+	const files = builtModules(FOLDER)
+		.filter((name) => name.includes(kind))
+		.sort((a, b) => statSync(join(FOLDER, a)).size - statSync(join(FOLDER, b)).size);
+	for (const name of files) {
+		const text = readFileSync(join(FOLDER, name), 'utf8');
+		if (!text.includes(' light_shadow(')) continue;
+		for (const build of Object.values(await buildsOf(name)))
+			for (const source of textOf(build))
+				if (/ light_shadow\(/.test(source) && !source.includes(' sun_shadow_unmixed('))
+					return build;
+	}
+	throw new Error(`no built ${kind} module receives a lamp's shadow alone`);
+}
+
 /** The text of the function `name` in a built shader. */
 function functionOf(source: string, name: string): string {
 	const text = new RegExp(
@@ -136,6 +156,23 @@ describe('the soft edge of a point or spot lamp', () => {
 		) as GlslProgram;
 		const glslJoined = joiners.glsl.joinStage(glsl.fragment);
 		expect(glslJoined.source).toContain('lamp_soft_shadow(');
+	});
+
+	test('join a shader with a lamp lookup alone with the lamp part and its helpers', async () => {
+		const wgsl = (await lampOnlyHost('wgsl')).wgsl as WgslShader;
+		const joined = joiners.wgsl.join(wgsl.source);
+		expect(joined).toContain('fn lamp_soft_shadow(');
+		expect(joined).toContain('fn lamp_soft_plane(');
+		expect(joined).not.toContain('fn sun_soft_fixed(');
+		expect(functionOf(joined, 'light_shadow')).toContain('lamp_soft_shadow(');
+		const glsl = Object.values((await lampOnlyHost('glsl')).glsl ?? {}).find((program) =>
+			/ light_shadow\(/.test(program.fragment.source),
+		) as GlslProgram;
+		const stage = joiners.glsl.joinStage(glsl.fragment);
+		expect(stage.source).toContain('lamp_soft_shadow(');
+		// The shader reads no sun shadow, so its cascades stay a depth texture with a comparison
+		// sampler and the shadow map's binding does not change.
+		expect(stage.source).toContain('sampler2DArrayShadow');
 	});
 });
 
