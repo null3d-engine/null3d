@@ -1173,7 +1173,7 @@ describe('the two drawings of the Firefox render-scale picture', () => {
 			matched: second,
 			share: 0,
 			shares: [
-				{ reference: primary, share: 0.004548611111111111 },
+				{ reference: primary, share: 0.002361111111111111 },
 				{ reference: second, share: 0 },
 			],
 		});
@@ -1202,7 +1202,7 @@ describe('the two drawings of the Firefox render-scale picture', () => {
 			'of pixels differ from the closest accepted drawing linux/webgl2/render-scale-75-fxaa.2.png, and at most 0.100% may',
 		);
 		expect(problem).toContain(`${second} 2.776%`);
-		expect(problem).toContain(`${primary} 3.231%`);
+		expect(problem).toContain(`${primary} 2.979%`);
 	});
 
 	it("fails a fringe added to the image's last rows and columns", () => {
