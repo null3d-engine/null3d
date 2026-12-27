@@ -21,6 +21,8 @@ export const SHORE_TEXELS = 256;
 export const SHORE_DEPTH_LIMIT = 32;
 /** The greatest travel time the map stores, in seconds. */
 export const SHORE_TAU_LIMIT = 60;
+/** The share of the map's width and height over which its border fades the shore to nothing. */
+export const SHORE_EDGE_FADE = 0.06;
 /** How far below the waterline the surf mesh reaches, in meters of depth. */
 const SURF_LAND = 0.2;
 /** The meters of depth past the break where the surf mesh hands the water back to the sea. */
@@ -79,7 +81,10 @@ export interface ShoreMap {
 	readonly height: number;
 	/** The meters that one texel covers, as [x, z]. */
 	readonly cell: readonly [x: number, z: number];
-	/** The map's four numbers a texel: depth, shore normal x and z, and travel time from the waterline. */
+	/**
+	 * The map's texture data: four numbers a texel, with the depth in the first, the travel time from
+	 * the waterline in the second, and zeros in the other two, which the texture format requires.
+	 */
 	readonly data: Float32Array;
 }
 
@@ -168,29 +173,12 @@ export function bakeShoreMap(
 	const cellZ = size[1] / height;
 	const count = width * height;
 	const depth = new Float32Array(count);
-	const normal = new Float32Array(count * 2);
 	for (let y = 0; y < height; y++)
 		for (let x = 0; x < width; x++) {
 			const value = depthAt(origin[0] + (x + 0.5) * cellX, origin[1] + (y + 0.5) * cellZ);
 			depth[y * width + x] = Number.isFinite(value)
 				? Math.min(Math.max(value, -SHORE_DEPTH_LIMIT), SHORE_DEPTH_LIMIT)
 				: SHORE_DEPTH_LIMIT;
-		}
-	// The shore normal is the rise of the depth, which points to the deeper water.
-	const depthAt2 = (x: number, y: number): number =>
-		depth[
-			Math.min(Math.max(y, 0), height - 1) * width + Math.min(Math.max(x, 0), width - 1)
-		] as number;
-	for (let y = 0; y < height; y++)
-		for (let x = 0; x < width; x++) {
-			const at = y * width + x;
-			const gx = (depthAt2(x + 1, y) - depthAt2(x - 1, y)) / (2 * cellX);
-			const gz = (depthAt2(x, y + 1) - depthAt2(x, y - 1)) / (2 * cellZ);
-			const length = Math.hypot(gx, gz);
-			if (length > 1e-6) {
-				normal[at * 2] = gx / length;
-				normal[at * 2 + 1] = gz / length;
-			}
 		}
 	// The travel time: zero on land and at the waterline, then the least time to reach each texel
 	// from its settled neighbours, faster over deep water. Sweeps in opposite directions settle
@@ -237,9 +225,7 @@ export function bakeShoreMap(
 	const data = new Float32Array(count * 4);
 	for (let i = 0; i < count; i++) {
 		data[i * 4] = depth[i] as number;
-		data[i * 4 + 1] = normal[i * 2] as number;
-		data[i * 4 + 2] = normal[i * 2 + 1] as number;
-		data[i * 4 + 3] = Math.min(Math.max(tau[i] as number, 0), SHORE_TAU_LIMIT);
+		data[i * 4 + 1] = Math.min(Math.max(tau[i] as number, 0), SHORE_TAU_LIMIT);
 	}
 	return { origin, size, width, height, cell: [cellX, cellZ], data };
 }
@@ -247,7 +233,8 @@ export function bakeShoreMap(
 /** A scratch for the map's numbers, so a read in a frame makes no object. */
 const read = new Float32Array(4);
 
-/** The map's four numbers at a world point, linearly sampled, with the nearest texel past its edges.
+/** The map's four numbers at a world point, linearly sampled, with the nearest texel past its edges:
+ * depth, travel time and the two zeros that fill the texture row.
  *
  * @category api/water
  */
@@ -281,13 +268,14 @@ export function shoreAt(
  * @category api/water
  */
 export function shoreEdge(x: number, z: number, map: ShoreMap): number {
+	if (!(map.size[0] > 0) || !(map.size[1] > 0)) return 0;
 	const u = (x - map.origin[0]) / map.size[0];
 	const v = (z - map.origin[1]) / map.size[1];
 	return (
-		smoothstep(0, 0.12, u) *
-		smoothstep(0, 0.12, 1 - u) *
-		smoothstep(0, 0.12, v) *
-		smoothstep(0, 0.12, 1 - v)
+		smoothstep(0, SHORE_EDGE_FADE, u) *
+		smoothstep(0, SHORE_EDGE_FADE, 1 - u) *
+		smoothstep(0, SHORE_EDGE_FADE, v) *
+		smoothstep(0, SHORE_EDGE_FADE, 1 - v)
 	);
 }
 
@@ -318,11 +306,12 @@ export function shoreWaveAt(
 	time: number,
 	shape: ShoreShape,
 ): number {
+	if (!(map.size[0] > 0) || !(map.size[1] > 0)) return 0;
 	if (x < map.origin[0] || z < map.origin[1]) return 0;
 	if (x > map.origin[0] + map.size[0] || z > map.origin[1] + map.size[1]) return 0;
 	shoreAt(map, x, z, read);
 	const depth = read[0] as number;
-	const tau = read[3] as number;
+	const tau = read[1] as number;
 	if (depth <= 0 || tau >= SHORE_TAU_LIMIT) return 0;
 	const growth = Math.min(
 		Math.max(0.6 * (Math.max(shape.breakDepth, 0.1) / Math.max(depth, 0.08)) ** 0.25, 0.6),
@@ -347,11 +336,12 @@ export function shoreBreakAt(
 	time: number,
 	shape: ShoreShape,
 ): number {
+	if (!(map.size[0] > 0) || !(map.size[1] > 0)) return 0;
 	if (x < map.origin[0] || z < map.origin[1]) return 0;
 	if (x > map.origin[0] + map.size[0] || z > map.origin[1] + map.size[1]) return 0;
 	shoreAt(map, x, z, read);
 	const depth = read[0] as number;
-	const tau = read[3] as number;
+	const tau = read[1] as number;
 	if (depth <= 0 || depth >= shape.breakDepth || tau >= SHORE_TAU_LIMIT) return 0;
 	const turn = shoreTurn(x, z, tau, time, shape.period);
 	const breaking = smoothstep(shape.breakDepth, shape.breakDepth * 0.45, depth);
@@ -392,7 +382,9 @@ export function washNow(x: number, z: number, time: number, shape: ShoreShape): 
 /**
  * The farthest height above the waterline that is still wet, in meters: the decaying reach of each
  * recent swash at its peak, the newest of them at its full height and the older ones less by the
- * drying since. The wash shader works out the same sum over the past peaks.
+ * drying since. The wash shader works out the same sum over the eight most recent peaks. An older
+ * peak can matter only when the dry time is beyond about 28 periods, where the wet line stops
+ * widening with a longer dry time.
  *
  * @category api/water
  */
@@ -410,45 +402,65 @@ export function washEnvelope(x: number, z: number, time: number, shape: ShoreSha
 	return most;
 }
 
+/** The map's stride between two mesh vertices for a cell aim, the nearest whole number of texels. */
+export function shoreBandStride(map: ShoreMap, cell: number): number {
+	if (typeof cell !== 'number' || !Number.isFinite(cell) || !(cell > 0))
+		throw shoreError(`the shore mesh's cell must be a finite number above 0 and it is ${cell}`);
+	return Math.max(1, Math.round(cell / Math.min(map.cell[0], map.cell[1])));
+}
+
 /**
  * The mesh of the surf band, in the world's own x and z at y 0: the shore map's cells that reach
  * from just below the waterline out to the far side of the break. The ocean's shader moves its
- * vertices by the shore wave.
+ * vertices by the shore wave. `cell` is the aim for the meters between vertices, 1.6 by default,
+ * rounded to the nearest whole number of map texels and never below one.
  *
  * @category api/water
  */
-export function surfMesh(map: ShoreMap, shape: ShoreShape): MeshArrays {
+export function surfMesh(map: ShoreMap, shape: ShoreShape, cell = SURF_CELL): MeshArrays {
 	return bandMesh(
 		map,
 		(depth) => depth >= -SURF_LAND && depth <= shape.breakDepth + SHORE_FADE,
 		false,
+		cell,
 	);
 }
 
-/** The mesh of the wash on the sand, on the ground from under the waterline up past the run-up.
+/**
+ * The mesh of the wash on the sand, on the ground from under the waterline up past the run-up.
+ * `cell` is the aim for the meters between vertices, as `surfMesh` takes it.
  *
  * @category api/water
  */
-export function washMesh(map: ShoreMap, shape: ShoreShape): MeshArrays {
+export function washMesh(map: ShoreMap, shape: ShoreShape, cell = SURF_CELL): MeshArrays {
 	return bandMesh(
 		map,
 		(depth) => depth <= 0.6 && depth >= -(shape.runUp * 1.3 + WASH_MARGIN),
 		true,
+		cell,
 	);
 }
 
-/** A mesh of the shore map's cells that `keep` asks for, at the map's own texel centres. With
-/// `ground` its vertices sit at the ground's height above the sea level; without it they lie at
-/// the sea level, for a shader that moves them. */
-function bandMesh(map: ShoreMap, keep: (depth: number) => boolean, ground: boolean): MeshArrays {
+/**
+ * A mesh of the shore map's cells that `keep` asks for, at the map's own texel centres. With
+ * `ground` its vertices sit at the ground's height above the sea level; without it they lie at
+ * the sea level, for a shader that moves them.
+ */
+function bandMesh(
+	map: ShoreMap,
+	keep: (depth: number) => boolean,
+	ground: boolean,
+	cellAim: number,
+): MeshArrays {
 	const { width, height, data, origin, cell } = map;
-	const stride = Math.max(1, Math.round(Math.min(cell[0], cell[1]) / SURF_CELL));
-	const cols = Math.floor((width - 1) / stride) + 1;
-	const rows = Math.floor((height - 1) / stride) + 1;
+	const stride = shoreBandStride(map, cellAim);
+	const cols = Math.ceil((width - 1) / stride) + 1;
+	const rows = Math.ceil((height - 1) / stride) + 1;
 	const tx = (i: number): number => Math.min(i * stride, width - 1);
+	const ty = (j: number): number => Math.min(j * stride, height - 1);
 	const corner = (i: number, j: number): [number, number, number] => {
 		const cx = tx(i);
-		const cy = tx(j);
+		const cy = ty(j);
 		const at = (cy * width + cx) * 4;
 		return [origin[0] + (cx + 0.5) * cell[0], data[at] as number, origin[1] + (cy + 0.5) * cell[1]];
 	};

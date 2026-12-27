@@ -19,6 +19,7 @@ import bandsShader from './bands.wgsl';
 import { cadenceRow, REFLECT_EVERY_MAX, REFLECT_MS, reflectionCadence } from './cadence';
 import fftFallbackShader from './fft.fallback.wgsl';
 import fftShader from './fft.wgsl';
+import { meshArrayBytes } from './mesh';
 import oceanShader from './ocean.wgsl';
 import {
 	bakeShoreMap,
@@ -27,6 +28,7 @@ import {
 	type OceanShore,
 	type ShoreMap,
 	type ShoreShape,
+	shoreBandStride,
 	shoreShape,
 	shoreWaveAt,
 } from './shore';
@@ -45,6 +47,16 @@ const REACH = 3000;
 const SEGMENTS = 256;
 /** How fast the mesh's cells grow with distance, where one is the even spacing. */
 const GRADE = 2.2;
+/** The meters between the shore's surf and wash mesh vertices that each preset aims for. */
+const SHORE_MESH = [3.2, 2.4, 1.6, 1.2] as const;
+/** The most meters between shore mesh vertices that the governor may reach. */
+const SHORE_MESH_MAX = 9.6;
+/** The shore's time budget in ms a frame at each preset, from Low to Ultra. */
+const SHORE_MS = [1.5, 1.5, 2.0, 2.0] as const;
+/** The least share of its budget that the governor gives the shore. */
+const SHORE_BUDGET_MIN = 0.25;
+/** The render order of the surf mesh, just after the sea's own surface so it blends over it. */
+const SURF_ORDER = WATER_ORDER + 0.25;
 
 /**
  * The bands that the sea holds when a page names none: a long swell, a wind sea and the chop on top.
@@ -143,9 +155,12 @@ export interface OceanOptions {
 	readonly state?: WaterState | WaterStateOptions;
 	/**
 	 * A shore that breaks the swell into surf and leaves a wash on the sand. The sea bakes a map of
-	 * the shore's depth and direction from the options' ground once at setup, and draws its breakers
-	 * and the wet line over the ocean's own surface. Without a shore the sea draws none of this and
-	 * pays nothing.
+	 * the shore's depth and travel time from the options' ground once at setup, and draws its
+	 * breakers and the wet line over the ocean's own surface. The sea registers a `shore` feature:
+	 * its `shoreMesh` setting gives the aim for the meters between surf and wash mesh vertices, from
+	 * 3.2 on Low to 1.2 on Ultra, and the frame-budget governor doubles it up to 9.6. Call
+	 * `setShoreDrawn(false)` to leave the shore out for speed; the lowest quality tier does so until
+	 * it ends. Without a shore the sea draws none of this and runs no shore code.
 	 */
 	readonly shore?: OceanShore;
 }
@@ -156,7 +171,7 @@ export interface OceanOptions {
  * @category api/water
  */
 export interface OceanShoreState {
-	/** The baked map of depth, shore normal and travel time. */
+	/** The baked map of depth and travel time. */
 	readonly map: ShoreMap;
 	/** The shape of its breakers and wash. */
 	readonly shape: ShoreShape;
@@ -201,7 +216,12 @@ export interface Ocean {
 	setTransformEnabled(on: boolean): void;
 	/** @internal Draws the sea's surface or leaves it out, for a cost measurement. */
 	setSurfaceDrawn(on: boolean): void;
-	/** @internal Draws the shore's breakers and wash, or the plain sea alone, for a cost measurement. */
+	/**
+	 * Draws the shore's breakers, surf and wash, or leaves them out and draws the plain sea for
+	 * speed. The shore is on wherever the sea was given one, and the lowest quality tier leaves it
+	 * out until the tier ends. This call changes the drawing only: `heightAt` still includes the
+	 * shore wave.
+	 */
 	setShoreDrawn(on: boolean): void;
 	/** Removes the surface with its mesh, the transform's passes, the reflection and the material. */
 	destroy(): void;
@@ -423,10 +443,11 @@ export function createOcean(ctx: SketchContext, options: OceanOptions): Ocean {
 	let stateLayer = 0;
 	let stateTexture = state?.texture ?? mirror;
 	// The shore's size is zeroed when its breakers and wash are left out, so the sea reads as a
-	// plain sea without them.
+	// plain sea without them. The lowest quality tier leaves the shore out at runtime for speed.
 	let shoreDrawn = true;
+	const shoreOnNow = (): boolean => shoreDrawn && !quality.governor.lowest;
 	const shoreSizeNow = (): [number, number] =>
-		shoreDrawn && shore ? [shore.map.size[0], shore.map.size[1]] : [0, 0];
+		shoreOnNow() && shore ? [shore.map.size[0], shore.map.size[1]] : [0, 0];
 	/** Makes a sea material with the state texture that the grid holds now. */
 	const makeOceanMaterial = (surf: number) => {
 		const shoreSize = shoreSizeNow();
@@ -440,6 +461,9 @@ export function createOcean(ctx: SketchContext, options: OceanOptions): Ocean {
 			alphaMode: 'blend',
 			thickness: 0.6,
 			...options.material,
+			// The sea and the surf overlap across the cross-fade band, so neither writes depth while
+			// a shore exists and the surf draws over the sea by its own order.
+			...(shore ? { depthWrite: false } : {}),
 			attenuationColor,
 			attenuationDistance,
 			wgsl: oceanShader,
@@ -483,16 +507,24 @@ export function createOcean(ctx: SketchContext, options: OceanOptions): Ocean {
 	let washMaterial: ReturnType<typeof materials.shader> | undefined;
 	let washGeometry: ReturnType<typeof geometry.fromArrays> | undefined;
 	let washObject: ReturnType<typeof scene.createMesh> | undefined;
+	let surfBytes = 0;
+	let washBytes = 0;
+	let shoreStride = 0;
 	if (shore) {
 		surfMaterial = makeOceanMaterial(1);
-		surfGeometry = geometry.fromArrays(makeSurfMesh(shore.map, shore.shape));
+		const surfArrays = makeSurfMesh(shore.map, shore.shape, SHORE_MESH[2]);
+		const washArrays = makeWashMesh(shore.map, shore.shape, SHORE_MESH[2]);
+		surfBytes = meshArrayBytes(surfArrays);
+		washBytes = meshArrayBytes(washArrays);
+		shoreStride = shoreBandStride(shore.map, SHORE_MESH[2]);
+		surfGeometry = geometry.fromArrays(surfArrays);
 		surfObject = scene.createMesh({
 			mesh: surfGeometry,
 			material: surfMaterial,
 			position: [0, level, 0],
 			receiveShadows: true,
 		});
-		surfObject.setRenderOrder(WATER_ORDER);
+		surfObject.setRenderOrder(SURF_ORDER);
 		washMaterial = materials.shader({
 			color: '#ffffff',
 			roughness: 0.3,
@@ -522,7 +554,7 @@ export function createOcean(ctx: SketchContext, options: OceanOptions): Ocean {
 				],
 			},
 		});
-		washGeometry = geometry.fromArrays(makeWashMesh(shore.map, shore.shape));
+		washGeometry = geometry.fromArrays(washArrays);
 		washObject = scene.createMesh({
 			mesh: washGeometry,
 			material: washMaterial,
@@ -532,6 +564,40 @@ export function createOcean(ctx: SketchContext, options: OceanOptions): Ocean {
 		});
 		washObject.setRenderOrder(WATER_ORDER - 0.5);
 	}
+
+	/** Rebuilds the surf and wash meshes when the shore mesh stride changes. */
+	const applyShoreMesh = (cell: number): void => {
+		if (!shore || !surfObject || !washObject) return;
+		const stride = shoreBandStride(shore.map, cell);
+		if (stride === shoreStride) return;
+		const surfArrays = makeSurfMesh(shore.map, shore.shape, cell);
+		const washArrays = makeWashMesh(shore.map, shore.shape, cell);
+		const nextSurf = geometry.fromArrays(surfArrays);
+		const nextWash = geometry.fromArrays(washArrays);
+		const previousSurf = surfGeometry;
+		const previousWash = washGeometry;
+		surfObject.setMesh(nextSurf);
+		washObject.setMesh(nextWash);
+		surfGeometry = nextSurf;
+		washGeometry = nextWash;
+		surfBytes = meshArrayBytes(surfArrays);
+		washBytes = meshArrayBytes(washArrays);
+		shoreStride = stride;
+		previousSurf?.destroy();
+		previousWash?.destroy();
+	};
+	let shoreShown = true;
+	/** Applies the shore's visibility and its uniforms to the surface and the surf. */
+	const applyShoreDrawn = (): void => {
+		const on = shoreOnNow();
+		if (on === shoreShown) return;
+		shoreShown = on;
+		surfObject?.setVisible(on);
+		washObject?.setVisible(on);
+		const size = shoreSizeNow();
+		material.setUniform('shoreSize', size);
+		surfMaterial?.setUniform('shoreSize', size);
+	};
 
 	// The feature carries the cadence through the sketch's quality, as the river and lake water does.
 	let every = 1;
@@ -561,6 +627,26 @@ export function createOcean(ctx: SketchContext, options: OceanOptions): Ocean {
 			},
 		}),
 	);
+
+	if (shore) {
+		host.add(
+			defineFeature({
+				name: 'shore',
+				settings: {
+					shoreMesh: {
+						presets: SHORE_MESH,
+						values: { min: 0.8, max: SHORE_MESH_MAX },
+						governor: 'double',
+					},
+				},
+				budget: { presets: SHORE_MS, min: SHORE_BUDGET_MIN },
+				memory: () => shoreTexture.bytes + surfBytes + washBytes,
+				quality: (_preset, _settings, own) => {
+					applyShoreMesh(own.settings.shoreMesh as number);
+				},
+			}),
+		);
+	}
 
 	const eye: [number, number, number] = [0, 0, 0];
 	// The sea on this thread, which a page that never reads it does without.
@@ -619,6 +705,7 @@ export function createOcean(ctx: SketchContext, options: OceanOptions): Ocean {
 			// tier's own state is read here, where it costs a comparison.
 			cadence.lowest(quality.governor.lowest);
 			cadence.follow();
+			applyShoreDrawn();
 		},
 		heightAt(x, z) {
 			place[0] = x;
@@ -645,11 +732,7 @@ export function createOcean(ctx: SketchContext, options: OceanOptions): Ocean {
 		},
 		setShoreDrawn(on) {
 			shoreDrawn = on;
-			surfObject?.setVisible(on);
-			washObject?.setVisible(on);
-			const size = shoreSizeNow();
-			material.setUniform('shoreSize', size);
-			surfMaterial?.setUniform('shoreSize', size);
+			applyShoreDrawn();
 		},
 		destroy() {
 			host.destroy();

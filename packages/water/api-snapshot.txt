@@ -70,6 +70,7 @@ export interface Ocean {
 	heightAt(x: number, z: number): number;
 	readonly level: number;
 	readonly reflectionEvery: number;
+	setShoreDrawn(on: boolean): void;
 	readonly shore?: OceanShoreState;
 	readonly state?: WaterState;
 	update(): void;
@@ -341,13 +342,14 @@ export declare function createWaterState(ctx: SketchContext, options: WaterState
 export declare function createWaterfall(ctx: SketchContext, options: WaterfallOptions): Promise<Waterfall>;
 export declare function foamMap({ textures }: SketchContext, obstacles: readonly FoamObstacle[], options: FoamMapOptions): FoamMap;
 export declare function shoreBreakAt(map: ShoreMap, x: number, z: number, time: number, shape: ShoreShape): number;
+export declare function shoreEdge(x: number, z: number, map: ShoreMap): number;
 export declare function shoreShape(options: OceanShore): ShoreShape;
 export declare function shoreTurn(x: number, z: number, tau: number, time: number, period: number): number;
 export declare function shoreWaveAt(map: ShoreMap, x: number, z: number, time: number, shape: ShoreShape): number;
 export declare function shoreWobble(x: number, z: number): number;
-export declare function surfMesh(map: ShoreMap, shape: ShoreShape): MeshArrays;
+export declare function surfMesh(map: ShoreMap, shape: ShoreShape, cell?: number): MeshArrays;
 export declare function washEnvelope(x: number, z: number, time: number, shape: ShoreShape): number;
-export declare function washMesh(map: ShoreMap, shape: ShoreShape): MeshArrays;
+export declare function washMesh(map: ShoreMap, shape: ShoreShape, cell?: number): MeshArrays;
 export declare function washNow(x: number, z: number, time: number, shape: ShoreShape): number;
 export declare function waterBody(shape: WaterShape): WaterBody;
 export declare function waveHeight(x: number, z: number, t: number, level: number, current: readonly [x: number, z: number], ripple: number, waveAmplitude?: number): number;

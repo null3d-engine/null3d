@@ -618,7 +618,7 @@ export default defineSketch(async (ctx) => {
 | `reflectionScale` | `1`, `0.5` or `0.25` | The quality preset's `reflectionScale`: 0.25 on Low, 0.5 on Medium and High, 1 on Ultra | The reflection's size as a share of the render size each way |
 | `material` | The standard material values | None | The surface's material, such as the water's tint and its thickness |
 | `state` | A `WaterState` or its options | None | A grid that keeps short ripples, wakes and drifting foam between frames. Without one the sea has no grid and pays nothing |
-| `shore` | An `OceanShore` | None | A shore where the swell slows, stands up and breaks, and a wash that runs up the sand and leaves a wet line that dries. Without one the sea draws none of this and pays nothing |
+| `shore` | An `OceanShore` | None | A shore where the swell slows, stands up and breaks, and a wash that runs up the sand and leaves a wet line that dries. Without one the sea draws none of this and runs no shore code |
 
 `OCEAN_BANDS` holds the default bands. Give a band of your own to change the sea: a wider tile
 holds longer waves, and a taller significant height lifts them further.
@@ -663,17 +663,19 @@ make another.
 
 A sea with a `shore` breaks its swell on a beach. The sea bakes a map of the shore once at setup
 from `depthAt`, the depth of the water at a point: positive under the surface, zero or negative on
-dry land. The map holds the depth, the shore's normal toward deeper water and the travel time of the
-swell from the waterline. The swell slows in the shallows, so the fronts of its breakers follow the
-depth contours and curve toward the shore. Each breaker stands up as the bed rises, breaks in white
-water, and its foam spreads behind the crest.
+dry land. The map holds the depth and the travel time of the swell from the waterline. The swell
+slows in the shallows, so the fronts of its breakers follow the depth contours and curve toward the
+shore. Each breaker stands up as the bed rises, breaks in white water, and its foam spreads behind
+the crest.
 
 The wash follows the same clock. Each swash runs up the sand and drains, and the wet film that it
 leaves dries over `dryTime`. The farthest height that is still wet is the decaying reach of the
 recent swashes, so the dark wet line stays after the water has drained and narrows between waves.
 The sea draws a finer mesh of its own along the breakers and another for the wash on the sand; the
 sea's own surface hands the shallow band to them and cross-fades where the water deepens past the
-break. All of it draws on WebGPU, in compatibility mode and on WebGL2, and it adds no pass.
+break. The sea draws first at full cover and the surf blends over it, so the two leave one coverage
+of the water; neither writes depth where they overlap. All of it draws on WebGPU, in compatibility
+mode and on WebGL2, and it adds no pass.
 
 ```ts
 const ocean = createOcean(ctx, {
@@ -686,9 +688,9 @@ const ocean = createOcean(ctx, {
 });
 ```
 
-`bakeShoreMap`, `surfMesh`, `washMesh` and the shape functions are exported for a page that bakes
-or tests its own map. `ocean.shore` gives the baked map and shape. `ocean.heightAt` includes the
-shore wave.
+`bakeShoreMap`, `surfMesh`, `washMesh`, `shoreEdge` and the shape functions are exported for a page
+that bakes or tests its own map. `ocean.shore` gives the baked map and shape. `ocean.heightAt`
+includes the shore wave.
 
 | Option | Takes | Default | What it sets |
 | --- | --- | --- | --- |
@@ -702,8 +704,20 @@ shore wave.
 | `runUp` | A number above 0, in meters | 1.2 | The meters above the waterline that the swash runs up the sand |
 | `dryTime` | A number above 0, in seconds | 12 | The seconds over which the wet film dries |
 
-Keep the box around the beach and the water where it breaks: the map's border fades the shore's
-waves, foam and wash to nothing, and the sea draws its own surface past the fade.
+The map's outer 6% of each side fades the shore's waves, foam and wash to nothing, and the sea draws
+its own surface past the fade. Keep the whole active band inside the box's inner 88% on every side:
+the water where the surf mesh ends past the break, and the sand that the wash reaches. The Island
+bay's box is 640 m on a side at 384 texels (1.67 m a texel), with the beach's waterline 114 m in
+from every edge, past the 38.4 m fade.
+
+`createOcean` registers a `shore` feature beside its `ocean` feature. Its setting `shoreMesh` aims at
+the meters between surf and wash mesh vertices: 3.2 on Low, 2.4 on Medium, 1.6 on High and 1.2 on
+Ultra. The mesh builder rounds the aim to a whole number of the map's texels, at least one texel,
+and the frame-budget governor doubles the aim up to 9.6 while frames run long. Its budget is 1.5,
+1.5, 2.0 and 2.0 ms a frame from Low to Ultra, with a quarter as the governor's floor. Call
+`ocean.setShoreDrawn(false)` to leave the surf, the wash and the shore's shader terms out at run
+time for speed, and `ocean.setShoreDrawn(true)` to draw them again; the lowest quality tier leaves
+them out until the tier ends. The sea's `heightAt` still includes the shore wave.
 
 ### The ocean object
 
@@ -715,11 +729,15 @@ near the eye and spends its vertices far away.
 ## Costs and limits
 
 - **A shore's memory and cost.** The shore map is one `rgba16float` texture of `width` by
-  `height` texels, 8 bytes a texel: 1.125 MiB for a 384 by 384 map. The surf and wash meshes hold
-  about 1.6 m cells over the breaker band and the sand that the wash reaches, and draw with the
-  materials of the add-on. The map is baked once at setup; nothing allocates in a frame. The wet
-  line needs no state: the wash shader works out the drying from the swash's own clock at its
-  recent peaks, in a loop of eight steps.
+  `height` texels, 8 bytes a texel: 1.125 MiB for a 384 by 384 map. The surf and wash meshes aim
+  for cells about 1.6 m across at High over the breaker band and the sand that the wash reaches,
+  rounded to a whole number of the map's texels and never smaller than one texel; the `shoreMesh`
+  setting gives the aim, from 3.2 m on Low to 1.2 m on Ultra, and the governor doubles it, up to
+  9.6 m. They draw with the materials of the add-on. The map is baked once at setup; nothing
+  allocates in a frame. The wet line needs no state: the wash shader works out the drying from the
+  swash's own clock at its eight most recent peaks, in a loop of eight steps. An older peak can
+  matter only when `dryTime` is beyond about 28 periods, where the wet line stops widening with a
+  longer dry time.
 - **The scene's depth.** The surface declares `sceneInputs: ['sceneDepth']` and its textures. The
   engine gives a depth-reading material room for its own maps; an engine that refuses them stops
   the call with E1217. The depth gives the water its depth behind each pixel, so a shore fades

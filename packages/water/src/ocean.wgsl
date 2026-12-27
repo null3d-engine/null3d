@@ -43,8 +43,8 @@ var mirror: texture_2d<f32>;
 // The state grid: height, velocity, foam thickness and foam age. It keeps two states, so its layer
 // holds the one that the last run wrote.
 var surfaceState: texture_2d_array<f32>;
-// The shore map: depth in meters, the shore normal toward the deeper water in x and z, and the
-// swell's travel time from the waterline in seconds.
+// The shore map: depth in meters in red, and the swell's travel time from the waterline in seconds
+// in green.
 var shoreMap: texture_2d<f32>;
 
 /// The state grid at a world point, or zero when the sea has no grid or the point lies outside it.
@@ -95,8 +95,8 @@ fn sea(p: vec2f) -> vec3f {
     return vec3f(height, slope);
 }
 
-/// The shore map at a world point: depth, shore normal and travel time. A sea without a shore, or
-/// a point outside its map, reads a depth far past the break.
+/// The shore map at a world point: depth and travel time. A sea without a shore, or a point
+/// outside its map, reads a depth far past the break.
 fn shore_at(p: vec2f) -> vec4f {
     if (material.shoreSize.x <= 0.0) { return vec4f(1e3, 0.0, 0.0, 0.0); }
     let uv = (p - material.shoreOrigin) / material.shoreSize;
@@ -107,12 +107,15 @@ fn shore_at(p: vec2f) -> vec4f {
 // <water-shore>
 /// The most travel time the shore map stores, in seconds.
 const SHORE_TAU_LIMIT: f32 = 60.0;
+/// The share of the map's width and height over which its border fades the shore to nothing.
+const SHORE_EDGE_FADE: f32 = 0.06;
 
 /// The fade of the shore's own work over the map's border, so a box's edge never shows.
 fn shore_edge(p: vec2f, origin: vec2f, size: vec2f) -> f32 {
+    if (size.x <= 0.0 || size.y <= 0.0) { return 0.0; }
     let uv = (p - origin) / size;
-    return smoothstep(0.0, 0.12, uv.x) * smoothstep(0.0, 0.12, 1.0 - uv.x)
-        * smoothstep(0.0, 0.12, uv.y) * smoothstep(0.0, 0.12, 1.0 - uv.y);
+    return smoothstep(0.0, SHORE_EDGE_FADE, uv.x) * smoothstep(0.0, SHORE_EDGE_FADE, 1.0 - uv.x)
+        * smoothstep(0.0, SHORE_EDGE_FADE, uv.y) * smoothstep(0.0, SHORE_EDGE_FADE, 1.0 - uv.y);
 }
 
 /// The wobble that makes breakers arrive at different times along the shore, in radians.
@@ -157,9 +160,11 @@ fn vertexOffset(input: VertexInput) -> vec3f {
     for (var band = 0u; band < u32(material.count); band = band + 1u) {
         height += band_height(p, band);
     }
-    let shore = shore_at(p);
-    height += shore_wave(p, shore.r, shore.a, frame.time, material.shoreShape)
-        * shore_edge(p, material.shoreOrigin, material.shoreSize);
+    if (material.shoreSize.x > 0.0) {
+        let shore = shore_at(p);
+        height += shore_wave(p, shore.r, shore.g, frame.time, material.shoreShape)
+            * shore_edge(p, material.shoreOrigin, material.shoreSize);
+    }
     return vec3f(0.0, height, 0.0);
 }
 
@@ -457,12 +462,17 @@ fn surface(input: SurfaceInput) -> Surface {
     // the shore's early leave.
     let slope = vec2f(dpdx(input.fragCoord.z), dpdy(input.fragCoord.z) * dpdy(input.fragCoord.y));
     let p = input.worldPosition.xz;
-    let shore = shore_at(p);
-    // The sea's own mesh hands the shallow water to the add-on's finer surf mesh, and the two
-    // cross-fade over the depth past the break. A sea without a shore keeps its whole surface.
     let shoreOn = material.shoreSize.x > 0.0;
-    let shallow = select(1.0, smoothstep(material.shoreShape.z, material.shoreShape.z + 1.5, shore.r), shoreOn);
-    let shoreCover = select(shallow, 1.0 - shallow, material.surf > 0.5);
+    var shore = vec4f(1e3, 0.0, 0.0, 0.0);
+    var shallow = 1.0;
+    var shoreCover = 1.0;
+    if (shoreOn) {
+        shore = shore_at(p);
+        // The sea's own mesh hands the shallow water to the add-on's finer surf mesh, and the two
+        // cross-fade over the depth past the break.
+        shallow = smoothstep(material.shoreShape.z, material.shoreShape.z + 1.5, shore.r);
+        shoreCover = select(shallow, 1.0 - shallow, material.surf > 0.5);
+    }
     // The sea's own mesh leaves out the shallow band before the costly depth and mirror reads.
     if shoreCover <= 0.0 {
         var empty = defaultSurface(input);
@@ -549,8 +559,11 @@ fn surface(input: SurfaceInput) -> Surface {
     let aged = 1.0 - 0.25 * smoothstep(1.5, 6.0, grid.a);
     // The foam band matches the river's: foam shows where a push's own foam passes about 0.35.
     let memoryFoam = smoothstep(0.2, 0.5, grid.b * aged * (0.35 + 0.65 * flecks));
-    let breaker = shore_break(p, shore.r, shore.a, frame.time, material.shoreShape)
-        * shore_edge(p, material.shoreOrigin, material.shoreSize);
+    var breaker = 0.0;
+    if (shoreOn) {
+        breaker = shore_break(p, shore.r, shore.g, frame.time, material.shoreShape)
+            * shore_edge(p, material.shoreOrigin, material.shoreSize);
+    }
     let shoreFoam = smoothstep(0.3, 0.8, breaker * (0.45 + 0.55 * flecks));
     let foam = max(max(crest * smoothstep(0.35, 0.75, flecks), memoryFoam), shoreFoam);
     // The tint colors the light that passes through the water, and foam covers it.
@@ -582,7 +595,15 @@ fn surface(input: SurfaceInput) -> Surface {
     }
     s.roughness = mix(s.roughness, 0.55, foam);
     // The soft shore: the water fades to nothing as its gap to the bed closes, so its edge lies in a
-    // band against the bed rather than on the mesh's own edge.
-    s.alpha = smoothstep(0.0, material.softness, gap) * shoreCover;
+    // band against the bed rather than on the mesh's own edge. Where a shore exists, the sea draws
+    // first with enough coverage that the surf drawn over it brings the pair to one pixel's cover.
+    let gapAlpha = smoothstep(0.0, material.softness, gap);
+    if (shoreOn) {
+        let under = gapAlpha * shallow / max(1.0 - gapAlpha * (1.0 - shallow), 1e-4);
+        let over = gapAlpha * (1.0 - shallow);
+        s.alpha = select(under, over, material.surf > 0.5);
+    } else {
+        s.alpha = gapAlpha;
+    }
     return s;
 }

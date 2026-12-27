@@ -8,12 +8,15 @@ import {
 	type OceanShore,
 	SHORE_BREAK_DEPTH,
 	SHORE_DRY_TIME,
+	SHORE_EDGE_FADE,
 	SHORE_HEIGHT,
 	SHORE_PERIOD,
 	SHORE_RUN_UP,
 	type ShoreMap,
 	shoreAt,
+	shoreBandStride,
 	shoreBreakAt,
+	shoreEdge,
 	shoreShape,
 	shoreTurn,
 	shoreWaveAt,
@@ -57,30 +60,36 @@ function beach(slope = 0.1, width = 64, height = 64): ShoreMap {
 const shape = shoreShape(BEACH);
 
 describe('the shore map', () => {
-	test('bakes depth, the shore normal toward deeper water and the travel time from the waterline', () => {
+	test('bakes depth and the travel time from the waterline, with the texture row filled', () => {
 		const map = beach();
 		const out = new Float32Array(4);
-		// A land point: negative depth, a normal toward the water at +x, no travel time.
+		// A land point: negative depth, no travel time, and the other two numbers are zero.
 		shoreAt(map, 100, 160, out);
 		expect(out[0]).toBeLessThan(-0.5);
-		expect(out[1]).toBeCloseTo(1, 1);
-		expect(out[2]).toBeCloseTo(0, 1);
+		expect(out[1]).toBe(0);
+		expect(out[2]).toBe(0);
 		expect(out[3]).toBe(0);
 		// A point 100 m offshore: depth 10 m and a travel time that the shallow water made longer
 		// than a deep-water run of the same length: the shallow integral 2 sqrt(100) / sqrt(0.981).
 		shoreAt(map, 260, 160, out);
 		expect(out[0]).toBeCloseTo(10, 1);
-		expect(out[1]).toBeCloseTo(1, 1);
 		const deep = (9.81 * shape.period) / (2 * Math.PI);
 		const shallowTime = 20.19;
 		expect(100 / deep).toBeLessThan(shallowTime);
-		expect(out[3] as number).toBeGreaterThan(shallowTime * 0.8);
-		expect(out[3] as number).toBeLessThan(shallowTime * 1.4);
+		expect(out[1] as number).toBeGreaterThan(shallowTime * 0.8);
+		expect(out[1] as number).toBeLessThan(shallowTime * 1.4);
+		expect(out[2]).toBe(0);
+		expect(out[3]).toBe(0);
+		// Every texel's third and fourth numbers are zero, so the map holds no dead normal.
+		for (let at = 2; at < map.data.length; at += 4) {
+			expect(map.data[at]).toBe(0);
+			expect(map.data[at + 1]).toBe(0);
+		}
 		// The travel time grows as the water deepens.
 		shoreAt(map, 220, 160, out);
-		const near = out[3] as number;
+		const near = out[1] as number;
 		shoreAt(map, 300, 160, out);
-		expect(out[3] as number).toBeGreaterThan(near);
+		expect(out[1] as number).toBeGreaterThan(near);
 	});
 
 	test('the travel time is less over deep water than shallow for the same distance', () => {
@@ -89,9 +98,9 @@ describe('the shore map', () => {
 		const out = new Float32Array(4);
 		// At the same depth 2 m under water, the steep beach reached it over a shorter run.
 		shoreAt(steep, 160 + 5, 160, out);
-		const short = out[3] as number;
+		const short = out[1] as number;
 		shoreAt(flat, 160 + 100, 160, out);
-		const long = out[3] as number;
+		const long = out[1] as number;
 		expect(short).toBeGreaterThan(0);
 		expect(long).toBeGreaterThan(short);
 	});
@@ -103,6 +112,16 @@ describe('the shore map', () => {
 		expect(() =>
 			bakeShoreMap({ ...BEACH, depthAt: null as unknown as OceanShore['depthAt'] }),
 		).toThrow(/depthAt/);
+	});
+
+	test('the border fade keeps an empty map at zero, with no divide at its origin', () => {
+		const empty: ShoreMap = { ...beach(), size: [0, 0], data: new Float32Array(64 * 64 * 4) };
+		expect(shoreEdge(0, 0, empty)).toBe(0);
+		expect(shoreEdge(10, -4, empty)).toBe(0);
+		expect(Number.isFinite(shoreEdge(0, 0, empty))).toBe(true);
+		// The inner part of a map keeps the full shore strength.
+		const map = beach();
+		expect(shoreEdge(160, 160, map)).toBe(1);
 	});
 });
 
@@ -152,9 +171,9 @@ describe('the shore waves', () => {
 		const near = 240;
 		const [farTime, nearTime] = [crestTime(far), crestTime(near)];
 		shoreAt(map, far, 160, out);
-		const farTau = out[3] as number;
+		const farTau = out[1] as number;
 		shoreAt(map, near, 160, out);
-		const nearTau = out[3] as number;
+		const nearTau = out[1] as number;
 		expect(nearTau).toBeLessThan(farTau);
 		// The crest passes a deeper point before a shallower one by the difference of their travel
 		// times, and the wobble moves each place's clock by its own amount.
@@ -170,9 +189,9 @@ describe('the shore waves', () => {
 		// The phase changes faster along the shallows, so the crests stand closer together there.
 		const change = (x: number): number => {
 			shoreAt(map, x, 160, out);
-			const before = shoreTurn(x, 160, out[3] as number, 2.0, shape.period);
+			const before = shoreTurn(x, 160, out[1] as number, 2.0, shape.period);
 			shoreAt(map, x + 1, 160, out);
-			return shoreTurn(x + 1, 160, out[3] as number, 2.0, shape.period) - before;
+			return shoreTurn(x + 1, 160, out[1] as number, 2.0, shape.period) - before;
 		};
 		expect(change(170)).toBeGreaterThan(change(280) * 1.5);
 	});
@@ -201,6 +220,8 @@ describe('the shore waves', () => {
 			return Number(match?.[1]);
 		};
 		expect(constant('SHORE_TAU_LIMIT')).toBe(60);
+		expect(constant('SHORE_EDGE_FADE')).toBe(0.06);
+		expect(SHORE_EDGE_FADE).toBe(0.06);
 		const source = read('ocean.wgsl');
 		const wave = source.slice(source.indexOf('fn shore_wave('), source.indexOf('fn shore_break('));
 		expect(wave).toContain('0.6 * pow(max(shape.z, 0.1) / max(depth, 0.08), 0.25)');
@@ -303,6 +324,71 @@ describe('the surf and wash meshes', () => {
 			expect(indices.length).toBeGreaterThan(0);
 			for (const index of indices) expect(index).toBeLessThan(count);
 		}
+	});
+
+	test('the fine, coarse and tall maps take the right mesh stride and reach every row', () => {
+		// A fine map: 0.625 m texels aim at 1.6 m cells, so every third texel is a vertex.
+		const fineMap = bakeShoreMap(
+			{
+				origin: [0, 0],
+				size: [120, 60],
+				width: 192,
+				height: 96,
+				depthAt: (x) => 0.1 * (x - 60),
+			},
+			shape,
+		);
+		expect(fineMap.cell).toEqual([0.625, 0.625] as [number, number]);
+		expect(shoreBandStride(fineMap, 1.6)).toBe(3);
+		const fineSurf = surfMesh(fineMap, shape);
+		const finePositions = fineSurf.positions as Float32Array;
+		const spanX = (() => {
+			const values = new Set<number>();
+			for (let at = 0; at < finePositions.length; at += 3)
+				values.add(Math.round((finePositions[at] as number) * 100) / 100);
+			const sorted = [...values].sort((a, b) => a - b);
+			return sorted.slice(1).map((value, k) => value - (sorted[k] as number));
+		})();
+		expect(Math.min(...spanX)).toBeCloseTo(3 * fineMap.cell[0], 2);
+		// A coarser mesh aim makes fewer vertices at a wider spacing.
+		const coarseSurf = surfMesh(fineMap, shape, 3.2);
+		expect(shoreBandStride(fineMap, 3.2)).toBe(5);
+		expect((coarseSurf.positions as Float32Array).length).toBeLessThan(finePositions.length);
+		const coarseSpan = (() => {
+			const values = new Set<number>();
+			const positions = coarseSurf.positions as Float32Array;
+			for (let at = 0; at < positions.length; at += 3)
+				values.add(Math.round((positions[at] as number) * 100) / 100);
+			const sorted = [...values].sort((a, b) => a - b);
+			return sorted.slice(1).map((value, k) => value - (sorted[k] as number));
+		})();
+		expect(Math.min(...coarseSpan)).toBeCloseTo(5 * fineMap.cell[0], 2);
+		// A coarse map keeps its own texels: no stride makes cells coarser than the map.
+		const coarse = beach();
+		expect(coarse.cell).toEqual([5, 5]);
+		expect(shoreBandStride(coarse, 1.6)).toBe(1);
+		// A tall map puts vertices at its top row, not at the width's last row.
+		const tall = bakeShoreMap(
+			{
+				origin: [0, 0],
+				size: [16, 32],
+				width: 32,
+				height: 64,
+				depthAt: (x) => 0.1 * (x - 8),
+			},
+			shape,
+		);
+		expect(shoreBandStride(tall, 1.6)).toBe(3);
+		const tallPositions = surfMesh(tall, shape).positions as Float32Array;
+		let maxZ = -Infinity;
+		let minZ = Infinity;
+		for (let at = 0; at < tallPositions.length; at += 3) {
+			maxZ = Math.max(maxZ, tallPositions[at + 2] as number);
+			minZ = Math.min(minZ, tallPositions[at + 2] as number);
+		}
+		expect(minZ).toBeCloseTo(0.25, 2);
+		expect(maxZ).toBeCloseTo(31.75, 2);
+		expect(() => shoreBandStride(fineMap, 0)).toThrow(/above 0/);
 	});
 
 	test('the shore map and its reads give the same answer at the map’s edge', () => {

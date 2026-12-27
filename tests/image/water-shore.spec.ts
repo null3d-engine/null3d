@@ -1,6 +1,8 @@
 // The shore of the sea: the swell stands up and breaks in the shallows and leaves a wash on the
 // sand that dries, on every GPU path. A sea without a shore draws none of it, two moments half a
-// period apart show the breakers move, and a longer dry time keeps the wet line wider.
+// period apart show the breakers move, and a longer dry time keeps the wet line wider. A camera
+// above the cross-fade band sees one smooth water surface, with no sand leaking through where the
+// sea and the finer surf mesh overlap.
 import { expect, type Page, test } from '@playwright/test';
 import type { Tier } from '../../bench/lib/parity.ts';
 import { loadResult } from '../lib/page-result.ts';
@@ -82,5 +84,29 @@ for (const tier of ['webgpu', 'compat', 'webgl2'] as const) {
 		);
 		expect(wet).toBeGreaterThan(0.002);
 		expect(dark).toBeGreaterThan(10);
+	});
+}
+
+for (const tier of ['webgpu', 'compat', 'webgl2'] as const) {
+	test(`the cross-fade band keeps full water coverage on ${tier}`, async ({ page }) => {
+		test.setTimeout(180_000);
+		const band = await draw(page, tier, 'view=band&shore=on&dry=12', 2);
+		// Below the waterline, the sea's mesh hands the shallow water to the surf mesh and the two
+		// blend to one cover. A depth fight shows dry sand patches there, and a coverage gap shows a
+		// pale band of the bed through the water; both leave warm sand-coloured pixels in the lower
+		// part of the frame.
+		let warm = 0;
+		let total = 0;
+		for (let y = Math.floor(HEIGHT * 0.5); y < Math.floor(HEIGHT * 0.9); y++)
+			for (let x = 0; x < WIDTH; x++) {
+				const at = (y * WIDTH + x) * 4;
+				const r = band[at] as number;
+				const b = band[at + 2] as number;
+				total++;
+				if (r > 60 && r > b + 10) warm++;
+			}
+		const share = warm / total;
+		console.log(`cross-fade band on ${tier}: ${(share * 100).toFixed(2)}% warm pixels`);
+		expect(share).toBeLessThan(0.04);
 	});
 }

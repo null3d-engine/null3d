@@ -38,6 +38,7 @@ export type { OceanShore, ShoreMap, ShoreShape } from './shore';
 export {
 	bakeShoreMap,
 	shoreBreakAt,
+	shoreEdge,
 	shoreShape,
 	shoreTurn,
 	shoreWaveAt,

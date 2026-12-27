@@ -33,12 +33,14 @@ const BAY_BANDS: readonly OceanBand[] = [
 	{ tile: 24, height: 0.12, wind: 4.2, direction: 3.4, seed: 13 },
 ];
 /**
- * The bay's shore: the box of its shore map around the cove and the sand, 1.2 m a texel, and the
- * breakers that the swell makes as the water shoals from about a meter deep.
+ * The bay's shore: the box of its shore map around the cove, the breakers and the sand, and the
+ * breakers that the swell makes as the water shoals from about a meter deep. The box is centered on
+ * the bay with room beyond the map's border fade, so the whole active band of surf and wash keeps
+ * full strength.
  */
-const SHORE = {
-	origin: [BAY.x - BAY.radius - 29, BAY.z - BAY.radius - 17],
-	size: [2 * BAY.radius + 58, 2 * BAY.radius + 58],
+export const SHORE = {
+	origin: [BAY.x - 320, BAY.z - 320],
+	size: [640, 640],
 	width: 384,
 	height: 384,
 	period: 10,

@@ -21,7 +21,7 @@ import { cadenceRow, REFLECT_EVERY_MAX, REFLECT_MS, reflectionCadence } from './
 import { BOX, boxesInView } from './in-view';
 import { type Junctions, junctions } from './junction';
 import { startWaterMath, waterMath } from './math-wasm';
-import { bodyMesh, type MeshDetail } from './mesh';
+import { bodyMesh, type MeshDetail, meshArrayBytes } from './mesh';
 import { NAMESPACE } from './namespace';
 import { type SampledBody, type WaterBody, type WaterShape, waterBody } from './shape';
 import {
@@ -463,25 +463,6 @@ export function waveHeight(
 	HEIGHT_SETTINGS[2] = waveAmplitude;
 	waveHeightAt(HEIGHT_PLACE, current, HEIGHT_SETTINGS, HEIGHT_OUT);
 	return HEIGHT_OUT[0] as number;
-}
-
-/** The bytes of one array that a water mesh was made from: a typed array's bytes, or four a number. */
-function arrayBytes(values: unknown): number {
-	if (values === undefined) return 0;
-	const array = values as { readonly byteLength?: number; readonly length?: number };
-	return array.byteLength ?? (array.length ?? 0) * 4;
-}
-
-/** The bytes of the arrays of one water mesh that the add-on made. */
-function meshArrayBytes(arrays: MeshArrays): number {
-	return (
-		arrayBytes(arrays.positions) +
-		arrayBytes(arrays.normals) +
-		arrayBytes(arrays.uvs) +
-		arrayBytes(arrays.uvs1) +
-		arrayBytes(arrays.colors) +
-		arrayBytes(arrays.indices)
-	);
 }
 
 /** The boxes that hold each surface with waves up to `room` meters about its level. */

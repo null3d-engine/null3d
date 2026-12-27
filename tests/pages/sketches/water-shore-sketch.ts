@@ -1,13 +1,15 @@
 // A beach with a shore: the sea shoals toward a curved sand shore, breaks on it and washes up the
-// sand. `shore=off` leaves the sea without a shore, and `dry=` sets the seconds that the wet film
-// takes to dry. A picture test compares the sea with and without the shore and the film at two dry
-// times, on every GPU path.
+// sand. `shore=off` leaves the sea without a shore, `dry=` sets the seconds that the wet film
+// takes to dry, and `view=band` looks down at the band where the sea's own mesh and the surf mesh
+// cross-fade. A picture test compares the sea with and without the shore and the film at two dry
+// times, on every GPU path, and checks the cross-fade from above.
 import { defineSketch } from '@null3d/engine';
 import { createOcean } from '@null3d/water';
 
 const switches = new URL(import.meta.url).searchParams;
 const shoreMode = switches.get('shore') ?? 'on';
 const dryTime = Number(switches.get('dry') ?? '12');
+const view = switches.get('view') ?? 'shore';
 
 /** The ground's height over the sea level at a point: sand above the waterline at z > 0, the bed below it. */
 function ground(x: number, z: number): number {
@@ -44,13 +46,12 @@ export default defineSketch((ctx) => {
 	scene.setBackground({ sky: { sunPosition: [-0.35, 0.4, -0.85], cloudCoverage: 0 } });
 	scene.createDirectionalLight({ direction: [0.3, -0.5, -0.8], intensity: 3 });
 	scene.createAmbientLight({ intensity: 0.7 });
-	const camera = scene.createPerspectiveCamera({
-		fov: 46,
-		near: 0.05,
-		far: 300,
-		position: [-34, 3.4, -5],
-		target: [6, 0.4, 1.8],
-	});
+	// The band view looks straight down at the depth range where the sea and the surf overlap.
+	const camera = scene.createPerspectiveCamera(
+		view === 'band'
+			? { fov: 46, near: 0.05, far: 300, position: [0, 34, -9], target: [0, 0, -7.5] }
+			: { fov: 46, near: 0.05, far: 300, position: [-34, 3.4, -5], target: [6, 0.4, 1.8] },
+	);
 	scene.setActiveCamera(camera);
 	scene.createMesh({
 		mesh: geometry.fromArrays(beach()),

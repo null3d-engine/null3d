@@ -20,19 +20,22 @@ struct Uniforms {
     film: vec4f,
 }
 
-// The shore map: depth in meters, the shore normal toward the deeper water in x and z, and the
-// swell's travel time from the waterline in seconds.
+// The shore map: depth in meters in red, and the swell's travel time from the waterline in seconds
+// in green.
 var shoreMap: texture_2d<f32>;
 
 // <water-shore>
 /// The most travel time the shore map stores, in seconds.
 const SHORE_TAU_LIMIT: f32 = 60.0;
+/// The share of the map's width and height over which its border fades the shore to nothing.
+const SHORE_EDGE_FADE: f32 = 0.06;
 
 /// The fade of the shore's own work over the map's border, so a box's edge never shows.
 fn shore_edge(p: vec2f, origin: vec2f, size: vec2f) -> f32 {
+    if (size.x <= 0.0 || size.y <= 0.0) { return 0.0; }
     let uv = (p - origin) / size;
-    return smoothstep(0.0, 0.12, uv.x) * smoothstep(0.0, 0.12, 1.0 - uv.x)
-        * smoothstep(0.0, 0.12, uv.y) * smoothstep(0.0, 0.12, 1.0 - uv.y);
+    return smoothstep(0.0, SHORE_EDGE_FADE, uv.x) * smoothstep(0.0, SHORE_EDGE_FADE, 1.0 - uv.x)
+        * smoothstep(0.0, SHORE_EDGE_FADE, uv.y) * smoothstep(0.0, SHORE_EDGE_FADE, 1.0 - uv.y);
 }
 
 /// The wobble that makes breakers arrive at different times along the shore, in radians.

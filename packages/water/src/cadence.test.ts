@@ -42,6 +42,11 @@ function fakeContext(start: QualityPreset = 'medium') {
 	/** The cadence that the add-on gave each pass, and each switch it set: the calls that it made. */
 	const passEvery: [unknown, number][] = [];
 	const passEnabled: [unknown, boolean][] = [];
+	/** The order each object took and the visibility calls it got. */
+	const orders: { mesh: unknown; order: number }[] = [];
+	const shown: { mesh: unknown; visible: boolean }[] = [];
+	/** The uniform calls that the materials got. */
+	const uniformSets: Record<string, unknown>[] = [];
 	const quality = {
 		preset: start,
 		settings: {},
@@ -90,15 +95,21 @@ function fakeContext(start: QualityPreset = 'medium') {
 		scene: {
 			shownCamera: undefined as unknown,
 			createMesh: (options: { mesh: unknown }) => {
-				const { mesh } = options;
+				let mesh = options.mesh;
 				meshes.push(mesh as MeshArrays);
 				held.set(mesh, (held.get(mesh) as number) + 1);
-				// The sea moves its mesh about the camera, and hides it on request.
+				// The sea moves its mesh about the camera, changes its shape and hides it on request.
 				return {
 					destroy: () => held.set(mesh, (held.get(mesh) as number) - 1),
 					setPosition() {},
-					setRenderOrder() {},
-					setVisible() {},
+					setRenderOrder: (order: number) => orders.push({ mesh, order }),
+					setVisible: (visible: boolean) => shown.push({ mesh, visible }),
+					setMesh: (next: unknown) => {
+						held.set(mesh, (held.get(mesh) as number) - 1);
+						mesh = next;
+						meshes.push(mesh as MeshArrays);
+						held.set(mesh, ((held.get(mesh) as number) ?? 0) + 1);
+					},
 				};
 			},
 		},
@@ -123,7 +134,9 @@ function fakeContext(start: QualityPreset = 'medium') {
 					set(values: Record<string, unknown>) {
 						materialSets.push(values);
 					},
-					setUniform() {},
+					setUniform(name: string, value: unknown) {
+						uniformSets.push({ [name]: value });
+					},
 					destroy() {},
 				};
 			},
@@ -168,6 +181,9 @@ function fakeContext(start: QualityPreset = 'medium') {
 		/** The cadence and switch calls that the add-on made. */
 		passEvery,
 		passEnabled,
+		orders,
+		shown,
+		uniformSets,
 		/** Moves the governor's steps, as the frame loop does. */
 		step(next: number) {
 			level = next;
@@ -918,5 +934,112 @@ describe('the water at a point', () => {
 		expect(sample[1] as number).toBeCloseTo(6.5, 9);
 		expect(sample[2] as number).toBeCloseTo(2.25, 9);
 		water.destroy();
+	});
+});
+
+describe('the shore feature and the sea’s cross-fade', () => {
+	/** A small shore map whose depth falls across z, cheap to bake in a test. */
+	const SHORE = {
+		origin: [0, 0],
+		size: [120, 60],
+		width: 192,
+		height: 96,
+		depthAt: (_x: number, z: number) => -0.1 * z,
+	} as const;
+
+	it('draws the sea and the surf without depth writes, the sea before the surf', () => {
+		const context = fakeContext('high');
+		const ocean = createOcean(context.ctx as unknown as SketchContext, {
+			camera: fakeCamera() as unknown as Camera,
+			shore: SHORE,
+		});
+		// Two sea materials (the sea at surf 0 and the surf at surf 1) and the wash material all
+		// blend without writing depth, because the sea and the surf overlap over the cross-fade band.
+		const sea = context.shaderOptions[0] as { depthWrite?: boolean; uniforms: { surf: number } };
+		const surf = context.shaderOptions[1] as { depthWrite?: boolean; uniforms: { surf: number } };
+		const wash = context.shaderOptions[2] as { depthWrite?: boolean };
+		expect(sea.uniforms.surf).toBe(0);
+		expect(surf.uniforms.surf).toBe(1);
+		expect(sea.depthWrite).toBe(false);
+		expect(surf.depthWrite).toBe(false);
+		expect(wash.depthWrite).toBe(false);
+		// The wash draws first, then the sea, then the finer surf over it.
+		expect(context.orders.map(({ order }) => order)).toEqual([-0.5, -0.25, -1]);
+		ocean.destroy();
+		expect(context.held.size).toBe(0);
+	});
+
+	it('keeps a sea without a shore’s material as it was, with depth writing on', () => {
+		const context = fakeContext('high');
+		const ocean = createOcean(context.ctx as unknown as SketchContext, {
+			camera: fakeCamera() as unknown as Camera,
+		});
+		const sea = context.shaderOptions[0] as { depthWrite?: boolean };
+		expect(Object.hasOwn(sea, 'depthWrite')).toBe(false);
+		expect(context.orders.map(({ order }) => order)).toEqual([-0.5]);
+		ocean.destroy();
+	});
+
+	it('registers a shore feature with preset mesh density, a budget and governor steps', () => {
+		const context = fakeContext('low');
+		const ocean = createOcean(context.ctx as unknown as SketchContext, {
+			camera: fakeCamera() as unknown as Camera,
+			shore: SHORE,
+		});
+		const shoreFigure = () => (context.figures() ?? []).find((figure) => figure.name === 'shore');
+		expect(shoreFigure()?.settings).toEqual({ shoreMesh: 3.2 });
+		expect(shoreFigure()?.budgetMs).toBeGreaterThan(0);
+		expect(shoreFigure()?.bytes).toBeGreaterThan(0);
+		// The governor doubles the aim at each step, up to its cap.
+		context.step(1);
+		expect(shoreFigure()?.settings).toEqual({ shoreMesh: 6.4 });
+		context.step(2);
+		expect(shoreFigure()?.settings).toEqual({ shoreMesh: 9.6 });
+		context.step(0);
+		expect(shoreFigure()?.settings).toEqual({ shoreMesh: 3.2 });
+		// The mesh follows the preset's aim, rebuilding both shore meshes and keeping no old one.
+		expect(context.held.size).toBe(3);
+		const before = context.meshes.length;
+		context.presetTo('high');
+		expect(shoreFigure()?.settings).toEqual({ shoreMesh: 1.6 });
+		expect(context.meshes.length).toBe(before + 2);
+		expect(context.held.size).toBe(3);
+		context.presetTo('low');
+		expect(shoreFigure()?.settings).toEqual({ shoreMesh: 3.2 });
+		expect(context.meshes.length).toBe(before + 4);
+		expect(context.held.size).toBe(3);
+		ocean.destroy();
+		expect(context.held.size).toBe(0);
+	});
+
+	it('leaves shore work out at runtime and in the lowest tier, and gives it back', () => {
+		const context = fakeContext('high');
+		const ocean = createOcean(context.ctx as unknown as SketchContext, {
+			camera: fakeCamera() as unknown as Camera,
+			shore: SHORE,
+		});
+		ocean.setShoreDrawn(false);
+		expect(context.shown.filter(({ visible }) => !visible).length).toBe(2);
+		expect(context.uniformSets).toContainEqual({ shoreSize: [0, 0] });
+		ocean.setShoreDrawn(true);
+		expect(context.uniformSets).toContainEqual({ shoreSize: [120, 60] });
+		context.lowestTo(true);
+		ocean.update();
+		expect(context.shown.at(-2)?.visible).toBe(false);
+		expect(context.shown.at(-1)?.visible).toBe(false);
+		context.lowestTo(false);
+		ocean.update();
+		expect(context.shown.at(-2)?.visible).toBe(true);
+		expect(context.shown.at(-1)?.visible).toBe(true);
+		ocean.destroy();
+	});
+
+	it('gives a plain sea only the ocean feature', () => {
+		const context = fakeContext('high');
+		const ocean = createOcean(context.ctx as unknown as SketchContext, {
+			camera: fakeCamera() as unknown as Camera,
+		});
+		expect((context.figures() ?? []).map((figure) => figure.name)).toEqual(['ocean']);
+		ocean.destroy();
 	});
 });

@@ -72,3 +72,37 @@ describe('the sea’s memory foam', () => {
 		expect(smooth(low as number, high as number, 0.12)).toBe(0);
 	});
 });
+
+describe('the sea’s cross-fade and shore guards', () => {
+	test('the sea and the surf cover a pixel once across the cross-fade band', () => {
+		const shader = readFileSync(join(import.meta.dirname, 'ocean.wgsl'), 'utf8');
+		expect(shader).toContain(
+			'let under = gapAlpha * shallow / max(1.0 - gapAlpha * (1.0 - shallow), 1e-4);',
+		);
+		expect(shader).toContain('let over = gapAlpha * (1.0 - shallow);');
+		// The sea draws first with `under`, and the surf draws over it with `over`: the blend of the
+		// two is the gap alpha alone, whatever the share of the shallow band.
+		for (const gap of [0.2, 0.5, 1]) {
+			for (const shallow of [0, 0.1, 0.5, 0.9, 1]) {
+				const under = (gap * shallow) / Math.max(1 - gap * (1 - shallow), 1e-4);
+				const over = gap * (1 - shallow);
+				expect(under + over * (1 - under)).toBeCloseTo(gap, 6);
+			}
+		}
+	});
+
+	test('the shaders skip shore work without a shore and do not divide by its zero size', () => {
+		const ocean = readFileSync(join(import.meta.dirname, 'ocean.wgsl'), 'utf8');
+		const wash = readFileSync(join(import.meta.dirname, 'wash.wgsl'), 'utf8');
+		for (const shader of [ocean, wash])
+			expect(shader).toContain('if (size.x <= 0.0 || size.y <= 0.0) { return 0.0; }');
+		const vertex = ocean.slice(
+			ocean.indexOf('fn vertexOffset('),
+			ocean.indexOf('/// The distance in front'),
+		);
+		expect(vertex).toContain('if (material.shoreSize.x > 0.0)');
+		const fragment = ocean.slice(ocean.indexOf('fn surface('));
+		expect(fragment).toContain('if (shoreOn)');
+		expect(fragment).toContain('var breaker = 0.0;');
+	});
+});
