@@ -430,6 +430,8 @@ A program has a vertex stage, which places the mesh, and a pixel stage, which co
 | A lit pixel stage that no other program has | 0.45 to 0.51 s |
 | Nothing but its blending, depth or culling state | 0 to 4 ms |
 
+On a Mac with an M3 Max, the Island demo's 154 programs at Low took about 38 seconds to build with 93 different pixel stages. With 105, they took about 44 seconds. The pictures stay equal to the byte, or differ in a few pixels by one or two levels on one path.
+
 #### What makes a new program
 
 | In the scene | What it adds |
@@ -463,7 +465,7 @@ These make no new program:
 - The pictures in the textures, and their size.
 - More objects, more instances and more materials with the same features.
 - Point and spot lights. Every lit program holds their code already, so their number and settings do not count. On WebGPU, the first one adds the compute passes that list the lights ([Pipelines on phones](#pipelines-on-phones)). [Leave out](#leave-out-lighting-that-the-scene-never-uses) the kinds that the scene never uses, which makes each program smaller.
-- Blending with `'normal'`, `'additive'` or `'multiply'`, `doubleSided`, and the depth options. They make another pipeline, but it shares its program.
+- Blending with `'normal'`, `'additive'` or `'multiply'`, `doubleSided`, and the depth options. They make another pipeline, but it shares its program in the picture. Where one-sided and two-sided objects both cast shadows, the shadows need one more small depth program.
 
 #### What to do
 
