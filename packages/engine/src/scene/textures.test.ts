@@ -59,6 +59,7 @@ function fakeCore(
 	page: (type: string, data?: unknown) => void = () => {},
 ) {
 	const created: number[][] = [];
+	const volumes: number[][] = [];
 	const images: number[][] = [];
 	const data: number[][] = [];
 	const regions: number[][] = [];
@@ -100,6 +101,10 @@ function fakeCore(
 		createCubeTexture: (...args: number[]) => {
 			created.push(args);
 			return 9;
+		},
+		createVolumeTexture: (...args: number[]) => {
+			volumes.push(args);
+			return 11;
 		},
 		setTextureImage: (...args: number[]) => {
 			images.push(args);
@@ -173,6 +178,7 @@ function fakeCore(
 			empty = true;
 		},
 		created,
+		volumes,
 		images,
 		data,
 		regions,
@@ -691,6 +697,39 @@ describe('textures.fromData', () => {
 		made.destroy();
 		textures.remakeLost(unexpected);
 		expect(calls).toBe(1);
+	});
+
+	test('fills a 3D texture again from its texels when the GPU is lost', () => {
+		const { textures, volumes, data, memory, lose } = fakeCore();
+		const texels = Uint8Array.from({ length: 2 * 2 * 2 * 4 }, (_, k) => (k * 7) % 256);
+		const texture = textures.fromVolumeData(
+			2,
+			2,
+			2,
+			'rgba8unorm',
+			texels,
+			'assets.starMapFromData',
+		);
+		expect(volumes).toEqual([[2, 2, 2, TEXTURE_FORMAT_LINEAR]]);
+		expect([texture.width, texture.height, texture.depth, texture.format]).toEqual([
+			2,
+			2,
+			2,
+			'rgba8unorm',
+		]);
+		expect(data).toEqual([[11, 2, 2]]);
+		textures.remakesWith(texture, () =>
+			textures.setTexels(texture, texels, 'assets.starMapFromData'),
+		);
+		lose();
+		const errors: Error[] = [];
+		textures.remakeLost((error) => errors.push(error));
+		expect(errors).toEqual([]);
+		expect(data).toEqual([
+			[11, 2, 2],
+			[11, 2, 2],
+		]);
+		expect(memoryBytes(memory, DATA_ADDRESS, texels.length)).toEqual([...texels]);
 	});
 
 	test('a remake that fails names itself, and the other textures still get their texels', () => {

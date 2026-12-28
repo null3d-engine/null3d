@@ -32,10 +32,12 @@ const DOWN = 6;
  */
 const NEAR = 1;
 /**
- * The least share of the waterfall's own light that must come back. Its spray drifts, so no part of
- * it is the same in two pictures, but the whole of it stays about as bright.
+ * The least light that the waterfall's spray adds, in levels summed over the parts of a picture. The
+ * spray drifts, so no part is the same in two pictures, but the whole adds about 480 levels on the
+ * software GPU before a loss and 450 after; a picture without it adds none. A third of the first
+ * figure catches a spray that does not draw or does not come back.
  */
-const SPRAY_SHARE = 0.5;
+const LEAST_SPRAY = 150;
 /** How long a picture of the waterfall waits, in seconds: longer than its mist lives. */
 const MIST_SECONDS = 10;
 
@@ -119,9 +121,9 @@ const CELLS = modeCells({ compat: false }).map(({ gpu, mode }) => ({
 for (const cell of CELLS)
 	test(`the whole scene comes back after a GPU loss, ${cell.name}`, async ({ page }) => {
 		test.setTimeout(2 * PAGE_WAIT_MS);
-		// On the software GPU the other tests cover the wind and the water with its waterfall and
-		// probe, so this one keeps the sky, environment and shadows to fit in time.
-		const without = SOFTWARE_GPU ? 'fall,wind,water,probe' : 'fall';
+		// On the software GPU this keeps the sky, environment, probe and shadows; the wind and the
+		// water with its waterfall have their own tests, which fit in time.
+		const without = SOFTWARE_GPU ? 'fall,wind,water' : 'fall';
 		const before = await partsOf(page, cell.query, without);
 		const after = await partsOf(page, `${cell.query}&lose-gpu`, without);
 		const changed = differences(after, before).flatMap((most, part) =>
@@ -134,22 +136,29 @@ for (const cell of CELLS)
 		expect(changed).toEqual([]);
 	});
 
+// The spray is judged in pairs of pages, before and after a loss, so each test keeps its pages
+// times the page wait within the five-minute limit. The software GPU needs only the water and
+// waterfall here; the other parts have their own checks above and below.
+const SPRAY_BASE = SOFTWARE_GPU ? 'sky,probe,wind,shadows' : '';
+const spraySwitches = (part: string) => [SPRAY_BASE, part].filter(Boolean).join(',');
+
+for (const cell of CELLS)
+	test(`the waterfall's spray draws, ${cell.name}`, async ({ page }) => {
+		test.setTimeout(2 * PAGE_WAIT_MS);
+		const before = await partsOf(page, cell.query, spraySwitches('fall'));
+		const spray = added(await partsOf(page, cell.query, SPRAY_BASE, MIST_SECONDS), before);
+		console.log(`the waterfall adds ${spray.toFixed(0)} levels before the loss`);
+		expect(spray).toBeGreaterThan(LEAST_SPRAY);
+	});
+
 for (const cell of CELLS)
 	test(`the waterfall's spray comes back after a GPU loss, ${cell.name}`, async ({ page }) => {
-		test.setTimeout(4 * PAGE_WAIT_MS);
+		test.setTimeout(2 * PAGE_WAIT_MS);
 		const lost = `${cell.query}&lose-gpu`;
-		// The software GPU needs only the water and waterfall here; the other parts have their own
-		// checks above and below.
-		const base = SOFTWARE_GPU ? 'sky,probe,wind,shadows' : '';
-		const without = (part: string) => [base, part].filter(Boolean).join(',');
-		const before = await partsOf(page, cell.query, without('fall'));
-		const after = await partsOf(page, lost, without('fall'));
-		const spray = added(await partsOf(page, cell.query, base, MIST_SECONDS), before);
-		const again = added(await partsOf(page, lost, base, MIST_SECONDS), after);
-		console.log(
-			`the waterfall adds ${spray.toFixed(0)} levels before the loss, ${again.toFixed(0)} after`,
-		);
-		expect(again).toBeGreaterThan(spray * SPRAY_SHARE);
+		const after = await partsOf(page, lost, spraySwitches('fall'));
+		const again = added(await partsOf(page, lost, SPRAY_BASE, MIST_SECONDS), after);
+		console.log(`the waterfall adds ${again.toFixed(0)} levels after the loss`);
+		expect(again).toBeGreaterThan(LEAST_SPRAY);
 	});
 
 for (const cell of CELLS)

@@ -13,8 +13,8 @@ const SOFTWARE_WINDOW = { width: 320, height: 200 };
 
 /**
  * Declares the tests that open the showcase `demo` live on the ways that can show a fault. The
- * software GPU opens the light live demos whose late loads cover the same work, since the showcase
- * scenes take minutes to load there.
+ * software GPU opens the light environment demo, whose studio and dusk maps arrive after its first
+ * frame and cover the same late-load fault, since the showcase scenes take minutes to load there.
  */
 export function testLiveDemo(demo: string): void {
 	// The loading work is shared between the paths, so the software GPU draws WebGL2 alone.
@@ -26,7 +26,7 @@ export function testLiveDemo(demo: string): void {
 				['compatibility mode', 'gpu=compat'],
 				['WebGL2', 'gpu=webgl2'],
 			] as const);
-	const opened = SOFTWARE_GPU ? (demo === 'creek' ? 'time-of-day' : 'shared-textures') : demo;
+	const opened = SOFTWARE_GPU ? 'environment' : demo;
 	for (const [name, query] of cases)
 		test(`the live ${opened} loads the parts that follow its first frame, ${name}`, async ({
 			page,
