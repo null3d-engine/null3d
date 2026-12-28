@@ -334,9 +334,6 @@ impl AirModel {
     /// along the vertical plane through the sun, or through the moon while the sun's light does not
     /// reach the camera.
     pub fn sky_coeffs(&self, atmosphere: &Atmosphere, r: f32, up: f32) -> [[f32; 3]; 5] {
-        #[cfg(test)]
-        SKY_COEFF_MARCHES.with(|count| count.set(count.get() + 1));
-        let up = up.clamp(0.0, 1.0);
         let lights = [
             (atmosphere.sun(), atmosphere.sun_intensity),
             (atmosphere.moon(), atmosphere.moon_intensity),
@@ -350,6 +347,25 @@ impl AirModel {
         } else {
             [1.0, 0.0]
         };
+        self.sky_coeffs_along(atmosphere, r, up, heading)
+    }
+
+    /// The sky's colour coefficients marched along the vertical plane whose horizontal bearing is
+    /// `heading`, as `sky_coeffs` chooses it from the light that reaches the camera.
+    fn sky_coeffs_along(
+        &self,
+        atmosphere: &Atmosphere,
+        r: f32,
+        up: f32,
+        heading: [f32; 2],
+    ) -> [[f32; 3]; 5] {
+        #[cfg(test)]
+        SKY_COEFF_MARCHES.with(|count| count.set(count.get() + 1));
+        let up = up.clamp(0.0, 1.0);
+        let lights = [
+            (atmosphere.sun(), atmosphere.sun_intensity),
+            (atmosphere.moon(), atmosphere.moon_intensity),
+        ];
         let across = (1.0 - up * up).max(0.0).sqrt();
         let d = [across * heading[0], up, across * heading[1]];
         let origin = [0.0, r, 0.0];
@@ -1241,9 +1257,21 @@ mod tests {
         let r = BOTTOM_RADIUS + a.height_of(0.0);
         let moon = unit(a.moon_position);
         let g = a.mie_directional_g;
+        let sun = unit(a.sun_position);
+        let sun_heading = {
+            let reach = (sun[0] * sun[0] + sun[2] * sun[2]).sqrt();
+            [sun[0] / reach, sun[2] / reach]
+        };
         let mut worst = 0.0f32;
+        let mut plane = 0.0f32;
         for up in [0.0f32, 0.0087, 0.1045, 0.309017] {
             let terms = model.sky_coeffs(&a, r, up);
+            let wrong = model.sky_coeffs_along(&a, r, up, sun_heading);
+            for k in 0..3 {
+                for term in 0..5 {
+                    plane = plane.max((terms[term][k] - wrong[term][k]).abs());
+                }
+            }
             assert!(
                 terms[2].iter().chain(terms[3].iter()).any(|v| *v > 0.0),
                 "the moon scatters into the sky"
@@ -1264,6 +1292,11 @@ mod tests {
                 }
             }
         }
+        eprintln!("MOONPLANE plane {plane} worst {worst}");
+        assert!(
+            plane > 0.001,
+            "the moon's march plane changes the coefficients from the sun's plane: {plane}"
+        );
         assert!(
             worst < 0.05,
             "the moonlit fog sky stays within 0.05 of the sky: {worst}"

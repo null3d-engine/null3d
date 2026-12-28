@@ -1486,11 +1486,22 @@ struct AerialKey {
     fog: bool,
 }
 
-/// The aerial perspective's values that `SceneSettings::aerial` last computed, and the key they
-/// answer. A frame asks for them many times for the same view, and its views share the answer.
-struct AerialCache {
+/// One cached computation and the key it answers.
+#[derive(Clone, Copy)]
+struct AerialEntry {
     key: AerialKey,
     value: AerialUniform,
+}
+
+/// The last few computations of the aerial perspective's values. A frame asks many times for the
+/// same camera view, and its mirror and probe views add other heights; a small set keeps them all
+/// without allocating.
+const AERIAL_CACHE_SLOTS: usize = 4;
+
+#[derive(Default)]
+struct AerialCache {
+    entries: [Option<AerialEntry>; AERIAL_CACHE_SLOTS],
+    next: usize,
 }
 
 /// What the sketch sets and changes rarely: meshes, materials, textures, the views, the lights, the
@@ -1543,9 +1554,9 @@ pub struct SceneSettings {
     stand_in: Option<(crate::background::Sky, f32)>,
     /// The last analytic stand-in, kept so repeated sky values skip the physical sky's light march.
     stand_in_cache: StandInCache,
-    /// The aerial perspective's values from the last call and what they answer, so a frame's
-    /// views share one sky march.
-    aerial_cache: Mutex<Option<AerialCache>>,
+    /// The aerial perspective's values for the last few heights and lights, so a frame's views
+    /// share their sky marches.
+    aerial_cache: Mutex<AerialCache>,
     /// Counts the changes to the sky that alter the aerial perspective's values.
     sky_generation: u32,
     /// The views, the camera's first.
@@ -1829,7 +1840,7 @@ impl SceneSettings {
             mirror_prepass: false,
             stand_in: None,
             stand_in_cache: StandInCache::default(),
-            aerial_cache: Mutex::new(None),
+            aerial_cache: Mutex::new(AerialCache::default()),
             sky_generation: 0,
             views: vec![View::default()],
             view_names: vec![ViewNames::default()],
@@ -4076,8 +4087,8 @@ impl SceneSettings {
     /// The aerial perspective's values for a camera at height `y` in the world, in a frame whose
     /// exposure is `exposure`: all zero without an atmosphere background that draws, or with no
     /// aerial perspective. The sky's direction colour rows for the fog are computed only while
-    /// the scene has fog and the physical sky itself draws; the values are kept while the sky,
-    /// height, light and fog flag stay the same, across frames and views.
+    /// the scene has fog and the physical sky itself draws; the values are kept across frames and
+    /// views for up to four height-and-light planes while the sky and fog flag stay the same.
     fn aerial(&self, y: f32, exposure: f32) -> AerialUniform {
         match (self.atmosphere(), &self.air, self.background) {
             (Some(atmosphere), Some(model), Some(background)) if !self.debug_view.is_debug() => {
@@ -4096,16 +4107,22 @@ impl SceneSettings {
                     .aerial_cache
                     .lock()
                     .unwrap_or_else(|error| error.into_inner())
-                    .as_ref()
-                    && cached.key == key
+                    .entries
+                    .iter()
+                    .flatten()
+                    .find(|entry| entry.key == key)
+                    .map(|entry| entry.value)
                 {
-                    return cached.value;
+                    return cached;
                 }
                 let value = AerialUniform::of(atmosphere, model, y, light, fog);
-                *self
+                let mut cache = self
                     .aerial_cache
                     .lock()
-                    .unwrap_or_else(|error| error.into_inner()) = Some(AerialCache { key, value });
+                    .unwrap_or_else(|error| error.into_inner());
+                let at = cache.next;
+                cache.entries[at] = Some(AerialEntry { key, value });
+                cache.next = (at + 1) % AERIAL_CACHE_SLOTS;
                 value
             }
             _ => AerialUniform::default(),
@@ -6272,6 +6289,10 @@ mod tests {
             background: 0.0,
         };
         let before = crate::physical_sky_light::sky_coeff_marches();
+        /// The marches made on this thread so far.
+        fn marched(before: usize) -> usize {
+            crate::physical_sky_light::sky_coeff_marches() - before
+        }
         // No aerial perspective and no fog: the default values and no sky march.
         let clear = Atmosphere {
             aerial_perspective: 0.0,
@@ -6279,11 +6300,7 @@ mod tests {
         };
         settings.set_background_source(background(clear));
         assert_eq!(settings.aerial(0.0, 1.0), AerialUniform::default());
-        assert_eq!(crate::physical_sky_light::sky_coeff_marches() - before, 0);
-        /// The marches made on this thread so far.
-        fn marched(before: usize) -> usize {
-            crate::physical_sky_light::sky_coeff_marches() - before
-        }
+        assert_eq!(marched(before), 0);
         // No aerial perspective with fog on costs nothing either.
         settings.set_fog(Some(fog));
         assert_eq!(settings.aerial(0.0, 1.0), AerialUniform::default());
@@ -6295,8 +6312,14 @@ mod tests {
         assert_eq!(air.sky[39][3], 0.0);
         assert!(air.rayleigh[0] > 0.0);
         assert_eq!(marched(before), 0);
-        // Fog with the physical sky marches the eight rows once and keeps them across frames and views.
+        // The Low preset draws the analytic stand-in sky, so the fog keeps no rows there either.
         settings.set_fog(Some(fog));
+        settings.set_physical_sky(false);
+        let low = settings.aerial(0.0, 1.0);
+        assert_eq!(low.sky[39][3], 0.0);
+        assert_eq!(marched(before), 0, "the Low preset marches no sky rows");
+        settings.set_physical_sky(true);
+        // Fog with the physical sky marches the eight rows once and keeps them across frames and views.
         assert_eq!(settings.aerial(0.0, 1.0).sky[39][3], 1.0);
         assert_eq!(marched(before), 8);
         settings.set_clock(0.0, 0.016, 1);
@@ -6308,23 +6331,32 @@ mod tests {
         );
         let _ = settings.aerial(0.0, 1.0);
         assert_eq!(marched(before), 8, "another view reuses the rows");
-        // A changed sky or sun invalidates the cache.
+        // A mirror view at another height marches once and is kept beside the camera's.
+        let _ = settings.aerial(5.0, 1.0);
+        assert_eq!(marched(before), 16, "another height marches once");
+        let _ = settings.aerial(0.0, 1.0);
+        assert_eq!(marched(before), 16, "the first height stays cached");
+        // A changed sky or sun invalidates the cached planes.
         let moved = Atmosphere {
             sun_position: [0.0, 0.5, -0.866_025_4],
             ..Atmosphere::default()
         };
         settings.set_background_source(background(moved));
         assert_eq!(settings.aerial(0.0, 1.0).sky[39][3], 1.0);
-        assert_eq!(marched(before), 16);
+        assert_eq!(marched(before), 24);
         // A changed exposure or height invalidates it.
         let _ = settings.aerial(0.0, 2.0);
-        assert_eq!(marched(before), 24);
-        let _ = settings.aerial(5.0, 2.0);
         assert_eq!(marched(before), 32);
+        let _ = settings.aerial(7.0, 2.0);
+        assert_eq!(marched(before), 40);
         // Turning the fog off drops the rows again.
         settings.set_fog(None);
-        assert_eq!(settings.aerial(5.0, 2.0).sky[39][3], 0.0);
-        assert_eq!(marched(before), 32);
+        assert_eq!(settings.aerial(0.0, 2.0).sky[39][3], 0.0);
+        assert_eq!(marched(before), 40);
+        // Turning it back on reuses the plane that was already cached beside the fogless one.
+        settings.set_fog(Some(fog));
+        assert_eq!(settings.aerial(0.0, 2.0).sky[39][3], 1.0);
+        assert_eq!(marched(before), 40);
     }
 
     /// While the pipelines of measured fades build, a raised threshold holds in a mirror as in the

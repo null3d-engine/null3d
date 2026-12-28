@@ -29,8 +29,9 @@ the sun's shadows in the haze, on every GPU path, without a new pass, texture or
 - The technique is on by default for every scene whose physical sky draws and that has fog. It has
   no switch: a scene that measures a cost it cannot afford turns the fog off with `setFog(null)`,
   or its volumetric part off. `setFog(null)` stops the sky rows' march; a scene without fog and the
-  Low preset pay none. The rows are marched once while the sky, camera height, light and fog stay
-  the same, and kept across frames and views. It costs no texture read.
+  Low preset pay none. The rows are marched once for each of up to four height-and-light planes
+  while the sky and fog flag stay the same, and kept across frames and views;
+  a fifth plane replaces the oldest. It costs no texture read.
 - Under cloud shadows, each fog cell takes the cloud shadow map's value at its world place where
   the map's rays reach, fading to the map's measured mean past its distance. The far haze past the
   fog grid's `distance` takes the cloud shade at the grid's edge, carried in the grid's spare tile.
@@ -81,19 +82,21 @@ at load averages 5.1 to 7.4; the second is shown, with the first in parentheses:
 Earlier runs at load 4.2 to 8.1 gave WebGPU -0.023 and +0.418 ms, compat +0.105 and -0.209 ms,
 WebGL2 +1.979 and +2.979 ms, with CPU 0.113 to 0.158 ms and 0.145 to 0.205 ms. The GPU clock state
 moves these figures widely: in the quiet runs the GPU deltas are within noise and negative, and
-earlier fill-bound runs showed a WebGL2 delta of about 2 to 3 ms. The CPU delta that shows is
-0.02 to 0.06 ms per frame for the eight sky rows, once per frame, and is zero without fog or on
-the Low preset. Memory: no new GPU allocation; the frame's uniform block holds 640 more bytes for
-the air's sky-colour table.
+earlier fill-bound runs showed a WebGL2 delta of about 2 to 3 ms. The CPU delta ranges from
+0.003 to 0.061 ms per frame across the three paths for the eight sky rows on a new plane, and is
+zero without fog or on the Low preset. Memory: no new GPU allocation; the frame's uniform block
+holds 640 more bytes for the air's sky-colour table.
 
 GPU check, `bench:gpu-check` against parent `2c7d38f4ca` with the benchmark pages aligned: passed;
 s4 medium 3.34 to 3.30 ms (-0.0%, same), s6 medium 8.12 to 8.20 ms (+2.0%, same), s4 high 5.20 to
 4.32 ms (-15.1%, same) and s6 high 11.28 to 11.24 ms (+0.1%, same).
 
-Budgets: core wasm after Brotli is 543,350 bytes WebGPU (530.6 of 535 KiB) and 533,536 bytes
-WebGL2 (521.0 of 528 KiB) threaded, and 542,011 bytes WebGPU and 532,716 bytes WebGL2 single
-threaded, all inside their budgets; the frame uniform grows within the same block. The largest
-start is pipelined, WebGPU at 269,932 of 279,552 bytes after Brotli (96.6%).
+Budgets: core wasm after Brotli is about 543.2 to 543.5 thousand bytes WebGPU (530.4 to 530.7 of
+535 KiB) and 533.5 to 534.2 thousand bytes WebGL2 (521.0 to 521.7 of 528 KiB) threaded across
+builds (543,171 and 534,234 at this head's build; 543,463 and 533,485 in the reviewer's build of
+847fb619de), and about 541.9 to 542.0 thousand bytes WebGPU and 532.7 to 533.2 thousand bytes
+WebGL2 single threaded, all inside their budgets; the frame uniform grows within the same block.
+The largest start is pipelined, WebGPU at 269,851 of 279,552 bytes after Brotli (96.5%).
 
 ## Look
 
@@ -110,15 +113,17 @@ and no cloud structure in the haze.
 - The frame's `Aerial` block carries eight elevation rows of the clear sky's colour, each five
   RGB coefficients: the sun's and moon's Rayleigh and Mie scattering integrals and the
   multiple-scattering and ground term. The processor marches the existing air model once for each
-  row when the sky, camera height, light or fog changes, while the physical sky draws and the
-  scene has fog; it keeps them across frames and views, and leaves the rows zero without fog or
-  on the Low preset's stand-in sky. The
+  row for a new height and light plane while the physical sky draws and the scene has fog; it
+  keeps up to four planes across frames and views, and leaves the rows zero without fog or on the
+  Low preset's stand-in sky. The
   shader evaluates each row's phases toward the sun and moon from the view direction. Rejected: a
   ring of horizon samples per bearing, which either missed the sharp glow near a low sun at
   22.5-degree spacing or needed too many samples; a shader-side atmosphere march, which is heavier
   per pixel and would miss the tables' multiple scattering.
 - The coefficient march runs in the vertical plane through the sun while the sun's light reaches
-  the camera, and through the moon when the sun is below the air and the moon lights the sky.
+  the camera, and through the moon when the sun is below the air and the moon lights the sky. A
+  test asserts that the moon-plane result differs from a sun-plane march by more than 0.002, so
+  the old selection that always took the sun's plane fails it.
 - Only missing light phases are evaluated: a sun or moon with no light skips its two phase terms.
 - The lit fog reads the cloud shadow map at each cell where it reaches, replacing the mean. This
   makes the same four map reads the mean already made; no read is added. Rejected: keeping the
@@ -138,9 +143,9 @@ and no cloud structure in the haze.
 - `crates/null3d-render/src/physical_sky.rs` grows `AerialUniform` to 736 bytes; `AerialUniform::of`
   takes whether the fog needs the sky rows and marches them only then; `physical_sky_light.rs`
   adds `AirModel::sky_coeffs` and `sky_line`; `frame.rs` gates `SceneSettings::aerial` on fog and
-  the physical sky drawing and caches its answer in a mutex keyed by the sky generation, height,
-  light and fog flag, across frames and views, with no aerial perspective returning the default
-  before the cache; `null3d-gpu`'s frame uniform grows from 1264 to 1904
+  the physical sky drawing and caches its answers in a mutex of four entries keyed by the sky
+  generation, height, light and fog flag, across frames and views, with no aerial perspective
+  returning the default before the cache; `null3d-gpu`'s frame uniform grows from 1264 to 1904
   bytes.
 - `crates/null3d-shaders/wgsl/lib/sky_scattering.wgsl` holds `sky_terms`, `sky_ring_color`,
   `fog_color_sky`, `fogged_background_sky` and `fogged_cloud_sky`; `mesh.wgsl`, `particle.wgsl`,
