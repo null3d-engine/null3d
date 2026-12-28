@@ -408,6 +408,7 @@ const paint = materials.standard({
   transmissionMap: tmap, thicknessMap: tmap,  // linear: the red multiplies transmission, the green thickness; each keeps a row slot and samples a specular slot's array, so the specular maps may draw beside them
   attenuationColor: '#ffffff', attenuationDistance: Infinity,  // the volume's color over that distance
   diffuseTransmission: 0, diffuseTransmissionColor: '#ffffff',  // leaves, petals, ears: light behind shows on the front; give it at creation; the base color does not tint it, but each instance's color in a batch with colors does
+  shadowTransmission: '#000000',              // the color a shadow this surface casts lets through, for stained glass, colored filters and thin cloth; black gives the gray shadow; thickness and attenuationColor absorb along the light
   subsurfaceRadius: 0, subsurfaceColor: '#ffffff',  // skin 0.012 and [1, 0.4, 0.25], wax, jade: light spreads under the surface; give it at creation; blurs on High and Ultra only
   clearcoat: 0, clearcoatRoughness: 0,        // car paint, varnish: give a layer option at creation to have the layers
   sheenColor: '#000000', sheenRoughness: 1,   // velvet and cloth; black gives no sheen; no light or specular maps and no diffuseTransmission with layers

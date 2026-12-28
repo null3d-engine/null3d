@@ -287,6 +287,9 @@ pub(super) struct Bucket {
     /// marks the parts that nothing hides, after `pipeline` marked every part. In the casters'
     /// layout, the pipeline that draws into the shadow atlas's tiles, or 0 while the tiles are off.
     pub(super) prepass: u32,
+    /// The id of the render pipeline that draws into the shadow tint map, or 0 while no material
+    /// casts a tinted shadow.
+    pub(super) tint: u32,
     /// True when that pipeline is the bucket's own template's, which reads the frame group and the
     /// maps' group as the shading does, and false for the depth template's.
     pub(super) prepass_own: bool,
@@ -1518,10 +1521,14 @@ impl Layout {
                 Drawn::Motion => Some(settings.motion_of(pipeline, material)?),
             };
             if let Some((key, group)) = depth_key {
-                // The motion template reads its material only to test a mask.
+                // The motion template reads its material only to test a mask, and an unmasked
+                // caster reads its material only while the frame draws the shadow tint map.
                 let unmasked_motion = key.template == template::MOTION
                     && key.permutation & permutation::ALPHA_MASK == 0;
-                let material = if key.template == template::SHADOW_DEPTH
+                let unmasked_caster =
+                    key.template == template::SHADOW_DEPTH && drawn == Drawn::Casters;
+                let material = if (key.template == template::SHADOW_DEPTH
+                    && !(unmasked_caster && shadows.tint.is_some()))
                     || drawn == Drawn::Outlined
                     || drawn == Drawn::Tone
                     || unmasked_motion
@@ -1823,7 +1830,8 @@ impl Layout {
                             pipeline: DrawKey,
                             material: u32,
                             targets: PassTargets,
-                            prepass: Prepass| {
+                            prepass: Prepass|
+         -> (u32, u32, u32) {
             match drawn {
                 // The outlined layout's buckets draw with both pipelines of the outline mask.
                 Drawn::Outlined => {
@@ -1831,25 +1839,29 @@ impl Layout {
                     (
                         pipelines.id(every.in_pass(targets)),
                         pipelines.id(visible.in_pass(targets)),
+                        0,
                     )
                 }
                 Drawn::Casters => shadows.pipelines(pipelines, pipeline),
                 // The camera's passes never draw a surface that only casts shadows.
-                Drawn::Scene if settings.only_casts(material) => (0, 0),
+                Drawn::Scene if settings.only_casts(material) => (0, 0, 0),
                 Drawn::Scene => {
                     let custom = depth_of(pipeline, material);
                     // The masked build runs the material's own surface function, so it also drops
                     // the pixels that the function discards.
                     let follows = custom.cuts_mask || !settings.materials().shapes_depth(material);
-                    pipelines.opaque_with(pipeline, targets, prepass.if_on(follows), custom)
+                    let (a, b) =
+                        pipelines.opaque_with(pipeline, targets, prepass.if_on(follows), custom);
+                    (a, b, 0)
                 }
                 Drawn::Motion | Drawn::Subsurface | Drawn::Tone => {
-                    (pipelines.id(pipeline.in_pass(targets)), 0)
+                    (pipelines.id(pipeline.in_pass(targets)), 0, 0)
                 }
             }
         };
         let pipelines_of = |pipelines: &mut PipelineCache, pipeline: DrawKey, material: u32| {
-            pipelines_in(pipelines, pipeline, material, targets, prepass)
+            let (a, b, _) = pipelines_in(pipelines, pipeline, material, targets, prepass);
+            (a, b)
         };
         let alone = drawn == Drawn::Scene && builds.alone;
         // A bucket that fades with a build that can never draw leaves its levels to switch at once.
@@ -1883,9 +1895,10 @@ impl Layout {
                 } else {
                     pipeline
                 };
-                let (first, second) = pipelines_in(pipelines, pipeline, material, targets, prepass);
+                let (first, second, tint) =
+                    pipelines_in(pipelines, pipeline, material, targets, prepass);
                 let alone = next.alone.then(|| pipelines.alone(first, second));
-                let ids = [first, second, alone.unwrap_or(0)];
+                let ids = [first, second, tint, alone.unwrap_or(0)];
                 self.coming.extend(ids.into_iter().filter(|&id| id != 0));
             }
         }
@@ -2114,30 +2127,31 @@ impl Layout {
                 (0, false)
             };
             // The mask's second pipeline binds as the depth template does.
-            let (pipeline, prepass, prepass_own) = match drawn {
-                Drawn::Scene if unseen => (0, 0, false),
+            let (pipeline, prepass, prepass_own, tint) = match drawn {
+                Drawn::Scene if unseen => (0, 0, false, 0),
                 Drawn::Outlined => {
                     let (every, visible) = mask_keys(pipeline);
                     (
                         pipelines.id(every.in_pass(targets)),
                         pipelines.id(visible.in_pass(targets)),
                         false,
+                        0,
                     )
                 }
                 Drawn::Casters => {
-                    let (cascades, tiles) = shadows.pipelines(pipelines, pipeline);
-                    (cascades, tiles, false)
+                    let (cascades, tiles, tint) = shadows.pipelines(pipelines, pipeline);
+                    (cascades, tiles, false, tint)
                 }
-                Drawn::Motion => (pipelines.id(pipeline.in_pass(targets)), 0, false),
+                Drawn::Motion => (pipelines.id(pipeline.in_pass(targets)), 0, false, 0),
                 Drawn::Scene => {
                     let custom = depth_of(pipeline, material);
                     // A pair that draws its own depth reads the maps' group as its shading does.
                     let own = pipeline.draws_own_depth(custom);
                     let (pipeline, prepass) = pipelines_of(pipelines, pipeline, material);
-                    (pipeline, prepass, own)
+                    (pipeline, prepass, own, 0)
                 }
                 Drawn::Subsurface | Drawn::Tone => {
-                    (pipelines.id(pipeline.in_pass(targets)), 0, false)
+                    (pipelines.id(pipeline.in_pass(targets)), 0, false, 0)
                 }
             };
             let alone = if alone {
@@ -2168,6 +2182,7 @@ impl Layout {
                 pipeline,
                 alone,
                 prepass,
+                tint,
                 prepass_own,
                 // A feature-instance draw takes the count that its add-on gives, which the
                 // culling never sees, so it hides nothing.
@@ -4379,6 +4394,7 @@ mod tests {
                 super::super::opaque::Bundle::Opaque,
                 0,
                 &|_| false,
+                0,
             )
             .unwrap();
             null3d_gpu::drawlist::decode(list.words())
@@ -4416,6 +4432,7 @@ mod tests {
                 super::super::opaque::Bundle::Opaque,
                 counts,
                 &|_| false,
+                0,
             )
             .unwrap();
             null3d_gpu::drawlist::decode(list.words())

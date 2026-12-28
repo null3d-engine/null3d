@@ -3,7 +3,7 @@
 //!
 //! # Rows
 //!
-//! Each material has one row of [`MATERIAL_FLOATS`] floats, thirty-eight `vec4f`s, which the WGSL
+//! Each material has one row of [`MATERIAL_FLOATS`] floats, thirty-nine `vec4f`s, which the WGSL
 //! struct `MaterialRow` in `null3d::globals` mirrors field for field. Shaders copy the first nine
 //! into a `Material`, with the light map's least radiance beside them. Only the builds that let
 //! light through read the next two, the transmission's
@@ -637,7 +637,7 @@ const fn row_flags(features: u32) -> u32 {
     flags
 }
 
-/// Floats in each material's row: thirty-two `vec4f`s.
+/// Floats in each material's row: thirty-nine `vec4f`s.
 pub const MATERIAL_FLOATS: usize = sizes::MATERIAL_BYTES as usize / 4;
 /// Floats of a row of custom values that a custom material's uniforms and texture layers use: eight
 /// `vec4f`s, as the shader compiler packs them. The rest of the row stays unused.
@@ -785,16 +785,20 @@ pub mod param {
     /// How much the occlusion map also shades direct light, from 0 to 1. It shares the light map
     /// scale's vec4f, which the shaders read only where an occlusion map draws.
     pub const OCCLUSION_DIRECT: usize = 77;
+    /// The linear color that tints the light a shadow caster lets through, in the forms that a
+    /// color option takes: 3 floats. Zero transmits no light, so the shadow stays opaque, and the
+    /// default row leaves it black. Two materials with the same value cast the same shadow tint.
+    pub const SHADOW_TRANSMISSION: usize = 80;
     /// The first of the transforms that the row keeps apart from the base color map's: the row that
     /// gives u, 3 floats, then the row that gives v, 3 floats, and two spares that keep each pair on
     /// a texel boundary, for each map row slot from [`MapSlot::MetalRough`](super::MapSlot::MetalRough)
     /// up. A map's own transform lets a file place each of its maps differently, as three.js keeps
     /// one transform for each texture.
-    pub const MAP_UV: usize = 80;
+    pub const MAP_UV: usize = 84;
     /// Floats that each map's transform takes in the row: its two rows and their spares.
     pub const MAP_UV_STRIDE: usize = 8;
     /// The texel of the row that [`MAP_UV`] starts at, one per `vec4f`.
-    pub const MAP_UV_TEXEL: u32 = 20;
+    pub const MAP_UV_TEXEL: u32 = 21;
 
     /// The float of the row that holds the transform of the map in `slot`, for a slot from 1 up
     /// ([`UV_U`] and [`UV_V`] hold slot 0's): the row that gives u, with the row that gives v 4
@@ -828,7 +832,8 @@ pub mod param {
             | ATTENUATION_COLOR
             | SHEEN_COLOR
             | DIFFUSE_TRANSMISSION_COLOR
-            | SUBSURFACE_COLOR => Some(3),
+            | SUBSURFACE_COLOR
+            | SHADOW_TRANSMISSION => Some(3),
             NORMAL_SCALE | CLEARCOAT_NORMAL_SCALE | LIGHT_MAP_SCALE | LIGHT_MAP_OFFSET => Some(2),
             OPACITY
             | ALPHA_CUTOFF
@@ -1364,6 +1369,10 @@ pub struct MaterialTable {
     scattering: u32,
     /// The live materials that keep their color as the display shows it.
     unmapped: u32,
+    /// The live materials whose rows name a shadow transmission color that is not black.
+    tints: u32,
+    /// True when a material's shadow transmission color changed since the last call.
+    tint_changed: bool,
 }
 
 /// True for a material of the standard shading, with or without maps, whose features give it a
@@ -1421,6 +1430,8 @@ impl MaterialTable {
             maps_changed: false,
             scattering: 0,
             unmapped: 0,
+            tints: 0,
+            tint_changed: false,
         }
     }
 
@@ -1518,6 +1529,13 @@ impl MaterialTable {
         }
         self.scattering -= u32::from(scatters(self.shading[at], self.features[at]));
         self.unmapped -= u32::from(keeps_display_color(self.features[at]));
+        let tinted = self.rows[at * MATERIAL_FLOATS + param::SHADOW_TRANSMISSION..][..3]
+            .iter()
+            .any(|&v| v > 0.0);
+        if tinted {
+            self.tints -= 1;
+            self.tint_changed = true;
+        }
         self.maps[at] = [Handle::NONE; MAP_SLOTS];
         self.volume[at] = [Handle::NONE; 2];
         self.heights[at] = Handle::NONE;
@@ -1649,6 +1667,18 @@ impl MaterialTable {
     /// subsurface blur's layout.
     pub fn any_scatters(&self) -> bool {
         self.scattering > 0
+    }
+
+    /// True while some live material casts a tinted shadow: its shadow transmission color has a
+    /// channel above zero.
+    pub fn any_tints(&self) -> bool {
+        self.tints > 0
+    }
+
+    /// True once after a material's shadow transmission color changed, so the shadow maps draw
+    /// again with the new tint.
+    pub fn take_tint_changed(&mut self) -> bool {
+        std::mem::take(&mut self.tint_changed)
     }
 
     /// True when the material, by id, keeps its color as the display shows it: the material's own
@@ -1821,9 +1851,26 @@ impl MaterialTable {
             return Err(MaterialError::Unknown(id));
         }
         let start = id as usize * MATERIAL_FLOATS + at;
+        let old_tint = if at == param::SHADOW_TRANSMISSION {
+            self.rows[start..start + 3].to_vec()
+        } else {
+            Vec::new()
+        };
         let row = self.rows.get_mut(start..start + values.len());
         row.ok_or(MaterialError::Unknown(id))?
             .copy_from_slice(values);
+        if at == param::SHADOW_TRANSMISSION {
+            let was = old_tint.iter().any(|&v| v > 0.0);
+            let now = values.iter().any(|&v| v > 0.0);
+            if now && !was {
+                self.tints += 1;
+            } else if was && !now {
+                self.tints -= 1;
+            }
+            if old_tint.as_slice() != values {
+                self.tint_changed = true;
+            }
+        }
         self.mark_row(id);
         // The displacement map holds the normal map's slot, and its vertex stage reads that map's
         // transform from a copy in the custom values, which both stages read on both GPU paths.
@@ -2816,6 +2863,11 @@ mod tests {
             &row[param::DIFFUSE_TRANSMISSION_COLOR..param::DIFFUSE_TRANSMISSION_COLOR + 3],
             &[1.0; 3]
         );
+        // A caster transmits no light, so its shadow stays opaque until a material asks otherwise.
+        assert_eq!(
+            &row[param::SHADOW_TRANSMISSION..param::SHADOW_TRANSMISSION + 3],
+            &[0.0; 3]
+        );
     }
 
     #[test]
@@ -2863,6 +2915,7 @@ mod tests {
             (param::LIGHT_MAP_MIN_RADIANCE, 1),
             (param::ALPHA_COVERAGE_SHIFT, 1),
             (param::LIGHT_MAP_BAKE_SCALE, 1),
+            (param::SHADOW_TRANSMISSION, 3),
         ];
         // Each map of the slots from the second up keeps the two rows of its transform apart from
         // the material's.
@@ -2888,6 +2941,46 @@ mod tests {
         // texel that its constant names.
         assert_eq!(param::map_uv(ROW_MAP_SLOTS), MATERIAL_FLOATS);
         assert_eq!(param::MAP_UV_TEXEL as usize * 4, param::MAP_UV);
+    }
+
+    #[test]
+    fn shadow_transmission_tracks_its_live_materials_and_redraws_shadows() {
+        let mut table = MaterialTable::with_capacity(2);
+        let first = table.create(Shading::Lit, 0, [1.0; 4]).unwrap();
+        let second = table.create(Shading::Lit, 0, [1.0; 4]).unwrap();
+        table.take_changed();
+        assert!(!table.any_tints());
+        assert!(!table.take_tint_changed());
+        // A color above zero makes the frame cast tinted shadows, and changing it redraws them.
+        table
+            .set(first, param::SHADOW_TRANSMISSION, &[0.8, 0.1, 0.2])
+            .unwrap();
+        assert!(table.any_tints());
+        assert!(table.take_tint_changed());
+        table
+            .set(first, param::SHADOW_TRANSMISSION, &[0.2, 0.6, 0.1])
+            .unwrap();
+        assert!(table.any_tints());
+        assert!(table.take_tint_changed());
+        // An equal write keeps the maps.
+        table
+            .set(first, param::SHADOW_TRANSMISSION, &[0.2, 0.6, 0.1])
+            .unwrap();
+        assert!(!table.take_tint_changed());
+        // A second tinted material counts once more, and black removes it.
+        table
+            .set(second, param::SHADOW_TRANSMISSION, &[0.0, 0.0, 0.5])
+            .unwrap();
+        assert!(table.any_tints());
+        table
+            .set(first, param::SHADOW_TRANSMISSION, &[0.0, 0.0, 0.0])
+            .unwrap();
+        assert!(table.any_tints());
+        assert!(table.take_tint_changed());
+        // Destroying the last tinted material clears the flag and redraws the maps.
+        table.destroy(second).unwrap();
+        assert!(!table.any_tints());
+        assert!(table.take_tint_changed());
     }
 
     #[test]

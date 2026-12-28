@@ -100,6 +100,9 @@ import {
 	TEMPLATE_SHADOW_CUTOUT,
 	TEMPLATE_SHADOW_CUTOUT_MAP,
 	TEMPLATE_SHADOW_DEPTH,
+	TEMPLATE_SHADOW_TINT,
+	TEMPLATE_SHADOW_TINT_CUTOUT,
+	TEMPLATE_SHADOW_TINT_CUTOUT_MAP,
 	TEMPLATE_SINGLE_COMPOSITE,
 	TEMPLATE_SINGLE_DEPTH,
 	TEMPLATE_SKY_TABLE,
@@ -414,6 +417,21 @@ export function engineTemplates(shaders: DeviceShaders): (GlslTemplate | undefin
 	};
 	templates[TEMPLATE_SHADOW_CUTOUT_MAP] = {
 		shader: shaders.shadow_cutout_map,
+		pipeline: 'main',
+		objects: true,
+	};
+	templates[TEMPLATE_SHADOW_TINT] = {
+		shader: shaders.shadow_tint,
+		pipeline: 'main',
+		objects: true,
+	};
+	templates[TEMPLATE_SHADOW_TINT_CUTOUT] = {
+		shader: shaders.shadow_tint_cutout,
+		pipeline: 'main',
+		objects: true,
+	};
+	templates[TEMPLATE_SHADOW_TINT_CUTOUT_MAP] = {
+		shader: shaders.shadow_tint_cutout_map,
 		pipeline: 'main',
 		objects: true,
 	};

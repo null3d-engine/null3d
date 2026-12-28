@@ -117,6 +117,7 @@ import {
 	MATERIAL_PARAM_OPACITY,
 	MATERIAL_PARAM_REFLECTANCE,
 	MATERIAL_PARAM_ROUGHNESS,
+	MATERIAL_PARAM_SHADOW_TRANSMISSION,
 	MATERIAL_PARAM_SHEEN_COLOR,
 	MATERIAL_PARAM_SHEEN_ROUGHNESS,
 	MATERIAL_PARAM_SPECULAR_COLOR,
@@ -2227,6 +2228,17 @@ export interface StandardValues extends MaterialOptions {
 	 */
 	diffuseTransmissionColor?: ColorInput;
 	/**
+	 * The linear color that tints the light a shadow that this material casts lets through, in
+	 * the forms that `color` takes. A pane of stained glass or a sheet of thin cloth passes part of
+	 * the light through, so the shadow behind it takes the transmitted color: red glass casts a
+	 * red shadow, and a black value lets no light through, leaving the shadow dark as without it.
+	 * Over `thickness`, the volume's `attenuationColor` and `attenuationDistance` absorb part of
+	 * the light by Beer's law. Only the color is read, and the value is zero by default, so a
+	 * material without it casts an ordinary gray shadow. Give it in `set`, `setUniform` or when you
+	 * create the material to change the tint later.
+	 */
+	shadowTransmission?: ColorInput;
+	/**
 	 * How far light spreads under the surface before it leaves it, in world units taken as
 	 * meters, 0 or more, as in skin, wax or marble. The subsurface blur spreads the surface's
 	 * diffuse light over this distance, so the edges of its shadows and the detail of its maps
@@ -3520,6 +3532,7 @@ function writeValues(
 	specular: Float64Array | undefined,
 	attenuation: Float64Array | undefined,
 	through: Float64Array | undefined,
+	tint: Float64Array | undefined,
 	scatter: Float64Array | undefined,
 	sheen: Float64Array | undefined,
 ): void {
@@ -3528,6 +3541,7 @@ function writeValues(
 	if (specular) sendColor(core, id, MATERIAL_PARAM_SPECULAR_COLOR, specular, call);
 	if (attenuation) sendColor(core, id, MATERIAL_PARAM_ATTENUATION_COLOR, attenuation, call);
 	if (through) sendColor(core, id, MATERIAL_PARAM_DIFFUSE_TRANSMISSION_COLOR, through, call);
+	if (tint) sendColor(core, id, MATERIAL_PARAM_SHADOW_TRANSMISSION, tint, call);
 	if (scatter) sendColor(core, id, MATERIAL_PARAM_SUBSURFACE_COLOR, scatter, call);
 	if (sheen) sendColor(core, id, MATERIAL_PARAM_SHEEN_COLOR, sheen, call);
 	const numbers = core.callValues();
@@ -3858,6 +3872,7 @@ const ONE_COLORS: ReadonlyMap<string, number> = new Map<string, number>([
 	['emissive', MATERIAL_PARAM_EMISSIVE],
 	['specularColor', MATERIAL_PARAM_SPECULAR_COLOR],
 	['attenuationColor', MATERIAL_PARAM_ATTENUATION_COLOR],
+	['shadowTransmission', MATERIAL_PARAM_SHADOW_TRANSMISSION],
 	['sheenColor', MATERIAL_PARAM_SHEEN_COLOR],
 ]);
 
@@ -4056,6 +4071,7 @@ const EMISSIVE = new Float64Array(3);
 const SPECULAR = new Float64Array(3);
 const ATTENUATION = new Float64Array(3);
 const THROUGH = new Float64Array(3);
+const SHADOW_TINT = new Float64Array(3);
 const SCATTER = new Float64Array(3);
 const SHEEN = new Float64Array(3);
 const UNIFORM_COLOR = new Float64Array(3);
@@ -4459,6 +4475,7 @@ const STANDARD_VALUES: ReadonlySet<string> = new Set([
 	'attenuationColor',
 	'attenuationDistance',
 	'diffuseTransmissionColor',
+	'shadowTransmission',
 	'subsurfaceColor',
 	'sheenColor',
 	'clearcoatNormalScale',
@@ -5083,6 +5100,8 @@ export class Material<Values extends MaterialOptions = MaterialOptions> {
 		);
 		const attenuation = linearOrNone(values.attenuationColor, call, ATTENUATION);
 		const through = linearOrNone(values.diffuseTransmissionColor, call, THROUGH);
+		const tint = linearOrNone(values.shadowTransmission, call, SHADOW_TINT);
+		if (values.shadowTransmission !== undefined) this.maker?.shaders.need('shadow_tint');
 		const scatter = linearOrNone(values.subsurfaceColor, call, SCATTER);
 		const sheen = linearOrNone(values.sheenColor, call, SHEEN);
 		// A bump map's strength takes the normal scale's place.
@@ -5103,6 +5122,7 @@ export class Material<Values extends MaterialOptions = MaterialOptions> {
 			specular,
 			attenuation,
 			through,
+			tint,
 			scatter,
 			sheen,
 		);
@@ -5332,6 +5352,7 @@ export class Material<Values extends MaterialOptions = MaterialOptions> {
 	sendNumber(name: string): void {
 		const { core } = this;
 		this.noteLighting();
+		if (name === 'shadowTransmission') this.maker?.shaders.need('shadow_tint');
 		if (ONE_COLORS.has(name))
 			writeOneValue(
 				core,
@@ -5348,6 +5369,7 @@ export class Material<Values extends MaterialOptions = MaterialOptions> {
 	/** @internal Writes a value of `setUniform` that is not a number, such as a color, to the value `name`. */
 	writeValue(name: string, value: unknown): void {
 		writeOneValue(this.core, this.id, this.oneCall, name, value as ColorInput, this, this.shading);
+		if (name === 'shadowTransmission') this.maker?.shaders.need('shadow_tint');
 		this.noteLighting();
 	}
 
@@ -5359,6 +5381,7 @@ export class Material<Values extends MaterialOptions = MaterialOptions> {
 	writeUniform(name: string, value: number | readonly [number, number, number]): void {
 		const { core } = this;
 		this.noteLighting();
+		if (name === 'shadowTransmission') this.maker?.shaders.need('shadow_tint');
 		if (typeof value === 'number') {
 			const number = numberValue(name, this.oneCall);
 			core.callValues()[0] = Math.max(number[1], Math.min(value, number[2]));
@@ -5683,6 +5706,7 @@ export class Materials {
 		);
 		const attenuation = linearOrNone(options.attenuationColor, call, ATTENUATION);
 		const through = linearOrNone(options.diffuseTransmissionColor, call, THROUGH);
+		const tint = linearOrNone(options.shadowTransmission, call, SHADOW_TINT);
 		const scatter = linearOrNone(options.subsurfaceColor, call, SCATTER);
 		const sheen = linearOrNone(options.sheenColor, call, SHEEN);
 		if (DEV) {
@@ -5714,6 +5738,7 @@ export class Materials {
 		if (features & MATERIAL_FEATURE_DECAL) this.shaders.need('decals');
 		if (bumps(options)) this.shaders.need('bump');
 		if (options.displacementMap) this.shaders.needDisplacement(options.parallax === true);
+		if (options.shadowTransmission !== undefined) this.shaders.need('shadow_tint');
 		const { constant = 0, slopeScale = 0 } = options.depthBias ?? {};
 		const { core } = this;
 		const id = core.checkGrowth(
@@ -5743,7 +5768,16 @@ export class Materials {
 			opacity: undefined,
 			lightMapIntensity: options.lightMapIntensity ?? (scaled.bakeScale === 1 ? undefined : 1),
 		};
-		const colors = [undefined, emissive, specular, attenuation, through, scatter, sheen] as const;
+		const colors = [
+			undefined,
+			emissive,
+			specular,
+			attenuation,
+			through,
+			tint,
+			scatter,
+			sheen,
+		] as const;
 		writeValues(core, id, call, values, scaled, ...colors);
 		// The default fade is centered on the cutoff; a material that asks for three.js's ramp
 		// starts at the cutoff instead.

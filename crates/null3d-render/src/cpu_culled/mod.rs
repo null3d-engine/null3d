@@ -574,9 +574,13 @@ mod ids {
         /// The bind groups of the one-sample layer's composite and depth copy, after the moment
         /// layer's frame groups.
         pub SINGLE_GROUPS = MOMENT_FRAME_GROUPS + MAX_VIEWS as u32, SingleIds::GROUPS;
+        /// Each scene view's frame groups for the opaque pass while materials cast tinted shadows:
+        /// one per slot of the light textures' ring, binding the shadow tint map in place of the
+        /// copy of the opaque color.
+        pub TINT_FRAME_GROUPS = SINGLE_GROUPS + SingleIds::GROUPS, RING * MAX_VIEW_IDS as u32;
         /// The bind group of GPU picking's resolve pass, after the one-sample layer's. It numbers
         /// with the other groups, not with the buffers, so that a view's group cannot take its id.
-        pub PICK_GROUP = SINGLE_GROUPS + SingleIds::GROUPS, 1;
+        pub PICK_GROUP = TINT_FRAME_GROUPS + RING * MAX_VIEW_IDS as u32, 1;
         /// The bind group of each step of motion blur, after the pick's.
         pub MOTION_BLUR_GROUPS = PICK_GROUP + 1, crate::motion_blur::STEPS as u32;
         /// The bind groups of materials' maps, after motion blur's.
@@ -604,6 +608,11 @@ mod ids {
 
     pub const fn motion_frame_group(parity: usize, streamed: u32) -> u32 {
         MOTION_FRAME_GROUPS + parity as u32 * RING + streamed
+    }
+
+    /// The frame group of scene view `view`'s ring slot while materials cast tinted shadows.
+    pub const fn tint_frame_group(view: ViewId) -> u32 {
+        TINT_FRAME_GROUPS + view.index() as u32 * RING
     }
 }
 
@@ -725,6 +734,8 @@ pub struct CpuCulledRenderer {
     key_counts: KeyCounts,
     /// The shadow passes of the frame that the layouts were built for.
     layouts_shadowed: CasterPasses,
+    /// True when the frame keeps the shadow tint map and records its passes.
+    shadow_tint_on: bool,
     /// True when the layouts were built while outlines are on.
     layouts_outlined: bool,
     /// The layout of the objects whose material has a scatter radius, which the subsurface view
@@ -1043,6 +1054,7 @@ impl CpuCulledRenderer {
             outlined: Layout::new(Drawn::Outlined),
             key_counts: KeyCounts::new(),
             layouts_shadowed: CasterPasses::default(),
+            shadow_tint_on: false,
             layouts_outlined: false,
             scattering: Layout::new(Drawn::Subsurface),
             layouts_scattered: false,
@@ -2260,6 +2272,7 @@ impl CpuCulledRenderer {
             size: s.size,
             hero: self.tiles.hero_tile(),
         }));
+        self.graph.set_shadow_tint(self.shadow_tint_on);
         self.settings.mark_shown_views();
         // The shadow, motion and pick passes draw their layouts' materials, so each reads the pass
         // targets those materials sample: a compute pass finds its place before them.
@@ -2323,6 +2336,13 @@ impl CpuCulledRenderer {
             probe_grid: self.bound_probe_grid,
             lights: 0,
             transmission: ids::BLANK_TRANSMISSION,
+            tint: if self.shadow_tint_on {
+                self.graph
+                    .shadow_tint_map()
+                    .unwrap_or(ids::BLANK_TRANSMISSION)
+            } else {
+                0
+            },
             probes: probes_now.map_or(ids::BLANK_PROBES, |(array, _)| array),
         };
         let first_new = self.opaque.views();
@@ -2801,8 +2821,10 @@ impl CpuCulledRenderer {
         }
         // A cascade or a tile that does not draw keeps its depth: its render pass is left out.
         let skips = |role: Role| match role {
-            Role::Shadow(view) if view.tile_index().is_some() => tile_culling.frame(view).is_none(),
-            Role::Shadow(view) => cascade_culling.frame(view).is_none(),
+            Role::Shadow(view) | Role::ShadowTint(view) if view.tile_index().is_some() => {
+                tile_culling.frame(view).is_none()
+            }
+            Role::Shadow(view) | Role::ShadowTint(view) => cascade_culling.frame(view).is_none(),
             Role::Pick | Role::PickResolve => pick_frame.is_none(),
             Role::Clouds(_) => !background.clouds_march(),
             _ => false,
@@ -2810,6 +2832,7 @@ impl CpuCulledRenderer {
         let pick_pipeline = self.pick.resolve.map_or(0, |(id, _)| id);
         let pick_group = self.pick.group;
         let pick_pixel = pick_frame.map(|(_, pixel)| pixel);
+        let tint_on = self.shadow_tint_on;
         self.graph.record(
             list,
             |view| settings.clear_color_of(view),
@@ -2844,6 +2867,7 @@ impl CpuCulledRenderer {
                         &hidden,
                         culling.patch_view(frame, view),
                         scene_blank,
+                        tint_on,
                     )?;
                     if backdrop {
                         let camera = view == ViewId::CAMERA;
@@ -2868,6 +2892,7 @@ impl CpuCulledRenderer {
                         &hidden,
                         culling.patch_view(frame, view),
                         0,
+                        false,
                     )
                 }
                 Role::Shadow(view) if cascade_culling.frame(view).is_some() => {
@@ -2884,6 +2909,7 @@ impl CpuCulledRenderer {
                         &never,
                         cascade_culling.patch_view(frame, view),
                         0,
+                        false,
                     )
                 }
                 Role::Shadow(view) if tile_culling.frame(view).is_some() => {
@@ -2900,6 +2926,39 @@ impl CpuCulledRenderer {
                         &never,
                         tile_culling.patch_view(frame, view),
                         0,
+                        false,
+                    )
+                }
+                Role::ShadowTint(view) if cascade_culling.frame(view).is_some() => {
+                    let starts = cascade_culling.culled(frame, view).bucket_starts();
+                    cascade_draws.record(
+                        list,
+                        arena,
+                        view,
+                        starts,
+                        casters,
+                        meshes,
+                        Shading::Tint,
+                        &never,
+                        cascade_culling.patch_view(frame, view),
+                        0,
+                        false,
+                    )
+                }
+                Role::ShadowTint(view) if tile_culling.frame(view).is_some() => {
+                    let starts = tile_culling.culled(frame, view).bucket_starts();
+                    tile_draws.record(
+                        list,
+                        arena,
+                        view,
+                        starts,
+                        casters,
+                        meshes,
+                        Shading::Tint,
+                        &never,
+                        tile_culling.patch_view(frame, view),
+                        0,
+                        false,
                     )
                 }
                 Role::OutlineMask
@@ -2920,6 +2979,7 @@ impl CpuCulledRenderer {
                             &never,
                             PatchView::NONE,
                             0,
+                            false,
                         )?;
                     }
                     // The tone view shares the mask pass, into the mask's blue channel.
@@ -2937,6 +2997,7 @@ impl CpuCulledRenderer {
                             &never,
                             PatchView::NONE,
                             0,
+                            false,
                         )?;
                     }
                     Ok(())
@@ -2959,6 +3020,7 @@ impl CpuCulledRenderer {
                         &hidden,
                         PatchView::NONE,
                         scene_blank,
+                        false,
                     )
                 }
                 Role::Transparent(view) if culling.frame(view).is_some() => {
@@ -2967,8 +3029,9 @@ impl CpuCulledRenderer {
                     let draws = ids::draws_group(view);
                     let light_slot = light_textures.slot(view);
                     let scene = scene_groups.get(view.index()).copied().unwrap_or(0);
-                    let bind =
-                        |list: &mut DrawList| opaque.bind_view(list, view, light_slot, scene);
+                    let bind = |list: &mut DrawList| {
+                        opaque.bind_view(list, view, light_slot, scene, false)
+                    };
                     let hidden = hidden_in(view);
                     let index = view.index();
                     transparent.record(
@@ -3000,8 +3063,9 @@ impl CpuCulledRenderer {
                         Role::Moment => (SortedRows::Moment, 0),
                         _ => (SortedRows::Single, scene_groups[view.index()]),
                     };
-                    let bind =
-                        |list: &mut DrawList| opaque.bind_view(list, view, light_slot, scene);
+                    let bind = |list: &mut DrawList| {
+                        opaque.bind_view(list, view, light_slot, scene, false)
+                    };
                     let hidden = hidden_in(view);
                     let index = view.index();
                     transparent.record(
@@ -3047,7 +3111,7 @@ impl CpuCulledRenderer {
                     let draws = ids::draws_group(view);
                     let light_slot = light_textures.slot(view);
                     let bind = |list: &mut DrawList| {
-                        opaque.bind_view(list, view, light_slot, 0)?;
+                        opaque.bind_view(list, view, light_slot, 0, false)?;
                         let group = ids::DECAL_DEPTH_GROUP;
                         list.push(Op::SetBindGroup, &[DECAL_DEPTH_INDEX, group, 0])?;
                         Ok(())
@@ -3074,8 +3138,9 @@ impl CpuCulledRenderer {
                     let light_slot = light_textures.slot(view);
                     // The redraw runs before the copy of the opaque depth, so a material that reads
                     // the depth binds the blank texel.
-                    let bind =
-                        |list: &mut DrawList| opaque.bind_view(list, view, light_slot, scene_blank);
+                    let bind = |list: &mut DrawList| {
+                        opaque.bind_view(list, view, light_slot, scene_blank, false)
+                    };
                     let hidden = hidden_in(view);
                     redraws.record(
                         list,
@@ -3110,6 +3175,7 @@ impl CpuCulledRenderer {
                         &hidden,
                         culling.patch_view(frame, view),
                         0,
+                        false,
                     )
                 }
                 Role::PickResolve => {
@@ -3458,6 +3524,10 @@ impl FrameBuilder for CpuCulledRenderer {
         // Receivers read the shadow maps while the sun or a point or spot light casts shadows, and
         // casters draw into the passes of each.
         let cascades = self.settings.cascade_depth().targets();
+        let tint_on = self.settings.materials().any_tints()
+            && (self.shadow.is_some() || self.tiles.shape().is_some());
+        self.shadow_tint_on = tint_on;
+        self.tiles.set_tint(tint_on);
         let shadows = CasterPasses {
             cascades: self
                 .shadow
@@ -3465,6 +3535,7 @@ impl FrameBuilder for CpuCulledRenderer {
                 .then(|| self.with_draw_index(cascades)),
             tiles: (self.tiles.shape().is_some())
                 .then(|| self.with_draw_index(shadow_tiles::TARGETS)),
+            tint: tint_on.then(|| self.with_draw_index(shadows::TINT_TARGETS)),
         };
         let outlines = self.settings.outline().is_some();
         let scatters = self.settings.holds_scattering();
@@ -3482,8 +3553,13 @@ impl FrameBuilder for CpuCulledRenderer {
             settings.camera_projection(canvas),
             settings.screen_scale(),
         );
-        self.graph
-            .set_ssr(settings.ssr_frame(canvas), settings.ssr_scale());
+        // A tinted shadow frame binds the shadow tint map where screen-space reflections read the
+        // opaque copy, as the device has no sampled texture unit for both: the reflections stay
+        // off while tinted shadows draw.
+        self.graph.set_ssr(
+            (!tint_on).then(|| settings.ssr_frame(canvas)).flatten(),
+            settings.ssr_scale(),
+        );
         self.graph
             .set_bounce(settings.bounce_frame(canvas, scene, parity));
         self.graph

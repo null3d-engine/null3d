@@ -97,6 +97,7 @@ import {
 	MATERIAL_PARAM_OPACITY,
 	MATERIAL_PARAM_REFLECTANCE,
 	MATERIAL_PARAM_ROUGHNESS,
+	MATERIAL_PARAM_SHADOW_TRANSMISSION,
 	MATERIAL_PARAM_SHEEN_COLOR,
 	MATERIAL_PARAM_SHEEN_ROUGHNESS,
 	MATERIAL_PARAM_SPECULAR_COLOR,
@@ -175,6 +176,7 @@ const WIDTHS = new Map([
 	[MATERIAL_PARAM_SPECULAR_INTENSITY, 1],
 	[MATERIAL_PARAM_DIFFUSE_TRANSMISSION_COLOR, 3],
 	[MATERIAL_PARAM_DIFFUSE_TRANSMISSION, 1],
+	[MATERIAL_PARAM_SHADOW_TRANSMISSION, 3],
 	[MATERIAL_PARAM_SUBSURFACE_COLOR, 3],
 	[MATERIAL_PARAM_SUBSURFACE_RADIUS, 1],
 	[MATERIAL_PARAM_CLEARCOAT, 1],
@@ -437,6 +439,21 @@ describe('colors of light', () => {
 		}
 	});
 
+	test('a shadow transmission color writes its linear color and defaults to black', () => {
+		const { table, materials } = fakeCore();
+		const at = MATERIAL_PARAM_SHADOW_TRANSMISSION;
+		const color = [0.8, 0.15, 0.2] as const;
+		materials.standard();
+		expect(last(table, at)).toEqual([0, 0, 0]);
+		materials.standard({ shadowTransmission: color });
+		expect(last(table, at)).toEqual([...color]);
+		const plain = materials.standard();
+		plain.set({ shadowTransmission: '#ff0000' });
+		expect(last(table, at)).toEqual([1, 0, 0]);
+		plain.setUniform('shadowTransmission', color);
+		expect(last(table, at)).toEqual([...color]);
+	});
+
 	test('a color that reflects light still stops at 1, through every call', () => {
 		const { materials } = fakeCore();
 		const plain = materials.standard();
@@ -458,6 +475,7 @@ describe('colors of light', () => {
 			() => materials.standard({ sheenColor: BRIGHT }),
 			() => materials.standard({ attenuationColor: BRIGHT }),
 			() => materials.standard({ diffuseTransmissionColor: BRIGHT }),
+			() => materials.standard({ shadowTransmission: BRIGHT }),
 		];
 		for (const call of calls) {
 			const error = thrown(call);

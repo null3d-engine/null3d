@@ -222,6 +222,9 @@ fn pick_color(key: u32) -> vec4f {
 #ifdef CASTER
 #import null3d::mesh::{caster_clip}
 #endif
+#ifdef TINT
+#import null3d::mesh::{material_shadow_attenuation, material_shadow_thickness, material_shadow_transmission}
+#endif
 #ifdef MOTION
 #import null3d::motion::{last_places, last_transform, motion_block}
 #import null3d::motion_math::surface_motion
@@ -281,7 +284,19 @@ fn pick_color(key: u32) -> vec4f {
 #import null3d::subsurface::{skin_texel}
 #endif
 #ifdef RECEIVE_SHADOWS
+#ifdef SHADOW_TINT
+#ifndef TRANSMISSION
+#ifndef PARALLAX
+#import null3d::shadows::{sun_shadow, sun_shadow_factor}
+#else
 #import null3d::shadows::{sun_shadow}
+#endif
+#else
+#import null3d::shadows::{sun_shadow}
+#endif
+#else
+#import null3d::shadows::{sun_shadow}
+#endif
 #ifdef CUSTOM_FACE_SHADE
 #import null3d::lights::{face_light, face_shade}
 #import null3d::shadows::{shadows}
@@ -2360,6 +2375,7 @@ fn clustered_lobed_light(
 ) -> Reflected {
     var sum = Reflected(vec3f(0.0), vec3f(0.0));
     let found = cluster_lights(relative);
+    let tint_shadow = (u32(material_row.strengths.z) & BLEND_FLAG) == 0u;
 #ifdef AREA_LIGHTS
     // The area lights' tables for the surface, read with the cluster's first area light.
     var terms = AreaTerms(vec4f(0.0), vec2f(0.0));
@@ -2384,7 +2400,7 @@ fn clustered_lobed_light(
             continue;
         }
 #endif
-        let sample = cluster_sample(light, relative, normal, mesh_normal, face_normal, to_view);
+        let sample = cluster_sample(light, relative, normal, mesh_normal, face_normal, to_view, tint_shadow);
         var reflected = direct_light(m, normal, to_view, sample.to_light, sample.incoming, compensation);
         // The material's own lobe adds its specular beside the base lobe's for this light. It
         // knows the light, the view and the half vector, which a surface function cannot see.
@@ -2477,6 +2493,9 @@ fn light_surface(
     // that it shows. The clustered lights read a point of their own where the surface names one, and
     // the other lights and the probes read the surface itself.
     let shadow_point = relative + shadow_offset;
+    // A blended surface draws in the transparent pass, whose frame group holds the opaque copy
+    // at the tint map's binding alone while a frame draws opaque shadows: its shadow stays scalar.
+    let tint_shadow = (u32(material_row.strengths.z) & BLEND_FLAG) == 0u;
     var sun_color = engine_frame.sun_color.rgb;
 #ifdef RECEIVE_SHADOWS
 #ifdef TRANSLUCENCY
@@ -2488,6 +2507,16 @@ fn light_surface(
     let facing = dot(normal, to_sun) > 0.0;
 #ifdef CUSTOM_SUNLIGHT
     sun_color *= own_share(sun_shadow(seen, lit_side(vertex_normal, to_sun), sun_face, to_sun) * select(1.0, contact, facing));
+#else ifdef SHADOW_TINT
+#ifndef PARALLAX
+#ifndef TRANSMISSION
+    sun_color *= sun_shadow_factor(seen, lit_side(vertex_normal, to_sun), sun_face, to_sun, tint_shadow) * select(1.0, contact, facing);
+#else
+    sun_color *= sun_shadow(seen, lit_side(vertex_normal, to_sun), sun_face, to_sun) * select(1.0, contact, facing);
+#endif
+#else
+    sun_color *= sun_shadow(seen, lit_side(vertex_normal, to_sun), sun_face, to_sun) * select(1.0, contact, facing);
+#endif
 #else
     sun_color *= sun_shadow(seen, lit_side(vertex_normal, to_sun), sun_face, to_sun) * select(1.0, contact, facing);
 #endif
@@ -2506,6 +2535,12 @@ fn light_surface(
         sun_color *= own_share(sun_shadow(shadow_point + engine_frame.shadow_origin.xyz, vertex_normal, sun_face, to_sun) * contact);
 #else ifdef CUSTOM_SUNLIGHT
         sun_color *= own_share(sun_shadow(shadow_point + engine_frame.shadow_origin.xyz, vertex_normal, sun_face, to_sun) * contact);
+#else ifdef SHADOW_TINT
+#ifndef TRANSMISSION
+        sun_color *= sun_shadow_factor(shadow_point + engine_frame.shadow_origin.xyz, vertex_normal, sun_face, to_sun, tint_shadow) * contact;
+#else
+        sun_color *= sun_shadow(shadow_point + engine_frame.shadow_origin.xyz, vertex_normal, sun_face, to_sun) * contact;
+#endif
 #else
         sun_color *= sun_shadow(shadow_point + engine_frame.shadow_origin.xyz, vertex_normal, sun_face, to_sun) * contact;
 #endif
@@ -2620,6 +2655,7 @@ fn light_surface(
 #endif
         to_view,
         compensation,
+        tint_shadow,
     );
 #endif
     let n_dot_v = saturate(dot(normal, to_view));
@@ -3292,10 +3328,28 @@ fn surface_input(in: VertexOut, front: bool) -> SurfaceInput {
 }
 
 #ifdef CASTER
-/// A caster writes no color: a masked material's caster drops the pixels that its coverage or its
-/// surface alpha leaves out, and the pass keeps the depth alone.
+#ifdef TINT
+/// The color that material `id` lets through, after its volume absorbs part of it by Beer's law.
+fn caster_transmitted_color(id: u32) -> vec3f {
+    let through = material_shadow_transmission(id);
+    let attenuation = material_shadow_attenuation(id);
+    if attenuation.w <= 0.0 {
+        return through;
+    }
+    let thickness = material_shadow_thickness(id);
+    let coefficient = -log(max(attenuation.rgb, vec3f(1e-6))) / attenuation.w;
+    return through * exp(-coefficient * thickness);
+}
+#endif
+/// A caster writes no color in the shadow depth pass, or the transmitted color in the shadow tint
+/// pass: a masked material's caster drops the pixels that its coverage or its surface alpha leaves
+/// out, and the pass keeps the depth alone.
 @fragment
+#ifdef TINT
+fn fs(in: VertexOut, @builtin(front_facing) front: bool) -> @location(0) vec4f {
+#else
 fn fs(in: VertexOut, @builtin(front_facing) front: bool) {
+#endif
 #ifdef CUSTOM_COVERAGE
 #ifdef ALPHA_MASK
     // The caster tests the material's coverage of the light's view, as a masked surface cuts its
@@ -3383,6 +3437,9 @@ fn fs(in: VertexOut, @builtin(front_facing) front: bool) {
         discard;
     }
 #endif
+#endif
+#ifdef TINT
+    return vec4f(caster_transmitted_color(in.material), 1.0);
 #endif
 }
 #else

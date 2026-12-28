@@ -1433,6 +1433,7 @@ pub fn typescript() -> String {
                     param::DIFFUSE_TRANSMISSION_COLOR as u32,
                 ),
                 ("DIFFUSE_TRANSMISSION", param::DIFFUSE_TRANSMISSION as u32),
+                ("SHADOW_TRANSMISSION", param::SHADOW_TRANSMISSION as u32),
                 ("SUBSURFACE_COLOR", param::SUBSURFACE_COLOR as u32),
                 ("SUBSURFACE_RADIUS", param::SUBSURFACE_RADIUS as u32),
                 ("CLEARCOAT", param::CLEARCOAT as u32),

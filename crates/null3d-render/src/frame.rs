@@ -4135,6 +4135,10 @@ impl SceneSettings {
         if layers_changed && self.materials.any_displacement() {
             self.casters_moved = true;
         }
+        // A new shadow transmission color draws every shadow map again.
+        if self.materials.take_tint_changed() {
+            self.casters_moved = true;
+        }
         if let Some(ids) = self.materials.take_changed() {
             let rows = self.materials.rows(ids.clone());
             let switches = (self.row_switches, &mut self.switched_rows);

@@ -571,9 +571,39 @@ fn material_occlusion_direct(id: u32) -> f32 {
 #endif
 }
 
+#ifdef TINT
+/// The linear color that tints the light a shadow caster lets through, from material `id`.
+fn material_shadow_transmission(id: u32) -> vec3f {
+#ifdef WEBGL2
+    return textureLoad(materials, vec2u(20u, id), 0).rgb;
+#else
+    return materials[id].shadow_transmission.rgb;
+#endif
+}
+
+/// The thickness of material `id`'s volume in the mesh's own units.
+fn material_shadow_thickness(id: u32) -> f32 {
+#ifdef WEBGL2
+    return textureLoad(materials, vec2u(9u, id), 0).y;
+#else
+    return materials[id].transmission.y;
+#endif
+}
+
+/// The color white light takes after it travels the attenuation distance through material `id`'s
+/// volume, then that distance, 0 for a volume that absorbs nothing.
+fn material_shadow_attenuation(id: u32) -> vec4f {
+#ifdef WEBGL2
+    return textureLoad(materials, vec2u(10u, id), 0);
+#else
+    return materials[id].attenuation;
+#endif
+}
+#endif
+
 /// The texel of a material's row where the transforms of the maps of the row slots from the second
 /// up start, two texels for each.
-const MATERIAL_MAP_UV_TEXEL: u32 = 20u;
+const MATERIAL_MAP_UV_TEXEL: u32 = 21u;
 
 /// The two rows of a 2 x 3 matrix that places a map on the texture coordinates: the row that gives
 /// u, then the row that gives v. Each row's fourth float is a spare.

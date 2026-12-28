@@ -249,6 +249,9 @@ struct MaterialRow {
     /// the first float. The debug views compare a texel with the black threshold at this scale.
     /// The second float is how much the occlusion map also shades direct light, from 0 to 1.
     light_map_bake: vec4f,
+    /// The linear color that tints the light a shadow caster lets through, then a spare. Black
+    /// transmits no light, so the shadow stays opaque. Only the shadow tint pass reads it.
+    shadow_transmission: vec4f,
     /// The transforms of the maps of the row slots from the second up, two `vec4f`s each: the 2 x 3
     /// matrix's row that gives u, then the row that gives v. The base color map's two rows are
     /// `Material::uv_u` and `Material::uv_v`, in the values that every shader reads. A map whose

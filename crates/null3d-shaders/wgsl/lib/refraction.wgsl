@@ -26,9 +26,7 @@
 // front of water, that surface cannot be what light passes through. The light then comes from
 // the surface's own pixel, unbent, whose opaque surface the depth test keeps behind it.
 
-/// The copy of the view's opaque color, at binding 15 of the frame's group. The environment's
-/// sampler reads it with a linear filter between levels.
-@group(0) @binding(15) var transmission_map: texture_2d_array<f32>;
+#import null3d::opaque_copy::{transmission_map}
 
 /// True while the view's frame copied its opaque color for surfaces that let light through.
 fn has_copy() -> bool {

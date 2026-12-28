@@ -148,6 +148,7 @@ The numbers are a first guess. Set them on full-size pictures of your own scene.
 | Stretched highlights | Brushed metal, hair and polished wood | `anisotropy` on the material |
 | Glass, ice and gems | Anything that bends the light behind it | `transmission`, `ior`, `thickness` and `dispersion` ([Transmission](../api/material-layers.md#transmission)) |
 | Light through leaves and cloth | Plants, sails, curtains and paper | `diffuseTransmission` ([Light through thin surfaces](../api/material-layers.md#light-through-thin-surfaces)) |
+| Tinted shadows | Stained glass, colored filters and thin cloth in sun or lamplight | `shadowTransmission` on the material that casts the shadow ([Tinted shadows](../concepts/shadows.md#tinted-shadows)) |
 | Light under the surface | Skin, wax and marble | `subsurfaceRadius` ([Light under the surface](../api/material-layers.md#light-under-the-surface)) |
 | Glints in paint | Metallic car paint | Copy the [car paint add-on](car-paint.md) |
 | Rooms behind windows | Towns and towers | Copy the [facades add-on](https://github.com/null3d-engine/null3d/tree/main/examples/addons/facades) |

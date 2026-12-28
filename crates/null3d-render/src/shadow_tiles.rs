@@ -509,6 +509,12 @@ impl ShadowTiles {
         &self.uniform
     }
 
+    /// Says whether the frame draws tinted shadows. The tile filter leaves its fourth value free
+    /// for this flag, which the lit shaders read before they sample a tint map.
+    pub fn set_tint(&mut self, on: bool) {
+        self.uniform.kernel[3] = f32::from(u8::from(on));
+    }
+
     /// The sun's hero tile's values for receivers, as the frame planned last read them.
     pub fn hero_uniform(&self) -> &HeroUniform {
         &self.hero_uniform
@@ -814,7 +820,11 @@ impl ShadowTiles {
         uniform: u32,
         offset: u32,
     ) -> Result<(), RecordError> {
-        let tiles = !self.lit.is_empty() || self.hero.key.is_some();
+        let tint_held = self.held.is_some_and(|held| held.kernel[3] != 0.0);
+        let tiles = !self.lit.is_empty()
+            || self.hero.key.is_some()
+            || self.uniform.kernel[3] != 0.0
+            || tint_held;
         if tiles && self.held.as_ref() != Some(&self.uniform) {
             let (at, bytes) = arena.push(self.uniform.as_bytes())?;
             list.push(Op::WriteBuffer, &[uniform, offset, at, bytes])?;
@@ -1489,6 +1499,15 @@ impl TileView {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_tint_flag_rides_in_the_free_filter_value() {
+        let mut tiles = ShadowTiles::new();
+        tiles.set_tint(true);
+        assert_eq!(tiles.uniform().kernel[3], 1.0);
+        tiles.set_tint(false);
+        assert_eq!(tiles.uniform().kernel[3], 0.0);
+    }
+
     use null3d_core::cells::CellPosition;
 
     use super::*;

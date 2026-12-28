@@ -598,6 +598,47 @@ Keep a hero in scenes where it stands alone: a showroom floor, a starting grid, 
 - A custom material whose WGSL sets or reads the surface's alpha casts that shape: its shadow caster runs the surface function, with the scene camera's values and the face that the caster draws, and tests its alpha at the cutoff. A material that declares `fn coverage` casts that function's shape instead, in the light's view. WGSL that never names the alpha or the coverage casts the mesh's whole shape.
 - `setCastShadows` and `setReceiveShadows` rebuild the engine's tables of what it draws, as `setMaterial` does. Set them at setup rather than in every frame.
 
+## Tinted shadows
+
+A shadow usually takes away all the light of its color. A surface of stained glass, a colored filter or a sheet of thin cloth lets part of the light through, so the shadow behind it takes the color that passes. Give the material that casts the shadow a `shadowTransmission` color:
+
+```ts
+// sketch.ts: red glass standing in the sun, with its shadow red on the floor.
+const glass = materials.standard({
+  color: '#3a0a0a', roughness: 0.2,
+  shadowTransmission: [0.9, 0.12, 0.08],
+});
+```
+
+The value is linear RGB, so a tuple sets an exact color and a hex string takes its sRGB color. A black value lets no light through and leaves the ordinary gray shadow; a material without the option casts one. The sun's cascades and the tiles of point and spot lights carry the tint. The shadow's edges stay the softness of the shadow map's filter.
+
+### Volume and cloth
+
+The material's `attenuationColor`, `attenuationDistance` and `thickness` act on the light that passes through, as in [Transmission](../api/material-layers.md#transmission). Over `thickness` units of the mesh, the color is raised to the power `thickness / attenuationDistance`:
+
+```ts
+// sketch.ts: pale green glass that thickens toward its edge.
+const thick = materials.standard({
+  color: '#203020', roughness: 0.3, thickness: 0.6,
+  shadowTransmission: '#e8ffe0',
+  attenuationColor: '#40ff40', attenuationDistance: 1,
+});
+```
+
+A cloth with `diffuseTransmission` can carry `shadowTransmission` too, so its shadow takes the tint of the cloth while its front glows in the back light.
+
+### What does not take the tint
+
+The tint map is drawn beside the shadow depth map in a second pass, one layer for each cascade and tile, at no more than 1,024 texels a side. It runs only while a live material has a `shadowTransmission` color above zero. When it runs, a frame's opaque pass draws standard materials with the tint map, so:
+
+- Surfaces with `transmission` or `parallax` relief sample the copy of the opaque scene at the same texture unit. They keep gray shadows: for `transmission`, its refraction reads that copy; for parallax, the shader's texture count has no room for a tint map.
+- Blended surfaces (`alphaMode: 'blend'`) and the weighted layer keep gray shadows, since they draw in another pass that holds the opaque copy at that unit.
+- Decals, lines, the moment layer, subsurface surfaces and custom materials whose surface writes `s.sunlight` keep gray shadows. Other custom materials receive the tint in the opaque pass, with the blended and weighted rules above. Any material still casts a tinted shadow when it sets `shadowTransmission`.
+- Screen-space reflections stay off in frames that cast tinted shadows, since the reflections read the opaque copy and the tint map at the same texture unit.
+- Tint layers hold the material's color alone, one value for each cast shadow texel. Overlapping thin casters do not compound their colors, and a caster's thickness is its material's `thickness` value in the mesh's own units, not its scale in the scene.
+
+The material row takes one more `vec4f`, and the second shadow pass draws only when a live material has a tint color above zero. `set` and `setUniform` can change the color later, as they change any color.
+
 ## What shadows cost
 
 Each cascade that draws in a frame has a render pass that draws its casters' depth. It culls its casters too:

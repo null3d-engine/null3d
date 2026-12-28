@@ -134,6 +134,8 @@ Give `diffuseTransmission` when you create the material, even as 0, to change it
 
 Nothing runs while no material has `diffuseTransmission`. To load its shaders before the first frame, list `'translucency'` in `createEngine`'s `preload` option.
 
+For the shadow that a thin or colored panel casts on what lies behind it, give its material a `shadowTransmission` color (see [Tinted shadows](../concepts/shadows.md#tinted-shadows)). The shadow takes that color, and the volume's `attenuationColor`, `attenuationDistance` and `thickness` absorb part of the light by Beer's law. `diffuseTransmission` lights the panel itself; `shadowTransmission` tints the shadow it casts.
+
 <details>
 <summary>Technical details: what light through thin surfaces costs</summary>
 

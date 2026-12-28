@@ -3126,6 +3126,7 @@ export interface StandardValues extends MaterialOptions {
 	normalScale?: readonly [number, number];
 	probeReflections?: boolean;
 	roughness?: number;
+	shadowTransmission?: ColorInput;
 	sheenColor?: ColorInput;
 	sheenRoughness?: number;
 	specularColor?: ColorInput;
@@ -4702,6 +4703,7 @@ declare const SHADER_FEATURES: readonly [
 	"physical_sky",
 	"picking",
 	"row_values",
+	"shadow_tint",
 	"single_layer",
 	"skinning",
 	"sky",

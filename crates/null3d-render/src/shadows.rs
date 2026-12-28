@@ -83,7 +83,9 @@ use null3d_core::math::max_axis_scale;
 use null3d_core::scene::{NO_PARENT, SceneStorage, flags};
 use null3d_core::world::{HIDDEN_RADIUS, WorldArrays};
 use null3d_gpu::drawlist::sizes::{SHADOW_SETTINGS_BYTES, SHADOW_UNIFORM_BYTES};
-use null3d_gpu::drawlist::{DrawList, Op, address, buffer_usage, compare, format};
+use null3d_gpu::drawlist::{
+    DrawList, Op, address, buffer_usage, compare, format, permutation, template,
+};
 
 use crate::camera::{Affine, Lens, Mat4, ViewDepth, multiply};
 use crate::frame::{
@@ -1473,6 +1475,38 @@ impl CascadeDepth {
     }
 }
 
+/// What the shadow tint passes draw into: linear transmitted color with eight bits a channel, and
+/// their own depth buffer. One copy serves every cascade and shadow tile, whichever sizes their
+/// depth maps have.
+pub const TINT_TARGETS: PassTargets = PassTargets {
+    color_format: format::RGBA8_UNORM,
+    depth_format: format::DEPTH32_FLOAT,
+    samples: 1,
+    permutation: 0,
+    mask_format: format::NONE,
+};
+
+/// The key of the shadow tint pipeline beside a caster's depth key: the tint template for the
+/// engine's depth templates, or the template's own tint caster build.
+pub const fn tint_caster_key(key: DrawKey) -> DrawKey {
+    let template = match key.template {
+        template::SHADOW_DEPTH => template::SHADOW_TINT,
+        template::SHADOW_CUTOUT => template::SHADOW_TINT_CUTOUT,
+        template::SHADOW_CUTOUT_MAP => template::SHADOW_TINT_CUTOUT_MAP,
+        template
+            if template >= template::CUSTOM_FIRST
+                || template == template::INSTANCED_STANDARD_MAPS =>
+        {
+            return DrawKey {
+                permutation: key.permutation | permutation::TINT,
+                ..key
+            };
+        }
+        _ => template::SHADOW_TINT,
+    };
+    DrawKey { template, ..key }
+}
+
 /// The shadow passes that shadow casters draw into in a frame, each while its kind of shadow is
 /// on: the cascades' and the shadow atlas's tiles. The two can store depth in different formats,
 /// and a pipeline draws into one format only, so a caster has a pipeline for each.
@@ -1482,6 +1516,8 @@ pub struct CasterPasses {
     pub cascades: Option<PassTargets>,
     /// The tiles' targets while a point or spot light casts shadows.
     pub tiles: Option<PassTargets>,
+    /// The tint pass's targets while some material casts a tinted shadow.
+    pub tint: Option<PassTargets>,
 }
 
 impl CasterPasses {
@@ -1490,11 +1526,16 @@ impl CasterPasses {
         self.cascades.is_some() || self.tiles.is_some()
     }
 
-    /// The ids of the pipelines that draw a caster with `key` into the cascades and into the
-    /// tiles, or 0 for a pass that is off. Where both store the same format, the two are one.
-    pub fn pipelines(&self, cache: &mut PipelineCache, key: DrawKey) -> (u32, u32) {
-        let mut id = |targets: Option<PassTargets>| targets.map_or(0, |t| cache.id(key.in_pass(t)));
-        (id(self.cascades), id(self.tiles))
+    /// The ids of the pipelines that draw a caster with `key` into the cascades, into the tiles
+    /// and into the shadow tint map, or 0 for a pass that is off. Where both depth passes store
+    /// the same format, the two are one.
+    pub fn pipelines(&self, cache: &mut PipelineCache, key: DrawKey) -> (u32, u32, u32) {
+        let tint = self
+            .tint
+            .map_or(0, |t| cache.id(tint_caster_key(key).in_pass(t)));
+        let cascades = self.cascades.map_or(0, |t| cache.id(key.in_pass(t)));
+        let tiles = self.tiles.map_or(0, |t| cache.id(key.in_pass(t)));
+        (cascades, tiles, tint)
     }
 }
 
@@ -2826,6 +2867,62 @@ mod tests {
                 assert_eq!(share, 0.0, "{preset} at {rate}");
             }
         }
+    }
+
+    #[test]
+    fn tint_casters_take_their_tint_template_and_keep_their_draw_state() {
+        let biased = crate::pipelines::DepthBias::from_polygon_offset(2.0, 0.5);
+        let key = DrawKey {
+            template: template::SHADOW_DEPTH,
+            permutation: permutation::CASTER_OFFSET | permutation::SKIN,
+            vertex_format: 3,
+            state: 5,
+            bias: biased,
+        };
+        let tint = tint_caster_key(key);
+        assert_eq!(tint.template, template::SHADOW_TINT);
+        assert_eq!(tint.permutation, key.permutation);
+        assert_eq!(tint.vertex_format, key.vertex_format);
+        assert_eq!(tint.state, key.state);
+        assert_eq!(tint.bias, biased);
+        for (source, twin) in [
+            (template::SHADOW_CUTOUT, template::SHADOW_TINT_CUTOUT),
+            (
+                template::SHADOW_CUTOUT_MAP,
+                template::SHADOW_TINT_CUTOUT_MAP,
+            ),
+        ] {
+            let tint = tint_caster_key(DrawKey {
+                template: source,
+                ..key
+            });
+            assert_eq!(tint.template, twin);
+            assert_eq!(tint.permutation, key.permutation);
+        }
+        // A custom material's caster and an instanced standard caster use their own builds with
+        // the tint bit added, since their template's vertex stage reads their own inputs.
+        for source in [
+            template::CUSTOM_FIRST + 2,
+            template::INSTANCED_STANDARD_MAPS,
+        ] {
+            let source_key = DrawKey {
+                template: source,
+                ..key
+            };
+            let tint = tint_caster_key(source_key);
+            assert_eq!(tint.template, source);
+            assert_eq!(tint.permutation, key.permutation | permutation::TINT);
+            assert_eq!(tint.bias, biased);
+        }
+    }
+
+    #[test]
+    fn the_tint_targets_are_color_with_their_own_depth() {
+        assert_eq!(TINT_TARGETS.color_format, format::RGBA8_UNORM);
+        assert_eq!(TINT_TARGETS.depth_format, format::DEPTH32_FLOAT);
+        assert_eq!(TINT_TARGETS.samples, 1);
+        assert_eq!(TINT_TARGETS.permutation, 0);
+        assert_eq!(TINT_TARGETS.mask_format, format::NONE);
     }
 
     #[test]
