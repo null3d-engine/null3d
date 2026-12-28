@@ -65,7 +65,7 @@ Each probe was rebuilt in `lit.wgsl` alone, ran the WebGL2 test, and was reverte
 
 The wet surface keeps its texture: the checker's contrast changed from 54.6 to 53.5 levels while its mean dropped 36%, so the pattern stays readable and the dark texels deepen more than the pale ones. Porosity controls the darkening: a non-porous surface keeps its albedo while the film still glosses it, and a porous one darkens further than the roughness-derived default. The waterline gives a soaked band below the level and a damp band fading above it, with a noise edge on the upper side and a dry wall beyond the band.
 
-The soaked film joins the same satin roughness of 0.16 that the terrain uses, not the mirror roughness of the weather add-on's puddles. Under the sun at the mirror angle the dry matte surface stays below the wet sheen, and the wet surface does not turn into a flat plastic highlight because its texture and normal map remain and its albedo darkens through the body color rather than a flat multiply. The terrain and the standard material now share one wet law at their meeting line.
+The soaked film joins the same satin roughness of 0.16 that the terrain uses, not the mirror roughness of the weather add-on's puddles. Under the sun at the mirror angle the dry matte surface stays below the wet sheen, and the wet surface does not turn into a flat plastic highlight because its texture and normal map remain and its albedo darkens through the body color rather than a flat multiply. The terrain and the standard material now share one albedo and roughness wet law at their meeting line.
 
 ## Decision
 
