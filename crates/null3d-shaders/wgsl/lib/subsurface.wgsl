@@ -5,11 +5,11 @@
 // Both forms of light under the surface: the skin pass's texels that the blur reads
 // (subsurface.wgsl), and the cheap pre-integrated response that the main pass uses where the blur
 // is off. The response convolves a Lambert cosine with an exponential diffusion kernel along a
-// surface whose curvature is kappa: each channel's width is lambda = 0.0765 * d * kappa /
-// (1 + 0.25 * d * kappa), where d is that channel's scatter distance (subsurfaceRadius times its
-// subsurfaceColor share). At zero width the response is saturate(n_dot_l), so a flat surface draws
-// as without a radius. It smooths the terminator and wraps light beyond it, redder where red's
-// distance is longer.
+// surface whose curvature is kappa: each channel's width is lambda = 0.16 * w / (1 + 0.35 * w),
+// with w = d * kappa and d that channel's scatter distance (subsurfaceRadius times its
+// subsurfaceColor share), fitted to the convolution of the blur's Burley profile over the surface.
+// At zero width the response is saturate(n_dot_l), so a flat surface draws as without a radius. It
+// smooths the terminator and wraps light beyond it, redder where red's distance is longer.
 //
 // The skin pass's texels, which the subsurface blur reads. A texel of the
 // target's 32-bit floats holds the diffuse light that scatters in red, green and blue, and the
@@ -65,21 +65,21 @@ fn scatter_distances(texel: vec4f) -> vec3f {
 
 
 /// The width in radians of the diffusion kernel at a channel's scatter distance `radius`, on a
-/// surface of curvature `curvature` (1 over the radius of curvature, in world units). The
-/// divisor keeps the width from outgrowing the few radians over which a curved surface can turn.
+/// surface of curvature `curvature` (1 over the radius of curvature, in world units). The fit
+/// follows the integral of the blur's profile to about 0.02 of the light and matches the 2D
+/// separable blur on a sphere; its divisor keeps an extreme ratio from outgrowing the turn.
 fn scatter_width(radius: f32, curvature: f32) -> f32 {
     let w = max(radius * curvature, 0.0);
-    return 0.0765 * w / (1.0 + 0.25 * w);
+    return 0.16 * w / (1.0 + 0.35 * w);
 }
 
-/// The share of one directional light that a surface of width `width` receives at the cosine
-/// `cosine` between its normal and the light. `width` 0 gives the Lambert cosine, saturate(cosine).
-/// The form is the closed convolution of saturate(cosine) with a symmetric exponential kernel of
-/// that width over the full circle, so light wraps past the terminator and the lit peak softens a
-/// little, as diffusion under a curved surface does.
-fn scatter_response(cosine: f32, width: f32) -> f32 {
+/// The share of one directional light that a surface of width `width` receives at the angle
+/// `theta` from the light and the cosine `cosine` of that angle. `width` 0 gives the Lambert
+/// cosine, saturate(cosine). The form is the closed convolution of saturate(cosine) with a
+/// symmetric exponential kernel of that width over the full circle, so light wraps past the
+/// terminator and the lit peak softens a little, as diffusion under a curved surface does.
+fn scatter_response_at(theta: f32, cosine: f32, width: f32) -> f32 {
     let lam = max(width, 1e-6);
-    let theta = acos(clamp(cosine, -1.0, 1.0));
     let c = 1.0 / (1.0 + lam * lam);
     let wrap = 0.5 * lam * c * (
         exp(-abs(theta - HALF_PI) / lam) + exp(-(theta + HALF_PI) / lam)
@@ -87,10 +87,11 @@ fn scatter_response(cosine: f32, width: f32) -> f32 {
     return wrap + select(0.0, c * cosine, cosine > 0.0);
 }
 
-/// The pre-integrated diffuse response of a channel with scatter distance `radius`, at a surface
-/// of `curvature` whose normal's cosine with the light is `cosine`.
-fn scatter_channel(cosine: f32, radius: f32, curvature: f32) -> f32 {
-    return scatter_response(cosine, scatter_width(radius, curvature));
+/// The share of one directional light that a surface of width `width` receives at the cosine
+/// `cosine` between its normal and the light.
+fn scatter_response(cosine: f32, width: f32) -> f32 {
+    let clamped = clamp(cosine, -1.0, 1.0);
+    return scatter_response_at(acos(clamped), clamped, width);
 }
 
 /// The diffuse light that a PBR surface reflects from a direct light of color `light`, with each
@@ -107,10 +108,11 @@ fn scatter_direct_diffuse(
 ) -> vec3f {
     let n_dot_l = saturate(dot(normal, to_light));
     let cosine = dot(normal, to_light);
+    let theta = acos(clamp(cosine, -1.0, 1.0));
     let response = vec3f(
-        scatter_channel(cosine, radii.x, curvature),
-        scatter_channel(cosine, radii.y, curvature),
-        scatter_channel(cosine, radii.z, curvature),
+        scatter_response_at(theta, cosine, scatter_width(radii.x, curvature)),
+        scatter_response_at(theta, cosine, scatter_width(radii.y, curvature)),
+        scatter_response_at(theta, cosine, scatter_width(radii.z, curvature)),
     );
     let v_dot_h = saturate(dot(to_view, half_vector(to_light, to_view)));
     let fresnel = f_schlick(m.specular, m.specular_grazing, v_dot_h);

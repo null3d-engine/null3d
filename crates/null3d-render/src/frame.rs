@@ -5484,6 +5484,7 @@ impl SceneSettings {
         // blur is off: no taps, no debug view, and a live material with a scatter radius.
         let subsurface_lookup = view_id == ViewId::CAMERA
             && self.subsurface_taps() == 0
+            && !self.debug_view.is_debug()
             && self.materials.any_scatters();
         let uniform = FrameUniform {
             view_proj,

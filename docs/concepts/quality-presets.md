@@ -101,7 +101,7 @@ WebGPU and WebGL2 both run Low, Medium, High and Ultra. Most settings draw the s
 
 | Setting | On WebGL2 |
 | --- | --- |
-| Bounce light and subsurface blur (`bounceRays`, `subsurfaceSamples`) | They need HDR color. They draw on HDR color with MSAA where the device draws multisampled 16-bit float targets. Where it draws them only at one sample, the engine moves to HDR color with FXAA in place of MSAA, as bloom does. |
+| Bounce light and subsurface blur (`bounceRays`, `subsurfaceSamples`) | They need HDR color. They draw on HDR color with MSAA where the device draws multisampled 16-bit float targets. Where it draws them only at one sample, the engine moves to HDR color with FXAA in place of MSAA, as bloom does. The subsurface lookup draws on either path. |
 | Anti-aliasing (`antialias`) | On a device that draws 16-bit float targets only at one sample, the frames draw FXAA once that move is made, and `engine.quality.antialias` reports it. The setting keeps the preset's MSAA. Otherwise the preset's mode. |
 | Automatic exposure's meter (`exposureMeter`) | The 16 x 16 cells, since WebGL2 has no compute shaders. |
 | GPU occlusion culling (`gpuOcclusion`) | Off, since it needs compute shaders. Every object then draws, and the picture is the same. |
@@ -111,7 +111,7 @@ Ambient occlusion, contact shadows and every effect that needs HDR color need fl
 
 The move to FXAA happens only when the light will really draw. The bounce light draws while the scene sets no light probe grid, which replaces it. The subsurface blur draws while a material has a scatter radius. A scene with a probe grid and no such material keeps MSAA at High and Ultra. The move happens once, during the first frames or later in play when a scattering material arrives, and the engine keeps HDR color for its life. It holds even when the page's `antialias` option asks for MSAA.
 
-At Low and Medium nothing moves for this light. WebGL2's Medium gives the bounce light a few rays, which draw only where the device's color is HDR already. A page or a sketch that gives `bounceRays` or `subsurfaceSamples` itself moves the engine at any preset, once the light will draw. That holds in compatibility mode too, which keeps MSAA on 8-bit color: its presets stop at Medium, so this light draws there only where the page or the sketch asks for it.
+At Low and Medium nothing moves for this light: the subsurface lookup draws there on either path. WebGL2's Medium gives the bounce light a few rays, which draw only where the device's color is HDR already. A page or a sketch that gives `bounceRays` or `subsurfaceSamples` itself moves the engine at any preset, once the light will draw. That holds in compatibility mode too, which keeps MSAA on 8-bit color: its presets stop at Medium, so this light draws there only where the page or the sketch asks for it.
 
 ## Starts that crashed the tab
 

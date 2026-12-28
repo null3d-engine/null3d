@@ -84,7 +84,7 @@ Each table gives when to use a technique and its setting. The engine docs page `
 | Stretched highlights | Brushed metal, hair and polished wood | `anisotropy` on the material |
 | Glass, ice and gems | Anything that bends the light behind it | `transmission`, `ior`, `thickness` and `dispersion` (`api/material-layers#transmission`) |
 | Light through leaves and cloth | Plants, sails, curtains and paper | `diffuseTransmission` (`api/material-layers#light-through-thin-surfaces`) |
-| Light under the surface | Skin, wax and marble | `subsurfaceRadius` (`api/material-layers#light-under-the-surface`) |
+| Light under the surface | Skin, wax and marble, with a blur on High and Ultra and a soft lookup on Low, Medium and phones | `subsurfaceRadius` (`api/material-layers#light-under-the-surface`) |
 | Glints in paint | Metallic car paint | Copy `guides/car-paint` |
 | Rooms behind windows | Towns and towers | Copy `examples/addons/facades` |
 | Wet streets | Rain and the time after it | Copy `examples/addons/weather` |

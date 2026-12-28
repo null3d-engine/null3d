@@ -239,7 +239,7 @@ Effects:
 | Water waves, noise fields or any texture that a compute shader makes each frame | `render.addPass({ kind: 'compute', description, wgsl, format, values, fallback })` and `textures.fromPass(pass)`; WebGPU only, with the fallback fragment form on WebGL2 | `api/render`, `api/features` |
 | Glass, gems and clear water that show what lies behind them, bent and blurred | `materials.standard({ transmission: 1, thickness, ior, roughness })`, or a custom material that sets `s.transmission` | `api/material-layers`, `shaders/surface-functions` |
 | Leaves and paper lit from behind | `materials.standard({ diffuseTransmission })` | `api/material-layers` |
-| Skin and wax whose light spreads under the surface | `materials.standard({ subsurfaceRadius })`, on High and Ultra | `api/material-layers` |
+| Skin and wax that glow under the surface | `materials.standard({ subsurfaceRadius })`, blur on High/Ultra, lookup on Low/Medium | `api/material-layers` |
 | Car paint, varnish, wet stone; velvet and cloth | `materials.standard({ clearcoat: 1, clearcoatRoughness })` or `{ sheenColor, sheenRoughness }`, or a custom material that sets `s.clearcoat` or `s.sheenColor` | `api/material-layers`, `shaders/surface-functions` |
 | Soap bubbles, beetle shells; brushed metal | `materials.standard({ iridescence })` or `{ anisotropy }` | `api/material-layers`, `shaders/surface-functions` |
 | Decals: scorch marks, mud, puddles, road paint, moss, cracks, posters | A mesh of `geometry.box()` with `materials.decal({ map, normalMap, metalnessRoughnessMap, angleFade, edgeFade })`; the box's z axis points out of the surfaces it marks; a batch of boxes for many | `api/materials` |

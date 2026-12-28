@@ -1816,7 +1816,7 @@
 		"source": "reference",
 		"images": ["webgpu/demo-subsurface.png"],
 		"alt": "Wax candles, a jade knot and a soap egg that glow softly by candlelight.",
-		"caption": "Light under the surface. It shows on High and Ultra.",
+		"caption": "Light under the surface.",
 		"files": [
 			"examples/subsurface/",
 			"tests/image/references/chrome-real-gpu/webgpu/demo-subsurface.png"

@@ -1162,7 +1162,7 @@ export interface CoreGlue extends CoreErrors {
 	 * that a later plan replaced, so the thread that draws skips it.
 	 */
 	planEpoch(): number;
-	/** The taps of each step of the subsurface blur, from the next frame on: 0 draws none. */
+	/** The taps of each step of the subsurface blur, from the next frame on: 0 draws no blur and lets the lookup draw. */
 	setSubsurfaceTaps(taps: number): number;
 	/**
 	 * Temporal anti-aliasing, a prototype: the history's share in thousandths, 0 for off, whether

@@ -14,7 +14,8 @@
 // preset's. With fog, the volumetric fog, ?slices= sets the quality setting fogSlices, and
 // ?night draws its night scene of street lamps in place of the low sun. Subsurface draws the
 // subsurface test's two panels, one of skin, and its ?taps= sets the quality setting
-// subsurfaceSamples. The tone effect is
+// subsurfaceSamples. With subsurface-lut, the lookup sketch draws the curved scene at ?taps=, and
+// ?look=lookup keeps the lookup on the off side for a blur-against-lookup run. The tone effect is
 // punchy AgX against plain AgX, in bloom's scene with bloom off. The vignette effect draws lit
 // boxes over a background color: with ?fill=covered a wall of them covers the view, else the
 // background covers most of it. ?background=none leaves out its background color. The sharpen
@@ -64,6 +65,7 @@ const SKETCHES = {
 	dof: './sketches/dof-sketch.ts',
 	blur: './sketches/motion-blur-sketch.ts',
 	subsurface: './sketches/subsurface-sketch.ts',
+	'subsurface-lut': './sketches/subsurface-lut-sketch.ts',
 	exposure: './sketches/exposure-sketch.ts',
 	contact: './sketches/contact-shadows-sketch.ts',
 	bounce: './sketches/bounce-cost-sketch.ts',
@@ -248,7 +250,10 @@ run('effect-cost', async () => {
 		bloomSize: size === null ? null : Number(size),
 		dofSamples: effect === 'dof' && taps !== null ? Number(taps) : null,
 		motionBlurSamples: samples === null ? null : Number(samples),
-		subsurfaceSamples: effect === 'subsurface' && taps !== null ? Number(taps) : null,
+		subsurfaceSamples:
+			(effect === 'subsurface' || effect === 'subsurface-lut') && taps !== null
+				? Number(taps)
+				: null,
 		exposureMeter: meter,
 		fogSlices: slices === null ? null : Number(slices),
 		sharpenStrength: effect === 'sharpen' && strength !== null ? Number(strength) : null,

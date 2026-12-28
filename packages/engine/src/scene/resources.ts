@@ -2228,13 +2228,15 @@ export interface StandardValues extends MaterialOptions {
 	diffuseTransmissionColor?: ColorInput;
 	/**
 	 * How far light spreads under the surface before it leaves it, in world units taken as
-	 * meters, 0 or more, as in skin, wax or marble. The subsurface blur spreads the surface's
-	 * diffuse light over this distance, so the edges of its shadows and the detail of its maps
-	 * soften, and its highlights stay sharp. Skin takes about 0.01. Give it when you create the
-	 * material, even as 0, to change it later. A material created without it draws no blur. The
-	 * blur draws on the High and Ultra quality presets, where the quality setting
+	 * meters, 0 or more, as in skin, wax or marble. On High and Ultra a subsurface blur spreads the
+	 * surface's diffuse light over this distance, so the edges of its shadows and the detail of its
+	 * maps soften; where that blur is off, on Low and Medium and on phones at those presets, a
+	 * pre-integrated lookup softens the terminator and wraps light around curved surfaces, redder
+	 * where a channel's share of the radius is larger. Highlights stay sharp either way. Skin takes
+	 * about 0.01. Give it when you create the material, even as 0, to change it later. A material
+	 * created without it draws neither form. The blur draws where the quality setting
 	 * `subsurfaceSamples` gives it taps, on the HDR path. Materials that blend or let light
-	 * through take none. The default is 0.
+	 * through take neither form. The default is 0.
 	 */
 	subsurfaceRadius?: number;
 	/**
@@ -5904,7 +5906,7 @@ export class Materials {
 		if (DEV && options.subsurfaceRadius !== undefined)
 			throw new EngineError(
 				'E1217',
-				`${call}() got subsurfaceRadius; custom materials draw no subsurface blur. Give it to materials.standard.`,
+				`${call}() got subsurfaceRadius; custom materials draw no subsurface light. Give it to materials.standard.`,
 			);
 		const translucent = builds(compiled, PERMUTATION_TRANSLUCENCY);
 		if (DEV && options.diffuseTransmission !== undefined && !translucent)

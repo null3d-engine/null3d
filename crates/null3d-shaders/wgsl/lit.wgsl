@@ -162,6 +162,11 @@ enable draw_index;
 #import null3d::lighting::{bounced_occlusion, horizon_occlusion, indirect_specular, specular_occlusion}
 #ifndef CUSTOM_LOBE
 #import null3d::lights::{clustered_light}
+#ifdef SUBSURFACE_LOOKUP
+#ifndef CUSTOM
+#import null3d::lights::{clustered_scattered_light}
+#endif
+#endif
 #endif
 #ifndef PARALLAX
 #import null3d::ssr::{screen_reflection}
@@ -508,17 +513,13 @@ var<private> subsurface_row: vec4f;
 #endif
 #ifdef SUBSURFACE_LOOKUP
 #ifndef CUSTOM
-#ifndef TRANSMISSION
-#ifndef ROW_VALUES
 /// The material's scatter distances, which the lookup builds of the standard material read once.
 var<private> subsurface_row: vec4f;
 /// Each channel's scatter distance in world units (subsurfaceRadius times its share), zero while
 /// the lookup form draws nothing.
-var<private> scatter_radii: vec3f;
+var<private> scatter_radii: vec3f = vec3f(0.0);
 /// The surface's curvature, one over its radius in world units, where the lookup form draws.
-var<private> scatter_curvature: f32;
-#endif
-#endif
+var<private> scatter_curvature: f32 = 0.0;
 #endif
 #endif
 
@@ -2662,7 +2663,16 @@ fn light_surface(
         lobe_values,
     );
 #else
-    let clustered = clustered_light(
+    let clustered =
+#ifdef SUBSURFACE_LOOKUP
+#ifndef CUSTOM
+    clustered_scattered_light(
+#else
+    clustered_light(
+#endif
+#else
+    clustered_light(
+#endif
         m,
 #ifdef CUSTOM_LAMP_OFFSET
         relative + lamp_offset,
@@ -2677,6 +2687,12 @@ fn light_surface(
 #endif
         to_view,
         compensation,
+#ifdef SUBSURFACE_LOOKUP
+#ifndef CUSTOM
+        scatter_radii,
+        scatter_curvature,
+#endif
+#endif
     );
 #endif
     let n_dot_v = saturate(dot(normal, to_view));
@@ -2899,11 +2915,12 @@ fn shade(s: Surface, input: SurfaceInput, pixel: vec4f) -> vec4f {
     let lookup_draws = engine_frame.reflection_corner.w > 0.5
         && subsurface_row.w > 0.0
         && (u32(material_row.strengths.z) & BLEND_FLAG) == 0u;
-    if (lookup_draws) {
-        scatter_curvature = 0.5 * (
-            length(normal_dx) / max(length(position_dx), 1e-6)
-            + length(normal_dy) / max(length(position_dy), 1e-6)
-        );
+    let mesh_curvature = 0.5 * (
+        length(normal_dx) / max(length(position_dx), 1e-6)
+        + length(normal_dy) / max(length(position_dy), 1e-6)
+    );
+    if (lookup_draws && mesh_curvature > 1e-4) {
+        scatter_curvature = mesh_curvature;
         scatter_radii = max(subsurface_row.rgb, vec3f(0.0)) * subsurface_row.w;
     } else {
         scatter_curvature = 0.0;

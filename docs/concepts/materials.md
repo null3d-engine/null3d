@@ -65,7 +65,7 @@ Texture maps are the exception: [`setMaps`](../api/materials.md#changing-the-map
 | `alphaMode: 'blend'`, `blending` | The pipeline's blend state, and the transparent pass |
 | `transmission` | A shader variant that samples a copy of the opaque objects' colors, and the transparent pass |
 | `diffuseTransmission` | A shader variant that lights the surface's back too, and lets that light through to its front |
-| `subsurfaceRadius` | The skin pass, which draws the object again with shaders of its own, and the subsurface blur after the scene |
+| `subsurfaceRadius` | On High and Ultra, the skin pass, which draws the object again with shaders of its own, and the subsurface blur after the scene. Where that blur is off, a pre-integrated lookup in the standard material's shader |
 | A clear coat, a sheen, iridescence or anisotropy | A shader variant that lights the layers above the surface, whose shaders load with the first such material |
 | `bumpMap`, `displacementMap`, `parallax` | A shader variant for each, which bends the normal, moves the vertices or shifts the map reads. The displacement's caster builds draw its shadows. They load on first use |
 | `wireframe` | A line pipeline, and a list of the mesh's edges for each mesh, which takes twice the memory of its triangle indices |

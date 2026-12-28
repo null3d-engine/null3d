@@ -442,6 +442,7 @@ fn material_subsurface(id: u32) -> vec4f {
 }
 #endif
 #ifdef SUBSURFACE_LOOKUP
+#ifndef CUSTOM
 /// The scatter distances of material `id`: each channel's share of the scatter radius, then the
 /// radius. The lookup builds of the standard material read them in the main pass.
 fn material_subsurface(id: u32) -> vec4f {
@@ -451,6 +452,7 @@ fn material_subsurface(id: u32) -> vec4f {
     return materials[id].subsurface;
 #endif
 }
+#endif
 #endif
 
 /// The values of material `id` that let light through, and its volume's: only the builds that let

@@ -92,7 +92,7 @@ Roughness and metalness.
 | `attenuationDistance` | Above 0 | `Infinity` | The distance in world units over which light inside the volume takes `attenuationColor` |
 | `diffuseTransmission` | 0 to 1 | 0 | How much of the surface's diffuse light passes through to its other side, for leaves, petals and ears. See [Light through thin surfaces](material-layers.md#light-through-thin-surfaces) |
 | `diffuseTransmissionColor` | A [color](#color) | White | Tints the light that passes through to the other side |
-| `subsurfaceRadius` | 0 or more, in meters | 0 | How far light spreads under the surface, for skin, wax, jade and marble. See [Light under the surface](material-layers.md#light-under-the-surface) |
+| `subsurfaceRadius` | 0 or more, in meters | 0 | How far light spreads under the surface, for skin, wax, jade and marble. A blur on High and Ultra, and a pre-integrated lookup where the blur is off. See [Light under the surface](material-layers.md#light-under-the-surface) |
 | `subsurfaceColor` | A [color](#color) | White | Each color channel's share of `subsurfaceRadius` |
 | `clearcoat` | 0 to 1 | 0 | How much of a thin, shiny coat covers the surface, as on car paint or varnish. See [Clear coat and sheen](material-layers.md#clear-coat-and-sheen) |
 | `clearcoatRoughness` | 0 to 1 | 0 | How rough the coat is |

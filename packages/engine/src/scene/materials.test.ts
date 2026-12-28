@@ -2528,7 +2528,7 @@ describe('materials.shader', () => {
 			materials.shader({ wgsl: compiledMaterial(), subsurfaceRadius: 0.01 }),
 		);
 		expect(skin.message).toStartWith(
-			'E1217: materials.shader() got subsurfaceRadius; custom materials draw no subsurface blur.',
+			'E1217: materials.shader() got subsurfaceRadius; custom materials draw no subsurface light.',
 		);
 		expect(features).toEqual([]);
 	});

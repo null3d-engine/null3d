@@ -143,13 +143,15 @@ Each pixel of such a surface adds one product per light, and one more reading of
 
 ## Light under the surface
 
-Light that enters skin, wax or marble leaves it a little way from where it entered, redder the further it went. [subsurface.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/subsurface.rs) blurs it, with [subsurface.wgsl](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/subsurface.wgsl) as its blur shader. A material with `subsurfaceRadius` draws that: the subsurface blur spreads the surface's diffuse light over the radius. The edges of its shadows, the light at the side of a nose and the detail of its maps then go soft.
+Light that enters skin, wax or marble leaves it a little way from where it entered, redder the further it went. A material with `subsurfaceRadius` draws that look in one of two forms, driven by the same values.
 
-Its highlights stay sharp, since only the diffuse light spreads.
+On High and Ultra, [subsurface.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/subsurface.rs) blurs the light, with [subsurface.wgsl](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/subsurface.wgsl) as its blur shader. A skin pass draws the scattering objects again, and two separable steps spread their diffuse light over the radius with Burley's profile. The edges of their shadows, the light at the side of a nose and the detail of their maps then go soft. Its highlights stay sharp, since only the diffuse light spreads.
 
 ![Wax candles, a jade knot and a soap egg that glow softly by candlelight.](../images/api/materials/subsurface.webp)
 
-Light under the surface. It shows on High and Ultra.
+Light under the surface.
+
+Where that blur is off, on Low and Medium and on phones and tablets at those presets, the standard material's own shader draws a pre-integrated lookup instead. It convolves each channel's light with a diffusion kernel over the surface's curvature, so the terminator softens and light wraps past it around curved forms, redder where `subsurfaceColor` gives that channel a longer distance. It runs in the main pass on WebGPU and WebGL2, on both the 8-bit and the HDR paths, with no pass and no target of its own. It softens the terminator and light near it; cast shadows, texture detail and the indirect light stay as they are. With `diffuseTransmission`, light from behind still glows through thin parts on both forms, and the blur spreads that light too.
 
 | Value | Meaning |
 | --- | --- |
@@ -168,20 +170,23 @@ const wax = materials.standard({
 });
 ```
 
-Give `subsurfaceRadius` when you create the material, even as 0, to change it later with `set`. A material created without it draws no blur. With `diffuseTransmission` too, light from behind glows through the surface's thin parts, as through an ear or a candle's rim. The blur spreads that light as well.
+Give `subsurfaceRadius` when you create the material, even as 0, to change it later with `set`. A material created without it draws neither form. With `diffuseTransmission` too, light from behind glows through the surface's thin parts, as through an ear or a candle's rim; `thickness` sets the distance that light crosses, as for [light through thin surfaces](#light-through-thin-surfaces).
 
-- The blur draws on the High and Ultra quality presets, where the quality setting `subsurfaceSamples` gives it 17 or 25 taps. Low and Medium give it 0. So does WebGPU's compatibility mode, which runs Medium at most. There the material draws as without a radius. `quality.set({ subsurfaceSamples: 11 })` turns it on at any preset.
-- It draws on the HDR path only. Compatibility mode with MSAA starts on the 8-bit path. A `subsurfaceSamples` setting above 0 that the page or the sketch gives moves it to HDR color with FXAA, as bloom does. A preset's taps alone do not move it. `engine.capabilities.hdr` says which path the engine started on.
-- Materials that blend or let light through by `transmission`, custom materials and instance batches take no blur. Development builds throw [E1217](../errors/E1217.md) for `subsurfaceRadius` on `materials.shader`.
+- The blur draws on the High and Ultra quality presets, where the quality setting `subsurfaceSamples` gives it 17 or 25 taps. Low and Medium give it 0, so the lookup draws there, as it does in WebGPU's compatibility mode and on phones and tablets at those presets. `quality.set({ subsurfaceSamples: 11 })` turns the blur on at any preset.
+- The blur draws on the HDR path only. Compatibility mode with MSAA starts on the 8-bit path. A `subsurfaceSamples` setting above 0 that the page or the sketch gives moves it to HDR color with FXAA, as bloom does. A preset's taps alone do not move it. `engine.capabilities.hdr` says which path the engine started on. The lookup draws on either path.
+- Materials that blend or let light through by `transmission`, custom materials and instance batches take neither form. Development builds throw [E1217](../errors/E1217.md) for `subsurfaceRadius` on `materials.shader`.
+- The lookup smooths curved surfaces and wraps light around them. A flat surface has no curvature to spread it over, so the lookup draws there as without a radius. The sun and the other directional lights, and the point and spot lights of a cluster, take the lookup; rectangle and tube lights keep their own diffuse light.
 - A blur narrower than a pixel draws nothing, so distant objects cost nothing more.
 - The glTF loader reads the draft `KHR_materials_volume_scatter`: each channel spreads `attenuationDistance` times its `multiscatterColor`. See [Assets](assets.md).
 
-Nothing runs while no material has `subsurfaceRadius` or the quality setting gives it no taps. To load its shaders before the first frame, list `'subsurface'` in `createEngine`'s `preload` option.
+The lookup's code is in the standard material's shader builds, so it needs no download of its own. The blur's skin pass and its steps load on first use. To load them before the first frame, list `'subsurface'` in `createEngine`'s `preload` option.
 
 <details>
 <summary>Technical details: what light under the surface costs</summary>
 
-While it draws, the objects with a radius draw a second time, in a skin pass that shades their diffuse light into a target of their own. Two full-screen steps then blur it across and down. Each reads its taps only at skin pixels whose blur covers a pixel or more, and every other pixel reads one texel. The targets take 36 bytes per pixel of the render size.
+While the blur draws, the objects with a radius draw a second time, in a skin pass that shades their diffuse light into a target of their own. Two full-screen steps then blur it across and down. Each reads its taps only at skin pixels whose blur covers a pixel or more, and every other pixel reads one texel. The targets take 36 bytes per pixel of the render size.
+
+The lookup adds no pass, target, texture or shader file. At a pixel of a scattering material whose surface curves, it replaces each direct light's diffuse cosine by the pre-integrated response of each channel, and reads no texture. A flat pixel skips it. The blur applies no screen-space step at 0 taps, so no other cost of its own remains.
 
 </details>
 
