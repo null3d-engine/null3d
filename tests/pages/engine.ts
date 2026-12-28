@@ -131,6 +131,9 @@ run('engine', async () => {
 		engine.postToSketch('count');
 	});
 	const capture = params.has('capture') ? await engine.captureFrame() : undefined;
+	// The unused-lighting notice comes once the scene settles, so a page that gives a leave-out
+	// list waits for the settled signal before it stops the engine.
+	if (params.has('leave-out')) await engine.settled;
 	const stopStarted = performance.now();
 	await engine.destroy();
 	const stopMs = performance.now() - stopStarted;
