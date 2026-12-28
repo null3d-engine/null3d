@@ -11,7 +11,7 @@ const params = new URL(import.meta.url).searchParams;
 const AWAY = 5;
 const FOV = 60;
 /** The height of the picture that the gaps' widths count in, in pixels. */
-const ROWS = 900;
+const ROWS = 450;
 const PIXEL = (2 * AWAY * Math.tan((FOV * Math.PI) / 360)) / ROWS;
 /** The gaps' widths in pixels, from the left, the tiles' width and their thickness, in meters. */
 const GAPS = [3, 4, 5, 6];

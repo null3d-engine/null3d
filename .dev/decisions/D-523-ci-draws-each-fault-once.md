@@ -76,6 +76,7 @@ Rejected:
 
 ## Consequences
 
+- The island scene's whole-route memory budget is a real-GPU test. Software GPU runs take minutes, and WebGL2's 16-bit mesh pages need more than 384 MiB. CI covers the same scene-query tree budget with `crates/null3d-core/tests/query_memory.rs` and the culling lists with `crates/null3d-render/tests/cpu_culled_memory.rs`. The synthetic browser cases are in `tests/image/memory-limit.spec.ts`.
 - The cover holds single option values, not pairs of them. A fault that needs two options on WebGPU at once can pass CI, and a real GPU run shows it. WebGL2 still draws every pair that the manifest names.
 - Nine stored software pictures were out of date, though their tests passed, since the change was small and dark. The block found them, and CI's own drawings replace them.
 - The check of the stored pictures cannot see a fault that all three tiers share on the software GPU.

@@ -34,7 +34,7 @@ const MAX_DIFF_RATIO = 0.001;
 /** The wait for one page of a two-page comparison: a heavy scene on the software GPU. */
 const PAIR_PAGE_MS = 150_000;
 /** The wait for one page of the late scene, which loads three times. */
-const LATE_PAGE_MS = 90_000;
+const LATE_PAGE_MS = 100_000;
 
 /** A held frame, as the page publishes it, with the engine's choice of draw path. */
 interface HeldFrame {

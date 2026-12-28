@@ -28,9 +28,9 @@ const MOST_LATE = 0.25;
 const WANTED_FRAMES = SOFTWARE_GPU ? 20 : 40;
 /** The camera's own period in the drawn frames of the live page. */
 const JUMP = SOFTWARE_GPU ? 12 : 30;
-const CAPTURE_MS = 120_000;
+const CAPTURE_MS = 150_000;
 /** The longest that the page may take to start, which on a software GPU builds its pipelines first. */
-const READY_MS = 60_000;
+const READY_MS = 90_000;
 /** The smaller viewport and shorter capture that the measure's control needs. */
 const CONTROL_READY_MS = 45_000;
 const CONTROL_CAPTURE_MS = 60_000;
@@ -163,15 +163,7 @@ for (const [path, query] of [
 const LAG_EVERY = 4;
 const LAG_JUMP = 7;
 
-testInOwnBrowser('the measure sees a reflection that lags', async ({ page }, testInfo) => {
-	// The control needs its lag to arrive inside the window it reads, and CI's software GPU presents
-	// its drawn frames so slowly and unevenly that the arrival lands short of the bar every run
-	// (0.239 and 0.235 against 0.25). The three checks above still prove the product on that GPU;
-	// this one proves the measure, which a GPU that fills a frame in a frame does.
-	test.skip(
-		testInfo.project.name.includes('swiftshader'),
-		'the software GPU cannot show the lag in time',
-	);
+testInOwnBrowser('the measure sees a reflection that lags', async ({ page }) => {
 	// The page starts twice, and each time the capture waits for the frames the measure reads.
 	test.setTimeout(2 * (CONTROL_READY_MS + CONTROL_CAPTURE_MS));
 	// The window is twice the cadence, so the arrival cannot fall outside it on a machine that

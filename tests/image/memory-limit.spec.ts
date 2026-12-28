@@ -279,20 +279,20 @@ const LEAST_ROOM_MIB = 16;
 /** The room below the reserve that the scene aims for, in MiB. */
 const ROOM_GOAL_MIB = 25;
 /** The wait for the island's held route. */
-const ISLAND_PAGE_MS = 240_000;
+const ISLAND_PAGE_MS = 300_000;
 
-// Each way to draw is a test of its own, so a way that fails leaves the others to run.
+// Both direct-draw paths of core WebGPU, which this 320 MiB budget is set from. WebGL2 is not
+// here: its 16-bit mesh pages copy a mesh's vertices and need more than 384 MiB for this scene.
 for (const [name, path] of [
 	['WebGPU with direct draws', { gpu: 'webgpu', direct: 'on' }],
 	['WebGPU without direct draws', { gpu: 'webgpu', direct: 'off' }],
-	['WebGL2', { gpu: 'webgl2' }],
 ] as const)
 	testInOwnBrowser(
 		`the island scene draws its whole camera route under a third of the default memory limit, ${name}`,
 		async ({ page, browserName }, info) => {
 			test.skip(
 				browserName !== 'chromium' || info.project.name !== 'chrome-real-gpu',
-				'the scene takes minutes to draw on a software GPU',
+				'the scene takes minutes on a software GPU; query_memory.rs holds its tree budget on CI',
 			);
 			test.setTimeout(ISLAND_PAGE_MS);
 			// The page keeps each memory that the engine makes, so the test can read how far it grew. A

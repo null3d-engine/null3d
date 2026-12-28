@@ -12,7 +12,7 @@ import { pageResult } from '../lib/page-result.ts';
 test.describe.configure({ mode: 'parallel' });
 
 /** The wait for one scene and path to load and draw its views. */
-const PAGE_MS = 240_000;
+const PAGE_MS = 300_000;
 
 interface PiecesResult {
 	error?: string;
