@@ -251,7 +251,7 @@ as soft blobs.
 - A texel's light also counts by its share. A texel whose samples found nothing holds black and a
   share of 0. The opaque pass multiplies the light by the share, so black in the light's mean would
   darken the light twice. Under the bound, black counts far more than a bright wall's light, and it
-  cut the glow of the bright wall in `bounce-gloss-bounce` short with a visible notch.
+  cut the glow of the bright wall in `bounce-gloss-bounce` shorter still.
 - Light with a mean share under 0.125, half of one sample in four, fades in proportion. So few
   samples hold only chance: on the dark floor of `spot-shadows`, the few that find the red box would
   show as faint red patches.
@@ -313,3 +313,9 @@ scene's mean bounce light falls by about half with the lamp in view, and keeps i
 on. The room of the image test keeps its bleed within the test's 4.5 levels of the bake. On
 SwiftShader the gap at the left box is 3.91 levels on WebGPU, 3.97 on WebGL2 and 4.01 in
 compatibility mode.
+
+One fault stays. In `bounce-gloss-bounce`, the glow beside the very bright wall ends earlier than in
+the reference, and its edge is uneven near the top of the right wall. The bound causes it: where some
+texels find the bright wall and others find a dim one, the dim ones carry the mean. Each bound from
+1 to 4 shows it, so its strength is not the cure. A denoise that keeps a bright light which many
+texels share, and bounds only a lone one, may remove it. That form is not tried.

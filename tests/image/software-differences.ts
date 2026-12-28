@@ -24,10 +24,10 @@ export const SOFTWARE_DIFFERENCES: readonly TierDifference[] = [
 			'Rows of boxes near the horizon are thinner than a pixel, with no multisampling, and the same ties pick other boxes on WebGL2. The boxes, their colors and the near rows agree.',
 	},
 	{
-		tests: ['s1-static', 'demo-contact-shadows'],
+		tests: ['s1-static'],
 		atMost: 1.3,
 		reason:
-			'Edges thinner than a pixel all over the frame: a field of small boxes, and bamboo leaves against the sky. The real GPU scatters the same single pixels a little less often.',
+			'Edges thinner than a pixel all over the frame: a field of small boxes. The real GPU scatters the same single pixels a little less often.',
 	},
 	{
 		tests: ['alpha-hash'],
