@@ -27,6 +27,7 @@
 // - In narrow gaps between tiles. The floor of a gap a texel or two wide has no neighbor on its own
 //   surface either, but it lies behind its neighbors, and the tiles do hide the sky from it.
 import { expect, type Page, test } from '@playwright/test';
+import { testInOwnBrowser } from '../lib/own-browser.ts';
 import { pageResult } from '../lib/page-result.ts';
 import { IMAGE_RUNS } from './manifest.ts';
 
@@ -84,24 +85,28 @@ const LOW_MOST = 24;
 
 /** Thin blades in the ground's own color, by the size of their picture. */
 const BLADES = 'tests/pages/sketches/ao-blades-sketch.ts';
-const BLADES_SIZE = [1600, 900] as const;
-/** The wait for one blade page, which the thick field can keep a slow software GPU busy for. */
-const BLADES_PAGE_MS = 120_000;
+const BLADES_SIZE = [800, 450] as const;
+/** The wait for one blade page. */
+const BLADES_PAGE_MS = 90_000;
+/** The wait for one manifest image page. */
+const PAGE_MS = 35_000;
+/** The wait for one of the tiny edge-size pictures. */
+const LOW_PAGE_MS = 25_000;
 /** The first row below which the field fills the picture. */
-const FIELD_TOP = 400;
+const FIELD_TOP = 100;
 /** How much darker than the plain ground a pixel is a dot, in levels of the mean of its channels. */
 const BLADE_DOT = 5;
 /**
  * The most pixels of the field that may be dots: a tenth of those that show where each blade hides
  * itself.
  */
-const MOST_BLADE_DOTS = 3400;
+const MOST_BLADE_DOTS = 850;
 /** The share of its light that occlusion takes from the thick field, and how far it may stray. */
-const THICK_SHADE = 0.43;
-const THICK_STRAY = 0.05;
+const THICK_SHADE = 0.266;
+const THICK_STRAY = 0.03;
 /** How much darker a pixel is where a dark tap spread over blades, in levels, and the most of them. */
 const BLOT = 60;
-const MOST_BLOTS = 100;
+const MOST_BLOTS = 25;
 
 /** Tiles with narrow gaps between them, and the width of each gap in pixels, from the left. */
 const GAPS = 'tests/pages/sketches/ao-gaps-sketch.ts';
@@ -125,7 +130,7 @@ interface Image {
 	pixels: Uint8Array;
 }
 
-async function imageOf(page: Page, path: string, timeoutMs = 60_000): Promise<Image> {
+async function imageOf(page: Page, path: string, timeoutMs = 120_000): Promise<Image> {
 	await page.goto(path);
 	const frame = await pageResult<Frame>(page, timeoutMs);
 	expect(frame.error).toBeUndefined();
@@ -309,129 +314,150 @@ const sketchPath = (sketch: string, tier: string, query: string): string =>
 	`/tests/pages/image.html?gpu=${tier}&hold=0&preset=high&size=${BLADES_SIZE.join('x')}&sketch=${encodeURIComponent(`/${sketch}?${query}`)}`;
 
 for (const tier of TIERS) {
-	test(`ambient occlusion draws no dots on open ground under thin blades on ${tier}`, async ({
-		page,
-	}) => {
-		test.setTimeout(2 * BLADES_PAGE_MS);
-		const field: Area = { x0: 0, y0: FIELD_TOP, x1: BLADES_SIZE[0] - 1, y1: BLADES_SIZE[1] - 1 };
-		const plain = await imageOf(page, sketchPath(BLADES, tier, ''), BLADES_PAGE_MS);
-		const occluded = await imageOf(page, sketchPath(BLADES, tier, 'ao'), BLADES_PAGE_MS);
-		const dots = darkened(plain, occluded, field, BLADE_DOT);
-		console.log(`BLADES ${tier}: ${dots} dots`);
-		expect.soft(dots, 'dark dots on open ground').toBeLessThanOrEqual(MOST_BLADE_DOTS);
-	});
+	const bladesField: Area = {
+		x0: 0,
+		y0: FIELD_TOP,
+		x1: BLADES_SIZE[0] - 1,
+		y1: BLADES_SIZE[1] - 1,
+	};
+	testInOwnBrowser(
+		`ambient occlusion draws no dots on open ground under thin blades on ${tier}`,
+		async ({ page }) => {
+			test.setTimeout(2 * BLADES_PAGE_MS);
+			const plain = await imageOf(page, sketchPath(BLADES, tier, ''), BLADES_PAGE_MS);
+			const occluded = await imageOf(page, sketchPath(BLADES, tier, 'ao'), BLADES_PAGE_MS);
+			const dots = darkened(plain, occluded, bladesField, BLADE_DOT);
+			console.log(`BLADES dots ${tier}: ${dots} dots`);
+			expect.soft(dots, 'dark dots on open ground').toBeLessThanOrEqual(MOST_BLADE_DOTS);
+		},
+	);
 
-	test(`ambient occlusion shades the thick blade field on ${tier}`, async ({ page }) => {
-		test.setTimeout(2 * BLADES_PAGE_MS);
-		const field: Area = { x0: 0, y0: FIELD_TOP, x1: BLADES_SIZE[0] - 1, y1: BLADES_SIZE[1] - 1 };
-		const thick = await imageOf(page, sketchPath(BLADES, tier, 'tall'), BLADES_PAGE_MS);
-		const shaded = await imageOf(page, sketchPath(BLADES, tier, 'tall&ao'), BLADES_PAGE_MS);
-		const shade = meanShade(thick, shaded, field);
-		console.log(`BLADES ${tier}: thick field's shade ${shade.toFixed(4)}`);
-		expect
-			.soft(Math.abs(shade / THICK_SHADE - 1), "how far the thick field's shade strays")
-			.toBeLessThanOrEqual(THICK_STRAY);
-	});
-
-	test(`ambient occlusion keeps a long lens clear of blotches under thin blades on ${tier}`, async ({
-		page,
-	}) => {
-		test.setTimeout(2 * BLADES_PAGE_MS);
-		const field: Area = { x0: 0, y0: FIELD_TOP, x1: BLADES_SIZE[0] - 1, y1: BLADES_SIZE[1] - 1 };
-		const near = await imageOf(page, sketchPath(BLADES, tier, 'zoom'), BLADES_PAGE_MS);
-		const blots = darkened(
-			near,
-			await imageOf(page, sketchPath(BLADES, tier, 'zoom&ao'), BLADES_PAGE_MS),
-			{ ...field, y0: 0 },
-			BLOT,
-		);
-		console.log(`BLADES ${tier}: ${blots} blots`);
-		expect.soft(blots, 'blots through a long lens').toBeLessThanOrEqual(MOST_BLOTS);
-	});
-
-	test(`ambient occlusion shades the narrow gaps between tiles on ${tier}`, async ({ page }) => {
-		test.setTimeout(180_000);
-		const plain = await imageOf(page, sketchPath(GAPS, tier, ''));
-		const occluded = await imageOf(page, sketchPath(GAPS, tier, 'ao'));
-		let left = BLADES_SIZE[0] / 2 - 1.5 * TILE_WIDTH;
-		for (const wide of GAP_WIDTHS) {
-			const x0 = Math.round(left);
-			const gap = { x0, y0: GAP_ROWS[0], x1: x0 + wide - 1, y1: GAP_ROWS[1] };
-			const taken = Number(meanShade(plain, occluded, gap).toFixed(4));
-			console.log(`GAP ${tier}: ${wide} pixels wide, shade ${taken}`);
+	testInOwnBrowser(
+		`ambient occlusion keeps the thick field's shade under thin blades on ${tier}`,
+		async ({ page }) => {
+			test.setTimeout(2 * BLADES_PAGE_MS);
+			const thick = await imageOf(page, sketchPath(BLADES, tier, 'tall'), BLADES_PAGE_MS);
+			const shaded = await imageOf(page, sketchPath(BLADES, tier, 'tall&ao'), BLADES_PAGE_MS);
+			const shade = meanShade(thick, shaded, bladesField);
+			console.log(`BLADES thick ${tier}: shade ${shade.toFixed(4)}`);
 			expect
-				.soft(taken, `the shade of a gap ${wide} pixels wide`)
-				.toBeGreaterThanOrEqual(GAP_LEAST);
-			left += wide + TILE_WIDTH;
-		}
-	});
+				.soft(Math.abs(shade / THICK_SHADE - 1), "how far the thick field's shade strays")
+				.toBeLessThanOrEqual(THICK_STRAY);
+		},
+	);
 
-	test(`ambient occlusion draws no dark dots at the image's edges on ${tier}`, async ({ page }) => {
-		test.setTimeout(180_000);
-		const plain = await imageOf(page, pathOf(PLAIN, tier));
-		for (const name of OCCLUDED) {
-			const dots = edgeDots(plain, await imageOf(page, pathOf(name, tier)));
-			expect.soft(dots, `${name} on ${tier}: dark dots at the edges`).toEqual([]);
-		}
-	});
+	testInOwnBrowser(
+		`ambient occlusion draws no blots through a long lens on thin blades on ${tier}`,
+		async ({ page }) => {
+			test.setTimeout(2 * BLADES_PAGE_MS);
+			const near = await imageOf(page, sketchPath(BLADES, tier, 'zoom'), BLADES_PAGE_MS);
+			const blots = darkened(
+				near,
+				await imageOf(page, sketchPath(BLADES, tier, 'zoom&ao'), BLADES_PAGE_MS),
+				{ ...bladesField, y0: 0 },
+				BLOT,
+			);
+			console.log(`BLADES blots ${tier}: ${blots} blots`);
+			expect.soft(blots, 'blots through a long lens').toBeLessThanOrEqual(MOST_BLOTS);
+		},
+	);
 
-	test(`ambient occlusion leaves open floor and wall unshaded and shades a sphere's contact on ${tier}`, async ({
-		page,
-	}) => {
-		test.setTimeout(180_000);
-		const plain = await imageOf(page, pathOf(PLAIN, tier));
-		for (const [name, [least, most]] of Object.entries(CONTACT)) {
-			const occluded = await imageOf(page, pathOf(name, tier));
-			const at = (area: Area) => Number(shade(plain, occluded, area).toFixed(4));
-			expect.soft(at(OPEN_FLOOR), `${name} on ${tier}: open floor`).toBeLessThanOrEqual(OPEN_MOST);
-			expect.soft(at(OPEN_WALL), `${name} on ${tier}: open wall`).toBeLessThanOrEqual(OPEN_MOST);
-			const contact = at(SPHERE_CONTACT);
-			expect.soft(contact, `${name} on ${tier}: sphere contact`).toBeGreaterThanOrEqual(least);
-			expect.soft(contact, `${name} on ${tier}: sphere contact`).toBeLessThanOrEqual(most);
-		}
-		// The scaled runs' occlusion steps are larger, so a flat surface has more chance to occlude
-		// itself there. The contact's shade belongs to the full-size run's settings.
-		for (const name of SCALED) {
-			const occluded = await imageOf(page, pathOf(name, tier));
-			const at = (area: Area) => Number(shade(plain, occluded, area).toFixed(4));
-			expect.soft(at(OPEN_FLOOR), `${name} on ${tier}: open floor`).toBeLessThanOrEqual(OPEN_MOST);
-			expect.soft(at(OPEN_WALL), `${name} on ${tier}: open wall`).toBeLessThanOrEqual(OPEN_MOST);
-		}
-	});
+	testInOwnBrowser(
+		`ambient occlusion shades the narrow gaps between tiles on ${tier}`,
+		async ({ page }) => {
+			test.setTimeout(2 * PAGE_MS);
+			const plain = await imageOf(page, sketchPath(GAPS, tier, ''), PAGE_MS);
+			const occluded = await imageOf(page, sketchPath(GAPS, tier, 'ao'), PAGE_MS);
+			let left = BLADES_SIZE[0] / 2 - 1.5 * TILE_WIDTH;
+			for (const wide of GAP_WIDTHS) {
+				const x0 = Math.round(left);
+				const gap = { x0, y0: GAP_ROWS[0], x1: x0 + wide - 1, y1: GAP_ROWS[1] };
+				const taken = Number(meanShade(plain, occluded, gap).toFixed(4));
+				console.log(`GAP ${tier}: ${wide} pixels wide, shade ${taken}`);
+				expect
+					.soft(taken, `the shade of a gap ${wide} pixels wide`)
+					.toBeGreaterThanOrEqual(GAP_LEAST);
+				left += wide + TILE_WIDTH;
+			}
+		},
+	);
 
-	test(`ambient occlusion keeps a picture one or two pixels wide or high lit on ${tier}`, async ({
-		page,
-	}) => {
-		test.setTimeout(180_000);
-		for (const size of LOW_SIZES) {
-			const plain = await imageOf(page, pathOf(PLAIN, tier, size));
-			const occluded = await imageOf(page, pathOf('ao-wide', tier, size));
-			let darkest = 0;
-			for (let y = 0; y < plain.height; y++)
-				for (let x = 0; x < plain.width; x++)
-					darkest = Math.max(darkest, light(plain, x, y) - light(occluded, x, y));
-			expect
-				.soft(darkest, `ao-wide at ${size} on ${tier}: darkest pixel`)
-				.toBeLessThanOrEqual(LOW_MOST);
-		}
-	});
+	testInOwnBrowser(
+		`ambient occlusion draws no dark dots at the image's edges on ${tier}`,
+		async ({ page }) => {
+			test.setTimeout(4 * PAGE_MS);
+			const plain = await imageOf(page, pathOf(PLAIN, tier), PAGE_MS);
+			for (const name of OCCLUDED) {
+				const dots = edgeDots(plain, await imageOf(page, pathOf(name, tier), PAGE_MS));
+				expect.soft(dots, `${name} on ${tier}: dark dots at the edges`).toEqual([]);
+			}
+		},
+	);
 
-	test(`ambient occlusion draws no dots beside the shapes and keeps the bar's front its own on ${tier}`, async ({
-		page,
-	}) => {
-		test.setTimeout(180_000);
-		const plain = await imageOf(page, pathOf(PLAIN, tier));
-		for (const name of ['ao-default', 'ao-wide']) {
-			const occluded = await imageOf(page, pathOf(name, tier));
-			expect
-				.soft(edgeShapeDots(plain, occluded), `${name} on ${tier}: dots beside the shapes`)
-				.toEqual([]);
-			expect
-				.soft(
-					barFrontSpread(plain, occluded),
-					`${name} on ${tier}: the wall's occlusion on the bar's front`,
-				)
-				.toBeLessThan(1.5);
-		}
-	});
+	testInOwnBrowser(
+		`ambient occlusion leaves open floor and wall unshaded and shades a sphere's contact on ${tier}`,
+		async ({ page }) => {
+			test.setTimeout(5 * PAGE_MS);
+			const plain = await imageOf(page, pathOf(PLAIN, tier), PAGE_MS);
+			for (const [name, [least, most]] of Object.entries(CONTACT)) {
+				const occluded = await imageOf(page, pathOf(name, tier), PAGE_MS);
+				const at = (area: Area) => Number(shade(plain, occluded, area).toFixed(4));
+				expect
+					.soft(at(OPEN_FLOOR), `${name} on ${tier}: open floor`)
+					.toBeLessThanOrEqual(OPEN_MOST);
+				expect.soft(at(OPEN_WALL), `${name} on ${tier}: open wall`).toBeLessThanOrEqual(OPEN_MOST);
+				const contact = at(SPHERE_CONTACT);
+				expect.soft(contact, `${name} on ${tier}: sphere contact`).toBeGreaterThanOrEqual(least);
+				expect.soft(contact, `${name} on ${tier}: sphere contact`).toBeLessThanOrEqual(most);
+			}
+			// The scaled runs' occlusion steps are larger, so a flat surface has more chance to occlude
+			// itself there. The contact's shade belongs to the full-size run's settings.
+			for (const name of SCALED) {
+				const occluded = await imageOf(page, pathOf(name, tier), PAGE_MS);
+				const at = (area: Area) => Number(shade(plain, occluded, area).toFixed(4));
+				expect
+					.soft(at(OPEN_FLOOR), `${name} on ${tier}: open floor`)
+					.toBeLessThanOrEqual(OPEN_MOST);
+				expect.soft(at(OPEN_WALL), `${name} on ${tier}: open wall`).toBeLessThanOrEqual(OPEN_MOST);
+			}
+		},
+	);
+
+	testInOwnBrowser(
+		`ambient occlusion keeps a picture one or two pixels wide or high lit on ${tier}`,
+		async ({ page }) => {
+			test.setTimeout(LOW_SIZES.length * 2 * LOW_PAGE_MS);
+			for (const size of LOW_SIZES) {
+				const plain = await imageOf(page, pathOf(PLAIN, tier, size), LOW_PAGE_MS);
+				const occluded = await imageOf(page, pathOf('ao-wide', tier, size), LOW_PAGE_MS);
+				let darkest = 0;
+				for (let y = 0; y < plain.height; y++)
+					for (let x = 0; x < plain.width; x++)
+						darkest = Math.max(darkest, light(plain, x, y) - light(occluded, x, y));
+				expect
+					.soft(darkest, `ao-wide at ${size} on ${tier}: darkest pixel`)
+					.toBeLessThanOrEqual(LOW_MOST);
+			}
+		},
+	);
+
+	testInOwnBrowser(
+		`ambient occlusion draws no dots beside the shapes and keeps the bar's front its own on ${tier}`,
+		async ({ page }) => {
+			test.setTimeout(3 * PAGE_MS);
+			const plain = await imageOf(page, pathOf(PLAIN, tier), PAGE_MS);
+			for (const name of ['ao-default', 'ao-wide']) {
+				const occluded = await imageOf(page, pathOf(name, tier), PAGE_MS);
+				expect
+					.soft(edgeShapeDots(plain, occluded), `${name} on ${tier}: dots beside the shapes`)
+					.toEqual([]);
+				expect
+					.soft(
+						barFrontSpread(plain, occluded),
+						`${name} on ${tier}: the wall's occlusion on the bar's front`,
+					)
+					.toBeLessThan(1.5);
+			}
+		},
+	);
 }

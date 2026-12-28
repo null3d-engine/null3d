@@ -11,6 +11,7 @@
 // this map does not store where the light came from, so the two differ there. The second test holds that
 // difference from three sides.
 import { expect, test } from '@playwright/test';
+import { testInOwnBrowser } from '../lib/own-browser.ts';
 import { pageResult } from '../lib/page-result.ts';
 
 /** What the page publishes. */
@@ -58,13 +59,15 @@ const PATHS = [
 const ROUGH_SHARES = { front: 1.055, 'lamp-side': 1.066, 'far-side': 0.846 };
 /** The most that a measured share may differ from its figure. */
 const MOST_SHARE_ERROR = 0.02;
+/** The wait for one path's frame. */
+const PAGE_MS = 120_000;
 
 for (const { gpu, tier } of PATHS) {
-	test(`a light map draws the live light on ${tier}`, async ({ page }) => {
-		test.setTimeout(180_000);
+	testInOwnBrowser(`a light map draws the live light on ${tier}`, async ({ page }) => {
+		test.setTimeout(PAGE_MS);
 		await page.setViewportSize({ width: 800, height: 600 });
 		await page.goto(`lightmap-contract.html?gpu=${gpu}&preset=high&prepass=off`);
-		const result = await pageResult<LightMapContractResult>(page, 180_000);
+		const result = await pageResult<LightMapContractResult>(page, PAGE_MS);
 		expect(result.error).toBeUndefined();
 		expect(result.failures).toEqual([]);
 		expect(result.tier).toBe(tier);
@@ -79,18 +82,19 @@ for (const { gpu, tier } of PATHS) {
 		);
 	});
 
-	test(`a rough surface is brighter from the lamp's side than its light map on ${tier}`, async ({
-		page,
-	}) => {
-		test.setTimeout(180_000);
-		await page.setViewportSize({ width: 800, height: 600 });
-		await page.goto(`lightmap-contract.html?gpu=${gpu}&preset=high&prepass=off&rough`);
-		const result = await pageResult<RoughResult>(page, 180_000);
-		expect(result.error).toBeUndefined();
-		expect(result.failures).toEqual([]);
-		expect(result.tier).toBe(tier);
-		console.log(`LIGHTMAPROUGH ${result.tier}: ${JSON.stringify(result.shares)}`);
-		for (const [side, share] of Object.entries(ROUGH_SHARES))
-			expect(Math.abs((result.shares[side] ?? 0) - share), side).toBeLessThan(MOST_SHARE_ERROR);
-	});
+	testInOwnBrowser(
+		`a rough surface is brighter from the lamp's side than its light map on ${tier}`,
+		async ({ page }) => {
+			test.setTimeout(PAGE_MS);
+			await page.setViewportSize({ width: 800, height: 600 });
+			await page.goto(`lightmap-contract.html?gpu=${gpu}&preset=high&prepass=off&rough`);
+			const result = await pageResult<RoughResult>(page, PAGE_MS);
+			expect(result.error).toBeUndefined();
+			expect(result.failures).toEqual([]);
+			expect(result.tier).toBe(tier);
+			console.log(`LIGHTMAPROUGH ${result.tier}: ${JSON.stringify(result.shares)}`);
+			for (const [side, share] of Object.entries(ROUGH_SHARES))
+				expect(Math.abs((result.shares[side] ?? 0) - share), side).toBeLessThan(MOST_SHARE_ERROR);
+		},
+	);
 }

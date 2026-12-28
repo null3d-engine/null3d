@@ -4,6 +4,7 @@
 // device whose pictures were never saved.
 import { expect, type Page, test } from '@playwright/test';
 import { differentShare } from '../lib/images.ts';
+import { testInOwnBrowser } from '../lib/own-browser.ts';
 import { pageResult } from '../lib/page-result.ts';
 
 /** The scene: crates with spot shadows, an environment, ambient occlusion and bloom, held at 1 s. */
@@ -30,6 +31,10 @@ const STILL_SHARE = 0.7;
  * frame; this allows a pixel of rounding where a culling sphere lies on a plane.
  */
 const MAX_DIFF_RATIO = 0.001;
+/** The wait for one page of a two-page comparison: a heavy scene on the software GPU. */
+const PAIR_PAGE_MS = 150_000;
+/** The wait for one page of the late scene, which loads three times. */
+const LATE_PAGE_MS = 90_000;
 
 /** A held frame, as the page publishes it, with the engine's choice of draw path. */
 interface HeldFrame {
@@ -44,10 +49,15 @@ interface HeldFrame {
 }
 
 /** Draws the scene at `address` with the direct path forced on or off, and gives its held frame. */
-async function held(page: Page, direct: 'on' | 'off', address = PAGE): Promise<HeldFrame> {
+async function held(
+	page: Page,
+	direct: 'on' | 'off',
+	address = PAGE,
+	waitMs = PAIR_PAGE_MS,
+): Promise<HeldFrame> {
 	await page.goto(`${address}&direct=${direct}`);
 	await page.waitForFunction('globalThis.__null3dHold !== undefined', undefined, {
-		timeout: 120_000,
+		timeout: waitMs,
 	});
 	return page.evaluate(() => {
 		const globe = globalThis as Record<string, unknown>;
@@ -89,10 +99,15 @@ interface LiveFrame {
 }
 
 /** Runs `sketch` live with the direct path forced on or off, and gives a frame once it settled. */
-async function live(page: Page, direct: 'on' | 'off', sketch: string): Promise<LiveFrame> {
+async function live(
+	page: Page,
+	direct: 'on' | 'off',
+	sketch: string,
+	waitMs = PAIR_PAGE_MS,
+): Promise<LiveFrame> {
 	const query = `gpu=webgpu&preset=high&direct=${direct}&sketch=${encodeURIComponent(sketch)}`;
 	await page.goto(`late-draws.html?${query}`);
-	const frame = await pageResult<LiveFrame>(page, 90_000);
+	const frame = await pageResult<LiveFrame>(page, waitMs);
 	expect(frame.error).toBeUndefined();
 	expect(frame.errors).toEqual([]);
 	// The switch must have forced the path each run measured the other against.
@@ -133,41 +148,45 @@ async function expectSameFrame(page: Page, address: string): Promise<void> {
 	expectSame(Buffer.from(direct.pixels, 'base64'), Buffer.from(indirect.pixels, 'base64'));
 }
 
-test('the direct and indirect draw paths draw the same frame', async ({ page }) => {
-	// The test draws two held frames, each with a 120-second wait on a software GPU.
-	test.setTimeout(240_000);
+testInOwnBrowser('the direct and indirect draw paths draw the same frame', async ({ page }) => {
+	// The test draws two held frames, and each may take its own wait on a software GPU: the default
+	// minute of a test cuts the first of them short, so a slow page fails as a timeout instead of as
+	// a difference.
+	test.setTimeout(2 * PAIR_PAGE_MS);
 	await expectSameFrame(page, PAGE);
 });
 
-test('a feature-instance draw draws the same frame on both paths', async ({ page }) => {
+testInOwnBrowser('a feature-instance draw draws the same frame on both paths', async ({ page }) => {
 	// The probe may choose the direct path on this device, and the builder takes the indirect one
 	// for the session because the draw's count comes from GPU memory (D-174, D-229). Both runs
 	// must draw one picture, so the routing is visible here.
-	test.setTimeout(240_000);
+	test.setTimeout(2 * PAIR_PAGE_MS);
 	await expectSameFrame(page, FEATURE_PAGE);
 });
 
-test('a feature-instance draw that arrives late draws the same frame on both paths', async ({
-	page,
-}) => {
-	test.setTimeout(2 * 90_000);
-	const direct = columns(await live(page, 'on', LATE_DRAW), 0, 1);
-	expectSame(direct, columns(await live(page, 'off', LATE_DRAW), 0, 1));
-	let blue = 0;
-	for (let at = 2; at < direct.length; at += 4) if ((direct[at] as number) > 60) blue++;
-	expect(blue, 'the discs that the GPU counts show').toBeGreaterThan(500);
-});
+testInOwnBrowser(
+	'a feature-instance draw that arrives late draws the same frame on both paths',
+	async ({ page }) => {
+		test.setTimeout(2 * PAIR_PAGE_MS);
+		const direct = columns(await live(page, 'on', LATE_DRAW), 0, 1);
+		expectSame(direct, columns(await live(page, 'off', LATE_DRAW), 0, 1));
+		let blue = 0;
+		for (let at = 2; at < direct.length; at += 4) if ((direct[at] as number) > 60) blue++;
+		expect(blue, 'the discs that the GPU counts show').toBeGreaterThan(500);
+	},
+);
 
-test('grass, cards and particles that arrive late draw the same frame on both paths', async ({
-	page,
-}) => {
-	test.setTimeout(3 * 90_000);
-	const direct = await live(page, 'on', LATE_SCENE);
-	const indirect = await live(page, 'off', LATE_SCENE);
-	const bare = await live(page, 'on', `${LATE_SCENE}?bare=1`);
-	expectSame(columns(direct, 0, STILL_SHARE), columns(indirect, 0, STILL_SHARE));
-	const added = (from: number, to: number): number =>
-		differentShare(columns(direct, from, to), columns(bare, from, to), 0.1);
-	expect(added(0, STILL_SHARE), 'the late grass and cards show').toBeGreaterThan(0.1);
-	expect(added(STILL_SHARE, 1), 'the late particles show').toBeGreaterThan(0.005);
-});
+testInOwnBrowser(
+	'grass, cards and particles that arrive late draw the same frame on both paths',
+	async ({ page }) => {
+		test.setTimeout(3 * LATE_PAGE_MS);
+		const direct = await live(page, 'on', LATE_SCENE, LATE_PAGE_MS);
+		const indirect = await live(page, 'off', LATE_SCENE, LATE_PAGE_MS);
+		const bare = await live(page, 'on', `${LATE_SCENE}?bare=1`, LATE_PAGE_MS);
+		expectSame(columns(direct, 0, STILL_SHARE), columns(indirect, 0, STILL_SHARE));
+		const added = (from: number, to: number): number =>
+			differentShare(columns(direct, from, to), columns(bare, from, to), 0.1);
+		expect(added(0, STILL_SHARE), 'the late grass and cards show').toBeGreaterThan(0.1);
+		expect(added(STILL_SHARE, 1), 'the late particles show').toBeGreaterThan(0.005);
+	},
+);

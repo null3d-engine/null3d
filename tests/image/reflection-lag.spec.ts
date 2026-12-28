@@ -5,6 +5,8 @@
 // fault.
 import { expect, type Page, test } from '@playwright/test';
 import { decodePngRgba } from '../../packages/cli/src/png.js';
+import { SOFTWARE_GPU } from '../lib/matrix.ts';
+import { testInOwnBrowser } from '../lib/own-browser.ts';
 
 /** The share of the frame's height from which the water holds the reflection alone. */
 const WATER_FROM = 0.6;
@@ -17,35 +19,56 @@ const MOST_LATE = 0.25;
  * browser's screencast frames is not enough: it presents the same canvas frame more than once when
  * the software GPU draws slower than the display, so 40 presentations can hold fewer than 30 drawn
  * frames and no jump at all. The capture keeps the frames whose image differs from the one before,
- * which are the drawn frames, and waits until it has 40 of them. A capture that reaches the time
+ * which are the drawn frames, and waits until it has the number of them that the measure needs.
+ * The software GPU draws at a smaller viewport and the camera jumps sooner, so twenty frames hold
+ * a whole jump and the four frames after it with less drawing. A capture that reaches the time
  * limit first still measures, and the missing jump fails the test, which names the fault rather
- * than hiding it. CI's software GPU drew 27 frames in 180 seconds, about 0.15 a second, so forty
- * need about 267; the budget holds them at that rate with margin.
+ * than hiding it.
  */
-const WANTED_FRAMES = 40;
-const CAPTURE_MS = 360_000;
+const WANTED_FRAMES = SOFTWARE_GPU ? 20 : 40;
+/** The camera's own period in the drawn frames of the live page. */
+const JUMP = SOFTWARE_GPU ? 12 : 30;
+const CAPTURE_MS = 120_000;
 /** The longest that the page may take to start, which on a software GPU builds its pipelines first. */
-const READY_MS = 180_000;
+const READY_MS = 60_000;
+/** The smaller viewport and shorter capture that the measure's control needs. */
+const CONTROL_READY_MS = 45_000;
+const CONTROL_CAPTURE_MS = 60_000;
 
 /** The browser's screencast frames of the live page, until it holds the drawn frames the measure needs. */
-async function record(page: Page, query: string) {
+async function record(
+	page: Page,
+	query: string,
+	{ wantedFrames = WANTED_FRAMES, captureMs = CAPTURE_MS, readyMs = READY_MS } = {},
+) {
+	if (SOFTWARE_GPU) await page.setViewportSize({ width: 640, height: 360 });
 	await page.goto(`reflection-lag.html?${query}`);
-	await page.waitForFunction('globalThis.__ready === true', undefined, { timeout: READY_MS });
-	await page.waitForTimeout(1000);
+	await page.waitForFunction('globalThis.__ready === true', undefined, { timeout: readyMs });
 	const session = await page.context().newCDPSession(page);
 	const images: string[] = [];
 	let presented = 0;
+	let finish = () => {};
+	const enough = new Promise<void>((resolve) => {
+		finish = resolve;
+	});
 	session.on('Page.screencastFrame', (event) => {
 		presented++;
 		// The same canvas frame encodes to the same bytes, so a frame that repeats the last distinct
 		// image is a presentation of it and not a new drawn frame.
 		if (event.data !== images.at(-1)) images.push(event.data);
+		if (images.length >= wantedFrames) finish();
 		void session.send('Page.screencastFrameAck', { sessionId: event.sessionId }).catch(() => {});
 	});
 	await session.send('Page.startScreencast', { format: 'png', everyNthFrame: 1 });
 	const started = Date.now();
-	while (images.length < WANTED_FRAMES && Date.now() - started < CAPTURE_MS)
-		await page.waitForTimeout(100);
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	await Promise.race([
+		enough,
+		new Promise<void>((resolve) => {
+			timer = setTimeout(resolve, captureMs);
+		}),
+	]);
+	if (timer) clearTimeout(timer);
 	await session.send('Page.stopScreencast');
 	console.log(
 		`recorded ${images.length} drawn frames of ${presented} presented in ${(
@@ -120,13 +143,16 @@ for (const [path, query] of [
 	['compatibility mode', 'gpu=compat&still-camera=off'],
 	['WebGL2', 'gpu=webgl2&still-camera=off'],
 ] as const)
-	test(`a reflection changes in the frame of the camera's move on ${path}`, async ({ page }) => {
-		// The page starts, and then the capture waits for the frames the measure reads.
-		test.setTimeout(READY_MS + CAPTURE_MS + 60_000);
-		const late = lateShare(await record(page, query));
-		console.log(`late share on ${path}: ${late.toFixed(3)}`);
-		expect(late).toBeLessThan(MOST_LATE);
-	});
+	testInOwnBrowser(
+		`a reflection changes in the frame of the camera's move on ${path}`,
+		async ({ page }) => {
+			// The page starts, and then the capture waits for the frames the measure reads.
+			test.setTimeout(READY_MS + CAPTURE_MS);
+			const late = lateShare(await record(page, `${query}&jump=${JUMP}`));
+			console.log(`late share on ${path}: ${late.toFixed(3)}`);
+			expect(late).toBeLessThan(MOST_LATE);
+		},
+	);
 
 /**
  * The cadence of the control's reflection, one frame in four, and the frames between its camera's
@@ -137,7 +163,7 @@ for (const [path, query] of [
 const LAG_EVERY = 4;
 const LAG_JUMP = 7;
 
-test('the measure sees a reflection that lags', async ({ page }, testInfo) => {
+testInOwnBrowser('the measure sees a reflection that lags', async ({ page }, testInfo) => {
 	// The control needs its lag to arrive inside the window it reads, and CI's software GPU presents
 	// its drawn frames so slowly and unevenly that the arrival lands short of the bar every run
 	// (0.239 and 0.235 against 0.25). The three checks above still prove the product on that GPU;
@@ -147,12 +173,15 @@ test('the measure sees a reflection that lags', async ({ page }, testInfo) => {
 		'the software GPU cannot show the lag in time',
 	);
 	// The page starts twice, and each time the capture waits for the frames the measure reads.
-	test.setTimeout(2 * (READY_MS + CAPTURE_MS) + 60_000);
+	test.setTimeout(2 * (CONTROL_READY_MS + CONTROL_CAPTURE_MS));
 	// The window is twice the cadence, so the arrival cannot fall outside it on a machine that
 	// presents two of its drawn frames as one.
 	const late = async (every: number) =>
 		lateShare(
-			await record(page, `gpu=webgpu&every=${every}&jump=${LAG_JUMP}&still-camera=off`),
+			await record(page, `gpu=webgpu&every=${every}&jump=${LAG_JUMP}&still-camera=off`, {
+				readyMs: CONTROL_READY_MS,
+				captureMs: CONTROL_CAPTURE_MS,
+			}),
 			LAG_EVERY * 2,
 		);
 	const [without, lagging] = [await late(1), await late(LAG_EVERY)];

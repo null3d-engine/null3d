@@ -13,12 +13,15 @@ import { expect, test } from '@playwright/test';
 import type { Tier } from '../../bench/lib/parity.ts';
 import { compareImages, percent, TOLERANCE } from '../../packages/cli/src/compare.js';
 import { writePng } from '../../packages/cli/src/png.js';
+import { testInOwnBrowser } from '../lib/own-browser.ts';
 import { loadResult } from '../lib/page-result.ts';
 import { failureText } from '../lib/runs.ts';
 import { manifestRun } from './manifest.ts';
 
 const WIDTH = 320;
 const HEIGHT = 180;
+/** The wait for one terrain load. */
+const PAGE_MS = 60_000;
 
 /**
  * The pixelmatch threshold that counts a moved pixel. The image tests' own threshold, one tenth of
@@ -42,12 +45,13 @@ async function draw(
 	switches: string,
 	preset: string,
 	name = 'terrain',
+	waitMs = PAGE_MS,
 ): Promise<Uint8Array> {
 	const url = new URL(manifestRun(name, tier, 'pipelined').path, 'http://localhost');
 	url.searchParams.set('preset', preset);
 	const sketch = url.searchParams.get('sketch') ?? '';
 	url.searchParams.set('sketch', `${sketch}${sketch.includes('?') ? '&' : '?'}${switches}`);
-	const result = await loadResult(page, `${url.pathname}${url.search}`, 90_000);
+	const result = await loadResult(page, `${url.pathname}${url.search}`, waitMs);
 	expect(result.ok ? [] : [failureText(result)]).toEqual([]);
 	const data = new Uint8Array(Buffer.from(result.pixels as string, 'base64'));
 	expect(data.length).toBe(WIDTH * HEIGHT * 4);
@@ -71,48 +75,39 @@ function farShare(a: Uint8Array, b: Uint8Array): number {
 	return compareImages(farHills(a), farHills(b), MOVED).share;
 }
 
-/** The wait for one terrain page. */
-const PAGE_WAIT_MS = 90_000;
-
 for (const tier of ['webgpu', 'compat', 'webgl2'] as const)
-	test(`terrain shading shows its baked normals on ${tier}`, async ({ page }) => {
-		test.setTimeout(2 * PAGE_WAIT_MS);
-		const baked = await draw(page, tier, 'normals=baked&coarse=on', 'low');
-		const vertex = await draw(page, tier, 'normals=vertex&coarse=on', 'low');
-		for (const [name, data] of [
-			['baked-normals', baked],
-			['vertex-normals', vertex],
-		] as const)
-			writePng(
-				new URL(`../../test-results/terrain-shading/${tier}-${name}.png`, import.meta.url).pathname,
-				{ width: WIDTH, height: HEIGHT, data },
+	testInOwnBrowser(
+		`terrain shading shows its baked normals and height blending on ${tier}`,
+		async ({ page }) => {
+			// Four loads of the terrain scene per tier.
+			test.setTimeout(4 * PAGE_MS);
+			const baked = await draw(page, tier, 'normals=baked&coarse=on', 'low');
+			const vertex = await draw(page, tier, 'normals=vertex&coarse=on', 'low');
+			const blended = await draw(page, tier, 'blend=on', 'high');
+			const flat = await draw(page, tier, 'blend=off', 'high');
+			for (const [name, data] of [
+				['baked-normals', baked],
+				['vertex-normals', vertex],
+				['height-blended', blended],
+				['plain-blend', flat],
+			] as const)
+				writePng(
+					new URL(`../../test-results/terrain-shading/${tier}-${name}.png`, import.meta.url)
+						.pathname,
+					{ width: WIDTH, height: HEIGHT, data },
+				);
+			const normals = share(baked, vertex);
+			const hills = farShare(baked, vertex);
+			const layers = share(blended, flat);
+			console.log(
+				`terrain shading on ${tier}: normals move ${percent(normals)} of the frame and ${percent(hills)} of the far hills, height blending ${percent(layers)}`,
 			);
-		const normals = share(baked, vertex);
-		const hills = farShare(baked, vertex);
-		console.log(
-			`terrain shading on ${tier}: normals move ${percent(normals)} of the frame and ${percent(hills)} of the far hills`,
-		);
-		expect(normals).toBeGreaterThan(TOLERANCE.maxDiffRatio);
-		expect(hills).toBeGreaterThan(TOLERANCE.maxDiffRatio);
-	});
-
-for (const tier of ['webgpu', 'compat', 'webgl2'] as const)
-	test(`terrain shading shows its height blending on ${tier}`, async ({ page }) => {
-		test.setTimeout(2 * PAGE_WAIT_MS);
-		const blended = await draw(page, tier, 'blend=on', 'high');
-		const flat = await draw(page, tier, 'blend=off', 'high');
-		for (const [name, data] of [
-			['height-blended', blended],
-			['plain-blend', flat],
-		] as const)
-			writePng(
-				new URL(`../../test-results/terrain-shading/${tier}-${name}.png`, import.meta.url).pathname,
-				{ width: WIDTH, height: HEIGHT, data },
-			);
-		const layers = share(blended, flat);
-		console.log(`terrain shading on ${tier}: height blending ${percent(layers)}`);
-		expect(layers).toBeGreaterThan(TOLERANCE.maxDiffRatio);
-	});
+			// The image tests allow one tenth of one percent of the pixels to differ.
+			expect(normals).toBeGreaterThan(TOLERANCE.maxDiffRatio);
+			expect(hills).toBeGreaterThan(TOLERANCE.maxDiffRatio);
+			expect(layers).toBeGreaterThan(TOLERANCE.maxDiffRatio);
+		},
+	);
 
 /** The parts of the full material maps, each with the switch of the sketch that leaves it out. */
 const MAP_PARTS = [
@@ -124,21 +119,26 @@ const MAP_PARTS = [
 	['far tile', 'far=off'],
 ] as const;
 
+/** Two parts and the whole picture that both compare with. */
+const MAP_PART_GROUPS = [MAP_PARTS.slice(0, 2), MAP_PARTS.slice(2, 4), MAP_PARTS.slice(4)] as const;
+
 for (const tier of ['webgpu', 'compat', 'webgl2'] as const)
-	for (let at = 0; at < MAP_PARTS.length; at += 2) {
-		const parts = MAP_PARTS.slice(at, at + 2);
-		test(`the terrain's full material maps move the picture on ${tier}: ${parts.map(([part]) => part).join(' and ')}`, async ({
-			page,
-		}) => {
-			test.setTimeout((1 + parts.length) * PAGE_WAIT_MS);
-			const whole = await draw(page, tier, '', 'high', 'terrain-maps');
-			for (const [part, without] of parts) {
-				const moved = share(whole, await draw(page, tier, without, 'high', 'terrain-maps'));
-				console.log(`terrain maps on ${tier}: ${part} moves ${percent(moved)} of the frame`);
-				expect(moved, part).toBeGreaterThan(TOLERANCE.maxDiffRatio);
-			}
-		});
-	}
+	for (const [at, parts] of MAP_PART_GROUPS.entries())
+		testInOwnBrowser(
+			`each part of the terrain's full material maps moves the picture on ${tier}: ${parts.map(([part]) => part).join(' and ')}`,
+			async ({ page }) => {
+				// One picture with every part, and one load for each part without its switch.
+				test.setTimeout((1 + parts.length) * PAGE_MS);
+				const whole = await draw(page, tier, '', 'high', 'terrain-maps');
+				for (const [part, without] of parts) {
+					const moved = share(whole, await draw(page, tier, without, 'high', 'terrain-maps'));
+					console.log(
+						`terrain maps on ${tier}, group ${at + 1}: ${part} moves ${percent(moved)} of the frame`,
+					);
+					expect(moved, part).toBeGreaterThan(TOLERANCE.maxDiffRatio);
+				}
+			},
+		);
 
 /** The mean of a picture's colors, from 0 to 255. */
 function brightness(data: Uint8Array): number {
@@ -148,50 +148,44 @@ function brightness(data: Uint8Array): number {
 	return sum / (data.length * 0.75);
 }
 
-for (const tier of ['webgpu', 'compat', 'webgl2'] as const)
-	test(`terrain maps take small weights at Low on ${tier}`, async ({ page }) => {
-		test.setTimeout(2 * PAGE_WAIT_MS);
-		const maps = (switches: string, preset = 'high') =>
-			draw(page, tier, switches, preset, 'terrain-maps');
+for (const tier of ['webgpu', 'compat', 'webgl2'] as const) {
+	const maps = (page: import('@playwright/test').Page, switches: string, preset = 'high') =>
+		draw(page, tier, switches, preset, 'terrain-maps');
+
+	testInOwnBrowser(`terrain maps take small weights on ${tier}`, async ({ page }) => {
 		// The Low preset drops the layers with little weight. A splat map of small weights must not
 		// lose them all, which would draw black ground.
-		const whole = brightness(await maps('', 'low'));
-		const small = brightness(await maps('weights=small', 'low'));
+		test.setTimeout(2 * PAGE_MS);
+		const whole = brightness(await maps(page, '', 'low'));
+		const small = brightness(await maps(page, 'weights=small', 'low'));
 		console.log(`small weights at Low on ${tier}: brightness ${small} beside ${whole}`);
 		expect(Math.abs(small - whole)).toBeLessThan(whole * 0.02);
 	});
 
-for (const tier of ['webgpu', 'compat', 'webgl2'] as const)
-	test(`terrain maps drawn as images match those drawn as bytes on ${tier}`, async ({ page }) => {
-		test.setTimeout(2 * PAGE_WAIT_MS);
-		const maps = (switches: string, preset = 'high') =>
-			draw(page, tier, switches, preset, 'terrain-maps');
+	testInOwnBrowser(`terrain map images pack as their bytes do on ${tier}`, async ({ page }) => {
 		// An image keeps its color where the height in its alpha is zero, so it packs as its bytes do.
+		test.setTimeout(2 * PAGE_MS);
 		const plain = 'variation=off&wetness=off&heights=low';
-		const bytes = await maps(`layers=files&${plain}`);
-		const images = await maps(`layers=images&${plain}`);
+		const bytes = await maps(page, `layers=files&${plain}`);
+		const images = await maps(page, `layers=images&${plain}`);
 		console.log(`images beside bytes on ${tier}: ${percent(share(bytes, images))} moves`);
 		expect(share(bytes, images)).toBeLessThanOrEqual(TOLERANCE.maxDiffRatio);
 	});
 
-for (const tier of ['webgpu', 'compat', 'webgl2'] as const)
-	test(`terrain normals from a file light the studs as their height does on ${tier}`, async ({
-		page,
-	}) => {
-		test.setTimeout(3 * PAGE_WAIT_MS);
-		const maps = (switches: string, preset = 'high') =>
-			draw(page, tier, switches, preset, 'terrain-maps');
-		const plain = 'variation=off&wetness=off&heights=low';
-		const bytes = await maps(`layers=files&${plain}`);
+	testInOwnBrowser(`terrain maps take normals from a file on ${tier}`, async ({ page }) => {
 		// Normals from a file whose green points to its top light the studs as their height does. The
 		// same file with its green turned over lights them as dents, which lie much further off.
+		test.setTimeout(3 * PAGE_MS);
+		const plain = 'variation=off&wetness=off&heights=low';
+		const bytes = await maps(page, `layers=files&${plain}`);
 		const apart = (a: Uint8Array) => {
 			let sum = 0;
 			for (let i = 0; i < a.length; i++) sum += Math.abs((a[i] as number) - (bytes[i] as number));
 			return sum / a.length;
 		};
-		const file = apart(await maps(`layers=files&normals=file&${plain}`));
-		const wrong = apart(await maps(`layers=files&normals=wrong&${plain}`));
+		const file = apart(await maps(page, `layers=files&normals=file&${plain}`));
+		const wrong = apart(await maps(page, `layers=files&normals=wrong&${plain}`));
 		console.log(`normals from a file on ${tier}: ${file} levels off, turned over ${wrong}`);
 		expect(file).toBeLessThan(wrong / 4);
 	});
+}
