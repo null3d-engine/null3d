@@ -1,7 +1,9 @@
 // The images of the command-line tool's timed script test: one for each state that a script drives
 // the island showcase through. The spec (cli-script.spec.ts) runs `bunx @null3d/cli shot
 // --script` in the repository, and compares each image with its reference here. The runs are not in
-// the manifest, which the image page draws: a script's images come from the command itself.
+// the manifest, which the image page draws: a script's images come from the command itself. The
+// owner ruled that the showcase demos are not tested on CI's software GPU (29 Dec), so the real GPU
+// keeps these references alone.
 import {
 	DEVICE_TOLERANCE,
 	type Environment,
@@ -52,12 +54,11 @@ export const SCRIPT_RUNS: ImageRun[] = SCRIPT_STATES.map((state) => ({
 	size: SCRIPT_SIZE,
 	expect: {},
 	reference: { test: `${SCRIPT_TEST}-${state}`, tier: SCRIPT_TIER, devices: [] },
-	// The software GPU draws every showcase at its Low preset, as the image manifest does, which
-	// keeps its run short.
-	swiftShaderSwitches: ['preset=low'],
+	// The showcase is not tested on CI's software GPU (owner ruling, 29 Dec).
+	notOnSwiftShader: true,
 	// The command-line tool draws these, in its own spec rather than the image page. That spec saves
 	// a picture without a reference as a candidate, which `images:review` then accepts.
-	make: `{ci}NULL3D_PRODUCTION_PAGES=skip bun run test:browser image/cli-script.spec.ts, which saves the new picture as a candidate, then bun run images:review --accept ${SCRIPT_TEST}-${state}`,
+	make: `NULL3D_PRODUCTION_PAGES=skip bun run test:browser image/cli-script.spec.ts, which saves the new picture as a candidate, then bun run images:review --accept ${SCRIPT_TEST}-${state}`,
 	tolerance: TOLERANCE,
 	deviceTolerance: DEVICE_TOLERANCE,
 }));

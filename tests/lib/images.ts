@@ -210,6 +210,13 @@ interface ImageTestSettings {
 	 */
 	swiftShaderSwitches?: readonly string[];
 	/**
+	 * True when CI's software GPU skips this test's pictures altogether, as the owner ruled for the
+	 * heavy showcase demos: their scenes cost too much on a software GPU, while the smaller demos
+	 * cover the engine's features. Every other environment, including the real GPU, still draws
+	 * them, and only their real-GPU references remain.
+	 */
+	notOnSwiftShader?: true;
+	/**
 	 * The shader list, from the repository root, that a narrowed build of the page ships with. The
 	 * run records the permutation words that the page asks for and fails on each one that the list
 	 * lacks, since a build with that list draws without it.
@@ -509,6 +516,7 @@ export function imageRuns(tests: readonly ImageTest[]): ImageRun[] {
 				...(test.without && { without: test.without }),
 				...(index > 0 && { sameAs: idOf(modes[0]) }),
 				swiftShaderSwitches: swiftShaderSwitchesOf(test),
+				...(test.notOnSwiftShader && { notOnSwiftShader: test.notOnSwiftShader }),
 				...(test.wordList !== undefined && { wordList: test.wordList }),
 				...(test.reports !== undefined && { reports: test.reports }),
 			}));
