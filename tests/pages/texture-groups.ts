@@ -15,8 +15,8 @@ import type { GroupsAddress, GroupsMode } from './sketches/texture-groups-sketch
 const params = new URLSearchParams(location.search);
 
 /** The scene's textures, and those of the first view's group. */
-const TOTAL = 438;
-const FIRST_VIEW = 60;
+const TOTAL = Number(params.get('total')) || 438;
+const FIRST_VIEW = Number(params.get('first')) || 60;
 /** The grid of quads that the sketch places, one texture to a cell, row by row from the top left. */
 const COLUMNS = 22;
 const ROWS = 20;

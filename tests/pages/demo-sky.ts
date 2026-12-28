@@ -25,6 +25,12 @@ run('demo-sky', async () => {
 	if (!demo) throw new Error(`Add ?demo= with the name of a demo, not ${name}.`);
 	const canvas = document.querySelector('canvas');
 	if (!canvas) throw new Error('the page has no canvas');
+	const size = params.get('size');
+	if (size !== null) {
+		const [width, height] = size.split('x');
+		canvas.style.width = `${Number(width)}px`;
+		canvas.style.height = `${Number(height)}px`;
+	}
 	// The sketch reads its mood from its own address, as a held frame's does.
 	const sketch = new URL(demo.sketch);
 	const mood = params.get('mood');

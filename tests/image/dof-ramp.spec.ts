@@ -7,13 +7,12 @@
 // across a wall behind a blurred post, whose soft edge must follow in steps too small to see. The
 // last stands a sharp card of the far wall's own light behind the post, whose turned edge must not
 // draw a line across the post's soft edge.
-import { expect, type Page, test } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
+import { testInOwnBrowser as test } from '../lib/own-browser.ts';
 
 test.describe.configure({ mode: 'parallel' });
 
 const SKETCH = '/tests/pages/sketches/dof-ramp-sketch.ts';
-/** The wait for one page, and the unit of each test's limit. */
-const PAGE_WAIT_MS = 30_000;
 /** The `gpu` switch of each GPU path, and the name that the engine gives the path. */
 const TIERS = { webgpu: 'webgpu', compat: 'webgpu-compat', webgl2: 'webgl2' } as const;
 
@@ -40,8 +39,17 @@ const LAMPS = {
 	webgl2: { light: 0.05, shimmer: 0.02 },
 } as const;
 
+/** How long one page of the light tests may take. */
+const LIGHT_PAGE_MS = 60_000;
+/** How long one page of the many-page tests may take. */
+const HEAVY_PAGE_MS = 30_000;
+/** The picture size of the tests with few pages, and of the ones with many. */
+const LIGHT_SIZE = '480x270';
+const HEAVY_SIZE = '320x180';
 /** The focus distances of the pull, in meters, a centimeter apart up to the wall's 8 m and past it. */
 const PULL = Array.from({ length: 13 }, (_, k) => (7.9 + 0.01 * k).toFixed(2));
+/** The two halves of the pull, overlapping at their shared end so every step is compared. */
+const PULL_CHUNKS = [PULL.slice(0, 7), PULL.slice(6)];
 /** The posts of the pull, darker and brighter than the wall, and as bright as it. */
 const POSTS = ['101010', 'f0f0f0', '808080'];
 /** The most that a column's light may change in one step of the pull, as a share of the brightest. */
@@ -66,11 +74,16 @@ interface Frame {
 }
 
 /** Draws the sketch with `switches` on `gpu`, and reads the light of its held frame. */
-async function draw(page: Page, gpu: keyof typeof TIERS, switches: string): Promise<Frame> {
+async function draw(
+	page: Page,
+	gpu: keyof typeof TIERS,
+	switches: string,
+	{ size = LIGHT_SIZE, waitMs = LIGHT_PAGE_MS } = {},
+): Promise<Frame> {
 	const sketch = encodeURIComponent(`${SKETCH}?${switches}`).replaceAll('%2F', '/');
-	await page.goto(`image.html?gpu=${gpu}&hold=0&preset=high&size=480x270&sketch=${sketch}`);
+	await page.goto(`image.html?gpu=${gpu}&hold=0&preset=high&size=${size}&sketch=${sketch}`);
 	await page.waitForFunction('globalThis.__null3dHold !== undefined', undefined, {
-		timeout: PAGE_WAIT_MS,
+		timeout: waitMs,
 	});
 	const frame = await page.evaluate(() => {
 		const hold = (globalThis as Record<string, unknown>).__null3dHold as {
@@ -113,7 +126,7 @@ function rowsOf({ width, height, light }: Frame): { mean: number; detail: number
 
 for (const gpu of Object.keys(TIERS) as (keyof typeof TIERS)[]) {
 	test(`the blur draws no line across an even ground on ${gpu}`, async ({ page }) => {
-		test.setTimeout(2 * PAGE_WAIT_MS);
+		test.setTimeout(2 * LIGHT_PAGE_MS);
 		const plain = rowsOf(await draw(page, gpu, 'even'));
 		const image = await draw(page, gpu, 'dof');
 		const blurred = rowsOf(image);
@@ -135,7 +148,7 @@ for (const gpu of Object.keys(TIERS) as (keyof typeof TIERS)[]) {
 	});
 
 	test(`a striped ground starts to blur softly on ${gpu}`, async ({ page }) => {
-		test.setTimeout(2 * PAGE_WAIT_MS);
+		test.setTimeout(2 * LIGHT_PAGE_MS);
 		const plain = rowsOf(await draw(page, gpu, 'stripes'));
 		const blurred = rowsOf(await draw(page, gpu, 'stripes&dof'));
 		const kept = blurred.map((row, y) => row.detail / (plain[y]?.detail as number));
@@ -152,13 +165,22 @@ for (const gpu of Object.keys(TIERS) as (keyof typeof TIERS)[]) {
 	});
 
 	test(`the blur keeps the light of small lamps on ${gpu}`, async ({ page }) => {
-		test.setTimeout(8 * PAGE_WAIT_MS);
+		test.setTimeout(8 * HEAVY_PAGE_MS);
 		const sum = (frame: Frame) => frame.light.reduce((total, value) => total + value, 0);
 		const shares: number[] = [];
 		// The camera slides by a part of a pixel at a time, so a lamp that shimmers shows.
 		for (const slide of ['0', '0.0017', '0.0034', '0.0051']) {
-			const plain = sum(await draw(page, gpu, `lamps&slide=${slide}`));
-			shares.push(sum(await draw(page, gpu, `lamps&dof&slide=${slide}`)) / plain);
+			const plain = sum(
+				await draw(page, gpu, `lamps&slide=${slide}`, { size: LIGHT_SIZE, waitMs: HEAVY_PAGE_MS }),
+			);
+			shares.push(
+				sum(
+					await draw(page, gpu, `lamps&dof&slide=${slide}`, {
+						size: LIGHT_SIZE,
+						waitMs: HEAVY_PAGE_MS,
+					}),
+				) / plain,
+			);
 		}
 		console.log(
 			`dof-ramp: ${gpu}: the lamps keep ${shares.map((share) => share.toFixed(2)).join(', ')} of their light`,
@@ -167,13 +189,12 @@ for (const gpu of Object.keys(TIERS) as (keyof typeof TIERS)[]) {
 		expect(Math.max(...shares) - Math.min(...shares)).toBeLessThan(LAMPS[gpu].shimmer);
 	});
 
-	for (const post of POSTS) {
-		for (let at = 0; at < PULL.length; at += 7) {
-			const chunk = PULL.slice(at, at + 7);
-			test(`a slow focus pull moves the edge of a blurred post softly on ${gpu}, post ${post}, focus ${chunk[0]} to ${chunk.at(-1)}`, async ({
+	for (const post of POSTS)
+		for (const [chunk, focuses] of PULL_CHUNKS.entries())
+			test(`a slow focus pull moves the edge of a blurred post softly on ${gpu}, post ${post}, part ${chunk + 1}`, async ({
 				page,
 			}) => {
-				test.setTimeout(chunk.length * PAGE_WAIT_MS);
+				test.setTimeout(focuses.length * HEAVY_PAGE_MS);
 				const columnsOf = ({ width, height, light }: Frame) =>
 					Array.from({ length: width }, (_, x) => {
 						let sum = 0;
@@ -183,8 +204,13 @@ for (const gpu of Object.keys(TIERS) as (keyof typeof TIERS)[]) {
 				let before: number[] | undefined;
 				const steps: number[] = [];
 				let least = 1;
-				for (const focus of chunk) {
-					const columns = columnsOf(await draw(page, gpu, `dof&wall=${post}&focus=${focus}`));
+				for (const focus of focuses) {
+					const columns = columnsOf(
+						await draw(page, gpu, `dof&wall=${post}&focus=${focus}`, {
+							size: HEAVY_SIZE,
+							waitMs: HEAVY_PAGE_MS,
+						}),
+					);
 					// The image's first column lies far from the post, so it holds the wall's own light.
 					const wall = columns[0] as number;
 					least = Math.min(least, ...columns.map((light) => light / wall));
@@ -202,11 +228,9 @@ for (const gpu of Object.keys(TIERS) as (keyof typeof TIERS)[]) {
 				// A post of the wall's own light leaves no edge at all.
 				if (post === '808080') expect(1 - least).toBeLessThan(PIXEL_LOSS);
 			});
-		}
-	}
 
 	test(`a sharp edge behind a blurred post draws no light line on ${gpu}`, async ({ page }) => {
-		test.setTimeout(3 * PAGE_WAIT_MS);
+		test.setTimeout(3 * LIGHT_PAGE_MS);
 		for (const edge of EDGES) {
 			const { width, height, light } = await draw(page, gpu, `dof&wall=f0f0f0&edge=${edge}`);
 			let lighter = 0;

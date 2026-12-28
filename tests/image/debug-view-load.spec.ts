@@ -11,6 +11,10 @@ import { endRoutes, routeUntilEnded } from '../lib/routes.ts';
 
 /** The shader file of the normals view, on either GPU path. */
 const VIEW_FILE = /\/shaders-debug-view-(wgsl|glsl)\b/;
+/** How long one page of the test may take. */
+const PAGE_WAIT_MS = 60_000;
+/** The pages that the held-picture test opens in turn. */
+const HELD_PAGES = 5;
 const RED = [255, 0, 0];
 /** The normal of a surface that faces the camera, as the view's color. */
 const FACING = [128, 128, 255];
@@ -46,9 +50,6 @@ const near = (color: number[], wanted: number[]) =>
 test.beforeEach(({ browserName: _browserName }, testInfo) => {
 	test.skip(testInfo.project.name === 'production build', 'no debug views in a production build');
 });
-
-/** The wait for one page. */
-const PAGE_WAIT_MS = 30_000;
 
 for (const { gpu, mode } of modeCells({ compat: false })) {
 	test(`the picture stays until a debug view's shaders are there on ${gpu}, ${mode.name}`, async ({
@@ -129,28 +130,35 @@ for (const { gpu, mode } of modeCells({ compat: false })) {
 		const gate = new Promise<void>((resolve) => {
 			release = resolve;
 		});
+		let aborted: () => void = () => {};
+		const abortDone = new Promise<void>((resolve) => {
+			aborted = resolve;
+		});
 		await routeUntilEnded(page.context(), VIEW_FILE, async (route) => {
 			asked++;
 			await gate;
 			await route.abort();
+			aborted();
 		});
 		await page.goto(`debug-view-load.html?gpu=${gpu}&${mode.query}`);
 		await page.locator('body[data-drawn]').waitFor();
 		await askNormals(page);
 		await expect.poll(() => asked).toBeGreaterThan(0);
-		const ending = page.evaluate(() =>
+		await page.evaluate(() =>
 			(globalThis as unknown as { endEngine(): Promise<void> }).endEngine(),
 		);
 		release();
-		await ending;
-		await page.locator('body[data-ended]').waitFor();
+		await abortDone;
+		await expect
+			.poll(() => page.evaluate(() => (globalThis as unknown as { ended: boolean }).ended))
+			.toBe(true);
 		expect(errors.filter((text) => /E\d{4}/.test(text))).toEqual([]);
 	});
 
 	test(`a held picture shows the debug view that the sketch asked for, or fails, on ${gpu}, ${mode.name}`, async ({
 		page,
 	}) => {
-		test.setTimeout(5 * PAGE_WAIT_MS);
+		test.setTimeout(HELD_PAGES * PAGE_WAIT_MS);
 		const hold = async (switches: string) => {
 			await page.goto(`debug-view-load.html?gpu=${gpu}&${mode.query}&hold=0.5&${switches}`);
 			return holdResult(page, 30_000);

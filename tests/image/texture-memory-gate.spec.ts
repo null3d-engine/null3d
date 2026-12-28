@@ -10,6 +10,7 @@
 // assumes. With those frames on, the setup drains its texels in steps and the control's peak falls
 // below the gated run's, so the comparison would no longer measure the gate.
 import { expect, test } from '@playwright/test';
+import { SOFTWARE_GPU } from '../lib/matrix.ts';
 import { pageResult } from '../lib/page-result.ts';
 
 interface MemoryResult {
@@ -23,6 +24,11 @@ interface MemoryResult {
 const GROUP_TOTAL = 438;
 const GROUP_FIRST_VIEW = 60;
 const GROUP_DETAIL = GROUP_TOTAL - GROUP_FIRST_VIEW;
+/** The smaller scene that the software GPU draws in the slow progressive-upload checks. */
+const PROGRESSIVE_TOTAL = SOFTWARE_GPU ? 48 : GROUP_TOTAL;
+const PROGRESSIVE_FIRST = SOFTWARE_GPU ? 12 : GROUP_FIRST_VIEW;
+/** How long one page may take: the two runs of a test take twice this long. */
+const PAGE_WAIT_MS = 60_000;
 
 /**
  * The share of the whole-scene peak, in percent, that the gate has to save in the progressive
@@ -38,14 +44,19 @@ const SLOW_UPLOAD_BYTES = 65536;
 const mib = (bytes: number | null): number => Math.round(((bytes ?? 0) / (1024 * 1024)) * 10) / 10;
 
 /** Runs the KTX2 page at `query`, and gives what it reported. */
-async function run(page: import('@playwright/test').Page, query: string): Promise<MemoryResult> {
-	await page.goto(`texture-groups.html?${query}`);
-	return pageResult<MemoryResult>(page, 240_000);
+async function run(
+	page: import('@playwright/test').Page,
+	query: string,
+	total = GROUP_TOTAL,
+	first = GROUP_FIRST_VIEW,
+): Promise<MemoryResult> {
+	await page.goto(`texture-groups.html?${query}&total=${total}&first=${first}`);
+	return pageResult<MemoryResult>(page, PAGE_WAIT_MS);
 }
 
 for (const gpu of ['webgpu', 'webgl2'] as const) {
 	test(`the gate lowers the engine-memory peak of the later group, on ${gpu}`, async ({ page }) => {
-		test.setTimeout(300_000);
+		test.setTimeout(2 * PAGE_WAIT_MS);
 		const base = `gpu=${gpu}&ktx2=1&memory=1&wave=0&load-frames=off`;
 		// The whole-scene peak: every load starts in the setup and waits together.
 		const whole = await run(page, `${base}&upload=${UPLOAD_BYTES}&mode=all&copies=off`);
@@ -70,9 +81,20 @@ for (const gpu of ['webgpu', 'webgl2'] as const) {
 			magenta: 0,
 			empty: 0,
 		});
-		// A software GPU uploads the 438 progressive maps too slowly for the slow-budget checks; the
-		// gate's peak and first-frame checks above still hold there.
-		if (test.info().project.name.includes('swiftshader')) return;
+	});
+
+	test(`the gate holds the progressive uploads until the first view is up, on ${gpu}`, async ({
+		page,
+	}) => {
+		test.setTimeout(2 * PAGE_WAIT_MS);
+		const base = `gpu=${gpu}&ktx2=1&memory=1&wave=0&load-frames=off`;
+		const gated = await run(
+			page,
+			`${base}&upload=${UPLOAD_BYTES}&mode=first-frame&copies=off`,
+			PROGRESSIVE_TOTAL,
+			PROGRESSIVE_FIRST,
+		);
+		expect(gated.error).toBeUndefined();
 		// With a progressive first view, the held copy stays until the full chain swaps in. The
 		// gate waits for that full chain, so the later group's data follows the freed copy. The slow
 		// upload budget keeps the first view's full chains in engine memory long enough that a gate
@@ -80,6 +102,8 @@ for (const gpu of ['webgpu', 'webgl2'] as const) {
 		const progressive = await run(
 			page,
 			`${base}&upload=${SLOW_UPLOAD_BYTES}&mode=first-frame&copies=off&progressive=1`,
+			PROGRESSIVE_TOTAL,
+			PROGRESSIVE_FIRST,
 		);
 		expect(progressive.error).toBeUndefined();
 		// The ungated progressive run starts every load in the setup, so its first view's copies and
@@ -88,6 +112,8 @@ for (const gpu of ['webgpu', 'webgl2'] as const) {
 		const progressiveWhole = await run(
 			page,
 			`${base}&upload=${UPLOAD_BYTES}&mode=all&copies=off&progressive=1`,
+			PROGRESSIVE_TOTAL,
+			PROGRESSIVE_FIRST,
 		);
 		expect(progressiveWhole.error).toBeUndefined();
 		console.log(
@@ -97,9 +123,16 @@ for (const gpu of ['webgpu', 'webgl2'] as const) {
 			(progressiveWhole.wasmBytes as number) * (100 - GATE_SAVING_PERCENT),
 		);
 		expect(progressive.atEnd).toMatchObject({ magenta: 0, empty: 0 });
-		// With recovery copies kept, a group's data stays after its upload, so the gate cannot
-		// lower the peak. The page reports the figure; the later group still completes.
-		if (gpu === 'webgpu') {
+	});
+
+	// With recovery copies kept, a group's data stays after its upload, so the gate cannot
+	// lower the peak. The page reports the figure; the later group still completes.
+	if (gpu === 'webgpu')
+		test(`recovery copies keep the later group's data, on ${gpu}`, async ({ page }) => {
+			test.setTimeout(2 * PAGE_WAIT_MS);
+			const base = `gpu=${gpu}&ktx2=1&memory=1&wave=0&load-frames=off`;
+			const gated = await run(page, `${base}&upload=${UPLOAD_BYTES}&mode=first-frame&copies=off`);
+			expect(gated.error).toBeUndefined();
 			const kept = await run(page, `${base}&upload=${UPLOAD_BYTES}&mode=first-frame&copies=on`);
 			expect(kept.error).toBeUndefined();
 			console.log(
@@ -107,6 +140,5 @@ for (const gpu of ['webgpu', 'webgl2'] as const) {
 			);
 			expect(kept.wasmBytes as number).toBeGreaterThan(gated.wasmBytes as number);
 			expect(kept.atEnd).toMatchObject({ magenta: 0, empty: 0 });
-		}
-	});
+		});
 }

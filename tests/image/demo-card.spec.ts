@@ -11,8 +11,8 @@
 //
 // A real GPU opens every demo. CI's software GPU takes minutes over a showcase's first frame and
 // over the work after it, past the page's time for it, so there it opens a short list of light demos
-// whose settling covers a later texture group and an add-on's own ready promise. A terrain, water
-// or glTF model scene there settles past that time.
+// whose settling covers a later texture group and an add-on's own ready promise. A water or glTF
+// model scene there settles past that time.
 import { setTimeout as sleep } from 'node:timers/promises';
 import { chromium, expect, type Page, test } from '@playwright/test';
 import { DEMOS } from '../../examples/demos.ts';
@@ -24,7 +24,7 @@ const PRESET = 'medium';
 /** True on the software GPU, where the test opens the short list. */
 const SOFTWARE_GPU = defaultEnvironment() === 'chromium-swiftshader';
 /** The demos that the software GPU opens. */
-const SOFTWARE_LIST = new Set(['time-of-day', 'shared-textures']);
+const SOFTWARE_LIST = new Set(['terrain', 'time-of-day', 'shared-textures']);
 /** The start of the page's warning for a scene that did not settle in time. */
 const UNSETTLED = 'The scene did not settle within';
 /**
@@ -39,13 +39,13 @@ const FIRST_FRAME_MS = 60_000;
  * took up to half a minute alone, and a runner that builds its first pages and runs two workers on
  * four cores takes several times that.
  */
-const SOFTWARE_FIRST_FRAME_MS = 300_000;
+const SOFTWARE_FIRST_FRAME_MS = 180_000;
 /**
  * The window of the software GPU: the page's own canvas fills the window, and the software GPU
  * draws each pixel on the CPU, so a smaller window keeps a first frame within reach. The scene
  * settles the same way at any size.
  */
-const SOFTWARE_WINDOW = { width: 640, height: 400 };
+const SOFTWARE_WINDOW = { width: 320, height: 200 };
 /** How often the test reads the page's state. */
 const POLL_MS = 250;
 /**
@@ -82,7 +82,7 @@ for (const gpu of ['webgpu', 'webgl2'] as const)
 			const firstFrameMs = SOFTWARE_GPU
 				? SOFTWARE_FIRST_FRAME_MS
 				: (demo.timeoutSeconds ?? 0) * 1000 || FIRST_FRAME_MS;
-			test.setTimeout(firstFrameMs + AFTER_FIRST_FRAME_MS + 30_000 + CLOSE_MS);
+			test.setTimeout(firstFrameMs + AFTER_FIRST_FRAME_MS + CLOSE_MS);
 			// Each demo opens in a browser of its own, which closes with the test. On CI's software
 			// GPU, the browser that had shown the terrain demo on WebGL2 opened no new context for the
 			// next test in the same worker, which timed out before it started.
@@ -93,7 +93,8 @@ for (const gpu of ['webgpu', 'webgl2'] as const)
 					baseURL,
 					...(SOFTWARE_GPU ? { viewport: SOFTWARE_WINDOW } : {}),
 				});
-				await checkCard(page, demo.name, gpu, firstFrameMs);
+				const preset = SOFTWARE_GPU && demo.name === 'terrain' ? 'low' : PRESET;
+				await checkCard(page, demo.name, gpu, firstFrameMs, preset);
 			} finally {
 				await Promise.race([browser.close(), sleep(CLOSE_MS)]);
 			}
@@ -106,6 +107,7 @@ async function checkCard(
 	name: string,
 	gpu: string,
 	firstFrameMs: number,
+	preset: string,
 ): Promise<void> {
 	const warnings: string[] = [];
 	const faults: string[] = [];
@@ -113,7 +115,7 @@ async function checkCard(
 		if (message.text().startsWith(UNSETTLED)) warnings.push(message.text());
 	});
 	page.on('pageerror', (error) => faults.push(error.message));
-	await page.goto(`/examples/index.html?demo=${name}&preset=${PRESET}&gpu=${gpu}`);
+	await page.goto(`/examples/index.html?demo=${name}&preset=${preset}&gpu=${gpu}`);
 	let started = Date.now();
 	let state: CardState | undefined;
 	let early = false;

@@ -17,25 +17,28 @@ test.describe.configure({ mode: 'parallel' });
  * route's shots moves this time with them.
  */
 const HOLDS = [29.4, 29.4 + 1 / 60];
+/** The software GPU's lighter harbour rain of the same ocean bands: a later moment needs fewer steps. */
+const SOFTWARE_HOLDS = [1.2, 1.2 + 1 / 60];
+/** The sketch that the island showcase draws, or the lighter harbour on the software GPU. */
+const ISLAND = '/examples/showcase/island/sketch.ts';
+const HARBOUR = '/tests/pages/sketches/harbour-water-sketch.ts';
 /** The picture's size, and the rows at its bottom that show only water and boats. */
-const [WIDTH, HEIGHT] = [640, 360];
-const WATER_ROWS = 50;
+const [WIDTH, HEIGHT] = SOFTWARE_GPU ? [320, 180] : [640, 360];
+const WATER_ROWS = SOFTWARE_GPU ? 25 : 50;
+/** The preset that the demo plays: lower on the software GPU. */
+const PRESET = SOFTWARE_GPU ? 'low' : 'high';
 /** How far a color channel may move in a frame, out of 255, before the pixel counts as changed. */
 const CHANNEL = 24;
 /** The share of the water's pixels that may change: about 1 per cent do, and 2 did with the fine ripples. */
 const MAX_CHANGED = 0.015;
-/**
- * The longest that one held frame may take. The island's first frame builds the pipelines of its
- * town, trees and water before it draws, and CI's software GPU did not draw the demo's first frame
- * within 300 s: the demo holds 600 s for that reason. This page draws at 640 x 360 at the High
- * preset, so its capture takes the same ceiling.
- */
-const HOLD_MS = 900_000;
+/** How long one held frame may take: the two frames of a test take twice this long. */
+const HOLD_MS = SOFTWARE_GPU ? 60_000 : 120_000;
 
 /** The water's rows of the harbour's held frame at a time. */
 async function water(page: Page, query: string, hold: number): Promise<Uint8Array> {
+	const sketch = SOFTWARE_GPU ? HARBOUR : ISLAND;
 	await page.goto(
-		`image.html?${query}&hold=${hold}&preset=high&size=${WIDTH}x${HEIGHT}&moments=on&sketch=/examples/showcase/island/sketch.ts`,
+		`image.html?${query}&hold=${hold}&preset=${PRESET}&size=${WIDTH}x${HEIGHT}&moments=on&sketch=${sketch}`,
 	);
 	await page.waitForFunction('globalThis.__null3dHold !== undefined', undefined, {
 		timeout: HOLD_MS,
@@ -55,22 +58,21 @@ async function water(page: Page, query: string, hold: number): Promise<Uint8Arra
 	return Uint8Array.from(rows);
 }
 
-for (const [path, query] of [
-	['WebGPU', 'gpu=webgpu'],
-	['WebGL2', 'gpu=webgl2'],
-] as const)
+const cases = SOFTWARE_GPU
+	? ([['WebGL2', 'gpu=webgl2']] as const)
+	: ([
+			['WebGPU', 'gpu=webgpu'],
+			['WebGL2', 'gpu=webgl2'],
+		] as const);
+for (const [path, query] of cases)
 	test(`the harbour's reflections hold still from frame to frame on ${path}`, async ({ page }) => {
-		// The two paths share the water's WGSL, which holds the ripples' size to a pixel. WebGPU took
-		// 8.5 minutes on SwiftShader, so there WebGL2 checks it alone.
-		test.skip(
-			SOFTWARE_GPU && path === 'WebGPU',
-			'the software GPU draws the island on WebGPU too slowly',
-		);
-		// Each of the two held frames takes its own wait on a software GPU.
-		test.setTimeout(2 * HOLD_MS + 60_000);
+		// The two paths share the water's WGSL, which holds the ripples' size to a pixel, so the
+		// software GPU checks it on WebGL2 alone, at a lower preset and size.
+		test.setTimeout(2 * HOLD_MS);
+		const holds = SOFTWARE_GPU ? SOFTWARE_HOLDS : HOLDS;
 		const [a, b] = [
-			await water(page, query, HOLDS[0] as number),
-			await water(page, query, HOLDS[1] as number),
+			await water(page, query, holds[0] as number),
+			await water(page, query, holds[1] as number),
 		];
 		const changed = differentShare(a, b, CHANNEL);
 		console.log(`changed ${path}: ${changed.toFixed(4)}`);

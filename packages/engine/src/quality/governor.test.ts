@@ -14,6 +14,7 @@ import {
 	SCALE_STEP,
 	thousandths,
 } from './budget';
+import type { PresetCheck } from './check';
 import {
 	BUDGET_US,
 	BUILD_PAUSE_MS,
@@ -1000,6 +1001,34 @@ describe('the first render scale of play', () => {
 		expect(controller.scale).toBe(600);
 		controller.setOn(false);
 		expect(controller.scale).toBe(FULL_SCALE);
+	});
+
+	it('starts from the stored round GPU time, and a higher settled scale wins', () => {
+		const metrics = createMetricsBuffer(false, 0);
+		const scene: GovernorScene = {
+			shadowCasters: () => 0,
+			hasLevels: () => false,
+			loading: () => false,
+			pipelinesStarted: () => 0,
+			pipelinesBuilding: () => false,
+		};
+		const stored: PresetCheck = {
+			from: 'low',
+			targetFps: 2,
+			rounds: [{ preset: 'low', presentedFps: 1, completedFps: 1, gpuMs: 900, cpuMs: 1 }],
+			reused: false,
+			endedAt: 'low',
+		};
+		const loop = new GovernorLoop(new Governor(), metrics, scene);
+		loop.governor.setRange(500, FULL_SCALE);
+		loop.startScale(stored, 'low');
+		expect(loop.governor.scale).toBeGreaterThanOrEqual(500);
+		expect(loop.governor.scale).toBeLessThan(800);
+		// An earlier visit that settled higher than the stored round allows lifts the start.
+		const settled = new GovernorLoop(new Governor(), metrics, scene);
+		settled.governor.setRange(500, FULL_SCALE);
+		settled.startScale(stored, 'low', 900);
+		expect(settled.governor.scale).toBe(900);
 	});
 
 	it('keeps the whole scale on a device that draws on the CPU', () => {

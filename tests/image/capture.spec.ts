@@ -68,13 +68,20 @@ for (const { gpu, mode } of modeCells({ everyPair: true, compat: false })) {
 	});
 }
 
+/** How long one away page may take: two device losses and their captures are slow on software. */
+const AWAY_PAGE_MS = 120_000;
 for (const { gpu, mode } of modeCells({ everyPair: true, compat: false })) {
-	test(`a frame asked for while the GPU is away shows the scene on ${gpu}, ${mode.name}`, async ({
+	test(`a frame asked for while the GPU is away shows the scene, ${mode.name} on ${gpu}`, async ({
 		page,
 	}) => {
-		// ?tier=off keeps the quality that the loss would lower.
-		await page.goto(`capture.html?gpu=${gpu}&away&tier=off&${mode.query}`);
-		const { away, error } = await pageResult<{ away: number[]; error?: string }>(page, 60_000);
+		test.setTimeout(AWAY_PAGE_MS);
+		// ?tier=off keeps the quality that the loss would lower, and a named preset skips the
+		// start-up calibration that a software GPU would spend seconds on.
+		await page.goto(`capture.html?gpu=${gpu}&away&tier=off&preset=low&${mode.query}`);
+		const { away, error } = await pageResult<{ away: number[]; error?: string }>(
+			page,
+			AWAY_PAGE_MS,
+		);
 		expect(error).toBeUndefined();
 		expect(Math.max(...away), `differing shares ${away.join(', ')}`).toBeLessThan(0.002);
 	});

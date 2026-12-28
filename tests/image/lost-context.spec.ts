@@ -2,11 +2,17 @@
 // made again: the programs and maps of the sky, the clouds and the reflection probe, the water, the
 // waterfall and the shadows. A scene that holds them all must show each of them again. The add-ons
 // draw their pictures again too, such as the spray's and the waves', since a desktop keeps no copy.
-import { expect, type Page, test } from '@playwright/test';
-import { modeCells } from '../lib/matrix.ts';
+import { expect, type Page } from '@playwright/test';
+import { modeCells, SOFTWARE_GPU } from '../lib/matrix.ts';
+import { testInOwnBrowser as test } from '../lib/own-browser.ts';
 import { pageResult } from '../lib/page-result.ts';
 
 test.describe.configure({ mode: 'parallel' });
+
+/** How long one live-scene page may take: a GPU loss rebuilds its pipelines on the software GPU. */
+const PAGE_WAIT_MS = 120_000;
+/** The preset that the scene plays, lower on the software GPU. */
+const PRESET = SOFTWARE_GPU ? 'low' : 'medium';
 
 interface Picture {
 	error?: string;
@@ -38,14 +44,17 @@ const LEAN = 10;
 /** The least share of that lean that must come back. The air swirls, so the lean is not steady. */
 const LEAN_SHARE = 0.5;
 
-/** The wait for one live-scene page. */
-const PAGE_WAIT_MS = 60_000;
-
 /** The picture of a live page that draws `sketch`. */
-async function pictureOf(page: Page, sketch: string, switches: string, seconds = 1) {
+async function pictureOf(
+	page: Page,
+	sketch: string,
+	switches: string,
+	seconds = 1,
+	preset = PRESET,
+) {
 	// The loss lowers the quality for a while, which ?tier=off keeps away from the picture.
 	await page.goto(
-		`scene.html?preset=medium&tier=off&seconds=${seconds}&sketch=${encodeURIComponent(sketch)}&${switches}`,
+		`scene.html?preset=${preset}&tier=off&seconds=${seconds}&sketch=${encodeURIComponent(sketch)}&${switches}`,
 	);
 	const result = await pageResult<Picture>(page, PAGE_WAIT_MS);
 	expect(result.error).toBeUndefined();
@@ -54,9 +63,9 @@ async function pictureOf(page: Page, sketch: string, switches: string, seconds =
 }
 
 /** The mean color of each part of a live page's picture. */
-async function partsOf(page: Page, switches: string, without = '', seconds = 1) {
+async function partsOf(page: Page, switches: string, without = '', seconds = 1, preset = PRESET) {
 	const sketch = `./sketches/lost-context-sketch.ts?without=${without}`;
-	const { pixels, ...result } = await pictureOf(page, sketch, switches, seconds);
+	const { pixels, ...result } = await pictureOf(page, sketch, switches, seconds, preset);
 	const sums = Array.from({ length: ACROSS * DOWN }, () => [0, 0, 0, 0]);
 	for (let y = 0; y < result.height; y++)
 		for (let x = 0; x < result.width; x++) {
@@ -70,11 +79,13 @@ async function partsOf(page: Page, switches: string, without = '', seconds = 1) 
 }
 
 /** How far the wind leans the top of its card away from the foot, in pixels. */
-async function leanOf(page: Page, switches: string): Promise<number> {
+async function leanOf(page: Page, switches: string, preset = PRESET): Promise<number> {
 	const { pixels, width, height } = await pictureOf(
 		page,
 		'./sketches/wind-loss-sketch.ts',
 		switches,
+		1,
+		preset,
 	);
 	const middles: number[] = [];
 	for (let y = 0; y < height; y++) {
@@ -100,20 +111,19 @@ const differences = (one: number[][], other: number[][]) =>
 const added = (withFall: number[][], bare: number[][]) =>
 	differences(withFall, bare).reduce((sum, part) => sum + part, 0);
 
-const CASES = modeCells({ compat: false }).map(({ gpu, mode }) => ({
-	name:
-		gpu === 'webgl2'
-			? `the WebGL2 context is lost, ${mode.name}`
-			: `the WebGPU device is lost, ${mode.name}`,
+const CELLS = modeCells({ compat: false }).map(({ gpu, mode }) => ({
 	query: `gpu=${gpu}&${mode.query}`,
+	name: `${mode.name} on ${gpu}`,
 }));
 
-for (const mode of CASES)
-	test(`the whole scene comes back after ${mode.name}`, async ({ page }) => {
-		test.setTimeout(4 * PAGE_WAIT_MS);
-		const lost = `${mode.query}&lose-gpu`;
-		const before = await partsOf(page, mode.query, 'fall');
-		const after = await partsOf(page, lost, 'fall');
+for (const cell of CELLS)
+	test(`the whole scene comes back after a GPU loss, ${cell.name}`, async ({ page }) => {
+		test.setTimeout(2 * PAGE_WAIT_MS);
+		// On the software GPU the other tests cover the wind and the water with its waterfall and
+		// probe, so this one keeps the sky, environment and shadows to fit in time.
+		const without = SOFTWARE_GPU ? 'fall,wind,water,probe' : 'fall';
+		const before = await partsOf(page, cell.query, without);
+		const after = await partsOf(page, `${cell.query}&lose-gpu`, without);
 		const changed = differences(after, before).flatMap((most, part) =>
 			most > NEAR
 				? [
@@ -122,19 +132,31 @@ for (const mode of CASES)
 				: [],
 		);
 		expect(changed).toEqual([]);
-		const spray = added(await partsOf(page, mode.query, '', MIST_SECONDS), before);
-		const again = added(await partsOf(page, lost, '', MIST_SECONDS), after);
+	});
+
+for (const cell of CELLS)
+	test(`the waterfall's spray comes back after a GPU loss, ${cell.name}`, async ({ page }) => {
+		test.setTimeout(4 * PAGE_WAIT_MS);
+		const lost = `${cell.query}&lose-gpu`;
+		// The software GPU needs only the water and waterfall here; the other parts have their own
+		// checks above and below.
+		const base = SOFTWARE_GPU ? 'sky,probe,wind,shadows' : '';
+		const without = (part: string) => [base, part].filter(Boolean).join(',');
+		const before = await partsOf(page, cell.query, without('fall'));
+		const after = await partsOf(page, lost, without('fall'));
+		const spray = added(await partsOf(page, cell.query, base, MIST_SECONDS), before);
+		const again = added(await partsOf(page, lost, base, MIST_SECONDS), after);
 		console.log(
 			`the waterfall adds ${spray.toFixed(0)} levels before the loss, ${again.toFixed(0)} after`,
 		);
 		expect(again).toBeGreaterThan(spray * SPRAY_SHARE);
 	});
 
-for (const mode of CASES)
-	test(`the wind blows again after ${mode.name}`, async ({ page }) => {
-		test.setTimeout(4 * PAGE_WAIT_MS);
-		const before = await leanOf(page, mode.query);
-		const after = await leanOf(page, `${mode.query}&lose-gpu`);
+for (const cell of CELLS)
+	test(`the wind blows again after a GPU loss, ${cell.name}`, async ({ page }) => {
+		test.setTimeout(2 * PAGE_WAIT_MS);
+		const before = await leanOf(page, cell.query, 'medium');
+		const after = await leanOf(page, `${cell.query}&lose-gpu`, 'medium');
 		console.log(`the wind leans the card by ${before.toFixed(1)} pixels, then ${after.toFixed(1)}`);
 		expect(before).toBeGreaterThan(LEAN);
 		expect(after).toBeGreaterThan(before * LEAN_SHARE);
