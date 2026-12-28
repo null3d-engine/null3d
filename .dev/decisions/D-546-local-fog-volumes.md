@@ -122,11 +122,11 @@ short-frame cost. The one-noise-sample field halved the High case from the two-o
 on this Mac and a cost not certified for phones; one volume or boxes at one spot adds 0.10 to
 0.23 ms. The docs advise noise only on the volumes that need it and few large noisy boxes.
 
-With zero volumes the judged GPU check against the parent e82c571038, on benchmark pages that place
-no local volumes, passed: s4 medium 3.23 to 3.27 ms (+1.2%, same, noise 2.2%); s6 medium 7.94 to
-8.13 ms (+1.3%, same, noise 1.1%); s4 high 3.71 to 3.33 ms (-20.1%, same, noise 10.7%); s6 high
-11.02 to 11.23 ms (+1.2%, same, noise 0.8%). The per-cell cost of volumes now has the separate
-cost page above.
+With zero volumes the judged GPU check at 2890829998 against the parent e82c571038, on benchmark
+pages that place no local volumes, passed: s4 medium 3.27 to 3.30 ms (+0.6%, same, noise 0.9%);
+s6 medium 7.96 to 8.10 ms (+1.8%, same, noise 1.9%); s4 high 3.21 to 3.79 ms (+17.9%, same, noise
+4.2%); s6 high 11.25 to 11.50 ms (+1.1%, same, noise 0.5%). That measurement is on the final
+shader; the per-cell cost of volumes has the separate cost page above.
 
 ## Look
 
