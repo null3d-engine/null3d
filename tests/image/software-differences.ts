@@ -122,4 +122,10 @@ export const SOFTWARE_DIFFERENCES: readonly TierDifference[] = [
 		reason:
 			'SwiftShader marches these cloud layers with fewer steps on the software GPU, so its paths round the thin cloud edges a little differently (at most 0.65 points past the real GPU), while the clouds and their reflections agree.',
 	},
+	{
+		tests: ['demo-sea-of-cloud'],
+		atMost: 1,
+		reason:
+			'SwiftShader marches the volumetric clouds with fewer steps, so its WebGPU and WebGL2 paths round the cloud edges a little differently (about 0.79 points past the real GPU), while the sea, sky and timelapse agree.',
+	},
 ];
