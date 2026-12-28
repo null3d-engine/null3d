@@ -119,7 +119,7 @@ wet.update(street, time.now);
 
 ### Wetness on standard materials
 
-For standard materials there is no block to copy: `createWetSurface` gives the look's standard wetness, which darkens porous surfaces, lowers their roughness and draws a waterline at a world height. Call `wet.apply(material, { waterLevel, band })` when the scene sets the material up and again after `wet.set` changes the rain or darkening. Rain is the wet amount and `darken` is the porosity.
+For standard materials there is no block to copy: `createWetSurface` gives the look's standard wetness, which darkens porous surfaces, lowers their roughness without raising it and draws a waterline at a world height. Call `wet.apply(material, { waterLevel, band })` when the scene sets the material up and again after `wet.set` changes the rain or darkening. Rain is the wet amount and `darken` is the porosity; pass `porosity: 0` for bare metal, glass or a glazed surface so the film glosses it without darkening it.
 
 ```ts
 const wet = createWetSurface(ctx);

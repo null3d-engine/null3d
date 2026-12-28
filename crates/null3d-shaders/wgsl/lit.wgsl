@@ -1728,7 +1728,7 @@ fn colors_of(blended: vec4f, row: vec4f) -> vec4f {
 /// more times before it leaves, so a dark porous body darkens more than a pale or glazed one and
 /// its hue deepens, while a water surface soaks every part at or below its height and damps the
 /// band above it. The texture and normal stay, and the film lowers the roughness toward the
-/// material's soaked roughness.
+/// material's soaked roughness and never raises it.
 fn apply_material_wetness(state: Surface, input: SurfaceInput) -> Surface {
     var s = state;
     let wetness = material_wetness(wet_material);
@@ -1757,7 +1757,9 @@ fn apply_material_wetness(state: Surface, input: SurfaceInput) -> Surface {
     let bright = dot(s.baseColor, vec3f(0.2126, 0.7152, 0.0722));
     let body = max(mix(vec3f(bright), s.baseColor, 0.3), vec3f(0.0001));
     s.baseColor *= pow(body, vec3f(0.6 * wet * porous));
-    s.roughness = clamp(mix(s.roughness, wet_roughness, wet), 0.03, 1.0);
+    // The film can only lower roughness: a surface smoother than the soaked roughness keeps its
+    // polish.
+    s.roughness = mix(s.roughness, min(s.roughness, wet_roughness), wet);
     return s;
 }
 
@@ -1869,7 +1871,6 @@ fn defaultSurface(input: SurfaceInput) -> Surface {
 #endif
 #endif
 #endif
-    s = apply_material_wetness(s, input);
     return s;
 }
 
@@ -3581,9 +3582,9 @@ fn fs(in: VertexOut, @builtin(front_facing) front: bool) -> @location(0) vec4f {
     s.emissive = own.rgb;
     s.alpha = own.a;
 #else ifdef CUSTOM_SURFACE
-    let s = surface(input);
+    let s = apply_material_wetness(surface(input), input);
 #else
-    let s = defaultSurface(input);
+    let s = apply_material_wetness(defaultSurface(input), input);
 #endif
 #ifdef CUSTOM_UNLIT
 #ifdef SAMPLE_MASK
@@ -3771,7 +3772,7 @@ fn fs(in: VertexOut) -> @location(0) vec4f {
     input.tangent = in.to_box_x - normal * dot(in.to_box_x, normal);
     input.bitangent = in.to_box_y - normal * dot(in.to_box_y, normal);
     input.frontFacing = true;
-    let s = defaultSurface(input);
+    let s = apply_material_wetness(defaultSurface(input), input);
     return shade(s, input, vec4f(in.clip.xy, depth, 1.0));
 }
 #endif

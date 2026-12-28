@@ -2053,9 +2053,10 @@ export interface DepthBias {
 
 /**
  * Wetness on a standard material: rain or water darkens porous surfaces, lowers their roughness
- * and keeps their texture, and a water level soaks everything at or below it and damps a band
- * above it. A surface's wetness is the greater of `amount` and the waterline band's. All materials
- * keep their texture; the normal map keeps its relief.
+ * without ever raising it, and keeps their texture. A water level soaks everything at or below it
+ * and damps a band above it. A surface's wetness is the greater of `amount` and the waterline
+ * band's. All materials keep their texture; the normal map keeps its relief. A custom surface
+ * function's returned surface takes the wetness after the function returns.
  *
  * @category api/materials
  */
@@ -2077,14 +2078,16 @@ export interface StandardWetness {
 	 */
 	band?: number;
 	/**
-	 * How much water darkens the surface, from 0 (a glazed or polished surface that barely darkens)
-	 * to 1 (porous stone or bare wood). The default comes from the material itself: its roughness
-	 * times 1 minus its metalness, read per pixel after its maps.
+	 * How much water darkens the surface's colour, from 0 (a glazed or polished surface that barely
+	 * darkens) to 1 (porous stone or bare wood). The film still lowers roughness at 0. The default
+	 * comes from the material itself: its roughness times 1 minus its metalness, read per pixel
+	 * after its maps.
 	 */
 	porosity?: number;
 	/**
 	 * The perceptual roughness of the soaked surface, from 0 to 1. The default is 0.16. Wet rock
-	 * and wood keep a satin film rather than a mirror, so the surface does not look plastic.
+	 * and wood keep a satin film rather than a mirror, so the surface does not look plastic. A
+	 * surface already smoother than this keeps its roughness.
 	 */
 	roughness?: number;
 }
@@ -2103,7 +2106,8 @@ export interface StandardValues extends MaterialOptions {
 	 * Rain-wetness and a waterline band on the surface, for wet stone, wood, metal or paint beyond
 	 * the ground. See [Wetness and waterlines](../materials.md#wetness-and-waterlines). The default is
 	 * dry, with no water line. A `set` call replaces the whole object with the defaults of the
-	 * fields that it leaves out.
+	 * fields that it leaves out. A custom surface function's returned surface takes the wetness
+	 * after the function returns.
 	 */
 	wetness?: StandardWetness;
 	/**

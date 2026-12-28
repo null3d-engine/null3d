@@ -75,8 +75,9 @@ export interface WetStandardOptions {
 	/** The world units above the water level over which the damp surface dries. The default is 1.5. */
 	band?: number;
 	/**
-	 * How much water darkens the standard material, from 0 to 1. The default is the look's
-	 * `darken`, so 0.5 by default.
+	 * How much water darkens the standard material's colour, from 0 to 1. The default is the look's
+	 * `darken`, so 0.5 by default. Pass 0 for bare metal, glass or a glazed surface to let the film
+	 * gloss it without darkening it.
 	 */
 	porosity?: number;
 	/**

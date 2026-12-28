@@ -143,10 +143,10 @@ The model is Oren and Nayar's in Fujii's form, with an energy term after the EON
 | `amount` | 0 to 1 | 0 | How wet the surface is away from a water level: 0 is dry and 1 is soaked |
 | `waterLevel` | A finite world height | None | The water's height in world units. Every part of the surface at or below it is soaked, and the parts above it dry over `band`. Leave it out for no waterline |
 | `band` | Above 0 | 1.5 | The world units above `waterLevel` over which the damp surface dries. A noise in world space moves the band's upper edge and leaves the water line alone |
-| `porosity` | 0 to 1 | The surface's own | How much water darkens the surface: 0 leaves a glazed or polished surface almost unchanged, and 1 darkens a porous stone or bare wood most. Left out, the surface's roughness times 1 minus its metalness sets it at each pixel, after its maps |
-| `roughness` | 0 to 1 | 0.16 | The perceptual roughness of the soaked surface. The film is satin rather than a mirror, so wet stone and wood do not look plastic |
+| `porosity` | 0 to 1 | The surface's own | How much water darkens the surface's colour: 0 barely darkens a glazed or polished surface while the film still lowers its roughness, and 1 darkens a porous stone or bare wood most. Left out, the surface's roughness times 1 minus its metalness sets it at each pixel, after its maps |
+| `roughness` | 0 to 1 | 0.16 | The perceptual roughness of the soaked surface. The film is satin rather than a mirror, so wet stone and wood do not look plastic. A surface already smoother than this keeps its roughness |
 
-The surface is as wet as the wetter of `amount` and the waterline's band. Wet ground follows the same law ([Wet ground](terrain.md#wet-ground)). Water in the pores sends light through the body more times before it leaves. So `baseColor` darkens by `pow(body, 0.6 × wet × porosity)`, where `body` is the color mixed 30% toward its own luminance. Dark texels therefore darken more than pale ones, the hue deepens, and the texture and normal map stay. The film lowers roughness toward `roughness`, which gives the surface changed highlights without turning it into a mirror.
+The surface is as wet as the wetter of `amount` and the waterline's band. Wet ground follows the same albedo and roughness law ([Wet ground](terrain.md#wet-ground)); the terrain also wets low height texels first and flattens its relief. Water in the pores sends light through the body more times before it leaves. So `baseColor` darkens by `pow(body, 0.6 × wet × porosity)`, where `body` is the color mixed 30% toward its own luminance. Dark texels therefore darken more than pale ones, the hue deepens, and the texture and normal map stay. The film lowers roughness toward `roughness` and never raises it, which gives the surface changed highlights without turning it into a mirror.
 
 ```ts
 const sea = 0;
@@ -156,7 +156,7 @@ brick.set({ wetness: { waterLevel: sea, band: 1.5 } });
 brick.set({ wetness: { amount: 0.7 } });
 ```
 
-A `set` call with `wetness` replaces the whole object, and the fields that it leaves out take their defaults. To dry a surface, set `{ wetness: { amount: 0 } }`, which also removes its waterline. Every standard material takes the values, including materials loaded from a model and standard materials made with `materials.shader`: call `material.set({ wetness })` on them.
+A `set` call with `wetness` replaces the whole object, and the fields that it leaves out take their defaults. To dry a surface, set `{ wetness: { amount: 0 } }`, which also removes its waterline. Every standard material takes the values, including materials loaded from a model and standard materials made with `materials.shader`: call `material.set({ wetness })` on them. A custom surface function's returned surface takes the wetness after the function returns, so a surface that changes `baseColor` or `roughness` is still wetted.
 
 [`@null3d/water`](water.md) and the terrain draw the water itself. For puddles, rain rings and a planar mirror on ground, the [weather add-on](https://github.com/null3d-engine/null3d/tree/main/examples/addons/weather) keeps its own wet surface block. The same add-on drives this standard wetness from its look: `wet.apply(material, { waterLevel, band })` writes its rain as `amount` and its darkening as `porosity`, and a later `wet.set` takes another `wet.apply` call.
 

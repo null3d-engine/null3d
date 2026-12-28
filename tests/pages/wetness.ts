@@ -4,11 +4,11 @@
 import { createEngine, type Engine } from '@null3d/engine';
 import { run } from './lib/result';
 
-export const COLUMNS = [-2.73, -1.82, -0.91, 0, 0.91, 1.82, 2.73] as const;
+export const COLUMNS = [-3.2, -2.56, -1.92, -1.28, -0.64, 0, 0.64, 1.28, 1.92, 2.56, 3.2] as const;
 export const CAMERA_Y = 1;
 export const VIEW_HEIGHT = 4;
 export const TEXTURE_Y = 1.95;
-export const TEXTURE_DX = 0.17;
+export const TEXTURE_DX = 0.125;
 export const BELOW_Y = -0.5;
 export const DAMP_Y = 0.5;
 export const FAR_Y = 2.6;

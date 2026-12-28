@@ -94,11 +94,32 @@ for (const gpu of ['webgpu', 'compat', 'webgl2'] as const)
 					`weather-driven ${spot} channel ${c}`,
 				).toBeLessThanOrEqual(TOLERANCE);
 
+		// A custom surface that replaces its base color after defaultSurface still takes wetness.
+		const customDry = mean(at(ambient, 7, 'tex-left'), at(ambient, 7, 'tex-right'));
+		const customWet = mean(at(ambient, 8, 'tex-left'), at(ambient, 8, 'tex-right'));
+		expect(customWet).toBeLessThan(customDry * 0.97);
+
+		// Wetness lowers roughness and never raises it: a surface smoother than the soaked
+		// roughness keeps its highlight under the sun.
+		const smoothDry = mean(at(gloss, 9, 'tex-left'), at(gloss, 9, 'tex-right'));
+		const smoothWet = mean(at(gloss, 10, 'tex-left'), at(gloss, 10, 'tex-right'));
+		expect(Math.abs(smoothWet - smoothDry)).toBeLessThanOrEqual(10);
+
 		// Under a sun at the mirror angle the wet film's lower roughness gives a much brighter
 		// highlight than the dry matte surface, with no albedo change (porosity 0).
 		const dryGloss = mean(at(gloss, 0, 'tex-left'), at(gloss, 0, 'tex-right'));
 		const wetGloss = mean(at(gloss, 2, 'tex-left'), at(gloss, 2, 'tex-right'));
 		expect(wetGloss).toBeGreaterThan(dryGloss * 1.15);
+
+		// The normal map stays on the wet surface: the two normals still light differently.
+		const normalDry = Math.abs(
+			luminance(at(gloss, 9, 'tex-left')) - luminance(at(gloss, 9, 'tex-right')),
+		);
+		const normalWet = Math.abs(
+			luminance(at(gloss, 10, 'tex-left')) - luminance(at(gloss, 10, 'tex-right')),
+		);
+		expect(normalDry).toBeGreaterThan(4);
+		expect(normalWet).toBeGreaterThan(normalDry * 0.4);
 	});
 
 test('the three GPU paths draw the same wetness picture', async ({ context }) => {
