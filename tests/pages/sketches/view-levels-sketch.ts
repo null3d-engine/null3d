@@ -2,11 +2,12 @@
 // whose reflection pass takes its scale from the live `reflectionScale` setting, so the page can
 // count the triangles that the mirror draws at each scale, and without the mirror. The meshes are
 // bumpy grids, or crowns of leaf cards with `?case=cards`, which thin their cards. `?case=lamps`
-// stands small glowing balls far away, each between one and two pixels wide in the camera's view.
+// stands small glowing balls far away, each between one and two pixels wide in the camera's view. `?instances=` sets how many stand in the scene, 16 unless it is given.
 import { defineSketch, type SketchContext } from '@null3d/engine';
 import { bumpyGrid } from '../../lib/level-meshes';
 
 const params = new URL(import.meta.url).searchParams;
+const INSTANCES = Number(params.get('instances') ?? 16);
 
 const mirrorWgsl = /* wgsl */ `
 #import null3d::reflection::{reflection_uv}
@@ -105,7 +106,7 @@ export default defineSketch(
 			: lamps
 				? materials.unlit({ color: '#ffd080' })
 				: materials.standard({ color: '#8fa86a', roughness: 0.9 });
-		for (let k = 0; k < 16; k++)
+		for (let k = 0; k < INSTANCES; k++)
 			scene.createMesh({
 				mesh,
 				material,

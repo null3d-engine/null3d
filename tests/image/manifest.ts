@@ -1691,13 +1691,13 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 	},
 	// The layered clouds in a planar mirror, behind a tower and a thin post: a flat mirror and rippled
 	// water under a still sky, then with the clouds adrift, and while the camera turns too. The
-	// software GPU marches fewer steps and draws a smaller picture of the same layers.
+	// software GPU marches fewer steps of the same layers.
 	{
 		name: 'mirror-clouds',
 		sketch: 'tests/pages/sketches/mirror-clouds-sketch.ts',
 		hold: 0,
 		switches: ['cloudSteps=32'],
-		swiftShaderSwitches: ['cloudSteps=4', 'size=240x135'],
+		swiftShaderSwitches: ['cloudSteps=4'],
 		timeoutSeconds: 240,
 	},
 	{
@@ -1705,7 +1705,7 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		sketch: 'tests/pages/sketches/mirror-clouds-sketch.ts?water',
 		hold: 0,
 		switches: ['cloudSteps=32'],
-		swiftShaderSwitches: ['cloudSteps=4', 'size=240x135'],
+		swiftShaderSwitches: ['cloudSteps=4'],
 		timeoutSeconds: 240,
 	},
 	{
@@ -1713,7 +1713,7 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		sketch: 'tests/pages/sketches/mirror-clouds-sketch.ts?water&drift',
 		hold: 1,
 		switches: ['cloudSteps=32'],
-		swiftShaderSwitches: ['cloudSteps=4', 'size=240x135'],
+		swiftShaderSwitches: ['cloudSteps=4'],
 		timeoutSeconds: 240,
 	},
 	{
@@ -1721,7 +1721,7 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		sketch: 'tests/pages/sketches/mirror-clouds-sketch.ts?turn=6',
 		hold: 1,
 		switches: ['cloudSteps=32'],
-		swiftShaderSwitches: ['cloudSteps=4', 'size=240x135'],
+		swiftShaderSwitches: ['cloudSteps=4'],
 		timeoutSeconds: 240,
 	},
 	// The sky of a report of grain at the soft edges of distant clouds, low toward a sun just below
@@ -2467,9 +2467,9 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 			hold: 0,
 			switches: [`cloudSteps=${steps}`],
 			size: [640, 360],
-			// The software GPU marches fewer steps of the same layer at a smaller picture; the
+			// The 32-step layer is slow on SwiftShader, so it marches fewer steps there; the
 			// other modes finish within 180 s.
-			...(steps === 32 && { swiftShaderSwitches: ['cloudSteps=4', 'size=320x180'] }),
+			...(steps === 32 && { swiftShaderSwitches: ['cloudSteps=4'] }),
 			timeoutSeconds: steps === 32 ? 240 : 180,
 		}),
 	),
@@ -3812,8 +3812,7 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		sketch: 'tests/pages/sketches/vegetation-grass-sketch.ts?clouds',
 		hold: 1,
 		size: [1280, 720],
-		// The software GPU draws the same hill at half the picture's width and height.
-		swiftShaderSwitches: ['preset=low', 'size=640x360'],
+		swiftShaderSwitches: ['preset=low'],
 		timeoutSeconds: 180,
 	},
 	// The hill with the casting sun, for the pair that measures what the sun's contact shadows and

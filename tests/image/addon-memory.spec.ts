@@ -18,7 +18,8 @@ interface MemoryResult {
 const WARM_ROUNDS = 4;
 /**
  * The longest that one page may take to make every round. The software GPU makes fewer rounds,
- * with the same warm rounds and rounds that check the memory after them.
+ * with the same warm rounds and three checked rounds after them; the bytes must stay equal over
+ * all three.
  */
 const PAGE_MS = 180_000;
 

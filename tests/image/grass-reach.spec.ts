@@ -20,7 +20,7 @@ const WHOLE = 2.5;
 const FADING = [5, 7.5] as const;
 const GONE = 9.3;
 /** The longest that one picture page may take. */
-const PAGE_MS = 75_000;
+const PAGE_MS = 90_000;
 
 /** How much darker than bare ground a pixel in a blade's soft shadow is. */
 const SHADE = 6;

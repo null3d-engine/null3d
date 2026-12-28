@@ -10,6 +10,11 @@ const MEASURE_SECONDS = 0.25;
 run('cloth-life', async () => {
 	const canvas = document.querySelector('canvas');
 	if (!canvas) throw new Error('the page has no canvas');
+	const size = new URLSearchParams(location.search).get('size')?.split('x').map(Number);
+	if (size) {
+		canvas.style.width = `${size[0]}px`;
+		canvas.style.height = `${size[1]}px`;
+	}
 	const replies = new Map<string, (data: unknown) => void>();
 	const sketch = new URL('./sketches/cloth-life-sketch.ts', import.meta.url);
 	sketch.search = location.search;
