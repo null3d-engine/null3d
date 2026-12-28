@@ -6,12 +6,15 @@
 // probes, with no line. A grid whose probes see no sky stands for a closed room, and its edge probes must
 // light the floor beyond as they light it at the box's side.
 import { expect, type Page, test } from '@playwright/test';
+import { testInOwnBrowser } from '../lib/own-browser.ts';
 import { loadResult } from '../lib/page-result.ts';
 import { failureText } from '../lib/runs.ts';
 
 const WIDTH = 480;
 const HEIGHT = 270;
 const SKETCH = '/tests/pages/sketches/probe-grid-edge-sketch.ts';
+/** The longest that one picture page may take. */
+const PAGE_MS = 60_000;
 /** The most that the floor past the box may differ from the floor with no grid, as a share of it. */
 const SAME = 0.01;
 /** The least change of the light from inside the box to outside, as a share of the light outside. */
@@ -27,7 +30,7 @@ const OUTSIDE = 0.75;
 async function floor(page: Page, query: string, variant: string): Promise<number[]> {
 	const sketch = encodeURIComponent(`${SKETCH}?${variant}`);
 	const path = `image.html?${query}&hold=0&size=${WIDTH}x${HEIGHT}&sketch=${sketch}`;
-	const result = await loadResult(page, path, 90_000);
+	const result = await loadResult(page, path, PAGE_MS);
 	expect(result.ok ? [] : [failureText(result)]).toEqual([]);
 	const pixels = new Uint8Array(Buffer.from(result.pixels as string, 'base64'));
 	const rows = [-4, -3, -2, -1, 0, 1, 2, 3].map((row) => HEIGHT / 2 + row);
@@ -44,30 +47,40 @@ async function floor(page: Page, query: string, variant: string): Promise<number
 const at = (light: number[], share: number) => light[Math.round(WIDTH * share)] ?? 0;
 
 for (const gpu of ['webgpu', 'compat', 'webgl2']) {
-	test(`the environment takes over past a probe grid's box, ${gpu}`, async ({ page }) => {
-		test.setTimeout(480_000);
-		const query = `gpu=${gpu}&preset=high`;
-		for (const [surface, kinds] of [
-			['matte', ['live', 'plain']],
-			['metal', ['live']],
-		] as const) {
-			const bare = await floor(page, query, surface);
-			for (const kind of kinds) {
-				const light = await floor(page, query, `${surface}&grid=${kind}`);
-				const change = at(light, OUTSIDE) - at(light, INSIDE);
-				let step = 0;
-				for (let column = Math.round(WIDTH * INSIDE); column < WIDTH * OUTSIDE; column++)
-					step = Math.max(step, Math.abs((light[column + 1] ?? 0) - (light[column] ?? 0)));
-				console.log(
-					`${gpu}, ${surface} floor, ${kind} grid: ${at(light, INSIDE).toFixed(3)} inside, ${at(light, SIDE).toFixed(3)} at the side, ${at(light, OUTSIDE).toFixed(3)} outside, where no grid gives ${at(bare, OUTSIDE).toFixed(3)}; the largest step is ${((100 * step) / Math.abs(change)).toFixed(1)}% of the change`,
-				);
-				expect(Math.abs(at(light, OUTSIDE) / at(bare, OUTSIDE) - 1)).toBeLessThan(SAME);
-				expect(Math.abs(change)).toBeGreaterThan(at(bare, OUTSIDE) * CHANGE);
-				expect(step / Math.abs(change)).toBeLessThan(STEP);
-			}
-		}
-		const closed = await floor(page, query, 'matte&grid=closed');
-		expect(Math.abs(at(closed, OUTSIDE) / at(closed, SIDE) - 1)).toBeLessThan(0.1);
-		expect(at(closed, OUTSIDE)).toBeLessThan(at(await floor(page, query, 'matte'), OUTSIDE) / 2);
-	});
+	const query = `gpu=${gpu}&preset=high`;
+
+	for (const [surface, kinds] of [
+		['matte', ['live', 'plain']],
+		['metal', ['live']],
+	] as const)
+		testInOwnBrowser(
+			`the environment takes over past a probe grid's box, ${gpu}, ${surface}`,
+			async ({ page }) => {
+				test.setTimeout((1 + kinds.length) * PAGE_MS);
+				const bare = await floor(page, query, surface);
+				for (const kind of kinds) {
+					const light = await floor(page, query, `${surface}&grid=${kind}`);
+					const change = at(light, OUTSIDE) - at(light, INSIDE);
+					let step = 0;
+					for (let column = Math.round(WIDTH * INSIDE); column < WIDTH * OUTSIDE; column++)
+						step = Math.max(step, Math.abs((light[column + 1] ?? 0) - (light[column] ?? 0)));
+					console.log(
+						`${gpu}, ${surface} floor, ${kind} grid: ${at(light, INSIDE).toFixed(3)} inside, ${at(light, SIDE).toFixed(3)} at the side, ${at(light, OUTSIDE).toFixed(3)} outside, where no grid gives ${at(bare, OUTSIDE).toFixed(3)}; the largest step is ${((100 * step) / Math.abs(change)).toFixed(1)}% of the change`,
+					);
+					expect(Math.abs(at(light, OUTSIDE) / at(bare, OUTSIDE) - 1)).toBeLessThan(SAME);
+					expect(Math.abs(change)).toBeGreaterThan(at(bare, OUTSIDE) * CHANGE);
+					expect(step / Math.abs(change)).toBeLessThan(STEP);
+				}
+			},
+		);
+
+	testInOwnBrowser(
+		`a closed probe grid lights past its box as it does at its side, ${gpu}`,
+		async ({ page }) => {
+			test.setTimeout(2 * PAGE_MS);
+			const closed = await floor(page, query, 'matte&grid=closed');
+			expect(Math.abs(at(closed, OUTSIDE) / at(closed, SIDE) - 1)).toBeLessThan(0.1);
+			expect(at(closed, OUTSIDE)).toBeLessThan(at(await floor(page, query, 'matte'), OUTSIDE) / 2);
+		},
+	);
 }

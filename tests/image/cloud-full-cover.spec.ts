@@ -6,6 +6,8 @@
 // The flat planes close by a rule of their own, which these checks prove. A march adds up the noise of a
 // cloud's whole depth and closes without one, so its checks only guard that.
 import { expect, type Page, test } from '@playwright/test';
+import { SOFTWARE_GPU } from '../lib/matrix.ts';
+import { testInOwnBrowser } from '../lib/own-browser.ts';
 import { pageResult } from '../lib/page-result.ts';
 
 interface Frame {
@@ -14,7 +16,7 @@ interface Frame {
 }
 
 /** The longest that one page may take to draw its image. */
-const PAGE_MS = 180_000;
+const PAGE_MS = SOFTWARE_GPU ? 75_000 : 30_000;
 /** The clouds that each check draws: the seed of a layer and the time of the sky in seconds. */
 const CLOUDS = [
 	[0, 0],
@@ -52,8 +54,10 @@ async function pixels(
 	measure: (red: number, green: number, blue: number) => number,
 ): Promise<number[]> {
 	const sketch = encodeURIComponent(`/tests/pages/sketches/cloud-cover-sketch.ts?${query}`);
+	// The software GPU draws 16 cloud steps, which still close the thin layer on the guards.
+	const drawSteps = SOFTWARE_GPU && steps > 0 ? 16 : steps;
 	await page.goto(
-		`image.html?gpu=${gpu}&hold=0&preset=high&cloudSteps=${steps}&size=320x180&sketch=${sketch}`,
+		`image.html?gpu=${gpu}&hold=0&preset=high&cloudSteps=${drawSteps}&size=320x180&sketch=${sketch}`,
 	);
 	const frame = await pageResult<Frame>(page, PAGE_MS);
 	expect(frame.error).toBeUndefined();
@@ -70,31 +74,26 @@ const largest = (values: readonly number[]) => values.reduce((a, b) => Math.max(
 
 for (const gpu of ['webgpu', 'compat', 'webgl2'])
 	for (const [way, steps, keys] of WAYS)
-		test(`a cover of 1 leaves no gap in the sky or in the shade of ${way} on ${gpu}`, async ({
-			page,
-		}) => {
-			if (way === 'a marched layer, as a guard')
-				test.skip(
-					test.info().project.name.includes('swiftshader'),
-					'a software GPU takes minutes over each marched cloud page; the image tests check it',
-				);
-			test.setTimeout(PAGE_MS * 5);
-			const sky = (query: string) =>
-				pixels(page, gpu, steps, query + keys, (red, _, blue) => blue / Math.max(red, 1e-3));
-			const land = (query: string) =>
-				pixels(page, gpu, steps, `view=ground&${query}${keys}`, (red) => red);
-			expect(largest(await sky('cover=0.4'))).toBeGreaterThan(OPEN);
-			const sunny = largest(await land('cover=0'));
-			// A software GPU takes minutes to start and draw each cloud page, so its guards check
-			// the first cloud of the four alone.
-			const clouds = test.info().project.name.includes('swiftshader') ? CLOUDS.slice(0, 1) : CLOUDS;
-			for (const [seed, time] of clouds) {
-				const query = `cover=1&seed=${seed}&time=${time}`;
-				const [blue, light] = [largest(await sky(query)), largest(await land(query)) / sunny];
-				console.log(
-					`CLOUDCOVER ${way} ${gpu} ${query}: blue ${blue.toFixed(2)}, land ${light.toFixed(2)}`,
-				);
-				expect.soft(blue, query).toBeLessThan(OPEN);
-				expect.soft(light, query).toBeLessThan(SUNLIT);
-			}
-		});
+		testInOwnBrowser(
+			`a cover of 1 leaves no gap in the sky or in the shade of ${way} on ${gpu}`,
+			async ({ page }) => {
+				// The software GPU checks the first cloud of the four on each scene, with fewer steps.
+				const clouds = SOFTWARE_GPU ? CLOUDS.slice(0, 1) : CLOUDS;
+				test.setTimeout((2 + clouds.length * 2) * PAGE_MS);
+				const sky = (query: string) =>
+					pixels(page, gpu, steps, query + keys, (red, _, blue) => blue / Math.max(red, 1e-3));
+				const land = (query: string) =>
+					pixels(page, gpu, steps, `view=ground&${query}${keys}`, (red) => red);
+				expect(largest(await sky('cover=0.4'))).toBeGreaterThan(OPEN);
+				const sunny = largest(await land('cover=0'));
+				for (const [seed, time] of clouds) {
+					const query = `cover=1&seed=${seed}&time=${time}`;
+					const [blue, light] = [largest(await sky(query)), largest(await land(query)) / sunny];
+					console.log(
+						`CLOUDCOVER ${way} ${gpu} ${query}: blue ${blue.toFixed(2)}, land ${light.toFixed(2)}`,
+					);
+					expect.soft(blue, query).toBeLessThan(OPEN);
+					expect.soft(light, query).toBeLessThan(SUNLIT);
+				}
+			},
+		);

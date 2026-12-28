@@ -16,6 +16,7 @@
 // it. Ground as rough as sand reflects a wide lobe, most of which the walls close off, so it must
 // keep only the soft share of the sky, which is far less than the water keeps.
 import { expect, type Page, test } from '@playwright/test';
+import { testInOwnBrowser } from '../lib/own-browser.ts';
 import { loadResult } from '../lib/page-result.ts';
 import { failureText } from '../lib/runs.ts';
 
@@ -24,6 +25,8 @@ test.describe.configure({ mode: 'parallel' });
 const WIDTH = 480;
 const HEIGHT = 270;
 const SKETCH = '/tests/pages/sketches/probe-grid-reflection-sketch.ts';
+/** The longest that one picture page may take. */
+const PAGE_MS = 60_000;
 /** The most that a reflection may move where it must stay, as a share of it. */
 const KEPT = 0.05;
 /** The most and the least of the reflection that may stay in the street. */
@@ -79,43 +82,43 @@ function largestStep(pixels: Uint8Array, [left, top, right, bottom]: Area): numb
 async function draw(page: Page, query: string, variant: string): Promise<Uint8Array> {
 	const sketch = encodeURIComponent(`${SKETCH}?${variant}`);
 	const path = `image.html?${query}&hold=0&size=${WIDTH}x${HEIGHT}&sketch=${sketch}`;
-	const result = await loadResult(page, path, 90_000);
+	const result = await loadResult(page, path, PAGE_MS);
 	expect(result.ok ? [] : [failureText(result)]).toEqual([]);
 	return new Uint8Array(Buffer.from(result.pixels as string, 'base64'));
 }
 
 for (const gpu of ['webgpu', 'compat', 'webgl2']) {
-	test(`a live grid dims the environment's reflection in a street alone, ${gpu}`, async ({
-		page,
-	}) => {
-		test.setTimeout(360_000);
-		const query = `gpu=${gpu}&preset=high`;
-		for (const place of ['street', 'open']) {
-			const view = `view=${place}`;
-			const bare = mean(await draw(page, query, view), FACES);
-			const plain = mean(await draw(page, query, `${view}&grid=plain`), FACES);
-			const live = mean(await draw(page, query, `${view}&grid=live`), FACES);
-			const share = live[1] / bare[1];
-			const red = live[0] / live[2] / (bare[0] / bare[2]);
-			console.log(
-				`${gpu}, ${place}: a plain grid keeps ${(plain[1] / bare[1]).toFixed(3)} of the reflection, a live one ${share.toFixed(3)}, ${red.toFixed(2)} times as red`,
-			);
-			expect(bare[1]).toBeGreaterThan(0.01);
-			expect(Math.abs(plain[1] / bare[1] - 1)).toBeLessThan(KEPT);
-			if (place === 'open') {
-				expect(Math.abs(share - 1)).toBeLessThan(KEPT);
-			} else {
-				expect(share).toBeGreaterThan(DIMMED[0]);
-				expect(share).toBeLessThan(DIMMED[1]);
-				// The light that takes the sky's place comes from the red walls.
-				expect(red).toBeGreaterThan(1.1);
-			}
-		}
-	});
+	const query = `gpu=${gpu}&preset=high`;
+	for (const place of ['street', 'open'] as const)
+		testInOwnBrowser(
+			`a live grid dims the environment's reflection in a ${place} alone, ${gpu}`,
+			async ({ page }) => {
+				test.setTimeout(3 * PAGE_MS);
+				const view = `view=${place}`;
+				const bare = mean(await draw(page, query, view), FACES);
+				const plain = mean(await draw(page, query, `${view}&grid=plain`), FACES);
+				const live = mean(await draw(page, query, `${view}&grid=live`), FACES);
+				const share = live[1] / bare[1];
+				const red = live[0] / live[2] / (bare[0] / bare[2]);
+				console.log(
+					`${gpu}, ${place}: a plain grid keeps ${(plain[1] / bare[1]).toFixed(3)} of the reflection, a live one ${share.toFixed(3)}, ${red.toFixed(2)} times as red`,
+				);
+				expect(bare[1]).toBeGreaterThan(0.01);
+				expect(Math.abs(plain[1] / bare[1] - 1)).toBeLessThan(KEPT);
+				if (place === 'open') {
+					expect(Math.abs(share - 1)).toBeLessThan(KEPT);
+				} else {
+					expect(share).toBeGreaterThan(DIMMED[0]);
+					expect(share).toBeLessThan(DIMMED[1]);
+					// The light that takes the sky's place comes from the red walls.
+					expect(red).toBeGreaterThan(1.1);
+				}
+			},
+		);
 
-	test(`the dimming follows the reflection around a ball, ${gpu}`, async ({ page }) => {
-		test.setTimeout(180_000);
-		const pixels = await draw(page, `gpu=${gpu}&preset=high`, 'view=ball&grid=live');
+	testInOwnBrowser(`the dimming follows the reflection around a ball, ${gpu}`, async ({ page }) => {
+		test.setTimeout(PAGE_MS);
+		const pixels = await draw(page, query, 'view=ball&grid=live');
 		const middle = mean(pixels, BALL_MIDDLE)[1];
 		const rim = mean(pixels, BALL_RIM)[1];
 		const step = largestStep(pixels, BALL_LOWER) / middle;
@@ -126,44 +129,56 @@ for (const gpu of ['webgpu', 'compat', 'webgl2']) {
 		expect(step).toBeLessThan(SMOOTH);
 	});
 
-	test(`a puddle keeps a part of the sky, and a reflection probe keeps it whole, ${gpu}`, async ({
-		page,
-	}) => {
-		test.setTimeout(240_000);
-		const query = `gpu=${gpu}&preset=high`;
-		const bare = await draw(page, query, 'view=puddle');
-		const live = await draw(page, query, 'view=puddle&grid=live');
-		const probe = await draw(page, query, 'view=puddle&probe');
-		const both = await draw(page, query, 'view=puddle&probe&grid=live');
-		const strip = (pixels: Uint8Array) => mean(pixels, STRIP)[1];
-		const wall = (pixels: Uint8Array) => mean(pixels, STRIP_EDGE)[1];
-		console.log(
-			`${gpu}: the strip of sky is ${strip(bare).toFixed(3)}, ${strip(live).toFixed(3)} beside a live grid and ${strip(both).toFixed(3)} with a reflection probe too, where the wall beside it is ${wall(both).toFixed(3)}`,
-		);
-		expect(strip(live)).toBeLessThan(strip(bare) * 0.8);
-		expect(strip(live)).toBeGreaterThan(strip(bare) * 0.4);
-		expect(strip(live)).toBeGreaterThan(wall(live) * 1.1);
-		expect(Math.abs(strip(both) / strip(probe) - 1)).toBeLessThan(0.02);
-		expect(strip(both)).toBeGreaterThan(wall(both) * 2);
-	});
+	testInOwnBrowser(
+		`a puddle keeps a part of the sky, and a reflection probe keeps it whole, ${gpu}`,
+		async ({ page }) => {
+			test.setTimeout(4 * PAGE_MS);
+			const bare = await draw(page, query, 'view=puddle');
+			const live = await draw(page, query, 'view=puddle&grid=live');
+			const probe = await draw(page, query, 'view=puddle&probe');
+			const both = await draw(page, query, 'view=puddle&probe&grid=live');
+			const strip = (pixels: Uint8Array) => mean(pixels, STRIP)[1];
+			const wall = (pixels: Uint8Array) => mean(pixels, STRIP_EDGE)[1];
+			console.log(
+				`${gpu}: the strip of sky is ${strip(bare).toFixed(3)}, ${strip(live).toFixed(3)} beside a live grid and ${strip(both).toFixed(3)} with a reflection probe too, where the wall beside it is ${wall(both).toFixed(3)}`,
+			);
+			expect(strip(live)).toBeLessThan(strip(bare) * 0.8);
+			expect(strip(live)).toBeGreaterThan(strip(bare) * 0.4);
+			expect(strip(live)).toBeGreaterThan(wall(live) * 1.1);
+			expect(Math.abs(strip(both) / strip(probe) - 1)).toBeLessThan(0.02);
+			expect(strip(both)).toBeGreaterThan(wall(both) * 2);
+		},
+	);
 
-	test(`rough level ground in a lane keeps less of the sky than a puddle, ${gpu}`, async ({
-		page,
-	}) => {
-		test.setTimeout(360_000);
-		const query = `gpu=${gpu}&preset=high`;
-		const share = async (roughness: number) => {
-			const view = `view=puddle&rough=${roughness}`;
-			const bare = mean(await draw(page, query, view), STRIP)[1];
-			return mean(await draw(page, query, `${view}&grid=live`), STRIP)[1] / bare;
-		};
-		const [smooth, damp, rough] = [await share(0.05), await share(0.4), await share(0.95)];
-		console.log(
-			`${gpu}: a puddle keeps ${smooth.toFixed(3)} of the sky, damp ground ${damp.toFixed(3)} and rough ground ${rough.toFixed(3)}`,
-		);
-		// The sky closes in as the surface gets rougher, but never leaves the ground black.
-		expect(Math.abs(damp / smooth - 1)).toBeLessThan(0.1);
-		expect(rough).toBeLessThan(smooth * 0.75);
-		expect(rough).toBeGreaterThan(smooth * 0.25);
-	});
+	/** The share of the sky that a puddle of `roughness` keeps beside a live grid. */
+	const kept = async (page: Page, roughness: number) => {
+		const view = `view=puddle&rough=${roughness}`;
+		const bare = mean(await draw(page, query, view), STRIP)[1];
+		return mean(await draw(page, query, `${view}&grid=live`), STRIP)[1] / bare;
+	};
+
+	testInOwnBrowser(
+		`rough level ground in a lane keeps less of the sky than a puddle, ${gpu}`,
+		async ({ page }) => {
+			test.setTimeout(4 * PAGE_MS);
+			const [smooth, rough] = [await kept(page, 0.05), await kept(page, 0.95)];
+			console.log(
+				`${gpu}: a puddle keeps ${smooth.toFixed(3)} of the sky, rough ground ${rough.toFixed(3)}`,
+			);
+			expect(rough).toBeLessThan(smooth * 0.75);
+			expect(rough).toBeGreaterThan(smooth * 0.25);
+		},
+	);
+
+	testInOwnBrowser(
+		`damp level ground in a lane keeps the sky of a puddle, ${gpu}`,
+		async ({ page }) => {
+			test.setTimeout(4 * PAGE_MS);
+			const [smooth, damp] = [await kept(page, 0.05), await kept(page, 0.4)];
+			console.log(
+				`${gpu}: a puddle keeps ${smooth.toFixed(3)} of the sky, damp ground ${damp.toFixed(3)}`,
+			);
+			expect(Math.abs(damp / smooth - 1)).toBeLessThan(0.1);
+		},
+	);
 }

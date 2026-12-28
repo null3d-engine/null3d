@@ -4,6 +4,8 @@
 // were removed give back what they took, so a page can make them without end. The meshes that wait
 // for the solver draw no triangle.
 import { expect, test } from '@playwright/test';
+import { SOFTWARE_GPU } from '../lib/matrix.ts';
+import { testInOwnBrowser } from '../lib/own-browser.ts';
 import { pageResult } from '../lib/page-result.ts';
 import { endRoutes, routeUntilEnded } from '../lib/routes.ts';
 
@@ -43,6 +45,10 @@ const FASTEST = 6;
 
 /** The least movement of a frame that counts as one, in meters, above what rounding makes. */
 const LEAST_MOVE = 1e-5;
+/** The longest that the one live page may take. */
+const PAGE_MS = 180_000;
+/** The lighter page that the software GPU draws. */
+const SOFTWARE = SOFTWARE_GPU ? '&rideFrames=60&settleFrames=15&crowdFrames=20&touchSpeed=0.4' : '';
 
 /** The frames in which a place did not move. */
 const still = (list: number[]) =>
@@ -64,54 +70,53 @@ for (const [path, isolated] of [
 	['gpu=webgpu', false],
 	['gpu=webgl2', false],
 ] as const)
-	test(`cloth follows its pole and gives back what it took, on ${path}, ${isolated ? 'with' : 'without'} shared memory`, async ({
-		page,
-	}) => {
-		test.skip(
-			test.info().project.name.includes('swiftshader'),
-			'a software GPU cannot keep the rides in one frame budget; the cloth image tests cover the look',
-		);
-		test.setTimeout(120_000);
-		// A page without the isolation headers has no shared memory.
-		if (!isolated)
-			await routeUntilEnded(page, '**/*', async (route) => {
-				const response = await route.fetch();
-				const headers = { ...response.headers() };
-				delete headers['cross-origin-opener-policy'];
-				delete headers['cross-origin-embedder-policy'];
-				await route.fulfill({ response, headers });
-			});
-		await page.goto(`cloth-life.html?${path}`);
-		const result = await pageResult<LifeResult>(page, 110_000);
-		// The page may still ask for a file when the test ends.
-		endRoutes(page);
-		expect(result.error).toBeUndefined();
-		expect(result.shared).toBe(isolated);
-		const { steady, ride, churn } = result;
-		expect(ride.solved).toBeGreaterThan(200);
-		expect(ride.apart).toBeLessThan(1e-3);
-		// The hard ride has a frame of 100 ms and one of 500 ms, which the engine counts in part. Then
-		// other tasks hold the job workers, so the solver's answer is late. The steady ride has
-		// neither.
-		const gaps = ride.at.map((at, k) => at - (ride.at[k - 1] ?? at));
-		expect(gaps.filter((gap) => gap > 0.08).length).toBeGreaterThanOrEqual(2);
-		expect(still(ride.end), 'frames that waited for the workers').toBeGreaterThan(10);
-		expect(fastest(steady), 'the steady ride').toBeLessThan(FASTEST);
-		expect(fastest(ride), 'the hard ride').toBeLessThan(FASTEST);
-		// A lantern moves in about every frame, as its rope does, and not once for each solver step.
-		expect(still(steady.lantern)).toBeLessThan(0.2 * steady.lantern.length);
-		for (const { lantern } of [steady, ride])
-			expect(Math.max(...lantern.map(Math.abs))).toBeLessThan(0.7);
-		expect(ride.born).toBe(NO_LEAN);
+	testInOwnBrowser(
+		`cloth follows its pole and gives back what it took, on ${path}, ${isolated ? 'with' : 'without'} shared memory`,
+		async ({ page }) => {
+			test.setTimeout(PAGE_MS);
+			// A page without the isolation headers has no shared memory.
+			if (!isolated)
+				await routeUntilEnded(page, '**/*', async (route) => {
+					const response = await route.fetch();
+					const headers = { ...response.headers() };
+					delete headers['cross-origin-opener-policy'];
+					delete headers['cross-origin-embedder-policy'];
+					await route.fulfill({ response, headers });
+				});
+			await page.goto(`cloth-life.html?${path}${SOFTWARE}`);
+			const result = await pageResult<LifeResult>(page, PAGE_MS);
+			// The page may still ask for a file when the test ends.
+			endRoutes(page);
+			expect(result.error).toBeUndefined();
+			expect(result.shared).toBe(isolated);
+			const { steady, ride, churn } = result;
+			expect(ride.solved).toBeGreaterThan(SOFTWARE_GPU ? 40 : 200);
+			expect(ride.apart).toBeLessThan(1e-3);
+			// The hard ride has a frame of 100 ms and one of 500 ms, which the engine counts in part. Then
+			// other tasks hold the job workers, so the solver's answer is late. The steady ride has
+			// neither.
+			const gaps = ride.at.map((at, k) => at - (ride.at[k - 1] ?? at));
+			expect(gaps.filter((gap) => gap > 0.08).length).toBeGreaterThanOrEqual(2);
+			expect(still(ride.end), 'frames that waited for the workers').toBeGreaterThan(
+				SOFTWARE_GPU ? 4 : 10,
+			);
+			expect(fastest(steady), 'the steady ride').toBeLessThan(FASTEST);
+			expect(fastest(ride), 'the hard ride').toBeLessThan(FASTEST);
+			// A lantern moves in about every frame, as its rope does, and not once for each solver step.
+			expect(still(steady.lantern)).toBeLessThan(0.2 * steady.lantern.length);
+			for (const { lantern } of [steady, ride])
+				expect(Math.max(...lantern.map(Math.abs))).toBeLessThan(0.7);
+			expect(ride.born).toBe(NO_LEAN);
 
-		const [before, pushed, after] = result.touch;
-		expect(pushed - before).toBeGreaterThan(0.15);
-		expect(Math.abs(after - before)).toBeLessThan(0.05);
+			const [before, pushed, after] = result.touch;
+			expect(pushed - before).toBeGreaterThan(0.15);
+			expect(Math.abs(after - before)).toBeLessThan(0.05);
 
-		expect(churn.refusals[0]).toContain('this sketch has a cloth already');
-		expect(churn.refusals[1]).toContain('after cloth.destroy()');
-		expect(churn.made).toBeGreaterThan(1_024);
-		expect(churn.bytes).toBeLessThanOrEqual(0);
-		expect(result.after).toBeLessThanOrEqual(result.before);
-		expect(result.triangles).toBeLessThan(MOST_TRIANGLES);
-	});
+			expect(churn.refusals[0]).toContain('this sketch has a cloth already');
+			expect(churn.refusals[1]).toContain('after cloth.destroy()');
+			expect(churn.made).toBeGreaterThan(1_024);
+			expect(churn.bytes).toBeLessThanOrEqual(0);
+			expect(result.after).toBeLessThanOrEqual(result.before);
+			expect(result.triangles).toBeLessThan(MOST_TRIANGLES);
+		},
+	);

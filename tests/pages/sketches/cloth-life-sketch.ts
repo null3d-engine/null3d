@@ -6,12 +6,22 @@
 import { type Cloth, createCloth } from '@null3d/cloth';
 import { defineSketch, type InstanceBatch, runTask, type Task } from '@null3d/engine';
 
+const params = new URL(import.meta.url).searchParams;
 const SPEED = 5;
-const RIDE_FRAMES = 240;
+/** The frames of a ride, and the frames before it whose answer the page reads. */
+const RIDE_FRAMES = Number(params.get('rideFrames') ?? 240);
+const SETTLE_FRAMES = Number(params.get('settleFrames') ?? 90);
+/** The frames of the crowd that draws before it reports. */
+const CROWD_FRAMES = Number(params.get('crowdFrames') ?? 60);
+/** The share of the touch's time that the page runs, or 1. */
+const TOUCH_SPEED = Number(params.get('touchSpeed') ?? 1);
 /** The frames of the ride that take long on purpose, and their time in ms. */
-const SLOW: Record<number, number> = { 150: 100, 180: 500 };
+const SLOW: Record<number, number> = {
+	[Math.round((RIDE_FRAMES * 150) / 240)]: 100,
+	[Math.round((RIDE_FRAMES * 180) / 240)]: 500,
+};
 /** The frame of the ride after which other work holds the job workers, and for how many ms. */
-const BUSY = { frame: 210, ms: 800 };
+const BUSY = { frame: Math.round((RIDE_FRAMES * 210) / 240), ms: 800 };
 const BUSY_TASK: Task = { name: 'busy', script: new URL('./busy-task.ts', import.meta.url) };
 /** The pieces that `churn` makes in a frame, and its frames. */
 const EACH = 60;
@@ -113,7 +123,7 @@ export default defineSketch((ctx) => {
 		const born = (slots[0] as (typeof slots)[number]).batch.values?.[0] as number;
 		const from = time.now;
 		const rode: Ride = { solved: 0, apart: 0, born, lantern: [], end: [], at: [] };
-		const settle = 90;
+		const settle = SETTLE_FRAMES;
 		let frame = 0;
 		let x = 0;
 		let now = 0;
@@ -172,21 +182,37 @@ export default defineSketch((ctx) => {
 			const pusher = cloth.collider(ball(-2));
 			const start = time.now;
 			const z: number[] = [];
+			let frames = 0;
+			const placedAt = 1.5 * TOUCH_SPEED;
+			const arrivesAt = 3.5 * TOUCH_SPEED;
+			const pushedAt = 5 * TOUCH_SPEED;
+			const afterAt = 9 * TOUCH_SPEED;
 			return () => {
 				const now = time.now - start;
 				const hem = (slots[1] as (typeof slots)[number]).z;
-				// The ball comes from behind, stands in the cloth's way, and goes.
-				if (z.length === 0 && now > 1.5) z.push(hem);
-				if (z.length === 1) pusher.move(ball(Math.min(0, now - 3.5)));
-				if (z.length === 1 && now > 5) {
+				// The ball comes from behind, stands in the cloth's way, and goes. Each stage also
+				// waits a few frames, so a slow frame that jumps the clock cannot skip a stage.
+				if (z.length === 0 && now > placedAt) {
 					z.push(hem);
-					pusher.destroy();
+					frames = 0;
 				}
-				if (z.length === 2 && now > 9) {
-					page.post('touch', [...z, hem]);
-					cloth?.destroy();
-					cloth = undefined;
-					part = undefined;
+				if (z.length === 1) {
+					frames++;
+					pusher.move(ball(Math.min(0, now - arrivesAt)));
+					if (now > pushedAt && frames >= 24) {
+						z.push(hem);
+						pusher.destroy();
+						frames = 0;
+					}
+				}
+				if (z.length === 2) {
+					frames++;
+					if (now > afterAt && frames >= 24) {
+						page.post('touch', [...z, hem]);
+						cloth?.destroy();
+						cloth = undefined;
+						part = undefined;
+					}
 				}
 			};
 		},
@@ -243,7 +269,7 @@ export default defineSketch((ctx) => {
 			for (let k = 0; k < 64; k++) cloth.flag({ at: [(k % 16) * 3 - 24, 2 + (k >> 4) * 2, -142] });
 			let frame = 0;
 			return () => {
-				if (frame++ < 60) return;
+				if (frame++ < CROWD_FRAMES) return;
 				page.post('crowd');
 				part = undefined;
 			};

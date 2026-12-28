@@ -9,6 +9,7 @@
 // counts the pixels that they cover against those of the whole patch.
 import { expect, type Page, test } from '@playwright/test';
 import { imageRuns, TIERS, type Tier } from '../lib/images.ts';
+import { testInOwnBrowser } from '../lib/own-browser.ts';
 import { loadResult } from '../lib/page-result.ts';
 import { failureText } from '../lib/runs.ts';
 
@@ -23,6 +24,8 @@ const STILL = 0.01;
 const COVER = 0.71;
 /** The picture's size for the cover: a far blade is several pixels wide, so its area counts. */
 const FINE = [1280, 720] as const;
+/** The longest that one picture page may take. */
+const PAGE_MS = 75_000;
 
 /** The count, the middle and the width of the drawn blades across the picture, in pixels. */
 async function blades(page: Page, tier: Tier, query: string, size?: readonly [number, number]) {
@@ -36,7 +39,7 @@ async function blades(page: Page, tier: Tier, query: string, size?: readonly [nu
 		},
 	]);
 	if (!run) throw new Error('a sketch test has a run on its tier');
-	const result = await loadResult(page, run.path, run.timeoutSeconds * 1000);
+	const result = await loadResult(page, run.path, PAGE_MS);
 	expect(result.ok ? [] : [failureText(result)]).toEqual([]);
 	const pixels = new Uint8Array(Buffer.from(String(result.pixels), 'base64'));
 	const width = Number(result.width);
@@ -55,8 +58,8 @@ async function blades(page: Page, tier: Tier, query: string, size?: readonly [nu
 }
 
 for (const tier of TIERS)
-	test(`every tuft of grass bends downwind on ${tier}`, async ({ page }) => {
-		test.setTimeout(300_000);
+	testInOwnBrowser(`every tuft of grass bends downwind on ${tier}`, async ({ page }) => {
+		test.setTimeout(4 * PAGE_MS);
 		const still = await blades(page, tier, 'wind=off');
 		const shift = async (heading: number) =>
 			((await blades(page, tier, `heading=${heading}`)).middle - still.middle) / still.width;
@@ -66,8 +69,8 @@ for (const tier of TIERS)
 	});
 
 for (const tier of TIERS)
-	test(`far grass covers its ground after it thins on ${tier}`, async ({ page }) => {
-		test.setTimeout(300_000);
+	testInOwnBrowser(`far grass covers its ground after it thins on ${tier}`, async ({ page }) => {
+		test.setTimeout(2 * PAGE_MS);
 		const whole = await blades(page, tier, 'wind=off&far=whole', FINE);
 		const thinned = await blades(page, tier, 'wind=off&far=thinned', FINE);
 		// A pixel counts when a blade touches it, which favors the narrow blades of the whole patch.

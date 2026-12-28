@@ -3,15 +3,16 @@
 // vertex entry point and the part of its fragment entry point must build a pipeline together. The
 // page takes the smallest and the largest build of each shader, which between them hold every
 // kind of code that the shader has. With `?part=k&parts=n` it takes every build in part k of n of
-// the shader modules. It also lists the modules that the cut gave back whole, as it does with a
-// text that it cannot read for sure.
+// the shader modules, and with `?edges` beside it the smallest and largest build in that part. It
+// also lists the modules that the cut gave back whole, as it does with a text that it cannot read
+// for sure.
 import { entryPart, everyShader, type ShaderVariant } from '@null3d/engine/internal';
 import { noteDownloads, progress, run } from './lib/result';
 
 const params = new URLSearchParams(location.search);
 const part = Number(params.get('part') ?? 1);
 const parts = Number(params.get('parts') ?? 1);
-const every = params.has('parts');
+const every = params.has('parts') && !params.has('edges');
 
 /** How many programs build at once, so the browser compiles on several threads. */
 const AT_ONCE = 8;
