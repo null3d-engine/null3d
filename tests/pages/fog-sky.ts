@@ -14,7 +14,7 @@ run('fog-sky', async () => {
 		const value = asked.get(name);
 		if (value !== null) sketch.searchParams.set(name, value);
 	}
-	const engine = await createEngine({ canvas, sketch, maxPixelRatio: 1 });
+	const engine = await createEngine({ canvas, sketch, maxPixelRatio: 1, hold: 1 });
 	const frame = await engine.captureFrame();
 	await engine.destroy();
 	return {
