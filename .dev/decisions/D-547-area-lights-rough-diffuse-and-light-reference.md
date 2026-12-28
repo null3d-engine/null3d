@@ -13,13 +13,13 @@ A rough wall looks flat under the sun and lamps, but rough surfaces under rectan
 - One look on WebGPU, compatibility mode and WebGL2.
 - Rough diffuse light keeps its energy, as D-516's rule does for direct lights.
 - Area lights keep their existing tables, bindings, download size and preset cap.
-- The reference runs in the tests only, uses the engine's surface rules, and costs no page anything.
+- The reference runs in the tests only, uses the engine's Lambertian rule for ambient light, the probe grid and screen-space bounce, and costs no page anything.
 
 ## Area lights' rough diffuse light
 
 The diffuse lobe of a rectangle or tube light is the clamped cosine integrated over the light (D-145). The engine now averages the rough diffuse factor over the light, weighted by the light's own cosine and the surface's. `area_rough_shape` in `area_lights.wgsl` samples the rectangle at four Gauss points. A small light therefore gives the directional rule for its direction. A wide light blends the directions it covers.
 
-The tube light shades as the rectangle through its axis, so it takes the same rule without other code. The diffuse term also multiplies by `saturate(1 - fresnel)`, where `fresnel` is the LTC reflection weight. This takes away the share that the shine reflects, as direct light does.
+The tube light shades as the rectangle through its axis, so it takes the same rule without other code. The diffuse term also multiplies by `saturate(1 - fresnel)`, where `fresnel` is the LTC reflection weight. This takes away the share that the shine reflects, as direct light does. The average uses the rectangle's geometry; a textured light's image scales the diffuse result after the average, so its pattern does not reweight the four points.
 
 ### Data
 
@@ -39,11 +39,13 @@ The overhead ratio is one within 0.3%. The energy term therefore keeps a wide li
 
 ### Decision
 
-The four-point average of `rough_diffuse` over the rectangle. It needs no new table, binding or permutation. Only the area lights' builds pay for it. A tube inherits it through its rectangle.
+The four-point average of `rough_diffuse` over the rectangle. It needs no new table, binding or permutation. Only the area lights' builds pay for it: the new locals have names of their own, so the generated paragraphs of the other lit functions stay as they were and every shader file without the area-lights feature is unchanged. A tube inherits it through its rectangle.
 
 ## A light reference for later bounces
 
-`tests/lib/light-reference.ts` is a slow path tracer for tests. It follows cosine-weighted paths through a box room open at the top under an even sky. Each surface has one albedo. A path takes the light of the sky when it escapes, multiplied by each surface's albedo that it met. The tracer splits its result into the direct sky, the first bounce, the second bounce and three or more bounces. It runs up to 64 bounces and uses a fixed sequence, so its figures repeat.
+`tests/lib/light-reference.ts` is a slow path tracer for tests. It follows cosine-weighted Lambertian paths through a box room open at the top under an even sky. Each surface has one albedo. A path takes the light of the sky when it escapes, multiplied by each surface's albedo that it met. The tracer splits its result into the direct sky, the first bounce, the second bounce and three or more bounces. It runs up to 64 bounces and uses a fixed sequence, so its figures repeat.
+
+The transport is Lambertian and does not call the rough diffuse factor or the unreflected share that the same file exports for the unit tests. The rooms are roughness 1 with no shine, and the engine's ambient, probe-grid and screen-space bounce light stay Lambertian on them, so the tracer matches the light those terms draw. It does not model direct lights, area lights, the rough diffuse rule or light lost to specular reflection.
 
 Two rooms are defined. `WHITE_ROOM` has five surfaces of albedo 0.7. `COLOURED_ROOM` has a red wall at -X, a green wall at +X, and white floor and other walls. The sketch `room-bounce-sketch.ts` builds the same rooms with standard materials of `roughness: 1` and `specularIntensity: 0`. It sets a live probe grid at spacing 0.5 m with 128 bake rays and sets the live environment to an even white sky.
 
@@ -84,16 +86,16 @@ The screen's light adds the later coloured bounce visibly. At the red side it ra
 ## Tests and fault probes
 
 - Unit tests in `tests/lib/light-reference.test.ts` check the area rule's directional limit, its falloff, its wide-light energy and its zero-size light, and the tracer's bounce split and coloured walls.
-- The Rust source test `area_lights_spread_by_the_rough_model_and_leave_the_shine_out` checks the shader uses `rough_diffuse` and `unreflected`.
+- The Rust source test `area_lights_spread_by_the_rough_model_and_leave_the_shine_out` checks the shader uses `rough_diffuse` and the unreflected share.
 - The browser test `area-rough.spec.ts` runs on WebGPU, compatibility mode and WebGL2 at High and Medium: 30 tests pass.
 - The browser test `light-reference.spec.ts` checks the bounce adds the later light on WebGPU and WebGL2, the coloured walls' bounce, and that compatibility mode keeps the grid alone: 5 tests pass.
 - The shader determinism shard, `NULL3D_SHADER_SHARD=determinism cargo nextest run -p null3d-shaders --test build --profile whole-shader-build`, passed its 1 test in 20.1 s.
-- The GPU check against parent `e82c571038` passed: s4 medium 3.20 to 3.19 ms (-0.6%, same, noise 0.5%); s6 medium 8.00 to 8.00 ms (+3.5%, same, noise 0.1%); s4 high 5.33 to 5.30 ms (-0.1%, same, noise 1.0%); s6 high 10.92 to 11.12 ms (+0.4%, same, noise 1.5%).
-- The size check against `e82c571038` found no start file past its limit. Shader files that load on first use grow by up to 8.3% after Brotli. The start download remains 268,816 of 279,552 bytes after Brotli, with 10,736 left.
+- The GPU check against parent `e82c571038` passed: s4 medium 3.20 to 3.19 ms (-0.6%, same, noise 0.5%); s6 medium 8.00 to 8.00 ms (+3.5%, same, noise 0.1%); s4 high 5.33 to 5.30 ms (-0.1%, same, noise 1.0%); s6 high 10.92 to 11.12 ms (+0.4%, same, noise 1.5%). The benchmark scenes s4 and s6 have no area lights, so this check covers the lit shader's shared change and not the cost of four rough diffuse evaluations per area-light pixel.
+- The size check against `e82c571038` found no start file past its limit. The 57 first-use shader files named for area lights change by 27.5 KB after Brotli in total, up to 6.1% growth (`area-lights-and-lines-glsl-draw-index`). Every other shader file is unchanged. The start download is 268,890 of 279,552 bytes after Brotli, with 10,662 left.
 
 Fault probes:
 
-- Planted the old area light shading in `area_lights.wgsl`, without `rough_shape` and `unreflected`. After a build, the 15 tests `area-rough.spec.ts` held then (30 after both presets were added) failed, with the ratio 1.000 on every row. With the text restored, those 15 tests passed, and the 30-case specification passes on every path and preset.
+- Planted the old area light shading in `area_lights.wgsl`, without the rough shape and the unreflected share. After a build, the 15 tests `area-rough.spec.ts` held then (30 after both presets were added) failed, with the ratio 1.000 on every row. With the text restored, those 15 tests passed, and the 30-case specification passes on every path and preset.
 - Planted `frame.rs`'s `bounce()` to return no pass. After a build, `light-reference.spec.ts` failed the four WebGPU and WebGL2 tests: the white room's bounce mean was 0.358, equal to the grid's, with a 25.6% gap. The compatibility mode test passed, because that path draws no screen bounce beside a grid.
 
 ## Pictures and parity

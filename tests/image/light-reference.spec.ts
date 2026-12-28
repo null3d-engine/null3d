@@ -115,7 +115,10 @@ for (const [name, query] of [
 		expect(referenceTotal).toBeGreaterThan(referenceFirst * 1.1);
 		// The screen's light takes some of the later light that the one-bounce grid lacks.
 		expect(laterMean).toBeGreaterThan(firstMean + 0.008);
-		expect(laterMean).toBeLessThan(referenceTotal);
+		expect(laterMean).toBeLessThan(firstMean + 0.05);
+		const gap = 1 - laterMean / referenceTotal;
+		expect(gap).toBeGreaterThan(0.18);
+		expect(gap).toBeLessThan(0.27);
 	});
 
 	test(`a red wall and a green wall colour the floor's later bounces, ${name}`, async ({
@@ -145,8 +148,10 @@ for (const [name, query] of [
 			greenReference.total[1] - greenReference.direct[1] - greenReference.once[1],
 		).toBeGreaterThan(0.05);
 		// The screen's light adds the red and green walls' later bounce to the floor.
-		expect(red[0]).toBeGreaterThan(redFirst[0] + 0.02);
-		expect(green[1]).toBeGreaterThan(greenFirst[1] + 0.02);
+		expect(red[0]).toBeGreaterThan(redFirst[0] + 0.025);
+		expect(red[0]).toBeLessThan(redFirst[0] + 0.06);
+		expect(green[1]).toBeGreaterThan(greenFirst[1] + 0.025);
+		expect(green[1]).toBeLessThan(greenFirst[1] + 0.06);
 		expect(red[0]).toBeGreaterThan(red[1] * 1.05);
 		expect(green[1]).toBeGreaterThan(green[0] * 1.05);
 	});
@@ -173,4 +178,7 @@ test('compatibility mode keeps the one-bounce grid light without the screen boun
 	);
 	expect(gridMean).toBeGreaterThan(0.2);
 	expect(gridMean).toBeLessThan(referenceTotal);
+	const gap = 1 - gridMean / referenceTotal;
+	expect(gap).toBeGreaterThan(0.2);
+	expect(gap).toBeLessThan(0.3);
 });

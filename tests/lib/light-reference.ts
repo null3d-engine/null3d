@@ -1,8 +1,10 @@
 // The light reference for tests: a slow path tracer that follows diffuse light through many
-// bounces in a box room, with the engine's diffuse rules. It uses the rough diffuse factor that
-// direct light and the area lights' shader use, and the share of light that the specular layer
-// leaves unreflected. A test compares the engine's probe grid and screen-space bounce light with
-// the reference, which shows the light that the grid loses after its first bounce.
+// bounces in a box room. The rooms are matte, so the engine shades them with the Lambertian
+// diffuse law for ambient light, the probe grid and screen-space bounce. A test compares the
+// engine's probe grid and screen-space bounce light with the reference, which shows the light
+// that the grid loses after its first bounce. The rough diffuse factor and area-light average
+// below mirror the shader for the unit tests; the room transport is Lambertian and does not call
+// them.
 //
 // The room is open at the top under an even sky: every ray that leaves it takes the sky's
 // radiance. Its five surfaces are Lambertian with a constant albedo. A path starts at a point of

@@ -66,36 +66,56 @@ fn any_perpendicular(v: vec3f) -> vec3f {
 /// and `to_view` points toward the camera. The factor averages the rough diffuse response over
 /// the rectangle, weighted by the surface's cosine and the light's own, so a small light gives
 /// the directional rule's falloff and a wide light blends the directions that it covers.
-fn area_rough_shape(roughness: f32, to_view: vec3f, corners: array<vec3f, 4>) -> f32 {
-    let center = (corners[0] + corners[1] + corners[2] + corners[3]) * 0.25;
-    let half_width = (corners[0] - corners[1] + corners[3] - corners[2]) * 0.25;
-    let half_height = (corners[2] - corners[1] + corners[3] - corners[0]) * 0.25;
-    let facing_raw = cross(corners[1] - corners[0], corners[3] - corners[0]);
-    let facing2 = dot(facing_raw, facing_raw);
-    if facing2 <= 1e-20 {
+fn area_rough_shape(
+    shape_roughness: f32,
+    shape_to_view: vec3f,
+    shape_corners: array<vec3f, 4>,
+) -> f32 {
+    let shape_center =
+        (shape_corners[0] + shape_corners[1] + shape_corners[2] + shape_corners[3]) * 0.25;
+    let shape_half_width =
+        (shape_corners[0] - shape_corners[1] + shape_corners[3] - shape_corners[2]) * 0.25;
+    let shape_half_height =
+        (shape_corners[2] - shape_corners[1] + shape_corners[3] - shape_corners[0]) * 0.25;
+    let shape_facing_raw = cross(
+        shape_corners[1] - shape_corners[0],
+        shape_corners[3] - shape_corners[0],
+    );
+    let shape_facing_sq = dot(shape_facing_raw, shape_facing_raw);
+    if shape_facing_sq <= 1e-20 {
         return 1.0;
     }
-    var facing = facing_raw * inverseSqrt(facing2);
+    var shape_facing = shape_facing_raw * inverseSqrt(shape_facing_sq);
     // The frame across the normal can turn the corners' winding over, so face the surface again.
-    if dot(facing, center) > 0.0 {
-        facing = -facing;
+    if dot(shape_facing, shape_center) > 0.0 {
+        shape_facing = -shape_facing;
     }
-    let node = 0.5773502691896257;
-    let n_dot_v = saturate(to_view.z);
-    var total = 0.0;
-    var weight = 0.0;
-    for (var i = 0u; i < 4u; i++) {
-        let offset = vec2f(select(-node, node, (i & 1u) != 0u), select(-node, node, (i & 2u) != 0u));
-        let point = center + half_width * offset.x + half_height * offset.y;
-        let gap2 = max(dot(point, point), 1e-12);
-        let to_light = point * inverseSqrt(gap2);
-        let n_dot_l = max(to_light.z, 0.0);
-        let light_cosine = max(dot(facing, -to_light), 0.0);
-        let sample = n_dot_l * light_cosine / gap2;
-        total += sample * rough_diffuse(roughness, n_dot_l, n_dot_v, dot(to_light, to_view));
-        weight += sample;
+    let shape_node = 0.5773502691896257;
+    let shape_n_dot_v = saturate(shape_to_view.z);
+    var shape_total = 0.0;
+    var shape_weight = 0.0;
+    for (var shape_i = 0u; shape_i < 4u; shape_i++) {
+        let shape_offset = vec2f(
+            select(-shape_node, shape_node, (shape_i & 1u) != 0u),
+            select(-shape_node, shape_node, (shape_i & 2u) != 0u),
+        );
+        let shape_point =
+            shape_center + shape_half_width * shape_offset.x + shape_half_height * shape_offset.y;
+        let shape_gap_sq = max(dot(shape_point, shape_point), 1e-12);
+        let shape_to_light = shape_point * inverseSqrt(shape_gap_sq);
+        let shape_n_dot_l = max(shape_to_light.z, 0.0);
+        let shape_light_cosine = max(dot(shape_facing, -shape_to_light), 0.0);
+        let shape_sample = shape_n_dot_l * shape_light_cosine / shape_gap_sq;
+        shape_total += shape_sample
+            * rough_diffuse(
+                shape_roughness,
+                shape_n_dot_l,
+                shape_n_dot_v,
+                dot(shape_to_light, shape_to_view),
+            );
+        shape_weight += shape_sample;
     }
-    return select(1.0, total / weight, weight > 0.0);
+    return select(1.0, shape_total / shape_weight, shape_weight > 0.0);
 }
 
 /// The image of a rectangle light that `record` names, as seen from the origin of `corners`'
@@ -167,8 +187,8 @@ fn rectangle_light(
         corners[i] = vec3f(dot(first, c), dot(second, c), dot(normal, c));
     }
     let diffuse = quad_form_factor(corners);
-    let to_view_frame = vec3f(dot(first, to_view), dot(second, to_view), dot(normal, to_view));
-    let rough_shape = area_rough_shape(m.roughness, to_view_frame, corners);
+    let area_to_view = vec3f(dot(first, to_view), dot(second, to_view), dot(normal, to_view));
+    let area_rough = area_rough_shape(m.roughness, area_to_view, corners);
     var diffuse_color = color;
     if has_image {
         diffuse_color *= image_seen(corners, record);
@@ -189,8 +209,11 @@ fn rectangle_light(
     // Stephen Hill's Fresnel term for LTC, as three.js gives it.
     let fresnel = m.specular_blended * terms.fresnel.x
         + (m.specular_grazing - m.specular_blended) * terms.fresnel.y;
-    let unreflected = saturate(vec3f(1.0) - fresnel);
-    return Reflected(diffuse_color * m.diffuse * diffuse * rough_shape * unreflected, specular_color * fresnel * specular);
+    let area_unreflected = saturate(vec3f(1.0) - fresnel);
+    return Reflected(
+        diffuse_color * m.diffuse * diffuse * area_rough * area_unreflected,
+        specular_color * fresnel * specular,
+    );
 }
 
 /// The light that a PBR surface reflects from a tube of uniform radiance `color`. `toward` is the

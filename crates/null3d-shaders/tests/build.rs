@@ -2207,11 +2207,15 @@ fn area_lights_spread_by_the_rough_model_and_leave_the_shine_out() {
     let shape = function_text(&module, "area_rough_shape");
     let compact = shape.split_whitespace().collect::<Vec<_>>().join(" ");
     assert!(
-        compact.contains("rough_diffuse(roughness, n_dot_l, n_dot_v, dot(to_light, to_view))"),
+        compact.contains("rough_diffuse( shape_roughness, shape_n_dot_l, shape_n_dot_v"),
         "{compact}"
     );
     assert!(
-        compact.contains("for (var i = 0u; i < 4u; i++)"),
+        compact.contains("dot(shape_to_light, shape_to_view)"),
+        "{compact}"
+    );
+    assert!(
+        compact.contains("for (var shape_i = 0u; shape_i < 4u; shape_i++)"),
         "{compact}"
     );
     let rectangle = function_text(&module, "rectangle_light")
@@ -2219,16 +2223,15 @@ fn area_lights_spread_by_the_rough_model_and_leave_the_shine_out() {
         .collect::<Vec<_>>()
         .join(" ");
     assert!(
-        rectangle
-            .contains("let rough_shape = area_rough_shape(m.roughness, to_view_frame, corners);"),
+        rectangle.contains("let area_rough = area_rough_shape(m.roughness, area_to_view"),
         "{rectangle}"
     );
     assert!(
-        rectangle.contains("let unreflected = saturate(vec3f(1.0) - fresnel);"),
+        rectangle.contains("let area_unreflected = saturate(vec3f(1.0) - fresnel);"),
         "{rectangle}"
     );
     assert!(
-        rectangle.contains("* rough_shape * unreflected"),
+        rectangle.contains("* area_rough * area_unreflected"),
         "{rectangle}"
     );
     assert!(function_text(&module, "tube_light").contains("rectangle_light("));

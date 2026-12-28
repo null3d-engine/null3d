@@ -51,11 +51,11 @@ const PATHS = [
 
 for (const [pathName, query] of PATHS) {
 	for (const [kind, side, low, high] of [
-		['rect', 'near', 1.15, 10],
-		['rect', 'far', 0.5, 0.85],
-		['rect', 'overhead', 0.85, 1.15],
-		['tube', 'near', 1.15, 10],
-		['tube', 'far', 0.5, 0.93],
+		['rect', 'near', 1.25, 1.37],
+		['rect', 'far', 0.7, 0.8],
+		['rect', 'overhead', 0.99, 1.01],
+		['tube', 'near', 1.24, 1.33],
+		['tube', 'far', 0.86, 0.92],
 	] as const) {
 		const relation = side === 'near' ? 'more' : side === 'far' ? 'less' : 'about the same';
 		test(`a ${kind} light lights a rough floor ${relation} ${side === 'overhead' ? 'as' : 'than'} a smooth one, ${pathName}`, async ({
