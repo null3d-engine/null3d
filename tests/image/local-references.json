@@ -59,12 +59,6 @@
 		"date": "2026-12-04",
 		"reason": "A new demo: its software pictures are a Mac's SwiftShader drawings, because a push to a feature branch runs no image job. CI's own drawing replaces them if it differs."
 	},
-	"chromium-swiftshader/webgpu/demo-spot-cookies.png": {
-		"test": "demo-spot-cookies",
-		"tier": "webgpu",
-		"date": "2026-10-31",
-		"reason": "drawn on a Mac's software GPU with CI=1 from the cookie branch at dcfef367f, whose CI run has not drawn them; CI's own software drawings of the branch replace them"
-	},
 	"chromium-swiftshader/webgpu/demo-sprites-lines.png": {
 		"test": "demo-sprites-lines",
 		"tier": "webgpu",

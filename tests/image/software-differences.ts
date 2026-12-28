@@ -63,26 +63,4 @@ export const SOFTWARE_DIFFERENCES: readonly TierDifference[] = [
 		reason:
 			'Inside the left sphere, which is rough, SwiftShader blurs the edge between two stripes a little otherwise. It does so on WebGPU too.',
 	},
-	{
-		tests: ['demo-spot-cookies'],
-		atMost: 0.6,
-		blockAtMost: 256,
-		reason:
-			"The WebGPU and compatibility mode references are stale: CI drew them before the hall's objects cast and received shadows (#844). SwiftShader draws the shadows on every path today. Remove this entry when CI has drawn both again.",
-	},
-	{
-		tests: [
-			'contact-shadows',
-			'contact-shadows-ao',
-			'contact-shadows-off',
-			'contact-shadows-steps-4',
-			'morph',
-			'morph-closeup',
-			'time-of-day-blue-hour',
-		],
-		atMost: 0.5,
-		blockAtMost: 256,
-		reason:
-			"The WebGPU references are stale: the shaded sides of the objects have another light than SwiftShader draws today. Today's pictures agree with the real GPU's, or for the time of day with SwiftShader's own WebGL2. Remove each test when CI has drawn it again.",
-	},
 ];

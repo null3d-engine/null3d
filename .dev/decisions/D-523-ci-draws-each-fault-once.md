@@ -16,9 +16,9 @@ Which tests can CI drop while it still checks every part of the engine, and whic
 
 ## Data
 
-A full run, 52077888428, used 297 jobs and 2,334 machine minutes.
+A full run of a pull request before this change, 52077888428, used 297 jobs and 2,334 machine minutes, and its longest job took 18.2. A full run started by hand on this change, 52271948552, used 218 jobs and 1,434 machine minutes, and its longest job took 12.4. That run also compiled every shader and compared every compiler build, which 52077888428 took from earlier passes.
 
-| Part of the run | Jobs | Machine minutes |
+| Part of run 52077888428 | Jobs | Machine minutes |
 | --- | --- | --- |
 | Browser tests on the software GPU | 101 | 1,133 |
 | Firefox | 68 | 410 |
@@ -76,7 +76,7 @@ Rejected:
 ## Consequences
 
 - The cover holds single option values, not pairs of them. A fault that needs two options on WebGPU at once can pass CI, and a real GPU run shows it. WebGL2 still draws every pair that the manifest names.
-- Nine stored software pictures were out of date, though their tests passed, since the change was small and dark. The block found them.
+- Nine stored software pictures were out of date, though their tests passed, since the change was small and dark. The block found them, and CI's own drawings replace them.
 - The check of the stored pictures cannot see a fault that all three tiers share on the software GPU.
 - Safari 27.2 on CI's machines skips the pages that draw, so there only the shader, isolation and capability pages test anything.
 - Adding a picture can change which older pictures of its scene draw. `bun run check` names the reference files to add or delete.
