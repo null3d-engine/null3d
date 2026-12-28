@@ -2915,16 +2915,15 @@ fn shade(s: Surface, input: SurfaceInput, pixel: vec4f) -> vec4f {
     let lookup_draws = engine_frame.reflection_corner.w > 0.5
         && subsurface_row.w > 0.0
         && (u32(material_row.strengths.z) & BLEND_FLAG) == 0u;
-    let mesh_curvature = 0.5 * (
-        length(normal_dx) / max(length(position_dx), 1e-6)
-        + length(normal_dy) / max(length(position_dy), 1e-6)
-    );
-    if (lookup_draws && mesh_curvature > 1e-4) {
-        scatter_curvature = mesh_curvature;
-        scatter_radii = max(subsurface_row.rgb, vec3f(0.0)) * subsurface_row.w;
-    } else {
-        scatter_curvature = 0.0;
-        scatter_radii = vec3f(0.0);
+    if (lookup_draws) {
+        let mesh_curvature = 0.5 * (
+            length(normal_dx) / max(length(position_dx), 1e-6)
+            + length(normal_dy) / max(length(position_dy), 1e-6)
+        );
+        if (mesh_curvature > 1e-4) {
+            scatter_curvature = mesh_curvature;
+            scatter_radii = max(subsurface_row.rgb, vec3f(0.0)) * subsurface_row.w;
+        }
     }
 #endif
 #endif
