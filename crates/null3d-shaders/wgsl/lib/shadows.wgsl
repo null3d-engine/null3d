@@ -40,8 +40,8 @@ struct ShadowCascades {
     /// the share of its shadow that the light draws, from 0 to 1.
     biases: vec4f,
     /// The texels on each side of each layer, the size of one texel in texture coordinates, the
-    /// texels on each side of the filter's square: 3 or 5, or less for the comparison sampler's
-    /// own blend of four texels, and the step between two depths that the map stores: 1 / 65,535
+    /// texels on each side of the filter's square: 3 or 5, or less for the short lookup of the
+    /// lowest quality tier (`sun_quick`), and the step between two depths that the map stores: 1 / 65,535
     /// for 16-bit depth, or 0 for floats.
     kernel: vec4f,
     /// The camera that draws, relative to the camera that fitted the cascades, whose distances
@@ -446,6 +446,86 @@ fn sun_shadow(relative: vec3f, mesh_normal: vec3f, face_normal: vec3f, to_light:
     );
 }
 
+/// The distance by which a receiver at `seen` picks its cascade, where `along` is its distance along
+/// the camera's view. Behind a perspective camera it is the distance from the camera, which turning
+/// the camera leaves alone, so its shadow stays the same as the view turns. Behind an orthographic
+/// camera, whose cascades have texels of one size, it is the distance along the view.
+fn sun_distance(seen: vec3f, along: f32) -> f32 {
+    return mix(along, length(seen) * length(shadows.cascades.forward.xyz), shadows.cascades.biases.z);
+}
+
+/// The first of `count` cascades that holds the distance `distance`.
+fn sun_first(distance: f32, count: u32) -> u32 {
+    // This loop and the one in `sun_shadow_unmixed` run one pass per cascade at every pixel, and the
+    // pixel's distance only chooses the passes that do work. Adreno 830's driver ran a loop the
+    // wrong number of times when its pass count differed between the pixels of a work group, as the
+    // fractal noise in null3d::noise found. The cascade count comes from the uniforms, so every
+    // pixel of a draw runs the same passes. A fixed MAX_CASCADES passes slowed the scene pass on
+    // Apple's GPUs, most of all at Low, whose light has fewer cascades than that. The cascades end
+    // farther out one after another, so the cascade that holds the distance comes after each cascade
+    // whose end the distance passed.
+    var first = 0u;
+    for (var k = 0u; k < count; k++) {
+        if k + 1u < count && distance >= shadows.cascades.ends[k] {
+            first = k + 1u;
+        }
+    }
+    return first;
+}
+
+/// The clip position in cascade `cascade` of a receiver at `relative` for `sun_quick`: moved one of
+/// the cascade's texels along its unit normal, and by the light's bias toward the light.
+fn quick_clip(cascade: u32, relative: vec3f, mesh_normal: vec3f, to_light: vec3f) -> vec4f {
+    let offset = mesh_normal * shadows.cascades.texels[cascade] + to_light * shadows.cascades.biases.x;
+    return shadows.cascades.view_proj[cascade] * vec4f(relative + offset, 1.0);
+}
+
+/// The shadow lookup of the lowest quality tier, which a filter below 3 texels chooses: one read of
+/// the four texels around the point, against the point's own depth. It fits no plane to the
+/// receiver, blends no two cascades and reads no hero tile, so edges are harder, and a shadow starts
+/// up to a texel away from its caster. On a slow GPU the full lookup takes most of a lit pixel's
+/// time.
+fn sun_quick(relative: vec3f, mesh_normal: vec3f, to_light: vec3f) -> f32 {
+    let count = u32(shadows.cascades.forward.w);
+    let seen = relative + shadows.cascades.origin.xyz;
+    let along = dot(seen, shadows.cascades.forward.xyz);
+    let end = shadows.cascades.ends[max(count, 1u) - 1u];
+    if count == 0u || along >= end {
+        return 1.0;
+    }
+    var cascade = sun_first(sun_distance(seen, along), count);
+    var clip = quick_clip(cascade, relative, mesh_normal, to_light);
+    if !sun_holds(clip) {
+        cascade = min(cascade + 1u, count - 1u);
+        clip = quick_clip(cascade, relative, mesh_normal, to_light);
+        if !sun_holds(clip) {
+            return 1.0;
+        }
+    }
+    let uv = sun_uv(clip);
+    let size = shadows.cascades.kernel.x;
+#ifdef WEBGL2
+    let lit = textureSampleCompareLevel(shadow_map, shadow_sampler, uv, cascade, clip.z);
+#else
+    let corner = floor(uv * size + 0.5);
+    let s = uv * size + 0.5 - corner;
+    let t = vec2f(1.0) - s;
+    let stored = textureGather(0, shadow_map, shadow_texels, corner / size, cascade).wzxy;
+    let lit = dot(vec4f(t.x, s.x, t.x, s.x) * vec4f(t.y, t.y, s.y, s.y), step(stored, vec4f(clip.z)));
+#endif
+    return mix(lit, 1.0, smoothstep(end * (1.0 - FADE_SHARE), end, along));
+}
+
+/// The place in a cascade's layer of the clip position `clip`.
+fn sun_uv(clip: vec4f) -> vec2f {
+    var uv = clip.xy * vec2f(0.5, -0.5) + 0.5;
+#ifdef WEBGL2
+    // WebGL2 keeps the rows of a drawn texture bottom first.
+    uv.y = 1.0 - uv.y;
+#endif
+    return uv;
+}
+
 /// The shadow lookup that `sun_shadow` mixes, with the light's own shadow strength left out.
 /// `relative` is the point's position relative to the main camera: in another view, its position
 /// relative to that view's camera plus the frame's `shadow_origin`. `mesh_normal` is the surface's
@@ -456,6 +536,9 @@ fn sun_shadow(relative: vec3f, mesh_normal: vec3f, face_normal: vec3f, to_light:
 /// (`sun_layer`). Where it faces away, the map holds the triangle itself, and the point moves off
 /// it instead (`receiver_offset`).
 fn sun_shadow_unmixed(relative: vec3f, mesh_normal: vec3f, face_normal: vec3f, to_light: vec3f) -> f32 {
+    if shadows.cascades.kernel.z < 3.0 {
+        return sun_quick(relative, mesh_normal, to_light);
+    }
     // The hero object draws its own shadow into a tile of the atlas, fitted tightly to it. A
     // receiver inside that box reads it before the cascades, whose texels are far coarser there.
     let hero = sun_hero(relative, mesh_normal, face_normal, to_light);
@@ -469,25 +552,8 @@ fn sun_shadow_unmixed(relative: vec3f, mesh_normal: vec3f, face_normal: vec3f, t
     if count == 0u || along >= end {
         return 1.0;
     }
-    // Behind a perspective camera, a receiver's cascade comes from its distance from the camera,
-    // which turning the camera leaves alone, so its shadow stays the same as the view turns. Behind
-    // an orthographic camera, whose cascades have texels of one size, it comes from its distance
-    // along the view.
-    let distance = mix(along, length(seen) * length(shadows.cascades.forward.xyz), shadows.cascades.biases.z);
-    // Both loops below run one pass per cascade at every pixel, and the pixel's distance only
-    // chooses the passes that do work. Adreno 830's driver ran a loop the wrong number of times
-    // when its pass count differed between the pixels of a work group, as the fractal noise in
-    // null3d::noise found. The cascade count comes from the uniforms, so every pixel of a draw runs
-    // the same passes. A fixed MAX_CASCADES passes slowed the scene pass on Apple's GPUs, most of
-    // all at Low, whose light has fewer cascades than that. The cascades end farther out one after
-    // another, so the cascade that holds the distance comes after each cascade whose end the
-    // distance passed.
-    var first = 0u;
-    for (var k = 0u; k < count; k++) {
-        if k + 1u < count && distance >= shadows.cascades.ends[k] {
-            first = k + 1u;
-        }
-    }
+    let distance = sun_distance(seen, along);
+    let first = sun_first(distance, count);
     // A box that kept its place while the camera turned can miss the point; the next cascade's
     // box is larger.
     var cascade = MAX_CASCADES;
@@ -567,11 +633,7 @@ fn sun_layer(
     face_normal: vec3f,
     to_light: vec3f,
 ) -> f32 {
-    var uv = clip.xy * vec2f(0.5, -0.5) + 0.5;
-#ifdef WEBGL2
-    // WebGL2 keeps the rows of a drawn texture bottom first.
-    uv.y = 1.0 - uv.y;
-#endif
+    let uv = sun_uv(clip);
     var plane = no_plane();
     if dot(face_normal, to_light) >= 0.0 {
         let m = shadows.cascades.view_proj[cascade];

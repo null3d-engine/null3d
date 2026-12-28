@@ -68,6 +68,20 @@ for (const { gpu, mode } of modeCells({ everyPair: true, compat: false })) {
 	});
 }
 
+// A WebGL2 context that comes back is the same object with none of its old programs, so what makes
+// the sky's and the probe's maps must build its programs again. A new WebGPU device is a new object.
+test('a scene in the light of the sky and a probe draws on after a GPU loss on webgl2', async ({
+	page,
+}) => {
+	await page.goto('gpu-loss.html?gpu=webgl2&simulate&sky');
+	// The lost device's pipelines build again here too, as in the test before.
+	const result = await pageResult<LossResult>(page, 60_000);
+	expect(result.error).toBeUndefined();
+	expect(result.code).toBeNull();
+	expect(result.framesAfter ?? 0).toBeGreaterThan(0);
+	expectLostAndReady(result);
+});
+
 test('a GPU lost with its first frame is never called ready, and the lowest level losing its first frame too ends the engine', async ({
 	page,
 }) => {

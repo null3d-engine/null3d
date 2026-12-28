@@ -33,7 +33,7 @@ export interface Generators {
 
 /** Runs reflection probes' filters in a context. */
 export interface ProbeFilter {
-	/** Compiles the context's programs in the background where the context can. */
+	/** Compiles the host's programs in the background where the context can. */
 	prepare(host: ProgramHost): Promise<void>;
 	/**
 	 * Makes layer `layer` of `probes` from `faces`, the six capture views' images, through `chain`,
@@ -57,7 +57,7 @@ export interface ProbeFilter {
 	): void;
 }
 
-/** What a context keeps: the programs, the sampler and the texture unit the programs read. */
+/** What a program host keeps: the programs, the sampler and the texture unit the programs read. */
 interface Kept {
 	programs: Record<'gather' | 'prefilter', WebGLProgram>;
 	sampler: WebGLSampler;
@@ -102,8 +102,9 @@ function draw(
 /** The filter of reflection probes, from the probe shader's GLSL build. */
 export function probeFilter(shader: ShaderVariant<Pipeline>): ProbeFilter {
 	const variants = { webgl2: shader };
-	const kept = new WeakMap<WebGL2RenderingContext, Kept>();
-	const preparing = new WeakMap<WebGL2RenderingContext, Promise<void>>();
+	// By host, not by context, which outlives a loss while its programs do not.
+	const kept = new WeakMap<ProgramHost, Kept>();
+	const preparing = new WeakMap<ProgramHost, Promise<void>>();
 	const pairs = new WeakMap<WebGLTexture, Pair>();
 	const pipelines = ['gather', 'prefilter'] as const;
 	const makeSampler = (gl: WebGL2RenderingContext): WebGLSampler => {
@@ -121,27 +122,26 @@ export function probeFilter(shader: ShaderVariant<Pipeline>): ProbeFilter {
 		unit: host.unit(programs.prefilter, 0, 1),
 	});
 	const keep = (host: ProgramHost): Kept => {
-		let known = kept.get(host.gl);
+		let known = kept.get(host);
 		if (known) return known;
 		const programs = {} as Kept['programs'];
 		for (const pipeline of pipelines)
 			programs[pipeline] = host.program({ shader: variants, pipeline });
 		known = made(host, programs);
-		kept.set(host.gl, known);
+		kept.set(host, known);
 		return known;
 	};
 	const prepare = (host: ProgramHost): Promise<void> => {
-		const { gl } = host;
-		let ready = preparing.get(gl);
+		let ready = preparing.get(host);
 		if (!ready) {
 			const programs = {} as Kept['programs'];
 			const built = pipelines.map(async (pipeline) => {
 				programs[pipeline] = await host.programLater({ shader: variants, pipeline });
 			});
 			ready = Promise.all(built).then(() => {
-				if (!kept.has(gl)) kept.set(gl, made(host, programs));
+				if (!kept.has(host)) kept.set(host, made(host, programs));
 			});
-			preparing.set(gl, ready);
+			preparing.set(host, ready);
 		}
 		return ready;
 	};
