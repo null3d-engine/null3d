@@ -38,6 +38,7 @@ Safari's shader set, its pictures and the shard counts follow from the same list
 - A test file splits between shards by default, so its tests share no state. A file that must stay whole says why in the list that the unit test reads.
 - A test runs after any other in its shard, so it cannot count on a page that an earlier test loaded. Wait for the event that the test checks, such as `engine.settled`, and never for a fixed time.
 - A heavy page can keep the software GPU busy after it closes, which slows the next test. Open it with `testInOwnBrowser` (`tests/lib/own-browser.ts`), which kills the browser when the test ends.
+- A test has one minute by default. A test that opens several pages sets its limit with `test.setTimeout`, as the count of its pages times the wait for one. A test that takes over half its limit on CI fails on a slow machine.
 - Keep one test under 5 minutes on CI's software GPU. Draw a smaller picture, fewer frames or fewer objects first.
 
 ## CI's limits

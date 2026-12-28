@@ -927,6 +927,8 @@ function stubbed(sources: readonly string[], name: string): boolean | undefined 
 // when the page names none. The engine draws on the page, so the page sees each compiled text.
 for (const gpu of ['webgpu', 'webgl2'] as const)
 	test(`left-out lighting leaves the shaders that compile, on ${gpu}`, async ({ page }) => {
+		// Two pages, each with a minute for its result.
+		test.setTimeout(2 * 60_000);
 		await page.addInitScript(() => {
 			const view = globalThis as unknown as {
 				compiledSources?: string[];

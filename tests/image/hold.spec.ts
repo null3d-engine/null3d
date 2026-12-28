@@ -11,6 +11,8 @@ import { ENGINE_MODES, type EngineMode } from '../lib/engine-checks.ts';
 /** The sketch time the tests hold at, and the frame it gives: one frame, then 90 steps of 1/60 s. */
 const HOLD_SECONDS = 1.5;
 const HELD_FRAME = 91;
+/** The wait for a held page's result. A test that opens a page in each mode has this for each. */
+const PAGE_WAIT_MS = 30_000;
 /** A failure must reach the page long before a test driver would give up. */
 const FAST_FAILURE_MS = 15_000;
 
@@ -36,12 +38,12 @@ interface SketchState<State = AnimatedState> {
 /** Opens the hold page with `switches` and returns what the engine publishes. */
 async function hold(page: Page, switches: string): Promise<HoldReport> {
 	await page.goto(`hold.html?${switches}`);
-	return holdResult(page, 30_000);
+	return holdResult(page, PAGE_WAIT_MS);
 }
 
 /** Waits for the page to publish the sketch's state, which it asks for once the engine started. */
 function sketchState<State = AnimatedState>(page: Page): Promise<SketchState<State>> {
-	return windowValue<SketchState<State>>(page, '__null3dSketchState', 30_000);
+	return windowValue<SketchState<State>>(page, '__null3dSketchState', PAGE_WAIT_MS);
 }
 
 /** The first numbers that hold mode's seeded generator gives. */
@@ -61,6 +63,7 @@ const modeSwitches = (mode: EngineMode) => (mode.query ? `&${mode.query}` : '');
 test('hold mode steps the sketch in fixed steps to the held time, with seeded random numbers', async ({
 	page,
 }) => {
+	test.setTimeout(ENGINE_MODES.length * PAGE_WAIT_MS);
 	for (const mode of ENGINE_MODES) {
 		const held = frameOf(await hold(page, `hold=${HOLD_SECONDS}${modeSwitches(mode)}`), mode.name);
 		expect([mode.name, held.time, held.frame]).toEqual([mode.name, HOLD_SECONDS, HELD_FRAME]);
@@ -118,6 +121,7 @@ test('a live engine publishes no hold result, and its random numbers are not see
 test('hold mode seeds math.random in every thread mode, and Math.random draws from it too', async ({
 	page,
 }) => {
+	test.setTimeout((ENGINE_MODES.length + 1) * PAGE_WAIT_MS);
 	// The sketch draws from math.random and Math.random in turn, so both take from one sequence.
 	seed(HOLD_SEED);
 	const expected = [random(), random(), randFloat(2, 4), random()];
@@ -170,6 +174,7 @@ function redBounds(pixels: Uint8Array, width: number, height: number) {
 test('fixed steps, the update and the late update run in order, and a camera that follows in the late update keeps its object at the center', async ({
 	page,
 }) => {
+	test.setTimeout(ENGINE_MODES.length * PAGE_WAIT_MS);
 	const steps = Math.floor(HOLD_SECONDS * FOLLOW_RATE);
 	for (const mode of ENGINE_MODES) {
 		const held = frameOf(
