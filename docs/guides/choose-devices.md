@@ -37,8 +37,8 @@ For a store, run the app that you will upload, not the web page. An app has othe
 
 1. Make a production build. Serve a web page over HTTPS. Over plain HTTP on a network address, the engine falls back to WebGL2, so you would test another path ([Testing on real devices](phones.md#testing-on-real-devices)).
 2. Charge the device, let it cool, and turn its battery saver off.
-3. Clear the site's data, or the app's data, before the first run on a device. The engine keeps the last choice of a menu, the result of its check and the note of a crash, and all three change the level of the next start.
-4. Start the game as a player would, with no switch in the address. Wait for `engine.presetChecked`, because the engine can lower the level in the first seconds.
+3. Clear the site's data, or the app's data, before the first run on a device. The engine keeps the last choice of a menu, the result of its [calibration](../concepts/quality-presets.md#the-calibration) and the note of a crash, and all three change the level of the next start.
+4. Start the game as a player would, with no switch in the address. Wait for `engine.presetChecked`, because the game's first run calibrates the level, up or down, for 6 seconds at most. A tablet with 4 GB of memory or less runs no calibration at first: it starts at Low in the [lowest quality tier](../concepts/quality-presets.md#the-lowest-quality-tier).
 5. Play the heaviest part of the game for ten minutes. Do not leave the page or the app.
 6. Measure the first minute and the last one. Write the first figure down at once, because a game that closes takes it away.
 
@@ -174,7 +174,7 @@ Decide this before the first release. Apple writes: "For app updates, you can on
 
 ## Let the player choose the quality
 
-The engine picks a quality level for the device and checks it in the first seconds. It cannot know what a player prefers: some want sharp pictures, and some want a cool phone. So give each game a settings menu with the quality level.
+The engine picks a quality level for the device and calibrates it at the game's first run. It cannot know what a player prefers: some want sharp pictures, and some want a cool phone. So give each game a settings menu with the quality level.
 
 [A quality menu for the player](../cookbook/index.md#a-quality-menu-for-the-player) holds the whole code. These rules make it work:
 

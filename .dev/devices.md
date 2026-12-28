@@ -446,7 +446,7 @@ The `physical-sky` plan measures what the physical sky costs, for [D-143](decisi
 
 - The `vegetation` plan times Creek and the forest demo at every preset on each GPU path, for the
   vegetation budgets ([D-241](decisions/D-241-vegetation-foundation.md)). Each page fixes
-  its path and its preset with `?gpu=` and `?preset=`, so the start-up check cannot lower either.
+  its path and its preset with `?gpu=` and `?preset=`, so the calibration cannot change either.
 - The page starts the demo live and waits for its first frame. It then measures five seconds.
   `engine.measure()` gives the frame interval and the CPU time per frame of each thread and phase.
   It gives the GPU time with its parts, the engine's memory and the JavaScript heap.
@@ -503,7 +503,7 @@ The `physical-sky` plan measures what the physical sky costs, for [D-143](decisi
 
 - The `terrain` plan times the terrain demo at every preset that each GPU path draws, for the
   terrain add-on's cost per preset ([D-152](decisions/D-152-terrain.md)). Each page fixes its path
-  and its preset with `?gpu=` and `?preset=`, so the start-up check cannot lower either.
+  and its preset with `?gpu=` and `?preset=`, so the calibration cannot change either.
 - The page is the one that the vegetation plan uses. It starts the demo live, waits for its first
   frame, measures five seconds, and then reads the stats overlay for the triangles and the GPU's
   memory. It reports the frame interval, the CPU time per frame, the GPU time per pass and the
@@ -676,7 +676,7 @@ The `physical-sky` plan measures what the physical sky costs, for [D-143](decisi
 ## The warm-up time plan
 
 - The `warm-up-time` plan closes T-26, for [D-13](decisions/D-13-shader-variants.md) and the loading screens guide. The page (`tests/pages/warm-up-time.html`) starts a sketch on a canvas that fills the window, at the preset that the engine chooses.
-- Each load reports its pipeline wait: the warm-up, `load.warmUpMs`, plus the first draw, `load.firstDrawMs`. Where the browser cannot compile WebGL2 programs in the background, the warm-up is about 0 and the first draw waits for the compiles. Each load also reports the time from `createEngine` until the GPU finished the first frame, from the engine's own record, and the time until `createEngine` resolved. On a first visit with `?preset-check=before-play`, `createEngine` waits for the preset check, which runs after the first frame. With the check during play, the default, `createEngine` resolves after the setup. The iPad still owes a first-visit run of this timing; D-13's iPad figures are from before it.
+- Each load reports its pipeline wait: the warm-up, `load.warmUpMs`, plus the first draw, `load.firstDrawMs`. Where the browser cannot compile WebGL2 programs in the background, the warm-up is about 0 and the first draw waits for the compiles. Each load also reports the time from `createEngine` until the GPU finished the first frame, from the engine's own record, and the time until `createEngine` resolved. On a first visit, `createEngine` waits for the [calibration](../docs/concepts/quality-presets.md#the-calibration), which runs after the first frame. On a repeat visit, and where the scene names later work, it resolves after the setup. The iPad still owes a first-visit run of this timing; D-13's iPad figures are from before it.
 - The plan loads each benchmark scene at its own count and each demo, on each GPU path. The first two loads are first visits. They take `?shaders=fresh`, which gives each shader's text a new comment, so the browser cannot reuse programs that it compiled before. They also take `?check=fresh`, so the preset check measures again. Then two loads take the shaders as they ship and the preset check's stored result, as repeat visits do. The last of them reuses what the browser compiled for the first.
 - A fresh comment stops the browser's cache of compiled programs, which keys on the shader's text. A GPU driver may still keep compiled code of its own.
 - The phone runs it with `bun tests/real-browsers.ts --plan warm-up-time --allow-no-webgpu --android chrome`, and the iPad with `--lan ipad-safari`.

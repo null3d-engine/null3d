@@ -374,7 +374,7 @@ A scene that looks right and runs well in one setup can fail in another. Before 
 | `?gpu=webgpu&direct=on` | WebGPU with direct draws, which holds more memory on some devices |
 | `?gpu=compat` | WebGPU's compatibility mode, with fewer features |
 | `?gpu=webgl2` | WebGL2, where the CPU culls and the draw calls cost more |
-| `?preset=low` to `?preset=ultra` | Each quality preset. High and Ultra in compatibility mode run at Medium. With no preset, the start-up check picks one |
+| `?preset=low` to `?preset=ultra` | Each quality preset. High and Ultra in compatibility mode run at Medium. With no preset, the engine picks one, and a first run calibrates it |
 
 Follow these rules when you measure:
 
