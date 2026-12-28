@@ -32,7 +32,7 @@ function leaned(positions: readonly number[]): Float32Array {
 }
 
 export default defineSketch((ctx) => {
-	const { scene, materials, geometry, textures } = ctx;
+	const { scene, materials, geometry, textures, engine } = ctx;
 	const arrays = pineArrays(0);
 	const positions = leaned(arrays.positions);
 	const bounds = boundsOf(positions);
@@ -102,7 +102,7 @@ export default defineSketch((ctx) => {
 	trees.scales.set([HEIGHT, HEIGHT, HEIGHT]);
 	trees.markDirty();
 	const cards = createImpostors(
-		{ scene, materials, geometry },
+		{ scene, materials, geometry, engine },
 		{
 			color,
 			surface,

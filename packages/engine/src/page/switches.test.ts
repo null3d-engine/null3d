@@ -42,6 +42,7 @@ describe('parseSwitches', () => {
 			occlusionCheck: true,
 			skinning: 'vertex',
 			indexInstances: false,
+			noVertexTextures: false,
 			direct: 'auto',
 			shadowDepthBits: 16,
 			derivedCache: true,

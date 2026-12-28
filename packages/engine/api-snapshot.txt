@@ -644,6 +644,7 @@ export interface EngineCapabilities {
 	sceneColorRounding: 'nearest' | 'toward-zero' | null;
 	threaded: boolean;
 	tier: Tier;
+	vertexTextures: boolean;
 }
 
 export type EngineDebugView = (typeof ENGINE_DEBUG_VIEWS)[number];

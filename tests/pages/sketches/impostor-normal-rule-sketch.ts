@@ -11,7 +11,7 @@ const TOWARD = -0.6;
 const SIDE = 40;
 
 export default defineSketch((ctx) => {
-	const { scene, materials, geometry, textures, post } = ctx;
+	const { scene, materials, geometry, textures, post, engine } = ctx;
 	const params = new URL(import.meta.url).searchParams;
 	scene.setBackground('#000000');
 	post.set({ toneMapping: 'none', ao: false });
@@ -34,7 +34,7 @@ export default defineSketch((ctx) => {
 		});
 	const mask = params.get('part') === 'solid' ? 0 : 1;
 	createImpostors(
-		{ scene, materials, geometry },
+		{ scene, materials, geometry, engine },
 		{
 			color: filled([200, 200, 200, byte(TOWARD)], 'srgb'),
 			surface: filled([byte(ACROSS), byte(0), 128, 255], 'linear'),

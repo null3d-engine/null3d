@@ -52,7 +52,7 @@ function crown() {
 }
 
 export default defineSketch((ctx) => {
-	const { scene, materials, geometry, textures, post, render } = ctx;
+	const { scene, materials, geometry, textures, post, render, engine } = ctx;
 	const params = new URL(import.meta.url).searchParams;
 	const number = (name: string, or: number) => Number(params.get(name) ?? or);
 	const lamp = params.get('lamp');
@@ -167,7 +167,7 @@ export default defineSketch((ctx) => {
 	const surface = texture(bake.surface, 'linear');
 	for (const [positions, tint] of stands)
 		createImpostors(
-			{ scene, materials, geometry },
+			{ scene, materials, geometry, engine },
 			{
 				color,
 				surface,

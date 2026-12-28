@@ -2,6 +2,8 @@ import { describe, expect, test } from 'bun:test';
 import type { InstanceBatch, MeshArrays, Texture } from '@null3d/engine';
 import type { ImpostorLeafLight } from './bake';
 import { createImpostors, ImpostorBatch, type ImpostorContext } from './batch';
+import cardsShader from './cards.wgsl';
+import cardsFlatShader from './cards-flat.wgsl';
 import type { OctahedralAtlas } from './octahedral';
 import { encodeImpostorSurface } from './surface';
 
@@ -31,11 +33,15 @@ function fakeBatch(count: number) {
 }
 
 /** A context whose factories record what they were given, over a stand-in batch. */
-function fakeContext(count: number) {
+function fakeContext(
+	count: number,
+	engine: ImpostorContext['engine'] = { capabilities: { vertexTextures: true } },
+) {
 	const batch = fakeBatch(count);
 	const seen: {
 		sheets: MeshArrays[];
 		drawn?: unknown;
+		wgsl?: unknown;
 		levels?: { mesh: unknown; error: number }[];
 		uniformCells?: readonly number[];
 		uniformOffset?: readonly number[];
@@ -58,6 +64,7 @@ function fakeContext(count: number) {
 		} as unknown as ImpostorContext['scene'],
 		materials: {
 			shader: (options: {
+				wgsl?: unknown;
 				uniforms?: {
 					cells?: readonly number[];
 					offset?: readonly number[];
@@ -70,6 +77,7 @@ function fakeContext(count: number) {
 				castsStill?: boolean;
 				doubleSided?: boolean;
 			}) => {
+				seen.wgsl = options.wgsl;
 				seen.uniformCells = options.uniforms?.cells;
 				seen.uniformOffset = options.uniforms?.offset;
 				seen.leafMask = options.uniforms?.leafMask;
@@ -101,6 +109,7 @@ function fakeContext(count: number) {
 				} as never;
 			},
 		},
+		engine,
 	};
 	return { ctx, batch, seen };
 }
@@ -133,6 +142,46 @@ function cardsOf(
 		...more,
 	});
 	return { cards, batch, seen };
+}
+
+/** The WGSL of each function in a source, without comments. */
+function functionsOf(source: string): Map<string, string> {
+	const text = source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '');
+	const fn = /\bfn\s+([A-Za-z_]\w*)\s*\([^)]*\)(?:\s*->\s*[^{]+)?\{/g;
+	const found = new Map<string, string>();
+	for (let match = fn.exec(text); match; match = fn.exec(text)) {
+		let i = fn.lastIndex;
+		let depth = 1;
+		while (i < text.length && depth > 0) {
+			if (text[i] === '{') depth++;
+			else if (text[i] === '}') depth--;
+			i++;
+		}
+		found.set(match[1] as string, text.slice(fn.lastIndex, i - 1));
+	}
+	return found;
+}
+
+/** The texture built-in calls that `start` can reach through calls. */
+function vertexTextureCalls(source: string, start = 'vertexOffset'): string[] {
+	const fns = functionsOf(source);
+	const bodies: string[] = [];
+	const seen = new Set<string>();
+	const queue = [start];
+	while (queue.length > 0) {
+		const name = queue.pop() as string;
+		if (seen.has(name)) continue;
+		seen.add(name);
+		const body = fns.get(name);
+		if (body === undefined) continue;
+		bodies.push(body);
+		for (const call of body.matchAll(/\b([A-Za-z_]\w*)\s*\(/g))
+			if (fns.has(call[1] as string)) queue.push(call[1] as string);
+	}
+	const calls = new Set<string>();
+	for (const body of bodies)
+		for (const call of body.matchAll(/\b(texture[A-Z]\w*)\s*\(/g)) calls.add(call[1] as string);
+	return [...calls].sort();
 }
 
 describe('createImpostors', () => {
@@ -223,6 +272,64 @@ describe('createImpostors', () => {
 		expect(1 / (seen.levels?.[0]?.error as number)).toBeCloseTo(40, 6);
 		// The engine plans no levels for the sheets, since the shader shapes them.
 		expect(seen.sheets.map((sheet) => sheet.levels)).toEqual([false, false]);
+	});
+
+	test('draws flat cards where a vertex shader cannot read a texture, as on Adreno WebGPU', () => {
+		const engine = { capabilities: { vertexTextures: false } };
+		const { ctx, seen } = fakeContext(1, engine);
+		createImpostors(ctx, {
+			color: {} as Texture,
+			surface: {} as Texture,
+			atlas: ATLAS,
+			positions: [0, 0, 0],
+			size: [2, 3],
+			depth: 4,
+		});
+		expect(seen.wgsl).toBe(cardsFlatShader);
+		expect(seen.wgsl).not.toBe(cardsShader);
+		expect(seen.drawn).toMatchObject({ corners: 4 });
+		expect(seen.sheets).toHaveLength(1);
+		expect(seen.levels).toBeUndefined();
+	});
+
+	test('keeps relief-shaped cards where the GPU reads textures in its vertex stage', () => {
+		{
+			const { ctx, seen } = fakeContext(1, { capabilities: { vertexTextures: true } });
+			createImpostors(ctx, {
+				color: {} as Texture,
+				surface: {} as Texture,
+				atlas: ATLAS,
+				positions: [0, 0, 0],
+				size: [2, 3],
+				depth: 4,
+			});
+			expect(seen.wgsl).toBe(cardsShader);
+			expect(seen.drawn).toMatchObject({ corners: 81 });
+			expect(seen.levels).toHaveLength(1);
+		}
+	});
+
+	test('keeps cards-flat.wgsl equal to cards.wgsl without its relief blocks', async () => {
+		const dir = import.meta.dir;
+		const full = await Bun.file(`${dir}/cards.wgsl`).text();
+		const flat = await Bun.file(`${dir}/cards-flat.wgsl`).text();
+		const stripped = full
+			.replace(/[ \t]*\/\/ <relief>\n[\s\S]*?[ \t]*\/\/ <\/relief>\n/g, '')
+			.replace(/\n{3,}/g, '\n\n');
+		expect(flat).toBe(stripped);
+		// No texture function is reachable from the vertex stage, as Adreno WebGPU cannot compile one.
+		expect(vertexTextureCalls(flat)).toEqual([]);
+		// A shared module could hide a vertex texture read from this scan.
+		expect(flat).not.toMatch(/^\s*#import\b/m);
+	});
+
+	test('finds texture reads reachable from the vertex stage, through calls too', async () => {
+		const full = await Bun.file(`${import.meta.dir}/cards.wgsl`).text();
+		expect(vertexTextureCalls(full)).toContain('textureSampleLevel');
+		const nested = `fn helper(d: vec2f) -> vec4f { return textureSampleGrad(tex, s, d, d, d); }
+fn onlyFragment(d: vec2f) -> vec4f { return textureSample(tex, s, d); }
+fn vertexOffset(i: VertexInput) -> vec3f { let _ = helper(i.uv); return vec3f(0.0); }`;
+		expect(vertexTextureCalls(nested)).toEqual(['textureSampleGrad']);
 	});
 
 	test('keeps one flat quad for a painted picture and for a card that blends', () => {

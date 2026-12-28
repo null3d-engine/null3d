@@ -96,7 +96,7 @@ export default defineSketch((ctx) => {
 		const texture = (from: typeof bake.color, colorSpace: 'srgb' | 'linear') =>
 			textures.fromData({ ...from, colorSpace, wrap: 'clamp', mipmaps: true });
 		createImpostors(
-			{ scene, materials, geometry },
+			{ scene, materials, geometry, engine },
 			{
 				color: texture(bake.color, 'srgb'),
 				surface: texture(bake.surface, 'linear'),

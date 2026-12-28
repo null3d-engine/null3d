@@ -140,7 +140,7 @@ function lathe(rings: readonly (readonly [number, number])[], lean: number, side
 }
 
 export default defineSketch((ctx) => {
-	const { scene, materials, geometry, textures, post } = ctx;
+	const { scene, materials, geometry, textures, post, engine } = ctx;
 	const params = new URL(import.meta.url).searchParams;
 	const kind = params.get('shape') ?? 'slim';
 	const shadow = params.get('show') === 'shadow';
@@ -263,7 +263,7 @@ export default defineSketch((ctx) => {
 			mipmaps: params.get('levels') !== 'off',
 		});
 	const cards = createImpostors(
-		{ scene, materials, geometry },
+		{ scene, materials, geometry, engine },
 		{
 			color: texture(bake.color, 'srgb'),
 			surface: texture(bake.surface, 'linear'),

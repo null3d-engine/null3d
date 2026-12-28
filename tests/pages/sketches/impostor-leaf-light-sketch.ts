@@ -91,7 +91,7 @@ function trunk(): Part {
 }
 
 export default defineSketch((ctx) => {
-	const { scene, materials, geometry, textures, post } = ctx;
+	const { scene, materials, geometry, textures, post, engine } = ctx;
 	const params = new URL(import.meta.url).searchParams;
 	const around = (Number(params.get('sun') ?? 0) * Math.PI) / 180;
 	scene.setBackground('#000000');
@@ -158,7 +158,7 @@ export default defineSketch((ctx) => {
 	const texture = (from: typeof bake.color, colorSpace: 'srgb' | 'linear') =>
 		textures.fromData({ ...from, colorSpace, wrap: 'clamp', mipmaps: true });
 	createImpostors(
-		{ scene, materials, geometry },
+		{ scene, materials, geometry, engine },
 		{
 			color: texture(bake.color, 'srgb'),
 			surface: texture(bake.surface, 'linear'),

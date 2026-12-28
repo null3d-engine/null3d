@@ -293,6 +293,12 @@ export interface Switches {
 	 */
 	indexInstances: boolean;
 	/**
+	 * True when ?vertex-textures=off reports that a vertex shader cannot read a texture, as
+	 * Qualcomm Adreno's WebGPU driver does on the Galaxy S25. Tests force the flat card path with it
+	 * on a GPU whose adapter reports the capability as true.
+	 */
+	noVertexTextures: boolean;
+	/**
 	 * Which WebGPU draw path to take: `?direct=on` forces the direct path and `?direct=off` the
 	 * indirect one, and `auto` takes the start-up probe's measured choice. WebGL2 always draws
 	 * directly.
@@ -706,6 +712,7 @@ function readSwitches(params: SwitchValues): Switches {
 		skinning:
 			oneOf(params.get('skinning'), ['compute', 'full', 'skip', 'narrow'] as const) ?? 'vertex',
 		indexInstances: params.get('instances') === 'index',
+		noVertexTextures: params.get('vertex-textures') === 'off',
 		direct: oneOf(params.get('direct'), ['on', 'off'] as const) ?? 'auto',
 		hideMemoryMaximum: params.get('memory-maximum') === 'hidden',
 		shadowDepthBits: params.get('shadowdepth') === '32' ? 32 : 16,

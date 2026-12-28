@@ -121,6 +121,9 @@ export declare class ImpostorBatch {
 }
 
 export interface ImpostorContext {
+	readonly engine: {
+		readonly capabilities: Pick<EngineCapabilities, 'vertexTextures'>;
+	};
 	readonly geometry: {
 		fromArrays(arrays: MeshArrays): MeshGeometry;
 	};

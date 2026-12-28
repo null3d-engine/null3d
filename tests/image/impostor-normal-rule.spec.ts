@@ -15,12 +15,12 @@ const PAGE_MS = 180_000;
 const SIZE = 64;
 
 /** The linear light of the middle pixel of the card with these switches. */
-async function light(page: Page, gpu: string, switches: string) {
+async function light(page: Page, gpu: string, switches: string, pageSwitches = '') {
 	const sketch = encodeURIComponent(
 		`/tests/pages/sketches/impostor-normal-rule-sketch.ts?${switches}`,
 	);
 	await page.goto(
-		`/tests/pages/image.html?gpu=${gpu}&hold=0&preset=high&size=${SIZE}x${SIZE}&sketch=${sketch}`,
+		`/tests/pages/image.html?gpu=${gpu}&hold=0&preset=high&size=${SIZE}x${SIZE}${pageSwitches}&sketch=${sketch}`,
 	);
 	const frame = await pageResult<Frame>(page, PAGE_MS);
 	expect(frame.error).toBeUndefined();
@@ -50,3 +50,15 @@ for (const gpu of ['webgpu', 'compat', 'webgl2'])
 		expect.soft(lit['leaf right']).toBeLessThan(0.05);
 		expect.soft(lit['solid right']).toBeGreaterThan(0.1);
 	});
+
+test('impostor-normal-rule: the flat card shader draws the same picture on every tier', async ({
+	page,
+}) => {
+	test.setTimeout(PAGE_MS * 4);
+	for (const gpu of ['webgpu', 'compat', 'webgl2']) {
+		const relief = await light(page, gpu, 'sun=right');
+		// ?vertex-textures=off forces the flat card shader that Adreno WebGPU draws with.
+		const flat = await light(page, gpu, 'sun=right', '&vertex-textures=off');
+		expect(flat, `${gpu} flat light`).toBeCloseTo(relief, 6);
+	}
+});

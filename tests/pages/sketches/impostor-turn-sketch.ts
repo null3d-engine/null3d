@@ -30,7 +30,7 @@ function pineMesh(arrays: {
 }
 
 export default defineSketch(async (ctx) => {
-	const { scene, materials, geometry, textures } = ctx;
+	const { scene, materials, geometry, textures, engine } = ctx;
 	const arrays = pineArrays(0);
 	scene.setBackground('#20262f');
 	const params = new URL(import.meta.url).searchParams;
@@ -106,7 +106,7 @@ export default defineSketch(async (ctx) => {
 	}
 	trees.markDirty();
 	const cards = createImpostors(
-		{ scene, materials, geometry },
+		{ scene, materials, geometry, engine },
 		{
 			color,
 			surface,
