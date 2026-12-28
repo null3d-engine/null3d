@@ -73,6 +73,11 @@ for (const gpu of ['webgpu', 'compat', 'webgl2'])
 		test(`a cover of 1 leaves no gap in the sky or in the shade of ${way} on ${gpu}`, async ({
 			page,
 		}) => {
+			if (way === 'a marched layer, as a guard')
+				test.skip(
+					test.info().project.name.includes('swiftshader'),
+					'a software GPU takes minutes over each marched cloud page; the image tests check it',
+				);
 			test.setTimeout(PAGE_MS * 5);
 			const sky = (query: string) =>
 				pixels(page, gpu, steps, query + keys, (red, _, blue) => blue / Math.max(red, 1e-3));

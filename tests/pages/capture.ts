@@ -35,6 +35,13 @@ function difference(a: Uint8Array, b: Uint8Array): number {
 async function framesWhileAway(engine: Engine): Promise<number[]> {
 	const { pixels: before } = await engine.captureFrame();
 	const differs = async () => difference(before, (await engine.captureFrame()).pixels);
+	const ready = new Promise<void>((resolve) => {
+		const off = engine.onGpuChange((state) => {
+			if (state !== 'ready') return;
+			off();
+			resolve();
+		});
+	});
 	engine.simulateGpuLoss();
 	const shares = await Promise.all(
 		AWAY_MS.map(async (wait) => {
@@ -42,6 +49,9 @@ async function framesWhileAway(engine: Engine): Promise<number[]> {
 			return differs();
 		}),
 	);
+	// A slow software device must finish a frame before the second loss, or the loss rule
+	// reads that frame as a hang at the lowest quality level and ends the engine.
+	await ready;
 	engine.setPaused(true);
 	engine.simulateGpuLoss();
 	setTimeout(() => engine.setPaused(false), PAUSED_MS);
