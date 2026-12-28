@@ -83,8 +83,8 @@ run('bloom-walk', async () => {
 	const before = textures;
 	const start = made.length;
 	for (let k = 2; k <= STEPS; k++) await step(k);
-	// Up again and down, as the adaptive scale goes in play.
-	for (const scale of [0.995, 0.5]) await glowAt(scale);
+	// Up again, as the adaptive scale goes in play; the walk already went down.
+	await glowAt(0.995);
 	const walked = textures - before;
 	await engine.destroy();
 	return { before, walked, captured: capturedTextures, steps, made: made.slice(start) };
