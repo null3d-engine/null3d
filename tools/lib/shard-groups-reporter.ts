@@ -6,6 +6,13 @@ import { relative } from 'node:path';
 import { groupsOf, type Suite, type TestCase } from './shard-groups.ts';
 import { GROUP_LINE } from './shard-times.ts';
 
+/** The error that Playwright reports when a test file fails to load. */
+interface TestError {
+	message?: string;
+	value?: string;
+	stack?: string;
+}
+
 /** The field of Playwright's configuration that the lines read. */
 interface FullConfig {
 	rootDir: string;
@@ -31,5 +38,9 @@ export default class ShardGroupsReporter {
 				for (const test of group) lines.push(listLine(config, test));
 			}
 		process.stdout.write(`${lines.join('\n')}\n`);
+	}
+
+	onError(error: TestError): void {
+		process.stderr.write(`${error.message ?? error.value ?? error.stack ?? String(error)}\n`);
 	}
 }
