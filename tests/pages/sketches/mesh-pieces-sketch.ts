@@ -15,6 +15,19 @@ import { GltfBuilder, type GltfJson } from '../lib/gltf-files';
 
 const params = new URL(import.meta.url).searchParams;
 const PIECES = params.get('pieces') === '1';
+/** The smaller copy counts that the software GPU draws. */
+const LITE = params.has('lite');
+const FINE = [128, 64];
+const COARSE = [40, 20];
+const COUNTS = LITE
+	? ([
+			['single', 16],
+			['double', 8],
+		] as const)
+	: ([
+			['single', 60],
+			['double', 24],
+		] as const);
 /** Frames after a move before 'turned': a pipelined engine draws a frame or two behind the sketch. */
 const TURN_FRAMES = 3;
 /** The fine rock's error, which switches its coarser level in about 12 m out at the picture's size. */
@@ -119,8 +132,8 @@ function rockFile(): Uint8Array {
 			},
 		}),
 	});
-	const fine = rock(128, 64);
-	const coarse = rock(40, 20);
+	const fine = rock(FINE[0] as number, FINE[1] as number);
+	const coarse = rock(COARSE[0] as number, COARSE[1] as number);
 	const sides = [
 		{ name: 'single', doubleSided: false, color: [0.62, 0.55, 0.45, 1] },
 		{ name: 'double', doubleSided: true, color: [0.4, 0.5, 0.62, 1] },
@@ -184,16 +197,19 @@ export default defineSketch(async ({ scene, geometry, assets, quality, page }) =
 			const { positions, normals, indices } = rock(around, rings);
 			return { positions, normals, indices: Array.from(indices) };
 		};
-		const fine = geometry.fromArrays({ ...arrays(128, 64), levels: false });
-		const coarse = geometry.fromArrays({ ...arrays(40, 20), levels: false });
+		const fine = geometry.fromArrays({
+			...arrays(FINE[0] as number, FINE[1] as number),
+			levels: false,
+		});
+		const coarse = geometry.fromArrays({
+			...arrays(COARSE[0] as number, COARSE[1] as number),
+			levels: false,
+		});
 		fine.setLevels([{ mesh: coarse, error: LOD_ERROR }]);
 		return fine;
 	};
 	const whole = PIECES ? undefined : wholeRock();
-	for (const [side, count] of [
-		['single', 60],
-		['double', 24],
-	] as const) {
+	for (const [side, count] of COUNTS) {
 		const node = file.find(side);
 		if (!node?.material) throw new Error(`no ${side} rock`);
 		const mesh = PIECES ? node.mesh : whole;

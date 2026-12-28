@@ -6,6 +6,7 @@
 // empty measure. A file's house that too few copies draw must draw whole: the same triangles and
 // draws as the house without pieces.
 import { expect, test } from '@playwright/test';
+import { SOFTWARE_GPU } from '../lib/matrix.ts';
 import { testInOwnBrowser } from '../lib/own-browser.ts';
 import { pageResult } from '../lib/page-result.ts';
 
@@ -33,17 +34,19 @@ const PATHS = [
 ] as const;
 
 const SCENES = [
-	{ name: "a file's rock field", query: '', culls: true },
-	{ name: 'a village of one house made in code', query: '&scene=houses', culls: true },
+	{ name: "a file's rock field", query: '', culls: true, lite: true },
+	{ name: 'a village of one house made in code', query: '&scene=houses', culls: true, lite: false },
 	{
 		name: "a village of a file's house copied in code",
 		query: '&scene=houses&file=1',
 		culls: true,
+		lite: false,
 	},
 	{
 		name: "a village of a file's house that too few copies draw",
 		query: '&scene=houses&file=1&copies=8',
 		culls: false,
+		lite: false,
 	},
 ] as const;
 
@@ -53,7 +56,8 @@ for (const scene of SCENES)
 			`copies that cull their mesh's pieces draw the whole mesh's picture in ${scene.name} on ${path.name}`,
 			async ({ page }) => {
 				test.setTimeout(PAGE_MS);
-				await page.goto(`mesh-pieces.html?${path.query}${scene.query}`);
+				const lite = SOFTWARE_GPU && scene.lite ? '&lite=1' : '';
+				await page.goto(`mesh-pieces.html?${path.query}${scene.query}${lite}`);
 				const result = await pageResult<PiecesResult>(page, PAGE_MS);
 				console.log(`mesh pieces in ${scene.name} on ${path.name}: ${JSON.stringify(result)}`);
 				expect(result.error).toBeUndefined();

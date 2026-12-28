@@ -20,6 +20,8 @@ import { VIEWS as ROCK_VIEWS } from './sketches/mesh-pieces-sketch';
 
 const params = new URLSearchParams(location.search);
 const HOUSES = params.get('scene') === 'houses';
+/** A smaller rock field and picture, for the slower software GPU. */
+const LITE = params.has('lite');
 const VIEWS = HOUSES ? HOUSE_VIEWS : ROCK_VIEWS;
 /** True when the side with pieces waits for them: a village whose copies pay for them. */
 const WAITS = HOUSES && !params.has('copies');
@@ -43,13 +45,13 @@ const PLAN_WAITS = 40;
 async function start(pieces: boolean): Promise<Engine> {
 	document.querySelector('canvas')?.remove();
 	const canvas = document.createElement('canvas');
-	canvas.style.width = '320px';
-	canvas.style.height = '180px';
+	canvas.style.width = `${LITE ? 192 : 320}px`;
+	canvas.style.height = `${LITE ? 108 : 180}px`;
 	document.body.prepend(canvas);
 	const sketch = HOUSES
 		? new URL('./sketches/mesh-facing-pieces-sketch.ts', import.meta.url)
 		: new URL('./sketches/mesh-pieces-sketch.ts', import.meta.url);
-	sketch.search = `?pieces=${pieces ? 1 : 0}`;
+	sketch.search = `?pieces=${pieces ? 1 : 0}${LITE ? '&lite=1' : ''}`;
 	for (const name of ['file', 'copies']) {
 		const value = params.get(name);
 		if (HOUSES && value !== null) sketch.searchParams.set(name, value);
