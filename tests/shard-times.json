@@ -438,7 +438,7 @@
 				"the animator switches a layer with an inertial transition, sketch on the main thread": 8
 			},
 			"ao-shade.spec.ts": {
-				"ambient occlusion draws no blots through a long lens on thin blades on compat": 12,
+				"ambient occlusion draws no blots through a long lens on thin blades on compat": 54,
 				"ambient occlusion draws no blots through a long lens on thin blades on webgl2": 12,
 				"ambient occlusion draws no blots through a long lens on thin blades on webgpu": 46,
 				"ambient occlusion draws no dark dots at the image's edges on compat": 102,
@@ -539,7 +539,7 @@
 				"an effect's level of the glow keeps its width at a scale of 0.5 on webgpu": 70,
 				"an effect's level of the glow keeps its width at a scale of 0.6 on compat": 30,
 				"an effect's level of the glow keeps its width at a scale of 0.6 on webgl2": 30,
-				"an effect's level of the glow keeps its width at a scale of 0.6 on webgpu": 30,
+				"an effect's level of the glow keeps its width at a scale of 0.6 on webgpu": 74,
 				"an effect's level of the glow keeps its width at a scale of 0.75 on compat": 30,
 				"an effect's level of the glow keeps its width at a scale of 0.75 on webgl2": 30,
 				"an effect's level of the glow keeps its width at a scale of 0.75 on webgpu": 30,
@@ -713,7 +713,7 @@
 				"the cloth add-on’s frames allocate nothing one at a time": 15
 			},
 			"cloth-life.spec.ts": {
-				"cloth follows its pole and gives back what it took, on gpu=compat&threads=off, with shared memory": 0,
+				"cloth follows its pole and gives back what it took, on gpu=compat&threads=off, with shared memory": 38,
 				"cloth follows its pole and gives back what it took, on gpu=webgl2, with shared memory": 42,
 				"cloth follows its pole and gives back what it took, on gpu=webgl2, without shared memory": 43,
 				"cloth follows its pole and gives back what it took, on gpu=webgpu, with shared memory": 40,
@@ -775,11 +775,11 @@
 				"cloud-grain: the settled layered clouds match the reference on webgpu": 0
 			},
 			"cloud-light.spec.ts": {
-				"a gray deck at noon has no patches with hard edges on compat": 0,
+				"a gray deck at noon has no patches with hard edges on compat": 51,
 				"a gray deck at noon has no patches with hard edges on webgl2": 37,
 				"a gray deck at noon has no patches with hard edges on webgpu": 60,
 				"a sun on the horizon draws no bright patches on dark clouds on compat": 41,
-				"a sun on the horizon draws no bright patches on dark clouds on webgl2": 0,
+				"a sun on the horizon draws no bright patches on dark clouds on webgl2": 41,
 				"a sun on the horizon draws no bright patches on dark clouds on webgpu": 72,
 				"a thin sheet between two layers keeps the shade of the upper one on compat": 90,
 				"a thin sheet between two layers keeps the shade of the upper one on webgl2": 162,
@@ -804,7 +804,7 @@
 				"a layer without clouds takes no light under a 60 degree sun on webgl2": 20,
 				"a layer without clouds takes no light under a 60 degree sun on webgpu": 32,
 				"clouds shade land with soft sun shadows as land with hard ones on webgl2": 0,
-				"clouds shade land with soft sun shadows as land with hard ones on webgpu": 0,
+				"clouds shade land with soft sun shadows as land with hard ones on webgpu": 32,
 				"clouds shade the land under a 15 degree sun on webgl2": 20,
 				"clouds shade the land under a 15 degree sun on webgpu": 32,
 				"clouds shade the land under a 60 degree sun on webgl2": 20,
@@ -2558,7 +2558,7 @@
 				"demo-subsurface on webgl2": 13,
 				"demo-subsurface on webgpu": 19,
 				"demo-terrain on compat": 8,
-				"demo-terrain on webgl2": 7,
+				"demo-terrain on webgl2": 45,
 				"demo-terrain on webgpu": 60,
 				"demo-time-of-day on compat": 9,
 				"demo-time-of-day on webgl2": 5,
@@ -4987,7 +4987,7 @@
 				"the effect that comes back draws as it did before, on webgl2": 3,
 				"the effect that comes back draws as it did before, on webgpu": 9,
 				"the fold that comes back draws as it did before, on webgl2": 8,
-				"the fold that comes back draws as it did before, on webgpu": 35,
+				"the fold that comes back draws as it did before, on webgpu": 78,
 				"the group that comes back draws as it did before, on webgl2": 12,
 				"the group that comes back draws as it did before, on webgpu": 19,
 				"the pass that comes back draws as it did before, on webgl2": 3,
@@ -6644,7 +6644,7 @@
 				"a visit draws the sun's edges that it asks for, whatever the last one stored, on webgpu-compat": 150,
 				"soft edges turn on and off during play on webgl2": 41,
 				"soft edges turn on and off during play on webgpu": 138,
-				"soft edges turn on and off during play on webgpu-compat": 46
+				"soft edges turn on and off during play on webgpu-compat": 102
 			},
 			"splats-stream.spec.ts": {
 				"a splat stream draws before its whole cloud arrives, and carries no hole": 32
@@ -7094,9 +7094,12 @@
 				"a fall leaves the river before it in sight, on webgpu, straight": 40
 			},
 			"water-foam-amount.spec.ts": {
-				"white water covers as much of the water close by as far off, on compat": 108,
-				"white water covers as much of the water close by as far off, on webgl2": 102,
-				"white water covers as much of the water close by as far off, on webgpu": 180
+				"white water covers as much of the water at 14 m as far off, on compat": 114,
+				"white water covers as much of the water at 14 m as far off, on webgl2": 96,
+				"white water covers as much of the water at 14 m as far off, on webgpu": 84,
+				"white water covers as much of the water at 3 m as far off, on compat": 126,
+				"white water covers as much of the water at 3 m as far off, on webgl2": 53,
+				"white water covers as much of the water at 3 m as far off, on webgpu": 108
 			},
 			"water-foam-default.spec.ts": {
 				"a share of foam lies behind the stone and narrows in the open wake, on compat": 25,
@@ -7111,7 +7114,7 @@
 				"foam round a stone is white water in a current and flecks on a lake, on compat": 168,
 				"foam round a stone is white water in a current and flecks on a lake, on webgl2": 120,
 				"foam round a stone is white water in a current and flecks on a lake, on webgpu": 246,
-				"opacity thins white water and flecks alike, and zero leaves clear water, on compat": 25,
+				"opacity thins white water and flecks alike, and zero leaves clear water, on compat": 57,
 				"opacity thins white water and flecks alike, and zero leaves clear water, on webgl2": 20,
 				"opacity thins white water and flecks alike, and zero leaves clear water, on webgpu": 40
 			},
