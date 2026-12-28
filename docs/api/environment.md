@@ -638,8 +638,8 @@ Without `liveBounce`, a probe stores how much of the sky it sees, but not where.
 
 `bakeProbes` counts the light of the scene's lamps and glowing surfaces. Create the lights and set the materials before the bake. No option turns them on, and no preset turns them off while a probe bake runs.
 
-- A visible point, spot, rectangle or tube light gives its direct light to every front surface that a ray hits, with the distance falloff, range window, cone and penumbra, and rectangle or tube form factor that the screen's shading uses. A point or spot light with `castShadows` casts shadow rays from the hit, so a wall hides its bounce.
-- A standard material sends out its constant `emissive` color times `emissiveIntensity` from its front faces, even with no `albedo` callback.
+- A visible point, spot, rectangle or tube light gives its direct light to every front surface that a ray hits, with the distance falloff, range window, cone and penumbra, and rectangle or tube form factor that the screen's shading uses. The bake casts a visibility ray from each hit for every local light, whether or not its screen shadows are on, and to the center of a rectangle or tube light, so a wall between a lamp and a surface hides its bounce.
+- A standard material sends out its constant `emissive` color times `emissiveIntensity` from its front faces, even with no `albedo` callback. A glowing surface counts only when a probe's own ray meets its front face, so a wall hides it too.
 - `albedo` gives the color that reflects the lamps' light. Without it, the grid holds no reflected lamp or environment bounce.
 
 In a grid with `liveBounce`, the lamp and emissive bounce stays fixed while the sky and sun scale only the white-sky bounce. A plain grid adds both into its coefficients. On a live grid, screen-space bounce light then bounces the result further.

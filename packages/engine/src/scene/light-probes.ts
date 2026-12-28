@@ -2,7 +2,6 @@ import { DEV } from '../errors/checks';
 import { EngineError } from '../errors/engine-error';
 import { raiseWarning } from '../errors/warn';
 import {
-	FLAG_CAST_SHADOWS,
 	FLAG_VISIBLE,
 	LIGHT_KIND_POINT,
 	LIGHT_KIND_RECT,
@@ -582,8 +581,10 @@ export interface BakeProbesOptions {
 	 * back that share of the environment's light and the direct light of the scene's local lights
 	 * at its normal, as a matte surface does. The bounce sees the whole sky, so the light of a hit
 	 * has no occlusion of its own, unless `liveBounce` is on. The bake counts the direct light of
-	 * the scene's visible point, spot, rectangle and tube lights, with shadow rays for point and
-	 * spot lights that cast shadows, and the constant emissive radiance of standard materials.
+	 * the scene's visible point, spot, rectangle and tube lights, with a visibility ray for every
+	 * local light (the center of an area light) so a wall hides its bounce, and the constant
+	 * emissive radiance of standard materials. A glowing surface counts only where a ray from the
+	 * probe reaches its front face, so a wall hides it as well.
 	 * A ray whose hit has no color gives no reflected bounce light, so a scene without this bakes
 	 * the probes' sky visibility, validity and the constant emissive radiance of its glowing
 	 * surfaces. `normal` is reused from hit to hit, so copy what you keep, and return the same
@@ -761,7 +762,6 @@ export interface ProbeLamp {
 	readonly width: number;
 	readonly height: number;
 	readonly radius: number;
-	readonly castShadows: boolean;
 }
 
 /** A small vector helper, kept local so the bake's hot loops do not depend on engine math objects. */
@@ -998,7 +998,6 @@ export function probeLamp(light: Light, matrix: Float64Array): ProbeLamp | undef
 		width: numbers[LIGHT_VALUE_WIDTH] as number,
 		height: numbers[LIGHT_VALUE_HEIGHT] as number,
 		radius: numbers[LIGHT_VALUE_RADIUS] as number,
-		castShadows: (light.flags & FLAG_CAST_SHADOWS) !== 0,
 	};
 }
 
@@ -1044,9 +1043,7 @@ export class ProbeBake {
 	/** The scene's local lights, as the bake reads them. */
 	private readonly lamps: ProbeLamp[] = [];
 	private lampsRead = false;
-	/** The shadow-casting lamps, by index in `lamps`, and each lamp's place among them or -1. */
-	private readonly shadowLamps: number[] = [];
-	private readonly shadowGroup: number[] = [];
+	/** The number of local lights whose visibility the bake tests from each front hit. */
 	private shadowCount = 0;
 	private shadowRays: Float32Array | undefined;
 	private shadowDistances: Float32Array | undefined;
@@ -1167,15 +1164,9 @@ export class ProbeBake {
 		if (!lights) return;
 		for (const light of lights) {
 			const lamp = probeLamp(light, this.lampMatrix);
-			if (!lamp) continue;
-			this.lamps.push(lamp);
-			if (lamp.castShadows && (lamp.kind === LIGHT_KIND_POINT || lamp.kind === LIGHT_KIND_SPOT)) {
-				this.shadowLamps.push(this.lamps.length - 1);
-				this.shadowGroup.push(this.shadowCount++);
-			} else {
-				this.shadowGroup.push(-1);
-			}
+			if (lamp) this.lamps.push(lamp);
 		}
+		this.shadowCount = this.lamps.length;
 		if (this.shadowCount === 0 || !this.options.albedo) return;
 		const slots = this.samples * this.shadowCount;
 		this.shadowRays = new Float32Array(slots * 6);
@@ -1224,15 +1215,16 @@ export class ProbeBake {
 	}
 
 	/**
-	 * Casts a shadow ray from each front hit toward each shadow-casting lamp, into one batch for the
-	 * probe. A hit before the lamp stops that lamp's light there.
+	 * Casts a shadow ray from each front hit toward each shadow-casting lamp, and to the center of
+	 * each area light, into one batch for the probe. A hit before the lamp stops that lamp's light
+	 * there.
 	 */
 	private castShadowRays(): void {
 		const slots = this.shadowSlots as Int32Array;
 		slots.fill(-1);
 		const rays = this.shadowRays as Float32Array;
 		const countLamps = this.shadowCount;
-		const { distances, points, normals, backFacing, shadowLamps, lamps } = this;
+		const { distances, points, normals, backFacing, lamps } = this;
 		let count = 0;
 		for (let s = 0; s < this.samples; s++) {
 			if ((distances[s] as number) < 0 || backFacing[s] !== 0) continue;
@@ -1246,7 +1238,7 @@ export class ProbeBake {
 			const oy = py + ny * SHADOW_RAY_LIFT;
 			const oz = pz + nz * SHADOW_RAY_LIFT;
 			for (let k = 0; k < countLamps; k++) {
-				const lamp = lamps[shadowLamps[k] as number] as ProbeLamp;
+				const lamp = lamps[k] as ProbeLamp;
 				const hx = lamp.position[0] - px;
 				const hy = lamp.position[1] - py;
 				const hz = lamp.position[2] - pz;
@@ -1388,9 +1380,8 @@ export class ProbeBake {
 			const nz = hitNormal[2] as number;
 			for (let li = 0; li < this.lamps.length; li++) {
 				const lamp = this.lamps[li] as ProbeLamp;
-				const group = this.shadowGroup[li] as number;
-				if (group >= 0 && this.shadowSlots) {
-					const slot = s * this.shadowCount + group;
+				if (this.shadowSlots) {
+					const slot = s * this.shadowCount + li;
 					const ray = this.shadowSlots[slot] as number;
 					if (ray >= 0) {
 						const blocked = (this.shadowDistances as Float32Array)[ray] as number;

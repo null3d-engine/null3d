@@ -981,7 +981,6 @@ function lampOf(kind: number, overrides: Partial<ProbeLamp> = {}): ProbeLamp {
 		width: 1,
 		height: 1,
 		radius: 0.025,
-		castShadows: false,
 		...overrides,
 	};
 }
@@ -1241,6 +1240,101 @@ test('packing a live grid with fixed bounce places the second block without touc
 	}
 });
 
+/**
+ * A closed box room with the probe at [0, 0, -1], and an optional partition at z = 0 between the
+ * probe side and the lamp side. An optional emissive window sits behind the partition at z = 0.5.
+ */
+function twoRoomScene(options: { partition: boolean; lamp?: Light; window?: Material }): Scene {
+	const windowObject = options.window
+		? ({ lightingRole: LIGHTING_MESH, material: options.window } as unknown as QueryTarget)
+		: null;
+	return {
+		litLights: new Set(options.lamp ? [options.lamp] : []),
+		raycastBatchFaces(
+			rays: Float32Array,
+			_options: unknown,
+			hits: RaycastBatchHits,
+			backFacing: Uint8Array,
+		) {
+			const count = rays.length / 6;
+			for (let s = 0; s < count; s++) {
+				const ox = rays[s * 6] as number;
+				const oy = rays[s * 6 + 1] as number;
+				const oz = rays[s * 6 + 2] as number;
+				const dx = rays[s * 6 + 3] as number;
+				const dy = rays[s * 6 + 4] as number;
+				const dz = rays[s * 6 + 5] as number;
+				let near = Number.POSITIVE_INFINITY;
+				let nx = 0;
+				let ny = 0;
+				let nz = 0;
+				let object: QueryTarget | null = null;
+				const hit = (t: number, ax: number, ay: number, az: number, at: QueryTarget | null) => {
+					if (!(t > 1e-6 && t < near)) return;
+					near = t;
+					nx = ax;
+					ny = ay;
+					nz = az;
+					object = at;
+				};
+				if (dx > 0) {
+					const t = (2 - ox) / dx;
+					const y = oy + dy * t;
+					const z = oz + dz * t;
+					if (Math.abs(y) <= 2 && z >= -3 && z <= 2) hit(t, -1, 0, 0, null);
+				}
+				if (dx < 0) {
+					const t = (-2 - ox) / dx;
+					const y = oy + dy * t;
+					const z = oz + dz * t;
+					if (Math.abs(y) <= 2 && z >= -3 && z <= 2) hit(t, 1, 0, 0, null);
+				}
+				if (dy > 0) {
+					const t = (2 - oy) / dy;
+					const x = ox + dx * t;
+					const z = oz + dz * t;
+					if (Math.abs(x) <= 2 && z >= -3 && z <= 2) hit(t, 0, -1, 0, null);
+				}
+				if (dy < 0) {
+					const t = (-2 - oy) / dy;
+					const x = ox + dx * t;
+					const z = oz + dz * t;
+					if (Math.abs(x) <= 2 && z >= -3 && z <= 2) hit(t, 0, 1, 0, null);
+				}
+				if (dz > 0) {
+					const t = (2 - oz) / dz;
+					const x = ox + dx * t;
+					const y = oy + dy * t;
+					if (Math.abs(x) <= 2 && Math.abs(y) <= 2) hit(t, 0, 0, -1, null);
+				}
+				if (dz < 0) {
+					const t = (-3 - oz) / dz;
+					const x = ox + dx * t;
+					const y = oy + dy * t;
+					if (Math.abs(x) <= 2 && Math.abs(y) <= 2) hit(t, 0, 0, 1, null);
+				}
+				if (options.partition && Math.abs(dz) > 1e-9) {
+					const t = -oz / dz;
+					const x = ox + dx * t;
+					const y = oy + dy * t;
+					if (Math.abs(x) <= 2 && Math.abs(y) <= 2) hit(t, 0, 0, -1, null);
+				}
+				if (options.window && dz > 1e-9) {
+					const t = (0.5 - oz) / dz;
+					const x = ox + dx * t;
+					const y = oy + dy * t;
+					if (Math.abs(x) <= 1 && Math.abs(y) <= 1) hit(t, 0, 0, -1, windowObject);
+				}
+				hits.distances[s] = near;
+				backFacing[s] = 0;
+				if (hits.objects) hits.objects[s] = object;
+				hits.points?.set([ox + dx * near, oy + dy * near, oz + dz * near], s * 3);
+				hits.normals?.set([nx, ny, nz], s * 3);
+			}
+		},
+	} as unknown as Scene;
+}
+
 /** A scene whose rays all hit a sphere of radius 1 around the probe, facing inward. */
 function sphereScene(
 	options: { material?: Material; lamp?: Light; blockShadows?: boolean } = {},
@@ -1345,7 +1439,7 @@ test('the bake reflects direct light from a local lamp into the grid', () => {
 	for (let c = 0; c < 3; c++) expect(out[c]).toBeCloseTo(albedo[c]! * (c + 1) * 2 * window, 4);
 });
 
-test('a shadow-casting lamp behind an occluder sends no bounce light', () => {
+test('a lamp behind an occluder sends no bounce light, with or without screen shadows', () => {
 	const values = {
 		[C.LIGHT_VALUE_INTENSITY]: 2,
 		[C.LIGHT_VALUE_RANGE]: 10,
@@ -1357,18 +1451,92 @@ test('a shadow-casting lamp behind an occluder sends no bounce light', () => {
 		samples: 64,
 		albedo: () => albedo,
 	};
-	const shadowing = fakeLight(C.LIGHT_KIND_POINT, values, {
-		flags: C.FLAG_VISIBLE | C.FLAG_CAST_SHADOWS,
-	});
-	const clear = bakeProbes(sphereScene({ lamp: shadowing }), options).finish();
-	expect(clear.coefficients[0]).toBeGreaterThan(0);
-	const blocked = bakeProbes(
-		sphereScene({ lamp: shadowing, blockShadows: true }),
-		options,
-	).finish();
-	expect(blocked.coefficients.every((value) => value === 0)).toBe(true);
-	// A lamp that casts no shadows keeps its light whatever lies between it and the surface.
-	const soft = fakeLight(C.LIGHT_KIND_POINT, values);
-	const unshadowed = bakeProbes(sphereScene({ lamp: soft, blockShadows: true }), options).finish();
-	expect(unshadowed.coefficients[0]).toBeGreaterThan(0);
+	for (const flags of [C.FLAG_VISIBLE, C.FLAG_VISIBLE | C.FLAG_CAST_SHADOWS]) {
+		const lamp = fakeLight(C.LIGHT_KIND_POINT, values, { flags });
+		const clear = bakeProbes(sphereScene({ lamp }), options).finish();
+		expect(clear.coefficients[0]).toBeGreaterThan(0);
+		const blocked = bakeProbes(sphereScene({ lamp, blockShadows: true }), options).finish();
+		expect(blocked.coefficients.every((value) => value === 0)).toBe(true);
+	}
+});
+
+test('a lamp or lit window in the next room sends no bounce through the partition', () => {
+	const tubeMatrix = new Float64Array([0, 1, 0, 0, 0, 0, -1, 0, -1, 0, 0, 0, 0, 0, 1, 1]);
+	const values = { [C.LIGHT_VALUE_RANGE]: 20, [C.LIGHT_VALUE_DECAY]: 0 };
+	const lamps = [
+		[
+			'point',
+			fakeLight(
+				C.LIGHT_KIND_POINT,
+				{ ...values, [C.LIGHT_VALUE_INTENSITY]: 2 },
+				{
+					position: [0, 0, 1],
+				},
+			),
+		],
+		[
+			'spot',
+			fakeLight(
+				C.LIGHT_KIND_SPOT,
+				{
+					...values,
+					[C.LIGHT_VALUE_INTENSITY]: 2,
+					[C.LIGHT_VALUE_ANGLE]: Math.PI / 2,
+					[C.LIGHT_VALUE_PENUMBRA]: 0,
+				},
+				{ position: [0, 0, 1] },
+			),
+		],
+		[
+			'rectangle',
+			fakeLight(
+				C.LIGHT_KIND_RECT,
+				{
+					...values,
+					[C.LIGHT_VALUE_INTENSITY]: 5,
+					[C.LIGHT_VALUE_WIDTH]: 1,
+					[C.LIGHT_VALUE_HEIGHT]: 1,
+				},
+				{ position: [0, 0, 1] },
+			),
+		],
+		[
+			'tube',
+			fakeLight(
+				C.LIGHT_KIND_TUBE,
+				{
+					...values,
+					[C.LIGHT_VALUE_INTENSITY]: 5,
+					[C.LIGHT_VALUE_WIDTH]: 1,
+					[C.LIGHT_VALUE_RADIUS]: 0.05,
+				},
+				{ matrix: tubeMatrix },
+			),
+		],
+	] as const;
+	const options = {
+		box: { min: [0, 0, -1], max: [0.01, 0.01, -0.99] } as const,
+		spacing: 0.01,
+		samples: 256,
+		albedo: () => [0.5, 0.5, 0.5] as const,
+	};
+	for (const [name, lamp] of lamps) {
+		const open = bakeProbes(twoRoomScene({ partition: false, lamp }), options).finish();
+		expect(
+			open.coefficients.some((value) => value > 0),
+			name,
+		).toBe(true);
+		const blocked = bakeProbes(twoRoomScene({ partition: true, lamp }), options).finish();
+		expect(Math.max(...blocked.coefficients), name).toBe(0);
+	}
+	const window = fakeMaterial([1, 0.5, 0.2], { intensity: 2 });
+	const windowOptions = {
+		box: { min: [0, 0, -1], max: [0.01, 0.01, -0.99] } as const,
+		spacing: 0.01,
+		samples: 512,
+	};
+	const lit = bakeProbes(twoRoomScene({ partition: false, window }), windowOptions).finish();
+	expect(lit.coefficients.some((value) => value > 0)).toBe(true);
+	const hidden = bakeProbes(twoRoomScene({ partition: true, window }), windowOptions).finish();
+	expect(Math.max(...hidden.coefficients)).toBe(0);
 });

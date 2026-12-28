@@ -2,7 +2,7 @@
 
 Status: decided. Built in the probe bake, both frame builders and the baked light format.
 
-Summary: `bakeProbes` now counts the constant emissive radiance of standard materials and the direct light of the scene's visible point, spot, rectangle and tube lights on every front hit. A plain grid adds that bounce to its coefficients; a live grid keeps it in a separate fixed block packed beside the white-sky bounce, so the hour scales only the sky and sun part. Shadow-casting point and spot lights also cast shadow rays. The feature is on wherever the probe bake runs, with no option and no preset check.
+Summary: `bakeProbes` now counts the constant emissive radiance of standard materials and the direct light of the scene's visible point, spot, rectangle and tube lights on every front hit. Every local light casts a visibility ray from the hit to its position or center, and a glowing surface counts only when a probe's own ray reaches its front face, so walls hide their bounce. A plain grid adds that bounce to its coefficients; a live grid keeps it in a separate fixed block packed beside the white-sky bounce, so the hour scales only the sky and sun part. The feature is on wherever the probe bake runs, with no option and no preset check.
 
 ## Question
 
@@ -10,7 +10,7 @@ Summary: `bakeProbes` now counts the constant emissive radiance of standard mate
 
 ## Rule
 
-A lit standard material and a visible local light give their direct light to the probe grid without a new call or option. A live grid still scales only its sky and sun bounce with the hour. Existing plain and live grids without lamps or emissive surfaces keep the same texture bytes and file shape. A point or spot light that casts shadows gives no bounce through an occluder. Emissive and light values match the shader's direct lighting terms. Any source the CPU bake cannot read is named with its reason.
+A lit standard material and a visible local light give their direct light to the probe grid without a new call or option. A live grid still scales only its sky and sun bounce with the hour. Existing plain and live grids without lamps or emissive surfaces keep the same texture bytes and file shape. No local light or glowing surface gives bounce through an occluder: every local light casts a visibility ray, and a glowing surface counts only when a probe ray reaches it. Emissive and light values match the shader's direct lighting terms. Any source the CPU bake cannot read is named with its reason.
 
 ## Data
 
@@ -20,7 +20,8 @@ The unit tests in `packages/engine/src/scene/light-probes.test.ts` check the for
 - a spot light's cone and smooth penumbra;
 - a small rectangle light's irradiance against area over squared distance;
 - a tube light's rectangle through its axis;
-- a shadow-casting point lamp blocked by an occluder, and an unshadowed lamp that is not;
+- a point lamp blocked by an occluder with and without its screen shadow flag;
+- a two-room scene with a partition: point, spot, rectangle and tube lamps each give a positive bounce with no partition and exactly 0 on probes behind the partition, and an emissive window behind the partition gives 0 while the same window without the partition gives positive bounce;
 - constant emissive radiance with and without `albedo`, and its split from a live grid's white-sky bounce;
 - a live grid's fixed block and the texture layout for each packing axis.
 
@@ -34,9 +35,9 @@ No demo picture changes in this branch because the demos' baked grid files are n
 
 ## Decision
 
-1. **Emissive surfaces add their constant radiance directly.** A standard material's row gives `emissive` times `emissiveIntensity`. Every front hit adds that radiance to the probe's coefficients, even when `albedo` returns no color. The bake does not divide it by pi, because it is emitted radiance, not reflected irradiance.
+1. **Emissive surfaces add their constant radiance directly.** A standard material's row gives `emissive` times `emissiveIntensity`. A front hit whose material is not hidden by a nearer surface adds that radiance to the probe's coefficients, even when `albedo` returns no color. The bake does not divide it by pi, because it is emitted radiance, not reflected irradiance. A glowing surface has no separate shadow ray: it counts only where the probe's own primary ray meets its front face, so a wall between the probe and the window stops the ray and the window gives that probe no light.
 2. **Local lights add direct irradiance at each front hit.** Visible point, spot, rectangle and tube lights contribute their direct light at the hit, with distance decay, range window, cone and penumbra, and the diffuse polygon form factor the area lights' shader uses. `albedo` reflects that light as `albedo * irradiance / pi`. Without `albedo`, the grid gets no reflected lamp or environment bounce.
-3. **Shadow-casting point and spot lights cast shadow rays.** From each front hit, the bake batches one ray toward each such light within range and on the lit side. A hit nearer than the lamp blocks that lamp's bounce. Rectangle and tube lights cast no shadows in the engine, so they cast none in the bake.
+3. **Every local light casts a visibility ray.** From each front hit, the bake batches one ray toward every visible local light within range and on the lit side: toward a point or spot light's position and a rectangle or tube light's center. A hit nearer than that point blocks the light's bounce. The bake does this whether or not the light's screen shadows are on, and for area lights too even though the engine gives area lights no screen shadows. One center ray hides an area light behind a wall; it does not model partial occlusion across a large panel, which the engine's direct area light does not model either.
 4. **A live grid keeps fixed bounce apart.** The live sky and sun factor multiplies only the white-sky coefficients. The fixed block holds the lamp and emissive bounce, scaled each frame by exposure times the grid's intensity through the spare fourth number of the frame uniform's second directional row. The shader detects the packed layout from the 3D texture's size, so no new binding, uniform block or shader permutation is needed.
 5. **The packed layout fits the texture limit.** A live grid with fixed bounce packs three coefficient sub-volumes beside the four live sub-volumes: across x or y with a one-texel gap, or after the fourth sub-volume along z. The layout takes the fitting axis with the least texels. A grid that fits none raises E1108 and tells the caller to raise the spacing.
 6. **The baked light file gains an optional fixed block.** A live grid with fixed bounce writes `fixedCoefficients`, 12 half floats per probe, and names `fixed-bounce` in `requires` beside `live-bounce` and `half-float`. A reader refuses `fixed-bounce` without `live-bounce`, without its payload, or without the feature name. Files with no fixed bounce are written exactly as before.
@@ -48,7 +49,7 @@ Rejected:
 - **Folding lamp bounce into the live coefficients.** The shader multiplies them by the live sky and sun every frame, which would dim or tint a lamp's bounce with the hour and the sun direction.
 - **A new binding or a second texture for the fixed block.** The existing 3D texture has room in a packed layout, and the shader can tell the layout from its dimensions, so the texture unit count and frame bindings stay unchanged.
 - **A single seven-sub-volume layout always.** When no axis fits the packing, the bake raises instead of shrinking the grid silently; a grid that never asks for fixed bounce stays at four sub-volumes and four reads.
-- **Counting shadow rays for rectangle and tube lights.** The engine gives area lights no shadow maps, so the bake matches their unshadowed direct light.
+- **Leaving area lights unoccluded, or casting rays only for lights with `castShadows`.** The default point light has `castShadows` off, and area lights have no screen shadows, so either would light the probes through a wall. The probe bake tests visibility for every local light, with one center ray for area lights.
 
 ### What the bake does not count, and why
 
@@ -64,7 +65,7 @@ Rejected:
 - `bakeProbes` counts lamps and emissive surfaces by default; docs and the agent skill now tell a scene to set constant `emissive` and create its local lights before the bake.
 - `LightProbeGridData` carries an optional `fixedCoefficients` array. A live grid with fixed bounce needs a texture layout of up to about twice the plain size and seven texel reads per lit pixel; a grid without fixed bounce is unchanged.
 - The baked light format adds `fixed-bounce` and `fixedCoefficients`; an older reader refuses the feature by name.
-- Tests cover the CPU math, layout, splitting, shadow rays, file round trip and the browser render. The browser test is the fault probe for the emissive path.
+- Tests cover the CPU math, layout, splitting, visibility rays for every local light with and without screen shadows, glowing-surface occlusion, file round trip and the browser render. The browser test is the fault probe for the emissive path.
 
 ## Figures
 
