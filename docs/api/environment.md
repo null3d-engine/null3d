@@ -811,7 +811,7 @@ Up to 8 volumes make one change. Each option is:
 
 A volume is a box with an exact inside test and a smooth falloff at each face. Ellipsoids and capsules are not included: a box fits the cell grid without an inverse transform, and the grid's spline smooths its cells anyway. The flat fog path has no per-ray volume march, so a scene that places volumes sets `volumetric: true` and draws on Medium or above.
 
-Each active volume adds a box test in each lit grid cell, and each noisy volume inside that cell adds one value-noise sample. Noise is the main cost. On an M3 Max at 1920 by 1080, eight large noisy boxes add 1.09 ms at High (2.81 to 3.90 ms, 39 per cent) and 0.45 ms at Medium (1.95 to 2.40 ms, 23 per cent); eight large boxes without noise add 0.19 ms, one noisy box adds 0.23 ms, and eight small noisy boxes at one spot add 0.10 ms. Keep noise on the volumes that need it and keep large noisy boxes few. With no volumes the volume loop runs no density test and costs nothing measurable.
+Each active volume adds a box test in each lit grid cell, and each noisy volume inside that cell adds one value-noise sample. Noise is the main cost. On an M3 Max at 1920 by 1080, eight large noisy boxes add 1.09 ms at High (2.81 to 3.90 ms, 39 per cent) and 0.45 ms at Medium (1.95 to 2.40 ms, 23 per cent); eight large boxes without noise add 0.19 ms, one noisy box adds 0.23 ms, and eight small noisy boxes at one spot add 0.10 ms. Keep noise on the volumes that need it and keep large noisy boxes few. On phones, keep noisy volumes to one or two and keep their boxes small or local; eight large noisy boxes are the worst case. With no volumes the volume loop runs no density test and costs nothing measurable.
 
 ## Time of day
 

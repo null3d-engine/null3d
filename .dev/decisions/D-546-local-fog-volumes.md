@@ -120,7 +120,9 @@ Another run read High 8 large noisy boxes as 2.555 to 3.687 ms (+1.13) and Mediu
 short-frame cost. The one-noise-sample field halved the High case from the two-octave prototype's
 +2.20 ms. Eight large noisy boxes remain the worst case the API allows: 39 per cent of a High frame
 on this Mac and a cost not certified for phones; one volume or boxes at one spot adds 0.10 to
-0.23 ms. The docs advise noise only on the volumes that need it and few large noisy boxes.
+0.23 ms. No phone run was made: scaling the High delta to a phone GPU a third to a half as fast
+puts eight large noisy boxes at about 3.5 to 5.5 ms, so the docs advise one or two noisy local
+boxes on phones and noise only on the volumes that need it.
 
 With zero volumes the judged GPU check at 2890829998 against the parent e82c571038, on benchmark
 pages that place no local volumes, passed: s4 medium 3.27 to 3.30 ms (+0.6%, same, noise 0.9%);
