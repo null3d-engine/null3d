@@ -473,14 +473,14 @@ The ways to reuse work:
 | The city's files | The `load-pages` job's artifacts, built there or taken from the city cache |
 | Packages, Playwright's Chromium and the sample content | `.github/actions/bun-install`, `.github/actions/playwright-chromium` and `.github/actions/samples` |
 
-Before you add or change a job or a step, answer these questions:
+[A fast CI job](choosing-tests.md#a-fast-ci-job) is the short list for every job. Before you add or change a job or a step, answer these questions too:
 
 1. What does it check that no other job checks? When another job makes the same check on the same inputs, keep it in one of them.
 2. Which files does it read? Those files are its cache or pass key, no more and no fewer. A script that it starts, and every file that the script imports, are inputs too.
 3. Can it reuse an artifact, a cache or a pass instead of building?
 4. Does it build more than its checks read? Build the smallest input that still holds every case that the check needs. Fail when a case is missing, as the determinism check fails on a missing kind of module.
 5. Does it run slow steps one after another that do not depend on each other? Give each a job or a process of its own. When memory keeps them from running in one machine at once, split the job by what each part's checks read.
-6. Does it use every core? Does its split follow measured cost, and does the costliest unit split?
+6. Does it use every core? A step that takes over a minute on one core, such as a compression, runs its pieces at the same time, as `tools/lib/shader-artifact.ts` does. Does its split follow measured cost, and does the costliest unit split?
 7. Does it need to run on every push? Let it reuse its pass when its inputs seldom change.
 8. Does the change touch a file that a cache's key covers, without changing what the cache holds? Keep test-only code in the tests, outside the key. Test code in the shader library changes the compiler's stamp, and every shader then compiles again, on a Mac and in CI ([D-218](decisions/D-218-efficient-ci-jobs.md)).
 9. When it hands many files or large files to other jobs, does it use `.github/actions/archive`? The action packs them into one tar file that `zstd` compresses on every core and across files, which the artifact's own zip does neither of. With `link`, builds that share files ship each content once. A small artifact can stay a plain one ([D-218](decisions/D-218-efficient-ci-jobs.md)). The unpack passes with a warning when zstd meets a closed pipe after tar has unpacked the whole archive, and fails on any other error.

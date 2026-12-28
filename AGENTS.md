@@ -181,7 +181,8 @@ Each piece of work lands through a pull request of its own, and CI's run of that
 47. A test catches a fault that no cheaper test catches, and it draws on the fewest paths that can show it. Read [Choosing tests](.dev/choosing-tests.md) before you add, change or remove a test or a CI job. These parts hold for every change, by the owner's ruling:
     - A rendering feature brings one manifest entry, and the picture plan chooses where CI draws it. No person picks tiers, thread modes or shards for it.
     - A behavior test takes its tiers and thread modes from `tests/lib/matrix.ts`.
-    - No CI job or shard runs longer than 20 minutes. Cut or split its work, and never raise the limit.
+    - No CI job or shard runs longer than 20 minutes, in any workflow. Cut or split its work, and never raise the limit.
+    - A CI job finishes as soon as it can and still tests what needs a test, as rule 37 says. Go through the list in [A fast CI job](.dev/choosing-tests.md#a-fast-ci-job) for each job or step that you add or change, and measure it before and after.
     - A test that a new one makes redundant goes in the same change.
     - CI runs no Firefox, and a new browser job needs the owner's word.
 
