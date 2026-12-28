@@ -219,9 +219,10 @@ const START_STAGES = new Set([
 	'core-download,core,calibration,sketch,first-frame',
 ]);
 /**
- * A clean stop takes milliseconds. A stop that reaches the engine's stop limit means a job worker
- * never left the job system and was stopped inside its wait. A slow software GPU can take close to
- * the limit while still leaving in time, so the limit itself is the bound, not a smaller figure.
+ * The engine's own stop timeout is the budget. A clean stop can use almost all of it on a slow or
+ * loaded device: the owner's S25 stops took a median 1.7 s, and a loaded CI SwiftShader stop on the
+ * main thread took 1.943 s. Only a stop that reaches the timeout fails, since it stopped a worker
+ * inside its wait.
  */
 const MAX_STOP_MS = STOP_TIMEOUT_MS;
 

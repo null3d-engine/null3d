@@ -16,12 +16,14 @@ import { Slot } from '../shared/control';
 import { MemoryViews } from '../shared/memory-views';
 
 /**
- * How long stopping the engine waits for its job workers and the sketch worker to stop. A thread
- * that has not answered by then could still run in the engine's memory, so the page keeps no memory
- * for the next engine after such a stop (D-98). The worker that keeps the canvas has a limit of its
- * own, `DRAWING_STOP_LIMIT_MS`.
+ * How long stopping the engine waits for its job workers and the sketch worker to stop. A clean
+ * stop can take seconds on a slow device: the S25's stops had a median of 1.7 s and 6 of 50
+ * reached 2 s, and a loaded CI SwiftShader stop took 1.943 s. Four seconds lets those finish
+ * cleanly. A thread that has not answered by then could still run in the engine's memory, so the
+ * page keeps no memory for the next engine after such a stop (D-98). The worker that keeps the
+ * canvas has a limit of its own, `DRAWING_STOP_LIMIT_MS`.
  */
-export const STOP_TIMEOUT_MS = 2_000;
+export const STOP_TIMEOUT_MS = 4_000;
 
 /**
  * How long stopping the engine waits for the worker that keeps the canvas. On WebGL2 its answer
