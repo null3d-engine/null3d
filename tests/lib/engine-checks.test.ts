@@ -212,3 +212,20 @@ describe('the start stage checks of the engine page', () => {
 		).toBe(1);
 	});
 });
+
+describe('the engine stop check', () => {
+	const stopProblems = (result: EngineResult) =>
+		engineProblems(result, ENGINE_MODES[0], 'webgl2', { pacing: false }).filter((problem) =>
+			problem.includes('ms to stop'),
+		);
+
+	it('accepts a clean stop within the engine timeout and fails one that reached it', () => {
+		const result = slowResult(SWIFTSHADER, 16);
+		result.stopMs = 1_943;
+		expect(stopProblems(result)).toEqual([]);
+		result.stopMs = 2_000;
+		expect(stopProblems(result)).toEqual([
+			'the engine took 2000 ms to stop: a job worker did not leave the job system',
+		]);
+	});
+});
