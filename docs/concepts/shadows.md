@@ -610,7 +610,7 @@ const glass = materials.standard({
 });
 ```
 
-The value is linear RGB, so a tuple sets an exact color and a hex string takes its sRGB color. A black value lets no light through and leaves the ordinary gray shadow; a material without the option casts one. Only a standard material takes the option; a decal material refuses it, since a decal casts no shadow. The sun's cascades and the tiles of point and spot lights carry the tint. The shadow's edges stay the softness of the shadow map's filter. Where a soft angular-size sun edge widens the shadow, that softness stays in the scalar shadow while the tint edge stays sharp, at up to 1,024 texels a side.
+The value is linear RGB, so a tuple sets an exact color and a hex string takes its sRGB color. A black value lets no light through and leaves the ordinary gray shadow; a material without the option casts one. Standard materials and custom materials take the option; a decal material refuses it, since a decal casts no shadow. The sun's cascades and the tiles of point and spot lights carry the tint. The shadow's edges stay the softness of the shadow map's filter. Where a soft angular-size sun edge widens the shadow, that softness stays in the scalar shadow while the tint edge stays sharp, at up to 1,024 texels a side.
 
 ### Volume and cloth
 
