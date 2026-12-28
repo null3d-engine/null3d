@@ -651,7 +651,7 @@ Each cascade and tile draws its casters at the level of detail that its own texe
 
 A masked caster runs a fragment shader that tests its alpha, where other casters run none. So cut-out foliage costs more GPU time in each shadow pass than solid shapes. Its shader builds load the first time a masked caster draws, and it casts no shadow until they are ready. To load them before the first frame instead, pass `preload: ['cutout']` to `createEngine`.
 
-Tinted shadows add a second draw of the casters for each cascade that draws and each tile that redraws, plus one tint map sample at each lit pixel. A scene with no live tint color draws none of that. The tint pass's cost on devices other than a Mac is not yet measured.
+Tinted shadows add a second draw of the casters for each cascade that draws and each tile that redraws, plus one tint map sample at each lit pixel. A scene with no live tint color draws none of that, though its shadow sampling keeps a small fixed branch: on a Mac with an Apple GPU a check of S4 and S6 at Medium and High measured 0.4 to 6.9 per cent more GPU time. The tint pass's cost on devices other than a Mac is not yet measured.
 
 Each layer of the shadow map takes 2 bytes per texel: 8 MiB at 2,048 texels on each side. That is half of what 32-bit depth takes, and each cascade's pass writes half the bytes. On a phone's GPU, which keeps a pass's depth in its own fast memory and then writes it out, those writes cost bandwidth. Each read of the map fetches half the bytes too.
 

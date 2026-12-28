@@ -10,7 +10,7 @@ Light through stained glass, a colored filter or thin cloth keeps its color, so 
 
 ## Rule
 
-- A material without `shadowTransmission` casts the gray shadow that it casts today, and a scene whose live materials have no tint color draws no tint pass and holds no tint map; its shadow sampling stays scalar.
+- A material without `shadowTransmission` casts the gray shadow that it casts today, and a scene whose live materials have no tint color draws no tint pass and holds no tint map; its shadow sampling stays scalar, with a small fixed branch cost measured below.
 - A color tints each channel of the direct light that the shadow hides: `lit + (1 - lit) * tint`, with `lit` the shadow's visibility. Black leaves the shadow unchanged.
 - The material's `thickness`, `attenuationColor` and `attenuationDistance` absorb part of the transmitted color by Beer's law, as for transmission.
 - Sun cascades and the shadow atlas's tiles carry the tint on WebGPU, compatibility mode and WebGL2, including the Low preset's cascades and its spot-light tiles.
@@ -29,9 +29,9 @@ Light through stained glass, a colored filter or thin cloth keeps its color, so 
 | Core wasm after Brotli (WebGPU / WebGL2) | 535 KB / 528 KB budgets | 529.6 KB / 522.3 KB threaded, 529.0 KB / 521.0 KB single |
 | Size check against main's head | passes | passes; the new `shaders-*-shadow-tint*.js` files load on first use and need no trailer |
 | Tint pass GPU cost against no tint | none | On a quiet Mac with an Apple GPU, the 40-caster sun-shadow stress page of `tests/image/colored-shadow-cost.spec.ts` measured WebGPU High 5.06 to 5.85 ms (+0.79 ms), WebGPU Low 2.18 to 2.73 ms (+0.55 ms) and WebGL2 Low 2.80 to 3.82 ms (+1.03 ms). WebGL2 High was not judged: its sides crossed GPU clock states (11.35 and 8.56 ms). Other devices are not measured. |
-| GPU check against `e82c571038` | none | The first run's s4 high row was noisy (28%) and its CPU own-work row failed while GPU times stayed same; a quiet rerun at this head is recorded in the pull request. |
+| GPU check against `e82c571038` (4 rounds) | none | `passed`: s4 medium 3.26 to 3.39 ms (+3.6%, same, noise 0.3%); s6 medium 8.09 to 8.50 ms (+5.1%, same, noise 1.8%); s4 high 5.34 to 5.67 ms (+6.9%, same, noise 1.9%); s6 high 11.28 to 11.23 ms (+0.4%, same, noise 1.6%). No run was dropped and the CPU rows were same. An earlier 3-round run had s4 high noise 28% and CPU own-work +48.3%; the quiet rerun replaced it. |
 
-How the data was produced: `bun run shaders` (93,394 builds in 115 entries), `cargo test -p null3d-render --lib` (900 tests), `bun tools/build-wasm.ts` and `bun tools/limits.ts`, with the size check against main's head for the growth recorded in the pull request. The tint map's size is computed from `shadows::TINT_TARGETS` and the preset's cascade and tile counts. The tint cost comes from `tests/image/colored-shadow-cost.spec.ts` (`NULL3D_COLORED_SHADOW_COST=1`), which times a grid of casters with no tint and red tint in turns on WebGPU and WebGL2 at High and Low; the GPU check comes from `bun run bench:gpu-check --measure` against the `e82c571038` baseline.
+How the data was produced: `bun run shaders` (93,394 builds in 115 entries), `cargo test -p null3d-render --lib` (900 tests), `bun tools/build-wasm.ts` and `bun tools/limits.ts`, with the size check against main's head for the growth recorded in the pull request. The GPU check ran `bun bench/gpu-check.ts --measure --base ~/.cache/null3d/gpu-check-baselines/e82c571038 --runs 4` on a quiet Mac against the `264b2acb47` code head. The tint map's size is computed from `shadows::TINT_TARGETS` and the preset's cascade and tile counts. The tint cost comes from `tests/image/colored-shadow-cost.spec.ts` (`NULL3D_COLORED_SHADOW_COST=1`), which times a grid of casters with no tint and red tint in turns on WebGPU and WebGL2 at High and Low; the GPU check comes from `bun run bench:gpu-check --measure` against the `e82c571038` baseline.
 
 ## Look
 
@@ -44,6 +44,8 @@ Each standard material has a `shadowTransmission` color, stored as three linear 
 A decal material omits `shadowTransmission` from its values: a development build refuses it in the constructor, `set` and `setUniform`, and a production build ignores it, so a decal cannot turn the tint pass on.
 
 The caster layout keeps each unmasked caster's material id while tints are on: its instance record names the material whose transmitted color the tint shader reads, where the depth pass alone uses one material id for every unmasked caster. A changed tint is consumed before the frame plans its shadows, so a held cascade or tile draws the new color in the same frame rather than one frame late. Changing the tint writes three floats into the row without allocating: the old and new colors are compared in place before the copy.
+
+The always-compiled `SHADOW_TINT` sampling branch was kept instead of a first-use shader join: it adds a small fixed cost to scenes without a tint color. On WebGPU the quiet check measured S4 and S6 at Medium and High higher by 3.6, 5.1, 6.9 and 0.4 per cent, all within the GPU check's allowance and noise (s4 medium, s6 medium, s4 high and s6 high, with noise 0.3, 1.8, 1.9 and 1.6 per cent).
 
 The receiver side reuses frame binding 15, the copy of the opaque color that screen-space reflections and transmission read. The WGSL declaration moved to `null3d::opaque_copy`, so refraction, screen-space reflections and shadows share one declaration instead of colliding. The camera's opaque pass binds the tint map there when tints are on, and the `ShadowTiles` uniform's spare fourth filter value carries a tint-active flag: with the flag off, or for blended and weighted materials, shadow sampling stays scalar. A one-by-one blank array leaves the binding valid when no copy exists.
 
