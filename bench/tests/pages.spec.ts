@@ -537,11 +537,14 @@ function s4LowPassesTest(): void {
 		's4 on null3d-webgpu at Low draws both cascades at most and no other pass',
 		async ({ page }) => {
 			await page.setViewportSize(PHONE_VIEWPORT);
+			// A slow software GPU draws only a few frames in the measured window, so timing one frame
+			// in eleven can time a frame whose far cascade stays on its layer, or lose one pass's time.
+			// Timing every frame names the passes of every frame that the draw call figures measure.
 			const result = await runShortBenchmark(
 				page,
 				's4',
 				'null3d-webgpu',
-				'preset=low&governor=off',
+				'preset=low&governor=off&gpu-samples=every',
 			);
 			expect(result.frames).toBeGreaterThan(0);
 			const { drawCalls, gpuPassMs } = result.stats;
