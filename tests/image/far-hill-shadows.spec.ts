@@ -90,7 +90,7 @@ test.describe('far hill shadows', () => {
 			expect(median(cascade)).toBeGreaterThan(0.1);
 			// Both shadows darken the same floor without lighting a handover band between them.
 			const overlap = columns(shareOf(both, boxOnly), HANDOVER, 1);
-			expect(median(overlap)).toBeLessThan(0.2);
+			expect(median(overlap)).toBeLessThan(0.15);
 		});
 
 		test(`the hill shades the evening air in the volumetric fog on ${gpu}`, async ({ page }) => {
