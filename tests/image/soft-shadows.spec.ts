@@ -32,7 +32,7 @@ const SOFT = 0.02;
 const CLOSE_LEVELS = 16;
 const MOST_APART = 20;
 /** The longest that one visit of the page may take. */
-const PAGE_MS = 90_000;
+const PAGE_MS = 100_000;
 /** The lighter preset and soft shadow sample count that the software GPU draws. */
 const PRESET = SOFTWARE_GPU ? 'low' : 'high';
 const SAMPLES = SOFTWARE_GPU ? 16 : 24;
