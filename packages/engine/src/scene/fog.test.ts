@@ -7,6 +7,7 @@ import {
 	FOG_CURVE_EXPONENTIAL,
 	FOG_CURVE_LINEAR,
 	FOG_CURVE_NONE,
+	FOG_VOLUME_VALUE_COUNT,
 } from '../generated/core';
 import { fromHex } from '../math/color';
 import type { CoreGlue } from '../shared/core';
@@ -25,15 +26,27 @@ beforeEach(() => setErrorFixes(ERROR_FIXES));
 function fakeCore() {
 	const calls: number[][] = [];
 	const volumes: (number | boolean)[][] = [];
+	const local: number[][] = [];
+	const blockAddress = 1024;
 	const memory = new WebAssembly.Memory({ initial: 1 });
 	const glue = withCallValues(
 		{
 			setFog: (...values: number[]) => calls.push(values),
 			setFogVolume: (...values: (number | boolean)[]) => volumes.push(values),
+			fogVolumeValues: () => blockAddress,
+			setFogVolumes: (count: number) => {
+				const block = new Float32Array(memory.buffer, blockAddress, FOG_VOLUME_VALUE_COUNT);
+				local.push([count, ...block.slice(1, 1 + count * 16)]);
+			},
 		},
 		memory,
 	);
-	return { calls, volumes, core: new CoreMemory(glue as unknown as CoreGlue, memory) };
+	return {
+		calls,
+		volumes,
+		local,
+		core: new CoreMemory(glue as unknown as CoreGlue, memory),
+	};
 }
 
 /** The error that `call` throws. */
@@ -174,5 +187,100 @@ describe('setFog', () => {
 				`E1204: setFog() got the color ${JSON.stringify([bad, 0, 0])}. Its linear components run from 0 to ${BRIGHTEST}.`,
 			);
 		expect(calls).toHaveLength(2);
+	});
+
+	test('packs local fog volumes into the core block with defaults, in order', () => {
+		const { local, core } = fakeCore();
+		const grey = fromHex([0, 0, 0], 0x808080);
+		setSceneFog(core, {
+			color: 0,
+			volumetric: true,
+			volumes: [
+				{
+					center: [1, 2, 3],
+					size: [10, 20, 30],
+					density: 0.05,
+					color: 0x808080,
+					softness: 2,
+					noise: 0.5,
+					noiseScale: 0.2,
+					drift: [1, 2, 3],
+				},
+				{ size: [4, 4, 4], density: 0.1 },
+			],
+		});
+		// A call without volumes clears the volumes that an earlier call set.
+		setSceneFog(core, { color: 0 });
+		setSceneFog(core, null);
+		expect(local[0]?.slice(0, 2)).toEqual([2, 1]);
+		const near = (actual: number[] | undefined, expected: readonly number[]) => {
+			expect(actual).toHaveLength(expected.length);
+			for (const [k, value] of expected.entries())
+				expect(actual?.[k] as number).toBeCloseTo(value, 6);
+		};
+		const first = local[0]!.slice(1, 17);
+		near(first.slice(0, 4), [1, 2, 3, 0.05]);
+		near(first.slice(4, 8), [5, 10, 15, 2]);
+		near(first.slice(8, 11), grey);
+		near(first.slice(11, 16), [0.5, 0.2, 1, 2, 3]);
+		const second = local[0]!.slice(17, 33);
+		near(second.slice(0, 8), [0, 0, 0, 0.1, 2, 2, 2, 1]);
+		near(second.slice(8, 11), [1, 1, 1]);
+		near(second.slice(11, 16), [0, 0.05, 0, 0, 0]);
+		expect(local.slice(1).map((call) => call[0])).toEqual([0, 0]);
+	});
+
+	test('refuses local fog volumes out of their range', () => {
+		const { calls, local, core } = fakeCore();
+		const many = Array.from({ length: 9 }, () => ({ size: [1, 1, 1] as const, density: 0.1 }));
+		const list: [FogOptions, ErrorCode, string][] = [
+			[{ color: 0, volumes: many }, 'E1108', 'setFog() got 9 fog volumes; it takes at most 8.'],
+			[
+				{ color: 0, volumes: [{ size: [0, 1, 1], density: 0.1 }] },
+				'E1108',
+				'setFog() got the size [0,1,1] for volume 0; each side must be above 0.',
+			],
+			[
+				{ color: 0, volumes: [{ size: [2, 2, 2], density: -1 }] },
+				'E1108',
+				'setFog() got the volume 0 density -1; it takes 0 or more.',
+			],
+			[
+				{ color: 0, volumes: [{ size: [2, 2, 2], density: 0.1, softness: 2 }] },
+				'E1108',
+				'setFog() got the softness 2 for volume 0; it takes 0 to half the shortest side, 1.',
+			],
+			[
+				{ color: 0, volumes: [{ size: [2, 2, 2], density: 0.1, noise: 1.5 }] },
+				'E1108',
+				'setFog() got the noise 1.5 for volume 0; it takes 0 to 1.',
+			],
+			[
+				{ color: 0, volumes: [{ size: [2, 2, 2], density: 0.1, noiseScale: 0 }] },
+				'E1108',
+				'setFog() got the noise scale 0 for volume 0; it takes a number above 0.',
+			],
+			[
+				{
+					color: 0,
+					volumes: [
+						{
+							size: [2, 2, 2],
+							density: 0.1,
+							center: [1, 2] as unknown as [number, number, number],
+						},
+					],
+				},
+				'E1108',
+				"setFog() got 1,2 for volume 0's center; it takes three finite numbers.",
+			],
+		];
+		for (const [fog, code, message] of list) {
+			const error = thrown(() => setSceneFog(core, fog));
+			expect(error.code).toBe(code);
+			expect(error.message).toStartWith(`${code}: ${message}`);
+		}
+		expect(calls).toHaveLength(0);
+		expect(local).toHaveLength(0);
 	});
 });

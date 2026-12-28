@@ -51,7 +51,7 @@ use crate::environment::{Environment, EnvironmentUniform};
 use crate::exposure::{AutoExposure, ExposureFrame, Meter};
 use crate::feature_instances::FeatureInstanceTable;
 use crate::fog::{self, Fog};
-use crate::fog_volume::{self, FogVolumeFrame, Volumetric};
+use crate::fog_volume::{self, FogVolumeFrame, LocalFogSet, Volumetric};
 use crate::frame_data::{FrameUniform, normalized_direction};
 use crate::grading::{Grading, Lut, Vignette};
 use crate::graph::{GraphError, RenderScale};
@@ -1589,6 +1589,8 @@ pub struct SceneSettings {
     local_exposure: Option<LocalExposure>,
     /// The volumetric fog's settings while the sketch turns it on.
     fog_volume: Option<Volumetric>,
+    /// The scene's local fog volumes, which the volumetric fog reads inside them.
+    fog_local_volumes: LocalFogSet,
     /// The slices of the volumetric fog's grid, which the quality settings set: 0 draws none.
     fog_slices: u32,
     /// The governor's halvings of the slices that a frame draws.
@@ -1849,6 +1851,7 @@ impl SceneSettings {
             exposure_meter: Meter::default(),
             local_exposure: None,
             fog_volume: None,
+            fog_local_volumes: LocalFogSet::default(),
             fog_slices: fog_volume::SLICE_COUNTS[1],
             fog_halvings: 0,
             taa: None,
@@ -2807,6 +2810,12 @@ impl SceneSettings {
         self.fog_volume = volumetric;
     }
 
+    /// Sets the scene's local fog volumes, which add density and tinted scattering to the
+    /// volumetric fog inside their boxes, from the next recorded frame on.
+    pub fn set_fog_local_volumes(&mut self, volumes: LocalFogSet) {
+        self.fog_local_volumes = volumes;
+    }
+
     /// Sets the slices of the volumetric fog's grid, one of [`fog_volume::SLICE_COUNTS`] or 0,
     /// which draws none, from the next recorded frame on. A new count makes the grid's textures
     /// again.
@@ -2868,6 +2877,8 @@ impl SceneSettings {
             sun_direction: [x, y, z],
             sun_color: [r, g, b],
             clouds: self.cloud_shadows.is_some(),
+            volumes: self.fog_local_volumes,
+            time: self.clock[0],
         })
     }
 

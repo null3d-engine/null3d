@@ -223,7 +223,12 @@ export type {
 	SceneInput,
 } from './scene/features';
 export { defineFeature, FeatureRegistry } from './scene/features';
-export type { FogCurve, FogOptions, FogVolumeOptions } from './scene/fog';
+export type {
+	FogCurve,
+	FogOptions,
+	FogVolumeOptions,
+	LocalFogVolumeOptions,
+} from './scene/fog';
 export type { Ray } from './scene/frame-cameras';
 export { registerGltfExtension } from './scene/gltf-extensions';
 export type { IndexedDbCacheOptions } from './scene/indexed-db-cache';

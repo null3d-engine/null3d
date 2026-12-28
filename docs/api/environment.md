@@ -733,6 +733,7 @@ scene.setFog({ color: '#b8c4d0', density: 0.04, sunGlow: 1.5 });
 | `sunGlow` | All | 0 | How much of the main directional light the fog scatters toward the camera, 0 or more. Fog toward that light glows in its color |
 | `sunGlowExponent` | All | 8 | How tightly the glow gathers around the light's direction, above 0. Higher values make a smaller glow |
 | `background` | All | 0 | How much of the fog the sky and the background take, from 0 to 1. At 1 they take the fog of a surface at the camera's far plane, so the haze over the land continues over the sky it meets; 0 leaves them unfogged |
+| `volumes` | All | none | Boxes of local mist that the volumetric fog draws inside them, each with its own density, color, soft edge and noise. Up to 8. They draw only while `volumetric` draws ([Local fog volumes](#local-fog-volumes)) |
 
 Height fog sums the fog along each line of sight. A view down into the mist then sees thick fog, and a view up sees clear air. The sun glow takes the color and the intensity of the scene's main directional light, so it follows the light as it moves. Shadows do not block the glow.
 
@@ -779,6 +780,36 @@ The lit fog needs HDR color. In WebGPU's compatibility mode with MSAA, turning i
 On Low it is 0, so phones draw the fog with its sun glow at no cost.
 
 Surfaces that blend or let light through, such as water and glass, take the lit fog of the whole line of sight to the opaque surface behind them. [Sky, fog and environment light](../concepts/environment.md#volumetric-fog) says how it works and what it costs.
+
+### Local fog volumes
+
+`volumes` puts mist in chosen boxes while the rest of the air stays clear. Each box adds its density to the volumetric fog inside it and scatters the sun's, the clouds' and the lamps' light with its own color. The sun's shadows and the cloud shade fall on it as they do on the fog around it. A box draws only while `volumetric` draws: with `volumetric` off, or on the Low preset, it draws nothing. The grid covers its `distance`, so a box farther than that draws only as far as the grid reaches.
+
+```ts
+scene.setFog({
+  color: '#9aa4ad',
+  density: 0.002,
+  volumetric: { distance: 120 },
+  volumes: [
+    { center: [4, 0.5, -30], size: [12, 3, 8], density: 0.03, color: '#d8e0ea', softness: 1, noise: 0.6, drift: [0.4, 0, 0] },
+  ],
+});
+```
+
+Up to 8 volumes make one change. Each option is:
+
+| Option | Default | What it sets |
+| --- | --- | --- |
+| `center` | `[0, 0, 0]` | The box's center in world units |
+| `size` | required | The box's size along x, y and z in world units, each above 0 |
+| `density` | required | The extra density inside the box, 0 or more, in the fog's density units. A thick box saturates its own light; a thin box lets the noise change its brightness |
+| `color` | white | The linear color of the light the box scatters, in any form that `setBackground` takes. White scatters as much as the density dims; a tint colors the mist |
+| `softness` | a quarter of the shortest side | The width in world units over which the density falls to zero inside the faces, from 0 for a hard edge to half the shortest side. It hides the box's edges at coarse slice counts |
+| `noise` | 0 | How uneven the mist is, 0 to 1: 0 is even, and 1 varies the density from 0.2 to 1.8 times on a noise field |
+| `noiseScale` | 0.05 | The noise field's features per world unit, above 0 |
+| `drift` | `[0, 0, 0]` | How fast the noise field moves in world units per second along x, y and z |
+
+A volume is a box with an exact inside test and a smooth falloff at each face. Ellipsoids and capsules are not included: a box fits the cell grid without an inverse transform, and the grid's spline smooths its cells anyway. The flat fog path has no per-ray volume march, so a scene that places volumes sets `volumetric: true` and draws on Medium or above.
 
 ## Time of day
 

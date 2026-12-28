@@ -452,6 +452,10 @@ export const POST_VALUE_COUNT = 68;
 
 export const CALL_VALUE_COUNT = 11;
 
+export const FOG_VOLUME_VALUE_MAX = 8;
+export const FOG_VOLUME_VALUE_STRIDE = 16;
+export const FOG_VOLUME_VALUE_COUNT = 129;
+
 export const ENVIRONMENT_VALUE_INTENSITY = 0;
 export const ENVIRONMENT_VALUE_ROTATION = 1;
 export const ENVIRONMENT_VALUE_SH = 4;

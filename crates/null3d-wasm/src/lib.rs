@@ -62,7 +62,7 @@ use null3d_render::effects::{
 use null3d_render::environment::Environment;
 use null3d_render::exposure::{AutoExposure, Meter as ExposureMeter, Metering};
 use null3d_render::fog::Fog;
-use null3d_render::fog_volume::{self, Volumetric};
+use null3d_render::fog_volume::{self, LocalFog, LocalFogSet, Volumetric};
 use null3d_render::frame::{
     AddedRows, CanvasOutput, FrameBuilder, FrameInput, LevelQuality, RecordError, SceneSettings,
 };
@@ -260,6 +260,9 @@ struct Engine {
     play_args: [f32; play_arg::COUNT],
     /// The numbers of the next setter call (`constants::call_value`), which TypeScript writes.
     call_values: [f64; call_value::COUNT as usize],
+    /// The local fog volumes (`constants::fog_volume_value`), which TypeScript writes before it
+    /// calls `setFogVolumes`.
+    fog_volume_values: Box<[f32; constants::fog_volume_value::COUNT as usize]>,
     /// The debug lines of the next frame, which only development builds of the engine write.
     lines: LineStore,
     /// Skeletons, clips and animated instances, from the first `initAnimations` on.
@@ -864,6 +867,7 @@ pub fn init_engine(
         staging: Vec::new(),
         play_args: [0.0; play_arg::COUNT],
         call_values: [0.0; call_value::COUNT as usize],
+        fog_volume_values: Box::new([0.0; constants::fog_volume_value::COUNT as usize]),
         lines: LineStore::default(),
         animations: None,
         retired_matrices: Vec::new(),
@@ -1271,6 +1275,13 @@ pub fn world_matrix_address() -> u32 {
 #[wasm_bindgen(js_name = callValues)]
 pub fn call_values() -> u32 {
     value_with_engine(|e| Ok(address(&e.call_values)))
+}
+
+/// The address of the local fog volumes' values (`constants::fog_volume_value`), 32-bit floats
+/// that TypeScript writes before it calls `setFogVolumes`.
+#[wasm_bindgen(js_name = fogVolumeValues)]
+pub fn fog_volume_values() -> u32 {
+    value_with_engine(|e| Ok(address(&e.fog_volume_values[..])))
 }
 
 /// The command ring (see `constants::ring_field`): the record array's address, its capacity in
@@ -6676,6 +6687,46 @@ pub fn set_fog_volume(on: bool) -> u32 {
             density,
         });
         e.renderer.settings_mut().set_fog_volume(volumetric);
+        0
+    })
+}
+
+/// Sets the scene's local fog volumes, from the next frame on: boxes that add density and tinted
+/// scattering to the volumetric fog inside them. The count and the volumes come from the block
+/// that `fogVolumeValues` gives. The TypeScript API checks the values.
+#[wasm_bindgen(js_name = setFogVolumes)]
+pub fn set_fog_volumes(count: u32) -> u32 {
+    with_engine(|e| {
+        use constants::fog_volume_value as at;
+        let values = &e.fog_volume_values;
+        let count = count.min(at::MAX) as usize;
+        let value = |k: usize| values[k];
+        let volumes = std::array::from_fn(|k| {
+            if k >= count {
+                return LocalFog::default();
+            }
+            let a = 1 + k * at::STRIDE as usize;
+            LocalFog {
+                center: [value(a), value(a + 1), value(a + 2)],
+                density: value(a + 3).max(0.0),
+                half: [
+                    value(a + 4).max(0.0),
+                    value(a + 5).max(0.0),
+                    value(a + 6).max(0.0),
+                ],
+                softness: value(a + 7).max(0.0),
+                color: [value(a + 8), value(a + 9), value(a + 10)],
+                noise: value(a + 11).clamp(0.0, 1.0),
+                noise_scale: value(a + 12).max(1e-6),
+                drift: [value(a + 13), value(a + 14), value(a + 15)],
+            }
+        });
+        e.renderer
+            .settings_mut()
+            .set_fog_local_volumes(LocalFogSet {
+                count: count as u8,
+                volumes,
+            });
         0
     })
 }

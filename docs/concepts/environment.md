@@ -318,6 +318,8 @@ The fog of the section above stays as it is: it dims each surface and mixes in t
 
 The sky and the background take that far light too, at the share of the fog that `background` gives them. At 1 they take it at the horizon as a surface at the camera's far plane does, so the far edge of a sea and the sky behind it meet on one light. The light fades within some degrees over the horizon, so the sky above keeps its color. At 0, the default, they take only the light inside the grid, and a bright line can show at the horizon of a wide, hazy sea.
 
+Local fog volumes are boxes that add density and their own color to the grid inside them. A volume's light comes from the same sun, shadow cascades, cloud shade and lamps as the fog around it. Its faces fade smoothly to zero, so coarse slice counts show no hard box edge, and noise can make the mist uneven and drift. Volumes draw only while the grid draws, within its `distance`; on Low or with `volumetric` off, they draw nothing. Up to 8 volumes make a change. [Sky, environment and fog](../api/environment.md#local-fog-volumes) lists their options.
+
 The grid lights the camera's view. Scene passes and reflection passes draw the fog with its sun glow and no rays.
 
 The quality setting `fogSlices` sets the grid: 32 slices with 64 cells on the canvas's short side on Medium, 64 slices with 96 on High, and 96 slices with 128 on Ultra. On Low it is 0, and the fog keeps its sun glow, at no cost. The frame-budget governor's last step halves the slices that each frame draws. While the fog is not volumetric, nothing of it runs or downloads.

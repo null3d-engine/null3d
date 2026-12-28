@@ -12,6 +12,9 @@ import {
 	FOG_CURVE_EXPONENTIAL,
 	FOG_CURVE_LINEAR,
 	FOG_CURVE_NONE,
+	FOG_VOLUME_VALUE_COUNT,
+	FOG_VOLUME_VALUE_MAX,
+	FOG_VOLUME_VALUE_STRIDE,
 } from '../generated/core';
 import { BRIGHTEST, type ColorInput, writeLinearColor } from './color';
 import type { CoreMemory } from './memory';
@@ -87,6 +90,54 @@ export interface FogOptions {
 	 * fog keeps its sun glow. The default is `false`.
 	 */
 	volumetric?: boolean | FogVolumeOptions;
+	/**
+	 * Boxes of local mist that add density and their own color to the volumetric fog inside them,
+	 * so a scene can put mist in one valley, hollow or doorway while the rest of the air stays
+	 * clear. They draw only while `volumetric` draws: with `volumetric` off, or on the Low preset,
+	 * they do nothing. Up to 8 volumes make a change. The default is none.
+	 */
+	volumes?: readonly LocalFogVolumeOptions[];
+}
+
+/**
+ * One box of local mist in `scene.setFog`'s `volumes`. The fog adds the volume's density inside
+ * the box, smooth at its faces, and scatters the scene's light with the volume's color; the sun's
+ * shadows, cloud shade and the point and spot lights shade it as they do the fog around it. The
+ * volume joins the volumetric fog's grid, so it draws within the fog's volumetric `distance`.
+ *
+ * @category api/environment
+ */
+export interface LocalFogVolumeOptions {
+	/** The box's center in world units. The default is `[0, 0, 0]`. */
+	center?: readonly [number, number, number];
+	/** The box's size along x, y and z in world units, each above 0. */
+	size: readonly [number, number, number];
+	/** The extra density inside the box, 0 or more, in the fog's density units. */
+	density: number;
+	/**
+	 * The linear color of the light the volume scatters, in any form that `setBackground` takes.
+	 * White scatters as much light as the density dims; a tint colors the mist. The default is
+	 * white.
+	 */
+	color?: ColorInput;
+	/**
+	 * The width in world units over which the density falls smoothly to zero inside the box's
+	 * faces, from 0 for a hard edge to half the shortest side. The default is a quarter of the
+	 * shortest side.
+	 */
+	softness?: number;
+	/**
+	 * How uneven the mist is, from 0 to 1: 0 is even, and higher values vary the density from about
+	 * 0.2 to 1.8 times on the noise field. The default is 0.
+	 */
+	noise?: number;
+	/** The noise field's features per world unit, above 0. The default is 0.05. */
+	noiseScale?: number;
+	/**
+	 * How fast the noise field drifts in world units per second, along x, y and z. The default is
+	 * `[0, 0, 0]`, so the mist holds still.
+	 */
+	drift?: readonly [number, number, number];
 }
 
 /**
@@ -124,6 +175,9 @@ const DEFAULT_SUN_GLOW_EXPONENT = 8;
 const DEFAULT_VOLUME_INTENSITY = 1;
 const DEFAULT_ANISOTROPY = 0.6;
 const DEFAULT_VOLUME_DISTANCE = 100;
+const DEFAULT_NOISE_SCALE = 0.05;
+const MAX_VOLUMES = FOG_VOLUME_VALUE_MAX as number;
+const VOLUME_STRIDE = FOG_VOLUME_VALUE_STRIDE as number;
 /** The strongest anisotropy, which keeps the phase function finite. */
 const MAX_ANISOTROPY = 0.95;
 
@@ -232,6 +286,103 @@ function checkVolume(
 		);
 }
 
+/** Throws E1108 for a local fog volume option out of its range, and E1203 for a non-finite number. */
+function checkVolumes(volumes: readonly LocalFogVolumeOptions[] | undefined): void {
+	if (volumes === undefined) return;
+	if (!Array.isArray(volumes))
+		throw new EngineError('E1108', `${CALL}() got volumes that are not an array.`);
+	if (volumes.length > MAX_VOLUMES)
+		throw new EngineError(
+			'E1108',
+			`${CALL}() got ${volumes.length} fog volumes; it takes at most ${MAX_VOLUMES}.`,
+		);
+	const triple = (name: string, i: number, value: unknown): readonly number[] => {
+		if (
+			!Array.isArray(value) ||
+			value.length !== 3 ||
+			!value.every((part) => typeof part === 'number' && Number.isFinite(part))
+		)
+			throw new EngineError(
+				'E1108',
+				`${CALL}() got ${String(value)} for volume ${i}'s ${name}; it takes three finite numbers.`,
+			);
+		return value as readonly number[];
+	};
+	for (const [i, volume] of volumes.entries()) {
+		if (typeof volume !== 'object' || volume === null)
+			throw new EngineError('E1108', `${CALL}() got volume ${i} that is not an object.`);
+		const size = triple('size', i, volume.size);
+		if (!size.every((part) => part > 0))
+			throw new EngineError(
+				'E1108',
+				`${CALL}() got the size ${JSON.stringify(size)} for volume ${i}; each side must be above 0.`,
+			);
+		if (volume.center !== undefined) triple('center', i, volume.center);
+		checkNumber(CALL, `volume ${i} density`, volume.density, FOG);
+		checkNotNegative(`volume ${i} density`, volume.density);
+		const shortest = Math.min(...size);
+		const softness = volume.softness ?? shortest * 0.25;
+		checkNumber(CALL, `volume ${i} softness`, softness, FOG);
+		if (!(softness >= 0 && softness <= shortest / 2))
+			throw new EngineError(
+				'E1108',
+				`${CALL}() got the softness ${softness} for volume ${i}; it takes 0 to half the shortest side, ${shortest / 2}.`,
+			);
+		const noise = volume.noise ?? 0;
+		checkNumber(CALL, `volume ${i} noise`, noise, FOG);
+		if (!(noise >= 0 && noise <= 1))
+			throw new EngineError(
+				'E1108',
+				`${CALL}() got the noise ${noise} for volume ${i}; it takes 0 to 1.`,
+			);
+		const noiseScale = volume.noiseScale ?? DEFAULT_NOISE_SCALE;
+		checkNumber(CALL, `volume ${i} noise scale`, noiseScale, FOG);
+		if (!(noiseScale > 0))
+			throw new EngineError(
+				'E1108',
+				`${CALL}() got the noise scale ${noiseScale} for volume ${i}; it takes a number above 0.`,
+			);
+		if (volume.drift !== undefined) triple('drift', i, volume.drift);
+	}
+}
+
+/**
+ * Writes the scene's local fog volumes into the core's block and sends them.
+ */
+function writeVolumes(
+	core: CoreMemory,
+	volumes: readonly LocalFogVolumeOptions[] | undefined,
+): void {
+	const list = volumes ?? [];
+	const count = Math.min(list.length, MAX_VOLUMES);
+	const block = core.f32(core.glue.fogVolumeValues(), FOG_VOLUME_VALUE_COUNT as number);
+	block.fill(0);
+	block[0] = count;
+	for (let i = 0; i < count; i++) {
+		const volume = list[i] as LocalFogVolumeOptions;
+		const at = 1 + i * VOLUME_STRIDE;
+		const center = volume.center ?? [0, 0, 0];
+		const size = volume.size;
+		const softness = volume.softness ?? Math.min(...size) * 0.25;
+		block[at] = center[0];
+		block[at + 1] = center[1];
+		block[at + 2] = center[2];
+		block[at + 3] = volume.density;
+		block[at + 4] = size[0] / 2;
+		block[at + 5] = size[1] / 2;
+		block[at + 6] = size[2] / 2;
+		block[at + 7] = softness;
+		writeLinearColor(block, volume.color ?? [1, 1, 1], CALL, at + 8, BRIGHTEST);
+		block[at + 11] = volume.noise ?? 0;
+		block[at + 12] = volume.noiseScale ?? DEFAULT_NOISE_SCALE;
+		const drift = volume.drift ?? [0, 0, 0];
+		block[at + 13] = drift[0];
+		block[at + 14] = drift[1];
+		block[at + 15] = drift[2];
+	}
+	core.glue.setFogVolumes(count);
+}
+
 /**
  * Gives the scene `fog`, or no fog for null, and its volumetric fog. Returns true while the
  * volumetric fog is on. The linear color and the numbers go to the core through its call values,
@@ -245,6 +396,7 @@ export function setSceneFog(core: CoreMemory, fog: FogOptions | null): boolean {
 		none[1] = 0;
 		none[2] = 0;
 		none[3] = 0;
+		core.glue.setFogVolumes(0);
 		core.glue.setFogVolume(false);
 		return false;
 	}
@@ -273,8 +425,10 @@ export function setSceneFog(core: CoreMemory, fog: FogOptions | null): boolean {
 	if (DEV) {
 		checkFog(fog, values);
 		if (on) checkVolume(volume, intensity, anisotropy, distance);
+		checkVolumes(fog.volumes);
 	}
 	writeLinearColor(values, fog.color, CALL, 0, BRIGHTEST);
+	writeVolumes(core, fog.volumes);
 	core.glue.setFog(CURVES[fog.curve ?? 'exponential']);
 	// The volumetric fog reads its four numbers from the call values, which setFog has read.
 	const density = values[FIRST] as number;

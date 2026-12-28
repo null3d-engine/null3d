@@ -89,7 +89,7 @@ fn block_sum(@builtin(position) position: vec4f) -> @location(0) vec4f {
     }
     // A view ray's length per unit along the view.
     let screen = (vec2f(at.cell) + 0.5) / grid.cells.xy;
-    let stretch = length(fog_ray(settings, screen));
+    let stretch = length(fog_ray(settings.grid, settings.forward.xyz, settings.right.xyz, settings.up.xyz, screen));
     let first = at.slice - at.slice % SLICES_PER_ROW;
     var light = vec3f(0.0);
     var passes = 1.0;
@@ -219,7 +219,7 @@ fn apply(@builtin(position) position: vec4f) -> @location(0) vec4f {
     let is_background = depth <= 0.0;
     var share = settings.forward.w * select(1.0, settings.right.w, is_background);
     if along > reach && share > 0.0 {
-        let ray = fog_ray(settings, screen);
+        let ray = fog_ray(settings.grid, settings.forward.xyz, settings.right.xyz, settings.up.xyz, screen);
         let stretch = length(ray);
         let direction = ray / stretch;
         let entered = passing(reach * stretch, direction.y);

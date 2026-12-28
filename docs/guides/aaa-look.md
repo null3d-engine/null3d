@@ -128,6 +128,7 @@ The numbers are a first guess. Set them on full-size pictures of your own scene.
 | One hour for sun, sky, fog and exposure | A day that passes | `timeOfDay(hours)` ([Time of day](../api/environment.md#time-of-day)) |
 | Haze and height fog | Every outdoor scene, for distance and scale. Leave the fog's `background` at 0 under a physical sky, or the blue turns gray | `scene.setFog` ([Fog](../api/environment.md#fog)) |
 | Volumetric light | Sun between trees, windows, lamps and mist | `volumetric` in the fog ([Volumetric fog](../api/environment.md#volumetric-fog)) |
+| Local fog volumes and uneven mist | Mist in one hollow, doorway or at a waterfall's foot while the rest of the air stays clear | `volumes` in `scene.setFog` ([Local fog volumes](../api/environment.md#local-fog-volumes)) |
 | A layer of your own in the sky, such as an aurora | Northern nights | `scene.setSkyLayer`. The [aurora add-on](https://github.com/null3d-engine/null3d/tree/main/examples/addons/aurora) is one to copy |
 
 ## Surfaces
@@ -233,7 +234,6 @@ These techniques are missing. Some have a substitute.
 | Rays between the clouds in the fog | Nothing. The fog takes one mean shade of the clouds for the whole view |
 | Shadows past the last cascade | Raise the shadow `distance` |
 | Light profiles of real lamps (IES) | Draw the profile into a picture, and give it to a spot light as its `map` |
-| Several fog layers, and mist in one place | Soft particles for the mist |
 | Particles that take light and shadow | Color each effect for its place. The leaves of `createLeaves` take both |
 | Trails and ribbons | Lines, or a mesh that you update |
 | Waves that break on a shore, and wakes behind boats | A material of your own on the beach |

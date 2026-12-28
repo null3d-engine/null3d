@@ -16,6 +16,7 @@
 // past the drawn slices then holds that shade at the grid's reach, which the apply step reads.
 #import null3d::fullscreen::{triangle}
 #import null3d::fog_volume::{FogStep, SLICES_PER_ROW, fog_edge_distance, fog_grid_place, fog_phase, fog_point, fog_slice_edge}
+#import null3d::local_fog::{MAX_LOCAL_FOG, local_fog_density}
 #import null3d::lighting::{distance_attenuation, spot_attenuation}
 #import null3d::lights::{KIND_RECT, cluster_lights, grid_word, light_of}
 #import null3d::noise::{pcg3d, to_unit}
@@ -139,7 +140,15 @@ fn light(@builtin(position) position: vec4f) -> @location(0) vec4f {
 #ifdef CLOUD_FOG
         if slice == u32(grid.cells.z) {
             let screen = (vec2f(texel % size) + 0.5) / grid.cells.xy;
-            return vec4f(vec3f(0.0), clouds_open(fog_point(settings, screen, grid.cells.w)));
+            let point = fog_point(
+                settings.grid,
+                settings.forward.xyz,
+                settings.right.xyz,
+                settings.up.xyz,
+                screen,
+                grid.cells.w,
+            );
+            return vec4f(vec3f(0.0), clouds_open(point));
         }
 #endif
         return vec4f(0.0);
@@ -153,11 +162,27 @@ fn light(@builtin(position) position: vec4f) -> @location(0) vec4f {
     let offset = select(vec3f(0.0), cell_offset(index, slice), settings.medium.z > 0.0);
     let screen = (cell + 0.5 + offset.xy) / grid.cells.xy;
     let distance = fog_edge_distance(grid, f32(slice) + 0.5 + offset.z);
-    let relative = fog_point(settings, screen, distance);
+    let relative = fog_point(
+        settings.grid,
+        settings.forward.xyz,
+        settings.right.xyz,
+        settings.up.xyz,
+        screen,
+        distance,
+    );
     let toward = select(settings.forward.xyz, normalize(relative), grid.texel.w > 0.5);
     let medium = settings.medium;
     let climb = clamp(-medium.y * relative.y, -HEIGHT_EXPONENT_LIMIT, HEIGHT_EXPONENT_LIMIT);
-    let density = medium.x * exp(climb);
+    let base_density = medium.x * exp(climb);
+    var local = vec4f(0.0);
+    let volume_count = min(u32(settings.local.x), MAX_LOCAL_FOG);
+    for (var v = 0u; v < MAX_LOCAL_FOG; v++) {
+        if v < volume_count {
+            local += local_fog_density(settings.volumes[v], relative, settings.local.y);
+        }
+    }
+    let density = base_density + local.a;
+    let scatter = vec3f(base_density) + local.rgb;
     let g = settings.sun_direction.w;
     let to_sun = -settings.sun_direction.xyz;
 #ifdef CLOUD_FOG
@@ -167,7 +192,7 @@ fn light(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var scattered = settings.sun_color.rgb * (sun_seen(relative) * fog_phase(g, dot(to_sun, toward)));
 #endif
     scattered += lamps_seen(relative, toward) * settings.sun_color.w;
-    var result = vec4f(scattered * density, density);
+    var result = vec4f(scattered * scatter, density);
     // The last frame's grid at the same place in the world, where its view held the place.
     if medium.z > 0.0 {
         let clip = settings.history_view_proj * vec4f(relative, 1.0);

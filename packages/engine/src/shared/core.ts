@@ -1499,6 +1499,8 @@ export interface CoreGlue extends CoreErrors {
 	 * density.
 	 */
 	setFogVolume(on: boolean): number;
+	fogVolumeValues(): number;
+	setFogVolumes(count: number): number;
 	/** The slices of the volumetric fog's grid, from the next frame on: 0 draws none. */
 	setFogSlices(slices: number): number;
 	/** The governor's halvings of the slices that each frame draws of the volumetric fog's grid. */
@@ -1932,6 +1934,8 @@ const REQUIRED_FUNCTIONS: readonly (keyof CoreGlue)[] = [
 	'setSkyLayer',
 	'setFog',
 	'setFogVolume',
+	'fogVolumeValues',
+	'setFogVolumes',
 	'setFogSlices',
 	'setFogHalvings',
 	'setDebugView',

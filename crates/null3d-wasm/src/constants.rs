@@ -320,6 +320,19 @@ pub mod call_value {
     pub const COUNT: u32 = 11;
 }
 
+/// The places of the local fog volumes' values in the block that `fogVolumeValues` gives:
+/// 32-bit floats that TypeScript writes before it calls `setFogVolumes`. The first float is the
+/// count, then sixteen floats for each volume: center xyz, density, half extents xyz, softness,
+/// linear color rgb, noise amount, noise scale, drift xyz.
+pub mod fog_volume_value {
+    /// The most volumes a scene may set.
+    pub const MAX: u32 = 8;
+    /// The floats of one volume.
+    pub const STRIDE: u32 = 16;
+    /// The floats in the block.
+    pub const COUNT: u32 = 1 + MAX * STRIDE;
+}
+
 /// The places of the environment's values in the block that `environmentValues` gives: 32-bit
 /// floats that TypeScript writes before it calls `setEnvironment`, as the post-processing values
 /// come.
@@ -1578,6 +1591,14 @@ pub fn typescript() -> String {
             ],
         ),
         ("CALL_VALUE", &[("COUNT", call_value::COUNT)]),
+        (
+            "FOG_VOLUME_VALUE",
+            &[
+                ("MAX", fog_volume_value::MAX),
+                ("STRIDE", fog_volume_value::STRIDE),
+                ("COUNT", fog_volume_value::COUNT),
+            ],
+        ),
         (
             "ENVIRONMENT_VALUE",
             &[
