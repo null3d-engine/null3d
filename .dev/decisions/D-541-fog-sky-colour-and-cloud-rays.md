@@ -69,22 +69,27 @@ no HDR target, where the lit fog is not drawn.
 
 Cost, `fog-sky-cost.spec.ts`: the same physical sky and dense fog, with the air's aerial
 perspective on (sky-coloured fog) and off (one-colour fog) in eight alternating rounds of one
-second at 1920 x 1080. The second run below came after the shader skips a light with no light to
-phase; load 5.3 to 8.1 during it (not a quiet window):
+second at 1920 x 1080. Two further runs held the quiet marker with no other process over 20% CPU,
+at load averages 5.1 to 7.4; the second is shown, with the first in parentheses:
 
 | Path | Flat fog, GPU ms | Sky-coloured fog, GPU ms | Delta | CPU, flat to coloured | Sketch worker, flat to coloured |
 | --- | --- | --- | --- | --- | --- |
-| WebGPU | 3.466 | 3.443 | -0.023 | 0.145 to 0.205 ms | 0.140 to 0.205 ms |
-| Compat | 0.710 | 0.815 | +0.105 | 0.127 to 0.175 ms | 0.125 to 0.175 ms |
-| WebGL2 | 10.518 | 12.497 | +1.979 | 0.123 to 0.162 ms | 0.122 to 0.162 ms |
+| WebGPU | 4.239 | 3.954 | -0.285 (-0.229) | 0.150 to 0.170 ms (0.167 to 0.228) | 0.140 to 0.170 ms (0.150 to 0.215) |
+| Compat | 0.838 | 0.873 | +0.035 (+0.047) | 0.127 to 0.160 ms (0.147 to 0.180) | 0.128 to 0.160 ms (0.138 to 0.178) |
+| WebGL2 | 11.407 | 10.981 | -0.426 (-0.039) | 0.145 to 0.160 ms (0.167 to 0.170) | 0.145 to 0.160 ms (0.168 to 0.170) |
 
-An earlier run at load 4.2 to 8.4 gave WebGPU 1.550 to 1.968 ms (+0.418), Compat 1.210 to 1.001 ms
-(-0.209, noise) and WebGL2 11.298 to 14.277 ms (+2.979), with CPU 0.113 to 0.158 ms. The GPU clock
-state moves these figures widely: the WebGPU delta is within noise, and the WebGL2 delta of about
-2 to 3 ms is the sky colour's arithmetic over every pixel of a fogged fill-bound frame. The CPU
-delta of 0.04 to 0.06 ms per frame is the eight sky rows that the processor marches for the view.
-Neither run is a quiet-machine verdict. Memory: no new GPU allocation; the frame's uniform block
-holds 640 more bytes for the air's sky-colour table.
+Earlier runs at load 4.2 to 8.1 gave WebGPU -0.023 and +0.418 ms, compat +0.105 and -0.209 ms,
+WebGL2 +1.979 and +2.979 ms, with CPU 0.113 to 0.158 ms and 0.145 to 0.205 ms. The GPU clock state
+moves these figures widely: in the quiet runs the GPU deltas are within noise and negative, and
+earlier fill-bound runs showed a WebGL2 delta of about 2 to 3 ms. The CPU delta that shows is
+0.02 to 0.06 ms per frame for the eight sky rows, once per frame, and is zero without fog or on
+the Low preset. Memory: no new GPU allocation; the frame's uniform block holds 640 more bytes for
+the air's sky-colour table.
+
+GPU check, `bench:gpu-check` against parent `2c7d38f4ca` with the benchmark pages aligned: passed;
+s4 medium 3.34 to 3.30 ms (-0.0%, same), s6 medium 8.12 to 8.20 ms (+2.0%, same), s4 high 5.20 to
+4.32 ms (-15.1%, same) and s6 high 11.28 to 11.24 ms (+0.1%, same).
+
 Budgets: core wasm after Brotli is 543,350 bytes WebGPU (530.6 of 535 KiB) and 533,536 bytes
 WebGL2 (521.0 of 528 KiB) threaded, and 542,011 bytes WebGPU and 532,716 bytes WebGL2 single
 threaded, all inside their budgets; the frame uniform grows within the same block. The largest
@@ -159,6 +164,6 @@ and no cloud structure in the haze.
   reference pictures for the changed look in `cloud-shadows-fog`, `cloud-shadows-valley`,
   `demo-creek`, `demo-island`, `creek-render-scale-opening`, `creek-render-scale-route` and
   `script-demo-island` (turned, walked and closer): 19 pictures.
-- The cost page `tests/image/fog-sky-cost.spec.ts` measures the sky colour's arithmetic; a
-  quiet-machine figure and the SwiftShader and Linux reference sets for the changed pictures are
-  still owed.
+- The cost page `tests/image/fog-sky-cost.spec.ts` measures the sky colour's arithmetic, with the
+  figures and quiet-window caveat above. The SwiftShader reference set for the 19 changed pictures
+  is still owed from a CI drawn run; the Linux Firefox set holds none of these tests.
