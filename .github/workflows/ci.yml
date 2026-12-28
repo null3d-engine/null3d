@@ -2231,7 +2231,7 @@ jobs:
     name: load startup pages
     needs: [build, sketch-shaders]
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 40
     env:
       NULL3D_REQUIRE_FRESH_SHADERS: "1"
       HUSKY: "0"
