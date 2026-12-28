@@ -2633,7 +2633,8 @@ export interface UnlitValues extends MaterialOptions {
  * The values of a decal material, which `set` changes at any time: the standard material's values
  * that a decal draws, and how the decal fades. A decal ignores the material layers (clear coat,
  * sheen, iridescence and anisotropy), the light map, the reflection probes, the light through the
- * surface, the subsurface and the relief maps, so those values draw nothing.
+ * surface, the subsurface, the shadow transmission and the relief maps, so those values draw
+ * nothing. A decal casts no shadow.
  *
  * @category api/materials
  */
@@ -2653,6 +2654,7 @@ export interface DecalValues
 		| 'dispersion'
 		| 'attenuationColor'
 		| 'attenuationDistance'
+		| 'shadowTransmission'
 	> {
 	/**
 	 * The angles in radians, from the decal's direction, at which the decal starts to fade and
@@ -4913,6 +4915,8 @@ export class Material<Values extends MaterialOptions = MaterialOptions> {
 		owners?: SlotOwners,
 		/** @internal The materials table that made this, which forgets it when it goes. */
 		private readonly maker?: Materials,
+		/** @internal True for a decal material, which casts no shadow. */
+		readonly decal: boolean = false,
 	) {
 		this.owners = owners;
 		this.liveId = id;
@@ -5078,6 +5082,20 @@ export class Material<Values extends MaterialOptions = MaterialOptions> {
 	}
 
 	/**
+	 * Refuses `shadowTransmission` on a decal material in a development build, and ignores it in a
+	 * production build: a decal casts no shadow, so a tint would only turn on the tint pass.
+	 */
+	private refuseTint(what: 'set' | 'uniform'): void {
+		if (!DEV) return;
+		throw new EngineError(
+			what === 'set' ? 'E1217' : 'E1216',
+			what === 'set'
+				? `${this.call}() got shadowTransmission; a decal casts no shadow, so it takes no shadowTransmission.`
+				: `${this.oneCall}() does not take shadowTransmission on a decal material, which casts no shadow.`,
+		);
+	}
+
+	/**
 	 * Changes the values that it gets and keeps the others. Every object that uses the material
 	 * changes with it. Set up a material with it, and with `setUniform` change the values that a
 	 * frame changes: a value that changes in every frame crosses the `setUniform` call itself,
@@ -5100,8 +5118,13 @@ export class Material<Values extends MaterialOptions = MaterialOptions> {
 		);
 		const attenuation = linearOrNone(values.attenuationColor, call, ATTENUATION);
 		const through = linearOrNone(values.diffuseTransmissionColor, call, THROUGH);
-		const tint = linearOrNone(values.shadowTransmission, call, SHADOW_TINT);
-		if (values.shadowTransmission !== undefined) this.maker?.shaders.need('shadow_tint');
+		let tint: Float64Array | undefined;
+		if (this.decal) {
+			if (values.shadowTransmission !== undefined) this.refuseTint('set');
+		} else {
+			tint = linearOrNone(values.shadowTransmission, call, SHADOW_TINT);
+			if (values.shadowTransmission !== undefined) this.maker?.shaders.need('shadow_tint');
+		}
 		const scatter = linearOrNone(values.subsurfaceColor, call, SCATTER);
 		const sheen = linearOrNone(values.sheenColor, call, SHEEN);
 		// A bump map's strength takes the normal scale's place.
@@ -5352,7 +5375,13 @@ export class Material<Values extends MaterialOptions = MaterialOptions> {
 	sendNumber(name: string): void {
 		const { core } = this;
 		this.noteLighting();
-		if (name === 'shadowTransmission') this.maker?.shaders.need('shadow_tint');
+		if (name === 'shadowTransmission') {
+			if (this.decal) {
+				this.refuseTint('uniform');
+				return;
+			}
+			this.maker?.shaders.need('shadow_tint');
+		}
 		if (ONE_COLORS.has(name))
 			writeOneValue(
 				core,
@@ -5368,6 +5397,10 @@ export class Material<Values extends MaterialOptions = MaterialOptions> {
 
 	/** @internal Writes a value of `setUniform` that is not a number, such as a color, to the value `name`. */
 	writeValue(name: string, value: unknown): void {
+		if (name === 'shadowTransmission' && this.decal) {
+			this.refuseTint('uniform');
+			return;
+		}
 		writeOneValue(this.core, this.id, this.oneCall, name, value as ColorInput, this, this.shading);
 		if (name === 'shadowTransmission') this.maker?.shaders.need('shadow_tint');
 		this.noteLighting();
@@ -5381,7 +5414,13 @@ export class Material<Values extends MaterialOptions = MaterialOptions> {
 	writeUniform(name: string, value: number | readonly [number, number, number]): void {
 		const { core } = this;
 		this.noteLighting();
-		if (name === 'shadowTransmission') this.maker?.shaders.need('shadow_tint');
+		if (name === 'shadowTransmission') {
+			if (this.decal) {
+				this.refuseTint('uniform');
+				return;
+			}
+			this.maker?.shaders.need('shadow_tint');
+		}
 		if (typeof value === 'number') {
 			const number = numberValue(name, this.oneCall);
 			core.callValues()[0] = Math.max(number[1], Math.min(value, number[2]));
@@ -5652,7 +5691,15 @@ export class Materials {
 		const layered = hasLayers(options);
 		const made = this.createId(shading, options, call, layered, features);
 		const { id, owners, wholeOnly, facesBoth } = made;
-		const material = new Material<Values>(id, this.core, `${call}.set`, shading, owners, this);
+		const material = new Material<Values>(
+			id,
+			this.core,
+			`${call}.set`,
+			shading,
+			owners,
+			this,
+			(made.features & MATERIAL_FEATURE_DECAL) !== 0,
+		);
 		this.made.add(material);
 		if (made.features & MATERIAL_FEATURE_SUBSURFACE) this.scattering.add(material);
 		if (made.features & BLENDS_LIGHT) this.blending.add(material);
@@ -5704,9 +5751,15 @@ export class Materials {
 			SPECULAR,
 			mostOf('specularColor', shading),
 		);
+		const decal = (extra & MATERIAL_FEATURE_DECAL) !== 0;
+		if (DEV && decal && options.shadowTransmission !== undefined)
+			throw new EngineError(
+				'E1217',
+				`${call}() got shadowTransmission; a decal casts no shadow, so it takes no shadowTransmission.`,
+			);
 		const attenuation = linearOrNone(options.attenuationColor, call, ATTENUATION);
 		const through = linearOrNone(options.diffuseTransmissionColor, call, THROUGH);
-		const tint = linearOrNone(options.shadowTransmission, call, SHADOW_TINT);
+		const tint = decal ? undefined : linearOrNone(options.shadowTransmission, call, SHADOW_TINT);
 		const scatter = linearOrNone(options.subsurfaceColor, call, SCATTER);
 		const sheen = linearOrNone(options.sheenColor, call, SHEEN);
 		if (DEV) {
@@ -5738,7 +5791,7 @@ export class Materials {
 		if (features & MATERIAL_FEATURE_DECAL) this.shaders.need('decals');
 		if (bumps(options)) this.shaders.need('bump');
 		if (options.displacementMap) this.shaders.needDisplacement(options.parallax === true);
-		if (options.shadowTransmission !== undefined) this.shaders.need('shadow_tint');
+		if (!decal && options.shadowTransmission !== undefined) this.shaders.need('shadow_tint');
 		const { constant = 0, slopeScale = 0 } = options.depthBias ?? {};
 		const { core } = this;
 		const id = core.checkGrowth(
@@ -5826,7 +5879,7 @@ export class Materials {
 	 * and y sides, seen along its z axis. The surfaces inside take its color, roughness, metalness,
 	 * normal map and emissive light, lit by the scene's lights, and blend with them as far as its
 	 * alpha says. A decal draws after the opaque objects, and marks no blended surface. It casts no
-	 * shadow.
+	 * shadow, so it takes no `shadowTransmission` color.
 	 */
 	decal(options: DecalOptions = {}): Material<DecalValues> {
 		return this.create<DecalValues>(

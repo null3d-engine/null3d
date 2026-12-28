@@ -127,7 +127,21 @@ for (const gpu of ['webgpu', 'compat', 'webgl2'] as const)
 			transmitted(lit, opaque, floorLight(volumeImage, center)),
 			ATTENUATION_COLOR,
 			0.07,
-			`${gpu}: volume sun shadow`,
+			`${gpu}: volume sun shadow at equal thickness and distance`,
+		);
+		// Twice the thickness over one distance raises the color to the second power, so an
+		// inverted ratio does not pass.
+		const thickImage = await shot(page, gpu, 'high', 'pane=attenuate&thickness=2&light=sun');
+		const squared: Vec3 = [
+			ATTENUATION_COLOR[0] ** 2,
+			ATTENUATION_COLOR[1] ** 2,
+			ATTENUATION_COLOR[2] ** 2,
+		];
+		expectChannels(
+			transmitted(lit, opaque, floorLight(thickImage, center)),
+			squared,
+			0.07,
+			`${gpu}: volume sun shadow at twice the thickness`,
 		);
 	});
 
@@ -143,6 +157,23 @@ for (const gpu of ['webgpu', 'compat', 'webgl2'] as const)
 			TINTS.red,
 			0.07,
 			`${gpu}: Low preset red sun shadow`,
+		);
+		// Low holds up to four shadow tiles, so a spot light casts a tinted shadow there too.
+		const lampCenter = lampShadowCenter();
+		const spotLit = floorLight(await shot(page, gpu, 'low', 'pane=none&light=spot'), lampCenter);
+		const spotOpaque = floorLight(
+			await shot(page, gpu, 'low', 'pane=opaque&light=spot'),
+			lampCenter,
+		);
+		const spotRed = floorLight(
+			await shot(page, gpu, 'low', 'pane=tint&tint=red&light=spot'),
+			lampCenter,
+		);
+		expectChannels(
+			transmitted(spotLit, spotOpaque, spotRed),
+			TINTS.red,
+			0.07,
+			`${gpu}: Low preset red spot shadow`,
 		);
 	});
 

@@ -27,6 +27,7 @@ const pane = params.get('pane') ?? 'opaque';
 const tint = params.get('tint') ?? 'red';
 const light = params.get('light') ?? 'sun';
 const extra = params.get('extra');
+const thickness = Number(params.get('thickness') ?? THICKNESS);
 
 /** The linear color of the pane's `tint` switch, or black for `black`. */
 function tintColor(): Vec3 {
@@ -142,7 +143,7 @@ export default defineSketch(({ scene, geometry, materials, textures, post, quali
 			shadowTransmission: [1, 1, 1],
 			attenuationColor: [...ATTENUATION_COLOR],
 			attenuationDistance: ATTENUATION_DISTANCE,
-			thickness: THICKNESS,
+			thickness,
 		});
 	else throw new Error(`unknown pane ${pane}`);
 	scene.createMesh({

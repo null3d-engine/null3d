@@ -3501,6 +3501,11 @@ impl FrameBuilder for CpuCulledRenderer {
             input.canvas,
             input.render_scale,
         );
+        // A changed shadow transmission color draws every shadow map and tile again before this
+        // frame plans them, so a held tile does not draw the previous color for a frame.
+        if self.settings.materials_mut().take_tint_changed() {
+            self.settings.mark_casters_moved();
+        }
         self.shadow = self.settings.shadow_frame(input);
         let camera = self
             .settings

@@ -2224,6 +2224,9 @@ impl GpuDrivenRenderer {
             self.config.direct_draws &= self.settings.feature_instances().is_empty();
         }
         let parity = input.parity();
+        if self.settings.materials_mut().take_tint_changed() {
+            self.settings.mark_casters_moved();
+        }
         let shadow = self.settings.shadow_frame(input);
         let camera = self.settings.view_frame(
             ViewId::CAMERA,

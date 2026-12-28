@@ -1851,26 +1851,22 @@ impl MaterialTable {
             return Err(MaterialError::Unknown(id));
         }
         let start = id as usize * MATERIAL_FLOATS + at;
-        let old_tint = if at == param::SHADOW_TRANSMISSION {
-            self.rows[start..start + 3].to_vec()
-        } else {
-            Vec::new()
-        };
-        let row = self.rows.get_mut(start..start + values.len());
-        row.ok_or(MaterialError::Unknown(id))?
-            .copy_from_slice(values);
         if at == param::SHADOW_TRANSMISSION {
-            let was = old_tint.iter().any(|&v| v > 0.0);
+            let old = &self.rows[start..start + 3];
+            let was = old.iter().any(|&v| v > 0.0);
             let now = values.iter().any(|&v| v > 0.0);
             if now && !was {
                 self.tints += 1;
             } else if was && !now {
                 self.tints -= 1;
             }
-            if old_tint.as_slice() != values {
+            if old != values {
                 self.tint_changed = true;
             }
         }
+        let row = self.rows.get_mut(start..start + values.len());
+        row.ok_or(MaterialError::Unknown(id))?
+            .copy_from_slice(values);
         self.mark_row(id);
         // The displacement map holds the normal map's slot, and its vertex stage reads that map's
         // transform from a copy in the custom values, which both stages read on both GPU paths.

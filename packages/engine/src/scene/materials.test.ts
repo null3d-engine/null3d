@@ -454,6 +454,26 @@ describe('colors of light', () => {
 		expect(last(table, at)).toEqual([...color]);
 	});
 
+	test('a decal takes no shadow transmission color, since it casts no shadow', () => {
+		const { table, materials } = fakeCore();
+		const at = MATERIAL_PARAM_SHADOW_TRANSMISSION;
+		const color = [0.8, 0.15, 0.2] as const;
+		const decal = materials.decal();
+		expect(last(table, at)).toEqual([0, 0, 0]);
+		const created = thrown(() => materials.decal({ shadowTransmission: color } as never));
+		expect(created.code).toBe('E1217');
+		expect(created.message).toContain('a decal casts no shadow');
+		const set = thrown(() => decal.set({ shadowTransmission: color } as never));
+		expect(set.code).toBe('E1217');
+		expect(set.message).toContain('a decal casts no shadow');
+		for (const value of [color, '#ff0000'] as const) {
+			const uniform = thrown(() => decal.setUniform('shadowTransmission' as never, value as never));
+			expect(uniform.code).toBe('E1216');
+			expect(uniform.message).toContain('a decal material');
+		}
+		expect(last(table, at)).toEqual([0, 0, 0]);
+	});
+
 	test('a color that reflects light still stops at 1, through every call', () => {
 		const { materials } = fakeCore();
 		const plain = materials.standard();
