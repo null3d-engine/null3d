@@ -39,13 +39,19 @@ jobs:
         side: [typescript, rust]
     steps:
       - uses: actions/checkout@v5
+        id: checkout
         timeout-minutes: 2
+        continue-on-error: true
         # The image tests' references are most of a checkout, and the harness reads none of them.
-        with:
+        with: &without-references
           sparse-checkout: |
             /*
             !/tests/image/references/
           sparse-checkout-cone-mode: false
+      - uses: actions/checkout@v5
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 2
+        with: *without-references
       - name: Install the pinned Rust toolchain
         if: matrix.side == 'rust'
         run: rustup toolchain install

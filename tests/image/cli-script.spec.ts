@@ -65,6 +65,8 @@ function projectCopy(): string {
 }
 
 test.describe('the fixture project through three states', () => {
+	// The command runs once, before the group, and each test reads its output (tests/lib/whole-groups.ts).
+	test.describe.configure({ mode: 'default' });
 	/** The copy of the fixture that the command runs in, removed after the test. */
 	let project = '';
 	/** The folder that the command writes its images into, removed after the test. */

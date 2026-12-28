@@ -29,36 +29,6 @@
 		"date": "2026-12-02",
 		"reason": "the gloss reproduction changed after the references were first planned, so the software-GPU set was drawn on macOS to complete the branch's references"
 	},
-	"chromium-swiftshader/webgpu/bounce-gloss-grid.png": {
-		"test": "bounce-gloss-grid",
-		"tier": "webgpu",
-		"date": "2026-12-02",
-		"reason": "the gloss reproduction changed after the references were first planned, so the software-GPU set was drawn on macOS to complete the branch's references"
-	},
-	"chromium-swiftshader/webgpu/bounce-gloss-off.png": {
-		"test": "bounce-gloss-off",
-		"tier": "webgpu",
-		"date": "2026-12-02",
-		"reason": "the gloss reproduction changed after the references were first planned, so the software-GPU set was drawn on macOS to complete the branch's references"
-	},
-	"chromium-swiftshader/webgpu/bounce-off.png": {
-		"test": "bounce-off",
-		"tier": "webgpu",
-		"date": "2026-10-31",
-		"reason": "a Mac drew this set before the branch's CI run; the CI session redraws it from CI's own SwiftShader"
-	},
-	"chromium-swiftshader/webgpu/clouds-layers-planes-ground.png": {
-		"test": "clouds-layers-planes-ground",
-		"tier": "webgpu",
-		"date": "2026-12-13",
-		"reason": "The layered clouds' light and far deck changed by design; drawn locally with the repository's SwiftShader environment."
-	},
-	"chromium-swiftshader/webgpu/clouds-layers-planes.png": {
-		"test": "clouds-layers-planes",
-		"tier": "webgpu",
-		"date": "2026-12-13",
-		"reason": "The layered clouds' light and far deck changed by design; drawn locally with the repository's SwiftShader environment."
-	},
 	"chromium-swiftshader/webgpu/clouds-layers.png": {
 		"test": "clouds-layers",
 		"tier": "webgpu",
@@ -161,12 +131,6 @@
 		"date": "2026-11-12",
 		"reason": "drawn on a Mac's SwiftShader with CI=1 from the change that added the picture; CI has not drawn its own reference yet, and its next drawing replaces this one"
 	},
-	"chromium-swiftshader/webgpu/proto-ao-bitmask-half.png": {
-		"test": "proto-ao-bitmask-half",
-		"tier": "webgpu",
-		"date": "2026-10-31",
-		"reason": "the branch has no CI run; the prototype S3 page draws its fixed scene with plain GPU calls, and its bitmask pictures moved with the look fixes, so the software set is drawn here until a CI run replaces it"
-	},
 	"chromium-swiftshader/webgpu/proto-ao-bitmask-quarter.png": {
 		"test": "proto-ao-bitmask-quarter",
 		"tier": "webgpu",
@@ -175,12 +139,6 @@
 	},
 	"chromium-swiftshader/webgpu/proto-ao-current-half.png": {
 		"test": "proto-ao-current-half",
-		"tier": "webgpu",
-		"date": "2026-10-30",
-		"reason": "the branch has no CI run; the prototype S3 page is a test page that draws its fixed scene with plain GPU calls, so the software set can be drawn here until a CI run replaces it"
-	},
-	"chromium-swiftshader/webgpu/proto-ao-current-quarter.png": {
-		"test": "proto-ao-current-quarter",
 		"tier": "webgpu",
 		"date": "2026-10-30",
 		"reason": "the branch has no CI run; the prototype S3 page is a test page that draws its fixed scene with plain GPU calls, so the software set can be drawn here until a CI run replaces it"

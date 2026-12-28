@@ -162,36 +162,37 @@ describe('the gate steps', () => {
 			browserPictures(JSON.stringify({ run: counted, jobs }));
 		const shard = (n: number, of = 2, conclusion = 'success') =>
 			job(`browser (shard ${n} of ${of})`, 'completed', conclusion);
-		const heavy = (conclusion = 'success') =>
-			job('browser (heavy tests, 1 of 12)', 'completed', conclusion);
 
-		expect(pictures([shard(1), shard(2), heavy(), job('browser (the city)')])).toEqual({
-			figure: 'CI run 42 (push): 2 browser shards, 1 heavy-test shard and the city job passed',
+		expect(pictures([shard(1), shard(2), job('browser (the city)')])).toEqual({
+			figure: 'CI run 42 (push): 2 browser shards and the city job passed',
 			verdict: 'pass',
 		});
-		// The heavy-test jobs draw the demos' and the environments' pictures, which the shards leave out.
-		expect(pictures([shard(1), shard(2), heavy('failure'), job('browser (the city)')])).toEqual({
+		// A push's run whose tree a pull request's run tested gives that run's jobs, and names it.
+		expect(
+			browserPictures(
+				JSON.stringify({
+					run,
+					testedBy: 41,
+					jobs: [shard(1), job('browser (the city)')],
+				}),
+			),
+		).toEqual({
 			figure:
-				'CI run 42 (push): 1 of 4 manifest jobs did not pass: browser (heavy tests, 1 of 12) failure',
-			verdict: 'fail',
+				"CI run 42 (push, tested by the pull request's run 41): 1 browser shard and the city job passed",
+			verdict: 'pass',
 		});
-		expect(pictures([shard(1), shard(2), job('browser (the city)')]).figure).toContain(
-			'ran no heavy-test job',
-		);
+		expect(pictures([shard(1), shard(2)]).figure).toContain('ran no city job');
 		// The manifest jobs decide the step. CI's own workflow step judges every other job.
 		expect(
 			pictures([
 				shard(1),
 				shard(2),
-				heavy(),
 				job('browser (the city)'),
 				job('browser (the production build, engine)', 'completed', 'failure'),
 			]).verdict,
 		).toBe('pass');
-		expect(
-			pictures([shard(1, 2, 'failure'), shard(2), heavy(), job('browser (the city)')]),
-		).toEqual({
-			figure: 'CI run 42 (push): 1 of 4 manifest jobs did not pass: browser (shard 1 of 2) failure',
+		expect(pictures([shard(1, 2, 'failure'), shard(2), job('browser (the city)')])).toEqual({
+			figure: 'CI run 42 (push): 1 of 3 manifest jobs did not pass: browser (shard 1 of 2) failure',
 			verdict: 'fail',
 		});
 		// A job that has not finished is no evidence.
@@ -199,7 +200,6 @@ describe('the gate steps', () => {
 			pictures([
 				shard(1),
 				job('browser (shard 2 of 2)', 'in_progress', ''),
-				heavy(),
 				job('browser (the city)'),
 			]).verdict,
 		).toBe('fail');
@@ -216,24 +216,23 @@ describe('the gate steps', () => {
 			]).verdict,
 		).toBe('fail');
 		expect(pictures([], null)).toEqual({
-			figure: 'no CI run of the commit from a push or a run started by hand',
+			figure: 'no CI run of the commit from a push, the schedule or a run started by hand',
 			verdict: 'fail',
 		});
 		expect(pictures([job('browser-caches')])).toEqual({
-			figure:
-				'CI run 42 (push) ran no browser shard job and no heavy-test job and no city job for the manifest: success',
+			figure: 'CI run 42 (push) ran no browser shard job and no city job for the manifest: success',
 			verdict: 'fail',
 		});
-		expect(pictures([shard(1), heavy()]).figure).toContain('ran no city job');
+		expect(pictures([shard(1)]).figure).toContain('ran no city job');
 		expect(browserPictures('not json').verdict).toBe('fail');
 		// An output with no jobs field is no evidence either.
 		expect(browserPictures('null').verdict).toBe('fail');
 		expect(browserPictures(JSON.stringify({ run })).figure).toContain(
-			'ran no browser shard job and no heavy-test job and no city job',
+			'ran no browser shard job and no city job',
 		);
 	});
 
-	test('count a CI run of a push to main or a run started by hand, and no quick run', () => {
+	test("count a CI run of a push to main, main's schedule or a run started by hand", () => {
 		const run = {
 			databaseId: 42,
 			workflowName: 'CI',
@@ -249,6 +248,9 @@ describe('the gate steps', () => {
 		const byHand = { ...run, event: 'workflow_dispatch', headBranch: 'feat/work', databaseId: 43 };
 		expect(countedRun([byHand, run], ci)).toEqual(byHand);
 		expect(countedRun([{ ...run, headBranch: 'feat/work', databaseId: 41 }, run], ci)).toEqual(run);
+		// Main's weekly run is a full run, on main's own commit.
+		const weekly = { ...run, event: 'schedule', databaseId: 44 };
+		expect(countedRun([weekly, run], ci)).toEqual(weekly);
 	});
 
 	test('make a whole hash of a short commit, and refuse a commit the repository lacks', () => {

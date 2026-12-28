@@ -148,9 +148,12 @@ export interface WorkflowRun {
 }
 
 /**
- * The workflows that must pass on the gate commit, each with the runs that count. Main's own CI run
- * after the merge runs every job, and so does a run started by hand. A run of a pull request
- * tested other code: GitHub's merge of it into an older main. Any run of the benchmarks counts.
+ * The workflows that must pass on the gate commit, each with the runs that count. A run started by
+ * hand runs every job of CI, and so does main's weekly scheduled run. Main's own run after a merge
+ * does too, unless a pull request's run passed on the same tree: the test jobs then skip, main's run
+ * passes on that run's word, and `bench/ci-browser-jobs.ts` follows it there. Any other run of a
+ * pull request tested other code: GitHub's merge of it into an older main. Any run of the
+ * benchmarks counts.
  */
 export const GATE_WORKFLOWS: readonly {
 	name: string;
@@ -159,7 +162,8 @@ export const GATE_WORKFLOWS: readonly {
 	{
 		name: 'CI',
 		counts: ({ event, headBranch }) =>
-			event === 'workflow_dispatch' || (event === 'push' && headBranch === 'main'),
+			event === 'workflow_dispatch' ||
+			((event === 'push' || event === 'schedule') && headBranch === 'main'),
 	},
 	{ name: 'Benchmarks' },
 ];
@@ -222,30 +226,26 @@ export function workflowResult(output: string): StepResult {
 /** The output of `bench/ci-browser-jobs.ts`: the counted CI run of a commit, and its jobs. */
 interface BrowserJobs {
 	run: WorkflowRun | null;
+	/** The pull request's run whose jobs these are, when it tested the counted run's tree. */
+	testedBy?: number;
 	jobs: WorkflowJob[];
 }
 
-/** The prefix of the browser job's shard jobs, which split the manifest by count. */
+/** The prefix of the browser job's shard jobs, which draw every picture of the manifest but S6's. */
 const SHARD_PREFIX = 'browser (shard';
-
-/**
- * The prefix of the browser-heavy job's shard jobs, which draw the demos' and the environments'
- * pictures and the other heavy tests one at a time, so the browser job's shards leave them out.
- */
-const HEAVY_PREFIX = 'browser (heavy tests';
 
 /** The browser job that draws S6's pictures, which load the city. */
 const CITY_JOB = 'browser (the city)';
 
 /** Whether a job draws part of the image test manifest on Linux SwiftShader. */
 function drawsManifest({ name }: WorkflowJob): boolean {
-	return name.startsWith(SHARD_PREFIX) || name.startsWith(HEAVY_PREFIX) || name === CITY_JOB;
+	return name.startsWith(SHARD_PREFIX) || name === CITY_JOB;
 }
 
 /**
  * Judges the image test manifest as the commit's CI browser jobs drew it on Linux SwiftShader. Every
- * shard job, every heavy-test job and the city job must have passed, and a run that skipped them, or
- * that has not made them yet, proves nothing.
+ * shard job and the city job must have passed, and a run that skipped them, or that has not made
+ * them yet, proves nothing.
  */
 export function browserPictures(output: string): StepResult {
 	let parsed: BrowserJobs | null;
@@ -257,15 +257,14 @@ export function browserPictures(output: string): StepResult {
 	const run = parsed?.run ?? null;
 	if (!run)
 		return {
-			figure: 'no CI run of the commit from a push or a run started by hand',
+			figure: 'no CI run of the commit from a push, the schedule or a run started by hand',
 			verdict: 'fail',
 		};
-	const where = `CI run ${run.databaseId} (${run.event})`;
+	const tested = parsed?.testedBy;
+	const where = `CI run ${run.databaseId} (${run.event}${tested ? `, tested by the pull request's run ${tested}` : ''})`;
 	const jobs = (parsed?.jobs ?? []).filter(drawsManifest);
 	const shards = jobs.filter((job) => job.name.startsWith(SHARD_PREFIX));
-	const heavy = jobs.filter((job) => job.name.startsWith(HEAVY_PREFIX));
 	const missing = shards.length === 0 ? ['browser shard job'] : [];
-	if (heavy.length === 0) missing.push('heavy-test job');
 	if (!jobs.some((job) => job.name === CITY_JOB)) missing.push('city job');
 	if (missing.length > 0)
 		return {
@@ -282,7 +281,7 @@ export function browserPictures(output: string): StepResult {
 				.join(', ')}`,
 			verdict: 'fail',
 		};
-	const draws = `${shards.length} browser shard${shards.length === 1 ? '' : 's'}, ${heavy.length} heavy-test shard${heavy.length === 1 ? '' : 's'} and the city job`;
+	const draws = `${shards.length} browser shard${shards.length === 1 ? '' : 's'} and the city job`;
 	return { figure: `${where}: ${draws} passed`, verdict: 'pass' };
 }
 
@@ -350,7 +349,7 @@ export function gateSteps({ commit, quick }: GateOptions): GateStep[] {
 		{
 			id: 'images-swiftshader',
 			item: '1',
-			what: "The image test manifest as the commit's CI browser jobs drew it on Linux SwiftShader: every browser shard job, every heavy-test job and the city job passed in its CI run from a push or a run started by hand",
+			what: "The image test manifest as the commit's CI browser jobs drew it on Linux SwiftShader: every browser shard job and the city job passed in its CI run from a push, the schedule or a run started by hand, or in the pull request's run that tested the same tree",
 			command: ['bun', 'bench/ci-browser-jobs.ts', commit],
 			timed: false,
 			read: (out) =>

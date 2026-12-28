@@ -1,12 +1,13 @@
 // An environment from pixels lights a scene as an OpenEXR file of the same pixels does, on each GPU
 // path: `assets.environmentFromData` against `assets.loadEnvironment`. The file holds 32-bit floats,
 // so both give the engine the same light, and the frames must match with no reference picture. The
-// mirrored pixels show that the comparison sees which way round the image lies. WebGPU runs every
-// thread mode: the panorama worker starts from the page where the sketch runs in a worker, and from
+// mirrored pixels show that the comparison sees which way round the image lies. The thread mode
+// matters too: the panorama worker starts from the page where the sketch runs in a worker, and from
 // the sketch's own thread where it runs on the page, and the map reaches the thread that draws in
-// each mode's own way. Compatibility mode and WebGL2 run the default mode.
+// each mode's own way.
 import { expect, test } from '@playwright/test';
-import { ENGINE_MODES, modeProblems, type ReportedMode } from '../lib/engine-checks.ts';
+import { modeProblems, type ReportedMode } from '../lib/engine-checks.ts';
+import { modeCells } from '../lib/matrix.ts';
 import { pageResult } from '../lib/page-result.ts';
 
 interface Difference {
@@ -24,13 +25,7 @@ interface Outcome {
 	mirrored: Difference;
 }
 
-const RUNS = [
-	...ENGINE_MODES.map((mode) => ({ gpu: 'webgpu', tier: 'webgpu', mode })),
-	{ gpu: 'compat', tier: 'webgpu-compat', mode: ENGINE_MODES[0] },
-	{ gpu: 'webgl2', tier: 'webgl2', mode: ENGINE_MODES[0] },
-] as const;
-
-for (const { gpu, tier, mode } of RUNS)
+for (const { gpu, tier, mode } of modeCells())
 	test(`an environment from pixels lights a scene as a file of them does, on ${tier}, ${mode.name}`, async ({
 		page,
 	}) => {

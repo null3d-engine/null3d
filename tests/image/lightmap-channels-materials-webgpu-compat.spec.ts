@@ -7,6 +7,6 @@ import { channelsMaterialChecks } from '../lib/lightmap-channels-tests.ts';
 test("the materials' channels agree with the probe on webgpu-compat", async ({
 	page,
 }, testInfo) => {
-	test.setTimeout(1_200_000);
+	test.setTimeout(900_000);
 	await channelsMaterialChecks(page, 'compat', 'webgpu-compat', testInfo.project.name);
 });

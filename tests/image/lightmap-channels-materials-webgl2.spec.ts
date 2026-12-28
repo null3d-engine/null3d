@@ -5,6 +5,6 @@ import { test } from '@playwright/test';
 import { channelsMaterialChecks } from '../lib/lightmap-channels-tests.ts';
 
 test("the materials' channels agree with the probe on webgl2", async ({ page }, testInfo) => {
-	test.setTimeout(1_200_000);
+	test.setTimeout(900_000);
 	await channelsMaterialChecks(page, 'webgl2', 'webgl2', testInfo.project.name);
 });

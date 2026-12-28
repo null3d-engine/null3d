@@ -1,6 +1,6 @@
 # D-379: Each piece of work lands on main through a pull request of its own
 
-Status: decided by the owner, and built: CI runs every job on each pull request to main, the push hook refuses a direct push to main, and the milestone branch's gate and tools are gone. Amended by [D-413](D-413-docs-only-pull-request-run.md): a pull request that changes only documentation runs the docs checks and the commit check alone. Task: none.
+Status: decided by the owner, and built: CI runs every job on each pull request to main, the push hook refuses a direct push to main, and the milestone branch's gate and tools are gone. Amended by [D-413](D-413-docs-only-pull-request-run.md): a pull request that changes only documentation runs the docs checks and the commit check alone. Amended by [D-523](D-523-ci-draws-each-fault-once.md): a push to main skips the tests when a pull request's full run passed the identical tree. Task: none.
 
 Summary: Each piece of work gets its own branch and its own pull request against main, and it lands when CI's full run of that pull request passes and it merges. No milestone branch batches work any more. The 0.2 release work landed as one pull request of 5,701 commits, whose last run skipped every browser job, and its merge failed 28 of main's 238 jobs.
 
@@ -41,7 +41,7 @@ The options do not change how anything looks.
 
 Each piece of work gets its own branch from main and its own pull request against main. Helpers that share one piece of work push their own branches, and the coordinator merges them into that work's branch.
 
-- **CI runs every job on each pull request to main.** The workflow answers `pull_request` events on main, with GitHub's default types: opened, each new push, and reopened. It has no path filter, because `ci-passed` must answer every pull request. Pushes to main and runs started by hand keep their full runs.
+- **CI runs every job on each pull request to main.** The workflow answers `pull_request` events on main, with GitHub's default types: opened, each new push, and reopened. It has no path filter, because `ci-passed` must answer every pull request. Runs started by hand and the weekly run of main are full runs. A push to main is one too, unless a pull request's full run passed the same tree.
 - **A newer push cancels the run in progress.** Each pull request has a concurrency group of its own, and main has one. A push to either cancels the run in progress, because the newest push holds every change of the older one, so only its result counts. A run started by hand keeps a group of its own, and no push cancels it.
 - **The required checks stay `ci-passed` and the title check.** Main's rule requires both, and the repository merges by squash only. `gh pr merge --squash --auto` merges a pull request once both pass.
 - **A pull request's run restores its own caches first, then main's.** It saves its caches too, so its next push reuses its shader entries and builds. Main's runs keep the caches that every pull request restores.

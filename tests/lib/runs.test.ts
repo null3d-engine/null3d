@@ -20,6 +20,7 @@ import {
 import { ENGINE_MODES, type EngineMode } from './engine-checks.ts';
 import { writePng } from './images.ts';
 import { isLoadPath } from './load-routes.ts';
+import { fallbackSeconds } from './page-times.ts';
 import {
 	benchPlan,
 	benchSummary,
@@ -46,6 +47,7 @@ import {
 	startupPlan,
 	startupSummary,
 } from './plans.ts';
+import { coverParts, mostCoverPrograms } from './shader-cover.ts';
 
 /** A browser may lack WebGPU, and must have WebGL2. */
 const NO_WEBGPU = { webgpu: true, webgl2: false };
@@ -1164,11 +1166,16 @@ describe('the checks plan', () => {
 		expect(reloads.map((shard) => shard.at(-1)?.id)).toEqual(['capabilities-reload']);
 	});
 
-	// CI runs the plan in each browser in the shards that its workflow names. The shards run at the
-	// same time, so a run waits for the longest one: each holds at most about 10 minutes of pages,
-	// and about 2 more go to its setup, the dev server's start and the judging. .dev/devices.md says
-	// what to do when the pages need more. Safari compiles the sampled set of the shaders page, which
-	// this model counts.
+	// CI runs the plan in Safari in the shards that its workflow names. The shards run at the same
+	// time, so a run waits for the longest one. Safari compiles the cover of the shaders page and
+	// draws the cover of the pictures, which this model counts. .dev/devices.md says what to do when
+	// the pages need more.
+	/** The most that a shard's pages took in CI, against their usual time, on a slow machine. */
+	const SLOWEST_MACHINE = 2.64;
+	/** A shard's setup, the dev server's start and the judging, in minutes. */
+	const SHARD_SETUP_MINUTES = 1.5;
+	/** What CI's Safari runs, beside its shard. */
+	const SAFARI_COVER = '--shaders cover --pictures cover';
 	/** A job's own lines of CI's workflow, from its name to the next job's. */
 	const workflowJob = (name: string) => {
 		const workflow = readFileSync(
@@ -1181,52 +1188,40 @@ describe('the checks plan', () => {
 		return end < 0 ? workflow.slice(start) : workflow.slice(start, start + 1 + end);
 	};
 
-	it("keeps each of CI's shards at or under 10 minutes of pages in Safari and in Firefox", () => {
-		// The real-browser job's own lines: other jobs have shard lists of their own. Its shards
-		// leave out the pages of the prebuilt job.
+	it("keeps each of CI's Safari shards inside its job's limit on the slowest machine", () => {
+		// The real-browser job's own lines: other jobs have shard lists of their own.
 		const job = workflowJob('real-browsers');
-		expect(job).toContain("matrix.browser == 'Safari' && '--shaders sampled --allow-image-faults'");
-		expect(job).toMatch(/--prebuilt \$\{\{ env\.PREBUILT \}\}/);
-		expect(job).toMatch(/^\s+PREBUILT: none$/m);
-		// Each browser has a job of its own, because a job's condition cannot read `matrix` and the
-		// two counts differ. Each job's own shard list is its count, from one.
-		const shardCount = (name: string) => {
-			const listed = /^\s+shard: \[([\d, ]+)\]$/m.exec(workflowJob(name))?.[1];
-			const shards = listed?.split(',').map(Number) ?? [];
-			expect(shards, name).toEqual(Array.from({ length: shards.length }, (_, i) => i + 1));
-			expect(workflowJob(name), name).toContain('${{ matrix.shards }}');
-			return shards.length;
-		};
-		const count = shardCount('real-browsers');
-		const firefoxCount = shardCount('real-browsers-firefox');
-		expect(firefoxCount).toBeGreaterThan(0);
-		const minutes = shardsOf(count, ['--prebuilt', 'none']).map((shard) => secondsOf(shard) / 60);
-		expect(Math.max(...minutes)).toBeLessThanOrEqual(10);
-		// Firefox compiles every build of the shaders page, by its own measured times.
-		const firefox = Array.from(
-			{ length: firefoxCount },
-			(_, i) =>
-				planItems(
-					parseArgs(['--prebuilt', 'none', '--shard', `${i + 1}/${firefoxCount}`, 'Firefox']),
-				) ?? [],
-		).map((shard) => shard.reduce((sum, item) => sum + expectedSeconds(item, 'Firefox'), 0) / 60);
-		expect(Math.max(...firefox)).toBeLessThanOrEqual(10);
+		expect(job).toContain(
+			`bun tests/real-browsers.ts --allow-no-webgpu ${SAFARI_COVER} --allow-image-faults --prebuilt none `,
+		);
+		expect(job).toMatch(/--shard \$\{\{ matrix\.shard \}\}\/\$\{\{ matrix\.shards \}\} Safari$/m);
+		const listed = /^\s+shard: \[([\d, ]+)\]$/m.exec(job)?.[1];
+		const count = listed?.split(',').length ?? 0;
+		expect(count).toBeGreaterThan(0);
+		const limit = Number(/^ {4}timeout-minutes: (\d+)$/m.exec(job)?.[1]);
+		expect(limit).toBeLessThanOrEqual(20);
+		const minutes = shardsOf(count, [...SAFARI_COVER.split(' '), '--prebuilt', 'none']).map(
+			(shard) => secondsOf(shard) / 60,
+		);
+		expect(Math.max(...minutes) * SLOWEST_MACHINE + SHARD_SETUP_MINUTES).toBeLessThanOrEqual(limit);
 	});
 
-	it("runs every page that loads the load pages job's builds in CI's prebuilt shard, and no other", () => {
-		const job = workflowJob('real-browsers-prebuilt');
-		expect(job).toMatch(/^\s+PREBUILT: only$/m);
-		// The shard waits for the compiled sketch shaders as well as the pages it loads.
-		expect(job).toContain('needs: [build, sketch-shaders, load-pages, load-startup-pages]');
+	it('splits the pages that load a production build or the city from the others with --prebuilt', () => {
 		const [prebuilt = []] = shardsOf(1, ['--prebuilt', 'only']);
 		expect(prebuilt[0]?.id).toBe('capabilities');
 		const others = new Set(shardsOf(1, ['--prebuilt', 'none'])[0]?.map(({ id }) => id));
 		const picked = new Set(prebuilt.map(({ id }) => id));
-		// Each item runs in one of the two jobs, and the capabilities page in both.
+		// Each item runs in one of the two, and the capabilities page in both.
 		for (const { id } of sampled)
 			expect(others.has(id) !== picked.has(id) || id === 'capabilities', id).toBe(true);
+		expect(prebuilt.length).toBeGreaterThan(1);
 		expect(prebuilt.slice(1).every(loadsPrebuilt)).toBe(true);
-		expect(secondsOf(prebuilt) / 60).toBeLessThanOrEqual(10);
+	});
+
+	it('gives a page of a browser that the measured table leaves out the time of the rules', () => {
+		expect(fallbackSeconds('Firefox')).toBeUndefined();
+		expect(expectedSeconds({ id: 'shaders-1' }, 'Firefox')).toBe(120);
+		expect(expectedSeconds({ id: 'image-clear-webgl2' }, 'Firefox')).toBe(2.5);
 	});
 
 	it('skips a WebGPU page on a browser without WebGPU only when allowed', () => {
@@ -1401,6 +1396,17 @@ describe('the checks plan', () => {
 		const partsOf = (plan: PlanItem<Check>[], set: string) =>
 			plan.filter((item) => item.check.kind === 'shaders' && item.path.endsWith(`set=${set}`));
 		const sampled = checksPlan({ shaders: 'sampled' });
+		// The cover's parts are the lists that the runner writes for the dev server, one page each.
+		const cover = partsOf(checksPlan({ shaders: 'cover' }), 'cover');
+		expect(cover.map(({ path }) => path)).toEqual(
+			coverParts().map(
+				(_, i) => `/tests/pages/shaders.html?part=${i + 1}&parts=${coverParts().length}&set=cover`,
+			),
+		);
+		for (const { id, timeoutSeconds } of cover) {
+			expect(expectedSeconds({ id })).toBeLessThan(60);
+			expect(timeoutSeconds).toBeGreaterThan(30 + mostCoverPrograms() / 4);
+		}
 		for (const [plan, sets] of [
 			[items, { base, 'first-use': firstUse, coat }],
 			[sampled, { sampled: sampledSet }],

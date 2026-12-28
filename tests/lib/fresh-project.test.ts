@@ -6,7 +6,13 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ENGINE_SHADERS_ENV } from '../../packages/vite-plugin/src/engine-shaders.ts';
-import { engineShaderEnvironment, SHADERS_FROM_SOURCE_ENV } from '../fresh-project.ts';
+import {
+	engineShaderEnvironment,
+	PARTS,
+	packedIn,
+	planOf,
+	SHADERS_FROM_SOURCE_ENV,
+} from '../fresh-project.ts';
 
 const MADE: string[] = [];
 
@@ -21,6 +27,34 @@ function shaderFolder(built = true): string {
 	if (built) writeFileSync(join(folder, 'shaders.ts'), '');
 	return folder;
 }
+
+describe('the runs of the fresh-project test', () => {
+	it('are the whole test, a pack alone, or one part on its packages', () => {
+		expect(planOf([])).toEqual({ pack: false });
+		expect(planOf(['--keep'])).toEqual({ pack: false });
+		expect(planOf(['--pack'])).toEqual({ pack: true });
+		for (const part of Object.keys(PARTS))
+			expect(planOf(['--part', part])).toEqual({ pack: false, part });
+	});
+
+	it('refuse a part that does not exist, so that a job cannot pass without a check', () => {
+		for (const args of [['--part'], ['--part', 'lost'], ['--part', 'toString']])
+			expect(() => planOf(args)).toThrow('--part takes project, lists, site');
+	});
+
+	it('read the packed packages from the folder that they lie in, wherever they were packed', () => {
+		const folder = shaderFolder(false);
+		expect(() => packedIn(folder)).toThrow('Run bun run test:packages --pack first');
+		const pkg = { folder: 'engine', name: '@null3d/engine', version: '1.2.3' };
+		writeFileSync(
+			join(folder, 'packed.json'),
+			JSON.stringify([{ ...pkg, tarball: '/another/machine/null3d-engine-1.2.3.tgz' }]),
+		);
+		expect(packedIn(folder)).toEqual([
+			{ ...pkg, tarball: join(folder, 'null3d-engine-1.2.3.tgz') },
+		]);
+	});
+});
 
 describe('engineShaderEnvironment', () => {
 	it('leaves a folder that the caller names to the caller', () => {

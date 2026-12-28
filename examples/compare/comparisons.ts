@@ -57,12 +57,6 @@ export interface Comparison extends ComparisonListing {
 	 */
 	sameSceneAs?: string;
 	/**
-	 * Devices whose browsers draw an engine's held frame another way, by engine, so that engine's
-	 * image tests keep references of each such device, as the guide to image tests
-	 * (.dev/image-tests.md) says.
-	 */
-	imageDevices?: { readonly null3d?: readonly string[]; readonly threejs?: readonly string[] };
-	/**
 	 * What the scene draws, and how the two engines draw each part of it, for the details sheet:
 	 * one row per topic, null3D's way and three.js's.
 	 */
@@ -257,9 +251,6 @@ export const COMPARISONS: readonly Comparison[] = [
 		hold: NIGHT_HOLD,
 		swiftShaderHoldCount: NIGHT_HOLD.softwareCount,
 		holdTimeoutSeconds: NIGHT_HOLD.timeoutSeconds,
-		// Firefox on Linux filters three.js's facade textures with its own anisotropic samples.
-		// null3D's windows come from the facades add-on, and Firefox draws them as a Mac does.
-		imageDevices: { threejs: ['linux'] },
 		objectsAt: nightObjects,
 		shadowTiles: 0,
 		route:

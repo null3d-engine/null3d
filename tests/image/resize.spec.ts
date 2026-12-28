@@ -5,7 +5,7 @@
 // cap during play resizes the buffer too. A canvas that no CSS sizes keeps its size, and a canvas
 // larger than the GPU's largest texture draws at a lower ratio.
 import { expect, type Page, test } from '@playwright/test';
-import { ENGINE_MODES } from '../lib/engine-checks.ts';
+import { modeCells } from '../lib/matrix.ts';
 import { pageResult } from '../lib/page-result.ts';
 
 // A test resizes six times, and each resize makes the frame's targets again. In parallel on a
@@ -112,51 +112,52 @@ const maxCanvasSize = () => (globalThis as { maxCanvasSize?: number }).maxCanvas
 /** Runs in the page: the message of an engine failure after the start, if one came. */
 const engineFailure = () => (globalThis as { engineFailure?: string }).engineFailure;
 
-/** The thread modes where the page draws into its canvas, and where a worker draws into it. */
-const CANVAS_MODES = ENGINE_MODES.filter(({ query }) => query === '' || query === 'render=main');
+/** The cells of the two thread modes where a worker and where the page draws into its canvas. */
+const CANVAS_CELLS = modeCells({ compat: false }).filter(
+	({ mode }) => mode.query === '' || mode.query === 'render=main',
+);
 
-for (const gpu of ['webgpu', 'webgl2'] as const) {
-	// The drawing buffer sets the CSS size of a canvas that no CSS sizes. Unless the engine fixes that
-	// size, each resize grows the canvas by the pixel ratio, until the GPU cannot draw into it.
-	for (const mode of CANVAS_MODES) {
-		test(`a canvas that no CSS sizes keeps its size on ${gpu}, ${mode.name}`, async ({ page }) => {
-			const ratio = await openPage(page, `gpu=${gpu}&css=none&${mode.query}`);
-			for (let frame = 0; frame < SETTLE_FRAMES; frame++) await page.evaluate(canvasSize);
-			expect(await page.evaluate(canvasSize)).toEqual({
-				css: DEFAULT_CANVAS,
-				buffer: {
-					width: Math.round(DEFAULT_CANVAS.width * ratio),
-					height: Math.round(DEFAULT_CANVAS.height * ratio),
-				},
-			});
+// The drawing buffer sets the CSS size of a canvas that no CSS sizes. Unless the engine fixes that
+// size, each resize grows the canvas by the pixel ratio, until the GPU cannot draw into it.
+for (const { gpu, mode } of CANVAS_CELLS) {
+	test(`a canvas that no CSS sizes keeps its size on ${gpu}, ${mode.name}`, async ({ page }) => {
+		const ratio = await openPage(page, `gpu=${gpu}&css=none&${mode.query}`);
+		for (let frame = 0; frame < SETTLE_FRAMES; frame++) await page.evaluate(canvasSize);
+		expect(await page.evaluate(canvasSize)).toEqual({
+			css: DEFAULT_CANVAS,
+			buffer: {
+				width: Math.round(DEFAULT_CANVAS.width * ratio),
+				height: Math.round(DEFAULT_CANVAS.height * ratio),
+			},
 		});
-	}
+	});
+}
 
-	for (const mode of ENGINE_MODES) {
-		test(`a resized canvas stays sharp on ${gpu}, ${mode.name}`, async ({ page }) => {
-			test.setTimeout(RESIZE_TEST_TIMEOUT_MS);
-			const ratio = await openPage(page, `gpu=${gpu}&${mode.query}`);
-			await expectBuffers(page, ratio);
-		});
-	}
+for (const { gpu, mode } of modeCells({ compat: false })) {
+	test(`a resized canvas stays sharp on ${gpu}, ${mode.name}`, async ({ page }) => {
+		test.setTimeout(RESIZE_TEST_TIMEOUT_MS);
+		const ratio = await openPage(page, `gpu=${gpu}&${mode.query}`);
+		await expectBuffers(page, ratio);
+	});
+}
 
+for (const gpu of ['webgpu', 'webgl2'] as const)
 	test(`a resized canvas keeps to maxPixelRatio on ${gpu}`, async ({ page }) => {
 		await openPage(page, `gpu=${gpu}&maxPixelRatio=${CAPPED_RATIO}`);
 		await expectBuffers(page, CAPPED_RATIO);
 	});
 
-	for (const mode of ENGINE_MODES) {
-		test(`a sketch changes the pixel ratio cap during play on ${gpu}, ${mode.name}`, async ({
-			page,
-		}) => {
-			test.setTimeout(RESIZE_TEST_TIMEOUT_MS);
-			const ratio = await openPage(page, `gpu=${gpu}&${mode.query}`);
-			await page.evaluate(setMaxPixelRatio, CAPPED_RATIO);
-			await expectBuffers(page, CAPPED_RATIO);
-			await page.evaluate(setMaxPixelRatio, Number.POSITIVE_INFINITY);
-			await expectBuffers(page, ratio);
-		});
-	}
+for (const { gpu, mode } of modeCells({ compat: false })) {
+	test(`a sketch changes the pixel ratio cap during play on ${gpu}, ${mode.name}`, async ({
+		page,
+	}) => {
+		test.setTimeout(RESIZE_TEST_TIMEOUT_MS);
+		const ratio = await openPage(page, `gpu=${gpu}&${mode.query}`);
+		await page.evaluate(setMaxPixelRatio, CAPPED_RATIO);
+		await expectBuffers(page, CAPPED_RATIO);
+		await page.evaluate(setMaxPixelRatio, Number.POSITIVE_INFINITY);
+		await expectBuffers(page, ratio);
+	});
 }
 
 // Compatibility mode allows smaller textures than core WebGPU, so a canvas that fits core WebGPU's

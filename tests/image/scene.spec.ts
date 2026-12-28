@@ -2,8 +2,8 @@
 // and the scene drawn again after a loss of the GPU, which must match that test's references.
 import { expect, type Page, test } from '@playwright/test';
 import { ALONE } from '../lib/alone.ts';
-import { ENGINE_MODES } from '../lib/engine-checks.ts';
 import { borrowedRun, environmentNamed, imageProblems } from '../lib/images.ts';
+import { type ModeCell, modeCells } from '../lib/matrix.ts';
 import { pageResult } from '../lib/page-result.ts';
 import type { ItemResult } from '../lib/runs.ts';
 import { manifestRun } from './manifest.ts';
@@ -98,26 +98,31 @@ for (const tier of ['webgpu', 'webgl2'] as const)
 		},
 	);
 
-for (const tier of ['webgpu', 'webgl2'] as const)
-	for (const mode of ENGINE_MODES) {
-		// The reference is drawn in hold mode, which keeps the preset that the engine chose for the
-		// device and skips the start-up calibration. A live engine on a slow device, CI's software
-		// GPU among them, lowers the preset, and Low smooths edges with FXAA where the reference has
-		// MSAA. Medium fixes the reference's look and the frame that the test's own figures count.
-		const switches = `gpu=${tier}&preset=medium&${mode.query}`;
-		test(`a scene draws through the engine on ${tier}, ${mode.name}`, async ({ page }) => {
-			expectFrames(await openScene(page, switches), tier);
-		});
-		// The image shows that the engine drew the whole scene again on the new device. A loss in the
-		// first minute starts at the lowest quality tier, which ?tier=off keeps away from the picture.
-		test(`a scene draws again on a new device after the GPU is lost on ${tier}, ${mode.name}`, async ({
-			page,
-		}, testInfo) => {
-			const result = await openScene(page, `${switches}&lose-gpu&tier=off`);
-			expectFrames(result, tier);
-			expect(result.capabilities.tier).toBe(tier);
-			const run = borrowedRun(manifestRun('scene', tier, mode.name), 'scene-after-gpu-loss');
-			const place = { environment: environmentNamed(testInfo.project.name) };
-			expect(imageProblems(run, result as unknown as ItemResult, place)).toEqual([]);
-		});
-	}
+/** The live scene's switches in a cell. */
+const sceneSwitches = ({ tier, mode }: ModeCell) =>
+	// The reference is drawn in hold mode, which keeps the preset that the engine chose for the
+	// device and skips the start-up calibration. A live engine on a slow device, CI's software
+	// GPU among them, lowers the preset, and Low smooths edges with FXAA where the reference has
+	// MSAA. Medium fixes the reference's look and the frame that the test's own figures count.
+	`gpu=${tier}&preset=medium&${mode.query}`;
+
+for (const cell of modeCells({ compat: false }))
+	test(`a scene draws through the engine on ${cell.tier}, ${cell.mode.name}`, async ({ page }) => {
+		expectFrames(await openScene(page, sceneSwitches(cell)), cell.tier);
+	});
+
+for (const cell of modeCells({ everyPair: true, compat: false })) {
+	const { tier, mode } = cell;
+	// The image shows that the engine drew the whole scene again on the new device. A loss in the
+	// first minute starts at the lowest quality tier, which ?tier=off keeps away from the picture.
+	test(`a scene draws again on a new device after the GPU is lost on ${tier}, ${mode.name}`, async ({
+		page,
+	}, testInfo) => {
+		const result = await openScene(page, `${sceneSwitches(cell)}&lose-gpu&tier=off`);
+		expectFrames(result, tier);
+		expect(result.capabilities.tier).toBe(tier);
+		const run = borrowedRun(manifestRun('scene', tier, mode.name), 'scene-after-gpu-loss');
+		const place = { environment: environmentNamed(testInfo.project.name) };
+		expect(imageProblems(run, result as unknown as ItemResult, place)).toEqual([]);
+	});
+}

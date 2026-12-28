@@ -1,6 +1,6 @@
 # D-218: CI does each piece of work once, and only the work its checks need
 
-Status: decided and built. Task: none.
+Status: decided and built. Amended by [D-523](D-523-ci-draws-each-fault-once.md): a pull request's `shader-compiler` job compares a sample in 6 shards, the packing test runs in one part, and the size check always takes four parts. Task: none.
 
 Summary: CI runs each piece of work once, in parallel, under pass keys of exactly the files each part reads. A test builds only the inputs its checks read, and AGENTS.md hard rule 37 and a unit test guard the rules. The estimated run time when shader inputs change is about 16 minutes, against 29.5 in run 39744891020, which did work twice.
 

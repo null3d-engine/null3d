@@ -1,8 +1,8 @@
 // The real-browser plan's page times on CI, by which its shards split a browser's plan. Each real-
 // browser job keeps the time of each of its pages (tests/real-browsers.ts, page-times.json), and
-// `bun tools/real-browser-times.ts` writes their medians here. Pages run at very different speeds
-// in Safari on CI's Macs and in Firefox on its Linux machines, and a model of a few slow pages at
-// fixed times put up to twice the mean of either browser's shards in one shard.
+// `bun tools/real-browser-times.ts` writes their medians here. A model of a few slow pages at
+// fixed times put up to twice the mean of the shards' times in one shard. CI runs Safari alone, so a
+// run of another browser splits by the model.
 import table from './page-seconds.json' with { type: 'json' };
 
 /** The table's file, from the repository's root. */

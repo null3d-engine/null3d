@@ -10,6 +10,7 @@
 import { writeFile } from 'node:fs/promises';
 import { expect, type Locator, test } from '@playwright/test';
 import { ENGINE_MODES } from '../lib/engine-checks.ts';
+import { modeCells } from '../lib/matrix.ts';
 import { pageResult } from '../lib/page-result.ts';
 
 test.describe.configure({ mode: 'parallel' });
@@ -58,7 +59,10 @@ interface LoadFigures {
  */
 const ROUNDING_MS = 0.05;
 
-const modes = ENGINE_MODES.filter(({ name }) => name === 'pipelined' || name === 'single-threaded');
+/** The cells with every thread in its own place, and with one thread alone. */
+const cells = modeCells({ compat: false }).filter(
+	({ mode }) => mode.name === 'pipelined' || mode.name === 'single-threaded',
+);
 
 /** The form of a mark's time: milliseconds with one decimal. */
 const TIME = /^\d+\.\d$/;
@@ -80,77 +84,76 @@ async function readMarks(
 	return { attributes, marks };
 }
 
-for (const gpu of ['webgpu', 'webgl2'] as const)
-	for (const mode of modes)
-		test(`a start writes its readiness marks on the canvas, in order, ${mode.name} on ${gpu}`, async ({
+for (const { gpu, mode } of cells)
+	test(`a start writes its readiness marks on the canvas, in order, ${mode.name} on ${gpu}`, async ({
+		page,
+	}, testInfo) => {
+		await page.goto(
+			`engine.html?gpu=${gpu}&preset=medium&sketch=textured&seconds=0.5&${mode.query}`,
+		);
+		const canvas = page.locator('canvas');
+		// The last two marks come once the GPU has finished the first frame and holds every
+		// texture; the others are in place by then.
+		for (const last of ['first-frame', 'textures-resident'])
+			await expect(canvas).toHaveAttribute(`data-null3d-${last}`, TIME, {
+				timeout: 30_000,
+			});
+		const { attributes, marks } = await readMarks(canvas);
+		// The marks that the page wrote, in the test's output folder, as a timing tool reads them.
+		await writeFile(
+			testInfo.outputPath('readiness-marks.json'),
+			JSON.stringify(attributes, null, '\t'),
+		);
+		for (const name of MARKS) {
+			expect(attributes[`data-null3d-${name}`], name).toMatch(TIME);
+			expect(marks[name], name).toBeGreaterThan(0);
+		}
+		for (const [before, after] of ORDER)
+			expect(marks[before], `${before} by ${after}`).toBeLessThanOrEqual(marks[after]);
+		expect(marks['upload-done'], 'upload-done with textures-resident').toBe(
+			marks['textures-resident'],
+		);
+		// The count of the first frame's pipelines is a whole number of its own.
+		expect(attributes['data-null3d-pipelines-count']).toMatch(/^\d+$/);
+		expect(Number(attributes['data-null3d-pipelines-count'])).toBeGreaterThan(0);
+
+		// The page's performance timeline holds a mark of the same name at each time.
+		// The built and settled scene marks come after the start, whenever the scene's later work
+		// ends, and may come between the reads of the canvas and of the timeline, so the start's
+		// marks leave them out.
+		const entries = await page.evaluate(() =>
+			performance
+				.getEntriesByType('mark')
+				.filter(
+					(entry) =>
+						entry.name.startsWith('null3d-') &&
+						entry.name !== 'null3d-scene-built' &&
+						entry.name !== 'null3d-settled',
+				)
+				.map((entry) => [entry.name, entry.startTime] as const),
+		);
+		expect(entries.map(([name]) => name).sort()).toEqual(
+			MARKS.map((name) => `null3d-${name}`).sort(),
+		);
+		for (const [name, startTime] of entries)
+			expect(startTime.toFixed(1), name).toBe(attributes[`data-${name}`]);
+
+		// The marks hold the engine's own figures, not only an order.
+		const result = await pageResult<{ error?: string; stats?: { load: LoadFigures } }>(
 			page,
-		}, testInfo) => {
-			await page.goto(
-				`engine.html?gpu=${gpu}&preset=medium&sketch=textured&seconds=0.5&${mode.query}`,
-			);
-			const canvas = page.locator('canvas');
-			// The last two marks come once the GPU has finished the first frame and holds every
-			// texture; the others are in place by then.
-			for (const last of ['first-frame', 'textures-resident'])
-				await expect(canvas).toHaveAttribute(`data-null3d-${last}`, TIME, {
-					timeout: 30_000,
-				});
-			const { attributes, marks } = await readMarks(canvas);
-			// The marks that the page wrote, in the test's output folder, as a timing tool reads them.
-			await writeFile(
-				testInfo.outputPath('readiness-marks.json'),
-				JSON.stringify(attributes, null, '\t'),
-			);
-			for (const name of MARKS) {
-				expect(attributes[`data-null3d-${name}`], name).toMatch(TIME);
-				expect(marks[name], name).toBeGreaterThan(0);
-			}
-			for (const [before, after] of ORDER)
-				expect(marks[before], `${before} by ${after}`).toBeLessThanOrEqual(marks[after]);
-			expect(marks['upload-done'], 'upload-done with textures-resident').toBe(
-				marks['textures-resident'],
-			);
-			// The count of the first frame's pipelines is a whole number of its own.
-			expect(attributes['data-null3d-pipelines-count']).toMatch(/^\d+$/);
-			expect(Number(attributes['data-null3d-pipelines-count'])).toBeGreaterThan(0);
-
-			// The page's performance timeline holds a mark of the same name at each time.
-			// The built and settled scene marks come after the start, whenever the scene's later work
-			// ends, and may come between the reads of the canvas and of the timeline, so the start's
-			// marks leave them out.
-			const entries = await page.evaluate(() =>
-				performance
-					.getEntriesByType('mark')
-					.filter(
-						(entry) =>
-							entry.name.startsWith('null3d-') &&
-							entry.name !== 'null3d-scene-built' &&
-							entry.name !== 'null3d-settled',
-					)
-					.map((entry) => [entry.name, entry.startTime] as const),
-			);
-			expect(entries.map(([name]) => name).sort()).toEqual(
-				MARKS.map((name) => `null3d-${name}`).sort(),
-			);
-			for (const [name, startTime] of entries)
-				expect(startTime.toFixed(1), name).toBe(attributes[`data-${name}`]);
-
-			// The marks hold the engine's own figures, not only an order.
-			const result = await pageResult<{ error?: string; stats?: { load: LoadFigures } }>(
-				page,
-				60_000,
-			);
-			expect(result.error).toBeUndefined();
-			const load = result.stats?.load;
-			expect(load?.firstFrameDoneMs).toEqual(expect.any(Number));
-			expect(
-				Math.abs(marks['first-frame'] - (load?.firstFrameDoneMs as number)),
-			).toBeLessThanOrEqual(ROUNDING_MS + 1e-9);
-			expect(
-				Math.abs(marks['core-ready'] - marks['engine-start'] - (load?.coreMs as number)),
-			).toBeLessThanOrEqual(2 * ROUNDING_MS + 1e-9);
-			expect(attributes['data-null3d-pipelines-count']).toBe(String(load?.firstFramePipelines));
-		});
+			60_000,
+		);
+		expect(result.error).toBeUndefined();
+		const load = result.stats?.load;
+		expect(load?.firstFrameDoneMs).toEqual(expect.any(Number));
+		expect(Math.abs(marks['first-frame'] - (load?.firstFrameDoneMs as number))).toBeLessThanOrEqual(
+			ROUNDING_MS + 1e-9,
+		);
+		expect(
+			Math.abs(marks['core-ready'] - marks['engine-start'] - (load?.coreMs as number)),
+		).toBeLessThanOrEqual(2 * ROUNDING_MS + 1e-9);
+		expect(attributes['data-null3d-pipelines-count']).toBe(String(load?.firstFramePipelines));
+	});
 
 const pipelined = ENGINE_MODES.find(({ name }) => name === 'pipelined');
 

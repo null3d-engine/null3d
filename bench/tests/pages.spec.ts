@@ -11,6 +11,7 @@ import {
 	occlusionTurnsProblems,
 } from '../../tests/pages/lib/occlusion';
 import { BENCH_SCENES, isNull3dPage, type PageKind, pagePath, SCENE_CODE } from '../lib/parity';
+import { PHONE_SCENES, shortRunKinds, TOO_SLOW_FOR_SWIFTSHADER } from '../lib/short-runs';
 import type { TraceSecond } from '../pages/lib/trace';
 import { S5_BACKGROUND } from '../scenes/s5';
 import { S7_COUNT } from '../scenes/s7';
@@ -89,11 +90,6 @@ const SWIFTSHADER = defaultEnvironment() === 'chromium-swiftshader';
 const SHORT_RUN_COUNT = 1000;
 /** S5's characters in the short benchmark runs: a crowd that SwiftShader skins in time. */
 const S5_SHORT_RUN_COUNT = 20;
-/**
- * The scenes whose canvas fills the window at the quality preset's pixel ratio, as a full-screen
- * app on a phone does, and whose pages record a trace of each second.
- */
-const PHONE_SCENES: readonly (typeof SCENES)[number][] = ['s4', 's5', 's6'];
 const isPhoneScene = (scene: (typeof SCENES)[number]) => PHONE_SCENES.includes(scene);
 /**
  * The scenes that keep SwiftShader's processor busy, so that two runs of one side by side can
@@ -101,27 +97,6 @@ const isPhoneScene = (scene: (typeof SCENES)[number]) => PHONE_SCENES.includes(s
  * horizon and whose null3D pages draw a few tenths of a frame a second there.
  */
 const TURN_SCENES: readonly (typeof SCENES)[number][] = [...PHONE_SCENES, 's7'];
-/**
- * Pages that SwiftShader draws too slowly for the tests: S4's three.js twins take minutes over their
- * first frames, with shadows in cascades over 5,000 objects. S6's twin on WebGPURenderer held no
- * frame of the whole city in 90 seconds. On CI's runners, S6's null3D pages took 30 to 45 seconds
- * to start and drew 0.14 to 0.23 frames a second at 1,000 objects, so two of five short runs gave no
- * result in 90 seconds. S6's twin on WebGLRenderer draws about one frame in 8 seconds there, and
- * the busy software GPU then held the next test's browser context past its time limit. The tests
- * run these pages on real GPUs only. S6's image tests still draw null3D's held frames on
- * SwiftShader, and its scene-code page still runs here.
- */
-const TOO_SLOW_FOR_SWIFTSHADER: readonly string[] = [
-	's4 on threejs-webgl',
-	's4 on threejs-webgpu',
-	's6 on threejs-webgl',
-	's6 on threejs-webgpu',
-	's6 on null3d-webgpu',
-	's6 on null3d-webgl2',
-	's6 on null3d-compat',
-	's6 on null3d-webgpu-low',
-	's6 on null3d-webgl2-low',
-];
 /**
  * A test whose page opens in a browser of its own, which is killed when the test ends. A closed
  * page of S4, S5 or S6 can leave SwiftShader busy for minutes, and the browser that drew it sets
@@ -507,6 +482,7 @@ function sceneTests(scene: (typeof SCENES)[number]): void {
 				},
 			);
 
+		if (!shortRunKinds(scene, SWIFTSHADER).includes(kind)) continue;
 		testUnlessTooSlow(scene, kind)(
 			`${scene} on ${kind} runs a short benchmark`,
 			async ({ page }) => {

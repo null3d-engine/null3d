@@ -20,7 +20,7 @@ import {
 } from '../pages/lib/shader-list.ts';
 
 /** The folder the shader build writes its modules into. */
-const MODULE_DIR = join(import.meta.dirname, '../../packages/engine/src/generated');
+export const MODULE_DIR = join(import.meta.dirname, '../../packages/engine/src/generated');
 /** The generated files that hold GLSL, by name: each names the targets it was built for. */
 const GLSL_MODULE = /^shaders-.*glsl.*\.(js|ts)$/;
 /** A build's key, as a module writes it, and the permutation bits that its value opens with. */
@@ -35,17 +35,35 @@ const SHADER_EXPORT = /^export const SHADERS = \{ ([a-z][a-z0-9_]*): /m;
 const PERMUTATION = /^\t+permutation: /;
 /** One GLSL program's vertex stage, as the shader build writes it: one line for each program. */
 const VERTEX_STAGE = /^\t+vertex: \{$/;
+/** The key of a program, by its pipeline's name, on the line above its vertex stage. */
+const PIPELINE_KEY = /^\t+([\w$]+): \{$/;
 /** The GLSL programs of the main module, which is small enough to read as its own build. */
 const MAIN_MODULE_PROGRAMS = glslProgramsOf(SHADERS);
 
+/** The pipelines' names, each kept once. */
+const pipelineNames = new Map<string, string>();
+
 /**
- * The GLSL programs of one module, by build name, read from the module's text. A module writes its
- * builds one way when it holds a device's builds and another way when it holds one shader's, so a
- * build is named by its key whose value opens with its permutation bits, whatever holds it.
+ * One copy of a pipeline's name. A part of a string holds the whole string that it came from, so
+ * names cut from the modules' text would hold all of that text, over a gigabyte.
  */
-function programsOfModule(text: string): Map<string, number> {
+function kept(name: string): string {
+	const held = pipelineNames.get(name);
+	if (held !== undefined) return held;
+	const copy = Buffer.from(name).toString();
+	pipelineNames.set(copy, copy);
+	return copy;
+}
+
+/**
+ * The pipelines of each build of one module, one for each GLSL program, by build name, read from the
+ * module's text. A module writes its builds one way when it holds a device's builds and another way
+ * when it holds one shader's, so a build is named by its key whose value opens with its permutation
+ * bits, whatever holds it.
+ */
+export function pipelinesOfModule(text: string): Map<string, string[]> {
 	const lines = text.split('\n');
-	const programs = new Map<string, number>();
+	const programs = new Map<string, string[]>();
 	// A module of one shader's builds names it in an export line that comes after the builds.
 	let shader = SHADER_EXPORT.exec(text)?.[1] ?? '';
 	let build = '';
@@ -54,10 +72,14 @@ function programsOfModule(text: string): Map<string, number> {
 		const key = BUILD_KEY.exec(line);
 		if (key && PERMUTATION.test(lines[at + 1] ?? '')) {
 			build = `${shader}.${key[1] ?? ''}`;
-			if (!programs.has(build)) programs.set(build, 0);
+			if (!programs.has(build)) programs.set(build, []);
 		} else if (SHADER_EXPORT.test(line)) shader = SHADER_EXPORT.exec(line)?.[1] ?? shader;
 		else if (SHADER_KEY.test(line)) shader = SHADER_KEY.exec(line)?.[1] ?? shader;
-		else if (VERTEX_STAGE.test(line)) programs.set(build, (programs.get(build) ?? 0) + 1);
+		else if (VERTEX_STAGE.test(line)) {
+			const pipelines = programs.get(build) ?? [];
+			programs.set(build, pipelines);
+			pipelines.push(kept(PIPELINE_KEY.exec(lines[at - 1] ?? '')?.[1] ?? ''));
+		}
 	}
 	return programs;
 }
@@ -81,11 +103,44 @@ let read: Map<string, Map<string, number>> | undefined;
 /** The GLSL programs of each module, by module name and build name, read from the modules' text. */
 export function glslVariantsByModule(): Map<string, Map<string, number>> {
 	read ??= new Map(
-		readdirSync(MODULE_DIR)
-			.filter((name) => GLSL_MODULE.test(name))
-			.map((name) => [name, programsOfModule(readFileSync(join(MODULE_DIR, name), 'utf8'))]),
+		[...glslPipelinesByModule()].map(([name, builds]) => [
+			name,
+			new Map([...builds].map(([build, pipelines]) => [build, pipelines.length])),
+		]),
 	);
 	return read;
+}
+
+/** The modules' pipelines, read once, as the counts above are. */
+let pipelines: Map<string, Map<string, string[]>> | undefined;
+
+/** The pipelines of each module's builds, by module name and build name, read from the modules' text. */
+function glslPipelinesByModule(): Map<string, Map<string, string[]>> {
+	pipelines ??= new Map(
+		readdirSync(MODULE_DIR)
+			.filter((name) => GLSL_MODULE.test(name))
+			.map((name) => [name, pipelinesOfModule(readFileSync(join(MODULE_DIR, name), 'utf8'))]),
+	);
+	return pipelines;
+}
+
+/** The main module, whose builds a page that imports it holds already. */
+export const MAIN_MODULE = 'shaders.ts';
+
+/** The names of the GLSL programs that each module holds, the main module among them. */
+export function glslProgramNamesByModule(): Map<string, string[]> {
+	return new Map([
+		[MAIN_MODULE, MAIN_MODULE_PROGRAMS.map(([name]) => name)],
+		...[...glslPipelinesByModule()].map(
+			([file, builds]) =>
+				[
+					file,
+					[...builds].flatMap(([build, pipelines]) =>
+						pipelines.map((pipeline) => `${build}.${pipeline}`),
+					),
+				] as [string, string[]],
+		),
+	]);
 }
 
 /** The builds of the engine, counted together, kept for the life of the process. */

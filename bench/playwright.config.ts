@@ -17,6 +17,9 @@ export default defineConfig({
 	testDir: 'tests',
 	outputDir: '../target/playwright-bench',
 	timeout: 120_000,
+	// The pages' and the visual tests measure frames, so each file's tests run in order unless the
+	// file says otherwise.
+	fullyParallel: false,
 	use: { ...browserTests.use, baseURL: `http://localhost:${PREVIEW_PORT}/bench/pages/` },
 	webServer: [
 		DEV_SERVER,

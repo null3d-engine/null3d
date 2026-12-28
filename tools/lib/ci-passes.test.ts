@@ -6,9 +6,10 @@ import {
 	heldKeys,
 	jobDefinitions,
 	type MatrixEntry,
-	moduleHashes,
+	modulesHash,
 	passedJobs,
 	passKeys,
+	shaderCompilerParts,
 	workflowMatrices,
 } from './ci-passes';
 import { fixture } from './fixture';
@@ -27,50 +28,59 @@ const MATRICES: Record<string, MatrixEntry[]> = {
 		{ id: 'ci-1', partition: 'count:1/4' },
 		{ id: 'shader-determinism', shard: 'determinism' },
 	],
-	'shader-compiler': [{ part: 1, shard: '0/20' }],
+	'shader-compiler': [{ part: 1, shard: '0/4', compare: 'sample' }],
 	'shader-compiler-plugin': [
 		{ script: 'test:shader-compiler:plugin' },
-		{ script: 'test:shader-compiler:pack', share: '1/4' },
+		{ script: 'test:shader-compiler:pack' },
 	],
 };
 
 describe('passKeys', () => {
 	it("keys each part on the hashes of the files that it reads, then on its job's definition", () => {
-		expect(passKeys(MATRICES, HASHES, { '1/4': 'M' }, DEFINITIONS)).toEqual({
+		expect(passKeys(MATRICES, HASHES, 'M', DEFINITIONS)).toEqual({
 			'rust-tests': {
 				'ci-1': 'passed-v2-ci-1-count:1/4-W-R',
 				'shader-determinism': 'passed-v2-shader-determinism-determinism-S-R',
 			},
-			'shader-compiler': { '1': 'passed-v4-shader-compiler-0/20-C-D' },
+			'shader-compiler': { '1': 'passed-v5-shader-compiler-sample-0/4-C-D' },
 			'shader-compiler-plugin': {
 				'test:shader-compiler:plugin':
 					'passed-v2-shader-compiler-plugin-test:shader-compiler:plugin-P-T-G',
-				'test:shader-compiler:pack-1/4':
-					'passed-v2-shader-compiler-plugin-test:shader-compiler:pack-1/4-P-M-G',
+				'test:shader-compiler:pack':
+					'passed-v2-shader-compiler-plugin-test:shader-compiler:pack-P-M-G',
 			},
 		});
 	});
 
 	it('refuses a missing hash, and a job that the workflow lists no parts of', () => {
 		const { plugin: _, ...without } = HASHES;
-		expect(() => passKeys(MATRICES, without, {}, DEFINITIONS)).toThrow(/no hash named plugin/);
-		expect(() => passKeys(MATRICES, HASHES, {}, {})).toThrow(/no definition of rust-tests/);
-		expect(() => passKeys({ ...MATRICES, 'shader-compiler': [] }, HASHES, {}, DEFINITIONS)).toThrow(
+		expect(() => passKeys(MATRICES, without, '', DEFINITIONS)).toThrow(/no hash named plugin/);
+		expect(() => passKeys(MATRICES, HASHES, '', {})).toThrow(/no definition of rust-tests/);
+		expect(() => passKeys({ ...MATRICES, 'shader-compiler': [] }, HASHES, '', DEFINITIONS)).toThrow(
 			/no parts of shader-compiler/,
 		);
 	});
 
 	it("gives every part of the workflow's pass-keyed jobs a key of its own", () => {
-		const matrices = workflowMatrices(ROOT);
-		const modules = moduleHashes(ROOT, matrices['shader-compiler-plugin'] ?? []);
-		const keys = passKeys(matrices, HASHES, modules, jobDefinitions(ROOT));
+		const matrices = workflowMatrices(ROOT, 'sample');
+		const keys = passKeys(matrices, HASHES, modulesHash(ROOT), jobDefinitions(ROOT));
 		for (const [job, parts] of Object.entries(keys)) {
 			expect(Object.keys(parts), job).toHaveLength(matrices[job]?.length ?? -1);
 			expect(new Set(Object.values(parts)).size, job).toBe(Object.keys(parts).length);
 		}
-		// Each share of the packing test keys on a hash of its own share of the modules.
-		expect(new Set(Object.values(modules)).size).toBe(Object.keys(modules).length);
-		expect(Object.keys(modules).length).toBeGreaterThan(1);
+	});
+
+	it('never takes the pass of a sample for a pass of every build of the shader compiler', () => {
+		const keysOf = (matrices: Record<string, MatrixEntry[]>) =>
+			Object.values(passKeys(matrices, HASHES, 'M', DEFINITIONS)['shader-compiler'] ?? {});
+		const sample = keysOf(workflowMatrices(ROOT, 'sample'));
+		const full = keysOf(workflowMatrices(ROOT, 'full'));
+		expect(full.length).toBeGreaterThan(sample.length);
+		expect(new Set([...sample, ...full]).size).toBe(sample.length + full.length);
+		// The two stay apart with the same shards too, so a change of either count breaks nothing.
+		const same = shaderCompilerParts('sample').map((part) => ({ ...part, compare: 'full' }));
+		for (const key of keysOf({ ...MATRICES, 'shader-compiler': same }))
+			expect(sample).not.toContain(key);
 	});
 });
 

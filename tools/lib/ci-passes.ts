@@ -8,12 +8,16 @@
 // has one source. Each key also ends with a hash of its job's definition, as the workflow file
 // parses, so a change to a part's commands, tools or steps runs it again, and a YAML comment does
 // not. The workflow's top-level settings are not in it.
-//   bun tools/lib/ci-passes.ts    prints keys=, passed= and modules= lines, for $GITHUB_OUTPUT
+//
+// The shader compiler's shards are listed here, not in the workflow, because the run decides them
+// ({@link shaderCompilerParts}): a pull request compares a sample of each entry's builds, and the
+// scheduled run and a run started by hand compare every build.
+//   bun tools/lib/ci-passes.ts    prints keys=, passed= and shader-compiler= lines, for $GITHUB_OUTPUT
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { hashFiles, hashOf } from './build-cache';
 import { ghAsync } from './gh';
-import { moduleShare, wgslModules } from './wgsl-modules';
+import { wgslModules } from './wgsl-modules';
 
 /** One part of a job's matrix, as the workflow lists it. */
 export type MatrixEntry = Readonly<Record<string, string | number | undefined>>;
@@ -21,12 +25,35 @@ export type MatrixEntry = Readonly<Record<string, string | number | undefined>>;
 /** The hashes of the files that the parts read, by the names that the passes job's step gives. */
 export type InputHashes = Readonly<Record<string, string>>;
 
-/** The packing test, whose parts each key on the hash of their own share of the WGSL modules. */
+/** The packing test, whose pass keys on the hash of the WGSL modules that it packs. */
 const PACK = 'test:shader-compiler:pack';
 
-/** A part of the plugin's job: its script, and its share of the modules when it has one. */
-const pluginPart = (entry: MatrixEntry) =>
-	entry.share ? `${entry.script}-${entry.share}` : String(entry.script);
+/** How much of the shader build a shard of the shader compiler's job compares with the native one. */
+export type Compare = 'sample' | 'full';
+
+/** The events whose runs compare every build: the scheduled run, and a run started by hand. */
+const FULL_EVENTS = ['schedule', 'workflow_dispatch'];
+
+/**
+ * The shards of each comparison. A full shard rebuilds its share of 93,000 builds through the shader
+ * compiler, and the largest of 20 took 589 s. A shard of the sample rebuilds a bounded piece of each
+ * of its entries, so most of its time reads the native build and checks its rules.
+ */
+const SHADER_COMPILER_SHARDS: Readonly<Record<Compare, number>> = { sample: 6, full: 20 };
+
+/** What a run on `event` compares through the shader compiler. */
+export const compareOf = (event: string | undefined): Compare =>
+	FULL_EVENTS.includes(event ?? '') ? 'full' : 'sample';
+
+/** The parts of the shader compiler's job, numbered from 1, whose shards count from 0. */
+export function shaderCompilerParts(compare: Compare): MatrixEntry[] {
+	const count = SHADER_COMPILER_SHARDS[compare];
+	return Array.from({ length: count }, (_, i) => ({
+		part: i + 1,
+		shard: `${i}/${count}`,
+		compare,
+	}));
+}
 
 /** How a pass-keyed job names its parts and keys their passes. */
 interface PassKeyed {
@@ -35,7 +62,7 @@ interface PassKeyed {
 	/** The name of a part, which the job's matrix also gives, to find its key in the answer. */
 	part(entry: MatrixEntry): string;
 	/** The part's key: its name and the hashes of the files that it reads. */
-	key(entry: MatrixEntry, hashes: InputHashes, modules: InputHashes): string;
+	key(entry: MatrixEntry, hashes: InputHashes, modules: string): string;
 }
 
 /** Every pass-keyed job of the workflow. */
@@ -49,13 +76,15 @@ export const PASS_KEYED: Readonly<Record<string, PassKeyed>> = {
 	'shader-compiler': {
 		hashes: ['shader-compiler'],
 		part: (entry) => String(entry.part),
-		key: (entry, hashes) => `passed-v4-shader-compiler-${entry.shard}-${hashes['shader-compiler']}`,
+		// A shard's sample is no pass of its whole share, so the key says which of the two it was.
+		key: (entry, hashes) =>
+			`passed-v5-shader-compiler-${entry.compare}-${entry.shard}-${hashes['shader-compiler']}`,
 	},
 	'shader-compiler-plugin': {
 		hashes: ['plugin', 'plugin-tests'],
-		part: pluginPart,
+		part: (entry) => String(entry.script),
 		key: (entry, hashes, modules) =>
-			`passed-v2-shader-compiler-plugin-${pluginPart(entry)}-${hashes.plugin}-${entry.script === PACK ? modules[String(entry.share)] : hashes['plugin-tests']}`,
+			`passed-v2-shader-compiler-plugin-${entry.script}-${hashes.plugin}-${entry.script === PACK ? modules : hashes['plugin-tests']}`,
 	},
 };
 
@@ -66,7 +95,9 @@ interface Step {
 
 /** A job of the workflow, as far as the pass keys read it. */
 interface WorkflowJob {
-	readonly strategy?: { readonly matrix?: { readonly include?: MatrixEntry[] } };
+	readonly strategy?: {
+		readonly matrix?: { readonly include?: MatrixEntry[] | string; readonly shard?: number[] };
+	};
 	readonly steps?: readonly Step[];
 }
 
@@ -78,13 +109,22 @@ export function workflowJobs(root: string): Readonly<Record<string, WorkflowJob>
 	return workflow.jobs;
 }
 
-/** The parts of each pass-keyed job, as the workflow lists them. */
+/**
+ * The parts of each pass-keyed job, as the workflow lists them. A run that compares `compare` gives
+ * the shader compiler's.
+ */
 export function workflowMatrices(
 	root: string,
+	compare: Compare,
 	jobs: Readonly<Record<string, WorkflowJob>> = workflowJobs(root),
 ): Record<string, MatrixEntry[]> {
 	return Object.fromEntries(
-		Object.keys(PASS_KEYED).map((job) => [job, jobs[job]?.strategy?.matrix?.include ?? []]),
+		Object.keys(PASS_KEYED).map((job) => {
+			const listed = jobs[job]?.strategy?.matrix?.include;
+			// The workflow takes these parts from this job's answer, as an expression.
+			if (job === 'shader-compiler') return [job, shaderCompilerParts(compare)];
+			return [job, Array.isArray(listed) ? listed : []];
+		}),
 	);
 }
 
@@ -127,16 +167,17 @@ function actionContents(root: string, job: WorkflowJob | undefined): string[] {
 }
 
 /**
- * A hash of each pass-keyed job's definition: its steps, commands, tools, settings and matrix, as
- * the workflow file parses, so its comments and layout do not count, and what the repository's own
- * actions that it runs hold.
+ * A hash of the definition of each job of `names`, by default every pass-keyed one: its steps,
+ * commands, tools, settings and matrix, as the workflow file parses, so its comments and layout do
+ * not count, and what the repository's own actions that it runs hold.
  */
 export function jobDefinitions(
 	root: string,
 	jobs: Readonly<Record<string, WorkflowJob>> = workflowJobs(root),
+	names: readonly string[] = Object.keys(PASS_KEYED),
 ): Record<string, string> {
 	return Object.fromEntries(
-		Object.keys(PASS_KEYED).map((job) => [
+		names.map((job) => [
 			job,
 			hashOf(JSON.stringify(jobs[job] ?? null), ...actionContents(root, jobs[job])).slice(
 				0,
@@ -146,18 +187,8 @@ export function jobDefinitions(
 	);
 }
 
-/** The hash of each share of the WGSL modules that a part of the packing test compiles. */
-export function moduleHashes(
-	root: string,
-	entries: readonly MatrixEntry[],
-): Record<string, string> {
-	const modules = wgslModules(root);
-	return Object.fromEntries(
-		entries
-			.filter(({ script }) => script === PACK)
-			.map(({ share }) => [String(share), hashFiles(root, moduleShare(modules, String(share)))]),
-	);
-}
+/** The hash of the WGSL modules that the packing test compiles. */
+export const modulesHash = (root: string): string => hashFiles(root, wgslModules(root));
 
 /**
  * Each pass-keyed job's parts, by name, with their keys: the hashes of the files that each part
@@ -166,7 +197,7 @@ export function moduleHashes(
 export function passKeys(
 	matrices: Readonly<Record<string, readonly MatrixEntry[]>>,
 	hashes: InputHashes,
-	modules: InputHashes,
+	modules: string,
 	definitions: Readonly<Record<string, string>>,
 ): Record<string, Record<string, string>> {
 	return Object.fromEntries(
@@ -248,13 +279,14 @@ export function passedJobs(
 
 if (import.meta.main) {
 	const root = join(import.meta.dirname, '../..');
-	const { GITHUB_REPOSITORY, GITHUB_REF, DEFAULT_BRANCH, HASHES } = process.env;
+	const { GITHUB_REPOSITORY, GITHUB_REF, GITHUB_EVENT_NAME, DEFAULT_BRANCH, HASHES } = process.env;
 	if (!GITHUB_REPOSITORY || !GITHUB_REF || !DEFAULT_BRANCH || !HASHES)
 		throw new Error('set GITHUB_REPOSITORY, GITHUB_REF, DEFAULT_BRANCH and HASHES, as CI does');
 	const jobs = workflowJobs(root);
-	const matrices = workflowMatrices(root, jobs);
-	const modules = moduleHashes(root, matrices['shader-compiler-plugin'] ?? []);
-	const keys = passKeys(matrices, JSON.parse(HASHES), modules, jobDefinitions(root, jobs));
+	const compare = compareOf(GITHUB_EVENT_NAME);
+	const matrices = workflowMatrices(root, compare, jobs);
+	const definitions = jobDefinitions(root, jobs);
+	const keys = passKeys(matrices, JSON.parse(HASHES), modulesHash(root), definitions);
 	// A run restores the entries of its own ref and of the default branch.
 	const refs = [GITHUB_REF, `refs/heads/${DEFAULT_BRANCH}`];
 	const all = Object.values(keys).flatMap((parts) => Object.values(parts));
@@ -265,5 +297,5 @@ if (import.meta.main) {
 	);
 	console.log(`keys=${JSON.stringify(keys)}`);
 	console.log(`passed=${JSON.stringify(passed)}`);
-	console.log(`modules=${JSON.stringify(modules)}`);
+	console.log(`shader-compiler=${JSON.stringify(shaderCompilerParts(compare))}`);
 }
