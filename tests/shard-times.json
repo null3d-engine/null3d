@@ -541,9 +541,21 @@
 				"a patch with texture up to 60 times white glows the same at every place on compat": 8,
 				"a patch with texture up to 60 times white glows the same at every place on webgl2": 5,
 				"a patch with texture up to 60 times white glows the same at every place on webgpu": 12,
-				"an effect's level of the glow keeps its width on compat": 69,
-				"an effect's level of the glow keeps its width on webgl2": 99,
-				"an effect's level of the glow keeps its width on webgpu": 257,
+				"an effect's level of the glow keeps its width at a scale of 0.5 on compat": 30,
+				"an effect's level of the glow keeps its width at a scale of 0.5 on webgl2": 30,
+				"an effect's level of the glow keeps its width at a scale of 0.5 on webgpu": 30,
+				"an effect's level of the glow keeps its width at a scale of 0.6 on compat": 30,
+				"an effect's level of the glow keeps its width at a scale of 0.6 on webgl2": 30,
+				"an effect's level of the glow keeps its width at a scale of 0.6 on webgpu": 30,
+				"an effect's level of the glow keeps its width at a scale of 0.75 on compat": 30,
+				"an effect's level of the glow keeps its width at a scale of 0.75 on webgl2": 30,
+				"an effect's level of the glow keeps its width at a scale of 0.75 on webgpu": 30,
+				"an effect's level of the glow keeps its width at a scale of 0.9 on compat": 30,
+				"an effect's level of the glow keeps its width at a scale of 0.9 on webgl2": 30,
+				"an effect's level of the glow keeps its width at a scale of 0.9 on webgpu": 30,
+				"an effect's level of the glow keeps its width at the whole view on compat": 30,
+				"an effect's level of the glow keeps its width at the whole view on webgl2": 30,
+				"an effect's level of the glow keeps its width at the whole view on webgpu": 30,
 				"the glow of a lamp at the right edge does not jump as the render scale moves on compat": 0,
 				"the glow of a lamp at the right edge does not jump as the render scale moves on webgl2": 0,
 				"the glow of a lamp at the right edge does not jump as the render scale moves on webgpu": 0,
@@ -553,9 +565,12 @@
 				"the glow of a lamp in the middle does not jump as the render scale moves on compat": 0,
 				"the glow of a lamp in the middle does not jump as the render scale moves on webgl2": 0,
 				"the glow of a lamp in the middle does not jump as the render scale moves on webgpu": 0,
-				"the glow spreads over the same share of the view at every size on compat": 91,
-				"the glow spreads over the same share of the view at every size on webgl2": 36,
-				"the glow spreads over the same share of the view at every size on webgpu": 92
+				"the glow spreads over the same share of the view at a scale below the whole view on compat": 30,
+				"the glow spreads over the same share of the view at a scale below the whole view on webgl2": 30,
+				"the glow spreads over the same share of the view at a scale below the whole view on webgpu": 30,
+				"the glow spreads over the same share of the view at every height on compat": 30,
+				"the glow spreads over the same share of the view at every height on webgl2": 30,
+				"the glow spreads over the same share of the view at every height on webgpu": 30
 			},
 			"bloom-switch.spec.ts": {
 				"bloom turned on during play draws on webgl2": 9,
@@ -779,12 +794,18 @@
 				"clouds shade the terrain add-on's ground on webgpu": 46
 			},
 			"cloud-shadows.spec.ts": {
-				"a layer without clouds takes no light under a low or a high sun on webgl2": 54,
-				"a layer without clouds takes no light under a low or a high sun on webgpu": 85,
+				"a layer without clouds takes no light under a 4 degree sun on webgl2": 20,
+				"a layer without clouds takes no light under a 4 degree sun on webgpu": 32,
+				"a layer without clouds takes no light under a 60 degree sun on webgl2": 20,
+				"a layer without clouds takes no light under a 60 degree sun on webgpu": 32,
 				"clouds shade land with soft sun shadows as land with hard ones on webgl2": 0,
 				"clouds shade land with soft sun shadows as land with hard ones on webgpu": 0,
-				"clouds shade the land under a low, a high and an overhead sun on webgl2": 0,
-				"clouds shade the land under a low, a high and an overhead sun on webgpu": 0,
+				"clouds shade the land under a 15 degree sun on webgl2": 20,
+				"clouds shade the land under a 15 degree sun on webgpu": 32,
+				"clouds shade the land under a 60 degree sun on webgl2": 20,
+				"clouds shade the land under a 60 degree sun on webgpu": 32,
+				"clouds shade the land under a 90 degree sun on webgl2": 20,
+				"clouds shade the land under a 90 degree sun on webgpu": 32,
 				"land past the shadows' distance takes one mean shade on webgl2": 0,
 				"land past the shadows' distance takes one mean shade on webgpu": 0
 			},
@@ -1866,8 +1887,14 @@
 				"a lawn keeps the color it is given, and wild grass dries on webgpu": 78,
 				"each shape of tuft stands at its own places on compat": 8,
 				"each shape of tuft stands at its own places on webgpu": 18,
-				"the blade list and the batch draw the same tufts on compat": 102,
-				"the blade list and the batch draw the same tufts on webgpu": 180,
+				"the blade list and the batch draw the same tufts on compat at turn 0": 17,
+				"the blade list and the batch draw the same tufts on compat at turn 1": 17,
+				"the blade list and the batch draw the same tufts on compat at turn 2": 17,
+				"the blade list and the batch draw the same tufts on compat at turn 3": 17,
+				"the blade list and the batch draw the same tufts on webgpu at turn 0": 30,
+				"the blade list and the batch draw the same tufts on webgpu at turn 1": 30,
+				"the blade list and the batch draw the same tufts on webgpu at turn 2": 30,
+				"the blade list and the batch draw the same tufts on webgpu at turn 3": 30,
 				"the blade list drops the tufts behind the camera with no wind on compat": 6,
 				"the blade list drops the tufts behind the camera with no wind on webgpu": 12,
 				"the blade list drops the tufts too small for its camera on compat": 7,
@@ -3069,7 +3096,7 @@
 				"local-exposure-strong on webgl2": 2,
 				"local-exposure-strong on webgpu": 6,
 				"local-exposure-tall on webgl2": 3,
-				"local-exposure-whole-shares on compat": 8,
+				"local-exposure-whole-shares on compat": 15,
 				"local-exposure-whole-shares on webgl2": 3,
 				"local-exposure-whole-shares on webgpu": 8,
 				"lod on webgl2": 2,
@@ -4961,9 +4988,15 @@
 				"preloaded backgrounds and decals draw at once when play switches to them on webgl2": 0
 			},
 			"probe-grid-edge.spec.ts": {
-				"the environment takes over past a probe grid's box, compat": 52,
-				"the environment takes over past a probe grid's box, webgl2": 39,
-				"the environment takes over past a probe grid's box, webgpu": 72
+				"a closed probe grid lights past its box as it does at its side, compat": 18,
+				"a closed probe grid lights past its box as it does at its side, webgl2": 12,
+				"a closed probe grid lights past its box as it does at its side, webgpu": 25,
+				"the environment takes over past a probe grid's box, compat, matte": 20,
+				"the environment takes over past a probe grid's box, compat, metal": 18,
+				"the environment takes over past a probe grid's box, webgl2, matte": 15,
+				"the environment takes over past a probe grid's box, webgl2, metal": 12,
+				"the environment takes over past a probe grid's box, webgpu, matte": 30,
+				"the environment takes over past a probe grid's box, webgpu, metal": 25
 			},
 			"probe-grid-foot.spec.ts": {
 				"a live grid takes no light from a face that turns away from a bright panel, compat, High": 32,
@@ -4976,12 +5009,18 @@
 				"the screen's bounce light keeps a wall's foot as bright as a live grid makes it, webgpu, Ultra": 32
 			},
 			"probe-grid-reflection.spec.ts": {
+				"a live grid dims the environment's reflection in a open alone, compat": 40,
+				"a live grid dims the environment's reflection in a open alone, webgl2": 35,
+				"a live grid dims the environment's reflection in a open alone, webgpu": 45,
 				"a live grid dims the environment's reflection in a street alone, compat": 54,
 				"a live grid dims the environment's reflection in a street alone, webgl2": 57,
 				"a live grid dims the environment's reflection in a street alone, webgpu": 114,
 				"a puddle keeps a part of the sky, and a reflection probe keeps it whole, compat": 41,
 				"a puddle keeps a part of the sky, and a reflection probe keeps it whole, webgl2": 30,
 				"a puddle keeps a part of the sky, and a reflection probe keeps it whole, webgpu": 53,
+				"damp level ground in a lane keeps the sky of a puddle, compat": 25,
+				"damp level ground in a lane keeps the sky of a puddle, webgl2": 20,
+				"damp level ground in a lane keeps the sky of a puddle, webgpu": 30,
 				"rough level ground in a lane keeps less of the sky than a puddle, compat": 42,
 				"rough level ground in a lane keeps less of the sky than a puddle, webgl2": 36,
 				"rough level ground in a lane keeps less of the sky than a puddle, webgpu": 47,
@@ -5152,12 +5191,18 @@
 				"a second view leaves the camera's own water as it is, compat": 6,
 				"a second view leaves the camera's own water as it is, webgl2": 4,
 				"a second view leaves the camera's own water as it is, webgpu": 12,
-				"the bed at the screen's foot passes evenly as the camera turns, compat": 17,
-				"the bed at the screen's foot passes evenly as the camera turns, webgl2": 13,
-				"the bed at the screen's foot passes evenly as the camera turns, webgpu": 34,
-				"the bed under water and glass runs on to the screen's edge, compat": 18,
-				"the bed under water and glass runs on to the screen's edge, webgl2": 13,
-				"the bed under water and glass runs on to the screen's edge, webgpu": 35
+				"the bed at the screen's foot passes evenly as the camera turns, compat, 0 to 2 to 4 to 6": 15,
+				"the bed at the screen's foot passes evenly as the camera turns, compat, 6 to 8 to 10": 14,
+				"the bed at the screen's foot passes evenly as the camera turns, webgl2, 0 to 2 to 4 to 6": 12,
+				"the bed at the screen's foot passes evenly as the camera turns, webgl2, 6 to 8 to 10": 11,
+				"the bed at the screen's foot passes evenly as the camera turns, webgpu, 0 to 2 to 4 to 6": 25,
+				"the bed at the screen's foot passes evenly as the camera turns, webgpu, 6 to 8 to 10": 22,
+				"the bed under water and glass runs on to the screen's edge, compat, view=down&flip and view=glass and view=glass&flip": 14,
+				"the bed under water and glass runs on to the screen's edge, compat, view=low and view=low&small and view=down": 14,
+				"the bed under water and glass runs on to the screen's edge, webgl2, view=down&flip and view=glass and view=glass&flip": 11,
+				"the bed under water and glass runs on to the screen's edge, webgl2, view=low and view=low&small and view=down": 11,
+				"the bed under water and glass runs on to the screen's edge, webgpu, view=down&flip and view=glass and view=glass&flip": 22,
+				"the bed under water and glass runs on to the screen's edge, webgpu, view=low and view=low&small and view=down": 22
 			},
 			"relief-cost.spec.ts": {
 				"bump on compat at high, timed on and off": 0,
@@ -5433,7 +5478,10 @@
 				"every shader library function gives its reference values on webgpu": 1
 			},
 			"shader-parts.spec.ts": {
-				"the parts that the engine cuts from its shaders build each program": 144
+				"the parts that the engine cuts from its shaders build each program, ?part=1&parts=4&edges": 55,
+				"the parts that the engine cuts from its shaders build each program, ?part=2&parts=4&edges": 55,
+				"the parts that the engine cuts from its shaders build each program, ?part=3&parts=4&edges": 55,
+				"the parts that the engine cuts from its shaders build each program, ?part=4&parts=4&edges": 55
 			},
 			"shaders.spec.ts": {
 				"the generated GLSL compiles and links in WebGL2 and the WGSL compiles in WebGPU, part 1 of 868": 5,
@@ -6992,30 +7040,38 @@
 				"a wall in the water takes far less of the caustics than the flat bed, on webgpu": 54
 			},
 			"water-edge-foam.spec.ts": {
-				"foam at the water's edge draws no bright line on calm or far water on compat": 0,
-				"foam at the water's edge draws no bright line on calm or far water on webgl2": 0,
-				"foam at the water's edge draws no bright line on calm or far water on webgpu": 0
+				"foam at the water's edge draws no bright line on calm or far water on webgl2, 320 wide": 30,
+				"foam at the water's edge draws no bright line on calm or far water on webgl2, 480 wide": 30,
+				"the far shore under a bright sky keeps the bank on webgl2, 320 wide": 30,
+				"the far shore under a bright sky keeps the bank on webgl2, 480 wide": 30
 			},
 			"water-fall-seam.spec.ts": {
-				"a notched fall leaves the river before it in sight, on compat": 27,
-				"a notched fall leaves the river before it in sight, on webgl2": 23,
-				"a notched fall leaves the river before it in sight, on webgpu": 39,
-				"a straight fall leaves the river before it in sight, on compat": 27,
-				"a straight fall leaves the river before it in sight, on webgl2": 23,
-				"a straight fall leaves the river before it in sight, on webgpu": 39
+				"a fall leaves the river before it in sight, on compat, notched": 27,
+				"a fall leaves the river before it in sight, on compat, straight": 27,
+				"a fall leaves the river before it in sight, on webgl2, notched": 23,
+				"a fall leaves the river before it in sight, on webgl2, straight": 23,
+				"a fall leaves the river before it in sight, on webgpu, notched": 40,
+				"a fall leaves the river before it in sight, on webgpu, straight": 40
 			},
 			"water-foam-amount.spec.ts": {
-				"white water covers as much of the water close by as far off, on compat": 0,
-				"white water covers as much of the water close by as far off, on webgl2": 0,
-				"white water covers as much of the water close by as far off, on webgpu": 0
+				"white water covers as much of the water close by as far off, on webgl2": 0
 			},
 			"water-foam-default.spec.ts": {
+				"a share of foam lies behind the stone and narrows in the open wake, on compat": 25,
+				"a share of foam lies behind the stone and narrows in the open wake, on webgl2": 20,
+				"a share of foam lies behind the stone and narrows in the open wake, on webgpu": 40,
 				"a stone keeps its foam in a slow stream, on compat": 216,
 				"a stone keeps its foam in a slow stream, on webgl2": 192,
 				"a stone keeps its foam in a slow stream, on webgpu": 378,
+				"a stone keeps its foam in the middle currents, on compat, 0.2 m/s": 25,
+				"a stone keeps its foam in the middle currents, on webgl2, 0.2 m/s": 20,
+				"a stone keeps its foam in the middle currents, on webgpu, 0.2 m/s": 40,
 				"foam round a stone is white water in a current and flecks on a lake, on compat": 168,
 				"foam round a stone is white water in a current and flecks on a lake, on webgl2": 120,
-				"foam round a stone is white water in a current and flecks on a lake, on webgpu": 246
+				"foam round a stone is white water in a current and flecks on a lake, on webgpu": 246,
+				"opacity thins white water and flecks alike, and zero leaves clear water, on compat": 25,
+				"opacity thins white water and flecks alike, and zero leaves clear water, on webgl2": 20,
+				"opacity thins white water and flecks alike, and zero leaves clear water, on webgpu": 40
 			},
 			"water-foam-holes.spec.ts": {
 				"thick foam closes its small holes and thinner foam keeps them, on compat": 68,
@@ -7031,33 +7087,15 @@
 				"the water add-on’s frame path allocates nothing": 22
 			},
 			"water-options.spec.ts": {
-				"a near bank keeps the reflections beyond it on compat": 78,
 				"a near bank keeps the reflections beyond it on webgl2": 66,
-				"a near bank keeps the reflections beyond it on webgpu": 150,
-				"no thing reflects in the water behind it in the view rough from 1.2 m, 1600 pixels wide, on compat": 84,
-				"no thing reflects in the water behind it in the view rough from 1.2 m, 1600 pixels wide, on webgl2": 132,
-				"no thing reflects in the water behind it in the view rough from 1.2 m, 1600 pixels wide, on webgpu": 216,
-				"no thing reflects in the water behind it in the view rough from 2.4 m, 1600 pixels wide, on compat": 90,
-				"no thing reflects in the water behind it in the view rough from 2.4 m, 1600 pixels wide, on webgl2": 162,
-				"no thing reflects in the water behind it in the view rough from 2.4 m, 1600 pixels wide, on webgpu": 234,
-				"no thing reflects in the water behind it in the view rough from 5 m, 1600 pixels wide, on compat": 72,
-				"no thing reflects in the water behind it in the view rough from 5 m, 1600 pixels wide, on webgl2": 192,
-				"no thing reflects in the water behind it in the view rough from 5 m, 1600 pixels wide, on webgpu": 258,
-				"no thing reflects in the water behind it in the view row from 2.4 m, 1600 pixels wide, on compat": 66,
-				"no thing reflects in the water behind it in the view row from 2.4 m, 1600 pixels wide, on webgl2": 132,
-				"no thing reflects in the water behind it in the view row from 2.4 m, 1600 pixels wide, on webgpu": 138,
-				"no thing reflects in the water behind it in the view row from 2.4 m, 800 pixels wide, on compat": 41,
+				"no thing reflects in the water behind it in the view rough from 1.2 m, 800 pixels wide, on webgl2": 50,
+				"no thing reflects in the water behind it in the view rough from 2.4 m, 800 pixels wide, on webgl2": 50,
+				"no thing reflects in the water behind it in the view rough from 5 m, 800 pixels wide, on webgl2": 50,
+				"no thing reflects in the water behind it in the view row from 2.4 m, 400 pixels wide, on webgl2": 50,
 				"no thing reflects in the water behind it in the view row from 2.4 m, 800 pixels wide, on webgl2": 60,
-				"no thing reflects in the water behind it in the view row from 2.4 m, 800 pixels wide, on webgpu": 114,
-				"the bed's light stays off the water's underside on compat": 36,
 				"the bed's light stays off the water's underside on webgl2": 38,
-				"the bed's light stays off the water's underside on webgpu": 50,
-				"things reflect straight below them in the view ball on compat": 34,
 				"things reflect straight below them in the view ball on webgl2": 38,
-				"things reflect straight below them in the view ball on webgpu": 60,
-				"things reflect straight below them in the view thin on compat": 23,
-				"things reflect straight below them in the view thin on webgl2": 42,
-				"things reflect straight below them in the view thin on webgpu": 55
+				"things reflect straight below them in the view thin on webgl2": 42
 			},
 			"water-over.spec.ts": {
 				"what lies over the lake shows, and what lies under it does not, on compat": 28,
