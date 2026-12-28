@@ -36,10 +36,11 @@ const FULL_EVENTS = ['schedule', 'workflow_dispatch'];
 
 /**
  * The shards of each comparison. A full shard rebuilds its share of 93,000 builds through the shader
- * compiler, and the largest of 20 took 589 s. A shard of the sample rebuilds a bounded piece of each
+ * compiler. The largest of 20 took 589 s, so on a machine half as fast its job passes the limit of 20
+ * minutes. The largest of 32 takes about 370 s. A shard of the sample rebuilds a bounded piece of each
  * of its entries, so most of its time reads the native build and checks its rules.
  */
-const SHADER_COMPILER_SHARDS: Readonly<Record<Compare, number>> = { sample: 6, full: 20 };
+const SHADER_COMPILER_SHARDS: Readonly<Record<Compare, number>> = { sample: 6, full: 32 };
 
 /** What a run on `event` compares through the shader compiler. */
 export const compareOf = (event: string | undefined): Compare =>

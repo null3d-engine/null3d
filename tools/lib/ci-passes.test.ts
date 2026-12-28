@@ -82,6 +82,12 @@ describe('passKeys', () => {
 		for (const key of keysOf({ ...MATRICES, 'shader-compiler': same }))
 			expect(sample).not.toContain(key);
 	});
+
+	it('splits the whole comparison so that a machine half as fast stays under 20 minutes', () => {
+		// The largest of 20 shards took 589 s, beside about 75 s of setup (.dev/pull-requests.md).
+		const largest = (589 * 20) / shaderCompilerParts('full').length;
+		expect((2 * (largest + 75)) / 60).toBeLessThan(20);
+	});
 });
 
 describe('jobDefinitions', () => {

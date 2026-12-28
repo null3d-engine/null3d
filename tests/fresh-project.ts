@@ -30,7 +30,7 @@
 //   bun run test:packages [--keep]    --keep leaves the project's folder in place after a pass
 // CI runs the same work in jobs of their own, one pack and then the parts at once, each part in a
 // project of its own ({@link PARTS}):
-//   bun run test:packages --pack               packs the packages into target/packages, and stops
+//   bun run test:packages --pack               packs the packages into target/test-packages, and stops
 //   bun run test:packages --part <part>        runs one part on the packages that --pack left there
 // `NULL3D_FRESH_PROJECT_SHADERS_FROM_SOURCE=1` leaves the checkout's modules unused, so every build
 // compiles the shaders from source and a run still proves that path.
@@ -66,7 +66,7 @@ import {
 import { engineVersion, shaderCacheFolder } from '../packages/vite-plugin/src/shader-cache.ts';
 import { moduleWords, ShaderList, wordText } from '../packages/vite-plugin/src/shader-list.ts';
 import { cacheDir, cacheOff, pruneCacheLocked, secondsSince } from '../tools/lib/build-cache.ts';
-import { DEFAULT_PACK_DIR, packPackages } from '../tools/lib/pack.ts';
+import { packPackages } from '../tools/lib/pack.ts';
 import { type PackedPackage, publicPackages } from '../tools/lib/packages.ts';
 import { refuseInQuietWindow } from '../tools/lib/quiet-window.ts';
 import { MODULE_DIR } from '../tools/lib/shader-modules.ts';
@@ -991,8 +991,12 @@ async function startsSiteDemos(project: string, build: BackgroundStep): Promise<
 	});
 }
 
-/** The folder that the packages are packed into, and the record of them that `--pack` leaves there. */
-const PACKED = join(ROOT, DEFAULT_PACK_DIR);
+/**
+ * The folder that the packages are packed into, and the record of them that `--pack` leaves there.
+ * The release guide publishes from the pack tool's own folder, so no tarball that this test built
+ * with kept shaders lies there.
+ */
+export const PACKED = join(ROOT, 'target/test-packages');
 const PACKED_RECORD = join(PACKED, 'packed.json');
 
 /** Packs every public package, and records what it packed for the runs of the parts. */

@@ -8,7 +8,7 @@
 import { describe, expect, it } from 'bun:test';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
-import { PARTS as FRESH_PROJECT_PARTS } from '../../tests/fresh-project.ts';
+import { PARTS as FRESH_PROJECT_PARTS, PACKED } from '../../tests/fresh-project.ts';
 import { PRODUCTION_BUILD_PAGES, PRODUCTION_BUILD_TESTS } from '../../tests/lib/server.ts';
 import { SHARD_RECORDS_DIR, TIME_SHARDS_ENV } from '../../tests/lib/time-shards-reporter.ts';
 import { HEARTBEAT_SECONDS } from '../../tests/pages/lib/runner-rules.ts';
@@ -1064,6 +1064,8 @@ describe("CI's workflow", () => {
 		const job = jobNamed('packages');
 		expect(commandsOf(pack).map(({ text }) => text)).toContain('bun tests/fresh-project.ts --pack');
 		expect(hands(pack, 'packed-packages', 'upload')).toBe(true);
+		const upload = pack.steps?.find(({ with: given }) => given?.name === 'packed-packages');
+		expect(upload?.with?.paths).toBe(relative(ROOT, PACKED));
 		expect(hands(job, 'packed-packages', 'download')).toBe(true);
 		expect(needsOf(job)).toContain('packages-pack');
 		// Each part of the script runs in one job of the matrix, so a new part cannot stay unrun.

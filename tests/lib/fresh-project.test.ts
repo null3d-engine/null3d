@@ -6,8 +6,10 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ENGINE_SHADERS_ENV } from '../../packages/vite-plugin/src/engine-shaders.ts';
+import { DEFAULT_PACK_DIR } from '../../tools/lib/pack.ts';
 import {
 	engineShaderEnvironment,
+	PACKED,
 	PARTS,
 	packedIn,
 	planOf,
@@ -40,6 +42,10 @@ describe('the runs of the fresh-project test', () => {
 	it('refuse a part that does not exist, so that a job cannot pass without a check', () => {
 		for (const args of [['--part'], ['--part', 'lost'], ['--part', 'toString']])
 			expect(() => planOf(args)).toThrow('--part takes project, lists, site');
+	});
+
+	it('pack into a folder of their own, not the one that the release guide publishes from', () => {
+		expect(PACKED.endsWith(DEFAULT_PACK_DIR)).toBe(false);
 	});
 
 	it('read the packed packages from the folder that they lie in, wherever they were packed', () => {

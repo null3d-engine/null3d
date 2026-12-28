@@ -1084,9 +1084,8 @@ jobs:
           merge-multiple: true
       - name: Check the sizes of the build job's files against the base's build
         run: bun tools/build-wasm.ts --check-size --prebuilt --judge-parts target/size-parts
-      # The check writes the parts' memo entries before it judges the sizes. This job restores no
-      # memo, so the check has none to compare them with and writes them in every run, also when no
-      # part compressed a file. Each run therefore keeps its build's entries as the newest memo.
+      # The check writes the parts' memo entries before it judges the sizes, when a part compressed a
+      # file. When none did, the newest memo already holds every file, so this run keeps none.
       - name: Find a new size memo
         id: memo
         if: "!cancelled()"
@@ -1118,7 +1117,7 @@ jobs:
     # The compiler wraps the same Rust code that the native build runs, so most runs compare a
     # sample: every check of the native build covers every entry, and each entry rebuilds a bounded
     # piece of its builds, which a hash of its name chooses, so a new entry joins by itself. The
-    # scheduled run and a run started by hand rebuild every build, in 20 shards. The passes job lists
+    # scheduled run and a run started by hand rebuild every build, in 32 shards. The passes job lists
     # the shards (shaderCompilerParts in tools/lib/ci-passes.ts), and a pass of a sample never
     # stands for a pass of the whole. The first shard
     # also runs the build file's other tests. The Vite plugin's compiler tests run in a job of their
@@ -1323,7 +1322,7 @@ jobs:
         with:
           mode: upload
           name: packed-packages
-          paths: target/packages
+          paths: target/test-packages
 
   packages:
     # The npm packages as a developer installs them, in parts at once, each in a fresh project of its
