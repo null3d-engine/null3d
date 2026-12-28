@@ -210,10 +210,9 @@ export const DEMOS: readonly Demo[] = [
 		// the screen shows.
 		leaveOut: ['area_lights', 'screen_reflections', 'shadow_catcher'],
 		// A software GPU draws the scene with its bloom, its water and its models, which takes it
-		// well past a minute on a loaded runner, past three on an emulated Firefox GPU, and past ten
-		// on CI's Linux Firefox software renderer with the current scene. The longer limit leaves
-		// room for its held frame's capture.
-		timeoutSeconds: 1200,
+		// well past a minute on a loaded runner, past three on an emulated Firefox GPU, and past five
+		// while the machine runs other work.
+		timeoutSeconds: 600,
 	},
 	{
 		name: 'island',
@@ -236,9 +235,9 @@ export const DEMOS: readonly Demo[] = [
 		// light, the grid of bounced light and the light that the screen shows.
 		leaveOut: ['area_lights', 'screen_reflections', 'shadow_catcher'],
 		// A software GPU builds the pipelines of the town, the trees and the water, and draws the
-		// island's first frame slowly while the heavy shards share a runner. Run 52141978961 hit
-		// 600 s while still presenting frames, so the limit now holds 1200 s.
-		timeoutSeconds: 1200,
+		// island's first frame slowly while the heavy shards share a runner. The figure leaves room
+		// for that load.
+		timeoutSeconds: 600,
 	},
 	{
 		name: 'skyway',
