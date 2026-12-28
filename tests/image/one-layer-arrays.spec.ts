@@ -24,7 +24,7 @@ const SURFACES = [
 
 for (const tier of TIERS)
 	test(`a texture of one layer reads as a texture array on ${tier}`, async ({ page }) => {
-		test.setTimeout(300_000);
+		test.setTimeout(60_000);
 		const [run] = imageRuns([
 			{
 				name: 'one-layer-arrays',

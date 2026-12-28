@@ -34,9 +34,9 @@ function changed(a: Buffer, b: Buffer, from: number, to: number): number {
 }
 
 for (const tier of ['webgpu', 'webgl2', 'compat'] as const)
-	test(`a fall leaves the river before it in sight, on ${tier}`, async ({ page }) => {
-		test.setTimeout(400_000);
-		for (const lip of ['notched', 'straight']) {
+	for (const lip of ['notched', 'straight'])
+		test(`a ${lip} fall leaves the river before it in sight, on ${tier}`, async ({ page }) => {
+			test.setTimeout(2 * 90_000);
 			const river = await draw(page, tier, `?${lip}&without`);
 			const both = await draw(page, tier, `?${lip}`);
 			const [upstream, past] = [
@@ -48,5 +48,4 @@ for (const tier of ['webgpu', 'webgl2', 'compat'] as const)
 			);
 			expect(upstream).toBeLessThan(0.02);
 			expect(past).toBeGreaterThan(0.6);
-		}
-	});
+		});

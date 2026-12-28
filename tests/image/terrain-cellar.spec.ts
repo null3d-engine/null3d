@@ -23,25 +23,20 @@ function litShare(cast: Image, dark: Image, open: Image): { lit: number; reach: 
 }
 
 for (const tier of ['webgpu', 'compat', 'webgl2'] as const)
-	test(`terrain keeps the sun out of the rooms under it on ${tier}`, async ({ page }) => {
-		// Six loads of the scene, and the software GPU draws each slowly.
-		test.setTimeout(420_000);
-		const draw = (view: string, query: string) => {
-			const url = new URL(manifestRun('terrain', tier, 'pipelined').path, 'http://localhost');
-			url.searchParams.set('sketch', `${SKETCH}?view=${view}${query}`);
-			return imageOf(page, `${url.pathname}${url.search}`);
-		};
-		for (const view of ['cellar', 'dugout']) {
-			const cast = await draw(view, '');
-			const { lit, reach } = litShare(
-				cast,
-				await draw(view, '&sun=off'),
-				await draw(view, '&cast=off'),
-			);
+	for (const view of ['cellar', 'dugout'])
+		test(`terrain keeps the sun out of the ${view} under it on ${tier}`, async ({ page }) => {
+			// Three loads of the scene, each with the default 60-second wait.
+			test.setTimeout(3 * 60_000);
+			const draw = (query: string) => {
+				const url = new URL(manifestRun('terrain', tier, 'pipelined').path, 'http://localhost');
+				url.searchParams.set('sketch', `${SKETCH}?view=${view}${query}`);
+				return imageOf(page, `${url.pathname}${url.search}`);
+			};
+			const cast = await draw('');
+			const { lit, reach } = litShare(cast, await draw('&sun=off'), await draw('&cast=off'));
 			console.log(
 				`${view} on ${tier}: the sun would light ${(reach * 100).toFixed(1)}% of the frame, and ${(lit * 100).toFixed(2)}% of that is lit`,
 			);
 			expect(reach).toBeGreaterThan(0.1);
 			expect(lit).toBeLessThan(0.01);
-		}
-	});
+		});
