@@ -46,7 +46,7 @@ Each table gives when to use a technique and its setting. The engine docs page `
 | Contact shadows | Small objects on the ground | On with the sun's shadows. `contactDistance` sets the reach (`concepts/shadows#contact-shadows`) |
 | One finer shadow for the main subject | A statue, a car or a character close to the camera | `sun.setShadow({ hero: mesh })` (`concepts/shadows#a-hero-shadow`) |
 | Many lamps | Streets, towns and halls | `scene.createPointLight` and `scene.createSpotLight` (`api/lights`) |
-| Area lights | Windows, signs and long tubes | `scene.createRectAreaLight` and `scene.createTubeLight` (`api/lights#area-lights`) |
+| Area lights | Windows, signs and long tubes | `scene.createRectAreaLight` and `scene.createTubeLight` (`api/lights#area-lights`). Rough surfaces take the sun's rough diffuse rule (`api/materials#rough-surfaces`) |
 | A picture in a lamp's light | Window frames, leaves and patterned lamps | `map` on a spot light (`api/lights#spot-light-maps`) |
 | Ambient occlusion | Every scene | `post.set({ ao: { radius: 0.5 } })` (`api/post#ambient-occlusion`) |
 

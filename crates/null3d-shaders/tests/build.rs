@@ -2199,6 +2199,42 @@ fn direct_light_spreads_by_the_rough_model_at_both_precisions() {
 }
 
 #[test]
+fn area_lights_spread_by_the_rough_model_and_leave_the_shine_out() {
+    // The area lights' diffuse lobe uses the rough diffuse rule that the sun and the clamp lights
+    // use, averaged over the light, and takes away the share that the specular layer reflects.
+    // Tubes shade through the rectangle function, so they inherit both.
+    let module = library_module("area_lights");
+    let shape = function_text(&module, "area_rough_shape");
+    let compact = shape.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(
+        compact.contains("rough_diffuse(roughness, n_dot_l, n_dot_v, dot(to_light, to_view))"),
+        "{compact}"
+    );
+    assert!(
+        compact.contains("for (var i = 0u; i < 4u; i++)"),
+        "{compact}"
+    );
+    let rectangle = function_text(&module, "rectangle_light")
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    assert!(
+        rectangle
+            .contains("let rough_shape = area_rough_shape(m.roughness, to_view_frame, corners);"),
+        "{rectangle}"
+    );
+    assert!(
+        rectangle.contains("let unreflected = saturate(vec3f(1.0) - fresnel);"),
+        "{rectangle}"
+    );
+    assert!(
+        rectangle.contains("* rough_shape * unreflected"),
+        "{rectangle}"
+    );
+    assert!(function_text(&module, "tube_light").contains("rectangle_light("));
+}
+
+#[test]
 fn the_ambient_light_limits_its_irradiance_on_both_sides_at_both_precisions() {
     // A light map's texel times its strength can pass the largest 32-bit float, and a texel of 0
     // times that infinity is NaN. A negative texel, which a filter can leave, gives negative

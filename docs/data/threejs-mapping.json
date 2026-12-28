@@ -610,7 +610,7 @@
       "three": "RectAreaLight",
       "status": "changed",
       "target": "scene.createRectAreaLight({ color, intensity, width, height, range })",
-      "notes": "It needs a `range`, where three.js's light has no end. The light leaves along -Z, as in three.js, and casts no shadows. The engine shades it with linearly transformed cosines, as three.js does. Delete `RectAreaLightUniformsLib.init()`.",
+      "notes": "It needs a `range`, where three.js's light has no end. The light leaves along -Z, as in three.js, and casts no shadows. The engine shades it with linearly transformed cosines, as three.js does. A rough surface takes the engine's rough diffuse rule, where three.js keeps Lambert's law. Delete `RectAreaLightUniformsLib.init()`.",
       "details": "`intensity` stays in nits, three.js's unit.",
       "docs": "api/lights",
       "detect": "\\bRectAreaLight\\b"

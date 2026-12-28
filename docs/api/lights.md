@@ -130,6 +130,7 @@ export default defineSketch(({ scene, materials, geometry }) => {
 ```
 
 - The intensity is the brightness of the light's surface, in nits. A larger light of the same intensity gives more light.
+- On a rough surface, a rectangle or tube light uses the sun's rough diffuse rule, averaged over the light ([Rough surfaces](materials.md#rough-surfaces)). Its diffuse light leaves out the share that the surface's shine reflects.
 - A rectangle light's light leaves the side that its -Z axis points to. Surfaces behind it get none. `width` runs along its X axis and `height` along its Y axis, and both default to 1 meter.
 - A tube light shines all around. `length` runs along its -Z axis, and defaults to 1 meter. `radius` defaults to 0.025 meters, a thin neon tube. The ends of the tube add no light, which a thin tube does not show.
 - Area lights need a `range`, as point and spot lights do. The light fades to nothing at the range from the light's middle. Pick the distance where the light no longer matters.
