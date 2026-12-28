@@ -134,6 +134,7 @@ export default defineSketch(
 			const scale = data as 0 | 0.25 | 0.5 | 1;
 			render.setPassEnabled(reflection, scale > 0);
 			if (scale !== 0) await quality.set({ reflectionScale: scale });
+			await scene.warmUp();
 			page.post('moved', data);
 		});
 		return {};
