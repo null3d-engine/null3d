@@ -221,3 +221,17 @@ metal floor and a red glowing panel on the back wall that the floor mirrors, wit
 no albedo from the panel or the floor. The bake's box stays neutral at 0.06 and 0.02 levels of
 red-minus-green on WebGPU and WebGL2, where the build before the term read 11.57 and 10.12 on the
 box; with the term it reads 0.11 and 0.06. The four-level match and the moved share hold.
+
+## Addendum: the denoise keeps to the surface's plane
+
+The decision says that each tap keeps to its surface by the distance from that surface's plane. The
+shader took each tap by the gap in depth instead, with a limit of 3 per cent. On a floor seen at a
+low angle, the next rows of texels lie deeper than that on the same plane, so the denoise dropped
+them. Each texel then kept the noise of its four samples as an orange or red speck, which
+`spot-shadows` shows at the far edge of its light since WebGPU's High draws the bounce light there.
+
+The denoise now takes a tap by its distance from the plane, within 1 per cent of the surface's
+distance from the camera, as ambient occlusion's denoise does. On SwiftShader's WebGPU, the pixels of
+`spot-shadows-intensity-none` whose bounce light stands more than 8 levels over the median of the
+5 x 5 pixels around them fell from 299 to 75, and almost all of those left lie on the ball, the post and the boxes.
+`fog-linear` and `asset-scene` move by at most 8 and 6 levels.

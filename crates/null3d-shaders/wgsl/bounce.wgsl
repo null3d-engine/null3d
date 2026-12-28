@@ -40,8 +40,9 @@ struct Settings {
     /// sampled surface must lie to send nothing, in meters.
     ray: vec4f,
     /// x: the share of the screen over which the light fades toward its edges. y: the denoise's
-    /// radius in texels of the steps. z: the share of a tap's weight that its depth keeps, w: the
-    /// power that a tap's normal alignment is raised to.
+    /// radius in texels of the steps. z: how far from a surface's plane the denoise still takes a
+    /// tap, as a share of the surface's distance from the camera. w: the power that a tap's normal
+    /// alignment is raised to.
     shape: vec4f,
     /// xy: the color copy's size in pixels. zw: the drawn corner that the frame before filled.
     copy: vec4f,
@@ -378,22 +379,30 @@ fn denoise(@builtin(position) position: vec4f) -> @location(0) vec4f {
     let normal = normal_at(texel);
     let center = position_at(texel);
     let held = textureLoad(source, vec2i(texel.x, turned(texel.y, settings.extents.w)), 0, 0);
-    // The center counts in full, and each tap by how near its surface's depth and normal are to
-    // the center's, so light does not bleed from a wall onto the floor in front of it.
+    // The center counts in full, and each tap by how near it lies to the plane of the center's
+    // surface and by its normal, so light does not bleed from a wall onto the floor in front of it.
+    // A gap in depth cannot stand for the distance from the plane: on a floor seen at a low angle,
+    // the next rows of texels lie far deeper on the same plane, and without them each texel keeps
+    // the noise of its few samples as a bright speck.
     var sum = held.rgb;
     var share = held.a;
     var total = 1.0;
     let radius = max(1.0, settings.shape.y);
+    let plane_reach = settings.shape.z * -center.z;
     for (var tap = 0; tap < DENOISE_TAPS; tap++) {
         let offset = vec2i(round(disk_tap(tap, DENOISE_RINGS) * radius));
         let at = clamp(texel + offset, vec2i(0), vec2i(settings.corners.zw) - 1);
-        let gap = abs(depth_at(at) - depth);
-        let depth_weight = max(0.0, 1.0 - gap / (settings.shape.z * depth));
-        if depth_weight <= 0.0 {
+        // The far plane holds no surface, and so no light.
+        if depth_at(at) <= 0.0 {
+            continue;
+        }
+        let gap = abs(dot(center - position_at(at), normal));
+        let plane_weight = max(0.0, 1.0 - gap / plane_reach);
+        if plane_weight <= 0.0 {
             continue;
         }
         let normal_weight = pow(max(dot(normal, normal_at(at)), 0.0), settings.shape.w);
-        let weight = depth_weight * normal_weight;
+        let weight = plane_weight * normal_weight;
         let found = textureLoad(source, vec2i(at.x, turned(at.y, settings.extents.w)), 0, 0);
         sum += found.rgb * weight;
         share += found.a * weight;

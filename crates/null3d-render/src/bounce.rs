@@ -113,10 +113,11 @@ const GATHER_RADIUS: f32 = 48.0;
 /// The share of the screen over which the light fades toward its edges.
 const EDGE_FADE: f32 = 0.1;
 
-/// The denoise's radius in texels of the steps, and the share of a tap's weight that its depth
-/// keeps: ambient occlusion's denoise values, which keep light on its own surface.
+/// The denoise's radius in texels of the steps, and how far from a surface's plane it still takes a
+/// tap, as a share of the surface's distance from the camera: ambient occlusion's own share
+/// (`SURFACE_PLANE` in `ao.wgsl`), which keeps light on its own surface.
 const DENOISE_RADIUS: f32 = 4.0;
-const DEPTH_TOLERANCE: f32 = 0.03;
+const SURFACE_PLANE: f32 = 0.01;
 /// The power that a tap's normal alignment is raised to: stronger than the occlusion's, so light
 /// does not bend around a corner.
 const NORMAL_POWER: f32 = 16.0;
@@ -720,7 +721,7 @@ fn blocks(
             frame.bounce.max_distance.max(1e-3),
             BIAS,
         ],
-        shape: [EDGE_FADE, DENOISE_RADIUS, DEPTH_TOLERANCE, NORMAL_POWER],
+        shape: [EDGE_FADE, DENOISE_RADIUS, SURFACE_PLANE, NORMAL_POWER],
         copy: [
             canvas.0.max(1) as f32,
             canvas.1.max(1) as f32,
@@ -945,6 +946,25 @@ mod tests {
             at = found.unwrap();
         }
         assert_eq!(std::mem::size_of::<Block>(), BLOCK_BYTES as usize);
+    }
+
+    /// The denoise takes a tap by its distance from the plane of the texel's surface. When it took
+    /// one by the gap in depth, a floor seen at a low angle lost its neighbours in the rows above
+    /// and below, and the noise of each texel's few samples showed as bright specks.
+    #[test]
+    fn the_denoise_keeps_to_the_plane_of_a_surface_and_not_to_its_depth() {
+        let source = include_str!("../../null3d-shaders/wgsl/bounce.wgsl");
+        let denoise = source
+            .split_once("fn denoise(")
+            .and_then(|(_, rest)| rest.split_once("\n}\n"))
+            .map(|(body, _)| body)
+            .expect("bounce.wgsl holds the denoise");
+        assert!(denoise.contains("abs(dot(center - position_at(at), normal))"));
+        assert!(denoise.contains("let plane_reach = settings.shape.z * -center.z;"));
+        assert!(denoise.contains("let weight = plane_weight * normal_weight;"));
+        assert!(!denoise.contains("- depth)"));
+        let occlusion = include_str!("../../null3d-shaders/wgsl/ao.wgsl");
+        assert!(occlusion.contains(&format!("const SURFACE_PLANE: f32 = {SURFACE_PLANE};")));
     }
 
     /// A sample's share of the bounce light shrinks as its own brightness rises, so one sun glint
