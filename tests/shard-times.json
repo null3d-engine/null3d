@@ -457,9 +457,9 @@
 				"ambient occlusion draws no dots beside the shapes and keeps the bar's front its own on compat": 102,
 				"ambient occlusion draws no dots beside the shapes and keeps the bar's front its own on webgl2": 108,
 				"ambient occlusion draws no dots beside the shapes and keeps the bar's front its own on webgpu": 162,
-				"ambient occlusion draws no dots on open ground under thin blades on compat": 20,
-				"ambient occlusion draws no dots on open ground under thin blades on webgl2": 17,
-				"ambient occlusion draws no dots on open ground under thin blades on webgpu": 30,
+				"ambient occlusion draws no dots on open ground under thin blades on compat": 84,
+				"ambient occlusion draws no dots on open ground under thin blades on webgl2": 84,
+				"ambient occlusion draws no dots on open ground under thin blades on webgpu": 114,
 				"ambient occlusion keeps a picture one or two pixels wide or high lit on compat": 102,
 				"ambient occlusion keeps a picture one or two pixels wide or high lit on webgl2": 108,
 				"ambient occlusion keeps a picture one or two pixels wide or high lit on webgpu": 162,
@@ -543,7 +543,7 @@
 				"a patch with texture up to 60 times white glows the same at every place on webgpu": 12,
 				"an effect's level of the glow keeps its width on compat": 69,
 				"an effect's level of the glow keeps its width on webgl2": 99,
-				"an effect's level of the glow keeps its width on webgpu": 110,
+				"an effect's level of the glow keeps its width on webgpu": 257,
 				"the glow of a lamp at the right edge does not jump as the render scale moves on compat": 0,
 				"the glow of a lamp at the right edge does not jump as the render scale moves on webgl2": 0,
 				"the glow of a lamp at the right edge does not jump as the render scale moves on webgpu": 0,
@@ -679,7 +679,7 @@
 			},
 			"cli-script.spec.ts": {
 				"the fixture project through three states › project-script on webgl2": 0,
-				"the island showcase through three states › script-demo-island on webgl2": 162
+				"the island showcase through three states › script-demo-island on webgl2": 400
 			},
 			"cli-test.spec.ts": {
 				"null3d test --update-references keeps new and changed images as references": 16,
@@ -721,7 +721,7 @@
 			"cloud-fog.spec.ts": {
 				"clouds-layers: full fog hides the sky's clouds and layers on compat": 93,
 				"clouds-layers: full fog hides the sky's clouds and layers on webgl2": 78,
-				"clouds-layers: full fog hides the sky's clouds and layers on webgpu": 136,
+				"clouds-layers: full fog hides the sky's clouds and layers on webgpu": 306,
 				"clouds-physical: full fog hides the sky's clouds and layers on compat": 5,
 				"clouds-physical: full fog hides the sky's clouds and layers on webgl2": 3,
 				"clouds-physical: full fog hides the sky's clouds and layers on webgpu": 7,
@@ -791,7 +791,7 @@
 			"cloud-thin-layer.spec.ts": {
 				"cloud-thin-layer: a thin sheet overhead draws whole on compat": 92,
 				"cloud-thin-layer: a thin sheet overhead draws whole on webgl2": 73,
-				"cloud-thin-layer: a thin sheet overhead draws whole on webgpu": 132
+				"cloud-thin-layer: a thin sheet overhead draws whole on webgpu": 294
 			},
 			"clouds-steps.spec.ts": {
 				"clouds-flat: each tier draws a different sky from the flat layer": 60,
@@ -1357,7 +1357,7 @@
 				"the first use of cards downloads its shader file once on webgl2": 4,
 				"the first use of cards downloads its shader file once on webgpu": 4,
 				"the first use of cloud_layers downloads its shader file once on webgl2": 19,
-				"the first use of cloud_layers downloads its shader file once on webgpu": 27,
+				"the first use of cloud_layers downloads its shader file once on webgpu": 63,
 				"the first use of cloud_shadow downloads its shader file once on webgl2": 5,
 				"the first use of cloud_shadow downloads its shader file once on webgpu": 4,
 				"the first use of clouds downloads its shader file once on webgl2": 4,
@@ -2455,9 +2455,9 @@
 				"demo-iridescence-and-anisotropy on compat": 18,
 				"demo-iridescence-and-anisotropy on webgl2": 10,
 				"demo-iridescence-and-anisotropy on webgpu": 21,
-				"demo-island on compat": 58,
-				"demo-island on webgl2": 51,
-				"demo-island on webgpu": 59,
+				"demo-island on compat": 128,
+				"demo-island on webgl2": 106,
+				"demo-island on webgpu": 139,
 				"demo-large-world on compat": 7,
 				"demo-large-world on webgl2": 7,
 				"demo-large-world on webgpu": 16,
@@ -2495,8 +2495,8 @@
 				"demo-ocean on webgl2": 5,
 				"demo-ocean on webgpu": 9,
 				"demo-particles on compat": 13,
-				"demo-particles on webgl2": 11,
-				"demo-particles on webgpu": 23,
+				"demo-particles on webgl2": 65,
+				"demo-particles on webgpu": 58,
 				"demo-picking on compat": 18,
 				"demo-picking on webgl2": 9,
 				"demo-picking on webgpu": 22,
@@ -2523,7 +2523,7 @@
 				"demo-rooftop on webgpu": 49,
 				"demo-sea-of-cloud on compat": 127,
 				"demo-sea-of-cloud on webgl2": 83,
-				"demo-sea-of-cloud on webgpu": 234,
+				"demo-sea-of-cloud on webgpu": 400,
 				"demo-security-camera on compat": 9,
 				"demo-security-camera on webgl2": 7,
 				"demo-security-camera on webgpu": 15,
@@ -2556,7 +2556,7 @@
 				"demo-subsurface on webgpu": 19,
 				"demo-terrain on compat": 8,
 				"demo-terrain on webgl2": 7,
-				"demo-terrain on webgpu": 17,
+				"demo-terrain on webgpu": 60,
 				"demo-time-of-day on compat": 9,
 				"demo-time-of-day on webgl2": 5,
 				"demo-time-of-day on webgpu": 13,
@@ -4261,9 +4261,9 @@
 				"a surface's occlusion joins ambient occlusion by the smaller on compat": 30,
 				"a surface's occlusion joins ambient occlusion by the smaller on webgl2": 25,
 				"a surface's occlusion joins ambient occlusion by the smaller on webgpu": 30,
-				"a surface's sky normal lights the sky's light alone on compat": 30,
+				"a surface's sky normal lights the sky's light alone on compat": 60,
 				"a surface's sky normal lights the sky's light alone on webgl2": 25,
-				"a surface's sky normal lights the sky's light alone on webgpu": 30,
+				"a surface's sky normal lights the sky's light alone on webgpu": 72,
 				"small cracks shade no other light and no clear coat on compat": 30,
 				"small cracks shade no other light and no clear coat on webgl2": 25,
 				"small cracks shade no other light and no clear coat on webgpu": 30,
@@ -4293,7 +4293,7 @@
 				"the shade of a pale corner turns warm in the room light on webgpu": 30,
 				"the shade of small cracks holds in the sun's light on compat": 30,
 				"the shade of small cracks holds in the sun's light on webgl2": 25,
-				"the shade of small cracks holds in the sun's light on webgpu": 30,
+				"the shade of small cracks holds in the sun's light on webgpu": 90,
 				"the shade of small cracks holds with an occlusion map on compat": 30,
 				"the shade of small cracks holds with an occlusion map on webgl2": 25,
 				"the shade of small cracks holds with an occlusion map on webgpu": 30,
@@ -4302,7 +4302,7 @@
 				"the sun keeps the surface's normal and follows a diffuse normal on webgpu": 30,
 				"the warm shade lights no reflection and no leaf from behind on compat": 30,
 				"the warm shade lights no reflection and no leaf from behind on webgl2": 25,
-				"the warm shade lights no reflection and no leaf from behind on webgpu": 30
+				"the warm shade lights no reflection and no leaf from behind on webgpu": 78
 			},
 			"lighting-cost.spec.ts": {
 				"the lighting check and report, over boxes that only lamps light": 0
@@ -4354,7 +4354,7 @@
 			"lightmap-direction.spec.ts": {
 				"a light map's second level weights its light on webgl2": 17,
 				"a light map's second level weights its light on webgpu": 37,
-				"a light map's second level weights its light on webgpu-compat": 21
+				"a light map's second level weights its light on webgpu-compat": 60
 			},
 			"lightmap-inspector.spec.ts": {
 				"the inspector counts the near-black texels after the file's scale": 0,
@@ -4406,7 +4406,7 @@
 				"a dark wall stays even beside a bright opening with the default shares on compat": 19,
 				"a dark wall stays even beside a bright opening with the default shares on webgl2": 18,
 				"a dark wall stays even beside a bright opening with the default shares on webgpu": 42,
-				"a very dark wall stays even beside a bright opening with strong shares on compat": 17,
+				"a very dark wall stays even beside a bright opening with strong shares on compat": 48,
 				"a very dark wall stays even beside a bright opening with strong shares on webgl2": 18,
 				"a very dark wall stays even beside a bright opening with strong shares on webgpu": 42,
 				"a very dark wall stays even beside a bright opening with the default shares on compat": 18,
@@ -4624,7 +4624,7 @@
 			},
 			"mesh-pieces.spec.ts": {
 				"copies that cull their mesh's pieces draw the whole mesh's picture in a file's rock field on webgl2": 52,
-				"copies that cull their mesh's pieces draw the whole mesh's picture in a file's rock field on webgpu": 84,
+				"copies that cull their mesh's pieces draw the whole mesh's picture in a file's rock field on webgpu": 192,
 				"copies that cull their mesh's pieces draw the whole mesh's picture in a file's rock field on webgpu direct draws": 69,
 				"copies that cull their mesh's pieces draw the whole mesh's picture in a file's rock field on webgpu-compat": 72,
 				"copies that cull their mesh's pieces draw the whole mesh's picture in a village of a file's house copied in code on webgl2": 18,
@@ -6407,10 +6407,10 @@
 				"the showcase HUD keeps the environment light off until it turns on": 0,
 				"the showcase HUD keeps the fog off until it turns on": 0,
 				"the showcase HUD keeps the sky off until it turns on": 0,
-				"the showcase HUD names Auto and Studio": 258,
+				"the showcase HUD names Auto and Studio": 400,
 				"the showcase HUD names the hour on its dial": 192,
 				"the showcase HUD names the shadows, the bloom and the quality": 156,
-				"the showcase HUD shows its toasts at the top centre": 210
+				"the showcase HUD shows its toasts at the top centre": 462
 			},
 			"showroom-steady.spec.ts": {
 				"the showroom floor holds still on a still camera": 60
@@ -6683,7 +6683,7 @@
 			},
 			"taa-fixes.spec.ts": {
 				"a history follows a change of the exposure on webgl2": 26,
-				"a history follows a change of the exposure on webgpu": 59,
+				"a history follows a change of the exposure on webgpu": 138,
 				"the opaque-only copy lowers the history on webgl2": 7,
 				"the opaque-only copy lowers the history on webgpu": 22,
 				"the phone path draws the full path's picture on webgl2": 48,
