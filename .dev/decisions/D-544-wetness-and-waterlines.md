@@ -2,7 +2,7 @@
 
 Status: decided and built. Task: #931.
 
-Summary: standard materials take a `wetness` object with a wet amount, a water level and band, a porosity and a soaked roughness, stored in one new material-row vec4. It follows the terrain's albedo and roughness wet law, so a wet wall, rock or hull keeps its texture while it darkens, deepens its hue and turns to a satin film, and the waterline soaks below its height and damps a band above it. The weather add-on drives the same input through `wet.apply(material)`. The row grows from 152 to 156 floats (608 to 624 bytes) with no new texture unit, binding, or shader permutation word; the WebGPU core is 529.6 of 535 KB and the start 263.7 of 273 KB, and the browser test passes on WebGPU, compatibility mode and WebGL2.
+Summary: standard materials take a `wetness` object with a wet amount, a water level and band, a porosity and a soaked roughness, stored in one new material-row vec4. It follows the terrain's albedo and roughness wet law, so a wet wall, rock or hull keeps its texture while it darkens, deepens its hue and turns to a satin film, and the waterline soaks below its height and damps a band above it. The weather add-on drives the same input through `wet.apply(material)`. The row grows from 152 to 156 floats (608 to 624 bytes) with no new texture unit, binding, or shader permutation word; the WebGPU core is 529.6 of 535 KB and the start 263.6 of 273 KB, and the browser test passes on WebGPU, compatibility mode and WebGL2.
 
 ## Question
 
@@ -27,7 +27,7 @@ How can every standard material draw wetness that darkens and glosses porous sur
 | Shader permutation words | unchanged | unchanged | One branch on a material uniform |
 | Core WebGPU wasm, Brotli | 529.4 KB of 535 KB | 529.6 KB of 535 KB | 542,140 to 542,332 bytes on the same base; size gate passes |
 | Core WebGL2 wasm, Brotli | 520.9 KB of 528 KB | 521.2 KB of 528 KB | 533,355 to 533,662 bytes on the same base |
-| Start, pipelined WebGPU, Brotli | measured at head | 263.7 KB of 273 KB | 96.6% of budget |
+| Start, pipelined WebGPU, Brotli | measured at head | 263.6 KB of 273 KB | 96.6% of budget |
 | Start, pipelined WebGL2, Brotli | measured at head | 248.5 KB of 273 KB | 91.0% of budget |
 | `gltf-worker.js`, Brotli | 18,900 bytes | 18,900 bytes | Same 44 bytes left on every same-base build; inherited warning |
 
