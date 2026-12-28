@@ -89,7 +89,7 @@ const SKIES: readonly SkyCheck[] = [
 	{ demo: 'time-of-day', least: 40, software: true },
 	{ demo: 'ocean', least: 30, software: true },
 	{ demo: 'water', least: 50, software: true },
-	{ demo: 'terrain', least: 25, software: true },
+	{ demo: 'terrain', least: 25 },
 ];
 
 /** The demos that this browser opens: a software GPU opens the scenes that it draws in time. */

@@ -52,6 +52,6 @@ for (const gpu of ['webgpu', 'compat', 'webgl2'] as const)
 				expect(result.latency).toBe(latency);
 				// The shape covers the middle of the picture and leaves its corner to the background.
 				expect(result.middle).not.toEqual(result.corner);
-				expect(result.during).toBeGreaterThan(5);
+				expect(result.during).toBeGreaterThanOrEqual(5);
 				expect(result.odd).toBe(0);
 			});

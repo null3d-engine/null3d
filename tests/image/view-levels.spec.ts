@@ -27,7 +27,7 @@ const PATHS = [
  */
 async function drawn(page: Page, path: string, tier: string, meshes: string) {
 	await page.goto(`view-levels.html?gpu=${path}&case=${meshes}&prepass=off`);
-	const { error, triangles, ...result } = await pageResult<Result>(page, 200_000);
+	const { error, triangles, ...result } = await pageResult<Result>(page, 360_000);
 	expect(error).toBeUndefined();
 	test.skip(result.tier !== tier, `this browser has no ${path}`);
 	expect(result.levels).toBeGreaterThanOrEqual(2);
@@ -42,7 +42,7 @@ async function drawn(page: Page, path: string, tier: string, meshes: string) {
 for (const { path, tier } of PATHS) {
 	for (const meshes of ['grids', 'cards'])
 		test(`a smaller mirror of ${meshes} draws fewer triangles on ${path}`, async ({ page }) => {
-			test.setTimeout(240_000);
+			test.setTimeout(480_000);
 			const { alone, whole, half, quarter } = await drawn(page, path, tier, meshes);
 			// The camera also draws the floor and the last pass, which the mirror leaves out.
 			expect(alone - whole).toBeGreaterThan(0);
@@ -52,7 +52,7 @@ for (const { path, tier } of PATHS) {
 		});
 
 	test(`far lamps keep their reflection in a smaller mirror on ${path}`, async ({ page }) => {
-		test.setTimeout(240_000);
+		test.setTimeout(480_000);
 		const { whole, half, quarter } = await drawn(page, path, tier, 'lamps');
 		expect(whole).toBeGreaterThan(0);
 		expect([half, quarter]).toEqual([whole, whole]);

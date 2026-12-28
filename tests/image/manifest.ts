@@ -3677,6 +3677,7 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		sketch: 'tests/pages/sketches/cloud-shadows-valley-sketch.ts',
 		hold: 1,
 		tiers: ['webgpu'],
+		timeoutSeconds: 180,
 	},
 	// The same add-on with full material maps: grass, soil, rock and sand that each carry a normal, a
 	// roughness and an occlusion beside their color, on a shore under a cliff. A correct picture shows

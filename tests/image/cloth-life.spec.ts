@@ -67,6 +67,10 @@ for (const [path, isolated] of [
 	test(`cloth follows its pole and gives back what it took, on ${path}, ${isolated ? 'with' : 'without'} shared memory`, async ({
 		page,
 	}) => {
+		test.skip(
+			test.info().project.name.includes('swiftshader'),
+			'a software GPU cannot keep the rides in one frame budget; the cloth image tests cover the look',
+		);
 		test.setTimeout(120_000);
 		// A page without the isolation headers has no shared memory.
 		if (!isolated)

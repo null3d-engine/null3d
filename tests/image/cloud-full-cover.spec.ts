@@ -73,7 +73,7 @@ for (const gpu of ['webgpu', 'compat', 'webgl2'])
 		test(`a cover of 1 leaves no gap in the sky or in the shade of ${way} on ${gpu}`, async ({
 			page,
 		}) => {
-			test.setTimeout(PAGE_MS * 4);
+			test.setTimeout(PAGE_MS * 5);
 			const sky = (query: string) =>
 				pixels(page, gpu, steps, query + keys, (red, _, blue) => blue / Math.max(red, 1e-3));
 			const land = (query: string) =>

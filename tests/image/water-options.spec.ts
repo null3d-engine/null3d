@@ -111,7 +111,7 @@ for (const tier of ['webgpu', 'compat', 'webgl2'] as const) {
 		['thin', 1000],
 	] as const)
 		test(`things reflect straight below them in the view ${view} on ${tier}`, async ({ page }) => {
-			test.setTimeout(240_000);
+			test.setTimeout(360_000);
 			const colors = await draw(page, tier, view);
 			const gray = await draw(page, tier, `${view}&gray`);
 			const { below, beside } = reflections(colors, gray);
@@ -123,7 +123,7 @@ for (const tier of ['webgpu', 'compat', 'webgl2'] as const) {
 	// The bank hides the water that many of the mirror's reads look for, and no read can pass beside it.
 	// The sky's light must not fill in for them, since the water there mirrors dark hills.
 	test(`a near bank keeps the reflections beyond it on ${tier}`, async ({ page }) => {
-		test.setTimeout(240_000);
+		test.setTimeout(360_000);
 		const bank = await draw(page, tier, 'bank', 1600);
 		const open = await draw(page, tier, 'bank&bare', 1600);
 		const edge = Math.floor(rowOf(2.4, 6.5, 1.65) * bank.height) - 4;
@@ -146,7 +146,7 @@ for (const tier of ['webgpu', 'compat', 'webgl2'] as const) {
 		test(`no thing reflects in the water behind it in the view ${view} from ${up} m, ${width} pixels wide, on ${tier}`, async ({
 			page,
 		}) => {
-			test.setTimeout(240_000);
+			test.setTimeout(360_000);
 			const colors = await draw(page, tier, `${view}&eye=${up}`, width);
 			const gray = await draw(page, tier, `${view}&eye=${up}&gray`, width);
 			const waterline = Math.floor(rowOf(up, 14) * colors.height) - 1;
@@ -161,7 +161,7 @@ for (const tier of ['webgpu', 'compat', 'webgl2'] as const) {
 		});
 
 	test(`the bed's light stays off the water's underside on ${tier}`, async ({ page }) => {
-		test.setTimeout(240_000);
+		test.setTimeout(360_000);
 		const lit = await draw(page, tier, 'mirror&plain');
 		const dim = await draw(page, tier, 'mirror&plain&dim');
 		// The upper rows show the underside of the surface alone, and the lower rows the bed.

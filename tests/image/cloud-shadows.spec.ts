@@ -49,7 +49,6 @@ for (const gpu of ['webgpu', 'webgl2']) {
 	test(`a layer without clouds takes no light under a low or a high sun on ${gpu}`, async ({
 		page,
 	}) => {
-		softwareSkip();
 		test.setTimeout(300_000);
 		for (const sun of [4, 60]) {
 			const left = await shareLeft(page, gpu, `clear&sun=${sun}`);

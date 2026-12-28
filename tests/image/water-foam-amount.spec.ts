@@ -58,6 +58,10 @@ for (const tier of ['webgpu', 'webgl2', 'compat'] as const)
 	test(`white water covers as much of the water close by as far off, on ${tier}`, async ({
 		page,
 	}) => {
+		test.skip(
+			test.info().project.name.includes('swiftshader'),
+			'a software GPU takes minutes over each of the twenty-five water pages',
+		);
 		test.setTimeout(400_000);
 		const farBands = await white(page, tier, FAR);
 		const nearBands: number[][] = [];

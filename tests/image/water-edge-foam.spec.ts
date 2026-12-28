@@ -73,6 +73,10 @@ for (const gpu of ['webgpu', 'compat', 'webgl2'])
 	test(`foam at the water's edge draws no bright line on calm or far water on ${gpu}`, async ({
 		page,
 	}) => {
+		test.skip(
+			test.info().project.name.includes('swiftshader'),
+			'a software GPU takes minutes over each of the fourteen water pages',
+		);
 		test.setTimeout(300_000);
 		for (const width of [960, 1600]) {
 			const calm = await edges(page, gpu, width, '');

@@ -212,6 +212,10 @@ for (const gpu of ['webgpu', 'compat', 'webgl2'])
 		test(`the glow of a lamp ${place} does not jump as the render scale moves on ${gpu}`, async ({
 			page,
 		}) => {
+			test.skip(
+				test.info().project.name.includes('swiftshader'),
+				'a software GPU draws 100 captures of a 1080-row view for hours',
+			);
 			test.setTimeout(WALK_PAGE_MS + 60_000);
 			// One thread draws everything on the page, where the page counts the textures.
 			await page.goto(

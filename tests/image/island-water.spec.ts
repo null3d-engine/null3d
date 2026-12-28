@@ -29,7 +29,7 @@ const MAX_CHANGED = 0.015;
  * within 300 s: the demo holds 600 s for that reason. This page draws at 640 x 360 at the High
  * preset, so its capture takes the same ceiling.
  */
-const HOLD_MS = 600_000;
+const HOLD_MS = 900_000;
 
 /** The water's rows of the harbour's held frame at a time. */
 async function water(page: Page, query: string, hold: number): Promise<Uint8Array> {

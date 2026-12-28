@@ -1107,6 +1107,12 @@ test('a development build names unused lighting only to a page that gives a list
 		await page.goto(`engine.html?gpu=webgpu&sketch=lit&seconds=2&render=main${switches}`);
 		const result = await pageResult<{ error?: string }>(page, NOTE_PAGE_WAIT_MS);
 		expect(result.error).toBeUndefined();
+		// The worker's console line can arrive a moment after the page publishes its result.
+		if (switches.includes('leave-out')) {
+			const until = Date.now() + 5_000;
+			while (notes.size === 0 && Date.now() < until)
+				await new Promise((resolve) => setTimeout(resolve, 50));
+		}
 		return [...notes];
 	};
 	expect(await heard('')).toEqual([]);
