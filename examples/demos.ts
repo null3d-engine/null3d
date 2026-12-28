@@ -227,6 +227,9 @@ export const DEMOS: readonly Demo[] = [
 		sound: true,
 		hold: 0.5,
 		cinematic: true,
+		// The town's lamps are point lights, and no control or preset takes any other light than those,
+		// the sun, the sky's light, the environment and ambient occlusion.
+		leaveOut: ['area_lights', 'probes', 'screen_reflections', 'shadow_catcher'],
 		// A software GPU builds the pipelines of the town, the trees and the water, and draws the
 		// island's first frame slowly while the heavy shards share a runner. The figure leaves room
 		// for that load.
@@ -248,6 +251,8 @@ export const DEMOS: readonly Demo[] = [
 		hold: 1,
 		cinematic: true,
 		focus: false,
+		// Every light of the city is a point or a spot light, and its glowing signs light nothing.
+		leaveOut: ['area_lights', 'probes', 'shadow_catcher'],
 		timeoutSeconds: 300,
 	},
 	{
@@ -1024,9 +1029,10 @@ export const DEMOS: readonly Demo[] = [
 			"A grove of oaks, birches and firs, with bushes, ferns and grass at its feet, all made in code and swaying in the wind add-on's field. Each plant's material reads the air at its root, so trunks stay firm while crowns, fronds and blades bend and flutter. In Gusts, long gusts blow hard for a few seconds, each from its own direction: the grove leans with them and springs back past rest as they calm. Sway gives a breeze that rises and falls while it turns. Set the wind's strength and its bearing on the sliders. The Hold button stops the air, so a still frame can be compared with a moving one.",
 		controls: [],
 		hold: 2,
-		// The grove's crowns and grass take CI's software GPU close to a minute to draw on WebGPU and
-		// WebGL2, so the held capture waits longer than the default.
-		timeoutSeconds: 300,
+		// The grove's crowns and grass take CI's software GPU between two minutes and a little over five
+		// to draw and capture on WebGL2, by the machine, so the wait takes the 600 s ceiling that the
+		// forest uses.
+		timeoutSeconds: 600,
 	},
 	{
 		name: 'forest',

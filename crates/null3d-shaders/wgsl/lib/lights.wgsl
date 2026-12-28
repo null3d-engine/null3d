@@ -135,6 +135,21 @@ fn light_of(i: u32) -> PointLight {
 #endif
 }
 
+/// True when the range of light `i` of the light list reaches a position relative to the camera. A
+/// cluster is larger than a pixel, so it lists lights that miss many of its surfaces. This reads one
+/// of the light's five vectors, so a light that misses costs little.
+fn light_reaches(i: u32, relative: vec3f) -> bool {
+#ifdef WEBGL2
+    let row = (1u << LIGHT_ROW_SHIFT) - 1u;
+    let at = vec2u((i & row) * LIGHT_TEXELS, i >> LIGHT_ROW_SHIFT);
+    let place = bitcast<vec4f>(textureLoad(light_data, at, 0));
+#else
+    let place = light_list[i].position_range;
+#endif
+    let offset = place.xyz - relative;
+    return dot(offset, offset) < place.w * place.w;
+}
+
 #ifdef AREA_LIGHTS
 /// An area light's second vector: a rectangle's half side along its Y axis, or a tube's radius
 /// and two zeros. Its record keeps it in the places of a spot light's decay and cone cosines,
@@ -346,7 +361,11 @@ fn clustered_light(
     var have_terms = false;
 #endif
     for (var k = 0u; k < found.y; k++) {
-        let light = light_of(grid_word(found.x + k));
+        let row = grid_word(found.x + k);
+        if !light_reaches(row, relative) {
+            continue;
+        }
+        let light = light_of(row);
         let kind = bitcast<u32>(light.penumbra.y);
 #ifdef AREA_LIGHTS
         if kind >= KIND_RECT {
@@ -369,6 +388,10 @@ fn clustered_light(
         }
 #endif
         let sample = cluster_sample(light, relative, normal, mesh_normal, face_normal, to_view);
+        // A surface outside a spot light's cone, or in shadow, takes no light from it.
+        if all(sample.incoming == vec3f(0.0)) {
+            continue;
+        }
         let reflected = direct_light(m, normal, to_view, sample.to_light, sample.incoming, compensation);
 
         sum.diffuse += reflected.diffuse;

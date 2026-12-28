@@ -54,7 +54,9 @@ const softwareGpu = () => test.info().project.name.includes('swiftshader');
 for (const { query, tier } of TIERS)
 	test(`a grading change during play stalls no frame on ${tier}`, ALONE, async ({ page }) => {
 		test.setTimeout(90_000);
-		await page.goto(`grading-switch.html?gpu=${query}`);
+		// With its check held, occlusion culling makes its read buffers at the start. Otherwise the
+		// first trial makes them, dozens of frames later, which is inside a window on a slow page.
+		await page.goto(`grading-switch.html?gpu=${query}&occlusion-check=off`);
 		const result = await pageResult<GradingSwitchResult>(page, 60_000);
 		console.log(`grading switch on ${tier}: ${JSON.stringify(result)}`);
 		expect(result.error).toBeUndefined();

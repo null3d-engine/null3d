@@ -9,7 +9,7 @@
 // any frame reads it. Each step waits for the GPU between the pack and the unpack: Firefox on a Mac
 // fills the pixel pack buffer late, and an unpack that does not wait reads the bytes that the
 // buffer held before. The GL objects of a map go at the end of the call; the programs and the
-// sampler stay for the next map in the context.
+// sampler stay for the next map of the same program host.
 //
 // A sky map runs in stages, which the engine core spreads over frames (D-118), each a few faces of
 // its draws, as `skyStages` plans them. Its texels wait in two pixel pack buffers: the chain's
@@ -77,8 +77,8 @@ export type LevelRead = (level: number, size: number) => void;
 /** A generator that fills every level of every face of a cube texture on the GPU. */
 export interface CubeGenerator {
 	/**
-	 * Compiles the context's programs in the background where the context can, so that the map
-	 * waits for no compile. A map in a context that has none compiles them at once.
+	 * Compiles the host's programs in the background where the context can, so that the map waits
+	 * for no compile. A map of a host that has none compiles them at once.
 	 */
 	prepare(host: ProgramHost): Promise<void>;
 	/**
@@ -130,7 +130,7 @@ export interface CubeGenerator {
 }
 
 /**
- * What a context keeps between maps: the programs, and the samplers of the cube textures and of
+ * What a program host keeps between maps: the programs, and the samplers of the cube textures and of
  * the panorama.
  */
 interface Kept {
@@ -202,8 +202,10 @@ export function environmentGenerator(
 	cloudShaders?: CloudShaders,
 ): CubeGenerator {
 	const variants = { webgl2: shader };
-	const kept = new WeakMap<WebGL2RenderingContext, Kept>();
-	const preparing = new WeakMap<WebGL2RenderingContext, Promise<void>>();
+	// By host, not by context: a context that comes back after a loss is the same object, but its old
+	// programs are gone. The new renderer's host builds them again.
+	const kept = new WeakMap<ProgramHost, Kept>();
+	const preparing = new WeakMap<ProgramHost, Promise<void>>();
 	const pipelines: Pipeline[] = ['trace', 'blur', 'half', 'prefilter', 'panorama', 'sky', 'blend'];
 	const makeClouds = (host: ProgramHost): Kept['clouds'] => {
 		if (!cloudShaders) return undefined;
@@ -244,7 +246,7 @@ export function environmentGenerator(
 	};
 	const keep = (host: ProgramHost): Kept => {
 		const { gl } = host;
-		let made = kept.get(gl);
+		let made = kept.get(host);
 		if (made) return made;
 		const programs = {} as Record<Pipeline, WebGLProgram>;
 		for (const pipeline of pipelines)
@@ -256,7 +258,7 @@ export function environmentGenerator(
 			samplers: makeSamplers(gl),
 			units: unitsOf(host, programs),
 		};
-		kept.set(gl, made);
+		kept.set(host, made);
 		return made;
 	};
 	/**
@@ -277,15 +279,15 @@ export function environmentGenerator(
 	};
 	const prepare = (host: ProgramHost): Promise<void> => {
 		const { gl } = host;
-		let ready = preparing.get(gl);
+		let ready = preparing.get(host);
 		if (!ready) {
 			const programs = {} as Record<Pipeline, WebGLProgram>;
 			const built = pipelines.map(async (pipeline) => {
 				programs[pipeline] = await host.programLater({ shader: variants, pipeline });
 			});
 			ready = Promise.all(built).then(() => {
-				if (!kept.has(gl))
-					kept.set(gl, {
+				if (!kept.has(host))
+					kept.set(host, {
 						programs,
 						clouds: makeClouds(host),
 						layers: new Map(),
@@ -293,7 +295,7 @@ export function environmentGenerator(
 						units: unitsOf(host, programs),
 					});
 			});
-			preparing.set(gl, ready);
+			preparing.set(host, ready);
 		}
 		return ready;
 	};

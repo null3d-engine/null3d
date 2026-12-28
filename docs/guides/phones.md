@@ -50,7 +50,7 @@ The engine caps the ratio at the preset's value, which is lowest on the Low pres
 
 When frames take too long, the engine draws the scene at a lower render scale ([governor.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/quality/governor.ts)): a part of the canvas's width and height. It then scales the image up to the canvas. On the Low preset, the scale can drop to 0.5, a quarter of the pixels.
 
-If frames still miss the target there, the [lowest quality tier](../concepts/quality-presets.md#the-lowest-quality-tier) takes it to a third. It rises again when the frames have time to spare. [Quality presets](../concepts/quality-presets.md#dynamic-resolution) explains when the scale moves.
+If frames still miss the target there, the [lowest quality tier](../concepts/quality-presets.md#the-lowest-quality-tier) takes it to a third. Frames that take four times their budget or longer go there in a few seconds, and a tablet with 4 GB of memory or less starts there on its first run. It rises again when the frames have time to spare. [Quality presets](../concepts/quality-presets.md#dynamic-resolution) explains when the scale moves.
 
 Text and fine lines in the scene get softer at a lower scale. The anti-aliasing works at the render size. The final pass then scales the image up to the canvas with an edge-aware upscaler.
 
@@ -193,7 +193,7 @@ Desktop browsers that emulate a phone show neither its GPU nor its heat, so test
 - Serve the page over HTTPS, or reach it as `localhost` over USB. A secure origin is what makes WebGPU available. On a network address over plain HTTP, the engine silently falls back to WebGL2, which draws every preset with its own techniques and costs. [Hosting and cross-origin isolation](../getting-started/hosting.md#during-development) shows both.
 - Install the root of the page's certificate on the device. Chrome keeps no file in its cache from a site whose certificate it accepted after a warning. Every load is then as slow as a first visit.
 - Check the preset that the engine chose in `engine.mode.preset`. The capability report in `engine.report` holds the facts that it chose from: `coarsePointer`, `screenMinEdge` and `deviceMemoryGB`.
-- Add `?preset=low`, `?preset=medium`, `?preset=high` or `?preset=ultra` to the page's address to test each preset on one device. Compatibility mode still caps the preset at Medium.
+- Add `?preset=low`, `?preset=medium`, `?preset=high` or `?preset=ultra` to the page's address to test each preset on one device. Compatibility mode still caps the preset at Medium. The switch also starts outside the lowest quality tier, so on a tablet with 4 GB of memory or less `?preset=low` draws a heavier first frame than a player gets. Add `&tier=lowest` there to start as the player's game does.
 - Add `?aa=msaa` or `?min-ratio=1` to compare the picture and the frame rate with another anti-aliasing mode or pixel floor. `engine.quality` says what the frames draw with.
 - Add `?gpu=webgl2` to test the WebGL2 path, which many phones use.
 - Start with a cool, charged device, with its battery saver off and its display at a fixed refresh rate.

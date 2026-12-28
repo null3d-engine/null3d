@@ -5,9 +5,10 @@
 // each fern and hosta takes a tint of its own. They sway in the scene's one wind field through the
 // shared wind material, which reads each vertex's bend weight from the models' second texture
 // coordinates and draws the file's own textures.
-import type { LoadGltfOptions, Material, SketchContext } from '@null3d/engine';
+import type { InstanceBatch, LoadGltfOptions, Material, SketchContext } from '@null3d/engine';
 import type { Wind } from '@null3d/wind';
 import { type Part, partsOf, placed, standPart, swayingPart } from '../../lib/blender-models';
+import { PLANT_LAYER } from '../../lib/layers';
 import { random } from '../../lib/procedural';
 import { sampleUrl } from '../../lib/samples';
 import { createSway } from '../../lib/sway';
@@ -158,6 +159,13 @@ export async function loadPlants(
 export interface Plants {
 	/** Gives the wind material the field's newest state, which a frame calls after the field steps. */
 	update(): void;
+	/**
+	 * Fits the plants to the lowest quality tier while `lowest` is true: the water mirrors none of
+	 * them, no shadow falls on them, and the ground plants show their solid bodies without the
+	 * blended tufts. A crown's many small leaves cover each pixel several times, and a tablet with
+	 * little memory spends as long on their shadow lookups as on the rest of the picture.
+	 */
+	fit(lowest: boolean): void;
 }
 
 /**
@@ -172,13 +180,20 @@ export function createPlants(
 	models: PlantModels,
 ): Plants {
 	const sway = createSway(ctx, { wind });
+	/** Every batch of plants, and of them the blended tufts. */
+	const batches: InstanceBatch[] = [];
+	const tufts = new Set<InstanceBatch>();
+	const keep = (batch: InstanceBatch, blended: boolean): void => {
+		batches.push(batch);
+		if (blended) tufts.add(batch);
+	};
 	/**
 	 * One batch of a part over the spots that stand it. Its copies stay white, but they hold a color
 	 * as the tinted batches' do, so both draw with one build of the plants' shader.
 	 */
-	const stand = (part: Part, spots: readonly Spot[], material: Material, shadows = true) => {
+	const stand = (part: Part, spots: readonly Spot[], material: Material, blended = false) => {
 		if (spots.length === 0) return;
-		standPart(ctx, part, spots, material, shadows, true);
+		keep(standPart(ctx, part, spots, material, !blended, true), blended);
 	};
 	/** One batch of a part over the spots that stand it, each copy with a color of its own. */
 	const tinted = (
@@ -186,15 +201,16 @@ export function createPlants(
 		spots: readonly Spot[],
 		material: Material,
 		colorOf: (spot: Spot) => readonly number[],
-		shadows = true,
+		blended = false,
 	) => {
 		if (spots.length === 0) return;
 		const batch = ctx.scene.createInstances(part.mesh, spots.length, {
 			material,
-			castShadows: shadows,
+			castShadows: !blended,
 			receiveShadows: true,
 			colors: true,
 		});
+		keep(batch, blended);
 		spots.forEach((spot, row) => {
 			// Each plant's foot sinks a little, so no copy stands proud of a slope.
 			const { position, rotation, scale } = placed(
@@ -256,7 +272,7 @@ export function createPlants(
 					spots.map((spot) => ({ ...spot, y: spot.y - 0.03 })),
 					swayingPart(sway, part, SWAY.plant, k > 0, k > 0),
 					() => [0.7, 0.69, 0.74],
-					k === 0,
+					k > 0,
 				);
 			});
 			continue;
@@ -272,7 +288,7 @@ export function createPlants(
 					part,
 					spots.map((spot) => ({ ...spot, y: spot.y - 0.03 })),
 					swayingPart(sway, part, SWAY.plant, k > 0, k > 0),
-					k === 0,
+					k > 0,
 				);
 			});
 			continue;
@@ -285,5 +301,13 @@ export function createPlants(
 			return tint.map((share) => share * shade);
 		});
 	}
-	return { update: () => sway.update() };
+	return {
+		update: () => sway.update(),
+		fit(lowest) {
+			for (const batch of batches) {
+				batch.setLayers(!lowest ? 1 : tufts.has(batch) ? 0 : PLANT_LAYER);
+				batch.setReceiveShadows(!lowest);
+			}
+		},
+	};
 }

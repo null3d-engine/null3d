@@ -6,6 +6,9 @@
 import type { Material, SketchContext, Texture } from '@null3d/engine';
 import type { Wind } from '@null3d/wind';
 
+/** The height at which the ground no longer slows the wind, in meters: the shader's `WIND_FULL_HEIGHT`. */
+const FULL_HEIGHT = 100;
+
 /** The distance from the camera out to which plants sway, in meters, unless a page names another. */
 export const SWAY_DISTANCE = 120;
 
@@ -57,6 +60,11 @@ struct Uniforms {
     ormMapOn: f32,
     // The plant's own swing after a long gust, in hertz, and 0 for a plant that follows the air.
     spring: f32,
+    // 1 bends every plant by the one wind below, in place of the field at its own root.
+    oneWind: f32,
+    // That wind across the ground, in meters a second.
+    oneWindX: f32,
+    oneWindZ: f32,
 }
 
 // <wind-steady>
@@ -396,15 +404,12 @@ const SWAY_DAMPING: f32 = 0.2;
 /// The least texels across the shorter side of the color map's level that a shadow's cut reads.
 const CASTER_LEVEL_TEXELS: f32 = 32.0;
 
-fn vertexOffset(input: VertexInput) -> vec3f {
-    if (material.windStrength <= 0.0) {
-        return vec3f(0.0);
-    }
-    let root = object.position;
-    let away = length(root - camera.position);
-    let fade = 1.0 - smoothstep(material.swayDistance * 0.8, material.swayDistance, away);
-    if (fade <= 0.0) {
-        return vec3f(0.0);
+/// The air that bends the plant that stands at root, across the ground, in meters a second.
+fn air_at(root: vec3f) -> vec2f {
+    // The field's noise and gusts run for every vertex, in the shadow maps too. A slow tablet's GPU
+    // spends a third of its frame on them, so there all the plants take one wind from the sketch.
+    if (material.oneWind > 0.5) {
+        return vec2f(material.oneWindX, material.oneWindZ);
     }
     let reading = wind_reading(
         textureLoad(airSettings, vec2i(0, 0), 0),
@@ -430,6 +435,20 @@ fn vertexOffset(input: VertexInput) -> vec3f {
         let rate = material.spring * (0.85 + 0.3 * to_unit(lattice(cell).x));
         across += wind_surge_spring(reading, rate, SWAY_DAMPING);
     }
+    return across;
+}
+
+fn vertexOffset(input: VertexInput) -> vec3f {
+    if (material.windStrength <= 0.0) {
+        return vec3f(0.0);
+    }
+    let root = object.position;
+    let away = length(root - camera.position);
+    let fade = 1.0 - smoothstep(material.swayDistance * 0.8, material.swayDistance, away);
+    if (fade <= 0.0) {
+        return vec3f(0.0);
+    }
+    let across = air_at(root);
     let speed = length(across);
     if (speed <= 1e-5) {
         return vec3f(0.0);
@@ -651,10 +670,15 @@ export function createSway(
 				normalMapOn: settings.normalMap ? 1 : 0,
 				ormMapOn: settings.ormMap ? 1 : 0,
 				spring: settings.spring ?? 0.45,
+				oneWind: 0,
+				oneWindX: 0,
+				oneWindZ: 0,
 			},
 		});
 	};
 	const made: ReturnType<typeof make>[] = [];
+	/** The one wind of the lowest quality tier, read above the air that the ground slows. */
+	const air: [number, number, number] = [0, 0, 0];
 	return {
 		material(settings) {
 			const material = make(settings);
@@ -662,7 +686,16 @@ export function createSway(
 			return material;
 		},
 		update() {
-			for (const material of made) material.setUniform('windLayer', wind.field.texture.layer);
+			const one = ctx.quality.governor.lowest;
+			// The field's own wind stands at its full height too, so the plants lean as far in the tier.
+			if (one) wind.sample(0, FULL_HEIGHT, 0, air);
+			for (const material of made) {
+				material.setUniform('windLayer', wind.field.texture.layer);
+				material.setUniform('oneWind', one ? 1 : 0);
+				if (!one) continue;
+				material.setUniform('oneWindX', air[0]);
+				material.setUniform('oneWindZ', air[2]);
+			}
 			// The base wind, the long gusts and a sent gust reach the plants through the settings. The
 			// texels go up when any of them changes, not once a frame.
 			if (writeAirSettings(wind.field.air, held)) airSettings.update(held);

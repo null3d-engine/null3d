@@ -10,6 +10,7 @@
 // level. With ?no-device, which needs the same, no new device starts. Each result lists what the page
 // and the sketch heard, in order: the changes of the GPU, the failure's code and the stop. Their first
 // handlers throw.
+// With ?sky, the sketch draws a scene in the light of the sky and of a reflection probe.
 // With ?steps, which needs the page's thread, the page records the size of each step of the pictures
 // that each device draws. ?scale then names a render scale that the sketch sets.
 // With ?cache, the GPU goes away as for the browser's back/forward cache, not as a loss. The engine
@@ -127,11 +128,13 @@ run('gpu-loss', async () => {
 	const steps = new URL('./sketches/loss-steps-sketch.ts', import.meta.url);
 	const scale = params.get('scale');
 	if (scale !== null) steps.searchParams.set('scale', scale);
+	const gpuChange = new URL('./sketches/gpu-change-sketch.ts', import.meta.url);
+	if (params.has('sky')) gpuChange.searchParams.set('sky', '');
 	const engine = await createEngine({
 		canvas,
 		maxPixelRatio: pictures ? 1 : undefined,
 		keepTextureCopies: params.has('cache') || undefined,
-		sketch: pictures ? steps : new URL('./sketches/gpu-change-sketch.ts', import.meta.url),
+		sketch: pictures ? steps : gpuChange,
 	});
 	let failure: EngineError | null = null;
 	/** What the page heard, in order. */

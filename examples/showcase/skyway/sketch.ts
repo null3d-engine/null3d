@@ -271,6 +271,7 @@ export default defineSketch(async (ctx) => {
 
 	const fit = (): void => {
 		facades.fit(quality.preset);
+		city.fit(quality.preset);
 		traffic?.fit(quality.preset);
 		roamers?.fit(quality.preset);
 	};

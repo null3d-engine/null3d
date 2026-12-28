@@ -1,7 +1,7 @@
 // The cloud's maps are built on the CPU from fixed seeds, so their shapes can be checked here: the
 // billow and streak fields run from 0 to 1 and repeat with no seam, one seed gives one field, the
 // walls' map stores the rim's radius within its byte's range and lets no heap rise before the front
-// wall, and the traced cloud and its dome keep the same copy of the cloud's light.
+// wall, and the marched cloud, its sheet and its dome keep the same copy of the cloud's light.
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { fallPlace, fallTime } from '../../../packages/water/src/fall';
@@ -113,11 +113,13 @@ describe("the walls' map", () => {
 	});
 });
 
-test("the cloud and the dome hold the same copy of the cloud's light", () => {
-	const source = readFileSync(new URL('./clouds.ts', import.meta.url), 'utf8');
+test("the cloud, its sheet and the dome hold the same copy of the cloud's light", () => {
+	const source = ['./clouds.ts', './cloud-sheet.ts']
+		.map((file) => readFileSync(new URL(file, import.meta.url), 'utf8'))
+		.join('\n');
 	const copies = [...source.matchAll(/\/\/ light \{\n([\s\S]*?)\/\/ \} light/g)].map((m) => m[1]);
-	expect(copies).toHaveLength(2);
-	expect(copies[0]).toBe(copies[1]);
+	expect(copies).toHaveLength(3);
+	for (const copy of copies) expect(copy).toBe(copies[0]);
 });
 
 describe("the falls' feet in the cloud", () => {
