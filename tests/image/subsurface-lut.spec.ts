@@ -123,6 +123,8 @@ test('the lookup draws on Low and Medium on every GPU path, and the blur agrees 
 		}
 	}
 	for (const gpu of ['webgpu', 'webgl2'] as const) {
+		// High draws the blur and Low the lookup. A plant that forces the lookup at High compares
+		// lookup with itself, so frame.rs's routing test keeps High on the ordinary build.
 		const blur = await draw(page, gpu, 'high');
 		const lookup = await draw(page, gpu, 'low');
 		const pixels = sphereDisc(blur, SPHERE_X[1]);

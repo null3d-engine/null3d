@@ -58,6 +58,15 @@ for (const [tier, extra] of [
 		expect(result.picks.raysCard).toBe('card');
 	});
 
+for (const preset of ['low', 'medium'] as const)
+	for (const tier of ['webgpu', 'webgl2'] as const)
+		test(`picks find scattering surfaces on ${tier} at ${preset}`, async ({ page }) => {
+			test.setTimeout(120_000);
+			const result = await open(page, tier, `&preset=${preset}`);
+			expect(result.failures).toEqual([]);
+			expect(result.picks.answers, JSON.stringify(result.picks)).toEqual(EXPECTED);
+		});
+
 for (const tier of ['webgpu', 'webgl2'] as const)
 	test(`a pick is rejected when the GPU is lost with it in flight, on ${tier}`, async ({
 		page,
