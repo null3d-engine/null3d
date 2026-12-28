@@ -28,7 +28,7 @@ const VISUAL_TIMEOUT_MS = 420_000;
 /**
  * How long S5's visual page may take. It takes the longest: 3.9 to 6.8 minutes on WebGPU across
  * CI's machines, and on the slowest its pipelines alone took more than six. Each of its tests has a
- * CI shard of its own, whose limit is twenty-eight minutes.
+ * CI shard of its own, whose limit is twenty minutes.
  */
 const S5_VISUAL_TIMEOUT_MS = 600_000;
 
