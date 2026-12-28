@@ -4,6 +4,8 @@ import { defineSketch } from '@null3d/engine';
 
 /** The channel on which the sketch says that it waits, and gets the sun's first angular size. */
 export const SUN_CHANNEL = 'null3d-soft-switch';
+/** The soft shadow samples that the address asks for, or the default. */
+const SAMPLES = new URL(import.meta.url).searchParams.get('samples') === '16' ? 16 : 24;
 
 export default defineSketch(async ({ scene, materials, geometry, quality, page }) => {
 	const channel = new BroadcastChannel(SUN_CHANNEL);
@@ -14,7 +16,7 @@ export default defineSketch(async ({ scene, materials, geometry, quality, page }
 		channel.postMessage('ready');
 	});
 	channel.close();
-	quality.set({ farCascadeInterval: 1, softShadowSamples: 24 });
+	quality.set({ farCascadeInterval: 1, softShadowSamples: SAMPLES });
 	scene.setBackground('#9fb4c8');
 	scene.setActiveCamera(
 		scene.createPerspectiveCamera({

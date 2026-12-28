@@ -561,11 +561,18 @@ export function pictureCover(runs: readonly ImageRun[]): ImageRun[] {
 /**
  * A run as an environment draws it: on SwiftShader, with its SwiftShader switches. A switch that the
  * page already has, such as the references' preset, takes its new value; the others go after the rest.
+ * A switch that sets the picture's size also changes the size that the run's image must have.
  */
-export const runIn = (run: ImageRun, environment: Environment): ImageRun =>
-	environment === 'chromium-swiftshader' && run.swiftShaderSwitches
-		? { ...run, path: run.swiftShaderSwitches.reduce(withSwitch, run.path) }
-		: run;
+export const runIn = (run: ImageRun, environment: Environment): ImageRun => {
+	if (environment !== SWIFTSHADER || !run.swiftShaderSwitches) return run;
+	const path = run.swiftShaderSwitches.reduce(withSwitch, run.path);
+	const match = /[?&]size=(\d+)x(\d+)(?=&|$)/.exec(path);
+	return {
+		...run,
+		path,
+		...(match && { size: [Number(match[1]), Number(match[2])] as const }),
+	};
+};
 
 /** Whether an environment draws a run: the software GPU leaves out what the picture plan does. */
 export const drawsIn = (run: ImageRun, environment: Environment): boolean =>

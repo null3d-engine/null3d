@@ -12,6 +12,8 @@
 // is off, and takes the GPU away while it is on. It publishes how much each of these changed the
 // picture. ?shadows= and ?highlights= set the shares.
 import { createEngine } from '@null3d/engine';
+import { Slot } from '../../packages/engine/src/shared/control';
+import { engineSlots, watchEngine } from './lib/engine-watch';
 import { progress, run } from './lib/result';
 
 type Part = readonly [x: number, y: number, width: number, height: number];
@@ -23,7 +25,7 @@ const WALL: Part = [20, 60, 80, 80];
 const NEAR: Part = [157, 100, 6, 60];
 const FAR: Part = [16, 100, 24, 60];
 const SIGN: Part = [40, 45, 400, 8];
-/** The engine frames that a picture gets to settle; a page's animation frames do not wait for a software GPU's. */
+/** The engine frames that a picture gets to settle. */
 const SETTLE_FRAMES = 2;
 /** How long the picture may take to come back to full quality after a lost GPU. */
 const RECOVERY_MS = 60_000;
@@ -60,6 +62,7 @@ run('local-exposure', async () => {
 	for (const name of ['shadows', 'highlights'])
 		if (params.has(name)) sketch.searchParams.set(name, params.get(name) ?? '');
 	let settled = () => {};
+	const stopWatch = watchEngine();
 	const engine = await createEngine({
 		canvas,
 		sketch,
@@ -70,13 +73,26 @@ run('local-exposure', async () => {
 	});
 	await engine.firstFrame;
 	await engine.presetChecked;
+	const slots = engineSlots();
 	const context = new OffscreenCanvas(canvas.width, canvas.height).getContext('2d', {
 		willReadFrequently: true,
 	});
 	if (!context) throw new Error('the browser has no 2D canvas');
+	// Wait for the engine to present its next frames, not the page's animation frames: a busy
+	// software GPU can pass page frames before the engine draws the picture with the new setting.
 	const settle = async () => {
-		let frames = 0;
-		while (frames < SETTLE_FRAMES) frames += (await engine.measure(0.25)).frames;
+		if (!slots) {
+			for (let k = 0; k < SETTLE_FRAMES; k++) await engine.captureFrame();
+			return;
+		}
+		const first = Atomics.load(slots, Slot.FramePresented);
+		await new Promise<void>((resolve) => {
+			const check = () => {
+				if (Atomics.load(slots, Slot.FramePresented) - first >= SETTLE_FRAMES) resolve();
+				else requestAnimationFrame(check);
+			};
+			requestAnimationFrame(check);
+		});
 	};
 	/** The canvas's picture after some more frames, as a read of any part of it. */
 	const picture = async () => {
@@ -146,6 +162,7 @@ run('local-exposure', async () => {
 		let restored = Number.POSITIVE_INFINITY;
 		while (restored > 0 && performance.now() < deadline)
 			restored = meanChange(corrected(), (await picture())());
+		stopWatch();
 		return {
 			...facts,
 			resized: meanChange(corrected(), resized()),
@@ -161,6 +178,7 @@ run('local-exposure', async () => {
 	const after = await picture();
 	const panel = before(PANEL);
 	const black = new Uint8ClampedArray(panel.length).map((_, at) => (at % 4 === 3 ? 255 : 0));
+	stopWatch();
 	return {
 		...facts,
 		glow: meanChange(panel, black),

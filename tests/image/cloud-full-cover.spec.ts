@@ -54,10 +54,12 @@ async function pixels(
 	measure: (red: number, green: number, blue: number) => number,
 ): Promise<number[]> {
 	const sketch = encodeURIComponent(`/tests/pages/sketches/cloud-cover-sketch.ts?${query}`);
-	// The software GPU draws 16 cloud steps, which still close the thin layer on the guards.
+	// The software GPU draws 16 cloud steps, which still close the thin layer on the guards, on a
+	// smaller picture of the same view.
 	const drawSteps = SOFTWARE_GPU && steps > 0 ? 16 : steps;
+	const size = SOFTWARE_GPU ? '160x90' : '320x180';
 	await page.goto(
-		`image.html?gpu=${gpu}&hold=0&preset=high&cloudSteps=${drawSteps}&size=320x180&sketch=${sketch}`,
+		`image.html?gpu=${gpu}&hold=0&preset=high&cloudSteps=${drawSteps}&size=${size}&sketch=${sketch}`,
 	);
 	const frame = await pageResult<Frame>(page, PAGE_MS);
 	expect(frame.error).toBeUndefined();

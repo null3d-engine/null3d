@@ -9,8 +9,8 @@
 // scene has settled, over windows that grow until they hold enough frames for their median to be
 // that of a frame that draws no shadow cascade again, since a software GPU may take longer than a
 // window to draw a heavy field once. The village's ?file= and ?copies= reach its sketch; with
-// ?copies= no side waits, since too few copies take no pieces. The address's GPU switches, such as
-// ?gpu= and ?direct=, reach both engines.
+// ?copies= no side waits, since too few copies take no pieces. `?preset=low` draws the scene at Low,
+// for the software GPU. The address's GPU switches, such as ?gpu= and ?direct=, reach both engines.
 import { createEngine, type Engine } from '@null3d/engine';
 import { antialiasSettled } from './lib/engine-watch';
 import { differingPixels } from './lib/occlusion';
@@ -54,7 +54,12 @@ async function start(pieces: boolean): Promise<Engine> {
 		const value = params.get(name);
 		if (HOUSES && value !== null) sketch.searchParams.set(name, value);
 	}
-	const engine = await createEngine({ canvas, sketch, preset: 'high', maxPixelRatio: 1 });
+	const engine = await createEngine({
+		canvas,
+		sketch,
+		preset: params.get('preset') === 'low' ? 'low' : 'high',
+		maxPixelRatio: 1,
+	});
 	await engine.firstFrame;
 	await engine.presetChecked;
 	return engine;

@@ -52,11 +52,8 @@ async function runProblems(
 	const results = new Map<string, ItemResult>();
 	const problems: string[] = [];
 	for (const run of runs) {
-		const result = await loadResult(
-			page,
-			runIn(run, place.environment).path,
-			run.timeoutSeconds * 1000,
-		);
+		const drawn = runIn(run, place.environment);
+		const result = await loadResult(page, drawn.path, run.timeoutSeconds * 1000);
 		results.set(run.id, result);
 		const first = run.sameAs === undefined ? undefined : results.get(run.sameAs);
 		// A picture that lacks a draw is no candidate for a reference, so nothing compares or saves it.
@@ -66,7 +63,7 @@ async function runProblems(
 			: lost.length > 0
 				? lost
 				: [
-						...imageProblems(run, result, place, first?.ok ? first : undefined),
+						...imageProblems(drawn, result, place, first?.ok ? first : undefined),
 						...(await wordProblems(page, run)),
 					];
 		const where = run.mode?.name ?? run.tier;

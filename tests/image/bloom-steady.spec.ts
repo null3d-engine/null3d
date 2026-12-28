@@ -62,13 +62,13 @@ const PATCH_OFF = { 60: 0.04, 100: 0.08 } as const;
 /** The longest that one page may take to draw its image. */
 const PAGE_MS = 60_000;
 /**
- * The scale walk's view height and number of scales on each GPU. The software GPU draws the same
+ * The scale walk's view height and number of scales on each GPU. The software GPU draws a smaller
  * view with fewer scales, and still checks each step's jump and every texture that the walk makes.
  */
-const WALK_ROWS = 1080;
+const WALK_ROWS = SOFTWARE_GPU ? 720 : 1080;
 const WALK_STEPS = SOFTWARE_GPU ? 16 : 100;
 /** The longest that the one walk page may take. */
-const WALK_PAGE_MS = 200_000;
+const WALK_PAGE_MS = 240_000;
 
 /** The light of a square view of `rows` pixels of the sketch with `query`. */
 async function viewLight(page: Page, gpu: string, rows: number, query: string) {

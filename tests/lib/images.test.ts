@@ -366,6 +366,20 @@ describe('the runs of a test', () => {
 		expect(path).toContain('sketch=/sketches/s.ts%3Fx%3D1');
 	});
 
+	it('reads a SwiftShader size switch as the size of the picture it draws', () => {
+		const [sized] = imageRuns([
+			{
+				name: 'scene',
+				sketch: 'sketches/s.ts',
+				hold: 1,
+				size: [640, 360],
+				swiftShaderSwitches: ['size=320x180'],
+			},
+		]);
+		expect(runIn(sized as ImageRun, 'chromium-swiftshader').size).toEqual([320, 180]);
+		expect(runIn(sized as ImageRun, 'chrome-real-gpu').size).toEqual([640, 360]);
+	});
+
 	it('names the first mode, which every later mode on the tier must match', () => {
 		expect(run('boxes-compat-pipelined').sameAs).toBeUndefined();
 		expect(run('boxes-compat-low-latency').sameAs).toBe('boxes-compat-pipelined');

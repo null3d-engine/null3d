@@ -5,6 +5,7 @@
 // during play must reach the same pictures as a start of each kind.
 import { expect, type Page, test } from '@playwright/test';
 import { listsSoftSun } from '../../packages/engine/src/gpu/early-builds.ts';
+import { SOFTWARE_GPU } from '../lib/matrix.ts';
 import { testInOwnBrowser } from '../lib/own-browser.ts';
 import { pageResult } from '../lib/page-result.ts';
 
@@ -32,6 +33,9 @@ const CLOSE_LEVELS = 16;
 const MOST_APART = 20;
 /** The longest that one visit of the page may take. */
 const PAGE_MS = 90_000;
+/** The lighter preset and soft shadow sample count that the software GPU draws. */
+const PRESET = SOFTWARE_GPU ? 'low' : 'high';
+const SAMPLES = SOFTWARE_GPU ? 16 : 24;
 
 /** The pixels that differ between two frames of one size. */
 function apart(a: string, b: string): number {
@@ -47,7 +51,9 @@ function apart(a: string, b: string): number {
 async function visit(page: Page, query: string, sizes: readonly number[]): Promise<SwitchResult> {
 	// A change of the fragment alone would not load the page again.
 	await page.goto('about:blank');
-	await page.goto(`soft-switch.html?gpu=${query}&preset=high&still-camera=off#${sizes}`);
+	await page.goto(
+		`soft-switch.html?gpu=${query}&preset=${PRESET}&samples=${SAMPLES}&still-camera=off#${sizes}`,
+	);
 	const result = await pageResult<SwitchResult>(page, PAGE_MS);
 	expect(result.error).toBeUndefined();
 	expect(result.failures).toEqual([]);

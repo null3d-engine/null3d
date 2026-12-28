@@ -6,6 +6,7 @@
 // empty measure. A file's house that too few copies draw must draw whole: the same triangles and
 // draws as the house without pieces.
 import { expect, test } from '@playwright/test';
+import { SOFTWARE_GPU } from '../lib/matrix.ts';
 import { testInOwnBrowser } from '../lib/own-browser.ts';
 import { pageResult } from '../lib/page-result.ts';
 
@@ -13,6 +14,8 @@ test.describe.configure({ mode: 'parallel' });
 
 /** The wait for one scene and path to load and draw its views. */
 const PAGE_MS = 240_000;
+/** The lighter scene that the software GPU draws. */
+const SOFTWARE = SOFTWARE_GPU ? '&preset=low' : '';
 
 interface PiecesResult {
 	error?: string;
@@ -53,7 +56,7 @@ for (const scene of SCENES)
 			`copies that cull their mesh's pieces draw the whole mesh's picture in ${scene.name} on ${path.name}`,
 			async ({ page }) => {
 				test.setTimeout(PAGE_MS);
-				await page.goto(`mesh-pieces.html?${path.query}${scene.query}`);
+				await page.goto(`mesh-pieces.html?${path.query}${scene.query}${SOFTWARE}`);
 				const result = await pageResult<PiecesResult>(page, PAGE_MS);
 				console.log(`mesh pieces in ${scene.name} on ${path.name}: ${JSON.stringify(result)}`);
 				expect(result.error).toBeUndefined();

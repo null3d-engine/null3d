@@ -19,9 +19,8 @@ interface Frame {
 
 /** The full picture's size. */
 const [FULL_WIDTH, FULL_HEIGHT] = [640, 360];
-/** The picture's size: the software GPU draws half size, except the tower base whose cut counts pixels. */
-const sizeOf = (scene: string): readonly [number, number] =>
-	SOFTWARE_GPU && scene !== 'base' ? [320, 180] : [FULL_WIDTH, FULL_HEIGHT];
+/** The picture's size: the software GPU draws half size. */
+const SIZE = SOFTWARE_GPU ? ([320, 180] as const) : ([FULL_WIDTH, FULL_HEIGHT] as const);
 /** The cloud steps of the march. */
 const STEPS = SOFTWARE_GPU ? 16 : 32;
 /** The longest that one page may take to draw its image. */
@@ -35,7 +34,7 @@ interface Picture {
 
 /** The red of each pixel of a scene's picture, row by row. */
 async function reds(page: Page, gpu: string, scene: string): Promise<Picture> {
-	const [width, height] = sizeOf(scene);
+	const [width, height] = SIZE;
 	const sketch = encodeURIComponent(`/tests/pages/sketches/cloud-light-sketch.ts?scene=${scene}`);
 	await page.goto(
 		`image.html?gpu=${gpu}&hold=0&preset=high&cloudSteps=${STEPS}&size=${width}x${height}&sketch=${sketch}`,
@@ -75,7 +74,7 @@ async function jumps(page: Page, gpu: string, scene: string, share: number, leve
 
 for (const gpu of ['webgpu', 'compat', 'webgl2']) {
 	const areaOf = (scene: string) => {
-		const [width, height] = sizeOf(scene);
+		const [width, height] = SIZE;
 		return (width * height) / (FULL_WIDTH * FULL_HEIGHT);
 	};
 
@@ -104,12 +103,14 @@ for (const gpu of ['webgpu', 'compat', 'webgl2']) {
 		async ({ page }) => {
 			test.setTimeout(PAGE_MS);
 			const picture = await reds(page, gpu, 'base');
-			const under = 2 * picture.width;
+			// The two rows keep their share of the picture's height, and a cut line's count scales
+			// with the picture's width.
+			const under = Math.max(1, Math.round((2 * picture.height) / FULL_HEIGHT)) * picture.width;
 			let cuts = 0;
 			for (let at = 0; at + under < picture.reds.length; at++)
 				if ((picture.reds[at] as number) - (picture.reds[at + under] as number) >= 16) cuts++;
 			console.log(`CLOUDLIGHT base ${gpu}: ${cuts} cuts`);
-			expect(cuts).toBeLessThan(Math.round(150 * areaOf('base')));
+			expect(cuts).toBeLessThan(Math.round(150 * (picture.width / FULL_WIDTH)));
 		},
 	);
 

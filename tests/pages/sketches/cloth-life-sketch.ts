@@ -15,12 +15,14 @@ const SETTLE_FRAMES = Number(params.get('settleFrames') ?? 90);
 const CROWD_FRAMES = Number(params.get('crowdFrames') ?? 60);
 /** The share of the touch's time that the page runs, or 1. */
 const TOUCH_SPEED = Number(params.get('touchSpeed') ?? 1);
+/** The longest that one stage of the touch waits for the solver, in ms. */
+const TOUCH_WAIT_MS = 30_000;
 /** The frames of the ride that take long on purpose, and their time in ms. */
 const SLOW: Record<number, number> = {
 	[Math.round((RIDE_FRAMES * 150) / 240)]: 100,
 	[Math.round((RIDE_FRAMES * 180) / 240)]: 500,
 };
-/** The frame of the ride after which other work holds the job workers, and for how many ms. */
+/** The frame of the ride after which other work holds the job workers, and for how long. */
 const BUSY = { frame: Math.round((RIDE_FRAMES * 210) / 240), ms: 800 };
 const BUSY_TASK: Task = { name: 'busy', script: new URL('./busy-task.ts', import.meta.url) };
 /** The pieces that `churn` makes in a frame, and its frames. */
@@ -183,10 +185,14 @@ export default defineSketch((ctx) => {
 			const start = time.now;
 			const z: number[] = [];
 			let frames = 0;
+			let pushedFrames = 0;
+			let stageStart = performance.now();
 			const placedAt = 1.5 * TOUCH_SPEED;
 			const arrivesAt = 3.5 * TOUCH_SPEED;
 			const pushedAt = 5 * TOUCH_SPEED;
 			const afterAt = 9 * TOUCH_SPEED;
+			// The ball stops just behind the sheet, with its radius reaching through the cloth.
+			const pushedZ = -0.1;
 			return () => {
 				const now = time.now - start;
 				const hem = (slots[1] as (typeof slots)[number]).z;
@@ -195,19 +201,29 @@ export default defineSketch((ctx) => {
 				if (z.length === 0 && now > placedAt) {
 					z.push(hem);
 					frames = 0;
+					stageStart = performance.now();
 				}
 				if (z.length === 1) {
 					frames++;
-					pusher.move(ball(Math.min(0, now - arrivesAt)));
-					if (now > pushedAt && frames >= 24) {
+					pusher.move(ball(Math.min(pushedZ, now - arrivesAt)));
+					// Wait until the solve pushes the hem, or the stage's wait runs out.
+					const pushed = Math.abs(hem - (z[0] as number)) > 0.16;
+					pushedFrames = pushed ? pushedFrames + 1 : 0;
+					const waited = performance.now() - stageStart > TOUCH_WAIT_MS;
+					if (now > pushedAt && (pushedFrames >= 3 || waited)) {
 						z.push(hem);
 						pusher.destroy();
+						pushedFrames = 0;
 						frames = 0;
+						stageStart = performance.now();
 					}
 				}
 				if (z.length === 2) {
 					frames++;
-					if (now > afterAt && frames >= 24) {
+					// Wait until the cloth returns, or the stage's wait runs out.
+					const back = Math.abs(hem - (z[0] as number)) < 0.02;
+					const waited = performance.now() - stageStart > TOUCH_WAIT_MS;
+					if (now > afterAt && frames >= 8 && (back || waited)) {
 						page.post('touch', [...z, hem]);
 						cloth?.destroy();
 						cloth = undefined;

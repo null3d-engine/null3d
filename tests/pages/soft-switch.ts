@@ -28,6 +28,10 @@ run('soft-switch', async () => {
 		warn(...parts);
 	};
 	const sizes = location.hash.slice(1).split(',').map(Number);
+	const params = new URLSearchParams(location.search);
+	const sketch = new URL('./sketches/soft-switch-sketch.ts', import.meta.url);
+	const samples = params.get('samples');
+	if (samples !== null) sketch.searchParams.set('samples', samples);
 	const channel = new BroadcastChannel(SUN_CHANNEL);
 	channel.onmessage = async ({ data }) => {
 		if (data !== 'ready') return;
@@ -36,7 +40,7 @@ run('soft-switch', async () => {
 	};
 	const engine = await createEngine({
 		canvas,
-		sketch: new URL('./sketches/soft-switch-sketch.ts', import.meta.url),
+		sketch,
 		maxPixelRatio: 1,
 		antialias: 'none',
 	});
