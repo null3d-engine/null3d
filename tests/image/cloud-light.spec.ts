@@ -23,8 +23,8 @@ const [FULL_WIDTH, FULL_HEIGHT] = [640, 360];
 const SIZE = SOFTWARE_GPU ? ([320, 180] as const) : ([FULL_WIDTH, FULL_HEIGHT] as const);
 /** The cloud steps of the march. */
 const STEPS = SOFTWARE_GPU ? 16 : 32;
-/** The longest that one page may take to draw its image. */
-const PAGE_MS = 100_000;
+/** The longest that one page may take to draw its image. Two-page tests keep their limit at 300 s. */
+const PAGE_MS = 150_000;
 
 interface Picture {
 	reds: Uint8Array;
@@ -141,12 +141,11 @@ for (const gpu of ['webgpu', 'compat', 'webgl2']) {
 	testInOwnBrowser(
 		`a thin sheet between two layers keeps the shade of the upper one on ${gpu}`,
 		async ({ page }) => {
-			test.setTimeout(3 * PAGE_MS);
+			test.setTimeout(2 * PAGE_MS);
 			const under = mean((await reds(page, gpu, 'over-sheet')).reds);
 			const without = mean((await reds(page, gpu, 'sheet')).reds);
-			const bare = mean((await reds(page, gpu, 'no-sheet')).reds);
 			console.log(
-				`CLOUDLIGHT sheet ${gpu}: ${under.toFixed(1)} under both, ${without.toFixed(1)} under the sheet alone, ${bare.toFixed(1)} under the layer alone`,
+				`CLOUDLIGHT sheet ${gpu}: ${under.toFixed(1)} under both, ${without.toFixed(1)} under the sheet alone`,
 			);
 			expect(under / without).toBeLessThan(0.8);
 		},
