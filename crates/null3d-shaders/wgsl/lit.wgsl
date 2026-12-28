@@ -280,6 +280,16 @@ fn pick_color(key: u32) -> vec4f {
 #import null3d::mesh::{NO_FOG, material_subsurface}
 #import null3d::subsurface::{skin_texel}
 #endif
+#ifdef SUBSURFACE_LOOKUP
+#ifndef CUSTOM
+#ifndef TRANSMISSION
+#ifndef ROW_VALUES
+#import null3d::mesh::{material_subsurface}
+#import null3d::subsurface::{scatter_direct_diffuse}
+#endif
+#endif
+#endif
+#endif
 #ifdef RECEIVE_SHADOWS
 #import null3d::shadows::{sun_shadow}
 #ifdef CUSTOM_FACE_SHADE
@@ -495,6 +505,21 @@ var<private> diffuse_light: vec3f;
 #ifdef SUBSURFACE
 /// The material's scatter distances, which the fragment shader reads once.
 var<private> subsurface_row: vec4f;
+#endif
+#ifdef SUBSURFACE_LOOKUP
+#ifndef CUSTOM
+#ifndef TRANSMISSION
+#ifndef ROW_VALUES
+/// The material's scatter distances, which the lookup builds of the standard material read once.
+var<private> subsurface_row: vec4f;
+/// Each channel's scatter distance in world units (subsurfaceRadius times its share), zero while
+/// the lookup form draws nothing.
+var<private> scatter_radii: vec3f;
+/// The surface's curvature, one over its radius in world units, where the lookup form draws.
+var<private> scatter_curvature: f32;
+#endif
+#endif
+#endif
 #endif
 
 #ifdef TRANSLUCENCY
@@ -2523,6 +2548,19 @@ fn light_surface(
     sun_color *= layered_light(normal, to_view, to_sun, sun_color);
 #endif
     var sun = direct_light(m, normal, to_view, to_sun, sun_color, compensation);
+#ifdef SUBSURFACE_LOOKUP
+#ifndef CUSTOM
+#ifndef TRANSMISSION
+#ifndef ROW_VALUES
+    if (scatter_radii.x + scatter_radii.y + scatter_radii.z > 0.0) {
+        sun.diffuse = scatter_direct_diffuse(
+            m, normal, to_view, to_sun, sun_color, scatter_radii, scatter_curvature,
+        );
+    }
+#endif
+#endif
+#endif
+#endif
 #ifdef CUSTOM_DIFFUSE_NORMAL
     // The diffuse light takes the surface's own normal, and the specular keeps the surface normal.
     // The sun's colour holds its shadow by now, so one lookup lights both.
@@ -2569,7 +2607,26 @@ fn light_surface(
 #ifdef TRANSLUCENCY
         gather_back_light(normal, -direction.xyz, incoming);
 #endif
-        let fill = direct_light(m, normal, to_view, -direction.xyz, incoming, compensation);
+        var fill = direct_light(m, normal, to_view, -direction.xyz, incoming, compensation);
+#ifdef SUBSURFACE_LOOKUP
+#ifndef CUSTOM
+#ifndef TRANSMISSION
+#ifndef ROW_VALUES
+        if (scatter_radii.x + scatter_radii.y + scatter_radii.z > 0.0) {
+            fill.diffuse = scatter_direct_diffuse(
+                m,
+                normal,
+                to_view,
+                -direction.xyz,
+                incoming,
+                scatter_radii,
+                scatter_curvature,
+            );
+        }
+#endif
+#endif
+#endif
+#endif
         sun.diffuse += fill.diffuse;
         sun.specular += fill.specular;
     }
@@ -2802,7 +2859,9 @@ fn shade(s: Surface, input: SurfaceInput, pixel: vec4f) -> vec4f {
     // the mesh curves, so its highlights keep their own sharpness.
     let kernel = 0.0;
 #else
-    let kernel = specular_aa_kernel(dpdx(input.normal), dpdy(input.normal));
+    let normal_dx = dpdx(input.normal);
+    let normal_dy = dpdy(input.normal);
+    let kernel = specular_aa_kernel(normal_dx, normal_dy);
 #endif
     // The face that the camera sees, which the contact shadows' march starts from: a decal's normal
     // comes from the depths around it, and other surfaces take it from how their position changes
@@ -2810,7 +2869,9 @@ fn shade(s: Surface, input: SurfaceInput, pixel: vec4f) -> vec4f {
 #ifdef DECAL
     let face = input.normal;
 #else
-    let face = cross(dpdx(input.relativePosition), dpdy(input.relativePosition));
+    let position_dx = dpdx(input.relativePosition);
+    let position_dy = dpdy(input.relativePosition);
+    let face = cross(position_dx, position_dy);
 #endif
     // The normal of the mesh's triangle, turned toward the camera. The shadow maps hold the
     // triangles themselves, so the shadow lookups take it, and a normal map's tilt must not move
@@ -2828,6 +2889,30 @@ fn shade(s: Surface, input: SurfaceInput, pixel: vec4f) -> vec4f {
     if (u32(material_row.strengths.z) & SHADOW_CATCHER_FLAG) != 0u {
         return shadow_catcher(s, input, seen_face, pixel);
     }
+#ifdef SUBSURFACE_LOOKUP
+#ifndef CUSTOM
+#ifndef TRANSMISSION
+#ifndef ROW_VALUES
+    // The lookup form of light under the surface draws where the blur is off: it reads the
+    // material's scatter distances and the mesh's curvature from the geometric normal's change
+    // across the screen, and leaves blends and transmission alone as the blur does.
+    let lookup_draws = engine_frame.reflection_corner.w > 0.5
+        && subsurface_row.w > 0.0
+        && (u32(material_row.strengths.z) & BLEND_FLAG) == 0u;
+    if (lookup_draws) {
+        scatter_curvature = 0.5 * (
+            length(normal_dx) / max(length(position_dx), 1e-6)
+            + length(normal_dy) / max(length(position_dy), 1e-6)
+        );
+        scatter_radii = max(subsurface_row.rgb, vec3f(0.0)) * subsurface_row.w;
+    } else {
+        scatter_curvature = 0.0;
+        scatter_radii = vec3f(0.0);
+    }
+#endif
+#endif
+#endif
+#endif
     // The material's dielectric specular values, times its specular maps in the MAPS builds.
     var specular = material_row.specular;
 #ifdef MAPS
@@ -3437,6 +3522,19 @@ fn load_pixel_values(in: VertexOut) {
 #endif
 #ifdef SUBSURFACE
     subsurface_row = material_subsurface(in.material);
+#endif
+#ifdef SUBSURFACE_LOOKUP
+#ifndef CUSTOM
+#ifndef TRANSMISSION
+#ifndef ROW_VALUES
+    if (engine_frame.reflection_corner.w > 0.5) {
+        subsurface_row = material_subsurface(in.material);
+    } else {
+        subsurface_row = vec4f(0.0);
+    }
+#endif
+#endif
+#endif
 #endif
 #ifdef COAT_SHEEN
     coat_sheen_row = material_coat_sheen(in.material);

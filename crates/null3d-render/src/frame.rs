@@ -5480,8 +5480,15 @@ impl SceneSettings {
         if view.captured_face().is_some() && self.canvas.scene_color.encodes_captures() {
             output_uniform.tone_mapping = OutputUniform::CAPTURE_RADIANCE;
         }
+        // The lookup form of light under the surface draws in the camera's main pass where the
+        // blur is off: no taps, no debug view, and a live material with a scatter radius.
+        let subsurface_lookup = view_id == ViewId::CAMERA
+            && self.subsurface_taps() == 0
+            && self.materials.any_scatters();
         let uniform = FrameUniform {
             view_proj,
+            // The spare of the frame before's drawn corner carries the lookup form's flag.
+            reflection_corner: [0.0, 0.0, 0.0, if subsurface_lookup { 1.0 } else { 0.0 }],
             view: camera.view,
             projection: camera.projection,
             camera_position: camera.eye,

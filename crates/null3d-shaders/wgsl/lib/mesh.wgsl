@@ -441,6 +441,17 @@ fn material_subsurface(id: u32) -> vec4f {
 #endif
 }
 #endif
+#ifdef SUBSURFACE_LOOKUP
+/// The scatter distances of material `id`: each channel's share of the scatter radius, then the
+/// radius. The lookup builds of the standard material read them in the main pass.
+fn material_subsurface(id: u32) -> vec4f {
+#ifdef WEBGL2
+    return textureLoad(materials, vec2u(14u, id), 0);
+#else
+    return materials[id].subsurface;
+#endif
+}
+#endif
 
 /// The values of material `id` that let light through, and its volume's: only the builds that let
 /// light through, or through a thin surface, call it, and the build drops it from the others.
