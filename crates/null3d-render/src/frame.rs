@@ -55,6 +55,7 @@ use crate::fog_volume::{self, FogVolumeFrame, Volumetric};
 use crate::frame_data::{FrameUniform, normalized_direction};
 use crate::grading::{Grading, Lut, Vignette};
 use crate::graph::{GraphError, RenderScale};
+use crate::land_shadow::{HeightMap, LandShadow};
 use crate::levels::{LevelError, LevelSet, Levels};
 use crate::light_grid::DEFAULT_AREA_LIGHT_CAP;
 use crate::light_tables::LightTables;
@@ -1675,6 +1676,8 @@ pub struct SceneSettings {
     light_tables: LightTables,
     /// How the sky's clouds shade the scene, or none while they cast no shadows.
     cloud_shadows: Option<CloudShadows>,
+    /// The height map of the terrain's far sun shadow.
+    land_shadow: LandShadow,
     /// The builds that the opaque objects draw with, and the ones that the settings want.
     switches: Switches,
     /// The builds that the objects draw with under the frame's lights and sky.
@@ -1889,6 +1892,7 @@ impl SceneSettings {
             mirror_halvings: 1,
             light_tables: LightTables::default(),
             cloud_shadows: None,
+            land_shadow: LandShadow::default(),
             switches: Switches::default(),
             object_shading: ObjectShading::default(),
             area_light_cap: DEFAULT_AREA_LIGHT_CAP,
@@ -1948,6 +1952,46 @@ impl SceneSettings {
         if shadows.is_some() {
             self.light_tables.keep_cloud_map();
         }
+    }
+
+    /// Sets the height map of the terrain's far sun shadow from `heights`, row by row from the
+    /// ground's low z corner, or clears it with `None`. Returns false for a map that does not fit
+    /// the height layer.
+    pub fn set_height_map(&mut self, map: Option<HeightMap>, heights: &[f32]) -> bool {
+        match map {
+            Some(map) => {
+                if !self.light_tables.set_height(map.resolution, heights) {
+                    return false;
+                }
+                let max = heights.iter().copied().fold(f32::NEG_INFINITY, f32::max);
+                self.land_shadow.set(Some(map), max)
+            }
+            None => {
+                self.light_tables.set_height(0, &[]);
+                self.land_shadow.set(None, 0.0)
+            }
+        }
+    }
+
+    /// Sets the trace steps of each height-map far shadow ray.
+    pub fn set_land_shadow_steps(&mut self, steps: u32) {
+        self.land_shadow.set_steps(steps);
+    }
+
+    /// Records the frame's height-map far shadow values into the shadow settings buffer `buffer`.
+    pub(crate) fn record_land_shadow(
+        &mut self,
+        list: &mut null3d_gpu::drawlist::DrawList,
+        arena: &mut UploadArena,
+        buffer: u32,
+        camera: [f32; 3],
+    ) -> Result<(), RecordError> {
+        self.land_shadow.record(list, arena, buffer, camera)
+    }
+
+    /// Forgets the height-map far shadow values after the GPU is replaced.
+    pub fn reset_land_shadow_gpu(&mut self) {
+        self.land_shadow.reset_gpu();
     }
 
     /// Takes the builds that this frame's lights, sky and preset want for the scene's objects, where

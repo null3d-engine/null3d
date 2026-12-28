@@ -19,6 +19,7 @@
 #import null3d::lighting::{distance_attenuation, spot_attenuation}
 #import null3d::lights::{KIND_RECT, cluster_lights, grid_word, light_of}
 #import null3d::noise::{pcg3d, to_unit}
+#import null3d::land_shadow::{land_shadow_visible}
 #import null3d::shadows::{shadows, light_shadow, no_plane, sun_texels}
 #ifdef CLOUD_FOG
 #import null3d::shadows::{sun_soft_cloud_mean, sun_soft_cloud_open}
@@ -42,13 +43,16 @@ fn vs(@builtin(vertex_index) vertex: u32) -> @builtin(position) vec4f {
 /// shadow. The point takes the first cascade, from the one that holds its distance, whose box holds
 /// it, and compares its depth with the four nearest texels, blended by its place between them. A
 /// point in the air has no surface, so it takes no bias. Past the last cascade the sun is unshadowed.
-fn sun_seen(relative: vec3f) -> f32 {
+fn sun_seen(relative: vec3f, to_light: vec3f) -> f32 {
     let count = u32(shadows.cascades.forward.w);
     let seen = relative + shadows.cascades.origin.xyz;
     let along = dot(seen, shadows.cascades.forward.xyz);
     let end = shadows.cascades.ends[max(count, 1u) - 1u];
-    if count == 0u || along >= end {
+    if count == 0u {
         return 1.0;
+    }
+    if along >= end {
+        return land_shadow_visible(shadows.land, relative, to_light);
     }
     let distance = mix(along, length(seen) * length(shadows.cascades.forward.xyz), shadows.cascades.biases.z);
     let size = shadows.cascades.kernel.x;
@@ -75,7 +79,9 @@ fn sun_seen(relative: vec3f) -> f32 {
             }
         }
     }
-    return mix(lit, 1.0, smoothstep(end * (1.0 - FADE_SHARE), end, along));
+    let weight = smoothstep(end * (1.0 - FADE_SHARE), end, along);
+    let far = land_shadow_visible(shadows.land, relative, to_light);
+    return mix(lit, 1.0, weight) * mix(1.0, far, weight);
 }
 
 #ifdef CLOUD_FOG
@@ -161,10 +167,10 @@ fn light(@builtin(position) position: vec4f) -> @location(0) vec4f {
     let g = settings.sun_direction.w;
     let to_sun = -settings.sun_direction.xyz;
 #ifdef CLOUD_FOG
-    let seen = sun_seen(relative) * clouds_open(relative);
+    let seen = sun_seen(relative, to_sun) * clouds_open(relative);
     var scattered = settings.sun_color.rgb * (seen * fog_phase(g, dot(to_sun, toward)));
 #else
-    var scattered = settings.sun_color.rgb * (sun_seen(relative) * fog_phase(g, dot(to_sun, toward)));
+    var scattered = settings.sun_color.rgb * (sun_seen(relative, to_sun) * fog_phase(g, dot(to_sun, toward)));
 #endif
     scattered += lamps_seen(relative, toward) * settings.sun_color.w;
     var result = vec4f(scattered * density, density);

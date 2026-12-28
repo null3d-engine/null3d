@@ -407,6 +407,7 @@ export type {
 	DirectionalLightOptions,
 	DirectionalShadowOptions,
 	Group,
+	HeightMapOptions,
 	HemisphereLight,
 	HemisphereLightOptions,
 	InstanceBatch,

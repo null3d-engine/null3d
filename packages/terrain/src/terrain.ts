@@ -129,6 +129,13 @@ export interface TerrainOptions {
 	/** True makes shadows fall on the ground. The default is true. */
 	receiveShadows?: boolean;
 	/**
+	 * True gives the scene the ground's height map for the far sun shadow past the last cascade
+	 * ([Shadows from a height map](../../concepts/shadows.md#shadows-from-a-height-map)),
+	 * which falls on far hills and in the volumetric fog's air. The default is true. False leaves
+	 * the scene's height map as it is.
+	 */
+	farShadows?: boolean;
+	/**
 	 * The most meshes the ground holds, from 16 up: a block that a selection leaves out gives up its
 	 * mesh to the next block that needs one, so the ground stops building meshes once it holds this
 	 * many. Its meshes wait for a block again until the count passes this figure. The default is 512.
@@ -208,6 +215,8 @@ export class Terrain {
 	private readonly fixedError: number | undefined;
 	private readonly cast: boolean;
 	private readonly receive: boolean;
+	/** True while the scene's height map is this ground's. */
+	private readonly landShadows: boolean;
 	private readonly maxBlocks: number;
 	private readonly builds: number;
 	/** The blocks of the newest selection built so far, and of the selection before it. */
@@ -366,6 +375,7 @@ export class Terrain {
 		this.morph = options.morph ?? true;
 		this.cast = options.castShadows ?? true;
 		this.receive = options.receiveShadows ?? true;
+		this.landShadows = options.farShadows ?? true;
 		if (options.error !== undefined && !(options.error >= 0 && Number.isFinite(options.error)))
 			throw new Error(
 				`createTerrain() got the error ${options.error}, which is not a number of 0 or more.`,
@@ -379,6 +389,12 @@ export class Terrain {
 			resolution: options.resolution,
 			height: options.height,
 		});
+		if (this.landShadows)
+			this.context.scene.setHeightMap?.({
+				size: this.field.size,
+				resolution: this.field.resolution,
+				heights: this.field.heights,
+			});
 		this.tree = new Blocks({ size, maxLevel, quads: chunkQuads, field: this.field });
 		this.cellSize = this.tree.blockSize(maxLevel);
 		this.halfSize = size / 2;
@@ -410,6 +426,7 @@ export class Terrain {
 			this.material = this.makeMaterial(options);
 		} catch (error) {
 			// An option that the material refuses leaves no half-made ground behind.
+			if (this.landShadows) this.context.scene.setHeightMap?.(null);
 			this.free();
 			throw error;
 		}
@@ -884,6 +901,7 @@ export class Terrain {
 		this.wall?.mesh.destroy();
 		this.wall?.material.destroy();
 		this.material.destroy();
+		if (this.landShadows) this.context.scene.setHeightMap?.(null);
 		this.free();
 		this.drawnBlocks = 0;
 		this.pending = false;

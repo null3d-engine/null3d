@@ -813,6 +813,35 @@ export interface CloudShadowOptions {
 }
 
 /**
+ * Options for `scene.setHeightMap`.
+ *
+ * @category api/environment
+ */
+export interface HeightMapOptions {
+	/**
+	 * The width and depth of the square ground, in meters, centered on the origin, from more than 0
+	 * to 1,000,000.
+	 */
+	size: number;
+	/**
+	 * The samples along each side, from 2 to 4,096. The default is 256. More than 256 samples are
+	 * blended down to 256 for the shadow, which has half a meter of softness at its edge.
+	 */
+	resolution?: number;
+	/**
+	 * The height of the ground at each sample, in meters, row by row from the ground's low z corner
+	 * upward, with `resolution` heights in each row. The samples read bilinearly.
+	 */
+	heights: Float32Array;
+	/**
+	 * The share of the far sun shadow that the terrain draws, from 0 for none to 1, the default,
+	 * for all of it. The shader mixes the lookup toward full light by the rest, so a change needs
+	 * no new shader. The default is 1.
+	 */
+	intensity?: number;
+}
+
+/**
  * Options for `scene.createPointLight`.
  *
  * @category api/lights
@@ -4097,6 +4126,28 @@ function propertyPath(
 	);
 }
 
+/** Blends `heights` of `resolution` samples a side down to `side` samples a side, bilinearly. */
+function downsampleHeights(heights: Float32Array, resolution: number, side: number): Float32Array {
+	const out = new Float32Array(side * side);
+	const last = resolution - 1;
+	const target = side - 1;
+	for (let row = 0; row < side; row++) {
+		const z = (row / target) * last;
+		const r0 = Math.min(Math.floor(z), last - 1);
+		const tz = z - r0;
+		for (let col = 0; col < side; col++) {
+			const x = (col / target) * last;
+			const c0 = Math.min(Math.floor(x), last - 1);
+			const tx = x - c0;
+			const at = (r: number, c: number) => heights[r * resolution + c] as number;
+			const top = at(r0, c0) + (at(r0, c0 + 1) - at(r0, c0)) * tx;
+			const bottom = at(r0 + 1, c0) + (at(r0 + 1, c0 + 1) - at(r0 + 1, c0)) * tx;
+			out[row * side + col] = top + (bottom - top) * tz;
+		}
+	}
+	return out;
+}
+
 /**
  * The scene: every object, the active camera, the lights and the background.
  *
@@ -4109,6 +4160,8 @@ export class Scene implements ViewHolder {
 	needSoftSun: () => void = () => {};
 	/** @internal Asks for the code that reads the shadows of the sky's clouds. */
 	needCloudShadows: () => void = () => {};
+	/** @internal Asks for the code that reads the height map's far sun shadow. */
+	needLandShadows: () => void = () => {};
 	private viewsGeneration = -1;
 	private currentViews: SceneViews | undefined;
 	private activeCameraValue: Camera | undefined;
@@ -4389,6 +4442,7 @@ export class Scene implements ViewHolder {
 		this.sceneEnvironment?.set(null, undefined);
 		this.skyLayer?.clear();
 		this.sceneProbeGrid?.set(null);
+		this.core.glue.clearHeightMap();
 		this.setFog(null);
 		this.overrideMaterial = null;
 		this.setDecalLayers(C.LAYERS_DEFAULT);
@@ -6462,6 +6516,53 @@ export class Scene implements ViewHolder {
 		if (options) this.needCloudShadows();
 		this.sceneBackground ??= new SceneBackground(this.core, this.makers?.materials.shaders);
 		this.sceneBackground.shade(intensity, distance, height, options?.clouds, time);
+	}
+
+	/**
+	 * Sets the height map of the terrain that casts a sun shadow past the last shadow cascade, or
+	 * clears it with `null`. The ground is centered on the origin, `size` meters along each side,
+	 * with `resolution` samples along each side. A height map comes on by itself with a terrain
+	 * (`createTerrain`), which clears it when the terrain is destroyed. The shadow falls on lit
+	 * surfaces past the last cascade and on the volumetric fog's air, where the sun stands behind a
+	 * hill or a mountain, and it fades in over the last cascade's fade band. It leaves surfaces
+	 * with `receiveShadows` off, the sun's light on the sky and the fog past the volumetric grid's
+	 * reach as they are. With no shadow cascades it draws nothing. The trace runs the quality
+	 * setting `landShadowSteps` steps. The first call loads the shaders of the sun's soft shadow
+	 * edges, and the scene draws without the shadow until they are built. Throws E1203 for a number
+	 * that is not finite, E1108 for a number out of its range, and E1213 for `heights` that is not a
+	 * Float32Array of `resolution * resolution` numbers.
+	 */
+	setHeightMap(options: HeightMapOptions | null): void {
+		if (!options) {
+			this.core.glue.clearHeightMap();
+			return;
+		}
+		const { size, heights } = options;
+		const resolution = options.resolution ?? 256;
+		const intensity = options.intensity ?? 1;
+		if (DEV) {
+			checkInRange('size', size, Number.MIN_VALUE, 1e6, 'setHeightMap');
+			checkInRange('resolution', resolution, 2, 4096, 'setHeightMap');
+			checkInRange('intensity', intensity, 0, 1, 'setHeightMap');
+			if (!Number.isInteger(resolution))
+				throw new EngineError(
+					'E1213',
+					`setHeightMap() got ${resolution} for resolution, which is not a whole number.`,
+				);
+			if (!(heights instanceof Float32Array) || heights.length !== resolution * resolution)
+				throw new EngineError(
+					'E1213',
+					`setHeightMap() got ${heights instanceof Float32Array ? `${heights.length} heights` : String(heights)} for heights; give a Float32Array of ${resolution * resolution} numbers for a resolution of ${resolution}.`,
+				);
+			for (const height of heights)
+				if (!Number.isFinite(height))
+					throw new EngineError('E1203', `setHeightMap() got ${height} in heights.`);
+		}
+		this.needLandShadows();
+		const side = Math.min(resolution, 256);
+		const data = resolution === side ? heights : downsampleHeights(heights, resolution, side);
+		const result = this.core.glue.setHeightMap(size, side, intensity, data);
+		this.core.checkGrowth(result, 'setHeightMap', undefined, true);
 	}
 
 	/**

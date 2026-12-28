@@ -2012,13 +2012,16 @@ pub mod sizes {
     /// Bytes of the uniform block of the sun's hero shadow: its matrix, then its vector of the
     /// texel size, the light's biases and its layer.
     pub const SHADOW_HERO_UNIFORM_BYTES: u32 = 80;
-    /// Bytes of what receivers read of the clouds' shadows: five vectors, and their place after the
-    /// hero's block.
-    pub const SHADOW_CLOUDS_BYTES: u32 = 80;
-    pub const SHADOW_CLOUDS_OFFSET: u32 =
+    /// Bytes of the height map's far sun shadow values: four vectors, after the hero's block.
+    pub const SHADOW_LAND_BYTES: u32 = 64;
+    pub const SHADOW_LAND_OFFSET: u32 =
         SHADOW_UNIFORM_BYTES + SHADOW_TILES_UNIFORM_BYTES + SHADOW_HERO_UNIFORM_BYTES;
-    /// Bytes of the frame's shadow settings: the cascades' block, the tiles' block, the hero's and
-    /// the clouds', one binding of the frame's group (D-146).
+    /// Bytes of what receivers read of the clouds' shadows: five vectors, after the height map's
+    /// values.
+    pub const SHADOW_CLOUDS_BYTES: u32 = 80;
+    pub const SHADOW_CLOUDS_OFFSET: u32 = SHADOW_LAND_OFFSET + SHADOW_LAND_BYTES;
+    /// Bytes of the frame's shadow settings: the cascades' block, the tiles' block, the hero's, the
+    /// height map's and the clouds', one binding of the frame's group (D-146).
     pub const SHADOW_SETTINGS_BYTES: u32 = SHADOW_CLOUDS_OFFSET + SHADOW_CLOUDS_BYTES;
     /// Bytes of the background's uniform block: ten vectors, which the cube map, the sky, a plain
     /// color and a sky layer's sun visibility read (see `null3d_render::background`).

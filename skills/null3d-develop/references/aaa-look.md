@@ -41,6 +41,7 @@ Each table gives when to use a technique and its setting. The engine docs page `
 | Reflection probes | Rooms, shaded streets and polished objects | `scene.createReflectionProbe` (`api/environment#reflection-probes`) |
 | Sun shadows | Every sunlit scene | `castShadows: true` on the directional light (`concepts/shadows`) |
 | Shadow edges that soften with distance | Tall objects in sun | `shadow: { angularSize: 0.0093 }` (`concepts/shadows#soft-edges-that-follow-the-distance`) |
+| Shadows of far hills and mountains | Land past the shadow distance under a low sun, and mountain shade in the evening air | A terrain gives its height map by itself. Other scenes call `scene.setHeightMap` (`concepts/shadows#shadows-from-a-height-map`). The presets set `landShadowSteps` |
 | Ground that casts its own shadow | Ground meshes that are open sheets, over a cellar or under a low sun. Terrain does it by itself | `shadowSide: 'both'` on the ground's material (`concepts/shadows#ground-that-casts-shadows`) |
 | Simple shapes that cast the shadow of detailed ones | Trees and models with many triangles | `colorWrite: false`, `depthWrite: false` and `shadowSide: 'both'` on the simple shape's material (`api/materials#objects-that-only-cast-shadows`) |
 | Contact shadows | Small objects on the ground | On with the sun's shadows. `contactDistance` sets the reach (`concepts/shadows#contact-shadows`) |
@@ -64,6 +65,7 @@ Each table gives when to use a technique and its setting. The engine docs page `
 | One hour for sun, sky, fog and exposure | A day that passes | `timeOfDay(hours)` (`api/environment#time-of-day`) |
 | Haze and height fog | Every outdoor scene, for distance and scale. Leave the fog's `background` at 0 under a physical sky, or the blue turns gray | `scene.setFog` (`api/environment#fog`) |
 | Volumetric light | Sun between trees, windows, lamps and mist | `volumetric` in the fog (`api/environment#volumetric-fog`) |
+| Mountain shade in the evening air | Low sun over hills or mountains, with fog | `volumetric` in the fog, which reads the terrain's height map (`api/environment#shadows-from-a-height-map`) |
 | A layer of your own in the sky, such as an aurora | Northern nights | `scene.setSkyLayer`. Copy `examples/addons/aurora` for an aurora |
 
 ## 4. Surfaces
@@ -148,6 +150,8 @@ The art of the scene decides two more effects of the lens. Color fringes at the 
 
 Some people get sick from motion on the screen. Turn camera shake and motion blur off when `preferences.reducedMotion` is true (`guides/accessibility#motion`).
 
+Every preset keeps the height-map far shadow on where a terrain has a height map: its trace takes 16 steps on Low, 20 on Medium, 24 on High and 32 on Ultra. Only Medium and above draw it in the volumetric fog.
+
 ## 8. What the engine does not have
 
 These techniques are missing. Some have a substitute.
@@ -155,7 +159,6 @@ These techniques are missing. Some have a substitute.
 | Missing | What to use |
 | --- | --- |
 | Rays between the clouds in the fog | Nothing. The fog takes one mean shade of the clouds for the whole view |
-| Shadows past the last cascade | Raise the shadow `distance` |
 | Light profiles of real lamps (IES) | Draw the profile into a picture, and give it to a spot light as its `map` |
 | Several fog layers, and mist in one place | Soft particles for the mist |
 | Particles that take light and shadow | Color each effect for its place. The leaves of `createLeaves` take both |

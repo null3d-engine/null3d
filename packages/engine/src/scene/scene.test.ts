@@ -96,6 +96,8 @@ function fakeCore(largeWorld = false) {
 	const backgrounds: (number | number[])[] = [];
 	/** The sky layer calls: the shader's template, the share of the sun it hides and its opacity. */
 	const cloudShadows: unknown[][] = [];
+	/** Each height map call: the size, resolution, intensity and heights, or null to clear. */
+	const heightMaps: unknown[][] = [];
 	const skyLayers: number[][] = [];
 	const overrides: number[] = [];
 	/** The calls that make and change views: the rectangle's numbers, by call. */
@@ -157,6 +159,14 @@ function fakeCore(largeWorld = false) {
 			cloudShadows.push([intensity, distance, height, own, time]);
 			return 0;
 		},
+		setHeightMap: (size: number, resolution: number, intensity: number, heights: Float32Array) => {
+			heightMaps.push([size, resolution, intensity, [...heights]]);
+			return 0;
+		},
+		clearHeightMap: () => {
+			heightMaps.push([]);
+			return 0;
+		},
 		setOverrideMaterial: (material: number) => overrides.push(material) && 0,
 		setMaterialValue: (material: number, param: number, x: number, y: number, z: number) =>
 			materialValues.push([material, param, x, y, z]) && 0,
@@ -199,6 +209,8 @@ function fakeCore(largeWorld = false) {
 		skyLayers,
 		/** The cloud shadow calls: intensity, distance, height, whether the layers are its own, time. */
 		cloudShadows,
+		/** The height map calls: size, resolution, intensity and heights, or empty to clear. */
+		heightMaps,
 		/** The block of the background's values. */
 		backgroundValues: () => [...f32(AT.background, C.BACKGROUND_VALUE_COUNT)],
 		/** The calls that make and change views. */
@@ -1154,6 +1166,63 @@ describe('scene.setBackground', () => {
 			expect(String(thrown)).toContain('setCloudShadows()');
 		}
 		expect(cloudShadows).toEqual([]);
+	});
+
+	test('a height map gives its samples, downsamples past 256, and clears', () => {
+		const { scene, heightMaps } = fakeCore();
+		let asked = 0;
+		scene.needLandShadows = () => asked++;
+		const heights = Float32Array.from({ length: 16 }, (_, k) => k);
+		scene.setHeightMap({ size: 120, resolution: 4, heights });
+		expect(asked).toBe(1);
+		expect(heightMaps).toEqual([[120, 4, 1, [...heights]]]);
+		scene.setHeightMap({ size: 120, resolution: 4, heights, intensity: 0.5 });
+		expect(heightMaps.at(-1)).toEqual([120, 4, 0.5, [...heights]]);
+		scene.setHeightMap(null);
+		expect(heightMaps.at(-1)).toEqual([]);
+		// A map past 256 samples a side blends down to 256, holding its corners.
+		const side = 257;
+		const large = Float32Array.from({ length: side * side }, (_, k) => k % side);
+		scene.setHeightMap({ size: 256, resolution: side, heights: large });
+		const [, gotSide, , got] = heightMaps.at(-1) as [number, number, number, number[]];
+		expect(gotSide).toBe(256);
+		expect(got).toHaveLength(256 * 256);
+		expect(got[0]).toBe(0);
+		expect(got[255]).toBe(256);
+		expect(got[256 * 255]).toBe(0);
+	});
+
+	test('a height map refuses values outside its ranges and an array of the wrong length', () => {
+		const { scene, heightMaps } = fakeCore();
+		const heights = new Float32Array(16);
+		for (const [options, code] of [
+			[{ size: 0, heights }, 'E1108'],
+			[{ size: Number.NaN, heights }, 'E1203'],
+			[{ size: 100, resolution: 1, heights }, 'E1108'],
+			[{ size: 100, resolution: 4.5, heights }, 'E1213'],
+			[{ size: 100, resolution: 4, heights, intensity: 2 }, 'E1108'],
+			[{ size: 100, resolution: 4, heights, intensity: Number.NaN }, 'E1203'],
+			[{ size: 100, resolution: 4, heights: new Float32Array(15) }, 'E1213'],
+			[{ size: 100, resolution: 4, heights: [1, 2, 3] }, 'E1213'],
+			[
+				{
+					size: 100,
+					resolution: 4,
+					heights: new Float32Array(16).fill(Number.POSITIVE_INFINITY, 3, 4),
+				},
+				'E1203',
+			],
+		] as const) {
+			let thrown: unknown;
+			try {
+				scene.setHeightMap(options as never);
+			} catch (error) {
+				thrown = error;
+			}
+			expect((thrown as { code?: string })?.code).toBe(code);
+			expect(String(thrown)).toContain('setHeightMap()');
+		}
+		expect(heightMaps).toEqual([]);
 	});
 
 	test('layered clouds outside their ranges throw before the core sees them', () => {

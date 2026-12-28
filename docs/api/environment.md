@@ -396,6 +396,40 @@ The code that reads the map comes with the [soft shadow edges](../concepts/shado
 
 The [volumetric fog](#fog) takes the same mean shade as land past the distance, from the clouds within about nine cloud widths of the camera. Fog above a layer of cloud stays in the sun. The fog shows no shafts between the clouds. While the clouds shade the scene, the fog's grid gives up one of its slices to carry the shade: 31 are left of Medium's 32, 63 of High's 64 and 95 of Ultra's 96. The other slices keep their places, so lamps glow as before. Only lamps in the last 6% of the fog's `distance` lose their glow, or 3% on High and 2% on Ultra with WebGPU. On WebGL2 and in compatibility mode, High and Ultra lose 6% too.
 
+### Shadows from a height map
+
+`scene.setHeightMap(options)` gives the engine a height map of the ground, so the sun's shadow past the last shadow cascade falls where a hill or a mountain hides the sun. A `@null3d/terrain` ground does this by itself. The shadow falls on lit surfaces past the last cascade, including water and custom materials, and the volumetric fog's light step reads the map too, so mountain shades show in the evening air.
+
+```ts
+import { defineSketch } from '@null3d/engine';
+
+export default defineSketch(({ scene }) => {
+  scene.createDirectionalLight({ direction: [-0.3, -0.25, -1], intensity: 3, castShadows: true,
+    shadow: { distance: 150 } });
+  const resolution = 256;
+  const heights = new Float32Array(resolution * resolution);
+  for (let row = 0; row < resolution; row++)
+    for (let col = 0; col < resolution; col++) {
+      const x = (col / (resolution - 1) - 0.5) * 1200;
+      const z = (row / (resolution - 1) - 0.5) * 1200;
+      heights[row * resolution + col] = 160 * Math.exp(-((x * x) / 18000 + (z * z) / 20000));
+    }
+  scene.setHeightMap({ size: 1200, resolution, heights });
+  return {};
+});
+```
+
+| Option | Range | Default | What it sets |
+| --- | --- | --- | --- |
+| `size` | more than 0 to 1,000,000 m | none | The side of the square ground, centered on the origin |
+| `resolution` | 2 to 4,096 | 256 | The samples along each side. Above 256 they blend down to 256 |
+| `heights` | `resolution` × `resolution` numbers | none | The heights in meters, row by row from the ground's low z corner |
+| `intensity` | 0 to 1 | 1 | How much of the far shadow the sun draws. 0 keeps the shaders ready and turns the shadow off |
+
+`scene.setHeightMap(null)` clears the map. The terrain clears its own map when it is destroyed. A scene has one map.
+
+The shadow fills the distance past the last cascade. Inside the cascades the shadow maps draw the ground's shadows, and the height map's shadow fades in over the last cascade's fade band. It needs the light's cascades, so a light with `castShadows: false` draws none of it, and a surface with `receiveShadows: false` keeps its light. It leaves the sky's light, the reflections, the bounce light, the non-volumetric fog's sun glow and the fog past the volumetric grid's reach as they are. The `landShadowSteps` quality setting gives each ray 16, 20, 24 or 32 steps from Low to Ultra, and only Medium and above draw volumetric fog. A scene without a height map pays nothing for the feature, and its shaders keep their bytes. The map uses the texture that also holds the cloud shadows, the area lights' tables and the reflection probes, in a layer of its own, and the first call loads the shaders of the sun's soft shadow edges. Until those are built the scene draws without the shadow.
+
 ### The sky's light under clouds
 
 The sky draws its clouds bright from below, however deep they are, and `assets.skyEnvironment()` takes that brightness as light. Under a closed layer, the ground would then get far more light from the sky than on a clear day. While the cloud shadows are on, the engine lowers the sky's diffuse light to what real clouds of that cover and depth let through. The light of a [probe grid's live bounce](#a-bounce-that-follows-the-sun) loses the part of the sun that the clouds hold back, in step with the part of the ground in shade. Under small, scattered clouds it loses almost nothing, and under a half-covered sky about a fifth.

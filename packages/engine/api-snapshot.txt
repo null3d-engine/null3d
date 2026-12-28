@@ -1180,6 +1180,13 @@ declare class Group extends Object3D {
 }
 export type { Group };
 
+export interface HeightMapOptions {
+	heights: Float32Array;
+	intensity?: number;
+	resolution?: number;
+	size: number;
+}
+
 export interface HeldFrame {
 	clusterPatches: boolean | null;
 	directDraws: boolean;
@@ -2510,6 +2517,7 @@ export interface QualitySettings {
 	governorLevels: boolean;
 	gpuOcclusion: boolean;
 	heroTileSize: number;
+	landShadowSteps: 16 | 20 | 24 | 32;
 	lightFit: boolean;
 	lodFade: boolean;
 	lodShadowThreshold: number;
@@ -2745,6 +2753,7 @@ declare class Scene implements ViewHolder {
 	setDecalLayers(mask: number): void;
 	setEnvironment(environment: Environment | null, options?: EnvironmentOptions): void;
 	setFog(fog: FogOptions | null): void;
+	setHeightMap(options: HeightMapOptions | null): void;
 	setLightProbeGrid(grid: LightProbeGridOptions | null): void;
 	setSkyLayer(description: FeatureDescription, options: SkyLayerOptions): SkyLayer;
 	viewAt(x: number, y: number): SceneView | undefined;

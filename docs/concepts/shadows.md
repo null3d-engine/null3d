@@ -238,6 +238,16 @@ The light's [hero shadow](#a-hero-shadow) softens in the same way. Spot and poin
 
 The clouds of the sky can shade the scene as they pass, with `scene.setCloudShadows()`. They do not go through the cascades. They reach kilometers, and they fall on everything the sun lights, also where `receiveShadows` is off. [Sky, fog and environment light](../api/environment.md#shadows-of-the-clouds) lists the options.
 
+Past the last cascade, a terrain's height map casts the sun's shadow: see [Shadows from a height map](#shadows-from-a-height-map).
+
+## Shadows from a height map
+
+A terrain casts the sun's shadow past the last cascade from its height map. `createTerrain` gives the scene its height field by itself, with `farShadows: false` to leave the scene's own map alone. A scene without the terrain add-on calls `scene.setHeightMap` with a square ground centered on the origin, its size, its samples a side and its heights, and clears it with `null`.
+
+The shadow starts past the last cascade, where the cascades fade out, and covers the whole ground. Each lit surface beyond the cascades traces the height map toward the sun, and the volumetric fog's light step makes the same trace for each of its cells, so a hill's shadow shows in the air as well as on the ground. It reaches about 1.6 times the ground's side along the sun's rays. The trace starts half a sample spacing apart and grows its steps to cover the ground, from 16 steps on Low to 32 on Ultra (`landShadowSteps`). A step's edge eases over half a meter.
+
+The shadow needs the sun's shadow cascades. A scene whose directional light casts no shadows, or a surface with `receiveShadows` off, keeps its light. It reaches terrain and water like the clouds' shadows, and it leaves the sky, the reflections, the bounce light and the fog past the volumetric grid's reach as they are. A map of more than 256 samples a side blends down to 256, which keeps half a meter of edge at a ground 1,200 m wide.
+
 ## Bias
 
 A surface that casts and receives shadows can shadow itself in stripes, which is called shadow acne. It comes from the finite size of the map's texels. Both biases move the surface before its test, in world units:

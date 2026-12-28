@@ -444,6 +444,7 @@ export class BuildsAhead {
 				settings.farCascadeInterval,
 				settings.followMovingCasters,
 				settings.softShadowSamples,
+				settings.landShadowSteps,
 			) !== 0 ||
 			glue.setBloomChain(settings.bloomSize, 0) !== 0 ||
 			glue.setAoScale(Math.round(settings.aoScale * FULL_SCALE)) !== 0 ||

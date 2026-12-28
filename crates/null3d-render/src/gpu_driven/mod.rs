@@ -2916,6 +2916,8 @@ impl GpuDrivenRenderer {
         let probe_layers = self.settings.probes().probe_layers();
         self.settings
             .record_light_images(list, array, probe_layers)?;
+        self.settings
+            .record_land_shadow(list, arena, ids::SHADOWS, sky_camera)?;
         self.cloud_shadow
             .record(list, arena, &self.settings, sky_camera, |id| {
                 input.draws && self.pipelines.built(id, input.pipelines_built)
@@ -5012,6 +5014,7 @@ impl FrameBuilder for GpuDrivenRenderer {
         self.settings.materials_mut().mark_changed();
         self.settings.textures_mut().reset_gpu();
         self.settings.light_tables_mut().reset_gpu();
+        self.settings.reset_land_shadow_gpu();
         self.settings.sky_maps_mut().reset_gpu();
         self.settings.probes_mut().reset_gpu();
     }
