@@ -129,8 +129,9 @@ export const LOAD_BUILDS: readonly (LoadBuild & { build(): void })[] = [
 /**
  * The switch that serves the load builds that an earlier step made: with `NULL3D_LOAD_PAGES=prebuilt`
  * a run builds none of them, and fails when a build that it needs is missing. Each build bundles
- * the whole shader set, which took each real-browser shard minutes, so CI builds them once in a job
- * of its own with `bun tests/lib/load-server.ts`, and each shard downloads them.
+ * the whole shader set, which took each real-browser shard minutes, so CI builds the benchmark
+ * pages once in a job of their own with `bun tests/lib/load-server.ts bench-pages`, and each job
+ * that serves them downloads them.
  */
 export const LOAD_PAGES_SWITCH = 'NULL3D_LOAD_PAGES';
 

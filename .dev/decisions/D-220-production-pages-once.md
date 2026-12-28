@@ -29,7 +29,7 @@ How the data was produced: the logs of the run's browser jobs, from the line tha
 ## Decision
 
 - `bun run build:test-pages` holds the build, up to four pages at a time. Each page, or the pages that it names, writes into a folder of its own, and the folders merge into the output folder. The Playwright config runs it before the production server, unless `NULL3D_PRODUCTION_PAGES` says otherwise.
-- With `NULL3D_PRODUCTION_PAGES=skip`, a run starts no production server and has no production build project. The `browser`, `browser-alone`, `browser-city`, `showcase` and `skill-sketches` jobs set it.
+- With `NULL3D_PRODUCTION_PAGES=skip`, a run starts no production server and has no production build project. Every other browser job sets it.
 - `browser-production` builds the pages once. Then it runs the production build project, and then that project's tests that run alone, one at a time. Both runs set `NULL3D_PRODUCTION_PAGES=prebuilt`, which serves the built pages and builds none. Playwright runs projects side by side, so the tests that run alone need a run of their own to have the machine to themselves.
 - The job runs in three parts. Each part builds only the pages that its test files load, and only the engine test page builds in two of them ([Three parts, and no CDN build](#three-parts-and-no-cdn-build)).
 - The 40 shards' weights come from the times of run 39554447893 over the test list without the production build.

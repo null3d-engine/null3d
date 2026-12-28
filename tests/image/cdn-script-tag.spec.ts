@@ -8,12 +8,17 @@
 // page draws with the terrain add-on from the same build, on each GPU path that the browser
 // offers, which the development entry's ?gpu= switch picks.
 
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import { join } from 'node:path';
 import { expect, type Page, test } from '@playwright/test';
 import { ISOLATION_HEADERS } from '../../packages/vite-plugin/src/index.ts';
-import { buildCdn, filesNamingConstants } from '../../tools/lib/cdn.ts';
+import {
+	buildCdn,
+	CDN_BUILD_SWITCH,
+	CDN_ENTRY,
+	filesNamingConstants,
+} from '../../tools/lib/cdn.ts';
 import { GPU_PATH_NAMES, type GpuPath } from '../lib/gpu-paths.ts';
 import { REPO_ROOT } from '../lib/server.ts';
 
@@ -61,11 +66,18 @@ let server: Server | undefined;
 let pageOrigin = '';
 let cdnOrigin = '';
 
+// The file's tests share one build and one server (tests/lib/whole-groups.ts).
+test.describe.configure({ mode: 'default' });
+
 test.beforeAll(async () => {
 	test.setTimeout(15 * 60_000);
-	// No other step makes this build, so the test makes it here, or finds the one that an earlier run
-	// made up to date.
-	await buildCdn(REPO_ROOT, BUILD);
+	// A CI job of its own makes this build. Elsewhere the test makes it here, or finds the one that an
+	// earlier run made up to date.
+	if (process.env[CDN_BUILD_SWITCH] !== 'prebuilt') await buildCdn(REPO_ROOT, BUILD);
+	else if (!existsSync(join(BUILD, CDN_ENTRY)))
+		throw new Error(
+			`${CDN_BUILD_SWITCH} says that ${BUILD} holds the CDN build, and it holds none`,
+		);
 	// One server answers for both hosts on one port, so the page and the CDN differ in their origin
 	// as they do on the web.
 	server = createServer((request, response) => {

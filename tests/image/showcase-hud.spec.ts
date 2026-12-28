@@ -5,14 +5,12 @@
 // frame, and can undo a switch a frame after the toast names it. So the tests also read
 // the canvas, and check that each part stays off while it is off and comes back when it turns on.
 //
-// The checks fall into seven tests, and each one opens the page afresh, so CI can run them in jobs
-// of their own at the same time. Four check the toasts: the camera's pick and where the toast sits,
+// The checks fall into seven tests, and each one opens the page afresh, so CI's shards can run them
+// at the same time. Four check the toasts: the camera's pick and where the toast sits,
 // the hour dial, Auto and Studio, and the shadows, the bloom and the quality. Three turn a part of
 // the look off and on: the sky, the fog and the environment light. Each test first sets up the
 // state its checks need: the switches run with the camera held at the hour the scene opens on, and
-// the environment light with the fog on. Each name starts with "the showcase HUD": the job of the
-// other tests that run alone leaves the seven out by those words, and the rest of the name picks
-// one test.
+// the environment light with the fog on.
 import { expect, type Page, test } from '@playwright/test';
 import { ALONE } from '../lib/alone.ts';
 import {
@@ -29,23 +27,16 @@ const panel = (page: Page, name: string) => page.locator(`#hud-panel-${name}`);
  * first frame is part of that, and on a software GPU it arrives long after the controls do, so each
  * test's budget covers that wait and the picks or switches after it, and each test runs alone.
  *
- * Alone for two reasons. Their pictures need the engine to draw frames, and on CI's runner a heavy
- * test beside one starves its page's frames, which is the fault D-186 measures. And their
- * budget cannot sit in a shard: a shard's limit is 25 minutes, which covers its tests taking twice
- * as long as the median, and these tests fail exactly on a slow machine. The waits below are sized
+ * Alone because their pictures need the engine to draw frames, and on CI's runner a heavy test
+ * beside one starves its page's frames, which is the fault D-186 measures. The waits below are sized
  * for a software renderer on a loaded runner: a first frame there took longer than three minutes,
- * and a switch showed no new frame within one. The toasts take 9 to 24 minutes on CI's software
- * GPU as one test, longer than any browser shard, so they split into four tests by the group whose
- * toast each one reads, and the sky, the fog and the environment light each have a test too. Each
- * pays for its own page's first frame, which is the same cost in every test, so no test carries two
- * long streams of picks. The environment light's test also turns the fog on, since every scene
- * opens with clear air, so it carries two switches and is the longest of its three; its measured
- * stages sum to about 25 minutes with the fog's switch at 535 s and the return's wait, and the caps
- * sum to about 28, or 33 with the fog's longer return wait. The budget is 34 minutes, under the
- * 35-minute job's limit, so a page that truly stops drawing still fails by name rather than by the
- * job's clock.
+ * and a switch showed no new frame within one. The toasts take 14 minutes on CI's software GPU as
+ * one test, so they split into four tests by the group whose toast each one reads, of 2.6 to 4.3
+ * minutes. The sky, the fog and the environment light each have a test too. Each pays for its own
+ * page's first frame, so no test carries two long streams of picks. The budget is 15 minutes, under
+ * the 20 of a CI job, so a page that stops drawing fails by name rather than by the job's clock.
  */
-test.describe.configure({ timeout: 2_040_000 });
+test.describe.configure({ timeout: 900_000 });
 
 /** Clicks a group's button and checks the toast that names the change. */
 async function press(page: Page, group: string, button: string, text: string): Promise<void> {
@@ -393,9 +384,14 @@ test('the showcase HUD names the shadows, the bloom and the quality', ALONE, asy
 	expect(errors).toEqual([]);
 });
 
-// The sky and the fog each take about 2 minutes to go off and on again on CI's software GPU, so
-// each has a test, and a machine, of its own.
-test('the showcase HUD keeps the sky off until it turns on', ALONE, async ({ page }) => {
+// The three switches run on a real GPU alone. On CI's software GPU the sky's switch took 8 minutes at
+// the median, and its job up to 31. `examples/lib/stage.test.ts` holds the order of the stage's
+// writes that keeps each part off, and back on, there.
+test('the showcase HUD keeps the sky off until it turns on', ALONE, async ({ page }, testInfo) => {
+	test.skip(
+		testInfo.project.name.includes('swiftshader'),
+		'the software GPU draws the sky too slowly, and the stage has a unit test of the switch',
+	);
 	const errors = await openHud(page, PART_WINDOW);
 	await holdForSwitches(page);
 

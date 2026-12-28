@@ -19,6 +19,7 @@
 //
 // Each test opens its own pages, so the tests run in parallel, and CI's shards can split them.
 import { expect, type Page, type TestInfo, test } from '@playwright/test';
+import { SOFTWARE_GPU } from '../lib/matrix.ts';
 import { pageResult } from '../lib/page-result.ts';
 
 test.describe.configure({ mode: 'parallel' });
@@ -47,11 +48,15 @@ const TEXEL = 5;
 /** As `MAX_STRAY`, for a frame that may show a kept layer. */
 const MAX_KEPT_STRAY = MAX_STRAY + TEXEL;
 
-/** The presets that each GPU path runs: WebGL2 runs none above Medium. */
-const PRESETS = {
-	webgpu: ['low', 'medium', 'high', 'ultra'],
-	webgl2: ['low', 'medium'],
-} as const;
+/**
+ * The presets that each GPU path runs: WebGL2 runs none above Medium. SwiftShader takes minutes for
+ * each, so it runs Low, whose own setting once left the shadow behind, and High. The unit tests of
+ * the presets (`packages/engine/src/quality/presets.test.ts`) hold every preset's
+ * `followMovingCasters`.
+ */
+const PRESETS = SOFTWARE_GPU
+	? ({ webgpu: ['high'], webgl2: ['low'] } as const)
+	: ({ webgpu: ['low', 'medium', 'high', 'ultra'], webgl2: ['low', 'medium'] } as const);
 
 /** Frames that a preset's run reads back, one after another, and how long the page may take. */
 const PRESET_READS = 60;

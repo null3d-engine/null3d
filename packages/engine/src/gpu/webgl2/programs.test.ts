@@ -10,23 +10,20 @@ import {
 	type ShaderBinding,
 } from '../../generated/shaders';
 import { DEPTH_SETUPS } from './depth';
+import { declaredUniforms, declaresUniform, METAL_FAULT, RELINK_TAIL } from './program-checks';
 import {
 	COMPILES_AT_ONCE,
 	checkStageUnits,
 	createProgram,
-	declaredUniforms,
-	declaresUniform,
 	type GlslTemplate,
 	leaveOutOf,
 	linkLogs,
-	METAL_FAULT,
 	MIN_STAGE_TEXTURE_UNITS,
 	MIN_UNIFORM_BLOCK_SLOTS,
 	metalFault,
 	type Program,
 	ProgramQueue,
 	prepareProgram,
-	RELINK_TAIL,
 	relink,
 	slotOf,
 	stageUnitCount,

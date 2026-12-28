@@ -1,8 +1,8 @@
-import { afterEach, describe, expect, it } from 'bun:test';
+import { afterEach, describe, expect, it, spyOn } from 'bun:test';
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { FullConfig, Suite, TestRun } from '@playwright/test/reporter';
+import type { FullConfig, Suite, TestResult, TestRun } from '@playwright/test/reporter';
 import {
 	checkShardRecords,
 	encodeShardTimes,
@@ -17,7 +17,6 @@ interface FakeSuite {
 	tests: FakeTest[];
 	parent?: FakeSuite;
 	_parallelMode: string;
-	_hooks: { type: string }[];
 	project(): { dependencies: string[] } | undefined;
 	allTests(): FakeTest[];
 }
@@ -37,7 +36,6 @@ function fakeSuite(title: string, mode: string, dependencies: string[] = []): Fa
 		suites: [],
 		tests: [],
 		_parallelMode: mode,
-		_hooks: [],
 		project: () => ({ dependencies }),
 		allTests: () => [...suite.tests, ...suite.suites.flatMap((inner) => inner.allTests())],
 	};
@@ -114,6 +112,8 @@ async function runShard(
 		allTests: () => suite.allTests().filter((test) => !excluded.has(test)),
 	} as unknown as Suite;
 	reporter.onBegin(config, left);
+	for (const test of left.allTests()) reporter.onTestEnd(test, { duration: 1500 } as TestResult);
+	reporter.onEnd();
 	return {
 		kept: (left.allTests() as unknown as FakeTest[]).map((test) => test.titlePath().join('/')),
 		skipped,
@@ -141,13 +141,13 @@ describe('the split by time', () => {
 				.map((test) => test.titlePath().join('/'))
 				.sort(),
 		);
-		// The ordered file takes 500 s and a shard of its own. The new file's test has no time, and its
-		// file none either, so it takes the median of all, 100 s, and comes first among the groups of
-		// 100 s by its name; the 10 s test goes last, to the shard with the least time.
+		// The ordered file takes 500 s and a shard of its own. The new file's test has no time, so it
+		// counts as 60 s, after the groups of 100 s, and the 10 s test goes last, to the shard with the
+		// least time.
 		expect(shards.map(({ kept }) => kept)).toEqual([
 			['/p/long.spec.ts/one', '/p/long.spec.ts/two'],
-			['/p/wide.spec.ts/b', '/p/wide.spec.ts/d', '/p/new.spec.ts/fresh'],
-			['/p/wide.spec.ts/a', '/p/wide.spec.ts/c', '/p/short.spec.ts/x'],
+			['/p/wide.spec.ts/a', '/p/wide.spec.ts/c', '/p/new.spec.ts/fresh'],
+			['/p/wide.spec.ts/b', '/p/wide.spec.ts/d', '/p/short.spec.ts/x'],
 		]);
 		const parsed = readdirSync(records).map(
 			(name) => JSON.parse(readFileSync(join(records, name), 'utf8')) as ShardRecord,
@@ -155,6 +155,24 @@ describe('the split by time', () => {
 		const { problems, lines } = checkShardRecords(parsed, ['browser']);
 		expect(problems).toEqual([]);
 		expect(lines[0]).toStartWith('browser: 3 shards ran 8 tests, each in one shard, of the 8');
+		// The record also holds the seconds that each of the shard's tests took.
+		for (const { tests, took } of parsed)
+			expect(took).toEqual(Object.fromEntries(tests.map((key) => [key, 1.5])));
+	});
+
+	it('names the tests of its shard that have no recorded time, before they run', async () => {
+		process.env[TIME_SHARDS_ENV] = 'browser';
+		const log = spyOn(console, 'log').mockImplementation(() => {});
+		try {
+			await runShard(1, 3, mkdtempSync(join(folder, 'records-')));
+			expect(log.mock.calls.flat().join('\n')).not.toContain('no recorded time');
+			await runShard(2, 3, mkdtempSync(join(folder, 'records-')));
+			expect(log.mock.calls.flat().join('\n')).toContain(
+				'1 of them have no recorded time and count as 60 s each:\n  p › new.spec.ts › fresh',
+			);
+		} finally {
+			log.mockRestore();
+		}
 	});
 
 	it('refuses projects with dependencies, whose setup every shard would need', async () => {

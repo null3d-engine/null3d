@@ -13,8 +13,9 @@
 // batch gives the job workers work in every frame, ?sketch=lit a small lit scene whose first
 // frame builds the pipelines of a plain page, and ?sketch=textured a small lit scene whose setup
 // awaits two texture loads. With ?later, that scene's setup also starts a load in a later residency
-// group, and the page waits for every texture before it measures. ?nomeasure skips the
-// measurement, so the page reads none of the frame figures.
+// group, and the page waits for every texture before it measures. With ?settled, the page waits until
+// the scene has settled before it measures. ?nomeasure skips the measurement, so the page reads none
+// of the frame figures.
 import { createEngine, type Engine, type FrameMetrics } from '@null3d/engine';
 import type { FrameCounts } from '../lib/engine-checks';
 import { measureDrawing, measureUntil } from './lib/measure';
@@ -120,6 +121,7 @@ run('engine', async () => {
 	await engine.firstFrame;
 	if (params.has('later')) await engine.texturesResident;
 	await engine.presetChecked;
+	if (params.has('settled')) await engine.settled;
 	const stats = params.has('nomeasure') ? undefined : await measureDrawing(engine, seconds);
 	const pause = params.has('pause') ? await pauseAndCount(engine) : undefined;
 	const messages: string[] = [];

@@ -21,7 +21,8 @@ import { STUCK_BUILD_MS } from '../running-builds';
 import { ShaderLoadError } from '../shader-load-error';
 import { receiveMissingVariants, receiveUnavailableShaders } from '../variants';
 import { WebGL2Backend, WebGL2TargetRefused } from './backend';
-import { COMPILES_AT_ONCE, METAL_FAULT, type Program, RELINK_TAIL } from './programs';
+import { METAL_FAULT, RELINK_TAIL } from './program-checks';
+import { COMPILES_AT_ONCE, type Program } from './programs';
 
 /**
  * A WebGL2 context that lists the calls made on it, with their arguments in `log`. Its constants

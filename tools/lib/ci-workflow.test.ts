@@ -8,11 +8,18 @@
 import { describe, expect, it } from 'bun:test';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
+import { BENCH_SCENES, JOBS_PAGES } from '../../bench/lib/parity.ts';
+import { PARTS as FRESH_PROJECT_PARTS, PACKED } from '../../tests/fresh-project.ts';
 import { PRODUCTION_BUILD_PAGES, PRODUCTION_BUILD_TESTS } from '../../tests/lib/server.ts';
 import { SHARD_RECORDS_DIR, TIME_SHARDS_ENV } from '../../tests/lib/time-shards-reporter.ts';
 import { HEARTBEAT_SECONDS } from '../../tests/pages/lib/runner-rules.ts';
-import { PASS_KEYED } from './ci-passes.ts';
+import { CDN_BUILD_SWITCH } from './cdn.ts';
+import { type Compare, compareOf, PASS_KEYED, shaderCompilerParts } from './ci-passes.ts';
 import { withImports } from './script-imports.ts';
+import { CHECKED, SHADER_JOB } from './shader-browser-passes.ts';
+import { type ShardWorkflow, timeSplitJobs } from './shard-list.ts';
+import { LIMIT_MINUTES } from './shard-times.ts';
+import { TESTING_JOB, testerNamed, treeMarker } from './tested-tree.ts';
 
 interface Step {
 	id?: string;
@@ -31,6 +38,7 @@ interface Job {
 	outputs?: Record<string, string>;
 	if?: string;
 	env?: Record<string, string>;
+	'timeout-minutes'?: number | string;
 	strategy?: { matrix?: Record<string, unknown> & { include?: Record<string, unknown>[] } };
 	steps?: Step[];
 }
@@ -48,12 +56,20 @@ const workflow = Bun.YAML.parse(readFileSync(join(ROOT, '.github/workflows/ci.ym
 		push?: { branches?: string[] };
 		pull_request?: { branches?: string[]; types?: string[] };
 		workflow_dispatch?: { inputs?: Record<string, DispatchInput> };
+		schedule?: { cron: string }[];
 	};
 	concurrency: { group: string; 'cancel-in-progress': string };
 	env?: Record<string, string>;
 	jobs: Record<string, Job>;
 };
 const jobs = workflow.jobs;
+/**
+ * The shader compiler's matrix as the workflow writes it: an expression, whose parts the passes job
+ * lists. The checks below read the parts of a pull request's run in its place.
+ */
+const COMPILER_MATRIX: unknown = jobs['shader-compiler']?.strategy?.matrix?.include;
+if (jobs['shader-compiler']?.strategy?.matrix)
+	jobs['shader-compiler'].strategy.matrix.include = shaderCompilerParts('sample');
 const scripts = (
 	JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')) as {
 		scripts: Record<string, string>;
@@ -251,8 +267,39 @@ function sharedActions(files: Record<string, string>): Record<string, Job> {
 }
 
 /** The browser jobs whose shards split their tests by time, and the job that checks their split. */
-const TIME_SPLIT_JOBS = ['browser', 'browser-heavy'];
+const TIME_SPLIT_JOBS = timeSplitJobs(workflow as ShardWorkflow).map(({ name }) => name);
 const SHARD_CHECK = 'browser-shards';
+
+/** The job that counts the shards of the jobs that split by time. */
+const SHARD_PLAN = 'shard-plan';
+
+/** The minutes that a workflow file writes for a limit: a number, or a matrix value of a job. */
+function limitOf(value: number | string | undefined, entry: Record<string, unknown>): number {
+	const key = /^\$\{\{\s*matrix\.(\w+)\s*\}\}$/.exec(String(value))?.[1];
+	const read = key === undefined ? value : entry[key];
+	// An expression that picks one of several limits may pick the longest.
+	return typeof read === 'string' && read.startsWith('${{')
+		? Math.max(...[...read.matchAll(/(?<![\w.'])\d+(?![\w.'])/g)].map(([number]) => Number(number)))
+		: Number(read);
+}
+
+/** What breaks the rule that no job may take longer than `LIMIT_MINUTES`, by job. */
+function overLimit(workflowJobs: Record<string, Job>): string[] {
+	const fits = (minutes: number) => minutes > 0 && minutes <= LIMIT_MINUTES;
+	return Object.entries(workflowJobs).flatMap(([name, job]) =>
+		combinations(job).flatMap((entry) => {
+			const own = limitOf(job['timeout-minutes'], entry);
+			const steps = (job.steps ?? []).filter(
+				(step) =>
+					step['timeout-minutes'] !== undefined && !fits(limitOf(step['timeout-minutes'], entry)),
+			);
+			return [
+				...(fits(own) ? [] : [`${name}: ${job['timeout-minutes'] ?? 'no limit'}`]),
+				...steps.map((step) => `${name}, ${step.name ?? step.uses}: ${step['timeout-minutes']}`),
+			];
+		}),
+	);
+}
 
 /** The jobs that start the heavy work, which a documentation-only pull request skips (D-413). */
 const DOCS_SKIP_ROOTS = [
@@ -263,6 +310,42 @@ const DOCS_SKIP_ROOTS = [
 	'size-base',
 	'fuzz',
 ];
+
+/** The condition of a job that skips on main when a pull request's run tested the same tree. */
+const UNTESTED = "needs.changes.outputs.tested != 'true'";
+
+/**
+ * The jobs that run on main also when a pull request's run tested its tree (D-523): those that save
+ * a cache which pull requests restore, and those that such a job needs. A pull request restores
+ * main's caches and its own, never another pull request's. Every other job must skip, so a new job
+ * goes in this list only when it saves a cache or feeds a job that does.
+ */
+const KEPT_ON_TESTED_MAIN = new Set([
+	'passes',
+	'shader-entries',
+	'browser-caches',
+	'rust-lint',
+	'rust-tests',
+	'build',
+	'sketch-shaders',
+	'size-base',
+	'size-parts',
+	'wasm-checks',
+	'shader-compiler',
+	'shader-compiler-plugin',
+	SHADER_JOB,
+	'load-pages',
+]);
+
+/**
+ * The jobs that skip on such a run although they save a cache, each with the reason why pull
+ * requests lose nothing by it.
+ */
+const SKIPS_WITH_CACHE: Readonly<Record<string, string>> = {
+	'docs-and-tools':
+		"the type check's record saves 1.5 minutes beside unit tests that take longer than the check",
+	'browser-shards': 'it runs, and saves its pass, on each run whose shader shards ran',
+};
 
 /** The archive action, which hands the build job's files and the load builds on (D-222). */
 const ARCHIVE = './.github/actions/archive';
@@ -275,6 +358,19 @@ const hands = (job: Job, name: string, mode: 'upload' | 'download') =>
 
 /** The jobs whose steps download the build job's files. */
 const downloadsBuild = (job: Job) => hands(job, 'page-wasm', 'download');
+
+/** Each job of each workflow with its steps: the file's name, the job's name and the steps. */
+const workflowJobs = (): [file: string, name: string, steps: Step[]][] =>
+	readdirSync(join(ROOT, '.github/workflows')).flatMap((file) => {
+		const parsed = Bun.YAML.parse(readFileSync(join(ROOT, '.github/workflows', file), 'utf8')) as {
+			jobs: Record<string, Job>;
+		};
+		return Object.entries(parsed.jobs).map(([name, job]): [string, string, Step[]] => [
+			file,
+			name,
+			job.steps ?? [],
+		]);
+	});
 
 /** Every file below a folder of the repository, by its path from the root. */
 function filesBelow(folder: string): string[] {
@@ -378,15 +474,23 @@ describe("CI's workflow", () => {
 			);
 	});
 
-	it('lets only the commit check, a passed job and the docs-only path skip', () => {
+	it('lets only the commit check, a passed job, the docs-only path and a tested tree skip', () => {
 		const step = jobNamed('ci-passed').steps?.find(({ name }) => name === 'Every job passed');
 		// A merge into main squashes a pull request whose run checked each of its commits, so the
-		// commit check runs on every other event, and ci-passed accepts its skip on a push alone.
+		// commit check runs only for a pull request and by hand, and ci-passed accepts its skip on
+		// main's own runs alone.
 		expect(jobNamed('commits').if).toBe(
-			"github.event_name != 'push' && !github.event.pull_request.draft",
+			"github.event_name != 'push' && github.event_name != 'schedule' && !github.event.pull_request.draft",
 		);
-		expect(step?.env?.PUSH).toBe(expression("github.event_name == 'push'"));
-		expect(step?.run).toContain('$push and .key == "commits"');
+		expect(step?.env?.MAIN).toBe(
+			expression("github.event_name == 'push' || github.event_name == 'schedule'"),
+		);
+		expect(step?.run).toContain('$main and .key == "commits"');
+		// Only a push to main skips its test jobs for a tested tree, never the scheduled run.
+		expect(step?.env?.TESTED).toBe(
+			expression("github.event_name == 'push' && needs.changes.outputs.tested == 'true'"),
+		);
+		expect(step?.run).toContain('($tested and .key != "changes")');
 		// A pass-keyed job skips when the passes job found every part passed, and ci-passed knows it.
 		for (const name of Object.keys(PASS_KEYED)) {
 			expect(jobNamed(name).if, name).toBe(
@@ -396,6 +500,15 @@ describe("CI's workflow", () => {
 		}
 		expect(step?.env?.PASSED).toBe(expression("needs.passes.outputs.passed || '[]'"));
 		expect(step?.run).toContain('(.key | IN($passed[]))');
+		// The shader-browser job's keys are known once the shaders are built, so the build job answers.
+		expect(jobNamed(SHADER_JOB).if).toBe(
+			expression("needs.build.outputs.shader-browser-passed != 'true'"),
+		);
+		expect(step?.env?.SHADERS_PASSED).toBe(
+			expression("needs.build.outputs.shader-browser-passed || 'false'"),
+		);
+		expect(step?.run).toContain('--argjson shaders "$SHADERS_PASSED"');
+		expect(step?.run).toContain(`($shaders and .key == "${SHADER_JOB}")`);
 		// A documentation-only pull request skips the heavy jobs, and ci-passed accepts each skip,
 		// but not a skip of the job that decides whether the pull request is documentation-only.
 		expect(step?.env?.DOCS_ONLY).toBe(expression("needs.changes.outputs.docs_only || 'false'"));
@@ -406,20 +519,237 @@ describe("CI's workflow", () => {
 		// The check of the browser shards' split runs after a shard's failure too, since a failing
 		// shard still records its split.
 		for (const name of needsOf(jobs['ci-passed']))
-			if (name !== 'commits' && !(name in PASS_KEYED))
+			if (name !== 'commits' && name !== SHADER_JOB && !(name in PASS_KEYED))
 				expect(jobNamed(name).if, name).toBe(
 					name === 'changes'
 						? expression('!github.event.pull_request.draft')
 						: name === SHARD_CHECK
 							? expression(
-									"!cancelled() && needs.changes.result == 'success' && needs.changes.outputs.docs_only != 'true'",
+									`!cancelled() && needs.changes.result == 'success' && needs.changes.outputs.docs_only != 'true' && (${UNTESTED} || needs.shader-browser.result == 'success')`,
 								)
 							: DOCS_SKIP_ROOTS.includes(name)
-								? expression("needs.changes.outputs.docs_only != 'true'")
+								? expression(
+										`needs.changes.outputs.docs_only != 'true'${KEPT_ON_TESTED_MAIN.has(name) ? '' : ` && ${UNTESTED}`}`,
+									)
 								: name === 'docs-checks'
 									? expression("needs.changes.outputs.docs_only == 'true'")
-									: undefined,
+									: KEPT_ON_TESTED_MAIN.has(name)
+										? undefined
+										: expression(UNTESTED),
 				);
+	});
+
+	it("skips on main each job that only tests, when a pull request's run tested the same tree", () => {
+		const { outputs, steps = [] } = jobNamed('changes');
+		// The lookup runs on a push alone, and any fault in it leaves the full run.
+		const lookup = steps.find(({ id }) => id === 'tested');
+		expect(lookup?.if).toBe("github.event_name == 'push'");
+		expect(lookup?.['continue-on-error']).toBe(true);
+		expect(lookup?.['timeout-minutes']).toBeLessThanOrEqual(3);
+		expect(lookup?.run).toStartWith('bun tools/lib/tested-tree.ts --find "$TREE"');
+		expect(outputs?.tested).toBe(expression("steps.tested.outputs.tested == 'true'"));
+		expect(outputs?.tree).toBe(expression('steps.tree.outputs.tree'));
+		// The marker names the tree that every job tests: the event's own commit, which is GitHub's
+		// merge on a pull request. So the hash is HEAD's, and no job checks out another commit.
+		const tree = steps.find(({ id }) => id === 'tree');
+		expect(tree?.run).toBe(`echo "tree=$(git rev-parse 'HEAD^{tree}')" | tee -a "$GITHUB_OUTPUT"`);
+		for (const name of ['changes', ...needsOf(jobs['ci-passed'])])
+			for (const { uses, with: given } of jobNamed(name).steps ?? [])
+				if (uses?.startsWith('actions/checkout@'))
+					expect(given ?? {}, name).not.toHaveProperty('ref');
+		// A job whose condition reads the changes job must need it, or GitHub reads nothing.
+		const judged = needsOf(jobs['ci-passed']).filter(
+			(name) => !['changes', 'commits', 'docs-checks'].includes(name),
+		);
+		for (const name of judged) {
+			const skips = String(jobNamed(name).if ?? '').includes(UNTESTED);
+			expect(skips, `${name}: skip it on a tested tree, or list it as kept`).toBe(
+				!KEPT_ON_TESTED_MAIN.has(name),
+			);
+			if (skips) expect(needsOf(jobNamed(name)), name).toContain('changes');
+			// A job that needs a skipped job skips too, which would lose its caches.
+			else
+				for (const need of needsOf(jobNamed(name)))
+					if (need !== 'changes')
+						expect(KEPT_ON_TESTED_MAIN.has(need), `${name} needs ${need}`).toBe(true);
+		}
+		expect([...KEPT_ON_TESTED_MAIN].filter((name) => !judged.includes(name))).toEqual([]);
+		// The release tells a run that tested its own tree by this job, so it skips for no other reason.
+		expect(jobNamed(TESTING_JOB).if).toBe(expression(UNTESTED));
+		expect(jobNamed(TESTING_JOB)).not.toHaveProperty('name');
+	});
+
+	it('keeps on main each job that saves a cache which pull requests restore, and each job it needs', () => {
+		// The shared actions that install packages, browsers and samples save caches too. The kept jobs
+		// use each of them, and browser-caches fills the largest.
+		const saves = (job: Job) =>
+			(job.steps ?? []).some(
+				(step) =>
+					step.uses?.startsWith('actions/cache@') ||
+					isCacheStep(step, 'save') ||
+					(step.uses?.startsWith('Swatinem/rust-cache@') && step.with?.['save-if'] !== false) ||
+					(step.uses === './.github/actions/city' && step.with?.mode === 'build'),
+			);
+		const cacheless = needsOf(jobs['ci-passed']).filter((name) => !KEPT_ON_TESTED_MAIN.has(name));
+		expect(cacheless.filter((name) => saves(jobNamed(name))).sort()).toEqual(
+			Object.keys(SKIPS_WITH_CACHE).sort(),
+		);
+		const feeds = (name: string): boolean =>
+			saves(jobNamed(name)) ||
+			[...KEPT_ON_TESTED_MAIN].some(
+				(other) => needsOf(jobNamed(other)).includes(name) && feeds(other),
+			);
+		const FILLS = ['browser-caches'];
+		expect([...KEPT_ON_TESTED_MAIN].filter((name) => !feeds(name))).toEqual(FILLS);
+		for (const shared of ['playwright-chromium', 'samples'])
+			expect(
+				(jobNamed('browser-caches').steps ?? []).some(({ uses }) => uses?.endsWith(`/${shared}`)),
+				shared,
+			).toBe(true);
+		// The load pages job then only keeps the city's files: no job serves the pages.
+		const steps = jobNamed('load-pages').steps ?? [];
+		const city = steps.findIndex(({ uses }) => uses === './.github/actions/city');
+		expect(steps[city]?.if).toBeUndefined();
+		expect(steps.slice(city + 1).map((step) => step.if)).toEqual([UNTESTED, UNTESTED]);
+	});
+
+	it("leaves the marker of a pull request's full run only after every job passed", () => {
+		const steps = jobNamed('ci-passed').steps ?? [];
+		const judge = steps.findIndex(({ name }) => name === 'Every job passed');
+		const marker = steps.findIndex(({ uses }) => uses?.startsWith('actions/upload-artifact@'));
+		expect(marker).toBeGreaterThan(judge);
+		// A failed step or job that may continue counts as passed, and the marker would then lie.
+		expect(steps[judge]?.['continue-on-error']).toBeUndefined();
+		for (const name of needsOf(jobs['ci-passed']))
+			expect(jobNamed(name), name).not.toHaveProperty('continue-on-error');
+		expect(steps[marker]?.with?.name).toBe(treeMarker(expression('needs.changes.outputs.tree')));
+		// No status function, so the step runs only after every step before it passed. A
+		// documentation-only run tested nothing, and a run of another event is no pull request's.
+		const rule =
+			"github.event_name == 'pull_request' && needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.tree != ''";
+		expect(steps[marker]?.if).toBe(rule);
+		expect(steps[marker - 1]?.if).toBe(rule);
+		expect(steps[marker]?.with?.overwrite).toBe(true);
+		// An upload that fails costs main a full run, and never this check.
+		expect(steps[marker]?.['continue-on-error']).toBe(true);
+		// The jobs of main's run name the run that tested its tree, as the release and the gate read it.
+		const naming = steps.find(({ name }) => name?.includes('tested this tree'));
+		expect(naming?.if).toBe(
+			"github.event_name == 'push' && needs.changes.outputs.tested == 'true'",
+		);
+		expect(naming?.run).toContain('$GITHUB_STEP_SUMMARY');
+		const name = naming?.name?.replace(expression('needs.changes.outputs.tested_run'), '42') ?? '';
+		expect(testerNamed([{ name: 'ci-passed', steps: [{ name, conclusion: 'success' }] }])).toBe(42);
+	});
+
+	it.if(Bun.which('jq') !== null)('judges the jobs of each kind of run', () => {
+		const script = jobNamed('ci-passed').steps?.find(
+			({ name }) => name === 'Every job passed',
+		)?.run;
+		const all = needsOf(jobs['ci-passed']);
+		/** Whether ci-passed passes a run whose jobs passed but for `results`. */
+		const passes = (results: Record<string, string>, env: Record<string, string> = {}) => {
+			const needs = Object.fromEntries(
+				all.map((name) => [name, { result: results[name] ?? 'success', outputs: {} }]),
+			);
+			const given = {
+				MAIN: 'false',
+				TESTED: 'false',
+				DOCS_ONLY: 'false',
+				PASSED: '[]',
+				SHADERS_PASSED: 'false',
+				...env,
+			};
+			return (
+				Bun.spawnSync(['bash', '-e', '-c', script ?? 'exit 9'], {
+					env: { PATH: process.env.PATH, NEEDS: JSON.stringify(needs), ...given },
+				}).exitCode === 0
+			);
+		};
+		const skipped = (names: readonly string[]) =>
+			Object.fromEntries(names.map((name) => [name, 'skipped']));
+		const tests = all.filter((name) => name !== 'changes' && !KEPT_ON_TESTED_MAIN.has(name));
+		const main = { MAIN: 'true' };
+		const tested = { MAIN: 'true', TESTED: 'true' };
+		expect(passes(skipped(tests), tested)).toBe(true);
+		// The same skips on any other run are a fault, and so is a skip of the job that decides.
+		expect(passes(skipped(tests), main)).toBe(false);
+		expect(passes(skipped(tests))).toBe(false);
+		expect(passes(skipped(['changes']), tested)).toBe(false);
+		// A failed or a cancelled job fails the run whatever its tree.
+		expect(passes({ ...skipped(tests), build: 'failure' }, tested)).toBe(false);
+		expect(passes({ ...skipped(tests), 'wasm-checks': 'cancelled' }, tested)).toBe(false);
+		// Main's own runs skip the commit check, and a pull request's run does not.
+		expect(passes(skipped(['commits', 'docs-checks']), main)).toBe(true);
+		expect(passes(skipped(['commits', 'docs-checks']))).toBe(false);
+		// The shader job skips only when the build job found each of its passes.
+		expect(passes(skipped([SHADER_JOB]), { SHADERS_PASSED: 'true' })).toBe(true);
+		expect(passes(skipped([SHADER_JOB]))).toBe(false);
+	});
+
+	it('tests main in full once a week, off the hour of every other schedule', () => {
+		const schedules = workflow.on.schedule ?? [];
+		expect(schedules).toHaveLength(1);
+		const [minute, hour, day, month, weekday] = (schedules[0]?.cron ?? '').split(' ');
+		// GitHub delays the runs of a full hour, when most schedules start.
+		expect(Number(minute)).toBeGreaterThan(0);
+		expect(Number(hour)).toBeWithin(0, 24);
+		expect([day, month]).toEqual(['*', '*']);
+		expect(weekday).toMatch(/^[0-6]$/);
+		// The event of a scheduled run can lack the repository, and both lookups must still find it.
+		for (const [job, id] of [
+			['passes', 'passes'],
+			['build', 'shader-browser'],
+		] as const)
+			expect(jobNamed(job).steps?.find((step) => step.id === id)?.env?.DEFAULT_BRANCH, job).toBe(
+				expression("github.event.repository.default_branch || 'main'"),
+			);
+	});
+
+	it('gives every checkout of every workflow a limit and one more try', () => {
+		for (const [file, name, steps] of workflowJobs()) {
+			const checkouts = steps.filter(({ uses }) => uses?.startsWith('actions/checkout@'));
+			for (const [index, step] of checkouts.entries()) {
+				const where = `${file} ${name}, checkout ${index + 1}`;
+				expect(step['timeout-minutes'], where).toBeGreaterThan(0);
+				expect(step['timeout-minutes'], where).toBeLessThanOrEqual(5);
+				const first = checkouts[index - (index % 2)];
+				const second = checkouts[index - (index % 2) + 1];
+				expect(first?.['continue-on-error'], where).toBe(true);
+				expect(second, where).toBeDefined();
+				expect(steps.indexOf(second as Step), where).toBe(steps.indexOf(first as Step) + 1);
+				expect(second?.if, where).toBe(`steps.${first?.id}.outcome == 'failure'`);
+				expect(second?.['continue-on-error'], where).toBeUndefined();
+				expect(second?.uses, where).toBe(first?.uses);
+				expect(second?.with, where).toEqual(first?.with);
+			}
+		}
+	});
+
+	it('gives every bun install a limit of 3 minutes and one more try', () => {
+		// The script holds both, and its own test runs it. A job that checks out an older commit
+		// cannot count on the script there, so it writes both steps out.
+		const action = Bun.YAML.parse(
+			readFileSync(join(ROOT, '.github/actions/bun-install/action.yml'), 'utf8'),
+		) as { runs: { steps: Step[] } };
+		const own = action.runs.steps.flatMap(({ run }) => (run === undefined ? [] : [run]));
+		expect(own).toEqual(['bash "$GITHUB_ACTION_PATH/install.sh"']);
+		let written = 0;
+		for (const [file, name, steps] of workflowJobs())
+			for (const [index, step] of steps.entries()) {
+				if (!/\bbun install\b/.test(step.run ?? '')) continue;
+				const where = `${file} ${name}, step ${index + 1}`;
+				const retry = step.if?.match(/^steps\.(\w+)\.outcome == 'failure'$/)?.[1];
+				const first = retry === undefined ? step : steps[index - 1];
+				const second = retry === undefined ? steps[index + 1] : step;
+				expect(first?.id, where).toBeDefined();
+				expect(first?.['continue-on-error'], where).toBe(true);
+				expect(second?.if, where).toBe(`steps.${first?.id}.outcome == 'failure'`);
+				expect(second?.run, where).toBe(first?.run as string);
+				expect(step['timeout-minutes'], where).toBeWithin(1, 4);
+				written++;
+			}
+		expect(written % 2).toBe(0);
 	});
 
 	it('runs no job on a draft pull request, and the full run once it is marked ready', () => {
@@ -493,29 +823,86 @@ describe("CI's workflow", () => {
 
 	it('runs every shard of each numbered matrix once', () => {
 		for (const [name, key] of [
-			['browser', 'shard'],
-			['browser-alone', 'shard'],
-			['browser-heavy', 'shard'],
 			['shader-entries', 'shard'],
+			...TIME_SPLIT_JOBS.map((name) => [name, 'shard'] as const),
 		] as const) {
-			const shards = matrixOf(name)[key] as number[];
-			expect(shards, name).toEqual(oneTo(shards.length));
+			const shards = matrixOf(name)[key] as number[] | string;
+			// The plan prints its list from one up, for as many shards as the job's tests need.
+			if (typeof shards === 'string') {
+				expect(shards, name).toBe(expression(`fromJSON(needs.${SHARD_PLAN}.outputs.${name})`));
+				expect(needsOf(jobNamed(name)), name).toContain(SHARD_PLAN);
+				expect(jobNamed(SHARD_PLAN).outputs?.[name]).toBe(expression(`steps.plan.outputs.${name}`));
+			} else expect(shards, name).toEqual(oneTo(shards.length));
 		}
-		// The device rows are two jobs, one per browser, because a job's condition cannot read
-		// `matrix`: each carries its own shard axis and its count, and they share one step list.
-		const counts: Record<string, { axis: number[]; shards: number[] }> = {};
-		for (const name of ['real-browsers', 'real-browsers-firefox']) {
-			const matrix = matrixOf(name);
-			const axis = matrix.shard as number[];
-			expect(axis, name).toEqual(oneTo(axis.length));
-			expect(matrix.shards, name).toEqual([axis.length]);
-			counts[name] = { axis, shards: matrix.shards as number[] };
-		}
-		expect(counts['real-browsers']?.axis.length).not.toBe(
-			counts['real-browsers-firefox']?.axis.length,
-		);
-		// One step list, so the two commands cannot drift apart.
-		expect(jobNamed('real-browsers-firefox').steps).toEqual(jobNamed('real-browsers').steps);
+		// The Safari job carries its count beside its shard list.
+		const matrix = matrixOf('real-browsers');
+		const shards = matrix.shard as number[];
+		expect(shards).toEqual(oneTo(shards.length));
+		expect(matrix.shards).toEqual([shards.length]);
+	});
+
+	it('counts the shards by the tests, the times and the limit, in a job before them', () => {
+		// Nobody edits the browser job's count: a new feature's tests bring the shards they need.
+		expect(typeof matrixOf('browser').shard).toBe('string');
+		const plan = jobNamed(SHARD_PLAN).steps?.find(({ id }) => id === 'plan');
+		expect(expanded(plan?.run ?? '')).toBe('bun tools/shard-plan.ts');
+	});
+
+	it('lets no job take longer than twenty minutes', () => {
+		// The owner's rule for every job, so this has no list of exceptions. A job that needs longer
+		// splits, or does less.
+		expect(LIMIT_MINUTES).toBe(20);
+		expect(overLimit(jobs)).toEqual([]);
+		const matrix = (limits: number[]) => ({ include: limits.map((limit) => ({ limit })) });
+		const limit = expression('matrix.limit');
+		expect(
+			overLimit({
+				none: {},
+				long: { 'timeout-minutes': 21 },
+				entry: { 'timeout-minutes': limit, strategy: { matrix: matrix([20, 35]) } },
+				short: { 'timeout-minutes': limit, strategy: { matrix: matrix([20, 5]) } },
+				choice: { 'timeout-minutes': expression("inputs['drawn-images'] && 30 || 20") },
+				step: { 'timeout-minutes': 20, steps: [{ name: 'Wait', 'timeout-minutes': 25 }] },
+			}),
+		).toEqual([
+			'none: no limit',
+			'long: 21',
+			`entry: ${limit}`,
+			`choice: ${expression("inputs['drawn-images'] && 30 || 20")}`,
+			'step, Wait: 25',
+		]);
+	});
+
+	it('gives each page of the daily benchmark a Mac of its own', () => {
+		const { jobs: bench } = Bun.YAML.parse(
+			readFileSync(join(ROOT, '.github/workflows/bench.yml'), 'utf8'),
+		) as { jobs: Record<string, Job> };
+		const pages = BENCH_SCENES.length * JOBS_PAGES.length;
+		const shards = Array.from({ length: pages }, (_, k) => k + 1);
+		expect(bench.shard?.strategy?.matrix?.shard).toEqual(shards);
+	});
+
+	it('names every job of another workflow that may take longer, and why', () => {
+		// A job here either waits, or publishes, or has a cold case that no run may cut off. A job
+		// that tests something splits instead, as the newest-nightly job does.
+		const longer = [
+			// A build of every shader, when the cache is lost.
+			'bench.yml, build: 60',
+			// A publish cut off halfway is worse than a slow one.
+			'release.yml, release: 90',
+			'release.yml, publish-npm: 40',
+			// The wait until npm serves every package.
+			'release.yml, notify-website: 65',
+		];
+		const over = readdirSync(join(ROOT, '.github/workflows'))
+			.filter((file) => file !== 'ci.yml')
+			.flatMap((file) => {
+				const parsed = Bun.YAML.parse(
+					readFileSync(join(ROOT, '.github/workflows', file), 'utf8'),
+				) as { jobs: Record<string, Job> };
+				return overLimit(parsed.jobs).map((line) => `${file}, ${line}`);
+			});
+		expect([...new Set(over)].sort()).toEqual(longer.sort());
 	});
 
 	it('splits each browser job by time, and checks that every test ran in exactly one shard', () => {
@@ -539,12 +926,12 @@ describe("CI's workflow", () => {
 			expect(upload?.with?.['if-no-files-found'], name).toBe('error');
 		}
 		const check = jobNamed(SHARD_CHECK);
-		expect(needsOf(check).sort()).toEqual(['changes', ...TIME_SPLIT_JOBS].sort());
+		expect(needsOf(check).sort()).toEqual(['build', 'changes', ...TIME_SPLIT_JOBS].sort());
 		const download = check.steps?.find(({ uses }) => uses === 'actions/download-artifact@v4');
 		expect(download?.with?.pattern).toBe('shard-tests-*');
 		const command = check.steps?.find(({ run }) => run?.includes('tools/check-shards.ts'))?.run;
 		expect(command).toBe(
-			`bun tools/check-shards.ts ${download?.with?.path} ${TIME_SPLIT_JOBS.join(' ')}`,
+			`bun tools/check-shards.ts ${download?.with?.path} ${expression(`${UNTESTED} && 'browser' || ''`)} ${expression("needs.shader-browser.result != 'skipped' && 'shader-browser' || ''")}`,
 		);
 		// The Playwright config loads the reporter that makes the split.
 		expect(readFileSync(join(ROOT, 'tests/playwright.config.ts'), 'utf8')).toContain(
@@ -552,15 +939,79 @@ describe("CI's workflow", () => {
 		);
 	});
 
-	it('runs the heavy browser tests one at a time in a job of their own, which the shards leave out', () => {
-		const env = (workflow as { env?: Record<string, unknown> }).env ?? {};
-		expect(String(env.HEAVY_TESTS ?? '')).not.toBe('');
+	it('runs each test that the shards leave out in a job of its own', () => {
+		// The words that the shards leave out: S6's pictures, which need the city's files, and the
+		// script-tag test, which needs the CDN build.
+		const left = new RegExp(String(workflow.env?.SHARDS_LEAVE_OUT));
 		const run = (name: string) =>
 			(jobNamed(name).steps ?? []).find(({ run }) => run?.includes('bun run test:browser'))?.run ??
 			'';
-		expect(run('browser')).toMatch(/--grep-invert "[^"]*\$HEAVY_TESTS[^"]*"/);
-		expect(run('browser-heavy')).toContain('--grep "$HEAVY_TESTS"');
-		expect(run('browser-heavy')).toContain('--workers=1');
+		expect(run('browser')).toMatch(/--grep-invert "[^"]*\$SHARDS_LEAVE_OUT[^"]*"/);
+		expect('the city: s6 on webgpu').toMatch(left);
+		expect(jobNamed('browser-city').steps?.some(({ run }) => run?.includes('s6'))).toBe(true);
+		expect('cdn-script-tag.spec.ts').toMatch(left);
+		expect('cdn.spec.ts a page on a CDN').not.toMatch(left);
+		expect(run('browser-cdn')).toContain('cdn-script-tag.spec.ts');
+		// One job makes the CDN build, and the test's own job loads it instead of building it.
+		expect(hands(jobNamed('cdn-build'), 'cdn-build', 'upload')).toBe(true);
+		expect(hands(jobNamed('browser-cdn'), 'cdn-build', 'download')).toBe(true);
+		expect(jobNamed('browser-cdn').env?.[CDN_BUILD_SWITCH]).toBe('prebuilt');
+	});
+
+	it('compiles every shader in a job of its own, which passes again with the same shaders', () => {
+		const env = (workflow as { env?: Record<string, unknown> }).env ?? {};
+		const pattern = new RegExp(String(env.SHADER_TESTS));
+		// The pattern picks the parts of the spec and no other test, so the browser job's shards keep
+		// the test of Safari's Metal fault.
+		const spec = 'tests/image/shaders.spec.ts';
+		const titles = [
+			...readFileSync(join(ROOT, spec), 'utf8').matchAll(
+				/^\t?test\((?:'|"|`)(.+?)(?:'|"|`), async/gm,
+			),
+		].map(([, title]) => String(title));
+		expect(titles.filter((title) => pattern.test(title))).toHaveLength(1);
+		expect(titles.filter((title) => !pattern.test(title))).toHaveLength(1);
+		const testsOf = (name: string) =>
+			(jobNamed(name).steps ?? []).find(({ run }) => run?.includes('bun run test:browser'));
+		expect(testsOf('browser')?.run).toMatch(/--grep-invert "[^"]*\$SHADER_TESTS[^"]*"/);
+		expect(testsOf(SHADER_JOB)?.run).toContain('image/shaders.spec.ts --grep "$SHADER_TESTS"');
+		expect(testsOf(SHADER_JOB)?.run).toContain('--workers=1');
+		expect(jobNamed(SHADER_JOB)['timeout-minutes']).toBeLessThanOrEqual(20);
+
+		// The build job works the keys out after it builds the modules that they name.
+		const build = jobNamed('build').steps ?? [];
+		const keys = build.findIndex(({ run }) => run?.includes('tools/lib/shader-browser-passes.ts'));
+		const modules = build.findIndex(({ uses }) => uses === './.github/actions/shaders');
+		expect(modules).toBeGreaterThan(-1);
+		expect(keys).toBeGreaterThan(modules);
+
+		// A shard looks its own key up before its tests, and only a shard whose tests passed saves it.
+		// The pass holds the shard's record, which every shard hands on, so the check reads them all.
+		const steps = jobNamed(SHADER_JOB).steps ?? [];
+		const key = expression(
+			"fromJSON(needs.build.outputs.shader-browser-keys)[format('{0}', matrix.shard)]",
+		);
+		const at = (uses: string) => steps.findIndex((step) => step.uses?.startsWith(uses));
+		const run = steps.findIndex(({ run }) => run?.includes('bun run test:browser'));
+		const [restore, save] = [at('actions/cache/restore@'), at('actions/cache/save@')];
+		expect(restore).toBeLessThan(run);
+		expect(save).toBeGreaterThan(run);
+		for (const index of [restore, save])
+			expect(steps[index]?.with).toEqual({ path: SHARD_RECORDS_DIR, key });
+		for (const index of [run, save])
+			expect(steps[index]?.if).toBe("steps.passed.outputs.cache-hit != 'true'");
+
+		// A job that skips hands no record on, so the check saves a pass of its own, which the whole
+		// job's skip also needs.
+		const check = jobNamed(SHARD_CHECK).steps ?? [];
+		const checked = check.findIndex(({ uses }) => uses?.startsWith('actions/cache/save@'));
+		expect(checked).toBeGreaterThan(
+			check.findIndex(({ run }) => run?.includes('tools/check-shards.ts')),
+		);
+		expect(check[checked]?.if).toBe("needs.shader-browser.result != 'skipped'");
+		expect(check[checked]?.with?.key).toBe(
+			expression(`fromJSON(needs.build.outputs.shader-browser-keys).${CHECKED}`),
+		);
 	});
 
 	it("splits the benchmark pages' parity tests into shards that each run once", () => {
@@ -596,28 +1047,86 @@ describe("CI's workflow", () => {
 		expect(String(parts[0]?.tests)).toContain('--test build');
 	});
 
-	it('runs every shard of the shader compiler job once', () => {
-		const shards = (matrixOf('shader-compiler').include ?? []).map(({ shard }) => String(shard));
-		const count = Number(shards[0]?.split('/')[1]);
-		expect(shards).toEqual(Array.from({ length: count }, (_, i) => `${i}/${count}`));
+	it('runs every shard of the shader compiler job once, and tells the test what to compare', () => {
+		expect(COMPILER_MATRIX).toBe(expression('fromJSON(needs.passes.outputs.shader-compiler)'));
+		expect(jobNamed('passes').outputs?.['shader-compiler']).toBe(
+			expression('steps.passes.outputs.shader-compiler'),
+		);
+		for (const compare of ['sample', 'full'] as Compare[]) {
+			const parts = shaderCompilerParts(compare);
+			const count = parts.length;
+			expect(parts).toEqual(
+				oneTo(count).map((part) => ({ part, shard: `${part - 1}/${count}`, compare })),
+			);
+		}
+		// The test reads both from the job's environment (tests/build.rs), under these names.
+		const { env } = jobNamed('shader-compiler');
+		expect(env?.NULL3D_SHADER_SHARD).toBe(expression('matrix.shard'));
+		expect(env?.NULL3D_SHADER_COMPARE).toBe(expression('matrix.compare'));
+		const test = readFileSync(join(ROOT, 'crates/null3d-shaders/tests/build.rs'), 'utf8');
+		expect(test).toContain('std::env::var("NULL3D_SHADER_COMPARE")');
+		expect(test).toContain('value.trim() == "sample"');
 	});
 
-	it('runs each share of the packing test once, with a pass and a cache of its own', () => {
-		const shares = (matrixOf('shader-compiler-plugin').include ?? [])
-			.filter(({ script }) => script === 'test:shader-compiler:pack')
-			.map(({ share }) => String(share).split('/').map(Number));
-		const count = shares[0]?.[1] ?? 0;
-		expect(count).toBeGreaterThan(1);
-		expect(shares.map(([part]) => part)).toEqual(oneTo(count));
-		expect(shares.every(([, total]) => total === count)).toBe(true);
-		const steps = jobNamed('shader-compiler-plugin').steps ?? [];
-		const pass = String(steps.find(({ id }) => id === 'passed')?.with?.key);
-		const cache = steps.find(
-			({ with: given }) => given?.path === 'node_modules/.cache/null3d-shaders',
+	it('compares every build of the shader compiler on the scheduled run and a hand-started one', () => {
+		expect(compareOf('schedule')).toBe('full');
+		expect(compareOf('workflow_dispatch')).toBe('full');
+		for (const event of ['pull_request', 'push', undefined])
+			expect(compareOf(event), event).toBe('sample');
+	});
+
+	it('gives the packing test the shaders that sketch-shaders compiled, and no cache of its own', () => {
+		const PACK = 'test:shader-compiler:pack';
+		const job = jobNamed('shader-compiler-plugin');
+		const parts = (matrixOf('shader-compiler-plugin').include ?? []).map(({ script }) => script);
+		expect(parts.filter((script) => script === PACK)).toHaveLength(1);
+		expect(needsOf(job)).toContain('sketch-shaders');
+		const steps = job.steps ?? [];
+		const download = steps.find(({ with: given }) => given?.name === 'sketch-shaders');
+		expect(download?.with?.pattern).toBe('sketch-shaders-*');
+		expect(download?.if).toContain(PACK);
+		// Compiling them in this job takes longer than its limit.
+		expect(download?.['continue-on-error']).toBeUndefined();
+		// The pass is this job's one entry in the Actions cache.
+		for (const { uses, with: given } of steps)
+			if (uses?.startsWith('actions/cache')) expect(given?.path).toBe('target/passed');
+	});
+
+	it('packs the packages once, and tests them in every part of the fresh-project test', () => {
+		const pack = jobNamed('packages-pack');
+		const job = jobNamed('packages');
+		expect(commandsOf(pack).map(({ text }) => text)).toContain('bun tests/fresh-project.ts --pack');
+		expect(hands(pack, 'packed-packages', 'upload')).toBe(true);
+		const upload = pack.steps?.find(({ with: given }) => given?.name === 'packed-packages');
+		expect(upload?.with?.paths).toBe(relative(ROOT, PACKED));
+		expect(hands(job, 'packed-packages', 'download')).toBe(true);
+		expect(needsOf(job)).toContain('packages-pack');
+		// Each part of the script runs in one job of the matrix, so a new part cannot stay unrun.
+		const runs = commandsOf(job).filter(({ text }) => text.includes('tests/fresh-project.ts'));
+		expect(runs.map(({ text }) => text)).toEqual(
+			Object.keys(FRESH_PROJECT_PARTS).map((part) => `bun tests/fresh-project.ts --part ${part}`),
 		);
-		expect(pass).toContain('matrix.share');
-		expect(String(cache?.with?.key)).toContain('matrix.share');
-		expect(String(cache?.with?.['restore-keys'])).toContain('matrix.share');
+		// Both jobs read the WGSL that sketch-shaders compiled, and keep no compiled shader.
+		for (const [name, reader] of Object.entries({ 'packages-pack': pack, packages: job })) {
+			expect(needsOf(reader), name).toContain('sketch-shaders');
+			expect(hands(reader, 'sketch-shaders', 'download'), name).toBe(true);
+			for (const { uses } of reader.steps ?? [])
+				expect(uses?.startsWith('actions/cache') ?? false, name).toBe(false);
+		}
+	});
+
+	it('gives the shader compiler, size and package jobs at most 20 minutes', () => {
+		for (const name of [
+			'shader-compiler',
+			'shader-compiler-plugin',
+			'size-parts',
+			'packages-pack',
+			'packages',
+		]) {
+			const limit = jobNamed(name)['timeout-minutes'];
+			expect(limit, name).toBeNumber();
+			expect(Number(limit), name).toBeLessThanOrEqual(20);
+		}
 	});
 
 	it('runs each shard of each sharded Rust test part once', () => {
@@ -758,33 +1267,29 @@ describe("CI's workflow", () => {
 		expect(browser).not.toContain('package.json');
 	});
 
-	it('builds the packages a spec loads in every job that runs one', () => {
-		// A spec's import of a package's sub-path resolves to its built `lib` in the bare Bun loader
-		// that Playwright's runner uses, and only the pack step makes that `lib`. The browser jobs
-		// build it by hand, so a job that gains the browser action without the build fails every
-		// spec it runs at once, which is how drawn run 43336665928 lost 55 shards.
-		const runners = Object.entries(jobs).filter(([, job]) =>
-			(job.steps ?? []).some(
-				(step) =>
-					step.uses === './.github/actions/playwright-chromium' &&
-					step.with?.['cache-only'] !== 'true',
-			),
+	it("runs the specs on the packages' sources, and packs a package only for the CDN test", () => {
+		// A spec's bare import of a package resolves to its TypeScript source under the source
+		// condition, which the script that starts Playwright passes. Without the condition it resolves
+		// to the packed `lib`, which only the pack step makes, for about a minute of every job.
+		for (const folder of ['tests', 'bench']) {
+			const { scripts } = JSON.parse(readFileSync(join(ROOT, folder, 'package.json'), 'utf8')) as {
+				scripts: Record<string, string>;
+			};
+			expect(scripts.test, folder).toContain('playwright test');
+			expect(scripts.test, folder).toContain('--conditions=null3d-source');
+		}
+		const packing = Object.entries(jobs).flatMap(([name, job]) =>
+			(job.steps ?? [])
+				.filter(({ run }) => run?.includes('tools/build-package.ts'))
+				.map(({ run }) => [name, ...(run?.match(/tools\/build-package\.ts [\w-]+/g) ?? [])]),
 		);
-		expect(runners.length).toBeGreaterThan(0);
-		for (const [name, job] of runners)
-			expect(
-				(job.steps ?? []).some(
-					(step) => typeof step.run === 'string' && step.run.includes('tools/build-package.ts'),
-				),
-				name,
-			).toBe(true);
+		expect(packing).toEqual([['browser-production', 'tools/build-package.ts terrain']]);
 	});
 
 	it('makes each load build in a job of its own, which every job that serves it waits for', () => {
 		/** The load build of each job, by the folder that its command names. */
 		const loadJobs: Record<string, string> = {
 			'load-pages': 'bench-pages',
-			'load-startup-pages': 'startup-pages',
 		};
 		const builders = Object.entries(jobs).filter(([, job]) =>
 			commandsOf(job).some(({ text }) => text.includes('tests/lib/load-server.ts')),
@@ -845,16 +1350,9 @@ describe("CI's workflow", () => {
 		// It keeps no memo: a save under the run's key would take that key before the judge's save of
 		// the whole build's entries, and the cache refuses a second save under a key.
 		expect(cacheStep('size-base', 'actions/cache/save@v4')).toBeUndefined();
-		// The build job reads the same memo and picks the count of parts, which
-		// tools/lib/size-memo.ts numbers from 1, and the matrix takes it.
-		const build = jobNamed('build');
-		expect(cacheStep('build', 'actions/cache/restore@v4')?.with?.['restore-keys']).toBe(prefix);
-		const pick = (build.steps ?? []).find(({ id }) => id === 'size-parts');
-		expect(pick?.run).toContain('bun tools/lib/size-memo.ts --parts');
-		expect(build.outputs?.['size-parts']).toContain('steps.size-parts.outputs.parts');
-		expect(String(matrixOf('size-parts').part)).toContain(
-			'fromJSON(needs.build.outputs.size-parts)',
-		);
+		// The parts are always as many: a run whose memo misses most files, whatever the reason, then
+		// takes a part a quarter of the 28 minutes that one machine needs for them all.
+		expect(matrixOf('size-parts').part).toEqual(oneTo(4));
 		expect(needsOf(jobNamed('size-parts'))).toContain('build');
 	});
 
@@ -882,49 +1380,23 @@ describe("CI's workflow", () => {
 		expect(missing).toEqual([]);
 	});
 
-	it("keys the fresh project's shader cache on the inputs that its build reads", () => {
-		const cache = (jobNamed('packages').steps ?? []).find(
-			({ uses, with: given }) =>
-				uses === 'actions/cache@v4' && String(given?.path).endsWith('fresh-project-shaders'),
-		);
-		const key = String(cache?.with?.key);
-		// The build records the inputs of a project's shader compile beside the compiler: its own
-		// sources, the library modules, the templates and the engine's version. The demos and the
-		// site page decide the requests.
-		for (const input of [
-			'packages/vite-plugin/dist/shader-compiler.stamp.json',
-			'packages/engine/package.json',
-			'examples/**',
-			'tests/fresh-project.ts',
-		])
-			expect(key, input).toContain(input);
-		// An engine entry shader that the site never compiles is not an input, so its change keeps
-		// every compiled entry.
-		expect(key).not.toContain('crates/null3d-shaders');
-		expect(key).not.toContain('Cargo.lock');
-		// A broad restore reuses every entry that a changed input leaves valid.
-		expect(String(cache?.with?.['restore-keys']).trim()).toBe('fresh-project-shaders-');
-	});
-
 	it('makes git give up on a stalled transfer, so a checkout tries its fetch again', () => {
 		const env = (workflow as { env?: Record<string, unknown> }).env ?? {};
 		expect(Number(env.GIT_HTTP_LOW_SPEED_LIMIT)).toBeGreaterThan(0);
 		expect(Number(env.GIT_HTTP_LOW_SPEED_TIME)).toBeGreaterThan(0);
 	});
 
-	it('gives each download of the real-browser jobs a limit of its own and one more try', () => {
-		for (const name of ['real-browsers', 'real-browsers-prebuilt']) downloadsRetry(name);
+	it('gives each download of the real-browser job a limit of its own and one more try', () => {
+		downloadsRetry('real-browsers');
 	});
 
 	it('caps how long a real-browser runner page may send nothing, at several heartbeats', () => {
-		for (const name of ['real-browsers', 'real-browsers-prebuilt']) {
-			const runs = (jobNamed(name).steps ?? []).filter(({ run }) =>
-				run?.includes('bun tests/real-browsers.ts'),
-			);
-			expect(runs, name).toHaveLength(1);
-			const cap = Number(runs[0]?.run?.match(/--quiet-cap (\d+)/)?.[1]);
-			expect(cap, name).toBeGreaterThanOrEqual(4 * HEARTBEAT_SECONDS);
-		}
+		const runs = (jobNamed('real-browsers').steps ?? []).filter(({ run }) =>
+			run?.includes('bun tests/real-browsers.ts'),
+		);
+		expect(runs).toHaveLength(1);
+		const cap = Number(runs[0]?.run?.match(/--quiet-cap (\d+)/)?.[1]);
+		expect(cap).toBeGreaterThanOrEqual(4 * HEARTBEAT_SECONDS);
 	});
 
 	function downloadsRetry(name: string): void {
@@ -996,14 +1468,19 @@ describe("CI's workflow", () => {
 		// opened, every new push and reopened, and the marking of a draft as ready, whose draft runs
 		// skipped every job (D-446). No path filter, since ci-passed must answer each one; a
 		// documentation-only pull request skips the heavy jobs inside the run instead (D-413).
-		expect(Object.keys(workflow.on).sort()).toEqual(['pull_request', 'push', 'workflow_dispatch']);
+		expect(Object.keys(workflow.on).sort()).toEqual([
+			'pull_request',
+			'push',
+			'schedule',
+			'workflow_dispatch',
+		]);
 		expect(workflow.on.push?.branches).toEqual(['main']);
 		expect(workflow.on.pull_request).toEqual({
 			branches: ['main'],
 			types: ['opened', 'synchronize', 'reopened', 'ready_for_review'],
 		});
-		// Each pull request has one group and main has one, and a run started by hand a group of its
-		// own, so no push cancels or replaces it.
+		// Each pull request has one group and main has one, and a run started by hand or by the
+		// schedule a group of its own, so no push cancels or replaces it.
 		expect(workflow.concurrency.group).toBe(
 			`ci-${expression("github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.event_name == 'push' && 'main' || github.run_id")}`,
 		);
@@ -1039,7 +1516,7 @@ describe("CI's workflow", () => {
 			default: false,
 		});
 		const asked = expression("inputs['drawn-images'] && '1' || ''");
-		for (const name of ['browser', 'browser-heavy', 'browser-city']) {
+		for (const name of ['browser', 'browser-city']) {
 			const step = (jobNamed(name).steps ?? []).find(({ run }) =>
 				run?.includes('bun run test:browser'),
 			);
@@ -1055,7 +1532,6 @@ describe("CI's workflow", () => {
 		const afterFailure = expression("always() && inputs['drawn-images']");
 		for (const [job, part] of [
 			['browser', `browser-shard-${expression('matrix.shard')}`],
-			['browser-heavy', `heavy-shard-${expression('matrix.shard')}`],
 			['browser-city', 'city'],
 		] as const) {
 			const step = drawnUpload(jobNamed(job));
@@ -1069,7 +1545,7 @@ describe("CI's workflow", () => {
 
 	it('leaves the drawings out of the failure upload, so one image never arrives twice', () => {
 		// The review accepts each reference once, and it refuses two candidates that would write it.
-		for (const name of ['browser', 'browser-heavy', 'browser-city']) {
+		for (const name of ['browser', 'browser-city']) {
 			const failure = (jobNamed(name).steps ?? []).find(
 				({ uses, if: condition }) =>
 					uses === 'actions/upload-artifact@v4' && condition === 'failure()',
@@ -1078,11 +1554,12 @@ describe("CI's workflow", () => {
 		}
 	});
 
-	it('cancels a run in progress on a newer push, and never a run started by hand', () => {
+	it('cancels a run in progress on a newer push, and never one started by hand or the schedule', () => {
 		// A newer push to a pull request, or to main, holds every change of the older one, so only the
-		// newest run's result counts. A run started by hand asks for that run's own result.
+		// newest run's result counts. A run started by hand asks for that run's own result, and the
+		// weekly run is the one full test of the week that a merge must not end.
 		expect(workflow.concurrency['cancel-in-progress']).toBe(
-			expression("github.event_name != 'workflow_dispatch'"),
+			expression("github.event_name == 'pull_request' || github.event_name == 'push'"),
 		);
 	});
 
@@ -1135,7 +1612,7 @@ describe("CI's workflow", () => {
 			`sketch-shaders-${expression('steps.keys.outputs.part')}`,
 		]);
 		const pages =
-			/\b(?:test:browser|test:bench|bench:allocation|tests\/real-browsers\.ts|tests\/lib\/load-server\.ts)\b/;
+			/\b(?:test:browser(?!-)|test:bench|bench:allocation|tests\/real-browsers\.ts|tests\/lib\/load-server\.ts)\b/;
 		const serving = Object.entries(jobs).filter(([, job]) =>
 			(job.steps ?? []).some(({ run }) => run !== undefined && pages.test(run)),
 		);
@@ -1219,25 +1696,44 @@ describe("CI's workflow", () => {
 		expect(missing).toEqual([]);
 	});
 
-	it("keys the Rust tests' built binaries on the files of their key that the build reads", () => {
-		// The join tests read the engine's effect joiner when they run, and no crate compiles it in,
-		// so a change to it alone runs the tests again on the binaries that the cache holds. Only the
-		// join tests name the joiner, which also keeps out a build script that reads it, and they
-		// include no text of it. An include can span lines, as rustfmt writes a long one.
-		const joiner = 'packages/engine/src/gpu/effect-joiner.ts';
-		const hashes = passHashGlobs();
-		const workspace = hashes.get('rust-workspace') ?? [];
-		expect(workspace).toContain(joiner);
-		expect(hashes.get('rust-test-build')).toEqual(workspace.filter((glob) => glob !== joiner));
-		const naming = filesBelow('crates')
-			.filter((path) => path.endsWith('.rs'))
-			.map((path) => ({ path, text: readFileSync(join(ROOT, path), 'utf8') }))
-			.filter(({ text }) => text.includes('effect-joiner'));
-		expect(naming.map(({ path }) => path)).toEqual(['crates/null3d-shaders/tests/pieces.rs']);
-		const included = naming.filter(({ text }) =>
-			/include_(?:str|bytes)!\s*\([^;]*effect-joiner/.test(text),
+	it('gives every part of the Rust tests one cache of the built dependencies, which one part saves', () => {
+		// A cache of the whole target folder reached 16 GB: each part took 5 to 9 minutes to restore
+		// it and then compiled for as long as with no cache.
+		const steps = jobNamed('rust-tests').steps ?? [];
+		for (const { uses, with: given } of steps)
+			if (uses?.startsWith('actions/cache')) expect(given?.path).toBe('target/passed');
+		const caches = steps.filter(({ uses }) => uses?.startsWith('Swatinem/rust-cache@'));
+		expect(caches).toHaveLength(1);
+		const given = caches[0]?.with ?? {};
+		expect(String(given['shared-key'])).not.toBe('');
+		expect(String(given['shared-key'])).not.toContain('matrix.');
+		expect(given['cache-targets']).toBeUndefined();
+		const saver = /matrix\.id == '([\w-]+)'/.exec(String(given['save-if']))?.[1];
+		const parts = combinations(jobNamed('rust-tests'));
+		expect(parts.filter(({ id }) => id === saver)).toHaveLength(1);
+	});
+
+	it('deals the Rust tests to parts that hold every share once', () => {
+		const shares = combinations(jobNamed('rust-tests')).flatMap(({ partition }) =>
+			partition === undefined ? [] : [String(partition)],
 		);
-		expect(included.map(({ path }) => path)).toEqual([]);
+		expect(shares).toEqual(oneTo(shares.length).map((part) => `count:${part}/${shares.length}`));
+	});
+
+	it("searches the caches of any compiler in a step of its own, after main's of this one", () => {
+		const files = ['.github/actions/shaders/action.yml', '.github/workflows/ci.yml'];
+		for (const file of files) {
+			const text = readFileSync(join(ROOT, file), 'utf8');
+			const parsed = Bun.YAML.parse(text) as { runs?: { steps: Step[] }; jobs?: typeof jobs };
+			const steps = parsed.runs?.steps ?? parsed.jobs?.['shader-entries']?.steps ?? [];
+			const keys = (step: Step) => String(step.with?.['restore-keys'] ?? '');
+			const any = steps.filter((step) => keys(step).includes('any-stamp-keys'));
+			expect(any).toHaveLength(1);
+			expect(keys(any[0] as Step)).not.toContain('.stamp-keys');
+			const first = steps.find((step) => keys(step).includes('.stamp-keys'));
+			expect(steps.indexOf(first as Step)).toBeLessThan(steps.indexOf(any[0] as Step));
+			expect(any[0]?.if).toContain(`steps.${first?.id}.outputs.cache-matched-key == ''`);
+		}
 	});
 
 	it('saves no cache under a key that a restore of its job or its shared action found', () => {
@@ -1277,7 +1773,7 @@ describe("CI's workflow", () => {
 	});
 
 	it('counts the rule that skips a save only where each branch of its condition holds it', () => {
-		const key = 'rust-test-target-1';
+		const key = 'built-files-1';
 		const restore: Step = { id: 'target', uses: 'actions/cache/restore@v4', with: { key } };
 		const listed = (condition: string) =>
 			unguardedSaves({
@@ -1308,7 +1804,7 @@ describe("CI's workflow", () => {
 	});
 
 	it('pairs a save with the restore of its key in each form that the workflow writes a key', () => {
-		const key = `rust-test-target-${expression('needs.passes.outputs.rust-test-build')}-${expression('matrix.id')}`;
+		const key = `built-files-${expression('needs.passes.outputs.build')}-${expression('matrix.id')}`;
 		const forms = {
 			'the same text': key,
 			'the restore step output': expression('steps.target.outputs.cache-primary-key'),
@@ -1316,7 +1812,7 @@ describe("CI's workflow", () => {
 			'a variable of the job': expression('env.TARGET_KEY'),
 			'a variable of the workflow': expression('env.WORKFLOW_KEY'),
 			'a key that format() builds': expression(
-				"format('rust-test-target-{0}-{1}', needs.passes.outputs.rust-test-build, matrix.id)",
+				"format('built-files-{0}-{1}', needs.passes.outputs.build, matrix.id)",
 			),
 			'a part that one branch leaves out': `${key}${expression("failure() && format('-partial-{0}', github.run_attempt) || ''")}`,
 		};
@@ -1356,7 +1852,7 @@ describe("CI's workflow", () => {
 			const sparse = String(checkout.with?.['sparse-checkout'] ?? '');
 			expect(sparse, name).toContain(`!/${references}/`);
 			// The browser tests read the software GPU's set, and real browsers the real GPU's.
-			if (name.startsWith('browser') || name === 'showcase')
+			if (name.startsWith('browser'))
 				expect(sparse, name).not.toContain(`!/${references}/chromium-swiftshader/`);
 			if (name === 'real-browsers')
 				expect(sparse, name).not.toContain(`!/${references}/chrome-real-gpu/`);

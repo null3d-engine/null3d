@@ -257,6 +257,56 @@ describe('a SwiftShader reference', () => {
 	});
 });
 
+describe("a SwiftShader reference that strays from the real GPU's pictures", () => {
+	const tests: readonly ImageTest[] = [
+		{ name: 'sky', page: 'pages/sky.html', size: [2, 1], tiers: ['webgpu', 'webgl2'] },
+	];
+	const [onWebGpu, onWebGl2] = imageRuns(tests) as [
+		ReturnType<typeof imageRuns>[number],
+		ReturnType<typeof imageRuns>[number],
+	];
+	const accept = (options = {}) =>
+		acceptCandidates(
+			readCandidates(dirs.candidates).filter((c) => c.drawnIn === 'chromium-swiftshader'),
+			dirs.references,
+			undefined,
+			{ ciRun: '7', record: join(dirs.references, '..', 'local-references.json'), ...options },
+		);
+	const file = (tier: string) => join(dirs.references, `chromium-swiftshader/${tier}/sky.png`);
+	beforeEach(() => {
+		for (const tier of ['webgpu', 'webgl2'])
+			writePng(join(dirs.references, `chrome-real-gpu/${tier}/sky.png`), image(10));
+	});
+
+	it('is refused with the picture that it differs from, though CI drew it', () => {
+		compareWithReference(onWebGpu, SWIFT, image(12), dirs);
+		compareWithReference(onWebGl2, SWIFT, image(90), dirs);
+		const { written, refused } = accept();
+		expect(written).toEqual([]);
+		expect(refused.map((line) => line.split(':')[0])).toEqual([
+			'sky on webgpu, drawn in chromium-swiftshader',
+			'sky on webgl2, drawn in chromium-swiftshader',
+		]);
+		expect(refused[1]).toContain('tests/image/software-differences.ts');
+		expect(existsSync(file('webgl2'))).toBe(false);
+	});
+
+	it('is refused against the references that stay', () => {
+		writePng(file('webgpu'), image(10));
+		compareWithReference(onWebGl2, SWIFT, image(90), dirs);
+		expect(accept().refused).toHaveLength(1);
+	});
+
+	it('is accepted when the tiers agree, or when the difference is on record', () => {
+		compareWithReference(onWebGpu, SWIFT, image(90), dirs);
+		compareWithReference(onWebGl2, SWIFT, image(91), dirs);
+		expect(accept().written).toHaveLength(2);
+		compareWithReference(onWebGl2, SWIFT, image(10), dirs);
+		const differences = [{ tests: ['sky'], atMost: 60, reason: 'measured' }];
+		expect(accept({ differences }).written).toHaveLength(1);
+	});
+});
+
 describe('parseReviewArgs', () => {
 	it('reads what to accept and where the images are', () => {
 		expect(parseReviewArgs([])).toEqual({});

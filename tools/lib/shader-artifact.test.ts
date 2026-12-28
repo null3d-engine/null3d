@@ -107,16 +107,40 @@ describe('the shader archive', () => {
 		await expect(unpackShaderArchive(root, archive)).rejects.toThrow();
 	});
 
-	it('reports the module data it has taken in, up to the size of the set', async () => {
-		const big = 'x'.repeat(3 << 20);
+	it('ends the archive with the last piece when the pieces fill the tar exactly', async () => {
+		const root = fixture({ 'shaders.ts': 'export {};\n'.repeat(500) });
+		const archive = join(root, 'out.tar.br');
+		await createShaderArchive(root, archive);
+		const { length } = brotliDecompressSync(readFileSync(archive));
+		const whole = readFileSync(archive);
+		for (const count of [1, 2]) {
+			const reports: number[] = [];
+			await createShaderArchive(root, archive, (done) => reports.push(done), length / count);
+			expect(reports).toEqual(count === 1 ? [length] : [length / 2, length]);
+			// One piece gives the archive that the usual size gives, with no byte after its end.
+			if (count === 1) expect(readFileSync(archive)).toEqual(whole);
+		}
+	});
+
+	it('packs in pieces that join into one archive, and reports each piece', async () => {
+		const big = Array.from(
+			{ length: 1 << 16 },
+			(_, line) => `const v${line} = ${line * 7919};\n`,
+		).join('');
 		const root = fixture({ 'shaders.ts': big, 'shaders-wgsl.js': 'export {};\n' });
-		const total = big.length + 'export {};\n'.length;
 		const reports: [number, number][] = [];
-		await createShaderArchive(root, join(root, 'out.tar.br'), (done, of) => {
-			reports.push([done, of]);
-		});
+		const archive = join(root, 'out.tar.br');
+		// The piece's size is no multiple of a tar block, so the cuts fall anywhere in the data.
+		const piece = 300_007;
+		await createShaderArchive(root, archive, (done, of) => reports.push([done, of]), piece);
+		const tar = brotliDecompressSync(readFileSync(archive));
+		expect(reports).toHaveLength(Math.ceil(tar.length / piece));
 		expect(reports.length).toBeGreaterThan(2);
+		const total = tar.length;
 		expect(reports.every(([, of]) => of === total)).toBe(true);
+		const copy = fixture({});
+		await unpackShaderArchive(copy, archive);
+		expect(readFileSync(join(copy, MODULE_DIR, 'shaders.ts'), 'utf8')).toBe(big);
 		const dones = reports.map(([done]) => done);
 		expect(dones).toEqual([...dones].sort((a, b) => a - b));
 		expect(dones.at(-1)).toBe(total);

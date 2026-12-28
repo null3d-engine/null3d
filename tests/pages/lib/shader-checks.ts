@@ -4,12 +4,12 @@
 // to it, and the page lists it as removed. Each WGSL module must compile in WebGPU when the browser
 // has it. Failures carry the browser's info logs. A link that fails with Safari's random Metal
 // fault is done once more, as the engine does, and the program is listed as linked again.
+import type { GlslProgram } from '../../../packages/engine/src/generated/shaders';
 import {
 	declaresUniform,
-	type GlslProgram,
 	METAL_FAULT,
 	RELINK_TAIL,
-} from '@null3d/engine/internal';
+} from '../../../packages/engine/src/gpu/webgl2/program-checks';
 import { expectEnd, progress } from './result';
 import { expectedEndSeconds } from './runner-rules';
 import { MULTI_DRAW_EXTENSION, NO_MULTI_DRAW } from './shader-list';

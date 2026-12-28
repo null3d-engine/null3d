@@ -1,9 +1,9 @@
 import { afterAll, describe, expect, it } from 'bun:test';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { availableParallelism, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { scaledBudget } from '../../../tests/lib/run-budget.ts';
-import { moduleShare, wgslModules } from '../../../tools/lib/wgsl-modules';
+import { moduleCompiles, wgslModules } from '../../../tools/lib/wgsl-modules';
 import { CompilerPool } from './compile-pool';
 import { buildSets, importOf, listedSetModule, loadBuilds, setModule } from './material-builds';
 import {
@@ -26,7 +26,6 @@ import type {
 	GlslProgram,
 	ShaderVariant,
 } from './shader-types';
-import { compileLiteral, compileWgslFile, findTaggedWgsl } from './wgsl';
 
 /** Library text that every build shares, as the engine's standard material's builds do. */
 const LIBRARY = Array.from(
@@ -73,8 +72,8 @@ function material(variants: number): CompiledMaterial {
 		baseColor: true,
 		objectIds: false,
 		sceneDepth: false,
-		alpha: false,
 		shapesDepth: false,
+		alpha: false,
 	};
 }
 
@@ -359,31 +358,23 @@ describe('listedSetModule', () => {
 const COMPILES = process.env.NULL3D_SHADER_COMPILER !== undefined;
 
 /**
- * The share of the repository's modules that this run compiles, `k/n` for part k of n, as CI's
- * parts of the test take them, or every module without it.
+ * The time that the test may take with an empty cache. CI's job reads every shader from the cache, and
+ * packs them in a few minutes. Compiling every module took CI's machines 28 minutes in all.
  */
-const SHARE = process.env.NULL3D_PACK_SHARE || undefined;
-
-/** The parts that the modules split into, 1 without a share. */
-const PARTS = SHARE ? Number(SHARE.split('/')[1]) : 1;
+const COMPILE_ALL_MS = scaledBudget(2_400_000);
 
 /**
- * The time that compiling every module of the repository may take on a CI runner. A part holds
- * more build weight since the Creek and Island work added its modules: 61.4 against 42.1, so a
- * part that took up to 7.1 minutes on main's cache takes up to about 10.5 minutes cold.
+ * The compiled shaders of the module at `path` from `root`, as the plugin compiles them. Shaders that
+ * do not compile are left out.
  */
-const COMPILE_ALL_MS = scaledBudget(900_000);
-
-/** A module's compiled shaders, as the plugin compiles them. Shaders that do not compile are left out. */
-async function compiledShaders(file: string, compiler: ShaderCompiler): Promise<CompiledWgsl[]> {
-	const code = readFileSync(file, 'utf8');
-	const compiled = file.endsWith('.wgsl')
-		? [await compileWgslFile(file, file, code, compiler)]
-		: await Promise.all(
-				findTaggedWgsl(code, file).map((literal) =>
-					compileLiteral(literal, code, file, file, compiler),
-				),
-			);
+async function compiledShaders(
+	root: string,
+	path: string,
+	compiler: ShaderCompiler,
+): Promise<CompiledWgsl[]> {
+	const compiled = await Promise.all(
+		moduleCompiles(root, path).map((compile) => compile(compiler)),
+	);
 	return compiled.flatMap((result) => ('shader' in result ? [result.shader] : []));
 }
 
@@ -410,7 +401,7 @@ describe.skipIf(!COMPILES)('ShaderPack with the compiler', () => {
 			let shaders = 0;
 			const start = performance.now();
 			const check = async (file: string) => {
-				const values = await compiledShaders(join(root, file), compiler);
+				const values = await compiledShaders(root, file, compiler);
 				// Modules that show a compile error, such as the error tests' sketches, carry no shader.
 				if (values.length > 0) {
 					const pack = new ShaderPack();
@@ -426,10 +417,17 @@ describe.skipIf(!COMPILES)('ShaderPack with the compiler', () => {
 				const seconds = ((performance.now() - start) / 1000).toFixed(1);
 				console.log(`${seconds} s: ${file}, ${values.length} shaders`);
 			};
-			const modules = moduleShare(wgslModules(root), SHARE);
+			const modules = wgslModules(root);
 			for (const file of modules) open.add(file);
-			await Promise.all(modules.map(check));
-			expect(shaders).toBeGreaterThan(Math.floor(30 / PARTS));
+			// A few at a time: a material's shaders are megabytes, and a full cache gives every
+			// module's at once, which would fill the memory of a CI runner.
+			const waiting = modules.values();
+			await Promise.all(
+				Array.from({ length: availableParallelism() }, async () => {
+					for (const file of waiting) await check(file);
+				}),
+			);
+			expect(shaders).toBeGreaterThan(30);
 			console.log(
 				`${shaders} compiled shaders: ${(full / 1e6).toFixed(1)} MB in full, ${(packed / 1e6).toFixed(1)} MB packed`,
 			);

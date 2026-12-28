@@ -44,7 +44,18 @@ runs:
         restore-keys: |
           ${{ steps.keys.outputs.branch-keys }}
           ${{ steps.keys.outputs.stamp-keys }}
-          ${{ steps.keys.outputs.any-stamp-keys }}
+    # A step of its own: GitHub tries every key in the branch's caches before it looks in main's, so
+    # in one step a branch's cache of another compiler would hide main's cache of this one. The key
+    # is the prefix itself, which no cache is saved under, so this step never finds an exact one.
+    - uses: actions/cache/restore@v4
+      id: restore-any
+      if: steps.restore.outputs.cache-matched-key == ''
+      with:
+        path: |
+          ${{ steps.keys.outputs.modules-dir }}
+          ${{ steps.keys.outputs.entries-dir }}
+        key: ${{ steps.keys.outputs.any-stamp-keys }}
+        restore-keys: ${{ steps.keys.outputs.any-stamp-keys }}
     - id: program
       shell: bash
       # A build first looks for the compiler's program in the source stamp's folder, and compiles
@@ -83,7 +94,7 @@ runs:
       env:
         STARTED: ${{ steps.keys.outputs.started }}
         OUTCOME: ${{ steps.build.outcome }}
-        RESTORED: ${{ steps.restore.outputs.cache-matched-key }}
+        RESTORED: ${{ steps.restore.outputs.cache-matched-key || steps.restore-any.outputs.cache-matched-key }}
         PROGRAM_KEPT: ${{ steps.program.outputs.kept }}
         ENTRIES: ${{ steps.folder.outputs.folder }}
         MODULES: ${{ steps.set-folder.outputs.folder || steps.keys.outputs.modules-dir }}

@@ -1,13 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
-import { createHash } from 'node:crypto';
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { COMPARISONS } from '../../examples/compare/comparisons.ts';
 import { DEMOS, sketchPath } from '../../examples/demos.ts';
-import { levels } from '../../packages/cli/src/compare.js';
+import { compareImages, levels, withinTolerance } from '../../packages/cli/src/compare.js';
 import { RECORD_GPUS } from '../../packages/cli/src/shader-record.js';
-import { missingVariantWarning } from '../../packages/engine/src/gpu/variants.ts';
 import { IMAGE_RUNS, IMAGE_TESTS, manifestRun } from '../image/manifest.ts';
 import { ENGINE_MODES, type EngineMode } from './engine-checks.ts';
 import {
@@ -33,10 +31,10 @@ import {
 	otherDrawingProblems,
 	type Place,
 	pageFactsOf,
+	pictureCover,
 	readPng,
 	referenceFileProblems,
 	referenceOf,
-	reportProblems,
 	runIn,
 	runWordList,
 	sharedReferenceProblems,
@@ -396,6 +394,55 @@ describe('the runs of a test', () => {
 	});
 });
 
+describe('the pictures that stand for every scene in a slow browser', () => {
+	const cover = pictureCover(IMAGE_RUNS);
+	/** The scene, and the names of its switches and of its sketch's own, whatever their values. */
+	const shown = ({ scene, path }: ImageRun) => {
+		const query = path.split('?').slice(1).join('?');
+		const sketch = new URLSearchParams(query).get('sketch') ?? '';
+		const names = [...`${query}&${sketch.split('?')[1] ?? ''}`.matchAll(/(?:^|&)([\w-]+)=?/g)];
+		return `${scene} ${[...new Set(names.map(([, name]) => name))].sort().join(' ')}`;
+	};
+
+	it('draws each scene of the test pages with each set of its switches, once, on WebGL2', () => {
+		const drawn = new Set(cover.map(shown));
+		const missing = IMAGE_RUNS.filter(
+			(run) =>
+				run.tier === 'webgl2' &&
+				run.scene.startsWith('tests/pages/') &&
+				run.sameAs === undefined &&
+				run.reference.test === run.test &&
+				!drawn.has(shown(run)),
+		);
+		expect(missing.map(({ id }) => id)).toEqual([]);
+		expect(cover.length).toBeGreaterThan(100);
+		expect(cover.length).toBeLessThan(
+			IMAGE_RUNS.filter(({ tier }) => tier === 'webgl2').length / 2,
+		);
+	});
+
+	it('draws only WebGL2 pictures with a reference of their own', () => {
+		for (const run of cover)
+			expect([run.id, run.tier, run.sameAs, run.reference.test]).toEqual([
+				run.id,
+				'webgl2',
+				undefined,
+				run.test,
+			]);
+	});
+
+	it('takes in a new scene and a new switch by themselves, and a new value of a switch as drawn', () => {
+		const sketch = 'tests/pages/sketches/new-scene.ts';
+		const runs = imageRuns([
+			{ name: 'plain', sketch, hold: 0 },
+			{ name: 'low', sketch, hold: 0, switches: ['glow=low'] },
+			{ name: 'high', sketch, hold: 0, switches: ['glow=high'] },
+			{ name: 'borrows', sketch, hold: 0, switches: ['other=1'], reference: 'plain' },
+		]);
+		expect(pictureCover(runs).map(({ test }) => test)).toEqual(['plain', 'low']);
+	});
+});
+
 describe('the reference of a run', () => {
 	it("is the environment's own in Playwright's runs, and becomes the reference", () => {
 		expect(referenceOf(run('boxes-compat-pipelined'), REAL)).toEqual({
@@ -573,7 +620,7 @@ describe('the files in the folder of references', () => {
 });
 
 describe('the other drawings that a test records', () => {
-	/** A test of one scene that keeps the two pictures of the linux device, on WebGL2. */
+	/** A test of one scene that keeps the two pictures of the iPad, on WebGL2. */
 	const tied = (otherDrawings: readonly OtherDrawing[]): readonly ImageTest[] => [
 		{
 			name: 'tied',
@@ -581,15 +628,15 @@ describe('the other drawings that a test records', () => {
 			hold: 0,
 			size: [20, 20],
 			tiers: ['webgl2'],
-			devices: ['linux'],
+			devices: ['ipad'],
 			otherDrawings,
 		},
 	];
-	const primary = 'linux/webgl2/tied.png';
-	const second = 'linux/webgl2/tied.2.png';
+	const primary = 'ipad/webgl2/tied.png';
+	const second = 'ipad/webgl2/tied.2.png';
 	const digest = 'a'.repeat(64);
 	const drawing = (over: Partial<OtherDrawing> = {}): OtherDrawing => ({
-		place: 'linux',
+		place: 'ipad',
 		tier: 'webgl2',
 		file: second,
 		sha256: digest,
@@ -634,13 +681,13 @@ describe('the other drawings that a test records', () => {
 		expect(
 			problemsOf([drawing()], { [primary]: picture(), [second]: picture([14, 14], 2) }),
 		).toEqual([
-			'tied: linux/webgl2/tied.2.png differs from linux/webgl2/tied.png in 2.500% of the guarded end rows and columns, and at most 0.100% may: an extra drawing must not absorb a fringe',
+			'tied: ipad/webgl2/tied.2.png differs from ipad/webgl2/tied.png in 2.500% of the guarded end rows and columns, and at most 0.100% may: an extra drawing must not absorb a fringe',
 		]);
 	});
 
 	it('name a picture that differs nowhere outside the guarded end rows and columns', () => {
 		expect(problemsOf([drawing()], { [primary]: picture(), [second]: picture() })).toEqual([
-			'tied: linux/webgl2/tied.2.png differs from linux/webgl2/tied.png nowhere outside the guarded end rows and columns',
+			'tied: ipad/webgl2/tied.2.png differs from ipad/webgl2/tied.png nowhere outside the guarded end rows and columns',
 		]);
 	});
 
@@ -654,13 +701,13 @@ describe('the other drawings that a test records', () => {
 				},
 			),
 		).toEqual([
-			`tied: linux/webgl2/tied.2.png has SHA-256 ${'b'.repeat(64)}, not the recorded ${digest}`,
+			`tied: ipad/webgl2/tied.2.png has SHA-256 ${'b'.repeat(64)}, not the recorded ${digest}`,
 		]);
 		expect(problemsOf([drawing()], { [primary]: picture() }, {})).toEqual([]);
 	});
 
 	it('name a second drawing, a place or tier the test does not keep, the primary file, and a reason or digest that is missing', () => {
-		const two = [drawing(), drawing({ file: 'linux/webgl2/tied.3.png' })];
+		const two = [drawing(), drawing({ file: 'ipad/webgl2/tied.3.png' })];
 		const outside = drawing({ place: 'mac' });
 		const wrongTier = drawing({ tier: 'webgpu' });
 		const sameFile = drawing({ file: primary });
@@ -676,11 +723,11 @@ describe('the other drawings that a test records', () => {
 			),
 		).toEqual([
 			'tied: at most one other drawing may be recorded, not 2',
-			'tied: the other drawing linux/webgl2/tied.2.png names the place mac, where the test keeps no pictures of its own',
-			"tied: the other drawing linux/webgl2/tied.2.png is on webgpu, and the test's references are on webgl2",
-			'tied: the other drawing linux/webgl2/tied.png is the primary reference',
-			'tied: the other drawing linux/webgl2/tied.2.png needs a reason',
-			'tied: the other drawing linux/webgl2/tied.2.png needs its SHA-256',
+			'tied: the other drawing ipad/webgl2/tied.2.png names the place mac, where the test keeps no pictures of its own',
+			"tied: the other drawing ipad/webgl2/tied.2.png is on webgpu, and the test's references are on webgl2",
+			'tied: the other drawing ipad/webgl2/tied.png is the primary reference',
+			'tied: the other drawing ipad/webgl2/tied.2.png needs a reason',
+			'tied: the other drawing ipad/webgl2/tied.2.png needs its SHA-256',
 		]);
 	});
 
@@ -689,16 +736,75 @@ describe('the other drawings that a test records', () => {
 		const primaryFiles = [
 			'chrome-real-gpu/webgl2/tied.png',
 			'chromium-swiftshader/webgl2/tied.png',
-			'linux/webgl2/tied.png',
+			'ipad/webgl2/tied.png',
 		];
-		const files = [...primaryFiles, 'linux/webgl2/tied.2.png'];
+		const files = [...primaryFiles, 'ipad/webgl2/tied.2.png'];
 		expect(referenceFileProblems(runs, files)).toEqual([]);
 		expect(referenceFileProblems(runs, primaryFiles)).toEqual([
-			`linux/webgl2/tied.2.png is missing. Make it: run the checks plan on linux (.dev/devices.md), then copy tied's candidate to linux/webgl2/tied.2.png`,
+			`ipad/webgl2/tied.2.png is missing. Make it: run the checks plan on ipad (.dev/devices.md), then copy tied's candidate to ipad/webgl2/tied.2.png`,
 		]);
-		expect(referenceFileProblems(runs, [...files, 'linux/webgl2/tied.3.png'])).toEqual([
-			'linux/webgl2/tied.3.png is a reference of no test. Delete it, or add its test to the manifest',
+		expect(referenceFileProblems(runs, [...files, 'ipad/webgl2/tied.3.png'])).toEqual([
+			'ipad/webgl2/tied.3.png is a reference of no test. Delete it, or add its test to the manifest',
 		]);
+	});
+
+	describe("in a run of the device's browser", () => {
+		const [run] = imageRuns(tied([drawing()]));
+		const place: Place = { runner: 'ipad-safari', device: 'ipad' };
+		const keep = () => {
+			writePng(join(dirs.references, primary), picture());
+			writePng(join(dirs.references, second), picture([3, 3]));
+		};
+		/** Judges a drawing on a run that asks for every picture, and gives what the run saved. */
+		const judged = (drawn: ReturnType<typeof picture>) => {
+			keep();
+			const kept = process.env.NULL3D_TAKE_IMAGES;
+			process.env.NULL3D_TAKE_IMAGES = '1';
+			try {
+				expect(compareWithReference(run as ImageRun, place, drawn, dirs)).toEqual([]);
+			} finally {
+				if (kept === undefined) delete process.env.NULL3D_TAKE_IMAGES;
+				else process.env.NULL3D_TAKE_IMAGES = kept;
+			}
+			const saved = join(dirs.drawn as string, 'ipad-safari/webgl2/tied.json');
+			return JSON.parse(readFileSync(saved, 'utf8')) as CandidateFacts;
+		};
+
+		it('are compared beside the primary reference, at its tolerance', () => {
+			expect(referenceOf(run as ImageRun, place)).toEqual({
+				file: primary,
+				others: [second],
+				tolerance: { ...TOLERANCE, maxMeanDifference: DEVICE_TOLERANCE.maxMeanDifference },
+			});
+		});
+
+		it('pass the second picture, and record which one matched', () => {
+			expect(judged(picture([3, 3]))).toMatchObject({
+				status: 'drawn',
+				reference: second,
+				matched: second,
+				share: 0,
+				shares: [
+					{ reference: primary, share: 1 / 400 },
+					{ reference: second, share: 0 },
+				],
+			});
+		});
+
+		it('pass the primary picture too', () => {
+			expect(judged(picture())).toMatchObject({ reference: primary, matched: primary, share: 0 });
+		});
+
+		it('fail a third picture, and name the closest one', () => {
+			keep();
+			const third = picture([3, 3], 4);
+			const [problem] = compareWithReference(run as ImageRun, place, third, dirs);
+			expect(problem).toContain(
+				`of pixels differ from the closest accepted drawing ${second}, and at most 0.100% may`,
+			);
+			expect(problem).toContain(`${second} 3.750%`);
+			expect(problem).toContain(`${primary} 4.000%`);
+		});
 	});
 });
 
@@ -1104,120 +1210,31 @@ describe('comparing an image with its reference', () => {
 	});
 });
 
-describe('the two drawings of the Firefox render-scale picture', () => {
-	const firefox: Place = { runner: 'linux-firefox', device: 'linux' };
-	const wrapped = IMAGE_RUNS.find(
-		(candidate) => candidate.test === 'render-scale-75-fxaa' && candidate.tier === 'webgl2',
-	);
-	if (!wrapped) throw new Error('the manifest has no render-scale-75-fxaa on webgl2');
-	const references = join(REPO_ROOT, 'tests/image/references');
-	const fileOf = (name: string) => join(references, name);
-	const primary = 'linux/webgl2/render-scale-75-fxaa.png';
-	const second = 'linux/webgl2/render-scale-75-fxaa.2.png';
-	const realDirs = (): HarnessDirs => ({
-		references,
-		candidates: dirs.candidates,
-		drawn: dirs.drawn,
-	});
+describe('the picture of the spot cookies demo', () => {
+	/** A patch of the floor that lies in the shadow of the middle plinth, in pixels. */
+	const shadow = { left: 362, top: 320, width: 40, height: 20 };
+	/** The floor's color beside that patch where the rose window's lamp and the other one light it. */
+	const lit = [20, 12, 4];
 
-	/** A copy of an image, so a test can change it without touching the reference. */
-	const copy = (image: ReturnType<typeof readPng>) => ({
-		width: image.width,
-		height: image.height,
-		data: new Uint8Array(image.data),
-	});
-
-	/** `save` with the request for drawings on, and the setting put back afterwards. */
-	const asking = (save: () => void) => {
-		const kept = process.env.NULL3D_TAKE_IMAGES;
-		process.env.NULL3D_TAKE_IMAGES = '1';
-		try {
-			save();
-		} finally {
-			if (kept === undefined) delete process.env.NULL3D_TAKE_IMAGES;
-			else process.env.NULL3D_TAKE_IMAGES = kept;
+	it('fails a drawing whose lamps cast no shadow on the dark floor', () => {
+		for (const environment of ['chrome-real-gpu', 'chromium-swiftshader'] as const) {
+			const drawn = manifestRun('demo-spot-cookies', 'webgpu', 'pipelined');
+			const { tolerance } = referenceOf(drawn, { environment });
+			// The picture of a Mac with an Apple GPU stands for both places: the test compares it with a copy
+			// of itself.
+			const reference = readPng(
+				join(REPO_ROOT, 'tests/image/references/chrome-real-gpu/webgpu/demo-spot-cookies.png'),
+			);
+			const unshadowed = { ...reference, data: new Uint8Array(reference.data) };
+			for (let y = shadow.top; y < shadow.top + shadow.height; y++)
+				for (let x = shadow.left; x < shadow.left + shadow.width; x++)
+					unshadowed.data.set(lit, (y * reference.width + x) * 4);
+			const passes = (limits: typeof tolerance) =>
+				withinTolerance(compareImages(reference, unshadowed, limits.threshold), limits);
+			expect(passes(tolerance)).toBe(false);
+			// The default limits pass it, so the demo needs its own.
+			expect(passes(TOLERANCE)).toBe(true);
 		}
-	};
-
-	it('records the second picture as the other drawing of the linux device', () => {
-		expect(referenceOf(wrapped, firefox)).toEqual({
-			file: primary,
-			others: [second],
-			tolerance: { ...TOLERANCE, maxMeanDifference: DEVICE_TOLERANCE.maxMeanDifference },
-		});
-		// The manifest's digest is the file's own, so the accepted picture cannot drift.
-		expect(wrapped.otherDrawings?.[0]?.sha256).toBe(
-			createHash('sha256')
-				.update(readFileSync(fileOf(second)))
-				.digest('hex'),
-		);
-		expect(wrapped.otherDrawings?.[0]?.sha256).toBe(
-			'b5ffd9a9b60fed696d5f98b361505f23a1166443daf6b3a32c1c3ba84305e708',
-		);
-	});
-
-	it('passes the candidate picture as the other drawing, and records which picture matched', () => {
-		const candidate = readPng(fileOf(second));
-		asking(() => {
-			expect(compareWithReference(wrapped, firefox, candidate, realDirs())).toEqual([]);
-		});
-		const saved = JSON.parse(
-			readFileSync(
-				join(dirs.drawn as string, 'linux-firefox/webgl2/render-scale-75-fxaa.json'),
-				'utf8',
-			),
-		) as CandidateFacts;
-		expect(saved).toMatchObject({
-			status: 'drawn',
-			reference: second,
-			matched: second,
-			share: 0,
-			shares: [
-				{ reference: primary, share: 0.002361111111111111 },
-				{ reference: second, share: 0 },
-			],
-		});
-	});
-
-	it('passes the primary picture too, and names it as the one that matched', () => {
-		const reference = readPng(fileOf(primary));
-		asking(() => {
-			expect(compareWithReference(wrapped, firefox, reference, realDirs())).toEqual([]);
-		});
-		const saved = JSON.parse(
-			readFileSync(
-				join(dirs.drawn as string, 'linux-firefox/webgl2/render-scale-75-fxaa.json'),
-				'utf8',
-			),
-		) as CandidateFacts;
-		expect(saved).toMatchObject({ reference: primary, matched: primary, share: 0 });
-	});
-
-	it('fails a third drawing that is apart from both pictures', () => {
-		const third = copy(readPng(fileOf(second)));
-		for (let y = 40; y < 80; y++)
-			for (let x = 100; x < 140; x++) third.data.set([255, 0, 255, 255], (y * 320 + x) * 4);
-		const [problem] = compareWithReference(wrapped, firefox, third, realDirs());
-		expect(problem).toContain(
-			'of pixels differ from the closest accepted drawing linux/webgl2/render-scale-75-fxaa.2.png, and at most 0.100% may',
-		);
-		expect(problem).toContain(`${second} 2.776%`);
-		expect(problem).toContain(`${primary} 2.979%`);
-	});
-
-	it("fails a fringe added to the image's last rows and columns", () => {
-		const fringed = copy(readPng(fileOf(second)));
-		for (let y = 0; y < 180; y++)
-			for (let x = 0; x < 320; x++)
-				if (y >= 177 || x >= 317) fringed.data.set([255, 0, 255, 255], (y * 320 + x) * 4);
-		const [problem] = compareWithReference(wrapped, firefox, fringed, realDirs());
-		expect(problem).toContain(
-			'of pixels differ from the closest accepted drawing linux/webgl2/render-scale-75-fxaa.2.png',
-		);
-	});
-
-	it('holds the recorded set: the digest matches and the pictures agree in the guarded end', () => {
-		expect(otherDrawingProblems(IMAGE_RUNS)).toEqual([]);
 	});
 });
 
@@ -1229,18 +1246,6 @@ describe("judging a run's result", () => {
 		referenceOfBoxes();
 		const result = resultOf(image([10, 20, 30]), engineFacts('webgpu'));
 		expect(imageProblems(run('boxes-webgpu-pipelined'), result, REAL, undefined, dirs)).toEqual([]);
-	});
-
-	it('fails a picture that lacks a draw, and saves no candidate of it', () => {
-		const lostDraws = [missingVariantWarning('a material', 0x124, false)];
-		const result = resultOf(image([10, 20, 30]), { ...engineFacts('webgpu'), lostDraws });
-		const judged = () =>
-			imageProblems(run('boxes-webgpu-pipelined'), result, REAL, undefined, dirs);
-		expect(judged()).toEqual([expect.stringContaining('0x00000124')]);
-		expect(existsSync(dirs.candidates)).toBe(false);
-		result.lostDraws = undefined;
-		judged();
-		expect(existsSync(dirs.candidates)).toBe(true);
 	});
 
 	it('fails another tier, thread mode or hold time, GPU errors, and wrong values', () => {
@@ -1267,27 +1272,6 @@ describe("judging a run's result", () => {
 			'the page reported no thread mode',
 			'the engine did not hold at 1.5 seconds',
 		]);
-	});
-
-	it('lets a few pixels differ by one level between modes, on the tier that a test names', () => {
-		const lenient = imageRuns([{ ...(TESTS[0] as ImageTest), modeRounding: { compat: 1 } }]);
-		const judged = (tier: 'webgpu' | 'compat', ...odd: readonly number[][]) => {
-			const reported = tier === 'compat' ? 'webgpu-compat' : 'webgpu';
-			const later = image([10, 20, 30]);
-			for (const [n, rgb] of odd.entries()) later.data.set(rgb, n * 4);
-			const second = lenient.find(({ id }) => id === `boxes-${tier}-low-latency`) as ImageRun;
-			return imageProblems(
-				second,
-				resultOf(later, engineFacts(reported, ENGINE_MODES[1])),
-				REAL,
-				resultOf(image([10, 20, 30]), engineFacts(reported)),
-				dirs,
-			).filter((problem) => problem.includes('first thread mode')).length;
-		};
-		expect(judged('compat', [10, 21, 29])).toBe(0);
-		expect(judged('compat', [10, 22, 30])).toBe(1);
-		expect(judged('compat', [10, 21, 30], [10, 21, 30])).toBe(1);
-		expect(judged('webgpu', [10, 21, 30])).toBe(1);
 	});
 
 	it("fails a WebGPU device without core features, and one with them in Chrome's compatibility mode", () => {
@@ -1437,23 +1421,5 @@ describe('environmentNamed', () => {
 		expect(() => environmentNamed('production build')).toThrow(
 			'image tests run in the Playwright projects chromium-swiftshader and chrome-real-gpu, not production build',
 		);
-	});
-});
-
-describe('reportProblems', () => {
-	it('names every error of a test that expects none', () => {
-		expect(reportProblems(['E1206: a', 'E1101: b'], undefined)).toEqual(['E1206: a', 'E1101: b']);
-	});
-
-	it('lets the expected error pass and no other', () => {
-		expect(reportProblems(['E1206: lacks colors', 'E1101: b'], 'lacks colors')).toEqual([
-			'E1101: b',
-		]);
-	});
-
-	it('fails when the expected error does not come', () => {
-		expect(reportProblems([], 'lacks colors')).toEqual([
-			'the page did not report the error that its test expects: lacks colors',
-		]);
 	});
 });

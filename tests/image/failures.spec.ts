@@ -13,6 +13,7 @@ import {
 	THREADED_MODES,
 } from '../lib/engine-checks.ts';
 import { failMaterialBuilds } from '../lib/material-builds.ts';
+import { modeCells } from '../lib/matrix.ts';
 import { pageResult } from '../lib/page-result.ts';
 
 // Each test opens its own page, so the file runs in parallel and its tests can spread over shards.
@@ -203,19 +204,16 @@ for (const mode of THREADED_MODES) {
 
 // On WebGL2 an engine that stops loses the canvas's context, to free its GPU memory at once, and the
 // next engine on the canvas gets that context back.
-for (const gpu of ['webgpu', 'compat', 'webgl2'] as const)
-	for (const mode of ENGINE_MODES)
-		for (const pattern of ['then', 'abort'])
-			test(`engines follow one another on one canvas, ${pattern}, ${mode.name} on ${gpu}`, async ({
-				page,
-			}) => {
-				await page.goto(
-					`failures.html?case=same-canvas&pattern=${pattern}&gpu=${gpu}&${mode.query}`,
-				);
-				const result = await pageResult<SameCanvasResult & { error?: string }>(page, 60_000);
-				expect(result.error).toBeUndefined();
-				expect(sameCanvasProblems(result, mode)).toEqual([]);
-			});
+for (const { gpu, mode } of modeCells({ everyPair: true }))
+	for (const pattern of ['then', 'abort'])
+		test(`engines follow one another on one canvas, ${pattern}, ${mode.name} on ${gpu}`, async ({
+			page,
+		}) => {
+			await page.goto(`failures.html?case=same-canvas&pattern=${pattern}&gpu=${gpu}&${mode.query}`);
+			const result = await pageResult<SameCanvasResult & { error?: string }>(page, 60_000);
+			expect(result.error).toBeUndefined();
+			expect(sameCanvasProblems(result, mode)).toEqual([]);
+		});
 
 test('a second engine on the canvas of a running one fails with E1419', async ({ page }) => {
 	await page.goto('failures.html?case=two-live');

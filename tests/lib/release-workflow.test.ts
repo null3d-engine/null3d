@@ -68,11 +68,18 @@ describe('the Release workflow', () => {
 	it('releases a commit that a full CI run passed, and writes the generated files', () => {
 		const text = readFileSync(RELEASE, 'utf8');
 		for (const step of [
-			'--workflow=ci.yml', // the full CI run of the released commit
+			// the full CI run of the released commit, or the run that tested its tree
+			'git archive "$GITHUB_SHA" tools/lib',
+			'tools/lib/tested-tree.ts" --release "$(git rev-parse HEAD)"',
 			'bun run release --release-type', // the version and the changelog section
 			'bun tools/generate.ts --stage', // the files that the tag holds and main does not
 		])
 			expect(text, step).toContain(step);
+		// The check runs on Bun, and before anything that a refused release would waste.
+		const at = (part: string) => text.indexOf(part);
+		expect(at('oven-sh/setup-bun@')).toBeLessThan(at('--release "$(git'));
+		expect(at('--release "$(git')).toBeLessThan(at('- run: bun install'));
+		expect(text).toMatch(/^\s{2}actions: read\b/m);
 	});
 
 	it("builds the shaders from CI's caches and reuses a set that an earlier release packed", () => {

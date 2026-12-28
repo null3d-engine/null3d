@@ -65,6 +65,9 @@
 //! - `view`: views, each a camera, a layer mask and a target, culled on its own
 
 // Code that runs only when the page asks for it, such as a verdict's checks, builds for size.
+// The pinned nightly still needs this feature named, and a newer one, where it is stable, warns that
+// it does not. Drop both lines when the pin in rust-toolchain.toml moves past 1.101.
+#![allow(stable_features)]
 #![feature(optimize_attribute)]
 
 pub mod accumulate;

@@ -83,6 +83,7 @@ import {
 } from '../pages/lib/overload.ts';
 import { ROOM_KEPT, ROOM_LOST_ONCE } from '../pages/lib/room.ts';
 import {
+	COVER_SET,
 	MULTI_DRAW_EXTENSION,
 	type ShaderSet,
 	skippedForNoMultiDraw,
@@ -131,7 +132,13 @@ import {
 	skippedPath,
 } from './gpu-paths.ts';
 import { type HeadroomCheck, headroomProblems } from './headroom-check.ts';
-import { borrowedRun, type HarnessDirs, type ImageRun, imageProblems } from './images.ts';
+import {
+	borrowedRun,
+	type HarnessDirs,
+	type ImageRun,
+	imageProblems,
+	pictureCover,
+} from './images.ts';
 import { JITTER_TABLE_HEAD, jitterRows, saveJitterResult } from './jitter-checks.ts';
 import { type Ktx2Result, ktx2FormatsNote, ktx2Problems } from './ktx2-checks.ts';
 import { BENCH_BUILD, type Load, type LoadKind, loadPath, runnerKey } from './load-routes.ts';
@@ -143,7 +150,7 @@ import {
 	objectGrowthProblems,
 } from './object-growth.ts';
 import { type OcclusionS6Check, occlusionS6Plan, saveOcclusionS6Images } from './occlusion-s6.ts';
-import { pageTime } from './page-times.ts';
+import { fallbackSeconds, measuredSeconds } from './page-times.ts';
 import {
 	HEAVY_SPHERES,
 	heavyCheckProblems,
@@ -162,6 +169,7 @@ import {
 	type PlanItem,
 	slug,
 } from './runs.ts';
+import { coverParts, mostCoverPrograms } from './shader-cover.ts';
 import { glslProgramCountOf } from './shader-programs.ts';
 import { type SkinPassResult, skinPassNote, skinPassProblems } from './skin-pass-checks.ts';
 import { type StatsResult, statsProblems } from './stats-checks.ts';
@@ -613,13 +621,10 @@ const SHADERS_SECONDS_PER_PROGRAM = 1.8;
  *
  * The relief materials add many builds of the standard material, and the modules that hold them
  * are uneven in size: a part loads every `parts`-th module, and a few large modules can meet in
- * one. At 350 the sampled set's largest part held 629 programs. At 340 the largest part held 557 on
- * the main build's full shader list, but the branch's new shader modules shifted the shares and put
- * two large modules together: 636 programs in the base set and 682 in the sampled set. At 240 the
- * largest part of any set holds 548 programs on that full list (and 492 on the recorded 442-word
- * list), so each page stays near its share ([Test memory](tests.md)).
+ * one. At 350 the sampled set's largest part held 629 programs. At 340 the largest part of any
+ * set holds 557, so each page stays near its share ([Test memory](tests.md)).
  */
-export const SHADER_PROGRAMS_PER_PART = 240;
+export const SHADER_PROGRAMS_PER_PART = 340;
 
 /** The parts of a set of programs: enough that none holds more than that many programs. */
 const partsOf = (set: ShaderSet) => Math.ceil(glslProgramCountOf(set) / SHADER_PROGRAMS_PER_PART);
@@ -631,13 +636,15 @@ const partsOf = (set: ShaderSet) => Math.ceil(glslProgramCountOf(set) / SHADER_P
  * those with it, and a sample of the first-use builds, which keeps Safari's shards on CI's few Macs
  * short (D-147, D-189). Its samples share the parts of the other builds, since a part downloads its
  * share of every module: a sample with a part of its own downloads every module, about 2.5 GB, and
- * Safari compiles no program of it within 205 s.
+ * Safari compiles no program of it within 205 s. `cover` compiles the few hundred programs that show
+ * every way the builds join their bits (`coverOf`), from the modules that hold them alone, as CI's
+ * Safari does (D-523).
  */
-export const SHADER_PLANS = ['all', 'sampled'] as const;
+export const SHADER_PLANS = ['all', 'sampled', COVER_SET] as const;
 export type ShaderPlan = (typeof SHADER_PLANS)[number];
 
 /** The sets of the shaders page that each kind of plan compiles, each in its parts. */
-const SHADER_PLAN_SETS: Readonly<Record<ShaderPlan, readonly ShaderSet[]>> = {
+const SHADER_PLAN_SETS: Readonly<Record<Exclude<ShaderPlan, 'cover'>, readonly ShaderSet[]>> = {
 	all: ['base', 'first-use', 'coat'],
 	sampled: ['sampled'],
 };
@@ -662,24 +669,43 @@ export const SHADERS_PAGE_SECONDS = Math.ceil(
 );
 
 /** The checks plan's item for one part of one set of the shaders page. */
-const shaderPageId = (set: ShaderSet, part: number) =>
+const shaderPageId = (set: ShaderSet | typeof COVER_SET, part: number) =>
 	set === 'base' ? `shaders-${part}` : `shaders-${set}-${part}`;
+
+/** The parts of the shaders page that check one set of builds. */
+const shaderSetPages = (
+	set: ShaderSet | typeof COVER_SET,
+	parts: number,
+	timeoutSeconds: number,
+): PlanItem<Check>[] =>
+	Array.from({ length: parts }, (_, i) =>
+		pageItem(
+			shaderPageId(set, i + 1),
+			'shaders',
+			{ kind: 'shaders' },
+			{ switches: [`part=${i + 1}`, `parts=${parts}`, `set=${set}`], timeoutSeconds },
+		),
+	);
 
 /** The parts of the shaders page that a plan compiles, each with its share of its set's builds. */
 const shaderPages = (plan: ShaderPlan): PlanItem<Check>[] =>
-	SHADER_PLAN_SETS[plan].flatMap((set) =>
-		Array.from({ length: partsOf(set) }, (_, i) =>
-			pageItem(
-				shaderPageId(set, i + 1),
-				'shaders',
-				{ kind: 'shaders' },
-				{
-					switches: [`part=${i + 1}`, `parts=${partsOf(set)}`, `set=${set}`],
-					timeoutSeconds: SHADERS_PAGE_SECONDS,
-				},
-			),
-		),
-	);
+	plan === COVER_SET
+		? shaderSetPages(
+				COVER_SET,
+				coverParts().length,
+				Math.ceil(SHADERS_BASE_SECONDS + SHADERS_SECONDS_PER_PROGRAM * mostCoverPrograms()),
+			)
+		: SHADER_PLAN_SETS[plan].flatMap((set) =>
+				shaderSetPages(set, partsOf(set), SHADERS_PAGE_SECONDS),
+			);
+
+/**
+ * Which pictures the checks plan draws: `all`, every run of the image test manifest, or `cover`, one
+ * WebGL2 run for each scene and set of switches (`pictureCover`). CI's Safari draws the cover, since
+ * Chrome draws the rest beside it; a run on a Mac or a device draws them all (D-523).
+ */
+export const PICTURE_PLANS = ['all', 'cover'] as const;
+export type PicturePlan = (typeof PICTURE_PLANS)[number];
 
 /**
  * The production build of the engine test page, which the checks plan runs in every mode, under one
@@ -697,7 +723,10 @@ const PRODUCTION_BUILD: Load = { kind: 'warm', key: runnerKey('production') };
  * mode. The capabilities page loads again last, so its extension answers can be compared across
  * loads.
  */
-export function checksPlan({ shaders = 'all' }: PlanSettings = {}): PlanItem<Check>[] {
+export function checksPlan({
+	shaders = 'all',
+	pictures = 'all',
+}: PlanSettings = {}): PlanItem<Check>[] {
 	return [
 		pageItem(CAPABILITIES, 'capabilities', { kind: 'capabilities' }),
 		pageItem('isolation', 'isolation', { kind: 'isolation' }),
@@ -778,7 +807,7 @@ export function checksPlan({ shaders = 'all' }: PlanSettings = {}): PlanItem<Che
 		...TIERS.map((tier) =>
 			pageItem(`stats-${tier}`, 'stats', { kind: 'stats', tier }, { switches: [`gpu=${tier}`] }),
 		),
-		...IMAGE_RUNS.map(imageItem),
+		...(pictures === 'cover' ? pictureCover(IMAGE_RUNS) : IMAGE_RUNS).map(imageItem),
 		...warmPageItems(),
 		...TIERS.map((tier) =>
 			pageItem(
@@ -1103,6 +1132,8 @@ export interface PlanSettings {
 	minutes?: number;
 	/** Which builds the checks plan's shaders page compiles, or undefined for every one. */
 	shaders?: ShaderPlan;
+	/** Which pictures the checks plan draws, or undefined for every one. */
+	pictures?: PicturePlan;
 }
 
 /** The name of a visual check's folder of frames in a run, and of its figures in the summary. */
@@ -1348,15 +1379,14 @@ export function skinningPlan(gpu: SkinningGpu = 'webgl2'): PlanItem<Check>[] {
 }
 
 /**
- * The effects that the effect cost page measures: bloom, ambient occlusion, depth of field, motion
- * blur, the sun's contact shadows, the subsurface blur of skin, the volumetric fog, 4 custom effects, the
+ * The effects that the effect cost page measures: bloom, ambient occlusion, depth of field, the
+ * sun's contact shadows, the subsurface blur of skin, the volumetric fog, 4 custom effects, the
  * physical sky, or the sharpening.
  */
 export type CostedEffect =
 	| 'bloom'
 	| 'ao'
 	| 'dof'
-	| 'blur'
 	| 'subsurface'
 	| 'contact'
 	| 'fog'
@@ -1411,7 +1441,6 @@ export function prepassColorPlan(): PlanItem<Check>[] {
  * prepass's. The effects plan adds 4 custom effects, so a quarter of its difference is the cost of
  * one effect's pass. The dof plan times depth of field at 16 and 22 taps of its gather, the
  * candidates for Low and Medium, since phones run Low, where the preset's taps draw nothing. The
- * blur plan times motion blur at the samples of Low, Medium and High. The
  * fog plan times the volumetric fog at 32, 64 and 96 slices, the grids of Medium, High and Ultra;
  * 32 is also the candidate for Low. The contact plan times the sun's contact shadows at 4 and 8
  * steps, the steps of Medium on WebGL2 and of High, with the prepass on in both halves too, as for
@@ -1421,7 +1450,7 @@ export function prepassColorPlan(): PlanItem<Check>[] {
  * Ultra's. The sharpen plan times the sharpening at the whole canvas's render scale, where the
  * frame draws the two-step pass, and at half it, where the upscale sharpens instead. D-21 records
  * the results of the bloom plan and the ao plan, D-71 those of the
- * effects plan, D-119 those of the dof plan, D-502 those of the blur plan, D-133 those of the fog plan, D-135 those of the
+ * effects plan, D-119 those of the dof plan, D-133 those of the fog plan, D-135 those of the
  * contact plan, D-143 those of the physical sky plan, and D-153 those of the subsurface plan.
  */
 export function effectPlan(
@@ -1445,7 +1474,6 @@ export function effectPlan(
 			['-16', ['taps=16']],
 			['-22', ['taps=22']],
 		],
-		blur: [6, 10, 16].map((samples) => [`-${samples}`, [`samples=${samples}`]] as const),
 		contact: [false, true].flatMap((on) =>
 			[4, 8].map(
 				(steps) =>
@@ -3907,7 +3935,6 @@ export const PLANS: Readonly<Record<string, (settings?: PlanSettings) => PlanIte
 	'ao-calls-sync': () => effectPlan('ao', 'sync'),
 	'ao-prepass-color': prepassColorPlan,
 	dof: () => effectPlan('dof'),
-	blur: () => effectPlan('blur'),
 	subsurface: () => effectPlan('subsurface'),
 	contact: () => effectPlan('contact'),
 	fog: () => effectPlan('fog'),
@@ -4197,15 +4224,38 @@ export function itemsTogether(item: PlanItem<Check>): string[] {
 	return itemsNeeded(item.check);
 }
 
-/** The time that every page counts in a browser whose pages CI does not time, in seconds. */
+/**
+ * About how long the slow pages of the checks plan take in Safari on CI's Mac, for pages that the
+ * measured table (`page-times.ts`) does not hold yet. The shaders page's parts grow with the shader
+ * set: a shard's parts take 122 and 143 seconds, each compiled first in its shard (run
+ * 39291513923). The WebGPU pages of the same names skip there.
+ */
+const SLOW_PAGE_SECONDS: readonly (readonly [RegExp, number])[] = [
+	// A part of the cover compiles at most 100 programs, at 0.28 s each, after its few modules load.
+	[/^shaders-cover-/, 45],
+	[/^shaders-/, 120],
+	[/^image-compare-battle-(null3d|threejs)-webgl2$/, 25],
+	[/^image-demo-creek-webgl2-/, 22],
+	[/restarts/, 20],
+];
+
+/** The mean time of every other page, for a browser that the measured table does not hold. */
 const PAGE_SECONDS = 2.5;
 
 /**
- * About how long a page takes in `browser` on CI, by which the shards split a plan
- * (`page-times.ts`).
+ * About how long a page takes in `browser` on CI, by which the shards split a plan: its measured
+ * time when it is a slow page there, else the rules above for a page new to the table, else the
+ * time of the browser's other pages. In run 40046196327 the rules alone modelled Safari's shards
+ * at 2.0 to 9.4 minutes, where their pages took up to 12.6. The table holds Safari alone, which is
+ * the browser that CI splits, so every other browser takes the rules.
  */
 export function expectedSeconds({ id }: { id: string }, browser = 'Safari'): number {
-	return pageTime(id, browser)?.seconds ?? PAGE_SECONDS;
+	return (
+		measuredSeconds(id, browser) ??
+		SLOW_PAGE_SECONDS.find(([pattern]) => pattern.test(id))?.[1] ??
+		fallbackSeconds(browser) ??
+		PAGE_SECONDS
+	);
 }
 
 /**

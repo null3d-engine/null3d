@@ -17,7 +17,10 @@
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { HARNESS_DIRS } from './lib/images.ts';
+import { IMAGE_RUNS } from './image/manifest.ts';
+import { SCRIPT_RUNS } from './image/script-runs.ts';
+import { SOFTWARE_DIFFERENCES } from './image/software-differences.ts';
+import { HARNESS_DIRS, lighterTests } from './lib/images.ts';
 import { acceptCandidates, readCandidates, reviewLines, reviewPage } from './lib/review.ts';
 import { REPO_ROOT } from './lib/server.ts';
 
@@ -25,15 +28,10 @@ const USAGE =
 	'usage: bun run images:review [--accept [<tests>]] [--from <folder> | --ci <run>] [--local-reason <why>]';
 
 /**
- * The CI artifacts that hold images for review: the browser test shards' and the Safari and Firefox
- * jobs', and the drawings that a run started by hand asked its shards to keep.
+ * The CI artifacts that hold images for review: the browser test shards' and the Safari
+ * job's, and the drawings that a run started by hand asked its shards to keep.
  */
-const CI_ARTIFACTS = [
-	'browser-test-results-*',
-	'browser-heavy-test-results-*',
-	'real-browser-runs-*',
-	'drawn-images-*',
-];
+const CI_ARTIFACTS = ['browser-test-results-*', 'real-browser-runs-*', 'drawn-images-*'];
 
 export interface ReviewOptions {
 	/** Accept the images: undefined to only show them, all of them for [], or those of the tests named. */
@@ -98,6 +96,8 @@ function main(): void {
 		const { written, refused } = acceptCandidates(candidates, HARNESS_DIRS.references, tests, {
 			...(options.ci && { ciRun: options.ci }),
 			...(options.localReason && { localReason: options.localReason }),
+			differences: SOFTWARE_DIFFERENCES,
+			lighter: lighterTests([...IMAGE_RUNS, ...SCRIPT_RUNS]),
 		});
 		for (const file of written) console.log(`accepted  ${file}`);
 		for (const reason of refused) console.log(`left      ${reason}`);

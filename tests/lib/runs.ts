@@ -123,9 +123,9 @@ const HELD_MEMORY_FAILURE =
 /**
  * A sketch, render or job worker that did not start because its script, or a module it imports, did
  * not load (E1405). The engine names each job worker by its number, as `job 2`, and the one that
- * failed in CI by its role alone. In CI's Firefox on Linux, a worker's load failed now and then on pages that load
- * the same files every time, so a new runner page sorts a passing fault from a page that cannot load
- * its files.
+ * failed in CI by its role alone. In Firefox on Linux, a worker's load failed now and then on pages
+ * that load the same files every time, so a new runner page sorts a passing fault from a page that
+ * cannot load its files.
  */
 const MODULE_LOAD_FAILURE =
 	/\bE1405: the (sketch|render|job(?: \d+)?) worker did not start: (its script( at \S+?, or a file that it imports,)? did not load|error loading dynamically imported module|.+\(the (sketch|render|job(?: \d+)?) worker's script is )/;
@@ -405,20 +405,19 @@ export function readShard(text: string | undefined): Shard | null {
 }
 
 /**
- * The items of each of a plan's `count` shards, in the plan's order. An item stays in the shard of
- * the items that `together` names for it, so each group of items that need each other moves as one.
- * The groups, the longest first by the seconds that `seconds` expects of each item, go each to the
+ * The items of one shard of a plan, in the plan's order. An item stays in the shard of the items
+ * that `together` names for it, so each group of items that need each other moves as one. The
+ * groups, the longest first by the seconds that `seconds` expects of each item, go each to the
  * shard with the fewest seconds so far, the first such shard on a tie. Groups of the same length
  * keep the plan's order. So the split depends only on the plan, and the slow pages spread over the
- * shards in place of meeting in one. Throws on an item whose time is not above 0, which no shard's
- * total would show.
+ * shards in place of meeting in one.
  */
-export function splitItems<Check>(
+export function shardItems<Check>(
 	items: readonly PlanItem<Check>[],
-	count: number,
+	{ index, count }: Shard,
 	together: (item: PlanItem<Check>) => readonly string[],
 	seconds: (item: PlanItem<Check>) => number,
-): PlanItem<Check>[][] {
+): PlanItem<Check>[] {
 	// Each item points to another item of its group, and the group's root points to itself.
 	const parent = new Map(items.map((item) => [item.id, item.id]));
 	const root = (id: string): string => {
@@ -428,12 +427,8 @@ export function splitItems<Check>(
 	for (const item of items)
 		for (const id of together(item)) if (parent.has(id)) parent.set(root(item.id), root(id));
 	const lengths = new Map<string, number>();
-	for (const item of items) {
-		const time = seconds(item);
-		if (!(Number.isFinite(time) && time > 0))
-			throw new Error(`the page ${item.id} counts ${time} seconds, not a time above 0`);
-		lengths.set(root(item.id), (lengths.get(root(item.id)) ?? 0) + time);
-	}
+	for (const item of items)
+		lengths.set(root(item.id), (lengths.get(root(item.id)) ?? 0) + seconds(item));
 	const totals = new Array<number>(count).fill(0);
 	const shardOf = new Map<string, number>();
 	for (const [group, length] of [...lengths].sort(([, a], [, b]) => b - a)) {
@@ -441,13 +436,7 @@ export function splitItems<Check>(
 		shardOf.set(group, shortest);
 		totals[shortest] = (totals[shortest] ?? 0) + length;
 	}
-	const shards = Array.from({ length: count }, (): PlanItem<Check>[] => []);
-	for (const item of items) {
-		const shard = shards[shardOf.get(root(item.id)) ?? -1];
-		if (!shard) throw new Error(`the page ${item.id} has no shard`);
-		shard.push(item);
-	}
-	return shards;
+	return items.filter((item) => shardOf.get(root(item.id)) === index - 1);
 }
 
 /**

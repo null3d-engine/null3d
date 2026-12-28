@@ -62,10 +62,14 @@ export async function buildPackage(root: string, name: string): Promise<void> {
  * once: the packages that one needs build before it, and a package that several others need is
  * not compiled again for each of them. Through the prepack scripts, a pack of every package
  * compiled the engine once for itself and once more for each add-on that needs it. Prints each
- * package's time, so a long build shows where it is.
+ * package's time, so a long build shows where it is. `shaderCache` is that of `packPackages`.
  */
-export async function buildPackages(root: string, names: readonly string[]): Promise<void> {
-	await buildPackageLibraries(root, names);
+export async function buildPackages(
+	root: string,
+	names: readonly string[],
+	shaderCache = false,
+): Promise<void> {
+	await buildPackageLibraries(root, names, { shaderCache });
 	for (const name of names) writePackageFiles(root, name);
 }
 
@@ -78,19 +82,28 @@ export async function buildPackages(root: string, names: readonly string[]): Pro
  * every problem. The WebAssembly builds must exist first (`bun run build`). Afterwards it deletes
  * each `lib/` that the build wrote, so no check in the repository can read built files in place of
  * the source.
+ *
+ * `shaderCache` takes the packages' WGSL from the checkout's cache of compiled shaders when the
+ * cache holds it, for a test of the tarballs that never publishes them. A release compiles every
+ * shader that it ships, so the two options do not go together.
  */
 export async function packPackages(
 	root: string,
 	out: string,
 	release?: string,
+	{ shaderCache = false }: { shaderCache?: boolean } = {},
 ): Promise<PackedPackage[]> {
+	if (shaderCache && release !== undefined)
+		throw new Error(
+			`the pack of release ${release} must compile every shader, so it cannot read the shader cache`,
+		);
 	refuseStaleCore(root);
 	refuseStaleCompiler(root);
 	rmSync(out, { recursive: true, force: true });
 	mkdirSync(out, { recursive: true });
 	const folders = publicPackages(root);
 	try {
-		await buildPackages(root, folders);
+		await buildPackages(root, folders, shaderCache);
 		return packEach(root, out, folders, release);
 	} finally {
 		for (const folder of folders)

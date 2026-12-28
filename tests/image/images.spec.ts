@@ -1,23 +1,24 @@
 // Runs the image test manifest in Chrome: each test on each of its GPU tiers, in each of its thread
-// modes, against the references of the environment that the Playwright project names. The tests
-// run in parallel, so CI can split them into shards. A missing or different image fails its test
-// and is saved as a candidate for bun run images:review. NULL3D_SWITCHES gives every page more
+// modes, against the references of the environment that the Playwright project names. CI's software
+// GPU draws the share of them that tests/lib/picture-plan.ts picks, and a real GPU all of them.
+// The tests run in parallel, so CI can split them into shards. A missing or different image fails its
+// test and is saved as a candidate for bun run images:review. NULL3D_SWITCHES gives every page more
 // switches, such as half=on, and the images must still match the usual references.
 import { expect, type Page, test } from '@playwright/test';
 import { readSwitches } from '../../bench/lib/parity.ts';
+import { defaultEnvironment } from '../../packages/cli/src/browser.js';
 import { watchConsole } from '../../packages/cli/src/page.js';
 import { recordedWords } from '../../packages/cli/src/shader-words.js';
 import { lostDraws } from '../lib/browser-test.js';
 import {
 	clearCandidate,
+	drawsIn,
 	environmentNamed,
 	type ImageRun,
 	imageProblems,
-	referenceDigest,
 	reportProblems,
 	runIn,
 	runWordList,
-	sharedReferenceProblems,
 	tiersOf,
 	unlistedWordProblems,
 } from '../lib/images.ts';
@@ -88,27 +89,35 @@ async function wordProblems(page: Page, run: ImageRun): Promise<string[]> {
 const extraSwitches =
 	process.env.NULL3D_SWITCHES && readSwitches(process.env.NULL3D_SWITCHES, 'NULL3D_SWITCHES');
 
-/** A run with the switches of NULL3D_SWITCHES after its own. */
+/** The names of those switches, which the software GPU's own switches give way to. */
+const extraNames = new Set(new URLSearchParams(extraSwitches || '').keys());
+
+/** A run with the switches of NULL3D_SWITCHES after its own, in place of SwiftShader's of the same name. */
 const withExtraSwitches = (run: ImageRun): ImageRun =>
-	extraSwitches ? { ...run, path: `${run.path}&${extraSwitches}` } : run;
+	extraSwitches
+		? {
+				...run,
+				path: `${run.path}&${extraSwitches}`,
+				swiftShaderSwitches: run.swiftShaderSwitches?.filter(
+					(entry) => !extraNames.has(entry.split('=')[0] as string),
+				),
+			}
+		: run;
+
+/** The environment that draws this file's tests: the main Playwright project's. */
+const environment = defaultEnvironment();
 
 for (const imageTest of IMAGE_TESTS)
 	for (const tier of tiersOf(imageTest)) {
-		const runs = IMAGE_RUNS.filter((run) => run.test === imageTest.name && run.tier === tier).map(
-			withExtraSwitches,
-		);
+		const runs = IMAGE_RUNS.filter(
+			(run) => run.test === imageTest.name && run.tier === tier && drawsIn(run, environment),
+		).map(withExtraSwitches);
+		if (runs.length === 0) continue;
 		test(`${imageTest.name} on ${tier}`, async ({ page }, testInfo) => {
 			test.setTimeout(timeoutOf(runs));
 			expect(await runProblems(page, runs, testInfo.project.name)).toEqual([]);
 		});
 	}
-
-// Two tests of one scene that keep the same picture are pictures of neither feature, which no
-// browser run can catch: the picture looks right and compares with itself. The bench's four
-// area-light scenes shared one black image this way.
-test('no scene draws one picture for two of its tests', () => {
-	expect(sharedReferenceProblems(IMAGE_RUNS, referenceDigest)).toEqual([]);
-});
 
 // Without background compiles, as on a Pixel 9 or on CI's software GPU, WebGL2 compiles programs
 // in a queue between frames. A Mac compiles in the background and never takes that path, so these

@@ -4,16 +4,19 @@ name: CI
 # pull request's run is the full run, with every job that .dev/pull-requests.md lists, because that
 # run judges the work before it merges. A pull request that changes only documentation is the one
 # exception (D-413): the docs checks and the commit check run, and ci-passed accepts the skipped
-# build, test and device jobs. Each merge into main runs every job again on main's new commit, and
-# those runs keep the caches that every run restores. A run started by hand runs every job too:
-# gh workflow run ci.yml --ref main
+# build, test and device jobs. A merge into main runs again on main's new commit, and those runs
+# keep the caches that every run restores. When the merge's tree, every file of it, equals the tree
+# that a pull request's passing run tested, main's run skips the jobs that only test (D-523). Once a
+# week a scheduled run tests main in full, so a fault that comes and goes gets a second chance to
+# show. A run started by hand runs every job too: gh workflow run ci.yml --ref main
 # A pull request's run checks out GitHub's merge of the pull request into main. A pull request from
 # a fork runs the fork's code with a read-only token: no job reads a secret, and the one job that
 # writes to the repository runs only on a push to main.
 # A checkout can stall: four of them ran 86 to 328 seconds where the same jobs normally take 17
-# to 19, and two jobs were cancelled with their work part-run. Later stalls hung in `git checkout`
-# for more than five minutes. Every checkout step makes a two-minute first attempt and, if it
-# stalls, a five-minute second attempt, so a stall names itself without losing the job's work.
+# to 19, and 35 of 400 failed runs held a stalled one. So every checkout step carries a two-minute
+# limit, and a second try follows it. A second stall fails under its own name rather than spending
+# the job's budget. The first job of each kind of checkout writes both steps, and the others name
+# them. tools/lib/ci-workflow.test.ts refuses a checkout with no second try, in every workflow.
 on:
   push:
     branches: [main]
@@ -22,6 +25,11 @@ on:
   pull_request:
     branches: [main]
     types: [opened, synchronize, reopened, ready_for_review]
+  # The weekly full run of main, early on Sunday, when few people merge and no other scheduled
+  # workflow runs. GitHub starts it from main alone. It never skips a job for a tested tree, so its
+  # browser tests run once more on code that a pull request's run passed.
+  schedule:
+    - cron: "23 2 * * 0"
   # A run started by hand can ask its picture shards to keep every image that they draw, including
   # the images of shards that pass, so a picture reference comes from CI's own drawing without
   # waiting for a failure to save it. An ordinary run saves nothing extra.
@@ -38,10 +46,11 @@ permissions:
 # A newer push to a pull request cancels that pull request's run in progress, and a newer merge into
 # main cancels main's, so CI's machines test only the newest code of each (D-379). A cancelled job
 # then reads "cancelled", as a job that hits its time limit does; ci-passed says which of the two
-# stopped it. A run started by hand has a group of its own, so no push cancels or replaces it.
+# stopped it. A run started by hand or by the schedule has a group of its own, so no push cancels or
+# replaces it.
 concurrency:
   group: ci-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.event_name == 'push' && 'main' || github.run_id }}
-  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}
 
 env:
   # Bun before 1.4.3 closes Playwright's pipe to Chrome at random, which hangs browser steps
@@ -49,16 +58,17 @@ env:
   BUN_VERSION: "1.4.3"
   # git gives up on a transfer that stays under 1 KB/s for 30 s, and actions/checkout then fetches
   # again. Otherwise a stalled fetch waits for curl's own timeout: 23 s and then 11 minutes on a
-  # Safari shard (run 40049563192), and 35 minutes on a Firefox shard's checkout, until the job's
+  # Safari shard (run 40049563192), and 35 minutes on another shard's checkout, until the job's
   # limit cancelled it and held the whole run (run 40056066922).
   GIT_HTTP_LOW_SPEED_LIMIT: "1000"
   GIT_HTTP_LOW_SPEED_TIME: "30"
-  # The browser tests that the browser-heavy job runs one at a time and the browser job's shards
-  # leave out, by title: the demos' and the environments' image tests, the moving-shadow presets,
-  # the coat and sheen check, and the grove's wind and branch-pose pictures. Two of them side by side
-  # on a runner's four cores each took 2 to 4 times as long as alone: the coat and sheen check took
-  # 96 s alone and 234 s in full run 40080490543.
-  HEAVY_TESTS: '\bdemo-[a-z0-9-]+ on |\benvironment-[a-z0-9-]+ on |shadow follows it at [a-z]+ with its own setting|coat-sheen: turned off they draw as none'
+  # The browser tests that have jobs of their own, by file and title: S6's image tests, which load the
+  # city's files, and the script-tag test, which loads the CDN build. The browser job's shards leave
+  # them out.
+  SHARDS_LEAVE_OUT: '\bs6 on |\bcdn-script-tag\.spec\.ts\b'
+  # The tests that compile every generated shader in Chrome, by title: the shader-browser job runs
+  # them, and the browser job's shards leave them out.
+  SHADER_TESTS: 'the generated GLSL compiles and links in WebGL2 and the WGSL compiles in WebGPU, part '
   # Anthropic's skill validator, pinned to one commit of anthropics/skills.
   SKILL_VALIDATOR_URL: https://raw.githubusercontent.com/anthropics/skills/1ed29a03dc852d30fa6ef2ca53a67dc2c2c2c563/skills/skill-creator/scripts/quick_validate.py
   # Every run saves its caches, and every run restores its own first, then main's. A pull request's
@@ -77,25 +87,44 @@ jobs:
     # Documentation here includes the docs tools, which the docs checks read.
     # The skills and the cookbook keep the full run, because their pages hold the sketches that the
     # picture tests draw. The diff is the merge commit against its first parent, which is main at
-    # the event. A push or a hand-started run always takes the full run. On a draft pull request
-    # this job skips, and every other job follows it, as each needs it directly or through others.
+    # the event. Every other run takes the full run, but for a push to main whose tree a pull
+    # request's run has tested. On a draft pull request this job skips, and every other job follows
+    # it, as each needs it directly or through others.
+    #
+    # A pull request's run tests GitHub's merge of it into main. When main has not moved since, the
+    # commit that the merge puts on main holds the same files, so the same tests would run on the
+    # same code again, as in 35 of 56 merges (D-523). A passing run of a pull request
+    # leaves an artifact named by its tree, in ci-passed. On a push this job looks for the artifact
+    # of main's tree, and `tested` lets the jobs that only test skip (tools/lib/tested-tree.ts). Any
+    # error or doubt leaves `tested` false, and main's run is then the full run. A job that saves a
+    # cache which pull requests restore runs all the same, since a pull request reads main's caches
+    # and not another pull request's.
     if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    # Two tries of the checkout, and the lookup's wait for a run that is closing.
+    timeout-minutes: 10
+    # Reading the artifacts and the runs that made them.
+    permissions:
+      actions: read
+      contents: read
     outputs:
       docs_only: ${{ steps.docs.outputs.docs_only }}
+      # The hash of the tested commit's tree, which names every file and its contents.
+      tree: ${{ steps.tree.outputs.tree }}
+      # Whether a pull request's run passed on this tree, and that run's number.
+      tested: ${{ steps.tested.outputs.tested == 'true' }}
+      tested_run: ${{ steps.tested.outputs.run }}
     steps:
       - uses: actions/checkout@v5
-        timeout-minutes: 2
         id: checkout
+        timeout-minutes: 2
         continue-on-error: true
-        with:
+        with: &with-parent
           fetch-depth: 2
       - uses: actions/checkout@v5
-        timeout-minutes: 5
         if: steps.checkout.outcome == 'failure'
-        with:
-          fetch-depth: 2
+        timeout-minutes: 2
+        with: *with-parent
       - name: Whether every changed file is documentation
         id: docs
         env:
@@ -119,6 +148,25 @@ jobs:
             echo "docs_only=true" >> "$GITHUB_OUTPUT"
             echo "every changed file is documentation"
           fi
+      - name: The tree that this run tests
+        id: tree
+        run: echo "tree=$(git rev-parse 'HEAD^{tree}')" | tee -a "$GITHUB_OUTPUT"
+      # The lookup imports no package, so it needs Bun and no install.
+      - uses: oven-sh/setup-bun@v2
+        if: github.event_name == 'push'
+        timeout-minutes: 2
+        continue-on-error: true
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - name: Whether a pull request's run passed on this tree
+        id: tested
+        if: github.event_name == 'push'
+        timeout-minutes: 3
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TREE: ${{ steps.tree.outputs.tree }}
+        run: bun tools/lib/tested-tree.ts --find "$TREE" | tee -a "$GITHUB_OUTPUT"
 
   docs-checks:
     # A pull request that changes only documentation. The docs tools read the sources directly, so
@@ -128,17 +176,18 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v5
-        timeout-minutes: 2
+      - &history-checkout
+        uses: actions/checkout@v5
         id: checkout
+        timeout-minutes: 2
         continue-on-error: true
-        with:
+        with: &whole-history
           fetch-depth: 0
-      - uses: actions/checkout@v5
-        timeout-minutes: 5
+      - &history-checkout-again
+        uses: actions/checkout@v5
         if: steps.checkout.outcome == 'failure'
-        with:
-          fetch-depth: 0
+        timeout-minutes: 2
+        with: *whole-history
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: ${{ env.BUN_VERSION }}
@@ -158,34 +207,23 @@ jobs:
 
   docs-and-tools:
     # The type check and the unit tests read the shader modules, which the build job makes.
-    needs: build
+    # The one cache that it saves, the type check's record, makes the check about 1.5 minutes
+    # shorter, beside unit tests that take longer than the check. So main's run skips the job too
+    # when a pull request's run tested its tree, and the runs that test in full keep the record.
+    needs: [changes, build]
+    if: ${{ needs.changes.outputs.tested != 'true' }}
     runs-on: ubuntu-latest
-    # The unit suite is this job's longest step. The slowest runner measured took 22m20s of test
-    # time beside four minutes of doc checks, a minute inside twenty-five, on a larger suite than
-    # the current one.
-    # The limit gives a slow runner room for a slower day, and a suite whose work grows again is a
-    # cut to make in the work rather than a ceiling to keep raising: a red or hanging job still ends.
-    timeout-minutes: 30
+    # The unit suite is this job's longest step. The job took 10.4 minutes at the median of 56 runs
+    # and 15.6 at the most. No job may take over 20 minutes, so a suite that grows past the limit
+    # splits or loses work, and the limit stays.
+    timeout-minutes: 20
     env:
       NULL3D_REQUIRE_FRESH_SHADERS: "1"
       # Git hooks are for local commits; this job runs the same checks directly.
       HUSKY: "0"
     steps:
-      # A checkout can stall on GitHub's side, and every stall seen on the night of 3 November
-      # landed in one of the four jobs that start first. These four take a two-minute first
-      # attempt and a second of five minutes, as every job now does, which keeps a stalled
-      # checkout from costing the check the job exists to run.
-      - uses: actions/checkout@v5
-        timeout-minutes: 2
-        id: checkout
-        continue-on-error: true
-        with:
-          fetch-depth: 0
-      - uses: actions/checkout@v5
-        timeout-minutes: 5
-        if: steps.checkout.outcome == 'failure'
-        with:
-          fetch-depth: 0
+      - *history-checkout
+      - *history-checkout-again
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: ${{ env.BUN_VERSION }}
@@ -275,7 +313,8 @@ jobs:
     # block of glTF, and the add-on check's page build. A unit
     # group's tests share one process, so the unit script ignores these files and this job runs them
     # beside it, each under its own memory ceiling ([Test memory](.dev/tests.md)).
-    needs: build
+    needs: [changes, build]
+    if: ${{ needs.changes.outputs.tested != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
@@ -283,9 +322,10 @@ jobs:
       # Git hooks are for local commits; this job runs the same checks directly.
       HUSKY: "0"
     steps:
-      - uses: actions/checkout@v5
-        timeout-minutes: 2
+      - &checkout
+        uses: actions/checkout@v5
         id: checkout
+        timeout-minutes: 2
         continue-on-error: true
         # The image tests' references are most of a checkout, and this job reads none of them. A
         # sparse checkout leaves them out and fetches no file it leaves out.
@@ -294,9 +334,10 @@ jobs:
             /*
             !/tests/image/references/
           sparse-checkout-cone-mode: false
-      - uses: actions/checkout@v5
-        timeout-minutes: 5
+      - &checkout-again
+        uses: actions/checkout@v5
         if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 2
         with: *without-references
       - uses: oven-sh/setup-bun@v2
         with:
@@ -317,21 +358,14 @@ jobs:
     # readers are the null3d-fuzz crate's tests, which the rust-tests parts run with the same seed
     # and count, so this job leaves them out. The scheduled fuzz workflow runs the long pass.
     needs: changes
-    if: ${{ needs.changes.outputs.docs_only != 'true' }}
+    if: ${{ needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.tested != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
       HUSKY: "0"
     steps:
-      - uses: actions/checkout@v5
-        timeout-minutes: 2
-        id: checkout
-        continue-on-error: true
-        with: *without-references
-      - uses: actions/checkout@v5
-        timeout-minutes: 5
-        if: steps.checkout.outcome == 'failure'
-        with: *without-references
+      - *checkout
+      - *checkout-again
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: ${{ env.BUN_VERSION }}
@@ -353,28 +387,16 @@ jobs:
     # fixes. A run started by hand checks its branch the same way. A merge into main squashes the
     # pull request into one commit whose message holds the others' messages, so main's run has no
     # commit of its own to check: the pull request's run checked each one, and ci-passed lets this
-    # job skip on a push to main alone. A draft pull request's run checks nothing yet.
-    if: github.event_name != 'push' && !github.event.pull_request.draft
+    # job skip on a push to main and on main's scheduled run alone. A draft pull request's run checks
+    # nothing yet.
+    if: github.event_name != 'push' && github.event_name != 'schedule' && !github.event.pull_request.draft
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     env:
       HUSKY: "0"
     steps:
-      # A checkout can stall on GitHub's side, and every stall seen on the night of 3 November
-      # landed in one of the four jobs that start first. These four take a two-minute first
-      # attempt and a second of five minutes, as every job now does, which keeps a stalled
-      # checkout from costing the check the job exists to run.
-      - uses: actions/checkout@v5
-        timeout-minutes: 2
-        id: checkout
-        continue-on-error: true
-        with:
-          fetch-depth: 0
-      - uses: actions/checkout@v5
-        timeout-minutes: 5
-        if: steps.checkout.outcome == 'failure'
-        with:
-          fetch-depth: 0
+      - *history-checkout
+      - *history-checkout-again
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: ${{ env.BUN_VERSION }}
@@ -403,15 +425,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v5
-        timeout-minutes: 2
-        id: checkout
-        continue-on-error: true
-        with: *without-references
-      - uses: actions/checkout@v5
-        timeout-minutes: 5
-        if: steps.checkout.outcome == 'failure'
-        with: *without-references
+      - *checkout
+      - *checkout-again
       - name: Install the pinned Rust toolchain
         run: rustup toolchain install
       # The cache's own key leaves out the build profiles in the workspace's Cargo.toml, so a
@@ -441,7 +456,7 @@ jobs:
     # 30 runners in a run that changed no Rust or shader file. A job that runs reads its parts' keys
     # here, and each part still looks its own key up, so only the parts that did not pass build.
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     # Reading the Actions cache's list of entries.
     permissions:
       actions: read
@@ -450,20 +465,13 @@ jobs:
       keys: ${{ steps.passes.outputs.keys }}
       passed: ${{ steps.passes.outputs.passed }}
       modules: ${{ steps.passes.outputs.modules }}
-      # The hash of the files that the Rust parts' build reads, which their build cache keys on.
-      rust-test-build: ${{ steps.hashes.outputs.rust-test-build }}
+      # The shards of the shader compiler's job, which the run's event decides.
+      shader-compiler: ${{ steps.passes.outputs.shader-compiler }}
     env:
       HUSKY: "0"
     steps:
-      - uses: actions/checkout@v5
-        timeout-minutes: 2
-        id: checkout
-        continue-on-error: true
-        with: *without-references
-      - uses: actions/checkout@v5
-        timeout-minutes: 5
-        if: steps.checkout.outcome == 'failure'
-        with: *without-references
+      - *checkout
+      - *checkout-again
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: ${{ env.BUN_VERSION }}
@@ -476,9 +484,7 @@ jobs:
       # codes, two add-ons' shaders, the test environments, the fuzz harness's seed files, the
       # compiler's runner script and the engine's effect joiner, which the join tests run. Nine
       # landings in ten change none of those files. A file outside the crates that the crates' code
-      # names belongs in that list. The built test binaries key on the same files but the joiner,
-      # which the tests read when they run and the build never reads, so a change to the joiner
-      # alone runs the tests again without a build.
+      # names belongs in that list.
       #
       # The shader compiler's hash names the files that decide what the compiler produces and the
       # scripts that run it: the shader crates, the build tool that builds the compiler, the
@@ -497,11 +503,10 @@ jobs:
       # helper, which a test imports, and the water add-on's underwater shader and the demos' plant
       # sway, which a test reads by its path. A file that a script reads by a path from its own
       # folder or from the root belongs in its part's hash too, and tools/lib/ci-workflow.test.ts
-      # fails on one that the hash leaves out. The packing test's
-      # parts each key instead on the `.wgsl` files and the scripts with tagged WGSL of their share
-      # of the test pages, the fixtures and the demos, which the next step hashes: a change to a
-      # page or a demo that holds no WGSL passes them again. A key on the whole folders changes with
-      # almost every push, and each part takes 5.5 to 6.8 minutes each time.
+      # fails on one that the hash leaves out. The packing test
+      # keys instead on the `.wgsl` files and the scripts with tagged WGSL of the test pages, the
+      # fixtures and the demos, which the next step hashes: a change to a page or a demo that holds
+      # no WGSL passes it again. A key on the whole folders changes with almost every push.
       #
       # tools/lib/ci-passes.ts ends every key with a hash of the part's job as the workflow parses,
       # with the repository's own actions that it runs, such as the step that builds the shader
@@ -514,15 +519,15 @@ jobs:
         run: |
           echo "rust-shaders=${{ hashFiles('crates/null3d-shaders/**', 'crates/null3d-shaders-wasm/**', 'crates/null3d-gpu/**', 'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', '.config/nextest.toml') }}" >> "$GITHUB_OUTPUT"
           echo "rust-workspace=${{ hashFiles('crates/**', 'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', '.config/nextest.toml', 'packages/engine/src/generated/gpu.ts', 'packages/engine/src/generated/core.ts', 'packages/engine/src/errors/codes.ts', 'tests/fixtures/light-clusters.bin', 'tests/pages/lib/dfg-table.ts', 'packages/splats/src/pack-growth.fixture', 'tests/pages/assets/environments/**', 'tests/fixtures/fuzz/**', 'examples/addons/aurora/aurora.wgsl', 'examples/addons/car-paint/paint.wgsl', 'tools/shader-compiler.ts', 'packages/engine/src/gpu/effect-joiner.ts') }}" >> "$GITHUB_OUTPUT"
-          echo "rust-test-build=${{ hashFiles('crates/**', 'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', '.config/nextest.toml', 'packages/engine/src/generated/gpu.ts', 'packages/engine/src/generated/core.ts', 'packages/engine/src/errors/codes.ts', 'tests/fixtures/light-clusters.bin', 'tests/pages/lib/dfg-table.ts', 'packages/splats/src/pack-growth.fixture', 'tests/pages/assets/environments/**', 'tests/fixtures/fuzz/**', 'examples/addons/aurora/aurora.wgsl', 'examples/addons/car-paint/paint.wgsl', 'tools/shader-compiler.ts') }}" >> "$GITHUB_OUTPUT"
           echo "shader-compiler=${{ hashFiles('crates/null3d-shaders/**', 'crates/null3d-shaders-wasm/**', 'crates/null3d-gpu/**', 'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', 'tools/build-wasm.ts', 'tools/shader-compiler.ts', 'packages/vite-plugin/src/compiler-calls.js', 'packages/vite-plugin/src/shader-compiler.ts', 'packages/vite-plugin/src/shader-types.ts', 'package.json') }}" >> "$GITHUB_OUTPUT"
           echo "plugin=${{ hashFiles('crates/null3d-shaders/**', 'crates/null3d-shaders-wasm/**', 'crates/null3d-gpu/**', 'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', 'tools/build-wasm.ts', 'tools/shaders.ts', 'tools/lib/shader-modules.ts', 'tools/lib/fixture.ts', 'tools/lib/wgsl-modules.ts', 'tools/lib/part-share.ts', 'tools/lib/walk.ts', 'tools/lib/build-cache.ts', 'tests/lib/run-budget.ts', 'packages/vite-plugin/**', 'package.json', 'bun.lock') }}" >> "$GITHUB_OUTPUT"
-          echo "plugin-tests=${{ hashFiles('tests/fixtures/typed-uniforms/waves.wgsl*', 'tests/pages/sketches/shaders/tint.wgsl*', 'examples/showroom/floor.ts', 'packages/water/src/underwater.wgsl', 'examples/lib/sway.ts', 'examples/lib/map-frame.wgsl', 'tests/lib/fading-leaves.ts') }}" >> "$GITHUB_OUTPUT"
+          echo "plugin-tests=${{ hashFiles('tests/fixtures/typed-uniforms/waves.wgsl*', 'tests/pages/sketches/shaders/tint.wgsl*', 'examples/showroom/floor.ts', 'packages/water/src/underwater.wgsl', 'examples/lib/sway.ts', 'tests/lib/fading-leaves.ts') }}" >> "$GITHUB_OUTPUT"
       - name: The parts' keys, and the jobs whose every part passed
         id: passes
         env:
           GH_TOKEN: ${{ github.token }}
-          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          # A scheduled run's event can leave the repository out.
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch || 'main' }}
           HASHES: ${{ toJSON(steps.hashes.outputs) }}
         run: bun tools/lib/ci-passes.ts >> "$GITHUB_OUTPUT"
 
@@ -544,62 +549,41 @@ jobs:
       # Unset for the parts that do not shard; each sharded test reads it only when it parses.
       NULL3D_SHADER_SHARD: ${{ matrix.shard || '' }}
     runs-on: ubuntu-latest
-    # Every CI job should take at most 15 minutes. Each part's limit sits in the matrix.
+    # Each part's limit sits in the matrix.
     timeout-minutes: ${{ matrix.limit }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          # Six jobs share the workspace's tests through nextest's own partition, which splits
-          # them by a stable hash of their names. Four parts left each one over four minutes on
-          # the tests alone once the build was cached: 4m18s to 4m54s in run 43141954539.
-          - part: every test but the whole shader build (1 of 6)
+          # Three jobs share the workspace's tests through nextest's own partition, which deals each
+          # test file's tests out in turn. A job compiles the workspace in about 2 minutes.
+          # The tests took six parts 81 to 216 s each, so a third of them takes at most about 6
+          # minutes (runs 51749627914, 51933092648 and 51947298653), and a job about 9 in all.
+          - part: every test but the whole shader build (1 of 3)
             id: ci-1
             tests: --workspace --profile ci
-            partition: count:1/6
-            limit: 35
-          - part: every test but the whole shader build (2 of 6)
+            partition: count:1/3
+            limit: 20
+          - part: every test but the whole shader build (2 of 3)
             id: ci-2
             tests: --workspace --profile ci
-            partition: count:2/6
-            limit: 35
-          - part: every test but the whole shader build (3 of 6)
+            partition: count:2/3
+            limit: 20
+          - part: every test but the whole shader build (3 of 3)
             id: ci-3
             tests: --workspace --profile ci
-            partition: count:3/6
-            limit: 35
-          - part: every test but the whole shader build (4 of 6)
-            id: ci-4
-            tests: --workspace --profile ci
-            partition: count:4/6
-            limit: 35
-          - part: every test but the whole shader build (5 of 6)
-            id: ci-5
-            tests: --workspace --profile ci
-            partition: count:5/6
-            limit: 35
-          - part: every test but the whole shader build (6 of 6)
-            id: ci-6
-            tests: --workspace --profile ci
-            partition: count:6/6
-            limit: 35
+            partition: count:3/3
+            limit: 20
           # The determinism check builds a few entries twice and compares the two builds, in a job
           # of its own.
           - part: the shader build's determinism
             id: shader-determinism
             tests: -p null3d-shaders --test build --profile whole-shader-build
             shard: determinism
-            limit: 25
+            limit: 20
     steps:
-      - uses: actions/checkout@v5
-        timeout-minutes: 2
-        id: checkout
-        continue-on-error: true
-        with: *without-references
-      - uses: actions/checkout@v5
-        timeout-minutes: 5
-        if: steps.checkout.outcome == 'failure'
-        with: *without-references
+      - *checkout
+      - *checkout-again
       - name: Find an earlier pass with the same inputs
         id: passed
         uses: actions/cache/restore@v4
@@ -618,38 +602,15 @@ jobs:
           bun-version: ${{ env.BUN_VERSION }}
       - uses: ./.github/actions/optimized-shader-crates
         if: steps.passed.outputs.cache-hit != 'true'
-      # The registry and the downloaded crates, which a commit's changes do not touch. The built
-      # test binaries are the part's own cache below, keyed on the hash of the build's files.
+      # The registry and the built dependencies, which a commit's changes do not touch. Every part
+      # reads one copy, which the first part saves. The workspace's own crates stay out of it: a
+      # cache of the whole target folder grew to 16 GB and took 5 to 9 minutes to restore, and cargo
+      # then still compiled for 58 to 134 s, about as long as with no cache at all.
       - uses: Swatinem/rust-cache@v2
         if: steps.passed.outputs.cache-hit != 'true'
         with:
-          key: ${{ hashFiles('Cargo.toml') }}-${{ matrix.id }}
-          save-if: ${{ env.SAVE_CACHES == 'true' }}
-          cache-targets: false
-      - name: Restore the built test binaries
-        id: target
-        if: steps.passed.outputs.cache-hit != 'true'
-        uses: actions/cache/restore@v4
-        with:
-          path: target
-          # A part's build is keyed on the hash of the build's files, so this commit's tree is saved
-          # under its own key. A changed hash restores the part's nearest older tree instead of
-          # nothing, and cargo then rebuilds only the crates that this commit changed.
-          key: rust-test-target-${{ needs.passes.outputs.rust-test-build }}-${{ matrix.id }}
-          restore-keys: |
-            rust-test-target-${{ needs.passes.outputs.rust-test-build }}-
-            rust-test-target-
-      # A restored tree carries the file times of the run that built it, and a fresh checkout gives
-      # every source the time of the checkout, which is newer. Cargo trusts file times, so it would
-      # rebuild every crate against that cache. A tree under this build's hash was built from
-      # exactly these sources, whichever part saved it, so their times go behind it and the build is
-      # reused. The bare prefix can restore a tree of older sources, which must rebuild what
-      # changed, so that fallback keeps its times.
-      - name: Trust the restored tree's file times
-        if: >-
-          steps.passed.outputs.cache-hit != 'true' &&
-          startsWith(steps.target.outputs.cache-matched-key, format('rust-test-target-{0}-', needs.passes.outputs.rust-test-build))
-        run: find crates packages tests examples tools bench Cargo.toml Cargo.lock rust-toolchain.toml .config -type f -exec touch -d '2000-01-01T00:00:00Z' {} +
+          shared-key: rust-tests-${{ hashFiles('Cargo.toml') }}
+          save-if: ${{ env.SAVE_CACHES == 'true' && matrix.id == 'ci-1' }}
       - uses: taiki-e/install-action@v2
         if: steps.passed.outputs.cache-hit != 'true'
         with:
@@ -659,16 +620,6 @@ jobs:
       # nextest runs no documentation tests. One job splits the tests, so the doc tests run in it.
       - if: matrix.id == 'ci-1' && steps.passed.outputs.cache-hit != 'true'
         run: cargo test --workspace --doc --no-fail-fast
-      - name: Save the built test binaries
-        # One part saves the tree; the six parts build the same workspace, so the others restore
-        # this one by the key's prefix. Six trees of about 1.2 GB would fill the repository's cache
-        # limit in four commits. A tree restored under its own key is already saved: a change only
-        # to files that the tests read when they run keeps the build's hash.
-        if: steps.passed.outputs.cache-hit != 'true' && steps.target.outputs.cache-hit != 'true' && env.SAVE_CACHES == 'true' && matrix.id == 'ci-1'
-        uses: actions/cache/save@v4
-        with:
-          path: target
-          key: rust-test-target-${{ needs.passes.outputs.rust-test-build }}-${{ matrix.id }}
       - name: Record this part's pass of these inputs
         if: steps.passed.outputs.cache-hit != 'true'
         run: |
@@ -704,19 +655,12 @@ jobs:
     env:
       HUSKY: "0"
     steps:
-      - uses: actions/checkout@v5
-        timeout-minutes: 2
-        id: checkout
-        continue-on-error: true
-        with: *without-references
-      - uses: actions/checkout@v5
-        timeout-minutes: 5
-        if: steps.checkout.outcome == 'failure'
-        with: *without-references
+      - *checkout
+      - *checkout-again
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: ${{ env.BUN_VERSION }}
-      - run: bun install --frozen-lockfile
+      - run: bash .github/actions/bun-install/install.sh
       # The same keys as .github/actions/shaders reads and writes.
       - id: keys
         run: bun tools/shaders.ts --cache-keys | tee -a "$GITHUB_OUTPUT"
@@ -730,6 +674,7 @@ jobs:
           key: ${{ steps.keys.outputs.key }}
           lookup-only: true
       - name: Restore the entries that earlier runs compiled
+        id: entries
         if: steps.whole.outputs.cache-hit != 'true'
         uses: actions/cache/restore@v4
         with:
@@ -740,7 +685,17 @@ jobs:
           restore-keys: |
             ${{ steps.keys.outputs.branch-keys }}
             ${{ steps.keys.outputs.stamp-keys }}
-            ${{ steps.keys.outputs.any-stamp-keys }}
+      # In one step, a branch's cache of another compiler would hide main's cache of this one, as
+      # .github/actions/shaders says.
+      - name: Restore the entries of another compiler
+        if: steps.whole.outputs.cache-hit != 'true' && steps.entries.outputs.cache-matched-key == ''
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ${{ steps.keys.outputs.modules-dir }}
+            ${{ steps.keys.outputs.entries-dir }}
+          key: ${{ steps.keys.outputs.any-stamp-keys }}
+          restore-keys: ${{ steps.keys.outputs.any-stamp-keys }}
       - name: Install the pinned Rust toolchain
         if: steps.whole.outputs.cache-hit != 'true'
         run: rustup toolchain install
@@ -778,19 +733,12 @@ jobs:
     env:
       HUSKY: "0"
     steps:
-      - uses: actions/checkout@v5
-        timeout-minutes: 2
-        id: checkout
-        continue-on-error: true
-        with: *without-references
-      - uses: actions/checkout@v5
-        timeout-minutes: 5
-        if: steps.checkout.outcome == 'failure'
-        with: *without-references
+      - *checkout
+      - *checkout-again
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: ${{ env.BUN_VERSION }}
-      - run: bun install --frozen-lockfile
+      - run: bash .github/actions/bun-install/install.sh
       - uses: ./.github/actions/playwright-chromium
         continue-on-error: true
         with:
@@ -810,13 +758,15 @@ jobs:
     # every entry and only writes the modules.
     needs: shader-entries
     runs-on: ubuntu-latest
-    # A cold shader build takes most of the limit when an entry's shard has not run.
-    timeout-minutes: 60
+    # The longest of 63 runs took 9 minutes.
+    timeout-minutes: 20
+    # Reading the Actions cache's list of entries, for the shader-browser job's earlier passes.
+    permissions:
+      actions: read
+      contents: read
     env:
       HUSKY: "0"
     outputs:
-      # The size parts of this run, for the size-parts matrix below.
-      size-parts: ${{ steps.size-parts.outputs.parts }}
       # The Actions cache key and folders of the shader entries that this job saves, from which the
       # shader-compiler shards read the native build.
       shader-key: ${{ steps.entry-keys.outputs.key }}
@@ -825,16 +775,12 @@ jobs:
       # The entry folder that the shader build used, which is an earlier stamp's folder when this
       # compiler's program has the same bytes as the compiler that wrote that folder's entries.
       shader-entries-folder: ${{ steps.entry-folder.outputs.folder }}
+      # The keys of the shader-browser shards' passes, and whether every one of them is held.
+      shader-browser-keys: ${{ steps.shader-browser.outputs.shader-browser-keys }}
+      shader-browser-passed: ${{ steps.shader-browser.outputs.shader-browser-passed }}
     steps:
-      - uses: actions/checkout@v5
-        timeout-minutes: 2
-        id: checkout
-        continue-on-error: true
-        with: *without-references
-      - uses: actions/checkout@v5
-        timeout-minutes: 5
-        if: steps.checkout.outcome == 'failure'
-        with: *without-references
+      - *checkout
+      - *checkout-again
       - name: Install the pinned Rust toolchain
         run: rustup toolchain install
       # The cache saves only when its key finds no full match. The key names the native shader
@@ -847,7 +793,7 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: ${{ env.BUN_VERSION }}
-      - run: bun install --frozen-lockfile
+      - run: bash .github/actions/bun-install/install.sh
       - id: entry-keys
         run: bun tools/shaders.ts --cache-keys | tee -a "$GITHUB_OUTPUT"
       # The entries that the shader-entries jobs compiled, into the per-entry cache, each in the
@@ -884,6 +830,16 @@ jobs:
       - id: entry-folder
         name: Name the entry folder that the shader build used
         run: bun tools/shaders.ts --entry-folder | tee -a "$GITHUB_OUTPUT"
+      # The shader-browser shards' keys name the modules' bytes, which are known only here.
+      - id: shader-browser
+        name: The keys of the shader-browser shards, and whether every one passed before
+        env:
+          GH_TOKEN: ${{ github.token }}
+          # A scheduled run's event can leave the repository out.
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch || 'main' }}
+        # Bash by name fails the step when the script fails, though its output goes through a pipe.
+        shell: bash
+        run: bun tools/lib/shader-browser-passes.ts | tee -a "$GITHUB_OUTPUT"
       # The folder keeps only this run's entries, so an earlier run's entries that it no longer
       # needs do not grow it from save to save.
       - name: Keep only this build's WebAssembly entries
@@ -894,18 +850,6 @@ jobs:
         with:
           path: ~/.cache/null3d/wasm-artifacts
           key: wasm-artifacts-${{ runner.os }}-${{ steps.wasm-key.outputs.key }}
-      # One size part when the newest size memo holds the sizes of these shader modules, which hold
-      # nearly all of the engine test page's bytes, so that the part compresses only a few files;
-      # the full split otherwise. A run that cannot tell takes the full split.
-      - uses: actions/cache/restore@v4
-        with:
-          path: ~/.cache/null3d/size-memo
-          key: size-memo-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: size-memo-${{ runner.os }}-
-      - id: size-parts
-        run: |
-          parts=$(bun tools/lib/size-memo.ts --parts) || parts='[1,2,3,4]'
-          echo "parts=$parts" | tee -a "$GITHUB_OUTPUT"
       # Every later job downloads these files, about 2.8 GB, as one archive: as the artifact's own
       # zip they took 510 MB and 77 s to upload in run 39869813447, and about 122 MB this way.
       - uses: ./.github/actions/archive
@@ -913,7 +857,7 @@ jobs:
         with:
           mode: upload
           name: page-wasm
-          paths: packages/cli/dist packages/cloth/dist packages/engine/dist packages/engine/src/generated packages/particles/dist packages/sound/dist packages/splats/dist packages/terrain/dist packages/vite-plugin/dist packages/water/dist packages/wind/dist target/shader-modules.json
+          paths: packages/cli/dist packages/engine/dist packages/engine/src/generated packages/particles/dist packages/sound/dist packages/splats/dist packages/terrain/dist packages/vite-plugin/dist packages/water/dist packages/wind/dist target/shader-modules.json
 
   sketch-shaders:
     # The WGSL that the test pages load, compiled into the Vite plugin's cache with the requests that
@@ -936,19 +880,12 @@ jobs:
       NULL3D_REQUIRE_FRESH_SHADERS: "1"
       HUSKY: "0"
     steps:
-      - uses: actions/checkout@v5
-        timeout-minutes: 2
-        id: checkout
-        continue-on-error: true
-        with: *without-references
-      - uses: actions/checkout@v5
-        timeout-minutes: 5
-        if: steps.checkout.outcome == 'failure'
-        with: *without-references
+      - *checkout
+      - *checkout-again
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: ${{ env.BUN_VERSION }}
-      - run: bun install --frozen-lockfile
+      - run: bash .github/actions/bun-install/install.sh
       - uses: ./.github/actions/archive
         timeout-minutes: 5
         with:
@@ -992,33 +929,21 @@ jobs:
     # test page's files with the size memo, as the size parts do, so it compresses only the files
     # whose bytes the newest memo lacks ([Benchmarks](.dev/benchmarks.md#download-size)).
     runs-on: ubuntu-latest
-    # A shader build that compiles every shader takes longer than 35 minutes on one core. The limit
-    # comes down when the shader build runs on every core.
-    timeout-minutes: 90
+    # The base's shaders come from the cache that its own run on main kept. A base whose shaders
+    # left the cache builds them all here, which can pass the limit. Then merge main into the branch:
+    # the base moves to main's newest commit, whose shaders the cache holds.
+    timeout-minutes: 20
     env:
       HUSKY: "0"
     steps:
       # The size check finds its base in the history. A run on main compares with main's commit
       # before the push, so the growth that landed before never counts against the newest push.
-      # A checkout can stall on GitHub's side, and every stall seen on the night of 3 November
-      # landed in one of the four jobs that start first. These four take a two-minute first
-      # attempt and a second of five minutes, as every job now does, which keeps a stalled
-      # checkout from costing the check the job exists to run.
-      - uses: actions/checkout@v5
-        timeout-minutes: 2
-        id: checkout
-        continue-on-error: true
-        with:
-          fetch-depth: 0
-      - uses: actions/checkout@v5
-        timeout-minutes: 5
-        if: steps.checkout.outcome == 'failure'
-        with:
-          fetch-depth: 0
+      - *history-checkout
+      - *history-checkout-again
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: ${{ env.BUN_VERSION }}
-      - run: bun install --frozen-lockfile
+      - run: bash .github/actions/bun-install/install.sh
       # The tool names the commit it cannot resolve. A command substitution inside an echo would keep
       # the step's status at zero, so the tool runs on its own line, which fails the step. An empty
       # answer fails here too, rather than travelling to the cache key, the file's name and the
@@ -1047,7 +972,10 @@ jobs:
           restore-keys: size-memo-${{ runner.os }}-
       - name: Check out the base
         if: steps.kept.outputs.cache-hit != 'true'
-        run: git checkout --force --detach ${{ steps.base.outputs.sha }}
+        # A base from before the install script has none, so its installs take this commit's.
+        run: |
+          cp .github/actions/bun-install/install.sh "$RUNNER_TEMP/install.sh"
+          git checkout --force --detach ${{ steps.base.outputs.sha }}
       - name: Install the base's Rust toolchain
         if: steps.kept.outputs.cache-hit != 'true'
         run: rustup toolchain install
@@ -1062,13 +990,13 @@ jobs:
         uses: ./.github/actions/shaders
         with:
           run: |
-            bun install --frozen-lockfile
+            bash "$RUNNER_TEMP/install.sh"
             bun tools/build-wasm.ts --sizes-only
       # A base from before the shader caches in CI builds every shader.
       - name: Build the base, which has no shader cache action
         if: steps.kept.outputs.cache-hit != 'true' && hashFiles('.github/actions/shaders/action.yml') == ''
         run: |
-          bun install --frozen-lockfile
+          bash "$RUNNER_TEMP/install.sh"
           bun tools/build-wasm.ts --sizes-only
       - name: Keep the base's sizes
         if: steps.kept.outputs.cache-hit != 'true'
@@ -1091,35 +1019,26 @@ jobs:
     # and measures its share of the files, on every core of its machine, and the wasm-checks job
     # judges them together ([Benchmarks](.dev/benchmarks.md#download-size)). A part compresses only
     # the files whose bytes the size memo lacks, which are the files that changed since the run that
-    # kept the memo. The build job runs one part when that memo was measured from these shader
-    # modules, and four otherwise. The one part is still cold when a change rewrites many page files
-    # without changing the shader modules, as a change to the tables' names does: it then measures
-    # the whole part, about 28 minutes on one machine, so the timeout holds that run.
+    # kept the memo. The count is fixed, because no job can tell beforehand how many files a change
+    # rewrites: all of them take one machine about 28 minutes, and a quarter takes about 7.
     name: size-parts (${{ matrix.part }} of ${{ strategy.job-total }})
     needs: build
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        part: ${{ fromJSON(needs.build.outputs.size-parts) }}
+        part: [1, 2, 3, 4]
     env:
       NULL3D_REQUIRE_FRESH_SHADERS: "1"
       HUSKY: "0"
     steps:
-      - uses: actions/checkout@v5
-        timeout-minutes: 2
-        id: checkout
-        continue-on-error: true
-        with: *without-references
-      - uses: actions/checkout@v5
-        timeout-minutes: 5
-        if: steps.checkout.outcome == 'failure'
-        with: *without-references
+      - *checkout
+      - *checkout-again
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: ${{ env.BUN_VERSION }}
-      - run: bun install --frozen-lockfile
+      - run: bash .github/actions/bun-install/install.sh
       - uses: ./.github/actions/archive
         timeout-minutes: 5
         with:
@@ -1154,25 +1073,12 @@ jobs:
       HUSKY: "0"
     steps:
       # The check reads the trailers of the commits since the base.
-      # A checkout can stall on GitHub's side, and every stall seen on the night of 3 November
-      # landed in one of the four jobs that start first. These four take a two-minute first
-      # attempt and a second of five minutes, as every job now does, which keeps a stalled
-      # checkout from costing the check the job exists to run.
-      - uses: actions/checkout@v5
-        timeout-minutes: 2
-        id: checkout
-        continue-on-error: true
-        with:
-          fetch-depth: 0
-      - uses: actions/checkout@v5
-        timeout-minutes: 5
-        if: steps.checkout.outcome == 'failure'
-        with:
-          fetch-depth: 0
+      - *history-checkout
+      - *history-checkout-again
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: ${{ env.BUN_VERSION }}
-      - run: bun install --frozen-lockfile
+      - run: bash .github/actions/bun-install/install.sh
       - uses: ./.github/actions/archive
         timeout-minutes: 5
         with:
@@ -1189,9 +1095,8 @@ jobs:
           merge-multiple: true
       - name: Check the sizes of the build job's files against the base's build
         run: bun tools/build-wasm.ts --check-size --prebuilt --judge-parts target/size-parts
-      # The check writes the parts' memo entries before it judges the sizes. This job restores no
-      # memo, so the check has none to compare them with and writes them in every run, also when no
-      # part compressed a file. Each run therefore keeps its build's entries as the newest memo.
+      # The check writes the parts' memo entries before it judges the sizes, when a part compressed a
+      # file. When none did, the newest memo already holds every file, so this run keeps none.
       - name: Find a new size memo
         id: memo
         if: "!cancelled()"
@@ -1218,53 +1123,35 @@ jobs:
     # the native build's results. The test that builds every shader splits into shards by build
     # cost, and each shard reads its share's native build from the entries that the shader-entries
     # jobs compiled, runs every check that reads that build, then builds the same share through the
-    # compiler on every core and compares the two. No other job runs those checks. The first shard
+    # compiler on every core and compares the two. No other job runs those checks.
+    #
+    # The compiler wraps the same Rust code that the native build runs, so most runs compare a
+    # sample: every check of the native build covers every entry, and each entry rebuilds a bounded
+    # piece of its builds, which a hash of its name chooses, so a new entry joins by itself. The
+    # scheduled run and a run started by hand rebuild every build, in 32 shards. The passes job lists
+    # the shards (shaderCompilerParts in tools/lib/ci-passes.ts), and a pass of a sample never
+    # stands for a pass of the whole. The first shard
     # also runs the build file's other tests. The Vite plugin's compiler tests run in a job of their
     # own below, so no shard runs them after its share. A shard whose inputs passed in an earlier run
-    # passes again without building, as the shader parts of rust-tests do.
+    # passes again without building, as the parts of rust-tests do.
     name: shader-compiler (${{ matrix.part }} of ${{ strategy.job-total }})
     needs: [build, passes]
     if: ${{ !contains(fromJSON(needs.passes.outputs.passed), 'shader-compiler') }}
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { part: 1, shard: 0/20 }
-          - { part: 2, shard: 1/20 }
-          - { part: 3, shard: 2/20 }
-          - { part: 4, shard: 3/20 }
-          - { part: 5, shard: 4/20 }
-          - { part: 6, shard: 5/20 }
-          - { part: 7, shard: 6/20 }
-          - { part: 8, shard: 7/20 }
-          - { part: 9, shard: 8/20 }
-          - { part: 10, shard: 9/20 }
-          - { part: 11, shard: 10/20 }
-          - { part: 12, shard: 11/20 }
-          - { part: 13, shard: 12/20 }
-          - { part: 14, shard: 13/20 }
-          - { part: 15, shard: 14/20 }
-          - { part: 16, shard: 15/20 }
-          - { part: 17, shard: 16/20 }
-          - { part: 18, shard: 17/20 }
-          - { part: 19, shard: 18/20 }
-          - { part: 20, shard: 19/20 }
+        include: ${{ fromJSON(needs.passes.outputs.shader-compiler) }}
     env:
       NULL3D_REQUIRE_FRESH_SHADERS: "1"
       HUSKY: "0"
+      # "sample" compares a piece of each entry, and any other value every build.
+      NULL3D_SHADER_COMPARE: ${{ matrix.compare }}
       NULL3D_SHADER_SHARD: ${{ matrix.shard }}
     steps:
-      - uses: actions/checkout@v5
-        timeout-minutes: 2
-        id: checkout
-        continue-on-error: true
-        with: *without-references
-      - uses: actions/checkout@v5
-        timeout-minutes: 5
-        if: steps.checkout.outcome == 'failure'
-        with: *without-references
+      - *checkout
+      - *checkout-again
       - name: Find an earlier pass with the same inputs
         id: passed
         uses: actions/cache/restore@v4
@@ -1287,7 +1174,7 @@ jobs:
         with:
           bun-version: ${{ env.BUN_VERSION }}
       - if: steps.passed.outputs.cache-hit != 'true'
-        run: bun install --frozen-lockfile
+        run: bash .github/actions/bun-install/install.sh
       - uses: ./.github/actions/archive
         timeout-minutes: 5
         if: steps.passed.outputs.cache-hit != 'true'
@@ -1337,19 +1224,17 @@ jobs:
     # modules that the build job made, and build no Rust, so they need no toolchain. The WGSL tests are
     # a part of their own: beside the other files they took 19 of the job's 20 minutes on a slow
     # runner, which can take twice a fast one's time (runs 51033694142, 50930732152). The packing test
-    # runs in 5 parts of its own, each with its share of the modules, a pass and a cache of its own.
-    # After a change to the shader crates the caches are empty, and the parts compile for 28 minutes
-    # in all (run 51947298653). The shares hold about equal numbers of builds: a custom material that
-    # names the surface's alpha, or is unlit, has over four times the builds of a plain one. A part
-    # then takes 5.5 to 10.5 minutes, by the speed of its runner, of the test's 15. A part whose inputs
+    # reads the shaders that the sketch-shaders job compiled, with the same requests, and only packs
+    # them: when it compiled them itself, its parts took 28 minutes in all (run 51947298653). A part
+    # whose inputs
     # passed in an earlier run passes again, as the shader-compiler shards do. Its key, which the
     # passes job works out, names the files that decide what the compiler and the shader modules
     # hold, the plugin and the test helpers that its tests import, and the repository's WGSL that the
-    # part compiles: the modules with WGSL of the test pages, the fixtures and the demos for the
+    # part reads: the modules with WGSL of the test pages, the fixtures and the demos for the
     # packing test, which tools/lib/wgsl-modules.ts lists, and the two files whose declarations the
     # plugin's tests compare for the other two parts.
-    name: shader-compiler-plugin (${{ matrix.script }}${{ matrix.share && format(' {0}', matrix.share) || '' }})
-    needs: [build, passes]
+    name: shader-compiler-plugin (${{ matrix.script }})
+    needs: [build, passes, sketch-shaders]
     if: ${{ !contains(fromJSON(needs.passes.outputs.passed), 'shader-compiler-plugin') }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -1359,34 +1244,23 @@ jobs:
         include:
           - script: test:shader-compiler:plugin
           - script: test:shader-compiler:wgsl
-          - { script: test:shader-compiler:pack, share: 1/5 }
-          - { script: test:shader-compiler:pack, share: 2/5 }
-          - { script: test:shader-compiler:pack, share: 3/5 }
-          - { script: test:shader-compiler:pack, share: 4/5 }
-          - { script: test:shader-compiler:pack, share: 5/5 }
+          - script: test:shader-compiler:pack
     env:
       NULL3D_REQUIRE_FRESH_SHADERS: "1"
       HUSKY: "0"
     steps:
-      - uses: actions/checkout@v5
-        timeout-minutes: 2
-        id: checkout
-        continue-on-error: true
-        with: *without-references
-      - uses: actions/checkout@v5
-        timeout-minutes: 5
-        if: steps.checkout.outcome == 'failure'
-        with: *without-references
+      - *checkout
+      - *checkout-again
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: ${{ env.BUN_VERSION }}
-      - run: bun install --frozen-lockfile
+      - run: bash .github/actions/bun-install/install.sh
       - name: Find an earlier pass with the same inputs
         id: passed
         uses: actions/cache/restore@v4
         with:
           path: target/passed
-          key: ${{ fromJSON(needs.passes.outputs.keys)['shader-compiler-plugin'][format('{0}{1}', matrix.script, matrix.share && format('-{0}', matrix.share) || '')] }}
+          key: ${{ fromJSON(needs.passes.outputs.keys)['shader-compiler-plugin'][matrix.script] }}
           lookup-only: true
       - uses: ./.github/actions/archive
         timeout-minutes: 5
@@ -1394,21 +1268,17 @@ jobs:
         with:
           mode: download
           name: page-wasm
-      # The packing test's compiled shaders, kept between runs. An entry is named by its request and
-      # the compiler's version, so a kept entry never serves another source or another compiler, and
-      # a change to a few modules compiles only theirs: the whole set took 300 s in run 40077219842.
-      # The key starts empty when the compiler or the plugin changes, as the website's does below.
-      - uses: actions/cache@v4
+      # The packing test's shaders, which the sketch-shaders job compiled. Compiling them here takes
+      # longer than the job's limit, so a failed download fails here, by name.
+      - uses: ./.github/actions/archive
+        timeout-minutes: 5
         if: steps.passed.outputs.cache-hit != 'true' && matrix.script == 'test:shader-compiler:pack'
         with:
-          path: node_modules/.cache/null3d-shaders
-          key: shader-pack-compiles-${{ matrix.share }}-${{ hashFiles('crates/null3d-shaders/**', 'crates/null3d-shaders-wasm/**', 'crates/null3d-gpu/**', 'Cargo.lock', 'rust-toolchain.toml', 'packages/vite-plugin/**') }}-${{ fromJSON(needs.passes.outputs.modules)[matrix.share] }}
-          restore-keys: |
-            shader-pack-compiles-${{ matrix.share }}-${{ hashFiles('crates/null3d-shaders/**', 'crates/null3d-shaders-wasm/**', 'crates/null3d-gpu/**', 'Cargo.lock', 'rust-toolchain.toml', 'packages/vite-plugin/**') }}-
+          mode: download
+          name: sketch-shaders
+          pattern: sketch-shaders-*
       - name: The Vite plugin's tests through the shader compiler
         if: steps.passed.outputs.cache-hit != 'true'
-        env:
-          NULL3D_PACK_SHARE: ${{ matrix.share }}
         run: bun run ${{ matrix.script }}
       - name: Record this part's pass of these inputs
         if: steps.passed.outputs.cache-hit != 'true'
@@ -1419,35 +1289,26 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: target/passed
-          key: ${{ fromJSON(needs.passes.outputs.keys)['shader-compiler-plugin'][format('{0}{1}', matrix.script, matrix.share && format('-{0}', matrix.share) || '')] }}
+          key: ${{ fromJSON(needs.passes.outputs.keys)['shader-compiler-plugin'][matrix.script] }}
       - name: Name the earlier pass
         if: steps.passed.outputs.cache-hit == 'true'
         run: echo "These inputs passed this part in an earlier run, so it built nothing." | tee -a "$GITHUB_STEP_SUMMARY"
 
-  packages:
-    # The npm packages as a developer installs them: each public package packed as the publish job
-    # packs it, and checked for every file it needs, then installed into a fresh Vite project where
-    # the command-line tool's test command type checks the project and draws its sketch on every
-    # GPU tier, and Vite builds it for production. Once that build has ended, the project also
-    # builds a page of its own layout around a copy of examples/, as the website does, beside the
-    # production build's start checks. Two demos, and a comparison in each engine, must start from
-    # the page's build.
-    needs: build
+  packages-pack:
+    # Every public package, packed as the publish job packs it and checked for every file that it
+    # needs, once for the parts of the packages job. The add-ons' own WGSL comes from the
+    # sketch-shaders job, which compiled it with the same requests: the pack took 6 minutes of its
+    # own for it. A release's pack never reads a cache (tools/lib/pack.ts).
+    needs: [changes, build, sketch-shaders]
+    if: ${{ needs.changes.outputs.tested != 'true' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 20
     env:
       NULL3D_REQUIRE_FRESH_SHADERS: "1"
       HUSKY: "0"
     steps:
-      - uses: actions/checkout@v5
-        timeout-minutes: 2
-        id: checkout
-        continue-on-error: true
-        with: *without-references
-      - uses: actions/checkout@v5
-        timeout-minutes: 5
-        if: steps.checkout.outcome == 'failure'
-        with: *without-references
+      - *checkout
+      - *checkout-again
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: ${{ env.BUN_VERSION }}
@@ -1457,88 +1318,106 @@ jobs:
         with:
           mode: download
           name: page-wasm
-      - uses: ./.github/actions/playwright-chromium
-      # The specs' imports of a package's sub-path resolve to its built `lib` in a bare Bun/Node
-      # loader, which passes no source condition, and only the pack step makes that `lib`. The jobs
-      # that run the specs therefore build the `lib` of every package the spec chain reaches;
-      # .dev/image-tests.md names why.
-      - name: Build the packages' lib that the specs load
-        run: bun tools/build-package.ts impostors
-      # The website build's compiled shaders, which the test keeps between runs. The build records
-      # the inputs of a project's shader compile beside the compiler, in shader-compiler.stamp.json:
-      # its own sources, the library modules, the templates that a project builds with, and the
-      # engine's version. The key adds the demos and the site page, which decide the requests. An
-      # engine shader that the site never compiles is not one of those inputs, so its change keeps
-      # every entry. Each entry also names its own source and the compiler's version, so a restored
-      # entry never serves another source or another compiler. The broad restore key lets a change
-      # to one input reuse every entry that it leaves valid.
-      - uses: actions/cache@v4
+      # A failed download only makes the pack compile the add-ons' WGSL.
+      - uses: ./.github/actions/archive
+        timeout-minutes: 5
+        continue-on-error: true
         with:
-          path: ~/.cache/null3d/fresh-project-shaders
-          key: fresh-project-shaders-${{ hashFiles('packages/vite-plugin/dist/shader-compiler.stamp.json', 'packages/engine/package.json', 'examples/**', 'tests/fresh-project.ts', 'tsconfig.web.base.json') }}
-          restore-keys: |
-            fresh-project-shaders-
-      # The step packs the packages, builds a fresh project and a website page of the demos, and
-      # starts them in a browser. Its limit ends a stuck browser before the job's, with the step
-      # named as the one that ran out of time. A cold run measured 18m37s when the shader cache
-      # stamp changes, and the bounce light's surface term adds a program for every build of the
-      # materials that shade, so a cold run over the larger set needs more room. In run
-      # 52129157875 the site build started at 15:41 and the 32-minute step limit expired at 15:59
-      # while it still compiled the demos' new shaders, so the step takes 55 minutes.
-      - name: The packed packages in a fresh project
-        timeout-minutes: 55
+          mode: download
+          name: sketch-shaders
+          pattern: sketch-shaders-*
+      - name: Pack the public packages
+        run: bun run test:packages --pack
+      - uses: ./.github/actions/archive
+        timeout-minutes: 5
+        with:
+          mode: upload
+          name: packed-packages
+          paths: target/test-packages
+
+  packages:
+    # The npm packages as a developer installs them, in parts at once, each in a fresh project of its
+    # own that installs the tarballs of packages-pack:
+    #   project  the command-line tool's upgrade, its test command on every GPU tier, its asset tool,
+    #            the production build, and that build's starts under a strict policy and offline
+    #   lists    the tool's record of the shader words, the builds with a list of them, their starts
+    #            and the dev server with a list that lacks a word
+    #   site     a page of its own layout around a copy of examples/, as the website builds it, and
+    #            the starts of two demos and of a comparison in each engine
+    # `bun run test:packages` runs the pack and every part in one project on one machine.
+    name: packages (${{ matrix.part }})
+    needs: [changes, build, sketch-shaders, packages-pack]
+    if: ${{ needs.changes.outputs.tested != 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [project, lists, site]
+    env:
+      NULL3D_REQUIRE_FRESH_SHADERS: "1"
+      HUSKY: "0"
+    steps:
+      - *checkout
+      - *checkout-again
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - uses: ./.github/actions/bun-install
+      - uses: ./.github/actions/archive
+        timeout-minutes: 5
+        with:
+          mode: download
+          name: page-wasm
+      - uses: ./.github/actions/archive
+        timeout-minutes: 5
+        with:
+          mode: download
+          name: packed-packages
+      - uses: ./.github/actions/playwright-chromium
+      # The demos' compiled WGSL. The website's page names each demo by another path, so the test
+      # copies the entries under the names that the page's build asks for (tests/fresh-project.ts). A
+      # build that compiled them all took 13 minutes, so a failed download fails here, by name.
+      - uses: ./.github/actions/archive
+        timeout-minutes: 5
+        if: matrix.part == 'site'
+        with:
+          mode: download
+          name: sketch-shaders
+          pattern: sketch-shaders-*
+      # The limit ends a stuck browser before the job's, with the step named as the one that ran out
+      # of time.
+      - name: This part of the packed packages in a fresh project
+        timeout-minutes: 16
         env:
           # The build job's generated shader modules, which the artifact beside them carries. The
           # plugin uses them instead of the release asset, which no release offers yet, and instead
           # of the wasm compiler's build, which takes hours on a runner without the cache.
           NULL3D_ENGINE_SHADERS: ${{ github.workspace }}/packages/engine/src/generated
-        run: bun run test:packages
+        run: bun run test:packages --part ${{ matrix.part }}
 
-  browser:
-    # The browser tests, the image test manifest among them, in shards at once. Each shard splits
-    # the job's tests by the times in tests/shard-times.json, each group of tests whole and the
-    # longest first to the shard that ends soonest with it, each file's setup counted once in a
-    # shard, and runs its own part
-    # (tests/lib/time-shards-reporter.ts). Every shard makes the same split from the same tests and
-    # times, and a new test adds its own time to the split rather than moving every boundary after
-    # it. `bun run test:browser-times` refreshes the times and models the split, and
-    # .dev/image-tests.md says when. The tests that run alone, the heavy tests and S6's image tests
-    # have jobs of their own below, and browser-shards checks that every test ran in one shard.
-    name: browser (shard ${{ matrix.shard }} of ${{ strategy.job-total }})
-    needs: [build, sketch-shaders]
+  shard-plan:
+    # How many shards the browser job takes: the fewest that keep each shard's job within 20 minutes
+    # on the slowest machine measured, by the tests that the job selects and their recorded times
+    # (tools/shard-plan.ts). A new test adds its own time, and a test with no recorded time counts as
+    # a minute, so a new feature's tests bring the shards that they need and nobody edits a count. It
+    # lists the tests, which reads the build job's shader modules and the samples, and runs none. It
+    # runs beside the sketch-shaders job, which the shards wait for too. When that job finds its
+    # shaders in the cache, it ends first, and the plan adds a minute or two to the run.
+    name: shard plan
+    needs: [changes, build]
+    if: ${{ needs.changes.outputs.tested != 'true' }}
     runs-on: ubuntu-latest
-    # Each shard runs one worker: two workers on two cores made pages wait, and a page that waits
-    # out its own limit fails where its work was never slow. A group of tests stays whole in one
-    # shard, so the longest group sets the floor under the slowest shard. A slow machine runs the
-    # tests up to twice as slowly but pays the job's setup once, so a shard needs room for twice
-    # its modelled time and the setup, and the limit keeps headroom above that for the shards
-    # that run past the model; the room is for a slow machine, not for a hang. A run asked for its
-    # drawings writes every picture it draws, which the times do not hold, and the drawings that a
-    # late test draws matter most: a shard that ends at its limit before them has drawn nothing.
-    # So a drawing run takes more room, and an ordinary run keeps the tighter limit that ends a
-    # hang early. In run 52091367284 ten shards were cancelled at 35 minutes while writing their
-    # drawings: shards 26, 56 and 83 held the new bloom-steady, cloud-shadows and cloud-light specs,
-    # and shards 40, 44, 61, 70, 71, 92 and 101 held slow image specs that drew late. In run
-    # 52129157875 shards 44 and 83 were still cancelled at 75 minutes after 47 of 85 and 29 of 81
-    # tests: shard 44 was in the impostor-outline tests and shard 83 in cloud-light. In run
-    # 52203033693 shard 42 was cancelled at 120 minutes after 67 tests, holding the 36
-    # impostor-outline tests; 180 minutes lets a drawing run finish.
-    timeout-minutes: ${{ inputs['drawn-images'] && 180 || 25 }}
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115, 116, 117, 118, 119, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129, 130, 131, 132, 133, 134, 135, 136, 137, 138, 139, 140, 141, 142, 143, 144, 145, 146, 147, 148, 149, 150, 151, 152, 153, 154, 155, 156, 157, 158, 159, 160, 161, 162, 163, 164, 165, 166, 167, 168, 169, 170, 171, 172, 173, 174, 175, 176, 177, 178, 179, 180]
+    timeout-minutes: 10
+    outputs:
+      browser: ${{ steps.plan.outputs.browser }}
     env:
       NULL3D_REQUIRE_FRESH_SHADERS: "1"
-      # Its tests read no production build, so the run builds none (tests/playwright.config.ts).
-      NULL3D_PRODUCTION_PAGES: skip
       HUSKY: "0"
-      # S6's image tests, which load the city's files: the browser-city job runs them.
-      CITY_TESTS: '\bs6 on '
     steps:
       - uses: actions/checkout@v5
-        timeout-minutes: 2
         id: checkout
+        timeout-minutes: 2
         continue-on-error: true
         # The browser tests compare with the references of CI's software GPU alone, so the
         # checkout leaves out the real GPU's.
@@ -1548,17 +1427,69 @@ jobs:
             !/tests/image/references/chrome-real-gpu/
           sparse-checkout-cone-mode: false
       - uses: actions/checkout@v5
-        timeout-minutes: 5
         if: steps.checkout.outcome == 'failure'
-        with: &software-gpu-references
-          sparse-checkout: |
-            /*
-            !/tests/image/references/chrome-real-gpu/
-          sparse-checkout-cone-mode: false
+        timeout-minutes: 2
+        with: *software-gpu-references
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: ${{ env.BUN_VERSION }}
-      - run: bun install --frozen-lockfile
+      - run: bash .github/actions/bun-install/install.sh
+      - uses: ./.github/actions/archive
+        timeout-minutes: 5
+        with:
+          mode: download
+          name: page-wasm
+      - uses: ./.github/actions/samples
+      - name: The shards that the browser tests need
+        id: plan
+        run: bun run test:browser-plan
+
+  browser:
+    # The browser tests, the image test manifest among them, in as many shards at once as the
+    # shard-plan job says. Each shard splits the job's tests by the times in tests/shard-times.json,
+    # each group of tests whole and the longest first to the shard that ends soonest with it, each
+    # file's setup counted once in a shard, and runs its own part
+    # (tests/lib/time-shards-reporter.ts). Every shard makes the same split from the same tests and
+    # times. A test is a group of its own unless its file says otherwise
+    # (tests/lib/whole-groups.ts). `bun run test:browser-times` refreshes the times, and
+    # .dev/image-tests.md says when. S6's image tests, the script-tag test and the parts that
+    # compile every shader have jobs of their own below, and browser-shards checks that every other
+    # test ran in one shard.
+    name: browser (shard ${{ matrix.shard }} of ${{ strategy.job-total }})
+    needs: [changes, build, sketch-shaders, shard-plan]
+    if: ${{ needs.changes.outputs.tested != 'true' }}
+    runs-on: ubuntu-latest
+    # Each shard runs one worker: two workers on two cores made pages wait, and a page that waits
+    # out its own limit fails where its work was never slow. So no test runs beside another, and the
+    # tests that must run alone (tests/lib/alone.ts) run here too, in a project and a browser of
+    # their own. A shard that keeps the drawings that it makes takes no longer than another, so every
+    # run has the same limit.
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.shard-plan.outputs.browser) }}
+    env:
+      NULL3D_REQUIRE_FRESH_SHADERS: "1"
+      # Its tests read no production build, so the run builds none (tests/playwright.config.ts).
+      NULL3D_PRODUCTION_PAGES: skip
+      HUSKY: "0"
+    steps:
+      - &browser-checkout
+        uses: actions/checkout@v5
+        id: checkout
+        timeout-minutes: 2
+        continue-on-error: true
+        with: *software-gpu-references
+      - &browser-checkout-again
+        uses: actions/checkout@v5
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 2
+        with: *software-gpu-references
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - run: bash .github/actions/bun-install/install.sh
       # The build job's files, at their places in the repository.
       - uses: ./.github/actions/archive
         timeout-minutes: 5
@@ -1566,12 +1497,6 @@ jobs:
           mode: download
           name: page-wasm
       - uses: ./.github/actions/playwright-chromium
-      # The specs' imports of a package's sub-path resolve to its built `lib` in a bare Bun/Node
-      # loader, which passes no source condition, and only the pack step makes that `lib`. The jobs
-      # that run the specs therefore build the `lib` of every package the spec chain reaches;
-      # .dev/image-tests.md names why.
-      - name: Build the packages' lib that the specs load
-        run: bun tools/build-package.ts impostors
       # The compiled WGSL of the pages, from the build job, so the dev server and the page builds
       # compile none of it. A failed download only makes the first page of each module slow.
       - uses: ./.github/actions/archive
@@ -1588,7 +1513,7 @@ jobs:
           NULL3D_TIME_SHARDS: browser
           # Set only by a run started by hand that asked for the drawings.
           NULL3D_TAKE_IMAGES: ${{ inputs['drawn-images'] && '1' || '' }}
-        run: bun run test:browser --grep-invert "@alone|$CITY_TESTS|$HEAVY_TESTS" --shard=${{ matrix.shard }}/${{ strategy.job-total }} --workers=1
+        run: bun run test:browser --grep-invert "$SHARDS_LEAVE_OUT|$SHADER_TESTS" --shard=${{ matrix.shard }}/${{ strategy.job-total }} --workers=1
       # The shard's record of its split and of the tests that it ran, for browser-shards. A shard
       # whose tests fail hands it on too, and one that wrote none fails here. A shard run again
       # replaces its record.
@@ -1623,174 +1548,186 @@ jobs:
           path: test-results/drawn/
           if-no-files-found: ignore
 
-  browser-alone:
-    # The tests that run alone check frame rates, times and allocations, which a heavy test beside
-    # them can upset (tests/lib/alone.ts). Each runs one at a time on a machine of its own shard, and
-    # the shards split them by count. The showcase HUD test has a job of its own below.
-    name: browser (tests that run alone, ${{ matrix.shard }} of ${{ strategy.job-total }})
+  cdn-build:
+    # The CDN build, which the script-tag test loads: the engine and every add-on compiled as their
+    # packages ship them. It takes about 7 minutes and the test's own cases about 4, which together
+    # pass the limit on a slow machine, so each has a job.
+    name: the CDN build
+    needs: [changes, build]
+    if: ${{ needs.changes.outputs.tested != 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      NULL3D_REQUIRE_FRESH_SHADERS: "1"
+      HUSKY: "0"
+    steps:
+      - *checkout
+      - *checkout-again
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - run: bash .github/actions/bun-install/install.sh
+      - uses: ./.github/actions/archive
+        timeout-minutes: 5
+        with:
+          mode: download
+          name: page-wasm
+      - run: bun run build:cdn
+      - uses: ./.github/actions/archive
+        timeout-minutes: 5
+        with:
+          mode: upload
+          name: cdn-build
+          root: target
+          paths: cdn
+          link: "true"
+
+  browser-cdn:
+    # The test of a page that is a single HTML file, which loads the CDN build from another origin.
+    name: browser (the script-tag page)
+    needs: [changes, build, sketch-shaders, cdn-build]
+    if: ${{ needs.changes.outputs.tested != 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      NULL3D_REQUIRE_FRESH_SHADERS: "1"
+      NULL3D_PRODUCTION_PAGES: skip
+      NULL3D_CDN_BUILD: prebuilt
+      HUSKY: "0"
+    steps:
+      - *browser-checkout
+      - *browser-checkout-again
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - run: bash .github/actions/bun-install/install.sh
+      - uses: ./.github/actions/archive
+        timeout-minutes: 5
+        with:
+          mode: download
+          name: page-wasm
+      - uses: ./.github/actions/archive
+        timeout-minutes: 5
+        with:
+          mode: download
+          name: cdn-build
+          root: target
+      - uses: ./.github/actions/playwright-chromium
+      - uses: ./.github/actions/archive
+        timeout-minutes: 5
+        continue-on-error: true
+        with:
+          mode: download
+          name: sketch-shaders
+          pattern: sketch-shaders-*
+      - name: The script-tag page on SwiftShader, WebGPU and WebGL2
+        run: bun run test:browser image/cdn-script-tag.spec.ts --workers=1
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: browser-test-results-cdn
+          path: test-results/
+          if-no-files-found: ignore
+
+  shader-browser:
+    # Every generated shader, compiled in Chrome: the tests that SHADER_TESTS names, split by time as
+    # the browser job's are. They read the generated modules and a few scripts and nothing else of
+    # the engine, so a shard passes again without opening a browser when an earlier run passed it
+    # with the same modules, page, test and tools, and the job starts no runner when every shard did.
+    # The build job works the keys out from the modules it built (tools/lib/shader-browser-passes.ts).
+    # A pass holds the shard's record of its split, which the shard hands on again for browser-shards.
+    name: shader-browser (shard ${{ matrix.shard }} of ${{ strategy.job-total }})
     needs: [build, sketch-shaders]
+    if: ${{ needs.build.outputs.shader-browser-passed != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]
     env:
       NULL3D_REQUIRE_FRESH_SHADERS: "1"
+      # Its tests read no production build, so the run builds none (tests/playwright.config.ts).
       NULL3D_PRODUCTION_PAGES: skip
       HUSKY: "0"
     steps:
-      - uses: actions/checkout@v5
-        timeout-minutes: 2
-        id: checkout
-        continue-on-error: true
-        with: *software-gpu-references
-      - uses: actions/checkout@v5
-        timeout-minutes: 5
-        if: steps.checkout.outcome == 'failure'
-        with: *software-gpu-references
+      - *checkout
+      - *checkout-again
+      - name: Find an earlier pass with the same inputs
+        id: passed
+        uses: actions/cache/restore@v4
+        with:
+          path: test-results/shard-tests
+          key: ${{ fromJSON(needs.build.outputs.shader-browser-keys)[format('{0}', matrix.shard)] }}
       - uses: oven-sh/setup-bun@v2
+        if: steps.passed.outputs.cache-hit != 'true'
         with:
           bun-version: ${{ env.BUN_VERSION }}
-      - run: bun install --frozen-lockfile
+      - if: steps.passed.outputs.cache-hit != 'true'
+        run: bash .github/actions/bun-install/install.sh
       - uses: ./.github/actions/archive
         timeout-minutes: 5
+        if: steps.passed.outputs.cache-hit != 'true'
         with:
           mode: download
           name: page-wasm
       - uses: ./.github/actions/playwright-chromium
-      # The specs' imports of a package's sub-path resolve to its built `lib` in a bare Bun/Node
-      # loader, which passes no source condition, and only the pack step makes that `lib`. The jobs
-      # that run the specs therefore build the `lib` of every package the spec chain reaches;
-      # .dev/image-tests.md names why.
-      - name: Build the packages' lib that the specs load
-        run: bun tools/build-package.ts impostors
+        if: steps.passed.outputs.cache-hit != 'true'
       - uses: ./.github/actions/archive
         timeout-minutes: 5
+        if: steps.passed.outputs.cache-hit != 'true'
         continue-on-error: true
         with:
           mode: download
           name: sketch-shaders
           pattern: sketch-shaders-*
-      - uses: ./.github/actions/samples
-      - name: The tests that run alone, on SwiftShader, WebGPU and WebGL2
-        run: bun run test:browser --grep @alone --grep-invert "the showcase HUD" --workers=1 --shard=${{ matrix.shard }}/${{ strategy.job-total }}
-      - uses: actions/upload-artifact@v4
-        if: failure()
-        with:
-          name: browser-test-results-alone-${{ matrix.shard }}
-          path: test-results/
-          if-no-files-found: ignore
-
-  browser-heavy:
-    # The heavy browser tests that HEAVY_TESTS names, one at a time on each machine. Side by side, two
-    # of them each ran 3 to 4 times as long as alone, so the pair took longer than the two one after
-    # the other. The shards split them by time, as the browser job's do, from the same times file.
-    # A picture test sits late in its shard, so a drawing run takes the room that the pictures it
-    # keeps add; an ordinary run keeps the tighter limit.
-    name: browser (heavy tests, ${{ matrix.shard }} of ${{ strategy.job-total }})
-    needs: [build, sketch-shaders]
-    runs-on: ubuntu-latest
-    # A drawing run also holds the slow demo-sea-of-cloud page, now allowed 15 minutes, so it
-    # takes 50 minutes against the ordinary 25.
-    timeout-minutes: ${{ inputs['drawn-images'] && 50 || 25 }}
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9]
-    env:
-      NULL3D_REQUIRE_FRESH_SHADERS: "1"
-      NULL3D_PRODUCTION_PAGES: skip
-      HUSKY: "0"
-    steps:
-      - uses: actions/checkout@v5
-        timeout-minutes: 2
-        id: checkout
-        continue-on-error: true
-        with: *software-gpu-references
-      - uses: actions/checkout@v5
-        timeout-minutes: 5
-        if: steps.checkout.outcome == 'failure'
-        with: *software-gpu-references
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: ${{ env.BUN_VERSION }}
-      - run: bun install --frozen-lockfile
-      - uses: ./.github/actions/archive
-        timeout-minutes: 5
-        with:
-          mode: download
-          name: page-wasm
-      - uses: ./.github/actions/playwright-chromium
-      # The specs' imports of a package's sub-path resolve to its built `lib` in a bare Bun/Node
-      # loader, which passes no source condition, and only the pack step makes that `lib`. The jobs
-      # that run the specs therefore build the `lib` of every package the spec chain reaches;
-      # .dev/image-tests.md names why.
-      - name: Build the packages' lib that the specs load
-        run: bun tools/build-package.ts impostors
-      - uses: ./.github/actions/archive
-        timeout-minutes: 5
-        continue-on-error: true
-        with:
-          mode: download
-          name: sketch-shaders
-          pattern: sketch-shaders-*
-      - uses: ./.github/actions/samples
-      - name: The heavy browser tests, one at a time, on SwiftShader, WebGPU and WebGL2
+      - name: Every generated shader compiles in Chrome, WebGPU and WebGL2
+        if: steps.passed.outputs.cache-hit != 'true'
         env:
           # The job whose times split the shards, which turns the split by time on.
-          NULL3D_TIME_SHARDS: browser-heavy
-          # Set only by a run started by hand that asked for the drawings.
-          NULL3D_TAKE_IMAGES: ${{ inputs['drawn-images'] && '1' || '' }}
-        run: bun run test:browser --grep "$HEAVY_TESTS" --grep-invert "@alone" --workers=1 --shard=${{ matrix.shard }}/${{ strategy.job-total }}
+          NULL3D_TIME_SHARDS: shader-browser
+        run: bun run test:browser image/shaders.spec.ts --grep "$SHADER_TESTS" --shard=${{ matrix.shard }}/${{ strategy.job-total }} --workers=1
+      - if: steps.passed.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: test-results/shard-tests
+          key: ${{ fromJSON(needs.build.outputs.shader-browser-keys)[format('{0}', matrix.shard)] }}
+      - name: Name the earlier pass
+        if: steps.passed.outputs.cache-hit == 'true'
+        run: echo "These shaders passed this shard in an earlier run, so it compiled nothing." | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with: *shard-record
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
-          name: browser-heavy-test-results-${{ matrix.shard }}
+          name: shader-browser-test-results-${{ matrix.shard }}
           path: |
             test-results/
-            !test-results/drawn/**
             !test-results/shard-tests/**
-          if-no-files-found: ignore
-      # Every picture that the shard drew, when the run asked for them. The name carries the head
-      # and the shard, because a reference holds only for the tree and the renderer that drew it.
-      # A shard that runs out of time is reported as cancelled, and its pictures are the ones
-      # hardest to draw again, so it uploads what it has either way.
-      - uses: actions/upload-artifact@v4
-        # Always, not only when the job has not been cancelled: a shard that runs out of time is
-        # exactly the one whose drawings are hardest to reproduce.
-        if: ${{ always() && inputs['drawn-images'] }}
-        with:
-          name: drawn-images-${{ github.sha }}-heavy-shard-${{ matrix.shard }}
-          path: test-results/drawn/
           if-no-files-found: ignore
 
   browser-shards:
-    # Checks that the shards of the browser job and of the heavy tests, which each make their split
-    # by time themselves, ran every test that their job selects, each in exactly one shard, from
-    # the records that they hand on (tools/check-shards.ts). A test that no shard runs would
-    # otherwise pass unseen. A failing shard still records its split, so the check runs after a
-    # failure too. It starts after the last shard, off the path of every other job. The records
-    # last one day: a re-run of the failed jobs after that finds the other shards' records gone,
+    # Checks that the shards of the browser and shader-browser jobs, which each make their split by
+    # time themselves, ran every test that their job selects, each in exactly one shard, from the
+    # records that they hand on
+    # (tools/check-shards.ts). A test that no shard runs would otherwise pass unseen. It also warns
+    # of tests with no recorded time and of tests that took over twice theirs, and fails when tests
+    # with no recorded time would take a shard past its limit on a slow machine. A failing shard
+    # still records its split, so the check runs after a failure too. A shard that its limit stopped
+    # hands on no record, which fails the check. It starts after the last shard, off the path of every
+    # other job. The records last one day: a re-run of the failed jobs after that finds the other shards' records gone,
     # and this check fails, so re-run every job of a run older than a day. It needs the changes job
     # to have run, so a draft pull request, which skips it, starts no check.
-    needs: [changes, browser, browser-heavy]
-    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.docs_only != 'true' }}
+    # On main's run of a tree that a pull request's run tested, only the shader shards may run, to
+    # leave main's passes for later pull requests, and the check then reads their split alone.
+    needs: [changes, build, browser, shader-browser]
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.docs_only != 'true' && (needs.changes.outputs.tested != 'true' || needs.shader-browser.result == 'success') }}
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v5
-        timeout-minutes: 2
-        id: checkout
-        continue-on-error: true
-        with: *without-references
-      - uses: actions/checkout@v5
-        timeout-minutes: 5
-        if: steps.checkout.outcome == 'failure'
-        with: *without-references
+      - *checkout
+      - *checkout-again
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: ${{ env.BUN_VERSION }}
@@ -1799,7 +1736,14 @@ jobs:
           pattern: shard-tests-*
           path: target/shard-tests
           merge-multiple: true
-      - run: bun tools/check-shards.ts target/shard-tests browser browser-heavy
+      # A shader-browser job whose every shard passed before starts no runner and hands no record on:
+      # this check read the same split in the run that passed them, and saved a pass of its own.
+      - run: bun tools/check-shards.ts target/shard-tests ${{ needs.changes.outputs.tested != 'true' && 'browser' || '' }} ${{ needs.shader-browser.result != 'skipped' && 'shader-browser' || '' }}
+      - uses: actions/cache/save@v4
+        if: needs.shader-browser.result != 'skipped'
+        with:
+          path: target/shard-tests
+          key: ${{ fromJSON(needs.build.outputs.shader-browser-keys).checked }}
 
   browser-production:
     # The production build projects' tests, which serve the production build of the test pages: the
@@ -1808,25 +1752,26 @@ jobs:
     # engine's copy and the sketch's copy of the engine send to the job workers, and the residency
     # groups page's texture addresses after inlining. Each page's build
     # takes about half a minute and reads about a gigabyte, and up to four build at once. The pages
-    # build only in this job: every other browser job leaves them out. The job runs in three parts,
+    # build only in this job: every other browser job leaves them out. The job runs in four parts,
     # each of which builds only the pages that its test files load. The engine test page alone builds
     # in two of them, because the tests that load it take longer than one part may. The first part
     # holds that page's own test file, the readiness marks and the glTF tests. The second holds the
-    # policy, path fallback, KTX2, errors and CDN tests, and the third every other file. The tests
+    # policy, path fallback, KTX2, errors and CDN tests. The third holds the pages that check the
+    # shaders and the levels, and the fourth the residency groups' and the build-ahead's. The tests
     # that run alone, which `alone` names by file, run after the second part's others, one at a time,
     # on the same build. The engine test file's run there, so that the parts take about as long as
-    # each other. A part's tests at twice their time, with its page builds and 2.3 minutes of setup,
-    # stay under 22 minutes, as a browser shard's do. The test files come before --project, which
-    # takes every name that follows it.
+    # each other. Each part holds at most 10 minutes of tests on two workers, with its page builds.
+    # The test files come before --project, which takes every name that follows it.
     name: browser (the production build, ${{ matrix.part }})
-    needs: [build, sketch-shaders]
+    needs: [changes, build, sketch-shaders]
+    if: ${{ needs.changes.outputs.tested != 'true' }}
     runs-on: ubuntu-latest
-    # A slow machine runs the tests up to twice as slowly. That takes a part to about 22 minutes at
-    # its median time, and the limit keeps headroom above that, as the browser job's does. A page
+    # A slow machine runs the tests up to twice as slowly, and a part still ends within the 20
+    # minutes that any job may take. A page
     # here that leaves its preset to the engine calibrates for up to 6 seconds at each start, and a
     # test that opens 20 pages pays that 20 times. So name a preset in a new page whose checks read
     # neither the calibration nor the engine's default start.
-    timeout-minutes: 25
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
@@ -1846,41 +1791,34 @@ jobs:
             tests: content-security-policy.spec.ts path-fallback.spec.ts ktx2.spec.ts errors.spec.ts
             later: cdn.spec.ts
             alone: engine.spec.ts content-security-policy.spec.ts
-          - id: others
-            part: the sketch shaders, stats, runtime levels, residency, later groups, build-ahead and pipeline parity pages
-            pages: sketch-shaders stats runtime-levels texture-groups later-groups build-ahead pipeline-parity
-            tests: sketch-shaders.spec.ts stats.spec.ts runtime-levels.spec.ts texture-groups-production.spec.ts texture-progressive.spec.ts later-groups.spec.ts build-ahead.spec.ts pipeline-parity.spec.ts
+          - id: levels
+            part: the sketch shaders, stats, runtime levels and pipeline parity pages
+            pages: sketch-shaders stats runtime-levels pipeline-parity
+            tests: sketch-shaders.spec.ts stats.spec.ts runtime-levels.spec.ts pipeline-parity.spec.ts
+            later: ""
+            alone: ""
+          - id: groups
+            part: the residency, later groups and build-ahead pages
+            pages: texture-groups later-groups build-ahead
+            tests: texture-groups-production.spec.ts texture-progressive.spec.ts later-groups.spec.ts build-ahead.spec.ts
             later: ""
             alone: ""
     env:
       NULL3D_REQUIRE_FRESH_SHADERS: "1"
       HUSKY: "0"
     steps:
-      - uses: actions/checkout@v5
-        timeout-minutes: 2
-        id: checkout
-        continue-on-error: true
-        with: *software-gpu-references
-      - uses: actions/checkout@v5
-        timeout-minutes: 5
-        if: steps.checkout.outcome == 'failure'
-        with: *software-gpu-references
+      - *browser-checkout
+      - *browser-checkout-again
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: ${{ env.BUN_VERSION }}
-      - run: bun install --frozen-lockfile
+      - run: bash .github/actions/bun-install/install.sh
       - uses: ./.github/actions/archive
         timeout-minutes: 5
         with:
           mode: download
           name: page-wasm
       - uses: ./.github/actions/playwright-chromium
-      # The specs' imports of a package's sub-path resolve to its built `lib` in a bare Bun/Node
-      # loader, which passes no source condition, and only the pack step makes that `lib`. The jobs
-      # that run the specs therefore build the `lib` of every package the spec chain reaches;
-      # .dev/image-tests.md names why.
-      - name: Build the packages' lib that the specs load
-        run: bun tools/build-package.ts impostors
       - uses: ./.github/actions/archive
         timeout-minutes: 5
         continue-on-error: true
@@ -1934,7 +1872,8 @@ jobs:
     # S6's image tests, the browser tests that load the city's files, which the browser job's shards
     # leave out, so that only this job waits for the load pages job, which builds those files.
     name: browser (the city)
-    needs: [build, sketch-shaders, load-pages]
+    needs: [changes, build, sketch-shaders, load-pages]
+    if: ${{ needs.changes.outputs.tested != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
@@ -1942,31 +1881,18 @@ jobs:
       NULL3D_PRODUCTION_PAGES: skip
       HUSKY: "0"
     steps:
-      - uses: actions/checkout@v5
-        timeout-minutes: 2
-        id: checkout
-        continue-on-error: true
-        with: *software-gpu-references
-      - uses: actions/checkout@v5
-        timeout-minutes: 5
-        if: steps.checkout.outcome == 'failure'
-        with: *software-gpu-references
+      - *browser-checkout
+      - *browser-checkout-again
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: ${{ env.BUN_VERSION }}
-      - run: bun install --frozen-lockfile
+      - run: bash .github/actions/bun-install/install.sh
       - uses: ./.github/actions/archive
         timeout-minutes: 5
         with:
           mode: download
           name: page-wasm
       - uses: ./.github/actions/playwright-chromium
-      # The specs' imports of a package's sub-path resolve to its built `lib` in a bare Bun/Node
-      # loader, which passes no source condition, and only the pack step makes that `lib`. The jobs
-      # that run the specs therefore build the `lib` of every package the spec chain reaches;
-      # .dev/image-tests.md names why.
-      - name: Build the packages' lib that the specs load
-        run: bun tools/build-package.ts impostors
       - uses: ./.github/actions/archive
         timeout-minutes: 5
         continue-on-error: true
@@ -2004,81 +1930,6 @@ jobs:
           path: test-results/drawn/
           if-no-files-found: ignore
 
-  showcase:
-    # The showcase HUD tests build the island in the page, wait for its first frame on the
-    # software GPU, then pick through the controls or read the canvas between switches. Each test
-    # opens a fresh page, so each pays the first frame again, and each runs on a machine of its own.
-    # That first frame is the same cost in every test, so a group of checks splits by the group
-    # whose toast it reads rather than by how long it takes. The toasts were one test of 9 to 24
-    # minutes on CI's software GPU, longer than every browser shard in the runs that measured them
-    # and so the length of the run, so they are four tests: the toast's place, the hour dial, Auto
-    # and Studio, and the shadows, the bloom and the quality. The sky, the fog and the environment
-    # light each read the canvas for one switch and have a test of their own; the fog and the
-    # environment light skip on CI's software GPU, which fills a stage too slowly. In run
-    # 39854225392 the sky and the fog were one test of 20.9 minutes: its page held still after
-    # 204 s, the sky took 492 s more and the fog 535 s, so they became two tests.
-    name: browser (the showcase HUD, ${{ matrix.part }})
-    needs: [build, sketch-shaders]
-    runs-on: ubuntu-latest
-    timeout-minutes: 35
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { part: toasts, id: toasts, grep: the showcase HUD shows its toasts }
-          - { part: hour, id: hour, grep: the showcase HUD names the hour }
-          - { part: modes, id: modes, grep: the showcase HUD names Auto and Studio }
-          - { part: effects, id: effects, grep: the showcase HUD names the shadows }
-          - { part: sky, id: sky, grep: the showcase HUD keeps the sky off }
-          - { part: fog, id: fog, grep: the showcase HUD keeps the fog off }
-          - { part: environment, id: environment, grep: the showcase HUD keeps the environment light }
-    env:
-      NULL3D_REQUIRE_FRESH_SHADERS: "1"
-      NULL3D_PRODUCTION_PAGES: skip
-      HUSKY: "0"
-    steps:
-      - uses: actions/checkout@v5
-        timeout-minutes: 2
-        id: checkout
-        continue-on-error: true
-        with: *software-gpu-references
-      - uses: actions/checkout@v5
-        timeout-minutes: 5
-        if: steps.checkout.outcome == 'failure'
-        with: *software-gpu-references
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: ${{ env.BUN_VERSION }}
-      - run: bun install --frozen-lockfile
-      - uses: ./.github/actions/archive
-        timeout-minutes: 5
-        with:
-          mode: download
-          name: page-wasm
-      - uses: ./.github/actions/playwright-chromium
-      # The specs' imports of a package's sub-path resolve to its built `lib` in a bare Bun/Node
-      # loader, which passes no source condition, and only the pack step makes that `lib`. The jobs
-      # that run the specs therefore build the `lib` of every package the spec chain reaches;
-      # .dev/image-tests.md names why.
-      - name: Build the packages' lib that the specs load
-        run: bun tools/build-package.ts impostors
-      - uses: ./.github/actions/archive
-        timeout-minutes: 5
-        continue-on-error: true
-        with:
-          mode: download
-          name: sketch-shaders
-          pattern: sketch-shaders-*
-      - uses: ./.github/actions/samples
-      - name: The showcase HUD test on SwiftShader
-        run: bun run test:browser image/showcase-hud.spec.ts --grep "${{ matrix.grep }}" --workers=1
-      - uses: actions/upload-artifact@v4
-        if: failure()
-        with:
-          name: browser-test-results-showcase-${{ matrix.id }}
-          path: test-results/
-          if-no-files-found: ignore
-
   bench:
     # The benchmark pages' tests on SwiftShader, in shards of about equal measured time.
     # Playwright's own --shard splits the test list into equal counts in file order, and these
@@ -2103,16 +1954,17 @@ jobs:
     # 4 to 5 s on a Mac at both of that run's commits, and the other scenes' pages, away from them,
     # started faster. So the visual tests run in shards of their own.
     # Each parity scene's tests run in order in one worker, and Playwright's --shard keeps such a
-    # group together, so the parity shards split the scenes by count. One after another, the parity
-    # tests took 13.2 minutes, and the other tests beside them 3.1 minutes (main's run 38176334909).
-    # Shard 1's page tests ended at 7.2.
+    # group together, so the parity shards split the scenes by the weights below. The scenes hold
+    # 35.5 minutes of tests, about 9 in each of the four shards, which run two at a time (run
+    # 52077888428).
     name: bench (shard ${{ matrix.shard }} of ${{ strategy.job-total }})
     # Every build of the pages holds S6's, so every shard needs the city's files.
-    needs: [build, sketch-shaders, load-pages]
+    needs: [changes, build, sketch-shaders, load-pages]
+    if: ${{ needs.changes.outputs.tested != 'true' }}
     runs-on: ubuntu-latest
-    # The shards run close to their measured times, and a slow software-renderer runner stretches
-    # them further, so the limit stays above the measurement by more than that variation.
-    timeout-minutes: 28
+    # A slow machine takes about twice a shard's measured time, and a shard still ends within the
+    # 20 minutes that any job may take.
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
@@ -2132,11 +1984,13 @@ jobs:
           - shard: 7
             tests: --grep "$BENCH_VISUAL_OTHERS"
           - shard: 8
-            tests: parity.spec.ts --shard=1/3
+            tests: parity.spec.ts --shard=1/4
           - shard: 9
-            tests: parity.spec.ts --shard=2/3
+            tests: parity.spec.ts --shard=2/4
           - shard: 10
-            tests: parity.spec.ts --shard=3/3
+            tests: parity.spec.ts --shard=3/4
+          - shard: 11
+            tests: parity.spec.ts --shard=4/4
     env:
       NULL3D_REQUIRE_FRESH_SHADERS: "1"
       # The load pages job built the benchmark pages that these pages serve.
@@ -2158,25 +2012,17 @@ jobs:
       # The parity tests, by the title of each scene's group in bench/tests/parity.spec.ts.
       PARITY_TESTS: 'against three\.js'
       # One weight for each parity shard, in order: the count of parity tests that each takes, in
-      # Playwright's order, so the shards take about the same time. By count alone, in run
-      # 40053442909 the first shard's tests took 4.3 minutes, with the room environment's, and the
-      # others 2.7 each; these weights give each about 3.3 by that run's times. Only the parity
-      # shards pass --shard, so no other shard reads them.
-      PWTEST_SHARD_WEIGHTS: "48:111:90"
+      # Playwright's order, so the shards take about the same time: 8.5 to 9.1 minutes of tests
+      # each, by the times of run 52077888428. Each count holds whole scenes, three tests each. Only
+      # the parity shards pass --shard, so no other shard reads them.
+      PWTEST_SHARD_WEIGHTS: "51:87:66:69"
     steps:
-      - uses: actions/checkout@v5
-        timeout-minutes: 2
-        id: checkout
-        continue-on-error: true
-        with: *without-references
-      - uses: actions/checkout@v5
-        timeout-minutes: 5
-        if: steps.checkout.outcome == 'failure'
-        with: *without-references
+      - *checkout
+      - *checkout-again
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: ${{ env.BUN_VERSION }}
-      - run: bun install --frozen-lockfile
+      - run: bash .github/actions/bun-install/install.sh
       - uses: ./.github/actions/archive
         timeout-minutes: 5
         with:
@@ -2189,12 +2035,6 @@ jobs:
           name: load-pages
           root: target
       - uses: ./.github/actions/playwright-chromium
-      # The specs' imports of a package's sub-path resolve to its built `lib` in a bare Bun/Node
-      # loader, which passes no source condition, and only the pack step makes that `lib`. The jobs
-      # that run the specs therefore build the `lib` of every package the spec chain reaches;
-      # .dev/image-tests.md names why.
-      - name: Build the packages' lib that the specs load
-        run: bun tools/build-package.ts impostors
       - uses: ./.github/actions/archive
         timeout-minutes: 5
         continue-on-error: true
@@ -2235,7 +2075,8 @@ jobs:
     # profiling"). It then runs `--groups --middle-tier`, the residency check with every group that
     # a scene takes. The limit is about twice the slowest job's time on a slow runner.
     name: allocation (${{ matrix.gpu }}, ${{ matrix.part }})
-    needs: [build, sketch-shaders, load-pages]
+    needs: [changes, build, sketch-shaders, load-pages]
+    if: ${{ needs.changes.outputs.tested != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
@@ -2252,19 +2093,12 @@ jobs:
       NULL3D_LOAD_PAGES: prebuilt
       HUSKY: "0"
     steps:
-      - uses: actions/checkout@v5
-        timeout-minutes: 2
-        id: checkout
-        continue-on-error: true
-        with: *without-references
-      - uses: actions/checkout@v5
-        timeout-minutes: 5
-        if: steps.checkout.outcome == 'failure'
-        with: *without-references
+      - *checkout
+      - *checkout-again
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: ${{ env.BUN_VERSION }}
-      - run: bun install --frozen-lockfile
+      - run: bash .github/actions/bun-install/install.sh
       - uses: ./.github/actions/archive
         timeout-minutes: 5
         with:
@@ -2277,12 +2111,6 @@ jobs:
           name: load-pages
           root: target
       - uses: ./.github/actions/playwright-chromium
-      # The specs' imports of a package's sub-path resolve to its built `lib` in a bare Bun/Node
-      # loader, which passes no source condition, and only the pack step makes that `lib`. The jobs
-      # that run the specs therefore build the `lib` of every package the spec chain reaches;
-      # .dev/image-tests.md names why.
-      - name: Build the packages' lib that the specs load
-        run: bun tools/build-package.ts impostors
       # The benchmark pages' build holds S6's pages, which load the city's files.
       - uses: ./.github/actions/archive
         timeout-minutes: 5
@@ -2326,35 +2154,27 @@ jobs:
 
   load-pages:
     # The production build of the benchmark pages, which the bench shards and the allocation jobs
-    # serve. It bundles the whole shader set, and each real-browser shard once built it before its
-    # first page, for up to 11 minutes on a macOS machine in run 39554447893. This job builds it
-    # once, and every job that serves it downloads it and builds none (NULL3D_LOAD_PAGES). The
-    # benchmark pages bundle S6's city files, so this job also builds those, or takes them from the
-    # cache, and hands them to every job that loads S6. A job of its own did that before, and sat
-    # between the build job and this one on the longest chain of a full run: 3.8 minutes in run
-    # 39944103955. The startup pages build in the job below, at the same time, since only the
-    # prebuilt real-browser shards serve them.
+    # serve. It bundles the whole shader set, which takes minutes, so this job builds it once, and
+    # every job that serves it downloads it and builds none (NULL3D_LOAD_PAGES). The benchmark pages
+    # bundle S6's city files, so this job also builds those, or takes them from the cache, and hands
+    # them to every job that loads S6. A job of its own did that before, and sat between the build
+    # job and this one on the longest chain of a full run: 3.8 minutes in run 39944103955.
+    # When a pull request's run tested main's tree, no job serves the pages, and this one only keeps
+    # the city's files in the cache, which pull requests restore.
     name: load pages
-    needs: [build, sketch-shaders]
+    needs: [changes, build, sketch-shaders]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
       NULL3D_REQUIRE_FRESH_SHADERS: "1"
       HUSKY: "0"
     steps:
-      - uses: actions/checkout@v5
-        timeout-minutes: 2
-        id: checkout
-        continue-on-error: true
-        with: *without-references
-      - uses: actions/checkout@v5
-        timeout-minutes: 5
-        if: steps.checkout.outcome == 'failure'
-        with: *without-references
+      - *checkout
+      - *checkout-again
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: ${{ env.BUN_VERSION }}
-      - run: bun install --frozen-lockfile
+      - run: bash .github/actions/bun-install/install.sh
       - uses: ./.github/actions/archive
         timeout-minutes: 5
         with:
@@ -2372,8 +2192,10 @@ jobs:
         with:
           mode: build
       - name: The benchmark pages, built for production
+        if: needs.changes.outputs.tested != 'true'
         run: bun tests/lib/load-server.ts bench-pages
       - uses: ./.github/actions/archive
+        if: needs.changes.outputs.tested != 'true'
         timeout-minutes: 5
         with:
           mode: upload
@@ -2382,67 +2204,19 @@ jobs:
           paths: bench-pages
           link: "true"
 
-  load-startup-pages:
-    # The production build of the startup pages, which the prebuilt real-browser shards serve
-    # through the load routes, as the load pages job builds the benchmark pages. Each build reads
-    # about a gigabyte. The two jobs run on machines of their own, and each job that serves one
-    # waits only for its own.
-    name: load startup pages
-    needs: [build, sketch-shaders]
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
-    env:
-      NULL3D_REQUIRE_FRESH_SHADERS: "1"
-      HUSKY: "0"
-    steps:
-      - uses: actions/checkout@v5
-        timeout-minutes: 2
-        id: checkout
-        continue-on-error: true
-        with: *without-references
-      - uses: actions/checkout@v5
-        timeout-minutes: 5
-        if: steps.checkout.outcome == 'failure'
-        with: *without-references
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: ${{ env.BUN_VERSION }}
-      - run: bun install --frozen-lockfile
-      - uses: ./.github/actions/archive
-        timeout-minutes: 5
-        with:
-          mode: download
-          name: page-wasm
-      - uses: ./.github/actions/archive
-        timeout-minutes: 5
-        continue-on-error: true
-        with:
-          mode: download
-          name: sketch-shaders
-          pattern: sketch-shaders-*
-      - name: The startup pages, built for production
-        run: bun tests/lib/load-server.ts startup-pages
-      - uses: ./.github/actions/archive
-        timeout-minutes: 5
-        with:
-          mode: upload
-          name: load-startup-pages
-          root: target
-          paths: startup-pages
-          link: "true"
-
   real-browsers:
-    # Safari on GitHub's macOS machines and Firefox on its Linux machines, through the same test
-    # pages, each browser in shards of its own. The Enterprise plan runs up to 50 macOS jobs at once.
-    # In CI only Safari, which runs only on macOS, takes them, and the benchmark workflow's shards
-    # take them too. Firefox runs under a virtual display and draws WebGL2 with a software renderer.
-    # Neither browser gets a WebGPU adapter on these machines, so a missing adapter is reported as
-    # a skip. The shards split the plan by each page's expected
-    # time in Safari, and a unit test fails when a shard's pages would pass 10 minutes there.
-    # Safari compiles the shader builds without the coat and sheen bit and a sample of those with
-    # it, and Firefox compiles every build (D-147).
-    # .dev/devices.md says what to do then. To add a shard, add it to the shard list and raise the
-    # count beside it.
+    # Safari on GitHub's macOS machines, through the same test pages as Chrome. The Enterprise plan
+    # runs up to 50 macOS jobs at once, and in CI only these shards and the benchmark workflow's take
+    # them. Safari gets no WebGPU adapter on these machines, so a missing adapter is reported as a
+    # skip. The shards split the plan by each page's expected time, and a unit test fails when a
+    # shard on the slowest machine seen would pass the job's limit. Safari compiles the few hundred
+    # GLSL programs that show every way the shader builds join their bits, and draws one WebGL2
+    # picture for each scene of the test pages and set of its switches: Chrome compiles every build
+    # and draws the other pictures (D-523). Both lists come from the builds and the image tests, so a
+    # new shader, scene or switch joins them by itself. .dev/devices.md says what to do when the unit
+    # test fails. To add a shard, add it to the shard list and raise the count beside it.
+    # CI has no Firefox. Chrome's jobs draw every picture that Firefox drew here, and a person runs
+    # Firefox on a Mac before each release (D-523 in .dev/decisions).
     # Safari runs on the macOS 26 machines. GitHub's macOS images with Safari 27.2, on every macOS 15
     # machine and on a share of the macOS 26 machines, give Safari image buffers that fail on the
     # machines' paravirtual GPU: no 2D canvas reads back, and an ImageBitmap uploads to WebGL2
@@ -2451,68 +2225,48 @@ jobs:
     # fault, --allow-image-faults has Safari skip the pages that draw and say why in the summary
     # and on the run's page; its shader pages still run. .dev/devices.md, "Safari on CI's machines",
     # has the evidence.
-    # The few pages that load what the load pages job makes, a production build or S6's city
-    # files, run in the real-browsers-prebuilt job below, so these shards wait only for the build
-    # job, about 3 minutes sooner.
-    name: real-browsers (${{ matrix.browser }} ${{ matrix.shard }}/${{ matrix.shards }})
-    needs: [build, sketch-shaders]
-    runs-on: ${{ matrix.browser == 'Safari' && 'macos-26' || 'ubuntu-latest' }}
-    # Each shard should take at most about 12 minutes, setup included. In run 39291513923 Safari's
-    # runner page went quiet for 90 to 235 s on some shards, and a new runner page then ran the rest,
-    # so the limit leaves room for one such stop on top of a slow shard.
-    #
-    # The limit is NOT what fails this job, so it is left alone. Measured on run 38824482127: ten of
-    # the fourteen shards hold an engine-production load item and every one of them failed, while the
-    # four without it all finished. On those ten, the load server compressed every file of every page
-    # build before the browser opened, which cost 13.6 to 16.1 minutes of silence, and each shard was
-    # then drawing a page when the limit killed it. That preparation is gone: the server compresses a
-    # file when a load first asks for it, names a large file while it compresses it, and prints the
-    # builds it serves and the files they hold.
-    timeout-minutes: 30
+    # `--prebuilt none` leaves out the few pages that load a production build or S6's city files:
+    # Chrome's browser-production and browser-city jobs cover them, and all but one of them skipped
+    # here for want of a WebGPU adapter or working image buffers.
+    name: real-browsers (Safari ${{ matrix.shard }}/${{ matrix.shards }})
+    needs: [changes, build, sketch-shaders]
+    if: ${{ needs.changes.outputs.tested != 'true' }}
+    runs-on: macos-26
+    # A shard takes about 7 minutes, setup included, and up to 2.64 times its pages' usual time on a
+    # slow machine. In run 39291513923 Safari's runner page went quiet for 90 to 235 s on some shards,
+    # and a new runner page then ran the rest, so the limit leaves room for one such stop on top.
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        # Safari takes more shards than Firefox because it is the slower browser: measured on run
-        # 41059398975, its shards averaged 13.3 minutes and its slowest took 30, against Firefox's
-        # 8.5 and 13, and the slowest shard decides when a full run ends. The Enterprise plan runs
-        # at most 50 macOS jobs at once, and Safari's 49 shards and its prebuilt shard take all 50.
-        # One more would make shards wait for machines, which costs more than the split saves. The
-        # benchmark workflow's 9 shards also run on macOS, so its schedule takes the hour when CI's
-        # Safari jobs need the machines least. The two browsers are separate
-        # jobs rather than one matrix because a job's `if` cannot read `matrix` at all: GitHub
-        # offers it to steps only, and a job condition that names it makes the whole workflow
-        # invalid, which is how run 41173277658 failed without starting a job.
-        browser: [Safari]
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49]
-        shards: [49]
+        # The Enterprise plan runs at most 50 macOS jobs at once, and a shard beyond them waits for a
+        # machine. The benchmark workflow's 18 shards also run on macOS.
+        shard: [1, 2, 3, 4, 5, 6]
+        shards: [6]
     env:
       NULL3D_REQUIRE_FRESH_SHADERS: "1"
       HUSKY: "0"
-      PREBUILT: none
-    steps: &real-browser-steps
+    steps:
       - uses: actions/checkout@v5
-        timeout-minutes: 2
         id: checkout
+        timeout-minutes: 2
         continue-on-error: true
         # Real browsers compare with the real GPU's references and their devices' own, never with
         # the software GPU's, which the checkout leaves out.
-        with: &real-browser-checkout
+        with: &real-gpu-references
           sparse-checkout: |
             /*
             !/tests/image/references/chromium-swiftshader/
           sparse-checkout-cone-mode: false
-      - uses: actions/checkout@v5
-        timeout-minutes: 5
+      - &real-browser-checkout-again
+        uses: actions/checkout@v5
         if: steps.checkout.outcome == 'failure'
-        with: &real-browser-checkout
-          sparse-checkout: |
-            /*
-            !/tests/image/references/chromium-swiftshader/
-          sparse-checkout-cone-mode: false
+        timeout-minutes: 2
+        with: *real-gpu-references
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: ${{ env.BUN_VERSION }}
-      - run: bun install --frozen-lockfile
+      - run: bash .github/actions/bun-install/install.sh
       # A download on GitHub's macOS machines can stall with no error until the job's limit ends it
       # and fails the run (run 39990527400). Each download has a limit of its own and one more
       # try; the slowest that finished took about 3 minutes.
@@ -2544,127 +2298,21 @@ jobs:
       # A runner page that sends nothing for 90 s counts as stopped, and a new one takes over. A
       # healthy runner page went at most 36 s without writing in CI, and a stop otherwise waited out
       # the page's whole time limit, up to 235 s on a shaders page.
-      - &real-browser-run
-        name: ${{ matrix.browser }}, shard ${{ matrix.shard }} of ${{ matrix.shards }}
-        run: ${{ runner.os == 'Linux' && 'xvfb-run --auto-servernum' || '' }} bun tests/real-browsers.ts --allow-no-webgpu ${{ matrix.browser == 'Safari' && '--shaders sampled --allow-image-faults' || '' }} --prebuilt ${{ env.PREBUILT }} --quiet-cap 240 --shard ${{ matrix.shard }}/${{ matrix.shards }} ${{ matrix.browser }}
+      - name: Safari, shard ${{ matrix.shard }} of ${{ matrix.shards }}
+        run: bun tests/real-browsers.ts --allow-no-webgpu --shaders cover --pictures cover --allow-image-faults --prebuilt none --quiet-cap 90 --shard ${{ matrix.shard }}/${{ matrix.shards }} Safari
       # Every shard keeps its runs, whose page times set the shards' model of each page's time, and a
       # failed shard's candidates beside them.
-      - &real-browser-runs
-        uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: real-browser-runs-${{ matrix.browser }}-${{ env.PREBUILT == 'only' && 'prebuilt' || matrix.shard }}
+          name: real-browser-runs-Safari-${{ matrix.shard }}
           path: |
             target/runs/
             test-results/images/
           if-no-files-found: ignore
 
-  real-browsers-firefox:
-    # Firefox's share of the pages that the job above runs, in 67 shards rather than Safari's 49.
-    # Firefox compiles every build of the shaders page, and the bounce light's surface term adds a
-    # program for every build of the materials that shade, so its plan nearly doubled. Its shards
-    # run on Linux, which has no cap like the 50 macOS jobs that Safari's shards take, and the
-    # 10-minute budget of each shard sets the count. The steps are the job above's, anchored and
-    # shared, so the two cannot drift.
-    name: real-browsers (${{ matrix.browser }} ${{ matrix.shard }}/${{ matrix.shards }})
-    needs: [build, sketch-shaders]
-    runs-on: ${{ matrix.browser == 'Safari' && 'macos-26' || 'ubuntu-latest' }}
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        browser: [Firefox]
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67]
-        shards: [67]
-    env:
-      NULL3D_REQUIRE_FRESH_SHADERS: "1"
-      HUSKY: "0"
-      PREBUILT: none
-    steps: *real-browser-steps
-
-  real-browsers-prebuilt:
-    # The real-browsers job's pages that load what the load pages jobs make: the startup build of
-    # the engine test page, through the load routes, and S6's pages, with the city's files. They
-    # take about a minute of each browser's plan, so one shard in each browser runs them.
-    name: real-browsers (${{ matrix.browser }}, the prebuilt pages)
-    needs: [build, sketch-shaders, load-pages, load-startup-pages]
-    runs-on: ${{ matrix.browser == 'Safari' && 'macos-26' || 'ubuntu-latest' }}
-    timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        browser: [Safari, Firefox]
-        shard: [1]
-        shards: [1]
-    env:
-      NULL3D_REQUIRE_FRESH_SHADERS: "1"
-      HUSKY: "0"
-      PREBUILT: only
-      # The load startup pages job built the pages that the shard loads.
-      NULL3D_LOAD_PAGES: prebuilt
-    steps:
-      - uses: actions/checkout@v5
-        timeout-minutes: 2
-        id: checkout
-        continue-on-error: true
-        with: *real-browser-checkout
-      - uses: actions/checkout@v5
-        timeout-minutes: 5
-        if: steps.checkout.outcome == 'failure'
-        with: *real-browser-checkout
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: ${{ env.BUN_VERSION }}
-      - run: bun install --frozen-lockfile
-      - uses: ./.github/actions/archive
-        id: page-wasm
-        timeout-minutes: 6
-        continue-on-error: true
-        with: *page-wasm
-      - uses: ./.github/actions/archive
-        if: steps.page-wasm.outcome == 'failure'
-        timeout-minutes: 6
-        with: *page-wasm
-      - uses: ./.github/actions/archive
-        id: load-startup-pages
-        timeout-minutes: 6
-        continue-on-error: true
-        with: &load-startup-pages
-          mode: download
-          name: load-startup-pages
-          root: target
-      - uses: ./.github/actions/archive
-        if: steps.load-startup-pages.outcome == 'failure'
-        timeout-minutes: 6
-        with: *load-startup-pages
-      - uses: ./.github/actions/archive
-        id: sketch-shaders
-        timeout-minutes: 6
-        continue-on-error: true
-        with: *sketch-shaders
-      - uses: ./.github/actions/archive
-        if: steps.sketch-shaders.outcome == 'failure'
-        timeout-minutes: 6
-        continue-on-error: true
-        with: *sketch-shaders
-      - uses: ./.github/actions/samples
-      # S6 loads the city's files, which the city job built.
-      - uses: ./.github/actions/city
-        id: city
-        timeout-minutes: 6
-        continue-on-error: true
-        with:
-          mode: download
-      - uses: ./.github/actions/city
-        if: steps.city.outcome == 'failure'
-        timeout-minutes: 6
-        with:
-          mode: download
-      - *real-browser-run
-      - *real-browser-runs
-
   generated-branch:
-    # After a full run on main passes, the "generated" branch gets main's commit with every
+    # After main's run of a push passes, the "generated" branch gets main's commit with every
     # generated file added, since main keeps none (D-105). Links that must work on GitHub point
     # there, such as the docs link in each engine error message. Only this job writes to the
     # repository, and main's rules cover only main. Each push replaces the branch's one commit.
@@ -2681,12 +2329,12 @@ jobs:
       HUSKY: "0"
     steps:
       - uses: actions/checkout@v5
-        timeout-minutes: 2
         id: checkout
+        timeout-minutes: 2
         continue-on-error: true
       - uses: actions/checkout@v5
-        timeout-minutes: 5
         if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 2
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: ${{ env.BUN_VERSION }}
@@ -2708,12 +2356,15 @@ jobs:
   ci-passed:
     # The one check of this workflow that main's rules require of a pull request, so that the jobs
     # above can split into shards and change their names with no change to the rules. It runs after
-    # every other job, also after a failure or a cancel, and fails unless each job passed. Four
-    # kinds of job may skip: the commit check on a push to main, whose pull request's run checked its
-    # commits; a pass-keyed job whose every part passed in an earlier run, which the passes job
-    # names; the docs checks on a run that is not documentation-only; and, on a pull request that
-    # changes only documentation, the build, test and device jobs that the docs-only path leaves
-    # out (D-413). The changes job itself must pass.
+    # every other job, also after a failure or a cancel, and fails unless each job passed. Five
+    # kinds of job may skip: the commit check on a push to main or main's scheduled run, whose pull
+    # requests' runs checked the commits; a pass-keyed job whose every part passed in an earlier run,
+    # which the passes job names, and the build job for shader-browser; the docs checks on a run that is not documentation-only; on a pull
+    # request that changes only documentation, the build, test and device jobs that the docs-only
+    # path leaves out (D-413); and, on a push to main whose tree a pull request's run has tested, the
+    # jobs that only test (D-523). The changes job itself must pass.
+    # After a pull request's full run, the last step leaves the artifact that names the tree that
+    # the run tested. The changes job of main's run looks it up.
     if: always()
     needs:
       - changes
@@ -2734,21 +2385,20 @@ jobs:
       - wasm-checks
       - shader-compiler
       - shader-compiler-plugin
+      - packages-pack
       - packages
       - load-pages
-      - load-startup-pages
+      - shard-plan
       - browser
-      - browser-alone
-      - browser-heavy
+      - cdn-build
+      - browser-cdn
+      - shader-browser
       - browser-shards
       - browser-production
       - browser-city
-      - showcase
       - bench
       - allocation
       - real-browsers
-      - real-browsers-firefox
-      - real-browsers-prebuilt
     runs-on: ubuntu-latest
     timeout-minutes: 5
     # Reading the run's jobs and their messages, to tell a time-out from a cancel.
@@ -2778,25 +2428,55 @@ jobs:
               echo "::warning title=Cancelled::$name was cancelled, by a newer push or by hand"
             fi
           done
-      # The commit check, which skips on a push to main alone, as its condition says, and the jobs
-      # that passed with the same inputs before.
+      # The commit check, which skips on main's runs alone, as its condition says, the jobs that
+      # passed with the same inputs before, and the test jobs of a tree that already passed.
       - name: Every job passed
         env:
           NEEDS: ${{ toJSON(needs) }}
-          PUSH: ${{ github.event_name == 'push' }}
+          MAIN: ${{ github.event_name == 'push' || github.event_name == 'schedule' }}
+          TESTED: ${{ github.event_name == 'push' && needs.changes.outputs.tested == 'true' }}
           DOCS_ONLY: ${{ needs.changes.outputs.docs_only || 'false' }}
           # The pass-keyed jobs whose every part passed in an earlier run, which start no runner.
           PASSED: ${{ needs.passes.outputs.passed || '[]' }}
+          # Whether every shard of the shader-browser job passed in an earlier run, as the build says.
+          SHADERS_PASSED: ${{ needs.build.outputs.shader-browser-passed || 'false' }}
         run: |
-          echo "push to main: $PUSH"
+          echo "main's run of a push or the schedule: $MAIN"
+          echo "a pull request's run tested this tree: $TESTED"
           echo "docs-only pull request: $DOCS_ONLY"
           echo "jobs that passed in an earlier run: $PASSED"
           jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "$NEEDS"
-          jq -e --argjson push "$PUSH" --argjson docs "$DOCS_ONLY" --argjson passed "$PASSED" 'length > 0 and all(to_entries[];
+          jq -e --argjson main "$MAIN" --argjson tested "$TESTED" --argjson docs "$DOCS_ONLY" --argjson passed "$PASSED" --argjson shaders "$SHADERS_PASSED" 'length > 0 and all(to_entries[];
               .value.result == "success"
               or (.value.result == "skipped" and (
-                  ($push and .key == "commits")
+                  ($main and .key == "commits")
+                  or ($tested and .key != "changes")
                   or (.key | IN($passed[]))
+                  or ($shaders and .key == "shader-browser")
                   or .key == "docs-checks"
                   or ($docs and .key != "changes"))))' \
             <<< "$NEEDS" > /dev/null
+      # The release and the gate read the run's number from this step's name, to find the run whose
+      # jobs tested the commit (tools/lib/tested-tree.ts).
+      - name: The pull request's run ${{ needs.changes.outputs.tested_run }} tested this tree
+        if: github.event_name == 'push' && needs.changes.outputs.tested == 'true'
+        env:
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ needs.changes.outputs.tested_run }}
+          TREE: ${{ needs.changes.outputs.tree }}
+        run: echo "The test jobs skipped, because [the pull request's run]($RUN) passed on the same tree, \`$TREE\`." | tee -a "$GITHUB_STEP_SUMMARY"
+      # An upload that fails costs a full run of main and no more, so it never fails this check.
+      - name: Write what passed on this tree
+        if: github.event_name == 'pull_request' && needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.tree != ''
+        continue-on-error: true
+        run: echo "$GITHUB_SHA" > "$RUNNER_TEMP/passed-tree"
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'pull_request' && needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.tree != ''
+        timeout-minutes: 2
+        continue-on-error: true
+        with:
+          name: passed-tree-${{ needs.changes.outputs.tree }}
+          path: ${{ runner.temp }}/passed-tree
+          # Running every job of a passed run again uploads the artifact again.
+          overwrite: true
+          if-no-files-found: error
+          retention-days: 7

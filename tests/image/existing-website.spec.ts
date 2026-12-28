@@ -221,6 +221,9 @@ async function open(page: Page, site: Site): Promise<SiteResult> {
 	return result;
 }
 
+// The file's tests share one build of the engine's folder (tests/lib/whole-groups.ts).
+test.describe.configure({ mode: 'default' });
+
 test.beforeAll(async () => {
 	test.setTimeout(5 * 60_000);
 	await build({

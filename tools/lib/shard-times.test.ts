@@ -2,21 +2,29 @@ import { describe, expect, it } from 'bun:test';
 import { groupsOf, type Suite, type TestCase } from './shard-groups';
 import {
 	checkShardRecords,
+	checkShardTimes,
 	decodeShardTimes,
 	encodeShardTimes,
+	LIMIT_MINUTES,
 	type ListedTest,
+	MOST_SHARDS,
 	medianTimes,
 	parseTestGroups,
 	parseTestList,
 	parseTestTimes,
+	planJob,
+	planShards,
 	refreshShardTimes,
 	type ShardRecord,
 	selectionDigest,
 	shardSeconds,
 	shardsOf,
+	slowJobMinutes,
 	splitByTime,
 	type TestGroup,
 	timedGroups,
+	timeKey,
+	UNRECORDED_SECONDS,
 } from './shard-times';
 
 const key = (project: string, file: string, title: string) => `${project}\t${file}\t${title}`;
@@ -104,6 +112,11 @@ describe('parseTestTimes', () => {
 		const times = parseTestTimes('  ✓   1 [p, alone] › image/a.spec.ts:9:1 › pace (3.0s)');
 		expect(times.tests.get(key('p', 'a.spec.ts', 'pace'))).toBe(3);
 	});
+
+	it("leaves the alone tag, which a log's titles end in, out of the key", () => {
+		const times = parseTestTimes('  ✓   1 [p, alone] › image/a.spec.ts:9:1 › pace @alone (3.0s)');
+		expect(times.tests.get(timeKey('p', 'a.spec.ts', 'pace'))).toBe(3);
+	});
 });
 
 describe('medianTimes', () => {
@@ -190,18 +203,18 @@ describe('timedGroups', () => {
 		expect(missing).toBe(0);
 	});
 
-	it("gives a test with no time its file's mean, or the median of all", () => {
+	it('gives a test with no time a minute, whatever the other tests take', () => {
 		const times = new Map([
 			[key('p', 'a.spec.ts', '1'), 2],
-			[key('p', 'a.spec.ts', '2'), 4],
 			[key('p', 'b.spec.ts', '1'), 10],
 		]);
 		const listed = [
-			[test('p', 'a.spec.ts', '1'), test('p', 'a.spec.ts', '2'), test('p', 'a.spec.ts', 'new')],
+			[test('p', 'a.spec.ts', '1'), test('p', 'a.spec.ts', 'new')],
 			[test('p', 'c.spec.ts', 'new')],
 		];
 		const { groups, missing } = timedGroups(listed, times);
-		expect(groups.map((g) => g.seconds)).toEqual([[2, 4, 3], [4]]);
+		expect(UNRECORDED_SECONDS).toBe(60);
+		expect(groups.map((g) => g.seconds)).toEqual([[2, 60], [60]]);
 		expect(missing).toBe(2);
 	});
 });
@@ -270,32 +283,77 @@ describe('splitByTime', () => {
 		expect(shardOf).toEqual([0, 1, 1, 1, 1]);
 		expect(shardsOf(groups, shardOf, 2).map((part) => shardSeconds(part, setup))).toEqual([50, 60]);
 	});
+});
 
-	it('splits tests that the times lack by their stand-in times', () => {
-		const times = new Map([
-			[key('p', 'a.spec.ts', '1'), 10],
-			[key('p', 'b.spec.ts', '1'), 2],
-		]);
-		const listed = [
-			[test('p', 'a.spec.ts', '1')],
-			[test('p', 'a.spec.ts', 'new')],
-			[test('p', 'b.spec.ts', '1')],
-			[test('p', 'c.spec.ts', 'new')],
-		];
-		const { groups, missing } = timedGroups(listed, times);
-		expect(missing).toBe(2);
-		expect(groups.map((g) => g.seconds)).toEqual([[10], [10], [2], [6]]);
-		expect(splitByTime(groups, 2)).toEqual([0, 1, 1, 0]);
+describe('planShards', () => {
+	/** `count` tests of `seconds` each, every one a group of its own. */
+	const many = (count: number, seconds: number) =>
+		Array.from({ length: count }, (_, i) => group(`f${i}`, seconds));
+
+	it("takes the fewest shards that keep each one's job within the limit on a slow machine", () => {
+		const groups = many(100, 60);
+		const { shards, slowest } = planShards(groups);
+		const longest = (count: number) =>
+			Math.max(
+				...shardsOf(groups, splitByTime(groups, count), count).map((part) =>
+					shardSeconds(part, new Map()),
+				),
+			);
+		expect(LIMIT_MINUTES).toBe(20);
+		expect(slowest).toBe(longest(shards));
+		expect(slowJobMinutes(longest(shards))).toBeLessThanOrEqual(20);
+		expect(slowJobMinutes(longest(shards - 1))).toBeGreaterThan(20);
+		// A machine of twice the median time and a slow setup leave about 7.8 minutes for the tests.
+		expect(slowJobMinutes(7.8 * 60)).toBeLessThanOrEqual(20);
+		expect(slowJobMinutes(8 * 60)).toBeGreaterThan(20);
+	});
+
+	it('adds shards for new tests and for files with a costly setup', () => {
+		const { shards } = planShards(many(100, 60));
+		expect(planShards(many(120, 60)).shards).toBeGreaterThan(shards);
+		const setup = new Map(many(100, 60).map(({ file }) => [`p\t${file}`, 60] as const));
+		expect(planShards(many(100, 60), setup).shards).toBeGreaterThan(shards);
+	});
+
+	it('names a group that no shard can hold, and refuses more shards than a matrix holds', () => {
+		expect(() => planShards([group('a', 10), group('long', 300, 300)])).toThrow(
+			/tests\/lib\/whole-groups\.ts[\s\S]*p › long › 1: 2 tests, 10\.0 minutes/,
+		);
+		expect(() => planShards(many(MOST_SHARDS + 1, 400))).toThrow(`more than the ${MOST_SHARDS}`);
+	});
+});
+
+describe('planJob', () => {
+	const listed = Array.from({ length: 30 }, (_, i) => [test('p', 'a.spec.ts', `${i}`)]);
+	const none = { tests: new Map<string, number>(), setup: new Map<string, number>() };
+
+	it('counts the shards of a job whose matrix reads the plan, tests with no time included', () => {
+		// Thirty minutes of tests at a minute each, about 7 to a shard.
+		expect(planJob({ name: 'browser', shards: undefined }, listed, none)).toEqual({
+			shards: 5,
+			slowest: 360,
+			missing: 30,
+		});
+	});
+
+	it('refuses a count in the workflow that is too low, and names the count that is enough', () => {
+		expect(() => planJob({ name: 'fixed', shards: 4 }, listed, none)).toThrow(
+			'fixed has 4 shards in the workflow, and its tests need 5',
+		);
+		expect(planJob({ name: 'fixed', shards: 6 }, listed, none)).toEqual({
+			shards: 6,
+			slowest: 300,
+			missing: 30,
+		});
 	});
 });
 
 describe('groupsOf', () => {
 	/** A suite of the given mode, with its tests and suites, and each test's worker. */
-	const suite = (mode: string, children: (Suite | string)[], hooks: string[] = []): Suite => {
+	const suite = (mode: string, children: (Suite | string)[]): Suite => {
 		const self: Suite = {
 			suites: [],
 			_parallelMode: mode,
-			_hooks: hooks.map((type) => ({ type })),
 			allTests: () => [],
 		};
 		const tests: TestCase[] = [];
@@ -318,10 +376,8 @@ describe('groupsOf', () => {
 	const titles = (groups: TestCase[][]) => groups.map((g) => g.map((t) => t.titlePath().at(-1)));
 
 	it('keeps a file that runs in order whole, and gives each parallel test a group', () => {
-		expect(titles(groupsOf(suite('none', [suite('default', ['a', 'b'])]), 4))).toEqual([
-			['a', 'b'],
-		]);
-		expect(titles(groupsOf(suite('none', [suite('parallel', ['a', 'b'])]), 4))).toEqual([
+		expect(titles(groupsOf(suite('none', [suite('default', ['a', 'b'])])))).toEqual([['a', 'b']]);
+		expect(titles(groupsOf(suite('none', [suite('parallel', ['a', 'b'])])))).toEqual([
 			['a'],
 			['b'],
 		]);
@@ -329,65 +385,78 @@ describe('groupsOf', () => {
 
 	it('keeps a serial suite inside a parallel file whole', () => {
 		const file = suite('parallel', ['a', suite('serial', ['b', 'c'])]);
-		expect(titles(groupsOf(suite('none', [file]), 4))).toEqual([['a'], ['b', 'c']]);
-	});
-
-	it('shares parallel tests with a beforeAll hook out in groups of their count over the shards', () => {
-		const file = suite('parallel', ['a', 'b', 'c', 'd', 'e'], ['beforeAll']);
-		expect(titles(groupsOf(suite('none', [file]), 2))).toEqual([
-			['a', 'b', 'c'],
-			['d', 'e'],
-		]);
+		expect(titles(groupsOf(suite('none', [file])))).toEqual([['a'], ['b', 'c']]);
 	});
 });
 
 describe('the times file', () => {
-	const pin = {
-		project: 'p',
-		file: 'slow.spec.ts',
-		title: 'cold',
-		seconds: 400,
-		reason: 'slow when it runs first',
+	const slow = key('p', 'slow.spec.ts', 'cold');
+	const other = key('p', 'slow.spec.ts', 'warm');
+	const fresh = key('p', 'slow.spec.ts', 'new');
+	const measured = {
+		tests: new Map([
+			[slow, 150],
+			[other, 12],
+			[fresh, 7],
+			[key('p', 'gone.spec.ts', 'old'), 9],
+		]),
+		setup: new Map([
+			['p\tslow.spec.ts', 3],
+			['p\tgone.spec.ts', 2],
+		]),
 	};
+	const selected = new Set([slow, other, fresh]);
+	const files = new Set(['p\tslow.spec.ts']);
 
-	it('gives a hand-set time in place of the measured one, and keeps both', () => {
-		const text = encodeShardTimes({
-			tests: new Map([[key('p', 'slow.spec.ts', 'cold'), 144]]),
-			setup: new Map(),
-			pinned: [pin],
-		});
-		const decoded = decodeShardTimes(text);
-		expect(decoded.tests.get(key('p', 'slow.spec.ts', 'cold'))).toBe(400);
-		expect(decoded.pinned).toEqual([pin]);
-		expect(text).toContain('"cold": 144');
+	it('takes the measured times of the selected tests and files in a refresh, and drops the rest', () => {
+		const recorded = { tests: new Map([[slow, 20]]), setup: new Map([['p\tslow.spec.ts', 40]]) };
+		const refreshed = refreshShardTimes(measured, recorded, selected, files);
+		expect([...refreshed.tests]).toEqual([
+			[slow, 150],
+			[other, 12],
+			[fresh, 7],
+		]);
+		expect([...refreshed.setup]).toEqual([['p\tslow.spec.ts', 3]]);
 	});
 
-	it('keeps the hand-set times through a refresh, and only the selected tests and files', () => {
-		const recorded = decodeShardTimes(
-			encodeShardTimes({ tests: new Map(), setup: new Map(), pinned: [pin] }),
-		);
-		const measured = {
+	it('keeps the recorded time of a selected test that no run measured, as a shard with a pass runs none', () => {
+		const skipped = key('p', 'skipped.spec.ts', 'passed before');
+		const recorded = {
 			tests: new Map([
-				[key('p', 'slow.spec.ts', 'cold'), 150],
+				[skipped, 33],
 				[key('p', 'gone.spec.ts', 'old'), 9],
 			]),
-			setup: new Map([
-				['p\tslow.spec.ts', 3],
-				['p\tgone.spec.ts', 2],
-			]),
+			setup: new Map([['p\tskipped.spec.ts', 5]]),
 		};
 		const refreshed = refreshShardTimes(
 			measured,
 			recorded,
-			new Set([key('p', 'slow.spec.ts', 'cold')]),
-			new Set(['p\tslow.spec.ts']),
+			new Set([...selected, skipped]),
+			new Set([...files, 'p\tskipped.spec.ts']),
 		);
-		expect([...refreshed.tests]).toEqual([[key('p', 'slow.spec.ts', 'cold'), 150]]);
-		expect([...refreshed.setup]).toEqual([['p\tslow.spec.ts', 3]]);
-		expect(refreshed.pinned).toEqual([pin]);
-		expect(
-			decodeShardTimes(encodeShardTimes(refreshed)).tests.get(key('p', 'slow.spec.ts', 'cold')),
-		).toBe(400);
+		expect(refreshed.tests.get(skipped)).toBe(33);
+		expect(refreshed.tests.size).toBe(4);
+		expect(refreshed.setup.get('p\tskipped.spec.ts')).toBe(5);
+	});
+
+	it('adds the times of one run only to tests with no time and to tests whose time is stale', () => {
+		const recorded = {
+			tests: new Map([
+				[slow, 20],
+				[other, 10],
+				[key('p', 'gone.spec.ts', 'old'), 9],
+			]),
+			setup: new Map([['p\tslow.spec.ts', 40]]),
+		};
+		const added = refreshShardTimes(measured, recorded, selected, files, true);
+		expect(added.tests).toEqual(
+			new Map([
+				[slow, 150],
+				[other, 10],
+				[fresh, 7],
+			]),
+		);
+		expect([...added.setup]).toEqual([['p\tslow.spec.ts', 40]]);
 	});
 
 	it('keeps whole seconds by project, file and title, in sorted order', () => {
@@ -452,10 +521,10 @@ describe('checkShardRecords', () => {
 	});
 
 	it('fails on a job with no records, and on a shard that wrote none', () => {
-		const { problems } = checkShardRecords([record(1, selection)], ['browser', 'browser-heavy']);
+		const { problems } = checkShardRecords([record(1, selection)], ['browser', 'other']);
 		expect(problems).toEqual([
 			'browser: no record from shard 2',
-			'browser-heavy: no shard wrote its record',
+			'other: no shard wrote its record',
 		]);
 	});
 
@@ -486,5 +555,85 @@ describe('checkShardRecords', () => {
 			['browser'],
 		);
 		expect(problems[0]).toStartWith('browser: the shards disagree on digest');
+	});
+});
+
+describe('checkShardTimes', () => {
+	const REFRESH = 'bun run test:browser-times --write --add --run 7';
+	const record = (seconds: number, took: Record<string, number>): ShardRecord => ({
+		job: 'browser',
+		shard: 3,
+		total: 9,
+		selected: 0,
+		digest: '',
+		seconds,
+		assigned: 0,
+		tests: Object.keys(took),
+		took,
+	});
+	const known = key('p', 'a.spec.ts', 'known');
+	const fresh = key('p', 'a.spec.ts', 'new');
+
+	it('says nothing when every time holds', () => {
+		const times = new Map([[known, 100]]);
+		// A slow machine doubles a test at most, and a short test doubles by chance.
+		expect(checkShardTimes([record(100, { [known]: 200 })], times, REFRESH)).toEqual({
+			warnings: [],
+			problems: [],
+		});
+		expect(checkShardTimes([record(3, { [known]: 20 })], new Map([[known, 3]]), REFRESH)).toEqual({
+			warnings: [],
+			problems: [],
+		});
+	});
+
+	it('warns of a test over twice its recorded time, and names the command that records it', () => {
+		const { warnings, problems } = checkShardTimes(
+			[record(100, { [known]: 201 })],
+			new Map([[known, 100]]),
+			REFRESH,
+		);
+		expect(problems).toEqual([]);
+		expect(warnings).toHaveLength(1);
+		expect(warnings[0]).toContain('p › a.spec.ts › known: 201 s, recorded 100 s');
+		expect(warnings[0]).toContain(REFRESH);
+	});
+
+	it('warns of tests with no recorded time while their shard still fits', () => {
+		const { warnings, problems } = checkShardTimes(
+			[record(400, { [known]: 340, [fresh]: 60 })],
+			new Map([[known, 340]]),
+			REFRESH,
+		);
+		expect(problems).toEqual([]);
+		expect(warnings).toHaveLength(1);
+		expect(warnings[0]).toContain('1 tests have no recorded time');
+		expect(warnings[0]).toContain(REFRESH);
+	});
+
+	it('fails when tests with no recorded time take their shard past the limit', () => {
+		// The split gave the new test 60 s and it took 200 s: 540 s in all, where 470 fit.
+		const { problems } = checkShardTimes(
+			[record(400, { [known]: 340, [fresh]: 200 })],
+			new Map([[known, 340]]),
+			REFRESH,
+		);
+		expect(problems).toHaveLength(1);
+		expect(problems[0]).toStartWith('browser: shard 3 would take 22.4 minutes on a slow machine');
+		expect(problems[0]).toContain('p › a.spec.ts › new');
+		expect(problems[0]).toContain(REFRESH);
+		// On a machine twice as slow, the same 200 s are 100 s of the usual one, which fit.
+		expect(
+			checkShardTimes(
+				[record(400, { [known]: 680, [fresh]: 200 })],
+				new Map([[known, 340]]),
+				REFRESH,
+			).problems,
+		).toEqual([]);
+	});
+
+	it('counts a test that never ended as a minute', () => {
+		const stopped = { ...record(400, { [known]: 340 }), tests: [known, fresh] };
+		expect(checkShardTimes([stopped], new Map([[known, 340]]), REFRESH).problems).toEqual([]);
 	});
 });

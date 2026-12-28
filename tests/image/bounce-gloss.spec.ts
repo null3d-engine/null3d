@@ -39,6 +39,9 @@ const MATCH = 4.0;
  */
 const BOX = { left: 0.315, right: 0.375, top: 0.575, bottom: 0.66 };
 
+/** The wait for one picture's page. */
+const PAGE_WAIT_MS = 90_000;
+
 type Picture = { width: number; height: number; data: Uint8Array };
 
 /** One load of the room with `variant`, as its picture. */
@@ -48,7 +51,7 @@ async function draw(
 	variant: 'off' | 'bounce' | 'grid',
 ): Promise<Picture> {
 	const run = manifestRun(`bounce-gloss-${variant}`, tier, 'pipelined');
-	const result = await loadResult(page, run.path, 90_000);
+	const result = await loadResult(page, run.path, PAGE_WAIT_MS);
 	expect(result.ok ? [] : [failureText(result)]).toEqual([]);
 	const data = new Uint8Array(Buffer.from(result.pixels as string, 'base64'));
 	expect(data.length).toBe(WIDTH * HEIGHT * 4);
@@ -88,6 +91,7 @@ function share(a: Picture, b: Picture, threshold: number): number {
 // bounce light and has nothing to send to the box.
 for (const tier of ['webgpu', 'webgl2'] as const)
 	test(`the metal floor sends no specular light to the white box, ${tier}`, async ({ page }) => {
+		test.setTimeout(3 * PAGE_WAIT_MS);
 		const off = await draw(page, tier, 'off');
 		const bounce = await draw(page, tier, 'bounce');
 		const grid = await draw(page, tier, 'grid');

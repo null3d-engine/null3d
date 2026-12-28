@@ -11,6 +11,7 @@ These guides hold the detail behind [AGENTS.md](../AGENTS.md), so that file can 
 | [AAA image](aaa-image.md) | The detail on exposure, color, lens effects, clean edges, camera work and art direction, with the screenshot checklist |
 | [Benchmarks](benchmarks.md) | How to run the benchmarks and read their numbers, the benchmark job in CI and its expected-change trailer, the sweeps for open defaults, allocation sampling and profiling |
 | [Benchmark results](benchmark-results.md) | Every benchmark scene's figures against three.js, one row per device, browser, GPU path, date and commit, and the archive of each run's records that feeds them |
+| [Choosing tests](choosing-tests.md) | Which test to write for a fault, what a new rendering feature adds, where CI draws it, and the limits that every CI job keeps |
 | [Code review](code-review.md) | The findings of the library code review that are still open, each with its reason and its fix |
 | [Decision records](decisions/README.md) | Design choices settled by measurement: the question, the rule, the data and the outcome of each. `bun run decisions` prints the list of records from the records themselves |
 | [Device sessions](devices.md) | The device runner and its plans, which device runs each check, and how to set up and run the Android phone, the iPad, a Mac's browser apps and BrowserStack's device cloud |

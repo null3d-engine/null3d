@@ -31,6 +31,7 @@ import {
 	ModuleBuilds,
 } from '../../packages/vite-plugin/src/material-builds.ts';
 import { ShaderPack } from '../../packages/vite-plugin/src/pack.ts';
+import { ShaderCache, shaderCacheOff } from '../../packages/vite-plugin/src/shader-cache.ts';
 import {
 	compileHere,
 	type ShaderCompiler,
@@ -701,14 +702,19 @@ async function buildLibrary(
  * nothing else that a tarball holds, so a tool that only needs files a browser runs, such as the
  * CDN build, calls this. With `shaderJs`, the engine's library also holds the shader modules that
  * the shader build wrote as JavaScript, which a page with no bundler loads and the npm package
- * leaves out.
+ * leaves out. With `shaderCache`, the packages' WGSL comes from the checkout's cache of compiled
+ * shaders when the cache holds it, as CI's test of the packed packages asks. Without it every shader
+ * compiles, so a package that ships never holds a kept result.
  */
 export async function buildPackageLibraries(
 	root: string,
 	names: readonly string[],
-	{ shaderJs = false }: { shaderJs?: boolean } = {},
+	{ shaderJs = false, shaderCache = false }: { shaderJs?: boolean; shaderCache?: boolean } = {},
 ): Promise<void> {
 	const pool = new CompilerPool();
+	const compiler = shaderCache
+		? new ShaderCache(() => root, pool, { disabled: shaderCacheOff })
+		: pool;
 	const builds = new Map<string, Promise<void>>();
 	const library = (name: string): Promise<void> => {
 		let built = builds.get(name);
@@ -720,7 +726,7 @@ export async function buildPackageLibraries(
 				const failed = needs.find((need) => need.status === 'rejected');
 				if (failed) throw failed.reason;
 				const started = performance.now();
-				await buildLibrary(root, name, pool, shaderJs);
+				await buildLibrary(root, name, compiler, shaderJs);
 				console.log(`  built ${name} in ${secondsSince(started)} s`);
 			})();
 			builds.set(name, built);

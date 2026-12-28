@@ -133,7 +133,11 @@
 //   --minutes <n>       the soak plan's minutes on each GPU path, 30 by default
 //   --shaders <set>     which builds the checks plan's shaders page compiles: all, by default, or
 //                       sampled, the builds without the coat and sheen bit and one part of a
-//                       sample of those with it, as CI's Safari does (D-147)
+//                       sample of those with it (D-147), or cover, the few hundred GLSL programs
+//                       that show every way the builds join their bits, as CI's Safari does
+//   --pictures <set>    which pictures the checks plan draws: all, by default, or cover, one WebGL2
+//                       picture for each scene of the test pages and set of its switches, as CI's
+//                       Safari does, where Chrome draws every other picture beside it
 //   --shard <i>/<n>     run only the i-th of n shards of a fixed plan, as CI does on each of its
 //                       machines: the plan's items split by their expected time in CI's Safari,
 //                       and an item stays with the items whose results its check compares with,
@@ -254,7 +258,6 @@ import { clearCandidates } from './lib/images.ts';
 import { buildsForLoads, makeLoadBuild, prepareLoads } from './lib/load-server.ts';
 import { objectGrowthSummary } from './lib/object-growth.ts';
 import { occlusionS6Summary } from './lib/occlusion-s6.ts';
-import { pageTime } from './lib/page-times.ts';
 import {
 	animationSummary,
 	benchSummary,
@@ -273,6 +276,8 @@ import {
 	NO_RESULT,
 	NONE_MISSING,
 	overloadSummary,
+	PICTURE_PLANS,
+	type PicturePlan,
 	PLANS,
 	REPORT_ON_TOP_PLANS,
 	SHADER_PLANS,
@@ -311,8 +316,8 @@ import {
 	SHARD_FORMAT,
 	type Shard,
 	setTurns,
+	shardItems,
 	slug,
-	splitItems,
 	turnBatches,
 	unloadedModule,
 	waitForRunners,
@@ -344,9 +349,11 @@ import {
 	REPO_ROOT,
 	startServer,
 } from './lib/server.ts';
+import { writeShaderCover } from './lib/shader-cover.ts';
 import { storageSpeedSummary } from './lib/storage-speed.ts';
 import { progressName, tabEndedResult } from './lib/tab-end.ts';
 import { textureCacheSummary } from './lib/texture-cache.ts';
+import { COVER_SET } from './pages/lib/shader-list.ts';
 
 export interface Options {
 	plan: string;
@@ -370,6 +377,8 @@ export interface Options {
 	minutes?: number;
 	/** Which builds the checks plan's shaders page compiles, when given. */
 	shaders?: ShaderPlan;
+	/** Which pictures the checks plan draws, when given. */
+	pictures?: PicturePlan;
 	/** The state of Brave's Shields for the dev server's site, when given. */
 	shields?: ShieldsState;
 	/** The one shard of a fixed plan to run, when given. */
@@ -403,7 +412,7 @@ export interface Options {
 }
 
 const USAGE =
-	'usage: bun tests/real-browsers.ts [--plan <name>] [--allow-no-webgpu] [--allow-no-webgl2] [--allow-image-faults] [--n <count>] [--runs <count>] [--jobs <counts>] [--pages <kinds>] [--scenes <scenes>] [--seconds <n>] [--minutes <n>] [--shaders all|sampled] [--shard <i>/<n>] [--only <ids>] [--prebuilt only|none] [--rounds <n>] [--shields on|off] [--quiet-cap <s>] [--switches <q>] [--android <browsers>] [--lan <runners>] [--cloud <runners>] [--parallel <n>] [--cloud-build <name>] [--network-logs] [--attended] [--front] [<browser app>...]';
+	'usage: bun tests/real-browsers.ts [--plan <name>] [--allow-no-webgpu] [--allow-no-webgl2] [--allow-image-faults] [--n <count>] [--runs <count>] [--jobs <counts>] [--pages <kinds>] [--scenes <scenes>] [--seconds <n>] [--minutes <n>] [--shaders all|sampled|cover] [--pictures all|cover] [--shard <i>/<n>] [--only <ids>] [--prebuilt only|none] [--rounds <n>] [--shields on|off] [--quiet-cap <s>] [--switches <q>] [--android <browsers>] [--lan <runners>] [--cloud <runners>] [--parallel <n>] [--cloud-build <name>] [--network-logs] [--attended] [--front] [<browser app>...]';
 
 /** The states of Brave's Shields that --shields takes. */
 const SHIELDS_STATES = ['on', 'off'] as const;
@@ -455,6 +464,7 @@ export function parseArgs(args: readonly string[]): Options {
 		else if (arg === '--seconds') options.seconds = wholeNumber(arg, args[++i]);
 		else if (arg === '--minutes') options.minutes = wholeNumber(arg, args[++i]);
 		else if (arg === '--shaders') options.shaders = oneOf(arg, args[++i], SHADER_PLANS);
+		else if (arg === '--pictures') options.pictures = oneOf(arg, args[++i], PICTURE_PLANS);
 		else if (arg === '--shard') options.shard = shard(args[++i]);
 		else if (arg === '--only') options.only = list(args[++i]);
 		else if (arg === '--prebuilt') options.prebuilt = oneOf(arg, args[++i], PREBUILT_CHOICES);
@@ -519,6 +529,8 @@ export function parseArgs(args: readonly string[]): Options {
 		throw new Error(`--minutes works with --plan soak only\n${USAGE}`);
 	if (options.shaders && options.plan !== 'checks')
 		throw new Error(`--shaders works with --plan checks only\n${USAGE}`);
+	if (options.pictures && options.plan !== 'checks')
+		throw new Error(`--pictures works with --plan checks only\n${USAGE}`);
 	const other = options.jobs && options.pages?.filter((kind) => !isNull3dPage(kind));
 	if (other && other.length > 0)
 		throw new Error(
@@ -1480,6 +1492,13 @@ function wholeHeatText(samples: readonly HeatSample[]): string | undefined {
 	return heat ? heatText(heat) : undefined;
 }
 
+/**
+ * A fixed plan's items with the command line's settings: the items that --only names, or only its
+ * shard's items, the number of rounds over. With --switches, each item's page gets them after its
+ * own. Undefined for the phone-scale search. Items whose pages end their tab run on a network device
+ * only with --attended: a phone over USB gets a new runner page from the runner tool, but a
+ * tablet's runner page that Safari did not reload stays closed.
+ */
 /** The choices of `--prebuilt`. */
 const PREBUILT_CHOICES = ['only', 'none'] as const;
 
@@ -1494,68 +1513,7 @@ export function loadsPrebuilt(item: { path: string }): boolean {
 	return buildsForLoads([item.path]).length > 0 || CITY_PAGE.test(item.path);
 }
 
-/**
- * A fixed plan's items with the command line's settings: the items that --only names, or only its
- * shard's items, the number of rounds over. With --switches, each item's page gets them after its
- * own. Undefined for the phone-scale search. Items whose pages end their tab run on a network device
- * only with --attended: a phone over USB gets a new runner page from the runner tool, but a
- * tablet's runner page that Safari did not reload stays closed.
- */
 export function planItems(options: Options): PlanItem<Check>[] | undefined {
-	const { plan, shard, rounds = 1 } = options;
-	if (!shard) {
-		const picked = pickedItems(options);
-		return picked && repeatItems(picked.items, rounds);
-	}
-	const shards = planShards(options, shard.count);
-	if (!shards) return undefined;
-	const part = shards[shard.index - 1];
-	if (!part)
-		throw new Error(
-			`shard ${shard.index} of ${shard.count} has no items: the ${plan} plan has too few items for ${shard.count} shards`,
-		);
-	return part;
-}
-
-/**
- * The items of each of `count` shards of a run, from one split of the plan, or undefined for a plan
- * that lists no items. A shard that no item is left for is undefined.
- */
-export function planShards(
-	options: Omit<Options, 'shard'>,
-	count: number,
-): (PlanItem<Check>[] | undefined)[] | undefined {
-	const picked = pickedItems(options);
-	if (!picked) return undefined;
-	const { all, items } = picked;
-	// Every shard loads the capabilities page first, so its runner page can skip the pages of the GPU
-	// paths that the device lacks.
-	const report = all.find((item) => item.check.kind === 'capabilities');
-	return splitItems(items, count, itemsTogether, (item) =>
-		expectedSeconds(item, options.apps[0]),
-	).map((part) => {
-		if (part.length === 0) return undefined;
-		const whole = report && !part.includes(report) ? [report, ...part] : part;
-		return repeatItems(whole, options.rounds ?? 1);
-	});
-}
-
-/** Names the pages of a shard that no run on CI timed, whose times in the split are a guess. */
-function reportUntimed(items: readonly PlanItem<Check>[], browser: string | undefined): void {
-	const guessed = items.flatMap(({ id }) => {
-		const time = browser === undefined ? undefined : pageTime(id, browser);
-		return time && !time.measured ? [`${id} (${Math.round(time.seconds)} s)`] : [];
-	});
-	if (guessed.length > 0)
-		console.log(
-			`No CI run timed ${guessed.length} pages of this shard, so each counts the middle time of its kind: ${guessed.join(', ')}`,
-		);
-}
-
-/** The whole plan that a run's options name, and the items of it that they pick. */
-function pickedItems(
-	options: Omit<Options, 'shard'>,
-): { all: PlanItem<Check>[]; items: PlanItem<Check>[] } | undefined {
 	const planned = PLANS[options.plan]?.({
 		count: options.count,
 		runs: options.runs,
@@ -1565,9 +1523,10 @@ function pickedItems(
 		seconds: options.seconds,
 		minutes: options.minutes,
 		shaders: options.shaders,
+		pictures: options.pictures,
 	});
 	if (!planned) return undefined;
-	const { only, switches } = options;
+	const { shard, only, rounds = 1, switches } = options;
 	const all =
 		switches === undefined
 			? planned
@@ -1591,7 +1550,18 @@ function pickedItems(
 		throw new Error(
 			`the ${options.plan} plan crashes the tab on purpose, and after a crash soon after another, Safari on a tablet stops reloading the runner page; run it on --lan devices with --attended, while someone can reopen the page`,
 		);
-	return { all, items };
+	if (!shard) return repeatItems(items, rounds);
+	const part = shardItems(items, shard, itemsTogether, (item) =>
+		expectedSeconds(item, options.apps[0]),
+	);
+	if (part.length === 0)
+		throw new Error(
+			`shard ${shard.index} of ${shard.count} has no items: the ${options.plan} plan has too few items for ${shard.count} shards`,
+		);
+	// Every shard loads the capabilities page first, so its runner page can skip the pages of the GPU
+	// paths that the device lacks.
+	const report = all.find((item) => item.check.kind === 'capabilities');
+	return repeatItems(report && !part.includes(report) ? [report, ...part] : part, rounds);
 }
 
 /**
@@ -2109,7 +2079,8 @@ async function main(): Promise<void> {
 	}
 
 	const items = planItems(options);
-	if (options.shard && items) reportUntimed(items, options.apps[0]);
+	// The dev servers give each part of the cover its own modules, from the file that this writes.
+	if (options.shaders === COVER_SET) writeShaderCover();
 	// A plan that loads production builds makes them first, and each dev server serves them per load.
 	// The scale search makes its items as it goes, each a page of three.js's renderers.
 	const paths = (items ?? SCALE_RENDERERS.map(([page]) => scaleItem(page, 1))).map(

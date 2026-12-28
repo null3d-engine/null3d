@@ -23,8 +23,15 @@
 // engine, must start from it. Run `bun run build` first, for the WebAssembly files, and
 // `bun run shaders`, for the modules that a step's build uses instead of compiling the engine's
 // shaders. A checkout without those modules still passes, but each build then compiles them from
-// source, which takes much longer. Run from the repository root:
+// source, which takes much longer. The pack and the website's page take the compiled WGSL that this
+// checkout's shader cache already holds, so a run compiles it once; the project's own production
+// build keeps no cache, so every run still compiles through the packed plugin. Run from the
+// repository root:
 //   bun run test:packages [--keep]    --keep leaves the project's folder in place after a pass
+// CI runs the same work in jobs of their own, one pack and then the parts at once, each part in a
+// project of its own ({@link PARTS}):
+//   bun run test:packages --pack               packs the packages into target/test-packages, and stops
+//   bun run test:packages --part <part>        runs one part on the packages that --pack left there
 // `NULL3D_FRESH_PROJECT_SHADERS_FROM_SOURCE=1` leaves the checkout's modules unused, so every build
 // compiles the shaders from source and a run still proves that path.
 import { spawn, spawnSync } from 'node:child_process';
@@ -43,8 +50,12 @@ import {
 	writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, relative } from 'node:path';
+import { basename, dirname, join, relative } from 'node:path';
 import { defaultEnvironment } from '../packages/cli/src/browser.js';
+import {
+	COMPILER_STAMP_FILE,
+	readCompilerStamp,
+} from '../packages/vite-plugin/src/compiler-stamp.ts';
 import { ENGINE_SHADERS_ENV } from '../packages/vite-plugin/src/engine-shaders.ts';
 import {
 	FILES_LIST,
@@ -52,13 +63,14 @@ import {
 	NOTICES_FILE,
 	type OfflineFiles,
 } from '../packages/vite-plugin/src/index.ts';
-import { shaderCacheFolder } from '../packages/vite-plugin/src/shader-cache.ts';
+import { engineVersion, shaderCacheFolder } from '../packages/vite-plugin/src/shader-cache.ts';
 import { moduleWords, ShaderList, wordText } from '../packages/vite-plugin/src/shader-list.ts';
 import { cacheDir, cacheOff, pruneCacheLocked, secondsSince } from '../tools/lib/build-cache.ts';
-import { DEFAULT_PACK_DIR, packPackages } from '../tools/lib/pack.ts';
+import { packPackages } from '../tools/lib/pack.ts';
 import { type PackedPackage, publicPackages } from '../tools/lib/packages.ts';
 import { refuseInQuietWindow } from '../tools/lib/quiet-window.ts';
 import { MODULE_DIR } from '../tools/lib/shader-modules.ts';
+import { copyCompiles } from '../tools/lib/wgsl-modules.ts';
 import { ASSET_SCENE } from './lib/asset-scene.ts';
 import { launchRepoBrowser } from './lib/chrome-for-testing.ts';
 import { STRICT_POLICY } from './lib/content-security-policy.ts';
@@ -868,13 +880,45 @@ async function devServerWarns(project: string, vite: string, list: ShaderList): 
  * into every variant of the standard material, and the plugin compiles them in the build. An entry
  * is named by its WGSL, its path from the page, its variant spec and the compiler's version, so a
  * kept entry never serves another source or another compiler. The project's own production build
- * keeps no cache, so every run still compiles through the packed plugin. CI keeps the folder in the
- * Actions cache. `NULL3D_NO_CACHE=1` builds without it.
+ * keeps no cache, so every run still compiles through the packed plugin. `NULL3D_NO_CACHE=1` builds
+ * without it.
  */
 const SITE_SHADER_CACHE = cacheDir('fresh-project-shaders');
 
 /** The most that the kept shaders may hold: the demos' set, with room for a few changes of it. */
 const SITE_SHADER_CACHE_BYTES = 4 * 1024 * 1024 * 1024;
+
+/** The folder of the project that holds the copy of the examples, as a submodule would. */
+const SUBMODULE = 'null3d';
+
+/** The path of an examples module from the website's page, as the packed plugin's requests name it. */
+const sitePath = (path: string) => `../${SUBMODULE}/${path}`;
+
+/**
+ * Copies the demos' compiled WGSL from this checkout's shader cache into the website's, under the
+ * paths that its build names them by. CI's sketch-shaders job fills the checkout's cache, so the
+ * website's build compiles only what that cache lacks. It copies nothing unless the packed plugin
+ * holds the compiler of this checkout, which wrote the entries.
+ */
+async function takeCompiledDemos(project: string, site: string): Promise<void> {
+	const stampIn = (plugin: string) => readCompilerStamp(join(plugin, 'dist', COMPILER_STAMP_FILE));
+	const packed = stampIn(join(project, 'node_modules/@null3d/vite-plugin'));
+	if (packed === undefined || packed !== stampIn(join(ROOT, 'packages/vite-plugin'))) {
+		console.log(
+			'\nThe packed compiler is not this checkout’s, so the website compiles every demo.',
+		);
+		return;
+	}
+	const started = performance.now();
+	const { copied, left } = await copyCompiles(ROOT, ['examples'], {
+		project: site,
+		version: `${engineVersion(site)}:${packed}`,
+		path: sitePath,
+	});
+	console.log(
+		`\nThe website takes ${copied} compiled shaders of the demos from this checkout's cache in ${secondsSince(started)} s, and compiles the ${left} others that it needs.`,
+	);
+}
 
 /**
  * Starts the build of a website's page of its own layout around a copy of the repository's examples
@@ -885,8 +929,8 @@ const SITE_SHADER_CACHE_BYTES = 4 * 1024 * 1024 * 1024;
  * for lack of memory. By then the test command has run for the last time, so its dev server cannot
  * scan the copied examples.
  */
-function startSiteBuild(project: string): BackgroundStep {
-	const copy = join(project, 'null3d');
+async function startSiteBuild(project: string): Promise<BackgroundStep> {
+	const copy = join(project, SUBMODULE);
 	cpSync(join(ROOT, 'examples'), join(copy, 'examples'), {
 		recursive: true,
 		filter: (source) => !source.includes('node_modules'),
@@ -901,6 +945,7 @@ function startSiteBuild(project: string): BackgroundStep {
 		mkdirSync(SITE_SHADER_CACHE, { recursive: true });
 		mkdirSync(dirname(shaderCacheFolder(site)), { recursive: true });
 		symlinkSync(SITE_SHADER_CACHE, shaderCacheFolder(site), 'dir');
+		await takeCompiledDemos(project, site);
 	}
 	const build = stepInBackground(
 		'Build a website page of the demos',
@@ -956,86 +1001,188 @@ async function startsSiteDemos(project: string, build: BackgroundStep): Promise<
 	});
 }
 
+/**
+ * The folder that the packages are packed into, and the record of them that `--pack` leaves there.
+ * The release guide publishes from the pack tool's own folder, so no tarball that this test built
+ * with kept shaders lies there.
+ */
+export const PACKED = join(ROOT, 'target/test-packages');
+const PACKED_RECORD = join(PACKED, 'packed.json');
+
+/** Packs every public package, and records what it packed for the runs of the parts. */
+async function pack(): Promise<PackedPackage[]> {
+	console.log('Packing the public packages');
+	const packed = await packPackages(ROOT, PACKED, undefined, { shaderCache: true });
+	for (const { name, version, tarball } of packed) console.log(`  ${name}@${version}: ${tarball}`);
+	writeFileSync(PACKED_RECORD, `${JSON.stringify(packed, null, '\t')}\n`);
+	return packed;
+}
+
+/** The packages that a run with `--pack` left in `folder`, which another machine may have packed. */
+export function packedIn(folder: string): PackedPackage[] {
+	const record = join(folder, basename(PACKED_RECORD));
+	if (!existsSync(record))
+		throw new Error(`${folder} holds no packed packages. Run bun run test:packages --pack first.`);
+	return (JSON.parse(readFileSync(record, 'utf8')) as PackedPackage[]).map((pkg) => ({
+		...pkg,
+		tarball: join(folder, basename(pkg.tarball)),
+	}));
+}
+
+/** A fresh project that has installed the packed packages. */
+interface Fresh {
+	readonly project: string;
+	readonly packed: readonly PackedPackage[];
+	/** The installed command, as `bunx @null3d/cli` runs it in a project that installs the tool. */
+	readonly cli: string;
+}
+
+/** Fills the empty folder `project` with the template, and installs the packed packages there. */
+function installed(project: string, packed: readonly PackedPackage[]): Fresh {
+	cpSync(TEMPLATE, project, { recursive: true });
+	const pinned = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).devDependencies;
+	const examplesPinned = JSON.parse(
+		readFileSync(join(ROOT, 'examples/package.json'), 'utf8'),
+	).devDependencies;
+	writeFileSync(
+		join(project, 'package.json'),
+		`${JSON.stringify(projectManifest(packed, pinned, examplesPinned), null, '\t')}\n`,
+	);
+	step('Install', project, 'bun', ['install']);
+	return { project, packed, cli: join(project, 'node_modules/.bin/null3d') };
+}
+
+/** The project's production build, which the starts and the builds with a list compare with. */
+function buildsForProduction(project: string): void {
+	step('Production build', project, join(project, 'node_modules/.bin/vite'), ['build']);
+}
+
+/** The installed command's upgrade, test and asset tool. */
+function runsTheTools({ project, packed, cli }: Fresh): void {
+	// The upgrade takes the version of the engine that the packages ship with.
+	const engine = packed.find((pkg) => pkg.name === '@null3d/engine');
+	if (!engine) throw new Error('the pack holds no @null3d/engine');
+	if (existsSync(ASSET_TOOL)) upgradesManifest(project, cli, engine.version);
+	else
+		console.log(
+			`\nSKIP upgrade: this checkout has no ${relative(ROOT, ASSET_TOOL)}. Run bun run build first.`,
+		);
+	step('Keep the first images as references', project, cli, ['test', '--update-references']);
+	step('Match the references', project, cli, ['test']);
+	// The asset tool from the tarball: its encoder, its worker and its dependencies.
+	mkdirSync(join(project, 'models'));
+	copyFileSync(join(ROOT, ASSET_SCENE.source), join(project, 'models/scene.glb'));
+	step('Optimize a model', project, cli, ['assets', 'optimize', 'models', 'public/models']);
+	const textures = readdirSync(join(project, 'public/models/textures'));
+	if (!existsSync(join(project, 'public/models/scene.glb')) || textures.length !== 3)
+		throw new Error(`the asset tool wrote ${textures.length} textures, not 3, or no model`);
+}
+
+/** Fails unless the production build holds each engine core and every shipped package's notices. */
+function holdsCoresAndNotices({ project, packed }: Fresh): void {
+	// The threaded core and the single-threaded one, each for WebGPU and for WebGL2.
+	const cores = readdirSync(join(project, 'dist/assets')).filter((file) =>
+		/^null3d_bg-[\w-]+\.wasm$/.test(file),
+	);
+	if (cores.length !== 4)
+		throw new Error(`the production build holds ${cores.length} engine cores, not 4`);
+	// The notices of every package that a page ships, the engine's first and each add-on's by
+	// name after it. The tools' notices stay out, since a page ships none of their code.
+	const notices = join(project, 'dist', NOTICES_FILE);
+	const expected = packed
+		.filter(
+			({ folder, name }) =>
+				!DEV_DEPENDENCIES.includes(name) &&
+				existsSync(join(ROOT, `packages/${folder}`, 'THIRD-PARTY-NOTICES.txt')),
+		)
+		.sort(
+			(a, b) =>
+				Number(b.name === '@null3d/engine') - Number(a.name === '@null3d/engine') ||
+				(a.name < b.name ? -1 : 1),
+		)
+		.map(({ folder }) =>
+			readFileSync(join(ROOT, `packages/${folder}`, 'THIRD-PARTY-NOTICES.txt'), 'utf8').trimEnd(),
+		)
+		.join('\n\n');
+	if (!existsSync(notices)) throw new Error(`the production build writes no ${NOTICES_FILE}`);
+	if (readFileSync(notices, 'utf8') !== `${expected}\n`)
+		throw new Error(`the production build's ${NOTICES_FILE} differs from the packages' notices`);
+}
+
+/** The starts of the production build: under a strict policy, and offline. */
+async function startsProduction(project: string): Promise<void> {
+	await startsUnderStrictPolicy(join(project, 'dist'));
+	await playsOffline(join(project, 'dist'));
+}
+
+/** Builds the website's page, and starts its demos when `meanwhile` has ended too. */
+async function buildsSite(project: string, meanwhile?: () => Promise<void>): Promise<void> {
+	const site = await startSiteBuild(project);
+	try {
+		await meanwhile?.();
+		await startsSiteDemos(project, site);
+	} finally {
+		site.stop();
+	}
+}
+
+/**
+ * The parts of the test, which need nothing of one another, so that CI runs each in a job of its own.
+ * Each takes a project that has only installed the packages.
+ */
+export const PARTS: Readonly<Record<string, (fresh: Fresh) => Promise<void>>> = {
+	project: async (fresh) => {
+		runsTheTools(fresh);
+		buildsForProduction(fresh.project);
+		holdsCoresAndNotices(fresh);
+		await startsProduction(fresh.project);
+	},
+	lists: async ({ project, cli }) => {
+		buildsForProduction(project);
+		await narrowsShaders(project, cli);
+	},
+	site: ({ project }) => buildsSite(project),
+};
+
+/** Every part in one project, with one production build, as one machine runs them. */
+async function runsWhole(fresh: Fresh): Promise<void> {
+	const { project, cli } = fresh;
+	runsTheTools(fresh);
+	buildsForProduction(project);
+	holdsCoresAndNotices(fresh);
+	// The builds with a list run before the site's build, so that no two Vite builds run at once.
+	await narrowsShaders(project, cli);
+	// The site's build needs only the installed packages, so it runs beside the start checks.
+	await buildsSite(project, () => startsProduction(project));
+}
+
+/** What the command line asks for: a pack alone, one part on its packages, or the whole test. */
+export function planOf(args: readonly string[]): { pack: boolean; part?: string } {
+	const at = args.indexOf('--part');
+	if (at < 0) return { pack: args.includes('--pack') };
+	const part = args[at + 1];
+	if (part === undefined || !Object.hasOwn(PARTS, part))
+		throw new Error(`--part takes ${Object.keys(PARTS).join(', ')}, not ${part ?? 'nothing'}`);
+	return { pack: false, part };
+}
+
 async function main(): Promise<void> {
 	refuseInQuietWindow('The fresh-project test');
 	const keep = process.argv.includes('--keep');
-	console.log('Packing the public packages');
-	const packed = await packPackages(ROOT, join(ROOT, DEFAULT_PACK_DIR));
-	for (const { name, version, tarball } of packed) console.log(`  ${name}@${version}: ${tarball}`);
-
+	const plan = planOf(process.argv.slice(2));
+	const packed = plan.part === undefined ? await pack() : packedIn(PACKED);
+	if (plan.pack) return;
 	const project = mkdtempSync(join(tmpdir(), 'null3d-fresh-project-'));
 	console.log(`\nThe fresh project: ${project}`);
 	let passed = false;
-	let site: BackgroundStep | undefined;
 	try {
-		cpSync(TEMPLATE, project, { recursive: true });
-		const pinned = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).devDependencies;
-		const examplesPinned = JSON.parse(
-			readFileSync(join(ROOT, 'examples/package.json'), 'utf8'),
-		).devDependencies;
-		writeFileSync(
-			join(project, 'package.json'),
-			`${JSON.stringify(projectManifest(packed, pinned, examplesPinned), null, '\t')}\n`,
-		);
-		step('Install', project, 'bun', ['install']);
-		// The installed command, as `bunx @null3d/cli` runs it in a project that installs the tool.
-		const cli = join(project, 'node_modules/.bin/null3d');
-		// The upgrade takes the version of the engine that the packages ship with.
-		const engine = packed.find((pkg) => pkg.name === '@null3d/engine');
-		if (!engine) throw new Error('the pack holds no @null3d/engine');
-		if (existsSync(ASSET_TOOL)) upgradesManifest(project, cli, engine.version);
-		else
-			console.log(
-				`\nSKIP upgrade: this checkout has no ${relative(ROOT, ASSET_TOOL)}. Run bun run build first.`,
-			);
-		step('Keep the first images as references', project, cli, ['test', '--update-references']);
-		step('Match the references', project, cli, ['test']);
-		// The asset tool from the tarball: its encoder, its worker and its dependencies.
-		mkdirSync(join(project, 'models'));
-		copyFileSync(join(ROOT, ASSET_SCENE.source), join(project, 'models/scene.glb'));
-		step('Optimize a model', project, cli, ['assets', 'optimize', 'models', 'public/models']);
-		const textures = readdirSync(join(project, 'public/models/textures'));
-		if (!existsSync(join(project, 'public/models/scene.glb')) || textures.length !== 3)
-			throw new Error(`the asset tool wrote ${textures.length} textures, not 3, or no model`);
-		step('Production build', project, join(project, 'node_modules/.bin/vite'), ['build']);
-		// The threaded core and the single-threaded one, each for WebGPU and for WebGL2.
-		const cores = readdirSync(join(project, 'dist/assets')).filter((file) =>
-			/^null3d_bg-[\w-]+\.wasm$/.test(file),
-		);
-		if (cores.length !== 4)
-			throw new Error(`the production build holds ${cores.length} engine cores, not 4`);
-		// The notices of every package that a page ships, the engine's first and each add-on's by
-		// name after it. The tools' notices stay out, since a page ships none of their code.
-		const notices = join(project, 'dist', NOTICES_FILE);
-		const expected = packed
-			.filter(
-				({ folder, name }) =>
-					!DEV_DEPENDENCIES.includes(name) &&
-					existsSync(join(ROOT, `packages/${folder}`, 'THIRD-PARTY-NOTICES.txt')),
-			)
-			.sort(
-				(a, b) =>
-					Number(b.name === '@null3d/engine') - Number(a.name === '@null3d/engine') ||
-					(a.name < b.name ? -1 : 1),
-			)
-			.map(({ folder }) =>
-				readFileSync(join(ROOT, `packages/${folder}`, 'THIRD-PARTY-NOTICES.txt'), 'utf8').trimEnd(),
-			)
-			.join('\n\n');
-		if (!existsSync(notices)) throw new Error(`the production build writes no ${NOTICES_FILE}`);
-		if (readFileSync(notices, 'utf8') !== `${expected}\n`)
-			throw new Error(`the production build's ${NOTICES_FILE} differs from the packages' notices`);
-		// The builds with a list run before the site's build, so that no two Vite builds run at once.
-		await narrowsShaders(project, cli);
-		// The site's build needs only the installed packages, so it runs beside the start checks.
-		site = startSiteBuild(project);
-		await startsUnderStrictPolicy(join(project, 'dist'));
-		await playsOffline(join(project, 'dist'));
-		await startsSiteDemos(project, site);
+		const fresh = installed(project, packed);
+		await (plan.part === undefined ? runsWhole : PARTS[plan.part])?.(fresh);
 		passed = true;
-		console.log(`\nThe packed packages pass in a fresh project (${packed.length} packages).`);
+		console.log(
+			`\nThe packed packages pass${plan.part === undefined ? '' : ` the ${plan.part} part`} in a fresh project (${packed.length} packages).`,
+		);
 	} finally {
-		site?.stop();
 		if (passed && !keep) rmSync(project, { recursive: true, force: true });
 		else console.log(`The project stays in ${project}.`);
 	}

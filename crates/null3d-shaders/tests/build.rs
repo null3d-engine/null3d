@@ -1295,7 +1295,8 @@ const DETERMINISM_ENTRIES: &[&str] = &["unlit", "environment"];
 /// above 2 GB, while the repository's builds hold about 1.7 GB and the JSON of their own result is
 /// as large again. Asked for the whole manifest, the module stops on an internal error while the
 /// native build answers that it is fine. A project's manifest, which is the compiler's own work,
-/// stays far below that.
+/// stays far below that. With `NULL3D_SHADER_COMPARE=sample`, it builds one bounded piece of each
+/// entry of the run in place of every build ([`sampled_piece`]).
 #[test]
 fn the_repository_build_is_the_same_each_time_and_keeps_every_portability_rule() {
     let root = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."));
@@ -1499,14 +1500,123 @@ fn every_module_kind(modules: &BTreeMap<String, String>) -> Result<(), String> {
     }
 }
 
+/// The most builds of an entry that a sampled run gives the shader compiler. The largest entry has
+/// over 70,000, and a CI machine's four processes rebuild about nine a second.
+const SAMPLED_BUILDS: u64 = 400;
+
+/// How much of each entry goes through the shader compiler.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Compare {
+    /// Every build.
+    Full,
+    /// One piece of at most [`SAMPLED_BUILDS`] builds of each entry, or of each part of an entry that
+    /// the run's shard holds.
+    Sample,
+}
+
+impl Compare {
+    /// The comparison that `NULL3D_SHADER_COMPARE` asks for: `sample`, or every build for any other
+    /// value and without it. A typo costs time, not truth.
+    fn from_env() -> Self {
+        match std::env::var("NULL3D_SHADER_COMPARE") {
+            Ok(value) if value.trim() == "sample" => Self::Sample,
+            _ => Self::Full,
+        }
+    }
+}
+
+/// The piece of `part` of the entry `name`, which makes `cost` builds, that a sampled run compares.
+/// A hash of the name chooses it, so a new entry joins the sample by itself, and a run repeats the
+/// piece of the run before. The hash holds the part's index too, so the shards that share a large
+/// entry take builds of different places. An entry's builds follow the bits of its permutation
+/// words, so an odd count of pieces makes the places of one piece mix those bits.
+fn sampled_piece(name: &str, part: Part, cost: u64) -> Part {
+    let pieces = cost.div_ceil(SAMPLED_BUILDS) | 1;
+    // FNV-1a, whose result no release of the standard library changes.
+    let hash = name
+        .bytes()
+        .chain(part.index.to_string().bytes())
+        .fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
+            (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
+        });
+    let count = |value: u64| usize::try_from(value).expect("a count of pieces");
+    part.piece(count(hash % pieces), count(pieces))
+}
+
+/// The pieces of the entries of `inputs` that go through the shader compiler, each with the inputs
+/// that build it alone. A sample takes one of each entry. Otherwise the pieces hold every build, and
+/// an entry that costs more than an even share of the compiler `processes` goes to them in several,
+/// so no process spends the run on one entry while the others wait.
+fn compiler_pieces(inputs: &Inputs, compare: Compare, processes: u64) -> Vec<(String, Inputs)> {
+    let costs = null3d_shaders::entry_costs(inputs).expect("the shader manifest");
+    assert!(!costs.is_empty(), "the manifest names no shader");
+    let total: u64 = costs.iter().map(|(_, cost)| cost).sum();
+    let mut pieces = Vec::new();
+    for (name, cost) in costs {
+        let alone = null3d_shaders::narrowed(inputs, &[&name]);
+        let part = alone.parts.get(&name).copied().unwrap_or(Part::WHOLE);
+        let parts = match compare {
+            Compare::Sample => vec![sampled_piece(&name, part, cost)],
+            Compare::Full => {
+                let count = (cost * processes)
+                    .div_ceil(total.max(1))
+                    .clamp(1, cost.max(1));
+                let count = usize::try_from(count).expect("a count of pieces");
+                (0..count).map(|piece| part.piece(piece, count)).collect()
+            }
+        };
+        for one_part in parts {
+            let mut one = alone.clone();
+            if one_part != part {
+                one.parts.insert(name.clone(), one_part);
+            }
+            pieces.push((name.clone(), one));
+        }
+    }
+    pieces
+}
+
+/// A sample must reach every entry with a bounded piece, or a run would pass with an entry that
+/// the shader compiler never built.
+#[test]
+fn a_sampled_run_gives_the_shader_compiler_a_bounded_piece_of_every_entry() {
+    let root = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."));
+    let whole = Inputs::read(root).unwrap();
+    let builds: BTreeMap<String, u64> = null3d_shaders::entry_costs(&whole)
+        .unwrap()
+        .into_iter()
+        .filter(|&(_, builds)| builds > 0)
+        .collect();
+    assert!(!builds.is_empty(), "the manifest names no shader");
+    let plan = ShardPlan::by_build(&whole, 6).unwrap();
+    let mut sampled = std::collections::BTreeSet::new();
+    for shard in 0..6 {
+        for (name, piece) in compiler_pieces(&plan.inputs(&whole, shard), Compare::Sample, 4) {
+            let part = piece.parts.get(&name).copied().unwrap_or(Part::WHOLE);
+            let held = part.builds_of(builds.get(&name).copied().unwrap_or(0));
+            assert!(
+                held <= SAMPLED_BUILDS,
+                "{name} gives {held} builds in shard {shard}"
+            );
+            if held > 0 {
+                sampled.insert(name);
+            }
+        }
+    }
+    let missed: Vec<&String> = builds
+        .keys()
+        .filter(|&name| !sampled.contains(name))
+        .collect();
+    assert!(missed.is_empty(), "no piece of {missed:?}");
+}
+
 /// Builds each entry of the manifest alone through the shader compiler when
-/// `NULL3D_SHADER_COMPILER` is set, and gives a failure for each piece whose result differs from
-/// the native build of these inputs for that entry. The failures join the test's other checks, so
-/// a run reports a difference beside every rule that the native build breaks. Comparing with that build is what keeps the entry built once: the
-/// reference `output` is the build the test's other checks read. An entry that builds nothing of
-/// its own, such as the template of custom materials, has no such build and is skipped. An entry
-/// that costs more than an even share of the compiler processes goes to them in pieces, each a
-/// part of its builds, so no process spends the run on one entry while the others wait.
+/// `NULL3D_SHADER_COMPILER` is set, or a piece of each ([`Compare`]), and gives a failure for each
+/// piece whose result differs from the native build of these inputs for that entry. The failures
+/// join the test's other checks, so a run reports a difference beside every rule that the native
+/// build breaks. Comparing with that build is what keeps the entry built once: the reference
+/// `output` is the build the test's other checks read. An entry that builds nothing of its own, such
+/// as the template of custom materials, has no such build and is skipped.
 fn the_shader_compiler_builds_every_entry_of_the_repository(
     inputs: &Inputs,
     output: &Output,
@@ -1514,36 +1624,23 @@ fn the_shader_compiler_builds_every_entry_of_the_repository(
     if std::env::var_os("NULL3D_SHADER_COMPILER").is_none() {
         return Vec::new();
     }
-    let costs = null3d_shaders::entry_costs(inputs).expect("the shader manifest");
-    assert!(!costs.is_empty(), "the manifest names no shader");
-    let total: u64 = costs.iter().map(|(_, cost)| cost).sum();
-    let processes = compiler_processes() as u64;
-    let mut pieces: Vec<(&str, Inputs)> = Vec::new();
-    for (name, cost) in &costs {
-        if !output.shaders.contains_key(name) {
-            continue;
-        }
-        let alone = null3d_shaders::narrowed(inputs, &[name]);
-        let part = alone.parts.get(name).copied().unwrap_or(Part::WHOLE);
-        let count = (cost * processes)
-            .div_ceil(total.max(1))
-            .clamp(1, (*cost).max(1));
-        let count = usize::try_from(count).expect("a count of pieces");
-        for piece in 0..count {
-            let mut one = alone.clone();
-            if count > 1 {
-                one.parts.insert(name.clone(), part.piece(piece, count));
-            }
-            pieces.push((name, one));
-        }
-    }
+    let compare = Compare::from_env();
+    let mut pieces = compiler_pieces(inputs, compare, compiler_processes() as u64);
+    pieces.retain(|(name, _)| output.shaders.contains_key(name));
     let requests: Vec<Inputs> = pieces.iter().map(|(_, piece)| piece.clone()).collect();
     let mut failures = Vec::new();
+    let mut compared = 0;
     build_each_in_shader_compiler(&requests, |index, compiled| {
         let (name, piece) = &pieces[index];
-        let builds = &null3d_shaders::build_names(piece).expect("the piece's manifest")[*name];
+        let builds = &null3d_shaders::build_names(piece).expect("the piece's manifest")[name];
+        compared += builds.len();
         failures.extend(same(name, &compiled, &one_entry(name, output, builds)).err());
     });
+    let native: usize = output.shaders.values().map(BTreeMap::len).sum();
+    show(&format!(
+        "The shader compiler rebuilt {compared} of the native build's {native} builds, in {} pieces.\n",
+        pieces.len()
+    ));
     failures
 }
 
@@ -1593,35 +1690,26 @@ fn same_modules(
     }
 }
 
-/// Runs `check` once on each distinct GLSL stage of a build, a text and whether it is a fragment
-/// stage, with the stages spread over the machine's cores, and gives back its answer for each.
-/// Many builds share a stage's text, and the checks read every line of every stage, so a check
-/// of each stage in turn on one core took most of a CI shard's time beside its build.
-fn each_distinct_glsl_stage<T: Send>(
-    output: &Output,
-    check: impl Fn(&str, bool) -> T + Sync,
-) -> std::collections::HashMap<(&str, bool), T> {
-    let mut stages = std::collections::HashSet::new();
-    for variants in output.shaders.values() {
-        for built in variants.values() {
-            for (_, program) in built.glsl.iter().flatten() {
-                stages.insert((&*program.vertex.source, false));
-                stages.insert((&*program.fragment.source, true));
-            }
-        }
-    }
-    let stages: Vec<(&str, bool)> = stages.into_iter().collect();
+/// Runs `check` once on each of `texts`, spread over the machine's cores, and gives back its answer
+/// for each. Many builds share a text, and the rules read every line of every text, so a check of
+/// each build's text in turn on one core took most of a CI shard's time beside its build.
+fn each_distinct<K: Copy + Eq + std::hash::Hash + Send + Sync, T: Send>(
+    texts: impl Iterator<Item = K>,
+    check: impl Fn(K) -> T + Sync,
+) -> std::collections::HashMap<K, T> {
+    let texts: std::collections::HashSet<K> = texts.collect();
+    let texts: Vec<K> = texts.into_iter().collect();
     let threads = std::thread::available_parallelism().map_or(1, std::num::NonZeroUsize::get);
-    let chunk = stages.len().div_ceil(threads).max(1);
+    let chunk = texts.len().div_ceil(threads).max(1);
     std::thread::scope(|scope| {
         let check = &check;
-        let workers: Vec<_> = stages
+        let workers: Vec<_> = texts
             .chunks(chunk)
             .map(|chunk| {
                 scope.spawn(move || {
                     chunk
                         .iter()
-                        .map(|&(source, fragment)| ((source, fragment), check(source, fragment)))
+                        .map(|&text| (text, check(text)))
                         .collect::<Vec<_>>()
                 })
             })
@@ -1631,6 +1719,23 @@ fn each_distinct_glsl_stage<T: Send>(
             .flat_map(|worker| worker.join().unwrap())
             .collect()
     })
+}
+
+/// Runs `check` once on each distinct GLSL stage of a build, a text and whether it is a fragment
+/// stage ([`each_distinct`]).
+fn each_distinct_glsl_stage<T: Send>(
+    output: &Output,
+    check: impl Fn(&str, bool) -> T + Sync,
+) -> std::collections::HashMap<(&str, bool), T> {
+    let builds = output.shaders.values().flat_map(BTreeMap::values);
+    let programs = builds.flat_map(|built| built.glsl.iter().flat_map(BTreeMap::values));
+    let stages = programs.flat_map(|program| {
+        [
+            (&*program.vertex.source, false),
+            (&*program.fragment.source, true),
+        ]
+    });
+    each_distinct(stages, |(source, fragment)| check(source, fragment))
 }
 
 fn glsl_keeps_the_rules_of_strict_drivers_and_webgl2(
@@ -1934,6 +2039,9 @@ fn wgsl_has_only_number_literals_that_safari_reads(
     output: &Output,
     divide: usize,
 ) -> Result<(), String> {
+    let builds = output.shaders.values().flat_map(BTreeMap::values);
+    let texts = builds.filter_map(|built| built.wgsl.as_ref().map(|wgsl| &*wgsl.source));
+    let found = each_distinct(texts, literals_safari_refuses);
     let mut refused = Vec::new();
     let mut modules = 0;
     for (shader, variants) in &output.shaders {
@@ -1941,8 +2049,8 @@ fn wgsl_has_only_number_literals_that_safari_reads(
             let Some(wgsl) = &built.wgsl else { continue };
             modules += 1;
             refused.extend(
-                literals_safari_refuses(&wgsl.source)
-                    .into_iter()
+                found[&*wgsl.source]
+                    .iter()
                     .map(|literal| format!("{shader}.{variant}: {literal}")),
             );
         }
@@ -1999,20 +2107,31 @@ fn standard_material_samples_each_map_without_a_switch_on_webgpu(
 /// build that fades between levels of detail may hold a second test, after its alpha test. Fences
 /// that a map cuts out and that fade, lit and unlit, drew whole on that phone.
 fn each_function_drops_fragments_in_one_test(output: &Output) -> Result<(), String> {
-    let mut faults = Vec::new();
+    let mut texts = Vec::new();
     for (shader, variants) in &output.shaders {
         for (variant, built) in variants {
             let wgsl = built.wgsl.iter().map(|wgsl| &*wgsl.source);
             let programs = built.glsl.iter().flat_map(|programs| programs.values());
             let glsl = programs.map(|program| &*program.fragment.source);
             for source in wgsl.chain(glsl) {
-                faults.extend(
-                    repeated_discards(source, variant.contains("lod_fade"))
-                        .into_iter()
-                        .map(|fault| format!("{shader}.{variant}: {fault}")),
-                );
+                texts.push((shader, variant, (source, variant.contains("lod_fade"))));
             }
         }
+    }
+    let found = each_distinct(texts.iter().map(|&(_, _, text)| text), |(source, fades)| {
+        // Most builds drop fragments in one place at most, which a plain search shows.
+        if source.matches("discard").count() < 2 {
+            return Vec::new();
+        }
+        repeated_discards(source, fades)
+    });
+    let mut faults = Vec::new();
+    for (shader, variant, text) in &texts {
+        faults.extend(
+            found[text]
+                .iter()
+                .map(|fault| format!("{shader}.{variant}: {fault}")),
+        );
     }
     if !faults.is_empty() {
         return Err(format!(
@@ -2080,6 +2199,38 @@ fn the_discard_check_finds_a_second_test() {
         repeated_discards(&inside, true),
         ["`fn fs` discards in 2 places"]
     );
+}
+
+/// Builds share texts, and the rule reads each text once, so it must still name every build that
+/// holds a fault, on both GPU paths.
+#[test]
+fn the_discard_rule_names_each_build_that_holds_a_second_test() {
+    let source = "@vertex
+fn vs_main() -> @builtin(position) vec4f { return vec4f(0.0); }
+
+@fragment
+fn fs_main(@builtin(position) at: vec4f) -> @location(0) vec4f {
+    if at.x > 1.0 { discard; }
+#ifdef TWICE
+    if at.y > 1.0 { discard; }
+#endif
+    return vec4f(1.0);
+}
+";
+    let variants = [
+        ("once", "{ targets = [\"wgsl\", \"glsl\"] }"),
+        ("one", "{ targets = [\"wgsl\"], defs = [\"TWICE\"] }"),
+        ("other", "{ targets = [\"wgsl\"], defs = [\"TWICE\"] }"),
+        ("webgl2", "{ targets = [\"glsl\"], defs = [\"TWICE\"] }"),
+    ];
+    let output = null3d_shaders::build(&project(source, &variants, &[])).unwrap();
+    let faults = each_function_drops_fragments_in_one_test(&output).unwrap_err();
+    let named: Vec<&str> = faults
+        .lines()
+        .skip(1)
+        .filter_map(|line| line.split(':').next())
+        .collect();
+    assert_eq!(named, ["shader.one", "shader.other", "shader.webgl2"]);
 }
 
 #[test]

@@ -46,10 +46,11 @@ env:
 jobs:
   release:
     runs-on: ubuntu-latest
-    # This job builds the shader modules and writes every generated file, then compresses the
-    # 684 MiB set with Brotli at quality 11. With no cache, the build and the compression took more
-    # than half an hour each in the first release run. A publish cut off halfway is worse than a
-    # slow one.
+    # This job builds the shader modules and writes every generated file, then compresses the set
+    # with Brotli at quality 11 on every core. One core took 43 minutes for that, four
+    # should take about 14, and the rest of the job takes about 3. The limit is for a run whose shader cache is lost: a build of every
+    # shader took more than half an hour in the first release run. A publish cut off halfway is
+    # worse than a slow one.
     timeout-minutes: 90
     if: github.ref == 'refs/heads/main' && inputs.publish-tag == ''
     # The environment holds the release App's key, and only main's runs may use it.
@@ -62,10 +63,17 @@ jobs:
       shader-sha256: ${{ steps.shader-artifact.outputs.sha256 }}
     steps:
       - uses: actions/checkout@v5
-        with:
+        id: checkout
+        timeout-minutes: 2
+        continue-on-error: true
+        with: &released-commit
           ref: ${{ inputs.commit || github.sha }}
           fetch-depth: 0
           fetch-tags: true
+      - uses: actions/checkout@v5
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 2
+        with: *released-commit
 
       - name: Verify the commit is on main
         run: |
@@ -75,35 +83,37 @@ jobs:
             exit 1
           fi
 
-      # A full CI run of the commit must have passed: main's own run after the push, or a run
-      # started by hand. A push to main cancels main's own run but not one started by hand, so
-      # start one on the commit to release, which no later push cancels:
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      # A full CI run of the commit must have passed: main's own run after the push, its weekly
+      # scheduled run, or a run started by hand. Main's run of a push skips its test jobs when a
+      # pull request's run passed on the same tree, and this step then follows it to that run
+      # (D-523). A push to main cancels main's own run but not one started by hand, so start one on
+      # the commit to release, which no later push cancels:
       #   gh workflow run ci.yml --ref main
       # A cancelled run proves nothing either way, so it is skipped and the newest other run
-      # decides. A newer failing run still stops the release.
+      # decides. A newer failing run still stops the release. The check comes from this workflow's
+      # own commit, because the commit to release can be older than the script.
       - name: Verify CI passed for the commit
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          sha="$(git rev-parse HEAD)"
-          runs="$(gh run list --workflow=ci.yml --commit="$sha" --limit 30 \
-            --json event,conclusion,createdAt,url \
-            --jq 'sort_by(.createdAt) | reverse | map(select(.event == "push" or .event == "workflow_dispatch"))')"
-          echo "Every full CI run of ${sha}:"
-          echo "$runs" | jq -r '.[] | "  \(.conclusion) \(.event) \(.url)"'
-          conclusion="$(echo "$runs" | jq -r '[.[] | select(.conclusion != "cancelled")] | first | .conclusion // "no run"')"
-          echo "The newest run that was not cancelled concluded '${conclusion}'."
-          if [ "$conclusion" != "success" ]; then
-            echo "::error::No full CI run of ${sha} passed. Start one with gh workflow run ci.yml --ref main, then release the commit it ran on."
-            exit 1
-          fi
+          mkdir "$RUNNER_TEMP/workflow"
+          git archive "$GITHUB_SHA" tools/lib | tar -x -C "$RUNNER_TEMP/workflow"
+          bun "$RUNNER_TEMP/workflow/tools/lib/tested-tree.ts" --release "$(git rev-parse HEAD)"
 
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: ${{ env.BUN_VERSION }}
       - name: Install the pinned Rust toolchain
         run: rustup toolchain install
+      # A stalled install gets a limit and one more try, as install.sh gives CI's. The steps write
+      # them out here, because the commit that this job checks out can be older than that script.
       - run: bun install --frozen-lockfile
+        id: install
+        timeout-minutes: 3
+        continue-on-error: true
+      - run: bun install --frozen-lockfile
+        if: steps.install.outcome == 'failure'
+        timeout-minutes: 3
       # The engine page's API reference names the shader features, which the shader modules hold.
       # The build reads CI's shader caches, which main's runs save, so a release of a commit whose
       # shaders main's CI already built restores the whole module set and compiles nothing. The
@@ -332,14 +342,30 @@ jobs:
       VERSION: ${{ needs.release.outputs.version || inputs.publish-tag }}
     steps:
       - uses: actions/checkout@v5
-        with:
+        id: checkout
+        # A tag holds the generated files too, so its checkout may take longer than main's.
+        timeout-minutes: 5
+        continue-on-error: true
+        with: &released-tag
           ref: ${{ env.VERSION }}
+      - uses: actions/checkout@v5
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 5
+        with: *released-tag
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: ${{ env.BUN_VERSION }}
       - name: Install the pinned Rust toolchain
         run: rustup toolchain install
+      # A stalled install gets a limit and one more try, as install.sh gives CI's. The steps write
+      # them out here, because the commit that this job checks out can be older than that script.
       - run: bun install --frozen-lockfile
+        id: install
+        timeout-minutes: 3
+        continue-on-error: true
+      - run: bun install --frozen-lockfile
+        if: steps.install.outcome == 'failure'
+        timeout-minutes: 3
       # Git keeps neither the WebAssembly files nor the shader modules. The release job published
       # the modules as the release's shader archive, and the package's build reads them, so this job
       # unpacks that archive rather than compiling the set again. The release's version does not

@@ -60,6 +60,13 @@ export const CDN_FOLDERS: readonly string[] = [
 /** The default folder that the build writes. */
 export const CDN_OUT = 'target/cdn';
 
+/**
+ * The environment variable that says, as `prebuilt`, that the default folder holds the build that
+ * another CI job made. The stamp beside the folder cannot say so there, because it names the times of
+ * files that each job writes anew.
+ */
+export const CDN_BUILD_SWITCH = 'NULL3D_CDN_BUILD';
+
 /** The address of the production entry point inside the build, relative to its folder. */
 export const CDN_ENTRY = 'lib/index.js';
 

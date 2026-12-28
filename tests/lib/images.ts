@@ -52,6 +52,7 @@ import {
 import { lostDrawProblems } from './lost-draws.ts';
 import { type ItemResult, slug } from './runs.ts';
 import { REPO_ROOT } from './server.ts';
+import { type TierDifference, tierDifferenceProblems } from './tier-differences.ts';
 
 // Each environment keeps a full set of references, one folder each: Chromium on SwiftShader, the
 // software GPU that CI draws with, and Chrome on the real GPU of a Mac that makes the references.
@@ -92,12 +93,10 @@ export const DEVICE_TOLERANCE: Tolerance = {
 
 /**
  * The GPU tiers of each device that lacks some, by the device's name in its runners' names. A device
- * draws only these tiers, so it keeps references only on them. The Galaxy S24+ has no WebGPU, and
- * neither has Firefox on CI's Linux machines.
+ * draws only these tiers, so it keeps references only on them. The Galaxy S24+ has no WebGPU.
  */
 const DEVICE_TIERS: Readonly<Record<string, readonly Tier[]>> = {
 	'sm-s926b': ['webgl2'],
-	linux: ['webgl2'],
 };
 
 /**
@@ -321,6 +320,8 @@ export interface ImageRun {
 	sameAs?: string;
 	/** The switches that the run adds on SwiftShader alone, as `runIn` adds them. */
 	swiftShaderSwitches?: readonly string[];
+	/** True when CI's software GPU leaves the run out, as `plannedRuns` in picture-plan.ts decides. */
+	notOnSwiftShader?: true;
 	/** The shader list that must hold every word the page asks for, as ImageTest.wordList names it. */
 	wordList?: string;
 	/** The error that the page reports on purpose, as ImageTest.reports gives it. */
@@ -377,6 +378,13 @@ function pathOf(test: ImageTest, tier: Tier, mode: EngineMode | undefined): stri
 	return `${'sketch' in test ? IMAGE_PAGE : `/${test.page}`}?${switches.join('&')}`;
 }
 
+/** The switch that skips GPU occlusion culling, whose pipelines take SwiftShader 5 seconds a page. */
+export const CULLING_OFF = 'occlusion=off';
+
+/** The switches that a page may get on SwiftShader with no word in its test's entry. */
+const FLAT_SKY = 'cloudSteps=0';
+const SHARED_SOFTWARE_SWITCHES: readonly string[] = [FLAT_SKY, CULLING_OFF];
+
 /**
  * The switches that CI's software renderer draws a test's page with. The software GPU cannot afford
  * the sky's volumetric tier on every page that shows a sky, so a page that sets no step count of its
@@ -387,8 +395,21 @@ function swiftShaderSwitchesOf(test: ImageTest): readonly string[] {
 	const namesCloudSteps = [...(test.switches ?? []), ...nothing].some((entry) =>
 		entry.startsWith('cloudSteps='),
 	);
-	return namesCloudSteps ? nothing : [...nothing, 'cloudSteps=0'];
+	return namesCloudSteps ? nothing : [...nothing, FLAT_SKY];
 }
+
+/**
+ * The tests of these runs that draw a lighter scene on SwiftShader than elsewhere: those whose own
+ * entry adds switches there, beyond the ones that every page gets.
+ */
+export const lighterTests = (runs: readonly ImageRun[]): Set<string> =>
+	new Set(
+		runs
+			.filter((run) =>
+				run.swiftShaderSwitches?.some((entry) => !SHARED_SOFTWARE_SWITCHES.includes(entry)),
+			)
+			.map((run) => run.test),
+	);
 
 /**
  * The problems of a run whose page asked for permutation words that its shader list lacks: one for
@@ -495,6 +516,40 @@ export function imageRuns(tests: readonly ImageTest[]): ImageRun[] {
 	});
 }
 
+/** Where the scenes of the engine's own feature tests live: the test pages and their sketches. */
+const TEST_SCENES = 'tests/pages/';
+
+/** The names of a run's switches, its sketch's own among them, in order, without their values. */
+function switchNames({ path }: ImageRun): string {
+	const { searchParams } = new URL(path, 'http://localhost');
+	const sketch = searchParams.get('sketch') ?? '';
+	const own = new URLSearchParams(sketch.split('?')[1] ?? '');
+	return [...searchParams.keys(), ...[...own.keys()].map((name) => `sketch ${name}`)]
+		.sort()
+		.join(' ');
+}
+
+/**
+ * The runs that show each feature scene's code on WebGL2 once, for a browser that CI cannot give
+ * the time to draw every picture: one run for each scene of the test pages and each set of switches
+ * that its tests name, whatever their values. Each is a test's first thread mode with a reference of
+ * its own, since another mode, and a test that borrows a reference, must give the picture of a run
+ * that is here or that Chrome draws. The demos and the benchmark scenes show features that the test
+ * pages' scenes draw, at several times the cost, so they stay out. It reads the runs alone: a new
+ * scene, or a new switch on one, adds its picture by itself.
+ */
+export function pictureCover(runs: readonly ImageRun[]): ImageRun[] {
+	const seen = new Set<string>();
+	return runs.filter((run) => {
+		const own = run.sameAs === undefined && run.reference.test === run.test;
+		if (run.tier !== 'webgl2' || !own || !run.scene.startsWith(TEST_SCENES)) return false;
+		const key = `${run.scene} ${switchNames(run)}`;
+		if (seen.has(key)) return false;
+		seen.add(key);
+		return true;
+	});
+}
+
 /**
  * A run as an environment draws it: on SwiftShader, with its SwiftShader switches. A switch that the
  * page already has, such as the references' preset, takes its new value; the others go after the rest.
@@ -503,6 +558,10 @@ export const runIn = (run: ImageRun, environment: Environment): ImageRun =>
 	environment === 'chromium-swiftshader' && run.swiftShaderSwitches
 		? { ...run, path: run.swiftShaderSwitches.reduce(withSwitch, run.path) }
 		: run;
+
+/** Whether an environment draws a run: the software GPU leaves out what the picture plan does. */
+export const drawsIn = (run: ImageRun, environment: Environment): boolean =>
+	!(run.notOnSwiftShader && environment === SWIFTSHADER);
 
 /** A page's address with a switch set: in place when the address has it, and else added at the end. */
 function withSwitch(path: string, entry: string): string {
@@ -682,13 +741,15 @@ export function referenceOf(run: ImageRun, place: Place): Reference {
 }
 
 /**
- * The places whose references a run needs: each environment of Playwright's runs, and each device
- * that keeps its own references of the test and draws on the run's tier. Other browsers and
+ * The places whose references a run needs: each environment that draws it, and each device that
+ * keeps its own references of the test and draws on the run's tier. Other browsers and
  * devices compare with the real-GPU set, which its environment needs already.
  */
 function placesNeeding(run: ImageRun): Place[] {
 	return [
-		...ENVIRONMENTS.map((environment) => ({ environment })),
+		...ENVIRONMENTS.filter((environment) => drawsIn(run, environment)).map((environment) => ({
+			environment,
+		})),
 		...run.reference.devices
 			.filter((device) => drawsTier(device, run.tier))
 			.map((device) => ({ runner: device, device })),
@@ -728,14 +789,15 @@ function* neededReferences(run: ImageRun): Generator<{ place: Place; file: strin
 
 /**
  * What is wrong with the references on disk, without a browser: the missing and the unused files
- * and the pictures that two tests of one scene share or that would pass as each other, with the
- * count of files that it read. The
+ * and the pictures that two tests of one scene share or that would pass as each other, and the
+ * SwiftShader pictures that stray from the real GPU's, with the count of files that it read. The
  * unit check (`bun run check`) and the report of every fixed limit (`bun run limits`) both call it,
  * so the two can never disagree about the reference set.
  */
 export function referenceProblemsOnDisk(
 	runs: readonly ImageRun[],
 	closes: readonly ClosePictures[],
+	differences: readonly TierDifference[],
 ): {
 	files: number;
 	problems: string[];
@@ -743,13 +805,15 @@ export function referenceProblemsOnDisk(
 	const files = readdirSync(HARNESS_DIRS.references, { recursive: true, withFileTypes: true })
 		.filter((entry) => entry.isFile())
 		.map((entry) => relative(HARNESS_DIRS.references, `${entry.parentPath}/${entry.name}`));
+	const picture = recentPictures();
 	return {
 		files: files.length,
 		problems: [
 			...referenceFileProblems(runs, files),
 			...otherDrawingProblems(runs),
 			...sharedReferenceProblems(runs, referenceDigest),
-			...closeReferenceProblems(runs, referencePicture, closes),
+			...closeReferenceProblems(runs, picture, closes),
+			...tierDifferenceProblems(files, picture, lighterTests(runs), differences),
 		],
 	};
 }
@@ -772,12 +836,21 @@ export function referenceFileProblems(
 				if (!needed.has(file)) needed.set(file, makeOtherCommand(run, place, file));
 		}
 	const present = new Set(files);
+	const leftOut = new Set(
+		runs
+			.filter((run) => !drawsIn(run, SWIFTSHADER))
+			.map((run) => referenceOf(run, { environment: SWIFTSHADER }).file),
+	);
 	const missing = [...needed]
 		.filter(([file]) => !present.has(file))
 		.map(([file, command]) => `${file} is missing. Make it: ${command}`);
 	const unused = files
 		.filter((file) => !needed.has(file))
-		.map((file) => `${file} is a reference of no test. Delete it, or add its test to the manifest`);
+		.map((file) =>
+			leftOut.has(file)
+				? `${file} is a picture that CI does not draw, as tests/lib/picture-plan.ts picks them. Delete it`
+				: `${file} is a reference of no test. Delete it, or add its test to the manifest`,
+		);
 	return [...missing.sort(), ...unused.sort()];
 }
 
@@ -1113,6 +1186,25 @@ function passesAsEachOther(a: RgbaImage, b: RgbaImage, tolerance: Tolerance): bo
 			sums[channel] = sum;
 		}
 	return withinTolerance(compareImages(a, b, tolerance.threshold), tolerance);
+}
+
+/** How many pictures `recentPictures` keeps: enough that few are read more than twice. */
+const RECENT_PICTURES = 64;
+
+/**
+ * `referencePicture` with the last pictures kept, since the checks compare each picture of a scene
+ * with every other. The whole set is too large to keep.
+ */
+function recentPictures(): (file: string) => RgbaImage | undefined {
+	const recent = new Map<string, RgbaImage | undefined>();
+	return (file) => {
+		const picture = recent.has(file) ? recent.get(file) : referencePicture(file);
+		recent.delete(file);
+		recent.set(file, picture);
+		const [oldest] = recent.keys();
+		if (recent.size > RECENT_PICTURES && oldest !== undefined) recent.delete(oldest);
+		return picture;
+	};
 }
 
 /** A reference's pixels, or undefined while the file is missing. */

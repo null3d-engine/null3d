@@ -4,6 +4,7 @@
 // pass over it, and compares the water at the bottom of the frame.
 import { expect, type Page, test } from '@playwright/test';
 import { differentShare } from '../lib/images.ts';
+import { SOFTWARE_GPU } from '../lib/matrix.ts';
 
 // Each case opens a page of its own and shares nothing with the other, and each takes minutes on a
 // software GPU, so the two may run on different workers and in different shards.
@@ -59,9 +60,11 @@ for (const [path, query] of [
 	['WebGL2', 'gpu=webgl2'],
 ] as const)
 	test(`the harbour's reflections hold still from frame to frame on ${path}`, async ({ page }) => {
+		// The two paths share the water's WGSL, which holds the ripples' size to a pixel. WebGPU took
+		// 8.5 minutes on SwiftShader, so there WebGL2 checks it alone.
 		test.skip(
-			test.info().project.name.includes('swiftshader'),
-			'a software GPU did not draw the harbour frame within 15 minutes; the island image tests cover it',
+			SOFTWARE_GPU && path === 'WebGPU',
+			'the software GPU draws the island on WebGPU too slowly',
 		);
 		// Each of the two held frames takes its own wait on a software GPU.
 		test.setTimeout(2 * HOLD_MS + 60_000);
