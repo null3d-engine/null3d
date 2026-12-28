@@ -134,8 +134,8 @@ export interface LocalFogVolumeOptions {
 	/** The noise field's features per world unit, above 0. The default is 0.05. */
 	noiseScale?: number;
 	/**
-	 * How fast the noise field drifts in world units per second, along x, y and z. The default is
-	 * `[0, 0, 0]`, so the mist holds still.
+	 * How fast the noise field moves in world units per second along x, y and z, toward positive
+	 * axes for positive values. The default is `[0, 0, 0]`, so the mist holds still.
 	 */
 	drift?: readonly [number, number, number];
 }

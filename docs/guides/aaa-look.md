@@ -232,6 +232,7 @@ These techniques are missing. Some have a substitute.
 | Missing | What to use |
 | --- | --- |
 | Rays between the clouds in the fog | Nothing. The fog takes one mean shade of the clouds for the whole view |
+| Several fog layers | One height fog, with `volumes` for local additions ([Local fog volumes](../api/environment.md#local-fog-volumes)). There is no second fog layer |
 | Shadows past the last cascade | Raise the shadow `distance` |
 | Light profiles of real lamps (IES) | Draw the profile into a picture, and give it to a spot light as its `map` |
 | Particles that take light and shadow | Color each effect for its place. The leaves of `createLeaves` take both |

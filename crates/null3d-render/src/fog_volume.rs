@@ -1002,15 +1002,9 @@ mod tests {
         if volume.noise > 0.0 {
             let phase = [0.37, 0.71, 0.53];
             let place = std::array::from_fn(|k| {
-                (offset[k] + volume.drift[k] * time) * volume.noise_scale + phase[k]
+                (offset[k] - volume.drift[k] * time) * volume.noise_scale + phase[k]
             });
-            let p2 = [
-                place[0] * 2.03 + 19.0,
-                place[1] * 2.03 + 7.0,
-                place[2] * 2.03 + 31.0,
-            ];
-            let n = 0.65 * value3(place) + 0.35 * value3(p2);
-            density *= mix(1.0, 0.2 + 1.6 * n, volume.noise);
+            density *= mix(1.0, 0.2 + 1.6 * value3(place), volume.noise);
         }
         [
             volume.color[0] * density,
@@ -1109,6 +1103,29 @@ mod tests {
             "the noise field varies the density: {low}..{high}"
         );
         assert!(moved > 0.001, "the drift moves the noise field: {moved}");
+    }
+
+    #[test]
+    fn positive_drift_moves_the_noise_along_its_vector() {
+        let mut volume = box_volume();
+        volume.center = [0.0, 0.0, 0.0];
+        volume.noise = 1.0;
+        volume.noise_scale = 0.5;
+        volume.drift = [2.0, -1.0, 0.5];
+        let point = [1.2, 0.7, -0.5];
+        let time = 1.5;
+        let here = local_density(&volume, point, 0.0)[3];
+        let moved = std::array::from_fn(|k| point[k] + volume.drift[k] * time);
+        let there = local_density(&volume, moved, time)[3];
+        assert!(
+            (here - there).abs() < 1e-5,
+            "the noise feature travels along its drift: {here} at 0 and {there} at {time}"
+        );
+        let against = std::array::from_fn(|k| point[k] - volume.drift[k] * time);
+        assert!(
+            (local_density(&volume, against, time)[3] - here).abs() > 1e-4,
+            "the feature moves in the drift's direction, not against it"
+        );
     }
 
     #[test]

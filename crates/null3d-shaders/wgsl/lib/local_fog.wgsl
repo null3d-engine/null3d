@@ -24,8 +24,8 @@ struct LocalFog {
 
 /// The light a local fog volume scatters per unit path at `relative`, and its density there, as
 /// `rgb` weighted by color and `a` density: all zero outside the box. The density falls smoothly
-/// to zero over the soft edge inside every face. With noise above 0, a drifting field varies the
-/// density, from 0.2 to 1.8 times at noise 1, so the mist looks uneven.
+/// to zero over the soft edge inside every face. With noise above 0, one smooth value-noise
+/// sample varies the density, from 0.2 to 1.8 times at noise 1, so the mist looks uneven.
 fn local_fog_density(volume: LocalFog, relative: vec3f, time: f32) -> vec4f {
     let offset = relative - volume.center.xyz;
     let inside = volume.half.xyz - abs(offset);
@@ -36,9 +36,8 @@ fn local_fog_density(volume: LocalFog, relative: vec3f, time: f32) -> vec4f {
     let fall = smoothstep(0.0, max(volume.half.w, 1e-4), depth);
     var density = volume.center.w * fall;
     if volume.color.w > 0.0 {
-        let place = (offset + volume.drift.xyz * time) * volume.drift.w + vec3f(0.37, 0.71, 0.53);
-        let n = 0.65 * value3(place) + 0.35 * value3(place * 2.03 + vec3f(19.0, 7.0, 31.0));
-        density *= mix(1.0, 0.2 + 1.6 * n, volume.color.w);
+        let place = (offset - volume.drift.xyz * time) * volume.drift.w + vec3f(0.37, 0.71, 0.53);
+        density *= mix(1.0, 0.2 + 1.6 * value3(place), volume.color.w);
     }
     return vec4f(volume.color.rgb * density, density);
 }

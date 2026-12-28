@@ -3,7 +3,20 @@ import { createEngine } from '@null3d/engine';
 import { run, toBase64 } from './lib/result';
 
 /** The switches that the page passes on to the sketch. */
-const SWITCHES = ['volumes', 'wall', 'shadow', 'light', 'noise', 'softness', 'slices', 'color'];
+const SWITCHES = [
+	'volumes',
+	'wall',
+	'shadow',
+	'light',
+	'noise',
+	'noiseScale',
+	'softness',
+	'slices',
+	'density',
+	'color',
+	'shift',
+	'volumetric',
+];
 
 run('local-fog', async () => {
 	const canvas = document.querySelector('canvas');
