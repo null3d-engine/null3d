@@ -1079,6 +1079,23 @@ describe('color grading tables', () => {
 	});
 });
 
+describe('star maps', () => {
+	test('a star map made from data fills its 3D texture again after a GPU loss', async () => {
+		const { textures, volumes, remakes, filled } = fakeTextures();
+		const assets = new Assets(textures, PAGE);
+		const glow = { width: 8, height: 4, data: new Uint8Array(8 * 4 * 4).fill(255) };
+		const map = await assets.starMapFromData([60, 30, 1, 6500], { glow });
+		expect(map.count).toBe(1);
+		expect(volumes).toHaveLength(1);
+		expect(volumes[0]?.slice(0, 4)).toEqual([128, 128, 12, 'rgba8unorm']);
+		expect(volumes[0]?.[5]).toBe('assets.starMapFromData');
+		const texels = volumes[0]?.[4] as TextureDataArray;
+		expect(remakes).toHaveLength(1);
+		remakes[0]?.();
+		expect(filled).toEqual([texels]);
+	});
+});
+
 describe('loads of a texture again', () => {
 	beforeEach(() => {
 		fetched = [];

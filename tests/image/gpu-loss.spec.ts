@@ -3,7 +3,7 @@
 // up, stops drawing and tells the page with E1302.
 import { expect, test } from '@playwright/test';
 import type { GpuLoss } from '../../packages/engine/src/shared/gpu-state.ts';
-import { modeCells } from '../lib/matrix.ts';
+import { modeCells, SOFTWARE_GPU } from '../lib/matrix.ts';
 import { pageResult } from '../lib/page-result.ts';
 import { endRoutes, routeUntilEnded } from '../lib/routes.ts';
 
@@ -262,31 +262,32 @@ const LATE_MS = 500;
 
 // A map from a file needs no copy, because the engine loads the file again. So does every
 // other picture that comes from a file, and a map from data asks its own function for the data.
-for (const [gpu, tier] of [
+const PATHS = [
 	['webgpu', 'webgpu'],
 	['compat', 'webgpu-compat'],
 	['webgl2', 'webgl2'],
-] as const)
-	for (const from of [
-		'file',
-		'progressive',
-		'light',
-		'environment',
-		'cube',
-		'table',
-		'probes',
-		'numbers',
-		'stars',
-		'data',
-	])
+] as const;
+const FROM = [
+	'file',
+	'progressive',
+	'light',
+	'environment',
+	'cube',
+	'table',
+	'probes',
+	'numbers',
+	'stars',
+	'data',
+] as const;
+// A software GPU draws no live star map before a loss, as the skip removed in D-523 noted. The
+// star map's remake from its data is checked by the star-map tests and the unit test of
+// `assets.starMapFromData` in `assets.test.ts` without a GPU.
+for (const from of FROM)
+	for (const [gpu, tier] of SOFTWARE_GPU && from === 'stars' ? [] : PATHS)
 		test(`a map loads again without a copy after a GPU loss on ${tier}, ${from}`, async ({
 			page,
 		}) => {
-			test.skip(
-				from === 'stars' && test.info().project.name.includes('swiftshader'),
-				'a software GPU draws no live star map before a loss; the star-map tests cover the map',
-			);
-			test.setTimeout(180_000);
+			test.setTimeout(120_000);
 			await page.goto(`map-loss.html?gpu=${gpu}&copies=off&from=${from}`);
 			const result = await pageResult<MapResult>(page, 120_000);
 			expect(result.error).toBeUndefined();

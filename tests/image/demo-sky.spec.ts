@@ -11,11 +11,11 @@
 // preset that draws the physical sky in every scene here, while Island draws it on every preset.
 //
 // CI's software GPU draws a showcase's physical sky a frame at a time over minutes, so there the
-// test opens only the scenes of the analytic sky. The scenes of the physical sky, which showed the
-// fault, are checked on a computer with a GPU of its own.
+// test opens only the scenes that it draws in time, at a smaller size and with lower presets. The
+// scenes that need a real GPU are checked on a computer with one.
 import { expect, test } from '@playwright/test';
-import { defaultEnvironment } from '../../packages/cli/src/browser.js';
 import { writePng } from '../../packages/cli/src/png.js';
+import { SOFTWARE_GPU } from '../lib/matrix.ts';
 import { pageResult } from '../lib/page-result.ts';
 
 /** What the page publishes: the captured frame as RGBA rows, top row first, and how it drew. */
@@ -89,12 +89,13 @@ const SKIES: readonly SkyCheck[] = [
 	{ demo: 'time-of-day', least: 40, software: true },
 	{ demo: 'ocean', least: 30, software: true },
 	{ demo: 'water', least: 50, software: true },
-	{ demo: 'terrain', least: 25 },
+	{ demo: 'terrain', least: 25, software: true },
 ];
 
 /** The demos that this browser opens: a software GPU opens the scenes that it draws in time. */
-const OPENED =
-	defaultEnvironment() === 'chromium-swiftshader' ? SKIES.filter((sky) => sky.software) : SKIES;
+const OPENED = SOFTWARE_GPU ? SKIES.filter((sky) => sky.software) : SKIES;
+/** How long one page may take. */
+const PAGE_WAIT_MS = 280_000;
 
 /** The mean colour of the top rows of the frame, and the share of them that reads as black. */
 function topBand({ width, height }: SkyFrame, pixels: Uint8Array): Band {
@@ -119,19 +120,22 @@ function topBand({ width, height }: SkyFrame, pixels: Uint8Array): Band {
 // Each test starts a scene of its own, so they run side by side. The group's timeout covers the
 // browser context's setup as well as the body: a software GPU builds every pipeline of a showcase
 // scene before its first frame, which takes minutes on a busy runner.
-test.describe.configure({ mode: 'parallel', timeout: 780_000 });
+test.describe.configure({ mode: 'parallel' });
 
 for (const gpu of ['webgpu', 'webgl2'] as const)
 	for (const sky of OPENED) {
 		const named = sky.mood ? `${sky.demo} at ${sky.mood}` : sky.demo;
 		test(`the ${named} demo draws its sky live, on ${gpu}`, async ({ page }, testInfo) => {
+			test.setTimeout(PAGE_WAIT_MS);
 			// The page waits for the first frame and a few more, not for the scene to settle: the
 			// fault shows from the first frame that draws, and a showcase's later loads would take
-			// minutes more.
+			// minutes more. On the software GPU one drawn frame shows it at a smaller size and a
+			// lower preset for the scenes that need one.
 			const mood = sky.mood ? `&mood=${sky.mood}` : '';
-			const preset = sky.preset ?? PRESET;
-			await page.goto(`demo-sky.html?demo=${sky.demo}${mood}&gpu=${gpu}&preset=${preset}`);
-			const frame = await pageResult<SkyFrame>(page, 570_000);
+			const preset = sky.preset ?? (SOFTWARE_GPU && sky.demo === 'terrain' ? 'low' : PRESET);
+			const fewer = SOFTWARE_GPU ? '&size=320x180&frames=1' : '';
+			await page.goto(`demo-sky.html?demo=${sky.demo}${mood}&gpu=${gpu}&preset=${preset}${fewer}`);
+			const frame = await pageResult<SkyFrame>(page, PAGE_WAIT_MS);
 			expect(frame.error).toBeUndefined();
 			const pixels = new Uint8Array(Buffer.from(frame.pixels, 'base64'));
 			// The frame stays beside the test's output, so a failure shows what the band read.
