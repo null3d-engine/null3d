@@ -2546,7 +2546,7 @@ jobs:
       # the page's whole time limit, up to 235 s on a shaders page.
       - &real-browser-run
         name: ${{ matrix.browser }}, shard ${{ matrix.shard }} of ${{ matrix.shards }}
-        run: ${{ runner.os == 'Linux' && 'xvfb-run --auto-servernum' || '' }} bun tests/real-browsers.ts --allow-no-webgpu ${{ matrix.browser == 'Safari' && '--shaders sampled --allow-image-faults' || '' }} --prebuilt ${{ env.PREBUILT }} --quiet-cap ${{ matrix.browser == 'Firefox' && 240 || 90 }} --shard ${{ matrix.shard }}/${{ matrix.shards }} ${{ matrix.browser }}
+        run: ${{ runner.os == 'Linux' && 'xvfb-run --auto-servernum' || '' }} bun tests/real-browsers.ts --allow-no-webgpu ${{ matrix.browser == 'Safari' && '--shaders sampled --allow-image-faults' || '' }} --prebuilt ${{ env.PREBUILT }} --quiet-cap 240 --shard ${{ matrix.shard }}/${{ matrix.shards }} ${{ matrix.browser }}
       # Every shard keeps its runs, whose page times set the shards' model of each page's time, and a
       # failed shard's candidates beside them.
       - &real-browser-runs
