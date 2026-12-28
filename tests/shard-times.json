@@ -145,7 +145,6 @@
 			"input.spec.ts": 1,
 			"inspect.spec.ts": 1,
 			"island-card-look.spec.ts": 1,
-			"island-live.spec.ts": 1,
 			"island-plan.spec.ts": 1,
 			"island-trees.spec.ts": 1,
 			"island-water.spec.ts": 1,
@@ -396,10 +395,8 @@
 	"tests": {
 		"chromium-swiftshader": {
 			"../lib/live-demo.ts": {
-				"the live creek loads the parts that follow its first frame, WebGL2": 0,
-				"the live creek loads the parts that follow its first frame, WebGPU with direct draws": 0,
-				"the live creek loads the parts that follow its first frame, WebGPU without direct draws": 0,
-				"the live creek loads the parts that follow its first frame, compatibility mode": 0
+				"the live shared-textures loads the parts that follow its first frame, WebGL2": 17,
+				"the live time-of-day loads the parts that follow its first frame, WebGL2": 17
 			},
 			"abort.spec.ts": {
 				"a cancelled start rejects, and the next start runs": 10,
@@ -621,16 +618,16 @@
 				"pictures taken while the scene grows show whole stages, on webgpu with the draws culled on the CPU": 9
 			},
 			"capture.spec.ts": {
-				"a frame asked for while the GPU is away shows the scene on webgl2, drawing on the main thread": 8,
-				"a frame asked for while the GPU is away shows the scene on webgl2, low latency": 8,
-				"a frame asked for while the GPU is away shows the scene on webgl2, pipelined": 8,
-				"a frame asked for while the GPU is away shows the scene on webgl2, single-threaded": 8,
-				"a frame asked for while the GPU is away shows the scene on webgl2, sketch on the main thread": 9,
-				"a frame asked for while the GPU is away shows the scene on webgpu, drawing on the main thread": 25,
-				"a frame asked for while the GPU is away shows the scene on webgpu, low latency": 21,
-				"a frame asked for while the GPU is away shows the scene on webgpu, pipelined": 24,
-				"a frame asked for while the GPU is away shows the scene on webgpu, single-threaded": 22,
-				"a frame asked for while the GPU is away shows the scene on webgpu, sketch on the main thread": 24,
+				"a frame asked for while the GPU is away shows the scene, drawing on the main thread on webgl2": 6,
+				"a frame asked for while the GPU is away shows the scene, drawing on the main thread on webgpu": 18,
+				"a frame asked for while the GPU is away shows the scene, low latency on webgl2": 6,
+				"a frame asked for while the GPU is away shows the scene, low latency on webgpu": 18,
+				"a frame asked for while the GPU is away shows the scene, pipelined on webgl2": 6,
+				"a frame asked for while the GPU is away shows the scene, pipelined on webgpu": 18,
+				"a frame asked for while the GPU is away shows the scene, single-threaded on webgl2": 6,
+				"a frame asked for while the GPU is away shows the scene, single-threaded on webgpu": 18,
+				"a frame asked for while the GPU is away shows the scene, sketch on the main thread on webgl2": 6,
+				"a frame asked for while the GPU is away shows the scene, sketch on the main thread on webgpu": 18,
 				"capture() gives a PNG file of the frame where the browser gives an empty range for mapped memory": 12,
 				"capture() gives a PNG file of the frame where the browser throws for mapped memory": 12,
 				"capture() gives a PNG file of the frame, drawing on the main thread on webgl2": 6,
@@ -1129,6 +1126,8 @@
 			"demo-card.spec.ts": {
 				"the shared-textures demo's card closes over a settled scene, on webgl2": 8,
 				"the shared-textures demo's card closes over a settled scene, on webgpu": 14,
+				"the terrain demo's card closes over a settled scene, on webgl2": 52,
+				"the terrain demo's card closes over a settled scene, on webgpu": 52,
 				"the time-of-day demo's card closes over a settled scene, on webgl2": 12,
 				"the time-of-day demo's card closes over a settled scene, on webgpu": 11
 			},
@@ -1160,6 +1159,8 @@
 			"demo-sky.spec.ts": {
 				"the ocean demo draws its sky live, on webgl2": 26,
 				"the ocean demo draws its sky live, on webgpu": 37,
+				"the terrain demo draws its sky live, on webgl2": 66,
+				"the terrain demo draws its sky live, on webgpu": 66,
 				"the time-of-day demo draws its sky live, on webgl2": 16,
 				"the time-of-day demo draws its sky live, on webgpu": 27,
 				"the water demo draws its sky live, on webgl2": 72,
@@ -1191,24 +1192,24 @@
 				"a sharp edge behind a blurred post draws no light line on compat": 20,
 				"a sharp edge behind a blurred post draws no light line on webgl2": 9,
 				"a sharp edge behind a blurred post draws no light line on webgpu": 45,
-				"a slow focus pull moves the edge of a blurred post softly on compat, post 101010, focus 7.90 to 7.96": 20,
-				"a slow focus pull moves the edge of a blurred post softly on compat, post 101010, focus 7.97 to 8.02": 20,
-				"a slow focus pull moves the edge of a blurred post softly on compat, post 808080, focus 7.90 to 7.96": 20,
-				"a slow focus pull moves the edge of a blurred post softly on compat, post 808080, focus 7.97 to 8.02": 20,
-				"a slow focus pull moves the edge of a blurred post softly on compat, post f0f0f0, focus 7.90 to 7.96": 20,
-				"a slow focus pull moves the edge of a blurred post softly on compat, post f0f0f0, focus 7.97 to 8.02": 20,
-				"a slow focus pull moves the edge of a blurred post softly on webgl2, post 101010, focus 7.90 to 7.96": 9,
-				"a slow focus pull moves the edge of a blurred post softly on webgl2, post 101010, focus 7.97 to 8.02": 9,
-				"a slow focus pull moves the edge of a blurred post softly on webgl2, post 808080, focus 7.90 to 7.96": 9,
-				"a slow focus pull moves the edge of a blurred post softly on webgl2, post 808080, focus 7.97 to 8.02": 9,
-				"a slow focus pull moves the edge of a blurred post softly on webgl2, post f0f0f0, focus 7.90 to 7.96": 9,
-				"a slow focus pull moves the edge of a blurred post softly on webgl2, post f0f0f0, focus 7.97 to 8.02": 9,
-				"a slow focus pull moves the edge of a blurred post softly on webgpu, post 101010, focus 7.90 to 7.96": 45,
-				"a slow focus pull moves the edge of a blurred post softly on webgpu, post 101010, focus 7.97 to 8.02": 45,
-				"a slow focus pull moves the edge of a blurred post softly on webgpu, post 808080, focus 7.90 to 7.96": 45,
-				"a slow focus pull moves the edge of a blurred post softly on webgpu, post 808080, focus 7.97 to 8.02": 45,
-				"a slow focus pull moves the edge of a blurred post softly on webgpu, post f0f0f0, focus 7.90 to 7.96": 45,
-				"a slow focus pull moves the edge of a blurred post softly on webgpu, post f0f0f0, focus 7.97 to 8.02": 45,
+				"a slow focus pull moves the edge of a blurred post softly on compat, post 101010, part 1": 25,
+				"a slow focus pull moves the edge of a blurred post softly on compat, post 101010, part 2": 25,
+				"a slow focus pull moves the edge of a blurred post softly on compat, post 808080, part 1": 25,
+				"a slow focus pull moves the edge of a blurred post softly on compat, post 808080, part 2": 25,
+				"a slow focus pull moves the edge of a blurred post softly on compat, post f0f0f0, part 1": 25,
+				"a slow focus pull moves the edge of a blurred post softly on compat, post f0f0f0, part 2": 25,
+				"a slow focus pull moves the edge of a blurred post softly on webgl2, post 101010, part 1": 13,
+				"a slow focus pull moves the edge of a blurred post softly on webgl2, post 101010, part 2": 13,
+				"a slow focus pull moves the edge of a blurred post softly on webgl2, post 808080, part 1": 13,
+				"a slow focus pull moves the edge of a blurred post softly on webgl2, post 808080, part 2": 13,
+				"a slow focus pull moves the edge of a blurred post softly on webgl2, post f0f0f0, part 1": 13,
+				"a slow focus pull moves the edge of a blurred post softly on webgl2, post f0f0f0, part 2": 13,
+				"a slow focus pull moves the edge of a blurred post softly on webgpu, post 101010, part 1": 40,
+				"a slow focus pull moves the edge of a blurred post softly on webgpu, post 101010, part 2": 40,
+				"a slow focus pull moves the edge of a blurred post softly on webgpu, post 808080, part 1": 40,
+				"a slow focus pull moves the edge of a blurred post softly on webgpu, post 808080, part 2": 40,
+				"a slow focus pull moves the edge of a blurred post softly on webgpu, post f0f0f0, part 1": 40,
+				"a slow focus pull moves the edge of a blurred post softly on webgpu, post f0f0f0, part 2": 40,
 				"a striped ground starts to blur softly on compat": 20,
 				"a striped ground starts to blur softly on webgl2": 9,
 				"a striped ground starts to blur softly on webgpu": 45,
@@ -1773,7 +1774,6 @@
 				"a map loads again without a copy after a GPU loss on webgl2, numbers": 10,
 				"a map loads again without a copy after a GPU loss on webgl2, probes": 11,
 				"a map loads again without a copy after a GPU loss on webgl2, progressive": 12,
-				"a map loads again without a copy after a GPU loss on webgl2, stars": 0,
 				"a map loads again without a copy after a GPU loss on webgl2, table": 10,
 				"a map loads again without a copy after a GPU loss on webgpu, cube": 16,
 				"a map loads again without a copy after a GPU loss on webgpu, data": 23,
@@ -1783,7 +1783,6 @@
 				"a map loads again without a copy after a GPU loss on webgpu, numbers": 19,
 				"a map loads again without a copy after a GPU loss on webgpu, probes": 21,
 				"a map loads again without a copy after a GPU loss on webgpu, progressive": 26,
-				"a map loads again without a copy after a GPU loss on webgpu, stars": 0,
 				"a map loads again without a copy after a GPU loss on webgpu, table": 26,
 				"a map loads again without a copy after a GPU loss on webgpu-compat, cube": 17,
 				"a map loads again without a copy after a GPU loss on webgpu-compat, data": 16,
@@ -1793,7 +1792,6 @@
 				"a map loads again without a copy after a GPU loss on webgpu-compat, numbers": 10,
 				"a map loads again without a copy after a GPU loss on webgpu-compat, probes": 14,
 				"a map loads again without a copy after a GPU loss on webgpu-compat, progressive": 16,
-				"a map loads again without a copy after a GPU loss on webgpu-compat, stars": 0,
 				"a map loads again without a copy after a GPU loss on webgpu-compat, table": 17,
 				"a page in the back/forward cache gives its GPU back and draws its map again on webgl2": 10,
 				"a page in the back/forward cache gives its GPU back and draws its map again on webgpu": 25,
@@ -4040,12 +4038,6 @@
 			"island-card-look.spec.ts": {
 				"a far card reads as its mesh under one sun": 0
 			},
-			"island-live.spec.ts": {
-				"the live island loads the parts that follow its first frame, WebGL2": 0,
-				"the live island loads the parts that follow its first frame, WebGPU with direct draws": 0,
-				"the live island loads the parts that follow its first frame, WebGPU without direct draws": 0,
-				"the live island loads the parts that follow its first frame, compatibility mode": 0
-			},
 			"island-plan.spec.ts": {
 				"the browser builds the plan that the tests pass": 2
 			},
@@ -4061,8 +4053,7 @@
 				"a planned oak draws on WebGPU, at 1 of the list": 0
 			},
 			"island-water.spec.ts": {
-				"the harbour's reflections hold still from frame to frame on WebGL2": 384,
-				"the harbour's reflections hold still from frame to frame on WebGPU": 0
+				"the harbour's reflections hold still from frame to frame on WebGL2": 384
 			},
 			"isolation.spec.ts": {
 				"the page is cross-origin isolated and loads the threaded build": 0
@@ -4464,20 +4455,27 @@
 				"levels of detail on webgpu at ultra, timed on and off": 0
 			},
 			"lost-context.spec.ts": {
-				"the whole scene comes back after the WebGL2 context is lost, drawing on the main thread": 117,
-				"the whole scene comes back after the WebGL2 context is lost, low latency": 117,
-				"the whole scene comes back after the WebGL2 context is lost, pipelined": 117,
-				"the whole scene comes back after the WebGL2 context is lost, single-threaded": 117,
-				"the whole scene comes back after the WebGL2 context is lost, sketch on the main thread": 117,
-				"the whole scene comes back after the WebGPU device is lost, drawing on the main thread": 117,
-				"the whole scene comes back after the WebGPU device is lost, pipelined": 117,
-				"the wind blows again after the WebGL2 context is lost, drawing on the main thread": 5,
-				"the wind blows again after the WebGL2 context is lost, low latency": 5,
-				"the wind blows again after the WebGL2 context is lost, pipelined": 5,
-				"the wind blows again after the WebGL2 context is lost, single-threaded": 5,
-				"the wind blows again after the WebGL2 context is lost, sketch on the main thread": 5,
-				"the wind blows again after the WebGPU device is lost, drawing on the main thread": 5,
-				"the wind blows again after the WebGPU device is lost, pipelined": 5
+				"the waterfall's spray comes back after a GPU loss, drawing on the main thread on webgl2": 108,
+				"the waterfall's spray comes back after a GPU loss, drawing on the main thread on webgpu": 150,
+				"the waterfall's spray comes back after a GPU loss, low latency on webgl2": 108,
+				"the waterfall's spray comes back after a GPU loss, pipelined on webgl2": 108,
+				"the waterfall's spray comes back after a GPU loss, pipelined on webgpu": 150,
+				"the waterfall's spray comes back after a GPU loss, single-threaded on webgl2": 108,
+				"the waterfall's spray comes back after a GPU loss, sketch on the main thread on webgl2": 108,
+				"the whole scene comes back after a GPU loss, drawing on the main thread on webgl2": 25,
+				"the whole scene comes back after a GPU loss, drawing on the main thread on webgpu": 60,
+				"the whole scene comes back after a GPU loss, low latency on webgl2": 25,
+				"the whole scene comes back after a GPU loss, pipelined on webgl2": 25,
+				"the whole scene comes back after a GPU loss, pipelined on webgpu": 60,
+				"the whole scene comes back after a GPU loss, single-threaded on webgl2": 25,
+				"the whole scene comes back after a GPU loss, sketch on the main thread on webgl2": 25,
+				"the wind blows again after a GPU loss, drawing on the main thread on webgl2": 12,
+				"the wind blows again after a GPU loss, drawing on the main thread on webgpu": 20,
+				"the wind blows again after a GPU loss, low latency on webgl2": 12,
+				"the wind blows again after a GPU loss, pipelined on webgl2": 12,
+				"the wind blows again after a GPU loss, pipelined on webgpu": 20,
+				"the wind blows again after a GPU loss, single-threaded on webgl2": 12,
+				"the wind blows again after a GPU loss, sketch on the main thread on webgl2": 12
 			},
 			"lost-draws.spec.ts": {
 				"a page in a context of its own fails its test too": 0,
@@ -5025,7 +5023,6 @@
 				"on a phone › a game whose calibration code does not arrive plays, and keeps its stored result": 9,
 				"on a phone › a game with a screen of its own turns the calibration card off": 4,
 				"on a phone › a later visit starts play at a higher render scale that an earlier visit settled at": 22,
-				"on a phone › a later visit starts play at the render scale that the stored round's GPU time asks for": 0,
 				"on a phone › a page that vanishes while the calibration tries a heavier preset › rests once, then twice, and calibrates again each time": 32,
 				"on a phone › a page that vanishes with its tab during play changes nothing": 39,
 				"on a phone › a phone calibrates its first run by default, and a named preset turns it off": 10,
@@ -6789,6 +6786,9 @@
 				"a 4096 texture takes the etc2 format that the device has, on webgpu": 3
 			},
 			"texture-memory-gate.spec.ts": {
+				"recovery copies keep the later group's data, on webgpu": 16,
+				"the gate holds the progressive uploads until the first view is up, on webgl2": 24,
+				"the gate holds the progressive uploads until the first view is up, on webgpu": 24,
 				"the gate lowers the engine-memory peak of the later group, on webgl2": 36,
 				"the gate lowers the engine-memory peak of the later group, on webgpu": 50
 			},
