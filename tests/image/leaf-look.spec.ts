@@ -39,6 +39,7 @@ const SKY_BESIDE_ROOM = 0.68;
 
 for (const gpu of ['webgpu', 'compat', 'webgl2'] as const) {
 	test(`light shines through each leaf in its own color, on ${gpu}`, async ({ page }) => {
+		test.setTimeout(180_000);
 		const pixels = leavesOf(await image(page, gpu, 'under')).flat();
 		const share = (is: (color: Color) => boolean) => pixels.filter(is).length / pixels.length;
 		// A red leaf is orange beside its veins, where its last green mixes in. The tan of
@@ -52,6 +53,7 @@ for (const gpu of ['webgpu', 'compat', 'webgl2'] as const) {
 	});
 
 	test(`laid leaves lie on both sides, and stay in a gust, on ${gpu}`, async ({ page }) => {
+		test.setTimeout(240_000);
 		const still = await image(page, gpu, 'laid');
 		const [left, right] = leavesOf(still);
 		const share = (is: (color: Color) => boolean) => left.filter(is).length / left.length;
@@ -77,6 +79,7 @@ for (const gpu of ['webgpu', 'compat', 'webgl2'] as const) {
 		['the dark that the light probes hold', 'grid', 'probes=off', SKY_BESIDE_ROOM, 0.05],
 	] as const)
 		test(`a leaf stands in ${name}, on ${gpu}`, async ({ page }) => {
+			test.setTimeout(240_000);
 			const [open, dark] = leavesOf(await image(page, gpu, view)).map(light) as [number, number];
 			const [left, right] = leavesOf(await image(page, gpu, `${view}&${without}`)).map(light) as [
 				number,

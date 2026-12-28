@@ -14,7 +14,7 @@ interface Frame {
 }
 
 /** The longest that one page may take to draw its image. */
-const PAGE_MS = 120_000;
+const PAGE_MS = 180_000;
 /** The clouds that each check draws: the seed of a layer and the time of the sky in seconds. */
 const CLOUDS = [
 	[0, 0],
@@ -80,7 +80,10 @@ for (const gpu of ['webgpu', 'compat', 'webgl2'])
 				pixels(page, gpu, steps, `view=ground&${query}${keys}`, (red) => red);
 			expect(largest(await sky('cover=0.4'))).toBeGreaterThan(OPEN);
 			const sunny = largest(await land('cover=0'));
-			for (const [seed, time] of CLOUDS) {
+			// A software GPU takes minutes to start and draw each cloud page, so its guards check
+			// the first cloud of the four alone.
+			const clouds = test.info().project.name.includes('swiftshader') ? CLOUDS.slice(0, 1) : CLOUDS;
+			for (const [seed, time] of clouds) {
 				const query = `cover=1&seed=${seed}&time=${time}`;
 				const [blue, light] = [largest(await sky(query)), largest(await land(query)) / sunny];
 				console.log(

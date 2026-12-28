@@ -70,7 +70,11 @@ for (const gpu of PATHS)
 				page,
 			}) => {
 				test.setTimeout(TIMEOUT_MS + 10_000);
-				await page.goto(`local-exposure.html?wall=${stops}&preset=high&gpu=${gpu}${query}`);
+				// Keep the quality level across a loss, so the check measures the restored picture and
+				// not how fast the governor climbs back; a software GPU does not climb at all.
+				await page.goto(
+					`local-exposure.html?wall=${stops}&preset=high&gpu=${gpu}&tier=off${query}`,
+				);
 				const result = await pageResult<WallResult>(page, TIMEOUT_MS);
 				expect(result.error).toBeUndefined();
 				const { before, corrected } = result;

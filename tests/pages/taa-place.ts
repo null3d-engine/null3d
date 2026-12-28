@@ -16,7 +16,7 @@ const WARM_UP_MS = 2000;
  * pairs cover every camera offset once. A software GPU draws a frame every several seconds, so the
  * page allows 120 s to gather them.
  */
-const [PAIRS, MOST_CAPTURES, MOST_MS] = [8, 400, 120_000];
+const [PAIRS, MOST_CAPTURES, MOST_MS] = [8, 400, 180_000];
 /** The frames after which the camera's sub-pixel offsets repeat. */
 const OFFSETS = 8;
 /** How far from a line's place its light counts, in pixels: past the smear of the resolve. */

@@ -25,10 +25,19 @@ async function shareLeft(page: Page, gpu: string, query = '', shaded = query): P
 	return (await light(shaded)).map((sum, k) => sum / (open[k] ?? 1));
 }
 
+// A page here draws a cloud shadow map of 256 x 256 texels through the cloud march, which takes
+// minutes on a software GPU; the cloud-shadows image tests compare these scenes there instead.
+const softwareSkip = () =>
+	test.skip(
+		test.info().project.name.includes('swiftshader'),
+		'a software GPU takes minutes over each shadow map page; the image tests check these scenes',
+	);
+
 for (const gpu of ['webgpu', 'webgl2']) {
 	test(`clouds shade the land under a low, a high and an overhead sun on ${gpu}`, async ({
 		page,
 	}) => {
+		softwareSkip();
 		test.setTimeout(300_000);
 		for (const sun of [15, 60, 90]) {
 			const left = await shareLeft(page, gpu, `sun=${sun}`);
@@ -40,6 +49,7 @@ for (const gpu of ['webgpu', 'webgl2']) {
 	test(`a layer without clouds takes no light under a low or a high sun on ${gpu}`, async ({
 		page,
 	}) => {
+		softwareSkip();
 		test.setTimeout(300_000);
 		for (const sun of [4, 60]) {
 			const left = await shareLeft(page, gpu, `clear&sun=${sun}`);
@@ -51,6 +61,7 @@ for (const gpu of ['webgpu', 'webgl2']) {
 	test(`clouds shade land with soft sun shadows as land with hard ones on ${gpu}`, async ({
 		page,
 	}) => {
+		softwareSkip();
 		test.setTimeout(300_000);
 		const hard = await shareLeft(page, gpu);
 		const soft = await shareLeft(page, gpu, 'soft');
@@ -58,6 +69,7 @@ for (const gpu of ['webgpu', 'webgl2']) {
 	});
 
 	test(`land past the shadows' distance takes one mean shade on ${gpu}`, async ({ page }) => {
+		softwareSkip();
 		test.setTimeout(300_000);
 		const far = await shareLeft(page, gpu, '', 'distance=5');
 		const mean = median(far);

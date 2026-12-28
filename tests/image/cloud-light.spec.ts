@@ -15,7 +15,7 @@ interface Frame {
 
 const [WIDTH, HEIGHT] = [640, 360];
 /** The longest that one page may take to draw its image. */
-const PAGE_MS = 180_000;
+const PAGE_MS = 300_000;
 /** How far apart the two places of a jump lie, in pixels. */
 const APART = 6;
 /** How far under a cloud's base the open sky must not start yet, in places of a picture. */

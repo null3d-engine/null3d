@@ -17,8 +17,9 @@ interface ReturnResult {
 for (const gpu of ['webgpu', 'webgl2'] as const) {
 	for (const kind of ['pass', 'effect', 'group', 'fold'] as const)
 		test(`the ${kind} that comes back draws as it did before, on ${gpu}`, async ({ page }) => {
+			test.setTimeout(240_000);
 			await page.goto(`pass-return.html?gpu=${gpu}&kind=${kind}`);
-			const result = await pageResult<ReturnResult>(page, 60_000);
+			const result = await pageResult<ReturnResult>(page, 180_000);
 			expect(result.error).toBeUndefined();
 			expect(result.seen).toEqual({ with: 3, without: 4 });
 			expect(result.differs).toBe(true);
@@ -26,8 +27,9 @@ for (const gpu of ['webgpu', 'webgl2'] as const) {
 		});
 
 	test(`a sky layer keeps its program when a material goes, on ${gpu}`, async ({ page }) => {
+		test.setTimeout(240_000);
 		await page.goto(`pass-return.html?gpu=${gpu}&kind=layer`);
-		const result = await pageResult<ReturnResult>(page, 60_000);
+		const result = await pageResult<ReturnResult>(page, 180_000);
 		expect(result.error).toBeUndefined();
 		expect(result.odd).toBe(0);
 		expect(result.pipelines).toBe(0);

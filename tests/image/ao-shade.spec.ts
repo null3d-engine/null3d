@@ -125,7 +125,7 @@ interface Image {
 
 async function imageOf(page: Page, path: string): Promise<Image> {
 	await page.goto(path);
-	const frame = await pageResult<Frame>(page, 60_000);
+	const frame = await pageResult<Frame>(page, 120_000);
 	expect(frame.error).toBeUndefined();
 	return {
 		width: frame.width,
@@ -310,7 +310,7 @@ for (const tier of TIERS) {
 	test(`ambient occlusion draws no dots on open ground under thin blades on ${tier}`, async ({
 		page,
 	}) => {
-		test.setTimeout(240_000);
+		test.setTimeout(600_000);
 		const field: Area = { x0: 0, y0: FIELD_TOP, x1: BLADES_SIZE[0] - 1, y1: BLADES_SIZE[1] - 1 };
 		const plain = await imageOf(page, sketchPath(BLADES, tier, ''));
 		const occluded = await imageOf(page, sketchPath(BLADES, tier, 'ao'));

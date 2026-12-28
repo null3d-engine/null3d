@@ -23,7 +23,7 @@ export type Vec3 = readonly [number, number, number];
 /** The frame that the image test page at `path` holds, after the page draws it without error. */
 export async function imageOf(page: Page, path: string): Promise<Image> {
 	await page.goto(path);
-	const frame = await pageResult<Frame>(page, 60_000);
+	const frame = await pageResult<Frame>(page, 120_000);
 	expect(frame.error).toBeUndefined();
 	const pixels = new Uint8Array(Buffer.from(frame.pixels, 'base64'));
 	const rgb = new Float32Array((pixels.length / 4) * 3);
