@@ -19,8 +19,16 @@ interface Frame {
 
 /** The full picture's size. */
 const [FULL_WIDTH, FULL_HEIGHT] = [640, 360];
-/** The picture's size: the software GPU draws half size. */
-const SIZE = SOFTWARE_GPU ? ([320, 180] as const) : ([FULL_WIDTH, FULL_HEIGHT] as const);
+/**
+ * The picture's size: the software GPU draws the base and deck at half size and the wider cloud
+ * views smaller, so a multi-layer view keeps within its page wait.
+ */
+const sizeOf = (scene: string): readonly [number, number] =>
+	SOFTWARE_GPU
+		? scene === 'base' || scene === 'deck'
+			? [320, 180]
+			: [160, 90]
+		: [FULL_WIDTH, FULL_HEIGHT];
 /** The cloud steps of the march. */
 const STEPS = SOFTWARE_GPU ? 16 : 32;
 /** The longest that one page may take to draw its image. */
@@ -34,7 +42,7 @@ interface Picture {
 
 /** The red of each pixel of a scene's picture, row by row. */
 async function reds(page: Page, gpu: string, scene: string): Promise<Picture> {
-	const [width, height] = SIZE;
+	const [width, height] = sizeOf(scene);
 	const sketch = encodeURIComponent(`/tests/pages/sketches/cloud-light-sketch.ts?scene=${scene}`);
 	await page.goto(
 		`image.html?gpu=${gpu}&hold=0&preset=high&cloudSteps=${STEPS}&size=${width}x${height}&sketch=${sketch}`,
@@ -74,7 +82,7 @@ async function jumps(page: Page, gpu: string, scene: string, share: number, leve
 
 for (const gpu of ['webgpu', 'compat', 'webgl2']) {
 	const areaOf = (scene: string) => {
-		const [width, height] = SIZE;
+		const [width, height] = sizeOf(scene);
 		return (width * height) / (FULL_WIDTH * FULL_HEIGHT);
 	};
 
