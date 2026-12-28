@@ -1,6 +1,6 @@
-// A low view over open sea with thin masts for the software GPU's check of the harbour's reflections
-// in tests/image/island-water.spec.ts: the island showcase's own three ocean bands and body color,
-// without the island's terrain, town, trees or people. A ripple finer than a pixel would bend each
+// A low view over open sea with thin masts for the check of the harbour's reflections in
+// tests/image/island-water.spec.ts: three ocean bands and body color, without any terrain, town,
+// trees or people. A ripple finer than a pixel would bend each
 // pixel's reflection its own way, and the thin masts would break into dashes that change every frame.
 import { defineSketch } from '@null3d/engine';
 import { createOcean, type OceanBand } from '@null3d/water';

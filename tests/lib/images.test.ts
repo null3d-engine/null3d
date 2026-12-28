@@ -185,7 +185,13 @@ describe('the manifest', () => {
 		const tests = new Set(
 			IMAGE_TESTS.map((test) => ('sketch' in test ? test.sketch.split('?')[0] : '')),
 		);
-		expect(DEMOS.filter((demo) => !tests.has(`examples/${sketchPath(demo)}`))).toEqual([]);
+		const pictured = DEMOS.filter((demo) => demo.group !== 'Showcase');
+		expect(pictured.filter((demo) => !tests.has(`examples/${sketchPath(demo)}`))).toEqual([]);
+		expect(
+			DEMOS.filter(
+				(demo) => demo.group === 'Showcase' && tests.has(`examples/${sketchPath(demo)}`),
+			),
+		).toEqual([]);
 		const long = DEMOS.filter(
 			(demo) =>
 				demo.group !== 'Showcase' &&
@@ -297,9 +303,10 @@ describe('the runs of a test', () => {
 		);
 		expect(listed?.wordList).toBe('a.txt');
 		expect(run('grid-webgl2').path).not.toContain('permutations=record');
-		const demoTests = new Set(DEMOS.map((demo) => `demo-${demo.name}`));
+		const demos = DEMOS.filter((demo) => demo.group !== 'Showcase');
+		const demoTests = new Set(demos.map((demo) => `demo-${demo.name}`));
 		const demoRuns = IMAGE_RUNS.filter((r) => demoTests.has(r.test));
-		expect(new Set(demoRuns.map((r) => r.test)).size).toBe(DEMOS.length);
+		expect(new Set(demoRuns.map((r) => r.test)).size).toBe(demos.length);
 		for (const demoRun of demoRuns) {
 			expect(demoRun.wordList).toBe('examples/shader-permutations.txt');
 			expect(demoRun.path).toContain('&permutations=record&');

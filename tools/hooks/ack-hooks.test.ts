@@ -563,8 +563,8 @@ describe('scriptReferencesProblem', () => {
 	const demo = (environment: string, tier: string, name: string) =>
 		`tests/image/references/${environment}/${tier}/demo-${name}.png`;
 	const script = (environment: string, tier: string, state: string) =>
-		`tests/image/references/${environment}/${tier}/script-demo-island-${state}.png`;
-	const states = ['turned', 'walked', 'closer'] as const;
+		`tests/image/references/${environment}/${tier}/script-demo-input-${state}.png`;
+	const states = ['walked', 'turned', 'painted'] as const;
 	const change = (files: string[], message = 'test(images): draw the island again') => ({
 		sha: 'c3d4e5f6a7',
 		message,
@@ -575,14 +575,14 @@ describe('scriptReferencesProblem', () => {
 		expect(
 			scriptReferencesProblem([
 				change([
-					demo('chromium-swiftshader', 'webgl2', 'island'),
+					demo('chromium-swiftshader', 'webgl2', 'input'),
 					...states.map((state) => script('chromium-swiftshader', 'webgl2', state)),
 				]),
 			]),
 		).toBeNull();
 		expect(
 			scriptReferencesProblem([
-				change([demo('chrome-real-gpu', 'webgl2', 'island')]),
+				change([demo('chrome-real-gpu', 'webgl2', 'input')]),
 				change(states.map((state) => script('chrome-real-gpu', 'webgl2', state))),
 			]),
 		).toBeNull();
@@ -590,33 +590,33 @@ describe('scriptReferencesProblem', () => {
 
 	it('fails a demo-only change and names each script picture that it left', () => {
 		const problem = scriptReferencesProblem([
-			change([demo('chromium-swiftshader', 'webgl2', 'island')]),
+			change([demo('chromium-swiftshader', 'webgl2', 'input')]),
 		]);
 		expect(problem).toContain(
-			'chromium-swiftshader/webgl2/script-demo-island-closer.png, chromium-swiftshader/webgl2/script-demo-island-turned.png, chromium-swiftshader/webgl2/script-demo-island-walked.png',
+			'chromium-swiftshader/webgl2/script-demo-input-painted.png, chromium-swiftshader/webgl2/script-demo-input-turned.png, chromium-swiftshader/webgl2/script-demo-input-walked.png',
 		);
 		expect(problem).toContain('Script-References:');
 	});
 
 	it('needs nothing for a tier the script does not draw, a demo without a script, or a set without script pictures', () => {
 		expect(
-			scriptReferencesProblem([change([demo('chromium-swiftshader', 'webgpu', 'island')])]),
+			scriptReferencesProblem([change([demo('chromium-swiftshader', 'webgpu', 'input')])]),
 		).toBeNull();
 		expect(
 			scriptReferencesProblem([change([demo('chromium-swiftshader', 'webgl2', 'showroom')])]),
 		).toBeNull();
-		expect(scriptReferencesProblem([change([demo('ipad', 'webgl2', 'island')])])).toBeNull();
+		expect(scriptReferencesProblem([change([demo('ipad', 'webgl2', 'input')])])).toBeNull();
 	});
 
 	it('takes a reason on any commit, and refuses a bare one', () => {
-		const left = change([demo('chromium-swiftshader', 'webgl2', 'island')]);
+		const left = change([demo('chromium-swiftshader', 'webgl2', 'input')]);
 		const reason =
 			'Script-References: the script draws another time of the same page, and its pictures still match';
 		expect(scriptReferencesProblem([change([], `test: note\n\n${reason}`), left])).toBeNull();
 		expect(
 			scriptReferencesProblem([
 				change(
-					[demo('chromium-swiftshader', 'webgl2', 'island')],
+					[demo('chromium-swiftshader', 'webgl2', 'input')],
 					'test(images): a\n\nScript-References: yes',
 				),
 			]),

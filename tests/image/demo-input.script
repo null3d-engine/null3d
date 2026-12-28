@@ -1,0 +1,16 @@
+# Drive the input demo through three states with a walk key, a drag and a paint key.
+0 dump #camera.position
+0.2 key KeyW down
+1.8 key KeyW up
+2 dump #camera.position
+2 shot walked
+2.2 pointer move 160 90
+2.3 pointer down 160 90
+2.6 pointer move 210 90
+2.7 pointer up
+3.2 dump #camera.position
+3.2 shot turned
+3.4 key KeyE down
+3.5 key KeyE up
+4 dump #camera.position
+4 shot painted
