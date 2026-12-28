@@ -31,7 +31,10 @@ const engine = await createEngine({
 		else window.lastFrame = frame as number;
 	},
 });
-window.endEngine = () => engine.destroy();
+window.endEngine = async () => {
+	await engine.destroy();
+	document.body.dataset.ended = 'true';
+};
 window.showView = (view) => {
 	window.warm = false;
 	engine.postToSketch('view', view);

@@ -3,7 +3,7 @@
 // waterfall and the shadows. A scene that holds them all must show each of them again. The add-ons
 // draw their pictures again too, such as the spray's and the waves', since a desktop keeps no copy.
 import { expect, type Page, test } from '@playwright/test';
-import { ENGINE_MODES } from '../lib/engine-checks.ts';
+import { modeCells } from '../lib/matrix.ts';
 import { pageResult } from '../lib/page-result.ts';
 
 test.describe.configure({ mode: 'parallel' });
@@ -38,13 +38,16 @@ const LEAN = 10;
 /** The least share of that lean that must come back. The air swirls, so the lean is not steady. */
 const LEAN_SHARE = 0.5;
 
+/** The wait for one live-scene page. */
+const PAGE_WAIT_MS = 60_000;
+
 /** The picture of a live page that draws `sketch`. */
 async function pictureOf(page: Page, sketch: string, switches: string, seconds = 1) {
 	// The loss lowers the quality for a while, which ?tier=off keeps away from the picture.
 	await page.goto(
 		`scene.html?preset=medium&tier=off&seconds=${seconds}&sketch=${encodeURIComponent(sketch)}&${switches}`,
 	);
-	const result = await pageResult<Picture>(page, 120_000);
+	const result = await pageResult<Picture>(page, PAGE_WAIT_MS);
 	expect(result.error).toBeUndefined();
 	expect(result.failures).toEqual([]);
 	return { ...result, pixels: Buffer.from(result.pixels, 'base64') };
@@ -97,17 +100,17 @@ const differences = (one: number[][], other: number[][]) =>
 const added = (withFall: number[][], bare: number[][]) =>
 	differences(withFall, bare).reduce((sum, part) => sum + part, 0);
 
-const CASES = [
-	...ENGINE_MODES.map(({ name, query }) => ({
-		name: `the WebGL2 context is lost, ${name}`,
-		query: `gpu=webgl2&${query}`,
-	})),
-	{ name: 'the WebGPU device is lost', query: 'gpu=webgpu' },
-];
+const CASES = modeCells({ compat: false }).map(({ gpu, mode }) => ({
+	name:
+		gpu === 'webgl2'
+			? `the WebGL2 context is lost, ${mode.name}`
+			: `the WebGPU device is lost, ${mode.name}`,
+	query: `gpu=${gpu}&${mode.query}`,
+}));
 
 for (const mode of CASES)
 	test(`the whole scene comes back after ${mode.name}`, async ({ page }) => {
-		test.setTimeout(240_000);
+		test.setTimeout(4 * PAGE_WAIT_MS);
 		const lost = `${mode.query}&lose-gpu`;
 		const before = await partsOf(page, mode.query, 'fall');
 		const after = await partsOf(page, lost, 'fall');
@@ -129,7 +132,7 @@ for (const mode of CASES)
 
 for (const mode of CASES)
 	test(`the wind blows again after ${mode.name}`, async ({ page }) => {
-		test.setTimeout(240_000);
+		test.setTimeout(4 * PAGE_WAIT_MS);
 		const before = await leanOf(page, mode.query);
 		const after = await leanOf(page, `${mode.query}&lose-gpu`);
 		console.log(`the wind leans the card by ${before.toFixed(1)} pixels, then ${after.toFixed(1)}`);
