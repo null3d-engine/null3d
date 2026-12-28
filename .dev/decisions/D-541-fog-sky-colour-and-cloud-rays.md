@@ -29,8 +29,8 @@ the sun's shadows in the haze, on every GPU path, without a new pass, texture or
 - The technique is on by default for every scene whose physical sky draws and that has fog. It has
   no switch: a scene that measures a cost it cannot afford turns the fog off with `setFog(null)`,
   or its volumetric part off. `setFog(null)` stops the sky rows' march; a scene without fog and the
-  Low preset pay none. The rows are marched once for each frame that needs them and kept for that
-  frame's views. It costs no texture read.
+  Low preset pay none. The rows are marched once while the sky, camera height, light and fog stay
+  the same, and kept across frames and views. It costs no texture read.
 - Under cloud shadows, each fog cell takes the cloud shadow map's value at its world place where
   the map's rays reach, fading to the map's measured mean past its distance. The far haze past the
   fog grid's `distance` takes the cloud shade at the grid's edge, carried in the grid's spare tile.
@@ -110,8 +110,9 @@ and no cloud structure in the haze.
 - The frame's `Aerial` block carries eight elevation rows of the clear sky's colour, each five
   RGB coefficients: the sun's and moon's Rayleigh and Mie scattering integrals and the
   multiple-scattering and ground term. The processor marches the existing air model once for each
-  row for each frame whose physical sky draws and whose scene has fog, keeping them for that
-  frame's views; without fog, or on the Low preset's stand-in sky, it leaves the rows zero. The
+  row when the sky, camera height, light or fog changes, while the physical sky draws and the
+  scene has fog; it keeps them across frames and views, and leaves the rows zero without fog or
+  on the Low preset's stand-in sky. The
   shader evaluates each row's phases toward the sun and moon from the view direction. Rejected: a
   ring of horizon samples per bearing, which either missed the sharp glow near a low sun at
   22.5-degree spacing or needed too many samples; a shader-side atmosphere march, which is heavier
@@ -137,8 +138,9 @@ and no cloud structure in the haze.
 - `crates/null3d-render/src/physical_sky.rs` grows `AerialUniform` to 736 bytes; `AerialUniform::of`
   takes whether the fog needs the sky rows and marches them only then; `physical_sky_light.rs`
   adds `AirModel::sky_coeffs` and `sky_line`; `frame.rs` gates `SceneSettings::aerial` on fog and
-  the physical sky drawing and caches its answer per frame in a mutex keyed by the frame, sky
-  generation, height, light and fog flag; `null3d-gpu`'s frame uniform grows from 1264 to 1904
+  the physical sky drawing and caches its answer in a mutex keyed by the sky generation, height,
+  light and fog flag, across frames and views, with no aerial perspective returning the default
+  before the cache; `null3d-gpu`'s frame uniform grows from 1264 to 1904
   bytes.
 - `crates/null3d-shaders/wgsl/lib/sky_scattering.wgsl` holds `sky_terms`, `sky_ring_color`,
   `fog_color_sky`, `fogged_background_sky` and `fogged_cloud_sky`; `mesh.wgsl`, `particle.wgsl`,
@@ -159,7 +161,8 @@ and no cloud structure in the haze.
   `tests/image/cloud-fog.spec.ts` (with a relative brightness guard) and `tests/image/sun-edge.spec.ts`,
   Rust tests `the_fog_sky_coefficients_match_the_sky_the_shaders_draw`,
   `the_fog_sky_coefficients_follow_the_moon_when_the_sun_is_below_the_air`,
-  `the_sky_rows_march_only_while_the_fog_needs_them` and
+  `the_sky_rows_march_only_while_the_fog_needs_them`,
+  `the_aerial_values_skip_without_fog_or_air_and_follow_sky_fog_height_and_light` and
   `the_aerial_uniform_colours_the_fog_from_its_sky_and_leaves_it_alone_without_air`, and new
   reference pictures for the changed look in `cloud-shadows-fog`, `cloud-shadows-valley`,
   `demo-creek`, `demo-island`, `creek-render-scale-opening`, `creek-render-scale-route` and

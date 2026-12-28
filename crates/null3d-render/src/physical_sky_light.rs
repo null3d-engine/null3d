@@ -23,7 +23,7 @@ thread_local! {
 }
 
 #[cfg(test)]
-fn sky_coeff_marches() -> usize {
+pub(crate) fn sky_coeff_marches() -> usize {
     SKY_COEFF_MARCHES.with(|count| count.get())
 }
 

@@ -1475,11 +1475,11 @@ pub(crate) struct LayoutWanted {
     pub motion: bool,
 }
 
-/// What identifies one computation of the aerial perspective's values: the frame, the sky's
-/// generation, the camera's height and the view's light, and whether the sky colours the fog.
+/// What identifies one computation of the aerial perspective's values: the sky's generation, the
+/// camera's height and the view's light, and whether the sky colours the fog. The values stay
+/// cached while all of these hold, across frames and views.
 #[derive(Clone, Copy, PartialEq)]
 struct AerialKey {
-    frame: u32,
     sky: u32,
     y: u32,
     light: u32,
@@ -4074,16 +4074,19 @@ impl SceneSettings {
     }
 
     /// The aerial perspective's values for a camera at height `y` in the world, in a frame whose
-    /// exposure is `exposure`: all zero without an atmosphere background that draws. The sky's
-    /// direction colour rows for the fog are computed only while the scene has fog and the
-    /// physical sky itself draws; the values are kept for the frame's other views.
+    /// exposure is `exposure`: all zero without an atmosphere background that draws, or with no
+    /// aerial perspective. The sky's direction colour rows for the fog are computed only while
+    /// the scene has fog and the physical sky itself draws; the values are kept while the sky,
+    /// height, light and fog flag stay the same, across frames and views.
     fn aerial(&self, y: f32, exposure: f32) -> AerialUniform {
         match (self.atmosphere(), &self.air, self.background) {
             (Some(atmosphere), Some(model), Some(background)) if !self.debug_view.is_debug() => {
+                if atmosphere.aerial_perspective <= 0.0 {
+                    return AerialUniform::default();
+                }
                 let light = background.intensity * exposure;
                 let fog = self.lighting.fog.is_some() && self.physical_sky().is_some();
                 let key = AerialKey {
-                    frame: self.frame(),
                     sky: self.sky_generation,
                     y: y.to_bits(),
                     light: light.to_bits(),
@@ -6244,6 +6247,84 @@ mod tests {
         assert_eq!(rows, [400.0, 400.0, 200.0, 100.0, 400.0, 50.0, 400.0]);
         let rows = level_rows(views(), RenderScale::from_thousandths(500));
         assert_eq!(rows, [200.0, 200.0, 100.0, 50.0, 200.0, 50.0, 200.0]);
+    }
+
+    #[test]
+    fn the_aerial_values_skip_without_fog_or_air_and_follow_sky_fog_height_and_light() {
+        let mut renderer = CpuCulledRenderer::new(CpuCulledConfig::default());
+        let settings = renderer.settings_mut();
+        let background = |atmosphere: Atmosphere| {
+            Some(Background {
+                source: BackgroundSource::Atmosphere(atmosphere),
+                intensity: 1.0,
+                blur: 0.0,
+                rotation: [0.0; 3],
+                sun_visibility: 1.0,
+            })
+        };
+        let fog = Fog {
+            color: [0.5; 3],
+            curve: fog::Curve::Exponential { density: 0.01 },
+            height: 0.0,
+            height_falloff: 0.0,
+            sun_glow: 0.0,
+            sun_exponent: 1.0,
+            background: 0.0,
+        };
+        let before = crate::physical_sky_light::sky_coeff_marches();
+        // No aerial perspective and no fog: the default values and no sky march.
+        let clear = Atmosphere {
+            aerial_perspective: 0.0,
+            ..Atmosphere::default()
+        };
+        settings.set_background_source(background(clear));
+        assert_eq!(settings.aerial(0.0, 1.0), AerialUniform::default());
+        assert_eq!(crate::physical_sky_light::sky_coeff_marches() - before, 0);
+        /// The marches made on this thread so far.
+        fn marched(before: usize) -> usize {
+            crate::physical_sky_light::sky_coeff_marches() - before
+        }
+        // No aerial perspective with fog on costs nothing either.
+        settings.set_fog(Some(fog));
+        assert_eq!(settings.aerial(0.0, 1.0), AerialUniform::default());
+        assert_eq!(marched(before), 0);
+        // Aerial perspective without fog needs the air's values, not the fog's rows.
+        settings.set_fog(None);
+        settings.set_background_source(background(Atmosphere::default()));
+        let air = settings.aerial(0.0, 1.0);
+        assert_eq!(air.sky[39][3], 0.0);
+        assert!(air.rayleigh[0] > 0.0);
+        assert_eq!(marched(before), 0);
+        // Fog with the physical sky marches the eight rows once and keeps them across frames and views.
+        settings.set_fog(Some(fog));
+        assert_eq!(settings.aerial(0.0, 1.0).sky[39][3], 1.0);
+        assert_eq!(marched(before), 8);
+        settings.set_clock(0.0, 0.016, 1);
+        let _ = settings.aerial(0.0, 1.0);
+        assert_eq!(
+            marched(before),
+            8,
+            "another frame with nothing changed reuses the rows"
+        );
+        let _ = settings.aerial(0.0, 1.0);
+        assert_eq!(marched(before), 8, "another view reuses the rows");
+        // A changed sky or sun invalidates the cache.
+        let moved = Atmosphere {
+            sun_position: [0.0, 0.5, -0.866_025_4],
+            ..Atmosphere::default()
+        };
+        settings.set_background_source(background(moved));
+        assert_eq!(settings.aerial(0.0, 1.0).sky[39][3], 1.0);
+        assert_eq!(marched(before), 16);
+        // A changed exposure or height invalidates it.
+        let _ = settings.aerial(0.0, 2.0);
+        assert_eq!(marched(before), 24);
+        let _ = settings.aerial(5.0, 2.0);
+        assert_eq!(marched(before), 32);
+        // Turning the fog off drops the rows again.
+        settings.set_fog(None);
+        assert_eq!(settings.aerial(5.0, 2.0).sky[39][3], 0.0);
+        assert_eq!(marched(before), 32);
     }
 
     /// While the pipelines of measured fades build, a raised threshold holds in a mirror as in the
