@@ -112,6 +112,13 @@ run('local-exposure', async () => {
 		engine.postToSketch('local');
 		await draws;
 	};
+	const turnOff = async () => {
+		const draws = new Promise<void>((resolve) => {
+			settled = resolve;
+		});
+		engine.postToSketch('local-off');
+		await draws;
+	};
 	const facts = { mode: engine.mode, tier: engine.capabilities.tier };
 	progress('local-exposure: first frame');
 	const before = await picture();
@@ -135,7 +142,7 @@ run('local-exposure', async () => {
 		await resize();
 		const resized = await picture();
 		progress('local-exposure: off');
-		engine.postToSketch('local-off');
+		await turnOff();
 		await resize();
 		progress('local-exposure: on again');
 		await turnOn();
@@ -174,7 +181,7 @@ run('local-exposure', async () => {
 			signLevel: meanLevel(corrected(SIGN)),
 		};
 	}
-	engine.postToSketch('local-off');
+	await turnOff();
 	const after = await picture();
 	const panel = before(PANEL);
 	const black = new Uint8ClampedArray(panel.length).map((_, at) => (at % 4 === 3 ? 255 : 0));

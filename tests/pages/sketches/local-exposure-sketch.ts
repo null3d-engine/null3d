@@ -13,7 +13,8 @@
 // 0.5; with ?fixed the range holds that scale alone, and the governor is off, for timing.
 //
 // On the page's 'local' message it turns local exposure on, waits until its pipelines are built and
-// posts 'settled'. The 'local-off' message turns it off.
+// posts 'settled'. The 'local-off' message turns it off and posts 'settled' once its pipelines are
+// built.
 //
 // The module uses no type annotations: an address whose last value holds a dot, such as scale=0.5,
 // makes the dev server read the module as JavaScript.
@@ -112,7 +113,11 @@ export default defineSketch(({ scene, materials, geometry, post, quality, time, 
 		mesh.setRotationEuler(0, 0, k % 2 ? 0.35 : -0.35);
 	}
 	page.onMessage((message) => {
-		if (message === 'local-off') post.set({ localExposure: false });
+		if (message === 'local-off') {
+			post.set({ localExposure: false });
+			void scene.warmUp().then(() => page.post('settled', null));
+			return;
+		}
 		if (message !== 'local') return;
 		post.set({ localExposure: local });
 		void scene.warmUp().then(() => page.post('settled', null));
