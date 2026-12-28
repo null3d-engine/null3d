@@ -25,7 +25,7 @@ test.skip(
 );
 
 const gpus = (process.env.NULL3D_COLORED_SHADOW_GPUS ?? 'webgpu,webgl2').split(',');
-const presets = (process.env.NULL3D_COLORED_SHADOW_PRESETS ?? 'high,low').split(',');
+const presets = (process.env.NULL3D_COLORED_SHADOW_PRESETS ?? 'high,medium,low').split(',');
 const roundsLine = (side: SideCost) =>
 	side.gpuRoundsMs.length > 0
 		? `GPU rounds: ${side.gpuRoundsMs.map((ms) => ms.toFixed(3)).join(', ')} ms`
