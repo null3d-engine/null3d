@@ -4,6 +4,8 @@ export const CAMERA = { fov: 35, position: [0, 0.15, 4.4], target: [0, 0, 0] } a
 export const SUN = [0.75, -0.35, -0.55] as const;
 /** The fill light's travel direction: from behind the panels toward the camera. */
 export const BACK = [-0.1, -0.1, 1] as const;
+/** The point light's place, near the sun's direction from the spheres, for the cluster check. */
+export const POINT = [-6.3, 3.0, 4.4] as const;
 export const SPHERE_RADIUS = 0.5;
 /** The plain sphere and the scattering sphere, left to right. */
 export const SPHERE_X = [-1.35, -0.25] as const;

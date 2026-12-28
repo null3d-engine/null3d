@@ -176,10 +176,12 @@ pub(crate) fn motion_key(pipeline: DrawKey, masked: bool, sways: bool) -> Option
     let mesh = matches!(
         pipeline.template,
         template::INSTANCED_LIT
+            | template::INSTANCED_LIT_LOOKUP
             | template::INSTANCED_UNLIT
             | template::INSTANCED_TEXCOORDS
             | template::INSTANCED_UNLIT_MAP
             | template::INSTANCED_STANDARD_MAPS
+            | template::INSTANCED_STANDARD_MAPS_LOOKUP
     ) || pipeline.template >= template::CUSTOM_FIRST;
     if !mesh || pipeline.sorts() || !pipeline.writes_depth() {
         return None;
@@ -665,6 +667,18 @@ mod tests {
             ..lit
         };
         assert_eq!(motion_key(sprite, false, false), None);
+        for template in [
+            template::INSTANCED_LIT_LOOKUP,
+            template::INSTANCED_STANDARD_MAPS_LOOKUP,
+        ] {
+            let lookup = DrawKey { template, ..lit };
+            let key = motion_key(lookup, true, false).expect("a lookup surface writes motion");
+            assert_eq!(key.template, template::MOTION);
+            assert_eq!(
+                key.permutation,
+                permutation::ALPHA_MASK | permutation::VERTEX_COLOR
+            );
+        }
         let custom = DrawKey {
             template: template::CUSTOM_FIRST + 3,
             permutation: permutation::ROW_VALUES | permutation::RECEIVE_SHADOWS,

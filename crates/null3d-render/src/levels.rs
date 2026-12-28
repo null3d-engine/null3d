@@ -367,13 +367,12 @@ const NO_FADE: u32 = permutation::SKIN
 /// shader, which has no builds that dither.
 pub(crate) fn fades_its_way(key: DrawKey, whole: bool) -> bool {
     !whole
-        && (matches!(
-            key.template,
-            template::INSTANCED_LIT
-                | template::INSTANCED_STANDARD_MAPS
-                | template::INSTANCED_UNLIT
-                | template::INSTANCED_UNLIT_MAP
-        ) || key.template >= template::CUSTOM_FIRST)
+        && (template::is_standard_lit(key.template)
+            || matches!(
+                key.template,
+                template::INSTANCED_UNLIT | template::INSTANCED_UNLIT_MAP
+            )
+            || key.template >= template::CUSTOM_FIRST)
         && key.permutation & NO_FADE == 0
 }
 
@@ -681,6 +680,11 @@ mod tests {
         };
         assert!(fades_its_way(key(template::CUSTOM_FIRST).0, false));
         assert!(fades_its_way(key(template::INSTANCED_LIT).0, false));
+        assert!(fades_its_way(key(template::INSTANCED_LIT_LOOKUP).0, false));
+        assert!(fades_its_way(
+            key(template::INSTANCED_STANDARD_MAPS_LOOKUP).0,
+            false
+        ));
         // A caster, a motion build and a pick build never fade.
         for bit in [permutation::CASTER, permutation::MOTION, permutation::PICK] {
             let mut key = key(template::CUSTOM_FIRST);

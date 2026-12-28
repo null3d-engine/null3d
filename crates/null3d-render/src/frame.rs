@@ -4773,12 +4773,14 @@ impl SceneSettings {
     /// scattering material draws, and the surface takes it. Other surfaces and frames keep the
     /// ordinary build, which carries no lookup code.
     pub fn lookup_key(&self, pipeline: DrawKey, material: u32) -> DrawKey {
-        let draws = self.subsurface_taps() == 0
-            && !self.debug_view.is_debug()
-            && self.materials.any_scatters()
-            && self.scatters(material)
-            && pipeline.permutation & (permutation::TRANSMISSION | permutation::ROW_VALUES) == 0
-            && pipeline.state & state_flags::BLEND == 0;
+        let draws = lookup_allowed(
+            self.subsurface_taps(),
+            self.debug_view.is_debug(),
+            self.materials.any_scatters(),
+            self.scatters(material),
+            pipeline.permutation,
+            pipeline.state,
+        );
         if !draws {
             return pipeline;
         }
@@ -5624,6 +5626,25 @@ fn write_layers(textures: &TextureStore, maps: &EffectMaps, values: &mut [f32]) 
                 .map_or(-1.0, |layer| layer as f32);
         }
     }
+}
+
+/// True when a scene pass routes a surface to the lookup builds: the blur has no taps, no debug
+/// view draws, the frame holds a scattering material that draws this surface, and the surface is
+/// not one the lookup leaves to the ordinary shader (transmission, row values or a blend).
+const fn lookup_allowed(
+    taps: u32,
+    debug: bool,
+    any_scatters: bool,
+    material_scatters: bool,
+    permutation: u32,
+    state: u32,
+) -> bool {
+    taps == 0
+        && !debug
+        && any_scatters
+        && material_scatters
+        && permutation & (permutation::TRANSMISSION | permutation::ROW_VALUES) == 0
+        && state & state_flags::BLEND == 0
 }
 
 /// True when the material of `materials` with engine id `material` moves its vertices by a vertex
@@ -6873,5 +6894,50 @@ mod tests {
                 1,
             ]
         );
+    }
+    #[test]
+    fn the_lookup_routes_only_while_the_blur_has_no_taps_and_the_surface_scatters() {
+        assert!(lookup_allowed(0, false, true, true, 0, 0));
+        assert!(
+            !lookup_allowed(17, false, true, true, 0, 0),
+            "blur taps keep the ordinary build"
+        );
+        assert!(
+            !lookup_allowed(25, false, true, true, 0, 0),
+            "Ultra taps keep the ordinary build"
+        );
+        assert!(!lookup_allowed(0, true, true, true, 0, 0), "debug views");
+        assert!(
+            !lookup_allowed(0, false, false, true, 0, 0),
+            "a frame with no scattering material"
+        );
+        assert!(
+            !lookup_allowed(0, false, true, false, 0, 0),
+            "a surface that does not scatter"
+        );
+        assert!(!lookup_allowed(
+            0,
+            false,
+            true,
+            true,
+            permutation::TRANSMISSION,
+            0
+        ));
+        assert!(!lookup_allowed(
+            0,
+            false,
+            true,
+            true,
+            permutation::ROW_VALUES,
+            0
+        ));
+        assert!(!lookup_allowed(
+            0,
+            false,
+            true,
+            true,
+            0,
+            state_flags::BLEND_NORMAL
+        ));
     }
 }

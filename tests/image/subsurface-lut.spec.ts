@@ -1,8 +1,9 @@
 // The lookup form of light under the surface: a scattering sphere beside a plain one, and a
-// back-lit panel beside an opaque one. Low and Medium draw the lookup where the blur has no taps,
-// on every GPU path; High draws the blur instead. This spec measures the lookup's wrap into the
-// sphere's dark side and its red tint, the back-lit panel's glow, and the lookup against the blur
-// at High on the same scene. It needs no reference picture.
+// back-lit panel beside an opaque one, with a clustered point light and a map on the scattering
+// sphere so the lookup's cluster path and maps template also draw. Low and Medium draw the lookup
+// where the blur has no taps, on every GPU path; High draws the blur instead. This spec measures
+// the lookup's wrap into the sphere's dark side and its red tint, the back-lit panel's glow, and
+// the lookup against the blur at High on the same scene. It needs no reference picture.
 import { expect, type Page, test } from '@playwright/test';
 import {
 	difference,
@@ -30,7 +31,7 @@ const SIZE = [640, 360] as const;
 
 /** The image page of the sketch at a GPU path and preset, with anti-aliasing off. */
 function address(gpu: string, preset: string): string {
-	const sketch = encodeURIComponent(SKETCH).replaceAll('%2F', '/');
+	const sketch = encodeURIComponent(`${SKETCH}?cluster=1&maps=1`).replaceAll('%2F', '/');
 	return `image.html?gpu=${gpu}&hold=0&preset=${preset}&antialias=none&size=${SIZE[0]}x${SIZE[1]}&sketch=${sketch}`;
 }
 
