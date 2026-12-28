@@ -92,20 +92,6 @@ export const SOFTWARE_DIFFERENCES: readonly TierDifference[] = [
 			'On SwiftShader local exposure\u2019s grid and bloom round the dark room\u2019s smooth glow a little differently between WebGPU and WebGL2 (1.8 to 3.1% of pixels against 0.1 to 1.35% on the real GPU), while the glow and wall stay even.',
 	},
 	{
-		tests: ['mirror-clouds'],
-		atMost: 9.5,
-		blockAtMost: 190,
-		reason:
-			'SwiftShader\u2019s WebGL2 rounds the 32-step marched clouds and their planar reflection differently from the real GPU (9.35% of pixels), while the tower, post and cloud forms agree.',
-	},
-	{
-		tests: ['mirror-clouds-water'],
-		atMost: 7.8,
-		blockAtMost: 220,
-		reason:
-			'SwiftShader\u2019s WebGL2 rounds the marched clouds and their rippled reflection differently from the real GPU (7.70% of pixels), while the tower, post and water agree.',
-	},
-	{
 		tests: ['motion-blur-off'],
 		atMost: 0.75,
 		reason:

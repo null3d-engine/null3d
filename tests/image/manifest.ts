@@ -1651,14 +1651,14 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		switches: ['cloudSteps=32'],
 		timeoutSeconds: 600,
 	},
-	// The sea view with 32 cloud steps times out at 180 s on SwiftShader in runs
-	// 52091367284 and 52129157875; the cloud-fog layered page takes about 4 minutes.
+	// The sea view marches the sky's clouds; SwiftShader draws fewer steps to stay inside its budget.
 	{
 		name: 'clouds-layers-sea',
 		sketch: 'tests/pages/sketches/clouds-sketch.ts?mode=sea',
 		hold: 0,
 		switches: ['cloudSteps=32'],
-		timeoutSeconds: 600,
+		swiftShaderSwitches: ['cloudSteps=12'],
+		timeoutSeconds: 300,
 	},
 	{
 		name: 'clouds-layers-planes',
@@ -1674,43 +1674,50 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		switches: ['cloudSteps=0'],
 		timeoutSeconds: 120,
 	},
-	// The shape and the light of cloud towers that stand near the camera.
+	// The shape and the light of cloud towers that stand near the camera. SwiftShader marches fewer
+	// steps so the page finishes inside its budget.
 	{
 		name: 'clouds-near-tower',
 		sketch: 'tests/pages/sketches/clouds-near-tower-sketch.ts',
 		hold: 0,
 		switches: ['cloudSteps=32'],
-		timeoutSeconds: 600,
+		swiftShaderSwitches: ['cloudSteps=12'],
+		timeoutSeconds: 300,
 	},
 	// The layered clouds in a planar mirror, behind a tower and a thin post: a flat mirror and rippled
 	// water under a still sky, then with the clouds adrift, and while the camera turns too.
+	// SwiftShader marches fewer cloud steps for these mirror scenes so each page fits its budget.
 	{
 		name: 'mirror-clouds',
 		sketch: 'tests/pages/sketches/mirror-clouds-sketch.ts',
 		hold: 0,
 		switches: ['cloudSteps=32'],
-		timeoutSeconds: 600,
+		swiftShaderSwitches: ['cloudSteps=12'],
+		timeoutSeconds: 300,
 	},
 	{
 		name: 'mirror-clouds-water',
 		sketch: 'tests/pages/sketches/mirror-clouds-sketch.ts?water',
 		hold: 0,
 		switches: ['cloudSteps=32'],
-		timeoutSeconds: 600,
+		swiftShaderSwitches: ['cloudSteps=12'],
+		timeoutSeconds: 300,
 	},
 	{
 		name: 'mirror-clouds-drift',
 		sketch: 'tests/pages/sketches/mirror-clouds-sketch.ts?water&drift',
 		hold: 1,
 		switches: ['cloudSteps=32'],
-		timeoutSeconds: 600,
+		swiftShaderSwitches: ['cloudSteps=12'],
+		timeoutSeconds: 300,
 	},
 	{
 		name: 'mirror-clouds-turn',
 		sketch: 'tests/pages/sketches/mirror-clouds-sketch.ts?turn=6',
 		hold: 1,
 		switches: ['cloudSteps=32'],
-		timeoutSeconds: 600,
+		swiftShaderSwitches: ['cloudSteps=12'],
+		timeoutSeconds: 300,
 	},
 	// The sky of a report of grain at the soft edges of distant clouds, low toward a sun just below
 	// the horizon, in a live engine whose cloud history settles before the capture
@@ -2455,10 +2462,10 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 			hold: 0,
 			switches: [`cloudSteps=${steps}`],
 			size: [640, 360],
-			// The 32-step layer timed out at 180 s on SwiftShader in run 52129157875. Its
-			// capture then hit the 600 s worker reply limit in run 52141978961 on all three
-			// tiers, and webgl2 returned its frame at 625 s. The other modes finish within 180 s.
-			timeoutSeconds: steps === 32 ? 1200 : 180,
+			// The 32-step layer is slow on SwiftShader, so it marches fewer steps there; the
+			// other modes finish within 180 s.
+			...(steps === 32 && { swiftShaderSwitches: ['cloudSteps=4'] }),
+			timeoutSeconds: steps === 32 ? 300 : 180,
 		}),
 	),
 	// The same land under a layer of full cover, lit by the sky's own light, which holds what the clouds
@@ -3425,8 +3432,7 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		sketch: 'tests/pages/sketches/standard-maps-sketch.ts',
 		hold: 0,
 		size: [MAPS_IMAGE.width, MAPS_IMAGE.height],
-		// The half-precision copy took over 60 s on Firefox's software renderer in run 52141978961.
-		timeoutSeconds: 180,
+		timeoutSeconds: 60,
 	},
 	// Bump maps, displacement maps with the normal or bump map of their heights, and wireframes of
 	// the standard and unlit materials. The parity test draws the same scene with three.js. A
@@ -3802,7 +3808,7 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		hold: 1,
 		size: [1280, 720],
 		swiftShaderSwitches: ['preset=low'],
-		timeoutSeconds: 300,
+		timeoutSeconds: 180,
 	},
 	// The hill with the casting sun, for the pair that measures what the sun's contact shadows and
 	// screen-space bounce light buy: both keep ambient occlusion's three passes, which cost about
@@ -4557,7 +4563,7 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		size: CREEK_SCALE_SIZE,
 		hold: 0.5,
 		swiftShaderSwitches: ['preset=low'],
-		timeoutSeconds: 600,
+		timeoutSeconds: 300,
 	},
 	{
 		name: 'creek-render-scale-route',
@@ -4565,7 +4571,7 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		size: CREEK_SCALE_SIZE,
 		hold: 17,
 		swiftShaderSwitches: ['preset=low'],
-		timeoutSeconds: 600,
+		timeoutSeconds: 300,
 	},
 	// The Creek's water from just above the stream, looking along it, so its surface fills the
 	// frame. The bank views draw the stream a few dozen pixels wide, and a fault in the surface's
@@ -4576,7 +4582,7 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		size: CREEK_WATER_SIZE,
 		hold: 0.5,
 		swiftShaderSwitches: ['preset=low'],
-		timeoutSeconds: 600,
+		timeoutSeconds: 300,
 	},
 	// The hero demo at both tile sizes. The car stands in the same place and its shadow falls the
 	// same way; the larger tile draws its edge sharper, which shows that the detail the preset pays
