@@ -118,9 +118,14 @@ run('local-exposure', async () => {
 		await resize();
 		await turnOn();
 		const resizedOff = await picture();
-		const back = new Promise<void>((resolve) => {
+		const back = new Promise<void>((resolve, reject) => {
+			const stopHeard = engine.onStop(() =>
+				reject(new Error('the engine stopped before the GPU came back')),
+			);
 			engine.onGpuChange((state) => {
-				if (state === 'ready') resolve();
+				if (state !== 'ready') return;
+				stopHeard();
+				resolve();
 			});
 		});
 		engine.simulateGpuLoss();

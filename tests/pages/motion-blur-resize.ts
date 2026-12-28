@@ -8,10 +8,12 @@ import { run } from './lib/result';
 
 /** The canvas's CSS widths, in the order that the page sets them. */
 const WIDTHS = [300, 480];
+/** Fewer turns when the page asks for the lighter check, as the software GPU does. */
+const LIGHT = new URLSearchParams(location.search).has('light');
 /** How often the page sets each width. */
-const ROUNDS = 5;
+const ROUNDS = LIGHT ? 2 : 5;
 /** Pictures to read after each resize, in display frames. */
-const FRAMES = 20;
+const FRAMES = LIGHT ? 10 : 20;
 const HEIGHT = 270;
 
 run('motion-blur-resize', async () => {
