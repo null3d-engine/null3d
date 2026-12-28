@@ -13,7 +13,7 @@ const TALL = params.has('tall');
 const ZOOM = params.has('zoom');
 
 /** The blades of one pad, the pad's half width, and each blade's half width and height, in meters. */
-const BLADES = 400;
+const BLADES = 100;
 const PAD = 0.47;
 const HALF_WIDTH = TALL ? 0.006 : 0.0015;
 const HEIGHT = TALL ? 0.35 : 0.05;
