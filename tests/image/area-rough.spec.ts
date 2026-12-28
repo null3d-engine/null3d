@@ -10,8 +10,17 @@ const WIDTH = 160;
 const HEIGHT = 120;
 const SKETCH = '/tests/pages/sketches/area-rough-sketch.ts';
 
-async function draw(page: Page, query: string, rough: boolean, kind: string, side: string) {
-	const sketch = encodeURIComponent(`${SKETCH}?rough=${rough ? 1 : 0}&kind=${kind}&side=${side}`);
+async function draw(
+	page: Page,
+	query: string,
+	rough: boolean,
+	kind: string,
+	side: string,
+	extra = '',
+) {
+	const sketch = encodeURIComponent(
+		`${SKETCH}?rough=${rough ? 1 : 0}&kind=${kind}&side=${side}${extra}`,
+	);
 	const path = `image.html?${query}&hold=0&size=${WIDTH}x${HEIGHT}&sketch=${sketch}`;
 	const result = await loadResult(page, path, 90_000);
 	expect(result.ok ? [] : [failureText(result)]).toEqual([]);
@@ -76,4 +85,24 @@ for (const [pathName, query] of PATHS) {
 			expect(changedShare(smoothImage, roughImage)).toBeGreaterThan(0.15);
 		});
 	}
+}
+
+for (const [pathName, query] of PATHS.filter(([name]) => name.endsWith('high'))) {
+	test(`a dielectric shine on a grazing floor takes its reflected share from the diffuse light, ${pathName}`, async ({
+		page,
+	}) => {
+		test.setTimeout(180_000);
+		const matte = await draw(page, query, false, 'rect', 'overhead', '&view=grazing');
+		const shiny = await draw(page, query, false, 'rect', 'overhead', '&view=grazing&spec=1');
+		const matteLight = meanLight(matte);
+		const shinyLight = meanLight(shiny);
+		const ratio = shinyLight / matteLight;
+		console.log(
+			`${pathName} grazing shine: matte ${matteLight.toFixed(3)}, shiny ${shinyLight.toFixed(3)}, ratio ${ratio.toFixed(3)}`,
+		);
+		expect(matteLight).toBeGreaterThan(0.02);
+		expect(ratio).toBeGreaterThan(0.25);
+		expect(ratio).toBeLessThan(0.7);
+		expect(changedShare(matte, shiny)).toBeGreaterThan(0.2);
+	});
 }

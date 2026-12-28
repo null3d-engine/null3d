@@ -37,6 +37,8 @@ How the data was produced: `tests/image/area-rough.spec.ts` on Chrome for Testin
 
 The overhead ratio is one within 0.3%. The energy term therefore keeps a wide light's total light on a rough surface. The near and far rows show the falloff that a rough surface has under a small light.
 
+The grazing shine test gives the floor a dielectric layer (`specularIntensity: 1`) and moves the camera low over it. The mean light with the shine is 0.463 of the matte floor's on all three paths at High. Removing the unreflected share raises that ratio to 1.002, so the pixel test fails when the share is not taken out.
+
 ### Decision
 
 The four-point average of `rough_diffuse` over the rectangle. It needs no new table, binding or permutation. Only the area lights' builds pay for it: the new locals have names of their own, so the generated paragraphs of the other lit functions stay as they were and every shader file without the area-lights feature is unchanged. A tube inherits it through its rectangle.
@@ -87,15 +89,17 @@ The screen's light adds the later coloured bounce visibly. At the red side it ra
 
 - Unit tests in `tests/lib/light-reference.test.ts` check the area rule's directional limit, its falloff, its wide-light energy and its zero-size light, and the tracer's bounce split and coloured walls.
 - The Rust source test `area_lights_spread_by_the_rough_model_and_leave_the_shine_out` checks the shader uses `rough_diffuse` and the unreflected share.
-- The browser test `area-rough.spec.ts` runs on WebGPU, compatibility mode and WebGL2 at High and Medium: 30 tests pass.
+- The browser test `area-rough.spec.ts` runs on WebGPU, compatibility mode and WebGL2 at High and Medium, and adds the grazing shine test at High on each path: 33 tests pass.
 - The browser test `light-reference.spec.ts` checks the bounce adds the later light on WebGPU and WebGL2, the coloured walls' bounce, and that compatibility mode keeps the grid alone: 5 tests pass.
 - The shader determinism shard, `NULL3D_SHADER_SHARD=determinism cargo nextest run -p null3d-shaders --test build --profile whole-shader-build`, passed its 1 test in 17.1 s.
 - The GPU check at `de6b344ea9` against parent `e82c571038` passed: s4 medium 3.21 to 3.21 ms (+0.5%, same, noise 0.5%); s6 medium 7.87 to 8.05 ms (+2.2%, same, noise 2.2%); s4 high 5.16 to 5.19 ms (+1.1%, same, noise 0.4%); s6 high 11.22 to 11.13 ms (-0.3%, same, noise 1.1%). The benchmark scenes s4 and s6 have no area lights, so this check covers the lit shader's shared change and not the cost of four rough diffuse evaluations per area-light pixel.
+- The gated cost spec `tests/image/area-cost.spec.ts` (`NULL3D_AREA_COST=1`) times four area lights on the effect cost page, `effect-cost.html?effect=area&count=4&scale=1`, at 1600 x 900 on WebGPU. Four rectangle lights add 5.887 ms GPU at High (lights off 2.531 to on 8.419 ms; 4 alternate rounds, load 7.3 to 6.1) and 2.798 ms at Medium (1.072 to 3.870 ms; load 6.1 to 13.1). High draws 4x MSAA and Medium draws FXAA. The tube rows did not get a quiet window in this pass; the same spec times them.
 - The size check against `e82c571038` found no start file past its limit. The 57 first-use shader files named for area lights change by 27.5 KB after Brotli in total, up to 6.1% growth (`area-lights-and-lines-glsl-draw-index`). Every other shader file is unchanged. The start download is 268,890 of 279,552 bytes after Brotli, with 10,662 left.
 
 Fault probes:
 
 - Planted the old area light shading in `area_lights.wgsl`, without the rough shape and the unreflected share. After a build, the 15 tests `area-rough.spec.ts` held then (30 after both presets were added) failed, with the ratio 1.000 on every row. With the text restored, those 15 tests passed, and the 30-case specification passes on every path and preset.
+- Planted `area_unreflected = vec3f(1.0)` in `area_lights.wgsl` and rebuilt. The three grazing shine tests failed with a shiny-to-matte ratio of 1.002 on WebGPU, compatibility mode and WebGL2, while the other 30 tests passed. Restoring the term passes all 33 tests.
 - Planted `frame.rs`'s `bounce()` to return no pass. After a build, `light-reference.spec.ts` failed the four WebGPU and WebGL2 tests: the white room's bounce mean was 0.358, equal to the grid's, with a 25.6% gap. The compatibility mode test passed, because that path draws no screen bounce beside a grid.
 
 ## Pictures and parity

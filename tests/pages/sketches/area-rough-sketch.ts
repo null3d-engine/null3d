@@ -3,27 +3,35 @@
 // overhead where the light stands relative to the camera. The floor has no shine, so the pixels
 // show the diffuse rule alone: a rough floor is brighter than a smooth one when the light is on
 // the camera's side of the surface normal, darker when it is on the other side, and about equal
-// for a wide light overhead.
+// for a wide light overhead. ?spec=1 gives the floor a dielectric specular layer. ?view=grazing
+// moves the camera low across the floor, where that layer reflects more of the light and the
+// diffuse part loses its reflected share.
 import { defineSketch } from '@null3d/engine';
 
 const params = new URL(import.meta.url).searchParams;
 const rough = params.get('rough') === '1';
 const kind = params.get('kind') === 'tube' ? 'tube' : 'rect';
 const side = params.get('side') ?? 'near';
+const spec = params.get('spec') === '1';
+const grazing = params.get('view') === 'grazing';
 
 export default defineSketch(({ scene, materials, geometry, post, quality }) => {
 	post.set({ toneMapping: 'none', exposure: 1 });
 	quality.set({ bounceRays: 0, contactShadowSteps: 0 });
 	scene.setBackground('#000000');
 	scene.setActiveCamera(
-		scene.createPerspectiveCamera({ fov: 40, position: [0, 5, 8], target: [0, 0, 0] }),
+		scene.createPerspectiveCamera({
+			fov: 40,
+			position: grazing ? [0, 0.4, 8] : [0, 5, 8],
+			target: [0, 0, 0],
+		}),
 	);
 	const floor = scene.createMesh({
 		mesh: geometry.plane({ width: 100, height: 100 }),
 		material: materials.standard({
 			color: [0.8, 0.8, 0.8],
 			roughness: rough ? 1 : 0.05,
-			specularIntensity: 0,
+			specularIntensity: spec ? 1 : 0,
 		}),
 	});
 	floor.setRotationEuler(-Math.PI / 2, 0, 0);
