@@ -8,6 +8,7 @@
 import { describe, expect, it } from 'bun:test';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
+import { BENCH_SCENES, JOBS_PAGES } from '../../bench/lib/parity.ts';
 import { PARTS as FRESH_PROJECT_PARTS, PACKED } from '../../tests/fresh-project.ts';
 import { PRODUCTION_BUILD_PAGES, PRODUCTION_BUILD_TESTS } from '../../tests/lib/server.ts';
 import { SHARD_RECORDS_DIR, TIME_SHARDS_ENV } from '../../tests/lib/time-shards-reporter.ts';
@@ -870,6 +871,15 @@ describe("CI's workflow", () => {
 			`choice: ${expression("inputs['drawn-images'] && 30 || 20")}`,
 			'step, Wait: 25',
 		]);
+	});
+
+	it('gives each page of the daily benchmark a Mac of its own', () => {
+		const { jobs: bench } = Bun.YAML.parse(
+			readFileSync(join(ROOT, '.github/workflows/bench.yml'), 'utf8'),
+		) as { jobs: Record<string, Job> };
+		const pages = BENCH_SCENES.length * JOBS_PAGES.length;
+		const shards = Array.from({ length: pages }, (_, k) => k + 1);
+		expect(bench.shard?.strategy?.matrix?.shard).toEqual(shards);
 	});
 
 	it('names every job of another workflow that may take longer, and why', () => {

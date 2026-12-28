@@ -203,12 +203,16 @@ export function compressPiece(data: Buffer, offset: number, last: boolean): Prom
 	});
 }
 
-/** Cuts a stream of blocks into pieces of `size` bytes, the last one shorter. */
+/**
+ * Cuts a stream of blocks into pieces of `size` bytes, the last one shorter or as long. A piece goes
+ * out only when more data follows it, so the last is never empty: an empty one would add a byte
+ * after the end of the Brotli stream, on which a streaming decoder can stop.
+ */
 async function* pieces(blocks: AsyncIterable<Buffer>, size: number): AsyncGenerator<Buffer> {
 	let held: Buffer[] = [];
 	let length = 0;
 	for await (let block of blocks) {
-		while (length + block.length >= size) {
+		while (length + block.length > size) {
 			const take = size - length;
 			yield Buffer.concat([...held, block.subarray(0, take)]);
 			block = block.subarray(take);

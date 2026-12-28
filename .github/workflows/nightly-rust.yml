@@ -117,8 +117,9 @@ jobs:
       # The shards have built every shader with this nightly, so the build may take them from main's
       # shader cache. This workflow never saves it. The size report stays out: it compresses every
       # shader module, which took 17 minutes, and CI judges the sizes.
+      # A fault that Clippy finds does not hide one of the builds.
       - name: Both WebAssembly builds
-        if: matrix.id == 'build'
+        if: ${{ !cancelled() && matrix.id == 'build' }}
         uses: ./.github/actions/shaders
         with:
           run: bun tools/build-wasm.ts --pages-only

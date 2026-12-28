@@ -107,6 +107,21 @@ describe('the shader archive', () => {
 		await expect(unpackShaderArchive(root, archive)).rejects.toThrow();
 	});
 
+	it('ends the archive with the last piece when the pieces fill the tar exactly', async () => {
+		const root = fixture({ 'shaders.ts': 'export {};\n'.repeat(500) });
+		const archive = join(root, 'out.tar.br');
+		await createShaderArchive(root, archive);
+		const { length } = brotliDecompressSync(readFileSync(archive));
+		const whole = readFileSync(archive);
+		for (const count of [1, 2]) {
+			const reports: number[] = [];
+			await createShaderArchive(root, archive, (done) => reports.push(done), length / count);
+			expect(reports).toEqual(count === 1 ? [length] : [length / 2, length]);
+			// One piece gives the archive that the usual size gives, with no byte after its end.
+			if (count === 1) expect(readFileSync(archive)).toEqual(whole);
+		}
+	});
+
 	it('packs in pieces that join into one archive, and reports each piece', async () => {
 		const big = Array.from(
 			{ length: 1 << 16 },
