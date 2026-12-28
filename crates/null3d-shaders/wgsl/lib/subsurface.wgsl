@@ -1,5 +1,5 @@
 #define_import_path null3d::subsurface
-#import null3d::lighting::{PbrMaterial, brdf_lambert, f_schlick, rough_diffuse}
+#import null3d::lighting::{f_schlick, rough_diffuse}
 #import null3d::math::{HALF_PI, half_vector}
 
 // Both forms of light under the surface: the skin pass's texels that the blur reads
@@ -64,63 +64,39 @@ fn scatter_distances(texel: vec4f) -> vec3f {
 }
 
 
-/// The width in radians of the diffusion kernel at a channel's scatter distance `radius`, on a
-/// surface of curvature `curvature` (1 over the radius of curvature, in world units). The fit
-/// follows the integral of the blur's profile to about 0.02 of the light and matches the 2D
-/// separable blur on a sphere; its divisor keeps an extreme ratio from outgrowing the turn.
-fn scatter_width(radius: f32, curvature: f32) -> f32 {
-    let w = max(radius * curvature, 0.0);
-    return 0.16 * w / (1.0 + 0.35 * w);
-}
-
-/// The share of one directional light that a surface of width `width` receives at the angle
-/// `theta` from the light and the cosine `cosine` of that angle. `width` 0 gives the Lambert
-/// cosine, saturate(cosine). The form is the closed convolution of saturate(cosine) with a
-/// symmetric exponential kernel of that width over the full circle, so light wraps past the
-/// terminator and the lit peak softens a little, as diffusion under a curved surface does.
-fn scatter_response_at(theta: f32, cosine: f32, width: f32) -> f32 {
-    let lam = max(width, 1e-6);
-    let c = 1.0 / (1.0 + lam * lam);
-    let wrap = 0.5 * lam * c * (
-        exp(-abs(theta - HALF_PI) / lam) + exp(-(theta + HALF_PI) / lam)
-    );
-    return wrap + select(0.0, c * cosine, cosine > 0.0);
-}
-
-/// The share of one directional light that a surface of width `width` receives at the cosine
-/// `cosine` between its normal and the light.
-fn scatter_response(cosine: f32, width: f32) -> f32 {
-    let clamped = clamp(cosine, -1.0, 1.0);
-    return scatter_response_at(acos(clamped), clamped, width);
-}
-
-/// The diffuse light that a PBR surface reflects from a direct light of color `light`, with each
-/// channel's cosine replaced by the pre-integrated response at its scatter distance `radii` and the
-/// surface's `curvature`. The shape, openness and Fresnel terms stay those of `direct_light`.
+/// The diffuse light that a PBR surface reflects from a direct light, with each channel's cosine
+/// replaced by the pre-integrated response at its scatter distance `radii` and the surface's
+/// `curvature`. `diffuse_light` holds the light times the surface's openness and Lambert diffuse
+/// factor. The shape and Fresnel terms stay those of `direct_light`. Each channel's kernel width
+/// in radians is `0.16 * w / (1 + 0.35 * w)` for `w = radius * curvature`, fitted to the blur's
+/// Burley profile; the response is the closed convolution of the Lambert cosine with a symmetric
+/// exponential kernel of that width, so light wraps past the terminator and the peak softens.
 fn scatter_direct_diffuse(
-    m: PbrMaterial,
+    diffuse_light: vec3f,
+    specular: vec3f,
+    specular_grazing: f32,
+    roughness: f32,
     normal: vec3f,
     to_view: vec3f,
     to_light: vec3f,
-    light: vec3f,
     radii: vec3f,
     curvature: f32,
 ) -> vec3f {
     let n_dot_l = saturate(dot(normal, to_light));
     let cosine = dot(normal, to_light);
     let theta = acos(clamp(cosine, -1.0, 1.0));
-    let response = vec3f(
-        scatter_response_at(theta, cosine, scatter_width(radii.x, curvature)),
-        scatter_response_at(theta, cosine, scatter_width(radii.y, curvature)),
-        scatter_response_at(theta, cosine, scatter_width(radii.z, curvature)),
-    );
+    let w = max(radii * curvature, vec3f(0.0));
+    let lam = 0.16 * w / (1.0 + 0.35 * w);
+    let c = 1.0 / (1.0 + lam * lam);
+    let wrap = 0.5 * lam * c * exp(-abs(theta - HALF_PI) * (1.0 / max(lam, vec3f(1e-6))));
+    let response = wrap + c * max(cosine, 0.0);
     let v_dot_h = saturate(dot(to_view, half_vector(to_light, to_view)));
-    let fresnel = f_schlick(m.specular, m.specular_grazing, v_dot_h);
+    let fresnel = f_schlick(specular, specular_grazing, v_dot_h);
     let shape = rough_diffuse(
-        m.roughness,
+        roughness,
         n_dot_l,
         saturate(dot(normal, to_view)),
         dot(to_light, to_view),
     );
-    return response * m.openness * light * brdf_lambert(m.diffuse) * (shape * (1.0 - fresnel));
+    return response * diffuse_light * (shape * (1.0 - fresnel));
 }

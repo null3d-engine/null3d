@@ -2047,6 +2047,13 @@ pub mod template {
     /// Instanced meshes with the standard material and its texture maps, which the first texture
     /// coordinates place, or the second for a map on the second set.
     pub const INSTANCED_STANDARD_MAPS: u32 = 6;
+    /// The standard material with the pre-integrated lookup for light under the surface, loaded on
+    /// first use where the subsurface blur has no taps and a material scatters. It binds as
+    /// [`INSTANCED_LIT`] does.
+    pub const INSTANCED_LIT_LOOKUP: u32 = 71;
+    /// [`INSTANCED_LIT_LOOKUP`] with the standard material's texture maps. It binds as
+    /// [`INSTANCED_STANDARD_MAPS`] does.
+    pub const INSTANCED_STANDARD_MAPS_LOOKUP: u32 = 72;
     /// The final pass: one triangle over the canvas, which scales the scene color up to it and
     /// tone maps HDR color.
     pub const FINAL: u32 = 7;
@@ -2372,6 +2379,37 @@ pub mod template {
     /// [`layout::MOMENT_SMAA_RESOLVE`](super::layout::MOMENT_SMAA_RESOLVE) does.
     pub const MOMENT_SMAA_RESOLVE: u32 = 99;
 
+    /// True for a template that shades with the standard material, with or without its maps, or
+    /// with the pre-integrated lookups that load for light under the surface.
+    pub const fn is_standard_lit(template: u32) -> bool {
+        matches!(
+            template,
+            INSTANCED_LIT
+                | INSTANCED_STANDARD_MAPS
+                | INSTANCED_LIT_LOOKUP
+                | INSTANCED_STANDARD_MAPS_LOOKUP
+        )
+    }
+
+    /// True for a template that shades with the standard material's maps, with or without the
+    /// pre-integrated lookup for light under the surface.
+    pub const fn is_standard_maps(template: u32) -> bool {
+        matches!(
+            template,
+            INSTANCED_STANDARD_MAPS | INSTANCED_STANDARD_MAPS_LOOKUP
+        )
+    }
+
+    /// The template that draws the same standard material with the pre-integrated lookup for light
+    /// under the surface, or `None` for another template.
+    pub const fn lookup_of(template: u32) -> Option<u32> {
+        match template {
+            INSTANCED_LIT => Some(INSTANCED_LIT_LOOKUP),
+            INSTANCED_STANDARD_MAPS => Some(INSTANCED_STANDARD_MAPS_LOOKUP),
+            _ => None,
+        }
+    }
+
     /// The moment layer's colour template for a mesh template, or 0 for one that has no moment
     /// build. Six mesh templates draw in the layer: the standard material with and without maps,
     /// both basic materials, and sprites with and without a map. Their colour builds are entries of
@@ -2380,8 +2418,8 @@ pub mod template {
     /// record D-261).
     pub const fn moment_colour(template: u32) -> u32 {
         match template {
-            INSTANCED_LIT => MOMENT_LIT,
-            INSTANCED_STANDARD_MAPS => MOMENT_STANDARD_MAPS,
+            INSTANCED_LIT | INSTANCED_LIT_LOOKUP => MOMENT_LIT,
+            INSTANCED_STANDARD_MAPS | INSTANCED_STANDARD_MAPS_LOOKUP => MOMENT_STANDARD_MAPS,
             INSTANCED_UNLIT => MOMENT_UNLIT,
             INSTANCED_UNLIT_MAP => MOMENT_UNLIT_MAP,
             SPRITE => MOMENT_SPRITE,
@@ -2517,13 +2555,18 @@ pub mod template {
 
     /// Every engine template with its name, in id order: the constants that the TypeScript replay
     /// loop reads, and the templates whose groups [`super::groups`] knows.
-    pub const NAMES: [(&str, u32); 129] = [
+    pub const NAMES: [(&str, u32); 131] = [
         ("INSTANCED_LIT", INSTANCED_LIT),
         ("INSTANCED_UNLIT", INSTANCED_UNLIT),
         ("INSTANCED_TEXCOORDS", INSTANCED_TEXCOORDS),
         ("DEBUG_LINES", DEBUG_LINES),
         ("INSTANCED_UNLIT_MAP", INSTANCED_UNLIT_MAP),
         ("INSTANCED_STANDARD_MAPS", INSTANCED_STANDARD_MAPS),
+        ("INSTANCED_LIT_LOOKUP", INSTANCED_LIT_LOOKUP),
+        (
+            "INSTANCED_STANDARD_MAPS_LOOKUP",
+            INSTANCED_STANDARD_MAPS_LOOKUP,
+        ),
         ("FINAL", FINAL),
         ("SHADOW_DEPTH", SHADOW_DEPTH),
         ("BACKGROUND", BACKGROUND),
@@ -2770,11 +2813,13 @@ pub mod groups {
     /// Every engine template with its groups, by template id.
     const TABLE: &[(u32, &[&[u32]])] = &[
         (template::INSTANCED_LIT, MESH),
+        (template::INSTANCED_LIT_LOOKUP, MESH),
         (template::INSTANCED_UNLIT, MESH),
         (template::INSTANCED_TEXCOORDS, MESH),
         (template::DEBUG_LINES, MESH),
         (template::INSTANCED_UNLIT_MAP, MESH),
         (template::INSTANCED_STANDARD_MAPS, MESH),
+        (template::INSTANCED_STANDARD_MAPS_LOOKUP, MESH),
         (template::FINAL, own!(layout::FINAL)),
         (template::SHADOW_DEPTH, MESH),
         (template::BACKGROUND, BACKGROUND),

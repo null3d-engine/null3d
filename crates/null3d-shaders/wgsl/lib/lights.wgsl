@@ -6,7 +6,16 @@
 #import null3d::lighting::{PbrMaterial, Reflected, distance_attenuation, spot_attenuation}
 #ifdef SUBSURFACE_LOOKUP
 #ifndef CUSTOM
+#import null3d::lighting::brdf_lambert
 #import null3d::subsurface::scatter_direct_diffuse
+/// The surface's scatter distances (red, green, blue) and curvature for the lookup form, all
+/// zero while it draws nothing.
+var<private> cluster_scatter: vec4f = vec4f(0.0);
+
+/// Sets the scatter distances and curvature that `clustered_light` uses for the surface shading.
+fn set_cluster_scatter(scatter: vec4f) {
+    cluster_scatter = scatter;
+}
 #endif
 #endif
 #ifdef HALF
@@ -398,68 +407,27 @@ fn clustered_light(
         }
 #endif
         let sample = cluster_sample(light, relative, normal, mesh_normal, face_normal, to_view);
-        let reflected = direct_light(m, normal, to_view, sample.to_light, sample.incoming, compensation);
-
-        sum.diffuse += reflected.diffuse;
-        sum.specular += reflected.specular;
-    }
-    return sum;
-}
-
+        var reflected = direct_light(m, normal, to_view, sample.to_light, sample.incoming, compensation);
 #ifdef SUBSURFACE_LOOKUP
 #ifndef CUSTOM
-/// The light that a PBR surface reflects toward the camera from the point, spot and area lights
-/// of its cluster, as `clustered_light` gives it, with each point and spot light's diffuse light
-/// replaced by the pre-integrated response at `radii` and `curvature` where the lookup form draws.
-/// Area lights keep their integrated diffuse light.
-fn clustered_scattered_light(
-    m: PbrMaterial,
-    relative: vec3f,
-    normal: vec3f,
-    mesh_normal: vec3f,
-    face_normal: vec3f,
-    to_view: vec3f,
-    compensation: vec3f,
-    radii: vec3f,
-    curvature: f32,
-) -> Reflected {
-    var sum = Reflected(vec3f(0.0), vec3f(0.0));
-    let found = cluster_lights(relative);
-    let scattered = radii.x + radii.y + radii.z > 0.0;
-#ifdef AREA_LIGHTS
-    var terms = AreaTerms(vec4f(0.0), vec2f(0.0));
-    var have_terms = false;
-#endif
-    for (var k = 0u; k < found.y; k++) {
-        let light = light_of(grid_word(found.x + k));
-        let kind = bitcast<u32>(light.penumbra.y);
-#ifdef AREA_LIGHTS
-        if kind >= KIND_RECT {
-            if !have_terms {
-                terms = area_terms(dot(normal, to_view), m.roughness);
-                have_terms = true;
-            }
-            let reflected = area_light(m, terms, light, kind, relative, normal, to_view);
-            sum.diffuse += reflected.diffuse;
-            sum.specular += reflected.specular;
-            continue;
-        }
-#else
-        if kind >= KIND_RECT {
-            continue;
-        }
-#endif
-        let sample = cluster_sample(light, relative, normal, mesh_normal, face_normal, to_view);
-        var reflected = direct_light(m, normal, to_view, sample.to_light, sample.incoming, compensation);
-        if scattered {
+        if cluster_scatter.x + cluster_scatter.y + cluster_scatter.z > 0.0 {
             reflected.diffuse = scatter_direct_diffuse(
-                m, normal, to_view, sample.to_light, sample.incoming, radii, curvature,
+                m.openness * brdf_lambert(m.diffuse) * sample.incoming,
+                m.specular,
+                m.specular_grazing,
+                m.roughness,
+                normal,
+                to_view,
+                sample.to_light,
+                cluster_scatter.xyz,
+                cluster_scatter.w,
             );
         }
+#endif
+#endif
         sum.diffuse += reflected.diffuse;
         sum.specular += reflected.specular;
     }
     return sum;
 }
-#endif
-#endif
+

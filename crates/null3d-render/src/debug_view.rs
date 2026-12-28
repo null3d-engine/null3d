@@ -382,6 +382,8 @@ impl RowSwitches {
 pub const fn shades_with_lights(template: u32) -> bool {
     template == template::INSTANCED_LIT
         || template == template::INSTANCED_STANDARD_MAPS
+        || template == template::INSTANCED_LIT_LOOKUP
+        || template == template::INSTANCED_STANDARD_MAPS_LOOKUP
         || template == template::DECAL
         || template == template::DECAL_MAPS
         || template == template::DEBUG_LIT_CHANNEL

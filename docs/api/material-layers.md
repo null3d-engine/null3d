@@ -151,7 +151,7 @@ On High and Ultra, [subsurface.rs](https://github.com/null3d-engine/null3d/blob/
 
 Light under the surface.
 
-Where that blur is off, on Low and Medium and on phones and tablets at those presets, the standard material's own shader draws a pre-integrated lookup instead. It convolves each channel's light with a diffusion kernel over the surface's curvature, so the terminator softens and light wraps past it around curved forms, redder where `subsurfaceColor` gives that channel a longer distance. It runs in the main pass on WebGPU and WebGL2, on both the 8-bit and the HDR paths, with no pass and no target of its own. It softens the terminator and light near it; cast shadows, texture detail and the indirect light stay as they are. With `diffuseTransmission`, light from behind still glows through thin parts on both forms, and the blur spreads that light too.
+Where that blur is off, on Low and Medium and on phones and tablets at those presets, the standard material's lookup shader draws a pre-integrated response instead. It convolves each channel's light with a diffusion kernel over the surface's curvature, so the terminator softens and light wraps past it around curved forms, redder where `subsurfaceColor` gives that channel a longer distance. It runs in the main pass on WebGPU and WebGL2, on both the 8-bit and the HDR paths, with no pass and no target of its own. It softens the terminator and light near it; cast shadows, texture detail and the indirect light stay as they are. With `diffuseTransmission`, light from behind still glows through thin parts on both forms, and the blur spreads that light too.
 
 | Value | Meaning |
 | --- | --- |
@@ -179,14 +179,14 @@ Give `subsurfaceRadius` when you create the material, even as 0, to change it la
 - A blur narrower than a pixel draws nothing, so distant objects cost nothing more.
 - The glTF loader reads the draft `KHR_materials_volume_scatter`: each channel spreads `attenuationDistance` times its `multiscatterColor`. See [Assets](assets.md).
 
-The lookup's code is in the standard material's shader builds, so it needs no download of its own. The blur's skin pass and its steps load on first use. To load them before the first frame, list `'subsurface'` in `createEngine`'s `preload` option.
+The lookup's shader builds load on first use, the first time a scattering material draws where the blur is off. A page that draws no scattering material there loads none of them, and its standard material's shaders carry no lookup code. The blur's skin pass and its steps load on first use too. To load either before the first frame, list `'subsurface_lookup'` or `'subsurface'` in `createEngine`'s `preload` option.
 
 <details>
 <summary>Technical details: what light under the surface costs</summary>
 
 While the blur draws, the objects with a radius draw a second time, in a skin pass that shades their diffuse light into a target of their own. Two full-screen steps then blur it across and down. Each reads its taps only at skin pixels whose blur covers a pixel or more, and every other pixel reads one texel. The targets take 36 bytes per pixel of the render size.
 
-The lookup adds no pass, target, texture or shader file. At a pixel of a scattering material whose surface curves, it replaces each direct light's diffuse cosine by the pre-integrated response of each channel, and reads no texture. A flat pixel skips it. The blur applies no screen-space step at 0 taps, so no other cost of its own remains.
+The lookup adds no pass, target, texture or permutation bit. Its builds are separate shader files that load on first use for a page that draws a scattering material where the blur is off; a page without one downloads none, and its standard material's shader carries no lookup code. At a pixel of a scattering material whose surface curves, the lookup replaces each direct light's diffuse cosine by the pre-integrated response of each channel, and reads no texture. A flat pixel skips it. The blur applies no screen-space step at 0 taps, so no other cost of its own remains.
 
 </details>
 

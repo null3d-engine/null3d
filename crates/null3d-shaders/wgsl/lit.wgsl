@@ -164,7 +164,7 @@ enable draw_index;
 #import null3d::lights::{clustered_light}
 #ifdef SUBSURFACE_LOOKUP
 #ifndef CUSTOM
-#import null3d::lights::{clustered_scattered_light}
+#import null3d::lights::{set_cluster_scatter}
 #endif
 #endif
 #endif
@@ -289,6 +289,7 @@ fn pick_color(key: u32) -> vec4f {
 #ifndef CUSTOM
 #ifndef TRANSMISSION
 #ifndef ROW_VALUES
+#import null3d::lighting::brdf_lambert
 #import null3d::mesh::{material_subsurface}
 #import null3d::subsurface::{scatter_direct_diffuse}
 #endif
@@ -513,13 +514,9 @@ var<private> subsurface_row: vec4f;
 #endif
 #ifdef SUBSURFACE_LOOKUP
 #ifndef CUSTOM
-/// The material's scatter distances, which the lookup builds of the standard material read once.
-var<private> subsurface_row: vec4f;
-/// Each channel's scatter distance in world units (subsurfaceRadius times its share), zero while
-/// the lookup form draws nothing.
-var<private> scatter_radii: vec3f = vec3f(0.0);
-/// The surface's curvature, one over its radius in world units, where the lookup form draws.
-var<private> scatter_curvature: f32 = 0.0;
+/// Each channel's scatter distance in world units (subsurfaceRadius times its share) and the
+/// surface's curvature, one over its radius in world units, all zero while the lookup draws nothing.
+var<private> scatter_row: vec4f = vec4f(0.0);
 #endif
 #endif
 
@@ -2490,6 +2487,16 @@ fn light_surface(
 ) -> vec3f {
     let compensation = multiscatter_compensation(m.specular_blended, dfg);
     let to_sun = -engine_frame.sun_direction.xyz;
+#ifdef SUBSURFACE_LOOKUP
+#ifndef CUSTOM
+#ifndef TRANSMISSION
+#ifndef ROW_VALUES
+    let scatter_on = scatter_row.x + scatter_row.y + scatter_row.z > 0.0;
+    let diffuse_light = m.openness * brdf_lambert(m.diffuse);
+#endif
+#endif
+#endif
+#endif
     // A material that draws both faces casts both, so each shadow map holds the face of its mesh
     // that meets the light first. Behind a triangle that faces away from a light lies its mesh's
     // face toward the light, as on the far side of a closed shape, not the triangle itself, so the
@@ -2553,9 +2560,17 @@ fn light_surface(
 #ifndef CUSTOM
 #ifndef TRANSMISSION
 #ifndef ROW_VALUES
-    if (scatter_radii.x + scatter_radii.y + scatter_radii.z > 0.0) {
+    if (scatter_on) {
         sun.diffuse = scatter_direct_diffuse(
-            m, normal, to_view, to_sun, sun_color, scatter_radii, scatter_curvature,
+            diffuse_light * sun_color,
+            m.specular,
+            m.specular_grazing,
+            m.roughness,
+            normal,
+            to_view,
+            to_sun,
+            scatter_row.xyz,
+            scatter_row.w,
         );
     }
 #endif
@@ -2613,15 +2628,17 @@ fn light_surface(
 #ifndef CUSTOM
 #ifndef TRANSMISSION
 #ifndef ROW_VALUES
-        if (scatter_radii.x + scatter_radii.y + scatter_radii.z > 0.0) {
+        if (scatter_on) {
             fill.diffuse = scatter_direct_diffuse(
-                m,
+                diffuse_light * incoming,
+                m.specular,
+                m.specular_grazing,
+                m.roughness,
                 normal,
                 to_view,
                 -direction.xyz,
-                incoming,
-                scatter_radii,
-                scatter_curvature,
+                scatter_row.xyz,
+                scatter_row.w,
             );
         }
 #endif
@@ -2639,60 +2656,39 @@ fn light_surface(
     // The mesh's triangle does not lie at a moved point, so the shadow lookup there takes the
     // shading normal, which the surface function gives for that place.
     let lamp_moved = any(lamp_offset != vec3f(0.0));
-    let lamp_vertex_normal = select(vertex_normal, normal, lamp_moved);
-    let lamp_face = select(own_face, normal, lamp_moved);
+    let cluster_point = relative + lamp_offset;
+    let cluster_mesh = select(vertex_normal, normal, lamp_moved);
+    let cluster_face = select(own_face, normal, lamp_moved);
+#else
+    let cluster_point = relative;
+    let cluster_mesh = vertex_normal;
+    let cluster_face = own_face;
 #endif
 #ifdef CUSTOM_LOBE
     // The material's own lobe answers each light, so the cluster's point and spot lights run
     // through the loop of this file.
     let clustered = clustered_lobed_light(
         m,
-#ifdef CUSTOM_LAMP_OFFSET
-        relative + lamp_offset,
+        cluster_point,
         normal,
-        lamp_vertex_normal,
-        lamp_face,
-#else
-        relative,
-        normal,
-        vertex_normal,
-        own_face,
-#endif
+        cluster_mesh,
+        cluster_face,
         to_view,
         compensation,
         lobe_values,
     );
 #else
-    let clustered =
 #ifdef SUBSURFACE_LOOKUP
 #ifndef CUSTOM
-    clustered_scattered_light(
-#else
-    clustered_light(
-#endif
-#else
-    clustered_light(
-#endif
-        m,
-#ifdef CUSTOM_LAMP_OFFSET
-        relative + lamp_offset,
-        normal,
-        lamp_vertex_normal,
-        lamp_face,
-#else
-        relative,
-        normal,
-        vertex_normal,
-        own_face,
-#endif
-        to_view,
-        compensation,
-#ifdef SUBSURFACE_LOOKUP
-#ifndef CUSTOM
-        scatter_radii,
-        scatter_curvature,
+#ifndef TRANSMISSION
+#ifndef ROW_VALUES
+    set_cluster_scatter(scatter_row);
 #endif
 #endif
+#endif
+#endif
+    let clustered = clustered_light(
+        m, cluster_point, normal, cluster_mesh, cluster_face, to_view, compensation,
     );
 #endif
     let n_dot_v = saturate(dot(normal, to_view));
@@ -2852,7 +2848,7 @@ fn shadow_catcher(s: Surface, input: SurfaceInput, face_normal: vec3f, pixel: ve
 /// the frame's screen texture. Its ambient occlusion darkens the indirect light, with the surface's
 /// own occlusion, and its contact shadows darken the sun's light where the surface receives
 /// shadows. A shadow-catcher material draws only the sun's shadows instead (`shadow_catcher`).
-fn shade(s: Surface, input: SurfaceInput, pixel: vec4f) -> vec4f {
+fn shade(s: Surface, input: SurfaceInput, pixel: vec4f, material: u32) -> vec4f {
     let normal = normalize(s.normal);
     // The normal that lights the diffuse and ambient light, which a surface function may name apart
     // from the surface's own: a crown of leaves lights as a volume, and each leaf keeps its own
@@ -2902,6 +2898,23 @@ fn shade(s: Surface, input: SurfaceInput, pixel: vec4f) -> vec4f {
 #ifdef ALPHA_COVERAGE
     let alpha_width = fwidth(s.alpha);
 #endif
+#ifdef SUBSURFACE_LOOKUP
+#ifndef CUSTOM
+#ifndef TRANSMISSION
+#ifndef ROW_VALUES
+    // The curvature from the geometric normal's change across the screen. The frame's flag gates
+    // it so a frame that draws no lookup pays no math and the derivatives end their lives here.
+    var mesh_curvature = 0.0;
+    if (engine_frame.reflection_corner.w > 0.5) {
+        mesh_curvature = 0.5 * (
+            length(normal_dx) / max(length(position_dx), 1e-6)
+            + length(normal_dy) / max(length(position_dy), 1e-6)
+        );
+    }
+#endif
+#endif
+#endif
+#endif
     if (u32(material_row.strengths.z) & SHADOW_CATCHER_FLAG) != 0u {
         return shadow_catcher(s, input, seen_face, pixel);
     }
@@ -2910,19 +2923,14 @@ fn shade(s: Surface, input: SurfaceInput, pixel: vec4f) -> vec4f {
 #ifndef TRANSMISSION
 #ifndef ROW_VALUES
     // The lookup form of light under the surface draws where the blur is off: it reads the
-    // material's scatter distances and the mesh's curvature from the geometric normal's change
-    // across the screen, and leaves blends and transmission alone as the blur does.
-    let lookup_draws = engine_frame.reflection_corner.w > 0.5
-        && subsurface_row.w > 0.0
+    // material's scatter distances and the mesh's curvature, and leaves blends and transmission
+    // alone as the blur does.
+    let lookup_draws = mesh_curvature > 1e-4
         && (u32(material_row.strengths.z) & BLEND_FLAG) == 0u;
     if (lookup_draws) {
-        let mesh_curvature = 0.5 * (
-            length(normal_dx) / max(length(position_dx), 1e-6)
-            + length(normal_dy) / max(length(position_dy), 1e-6)
-        );
-        if (mesh_curvature > 1e-4) {
-            scatter_curvature = mesh_curvature;
-            scatter_radii = max(subsurface_row.rgb, vec3f(0.0)) * subsurface_row.w;
+        let row = material_subsurface(material);
+        if (row.w > 0.0) {
+            scatter_row = vec4f(max(row.rgb, vec3f(0.0)) * row.w, mesh_curvature);
         }
     }
 #endif
@@ -3267,10 +3275,10 @@ fn shade(s: Surface, input: SurfaceInput, pixel: vec4f) -> vec4f {
 /// direction weight over two, the environment's share of the surface's light from zero to one, or
 /// the shading normal as 0.5 + 0.5 n. Each is written as a display value, which the output's
 /// encoding then puts on the canvas.
-fn debug_channel(s: Surface, input: SurfaceInput, pixel: vec4f) -> vec4f {
+fn debug_channel(s: Surface, input: SurfaceInput, pixel: vec4f, material: u32) -> vec4f {
     // The surface's shading takes the screen's derivatives, which must run in control flow that
     // every pixel shares. Draw it before the channel decides what to show.
-    _ = shade(s, input, pixel);
+    _ = shade(s, input, pixel, material);
     let channel = engine_frame.clock.w;
     if channel == 1.0 {
         // A material without a directional light map has no weight to show.
@@ -3539,19 +3547,6 @@ fn load_pixel_values(in: VertexOut) {
 #ifdef SUBSURFACE
     subsurface_row = material_subsurface(in.material);
 #endif
-#ifdef SUBSURFACE_LOOKUP
-#ifndef CUSTOM
-#ifndef TRANSMISSION
-#ifndef ROW_VALUES
-    if (engine_frame.reflection_corner.w > 0.5) {
-        subsurface_row = material_subsurface(in.material);
-    } else {
-        subsurface_row = vec4f(0.0);
-    }
-#endif
-#endif
-#endif
-#endif
 #ifdef COAT_SHEEN
     coat_sheen_row = material_coat_sheen(in.material);
     film_row = material_iridescence(in.material);
@@ -3669,22 +3664,22 @@ fn fs(in: VertexOut, @builtin(front_facing) front: bool) -> @location(0) vec4f {
     return shade_unlit(s, input, in.clip);
 #endif
 #else ifdef SAMPLE_MASK
-    return masked_fragment(shade(s, input, in.clip));
+    return masked_fragment(shade(s, input, in.clip, in.material));
 #else ifdef WEIGHTED
-    return weighted_fragment(shade(s, input, in.clip), in.relative);
+    return weighted_fragment(shade(s, input, in.clip, in.material), in.relative);
 #else ifdef MOMENT
     return moment_fragment(s.alpha, in.relative);
 #else ifdef MOMENT_COLOUR
     return moment_colour_fragment(
-        shade(s, input, in.clip),
+        shade(s, input, in.clip, in.material),
         in.relative,
         textureLoad(moment_store, vec2u(in.clip.xy), 0),
     );
 #else
 #ifdef DEBUG_CHANNEL
-    return debug_channel(s, input, in.clip);
+    return debug_channel(s, input, in.clip, in.material);
 #else
-    return shade(s, input, in.clip);
+    return shade(s, input, in.clip, in.material);
 #endif
 #endif
 #endif
@@ -3838,7 +3833,7 @@ fn fs(in: VertexOut) -> @location(0) vec4f {
     input.bitangent = in.to_box_y - normal * dot(in.to_box_y, normal);
     input.frontFacing = true;
     let s = defaultSurface(input);
-    return shade(s, input, vec4f(in.clip.xy, depth, 1.0));
+    return shade(s, input, vec4f(in.clip.xy, depth, 1.0), in.material);
 }
 #endif
 #endif

@@ -19,15 +19,11 @@ function scatterWidth(radius: number, curvature: number): number {
 
 /** The shader's closed-form response at `cosine` and kernel `width`. */
 function scatterResponse(cosine: number, width: number): number {
-	const lam = Math.max(width, 1e-7);
+	const lam = Math.max(width, 1e-6);
 	const theta = Math.acos(Math.min(Math.max(cosine, -1), 1));
 	const c = 1 / (1 + lam * lam);
-	const wrap =
-		0.5 *
-		lam *
-		c *
-		(Math.exp(-Math.abs(theta - HALF_PI) / lam) + Math.exp(-(theta + HALF_PI) / lam));
-	return wrap + (cosine > 0 ? c * cosine : 0);
+	const wrap = 0.5 * lam * c * Math.exp(-Math.abs(theta - HALF_PI) / lam);
+	return wrap + c * Math.max(cosine, 0);
 }
 
 /**
@@ -58,9 +54,11 @@ function integratedResponse(cosine: number, w: number): number {
 }
 
 test('the shader carries the formula that these references test', () => {
-	expect(SHADER).toContain('return 0.16 * w / (1.0 + 0.35 * w);');
-	expect(SHADER).toContain('exp(-abs(theta - HALF_PI) / lam) + exp(-(theta + HALF_PI) / lam)');
-	expect(SHADER).toContain('return wrap + select(0.0, c * cosine, cosine > 0.0);');
+	expect(SHADER).toContain('let lam = 0.16 * w / (1.0 + 0.35 * w);');
+	expect(SHADER).toContain(
+		'let wrap = 0.5 * lam * c * exp(-abs(theta - HALF_PI) * (1.0 / max(lam, vec3f(1e-6))));',
+	);
+	expect(SHADER).toContain('let response = wrap + c * max(cosine, 0.0);');
 });
 
 test('zero width gives the Lambert cosine', () => {

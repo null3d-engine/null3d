@@ -166,7 +166,9 @@ import {
 	TEMPLATE_FOG_LIGHT,
 	TEMPLATE_FOG_SUM,
 	TEMPLATE_INSTANCED_LIT,
+	TEMPLATE_INSTANCED_LIT_LOOKUP,
 	TEMPLATE_INSTANCED_STANDARD_MAPS,
+	TEMPLATE_INSTANCED_STANDARD_MAPS_LOOKUP,
 	TEMPLATE_INSTANCED_TEXCOORDS,
 	TEMPLATE_INSTANCED_UNLIT,
 	TEMPLATE_INSTANCED_UNLIT_MAP,
@@ -1588,6 +1590,7 @@ export class Pipelines {
 		}
 		for (const [id, label, shader, meshLocations, layouts] of [
 			[TEMPLATE_INSTANCED_LIT, 'lit', shaders.lit, [0, 1], [LAYOUT_FRAME]],
+			[TEMPLATE_INSTANCED_LIT_LOOKUP, 'lit lookup', shaders.lit_lookup, [0, 1], [LAYOUT_FRAME]],
 			[TEMPLATE_INSTANCED_UNLIT, 'unlit', shaders.unlit, [0], [LAYOUT_FRAME]],
 			[TEMPLATE_INSTANCED_TEXCOORDS, 'texcoords', shaders.texcoords, [0, 2], [LAYOUT_FRAME]],
 			[
@@ -1601,6 +1604,13 @@ export class Pipelines {
 				TEMPLATE_INSTANCED_STANDARD_MAPS,
 				'standard maps',
 				shaders.standard_maps,
+				[0, 1, 2, 3],
+				[LAYOUT_FRAME, LAYOUT_MATERIAL_MAPS],
+			],
+			[
+				TEMPLATE_INSTANCED_STANDARD_MAPS_LOOKUP,
+				'standard maps lookup',
+				shaders.standard_maps_lookup,
 				[0, 1, 2, 3],
 				[LAYOUT_FRAME, LAYOUT_MATERIAL_MAPS],
 			],

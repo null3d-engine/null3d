@@ -1546,6 +1546,7 @@ impl Layout {
                 Drawn::Subsurface => skin_key(pipeline)?,
                 _ => pipeline,
             };
+            let pipeline = settings.lookup_key(pipeline, material);
             Some((pipeline, group, page, mesh, material, bounds))
         };
         let world = scene.world(parity);

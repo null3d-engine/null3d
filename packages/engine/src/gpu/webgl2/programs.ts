@@ -61,7 +61,9 @@ import {
 	TEMPLATE_FOG_LIGHT,
 	TEMPLATE_FOG_SUM,
 	TEMPLATE_INSTANCED_LIT,
+	TEMPLATE_INSTANCED_LIT_LOOKUP,
 	TEMPLATE_INSTANCED_STANDARD_MAPS,
+	TEMPLATE_INSTANCED_STANDARD_MAPS_LOOKUP,
 	TEMPLATE_INSTANCED_TEXCOORDS,
 	TEMPLATE_INSTANCED_UNLIT,
 	TEMPLATE_INSTANCED_UNLIT_MAP,
@@ -393,10 +395,12 @@ export function engineTemplates(shaders: DeviceShaders): (GlslTemplate | undefin
 		objects: true,
 	});
 	templates[TEMPLATE_INSTANCED_LIT] = mesh(shaders.lit);
+	templates[TEMPLATE_INSTANCED_LIT_LOOKUP] = mesh(shaders.lit_lookup);
 	templates[TEMPLATE_INSTANCED_UNLIT] = mesh(shaders.unlit);
 	templates[TEMPLATE_INSTANCED_TEXCOORDS] = mesh(shaders.texcoords);
 	templates[TEMPLATE_INSTANCED_UNLIT_MAP] = mesh(shaders.unlit_map);
 	templates[TEMPLATE_INSTANCED_STANDARD_MAPS] = mesh(shaders.standard_maps);
+	templates[TEMPLATE_INSTANCED_STANDARD_MAPS_LOOKUP] = mesh(shaders.standard_maps_lookup);
 	templates[TEMPLATE_SUBSURFACE] = mesh(shaders.subsurface);
 	templates[TEMPLATE_SUBSURFACE_MAPS] = mesh(shaders.subsurface_maps);
 	templates[TEMPLATE_FINAL] = { shader: shaders.final, pipeline: 'main' };

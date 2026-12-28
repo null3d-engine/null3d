@@ -4768,6 +4768,29 @@ impl SceneSettings {
         }
     }
 
+    /// The key that a pair draws with in the scene's passes, from its shading key: the build with
+    /// the pre-integrated lookup for light under the surface while the blur has no taps, a
+    /// scattering material draws, and the surface takes it. Other surfaces and frames keep the
+    /// ordinary build, which carries no lookup code.
+    pub fn lookup_key(&self, pipeline: DrawKey, material: u32) -> DrawKey {
+        let draws = self.subsurface_taps() == 0
+            && !self.debug_view.is_debug()
+            && self.materials.any_scatters()
+            && self.scatters(material)
+            && pipeline.permutation & (permutation::TRANSMISSION | permutation::ROW_VALUES) == 0
+            && pipeline.state & state_flags::BLEND == 0;
+        if !draws {
+            return pipeline;
+        }
+        match template::lookup_of(pipeline.template) {
+            Some(template) => DrawKey {
+                template,
+                ..pipeline
+            },
+            None => pipeline,
+        }
+    }
+
     /// The main directional light's shadows in the next frame, whose targets have the canvas's
     /// size: its cascades, fitted to the camera's view, with the cascades that draw in this frame,
     /// or `None` when the light casts no shadows or the camera has nothing to draw from. Call it
@@ -4990,7 +5013,7 @@ impl SceneSettings {
         // as its view does. A light-map debug view keeps the displacement bit of a material with
         // parallax but moves no vertex, so its pair casts its mesh's shape.
         if pipeline.permutation & permutation::DISPLACEMENT != 0
-            && pipeline.template == template::INSTANCED_STANDARD_MAPS
+            && template::is_standard_maps(pipeline.template)
         {
             let moved = permutation::DISPLACEMENT | permutation::PARALLAX | permutation::SKIN;
             let key = DrawKey {
@@ -5250,6 +5273,8 @@ impl SceneSettings {
             key.template,
             template::INSTANCED_LIT
                 | template::INSTANCED_STANDARD_MAPS
+                | template::INSTANCED_LIT_LOOKUP
+                | template::INSTANCED_STANDARD_MAPS_LOOKUP
                 | template::SUBSURFACE
                 | template::SUBSURFACE_MAPS
         );
@@ -5951,7 +5976,7 @@ impl MeshBuffers {
 /// they switch from, so a textured mesh keeps them while a probe lights it) and custom
 /// materials' own templates.
 pub(crate) const fn reads_material_maps(template: u32) -> bool {
-    template == template::INSTANCED_STANDARD_MAPS
+    template::is_standard_maps(template)
         || template == template::DECAL_MAPS
         || template == template::LIGHT_MAP_VIEW_MAPS
         || template == template::DEBUG_LIT_CHANNEL_MAPS
@@ -5965,6 +5990,8 @@ const fn cuts_shadows(template: u32) -> bool {
         template,
         template::INSTANCED_LIT
             | template::INSTANCED_STANDARD_MAPS
+            | template::INSTANCED_LIT_LOOKUP
+            | template::INSTANCED_STANDARD_MAPS_LOOKUP
             | template::INSTANCED_UNLIT
             | template::INSTANCED_UNLIT_MAP
     )

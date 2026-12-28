@@ -588,6 +588,7 @@ impl Layout {
                 Drawn::Subsurface => skin_key(skin(pipeline, skinned))?,
                 _ => skin(pipeline, skinned),
             };
+            let pipeline = settings.lookup_key(pipeline, material);
             Some((pipeline, textures, page, mesh, material, group))
         };
         let group_of = |batch: &InstanceBatch| {
