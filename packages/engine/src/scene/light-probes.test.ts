@@ -929,6 +929,7 @@ function fakeLight(
 		flags?: number;
 		destroyedFrame?: number;
 		matrix?: ArrayLike<number>;
+		layerMask?: number;
 	} = {},
 ): Light {
 	const numbers = new Float64Array(C.LIGHT_VALUE_SHADOW_ANGULAR_SIZE + 1);
@@ -956,6 +957,7 @@ function fakeLight(
 	return {
 		destroyedFrame: options.destroyedFrame ?? -1,
 		flags: options.flags ?? C.FLAG_VISIBLE,
+		layerMask: options.layerMask ?? C.LAYERS_DEFAULT,
 		lightKind: kind,
 		numbers,
 		linear: new Float64Array(options.linear ?? [1, 1, 1]),
@@ -1150,8 +1152,9 @@ test('the bake reads point, spot and area lights from the scene’s light object
 	expect(probeLamp(fakeLight(C.LIGHT_KIND_DIRECTIONAL), read)).toBeUndefined();
 });
 
-test('target material reads a mesh’s material and skips multi-material batches', () => {
+test('target material reads a mesh’s material and each part’s material of a batch', () => {
 	const material = fakeMaterial([1, 1, 1]);
+	const second = fakeMaterial([0, 1, 0]);
 	const mesh = {
 		lightingRole: LIGHTING_MESH,
 		material,
@@ -1162,9 +1165,17 @@ test('target material reads a mesh’s material and skips multi-material batches
 	} as unknown as QueryTarget;
 	expect(targetMaterial(single)).toBe(material);
 	const multi = {
+		uses: { materials: [material, second] },
+	} as unknown as QueryTarget;
+	expect(targetMaterial(multi, 0)).toBe(material);
+	expect(targetMaterial(multi, 1)).toBe(second);
+	expect(targetMaterial(multi, 2)).toBeUndefined();
+	expect(targetMaterial(multi, -1)).toBeUndefined();
+	const same = {
 		uses: { materials: [material, material] },
 	} as unknown as QueryTarget;
-	expect(targetMaterial(multi)).toBeUndefined();
+	expect(targetMaterial(same, 0)).toBe(material);
+	expect(targetMaterial(same, 1)).toBe(material);
 	expect(targetMaterial(null)).toBeUndefined();
 });
 
@@ -1337,14 +1348,22 @@ function twoRoomScene(options: { partition: boolean; lamp?: Light; window?: Mate
 
 /** A scene whose rays all hit a sphere of radius 1 around the probe, facing inward. */
 function sphereScene(
-	options: { material?: Material; lamp?: Light; blockShadows?: boolean } = {},
+	options: {
+		material?: Material;
+		materials?: readonly Material[];
+		parts?: readonly number[];
+		lamp?: Light;
+		blockShadows?: boolean;
+	} = {},
 ): Scene {
 	const object = options.material
 		? ({
 				lightingRole: LIGHTING_MESH,
 				material: options.material,
 			} as unknown as QueryTarget)
-		: null;
+		: options.materials
+			? ({ uses: { materials: options.materials } } as unknown as QueryTarget)
+			: null;
 	return {
 		litLights: new Set(options.lamp ? [options.lamp] : []),
 		raycastBatchFaces(
@@ -1368,6 +1387,7 @@ function sphereScene(
 				}
 				hits.distances[s] = 1;
 				if (hits.objects) hits.objects[s] = object;
+				if (hits.parts) hits.parts[s] = options.parts?.[s] ?? 0;
 				hits.points?.set(
 					[
 						(rays[s * 6] as number) + dx,
@@ -1437,6 +1457,112 @@ test('the bake reflects direct light from a local lamp into the grid', () => {
 	expect(live.fixedCoefficients).toBeDefined();
 	l1Irradiance(live.fixedCoefficients!, 0, 0, 1, 0, out);
 	for (let c = 0; c < 3; c++) expect(out[c]).toBeCloseTo(albedo[c]! * (c + 1) * 2 * window, 4);
+});
+
+test('the bake resolves emissive from the hit part of multi-material and same-material batches', () => {
+	const wall = fakeMaterial([0, 0, 0]);
+	const window = fakeMaterial([1, 0.5, 0.25]);
+	const samples = 1024;
+	const options = { box: { min: [0, 0, 0], max: [0.01, 0.01, 0.01] } as const, samples };
+	const windowOnly = bakeProbes(sphereScene({ material: window }), options).finish();
+	expect(windowOnly.coefficients[0]).toBeGreaterThan(0);
+	// A multi-material batch: only front hits on its second part glow.
+	const mixed = Array.from({ length: samples }, (_, s) => (s < samples / 4 ? 1 : 0));
+	const multi = bakeProbes(
+		sphereScene({ materials: [wall, window], parts: mixed }),
+		options,
+	).finish();
+	expect(multi.coefficients[0]).toBeCloseTo((windowOnly.coefficients[0] as number) / 4, 4);
+	// A batch whose two parts share one material counts both parts, not none.
+	const split = Array.from({ length: samples }, (_, s) => s % 2);
+	const same = bakeProbes(
+		sphereScene({ materials: [window, window], parts: split }),
+		options,
+	).finish();
+	expect(same.coefficients[0]).toBeCloseTo(windowOnly.coefficients[0] as number, 4);
+});
+
+test('the bake counts only local lights on the layers it reads', () => {
+	const lamp = fakeLight(
+		C.LIGHT_KIND_POINT,
+		{
+			[C.LIGHT_VALUE_INTENSITY]: 2,
+			[C.LIGHT_VALUE_RANGE]: 10,
+			[C.LIGHT_VALUE_DECAY]: 2,
+		},
+		{ position: [0, 0, 1], layerMask: 2 },
+	);
+	const options = {
+		box: { min: [0, 0, 0], max: [0.01, 0.01, 0.01] } as const,
+		samples: 64,
+		albedo: () => [0.5, 0.5, 0.5] as const,
+	};
+	const left = bakeProbes(sphereScene({ lamp }), { ...options, layers: 1 }).finish();
+	expect(left.coefficients.every((value) => value === 0)).toBe(true);
+	const right = bakeProbes(sphereScene({ lamp }), { ...options, layers: 2 }).finish();
+	expect(right.coefficients[0]).toBeGreaterThan(0);
+	const both = bakeProbes(sphereScene({ lamp }), { ...options, layers: 3 }).finish();
+	expect(both.coefficients[0]).toBeCloseTo(right.coefficients[0] as number, 5);
+});
+
+test('an area light whose center lies behind the surface plane still casts its visibility ray', () => {
+	// The panel stands upright through the plane, with its center half a meter behind it.
+	const lamp = fakeLight(
+		C.LIGHT_KIND_RECT,
+		{
+			[C.LIGHT_VALUE_INTENSITY]: 5,
+			[C.LIGHT_VALUE_RANGE]: 10,
+			[C.LIGHT_VALUE_DECAY]: 0,
+			[C.LIGHT_VALUE_WIDTH]: 1,
+			[C.LIGHT_VALUE_HEIGHT]: 2,
+		},
+		{
+			position: [0, 0, -1.5],
+			matrix: [1, 0, 0, 0, 0, 0, -1, 0, 0, 1, 0, 0, 0, 0, -1.5, 1],
+		},
+	);
+	const planeScene = (blocked: boolean): Scene =>
+		({
+			litLights: new Set([lamp]),
+			raycastBatchFaces(
+				rays: Float32Array,
+				_options: unknown,
+				hits: RaycastBatchHits,
+				backFacing: Uint8Array,
+			) {
+				const count = rays.length / 6;
+				for (let s = 0; s < count; s++) {
+					const ox = rays[s * 6] as number;
+					const oy = rays[s * 6 + 1] as number;
+					const oz = rays[s * 6 + 2] as number;
+					const dx = rays[s * 6 + 3] as number;
+					const dy = rays[s * 6 + 4] as number;
+					const dz = rays[s * 6 + 5] as number;
+					backFacing[s] = 0;
+					if (oz === 0) {
+						const near = dz < -1e-6 ? -1 / dz : -1;
+						hits.distances[s] = near > 0 ? near : -1;
+						if (near > 0) {
+							if (hits.objects) hits.objects[s] = null;
+							if (hits.parts) hits.parts[s] = 0;
+							hits.points?.set([ox + dx * near, oy + dy * near, -1], s * 3);
+							hits.normals?.set([0, 0, 1], s * 3);
+						}
+					} else {
+						hits.distances[s] = blocked ? 0.1 : -1;
+					}
+				}
+			},
+		}) as unknown as Scene;
+	const options = {
+		box: { min: [0, 0, 0], max: [0.01, 0.01, 0.01] } as const,
+		samples: 64,
+		albedo: () => [0.5, 0.5, 0.5] as const,
+	};
+	const clear = bakeProbes(planeScene(false), options).finish();
+	expect(clear.coefficients[0]).toBeGreaterThan(0);
+	const hidden = bakeProbes(planeScene(true), options).finish();
+	expect(hidden.coefficients.every((value) => value === 0)).toBe(true);
 });
 
 test('a lamp behind an occluder sends no bounce light, with or without screen shadows', () => {

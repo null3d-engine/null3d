@@ -2566,6 +2566,7 @@ export interface RaycastBatchHits {
 	instances?: Int32Array;
 	normals?: Float32Array | Float64Array;
 	objects?: (QueryTarget | null)[];
+	parts?: Int32Array;
 	points?: Float32Array | Float64Array;
 }
 

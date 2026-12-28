@@ -3,6 +3,7 @@ import { EngineError } from '../errors/engine-error';
 import { raiseWarning } from '../errors/warn';
 import {
 	FLAG_VISIBLE,
+	LAYERS_DEFAULT,
 	LIGHT_KIND_POINT,
 	LIGHT_KIND_RECT,
 	LIGHT_KIND_SPOT,
@@ -550,8 +551,10 @@ export interface BakeProbesOptions {
 	/** The directions cast from each probe: 8 to 1024, the default 64. */
 	samples?: number;
 	/**
-	 * The layers whose objects the rays meet, as a 32-bit mask like `Object3D.setLayers` takes. The
-	 * default is layer 0. Put leaves, grass and what moves on other layers, so they shade no probe.
+	 * The layers whose objects the rays meet and whose local lights the bake counts, as a 32-bit
+	 * mask like `Object3D.setLayers` takes. The default is layer 0. Put leaves, grass and what
+	 * moves on other layers, so they shade no probe, and put a light on another layer so the bake
+	 * leaves it out.
 	 */
 	layers?: number;
 	/** How far a ray reaches before it counts as the sky, in meters. The default is the box's diagonal. */
@@ -581,10 +584,11 @@ export interface BakeProbesOptions {
 	 * back that share of the environment's light and the direct light of the scene's local lights
 	 * at its normal, as a matte surface does. The bounce sees the whole sky, so the light of a hit
 	 * has no occlusion of its own, unless `liveBounce` is on. The bake counts the direct light of
-	 * the scene's visible point, spot, rectangle and tube lights, with a visibility ray for every
-	 * local light (the center of an area light) so a wall hides its bounce, and the constant
-	 * emissive radiance of standard materials. A glowing surface counts only where a ray from the
-	 * probe reaches its front face, so a wall hides it as well.
+	 * the scene's visible point, spot, rectangle and tube lights on the bake's layers, with a
+	 * visibility ray for every local light (the center of an area light) so a wall hides its
+	 * bounce, and the constant emissive radiance of standard materials, using the hit part's
+	 * material in a multi-part batch. A glowing surface counts only where a ray from the probe
+	 * reaches its front face, so a wall hides it as well.
 	 * A ray whose hit has no color gives no reflected bounce light, so a scene without this bakes
 	 * the probes' sky visibility, validity and the constant emissive radiance of its glowing
 	 * surfaces. `normal` is reused from hit to hit, so copy what you keep, and return the same
@@ -640,6 +644,10 @@ export class LightProbeGridData {
 		readonly liveBounce = false,
 		fixedCoefficients: Float32Array | undefined = undefined,
 	) {
+		if (!liveBounce && fixedCoefficients !== undefined)
+			throw new Error(
+				'a plain light probe grid has no fixed coefficients; fixed bounce needs liveBounce',
+			);
 		this.fixedCoefficients = fixedCoefficients;
 	}
 
@@ -652,6 +660,10 @@ export class LightProbeGridData {
 
 	/** @internal The numbers of the grid's texture. */
 	texels(): Uint16Array {
+		if (!this.liveBounce && this.fixedCoefficients !== undefined)
+			throw new Error(
+				'a plain light probe grid has no fixed coefficients; fixed bounce needs liveBounce',
+			);
 		const [width, height, depth] = gridTexels(this.counts, this.fixedCoefficients !== undefined);
 		const texels = new Uint16Array(width * height * depth * 4);
 		packProbes(
@@ -673,6 +685,10 @@ export class LightProbeGridData {
 	 */
 	toTexture(textures: Textures): Texture {
 		const call = 'LightProbeGridData.toTexture';
+		if (!this.liveBounce && this.fixedCoefficients !== undefined)
+			throw new Error(
+				'a plain light probe grid has no fixed coefficients; fixed bounce needs liveBounce',
+			);
 		const [width, height, depth] = gridTexels(this.counts, this.fixedCoefficients !== undefined);
 		const texture = textures.fromVolumeData(
 			width,
@@ -921,14 +937,15 @@ function quadFormFactor(corners: readonly Vec3[]): number {
 	return Math.max((size * size + sum[2]) / (size + 1), 0);
 }
 
-/** The material that a ray hit draws with, when the target has exactly one. */
-export function targetMaterial(object: QueryTarget | null): Material | undefined {
+/** The material that a ray hit draws with: a mesh's material, or the batch's material of its hit part. */
+export function targetMaterial(object: QueryTarget | null, part = 0): Material | undefined {
 	if (!object) return undefined;
 	if ((object as { lightingRole?: number }).lightingRole === LIGHTING_MESH) {
 		return (object as { material?: Material }).material;
 	}
 	const materials = (object as { uses?: { materials?: readonly Material[] } }).uses?.materials;
-	return materials?.length === 1 ? materials[0] : undefined;
+	if (!materials || part < 0 || part >= materials.length) return undefined;
+	return materials[part];
 }
 
 /** Reads a material's constant emissive radiance in linear RGB, or returns false. */
@@ -1022,6 +1039,7 @@ export class ProbeBake {
 	private readonly normals: Float32Array;
 	private readonly objects: (QueryTarget | null)[];
 	private readonly instances: Int32Array;
+	private readonly parts: Int32Array;
 	private readonly hits: RaycastBatchHits;
 	/** 1 for each ray that met the back of a surface, which means geometry encloses the probe. */
 	private readonly backFacing: Uint8Array;
@@ -1114,11 +1132,13 @@ export class ProbeBake {
 		this.normals = new Float32Array(this.samples * 3);
 		this.objects = new Array<QueryTarget | null>(this.samples).fill(null);
 		this.instances = new Int32Array(this.samples);
+		this.parts = new Int32Array(this.samples);
 		this.backFacing = new Uint8Array(this.samples);
 		this.hits = {
 			distances: this.distances,
 			objects: this.objects,
 			instances: this.instances,
+			parts: this.parts,
 			points: this.points,
 			normals: this.normals,
 		};
@@ -1162,7 +1182,9 @@ export class ProbeBake {
 		this.lampsRead = true;
 		const lights = (this.scene as { litLights?: Iterable<Light> }).litLights;
 		if (!lights) return;
+		const layers = this.options.layers ?? LAYERS_DEFAULT;
 		for (const light of lights) {
+			if (((light.layerMask ?? LAYERS_DEFAULT) & layers) === 0) continue;
 			const lamp = probeLamp(light, this.lampMatrix);
 			if (lamp) this.lamps.push(lamp);
 		}
@@ -1215,9 +1237,8 @@ export class ProbeBake {
 	}
 
 	/**
-	 * Casts a shadow ray from each front hit toward each shadow-casting lamp, and to the center of
-	 * each area light, into one batch for the probe. A hit before the lamp stops that lamp's light
-	 * there.
+	 * Casts a visibility ray from each front hit toward every local light, to the center of an area
+	 * light, into one batch for the probe. A hit before the lamp stops that lamp's light there.
 	 */
 	private castShadowRays(): void {
 		const slots = this.shadowSlots as Int32Array;
@@ -1243,7 +1264,8 @@ export class ProbeBake {
 				const hy = lamp.position[1] - py;
 				const hz = lamp.position[2] - pz;
 				if (!(Math.hypot(hx, hy, hz) < lamp.range)) continue;
-				if (nx * hx + ny * hy + nz * hz <= 0) continue;
+				const area = lamp.kind === LIGHT_KIND_RECT || lamp.kind === LIGHT_KIND_TUBE;
+				if (!area && nx * hx + ny * hy + nz * hz <= 0) continue;
 				const tx = lamp.position[0] - ox;
 				const ty = lamp.position[1] - oy;
 				const tz = lamp.position[2] - oz;
@@ -1327,7 +1349,7 @@ export class ProbeBake {
 				continue;
 			}
 			const object = this.objects[s] as QueryTarget | null;
-			const material = targetMaterial(object);
+			const material = targetMaterial(object, this.parts[s] as number);
 			if (material && materialEmissive(material, this.emitted)) {
 				// A glowing surface sends its emissive radiance directly, without reflecting the sky.
 				this.addRadiance(

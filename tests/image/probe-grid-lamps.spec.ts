@@ -37,6 +37,7 @@ async function draw(page: Page, query: string, variant: string): Promise<Uint8Ar
 
 const PATHS = {
 	'webgpu, High': 'gpu=webgpu&preset=high',
+	'compat, High': 'gpu=compat&preset=high',
 	'webgl2, High': 'gpu=webgl2&preset=high',
 };
 
@@ -61,7 +62,9 @@ for (const [name, query] of Object.entries(PATHS)) {
 	}
 }
 
+// Compatibility mode has no screen-space bounce light, so it is left out of this path.
 for (const [name, query] of Object.entries(PATHS)) {
+	if (name.startsWith('compat')) continue;
 	test(`screen-space bounce light carries a live grid's window bounce further, ${name}`, async ({
 		page,
 	}) => {
@@ -77,5 +80,45 @@ for (const [name, query] of Object.entries(PATHS)) {
 		expect(gridWall).toBeGreaterThan(0.005);
 		expect(gridFloor).toBeLessThan(0.002);
 		expect(bouncedFloor).toBeGreaterThan(0.002);
+	});
+}
+
+for (const [name, query] of Object.entries(PATHS)) {
+	test(`instanced multi-material and same-material batches light a wall, ${name}`, async ({
+		page,
+	}) => {
+		test.setTimeout(240_000);
+		for (const variant of ['instanced', 'instancedSame']) {
+			const off = wallLight(await draw(page, query, `${variant}&off`));
+			const dark = wallLight(await draw(page, query, `${variant}&dark`));
+			const lit = wallLight(await draw(page, query, variant));
+			console.log(
+				`${name} ${variant}: off ${off.toFixed(5)}, dark ${dark.toFixed(5)}, lit ${lit.toFixed(5)}`,
+			);
+			expect(off).toBeLessThan(0.002);
+			expect(dark).toBeLessThan(0.002);
+			expect(lit).toBeGreaterThan(0.005);
+			expect(lit).toBeGreaterThan(dark + 0.005);
+		}
+	});
+}
+
+for (const [name, query] of Object.entries(PATHS)) {
+	test(`a real blocker hides a point light’s bounce from the probe grid, ${name}`, async ({
+		page,
+	}) => {
+		test.setTimeout(240_000);
+		const off = wallLight(await draw(page, query, 'lamp&off'));
+		const open = wallLight(await draw(page, query, 'lamp'));
+		const blockedOff = wallLight(await draw(page, query, 'lamp&block&off'));
+		const blocked = wallLight(await draw(page, query, 'lamp&block'));
+		console.log(
+			`${name} lamp: off ${off.toFixed(5)}, open ${open.toFixed(5)}, blocked off ${blockedOff.toFixed(5)}, blocked ${blocked.toFixed(5)}`,
+		);
+		const openBounce = open - off;
+		const blockedBounce = blocked - blockedOff;
+		expect(openBounce).toBeGreaterThan(0.002);
+		expect(blockedBounce).toBeLessThan(0.001);
+		expect(openBounce - blockedBounce).toBeGreaterThan(0.004);
 	});
 }

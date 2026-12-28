@@ -898,6 +898,32 @@ test('a live grid with fixed bounce writes and reads its second block', () => {
 		new LightProbeGridData(origin, spacing, counts, coefficients, validity, sky, true),
 	);
 	expect(readBakedLight(plain).kind).toBe('probe-grid');
+	// A plain grid refuses fixed coefficients at construction, at texture pack and at write.
+	const plainSky = new Float32Array(probes);
+	expect(
+		() =>
+			new LightProbeGridData(
+				origin,
+				spacing,
+				counts,
+				coefficients,
+				validity,
+				plainSky,
+				false,
+				fixed,
+			),
+	).toThrow('fixed coefficients');
+	const mistaken = new LightProbeGridData(
+		origin,
+		spacing,
+		counts,
+		coefficients,
+		validity,
+		plainSky,
+	);
+	mistaken.fixedCoefficients = fixed;
+	expect(() => mistaken.texels()).toThrow('fixed coefficients');
+	expect(() => writeBakedProbeGrid(mistaken)).toThrow('fixed coefficients');
 	expect(() =>
 		writeBakedProbeGrid(
 			new LightProbeGridData(

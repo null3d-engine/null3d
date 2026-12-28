@@ -372,12 +372,14 @@ export function writeBakedProbeGrid(grid: LightProbeGridData): string {
 		throw new Error(
 			`a grid whose coefficients hold ${grid.coefficients.length} numbers, and ${probes} probes of ${PROBE_FLOATS} need ${probes * PROBE_FLOATS}`,
 		);
+	const fixed = grid.fixedCoefficients;
+	if (fixed && !grid.liveBounce)
+		throw new Error('a plain grid has no fixed coefficients; fixed bounce needs live-bounce');
 	const sky = probes * skyFloats(grid.liveBounce);
 	if (grid.validity.length !== probes || grid.skyVisibility.length !== sky)
 		throw new Error(
 			`a grid whose masks hold ${grid.validity.length} and ${grid.skyVisibility.length} numbers, and ${probes} probes need ${probes} and ${sky}`,
 		);
-	const fixed = grid.fixedCoefficients;
 	if (fixed && fixed.length !== probes * PROBE_FLOATS)
 		throw new Error(
 			`a grid whose fixed coefficients hold ${fixed.length} numbers, and ${probes} probes of ${PROBE_FLOATS} need ${probes * PROBE_FLOATS}`,
