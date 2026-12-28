@@ -14,7 +14,14 @@
 // test that compares live frames sees the whole scene from its first frame on. A live page loads
 // the trees, the town's models and the people in a later residency group, with progressive first
 // maps: the first frame does not wait for them, and their textures upload behind the first view's.
-import { type CloudLayers, defineSketch } from '@null3d/engine';
+import {
+	type CloudLayers,
+	type DirectionalLight,
+	defineSketch,
+	type Environment,
+	type SketchContext,
+	type StarMap,
+} from '@null3d/engine';
 import type { Wind } from '@null3d/wind';
 import type { BounceGrid } from '../../lib/bounce-grid';
 import {
@@ -28,7 +35,7 @@ import {
 } from '../../lib/cinematic';
 import { CAMERA_LAYERS, SUN_LAYERS } from '../../lib/layers';
 import { createShowcaseEffects } from '../../lib/showcase-effects';
-import { createMoods, HOURS, isMood } from '../../lib/stage';
+import { createMoods, HOURS, isMood, type Stage, type StageMap } from '../../lib/stage';
 import { loadStars } from '../../lib/stars';
 import { BIRD_COUNT, createBirds, ROOST_LAMPS } from './birds';
 import { createBounce } from './bounce';
@@ -54,19 +61,20 @@ const DSLR_FOCAL_LENGTH = 50;
 /**
  * The sun's path leans to the south at noon, as it does for a scene north of the equator, with one
  * heading all day: it rises in the east over the bay, crosses the south and sets in the west over
- * the sea. The morning sun lights the town's fronts, and the low evening sun rakes across the square.
+ * the sea. The morning sun lights the town's fronts, and the evening sun rakes across the square.
  */
 const HEADING = 0;
 const SUN_SIDE = 'south' as const;
 
 /**
  * Midday's sun stands as it does in the late morning, so walls, trees and chairs cast shadows with
- * length. Dawn's and Golden's stand low over the sea, so they warm the walls and still reach the
+ * length. Dawn's sun stands over the bay and Golden's over the sea in the west, each clear of the
+ * roofs around the square while still lower than midday, so they warm the walls and reach the
  * beach. Dusk's has just set in the west, so the sky still glows over the place where it went down.
  * The night's moon is still low over the open bay, so its path lies on the water in front of the
  * harbor.
  */
-const SUN_HOUR = { Dawn: 6.7, Midday: 10, Golden: 17.4, Dusk: 18.1, Night: 20 } as const;
+const SUN_HOUR = { Dawn: 8.2, Midday: 10, Golden: 16.2, Dusk: 18.1, Night: 20 } as const;
 
 /** The sun's path: its one heading, its south side and its mood hours, shared with the sun-path test. */
 export const SUN_PATH = {
@@ -507,6 +515,81 @@ const ROUTE = routeShots(params, SHOTS);
 /** The places that the camera's route visits, where the island's people walk as models. */
 const WATCH = ROUTE.map((shot) => shot.position);
 
+/** What the Island stage takes from its caller, beyond the scene and the engine. */
+export interface IslandStageHooks {
+	/** The star map for the night sky; the sky's own loader by default. */
+	starMap?: () => Promise<StarMap>;
+}
+
+/**
+ * Builds the Island's stage and all its mood options. The sketch calls this with its scene, and the
+ * sun and moon path test calls it with stubs, so both use the same path, mood hours and look.
+ */
+export function createIslandStage(
+	ctx: SketchContext,
+	sun: DirectionalLight,
+	sky: Environment | Promise<Environment>,
+	room: StageMap = () => ctx.assets.builtinEnvironment('room'),
+	hooks: IslandStageHooks = {},
+): Stage {
+	let stage: Stage;
+	stage = createMoods(ctx, sun, sky, room, {
+		...SUN_PATH,
+		// The sky of a late summer night over the Mediterranean, with the Milky Way in the south.
+		starScale: 3,
+		starMap: hooks.starMap ?? (() => loadStars(ctx.assets)),
+		starLatitude: 40,
+		sunRightAscension: 160,
+		fogDensity: 0.00005,
+		// The haze lies low over the sea and thins above the hills, so the far water fades into the
+		// sky that it meets and the crowns stay clear.
+		fogHeight: { height: 0, falloff: 0.0005 },
+		// The studio's own haze would hide the island from an opening view hundreds of meters out.
+		studioFog: 0.00006,
+		backgroundFog: Number(params.get('background-fog') ?? 0.1),
+		exposureScale: 4.4,
+		environmentScale: 0.75,
+		sunScale: 1.2,
+		aerialPerspective: 1.5,
+		ozone: 1.6,
+		cloudCoverage: 0.3,
+		clouds: SUMMER_CLOUDS,
+		// The eye sees little color by moonlight, and the lamps keep their own.
+		nightEye: 0.8,
+		exposureAt: {
+			Dawn: 1.2,
+			Golden: 2,
+			Dusk: 4.2,
+			Night: 0.8,
+		},
+		// A clear moon lights the sea's own blue over the dim sky, and the sea then glows. This moon is
+		// weak and almost white, so the sea stays darker than the sky at the horizon and the lamps
+		// lead. The sky's light makes up for a part of it in the town.
+		sunAt: { Night: 0.5 },
+		// The low sun keeps the walls warm, and a little more blue in it leaves blue in the shade and on
+		// the sea. At dawn it also leans to pink, which warms the band at the horizon.
+		sunTintAt: { Dawn: [1.04, 0.96, 1.14], Golden: [0.85, 1, 1.35], Night: [1.55, 1.35, 1] },
+		environmentAt: { Dawn: 1.5, Dusk: 5.5, Night: 1.8 },
+		// A morning haze pales the hills with distance and leaves the near walls clear. It is gray at
+		// dusk, and would cover the last light over the sea.
+		// At noon it would gray the blue sky and the clouds that stand in it.
+		haze: { Dawn: 0.7, Midday: 0.35, Golden: 0.35, Dusk: 0.03 },
+		fogTint: [0.62, 0.88, 1.3],
+		volumetric: {
+			// The stage reads this with each write of the look, so it follows the eased hour.
+			get intensity() {
+				const dark = Math.max(0, stage.lamps - LAMPS_AFTER_DUSK) / (1 - LAMPS_AFTER_DUSK);
+				const lit = SHAFTS.day + (SHAFTS.dawn - SHAFTS.day) * dawnShare(stage.hours);
+				return lit + (SHAFTS.night - lit) * dark;
+			},
+			anisotropy: SHAFTS.anisotropy,
+			distance: SHAFTS.distance,
+		},
+		backdrop: [0.02, 0.025, 0.04],
+	});
+	return stage;
+}
+
 export default defineSketch(async (ctx) => {
 	const { scene, assets, post, page, time } = ctx;
 	const preset = ctx.quality.preset;
@@ -603,60 +686,7 @@ export default defineSketch(async (ctx) => {
 	// moves the sun and the moon across the sky; the other moods hold an hour. The controls and the
 	// camera's route come before the town: they need no part of it, and they post the HUD, so a
 	// visitor gets the controls while the island is still rising.
-	const stage = createMoods(ctx, sun, sky, () => assets.builtinEnvironment('room'), {
-		...SUN_PATH,
-		// The sky of a late summer night over the Mediterranean, with the Milky Way in the south.
-		starScale: 3,
-		starMap: () => loadStars(assets),
-		starLatitude: 40,
-		sunRightAscension: 160,
-		fogDensity: 0.00005,
-		// The haze lies low over the sea and thins above the hills, so the far water fades into the
-		// sky that it meets and the crowns stay clear.
-		fogHeight: { height: 0, falloff: 0.0005 },
-		// The studio's own haze would hide the island from an opening view hundreds of meters out.
-		studioFog: 0.00006,
-		backgroundFog: Number(params.get('background-fog') ?? 0.1),
-		exposureScale: 4.4,
-		environmentScale: 0.75,
-		sunScale: 1.2,
-		aerialPerspective: 1.5,
-		ozone: 1.6,
-		cloudCoverage: 0.3,
-		clouds: SUMMER_CLOUDS,
-		// The eye sees little color by moonlight, and the lamps keep their own.
-		nightEye: 0.8,
-		exposureAt: {
-			Dawn: 1.2,
-			Golden: 2,
-			Dusk: 4.2,
-			Night: 0.8,
-		},
-		// A clear moon lights the sea's own blue over the dim sky, and the sea then glows. This moon is
-		// weak and almost white, so the sea stays darker than the sky at the horizon and the lamps
-		// lead. The sky's light makes up for a part of it in the town.
-		sunAt: { Night: 0.5 },
-		// The low sun keeps the walls warm, and a little more blue in it leaves blue in the shade and on
-		// the sea. At dawn it also leans to pink, which warms the band at the horizon.
-		sunTintAt: { Dawn: [1.04, 0.96, 1.14], Golden: [0.85, 1, 1.35], Night: [1.55, 1.35, 1] },
-		environmentAt: { Dawn: 1.5, Dusk: 5.5, Night: 1.8 },
-		// A morning haze pales the hills with distance and leaves the near walls clear. It is gray at
-		// dusk, and would cover the last light over the sea.
-		// At noon it would gray the blue sky and the clouds that stand in it.
-		haze: { Dawn: 0.7, Midday: 0.35, Golden: 0.35, Dusk: 0.03 },
-		fogTint: [0.62, 0.88, 1.3],
-		volumetric: {
-			// The stage reads this with each write of the look, so it follows the eased hour.
-			get intensity() {
-				const dark = Math.max(0, stage.lamps - LAMPS_AFTER_DUSK) / (1 - LAMPS_AFTER_DUSK);
-				const lit = SHAFTS.day + (SHAFTS.dawn - SHAFTS.day) * dawnShare(stage.hours);
-				return lit + (SHAFTS.night - lit) * dark;
-			},
-			anisotropy: SHAFTS.anisotropy,
-			distance: SHAFTS.distance,
-		},
-		backdrop: [0.02, 0.025, 0.04],
-	});
+	const stage = createIslandStage(ctx, sun, sky);
 	// The lens follows the hour. The vignette eases from its strength by day to its strength by
 	// night. The eye settles around the hour's own brightness, so a dark lane and a bright harbor
 	// come a little closer, and the night stays night.

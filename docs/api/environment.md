@@ -788,7 +788,7 @@ It returns plain values, which the sketch applies to its own objects. Pass its e
 
 A second argument takes `heading`, `noonElevation` and `noonSide`. `heading` turns the sun's path about the up axis. `noonElevation` is the noon sun's height in radians, π/3 by default. `noonSide` sets the side of the sky where the noon sun stands: `'north'`, toward -Z, by default, or `'south'`, toward +Z. A scene north of the equator takes `'south'`.
 
-Two more options turn a [star map](#a-map-of-the-real-stars). `starLatitude` is the latitude whose stars the night shows, in degrees. It leaves the sun's path as it is. The default is the latitude of the sun's path: -30 for the default north side and noon height, or 30 for the south side. `sunRightAscension` is the sun's place among the stars in degrees: 0 in March, 90 in June, 180 in September and 270 in December.
+Two more options turn a [star map](#a-map-of-the-real-stars). `starLatitude` is the latitude whose stars the night shows, in degrees. It leaves the sun's path as it is. The default is the latitude of the sun's path: -30 for the default north side and noon height, or 30 for the south side at that height. `sunRightAscension` is the sun's place among the stars in degrees: 0 in March, 90 in June, 180 in September and 270 in December.
 
 At night the sky is lit from the moon's place, a navy blue, and the sky's sun disc draws the moon. As night falls the sunset's sky fades straight into the moon's sky.
 
