@@ -18,18 +18,9 @@ import {
 	waitForQuiet,
 } from '../lib/effect-cost.ts';
 import { pageResult } from '../lib/page-result.ts';
-import { TIMING_BROWSER } from '../lib/timing-browser.ts';
+import { timingBrowser } from '../lib/timing-browser.ts';
 
-test.use({
-	launchOptions: {
-		...TIMING_BROWSER.launchOptions,
-		args: [
-			...(TIMING_BROWSER.launchOptions.args ?? []),
-			'--disable-frame-rate-limit',
-			'--disable-gpu-vsync',
-		],
-	},
-});
+test.use(timingBrowser('chrome-real-gpu', ['--disable-frame-rate-limit', '--disable-gpu-vsync']));
 
 /** The canvas's size in pixels, and how many times the pixels of a 1600 x 900 window it holds. */
 const WINDOW = { width: 3200, height: 1800 };
