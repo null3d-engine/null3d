@@ -11,9 +11,9 @@ name: CI
 # a fork runs the fork's code with a read-only token: no job reads a secret, and the one job that
 # writes to the repository runs only on a push to main.
 # A checkout can stall: four of them ran 86 to 328 seconds where the same jobs normally take 17
-# to 19, and two jobs were cancelled with their work part-run. Every checkout step carries a
-# five-minute limit, so a stall fails under its own name rather than spending the job's budget
-# and taking every step after it down.
+# to 19, and two jobs were cancelled with their work part-run. Later stalls hung in `git checkout`
+# for more than five minutes. Every checkout step makes a two-minute first attempt and, if it
+# stalls, a five-minute second attempt, so a stall names itself without losing the job's work.
 on:
   push:
     branches: [main]
@@ -86,7 +86,14 @@ jobs:
       docs_only: ${{ steps.docs.outputs.docs_only }}
     steps:
       - uses: actions/checkout@v5
+        timeout-minutes: 2
+        id: checkout
+        continue-on-error: true
+        with:
+          fetch-depth: 2
+      - uses: actions/checkout@v5
         timeout-minutes: 5
+        if: steps.checkout.outcome == 'failure'
         with:
           fetch-depth: 2
       - name: Whether every changed file is documentation
@@ -122,7 +129,14 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
+        timeout-minutes: 2
+        id: checkout
+        continue-on-error: true
+        with:
+          fetch-depth: 0
+      - uses: actions/checkout@v5
         timeout-minutes: 5
+        if: steps.checkout.outcome == 'failure'
         with:
           fetch-depth: 0
       - uses: oven-sh/setup-bun@v2
@@ -158,11 +172,11 @@ jobs:
       HUSKY: "0"
     steps:
       # A checkout can stall on GitHub's side, and every stall seen on the night of 3 November
-      # landed in one of the four jobs that start first. These four take a second attempt and
-      # fail by name on the second, which keeps a stalled checkout from costing the check the
-      # job exists to run. The other jobs keep the single attempt and its five-minute limit.
+      # landed in one of the four jobs that start first. These four take a two-minute first
+      # attempt and a second of five minutes, as every job now does, which keeps a stalled
+      # checkout from costing the check the job exists to run.
       - uses: actions/checkout@v5
-        timeout-minutes: 5
+        timeout-minutes: 2
         id: checkout
         continue-on-error: true
         with:
@@ -270,7 +284,9 @@ jobs:
       HUSKY: "0"
     steps:
       - uses: actions/checkout@v5
-        timeout-minutes: 5
+        timeout-minutes: 2
+        id: checkout
+        continue-on-error: true
         # The image tests' references are most of a checkout, and this job reads none of them. A
         # sparse checkout leaves them out and fetches no file it leaves out.
         with: &without-references
@@ -278,6 +294,10 @@ jobs:
             /*
             !/tests/image/references/
           sparse-checkout-cone-mode: false
+      - uses: actions/checkout@v5
+        timeout-minutes: 5
+        if: steps.checkout.outcome == 'failure'
+        with: *without-references
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: ${{ env.BUN_VERSION }}
@@ -304,7 +324,13 @@ jobs:
       HUSKY: "0"
     steps:
       - uses: actions/checkout@v5
+        timeout-minutes: 2
+        id: checkout
+        continue-on-error: true
+        with: *without-references
+      - uses: actions/checkout@v5
         timeout-minutes: 5
+        if: steps.checkout.outcome == 'failure'
         with: *without-references
       - uses: oven-sh/setup-bun@v2
         with:
@@ -335,11 +361,11 @@ jobs:
       HUSKY: "0"
     steps:
       # A checkout can stall on GitHub's side, and every stall seen on the night of 3 November
-      # landed in one of the four jobs that start first. These four take a second attempt and
-      # fail by name on the second, which keeps a stalled checkout from costing the check the
-      # job exists to run. The other jobs keep the single attempt and its five-minute limit.
+      # landed in one of the four jobs that start first. These four take a two-minute first
+      # attempt and a second of five minutes, as every job now does, which keeps a stalled
+      # checkout from costing the check the job exists to run.
       - uses: actions/checkout@v5
-        timeout-minutes: 5
+        timeout-minutes: 2
         id: checkout
         continue-on-error: true
         with:
@@ -378,7 +404,13 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
+        timeout-minutes: 2
+        id: checkout
+        continue-on-error: true
+        with: *without-references
+      - uses: actions/checkout@v5
         timeout-minutes: 5
+        if: steps.checkout.outcome == 'failure'
         with: *without-references
       - name: Install the pinned Rust toolchain
         run: rustup toolchain install
@@ -424,7 +456,13 @@ jobs:
       HUSKY: "0"
     steps:
       - uses: actions/checkout@v5
+        timeout-minutes: 2
+        id: checkout
+        continue-on-error: true
+        with: *without-references
+      - uses: actions/checkout@v5
         timeout-minutes: 5
+        if: steps.checkout.outcome == 'failure'
         with: *without-references
       - uses: oven-sh/setup-bun@v2
         with:
@@ -554,7 +592,13 @@ jobs:
             limit: 25
     steps:
       - uses: actions/checkout@v5
+        timeout-minutes: 2
+        id: checkout
+        continue-on-error: true
+        with: *without-references
+      - uses: actions/checkout@v5
         timeout-minutes: 5
+        if: steps.checkout.outcome == 'failure'
         with: *without-references
       - name: Find an earlier pass with the same inputs
         id: passed
@@ -661,7 +705,13 @@ jobs:
       HUSKY: "0"
     steps:
       - uses: actions/checkout@v5
+        timeout-minutes: 2
+        id: checkout
+        continue-on-error: true
+        with: *without-references
+      - uses: actions/checkout@v5
         timeout-minutes: 5
+        if: steps.checkout.outcome == 'failure'
         with: *without-references
       - uses: oven-sh/setup-bun@v2
         with:
@@ -729,7 +779,13 @@ jobs:
       HUSKY: "0"
     steps:
       - uses: actions/checkout@v5
+        timeout-minutes: 2
+        id: checkout
+        continue-on-error: true
+        with: *without-references
+      - uses: actions/checkout@v5
         timeout-minutes: 5
+        if: steps.checkout.outcome == 'failure'
         with: *without-references
       - uses: oven-sh/setup-bun@v2
         with:
@@ -771,7 +827,13 @@ jobs:
       shader-entries-folder: ${{ steps.entry-folder.outputs.folder }}
     steps:
       - uses: actions/checkout@v5
+        timeout-minutes: 2
+        id: checkout
+        continue-on-error: true
+        with: *without-references
+      - uses: actions/checkout@v5
         timeout-minutes: 5
+        if: steps.checkout.outcome == 'failure'
         with: *without-references
       - name: Install the pinned Rust toolchain
         run: rustup toolchain install
@@ -875,7 +937,13 @@ jobs:
       HUSKY: "0"
     steps:
       - uses: actions/checkout@v5
+        timeout-minutes: 2
+        id: checkout
+        continue-on-error: true
+        with: *without-references
+      - uses: actions/checkout@v5
         timeout-minutes: 5
+        if: steps.checkout.outcome == 'failure'
         with: *without-references
       - uses: oven-sh/setup-bun@v2
         with:
@@ -933,11 +1001,11 @@ jobs:
       # The size check finds its base in the history. A run on main compares with main's commit
       # before the push, so the growth that landed before never counts against the newest push.
       # A checkout can stall on GitHub's side, and every stall seen on the night of 3 November
-      # landed in one of the four jobs that start first. These four take a second attempt and
-      # fail by name on the second, which keeps a stalled checkout from costing the check the
-      # job exists to run. The other jobs keep the single attempt and its five-minute limit.
+      # landed in one of the four jobs that start first. These four take a two-minute first
+      # attempt and a second of five minutes, as every job now does, which keeps a stalled
+      # checkout from costing the check the job exists to run.
       - uses: actions/checkout@v5
-        timeout-minutes: 5
+        timeout-minutes: 2
         id: checkout
         continue-on-error: true
         with:
@@ -1040,7 +1108,13 @@ jobs:
       HUSKY: "0"
     steps:
       - uses: actions/checkout@v5
+        timeout-minutes: 2
+        id: checkout
+        continue-on-error: true
+        with: *without-references
+      - uses: actions/checkout@v5
         timeout-minutes: 5
+        if: steps.checkout.outcome == 'failure'
         with: *without-references
       - uses: oven-sh/setup-bun@v2
         with:
@@ -1081,11 +1155,11 @@ jobs:
     steps:
       # The check reads the trailers of the commits since the base.
       # A checkout can stall on GitHub's side, and every stall seen on the night of 3 November
-      # landed in one of the four jobs that start first. These four take a second attempt and
-      # fail by name on the second, which keeps a stalled checkout from costing the check the
-      # job exists to run. The other jobs keep the single attempt and its five-minute limit.
+      # landed in one of the four jobs that start first. These four take a two-minute first
+      # attempt and a second of five minutes, as every job now does, which keeps a stalled
+      # checkout from costing the check the job exists to run.
       - uses: actions/checkout@v5
-        timeout-minutes: 5
+        timeout-minutes: 2
         id: checkout
         continue-on-error: true
         with:
@@ -1183,7 +1257,13 @@ jobs:
       NULL3D_SHADER_SHARD: ${{ matrix.shard }}
     steps:
       - uses: actions/checkout@v5
+        timeout-minutes: 2
+        id: checkout
+        continue-on-error: true
+        with: *without-references
+      - uses: actions/checkout@v5
         timeout-minutes: 5
+        if: steps.checkout.outcome == 'failure'
         with: *without-references
       - name: Find an earlier pass with the same inputs
         id: passed
@@ -1289,7 +1369,13 @@ jobs:
       HUSKY: "0"
     steps:
       - uses: actions/checkout@v5
+        timeout-minutes: 2
+        id: checkout
+        continue-on-error: true
+        with: *without-references
+      - uses: actions/checkout@v5
         timeout-minutes: 5
+        if: steps.checkout.outcome == 'failure'
         with: *without-references
       - uses: oven-sh/setup-bun@v2
         with:
@@ -1354,7 +1440,13 @@ jobs:
       HUSKY: "0"
     steps:
       - uses: actions/checkout@v5
+        timeout-minutes: 2
+        id: checkout
+        continue-on-error: true
+        with: *without-references
+      - uses: actions/checkout@v5
         timeout-minutes: 5
+        if: steps.checkout.outcome == 'failure'
         with: *without-references
       - uses: oven-sh/setup-bun@v2
         with:
@@ -1445,9 +1537,19 @@ jobs:
       CITY_TESTS: '\bs6 on '
     steps:
       - uses: actions/checkout@v5
-        timeout-minutes: 5
+        timeout-minutes: 2
+        id: checkout
+        continue-on-error: true
         # The browser tests compare with the references of CI's software GPU alone, so the
         # checkout leaves out the real GPU's.
+        with: &software-gpu-references
+          sparse-checkout: |
+            /*
+            !/tests/image/references/chrome-real-gpu/
+          sparse-checkout-cone-mode: false
+      - uses: actions/checkout@v5
+        timeout-minutes: 5
+        if: steps.checkout.outcome == 'failure'
         with: &software-gpu-references
           sparse-checkout: |
             /*
@@ -1539,7 +1641,13 @@ jobs:
       HUSKY: "0"
     steps:
       - uses: actions/checkout@v5
+        timeout-minutes: 2
+        id: checkout
+        continue-on-error: true
+        with: *software-gpu-references
+      - uses: actions/checkout@v5
         timeout-minutes: 5
+        if: steps.checkout.outcome == 'failure'
         with: *software-gpu-references
       - uses: oven-sh/setup-bun@v2
         with:
@@ -1596,7 +1704,13 @@ jobs:
       HUSKY: "0"
     steps:
       - uses: actions/checkout@v5
+        timeout-minutes: 2
+        id: checkout
+        continue-on-error: true
+        with: *software-gpu-references
+      - uses: actions/checkout@v5
         timeout-minutes: 5
+        if: steps.checkout.outcome == 'failure'
         with: *software-gpu-references
       - uses: oven-sh/setup-bun@v2
         with:
@@ -1669,7 +1783,13 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v5
+        timeout-minutes: 2
+        id: checkout
+        continue-on-error: true
+        with: *without-references
+      - uses: actions/checkout@v5
         timeout-minutes: 5
+        if: steps.checkout.outcome == 'failure'
         with: *without-references
       - uses: oven-sh/setup-bun@v2
         with:
@@ -1737,7 +1857,13 @@ jobs:
       HUSKY: "0"
     steps:
       - uses: actions/checkout@v5
+        timeout-minutes: 2
+        id: checkout
+        continue-on-error: true
+        with: *software-gpu-references
+      - uses: actions/checkout@v5
         timeout-minutes: 5
+        if: steps.checkout.outcome == 'failure'
         with: *software-gpu-references
       - uses: oven-sh/setup-bun@v2
         with:
@@ -1817,7 +1943,13 @@ jobs:
       HUSKY: "0"
     steps:
       - uses: actions/checkout@v5
+        timeout-minutes: 2
+        id: checkout
+        continue-on-error: true
+        with: *software-gpu-references
+      - uses: actions/checkout@v5
         timeout-minutes: 5
+        if: steps.checkout.outcome == 'failure'
         with: *software-gpu-references
       - uses: oven-sh/setup-bun@v2
         with:
@@ -1906,7 +2038,13 @@ jobs:
       HUSKY: "0"
     steps:
       - uses: actions/checkout@v5
+        timeout-minutes: 2
+        id: checkout
+        continue-on-error: true
+        with: *software-gpu-references
+      - uses: actions/checkout@v5
         timeout-minutes: 5
+        if: steps.checkout.outcome == 'failure'
         with: *software-gpu-references
       - uses: oven-sh/setup-bun@v2
         with:
@@ -2027,7 +2165,13 @@ jobs:
       PWTEST_SHARD_WEIGHTS: "48:111:90"
     steps:
       - uses: actions/checkout@v5
+        timeout-minutes: 2
+        id: checkout
+        continue-on-error: true
+        with: *without-references
+      - uses: actions/checkout@v5
         timeout-minutes: 5
+        if: steps.checkout.outcome == 'failure'
         with: *without-references
       - uses: oven-sh/setup-bun@v2
         with:
@@ -2109,7 +2253,13 @@ jobs:
       HUSKY: "0"
     steps:
       - uses: actions/checkout@v5
+        timeout-minutes: 2
+        id: checkout
+        continue-on-error: true
+        with: *without-references
+      - uses: actions/checkout@v5
         timeout-minutes: 5
+        if: steps.checkout.outcome == 'failure'
         with: *without-references
       - uses: oven-sh/setup-bun@v2
         with:
@@ -2193,7 +2343,13 @@ jobs:
       HUSKY: "0"
     steps:
       - uses: actions/checkout@v5
+        timeout-minutes: 2
+        id: checkout
+        continue-on-error: true
+        with: *without-references
+      - uses: actions/checkout@v5
         timeout-minutes: 5
+        if: steps.checkout.outcome == 'failure'
         with: *without-references
       - uses: oven-sh/setup-bun@v2
         with:
@@ -2240,7 +2396,13 @@ jobs:
       HUSKY: "0"
     steps:
       - uses: actions/checkout@v5
+        timeout-minutes: 2
+        id: checkout
+        continue-on-error: true
+        with: *without-references
+      - uses: actions/checkout@v5
         timeout-minutes: 5
+        if: steps.checkout.outcome == 'failure'
         with: *without-references
       - uses: oven-sh/setup-bun@v2
         with:
@@ -2329,9 +2491,19 @@ jobs:
       PREBUILT: none
     steps: &real-browser-steps
       - uses: actions/checkout@v5
-        timeout-minutes: 5
+        timeout-minutes: 2
+        id: checkout
+        continue-on-error: true
         # Real browsers compare with the real GPU's references and their devices' own, never with
         # the software GPU's, which the checkout leaves out.
+        with: &real-browser-checkout
+          sparse-checkout: |
+            /*
+            !/tests/image/references/chromium-swiftshader/
+          sparse-checkout-cone-mode: false
+      - uses: actions/checkout@v5
+        timeout-minutes: 5
+        if: steps.checkout.outcome == 'failure'
         with: &real-browser-checkout
           sparse-checkout: |
             /*
@@ -2432,7 +2604,13 @@ jobs:
       NULL3D_LOAD_PAGES: prebuilt
     steps:
       - uses: actions/checkout@v5
+        timeout-minutes: 2
+        id: checkout
+        continue-on-error: true
+        with: *real-browser-checkout
+      - uses: actions/checkout@v5
         timeout-minutes: 5
+        if: steps.checkout.outcome == 'failure'
         with: *real-browser-checkout
       - uses: oven-sh/setup-bun@v2
         with:
@@ -2503,7 +2681,12 @@ jobs:
       HUSKY: "0"
     steps:
       - uses: actions/checkout@v5
+        timeout-minutes: 2
+        id: checkout
+        continue-on-error: true
+      - uses: actions/checkout@v5
         timeout-minutes: 5
+        if: steps.checkout.outcome == 'failure'
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: ${{ env.BUN_VERSION }}
