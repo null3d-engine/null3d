@@ -231,6 +231,11 @@ const CREEK_SCALE_SIZE = [320, 279] as const;
  * passes them unseen.
  */
 const CREEK_WATER_SIZE = [640, 360] as const;
+/**
+ * The lighting kinds the Creek pictures do not use, left out of their shaders on SwiftShader so
+ * the software GPU compiles and draws fewer variants. The real GPU draws the full scene.
+ */
+const CREEK_SOFTWARE_LEAVE_OUT = 'leave-out=area_lights,screen_reflections,shadow_catcher';
 
 /**
  * The volumetric fog: the sun's rays between the pillars, and the street lamps' cones at night with
@@ -4562,7 +4567,7 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		sketch: 'examples/showcase/creek/sketch.ts?render-scale=0.75',
 		size: CREEK_SCALE_SIZE,
 		hold: 0.5,
-		swiftShaderSwitches: ['preset=low'],
+		swiftShaderSwitches: ['preset=low', CREEK_SOFTWARE_LEAVE_OUT],
 		timeoutSeconds: 300,
 	},
 	{
@@ -4570,7 +4575,7 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		sketch: 'examples/showcase/creek/sketch.ts?render-scale=0.75',
 		size: CREEK_SCALE_SIZE,
 		hold: 17,
-		swiftShaderSwitches: ['preset=low'],
+		swiftShaderSwitches: ['preset=low', CREEK_SOFTWARE_LEAVE_OUT],
 		timeoutSeconds: 300,
 	},
 	// The Creek's water from just above the stream, looking along it, so its surface fills the
@@ -4581,7 +4586,7 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		sketch: 'examples/showcase/creek/sketch.ts?water-close',
 		size: CREEK_WATER_SIZE,
 		hold: 0.5,
-		swiftShaderSwitches: ['preset=low'],
+		swiftShaderSwitches: ['preset=low', CREEK_SOFTWARE_LEAVE_OUT],
 		timeoutSeconds: 300,
 	},
 	// The hero demo at both tile sizes. The car stands in the same place and its shadow falls the
