@@ -113,10 +113,9 @@ const GATHER_RADIUS: f32 = 48.0;
 /// The share of the screen over which the light fades toward its edges.
 const EDGE_FADE: f32 = 0.1;
 
-/// The denoise's radius in texels of the steps, and how far from a surface's plane it still takes a
-/// tap, as a share of the surface's distance from the camera: ambient occlusion's own share
-/// (`SURFACE_PLANE` in `ao.wgsl`), which keeps light on its own surface.
-const DENOISE_RADIUS: f32 = 4.0;
+/// How far from a surface's plane the denoise still takes a tap, as a share of the surface's
+/// distance from the camera: ambient occlusion's own share (`SURFACE_PLANE` in `ao.wgsl`), which
+/// keeps light on its own surface.
 const SURFACE_PLANE: f32 = 0.01;
 /// The power that a tap's normal alignment is raised to: stronger than the occlusion's, so light
 /// does not bend around a corner.
@@ -721,7 +720,7 @@ fn blocks(
             frame.bounce.max_distance.max(1e-3),
             BIAS,
         ],
-        shape: [EDGE_FADE, DENOISE_RADIUS, SURFACE_PLANE, NORMAL_POWER],
+        shape: [EDGE_FADE, 0.0, SURFACE_PLANE, NORMAL_POWER],
         copy: [
             canvas.0.max(1) as f32,
             canvas.1.max(1) as f32,
@@ -732,8 +731,7 @@ fn blocks(
         vignette: [0.0; 4],
     };
     let mut blocks = [block; STEPS];
-    // The estimate takes the tone mapping code in the denoise's field of the trace's block, which
-    // the trace leaves.
+    // The estimate alone takes the tone mapping code.
     if let Some(estimate) = frame.estimate {
         blocks[0].shape[1] = estimate.curve as f32;
         blocks[0].vignette = estimate.vignette;
@@ -961,7 +959,12 @@ mod tests {
             .expect("bounce.wgsl holds the denoise");
         assert!(denoise.contains("abs(dot(center - position_at(at), normal))"));
         assert!(denoise.contains("let plane_reach = settings.shape.z * -center.z;"));
-        assert!(denoise.contains("let weight = plane_weight * normal_weight;"));
+        assert!(denoise.contains("* plane_weight * normal_weight;"));
+        // Every texel of the square counts: a pattern with gaps copies one bright texel as dots.
+        assert!(denoise.contains("tap < DENOISE_SIDE * DENOISE_SIDE; tap++"));
+        assert!(
+            denoise.contains("vec2i(tap % DENOISE_SIDE, tap / DENOISE_SIDE) - DENOISE_SIDE / 2")
+        );
         assert!(!denoise.contains("- depth)"));
         let occlusion = include_str!("../../null3d-shaders/wgsl/ao.wgsl");
         assert!(occlusion.contains(&format!("const SURFACE_PLANE: f32 = {SURFACE_PLANE};")));

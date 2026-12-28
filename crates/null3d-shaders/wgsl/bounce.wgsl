@@ -9,8 +9,8 @@
 //   weighted by the cosine of its direction and by how bright it is. The texel writes the mean
 //   light, times pi, and in alpha the share of the disk that found a surface. The environment's
 //   light keeps the rest.
-// - `denoise` blurs the traced light over a disk of taps that keeps to the texel's own surface, by
-//   each tap's distance from its plane and its normal, as the ambient occlusion denoise does. The
+// - `denoise` blurs the traced light over a square of texels that keeps to the texel's own surface,
+//   by each tap's distance from its plane and its normal, as the ambient occlusion denoise does. The
 //   opaque pass then reads the result through the same four depth-weighted texels that it reads the
 //   occlusion from, so the light reaches each pixel of the scene at its own surface.
 //
@@ -39,8 +39,8 @@ struct Settings {
     /// steps. z: the farthest that a sampled surface may lie, in meters. w: how near the texel a
     /// sampled surface must lie to send nothing, in meters.
     ray: vec4f,
-    /// x: the share of the screen over which the light fades toward its edges. y: the denoise's
-    /// radius in texels of the steps. z: how far from a surface's plane the denoise still takes a
+    /// x: the share of the screen over which the light fades toward its edges. y: the tone mapping
+    /// code that the estimate undoes. z: how far from a surface's plane the denoise still takes a
     /// tap, as a share of the surface's distance from the camera. w: the power that a tap's normal
     /// alignment is raised to.
     shape: vec4f,
@@ -66,9 +66,8 @@ struct Settings {
 @group(0) @binding(4) var surfaces: texture_2d<f32>;
 
 const PI: f32 = 3.141592653589793;
-/// The taps of the denoise's disk, and its rings, as ambient occlusion's denoise uses them.
-const DENOISE_TAPS: i32 = 24;
-const DENOISE_RINGS: f32 = 3.0;
+/// The side of the square of texels that the denoise averages, as ambient occlusion's denoise does.
+const DENOISE_SIDE: i32 = 5;
 /// The golden angle, which turns each ray's azimuth from the one before it and each texel's set
 /// from its neighbors'.
 const GOLDEN: f32 = 2.39996323;
@@ -324,7 +323,7 @@ fn unmapped(shown: f32, curve: u32) -> f32 {
 /// at the top step stands for any light. The vignette of each sample is undone, and a surface's
 /// diffuse share counts as all of its unreflected light, as no prepass names it. The trace's mean
 /// of its samples, each weighted, lies at or below their largest, so the estimate takes the
-/// largest. The tone mapping code comes in the block's spare `shape.y`.
+/// largest. The tone mapping code comes in `shape.y`.
 @fragment
 fn estimate(@builtin(position) position: vec4f) -> @location(0) vec4f {
     let texel = corner_texel(position);
@@ -361,14 +360,10 @@ fn estimate(@builtin(position) position: vec4f) -> @location(0) vec4f {
     return vec4f(limit_hdr(vec3f(PI * light * clearest)), found / f32(samples) * gather.inside);
 }
 
-/// The denoise's taps on a disk of `rings` rings around the center, three.js's Poisson pattern.
-fn disk_tap(index: i32, rings: f32) -> vec2f {
-    let ring = floor(sqrt(f32(index) + 0.5));
-    let share = (ring + 0.5) / rings;
-    let angle = f32(index) * GOLDEN;
-    return vec2f(cos(angle), sin(angle)) * share;
-}
-
+/// The denoise averages every texel of a square around the texel, with weights that fall to the
+/// square's edge. A pattern of taps with gaps between them would copy one very bright texel, such as
+/// one whose sample found a lamp, as a patch of dots. The falling weights keep such a texel from
+/// showing as a hard block.
 @fragment
 fn denoise(@builtin(position) position: vec4f) -> @location(0) vec4f {
     let texel = corner_texel(position);
@@ -387,11 +382,13 @@ fn denoise(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var sum = held.rgb;
     var share = held.a;
     var total = 1.0;
-    let radius = max(1.0, settings.shape.y);
     let plane_reach = settings.shape.z * -center.z;
-    for (var tap = 0; tap < DENOISE_TAPS; tap++) {
-        let offset = vec2i(round(disk_tap(tap, DENOISE_RINGS) * radius));
-        let at = clamp(texel + offset, vec2i(0), vec2i(settings.corners.zw) - 1);
+    for (var tap = 0; tap < DENOISE_SIDE * DENOISE_SIDE; tap++) {
+        let offset = vec2i(tap % DENOISE_SIDE, tap / DENOISE_SIDE) - DENOISE_SIDE / 2;
+        let at = texel + offset;
+        if all(offset == vec2i(0)) || any(at < vec2i(0)) || any(at >= vec2i(settings.corners.zw)) {
+            continue;
+        }
         // The far plane holds no surface, and so no light.
         if depth_at(at) <= 0.0 {
             continue;
@@ -402,7 +399,8 @@ fn denoise(@builtin(position) position: vec4f) -> @location(0) vec4f {
             continue;
         }
         let normal_weight = pow(max(dot(normal, normal_at(at)), 0.0), settings.shape.w);
-        let weight = plane_weight * normal_weight;
+        let near = 1.0 - vec2f(abs(offset)) / f32(DENOISE_SIDE / 2 + 1);
+        let weight = near.x * near.y * plane_weight * normal_weight;
         let found = textureLoad(source, vec2i(at.x, turned(at.y, settings.extents.w)), 0, 0);
         sum += found.rgb * weight;
         share += found.a * weight;

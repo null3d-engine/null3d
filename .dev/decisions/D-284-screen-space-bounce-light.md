@@ -75,7 +75,7 @@ samples a spiral disk around each texel. The disk spans 48 texels of the grid ei
 under it. It is narrow enough that the wall's color does not spread across the surface it lands on
 as a haze. The trace keeps the samples whose surface lies in the texel's hemisphere, weighted by
 the cosine of their direction.
-The denoise blurs that light over 24 taps in a disk of 4 texels. Each tap keeps to the
+The denoise blurs that light over the 5 x 5 texels around the texel. Each tap keeps to the
 texel's own surface, by its distance from that surface's plane and its normal. This is the filter
 that ambient occlusion's denoise already applies to its occlusion. The opaque pass reads the light
 through the four depth-weighted texels that it reads the occlusion from. The light therefore
@@ -110,8 +110,8 @@ The figures are in "Figures", from the cost page and the image test.
 1. **The light draws from the frame before's color.** A sample takes the color that the frame
    before showed at its surface. The light is therefore one frame behind, as screen-space
    reflections are.
-2. **The denoise is spatial.** The tap disk weights depth and normal, as ambient occlusion's
-   denoise does. The still-camera accumulation and the temporal resolve are not used.
+2. **The denoise is spatial.** The square of taps weights the distance from the surface's plane and
+   the normal, as ambient occlusion's denoise does. The still-camera accumulation and the temporal resolve are not used.
 3. **The light takes three quarters of its share of the ambient light.** The screen disk gives the
    surfaces beside a texel more of its samples than their solid angle would. The full share then
    lights a floor beside a colored wall more than the baked reference does. The three quarters
@@ -222,16 +222,19 @@ no albedo from the panel or the floor. The bake's box stays neutral at 0.06 and 
 red-minus-green on WebGPU and WebGL2, where the build before the term read 11.57 and 10.12 on the
 box; with the term it reads 0.11 and 0.06. The four-level match and the moved share hold.
 
-## Addendum: the denoise keeps to the surface's plane
+## Addendum: the denoise keeps to the surface's plane and leaves no gaps
 
 The decision says that each tap keeps to its surface by the distance from that surface's plane. The
 shader took each tap by the gap in depth instead, with a limit of 3 per cent. On a floor seen at a
 low angle, the next rows of texels lie deeper than that on the same plane, so the denoise dropped
-them. Each texel then kept the noise of its four samples as an orange or red speck, which
-`spot-shadows` shows at the far edge of its light since WebGPU's High draws the bounce light there.
+them. Each texel then kept the noise of its four samples as an orange or red speck. `spot-shadows`
+shows them at the far edge of its light, and `demo-walk-and-fly` on the floor by its torches.
 
 The denoise now takes a tap by its distance from the plane, within 1 per cent of the surface's
-distance from the camera, as ambient occlusion's denoise does. On SwiftShader's WebGPU, the pixels of
-`spot-shadows-intensity-none` whose bounce light stands more than 8 levels over the median of the
-5 x 5 pixels around them fell from 299 to 75, and almost all of those left lie on the ball, the post and the boxes.
-`fog-linear` and `asset-scene` move by at most 8 and 6 levels.
+distance from the camera, as ambient occlusion's denoise does.
+
+That alone made the exposure scene worse. The 24 taps lay on a disk with gaps between them, so a
+texel whose sample found the scene's lamp, 12 times as bright as white, came back as a patch of
+dots. The depth limit had hidden most of that patch. The denoise now averages all 5 x 5 texels, with
+weights that fall to the square's edge. It reads as many texels as before. A square of 7 x 7 looked
+almost the same for twice the reads.
