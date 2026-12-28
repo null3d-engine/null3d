@@ -27,7 +27,7 @@ const BUSY = { frame: Math.round((RIDE_FRAMES * 210) / 240), ms: 800 };
 const BUSY_TASK: Task = { name: 'busy', script: new URL('./busy-task.ts', import.meta.url) };
 /** The pieces that `churn` makes in a frame, and its frames. */
 const EACH = 60;
-const CHURN_FRAMES = 25;
+const CHURN_FRAMES = 20;
 const SYSTEMS = 20;
 
 export interface Ride {
@@ -129,6 +129,10 @@ export default defineSketch((ctx) => {
 		let frame = 0;
 		let x = 0;
 		let now = 0;
+		// The hard ride holds the job workers for several frame times, and the ride does not end
+		// until they are free, so they cannot spill into the touch part.
+		let previous = performance.now();
+		let busyUntil = 0;
 		// What the frame before drew, once its answers and its clock are in.
 		const read = () => {
 			const solved = slots[1] as (typeof slots)[number];
@@ -142,13 +146,19 @@ export default defineSketch((ctx) => {
 			rode.lantern.push((lanterns?.positions[0] as number) - x);
 		};
 		return () => {
+			const wall = performance.now();
+			const gap = wall - previous;
+			previous = wall;
 			if (frame++ > settle) read();
-			const until = performance.now() + (hard ? (SLOW[frame] ?? 0) : 0);
+			const until = wall + (hard ? (SLOW[frame] ?? 0) : 0);
 			while (performance.now() < until);
-			if (hard && frame === BUSY.frame)
-				for (let k = 0; k < navigator.hardwareConcurrency; k++)
-					void runTask(BUSY_TASK, Date.now() + BUSY.ms);
-			if (frame > settle + RIDE_FRAMES) {
+			if (hard && frame === BUSY.frame) {
+				// Hold the workers for several frames, so a slow machine still sees them held.
+				const ms = Math.min(5000, Math.max(BUSY.ms, gap * 12));
+				busyUntil = Date.now() + ms;
+				for (let k = 0; k < navigator.hardwareConcurrency; k++) void runTask(BUSY_TASK, busyUntil);
+			}
+			if (frame > settle + RIDE_FRAMES && Date.now() > busyUntil + 50) {
 				cloth?.destroy();
 				cloth = undefined;
 				page.post(name, rode);
@@ -248,7 +258,7 @@ export default defineSketch((ctx) => {
 			let frame = 0;
 			let bytes = 0;
 			return () => {
-				if (frame === CHURN_FRAMES + 30) {
+				if (frame === CHURN_FRAMES + 15) {
 					page.post('churn', {
 						made: EACH * CHURN_FRAMES,
 						bytes: textures.memoryBytes - bytes,

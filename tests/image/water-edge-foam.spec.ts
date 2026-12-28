@@ -53,7 +53,9 @@ async function edges(
 ): Promise<Edges> {
 	const height = (width * 9) / 16;
 	const sketch = encodeURIComponent(`/tests/pages/sketches/water-edge-foam-sketch.ts${view}`);
-	await page.goto(`image.html?gpu=${gpu}&hold=${moment}&size=${width}x${height}&sketch=${sketch}`);
+	await page.goto(
+		`image.html?gpu=${gpu}&preset=${PRESET}&hold=${moment}&size=${width}x${height}&sketch=${sketch}`,
+	);
 	const result = await pageResult<ImageResult>(page, PAGE_MS);
 	expect(result.error).toBeUndefined();
 	const rgba = Buffer.from(result.pixels, 'base64');
@@ -75,8 +77,9 @@ async function edges(
 
 const mean = (values: readonly number[]) => values.reduce((sum, v) => sum + v, 0) / values.length;
 
-/** The paths: the software GPU runs the WebGL2 path, where the shared water shader draws for its slower frames. */
-const TIERS = SOFTWARE_GPU ? (['webgl2'] as const) : (['webgpu', 'compat', 'webgl2'] as const);
+const TIERS = ['webgpu', 'compat', 'webgl2'] as const;
+/** The software GPU uses the lighter preset, whose water draws the same add-on. */
+const PRESET = SOFTWARE_GPU ? 'low' : 'high';
 
 for (const gpu of TIERS)
 	for (const width of WIDTHS) {

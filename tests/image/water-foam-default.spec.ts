@@ -39,6 +39,7 @@ async function draw(page: Page, tier: Tier, query: string): Promise<Buffer> {
 	const url = new URL(manifestRun('water-fall', tier, 'pipelined').path, 'http://localhost');
 	url.searchParams.set('size', `${WIDTH}x${HEIGHT}`);
 	url.searchParams.set('sketch', `/tests/pages/sketches/water-foam-default-sketch.ts${query}`);
+	if (SOFTWARE_GPU) url.searchParams.set('preset', 'low');
 	const result = await loadResult(page, `${url.pathname}${url.search}`, PAGE_MS);
 	expect(result.ok ? [] : [failureText(result)]).toEqual([]);
 	return Buffer.from(result.pixels as string, 'base64');
@@ -141,7 +142,8 @@ for (const tier of ['webgpu', 'webgl2', 'compat'] as const) {
 			async ({ page }) => {
 				test.setTimeout(2 * (1 + group.length) * PAGE_MS);
 				const slow = await foam(page, SPEEDS[0]);
-				const rest = await Promise.all(group.map((speed) => foam(page, speed)));
+				const rest: number[] = [];
+				for (const speed of group) rest.push(await foam(page, speed));
 				const seen = [
 					`${slow.toFixed(2)} at ${SPEEDS[0]} m/s`,
 					...rest.map((value, i) => `${value.toFixed(2)} at ${group[i]} m/s`),

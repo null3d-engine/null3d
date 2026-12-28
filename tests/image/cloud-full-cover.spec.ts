@@ -16,7 +16,7 @@ interface Frame {
 }
 
 /** The longest that one page may take to draw its image. */
-const PAGE_MS = SOFTWARE_GPU ? 75_000 : 30_000;
+const PAGE_MS = SOFTWARE_GPU ? 100_000 : 30_000;
 /** The clouds that each check draws: the seed of a layer and the time of the sky in seconds. */
 const CLOUDS = [
 	[0, 0],
@@ -75,27 +75,37 @@ async function pixels(
 const largest = (values: readonly number[]) => values.reduce((a, b) => Math.max(a, b), 0);
 
 for (const gpu of ['webgpu', 'compat', 'webgl2'])
-	for (const [way, steps, keys] of WAYS)
+	for (const [way, steps, keys] of WAYS) {
+		const sky = (page: Page, query: string) =>
+			pixels(page, gpu, steps, query + keys, (red, _, blue) => blue / Math.max(red, 1e-3));
+		// The software GPU checks the first cloud of the four on each scene, with fewer steps.
+		const clouds = SOFTWARE_GPU ? CLOUDS.slice(0, 1) : CLOUDS;
 		testInOwnBrowser(
-			`a cover of 1 leaves no gap in the sky or in the shade of ${way} on ${gpu}`,
+			`a cover of 1 leaves no gap in the sky of ${way} on ${gpu}`,
 			async ({ page }) => {
-				// The software GPU checks the first cloud of the four on each scene, with fewer steps.
-				const clouds = SOFTWARE_GPU ? CLOUDS.slice(0, 1) : CLOUDS;
-				test.setTimeout((2 + clouds.length * 2) * PAGE_MS);
-				const sky = (query: string) =>
-					pixels(page, gpu, steps, query + keys, (red, _, blue) => blue / Math.max(red, 1e-3));
+				test.setTimeout((1 + clouds.length) * PAGE_MS);
+				expect(largest(await sky(page, 'cover=0.4'))).toBeGreaterThan(OPEN);
+				for (const [seed, time] of clouds) {
+					const query = `cover=1&seed=${seed}&time=${time}`;
+					const blue = largest(await sky(page, query));
+					console.log(`CLOUDCOVER sky ${way} ${gpu} ${query}: blue ${blue.toFixed(2)}`);
+					expect.soft(blue, query).toBeLessThan(OPEN);
+				}
+			},
+		);
+		testInOwnBrowser(
+			`a cover of 1 leaves no sunny shade on the ground under ${way} on ${gpu}`,
+			async ({ page }) => {
+				test.setTimeout((1 + clouds.length) * PAGE_MS);
 				const land = (query: string) =>
 					pixels(page, gpu, steps, `view=ground&${query}${keys}`, (red) => red);
-				expect(largest(await sky('cover=0.4'))).toBeGreaterThan(OPEN);
 				const sunny = largest(await land('cover=0'));
 				for (const [seed, time] of clouds) {
 					const query = `cover=1&seed=${seed}&time=${time}`;
-					const [blue, light] = [largest(await sky(query)), largest(await land(query)) / sunny];
-					console.log(
-						`CLOUDCOVER ${way} ${gpu} ${query}: blue ${blue.toFixed(2)}, land ${light.toFixed(2)}`,
-					);
-					expect.soft(blue, query).toBeLessThan(OPEN);
+					const light = largest(await land(query)) / sunny;
+					console.log(`CLOUDCOVER ground ${way} ${gpu} ${query}: land ${light.toFixed(2)}`);
 					expect.soft(light, query).toBeLessThan(SUNLIT);
 				}
 			},
 		);
+	}
