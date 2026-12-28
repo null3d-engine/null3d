@@ -48,6 +48,12 @@ const FASTEST = SOFTWARE_GPU ? 8 : 6;
 /** The least movement of a frame that counts as one, in meters, above what rounding makes. */
 const LEAST_MOVE = 1e-5;
 /**
+ * The most frames of the steady ride in which the lantern may stand still, as a share. On the
+ * software GPU a loaded run left 10 of 50 frames still, while a lantern that only moves on solver
+ * answers left 23 of 50; a real GPU stays under a fifth.
+ */
+const LANT_STILL = SOFTWARE_GPU ? 0.3 : 0.2;
+/**
  * The least frames of the hard ride that wait for the late workers. The software GPU's slow frames
  * leave fewer of them, and the next frames still test that the late answers throw nothing about.
  */
@@ -111,7 +117,11 @@ for (const [path, isolated] of [
 			expect(fastest(steady), 'the steady ride').toBeLessThan(FASTEST);
 			expect(fastest(ride), 'the hard ride').toBeLessThan(FASTEST);
 			// A lantern moves in about every frame, as its rope does, and not once for each solver step.
-			expect(still(steady.lantern)).toBeLessThan(0.2 * steady.lantern.length);
+			const lanternStill = still(steady.lantern);
+			expect(
+				lanternStill,
+				`${lanternStill} of ${steady.lantern.length} lantern frames stood still`,
+			).toBeLessThan(LANT_STILL * steady.lantern.length);
 			for (const { lantern } of [steady, ride])
 				expect(Math.max(...lantern.map(Math.abs))).toBeLessThan(0.7);
 			expect(ride.born).toBe(NO_LEAN);

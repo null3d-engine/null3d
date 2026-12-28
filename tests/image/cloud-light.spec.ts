@@ -23,8 +23,14 @@ const [FULL_WIDTH, FULL_HEIGHT] = [640, 360];
 const SIZE = SOFTWARE_GPU ? ([320, 180] as const) : ([FULL_WIDTH, FULL_HEIGHT] as const);
 /** The cloud steps of the march. */
 const STEPS = SOFTWARE_GPU ? 16 : 32;
-/** The longest that one page may take to draw its image. Two-page tests keep their limit at 300 s. */
-const PAGE_MS = 150_000;
+/** The longest that one page may take to draw its image. */
+const PAGE_MS = 140_000;
+/**
+ * The margin over each page's wait in a test limit, so the page's own timeout is reported before the
+ * test closes its browser; two-page limits stay at 300 s.
+ */
+const PAGE_MARGIN_MS = 10_000;
+const TEST_MS = PAGE_MS + PAGE_MARGIN_MS;
 
 interface Picture {
 	reds: Uint8Array;
@@ -81,7 +87,7 @@ for (const gpu of ['webgpu', 'compat', 'webgl2']) {
 	testInOwnBrowser(
 		`a gray deck at noon has no patches with hard edges on ${gpu}`,
 		async ({ page }) => {
-			test.setTimeout(PAGE_MS);
+			test.setTimeout(TEST_MS);
 			expect(await jumps(page, gpu, 'deck', 300 / 360, 8)).toBeLessThan(
 				Math.round(100 * areaOf('deck')),
 			);
@@ -91,7 +97,7 @@ for (const gpu of ['webgpu', 'compat', 'webgl2']) {
 	testInOwnBrowser(
 		`a sun on the horizon draws no bright patches on dark clouds on ${gpu}`,
 		async ({ page }) => {
-			test.setTimeout(PAGE_MS);
+			test.setTimeout(TEST_MS);
 			expect(await jumps(page, gpu, 'horizon', 200 / 360, 24)).toBeLessThan(
 				Math.round(1000 * areaOf('horizon')),
 			);
@@ -101,7 +107,7 @@ for (const gpu of ['webgpu', 'compat', 'webgl2']) {
 	testInOwnBrowser(
 		`the base of a tower ends softly, with no cut line, on ${gpu}`,
 		async ({ page }) => {
-			test.setTimeout(PAGE_MS);
+			test.setTimeout(TEST_MS);
 			const picture = await reds(page, gpu, 'base');
 			// The two rows keep their share of the picture's height, and a cut line's count scales
 			// with the picture's width.
@@ -117,7 +123,7 @@ for (const gpu of ['webgpu', 'compat', 'webgl2']) {
 	testInOwnBrowser(
 		`the order of two layers that overlap changes nothing on ${gpu}`,
 		async ({ page }) => {
-			test.setTimeout(2 * PAGE_MS);
+			test.setTimeout(2 * TEST_MS);
 			const [one, other] = [
 				(await reds(page, gpu, 'low-first')).reds,
 				(await reds(page, gpu, 'high-first')).reds,
@@ -129,7 +135,7 @@ for (const gpu of ['webgpu', 'compat', 'webgl2']) {
 	);
 
 	testInOwnBrowser(`a third layer high above shades the lowest on ${gpu}`, async ({ page }) => {
-		test.setTimeout(2 * PAGE_MS);
+		test.setTimeout(2 * TEST_MS);
 		const pair = mean((await reds(page, gpu, 'pair')).reds);
 		const third = mean((await reds(page, gpu, 'third')).reds);
 		console.log(
@@ -141,7 +147,7 @@ for (const gpu of ['webgpu', 'compat', 'webgl2']) {
 	testInOwnBrowser(
 		`a thin sheet between two layers keeps the shade of the upper one on ${gpu}`,
 		async ({ page }) => {
-			test.setTimeout(2 * PAGE_MS);
+			test.setTimeout(2 * TEST_MS);
 			const under = mean((await reds(page, gpu, 'over-sheet')).reds);
 			const without = mean((await reds(page, gpu, 'sheet')).reds);
 			console.log(
