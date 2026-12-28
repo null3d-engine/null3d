@@ -122,8 +122,9 @@ and no cloud structure in the haze.
   per pixel and would miss the tables' multiple scattering.
 - The coefficient march runs in the vertical plane through the sun while the sun's light reaches
   the camera, and through the moon when the sun is below the air and the moon lights the sky. A
-  test asserts that the moon-plane result differs from a sun-plane march by more than 0.002, so
-  the old selection that always took the sun's plane fails it.
+  test asserts that the chosen moon-plane result differs from a sun-plane march by more than
+  0.002; the measured difference is 0.00282, while the planted old sun-plane selection gives 0
+  and fails it.
 - Only missing light phases are evaluated: a sun or moon with no light skips its two phase terms.
 - The lit fog reads the cloud shadow map at each cell where it reaches, replacing the mean. This
   makes the same four map reads the mean already made; no read is added. Rejected: keeping the
