@@ -174,5 +174,6 @@ and no cloud structure in the haze.
   `demo-creek`, `demo-island`, `creek-render-scale-opening`, `creek-render-scale-route` and
   `script-demo-island` (turned, walked and closer): 19 pictures.
 - The cost page `tests/image/fog-sky-cost.spec.ts` measures the sky colour's arithmetic, with the
-  figures and quiet-window caveat above. The SwiftShader reference set for the 19 changed pictures
-  is still owed from a CI drawn run; the Linux Firefox set holds none of these tests.
+  figures and quiet-window caveat above. CI drawn run 52192830695 supplied 10 of the SwiftShader
+  references for the changed pictures; 7 references remain owed from a later CI drawn run, and the
+  Linux Firefox set holds none of these tests.

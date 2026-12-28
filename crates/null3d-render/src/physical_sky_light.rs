@@ -1294,7 +1294,7 @@ mod tests {
         }
         eprintln!("MOONPLANE plane {plane} worst {worst}");
         assert!(
-            plane > 0.001,
+            plane > 0.002,
             "the moon's march plane changes the coefficients from the sun's plane: {plane}"
         );
         assert!(
