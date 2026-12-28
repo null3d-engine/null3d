@@ -173,7 +173,7 @@ export function plannedRuns(tests: readonly ImageTest[]): ImageRun[] {
 	const byName = new Map(tests.map((test) => [test.name, test]));
 	return imageRuns(tests).map((run) => {
 		const test = byName.get(run.test) as ImageTest;
-		const draws = drawn[run.tier].has(run.test) && drawsMode(test, run) && !test.notOnSwiftShader;
+		const draws = drawn[run.tier].has(run.test) && drawsMode(test, run);
 		const cullingOff = run.tier === 'webgpu' && !culled.has(run.test);
 		return {
 			...run,

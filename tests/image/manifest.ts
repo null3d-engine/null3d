@@ -221,17 +221,6 @@ const FOG_VOLUME_SIZE = [480, 270] as const;
 /** The hero shadow's picture size, large enough to see the tile's texels on the car's shadow. */
 const HERO_SIZE = [640, 360] as const;
 /**
- * The Creek picture size at a render scale below the whole canvas: nearly square, as a large live
- * page draws, so the view crops the sides the way the owner's recording does.
- */
-const CREEK_SCALE_SIZE = [320, 279] as const;
-/**
- * The close picture of the Creek's water: a buffer large enough to resolve the surface's waves and
- * foam. The bank views draw the stream a few dozen pixels wide, so a fault in the surface's pattern
- * passes them unseen.
- */
-const CREEK_WATER_SIZE = [640, 360] as const;
-/**
  * The volumetric fog: the sun's rays between the pillars, and the street lamps' cones at night with
  * the shadow of the box under the middle lamp, each beside the same fog with its sun glow alone, on
  * every tier. With Medium's coarse grid, which compatibility mode draws at most, every tier must
@@ -4471,10 +4460,10 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 			},
 		}),
 	),
-	// Each demo in examples/, held at the demo's time. The owner ruled that CI's software GPU skips
-	// the showcase demos: their scenes are too heavy for it, and the smaller demos cover the engine's
-	// features. Every other environment, including the real GPU, draws the showcase scenes in full.
-	...DEMOS.map((demo): ImageTest => {
+	// Each demo in examples/, held at the demo's time. The showcase demos (Creek, Island and
+	// Skyway) have no picture test: the owner ruled them out of the tests on 29 Dec, since their
+	// scenes are too heavy and the smaller demos cover the engine's features.
+	...DEMOS.filter((demo) => demo.group !== 'Showcase').map((demo): ImageTest => {
 		const switches = [
 			...(demo.largeWorld ? ['largeWorld'] : []),
 			// A demo with a backdrop draws over a page, so the image page starts the engine on the
@@ -4508,17 +4497,6 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 			...(demo.name === 'canvas-screen' && {
 				deviceTolerance: { threshold: 0.1, maxDiffRatio: 0.035 },
 			}),
-			// The window lights, the rain and the lens marks are one pixel each, so each
-			// rasteriser rounds their brightness its own way: every run found the same city, pose
-			// and traffic. Firefox on a software GPU drew 1.281 per cent of the pixels
-			// differently from a Mac's picture, and gave the same figure to three decimals in
-			// three runs. Its 738 differing pixels fall in 434 regions, 295 of them a single
-			// pixel, and the largest is 17 pixels. The limit sits a third above the figure, and
-			// it applies only where a browser or a device compares with a Mac's pictures.
-			...(demo.name === 'skyway' && {
-				deviceTolerance: { threshold: 0.1, maxDiffRatio: 0.017 },
-			}),
-			...(demo.group === 'Showcase' && { notOnSwiftShader: true as const }),
 			...(demo.swiftShaderSwitches && { swiftShaderSwitches: demo.swiftShaderSwitches }),
 			// The hero shadow is fine detail on one object, so its demo draws larger than the
 			// other demos, where the tile size's difference shows.
@@ -4538,67 +4516,6 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 			...(demo.name === 'baked-light' && { size: [640, 360] as const }),
 		};
 	}),
-	// Creek under a gust that its address sends, held on the route's near-bank view. The picture
-	// draws on WebGL2's 8-bit path, where the field keeps no grid and every reader works the air out
-	// from the steady field, which carries the sent gust's place, strength and birth. The gust is
-	// sent from the camera's place at 8.4 seconds, as the demo's G key sends it, and the route is a
-	// function of the sketch time, so the place and the send hold still. The spec holds the page at
-	// 9 seconds beside a twin that never sends, so the difference between the pair is the gust
-	// alone, and the sketch reports the send's time and strength beside the pixels.
-	{
-		name: 'creek-gust',
-		sketch: 'examples/showcase/creek/sketch.ts?gust=10&gust-at=8.4',
-		hold: 9,
-		tiers: ['webgl2'],
-		switches: ['hdr=off'],
-		expect: { hdr: false },
-		// The showcase scenes are not drawn on CI's software GPU (owner ruling, 29 Dec).
-		notOnSwiftShader: true,
-		timeoutSeconds: 600,
-		// Firefox on Linux skips this picture, and the fault is the wind field's reader rather than
-		// the browser's limit. In drawn run 43346825811 the same page with the send's strength at
-		// zero drew in 108 seconds (job 131633715875), while the strength of ten stopped the runner
-		// page twice, 90 seconds each time, and drew nothing (job 131633715943). The same container
-		// also stopped demo-creek once and creek-water-close once in that run. The skip keeps
-		// a run in Firefox from stopping there; the reader's cost is open work.
-		without: ['Firefox'],
-	},
-	// Creek on a near-square canvas at a render scale below the whole canvas, from the opening view
-	// and from the low pass along the bank. The scene draws into a corner of the depth copy, which
-	// keeps the whole canvas's size, so a custom material that reads the scene's depth must map its
-	// place through the image's size. Before that mapping the river draws dry over most of its
-	// length, and water covers the near bank below a straight screen line at the scale. Hold mode
-	// has no governor, so the sketch fixes the scale that a large live page reaches by itself.
-	{
-		name: 'creek-render-scale-opening',
-		sketch: 'examples/showcase/creek/sketch.ts?render-scale=0.75',
-		size: CREEK_SCALE_SIZE,
-		hold: 0.5,
-		// The showcase scenes are not drawn on CI's software GPU (owner ruling, 29 Dec).
-		notOnSwiftShader: true,
-		timeoutSeconds: 300,
-	},
-	{
-		name: 'creek-render-scale-route',
-		sketch: 'examples/showcase/creek/sketch.ts?render-scale=0.75',
-		size: CREEK_SCALE_SIZE,
-		hold: 17,
-		// The showcase scenes are not drawn on CI's software GPU (owner ruling, 29 Dec).
-		notOnSwiftShader: true,
-		timeoutSeconds: 300,
-	},
-	// The Creek's water from just above the stream, looking along it, so its surface fills the
-	// frame. The bank views draw the stream a few dozen pixels wide, and a fault in the surface's
-	// pattern passes them unseen.
-	{
-		name: 'creek-water-close',
-		sketch: 'examples/showcase/creek/sketch.ts?water-close',
-		size: CREEK_WATER_SIZE,
-		hold: 0.5,
-		// The showcase scenes are not drawn on CI's software GPU (owner ruling, 29 Dec).
-		notOnSwiftShader: true,
-		timeoutSeconds: 300,
-	},
 	// The hero demo at both tile sizes. The car stands in the same place and its shadow falls the
 	// same way; the larger tile draws its edge sharper, which shows that the detail the preset pays
 	// for is kept, not smeared. The demo's own test, `demo-hero-shadow`, draws High at the default

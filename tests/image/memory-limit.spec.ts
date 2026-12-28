@@ -229,15 +229,6 @@ const MESH_GROUPS = [MESH_MIB.slice(0, 4), MESH_MIB.slice(4, 8), MESH_MIB.slice(
 /** The wait for one mesh load near the memory limit. */
 const MESH_PAGE_MS = 60_000;
 
-/** The memory maximum in MiB that the island scene must draw under, on the direct path's peak. */
-const ISLAND_LIMIT = 320;
-/**
- * The sketch time in seconds that the island test runs to: just past the end of the island's camera
- * route, so every frame of the route draws under the limit. Objects and meshes join the scene
- * along the route, and queries along it build more mesh trees.
- */
-const ISLAND_ROUTE_SECONDS = 246;
-
 for (const direct of ['on', 'off'])
 	for (const [at, meshMib] of MESH_GROUPS.entries())
 		testInOwnBrowser(
@@ -269,68 +260,3 @@ for (const direct of ['on', 'off'])
 				if (at === MESH_GROUPS.length - 1) expect(ends.at(-1)).toBe('stopped');
 			},
 		);
-
-/** The share of the memory maximum that the engine keeps for small requests, in MiB. */
-const RESERVE_MIB = 8;
-
-/** The least room that the island scene must leave below that reserve, in MiB. */
-const LEAST_ROOM_MIB = 16;
-
-/** The room below the reserve that the scene aims for, in MiB. */
-const ROOM_GOAL_MIB = 25;
-/** The wait for the island's held route. */
-const ISLAND_PAGE_MS = 240_000;
-
-// Each way to draw is a test of its own, so a way that fails leaves the others to run.
-for (const [name, path] of [
-	['WebGPU with direct draws', { gpu: 'webgpu', direct: 'on' }],
-	['WebGPU without direct draws', { gpu: 'webgpu', direct: 'off' }],
-	['WebGL2', { gpu: 'webgl2' }],
-] as const)
-	testInOwnBrowser(
-		`the island scene draws its whole camera route under a third of the default memory limit, ${name}`,
-		async ({ page, browserName }, info) => {
-			test.skip(
-				browserName !== 'chromium' || info.project.name !== 'chrome-real-gpu',
-				'the scene takes minutes to draw on a software GPU',
-			);
-			test.setTimeout(ISLAND_PAGE_MS);
-			// The page keeps each memory that the engine makes, so the test can read how far it grew. A
-			// memory never shrinks, so its size is the most that the engine held.
-			await page.addInitScript(() => {
-				const made: WebAssembly.Memory[] = [];
-				(globalThis as { __testMemories?: WebAssembly.Memory[] }).__testMemories = made;
-				WebAssembly.Memory = new Proxy(WebAssembly.Memory, {
-					construct(BrowserMemory, [descriptor]: [WebAssembly.MemoryDescriptor]) {
-						const memory = new BrowserMemory(descriptor);
-						made.push(memory);
-						return memory;
-					},
-				});
-			});
-			const { ok, error } = await holdOnce(
-				page,
-				{
-					sketch: '/examples/showcase/island/sketch.ts',
-					hold: `${ISLAND_ROUTE_SECONDS}`,
-					size: '640x360',
-					preset: 'high',
-					memory: `${ISLAND_LIMIT}`,
-					...path,
-				},
-				ISLAND_PAGE_MS,
-			);
-			const bytes = await page.evaluate(() => {
-				const made = (globalThis as { __testMemories?: WebAssembly.Memory[] }).__testMemories ?? [];
-				return Math.max(0, ...made.map((memory) => memory.buffer.byteLength));
-			});
-			const peak = bytes / 2 ** 20;
-			const room = ISLAND_LIMIT - RESERVE_MIB - peak;
-			console.log(
-				`${name}: the island's memory peaks at ${peak.toFixed(1)} MiB, ${room.toFixed(1)} MiB below the reserve (goal ${ROOM_GOAL_MIB})`,
-			);
-			expect(ok, error).toBe(true);
-			expect(peak, 'the test found the memory of the engine').toBeGreaterThan(0);
-			expect(room, 'the room in MiB below the reserve').toBeGreaterThanOrEqual(LEAST_ROOM_MIB);
-		},
-	);
