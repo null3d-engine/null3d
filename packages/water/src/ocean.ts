@@ -459,7 +459,8 @@ export function createOcean(ctx: SketchContext, options: OceanOptions): Ocean {
 			material.destroy();
 			render.removePass(reflection);
 			render.removePass(bandPass);
-			for (const pass of passes) render.removePass(pass);
+			// Each transform stage reads the one before it, so the last stage goes first.
+			for (let k = passes.length - 1; k >= 0; k--) render.removePass(passes[k] as RenderPass);
 			// The band and mirror textures belong to their passes, which go with them; the
 			// spectrum's data texture is the add-on's own.
 			waves.destroy();
