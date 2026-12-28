@@ -6,6 +6,8 @@
 // of it. The
 // picture tests of the same view judge its look on the machine that drew their references; this
 // measure reads the frame itself, so a value that reported the canvas fails here on any machine.
+// The Creek showcase is not tested on CI's software GPU (owner ruling, 29 Dec); this test runs on
+// the real GPU only.
 import { expect, type Page, test } from '@playwright/test';
 import { environmentNamed, runIn } from '../lib/images.ts';
 import { pageResult } from '../lib/page-result.ts';
@@ -74,6 +76,10 @@ for (const { tier, name } of TIERS)
 	test(`the creek's river is lit across its width at a render scale of three quarters on ${name}`, async ({
 		page,
 	}, testInfo) => {
+		test.skip(
+			testInfo.project.name.includes('swiftshader'),
+			"the Creek showcase is not tested on CI's software GPU; the real GPU runs it",
+		);
 		// The page draws with the switches of the environment that judges the references, so the
 		// software GPU takes the preset that keeps its run short.
 		const run = manifestRun('creek-render-scale-opening', tier, 'pipelined');

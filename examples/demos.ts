@@ -146,6 +146,11 @@ export interface Demo {
 	 */
 	timeoutSeconds?: number;
 	/**
+	 * Page switches that only the image test's SwiftShader runs add, for a demo whose full scene is
+	 * too slow on a software GPU. The real GPU draws the demo without them.
+	 */
+	swiftShaderSwitches?: readonly string[];
+	/**
 	 * Why the demo loads files. A demo makes its meshes, textures, environments and grading tables
 	 * in code, and loads files only when loading them is what it shows.
 	 */
@@ -570,9 +575,10 @@ export const DEMOS: readonly Demo[] = [
 			"A large cumulus fills the view as an evening runs as a timelapse over a sea of cloud, through sunset and into the moonlit night. The camera stands above the sea, looking a little above the horizon, and the physical sky reddens it. A dark, lumpy deck runs along the base of the view and cumulus towers climb from it. At night the view rises above the cloud tops and looks down on the faces that the moon lights. The wind carries the clouds across the view while the towers grow, stand and fade. The time of day runs by itself or holds at the hour the panel sets, and the timelapse plays or pauses. The panel sets the hour, the timelapse's speed, the camera's height, the clouds' speed, cover, growth and size, and the haze.",
 		hold: 2,
 		// The held frame marches clouds that fill the view on every preset, and the capture draws
-		// that frame twice, so a software GPU's capture takes minutes on CI. Runs 52091367284 and
-		// 52129157875 timed out at 420 s after 122 presented frames, so it takes 15 minutes.
-		timeoutSeconds: 900,
+		// that frame twice. On SwiftShader the image test marches fewer steps, through the page's
+		// cloudSteps switch, so its capture keeps under the software GPU's time limit.
+		swiftShaderSwitches: ['preset=low', 'cloudSteps=16'],
+		timeoutSeconds: 300,
 	},
 	{
 		name: 'contact-shadows',

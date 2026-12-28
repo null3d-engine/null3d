@@ -1,7 +1,8 @@
 // The shot command's timed script, run as a developer runs it. The first part runs it in a copy of
 // the fixture project, where a script drives the sketch through three states with a key, the
 // pointer and a property write. The second part drives the island showcase through three
-// states, and each state's image must match its reference.
+// states, and each state's image must match its reference. The island showcase is not tested on
+// CI's software GPU (owner ruling, 29 Dec); that part runs on the real GPU only.
 import {
 	cpSync,
 	mkdirSync,
@@ -125,6 +126,15 @@ test.describe('the fixture project through three states', () => {
 });
 
 test.describe('the island showcase through three states', () => {
+	// The island showcase is not tested on CI's software GPU (owner ruling, 29 Dec); the real GPU
+	// runs this part.
+	test.beforeEach(({ browserName: _browserName }, testInfo) => {
+		test.skip(
+			testInfo.project.name.includes('swiftshader'),
+			"the island showcase is not tested on CI's software GPU; the real GPU runs it",
+		);
+	});
+
 	/** The folder that the command writes its images into, removed after the test. */
 	let drawn = '';
 

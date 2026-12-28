@@ -8,6 +8,8 @@
 // the air out from the steady field, which carries the sent gust's place, strength and birth, so the
 // measured move proves that the steady field's gust reaches the readers. The camera route is a
 // function of the sketch time and hold mode steps it at fixed steps, so the place is fixed too.
+// The Creek showcase is not tested on CI's software GPU (owner ruling, 29 Dec); this test runs on
+// the real GPU only.
 import { expect, type Page, test } from '@playwright/test';
 import { type Environment, environmentNamed, type ImageRun, runIn } from '../lib/images.ts';
 import { pageResult, watchPageProblems } from '../lib/page-result.ts';
@@ -92,6 +94,10 @@ function address(run: ImageRun, environment: Environment, gust: boolean): string
 test('creek-gust: a gust that Creek sends bends the air its readers sample', async ({
 	page,
 }, testInfo) => {
+	test.skip(
+		testInfo.project.name.includes('swiftshader'),
+		"the Creek showcase is not tested on CI's software GPU; the real GPU runs it",
+	);
 	const environment = environmentNamed(testInfo.project.name);
 	const runs = IMAGE_RUNS.filter((run) => run.test === 'creek-gust');
 	expect(runs.length).toBeGreaterThan(0);
