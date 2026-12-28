@@ -353,6 +353,7 @@ function motionBlurTests(): ImageTest[] {
 		test('scale-50', '?scale=0.5&blur'),
 		{
 			...test('8-bit', '?blur'),
+			// Compatibility mode moves blur to HDR color with FXAA, so hdr=off has no 8-bit path there.
 			tiers: ['webgpu', 'webgl2'],
 			switches: ['hdr=off'],
 			reference: 'motion-blur-off',
@@ -440,7 +441,6 @@ function localExposureTests(): ImageTest[] {
 		test('strong', '?local&shadows=0.4&highlights=0.5'),
 		{
 			...test('whole-shares', '?local&shadows=1&highlights=1'),
-			tiers: ['webgpu', 'webgl2'],
 			reference: 'local-exposure-off',
 		},
 		test('auto', '?local&auto'),
@@ -452,6 +452,7 @@ function localExposureTests(): ImageTest[] {
 		test('scale-50', '?local&scale=0.5'),
 		{
 			...test('8-bit', '?local'),
+			// Compatibility mode moves local exposure to HDR color with FXAA, so hdr=off has no 8-bit path there.
 			tiers: ['webgpu', 'webgl2'],
 			switches: ['hdr=off'],
 			reference: 'local-exposure-off',
@@ -3649,6 +3650,7 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		name: 'cloud-shadows-valley',
 		sketch: 'tests/pages/sketches/cloud-shadows-valley-sketch.ts',
 		hold: 1,
+		// Its stored references exist on WebGPU alone; the other paths draw cloud shadows in cloud-shadows-terrain.
 		tiers: ['webgpu'],
 		timeoutSeconds: 180,
 	},
@@ -3704,9 +3706,6 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		sketch: 'tests/pages/sketches/relief-march-sketch.ts?view=front',
 		hold: 0,
 		size: [640, 360],
-		// Linux Firefox's software renderer rounds the brick seams another way: 0.550% of the
-		// pixels differ from a Mac's picture, past the 0.5% device tolerance.
-		devices: ['linux'],
 	},
 	{
 		name: 'relief-march-side',
@@ -3719,9 +3718,6 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		sketch: 'tests/pages/sketches/relief-march-sketch.ts?view=graze',
 		hold: 0,
 		size: [640, 360],
-		// Linux Firefox's software renderer rounds the brick seams another way: 0.939% of the
-		// pixels differ from a Mac's picture, past the 0.5% device tolerance.
-		devices: ['linux'],
 	},
 	// The same wall with its texture coordinates turned by a quarter: the light must still fall into the
 	// joints from the sun's side.
@@ -3747,9 +3743,6 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		hold: 0,
 		size: [640, 360],
 		tolerance: { threshold: 0.02, maxDiffRatio: 0.0005 },
-		// Linux Firefox's software renderer rounds the brick seams another way: 0.941% of the
-		// pixels differ from a Mac's picture, past the 0.5% device tolerance.
-		devices: ['linux'],
 	},
 	// Rounded stones with a normal map, under a sun nearly in the wall's plane. The relief's own shade
 	// fades out there, so the stones' sides that face the sun stay lit.

@@ -1,4 +1,10 @@
 {
+	"chromium-swiftshader/compat/water-edge-sea.png": {
+		"test": "water-edge-sea",
+		"tier": "compat",
+		"date": "2026-12-23",
+		"reason": "drawn on a Mac's SwiftShader with CI=1 for a new scene of the water add-on; CI's own drawing replaces it if it differs"
+	},
 	"chromium-swiftshader/webgl2/gltf-texture-transform.png": {
 		"test": "gltf-texture-transform",
 		"tier": "webgl2",
@@ -10,6 +16,12 @@
 		"tier": "webgl2",
 		"date": "2026-10-31",
 		"reason": "the branch has no CI run; the prototype S3 page draws its fixed scene with plain GPU calls, and its bitmask pictures moved with the look fixes, so the software set is drawn here until a CI run replaces it"
+	},
+	"chromium-swiftshader/webgl2/water-edge-sea.png": {
+		"test": "water-edge-sea",
+		"tier": "webgl2",
+		"date": "2026-12-23",
+		"reason": "drawn on a Mac's SwiftShader with CI=1 for a new scene of the water add-on; CI's own drawing replaces it if it differs"
 	},
 	"chromium-swiftshader/webgpu/asset-bent-grid.png": {
 		"test": "asset-bent-grid",
@@ -29,12 +41,6 @@
 		"date": "2026-12-02",
 		"reason": "the gloss reproduction changed after the references were first planned, so the software-GPU set was drawn on macOS to complete the branch's references"
 	},
-	"chromium-swiftshader/webgpu/clouds-layers.png": {
-		"test": "clouds-layers",
-		"tier": "webgpu",
-		"date": "2026-12-15",
-		"reason": "the cloud march's layered towers draw slowly on SwiftShader; drawn locally in the repository's SwiftShader environment while CI's own drawing is too slow under its timeout"
-	},
 	"chromium-swiftshader/webgpu/custom-cutout-motion.png": {
 		"test": "custom-cutout-motion",
 		"tier": "webgpu",
@@ -46,24 +52,6 @@
 		"tier": "webgpu",
 		"date": "2026-10-27",
 		"reason": "drawn on a Mac's SwiftShader with CI=1 from the branch that added the pictures; the branch's CI run has not drawn them yet"
-	},
-	"chromium-swiftshader/webgpu/demo-replay.png": {
-		"test": "demo-replay",
-		"tier": "webgpu",
-		"date": "2026-11-17",
-		"reason": "A new demo's first pictures, drawn by Playwright's Chromium on SwiftShader on an x86 Linux machine; replace them with a CI run's drawing"
-	},
-	"chromium-swiftshader/webgpu/demo-shared-textures.png": {
-		"test": "demo-shared-textures",
-		"tier": "webgpu",
-		"date": "2026-12-04",
-		"reason": "A new demo: its software pictures are a Mac's SwiftShader drawings, because a push to a feature branch runs no image job. CI's own drawing replaces them if it differs."
-	},
-	"chromium-swiftshader/webgpu/demo-sprites-lines.png": {
-		"test": "demo-sprites-lines",
-		"tier": "webgpu",
-		"date": "2026-12-20",
-		"reason": "drawn on a Mac's SwiftShader with CI=1 after the demo's neon lines took material colors above 1; the commit that moved the picture was not pushed when the set was drawn, so no CI run could draw it; CI's own drawing replaces it if it differs"
 	},
 	"chromium-swiftshader/webgpu/gltf-clearcoat-car-paint.png": {
 		"test": "gltf-clearcoat-car-paint",
@@ -101,30 +89,6 @@
 		"date": "2026-10-25",
 		"reason": "drawn on a Mac's SwiftShader with CI=1 from the branch that moved the picture; the branch was not pushed yet, so no CI run could draw it"
 	},
-	"chromium-swiftshader/webgpu/hdr-limit-bloom-low.png": {
-		"test": "hdr-limit-bloom-low",
-		"tier": "webgpu",
-		"date": "2026-12-07",
-		"reason": "a new test: the branch has had no CI run that drew it; replace with CI's drawing"
-	},
-	"chromium-swiftshader/webgpu/lens-aberration.png": {
-		"test": "lens-aberration",
-		"tier": "webgpu",
-		"date": "2026-10-31",
-		"reason": "drawn on a Mac's SwiftShader with CI=1 from the branch that fixes the look review's faults; CI's own drawing replaces the set when the branch runs there"
-	},
-	"chromium-swiftshader/webgpu/lens-streak.png": {
-		"test": "lens-streak",
-		"tier": "webgpu",
-		"date": "2026-10-31",
-		"reason": "drawn on a Mac's SwiftShader with CI=1 from the branch that fixes the look review's faults; CI's own drawing replaces the set when the branch runs there"
-	},
-	"chromium-swiftshader/webgpu/particles-wind.png": {
-		"test": "particles-wind",
-		"tier": "webgpu",
-		"date": "2026-11-12",
-		"reason": "drawn on a Mac's SwiftShader with CI=1 from the change that added the picture; CI has not drawn its own reference yet, and its next drawing replaces this one"
-	},
 	"chromium-swiftshader/webgpu/proto-ao-bitmask-quarter.png": {
 		"test": "proto-ao-bitmask-quarter",
 		"tier": "webgpu",
@@ -137,58 +101,16 @@
 		"date": "2026-10-30",
 		"reason": "the branch has no CI run; the prototype S3 page is a test page that draws its fixed scene with plain GPU calls, so the software set can be drawn here until a CI run replaces it"
 	},
-	"chromium-swiftshader/webgpu/skinning-shadows.png": {
-		"test": "skinning-shadows",
-		"tier": "webgpu",
-		"date": "2026-10-27",
-		"reason": "drawn on a Mac's SwiftShader from the branch that redrew the skinning-shadow picture; the branch was not pushed when the set was drawn"
-	},
 	"chromium-swiftshader/webgpu/sky-layer-scene-pass.png": {
 		"test": "sky-layer-scene-pass",
 		"tier": "webgpu",
 		"date": "2026-10-29",
 		"reason": "drawn on a Mac's SwiftShader with CI=1 from the branch that added the picture; the branch is not pushed, so no CI run could draw it"
 	},
-	"chromium-swiftshader/webgpu/splats-budget.png": {
-		"test": "splats-budget",
+	"chromium-swiftshader/webgpu/water-edge-sea.png": {
+		"test": "water-edge-sea",
 		"tier": "webgpu",
-		"date": "2026-11-02",
-		"reason": "The splats add-on grows a coarse level's splats by the share of the chunk's surface that they leave uncovered, so the knot kept at a quarter of its splats draws at its own thickness; drawn on a Mac's SwiftShader before CI's first run of the branch"
-	},
-	"chromium-swiftshader/webgpu/splats-gltf.png": {
-		"test": "splats-gltf",
-		"tier": "webgpu",
-		"date": "2026-11-02",
-		"reason": "The splats draw unlit in a one-sample layer, with each card along its ellipse's own axes, prefixes that grow their splats, and glTF splats whose color the alpha multiplies; drawn on a Mac's SwiftShader for the new demo before CI's first run of the branch"
-	},
-	"chromium-swiftshader/webgpu/splats.png": {
-		"test": "splats",
-		"tier": "webgpu",
-		"date": "2026-11-02",
-		"reason": "The splats draw unlit in a one-sample layer, with each card along its ellipse's own axes, prefixes that grow their splats, and glTF splats whose color the alpha multiplies; drawn on a Mac's SwiftShader for the new demo before CI's first run of the branch"
-	},
-	"chromium-swiftshader/webgpu/terrain-baked-normals.png": {
-		"test": "terrain-baked-normals",
-		"tier": "webgpu",
-		"date": "2026-11-02",
-		"reason": "drawn on a Mac's SwiftShader with CI=1; a Mac's software drawing stands in for CI's own Linux SwiftShader, and CI's redraw is owed and replaces these if it differs"
-	},
-	"chromium-swiftshader/webgpu/terrain.png": {
-		"test": "terrain",
-		"tier": "webgpu",
-		"date": "2026-10-29",
-		"reason": "drawn on a Mac's SwiftShader with CI=1, for the block morph that moves the far blocks' silhouette; the branch was not pushed when the set was drawn"
-	},
-	"chromium-swiftshader/webgpu/water-bounds.png": {
-		"test": "water-bounds",
-		"tier": "webgpu",
-		"date": "2026-10-29",
-		"reason": "the band hand-over and the water bounds view were drawn before a CI run; CI draws this set again on the next push"
-	},
-	"chromium-swiftshader/webgpu/weather.png": {
-		"test": "weather",
-		"tier": "webgpu",
-		"date": "2026-10-30",
-		"reason": "No CI run has drawn this picture yet: run 41006111918 drew the three weather pictures and lost them when its shard reached the job's time limit, before the guard let a timed-out shard upload. A Mac's SwiftShader drew these three, and the next CI drawing of them replaces them."
+		"date": "2026-12-23",
+		"reason": "drawn on a Mac's SwiftShader with CI=1 for a new scene of the water add-on; CI's own drawing replaces it if it differs"
 	}
 }

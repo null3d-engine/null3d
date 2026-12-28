@@ -24,7 +24,7 @@ export const SOFTWARE_DIFFERENCES: readonly TierDifference[] = [
 			'Rows of boxes near the horizon are thinner than a pixel, with no multisampling, and the same ties pick other boxes on WebGL2. The boxes, their colors and the near rows agree.',
 	},
 	{
-		tests: ['s1-static', 'demo-contact-shadows'],
+		tests: ['s1-static'],
 		atMost: 1.3,
 		reason:
 			'Edges thinner than a pixel all over the frame: a field of small boxes, and bamboo leaves against the sky. The real GPU scatters the same single pixels a little less often.',
@@ -62,5 +62,72 @@ export const SOFTWARE_DIFFERENCES: readonly TierDifference[] = [
 		blockAtMost: 115,
 		reason:
 			'Inside the left sphere, which is rough, SwiftShader blurs the edge between two stripes a little otherwise. It does so on WebGPU too.',
+	},
+
+	{
+		tests: ['cloth-near'],
+		atMost: 5.3,
+		blockAtMost: 260,
+		reason:
+			'SwiftShader\u2019s WebGL2 rounds the cloth pieces\u2019 folds and seams differently from the real GPU on 5.24% of the picture, while the pieces, their positions and colors agree.',
+	},
+	{
+		tests: ['cloud-shadows-valley'],
+		atMost: 36,
+		blockAtMost: 260,
+		reason:
+			'SwiftShader draws the flat cloud layer in place of the marched clouds (cloudSteps=0), so the cumulus shapes in the sky and their reflection differ; the valley, shore and water agree.',
+	},
+	{
+		tests: ['ktx2-background'],
+		atMost: 0.5,
+		blockAtMost: 260,
+		reason:
+			'The compressed background decodes in blocks that SwiftShader\u2019s WebGPU rounds a little differently, spreading past 12 levels in one 16 x 16 block while the picture agrees to within a third of a point.',
+	},
+	{
+		tests: ['local-exposure-bloom'],
+		atMost: 2,
+		reason:
+			'On SwiftShader local exposure\u2019s grid and bloom round the dark room\u2019s smooth glow a little differently between WebGPU and WebGL2 (1.8 to 3.1% of pixels against 0.1 to 1.35% on the real GPU), while the glow and wall stay even.',
+	},
+	{
+		tests: ['mirror-clouds'],
+		atMost: 9.5,
+		blockAtMost: 190,
+		reason:
+			'SwiftShader\u2019s WebGL2 rounds the 32-step marched clouds and their planar reflection differently from the real GPU (9.35% of pixels), while the tower, post and cloud forms agree.',
+	},
+	{
+		tests: ['mirror-clouds-water'],
+		atMost: 7.8,
+		blockAtMost: 220,
+		reason:
+			'SwiftShader\u2019s WebGL2 rounds the marched clouds and their rippled reflection differently from the real GPU (7.70% of pixels), while the tower, post and water agree.',
+	},
+	{
+		tests: ['motion-blur-off'],
+		atMost: 0.75,
+		reason:
+			'With blur off, SwiftShader\u2019s WebGPU and compatibility mode smooth the bar and post edges a little differently from WebGL2 (0.68 points more than the real GPU), while the scene and colors agree.',
+	},
+	{
+		tests: ['probe-grid-live'],
+		atMost: 0.55,
+		reason:
+			'SwiftShader\u2019s compatibility mode rounds the live probe grid\u2019s lit surface differently from WebGL2, 0.51 points past the real GPU\u2019s own tier difference.',
+	},
+	{
+		tests: ['probe-grid-live-low'],
+		atMost: 0.55,
+		reason:
+			'At Low, SwiftShader\u2019s compatibility mode rounds the live probe grid\u2019s lit surface differently from WebGL2, 0.53 points past the real GPU\u2019s own tier difference.',
+	},
+	{
+		tests: ['settling-leaves-close'],
+		atMost: 2.7,
+		blockAtMost: 230,
+		reason:
+			'SwiftShader\u2019s WebGL2 rounds the thin settling leaf cards and their light differently from the real GPU (2.59% of pixels), while the leaves, their motion and the ground agree.',
 	},
 ];
