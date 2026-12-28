@@ -33,7 +33,7 @@ async function make(
 	atlas: ReturnType<typeof plainAtlas>,
 	wind: Wind | undefined,
 ): Promise<Made[]> {
-	const { scene, materials, geometry } = ctx;
+	const { scene, materials, geometry, engine } = ctx;
 	switch (ADDON) {
 		case 'water':
 			return [
@@ -66,7 +66,7 @@ async function make(
 		case 'cards':
 			return Array.from({ length: GROUPS }, (_, k) =>
 				createImpostors(
-					{ scene, materials, geometry },
+					{ scene, materials, geometry, engine },
 					{ ...atlas, positions: [(k % 20) - 10, 0, -Math.floor(k / 20)] },
 				),
 			);

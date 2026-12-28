@@ -12,7 +12,7 @@ const ROWS = 8;
 const WIDTH = 2.4;
 const HEIGHT = 3.6;
 
-export default defineSketch(({ scene, materials, geometry, textures, quality, page }) => {
+export default defineSketch(({ scene, materials, geometry, textures, quality, page, engine }) => {
 	quality.set({ governor: false });
 	scene.setBackground('#4a6a8a');
 	scene.setActiveCamera(
@@ -69,7 +69,7 @@ export default defineSketch(({ scene, materials, geometry, textures, quality, pa
 		for (let column = 0; column < COLUMNS; column++)
 			positions.push((column - (COLUMNS - 1) / 2) * 2, (row - 1.5) * 3 - 9, 0);
 	const cards = createImpostors(
-		{ scene, materials, geometry },
+		{ scene, materials, geometry, engine },
 		{
 			color,
 			surface,

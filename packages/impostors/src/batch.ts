@@ -6,6 +6,7 @@
 
 import type {
 	ColorInput,
+	EngineCapabilities,
 	InstanceBatch,
 	Materials,
 	MeshArrays,
@@ -15,6 +16,7 @@ import type {
 } from '@null3d/engine';
 import type { ImpostorLeafLight } from './bake';
 import cardsShader from './cards.wgsl';
+import cardsFlatShader from './cards-flat.wgsl';
 import { heightFit, type OctahedralAtlas } from './octahedral';
 
 /**
@@ -29,6 +31,13 @@ export interface ImpostorContext {
 	readonly materials: Materials;
 	/** The sketch's geometry factory, which makes the quad that every card draws. */
 	readonly geometry: { fromArrays(arrays: MeshArrays): MeshGeometry };
+	/**
+	 * The engine, whose capabilities say whether the GPU can read a texture in a vertex shader.
+	 * Where it cannot, cards draw without the relief that shapes their corners by the atlas's
+	 * stored depth: Qualcomm Adreno's WebGPU driver loses the device compiling a vertex stage that
+	 * reads a texture (.dev/driver-bugs.md). Every sketch context has the engine.
+	 */
+	readonly engine: { readonly capabilities: Pick<EngineCapabilities, 'vertexTextures'> };
 }
 
 /**
@@ -265,8 +274,12 @@ export function createImpostors(ctx: ImpostorContext, options: ImpostorOptions):
 	// its object, so its views keep their own heights.
 	const fit = options.room === undefined ? [0, 0] : heightFit(width / (room * height));
 	const offset = options.offset ?? [0, 0.5 * height, 0];
+	// Adreno's WebGPU driver loses the device compiling a vertex stage that reads a texture, so
+	// where the engine reports that limit the cards draw without the relief that moves a corner to
+	// the atlas's stored depth. Other GPUs keep the relief.
+	const readsTexturesInVertex = ctx.engine.capabilities.vertexTextures;
 	const material = ctx.materials.shader({
-		wgsl: cardsShader,
+		wgsl: readsTexturesInVertex ? cardsShader : cardsFlatShader,
 		textures: { impostorColor: options.color, impostorSurface: options.surface },
 		uniforms: {
 			cells: [atlas.columns, atlas.rows, 0, depth],
@@ -302,7 +315,7 @@ export function createImpostors(ctx: ImpostorContext, options: ImpostorOptions):
 		contactShadows: false,
 	});
 	// A card that blends writes no depth, and a painted picture stores none, so both stay one quad.
-	const relief = (options.depth ?? 0) > 0 && options.alphaMode !== 'blend';
+	const relief = readsTexturesInVertex && (options.depth ?? 0) > 0 && options.alphaMode !== 'blend';
 	const flat = ctx.geometry.fromArrays(sheet(2));
 	const near = relief ? ctx.geometry.fromArrays(sheet(RELIEF_CORNERS)) : flat;
 	if (relief) near.setLevels([{ mesh: flat, error: 1 / FLAT_BELOW_PIXELS }], { fade: false });

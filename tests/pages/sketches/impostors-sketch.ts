@@ -38,7 +38,7 @@ function place(x: number, z: number, turn: number, scaleX: number): number[] {
 }
 
 export default defineSketch(async (ctx) => {
-	const { scene, materials, geometry, textures } = ctx;
+	const { scene, materials, geometry, textures, engine } = ctx;
 	scene.setBackground('#20262f');
 	scene.createDirectionalLight({ direction: [-0.3, -1, -0.6], intensity: 2.5 });
 	scene.createAmbientLight({ intensity: 0.5 });
@@ -121,7 +121,7 @@ export default defineSketch(async (ctx) => {
 		for (let column = 0; column < 7; column++)
 			positions.push(ORIGIN[0] + (column - 3) * 3, ORIGIN[1], ORIGIN[2] - row * 3);
 	const cards = createImpostors(
-		{ scene, materials, geometry },
+		{ scene, materials, geometry, engine },
 		{
 			color: texture,
 			surface,

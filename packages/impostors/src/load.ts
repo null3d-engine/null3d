@@ -41,7 +41,7 @@ export interface LoadedImpostorAtlas {
  *
  * ```ts
  * const pine = await loadImpostorAtlas(assets, 'pine-impostor.json');
- * const trees = createImpostors({ scene, materials, geometry }, { ...pine, positions, alphaMode: 'mask' });
+ * const trees = createImpostors(ctx, { ...pine, positions, alphaMode: 'mask' });
  * ```
  *
  * @param assets The sketch's asset loader.

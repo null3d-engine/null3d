@@ -6,7 +6,8 @@
 // `?lamp=spot` and `?lamp=point` light the crowns by a lamp that casts shadows on them and on a
 // floor, and `?cast=off` leaves the crowns' casts out. `?alone=on` stands the near crown alone.
 // `?mirror=on` lays a mirror under the crowns and looks at it, so the lower half of the picture shows
-// them in the mirror alone.
+// them in the mirror alone. `?flat=on` asserts that `?vertex-textures=off` made the engine report no
+// vertex texture reads, for the test that draws the flat card path.
 import { defineSketch } from '@null3d/engine';
 import { bakeImpostorAtlas, createImpostors, octahedralAtlas } from '@null3d/impostors';
 
@@ -52,8 +53,13 @@ function crown() {
 }
 
 export default defineSketch((ctx) => {
-	const { scene, materials, geometry, textures, post, render } = ctx;
+	const { scene, materials, geometry, textures, post, render, engine } = ctx;
 	const params = new URL(import.meta.url).searchParams;
+	// ?flat=on asserts that the engine reports no vertex texture reads, as ?vertex-textures=off asks.
+	if (params.get('flat') === 'on' && engine.capabilities.vertexTextures !== false)
+		throw new Error(
+			'?flat=on needs ?vertex-textures=off, and the engine still reports vertex textures.',
+		);
 	const number = (name: string, or: number) => Number(params.get(name) ?? or);
 	const lamp = params.get('lamp');
 	const mirrored = params.get('mirror') === 'on';
@@ -167,7 +173,7 @@ export default defineSketch((ctx) => {
 	const surface = texture(bake.surface, 'linear');
 	for (const [positions, tint] of stands)
 		createImpostors(
-			{ scene, materials, geometry },
+			{ scene, materials, geometry, engine },
 			{
 				color,
 				surface,

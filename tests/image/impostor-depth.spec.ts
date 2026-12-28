@@ -39,12 +39,18 @@ const MIRROR_VIEWS: Record<string, string> = {
 type Counts = Record<'red' | 'green' | 'blue', number> & { mask: Uint8Array };
 
 /** The page's picture with these switches. */
-async function drawn(page: Page, gpu: string, switches: string) {
+async function drawn(
+	page: Page,
+	gpu: string,
+	switches: string,
+	pageSwitches = '',
+	waitMs = PAGE_MS,
+) {
 	const sketch = encodeURIComponent(`/tests/pages/sketches/impostor-depth-sketch.ts?${switches}`);
 	await page.goto(
-		`/tests/pages/image.html?gpu=${gpu}&hold=0&preset=high&size=320x240&sketch=${sketch}`,
+		`/tests/pages/image.html?gpu=${gpu}&hold=0&preset=high&size=320x240${pageSwitches}&sketch=${sketch}`,
 	);
-	const frame = await pageResult<Frame>(page, PAGE_MS);
+	const frame = await pageResult<Frame>(page, waitMs);
 	expect(frame.error).toBeUndefined();
 	return Buffer.from(frame.pixels, 'base64');
 }
@@ -187,3 +193,31 @@ for (const gpu of ['webgpu', 'compat', 'webgl2']) {
 			}
 	});
 }
+
+/** The longest that one flat-path page may take to draw, for a slow software GPU. */
+const FLAT_PAGE_MS = 60_000;
+
+for (const gpu of ['webgpu', 'compat', 'webgl2'])
+	test(`impostor-depth: ?vertex-textures=off draws the flat card path on ${gpu}`, async ({
+		page,
+	}) => {
+		// Two page loads, each waiting at most FLAT_PAGE_MS.
+		test.setTimeout(FLAT_PAGE_MS * 2);
+		const near = 'el=20&az=20&far=16';
+		// Nearby crowns that grow into each other: the relief moves their corners to the stored depth.
+		const relief = await drawn(page, gpu, near, '', FLAT_PAGE_MS);
+		// The switch forces the flat card shader and quad; ?flat=on throws if the capability is true.
+		const flat = await drawn(page, gpu, `${near}&flat=on`, '&vertex-textures=off', FLAT_PAGE_MS);
+		let changed = 0;
+		for (let i = 0; i < relief.length; i += 4) {
+			const diff = Math.max(
+				Math.abs((relief[i] as number) - (flat[i] as number)),
+				Math.abs((relief[i + 1] as number) - (flat[i + 1] as number)),
+				Math.abs((relief[i + 2] as number) - (flat[i + 2] as number)),
+			);
+			if (diff > 8) changed++;
+		}
+		console.log(`FLAT ${gpu}: ${changed} pixels differ between relief and the flat path`);
+		// The flat quad and shader leave out the relief, so they draw a different picture here.
+		expect(changed, `${gpu} pixels changed by the flat path`).toBeGreaterThan(4);
+	});

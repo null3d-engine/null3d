@@ -20,7 +20,7 @@ const ROWS = 2;
 const SPACING = 5;
 
 export default defineSketch((ctx) => {
-	const { scene, materials, geometry, textures } = ctx;
+	const { scene, materials, geometry, textures, engine } = ctx;
 	const arrays = pineArrays(0);
 	scene.setBackground('#20262f');
 	const sun = scene.createDirectionalLight({
@@ -92,11 +92,11 @@ export default defineSketch((ctx) => {
 		depth: bake.depth,
 	} as const;
 	const cards = createImpostors(
-		{ scene, materials, geometry },
+		{ scene, materials, geometry, engine },
 		{ ...common, alphaMode: 'mask', roughness: 0.9, receiveShadows: true },
 	);
 	const casters = createImpostors(
-		{ scene, materials, geometry },
+		{ scene, materials, geometry, engine },
 		{ ...common, alphaMode: 'mask', layers: CASTER_LAYER, castShadows: true },
 	);
 	for (const batch of [cards, casters]) {

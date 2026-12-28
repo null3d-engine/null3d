@@ -33,7 +33,7 @@ import {
 } from './forest';
 
 export default defineSketch(async (ctx) => {
-	const { scene, assets, geometry, materials, textures, post, input, time, page } = ctx;
+	const { scene, assets, geometry, materials, textures, post, input, time, page, engine } = ctx;
 	const day = timeOfDay('goldenHour', { heading: 2.2 });
 	scene.setBackground({ sky: { ...day.sky, cloudCoverage: 0.3 } }, { intensity: day.skyIntensity });
 	scene.setEnvironment(await assets.skyEnvironment(), { intensity: day.skyIntensity * 0.7 });
@@ -92,7 +92,7 @@ export default defineSketch(async (ctx) => {
 	const picture = impostorAtlases();
 	const { color: atlas, surface } = atlasTextures(textures, picture);
 	const cards = createImpostors(
-		{ scene, materials, geometry },
+		{ scene, materials, geometry, engine },
 		{
 			color: atlas,
 			surface,

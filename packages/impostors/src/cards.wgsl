@@ -36,11 +36,14 @@
 //
 // The card's shadow caster tests the same blended outline at the direction toward the light, so
 // the shadow has the crown's shape rather than the quad's. That caster is one flat sheet through the
-// picture's middle, square to the light. In a camera's view, each corner of a card moves along its
-// own ray to the depth that the atlas stores there, so the picture stays where it is on the screen
-// and neighboring crowns cut each other along their shapes. A card that receives shadows reads them
-// where the stored depth puts the surface that it shows, and never from behind that sheet, so its
-// own cast does not fall on it.
+// picture's middle, square to the light.
+// <relief>
+// In a camera's view, each corner of a card moves along its own ray to the depth that the atlas
+// stores there, so the picture stays where it is on the screen and neighboring crowns cut each
+// other along their shapes.
+// </relief>
+// A card that receives shadows reads them where the stored depth puts the surface that it shows,
+// and never from behind that sheet, so its own cast does not fall on it.
 
 var impostorColor: texture_2d<f32>;
 var impostorSurface: texture_2d<f32>;
@@ -234,6 +237,10 @@ fn pictureMiddle(scaleX: f32, scaleY: f32) -> vec3f {
     );
 }
 
+// <relief>
+// Left out of cards-flat.wgsl, for GPUs whose WebGPU driver loses the device compiling a vertex
+// stage that reads a texture (.dev/driver-bugs.md); batch.test.ts checks that flat is this file
+// without the marked blocks.
 /// The pixels a side of a cell at the atlas level that a corner reads its depth from: about two for
 /// each step between corners, so a corner takes the crown's shape and not a single leaf's depth.
 const RELIEF_CELL: f32 = 16.0;
@@ -260,7 +267,9 @@ fn reliefAt(uv: vec2f, eye: vec3f, scaleY: f32) -> f32 {
     }
     return 0.5 * material.cells.w * scaleY * sum / max(weight, RELIEF_FLOOR);
 }
+// </relief>
 
+// <relief>
 /// Whether the pass draws from a perspective camera rather than from a light. A light's frame keeps
 /// the scene camera's matrix beside its own, and a camera's frame holds one matrix twice.
 fn fromCamera() -> bool {
@@ -271,6 +280,7 @@ fn fromCamera() -> bool {
         && all(own[1] == camera[1])
         && all(own[2] == camera[2]);
 }
+// </relief>
 
 fn vertexOffset(input: VertexInput) -> vec3f {
     let m = object.worldMatrix;
@@ -287,6 +297,7 @@ fn vertexOffset(input: VertexInput) -> vec3f {
     var wanted = frame.right * (input.position.x * scaleX)
         + frame.up * ((input.position.y - 0.5) * scaleY * material.picture.x)
         + pictureMiddle(scaleX, scaleY);
+// <relief>
     // The corner moves along its ray from the eye, which in a mirror's view stands away from the
     // origin of the object's matrix. The move keeps the corner in front of the eye.
     if (material.cells.w > 0.0 && fromCamera()) {
@@ -294,6 +305,7 @@ fn vertexOffset(input: VertexInput) -> vec3f {
         let far = max(length(ray), 1e-6);
         wanted -= ray * (min(reliefAt(input.uv, eye, scaleY), 0.5 * far) / far);
     }
+// </relief>
     let columnZ = m[2].xyz;
     // The local point that lands there, less the vertex's own local point: the offset.
     return vec3f(

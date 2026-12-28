@@ -171,6 +171,7 @@ import {
 	keepTextureCopiesOption,
 	maxCanvasSize,
 	maxInstances,
+	readsVertexTextures,
 } from './limits';
 import { LiveLoading, writesLiveLoading } from './live-loading';
 import { expectedObjectCount, type LoadedCore, loadCore, memoryMaximumMiB } from './loader';
@@ -861,6 +862,13 @@ export interface EngineCapabilities {
 	 * run. A benchmark records it beside its figures.
 	 */
 	drawPath: DrawPathReason;
+	/**
+	 * True when a vertex shader may read a texture on this device, as a custom material's vertex
+	 * stage reads its own textures. False on Qualcomm Adreno's WebGPU driver, which loses the device
+	 * compiling a pipeline whose vertex stage reads a texture in the measured cases
+	 * (.dev/driver-bugs.md).
+	 */
+	vertexTextures: boolean;
 }
 
 /**
@@ -4390,6 +4398,7 @@ async function startEngine(
 			depth: device.depth,
 			directDraws: device.directDraws,
 			drawPath: drawPath(tier, report, switches.direct).reason,
+			vertexTextures: switches.noVertexTextures ? false : readsVertexTextures(tier, report),
 		};
 		gpuFeatures = capabilities.features;
 		// Where the browser lacks Atomics.waitAsync, the threads wake each other with messages.

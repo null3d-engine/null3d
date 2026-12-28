@@ -22,6 +22,7 @@ import {
 	maxCanvasSize,
 	maxInstances,
 	portableMaxInstances,
+	readsVertexTextures,
 	rowLimitWarning,
 	sceneColorFormat,
 	sceneColorTruncates,
@@ -476,6 +477,30 @@ describe('coreDevice on WebGL2', () => {
 		});
 		expect(drawPath('webgpu', probed, 'off')).toEqual({ directDraws: false, reason: 'forced' });
 		expect(drawPath('webgl2', probed, 'on')).toEqual({ directDraws: false, reason: 'webgl2' });
+	});
+
+	it('refuses vertex texture reads only on Adreno WebGPU, where the driver loses the device', () => {
+		const adreno = report({});
+		adreno.webgpu.adapterInfo = {
+			vendor: 'qualcomm',
+			architecture: 'adreno-8xx',
+			device: '',
+			description: '',
+		};
+		expect(readsVertexTextures('webgpu', adreno)).toBe(false);
+		expect(readsVertexTextures('webgpu-compat', adreno)).toBe(false);
+		// WebGL2's vertex texture read translates to textureLod, which works on Adreno.
+		expect(readsVertexTextures('webgl2', adreno)).toBe(true);
+		const apple = report({});
+		apple.webgpu.adapterInfo = {
+			vendor: 'apple',
+			architecture: 'common-3',
+			device: '',
+			description: '',
+		};
+		expect(readsVertexTextures('webgpu', apple)).toBe(true);
+		// A browser that hides the adapter's names keeps the vertex texture reads.
+		expect(readsVertexTextures('webgpu', report({}))).toBe(true);
 	});
 
 	it('marks the devices whose reported names say they draw on the CPU', () => {

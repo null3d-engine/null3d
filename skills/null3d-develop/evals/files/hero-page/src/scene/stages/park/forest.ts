@@ -104,13 +104,12 @@ function plant(): { positions: Float32Array; turns: Float32Array; heights: Float
 }
 
 export async function build({ sc, counts }: ExhibitEnv): Promise<Exhibit> {
-	const { scene, materials, geometry, textures } = sc.ctx;
+	const { scene, materials, geometry, textures, engine } = sc.ctx;
 	const bake = unpack(await sc.cached('park-pine-cards-1', () => pack(bakePine())));
 	const picture = (data: Uint8Array, colorSpace: 'srgb' | 'linear') =>
 		textures.fromData({ width: bake.width, height: bake.height, data, colorSpace, wrap: 'clamp', mipmaps: false });
 	const { positions, turns, heights } = plant();
-	const cards = createImpostors(
-		{ scene, materials, geometry },
+	const cards = createImpostors({ scene, materials, geometry, engine },
 		{
 			color: picture(bake.color, 'srgb'),
 			surface: picture(bake.surface, 'linear'),

@@ -248,6 +248,27 @@ Workaround in the engine: the frame graph makes its multisampled targets again w
 
 To report: as above, after a standalone page confirms the three steps.
 
+## Adreno 830: a vertex stage that reads a texture loses the device
+
+Status: not reported yet.
+
+- Device: Samsung Galaxy S25 (SM-S931B), Qualcomm Adreno 830, Android 15, in BrowserStack's device cloud, Chrome 152, WebGPU. The adapter reports vendor `qualcomm` and architecture `adreno-8xx`.
+- Seen in: the Island demo at the Low preset, from the card-depth merge 7dec59a69f: `packages/impostors/src/cards.wgsl` has `vertexOffset` call `reliefAt`, which reads `impostorSurface` in the vertex stage.
+
+What happens: the device is lost with `A valid external Instance reference no longer exists.` while the scene builds its pipelines. The first failure the engine hears is an engine template's pipeline that did not build, usually 83 (feature rows, a tiny compute pipeline); then the engine destroys the lost device and recovers, and the new device is lost again, or `requestAdapter` returns no adapter (E1302). The fragment stage may read the same textures with no trouble.
+
+The fault was measured on the impostor card material's pipelines, which are large. On the same phone, other shipped shaders with vertex-stage texture reads lost no device with a cold cache (fresh BrowserStack session, each page under its own load path, and `?derived-cache=off`): the Island demo at Low (sea bands, pool air and wind, grass, sway), the impostors demo, the relief demo (`displacementMap`), the particles demo (wind field on its smoke) and the Creek demo (water, grass, sway). So the driver can compile those builds; the card material's vertex-stage read is what lost the device.
+
+Smallest known cases, all on that phone with the Island cards' material:
+
+- No vertex-stage texture read: the relief block is removed, or `reliefAt` computes its offset from the card's coordinates alone. All builds finish and the scene runs at 23 to 25 frames a second for over 1,700 frames.
+- The sampling code left in the module but behind a branch that the uniforms never take (a uniform component the batch always sets to 0): the device is lost as above. So the fault is in compiling the pipeline, not in executing the vertex shader.
+- `textureSampleLevel` alone, without `textureDimensions`, fails; `textureLoad` alone fails; `textureDimensions` and `textureLoad` fail. `log2` and arithmetic alone pass. So in this material any texture read in the vertex stage loses the device, even one that never runs.
+
+Workaround in the engine: `EngineCapabilities.vertexTextures` is false where the WebGPU adapter's vendor, architecture or description names Qualcomm or Adreno ([`readsVertexTextures`](../packages/engine/src/page/limits.ts)); `?vertex-textures=off` forces it off for a test. The impostors package draws cards with `cards-flat.wgsl`, which holds no vertex-stage texture read, and a flat quad, where that is false; every other device keeps the relief that shapes the corners by the atlas's stored depth ([`batch.ts`](../packages/impostors/src/batch.ts)). A browser that hides the adapter's names leaves `vertexTextures` true, so cards keep the relief shader there. The tests are in `packages/engine/src/page/limits.test.ts`, `packages/impostors/src/batch.test.ts` (a call-graph check that no texture call is reachable from `vertexOffset`, and that `cards-flat.wgsl` is `cards.wgsl` without its relief blocks) and `tests/image/impostor-depth.spec.ts` (the flat path drawn with `?vertex-textures=off` on its near view, whose picture differs from the relief in over 500 pixels on SwiftShader).
+
+To report: Qualcomm or Chromium (Internals>GPU>Dawn), with a custom material whose vertex offset samples the material's texture, the three variants above as the smallest cases, and the adapter names.
+
 ## Mali-G710: a resolve that keeps its samples leaves wrong tiles for a later write to the same texture
 
 Status: not reported yet.

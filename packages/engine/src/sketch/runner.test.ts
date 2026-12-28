@@ -123,6 +123,7 @@ const CAPABILITIES: EngineCapabilities = {
 	depth: 'reversed',
 	directDraws: false,
 	drawPath: 'webgl2',
+	vertexTextures: true,
 };
 
 /** Scene slots of the fake core, and records of its command ring. */
