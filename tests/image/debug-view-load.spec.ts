@@ -140,6 +140,7 @@ for (const { gpu, mode } of modeCells({ compat: false })) {
 			await route.abort();
 			aborted();
 		});
+		const failed = page.waitForEvent('requestfailed', (request) => VIEW_FILE.test(request.url()));
 		await page.goto(`debug-view-load.html?gpu=${gpu}&${mode.query}`);
 		await page.locator('body[data-drawn]').waitFor();
 		await askNormals(page);
@@ -148,10 +149,19 @@ for (const { gpu, mode } of modeCells({ compat: false })) {
 			(globalThis as unknown as { endEngine(): Promise<void> }).endEngine(),
 		);
 		release();
+		await failed;
 		await abortDone;
-		await expect
-			.poll(() => page.evaluate(() => (globalThis as unknown as { ended: boolean }).ended))
-			.toBe(true);
+		// The page has seen the request fail. Let its frames run so the failed import's rejection
+		// path, and any error a late report would send, has run before the check.
+		await page.evaluate(
+			() =>
+				new Promise<void>((resolve) => {
+					const raf = (
+						globalThis as unknown as { requestAnimationFrame: (callback: () => void) => void }
+					).requestAnimationFrame;
+					raf(() => raf(() => resolve()));
+				}),
+		);
 		expect(errors.filter((text) => /E\d{4}/.test(text))).toEqual([]);
 	});
 

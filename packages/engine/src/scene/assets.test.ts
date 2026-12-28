@@ -106,31 +106,36 @@ function serve(answers: Answers): void {
 function refills() {
 	const reloads: TextureReloader[] = [];
 	const remakes: (() => void)[] = [];
+	const remakeTargets: Texture[] = [];
 	const filled: (TextureDataArray | readonly Uint8Array[])[] = [];
-	const fill = (_: Texture, texels: TextureDataArray | readonly Uint8Array[]) => {
+	const fillTargets: Texture[] = [];
+	const fill = (texture: Texture, texels: TextureDataArray | readonly Uint8Array[]) => {
+		fillTargets.push(texture);
 		filled.push(texels);
 	};
 	const methods = {
 		reloadsFrom(_: Texture, reload: TextureReloader) {
 			reloads.push(reload);
 		},
-		remakesWith(_: Texture, remake: () => void) {
+		remakesWith(texture: Texture, remake: () => void) {
 			remakes.push(remake);
+			remakeTargets.push(texture);
 		},
 		setTexels: fill,
 		setData: fill,
 	};
-	return { reloads, remakes, filled, methods };
+	return { reloads, remakes, remakeTargets, filled, fillTargets, methods };
 }
 
 /** Textures that record what `fromImage` and `setImage` got, and each texture's load again. */
 function fakeTextures() {
 	const made: [ImageBitmap, TextureOptions, number][] = [];
-	const { reloads, remakes, filled, methods } = refills();
+	const { reloads, remakes, remakeTargets, filled, fillTargets, methods } = refills();
 	const set: [Texture, ImageBitmap, number][] = [];
 	const datas: TextureData[] = [];
 	const dataLevels: (DataTexels & { uvSet: 0 | 1 })[] = [];
 	const volumes: [number, number, number, string, TextureDataArray, string][] = [];
+	const volumeTargets: Texture[] = [];
 	// The texture memory as a load sees it: no budget.
 	const memory = { budgetBytes: 0 };
 	const textures = {
@@ -172,8 +177,10 @@ function fakeTextures() {
 			texels: TextureDataArray,
 			call: string,
 		) {
+			const made = { width, height, depth, format } as Texture;
 			volumes.push([width, height, depth, format, texels, call]);
-			return { width, height } as Texture;
+			volumeTargets.push(made);
+			return made;
 		},
 		fromCubeImages: (faces: readonly ImageBitmap[]) => ({ width: faces[0]?.width }) as Texture,
 		setFaces(texture: Texture, faces: readonly ImageBitmap[]) {
@@ -184,7 +191,21 @@ function fakeTextures() {
 		},
 		memoryFloorBytes: () => 0,
 	} as unknown as Textures;
-	return { textures, made, reloads, remakes, filled, set, datas, dataLevels, volumes, memory };
+	return {
+		textures,
+		made,
+		reloads,
+		remakes,
+		remakeTargets,
+		filled,
+		fillTargets,
+		set,
+		datas,
+		dataLevels,
+		volumes,
+		volumeTargets,
+		memory,
+	};
 }
 
 /**
@@ -1080,8 +1101,9 @@ describe('color grading tables', () => {
 });
 
 describe('star maps', () => {
-	test('a star map made from data fills its 3D texture again after a GPU loss', async () => {
-		const { textures, volumes, remakes, filled } = fakeTextures();
+	test('a star map made from data fills its own 3D texture again after a GPU loss', async () => {
+		const { textures, volumes, volumeTargets, remakes, remakeTargets, filled, fillTargets } =
+			fakeTextures();
 		const assets = new Assets(textures, PAGE);
 		const glow = { width: 8, height: 4, data: new Uint8Array(8 * 4 * 4).fill(255) };
 		const map = await assets.starMapFromData([60, 30, 1, 6500], { glow });
@@ -1091,7 +1113,11 @@ describe('star maps', () => {
 		expect(volumes[0]?.[5]).toBe('assets.starMapFromData');
 		const texels = volumes[0]?.[4] as TextureDataArray;
 		expect(remakes).toHaveLength(1);
+		expect(remakeTargets).toHaveLength(1);
+		expect(remakeTargets[0]).toBe(volumeTargets[0]);
 		remakes[0]?.();
+		expect(fillTargets).toHaveLength(1);
+		expect(fillTargets[0]).toBe(volumeTargets[0]);
 		expect(filled).toEqual([texels]);
 	});
 });

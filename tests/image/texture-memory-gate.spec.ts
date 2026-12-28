@@ -27,8 +27,10 @@ const GROUP_DETAIL = GROUP_TOTAL - GROUP_FIRST_VIEW;
 /** The smaller scene that the software GPU draws in the slow progressive-upload checks. */
 const PROGRESSIVE_TOTAL = SOFTWARE_GPU ? 48 : GROUP_TOTAL;
 const PROGRESSIVE_FIRST = SOFTWARE_GPU ? 12 : GROUP_FIRST_VIEW;
-/** How long one page may take: the two runs of a test take twice this long. */
+/** How long one page may take. */
 const PAGE_WAIT_MS = 60_000;
+/** The pages that the progressive upload test opens: gated, progressive and whole scene. */
+const PROGRESSIVE_PAGES = 3;
 
 /**
  * The share of the whole-scene peak, in percent, that the gate has to save in the progressive
@@ -86,7 +88,7 @@ for (const gpu of ['webgpu', 'webgl2'] as const) {
 	test(`the gate holds the progressive uploads until the first view is up, on ${gpu}`, async ({
 		page,
 	}) => {
-		test.setTimeout(2 * PAGE_WAIT_MS);
+		test.setTimeout(PROGRESSIVE_PAGES * PAGE_WAIT_MS);
 		const base = `gpu=${gpu}&ktx2=1&memory=1&wave=0&load-frames=off`;
 		const gated = await run(
 			page,

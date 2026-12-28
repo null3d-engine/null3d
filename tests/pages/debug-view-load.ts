@@ -13,8 +13,6 @@ declare global {
 		warm: boolean;
 		/** Ends the engine. */
 		endEngine: () => Promise<void>;
-		/** True once the engine has ended. */
-		ended: boolean;
 	}
 }
 
@@ -23,7 +21,6 @@ const sketch = new URL('./sketches/debug-view-load-sketch.ts', import.meta.url);
 sketch.search = location.search;
 window.lastFrame = 0;
 window.warm = false;
-window.ended = false;
 const engine = await createEngine({
 	canvas,
 	sketch,
@@ -36,10 +33,13 @@ const engine = await createEngine({
 });
 window.endEngine = async () => {
 	await engine.destroy();
-	window.ended = true;
 };
 window.showView = (view) => {
 	window.warm = false;
 	engine.postToSketch('view', view);
 };
+// A rejection that reaches the page is an error of the test, as a console error would be.
+window.addEventListener('unhandledrejection', (event) => {
+	console.error(event.reason);
+});
 document.body.dataset.drawn = engine.mode.latency;
