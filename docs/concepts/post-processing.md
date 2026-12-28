@@ -15,7 +15,7 @@ Each frame draws the scene into a linear HDR target, runs the effects that need 
 flowchart LR
     prepass["Depth prepass"] --> ao["Ambient occlusion:<br/>three steps at half size"]
     prepass --> ssr["Screen-space reflections:<br/>a depth pyramid and a trace<br/>at half size"]
-    prepass --> bounce["Bounce light:<br/>a trace and a denoise<br/>at half size"]
+    prepass --> bounce["Bounce light:<br/>a trace and two denoises<br/>at half size"]
     ao --> scene
     ssr --> scene
     bounce --> scene
@@ -389,7 +389,7 @@ A surface's screen color holds its specular light too: the sky that a metal refl
 The light draws on ambient occlusion's grid, at half the render size, and it reuses that feature's depth copy and normals. The [`bounce.rs`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/bounce.rs) module draws the pass, and [`bounce.wgsl`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/bounce.wgsl) traces the light:
 
 1. The trace samples a disk of screen texels around each surface, almost half the grid wide. A wall beside a floor then shows its upper part. A sample whose surface lies above or beside it takes the color that the frame before showed there, weighted by the cosine of the sample's direction and by the sampled surface's diffuse share. The surface must lie in the hemisphere and within reach. The trace reads that color from the copy that screen-space reflections read too, and the share from the depth prepass's one-byte target.
-2. A denoise blurs the traced light over a small disk that stays on each texel's own surface. It compares depth and normal, as ambient occlusion's denoise does, so light does not bend around a corner.
+2. A denoise blurs the traced light in two passes, the second over texels that lie farther apart. Each texel takes light only from its own surface, by the distance from its plane and by its normal, as ambient occlusion's denoise does. Light therefore does not bend around a corner. A very bright texel counts less in the blur, so a small lamp leaves no bright dots on the surfaces around it. It also throws a little less light onto them than it would in full.
 3. The opaque pass adds the light to the ambient light. The light takes the place of the environment's diffuse light by its share. Where the rays left the screen or hit nothing, the environment keeps that share.
 
 ```ts
@@ -404,7 +404,7 @@ quality.set({ bounceRays: 8 });
 
 ### What screen-space bounce light costs
 
-The light costs two passes at half the render size and a few texture reads in the opaque pass. At 1920 x 1080 on a Mac it added 2.5 ms at High and 1.3 ms at Ultra on WebGPU. It added 0.8 ms at WebGL2's Medium. At half the render scale it adds about a millisecond. Ultra's eight rays measured a little less than High's four. The gap is within the spread between runs, so expect about the same cost on both.
+The light costs three passes at half the render size and a few texture reads in the opaque pass. At 1920 x 1080 on a Mac it added 2.5 ms at High and 1.3 ms at Ultra on WebGPU. It added 0.8 ms at WebGL2's Medium. At half the render scale it adds about a millisecond. Ultra's eight rays measured a little less than High's four. The gap is within the spread between runs, so expect about the same cost on both.
 
 ## Outlines
 

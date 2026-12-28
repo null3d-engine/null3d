@@ -2373,8 +2373,8 @@ pub mod template {
     /// each texel's rays through the depth copy and writes the light that the frame before showed
     /// at their hits, with the share that hit.
     pub const BOUNCE_TRACE: u32 = 100;
-    /// Screen-space bounce light's denoise: one triangle over the grid, which blurs the traced
-    /// light over a disk of taps that keeps to each texel's own surface.
+    /// A pass of screen-space bounce light's denoise: one triangle over the grid, which blurs the
+    /// step before's light over a square of taps that keeps to each texel's own surface.
     pub const BOUNCE_DENOISE: u32 = 101;
     /// The analytic sky's volumetric clouds, drawn as [`BACKGROUND_CUBE`]'s box right after the
     /// sky and blended over it. It binds the frame's group and the background's own group, of

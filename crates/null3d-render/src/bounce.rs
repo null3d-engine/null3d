@@ -13,10 +13,13 @@
 //!    beside its depth, so a metal or glossy surface's specular color is not bounced as diffuse
 //!    light. The texel writes the mean light times pi, and the share of the disk that found a
 //!    surface. The light is in `crates/null3d-shaders/wgsl/bounce.wgsl`.
-//! 2. The denoise blurs that light over a disk of taps that keeps to each texel's own surface, by
-//!    each tap's distance from its plane and its normal, as ambient occlusion's denoise does.
+//! 2. The denoise blurs that light over a square of texels that keeps to each texel's own surface, by
+//!    each tap's distance from its plane and its normal, as ambient occlusion's denoise does. A very
+//!    bright texel takes a bounded share, so one sample that found a lamp shows as no blob.
+//! 3. The denoise runs again over taps that lie farther apart, which spreads what is left of such a
+//!    texel too thin to see.
 //!
-//! The denoise writes the light into the second layer of the screen texture, which the opaque pass
+//! The second denoise writes the light into the second layer of the screen texture, which the opaque pass
 //! reads beside the occlusion (`null3d::gtao`). Screen-space reflections' trace target holds a
 //! second layer too, because either target can be the screen texture that the opaque pass binds.
 //!
@@ -57,8 +60,13 @@ use crate::view::ViewFrame;
 /// any surface does.
 pub(crate) const MAX_MIRRORS: usize = 2;
 
-/// The steps: the trace, then the denoise.
-pub(crate) const STEPS: usize = 2;
+/// The steps: the trace, then the denoise's two passes.
+pub(crate) const STEPS: usize = 3;
+/// Each pass of the denoise: the taps that it takes to each side of a texel, and the texels from one
+/// tap to the next. The first pass's weights fall to zero 3 texels away, where the second pass's
+/// next tap lies, so the two leave no gap. They read 34 texels and reach 5 texels each way, where
+/// one square of that reach reads 121.
+const DENOISE: [(f32, f32); STEPS - 1] = [(2.0, 1.0), (1.0, 3.0)];
 /// The place of the estimate's pipeline, which takes the trace's step on the 8-bit path.
 const ESTIMATE: usize = STEPS;
 /// The last tone mapping code that the estimate undoes, the built-in curves' last. A custom curve
@@ -175,7 +183,7 @@ pub(crate) struct BounceIds {
 }
 
 /// The textures that each step reads at bindings 1 to 4: the depth copy, the horizon step's
-/// target, the color copy for the trace or the traced light for the denoise, and the depth
+/// target, the color copy for the trace or the step before's light for a denoise, and the depth
 /// prepass's surface term.
 pub(crate) type StepSources = [[u32; 4]; STEPS];
 
@@ -279,7 +287,7 @@ impl BouncePass {
     /// The places of the pipelines that the steps draw with: the estimate's in the trace's step
     /// while `estimate`.
     fn places(estimate: bool) -> [usize; STEPS] {
-        [if estimate { ESTIMATE } else { 0 }, 1]
+        [if estimate { ESTIMATE } else { 0 }, 1, 2]
     }
 
     /// The ids of the pipelines that the steps draw with, as [`Self::places`] picks them, that the
@@ -562,7 +570,7 @@ impl BounceMeasure {
             )?;
             self.made = true;
         }
-        let [mut block, _] = blocks(frame, canvas, scale, corner);
+        let [mut block, ..] = blocks(frame, canvas, scale, corner);
         block.ray = [
             measure.brightest.max(0.0),
             frame.bounce.intensity.clamp(0.0, 1.0),
@@ -686,8 +694,8 @@ impl BounceMeasure {
 }
 
 /// The steps' blocks for a canvas of `canvas` pixels at render scale `scale`, on the screen
-/// texture's drawn corner `corner`. The trace and the denoise read the same block; each reads the
-/// fields that its own step uses.
+/// texture's drawn corner `corner`. The blocks differ only in `shape`, whose first two values each
+/// step reads in its own way.
 fn blocks(
     frame: &BounceFrame,
     canvas: (u32, u32),
@@ -735,6 +743,9 @@ fn blocks(
     if let Some(estimate) = frame.estimate {
         blocks[0].shape[1] = estimate.curve as f32;
         blocks[0].vignette = estimate.vignette;
+    }
+    for (block, (reach, stride)) in blocks[1..].iter_mut().zip(DENOISE) {
+        [block.shape[0], block.shape[1]] = [reach, stride];
     }
     blocks
 }
@@ -957,17 +968,90 @@ mod tests {
             .and_then(|(_, rest)| rest.split_once("\n}\n"))
             .map(|(body, _)| body)
             .expect("bounce.wgsl holds the denoise");
-        assert!(denoise.contains("abs(dot(center - position_at(at), normal))"));
+        assert!(denoise.contains("abs(dot(center - position_of(at, tap_depth), normal))"));
         assert!(denoise.contains("let plane_reach = settings.shape.z * -center.z;"));
         assert!(denoise.contains("* plane_weight * normal_weight;"));
-        // Every texel of the square counts: a pattern with gaps copies one bright texel as dots.
-        assert!(denoise.contains("tap < DENOISE_SIDE * DENOISE_SIDE; tap++"));
-        assert!(
-            denoise.contains("vec2i(tap % DENOISE_SIDE, tap / DENOISE_SIDE) - DENOISE_SIDE / 2")
-        );
         assert!(!denoise.contains("- depth)"));
         let occlusion = include_str!("../../null3d-shaders/wgsl/ao.wgsl");
         assert!(occlusion.contains(&format!("const SURFACE_PLANE: f32 = {SURFACE_PLANE};")));
+    }
+
+    /// The denoise's two passes together weight every texel within their reach. A pattern with gaps
+    /// copies one very bright texel, such as one whose sample found a lamp, as a patch of dots.
+    #[test]
+    fn the_denoise_leaves_no_gap_between_its_taps() {
+        // The weights of one pass along an axis, as the shader's `near` gives them.
+        let pass = |light: &[f32], (reach, stride): (f32, f32)| -> Vec<f32> {
+            let (reach, stride) = (reach as i32, stride as i32);
+            (0..light.len() as i32)
+                .map(|texel| {
+                    (-reach..=reach)
+                        .map(|tap| {
+                            let near = 1.0 - tap.abs() as f32 / (reach + 1) as f32;
+                            near * light
+                                .get((texel + tap * stride) as usize)
+                                .copied()
+                                .unwrap_or(0.0)
+                        })
+                        .sum()
+                })
+                .collect()
+        };
+        let mut light = vec![0.0; 21];
+        light[10] = 1.0;
+        for step in DENOISE {
+            light = pass(&light, step);
+        }
+        let lit: Vec<usize> = (0..21).filter(|&k| light[k] > 0.0).collect();
+        assert_eq!(lit, (5..=15).collect::<Vec<_>>());
+        // The light only falls away from the bright texel, so it leaves no ring either.
+        assert!(light[10..].is_sorted_by(|near, far| near >= far));
+
+        let blocks = blocks(
+            &BounceFrame {
+                bounce: Bounce::default(),
+                projection: (Mat4::default(), Mat4::default()),
+                mirrors: Default::default(),
+                estimate: Some(Estimate::new(Some(3), [0.0; 4])),
+            },
+            (320, 180),
+            RenderScale::FULL,
+            (160, 90),
+        );
+        let shapes = blocks.map(|block| [block.shape[0], block.shape[1]]);
+        assert_eq!(shapes, [[EDGE_FADE, 3.0], [2.0, 1.0], [1.0, 3.0]]);
+    }
+
+    /// A texel's share of the denoise shrinks as its light rises. Without that bound, one texel
+    /// whose sample found a lamp shows as a soft blob. The bound takes the strongest channel, so the
+    /// mean of the 8-bit path's estimate, which holds that channel in all three, is never below the
+    /// mean of the light that it bounds, whatever its color.
+    #[test]
+    fn a_bright_texel_takes_a_bounded_share_of_the_denoise() {
+        let source = include_str!("../../null3d-shaders/wgsl/bounce.wgsl");
+        assert!(
+            source.contains("let bounded = weight / (1.0 + max(found.r, max(found.g, found.b)));")
+        );
+        assert!(source.contains("sum += found.rgb * bounded;"));
+        let mean = |light: &[[f32; 3]]| -> f32 {
+            let strongest = |c: &[f32; 3]| c[0].max(c[1]).max(c[2]);
+            let total: f32 = light.iter().map(|c| 1.0 / (1.0 + strongest(c))).sum();
+            (0..3)
+                .map(|k| {
+                    let sum: f32 = light.iter().map(|c| c[k] / (1.0 + strongest(c))).sum();
+                    sum / total
+                })
+                .fold(0.0, f32::max)
+        };
+        // One texel of 25 found a blue lamp 40 times as bright as white.
+        let mut light = vec![[0.1, 0.1, 0.1]; 25];
+        light[12] = [0.5, 0.5, 40.0];
+        assert!(mean(&light) < 0.2, "{}", mean(&light));
+        let estimate: Vec<[f32; 3]> = light
+            .iter()
+            .map(|c| [c[0].max(c[1]).max(c[2]) * 1.1; 3])
+            .collect();
+        assert!(mean(&estimate) >= mean(&light));
     }
 
     /// A sample's share of the bounce light shrinks as its own brightness rises, so one sun glint
@@ -1007,8 +1091,8 @@ mod tests {
         let mut list = DrawList::with_capacity(4096);
         let mut arena = UploadArena::default();
         // Distinct values, so a swap of two slots shows: depth 11, normals 12, copy 13, mask 14,
-        // and the traced light 15.
-        let sources = [[11, 12, 13, 14], [11, 12, 15, 14]];
+        // the traced light 15 and the first denoise's 16.
+        let sources = [[11, 12, 13, 14], [11, 12, 15, 14], [11, 12, 16, 14]];
         let frame = BounceFrame {
             mirrors: Default::default(),
             estimate: None,
@@ -1051,6 +1135,11 @@ mod tests {
             14,
             "the denoise keeps the surface term at binding 4"
         );
+        assert_eq!(
+            bound(2, 2),
+            16,
+            "the second denoise reads the first one's light at binding 3"
+        );
     }
 
     #[test]
@@ -1070,7 +1159,7 @@ mod tests {
         pass.request_pipelines(&mut pipelines, false);
         let mut list = DrawList::with_capacity(4096);
         let mut arena = UploadArena::default();
-        let sources = [[7, 7, 7, 7], [8, 9, 7, 8]];
+        let sources = [[7, 7, 7, 7], [8, 9, 7, 8], [8, 9, 6, 8]];
         let frame = BounceFrame {
             mirrors: Default::default(),
             estimate: None,
@@ -1108,7 +1197,7 @@ mod tests {
             .collect();
         assert_eq!(
             ops,
-            [Op::WriteBuffer, Op::WriteBuffer],
+            [Op::WriteBuffer; STEPS],
             "a new scale only uploads the settings"
         );
     }
