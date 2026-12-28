@@ -209,8 +209,9 @@ export class Drawing<R extends Recoverable> {
 		// Before the old device goes, which can hold the thread up until its pipelines are built, and
 		// before the count below, so the app can save even at the loss that ends the engine.
 		if (this.recovers) this.changed?.('lost');
-		// Releases the old device's canvas setup before a new device configures the canvas.
-		this.renderer.destroy();
+		// Releases the old device's canvas setup before a new device configures the canvas, keeping a
+		// lost WebGL2 context for the replacement when the engine recovers.
+		this.renderer.destroy({ keepForRecovery: this.recovers });
 		if (!this.recovers) {
 			this.end(`${reason}, in hold mode, which draws on one device only`, {
 				cause: 'lost',

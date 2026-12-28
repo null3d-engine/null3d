@@ -12,7 +12,7 @@
 // is off, and takes the GPU away while it is on. It publishes how much each of these changed the
 // picture. ?shadows= and ?highlights= set the shares.
 import { createEngine } from '@null3d/engine';
-import { run } from './lib/result';
+import { progress, run } from './lib/result';
 
 type Part = readonly [x: number, y: number, width: number, height: number];
 
@@ -97,8 +97,11 @@ run('local-exposure', async () => {
 		await draws;
 	};
 	const facts = { mode: engine.mode, tier: engine.capabilities.tier };
+	progress('local-exposure: first frame');
 	const before = await picture();
+	progress('local-exposure: turning on');
 	await turnOn();
+	progress('local-exposure: on');
 	const corrected = await picture();
 	if (wall) {
 		const levels = (read: typeof before) => ({
@@ -112,24 +115,32 @@ run('local-exposure', async () => {
 			canvas.style.width = width;
 			await settle();
 		};
+		progress('local-exposure: resize');
 		await resize();
 		const resized = await picture();
+		progress('local-exposure: off');
 		engine.postToSketch('local-off');
 		await resize();
+		progress('local-exposure: on again');
 		await turnOn();
 		const resizedOff = await picture();
+		progress('local-exposure: losing gpu');
 		const back = new Promise<void>((resolve, reject) => {
-			const stopHeard = engine.onStop(() =>
-				reject(new Error('the engine stopped before the GPU came back')),
-			);
-			engine.onGpuChange((state) => {
+			let stopGpu = () => {};
+			const stopHeard = engine.onStop(() => {
+				stopGpu();
+				reject(new Error('the engine stopped before the GPU came back'));
+			});
+			stopGpu = engine.onGpuChange((state) => {
 				if (state !== 'ready') return;
+				stopGpu();
 				stopHeard();
 				resolve();
 			});
 		});
 		engine.simulateGpuLoss();
 		await back;
+		progress('local-exposure: gpu back');
 		// The new device draws at the lowest quality for a while, and then as before.
 		const deadline = performance.now() + RECOVERY_MS;
 		let restored = Number.POSITIVE_INFINITY;

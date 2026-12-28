@@ -196,9 +196,9 @@ class WebGL2Renderer implements Renderer {
 		clearWebGL2Canvas(this.gl);
 	}
 
-	destroy(): void {
+	destroy(options?: { keepForRecovery?: boolean }): void {
 		this.hold.end();
-		releaseContext(this.gl);
+		if (!options?.keepForRecovery) releaseContext(this.gl);
 	}
 }
 
@@ -407,10 +407,10 @@ class WebGL2SceneRenderer implements Renderer {
 		clearWebGL2Canvas(this.gl);
 	}
 
-	destroy(): void {
+	destroy(options?: { keepForRecovery?: boolean }): void {
 		if (!this.hold.over.aborted) this.timer?.destroy();
 		this.backend.destroy();
 		this.hold.end();
-		releaseContext(this.gl);
+		if (!options?.keepForRecovery) releaseContext(this.gl);
 	}
 }

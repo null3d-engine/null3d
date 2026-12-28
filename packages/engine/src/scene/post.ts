@@ -1137,11 +1137,14 @@ export class Post implements ViewHolder {
 
 	/** Turns local exposure on with the settings that `settings` gives, or off with `false`. */
 	private setLocalExposure(settings: LocalExposureSettings | false, values: Float32Array): void {
-		this.localExposure = settings !== false;
 		if (settings) {
 			writeNumber(values, C.POST_VALUE_LOCAL_EXPOSURE_SHADOWS, settings.shadows);
 			writeNumber(values, C.POST_VALUE_LOCAL_EXPOSURE_HIGHLIGHTS, settings.highlights);
 		}
+		// Keeping the whole picture on both sides changes nothing, so local exposure stays off.
+		const shadows = values[C.POST_VALUE_LOCAL_EXPOSURE_SHADOWS];
+		const highlights = values[C.POST_VALUE_LOCAL_EXPOSURE_HIGHLIGHTS];
+		this.localExposure = settings !== false && !(shadows === 1 && highlights === 1);
 		if (DEV && this.localExposure && !this.hdrEffects && !this.warnedNoLocalExposure) {
 			this.warnedNoLocalExposure = true;
 			console.warn(

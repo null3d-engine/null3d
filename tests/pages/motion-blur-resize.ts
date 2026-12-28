@@ -2,7 +2,7 @@
 // while it reads every picture that the canvas shows. Nothing in the scene moves, so each picture
 // must be the settled picture of its shape. Publishes, for each shape, the most that a picture
 // differed from the settled one after it, in levels of a channel on average, and how many pictures
-// it read.
+// it read. `?light` draws fewer turns and frames, for the software GPU.
 import { meanChange, startBlurPage } from './lib/motion-blur-page';
 import { run } from './lib/result';
 

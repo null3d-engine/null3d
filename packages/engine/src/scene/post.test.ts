@@ -392,6 +392,22 @@ describe('post.set', () => {
 		expect(output.needsHdr).toBe(false);
 	});
 
+	it('draws no local exposure when both shares keep the whole picture', () => {
+		const { post: output, localExposures, needs } = post();
+		output.set({ localExposure: { shadows: 1, highlights: 1 } });
+		expect([output.needsHdr, needs]).toEqual([false, []]);
+		output.set({ localExposure: { shadows: 0.5 } });
+		expect(output.needsHdr).toBe(true);
+		output.set({ localExposure: { shadows: 1, highlights: 1 } });
+		expect(output.needsHdr).toBe(false);
+		expect(localExposures).toEqual([
+			[false, 1, 1],
+			[true, 0.5, 1],
+			[false, 1, 1],
+		]);
+		expect(needs).toEqual(['local_exposure']);
+	});
+
 	it('refuses local exposure settings it does not know and values out of range', () => {
 		const { post: output } = post();
 		const bad = (settings: unknown) => () =>

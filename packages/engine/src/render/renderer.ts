@@ -103,7 +103,8 @@ export interface Renderer extends CanvasHolder {
 	 * before that, with false.
 	 */
 	finished(): Promise<boolean>;
-	destroy(): void;
+	/** Frees the renderer's GPU objects; `keepForRecovery` keeps a lost context for its replacement. */
+	destroy(options?: { keepForRecovery?: boolean }): void;
 }
 
 export interface RendererOptions {

@@ -6,6 +6,8 @@ import type { PowerPreference } from '../../page/capabilities';
 
 /** How long a simulated loss keeps the context away. */
 const SIMULATED_RESTORE_MS = 50;
+/** How long a requested restore may take before the simulation stops waiting for its event. */
+const RESTORE_WAIT_MS = 1000;
 
 /** Both names of each context event: an offscreen canvas and a canvas element name them apart. */
 export const LOST_EVENTS = ['contextlost', 'webglcontextlost'];
@@ -63,24 +65,110 @@ export function webgl2Context(
 	return gl;
 }
 
+/** One simulated loss in flight, from the loss call to the restore or the release. */
+interface SimulatedLoss {
+	readonly gl: WebGL2RenderingContext;
+	readonly lose: WEBGL_lose_context;
+	readonly canvas: ContextCanvas;
+	stage: 'waiting-loss' | 'waiting-restore' | 'restoring';
+	timer?: ReturnType<typeof setTimeout>;
+	restoreWait?: ReturnType<typeof setTimeout>;
+	onLost?: (event: Event) => void;
+	onRestored?: () => void;
+	release: boolean;
+}
+/** The simulation in flight for each context, so a repeated call shares its restore. */
+const simulatedLosses = new WeakMap<WebGL2RenderingContext, SimulatedLoss>();
+
+/** Stops hearing the loss event that a simulation waits for. */
+function detachLost(sim: SimulatedLoss): void {
+	if (!sim.onLost) return;
+	for (const name of LOST_EVENTS) sim.canvas.removeEventListener(name, sim.onLost);
+	sim.onLost = undefined;
+}
+
+/** Stops hearing the restore event that a simulation waits for. */
+function detachRestored(sim: SimulatedLoss): void {
+	if (!sim.onRestored) return;
+	for (const name of RESTORED_EVENTS) sim.canvas.removeEventListener(name, sim.onRestored);
+	sim.onRestored = undefined;
+}
+
+/**
+ * Ends a simulation, either after its restore event or after a release stopped it. A release that
+ * happens while the context is lost records it as given up, so a later engine can bring it back; a
+ * release after a restore gives the live context up as any engine stop does.
+ */
+function finishSimulated(sim: SimulatedLoss, restored: boolean): void {
+	if (simulatedLosses.get(sim.gl) !== sim) return;
+	detachLost(sim);
+	detachRestored(sim);
+	if (sim.timer !== undefined) clearTimeout(sim.timer);
+	if (sim.restoreWait !== undefined) clearTimeout(sim.restoreWait);
+	simulatedLosses.delete(sim.gl);
+	if (!sim.release) return;
+	if (restored && !sim.gl.isContextLost()) {
+		releaseContext(sim.gl);
+		return;
+	}
+	const own = contexts.get(sim.canvas);
+	if (own && own.givenUp === undefined) own.givenUp = Promise.resolve(sim.lose);
+}
+
+/** Asks the browser for a lost context back and ends the simulation on its restored event. */
+function beginRestore(sim: SimulatedLoss): void {
+	if (simulatedLosses.get(sim.gl) !== sim) return;
+	sim.stage = 'restoring';
+	if (!sim.gl.isContextLost()) {
+		finishSimulated(sim, true);
+		return;
+	}
+	sim.onRestored = () => finishSimulated(sim, true);
+	for (const name of RESTORED_EVENTS) sim.canvas.addEventListener(name, sim.onRestored);
+	sim.restoreWait = setTimeout(
+		() => finishSimulated(sim, !sim.gl.isContextLost()),
+		RESTORE_WAIT_MS,
+	);
+	sim.lose.restoreContext();
+}
+
 /** Loses the context as a driver reset would, and gives it back after a moment, as drivers do. */
 export function simulateContextLoss(gl: WebGL2RenderingContext): void {
 	const lose = gl.getExtension('WEBGL_lose_context');
-	if (!lose) return;
-	const restore = () => lose.restoreContext();
-	// A restore asked for before the loss event was handled is refused, which leaves the context
-	// lost for good. Wait for the event, then give the context back after the simulated moment.
-	if (gl.isContextLost()) {
-		setTimeout(restore, SIMULATED_RESTORE_MS);
+	if (!lose || simulatedLosses.has(gl)) return;
+	const canvas = gl.canvas as ContextCanvas;
+	const sim: SimulatedLoss = {
+		gl,
+		lose,
+		canvas,
+		stage: gl.isContextLost() ? 'waiting-restore' : 'waiting-loss',
+		release: false,
+	};
+	simulatedLosses.set(gl, sim);
+	const waitForRestore = () => {
+		sim.timer = setTimeout(() => {
+			sim.timer = undefined;
+			beginRestore(sim);
+		}, SIMULATED_RESTORE_MS);
+	};
+	if (sim.stage === 'waiting-restore') {
+		waitForRestore();
 		return;
 	}
-	const canvas = gl.canvas as ContextCanvas;
-	const heard = new AbortController();
-	const onLost = () => {
-		heard.abort();
-		setTimeout(restore, SIMULATED_RESTORE_MS);
+	sim.onLost = (event: Event) => {
+		// The browser offers a lost context back only when its loss event is cancelled. This listener
+		// owns that cancellation, even if the renderer's own listener ends before the event runs.
+		event.preventDefault();
+		detachLost(sim);
+		if (simulatedLosses.get(gl) !== sim) return;
+		if (sim.release) {
+			finishSimulated(sim, false);
+			return;
+		}
+		sim.stage = 'waiting-restore';
+		waitForRestore();
 	};
-	for (const name of LOST_EVENTS) canvas.addEventListener(name, onLost, { signal: heard.signal });
+	for (const name of LOST_EVENTS) canvas.addEventListener(name, sim.onLost);
 	lose.loseContext();
 }
 
@@ -136,7 +224,14 @@ export async function contextFinished(
 export function releaseContext(gl: WebGL2RenderingContext): void {
 	const canvas = gl.canvas as ContextCanvas;
 	const own = contexts.get(canvas);
-	if (!own || own.gl.isContextLost()) return;
+	if (!own) return;
+	const simulated = simulatedLosses.get(gl) ?? simulatedLosses.get(own.gl);
+	if (simulated) {
+		simulated.release = true;
+		if (simulated.stage === 'waiting-restore') finishSimulated(simulated, false);
+		return;
+	}
+	if (own.gl.isContextLost()) return;
 	// A lost context has no extensions, so the extension is kept from before the loss.
 	const lose = own.gl.getExtension('WEBGL_lose_context');
 	if (!lose) return;
@@ -161,5 +256,6 @@ export async function reclaimContext(canvas: ContextCanvas): Promise<void> {
 	const givenBack = own?.givenUp;
 	if (!own || !givenBack) return;
 	own.givenUp = undefined;
-	(await givenBack).restoreContext();
+	const lose = await givenBack;
+	if (own.gl.isContextLost()) lose.restoreContext();
 }
