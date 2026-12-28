@@ -7,7 +7,8 @@
 //
 // While the camera turns down, the bed at the screen's foot must pass at an even pace. A second view
 // in the right half of the canvas has no picture of the bed to read, and must not change what the
-// camera's own view shows beside it.
+// camera's own view shows beside it. Compatibility mode draws FXAA (D-499), whose taps blend the two
+// views across the seam, so the columns beside the seam there are left out of the comparison.
 import { expect, type Page, test } from '@playwright/test';
 import { loadResult } from '../lib/page-result.ts';
 import { failureText } from '../lib/runs.ts';
@@ -130,13 +131,19 @@ for (const gpu of ['webgpu', 'compat', 'webgl2']) {
 		test.setTimeout(240_000);
 		const alone = await draw(page, gpu, 'view=low');
 		const split = await draw(page, gpu, 'view=low&split');
+		const seam = gpu === 'compat' ? 2 : 0;
+		const middle = WIDTH / 2;
 		let changed = 0;
 		let light = 0;
 		for (let row = 0; row < HEIGHT; row++)
 			for (let column = 0; column < WIDTH; column++) {
 				const at = 4 * (row * WIDTH + column);
-				if (column >= WIDTH / 2) light = Math.max(light, split[at + 2] ?? 0);
-				else if ([0, 1, 2].some((channel) => alone[at + channel] !== split[at + channel]))
+				if (column >= middle) {
+					if (column >= middle + seam) light = Math.max(light, split[at + 2] ?? 0);
+				} else if (
+					column < middle - seam &&
+					[0, 1, 2].some((channel) => alone[at + channel] !== split[at + channel])
+				)
 					changed++;
 			}
 		expect(changed).toBe(0);
