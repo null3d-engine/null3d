@@ -17,7 +17,8 @@
 //
 // `plain` leaves the mirror out, `dim` the bed's caustics, and `gray` the colors of the balls and the
 // post, so a test can tell what each one adds. `bare` leaves out the row's balls and posts and the
-// bank, `eye` sets the camera's height in meters, and `solid` the share of white water in the foam.
+// bank, `eye` sets the camera's height in meters, `solid` the share of white water in the foam, and
+// `reflection` sets the reflection's share of the render size.
 import { defineSketch } from '@null3d/engine';
 import {
 	createOcean,
@@ -110,6 +111,7 @@ const VIEWS: Record<string, View> = {
 
 const switches = new URL(import.meta.url).searchParams;
 const view = VIEWS[switches.get('view') ?? 'mirror'] as View;
+const reflection = Number(switches.get('reflection') ?? Number.NaN);
 
 /** The lake's radius, and the sides of the hills around it. */
 const LAKE = 200;
@@ -222,6 +224,9 @@ export default defineSketch(async (ctx) => {
 				}),
 				{ origin: [-20, -20], size: [40, 40], width: 512, height: 512, reach: 1.2 },
 			),
+		}),
+		...(Number.isFinite(reflection) && {
+			reflectionScale: reflection as 1 | 0.5 | 0.25,
 		}),
 		...view.water,
 	});

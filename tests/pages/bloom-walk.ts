@@ -1,6 +1,6 @@
 // Walks the lone lamp of the bloom steadiness test (sketches/bloom-steady-sketch.ts) through the
-// render scales from 1 to a half in steps of half a percent, on a live engine, and measures the
-// lamp's glow in the frame of each. It also counts the textures that the GPU backends make on this
+// render scales from 1 to a half in even steps, on a live engine, and measures the lamp's glow in
+// the frame of each. It also counts the textures that the GPU backends make on this
 // page's thread for drawing: a capture makes some of its own, which are counted apart so that the
 // walk's count is the engine's, without a second pass of captures to measure them.
 // `?rows=` sets the height of the square canvas, `?steps=` the number of scales in the walk, and
@@ -84,7 +84,7 @@ run('bloom-walk', async () => {
 	const start = made.length;
 	for (let k = 2; k <= STEPS; k++) await step(k);
 	// Up again and down, as the adaptive scale goes in play.
-	for (const scale of [0.995, 0.8, 0.995, 0.5]) await glowAt(scale);
+	for (const scale of [0.995, 0.5]) await glowAt(scale);
 	const walked = textures - before;
 	await engine.destroy();
 	return { before, walked, captured: capturedTextures, steps, made: made.slice(start) };

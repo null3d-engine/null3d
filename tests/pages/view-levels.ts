@@ -1,6 +1,8 @@
 // Runs the sketch whose mirror picks levels of detail in its own pixels
 // (sketches/view-levels-sketch.ts), and counts the triangles that the frames draw without the mirror
 // and with it at each scale. `?case=cards` draws crowns of leaf cards in place of bumpy grids, and `?case=lamps` far balls.
+// `?size=WxH` draws on a canvas of that size, 640x360 unless it is given, and `?instances=N`
+// stands N copies in the scene.
 import { createEngine, type Engine, type FrameMetrics } from '@null3d/engine';
 import { measureUntil } from './lib/measure';
 import { progress, run } from './lib/result';
@@ -32,9 +34,18 @@ async function settled(engine: Engine): Promise<number> {
 run('view-levels', async () => {
 	const canvas = document.querySelector('canvas');
 	if (!canvas) throw new Error('the page has no canvas');
+	const params = new URLSearchParams(location.search);
+	const size = params.get('size')?.split('x').map(Number);
+	if (size) {
+		canvas.style.width = `${size[0]}px`;
+		canvas.style.height = `${size[1]}px`;
+	}
 	const sketch = new URL('./sketches/view-levels-sketch.ts', import.meta.url);
-	const scene = new URLSearchParams(location.search).get('case');
-	if (scene) sketch.search = `?case=${scene}`;
+	const scene = params.get('case');
+	if (scene) {
+		const instances = params.get('instances');
+		sketch.search = `?case=${scene}${instances ? `&instances=${instances}` : ''}`;
+	}
 	const engine = await createEngine({
 		canvas,
 		sketch,

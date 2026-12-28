@@ -18,7 +18,8 @@ test.describe.configure({ mode: 'parallel' });
  * The software GPU draws a smaller picture and keeps the same share of it.
  */
 const SMALL = SOFTWARE_GPU ? 0.5 : 1;
-const LONE = SOFTWARE_GPU ? 15 : 30;
+/** The software GPU measured from 3 to 13 lone pixels at half size; a missing tuft adds hundreds. */
+const LONE = SOFTWARE_GPU ? 20 : 30;
 /**
  * How far around a pixel that check looks. The two ways round a blade's turn differently, which moves
  * the dots of a blade thinner than a pixel. A tuft that is not there leaves a wider gap.
@@ -66,7 +67,7 @@ const STEP = 6;
 /** The longest that one picture page may take. */
 const PAGE_MS = 75_000;
 /** The turns of the camera that the color averages sample. */
-const TURNS = [0, 2] as const;
+const TURNS = [0, 1, 2, 3] as const;
 
 /** The fewest pixels of grass that a meadow shows alone. */
 const MEADOW = 2000;
@@ -140,6 +141,7 @@ for (const tier of TIERS.filter((tier) => tier !== 'webgl2'))
 				const tiles = await draw(page, tier, `look=edge&turn=${turn}&cull=tiles`, [], FINE);
 				const views = await draw(page, tier, `look=edge&turn=${turn}&cull=views`, [], FINE);
 				const only = lone(tiles, views) + lone(views, tiles);
+				console.log(`${tier} turn ${turn}: ${only} lone pixels`);
 				expect(only, `${only} pixels hold grass in one picture at turn ${turn}`).toBeLessThan(LONE);
 			},
 		);
@@ -240,9 +242,10 @@ async function lightRatio(
 	query: string,
 	antialias: string,
 	[over, under]: readonly [number, number],
+	turns: readonly number[] = TURNS,
 ): Promise<number> {
 	let [top, bottom] = [0, 0];
-	for (const turn of TURNS) {
+	for (const turn of turns) {
 		const { pixels } = await draw(page, tier, `look=light&turn=${turn}${query}`, [
 			`aa=${antialias}`,
 		]);
@@ -255,25 +258,41 @@ async function lightRatio(
 }
 
 for (const tier of TIERS)
-	testInOwnBrowser(
-		`a lawn keeps the color it is given, and wild grass dries on ${tier}`,
-		async ({ page }) => {
-			test.setTimeout(4 * PAGE_MS);
-			// White blades show the tint that the grass adds, and nothing else.
-			const yellow = (query: string) =>
-				lightRatio(page, tier, `&color=white${query}`, 'none', [0, 2]);
-			expect(await yellow('&clump=0'), 'the red of a white lawn').toBeLessThan(LAWN_YELLOW);
-			expect(await yellow(''), 'the red of white wild grass').toBeGreaterThan(WILD_YELLOW);
-		},
-	);
+	testInOwnBrowser(`a white lawn keeps the color it is given on ${tier}`, async ({ page }) => {
+		test.setTimeout(TURNS.length * PAGE_MS);
+		// White blades show the tint that the grass adds, and nothing else.
+		const yellow = await lightRatio(page, tier, '&color=white&clump=0', 'none', [0, 2]);
+		expect(yellow, 'the red of a white lawn').toBeLessThan(LAWN_YELLOW);
+	});
 
 for (const tier of TIERS)
-	testInOwnBrowser(`a blade keeps its color at a smoothed edge on ${tier}`, async ({ page }) => {
-		test.setTimeout(4 * PAGE_MS);
-		const plain = await lightRatio(page, tier, '', 'none', [0, 1]);
-		const smooth = await lightRatio(page, tier, '', 'msaa', [0, 1]);
-		expect(Math.abs(smooth / plain - 1), 'how far the color moves').toBeLessThan(SAME_HUE[tier]);
+	testInOwnBrowser(`wild grass dries on ${tier}`, async ({ page }) => {
+		test.setTimeout(TURNS.length * PAGE_MS);
+		const yellow = await lightRatio(page, tier, '&color=white', 'none', [0, 2]);
+		expect(yellow, 'the red of white wild grass').toBeGreaterThan(WILD_YELLOW);
 	});
+
+/**
+ * The turns whose light each smoothed-edge check adds. Two turns per check keep each test's pages
+ * within its limit while all four turns are sampled.
+ */
+const TURN_PAIRS = [
+	[0, 1],
+	[2, 3],
+] as const;
+for (const tier of TIERS)
+	for (const turns of TURN_PAIRS)
+		testInOwnBrowser(
+			`a blade keeps its color at a smoothed edge on ${tier}, turns ${turns.join(' and ')}`,
+			async ({ page }) => {
+				test.setTimeout(2 * turns.length * PAGE_MS);
+				const plain = await lightRatio(page, tier, '', 'none', [0, 1], turns);
+				const smooth = await lightRatio(page, tier, '', 'msaa', [0, 1], turns);
+				expect(Math.abs(smooth / plain - 1), 'how far the color moves').toBeLessThan(
+					SAME_HUE[tier],
+				);
+			},
+		);
 
 for (const tier of TIERS)
 	testInOwnBrowser(
@@ -341,5 +360,6 @@ for (const tier of TIERS.filter((tier) => tier !== 'webgl2'))
 		const list = await draw(page, tier, 'show=shapes', [], undefined, 'grass-meadows');
 		const batch = await draw(page, tier, 'show=shapes&cull=views', [], undefined, 'grass-meadows');
 		const only = lone(list, batch) + lone(batch, list);
+		console.log(`${tier} shapes: ${only} lone pixels`);
 		expect(only, `${only} pixels hold grass in one picture`).toBeLessThan(LONE);
 	});

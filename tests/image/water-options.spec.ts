@@ -17,6 +17,11 @@ const SKETCH = '/tests/pages/sketches/water-options-sketch.ts';
 const SCALE = SOFTWARE_GPU ? 0.5 : 1;
 /** The share of a pixel count that a picture of that scale holds. */
 const AREA = SCALE * SCALE;
+/**
+ * The extra share that a blur-sensitive fault limit allows at half size: the half-size picture's
+ * blur leaves up to 9 per cent more pixels changed behind the things than its area share allows.
+ */
+const FAULT_SLACK = 1.2;
 
 /** The longest that one picture page may take. */
 const PAGE_MS = 100_000;
@@ -37,7 +42,10 @@ async function draw(
 	const height = Math.round((width * 9) / 16);
 	const url = new URL(manifestRun('water-ball', tier, 'pipelined').path, 'http://localhost');
 	url.searchParams.set('size', `${width}x${height}`);
-	url.searchParams.set('sketch', `${SKETCH}?view=${view}`);
+	url.searchParams.set('preset', SOFTWARE_GPU ? 'low' : 'high');
+	// The low preset's smaller reflection would blur the picture more, so the software GPU keeps
+	// the high preset's half-size reflection.
+	url.searchParams.set('sketch', `${SKETCH}?view=${view}${SOFTWARE_GPU ? '&reflection=0.5' : ''}`);
 	const result = await loadResult(page, `${url.pathname}${url.search}`, PAGE_MS);
 	expect(result.ok ? [] : [failureText(result)]).toEqual([]);
 	const data = new Uint8Array(Buffer.from(result.pixels as string, 'base64'));
@@ -64,12 +72,15 @@ function moved(a: Picture, b: Picture, from: number, to: number, steps: number):
 const THING = 60;
 
 /** The columns that a thing covers, with a margin for its soft rim. */
+/** The pixels either side of a thing that its soft rim reaches, scaled with the picture. */
+const RIM = Math.max(1, Math.round(3 * SCALE));
+
 function columns(colors: Picture, gray: Picture): Set<number> {
 	const things = new Set<number>();
 	for (let x = 0; x < colors.width; x++)
 		for (let y = 0; y < colors.height; y++)
 			if (change(colors, gray, x, y) > THING) {
-				for (let near = x - 3; near <= x + 3; near++) things.add(near);
+				for (let near = x - RIM; near <= x + RIM; near++) things.add(near);
 				break;
 			}
 	return things;
@@ -120,8 +131,7 @@ function rowOf(up: number, away: number, height = 0): number {
 	return 0.5 * (1 - rise / ahead / Math.tan((25 * Math.PI) / 180));
 }
 
-/** The paths: the software GPU runs the WebGL2 path, where the shared water shader draws for its slower frames. */
-const TIERS = SOFTWARE_GPU ? (['webgl2'] as const) : (['webgpu', 'compat', 'webgl2'] as const);
+const TIERS = ['webgpu', 'compat', 'webgl2'] as const;
 
 for (const tier of TIERS) {
 	// The nearer things of the second view stand in rougher water, which rocks their images a little.
@@ -160,13 +170,15 @@ for (const tier of TIERS) {
 
 	// The mirror's blur grows with the ground that a pixel covers, so a small picture reaches further.
 	// Rough water keeps a few faint dashes, and a hill's mirrored edge moves behind the widest balls.
-	// A smaller picture blurs a little further, so its fault limit falls by its width, not its area.
+	// The fault limit falls with the picture's area, with a fifth more for the blur: at half size,
+	// rough from 5 m changes 1344 pixels behind the things, against the 1800 allowed, and a
+	// one-per-cent shift of the reflection changes 6407.
 	for (const { view, width, up, most } of [
-		{ view: 'row', width: Math.round(800 * SCALE), up: 2.4, most: 500 * SCALE },
-		{ view: 'row', width: Math.round(1600 * SCALE), up: 2.4, most: 1500 * SCALE },
-		{ view: 'rough', width: Math.round(1600 * SCALE), up: 1.2, most: 2000 * SCALE },
-		{ view: 'rough', width: Math.round(1600 * SCALE), up: 2.4, most: 2500 * SCALE },
-		{ view: 'rough', width: Math.round(1600 * SCALE), up: 5, most: 6000 * SCALE },
+		{ view: 'row', width: Math.round(800 * SCALE), up: 2.4, most: 500 * AREA * FAULT_SLACK },
+		{ view: 'row', width: Math.round(1600 * SCALE), up: 2.4, most: 1500 * AREA * FAULT_SLACK },
+		{ view: 'rough', width: Math.round(1600 * SCALE), up: 1.2, most: 2000 * AREA * FAULT_SLACK },
+		{ view: 'rough', width: Math.round(1600 * SCALE), up: 2.4, most: 2500 * AREA * FAULT_SLACK },
+		{ view: 'rough', width: Math.round(1600 * SCALE), up: 5, most: 6000 * AREA * FAULT_SLACK },
 	])
 		testInOwnBrowser(
 			`no thing reflects in the water behind it in the view ${view} from ${up} m, ${width} pixels wide, on ${tier}`,

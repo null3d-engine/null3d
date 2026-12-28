@@ -5,6 +5,8 @@
 // of crowns that thin their leaf cards. A lamp that covers a pixel or two of the camera's picture
 // stays in a mirror of any size.
 import { expect, type Page, test } from '@playwright/test';
+import { SOFTWARE_GPU } from '../lib/matrix.ts';
+import { testInOwnBrowser } from '../lib/own-browser.ts';
 import { pageResult } from '../lib/page-result.ts';
 
 test.describe.configure({ mode: 'parallel' });
@@ -17,6 +19,9 @@ interface Result {
 	triangles: Record<string, number>;
 }
 
+/** The longest that one page may take to settle its triangle counts. */
+const PAGE_MS = 180_000;
+
 const PATHS = [
 	{ path: 'webgpu', tier: 'webgpu' },
 	{ path: 'compat', tier: 'webgpu-compat' },
@@ -28,8 +33,10 @@ const PATHS = [
  * camera's view draws no depth prepass, so it draws each object once, as a mirror does.
  */
 async function drawn(page: Page, path: string, tier: string, meshes: string) {
-	await page.goto(`view-levels.html?gpu=${path}&case=${meshes}&prepass=off`);
-	const { error, triangles, ...result } = await pageResult<Result>(page, 360_000);
+	const light = SOFTWARE_GPU && meshes !== 'lamps' ? '&size=320x180' : '';
+	const fewer = SOFTWARE_GPU && meshes === 'cards' ? '&instances=4' : '';
+	await page.goto(`view-levels.html?gpu=${path}&case=${meshes}&prepass=off${light}${fewer}`);
+	const { error, triangles, ...result } = await pageResult<Result>(page, PAGE_MS);
 	expect(error).toBeUndefined();
 	test.skip(result.tier !== tier, `this browser has no ${path}`);
 	expect(result.levels).toBeGreaterThanOrEqual(2);
@@ -43,20 +50,26 @@ async function drawn(page: Page, path: string, tier: string, meshes: string) {
 
 for (const { path, tier } of PATHS) {
 	for (const meshes of ['grids', 'cards'])
-		test(`a smaller mirror of ${meshes} draws fewer triangles on ${path}`, async ({ page }) => {
-			test.setTimeout(480_000);
-			const { alone, whole, half, quarter } = await drawn(page, path, tier, meshes);
-			// The camera also draws the floor and the last pass, which the mirror leaves out.
-			expect(alone - whole).toBeGreaterThan(0);
-			expect(alone - whole).toBeLessThan(10);
-			expect(half).toBeLessThan(0.95 * whole);
-			expect(quarter).toBeLessThan(0.95 * half);
-		});
+		testInOwnBrowser(
+			`a smaller mirror of ${meshes} draws fewer triangles on ${path}`,
+			async ({ page }) => {
+				test.setTimeout(PAGE_MS);
+				const { alone, whole, half, quarter } = await drawn(page, path, tier, meshes);
+				// The camera also draws the floor and the last pass, which the mirror leaves out.
+				expect(alone - whole).toBeGreaterThan(0);
+				expect(alone - whole).toBeLessThan(10);
+				expect(half).toBeLessThan(0.95 * whole);
+				expect(quarter).toBeLessThan(0.95 * half);
+			},
+		);
 
-	test(`far lamps keep their reflection in a smaller mirror on ${path}`, async ({ page }) => {
-		test.setTimeout(480_000);
-		const { whole, half, quarter } = await drawn(page, path, tier, 'lamps');
-		expect(whole).toBeGreaterThan(0);
-		expect([half, quarter]).toEqual([whole, whole]);
-	});
+	testInOwnBrowser(
+		`far lamps keep their reflection in a smaller mirror on ${path}`,
+		async ({ page }) => {
+			test.setTimeout(PAGE_MS);
+			const { whole, half, quarter } = await drawn(page, path, tier, 'lamps');
+			expect(whole).toBeGreaterThan(0);
+			expect([half, quarter]).toEqual([whole, whole]);
+		},
+	);
 }
