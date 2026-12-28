@@ -277,10 +277,8 @@ for (const tier of TIERS) {
 		const floor = (query = '') => draw(page, tier, `hook=wall&tone=none${query}`);
 		const beside = brightening(await floor(), await floor('&bounce'));
 		console.log(`WALL ${tier}: ${beside.darker} pixels darker, ${beside.brighter} brighter`);
-		// Compatibility mode draws no such light, so there the floor stays as it was.
-		if (tier === 'compat') expect(beside.darker, 'pixels that change').toBe(0);
-		else
-			expect(beside.darker, 'pixels of the floor that lose the warm shade').toBeGreaterThan(ACTS);
+		// The sketch asks for bounce light, which compatibility mode draws on HDR color with FXAA (D-499).
+		expect(beside.darker, 'pixels of the floor that lose the warm shade').toBeGreaterThan(ACTS);
 		expect(beside.brighter, 'pixels that a black wall lights').toBe(0);
 	});
 

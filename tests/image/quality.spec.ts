@@ -415,6 +415,10 @@ test.describe('on a phone', () => {
 	test("a later visit starts play at the render scale that the stored round's GPU time asks for", async ({
 		page,
 	}) => {
+		test.skip(
+			test.info().project.name.includes('swiftshader'),
+			'a software GPU keeps the whole render scale, as the governor unit tests cover',
+		);
 		const key = 'null3d.calibration:webgpu:phone-scale';
 		const query = 'gpu=webgpu&target-fps=2&key=phone-scale';
 		await openQuality(page, query);
