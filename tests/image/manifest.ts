@@ -3593,6 +3593,11 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 	// to four pixels each. It happens with a standard material as well, and never without the leaves.
 	// WebGPU and WebGL2 drew the same bytes in 60 loads each. The cause is likely the culling shader,
 	// which keeps the rows in an order that changes.
+	// The software GPU compiles and draws the scene's full lighting slowly in all five thread modes,
+	// so on SwiftShader it takes the light preset and leaves out the lighting kinds that this scene
+	// does not use: area lights, local lights, probes, screen-space light and reflections, and the
+	// shadow catcher. The sky environment and the sun stay, so the leaves, water and ground draw as
+	// they do elsewhere. Its references show the scene with these switches.
 	{
 		name: 'settling-leaves',
 		sketch: 'tests/pages/sketches/settling-leaves-sketch.ts',
@@ -3600,6 +3605,10 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		size: [480, 270],
 		modes: ALL_MODES,
 		modeRounding: { compat: 8 },
+		swiftShaderSwitches: [
+			'preset=low',
+			'leave-out=area_lights,local_lights,probes,screen_light,screen_reflections,shadow_catcher',
+		],
 		timeoutSeconds: 180,
 	},
 	{
