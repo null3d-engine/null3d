@@ -447,6 +447,9 @@ function localExposureTests(): ImageTest[] {
 		{
 			...test('whole-shares', '?local&shadows=1&highlights=1'),
 			reference: 'local-exposure-off',
+			// Compatibility mode moves local exposure to FXAA on an HDR target, so its edges differ
+			// from the MSAA off reference even when the shares keep the whole picture.
+			tiers: ['webgpu', 'webgl2'],
 		},
 		test('auto', '?local&auto'),
 		test('bloom', '?local&bloom'),

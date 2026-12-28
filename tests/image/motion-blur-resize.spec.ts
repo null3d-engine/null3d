@@ -1,6 +1,7 @@
 // Motion blur while the canvas changes its shape. A still scene has no streaks, so a resize must not
 // smear any of the pictures that it shows.
 import { expect, test } from '@playwright/test';
+import { SOFTWARE_GPU } from '../lib/matrix.ts';
 import { pageResult } from '../lib/page-result.ts';
 
 interface Shape {
@@ -22,7 +23,9 @@ const TIMEOUT_MS = 170_000;
 for (const gpu of ['webgpu', 'compat', 'webgl2'] as const)
 	test(`a resize of a still scene draws no streaks on ${gpu}`, async ({ page }) => {
 		test.setTimeout(TIMEOUT_MS + 10_000);
-		await page.goto(`motion-blur-resize.html?preset=high&gpu=${gpu}`);
+		await page.goto(
+			`motion-blur-resize.html?preset=high&gpu=${gpu}${SOFTWARE_GPU ? '&light' : ''}`,
+		);
 		const result = await pageResult<{ error?: string; shapes?: Shape[] }>(page, TIMEOUT_MS);
 		expect(result.error).toBeUndefined();
 		for (const { width, change, pictures } of result.shapes ?? []) {

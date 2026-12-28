@@ -66,8 +66,22 @@ export function webgl2Context(
 /** Loses the context as a driver reset would, and gives it back after a moment, as drivers do. */
 export function simulateContextLoss(gl: WebGL2RenderingContext): void {
 	const lose = gl.getExtension('WEBGL_lose_context');
-	lose?.loseContext();
-	setTimeout(() => lose?.restoreContext(), SIMULATED_RESTORE_MS);
+	if (!lose) return;
+	const restore = () => lose.restoreContext();
+	// A restore asked for before the loss event was handled is refused, which leaves the context
+	// lost for good. Wait for the event, then give the context back after the simulated moment.
+	if (gl.isContextLost()) {
+		setTimeout(restore, SIMULATED_RESTORE_MS);
+		return;
+	}
+	const canvas = gl.canvas as ContextCanvas;
+	const heard = new AbortController();
+	const onLost = () => {
+		heard.abort();
+		setTimeout(restore, SIMULATED_RESTORE_MS);
+	};
+	for (const name of LOST_EVENTS) canvas.addEventListener(name, onLost, { signal: heard.signal });
+	lose.loseContext();
 }
 
 /**
