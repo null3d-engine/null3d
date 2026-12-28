@@ -2305,9 +2305,8 @@ export class WebGL2Backend implements ViewHolder {
 		} catch (error) {
 			if (!linkRefused(this.gl, error)) throw error;
 			objects.refused = true;
-			this.pipelines.forEach((pipeline, id) => {
-				if (pipeline?.program === program) this.lostBuilds.push(id);
-			});
+			for (let id = 0; id < this.pipelines.length; id++)
+				if (this.pipelines[id]?.program === program) this.lostBuilds.push(id);
 			this.refused?.(pipelineName(objects.template, objects.permutation), error.message);
 			return false;
 		}
