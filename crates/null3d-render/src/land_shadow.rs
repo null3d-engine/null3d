@@ -3,8 +3,8 @@
 //! A scene with a terrain has its height map in the corner of layer 3 of the light tables
 //! ([`crate::light_tables`]). Each receiver whose distance along the camera's view is past the
 //! last cascade traces the height map toward the sun in the height layer, with steps that grow
-//! from half a sample spacing to cover the whole ground. The volumetric fog's light step runs the
-//! same trace for each cell, so mountain shadows show in the evening air.
+//! evenly to cover the whole ground. The volumetric fog's light step runs the same trace for each
+//! cell, so mountain shadows show in the evening air.
 //!
 //! The trace is in the shaders (`lib/land_shadow.wgsl`). This module holds the scene's height map
 //! settings, the values that receivers read as `SunLand` in the frame's shadow settings, and a
@@ -19,8 +19,8 @@ pub const LEAST_STEPS: u32 = 4;
 /// The share of the ground's side that the steps cover along the ray, enough for a ray from any
 /// point of the square to leave it.
 const REACH_SHARE: f32 = 1.6;
-/// The share of one height sample between two samples that starts the steps.
-const STEP_SHARE: f32 = 0.5;
+/// How much longer the last trace step is than the first.
+const STEP_RATIO: f32 = 4.0;
 /// The least height above the ground, in meters, that a ray starts and that softens its edge.
 const BIAS: f32 = 0.5;
 
@@ -43,10 +43,8 @@ struct SunLand {
     camera: [f32; 4],
     /// The ground's side, half its side, its highest sample index and its highest height.
     area: [f32; 4],
-    /// The first step in meters, how much each step grows, the step count and the edge's bias.
+    /// The first step in meters, the increment each step adds, the step count and the edge's bias.
     trace: [f32; 4],
-    /// Kept for alignment.
-    spare: [f32; 4],
 }
 
 const _: () = assert!(
@@ -95,11 +93,8 @@ impl LandShadow {
             return SunLand::default();
         };
         let resolution = map.resolution as f32;
-        let spacing = map.size / (resolution - 1.0);
-        let base = (spacing * STEP_SHARE).max(0.05);
-        let target = map.size * REACH_SHARE;
         let count = self.steps.clamp(LEAST_STEPS, MOST_STEPS);
-        let growth = growth_for(base, count, target);
+        let (first, ramp) = steps_for(count, map.size * REACH_SHARE);
         SunLand {
             camera: [
                 camera[0],
@@ -108,8 +103,7 @@ impl LandShadow {
                 map.intensity.clamp(0.0, 1.0),
             ],
             area: [map.size, map.size * 0.5, resolution - 1.0, self.max_height],
-            trace: [base, growth, count as f32, BIAS],
-            spare: [0.0; 4],
+            trace: [first, ramp, count as f32, BIAS],
         }
     }
 
@@ -148,29 +142,14 @@ impl LandShadow {
     }
 }
 
-/// The factor by which each trace step grows, so `count` steps from `base` cover `target`.
-fn growth_for(base: f32, count: u32, target: f32) -> f32 {
-    if count <= 1 || base >= target {
-        return 1.0;
-    }
-    let reach = |growth: f64| {
-        let g = growth;
-        base as f64 * (g.powi(count as i32) - 1.0) / (g - 1.0)
-    };
-    let mut low = 1.0 + 1e-6;
-    let mut high = 4.0;
-    if reach(high) < f64::from(target) {
-        return high as f32;
-    }
-    for _ in 0..48 {
-        let mid = 0.5 * (low + high);
-        if reach(mid) < f64::from(target) {
-            low = mid;
-        } else {
-            high = mid;
-        }
-    }
-    high as f32
+/// The first step in meters and the increment that each following step adds, so `count` steps
+/// cover `target` with evenly growing steps.
+fn steps_for(count: u32, target: f32) -> (f32, f32) {
+    let n = count.max(1) as f32;
+    let ratio = STEP_RATIO;
+    let base = target / (n + ratio * (n + 1.0) * 0.5);
+    let ramp = base * ratio / n;
+    (base + ramp, ramp)
 }
 
 /// The bytes of a value, for an upload.
@@ -203,7 +182,6 @@ pub(crate) fn visible(
     intensity: f32,
 ) -> f32 {
     let res = resolution as usize;
-    let span = size / (resolution as f32 - 1.0);
     let height_at = |x: f32, z: f32| -> f32 {
         let last = resolution as f32 - 1.0;
         let at = [
@@ -237,22 +215,28 @@ pub(crate) fn visible(
         return 1.0;
     }
     let count = steps.clamp(LEAST_STEPS, MOST_STEPS);
-    let base = (span * STEP_SHARE).max(0.05);
-    let growth = growth_for(base, count, size * REACH_SHARE);
+    let (first, ramp) = steps_for(count, size * REACH_SHARE);
     let mut clearance = 1.0e9f32;
     let mut distance = 0.0f32;
-    let mut step = base;
+    let mut step = first;
+    let mut entered = inside;
     for _ in 0..count {
         distance += step;
-        step *= growth;
+        step += ramp;
         let p = [
             start[0] + to_light[0] * distance,
             start[1] + to_light[1] * distance,
             start[2] + to_light[2] * distance,
         ];
-        if p[1] <= max_height + BIAS && p[0].abs() <= half && p[2].abs() <= half {
+        if p[1] > max_height + BIAS {
+            break;
+        }
+        if p[0].abs() <= half && p[2].abs() <= half {
+            entered = true;
             let h = height_at(p[0], p[2]);
             clearance = clearance.min(p[1] - h);
+        } else if entered {
+            break;
         }
     }
     1.0 - intensity.clamp(0.0, 1.0) * (1.0 - smoothstep(0.0, BIAS, clearance))
@@ -349,12 +333,57 @@ mod tests {
     #[test]
     fn the_steps_cover_the_whole_ground_at_every_preset_count() {
         for count in [16, 20, 24, 32] {
-            let base = (SIZE / (RESOLUTION as f32 - 1.0)) * STEP_SHARE;
-            let growth = growth_for(base, count, SIZE * REACH_SHARE);
-            let reach = base * (growth.powi(count as i32) - 1.0) / (growth - 1.0);
-            assert!(reach >= SIZE * REACH_SHARE * 0.98, "{count}: {reach}");
-            assert!(growth > 1.0 && growth < 4.0);
+            let (first, ramp) = steps_for(count, SIZE * REACH_SHARE);
+            let n = count as f32;
+            let reach = n * first + ramp * n * (n - 1.0) * 0.5;
+            assert!(
+                (reach - SIZE * REACH_SHARE).abs() < 0.01,
+                "{count}: {reach}"
+            );
+            assert!(ramp > 0.0 && first > ramp);
         }
+    }
+
+    #[test]
+    fn every_preset_step_count_shades_the_centre_of_the_valley_at_a_low_sun() {
+        let hill = ground(140.0, 80.0);
+        let sun = unit([0.0, 0.26, 1.0]);
+        for count in [16, 20, 24, 32] {
+            let mut values = Vec::new();
+            for z in (-380..-200).step_by(10) {
+                for x in (-20..=20).step_by(10) {
+                    values.push(visible(
+                        &hill,
+                        RESOLUTION,
+                        SIZE,
+                        [x as f32, 0.0, z as f32],
+                        sun,
+                        count,
+                        1.0,
+                    ));
+                }
+            }
+            values.sort_by(f32::total_cmp);
+            let median = values[values.len() / 2];
+            let shaded = values.iter().filter(|value| **value < 0.2).count();
+            assert!(median < 0.02, "{count}: median {median}");
+            assert!(
+                shaded >= values.len() * 9 / 10,
+                "{count}: {shaded} of {} shaded",
+                values.len()
+            );
+        }
+    }
+
+    #[test]
+    fn a_ray_stops_after_leaving_the_map_and_an_extreme_low_sun_shades_farther() {
+        let hill = ground(140.0, 80.0);
+        let low = unit([0.0, 0.05, 1.0]);
+        let point = [0.0, 0.0, -180.0];
+        assert!(visible(&hill, RESOLUTION, SIZE, point, low, 24, 1.0) < 0.05);
+        // A point free of the map along its sunward ray stays lit.
+        let free = [0.0, 0.0, 600.0];
+        assert_eq!(visible(&hill, RESOLUTION, SIZE, free, low, 24, 1.0), 1.0);
     }
 
     #[test]
@@ -385,7 +414,7 @@ mod tests {
         assert_eq!(uniform.camera, [10.0, 20.0, 30.0, 1.0]);
         assert_eq!(uniform.area, [SIZE, SIZE * 0.5, 128.0, 180.0]);
         assert_eq!(uniform.trace[2], 24.0);
-        assert_eq!(bytes_of(&uniform).len(), 64);
+        assert_eq!(bytes_of(&uniform).len(), 48);
         shadow.set(None, 0.0);
         assert_eq!(shadow.uniform([1.0, 2.0, 3.0]), SunLand::default());
     }

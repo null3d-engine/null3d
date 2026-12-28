@@ -4268,6 +4268,8 @@ export class Scene implements ViewHolder {
 	private readonly objectSlots: (Object3D | undefined)[] = [];
 	/** False while the quality setting holds the sun's shadows off, whatever the sketch asks for. */
 	private shadowsAllowed = true;
+	/** The height map object last given to setHeightMap, for a terrain's own clear. */
+	private heightMapOwner: HeightMapOptions | null = null;
 	/** The batch that each batch slot holds, or last held, which queries name by id. */
 	private readonly batchSlots: (InstanceBatch | undefined)[] = [];
 	/** The quad meshes of sprite batches, by their center, which batches with one center share. */
@@ -4442,6 +4444,7 @@ export class Scene implements ViewHolder {
 		this.sceneEnvironment?.set(null, undefined);
 		this.skyLayer?.clear();
 		this.sceneProbeGrid?.set(null);
+		this.heightMapOwner = null;
 		this.core.glue.clearHeightMap();
 		this.setFog(null);
 		this.overrideMaterial = null;
@@ -6522,7 +6525,7 @@ export class Scene implements ViewHolder {
 	 * Sets the height map of the terrain that casts a sun shadow past the last shadow cascade, or
 	 * clears it with `null`. The ground is centered on the origin, `size` meters along each side,
 	 * with `resolution` samples along each side. A height map comes on by itself with a terrain
-	 * (`createTerrain`), which clears it when the terrain is destroyed. The shadow falls on lit
+	 * (`createTerrain`), which clears it only when it is still that terrain's map. The shadow falls on lit
 	 * surfaces past the last cascade and on the volumetric fog's air, where the sun stands behind a
 	 * hill or a mountain, and it fades in over the last cascade's fade band. It leaves surfaces
 	 * with `receiveShadows` off, the sun's light on the sky and the fog past the volumetric grid's
@@ -6534,6 +6537,7 @@ export class Scene implements ViewHolder {
 	 */
 	setHeightMap(options: HeightMapOptions | null): void {
 		if (!options) {
+			this.heightMapOwner = null;
 			this.core.glue.clearHeightMap();
 			return;
 		}
@@ -6563,6 +6567,15 @@ export class Scene implements ViewHolder {
 		const data = resolution === side ? heights : downsampleHeights(heights, resolution, side);
 		const result = this.core.glue.setHeightMap(size, side, intensity, data);
 		this.core.checkGrowth(result, 'setHeightMap', undefined, true);
+		this.heightMapOwner = options;
+	}
+
+	/**
+	 * @internal Clears the height map only when it is still `options`, the map a terrain gave, so
+	 * destroying or failing to build a terrain leaves a later custom or terrain map alone.
+	 */
+	clearHeightMapIf(options: HeightMapOptions): void {
+		if (this.heightMapOwner === options) this.setHeightMap(null);
 	}
 
 	/**

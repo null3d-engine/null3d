@@ -8,6 +8,7 @@
 // The selection that picks the blocks and the build that writes their vertices run in the add-on's
 // WebAssembly module on the engine's job workers, so a frame only asks for the work.
 import type {
+	HeightMapOptions,
 	Material,
 	Mesh,
 	MeshGeometry,
@@ -215,8 +216,8 @@ export class Terrain {
 	private readonly fixedError: number | undefined;
 	private readonly cast: boolean;
 	private readonly receive: boolean;
-	/** True while the scene's height map is this ground's. */
-	private readonly landShadows: boolean;
+	/** The height map this ground gave the scene, or undefined when far shadows are off. */
+	private readonly landMap: HeightMapOptions | undefined;
 	private readonly maxBlocks: number;
 	private readonly builds: number;
 	/** The blocks of the newest selection built so far, and of the selection before it. */
@@ -375,7 +376,7 @@ export class Terrain {
 		this.morph = options.morph ?? true;
 		this.cast = options.castShadows ?? true;
 		this.receive = options.receiveShadows ?? true;
-		this.landShadows = options.farShadows ?? true;
+		const landShadows = options.farShadows ?? true;
 		if (options.error !== undefined && !(options.error >= 0 && Number.isFinite(options.error)))
 			throw new Error(
 				`createTerrain() got the error ${options.error}, which is not a number of 0 or more.`,
@@ -389,12 +390,14 @@ export class Terrain {
 			resolution: options.resolution,
 			height: options.height,
 		});
-		if (this.landShadows)
-			this.context.scene.setHeightMap?.({
-				size: this.field.size,
-				resolution: this.field.resolution,
-				heights: this.field.heights,
-			});
+		this.landMap = landShadows
+			? {
+					size: this.field.size,
+					resolution: this.field.resolution,
+					heights: this.field.heights,
+				}
+			: undefined;
+		if (this.landMap) this.context.scene.setHeightMap?.(this.landMap);
 		this.tree = new Blocks({ size, maxLevel, quads: chunkQuads, field: this.field });
 		this.cellSize = this.tree.blockSize(maxLevel);
 		this.halfSize = size / 2;
@@ -426,7 +429,7 @@ export class Terrain {
 			this.material = this.makeMaterial(options);
 		} catch (error) {
 			// An option that the material refuses leaves no half-made ground behind.
-			if (this.landShadows) this.context.scene.setHeightMap?.(null);
+			if (this.landMap) this.clearLandMap();
 			this.free();
 			throw error;
 		}
@@ -890,6 +893,11 @@ export class Terrain {
 		this.wall?.object.setVisible(visible);
 	}
 
+	/** Clears the height map the scene holds only while it is still this ground's. */
+	private clearLandMap(): void {
+		if (this.landMap) this.context.scene.clearHeightMapIf?.(this.landMap);
+	}
+
 	/** Destroys the ground: every block's object and mesh, and the material's own textures. */
 	destroy(): void {
 		for (const block of this.blocks.values()) this.endBlock(block);
@@ -901,7 +909,7 @@ export class Terrain {
 		this.wall?.mesh.destroy();
 		this.wall?.material.destroy();
 		this.material.destroy();
-		if (this.landShadows) this.context.scene.setHeightMap?.(null);
+		if (this.landMap) this.clearLandMap();
 		this.free();
 		this.drawnBlocks = 0;
 		this.pending = false;

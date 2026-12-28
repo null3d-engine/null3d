@@ -2012,8 +2012,8 @@ pub mod sizes {
     /// Bytes of the uniform block of the sun's hero shadow: its matrix, then its vector of the
     /// texel size, the light's biases and its layer.
     pub const SHADOW_HERO_UNIFORM_BYTES: u32 = 80;
-    /// Bytes of the height map's far sun shadow values: four vectors, after the hero's block.
-    pub const SHADOW_LAND_BYTES: u32 = 64;
+    /// Bytes of the height map's far sun shadow values: three vectors, after the hero's block.
+    pub const SHADOW_LAND_BYTES: u32 = 48;
     pub const SHADOW_LAND_OFFSET: u32 =
         SHADOW_UNIFORM_BYTES + SHADOW_TILES_UNIFORM_BYTES + SHADOW_HERO_UNIFORM_BYTES;
     /// Bytes of what receivers read of the clouds' shadows: five vectors, after the height map's

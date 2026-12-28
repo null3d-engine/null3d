@@ -33,7 +33,7 @@ const REPLACED = { wgsl: [ENTRY, MIXED], glsl: ['sun_texels', ENTRY, MIXED] } as
 const FIXED = 'sun_soft_fixed';
 
 /** The start of the name of each item that only a join has. */
-const OWN = /^sun_soft_|^land_shadow_|^SunSoft[A-Z]|^SUN_SOFT_|^LAND_SHADOW_/;
+const OWN = /^sun_soft_|^land_shadow_|^SunSoft[A-Z]|^SunLand$|^SUN_SOFT_|^LAND_SHADOW_/;
 
 /** The struct of the frame's shadow settings, which the join's build ends with values of its own. */
 const SETTINGS = 'ShadowSettings';

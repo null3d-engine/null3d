@@ -780,8 +780,8 @@ shaders = ["local_exposure"]
 file = "fog_light.wgsl"
 by_device = true
 pipelines.light = { vertex = "vs", fragment = "light" }
-variants.webgpu = { defs = ["RECEIVE_SHADOWS"], targets = ["wgsl"] }
-variants.webgl2 = { defs = ["WEBGL2", "RECEIVE_SHADOWS"], targets = ["glsl"] }
+variants.webgpu = { defs = ["RECEIVE_SHADOWS", "LAND_SHADOW"], targets = ["wgsl"] }
+variants.webgl2 = { defs = ["WEBGL2", "RECEIVE_SHADOWS", "LAND_SHADOW"], targets = ["glsl"] }
 # Under clouds that shade the scene, whose map the functions of SUN_JOIN read.
 variants.webgpu_clouds = { defs = ["RECEIVE_SHADOWS", "SUN_JOIN"], required = ["CLOUD_FOG"], permutations = ["CLOUD_FOG"], targets = ["wgsl"] }
 variants.webgl2_clouds = { defs = ["WEBGL2", "RECEIVE_SHADOWS", "SUN_JOIN"], required = ["CLOUD_FOG"], permutations = ["CLOUD_FOG"], targets = ["glsl"] }

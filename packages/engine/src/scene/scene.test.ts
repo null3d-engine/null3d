@@ -1176,8 +1176,16 @@ describe('scene.setBackground', () => {
 		scene.setHeightMap({ size: 120, resolution: 4, heights });
 		expect(asked).toBe(1);
 		expect(heightMaps).toEqual([[120, 4, 1, [...heights]]]);
-		scene.setHeightMap({ size: 120, resolution: 4, heights, intensity: 0.5 });
+		const second = { size: 120, resolution: 4, heights, intensity: 0.5 };
+		scene.setHeightMap(second);
 		expect(heightMaps.at(-1)).toEqual([120, 4, 0.5, [...heights]]);
+		// A terrain clears only the map object it gave, never a later one.
+		const before = heightMaps.length;
+		scene.clearHeightMapIf({ size: 120, resolution: 4, heights });
+		expect(heightMaps).toHaveLength(before);
+		scene.clearHeightMapIf(second);
+		expect(heightMaps.at(-1)).toEqual([]);
+		scene.setHeightMap({ size: 120, resolution: 4, heights, intensity: 0.5 });
 		scene.setHeightMap(null);
 		expect(heightMaps.at(-1)).toEqual([]);
 		// A map past 256 samples a side blends down to 256, holding its corners.

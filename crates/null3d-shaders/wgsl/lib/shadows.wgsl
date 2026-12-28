@@ -1,10 +1,15 @@
 #define_import_path null3d::shadows
 
 #import null3d::mesh::{CASTER_OFFSET_TEXELS}
-#import null3d::land::{SunLand}
 #ifdef SUN_JOIN
+#import null3d::land::{SunLand}
 #import null3d::tables::{light_tables, environment_sampler}
 #import null3d::land_shadow::{land_shadow_visible}
+#endif
+#ifdef LAND_SHADOW
+#ifndef SUN_JOIN
+#import null3d::land::{SunLand}
+#endif
 #endif
 
 // The shadows of the main directional light, which lit templates read where a surface receives
@@ -141,9 +146,14 @@ struct ShadowSettings {
     cascades: ShadowCascades,
     tiles: ShadowTiles,
     hero: ShadowHero,
-    land: SunLand,
 #ifdef SUN_JOIN
+    land: SunLand,
     clouds: SunSoftClouds,
+#endif
+#ifdef LAND_SHADOW
+#ifndef SUN_JOIN
+    land: SunLand,
+#endif
 #endif
 }
 
@@ -517,13 +527,20 @@ fn sun_hero(relative: vec3f, mesh_normal: vec3f, face_normal: vec3f, to_light: v
 /// mixed toward full light by the share of its shadow that the light draws.
 fn sun_shadow(relative: vec3f, mesh_normal: vec3f, face_normal: vec3f, to_light: vec3f) -> f32 {
 #ifdef SUN_JOIN
-    // The clouds' shadows have a strength of their own, which the light's leaves alone. Past the
-    // last cascade, the height map's far shadow takes over from the cascades.
-    return mix(
+    // The clouds' shadows have a strength of their own, which the light's leaves alone. Per pixel
+    // beyond the cascades, the height map's far shadow replaces the cascade's faded light.
+    let shadow = mix(
         1.0,
         sun_shadow_unmixed(relative, mesh_normal, face_normal, to_light),
         shadows.cascades.biases.w,
-    ) * sun_soft_clouds(relative) * sun_soft_land(relative, to_light);
+    );
+    var crossfaded = shadow;
+    let weight = sun_soft_land_weight(relative);
+    if weight > 0.0 {
+        let far = land_shadow_visible(shadows.land, relative, to_light);
+        crossfaded = shadow + weight * (far - 1.0);
+    }
+    return crossfaded * sun_soft_clouds(relative);
 #else
     return mix(
         1.0,
@@ -866,25 +883,21 @@ fn sun_soft_cloud_open(through: vec4f, relative: vec3f) -> f32 {
     return 1.0 - clouds.along.w * (1.0 - open.x * open.y * open.z * open.w);
 }
 
-/// How much of the sun reaches a receiver through the height map's far shadow, past the last
-/// cascade: 1 inside the cascades and without a map, easing to the map's trace over the last
-/// cascade's fade band. `relative` and `to_light` are those of `sun_shadow`.
-fn sun_soft_land(relative: vec3f, to_light: vec3f) -> f32 {
+/// How far past the last cascade the height map's far shadow has taken over: 0 inside the
+/// cascades and without a map, rising to 1 over the last cascade's fade band. `relative` is that
+/// of `sun_shadow`. Before any height fetch, it lets a pixel inside the cascades skip the trace.
+fn sun_soft_land_weight(relative: vec3f) -> f32 {
     if shadows.land.camera.w <= 0.0 {
-        return 1.0;
+        return 0.0;
     }
     let count = u32(shadows.cascades.forward.w);
     if count == 0u {
-        return 1.0;
+        return 0.0;
     }
     let seen = relative + shadows.cascades.origin.xyz;
     let along = dot(seen, shadows.cascades.forward.xyz);
     let end = shadows.cascades.ends[count - 1u];
-    let weight = smoothstep(end * (1.0 - FADE_SHARE), end, along);
-    if weight <= 0.0 {
-        return 1.0;
-    }
-    return mix(1.0, land_shadow_visible(shadows.land, relative, to_light), weight);
+    return smoothstep(end * (1.0 - FADE_SHARE), end, along);
 }
 
 /// The most meters of gap between a caster and a receiver that widen an edge, and the widest radius
