@@ -12,6 +12,7 @@
 // and below it. Each path's figure is its mean over one cycle of the jitter, because the two paths
 // may reach a sketch frame at different places in the cycle.
 import { expect, test } from '@playwright/test';
+import { SOFTWARE_GPU } from '../lib/matrix.ts';
 import { pageResult } from '../lib/page-result.ts';
 
 // Each test opens its own page, so the file runs in parallel and its tests can spread over shards.
@@ -85,11 +86,25 @@ function lumaDifference(a: string, b: string): number {
 	return sum / first.length;
 }
 
+/** Checks that the settled views of the two paths look the same at render scale `scale`. */
+function expectSettledAlike(webgpu: string, webgl2: string, scale: number): void {
+	const difference = lumaDifference(webgpu, webgl2);
+	console.log(
+		`TAA paths at render scale ${scale}: WebGL2's settled view is ${difference.toFixed(3)} levels from WebGPU's`,
+	);
+	expect(difference).toBeLessThanOrEqual(PATH_LEVELS);
+}
+
 for (const gpu of ['webgpu', 'webgl2'] as const) {
 	for (const pitch of [false, true])
 		test(`the resolve at least halves the frame change of a camera that ${pitch ? 'tilts' : 'turns'}, on ${gpu}`, async ({
 			page,
 		}) => {
+			// The tilt guards WebGL2's turned rows, which WebGPU does not have.
+			test.skip(
+				SOFTWARE_GPU && pitch && gpu === 'webgpu',
+				'the software GPU tilts on WebGL2 alone',
+			);
 			test.setTimeout(240_000);
 			const off = await motion(page, gpu, false, pitch);
 			const on = await motion(page, gpu, true, pitch);
@@ -105,34 +120,34 @@ for (const gpu of ['webgpu', 'webgl2'] as const) {
 			// Once the camera holds, the resolve's history must catch up rather than leave a trail.
 			expect(on.ghost, `no ghost beyond ${GHOST_LEVELS} levels`).toBeLessThanOrEqual(GHOST_LEVELS);
 		});
+}
 
-	test(`a still frame is byte-identical in two runs of the resolve, on ${gpu}`, async ({
-		page,
-	}) => {
-		test.setTimeout(240_000);
+test('a still frame is byte-identical in two runs of the resolve on each path, and settles on WebGL2 as on WebGPU', async ({
+	page,
+}) => {
+	test.setTimeout(510_000);
+	const settled: string[] = [];
+	for (const gpu of ['webgpu', 'webgl2']) {
 		const first = await still(page, gpu);
 		const second = await still(page, gpu);
 		console.log(
 			`TAA still ${gpu}: change ${first.stillChange.toFixed(2)} levels, hashes ${first.firstHash}/${first.secondHash} then ${second.firstHash}/${second.secondHash}`,
 		);
 		// The same sketch frame, so the comparison holds the same offsets.
-		expect(first.firstFrame).toBe(60);
-		expect(second.firstFrame).toBe(60);
-		expect(second.firstHash).toBe(first.firstHash);
-		expect(second.secondHash).toBe(first.secondHash);
-	});
-}
+		expect(first.firstFrame, gpu).toBe(60);
+		expect(second.firstFrame, gpu).toBe(60);
+		expect(second.firstHash, gpu).toBe(first.firstHash);
+		expect(second.secondHash, gpu).toBe(first.secondHash);
+		settled.push(first.settled);
+	}
+	expectSettledAlike(settled[0] as string, settled[1] as string, 1);
+});
 
-for (const scale of [1, 0.5])
-	test(`the resolve settles a still view on WebGL2 as on WebGPU, at render scale ${scale}`, async ({
-		page,
-	}) => {
-		test.setTimeout(240_000);
-		const webgpu = await still(page, 'webgpu', scale);
-		const webgl2 = await still(page, 'webgl2', scale);
-		const difference = lumaDifference(webgpu.settled, webgl2.settled);
-		console.log(
-			`TAA paths at render scale ${scale}: WebGL2's settled view is ${difference.toFixed(3)} levels from WebGPU's`,
-		);
-		expect(difference).toBeLessThanOrEqual(PATH_LEVELS);
-	});
+test('the resolve settles a still view on WebGL2 as on WebGPU, at render scale 0.5', async ({
+	page,
+}) => {
+	test.setTimeout(240_000);
+	const webgpu = await still(page, 'webgpu', 0.5);
+	const webgl2 = await still(page, 'webgl2', 0.5);
+	expectSettledAlike(webgpu.settled, webgl2.settled, 0.5);
+});

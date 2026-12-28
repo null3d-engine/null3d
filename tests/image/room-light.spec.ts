@@ -2,14 +2,15 @@
 // the engine reads and filters at load. A sketch asks for the environment during play, and sets it
 // with a blue background in the same step once it resolves. The engine makes the whole map in one
 // go before the first frame that uses it (D-66), so every frame with the blue background already
-// shows the light on a metal sphere, which has no other light. The room runs on each GPU path, and
-// in each thread mode on WebGPU, since the generator reaches the thread that draws in each mode's
-// own way. The HDR files run on each GPU path. The new lighting may move the anti-aliasing once,
-// in compatibility mode, so the frames before it settles are compared away from edges, and the
-// frames after it in full. The test prints how long each environment took.
+// shows the light on a metal sphere, which has no other light. The room runs in each cell of
+// `modeCells`, since the generator reaches the thread that draws in each mode's own way. The HDR
+// files run on each GPU path. The new lighting may move the anti-aliasing once, in compatibility
+// mode, so the frames before it settles are compared away from edges, and the frames after it in
+// full. The test prints how long each environment took.
 import { expect, test } from '@playwright/test';
 import { sampleUrl } from '../../tools/lib/sample-url.ts';
 import { ENGINE_MODES } from '../lib/engine-checks.ts';
+import { modeCells } from '../lib/matrix.ts';
 import { pageResult } from '../lib/page-result.ts';
 
 interface RoomLightResult {
@@ -56,8 +57,7 @@ const RUNS: {
 	name: string;
 	source?: string;
 }[] = [
-	...ENGINE_MODES.map((mode) => ({ gpu: 'webgpu', tier: 'webgpu', mode, name: ROOM })),
-	...PATHS.slice(1).map((path) => ({ ...path, name: ROOM })),
+	...modeCells().map((cell) => ({ ...cell, name: ROOM })),
 	...FILES.flatMap(([name, source]) => PATHS.map((path) => ({ ...path, name, source }))),
 ];
 

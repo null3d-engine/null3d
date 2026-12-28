@@ -139,7 +139,6 @@ import {
 	keepSizeMemo,
 	mergeSizeMemoParts,
 	readSizeMemo,
-	recordedModules,
 	sizeMemoPartFile,
 	writeSizeMemo,
 } from './lib/size-memo';
@@ -1324,7 +1323,7 @@ async function measureWithMemo(files: readonly ReportFile[]): Promise<Map<string
 	const memo = readSizeMemo();
 	const sizes = await measureFiles(files, undefined, memo);
 	printMemoUse(files.length, memo.compressed);
-	keepSizeMemo(memo, recordedModules(root));
+	keepSizeMemo(memo);
 	return sizes;
 }
 
@@ -1650,7 +1649,7 @@ async function main(): Promise<void> {
 		const entries = mergeSizeMemoParts(resolve(root, options.judgeParts));
 		// Parts can each compress the same bytes, so their count can pass the count of distinct files.
 		console.log(
-			`the size parts compressed ${entries.compressed} files; the next size memo holds the sizes of ${entries.met.size} distinct files${keepSizeMemo(entries, recordedModules(root)) ? '' : ', and is not kept, since it would not change'}`,
+			`the size parts compressed ${entries.compressed} files; the next size memo holds the sizes of ${entries.met.size} distinct files${keepSizeMemo(entries) ? '' : ', and is not kept, since it would not change'}`,
 		);
 	}
 	const sizes: Record<string, SizeEntry> = {};

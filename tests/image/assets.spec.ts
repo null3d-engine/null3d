@@ -6,7 +6,8 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
-import { ENGINE_MODES, modeProblems, type ReportedMode } from '../lib/engine-checks.ts';
+import { modeProblems, type ReportedMode } from '../lib/engine-checks.ts';
+import { modeCells } from '../lib/matrix.ts';
 import { pageResult } from '../lib/page-result.ts';
 import { REPO_ROOT } from '../lib/server.ts';
 
@@ -52,104 +53,103 @@ function layerBytes(width: number, height: number, mips: number): number {
 	return bytes;
 }
 
-for (const gpu of ['webgpu', 'webgl2'] as const)
-	for (const mode of ENGINE_MODES)
-		test(`the sketch loads files and makes textures, on ${gpu}, ${mode.name}`, async ({ page }) => {
-			await page.context().route('http://allowed.null3d.test/**', (route) =>
-				route.fulfill({
-					body: PICTURE,
-					contentType: 'image/png',
-					headers: { 'Access-Control-Allow-Origin': '*' },
-				}),
+for (const { gpu, mode } of modeCells({ compat: false }))
+	test(`the sketch loads files and makes textures, on ${gpu}, ${mode.name}`, async ({ page }) => {
+		await page.context().route('http://allowed.null3d.test/**', (route) =>
+			route.fulfill({
+				body: PICTURE,
+				contentType: 'image/png',
+				headers: { 'Access-Control-Allow-Origin': '*' },
+			}),
+		);
+		// Playwright gives a fulfilled response of another origin a header that allows the page,
+		// unless it has one, so this one allows another site instead.
+		await page.context().route('http://blocked.null3d.test/**', (route) =>
+			route.fulfill({
+				body: PICTURE,
+				contentType: 'image/png',
+				headers: { 'Access-Control-Allow-Origin': 'https://another-site.null3d.test' },
+			}),
+		);
+		// An empty length stands for a response that announces none, which Playwright would
+		// otherwise give for the body it fulfils.
+		await page
+			.context()
+			.route('**/assets/data/stream.bin', (route) =>
+				route.fulfill({ body: Buffer.alloc(STREAM_BYTES, 7), headers: { 'content-length': '' } }),
 			);
-			// Playwright gives a fulfilled response of another origin a header that allows the page,
-			// unless it has one, so this one allows another site instead.
-			await page.context().route('http://blocked.null3d.test/**', (route) =>
-				route.fulfill({
-					body: PICTURE,
-					contentType: 'image/png',
-					headers: { 'Access-Control-Allow-Origin': 'https://another-site.null3d.test' },
-				}),
-			);
-			// An empty length stands for a response that announces none, which Playwright would
-			// otherwise give for the body it fulfils.
-			await page
-				.context()
-				.route('**/assets/data/stream.bin', (route) =>
-					route.fulfill({ body: Buffer.alloc(STREAM_BYTES, 7), headers: { 'content-length': '' } }),
-				);
-			await page.goto(`assets.html?gpu=${gpu}&${mode.query}`);
-			const result = await pageResult<AssetsResult>(page, 60_000);
-			expect(result.error).toBeUndefined();
-			expect(modeProblems(result.mode, mode)).toEqual([]);
-			const recorded = result.recorded;
+		await page.goto(`assets.html?gpu=${gpu}&${mode.query}`);
+		const result = await pageResult<AssetsResult>(page, 60_000);
+		expect(result.error).toBeUndefined();
+		expect(modeProblems(result.mode, mode)).toEqual([]);
+		const recorded = result.recorded;
 
-			// The preload reports the bytes of its three files as they arrive, and each response's
-			// length adds to the total. How the server splits a body into chunks changes the reports
-			// in between, never the counts that it reaches.
-			expect(recorded.preloaded.length).toBeGreaterThanOrEqual(PRELOADED.length);
-			const reported = [
-				...new Set(recorded.preloaded.map(([, , url]) => new URL(url).pathname)),
-			].sort();
-			expect(reported).toEqual([...PRELOADED].sort());
-			const [preloadLoaded, preloadTotal] = recorded.preloaded.at(-1) ?? [0, 0];
-			expect(preloadLoaded).toBe(PICTURE.length + WEBP.length + LEVEL.length);
-			// Each response's length counts before its body, so the total is at least the bytes
-			// downloaded at every report, and every length has arrived when the preload ends.
-			expect(recorded.preloaded.every(([bytes, expected]) => expected >= bytes)).toBe(true);
-			expect(preloadTotal).toBe(preloadLoaded);
-			// The loads that follow take their files from memory, and report no download.
-			expect(recorded.reportsAfterPreload).toBe(0);
+		// The preload reports the bytes of its three files as they arrive, and each response's
+		// length adds to the total. How the server splits a body into chunks changes the reports
+		// in between, never the counts that it reaches.
+		expect(recorded.preloaded.length).toBeGreaterThanOrEqual(PRELOADED.length);
+		const reported = [
+			...new Set(recorded.preloaded.map(([, , url]) => new URL(url).pathname)),
+		].sort();
+		expect(reported).toEqual([...PRELOADED].sort());
+		const [preloadLoaded, preloadTotal] = recorded.preloaded.at(-1) ?? [0, 0];
+		expect(preloadLoaded).toBe(PICTURE.length + WEBP.length + LEVEL.length);
+		// Each response's length counts before its body, so the total is at least the bytes
+		// downloaded at every report, and every length has arrived when the preload ends.
+		expect(recorded.preloaded.every(([bytes, expected]) => expected >= bytes)).toBe(true);
+		expect(preloadTotal).toBe(preloadLoaded);
+		// The loads that follow take their files from memory, and report no download.
+		expect(recorded.reportsAfterPreload).toBe(0);
 
-			// A response that gives no length reports the bytes that arrive, and leaves the total at
-			// the lengths that other responses announced.
-			const streamed = recorded.progress.filter(([, , url]) =>
-				url.endsWith('/assets/data/stream.bin'),
-			);
-			expect(streamed.length).toBeGreaterThan(0);
-			expect(streamed.every(([, total]) => total === preloadTotal)).toBe(true);
-			expect(streamed.at(-1)?.[0]).toBe(preloadTotal + STREAM_BYTES);
-			expect(recorded.streamedBytes).toBe(STREAM_BYTES);
+		// A response that gives no length reports the bytes that arrive, and leaves the total at
+		// the lengths that other responses announced.
+		const streamed = recorded.progress.filter(([, , url]) =>
+			url.endsWith('/assets/data/stream.bin'),
+		);
+		expect(streamed.length).toBeGreaterThan(0);
+		expect(streamed.every(([, total]) => total === preloadTotal)).toBe(true);
+		expect(streamed.at(-1)?.[0]).toBe(preloadTotal + STREAM_BYTES);
+		expect(recorded.streamedBytes).toBe(STREAM_BYTES);
 
-			// Every report adds its bytes to the counts, so neither count ever falls, and the bytes
-			// downloaded end at least at the bytes expected, above them by the answer whose length
-			// never arrived.
-			for (let at = 1; at < recorded.progress.length; at++) {
-				const previous = recorded.progress[at - 1] as [number, number, string];
-				const current = recorded.progress[at] as [number, number, string];
-				expect(current[0]).toBeGreaterThanOrEqual(previous[0]);
-				expect(current[1]).toBeGreaterThanOrEqual(previous[1]);
-			}
-			const [loaded, total] = recorded.progress.at(-1) ?? [0, 0];
-			expect(loaded).toBeGreaterThanOrEqual(total);
+		// Every report adds its bytes to the counts, so neither count ever falls, and the bytes
+		// downloaded end at least at the bytes expected, above them by the answer whose length
+		// never arrived.
+		for (let at = 1; at < recorded.progress.length; at++) {
+			const previous = recorded.progress[at - 1] as [number, number, string];
+			const current = recorded.progress[at] as [number, number, string];
+			expect(current[0]).toBeGreaterThanOrEqual(previous[0]);
+			expect(current[1]).toBeGreaterThanOrEqual(previous[1]);
+		}
+		const [loaded, total] = recorded.progress.at(-1) ?? [0, 0];
+		expect(loaded).toBeGreaterThanOrEqual(total);
 
-			expect(recorded.enemies).toBe(3);
-			expect(recorded.bytes).toBe(LEVEL.length);
+		expect(recorded.enemies).toBe(3);
+		expect(recorded.bytes).toBe(LEVEL.length);
 
-			// The picture, the one of the other origin, the one from a bitmap, three layers of data,
-			// half floats, and data that took the picture's size.
-			expect(recorded.sizes).toEqual([
-				[64, 64, 1],
-				[64, 64, 1],
-				[64, 64, 1],
-				[2, 2, 3],
-				[2, 1, 1],
-				[64, 64, 1],
-			]);
-			const mipped = layerBytes(64, 64, 7);
-			const flat = layerBytes(64, 64, 1);
-			expect(recorded.textureBytes).toEqual([mipped, mipped, flat, 3 * 16, 2 * 8, flat]);
-			// Each array of 64 x 64 texels holds four layers; the layers of data have their own.
-			expect(recorded.memoryBytes).toBe(8 * mipped + 8 * flat + 3 * 16 + 4 * 16);
-			expect(recorded.maxSize).toBeGreaterThanOrEqual(2048);
-			expect(recorded.formats).toEqual(['rgba16float', 'linear', 'srgb', 'linear']);
-			expect(recorded.codes).toEqual({
-				missing: 'E1411',
-				blocked: 'E1413',
-				notAnImage: 'E1412',
-				notJson: 'E1412',
-				badOption: 'E1208',
-				shortData: 'E1208',
-				destroyed: 'E1101',
-			});
+		// The picture, the one of the other origin, the one from a bitmap, three layers of data,
+		// half floats, and data that took the picture's size.
+		expect(recorded.sizes).toEqual([
+			[64, 64, 1],
+			[64, 64, 1],
+			[64, 64, 1],
+			[2, 2, 3],
+			[2, 1, 1],
+			[64, 64, 1],
+		]);
+		const mipped = layerBytes(64, 64, 7);
+		const flat = layerBytes(64, 64, 1);
+		expect(recorded.textureBytes).toEqual([mipped, mipped, flat, 3 * 16, 2 * 8, flat]);
+		// Each array of 64 x 64 texels holds four layers; the layers of data have their own.
+		expect(recorded.memoryBytes).toBe(8 * mipped + 8 * flat + 3 * 16 + 4 * 16);
+		expect(recorded.maxSize).toBeGreaterThanOrEqual(2048);
+		expect(recorded.formats).toEqual(['rgba16float', 'linear', 'srgb', 'linear']);
+		expect(recorded.codes).toEqual({
+			missing: 'E1411',
+			blocked: 'E1413',
+			notAnImage: 'E1412',
+			notJson: 'E1412',
+			badOption: 'E1208',
+			shortData: 'E1208',
+			destroyed: 'E1101',
 		});
+	});

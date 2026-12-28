@@ -38,6 +38,9 @@
 //! ([`scene::SceneStorage::try_grow`]), and TypeScript then makes its views again.
 #![feature(portable_simd)]
 #![feature(try_reserve_kind)]
+// The pinned nightly still needs this feature named, and a newer one, where it is stable, warns that
+// it does not. Drop both lines when the pin in rust-toolchain.toml moves past 1.101.
+#![allow(stable_features)]
 #![feature(optimize_attribute)]
 #![cfg_attr(
     all(target_arch = "wasm32", target_feature = "atomics"),

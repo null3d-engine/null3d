@@ -1,8 +1,8 @@
 # D-222: The pages that the real-browser shards load build once, in jobs of their own
 
-Status: decided and built. Task: none.
+Status: decided and built. Amended by [D-523](D-523-ci-draws-each-fault-once.md): CI loads the startup pages in no job, so only the `load-pages` job is left. Task: none.
 
-Summary: Two jobs make the load builds once, each on a Linux machine of its own. The `load-pages` job builds the benchmark pages and the city, the `load-startup-pages` job the startup pages, and every job that serves a build downloads it. In run 39554447893 each of the 44 `real-browsers` shards built both before its first page, and Safari's shard 19 spent 10.8 of its 23 minutes on them, with no output.
+Summary: One job, `load-pages`, builds the benchmark pages and the city once, and every job that serves that build downloads it. In run 39554447893 each of the 44 `real-browsers` shards built both before its first page, and Safari's shard 19 spent 10.8 of its 23 minutes on them, with no output.
 
 ## Question
 
@@ -25,9 +25,9 @@ How the data was produced: the shard's job log, and the run record that it uploa
 ## Decision
 
 - `bun tests/lib/load-server.ts` makes every load build, and prints each build's time.
-- Two jobs run it after the build job, on two machines at the same time. The `load-pages` job builds the benchmark pages and S6's city, and the `load-startup-pages` job builds the startup pages. Each hands its folder on through `.github/actions/archive` with `link` set, which stores each content once ([Each content once](#each-content-once)).
-- Each build's readers differ. The `bench` shards and the `allocation` jobs serve only the benchmark pages and load S6's city files. Only 8 of each browser's real-browser pages load the startup pages, and the `real-browsers-prebuilt` job runs those. No job downloads both builds.
-- Each job that serves a build waits only for the job that makes it, downloads the build and sets `NULL3D_LOAD_PAGES=prebuilt`. The runner then builds none, and stops with the command to run when a build that its plan loads is missing. The benchmark pages' server, `serveBenchPages`, and the benchmark tests' Playwright server serve the build as it is.
+- The `load-pages` job runs it after the build job. It builds the benchmark pages and S6's city, and hands its folder on through `.github/actions/archive` with `link` set, which stores each content once ([Each content once](#each-content-once)).
+- The `bench` shards and the `allocation` jobs serve that build, and `browser-city` takes S6's city files. A run of the real browsers on a computer builds the startup pages itself.
+- Each job that serves the build waits for the job that makes it, downloads the build and sets `NULL3D_LOAD_PAGES=prebuilt`. The runner then builds none, and stops with the command to run when a build that its plan loads is missing. The benchmark pages' server, `serveBenchPages`, and the benchmark tests' Playwright server serve the build as it is.
 
 ### Options rejected
 
@@ -51,5 +51,5 @@ How the data was produced: the zip's central directory, read from the artifact's
 ## Consequences
 
 - `tests/lib/load-server.ts` holds the switch and the script. `tests/real-browsers.ts` and `bench/lib/serve.ts` make their builds through it, and `bench/playwright.config.ts` reads the switch.
-- `tools/lib/ci-workflow.test.ts` checks that each load build runs in a job of its own, `load-pages` or `load-startup-pages`, and that every job that serves it waits for that job. The builds travel through `.github/actions/archive`, which no job bypasses for this artifact or the build job's.
+- `tools/lib/ci-workflow.test.ts` checks that `load-pages` makes the build, and that every job that serves it waits for that job. The builds travel through `.github/actions/archive`, which no job bypasses for this artifact or the build job's.
 - [Image tests](../image-tests.md#ci) describes the jobs.

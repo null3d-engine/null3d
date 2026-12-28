@@ -42,6 +42,7 @@
 		"build:test-pages": "bun tools/build-test-pages.ts",
 		"test:browser": "bun run --cwd tests test",
 		"test:images": "bun run --cwd tests test images.spec.ts",
+		"test:browser-plan": "bun tools/shard-plan.ts",
 		"test:browser-times": "bun tools/shard-times.ts",
 		"images:review": "bun tests/review-images.ts",
 		"test:packages": "bun tests/fresh-project.ts",

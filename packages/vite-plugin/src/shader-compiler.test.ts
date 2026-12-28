@@ -16,8 +16,10 @@ import {
 } from '../../engine/src/generated/shaders';
 import {
 	buildShaders,
+	compileEffect,
 	compileMaterial,
 	compileShader,
+	compileSkyLayer,
 	type MaterialSource,
 	type ShaderBuildInputs,
 	type ShaderProblem,
@@ -217,6 +219,31 @@ describe.skipIf(!ENABLED)('the shader compiler', () => {
 			[1, 0],
 		]);
 	});
+
+	it(
+		'names the file in messages alone, so that a result without one holds under any path',
+		() => {
+			// The website part of the fresh-project test copies such results to other paths (copyCompiles
+			// in tools/lib/wgsl-modules.ts).
+			const surface =
+				'fn surface(input: SurfaceInput) -> Surface { return defaultSurface(input); }';
+			const tint = 'fn effect(input: EffectInput) -> vec4f { return input.color; }';
+			const sky = 'fn skyLayer(input: SkyLayerInput) -> SkyLayer { return SkyLayer(); }';
+			const compiles: Record<string, (path: string) => { ok: boolean; warnings?: unknown }> = {
+				shader: (path) => compileShader({ ...MESH, path }),
+				material: (path) => compileMaterial({ path, source: surface, build: { word: 0 } }),
+				effect: (path) => compileEffect({ path, source: tint }),
+				skyLayer: (path) => compileSkyLayer({ path, source: sky }),
+			};
+			for (const [kind, compile] of Object.entries(compiles)) {
+				const here = compile('examples/demo/look.wgsl');
+				expect(here.ok, `${kind}: ${JSON.stringify(here).slice(0, 500)}`).toBe(true);
+				expect(here.warnings, kind).toEqual([]);
+				expect(compile('../null3d/examples/demo/look.wgsl'), kind).toEqual(here);
+			}
+		},
+		scaledBudget(60_000),
+	);
 
 	it('reports a syntax error after a library call at its line and column', () => {
 		const shader = fragment(

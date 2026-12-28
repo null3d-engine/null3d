@@ -242,9 +242,8 @@ Each fallback case has a test that fails if the case draws patched instead:
 Firefox is the browser that takes that route, and no run in it has drawn this branch yet. The
 frame builder's tests with no multi-draw prove the choice on the engine, but not on the browser. A
 run of the `checks` plan in Firefox on a Mac, `bun run test:real-browsers Firefox`, draws the
-manifest, the three cluster pictures among it, against the `chrome-real-gpu` references. CI's
-Firefox job draws the same manifest. Either settles the browser claim, and the run can be arranged
-here while a Mac's Firefox answers.
+manifest, the three cluster pictures among it, against the `chrome-real-gpu` references. That run
+settles the browser claim. CI has no Firefox ([D-523](D-523-ci-draws-each-fault-once.md)).
 
 The casters' layout draws a tree only where the scene's layout draws the same object's tree, whose
 buffers the scene's upload makes. `each_shadow_view_draws_the_patches_that_its_own_walk_picks` in

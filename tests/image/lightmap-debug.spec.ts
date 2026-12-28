@@ -14,6 +14,7 @@
 // wins over the option's value, with the sketch on a worker and on the page's thread. The page
 // builds its light map in code, so the test keeps no reference image.
 import { expect, test } from '@playwright/test';
+import { SOFTWARE_GPU } from '../lib/matrix.ts';
 import { pageResult } from '../lib/page-result.ts';
 import { LIGHT_MAP, type OtherMaterial } from '../pages/lib/lightmap-debug-layout.ts';
 
@@ -169,6 +170,16 @@ const PATHS = [
 	{ gpu: 'webgl2', tier: 'webgl2' },
 ] as const;
 
+/**
+ * The thread of the sketch in the start option's runs. SwiftShader draws each thread and each
+ * backend once: the option reaches the engine the same way on every path.
+ */
+const START_THREADS: Readonly<
+	Record<(typeof PATHS)[number]['gpu'], readonly ('worker' | 'main')[]>
+> = SOFTWARE_GPU
+	? { webgpu: ['worker'], compat: [], webgl2: ['main'] }
+	: { webgpu: ['worker', 'main'], compat: ['worker', 'main'], webgl2: ['worker', 'main'] };
+
 for (const { gpu, tier } of PATHS) {
 	test(`the light-map views mark the zero texels on ${tier}`, async ({ page }, testInfo) => {
 		test.setTimeout(300_000);
@@ -243,6 +254,12 @@ for (const { gpu, tier } of PATHS) {
 	test(`the light-map switches move the lit frame and giving them back restores it on ${tier}`, async ({
 		page,
 	}, testInfo) => {
+		// The views above still draw in compatibility mode there. A fault of its switches alone shows on
+		// a real GPU.
+		test.skip(
+			SOFTWARE_GPU && gpu === 'compat',
+			'the software GPU takes minutes for the switches on this path',
+		);
 		test.setTimeout(300_000);
 		await page.setViewportSize({ width: 800, height: 600 });
 		await page.goto(
@@ -269,7 +286,7 @@ for (const { gpu, tier } of PATHS) {
 		);
 	});
 
-	for (const thread of ['worker', 'main'] as const)
+	for (const thread of START_THREADS[gpu])
 		test(`the debug start option draws from the first frame under the address's switch on ${tier} with the sketch on the ${thread} thread`, async ({
 			page,
 		}, testInfo) => {

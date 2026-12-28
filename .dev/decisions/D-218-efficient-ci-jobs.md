@@ -1,6 +1,6 @@
 # D-218: CI does each piece of work once, and only the work its checks need
 
-Status: decided and built. Task: none.
+Status: decided and built. Amended by [D-523](D-523-ci-draws-each-fault-once.md): a pull request's `shader-compiler` job compares a sample in 6 shards, the packing test runs in one part, and the size check always takes four parts. Task: none.
 
 Summary: CI runs each piece of work once, in parallel, under pass keys of exactly the files each part reads. A test builds only the inputs its checks read, and AGENTS.md hard rule 37 and a unit test guard the rules. The estimated run time when shader inputs change is about 16 minutes, against 29.5 in run 39744891020, which did work twice.
 
@@ -98,6 +98,6 @@ A checkout's fetch can stall. On a Safari shard of run 40049563192 it waited for
 
 ## Main's benchmark comparison runs once a day
 
-On main the Benchmarks workflow compares its newest commit with the last commit on main that a run measured. It starts once a day, at 19:07 UTC, in the hour when the fewest pull requests merge, so CI's Safari jobs need the macOS runners least then. The comparison includes S5 and S6, so its 18 pages run in 9 shards of 2 pages.
+On main the Benchmarks workflow compares its newest commit with the last commit on main that a run measured. It starts once a day, at 19:07 UTC, in the hour when the fewest pull requests merge, so CI's Safari jobs need the macOS runners least then. The comparison includes S5 and S6, so its 18 pages run in 18 shards of one page.
 
 The owner chose a daily run. A run on each push to main would hold the macOS machines that CI's Safari and real-browser jobs need, and those jobs would wait behind it. Main's benchmark runs share one concurrency group, so two never overlap; a newer run replaces one that waits, and a run in progress is never cancelled. [Benchmarks](../benchmarks.md#the-benchmark-job-in-ci) gives the figures.

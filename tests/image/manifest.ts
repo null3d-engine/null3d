@@ -56,6 +56,7 @@ import {
 	type Tier,
 	tiersOf,
 } from '../lib/images.ts';
+import { plannedRuns } from '../lib/picture-plan.ts';
 import {
 	ADDON_TONE_MAPPINGS,
 	STOPS,
@@ -79,17 +80,6 @@ const FAR_OUT_TOLERANCE = { threshold: 0, maxDiffRatio: 0.00005 };
  * thin lines puts a larger share of its pixels on slanted edges, which GPUs rasterize a pixel apart.
  */
 const LINE_EDGE_TOLERANCE = { maxDiffRatio: 0.0075 };
-
-/**
- * How far the Linux device's held frame may stray from its own reference. Firefox on CI's Linux
- * machines draws with llvmpipe under a virtual display, and llvmpipe chooses its texture filtering
- * path from the CPU's SIMD features. GitHub's hosted machines differ in those features, so the
- * facades' anisotropic textures filter a little differently on each one. Run 48605780539 drew a
- * frame 0.641% of pixels apart from run 48559854661's, with red moving 0.92 levels on average;
- * the default 0.100% share failed against the accepted drawing. A change of the picture moves
- * far more: the older dark Linux picture differs by 0.650% and blue 5.33 levels.
- */
-const LLVMPIPE_DEVICE_REFERENCE_TOLERANCE = { maxDiffRatio: 0.01, maxMeanDifference: 2 };
 
 /**
  * The switch of tests that compare exact colors with another test's references, such as a scene far
@@ -1131,18 +1121,18 @@ const S6_SWIFTSHADER_COUNT = 4_000;
 const S6_TIMEOUT_SECONDS = 600;
 
 /**
- * The seconds that S5's held frame may take. Firefox draws the full crowd on CI's software
- * graphics, where the page measured 178 s from its start to its result on a contended runner, and
- * the figure rises with the host's calibration. The page reports at once when it has stopped, so a
- * larger budget only covers a slower machine. After the shader set grew, a run's first frame arrived
- * at 81 s and its result after the old 240 s wait, so the budget is 400 s.
+ * The seconds that S5's held frame may take. A browser on software graphics draws the full
+ * crowd: Firefox measured 178 s from its start to its result on a contended runner, and the figure
+ * rises with the host's calibration. The page reports at once when it has stopped, so a larger
+ * budget only covers a slower machine. After the shader set grew, a run's first frame arrived at
+ * 81 s and its result after the old 240 s wait, so the budget is 400 s.
  */
 const S5_TIMEOUT_SECONDS = 400;
 
 /**
  * The seconds that the runner waits for S5's and S6's first result. The runner gives a silent page
  * 90 s unless the page sets its own limit, and a software browser draws these two far past that: on
- * CI's llvmpipe, S5's first frame arrived at 65 s and its result at 178 s, once the GPU finished,
+ * llvmpipe, S5's first frame arrived at 65 s and its result at 178 s, once the GPU finished,
  * and it passed when the wait covered it.
  */
 const BENCH_QUIET_SECONDS = 600;
@@ -1771,23 +1761,6 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		sketch: 'tests/pages/sketches/boxes-sketch.ts?scale=0.75&edge',
 		hold: 0,
 		switches: ['antialias=fxaa'],
-		// Firefox on Linux rounds the fine lines of the lit floor another way: it draws 0.538% of
-		// the pixels apart from Chrome's picture, past the device tolerance. It keeps its own.
-		devices: ['linux'],
-		// A tile rim at z=-3.5 projects onto render row 67.5 of 135, exactly a sample centre, so
-		// llvmpipe's coverage of that row is a last-bit tie. Linux Firefox draws either side of it,
-		// and each side repeats byte for byte. The second picture is the other side: CI run
-		// 43068174679's drawing, from the failed real-browsers Firefox job.
-		otherDrawings: [
-			{
-				place: 'linux',
-				tier: 'webgl2',
-				file: 'linux/webgl2/render-scale-75-fxaa.2.png',
-				sha256: 'b5ffd9a9b60fed696d5f98b361505f23a1166443daf6b3a32c1c3ba84305e708',
-				reason:
-					'a tile rim lies on a render sample row, so the software GPU draws the floor two ways and each way repeats',
-			},
-		],
 	},
 	{
 		name: 'render-scale-50',
@@ -2854,29 +2827,29 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 	{
 		// A threshold of 16 pixels draws patches far coarser than the mesh, so the picture shows
 		// the near ground fine and the far ground simplified. Firefox has no `WEBGL_multi_draw`, so
-		// there WebGL2 draws the whole level that the nearest ground needs, coarse everywhere:
-		// 1.02% of the pixels differ from the patched picture. Firefox on Linux keeps its own.
+		// there WebGL2 draws the whole level that the nearest ground needs, which is `cluster`'s
+		// picture: 0.501% of the pixels differ from the patched picture, just past the device
+		// tolerance. So other browsers and devices get a wider one here.
 		name: 'cluster-coarse',
 		sketch: 'tests/pages/sketches/cluster-sketch.ts?coarse',
 		hold: 0,
 		size: [480, 270] as const,
 		switches: ['direct=off'],
-		devices: ['linux'],
+		deviceTolerance: { maxDiffRatio: 0.007 },
 	},
 	// The ground casts its hills' shadows onto itself from a low sun, in three cascades. Each
 	// cascade draws the patches that its own texels pick, and the camera draws its own. The second
 	// test draws the finest patches in every cascade, and must match the first: a cascade's
 	// patches never shadow the ground that the camera's patches draw by more than the normal bias
 	// hides. Firefox has no `WEBGL_multi_draw`, so there WebGL2 draws whole levels, and the low
-	// sun's shading shows their facets: 0.91% of the pixels differ from the patched picture.
-	// Firefox on Linux keeps its own, which both tests match.
+	// sun's shading shows their facets: 0.33% of the pixels differ from the patched picture, within
+	// the device tolerance.
 	{
 		name: 'cluster-shadows',
 		sketch: 'tests/pages/sketches/cluster-sketch.ts?shadows',
 		hold: 0,
 		size: [480, 270] as const,
 		switches: ['direct=off'],
-		devices: ['linux'],
 	},
 	{
 		name: 'cluster-shadows-fine',
@@ -3973,32 +3946,28 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 			}),
 			// The window lights, the rain and the lens marks are one pixel each, so each
 			// rasteriser rounds their brightness its own way: every run found the same city, pose
-			// and traffic. Firefox on CI's software GPU drew 1.281 per cent of the pixels
+			// and traffic. Firefox on a software GPU drew 1.281 per cent of the pixels
 			// differently from a Mac's picture, and gave the same figure to three decimals in
 			// three runs. Its 738 differing pixels fall in 434 regions, 295 of them a single
 			// pixel, and the largest is 17 pixels. The limit sits a third above the figure, and
 			// it applies only where a browser or a device compares with a Mac's pictures.
 			...(demo.name === 'skyway' && {
 				deviceTolerance: { threshold: 0.1, maxDiffRatio: 0.017 },
-				// The Linux Firefox draws on a software GPU, which settles on different pixels
-				// wherever bright detail is a pixel or two wide, such as the rain streaks, and the window
-				// and sign edges: two draws on one browser agree exactly, while its picture and
-				// a Mac's differ by 2.358 per cent, all of it on that detail. Its pictures
-				// compare with their own, so a real change still fails.
-				devices: ['linux'],
 			}),
-			// The rebuilt garden's leaves and the stream's mirror are fine detail that Linux
-			// Firefox's software renderer rounds on other pixels than a Mac's GPU does: 0.566 per
-			// cent of the pixels, past the device tolerance. Its pictures compare with their own,
-			// so a real change still fails. The Creek's other pictures keep the shared Mac set.
-			...(demo.name === 'creek' && { devices: ['linux'] }),
 			...(demo.group === 'Showcase' && { swiftShaderSwitches: ['preset=low'] }),
 			// The hero shadow is fine detail on one object, so its demo draws larger than the
 			// other demos, where the tile size's difference shows.
 			...(demo.name === 'hero-shadow' && { size: HERO_SIZE }),
 			// A projected picture's detail is fine, so its demo draws larger too, where the fine
 			// lines of the stained glass and the window's bars show at their own size.
-			...(demo.name === 'spot-cookies' && { size: [640, 360] as const }),
+			// The hall is dark, so a shadow on its floor moves a pixel by 10 to 30 levels, which the
+			// default threshold does not count: pictures with no shadow at all passed at 0.039 to
+			// 0.051 per cent. This threshold counts them at about 0.9 per cent, while the software GPU
+			// and a Mac's GPU draw today's picture within 0.010 per cent of each other.
+			...(demo.name === 'spot-cookies' && {
+				size: [640, 360] as const,
+				tolerance: { threshold: 0.05 },
+			}),
 			// The window bars' shadows in the baked sun are a few texels of the light map wide, so the
 			// baked light demo draws at that size too.
 			...(demo.name === 'baked-light' && { size: [640, 360] as const }),
@@ -4024,8 +3993,8 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		// the browser's limit. In drawn run 43346825811 the same page with the send's strength at
 		// zero drew in 108 seconds (job 131633715875), while the strength of ten stopped the runner
 		// page twice, 90 seconds each time, and drew nothing (job 131633715943). The same container
-		// also stopped demo-creek once and creek-water-close once in that run. The skip stays so the
-		// Firefox job keeps its meaning; the reader's cost there is open work.
+		// also stopped demo-creek once and creek-water-close once in that run. The skip keeps
+		// a run in Firefox from stopping there; the reader's cost is open work.
 		without: ['Firefox'],
 	},
 	// Creek on a near-square canvas at a render scale below the whole canvas, from the opening view
@@ -4040,10 +4009,6 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		size: CREEK_SCALE_SIZE,
 		hold: 0.5,
 		swiftShaderSwitches: ['preset=low'],
-		// Linux Firefox's software renderer rounds the rebuilt garden's leaves and the softened
-		// mirror on other pixels than a Mac's GPU does: 0.979 per cent of them, past the device
-		// tolerance. It keeps its own reference, as the two Creek views beside it do.
-		devices: ['linux'],
 		timeoutSeconds: 600,
 	},
 	{
@@ -4052,11 +4017,6 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		size: CREEK_SCALE_SIZE,
 		hold: 17,
 		swiftShaderSwitches: ['preset=low'],
-		// Linux Firefox's software renderer rounds the rebuilt garden's fine leaves and the
-		// softened mirror on other pixels, 0.800 per cent of them, past the device tolerance the
-		// other devices take against a Mac's picture. It keeps its own reference, as the close-up
-		// beside this one does.
-		devices: ['linux'],
 		timeoutSeconds: 600,
 	},
 	// The Creek's water from just above the stream, looking along it, so its surface fills the
@@ -4068,11 +4028,6 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		size: CREEK_WATER_SIZE,
 		hold: 0.5,
 		swiftShaderSwitches: ['preset=low'],
-		// Linux Firefox rounds the softened mirror of the close-up another way, past the tolerance
-		// the other devices take against a Mac's picture, so it keeps its own reference. The
-		// device's first run after the mirror change failed in CI's Firefox shard 12 while every
-		// page in that shard reported and passed, which is the shape of a device-side comparison.
-		devices: ['linux'],
 		timeoutSeconds: 600,
 	},
 	// The hero demo at both tile sizes. The car stands in the same place and its shadow falls the
@@ -4119,10 +4074,6 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 				timeoutSeconds: comparison.holdTimeoutSeconds ?? 90,
 				...(comparison.swiftShaderHoldCount !== undefined && {
 					swiftShaderSwitches: [`count=${comparison.swiftShaderHoldCount}`],
-				}),
-				...(comparison.imageDevices?.[engine] && { devices: comparison.imageDevices[engine] }),
-				...(comparison.imageDevices?.[engine]?.includes('linux') && {
-					deviceReferenceTolerance: LLVMPIPE_DEVICE_REFERENCE_TOLERANCE,
 				}),
 			};
 			// A comparison that draws another's scene holds the same frame: its test shares that
@@ -4247,8 +4198,9 @@ const PREPASS_SCENES = [
  * back draws again, and its first phase draws the walls, which the culling chose itself. The other
  * scenes check shadows, custom materials whose occluders draw with the depth template, see-through
  * objects, an orthographic camera and S2. The High and Ultra
- * presets turn GPU occlusion culling on, so every other test on WebGPU at those presets draws with
- * it too, against the same references.
+ * presets turn GPU occlusion culling on, so on a real GPU every other test on WebGPU at those
+ * presets draws with it too, against the same references. CI's software GPU keeps it in one test of
+ * each scene (tests/lib/picture-plan.ts).
  */
 const GPU_OCCLUSION_SCENES = [
 	'room',
@@ -4348,8 +4300,11 @@ export const IMAGE_TESTS: readonly ImageTest[] = [
 	...INDEX_INSTANCE_TESTS.map(withIndexInstances),
 ];
 
-/** Every run of the manifest's tests: each test on each of its tiers, in each of its thread modes. */
-export const IMAGE_RUNS = imageRuns(IMAGE_TESTS);
+/**
+ * Every run of the manifest's tests: each test on each of its tiers, in each of its thread modes. The
+ * picture plan marks the runs that CI's software GPU leaves out.
+ */
+export const IMAGE_RUNS = plannedRuns(IMAGE_TESTS);
 
 /**
  * The page of a feature scene's image test on a tier, in the pipelined mode, with the sketch

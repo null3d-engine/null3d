@@ -68,7 +68,7 @@ test(
 	async ({ page }) => {
 		// Six loads of the heaviest live scene here, each of which may settle for as long as its own
 		// cap allows and is then captured.
-		test.setTimeout(1_200_000);
+		test.setTimeout(900_000);
 		const webgpu = await load(page, 'webgpu');
 		const reference = Buffer.from(webgpu.pixels, 'base64');
 		const webgpuPlain = await load(page, 'webgpu', 'off');

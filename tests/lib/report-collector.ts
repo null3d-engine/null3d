@@ -9,6 +9,7 @@ import {
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { join } from 'node:path';
 import type { Connect, Plugin } from 'vite';
+import { COVER_URL, type CoverParts } from '../pages/lib/shader-list.ts';
 
 /** Where test pages' reports land, one JSON line per report. */
 export const REPORT_DIR = join(import.meta.dirname, '../../target/reports');
@@ -16,6 +17,8 @@ export const REPORT_DIR = join(import.meta.dirname, '../../target/reports');
 export const RUNS_DIR = join(import.meta.dirname, '../../target/runs');
 /** The run that waiting runner pages should start, and which of them may start it now. */
 export const CURRENT_RUN_FILE = join(RUNS_DIR, 'current.json');
+/** The parts of the shaders page's cover, which the runner writes (`shader-cover.ts`). */
+export const SHADER_COVER_FILE = join(import.meta.dirname, '../../target/shader-cover.json');
 
 const MAX_REPORT_BYTES = 64 * 1024 * 1024;
 /** Names of runs, devices and items: they become file names, so nothing that could leave the folder. */
@@ -111,8 +114,10 @@ export function endTurnClaim(run: string, device: string): void {
  *   runner tool replaced can still be running, hidden behind the new one, and its late results
  *   would overwrite the new page's. Once the runner tool ends a device's turn, the server refuses
  *   that device's results and claims with 410.
+ * - `GET /__null3d/shader-cover?part=<k>&parts=<n>` gives the shaders page the modules and programs
+ *   of its part of the cover, and 404 when the runner wrote no such part to `coverFile`.
  */
-export function collectorRoutes(middlewares: Connect.Server): void {
+export function collectorRoutes(middlewares: Connect.Server, coverFile = SHADER_COVER_FILE): void {
 	middlewares.use('/__null3d/report', (req, res) => {
 		const name = new URL(req.url ?? '/', 'http://localhost').searchParams.get('name') ?? 'report';
 		if (!NAME.test(name)) return send(res, 400);
@@ -120,6 +125,16 @@ export function collectorRoutes(middlewares: Connect.Server): void {
 			mkdirSync(REPORT_DIR, { recursive: true });
 			appendFileSync(join(REPORT_DIR, `${name}.jsonl`), `${json}\n`);
 		});
+	});
+	middlewares.use(COVER_URL, (req, res) => {
+		const { searchParams } = new URL(req.url ?? '/', 'http://localhost');
+		const parts = existsSync(coverFile)
+			? (JSON.parse(readFileSync(coverFile, 'utf8')) as CoverParts)
+			: [];
+		const part = parts[Number(searchParams.get('part')) - 1];
+		// A page whose count of parts is not the file's would compile another share than its plan's.
+		if (!part || Number(searchParams.get('parts')) !== parts.length) return send(res, 404);
+		return send(res, 200, JSON.stringify(part));
 	});
 	middlewares.use('/__null3d/runs', (req, res) => {
 		const url = new URL(req.url ?? '/', 'http://localhost');

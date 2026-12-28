@@ -1,5 +1,6 @@
 import { expect, type Page, test } from '@playwright/test';
 import { ENGINE_MODES } from '../lib/engine-checks.ts';
+import { SOFTWARE_GPU } from '../lib/matrix.ts';
 import { pageResult } from '../lib/page-result.ts';
 import {
 	instanceFloors,
@@ -97,7 +98,16 @@ function expectButtonKept(before: OverlayBoxes, after: OverlayBoxes): void {
 }
 
 for (const mode of MODES)
-	test(`the stats overlay and the sketch's frame figures, ${mode.name}`, async ({ page }) => {
+	test(`the stats overlay and the sketch's frame figures, ${mode.name}`, async ({
+		page,
+	}, testInfo) => {
+		// The built overlay is one file in every thread mode, and the dev server's run covers the modes.
+		test.skip(
+			SOFTWARE_GPU &&
+				testInfo.project.name === 'production build' &&
+				ENGINE_MODES.slice(1).some(({ name }) => name === mode.name),
+			'one thread mode covers the built overlay on a software GPU',
+		);
 		const result = await openStats(page, mode.query);
 		expect(statsProblems(result)).toEqual([]);
 		// Chrome's GPU paths time frames wherever they offer the timer.

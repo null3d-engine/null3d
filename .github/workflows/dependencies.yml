@@ -41,10 +41,18 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v5
+      - &checkout
+        uses: actions/checkout@v5
+        id: checkout
         timeout-minutes: 2
-        with:
+        continue-on-error: true
+        with: &no-credentials
           persist-credentials: false
+      - &checkout-again
+        uses: actions/checkout@v5
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 2
+        with: *no-credentials
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: ${{ env.BUN_VERSION }}
@@ -55,10 +63,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v5
-        timeout-minutes: 2
-        with:
-          persist-credentials: false
+      - *checkout
+      - *checkout-again
       - name: Install cargo-audit
         uses: taiki-e/install-action@v2
         with:

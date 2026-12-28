@@ -10,4 +10,4 @@
 
 ## Known issues
 
-- The container stands in for CI's Linux Firefox machines, which are x86-64. A fault that depends on timing may come at another rate here.
+- The container stood in for the x86-64 Linux machines on which CI once ran Firefox. A fault that depends on timing may come at another rate here.

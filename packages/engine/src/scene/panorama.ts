@@ -77,6 +77,12 @@ class Reader {
 	private readonly worker: Worker | undefined;
 	/** The port to the page's worker, in a worker thread; absent on a page. */
 	private port: MessagePort | undefined;
+	/**
+	 * The channel to the worker, on a page. Firefox can drop what a moved port sent once the page
+	 * collects the port that it moved. It keeps plain bytes, which are all that the answers hold,
+	 * but one rule covers every channel: its owner keeps it.
+	 */
+	private readonly channel: MessageChannel | undefined;
 	/** The requests sent before the port arrived, which go to it when it does. */
 	private readonly queued: { request: PanoramaRequest; transfer: Transferable[] }[] = [];
 	private readonly waiting = new Map<number, Waiting>();
@@ -103,9 +109,10 @@ class Reader {
 		);
 		this.worker = worker;
 		watchWorkerError(worker, (message) => this.fail(message || 'its script did not load'));
-		const channel = new MessageChannel();
-		worker.postMessage({ type: 'panorama-port', port: channel.port1 }, [channel.port1]);
-		this.adopt(channel.port2);
+		this.channel = new MessageChannel();
+		const { port1, port2 } = this.channel;
+		worker.postMessage({ type: 'panorama-port', port: port1 }, [port1]);
+		this.adopt(port2);
 	}
 
 	/** Sends the queued requests through `port`, and their answers to the requests that wait. */

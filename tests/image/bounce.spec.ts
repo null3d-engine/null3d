@@ -137,6 +137,8 @@ for (const tier of ['webgpu', 'compat', 'webgl2'] as const)
 test("the bounce light draws nothing once the page leaves out the screen's light, compat", async ({
 	page,
 }) => {
+	// Two pages, each with the wait of `draw`.
+	test.setTimeout(2 * 90_000);
 	const off = await draw(page, 'compat', 'off');
 	const bounce = await draw(page, 'compat', 'bounce', '&leaveOut=screen_light');
 	expect(share(bounce, off, MOVED)).toBeLessThan(0.01);

@@ -123,9 +123,9 @@ const HELD_MEMORY_FAILURE =
 /**
  * A sketch, render or job worker that did not start because its script, or a module it imports, did
  * not load (E1405). The engine names each job worker by its number, as `job 2`, and the one that
- * failed in CI by its role alone. In CI's Firefox on Linux, a worker's load failed now and then on pages that load
- * the same files every time, so a new runner page sorts a passing fault from a page that cannot load
- * its files.
+ * failed in CI by its role alone. In Firefox on Linux, a worker's load failed now and then on pages
+ * that load the same files every time, so a new runner page sorts a passing fault from a page that
+ * cannot load its files.
  */
 const MODULE_LOAD_FAILURE =
 	/\bE1405: the (sketch|render|job(?: \d+)?) worker did not start: (its script( at \S+?, or a file that it imports,)? did not load|error loading dynamically imported module|.+\(the (sketch|render|job(?: \d+)?) worker's script is )/;

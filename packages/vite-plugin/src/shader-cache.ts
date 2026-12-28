@@ -226,6 +226,8 @@ export interface ShaderCacheOptions {
 	disabled?: () => boolean;
 	/** The most bytes that the project's cache keeps. */
 	mostBytes?: number;
+	/** True for a cache that a tool reads or fills itself, which says nothing of its compiles. */
+	quiet?: boolean;
 }
 
 /**
@@ -293,7 +295,7 @@ export class ShaderCache implements ShaderCompiler {
 	 * not look like a hang, and names the cache that later builds read instead.
 	 */
 	private announceCompile(request: unknown): void {
-		if (this.announced) return;
+		if (this.announced || this.options.quiet) return;
 		this.announced = true;
 		const path = (request as { path?: unknown }).path;
 		const what = typeof path === 'string' ? path : 'this project';

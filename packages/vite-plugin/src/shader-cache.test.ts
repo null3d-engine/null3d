@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'bun:test';
+import { afterEach, describe, expect, it, spyOn } from 'bun:test';
 import { existsSync, readdirSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { hashOf as sharedHashOf } from '../../../tools/lib/build-cache';
@@ -203,6 +203,25 @@ describe('the shader cache', () => {
 		expect(inner.calls).toBe(1);
 		expect(second).toEqual(first);
 		expect(moduleOf(second.shader)).toBe(moduleOf(first.shader));
+	});
+
+	it('names the first shader that it compiles, unless the tool that owns it is quiet', async () => {
+		const log = spyOn(console, 'log').mockImplementation(() => {});
+		try {
+			for (const [quiet, lines] of [
+				[true, 0],
+				[false, 1],
+			] as const) {
+				log.mockClear();
+				const root = fixture({ 'package.json': '{}' });
+				const cache = new ShaderCache(() => root, new CountingCompiler(), { version: '1', quiet });
+				await cache.shader(request());
+				await cache.shader(request({ path: 'src/other.wgsl' }));
+				expect(log, `quiet: ${quiet}`).toHaveBeenCalledTimes(lines);
+			}
+		} finally {
+			log.mockRestore();
+		}
 	});
 
 	it('compiles a changed source again', async () => {

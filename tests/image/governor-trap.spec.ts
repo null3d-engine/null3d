@@ -8,12 +8,9 @@
 // page keeps it, which is what the governor should do.
 import { expect, test } from '@playwright/test';
 import { ALONE } from '../lib/alone.ts';
-import { ENGINE_MODES } from '../lib/engine-checks.ts';
+import { modeCells } from '../lib/matrix.ts';
 import { pageResult } from '../lib/page-result.ts';
 import { TRAP, type TrapResult, trapProblems, trapSummary } from '../pages/lib/governor-trap.ts';
-
-/** The GPU paths that a page can force with ?gpu=. */
-const TIERS = ['webgpu', 'webgl2'] as const;
 
 /**
  * How long a run may take: the start on a software renderer, the canvas tuning, the step and its
@@ -23,19 +20,18 @@ const TRAP_MS = 240_000;
 
 const softwareGpu = () => test.info().project.name.includes('swiftshader');
 
-for (const tier of TIERS)
-	for (const mode of ENGINE_MODES)
-		test(
-			`the governor comes back from the two-step path on ${tier}, ${mode.name}`,
-			ALONE,
-			async ({ page }) => {
-				test.skip(!softwareGpu(), 'the trap needs a software renderer');
-				test.setTimeout(TRAP_MS + 30_000);
-				await page.goto(`governor-trap.html?gpu=${tier}&${mode.query}`);
-				const result = await pageResult<TrapResult & { error?: string }>(page, TRAP_MS);
-				expect(result.error).toBeUndefined();
-				expect(result.tier).toBe(tier);
-				test.info().annotations.push({ type: 'result', description: trapSummary(result) });
-				expect(trapProblems(result)).toEqual([]);
-			},
-		);
+for (const { tier, mode } of modeCells({ compat: false }))
+	test(
+		`the governor comes back from the two-step path on ${tier}, ${mode.name}`,
+		ALONE,
+		async ({ page }) => {
+			test.skip(!softwareGpu(), 'the trap needs a software renderer');
+			test.setTimeout(TRAP_MS + 30_000);
+			await page.goto(`governor-trap.html?gpu=${tier}&${mode.query}`);
+			const result = await pageResult<TrapResult & { error?: string }>(page, TRAP_MS);
+			expect(result.error).toBeUndefined();
+			expect(result.tier).toBe(tier);
+			test.info().annotations.push({ type: 'result', description: trapSummary(result) });
+			expect(trapProblems(result)).toEqual([]);
+		},
+	);

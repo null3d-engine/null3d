@@ -23,6 +23,7 @@ import {
 	THREADED_MODES,
 } from '../lib/engine-checks.ts';
 import { gltfDownloads, recordRequests } from '../lib/gltf-loader-files.ts';
+import { modeCells, SOFTWARE_GPU } from '../lib/matrix.ts';
 import { pageResult } from '../lib/page-result.ts';
 import { endRoutes, routeUntilEnded } from '../lib/routes.ts';
 import { failureText, type ItemResult } from '../lib/runs.ts';
@@ -211,19 +212,19 @@ async function holdCoreForShaders(page: Page): Promise<string[]> {
 // back until a thread asks for the file. A start that asks for it only after the core would wait
 // for the hold's limit, and see the file's request after the core's. This holds in every thread
 // mode, and where the page draws because a worker cannot.
+for (const { gpu, mode } of modeCells({ compat: false }))
+	test(`the thread that draws asks for its shaders while the core downloads, ${mode.name} on ${gpu}`, async ({
+		page,
+	}) => {
+		const order = await holdCoreForShaders(page);
+		await page.goto(`engine.html?gpu=${gpu}&seconds=1&${mode.query}`);
+		const result = await pageResult<EngineResult & { error?: string }>(page, 30_000);
+		endRoutes(page);
+		expect(result.error).toBeUndefined();
+		expect(engineProblems(result, mode, gpu, notPacing)).toEqual([]);
+		expect(order).toEqual(['shaders', 'core']);
+	});
 for (const gpu of ['webgpu', 'webgl2'] as const) {
-	for (const mode of ENGINE_MODES)
-		test(`the thread that draws asks for its shaders while the core downloads, ${mode.name} on ${gpu}`, async ({
-			page,
-		}) => {
-			const order = await holdCoreForShaders(page);
-			await page.goto(`engine.html?gpu=${gpu}&seconds=1&${mode.query}`);
-			const result = await pageResult<EngineResult & { error?: string }>(page, 30_000);
-			endRoutes(page);
-			expect(result.error).toBeUndefined();
-			expect(engineProblems(result, mode, gpu, notPacing)).toEqual([]);
-			expect(order).toEqual(['shaders', 'core']);
-		});
 	test(`the page asks for its shaders while the core downloads where a worker cannot draw, on ${gpu}`, async ({
 		page,
 	}) => {
@@ -248,42 +249,41 @@ const BUILT_SCRIPT = /\/assets\/[^/]+\.js(\?|$)/;
 // every other script back until the core's request goes out. A core that waits for the page's
 // scripts would wait for the hold's limit, and see its request after theirs. An early script that
 // picked the other build than the engine does would make the engine download a second core.
-for (const gpu of ['webgpu', 'webgl2'] as const)
-	for (const mode of ENGINE_MODES)
-		test(`the early script starts the core's download before the page's scripts arrive, ${mode.name} on ${gpu}`, async ({
-			page,
-		}, testInfo) => {
-			test.skip(
-				testInfo.project.name !== 'production build',
-				'only a production build has the early script',
-			);
-			const order: string[] = [];
-			const cores: string[] = [];
-			let coreAsked: () => void = () => undefined;
-			const asked = new Promise<void>((resolve) => {
-				coreAsked = resolve;
-			});
-			page.context().on('request', (request) => {
-				if (!CORE_FILE.test(request.url())) return;
-				cores.push(new URL(request.url()).pathname);
-				if (!order.includes('core')) order.push('core');
-				coreAsked();
-			});
-			await routeUntilEnded(page.context(), BUILT_SCRIPT, async (route) => {
-				if (!EARLY_SCRIPT.test(route.request().url())) {
-					await Promise.race([asked, new Promise((resolve) => setTimeout(resolve, CORE_HOLD_MS))]);
-					if (!order.includes('scripts')) order.push('scripts');
-				}
-				await route.continue();
-			});
-			await page.goto(`engine.html?gpu=${gpu}&seconds=1&${mode.query}`);
-			const result = await pageResult<EngineResult & { error?: string }>(page, 30_000);
-			endRoutes(page);
-			expect(result.error).toBeUndefined();
-			expect(engineProblems(result, mode, gpu, notPacing)).toEqual([]);
-			expect(order).toEqual(['core', 'scripts']);
-			expect(cores).toEqual([expect.stringContaining(`null3d_bg-${gpu}`)]);
+for (const { gpu, mode } of modeCells({ compat: false }))
+	test(`the early script starts the core's download before the page's scripts arrive, ${mode.name} on ${gpu}`, async ({
+		page,
+	}, testInfo) => {
+		test.skip(
+			testInfo.project.name !== 'production build',
+			'only a production build has the early script',
+		);
+		const order: string[] = [];
+		const cores: string[] = [];
+		let coreAsked: () => void = () => undefined;
+		const asked = new Promise<void>((resolve) => {
+			coreAsked = resolve;
 		});
+		page.context().on('request', (request) => {
+			if (!CORE_FILE.test(request.url())) return;
+			cores.push(new URL(request.url()).pathname);
+			if (!order.includes('core')) order.push('core');
+			coreAsked();
+		});
+		await routeUntilEnded(page.context(), BUILT_SCRIPT, async (route) => {
+			if (!EARLY_SCRIPT.test(route.request().url())) {
+				await Promise.race([asked, new Promise((resolve) => setTimeout(resolve, CORE_HOLD_MS))]);
+				if (!order.includes('scripts')) order.push('scripts');
+			}
+			await route.continue();
+		});
+		await page.goto(`engine.html?gpu=${gpu}&seconds=1&${mode.query}`);
+		const result = await pageResult<EngineResult & { error?: string }>(page, 30_000);
+		endRoutes(page);
+		expect(result.error).toBeUndefined();
+		expect(engineProblems(result, mode, gpu, notPacing)).toEqual([]);
+		expect(order).toEqual(['core', 'scripts']);
+		expect(cores).toEqual([expect.stringContaining(`null3d_bg-${gpu}`)]);
+	});
 
 // The core downloads before the probe has answered, on the GPU path that the browser's adapter
 // promises. Here the browser gives no adapter until the probe asks, so the page expects WebGL2 and
@@ -444,67 +444,65 @@ const START_PARTS: readonly RegExp[] = partPatterns(
 // feature, and the startup benchmark times it. It leaves the preset to the engine, so its cold start
 // calibrates and loads the calibration's files. Its measurement then reads the frame figures, which
 // come in a file of their own.
-for (const gpu of ['webgpu', 'webgl2'] as const)
-	for (const mode of ENGINE_MODES)
-		test(`a page that uses no feature that loads on first use downloads none of their files, ${mode.name} on ${gpu}`, async ({
-			page,
-		}) => {
-			const requests: string[] = [];
-			page.context().on('request', (request) => requests.push(new URL(request.url()).pathname));
-			const response = await page.goto(`engine.html?gpu=${gpu}&seconds=1&${mode.query}`);
-			const start = await pageStartFiles(response);
-			const isStartCopy = (path: string) =>
-				start.has(path) && START_PARTS.some((file) => file.test(path));
-			const result = await pageResult<EngineResult & { error?: string }>(page, 30_000);
-			expect(result.error).toBeUndefined();
-			expect(engineProblems(result, mode, gpu, notPacing)).toEqual([]);
-			expect(requests.some((path) => /\/null3d_bg(-[\w-]+)?\.wasm$/.test(path))).toBe(true);
-			expect(
-				requests.filter(
-					(path) =>
-						!isStartCopy(path) &&
-						(FIRST_USE_PATTERNS.some((file) => file.test(path)) || isFirstUseShaderFile(path)),
-				),
-			).toEqual([]);
-			const renderers = (path: string) => new RegExp(`/${path}-renderers(\\.ts|-[\\w-]{8}\\.js)$`);
-			const other = gpu === 'webgpu' ? 'webgl2' : 'webgpu';
-			expect(requests.some((path) => renderers(gpu).test(path))).toBe(true);
-			expect(requests.filter((path) => renderers(other).test(path))).toEqual([]);
-			expect(
-				CALIBRATION_PATTERNS.filter((file) => !requests.some((path) => file.test(path))),
-			).toEqual([]);
-			// The measurement reads the frame figures, so their file arrives.
-			expect(requests.some((path) => FRAME_FIGURES.some((file) => file.test(path)))).toBe(true);
-		});
+for (const { gpu, mode } of modeCells({ compat: false }))
+	test(`a page that uses no feature that loads on first use downloads none of their files, ${mode.name} on ${gpu}`, async ({
+		page,
+	}) => {
+		const requests: string[] = [];
+		page.context().on('request', (request) => requests.push(new URL(request.url()).pathname));
+		const response = await page.goto(`engine.html?gpu=${gpu}&seconds=1&${mode.query}`);
+		const start = await pageStartFiles(response);
+		const isStartCopy = (path: string) =>
+			start.has(path) && START_PARTS.some((file) => file.test(path));
+		const result = await pageResult<EngineResult & { error?: string }>(page, 30_000);
+		expect(result.error).toBeUndefined();
+		expect(engineProblems(result, mode, gpu, notPacing)).toEqual([]);
+		expect(requests.some((path) => /\/null3d_bg(-[\w-]+)?\.wasm$/.test(path))).toBe(true);
+		expect(
+			requests.filter(
+				(path) =>
+					!isStartCopy(path) &&
+					(FIRST_USE_PATTERNS.some((file) => file.test(path)) || isFirstUseShaderFile(path)),
+			),
+		).toEqual([]);
+		const renderers = (path: string) => new RegExp(`/${path}-renderers(\\.ts|-[\\w-]{8}\\.js)$`);
+		const other = gpu === 'webgpu' ? 'webgl2' : 'webgpu';
+		expect(requests.some((path) => renderers(gpu).test(path))).toBe(true);
+		expect(requests.filter((path) => renderers(other).test(path))).toEqual([]);
+		expect(
+			CALIBRATION_PATTERNS.filter((file) => !requests.some((path) => file.test(path))),
+		).toEqual([]);
+		// The measurement reads the frame figures, so their file arrives.
+		expect(requests.some((path) => FRAME_FIGURES.some((file) => file.test(path)))).toBe(true);
+	});
 
 // The frame figures behind measure() and the fixes of the errors' messages are large and read
 // rarely, so each loads at the first call that reads it. A page that neither measures nor throws
 // downloads neither file: ?nomeasure skips the engine test page's measurement. The lighting rules
 // load at the first report too, and a development build's default lighting check reads them before
 // the first frame, so only a production build leaves them out.
-for (const gpu of ['webgpu', 'webgl2'] as const)
-	for (const mode of ENGINE_MODES)
-		test(`a page that measures nothing and throws nothing downloads neither file, ${mode.name} on ${gpu}`, async ({
-			page,
-		}, testInfo) => {
-			const production = testInfo.project.name === 'production build';
-			const requests: string[] = [];
-			page.context().on('request', (request) => requests.push(new URL(request.url()).pathname));
-			await page.goto(`engine.html?gpu=${gpu}&seconds=1&nomeasure&${mode.query}`);
-			const result = await pageResult<{ error?: string }>(page, 30_000);
-			expect(result.error).toBeUndefined();
-			const checked = (path: string) =>
-				production || !DEVELOPMENT_START_PATTERNS.some((file) => file.test(path));
+for (const { gpu, mode } of modeCells({ compat: false }))
+	test(`a page that measures nothing and throws nothing downloads neither file, ${mode.name} on ${gpu}`, async ({
+		page,
+	}, testInfo) => {
+		const production = testInfo.project.name === 'production build';
+		const requests: string[] = [];
+		page.context().on('request', (request) => requests.push(new URL(request.url()).pathname));
+		await page.goto(`engine.html?gpu=${gpu}&seconds=1&nomeasure&${mode.query}`);
+		const result = await pageResult<{ error?: string }>(page, 30_000);
+		expect(result.error).toBeUndefined();
+		const checked = (path: string) =>
+			production || !DEVELOPMENT_START_PATTERNS.some((file) => file.test(path));
+		expect(
+			requests.filter(
+				(path) => FIRST_CALL_PATTERNS.some((file) => file.test(path)) && checked(path),
+			),
+		).toEqual([]);
+		if (!production)
 			expect(
-				requests.filter(
-					(path) => FIRST_CALL_PATTERNS.some((file) => file.test(path)) && checked(path),
-				),
-			).toEqual([]);
-			if (!production)
-				expect(
-					requests.some((path) => DEVELOPMENT_START_PATTERNS.some((file) => file.test(path))),
-				).toBe(true);
-		});
+				requests.some((path) => DEVELOPMENT_START_PATTERNS.some((file) => file.test(path))),
+			).toBe(true);
+	});
 
 // The engine test page, whose start the startup benchmark times, loads no glTF file.
 for (const mode of ENGINE_MODES)
@@ -756,15 +754,15 @@ for (const mode of THREADED_MODES)
 		});
 	}
 
+for (const { gpu, mode } of modeCells({ compat: false })) {
+	test(`the engine runs ${mode.name} on ${gpu}`, ALONE, async ({ page }) => {
+		await page.goto(`engine.html?gpu=${gpu}&seconds=2&${mode.query}`);
+		const result = await pageResult<EngineResult & { error?: string }>(page, 30_000);
+		expect(result.error).toBeUndefined();
+		expect(engineProblems(result, mode, gpu)).toEqual([]);
+	});
+}
 for (const gpu of ['webgpu', 'webgl2'] as const) {
-	for (const mode of ENGINE_MODES) {
-		test(`the engine runs ${mode.name} on ${gpu}`, ALONE, async ({ page }) => {
-			await page.goto(`engine.html?gpu=${gpu}&seconds=2&${mode.query}`);
-			const result = await pageResult<EngineResult & { error?: string }>(page, 30_000);
-			expect(result.error).toBeUndefined();
-			expect(engineProblems(result, mode, gpu)).toEqual([]);
-		});
-	}
 	// A page that runs the sketch and draws steps the sketch right before each draw, which is low
 	// latency, whether the page asked for low latency or for drawing on the main thread.
 	for (const query of ['sketch-thread=main&latency=low', 'sketch-thread=main&render=main']) {
@@ -811,16 +809,18 @@ for (const gpu of ['webgpu', 'webgl2'] as const) {
 	});
 	test(`the engine starts job workers as the parallel work grows, up to the most that ?jobs= sets, on ${gpu}`, async ({
 		page,
-	}) => {
+	}, testInfo) => {
+		// The runtime levels' test loads the built page's job workers.
+		test.skip(
+			SOFTWARE_GPU && testInfo.project.name === 'production build',
+			'the growth of the count does not depend on the build, and takes a minute of slow frames',
+		);
 		const mode = { ...pipelined, query: 'jobs=3', jobWorkers: 3 };
 		// Asks for 2 job workers after the first 30 busy frames, and for the third after 30 more. A
-		// software GPU draws so few frames a second that its window must be longer than four. CI draws
-		// with SwiftShader in every Chrome project, the production build among them, and only the plain
-		// project's name says so. A slow runner's SwiftShader drew too few of the 60 frames in a
-		// window of 30 s, and the third worker never started, so the window is a minute.
-		const soft =
-			Boolean(process.env.CI) || test.info().project.name.startsWith('chromium-swiftshader');
-		const seconds = soft ? 60 : 4;
+		// software GPU draws so few frames a second that its window must be longer than four. A slow
+		// runner's SwiftShader drew too few of the 60 frames in a window of 30 s, and the third worker
+		// never started, so the window is a minute.
+		const seconds = SOFTWARE_GPU ? 60 : 4;
 		await page.goto(`engine.html?gpu=${gpu}&seconds=${seconds}&${mode.query}&sketch=busy`);
 		// The wait covers the page's own window plus the start of a slow software GPU, which alone
 		// measured about a third of a minute: a wait of the window plus a small multiple of the
@@ -927,6 +927,8 @@ function stubbed(sources: readonly string[], name: string): boolean | undefined 
 // when the page names none. The engine draws on the page, so the page sees each compiled text.
 for (const gpu of ['webgpu', 'webgl2'] as const)
 	test(`left-out lighting leaves the shaders that compile, on ${gpu}`, async ({ page }) => {
+		// Two pages, each with a minute for its result.
+		test.setTimeout(2 * 60_000);
 		await page.addInitScript(() => {
 			const view = globalThis as unknown as {
 				compiledSources?: string[];
@@ -1048,8 +1050,9 @@ test('a development build names unused lighting only to a page that gives a list
 	page.on('worker', (worker) => worker.on('console', hear));
 	const heard = async (switches: string) => {
 		notes.clear();
-		// The engine names them as the scene settles, which a slow GPU reaches after the measured time.
-		await page.goto(`engine.html?gpu=webgpu&sketch=lit&seconds=2&settled&render=main${switches}`);
+		// The engine writes the note as the scene settles, which takes a slow machine longer than the
+		// two seconds that the page measures. So the page waits for that, and then measures.
+		await page.goto(`engine.html?gpu=webgpu&sketch=lit&settled&seconds=2&render=main${switches}`);
 		const result = await pageResult<{ error?: string }>(page, NOTE_PAGE_WAIT_MS);
 		expect(result.error).toBeUndefined();
 		return [...notes];

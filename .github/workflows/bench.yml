@@ -10,8 +10,8 @@ name: Benchmarks
 # start it from the Actions tab with the pull request's number.
 #
 # On main it runs once a day, on main's newest commit, against the last commit on main that a run
-# measured, so one run measures every merge since then. Each run holds 9 Mac machines for about
-# half an hour, of the 50 that the plan runs at once, which CI's Safari jobs need, so main gets no
+# measured, so one run measures every merge since then. Each run holds 18 Mac machines for about
+# a quarter of an hour, of the 50 that the plan runs at once, which CI's Safari jobs need, so main gets no
 # run for each push. When no merge came since the last measured commit, the run stops after choosing
 # the commits, before any Mac machine starts. A run measured its commit when
 # its report merged the shards into a whole comparison, whether the verdict passed or failed. So a
@@ -70,7 +70,7 @@ env:
   BUN_VERSION: "1.4.3"
   # git gives up on a transfer that stays under 1 KB/s for 30 s, and actions/checkout then fetches
   # again. Otherwise a stalled fetch waits for curl's own timeout: 23 s and then 11 minutes on a
-  # Safari shard (run 40049563192), and 35 minutes on a Firefox shard's checkout, until the job's
+  # Safari shard (run 40049563192), and 35 minutes on another shard's checkout, until the job's
   # limit cancelled it and held the whole run (run 40056066922).
   GIT_HTTP_LOW_SPEED_LIMIT: "1000"
   GIT_HTTP_LOW_SPEED_TIME: "30"
@@ -90,14 +90,23 @@ jobs:
       (contains(github.event.pull_request.labels.*.name, 'benchmark') &&
       (github.event.action != 'labeled' || github.event.label.name == 'benchmark'))
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     outputs:
       baseline: ${{ steps.commits.outputs.baseline }}
       new: ${{ steps.commits.outputs.new }}
     steps:
-      - uses: actions/checkout@v5
-        with:
+      - &checkout
+        uses: actions/checkout@v5
+        id: checkout
+        timeout-minutes: 2
+        continue-on-error: true
+        with: &whole-history
           fetch-depth: 0
+      - &checkout-again
+        uses: actions/checkout@v5
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 2
+        with: *whole-history
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: ${{ env.BUN_VERSION }}
@@ -158,9 +167,10 @@ jobs:
     needs: commits
     if: needs.commits.outputs.new != ''
     runs-on: ubuntu-latest
-    # The job took 4 to 8 minutes. Every CI job should take at most 15 minutes. This one stops at 35
-    # while a build that compiles every shader can take longer than 20.
-    timeout-minutes: 35
+    # The job takes 3 to 6 minutes with CI's shader cache. A build that compiles every shader takes
+    # about 45. The limit lets such a build finish: a run that stops there measures nothing, and the
+    # next run would start with the same baseline.
+    timeout-minutes: 60
     strategy:
       matrix:
         build: [baseline, new]
@@ -168,8 +178,15 @@ jobs:
       HUSKY: "0"
     steps:
       - uses: actions/checkout@v5
-        with:
+        id: checkout
+        timeout-minutes: 2
+        continue-on-error: true
+        with: &built-commit
           ref: ${{ needs.commits.outputs[matrix.build] }}
+      - uses: actions/checkout@v5
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 2
+        with: *built-commit
       - name: Install the pinned Rust toolchain
         run: rustup toolchain install
       # The job and the key match CI's build job, so a build here starts from main's cache of it.
@@ -189,7 +206,15 @@ jobs:
           path: ~/.bun/install/cache
           key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
           restore-keys: bun-${{ runner.os }}-
+      # A stalled install gets a limit and one more try, as install.sh gives CI's. The steps write
+      # them out here, because the commit that this job checks out can be older than that script.
       - run: bun install --frozen-lockfile
+        id: install
+        timeout-minutes: 3
+        continue-on-error: true
+      - run: bun install --frozen-lockfile
+        if: steps.install.outcome == 'failure'
+        timeout-minutes: 3
       - uses: actions/cache/save@v4
         if: env.SAVE_CACHES == 'true' && steps.bun-cache.outputs.cache-hit != 'true'
         with:
@@ -226,21 +251,17 @@ jobs:
     # The macOS runner draws with a real GPU, shared with other machines. On the Linux machine the
     # software GPU draws the larger scenes at under one frame per second and takes the processor
     # from the engine's threads, so its CPU times vary far more between identical builds. Each shard
-    # runs every ninth page of the plan in both builds, and fails when its own pages fail. Every CI
-    # job should take at most 15 minutes (it stops at 20), and two pages take about 9 minutes with
-    # the setup.
+    # runs one page of the plan in both builds, and fails when its own page fails. Two pages took a
+    # shard 20 to 25 minutes, 4 to 5 of them the setup, and no job may take longer than 20.
     # .dev/benchmarks.md says how the count was chosen. To change it, change the list.
     name: benchmark (shard ${{ matrix.shard }} of ${{ strategy.job-total }})
     needs: [commits, build]
     runs-on: macos-15
-    # A shard runs both commits' pages. With a baseline whose final pass runs its upscale loops in
-    # every build (D-236), all nine shards reach a 20-minute limit a second after printing their
-    # verdict. Thirty leaves room for that pair.
-    timeout-minutes: 30
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18]
     env:
       HUSKY: "0"
       BASELINE: ${{ needs.commits.outputs.baseline }}
@@ -248,9 +269,8 @@ jobs:
     steps:
       # The full history, from which the comparison reads the trailers of the commits between the
       # two builds.
-      - uses: actions/checkout@v5
-        with:
-          fetch-depth: 0
+      - *checkout
+      - *checkout-again
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: ${{ env.BUN_VERSION }}
@@ -292,7 +312,7 @@ jobs:
             if [ "$build" = new ]; then commit="$NEW"; fi
             dir="$RUNNER_TEMP/$build"
             git worktree add --detach "$dir" "$commit"
-            (cd "$dir" && bun install --frozen-lockfile && zstd -dc "$RUNNER_TEMP/builds/bench-build-$build/build.tar.zst" | tar -xf -)
+            (cd "$dir" && bash "$GITHUB_WORKSPACE/.github/actions/bun-install/install.sh" && zstd -dc "$RUNNER_TEMP/builds/bench-build-$build/build.tar.zst" | tar -xf -)
             if [ -f "$dir/tools/samples/lock.json" ]; then (cd "$dir" && bun run samples:fetch); fi
           done
 
@@ -365,6 +385,12 @@ jobs:
       HUSKY: "0"
     steps:
       - uses: actions/checkout@v5
+        id: checkout
+        timeout-minutes: 2
+        continue-on-error: true
+      - uses: actions/checkout@v5
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 2
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: ${{ env.BUN_VERSION }}

@@ -9,6 +9,7 @@
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { readSwitches } from '../../bench/lib/parity.ts';
+import { SOFTWARE_GPU } from '../lib/matrix.ts';
 import { pageResult } from '../lib/page-result.ts';
 import { REPO_ROOT } from '../lib/server.ts';
 import {
@@ -40,6 +41,9 @@ for (const name of Object.keys(CONTACT_LIMITS) as ContactCase[])
 				scene: `${SCENE}?${query}`,
 				at: '0',
 				moving: '0',
+				// The checks read the share in shadow from the first frame alone, and no check here reads
+				// how the later frames change, so SwiftShader draws one.
+				...(SOFTWARE_GPU && { stability: '1' }),
 			});
 			const switches = extraSwitches ? `&${extraSwitches}` : '';
 			await page.goto(`visual.html?${pageQuery}&images${switches}`);

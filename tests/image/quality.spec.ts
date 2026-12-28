@@ -27,6 +27,7 @@ import {
 import type { Tier } from '../../packages/engine/src/shared/tier.ts';
 import { roomCostMs, roomLineMs } from '../lib/build-ahead-checks.ts';
 import { ENGINE_MODES } from '../lib/engine-checks.ts';
+import { modeCells } from '../lib/matrix.ts';
 import { pageResult, pageResultWhileProgressing } from '../lib/page-result.ts';
 import {
 	HEAVY_SPHERES,
@@ -1006,19 +1007,19 @@ async function openPresetChange(page: Page, query: string): Promise<PresetChange
 	return result;
 }
 
-for (const gpu of ['webgpu', 'compat', 'webgl2'] as const) {
-	for (const mode of ENGINE_MODES) {
-		test(`setPreset changes every setting and draws no frame without its pipelines on ${gpu}, ${mode.name}`, async ({
+for (const { gpu, mode } of modeCells()) {
+	test(`setPreset changes every setting and draws no frame without its pipelines on ${gpu}, ${mode.name}`, async ({
+		page,
+	}) => {
+		const result = await openPresetChange(
 			page,
-		}) => {
-			const result = await openPresetChange(
-				page,
-				[`gpu=${gpu}`, ...presetChangeSwitches(PRESET_CHANGE), mode.query].join('&'),
-			);
-			expect(presetChangeProblems(result, PRESET_CHANGE.from, PRESET_CHANGE.to)).toEqual([]);
-		});
-	}
+			[`gpu=${gpu}`, ...presetChangeSwitches(PRESET_CHANGE), mode.query].join('&'),
+		);
+		expect(presetChangeProblems(result, PRESET_CHANGE.from, PRESET_CHANGE.to)).toEqual([]);
+	});
+}
 
+for (const gpu of ['webgpu', 'compat', 'webgl2'] as const) {
 	test(`setPreset goes up from Low with a start at Low's settings on ${gpu}`, async ({ page }) => {
 		const up = { from: 'low', to: gpu === 'compat' ? 'medium' : 'high' } as const;
 		const result = await openPresetChange(

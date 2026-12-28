@@ -133,7 +133,11 @@
 //   --minutes <n>       the soak plan's minutes on each GPU path, 30 by default
 //   --shaders <set>     which builds the checks plan's shaders page compiles: all, by default, or
 //                       sampled, the builds without the coat and sheen bit and one part of a
-//                       sample of those with it, as CI's Safari does (D-147)
+//                       sample of those with it (D-147), or cover, the few hundred GLSL programs
+//                       that show every way the builds join their bits, as CI's Safari does
+//   --pictures <set>    which pictures the checks plan draws: all, by default, or cover, one WebGL2
+//                       picture for each scene of the test pages and set of its switches, as CI's
+//                       Safari does, where Chrome draws every other picture beside it
 //   --shard <i>/<n>     run only the i-th of n shards of a fixed plan, as CI does on each of its
 //                       machines: the plan's items split by their expected time in CI's Safari,
 //                       and an item stays with the items whose results its check compares with,
@@ -272,6 +276,8 @@ import {
 	NO_RESULT,
 	NONE_MISSING,
 	overloadSummary,
+	PICTURE_PLANS,
+	type PicturePlan,
 	PLANS,
 	REPORT_ON_TOP_PLANS,
 	SHADER_PLANS,
@@ -343,9 +349,11 @@ import {
 	REPO_ROOT,
 	startServer,
 } from './lib/server.ts';
+import { writeShaderCover } from './lib/shader-cover.ts';
 import { storageSpeedSummary } from './lib/storage-speed.ts';
 import { progressName, tabEndedResult } from './lib/tab-end.ts';
 import { textureCacheSummary } from './lib/texture-cache.ts';
+import { COVER_SET } from './pages/lib/shader-list.ts';
 
 export interface Options {
 	plan: string;
@@ -369,6 +377,8 @@ export interface Options {
 	minutes?: number;
 	/** Which builds the checks plan's shaders page compiles, when given. */
 	shaders?: ShaderPlan;
+	/** Which pictures the checks plan draws, when given. */
+	pictures?: PicturePlan;
 	/** The state of Brave's Shields for the dev server's site, when given. */
 	shields?: ShieldsState;
 	/** The one shard of a fixed plan to run, when given. */
@@ -402,7 +412,7 @@ export interface Options {
 }
 
 const USAGE =
-	'usage: bun tests/real-browsers.ts [--plan <name>] [--allow-no-webgpu] [--allow-no-webgl2] [--allow-image-faults] [--n <count>] [--runs <count>] [--jobs <counts>] [--pages <kinds>] [--scenes <scenes>] [--seconds <n>] [--minutes <n>] [--shaders all|sampled] [--shard <i>/<n>] [--only <ids>] [--prebuilt only|none] [--rounds <n>] [--shields on|off] [--quiet-cap <s>] [--switches <q>] [--android <browsers>] [--lan <runners>] [--cloud <runners>] [--parallel <n>] [--cloud-build <name>] [--network-logs] [--attended] [--front] [<browser app>...]';
+	'usage: bun tests/real-browsers.ts [--plan <name>] [--allow-no-webgpu] [--allow-no-webgl2] [--allow-image-faults] [--n <count>] [--runs <count>] [--jobs <counts>] [--pages <kinds>] [--scenes <scenes>] [--seconds <n>] [--minutes <n>] [--shaders all|sampled|cover] [--pictures all|cover] [--shard <i>/<n>] [--only <ids>] [--prebuilt only|none] [--rounds <n>] [--shields on|off] [--quiet-cap <s>] [--switches <q>] [--android <browsers>] [--lan <runners>] [--cloud <runners>] [--parallel <n>] [--cloud-build <name>] [--network-logs] [--attended] [--front] [<browser app>...]';
 
 /** The states of Brave's Shields that --shields takes. */
 const SHIELDS_STATES = ['on', 'off'] as const;
@@ -454,6 +464,7 @@ export function parseArgs(args: readonly string[]): Options {
 		else if (arg === '--seconds') options.seconds = wholeNumber(arg, args[++i]);
 		else if (arg === '--minutes') options.minutes = wholeNumber(arg, args[++i]);
 		else if (arg === '--shaders') options.shaders = oneOf(arg, args[++i], SHADER_PLANS);
+		else if (arg === '--pictures') options.pictures = oneOf(arg, args[++i], PICTURE_PLANS);
 		else if (arg === '--shard') options.shard = shard(args[++i]);
 		else if (arg === '--only') options.only = list(args[++i]);
 		else if (arg === '--prebuilt') options.prebuilt = oneOf(arg, args[++i], PREBUILT_CHOICES);
@@ -518,6 +529,8 @@ export function parseArgs(args: readonly string[]): Options {
 		throw new Error(`--minutes works with --plan soak only\n${USAGE}`);
 	if (options.shaders && options.plan !== 'checks')
 		throw new Error(`--shaders works with --plan checks only\n${USAGE}`);
+	if (options.pictures && options.plan !== 'checks')
+		throw new Error(`--pictures works with --plan checks only\n${USAGE}`);
 	const other = options.jobs && options.pages?.filter((kind) => !isNull3dPage(kind));
 	if (other && other.length > 0)
 		throw new Error(
@@ -1510,6 +1523,7 @@ export function planItems(options: Options): PlanItem<Check>[] | undefined {
 		seconds: options.seconds,
 		minutes: options.minutes,
 		shaders: options.shaders,
+		pictures: options.pictures,
 	});
 	if (!planned) return undefined;
 	const { shard, only, rounds = 1, switches } = options;
@@ -2065,6 +2079,8 @@ async function main(): Promise<void> {
 	}
 
 	const items = planItems(options);
+	// The dev servers give each part of the cover its own modules, from the file that this writes.
+	if (options.shaders === COVER_SET) writeShaderCover();
 	// A plan that loads production builds makes them first, and each dev server serves them per load.
 	// The scale search makes its items as it goes, each a page of three.js's renderers.
 	const paths = (items ?? SCALE_RENDERERS.map(([page]) => scaleItem(page, 1))).map(

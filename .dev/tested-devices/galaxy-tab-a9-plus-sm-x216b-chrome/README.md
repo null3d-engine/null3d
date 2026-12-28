@@ -50,5 +50,5 @@ driver's first draw of each new program.
 
 The engine treats this tablet as a small one: it starts at Low, on a smaller canvas, in the lowest
 quality tier. Creek then plays at 10.6 to 10.9 frames a second, the island at 6.1 to 8.0 and Skyway at
-12.4 to 16.7. [D-523](../../decisions/D-523-small-tablets.md) has the figures, and the
+12.4 to 16.7. [D-550](../../decisions/D-550-small-tablets.md) has the figures, and the
 [`small-tablet` plan](../../devices.md#the-small-tablet-plan) checks them.

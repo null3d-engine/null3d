@@ -172,3 +172,194 @@ export function variantInShaderSet(variant: string, set: ShaderSet, name = ''): 
 /** True when the program or module named `shader.variant`, with any pipeline after, is in `set`. */
 export const inShaderSet = (name: string, set: ShaderSet): boolean =>
 	variantInShaderSet(variantOf(name), set, name);
+
+/**
+ * The set of the shaders page that holds the chosen programs of `coverOf` alone. A page's part
+ * downloads only the modules that hold them, by the list that the runner writes
+ * (tests/lib/shader-cover.ts), so it is no share of `everyShader` as the sets above are.
+ */
+export const COVER_SET = 'cover';
+
+/** Where the dev server gives one part of the cover, with `part` and `parts` in the query. */
+export const COVER_URL = '/__null3d/shader-cover';
+
+/** One generated module of the cover, and the programs that the page compiles from it. */
+export interface CoverModule {
+	/** The module's file, in the engine's folder of generated files. */
+	file: string;
+	/** The names of the programs, as `shader.variant.pipeline`. */
+	programs: string[];
+}
+
+/** The parts of the cover, each with the modules that it downloads. */
+export type CoverParts = CoverModule[][];
+
+/** Bits in one word of a build's features. */
+const WORD_BITS = 32;
+
+/** How many bits of `word` are set. */
+function bitCount(word: number): number {
+	let n = word - ((word >>> 1) & 0x55555555);
+	n = (n & 0x33333333) + ((n >>> 2) & 0x33333333);
+	return Math.imul((n + (n >>> 4)) & 0x0f0f0f0f, 0x01010101) >>> 24;
+}
+
+/**
+ * The parts of a build's name: the permutation bits that it names, of `bits` in the order of their
+ * length, longest first, and what is left, which is the name of the manifest's own variant.
+ */
+function partsOfName(variant: string, bits: readonly string[]): string[] {
+	const found: string[] = [];
+	let rest = `_${variant}_`;
+	for (const bit of bits)
+		if (rest.includes(`_${bit}_`)) {
+			found.push(bit);
+			rest = rest.replace(`_${bit}_`, '_');
+		}
+	return [...found, `variant ${rest.replaceAll(/^_+|_+$/g, '')}`];
+}
+
+/**
+ * What each build shows of the ways that builds join the parts `names`, as one bit for each way: a
+ * bit for each two parts in each of the four ways that a build can hold or lack them, and one for
+ * each three parts that it holds together.
+ */
+function waysShown(
+	builds: readonly ReadonlySet<string>[],
+	names: readonly string[],
+): Uint32Array[] {
+	const count = names.length;
+	// A part's state is its place when a build holds it, and its place after all the parts when not.
+	const states = 2 * count;
+	let ways = 0;
+	const pairAt = new Int32Array(states * states);
+	for (let a = 0; a < states; a++) for (let b = a; b < states; b++) pairAt[a * states + b] = ways++;
+	const threeAt = new Int32Array(count * count * count);
+	for (let a = 0; a < count; a++)
+		for (let b = a + 1; b < count; b++)
+			for (let c = b + 1; c < count; c++) threeAt[(a * count + b) * count + c] = ways++;
+	return builds.map((build) => {
+		const words = new Uint32Array(Math.ceil(ways / WORD_BITS));
+		const show = (way: number) => {
+			words[way >> 5] = (words[way >> 5] as number) | (1 << (way & 31));
+		};
+		const held = names.flatMap((name, at) => (build.has(name) ? [at] : []));
+		const own = [...held, ...names.flatMap((name, at) => (build.has(name) ? [] : [count + at]))];
+		own.forEach((a, i) => {
+			for (const b of own.slice(i)) show(pairAt[a * states + b] as number);
+		});
+		held.forEach((a, i) => {
+			held.slice(i + 1).forEach((b, j) => {
+				for (const c of held.slice(i + j + 2)) show(threeAt[(a * count + b) * count + c] as number);
+			});
+		});
+		return words;
+	});
+}
+
+/**
+ * The programs of `programs` that together show every way that the shader builds join their bits,
+ * at a small share of the compiles. Programs are named `shader.variant.pipeline`, and `bits` names
+ * the permutation bits in lowercase. For each shader and each of its pipelines, the chosen programs
+ * hold:
+ * - each bit, and each pair of bits in each of the four ways that any build has them: both, one
+ *   without the other, and neither;
+ * - each three bits that any build has together, since a driver has refused a shader for three
+ *   (.dev/driver-bugs.md);
+ * - the build with the most bits, for a driver's limit on the size of a program.
+ *
+ * It reads names alone, so a new shader, variant or bit joins with the build that adds it. The
+ * choice depends on the names and not on their order. Each step takes the build that shows the most
+ * of what is still missing, so the set is small, though not the smallest.
+ */
+export function coverOf(programs: Iterable<string>, bits: readonly string[]): Set<string> {
+	const longestFirst = [...bits].sort((a, b) => b.length - a.length);
+	const groups = new Map<string, string[]>();
+	for (const name of new Set(programs)) {
+		const [shader, , pipeline] = name.split('.');
+		const group = groups.get(`${shader}.${pipeline}`) ?? [];
+		groups.set(`${shader}.${pipeline}`, group);
+		group.push(name);
+	}
+	const chosen = new Set<string>();
+	for (const group of groups.values()) {
+		const builds = group
+			.map((name) => ({ name, parts: new Set(partsOfName(variantOf(name), longestFirst)) }))
+			.sort((a, b) => b.parts.size - a.parts.size || (a.name < b.name ? -1 : 1));
+		const names = [...new Set(builds.flatMap(({ parts }) => [...parts]))].sort();
+		const shown = waysShown(
+			builds.map(({ parts }) => parts),
+			names,
+		);
+		const missing = new Uint32Array(shown[0]?.length ?? 0);
+		for (const words of shown)
+			for (let i = 0; i < words.length; i++)
+				missing[i] = (missing[i] as number) | (words[i] as number);
+		// The build with the most bits comes first in the order, and is always taken.
+		let take = 0;
+		// What each build showed of the missing at its last count. It never grows, so a build whose
+		// last count is no better than the best of this step needs no new one.
+		const counts = new Array<number>(builds.length).fill(Number.POSITIVE_INFINITY);
+		while (take >= 0) {
+			chosen.add((builds[take] as { name: string }).name);
+			const words = shown[take] as Uint32Array;
+			for (let i = 0; i < words.length; i++)
+				missing[i] = (missing[i] as number) & ~(words[i] as number);
+			take = -1;
+			let best = 0;
+			for (let at = 0; at < builds.length; at++) {
+				if ((counts[at] as number) <= best) continue;
+				let count = 0;
+				const own = shown[at] as Uint32Array;
+				for (let i = 0; i < own.length; i++)
+					count += bitCount((own[i] as number) & (missing[i] as number));
+				counts[at] = count;
+				if (count > best) {
+					best = count;
+					take = at;
+				}
+			}
+		}
+	}
+	return chosen;
+}
+
+/**
+ * The modules to download for the programs that the cover chose: `held` gives the programs of each
+ * module, and a program that several modules hold comes from one of them, a module that another
+ * program needs anyway where there is one. In the order of the files' names.
+ */
+export function coverModules(
+	chosen: ReadonlySet<string>,
+	held: ReadonlyMap<string, Iterable<string>>,
+): CoverModule[] {
+	const filesOf = new Map<string, string[]>();
+	for (const [file, programs] of [...held].sort(([a], [b]) => (a < b ? -1 : 1)))
+		for (const name of programs)
+			if (chosen.has(name)) filesOf.set(name, [...(filesOf.get(name) ?? []), file]);
+	const taken = new Map<string, string[]>();
+	for (const [name, files] of [...filesOf].sort(
+		([a, x], [b, y]) => x.length - y.length || (a < b ? -1 : 1),
+	)) {
+		const file = files.find((one) => taken.has(one)) ?? (files[0] as string);
+		taken.set(file, [...(taken.get(file) ?? []), name]);
+	}
+	return [...taken]
+		.sort(([a], [b]) => (a < b ? -1 : 1))
+		.map(([file, programs]) => ({ file, programs: programs.sort() }));
+}
+
+/**
+ * Shares the cover's modules between `parts` pages, each module whole in one part: the modules with
+ * the most programs first, each to the part with the fewest so far.
+ */
+export function coverPartsOf(modules: readonly CoverModule[], parts: number): CoverParts {
+	const shares: CoverParts = Array.from({ length: parts }, () => []);
+	const programs = new Array<number>(parts).fill(0);
+	for (const module of [...modules].sort((a, b) => b.programs.length - a.programs.length)) {
+		const part = programs.indexOf(Math.min(...programs));
+		shares[part]?.push(module);
+		programs[part] = (programs[part] as number) + module.programs.length;
+	}
+	return shares;
+}

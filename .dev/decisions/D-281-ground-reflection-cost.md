@@ -86,7 +86,7 @@ was rejected for the look above.
 ## Consequences
 
 - S7 joins the benchmark suite: its page tests, its image test with references on every tier, and
-  the CI shard list. The list grows to 9 shards for 18 pages.
+  the CI shard list. The list holds 18 shards for 18 pages.
 - The page kinds `null3d-webgpu-reflection-off` and `null3d-webgl2-reflection-off` let one bench run
   take turns between a page and its twin.
 - [Benchmarks](../benchmarks.md) says how to run the scene and read its two runs, and

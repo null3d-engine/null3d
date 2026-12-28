@@ -237,6 +237,11 @@ class Parser {
 	private port: MessagePort | undefined;
 	/** The worker that this thread started, on a page; absent in a worker thread. */
 	private worker: Worker | undefined;
+	/**
+	 * The channel to the worker, on a page. Firefox drops unread answers that hold image bitmaps
+	 * once the page collects the port that it moved, so the channel lives as long as this object.
+	 */
+	private readonly channel: MessageChannel | undefined;
 	/** The requests sent before the port arrived, which go to it when it does. */
 	private readonly queued: { request: GltfRequest; transfer: Transferable[] }[] = [];
 	private readonly waiting = new Map<number, Waiting>();
@@ -263,9 +268,10 @@ class Parser {
 		);
 		this.worker = worker;
 		watchWorkerError(worker, (message) => this.stop(message || 'its script did not load'));
-		const channel = new MessageChannel();
-		worker.postMessage({ type: 'gltf-port', port: channel.port1 }, [channel.port1]);
-		this.adopt(channel.port2);
+		this.channel = new MessageChannel();
+		const { port1, port2 } = this.channel;
+		worker.postMessage({ type: 'gltf-port', port: port1 }, [port1]);
+		this.adopt(port2);
 	}
 
 	/** Sends the requests through `port`, and their answers to the requests that wait. */

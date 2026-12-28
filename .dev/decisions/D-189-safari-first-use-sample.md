@@ -1,6 +1,6 @@
 # D-189: Safari samples the first-use shader builds too
 
-Status: decided and built. Task: M2-EX36.
+Status: decided and built. [D-523](D-523-ci-draws-each-fault-once.md) replaces it for CI, whose Safari compiles a cover of the option pairs. A run on a computer still compiles this sample with `--shaders sampled`. Task: M2-EX36.
 
 Summary: On Safari, the shaders page compiles the base builds and samples of the coat and first-use builds, all in the base set's parts. Every other browser compiles every build, and the manifest keeps every combination it designs. The busiest Safari shard's modelled time is 9.49 minutes against 11.4 for every build, under the 10-minute limit.
 

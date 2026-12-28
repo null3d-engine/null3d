@@ -1,7 +1,8 @@
 // The built shader set as one release asset, and the record that the engine package carries so that
 // the Vite plugin can find and verify it. The asset is a tar of the shader modules at the archive
 // root, Brotli-compressed at the highest quality. Every field of each tar header is fixed and the
-// names are sorted, so the same module set always gives the same bytes and the same SHA-256.
+// names are sorted, and the cores compress pieces of a fixed size, so the same module set always gives
+// the same bytes and the same SHA-256.
 //
 // The tar uses GNU long-name entries for the module names that ustar's 100-byte name field cannot
 // hold. Those names are flat, so a ustar prefix cannot carry them. GNU tar, bsdtar and the tar
@@ -9,17 +10,20 @@
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
+	closeSync,
 	createReadStream,
-	createWriteStream,
 	mkdirSync,
+	openSync,
 	readdirSync,
 	readFileSync,
 	rmSync,
 	statSync,
 	writeFileSync,
+	writeSync,
 } from 'node:fs';
+import { availableParallelism } from 'node:os';
 import { dirname, join } from 'node:path';
-import { Readable, Transform } from 'node:stream';
+import { Writable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { constants, createBrotliCompress, createBrotliDecompress } from 'node:zlib';
 import { isShaderModule, MODULE_DIR } from './shader-modules';
@@ -151,19 +155,87 @@ function* fileHeader(name: string, size: number, mode: number): Generator<Buffer
 }
 
 /**
- * Called as the archive takes in each piece of module data, with the bytes of module data taken in
- * so far and the set's total. The compressor pulls the data, so this tracks the compression.
+ * Called as each piece of the archive is compressed, with the bytes of the tar compressed so far
+ * and the tar's size.
  */
 export type ArchiveProgress = (done: number, total: number) => void;
 
 /**
- * Writes the tar of the shader modules in `root` into `out` and returns its SHA-256. The stream is
- * compressed as it is built, so a set of hundreds of megabytes never rests in memory.
+ * How much of the tar each compressor takes. A piece starts with an empty window, so a smaller piece
+ * packs a little worse. The size is fixed, so the archive's bytes never depend on the machine.
+ */
+const PIECE = 64 << 20;
+/**
+ * Brotli's parameter for a compressor that goes on with a stream that another one started
+ * (`BROTLI_PARAM_STREAM_OFFSET` in brotli/encode.h). Its value is the bytes that came before, at
+ * most 2^30: the compressor then writes no stream header, and never refers to what it did not see.
+ * `node:zlib` has no name for it. Node refuses the number, and Bun, which runs the tools, takes it.
+ */
+const STREAM_OFFSET = 9;
+const MOST_OFFSET = 1 << 30;
+
+/**
+ * Compresses one piece of a Brotli stream, whose data starts at `offset`. The pieces of a stream,
+ * joined in order, are one stream that every Brotli decoder reads. Each piece but the last ends on
+ * a whole byte and leaves the stream open.
+ */
+export function compressPiece(data: Buffer, offset: number, last: boolean): Promise<Buffer> {
+	return new Promise((resolve, reject) => {
+		const params: Record<number, number> = {
+			[constants.BROTLI_PARAM_QUALITY]: 11,
+			[constants.BROTLI_PARAM_LGWIN]: 22,
+		};
+		if (offset > 0) params[STREAM_OFFSET] = Math.min(offset, MOST_OFFSET);
+		const compressor = createBrotliCompress({ params });
+		const out: Buffer[] = [];
+		compressor.on('data', (chunk: Buffer) => out.push(chunk));
+		compressor.on('error', reject);
+		if (last) {
+			compressor.on('end', () => resolve(Buffer.concat(out)));
+			compressor.end(data);
+			return;
+		}
+		compressor.write(data);
+		compressor.flush(constants.BROTLI_OPERATION_FLUSH, () => {
+			resolve(Buffer.concat(out));
+			compressor.destroy();
+		});
+	});
+}
+
+/**
+ * Cuts a stream of blocks into pieces of `size` bytes, the last one shorter or as long. A piece goes
+ * out only when more data follows it, so the last is never empty: an empty one would add a byte
+ * after the end of the Brotli stream, on which a streaming decoder can stop.
+ */
+async function* pieces(blocks: AsyncIterable<Buffer>, size: number): AsyncGenerator<Buffer> {
+	let held: Buffer[] = [];
+	let length = 0;
+	for await (let block of blocks) {
+		while (length + block.length > size) {
+			const take = size - length;
+			yield Buffer.concat([...held, block.subarray(0, take)]);
+			block = block.subarray(take);
+			held = [];
+			length = 0;
+		}
+		held.push(block);
+		length += block.length;
+	}
+	yield Buffer.concat(held);
+}
+
+/**
+ * Writes the tar of the shader modules in `root` into `out` and returns its SHA-256. The tar is cut
+ * into pieces that every core compresses at once: one core takes three quarters of an hour for the
+ * set at this quality. Only the pieces in work rest in memory. The finished archive is unpacked and
+ * compared with the tar, so a runtime that joins the pieces wrongly stops the release.
  */
 export async function createShaderArchive(
 	root: string,
 	out: string,
 	onProgress?: ArchiveProgress,
+	pieceSize = PIECE,
 ): Promise<string> {
 	mkdirSync(dirname(out), { recursive: true });
 	const folder = join(root, MODULE_DIR);
@@ -172,42 +244,71 @@ export async function createShaderArchive(
 		return { name, size: stat.size, mode: stat.mode & 0o777 };
 	});
 	if (files.length === 0) throw new Error(`${MODULE_DIR} holds no shader modules`);
-	const total = files.reduce((sum, file) => sum + file.size, 0);
-	const hash = createHash('sha256');
-	const hasher = new Transform({
-		transform(chunk: Buffer, _encoding, done) {
-			hash.update(chunk);
-			done(null, chunk);
-		},
-	});
 	const blocks = async function* (): AsyncGenerator<Buffer> {
-		let done = 0;
 		for (const { name, size, mode } of files) {
 			for (const block of fileHeader(name, size, mode)) yield block;
 			// A file's data fills whole blocks, and its header already names its true size.
-			for await (const chunk of createReadStream(join(folder, name), { highWaterMark: 1 << 20 })) {
+			for await (const chunk of createReadStream(join(folder, name), { highWaterMark: 1 << 20 }))
 				yield chunk as Buffer;
-				done += (chunk as Buffer).length;
-				onProgress?.(done, total);
-			}
 			const rest = padding(size);
 			if (rest.length > 0) yield rest;
 		}
 		// The archive ends with two empty blocks.
 		yield Buffer.alloc(BLOCK * 2);
 	};
+	// The tar's size: each file's header, its long-name entry and its data, and the two last blocks.
+	const total = files.reduce(
+		(sum, { name, size, mode }) =>
+			sum +
+			[...fileHeader(name, size, mode)].reduce((length, block) => length + block.length, 0) +
+			size +
+			padding(size).length,
+		BLOCK * 2,
+	);
+	const packed = createHash('sha256');
+	const tar = createHash('sha256');
+	const file = openSync(out, 'w');
+	try {
+		let offset = 0;
+		let done = 0;
+		const waiting: { size: number; compressed: Promise<Buffer> }[] = [];
+		const writeFirst = async () => {
+			const first = waiting.shift();
+			if (!first) return;
+			const compressed = await first.compressed;
+			packed.update(compressed);
+			writeSync(file, compressed);
+			done += first.size;
+			onProgress?.(done, total);
+		};
+		for await (const piece of pieces(blocks(), pieceSize)) {
+			tar.update(piece);
+			const at = offset;
+			offset += piece.length;
+			const compressed = compressPiece(piece, at, offset === total);
+			// The pieces are awaited in order, so a later one may fail before its turn.
+			compressed.catch(() => {});
+			waiting.push({ size: piece.length, compressed });
+			if (waiting.length >= availableParallelism()) await writeFirst();
+		}
+		while (waiting.length > 0) await writeFirst();
+	} finally {
+		closeSync(file);
+	}
+	const unpacked = createHash('sha256');
 	await pipeline(
-		Readable.from(blocks()),
-		createBrotliCompress({
-			params: {
-				[constants.BROTLI_PARAM_QUALITY]: 11,
-				[constants.BROTLI_PARAM_LGWIN]: 22,
+		createReadStream(out),
+		createBrotliDecompress(),
+		new Writable({
+			write(chunk: Buffer, _encoding, written) {
+				unpacked.update(chunk);
+				written();
 			},
 		}),
-		hasher,
-		createWriteStream(out),
 	);
-	return hash.digest('hex');
+	if (unpacked.digest('hex') !== tar.digest('hex'))
+		throw new Error(`${out} does not unpack to the shader modules it was made from`);
+	return packed.digest('hex');
 }
 
 /**

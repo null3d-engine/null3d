@@ -10,6 +10,7 @@ import { expect, type Page, test } from '@playwright/test';
 import type { CompressionFamily } from '../../packages/engine/src/page/switches.ts';
 import { ENGINE_MODES, modeProblems } from '../lib/engine-checks.ts';
 import { type Ktx2Result, ktx2Problems, textureProgressProblems } from '../lib/ktx2-checks.ts';
+import { modeCells } from '../lib/matrix.ts';
 import { pageResult } from '../lib/page-result.ts';
 
 /**
@@ -59,19 +60,19 @@ async function checkTextures(
 	return { result, requests };
 }
 
+for (const { gpu, mode } of modeCells({ compat: false }))
+	test(`KTX2 files become the device's compressed formats, on ${gpu}, ${mode.name}`, async ({
+		page,
+	}) => {
+		const { result, requests } = await checkTextures(page, `gpu=${gpu}&${mode.query}`);
+		expect(modeProblems(result.mode, mode)).toEqual([]);
+		// One thread loads the files and compiles the transcoder, so the loader and the module
+		// download once for all six. Each worker that runs the task imports it once.
+		const { loader, task, wasm } = ktx2Downloads(requests);
+		expect({ loader, wasm }).toEqual({ loader: 1, wasm: 1 });
+		expect(task).toBeGreaterThan(0);
+	});
 for (const gpu of ['webgpu', 'webgl2'] as const) {
-	for (const mode of ENGINE_MODES)
-		test(`KTX2 files become the device's compressed formats, on ${gpu}, ${mode.name}`, async ({
-			page,
-		}) => {
-			const { result, requests } = await checkTextures(page, `gpu=${gpu}&${mode.query}`);
-			expect(modeProblems(result.mode, mode)).toEqual([]);
-			// One thread loads the files and compiles the transcoder, so the loader and the module
-			// download once for all six. Each worker that runs the task imports it once.
-			const { loader, task, wasm } = ktx2Downloads(requests);
-			expect({ loader, wasm }).toEqual({ loader: 1, wasm: 1 });
-			expect(task).toBeGreaterThan(0);
-		});
 	// Each family alone, as on a device that has only it, and none, as on a device without any.
 	for (const family of ['astc', 'bc', 'etc2', 'none'] as const)
 		test(`?compression=${family} keeps KTX2 files to its formats, on ${gpu}`, async ({ page }) => {

@@ -386,7 +386,7 @@ What happens: a page makes a `MessageChannel`. It moves `port1` to worker A and 
 
 Smallest known case: a page and two workers of about 60 lines in all. One worker posts 20 image bitmaps, the other is busy for 6 s, and the page makes garbage meanwhile. 6 of 10 runs lost bitmaps when the page let the channel go, 0 of 10 when it kept it.
 
-Workaround in the engine: the page keeps every channel that it makes for the engine's threads until the engine stops ([Browser faults](implementation-notes.md#browser-faults)).
+Workaround in the engine: the page keeps every channel that it makes for the engine's threads until the engine stops, and a thread that starts a glTF or panorama worker keeps the channel to it ([Browser faults](implementation-notes.md#browser-faults)).
 
 To report: Mozilla's Bugzilla (Core, DOM: postMessage), with the test page.
 
