@@ -89,8 +89,8 @@ The screen's light adds the later coloured bounce visibly. At the red side it ra
 - The Rust source test `area_lights_spread_by_the_rough_model_and_leave_the_shine_out` checks the shader uses `rough_diffuse` and the unreflected share.
 - The browser test `area-rough.spec.ts` runs on WebGPU, compatibility mode and WebGL2 at High and Medium: 30 tests pass.
 - The browser test `light-reference.spec.ts` checks the bounce adds the later light on WebGPU and WebGL2, the coloured walls' bounce, and that compatibility mode keeps the grid alone: 5 tests pass.
-- The shader determinism shard, `NULL3D_SHADER_SHARD=determinism cargo nextest run -p null3d-shaders --test build --profile whole-shader-build`, passed its 1 test in 20.1 s.
-- The GPU check against parent `e82c571038` passed: s4 medium 3.20 to 3.19 ms (-0.6%, same, noise 0.5%); s6 medium 8.00 to 8.00 ms (+3.5%, same, noise 0.1%); s4 high 5.33 to 5.30 ms (-0.1%, same, noise 1.0%); s6 high 10.92 to 11.12 ms (+0.4%, same, noise 1.5%). The benchmark scenes s4 and s6 have no area lights, so this check covers the lit shader's shared change and not the cost of four rough diffuse evaluations per area-light pixel.
+- The shader determinism shard, `NULL3D_SHADER_SHARD=determinism cargo nextest run -p null3d-shaders --test build --profile whole-shader-build`, passed its 1 test in 17.1 s.
+- The GPU check at `de6b344ea9` against parent `e82c571038` passed: s4 medium 3.21 to 3.21 ms (+0.5%, same, noise 0.5%); s6 medium 7.87 to 8.05 ms (+2.2%, same, noise 2.2%); s4 high 5.16 to 5.19 ms (+1.1%, same, noise 0.4%); s6 high 11.22 to 11.13 ms (-0.3%, same, noise 1.1%). The benchmark scenes s4 and s6 have no area lights, so this check covers the lit shader's shared change and not the cost of four rough diffuse evaluations per area-light pixel.
 - The size check against `e82c571038` found no start file past its limit. The 57 first-use shader files named for area lights change by 27.5 KB after Brotli in total, up to 6.1% growth (`area-lights-and-lines-glsl-draw-index`). Every other shader file is unchanged. The start download is 268,890 of 279,552 bytes after Brotli, with 10,662 left.
 
 Fault probes:
