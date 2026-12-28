@@ -85,6 +85,8 @@ const LOW_MOST = 24;
 /** Thin blades in the ground's own color, by the size of their picture. */
 const BLADES = 'tests/pages/sketches/ao-blades-sketch.ts';
 const BLADES_SIZE = [1600, 900] as const;
+/** The wait for one blade page: the thick field can keep a slow software GPU busy past two minutes. */
+const BLADES_PAGE_MS = 240_000;
 /** The first row below which the field fills the picture. */
 const FIELD_TOP = 400;
 /** How much darker than the plain ground a pixel is a dot, in levels of the mean of its channels. */
@@ -123,9 +125,9 @@ interface Image {
 	pixels: Uint8Array;
 }
 
-async function imageOf(page: Page, path: string): Promise<Image> {
+async function imageOf(page: Page, path: string, timeoutMs = 120_000): Promise<Image> {
 	await page.goto(path);
-	const frame = await pageResult<Frame>(page, 120_000);
+	const frame = await pageResult<Frame>(page, timeoutMs);
 	expect(frame.error).toBeUndefined();
 	return {
 		width: frame.width,
@@ -310,18 +312,18 @@ for (const tier of TIERS) {
 	test(`ambient occlusion draws no dots on open ground under thin blades on ${tier}`, async ({
 		page,
 	}) => {
-		test.setTimeout(600_000);
+		test.setTimeout(900_000);
 		const field: Area = { x0: 0, y0: FIELD_TOP, x1: BLADES_SIZE[0] - 1, y1: BLADES_SIZE[1] - 1 };
-		const plain = await imageOf(page, sketchPath(BLADES, tier, ''));
-		const occluded = await imageOf(page, sketchPath(BLADES, tier, 'ao'));
+		const plain = await imageOf(page, sketchPath(BLADES, tier, ''), BLADES_PAGE_MS);
+		const occluded = await imageOf(page, sketchPath(BLADES, tier, 'ao'), BLADES_PAGE_MS);
 		const dots = darkened(plain, occluded, field, BLADE_DOT);
-		const thick = await imageOf(page, sketchPath(BLADES, tier, 'tall'));
-		const shaded = await imageOf(page, sketchPath(BLADES, tier, 'tall&ao'));
+		const thick = await imageOf(page, sketchPath(BLADES, tier, 'tall'), BLADES_PAGE_MS);
+		const shaded = await imageOf(page, sketchPath(BLADES, tier, 'tall&ao'), BLADES_PAGE_MS);
 		const shade = meanShade(thick, shaded, field);
-		const near = await imageOf(page, sketchPath(BLADES, tier, 'zoom'));
+		const near = await imageOf(page, sketchPath(BLADES, tier, 'zoom'), BLADES_PAGE_MS);
 		const blots = darkened(
 			near,
-			await imageOf(page, sketchPath(BLADES, tier, 'zoom&ao')),
+			await imageOf(page, sketchPath(BLADES, tier, 'zoom&ao'), BLADES_PAGE_MS),
 			{ ...field, y0: 0 },
 			BLOT,
 		);
