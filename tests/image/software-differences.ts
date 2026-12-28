@@ -128,4 +128,10 @@ export const SOFTWARE_DIFFERENCES: readonly TierDifference[] = [
 		reason:
 			'SwiftShader marches the volumetric clouds with fewer steps, so its WebGPU and WebGL2 paths round the cloud edges a little differently (about 0.79 points past the real GPU), while the sea, sky and timelapse agree.',
 	},
+	{
+		tests: ['mirror-clouds-drift', 'mirror-clouds-turn'],
+		atMost: 1.2,
+		reason:
+			'SwiftShader marches the mirrored cloud layers with fewer steps, so its paths round the moving cloud edges a little differently (at most 1.02 points past the real GPU), while the tower, mirror and water agree.',
+	},
 ];
