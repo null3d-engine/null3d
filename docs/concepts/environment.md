@@ -538,7 +538,7 @@ export default defineSketch(async ({ scene, assets, post }) => {
 | `'blueHour'` | 18:24 | 5 degrees under the horizon | A deep blue sky with the sunset's glow, and a rising moon that gives no light yet |
 | `'night'` | 23:00 | Far under the horizon | A navy sky lit from the moon, and the moon |
 
-The sun rises toward +X at 6, stands toward -Z at noon, 60 degrees up, and sets toward -X at 18. The option `heading` turns that path about +Y, in radians, and `noonElevation` sets the noon sun's height.
+The sun rises toward +X at 6, stands toward -Z at noon, 60 degrees up, and sets toward -X at 18. The option `heading` turns that path about +Y, in radians, `noonElevation` sets the noon sun's height, and `noonSide` puts the noon sun on the south side, toward +Z, as a scene north of the equator sees it. The default is `'north'`.
 
 The result holds plain values. Apply them to your own objects, as above:
 

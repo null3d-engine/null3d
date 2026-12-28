@@ -3367,6 +3367,7 @@ export interface TimeOfDayOptions {
 	heading?: number;
 	model?: 'analytic' | 'physical';
 	noonElevation?: number;
+	noonSide?: 'north' | 'south';
 	starLatitude?: number;
 	sunRightAscension?: number;
 }

@@ -267,6 +267,11 @@ export interface StageOptions {
 	/** The turn of the sun's path about +Y, in radians, as `timeOfDay` takes it. */
 	heading: number;
 	/**
+	 * The side of the sky where the noon sun stands before `heading` turns the path, as `timeOfDay`
+	 * takes it: `'north'`, the default, or `'south'` for a scene north of the equator.
+	 */
+	noonSide?: 'north' | 'south';
+	/**
 	 * How far the sun's path turns further in some moods, in radians, for a scene whose hills hide the
 	 * low sun of one mood. The turn moves from mood to mood the short way round as the light changes,
 	 * and is 0 where none is given.
@@ -705,6 +710,7 @@ export function createMoods(
 	/** The options and the values of the day's hour, written in place as Auto aims again every frame. */
 	const dayOptions = {
 		heading,
+		...(options.noonSide !== undefined && { noonSide: options.noonSide }),
 		...(options.starLatitude !== undefined && { starLatitude: options.starLatitude }),
 		...(options.sunRightAscension !== undefined && {
 			sunRightAscension: options.sunRightAscension,

@@ -227,7 +227,7 @@ export default defineSketch(async ({ scene, assets, post, time }) => {
 });
 ```
 
-- **The sun keeps its own path.** It stands toward -Z at noon, which is the pole's side at a northern latitude. The stars rise on the side where the sun rises.
+- **The sun keeps its own path.** It stands toward -Z at noon by default, or toward +Z with `noonSide: 'south'`. The stars rise on the side where the sun rises.
 - **Stars stay points.** A star has the same small size in the sky at every resolution, and never less than a pixel to each side. Its whole light stays the same, so a moving camera does not make it flicker.
 - **The first map downloads its shaders**, `'star_map'`. The sky draws without stars until the map and its shaders are ready.
 - **On Low the analytic sky stands in**, which has no stars.
@@ -786,9 +786,9 @@ Surfaces that blend or let light through, such as water and glass, take the lit 
 
 It returns plain values, which the sketch applies to its own objects. Pass its exposure to `post.set({ exposure })`, or set one of your own. At dusk and at night the default exposure shows the scene several times too dark.
 
-A second argument takes `heading` and `noonElevation`. `heading` turns the sun's path about the up axis. `noonElevation` is the noon sun's height in radians, π/3 by default.
+A second argument takes `heading`, `noonElevation` and `noonSide`. `heading` turns the sun's path about the up axis. `noonElevation` is the noon sun's height in radians, π/3 by default. `noonSide` sets the side of the sky where the noon sun stands: `'north'`, toward -Z, by default, or `'south'`, toward +Z. A scene north of the equator takes `'south'`.
 
-Two more options turn a [star map](#a-map-of-the-real-stars). `starLatitude` is the latitude whose stars the night shows, in degrees. It leaves the sun's path as it is. The default is the latitude of the sun's path, -30 for the default noon height. `sunRightAscension` is the sun's place among the stars in degrees: 0 in March, 90 in June, 180 in September and 270 in December.
+Two more options turn a [star map](#a-map-of-the-real-stars). `starLatitude` is the latitude whose stars the night shows, in degrees. It leaves the sun's path as it is. The default is the latitude of the sun's path: -30 for the default north side and noon height, or 30 for the south side. `sunRightAscension` is the sun's place among the stars in degrees: 0 in March, 90 in June, 180 in September and 270 in December.
 
 At night the sky is lit from the moon's place, a navy blue, and the sky's sun disc draws the moon. As night falls the sunset's sky fades straight into the moon's sky.
 

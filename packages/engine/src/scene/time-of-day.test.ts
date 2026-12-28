@@ -201,6 +201,35 @@ describe('timeOfDay', () => {
 		expect((Math.asin(low[1]) * 180) / Math.PI).toBeCloseTo(30, 5);
 	});
 
+	test('leans the sun path south, keeping its rise, set and one plane', () => {
+		const south = (hours: number) =>
+			timeOfDay(hours, { noonSide: 'south', model: 'physical' }).atmosphere;
+		const noon = south(12).sunPosition;
+		const north = timeOfDay(12, { model: 'physical' }).atmosphere.sunPosition;
+		// The same noon height on the other side of the sky.
+		expect(noon[1]).toBeCloseTo(north[1], 12);
+		expect(noon[2]).toBeCloseTo(-(north[2] as number), 12);
+		// It still rises toward +X at 6 and sets toward -X at 18, and the moon stands opposite.
+		expect(south(6).sunPosition[0]).toBeCloseTo(1, 6);
+		expect(south(18).sunPosition[0]).toBeCloseTo(-1, 6);
+		const normal = [0, -Math.cos(Math.PI / 3), Math.sin(Math.PI / 3)];
+		const along = (v: readonly number[]) =>
+			v.reduce((sum, c, k) => sum + c * (normal[k] as number), 0);
+		for (let hours = 0; hours < 24; hours += 0.25) {
+			const day = south(hours);
+			expect(along(day.sunPosition)).toBeCloseTo(0, 10);
+			expect(along(day.moonPosition)).toBeCloseTo(0, 10);
+			day.moonPosition.forEach((c, k) => {
+				expect(c).toBeCloseTo(-(day.sunPosition[k] as number), 12);
+			});
+		}
+		// Heading turns the south path as it turns the north one.
+		const turned = timeOfDay(12, { noonSide: 'south', heading: Math.PI / 2 }).atmosphere
+			.sunPosition;
+		expect(turned[0]).toBeCloseTo(0.5, 5);
+		expect(turned[2]).toBeCloseTo(0, 5);
+	});
+
 	test('matches the physical sky with the physical model', () => {
 		const physical = (hours: number | TimeOfDayPreset) => timeOfDay(hours, { model: 'physical' });
 		const noon = physical(12);

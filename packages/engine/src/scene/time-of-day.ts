@@ -22,8 +22,8 @@ export type TimeOfDayPreset = 'afternoon' | 'goldenHour' | 'blueHour' | 'night';
  */
 export interface TimeOfDayOptions {
 	/**
-	 * The turn of the sun's path about +Y, in radians. At 0 the sun rises toward +X, stands toward
-	 * -Z at noon and sets toward -X. The default is 0.
+	 * The turn of the sun's path about +Y, in radians. At 0 the sun rises toward +X and sets toward
+	 * -X; at noon it stands toward -Z, or toward +Z when `noonSide` is `'south'`. The default is 0.
 	 */
 	heading?: number;
 	/**
@@ -31,6 +31,12 @@ export interface TimeOfDayOptions {
 	 * is π/3, 60 degrees.
 	 */
 	noonElevation?: number;
+	/**
+	 * The side of the sky where the noon sun stands before `heading` turns the path: `'north'`
+	 * (toward -Z), the default, or `'south'` (toward +Z). A scene north of the equator sees the sun
+	 * on the south side. The sun rises toward +X and sets toward -X at heading 0 either way.
+	 */
+	noonSide?: 'north' | 'south';
 	/**
 	 * Where the sun stands among the stars, as its right ascension in degrees, which sets the
 	 * constellations that the night shows: 0 in March, 90 in June, 180 in September and 270 in
@@ -41,8 +47,9 @@ export interface TimeOfDayOptions {
 	 * The latitude whose stars the night shows, in degrees: 90 at the north pole, 0 at the equator
 	 * and -90 at the south pole. The pole of that half of the world stands as high as the latitude,
 	 * and the stars rise on the side where the sun rises. The sun and the moon keep their own path,
-	 * so at a northern latitude the noon sun stands on the pole's side of the sky. The default is the
-	 * latitude of the sun's path, which is south of the equator: -30 for the default `noonElevation`.
+	 * so `noonSide` sets the side of the sky where the noon sun stands. The default is the latitude
+	 * of the sun's path: -30 for the default `noonElevation` and `noonSide`, and 30 for `'south'` at
+	 * the default height.
 	 */
 	starLatitude?: number;
 	/**
@@ -275,17 +282,19 @@ export function timeOfDay(
 	const {
 		heading = 0,
 		noonElevation = Math.PI / 3,
+		noonSide = 'north',
 		sunRightAscension = 0,
-		starLatitude = noonElevation / DEGREE - 90,
+		starLatitude = (noonSide === 'south' ? 1 : -1) * (90 - noonElevation / DEGREE),
 		model: skyModelName = 'analytic',
 	} = options;
 	const hour = ((hours % 24) + 24) % 24;
-	// The sun's path: a tilted circle that rises toward +X at 6 and stands toward -Z at noon.
+	// The sun's path: a tilted circle that rises toward +X at 6 and sets toward -X at 18, with its
+	// noon toward the north or the south side of the sky.
 	const angle = ((hour - 6) / 12) * Math.PI;
 	const up = Math.sin(angle);
 	SUN[0] = Math.cos(angle);
 	SUN[1] = up * Math.sin(noonElevation);
-	SUN[2] = -up * Math.cos(noonElevation);
+	SUN[2] = (noonSide === 'south' ? 1 : -1) * up * Math.cos(noonElevation);
 	turn(SUN, SUN, heading);
 	const elevation = Math.asin(SUN[1]) / DEGREE;
 	// The moon stands opposite the sun, so it rises as the sun sets.
