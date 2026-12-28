@@ -23,8 +23,8 @@ const WALL: Part = [20, 60, 80, 80];
 const NEAR: Part = [157, 100, 6, 60];
 const FAR: Part = [16, 100, 24, 60];
 const SIGN: Part = [40, 45, 400, 8];
-/** The display frames that a picture gets to settle. */
-const SETTLE_FRAMES = 20;
+/** The engine frames that a picture gets to settle; a page's animation frames do not wait for a software GPU's. */
+const SETTLE_FRAMES = 2;
 /** How long the picture may take to come back to full quality after a lost GPU. */
 const RECOVERY_MS = 60_000;
 /** The canvas's width while it is resized, in CSS pixels. */
@@ -75,8 +75,8 @@ run('local-exposure', async () => {
 	});
 	if (!context) throw new Error('the browser has no 2D canvas');
 	const settle = async () => {
-		for (let k = 0; k < SETTLE_FRAMES; k++)
-			await new Promise((resolve) => requestAnimationFrame(resolve));
+		let frames = 0;
+		while (frames < SETTLE_FRAMES) frames += (await engine.measure(0.25)).frames;
 	};
 	/** The canvas's picture after some more frames, as a read of any part of it. */
 	const picture = async () => {
