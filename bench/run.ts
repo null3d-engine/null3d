@@ -680,8 +680,17 @@ async function runSweep(
 	return report.join('\n');
 }
 
-/** A file that only a built checkout holds: the threaded core. */
-const BUILT_CORE = 'packages/engine/dist/wasm/threaded/null3d_bg-webgpu.wasm';
+/** The folder that holds the threaded core of a built checkout. */
+const BUILT_CORES = 'packages/engine/dist/wasm/threaded';
+
+/**
+ * True when a checkout holds a built engine. The baseline can be older than this script, and the
+ * cores' names have changed (`null3d_bg.wasm` became one file for each GPU path), so any core counts.
+ */
+function hasBuiltEngine(root: string): boolean {
+	const folder = join(root, BUILT_CORES);
+	return existsSync(folder) && readdirSync(folder).some((name) => /^null3d_bg.*\.wasm$/.test(name));
+}
 
 function git(dir: string, ...args: string[]): string {
 	return execFileSync('git', ['-C', dir, ...args], {
@@ -764,7 +773,7 @@ async function runComparison(
 		throw new Error(`${roots.baseline} holds a production build only: leave out ${DEV_OPTION}`);
 	const isPrepared = (build: Build) => build === 'baseline' && preparedBaseline !== null;
 	for (const build of BUILDS)
-		if (!isPrepared(build) && !existsSync(join(roots[build], BUILT_CORE)))
+		if (!isPrepared(build) && !hasBuiltEngine(roots[build]))
 			throw new Error(`${roots[build]} holds no built engine: run bun run build there first`);
 	// The folder that holds each build's pages: a prepared baseline's build, or the checkout itself.
 	const pageRoots: Record<Build, string> = {

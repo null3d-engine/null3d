@@ -10,8 +10,8 @@ name: Benchmarks
 # start it from the Actions tab with the pull request's number.
 #
 # On main it runs once a day, on main's newest commit, against the last commit on main that a run
-# measured, so one run measures every merge since then. Each run holds 9 Mac machines for about
-# half an hour, of the 50 that the plan runs at once, which CI's Safari jobs need, so main gets no
+# measured, so one run measures every merge since then. Each run holds 18 Mac machines for about
+# a quarter of an hour, of the 50 that the plan runs at once, which CI's Safari jobs need, so main gets no
 # run for each push. When no merge came since the last measured commit, the run stops after choosing
 # the commits, before any Mac machine starts. A run measured its commit when
 # its report merged the shards into a whole comparison, whether the verdict passed or failed. So a
@@ -250,21 +250,17 @@ jobs:
     # The macOS runner draws with a real GPU, shared with other machines. On the Linux machine the
     # software GPU draws the larger scenes at under one frame per second and takes the processor
     # from the engine's threads, so its CPU times vary far more between identical builds. Each shard
-    # runs every ninth page of the plan in both builds, and fails when its own pages fail. Every CI
-    # job should take at most 15 minutes (it stops at 20), and two pages take about 9 minutes with
-    # the setup.
+    # runs one page of the plan in both builds, and fails when its own page fails. Two pages took a
+    # shard 20 to 25 minutes, 4 to 5 of them the setup, and no job may take longer than 20.
     # .dev/benchmarks.md says how the count was chosen. To change it, change the list.
     name: benchmark (shard ${{ matrix.shard }} of ${{ strategy.job-total }})
     needs: [commits, build]
     runs-on: macos-15
-    # A shard runs both commits' pages. With a baseline whose final pass runs its upscale loops in
-    # every build (D-236), all nine shards reach a 20-minute limit a second after printing their
-    # verdict. Thirty leaves room for that pair.
-    timeout-minutes: 30
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18]
     env:
       HUSKY: "0"
       BASELINE: ${{ needs.commits.outputs.baseline }}

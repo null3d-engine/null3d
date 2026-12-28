@@ -30,7 +30,7 @@ The longest module name is `shaders-area-lights-and-coat-sheen-and-morph-and-ski
 
 ## Decision
 
-`tools/shader-artifact.ts` writes the asset and the record. The asset is `<tag>-shaders.tar.br`. The tar holds the shader modules at the root, sorted by name. The owner and group are zero, the modification time is the epoch, and the mode is the file's own. The stream is Brotli-compressed at quality 11 with a 22-bit window. A small tar writer in the tool keeps these values fixed. The bytes then do not depend on the machine's tar or on the file times.
+`tools/shader-artifact.ts` writes the asset and the record. The asset is `<tag>-shaders.tar.br`. The tar holds the shader modules at the root, sorted by name. The owner and group are zero, the modification time is the epoch, and the mode is the file's own. The stream is Brotli-compressed at quality 11 with a 22-bit window. The tar is cut into pieces of 64 MiB, and each core compresses one at a time. Brotli's stream offset setting makes the joined pieces one stream, which every decoder reads. The tool unpacks the finished archive and compares it with the tar. The set of release 0.3.5 is about 4,200 MiB, and one core took 43 minutes to compress as much. On four cores, pieces of that set compressed 3.2 times as fast as on one. Each piece starts with an empty window, which adds about 3 MB to an archive of 45 MB. A small tar writer in the tool keeps these values fixed. The bytes then do not depend on the machine's tar or on the file times.
 
 The Vite plugin unpacks the asset with a tar reader of its own, in `packages/vite-plugin/src/engine-shaders.ts`. It reads the GNU long-name entry and a pax header's `path`. A reader that skips the long-name entry writes a file named `@LongLink` and cuts each long name to 100 bytes. Unpacked that way, the 0.1.0 asset gives 7,850 files for the set's 8,146. The 675 files whose names pass 100 bytes are missing, and 379 cut names stand in their place. A device that needed one fetched an address that the build did not hold. The writer's unit test reads its archive with the plugin's reader, so the two keep one form. The unpacked folder's marker, `.complete-2`, names the reader's version: a folder that another version unpacked is downloaded and unpacked again.
 
@@ -44,5 +44,5 @@ The engine package's `files` list removes the built shader JavaScript: `shaders*
 
 - `tools/lib/packages.ts` requires a declaration for each generated TypeScript module instead of a JavaScript file, and refuses a tarball that holds a built shader module.
 - The pack keeps `lib/shader-artifact.json` across the compile step, which rebuilds `lib/`.
-- The release job's time limit is 90 minutes, because the compression alone takes about a quarter of an hour.
+- The release job's time limit is 90 minutes. The compression takes about a quarter of an hour, and a build of every shader takes longer when the shader cache is lost.
 - The project needs the null3D Vite plugin to resolve the engine's generated imports, because the package does not carry the shader modules. A project without the plugin cannot draw.

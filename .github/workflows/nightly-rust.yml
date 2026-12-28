@@ -16,31 +16,70 @@ env:
 
 jobs:
   newest-nightly:
-    # Two parts, with every failure reported: every other test in one job, and the test that builds
-    # every shader in a job of its own. CI splits both: its rust-tests jobs share the other tests in
-    # three parts and run only that test's determinism check, and its shader-compiler job builds
-    # every shader in shards. Here the whole shader build, with every check, runs in one job.
+    # The parts run at once, and every failure is reported. Three parts share every other test, as
+    # CI's rust-tests parts do. The test that builds every shader splits into eight shards by build
+    # cost and a determinism check: in one job it took 65 to 107 minutes. Each shard builds its share
+    # with this nightly, with no cache, and runs every check that reads it. The last part builds the
+    # WebAssembly files and runs Clippy.
     name: newest-nightly (${{ matrix.part }})
     runs-on: ubuntu-latest
-    # Every CI job should take at most 15 minutes. The other tests, which CI's
-    # rust-tests jobs share, stop at 35 minutes. The whole shader build has no shards here, so it has
-    # 135 minutes.
-    timeout-minutes: ${{ matrix.limit }}
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
         include:
-          - part: every test but the whole shader build
-            id: ci
-            tests: --workspace --profile ci
-            limit: 35
-          - part: the whole shader build
-            id: whole-shader-build
+          - part: every test but the whole shader build (1 of 3)
+            id: tests-1
+            tests: --workspace --profile ci --partition count:1/3
+          - part: every test but the whole shader build (2 of 3)
+            id: tests-2
+            tests: --workspace --profile ci --partition count:2/3
+          - part: every test but the whole shader build (3 of 3)
+            id: tests-3
+            tests: --workspace --profile ci --partition count:3/3
+          - part: the whole shader build (1 of 8)
+            id: shaders-1
             tests: -p null3d-shaders --test build --profile whole-shader-build
-            limit: 135
+            shard: 0/8
+          - part: the whole shader build (2 of 8)
+            id: shaders-2
+            tests: -p null3d-shaders --test build --profile whole-shader-build
+            shard: 1/8
+          - part: the whole shader build (3 of 8)
+            id: shaders-3
+            tests: -p null3d-shaders --test build --profile whole-shader-build
+            shard: 2/8
+          - part: the whole shader build (4 of 8)
+            id: shaders-4
+            tests: -p null3d-shaders --test build --profile whole-shader-build
+            shard: 3/8
+          - part: the whole shader build (5 of 8)
+            id: shaders-5
+            tests: -p null3d-shaders --test build --profile whole-shader-build
+            shard: 4/8
+          - part: the whole shader build (6 of 8)
+            id: shaders-6
+            tests: -p null3d-shaders --test build --profile whole-shader-build
+            shard: 5/8
+          - part: the whole shader build (7 of 8)
+            id: shaders-7
+            tests: -p null3d-shaders --test build --profile whole-shader-build
+            shard: 6/8
+          - part: the whole shader build (8 of 8)
+            id: shaders-8
+            tests: -p null3d-shaders --test build --profile whole-shader-build
+            shard: 7/8
+          - part: the shader build's determinism
+            id: shader-determinism
+            tests: -p null3d-shaders --test build --profile whole-shader-build
+            shard: determinism
+          - part: Clippy and both WebAssembly builds
+            id: build
     env:
       HUSKY: "0"
       RUSTUP_TOOLCHAIN: nightly
+      # Unset for the parts that do not shard; the whole shader build reads it.
+      NULL3D_SHADER_SHARD: ${{ matrix.shard || '' }}
     steps:
       - uses: actions/checkout@v5
         id: checkout
@@ -56,6 +95,10 @@ jobs:
         with:
           bun-version: ${{ env.BUN_VERSION }}
       - run: bash .github/actions/bun-install/install.sh
+      # The shader crates build optimized for the tests, as CI's do. The build part keeps the
+      # workspace's own profiles.
+      - uses: ./.github/actions/optimized-shader-crates
+        if: matrix.tests
       # The cache's key holds the compiler's version, so it serves the runs on the same nightly, and
       # each new nightly builds the dependencies again.
       - uses: Swatinem/rust-cache@v2
@@ -64,16 +107,18 @@ jobs:
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-nextest@0.9.146
-      - if: matrix.id == 'ci'
+      - if: matrix.id == 'build'
         run: cargo clippy --workspace --all-targets -- -D warnings
-      - run: cargo nextest run --no-fail-fast ${{ matrix.tests }}
-      # nextest runs no documentation tests.
-      - if: matrix.id == 'ci'
+      - if: matrix.tests
+        run: cargo nextest run --no-fail-fast ${{ matrix.tests }}
+      # nextest runs no documentation tests. The tests split, so one part runs them.
+      - if: matrix.id == 'tests-1'
         run: cargo test --workspace --doc --no-fail-fast
-      # The whole shader build test has built every shader with this nightly, so the build may take
-      # them from main's shader cache. This workflow never saves it.
+      # The shards have built every shader with this nightly, so the build may take them from main's
+      # shader cache. This workflow never saves it. The size report stays out: it compresses every
+      # shader module, which took 17 minutes, and CI judges the sizes.
       - name: Both WebAssembly builds
-        if: matrix.id == 'ci'
+        if: matrix.id == 'build'
         uses: ./.github/actions/shaders
         with:
-          run: bun run build
+          run: bun tools/build-wasm.ts --pages-only

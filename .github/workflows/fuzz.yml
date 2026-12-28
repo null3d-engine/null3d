@@ -32,7 +32,8 @@ jobs:
     # The TypeScript readers and the Rust readers do not depend on each other, so each takes a job.
     name: fuzz (${{ matrix.side }})
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    # The longer side took 4 to 7 minutes in six runs.
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:

@@ -872,6 +872,29 @@ describe("CI's workflow", () => {
 		]);
 	});
 
+	it('names every job of another workflow that may take longer, and why', () => {
+		// A job here either waits, or publishes, or has a cold case that no run may cut off. A job
+		// that tests something splits instead, as the newest-nightly job does.
+		const longer = [
+			// A build of every shader, when the cache is lost.
+			'bench.yml, build: 35',
+			// A publish cut off halfway is worse than a slow one.
+			'release.yml, release: 90',
+			'release.yml, publish-npm: 40',
+			// The wait until npm serves every package.
+			'release.yml, notify-website: 65',
+		];
+		const over = readdirSync(join(ROOT, '.github/workflows'))
+			.filter((file) => file !== 'ci.yml')
+			.flatMap((file) => {
+				const parsed = Bun.YAML.parse(
+					readFileSync(join(ROOT, '.github/workflows', file), 'utf8'),
+				) as { jobs: Record<string, Job> };
+				return overLimit(parsed.jobs).map((line) => `${file}, ${line}`);
+			});
+		expect([...new Set(over)].sort()).toEqual(longer.sort());
+	});
+
 	it('splits each browser job by time, and checks that every test ran in exactly one shard', () => {
 		for (const name of TIME_SPLIT_JOBS) {
 			const steps = jobNamed(name).steps ?? [];
