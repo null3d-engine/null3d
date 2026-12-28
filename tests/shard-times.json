@@ -376,8 +376,8 @@
 				"null3d shot --replay draws the last frame of a recording": 21
 			},
 			"cli-script.spec.ts": {
-				"the fixture project through three states › project-script on webgl2": 0,
-				"the island showcase through three states › script-demo-island on webgl2": 513
+				"the fixture project through three states \u203a project-script on webgl2": 0,
+				"the island showcase through three states \u203a script-demo-island on webgl2": 513
 			},
 			"cli-test.spec.ts": {
 				"null3d test --update-references keeps new and changed images as references": 12,
@@ -605,9 +605,9 @@
 				"an out-of-range read is refused on webgl2": 8,
 				"an out-of-range read is refused on webgpu": 13,
 				"an out-of-range read is refused on webgpu-compat": 7,
-				"frame cost › a 40-step history pass measures on webgl2": 13,
-				"frame cost › a 40-step history pass measures on webgpu": 18,
-				"frame cost › a 40-step history pass measures on webgpu-compat": 12,
+				"frame cost \u203a a 40-step history pass measures on webgl2": 13,
+				"frame cost \u203a a 40-step history pass measures on webgpu": 18,
+				"frame cost \u203a a 40-step history pass measures on webgpu-compat": 12,
 				"meshes of 33 vertex formats draw beside a light on webgl2": 10,
 				"meshes of 33 vertex formats draw beside a light on webgpu": 15,
 				"meshes of 33 vertex formats draw beside a light on webgpu-compat": 10,
@@ -659,7 +659,7 @@
 				"orbit controls reach three.js's pose after drags and the wheel, sketch on the main thread": 13,
 				"the engine draws the pose that the orbit drags reach, on webgl2": 7,
 				"the engine draws the pose that the orbit drags reach, on webgpu": 13,
-				"touch › orbit controls reach three.js's pose with one finger and with two": 9
+				"touch \u203a orbit controls reach three.js's pose with one finger and with two": 9
 			},
 			"creek-band.spec.ts": {
 				"the creek's river is lit across its width at a render scale of three quarters on WebGL2": 80,
@@ -849,7 +849,7 @@
 				"a page part that does not load is the only failure on the page, also after refused shaders": 4,
 				"a page part that fails after the first frame brings the overlay back with the reason": 26,
 				"a press whose capture the browser refuses leaves the next drag free to turn the view": 17,
-				"on a touch screen › a finger whose capture the browser refuses does not count as a second finger later": 38,
+				"on a touch screen \u203a a finger whose capture the browser refuses does not count as a second finger later": 38,
 				"the deterministic simulation demo takes its own input, and its replay ends where the run did": 63,
 				"the deterministic simulation demo's page part stops when its engine fails": 14,
 				"the deterministic simulation demo's page part stops with the demo, by its signal or its engine's destroy": 48,
@@ -917,7 +917,7 @@
 				"a press on empty canvas holds no crate and moves nothing": 11,
 				"the main button drags the crate over the plane that faces the camera": 11,
 				"the right button turns the crate where it stands": 11,
-				"touch › a finger drags the crate as the mouse does": 7
+				"touch \u203a a finger drags the crate as the mouse does": 7
 			},
 			"e1404-retry.spec.ts": {
 				"E1424 is not retried, and says to fix the deploy and reload": 12,
@@ -1366,9 +1366,9 @@
 				"a move drags the block along the axis that it holds": 12,
 				"a scale drag grows the block along the axis that it holds": 12,
 				"a turn rings the block about the axis that it holds": 12,
-				"touch › a finger drags a handle as the mouse does": 7,
-				"touch › a finger scales the block as the mouse does": 7,
-				"touch › a finger turns the block as the mouse does": 7
+				"touch \u203a a finger drags a handle as the mouse does": 7,
+				"touch \u203a a finger scales the block as the mouse does": 7,
+				"touch \u203a a finger turns the block as the mouse does": 7
 			},
 			"glass-switch.spec.ts": {
 				"every frame across glass made during play shows what lies behind it on webgl2": 7,
@@ -1641,7 +1641,7 @@
 			},
 			"hold.spec.ts": {
 				"a bare ?hold holds the first frame, at time 0": 6,
-				"a browser that sends the user agent of Safari 17 › the engine refuses to start before it asks for memory or workers": 1,
+				"a browser that sends the user agent of Safari 17 \u203a the engine refuses to start before it asks for memory or workers": 1,
 				"a live engine publishes no hold result, and its random numbers are not seeded": 12,
 				"fixed steps, the update and the late update run in order, and a camera that follows in the late update keeps its object at the center": 30,
 				"hold mode publishes a failed setup at once, with its code": 4,
@@ -3893,11 +3893,11 @@
 				"the sketch reads keys, mouse buttons, the wheel and a gamepad, pipelined": 7,
 				"the sketch reads keys, mouse buttons, the wheel and a gamepad, single-threaded": 7,
 				"the sketch reads keys, mouse buttons, the wheel and a gamepad, sketch on the main thread": 7,
-				"touch › the sketch reads a tap as the main button, and two fingers as touches, drawing on the main thread": 7,
-				"touch › the sketch reads a tap as the main button, and two fingers as touches, low latency": 7,
-				"touch › the sketch reads a tap as the main button, and two fingers as touches, pipelined": 7,
-				"touch › the sketch reads a tap as the main button, and two fingers as touches, single-threaded": 7,
-				"touch › the sketch reads a tap as the main button, and two fingers as touches, sketch on the main thread": 7
+				"touch \u203a the sketch reads a tap as the main button, and two fingers as touches, drawing on the main thread": 7,
+				"touch \u203a the sketch reads a tap as the main button, and two fingers as touches, low latency": 7,
+				"touch \u203a the sketch reads a tap as the main button, and two fingers as touches, pipelined": 7,
+				"touch \u203a the sketch reads a tap as the main button, and two fingers as touches, single-threaded": 7,
+				"touch \u203a the sketch reads a tap as the main button, and two fingers as touches, sketch on the main thread": 7
 			},
 			"inspect.spec.ts": {
 				"the inspection channel lists and changes a live scene on webgl2": 7,
@@ -4221,7 +4221,7 @@
 			},
 			"lightmap-inspector.spec.ts": {
 				"the inspector counts the near-black texels after the file's scale": 0,
-				"the inspector raises no W1441 where the load’s padding fills the zero block": 0,
+				"the inspector raises no W1441 where the load\u2019s padding fills the zero block": 0,
 				"the inspector reports a direction file that does not match its declared size": 0,
 				"the inspector reports a direction payload that points down and has zero texels": 0,
 				"the inspector reports no fault for a healthy map": 0
@@ -4356,14 +4356,14 @@
 				"a page in a context of its own fails its test too": 0,
 				"a page that lacks a shader fails its test": 0,
 				"a page that says nothing passes after one that failed": 0,
-				"a page whose WebGL2 context refuses a call › says so with an image file that a worker draws": 7,
-				"a page whose WebGL2 context refuses a call › says so with an image file that the page draws": 7,
-				"a page whose WebGL2 context refuses a call › says so with its picture": 1,
-				"a page whose console a runner cannot hear › gives the message with its result": 6,
-				"a test that names no shader › fails": 0,
-				"a test that takes a shader away › fails when the message does not come": 0,
-				"a test that takes a shader away › may be skipped": 0,
-				"a test that takes a shader away › passes when it names the message": 0
+				"a page whose WebGL2 context refuses a call \u203a says so with an image file that a worker draws": 7,
+				"a page whose WebGL2 context refuses a call \u203a says so with an image file that the page draws": 7,
+				"a page whose WebGL2 context refuses a call \u203a says so with its picture": 1,
+				"a page whose console a runner cannot hear \u203a gives the message with its result": 6,
+				"a test that names no shader \u203a fails": 0,
+				"a test that takes a shader away \u203a fails when the message does not come": 0,
+				"a test that takes a shader away \u203a may be skipped": 0,
+				"a test that takes a shader away \u203a passes when it names the message": 0
 			},
 			"many-passes.spec.ts": {
 				"every scene pass that a scene can add shows its own color on webgl2": 6,
@@ -4626,7 +4626,7 @@
 				"a swaying caster's shadow trails it by a texel at most in a far cascade on webgpu": 231
 			},
 			"neighbour-note.spec.ts": {
-				"a failure names another worker’s test and its page’s reading": 8
+				"a failure names another worker\u2019s test and its page\u2019s reading": 8
 			},
 			"normal-map-shadow.spec.ts": {
 				"a point light's shadow follows the ground's own plane under a normal map on compat": 15,
@@ -4650,7 +4650,7 @@
 				"a click on an earlier frame of the setup picks what that frame showed, pipelined": 11,
 				"a click on an earlier frame of the setup picks what that frame showed, single-threaded": 11,
 				"a click on an earlier frame of the setup picks what that frame showed, sketch on the main thread": 11,
-				"on a touch screen › a tap enters, presses, clicks and leaves": 7,
+				"on a touch screen \u203a a tap enters, presses, clicks and leaves": 7,
 				"pointer events reach the objects under the mouse on compat": 8,
 				"pointer events reach the objects under the mouse on webgl2": 8,
 				"pointer events reach the objects under the mouse, drawing on the main thread": 13,
@@ -4880,36 +4880,36 @@
 				"compatibility mode keeps MSAA for the sketch's bounce light where a light probe grid lights the scene": 2,
 				"compatibility mode takes FXAA for the sketch's subsurface blur where a material scatters, with the bounce light off": 4,
 				"each start that crashed the tab makes the next start lighter": 19,
-				"on a phone › Low draws with MSAA on WebGPU where the samples stay in tile memory, and else with FXAA": 7,
-				"on a phone › Low leaves MSAA for FXAA once a frame copies its scene, where the engine chose MSAA": 19,
-				"on a phone › a fast GPU climbs to its ceiling within the 6 seconds, with each switch built ahead, on compat": 7,
-				"on a phone › a fast GPU climbs to its ceiling within the 6 seconds, with each switch built ahead, on webgl2": 6,
-				"on a phone › a fast GPU climbs to its ceiling within the 6 seconds, with each switch built ahead, on webgpu": 8,
-				"on a phone › a first run calibrates the preset once, for 6 seconds at most, on compat": 9,
-				"on a phone › a first run calibrates the preset once, for 6 seconds at most, on webgl2": 7,
-				"on a phone › a first run calibrates the preset once, for 6 seconds at most, on webgpu": 10,
-				"on a phone › a first run measures the scene once its named work has ended on webgl2": 24,
-				"on a phone › a first run measures the scene once its named work has ended on webgpu": 40,
-				"on a phone › a first run whose scene never settles keeps no crash note during play": 8,
-				"on a phone › a game that dies in its tab at its calibrated preset starts lighter once, never for good": 50,
-				"on a phone › a game whose calibration code does not arrive plays, and keeps its stored result": 8,
-				"on a phone › a game with a screen of its own turns the calibration card off": 4,
-				"on a phone › a later visit starts play at a higher render scale that an earlier visit settled at": 23,
-				"on a phone › a later visit starts play at the render scale that the stored round's GPU time asks for": 0,
-				"on a phone › a page that vanishes while the calibration tries a heavier preset › rests once, then twice, and calibrates again each time": 30,
-				"on a phone › a page that vanishes with its tab during play changes nothing": 40,
-				"on a phone › a phone calibrates its first run by default, and a named preset turns it off": 10,
-				"on a phone › a sketch calibrates its first run during play on webgl2": 8,
-				"on a phone › a sketch calibrates its first run during play on webgpu": 11,
-				"on a phone › a stall that the probe found before the first frame is stored at the first frame": 6,
-				"on a phone › a start at the player's pick measures nothing, 'auto' runs an unfinished calibration's preset, and the next start goes on from it": 9,
-				"on a phone › an add-on that makes a pass from Medium up has it built ahead, so no switch builds one, after its named work on webgl2": 11,
-				"on a phone › an add-on that makes a pass from Medium up has it built ahead, so no switch builds one, after its named work on webgpu": 19,
-				"on a phone › an add-on that makes a pass from Medium up has it built ahead, so no switch builds one, before play on webgl2": 6,
-				"on a phone › an add-on that makes a pass from Medium up has it built ahead, so no switch builds one, before play on webgpu": 9,
-				"on a phone › the engine chooses Low from the coarse pointer and the small screen": 6,
-				"on a phone › the governor runs on a phone at every preset (D-474)": 5,
-				"on a phone › the stalls of the builds ahead are stored as the calibration reports and as the scene settles, and stop the next start building ahead": 44,
+				"on a phone \u203a Low draws with MSAA on WebGPU where the samples stay in tile memory, and else with FXAA": 7,
+				"on a phone \u203a Low leaves MSAA for FXAA once a frame copies its scene, where the engine chose MSAA": 19,
+				"on a phone \u203a a fast GPU climbs to its ceiling within the 6 seconds, with each switch built ahead, on compat": 7,
+				"on a phone \u203a a fast GPU climbs to its ceiling within the 6 seconds, with each switch built ahead, on webgl2": 6,
+				"on a phone \u203a a fast GPU climbs to its ceiling within the 6 seconds, with each switch built ahead, on webgpu": 8,
+				"on a phone \u203a a first run calibrates the preset once, for 6 seconds at most, on compat": 9,
+				"on a phone \u203a a first run calibrates the preset once, for 6 seconds at most, on webgl2": 7,
+				"on a phone \u203a a first run calibrates the preset once, for 6 seconds at most, on webgpu": 10,
+				"on a phone \u203a a first run measures the scene once its named work has ended on webgl2": 24,
+				"on a phone \u203a a first run measures the scene once its named work has ended on webgpu": 40,
+				"on a phone \u203a a first run whose scene never settles keeps no crash note during play": 8,
+				"on a phone \u203a a game that dies in its tab at its calibrated preset starts lighter once, never for good": 50,
+				"on a phone \u203a a game whose calibration code does not arrive plays, and keeps its stored result": 8,
+				"on a phone \u203a a game with a screen of its own turns the calibration card off": 4,
+				"on a phone \u203a a later visit starts play at a higher render scale that an earlier visit settled at": 23,
+				"on a phone \u203a a later visit starts play at the render scale that the stored round's GPU time asks for": 0,
+				"on a phone \u203a a page that vanishes while the calibration tries a heavier preset \u203a rests once, then twice, and calibrates again each time": 30,
+				"on a phone \u203a a page that vanishes with its tab during play changes nothing": 40,
+				"on a phone \u203a a phone calibrates its first run by default, and a named preset turns it off": 10,
+				"on a phone \u203a a sketch calibrates its first run during play on webgl2": 8,
+				"on a phone \u203a a sketch calibrates its first run during play on webgpu": 11,
+				"on a phone \u203a a stall that the probe found before the first frame is stored at the first frame": 6,
+				"on a phone \u203a a start at the player's pick measures nothing, 'auto' runs an unfinished calibration's preset, and the next start goes on from it": 9,
+				"on a phone \u203a an add-on that makes a pass from Medium up has it built ahead, so no switch builds one, after its named work on webgl2": 11,
+				"on a phone \u203a an add-on that makes a pass from Medium up has it built ahead, so no switch builds one, after its named work on webgpu": 19,
+				"on a phone \u203a an add-on that makes a pass from Medium up has it built ahead, so no switch builds one, before play on webgl2": 6,
+				"on a phone \u203a an add-on that makes a pass from Medium up has it built ahead, so no switch builds one, before play on webgpu": 9,
+				"on a phone \u203a the engine chooses Low from the coarse pointer and the small screen": 6,
+				"on a phone \u203a the governor runs on a phone at every preset (D-474)": 5,
+				"on a phone \u203a the stalls of the builds ahead are stored as the calibration reports and as the scene settles, and stop the next start building ahead": 44,
 				"play with lasting headroom below the ceiling makes the next start calibrate again, and climb": 45,
 				"setPreset changes every setting and draws no frame without its pipelines on compat, drawing on the main thread": 12,
 				"setPreset changes every setting and draws no frame without its pipelines on compat, low latency": 12,
@@ -5269,14 +5269,14 @@
 				"objects keep drawing while the lightest settings come after builds ahead stalled on compat": 25,
 				"objects keep drawing while the lightest settings come after builds ahead stalled on webgl2": 16,
 				"objects keep drawing while the lightest settings come after builds ahead stalled on webgpu": 25,
-				"without the files › the picture stays where the files of bounce light are gone on webgl2": 9,
-				"without the files › the picture stays where the files of bounce light are gone on webgpu": 22,
-				"without the files › the picture stays where the files of contact shadows are gone on compat": 16,
-				"without the files › the picture stays where the files of contact shadows are gone on webgl2": 11,
-				"without the files › the picture stays where the files of contact shadows are gone on webgpu": 18,
-				"without the files › the picture stays where the files of the fade at a distance are gone on compat": 14,
-				"without the files › the picture stays where the files of the fade at a distance are gone on webgl2": 10,
-				"without the files › the picture stays where the files of the fade at a distance are gone on webgpu": 16
+				"without the files \u203a the picture stays where the files of bounce light are gone on webgl2": 9,
+				"without the files \u203a the picture stays where the files of bounce light are gone on webgpu": 22,
+				"without the files \u203a the picture stays where the files of contact shadows are gone on compat": 16,
+				"without the files \u203a the picture stays where the files of contact shadows are gone on webgl2": 11,
+				"without the files \u203a the picture stays where the files of contact shadows are gone on webgpu": 18,
+				"without the files \u203a the picture stays where the files of the fade at a distance are gone on compat": 14,
+				"without the files \u203a the picture stays where the files of the fade at a distance are gone on webgl2": 10,
+				"without the files \u203a the picture stays where the files of the fade at a distance are gone on webgpu": 16
 			},
 			"shader-errors.spec.ts": {
 				"a WGSL error in a sketch shows in Vite's overlay at the file, line and column": 2
@@ -6224,9 +6224,9 @@
 				"objects keep drawing while the sun's shadows turn on during play on compat": 15,
 				"objects keep drawing while the sun's shadows turn on during play on webgl2": 11,
 				"objects keep drawing while the sun's shadows turn on during play on webgpu": 21,
-				"with one build gone › the sun's shadows turn on past one box whose shadowed build is missing on compat": 8,
-				"with one build gone › the sun's shadows turn on past one box whose shadowed build is missing on webgl2": 6,
-				"with one build gone › the sun's shadows turn on past one box whose shadowed build is missing on webgpu": 10
+				"with one build gone \u203a the sun's shadows turn on past one box whose shadowed build is missing on compat": 8,
+				"with one build gone \u203a the sun's shadows turn on past one box whose shadowed build is missing on webgl2": 6,
+				"with one build gone \u203a the sun's shadows turn on past one box whose shadowed build is missing on webgpu": 10
 			},
 			"shadow-turn.spec.ts": {
 				"shadow edges stay still while the camera turns on webgl2": 24,
@@ -7031,6 +7031,27 @@
 	"pinned": [
 		{
 			"project": "chromium-swiftshader",
+			"file": "ao-shade.spec.ts",
+			"title": "ambient occlusion draws no dots on open ground under thin blades on compat",
+			"seconds": 420,
+			"reason": "The test took 6.5 min in shard 71 of run 52266479786 against 4.1 min in the recorded runs. The split counts the slow time."
+		},
+		{
+			"project": "chromium-swiftshader",
+			"file": "ao-shade.spec.ts",
+			"title": "ambient occlusion draws no dots on open ground under thin blades on webgl2",
+			"seconds": 480,
+			"reason": "The test took 5.8 min in the recorded runs; it draws the same thick blade field on SwiftShader. The split counts the slow time."
+		},
+		{
+			"project": "chromium-swiftshader",
+			"file": "ao-shade.spec.ts",
+			"title": "ambient occlusion draws no dots on open ground under thin blades on webgpu",
+			"seconds": 540,
+			"reason": "The test took 8.1 min in shard 40 of run 52266479786 against 5.5 min in the recorded runs. The split counts the slow time."
+		},
+		{
+			"project": "chromium-swiftshader",
 			"file": "demo-interaction.spec.ts",
 			"title": "a demo starts at the choice that the address names, in its sketch and on its buttons",
 			"seconds": 360,
@@ -7109,6 +7130,27 @@
 		{
 			"project": "chromium-swiftshader",
 			"file": "images.spec.ts",
+			"title": "cloud-shadows-layers on compat",
+			"seconds": 720,
+			"reason": "The test took 11.9 min in run 52218486490 and 12.1 min in run 52258869708; its three tiers draw 12 minutes of layers on SwiftShader. The split counts the slow time."
+		},
+		{
+			"project": "chromium-swiftshader",
+			"file": "images.spec.ts",
+			"title": "cloud-shadows-layers on webgl2",
+			"seconds": 720,
+			"reason": "The test took 9.4 min in shard 34 of run 52266479786 against 6.1 min in the recorded runs. The split counts the slow time."
+		},
+		{
+			"project": "chromium-swiftshader",
+			"file": "images.spec.ts",
+			"title": "cloud-shadows-layers on webgpu",
+			"seconds": 720,
+			"reason": "The test took 11.8 min in run 52218486490; its three tiers draw 12 minutes of layers on SwiftShader. The split counts the slow time."
+		},
+		{
+			"project": "chromium-swiftshader",
+			"file": "images.spec.ts",
 			"title": "clouds-layers on compat",
 			"seconds": 300,
 			"reason": "The software GPU compiles the layered clouds on first draw: 9 to 18 s normally and 2.5 to 4.3 min in main run 50872400555, with 600 s allowed. The split counts the slow time."
@@ -7126,6 +7168,20 @@
 			"title": "clouds-layers on webgpu",
 			"seconds": 300,
 			"reason": "The software GPU compiles the layered clouds on first draw: 9 to 18 s normally and 2.5 to 4.3 min in main run 50872400555, with 600 s allowed. The split counts the slow time."
+		},
+		{
+			"project": "chromium-swiftshader",
+			"file": "lightmap-channels-share-webgpu-compat.spec.ts",
+			"title": "the weight and the share of the channels agree with the probe on webgpu-compat",
+			"seconds": 600,
+			"reason": "The test took 9 min in the recorded runs of runs 52218486490 and 52258869708. The split counts the slow time."
+		},
+		{
+			"project": "chromium-swiftshader",
+			"file": "lightmap-channels-share-webgpu.spec.ts",
+			"title": "the weight and the share of the channels agree with the probe on webgpu",
+			"seconds": 600,
+			"reason": "The test took 9.4 min in shard 55 of run 52266479786 against 4.7 min in the recorded runs. The split counts the slow time."
 		},
 		{
 			"project": "chromium-swiftshader",
