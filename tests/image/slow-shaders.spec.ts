@@ -9,7 +9,7 @@ const WATER =
 	'image.html?gpu=webgpu&preset=high&size=64x64&hold=0&sketch=/tests/pages/sketches/water-stats-sketch.ts';
 
 test('a page waits for shader files that take longer than its time limit', async ({ page }) => {
-	test.setTimeout(LIMIT_MS + 20_000);
+	test.setTimeout(60_000);
 	await page.route('**/water/src/water.wgsl?import', async (route) => {
 		await new Promise((resolve) => setTimeout(resolve, LIMIT_MS + 2000));
 		await route.continue();

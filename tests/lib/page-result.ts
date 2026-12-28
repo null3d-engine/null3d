@@ -1,7 +1,7 @@
 // Reads the result that a test or benchmark page publishes on its window when it finishes. The
 // command-line tool's page module reads other values that a page publishes, and the result of the
 // engine's hold mode.
-import { type ConsoleMessage, errors, type Page, type Request, test } from '@playwright/test';
+import { type ConsoleMessage, errors, type Page, type Request } from '@playwright/test';
 import { windowValue } from '../../packages/cli/src/page.js';
 import { neighbourNote } from './running-tests.ts';
 import { type ItemResult, lastSteps } from './runs.ts';
@@ -180,12 +180,7 @@ export async function loadResult(page: Page, path: string, timeoutMs: number): P
 				loads.open.size > 0
 					? Math.min(timeoutMs, giveUpAt - now)
 					: Math.min(loads.arrivedAt, giveUpAt) + timeoutMs - now;
-			if (wait > 0) {
-				// A test that runs without a limit has none to extend.
-				const { timeout } = test.info();
-				if (timeout > 0) test.info().setTimeout(timeout + wait);
-				continue;
-			}
+			if (wait > 0) continue;
 			const waitsFor = [...loads.open].map((request) => new URL(request.url()).pathname);
 			return {
 				ok: false,

@@ -1100,23 +1100,27 @@ test('a development build names unused lighting only to a page that gives a list
 	// A worker's console line can reach the page's console too, so the notes count once each.
 	const notes = new Set<string>();
 	const hear = (message: ConsoleMessage) => {
-		if (message.text().includes('lighting. If it never will')) notes.add(message.text());
+		if (message.text().includes('lighting. If it never will')) {
+			notes.add(message.text());
+			noteArrived();
+		}
 	};
 	page.on('console', hear);
 	page.on('worker', (worker) => worker.on('console', hear));
+	let noteArrived: () => void = () => {};
 	const heard = async (switches: string) => {
 		notes.clear();
+		const arrived = new Promise<void>((resolve) => {
+			noteArrived = resolve;
+		});
 		// The engine writes the note as the scene settles, which takes a slow machine longer than the
 		// two seconds that the page measures. So the page waits for that, and then measures.
 		await page.goto(`engine.html?gpu=webgpu&sketch=lit&settled&seconds=2&render=main${switches}`);
 		const result = await pageResult<{ error?: string }>(page, NOTE_PAGE_WAIT_MS);
 		expect(result.error).toBeUndefined();
 		// The worker's console line can arrive a moment after the page publishes its result.
-		if (switches.includes('leave-out')) {
-			const until = Date.now() + 5_000;
-			while (notes.size === 0 && Date.now() < until)
-				await new Promise((resolve) => setTimeout(resolve, 50));
-		}
+		if (switches.includes('leave-out'))
+			await Promise.race([arrived, new Promise<void>((resolve) => setTimeout(resolve, 5_000))]);
 		return [...notes];
 	};
 	expect(await heard('')).toEqual([]);
