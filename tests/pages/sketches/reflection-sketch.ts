@@ -4,8 +4,9 @@
 // plane's custom material reads the pass's texture where it shows on the screen, and lights it as
 // its surface's reflection. With the default, the plane is a smooth metal mirror, so each box's
 // reflection hangs below it on its own side and the sky fills the rest. ?water ripples the plane
-// with a few waves and gives it water's color and reflectance. ?quarter draws the reflection at a
-// quarter of the render size, and ?every=3 draws it in one frame of three. ?lamps sets a dark
+// with a few waves and gives it water's color and reflectance; ?still holds the ripples still.
+// ?quarter draws the reflection at a quarter of the render size, and ?every=3 draws it in one
+// frame of three. ?lamps sets a dark
 // background in place of the sky, dims the sun and lights the boxes with a warm point light in
 // front of the red box and a blue spot light on the green box, which the reflection draws as the
 // camera's view does. ?half draws the frame at a render scale of 0.5. ?batches builds each box from
@@ -44,7 +45,7 @@ const waterWgsl = /* wgsl */ `
 
 var mirror: texture_2d<f32>;
 
-struct Uniforms { reach: f32 }
+struct Uniforms { reach: f32, rippleTime: f32 }
 
 /// The water's normal at a point of its surface: the slopes of a few sine waves that cross it.
 fn ripples(p: vec2f, time: f32) -> vec3f {
@@ -64,7 +65,7 @@ fn ripples(p: vec2f, time: f32) -> vec3f {
 
 fn surface(input: SurfaceInput) -> Surface {
     var s = defaultSurface(input);
-    s.normal = ripples(input.worldPosition.xz, frame.time);
+    s.normal = ripples(input.worldPosition.xz, frame.time * material.rippleTime);
     let place = rippled_reflection(
         camera.viewProjection,
         input.relativePosition,
@@ -164,7 +165,7 @@ export default defineSketch(({ scene, materials, geometry, textures, render, qua
 				color: '#0b2a33',
 				roughness: 0.05,
 				metalness: 0,
-				uniforms: { reach: 1 },
+				uniforms: { reach: 1, rippleTime: params.has('still') ? 0 : 1 },
 				textures: { mirror },
 			})
 		: materials.shader({

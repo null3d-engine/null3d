@@ -113,5 +113,6 @@ run('setting-switch', async () => {
 		skippedDraws,
 		failures,
 		calibrated: engine.mode.presetCheck !== null,
+		preset: engine.mode.preset,
 	};
 });

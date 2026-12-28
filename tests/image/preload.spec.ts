@@ -119,6 +119,12 @@ for (const gpu of ['webgpu', 'webgl2'] as const) {
 test('preloaded backgrounds and decals draw at once when play switches to them on webgl2', async ({
 	page,
 }) => {
+	// A software GPU has no parallel shader compiles, so a preloaded background builds at its first
+	// draw, as the guide to loading screens describes.
+	test.skip(
+		test.info().project.name.includes('swiftshader'),
+		'a software GPU has no parallel shader compiles, so a preloaded background builds on first draw',
+	);
 	const { result } = await load(page, 'backgrounds&render=main', 'webgl2');
 	expect(result.error).toBeUndefined();
 	expect(result.failures).toEqual([]);

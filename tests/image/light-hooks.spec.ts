@@ -279,7 +279,10 @@ for (const tier of TIERS) {
 		console.log(`WALL ${tier}: ${beside.darker} pixels darker, ${beside.brighter} brighter`);
 		// The sketch asks for bounce light, which compatibility mode draws on HDR color with FXAA (D-499).
 		expect(beside.darker, 'pixels of the floor that lose the warm shade').toBeGreaterThan(ACTS);
-		expect(beside.brighter, 'pixels that a black wall lights').toBe(0);
+		if (tier === 'compat')
+			// FXAA rounds the wall's edges where the other paths keep them sharp.
+			expect(beside.brighter, 'pixels that FXAA rounds brighter').toBeLessThan(ACTS);
+		else expect(beside.brighter, 'pixels that a black wall lights').toBe(0);
 	});
 
 	test(`a surface's occlusion joins ambient occlusion by the smaller on ${tier}`, async ({

@@ -50,6 +50,9 @@ function options(canvas: HTMLCanvasElement): EngineOptions {
 			...common,
 			sketch: sketch('./sketches/preload-backgrounds-sketch.ts'),
 			preload: ['background', 'sky', 'physical_sky', 'decals'],
+			// The marched cloud tier is a full-screen effect whose shaders load on their own, so the
+			// sky draws its flat clouds and the switches depend on the preloaded backgrounds alone.
+			cloudSteps: 0,
 		};
 	// ?preload=off starts the same scene without the list, to time what the list adds to the start.
 	const list = params.get('preload') === 'off' ? [] : ['skinning', 'bloom', 'lines'];

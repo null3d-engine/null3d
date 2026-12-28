@@ -4,6 +4,7 @@
 // come late, and no object may go missing meanwhile. Where the files are gone for good, the scene
 // keeps its picture. Where builds ahead stall the frames, the frames that count another preset's
 // pipelines leave them unbuilt, and a change that needs one of those must wait for it too.
+import { expect } from '@playwright/test';
 import { test } from '../lib/browser-test.js';
 import {
 	SWITCH_TEST_LIMIT_MS,
@@ -100,9 +101,12 @@ for (const tier of TIERS)
 			page,
 		}) => {
 			test.setTimeout(SWITCH_TEST_LIMIT_MS);
-			await switchAfterStalls(page, tier, {
+			const { preset, change } = await switchAfterStalls(page, tier, {
 				sketch: 'setting-switch-sketch.ts',
 				to,
-				shows: 0.001,
 			});
+			// On a slow GPU the calibration can choose Low, whose picture already has the lightest
+			// settings, so the switch shows nothing to compare.
+			if (name === 'lightest' && preset === 'low') return;
+			expect(change, 'what the change shows').toBeGreaterThan(0.001);
 		});

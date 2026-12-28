@@ -10,6 +10,7 @@ import { endRoutes, routeUntilEnded } from './routes.ts';
 interface SettingSwitchResult {
 	error?: string;
 	tier: string;
+	preset: string;
 	pictures: string[];
 	skippedDraws: number;
 	failures: string[];
@@ -195,8 +196,8 @@ export async function switchWithFilesHeld(
 export async function switchAfterStalls(
 	page: Page,
 	tier: 'webgpu' | 'compat' | 'webgl2',
-	{ sketch, to, shows }: Required<Pick<SettingSwitch, 'sketch' | 'to' | 'shows'>>,
-): Promise<void> {
+	{ sketch, to }: Required<Pick<SettingSwitch, 'sketch' | 'to'>>,
+): Promise<{ preset: string; change: number }> {
 	const query = new URLSearchParams({ sketch, to: JSON.stringify(to) });
 	await page.goto(`setting-switch.html?gpu=${tier}&threads=off&stall&${query}`);
 	await reached(page, 'drawn');
@@ -206,5 +207,5 @@ export async function switchAfterStalls(
 	const switched = await drawn(page);
 	expect(switched.calibrated, 'the calibration ran').toBe(true);
 	const [before, after] = switched.drawn as [Buffer, Buffer];
-	expect(differentShare(after, before, CHANNEL), 'what the change shows').toBeGreaterThan(shows);
+	return { preset: switched.preset, change: differentShare(after, before, CHANNEL) };
 }
