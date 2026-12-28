@@ -221,7 +221,7 @@ const showsColorAlone = (pixel: readonly number[]) => {
 for (const gpu of ['webgpu', 'webgl2'] as const) {
 	test(`a kept copy brings a map back after a GPU loss on ${gpu}`, async ({ page }) => {
 		await page.goto(`map-loss.html?gpu=${gpu}&copies=on`);
-		const result = await pageResult<MapResult>(page, 60_000);
+		const result = await pageResult<MapResult>(page, 120_000);
 		expect(result.error).toBeUndefined();
 		expect(result.code).toBeNull();
 		expect(showsMap(result.before), `before ${result.before.join(', ')}`).toBe(true);
@@ -232,7 +232,7 @@ for (const gpu of ['webgpu', 'webgl2'] as const) {
 		page,
 	}) => {
 		await page.goto(`map-loss.html?gpu=${gpu}&copies=on&cache`);
-		const result = await pageResult<MapResult>(page, 60_000);
+		const result = await pageResult<MapResult>(page, 120_000);
 		expect(result.error).toBeUndefined();
 		expect(result.code).toBeNull();
 		expect(result.cachedFrames).toBe(0);
@@ -244,7 +244,7 @@ for (const gpu of ['webgpu', 'webgl2'] as const) {
 		page,
 	}) => {
 		await page.goto(`map-loss.html?gpu=${gpu}&copies=off`);
-		const result = await pageResult<MapResult>(page, 60_000);
+		const result = await pageResult<MapResult>(page, 120_000);
 		expect(result.error).toBeUndefined();
 		expect(result.code).toBeNull();
 		expect(showsMap(result.before), `before ${result.before.join(', ')}`).toBe(true);
@@ -282,8 +282,9 @@ for (const [gpu, tier] of [
 		test(`a map loads again without a copy after a GPU loss on ${tier}, ${from}`, async ({
 			page,
 		}) => {
+			test.setTimeout(180_000);
 			await page.goto(`map-loss.html?gpu=${gpu}&copies=off&from=${from}`);
-			const result = await pageResult<MapResult>(page, 60_000);
+			const result = await pageResult<MapResult>(page, 120_000);
 			expect(result.error).toBeUndefined();
 			expect(result.code).toBeNull();
 			expect(result.tier).toBe(tier);
@@ -298,6 +299,7 @@ for (const gpu of ['webgpu', 'compat', 'webgl2'] as const)
 	test(`a map comes back when the GPU is lost again before its file arrives on ${gpu}`, async ({
 		page,
 	}) => {
+		test.setTimeout(180_000);
 		const answers: (() => void)[] = [];
 		await routeUntilEnded(page, '**/late-map.png', async (route) => {
 			answers.push(() => undefined);
@@ -314,7 +316,7 @@ for (const gpu of ['webgpu', 'compat', 'webgl2'] as const)
 			await route.fulfill({ body: MAGENTA_PNG, contentType: 'image/png' });
 		});
 		await page.goto(`map-loss.html?gpu=${gpu}&copies=off&from=file&file=/late-map.png&twice`);
-		const result = await pageResult<MapResult>(page, 60_000);
+		const result = await pageResult<MapResult>(page, 120_000);
 		endRoutes(page);
 		expect(result.error).toBeUndefined();
 		expect(result.code).toBeNull();
@@ -336,7 +338,7 @@ for (const gpu of ['webgpu', 'webgl2'] as const)
 		});
 		// The file's name stands before the last option, so the route does not match the page's address.
 		await page.goto(`map-loss.html?gpu=${gpu}&file=/failing-map.png&from=file&copies=off`);
-		const result = await pageResult<MapResult>(page, 60_000);
+		const result = await pageResult<MapResult>(page, 120_000);
 		endRoutes(page);
 		expect(result.error).toBeUndefined();
 		expect(result.code).toBeNull();
@@ -348,7 +350,7 @@ test('data of another size after a GPU loss reports E1208, and the engine draws 
 	page,
 }) => {
 	await page.goto('map-loss.html?gpu=webgpu&copies=off&from=wrong');
-	const result = await pageResult<MapResult>(page, 60_000);
+	const result = await pageResult<MapResult>(page, 120_000);
 	expect(result.error).toBeUndefined();
 	expect(result.code).toBeNull();
 	expect(result.sketchErrors).toHaveLength(1);

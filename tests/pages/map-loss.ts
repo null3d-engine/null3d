@@ -84,13 +84,22 @@ run('map-loss', async () => {
 	await engine.measure(1);
 	/** The frames that the engine drew while the page sat in the cache, which gives the GPU back. */
 	let cachedFrames: number | null = null;
+	let replacementReady: Promise<void> | undefined;
+	if (params.has('twice'))
+		replacementReady = new Promise((resolve) => {
+			const off = engine.onGpuChange((state) => {
+				if (state !== 'ready') return;
+				off();
+				resolve();
+			});
+		});
 	if (params.has('cache')) {
 		window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }));
 		cachedFrames = (await engine.measure(0.5)).frames;
 		window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
 	} else engine.simulateGpuLoss();
 	if (params.has('twice')) {
-		await framesDrawn(engine, 0.5);
+		await replacementReady;
 		engine.simulateGpuLoss();
 	}
 	const after = await waitForMap(engine);

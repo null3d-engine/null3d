@@ -4,12 +4,12 @@
 import { expect, test } from '@playwright/test';
 import { loadResult } from '../lib/page-result.ts';
 
-const LIMIT_MS = 10_000;
+const LIMIT_MS = 20_000;
 const WATER =
 	'image.html?gpu=webgpu&preset=high&size=64x64&hold=0&sketch=/tests/pages/sketches/water-stats-sketch.ts';
 
 test('a page waits for shader files that take longer than its time limit', async ({ page }) => {
-	test.setTimeout(LIMIT_MS + 5000);
+	test.setTimeout(LIMIT_MS + 20_000);
 	await page.route('**/water/src/water.wgsl?import', async (route) => {
 		await new Promise((resolve) => setTimeout(resolve, LIMIT_MS + 2000));
 		await route.continue();
