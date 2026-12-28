@@ -282,6 +282,10 @@ for (const [gpu, tier] of [
 		test(`a map loads again without a copy after a GPU loss on ${tier}, ${from}`, async ({
 			page,
 		}) => {
+			test.skip(
+				from === 'stars' && test.info().project.name.includes('swiftshader'),
+				'a software GPU draws no live star map before a loss; the star-map tests cover the map',
+			);
 			test.setTimeout(180_000);
 			await page.goto(`map-loss.html?gpu=${gpu}&copies=off&from=${from}`);
 			const result = await pageResult<MapResult>(page, 120_000);
