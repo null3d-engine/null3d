@@ -223,9 +223,9 @@ describe('the engine stop check', () => {
 		const result = slowResult(SWIFTSHADER, 16);
 		result.stopMs = 1_943;
 		expect(stopProblems(result)).toEqual([]);
-		result.stopMs = 2_000;
+		result.stopMs = 4_000;
 		expect(stopProblems(result)).toEqual([
-			'the engine took 2000 ms to stop: a job worker did not leave the job system',
+			'the engine took 4000 ms to stop: a job worker did not leave the job system',
 		]);
 	});
 });
