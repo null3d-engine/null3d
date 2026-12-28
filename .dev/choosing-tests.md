@@ -36,6 +36,8 @@ Safari's shader set, its pictures and the shard counts follow from the same list
 - Test a behavior that does not reach the GPU on WebGL2 alone, which starts fastest on the software GPU.
 - Do not draw a manifest page again to measure one more figure when a unit test or the manifest's own `expect` can hold it.
 - A test file splits between shards by default, so its tests share no state. A file that must stay whole says why in the list that the unit test reads.
+- A test runs after any other in its shard, so it cannot count on a page that an earlier test loaded. Wait for the event that the test checks, such as `engine.settled`, and never for a fixed time.
+- A heavy page can keep the software GPU busy after it closes, which slows the next test. Open it with `testInOwnBrowser` (`tests/lib/own-browser.ts`), which kills the browser when the test ends.
 - Keep one test under 5 minutes on CI's software GPU. Draw a smaller picture, fewer frames or fewer objects first.
 
 ## CI's limits

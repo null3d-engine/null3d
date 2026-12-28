@@ -887,7 +887,7 @@ describe("CI's workflow", () => {
 		// that tests something splits instead, as the newest-nightly job does.
 		const longer = [
 			// A build of every shader, when the cache is lost.
-			'bench.yml, build: 35',
+			'bench.yml, build: 60',
 			// A publish cut off halfway is worse than a slow one.
 			'release.yml, release: 90',
 			'release.yml, publish-npm: 40',
@@ -1718,6 +1718,22 @@ describe("CI's workflow", () => {
 			partition === undefined ? [] : [String(partition)],
 		);
 		expect(shares).toEqual(oneTo(shares.length).map((part) => `count:${part}/${shares.length}`));
+	});
+
+	it("searches the caches of any compiler in a step of its own, after main's of this one", () => {
+		const files = ['.github/actions/shaders/action.yml', '.github/workflows/ci.yml'];
+		for (const file of files) {
+			const text = readFileSync(join(ROOT, file), 'utf8');
+			const parsed = Bun.YAML.parse(text) as { runs?: { steps: Step[] }; jobs?: typeof jobs };
+			const steps = parsed.runs?.steps ?? parsed.jobs?.['shader-entries']?.steps ?? [];
+			const keys = (step: Step) => String(step.with?.['restore-keys'] ?? '');
+			const any = steps.filter((step) => keys(step).includes('any-stamp-keys'));
+			expect(any).toHaveLength(1);
+			expect(keys(any[0] as Step)).not.toContain('.stamp-keys');
+			const first = steps.find((step) => keys(step).includes('.stamp-keys'));
+			expect(steps.indexOf(first as Step)).toBeLessThan(steps.indexOf(any[0] as Step));
+			expect(any[0]?.if).toContain(`steps.${first?.id}.outputs.cache-matched-key == ''`);
+		}
 	});
 
 	it('saves no cache under a key that a restore of its job or its shared action found', () => {

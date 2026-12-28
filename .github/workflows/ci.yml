@@ -674,6 +674,7 @@ jobs:
           key: ${{ steps.keys.outputs.key }}
           lookup-only: true
       - name: Restore the entries that earlier runs compiled
+        id: entries
         if: steps.whole.outputs.cache-hit != 'true'
         uses: actions/cache/restore@v4
         with:
@@ -684,7 +685,17 @@ jobs:
           restore-keys: |
             ${{ steps.keys.outputs.branch-keys }}
             ${{ steps.keys.outputs.stamp-keys }}
-            ${{ steps.keys.outputs.any-stamp-keys }}
+      # In one step, a branch's cache of another compiler would hide main's cache of this one, as
+      # .github/actions/shaders says.
+      - name: Restore the entries of another compiler
+        if: steps.whole.outputs.cache-hit != 'true' && steps.entries.outputs.cache-matched-key == ''
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ${{ steps.keys.outputs.modules-dir }}
+            ${{ steps.keys.outputs.entries-dir }}
+          key: ${{ steps.keys.outputs.any-stamp-keys }}
+          restore-keys: ${{ steps.keys.outputs.any-stamp-keys }}
       - name: Install the pinned Rust toolchain
         if: steps.whole.outputs.cache-hit != 'true'
         run: rustup toolchain install

@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { expect, type Page, test } from '@playwright/test';
 import { defaultEnvironment } from '../../packages/cli/src/browser.js';
 import { writePng } from '../../packages/cli/src/png.js';
+import { testInOwnBrowser } from '../../tests/lib/own-browser';
 import {
 	AT_REST_MARGIN_PIXELS,
 	type OcclusionTurnsResult,
@@ -97,23 +98,6 @@ const isPhoneScene = (scene: (typeof SCENES)[number]) => PHONE_SCENES.includes(s
  * horizon and whose null3D pages draw a few tenths of a frame a second there.
  */
 const TURN_SCENES: readonly (typeof SCENES)[number][] = [...PHONE_SCENES, 's7'];
-/**
- * A test whose page opens in a browser of its own, which is killed when the test ends. A closed
- * page of S4, S5 or S6 can leave SwiftShader busy for minutes, and the browser that drew it sets
- * up no new context until SwiftShader is done. Killing the browser ends that work, so the next test
- * starts at once.
- */
-const testInOwnBrowser = test.extend({
-	context: async ({ playwright, launchOptions, baseURL }, use) => {
-		const server = await playwright.chromium.launchServer(launchOptions);
-		try {
-			const browser = await playwright.chromium.connect(server.wsEndpoint());
-			await use(await browser.newContext({ baseURL }));
-		} finally {
-			await server.kill();
-		}
-	},
-});
 /** The test of a scene's pages: the phone scenes' pages each run in a browser of their own. */
 const sceneTest = (scene: (typeof SCENES)[number]) =>
 	isPhoneScene(scene) ? testInOwnBrowser : test;

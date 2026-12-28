@@ -167,9 +167,10 @@ jobs:
     needs: commits
     if: needs.commits.outputs.new != ''
     runs-on: ubuntu-latest
-    # The job took 4 to 8 minutes. Every CI job should take at most 15 minutes. This one stops at 35
-    # while a build that compiles every shader can take longer than 20.
-    timeout-minutes: 35
+    # The job takes 3 to 6 minutes with CI's shader cache. A build that compiles every shader takes
+    # about 45. The limit lets such a build finish: a run that stops there measures nothing, and the
+    # next run would start with the same baseline.
+    timeout-minutes: 60
     strategy:
       matrix:
         build: [baseline, new]

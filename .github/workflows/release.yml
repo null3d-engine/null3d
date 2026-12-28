@@ -47,8 +47,8 @@ jobs:
   release:
     runs-on: ubuntu-latest
     # This job builds the shader modules and writes every generated file, then compresses the set
-    # with Brotli at quality 11 on every core. One core took 43 minutes for that, four take
-    # about 14, and the rest of the job takes about 3. The limit is for a run whose shader cache is lost: a build of every
+    # with Brotli at quality 11 on every core. One core took 43 minutes for that, four
+    # should take about 14, and the rest of the job takes about 3. The limit is for a run whose shader cache is lost: a build of every
     # shader took more than half an hour in the first release run. A publish cut off halfway is
     # worse than a slow one.
     timeout-minutes: 90
