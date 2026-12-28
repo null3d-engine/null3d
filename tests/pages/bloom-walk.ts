@@ -3,14 +3,14 @@
 // lamp's glow in the frame of each. It also counts the textures that the GPU backends make on this
 // page's thread for drawing: a capture makes some of its own, which are counted apart so that the
 // walk's count is the engine's, without a second pass of captures to measure them.
-// `?rows=` sets the height of the square canvas, and `?across=` and `?down=` the lamp's place as
-// shares of the view.
+// `?rows=` sets the height of the square canvas, `?steps=` the number of scales in the walk, and
+// `?across=` and `?down=` the lamp's place as shares of the view.
 import { createEngine } from '@null3d/engine';
 import { lightOf, type Spread, spreadOf } from '../lib/bloom-dots';
 import { progress, run } from './lib/result';
 
 const params = new URLSearchParams(location.search);
-const STEPS = 100;
+const STEPS = Number(params.get('steps') ?? 100);
 
 let textures = 0;
 /** Textures that captures made themselves, which are not the engine's drawing targets. */
@@ -72,7 +72,7 @@ run('bloom-walk', async () => {
 	while ((await glowAt(1)).whole < 1e-5);
 	const steps: (Spread & { scale: number })[] = [];
 	const step = async (k: number) => {
-		const scale = (1000 - 5 * k) / 1000;
+		const scale = 1 - 0.5 * (k / STEPS);
 		steps.push({ scale, ...(await glowAt(scale)) });
 		if (k % 20 === 0) progress(`drew the scale ${scale}`);
 	};

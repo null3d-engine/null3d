@@ -4,6 +4,8 @@
 // falls on the bed must stay off the water's own underside.
 import { expect, type Page, test } from '@playwright/test';
 import type { Tier } from '../../bench/lib/parity.ts';
+import { SOFTWARE_GPU } from '../lib/matrix.ts';
+import { testInOwnBrowser } from '../lib/own-browser.ts';
 import { loadResult } from '../lib/page-result.ts';
 import { failureText } from '../lib/runs.ts';
 import { manifestRun } from './manifest.ts';
@@ -11,6 +13,13 @@ import { manifestRun } from './manifest.ts';
 test.describe.configure({ mode: 'parallel' });
 
 const SKETCH = '/tests/pages/sketches/water-options-sketch.ts';
+/** The software GPU draws half-width pictures of the same views. */
+const SCALE = SOFTWARE_GPU ? 0.5 : 1;
+/** The share of a pixel count that a picture of that scale holds. */
+const AREA = SCALE * SCALE;
+
+/** The longest that one picture page may take. */
+const PAGE_MS = 100_000;
 
 interface Picture {
 	readonly width: number;
@@ -19,12 +28,17 @@ interface Picture {
 }
 
 /** The pixels of a view of the scene with its switches, `width` pixels wide at 16 to 9. */
-async function draw(page: Page, tier: Tier, view: string, width = 640): Promise<Picture> {
-	const height = (width * 9) / 16;
+async function draw(
+	page: Page,
+	tier: Tier,
+	view: string,
+	width = Math.round(640 * SCALE),
+): Promise<Picture> {
+	const height = Math.round((width * 9) / 16);
 	const url = new URL(manifestRun('water-ball', tier, 'pipelined').path, 'http://localhost');
 	url.searchParams.set('size', `${width}x${height}`);
 	url.searchParams.set('sketch', `${SKETCH}?view=${view}`);
-	const result = await loadResult(page, `${url.pathname}${url.search}`, 90_000);
+	const result = await loadResult(page, `${url.pathname}${url.search}`, PAGE_MS);
 	expect(result.ok ? [] : [failureText(result)]).toEqual([]);
 	const data = new Uint8Array(Buffer.from(result.pixels as string, 'base64'));
 	expect(data.length).toBe(width * height * 4);
@@ -106,71 +120,84 @@ function rowOf(up: number, away: number, height = 0): number {
 	return 0.5 * (1 - rise / ahead / Math.tan((25 * Math.PI) / 180));
 }
 
-for (const tier of ['webgpu', 'compat', 'webgl2'] as const) {
+/** The paths: the software GPU runs the WebGL2 path, where the shared water shader draws for its slower frames. */
+const TIERS = SOFTWARE_GPU ? (['webgl2'] as const) : (['webgpu', 'compat', 'webgl2'] as const);
+
+for (const tier of TIERS) {
 	// The nearer things of the second view stand in rougher water, which rocks their images a little.
 	for (const [view, most] of [
 		['ball', 20],
 		['thin', 1000],
 	] as const)
-		test(`things reflect straight below them in the view ${view} on ${tier}`, async ({ page }) => {
-			test.setTimeout(360_000);
-			const colors = await draw(page, tier, view);
-			const gray = await draw(page, tier, `${view}&gray`);
-			const { below, beside } = reflections(colors, gray);
-			console.log(`water on ${tier}: ${view} reflects ${below} pixels below and ${beside} beside`);
-			expect(below).toBeGreaterThan(1000);
-			expect(beside).toBeLessThan(most);
-		});
+		testInOwnBrowser(
+			`things reflect straight below them in the view ${view} on ${tier}`,
+			async ({ page }) => {
+				test.setTimeout(2 * PAGE_MS);
+				const colors = await draw(page, tier, view);
+				const gray = await draw(page, tier, `${view}&gray`);
+				const { below, beside } = reflections(colors, gray);
+				console.log(
+					`water on ${tier}: ${view} reflects ${below} pixels below and ${beside} beside`,
+				);
+				expect(below).toBeGreaterThan(1000 * AREA);
+				expect(beside).toBeLessThan(most * AREA);
+			},
+		);
 
 	// The bank hides the water that many of the mirror's reads look for, and no read can pass beside it.
 	// The sky's light must not fill in for them, since the water there mirrors dark hills.
-	test(`a near bank keeps the reflections beyond it on ${tier}`, async ({ page }) => {
-		test.setTimeout(360_000);
-		const bank = await draw(page, tier, 'bank', 1600);
-		const open = await draw(page, tier, 'bank&bare', 1600);
+	testInOwnBrowser(`a near bank keeps the reflections beyond it on ${tier}`, async ({ page }) => {
+		test.setTimeout(2 * PAGE_MS);
+		const bank = await draw(page, tier, 'bank', Math.round(1600 * SCALE));
+		const open = await draw(page, tier, 'bank&bare', Math.round(1600 * SCALE));
 		const edge = Math.floor(rowOf(2.4, 6.5, 1.65) * bank.height) - 4;
 		let wrong = 0;
 		for (let y = 0; y < edge; y++)
 			for (let x = 0; x < bank.width; x++) if (change(bank, open, x, y) > 13) wrong++;
 		console.log(`water on ${tier}: a near bank changes ${wrong} pixels beyond it`);
-		expect(wrong).toBeLessThan(5300);
+		expect(wrong).toBeLessThan(5300 * AREA);
 	});
 
 	// The mirror's blur grows with the ground that a pixel covers, so a small picture reaches further.
 	// Rough water keeps a few faint dashes, and a hill's mirrored edge moves behind the widest balls.
+	// A smaller picture blurs a little further, so its fault limit falls by its width, not its area.
 	for (const { view, width, up, most } of [
-		{ view: 'row', width: 800, up: 2.4, most: 500 },
-		{ view: 'row', width: 1600, up: 2.4, most: 1500 },
-		{ view: 'rough', width: 1600, up: 1.2, most: 2000 },
-		{ view: 'rough', width: 1600, up: 2.4, most: 2500 },
-		{ view: 'rough', width: 1600, up: 5, most: 6000 },
+		{ view: 'row', width: Math.round(800 * SCALE), up: 2.4, most: 500 * SCALE },
+		{ view: 'row', width: Math.round(1600 * SCALE), up: 2.4, most: 1500 * SCALE },
+		{ view: 'rough', width: Math.round(1600 * SCALE), up: 1.2, most: 2000 * SCALE },
+		{ view: 'rough', width: Math.round(1600 * SCALE), up: 2.4, most: 2500 * SCALE },
+		{ view: 'rough', width: Math.round(1600 * SCALE), up: 5, most: 6000 * SCALE },
 	])
-		test(`no thing reflects in the water behind it in the view ${view} from ${up} m, ${width} pixels wide, on ${tier}`, async ({
-			page,
-		}) => {
-			test.setTimeout(360_000);
-			const colors = await draw(page, tier, `${view}&eye=${up}`, width);
-			const gray = await draw(page, tier, `${view}&eye=${up}&gray`, width);
-			const waterline = Math.floor(rowOf(up, 14) * colors.height) - 1;
-			const bare = await draw(page, tier, `${view}&eye=${up}&bare`, width);
-			const wrong = behind(colors, gray, bare, waterline);
-			const { below } = reflections(colors, gray);
-			console.log(
-				`water on ${tier}: ${view} from ${up} m at ${width} changes ${wrong} pixels behind the things, which reflect in ${below}`,
-			);
-			expect(below).toBeGreaterThan(1000);
-			expect(wrong).toBeLessThan(most);
-		});
+		testInOwnBrowser(
+			`no thing reflects in the water behind it in the view ${view} from ${up} m, ${width} pixels wide, on ${tier}`,
+			async ({ page }) => {
+				test.setTimeout(3 * PAGE_MS);
+				const colors = await draw(page, tier, `${view}&eye=${up}`, width);
+				const gray = await draw(page, tier, `${view}&eye=${up}&gray`, width);
+				const waterline = Math.floor(rowOf(up, 14) * colors.height) - 1;
+				const bare = await draw(page, tier, `${view}&eye=${up}&bare`, width);
+				const wrong = behind(colors, gray, bare, waterline);
+				const { below } = reflections(colors, gray);
+				console.log(
+					`water on ${tier}: ${view} from ${up} m at ${width} changes ${wrong} pixels behind the things, which reflect in ${below}`,
+				);
+				expect(below).toBeGreaterThan(1000 * AREA);
+				expect(wrong).toBeLessThan(most);
+			},
+		);
 
-	test(`the bed's light stays off the water's underside on ${tier}`, async ({ page }) => {
-		test.setTimeout(360_000);
-		const lit = await draw(page, tier, 'mirror&plain');
-		const dim = await draw(page, tier, 'mirror&plain&dim');
-		// The upper rows show the underside of the surface alone, and the lower rows the bed.
-		const above = moved(lit, dim, 0, 120, 2);
-		const bed = moved(lit, dim, 230, lit.height, 2);
-		console.log(`water on ${tier}: the bed's light moves ${above} pixels above and ${bed} below`);
-		expect(above).toBe(0);
-		expect(bed).toBeGreaterThan(10_000);
-	});
+	testInOwnBrowser(
+		`the bed's light stays off the water's underside on ${tier}`,
+		async ({ page }) => {
+			test.setTimeout(2 * PAGE_MS);
+			const lit = await draw(page, tier, 'mirror&plain');
+			const dim = await draw(page, tier, 'mirror&plain&dim');
+			// The upper rows show the underside of the surface alone, and the lower rows the bed.
+			const above = moved(lit, dim, 0, Math.round(120 * SCALE), 2);
+			const bed = moved(lit, dim, Math.round(230 * SCALE), lit.height, 2);
+			console.log(`water on ${tier}: the bed's light moves ${above} pixels above and ${bed} below`);
+			expect(above).toBe(0);
+			expect(bed).toBeGreaterThan(10_000 * AREA);
+		},
+	);
 }

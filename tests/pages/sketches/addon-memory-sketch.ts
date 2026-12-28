@@ -14,7 +14,7 @@ interface Made {
 	destroy(): void;
 }
 
-const ROUNDS = 12;
+const ROUNDS = Number(new URL(import.meta.url).searchParams.get('rounds') ?? 12);
 /** Frames that each round draws with its things, and after it destroys them. */
 const FRAMES = 2;
 /** The waterfalls, and the groups of cards, that one round makes. */

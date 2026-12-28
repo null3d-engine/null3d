@@ -4,6 +4,7 @@
 // proves that the sun would light it, so a scene that loses its light cannot pass.
 import { expect, test } from '@playwright/test';
 import { type Image, imageOf, luma } from '../lib/frame-pixels.ts';
+import { testInOwnBrowser } from '../lib/own-browser.ts';
 import { manifestRun } from './manifest.ts';
 
 const SKETCH = '/tests/pages/sketches/terrain-cellar-sketch.ts';
@@ -24,19 +25,22 @@ function litShare(cast: Image, dark: Image, open: Image): { lit: number; reach: 
 
 for (const tier of ['webgpu', 'compat', 'webgl2'] as const)
 	for (const view of ['cellar', 'dugout'])
-		test(`terrain keeps the sun out of the ${view} under it on ${tier}`, async ({ page }) => {
-			// Three loads of the scene, each with the default 60-second wait.
-			test.setTimeout(3 * 60_000);
-			const draw = (query: string) => {
-				const url = new URL(manifestRun('terrain', tier, 'pipelined').path, 'http://localhost');
-				url.searchParams.set('sketch', `${SKETCH}?view=${view}${query}`);
-				return imageOf(page, `${url.pathname}${url.search}`);
-			};
-			const cast = await draw('');
-			const { lit, reach } = litShare(cast, await draw('&sun=off'), await draw('&cast=off'));
-			console.log(
-				`${view} on ${tier}: the sun would light ${(reach * 100).toFixed(1)}% of the frame, and ${(lit * 100).toFixed(2)}% of that is lit`,
-			);
-			expect(reach).toBeGreaterThan(0.1);
-			expect(lit).toBeLessThan(0.01);
-		});
+		testInOwnBrowser(
+			`terrain keeps the sun out of the ${view} under it on ${tier}`,
+			async ({ page }) => {
+				// Three loads of the scene, each with the default 60-second wait.
+				test.setTimeout(3 * 60_000);
+				const draw = (query: string) => {
+					const url = new URL(manifestRun('terrain', tier, 'pipelined').path, 'http://localhost');
+					url.searchParams.set('sketch', `${SKETCH}?view=${view}${query}`);
+					return imageOf(page, `${url.pathname}${url.search}`);
+				};
+				const cast = await draw('');
+				const { lit, reach } = litShare(cast, await draw('&sun=off'), await draw('&cast=off'));
+				console.log(
+					`${view} on ${tier}: the sun would light ${(reach * 100).toFixed(1)}% of the frame, and ${(lit * 100).toFixed(2)}% of that is lit`,
+				);
+				expect(reach).toBeGreaterThan(0.1);
+				expect(lit).toBeLessThan(0.01);
+			},
+		);

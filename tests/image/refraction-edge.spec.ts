@@ -10,6 +10,7 @@
 // camera's own view shows beside it. Compatibility mode draws FXAA (D-499), whose taps blend the two
 // views across the seam, so the columns beside the seam there are left out of the comparison.
 import { expect, type Page, test } from '@playwright/test';
+import { testInOwnBrowser } from '../lib/own-browser.ts';
 import { loadResult } from '../lib/page-result.ts';
 import { failureText } from '../lib/runs.ts';
 
@@ -19,6 +20,8 @@ const SKETCH = '/tests/pages/sketches/refraction-edge-sketch.ts';
 /** The length of a step along the picture, in pixels, and how many lines beside it average out. */
 const STEP = 15;
 const BESIDE = 24;
+/** The longest that one picture page may take. */
+const PAGE_MS = 60_000;
 /** The most that the bed's pace may change from one step to the next, as a factor. */
 const PACE = 2;
 
@@ -83,70 +86,83 @@ function checkEven(moves: number[], what: string): void {
 async function draw(page: Page, gpu: string, variant: string): Promise<Uint8Array> {
 	const sketch = encodeURIComponent(`${SKETCH}?${variant}`);
 	const path = `image.html?gpu=${gpu}&preset=high&hold=0&size=${WIDTH}x${HEIGHT}&sketch=${sketch}`;
-	const result = await loadResult(page, path, 90_000);
+	const result = await loadResult(page, path, PAGE_MS);
 	expect(result.ok ? [] : [failureText(result)]).toEqual([]);
 	return new Uint8Array(Buffer.from(result.pixels as string, 'base64'));
 }
 
 for (const gpu of ['webgpu', 'compat', 'webgl2']) {
-	test(`the bed under water and glass runs on to the screen's edge, ${gpu}`, async ({ page }) => {
-		test.setTimeout(360_000);
-		for (const view of VIEWS) {
-			const pixels = await draw(page, gpu, view);
-			// The upper half of the low view shows the bed farther away than its colors tell apart.
-			const top = view.startsWith('view=low') ? HEIGHT / 2 : 0;
-			for (const middle of [40, 228, 416])
-				checkEven(
-					steps(places(pixels, 'down', top, HEIGHT, middle)),
-					`${gpu}, ${view}, down column ${middle}`,
-				);
-			if (top > 0) continue;
-			for (const middle of [40, 123, 206])
-				checkEven(
-					steps(places(pixels, 'across', 0, WIDTH, middle)),
-					`${gpu}, ${view}, across row ${middle}`,
-				);
-		}
-	});
+	for (const views of [VIEWS.slice(0, 3), VIEWS.slice(3)])
+		testInOwnBrowser(
+			`the bed under water and glass runs on to the screen's edge, ${gpu}, ${views.join(' and ')}`,
+			async ({ page }) => {
+				test.setTimeout(views.length * PAGE_MS);
+				for (const view of views) {
+					const pixels = await draw(page, gpu, view);
+					// The upper half of the low view shows the bed farther away than its colors tell apart.
+					const top = view.startsWith('view=low') ? HEIGHT / 2 : 0;
+					for (const middle of [40, 228, 416])
+						checkEven(
+							steps(places(pixels, 'down', top, HEIGHT, middle)),
+							`${gpu}, ${view}, down column ${middle}`,
+						);
+					if (top > 0) continue;
+					for (const middle of [40, 123, 206])
+						checkEven(
+							steps(places(pixels, 'across', 0, WIDTH, middle)),
+							`${gpu}, ${view}, across row ${middle}`,
+						);
+				}
+			},
+		);
 
-	test(`the bed at the screen's foot passes evenly as the camera turns, ${gpu}`, async ({
-		page,
-	}) => {
-		test.setTimeout(360_000);
-		const foot: number[] = [];
-		for (const turn of [0, 2, 4, 6, 8, 10])
-			foot.push(
-				...places(
-					await draw(page, gpu, `view=low&turn=${turn}`),
-					'down',
-					HEIGHT - STEP,
-					HEIGHT,
-					228,
-				),
-			);
-		checkEven(steps(foot), `${gpu}, the foot of a turning camera`);
-	});
+	// The two groups share turn 6, so every change of pace between two turns is checked once.
+	for (const turns of [
+		[0, 2, 4, 6],
+		[6, 8, 10],
+	])
+		testInOwnBrowser(
+			`the bed at the screen's foot passes evenly as the camera turns, ${gpu}, ${turns.join(' to ')}`,
+			async ({ page }) => {
+				test.setTimeout(turns.length * PAGE_MS);
+				const foot: number[] = [];
+				for (const turn of turns)
+					foot.push(
+						...places(
+							await draw(page, gpu, `view=low&turn=${turn}`),
+							'down',
+							HEIGHT - STEP,
+							HEIGHT,
+							228,
+						),
+					);
+				checkEven(steps(foot), `${gpu}, the foot of a turning camera`);
+			},
+		);
 
-	test(`a second view leaves the camera's own water as it is, ${gpu}`, async ({ page }) => {
-		test.setTimeout(240_000);
-		const alone = await draw(page, gpu, 'view=low');
-		const split = await draw(page, gpu, 'view=low&split');
-		const seam = gpu === 'compat' ? 2 : 0;
-		const middle = WIDTH / 2;
-		let changed = 0;
-		let light = 0;
-		for (let row = 0; row < HEIGHT; row++)
-			for (let column = 0; column < WIDTH; column++) {
-				const at = 4 * (row * WIDTH + column);
-				if (column >= middle) {
-					if (column >= middle + seam) light = Math.max(light, split[at + 2] ?? 0);
-				} else if (
-					column < middle - seam &&
-					[0, 1, 2].some((channel) => alone[at + channel] !== split[at + channel])
-				)
-					changed++;
-			}
-		expect(changed).toBe(0);
-		expect(light).toBeLessThan(3);
-	});
+	testInOwnBrowser(
+		`a second view leaves the camera's own water as it is, ${gpu}`,
+		async ({ page }) => {
+			test.setTimeout(2 * PAGE_MS);
+			const alone = await draw(page, gpu, 'view=low');
+			const split = await draw(page, gpu, 'view=low&split');
+			const seam = gpu === 'compat' ? 2 : 0;
+			const middle = WIDTH / 2;
+			let changed = 0;
+			let light = 0;
+			for (let row = 0; row < HEIGHT; row++)
+				for (let column = 0; column < WIDTH; column++) {
+					const at = 4 * (row * WIDTH + column);
+					if (column >= middle) {
+						if (column >= middle + seam) light = Math.max(light, split[at + 2] ?? 0);
+					} else if (
+						column < middle - seam &&
+						[0, 1, 2].some((channel) => alone[at + channel] !== split[at + channel])
+					)
+						changed++;
+				}
+			expect(changed).toBe(0);
+			expect(light).toBeLessThan(3);
+		},
+	);
 }

@@ -4,6 +4,8 @@
 // stay the same after the first rounds. An add-on that keeps a mesh or a texture of every round makes
 // them grow.
 import { expect, test } from '@playwright/test';
+import { SOFTWARE_GPU } from '../lib/matrix.ts';
+import { testInOwnBrowser } from '../lib/own-browser.ts';
 import { pageResult } from '../lib/page-result.ts';
 
 interface MemoryResult {
@@ -14,20 +16,27 @@ interface MemoryResult {
 
 /** The rounds after which the memory must hold: the first ones make the engine's shared buffers. */
 const WARM_ROUNDS = 4;
+/**
+ * The longest that one page may take to make every round. The software GPU makes fewer rounds,
+ * with the same warm rounds and rounds that check the memory after them.
+ */
+const PAGE_MS = 180_000;
 
 for (const gpu of ['webgpu', 'webgl2'] as const)
 	for (const addon of ['water', 'ocean', 'waterfall', 'cards'] as const)
-		test(`making and destroying ${addon} again and again keeps the memory flat, on ${gpu}`, async ({
-			page,
-		}) => {
-			test.setTimeout(180_000);
-			await page.goto(`addon-memory.html?gpu=${gpu}&addon=${addon}`);
-			const result = await pageResult<MemoryResult>(page, 180_000);
-			expect(result.error).toBeUndefined();
-			expect(result.meshes.length).toBeGreaterThan(WARM_ROUNDS * 2);
-			for (const bytes of [result.meshes, result.textures]) {
-				const warm = bytes[WARM_ROUNDS - 1] as number;
-				expect(warm).toBeGreaterThan(0);
-				expect(bytes.slice(WARM_ROUNDS)).toEqual(bytes.slice(WARM_ROUNDS).fill(warm));
-			}
-		});
+		testInOwnBrowser(
+			`making and destroying ${addon} again and again keeps the memory flat, on ${gpu}`,
+			async ({ page }) => {
+				test.setTimeout(PAGE_MS);
+				const rounds = SOFTWARE_GPU ? '&rounds=7' : '';
+				await page.goto(`addon-memory.html?gpu=${gpu}&addon=${addon}${rounds}`);
+				const result = await pageResult<MemoryResult>(page, PAGE_MS);
+				expect(result.error).toBeUndefined();
+				expect(result.meshes.length).toBeGreaterThan(WARM_ROUNDS + 1);
+				for (const bytes of [result.meshes, result.textures]) {
+					const warm = bytes[WARM_ROUNDS - 1] as number;
+					expect(warm).toBeGreaterThan(0);
+					expect(bytes.slice(WARM_ROUNDS)).toEqual(bytes.slice(WARM_ROUNDS).fill(warm));
+				}
+			},
+		);

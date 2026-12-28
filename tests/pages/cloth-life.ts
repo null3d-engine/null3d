@@ -11,9 +11,11 @@ run('cloth-life', async () => {
 	const canvas = document.querySelector('canvas');
 	if (!canvas) throw new Error('the page has no canvas');
 	const replies = new Map<string, (data: unknown) => void>();
+	const sketch = new URL('./sketches/cloth-life-sketch.ts', import.meta.url);
+	sketch.search = location.search;
 	const engine = await createEngine({
 		canvas,
-		sketch: new URL('./sketches/cloth-life-sketch.ts', import.meta.url),
+		sketch,
 		maxPixelRatio: 1,
 		onSketchMessage: (name, data) => replies.get(name)?.(data),
 	});

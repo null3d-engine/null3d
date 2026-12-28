@@ -6,6 +6,8 @@
 // mirror the bank and not the sky past it, with calm, rippled and rough water alike. On each GPU
 // path.
 import { expect, type Page, test } from '@playwright/test';
+import { SOFTWARE_GPU } from '../lib/matrix.ts';
+import { testInOwnBrowser } from '../lib/own-browser.ts';
 import { pageResult } from '../lib/page-result.ts';
 
 interface ImageResult {
@@ -36,6 +38,10 @@ const DASHES = 0.12;
 const SPARKLE = 0.6;
 /** Two moments of the sketch, one frame of a slow display apart, in seconds. */
 const MOMENTS = [1, 1 + 1 / 30] as const;
+/** The widths that the test draws: the software GPU draws two smaller views. */
+const WIDTHS = SOFTWARE_GPU ? [320, 480] : [960, 1600];
+/** The longest that one picture page may take. */
+const PAGE_MS = 75_000;
 
 /** Draws the lake at a moment and finds how far each column stands out from what lies above and below. */
 async function edges(
@@ -48,7 +54,7 @@ async function edges(
 	const height = (width * 9) / 16;
 	const sketch = encodeURIComponent(`/tests/pages/sketches/water-edge-foam-sketch.ts${view}`);
 	await page.goto(`image.html?gpu=${gpu}&hold=${moment}&size=${width}x${height}&sketch=${sketch}`);
-	const result = await pageResult<ImageResult>(page, 120_000);
+	const result = await pageResult<ImageResult>(page, PAGE_MS);
 	expect(result.error).toBeUndefined();
 	const rgba = Buffer.from(result.pixels, 'base64');
 	const light = (x: number, y: number) => {
@@ -69,36 +75,43 @@ async function edges(
 
 const mean = (values: readonly number[]) => values.reduce((sum, v) => sum + v, 0) / values.length;
 
-for (const gpu of ['webgpu', 'compat', 'webgl2'])
-	test(`foam at the water's edge draws no bright line on calm or far water on ${gpu}`, async ({
-		page,
-	}) => {
-		test.skip(
-			test.info().project.name.includes('swiftshader'),
-			'a software GPU takes minutes over each of the fourteen water pages',
+/** The paths: the software GPU runs the WebGL2 path, where the shared water shader draws for its slower frames. */
+const TIERS = SOFTWARE_GPU ? (['webgl2'] as const) : (['webgpu', 'compat', 'webgl2'] as const);
+
+for (const gpu of TIERS)
+	for (const width of WIDTHS) {
+		testInOwnBrowser(
+			`foam at the water's edge draws no bright line on calm or far water on ${gpu}, ${width} wide`,
+			async ({ page }) => {
+				test.setTimeout(3 * PAGE_MS);
+				const calm = await edges(page, gpu, width, '');
+				const washed = await edges(page, gpu, width, '?waves');
+				const later = await edges(page, gpu, width, '?waves', MOMENTS[1]);
+				const line = Math.max(...calm.far, ...calm.near);
+				const columns = mean(washed.far.map((over) => Number(over > DASH)));
+				const sparkle = mean(washed.far.map((over, x) => Math.abs(over - (later.far[x] ?? 0))));
+				const seen = `${width} wide: calm ${line.toFixed(1)}, far columns ${columns.toFixed(4)}, far sparkle ${sparkle.toFixed(2)}, near foam ${Math.max(...washed.near).toFixed(0)}`;
+				expect.soft(line, seen).toBeLessThan(LINE);
+				expect.soft(columns, seen).toBeLessThan(DASHES);
+				expect.soft(sparkle, seen).toBeLessThan(SPARKLE);
+				expect.soft(Math.max(...washed.near), seen).toBeGreaterThan(LINE);
+			},
 		);
-		test.setTimeout(300_000);
-		for (const width of [960, 1600]) {
-			const calm = await edges(page, gpu, width, '');
-			const washed = await edges(page, gpu, width, '?waves');
-			const later = await edges(page, gpu, width, '?waves', MOMENTS[1]);
-			const line = Math.max(...calm.far, ...calm.near);
-			const columns = mean(washed.far.map((over) => Number(over > DASH)));
-			const sparkle = mean(washed.far.map((over, x) => Math.abs(over - (later.far[x] ?? 0))));
-			const seen = `${width} wide: calm ${line.toFixed(1)}, far columns ${columns.toFixed(4)}, far sparkle ${sparkle.toFixed(2)}, near foam ${Math.max(...washed.near).toFixed(0)}`;
-			for (const water of [
-				'',
-				'&ripple=0.4&amplitude=0',
-				'&ripple=1&amplitude=0',
-				'&roughness=0.2',
-			]) {
-				const sky = await edges(page, gpu, width, `?sky${water}`);
-				const what = `${width} wide: the far shore under a bright sky${water}`;
-				expect.soft(Math.max(...sky.far), what).toBeLessThan(LINE);
-			}
-			expect.soft(line, seen).toBeLessThan(LINE);
-			expect.soft(columns, seen).toBeLessThan(DASHES);
-			expect.soft(sparkle, seen).toBeLessThan(SPARKLE);
-			expect.soft(Math.max(...washed.near), seen).toBeGreaterThan(LINE);
-		}
-	});
+
+		testInOwnBrowser(
+			`the far shore under a bright sky keeps the bank on ${gpu}, ${width} wide`,
+			async ({ page }) => {
+				test.setTimeout(4 * PAGE_MS);
+				for (const water of [
+					'',
+					'&ripple=0.4&amplitude=0',
+					'&ripple=1&amplitude=0',
+					'&roughness=0.2',
+				]) {
+					const sky = await edges(page, gpu, width, `?sky${water}`);
+					const what = `${width} wide: the far shore under a bright sky${water}`;
+					expect.soft(Math.max(...sky.far), what).toBeLessThan(LINE);
+				}
+			},
+		);
+	}
