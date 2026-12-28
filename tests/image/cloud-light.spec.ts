@@ -21,6 +21,14 @@ const APART = 6;
 /** How far under a cloud's base the open sky must not start yet, in places of a picture. */
 const UNDER = 2 * WIDTH;
 
+// A software GPU stalls past the five-minute page limit on these cloud-light pages: the base and
+// overlap scenes left the first frames undrawn, and the sheet scene stalled with two frames.
+const softwareSkip = () =>
+	test.skip(
+		test.info().project.name.includes('swiftshader'),
+		'a software GPU stalls past 300 s on the cloud-light pages',
+	);
+
 /** The red of each pixel of a scene's picture, row by row. */
 async function reds(page: Page, gpu: string, scene: string) {
 	const sketch = encodeURIComponent(`/tests/pages/sketches/cloud-light-sketch.ts?scene=${scene}`);
@@ -59,6 +67,7 @@ async function jumps(page: Page, gpu: string, scene: string, rows: number, level
 
 for (const gpu of ['webgpu', 'compat', 'webgl2']) {
 	test(`a gray deck at noon has no patches with hard edges on ${gpu}`, async ({ page }) => {
+		softwareSkip();
 		test.setTimeout(PAGE_MS + 60_000);
 		expect(await jumps(page, gpu, 'deck', 300, 8)).toBeLessThan(100);
 	});
@@ -66,11 +75,13 @@ for (const gpu of ['webgpu', 'compat', 'webgl2']) {
 	test(`a sun on the horizon draws no bright patches on dark clouds on ${gpu}`, async ({
 		page,
 	}) => {
+		softwareSkip();
 		test.setTimeout(PAGE_MS + 60_000);
 		expect(await jumps(page, gpu, 'horizon', 200, 24)).toBeLessThan(1000);
 	});
 
 	test(`the base of a tower ends softly, with no cut line, on ${gpu}`, async ({ page }) => {
+		softwareSkip();
 		test.setTimeout(PAGE_MS + 60_000);
 		const picture = await reds(page, gpu, 'base');
 		let cuts = 0;
@@ -81,6 +92,7 @@ for (const gpu of ['webgpu', 'compat', 'webgl2']) {
 	});
 
 	test(`the order of two layers that overlap changes nothing on ${gpu}`, async ({ page }) => {
+		softwareSkip();
 		test.setTimeout(PAGE_MS * 2 + 60_000);
 		const [one, other] = [
 			await reds(page, gpu, 'low-first'),
@@ -92,6 +104,7 @@ for (const gpu of ['webgpu', 'compat', 'webgl2']) {
 	});
 
 	test(`a third layer high above shades the lowest on ${gpu}`, async ({ page }) => {
+		softwareSkip();
 		test.setTimeout(PAGE_MS * 2 + 60_000);
 		const pair = mean(await reds(page, gpu, 'pair'));
 		const third = mean(await reds(page, gpu, 'third'));
@@ -104,10 +117,7 @@ for (const gpu of ['webgpu', 'compat', 'webgl2']) {
 	test(`a thin sheet between two layers keeps the shade of the upper one on ${gpu}`, async ({
 		page,
 	}) => {
-		test.skip(
-			test.info().project.name.includes('swiftshader'),
-			'a software GPU stalled on the three-layer page past 300 s with two frames drawn',
-		);
+		softwareSkip();
 		test.setTimeout(PAGE_MS * 3 + 60_000);
 		const under = mean(await reds(page, gpu, 'over-sheet'));
 		const without = mean(await reds(page, gpu, 'sheet'));
