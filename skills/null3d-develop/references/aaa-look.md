@@ -102,7 +102,7 @@ Each table gives when to use a technique and its setting. The engine docs page `
 | Wind that plants, cloth and water share | Every plant | `createWind` (`api/wind`) |
 | Levels of detail with a fade | Every large scene | `bunx @null3d/cli assets optimize --lod`, or `mesh.setLevels` (`concepts/lod`) |
 | Cluster levels | Large meshes that reach from near to far, such as a cliff | `bunx @null3d/cli assets optimize --clusters` (`concepts/lod#cluster-levels`) |
-| Impostors | Far woods and far crowds of one object | `createImpostors` (`api/impostors`) |
+| Impostors | Far woods and far crowds of one object | `createImpostors`, with `leafLight` and `receiveShadows` for leaves that let light through (`api/impostors#create-the-cards`) |
 | Cloth and ropes | Flags, awnings, laundry, sails and bunting | `createCloth` (`api/cloth`) |
 
 ## 6. Water and effects

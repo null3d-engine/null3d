@@ -166,7 +166,7 @@ The numbers are a first guess. Set them on full-size pictures of your own scene.
 | Wind that plants, cloth and water share | Every plant | `createWind` ([Wind](../api/wind.md)) |
 | Levels of detail with a fade | Every large scene | `bunx @null3d/cli assets optimize --lod`, or `mesh.setLevels` ([Levels of detail](../concepts/lod.md)) |
 | Cluster levels | Large meshes that reach from near to far, such as a cliff | `bunx @null3d/cli assets optimize --clusters` ([Cluster levels](../concepts/lod.md#cluster-levels)) |
-| Impostors | Far woods and far crowds of one object | `createImpostors` ([Impostors](../api/impostors.md)) |
+| Impostors | Far woods and far crowds of one object | `createImpostors`, with `leafLight` and `receiveShadows` for leaves that let light through ([Impostors](../api/impostors.md#create-the-cards)) |
 | Cloth and ropes | Flags, awnings, laundry, sails and bunting | `createCloth` ([Cloth](../api/cloth.md)) |
 
 ## Water and effects

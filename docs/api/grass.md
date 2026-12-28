@@ -227,7 +227,6 @@ On a Galaxy Tab A9 Plus, the 20,000-tuft hill at High, with its shadows, took 96
 - [Quality API](quality.md): the preset and the frame-budget governor.
 - [Grass in the wind](https://github.com/null3d-engine/null3d/tree/main/examples/vegetation-wind): a grove whose grass and plants sway in the wind field.
 - [Grass in a scene](https://github.com/null3d-engine/null3d/tree/main/examples/contact-shadows): tufts of grass that cast contact shadows in a stone garden.
-- [Grass at scale](https://github.com/null3d-engine/null3d/tree/main/examples/showcase/island): the island grows its dry grass after the first frame.
 
 ## API reference
 
