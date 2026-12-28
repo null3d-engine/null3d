@@ -9,7 +9,7 @@ darken or gloss what is already lit but cannot re-light the surface. `'multiply'
 colour by an unlit tint, `'gloss'` adds only a specular film, and `'stain'` draws both from one
 material with a second pass of its bucket. In pixel probes on all three paths, pixels outside the
 decal change by 0 levels, a multiply decal darkens its samples to within 2 per cent of its colour
-and keeps the wall's contrast within 0.2 per cent, a gloss decal keeps the samples and adds 0.838
+and keeps the wall's contrast within 0.3 per cent, a gloss decal keeps the samples and adds 0.838
 linear luminance at the centre, and a stain keeps the contrast within 2.2 per cent as its centre
 rises from 0.068 to 0.999.
 
@@ -33,12 +33,12 @@ without a G-buffer or a decal lookup in the lit pass, and how does the API expos
 
 | Check | Result |
 | --- | --- |
-| Rust decal pipeline and draw tests, WebGPU and WebGL2 (multi-draw on and off) | 8 of 8 pass; a multiply or gloss decal builds and draws one pipeline, a stain builds both and draws its tint before its gloss; a replace decal keeps the normal blend and neither build |
+| Rust decal pipeline and draw tests, WebGPU and WebGL2 (multi-draw on and off) | 10 of 10 pass; a multiply or gloss decal builds and draws one pipeline, a stain builds both and draws its tint before its gloss; a replace decal keeps the normal blend and neither build; overlapping decals keep each run's passes in scene order, and a stain batch with row colours draws both passes with the row-values builds |
 | Fault probes | With the mode never written from `materials.decal`, the mode unit test fails and all three pixel tests fail at the checker contrast (0.998 against 2.965). With `decal_key` returning replace for every mode, both Rust mode tests fail at "a build of the decal's mode". With the gloss pass left out of the sorted bucket, both fail at "one pipeline per pass". Restored, all pass |
 | Rust decal mode row test | reads 0, 1, 2 and 3 from the row; a non-decal material and a missing row read replace; a two-float write is refused |
 | Permutation table test | 40 names, 10 shared pairs, 60 kept-apart pairs; pass |
 | Shader build, 455 narrowed permutations | 9,176 builds pass the manifest checks and compile, including the decal tint and gloss builds |
-| Decal first-use module, WebGPU tone-mapped build | 283,933 bytes raw and 21,594 after Brotli, from 212,444 and 19,941 before: 8.3 per cent more Brotli, within the 128 KB budget |
+| Decal first-use modules, WebGPU tone-mapped build | The tone-mapped decals module is 283,942 bytes raw and 21,598 after Brotli; the largest decal first-use module is 296,938 raw and 22,469 after Brotli. Against the example word list's 212,444 and 19,941 before, 8.3 per cent more Brotli; against the base built with the same local word list, 20,009 before, 7.9 per cent more. Within the 128 KB budget |
 | GPU check against the branch start e82c571038, S4 and S6 on WebGPU at Medium and High | passed, all four same: s4 medium 3.23 to 3.21 ms (-0.2%, noise 0.6%); s6 medium 7.97 to 7.94 ms (-0.4%, noise 1.5%); s4 high 3.08 to 2.87 ms (-6.2%, noise 3.1%); s6 high 11.26 to 11.20 ms (+0.3%, noise 3.9%) |
 | Browser pixel probes, 640 x 360, tone mapping none, antialias none, webgpu, compat and webgl2 | outside the decal: 0 levels changed; bare checker contrast 2.958 to 2.965; multiply contrast 2.964 and the light sample 0.4849 becomes 0.2088, 0.0782, 0.0381 against the linear tint 0.4342, 0.1620, 0.0802 (ratios 0.431, 0.161, 0.079), with no centre highlight; gloss keeps the light sample 0.4849 within 0.0018 and the contrast 2.944 to 2.965, and adds 0.838 linear luminance at the centre; stain keeps the contrast 2.901 to 2.908 and the light sample 0.2088, 0.0787, 0.0388, and raises the centre from the multiply's 0.068 to 0.999 |
 
@@ -120,4 +120,6 @@ linear light.
   and the skill move the row from missing to built with the setting to write. The README names
   that decals can tint or add a gloss film while keeping the surface's texture.
 - Each decal template builds a tint build and a gloss build beside its replace build, so the
-  first-use `decals` module grows by 8.3 per cent after Brotli. A stain draws its box twice.
+  first-use `decals` module grows by 8.3 per cent after Brotli against the example word list's
+  base, and 7.9 per cent against the base built with the same local word list. A stain draws its
+  box twice.

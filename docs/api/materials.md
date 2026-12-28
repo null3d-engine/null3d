@@ -631,7 +631,7 @@ It ignores the light map, the reflection probes, the light through the surface, 
 | `edgeFade` | The share of the box's depth, from 0 to 1, over which the decal fades toward each end along z. The default is 0.2 |
 | `mode` | How the decal changes the surface under it. The default, `'replace'`, draws its own material over the surface. `'multiply'`, `'gloss'` and `'stain'` change the surface instead ([Decals that change the surface](#decals-that-change-the-surface)). It is fixed when the material is created |
 
-A batch of boxes with one decal material draws in one draw. With `colors: true`, each row's color tints its decal, and the row's alpha fades it, as for bullet holes that fade with time.
+A batch of boxes with one decal material draws in one draw (two for `stain`). With `colors: true`, each row's color tints its decal, and the row's alpha fades it, as for bullet holes that fade with time.
 
 ### Decals that change the surface
 
@@ -655,7 +655,7 @@ scene.createMesh({ mesh: box, material: dirt, position: [-1, 0, 0], rotation: do
 | Mode | What it changes | Values it uses |
 | --- | --- | --- |
 | `'multiply'` | Multiplies the lit surface by the decal's colour and base color map, unlit. The surface's texture, light, shadows, fog and reflections stay, darkened or tinted | `color`, `map`, `opacity` and the row's colour and alpha; `angleFade` and `edgeFade` |
-| `'gloss'` | Adds only the decal's specular reflection over the surface, as a smooth dielectric film. The surface keeps its colour and texture, and its own gloss stays under the film | `roughness`, `metalnessRoughnessMap`, `normalMap`, `normalScale`, `specularIntensity`, `specularColor`, `specularIntensityMap`, `specularColorMap`, `ior`, `aoMap`, `aoMapIntensity`, `envIntensity`, the alpha of `map`, `opacity` and the row's alpha; `angleFade` and `edgeFade` |
+| `'gloss'` | Adds only the decal's specular reflection over the surface, as a smooth dielectric film. The surface keeps its colour and texture, and its own gloss stays under the film | `roughness`, `metalnessRoughnessMap`, `normalMap`, `normalScale`, `specularIntensity`, `specularColor`, `specularIntensityMap`, `specularColorMap`, `ior`, `aoMap`, `aoMapIntensity`, `aoMapDirectIntensity`, `envIntensity`, the alpha of `map`, `opacity` and the row's alpha; `angleFade` and `edgeFade` |
 | `'stain'` | Does both: darkens the surface as `'multiply'` does, then adds the `'gloss'` film over it, in two draws of the box | The values of both modes |
 
 A gloss decal is a film over the surface, not a change to the surface's own roughness: the surface's own highlight stays under the film, as a wet layer lies over it. The film reflects the scene's lights, the environment and the screen. It takes no reflection probes, as the surface below it reflects them already. A decal cannot tilt the surface's normal or light it again, since it draws after the lighting with the scene's depth and colour alone. Use a [surface function](../shaders/surface-functions.md) or the material's own normal map for that.

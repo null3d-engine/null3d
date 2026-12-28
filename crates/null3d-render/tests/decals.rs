@@ -12,6 +12,7 @@ use null3d_gpu::drawlist::{Op, format, layout, permutation, state_flags, templat
 use null3d_gpu::mock::MockBackend;
 use null3d_render::cpu_culled::{CpuCulledConfig, CpuCulledRenderer};
 use null3d_render::frame::FrameBuilder;
+use null3d_render::geometry::Geometry;
 use null3d_render::materials::{Shading, decal_mode, feature, param};
 
 /// The operands of each pipeline that a frame's commands create with a decal template.
@@ -333,6 +334,135 @@ fn decal_modes_build_and_draw_their_pipelines_on_webgpu() {
 fn decal_modes_build_and_draw_their_pipelines_on_webgl2() {
     for multi_draw in [true, false] {
         check_modes(|| {
+            World::build(CpuCulledRenderer::new(CpuCulledConfig {
+                multi_draw,
+                ..CpuCulledConfig::default()
+            }))
+        });
+    }
+}
+
+/// The decal draws of a frame in order, each named by the build bits of the pipeline that draws it:
+/// the decal pass draws each sorted run's passes one after the next.
+fn decal_draw_order(commands: &[(Op, Vec<u32>)], made: &[Vec<u32>]) -> Vec<u32> {
+    let builds: std::collections::BTreeMap<u32, u32> = made
+        .iter()
+        .map(|p| {
+            (
+                p[0],
+                p[2] & (permutation::DECAL_TINT | permutation::DECAL_GLOSS),
+            )
+        })
+        .collect();
+    let mut current = None;
+    let mut order = Vec::new();
+    for (op, o) in commands {
+        match op {
+            Op::SetPipeline => current = Some(o[0]),
+            Op::DrawIndexed | Op::MultiDrawIndexed => {
+                if let Some(bits) = current.and_then(|id| builds.get(&id)) {
+                    order.push(*bits);
+                }
+            }
+            _ => {}
+        }
+    }
+    order
+}
+
+/// Adds a decal object at the camera's centre with its own material in `mode`.
+fn add_mode_decal<B: FrameBuilder>(world: &mut World<B>, mesh: &Geometry, mode: u32) {
+    world.add_object_at(mesh, Shading::Lit, feature::DECAL, [0.0, 0.0, 0.0]);
+    let material = world.renderer.settings().materials().len() - 1;
+    world
+        .renderer
+        .settings_mut()
+        .materials_mut()
+        .set(material, param::DECAL_MODE, &[mode as f32])
+        .unwrap();
+}
+
+/// Checks that overlapping decals keep their own passes in scene order, and that a stain batch with
+/// row colours draws both of its passes with the row-values builds.
+fn check_mode_order<B: FrameBuilder>(new_world: impl Fn() -> World<B>) {
+    let plane = grid(1, 1);
+    let tint = permutation::DECAL_TINT;
+    let gloss = permutation::DECAL_GLOSS;
+    for (modes, want) in [
+        (
+            vec![decal_mode::STAIN, decal_mode::STAIN],
+            vec![tint, gloss, tint, gloss],
+        ),
+        (
+            vec![decal_mode::STAIN, decal_mode::MULTIPLY],
+            vec![tint, gloss, tint],
+        ),
+        (
+            vec![decal_mode::MULTIPLY, decal_mode::STAIN],
+            vec![tint, tint, gloss],
+        ),
+    ] {
+        let mut world = new_world();
+        let mut mock = MockBackend::default();
+        for &mode in &modes {
+            add_mode_decal(&mut world, &plane, mode);
+        }
+        let recorded = frames(&mut world, &mut mock);
+        let made: Vec<Vec<u32>> = recorded.iter().flat_map(|c| decal_pipelines(c)).collect();
+        let order = decal_draw_order(recorded.last().unwrap(), &made);
+        assert_eq!(order, want, "modes {modes:?}");
+    }
+    // A stain batch of rows with colours draws its tint and then its gloss, both reading the rows'
+    // colours.
+    let mut world = new_world();
+    let mut mock = MockBackend::default();
+    let mesh = world.batches.get(world.batch).unwrap().mesh();
+    let material = world
+        .renderer
+        .settings_mut()
+        .materials_mut()
+        .create(Shading::Lit, feature::DECAL, [1.0; 4])
+        .unwrap()
+        + 1;
+    world
+        .renderer
+        .settings_mut()
+        .materials_mut()
+        .set(material - 1, param::DECAL_MODE, &[decal_mode::STAIN as f32])
+        .unwrap();
+    let rows = 4;
+    let batch = world
+        .batches
+        .create(rows, false, true, mesh, material, 0.9)
+        .unwrap();
+    let batch_ref = world.batches.get_mut(batch).unwrap();
+    for row in 0..rows as usize {
+        batch_ref.colors_mut()[row * 4..row * 4 + 4].copy_from_slice(&[0.5, 0.25, 1.0, 0.75]);
+    }
+    batch_ref.mark_dirty(0, rows).unwrap();
+    let recorded = frames(&mut world, &mut mock);
+    let made: Vec<Vec<u32>> = recorded.iter().flat_map(|c| decal_pipelines(c)).collect();
+    assert_eq!(made.len(), 2, "a stain batch builds its tint and gloss");
+    for pipeline in &made {
+        assert_ne!(
+            pipeline[2] & permutation::ROW_VALUES,
+            0,
+            "the batch's decal reads its rows' colours"
+        );
+    }
+    let order = decal_draw_order(recorded.last().unwrap(), &made);
+    assert_eq!(order, vec![tint, gloss]);
+}
+
+#[test]
+fn decal_modes_keep_their_order_and_row_colours_on_webgpu() {
+    check_mode_order(World::new);
+}
+
+#[test]
+fn decal_modes_keep_their_order_and_row_colours_on_webgl2() {
+    for multi_draw in [true, false] {
+        check_mode_order(|| {
             World::build(CpuCulledRenderer::new(CpuCulledConfig {
                 multi_draw,
                 ..CpuCulledConfig::default()
