@@ -9,8 +9,8 @@
 // scene has settled, over windows that grow until they hold enough frames for their median to be
 // that of a frame that draws no shadow cascade again, since a software GPU may take longer than a
 // window to draw a heavy field once. The village's ?file= and ?copies= reach its sketch; with
-// ?copies= no side waits, since too few copies take no pieces. `?preset=low` draws the scene at Low,
-// for the software GPU. The address's GPU switches, such as ?gpu= and ?direct=, reach both engines.
+// ?copies= no side waits, since too few copies take no pieces. The address's GPU switches, such as
+// ?gpu= and ?direct=, reach both engines.
 import { createEngine, type Engine } from '@null3d/engine';
 import { antialiasSettled } from './lib/engine-watch';
 import { differingPixels } from './lib/occlusion';
@@ -20,6 +20,8 @@ import { VIEWS as ROCK_VIEWS } from './sketches/mesh-pieces-sketch';
 
 const params = new URLSearchParams(location.search);
 const HOUSES = params.get('scene') === 'houses';
+/** A smaller rock field and picture, for the slower software GPU. */
+const LITE = params.has('lite');
 const VIEWS = HOUSES ? HOUSE_VIEWS : ROCK_VIEWS;
 /** True when the side with pieces waits for them: a village whose copies pay for them. */
 const WAITS = HOUSES && !params.has('copies');
@@ -43,23 +45,18 @@ const PLAN_WAITS = 40;
 async function start(pieces: boolean): Promise<Engine> {
 	document.querySelector('canvas')?.remove();
 	const canvas = document.createElement('canvas');
-	canvas.style.width = '320px';
-	canvas.style.height = '180px';
+	canvas.style.width = `${LITE ? 192 : 320}px`;
+	canvas.style.height = `${LITE ? 108 : 180}px`;
 	document.body.prepend(canvas);
 	const sketch = HOUSES
 		? new URL('./sketches/mesh-facing-pieces-sketch.ts', import.meta.url)
 		: new URL('./sketches/mesh-pieces-sketch.ts', import.meta.url);
-	sketch.search = `?pieces=${pieces ? 1 : 0}`;
+	sketch.search = `?pieces=${pieces ? 1 : 0}${LITE ? '&lite=1' : ''}`;
 	for (const name of ['file', 'copies']) {
 		const value = params.get(name);
 		if (HOUSES && value !== null) sketch.searchParams.set(name, value);
 	}
-	const engine = await createEngine({
-		canvas,
-		sketch,
-		preset: params.get('preset') === 'low' ? 'low' : 'high',
-		maxPixelRatio: 1,
-	});
+	const engine = await createEngine({ canvas, sketch, preset: 'high', maxPixelRatio: 1 });
 	await engine.firstFrame;
 	await engine.presetChecked;
 	return engine;

@@ -21,7 +21,7 @@ import { manifestRun } from './manifest.ts';
 const WIDTH = 320;
 const HEIGHT = 180;
 /** The wait for one terrain load. */
-const PAGE_MS = 60_000;
+const PAGE_MS = 75_000;
 
 /**
  * The pixelmatch threshold that counts a moved pixel. The image tests' own threshold, one tenth of

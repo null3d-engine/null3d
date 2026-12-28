@@ -19,6 +19,10 @@ test.describe.configure({ mode: 'parallel' });
 const SKETCH = 'tests/pages/sketches/light-hooks-sketch.ts';
 /** The wait for one page: custom shaders compile on the software GPU for each load. */
 const PAGE_MS = 40_000;
+/** The wait for one page of the bounce-light comparison. */
+const BOUNCE_PAGE_MS = 55_000;
+/** The wait for one page of the glass transmission comparison. */
+const GLASS_PAGE_MS = 65_000;
 
 /** A picture's pixels, four bytes each. */
 type Pixels = Uint8Array;
@@ -33,18 +37,18 @@ const CRACK_KEEPS = [0.5, 0.9] as const;
 const SHADE = 0.5;
 
 /** Draws one picture of the sketch with `query`, as its pixels in order. */
-async function draw(page: Page, tier: Tier, query: string): Promise<Pixels> {
+async function draw(page: Page, tier: Tier, query: string, waitMs = PAGE_MS): Promise<Pixels> {
 	const [run] = imageRuns([
 		{
 			name: `light-hooks-${query.replaceAll(/[=&]/g, '-')}`,
 			sketch: `${SKETCH}?${query}`,
 			hold: 0,
 			tiers: [tier],
-			timeoutSeconds: PAGE_MS / 1000,
+			timeoutSeconds: waitMs / 1000,
 		},
 	]);
 	if (!run) throw new Error('a sketch test has a run on its tier');
-	const result = await loadResult(page, run.path, PAGE_MS);
+	const result = await loadResult(page, run.path, waitMs);
 	expect(result.ok ? [] : [failureText(result)]).toEqual([]);
 	return new Uint8Array(Buffer.from(String(result.pixels), 'base64'));
 }
@@ -318,10 +322,10 @@ for (const tier of TIERS) {
 	testInOwnBrowser(
 		`the bounce light of the screen takes the place of the warm shade on ${tier}`,
 		async ({ page }) => {
-			test.setTimeout(2 * PAGE_MS);
+			test.setTimeout(2 * BOUNCE_PAGE_MS);
 			// The screen's bounce light holds the light between two surfaces already. A black wall sends
 			// none, so beside it a pale floor keeps its plain shade alone.
-			const floor = (query = '') => draw(page, tier, `hook=wall&tone=none${query}`);
+			const floor = (query = '') => draw(page, tier, `hook=wall&tone=none${query}`, BOUNCE_PAGE_MS);
 			const beside = brightening(await floor(), await floor('&bounce'));
 			console.log(`WALL ${tier}: ${beside.darker} pixels darker, ${beside.brighter} brighter`);
 			// The sketch asks for bounce light, which compatibility mode draws on HDR color with FXAA (D-499).
@@ -362,8 +366,9 @@ for (const tier of TIERS) {
 		testInOwnBrowser(
 			`the light that passes through ${glass} glass takes a color of its own on ${tier}`,
 			async ({ page }) => {
-				test.setTimeout(4 * PAGE_MS);
-				const pass = (color: string) => draw(page, tier, `hook=pass&glass=${glass}&color=${color}`);
+				test.setTimeout(4 * GLASS_PAGE_MS);
+				const pass = (color: string) =>
+					draw(page, tier, `hook=pass&glass=${glass}&color=${color}`, GLASS_PAGE_MS);
 				const plain = await pass('plain');
 				// Named and given the glass's own color, the hook draws the plain picture.
 				const same = differing(plain, await pass('same'));

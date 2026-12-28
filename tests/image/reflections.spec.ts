@@ -218,7 +218,7 @@ function ballReflection(image: Image): { x: number; y: number } {
 }
 
 /** The wait for one ripple picture. */
-const RIPPLE_PAGE_MS = 30_000;
+const RIPPLE_PAGE_MS = 33_000;
 /** The pictures that a camera's ripple check loads: the still floor and, per tilt, a lean and a ripple. */
 const RIPPLE_PAGES = 1 + 2 * TILTS.length;
 

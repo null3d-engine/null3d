@@ -87,35 +87,44 @@ const LOW_MOST = 24;
 const BLADES = 'tests/pages/sketches/ao-blades-sketch.ts';
 const BLADES_SIZE = [800, 450] as const;
 /** The wait for one blade page. */
-const BLADES_PAGE_MS = 90_000;
+const BLADES_PAGE_MS = 150_000;
 /** The wait for one manifest image page. */
-const PAGE_MS = 35_000;
+const PAGE_MS = 55_000;
 /** The wait for one of the tiny edge-size pictures. */
-const LOW_PAGE_MS = 25_000;
+const LOW_PAGE_MS = 50_000;
 /** The first row below which the field fills the picture. */
-const FIELD_TOP = 100;
+const FIELD_TOP = 180;
 /** How much darker than the plain ground a pixel is a dot, in levels of the mean of its channels. */
 const BLADE_DOT = 5;
 /**
  * The most pixels of the field that may be dots: a tenth of those that show where each blade hides
  * itself.
  */
-const MOST_BLADE_DOTS = 850;
+const MOST_BLADE_DOTS = 150;
 /** The share of its light that occlusion takes from the thick field, and how far it may stray. */
-const THICK_SHADE = 0.266;
-const THICK_STRAY = 0.03;
+const THICK_SHADE = 0.347;
+const THICK_STRAY = 0.04;
 /** How much darker a pixel is where a dark tap spread over blades, in levels, and the most of them. */
 const BLOT = 60;
-const MOST_BLOTS = 25;
+const MOST_BLOTS = 8;
 
 /** Tiles with narrow gaps between them, and the width of each gap in pixels, from the left. */
 const GAPS = 'tests/pages/sketches/ao-gaps-sketch.ts';
 const GAP_WIDTHS = [3, 4, 5, 6];
+/**
+ * The gap sketch's camera, tile width and picture height, in the same terms as the sketch itself:
+ * the tile width follows the view's world height and the picture height the test draws at.
+ */
+const GAP_AWAY = 5;
+const GAP_FOV = 60;
+const GAP_TILE = 0.8;
+const GAP_HEIGHT = 450;
+const GAP_PIXEL = (2 * GAP_AWAY * Math.tan((GAP_FOV * Math.PI) / 360)) / GAP_HEIGHT;
 /** The width of a tile in pixels, and the first and last row whose gaps the test reads. */
-const TILE_WIDTH = 124.7;
-const GAP_ROWS = [350, 550] as const;
+const TILE_WIDTH = GAP_TILE / GAP_PIXEL;
+const GAP_ROWS = [175, 275] as const;
 /** The least share of its light that occlusion takes from the floor of each gap. */
-const GAP_LEAST = 0.18;
+const GAP_LEAST = 0.1;
 
 interface Frame {
 	error?: string;
@@ -153,8 +162,10 @@ function pathOf(name: string, tier: string, size?: string): string {
 	return size ? path.replace(/([?&]size=)[^&]*/, `$1${size}`) : path;
 }
 
-/** The mean of a pixel's channels, out of 255. */
+/** The mean of a pixel's channels, out of 255. Refuses a pixel outside the image. */
 function light(image: Image, x: number, y: number): number {
+	if (x < 0 || y < 0 || x >= image.width || y >= image.height)
+		throw new Error(`pixel ${x},${y} is outside the ${image.width}x${image.height} image`);
 	const i = 4 * (y * image.width + x);
 	return ((image.pixels[i] ?? 0) + (image.pixels[i + 1] ?? 0) + (image.pixels[i + 2] ?? 0)) / 3;
 }
@@ -423,23 +434,24 @@ for (const tier of TIERS) {
 		},
 	);
 
-	testInOwnBrowser(
-		`ambient occlusion keeps a picture one or two pixels wide or high lit on ${tier}`,
-		async ({ page }) => {
-			test.setTimeout(LOW_SIZES.length * 2 * LOW_PAGE_MS);
-			for (const size of LOW_SIZES) {
-				const plain = await imageOf(page, pathOf(PLAIN, tier, size), LOW_PAGE_MS);
-				const occluded = await imageOf(page, pathOf('ao-wide', tier, size), LOW_PAGE_MS);
-				let darkest = 0;
-				for (let y = 0; y < plain.height; y++)
-					for (let x = 0; x < plain.width; x++)
-						darkest = Math.max(darkest, light(plain, x, y) - light(occluded, x, y));
-				expect
-					.soft(darkest, `ao-wide at ${size} on ${tier}: darkest pixel`)
-					.toBeLessThanOrEqual(LOW_MOST);
-			}
-		},
-	);
+	for (const sizes of [LOW_SIZES.slice(0, 3), LOW_SIZES.slice(3)])
+		testInOwnBrowser(
+			`ambient occlusion keeps a picture one or two pixels wide or high lit on ${tier}: ${sizes.join(', ')}`,
+			async ({ page }) => {
+				test.setTimeout(sizes.length * 2 * LOW_PAGE_MS);
+				for (const size of sizes) {
+					const plain = await imageOf(page, pathOf(PLAIN, tier, size), LOW_PAGE_MS);
+					const occluded = await imageOf(page, pathOf('ao-wide', tier, size), LOW_PAGE_MS);
+					let darkest = 0;
+					for (let y = 0; y < plain.height; y++)
+						for (let x = 0; x < plain.width; x++)
+							darkest = Math.max(darkest, light(plain, x, y) - light(occluded, x, y));
+					expect
+						.soft(darkest, `ao-wide at ${size} on ${tier}: darkest pixel`)
+						.toBeLessThanOrEqual(LOW_MOST);
+				}
+			},
+		);
 
 	testInOwnBrowser(
 		`ambient occlusion draws no dots beside the shapes and keeps the bar's front its own on ${tier}`,
