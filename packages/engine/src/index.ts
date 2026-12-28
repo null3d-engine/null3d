@@ -389,6 +389,7 @@ export type {
 	StandardMaps,
 	StandardOptions,
 	StandardValues,
+	StandardWetness,
 	TorusOptions,
 	UnlitOptions,
 	UnlitValues,

@@ -151,7 +151,8 @@ The numbers are a first guess. Set them on full-size pictures of your own scene.
 | Light under the surface | Skin, wax and marble | `subsurfaceRadius` ([Light under the surface](../api/material-layers.md#light-under-the-surface)) |
 | Glints in paint | Metallic car paint | Copy the [car paint add-on](car-paint.md) |
 | Rooms behind windows | Towns and towers | Copy the [facades add-on](https://github.com/null3d-engine/null3d/tree/main/examples/addons/facades) |
-| Wet streets | Rain and the time after it | Copy the [weather add-on](https://github.com/null3d-engine/null3d/tree/main/examples/addons/weather) |
+| Wet streets | Rain and the time after it | Copy the [weather add-on](https://github.com/null3d-engine/null3d/tree/main/examples/addons/weather). Standard surfaces take `wetness` from it or from `material.set` ([Wetness and waterlines](../api/materials.md#wetness-and-waterlines)) |
+| Wetness on every material | Wet stone, wood, metal and paint in the rain, after rain | `wetness` on `materials.standard`, with `porosity` from the material or set by hand ([Wetness and waterlines](../api/materials.md#wetness-and-waterlines)) |
 
 ## Land, plants and cloth
 
@@ -161,6 +162,7 @@ The numbers are a first guess. Set them on full-size pictures of your own scene.
 | Repeats that do not show | Wide ground and far hills | `farTile`, `hideRepeat` and `variation` in the terrain |
 | Rock that does not stretch on steep ground | Cliffs in a terrain | `steepFaces` |
 | Wet ground at the water | Beaches and banks | `wetness` in the terrain, with `porosity` in each layer ([Wet ground](../api/terrain.md#wet-ground)) |
+| A waterline band on surfaces other than terrain | Walls, rocks, hulls, posts and steps at a water edge | `wetness: { waterLevel, band }` on `materials.standard` ([Wetness and waterlines](../api/materials.md#wetness-and-waterlines)) |
 | Objects that blend into the ground | Rocks, walls, steps and roots | `groundPicture` and `groundedMaterial` ([Blending into the ground](../api/ground.md)) |
 | Grass in clumps | Every natural ground | `createGrass`, with `clump` for the size of the clumps ([Clumps](../api/grass.md#clumps)) |
 | Wind that plants, cloth and water share | Every plant | `createWind` ([Wind](../api/wind.md)) |

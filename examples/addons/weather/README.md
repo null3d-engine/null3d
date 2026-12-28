@@ -117,6 +117,19 @@ wet.update(street, time.now);
 - `createWetGround` makes the add-on's own plain wet ground for a demo or a test that has no
   material of its own.
 
+### Wetness on standard materials
+
+For standard materials there is no block to copy: `createWetSurface` gives the look's standard wetness, which darkens porous surfaces, lowers their roughness and draws a waterline at a world height. Call `wet.apply(material, { waterLevel, band })` when the scene sets the material up and again after `wet.set` changes the rain or darkening. Rain is the wet amount and `darken` is the porosity.
+
+```ts
+const wet = createWetSurface(ctx);
+const stone = ctx.materials.standard({ map: stoneMap, roughness: 0.9 });
+wet.apply(stone, { waterLevel: 0, band: 1.5 });
+// When the rain changes:
+wet.set({ rain: 0.4 });
+wet.apply(stone, { waterLevel: 0, band: 1.5 });
+```
+
 ## Windshield drops
 
 `createWindshield` puts a blended overlay on a car's canopy: beads of water that slide and leave

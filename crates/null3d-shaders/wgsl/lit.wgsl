@@ -174,6 +174,8 @@ enable draw_index;
 #endif
 #import null3d::mesh::{Instance, InstanceIn, clip_of, find_instance, finish, finish_exposed_material, finish_material, fogged, fragment_color}
 #import null3d::mesh::{BLEND_FLAG, NO_PROBES_FLAG, ambient_light, custom_value, frame as engine_frame, keeps_display_color, material_of}
+#import null3d::mesh::{material_wetness}
+#import null3d::noise::{value3 as wet_noise_value}
 #import null3d::mesh::{relative_position, world_normal}
 #ifdef CARDS
 #import null3d::mesh::{thinned}
@@ -380,6 +382,9 @@ const LIGHT_MAP_DIRECTION_SAME: f32 = 4096.0;
 
 /// The row of the material that the pixel shows, which the fragment shader reads once.
 var<private> material_row: Material;
+
+/// The id of the material that the pixel shows, which the wetness reads.
+var<private> wet_material: u32;
 
 #ifdef DEBUG_CHANNEL
 /// The light map's direction weight at the current fragment, which the `lightmap-weight` lit
@@ -1719,6 +1724,43 @@ fn colors_of(blended: vec4f, row: vec4f) -> vec4f {
     return select(blended, vec4f(1.0), white) * row;
 }
 
+/// The surface with the material's wetness. Water in the pores sends light through the surface
+/// more times before it leaves, so a dark porous body darkens more than a pale or glazed one and
+/// its hue deepens, while a water surface soaks every part at or below its height and damps the
+/// band above it. The texture and normal stay, and the film lowers the roughness toward the
+/// material's soaked roughness.
+fn apply_material_wetness(state: Surface, input: SurfaceInput) -> Surface {
+    var s = state;
+    let wetness = material_wetness(wet_material);
+    if wetness.x <= 0.0 && wetness.z <= 0.0 {
+        return s;
+    }
+    let packed = u32(wetness.w);
+    let porous = select(
+        f32(packed & 255u) / 255.0,
+        saturate(s.roughness * (1.0 - s.metalness)),
+        ((packed >> 16u) & 255u) != 0u,
+    );
+    let wet_roughness = f32((packed >> 8u) & 255u) / 255.0;
+    var wet = clamp(wetness.x, 0.0, 1.0);
+    if wetness.z > 0.0 {
+        // The world position, whose height above the water surface decides the band. The noise
+        // moves the band's upper edge and leaves the water line alone, as the terrain's does.
+        let world = input.relativePosition + engine_frame.camera_world.xyz;
+        let above = (world.y - wetness.y) * wetness.z;
+        let edge = above * (1.0 + wet_noise_value(world * 1.7 + vec3f(3.1, 5.2, 7.7)) * 0.6);
+        wet = max(wet, 1.0 - smoothstep(0.0, 1.0, edge));
+    }
+    if wet <= 0.0 {
+        return s;
+    }
+    let bright = dot(s.baseColor, vec3f(0.2126, 0.7152, 0.0722));
+    let body = max(mix(vec3f(bright), s.baseColor, 0.3), vec3f(0.0001));
+    s.baseColor *= pow(body, vec3f(0.6 * wet * porous));
+    s.roughness = clamp(mix(s.roughness, wet_roughness, wet), 0.03, 1.0);
+    return s;
+}
+
 /// The surface as the material's own values make it: its base color times the vertex color, its
 /// metalness, roughness and emissive light, and the normal of the input, with the material's
 /// texture maps in the builds that have them.
@@ -1827,6 +1869,7 @@ fn defaultSurface(input: SurfaceInput) -> Surface {
 #endif
 #endif
 #endif
+    s = apply_material_wetness(s, input);
     return s;
 }
 
@@ -2027,6 +2070,7 @@ fn fs(in: MotionOut, @builtin(front_facing) front: bool) -> @location(0) vec4f {
     // A masked surface cuts the holes of its mask into its motion, at the cutoff, as its caster
     // does.
     material_row = material_of(in.material);
+    wet_material = in.material;
     fill_builtins(in.origin);
 #ifdef ROW_VALUES
     object.values = in.row_values;
@@ -3301,6 +3345,7 @@ fn fs(in: VertexOut, @builtin(front_facing) front: bool) {
     // The caster tests the material's coverage of the light's view, as a masked surface cuts its
     // shadow: a card that shows a tree casts the tree's shape, not its whole quad.
     material_row = material_of(in.material);
+    wet_material = in.material;
 #ifdef CUSTOM
     fill_builtins(in.origin);
     object.values = in.row_values;
@@ -3326,6 +3371,7 @@ fn fs(in: VertexOut, @builtin(front_facing) front: bool) {
     // A masked caster runs the surface's alpha, so its shadow keeps the material's holes. It tests
     // the cutoff, since a shadow map holds one depth for each pixel.
     material_row = material_of(in.material);
+    wet_material = in.material;
 #ifdef CUSTOM
     fill_builtins(in.origin);
     object.values = in.row_values;
@@ -3391,6 +3437,7 @@ fn fs(in: VertexOut, @builtin(front_facing) front: bool) {
 /// fade's dither and the relief's heights.
 fn load_cut_values(in: VertexOut) {
     material_row = material_of(in.material);
+    wet_material = in.material;
 #ifdef MAPS
     map_material = in.material;
 #endif
@@ -3645,6 +3692,7 @@ fn decal_ramp(low: f32, high: f32, x: f32) -> f32 {
 @fragment
 fn fs(in: VertexOut) -> @location(0) vec4f {
     material_row = material_of(in.material);
+    wet_material = in.material;
 #ifdef MAPS
     map_material = in.material;
 #endif

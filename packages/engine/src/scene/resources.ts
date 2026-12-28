@@ -127,6 +127,8 @@ import {
 	MATERIAL_PARAM_TRANSMISSION,
 	MATERIAL_PARAM_UV_U,
 	MATERIAL_PARAM_UV_V,
+	MATERIAL_PARAM_WETNESS,
+	MATERIAL_PARAM_WETNESS_PACKED,
 	SHADING_CUSTOM_ATTRIBUTE_SHIFT,
 	SHADING_CUSTOM_BASE_COLOR,
 	SHADING_CUSTOM_CASTER,
@@ -2050,6 +2052,44 @@ export interface DepthBias {
 }
 
 /**
+ * Wetness on a standard material: rain or water darkens porous surfaces, lowers their roughness
+ * and keeps their texture, and a water level soaks everything at or below it and damps a band
+ * above it. A surface's wetness is the greater of `amount` and the waterline band's. All materials
+ * keep their texture; the normal map keeps its relief.
+ *
+ * @category api/materials
+ */
+export interface StandardWetness {
+	/**
+	 * How wet the surface is away from any water level, from 0 (dry) to 1 (soaked). The default is
+	 * 0. Rain or a wet scene can set it at run time, and the weather add-on writes it from its look.
+	 */
+	amount?: number;
+	/**
+	 * The world height of a water surface. Every part of the material at or below it is soaked,
+	 * and the parts above it dry over `band` world units, with a noise that moves the upper edge
+	 * and leaves the water line alone. Leave it out for no water line.
+	 */
+	waterLevel?: number;
+	/**
+	 * The world units above `waterLevel` over which the damp surface dries. It must be above 0.
+	 * The default is 1.5.
+	 */
+	band?: number;
+	/**
+	 * How much water darkens the surface, from 0 (a glazed or polished surface that barely darkens)
+	 * to 1 (porous stone or bare wood). The default comes from the material itself: its roughness
+	 * times 1 minus its metalness, read per pixel after its maps.
+	 */
+	porosity?: number;
+	/**
+	 * The perceptual roughness of the soaked surface, from 0 to 1. The default is 0.16. Wet rock
+	 * and wood keep a satin film rather than a mirror, so the surface does not look plastic.
+	 */
+	roughness?: number;
+}
+
+/**
  * The values of a standard material, which `set` changes at any time.
  *
  * @category api/materials
@@ -2059,6 +2099,13 @@ export interface StandardValues extends MaterialOptions {
 	metalness?: number;
 	/** How rough the surface is, from 0 (a mirror) to 1 (fully matte). The default is 1. */
 	roughness?: number;
+	/**
+	 * Rain-wetness and a waterline band on the surface, for wet stone, wood, metal or paint beyond
+	 * the ground. See [Wetness and waterlines](../materials.md#wetness-and-waterlines). The default is
+	 * dry, with no water line. A `set` call replaces the whole object with the defaults of the
+	 * fields that it leaves out.
+	 */
+	wetness?: StandardWetness;
 	/**
 	 * The color the surface gives off without any light, in the forms that `color` takes. Its linear
 	 * components run from 0 to 65504. The default is black, which gives off nothing.
@@ -3393,12 +3440,38 @@ function checkComponents(
 }
 
 /**
+ * Throws E1217 for a wetness that is not an object, E1203 for a field that is not finite and E1108
+ * for a finite field outside its range. Call it inside `if (DEV)`.
+ */
+function checkWetness(wetness: StandardWetness, call: string): void {
+	if (typeof wetness !== 'object' || wetness === null || Array.isArray(wetness))
+		throw new EngineError(
+			'E1217',
+			`${call}() got the wetness ${JSON.stringify(wetness)}; it takes an object of amount, waterLevel, band, porosity and roughness.`,
+		);
+	if (wetness.amount !== undefined) checkNumber(call, 'wetness.amount', wetness.amount, 0, 1);
+	if (wetness.waterLevel !== undefined) checkNumber(call, 'wetness.waterLevel', wetness.waterLevel);
+	if (wetness.band !== undefined) {
+		checkFinite(call, 'wetness.band', wetness.band);
+		if (!(wetness.band > 0 && wetness.band <= F32_LIMIT))
+			throw new EngineError(
+				'E1108',
+				`${call}() got the wetness.band ${wetness.band}, which is not a number above 0 up to ${boundName(F32_LIMIT)}.`,
+			);
+	}
+	if (wetness.porosity !== undefined) checkNumber(call, 'wetness.porosity', wetness.porosity, 0, 1);
+	if (wetness.roughness !== undefined)
+		checkNumber(call, 'wetness.roughness', wetness.roughness, 0, 1);
+}
+
+/**
  * Throws, for the numbers of `values`, E1203 for one that is not finite and E1108 for a finite one
  * outside its range, and E1217 for a light map decode that the engine does not know. Call it
  * inside `if (DEV)`.
  */
 function checkValues(values: AnyValues, call: string): void {
 	checkNumbers(values, call);
+	if (values.wetness !== undefined) checkWetness(values.wetness, call);
 	const decode = (values as StandardValues).lightMapDecode;
 	if (decode !== undefined && decode !== 'srgb' && decode !== 'rgbm')
 		throw new EngineError(
@@ -3500,6 +3573,34 @@ function checkNumber(
 		);
 }
 
+/** The default world units above a water level over which wetness dries. */
+const DEFAULT_WET_BAND = 1.5;
+/** The default perceptual roughness of a soaked surface. */
+const DEFAULT_WET_ROUGHNESS = 0.16;
+
+/** A number from 0 to 1 as a byte of the wetness row's packed float. */
+function wetByte(value: number): number {
+	return Math.round(Math.min(1, Math.max(0, value)) * 255);
+}
+
+/** Writes `wetness` into material `id`'s row: its three floats, then its packed bytes. */
+function writeWetness(core: CoreMemory, id: number, wetness: StandardWetness, call: string): void {
+	const numbers = core.callValues();
+	const band = wetness.band ?? DEFAULT_WET_BAND;
+	const porosity = wetness.porosity;
+	numbers[0] = Math.min(1, Math.max(0, wetness.amount ?? 0));
+	numbers[1] = wetness.waterLevel ?? 0;
+	numbers[2] = wetness.waterLevel === undefined ? 0 : 1 / band;
+	sendValue(core, id, MATERIAL_PARAM_WETNESS, call);
+	// The first byte holds the porosity when given, the second the soaked roughness, and the
+	// third marks that the porosity comes from the surface's roughness and metalness.
+	numbers[0] =
+		(porosity === undefined ? 0 : wetByte(porosity)) +
+		wetByte(wetness.roughness ?? DEFAULT_WET_ROUGHNESS) * 256 +
+		(porosity === undefined ? 65536 : 0);
+	sendValue(core, id, MATERIAL_PARAM_WETNESS_PACKED, call);
+}
+
 /**
  * Writes the numbers of `values` that are set, and the linear colors that are given, into the
  * core's row of material `id`. The light map intensity goes to the row times the bake's scale,
@@ -3560,6 +3661,10 @@ function writeValues(
 			numbers[0] = value;
 			sendValue(core, id, MATERIAL_PARAM_ROUGHNESS, call);
 		}
+	}
+	if ('wetness' in values) {
+		const wetness = values.wetness;
+		if (wetness !== undefined) writeWetness(core, id, wetness, call);
 	}
 	if ('emissiveIntensity' in values) {
 		const value = values.emissiveIntensity;

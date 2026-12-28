@@ -105,6 +105,8 @@ import {
 	MATERIAL_PARAM_SUBSURFACE_RADIUS,
 	MATERIAL_PARAM_UV_U,
 	MATERIAL_PARAM_UV_V,
+	MATERIAL_PARAM_WETNESS,
+	MATERIAL_PARAM_WETNESS_PACKED,
 	SHADING_CUSTOM_ATTRIBUTE_SHIFT,
 	SHADING_CUSTOM_BASE_COLOR,
 	SHADING_CUSTOM_FIRST,
@@ -192,6 +194,8 @@ const WIDTHS = new Map([
 	[MATERIAL_PARAM_DECAL_FADE_START, 1],
 	[MATERIAL_PARAM_DECAL_FADE_END, 1],
 	[MATERIAL_PARAM_DECAL_EDGE_FADE, 1],
+	[MATERIAL_PARAM_WETNESS, 3],
+	[MATERIAL_PARAM_WETNESS_PACKED, 1],
 ]);
 
 // Each map row slot from the second up keeps the two rows of its own transform.
@@ -2215,6 +2219,46 @@ describe('values that set takes after creation', () => {
 		expect(pair(MATERIAL_PARAM_LIGHT_MAP_SCALE)).toEqual([0.5, 0.5]);
 		expect(pair(MATERIAL_PARAM_LIGHT_MAP_OFFSET)).toEqual([0.25, 0.75]);
 		expect(thrown(() => material.set({ lightMapRepeat: [1, Number.NaN] })).code).toBe('E1203');
+	});
+});
+
+describe('wetness on standard materials', () => {
+	test('writes the wet amount, water level, band and packed porosity and roughness', () => {
+		const { table, materials } = fakeCore();
+		const stone = materials.standard({ roughness: 0.8, wetness: { amount: 0.75 } });
+		const row = () => table[0] as number[];
+		expect(row().slice(MATERIAL_PARAM_WETNESS, MATERIAL_PARAM_WETNESS + 3)).toEqual([0.75, 0, 0]);
+		// No porosity was given, so the surface's own roughness and metalness drive it: the
+		// default soaked roughness is 0.16 (41/255), and the auto flag is set.
+		expect(row()[MATERIAL_PARAM_WETNESS_PACKED]).toBe(65536 + 41 * 256);
+		stone.set({
+			wetness: { waterLevel: -2, band: 2, porosity: 0.4, roughness: 0.25 },
+		});
+		expect(row().slice(MATERIAL_PARAM_WETNESS, MATERIAL_PARAM_WETNESS + 3)).toEqual([0, -2, 0.5]);
+		// Porosity 0.4 is 102/255, roughness 0.25 is 64/255, and the auto flag stays clear.
+		expect(row()[MATERIAL_PARAM_WETNESS_PACKED]).toBe(102 + 64 * 256);
+		// A later wetness replaces the whole object: the waterline is gone and the amount returns.
+		stone.set({ wetness: { amount: 1 } });
+		expect(row().slice(MATERIAL_PARAM_WETNESS, MATERIAL_PARAM_WETNESS + 3)).toEqual([1, 0, 0]);
+	});
+
+	test('refuses values outside the wetness ranges, and a wetness that is not an object', () => {
+		const { table, materials } = fakeCore();
+		const panel = materials.standard({ wetness: { amount: 0.5 } });
+		const before = [...(table[0] as number[])];
+		for (const [wetness, code] of [
+			[{ amount: 1.5 }, 'E1108'],
+			[{ amount: Number.NaN }, 'E1203'],
+			[{ waterLevel: Number.POSITIVE_INFINITY }, 'E1203'],
+			[{ band: 0 }, 'E1108'],
+			[{ band: -1 }, 'E1108'],
+			[{ porosity: 2 }, 'E1108'],
+			[{ roughness: -0.1 }, 'E1108'],
+		] as const) {
+			expect(thrown(() => panel.set({ wetness })).code).toBe(code);
+			expect(table[0]).toEqual(before);
+		}
+		expect(thrown(() => panel.set({ wetness: 1 as never })).code).toBe('E1217');
 	});
 });
 

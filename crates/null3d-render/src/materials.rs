@@ -3,7 +3,7 @@
 //!
 //! # Rows
 //!
-//! Each material has one row of [`MATERIAL_FLOATS`] floats, thirty-eight `vec4f`s, which the WGSL
+//! Each material has one row of [`MATERIAL_FLOATS`] floats, thirty-nine `vec4f`s, which the WGSL
 //! struct `MaterialRow` in `null3d::globals` mirrors field for field. Shaders copy the first nine
 //! into a `Material`, with the light map's least radiance beside them. Only the builds that let
 //! light through read the next two, the transmission's
@@ -17,9 +17,9 @@
 //! the layers of the transmission and thickness maps, which sample the specular slots' arrays, and
 //! the light map's least radiance divided by the bake's scale. The vec4f after it holds the file's
 //! scale of the light map's light in its first float. The
-//! last eighteen hold the texture coordinate transforms of the maps of the row slots from the
-//! second up, two for each: the base color map's two rows sit with the values that every shader
-//! reads. The [`param`] module names where each value sits. A row also holds the texture array
+//! last nineteen hold the texture coordinate transforms of the maps of the row slots from the
+//! second up, two for each, and the wetness values: the base color map's two rows sit with the
+//! values that every shader reads. The [`param`] module names where each value sits. A row also holds the texture array
 //! layer of each of its maps, which the table writes once the map's image is on the GPU, and
 //! [`NO_MAP`] until then. Where a standard material's maps share a few units of their bind group,
 //! as on WebGL2, each map's value is its unit times [`UNIT_LAYERS`], plus its layer. On WebGPU the
@@ -795,6 +795,16 @@ pub mod param {
     pub const MAP_UV_STRIDE: usize = 8;
     /// The texel of the row that [`MAP_UV`] starts at, one per `vec4f`.
     pub const MAP_UV_TEXEL: u32 = 20;
+    /// The wetness of the surface: the wet amount away from a water level, the world height of a
+    /// water surface, the inverse of the band above it over which the surface dries, and the
+    /// packed porosity and soaked roughness. The first three floats are [`WETNESS`]; the fourth is
+    /// [`WETNESS_PACKED`]. The amount and the inverse band both zero mean no wetness.
+    pub const WETNESS: usize = 152;
+    /// The fourth float of the wetness vector: three bytes, the porosity from 0 to 255 in the
+    /// first, the soaked roughness from 0 to 255 in the second, and 1 in the third when the
+    /// porosity comes from the surface's own roughness and metalness rather than the first byte.
+    /// The third byte being 0 uses the first byte as the porosity.
+    pub const WETNESS_PACKED: usize = 155;
 
     /// The float of the row that holds the transform of the map in `slot`, for a slot from 1 up
     /// ([`UV_U`] and [`UV_V`] hold slot 0's): the row that gives u, with the row that gives v 4
@@ -830,6 +840,7 @@ pub mod param {
             | DIFFUSE_TRANSMISSION_COLOR
             | SUBSURFACE_COLOR => Some(3),
             NORMAL_SCALE | CLEARCOAT_NORMAL_SCALE | LIGHT_MAP_SCALE | LIGHT_MAP_OFFSET => Some(2),
+            WETNESS => Some(3),
             OPACITY
             | ALPHA_CUTOFF
             | METALNESS
@@ -859,7 +870,8 @@ pub mod param {
             | IRIDESCENCE_THICKNESS_MAX
             | ANISOTROPY
             | ANISOTROPY_ROTATION
-            | DISPERSION => Some(1),
+            | DISPERSION
+            | WETNESS_PACKED => Some(1),
             _ => None,
         }
     }
@@ -1252,6 +1264,9 @@ const DEFAULT_ROW: [f32; MATERIAL_FLOATS] = {
     row[param::CLEARCOAT_NORMAL_SCALE] = 1.0;
     row[param::CLEARCOAT_NORMAL_SCALE + 1] = 1.0;
     row[param::SHEEN_ROUGHNESS] = 1.0;
+    // A dry surface by default: the wet amount and the inverse band are 0, and the packed bytes
+    // hold the default soaked roughness of 0.16 with the porosity taken from the surface itself.
+    row[param::WETNESS_PACKED] = 1.0 * 65536.0 + 41.0 * 256.0;
     row[param::IRIDESCENCE_IOR] = 1.3;
     row[param::IRIDESCENCE_THICKNESS_MIN] = 100.0;
     row[param::IRIDESCENCE_THICKNESS_MAX] = 400.0;
@@ -2816,6 +2831,10 @@ mod tests {
             &row[param::DIFFUSE_TRANSMISSION_COLOR..param::DIFFUSE_TRANSMISSION_COLOR + 3],
             &[1.0; 3]
         );
+        // A material starts dry, with its porosity taken from its surface and a soaked roughness
+        // near 0.16 packed in the fourth float's bytes.
+        assert_eq!(&row[param::WETNESS..param::WETNESS + 3], &[0.0; 3]);
+        assert_eq!(row[param::WETNESS_PACKED], 76_032.0);
     }
 
     #[test]
@@ -2863,6 +2882,8 @@ mod tests {
             (param::LIGHT_MAP_MIN_RADIANCE, 1),
             (param::ALPHA_COVERAGE_SHIFT, 1),
             (param::LIGHT_MAP_BAKE_SCALE, 1),
+            (param::WETNESS, 3),
+            (param::WETNESS_PACKED, 1),
         ];
         // Each map of the slots from the second up keeps the two rows of its transform apart from
         // the material's.
@@ -2884,9 +2905,10 @@ mod tests {
             assert!(start + length <= MATERIAL_FLOATS);
         }
         assert_eq!(MATERIAL_TEXELS * 16, MATERIAL_FLOATS as u32 * 4);
-        // The maps' transforms fill the row to its end, and the shader finds their block at the
-        // texel that its constant names.
-        assert_eq!(param::map_uv(ROW_MAP_SLOTS), MATERIAL_FLOATS);
+        // The maps' transforms fill the row to the wetness vector, which ends it, and the shader
+        // finds their block and the wetness at the texels that its constants name.
+        assert_eq!(param::map_uv(ROW_MAP_SLOTS), param::WETNESS);
+        assert_eq!(param::WETNESS + 4, MATERIAL_FLOATS);
         assert_eq!(param::MAP_UV_TEXEL as usize * 4, param::MAP_UV);
     }
 

@@ -67,6 +67,7 @@ Roughness and metalness.
 | `alphaCutoff` | 0 to 1 | 0.5 | With the `mask` alpha mode, the alpha below which the surface draws nothing |
 | `metalness` | 0 to 1 | 0 | 0 is a surface such as paint or plastic, and 1 is a metal |
 | `roughness` | 0 to 1 | 1 | 0 is a mirror finish with a small, sharp highlight, and 1 is dry and fully matte. See [Rough surfaces](#rough-surfaces) |
+| `wetness` | A wetness object | Dry | Rain-wetness and a waterline band on the surface. See [Wetness and waterlines](#wetness-and-waterlines) |
 | `emissive` | A [color](#color), which may go past 1 | Black | Light that the surface gives off itself, whatever the lights |
 | `emissiveIntensity` | 0 or more | 1 | The factor of the emissive color |
 | `normalScale` | Two finite numbers | `[1, 1]` | How strongly the normal map bends normals along u and v |
@@ -132,6 +133,43 @@ So give plaster, clay, bare stone and unglazed roof tiles a `roughness` near 0.9
 The model is Oren and Nayar's in Fujii's form, with an energy term after the EON paper by Portsmouth, Kutz and Hill. The tilt of the facets comes from the roughness, by the same distribution that shapes the highlight. The sun, the directional, point and spot lights use it. Area lights, ambient light and light that passes through a surface keep Lambert's law. `rough_diffuse` in [`lighting.wgsl`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/lib/lighting.wgsl) holds the formula.
 
 </details>
+
+### Wetness and waterlines
+
+`wetness` darkens and glosses any standard surface that rain touches. It also draws a waterline band where a surface meets water: walls, rocks, hulls, posts, steps and bridges as well as the ground. It takes an object:
+
+| Field | Range | Default | What it does |
+| --- | --- | --- | --- |
+| `amount` | 0 to 1 | 0 | How wet the surface is away from a water level: 0 is dry and 1 is soaked |
+| `waterLevel` | A finite world height | None | The water's height in world units. Every part of the surface at or below it is soaked, and the parts above it dry over `band`. Leave it out for no waterline |
+| `band` | Above 0 | 1.5 | The world units above `waterLevel` over which the damp surface dries. A noise in world space moves the band's upper edge and leaves the water line alone |
+| `porosity` | 0 to 1 | The surface's own | How much water darkens the surface: 0 leaves a glazed or polished surface almost unchanged, and 1 darkens a porous stone or bare wood most. Left out, the surface's roughness times 1 minus its metalness sets it at each pixel, after its maps |
+| `roughness` | 0 to 1 | 0.16 | The perceptual roughness of the soaked surface. The film is satin rather than a mirror, so wet stone and wood do not look plastic |
+
+The surface is as wet as the wetter of `amount` and the waterline's band. Wet ground follows the same law ([Wet ground](terrain.md#wet-ground)). Water in the pores sends light through the body more times before it leaves. So `baseColor` darkens by `pow(body, 0.6 × wet × porosity)`, where `body` is the color mixed 30% toward its own luminance. Dark texels therefore darken more than pale ones, the hue deepens, and the texture and normal map stay. The film lowers roughness toward `roughness`, which gives the surface changed highlights without turning it into a mirror.
+
+```ts
+const sea = 0;
+const brick = materials.standard({ map: brickMap, roughness: 0.85 });
+brick.set({ wetness: { waterLevel: sea, band: 1.5 } });
+// Rain on a wall above the water, with the same material:
+brick.set({ wetness: { amount: 0.7 } });
+```
+
+A `set` call with `wetness` replaces the whole object, and the fields that it leaves out take their defaults. To dry a surface, set `{ wetness: { amount: 0 } }`, which also removes its waterline. Every standard material takes the values, including materials loaded from a model and standard materials made with `materials.shader`: call `material.set({ wetness })` on them.
+
+[`@null3d/water`](water.md) and the terrain draw the water itself. For puddles, rain rings and a planar mirror on ground, the [weather add-on](https://github.com/null3d-engine/null3d/tree/main/examples/addons/weather) keeps its own wet surface block. The same add-on drives this standard wetness from its look: `wet.apply(material, { waterLevel, band })` writes its rain as `amount` and its darkening as `porosity`, and a later `wet.set` takes another `wet.apply` call.
+
+```ts
+import { createWetSurface } from '../../addons/weather/index';
+
+const wet = createWetSurface(ctx);
+const stone = materials.standard({ map: stoneMap, roughness: 0.9 });
+wet.apply(stone, { waterLevel: 0, band: 1.5 });
+// When the rain changes:
+wet.set({ rain: 0.4 });
+wet.apply(stone, { waterLevel: 0, band: 1.5 });
+```
 
 ## Color
 
@@ -199,7 +237,7 @@ A material with `transmission` may take `transmissionMap` and `thicknessMap` bes
 
 A mesh without a second set gives its first set to such a map.
 
-A light map adds baked light to the ambient light. A bake often places its light map on each mesh with its own scale and offset, which `lightMapOffset` and `lightMapRepeat` give; the other maps keep their coordinates. A light map's file scale takes a number of the material's row beside the map's transforms, which grew the row from 592 bytes to 608.
+A light map adds baked light to the ambient light. A bake often places its light map on each mesh with its own scale and offset, which `lightMapOffset` and `lightMapRepeat` give; the other maps keep their coordinates. A light map's file scale takes a number of the material's row beside the map's transforms, and wetness takes the last vector of 16 bytes, which puts the row at 624 bytes.
 
 A light map lights the diffuse color alone, so a metal takes nothing from it. By default, a light-mapped surface also takes the diffuse light of the environment and the probes. three.js does the same. `environmentDiffuse: false` drops that diffuse light and keeps the reflections, so the map's light does not count twice.
 

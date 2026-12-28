@@ -254,6 +254,12 @@ struct MaterialRow {
     /// `Material::uv_u` and `Material::uv_v`, in the values that every shader reads. A map whose
     /// transform is the identity reads the coordinates as the mesh gives them.
     map_uv: array<vec4f, 18>,
+    /// The wetness of the surface: the wet amount away from a water level, the world height of a
+    /// water surface, the inverse of the band above it over which the surface dries, and three
+    /// bytes packing the porosity and the soaked roughness, with a third byte marking that the
+    /// porosity comes from the surface itself. The amount and the inverse band both zero mean the
+    /// surface is dry.
+    wetness: vec4f,
 }
 
 /// The values of a material that lets light through: its row's `transmission` and `attenuation`.

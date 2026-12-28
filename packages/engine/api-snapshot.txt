@@ -3135,6 +3135,15 @@ export interface StandardValues extends MaterialOptions {
 	thickness?: number;
 	transmission?: number;
 	uvTransform?: UvTransform;
+	wetness?: StandardWetness;
+}
+
+export interface StandardWetness {
+	amount?: number;
+	band?: number;
+	porosity?: number;
+	roughness?: number;
+	waterLevel?: number;
 }
 
 export interface StarGlow {

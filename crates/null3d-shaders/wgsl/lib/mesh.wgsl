@@ -575,6 +575,9 @@ fn material_occlusion_direct(id: u32) -> f32 {
 /// up start, two texels for each.
 const MATERIAL_MAP_UV_TEXEL: u32 = 20u;
 
+/// The texel of a material's row that holds its wetness values.
+const MATERIAL_WETNESS_TEXEL: u32 = 38u;
+
 /// The two rows of a 2 x 3 matrix that places a map on the texture coordinates: the row that gives
 /// u, then the row that gives v. Each row's fourth float is a spare.
 struct MapUvRows {
@@ -591,6 +594,17 @@ fn material_map_uv(id: u32, slot: u32) -> MapUvRows {
 #else
     let at = (slot - 1u) * 2u;
     return MapUvRows(materials[id].map_uv[at], materials[id].map_uv[at + 1u]);
+#endif
+}
+
+/// The wetness of material `id`: the wet amount away from a water level, the world height of a
+/// water surface, the inverse of the band above it over which the surface dries, and the packed
+/// porosity and soaked roughness. A material that never asked for wetness reads zeroes.
+fn material_wetness(id: u32) -> vec4f {
+#ifdef WEBGL2
+    return textureLoad(materials, vec2u(MATERIAL_WETNESS_TEXEL, id), 0);
+#else
+    return materials[id].wetness;
 #endif
 }
 

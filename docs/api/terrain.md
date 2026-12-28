@@ -207,7 +207,7 @@ The splat map's weights need not add up to 1. The ground takes each as a share o
 
 `wetness` soaks the ground near water. Wet ground turns darker and smoother and keeps its hue, and its relief flattens under the film of water. Give `height`, the water's level, and `band`, the meters over which the ground dries above it. Or give `at`, a function of x and z from 0 to 1, for a stream bed or the splash of a waterfall. With both, the wetter one counts. The terrain calls `at` once for each height sample when it is made, so it costs nothing in a frame.
 
-Low texels get wet first, so the edge of the wet ground follows the stones. The add-on draws no water itself; [`@null3d/water`](water.md) does.
+Low texels get wet first, so the edge of the wet ground follows the stones. The add-on draws no water itself; [`@null3d/water`](water.md) does. Standard materials draw the same wetness on walls, rocks, hulls and posts with their own `wetness` option ([Wetness and waterlines](materials.md#wetness-and-waterlines)).
 
 <details>
 <summary>Technical details: how the maps are packed and read</summary>
