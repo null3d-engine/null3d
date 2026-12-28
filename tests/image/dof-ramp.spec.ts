@@ -9,6 +9,8 @@
 // draw a line across the post's soft edge.
 import { expect, type Page, test } from '@playwright/test';
 
+test.describe.configure({ mode: 'parallel' });
+
 const SKETCH = '/tests/pages/sketches/dof-ramp-sketch.ts';
 /** The `gpu` switch of each GPU path, and the name that the engine gives the path. */
 const TIERS = { webgpu: 'webgpu', compat: 'webgpu-compat', webgl2: 'webgl2' } as const;

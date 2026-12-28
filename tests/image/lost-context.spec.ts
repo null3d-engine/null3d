@@ -6,6 +6,8 @@ import { expect, type Page, test } from '@playwright/test';
 import { ENGINE_MODES } from '../lib/engine-checks.ts';
 import { pageResult } from '../lib/page-result.ts';
 
+test.describe.configure({ mode: 'parallel' });
+
 interface Picture {
 	error?: string;
 	failures: string[];

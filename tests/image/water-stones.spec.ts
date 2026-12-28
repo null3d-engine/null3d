@@ -19,6 +19,8 @@ import {
 } from '../pages/sketches/water-stone-scene.ts';
 import { manifestRun } from './manifest.ts';
 
+test.describe.configure({ mode: 'parallel' });
+
 const WIDTH = 960;
 const HEIGHT = 540;
 /** How strongly water bends light. */

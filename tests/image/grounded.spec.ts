@@ -9,6 +9,8 @@ import { loadResult } from '../lib/page-result.ts';
 import { failureText } from '../lib/runs.ts';
 import { manifestRun } from './manifest.ts';
 
+test.describe.configure({ mode: 'parallel' });
+
 const WIDTH = 320;
 const HEIGHT = 180;
 

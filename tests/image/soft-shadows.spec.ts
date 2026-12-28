@@ -7,6 +7,8 @@ import { expect, type Page, test } from '@playwright/test';
 import { listsSoftSun } from '../../packages/engine/src/gpu/early-builds.ts';
 import { pageResult } from '../lib/page-result.ts';
 
+test.describe.configure({ mode: 'parallel' });
+
 interface SwitchResult {
 	error?: string;
 	tier: string;

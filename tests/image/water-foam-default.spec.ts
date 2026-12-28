@@ -8,6 +8,8 @@ import { loadResult } from '../lib/page-result.ts';
 import { failureText } from '../lib/runs.ts';
 import { manifestRun } from './manifest.ts';
 
+test.describe.configure({ mode: 'parallel' });
+
 const WIDTH = 960;
 const HEIGHT = 540;
 /** Parts of the picture's width: the water right behind the stone, and the open wake after it. */

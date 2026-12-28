@@ -10,6 +10,8 @@ import { loadResult } from '../lib/page-result.ts';
 import { failureText } from '../lib/runs.ts';
 import { manifestRun } from './manifest.ts';
 
+test.describe.configure({ mode: 'parallel' });
+
 const WIDTH = 960;
 const HEIGHT = 540;
 /** The rows over the rock's outline that the bend can reach, past the outline's own soft pixels. */

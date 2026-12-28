@@ -13,6 +13,8 @@ import {
 	switchWithFilesHeld,
 } from '../lib/setting-switch.ts';
 
+test.describe.configure({ mode: 'parallel' });
+
 const PLAIN = { governor: false, contactShadowSteps: 0, bounceRays: 0, lodFade: false } as const;
 const TIERS = ['webgpu', 'compat', 'webgl2'] as const;
 

@@ -19,6 +19,8 @@ import { expect, type Page, test } from '@playwright/test';
 import { loadResult } from '../lib/page-result.ts';
 import { failureText } from '../lib/runs.ts';
 
+test.describe.configure({ mode: 'parallel' });
+
 const WIDTH = 480;
 const HEIGHT = 270;
 const SKETCH = '/tests/pages/sketches/probe-grid-reflection-sketch.ts';

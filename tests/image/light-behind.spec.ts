@@ -10,6 +10,8 @@
 import { expect, type Page, test } from '@playwright/test';
 import { type Image, imageOf } from '../lib/frame-pixels.ts';
 
+test.describe.configure({ mode: 'parallel' });
+
 const SKETCH = './sketches/light-behind-sketch.ts';
 const image = (page: Page, gpu: string, query: string) =>
 	imageOf(

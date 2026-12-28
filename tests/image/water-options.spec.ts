@@ -8,6 +8,8 @@ import { loadResult } from '../lib/page-result.ts';
 import { failureText } from '../lib/runs.ts';
 import { manifestRun } from './manifest.ts';
 
+test.describe.configure({ mode: 'parallel' });
+
 const SKETCH = '/tests/pages/sketches/water-options-sketch.ts';
 
 interface Picture {

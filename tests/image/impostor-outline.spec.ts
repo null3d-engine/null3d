@@ -7,6 +7,10 @@
 import { expect, type Page, test } from '@playwright/test';
 import { pageResult } from '../lib/page-result.ts';
 
+// Each test opens its own tree page, and on a software GPU a test takes one to nine minutes, so
+// the file's tests run in parallel to let the shard split spread them across shards.
+test.describe.configure({ mode: 'parallel' });
+
 interface Frame {
 	error?: string;
 	width: number;

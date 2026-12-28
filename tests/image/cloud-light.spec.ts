@@ -8,6 +8,8 @@
 import { expect, type Page, test } from '@playwright/test';
 import { pageResult } from '../lib/page-result.ts';
 
+test.describe.configure({ mode: 'parallel' });
+
 interface Frame {
 	error?: string;
 	pixels: string;

@@ -9,6 +9,8 @@ import { lightOf } from '../lib/bloom-dots.ts';
 import { streakOf } from '../lib/lens-tube.ts';
 import { pageResult } from '../lib/page-result.ts';
 
+test.describe.configure({ mode: 'parallel' });
+
 interface Frame {
 	error?: string;
 	pixels: string;

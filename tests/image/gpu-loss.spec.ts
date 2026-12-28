@@ -7,6 +7,8 @@ import { ENGINE_MODES } from '../lib/engine-checks.ts';
 import { pageResult } from '../lib/page-result.ts';
 import { endRoutes, routeUntilEnded } from '../lib/routes.ts';
 
+test.describe.configure({ mode: 'parallel' });
+
 interface LossResult {
 	tier: string;
 	code: string | null;

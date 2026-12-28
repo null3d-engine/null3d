@@ -4,6 +4,8 @@
 import { expect, type Page, test } from '@playwright/test';
 import { type Image, imageOf } from '../lib/frame-pixels.ts';
 
+test.describe.configure({ mode: 'parallel' });
+
 const SKETCH = './sketches/shadow-only-sketch.ts';
 /** The least change of a pixel, from 0 to 1, that counts as the boxes' color or their shadow. */
 const CHANGE = 0.06;
