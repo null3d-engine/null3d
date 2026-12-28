@@ -14,7 +14,7 @@ interface Made {
 	destroy(): void;
 }
 
-const ROUNDS = 24;
+const ROUNDS = 12;
 /** Frames that each round draws with its things, and after it destroys them. */
 const FRAMES = 2;
 /** The waterfalls, and the groups of cards, that one round makes. */

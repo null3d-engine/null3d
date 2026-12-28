@@ -118,7 +118,7 @@ function kept(before: Pixels, after: Pixels, from: number, to: number): number {
 
 for (const tier of TIERS) {
 	test(`a surface's sky normal lights the sky's light alone on ${tier}`, async ({ page }) => {
-		test.setTimeout(300_000);
+		test.setTimeout(240_000);
 		const sky = (normal: string, light: string) =>
 			draw(page, tier, `normal=${normal}&sky=${light}`);
 		const plain = await sky('plain', 'hemisphere');
@@ -153,7 +153,7 @@ for (const tier of TIERS) {
 	});
 
 	test(`the shade of small cracks holds in the sun's light on ${tier}`, async ({ page }) => {
-		test.setTimeout(300_000);
+		test.setTimeout(240_000);
 		const sun = (normal: string) => draw(page, tier, `normal=${normal}&sky=sun`);
 		for (const [plain, prefix] of [
 			[await sun('plain'), ''],
@@ -195,7 +195,7 @@ for (const tier of TIERS) {
 	});
 
 	test(`small cracks shade every lamp and no other light on ${tier}`, async ({ page }) => {
-		test.setTimeout(300_000);
+		test.setTimeout(240_000);
 		const lit = (normal: string, light: string) =>
 			draw(page, tier, `normal=${normal}&sky=${light}`);
 		for (const lamp of ['point', 'spot', 'area', 'fill']) {
@@ -221,7 +221,7 @@ for (const tier of TIERS) {
 	});
 
 	test(`the shade of a pale corner turns warm on ${tier}`, async ({ page }) => {
-		test.setTimeout(300_000);
+		test.setTimeout(240_000);
 		// Light bounces between the walls of a cream corner, and each bounce takes their color. The
 		// even light and the light of a room around the sphere must both do so.
 		for (const sky of ['ambient', 'room']) {
@@ -248,7 +248,7 @@ for (const tier of TIERS) {
 	test(`the warm shade lights no reflection and no leaf from behind on ${tier}`, async ({
 		page,
 	}) => {
-		test.setTimeout(300_000);
+		test.setTimeout(240_000);
 		// A green surface sends back no red or blue of its own. Its red and blue are the reflection,
 		// and the white light through a leaf, and a black surface shows the same.
 		for (const normal of ['dark', 'leaf']) {
@@ -271,7 +271,7 @@ for (const tier of TIERS) {
 	test(`the bounce light of the screen takes the place of the warm shade on ${tier}`, async ({
 		page,
 	}) => {
-		test.setTimeout(300_000);
+		test.setTimeout(240_000);
 		// The screen's bounce light holds the light between two surfaces already. A black wall sends
 		// none, so beside it a pale floor keeps its plain shade alone.
 		const floor = (query = '') => draw(page, tier, `hook=wall&tone=none${query}`);
@@ -288,7 +288,7 @@ for (const tier of TIERS) {
 	test(`a surface's occlusion joins ambient occlusion by the smaller on ${tier}`, async ({
 		page,
 	}) => {
-		test.setTimeout(300_000);
+		test.setTimeout(240_000);
 		const room = (occlusion: string, ao = 'on') =>
 			draw(page, tier, `hook=occlusion&occlusion=${occlusion}&ao=${ao}`);
 		const plain = await room('plain');
@@ -312,7 +312,7 @@ for (const tier of TIERS) {
 	test(`the light that passes through a surface takes a color of its own on ${tier}`, async ({
 		page,
 	}) => {
-		test.setTimeout(300_000);
+		test.setTimeout(240_000);
 		for (const glass of ['clear', 'rough', 'thick']) {
 			const pass = (color: string) => draw(page, tier, `hook=pass&glass=${glass}&color=${color}`);
 			const plain = await pass('plain');

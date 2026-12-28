@@ -20,9 +20,9 @@ for (const gpu of ['webgpu', 'webgl2'] as const)
 		test(`making and destroying ${addon} again and again keeps the memory flat, on ${gpu}`, async ({
 			page,
 		}) => {
-			test.setTimeout(540_000);
+			test.setTimeout(180_000);
 			await page.goto(`addon-memory.html?gpu=${gpu}&addon=${addon}`);
-			const result = await pageResult<MemoryResult>(page, 480_000);
+			const result = await pageResult<MemoryResult>(page, 180_000);
 			expect(result.error).toBeUndefined();
 			expect(result.meshes.length).toBeGreaterThan(WARM_ROUNDS * 2);
 			for (const bytes of [result.meshes, result.textures]) {

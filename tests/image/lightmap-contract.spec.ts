@@ -61,10 +61,10 @@ const MOST_SHARE_ERROR = 0.02;
 
 for (const { gpu, tier } of PATHS) {
 	test(`a light map draws the live light on ${tier}`, async ({ page }) => {
-		test.setTimeout(300_000);
+		test.setTimeout(180_000);
 		await page.setViewportSize({ width: 800, height: 600 });
 		await page.goto(`lightmap-contract.html?gpu=${gpu}&preset=high&prepass=off`);
-		const result = await pageResult<LightMapContractResult>(page, 240_000);
+		const result = await pageResult<LightMapContractResult>(page, 180_000);
 		expect(result.error).toBeUndefined();
 		expect(result.failures).toEqual([]);
 		expect(result.tier).toBe(tier);
@@ -82,10 +82,10 @@ for (const { gpu, tier } of PATHS) {
 	test(`a rough surface is brighter from the lamp's side than its light map on ${tier}`, async ({
 		page,
 	}) => {
-		test.setTimeout(300_000);
+		test.setTimeout(180_000);
 		await page.setViewportSize({ width: 800, height: 600 });
 		await page.goto(`lightmap-contract.html?gpu=${gpu}&preset=high&prepass=off&rough`);
-		const result = await pageResult<RoughResult>(page, 240_000);
+		const result = await pageResult<RoughResult>(page, 180_000);
 		expect(result.error).toBeUndefined();
 		expect(result.failures).toEqual([]);
 		expect(result.tier).toBe(tier);

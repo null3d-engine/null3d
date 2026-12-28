@@ -92,7 +92,7 @@ interface LiveFrame {
 async function live(page: Page, direct: 'on' | 'off', sketch: string): Promise<LiveFrame> {
 	const query = `gpu=webgpu&preset=high&direct=${direct}&sketch=${encodeURIComponent(sketch)}`;
 	await page.goto(`late-draws.html?${query}`);
-	const frame = await pageResult<LiveFrame>(page, 120_000);
+	const frame = await pageResult<LiveFrame>(page, 90_000);
 	expect(frame.error).toBeUndefined();
 	expect(frame.errors).toEqual([]);
 	// The switch must have forced the path each run measured the other against.
@@ -134,10 +134,8 @@ async function expectSameFrame(page: Page, address: string): Promise<void> {
 }
 
 test('the direct and indirect draw paths draw the same frame', async ({ page }) => {
-	// The test draws two held frames, and each may take its own wait of 120 seconds on a software
-	// GPU: the default minute of a test cuts the first of them short, so a slow page fails as a
-	// timeout instead of as a difference.
-	test.setTimeout(300_000);
+	// The test draws two held frames, each with a 120-second wait on a software GPU.
+	test.setTimeout(240_000);
 	await expectSameFrame(page, PAGE);
 });
 
@@ -145,14 +143,14 @@ test('a feature-instance draw draws the same frame on both paths', async ({ page
 	// The probe may choose the direct path on this device, and the builder takes the indirect one
 	// for the session because the draw's count comes from GPU memory (D-174, D-229). Both runs
 	// must draw one picture, so the routing is visible here.
-	test.setTimeout(300_000);
+	test.setTimeout(240_000);
 	await expectSameFrame(page, FEATURE_PAGE);
 });
 
 test('a feature-instance draw that arrives late draws the same frame on both paths', async ({
 	page,
 }) => {
-	test.setTimeout(300_000);
+	test.setTimeout(2 * 90_000);
 	const direct = columns(await live(page, 'on', LATE_DRAW), 0, 1);
 	expectSame(direct, columns(await live(page, 'off', LATE_DRAW), 0, 1));
 	let blue = 0;
@@ -163,7 +161,7 @@ test('a feature-instance draw that arrives late draws the same frame on both pat
 test('grass, cards and particles that arrive late draw the same frame on both paths', async ({
 	page,
 }) => {
-	test.setTimeout(400_000);
+	test.setTimeout(3 * 90_000);
 	const direct = await live(page, 'on', LATE_SCENE);
 	const indirect = await live(page, 'off', LATE_SCENE);
 	const bare = await live(page, 'on', `${LATE_SCENE}?bare=1`);

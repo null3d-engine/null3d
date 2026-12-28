@@ -224,7 +224,7 @@ for (const direct of ['on', 'off'])
 		browserName,
 	}) => {
 		test.skip(browserName !== 'chromium', 'the draw path switch is for WebGPU');
-		test.setTimeout(600_000);
+		test.setTimeout(300_000);
 		const ends: string[] = [];
 		for (const mib of MESH_MIB) {
 			const { ok, error } = await holdOnce(page, {
@@ -267,7 +267,7 @@ for (const [name, path] of [
 			browserName !== 'chromium' || info.project.name !== 'chrome-real-gpu',
 			'the scene takes minutes to draw on a software GPU',
 		);
-		test.setTimeout(600_000);
+		test.setTimeout(300_000);
 		// The page keeps each memory that the engine makes, so the test can read how far it grew. A
 		// memory never shrinks, so its size is the most that the engine held.
 		await page.addInitScript(() => {

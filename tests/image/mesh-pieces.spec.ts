@@ -48,9 +48,9 @@ for (const scene of SCENES)
 		test(`copies that cull their mesh's pieces draw the whole mesh's picture in ${scene.name} on ${path.name}`, async ({
 			page,
 		}) => {
-			test.setTimeout(420_000);
+			test.setTimeout(240_000);
 			await page.goto(`mesh-pieces.html?${path.query}${scene.query}`);
-			const result = await pageResult<PiecesResult>(page, 360_000);
+			const result = await pageResult<PiecesResult>(page, 200_000);
 			console.log(`mesh pieces in ${scene.name} on ${path.name}: ${JSON.stringify(result)}`);
 			expect(result.error).toBeUndefined();
 			expect(result.tier).toBe(path.tier);
