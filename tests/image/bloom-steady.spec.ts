@@ -177,9 +177,9 @@ for (const gpu of ['webgpu', 'compat', 'webgl2'])
 		[
 			'at a scale below the whole view',
 			[
-				{ rows: 1080, scale: 1 },
-				{ rows: 1080, scale: 0.75 },
-				{ rows: 2160, scale: 0.75 },
+				{ rows: SOFTWARE_GPU ? 540 : 1080, scale: 1 },
+				{ rows: SOFTWARE_GPU ? 540 : 1080, scale: 0.75 },
+				{ rows: SOFTWARE_GPU ? 1080 : 2160, scale: 0.75 },
 			],
 		],
 	] as const)
@@ -195,7 +195,7 @@ for (const gpu of ['webgpu', 'compat', 'webgl2'])
 					);
 					found.push({ rows, scale, ...spread });
 				}
-				const usual = found.find(({ rows }) => rows === 1080)!;
+				const usual = found[0]!;
 				for (const { rows, scale, shares, whole } of found) {
 					expect
 						.soft(whole / usual.whole, `the glow's light at ${rows} rows and a scale of ${scale}`)
