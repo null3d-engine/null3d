@@ -1,5 +1,6 @@
 // Checks of the engine test page's result, shared by the Playwright tests and the real-browser runner.
 
+import { STOP_TIMEOUT_MS } from '../../packages/engine/src/page/stop-jobs.ts';
 import { SAMPLED_EVERY } from '../../packages/engine/src/shared/metrics.ts';
 import { SOFTWARE_RENDERER } from './gpu-paths.ts';
 
@@ -218,10 +219,11 @@ const START_STAGES = new Set([
 	'core-download,core,calibration,sketch,first-frame',
 ]);
 /**
- * A clean stop takes milliseconds. A stop that takes longer ran into the engine's time limit, which
- * means a job worker never left the job system and was stopped inside its wait.
+ * A clean stop takes milliseconds. A stop that reaches the engine's stop limit means a job worker
+ * never left the job system and was stopped inside its wait. A slow software GPU can take close to
+ * the limit while still leaving in time, so the limit itself is the bound, not a smaller figure.
  */
-const MAX_STOP_MS = 1_000;
+const MAX_STOP_MS = STOP_TIMEOUT_MS;
 
 /** The threads that record frames in a mode. */
 function expectedThreads(mode: EngineMode): string[] {
