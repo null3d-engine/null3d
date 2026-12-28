@@ -232,12 +232,6 @@ const CREEK_SCALE_SIZE = [320, 279] as const;
  */
 const CREEK_WATER_SIZE = [640, 360] as const;
 /**
- * The lighting kinds the Creek pictures do not use, left out of their shaders on SwiftShader so
- * the software GPU compiles and draws fewer variants. The real GPU draws the full scene.
- */
-const CREEK_SOFTWARE_LEAVE_OUT = 'leave-out=area_lights,screen_reflections,shadow_catcher';
-
-/**
  * The volumetric fog: the sun's rays between the pillars, and the street lamps' cones at night with
  * the shadow of the box under the middle lamp, each beside the same fog with its sun glow alone, on
  * every tier. With Medium's coarse grid, which compatibility mode draws at most, every tier must
@@ -3593,6 +3587,11 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 	// to four pixels each. It happens with a standard material as well, and never without the leaves.
 	// WebGPU and WebGL2 drew the same bytes in 60 loads each. The cause is likely the culling shader,
 	// which keeps the rows in an order that changes.
+	// The software GPU compiles and draws the scene's full lighting slowly in all five thread modes,
+	// so on SwiftShader it takes the light preset and leaves out the lighting kinds that this scene
+	// does not use: area lights, local lights, probes, screen-space light and reflections, and the
+	// shadow catcher. The sky environment and the sun stay, so the leaves, water and ground draw as
+	// they do elsewhere. Its references show the scene with these switches.
 	{
 		name: 'settling-leaves',
 		sketch: 'tests/pages/sketches/settling-leaves-sketch.ts',
@@ -3600,6 +3599,10 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		size: [480, 270],
 		modes: ALL_MODES,
 		modeRounding: { compat: 8 },
+		swiftShaderSwitches: [
+			'preset=low',
+			'leave-out=area_lights,local_lights,probes,screen_light,screen_reflections,shadow_catcher',
+		],
 		timeoutSeconds: 180,
 	},
 	{
@@ -4468,8 +4471,9 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 			},
 		}),
 	),
-	// Each demo in examples/, held at the demo's time. A showcase scene draws its Low preset on
-	// SwiftShader, which keeps the software GPU's run short, and its full look everywhere else.
+	// Each demo in examples/, held at the demo's time. The owner ruled that CI's software GPU skips
+	// the showcase demos: their scenes are too heavy for it, and the smaller demos cover the engine's
+	// features. Every other environment, including the real GPU, draws the showcase scenes in full.
 	...DEMOS.map((demo): ImageTest => {
 		const switches = [
 			...(demo.largeWorld ? ['largeWorld'] : []),
@@ -4514,7 +4518,8 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 			...(demo.name === 'skyway' && {
 				deviceTolerance: { threshold: 0.1, maxDiffRatio: 0.017 },
 			}),
-			...(demo.group === 'Showcase' && { swiftShaderSwitches: ['preset=low'] }),
+			...(demo.group === 'Showcase' && { notOnSwiftShader: true as const }),
+			...(demo.swiftShaderSwitches && { swiftShaderSwitches: demo.swiftShaderSwitches }),
 			// The hero shadow is fine detail on one object, so its demo draws larger than the
 			// other demos, where the tile size's difference shows.
 			...(demo.name === 'hero-shadow' && { size: HERO_SIZE }),
@@ -4546,8 +4551,9 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		hold: 9,
 		tiers: ['webgl2'],
 		switches: ['hdr=off'],
-		swiftShaderSwitches: ['preset=low'],
 		expect: { hdr: false },
+		// The showcase scenes are not drawn on CI's software GPU (owner ruling, 29 Dec).
+		notOnSwiftShader: true,
 		timeoutSeconds: 600,
 		// Firefox on Linux skips this picture, and the fault is the wind field's reader rather than
 		// the browser's limit. In drawn run 43346825811 the same page with the send's strength at
@@ -4568,7 +4574,8 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		sketch: 'examples/showcase/creek/sketch.ts?render-scale=0.75',
 		size: CREEK_SCALE_SIZE,
 		hold: 0.5,
-		swiftShaderSwitches: ['preset=low', CREEK_SOFTWARE_LEAVE_OUT],
+		// The showcase scenes are not drawn on CI's software GPU (owner ruling, 29 Dec).
+		notOnSwiftShader: true,
 		timeoutSeconds: 300,
 	},
 	{
@@ -4576,7 +4583,8 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		sketch: 'examples/showcase/creek/sketch.ts?render-scale=0.75',
 		size: CREEK_SCALE_SIZE,
 		hold: 17,
-		swiftShaderSwitches: ['preset=low', CREEK_SOFTWARE_LEAVE_OUT],
+		// The showcase scenes are not drawn on CI's software GPU (owner ruling, 29 Dec).
+		notOnSwiftShader: true,
 		timeoutSeconds: 300,
 	},
 	// The Creek's water from just above the stream, looking along it, so its surface fills the
@@ -4587,7 +4595,8 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		sketch: 'examples/showcase/creek/sketch.ts?water-close',
 		size: CREEK_WATER_SIZE,
 		hold: 0.5,
-		swiftShaderSwitches: ['preset=low', CREEK_SOFTWARE_LEAVE_OUT],
+		// The showcase scenes are not drawn on CI's software GPU (owner ruling, 29 Dec).
+		notOnSwiftShader: true,
 		timeoutSeconds: 300,
 	},
 	// The hero demo at both tile sizes. The car stands in the same place and its shadow falls the

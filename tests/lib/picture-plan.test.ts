@@ -22,6 +22,10 @@ const WEBGPU_TIERS: readonly Tier[] = ['webgpu', 'compat'];
 const drawnRuns = (tests: readonly ImageTest[]) =>
 	plannedRuns(tests).filter((run) => drawsIn(run, SWIFTSHADER));
 const DRAWN = drawnRuns(IMAGE_TESTS);
+/** The manifest's tests that CI's software GPU may draw, without those the owner keeps off it. */
+const ELIGIBLE = new Set(
+	IMAGE_TESTS.filter((test) => !test.notOnSwiftShader).map(({ name }) => name),
+);
 const draws = (runs: typeof DRAWN, test: string, tier: Tier) =>
 	runs.some((run) => run.test === test && run.tier === tier);
 const byName = new Map(IMAGE_TESTS.map((test) => [test.name, test]));
@@ -42,7 +46,7 @@ function scenes(tests: readonly ImageTest[]): Map<string, ImageTest[]> {
 function gaps(tests: readonly ImageTest[]): string[] {
 	const runs = drawnRuns(tests);
 	const missing: string[] = [];
-	for (const [scene, all] of scenes(tests))
+	for (const [scene, all] of scenes(tests.filter((test) => !test.notOnSwiftShader)))
 		for (const tier of WEBGPU_TIERS) {
 			const here = all.filter((test) => tiersOf(test).includes(tier));
 			const drawn = here.filter((test) => draws(runs, test.name, tier));
@@ -64,13 +68,29 @@ describe("the pictures that CI's software GPU draws", () => {
 	it('hold every test, in each thread mode that it lists', () => {
 		const drawn = new Set(DRAWN.map((run) => `${run.test} ${run.mode?.name}`));
 		expect(
-			IMAGE_RUNS.map((run) => `${run.test} ${run.mode?.name}`).filter((run) => !drawn.has(run)),
+			IMAGE_RUNS.filter((run) => ELIGIBLE.has(run.test))
+				.map((run) => `${run.test} ${run.mode?.name}`)
+				.filter((run) => !drawn.has(run)),
 		).toEqual([]);
 	});
 
 	it('hold every WebGL2 run of the manifest', () => {
-		const all = IMAGE_RUNS.filter((run) => run.tier === 'webgl2');
+		const all = IMAGE_RUNS.filter((run) => run.tier === 'webgl2' && ELIGIBLE.has(run.test));
 		expect(DRAWN.filter((run) => run.tier === 'webgl2')).toHaveLength(all.length);
+	});
+
+	it('leaves a test marked notOnSwiftShader out of CI and keeps its runs for the real GPU', () => {
+		const kept: ImageTest = {
+			name: 'fog-kept',
+			sketch: 'sketches/fog.ts?kept',
+			hold: 1,
+			notOnSwiftShader: true,
+		};
+		const tests = [kept];
+		const runs = plannedRuns(tests);
+		expect(runs.length).toBe(tiersOf(kept).length);
+		expect(runs.every((run) => run.notOnSwiftShader === true)).toBe(true);
+		expect(drawnRuns(tests)).toEqual([]);
 	});
 
 	it('show each scene, each option value and each scene without the option on each WebGPU tier', () => {

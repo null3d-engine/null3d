@@ -7,8 +7,9 @@
 import { expect, type Page, test } from '@playwright/test';
 import { pageResult } from '../lib/page-result.ts';
 
-// Each test opens its own tree page, and on a software GPU a test takes one to nine minutes, so
-// the file's tests run in parallel to let the shard split spread them across shards.
+// Each page draws one card or its mesh, which takes several seconds on a software GPU. The cases
+// split across tests so no test opens many pages, and the tests run in parallel so the shard split
+// can spread them.
 test.describe.configure({ mode: 'parallel' });
 
 interface Frame {
@@ -19,7 +20,7 @@ interface Frame {
 }
 
 /** The longest that one page may take to draw its image, for a slow software GPU. */
-const PAGE_MS = 180_000;
+const PAGE_WAIT_MS = 120_000;
 /** The most lone pixels that a card may show, as a share of the pixels that it covers. */
 const MOST_DOTS = 0.01;
 /** The most of the shadow that may differ from the mesh's own, as a share of it. */
@@ -107,7 +108,7 @@ async function drawn(page: Page, gpu: string, switches: string) {
 	await page.goto(
 		`/tests/pages/image.html?gpu=${gpu}&hold=0&preset=high&size=320x240&sketch=${sketch}`,
 	);
-	const frame = await pageResult<Frame>(page, PAGE_MS);
+	const frame = await pageResult<Frame>(page, PAGE_WAIT_MS);
 	expect(frame.error).toBeUndefined();
 	const pixels = Buffer.from(frame.pixels, 'base64');
 	return { pixels, width: frame.width, height: frame.height };
@@ -232,36 +233,52 @@ function differs(a: Shown, b: Shown): number {
 	return count / b.covered;
 }
 
+/** Steps from `from` to `to`, both included, so a sweep shares its meeting angle between halves. */
+const stepsBetween = (from: number, to: number) =>
+	Array.from({ length: to - from + 1 }, (_, k) => from + k);
+
+/** Sets the test's limit to its count of pages times the wait for one. */
+function limitToPages(pages: number) {
+	test.setTimeout(PAGE_WAIT_MS * pages);
+}
+
 for (const gpu of ['webgpu', 'compat', 'webgl2']) {
-	test(`impostor-outline: a card has one clean edge at every angle on ${gpu}`, async ({ page }) => {
-		test.setTimeout(PAGE_MS * 3);
-		let most = 0;
-		let short = 0;
-		for (const shape of ['slim', 'cone', 'flat']) {
-			const said: string[] = [];
-			for (let el = 0; el <= 88; el += 11) {
-				const card = await shown(page, gpu, `shape=${shape}&el=${el}&az=33`);
-				const mesh = await shown(page, gpu, `shape=${shape}&el=${el}&az=33&as=mesh`);
-				most = Math.max(most, card.dots);
-				if (el <= STANDS) short = Math.max(short, mesh.foot - card.foot);
-				const off = differs(card, mesh);
-				said.push(
-					`${el}: ${(100 * card.dots).toFixed(1)}/${(100 * off).toFixed(0)}/${(card.covered / mesh.covered).toFixed(2)}`,
-				);
-				// A slim tree differs little between its views, so its card must be the mesh's shape.
-				if (shape === 'slim') expect(off).toBeLessThan(0.12);
-			}
-			console.log(`OUTLINE ${gpu} ${shape}: dots %/off mesh %/cover ${said.join(', ')}`);
-		}
-		console.log(`OUTLINE ${gpu} feet: ${short} pixels short`);
-		expect(most).toBeLessThan(MOST_DOTS);
-		expect(short).toBeLessThanOrEqual(MOST_SHORT);
-	});
+	for (const shape of ['slim', 'cone', 'flat'])
+		for (const [part, elevations] of [
+			['low', [0, 11, 22, 33, 44]],
+			['high', [55, 66, 77, 88]],
+		] as const)
+			test(`impostor-outline: a card has one clean edge at ${part} angles on the ${shape} shape on ${gpu}`, async ({
+				page,
+			}) => {
+				limitToPages(elevations.length * 2);
+				let most = 0;
+				let short = 0;
+				const said: string[] = [];
+				for (const el of elevations) {
+					const card = await shown(page, gpu, `shape=${shape}&el=${el}&az=33`);
+					const mesh = await shown(page, gpu, `shape=${shape}&el=${el}&az=33&as=mesh`);
+					most = Math.max(most, card.dots);
+					if (el <= STANDS) short = Math.max(short, mesh.foot - card.foot);
+					const off = differs(card, mesh);
+					said.push(
+						`${el}: ${(100 * card.dots).toFixed(1)}/${(100 * off).toFixed(0)}/${(card.covered / mesh.covered).toFixed(2)}`,
+					);
+					// A slim tree differs little between its views, so its card must be the mesh's shape.
+					if (shape === 'slim') expect(off).toBeLessThan(0.12);
+				}
+				console.log(`OUTLINE ${gpu} ${shape} ${part}: dots %/off mesh %/cover ${said.join(', ')}`);
+				expect(most).toBeLessThan(MOST_DOTS);
+				if (part === 'low') {
+					console.log(`OUTLINE ${gpu} ${shape} feet: ${short} pixels short`);
+					expect(short).toBeLessThanOrEqual(MOST_SHORT);
+				}
+			});
 
 	test(`impostor-outline: more views stand a thin trunk on the ground on ${gpu}`, async ({
 		page,
 	}) => {
-		test.setTimeout(PAGE_MS);
+		limitToPages(4);
 		for (const el of [22, 33]) {
 			const card = await shown(page, gpu, `shape=flat&views=49&el=${el}&az=33`);
 			const mesh = await shown(page, gpu, `shape=flat&el=${el}&az=33&as=mesh`);
@@ -271,41 +288,88 @@ for (const gpu of ['webgpu', 'compat', 'webgl2']) {
 		}
 	});
 
-	test(`impostor-outline: a card's edge moves with the camera on ${gpu}`, async ({ page }) => {
-		test.setTimeout(PAGE_MS * 3);
-		for (const [way, angles] of [
-			['climb', (step: number) => `el=${10 + step}&az=33`],
-			['turn', (step: number) => `el=20&az=${step}`],
-		] as const) {
+	for (const sweep of [
+		{
+			name: 'climbing 10 to 20 degrees',
+			steps: stepsBetween(0, 10),
+			angle: (step: number) => `el=${10 + step}&az=33`,
+		},
+		{
+			name: 'climbing 20 to 30 degrees',
+			steps: stepsBetween(10, 20),
+			angle: (step: number) => `el=${10 + step}&az=33`,
+		},
+		{
+			name: 'turning 0 to 10 degrees',
+			steps: stepsBetween(0, 10),
+			angle: (step: number) => `el=20&az=${step}`,
+		},
+		{
+			name: 'turning 10 to 20 degrees',
+			steps: stepsBetween(10, 20),
+			angle: (step: number) => `el=20&az=${step}`,
+		},
+	])
+		test(`impostor-outline: a card's edge moves with the camera while ${sweep.name} on ${gpu}`, async ({
+			page,
+		}) => {
+			limitToPages(sweep.steps.length);
 			let most = 0;
 			let before: Shown | undefined;
-			for (let step = 0; step <= 20; step++) {
-				const card = await shown(page, gpu, `shape=flat&${angles(step)}`);
+			for (const step of sweep.steps) {
+				const card = await shown(page, gpu, `shape=flat&${sweep.angle(step)}`);
 				if (before) most = Math.max(most, differs(card, before));
 				before = card;
 			}
-			console.log(`OUTLINE ${gpu} ${way}: ${(100 * most).toFixed(1)}% changes in one degree`);
+			console.log(
+				`OUTLINE ${gpu} ${sweep.name}: ${(100 * most).toFixed(1)}% changes in one degree`,
+			);
 			expect(most).toBeLessThan(MOST_CHANGE);
-		}
-	});
+		});
 
-	test(`impostor-outline: a card's light has no seam from any side on ${gpu}`, async ({ page }) => {
-		test.setTimeout(PAGE_MS * 3);
-		const said: string[] = [];
-		let most = 0;
-		for (let az = 0; az < 360; az += 30)
-			for (const el of [12, 40]) {
+	for (const el of [12, 40])
+		test(`impostor-outline: a card's light has no seam from any side at ${el} degrees on ${gpu}`, async ({
+			page,
+		}) => {
+			limitToPages(12 + (el === 12 ? 1 : 0));
+			const said: string[] = [];
+			let most = 0;
+			for (let az = 0; az < 360; az += 30) {
 				const share = await seams(page, gpu, `shape=slim&el=${el}&az=${az + 7}`);
 				said.push((100 * share).toFixed(2));
 				most = Math.max(most, share);
 			}
-		const mesh = await seams(page, gpu, 'shape=slim&el=12&az=187&as=mesh');
-		console.log(`OUTLINE ${gpu} seams %: ${said.join(' ')}, mesh ${(100 * mesh).toFixed(2)}`);
-		expect(most).toBeLessThan(MOST_SEAM);
+			if (el === 12) {
+				const mesh = await seams(page, gpu, 'shape=slim&el=12&az=187&as=mesh');
+				console.log(`OUTLINE ${gpu} seams %: ${said.join(' ')}, mesh ${(100 * mesh).toFixed(2)}`);
+			} else console.log(`OUTLINE ${gpu} seams %: ${said.join(' ')}`);
+			expect(most).toBeLessThan(MOST_SEAM);
+		});
+
+	test(`impostor-outline: a card's light falls as on its mesh between views on the slim and cone shapes on ${gpu}`, async ({
+		page,
+	}) => {
+		limitToPages(12);
+		const between = [
+			[12, 40],
+			[12, 220],
+			[40, 130],
+		];
+		for (const shape of ['slim', 'cone']) {
+			const off: number[] = [];
+			for (const [el, az] of between)
+				off.push(await lightOff(page, gpu, `shape=${shape}&el=${el}&az=${az}`));
+			console.log(
+				`OUTLINE ${gpu} light off the mesh's: ${off.map((o) => `${shape} ${o.toFixed(1)}`).join(', ')}, limit ${MOST_LIGHT}`,
+			);
+			expect(Math.max(...off)).toBeLessThan(MOST_LIGHT);
+		}
 	});
 
-	test(`impostor-outline: a card's light falls as on its mesh on ${gpu}`, async ({ page }) => {
-		test.setTimeout(PAGE_MS * 3);
+	test(`impostor-outline: a card's light falls as on its mesh on the flat shape on ${gpu}`, async ({
+		page,
+	}) => {
+		limitToPages(12);
 		const between = [
 			[12, 40],
 			[12, 220],
@@ -316,27 +380,25 @@ for (const gpu of ['webgpu', 'compat', 'webgl2']) {
 			[0, 270],
 			[45, 90],
 		];
-		for (const [shape, angles, limit] of [
-			['slim', between, MOST_LIGHT],
-			['cone', between, MOST_LIGHT],
-			['flat', baked, MOST_LIGHT],
-			['flat', between, MOST_LIGHT_FLAT],
+		for (const [angles, limit] of [
+			[baked, MOST_LIGHT],
+			[between, MOST_LIGHT_FLAT],
 		] as const) {
 			const off: number[] = [];
 			for (const [el, az] of angles)
-				off.push(await lightOff(page, gpu, `shape=${shape}&el=${el}&az=${az}`));
+				off.push(await lightOff(page, gpu, `shape=flat&el=${el}&az=${az}`));
 			console.log(
-				`OUTLINE ${gpu} light off the mesh's: ${off.map((o) => `${shape} ${o.toFixed(1)}`).join(', ')}, limit ${limit}`,
+				`OUTLINE ${gpu} light off the mesh's: ${off.map((o) => `flat ${o.toFixed(1)}`).join(', ')}, limit ${limit}`,
 			);
-			expect.soft(Math.max(...off)).toBeLessThan(limit);
+			expect(Math.max(...off)).toBeLessThan(limit);
 		}
 	});
 
-	test(`impostor-outline: a crown of loose leaves is as full as its mesh on ${gpu}`, async ({
-		page,
-	}) => {
-		test.setTimeout(PAGE_MS * 3);
-		for (const el of [2, 9, 17, 25]) {
+	for (const el of [2, 9, 17, 25])
+		test(`impostor-outline: a crown of loose leaves is as full as its mesh at ${el} degrees above on ${gpu}`, async ({
+			page,
+		}) => {
+			limitToPages(10);
 			let card = 0;
 			let mesh = 0;
 			for (let az = 7; az < 360; az += 72) {
@@ -345,9 +407,14 @@ for (const gpu of ['webgpu', 'compat', 'webgl2']) {
 				mesh += await area(page, gpu, `${view}&as=mesh`);
 			}
 			console.log(`OUTLINE ${gpu} leafy at ${el}: cover ${(card / mesh).toFixed(3)}`);
-			expect.soft(Math.abs(card / mesh - 1)).toBeLessThan(MOST_COVER);
-		}
-		for (const tall of [20, 40, 80]) {
+			expect(Math.abs(card / mesh - 1)).toBeLessThan(MOST_COVER);
+		});
+
+	for (const tall of [20, 40, 80])
+		test(`impostor-outline: a crown of loose leaves is as full as its mesh at ${tall} pixels tall on ${gpu}`, async ({
+			page,
+		}) => {
+			limitToPages(10);
 			let card = 0;
 			let mesh = 0;
 			for (let az = 7; az < 360; az += 72) {
@@ -357,17 +424,18 @@ for (const gpu of ['webgpu', 'compat', 'webgl2']) {
 			}
 			console.log(`OUTLINE ${gpu} leafy ${tall} pixels tall: cover ${(card / mesh).toFixed(3)}`);
 			const most = tall < 40 ? (MOST_COVER_SMALL[gpu] as number) : MOST_COVER;
-			expect.soft(Math.abs(card / mesh - 1)).toBeLessThan(most);
-		}
-	});
+			expect(Math.abs(card / mesh - 1)).toBeLessThan(most);
+		});
 
-	test(`impostor-outline: a far card keeps its light at every size on ${gpu}`, async ({ page }) => {
-		test.setTimeout(PAGE_MS * 4);
-		for (const [side, sun] of [
-			['aside', 'sunel=30&sunaz=90'],
-			['behind', 'sunel=49&sunaz=20'],
-		])
-			for (const tall of [20, 40]) {
+	for (const [side, sun] of [
+		['aside', 'sunel=30&sunaz=90'],
+		['behind', 'sunel=49&sunaz=20'],
+	] as const)
+		for (const tall of [20, 40])
+			test(`impostor-outline: a far card keeps its light at every size with the sun ${side} at ${tall} pixels tall on ${gpu}`, async ({
+				page,
+			}) => {
+				limitToPages(12);
 				let shrunk = 0;
 				let whole = 0;
 				for (let az = 7; az < 360; az += 60) {
@@ -377,27 +445,26 @@ for (const gpu of ['webgpu', 'compat', 'webgl2']) {
 				}
 				const share = shrunk / whole;
 				console.log(`OUTLINE ${gpu} sun ${side} ${tall} pixels tall: light ${share.toFixed(3)}`);
-				expect.soft(Math.abs(share - 1), `${side} ${tall}`).toBeLessThan(MOST_LEVEL_LIGHT);
-			}
-	});
+				expect(Math.abs(share - 1), `${side} ${tall}`).toBeLessThan(MOST_LEVEL_LIGHT);
+			});
 
 	test(`impostor-outline: a far card of folds dims as its mesh does on ${gpu}`, async ({
 		page,
 	}) => {
-		test.setTimeout(PAGE_MS * 2);
+		limitToPages(4);
 		for (const tall of [20, 40]) {
 			const view = `show=shade&cast=off&shape=folded&tall=${tall}&sunel=0`;
 			const ahead = await area(page, gpu, `${view}&sunaz=0`, 0);
 			const share = (await area(page, gpu, `${view}&sunaz=30`, 0)) / ahead / FOLD_ASIDE;
 			console.log(`OUTLINE ${gpu} folds ${tall} pixels tall: light ${share.toFixed(3)}`);
-			expect.soft(Math.abs(share - 1), `${tall}`).toBeLessThan(MOST_FOLD_LIGHT);
+			expect(Math.abs(share - 1), `${tall}`).toBeLessThan(MOST_FOLD_LIGHT);
 		}
 	});
 
 	test(`impostor-outline: a small far card does not sparkle against the sun on ${gpu}`, async ({
 		page,
 	}) => {
-		test.setTimeout(PAGE_MS * 2);
+		limitToPages(16);
 		let dots = 0;
 		for (const tall of [20, 40])
 			for (let az = 7; az < 360; az += 45)
@@ -411,7 +478,7 @@ for (const gpu of ['webgpu', 'compat', 'webgl2']) {
 	});
 
 	test(`impostor-outline: a card's shadow has one clean edge on ${gpu}`, async ({ page }) => {
-		test.setTimeout(PAGE_MS * 2);
+		limitToPages(6);
 		for (const shape of ['slim', 'cone', 'flat']) {
 			const card = await shown(page, gpu, `show=shadow&shape=${shape}&el=52&az=33`);
 			const mesh = await shown(page, gpu, `show=shadow&shape=${shape}&el=52&az=33&as=mesh`);
@@ -423,10 +490,12 @@ for (const gpu of ['webgpu', 'compat', 'webgl2']) {
 		}
 	});
 
-	test(`impostor-outline: a card does not shade itself on ${gpu}`, async ({ page }) => {
-		test.setTimeout(PAGE_MS * 4);
-		const failed: string[] = [];
-		for (const [name, lookup] of Object.entries(LOOKUPS))
+	for (const [name, lookup] of Object.entries(LOOKUPS))
+		test(`impostor-outline: a card does not shade itself with the ${name} shadow lookup on ${gpu}`, async ({
+			page,
+		}) => {
+			limitToPages(12);
+			const failed: string[] = [];
 			for (const shape of ['cone', 'leafy'])
 				for (const sun of [5, 49]) {
 					const switches = `shape=${shape}&el=4&az=33&sunel=${sun}&${lookup}`;
@@ -440,14 +509,14 @@ for (const gpu of ['webgpu', 'compat', 'webgl2']) {
 					if (Math.abs(1 - own) > MOST_OWN_SHADE || wall > MOST_BEHIND_WALL)
 						failed.push(`${name} ${shape} ${sun}`);
 				}
-		expect(failed).toEqual([]);
-	});
+			expect(failed).toEqual([]);
+		});
 
-	test(`impostor-outline: a shaded tree's light stays between its mesh's and its card's at the hand-over on ${gpu}`, async ({
-		page,
-	}) => {
-		test.setTimeout(PAGE_MS * 2);
-		for (const sun of [5, 49]) {
+	for (const sun of [5, 49])
+		test(`impostor-outline: a shaded tree's light stays between its mesh's and its card's at the hand-over at a sun ${sun} degrees high on ${gpu}`, async ({
+			page,
+		}) => {
+			limitToPages(10);
 			const switches = `show=shade&shape=cone&el=4&az=33&sunel=${sun}`;
 			const mesh = await brightness(page, gpu, `${switches}&as=mesh`);
 			const card = await brightness(page, gpu, switches);
@@ -461,6 +530,5 @@ for (const gpu of ['webgpu', 'compat', 'webgl2']) {
 			const slack = MOST_PUMP * Math.max(mesh, card);
 			expect(Math.min(...steps)).toBeGreaterThan(Math.min(mesh, card) - slack);
 			expect(Math.max(...steps)).toBeLessThan(Math.max(mesh, card) + slack);
-		}
-	});
+		});
 }

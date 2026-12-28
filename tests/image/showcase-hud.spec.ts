@@ -5,8 +5,9 @@
 // frame, and can undo a switch a frame after the toast names it. So the tests also read
 // the canvas, and check that each part stays off while it is off and comes back when it turns on.
 //
-// The checks fall into seven tests, and each one opens the page afresh, so CI's shards can run them
-// at the same time. Four check the toasts: the camera's pick and where the toast sits,
+// The checks fall into seven tests, and each one opens the page afresh, so its shards can run them
+// at the same time. The owner ruled on 29 Dec that the showcase demos are not tested on CI's
+// software GPU, so every test here runs on the real GPU only. Four check the toasts: the camera's pick and where the toast sits,
 // the hour dial, Auto and Studio, and the shadows, the bloom and the quality. Three turn a part of
 // the look off and on: the sky, the fog and the environment light. Each test first sets up the
 // state its checks need: the switches run with the camera held at the hour the scene opens on, and
@@ -37,6 +38,15 @@ const panel = (page: Page, name: string) => page.locator(`#hud-panel-${name}`);
  * the 20 of a CI job, so a page that stops drawing fails by name rather than by the job's clock.
  */
 test.describe.configure({ timeout: 900_000 });
+
+// The showcase demos are not tested on CI's software GPU (owner ruling, 29 Dec); the real GPU runs
+// every test in this file.
+test.beforeEach(({ browserName: _browserName }, testInfo) => {
+	test.skip(
+		testInfo.project.name.includes('swiftshader'),
+		"the showcase demos are not tested on CI's software GPU; the real GPU runs them",
+	);
+});
 
 /** Clicks a group's button and checks the toast that names the change. */
 async function press(page: Page, group: string, button: string, text: string): Promise<void> {
@@ -384,14 +394,9 @@ test('the showcase HUD names the shadows, the bloom and the quality', ALONE, asy
 	expect(errors).toEqual([]);
 });
 
-// The three switches run on a real GPU alone. On CI's software GPU the sky's switch took 8 minutes at
-// the median, and its job up to 31. `examples/lib/stage.test.ts` holds the order of the stage's
-// writes that keeps each part off, and back on, there.
-test('the showcase HUD keeps the sky off until it turns on', ALONE, async ({ page }, testInfo) => {
-	test.skip(
-		testInfo.project.name.includes('swiftshader'),
-		'the software GPU draws the sky too slowly, and the stage has a unit test of the switch',
-	);
+// The three switches run on a real GPU alone. `examples/lib/stage.test.ts` holds the order of the
+// stage's writes that keeps each part off, and back on, there.
+test('the showcase HUD keeps the sky off until it turns on', ALONE, async ({ page }) => {
 	const errors = await openHud(page, PART_WINDOW);
 	await holdForSwitches(page);
 
@@ -400,20 +405,13 @@ test('the showcase HUD keeps the sky off until it turns on', ALONE, async ({ pag
 	expect(errors).toEqual([]);
 });
 
-test('the showcase HUD keeps the fog off until it turns on', ALONE, async ({ page }, testInfo) => {
-	// The fog's return fills the environment's stages, a stage a frame, and CI's software GPU draws a
-	// frame in many seconds: eight minutes of frames still held the look with the fog off. The check
-	// runs where a stage fills in a frame.
-	test.skip(
-		testInfo.project.name.includes('swiftshader'),
-		'the software GPU fills a stage too slowly',
-	);
+test('the showcase HUD keeps the fog off until it turns on', ALONE, async ({ page }) => {
 	const errors = await openHud(page, PART_WINDOW);
 	await holdForSwitches(page);
 
 	// Every scene starts with the fog off, so the switch turns it on before the part that checks it
 	// goes off and on again. The fog's return fills the stages the same way the environment light's
-	// does, and on CI's software GPU it took longer than the plain wait, so it gets the longer one.
+	// does, so it gets the longer wait.
 	await turnOn(page, 'Atmosphere', 'atmosphere', 'Fog');
 	await switchPart(page, 'Fog', 'Atmosphere', 'atmosphere', RETURN_MS);
 
@@ -423,13 +421,7 @@ test('the showcase HUD keeps the fog off until it turns on', ALONE, async ({ pag
 test(
 	'the showcase HUD keeps the environment light off until it turns on',
 	ALONE,
-	async ({ page }, testInfo) => {
-		// As with the fog, the light's return fills the stages, which the software GPU cannot do
-		// inside the job's clock.
-		test.skip(
-			testInfo.project.name.includes('swiftshader'),
-			'the software GPU fills a stage too slowly',
-		);
+	async ({ page }) => {
 		const errors = await openHud(page, PART_WINDOW);
 		await holdForSwitches(page);
 

@@ -150,11 +150,17 @@ export function gradeAt(share: number): GradingSettings {
  * change while it runs, so a slow frame never makes the clouds coarser under the player.
  */
 export function applyCloudPreset(quality: Quality): void {
+	// The engine's own cloud steps for each preset, so a page switch that set another count is
+	// told apart from the preset's default. A page that asks for fewer steps keeps them, as the
+	// image test does on a software GPU for a cheaper capture.
+	const engineSteps = { low: 0, medium: 0, high: 32, ultra: 48 } as const;
+	const asked = quality.settings.cloudSteps;
+	const kept = asked !== engineSteps[quality.preset] ? asked : undefined;
 	const fit = () => {
 		// The sketch keeps the floor its own choice on every preset, so the governor's lowest tier
 		// cannot lower the scale below the size whose upscale reads as blocks.
 		quality.set({ minRenderScale: MIN_RENDER_SCALE });
-		const cloudSteps = CLOUD_STEPS[quality.preset];
+		const cloudSteps = kept ?? CLOUD_STEPS[quality.preset];
 		if (quality.settings.cloudSteps !== cloudSteps || !quality.settings.physicalSky)
 			quality.set({ cloudSteps, physicalSky: true });
 	};
