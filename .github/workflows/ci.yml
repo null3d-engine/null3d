@@ -1426,9 +1426,10 @@ jobs:
     # drawings: shards 26, 56 and 83 held the new bloom-steady, cloud-shadows and cloud-light specs,
     # and shards 40, 44, 61, 70, 71, 92 and 101 held slow image specs that drew late. In run
     # 52129157875 shards 44 and 83 were still cancelled at 75 minutes after 47 of 85 and 29 of 81
-    # tests: shard 44 was in the impostor-outline tests and shard 83 in cloud-light. Main's same
-    # shards took 10 to 14 minutes in its ordinary runs; 120 minutes lets the drawing run finish.
-    timeout-minutes: ${{ inputs['drawn-images'] && 120 || 25 }}
+    # tests: shard 44 was in the impostor-outline tests and shard 83 in cloud-light. In run
+    # 52203033693 shard 42 was cancelled at 120 minutes after 67 tests, holding the 36
+    # impostor-outline tests; 180 minutes lets a drawing run finish.
+    timeout-minutes: ${{ inputs['drawn-images'] && 180 || 25 }}
     strategy:
       fail-fast: false
       matrix:
