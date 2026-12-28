@@ -83,6 +83,7 @@ import {
 } from '../pages/lib/overload.ts';
 import { ROOM_KEPT, ROOM_LOST_ONCE } from '../pages/lib/room.ts';
 import {
+	COVER_SET,
 	MULTI_DRAW_EXTENSION,
 	type ShaderSet,
 	skippedForNoMultiDraw,
@@ -131,7 +132,13 @@ import {
 	skippedPath,
 } from './gpu-paths.ts';
 import { type HeadroomCheck, headroomProblems } from './headroom-check.ts';
-import { borrowedRun, type HarnessDirs, type ImageRun, imageProblems } from './images.ts';
+import {
+	borrowedRun,
+	type HarnessDirs,
+	type ImageRun,
+	imageProblems,
+	pictureCover,
+} from './images.ts';
 import { JITTER_TABLE_HEAD, jitterRows, saveJitterResult } from './jitter-checks.ts';
 import { type Ktx2Result, ktx2FormatsNote, ktx2Problems } from './ktx2-checks.ts';
 import { BENCH_BUILD, type Load, type LoadKind, loadPath, runnerKey } from './load-routes.ts';
@@ -162,6 +169,7 @@ import {
 	type PlanItem,
 	slug,
 } from './runs.ts';
+import { coverParts, mostCoverPrograms } from './shader-cover.ts';
 import { glslProgramCountOf } from './shader-programs.ts';
 import { type SkinPassResult, skinPassNote, skinPassProblems } from './skin-pass-checks.ts';
 import { type StatsResult, statsProblems } from './stats-checks.ts';
@@ -628,13 +636,15 @@ const partsOf = (set: ShaderSet) => Math.ceil(glslProgramCountOf(set) / SHADER_P
  * those with it, and a sample of the first-use builds, which keeps Safari's shards on CI's few Macs
  * short (D-147, D-189). Its samples share the parts of the other builds, since a part downloads its
  * share of every module: a sample with a part of its own downloads every module, about 2.5 GB, and
- * Safari compiles no program of it within 205 s.
+ * Safari compiles no program of it within 205 s. `cover` compiles the few hundred programs that show
+ * every way the builds join their bits (`coverOf`), from the modules that hold them alone, as CI's
+ * Safari does (D-523).
  */
-export const SHADER_PLANS = ['all', 'sampled'] as const;
+export const SHADER_PLANS = ['all', 'sampled', COVER_SET] as const;
 export type ShaderPlan = (typeof SHADER_PLANS)[number];
 
 /** The sets of the shaders page that each kind of plan compiles, each in its parts. */
-const SHADER_PLAN_SETS: Readonly<Record<ShaderPlan, readonly ShaderSet[]>> = {
+const SHADER_PLAN_SETS: Readonly<Record<Exclude<ShaderPlan, 'cover'>, readonly ShaderSet[]>> = {
 	all: ['base', 'first-use', 'coat'],
 	sampled: ['sampled'],
 };
@@ -659,24 +669,43 @@ export const SHADERS_PAGE_SECONDS = Math.ceil(
 );
 
 /** The checks plan's item for one part of one set of the shaders page. */
-const shaderPageId = (set: ShaderSet, part: number) =>
+const shaderPageId = (set: ShaderSet | typeof COVER_SET, part: number) =>
 	set === 'base' ? `shaders-${part}` : `shaders-${set}-${part}`;
+
+/** The parts of the shaders page that check one set of builds. */
+const shaderSetPages = (
+	set: ShaderSet | typeof COVER_SET,
+	parts: number,
+	timeoutSeconds: number,
+): PlanItem<Check>[] =>
+	Array.from({ length: parts }, (_, i) =>
+		pageItem(
+			shaderPageId(set, i + 1),
+			'shaders',
+			{ kind: 'shaders' },
+			{ switches: [`part=${i + 1}`, `parts=${parts}`, `set=${set}`], timeoutSeconds },
+		),
+	);
 
 /** The parts of the shaders page that a plan compiles, each with its share of its set's builds. */
 const shaderPages = (plan: ShaderPlan): PlanItem<Check>[] =>
-	SHADER_PLAN_SETS[plan].flatMap((set) =>
-		Array.from({ length: partsOf(set) }, (_, i) =>
-			pageItem(
-				shaderPageId(set, i + 1),
-				'shaders',
-				{ kind: 'shaders' },
-				{
-					switches: [`part=${i + 1}`, `parts=${partsOf(set)}`, `set=${set}`],
-					timeoutSeconds: SHADERS_PAGE_SECONDS,
-				},
-			),
-		),
-	);
+	plan === COVER_SET
+		? shaderSetPages(
+				COVER_SET,
+				coverParts().length,
+				Math.ceil(SHADERS_BASE_SECONDS + SHADERS_SECONDS_PER_PROGRAM * mostCoverPrograms()),
+			)
+		: SHADER_PLAN_SETS[plan].flatMap((set) =>
+				shaderSetPages(set, partsOf(set), SHADERS_PAGE_SECONDS),
+			);
+
+/**
+ * Which pictures the checks plan draws: `all`, every run of the image test manifest, or `cover`, one
+ * WebGL2 run for each scene and set of switches (`pictureCover`). CI's Safari draws the cover, since
+ * Chrome draws the rest beside it; a run on a Mac or a device draws them all (D-523).
+ */
+export const PICTURE_PLANS = ['all', 'cover'] as const;
+export type PicturePlan = (typeof PICTURE_PLANS)[number];
 
 /**
  * The production build of the engine test page, which the checks plan runs in every mode, under one
@@ -694,7 +723,10 @@ const PRODUCTION_BUILD: Load = { kind: 'warm', key: runnerKey('production') };
  * mode. The capabilities page loads again last, so its extension answers can be compared across
  * loads.
  */
-export function checksPlan({ shaders = 'all' }: PlanSettings = {}): PlanItem<Check>[] {
+export function checksPlan({
+	shaders = 'all',
+	pictures = 'all',
+}: PlanSettings = {}): PlanItem<Check>[] {
 	return [
 		pageItem(CAPABILITIES, 'capabilities', { kind: 'capabilities' }),
 		pageItem('isolation', 'isolation', { kind: 'isolation' }),
@@ -775,7 +807,7 @@ export function checksPlan({ shaders = 'all' }: PlanSettings = {}): PlanItem<Che
 		...TIERS.map((tier) =>
 			pageItem(`stats-${tier}`, 'stats', { kind: 'stats', tier }, { switches: [`gpu=${tier}`] }),
 		),
-		...IMAGE_RUNS.map(imageItem),
+		...(pictures === 'cover' ? pictureCover(IMAGE_RUNS) : IMAGE_RUNS).map(imageItem),
 		...warmPageItems(),
 		...TIERS.map((tier) =>
 			pageItem(
@@ -1100,6 +1132,8 @@ export interface PlanSettings {
 	minutes?: number;
 	/** Which builds the checks plan's shaders page compiles, or undefined for every one. */
 	shaders?: ShaderPlan;
+	/** Which pictures the checks plan draws, or undefined for every one. */
+	pictures?: PicturePlan;
 }
 
 /** The name of a visual check's folder of frames in a run, and of its figures in the summary. */
@@ -4197,6 +4231,8 @@ export function itemsTogether(item: PlanItem<Check>): string[] {
  * 39291513923). The WebGPU pages of the same names skip there.
  */
 const SLOW_PAGE_SECONDS: readonly (readonly [RegExp, number])[] = [
+	// A part of the cover compiles at most 100 programs, at 0.28 s each, after its few modules load.
+	[/^shaders-cover-/, 45],
 	[/^shaders-/, 120],
 	[/^image-compare-battle-(null3d|threejs)-webgl2$/, 25],
 	[/^image-demo-creek-webgl2-/, 22],
@@ -4210,8 +4246,8 @@ const PAGE_SECONDS = 2.5;
  * About how long a page takes in `browser` on CI, by which the shards split a plan: its measured
  * time when it is a slow page there, else the rules above for a page new to the table, else the
  * time of the browser's other pages. In run 40046196327 the rules alone modelled Safari's shards
- * at 2.0 to 9.4 minutes, where their pages took up to 12.6, and every Firefox shard at about 17,
- * where they took 6.1 to 11.4. With the measured table, the split models both at about 9.
+ * at 2.0 to 9.4 minutes, where their pages took up to 12.6. The table holds Safari alone, which is
+ * the browser that CI splits, so every other browser takes the rules.
  */
 export function expectedSeconds({ id }: { id: string }, browser = 'Safari'): number {
 	return (

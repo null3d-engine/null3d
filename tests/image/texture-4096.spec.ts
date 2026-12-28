@@ -4,8 +4,9 @@
 // checker must show both tones with a sharp step, and the upload must spread over frames. A
 // texture downscaled to 2048 would average each pair of cells into one gray tone.
 import { expect, test } from '@playwright/test';
-import { ENGINE_MODES, modeProblems } from '../lib/engine-checks.ts';
+import { modeProblems } from '../lib/engine-checks.ts';
 import { deviceFamilies } from '../lib/ktx2-checks.ts';
+import { modeCells } from '../lib/matrix.ts';
 import { pageResult } from '../lib/page-result.ts';
 import { type Texture4096Result, texture4096Problems } from '../lib/texture-4096-checks.ts';
 
@@ -29,17 +30,17 @@ for (const gpu of ['webgpu', 'webgl2'] as const) {
 			expect(texture4096Problems(result, expected)).toEqual([]);
 		});
 	}
+}
 
-	for (const mode of ENGINE_MODES) {
-		test(`a 4096 texture keeps its size, levels and contrast, on ${gpu}, ${mode.name}`, async ({
-			page,
-		}) => {
-			test.setTimeout(150_000);
-			await page.goto(`texture-4096.html?gpu=${gpu}&${mode.query}`);
-			const result = await pageResult<Texture4096Result & { error?: string }>(page, 120_000);
-			expect(result.error).toBeUndefined();
-			expect(modeProblems(result.mode, mode)).toEqual([]);
-			expect(texture4096Problems(result)).toEqual([]);
-		});
-	}
+for (const { gpu, mode } of modeCells({ compat: false })) {
+	test(`a 4096 texture keeps its size, levels and contrast, on ${gpu}, ${mode.name}`, async ({
+		page,
+	}) => {
+		test.setTimeout(150_000);
+		await page.goto(`texture-4096.html?gpu=${gpu}&${mode.query}`);
+		const result = await pageResult<Texture4096Result & { error?: string }>(page, 120_000);
+		expect(result.error).toBeUndefined();
+		expect(modeProblems(result.mode, mode)).toEqual([]);
+		expect(texture4096Problems(result)).toEqual([]);
+	});
 }

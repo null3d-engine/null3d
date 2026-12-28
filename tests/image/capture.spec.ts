@@ -1,6 +1,7 @@
 import { expect, type Page, test } from '@playwright/test';
 import { type CaptureResult, captureProblems } from '../lib/capture-checks.ts';
 import { ENGINE_MODES, type EngineMode } from '../lib/engine-checks.ts';
+import { modeCells } from '../lib/matrix.ts';
 import { pageResult } from '../lib/page-result.ts';
 
 type CapturePage = CaptureResult & { error?: string; lost?: string };
@@ -17,12 +18,12 @@ async function checkCapture(page: Page, query: string, mode: EngineMode): Promis
 // captureFrame(). The boxes sketch is still, so on a live engine the next frame holds the same
 // pixels as the frame before it, in every thread mode. Hold mode gives the held frame to both.
 // Once the engine has stopped, capture() fails with E1414.
+for (const { gpu, mode } of modeCells({ everyPair: true, compat: false })) {
+	test(`capture() gives a PNG file of the frame, ${mode.name} on ${gpu}`, async ({ page }) => {
+		await checkCapture(page, `gpu=${gpu}`, mode);
+	});
+}
 for (const gpu of ['webgpu', 'webgl2'] as const) {
-	for (const mode of ENGINE_MODES) {
-		test(`capture() gives a PNG file of the frame, ${mode.name} on ${gpu}`, async ({ page }) => {
-			await checkCapture(page, `gpu=${gpu}`, mode);
-		});
-	}
 	const [pipelined] = ENGINE_MODES;
 	test(`capture() gives a PNG file of the held frame on ${gpu}`, async ({ page }) => {
 		await checkCapture(page, `gpu=${gpu}&hold=0`, pipelined);
@@ -38,20 +39,18 @@ for (const gpu of ['webgpu', 'webgl2'] as const) {
 // captureFrame() gives the newest frame. Captures back to back each wait for the frame loop to take
 // a frame after the one before, so on a slow GPU, whose readback blocks the thread that draws, the
 // loop still gets its turn. The sketch's background changes shade every frame.
-for (const gpu of ['webgpu', 'webgl2'] as const) {
-	for (const mode of ENGINE_MODES) {
-		test(`captureFrame() back to back gives newer frames, ${mode.name} on ${gpu}`, async ({
+for (const { gpu, mode } of modeCells({ everyPair: true, compat: false })) {
+	test(`captureFrame() back to back gives newer frames, ${mode.name} on ${gpu}`, async ({
+		page,
+	}) => {
+		await page.goto(`capture-frames.html?gpu=${gpu}&${mode.query}`);
+		const result = await pageResult<{ error?: string; tier: string; shades: number[] }>(
 			page,
-		}) => {
-			await page.goto(`capture-frames.html?gpu=${gpu}&${mode.query}`);
-			const result = await pageResult<{ error?: string; tier: string; shades: number[] }>(
-				page,
-				30_000,
-			);
-			expect(result.error).toBeUndefined();
-			expect(result.tier).toBe(gpu);
-			const repeats = result.shades.filter((shade, i) => i > 0 && shade === result.shades[i - 1]);
-			expect(repeats, `shades ${result.shades.join(', ')}`).toEqual([]);
-		});
-	}
+			30_000,
+		);
+		expect(result.error).toBeUndefined();
+		expect(result.tier).toBe(gpu);
+		const repeats = result.shades.filter((shade, i) => i > 0 && shade === result.shades[i - 1]);
+		expect(repeats, `shades ${result.shades.join(', ')}`).toEqual([]);
+	});
 }

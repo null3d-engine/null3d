@@ -14,6 +14,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { SHADER_COMPILER_URL } from '../../packages/vite-plugin/src/shader-compiler';
 import { scaledBudget } from '../../tests/lib/run-budget.ts';
+import { packPackages } from './pack';
 import {
 	builtAddress,
 	compileShaders,
@@ -452,6 +453,25 @@ describe('the shader module checks', () => {
 			'lib/generated/shaders-ao-wgsl.js',
 			'lib/generated/shaders-sky-glsl.js',
 			'lib/generated/shaders.js',
+		]);
+	});
+});
+
+describe('the shader cache of a pack', () => {
+	it('is refused for a release, which compiles every shader that it ships', async () => {
+		await expect(
+			packPackages(ROOT, join(tmpdir(), 'null3d-no-pack'), '1.2.3', { shaderCache: true }),
+		).rejects.toThrow('the pack of release 1.2.3 must compile every shader');
+	});
+
+	it('is asked for by the fresh-project test alone, and by no tool that publishes', () => {
+		const asks = execFileSync('git', ['grep', '-l', 'shaderCache: true', '--', '*.ts', '*.js'], {
+			cwd: ROOT,
+			encoding: 'utf8',
+		});
+		const own = 'tools/lib/packages.test.ts';
+		expect(asks.split('\n').filter((path) => path !== '' && path !== own)).toEqual([
+			'tests/fresh-project.ts',
 		]);
 	});
 });

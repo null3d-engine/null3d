@@ -1,12 +1,13 @@
 // Draws each complete sketch that the agent skills and the docs' cookbook show in the engine's hold
-// mode, on every GPU tier: it must set up, step and draw without an error. A sketch that picks a
+// mode, on WebGPU and WebGL2: it must set up, step and draw without an error. Compatibility mode
+// runs the same WGSL as WebGPU, so it would repeat the check. A sketch that picks a
 // camera must also show more than its background, because code that runs can still draw nothing.
 // The unit tests type check the same sketches. The sketches whose headings say their parts are not
 // built yet are left out.
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { watchConsole } from '../../packages/cli/src/page.js';
-import { IMAGE_PAGE, SKETCH_SIZE, TIERS } from '../lib/images.ts';
+import { IMAGE_PAGE, SKETCH_SIZE, type Tier } from '../lib/images.ts';
 import { loadResult } from '../lib/page-result.ts';
 import { failureText } from '../lib/runs.ts';
 import { REPO_ROOT } from '../lib/server.ts';
@@ -23,6 +24,9 @@ const HOLD_SECONDS = 1;
 const TIMEOUT_MS = 60_000;
 /** Time to open each page, besides the time its frame may take. */
 const LOAD_MS = 10_000;
+
+/** The tiers that draw the sketches: one for each language that their shaders compile to. */
+const TIERS: readonly Tier[] = ['webgpu', 'webgl2'];
 
 const sketches = runnableSketches(REPO_ROOT);
 const paths = writeSketches(REPO_ROOT, join(REPO_ROOT, SKETCH_DIR, 'hold'), sketches);

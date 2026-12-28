@@ -40,12 +40,16 @@ function staged(
 		exposure?: number;
 		sunIntensity?: number;
 	} = {};
+	/** The writes of the background and the environment, in order. */
+	const writes: string[] = [];
 	const scene = {
 		setBackground: (background: unknown, options?: { intensity?: number }) => {
+			writes.push(background === BACKDROP ? 'backdrop' : 'sky');
 			last.background = background;
 			last.backgroundOptions = options;
 		},
 		setEnvironment: (environment: unknown) => {
+			writes.push(environment === null ? 'no light' : 'light');
 			last.environment = environment;
 		},
 		setFog: (fog: typeof last.fog) => {
@@ -87,7 +91,7 @@ function staged(
 	const frames = (count: number) => {
 		for (let k = 0; k < count; k++) stage.update(1 / 60);
 	};
-	return { stage, last, frames };
+	return { stage, last, frames, writes };
 }
 
 const MOODS: readonly Mood[] = ['Night', 'Auto', 'Midday', 'Studio', 'Dawn'];
@@ -127,6 +131,37 @@ test('a part that turns on again comes back at once, in the mood of the moment',
 	stage.set('Studio');
 	expect(last.background).toBe(ROOM);
 	expect(last.environment).toBe(ROOM);
+});
+
+test('the sky goes off and on in order, and no frame between writes it or its light', async () => {
+	let land = (_: unknown) => {};
+	const sky = new Promise((resolve) => {
+		land = resolve;
+	});
+	const { stage, frames, writes } = staged({}, { sky });
+	stage.set('Auto');
+	/** The writes that `act` makes. */
+	const writesOf = (act: () => void) => {
+		writes.length = 0;
+		act();
+		return [...writes];
+	};
+	// The plain backdrop replaces the sky, and then the sky's light goes.
+	expect(writesOf(() => stage.show('sky', false))).toEqual(['backdrop', 'no light']);
+	// Auto moves the hour in every frame, and the sky's map lands: neither brings the sky back.
+	expect(writesOf(() => frames(60))).toEqual([]);
+	writes.length = 0;
+	land(SKY);
+	await stage.ready();
+	expect(writes).toEqual([]);
+	// The sky comes back with its light at once, and keeps its own write in each later frame.
+	expect(writesOf(() => stage.show('sky', true))).toEqual(['sky', 'light']);
+	expect(writesOf(() => frames(1))[0]).toBe('sky');
+	// Without the environment light, the sky comes back and lights nothing.
+	stage.show('sky', false);
+	stage.show('environment', false);
+	expect(writesOf(() => stage.show('sky', true))).toEqual(['no light', 'sky']);
+	expect(writesOf(() => frames(3))).toEqual(['sky', 'sky', 'sky']);
 });
 
 test('leaving the studio takes the whole look back to the hour', () => {

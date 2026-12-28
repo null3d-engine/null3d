@@ -3,7 +3,8 @@
 // sketch module from the server's root, with its own query; ?n= and ?shadows= go into that query,
 // as the benchmark pages pass them. ?at= is the sketch time to hold at, 2 s by default, and ?size=
 // the canvas in pixels. The engine reads its own switches, such as ?gpu= and ?preset=. ?largeWorld
-// starts the engine with `largeWorld` on, for a scene far from the world's origin.
+// starts the engine with `largeWorld` on, for a scene far from the world's origin. ?stability= is
+// the number of frames of the stability check, for a check that reads the first one alone.
 //
 // The page draws the scene through the shadow check sketch (lib/shadow-check.ts): the frames of the
 // stability check, the reference for the edge and acne checks, then the normals view for the
@@ -63,6 +64,7 @@ run('visual', async () => {
 	const withImages = params.has('images');
 	const moving = Number(params.get('moving') ?? MOVING_FRAMES);
 	const largeWorld = params.has('largeWorld');
+	const stabilityFrames = Number(params.get('stability') ?? STABILITY_FRAMES);
 	const scene = scenePath();
 	let facts: Record<string, unknown> = {};
 	const images: Record<string, string> = {};
@@ -98,8 +100,8 @@ run('visual', async () => {
 		`${CHECK_SKETCH}?${new URLSearchParams({ scene, at: String(at), check })}`;
 
 	const stability: Float32Array[] = [];
-	for (let k = 0; k < STABILITY_FRAMES; k++) {
-		const image = k === 0 ? 'shadows' : k === STABILITY_FRAMES - 1 ? 'shadows-moved' : undefined;
+	for (let k = 0; k < stabilityFrames; k++) {
+		const image = k === 0 ? 'shadows' : k === stabilityFrames - 1 ? 'shadows-moved' : undefined;
 		stability.push(shadowFactors(await draw(checked('stability'), at + k / 60, image)));
 	}
 	const first = stability[0] as Float32Array;

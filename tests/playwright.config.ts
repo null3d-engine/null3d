@@ -68,6 +68,8 @@ const productionPages = productionPagesMode !== 'skip';
 const PRODUCTION_BUILD = {
 	testMatch: [...PRODUCTION_BUILD_TESTS],
 	use: { baseURL: `http://localhost:${PREVIEW_PORT}/tests/pages/` },
+	// CI runs these files on two workers, so each file's tests stay in order on one of them.
+	fullyParallel: false,
 };
 
 /**
@@ -123,6 +125,12 @@ export default defineConfig({
 		join(import.meta.dirname, 'lib/checkout-setup.ts'),
 	],
 	forbidOnly: ci,
+	// In CI each test is a group of its own, so the shards take the tests of a long file apart, and a
+	// new file cannot hold a shard past its limit. A file or a group whose tests share costly work
+	// stays whole, and tests/lib/whole-groups.ts names each with its reason. Off CI a run has a worker
+	// for every two cores, and a file stays in order unless it says otherwise: a cost test times the
+	// real GPU's frames, which another test of its file on a second worker would slow.
+	fullyParallel: ci,
 	reporter: [
 		['list'],
 		...(ci ? [['github'] as const] : []),
@@ -163,9 +171,8 @@ export default defineConfig({
 				]),
 			},
 		},
-		// The tests that run alone (`tests/lib/alone.ts`), one at a time in each project. CI runs
-		// them in a job of their own, so that no other test runs beside them, and the shards leave
-		// them out. The other projects never run them.
+		// The tests that run alone (`tests/lib/alone.ts`), one at a time in each project. The
+		// other projects never run them.
 		{
 			name: `${environment}${ALONE_PROJECT_SUFFIX}`,
 			...MAIN_PROJECT,

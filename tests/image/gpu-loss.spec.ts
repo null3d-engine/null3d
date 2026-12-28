@@ -3,7 +3,7 @@
 // up, stops drawing and tells the page with E1302.
 import { expect, test } from '@playwright/test';
 import type { GpuLoss } from '../../packages/engine/src/shared/gpu-state.ts';
-import { ENGINE_MODES } from '../lib/engine-checks.ts';
+import { modeCells } from '../lib/matrix.ts';
 import { pageResult } from '../lib/page-result.ts';
 
 interface LossResult {
@@ -55,19 +55,17 @@ function expectFirstLoss(result: LossResult): void {
 	expect(milliseconds).toBeGreaterThanOrEqual(0);
 }
 
-for (const gpu of ['webgpu', 'webgl2'] as const) {
-	for (const mode of ENGINE_MODES) {
-		test(`the engine draws on after a GPU loss on ${gpu}, ${mode.name}`, async ({ page }) => {
-			await page.goto(`gpu-loss.html?gpu=${gpu}&simulate&${mode.query}`);
-			// A lost device rebuilds every pipeline, which a software GPU can take more than half a
-			// minute to do, so the wait leaves room for that.
-			const result = await pageResult<LossResult>(page, 60_000);
-			expect(result.error).toBeUndefined();
-			expect(result.code).toBeNull();
-			expect(result.framesAfter ?? 0).toBeGreaterThan(0);
-			expectLostAndReady(result);
-		});
-	}
+for (const { gpu, mode } of modeCells({ everyPair: true, compat: false })) {
+	test(`the engine draws on after a GPU loss on ${gpu}, ${mode.name}`, async ({ page }) => {
+		await page.goto(`gpu-loss.html?gpu=${gpu}&simulate&${mode.query}`);
+		// A lost device rebuilds every pipeline, which a software GPU can take more than half a
+		// minute to do, so the wait leaves room for that.
+		const result = await pageResult<LossResult>(page, 60_000);
+		expect(result.error).toBeUndefined();
+		expect(result.code).toBeNull();
+		expect(result.framesAfter ?? 0).toBeGreaterThan(0);
+		expectLostAndReady(result);
+	});
 }
 
 test('a GPU lost with its first frame is never called ready, and the lowest level losing its first frame too ends the engine', async ({

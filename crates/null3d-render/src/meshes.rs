@@ -2131,7 +2131,8 @@ impl<T: Copy> Compact<T> for Vec<T> {
         Vec::len(self)
     }
     fn copy_within(&mut self, from: std::ops::Range<usize>, to: usize) {
-        self.as_mut_slice().copy_within(from, to);
+        // The slice's own method by name: `self.copy_within` would call this one again.
+        <[_]>::copy_within(self, from, to);
     }
     fn truncate(&mut self, len: usize) {
         Vec::truncate(self, len);

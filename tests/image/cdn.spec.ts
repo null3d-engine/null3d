@@ -141,6 +141,9 @@ function pageResponse(): { body: string; headers: Record<string, string> } {
  */
 let server: Server | undefined;
 
+// The file's tests share one server, whose answers each test sets (tests/lib/whole-groups.ts).
+test.describe.configure({ mode: 'default' });
+
 test.beforeAll(async () => {
 	if (!existsSync(join(ADDON_LIB, 'terrain.wgsl.js')))
 		throw new Error(

@@ -4,6 +4,7 @@
 import { expect, test } from '@playwright/test';
 import { NIGHT_HOLD } from '../../examples/compare/night-town/scene.ts';
 import { FLOOR_FPS, type RampResult } from '../../examples/lib/ramp.ts';
+import { testInOwnBrowser } from '../lib/own-browser.ts';
 import { pageResult } from '../lib/page-result.ts';
 
 // CI's software GPU draws a few frames a second, and the scene builds its surfaces in code. The
@@ -24,191 +25,206 @@ const quick = () => (softwareGpu() ? '&max=400&warmup=0&step=0.25' : '');
 const quickTown = () =>
 	softwareGpu() ? `&max=${NIGHT_HOLD.softwareCount}&warmup=0&step=0.25` : '';
 
-for (const engine of ['null3d', 'threejs'] as const)
-	for (const gpu of ['webgpu', 'webgl2'] as const)
-		test(`Factory starts and draws with ${engine} on ${gpu}, and the ramp runs`, async ({
-			page,
-		}) => {
-			// The image tests start each engine on each GPU path. So the software GPU runs the ramp
-			// once for each engine, on its own GPU path.
-			test.skip(
-				softwareGpu() && (gpu === 'webgpu') !== (engine === 'null3d'),
-				'the software GPU runs the ramp of this engine on the other GPU path',
-			);
-			const errors: string[] = [];
-			page.on('pageerror', (error) => errors.push(error.message));
-			page.on('console', (message) => {
-				if (message.type() === 'error' && !message.location().url.endsWith('/favicon.ico'))
-					errors.push(message.text());
-			});
-			await page.goto(
-				`compare.html?compare=factory&engine=${engine}&gpu=${gpu}&effects=${quick()}`,
-			);
-			const result = await pageResult<{
-				error?: string;
-				label: string;
-				tier: string;
-				ramp: RampResult;
-			}>(page, 100_000);
-			expect(result.error).toBeUndefined();
-			expect(result.tier).toBe(gpu);
-			expect(result.label).toContain(engine === 'null3d' ? 'null3D' : 'three.js 0.187.0');
-			// three.js draws with WebGPURenderer on the backend of the GPU path.
-			if (engine === 'threejs')
-				expect(result.label).toContain(
-					gpu === 'webgpu' ? 'WebGPURenderer, WebGPU' : 'WebGPURenderer, WebGL 2',
-				);
-			const { ramp } = result;
-			expect(ramp.floorFps).toBe(FLOOR_FPS);
-			expect(ramp.steps.length).toBeGreaterThanOrEqual(2);
-			expect(ramp.steps.map((step) => step.count)).toEqual(
-				[100, 200, 400].slice(0, ramp.steps.length),
-			);
-			// Each step drew frames: the engine runs and draws Factory at each count.
-			if (!softwareGpu()) for (const step of ramp.steps) expect(step.fps).toBeGreaterThan(0);
-			expect(ramp.held).toBeLessThanOrEqual(400);
-			expect(errors).toEqual([]);
-		});
+/**
+ * The test of an engine's pages. three.js builds shaders for each count of lights or units, and on
+ * the software GPU that work goes on after its page closes. Without a browser of its own, the next
+ * test of the shard took 36 seconds in place of 6.
+ */
+const engineTest = (engine: 'null3d' | 'threejs') =>
+	engine === 'threejs' ? testInOwnBrowser : test;
 
 for (const engine of ['null3d', 'threejs'] as const)
-	test(`Factory measures ${engine}'s frames and the whole page's memory at a fixed count`, async ({
-		page,
-	}) => {
-		const seconds = softwareGpu() ? 0.5 : 3;
-		await page.goto(
-			`compare.html?compare=factory&engine=${engine}&gpu=webgpu&effects=&measure=400&seconds=${seconds}${quick()}`,
+	for (const gpu of ['webgpu', 'webgl2'] as const)
+		engineTest(engine)(
+			`Factory starts and draws with ${engine} on ${gpu}, and the ramp runs`,
+			async ({ page }) => {
+				// The image tests start each engine on each GPU path. So the software GPU runs the ramp
+				// once for each engine, on its own GPU path.
+				test.skip(
+					softwareGpu() && (gpu === 'webgpu') !== (engine === 'null3d'),
+					'the software GPU runs the ramp of this engine on the other GPU path',
+				);
+				const errors: string[] = [];
+				page.on('pageerror', (error) => errors.push(error.message));
+				page.on('console', (message) => {
+					if (message.type() === 'error' && !message.location().url.endsWith('/favicon.ico'))
+						errors.push(message.text());
+				});
+				await page.goto(
+					`compare.html?compare=factory&engine=${engine}&gpu=${gpu}&effects=${quick()}`,
+				);
+				const result = await pageResult<{
+					error?: string;
+					label: string;
+					tier: string;
+					ramp: RampResult;
+				}>(page, 100_000);
+				expect(result.error).toBeUndefined();
+				expect(result.tier).toBe(gpu);
+				expect(result.label).toContain(engine === 'null3d' ? 'null3D' : 'three.js 0.187.0');
+				// three.js draws with WebGPURenderer on the backend of the GPU path.
+				if (engine === 'threejs')
+					expect(result.label).toContain(
+						gpu === 'webgpu' ? 'WebGPURenderer, WebGPU' : 'WebGPURenderer, WebGL 2',
+					);
+				const { ramp } = result;
+				expect(ramp.floorFps).toBe(FLOOR_FPS);
+				expect(ramp.steps.length).toBeGreaterThanOrEqual(2);
+				expect(ramp.steps.map((step) => step.count)).toEqual(
+					[100, 200, 400].slice(0, ramp.steps.length),
+				);
+				// Each step drew frames: the engine runs and draws Factory at each count.
+				if (!softwareGpu()) for (const step of ramp.steps) expect(step.fps).toBeGreaterThan(0);
+				expect(ramp.held).toBeLessThanOrEqual(400);
+				expect(errors).toEqual([]);
+			},
 		);
-		const result = await pageResult<{
-			error?: string;
-			measured: {
-				count: number;
-				fps: number;
-				memory: { bytes: number | null; browserBytes: number | null } | null;
-			};
-		}>(page, 100_000);
-		expect(result.error).toBeUndefined();
-		const { measured } = result;
-		expect(measured.count).toBe(400);
-		// The test pages are cross-origin isolated, so Chrome measures the whole page's memory.
-		// Chromium's headless shell, CI's browser, refuses the measurement, and the page then
-		// reports no memory and no error.
-		if (softwareGpu()) {
-			expect(measured.memory).toBeNull();
-			return;
-		}
-		expect(measured.fps).toBeGreaterThan(0);
-		expect(measured.memory?.bytes).toBeGreaterThan(0);
-		expect(measured.memory?.bytes).toBeLessThanOrEqual(measured.memory?.browserBytes ?? 0);
-	});
 
 for (const engine of ['null3d', 'threejs'] as const)
-	for (const gpu of ['webgpu', 'webgl2'] as const)
-		test(`Night town starts and draws with ${engine} on ${gpu}, and the ramp runs`, async ({
-			page,
-		}) => {
-			// The image tests hold each engine's look. These runs draw no effects.
-			const errors: string[] = [];
-			page.on('pageerror', (error) => errors.push(error.message));
-			page.on('console', (message) => {
-				if (message.type() === 'error' && !message.location().url.endsWith('/favicon.ico'))
-					errors.push(message.text());
-			});
-			// On the software GPU, three.js takes about a minute to build the shaders of each new
-			// count of lights, so the ramp holds the image tests' count there.
+	engineTest(engine)(
+		`Factory measures ${engine}'s frames and the whole page's memory at a fixed count`,
+		async ({ page }) => {
+			const seconds = softwareGpu() ? 0.5 : 3;
 			await page.goto(
-				`compare.html?compare=night-town&engine=${engine}&gpu=${gpu}&effects=${quickTown()}`,
+				`compare.html?compare=factory&engine=${engine}&gpu=webgpu&effects=&measure=400&seconds=${seconds}${quick()}`,
 			);
 			const result = await pageResult<{
 				error?: string;
-				label: string;
-				tier: string;
-				ramp: RampResult;
+				measured: {
+					count: number;
+					fps: number;
+					memory: { bytes: number | null; browserBytes: number | null } | null;
+				};
 			}>(page, 100_000);
 			expect(result.error).toBeUndefined();
-			expect(result.tier).toBe(gpu);
-			if (engine === 'threejs')
-				expect(result.label).toContain(
-					gpu === 'webgpu' ? 'WebGPURenderer, WebGPU' : 'WebGPURenderer, WebGL 2',
+			const { measured } = result;
+			expect(measured.count).toBe(400);
+			// The test pages are cross-origin isolated, so Chrome measures the whole page's memory.
+			// Chromium's headless shell, CI's browser, refuses the measurement, and the page then
+			// reports no memory and no error.
+			if (softwareGpu()) {
+				expect(measured.memory).toBeNull();
+				return;
+			}
+			expect(measured.fps).toBeGreaterThan(0);
+			expect(measured.memory?.bytes).toBeGreaterThan(0);
+			expect(measured.memory?.bytes).toBeLessThanOrEqual(measured.memory?.browserBytes ?? 0);
+		},
+	);
+
+for (const engine of ['null3d', 'threejs'] as const)
+	for (const gpu of ['webgpu', 'webgl2'] as const)
+		engineTest(engine)(
+			`Night town starts and draws with ${engine} on ${gpu}, and the ramp runs`,
+			async ({ page }) => {
+				// The image tests hold each engine's look. These runs draw no effects.
+				const errors: string[] = [];
+				page.on('pageerror', (error) => errors.push(error.message));
+				page.on('console', (message) => {
+					if (message.type() === 'error' && !message.location().url.endsWith('/favicon.ico'))
+						errors.push(message.text());
+				});
+				// On the software GPU, three.js takes about a minute to build the shaders of each new
+				// count of lights, so the ramp holds the image tests' count there.
+				await page.goto(
+					`compare.html?compare=night-town&engine=${engine}&gpu=${gpu}&effects=${quickTown()}`,
 				);
-			const { ramp } = result;
-			expect(ramp.steps.length).toBeGreaterThanOrEqual(1);
-			// The ramp counts lights.
-			for (const step of ramp.steps) expect(step.count).toBeLessThanOrEqual(400);
-			// three.js builds new shaders when lights join the scene, and WebGPURenderer can show no
-			// frame for a whole step while it does. The first step's lights were built at the start.
-			if (!softwareGpu())
-				for (const step of engine === 'null3d' ? ramp.steps : ramp.steps.slice(0, 1))
-					expect(step.fps).toBeGreaterThan(0);
-			expect(errors).toEqual([]);
-		});
+				const result = await pageResult<{
+					error?: string;
+					label: string;
+					tier: string;
+					ramp: RampResult;
+				}>(page, 100_000);
+				expect(result.error).toBeUndefined();
+				expect(result.tier).toBe(gpu);
+				if (engine === 'threejs')
+					expect(result.label).toContain(
+						gpu === 'webgpu' ? 'WebGPURenderer, WebGPU' : 'WebGPURenderer, WebGL 2',
+					);
+				const { ramp } = result;
+				expect(ramp.steps.length).toBeGreaterThanOrEqual(1);
+				// The ramp counts lights.
+				for (const step of ramp.steps) expect(step.count).toBeLessThanOrEqual(400);
+				// three.js builds new shaders when lights join the scene, and WebGPURenderer can show no
+				// frame for a whole step while it does. The first step's lights were built at the start.
+				if (!softwareGpu())
+					for (const step of engine === 'null3d' ? ramp.steps : ramp.steps.slice(0, 1))
+						expect(step.fps).toBeGreaterThan(0);
+				expect(errors).toEqual([]);
+			},
+		);
 
 // Battle loads two models and draws thousands of skinned triangles per unit, so on the software GPU
 // each engine runs its ramp on one GPU path. The image tests hold both engines on both GPU paths.
 for (const engine of ['null3d', 'threejs'] as const)
 	for (const gpu of ['webgpu', 'webgl2'] as const)
-		test(`Battle starts and draws with ${engine} on ${gpu}, and the ramp runs`, async ({
-			page,
-		}) => {
-			test.skip(
-				softwareGpu() && (gpu === 'webgpu') !== (engine === 'threejs'),
-				'the software GPU runs one ramp per engine',
-			);
-			// On the software GPU, three.js's WebGPURenderer builds Battle's skinned pipelines on the
-			// CPU, and its page took 96 s and 101 s in CI. Run 39977400113 passed neither figure: it
-			// had no result in 160 seconds. The limit is twice the slower of the two.
-			const limit = softwareGpu() ? 200_000 : 100_000;
-			test.setTimeout(limit + 20_000);
-			const errors: string[] = [];
-			page.on('pageerror', (error) => errors.push(error.message));
-			page.on('console', (message) => {
-				if (message.type() === 'error' && !message.location().url.endsWith('/favicon.ico'))
-					errors.push(message.text());
-			});
-			await page.goto(`compare.html?compare=battle&engine=${engine}&gpu=${gpu}&effects=${quick()}`);
-			const result = await pageResult<{
-				error?: string;
-				label: string;
-				tier: string;
-				ramp: RampResult;
-			}>(page, limit);
-			expect(result.error).toBeUndefined();
-			expect(result.tier).toBe(gpu);
-			expect(result.label).toContain(engine === 'null3d' ? 'null3D' : 'three.js 0.187.0');
-			// three.js draws with WebGPURenderer on the backend of the GPU path.
-			if (engine === 'threejs')
-				expect(result.label).toContain(
-					gpu === 'webgpu' ? 'WebGPURenderer, WebGPU' : 'WebGPURenderer, WebGL 2',
+		engineTest(engine)(
+			`Battle starts and draws with ${engine} on ${gpu}, and the ramp runs`,
+			async ({ page }) => {
+				test.skip(
+					softwareGpu() && (gpu === 'webgpu') !== (engine === 'threejs'),
+					'the software GPU runs one ramp per engine',
 				);
-			const { ramp } = result;
-			expect(ramp.steps.length).toBeGreaterThanOrEqual(2);
-			expect(ramp.steps.map((step) => step.count)).toEqual(
-				[100, 200, 400].slice(0, ramp.steps.length),
-			);
-			if (!softwareGpu()) for (const step of ramp.steps) expect(step.fps).toBeGreaterThan(0);
-			expect(errors).toEqual([]);
-		});
+				// On the software GPU, three.js's WebGPURenderer builds Battle's skinned pipelines on the
+				// CPU, and its page took 96 s and 101 s in CI. Run 39977400113 passed neither figure: it
+				// had no result in 160 seconds. The limit is twice the slower of the two.
+				const limit = softwareGpu() ? 200_000 : 100_000;
+				test.setTimeout(limit + 20_000);
+				const errors: string[] = [];
+				page.on('pageerror', (error) => errors.push(error.message));
+				page.on('console', (message) => {
+					if (message.type() === 'error' && !message.location().url.endsWith('/favicon.ico'))
+						errors.push(message.text());
+				});
+				await page.goto(
+					`compare.html?compare=battle&engine=${engine}&gpu=${gpu}&effects=${quick()}`,
+				);
+				const result = await pageResult<{
+					error?: string;
+					label: string;
+					tier: string;
+					ramp: RampResult;
+				}>(page, limit);
+				expect(result.error).toBeUndefined();
+				expect(result.tier).toBe(gpu);
+				expect(result.label).toContain(engine === 'null3d' ? 'null3D' : 'three.js 0.187.0');
+				// three.js draws with WebGPURenderer on the backend of the GPU path.
+				if (engine === 'threejs')
+					expect(result.label).toContain(
+						gpu === 'webgpu' ? 'WebGPURenderer, WebGPU' : 'WebGPURenderer, WebGL 2',
+					);
+				const { ramp } = result;
+				expect(ramp.steps.length).toBeGreaterThanOrEqual(2);
+				expect(ramp.steps.map((step) => step.count)).toEqual(
+					[100, 200, 400].slice(0, ramp.steps.length),
+				);
+				if (!softwareGpu()) for (const step of ramp.steps) expect(step.fps).toBeGreaterThan(0);
+				expect(errors).toEqual([]);
+			},
+		);
 
 for (const engine of ['null3d', 'threejs'] as const)
-	test(`Battle measures ${engine}'s frames and the whole page's memory at a fixed count`, async ({
-		page,
-	}) => {
-		test.skip(softwareGpu(), "the software GPU's browser measures no memory");
-		// Chrome answers each measurement of Battle's whole page after about a minute on a Mac, and
-		// the page measures twice: the memory, and its parts.
-		test.setTimeout(300_000);
-		await page.goto(
-			`compare.html?compare=battle&engine=${engine}&gpu=webgpu&effects=&measure=400&seconds=3`,
-		);
-		const result = await pageResult<{
-			error?: string;
-			measured: {
-				count: number;
-				fps: number;
-				memory: { bytes: number | null; browserBytes: number | null } | null;
-			};
-		}>(page, 280_000);
-		expect(result.error).toBeUndefined();
-		expect(result.measured.count).toBe(400);
-		expect(result.measured.fps).toBeGreaterThan(0);
-		expect(result.measured.memory?.bytes).toBeGreaterThan(0);
-	});
+	engineTest(engine)(
+		`Battle measures ${engine}'s frames and the whole page's memory at a fixed count`,
+		async ({ page }) => {
+			test.skip(softwareGpu(), "the software GPU's browser measures no memory");
+			// Chrome answers each measurement of Battle's whole page after about a minute on a Mac, and
+			// the page measures twice: the memory, and its parts.
+			test.setTimeout(300_000);
+			await page.goto(
+				`compare.html?compare=battle&engine=${engine}&gpu=webgpu&effects=&measure=400&seconds=3`,
+			);
+			const result = await pageResult<{
+				error?: string;
+				measured: {
+					count: number;
+					fps: number;
+					memory: { bytes: number | null; browserBytes: number | null } | null;
+				};
+			}>(page, 280_000);
+			expect(result.error).toBeUndefined();
+			expect(result.measured.count).toBe(400);
+			expect(result.measured.fps).toBeGreaterThan(0);
+			expect(result.measured.memory?.bytes).toBeGreaterThan(0);
+		},
+	);

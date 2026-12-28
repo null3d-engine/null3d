@@ -13,8 +13,14 @@ import {
 } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { levels, percent } from '../../packages/cli/src/compare.js';
-import { CANDIDATE_FILES, type CandidateFacts, TIERS, type Tier } from './images.ts';
+import { CANDIDATE_FILES, type CandidateFacts, readPng, TIERS, type Tier } from './images.ts';
 import { REPO_ROOT } from './server.ts';
+import {
+	DIFFERENCE_ADVICE,
+	type TierDifference,
+	tierDifferences,
+	unknownDifferences,
+} from './tier-differences.ts';
 
 /** A candidate that a run saved: its facts, and the path of its files without their endings. */
 export interface Candidate extends CandidateFacts {
@@ -198,6 +204,10 @@ export interface AcceptOptions {
 	localReason?: string;
 	/** The record of local software-GPU references; the repository's file by default. */
 	record?: string;
+	/** The tests whose software-GPU pictures may stray from the real GPU's, with how far and why. */
+	differences?: readonly TierDifference[];
+	/** The tests that draw a lighter scene on the software GPU, as `lighterTests` names them. */
+	lighter?: ReadonlySet<string>;
 	/** The day that a local reference records, in the form `2026-10-25`. */
 	today?: string;
 }
@@ -216,6 +226,27 @@ function writeRecord(path: string, record: Record<string, LocalReference>): void
 }
 
 /**
+ * Why each software-GPU reference among `accepted` must wait, by its file: with the accepted images
+ * in place, the test's GPU tiers would differ further there than the real GPU's pictures do.
+ */
+function strayReferences(
+	accepted: ReadonlyMap<string, Candidate>,
+	referenceDir: string,
+	{ differences = [], lighter = new Set() }: AcceptOptions,
+): Map<string, string> {
+	const picture = (file: string) => {
+		const candidate = accepted.get(file);
+		const path = candidate ? `${candidate.base}${CANDIDATE_FILES.image}` : join(referenceDir, file);
+		return existsSync(path) ? readPng(path) : undefined;
+	};
+	const tests = new Set(
+		[...accepted].filter(([file]) => file.startsWith(`${CI_DRAWN}/`)).map(([, { test }]) => test),
+	);
+	const found = unknownDifferences(tierDifferences(tests, picture, lighter), differences);
+	return new Map(found.flatMap(({ files, problem }) => files.map((file) => [file, problem])));
+}
+
+/**
  * Makes candidates into references in `referenceDir`: every candidate that can become one, or only
  * those of the tests named. A reference that two candidates would both write is left alone, as the
  * two images disagree. An accepted candidate's files go away.
@@ -225,13 +256,17 @@ function writeRecord(path: string, record: Record<string, LocalReference>): void
  * pictures otherwise than a Mac's SwiftShader, so a local drawing is refused, unless `localReason`
  * says why it is taken on purpose; the record then keeps that reason beside the reference, and a
  * later drawing from CI removes it.
+ *
+ * A software-GPU reference is refused too when it would stray from the test's other tiers further
+ * than the real GPU's pictures do: CI's drawing holds a fault as readily as a new look.
  */
 export function acceptCandidates(
 	candidates: readonly Candidate[],
 	referenceDir: string,
 	tests?: readonly string[],
-	{ ciRun, localReason, record = join(REPO_ROOT, LOCAL_REFERENCES), today }: AcceptOptions = {},
+	options: AcceptOptions = {},
 ): Accepted {
+	const { ciRun, localReason, record = join(REPO_ROOT, LOCAL_REFERENCES), today } = options;
 	const chosen = candidates.filter((c) => !tests || tests.includes(c.test));
 	const refused = chosen
 		.filter((c) => c.fixed)
@@ -255,6 +290,12 @@ export function acceptCandidates(
 			...(byReference.get(candidate.reference) ?? []),
 			candidate,
 		]);
+	const single = new Map(
+		[...byReference].flatMap(([file, [candidate, ...more]]) =>
+			candidate && more.length === 0 ? [[file, candidate] as const] : [],
+		),
+	);
+	const stray = strayReferences(single, referenceDir, options);
 	const written: string[] = [];
 	for (const [reference, list] of byReference) {
 		if (list.length > 1) {
@@ -264,6 +305,11 @@ export function acceptCandidates(
 			continue;
 		}
 		const [candidate] = list as [Candidate];
+		const problem = stray.get(reference);
+		if (problem) {
+			refused.push(`${titleOf(candidate)}: ${problem}. ${DIFFERENCE_ADVICE}`);
+			continue;
+		}
 		const target = join(referenceDir, reference);
 		mkdirSync(dirname(target), { recursive: true });
 		copyFileSync(`${candidate.base}${CANDIDATE_FILES.image}`, target);

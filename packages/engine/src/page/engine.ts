@@ -3227,6 +3227,18 @@ async function startEngine(
 	/** The frame readback that the sketch's pixel probe asks for, once the engine can read one. */
 	let probeFrame: ((x: number, y: number) => Promise<[number, number, number, number]>) | undefined;
 	/**
+	 * The channels between the engine's threads, which the page keeps until the stop. Firefox drops
+	 * the unread messages of a port that moved to a worker once the page collects the port it moved,
+	 * if they hold image bitmaps or WebAssembly modules: the receiver then gets a messageerror event.
+	 * So every channel comes from `channel`, and page/kept-channels.test.ts refuses any other.
+	 */
+	const channels: MessageChannel[] = [];
+	const channel = () => {
+		const made = new MessageChannel();
+		channels.push(made);
+		return made;
+	};
+	/**
 	 * Starts a worker that the page owns, for a thread that outlives the engine, and hands that
 	 * thread a port to it. A worker that a worker starts is a child of that worker, and Chrome can
 	 * leave the parent attached when a stop ends both. `portType` names the message that delivers
@@ -3255,14 +3267,14 @@ async function startEngine(
 			return;
 		}
 		remember(worker);
-		const channel = new MessageChannel();
-		worker.postMessage({ type: portType, port: channel.port1 }, [channel.port1]);
+		const { port1, port2 } = channel();
+		worker.postMessage({ type: portType, port: port1 }, [port1]);
 		sketch.send(
-			{ type: portType, port: channel.port2 } as Extract<
+			{ type: portType, port: port2 } as Extract<
 				SketchWorkerMessage,
 				{ type: 'gltf-port' | 'panorama-port' | 'task-port' }
 			>,
-			[channel.port2],
+			[port2],
 		);
 		watchWorkerError(worker, (message) => {
 			worker.terminate();
@@ -3705,17 +3717,6 @@ async function startEngine(
 	let localCore: CoreGlue | undefined;
 	/** The job workers' task ports that the page's on-demand loader uses, when the page runs the sketch. */
 	let jobTaskHost: JobTaskHost | undefined;
-	/**
-	 * The channels between the engine's threads, which the page keeps until the stop. Firefox drops
-	 * the unread messages of a port that moved to a worker once the page collects the port it moved,
-	 * if they hold image bitmaps or WebAssembly modules: the receiver then gets a messageerror event.
-	 */
-	const channels: MessageChannel[] = [];
-	const channel = () => {
-		const made = new MessageChannel();
-		channels.push(made);
-		return made;
-	};
 	let stopping: Promise<void> | undefined;
 	/** The marker of a start that may crash the tab, which the start sets once it knows the tier. */
 	let markerSet = false;

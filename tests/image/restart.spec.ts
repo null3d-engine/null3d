@@ -4,6 +4,7 @@ import { ENGINE_MODES, THREADED_MODES } from '../lib/engine-checks.ts';
 import { prefixEngineScripts, restoreEngineScripts } from '../lib/engine-scripts.ts';
 import { gpuObjectsHeld, watchGpuObjects } from '../lib/gpu-ledger.ts';
 import { retainerChains, takeHeapSnapshot } from '../lib/heap-retainers.ts';
+import { modeCells } from '../lib/matrix.ts';
 import { pageResult } from '../lib/page-result.ts';
 import type { RestartResult } from '../lib/plans.ts';
 
@@ -91,23 +92,21 @@ async function expectReleased(page: Page, memories: number, workers = 0): Promis
 // made, with its device or its WebGL2 context, on whichever thread drew: a browser frees what a
 // stopped worker still holds only when it collects the worker's objects. The count of GPU objects
 // is exact, so a few starts show an object that any start leaves behind.
-for (const gpu of ['webgpu', 'webgl2'] as const) {
-	for (const mode of ENGINE_MODES) {
-		test(`the engine starts again after it stops, reuses its memory, and lets go of its GPU objects, ${mode.name} on ${gpu}`, async ({
-			page,
-		}) => {
-			await watchGpuObjects(page);
-			await page.goto(`shared-memory.html?room=off&cycles=${CYCLES}&gpu=${gpu}&${mode.query}`);
-			const result = await pageResult<RestartResult & { error?: string }>(page, 60_000);
-			restoreEngineScripts(page);
-			await expect.poll(() => gpuObjectsHeld(page)).toEqual({});
-			expect(result.error).toBeUndefined();
-			expect(result.kinds.engine?.error).toBeUndefined();
-			expect(result.kinds.engine?.cycles).toBe(CYCLES);
-			expect(result.kinds.engine?.memoriesMade).toBe(mode.build === 'single' ? 0 : 1);
-			await expectReleased(page, 1);
-		});
-	}
+for (const { gpu, mode } of modeCells({ everyPair: true, compat: false })) {
+	test(`the engine starts again after it stops, reuses its memory, and lets go of its GPU objects, ${mode.name} on ${gpu}`, async ({
+		page,
+	}) => {
+		await watchGpuObjects(page);
+		await page.goto(`shared-memory.html?room=off&cycles=${CYCLES}&gpu=${gpu}&${mode.query}`);
+		const result = await pageResult<RestartResult & { error?: string }>(page, 60_000);
+		restoreEngineScripts(page);
+		await expect.poll(() => gpuObjectsHeld(page)).toEqual({});
+		expect(result.error).toBeUndefined();
+		expect(result.kinds.engine?.error).toBeUndefined();
+		expect(result.kinds.engine?.cycles).toBe(CYCLES);
+		expect(result.kinds.engine?.memoriesMade).toBe(mode.build === 'single' ? 0 : 1);
+		await expectReleased(page, 1);
+	});
 }
 
 // An engine stopped with destroy({ release: true }) leaves no memory for the next engine, so after

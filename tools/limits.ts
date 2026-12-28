@@ -15,6 +15,7 @@ import { join } from 'node:path';
 import { CLOSE_PICTURES } from '../tests/image/close-pictures.ts';
 import { IMAGE_RUNS } from '../tests/image/manifest.ts';
 import { SCRIPT_RUNS } from '../tests/image/script-runs.ts';
+import { SOFTWARE_DIFFERENCES } from '../tests/image/software-differences.ts';
 import { referenceProblemsOnDisk } from '../tests/lib/images.ts';
 import { apiLimit } from './lib/api-surface.ts';
 import { shaderModulesFresh } from './lib/shader-modules.ts';
@@ -57,6 +58,7 @@ function referenceRow(): Row {
 	const { files, problems } = referenceProblemsOnDisk(
 		[...IMAGE_RUNS, ...SCRIPT_RUNS],
 		CLOSE_PICTURES,
+		SOFTWARE_DIFFERENCES,
 	);
 	return {
 		limit: 'picture references',

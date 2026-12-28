@@ -2,7 +2,7 @@
 
 Status: decided. Built: S5 draws 100 characters on SwiftShader, and the moving shadow preset runs read 24 frames there. Task: s5-flake (M1 gate).
 
-Summary: On SwiftShader alone, S5 draws 100 characters, not 500, and each preset's moving shadow run reads 24 frames, not 60; both still catch their faults. With the full loads, one S5 page takes 84 s to 90 s of its 90 s limit on CI's slowest machines. The real GPU, Safari, Firefox and the devices keep the full loads.
+Summary: On SwiftShader alone, S5 draws 100 characters, not 500, and each preset's moving shadow run reads 24 frames, not 60; both still catch their faults. With the full loads, one S5 page takes 84 s to 90 s of its 90 s limit on CI's slowest machines. The real GPU, Safari and the devices keep the full loads.
 
 ## Question
 
@@ -56,7 +56,7 @@ A longer limit alone was rejected for both tests. The slowest machines take 84 s
 
 ## Consequences
 
-- The SwiftShader images of S5 show 100 characters, and a Mac's real-GPU references show 500. The `real-browsers (Safari 1/2)` and `real-browsers (Firefox 1/2)` jobs draw S5 with 500 characters on WebGL2, in both thread modes, and compare with those references (runs 37438661882, 37445248821 and 37445348078). A page with 100 characters would differ from them in about 20% of its pixels. The devices and the release gate's real-GPU runs draw 500 too.
+- The SwiftShader images of S5 show 100 characters, and a Mac's real-GPU references show 500. A run of the real browsers draws S5 with 500 characters, and compares with those references. A page with 100 characters would differ from them in about 20% of its pixels. The devices and the release gate's real-GPU runs draw 500 too.
 - On a Mac's GPU and on devices, the moving shadow test reads 60 frames.
 - `swiftShaderSwitches` is open to other heavy tests, but each use needs a record like this one.
 - The engine draws a held or captured frame twice for its readback. Drawing it once would save about a third of S5's time on SwiftShader. That changes hold mode and captures on every device, so it is not part of this fix.

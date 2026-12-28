@@ -1,6 +1,6 @@
 # D-194: CI spreads its work over many machines at once
 
-Status: decided and built. [D-218](D-218-efficient-ci-jobs.md) sets the shader test layout, and [D-235](D-235-shader-entry-parts.md) the shader entry parts. Task: none.
+Status: decided and built. [D-523](D-523-ci-draws-each-fault-once.md) replaces the shard counts and the time limits below: no job may run longer than 20 minutes, CI runs no Firefox, and Safari runs in 6 shards. [D-218](D-218-efficient-ci-jobs.md) sets the shader test layout, and [D-235](D-235-shader-entry-parts.md) the shader entry parts. Task: none.
 
 Summary: CI runs on GitHub Enterprise, which runs 500 jobs at once, 50 of them on macOS, against 20 on the free plan. CI splits its slow jobs into many short ones and makes the shader work smaller. On the free plan a warm run took 43 minutes and a cold one 131, mostly in waits for machines and in shader builds.
 
@@ -61,7 +61,7 @@ The shader work is smaller:
 ## Consequences
 
 - `.github/workflows/ci.yml` holds the jobs and shard lists. `tools/lib/ci-workflow.test.ts` checks that every job gates `ci-passed`, and that a job skips only on the answer `ci-passed` expects. It also checks that each shard list runs each shard once.
-- `tests/lib/runs.test.ts` holds each real-browser shard to 10 minutes of pages in Safari. The job's limit is 30 minutes, which leaves room for a runner page that goes quiet.
+- `tests/lib/runs.test.ts` holds each Safari shard within its job's limit of 20 minutes on the slowest machine measured.
 - The browser tests' weights come from the median times of runs 39291513923 and 39306888159. They gave 40 shards a slowest shard of 10.0 minutes in the model, under a 25-minute limit. Weights guessed by halving those of fewer shards gave shards of up to 17.7 minutes in run 39291513923.
 - During a GitHub Actions incident the enterprise can run as few as 5 to 14 jobs at once, and jobs wait.
 - The shader cache keeps parts of an entry, and the `shader-entries` jobs split by build ([D-235](D-235-shader-entry-parts.md)). With one cache entry for each shader entry, the shard with `standard_maps` would hold about 78% of a whole build. The module exports test builds only the entries that make every kind of module ([D-218](D-218-efficient-ci-jobs.md)).

@@ -18,17 +18,32 @@ env:
 jobs:
   squash-title:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 12
     env:
       HUSKY: "0"
     steps:
       - uses: actions/checkout@v5
-        with:
+        id: checkout
+        timeout-minutes: 2
+        continue-on-error: true
+        with: &head
           ref: ${{ github.event.pull_request.head.sha }}
+      - uses: actions/checkout@v5
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 2
+        with: *head
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: ${{ env.BUN_VERSION }}
+      # A stalled install gets a limit and one more try, as install.sh gives CI's. The steps write
+      # them out here, because the commit that this job checks out can be older than that script.
       - run: bun install --frozen-lockfile
+        id: install
+        timeout-minutes: 3
+        continue-on-error: true
+      - run: bun install --frozen-lockfile
+        if: steps.install.outcome == 'failure'
+        timeout-minutes: 3
 
       - name: Check the line the squash merge will write
         env:

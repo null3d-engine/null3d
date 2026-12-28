@@ -1,13 +1,17 @@
 // Prints the jobs of the gate commit's CI run, for the gate's software-renderer picture step. That
 // step judges the image test manifest as CI drew it on Linux SwiftShader, which is the authority
 // for those pictures, rather than drawing them again on a Mac. The gate counts a run of a push to
-// main or one started by hand, as its workflows step does: a pull request's run judges GitHub's
-// merge rather than the branch's own commit. From the repository root:
+// main, main's scheduled run or one started by hand, as its workflows step does: a pull request's
+// run judges GitHub's merge rather than the branch's own commit. A push's run skips the browser jobs
+// when a pull request's run passed on the same tree, and names that run, whose jobs this prints
+// instead. From the repository root:
 //   bun bench/ci-browser-jobs.ts <commit>
 // It needs the GitHub CLI with access to the repository. The output is one JSON object, which
-// `browserPictures` in bench/lib/gate.ts judges: the counted run, or null, and its jobs.
+// `browserPictures` in bench/lib/gate.ts judges: the counted run, or null, the pull request's run
+// that tested its tree when there is one, and the jobs.
 import { execFileSync } from 'node:child_process';
 import { repositoryEnv } from '../tools/lib/git-env.ts';
+import { type Job, provesTree, type Run, testerNamed } from '../tools/lib/tested-tree.ts';
 import {
 	countedRun,
 	GATE_WORKFLOWS,
@@ -55,9 +59,20 @@ if (!run) {
 	console.log(JSON.stringify({ run: null, jobs: [] }));
 	process.exit(0);
 }
-const jobs = (
-	JSON.parse(gh('run', 'view', String(run.databaseId), '--repo', REPOSITORY, '--json', 'jobs')) as {
-		jobs: WorkflowJob[];
-	}
-).jobs.map(({ name, status, conclusion }) => ({ name, status, conclusion }));
-console.log(JSON.stringify({ run, jobs }));
+const jobsOf = (id: number) =>
+	(
+		JSON.parse(gh('run', 'view', String(id), '--repo', REPOSITORY, '--json', 'jobs')) as {
+			jobs: (WorkflowJob & Job)[];
+		}
+	).jobs;
+const own = jobsOf(run.databaseId);
+const testedBy = run.event === 'push' ? testerNamed(own) : undefined;
+if (testedBy !== undefined) {
+	const tester = JSON.parse(gh('api', `repos/${REPOSITORY}/actions/runs/${testedBy}`)) as Run;
+	if (!provesTree(tester))
+		throw new Error(`run ${testedBy} no longer proves the tree that run ${run.databaseId} skipped`);
+}
+const jobs = (testedBy === undefined ? own : jobsOf(testedBy)).map(
+	({ name, status, conclusion }) => ({ name, status, conclusion }),
+);
+console.log(JSON.stringify({ run, testedBy, jobs }));
