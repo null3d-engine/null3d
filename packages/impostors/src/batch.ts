@@ -34,7 +34,7 @@ export interface ImpostorContext {
 	/**
 	 * The engine, whose capabilities say whether the GPU can read a texture in a vertex shader.
 	 * Where it cannot, cards draw without the relief that shapes their corners by the atlas's
-	 * stored depth: Qualcomm Adreno's WebGPU driver loses the device compiling a vertex stage that
+	 * stored depth: the Adreno WebGPU driver loses the device compiling a vertex stage that
 	 * reads a texture (.dev/driver-bugs.md). Every sketch context has the engine.
 	 */
 	readonly engine: { readonly capabilities: Pick<EngineCapabilities, 'vertexTextures'> };
