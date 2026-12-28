@@ -51,21 +51,29 @@ import { CASTER_LAYER, createIslandWind, createTrees } from './trees';
 /** The camera's vertical field of view in degrees, and the DSLR lens's focal length in millimetres. */
 const FOV = 45;
 const DSLR_FOCAL_LENGTH = 50;
-/** The turn of the sun's path about +y, so the morning sun stands over the bay and lights the town's fronts. */
-const HEADING = 4.6;
 /**
- * How far the path turns further as the day goes on. The hill behind the church would hide the low
- * sun from the town, so the evening sun stands over the open bay instead and rakes across the square.
+ * The sun's path leans to the south at noon, as it does for a scene north of the equator, with one
+ * heading all day: it rises in the east over the bay, crosses the south and sets in the west over
+ * the sea. The morning sun lights the town's fronts, and the low evening sun rakes across the square.
  */
-const SUN_TURN = { Midday: -1.5, Afternoon: -2.2, Golden: -3.35, Dusk: -4.3, Night: 0.9 } as const;
+const HEADING = 0;
+const SUN_SIDE = 'south' as const;
 
 /**
  * Midday's sun stands as it does in the late morning, so walls, trees and chairs cast shadows with
- * length. Dawn's and Golden's stand a little over the hills, so they warm the walls and still reach the beach.
- * Dusk's has just set, so the sky still glows over the place where it went down. The
- * night's moon is still low over the open bay, so its path lies on the water in front of the harbor.
+ * length. Dawn's and Golden's stand low over the sea, so they warm the walls and still reach the
+ * beach. Dusk's has just set in the west, so the sky still glows over the place where it went down.
+ * The night's moon is still low over the open bay, so its path lies on the water in front of the
+ * harbor.
  */
 const SUN_HOUR = { Dawn: 6.7, Midday: 10, Golden: 17.4, Dusk: 18.1, Night: 20 } as const;
+
+/** The sun's path: its one heading, its south side and its mood hours, shared with the sun-path test. */
+export const SUN_PATH = {
+	heading: HEADING,
+	noonSide: SUN_SIDE,
+	sunHourAt: SUN_HOUR,
+} as const;
 
 /** The hour that the scene starts at. */
 const MORNING = 10;
@@ -596,9 +604,7 @@ export default defineSketch(async (ctx) => {
 	// camera's route come before the town: they need no part of it, and they post the HUD, so a
 	// visitor gets the controls while the island is still rising.
 	const stage = createMoods(ctx, sun, sky, () => assets.builtinEnvironment('room'), {
-		heading: HEADING,
-		turnAt: SUN_TURN,
-		sunHourAt: SUN_HOUR,
+		...SUN_PATH,
 		// The sky of a late summer night over the Mediterranean, with the Milky Way in the south.
 		starScale: 3,
 		starMap: () => loadStars(assets),

@@ -208,14 +208,14 @@ The start grows by about 290 bytes. That is the call `assets.skyEnvironment`, wh
 | A call that applies them, such as `scene.setTimeOfDay(hours, { sun, fog })` | Rejected. It would need the sketch's light, its fog's curve and density, and the post settings, and it would overwrite them. Scenes differ in all three |
 | A recipe in the docs only | Rejected. The values need the sky model in code. The showcase scenes and ports of three.js's time-of-day presets all need them |
 
-`timeOfDay(time, { heading, noonElevation })` takes an hour from 0 to 24, or a preset:
+`timeOfDay(time, { heading, noonElevation, noonSide })` takes an hour from 0 to 24, or a preset:
 
 - `afternoon`, 15:00;
 - `goldenHour`, 17:36, with the sun 5 degrees up;
 - `blueHour`, 18:24, with the sun 5 degrees down;
 - `night`, 23:00.
 
-The sun rises toward +X, stands toward -Z at noon, 60 degrees up by default, and sets toward -X. `heading` turns that path about +Y.
+The sun rises toward +X, stands toward -Z at noon, 60 degrees up by default, and sets toward -X. `heading` turns that path about +Y. `noonSide: 'south'` leans the path so the noon sun stands toward +Z, as a scene north of the equator sees it.
 
 How it works out each value:
 
