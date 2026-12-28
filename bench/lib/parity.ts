@@ -53,7 +53,6 @@ export const SHADOW_CATCHER_MAX_DIFFERENT_PERCENT = 2.5;
 export const AO_MAX_DIFFERENT_PERCENT = 1;
 
 /**
-/**
  * The limits for the two bloom scenes, sanity comparisons: null3D draws bloom through its own mip
  * chain, with `UnrealBloomPass`'s settings mapped onto it (D-21). The steadying of small bright
  * lights holds their glow back, the evenness rule lets wide bright areas keep theirs, and the chain
