@@ -257,21 +257,24 @@ variants.webgl2 = { defs = ["WEBGL2", "MAPS", "SUBSURFACE", "PROBE_GRID"], permu
 # with the material's maps at the box's coordinates in the maps builds. The box's axes give the
 # normal map's frame, so every build has VERTEX_TANGENT's surface code. DEPTH_MULTISAMPLED reads
 # sample 0 of a multisampled depth on WebGPU, and WebGL2 reads the backend's copy of one sample.
-# RECEIVE_SHADOWS and ROW_VALUES act as for the standard material. A page downloads them with its
+# RECEIVE_SHADOWS and ROW_VALUES act as for the standard material. DECAL_TINT and DECAL_GLOSS draw
+# a decal that changes the surface under it: a tint multiplies the lit surface unlit, and a gloss
+# adds only its own specular light, so a stain draws with both builds (D-543). They share the
+# bits of AREA_LIGHTS and UPSCALE, which no decal template lists. A page downloads them with its
 # first decal.
 [shaders.decal]
 file = "lit.wgsl"
 by_device = true
 pipelines.main = { vertex = "vs", fragment = "fs" }
-variants.webgpu = { defs = ["DECAL", "VERTEX_TANGENT"], permutations = ["TONE_MAP", "RECEIVE_SHADOWS", "HALF", "DEPTH_MULTISAMPLED", "ROW_VALUES"], targets = ["wgsl"] }
-variants.webgl2 = { defs = ["WEBGL2", "DECAL", "VERTEX_TANGENT"], permutations = ["DRAW_INDEX", "TONE_MAP", "RECEIVE_SHADOWS", "HALF", "ROW_VALUES"], targets = ["glsl"] }
+variants.webgpu = { defs = ["DECAL", "VERTEX_TANGENT"], permutations = ["TONE_MAP", "RECEIVE_SHADOWS", "HALF", "DEPTH_MULTISAMPLED", "ROW_VALUES", "DECAL_TINT", "DECAL_GLOSS"], targets = ["wgsl"] }
+variants.webgl2 = { defs = ["WEBGL2", "DECAL", "VERTEX_TANGENT"], permutations = ["DRAW_INDEX", "TONE_MAP", "RECEIVE_SHADOWS", "HALF", "ROW_VALUES", "DECAL_TINT", "DECAL_GLOSS"], targets = ["glsl"] }
 
 [shaders.decal_maps]
 file = "lit.wgsl"
 by_device = true
 pipelines.main = { vertex = "vs", fragment = "fs" }
-variants.webgpu = { defs = ["DECAL", "VERTEX_TANGENT", "MAPS"], permutations = ["TONE_MAP", "RECEIVE_SHADOWS", "HALF", "DEPTH_MULTISAMPLED", "ROW_VALUES"], targets = ["wgsl"] }
-variants.webgl2 = { defs = ["WEBGL2", "DECAL", "VERTEX_TANGENT", "MAPS"], permutations = ["DRAW_INDEX", "TONE_MAP", "RECEIVE_SHADOWS", "HALF", "ROW_VALUES"], targets = ["glsl"] }
+variants.webgpu = { defs = ["DECAL", "VERTEX_TANGENT", "MAPS"], permutations = ["TONE_MAP", "RECEIVE_SHADOWS", "HALF", "DEPTH_MULTISAMPLED", "ROW_VALUES", "DECAL_TINT", "DECAL_GLOSS"], targets = ["wgsl"] }
+variants.webgl2 = { defs = ["WEBGL2", "DECAL", "VERTEX_TANGENT", "MAPS"], permutations = ["DRAW_INDEX", "TONE_MAP", "RECEIVE_SHADOWS", "HALF", "ROW_VALUES", "DECAL_TINT", "DECAL_GLOSS"], targets = ["glsl"] }
 
 [first_use.decals]
 shaders = ["decal", "decal_maps"]

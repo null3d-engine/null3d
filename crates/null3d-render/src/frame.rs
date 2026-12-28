@@ -61,7 +61,7 @@ use crate::light_tables::LightTables;
 use crate::local_exposure::LocalExposure;
 use crate::materials::{
     MAP_SLOTS, MATERIAL_FLOATS, MATERIAL_TEXELS, MapSlot, MaterialError, MaterialTable, NO_UNIT,
-    Shading, blend_state, feature, param,
+    Shading, blend_state, decal_mode, feature, param,
 };
 use crate::meshes::{MAX_BUFFER_BYTES, MeshMoves, MeshStorage, Page, UpdateError};
 use crate::motion;
@@ -5387,7 +5387,10 @@ impl SceneSettings {
     /// What a decal's pair asks of its pipeline: the decal template of its shading, with maps where
     /// the material has a live one, whatever texture coordinates the mesh has, since the box gives
     /// them. Each decal draws the back faces of its box with no depth test, so it draws with the
-    /// camera inside the box too, and blends its premultiplied color over the scene's.
+    /// camera inside the box too. A replace decal draws its own lit surface with the normal blend;
+    /// a multiply decal tints the lit surface below it with the multiply blend and the unlit tint
+    /// build; a gloss decal adds only its specular reflection with the additive blend and the gloss
+    /// build; a stain draws both, its gloss pass from the same bucket (decision record D-543).
     fn decal_key(
         &self,
         id: u32,
@@ -5400,18 +5403,25 @@ impl SceneSettings {
         } else {
             shading
         };
+        let (bits, blend) = match self.materials.decal_mode(id) {
+            decal_mode::MULTIPLY => (permutation::DECAL_TINT, state_flags::BLEND_MULTIPLY),
+            decal_mode::GLOSS => (permutation::DECAL_GLOSS, state_flags::BLEND_ADDITIVE),
+            decal_mode::STAIN => (permutation::DECAL_TINT, state_flags::BLEND_MULTIPLY),
+            _ => (0, state_flags::BLEND_NORMAL),
+        };
         Some(DrawKey {
             template: shading.decal_template()?,
-            permutation: if row_values {
-                permutation::ROW_VALUES
-            } else {
-                0
-            },
+            permutation: bits
+                | if row_values {
+                    permutation::ROW_VALUES
+                } else {
+                    0
+                },
             vertex_format: format,
             state: state_flags::CULL_FRONT
                 | state_flags::NO_DEPTH_TEST
                 | state_flags::NO_DEPTH_WRITE
-                | state_flags::BLEND_NORMAL,
+                | blend,
             bias: DepthBias::NONE,
         })
     }

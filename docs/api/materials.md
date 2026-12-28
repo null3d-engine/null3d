@@ -629,8 +629,38 @@ It ignores the light map, the reflection probes, the light through the surface, 
 | `aoMap`, `aoMapIntensity`, `aoMapDirectIntensity`, `emissive`, `emissiveMap`, `emissiveIntensity` | Occlusion and light of the decal's own, such as glowing paint |
 | `angleFade` | The angles from the decal's direction at which it starts to fade and past which it shows nothing, in radians. Two angles from 0 to π, the first no larger than the second. The default, 60 and 80 degrees, keeps a decal on the ground from smearing up a wall |
 | `edgeFade` | The share of the box's depth, from 0 to 1, over which the decal fades toward each end along z. The default is 0.2 |
+| `mode` | How the decal changes the surface under it. The default, `'replace'`, draws its own material over the surface. `'multiply'`, `'gloss'` and `'stain'` change the surface instead ([Decals that change the surface](#decals-that-change-the-surface)). It is fixed when the material is created |
 
 A batch of boxes with one decal material draws in one draw. With `colors: true`, each row's color tints its decal, and the row's alpha fades it, as for bullet holes that fade with time.
+
+### Decals that change the surface
+
+A decal with `mode` `'multiply'`, `'gloss'` or `'stain'` changes the surface under its box instead of covering it. The surface keeps its own colour, texture, light and shadows, so a stain sinks into a wall instead of hiding it.
+
+```ts
+const box = geometry.box();
+const down: Quat = [-Math.SQRT1_2, 0, 0, Math.SQRT1_2];
+// ripples and dirtMask are textures from your project.
+// Dark oil that sinks into the floor and adds a smooth sheen: the box draws twice.
+const stain = materials.decal({ mode: 'stain', color: '#5a4028', roughness: 0.2 });
+scene.createMesh({ mesh: box, material: stain, position: [1, 0, 0], rotation: down, scale: [1.8, 1.4, 0.4] });
+// A wet smear that adds only its gloss film over a wall.
+const smear = materials.decal({ mode: 'gloss', roughness: 0.15, normalMap: ripples, opacity: 0.7 });
+scene.createMesh({ mesh: box, material: smear, position: [0, 1.2, -1], scale: [1.2, 1.6, 0.4] });
+// Dirt that darkens the floor without adding gloss.
+const dirt = materials.decal({ mode: 'multiply', color: '#7a6a58', map: dirtMask });
+scene.createMesh({ mesh: box, material: dirt, position: [-1, 0, 0], rotation: down, scale: [2, 2, 0.4] });
+```
+
+| Mode | What it changes | Values it uses |
+| --- | --- | --- |
+| `'multiply'` | Multiplies the lit surface by the decal's colour and base color map, unlit. The surface's texture, light, shadows, fog and reflections stay, darkened or tinted | `color`, `map`, `opacity` and the row's colour and alpha; `angleFade` and `edgeFade` |
+| `'gloss'` | Adds only the decal's specular reflection over the surface, as a smooth dielectric film. The surface keeps its colour and texture, and its own gloss stays under the film | `roughness`, `metalnessRoughnessMap`, `normalMap`, `normalScale`, `specularIntensity`, `specularColor`, `specularIntensityMap`, `specularColorMap`, `ior`, `aoMap`, `aoMapIntensity`, `envIntensity`, the alpha of `map`, `opacity` and the row's alpha; `angleFade` and `edgeFade` |
+| `'stain'` | Does both: darkens the surface as `'multiply'` does, then adds the `'gloss'` film over it, in two draws of the box | The values of both modes |
+
+A gloss decal is a film over the surface, not a change to the surface's own roughness: the surface's own highlight stays under the film, as a wet layer lies over it. The film reflects the scene's lights, the environment and the screen. It takes no reflection probes, as the surface below it reflects them already. A decal cannot tilt the surface's normal or light it again, since it draws after the lighting with the scene's depth and colour alone. Use a [surface function](../shaders/surface-functions.md) or the material's own normal map for that.
+
+On the HDR color path, both blends work in linear light. On the 8-bit path, the tint multiplies the display colour, and the gloss is tone mapped on its own before it adds. A stain draws its box twice, so it costs two decal draws for that box.
 
 ### Objects that show no decals
 
@@ -649,7 +679,7 @@ Such objects draw a second time after the decals, over their own pixels. That co
 After the camera's view draws its opaque objects, the decals draw in a pass of their own. For each pixel of its box, a decal reads the scene's depth there and finds the surface that the pixel shows. It lights its own material at that surface, with the scene's lights, shadows, ambient occlusion, environment and fog. Then it covers the surface as far as its alpha says.
 
 - Decals mark opaque surfaces only. Blended surfaces and surfaces that let light through draw after the decals.
-- A decal covers the surface below it with its own color. It cannot only darken or smooth the surface and keep the surface's own map. So give a puddle a dark color and a low roughness of its own.
+- A `'replace'` decal covers the surface below it with its own color. A `'multiply'`, `'gloss'` or `'stain'` decal changes the surface instead and keeps its own map ([Decals that change the surface](#decals-that-change-the-surface)).
 - Under a decal, the surface's normal comes from the scene's depth. A curved mesh of few triangles shows its flat faces there.
 - Decals of one render order draw in the order you made them. `setRenderOrder` puts one decal over another.
 - Only the camera's view shows decals. [Scene passes](render.md#scene-passes) and [reflection passes](render.md#reflection-passes) show none.
@@ -660,7 +690,7 @@ Nothing runs until the first decal material. To load its shaders before the firs
 <details>
 <summary>Technical details: what decals cost</summary>
 
-Then each frame culls the decals on the engine's workers and draws them in one render pass, with one draw for each run of decals that share their maps. Each pixel that a decal covers reads five depths and lights the surface once more.
+Then each frame culls the decals on the engine's workers and draws them in one render pass, with one draw for each run of decals that share their maps. Each pixel that a decal covers reads five depths and lights the surface once more. A stain draws its pixels twice, once to tint and once to add its gloss.
 
 </details>
 

@@ -1129,6 +1129,11 @@ pub mod permutation {
     /// its cell's offset from storage buffers, instead of a copy that the culling shader writes.
     /// Only the test switch for index-only instance data asks for it (decision record D-23).
     pub const INSTANCE_INDEX: u32 = 131072;
+    /// A decal multiplies the lit surface under it by its own base color and map, unlit: a tint
+    /// or stain that keeps the surface's texture, light and relief. It shares [`AREA_LIGHTS`]'s
+    /// value: only the decal templates list it, and area lights shade no decal (decision record
+    /// D-543).
+    pub const DECAL_TINT: u32 = AREA_LIGHTS;
     /// A custom effect reads the scene's depth from a multisampled target, at sample 0.
     pub const DEPTH_MULTISAMPLED: u32 = 262144;
     /// The mesh's vertex record holds its leaf cards' anchors and ranks, and the vertex shader
@@ -1198,9 +1203,14 @@ pub mod permutation {
     /// `-log2(1 - alpha)`, so that two to the power of minus the sum is the share of the scene that
     /// shows through. Both targets blend by adding (decision record D-150).
     pub const WEIGHTED: u32 = 1 << 31;
+    /// A decal adds only its own specular reflection over the surface under it, keeping the
+    /// surface's color and texture and leaving its own diffuse light out: a wet smear or polished
+    /// patch. It shares [`UPSCALE`]'s value: only the decal templates list it, and a decal takes
+    /// no upscale (decision record D-543).
+    pub const DECAL_GLOSS: u32 = UPSCALE;
 
     /// Every bit with its name: the shader def that turns its code on, in bit order.
-    pub const NAMES: [(&str, u32); 38] = [
+    pub const NAMES: [(&str, u32); 40] = [
         ("DRAW_INDEX", DRAW_INDEX),
         ("TONE_MAP", TONE_MAP),
         ("VERTEX_COLOR", VERTEX_COLOR),
@@ -1211,6 +1221,7 @@ pub mod permutation {
         ("MORPH", MORPH),
         ("FXAA", FXAA),
         ("AREA_LIGHTS", AREA_LIGHTS),
+        ("DECAL_TINT", DECAL_TINT),
         ("VERTEX_TANGENT", VERTEX_TANGENT),
         ("DEBUG_VIEW_LOW", DEBUG_VIEW_LOW),
         ("CLOUD_FOG", CLOUD_FOG),
@@ -1219,6 +1230,7 @@ pub mod permutation {
         ("HALF", HALF),
         ("CASTER_OFFSET", CASTER_OFFSET),
         ("UPSCALE", UPSCALE),
+        ("DECAL_GLOSS", DECAL_GLOSS),
         ("BLOOM", BLOOM),
         ("PICK", PICK),
         ("OUTLINE_VISIBLE", OUTLINE_VISIBLE),
@@ -1243,9 +1255,13 @@ pub mod permutation {
 
     /// Pairs of names that share one value, because no template lists both: the shader build
     /// refuses a template that lists two names of one value, and any other shared value.
-    pub const SHARED: [(&str, &str); 6] = [
+    pub const SHARED: [(&str, &str); 10] = [
         ("FXAA", "AREA_LIGHTS"),
+        ("FXAA", "DECAL_TINT"),
+        ("AREA_LIGHTS", "DECAL_TINT"),
         ("CASTER_OFFSET", "UPSCALE"),
+        ("CASTER_OFFSET", "DECAL_GLOSS"),
+        ("UPSCALE", "DECAL_GLOSS"),
         ("BLOOM", "PICK"),
         ("DEBUG_VIEW_LOW", "CLOUD_FOG"),
         ("OUTLINE_VISIBLE", "DEBUG_VIEW_LEVELS"),

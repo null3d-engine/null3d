@@ -108,7 +108,11 @@ enable draw_index;
 // coordinates, as three.js's DecalGeometry gives them, and the frame of the normal map. The
 // material's values then fill the surface as for any mesh, and `shade` lights it. The decal fades
 // where the surface turns away from the box's z axis, and near the box's two ends along it. It
-// writes its color times its alpha, beside the alpha, which blends over the scene's color.
+// writes its color times its alpha, beside the alpha, which blends over the scene's color. The
+// DECAL_TINT builds replace that color with the decal's unlit base color and map, premultiplied by
+// the same alpha, for the multiply blend that darkens or tints the lit surface below it. The
+// DECAL_GLOSS builds keep the surface's color and add only the decal's specular reflection, with
+// an additive blend. A stain draws once with each build (decision record D-543).
 // The normal map's slot may hold a height map instead, as the row's flags say. With BUMP_MAP, it is
 // a bump map: the BUMP builds bend the normal as three.js's bump mapping does, by the height's
 // change from one pixel to the next, against the screen's directions normalized. With HEIGHT_NORMALS, it is the
@@ -259,6 +263,9 @@ fn pick_color(key: u32) -> vec4f {
 #endif
 #ifdef DECAL
 #import null3d::mesh::{decal_values}
+#ifdef TONE_MAP
+#import null3d::tonemap::{encode}
+#endif
 #endif
 #ifdef TRANSMISSION
 #import null3d::globals::{MaterialTransmission}
@@ -3724,7 +3731,33 @@ fn fs(in: VertexOut) -> @location(0) vec4f {
     input.bitangent = in.to_box_y - normal * dot(in.to_box_y, normal);
     input.frontFacing = true;
     let s = defaultSurface(input);
+#ifdef DECAL_GLOSS
+    // A gloss decal adds only its own specular reflection over the surface below it, which keeps
+    // its color and texture: a black base color and no metalness leave the diffuse and metal light
+    // out, and the dielectric specular reflection of the lights, the environment and the screen is
+    // added over the surface. The material's roughness, normal and specular values and maps shape
+    // that reflection.
+    var gloss = s;
+    gloss.baseColor = vec3f(0.0);
+    gloss.metalness = 0.0;
+    gloss.emissive = vec3f(0.0);
+    return shade(gloss, input, vec4f(in.clip.xy, depth, 1.0));
+#else ifdef DECAL_TINT
+    // A tint decal multiplies the lit surface below it by its color and base color map, unlit, so
+    // the surface keeps its own light, texture, shadows and fog, darkened or tinted. The blend
+    // multiplies by the encoded color on the 8-bit path, where the scene color is display encoded,
+    // and by the linear color on the HDR path, where it is exposed light.
+    let tint = saturate(s.baseColor);
+    let shown = saturate(s.alpha) * decal_fade;
+#ifdef TONE_MAP
+    let encoded = encode(tint, in.clip.xy);
+    return vec4f(encoded * shown, shown);
+#else
+    return vec4f(tint * shown, shown);
+#endif
+#else
     return shade(s, input, vec4f(in.clip.xy, depth, 1.0));
+#endif
 }
 #endif
 #endif

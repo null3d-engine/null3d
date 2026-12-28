@@ -92,6 +92,7 @@ import {
 	MATERIAL_PARAM_DECAL_EDGE_FADE,
 	MATERIAL_PARAM_DECAL_FADE_END,
 	MATERIAL_PARAM_DECAL_FADE_START,
+	MATERIAL_PARAM_DECAL_MODE,
 	MATERIAL_PARAM_DIFFUSE_TRANSMISSION,
 	MATERIAL_PARAM_DIFFUSE_TRANSMISSION_COLOR,
 	MATERIAL_PARAM_DISPERSION,
@@ -2618,6 +2619,30 @@ export interface UnlitValues extends MaterialOptions {
 }
 
 /**
+ * How a decal changes the surface under its box instead of drawing its own surface over it.
+ *
+ * - `replace` draws the decal's own lit material over the surface, covering its color as far as
+ *   the decal's alpha says: a painted sign, a patch of mud, a scorch mark.
+ * - `multiply` multiplies the lit surface by the decal's color and color map, unlit. The surface
+ *   keeps its own texture, light, shadows and fog; a dark color is a tint or stain that sinks
+ *   into it. `color`, `map`, `opacity` and the per-instance row color mask the tint.
+ * - `gloss` adds only the decal's specular reflection over the surface, from its `roughness`,
+ *   `metalnessRoughnessMap`, `normalMap`, `specularIntensity`, `specularColor` and `ior` values
+ *   and maps. The surface keeps its color and texture, and its own gloss, with the film's sharp
+ *   reflection added over it: a wet smear or a polished patch. The film is dielectric, so
+ *   `color` and the map's color do not tint it; the map's alpha and `opacity` mask it.
+ * - `stain` darkens the surface as `multiply` does and adds the `gloss` film over it, in two
+ *   draws of the same box: an oil or water stain that sinks in. Give it a dark `color` and a low
+ *   `roughness`.
+ *
+ * On the HDR color path both blends work in exposed linear light. On the 8-bit path the tint
+ * multiplies the display-encoded color and the gloss is tone mapped alone before it adds.
+ *
+ * @category api/materials
+ */
+export type DecalMode = 'replace' | 'multiply' | 'gloss' | 'stain';
+
+/**
  * The values of a decal material, which `set` changes at any time: the standard material's values
  * that a decal draws, and how the decal fades. A decal ignores the material layers (clear coat,
  * sheen, iridescence and anisotropy), the light map, the reflection probes, the light through the
@@ -2668,7 +2693,15 @@ export interface DecalValues
 export interface DecalOptions
 	extends DecalValues,
 		Omit<StandardMaps, 'lightMap' | 'transmissionMap' | 'thicknessMap'>,
-		MaterialName {}
+		MaterialName {
+	/**
+	 * How the decal changes the surface under it. The default, `'replace'`, draws its own lit
+	 * material over the surface. `'multiply'`, `'gloss'` and `'stain'` change the surface under
+	 * the decal instead, keeping its own texture: see {@link DecalMode}. The mode is fixed when
+	 * the material is created, and `set` cannot change it.
+	 */
+	mode?: DecalMode;
+}
 
 /**
  * Options of `materials.unlit`.
@@ -4142,6 +4175,14 @@ const BLENDINGS: Readonly<Record<Blending, number>> = {
 	additive: MATERIAL_FEATURE_ADDITIVE,
 	multiply: MATERIAL_FEATURE_MULTIPLY,
 	weighted: MATERIAL_FEATURE_WEIGHTED,
+};
+
+/** The decal modes, each with the value that the material's row holds for it. */
+const DECAL_MODES: Readonly<Record<DecalMode, number>> = {
+	replace: 0,
+	multiply: 1,
+	gloss: 2,
+	stain: 3,
 };
 
 /**
@@ -5789,18 +5830,34 @@ export class Materials {
 	 * A decal's material: the standard material, projected onto every opaque surface inside the
 	 * box of each object that it draws. Give it to a mesh of `geometry.box()`: the object's
 	 * position, rotation and scale place the box, and the material's maps stretch over the box's x
-	 * and y sides, seen along its z axis. The surfaces inside take its color, roughness, metalness,
-	 * normal map and emissive light, lit by the scene's lights, and blend with them as far as its
-	 * alpha says. A decal draws after the opaque objects, and marks no blended surface. It casts no
-	 * shadow.
+	 * and y sides, seen along its z axis. With the default `mode` of `'replace'`, the surfaces
+	 * inside take its color, roughness, metalness, normal map and emissive light, lit by the
+	 * scene's lights, and blend with them as far as its alpha says. With `mode` `'multiply'`,
+	 * `'gloss'` or `'stain'`, the decal changes the surface under it instead, keeping the
+	 * surface's own texture: see {@link DecalMode}. A decal draws after the opaque objects, and
+	 * marks no blended surface. It casts no shadow.
 	 */
 	decal(options: DecalOptions = {}): Material<DecalValues> {
-		return this.create<DecalValues>(
+		const mode = options.mode ?? 'replace';
+		if (DEV && !Object.hasOwn(DECAL_MODES, mode))
+			throw new EngineError(
+				'E1217',
+				`materials.decal() got the mode ${JSON.stringify(mode)}; it takes 'replace', 'multiply', 'gloss' or 'stain'.`,
+			);
+		const material = this.create<DecalValues>(
 			SHADING_LIT,
 			options,
 			'materials.decal',
 			MATERIAL_FEATURE_DECAL,
 		);
+		// The mode picks the decal's pipelines, so it is set once at creation and takes the row's
+		// float that a decal never uses.
+		const value = DECAL_MODES[mode as DecalMode] ?? DECAL_MODES.replace;
+		if (value !== DECAL_MODES.replace) {
+			this.core.callValues()[0] = value;
+			sendValue(this.core, material.id, MATERIAL_PARAM_DECAL_MODE, 'materials.decal');
+		}
+		return material;
 	}
 
 	/**

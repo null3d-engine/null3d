@@ -495,8 +495,10 @@ export interface DebugStartOptions {
 
 export type DebugView = EngineDebugView;
 export type DebugViewName = (string & {}) | DebugView;
+export type DecalMode = 'gloss' | 'multiply' | 'replace' | 'stain';
 
 export interface DecalOptions extends DecalValues, Omit<StandardMaps, 'lightMap' | 'thicknessMap' | 'transmissionMap'>, MaterialName {
+	mode?: DecalMode;
 }
 
 export interface DecalValues extends Omit<StandardValues, 'alphaCutoff' | 'attenuationColor' | 'attenuationDistance' | 'dispersion' | 'environmentDiffuse' | 'lightMapDecode' | 'lightMapIntensity' | 'lightMapMinRadiance' | 'lightMapOffset' | 'lightMapRepeat' | 'probeReflections' | 'thickness' | 'transmission'> {

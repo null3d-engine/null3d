@@ -358,6 +358,7 @@ export type {
 	CompiledWgsl,
 	ConeOptions,
 	CylinderOptions,
+	DecalMode,
 	DecalOptions,
 	DecalValues,
 	DepthBias,

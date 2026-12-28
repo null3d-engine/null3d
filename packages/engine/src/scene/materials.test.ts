@@ -73,6 +73,7 @@ import {
 	MATERIAL_PARAM_DECAL_EDGE_FADE,
 	MATERIAL_PARAM_DECAL_FADE_END,
 	MATERIAL_PARAM_DECAL_FADE_START,
+	MATERIAL_PARAM_DECAL_MODE,
 	MATERIAL_PARAM_DIFFUSE_TRANSMISSION,
 	MATERIAL_PARAM_DIFFUSE_TRANSMISSION_COLOR,
 	MATERIAL_PARAM_DISPERSION,
@@ -192,6 +193,7 @@ const WIDTHS = new Map([
 	[MATERIAL_PARAM_DECAL_FADE_START, 1],
 	[MATERIAL_PARAM_DECAL_FADE_END, 1],
 	[MATERIAL_PARAM_DECAL_EDGE_FADE, 1],
+	[MATERIAL_PARAM_DECAL_MODE, 1],
 ]);
 
 // Each map row slot from the second up keeps the two rows of its own transform.
@@ -2251,6 +2253,27 @@ describe('materials.decal', () => {
 		materials.decal();
 		expect(table[0]?.[MATERIAL_PARAM_DECAL_FADE_START]).toBe(0);
 		expect(table[0]?.[MATERIAL_PARAM_DECAL_EDGE_FADE]).toBe(0);
+	});
+
+	test('writes the mode once at creation, and keeps replace when it is not given', () => {
+		const { table, materials } = fakeCore();
+		materials.decal();
+		expect(table[0]?.[MATERIAL_PARAM_DECAL_MODE]).toBe(0);
+		for (const [mode, value] of [
+			['multiply', 1],
+			['gloss', 2],
+			['stain', 3],
+		] as const) {
+			materials.decal({ mode });
+			expect(table.at(-1)?.[MATERIAL_PARAM_DECAL_MODE]).toBe(value);
+		}
+		expect(thrown(() => materials.decal({ mode: 'smear' as never })).code).toBe('E1217');
+		// The mode fixes the pipelines, so `set` takes no mode and the row keeps it.
+		const stain = materials.decal({ mode: 'stain' });
+		const row = table.at(-1) as number[];
+		stain.set({ color: '#403020' });
+		expect(row[MATERIAL_PARAM_DECAL_MODE]).toBe(3);
+		expect(row[MATERIAL_PARAM_COLOR]).toBeLessThan(0.2);
 	});
 
 	test('refuses fades out of range, and changes nothing', () => {

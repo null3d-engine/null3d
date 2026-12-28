@@ -8,11 +8,11 @@ mod common;
 
 use common::{World, grid};
 use null3d_core::scene::Command;
-use null3d_gpu::drawlist::{Op, format, layout, state_flags, template};
+use null3d_gpu::drawlist::{Op, format, layout, permutation, state_flags, template};
 use null3d_gpu::mock::MockBackend;
 use null3d_render::cpu_culled::{CpuCulledConfig, CpuCulledRenderer};
 use null3d_render::frame::FrameBuilder;
-use null3d_render::materials::{Shading, feature};
+use null3d_render::materials::{Shading, decal_mode, feature, param};
 
 /// The operands of each pipeline that a frame's commands create with a decal template.
 fn decal_pipelines(commands: &[(Op, Vec<u32>)]) -> Vec<Vec<u32>> {
@@ -223,6 +223,122 @@ fn decals_bind_the_frame_group_without_the_textures_they_never_read_on_webgpu() 
     world.canvas = (800, 450);
     let resized = world.step(&mut mock, false);
     assert_eq!(groups_of(&resized, layout::DECAL_FRAME).len(), 1);
+}
+
+/// The state bits that every decal's pipeline holds, apart from its blend.
+const DECAL_STATE: u32 =
+    state_flags::CULL_FRONT | state_flags::NO_DEPTH_TEST | state_flags::NO_DEPTH_WRITE;
+
+/// Records a world whose only decal uses `mode`, and checks the pipelines that the mode builds and
+/// the order that the decal pass draws them in. A multiply decal builds and draws one unlit tint
+/// pipeline with the multiply blend; a gloss decal builds and draws one gloss pipeline with the
+/// additive blend; a stain builds both and draws its tint before its gloss.
+fn check_modes<B: FrameBuilder>(new_world: impl Fn() -> World<B>) {
+    let plane = grid(1, 1);
+    for (mode, want) in [
+        (
+            decal_mode::MULTIPLY,
+            vec![(permutation::DECAL_TINT, state_flags::BLEND_MULTIPLY)],
+        ),
+        (
+            decal_mode::GLOSS,
+            vec![(permutation::DECAL_GLOSS, state_flags::BLEND_ADDITIVE)],
+        ),
+        (
+            decal_mode::STAIN,
+            vec![
+                (permutation::DECAL_TINT, state_flags::BLEND_MULTIPLY),
+                (permutation::DECAL_GLOSS, state_flags::BLEND_ADDITIVE),
+            ],
+        ),
+    ] {
+        let mut world = new_world();
+        let mut mock = MockBackend::default();
+        world.add_object_with(&plane, Shading::Lit, feature::DECAL);
+        let material = world.renderer.settings().materials().len() - 1;
+        world
+            .renderer
+            .settings_mut()
+            .materials_mut()
+            .set(material, param::DECAL_MODE, &[mode as f32])
+            .unwrap();
+        let recorded = frames(&mut world, &mut mock);
+        let made: Vec<Vec<u32>> = recorded.iter().flat_map(|c| decal_pipelines(c)).collect();
+        assert_eq!(made.len(), want.len(), "mode {mode}: one pipeline per pass");
+        // Pipelines are made in the order that the layout asks for them, which need not be the
+        // order that the decal pass draws them in, so each is named by its build.
+        let mut by_bits = std::collections::BTreeMap::new();
+        for pipeline in &made {
+            assert_eq!(pipeline[1], template::DECAL);
+            let word = pipeline[2];
+            let bits = word & (permutation::DECAL_TINT | permutation::DECAL_GLOSS);
+            assert_ne!(bits, 0, "mode {mode}: a build of the decal's mode");
+            assert_ne!(
+                bits,
+                permutation::DECAL_TINT | permutation::DECAL_GLOSS,
+                "mode {mode}: one build per pipeline"
+            );
+            let blend = want
+                .iter()
+                .find_map(|&(want_bits, blend)| (want_bits == bits).then_some(blend))
+                .unwrap_or_else(|| panic!("mode {mode}: unexpected build {bits:#x}"));
+            let state = pipeline[6];
+            assert_eq!(state & DECAL_STATE, DECAL_STATE, "mode {mode}: decal state");
+            assert_eq!(state & state_flags::BLEND, blend, "mode {mode}: blend");
+            by_bits.insert(bits, pipeline[0]);
+        }
+        for &(bits, _) in &want {
+            assert!(
+                by_bits.contains_key(&bits),
+                "mode {mode}: build {bits:#x} draws"
+            );
+        }
+        // The last frame draws each pass once, and a stain's tint pass comes before its gloss.
+        let last = recorded.last().unwrap();
+        let tint = by_bits.get(&permutation::DECAL_TINT).copied();
+        let gloss = by_bits.get(&permutation::DECAL_GLOSS).copied();
+        for (bits, id) in &by_bits {
+            first_draw_with(last, *id)
+                .unwrap_or_else(|| panic!("mode {mode}: build {bits:#x} draws"));
+        }
+        if let (Some(tint), Some(gloss)) = (tint, gloss) {
+            let tint_at = first_draw_with(last, tint).unwrap();
+            let gloss_at = first_draw_with(last, gloss).unwrap();
+            assert!(
+                tint_at < gloss_at,
+                "mode {mode}: the tint draws before the gloss ({tint_at} against {gloss_at})"
+            );
+        }
+    }
+    // A replace decal draws once with neither build and the normal blend.
+    let mut world = new_world();
+    let mut mock = MockBackend::default();
+    world.add_object_with(&plane, Shading::Lit, feature::DECAL);
+    let recorded = frames(&mut world, &mut mock);
+    let made: Vec<Vec<u32>> = recorded.iter().flat_map(|c| decal_pipelines(c)).collect();
+    assert_eq!(made.len(), 1);
+    assert_eq!(
+        made[0][2] & (permutation::DECAL_TINT | permutation::DECAL_GLOSS),
+        0
+    );
+    assert_eq!(made[0][6] & state_flags::BLEND, state_flags::BLEND_NORMAL);
+}
+
+#[test]
+fn decal_modes_build_and_draw_their_pipelines_on_webgpu() {
+    check_modes(World::new);
+}
+
+#[test]
+fn decal_modes_build_and_draw_their_pipelines_on_webgl2() {
+    for multi_draw in [true, false] {
+        check_modes(|| {
+            World::build(CpuCulledRenderer::new(CpuCulledConfig {
+                multi_draw,
+                ..CpuCulledConfig::default()
+            }))
+        });
+    }
 }
 
 #[test]

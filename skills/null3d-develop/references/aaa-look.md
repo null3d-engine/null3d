@@ -78,6 +78,7 @@ Each table gives when to use a technique and its setting. The engine docs page `
 | Relief | Paving, bark and stone close to the camera | `displacementMap` with `parallax: true` (`api/materials#relief`) |
 | Roughness kept in the distance | Every model with a normal map | `bunx @null3d/cli assets optimize` (`guides/assets-pipeline#the-roughness-bake`) |
 | Decals | Stains, cracks, leaves and signs on walls and floors | `materials.decal` (`api/materials#decals`) |
+| Stains and gloss films | Oil and water stains, damp patches, wet smears and polished sheens | `materials.decal` with `mode: 'stain'`, `'multiply'` or `'gloss'` (`api/materials#decals-that-change-the-surface`) |
 | Clear coat | Car paint, lacquer and glazed tiles | `clearcoat` (`api/material-layers#clear-coat-and-sheen`) |
 | Sheen | Velvet, wool and moss | `sheenColor` |
 | Iridescence | Shells, soap and oil | `iridescence` (`api/material-layers#iridescence-and-anisotropy`) |
@@ -161,7 +162,6 @@ These techniques are missing. Some have a substitute.
 | Particles that take light and shadow | Color each effect for its place. The leaves of `createLeaves` take both |
 | Trails and ribbons | Lines, or a mesh that you update |
 | Waves that break on a shore, and wakes behind boats | A material of your own on the beach |
-| Decals that change only roughness or only darkness | A decal with a color close to the wall's |
 | Shared masks for moss, dirt and worn edges | A surface function (`shaders/surface-functions`) with noise and slope |
 | Detail maps and tiling without repeats on standard materials | A surface function |
 | Hair, eyes and skin detail | Cut-out cards with `anisotropy`, and `subsurfaceRadius` |
