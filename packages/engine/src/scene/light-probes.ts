@@ -2,6 +2,12 @@ import { DEV } from '../errors/checks';
 import { EngineError } from '../errors/engine-error';
 import { raiseWarning } from '../errors/warn';
 import {
+	FLAG_CAST_SHADOWS,
+	FLAG_VISIBLE,
+	LIGHT_KIND_POINT,
+	LIGHT_KIND_RECT,
+	LIGHT_KIND_SPOT,
+	LIGHT_KIND_TUBE,
 	LIGHT_PROBE_VALUE_COUNT,
 	LIGHT_PROBE_VALUE_COUNTS,
 	LIGHT_PROBE_VALUE_ENVIRONMENT_WEIGHT,
@@ -10,12 +16,24 @@ import {
 	LIGHT_PROBE_VALUE_ORIGIN,
 	LIGHT_PROBE_VALUE_SEES_SKY,
 	LIGHT_PROBE_VALUE_SPACING,
+	LIGHT_VALUE_ANGLE,
+	LIGHT_VALUE_DECAY,
+	LIGHT_VALUE_HEIGHT,
+	LIGHT_VALUE_INTENSITY,
+	LIGHT_VALUE_PENUMBRA,
+	LIGHT_VALUE_RADIUS,
+	LIGHT_VALUE_RANGE,
+	LIGHT_VALUE_WIDTH,
+	MATERIAL_PARAM_EMISSIVE,
+	MATERIAL_PARAM_EMISSIVE_INTENSITY,
 } from '../generated/core';
 import type { Environment, EnvironmentOptions } from './environment';
 import { toHalfFloat } from './half-float';
+import { LIGHTING_MESH } from './lighting-roles';
 import type { CoreMemory, ViewHolder } from './memory';
 import type { QueryTarget, RaycastBatchHits } from './queries';
-import type { Scene } from './scene';
+import type { Material } from './resources';
+import type { Light, Scene } from './scene';
 import type { Texture, Textures } from './textures';
 
 // Light probe grids: a three-dimensional grid of irradiance probes, each holding L1 spherical
@@ -40,6 +58,11 @@ import type { Texture, Textures } from './textures';
 // an L1 expansion, so a wall takes the sky in front of it, and a filled probe lights as an open one
 // does, so uneven ground draws no dark patches over the probes inside it. In a plain grid a probe that lies inside geometry cannot light anything,
 // and its validity is 0, which keeps its light from leaking through the wall around it.
+//
+// A live grid whose bake counted lamps or glowing surfaces keeps that fixed bounce in a second
+// block of three sub-volumes, packed across x or y with a one-texel gap or after the fourth
+// sub-volume along z, so the hour scales only the sky and sun bounce. A plain grid adds fixed
+// bounce to its coefficients directly.
 
 /** The sub-volumes of a probe's texture along Z: three of coefficients and one of its masks. */
 export const PROBE_SUBVOLUMES = 4;
@@ -221,14 +244,78 @@ function clampGrid(value: number, count: number): number {
 	return value < count - 1 ? value : count - 1;
 }
 
-/** The texels of the packed grid along each axis: `width`, `height` and `depth`. */
-export function gridTexels(counts: ProbeCounts): [number, number, number] {
-	return [counts[0], counts[1], PROBE_SUBVOLUMES * (counts[2] + 2)];
+/** The axis along which a live grid's fixed bounce is packed, or `none` for the plain layout. */
+export type ProbePackAxis = 'none' | 'x' | 'y' | 'z';
+
+/** The GPU texels and packing axis of a probe grid. */
+export interface ProbeLayout {
+	readonly axis: ProbePackAxis;
+	readonly width: number;
+	readonly height: number;
+	readonly depth: number;
 }
 
-/** The GPU bytes of a packed grid: 32 per probe, plus the padding slices. */
-export function gridBytes(counts: ProbeCounts): number {
-	const [w, h, d] = gridTexels(counts);
+/**
+ * The layout of a probe grid's 3D texture. A plain grid keeps its four sub-volumes along z. A
+ * live grid with fixed lamp and emissive bounce needs seven sub-volumes' worth of data, so it
+ * packs a second block beside the first along the fitting axis that takes the least texels, or
+ * seven sub-volumes along z when no side fits a second block.
+ */
+export function probeLayout(counts: ProbeCounts, fixed = false): ProbeLayout {
+	const [nx, ny, nz] = counts;
+	const stride = nz + 2;
+	if (!fixed) {
+		return { axis: 'none', width: nx, height: ny, depth: PROBE_SUBVOLUMES * stride };
+	}
+	const candidates: {
+		axis: ProbePackAxis;
+		width: number;
+		height: number;
+		depth: number;
+		texels: number;
+	}[] = [];
+	if (4 * stride <= VOLUME_TEXELS && 2 * nx + 1 <= VOLUME_TEXELS)
+		candidates.push({
+			axis: 'x',
+			width: 2 * nx + 1,
+			height: ny,
+			depth: 4 * stride,
+			texels: (2 * nx + 1) * ny * 4 * stride,
+		});
+	if (4 * stride <= VOLUME_TEXELS && 2 * ny + 1 <= VOLUME_TEXELS)
+		candidates.push({
+			axis: 'y',
+			width: nx,
+			height: 2 * ny + 1,
+			depth: 4 * stride,
+			texels: nx * (2 * ny + 1) * 4 * stride,
+		});
+	if (7 * stride <= VOLUME_TEXELS)
+		candidates.push({
+			axis: 'z',
+			width: nx,
+			height: ny,
+			depth: 7 * stride,
+			texels: nx * ny * 7 * stride,
+		});
+	const best = candidates.sort((a, b) => a.texels - b.texels)[0];
+	if (!best)
+		throw new EngineError(
+			'E1108',
+			`bakeProbes() cannot pack the fixed lamp bounce of a live grid with ${nx} x ${ny} x ${nz} probes; a live grid with lamps or glowing surfaces needs an axis of 127 probes or fewer, or 34 along z. Use a larger spacing.`,
+		);
+	return { axis: best.axis, width: best.width, height: best.height, depth: best.depth };
+}
+
+/** The texels of the packed grid along each axis: `width`, `height` and `depth`. */
+export function gridTexels(counts: ProbeCounts, fixed = false): [number, number, number] {
+	const layout = probeLayout(counts, fixed);
+	return [layout.width, layout.height, layout.depth];
+}
+
+/** The GPU bytes of a packed grid: 32 per probe in the plain layout, and the packed size otherwise. */
+export function gridBytes(counts: ProbeCounts, fixed = false): number {
+	const [w, h, d] = gridTexels(counts, fixed);
 	return w * h * d * 8;
 }
 
@@ -250,26 +337,38 @@ export function packProbes(
 	texels: Uint16Array,
 	toHalf: (value: number) => number,
 	live = false,
+	fixed?: Float32Array,
 ): void {
 	const [nx, ny, nz] = counts;
-	const coefficientVolumes = PROBE_SUBVOLUMES - 1;
+	const stride = nz + 2;
+	const layout = probeLayout(counts, fixed !== undefined);
+	const [width, height] = [layout.width, layout.height];
+	const set = (x: number, y: number, z: number, c: number, value: number) => {
+		const texel = ((z * height + y) * width + x) * 4 + c;
+		texels[texel] = toHalf(value);
+	};
 	for (let k = 0; k < nz; k++) {
 		for (let j = 0; j < ny; j++) {
 			for (let i = 0; i < nx; i++) {
 				const probe = (k * ny + j) * nx + i;
 				const at = probe * PROBE_FLOATS;
-				for (let s = 0; s < coefficientVolumes; s++) {
-					const texel = ((s * (nz + 2) + 1 + k) * ny + j) * nx + i;
+				for (let s = 0; s < PROBE_SUBVOLUMES - 1; s++) {
 					for (let c = 0; c < 4; c++)
-						texels[texel * 4 + c] = toHalf(coefficients[at + s * 4 + c] as number);
+						set(i, j, s * stride + 1 + k, c, coefficients[at + s * 4 + c] as number);
 				}
-				const mask = ((coefficientVolumes * (nz + 2) + 1 + k) * ny + j) * nx + i;
+				const maskZ = 3 * stride + 1 + k;
 				if (live) {
-					for (let c = 0; c < 4; c++)
-						texels[mask * 4 + c] = toHalf(skyVisibility[probe * 4 + c] as number);
+					for (let c = 0; c < 4; c++) set(i, j, maskZ, c, skyVisibility[probe * 4 + c] as number);
 				} else {
-					texels[mask * 4] = toHalf(validity[probe] as number);
-					texels[mask * 4 + 1] = toHalf(skyVisibility[probe] as number);
+					set(i, j, maskZ, 0, validity[probe] as number);
+					set(i, j, maskZ, 1, skyVisibility[probe] as number);
+				}
+				if (fixed === undefined) continue;
+				const fixedX = layout.axis === 'x' ? nx + 1 + i : i;
+				const fixedY = layout.axis === 'y' ? ny + 1 + j : j;
+				for (let s = 0; s < PROBE_SUBVOLUMES - 1; s++) {
+					const z = layout.axis === 'z' ? (4 + s) * stride + 1 + k : s * stride + 1 + k;
+					for (let c = 0; c < 4; c++) set(fixedX, fixedY, z, c, fixed[at + s * 4 + c] as number);
 				}
 			}
 		}
@@ -468,8 +567,9 @@ export interface BakeProbesOptions {
 	liveBounce?: boolean;
 	/**
 	 * The scene's environment: the light that a surface sends back when a ray hits it. Without
-	 * one, and without `liveBounce`, the bake counts no bounce light. The sky itself never bakes,
-	 * because the shader reads the environment's live light for it.
+	 * one, and without `liveBounce`, the bake counts no bounce from the environment; lamps and
+	 * glowing surfaces still add their own bounce. The sky itself never bakes, because the shader
+	 * reads the environment's live light for it.
 	 */
 	environment?: Environment | null;
 	/**
@@ -479,12 +579,15 @@ export interface BakeProbesOptions {
 	environmentOptions?: EnvironmentOptions;
 	/**
 	 * The color a ray takes when it hits a surface, for one colored bounce: the surface sends
-	 * back that share of the environment's light at its normal, as a matte surface does. The
-	 * bounce sees the whole sky, so the light of a hit has no occlusion of its own, unless
-	 * `liveBounce` is on. The bake counts no lamps. A ray whose hit has no color gives no bounce
-	 * light, so a scene without this bakes the probes' sky visibility and validity alone. `normal`
-	 * is reused from hit to hit, so copy what you keep, and return the same array each time where
-	 * you can: the bake calls this for every hit.
+	 * back that share of the environment's light and the direct light of the scene's local lights
+	 * at its normal, as a matte surface does. The bounce sees the whole sky, so the light of a hit
+	 * has no occlusion of its own, unless `liveBounce` is on. The bake counts the direct light of
+	 * the scene's visible point, spot, rectangle and tube lights, with shadow rays for point and
+	 * spot lights that cast shadows, and the constant emissive radiance of standard materials.
+	 * A ray whose hit has no color gives no reflected bounce light, so a scene without this bakes
+	 * the probes' sky visibility, validity and the constant emissive radiance of its glowing
+	 * surfaces. `normal` is reused from hit to hit, so copy what you keep, and return the same
+	 * array each time where you can: the bake calls this for every hit.
 	 */
 	albedo?: (
 		object: QueryTarget | null,
@@ -494,12 +597,20 @@ export interface BakeProbesOptions {
 }
 
 /**
- * A baked grid: its placement, the L1 coefficients of its probes and the two masks that the shader
- * reads beside them.
+ * A baked grid: its placement, the L1 coefficients of its probes, the two masks that the shader
+ * reads beside them and, for a live grid, an optional fixed bounce.
  *
  * @category api/environment
  */
 export class LightProbeGridData {
+	/**
+	 * The fixed bounce of the scene's lamps and glowing surfaces, four RGB coefficients per probe
+	 * in the same order as `coefficients`, or undefined when there is none. A live grid keeps it
+	 * beside the white-sky bounce, so the hour moves only the sky and sun part; a plain grid adds
+	 * it to `coefficients`.
+	 */
+	fixedCoefficients: Float32Array | undefined;
+
 	constructor(
 		/** The grid's corner of least x, y and z. */
 		readonly origin: Float32Array,
@@ -526,7 +637,10 @@ export class LightProbeGridData {
 		 * the scene's directional lights color. The grid's texture carries it to the scene.
 		 */
 		readonly liveBounce = false,
-	) {}
+		fixedCoefficients: Float32Array | undefined = undefined,
+	) {
+		this.fixedCoefficients = fixedCoefficients;
+	}
 
 	/**
 	 * @internal True for a bake whose box holds probes in open space and none of them sees the sky.
@@ -537,7 +651,7 @@ export class LightProbeGridData {
 
 	/** @internal The numbers of the grid's texture. */
 	texels(): Uint16Array {
-		const [width, height, depth] = gridTexels(this.counts);
+		const [width, height, depth] = gridTexels(this.counts, this.fixedCoefficients !== undefined);
 		const texels = new Uint16Array(width * height * depth * 4);
 		packProbes(
 			this.counts,
@@ -547,6 +661,7 @@ export class LightProbeGridData {
 			texels,
 			toHalfFloat,
 			this.liveBounce,
+			this.fixedCoefficients,
 		);
 		return texels;
 	}
@@ -557,7 +672,7 @@ export class LightProbeGridData {
 	 */
 	toTexture(textures: Textures): Texture {
 		const call = 'LightProbeGridData.toTexture';
-		const [width, height, depth] = gridTexels(this.counts);
+		const [width, height, depth] = gridTexels(this.counts, this.fixedCoefficients !== undefined);
 		const texture = textures.fromVolumeData(
 			width,
 			height,
@@ -626,6 +741,266 @@ function inverseRotation(rotation: readonly [number, number, number], out: Float
 const SKY_RAYS = 8;
 /** How far those rays start above the surface, in meters, so they do not meet it again. */
 const SKY_RAY_LIFT = 0.01;
+/** How far a lamp's shadow ray starts above the hit surface, in meters. */
+const SHADOW_RAY_LIFT = 0.005;
+/** How much nearer than the lamp an occluder must lie for a shadow ray to count it. */
+const SHADOW_RAY_GAP = 0.001;
+
+/** A local light as the probe bake reads it, with its color already multiplied by its intensity. */
+export interface ProbeLamp {
+	readonly kind: number;
+	readonly color: readonly [number, number, number];
+	readonly position: readonly [number, number, number];
+	readonly forward: readonly [number, number, number];
+	readonly xAxis: readonly [number, number, number];
+	readonly yAxis: readonly [number, number, number];
+	readonly range: number;
+	readonly decay: number;
+	readonly angle: number;
+	readonly penumbra: number;
+	readonly width: number;
+	readonly height: number;
+	readonly radius: number;
+	readonly castShadows: boolean;
+}
+
+/** A small vector helper, kept local so the bake's hot loops do not depend on engine math objects. */
+type Vec3 = [number, number, number];
+
+function unitOr(x: number, y: number, z: number, fallback: Vec3): Vec3 {
+	const length = Math.hypot(x, y, z);
+	return length > 1e-12 ? [x / length, y / length, z / length] : [...fallback];
+}
+
+function cross3(a: Vec3, b: Vec3): Vec3 {
+	return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+}
+
+function dot3(a: Vec3, b: Vec3): number {
+	return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+}
+
+function anyPerpendicular(v: Vec3): Vec3 {
+	const other: Vec3 = Math.abs(v[0]) > 0.9 ? [0, 1, 0] : [1, 0, 0];
+	return unitOr(...cross3(v, other), [1, 0, 0]);
+}
+
+/** The irradiance at a hit, from one local light, as the shader's lighting gives it. */
+export function lampIrradiance(
+	lamp: ProbeLamp,
+	px: number,
+	py: number,
+	pz: number,
+	nx: number,
+	ny: number,
+	nz: number,
+	out: Float32Array,
+): boolean {
+	const [lx, ly, lz] = lamp.position;
+	const tx = lx - px;
+	const ty = ly - py;
+	const tz = lz - pz;
+	if (lamp.kind === LIGHT_KIND_POINT || lamp.kind === LIGHT_KIND_SPOT) {
+		const distance = Math.hypot(tx, ty, tz);
+		if (!(distance > 1e-6) || (lamp.range > 0 && distance >= lamp.range)) return false;
+		const ndl = (nx * tx + ny * ty + nz * tz) / distance;
+		if (!(ndl > 0)) return false;
+		let falloff = 1 / Math.max(distance ** lamp.decay, 0.01);
+		if (lamp.range > 0) {
+			const ratio2 = (distance / lamp.range) ** 2;
+			const window = Math.max(0, 1 - ratio2 * ratio2);
+			falloff *= window * window;
+		}
+		let cone = 1;
+		if (lamp.kind === LIGHT_KIND_SPOT) {
+			const [fx, fy, fz] = lamp.forward;
+			const cos = -(tx * fx + ty * fy + tz * fz) / distance;
+			const coneCos = Math.cos(lamp.angle);
+			if (cos < coneCos) return false;
+			const penumbraCos = Math.cos(lamp.angle * (1 - lamp.penumbra));
+			if (penumbraCos > coneCos) {
+				const k = Math.min(1, Math.max(0, (cos - coneCos) / (penumbraCos - coneCos)));
+				cone = k * k * (3 - 2 * k);
+			}
+		}
+		const scale = ndl * falloff * cone;
+		let lit = false;
+		for (let c = 0; c < 3; c++) {
+			out[c] = (lamp.color[c] as number) * scale;
+			lit ||= (out[c] as number) > 0;
+		}
+		return lit;
+	}
+	if (lamp.kind !== LIGHT_KIND_RECT && lamp.kind !== LIGHT_KIND_TUBE) return false;
+	const toward: Vec3 = [tx, ty, tz];
+	const gap = Math.hypot(tx, ty, tz);
+	if (!(gap > 1e-6) || !(lamp.range > 0) || gap >= lamp.range) return false;
+	let halfWidth: Vec3;
+	let halfHeight: Vec3;
+	if (lamp.kind === LIGHT_KIND_RECT) {
+		halfWidth = lamp.xAxis.map((v) => v * 0.5 * lamp.width) as Vec3;
+		halfHeight = lamp.yAxis.map((v) => v * 0.5 * lamp.height) as Vec3;
+	} else {
+		halfWidth = lamp.forward.map((v) => v * 0.5 * lamp.width) as Vec3;
+		const across = cross3(toward, halfWidth);
+		const acrossLength = Math.hypot(...across);
+		const axis = unitOr(...halfWidth, [0, 0, 1]);
+		const side =
+			acrossLength > 1e-6 ? (across.map((v) => v / acrossLength) as Vec3) : anyPerpendicular(axis);
+		halfHeight = side.map((v) => v * lamp.radius) as Vec3;
+	}
+	const corners: [Vec3, Vec3, Vec3, Vec3] = [
+		[
+			toward[0] + halfWidth[0] - halfHeight[0],
+			toward[1] + halfWidth[1] - halfHeight[1],
+			toward[2] + halfWidth[2] - halfHeight[2],
+		],
+		[
+			toward[0] - halfWidth[0] - halfHeight[0],
+			toward[1] - halfWidth[1] - halfHeight[1],
+			toward[2] - halfWidth[2] - halfHeight[2],
+		],
+		[
+			toward[0] - halfWidth[0] + halfHeight[0],
+			toward[1] - halfWidth[1] + halfHeight[1],
+			toward[2] - halfWidth[2] + halfHeight[2],
+		],
+		[
+			toward[0] + halfWidth[0] + halfHeight[0],
+			toward[1] + halfWidth[1] + halfHeight[1],
+			toward[2] + halfWidth[2] + halfHeight[2],
+		],
+	];
+	const edge0: Vec3 = [
+		corners[1][0] - corners[0][0],
+		corners[1][1] - corners[0][1],
+		corners[1][2] - corners[0][2],
+	];
+	const edge1: Vec3 = [
+		corners[3][0] - corners[0][0],
+		corners[3][1] - corners[0][1],
+		corners[3][2] - corners[0][2],
+	];
+	if (dot3(cross3(edge0, edge1), corners[0]) > 0) return false;
+	const normal: Vec3 = [nx, ny, nz];
+	const first = anyPerpendicular(normal);
+	const second = cross3(normal, first).map((v) => -v) as Vec3;
+	const frame: Vec3[] = corners.map((c) => [dot3(first, c), dot3(second, c), dot3(normal, c)]);
+	const qff = quadFormFactor(frame);
+	const ratio2 = (gap / lamp.range) ** 2;
+	const window = Math.max(0, 1 - ratio2 * ratio2);
+	const scale = Math.PI * window * window * qff;
+	let lit = false;
+	for (let c = 0; c < 3; c++) {
+		out[c] = (lamp.color[c] as number) * scale;
+		lit ||= (out[c] as number) > 0;
+	}
+	return lit;
+}
+
+/** The vector form factor of one edge of a polygon on the unit sphere. */
+function edgeFormFactor(a: Vec3, b: Vec3): Vec3 {
+	const x = dot3(a, b);
+	const y = Math.abs(x);
+	const p = 0.8543985 + (0.4965155 + 0.0145206 * y) * y;
+	const q = 3.417594 + (4.1616724 + y) * y;
+	const v = p / q;
+	const thetaSin = x > 0 ? v : 0.5 / Math.sqrt(Math.max(1 - x * x, 1e-7)) - v;
+	return cross3(a, b).map((value) => value * thetaSin) as Vec3;
+}
+
+/** The integral of a clamped cosine over a quad around +Z, as the area lights' shader gives it. */
+function quadFormFactor(corners: readonly Vec3[]): number {
+	const unit = corners.map(([x, y, z]) => unitOr(x, y, z, [0, 0, 1]));
+	let sum: Vec3 = [0, 0, 0];
+	for (let i = 0; i < 4; i++) {
+		const edge = edgeFormFactor(unit[i] as Vec3, unit[(i + 1) & 3] as Vec3);
+		sum = [sum[0] + edge[0], sum[1] + edge[1], sum[2] + edge[2]];
+	}
+	const size = Math.hypot(...sum);
+	return Math.max((size * size + sum[2]) / (size + 1), 0);
+}
+
+/** The material that a ray hit draws with, when the target has exactly one. */
+export function targetMaterial(object: QueryTarget | null): Material | undefined {
+	if (!object) return undefined;
+	if ((object as { lightingRole?: number }).lightingRole === LIGHTING_MESH) {
+		return (object as { material?: Material }).material;
+	}
+	const materials = (object as { uses?: { materials?: readonly Material[] } }).uses?.materials;
+	return materials?.length === 1 ? materials[0] : undefined;
+}
+
+/** Reads a material's constant emissive radiance in linear RGB, or returns false. */
+export function materialEmissive(material: Material | undefined, out: Float32Array): boolean {
+	if (!material?.mapState || !material.live || material.mapState.options.emissiveMap !== undefined)
+		return false;
+	const { core } = material;
+	const address = core.glue.materialRow(material.id);
+	if (address === 0) return false;
+	const heap = core.heap(Float32Array);
+	const row = address >>> 2;
+	const intensity = heap[row + MATERIAL_PARAM_EMISSIVE_INTENSITY] as number;
+	let lit = false;
+	for (let c = 0; c < 3; c++) {
+		const value = (heap[row + MATERIAL_PARAM_EMISSIVE + c] as number) * intensity;
+		out[c] = Number.isFinite(value) ? value : 0;
+		lit ||= (out[c] as number) > 0;
+	}
+	return lit;
+}
+
+/** Reads a scene light for the probe bake, or returns undefined for a kind it does not count. */
+export function probeLamp(light: Light, matrix: Float64Array): ProbeLamp | undefined {
+	if (light.destroyedFrame !== -1 || (light.flags & FLAG_VISIBLE) === 0) return undefined;
+	const kind = light.lightKind;
+	if (
+		kind !== LIGHT_KIND_POINT &&
+		kind !== LIGHT_KIND_SPOT &&
+		kind !== LIGHT_KIND_RECT &&
+		kind !== LIGHT_KIND_TUBE
+	)
+		return undefined;
+	const numbers = light.numbers;
+	const intensity = numbers[LIGHT_VALUE_INTENSITY] as number;
+	if (!(intensity > 0) || typeof light.getWorldMatrix !== 'function') return undefined;
+	light.getWorldMatrix(matrix);
+	const position: Vec3 = [matrix[12] as number, matrix[13] as number, matrix[14] as number];
+	const z = unitOr(matrix[8] as number, matrix[9] as number, matrix[10] as number, [0, 0, 1]);
+	const xRaw: Vec3 = [matrix[0] as number, matrix[1] as number, matrix[2] as number];
+	const along = dot3(xRaw, z);
+	const x = unitOr(
+		xRaw[0] - along * z[0],
+		xRaw[1] - along * z[1],
+		xRaw[2] - along * z[2],
+		[1, 0, 0],
+	);
+	const y = cross3(z, x);
+	const color: [number, number, number] = [
+		(light.linear[0] as number) * intensity,
+		(light.linear[1] as number) * intensity,
+		(light.linear[2] as number) * intensity,
+	];
+	if (!(color[0] > 0 || color[1] > 0 || color[2] > 0)) return undefined;
+	const range = numbers[LIGHT_VALUE_RANGE] as number;
+	if (!(range > 0)) return undefined;
+	return {
+		kind,
+		color,
+		position,
+		forward: [-z[0], -z[1], -z[2]],
+		xAxis: x,
+		yAxis: y,
+		range,
+		decay: numbers[LIGHT_VALUE_DECAY] as number,
+		angle: numbers[LIGHT_VALUE_ANGLE] as number,
+		penumbra: numbers[LIGHT_VALUE_PENUMBRA] as number,
+		width: numbers[LIGHT_VALUE_WIDTH] as number,
+		height: numbers[LIGHT_VALUE_HEIGHT] as number,
+		radius: numbers[LIGHT_VALUE_RADIUS] as number,
+		castShadows: (light.flags & FLAG_CAST_SHADOWS) !== 0,
+	};
+}
 
 /**
  * A progressive bake of a light probe grid: `step` bakes the next probes and `finish` gives the
@@ -666,6 +1041,24 @@ export class ProbeBake {
 	private readonly skyRays: Float32Array | undefined;
 	private readonly skyHits: RaycastBatchHits | undefined;
 	private readonly skyFaces: Uint8Array | undefined;
+	/** The scene's local lights, as the bake reads them. */
+	private readonly lamps: ProbeLamp[] = [];
+	private lampsRead = false;
+	/** The shadow-casting lamps, by index in `lamps`, and each lamp's place among them or -1. */
+	private readonly shadowLamps: number[] = [];
+	private readonly shadowGroup: number[] = [];
+	private shadowCount = 0;
+	private shadowRays: Float32Array | undefined;
+	private shadowDistances: Float32Array | undefined;
+	private shadowFaces: Uint8Array | undefined;
+	private shadowSlots: Int32Array | undefined;
+	private readonly shadowRayOptions: { layers?: number };
+	/** Fixed lamp and emissive bounce of a live grid, beside the white-sky bounce, made lazily. */
+	private fixed: Float32Array | undefined;
+	/** Scratch arrays for the hit's material and lamp light. */
+	private readonly emitted = new Float32Array(3);
+	private readonly lampLight = new Float32Array(3);
+	private readonly lampMatrix = new Float64Array(16);
 	/** The probes along each axis that stand inside the box. */
 	private readonly inside: [number, number, number] = [0, 0, 0];
 	/** Whether a probe inside the box stands in open space, and whether one there sees the sky. */
@@ -736,6 +1129,7 @@ export class ProbeBake {
 		this.intensity = options.environmentOptions?.intensity ?? 1;
 		inverseRotation(options.environmentOptions?.rotation ?? [0, 0, 0], this.turn);
 		this.rayOptions = { maxDistance: this.distance, layers: options.layers };
+		this.shadowRayOptions = { layers: options.layers };
 	}
 
 	/** How many probes are baked. */
@@ -755,6 +1149,7 @@ export class ProbeBake {
 					'bakeProbes() met no surface with any ray, so the grid is empty. Create the objects before the bake, and check its box, distance and layers.',
 				);
 			this.grid.closed = this.insideOpen && !this.insideSky;
+			this.grid.fixedCoefficients = this.fixed;
 			this.fill();
 		}
 		return true;
@@ -764,6 +1159,124 @@ export class ProbeBake {
 	finish(): LightProbeGridData {
 		while (!this.step(64));
 		return this.grid;
+	}
+
+	private readLamps(): void {
+		this.lampsRead = true;
+		const lights = (this.scene as { litLights?: Iterable<Light> }).litLights;
+		if (!lights) return;
+		for (const light of lights) {
+			const lamp = probeLamp(light, this.lampMatrix);
+			if (!lamp) continue;
+			this.lamps.push(lamp);
+			if (lamp.castShadows && (lamp.kind === LIGHT_KIND_POINT || lamp.kind === LIGHT_KIND_SPOT)) {
+				this.shadowLamps.push(this.lamps.length - 1);
+				this.shadowGroup.push(this.shadowCount++);
+			} else {
+				this.shadowGroup.push(-1);
+			}
+		}
+		if (this.shadowCount === 0 || !this.options.albedo) return;
+		const slots = this.samples * this.shadowCount;
+		this.shadowRays = new Float32Array(slots * 6);
+		this.shadowDistances = new Float32Array(slots);
+		this.shadowFaces = new Uint8Array(slots);
+		this.shadowSlots = new Int32Array(slots);
+	}
+
+	/** The array a fixed lamp or emissive bounce goes into. */
+	private fixedTarget(): Float32Array {
+		if (!this.grid.liveBounce) return this.grid.coefficients;
+		if (!this.fixed) {
+			probeLayout(this.grid.counts, true);
+			this.fixed = new Float32Array(this.total * PROBE_FLOATS);
+		}
+		return this.fixed;
+	}
+
+	/** Adds RGB radiance from a direction to one probe's four L1 coefficients, in the shader's order. */
+	private addRadiance(
+		target: Float32Array,
+		at: number,
+		red: number,
+		green: number,
+		blue: number,
+		dx: number,
+		dy: number,
+		dz: number,
+		scale: number,
+	): void {
+		target[at] = (target[at] as number) + red * Y00 * scale;
+		target[at + 1] = (target[at + 1] as number) + green * Y00 * scale;
+		target[at + 2] = (target[at + 2] as number) + blue * Y00 * scale;
+		const y1 = dy * Y1 * scale;
+		const z1 = dz * Y1 * scale;
+		const x1 = dx * Y1 * scale;
+		target[at + 3] = (target[at + 3] as number) + red * y1;
+		target[at + 4] = (target[at + 4] as number) + green * y1;
+		target[at + 5] = (target[at + 5] as number) + blue * y1;
+		target[at + 6] = (target[at + 6] as number) + red * z1;
+		target[at + 7] = (target[at + 7] as number) + green * z1;
+		target[at + 8] = (target[at + 8] as number) + blue * z1;
+		target[at + 9] = (target[at + 9] as number) + red * x1;
+		target[at + 10] = (target[at + 10] as number) + green * x1;
+		target[at + 11] = (target[at + 11] as number) + blue * x1;
+	}
+
+	/**
+	 * Casts a shadow ray from each front hit toward each shadow-casting lamp, into one batch for the
+	 * probe. A hit before the lamp stops that lamp's light there.
+	 */
+	private castShadowRays(): void {
+		const slots = this.shadowSlots as Int32Array;
+		slots.fill(-1);
+		const rays = this.shadowRays as Float32Array;
+		const countLamps = this.shadowCount;
+		const { distances, points, normals, backFacing, shadowLamps, lamps } = this;
+		let count = 0;
+		for (let s = 0; s < this.samples; s++) {
+			if ((distances[s] as number) < 0 || backFacing[s] !== 0) continue;
+			const px = points[s * 3] as number;
+			const py = points[s * 3 + 1] as number;
+			const pz = points[s * 3 + 2] as number;
+			const nx = normals[s * 3] as number;
+			const ny = normals[s * 3 + 1] as number;
+			const nz = normals[s * 3 + 2] as number;
+			const ox = px + nx * SHADOW_RAY_LIFT;
+			const oy = py + ny * SHADOW_RAY_LIFT;
+			const oz = pz + nz * SHADOW_RAY_LIFT;
+			for (let k = 0; k < countLamps; k++) {
+				const lamp = lamps[shadowLamps[k] as number] as ProbeLamp;
+				const hx = lamp.position[0] - px;
+				const hy = lamp.position[1] - py;
+				const hz = lamp.position[2] - pz;
+				if (!(Math.hypot(hx, hy, hz) < lamp.range)) continue;
+				if (nx * hx + ny * hy + nz * hz <= 0) continue;
+				const tx = lamp.position[0] - ox;
+				const ty = lamp.position[1] - oy;
+				const tz = lamp.position[2] - oz;
+				const distance = Math.hypot(tx, ty, tz);
+				if (!(distance > 1e-4)) continue;
+				const at = count * 6;
+				rays[at] = ox;
+				rays[at + 1] = oy;
+				rays[at + 2] = oz;
+				rays[at + 3] = tx / distance;
+				rays[at + 4] = ty / distance;
+				rays[at + 5] = tz / distance;
+				slots[s * countLamps + k] = count++;
+			}
+		}
+		if (count === 0) return;
+		const hits: RaycastBatchHits = {
+			distances: (this.shadowDistances as Float32Array).subarray(0, count),
+		};
+		this.scene.raycastBatchFaces(
+			rays.subarray(0, count * 6),
+			this.shadowRayOptions,
+			hits,
+			(this.shadowFaces as Uint8Array).subarray(0, count),
+		);
 	}
 
 	/**
@@ -791,12 +1304,14 @@ export class ProbeBake {
 		}
 		// Both faces are tested, so a ray from inside a wall meets the back of the wall and says so.
 		this.scene.raycastBatchFaces(rays, this.rayOptions, this.hits, backFacing);
+		if (!this.lampsRead) this.readLamps();
 		const at = index * PROBE_FLOATS;
 		// Monte Carlo projection over the whole sphere: each direction stands for 4 pi / samples.
 		const scale = (4 * Math.PI) / this.samples;
 		const { normals, hitNormal } = this;
 		const live = this.grid.liveBounce;
 		if (this.skyRays) this.castSkyRays(index, this.skyRays);
+		if (this.shadowRays) this.castShadowRays();
 		let front = 0;
 		let sky = 0;
 		let [skyX, skyY, skyZ] = [0, 0, 0];
@@ -819,16 +1334,28 @@ export class ProbeBake {
 				enclosed++;
 				continue;
 			}
+			const object = this.objects[s] as QueryTarget | null;
+			const material = targetMaterial(object);
+			if (material && materialEmissive(material, this.emitted)) {
+				// A glowing surface sends its emissive radiance directly, without reflecting the sky.
+				this.addRadiance(
+					this.fixedTarget(),
+					at,
+					this.emitted[0] as number,
+					this.emitted[1] as number,
+					this.emitted[2] as number,
+					dx,
+					dy,
+					dz,
+					scale,
+				);
+			}
 			if (!this.options.albedo) continue;
 			const place = front++;
 			hitNormal[0] = normals[s * 3] as number;
 			hitNormal[1] = normals[s * 3 + 1] as number;
 			hitNormal[2] = normals[s * 3 + 2] as number;
-			const albedo = this.options.albedo(
-				this.objects[s] as QueryTarget | null,
-				this.instances[s] as number,
-				hitNormal,
-			);
+			const albedo = this.options.albedo(object, this.instances[s] as number, hitNormal);
 			if (!albedo) continue;
 			// A matte surface sends back albedo times its irradiance over pi.
 			const light = live
@@ -838,25 +1365,65 @@ export class ProbeBake {
 						hitNormal[1] as number,
 						hitNormal[2] as number,
 					);
-			const red = ((albedo[0] as number) * (light[0] as number)) / Math.PI;
-			const green = ((albedo[1] as number) * (light[1] as number)) / Math.PI;
-			const blue = ((albedo[2] as number) * (light[2] as number)) / Math.PI;
-			// The four coefficients, in the shader's order: L0, then L1 along y, z and x.
-			coefficients[at] = (coefficients[at] as number) + red * Y00 * scale;
-			coefficients[at + 1] = (coefficients[at + 1] as number) + green * Y00 * scale;
-			coefficients[at + 2] = (coefficients[at + 2] as number) + blue * Y00 * scale;
-			const y1 = dy * Y1 * scale;
-			const z1 = dz * Y1 * scale;
-			const x1 = dx * Y1 * scale;
-			coefficients[at + 3] = (coefficients[at + 3] as number) + red * y1;
-			coefficients[at + 4] = (coefficients[at + 4] as number) + green * y1;
-			coefficients[at + 5] = (coefficients[at + 5] as number) + blue * y1;
-			coefficients[at + 6] = (coefficients[at + 6] as number) + red * z1;
-			coefficients[at + 7] = (coefficients[at + 7] as number) + green * z1;
-			coefficients[at + 8] = (coefficients[at + 8] as number) + blue * z1;
-			coefficients[at + 9] = (coefficients[at + 9] as number) + red * x1;
-			coefficients[at + 10] = (coefficients[at + 10] as number) + green * x1;
-			coefficients[at + 11] = (coefficients[at + 11] as number) + blue * x1;
+			this.addRadiance(
+				coefficients,
+				at,
+				((albedo[0] as number) * (light[0] as number)) / Math.PI,
+				((albedo[1] as number) * (light[1] as number)) / Math.PI,
+				((albedo[2] as number) * (light[2] as number)) / Math.PI,
+				dx,
+				dy,
+				dz,
+				scale,
+			);
+			if (this.lamps.length === 0) continue;
+			const px = this.points[s * 3] as number;
+			const py = this.points[s * 3 + 1] as number;
+			const pz = this.points[s * 3 + 2] as number;
+			let lr = 0;
+			let lg = 0;
+			let lb = 0;
+			const nx = hitNormal[0] as number;
+			const ny = hitNormal[1] as number;
+			const nz = hitNormal[2] as number;
+			for (let li = 0; li < this.lamps.length; li++) {
+				const lamp = this.lamps[li] as ProbeLamp;
+				const group = this.shadowGroup[li] as number;
+				if (group >= 0 && this.shadowSlots) {
+					const slot = s * this.shadowCount + group;
+					const ray = this.shadowSlots[slot] as number;
+					if (ray >= 0) {
+						const blocked = (this.shadowDistances as Float32Array)[ray] as number;
+						if (blocked >= 0) {
+							const ox = px + nx * SHADOW_RAY_LIFT;
+							const oy = py + ny * SHADOW_RAY_LIFT;
+							const oz = pz + nz * SHADOW_RAY_LIFT;
+							const reach = Math.hypot(
+								lamp.position[0] - ox,
+								lamp.position[1] - oy,
+								lamp.position[2] - oz,
+							);
+							if (blocked < reach - SHADOW_RAY_GAP) continue;
+						}
+					}
+				}
+				if (!lampIrradiance(lamp, px, py, pz, nx, ny, nz, this.lampLight)) continue;
+				lr += this.lampLight[0] as number;
+				lg += this.lampLight[1] as number;
+				lb += this.lampLight[2] as number;
+			}
+			if (!(lr > 0 || lg > 0 || lb > 0)) continue;
+			this.addRadiance(
+				this.fixedTarget(),
+				at,
+				((albedo[0] as number) * lr) / Math.PI,
+				((albedo[1] as number) * lg) / Math.PI,
+				((albedo[2] as number) * lb) / Math.PI,
+				dx,
+				dy,
+				dz,
+				scale,
+			);
 		}
 		const held = index * skyFloats(live);
 		skyVisibility[held] = sky / this.samples;
@@ -975,6 +1542,7 @@ export class ProbeBake {
 			for (let q = 0; q < count; q++) if ((state[near[q] as number] as number) !== 0) resolved++;
 			if (resolved === 0) return;
 			average(coefficients, PROBE_FLOATS, p, count, resolved);
+			if (this.fixed) average(this.fixed, PROBE_FLOATS, p, count, resolved);
 			average(skyVisibility, skyFloats(this.grid.liveBounce), p, count, resolved);
 			state[p] = 2;
 			queue[tail++] = p;

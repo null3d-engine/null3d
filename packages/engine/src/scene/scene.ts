@@ -1131,6 +1131,24 @@ const SHADOW_NUMBERS = [
 	['angularSize', C.LIGHT_VALUE_SHADOW_ANGULAR_SIZE],
 ] as const;
 
+/**
+ * The light table's default numbers, by `LIGHT_VALUE_*`, which each light keeps in step with its
+ * setters for the probe bake.
+ */
+const LIGHT_VALUE_DEFAULTS = new Float64Array(C.LIGHT_VALUE_SHADOW_ANGULAR_SIZE + 1);
+LIGHT_VALUE_DEFAULTS[C.LIGHT_VALUE_INTENSITY] = 1;
+LIGHT_VALUE_DEFAULTS[C.LIGHT_VALUE_DECAY] = 2;
+LIGHT_VALUE_DEFAULTS[C.LIGHT_VALUE_ANGLE] = Math.PI / 3;
+LIGHT_VALUE_DEFAULTS[C.LIGHT_VALUE_SHADOW_NORMAL_BIAS] = 0.02;
+LIGHT_VALUE_DEFAULTS[C.LIGHT_VALUE_SHADOW_CASCADES] = 3;
+LIGHT_VALUE_DEFAULTS[C.LIGHT_VALUE_SHADOW_MAP_SIZE] = 2048;
+LIGHT_VALUE_DEFAULTS[C.LIGHT_VALUE_SHADOW_CONTACT] = 0.3;
+LIGHT_VALUE_DEFAULTS[C.LIGHT_VALUE_WIDTH] = 1;
+LIGHT_VALUE_DEFAULTS[C.LIGHT_VALUE_HEIGHT] = 1;
+LIGHT_VALUE_DEFAULTS[C.LIGHT_VALUE_RADIUS] = 0.025;
+LIGHT_VALUE_DEFAULTS[C.LIGHT_VALUE_HERO_SIZE] = 1024;
+LIGHT_VALUE_DEFAULTS[C.LIGHT_VALUE_SHADOW_INTENSITY] = 1;
+
 /** The direction a new directional or spot light points: straight down. */
 const DOWN: Vec3 = [0, -1, 0];
 /** The axis that a light's light travels along before the light turns: -Z, as a camera looks. */
@@ -2472,6 +2490,13 @@ export class Light extends Object3D {
 	 * takes the row.
 	 */
 	id = 0;
+	/** @internal The light's `LIGHT_KIND_*` code, from its creation. */
+	lightKind = 0;
+	/**
+	 * @internal The light's numbers by `LIGHT_VALUE_*`, from its creation and its setters, so the
+	 * probe bake reads them without reading the core's light table.
+	 */
+	readonly numbers = new Float64Array(LIGHT_VALUE_DEFAULTS);
 	/** @internal The light's color in linear RGB, before the intensity scales it. */
 	readonly linear = new Float64Array([1, 1, 1]);
 	/**
@@ -2583,6 +2608,8 @@ export class Light extends Object3D {
 		const twin = super.twin(handle) as Light;
 		const { core } = this.scene;
 		twin.id = core.checkGrowth(core.glue.copyLight(this.id, handle), 'clone', this.label);
+		twin.lightKind = this.lightKind;
+		twin.numbers.set(this.numbers);
 		twin.order = this.scene.nextLightOrder();
 		twin.shine = this.shine;
 		twin.intensityStep = this.intensityStep;
@@ -2690,11 +2717,13 @@ export class Light extends Object3D {
 	 */
 	write(call: string, which: number): void {
 		const { core } = this.scene;
-		if (DEV) checkLightValue(this, call, which, core.callValues()[0] as number);
+		const value = core.callValues()[0] as number;
+		if (DEV) checkLightValue(this, call, which, value);
 		core.glue.setLightValue(this.id, which);
+		if (which < this.numbers.length) this.numbers[which] = value;
 		if (which === C.LIGHT_VALUE_INTENSITY) {
 			this.noteIntensity();
-			this.noteShine(LIGHT_SHINE_INTENSITY, (core.callValues()[0] as number) > 0);
+			this.noteShine(LIGHT_SHINE_INTENSITY, value > 0);
 		}
 	}
 
@@ -2707,6 +2736,7 @@ export class Light extends Object3D {
 		core.callValues()[0] = value;
 		if (DEV) checkLightValue(this, call, which, value);
 		core.glue.setLightValue(this.id, which);
+		if (which < this.numbers.length) this.numbers[which] = value;
 		if (which === C.LIGHT_VALUE_INTENSITY) {
 			this.noteIntensity();
 			this.noteShine(LIGHT_SHINE_INTENSITY, value > 0);
@@ -5442,6 +5472,7 @@ export class Scene implements ViewHolder {
 			const object = new kind(this, handle, name);
 			const { core } = this;
 			object.id = core.checkGrowth(core.glue.createLight(handle, light.kind), call, name);
+			object.lightKind = light.kind;
 			object.order = this.nextLightOrder();
 			object.linear.set(light.color);
 			object.noteColor();
@@ -5455,6 +5486,7 @@ export class Scene implements ViewHolder {
 			for (const [which, value] of light.values) {
 				values[0] = value;
 				core.glue.setLightValue(object.id, which);
+				if (which < object.numbers.length) object.numbers[which] = value;
 				if (which === C.LIGHT_VALUE_INTENSITY) {
 					object.noteIntensity();
 					object.noteShine(LIGHT_SHINE_INTENSITY, value > 0);
@@ -6274,6 +6306,7 @@ export class Scene implements ViewHolder {
 		const { core } = this;
 		try {
 			light.id = core.checkGrowth(core.glue.createLight(light.handle, type), call, options.name);
+			light.lightKind = type;
 			light.order = this.nextLightOrder();
 		} catch (error) {
 			// The object has no light row, so it goes before the sketch could reach it.

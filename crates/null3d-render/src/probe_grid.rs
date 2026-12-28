@@ -101,7 +101,8 @@ pub struct ProbeGridUniform {
     /// What each unit of a surface normal's x adds to the bounce's factor, and the factor of the
     /// sky's light.
     pub bounce_x: [f32; 4],
-    /// What each unit of a surface normal's z adds to the bounce's factor, and a spare.
+    /// What each unit of a surface normal's z adds to the bounce's factor, and the factor of a
+    /// live grid's fixed lamp and emissive bounce.
     pub bounce_z: [f32; 4],
 }
 
@@ -139,7 +140,14 @@ impl ProbeGrid {
             ],
             bounce: row(0, self.environment_weight),
             bounce_x: row(1, self.intensity),
-            bounce_z: row(2, 0.0),
+            bounce_z: row(
+                2,
+                if self.live_bounce {
+                    exposure * self.intensity
+                } else {
+                    0.0
+                },
+            ),
         }
     }
 }

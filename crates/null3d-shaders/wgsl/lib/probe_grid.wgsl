@@ -15,6 +15,10 @@
 // sky that each probe sees, which the live environment's light multiplies here, so an hour that
 // moves the sky needs no new bake. A grid with a live bounce holds that sky by direction, in all four
 // numbers of the sub-volume, and its enclosed probes hold the light of the open ones around them.
+// A live grid whose bake counted lamps or glowing surfaces keeps their fixed bounce in a second
+// block of three sub-volumes, across x or y with a one-texel gap, or after the fourth sub-volume
+// along z. The texture's size tells the layout, and the frame gives the fixed block's factor
+// separately, so the hour never scales it.
 //
 // The frame gives the factor of the coefficients: the grid's own intensity where they hold the
 // bounce itself, or the live light of the sky and the sun where a white sky lit the bake. The sun's
@@ -48,12 +52,17 @@ struct GridLight {
 }
 
 /// The blended coefficients and masks of the probes around a surface. The first coefficient is the
-/// same in each direction, and the others follow the y, z and x axes.
+/// same in each direction, and the others follow the y, z and x axes. The fixed fields hold the
+/// separate lamp and emissive bounce of a live grid, or zero when the grid has none.
 struct GridSample {
     even: vec3f,
     upward: vec3f,
     forward: vec3f,
     sideways: vec3f,
+    fixed_even: vec3f,
+    fixed_upward: vec3f,
+    fixed_forward: vec3f,
+    fixed_sideways: vec3f,
     mask: vec4f,
 }
 
@@ -75,9 +84,9 @@ fn grid_sample(grid: ProbeGrid, world: vec3f, normal: vec3f) -> GridSample {
     );
     // Each sub-volume holds the grid's z plus one padding slice at either end.
     let stride = grid.counts.w;
-    let depth = 4.0 * stride;
-    let uv = vec3f((at.x + 0.5) / counts.x, (at.y + 0.5) / counts.y, (at.z + 1.5) / depth);
-    let step = vec3f(0.0, 0.0, stride / depth);
+    let size = vec3f(textureDimensions(probe_grid_map, 0));
+    let uv = vec3f((at.x + 0.5) / size.x, (at.y + 0.5) / size.y, (at.z + 1.5) / size.z);
+    let step = vec3f(0.0, 0.0, stride / size.z);
     // One filtered read per sub-volume: stage 0 holds L0's rgb and L1y's r, stage 1 the rest of
     // L1y and L1z, stage 2 the rest of L1z and L1x, and stage 3 the probe's validity and sky
     // visibility, or the sky that it sees by direction.
@@ -85,11 +94,46 @@ fn grid_sample(grid: ProbeGrid, world: vec3f, normal: vec3f) -> GridSample {
     let s1 = textureSampleLevel(probe_grid_map, environment_sampler, uv + step, 0.0);
     let s2 = textureSampleLevel(probe_grid_map, environment_sampler, uv + step * 2.0, 0.0);
     let mask = textureSampleLevel(probe_grid_map, environment_sampler, uv + step * 3.0, 0.0);
+    // A live grid with a fixed bounce packs three more sub-volumes beside the probes: across x or
+    // y with one texel between the blocks, or after the fourth sub-volume along z.
+    let packed_x = size.x > counts.x + 0.5;
+    let packed_y = size.y > counts.y + 0.5;
+    let packed_z = size.z > 4.0 * stride + 0.5;
+    var fixed = vec3f(0.0, 0.0, 0.0);
+    var fixed_even = vec3f(0.0, 0.0, 0.0);
+    var fixed_upward = vec3f(0.0, 0.0, 0.0);
+    var fixed_forward = vec3f(0.0, 0.0, 0.0);
+    var fixed_sideways = vec3f(0.0, 0.0, 0.0);
+    if (packed_x) {
+        fixed = vec3f((counts.x + 1.0) / size.x, 0.0, 0.0);
+    } else if (packed_y) {
+        fixed = vec3f(0.0, (counts.y + 1.0) / size.y, 0.0);
+    } else if (packed_z) {
+        fixed = vec3f(0.0, 0.0, 4.0 * stride / size.z);
+    }
+    if (packed_x || packed_y || packed_z) {
+        let f0 = textureSampleLevel(probe_grid_map, environment_sampler, uv + fixed, 0.0);
+        let f1 = textureSampleLevel(probe_grid_map, environment_sampler, uv + fixed + step, 0.0);
+        let f2 = textureSampleLevel(
+            probe_grid_map,
+            environment_sampler,
+            uv + fixed + step * 2.0,
+            0.0,
+        );
+        fixed_even = f0.xyz;
+        fixed_upward = vec3f(f0.w, f1.x, f1.y);
+        fixed_forward = vec3f(f1.z, f1.w, f2.x);
+        fixed_sideways = vec3f(f2.y, f2.z, f2.w);
+    }
     return GridSample(
         s0.xyz,
         vec3f(s0.w, s1.x, s1.y),
         vec3f(s1.z, s1.w, s2.x),
         vec3f(s2.y, s2.z, s2.w),
+        fixed_even,
+        fixed_upward,
+        fixed_forward,
+        fixed_sideways,
         mask,
     );
 }
@@ -101,9 +145,14 @@ fn probe_sent(grid: ProbeGrid, probes: GridSample, normal: vec3f, live: bool) ->
     bounce += probes.forward * (1.023328 * normal.z);
     bounce += probes.sideways * (1.023328 * normal.x);
     let light = grid.bounce.xyz + grid.bounce_x.xyz * normal.x + grid.bounce_z.xyz * normal.z;
+    var fixed = probes.fixed_even * 0.886227;
+    fixed += probes.fixed_upward * (1.023328 * normal.y);
+    fixed += probes.fixed_forward * (1.023328 * normal.z);
+    fixed += probes.fixed_sideways * (1.023328 * normal.x);
+    let sent = bounce * light + fixed * grid.bounce_z.w;
     // A probe's few coefficients can send a surface that faces away from the light less than none,
     // which would take light from the lamps around it.
-    return select(bounce * light, max(bounce * light, vec3f(0.0)), live);
+    return select(sent, max(sent, vec3f(0.0)), live);
 }
 
 /// The share of the sky that a surface of unit normal `normal` sees, before its limits. A grid
@@ -199,8 +248,10 @@ fn probe_grid_light(
     // The probes' light along the reflection, as the radiance of a wide lobe.
     var around = probes.even * 0.886227;
     around += 1.023328 * (probes.upward * reflected.y + probes.forward * reflected.z + probes.sideways * reflected.x);
+    var around_fixed = probes.fixed_even * 0.886227;
+    around_fixed += 1.023328 * (probes.fixed_upward * reflected.y + probes.fixed_forward * reflected.z + probes.fixed_sideways * reflected.x);
     let around_light = grid.bounce.xyz + grid.bounce_x.xyz * reflected.x + grid.bounce_z.xyz * reflected.z;
-    let around_sent = max(around * around_light, vec3f(0.0)) * 0.318310;
+    let around_sent = max(around * around_light + around_fixed * grid.bounce_z.w, vec3f(0.0)) * 0.318310;
     return GridLight(irradiance, select(1.0, reflected_open, live), around_sent, grid.bounce.w * probe_grid_share(grid, world));
 }
 

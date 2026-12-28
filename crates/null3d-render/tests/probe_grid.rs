@@ -151,7 +151,7 @@ fn check_grid<B: FrameBuilder>(
     near(uniform.bounce_x, [0.6 * strength, 0.0, 0.0, 0.5]);
     near(
         uniform.bounce_z,
-        [-0.6 * strength, -1.2 * strength, -2.4 * strength, 0.0],
+        [-0.6 * strength, -1.2 * strength, -2.4 * strength, 0.5],
     );
 
     // With no directional light and no environment, the bounce gives nothing.

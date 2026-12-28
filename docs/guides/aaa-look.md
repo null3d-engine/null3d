@@ -99,6 +99,7 @@ The numbers are a first guess. Set them on full-size pictures of your own scene.
 | Light from the sky | Every outdoor scene | `scene.setEnvironment(await assets.skyEnvironment())` ([The environment](../api/environment.md#the-environment)) |
 | Light from an HDRI | Products, rooms and scenes with a fixed hour | `assets.loadEnvironment` and `scene.setEnvironment` ([Environments](../api/assets.md#environments)) |
 | Bounce light that follows the sun | Every outdoor scene with shade | `liveBounce: true` in `bakeProbes` ([A bounce that follows the sun](../api/environment.md#a-bounce-that-follows-the-sun)) |
+| Lamps and lit windows in the bounce | Night streets, lit rooms, lamps and glowing panels | Set `emissive` and `emissiveIntensity` on the glowing standard materials, and create the point, spot, rectangle and tube lights before `bakeProbes` ([Lamps and lit windows](../api/environment.md#lamps-and-lit-windows)) |
 | Reflections that dim in the shade | Wet stone, glass and metal in streets and under trees | It comes with `liveBounce` |
 | Bounce light in screen space | Colored surfaces close to each other | No call. The preset sets `bounceRays` ([Quality presets](../concepts/quality-presets.md#the-settings-of-each-preset)) |
 | Light maps | Fixed light on fixed walls, such as an interior | `assets.loadLightMap` ([Baked light](../api/assets.md#baked-light)) |
