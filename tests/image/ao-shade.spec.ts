@@ -85,8 +85,8 @@ const LOW_MOST = 24;
 /** Thin blades in the ground's own color, by the size of their picture. */
 const BLADES = 'tests/pages/sketches/ao-blades-sketch.ts';
 const BLADES_SIZE = [1600, 900] as const;
-/** The wait for one blade page: the thick field can keep a slow software GPU busy past two minutes. */
-const BLADES_PAGE_MS = 240_000;
+/** The wait for one blade page, which the thick field can keep a slow software GPU busy for. */
+const BLADES_PAGE_MS = 120_000;
 /** The first row below which the field fills the picture. */
 const FIELD_TOP = 400;
 /** How much darker than the plain ground a pixel is a dot, in levels of the mean of its channels. */
@@ -125,7 +125,7 @@ interface Image {
 	pixels: Uint8Array;
 }
 
-async function imageOf(page: Page, path: string, timeoutMs = 120_000): Promise<Image> {
+async function imageOf(page: Page, path: string, timeoutMs = 60_000): Promise<Image> {
 	await page.goto(path);
 	const frame = await pageResult<Frame>(page, timeoutMs);
 	expect(frame.error).toBeUndefined();
@@ -312,14 +312,32 @@ for (const tier of TIERS) {
 	test(`ambient occlusion draws no dots on open ground under thin blades on ${tier}`, async ({
 		page,
 	}) => {
-		test.setTimeout(900_000);
+		test.setTimeout(2 * BLADES_PAGE_MS);
 		const field: Area = { x0: 0, y0: FIELD_TOP, x1: BLADES_SIZE[0] - 1, y1: BLADES_SIZE[1] - 1 };
 		const plain = await imageOf(page, sketchPath(BLADES, tier, ''), BLADES_PAGE_MS);
 		const occluded = await imageOf(page, sketchPath(BLADES, tier, 'ao'), BLADES_PAGE_MS);
 		const dots = darkened(plain, occluded, field, BLADE_DOT);
+		console.log(`BLADES ${tier}: ${dots} dots`);
+		expect.soft(dots, 'dark dots on open ground').toBeLessThanOrEqual(MOST_BLADE_DOTS);
+	});
+
+	test(`ambient occlusion shades the thick blade field on ${tier}`, async ({ page }) => {
+		test.setTimeout(2 * BLADES_PAGE_MS);
+		const field: Area = { x0: 0, y0: FIELD_TOP, x1: BLADES_SIZE[0] - 1, y1: BLADES_SIZE[1] - 1 };
 		const thick = await imageOf(page, sketchPath(BLADES, tier, 'tall'), BLADES_PAGE_MS);
 		const shaded = await imageOf(page, sketchPath(BLADES, tier, 'tall&ao'), BLADES_PAGE_MS);
 		const shade = meanShade(thick, shaded, field);
+		console.log(`BLADES ${tier}: thick field's shade ${shade.toFixed(4)}`);
+		expect
+			.soft(Math.abs(shade / THICK_SHADE - 1), "how far the thick field's shade strays")
+			.toBeLessThanOrEqual(THICK_STRAY);
+	});
+
+	test(`ambient occlusion keeps a long lens clear of blotches under thin blades on ${tier}`, async ({
+		page,
+	}) => {
+		test.setTimeout(2 * BLADES_PAGE_MS);
+		const field: Area = { x0: 0, y0: FIELD_TOP, x1: BLADES_SIZE[0] - 1, y1: BLADES_SIZE[1] - 1 };
 		const near = await imageOf(page, sketchPath(BLADES, tier, 'zoom'), BLADES_PAGE_MS);
 		const blots = darkened(
 			near,
@@ -327,13 +345,7 @@ for (const tier of TIERS) {
 			{ ...field, y0: 0 },
 			BLOT,
 		);
-		console.log(
-			`BLADES ${tier}: ${dots} dots, thick field's shade ${shade.toFixed(4)}, ${blots} blots`,
-		);
-		expect.soft(dots, 'dark dots on open ground').toBeLessThanOrEqual(MOST_BLADE_DOTS);
-		expect
-			.soft(Math.abs(shade / THICK_SHADE - 1), "how far the thick field's shade strays")
-			.toBeLessThanOrEqual(THICK_STRAY);
+		console.log(`BLADES ${tier}: ${blots} blots`);
 		expect.soft(blots, 'blots through a long lens').toBeLessThanOrEqual(MOST_BLOTS);
 	});
 
