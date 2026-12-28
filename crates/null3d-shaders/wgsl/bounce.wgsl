@@ -367,6 +367,12 @@ fn estimate(@builtin(position) position: vec4f) -> @location(0) vec4f {
     return vec4f(limit_hdr(vec3f(PI * light * clearest)), found / f32(samples) * gather.inside);
 }
 
+/// How strongly the denoise bounds a bright texel: its light counts by one over one plus this many
+/// times its strongest channel.
+const BRIGHT_BOUND: f32 = 2.0;
+/// The mean share under which the denoise fades its light: half of one sample in four.
+const FAINT_SHARE: f32 = 0.125;
+
 /// One pass of the denoise: the mean of the light over a square of taps around the texel, with
 /// weights that fall to the square's edge. The first pass takes every texel of its square. The
 /// second takes taps as far apart as the first one's weights reach, so the two together leave no
@@ -416,16 +422,25 @@ fn denoise(@builtin(position) position: vec4f) -> @location(0) vec4f {
             // it, and the mean would show it as a soft blob. So a texel's light counts less the
             // brighter it is, as a sample's does in the trace. Its strongest channel tells how bright
             // it is. Luminance understates a red flame, and it would let this mean pass the mean of
-            // the 8-bit path's estimate, which holds the strongest channel in all three.
-            let bounded = weight / (1.0 + max(found.r, max(found.g, found.b)));
+            // the 8-bit path's estimate, which holds the strongest channel in all three. The light
+            // also counts by its share, so a texel whose samples found nothing, which holds black,
+            // lowers the share alone. In the light's mean too it would darken the light twice, and
+            // under the bound it would cut a bright wall's glow short.
+            let strongest = max(found.r, max(found.g, found.b));
+            let bounded = weight * found.a / (1.0 + BRIGHT_BOUND * strongest);
             sum += found.rgb * bounded;
             total += bounded;
             share += found.a * weight;
             surface += weight;
         }
     }
-    // The texel itself always counts, so both weights lie above zero.
-    return vec4f(sum / total, share / surface);
+    if total <= 0.0 {
+        return vec4f(0.0);
+    }
+    // Where few samples around found a surface, their light is chance: the next patch of texels
+    // found another one, or none, and the two would show as faint patches. So that light fades.
+    let mean_share = share / surface;
+    return vec4f(sum / total * min(1.0, mean_share / FAINT_SHARE), mean_share);
 }
 
 /// The measure: each fragment of a small grid counts the texels of its tile of the steps' corner

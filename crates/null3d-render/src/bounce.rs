@@ -15,7 +15,8 @@
 //!    surface. The light is in `crates/null3d-shaders/wgsl/bounce.wgsl`.
 //! 2. The denoise blurs that light over a square of texels that keeps to each texel's own surface, by
 //!    each tap's distance from its plane and its normal, as ambient occlusion's denoise does. A very
-//!    bright texel takes a bounded share, so one sample that found a lamp shows as no blob.
+//!    bright texel takes a bounded share, so one sample that found a lamp shows as no blob. Light
+//!    that few samples found fades.
 //! 3. The denoise runs again over taps that lie farther apart, which spreads what is left of such a
 //!    texel too thin to see.
 //!
@@ -1022,36 +1023,78 @@ mod tests {
         assert_eq!(shapes, [[EDGE_FADE, 3.0], [2.0, 1.0], [1.0, 3.0]]);
     }
 
-    /// A texel's share of the denoise shrinks as its light rises. Without that bound, one texel
+    /// What `denoise` in `bounce.wgsl` gives for texels of one plane that count alike: their light
+    /// in rgb, and their share in alpha.
+    fn denoised(texels: &[[f32; 4]]) -> [f32; 4] {
+        let source = include_str!("../../null3d-shaders/wgsl/bounce.wgsl");
+        for line in [
+            "const BRIGHT_BOUND: f32 = 2.0;",
+            "const FAINT_SHARE: f32 = 0.125;",
+            "let strongest = max(found.r, max(found.g, found.b));",
+            "let bounded = weight * found.a / (1.0 + BRIGHT_BOUND * strongest);",
+            "sum += found.rgb * bounded;",
+            "share += found.a * weight;",
+            "return vec4f(sum / total * min(1.0, mean_share / FAINT_SHARE), mean_share);",
+        ] {
+            assert!(source.contains(line), "bounce.wgsl holds no `{line}`");
+        }
+        let weight = |t: &[f32; 4]| t[3] / (1.0 + 2.0 * t[0].max(t[1]).max(t[2]));
+        let total: f32 = texels.iter().map(weight).sum();
+        let share = texels.iter().map(|t| t[3]).sum::<f32>() / texels.len() as f32;
+        if total <= 0.0 {
+            return [0.0; 4];
+        }
+        let light = |k: usize| {
+            let sum: f32 = texels.iter().map(|t| t[k] * weight(t)).sum();
+            sum / total * (share / 0.125).min(1.0)
+        };
+        [light(0), light(1), light(2), share]
+    }
+
+    /// A texel's part of the denoise shrinks as its light rises. Without that bound, one texel
     /// whose sample found a lamp shows as a soft blob. The bound takes the strongest channel, so the
     /// mean of the 8-bit path's estimate, which holds that channel in all three, is never below the
     /// mean of the light that it bounds, whatever its color.
     #[test]
     fn a_bright_texel_takes_a_bounded_share_of_the_denoise() {
-        let source = include_str!("../../null3d-shaders/wgsl/bounce.wgsl");
-        assert!(
-            source.contains("let bounded = weight / (1.0 + max(found.r, max(found.g, found.b)));")
-        );
-        assert!(source.contains("sum += found.rgb * bounded;"));
-        let mean = |light: &[[f32; 3]]| -> f32 {
-            let strongest = |c: &[f32; 3]| c[0].max(c[1]).max(c[2]);
-            let total: f32 = light.iter().map(|c| 1.0 / (1.0 + strongest(c))).sum();
-            (0..3)
-                .map(|k| {
-                    let sum: f32 = light.iter().map(|c| c[k] / (1.0 + strongest(c))).sum();
-                    sum / total
-                })
-                .fold(0.0, f32::max)
-        };
         // One texel of 25 found a blue lamp 40 times as bright as white.
-        let mut light = vec![[0.1, 0.1, 0.1]; 25];
-        light[12] = [0.5, 0.5, 40.0];
-        assert!(mean(&light) < 0.2, "{}", mean(&light));
-        let estimate: Vec<[f32; 3]> = light
+        let mut texels = vec![[0.1, 0.1, 0.1, 0.5]; 25];
+        texels[12] = [0.5, 0.5, 40.0, 0.5];
+        let light = denoised(&texels);
+        assert!(light[2] < 0.2, "{light:?}");
+        let estimate: Vec<[f32; 4]> = texels
             .iter()
-            .map(|c| [c[0].max(c[1]).max(c[2]) * 1.1; 3])
+            .map(|t| {
+                let strongest = t[0].max(t[1]).max(t[2]) * 1.1;
+                [strongest, strongest, strongest, t[3]]
+            })
             .collect();
-        assert!(mean(&estimate) >= mean(&light));
+        assert!(denoised(&estimate)[2] >= light[2]);
+    }
+
+    /// Texels whose samples found nothing lower the share of the light and not its color. The
+    /// lighting multiplies the two, so black in the color would darken the light twice, and cut the
+    /// glow of a bright wall short.
+    #[test]
+    fn a_texel_that_found_nothing_lowers_the_share_alone() {
+        let mut texels = vec![[8.0, 2.0, 2.0, 0.5]; 24];
+        for texel in texels.iter_mut().step_by(2) {
+            *texel = [0.0; 4];
+        }
+        let light = denoised(&texels);
+        assert!((light[0] - 8.0).abs() < 1e-3, "{light:?}");
+        assert!((light[3] - 0.25).abs() < 1e-6, "{light:?}");
+        assert_eq!(denoised(&[[0.0; 4]; 25]), [0.0; 4]);
+    }
+
+    /// The light of a few lone samples fades, so it shows as no faint patch. One texel of 25 with one
+    /// sample of four has a mean share of 0.01, against the 0.125 where the light counts whole.
+    #[test]
+    fn the_light_of_a_few_lone_samples_fades() {
+        let mut texels = vec![[0.0; 4]; 25];
+        texels[12] = [1.0, 0.2, 0.2, 0.25];
+        let light = denoised(&texels);
+        assert!((light[0] - 0.08).abs() < 1e-3, "{light:?}");
     }
 
     /// A sample's share of the bounce light shrinks as its own brightness rises, so one sun glint
