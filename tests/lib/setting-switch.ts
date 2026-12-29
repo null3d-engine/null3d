@@ -35,6 +35,12 @@ const PAGE_LIMIT_MS = 60_000;
 export const SWITCH_TEST_LIMIT_MS = 3 * PAGE_LIMIT_MS;
 /** The most that a channel may differ for two pixels to count as the same. */
 export const CHANNEL = 8;
+/**
+ * The channel change that counts as a visible difference after the stalled switch. The bounce
+ * light's denoised sample-count change can stay below the general picture channel limit on every
+ * pixel, while identical captures measure zero; this smaller step still counts a real change.
+ */
+const STALLED_CHANNEL = 3;
 /** The share of pixels that may differ between two pictures of one state. */
 const MAX_DIFFERENT = 0.002;
 /**
@@ -232,5 +238,5 @@ export async function switchAfterStalls(
 	const switched = await drawn(page);
 	expect(switched.calibrated, 'the calibration ran').toBe(true);
 	const [before, after] = switched.drawn as [Buffer, Buffer];
-	return { preset: switched.preset, change: differentShare(after, before, CHANNEL) };
+	return { preset: switched.preset, change: differentShare(after, before, STALLED_CHANNEL) };
 }
