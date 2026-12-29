@@ -176,7 +176,7 @@ export interface BackgroundOptions {
 export type BackgroundSource = AtmosphereBackground | Cubemap | Environment | SkyBackground | Texture;
 
 export interface BakeProbesOptions {
-	albedo?: (object: QueryTarget | null, instance: number, normal: Float32Array, bounce: number) => readonly [number, number, number] | undefined;
+	albedo?: (object: QueryTarget | null, instance: number, normal: Float32Array, fromSky: boolean) => readonly [number, number, number] | undefined;
 	bounces?: number;
 	box: {
 		max: readonly [number, number, number];

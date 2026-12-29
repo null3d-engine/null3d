@@ -1705,19 +1705,25 @@ test('the light of a glowing room bounces on, up to the count that the bake is g
 		}
 });
 
-test('a surface hears which bounce it sends on, so a stand-in color can end after the first', () => {
-	const bounces = new Set<number>();
-	const grid = bakeProbes(sphereScene({ material: fakeMaterial([1, 1, 1]) }), {
-		box: MIDDLE,
-		samples: 256,
-		bounces: 3,
-		albedo: (_object, _instance, _normal, bounce) => {
-			bounces.add(bounce);
-			return bounce === 2 ? [0.5, 0.5, 0.5] : [0, 0, 0];
-		},
-	}).finish();
-	expect([...bounces]).toEqual([1, 2, 3]);
-	expect((grid.coefficients[0] as number) / ALL_ROUND).toBeCloseTo(1.5, 3);
+test('a surface can give the sky another color than lamps and later bounces', () => {
+	const lamp = fakeLight(C.LIGHT_KIND_POINT, {
+		[C.LIGHT_VALUE_INTENSITY]: 1,
+		[C.LIGHT_VALUE_RANGE]: 1000,
+	});
+	const sh = new Float32Array(27);
+	sh[0] = 1 / 0.886227;
+	const light = (options: { lamp?: Light; environment?: Environment; bounces: number }) =>
+		(bakeProbes(sphereScene({ lamp: options.lamp }), {
+			box: MIDDLE,
+			samples: 256,
+			environment: options.environment,
+			bounces: options.bounces,
+			albedo: (_object, _instance, _normal, fromSky) => (fromSky ? [2, 2, 2] : [0.5, 0.5, 0.5]),
+		}).finish().coefficients[0] as number) /
+		(ALL_ROUND / Math.PI);
+	expect(light({ environment: environmentOf(sh), bounces: 1 })).toBeCloseTo(2, 2);
+	expect(light({ lamp, bounces: 1 })).toBeCloseTo(0.5, 2);
+	expect(light({ lamp, bounces: 2 })).toBeCloseTo(0.75, 2);
 });
 
 test('a wall never sends back more light than it takes in a later bounce', () => {

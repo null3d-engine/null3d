@@ -618,15 +618,16 @@ export interface BakeProbesOptions {
 	 * surfaces. `normal` is reused from hit to hit, so copy what you keep, and return the same
 	 * array each time where you can: the bake calls this for every hit.
 	 *
-	 * `bounce` is 1 where the surface sends on the light of the sky, the environment and the lamps,
-	 * and 2 or more in each later bounce. Give a surface its true color from 2 on, where its color at
-	 * 1 also makes up for light that the bake does not see, such as light through leaves.
+	 * `fromSky` is true where the surface sends on the light that comes straight from the sky or the
+	 * environment, and false for the light of lamps and of later bounces. Give a surface its true
+	 * color where it is false, if its color for the sky also makes up for light that the bake does
+	 * not see, such as light through leaves.
 	 */
 	albedo?: (
 		object: QueryTarget | null,
 		instance: number,
 		normal: Float32Array,
-		bounce: number,
+		fromSky: boolean,
 	) => readonly [number, number, number] | undefined;
 	/**
 	 * How many surfaces the baked light meets before it stops, 1 to 16, the default 8. The light of a
@@ -1491,7 +1492,7 @@ export class ProbeBake {
 				this.objects[s] as QueryTarget | null,
 				this.instances[s] as number,
 				hitNormal,
-				this.bounce,
+				false,
 			);
 			if (!albedo) continue;
 			const px = points[s * 3] as number;
@@ -1590,27 +1591,29 @@ export class ProbeBake {
 			hitNormal[0] = normals[s * 3] as number;
 			hitNormal[1] = normals[s * 3 + 1] as number;
 			hitNormal[2] = normals[s * 3 + 2] as number;
-			const albedo = this.options.albedo(object, this.instances[s] as number, hitNormal, 1);
-			if (!albedo) continue;
-			// A matte surface sends back albedo times its irradiance over pi.
-			const light = live
-				? this.whiteIrradiance(place)
-				: this.environmentIrradiance(
-						hitNormal[0] as number,
-						hitNormal[1] as number,
-						hitNormal[2] as number,
-					);
-			this.addRadiance(
-				coefficients,
-				at,
-				((albedo[0] as number) * (light[0] as number)) / Math.PI,
-				((albedo[1] as number) * (light[1] as number)) / Math.PI,
-				((albedo[2] as number) * (light[2] as number)) / Math.PI,
-				dx,
-				dy,
-				dz,
-				scale,
-			);
+			const instance = this.instances[s] as number;
+			const albedo = this.options.albedo(object, instance, hitNormal, true);
+			if (albedo) {
+				// A matte surface sends back albedo times its irradiance over pi.
+				const light = live
+					? this.whiteIrradiance(place)
+					: this.environmentIrradiance(
+							hitNormal[0] as number,
+							hitNormal[1] as number,
+							hitNormal[2] as number,
+						);
+				this.addRadiance(
+					coefficients,
+					at,
+					((albedo[0] as number) * (light[0] as number)) / Math.PI,
+					((albedo[1] as number) * (light[1] as number)) / Math.PI,
+					((albedo[2] as number) * (light[2] as number)) / Math.PI,
+					dx,
+					dy,
+					dz,
+					scale,
+				);
+			}
 			if (this.lamps.length === 0) continue;
 			const px = this.points[s * 3] as number;
 			const py = this.points[s * 3 + 1] as number;
@@ -1647,12 +1650,14 @@ export class ProbeBake {
 				lb += this.lampLight[2] as number;
 			}
 			if (!(lr > 0 || lg > 0 || lb > 0)) continue;
+			const lit = this.options.albedo(object, instance, hitNormal, false);
+			if (!lit) continue;
 			this.addRadiance(
 				this.fixedTarget(),
 				at,
-				((albedo[0] as number) * lr) / Math.PI,
-				((albedo[1] as number) * lg) / Math.PI,
-				((albedo[2] as number) * lb) / Math.PI,
+				((lit[0] as number) * lr) / Math.PI,
+				((lit[1] as number) * lg) / Math.PI,
+				((lit[2] as number) * lb) / Math.PI,
 				dx,
 				dy,
 				dz,

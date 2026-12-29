@@ -989,9 +989,9 @@ export default defineSketch(async (ctx) => {
 				spacing: BOUNCE.spacing,
 				samples: BOUNCE.samples,
 				layers: 1,
-				albedo: (object, instance, normal, bounce) => {
+				albedo: (object, instance, normal, fromSky) => {
 					const up = normal[1] as number;
-					if (crowns && object === crowns.body) return crowns.colorOf(instance, up, bounce);
+					if (crowns && object === crowns.body) return crowns.colorOf(instance, up, fromSky);
 					if (up > 0.999 && object !== land.ground) return BOUNCE.stream;
 					return up > 0.55 ? BOUNCE.ground : BOUNCE.rock;
 				},

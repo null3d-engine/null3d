@@ -61,3 +61,66 @@ test('the check finds the later bounces that a grid of one bounce lacks', () => 
 	expect(lane.points).toBeGreaterThan(100);
 	expect(lane.points).toBeLessThan(all.points);
 });
+
+/** A closed room of albedo 0 but for its ceiling of sky: a pit 4 m wide and deep, 2 m high, around x = z = 0. */
+const pit = (solid: boolean) => ({
+	raycastBatchFaces(
+		rays: Float32Array,
+		_options: unknown,
+		hits: Record<'distances' | 'points' | 'normals', Float32Array | undefined>,
+		backs: Uint8Array,
+	) {
+		for (let s = 0; s < rays.length / 6; s++) {
+			const ray = rays.subarray(s * 6, s * 6 + 6);
+			let near = Number.POSITIVE_INFINITY;
+			let normal = [0, 1, 0];
+			for (const [k, low, high] of [
+				[0, -2, 2],
+				[1, 0, Number.POSITIVE_INFINITY],
+				[2, -2, 2],
+			] as const) {
+				const d = ray[3 + k] as number;
+				const t = ((d < 0 ? low : high) - (ray[k] as number)) / d;
+				if (!(t >= 0 && t < near)) continue;
+				near = t;
+				normal = [0, 0, 0];
+				normal[k] = d < 0 ? 1 : -1;
+			}
+			const point = [0, 1, 2].map((k) => (ray[k] as number) + near * (ray[3 + k] as number));
+			const open = !Number.isFinite(near) || (point[1] as number) > 2;
+			(hits.distances as Float32Array)[s] = open ? -1 : near;
+			// With no solid walls, every wall past the first hit shows its back.
+			backs[s] = !solid && !open && Math.abs(normal[1] as number) < 0.5 ? 1 : 0;
+			if (open) continue;
+			hits.points?.set(point, s * 3);
+			hits.normals?.set(normal, s * 3);
+		}
+	},
+});
+
+test('the check takes one color for the sky and another, capped one for later light', () => {
+	const box = { min: [-1.5, 0.5, -1.5], max: [1.5, 1.5, 1.5] } as const;
+	const light = (sky: number, later: number, solid = true) => {
+		const albedo = (_o: unknown, _i: number, _n: Float32Array, fromSky: boolean) => {
+			const color = fromSky ? sky : later;
+			return [color, color, color] as const;
+		};
+		const scene = pit(solid) as never;
+		const grid = bakeProbes(scene, { box, spacing: 1, samples: 16, liveBounce: true }).finish();
+		return checkBounce(scene, [grid], { box, albedo }).all;
+	};
+	const [base, brightSky, brightLater, capped] = [
+		light(0.4, 0.5),
+		light(0.8, 0.5),
+		light(0.4, 1),
+		light(0.4, 9),
+	];
+	// The first bounce and the last surface before the sky take the sky's color alone.
+	expect(brightSky.once / base.once).toBeCloseTo(2, 5);
+	expect(brightSky.later / base.later).toBeCloseTo(2, 2);
+	expect(brightLater.once).toBeCloseTo(base.once, 2);
+	expect(brightLater.later / base.later).toBeGreaterThan(2);
+	expect(capped.later).toBeCloseTo(brightLater.later, 5);
+	// The back of a wall sends nothing on.
+	expect(light(0.4, 0.5, false).once).toBeLessThan(0.7 * base.once);
+});

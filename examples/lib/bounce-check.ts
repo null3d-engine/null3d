@@ -109,13 +109,13 @@ export function checkBounce(
 		};
 		const backs = new Uint8Array(count);
 		scene.raycastBatchFaces(rays, { layers, maxDistance: distance }, hits, backs);
-		/** The green share that the surface of ray `s` sends on: at bounce 1 the sky's own light. */
-		const colorOf = (s: number, bounce: number) =>
+		/** The green share that the surface of ray `s` sends on, of the sky's own light or of later light. */
+		const colorOf = (s: number, fromSky: boolean) =>
 			albedo?.(
 				hits.objects[s],
 				hits.instances[s] as number,
 				hits.normals.subarray(s * 3, s * 3 + 3),
-				bounce,
+				fromSky,
 			)?.[1] ?? 0;
 		return { ...hits, backs, colorOf };
 	};
@@ -149,7 +149,7 @@ export function checkBounce(
 				const place = (v - (origin[k] as number)) / (spacing[k] as number);
 				return place > -0.5 && place < (counts[k] as number) - 0.5;
 			});
-			if (!inside || hits.colorOf(s, 1) === 0) continue;
+			if (!inside || hits.colorOf(s, true) === 0) continue;
 			points.push(...point);
 			normals.push(...hits.normals.subarray(s * 3, s * 3 + 3));
 		}
@@ -188,8 +188,8 @@ export function checkBounce(
 					continue;
 				}
 				const keep = hits.backs[s] ? 0 : (keeps[s] as number);
-				const lit = keep * hits.colorOf(s, 1);
-				const on = keep * Math.min(hits.colorOf(s, 2), 1);
+				const lit = keep * hits.colorOf(s, true);
+				const on = keep * Math.min(hits.colorOf(s, false), 1);
 				if (lit < 1e-4 && on < 1e-4) continue;
 				owners[left] = owner[s] as number;
 				lits[left] = lit;
@@ -215,6 +215,8 @@ export function checkBounce(
 	const across = cast(ahead);
 	const inLane = (p: number) =>
 		Math.abs(facing[p * 3 + 1] as number) < UPRIGHT &&
+		Math.abs(across.normals[p * 3 + 1] as number) < UPRIGHT &&
+		across.backs[p] === 0 &&
 		(across.distances[p] as number) >= 0 &&
 		(across.distances[p] as number) < LANE;
 

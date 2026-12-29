@@ -68,7 +68,7 @@ describe('crownBalls', () => {
 	});
 });
 
-test('a crown passes light down through its leaves in the first bounce alone', () => {
+test('a crown passes down the light of the sky alone through its leaves', () => {
 	const batch = {
 		positions: new Float32Array(9999),
 		scales: new Float32Array(9999),
@@ -81,7 +81,7 @@ test('a crown passes light down through its leaves in the first bounce alone', (
 		materials: { unlit() {} },
 	};
 	const { colorOf } = standCrowns(ctx as never, { trees: [maple], plants: [] });
-	const own = colorOf(0, 1, 1);
-	expect(colorOf(0, -1, 1)[0]).toBeCloseTo(own[0] * 4, 5);
-	for (const bounce of [2, 5]) expect(colorOf(0, -1, bounce)).toEqual(own);
+	const own = colorOf(0, 1, true);
+	expect(colorOf(0, -1, true)[0]).toBeCloseTo(own[0] * 4, 5);
+	expect(colorOf(0, -1, false)).toEqual(own);
 });
