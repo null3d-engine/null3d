@@ -55,10 +55,9 @@ export default defineSketch(async ({ scene, assets, textures, post }) => {
   });
 
   // Haze, with shafts of light where something blocks the sun.
+  // The haze has no color of its own, so it takes the sky's in each direction.
   scene.setFog({
-    color: day.fog.color,
     density: 0.01,
-    sunGlow: day.fog.sunGlow,
     volumetric: { intensity: 2, anisotropy: 0.7, distance: 60 },
   });
 
@@ -127,8 +126,11 @@ The numbers are a first guess. Set them on full-size pictures of your own scene.
 | Moon and stars | Night | `moonPosition`, `moonIntensity` and `stars` in the atmosphere |
 | True constellations | Nights with a clear, dark sky | `starMap` in the atmosphere, from `assets.starMapFromData` ([A map of the real stars](../api/environment.md#a-map-of-the-real-stars)) |
 | One hour for sun, sky, fog and exposure | A day that passes | `timeOfDay(hours)` ([Time of day](../api/environment.md#time-of-day)) |
-| Haze and height fog | Every outdoor scene, for distance and scale. Leave the fog's `background` at 0 under a physical sky, or the blue turns gray | `scene.setFog` ([Fog](../api/environment.md#fog)) |
+| Haze and height fog | Every outdoor scene, for distance and scale. Leave the `background` of a fog with a `color` at 0 under a physical sky, or the blue turns gray | `scene.setFog` ([Fog](../api/environment.md#fog)) |
 | Volumetric light | Sun between trees, windows, lamps and mist | `volumetric` in the fog ([Volumetric fog](../api/environment.md#volumetric-fog)) |
+| Fog in the sky's color | Every outdoor scene with a physical sky and fog: the haze meets the sky in each direction, with the glow around a low sun | Leave `color` out of `scene.setFog` ([Fog in the sky's color](../api/environment.md#fog-in-the-skys-color)) |
+| Cloud shade and land shadows in the fog | Wide land and sea under broken clouds with lit fog: rays between clouds and the sun's shadows show in the haze | `scene.setCloudShadows({ distance })` with `volumetric` in the fog; the sun's shadow cascades shade the land inside their reach ([Volumetric fog](../api/environment.md#volumetric-fog)) |
+| Local fog volumes and uneven mist | Mist in one hollow, doorway or at a waterfall's foot while the rest of the air stays clear | `volumes` in `scene.setFog` ([Local fog volumes](../api/environment.md#local-fog-volumes)) |
 | A layer of your own in the sky, such as an aurora | Northern nights | `scene.setSkyLayer`. The [aurora add-on](https://github.com/null3d-engine/null3d/tree/main/examples/addons/aurora) is one to copy |
 
 ## Surfaces
@@ -141,6 +143,7 @@ The numbers are a first guess. Set them on full-size pictures of your own scene.
 | Dark cracks in sunlit stone | Stone, brick, bark, roof tiles and moss with joints or cracks | `aoMapDirectIntensity: 1` with an `aoMap`, or `s.occlusionDirect = 1.0` in your own WGSL. No shadow map can hold cracks this small. Keep the map near white on open faces: one that is dark all over loses sunlight everywhere ([Cracks in direct light](../api/materials.md#cracks-in-direct-light)) |
 | Anisotropic filtering | Ground, walls and roofs that the camera sees at a slant | `anisotropy: 8` when you load a texture or a model ([Textures](../api/textures.md#options)) |
 | Relief | Paving, bark and stone close to the camera | `displacementMap` with `parallax: true` ([Relief](../api/materials.md#relief)) |
+| Repeats that do not show | Long walls, floors and ground of tiled stone, plaster or earth. Leave it off for wood grain, cloth and cut-out cards | `hexTiling: true` ([Hiding a repeating map](../api/materials.md#hiding-a-repeating-map)) |
 | Roughness kept in the distance | Every model with a normal map | `bunx @null3d/cli assets optimize` ([The roughness bake](assets-pipeline.md#the-roughness-bake)) |
 | Decals | Stains, cracks, leaves and signs on walls and floors | `materials.decal` ([Decals](../api/materials.md#decals)) |
 | Clear coat | Car paint, lacquer and glazed tiles | `clearcoat` ([Clear coat and sheen](../api/material-layers.md#clear-coat-and-sheen)) |
@@ -231,16 +234,14 @@ These techniques are missing. Some have a substitute.
 
 | Missing | What to use |
 | --- | --- |
-| Rays between the clouds in the fog | Nothing. The fog takes one mean shade of the clouds for the whole view |
+| Several fog layers | One height fog, with `volumes` for local additions ([Local fog volumes](../api/environment.md#local-fog-volumes)). There is no second fog layer |
 | Shadows past the last cascade | Raise the shadow `distance` |
 | Light profiles of real lamps (IES) | Draw the profile into a picture, and give it to a spot light as its `map` |
-| Several fog layers, and mist in one place | Soft particles for the mist |
 | Particles that take light and shadow | Color each effect for its place. The leaves of `createLeaves` take both |
 | Trails and ribbons | Lines, or a mesh that you update |
-| Waves that break on a shore, and wakes behind boats | A material of your own on the beach |
 | Decals that change only roughness or only darkness | A decal with a color close to the wall's |
 | Shared masks for moss, dirt and worn edges | A [surface function](../shaders/surface-functions.md) with noise and slope |
-| Detail maps and tiling without repeats on standard materials | A surface function |
+| Detail maps on standard materials | A surface function |
 | Hair, eyes and skin detail | Cut-out cards with `anisotropy`, and `subsurfaceRadius` |
 | Lens flares | The streak of the lens kit |
 | Wide color and HDR output | Nothing. The canvas is 8-bit sRGB |

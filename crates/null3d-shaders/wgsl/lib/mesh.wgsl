@@ -4,7 +4,7 @@ enable draw_index;
 #import null3d::fog::{fog_color, fog_factor}
 #import null3d::globals::{Frame, Material, MaterialCoatSheen, MaterialRow, MaterialTransmission, clip_with_jitter}
 #import null3d::lighting::{ambient_irradiance}
-#import null3d::sky_scattering::{aerial_perspective}
+#import null3d::sky_scattering::{aerial_perspective, fog_color_sky}
 #import null3d::tonemap
 #import null3d::vertex::{OUTSIDE_CLIP, Transform, to_clip, transform_direction}
 #import null3d::vertex::{transform_normal, transform_point}
@@ -401,7 +401,29 @@ fn material_of(id: u32) -> Material {
     let volume = textureLoad(materials, vec2u(18u, id), 0);
     m.least_radiance = volume.z;
     m.coverage_shift = volume.w;
+#ifdef MAPS
+    let light_bake = textureLoad(materials, vec2u(19u, id), 0);
+    m.hex_strength = light_bake.z;
+    m.hex_scale = light_bake.w;
+#endif
     return m;
+#else
+#ifdef MAPS
+    return Material(
+        materials[id].color,
+        materials[id].emissive,
+        materials[id].surface,
+        materials[id].strengths,
+        materials[id].uv_u,
+        materials[id].uv_v,
+        materials[id].maps,
+        materials[id].more_maps,
+        materials[id].specular,
+        materials[id].volume.z,
+        materials[id].volume.w,
+        materials[id].light_map_bake.z,
+        materials[id].light_map_bake.w,
+    );
 #else
     return Material(
         materials[id].color,
@@ -416,6 +438,7 @@ fn material_of(id: u32) -> Material {
         materials[id].volume.z,
         materials[id].volume.w,
     );
+#endif
 #endif
 }
 
@@ -653,7 +676,7 @@ fn fogged(c: vec3f, relative: vec3f, m: Material) -> vec3f {
     if (factor == 0.0) {
         return hazed;
     }
-    return mix(hazed, fog_color(frame.fog, relative, frame.sun_direction.xyz, frame.sun_color.xyz), factor);
+    return mix(hazed, fog_color_sky(frame.fog, relative, frame.sun_direction.xyz, frame.sun_color.xyz, frame.aerial), factor);
 }
 
 /// True when a map's layer, as a material's row holds it, draws: its image is on the GPU.

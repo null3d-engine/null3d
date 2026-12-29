@@ -6471,8 +6471,8 @@ export class Scene implements ViewHolder {
 	 * The clouds of the five flat keys, such as `cloudCoverage`, stand at `height`. The sky draws
 	 * them round the camera, and their shadows stay on the ground, so the two match near the scene's
 	 * origin alone. A scene that already dims its light for the clouds by hand should stop, or set a
-	 * lower `intensity`, or its ground darkens twice. The volumetric fog's sunlight dims by one mean
-	 * shade for the whole view.
+	 * lower `intensity`, or its ground darkens twice. The volumetric fog takes the same shadows
+	 * where their map reaches.
 	 *
 	 * The shadows need shaders of their own, and the scene draws without them until these are built.
 	 * A call may come every frame. Options that it leaves out take their defaults. Throws E1203 for a

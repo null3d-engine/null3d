@@ -106,6 +106,7 @@ Roughness and metalness.
 | `anisotropyRotation` | Radians | 0 | The direction along which the reflection stretches |
 | `uvTransform` | An offset, a repeat and a rotation | None | Where every map sits on the texture coordinates |
 | `mapUvTransforms` | A transform for a map, by the map's option name | None | Where one map sits, where it differs from the others |
+| `hexTiling` | `true` or `false`, or settings for `strength` and `scale` | false | Reads each surface map through three rotated, shifted copies, so a repeat stops showing. Set it on tiled stone, plaster and ground. See [Hiding a repeating map](#hiding-a-repeating-map) |
 
 A number that takes 0 or more, or 1 or more, stops at the largest 32-bit float, about 3.4e38. So do the two thicknesses of `iridescenceThicknessRange`. Every other number stays within that float on either side, such as `anisotropyRotation`, each number of a scale or a texture transform, and the depth bias.
 
@@ -207,7 +208,7 @@ The option keeps the [screen-space bounce light](../concepts/post-processing.md#
 
 [Indoor metals](../guides/baked-light-data.md#indoor-metals) shows a room lit this way.
 
-A directional light map also stores the light's direction at each texel. Give the map's `directionTexture`, which is the light map's own texture, as `lightMapDirection`. The material's normal map then bends the baked light, so relief faces the light of the bake and turns away from it.
+A directional light map also stores the light's direction at each texel. Give the map's `directionTexture`, which is the light map's own texture, as `lightMapDirection`. The material's normal map then bends the baked light, so relief faces the light of the bake and turns away from it. A light map is fixed to the mesh and its bake. `hexTiling` leaves a material with a `lightMap` or `lightMapDirection` on the plain read, so the baked light and the color map keep the same coordinates.
 
 A direction below the surface or of zero length does not darken the light. The weight is `(1 + s·u) / (1 + n·u)`. Here `n` is the mesh's unit normal.
 
@@ -270,6 +271,40 @@ Light that passes through a surface from behind takes no such shade.
 `uvTransform` places every map of a material on the texture coordinates: `offset`, `repeat` and `rotation` in radians. The engine turns the coordinates by `rotation` about their origin, scales them by `repeat`, and then adds `offset`: u' = repeat.u × (u cos r + v sin r) + offset.u, and v' = repeat.v × (v cos r − u sin r) + offset.v. A transform that leaves a value out takes its default. `set` changes the transform at any time.
 
 `mapUvTransforms` places one map by its option name, such as `emissiveMap`, where it differs from the others. A map without one keeps the transform that `uvTransform` gives it. Two maps that share a slot, as a sheen map and an anisotropy map do, share one transform too. A glTF file keeps a transform for each of its textures, so the loader places each map with its own.
+
+## Hiding a repeating map
+
+A map that repeats across a large wall, floor or hillside shows its repeat. The eye finds the same stone or patch again and again. `hexTiling` reads each map through three copies on a triangular lattice and blends them. Each cell turns and shifts its copy. The three cells around each pixel blend with smooth weights, so no seam shows.
+
+Set `hexTiling: true` as the default practice for a tiled standard material of stone, plaster or ground.
+
+```ts
+// sketch.ts
+const stone = materials.standard({
+  map: color,
+  normalMap: bumps,
+  metalnessRoughnessMap: packed,
+  roughness: 0.95,
+  hexTiling: true,
+});
+```
+
+- The engine default is false. Leave it off for a map whose direction must follow the mesh, such as wood grain. Leave it off for cloth weave, cutout cards, foam and decals.
+- A standard material with a height map in the normal map slot (`bumpMap` or `displacementMap`) keeps the plain read. So does a material with `displacementMap` beside a `normalMap`, with or without `parallax`, and one with `lightMap` or `lightMapDirection`. Those maps stay on the mesh's grid and cannot turn with the color pattern. A material whose `alphaMode` is `'mask'` or `'hash'` keeps it too, so the holes of its shadow match the holes that you see. Decals ignore `hexTiling`. `materials.shader` rejects it in a development build, because a custom material takes no standard maps.
+- One cell covers one repeat of the map by default. `hexTiling: { strength, scale }` tunes it. `strength` runs from 0 to 1, with a default of 1. A strength of 0 lines the copies up and draws exactly as without hex tiling. `scale` is above 0, with a default of 1; larger values make smaller, more frequent cells. `set` changes either at any time.
+- The material's `uvTransform` and `mapUvTransforms` apply before hex tiling. Each map gets its cells in its own transformed coordinates. Maps that share a transform, as most do, share cells and weights, so a normal map stays lined up with the color map.
+- The clear coat normal map turns with its cell. The anisotropy map's direction turns back into the map's first coordinates before the blend. A direction that cancels between cells fades the lobe by the summed length, and a short sum takes the first tap's direction.
+- Every surface map is read three times in place of once. This covers base color, metalness and roughness, occlusion, emissive, normal, the layer maps, the specular maps and the transmission, thickness and diffuse transmission maps.
+- Hex tiling costs three reads for each active map. It also costs a hash, a sine and a cosine for each cell that places a map's copies. It adds no shader variant: the setting is a material value. A material with it off pays the branch that skips it, and on WebGL2 one more read of the material's values. It works on every GPU path and every quality preset.
+- The engine does not switch hex tiling off by itself. A scene that needs the time on a weak device turns it off for the preset, as below.
+
+```ts
+// sketch.ts: keep hex tiling on except at the lowest tier or the governor's lowest tier
+const stone = materials.standard({ map, normalMap, roughness: 0.95, hexTiling: true });
+quality.onChange((now) => {
+  stone.set({ hexTiling: now.preset !== 'low' && !now.governor.lowest });
+});
+```
 
 ## Changing a material
 
@@ -573,7 +608,7 @@ scene.createMesh({ mesh: geometry.sphere({ radius: 1, widthSegments: 128, height
 | `displacementMap` | Moves each vertex along its normal by its height times `displacementScale`, plus `displacementBias`, in the mesh's units. The shape changes | One texture read per vertex in each pass that draws it, and three per pixel where it bends the normals |
 | `parallax: true` | With a displacement map, shifts where each pixel reads the maps, so relief finer than the vertices hides and shows the surface behind it as the view turns. Joints lie in shade under a low sun | 9 to 30 texture reads per pixel, more at grazing views, and up to 8 more for the shade. The relief flattens in fewer reads as it gets finer than two pixels, and takes no reads from half a pixel on |
 
-A bump map gives fine relief to a flat surface, such as the grain of stone. Its bend depends on the surface's size on the screen. A normal map wins over a bump map, so a material draws one or the other.
+A bump map gives fine relief to a flat surface, such as the grain of stone. Its bend depends on the surface's size on the screen. A normal map wins over a bump map, so a material draws one or the other. These height maps stay on the mesh's grid. `hexTiling` leaves a material with a `bumpMap` or `displacementMap`, with or without `parallax` and even beside a `normalMap`, on the plain read, because turned relief would not match the vertices or the depth prepass.
 
 A displacement map changes the shape itself, so its silhouette and its shadows move too. The vertex shader reads the map at its full size. So the mesh needs about as many vertices as the detail it should show. `geometry.plane` and `geometry.sphere` take segment counts for this.
 
@@ -616,7 +651,7 @@ The box's z axis is the decal's direction: it points out of the surfaces that th
 
 A decal takes the standard material's values and maps. The table below lists every value a decal draws. A decal ignores the material layers: clear coat, sheen, iridescence and anisotropy.
 
-It ignores the light map, the reflection probes, the light through the surface, the subsurface and the relief maps. They light it as they light any surface, at the place where the decal lies:
+It ignores the light map, the reflection probes, the light through the surface, the subsurface, the relief maps and hex tiling. They light it as they light any surface, at the place where the decal lies:
 
 | Values | What they do |
 | --- | --- |

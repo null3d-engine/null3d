@@ -10,6 +10,7 @@
 
 use std::collections::TryReserveError;
 use std::ops::Range;
+use std::sync::Mutex;
 
 use null3d_core::animation::Animations;
 use null3d_core::cells::{CellPosition, MAX_CELLS, ORIGIN_CELL};
@@ -51,7 +52,7 @@ use crate::environment::{Environment, EnvironmentUniform};
 use crate::exposure::{AutoExposure, ExposureFrame, Meter};
 use crate::feature_instances::FeatureInstanceTable;
 use crate::fog::{self, Fog};
-use crate::fog_volume::{self, FogVolumeFrame, Volumetric};
+use crate::fog_volume::{self, FogVolumeFrame, LocalFogSet, Volumetric};
 use crate::frame_data::{FrameUniform, normalized_direction};
 use crate::grading::{Grading, Lut, Vignette};
 use crate::graph::{GraphError, RenderScale};
@@ -1474,6 +1475,35 @@ pub(crate) struct LayoutWanted {
     pub motion: bool,
 }
 
+/// What identifies one computation of the aerial perspective's values: the sky's generation, the
+/// camera's height and the view's light, and whether the sky colors the fog. The values stay
+/// cached while all of these hold, across frames and views.
+#[derive(Clone, Copy, PartialEq)]
+struct AerialKey {
+    sky: u32,
+    y: u32,
+    light: u32,
+    fog: bool,
+}
+
+/// One cached computation and the key it answers.
+#[derive(Clone, Copy)]
+struct AerialEntry {
+    key: AerialKey,
+    value: AerialUniform,
+}
+
+/// The last few computations of the aerial perspective's values. A frame asks many times for the
+/// same camera view, and its mirror and probe views add other heights; a small set keeps them all
+/// without allocating.
+const AERIAL_CACHE_SLOTS: usize = 4;
+
+#[derive(Default)]
+struct AerialCache {
+    entries: [Option<AerialEntry>; AERIAL_CACHE_SLOTS],
+    next: usize,
+}
+
 /// What the sketch sets and changes rarely: meshes, materials, textures, the views, the lights, the
 /// fog and the output settings.
 pub struct SceneSettings {
@@ -1524,6 +1554,14 @@ pub struct SceneSettings {
     stand_in: Option<(crate::background::Sky, f32)>,
     /// The last analytic stand-in, kept so repeated sky values skip the physical sky's light march.
     stand_in_cache: StandInCache,
+    /// The aerial perspective's values for the last few heights and lights, so a frame's views
+    /// share their sky marches.
+    aerial_cache: Mutex<AerialCache>,
+    /// Counts the changes to the sky that alter the aerial perspective's values.
+    sky_generation: u32,
+    /// The physical sky's one haze color, before the background's intensity, and the sky's
+    /// generation that it belongs to, for a fog that takes the sky's color.
+    haze: Option<([f32; 3], u32)>,
     /// The views, the camera's first.
     views: Vec<View>,
     /// The names that each view gives the render graph, by view.
@@ -1589,6 +1627,8 @@ pub struct SceneSettings {
     local_exposure: Option<LocalExposure>,
     /// The volumetric fog's settings while the sketch turns it on.
     fog_volume: Option<Volumetric>,
+    /// The scene's local fog volumes, which the volumetric fog reads inside them.
+    fog_local_volumes: LocalFogSet,
     /// The slices of the volumetric fog's grid, which the quality settings set: 0 draws none.
     fog_slices: u32,
     /// The governor's halvings of the slices that a frame draws.
@@ -1805,6 +1845,9 @@ impl SceneSettings {
             mirror_prepass: false,
             stand_in: None,
             stand_in_cache: StandInCache::default(),
+            aerial_cache: Mutex::new(AerialCache::default()),
+            sky_generation: 0,
+            haze: None,
             views: vec![View::default()],
             view_names: vec![ViewNames::default()],
             lighting: Lighting {
@@ -1849,6 +1892,7 @@ impl SceneSettings {
             exposure_meter: Meter::default(),
             local_exposure: None,
             fog_volume: None,
+            fog_local_volumes: LocalFogSet::default(),
             fog_slices: fog_volume::SLICE_COUNTS[1],
             fog_halvings: 0,
             taa: None,
@@ -2807,6 +2851,12 @@ impl SceneSettings {
         self.fog_volume = volumetric;
     }
 
+    /// Sets the scene's local fog volumes, which add density and tinted scattering to the
+    /// volumetric fog inside their boxes, from the next recorded frame on.
+    pub fn set_fog_local_volumes(&mut self, volumes: LocalFogSet) {
+        self.fog_local_volumes = volumes;
+    }
+
     /// Sets the slices of the volumetric fog's grid, one of [`fog_volume::SLICE_COUNTS`] or 0,
     /// which draws none, from the next recorded frame on. A new count makes the grid's textures
     /// again.
@@ -2868,6 +2918,8 @@ impl SceneSettings {
             sun_direction: [x, y, z],
             sun_color: [r, g, b],
             clouds: self.cloud_shadows.is_some(),
+            volumes: self.fog_local_volumes,
+            time: self.clock[0],
         })
     }
 
@@ -4026,6 +4078,12 @@ impl SceneSettings {
     /// Brings the sky maps, the air's model and the analytic stand-in in line with the background
     /// and the quality settings.
     fn update_sky(&mut self) {
+        self.sky_generation = self.sky_generation.wrapping_add(1);
+        self.update_sky_tables();
+        self.update_haze();
+    }
+
+    fn update_sky_tables(&mut self) {
         self.stand_in = None;
         let Some(background) = self.background else {
             return;
@@ -4060,12 +4118,87 @@ impl SceneSettings {
         }
     }
 
+    /// Works out the physical sky's one haze color once for each change of the sky, while the scene's
+    /// fog takes the sky's color.
+    fn update_haze(&mut self) {
+        if !self.lighting.fog.is_some_and(|fog| fog.from_sky)
+            || self
+                .haze
+                .is_some_and(|(_, generation)| generation == self.sky_generation)
+        {
+            return;
+        }
+        self.haze = match (self.atmosphere(), &self.air) {
+            (Some(atmosphere), Some(model)) => Some((model.haze(atmosphere), self.sky_generation)),
+            _ => None,
+        };
+    }
+
+    /// The scene's fog with the color that a frame's uniform takes. A fog whose scene gave it no
+    /// color takes one color of the background: the physical sky's haze, the background color, or a
+    /// pale haze over any other. The shaders take the sky's color by direction instead while
+    /// [`aerial`](Self::aerial) gives it to them.
+    fn drawn_fog(&self) -> Option<Fog> {
+        let fog = self.lighting.fog?;
+        if !fog.from_sky {
+            return Some(fog);
+        }
+        let color = match (self.background, self.haze) {
+            (
+                Some(Background {
+                    source: BackgroundSource::Atmosphere(_),
+                    intensity,
+                    ..
+                }),
+                Some((haze, _)),
+            ) => haze.map(|c| c * intensity),
+            (None, _) => self.lighting.background.unwrap_or(fog::PLAIN_HAZE),
+            _ => fog::PLAIN_HAZE,
+        };
+        Some(Fog { color, ..fog })
+    }
+
     /// The aerial perspective's values for a camera at height `y` in the world, in a frame whose
-    /// exposure is `exposure`: all zero without a physical sky.
+    /// exposure is `exposure`: all zero without an atmosphere background that draws, or with no
+    /// aerial perspective. The sky's direction color rows for the fog are computed only while
+    /// the scene's fog takes the sky's color and the physical sky itself draws; the values are kept across frames and
+    /// views for up to four height-and-light planes while the sky and fog flag stay the same.
     fn aerial(&self, y: f32, exposure: f32) -> AerialUniform {
         match (self.atmosphere(), &self.air, self.background) {
             (Some(atmosphere), Some(model), Some(background)) if !self.debug_view.is_debug() => {
-                AerialUniform::of(atmosphere, model, y, background.intensity * exposure)
+                if atmosphere.aerial_perspective <= 0.0 {
+                    return AerialUniform::default();
+                }
+                let light = background.intensity * exposure;
+                let fog = self.lighting.fog.is_some_and(|fog| fog.from_sky)
+                    && self.physical_sky().is_some();
+                let key = AerialKey {
+                    sky: self.sky_generation,
+                    y: y.to_bits(),
+                    light: light.to_bits(),
+                    fog,
+                };
+                if let Some(cached) = self
+                    .aerial_cache
+                    .lock()
+                    .unwrap_or_else(|error| error.into_inner())
+                    .entries
+                    .iter()
+                    .flatten()
+                    .find(|entry| entry.key == key)
+                    .map(|entry| entry.value)
+                {
+                    return cached;
+                }
+                let value = AerialUniform::of(atmosphere, model, y, light, fog);
+                let mut cache = self
+                    .aerial_cache
+                    .lock()
+                    .unwrap_or_else(|error| error.into_inner());
+                let at = cache.next;
+                cache.entries[at] = Some(AerialEntry { key, value });
+                cache.next = (at + 1) % AERIAL_CACHE_SLOTS;
+                value
             }
             _ => AerialUniform::default(),
         }
@@ -5153,6 +5286,7 @@ impl SceneSettings {
     /// background takes none.
     pub fn set_fog(&mut self, fog: Option<Fog>) {
         self.lighting.fog = fog;
+        self.update_haze();
     }
 
     /// The color that a view's target clears to: for a probe's capture view, the background as
@@ -5512,7 +5646,7 @@ impl SceneSettings {
             hemisphere: self.lighting.hemisphere,
             output: output_uniform,
             fog: {
-                let mut fog = fog::uniform_of(self.lighting.fog.as_ref(), y, output.exposure);
+                let mut fog = fog::uniform_of(self.drawn_fog().as_ref(), y, output.exposure);
                 if let Some(mirror) = view.mirrored() {
                     fog.mirror = mirror.image_of(camera.cell.absolute());
                 }
@@ -6206,6 +6340,189 @@ mod tests {
         assert_eq!(rows, [400.0, 400.0, 200.0, 100.0, 400.0, 50.0, 400.0]);
         let rows = level_rows(views(), RenderScale::from_thousandths(500));
         assert_eq!(rows, [200.0, 200.0, 100.0, 50.0, 200.0, 50.0, 200.0]);
+    }
+
+    #[test]
+    fn the_aerial_values_skip_without_fog_or_air_and_follow_sky_fog_height_and_light() {
+        let mut renderer = CpuCulledRenderer::new(CpuCulledConfig::default());
+        let settings = renderer.settings_mut();
+        let background = |atmosphere: Atmosphere| {
+            Some(Background {
+                source: BackgroundSource::Atmosphere(atmosphere),
+                intensity: 1.0,
+                blur: 0.0,
+                rotation: [0.0; 3],
+                sun_visibility: 1.0,
+            })
+        };
+        let fog = Fog {
+            color: [0.5; 3],
+            curve: fog::Curve::Exponential { density: 0.01 },
+            height: 0.0,
+            height_falloff: 0.0,
+            sun_glow: 0.0,
+            sun_exponent: 1.0,
+            background: 0.0,
+            from_sky: true,
+        };
+        let before = crate::physical_sky_light::sky_coeff_marches();
+        // The marches of the fog's rows. Each change of the sky while the fog takes its color also
+        // marches the sky's one haze color, which `hazes` counts.
+        let marched = |before: usize, hazes: usize| {
+            crate::physical_sky_light::sky_coeff_marches() - before - hazes
+        };
+        // No aerial perspective and no fog: the default values and no sky march.
+        let clear = Atmosphere {
+            aerial_perspective: 0.0,
+            ..Atmosphere::default()
+        };
+        settings.set_background_source(background(clear));
+        assert_eq!(settings.aerial(0.0, 1.0), AerialUniform::default());
+        assert_eq!(marched(before, 0), 0);
+        // No aerial perspective with fog on marches the sky's one haze color and no rows.
+        settings.set_fog(Some(fog));
+        assert_eq!(settings.aerial(0.0, 1.0), AerialUniform::default());
+        assert_eq!(marched(before, 1), 0);
+        // Aerial perspective without fog needs the air's values, not the fog's rows.
+        settings.set_fog(None);
+        settings.set_background_source(background(Atmosphere::default()));
+        let air = settings.aerial(0.0, 1.0);
+        assert_eq!(air.sky[39][3], 0.0);
+        assert!(air.rayleigh[0] > 0.0);
+        assert_eq!(marched(before, 1), 0);
+        // The Low preset draws the analytic stand-in sky, so the fog keeps no rows there either.
+        settings.set_fog(Some(fog));
+        settings.set_physical_sky(false);
+        let low = settings.aerial(0.0, 1.0);
+        assert_eq!(low.sky[39][3], 0.0);
+        assert_eq!(marched(before, 3), 0, "the Low preset marches no sky rows");
+        settings.set_physical_sky(true);
+        // Nor under the analytic sky, which has no air.
+        settings.set_background_source(Some(Background {
+            source: BackgroundSource::Sky(crate::background::Sky::default()),
+            ..background(Atmosphere::default()).expect("a background")
+        }));
+        assert_eq!(settings.aerial(0.0, 1.0), AerialUniform::default());
+        settings.set_background_source(background(Atmosphere::default()));
+        // Fog with the physical sky marches the eight rows once and keeps them across frames and views.
+        assert_eq!(settings.aerial(0.0, 1.0).sky[39][3], 1.0);
+        assert_eq!(marched(before, 5), 8);
+        settings.set_clock(0.0, 0.016, 1);
+        let _ = settings.aerial(0.0, 1.0);
+        assert_eq!(
+            marched(before, 5),
+            8,
+            "another frame with nothing changed reuses the rows"
+        );
+        let _ = settings.aerial(0.0, 1.0);
+        assert_eq!(marched(before, 5), 8, "another view reuses the rows");
+        // A mirror view at another height marches once and is kept beside the camera's.
+        let _ = settings.aerial(5.0, 1.0);
+        assert_eq!(marched(before, 5), 16, "another height marches once");
+        let _ = settings.aerial(0.0, 1.0);
+        assert_eq!(marched(before, 5), 16, "the first height stays cached");
+        // A changed sky or sun invalidates the cached planes.
+        let moved = Atmosphere {
+            sun_position: [0.0, 0.5, -0.866_025_4],
+            ..Atmosphere::default()
+        };
+        settings.set_background_source(background(moved));
+        assert_eq!(settings.aerial(0.0, 1.0).sky[39][3], 1.0);
+        assert_eq!(marched(before, 6), 24);
+        // A changed exposure or height invalidates it.
+        let _ = settings.aerial(0.0, 2.0);
+        assert_eq!(marched(before, 6), 32);
+        let _ = settings.aerial(7.0, 2.0);
+        assert_eq!(marched(before, 6), 40);
+        // Turning the fog off drops the rows again.
+        settings.set_fog(None);
+        assert_eq!(settings.aerial(0.0, 2.0).sky[39][3], 0.0);
+        assert_eq!(marched(before, 6), 40);
+        // Turning it back on reuses the plane that was already cached beside the fogless one.
+        settings.set_fog(Some(fog));
+        assert_eq!(settings.aerial(0.0, 2.0).sky[39][3], 1.0);
+        assert_eq!(marched(before, 6), 40);
+    }
+
+    /// A fog with a color of its own keeps it, and its glow, under every sky. A fog without one
+    /// takes the sky's color by direction from the physical sky, and one color of the background
+    /// where the shaders have no sky to read.
+    #[test]
+    fn a_fog_keeps_its_own_color_and_takes_the_skys_only_when_it_has_none() {
+        let mut renderer = CpuCulledRenderer::new(CpuCulledConfig::default());
+        let settings = renderer.settings_mut();
+        let over = |source: BackgroundSource, intensity: f32| {
+            Some(Background {
+                source,
+                intensity,
+                blur: 0.0,
+                rotation: [0.0; 3],
+                sun_visibility: 1.0,
+            })
+        };
+        let own = Fog {
+            color: [0.5, 0.25, 0.125],
+            curve: fog::Curve::Exponential { density: 0.01 },
+            height: 0.0,
+            height_falloff: 0.0,
+            sun_glow: 0.25,
+            sun_exponent: 8.0,
+            background: 0.0,
+            from_sky: false,
+        };
+        let bare = Fog {
+            color: [0.0; 3],
+            from_sky: true,
+            ..own
+        };
+        let physical = BackgroundSource::Atmosphere(Atmosphere::default());
+        let sources = [
+            physical,
+            BackgroundSource::Atmosphere(Atmosphere {
+                aerial_perspective: 0.0,
+                ..Atmosphere::default()
+            }),
+            BackgroundSource::Sky(crate::background::Sky::default()),
+        ];
+        settings.set_fog(Some(own));
+        for source in sources {
+            settings.set_background_source(over(source, 1.0));
+            assert_eq!(settings.drawn_fog(), Some(own));
+            assert_eq!(settings.aerial(0.0, 1.0).sky[39][3], 0.0);
+        }
+        settings.set_fog(Some(bare));
+        let mut fogs = [[0.0; 3]; 3];
+        for (color, source) in fogs.iter_mut().zip(sources) {
+            settings.set_background_source(over(source, 1.0));
+            *color = settings.drawn_fog().expect("the fog draws").color;
+        }
+        // The physical sky colors the fog by direction, with its haze for every other reader.
+        settings.set_background_source(over(physical, 1.0));
+        assert_eq!(settings.aerial(0.0, 1.0).sky[39][3], 1.0);
+        let [sky, still, analytic] = fogs;
+        assert_eq!(sky, still, "both skies have the same air");
+        assert!(sky.iter().all(|c| *c > 0.0 && *c < 1.0), "{sky:?}");
+        assert!(sky[2] > sky[0], "a clear day's haze is blue: {sky:?}");
+        assert_eq!(analytic, fog::PLAIN_HAZE);
+        // The Low preset's stand-in sky takes the same haze, at the background's intensity.
+        settings.set_physical_sky(false);
+        settings.set_background_source(over(physical, 2.0));
+        assert_eq!(settings.aerial(0.0, 1.0).sky[39][3], 0.0);
+        assert_eq!(
+            settings.drawn_fog().expect("the fog draws").color,
+            sky.map(|c| c * 2.0)
+        );
+        // Without a sky, the fog takes the background color.
+        settings.set_background_source(None);
+        assert_eq!(
+            settings.drawn_fog().expect("the fog draws").color,
+            fog::PLAIN_HAZE
+        );
+        settings.set_background([0.1, 0.2, 0.3]);
+        assert_eq!(
+            settings.drawn_fog().expect("the fog draws").color,
+            [0.1, 0.2, 0.3]
+        );
     }
 
     /// While the pipelines of measured fades build, a raised threshold holds in a mirror as in the

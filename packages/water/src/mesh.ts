@@ -439,6 +439,25 @@ function lakeMesh(
 	return arrays(b);
 }
 
+/** The bytes of one array that a water mesh was made from: a typed array's bytes, or four a number. */
+function arrayBytes(values: unknown): number {
+	if (values === undefined) return 0;
+	const array = values as { readonly byteLength?: number; readonly length?: number };
+	return array.byteLength ?? (array.length ?? 0) * 4;
+}
+
+/** The bytes of the arrays of one mesh that the add-on made. */
+export function meshArrayBytes(mesh: MeshArrays): number {
+	return (
+		arrayBytes(mesh.positions) +
+		arrayBytes(mesh.normals) +
+		arrayBytes(mesh.uvs) +
+		arrayBytes(mesh.uvs1) +
+		arrayBytes(mesh.colors) +
+		arrayBytes(mesh.indices)
+	);
+}
+
 /**
  * The surface's mesh for one water body, at the height of its surface. A river's mesh follows its
  * middle line and carries the current in its second texture coordinate for the shader to drift

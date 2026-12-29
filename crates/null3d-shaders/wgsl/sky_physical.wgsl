@@ -12,7 +12,7 @@
 #import null3d::tonemap
 #import null3d::backdrop::{box_corner}
 #import null3d::atmosphere::{cloud_noise}
-#import null3d::sky_scattering::{SkyValues, sky_view_uv, transmittance_uv, ground_hit, disc_radius, disc_drawn, small_angle, disc_cover, disc_over, PI}
+#import null3d::sky_scattering::{SkyValues, fogged_background_sky, sky_view_uv, transmittance_uv, ground_hit, disc_radius, disc_drawn, small_angle, disc_cover, disc_over, PI}
 #import null3d::sky_clouds::{clouds}
 #import null3d::sky_cloud_planes::{cloud_planes}
 
@@ -291,13 +291,14 @@ fn fs(in: SkyOut) -> @location(0) vec4f {
     }
     // The sky takes the same fog as a surface at the camera's far plane, so the haze over the land
     // continues over the sky it meets.
-    var shown = null3d::fog::fogged_background(
+    var shown = fogged_background_sky(
         frame.fog,
         color * scale,
         d,
         frame.camera_range.y,
         frame.sun_direction.xyz,
         frame.sun_color.xyz,
+        frame.aerial,
     );
     // The discs come last, with the light that the clouds and the fog let through, so their edges
     // fade into the sky that the picture shows around them.

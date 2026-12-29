@@ -86,7 +86,7 @@ import { creekSheet } from './river';
 import { SHOTS, WIDE, WIDE_LOOK } from './route';
 import { createCreekSound } from './sound';
 import { createSteps } from './steps';
-import { createStones, lipStones, type Obstacle } from './stones';
+import { createStones, FOAM_BOX, lipStones, type Obstacle, stateFoamSources } from './stones';
 import { loadScans } from './surfaces';
 import { placeValley } from './valley';
 
@@ -366,8 +366,6 @@ const CLOSE_SHOT: Shot = {
 };
 /** How far the foam reaches round each mark of the foam map, in meters. */
 const FOAM_REACH = 0.25;
-/** The foam map's box on the ground, over the whole creek. */
-const FOAM_BOX = { origin: [LIPS.west - 1, 9], size: [LIPS.east - LIPS.west + 2, 11.5] } as const;
 
 /**
  * The creek's water, drawn by the add-on. One sheet follows the creek from lip to lip: its columns
@@ -386,6 +384,7 @@ function createCreekWater(
 	alwaysReflect: boolean,
 	reflectScale: 0.25 | 0.5 | 1 | undefined,
 	wind: WindField,
+	withState: boolean,
 ): Water {
 	return createWater(ctx, {
 		shapes: [creekSheet(columns)],
@@ -422,6 +421,14 @@ function createCreekWater(
 			height: Math.round((foamTexels * FOAM_BOX.size[1]) / FOAM_BOX.size[0]),
 			reach: FOAM_REACH,
 			trail: FOAM_REACH,
+		}),
+		// The state grid holds the ripples and foam that the stones feed, drifting with the creek's
+		// own current and thinning downstream, over the box of the foam map.
+		...(withState && {
+			state: {
+				origin: FOAM_BOX.origin,
+				size: FOAM_BOX.size,
+			},
 		}),
 	});
 }
@@ -639,7 +646,11 @@ export default defineSketch(async (ctx) => {
 				ALWAYS_REFLECT,
 				REFLECT_SCALE as 0.25 | 0.5 | 1 | undefined,
 				wind.field,
+				!WITHOUT.has('state'),
 			);
+	// The stones in the current that break the surface feed the state grid, one push each.
+	const foamSources = stateFoamSources(stones.rocks, FOAM_BOX);
+	const foamPush = { x: 0, z: 0, radius: 1, strength: 0, foam: 0 };
 	// The maples' leaves lie on the ground and ride the creek. They come with the garden's plants.
 	let leaves: Leaves | undefined;
 	if (water && !WITHOUT.has('plants') && !WITHOUT.has('leaves')) {
@@ -1043,6 +1054,17 @@ export default defineSketch(async (ctx) => {
 			closeLens(here, lens === null && film.mode === 'auto' && !VIEW);
 			showShade(false);
 			if (lens) post.set(lens);
+			if (water?.state) {
+				for (let index = 0; index < foamSources.length; index++) {
+					const source = foamSources[index] as (typeof foamSources)[number];
+					foamPush.x = source.x;
+					foamPush.z = source.z;
+					foamPush.radius = source.radius;
+					foamPush.strength = source.strength;
+					foamPush.foam = source.foam;
+					water.state.push(foamPush);
+				}
+			}
 			water?.update();
 			// The grasses' blades are culled by the frame's own view.
 			grasses?.update();

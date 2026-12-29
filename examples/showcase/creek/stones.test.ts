@@ -19,12 +19,14 @@ import {
 } from './land';
 import {
 	FOAM_ARM,
+	FOAM_BOX,
 	foamArmFactor,
 	lipStones,
 	pebblePlaces,
 	ROCK_REACH,
 	rockPlaces,
 	rocksInCurrent,
+	stateFoamSources,
 	wakes,
 } from './stones';
 
@@ -166,5 +168,22 @@ test('no loose stone sticks out of a steep bank or shows air under its edge', ()
 				`the air under the stone at ${x.toFixed(2)}, ${z.toFixed(2)}, in meters`,
 			).toBeLessThan(0.01 + 0.25 * size);
 		}
+	}
+});
+
+test('the stones in the current feed the state grid with pushes inside its box', () => {
+	const rocks = rocksInCurrent(rockPlaces(), random(43));
+	const sources = stateFoamSources(rocks, FOAM_BOX);
+	expect(sources.length).toBeGreaterThan(0);
+	expect(sources.length).toBeLessThanOrEqual(256);
+	const [ox, oz] = FOAM_BOX.origin;
+	const [sx, sz] = FOAM_BOX.size;
+	for (const source of sources) {
+		expect(source.x).toBeGreaterThan(ox);
+		expect(source.x).toBeLessThan(ox + sx);
+		expect(source.z).toBeGreaterThan(oz);
+		expect(source.z).toBeLessThan(oz + sz);
+		expect(source.radius).toBeGreaterThan(0.5);
+		expect(source.foam).toBeGreaterThan(0.5);
 	}
 });

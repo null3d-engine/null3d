@@ -304,11 +304,11 @@ export interface StageOptions {
 	 */
 	cloudClock?: number;
 	/**
-	 * A factor on each channel of the fog's color while the sun stands high, such as a cool tint that
-	 * keeps the haze blue on a clear day. It fades out as the sun sinks, so the low sun colors the
-	 * haze alone. The default is none.
+	 * True for a scene whose fog takes the sky's own color in each direction of the view, so the far
+	 * land fades into the sky behind it. On the Low preset it takes one haze color of the same sky.
+	 * The studio keeps its own fog color. The default is the hour's one color of the air.
 	 */
-	fogTint?: readonly [number, number, number];
+	skyFog?: boolean;
 	/** The factor of the air's own haze on far objects. The default is 1, the real air. */
 	aerialPerspective?: number;
 	/** The factor of the air's ozone, which deepens the blue of the twilight sky. Left out, the sky's own. */
@@ -350,12 +350,6 @@ export interface StageOptions {
 	 * every 1 / `falloff` meters. The studio keeps its even fog. The default is an even fog.
 	 */
 	fogHeight?: { height: number; falloff: number };
-	/**
-	 * How far the fog's color moves toward a grey of its own brightness, from 0, the air's color, to
-	 * 1, for a scene whose haze should weaken far colors without tinting them. The air's color that
-	 * the stage gives the scene stays the hour's. The default is 0.
-	 */
-	fogGrey?: number;
 	/**
 	 * The curve of the outdoor fog over distance: `'exp2'` for a scene whose near ground should stay
 	 * clear while its far things haze, as the fog grows with the square of the distance. The studio
@@ -544,12 +538,10 @@ export function createMoods(
 		backdrop,
 		haze = {},
 		exposureAt = {},
-		fogTint = [1, 1, 1],
 		sunAt = {},
 		sunTintAt = {},
 		environmentAt = {},
 		backgroundFog = 0,
-		fogGrey = 0,
 		exposureScale = 1,
 		environmentScale = 1,
 		sunScale = 1,
@@ -625,6 +617,8 @@ export function createMoods(
 	let shafts = options.volumetric !== undefined;
 	/** True while the scene takes its environment light from the background. */
 	const lit = () => shown.sky && shown.environment;
+	/** The color that the fog takes while it does not take the sky's. */
+	const fogColor: Vec3 = [0, 0, 0];
 	/**
 	 * The settings that the look is written through: one object per call, written in place. The
 	 * engine reads each call's values as it takes them, so a stage that builds fresh objects every
@@ -654,7 +648,7 @@ export function createMoods(
 		roomOptions: { blur: 0.7, intensity: 0.18 },
 		environment: { intensity: 1 },
 		fog: {
-			color: [0, 0, 0] as Vec3,
+			color: fogColor as Vec3 | undefined,
 			density: fogDensity,
 			sunGlow: 0,
 			background: Math.min(1, Math.max(0, backgroundFog)),
@@ -791,9 +785,6 @@ export function createMoods(
 		const sunHeight = day.atmosphere.sunPosition[1] as number;
 		nextSource = sunHeight > 0 ? 'sunPosition' : 'moonPosition';
 		const daylight = noonExposure * (1 + LOW_SUN_OPEN * smoothstep(0.45, 0.08, sunHeight));
-		const high = smoothstep(0.08, 0.45, sunHeight);
-		for (let k = 0; k < 3; k++)
-			target.fog[k] = (target.fog[k] as number) * blend(1, fogTint[k] as number, high);
 		target.lamps = lampShare(sunHeight);
 		target.night = nightEye * nightShare(sunHeight);
 		target.exposure =
@@ -956,12 +947,8 @@ export function createMoods(
 		sun.setIntensity(strength());
 		if (shown.fog) {
 			// The fog's color is kept apart from the eased one, since the studio writes its own.
-			const fog = look.fog.color;
-			const air = current.fog;
-			const grey =
-				0.2126 * (air[0] as number) + 0.7152 * (air[1] as number) + 0.0722 * (air[2] as number);
-			for (let k = 0; k < 3; k++)
-				fog[k] = (air[k] as number) + (grey - (air[k] as number)) * fogGrey;
+			for (let k = 0; k < 3; k++) fogColor[k] = current.fog[k] as number;
+			look.fog.color = options.skyFog ? undefined : fogColor;
 			look.fog.density = current.density;
 			look.fog.sunGlow = current.glow;
 			if (options.fogHeight) look.fog.heightFalloff = options.fogHeight.falloff;
@@ -991,9 +978,8 @@ export function createMoods(
 			look.fog.density = options.studioFog ?? STUDIO_FOG_DENSITY;
 			if (options.fogHeight) look.fog.heightFalloff = 0;
 			if (options.fogCurve) look.fog.curve = 'exponential';
-			look.fog.color[0] = STUDIO_FOG[0];
-			look.fog.color[1] = STUDIO_FOG[1];
-			look.fog.color[2] = STUDIO_FOG[2];
+			for (let k = 0; k < 3; k++) fogColor[k] = STUDIO_FOG[k] as number;
+			look.fog.color = fogColor;
 			writeShafts();
 			scene.setFog(look.fog);
 		}

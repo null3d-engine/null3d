@@ -79,6 +79,8 @@ import {
 	MATERIAL_PARAM_EMISSIVE,
 	MATERIAL_PARAM_EMISSIVE_INTENSITY,
 	MATERIAL_PARAM_ENV_INTENSITY,
+	MATERIAL_PARAM_HEX_TILING_SCALE,
+	MATERIAL_PARAM_HEX_TILING_STRENGTH,
 	MATERIAL_PARAM_IRIDESCENCE,
 	MATERIAL_PARAM_IRIDESCENCE_IOR,
 	MATERIAL_PARAM_IRIDESCENCE_THICKNESS_MAX,
@@ -161,6 +163,8 @@ const WIDTHS = new Map([
 	[MATERIAL_PARAM_NORMAL_SCALE, 2],
 	[MATERIAL_PARAM_OCCLUSION_STRENGTH, 1],
 	[MATERIAL_PARAM_OCCLUSION_DIRECT, 1],
+	[MATERIAL_PARAM_HEX_TILING_STRENGTH, 1],
+	[MATERIAL_PARAM_HEX_TILING_SCALE, 1],
 	[MATERIAL_PARAM_LIGHT_MAP_INTENSITY, 1],
 	[MATERIAL_PARAM_LIGHT_MAP_MIN_RADIANCE, 1],
 	[MATERIAL_PARAM_ALPHA_COVERAGE_SHIFT, 1],
@@ -259,6 +263,7 @@ function fakeCore() {
 			row[MATERIAL_PARAM_ALPHA_CUTOFF] = 0.5;
 			row[MATERIAL_PARAM_ROUGHNESS] = 1;
 			row[MATERIAL_PARAM_EMISSIVE_INTENSITY] = 1;
+			row[MATERIAL_PARAM_HEX_TILING_SCALE] = 1;
 			// The identity transform of every map, as the core's row of defaults gives them.
 			row[MATERIAL_PARAM_UV_U] = 1;
 			row[MATERIAL_PARAM_UV_V + 1] = 1;
@@ -1233,6 +1238,59 @@ describe('Material.set', () => {
 			expect(thrown(() => materials.standard({ aoMapDirectIntensity: wrong })).code).toBe(code);
 		}
 		expect(value()).toBe(0.25);
+	});
+
+	test('reads maps through hex tiling when hexTiling asks, and writes its settings', () => {
+		const { table, materials } = fakeCore();
+		const stone = materials.standard({ hexTiling: true });
+		const strength = () => table[0]?.[MATERIAL_PARAM_HEX_TILING_STRENGTH];
+		const scale = () => table[0]?.[MATERIAL_PARAM_HEX_TILING_SCALE];
+		expect([strength(), scale()]).toEqual([1, 1]);
+		stone.set({ hexTiling: { strength: 0.5, scale: 2 } });
+		expect([strength(), scale()]).toEqual([0.5, 2]);
+		stone.set({ hexTiling: { strength: 0.25 } });
+		expect([strength(), scale()]).toEqual([0.25, 1]);
+		stone.set({ hexTiling: false });
+		expect([strength(), scale()]).toEqual([0, 1]);
+		const off = materials.standard({ hexTiling: false });
+		expect(table[1]?.[MATERIAL_PARAM_HEX_TILING_STRENGTH]).toBe(0);
+		off.set({ hexTiling: true });
+		expect([
+			table[1]?.[MATERIAL_PARAM_HEX_TILING_STRENGTH],
+			table[1]?.[MATERIAL_PARAM_HEX_TILING_SCALE],
+		]).toEqual([1, 1]);
+		for (const [wrong, code] of [
+			[[1.1, 1], 'E1108'],
+			[[-0.1, 1], 'E1108'],
+			[[Number.NaN, 1], 'E1203'],
+			[[1, 0], 'E1108'],
+			[[1, -1], 'E1108'],
+			[[1, Number.POSITIVE_INFINITY], 'E1203'],
+		] as const) {
+			const err = thrown(() =>
+				materials.standard({ hexTiling: { strength: wrong[0], scale: wrong[1] } as never }),
+			);
+			expect(err.code).toBe(code);
+		}
+		expect(thrown(() => materials.standard({ hexTiling: 'yes' as never })).code).toBe('E1217');
+		expect(thrown(() => materials.standard({ hexTiling: [] as never })).code).toBe('E1217');
+		expect(thrown(() => materials.standard({ hexTiling: { strength: 'x' as never } })).code).toBe(
+			'E1217',
+		);
+	});
+
+	test('takes hexTiling on standard materials alone and ignores it on decals', () => {
+		const { table, materials } = fakeCore();
+		const custom = thrown(() => materials.shader({ wgsl: compiledMaterial(), hexTiling: true }));
+		expect(custom.code).toBe('E1217');
+		expect(custom.message).toContain('hexTiling');
+		const decal = materials.decal({ hexTiling: true } as never);
+		expect([
+			table[0]?.[MATERIAL_PARAM_HEX_TILING_STRENGTH],
+			table[0]?.[MATERIAL_PARAM_HEX_TILING_SCALE],
+		]).toEqual([0, 1]);
+		decal.set({ color: '#808080' });
+		expect(table[0]?.[MATERIAL_PARAM_HEX_TILING_STRENGTH]).toBe(0);
 	});
 
 	test('writes map values, and the transform as three.js places a texture', () => {
