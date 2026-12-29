@@ -3619,10 +3619,11 @@ impl SceneSettings {
     /// A view with a camera of its own picks by its own projection and draw height. Every other view
     /// picks by the main camera, as its positions are relative to it. The outline view matches the
     /// camera's picture. A mirror measures in its own pixels, but never finer than the camera's
-    /// view, and hides the small bounds that the camera's view hides. It takes the threshold in
-    /// force for the camera too, so a held raise holds in both. An eye and an object on the same
-    /// side of a mirror are never farther apart than the mirrored eye and the object, so the
-    /// camera's distance errs only toward more detail. A probe's capture view keeps the camera's
+    /// view, and hides the small bounds that the camera's view hides. It may also keep fewer cards
+    /// than a mesh's fixed floor, down to the share its own pixels ask for and the crown's width
+    /// allows. It takes the threshold in force for the camera too, so a held raise holds in both.
+    /// An eye and an object on the same side of a mirror are never farther apart than the mirrored
+    /// eye and the object, so the camera's distance errs only toward more detail. A probe's capture view keeps the camera's
     /// measure, as it gathers light through faces of few pixels: a level of so few pixels is smaller
     /// than its mesh, and would dim a small lamp. Off while no mesh has levels, or without a camera.
     pub(crate) fn level_view(&self, view: ViewId, canvas: (u32, u32)) -> LevelRule {
@@ -3638,25 +3639,38 @@ impl SceneSettings {
         };
         let rows = |view: &View| view.draw_size(canvas, self.level_scale).1.max(1) as f32;
         rule.at_share((rows(mirror) / rows(camera)).min(1.0))
+            .below_floor()
     }
 
     /// The level inputs of a shadow map's view through `lens`: a caster draws the coarsest level, and
     /// the coarsest patches, whose error covers fewer texels of the map than the shadow threshold,
     /// whatever the camera's distance. A cached shadow map then stays valid while the camera
     /// moves. Distance bands, and levels given by a distance or by coverage, keep the camera's
-    /// measures, and the view draws no fading band ([`LevelRule::for_light`]).
-    pub(crate) fn shadow_level_view(&self, canvas: (u32, u32), lens: LightLens) -> LevelRule {
+    /// measures, and the view draws no fading band ([`LevelRule::for_light`]). A far cascade also
+    /// thins leaf cards by its own texels, below the camera's floor where they allow.
+    pub(crate) fn shadow_level_view(
+        &self,
+        canvas: (u32, u32),
+        lens: LightLens,
+        far: bool,
+    ) -> LevelRule {
         let quality = self.level_quality();
         let camera = self.level_view_of(self.views.first(), canvas, quality.threshold, 0.0);
-        LevelRule::for_light(&camera, lens, quality.shadow_threshold)
+        let rule = LevelRule::for_light(&camera, lens, quality.shadow_threshold);
+        if far {
+            rule.with_far_cards(lens, quality.card_pixels)
+        } else {
+            rule
+        }
     }
 
     /// The rule by which shadow view `view` picks its casters' levels and patches in its own texels:
     /// a cascade of `shadow`'s, or a tile of `tiles`'. `None` for a view that is neither, or a
-    /// tile that does not draw in the frame. A cascade keeps the camera's share, so its cached
-    /// depth thins as the leaves the camera sees do. A tile keeps its depth while the camera moves,
-    /// so its casters thin by the tile's own texels: a share that follows the camera would go stale
-    /// there.
+    /// tile that does not draw in the frame. The near cascade keeps the camera's share, so its
+    /// cached depth thins as the leaves the camera sees do. A far cascade thins by its own texels,
+    /// never keeping more cards than the camera's share, and may go below the mesh's fixed floor.
+    /// A tile keeps its depth while the camera moves, so its casters thin by the tile's own texels:
+    /// a share that follows the camera would go stale there.
     pub fn shadow_rule(
         &self,
         view: ViewId,
@@ -3667,12 +3681,12 @@ impl SceneSettings {
         match (view.cascade_index(), view.tile_index()) {
             (Some(cascade), _) => {
                 let shadow = shadow.filter(|shadow| cascade < shadow.cascades.count)?;
-                Some(self.shadow_level_view(canvas, shadow.lens(cascade)))
+                Some(self.shadow_level_view(canvas, shadow.lens(cascade), cascade > 0))
             }
             (None, Some(tile)) => {
                 let lens = tiles.lens(tile)?;
                 Some(
-                    self.shadow_level_view(canvas, lens)
+                    self.shadow_level_view(canvas, lens, false)
                         .with_light_cards(lens, self.level_quality.card_pixels),
                 )
             }

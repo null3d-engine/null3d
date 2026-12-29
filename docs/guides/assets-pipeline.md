@@ -373,7 +373,7 @@ A mesh counts when one of its triangle lists meets three tests:
 
 A crown's cards overlap. A low clump of broad leaves covers its box about one and a half times, and a dense tree thirty times. A floor, a wall or a fence of separate quads covers its box once at most, so it keeps its cards and simplifies the usual way. Pieces that are not cards, such as a branch in the same list, stay at every distance.
 
-The command ranks the cards so that every leading share of them spreads evenly over the crown. It stores each vertex's card anchor and rank in a vertex attribute, `_CARD`. Each level keeps a leading share of the ranked cards, from 70% down to the mesh's floor. It draws the mesh's own vertices with an index list of its own, so the levels add indices alone.
+The command ranks the cards so that every leading share of them spreads evenly over the crown. It stores each vertex's card anchor and rank in a vertex attribute, `_CARD`. Each level keeps a leading share of the ranked cards, from 70% down to the crown's width floor. It draws the mesh's own vertices with an index list of its own, so the levels add indices alone.
 
 The node's extras hold the median card size, the floor and each level's share, as `NULL3D_cards`. Each level also stores an error, so a reader that picks levels by error switches near where the engine does.
 

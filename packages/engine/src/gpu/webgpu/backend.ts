@@ -463,6 +463,7 @@ export class WebGPUBackend {
 	 * Each bundle's commands as the draw list recorded them, which `ExecuteBundles` replays into the
 	 * render pass. The backend makes no native render bundles: Safari 26 encodes a bundle that holds
 	 * an indirect draw again at every execution, which costs its GPU process milliseconds per frame.
+	 * An array can be longer than its commands: a 0 then ends them (`keepBundle`).
 	 */
 	private readonly bundles: (Uint32Array | undefined)[] = [];
 	/** Each indirect draw's own copy of its arguments, for the render passes that hold several. */
@@ -2786,7 +2787,7 @@ export class WebGPUBackend {
 						last += size;
 					}
 					if (last >= end) throw new Error(`the bundle at word ${i} has no end`);
-					this.bundles[words[a] as number] = words.slice(first, last);
+					this.keepBundle(words[a] as number, words, first, last);
 					length = last - i + ((words[last] as number) >>> 8);
 					break;
 				}
@@ -3020,10 +3021,27 @@ export class WebGPUBackend {
 		return true;
 	}
 
+	/**
+	 * Keeps the commands in `words[first, last)` as the bundle of an id. A bundle recorded again
+	 * reuses its array, so a turning camera, which records bundles in most frames, makes no garbage.
+	 */
+	private keepBundle(id: number, words: Uint32Array, first: number, last: number): void {
+		const length = last - first;
+		let kept = this.bundles[id];
+		if (!kept || kept.length < length) {
+			// A bundle that grew leaves room, so one that grows a little each time stays in its array.
+			kept = new Uint32Array(kept ? length + (length >>> 1) : length);
+			this.bundles[id] = kept;
+		}
+		for (let i = 0; i < length; i++) kept[i] = words[first + i] as number;
+		if (length < kept.length) kept[length] = 0;
+	}
+
 	/** Replays a recorded bundle's commands into the render pass, as `passCommand` describes. */
 	private replayBundle(commands: Uint32Array, pass: GPURenderPassEncoder, draws = true): void {
 		for (let i = 0; i < commands.length; ) {
 			const header = commands[i] as number;
+			if (header >>> 8 === 0) break;
 			if (!this.passCommand(header & 0xff, commands, i + 1, pass, draws))
 				throw new Error(`a bundle holds command ${header & 0xff}, which only a pass can run`);
 			i += header >>> 8;

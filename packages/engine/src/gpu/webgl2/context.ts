@@ -25,6 +25,11 @@ interface CanvasContext {
 	 * back, once the browser has run the loss event: a restore before that event fails.
 	 */
 	givenUp?: Promise<WEBGL_lose_context>;
+	/**
+	 * Set while an engine that stopped during a loss waits to give the context up as the browser
+	 * brings it back. Aborting it ends the wait, as the next engine on the canvas does.
+	 */
+	lateRestore?: AbortController;
 }
 /** The thread's global object, which holds the contexts for every copy of this module. */
 const thread = globalThis as { [CONTEXTS]?: WeakMap<ContextCanvas, CanvasContext> };
@@ -219,7 +224,9 @@ export async function contextFinished(
  * canvas keeps its context for good, so the next engine on the canvas gets this one, lost, and
  * `reclaimContext` brings it back. The browser offers a context back only when the loss event was
  * cancelled, so this cancels it. `gl` may wrap the canvas's context, as call timing does, so the
- * canvas's own context is the one given up.
+ * canvas's own context is the one given up. The browser may still bring back a context that it took
+ * itself. With no engine to hear it, a further loss would go uncancelled and the context would stay
+ * lost for good, so that context is given up as it comes back.
  */
 export function releaseContext(gl: WebGL2RenderingContext): void {
 	const canvas = gl.canvas as ContextCanvas;
@@ -231,7 +238,10 @@ export function releaseContext(gl: WebGL2RenderingContext): void {
 		if (simulated.stage === 'waiting-restore') finishSimulated(simulated, false);
 		return;
 	}
-	if (own.gl.isContextLost()) return;
+	if (own.gl.isContextLost()) {
+		if (!own.givenUp && !own.lateRestore) releaseWhenBack(canvas, own);
+		return;
+	}
 	// A lost context has no extensions, so the extension is kept from before the loss.
 	const lose = own.gl.getExtension('WEBGL_lose_context');
 	if (!lose) return;
@@ -247,12 +257,28 @@ export function releaseContext(gl: WebGL2RenderingContext): void {
 	lose.loseContext();
 }
 
+/** Gives a lost context up once the browser brings it back, unless an engine takes it first. */
+function releaseWhenBack(canvas: ContextCanvas, own: CanvasContext): void {
+	const late = new AbortController();
+	own.lateRestore = late;
+	const onRestored = () => {
+		late.abort();
+		own.lateRestore = undefined;
+		releaseContext(own.gl);
+	};
+	for (const name of RESTORED_EVENTS)
+		canvas.addEventListener(name, onRestored, { signal: late.signal });
+}
+
 /**
  * Asks the browser for the canvas's context back when an earlier engine gave it up. The context
- * then comes back as after any loss, with the restore event.
+ * then comes back as after any loss, with the restore event. The new engine now holds the context, so
+ * an earlier engine no longer waits to give it up.
  */
 export async function reclaimContext(canvas: ContextCanvas): Promise<void> {
 	const own = contexts.get(canvas);
+	own?.lateRestore?.abort();
+	if (own) own.lateRestore = undefined;
 	const givenBack = own?.givenUp;
 	if (!own || !givenBack) return;
 	own.givenUp = undefined;

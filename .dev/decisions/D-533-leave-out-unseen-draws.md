@@ -5,7 +5,7 @@ test finds outside its frustum, and a view records its bundle again in the frame
 it sees change. With the setting on, the direct path leaves out every bucket whose count is 0.
 The setting `leave_out_unseen` is true by default. `?unseen=off` restores the earlier draw lists:
 a draw of every bucket in each view's bundle, and on the direct path the earlier rule that leaves
-out only a level bucket whose count is 0. Task: #931, empty draws.
+out only a level bucket whose count is 0.
 
 Summary: A WebGPU view's bundle named every bucket in the layout, also a bucket with no copy in that
 view, so most draws drew no instance. On Island, 75 per cent of the indirect path's draws and 73
@@ -95,7 +95,7 @@ Draws with 0 instances comes from a temporary log of each draw's instance count.
 backend's draw call on the direct path and the indirect draw buffer's count on the indirect path.
 The snapshots were taken at least 12 s apart after loading.
 
-The runs are at commit 273023ead3 plus the commits of this branch. The old side ran at a load of
+The old side ran at a load of
 3.4 and the default side at 3.3; the direct pair ran at 2.8. The unchanged WebGL2 paths read
 within 6 draws of each other between the two sides.
 
@@ -143,6 +143,10 @@ the sources.
   rule.
 - Shadow views test the casters against their own cascade's frustum. The camera views share one
   test of the sources, which gives each view its own set.
+- A shadow tile's bundle follows the same rule as a cascade's: `seen_buckets.rs` also checks the
+  tiles of a spot and a point light while casters move.
+- The page keeps each bundle's commands in a buffer that it writes again, so a camera that turns
+  makes no garbage (`keepBundle` in `gpu/webgpu/backend.ts`).
 - `RendererConfig.leave_out_unseen` reaches the renderer through `init_engine`.
   `CoreDevice.leaveOutUnseen` in `page/limits.ts` carries it, and the `?unseen=off` switch restores
   the earlier draw lists on the indirect and direct paths. The page draws the same picture either

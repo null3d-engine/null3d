@@ -13,6 +13,7 @@ use null3d_gpu::mock::MockBackend;
 use null3d_render::frame::FrameBuilder;
 use null3d_render::gpu_driven::{GpuDrivenRenderer, RendererConfig};
 use null3d_render::meshes::bounding_sphere;
+use null3d_render::shadow_tiles::TileSettings;
 use null3d_render::view::ViewId;
 
 /// The objects of the town, each with a mesh of its own.
@@ -186,6 +187,68 @@ fn a_view_holds_every_bucket_that_a_copy_lands_in_through_camera_cuts() {
         held * 10 < filled * 13,
         "the bundles hold {held} buckets of {all}, and copies land in {filled}"
     );
+}
+
+/// A lamp's shadow tiles hold the buckets that a caster lands in, and leave out casters that the
+/// lamp does not reach, while casters move in and out of its range.
+#[test]
+fn a_shadow_tile_holds_every_bucket_that_a_caster_lands_in_and_not_all() {
+    /// The pool's tiles: a point light takes the first six, and a spot light takes the last.
+    const TILES: usize = 7;
+    let mut worlds = [false, true].map(|direct_draws| {
+        let config = RendererConfig {
+            direct_draws,
+            ..RendererConfig::default()
+        };
+        let (mut world, _, houses) = town_with(config, false, false, false);
+        world
+            .renderer
+            .settings_mut()
+            .set_tile_settings(TileSettings {
+                tiles: TILES as u32,
+                size: 128,
+                point_shadows: true,
+            });
+        world.add_spot([-15.0, 12.0, 0.0], 25.0);
+        world.add_point([15.0, 0.0, 0.0], 25.0);
+        (world, houses)
+    });
+    let mut mock = MockBackend::default();
+    let mut rng = Rng::new(5);
+    let (mut held, mut filled, mut all) = ([0; TILES], [0; TILES], 0);
+    for frame in 0..24 {
+        let moved = (rng.next() * HOUSES as f32) as usize % HOUSES as usize;
+        let place = [rng.range(-30.0, 30.0), 0.0, rng.range(-20.0, 20.0)];
+        for (world, houses) in &mut worlds {
+            world.scene.set_position(houses[moved], place).unwrap();
+        }
+        let [(culled, _), (exact, _)] = &mut worlds;
+        culled.step(&mut mock, frame == 0);
+        exact.record(frame == 0);
+        exact.frame += 1;
+        for tile in 0..TILES {
+            let holds = culled.renderer.drawn_buckets(ViewId::tile(tile));
+            let copies = exact.renderer.drawn_buckets(ViewId::tile(tile));
+            assert_eq!(holds.len(), copies.len(), "the layouts differ");
+            for (bucket, (&holds, &copy)) in holds.iter().zip(&copies).enumerate() {
+                assert!(
+                    holds || !copy,
+                    "frame {frame}: tile {tile} leaves out bucket {bucket}, which holds a copy"
+                );
+                held[tile] += u32::from(holds);
+                filled[tile] += u32::from(copy);
+            }
+            all = holds.len() as u32 * (frame + 1);
+        }
+    }
+    for tile in 0..TILES {
+        assert!(filled[tile] > 0, "tile {tile} sees no caster");
+        assert!(
+            held[tile] * 2 < all,
+            "tile {tile} holds {} buckets of {all}",
+            held[tile]
+        );
+    }
 }
 
 /// A camera that stands still sees the same buckets, so its bundles stay as they are.

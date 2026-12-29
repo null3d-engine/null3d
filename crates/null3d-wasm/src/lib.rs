@@ -331,10 +331,10 @@ struct Engine {
 
 /// The post-processing values before TypeScript writes any: an exposure of 1, bloom's intensity,
 /// threshold and soft edge, a table at its full intensity over colors from 0 to 1, the vignette's
-/// intensity and size, `GTAOPass`'s radius, thickness, distance exponent, distance falloff, scale,
-/// samples and blend intensity, a white outline of 2 CSS pixels with no line around hidden parts,
-/// bloom's mixing blend and its levels' default shares, the vignette's falloff and roundness,
-/// then depth of field's focus at 10, aperture of f/2.8, the camera's focal length, largest blur of
+/// intensity and size, ambient occlusion's radius, slab thickness, distance exponent, distance
+/// falloff, scale, samples and intensity, a white outline of 2 CSS pixels with no line around
+/// hidden parts, bloom's mixing blend and its levels' default shares, the vignette's falloff and
+/// roundness, then depth of field's focus at 10, aperture of f/2.8, the camera's focal length, largest blur of
 /// 2% of the image's height and round aperture, with no focus point, then the automatic
 /// exposure's percentile mean between 10% and 90%, center weight of 0.5, speeds of 3 and 1 stops
 /// per second, range of 4 stops either way and no compensation, then screen-space reflections'
@@ -343,7 +343,7 @@ struct Engine {
 /// the image's height, then local exposure's own default shares.
 const POST_DEFAULTS: [f32; constants::post_value::COUNT as usize] = {
     let mut values = [
-        1.0, 0.15, 0.0, 0.1, 1.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0, 1.0, 0.25, 1.0, 1.0, 1.0, 1.0,
+        1.0, 0.15, 0.0, 0.1, 1.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0, 1.0, 0.25, 0.1, 1.0, 1.0, 1.0,
         16.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 0.0, 2.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
         0.0, 0.0, 0.0, 2.0, 0.0, 10.0, 2.8, 0.0, 0.02, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.1, 0.9, 0.5,
         3.0, 1.0, -4.0, 4.0, 0.0, 1.0, 100.0, 0.5, 0.5, 0.0, 0.5, 0.05, 0.0, 0.0,
@@ -5118,19 +5118,30 @@ pub fn set_mesh_levels(base: u32, count: u32, flags: u32) -> u32 {
 
 /// Makes mesh `base`, by its id that counts from 1, thin its leaf cards with distance: its vertex
 /// record holds each card's anchor and rank. The call values hold the size of a median card in the
-/// mesh's units, then the least share of its cards that draws, above 0 and at most 1. A size of 0
-/// stops the thinning. The mesh, its levels, and the objects and batches that draw it grow their
-/// bounds to hold every card wherever thinning puts it. Fails for values out of range, and for a
-/// mesh that is not live or whose vertices hold no cards.
+/// mesh's units, the least share of its cards that draws, and the least share that the crown's own
+/// width asks for, both above 0 and at most 1. A size of 0 stops the thinning. The mesh, its
+/// levels, and the objects and batches that draw it grow their bounds to hold every card wherever
+/// thinning puts it. Fails for values out of range, and for a mesh that is not live or whose
+/// vertices hold no cards.
 #[wasm_bindgen(js_name = setMeshCards)]
 pub fn set_mesh_cards(base: u32) -> u32 {
     with_engine(|e| {
-        let [size, floor] = e.call_values();
-        if !(size.is_finite() && size >= 0.0 && floor > 0.0 && floor <= 1.0) {
+        let [size, floor, width_floor] = e.call_values();
+        if !(size.is_finite()
+            && size >= 0.0
+            && floor > 0.0
+            && floor <= 1.0
+            && width_floor > 0.0
+            && width_floor <= 1.0)
+        {
             return render_failure(render_detail::BAD_LEVELS, constants::level_problem::ERRORS);
         }
         let card = if size > 0.0 {
-            Card { size, floor }
+            Card {
+                size,
+                floor,
+                width_floor,
+            }
         } else {
             Card::NONE
         };

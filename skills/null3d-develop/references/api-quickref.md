@@ -730,7 +730,7 @@ post.set({
   autoExposure: { minEv: -6, maxEv: 2 },  // the eye adapts from the camera's exposure: metering, percentiles, centerWeight, speedUp, speedDown, compensation; false turns it off
   localExposure: { shadows: 0.7, highlights: 0.85 },  // lifts dark places and dims bright ones of one picture: the share of their distance from middle gray that each keeps, 1 for unchanged; shadows: 1 where black should stay black; false turns it off
   bloom: { intensity: 0.2, threshold: 1 },  // knee, blend ('mix' | 'add' | 'screen') and weights too; false turns it off
-  ao: { radius: 0.5, intensity: 1 },     // GTAOPass's meanings; darkens only ambient light; false turns it off
+  ao: { radius: 0.5, intensity: 1 },     // counts hidden sky sectors; darkens only ambient light; false turns it off
   ssr: { maxDistance: 50, thickness: 0.5 },  // smooth opaque surfaces reflect the screen in place of the environment; intensity, maxRoughness (0.5) too; false turns it off
   dof: { aperture: 1.8, focusPoint: [0, 1, 0] },  // a camera lens: f-number, focusDistance or a world point, focalLength ('camera'), maxBlur, blades; false turns it off
   motionBlur: { shutter: 0.5, maxBlur: 0.05 },  // streaks of the camera's moves and of moving objects: sixtieths of a second that the shutter is open, and the longest streak as a share of the height; one length at every frame rate; false turns it off

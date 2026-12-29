@@ -1049,6 +1049,7 @@ mod tests {
         let leaves = Card {
             size: 0.2,
             floor: 0.1,
+            width_floor: 0.1,
         };
         assert!(levels.set_card(1, leaves));
         assert_eq!(card_of(&levels, cards_key), leaves);

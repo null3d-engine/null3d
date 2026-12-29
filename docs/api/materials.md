@@ -129,7 +129,7 @@ So give plaster, clay, bare stone and unglazed roof tiles a `roughness` near 0.9
 <details>
 <summary>Technical details: the diffuse model</summary>
 
-The model is Oren and Nayar's in Fujii's form, with an energy term after the EON paper by Portsmouth, Kutz and Hill. The tilt of the facets comes from the roughness, by the same distribution that shapes the highlight. The sun, the directional, point and spot lights use it. Area lights, ambient light and light that passes through a surface keep Lambert's law. `rough_diffuse` in [`lighting.wgsl`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/lib/lighting.wgsl) holds the formula.
+The model is Oren and Nayar's in Fujii's form, with an energy term after the EON paper by Portsmouth, Kutz and Hill. The tilt of the facets comes from the roughness, by the same distribution that shapes the highlight. The sun, the directional, point and spot lights use it. Rectangle and tube lights average the same factor over the light, weighted by the light's cosine. A small light then matches a directional light from that direction. A wide light blends the directions it covers. Their diffuse light leaves out the share that the specular layer reflects. Ambient light and light that passes through a surface keep Lambert's law. `rough_diffuse` in [`lighting.wgsl`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/lib/lighting.wgsl) holds the formula, and [`area_lights.wgsl`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/lib/area_lights.wgsl) averages it over the light.
 
 </details>
 

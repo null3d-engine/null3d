@@ -166,6 +166,50 @@ describe('the WebGL2 renderer', () => {
 		expect(gl.isContextLost()).toBe(true);
 	});
 
+	it('gives up a context that came back after a loss, and the next renderer takes it back', async () => {
+		const { canvas, loseContext, restoreContext } = fakeCanvas();
+		const options = { tier: 'webgl2', device: {} as CoreDevice } as const;
+		const first = await createRenderer(canvas, options);
+		const gl = canvas.getContext('webgl2') as WebGL2RenderingContext;
+		loseContext();
+		await settle();
+		restoreContext();
+		expect(gl.isContextLost()).toBe(false);
+		first.giveUp?.();
+		expect(gl.isContextLost()).toBe(true);
+		await createRenderer(canvas, options);
+		expect(gl.isContextLost()).toBe(false);
+	});
+
+	it('gives up a context that comes back only after the stop', async () => {
+		const { canvas, loseContext, restoreContext } = fakeCanvas();
+		const options = { tier: 'webgl2', device: {} as CoreDevice } as const;
+		const first = await createRenderer(canvas, options);
+		const gl = canvas.getContext('webgl2') as WebGL2RenderingContext;
+		loseContext();
+		await settle();
+		first.giveUp?.();
+		first.destroy();
+		restoreContext();
+		expect(gl.isContextLost()).toBe(true);
+		await createRenderer(canvas, options);
+		expect(gl.isContextLost()).toBe(false);
+	});
+
+	it('leaves a context that comes back late to the renderer that waits for it', async () => {
+		const { canvas, loseContext, restoreContext } = fakeCanvas();
+		const options = { tier: 'webgl2', device: {} as CoreDevice } as const;
+		const first = await createRenderer(canvas, options);
+		const gl = canvas.getContext('webgl2') as WebGL2RenderingContext;
+		loseContext();
+		await settle();
+		first.destroy();
+		const next = createRenderer(canvas, options);
+		restoreContext();
+		await next;
+		expect(gl.isContextLost()).toBe(false);
+	});
+
 	it('gives up the canvas own context when the renderer drew through a wrapper of it', async () => {
 		const { canvas } = fakeCanvas();
 		const gl = webgl2Context(canvas, undefined);

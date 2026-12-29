@@ -25,6 +25,10 @@ type FakeRenderer = Recoverable & {
 	/** The canvas's size at each blank frame, and when the renderer was destroyed. */
 	blanks: Size[];
 	destroyedAt?: Size;
+	/** The signals that the drawing asked the renderer to keep its context offered with. */
+	offered: AbortSignal[];
+	/** How many times the drawing gave the context up. */
+	gaveUp: number;
 };
 
 /**
@@ -71,6 +75,14 @@ function fakeRenderer(): FakeRenderer {
 			this.destroys++;
 			this.destroyed = true;
 			this.destroyedAt = { ...this.canvas };
+		},
+		offered: [],
+		gaveUp: 0,
+		keepOffered(done) {
+			this.offered.push(done);
+		},
+		giveUp() {
+			this.gaveUp++;
 		},
 	};
 	return renderer;
@@ -542,6 +554,8 @@ describe('Drawing', () => {
 		}
 		expect(run.failures).toEqual([]);
 		expect(Atomics.load(run.slots, Slot.LossLevel)).toBe(0);
+		// A return starts a renderer that takes the context on, so the old one does not give it up.
+		expect(run.renderers.every((renderer) => renderer.gaveUp === 0)).toBe(true);
 	});
 
 	it('counts no loss whose news comes after the first frame that follows the return', async () => {
@@ -574,6 +588,9 @@ describe('Drawing', () => {
 		run.last().lose('taken in the background');
 		await settle();
 		await run.drawing.stop();
+		expect(run.last().offered).toHaveLength(1);
+		expect(run.last().offered[0]?.aborted).toBe(true);
+		expect(run.last().gaveUp).toBe(1);
 		Atomics.store(run.slots, Slot.Hidden, 0);
 		await frames();
 		expect(run.renderers).toHaveLength(1);
@@ -587,6 +604,9 @@ describe('Drawing', () => {
 		await settle();
 		run.drawing.enterPageCache();
 		await settle();
+		expect(run.last().offered).toHaveLength(1);
+		expect(run.last().offered[0]?.aborted).toBe(true);
+		expect(run.last().gaveUp).toBe(1);
 		Atomics.store(run.slots, Slot.Hidden, 0);
 		await frames();
 		expect(run.renderers).toHaveLength(1);

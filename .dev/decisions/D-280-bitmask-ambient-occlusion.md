@@ -1,11 +1,11 @@
 # D-280: Bitmask ambient occlusion at half or quarter size
 
-Status: decided. The bitmask variant passes the prototype's cost rule on a Mac's two GPU paths,
-at half and at quarter size. It removes the dark halos that three.js's two-horizon search draws
-behind thin objects. Its contacts follow the touch points, though the farthest sphere-pair contacts
-are faint and the sphere-floor line is beaded. The engine adopts it in a fragment shader,
-which needs no storage texture. The engine change is not built yet. It keeps three.js's denoise,
-wider. The iPad's and the phone's figures stay with prototype S3. Task: M3-R8.
+Status: decided and built in [D-518](D-518-cleaner-shade-behind-thin-things.md). The bitmask
+variant passes the prototype's cost rule on a Mac's two GPU paths, at half and at quarter size. It
+removes the dark halos that three.js's two-horizon search draws behind thin objects. Its contacts
+follow the touch points, though the farthest sphere-pair contacts are faint and the sphere-floor
+line is beaded. The engine adopts it in a fragment shader, which needs no storage texture. D-518
+keeps the 5 x 5 denoise. The iPad's and the phone's figures stay with prototype S3. Task: M3-R8.
 
 Summary: The bitmask keeps the same 3 slices of 6 steps. It turns its sample pattern by an
 integer hash per texel. It shortens each sample's sector span by the distance falloff. Its denoise
@@ -161,9 +161,10 @@ change, as the technique review lists it.
 ## Consequences
 
 - The engine change replaces the horizon search in `ao.wgsl` and leaves the two steps around it. It
-  keeps the normal output that the denoise reads, and it widens the denoise's radius for the mask.
-  It turns the sample pattern with an integer hash per texel. It shortens each sample's sector
-  span by the distance falloff.
+  keeps the normal output that the denoise reads. D-518 keeps the 5 x 5 denoise, spreads a partial
+  sector's share over its texels with a hash, and joins samples on one straight surface. It turns
+  the sample pattern with an integer hash per texel. It fades each sample across its slab's depth,
+  over the share of the radius that `distanceFalloff` sets.
 - The settings change meaning. `distanceExponent` still spreads the search's steps. `thickness`
   becomes the slab's thickness. `distanceFalloff` maps onto the falloff that shortens each sector
   span. It goes if the mapping cannot hold. The API reference, the three.js mapping and the skills

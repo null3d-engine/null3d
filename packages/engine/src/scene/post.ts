@@ -207,8 +207,7 @@ export interface BloomSettings {
 }
 
 /**
- * Ambient occlusion's settings, for ground-truth ambient occlusion (GTAO). A setting that a call
- * leaves out keeps its value.
+ * Ambient occlusion's settings. A setting that a call leaves out keeps its value.
  *
  * @category api/post
  */
@@ -219,9 +218,9 @@ export interface AoSettings {
 	 */
 	radius?: number;
 	/**
-	 * How far in front of a surface, along the view, an object still hides it, in world units: 0
-	 * or more, and 1 by default. Objects farther in front cast no occlusion, so a thin pole does
-	 * not darken the wall far behind it.
+	 * How deep behind a surface, along the view, a depth sample hides the sky, as a slab, in world
+	 * units: 0 or more, and 0.1 by default. A thin slab keeps a thin object from shading the
+	 * surface far behind it.
 	 */
 	thickness?: number;
 	/**
@@ -230,7 +229,8 @@ export interface AoSettings {
 	 */
 	distanceExponent?: number;
 	/**
-	 * From 0 to 1: how much less the farther steps of the search count. It is 1 by default.
+	 * From 0 to 1: how much less the farther samples count. A sample's hidden sky fades over the
+	 * outer part of the radius; at 0 it counts in full out to the radius. It is 1 by default.
 	 */
 	distanceFalloff?: number;
 	/** The power that the occlusion is raised to: 0 or more, and 1 by default. Above 1 it darkens. */
@@ -513,10 +513,10 @@ export interface PostSettings {
 	bloom?: BloomSettings | false;
 	/**
 	 * Ambient occlusion: darkens the ambient light where nearby surfaces hide a surface from the
-	 * sky, found with ground-truth ambient occlusion (GTAO). It darkens only the light that comes
-	 * from all around, so direct light keeps its strength. Settings turn it on, `{}` with the
-	 * values it had, and `false` turns it off. It is off by default, and draws only where the
-	 * quality setting `aoScale` is above 0.
+	 * sky. It counts the sectors of the sky that the depth samples around a point hide. It darkens
+	 * only the light that comes from all around, so direct light keeps its strength. Settings turn
+	 * it on, `{}` with the values it had, and `false` turns it off. It is off by default, and
+	 * draws only where the quality setting `aoScale` is above 0.
 	 */
 	ao?: AoSettings | false;
 	/**

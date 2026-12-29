@@ -42,7 +42,7 @@ Not built. The rule needs a measured GPU saving. After #439 the ceiling of the s
 
 ## Consequences
 
-- No code change. The WebGPU path keeps one bundle for each view, and every bucket's draw is replayed each pass.
+- No code change. The WebGPU path keeps one bundle for each view, and each pass replays the draw of every bucket that the bundle holds. The bundle leaves out the buckets that a CPU test finds outside the view ([D-533](D-533-leave-out-unseen-draws.md)).
 - The plan's M2-I6 baseline is restated at about 322 draws a pass. Its "Measured gain" and "Done when" are marked out of date.
 - The option stays open for a later scene of many static meshes that each lie in one grid cell and are often out of view. The design is unchanged from the breakdown. Record a bucket whose sources all lie in one cell into that cell's bundle, and keep a bucket that spans cells in the shared bundle. A view replays only the visible cells' bundles. The same rule applies: ship it only with a measured gain and identical images.
 - Merging meshes by material cuts S6's draws from 1,971 to 322 ([D-106](D-106-s6-city.md)). The remaining empty draws cost 40 to 60 ns each, so making them cheaper is not worth the machinery.

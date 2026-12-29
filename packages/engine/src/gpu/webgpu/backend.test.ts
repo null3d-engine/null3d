@@ -1693,6 +1693,42 @@ describe('WebGPUBackend', () => {
 		expect(backend.counts.dispatches).toBe(1);
 	});
 
+	it('records a bundle again into the array that it has, and replays only its new commands', async () => {
+		const { device } = fakeDevice();
+		const backend = new WebGPUBackend(device, undefined, 'rgba8unorm', SHADERS);
+		backend.canvasTarget = { createView: () => ({}) } as unknown as GPUTexture;
+		await settle();
+		const kept = (Reflect.get(backend, 'bundles') as (Uint32Array | undefined)[]) ?? [];
+		const record = (draws: number) => {
+			const words = drawList(
+				[G.OP_BEGIN_BUNDLE, 5, G.FORMAT_CANVAS, G.FORMAT_NONE, 1],
+				...Array.from({ length: draws }, (): [number, ...number[]] => [G.OP_DRAW, 3, 1, 0, 0]),
+				[G.OP_END_BUNDLE],
+				[
+					G.OP_BEGIN_RENDER_PASS,
+					...[0, G.NO_TARGET, G.NO_TARGET, 0, 0, 0, 0, 0, G.PASS_CLEAR_COLOR],
+				],
+				[G.OP_EXECUTE_BUNDLES, 1, 5],
+				[G.OP_END_RENDER_PASS],
+			);
+			backend.resetCounts();
+			replay(backend, words, true);
+			return [backend.counts.drawCalls, kept[5]] as const;
+		};
+		const [, first] = record(4);
+		// As many commands, and fewer: the same array holds them, and no old draw runs.
+		expect(record(4)).toEqual([4, first]);
+		expect(kept[5]).toBe(first as Uint32Array);
+		expect(record(1)[0]).toBe(1);
+		expect(kept[5]).toBe(first as Uint32Array);
+		// One that grows takes a longer array once, with room for the next.
+		const [draws, grown] = record(6);
+		expect(draws).toBe(6);
+		expect(grown).not.toBe(first as Uint32Array);
+		expect(record(8)[0]).toBe(8);
+		expect(kept[5]).toBe(grown as Uint32Array);
+	});
+
 	it('skips a probe filter on a load-only frame', async () => {
 		const { device } = fakeDevice();
 		const backend = new WebGPUBackend(device, undefined, 'rgba8unorm', SHADERS);

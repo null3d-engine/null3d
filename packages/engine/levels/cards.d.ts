@@ -61,6 +61,8 @@ export interface CardPlan {
 	size: number;
 	/** The least share of its cards that the mesh keeps. */
 	floor: number;
+	/** The least share of its cards that the crown's own width asks for, at most 1. */
+	widthFloor: number;
 	/** The mesh's card count. */
 	cards: number;
 }
@@ -74,10 +76,22 @@ export function findCards(
 /** The farthest-point order of `count` points, from the point nearest the middle of their box. */
 export function rankPoints(points: Float64Array | Float32Array, count: number): Uint32Array;
 
+/** The least share of its cards that a crown's own width asks for, from its median card and its box's sides. */
+export function cardWidthFloor(size: number, extent: readonly number[]): number;
+
 /** The least share of its cards that a crown keeps, from its median card and its box's sides. */
 export function cardFloor(size: number, extent: readonly number[]): number;
 
-/** Plans the thinning of a mesh of leaf cards, or returns null for a mesh that does not thin. */
+/**
+ * The box of a mesh's leaf-card vertices: the positions of vertices whose card record ranks them
+ * above zero, leaving out fixed pieces. Zeros when no vertex is a card.
+ */
+export function cardExtent(positions: ArrayLike<number>, record: ArrayLike<number>): number[];
+
+/**
+ * Plans the thinning of a mesh of leaf cards, or returns null for a mesh that does not thin. A
+ * caller's `floor` also bounds the lower levels that a far map or a mirror may pick.
+ */
 export function planCards(
 	positions: Float32Array,
 	indices: Uint32Array,

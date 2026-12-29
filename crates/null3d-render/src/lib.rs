@@ -1,7 +1,7 @@
 //! The render graph, passes, materials and the post-processing chain.
 //!
-//! - `ao`: ambient occlusion, as three.js's GTAOPass finds it, which darkens the ambient light of
-//!   the camera's opaque pass
+//! - `ao`: ambient occlusion, which counts each depth sample as a thin slab and darkens the ambient
+//!   light of the camera's opaque pass
 //! - `arrays`: meshes from arrays, with normals and tangents computed as three.js computes them
 //! - `background`: what the camera's view draws behind every object: a texture, an environment, a
 //!   cube map or three.js's sky

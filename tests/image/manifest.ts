@@ -632,9 +632,9 @@ function realUnitsTests(): ImageTest[] {
 const AO_SKETCH = 'tests/pages/sketches/ao-sketch.ts';
 
 /**
- * Ambient occlusion with three.js's defaults and with a wider search, and the scene without it, on
- * every tier. The parity test compares the two with three.js's GTAOPass. The sun's test shows that
- * the occlusion darkens only the ambient light, beside the sun's shadows. Ambient occlusion at half
+ * Ambient occlusion with the engine's defaults and with a wider search, and the scene without it,
+ * on every tier. The sun's test shows that the occlusion darkens only the ambient light, beside the
+ * sun's shadows. Ambient occlusion at half
  * the render scale draws into the corners of the same targets, and a quarter-size scale into a
  * smaller corner. A custom effect that returns each pixel as it reads it must leave the occlusion's
  * image as it was. Compatibility mode starts on the 8-bit path with MSAA, and the effect moves it to
@@ -2169,6 +2169,14 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 			hold: 0,
 		}),
 	),
+	// The shadows view of a sun of angular size under still clouds: its shadow edges soften with the
+	// gap to the caster, and the clouds' shade shows. The joined soft edges read tables that the
+	// view's own shader does not name, and a refused join would keep hard edges with only a warning.
+	{
+		name: 'debug-view-shadows-soft',
+		sketch: 'tests/pages/sketches/debug-view-sketch.ts?view=shadows&soft',
+		hold: 0,
+	},
 	// A small scene of lit, unlit and blended objects and an instance batch, drawn with each object's
 	// own materials and with one material over every mesh and batch row of the main pass: the
 	// override shades the unlit sphere, makes the blended box opaque and keeps the batch's rows.
@@ -2985,6 +2993,21 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		hold: 0,
 		size: [LIGHTS_IMAGE.width, LIGHTS_IMAGE.height],
 	},
+	// Rough floors under rectangle and tube lights. A light on the camera's side lights a rough floor
+	// more than a smooth one, and a light on the far side less, so Lambert's rule moves the first two
+	// pictures by a quarter and an eighth of their light. The third floor is smooth and shiny at a low
+	// camera: its diffuse light leaves out the share that the shine reflects.
+	...(
+		[
+			['area-rough-rect-near', 'rough=1&kind=rect&side=near'],
+			['area-rough-tube-far', 'rough=1&kind=tube&side=far'],
+			['area-rough-shine', 'rough=0&kind=rect&side=overhead&view=grazing&spec=1'],
+		] as const
+	).map(([name, query]) => ({
+		name,
+		sketch: `tests/pages/sketches/area-rough-sketch.ts?${query}`,
+		hold: 0,
+	})),
 	// A spot light that projects a picture over its cone: a gobo with a dark cross and border and
 	// colored squares, over a floor, a wall and a sphere in the beam. The map's colors tint the
 	// light, and its pattern shows the projection on both GPU paths and in compatibility mode. The
