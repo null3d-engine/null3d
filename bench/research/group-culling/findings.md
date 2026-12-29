@@ -187,6 +187,9 @@ Chrome for Testing on a Mac, Medium, production builds, no frame cap, indirect p
 | S6 | 1.24 (1.22-1.32) | 1.26 (1.22-1.37), +2% | 1.27 (1.21-1.28), +2% | 3,398 |
 | S7 | 0.53 (0.53-0.54) | 0.31 (0.27-0.37), -42% | 0.20 (0.20-0.26), -63% | 0 |
 
+The Island rows are historical: their page, `tests/pages/island-view.html`, was removed from the
+repository, so they cannot be measured again.
+
 - **The check's choice:** in every page, the median frame with the check deciding hid nothing. The check kept the passes off for most of each run.
 - **Why no gain:** hiding thousands of objects did not shorten the main pass at Medium (desert walk 0.70 ms off, 0.66 ms held on), while the occluders' pass costs 0.16-0.27 ms and the culling about 0.07 ms more.
 - **Two costs not from hiding:** in the Bistro, the setting alone made the main pass about 2 ms longer, with the check deciding too, while culling hid 0-3 objects. S7 moved the other way with nothing hidden. Both need a look in the engine; neither is explained.

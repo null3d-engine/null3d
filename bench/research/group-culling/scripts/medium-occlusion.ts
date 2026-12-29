@@ -3,9 +3,10 @@
 // with its check deciding. Every page waits until the one-minute load falls below 8, and the pages
 // of a round run in turns, so the three modes share the machine's state.
 // - `--part desert`: the desert and Bistro pages of this folder, each page once a round.
-// - `--part island`: the Island at its town view and at the showcase's opening view, from the
-//   production build of tests/pages/island-view.html in target/group-culling/island-page
-//   (`NULL3D_BUILD_PAGE=island-view bunx vite build --outDir target/group-culling/island-page`).
+// - `--part island`: the Island at its town view and at the showcase's opening view, from a
+//   production build of the historical measuring page tests/pages/island-view.html kept in
+//   target/group-culling/island-page. That page is no longer in the repository, so this part
+//   cannot run again and its results stay as a record.
 // - `--part bench`: the repository's benchmark scenes through `bun run bench:run`, one mode after
 //   another in each round, each round starting from another mode.
 // - `--part repeat --file <results.json>`: every page of that file whose load reached 8, once more.
