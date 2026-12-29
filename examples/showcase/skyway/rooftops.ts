@@ -270,9 +270,10 @@ export function createRooftops(
 				x,
 				y,
 				z,
-				width: alongX ? length : width,
+				// The hall ends inside the lift towers, so no two faces share a plane.
+				width: alongX ? length - 1 : width,
 				height,
-				depth: alongX ? width : length,
+				depth: alongX ? width : length - 1,
 			};
 		});
 		draw(plates, metal);

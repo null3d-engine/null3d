@@ -46,7 +46,7 @@ const rain = createRain(ctx, {
 
 Each roof is a rectangle along the world's x and z axes. Everything below its `top` is dry, down to
 the ground, and rain still falls above it. A roof that stands at another angle needs a few
-rectangles. `follow` takes the four roofs nearest the camera from a table that the start makes, so a
+rectangles. `follow` takes the four roofs nearest the 32 m square of ground under the camera, from a table that the start makes, so a
 scene can list as many as it has. Read `follow`'s place late enough that the camera has moved. The roofs do not move, and the
 wet ground and the splashes under a roof stay as the scene sets them.
 

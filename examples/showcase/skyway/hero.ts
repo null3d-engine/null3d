@@ -38,6 +38,7 @@ import {
 	type Flight,
 	flightBridges,
 	fly,
+	forgetCrossing,
 	keepOffBridges,
 	keepOut,
 	type Sight,
@@ -539,7 +540,9 @@ export function createHero(
 			aim,
 		);
 		// The camera passes a bridge on the car's side of it, and eases onto that way with the rest.
-		keepOffBridges(aim, bridges, cameraCrossing, crossing);
+		// The place is worked out anew in each frame, so the limit holds whole and the easing
+		// below keeps the camera from a jump.
+		keepOffBridges(aim, bridges, cameraCrossing, Number.POSITIVE_INFINITY, crossing);
 		easeChase(chase, aim, k, dt);
 		// The camera never sits inside a tower, though the car may hug one.
 		keepOut(chase, towers);
@@ -635,6 +638,9 @@ export function createHero(
 			flight.yaw = yaw;
 			flight.speed = speed;
 			flight.climb = 0;
+			// Auto may have carried the car to the other side of a bridge since the last spell.
+			forgetCrossing(crossing);
+			forgetCrossing(cameraCrossing);
 			// The sight starts at rest, so a tower the first frame crosses asks for a fresh pull
 			// rather than one that the last spell at the wheel left half-eased.
 			sight = createSight(orbit.distance);

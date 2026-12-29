@@ -2,7 +2,7 @@
 
 Status: decided. Built: `examples/showcase/skyway/skyline.ts`, which plans it, and `rooftops.ts`, which draws it.
 
-Summary: The towers get setbacks, roof edges, machines, neon and blade signs, the streets get covered bridges, and the city runs on past the streets that a visitor can reach. All of it is boxes in instance batches, planned from the city plan alone. No bridge stands near the camera's route, the sky lanes or the roaming cars, and tests hold that.
+Summary: The towers get setbacks, roof edges, machines, neon and blade signs, the streets get covered bridges, and the city runs on past the streets that a visitor can reach. All of it is boxes in instance batches, planned from the city plan and the camera's route. No bridge stands near the route or the sky lanes, the roaming cars fly over or under each one, and tests hold that.
 
 ## Question
 

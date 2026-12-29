@@ -181,7 +181,8 @@ export function fly(
 	flight.x += Math.sin(flight.yaw) * flight.speed * dt;
 	flight.z += Math.cos(flight.yaw) * flight.speed * dt;
 	flight.y += flight.climb * dt;
-	if (bridges && crossing) keepOffBridges(flight, bridges, crossing);
+	if (bridges && crossing)
+		keepOffBridges(flight, bridges, crossing, CHASE_LIFT * dt, undefined, stick.lift, flight.speed);
 	keepOut(flight, towers);
 }
 
@@ -208,19 +209,30 @@ export interface Crossing {
 	way: number;
 }
 
+/** Forgets the bridge that a flight passes, as when the flight starts from another place. */
+export function forgetCrossing(crossing: Crossing): void {
+	crossing.bridge = -1;
+	crossing.way = 1;
+}
+
 /**
  * Leads a flight over the hall of the nearest bridge or under it. The height that it must keep from
- * a hall grows evenly over the last 24 m, so the flight climbs or sinks on a ramp and never jumps.
- * Farther off, the limit opens on a gentle slope until it holds nothing back, so a flight that has
- * passed eases off its way too. The flight takes the side where it is as it comes near, or the side
- * of `lead`, as a car's camera does, and `crossing` keeps it until the flight has passed. The lift
- * towers stand on the pavements and stop no car.
+ * a hall grows evenly over the last 24 m, so the flight climbs or sinks on a ramp. Farther off, the
+ * limit opens on a gentle slope until it holds nothing back, so a flight that has passed eases off
+ * its way too. The flight takes the side where it is as it comes near, and `crossing` keeps it until
+ * the flight has passed. A car's camera takes the side of the car, `lead`, for as long as both are
+ * near one bridge. A driver who climbs or sinks toward the other side changes it, while the way to
+ * the hall leaves time for that: `lift` is the driver's wish, and `speed` the car's speed. The limit
+ * moves the flight by at most `most` meters. The lift towers stand on the pavements and stop no car.
  */
 export function keepOffBridges(
 	flight: { x: number; y: number; z: number; climb?: number },
 	bridges: Bridges,
 	crossing: Crossing,
+	most: number,
 	lead?: Crossing,
+	lift = 0,
+	speed = 0,
 ): void {
 	const start = bridges.near.at(flight.x, flight.z);
 	let index = -1;
@@ -247,7 +259,11 @@ export function keepOffBridges(
 	if (crossing.bridge !== index) {
 		crossing.bridge = index;
 		crossing.way = flight.y < y ? -1 : 1;
-		if (lead?.bridge === index) crossing.way = lead.way;
+	}
+	if (lead?.bridge === index) crossing.way = lead.way;
+	if (lift * crossing.way < 0 && out > 0) {
+		const far = (flight.y - y) * crossing.way + BRIDGE.height / 2 + CLEARANCE;
+		if (far / FLIGHT.climb < out / Math.max(Math.abs(speed), 1)) crossing.way = -crossing.way;
 	}
 	const { way } = crossing;
 	const least =
@@ -255,15 +271,19 @@ export function keepOffBridges(
 			? (BRIDGE.height / 2 + CLEARANCE) * (1 - out / BRIDGE_RAMP)
 			: BRIDGE_OPENS * (BRIDGE_RAMP - out);
 	if ((flight.y - y) * way >= least) return;
-	flight.y = y + way * least;
+	const short = least - (flight.y - y) * way;
+	flight.y += way * Math.min(short, most);
 	if (flight.climb !== undefined && flight.climb * way < 0) flight.climb = 0;
 }
 
 /** The chase camera's place behind and above the car, how far ahead of the car it looks and the
  * lift of that look, all in meters. */
 export const CHASE = { behind: 13, above: 4.4, ahead: 22, lift: 1.4 } as const;
-/** The most that the chase camera rises or sinks in a second, in meters: more than the car can. */
-const CHASE_LIFT = 20;
+/**
+ * The most that the chase camera rises or sinks in a second, and that a bridge lifts a car, in
+ * meters: more than the car can by itself.
+ */
+export const CHASE_LIFT = 20;
 
 /** Eases the chase camera `eye` toward the place it heads for, by the share `k` in `dt` seconds. */
 export function easeChase(eye: Flight, aim: Flight, k: number, dt: number): void {

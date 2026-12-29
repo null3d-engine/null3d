@@ -13,6 +13,7 @@ import {
 	type Flight,
 	flightBridges,
 	fly,
+	forgetCrossing,
 	keepOffBridges,
 	keepOut,
 	settleSight,
@@ -187,7 +188,7 @@ function pass(startY: number, lift: (at: number) => number, seconds: number) {
 			dt,
 			aim,
 		);
-		keepOffBridges(aim, bridges, camera, own);
+		keepOffBridges(aim, bridges, camera, Number.POSITIVE_INFINITY, own);
 		const k = 1 - Math.exp(-7 * dt);
 		easeChase(eye, aim, k, dt);
 		keepOut(eye, towers);
@@ -220,4 +221,41 @@ test('the driven car and its camera pass a bridge on one side, with no jump', ()
 		expect(eye).toBeLessThan(0.35);
 		expect(hidden).toBeLessThan(0.6);
 	}
+});
+
+test('a driver can change sides before a bridge, and an old side moves the car little', () => {
+	const bridges = flightBridges(plan.bridges);
+	const bridge = plan.bridges.find((b) => b.alongX) as Bridge;
+	const car = (y: number, z: number): Flight => ({
+		x: bridge.x,
+		y: bridge.y + y,
+		z: bridge.z + z,
+		yaw: 0,
+		speed: 0,
+		climb: 0,
+		turning: 0,
+	});
+	const none = new Float32Array(0);
+	// The car hovers under the hall's height in front of the bridge, and the driver holds R.
+	const hover = car(-3, -26);
+	const crossing: Crossing = { bridge: -1, way: 1 };
+	for (let k = 0; k < 120; k++) {
+		const was = hover.y;
+		fly(hover, { throttle: 0, steer: 0, lift: 1 }, 1 / 60, none, undefined, bridges, crossing);
+		expect(Math.abs(hover.y - was)).toBeLessThan(0.6);
+	}
+	expect(hover.y).toBeGreaterThan(bridge.y + BRIDGE.height / 2 + 3);
+	// A side from an earlier flight, far over the car, lifts it by no more than a frame's share.
+	const low = car(-80, 0);
+	const old: Crossing = { bridge: plan.bridges.indexOf(bridge), way: 1 };
+	fly(low, { throttle: 0, steer: 0, lift: 0 }, 1 / 60, none, undefined, bridges, old);
+	expect(low.y).toBeLessThan(bridge.y - 79);
+	forgetCrossing(old);
+	fly(low, { throttle: 0, steer: 0, lift: 0 }, 1 / 60, none, undefined, bridges, old);
+	expect(old.way).toBe(-1);
+	// The camera takes the car's side, also where it came to the bridge first.
+	const eye = car(2, -10);
+	const camera: Crossing = { bridge: -1, way: 1 };
+	keepOffBridges(eye, bridges, camera, Number.POSITIVE_INFINITY, old);
+	expect(eye.y).toBeLessThan(bridge.y);
 });

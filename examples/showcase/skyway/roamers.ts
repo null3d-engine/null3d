@@ -206,7 +206,7 @@ export function stepRoamer(
 	const wanted = r.mode === 'landing' || r.mode === 'parked' ? ROAMING.ground : r.height;
 	const clear = eye && r.mode !== 'parked' ? clearHeight(r, wanted, eye) : wanted;
 	r.y = toward(r.y, clear, (clear === wanted ? ROAMING.climb : ROAMING.dodge) * dt);
-	if (bridges) keepOffBridges(r, bridges, r.crossing);
+	if (bridges) keepOffBridges(r, bridges, r.crossing, ROAMING.dodge * 2 * dt);
 	if (r.mode === 'turn') {
 		// A quarter circle round the turn's middle, from the old way onto the new one.
 		const { radius } = ROAMING;
