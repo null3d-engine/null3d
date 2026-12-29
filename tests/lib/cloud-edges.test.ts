@@ -1,5 +1,5 @@
-// The history of the sky's clouds at the picture's edges, by the shader's own functions, run on the
-// CPU. A camera turns and climbs under a sheet of cloud, and each frame marches one block of pixels in
+// The history of the sky's clouds, at the picture's edges and over a round of turns, by the shader's
+// own functions, run on the CPU. A camera turns and climbs under a sheet of cloud, and each frame marches one block of pixels in
 // sixteen. Clouds that come into view must stand at once where a march of every pixel has them. A strip
 // that waits for its turn would repeat the edge: notches as wide as a block where the clouds come in by
 // a part of a pixel, and a comb of thin lines where they come in by a few.
@@ -137,8 +137,70 @@ test.each([
 	},
 );
 
+test('clouds that the camera flies along keep their places on both axes', () => {
+	// Straight ahead by over a pixel in each frame, then to the side as well.
+	for (const step of [
+		[0, 0, 0.008],
+		[0.002, 0, 0.008],
+	] as Three[])
+		expect(fly(0, 0, step).most).toBeLessThan(0.05);
+});
+
 test('a still view marches its turn alone, the outermost pixels too', () => {
 	const still = fly(0, 0, [0, 0, 0]);
 	expect(still.most).toBeLessThan(1e-9);
 	expect(still.marched).toBeLessThan(0.07);
+});
+
+test.each([2, 4, 8, 16])('a round of %d turns marches every block once, evenly apart', (turns) => {
+	const camera = cameraAt(0, 0.3, [0, 0, 0]);
+	const large = 8 * 16;
+	// A still view: every pixel stands where the last frame had it.
+	const marches = (turn: number) =>
+		runWgsl(
+			WGSL,
+			{},
+			{
+				cloud_values: () => ({ sequence: [1, turns, turn, turn] }),
+				cloud_history_place: () => ({ texel: [0, 0], seen: true }),
+				pixel_hash: ([x = 0, y = 0]: number[]) => (x * 31 + y * 17 + 7) >>> 0,
+			},
+		);
+	const times = new Map<string, number>();
+	for (let turn = 0; turn < turns; turn++) {
+		const run = marches(turn);
+		const inSquare = new Map<string, number>();
+		for (let y = 4; y < large; y += 8)
+			for (let x = 4; x < large; x += 8) {
+				if (!run('cloud_marches', camera.direction(0, 0), [x, y])) continue;
+				times.set(`${x},${y}`, (times.get(`${x},${y}`) ?? 0) + 1);
+				const square = `${x >> 5},${y >> 5}`;
+				inSquare.set(square, (inSquare.get(square) ?? 0) + 1);
+			}
+		// Each square of four blocks a side holds the same number of them in every turn.
+		expect([...inSquare.values()]).toEqual(Array(16).fill(16 / turns));
+	}
+	expect(times.size).toBe(256);
+	expect([...times.values()].every((n) => n === 1)).toBe(true);
+});
+
+test('a march that stands alone passes through the middle of its pixel in every frame', () => {
+	const place = (share: number, sequence: number) => {
+		const run = runWgsl(
+			WGSL,
+			{},
+			{
+				cloud_values: () => ({ blend: [share, 0, 0, 0], sequence: [sequence, 1, 0, sequence] }),
+				CloudRay: (direction: Value) => direction,
+				cloud_pixel_direction: (at: Value) => at,
+				cloud_footprint: () => 1,
+				cloud_inside: (_: Value, frame: Value) => [(frame as number) / 16, 0.5],
+			},
+		);
+		return run('cloud_ray', [7.5, 3.5], [0, 0, 0, 0]) as number[];
+	};
+	const frames = [1, 2, 3, 4, 5, 6, 7, 8];
+	expect(frames.map((n) => place(1, n))).toEqual(frames.map(() => [7.5, 3.5]));
+	// Marches that an average holds spread over the pixel.
+	expect(frames.map((n) => place(0.5, n))).toEqual(frames.map((n) => [7 + n / 16, 3.5]));
 });

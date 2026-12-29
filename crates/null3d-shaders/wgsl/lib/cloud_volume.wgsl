@@ -405,15 +405,17 @@ fn cloud_inside(pixel: vec2u, frame: u32) -> vec2f {
 /// The ray that the step marches for the pixel at fragment position `position`, for the camera at
 /// `camera`, the frame's camera position. Each frame's ray passes through another place in the
 /// pixel, from [`cloud_inside`], so the history's average covers the pixel's area. The noise's
-/// detail therefore follows half the pixel's footprint, and the frames blend the rest. The
-/// reference march reads the noise's own texels, so its average is the pixel's area seen at full
-/// detail.
+/// detail therefore follows half the pixel's footprint, and the frames blend the rest. A march that
+/// stands alone passes through the pixel's middle: with no average, a place that moved from frame to
+/// frame would make a crisp edge boil. The reference march reads the noise's own texels, so its
+/// average is the pixel's area seen at full detail.
 fn cloud_ray(position: vec2f, camera: vec4f) -> CloudRay {
     let frame = cloud_values();
     let center = cloud_pixel_direction(position, camera);
     let footprint = select(cloud_footprint(center) * 0.5, 0.0, frame.blend.z >= 0.5);
     let pixel = vec2u(position);
-    let inside = cloud_inside(pixel, frame.sequence.x);
+    let alone = frame.blend.x >= 1.0;
+    let inside = select(cloud_inside(pixel, frame.sequence.x), vec2f(0.5), alone);
     return CloudRay(cloud_pixel_direction(vec2f(pixel) + inside, camera), center, footprint);
 }
 
