@@ -205,6 +205,7 @@ describe('the evening that each frame writes to the materials', () => {
 			geometry: { sphere: () => ({}), circle: () => ({}) },
 			textures: { fromData: () => ({}) },
 			quality: { governor: { lowest: false } },
+			engine: { capabilities: { tier: 'webgl2' } },
 			materials: {
 				shader(settings: Record<string, unknown>) {
 					const values: Record<string, unknown> = {};
@@ -339,5 +340,87 @@ describe("the falls' feet in the cloud", () => {
 			expect(Math.abs(x - (lip + (dx / length) * out))).toBeLessThan(0.03);
 			expect(Math.abs(z - (streamZ(lip) + (dz / length) * out))).toBeLessThan(0.03);
 		}
+	});
+});
+
+describe('the open sea that a pass keeps', () => {
+	/** The cloud's material and passes on a stand-in scene of a GPU path, after two frames. */
+	async function made(tier: string, options: Parameters<typeof createClouds>[2] = {}) {
+		const mesh = {
+			setRenderOrder: () => mesh,
+			setRotation: () => mesh,
+			setVisible: () => mesh,
+		};
+		const passes: { textures: readonly unknown[] }[] = [];
+		const shaders: { textures?: Record<string, unknown>; kept: unknown[] }[] = [];
+		const picture = { name: 'kept' };
+		const governor = { lowest: false };
+		const time = { now: 0 };
+		const context = {
+			scene: { createMesh: () => mesh },
+			geometry: { sphere: () => ({}), circle: () => ({}) },
+			textures: { fromData: () => ({}), fromPass: () => picture },
+			quality: { governor },
+			engine: { capabilities: { tier } },
+			time,
+			render: {
+				addPass: (pass: (typeof passes)[number]) => passes.push(pass),
+				setPassEnabled() {},
+				setPassUniforms() {},
+			},
+			materials: {
+				shader({ textures }: { textures?: Record<string, unknown> }) {
+					const shader = { textures, kept: [] as unknown[] };
+					shaders.push(shader);
+					return {
+						setUniform: (name: string, value: unknown) =>
+							name === 'kept' && shader.kept.push(value),
+					};
+				},
+			},
+		};
+		const clouds = await createClouds(context as never, 'high', options);
+		const camera = {
+			getPosition: (out: number[]) => out.splice(0, 3, 0, 10, 0),
+			getRotation: (out: number[]) => out.splice(0, 4, 0, 0, 0, 1),
+		};
+		const step = () => {
+			time.now += 1 / 60;
+			clouds.step(camera as never);
+		};
+		step();
+		step();
+		const cloud = shaders.find(({ textures }) => textures && 'keptSea' in textures);
+		if (!cloud) throw new Error('no material reads the kept sea');
+		return { passes, cloud, picture, governor, step };
+	}
+
+	test('the material reads the pass on both WebGPU paths', async () => {
+		for (const tier of ['webgpu', 'webgpu-compat']) {
+			const { passes, cloud, picture } = await made(tier);
+			expect(passes).toHaveLength(1);
+			expect(cloud.textures?.keptSea).toBe(picture);
+			expect(cloud.kept).toEqual([0, 1]);
+		}
+	});
+
+	test('WebGL2, the reference and a view without clouds march every pixel', async () => {
+		for (const [tier, options] of [
+			['webgl2', {}],
+			['webgpu', { reference: true }],
+			['webgpu', { hidden: true }],
+		] as const) {
+			const { passes, cloud, picture } = await made(tier, options);
+			expect(passes).toHaveLength(0);
+			expect(cloud.textures?.keptSea).not.toBe(picture);
+			expect(cloud.kept).not.toContain(1);
+		}
+	});
+
+	test('the pass rests while the sheet stands in for the march', async () => {
+		const { cloud, governor, step } = await made('webgpu');
+		governor.lowest = true;
+		step();
+		expect(cloud.kept.at(-1)).toBe(0);
 	});
 });

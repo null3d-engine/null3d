@@ -1052,7 +1052,7 @@ export default defineSketch(async (ctx) => {
 			flora.update();
 			leaves?.update();
 			air.update();
-			clouds.step();
+			clouds.step(camera);
 			for (const fall of falls) fall.update();
 			// Under the surface, only the creek is heard, so the sound needs to know where the eye is.
 			camera.getPosition(here);
