@@ -542,7 +542,7 @@
 				"an effect's level of the glow keeps its width at a scale of 0.6 on webgpu": 74,
 				"an effect's level of the glow keeps its width at a scale of 0.75 on compat": 30,
 				"an effect's level of the glow keeps its width at a scale of 0.75 on webgl2": 30,
-				"an effect's level of the glow keeps its width at a scale of 0.75 on webgpu": 30,
+				"an effect's level of the glow keeps its width at a scale of 0.75 on webgpu": 78,
 				"an effect's level of the glow keeps its width at a scale of 0.9 on compat": 30,
 				"an effect's level of the glow keeps its width at a scale of 0.9 on webgl2": 30,
 				"an effect's level of the glow keeps its width at a scale of 0.9 on webgpu": 30,
@@ -727,7 +727,7 @@
 				"cloud-cost: the sea of layered clouds GPU time on WebGPU at High, open sky": 0
 			},
 			"cloud-fog.spec.ts": {
-				"clouds-layers: full fog hides the sky's clouds and layers on compat": 93,
+				"clouds-layers: full fog hides the sky's clouds and layers on compat": 197,
 				"clouds-layers: full fog hides the sky's clouds and layers on webgl2": 157,
 				"clouds-layers: full fog hides the sky's clouds and layers on webgpu": 306,
 				"clouds-physical: full fog hides the sky's clouds and layers on compat": 5,
@@ -3938,6 +3938,9 @@
 				"cards hidden and shown on webgpu": 0
 			},
 			"impostor-depth.spec.ts": {
+				"impostor-depth: ?vertex-textures=off draws the flat card path on compat": 8,
+				"impostor-depth: ?vertex-textures=off draws the flat card path on webgl2": 5,
+				"impostor-depth: ?vertex-textures=off draws the flat card path on webgpu": 12,
 				"impostor-depth: a block shows in front of a crown and hides inside it on compat": 60,
 				"impostor-depth: a block shows in front of a crown and hides inside it on webgl2": 60,
 				"impostor-depth: a block shows in front of a crown and hides inside it on webgpu": 156,
