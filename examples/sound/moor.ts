@@ -1,8 +1,17 @@
-// The moor of the sound demo, made in code: low rolling land under a ring of far hills, a ring of
-// standing stones in the middle, and a brook that winds across the moor past them. The brook gives
-// two things: a flat ribbon of water to draw, and the points along it that its sound comes from.
-import { type Mesh, math, quat, type SketchContext } from '@null3d/engine';
+// The moor of the sound demo: low rolling land under a ring of far hills, a ring of weathered standing
+// stones in the middle, and a brook that winds across the moor past them between reeds and cobbles.
+// The brook gives two things: a flat ribbon of water to draw, and the points along it that its sound
+// comes from. The land and the stones wear scanned moss and rock.
+
+import { type Mesh, math, type PerspectiveCamera, type SketchContext } from '@null3d/engine';
+import { createGrass, swayDistanceFor } from '@null3d/grass';
+import { createWind } from '@null3d/wind';
+import { loadFlora } from '../lib/flora';
 import { ringLandArrays } from '../lib/land';
+import { rock } from '../lib/procedural';
+import { loadGardenScans, scanSurface } from '../lib/scans';
+import { createSway } from '../lib/sway';
+import { mossyStone, scatter, standReeds, standRocks } from '../lib/wild';
 
 /** How far the land reaches from the stones, in meters: past the farthest strike. */
 const LAND_REACH = 3200;
@@ -88,24 +97,146 @@ const STONES = Array.from({ length: 9 }, (_, k) => {
 	};
 });
 
-/** Builds the moor, the brook's water and the stones, and returns the land, which a click strikes. */
-export function buildMoor(ctx: SketchContext): Mesh {
-	const { scene, geometry, materials } = ctx;
+/** How far a place lies from the brook's middle line, in meters. */
+const offBrook = (x: number, z: number) => Math.abs(z - brookZ(x)) / Math.hypot(1, 0.35);
+
+/** Builds the moor, and gives the land, which a click strikes, and the plants' step in the wind. */
+export async function buildMoor(
+	ctx: SketchContext,
+	camera: PerspectiveCamera,
+): Promise<{ ground: Mesh; update(): void }> {
+	const { scene, geometry, materials, quality } = ctx;
+	const wind = createWind(ctx, { camera, box: 100, air: { speed: 5.5, heading: 0.7 } });
+	const sway = createSway(ctx, { wind, swayDistance: 70 });
+	const [scans, flora] = await Promise.all([
+		loadGardenScans(ctx),
+		loadFlora(ctx, sway, ['juniper', 'fern', 'azalea']),
+	]);
 	const ground = scene.createMesh({
 		mesh: geometry.fromArrays(moorArrays()),
-		material: materials.standard({ vertexColors: true, roughness: 0.95 }),
+		material: scanSurface(ctx, scans, 'moss', {
+			color: [1, 1, 1],
+			tile: 1.6,
+			drift: 0.6,
+			relief: 1.5,
+			roughness: 0.8,
+		}),
 	});
 	scene.createMesh({
 		mesh: geometry.fromArrays(brookArrays()),
-		material: materials.standard({ color: '#14202c', roughness: 0.06 }),
+		material: materials.standard({ color: '#0b1012', roughness: 0.14 }),
 	});
-	const stone = materials.standard({ color: '#8c877f', roughness: 0.88 });
-	for (const { x, z, height, lean, turn } of STONES)
-		scene.createMesh({
-			mesh: geometry.box({ width: 1.2, height, depth: 0.6 }),
-			material: stone,
-			position: [x, moorHeight(x, z) + height / 2 - 0.3, z],
-			rotation: quat.fromEuler(quat.create(), lean, turn, 0, 'YXZ'),
-		});
-	return ground;
+	const stone = mossyStone(ctx, scans, {
+		color: [0.21, 0.19, 0.16],
+		tile: 1.9,
+		relief: 0.9,
+		hue: 0.25,
+		roughness: 0.75,
+		top: { scan: 'moss', color: [0.08, 0.11, 0.03], amount: 0.6 },
+	});
+	STONES.forEach(({ x, z, height, lean, turn }, k) => {
+		// Each stone is a boulder of its own, drawn out into a slab that stands on end.
+		const slab = rock(
+			60 + k,
+			5,
+			[0.84 + 0.12 * Math.sin(k * 2), 1, 0.44 + 0.07 * Math.cos(k * 3)],
+			0.11,
+		);
+		scene
+			.createMesh({
+				mesh: geometry.fromArrays(slab),
+				material: stone,
+				position: [x, moorHeight(x, z) + height * 0.42, z],
+				scale: [1, height * 0.68, 1],
+			})
+			.setRotationEuler(lean, turn, 0);
+	});
+
+	const near = { from: [-75, -75], to: [75, 75], ground: moorHeight } as const;
+	const open = (x: number, z: number) =>
+		math.smoothstep(offBrook(x, z), 2.4, 4) * math.smoothstep(Math.hypot(x, z), 3, 5);
+	standRocks(
+		ctx,
+		stone,
+		scatter({
+			...near,
+			seed: 8,
+			tries: 900,
+			chance: (x, z) => 0.12 * open(x, z),
+			size: [0.2, 1.1],
+			sink: 0.3,
+			room: 0.6,
+			lean: 0.4,
+		}),
+		{ shadows: false, reach: 90 },
+	);
+	/** The strip of the moor that holds the brook. */
+	const strip = { ...near, from: [-75, 0], to: [75, 25] } as const;
+	standRocks(
+		ctx,
+		stone,
+		scatter({
+			...strip,
+			seed: 9,
+			tries: 9000,
+			chance: (x, z) => {
+				const off = offBrook(x, z);
+				return off > 0.9 && off < 2.4 ? 0.6 : 0;
+			},
+			size: [0.1, 0.55],
+			sink: 0.25,
+			room: 0.4,
+			lean: 0.4,
+		}),
+		{ shadows: false, reach: 80 },
+	);
+	const bank = scatter({
+		...strip,
+		seed: 4,
+		tries: 11_000,
+		chance: (x, z) => {
+			const off = offBrook(x, z);
+			return off > 1.3 && off < 3.2 ? 0.35 * math.smoothstep(Math.sin(x * 0.21), -0.2, 0.4) : 0;
+		},
+		size: [0.5, 1],
+		sink: 0.05,
+		room: 0.5,
+	});
+	standReeds(ctx, sway, bank, 90);
+	const heath = (seed: number, tries: number, size: readonly [number, number], room: number) =>
+		scatter({ ...near, seed, tries, chance: (x, z) => 0.5 * open(x, z), size, room, sink: 0.08 });
+	flora.stand('azalea', heath(12, 6500, [0.35, 0.85], 1.1), {
+		shadows: false,
+		reach: 90,
+		tint: ({ yaw }) => (yaw > 3 ? [0.62, 0.55, 0.95] : [0.6, 0.75, 0.6]),
+	});
+	flora.stand('fern', heath(15, 3200, [0.4, 0.9], 1.4), {
+		shadows: false,
+		reach: 70,
+		tint: () => [1.35, 0.9, 0.6],
+	});
+	flora.stand('juniper', heath(17, 160, [0.5, 1.1], 5), { shadows: false, reach: 90 });
+	// Pale moor grass stands in clumps between the heather, and leaves the stones' ring trodden bare.
+	const grass = await createGrass(ctx, {
+		height: moorHeight,
+		area: { x: 0, z: 0, size: 130 },
+		count: 130_000,
+		blades: 12,
+		seed: 21,
+		clump: 0.85,
+		color: '#7d7a45',
+		where: (x, z) => offBrook(x, z) > 2 && Math.hypot(x, z) > 6 + Math.sin(x * 1.3 + z),
+		wind: wind.field,
+		camera,
+		swayDistance: swayDistanceFor(quality.preset),
+		drawDistance: 70,
+	});
+	return {
+		ground,
+		update() {
+			wind.update();
+			sway.update();
+			grass.setWindLayer(wind.field);
+		},
+	};
 }
