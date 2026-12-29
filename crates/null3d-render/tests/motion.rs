@@ -6,11 +6,14 @@ mod common;
 
 use common::World;
 use null3d_gpu::caps::Capabilities;
-use null3d_gpu::drawlist::{Op, permutation, template};
+use null3d_gpu::drawlist::{Op, format, permutation, template};
 use null3d_gpu::mock::MockBackend;
 use null3d_render::cpu_culled::{CpuCulledConfig, CpuCulledRenderer};
 use null3d_render::debug_view::DebugView;
-use null3d_render::frame::FrameBuilder;
+use null3d_render::frame::{CanvasOutput, FrameBuilder};
+use null3d_render::gpu_driven::RendererConfig;
+use null3d_render::output::SceneColor;
+use null3d_render::taa::Taa;
 
 type Commands = [(Op, Vec<u32>)];
 
@@ -109,4 +112,43 @@ fn webgpu_motion_tables_exist_when_the_first_use_pipelines_finish() {
             "motion must draw after its pipelines finish, late={late}"
         );
     }
+}
+
+/// The motion draws of a world with temporal anti-aliasing on and no other reader of the motion,
+/// in frames where an object moves.
+fn draws_beside_the_resolve<B: FrameBuilder>(mut world: World<B>) -> usize {
+    let mut mock = MockBackend::with_capabilities(Capabilities::MSAA_FLOAT16);
+    world.renderer.allow_motion(true, true);
+    let mut pipelines = Vec::new();
+    let object = world.objects[0];
+    let mut step = |world: &mut World<B>, frame: u32| {
+        world
+            .scene
+            .set_position(object, [-3.0 + frame as f32 * 0.1, 1.0, 0.0])
+            .unwrap();
+        let commands = world.step(&mut mock, frame == 0);
+        motion_draws(&commands, &mut pipelines)
+    };
+    let before: usize = (0..4).map(|frame| step(&mut world, frame)).sum();
+    assert_eq!(before, 0, "no pass reads the motion yet");
+    world.renderer.settings_mut().set_taa(Some(Taa::default()));
+    (4..12).map(|frame| step(&mut world, frame)).sum()
+}
+
+#[test]
+fn the_temporal_resolve_reads_the_motion_of_a_moved_object() {
+    let canvas = CanvasOutput {
+        scene_color: SceneColor::from_format(format::RGBA16_FLOAT),
+        ..CanvasOutput::default()
+    };
+    let webgpu = draws_beside_the_resolve(World::with_config(RendererConfig {
+        canvas,
+        ..RendererConfig::default()
+    }));
+    assert!(webgpu > 0, "WebGPU draws the object's motion");
+    let webgl2 = draws_beside_the_resolve(World::build(CpuCulledRenderer::new(CpuCulledConfig {
+        canvas,
+        ..CpuCulledConfig::default()
+    })));
+    assert!(webgl2 > 0, "WebGL2 draws the object's motion");
 }

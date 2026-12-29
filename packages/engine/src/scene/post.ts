@@ -1171,7 +1171,11 @@ export class Post implements ViewHolder {
 		if (given.reactive !== undefined) settings.reactive = given.reactive;
 		if (given.exposure !== undefined) settings.exposure = given.exposure !== false;
 		const feedback = Math.round(Math.min(settings.feedback, 0.99) * 1000);
-		if (this.taa && this.hdrEffects) this.shaders.need('taa');
+		if (this.taa && this.hdrEffects) {
+			this.shaders.need('taa');
+			// The resolve finds a surface that moved by itself from the motion pass's target.
+			this.shaders.need('motion');
+		}
 		this.core.check(
 			this.core.glue.setTaa(
 				this.taa ? Math.max(feedback, 1) : 0,

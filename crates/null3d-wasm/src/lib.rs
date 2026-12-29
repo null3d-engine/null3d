@@ -6040,8 +6040,9 @@ pub fn allow_motion(one_sample: bool, multisampled: bool) -> u32 {
     })
 }
 
-/// 1 when the frame's passes read the motion since the frame before, as motion blur and the motion
-/// debug view do, so that hold mode draws the frame before the held one first, else 0.
+/// 1 when the frame's passes read the motion since the frame before, as temporal anti-aliasing,
+/// motion blur and the motion debug view do, so that hold mode draws the frame before the held one
+/// first, else 0.
 #[wasm_bindgen(js_name = holdsFrameBefore)]
 pub fn holds_frame_before() -> u32 {
     value_with_engine(|e| Ok(u32::from(e.renderer.settings().motion_wanted())))

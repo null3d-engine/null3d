@@ -5281,10 +5281,10 @@ impl SceneSettings {
         Some((key, group))
     }
 
-    /// True while a pass of the frame reads the motion target: motion blur, or in development
-    /// builds the motion debug view.
+    /// True while a pass of the frame reads the motion target: temporal anti-aliasing, motion blur,
+    /// or in development builds the motion debug view.
     pub fn motion_wanted(&self) -> bool {
-        self.motion_shown() || self.motion_blur().is_some()
+        self.motion_shown() || self.taa().is_some() || self.motion_blur().is_some()
     }
 
     /// True while the motion debug view shows.
