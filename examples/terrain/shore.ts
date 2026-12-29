@@ -1,6 +1,11 @@
 // What grows and lies in the Terrain demo's valley: tufts of grass between the gravel and the slopes,
 // birches and low juniper along the shore, and boulders from the crag, which wear moss.
-import { math, type PerspectiveCamera, type SketchContext } from '@null3d/engine';
+import {
+	type InstanceBatch,
+	math,
+	type PerspectiveCamera,
+	type SketchContext,
+} from '@null3d/engine';
 import { createGrass, swayDistanceFor } from '@null3d/grass';
 import { createWind } from '@null3d/wind';
 import { loadFlora } from '../lib/flora';
@@ -28,9 +33,22 @@ export async function dressShore(
 ): Promise<() => void> {
 	const wind = createWind(ctx, { camera, box: 160, air: { speed: 3, heading: 2 } });
 	const sway = createSway(ctx, { wind, swayDistance: 60 });
+	// Low, which phones draw, does without the shrubs and the flowers. They load with the first preset
+	// above it, beside the trees where the page starts with one.
+	const { quality } = ctx;
+	let loaded: ReturnType<typeof loadFlora<'shrub' | 'flowers'>> | undefined;
+	const loadBushes = () => {
+		loaded ??= loadFlora(ctx, sway, ['shrub', 'flowers']);
+		// A load that fails starts again with the next preset.
+		loaded.catch(() => {
+			loaded = undefined;
+		});
+		return loaded;
+	};
 	const [scans, flora] = await Promise.all([
 		loadGardenScans(ctx),
-		loadFlora(ctx, sway, ['birch', 'juniper', 'shrub', 'flowers']),
+		loadFlora(ctx, sway, ['birch', 'juniper']),
+		quality.preset !== 'low' && loadBushes(),
 	]);
 	const valley = (
 		reach: number,
@@ -88,38 +106,6 @@ export async function dressShore(
 		}),
 		{ reach: 260 },
 	);
-	const shrubs = flora.stand(
-		'shrub',
-		valley(230, {
-			seed: 11,
-			tries: 7000,
-			chance: (x, z) => 0.3 * green(x, z) * groves(x, z),
-			size: [0.6, 1.2],
-			sink: 0.16,
-			room: 2.4,
-		}),
-		{ reach: 160, layers: LOW_LAYER },
-	);
-	const flowers = flora.stand(
-		'flowers',
-		valley(210, {
-			seed: 13,
-			tries: 30_000,
-			chance: (x, z) =>
-				0.5 * green(x, z) * smoothstep(noise.fbm2(x * 0.08, z * 0.08 + 9, 3), 0.02, 0.12),
-			size: [0.7, 1.2],
-			room: 0.8,
-		}),
-		{ shadows: false, reach: 45, layers: LOW_LAYER },
-	);
-	// Low, which phones draw, hides the shrubs and the flowers, and spares the shader builds they need.
-	const fit = () => {
-		const lush = ctx.quality.preset !== 'low';
-		for (const batch of [...shrubs, ...flowers]) batch.setActiveCount(lush ? batch.count : 0);
-	};
-	fit();
-	ctx.quality.onChange(fit);
-
 	const beds = await Promise.all(
 		// Four beds along the camera's circle, so the far ones cost nothing.
 		[0, 1, 2, 3].map((k) => {
@@ -148,6 +134,45 @@ export async function dressShore(
 		}),
 	);
 	for (const bed of beds) for (const batch of bed.batches) batch.setLayers(LOW_LAYER);
+	const bushes: InstanceBatch[] = [];
+	const fit = async () => {
+		for (const bed of beds) bed.setSwayDistance(swayDistanceFor(quality.preset));
+		const low = quality.preset !== 'low' && (await loadBushes());
+		if (low && bushes.length === 0) {
+			bushes.push(
+				...low.stand(
+					'shrub',
+					valley(230, {
+						seed: 11,
+						tries: 7000,
+						chance: (x, z) => 0.3 * green(x, z) * groves(x, z),
+						size: [0.6, 1.2],
+						sink: 0.16,
+						room: 2.4,
+					}),
+					{ reach: 160, layers: LOW_LAYER },
+				),
+				...low.stand(
+					'flowers',
+					valley(210, {
+						seed: 13,
+						tries: 30_000,
+						chance: (x, z) =>
+							0.5 * green(x, z) * smoothstep(noise.fbm2(x * 0.08, z * 0.08 + 9, 3), 0.02, 0.12),
+						size: [0.7, 1.2],
+						room: 0.8,
+					}),
+					{ shadows: false, reach: 45, layers: LOW_LAYER },
+				),
+			);
+		}
+		const lush = quality.preset !== 'low';
+		for (const batch of bushes) batch.setActiveCount(lush ? batch.count : 0);
+	};
+	await fit();
+	quality.onChange(() => {
+		fit().catch((error: unknown) => console.warn('The bushes did not load:', error));
+	});
 	return () => {
 		wind.update();
 		sway.update();
