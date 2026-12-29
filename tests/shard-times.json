@@ -481,15 +481,33 @@
 				"a batch draws in the frame that changes its culling, on webgpu": 20
 			},
 			"beam-steady.spec.ts": {
-				"the headlight beam holds still in the volumetric fog": 50
+				"the headlight beam holds still in the volumetric fog": 102
 			},
 			"behind-cloud.spec.ts": {
-				"a cloud glows before the sun and the moon until it is thick on compat": 264,
-				"a cloud glows before the sun and the moon until it is thick on webgl2": 222,
-				"a cloud glows before the sun and the moon until it is thick on webgpu": 270,
-				"a risen moon and sun show at every step under a clear sky": 144,
+				"a flat cloud glows before the moon until it is thick on compat": 14,
+				"a flat cloud glows before the moon until it is thick on webgl2": 7,
+				"a flat cloud glows before the moon until it is thick on webgpu": 9,
+				"a flat cloud glows before the sun until it is thick on compat": 18,
+				"a flat cloud glows before the sun until it is thick on webgl2": 10,
+				"a flat cloud glows before the sun until it is thick on webgpu": 12,
+				"a layered cloud glows before the moon until it is thick on compat": 84,
+				"a layered cloud glows before the moon until it is thick on webgl2": 57,
+				"a layered cloud glows before the moon until it is thick on webgpu": 144,
+				"a layered cloud glows before the sun until it is thick on compat": 84,
+				"a layered cloud glows before the sun until it is thick on webgl2": 90,
+				"a layered cloud glows before the sun until it is thick on webgpu": 114,
+				"a volumetric cloud glows before the moon until it is thick on compat": 11,
+				"a volumetric cloud glows before the moon until it is thick on webgl2": 10,
+				"a volumetric cloud glows before the moon until it is thick on webgpu": 15,
+				"a volumetric cloud glows before the sun until it is thick on compat": 13,
+				"a volumetric cloud glows before the sun until it is thick on webgl2": 11,
+				"a volumetric cloud glows before the sun until it is thick on webgpu": 11,
 				"the glow of the moon stays round it while the clouds drift": 156,
-				"the glow of the sun stays round it while the clouds drift": 162
+				"the glow of the sun stays round it while the clouds drift": 162,
+				"the moon shows at every step as it rises into the night under a clear sky": 35,
+				"the moon shows at every step as it sets toward morning under a clear sky": 38,
+				"the sun shows at every step as it rises under a clear sky": 45,
+				"the sun shows at every step as it sets under a clear sky": 56
 			},
 			"bloom-steady.spec.ts": {
 				"a growing bright disc keeps more of its light, up to all of it, on compat": 10,
@@ -2503,7 +2521,7 @@
 				"demo-ocean on webgpu": 9,
 				"demo-particles on compat": 13,
 				"demo-particles on webgl2": 65,
-				"demo-particles on webgpu": 58,
+				"demo-particles on webgpu": 137,
 				"demo-picking on compat": 18,
 				"demo-picking on webgl2": 9,
 				"demo-picking on webgpu": 22,
@@ -3942,21 +3960,48 @@
 				"impostor-depth: ?vertex-textures=off draws the flat card path on compat": 8,
 				"impostor-depth: ?vertex-textures=off draws the flat card path on webgl2": 5,
 				"impostor-depth: ?vertex-textures=off draws the flat card path on webgpu": 12,
-				"impostor-depth: a block shows in front of a crown and hides inside it on compat": 60,
-				"impostor-depth: a block shows in front of a crown and hides inside it on webgl2": 60,
-				"impostor-depth: a block shows in front of a crown and hides inside it on webgpu": 156,
-				"impostor-depth: a lamp shades cards as it shades their meshes on compat": 126,
-				"impostor-depth: a lamp shades cards as it shades their meshes on webgl2": 108,
-				"impostor-depth: a lamp shades cards as it shades their meshes on webgpu": 252,
+				"impostor-depth: a block shows in front of a crown and hides inside it at the high and above views on compat": 29,
+				"impostor-depth: a block shows in front of a crown and hides inside it at the high and above views on webgl2": 17,
+				"impostor-depth: a block shows in front of a crown and hides inside it at the high and above views on webgpu": 57,
+				"impostor-depth: a block shows in front of a crown and hides inside it at the level and climbing views on compat": 25,
+				"impostor-depth: a block shows in front of a crown and hides inside it at the level and climbing views on webgl2": 14,
+				"impostor-depth: a block shows in front of a crown and hides inside it at the level and climbing views on webgpu": 54,
+				"impostor-depth: a block shows in front of a crown and hides inside it at the near and edge views on compat": 26,
+				"impostor-depth: a block shows in front of a crown and hides inside it at the near and edge views on webgl2": 17,
+				"impostor-depth: a block shows in front of a crown and hides inside it at the near and edge views on webgpu": 60,
 				"impostor-depth: a mirror shows the crowns as it shows their meshes on compat": 24,
 				"impostor-depth: a mirror shows the crowns as it shows their meshes on webgl2": 15,
 				"impostor-depth: a mirror shows the crowns as it shows their meshes on webgpu": 45,
-				"impostor-depth: crowns that meet cut each other as their meshes do on compat": 42,
-				"impostor-depth: crowns that meet cut each other as their meshes do on webgl2": 25,
-				"impostor-depth: crowns that meet cut each other as their meshes do on webgpu": 66,
-				"impostor-depth: the depth pass and the color pass keep the same pixels on compat": 37,
-				"impostor-depth: the depth pass and the color pass keep the same pixels on webgl2": 39,
-				"impostor-depth: the depth pass and the color pass keep the same pixels on webgpu": 88
+				"impostor-depth: a point lamp shades cards as it shades their meshes at the climbing view on compat": 16,
+				"impostor-depth: a point lamp shades cards as it shades their meshes at the climbing view on webgl2": 18,
+				"impostor-depth: a point lamp shades cards as it shades their meshes at the climbing view on webgpu": 47,
+				"impostor-depth: a point lamp shades cards as it shades their meshes at the high view on compat": 15,
+				"impostor-depth: a point lamp shades cards as it shades their meshes at the high view on webgl2": 19,
+				"impostor-depth: a point lamp shades cards as it shades their meshes at the high view on webgpu": 38,
+				"impostor-depth: a point lamp shades cards as it shades their meshes at the level view on compat": 13,
+				"impostor-depth: a point lamp shades cards as it shades their meshes at the level view on webgl2": 21,
+				"impostor-depth: a point lamp shades cards as it shades their meshes at the level view on webgpu": 37,
+				"impostor-depth: a spot lamp shades cards as it shades their meshes at the climbing view on compat": 32,
+				"impostor-depth: a spot lamp shades cards as it shades their meshes at the climbing view on webgl2": 19,
+				"impostor-depth: a spot lamp shades cards as it shades their meshes at the climbing view on webgpu": 46,
+				"impostor-depth: a spot lamp shades cards as it shades their meshes at the high view on compat": 26,
+				"impostor-depth: a spot lamp shades cards as it shades their meshes at the high view on webgl2": 19,
+				"impostor-depth: a spot lamp shades cards as it shades their meshes at the high view on webgpu": 32,
+				"impostor-depth: a spot lamp shades cards as it shades their meshes at the level view on compat": 25,
+				"impostor-depth: a spot lamp shades cards as it shades their meshes at the level view on webgl2": 18,
+				"impostor-depth: a spot lamp shades cards as it shades their meshes at the level view on webgpu": 29,
+				"impostor-depth: crowns that meet cut each other as their meshes do at the above, near and edge views on compat": 22,
+				"impostor-depth: crowns that meet cut each other as their meshes do at the above, near and edge views on webgl2": 14,
+				"impostor-depth: crowns that meet cut each other as their meshes do at the above, near and edge views on webgpu": 34,
+				"impostor-depth: crowns that meet cut each other as their meshes do at the level, climbing and high views on compat": 16,
+				"impostor-depth: crowns that meet cut each other as their meshes do at the level, climbing and high views on webgl2": 17,
+				"impostor-depth: crowns that meet cut each other as their meshes do at the level, climbing and high views on webgpu": 32,
+				"impostor-depth: the depth pass and the color pass keep the same pixels at the above, near and edge views on compat": 21,
+				"impostor-depth: the depth pass and the color pass keep the same pixels at the above, near and edge views on webgl2": 12,
+				"impostor-depth: the depth pass and the color pass keep the same pixels at the above, near and edge views on webgpu": 45,
+				"impostor-depth: the depth pass and the color pass keep the same pixels at the level, climbing and high views on compat": 21,
+				"impostor-depth: the depth pass and the color pass keep the same pixels at the level, climbing and high views on webgl2": 16,
+				"impostor-depth: the depth pass and the color pass keep the same pixels at the level, climbing and high views on webgpu": 44
 			},
 			"impostor-handover-strip.spec.ts": {
 				"the hand-over strip keeps every crown pixel through the band": 0,
@@ -3964,9 +4009,15 @@
 				"the turned band hands over to cards whose crowns match their turn": 0
 			},
 			"impostor-leaf-light.spec.ts": {
-				"impostor-leaf-light: a card glows against the sun as its mesh does on compat": 45,
-				"impostor-leaf-light: a card glows against the sun as its mesh does on webgl2": 42,
-				"impostor-leaf-light: a card glows against the sun as its mesh does on webgpu": 78
+				"impostor-leaf-light: a card glows against the sun as its mesh does with the sun at the side on compat": 18,
+				"impostor-leaf-light: a card glows against the sun as its mesh does with the sun at the side on webgl2": 17,
+				"impostor-leaf-light: a card glows against the sun as its mesh does with the sun at the side on webgpu": 34,
+				"impostor-leaf-light: a card glows against the sun as its mesh does with the sun behind the tree on compat": 18,
+				"impostor-leaf-light: a card glows against the sun as its mesh does with the sun behind the tree on webgl2": 13,
+				"impostor-leaf-light: a card glows against the sun as its mesh does with the sun behind the tree on webgpu": 31,
+				"impostor-leaf-light: a card glows against the sun as its mesh does with the sun behind the viewer on compat": 19,
+				"impostor-leaf-light: a card glows against the sun as its mesh does with the sun behind the viewer on webgl2": 16,
+				"impostor-leaf-light: a card glows against the sun as its mesh does with the sun behind the viewer on webgpu": 36
 			},
 			"impostor-normal-rule.spec.ts": {
 				"impostor-normal-rule: a leaf turns about and a solid part is mirrored on compat": 14,
@@ -4364,7 +4415,7 @@
 				"the shade of a pale corner turns warm in the ambient light on compat": 30,
 				"the shade of a pale corner turns warm in the ambient light on webgl2": 25,
 				"the shade of a pale corner turns warm in the ambient light on webgpu": 30,
-				"the shade of a pale corner turns warm in the room light on compat": 30,
+				"the shade of a pale corner turns warm in the room light on compat": 66,
 				"the shade of a pale corner turns warm in the room light on webgl2": 25,
 				"the shade of a pale corner turns warm in the room light on webgpu": 66,
 				"the shade of small cracks holds in the sun's light on compat": 30,
@@ -4377,7 +4428,7 @@
 				"the sun keeps the surface's normal and follows a diffuse normal on webgl2": 25,
 				"the sun keeps the surface's normal and follows a diffuse normal on webgpu": 30,
 				"the warm shade lights no reflection and no leaf from behind on compat": 66,
-				"the warm shade lights no reflection and no leaf from behind on webgl2": 25,
+				"the warm shade lights no reflection and no leaf from behind on webgl2": 59,
 				"the warm shade lights no reflection and no leaf from behind on webgpu": 78
 			},
 			"lighting-cost.spec.ts": {
@@ -4529,10 +4580,10 @@
 				"a local light close to a curved surface shadows only itself, the first other cases, on webgpu": 72
 			},
 			"local-shadow-near-other-b-webgl2.spec.ts": {
-				"a local light close to a curved surface shadows only itself, the last other cases, on webgl2": 20
+				"a local light close to a curved surface shadows only itself, the last other cases, on webgl2": 50
 			},
 			"local-shadow-near-other-b-webgpu-compat.spec.ts": {
-				"a local light close to a curved surface shadows only itself, the last other cases, on webgpu-compat": 37
+				"a local light close to a curved surface shadows only itself, the last other cases, on webgpu-compat": 84
 			},
 			"local-shadow-near-other-b-webgpu.spec.ts": {
 				"a local light close to a curved surface shadows only itself, the last other cases, on webgpu": 84
