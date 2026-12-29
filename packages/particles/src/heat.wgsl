@@ -136,12 +136,11 @@ fn effect(input: EffectInput) -> vec4f {
     let angle = bent_a.xy + bent_b.xy + bent_c.xy;
     // Where the line meets the air that bends it most. Weak air round the eye then leaves a thing
     // before a fire guarded.
-    var entry = way_c.x;
-    if bent_a.z == most {
-        entry = way_a.x;
-    } else if bent_b.z == most {
-        entry = way_b.x;
-    }
+    // Of equal airs, the farther one counts, which guards more.
+    var entry = 0.0;
+    if bent_a.z == most { entry = max(entry, way_a.x); }
+    if bent_b.z == most { entry = max(entry, way_b.x); }
+    if bent_c.z == most { entry = max(entry, way_c.x); }
     entry *= line.w;
     // A thing that stands before the hot air keeps its place and its smooth edge. So a pixel beside
     // it keeps its own color.

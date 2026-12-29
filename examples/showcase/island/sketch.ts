@@ -1014,7 +1014,7 @@ export default defineSketch(
 				poolwater?.update();
 			},
 			onLateUpdate(dt) {
-				shimmer?.update(stage.mood === 'Studio' ? undefined : stage.hours);
+				shimmer?.update(dt, stage.mood === 'Studio' ? undefined : stage.hours);
 				sound.update(dt);
 			},
 		};

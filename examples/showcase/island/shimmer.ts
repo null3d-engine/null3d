@@ -5,9 +5,12 @@ import { createHeatShimmer, type HotAir } from '@null3d/particles';
 import { HOURS } from '../../lib/stage';
 import { valueAt } from './hours';
 
-/** The hot air, in meters: over the squares and the quay, and over the roofs of the hill. */
-const HOT_AIR: readonly HotAir[] = [
-	{ position: [-85, 8, 200], size: [260, 5, 200] },
+/**
+ * The hot air, in meters. The low box starts at the quay's paving and reaches over the square, so a
+ * visitor looks along it. The high one lies over the roofs of the hill.
+ */
+export const HOT_AIR: readonly HotAir[] = [
+	{ position: [-85, 1.5, 210], size: [260, 11.5, 220] },
 	{ position: [-85, 15, 190], size: [200, 8, 160] },
 ];
 /** The distance from the camera under which the air stays still, in meters. */
@@ -35,12 +38,24 @@ export function shimmerAt(hours: number, preset: QualityPreset): number {
 	return valueAt(HEAT, hours) * SHARE[preset];
 }
 
-/** Makes the town's hot air. Call `update` in each frame with the hour, or with none for no sun. */
+/** The seconds in which the air warms or cools fully after a pick of another time of day. */
+const EASE = 2;
+
+/**
+ * Makes the town's hot air. Call `update` in each frame with the frame's seconds and the hour, or no
+ * hour for no sun. The first call takes the hour's strength at once.
+ */
 export function createIslandShimmer(ctx: SketchContext, camera: PerspectiveCamera) {
 	const shimmer = createHeatShimmer(ctx, camera, { air: HOT_AIR, start: START });
+	let strength = Number.NaN;
 	return {
-		update(hours: number | undefined): void {
-			shimmer.update(hours === undefined ? 0 : shimmerAt(hours, ctx.quality.preset));
+		update(dt: number, hours?: number): void {
+			const { preset } = ctx.quality;
+			const wanted = hours === undefined ? 0 : shimmerAt(hours, preset);
+			// The studio and a fall to Low take the pass away at once.
+			if (Number.isNaN(strength) || hours === undefined || SHARE[preset] === 0) strength = wanted;
+			else strength += Math.max(-dt / EASE, Math.min(dt / EASE, wanted - strength));
+			shimmer.update(strength);
 		},
 	};
 }
