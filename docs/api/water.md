@@ -146,7 +146,7 @@ the bed at a point, and the current there.
 | `mesh` | `{ step, across, cell, reach }` | 2, 16, 2 and 1.36 | The meters between two cross sections along a river, the sections across it, a lake's grid cell, and how far past a river's half width its mesh reaches as a factor |
 | `bed` | `'scene'` or `'shape'` | `'scene'` | Where the surface reads the depth of the bed: the copy of the scene's depth behind each pixel, or the depth that each shape describes |
 | `material` | The standard material values | None | The surface's material, such as its volume's tint. The surface works its own thickness and transmission out, so it takes no value for those |
-| `camera` | A `Camera` | None | The camera that the reflection follows. While it moves or turns, the reflection draws in every frame, so a moving view shows no mirror of an older one; a still camera keeps the cadence above. While the canvas shows this camera and all of the water lies outside its view, the reflection does not draw. Without one, the cadence holds whatever the view does |
+| `camera` | A `Camera` | None | The camera that the reflection follows. While it moves or turns, the reflection draws in every frame, so a moving view shows no mirror of an older one; a still camera keeps the cadence above. While the canvas shows this camera and all of the water lies outside its view, the reflection does not draw. For a camera under a parent, the reflection draws at any view. Without one, the cadence holds whatever the view does |
 | `wind` | A wind field's `texture`, `size`, `air` and `steadyAt` | None | The wind that lifts a long, low swell on the surface and shifts its crest. The surface works the air out once for each vertex. A field without `steadyAt` throws an error |
 | `windRipple` | A number from 0 | 0 | The slope that the wind raises in short crests of its own, at a feature of a few tenths of a meter. At 0 the surface's waves run with their clocks alone |
 | `rain` | A number from 0 to 1 | 0 | How hard rain falls on the surface. Each drop rings the surface where it lands. 0 draws no rings and costs nothing |
@@ -263,7 +263,7 @@ While it is off, the surface skips the rings' work.
 `createWater` returns an object. Call `update()` once in each frame, after the wind's `update()` and after the camera moves. A camera
 that jumps to the water later in the frame shows one picture with an old reflection.
 
-It follows the camera, so the reflection draws in every frame while the view moves or turns. It applies the lowest quality tier's reflection cadence, and passes the wind field's gusts to the surface. [The API reference](reference/water.md#water) lists every member.
+It follows the camera, so the reflection draws in every frame while the view moves or turns. A camera under a parent works too, one frame behind it. It applies the lowest quality tier's reflection cadence, and passes the wind field's gusts to the surface. [The API reference](reference/water.md#water) lists every member.
 
 `surfaceHeight` and `currentAt` use the body that the point lies over, so a boat, a leaf or a
 swimmer floats and drifts with the water under it. Where a river meets a lake, `currentAt` gives the
@@ -350,7 +350,8 @@ The package's [underwater.ts](https://github.com/null3d-engine/null3d/blob/main/
 
 Call `update(air, caustics)` in each frame with the light of the air at the horizon and the light of
 the caustics. The view reads the sketch's time from the context that made it, so the waterline
-follows the surface. The surface seen from below shows the world above through a window overhead,
+follows the surface. Call it after the camera moves. A camera under a parent, such as one on a boat,
+works too, one frame behind it. The surface seen from below shows the world above through a window overhead,
 and turns the light back past that window's edge.
 
 With `mirror`, that turned-back light shows the bed and the stones. The effect finds them in the
@@ -609,7 +610,7 @@ make another.
 
 ### The ocean object
 
-`createOcean` returns an object. Call `update()` once in each frame, after the camera moves. It moves the mesh about the camera, and follows it for the reflection's cadence, which draws in every frame while the view moves. [The API reference](reference/water.md#ocean) lists every member.
+`createOcean` returns an object. Call `update()` once in each frame, after the camera moves. It moves the mesh about the camera, and follows it for the reflection's cadence, which draws in every frame while the view moves. It follows a camera under a parent, such as one on a boat, one frame behind. [The API reference](reference/water.md#ocean) lists every member.
 
 `heightAt(x, z)` gives the sea's height at a world place, in meters, at the sketch time. The sketch's thread transforms each band five times a second and blends between by the heights and their speeds. So a read in every frame costs little, and the height never jumps. It stays within one to two millimeters of the bands' exact sum. `update()` works out the next heights ahead, one band in a frame, while a page reads. A boat or a camera floats by reading `heightAt`. A mesh that follows the camera keeps fine waves
 near the eye and spends its vertices far away.

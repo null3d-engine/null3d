@@ -472,6 +472,9 @@ describe('the view from under the water', () => {
 		const asked: number[] = [];
 		const waves = [0, 0, 0];
 		let covered = 1;
+		/** What carries the camera, whose world getters then give these. */
+		let boat: object | null = null;
+		const world = { place: [0, 0, 0], turn: [0, 0, 0, 1] };
 		const effects: { uniforms: Record<string, unknown> }[] = [];
 		const set: Record<string, unknown> = {};
 		const water = {
@@ -490,6 +493,7 @@ describe('the view from under the water', () => {
 			fov: 50,
 			near: 0.1,
 			lensShift: [0, 0],
+			getParent: () => boat,
 			getPosition(out: { [index: number]: number }) {
 				out[0] = 3;
 				out[1] = height;
@@ -501,6 +505,8 @@ describe('the view from under the water', () => {
 				out[2] = 0;
 				out[3] = Math.cos(turn / 2);
 			},
+			getWorldPosition: (out: number[]) => Object.assign(out, world.place),
+			getWorldQuaternion: (out: number[]) => Object.assign(out, world.turn),
 		} as unknown as PerspectiveCamera;
 		const post = {
 			addEffect: (options: { uniforms: Record<string, unknown> }) => {
@@ -534,6 +540,11 @@ describe('the view from under the water', () => {
 			},
 			cover(next: boolean) {
 				covered = next ? 1 : 0;
+			},
+			/** Puts the camera on a boat, at a place and a turn in the world. */
+			carry(place: number[], turn: number[]) {
+				boat = {};
+				Object.assign(world, { place, turn });
 			},
 			removed: () => removed,
 		};
@@ -630,6 +641,23 @@ describe('the view from under the water', () => {
 		beside.cover(false);
 		beside.view.update([1, 1, 1], [1, 1, 1]);
 		expect(beside.removed()).toBe(1);
+	});
+
+	it('takes the world place and turn of a camera that a parent carries', () => {
+		// On its boat the camera stands at 8 m and looks down minus z. The boat takes it under water.
+		const { view, asked, effects, set, carry, removed } = viewAt(8);
+		const half = Math.SQRT1_2;
+		carry([40, 0.5, 60], [0, half, 0, half]);
+		for (let frame = 0; frame < 2; frame++) view.update([1, 1, 1], [1, 1, 1]);
+		expect(asked).toEqual([40, 60, 40, 60]);
+		expect(effects).toHaveLength(1);
+		expect(Array.from(set.eye as number[])).toEqual([40, 0.5, 60]);
+		const back = set.back as number[];
+		for (const [k, want] of [1, 0, 0].entries()) expect(back[k]).toBeCloseTo(want, 6);
+		// The boat rises, and the view from under the water goes with it.
+		carry([40, 9, 60], [0, half, 0, half]);
+		view.update([1, 1, 1], [1, 1, 1]);
+		expect(removed()).toBe(1);
 	});
 
 	it('turns the camera’s axes with it in every frame, and its lens when it zooms', () => {

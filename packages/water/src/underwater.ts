@@ -12,6 +12,7 @@ import {
 	type SketchContext,
 	vec3,
 } from '@null3d/engine';
+import { cameraPlace, cameraTurn } from './camera-world';
 import { startWaterMath, waterMath } from './math-wasm';
 import underwaterShader from './underwater.wgsl';
 import type { Water } from './water';
@@ -79,6 +80,7 @@ export interface Underwater {
 	/**
 	 * Turns the effect on while the camera is under the water's surface at the sketch's time, and
 	 * fits it to the frame's light. A camera that no body of water covers stands in air at any height.
+	 * It follows a camera under a parent, such as one on a boat, one frame behind.
 	 */
 	update(
 		air: readonly [red: number, green: number, blue: number],
@@ -145,7 +147,7 @@ export function createUnderwater(
 	let lens = 0;
 	return {
 		update(air, light) {
-			camera.getPosition(eye);
+			cameraPlace(camera, eye);
 			place[0] = eye[0] as number;
 			place[1] = eye[2] as number;
 			place[2] = time.now;
@@ -157,7 +159,7 @@ export function createUnderwater(
 				effect = null;
 				return;
 			}
-			camera.getRotation(turn);
+			cameraTurn(camera, turn);
 			const math = waterMath();
 			if (math) {
 				math.underwaterFrame(turn, air, light, color, out);

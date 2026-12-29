@@ -88,6 +88,11 @@ of the Creek's own.
 the same long waves and the same current, and the effect shows only near or under the surface. It keeps the
 Creek's per-pixel test, wobble, caustics and absorption.
 
+**A camera on a boat.** The underwater view, the sea's mesh and the reflection's cadence read where the
+camera stands in the world. The engine's world getters give the frame before. So only a camera under a
+parent takes them, and its water follows one frame behind. Any other camera gives its own place at
+once.
+
 **The Creek.** It draws its water through the add-on, and `water.ts` and `underwater.ts` are gone.
 Its bisect switches keep working: `without=water` leaves the water out, and `reflect=always` and
 `reflection-scale` set the reflection's cadence and its size. The three differences that once kept
@@ -452,7 +457,8 @@ view of its `camera` in every frame, and gives the mirror no frame while every b
 
 - The room round the view grows with the camera's last turn and move, and the frame that brings the
   water back draws the mirror at once. No picture shows an old mirror.
-- A camera with no perspective, with a shifted lens or under a parent keeps the mirror drawing.
+- A camera with no perspective, with a shifted lens or under a parent keeps the mirror drawing. The
+  place of a camera under a parent is known one frame late, and the test needs this frame's.
 - The sea has no such test. Its box was in view in each of 492 frames of the tour. A test for a sea
   hidden behind houses would need an answer from the GPU, and that comes some frames late.
 

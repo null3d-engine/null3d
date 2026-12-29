@@ -17,6 +17,7 @@ import { absorption } from './absorption';
 import bandsFallbackShader from './bands.fallback.wgsl';
 import bandsShader from './bands.wgsl';
 import { cadenceRow, REFLECT_EVERY_MAX, REFLECT_MS, reflectionCadence } from './cadence';
+import { cameraPlace } from './camera-world';
 import fftFallbackShader from './fft.fallback.wgsl';
 import fftShader from './fft.wgsl';
 import oceanShader from './ocean.wgsl';
@@ -141,6 +142,7 @@ export interface Ocean {
 	 * Moves the sea's mesh about the camera, and draws the reflection in every frame while that
 	 * camera moves or turns. While a page reads `heightAt`, it also works out one band's next
 	 * heights ahead. Call once in each frame, after the camera moves and before the engine draws.
+	 * It follows a camera under a parent, such as one on a boat, one frame behind.
 	 */
 	update(): void;
 	/**
@@ -424,7 +426,7 @@ export function createOcean(ctx: SketchContext, options: OceanOptions): Ocean {
 		update() {
 			now[0] = ctx.time.now;
 			heights?.prepare(now);
-			camera.getPosition(eye);
+			cameraPlace(camera, eye);
 			mesh.setPosition(eye[0], level, eye[2]);
 			// The lowest quality tier draws the reflection in every 16th frame at rest, and gives the
 			// budget back when it leaves. The host calls a feature only when a setting changes, so the

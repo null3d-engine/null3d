@@ -35,6 +35,8 @@ function fakeContext(start: QualityPreset = 'medium') {
 	/** The values that each call of a material's `set` gave it. */
 	const materialSets: Record<string, unknown>[] = [];
 	const meshes: MeshArrays[] = [];
+	/** The places that the add-on moved an object to. */
+	const moves: number[][] = [];
 	/** The meshes that the add-on made and has not destroyed, and how many objects draw each. */
 	const held = new Map<unknown, number>();
 	/** The textures that the add-on made and has not destroyed. */
@@ -96,7 +98,7 @@ function fakeContext(start: QualityPreset = 'medium') {
 				// The sea moves its mesh about the camera, and hides it on request.
 				return {
 					destroy: () => held.set(mesh, (held.get(mesh) as number) - 1),
-					setPosition() {},
+					setPosition: (...place: number[]) => void moves.push(place),
 					setRenderOrder() {},
 					setVisible() {},
 				};
@@ -163,6 +165,7 @@ function fakeContext(start: QualityPreset = 'medium') {
 		shaderOptions,
 		materialSets,
 		meshes,
+		moves,
 		held,
 		textures,
 		/** The cadence and switch calls that the add-on made. */
@@ -191,7 +194,7 @@ function fakeContext(start: QualityPreset = 'medium') {
 	};
 }
 
-/** A camera at a place and a turn, which a test moves and turns. */
+/** A camera at a place and a turn, which a test moves and turns, and a boat may carry. */
 function fakeCamera(): {
 	readonly isOrthographic: boolean;
 	setParent(next: unknown): void;
@@ -200,11 +203,15 @@ function fakeCamera(): {
 	readonly fov: number;
 	getPosition(out: { [index: number]: number }): void;
 	getRotation(out: { [index: number]: number }): void;
+	getWorldPosition(out: { [index: number]: number }): void;
+	getWorldQuaternion(out: { [index: number]: number }): void;
+	carry(x: number, y: number, z: number, yaw: number): void;
 	to(x: number, y: number, z: number): void;
 	turnTo(yaw: number): void;
 } {
 	const place = [0, 1, 0];
 	const turn = [0, 0, 0, 1];
+	const world = { place: [0, 1, 0], turn: [0, 0, 0, 1] };
 	let parent: unknown = null;
 	return {
 		setParent(next: unknown) {
@@ -219,6 +226,14 @@ function fakeCamera(): {
 		},
 		getRotation(out) {
 			for (let k = 0; k < 4; k++) out[k] = turn[k] as number;
+		},
+		getWorldPosition: (out) => void Object.assign(out, world.place),
+		getWorldQuaternion: (out) => void Object.assign(out, world.turn),
+		/** Moves and turns the boat, and so the camera's place in the world alone. */
+		carry(x, y, z, yaw) {
+			parent = {};
+			world.place = [x, y, z];
+			world.turn = [0, Math.sin(yaw / 2), 0, Math.cos(yaw / 2)];
 		},
 		to(x, y, z) {
 			place[0] = x;
@@ -491,6 +506,48 @@ describe('the reflection cadence', () => {
 		context.step(1);
 		ocean.update();
 		expect(context.passEvery.at(-1)?.[1]).toBe(4);
+		ocean.destroy();
+	});
+
+	it('draws the reflection in every frame while a boat carries or turns the camera', () => {
+		const context = fakeContext('low');
+		const camera = fakeCamera();
+		camera.carry(5, 1, 20, 0);
+		const options = { camera: camera as unknown as Camera };
+		const last = () => context.passEvery.at(-1)?.[1];
+		for (const water of [
+			waterOn(context, options),
+			createOcean(context.ctx as unknown as SketchContext, options),
+		]) {
+			water.update();
+			water.update();
+			expect(last()).toBe(2);
+			// The camera stands still on its boat, and the boat moves, then turns, then rests.
+			camera.carry(6, 1, 20, 0);
+			water.update();
+			expect(last()).toBe(1);
+			camera.carry(6, 1, 20, 0.3);
+			water.update();
+			expect(last()).toBe(1);
+			water.update();
+			expect(last()).toBe(2);
+			water.destroy();
+		}
+	});
+
+	it('keeps the sea’s mesh about a camera that a boat carries', () => {
+		const context = fakeContext();
+		const camera = fakeCamera();
+		const ocean = createOcean(context.ctx as unknown as SketchContext, {
+			camera: camera as unknown as Camera,
+			level: 2,
+		});
+		camera.to(3, 5, 4);
+		ocean.update();
+		expect(context.moves.at(-1)).toEqual([3, 2, 4]);
+		camera.carry(9000, 5, -7000, 0);
+		ocean.update();
+		expect(context.moves.at(-1)).toEqual([9000, 2, -7000]);
 		ocean.destroy();
 	});
 
