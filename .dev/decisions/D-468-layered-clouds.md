@@ -3,7 +3,9 @@
 Status: decided and built. The physical sky takes an opt-in `clouds` option of up to four layers.
 
 High and Ultra march the layers out to 60 km and draw each layer past that as a plane. Low and
-Medium draw every layer as a plane. A scene that does not set `clouds` draws as before.
+Medium draw every layer as a plane. A scene that does not set `clouds` draws the clouds of the five
+flat keys. [D-582](D-582-heaped-clouds.md) sets the clouds' surface, their light and the march's
+steps, so the cost and grain figures here come from the march before it.
 
 Summary: The layered clouds settle within 1.7 levels of a 256-frame reference on WebGPU and WebGL2.
 Their fine detail at soft edges tracks the reference within 1% on both paths.
@@ -24,8 +26,8 @@ WebGL2. A scene that does not ask for them must draw and cost as before.
 
 The owner set four rules:
 
-- The layers are opt-in. A scene that does not set them keeps today's clouds and keys. Its pictures
-  do not move and its cost does not change.
+- The layers are opt-in. A scene that does not set them keeps the five flat keys. The two kinds of
+  cloud share one noise field, and one technique for their surface.
 - Medium keeps the flat layer. No light volumetric tier draws on Medium. Low and Medium draw each
   layer as a flat plane at its height.
 - The layers may cost more GPU time on High than today's clouds. The design estimated 3 to 5 ms. The
@@ -109,10 +111,9 @@ fade is tighter and the density's ramp firmer, so the crowns and their shadowed 
 reference's scale. One extra hash per density sample carries the cluster, and the demo shows the
 value as a Variety control.
 
-The density's edge reads the field once more, at half the detail's frequency, and subtracts that
-from the density. The detailed march only takes this read, so the surface breaks into rounded heaps
-about the reference's lobe size while the light march keeps its smooth edge and soft shadows. The
-read costs about half a millisecond over open sky.
+The density's edge reads the field once more, at half the detail's frequency, so the surface breaks
+into rounded heaps. The nearest three reads of the light march take these heaps too, and the far ones
+keep a smooth edge and soft shadows.
 
 The coverage field slides along its own vertical axis as the towers' clock runs, so the banks and
 the dark band are born, thicken and thin over a clip instead of only drifting. The detail texture
@@ -122,15 +123,11 @@ body. A local updraft and a height shear were tried and removed: at the demo's s
 texture offsets across the field and smeared the detail into diagonal bands. The finer light march
 was removed too: it deepened the crevices only slightly and added cost to every lit sample.
 
-The march itself no longer dithers its starts. Each step reads the density at both of its ends
-and, where the step is long, in its middle, so a thin sheet that lies wholly inside a step is
-integrated by Simpson's rule instead of lost. Where a ray first enters a body a secant and eight
-bisections place the start of the density's ramp before a few short steps integrate the soft edge.
-A slab that the clouds leave translucent is read in four shorter pieces, within a per-ray budget,
-because a ray that grazes a surface stays in the edge for many steps; the light of each piece is
-read at its entry. The noise takes the pixel's full footprint. The layered march takes three steps
-per setting, up to a cap of the finest reference's count, because a fixed grid must find the thin
-sheets and the gaps between lobes that a per-frame start used to average in. The history keeps as
+The march does not dither its starts. Each step reads the density at both of its ends
+and, where the step is long, in its middle. Where a ray enters a body, five halvings place its
+surface. No step passes the floor or the top of a layer, so a thin sheet is never jumped over. The
+noise takes the pixel's full footprint. The layered march takes up to twelve steps per setting on a
+long ray, because it must find the thin sheets and the gaps between lobes. The history keeps as
 few frames while the clouds evolve as a turn keeps, since a long average trails a changing lobe.
 Against the reference's several times finer march the layered sky differs by up to three levels,
 which its edge detail matches, where the flat keys keep their two. The small residual that remains
@@ -161,9 +158,6 @@ dithers, and the layered march shows its steps only as streaks at the edges of f
 body's base grows from nothing over a short height above the floor, which the billows make uneven,
 so a low cloud ends softly and the base stays flat.
 
-A scene that does not set `clouds` draws its clouds as before. Its pictures and its cost do not
-move.
-
 The picture tests `clouds-layers`, `clouds-layers-sea`, `clouds-layers-planes` and
 `clouds-layers-planes-ground` keep the new clouds' pictures. The `demo-sea-of-cloud` picture changes
 with the demo's camera, grade, layers and tower model, so its reference is redrawn with theirs.
@@ -188,7 +182,7 @@ with the demo's camera, grade, layers and tower model, so its reference is redra
   change places with the sun 1.3 to 3.3 degrees down, later the higher the point. Each then gives
   about a thousandth of the sun's light at sunset, so the change does not show. A march toward the
   sun alone reads the cloud below a point at night, and moonlight then shines through the thickest
-  cloud. The light march stops at an optical depth of 12 and counts no more than that. A lower stop
+  cloud. The light march stops at an optical depth of 60 and counts no more than that. A lower stop
   shows as a hard line inside a cloud: the light that scatters many times is still bright at a depth
   of 4, and a march that stops there counts less cloud than its neighbor that goes one long step
   further. The march spreads its six reads, three past 40 km, over the light's way through the layer
@@ -215,11 +209,10 @@ with the demo's camera, grade, layers and tower model, so its reference is redra
   side instead, which lights it at night. The glow of the sunset's side stays out. Its red light
   reaches only the lowest air by then, and it turns dark clouds red a second time. The march holds
   every pixel's start still, so no frame-to-frame pattern shows, and it places each soft edge where
-  the field puts it: a refined crossing of the density's ramp, then short lit steps across the edge.
-  The crossing takes a secant and eight halvings. With two halvings the edge lies tens of metres
-  off, and a low sun that lights only the lowest metres of a base draws ragged specks there. Finer
-  steps of the light march and a more exact height of each point were tried too, and the specks
-  stayed. A step that stays translucent is subdivided, so a ray that grazes a surface does not band.
+  the field puts it: a refined crossing of the density's ramp. The crossing takes five halvings of a
+  short step. With two halvings the edge lies tens of metres off, and a low sun that lights only the
+  lowest metres of a base draws ragged specks there. Finer steps of the light march and a more exact
+  height of each point were tried too, and the specks stayed.
   `tests/image/cloud-light.spec.ts` counts the jumps between places six pixels apart. It finds 24
   on WebGPU, 44 in compatibility mode and 29 on WebGL2 on the noon deck, over 220 with the lower
   stop and over 1,800 with the fixed lengths. It finds at most 235 under a sun on the horizon, and

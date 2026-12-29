@@ -61,7 +61,7 @@ const TOWER_COVER: f32 = 0.05;
 struct Ceiling {
     /// The part of the sky that they hide, from 0 to 1.
     hides: f32,
-    /// Their mean optical depth straight up where they are, as the sky draws them.
+    /// Their mean optical depth straight up where they are, as their settings give it.
     depth: f32,
 }
 
@@ -141,7 +141,7 @@ fn towers_of(layer: &CloudLayer, height: f32, up: f32) -> Ceiling {
     Ceiling::of(hides * (1.0 - (-depth).exp()), hides * depth)
 }
 
-/// The optical depth straight up of a whole cloud of `layer`, as the sky draws it.
+/// The optical depth straight up of a whole cloud of `layer`, as its settings give it.
 fn full_depth(layer: &CloudLayer) -> f32 {
     if layer.thickness > 0.0 {
         layer.density * EXTINCTION_PER_DENSITY * layer.thickness * 1e-3

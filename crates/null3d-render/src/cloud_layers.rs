@@ -15,9 +15,9 @@
 /// The most layers.
 pub const MOST_LAYERS: usize = 4;
 
-/// The extinction of a layer at a density of 1, per kilometre: 0.012 per metre. A body hundreds of
-/// metres deep stands opaque, while a march's steps of a few hundred metres still find its thin
-/// edges.
+/// The extinction of a layer at a density of 1, per kilometre: 0.012 per metre. The shadows and the
+/// light under the clouds count it. The march shows the eye a multiple of it, so that a cloud has a
+/// surface.
 pub(crate) const EXTINCTION_PER_DENSITY: f32 = 12.0;
 
 /// The farthest that the layered clouds draw along a ray, in kilometres, as the shaders' march
@@ -423,7 +423,8 @@ impl LayerUniform {
             weather: [
                 wrap(at[0] * weather + seed * 3.0),
                 wrap(at[1] * weather + seed * 5.0),
-                wrap(-rise * DETAIL_RISE * texels * DETAIL_SCALE),
+                // The largest heaps read the detail at half its scale, so it repeats over two periods.
+                (-rise * DETAIL_RISE * texels * DETAIL_SCALE).rem_euclid(2.0 * FIELD_SIZE) as f32,
                 (time * f64::from(layers.growth) / f64::from(layer.lifetime.max(1.0))) as f32,
             ],
         }
@@ -553,5 +554,23 @@ mod tests {
         low.layers[0].top = 100.0;
         let block = LayersUniform::of(&low, 0.0, 1.0, [0.0, 3.0, 0.0]);
         assert_eq!(block.layers[0].heights[2], block.layers[0].heights[1]);
+    }
+
+    #[test]
+    fn the_detail_rises_without_a_jump_for_the_heaps_at_half_its_scale() {
+        let mut one = layers();
+        one.boil = 4.0;
+        let half = |time| {
+            let rise = LayersUniform::of(&one, time, 1.0, [0.0; 3]).layers[0].weather[2];
+            f64::from(rise) * 0.5
+        };
+        let mut last = half(0.0);
+        for second in 1..2000 {
+            let now = half(second as f32);
+            let apart = (now - last).rem_euclid(FIELD_SIZE);
+            let step = apart.min(FIELD_SIZE - apart);
+            assert!(step < 4.0, "the heaps jump {step} texels at {second} s");
+            last = now;
+        }
     }
 }

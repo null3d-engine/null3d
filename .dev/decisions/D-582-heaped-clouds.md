@@ -1,0 +1,108 @@
+# D-582: The volumetric clouds are heaps of round lumps with solid bodies
+
+Status: decided and built, for the clouds of the five flat keys and for the layered clouds, on every
+preset that marches them. The GPU time on real hardware is not measured yet.
+
+Summary: The noise field holds round lumps, and the marches use them to build heads with dark folds
+between them. The bodies are 5 and 4 times as dense to the eye as to their shadows. In six test
+views, the layered march reads the noise 1 to 35% less often than the even march before it. The
+march of the flat keys reads it about three times as often, because it also marches toward the
+light and takes short steps close to a cloud.
+
+## Question
+
+How do the volumetric clouds on High and Ultra get crisp, heaped surfaces, clear light and shade, and
+strong color, on WebGPU and WebGL2, without a new texture or a new setting?
+
+## Rule
+
+- The clouds of the flat keys and the layered clouds share one technique and one noise field.
+- Low and Medium keep their pictures. They draw the flat layer or the layers' planes, which use no
+  noise field.
+- The settings keep their names, ranges and meaning.
+- A cloud of a given depth keeps the strength of its shadow.
+- The march shows no rings and no steps, and its grain goes as the history averages the frames.
+
+## Data
+
+The figures come from the WebGL2 shader, compiled for the CPU and drawn at 480 x 270 with 32 steps.
+They count work and compare pictures. They are not GPU times.
+
+Reads of the noise field for each pixel of the layered clouds:
+
+| View | Even march | This march |
+| --- | --- | --- |
+| Near a tower | 145 | 106 |
+| Over a deck from 3 km up | 381 | 249 |
+| From the ground | 133 | 106 |
+| The Sea of Cloud demo at sunset | 434 | 373 |
+| The demo at 16:30 | 363 | 341 |
+| The demo at noon | 326 | 323 |
+
+Against a march of 384 steps, the demo at 16:30 is off by a mean of 1.1 levels of 255 at 16 steps,
+0.8 at 32 and at 48, and 0.7 at 64.
+
+The clouds of the flat keys read the noise 91 to 111 times for each pixel at a cover of 0.4 and 0.5,
+against 24 to 36 before. A still view reuses its history, so it does not pay this in every frame.
+Three views at 384 x 216 give the grain of one march, the root mean square against 48 marches with
+other starts:
+
+| March of the flat keys | Grain, levels of 255 |
+| --- | --- |
+| Before, with blurred clouds | 0.1 to 0.2 |
+| Round lumps with even steps | 4.3 to 6.9 |
+| Round lumps with the chosen steps | 1.1 to 1.3 |
+
+The share of the sky that the flat keys' clouds hide, at a density of 0.5:
+
+| Cover | Height of the view | Before | Now |
+| --- | --- | --- | --- |
+| 0.4 | 64 degrees | 0.25 | 0.24 |
+| 0.4 | 17 degrees | 0.43 | 0.42 |
+| 0.4 | 6 degrees | 0.76 | 0.62 |
+| 0.6 | 64 degrees | 0.73 | 0.71 |
+| 0.6 | 6 degrees | 0.98 | 0.98 |
+
+Their mean shadow is a fifth to a quarter shallower at covers of 0.4 to 0.6, because round heaps
+hold less cloud than the flat pattern does.
+
+## Decision
+
+- **The field.** Two of its four channels hold lumps: the height of the highest of many overlapping
+  balls, one in each cell of a grid. That gives round heads with sharp creases. The other two
+  channels, the shape and the coverage, stay smooth noise. The field keeps its size and format.
+- **The surface.** A cloud's body comes from the smooth channels. Large lumps swell from it, then
+  smaller ones. A lump swells only where a body is near, so no ball floats loose. The layered clouds
+  add a third size near the camera, where a pixel can show it.
+- **The body.** The eye sees a denser cloud than the shadow map and the ground's light do. A solid
+  cloud shows its surface, where a thin one shows a blur of its whole depth. The shadows keep the
+  settings' own density, so a cloud of the same depth casts the same shadow. A thin marched cloud
+  therefore shades less than it hides.
+- **The layered march.** Outside the clouds, a step is as long as the noise takes at the least to
+  reach a cloud. A step that ends inside a cloud is halved five times to find the surface. Behind it,
+  each step takes about the same depth of cloud, and later steps take more. No step passes the floor
+  or the top of a layer, or climbs through more than a fifth of a body. A sheet 80 m deep then draws
+  whole from 16 steps on, where the march before it missed part of it even at 48.
+- **The flat keys' march.** Its steps through clear air are short close to a cloud and long far from
+  one. Three halvings find the surface. Steps of one length drop thin lumps between two reads, and
+  each pixel then drops others.
+- **Near full cover.** A layer's body gets a core that no lump can cut, from a cover of 0.85 up, so a
+  cover of 1 closes the sky.
+- **A tower's side.** The body's own round top blends into the side of the tower. The side is
+  otherwise a smooth wall that no lump can move, because the noise crosses its whole range there
+  within 40 m.
+- **The light.** One read close to each point sees every size of lump, so each lump shades the fold
+  beside it. A read straight above dims the sky's light in folds and under overhangs. The flat keys'
+  clouds take two reads toward each light in place of a shade that only grew along the view.
+- **The flat keys' sizes.** The banks of cloud keep the flat layer's sizes. The clouds in a bank are a
+  third as wide, about as wide as the slab is deep. A cloud as wide as its bank fills the view as a
+  haze.
+- **The demo.** The day's grade of Sea of Cloud keeps a low floor and most of the color. A high floor
+  washes out the light and shade of the clouds.
+
+## Consequences
+
+- Every picture with volumetric clouds changes, in the view, in reflections and in the sky's
+  environment map.
+- The figures of [D-466](D-466-cloud-grain.md) and [D-468](D-468-layered-clouds.md) for cost and
+  grain come from the marches before this one.

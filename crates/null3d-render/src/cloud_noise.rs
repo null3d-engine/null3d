@@ -8,9 +8,13 @@
 //! Each voxel holds four numbers, from 0 to 1:
 //!
 //! - red: the shape of a cloud, two octaves of value noise of the lowest frequency;
-//! - green: the detail that breaks its edge;
-//! - blue: billows, shaped so their middle is full and their edges thin;
+//! - green: small round lumps, which break its edge;
+//! - blue: larger round lumps, the billows that heap up on its body;
 //! - alpha: the coverage across the sky, at the lowest frequency of all.
+//!
+//! The lumps are balls packed close together: the noise at a place is the height of the highest ball
+//! there. The balls meet in sharp creases, so a cloud's surface swells outward in round heads with
+//! dark folds between them, as a cumulus does. A smooth noise gives soft waves instead.
 //!
 //! The field has a mip level for every halving of its side, down to one voxel. Each voxel of a
 //! level averages the eight voxels under it, so the march reads the level whose voxels match the
@@ -155,6 +159,38 @@ fn halve(texels: &[u8], side: u32) -> Vec<u8> {
     out
 }
 
+/// The mean height of [`Lumps`], whatever the count of its balls: what the balls' spread of places
+/// and radii gives.
+const LUMPS_MEAN: f32 = 0.732;
+
+/// A channel of the field made of lumps: the balls across a side of the larger octave, whose share
+/// of the sum is [`LARGE_SHARE`], and of the smaller, which stands twice as close. Then the mean that
+/// the channel holds and how far it spreads the sum's distance from the lumps' own mean.
+struct Heads {
+    balls: u32,
+    mean: f32,
+    spread: f32,
+    seed: u32,
+}
+
+/// The larger octave's share of a channel of lumps.
+const LARGE_SHARE: f32 = 0.65;
+
+/// The small lumps that break a cloud's edge, and the billows. Their means are what the march's
+/// coverage counts on, so a sky keeps its share of cloud.
+const DETAIL: Heads = Heads {
+    balls: 16,
+    mean: 0.5,
+    spread: 1.3,
+    seed: 0xc2b2_ae35,
+};
+const BILLOWS: Heads = Heads {
+    balls: 12,
+    mean: 0.668,
+    spread: 1.2,
+    seed: 0x1656_67b1,
+};
+
 /// Fills `texels` with the field's four noises, in the layout of the texture's rows.
 pub(crate) fn fill(texels: &mut [u8]) {
     for z in 0..SIZE {
@@ -163,13 +199,67 @@ pub(crate) fn fill(texels: &mut [u8]) {
                 let at = ((z * SIZE * SIZE + y * SIZE + x) * 4) as usize;
                 let p = [x as f32, y as f32, z as f32];
                 let shape = value(p, 8.0, 0x9e37_79b9) * 0.65 + value(p, 16.0, 0x85eb_ca6b) * 0.35;
-                let detail = value(p, 32.0, 0xc2b2_ae35) * 0.6 + value(p, 64.0, 0x27d4_eb2f) * 0.4;
-                let billow = 1.0 - (2.0 * value(p, 12.0, 0x1656_67b1) - 1.0).abs();
-                let cover = cover_at(p);
                 texels[at] = (shape * 255.0) as u8;
-                texels[at + 1] = (detail * 255.0) as u8;
-                texels[at + 2] = (billow * 255.0) as u8;
-                texels[at + 3] = (cover * 255.0) as u8;
+                texels[at + 3] = (cover_at(p) * 255.0) as u8;
+            }
+        }
+    }
+    let mut large = vec![0f32; texels.len() / 4];
+    let mut small = large.clone();
+    for (channel, heads) in [(1, DETAIL), (2, BILLOWS)] {
+        lumps(&mut large, heads.balls, heads.seed);
+        lumps(&mut small, heads.balls * 2, !heads.seed);
+        for ((texel, large), small) in texels
+            .as_chunks_mut::<4>()
+            .0
+            .iter_mut()
+            .zip(&large)
+            .zip(&small)
+        {
+            let height = lerp(*small, *large, LARGE_SHARE) - LUMPS_MEAN;
+            // The conversion to a byte also holds a value past the ends of the range at the ends.
+            texel[channel] = ((height * heads.spread + heads.mean) * 255.0) as u8;
+        }
+    }
+}
+
+/// Fills `heights` with the height, from 0 to 1, of round lumps over the field's voxels: one ball
+/// stands at a random place in each of `balls` cells along each side, and a voxel takes the highest
+/// ball over it. A ball reaches about a cell from its middle, so neighbours overlap and hardly any
+/// place lies outside all of them. The balls near an edge go on at the edge across, so the noise
+/// repeats. Each ball writes the voxels it covers, which costs far less than a search for the
+/// nearest balls at every voxel.
+#[inline(never)]
+fn lumps(heights: &mut [f32], balls: u32, seed: u32) {
+    let cell = SIZE as f32 / balls as f32;
+    let last = SIZE as i32 - 1;
+    heights.fill(0.0);
+    for index in 0..balls * balls * balls {
+        let at = [
+            index % balls,
+            index / balls % balls,
+            index / (balls * balls),
+        ]
+        .map(|k| k as i32);
+        let random = |salt: u32| hash(at[0], at[1], at[2], seed ^ salt);
+        let middle = [
+            (at[0] as f32 + random(0)) * cell,
+            (at[1] as f32 + random(0x5bd1_e995)) * cell,
+            (at[2] as f32 + random(0x1b87_3593)) * cell,
+        ];
+        let radius = (0.85 + 0.4 * random(0xe654_6b64)) * cell;
+        let from = middle.map(|m| (m - radius).ceil() as i32);
+        let to = middle.map(|m| (m + radius).floor() as i32);
+        let square = |k: i32, axis: usize| (k as f32 - middle[axis]) * (k as f32 - middle[axis]);
+        for z in from[2]..=to[2] {
+            for y in from[1]..=to[1] {
+                let row = ((z & last) * SIZE as i32 + (y & last)) * SIZE as i32;
+                let off = square(z, 2) + square(y, 1);
+                for x in from[0]..=to[0] {
+                    let height = 1.0 - (off + square(x, 0)) / (radius * radius);
+                    let voxel = &mut heights[(row + (x & last)) as usize];
+                    *voxel = voxel.max(height);
+                }
             }
         }
     }
@@ -273,6 +363,46 @@ mod tests {
             total += level.len();
         }
         assert_eq!(total, BYTES);
+    }
+
+    /// The heights of lumps of `balls` balls across a side.
+    fn lumps_of(balls: u32) -> Vec<f32> {
+        let mut heights = vec![0f32; (SIZE * SIZE * SIZE) as usize];
+        lumps(&mut heights, balls, 7);
+        heights
+    }
+
+    #[test]
+    fn the_lumps_keep_one_mean_and_leave_hardly_any_gap() {
+        for balls in [12, 16, 24, 32] {
+            let heights = lumps_of(balls);
+            let count = heights.len() as f32;
+            let mean = heights.iter().sum::<f32>() / count;
+            assert!(
+                (mean - LUMPS_MEAN).abs() < 0.01,
+                "{balls} balls across a side have a mean of {mean}"
+            );
+            let gaps = heights.iter().filter(|&&h| h <= 0.0).count() as f32 / count;
+            assert!(gaps < 0.002, "{balls} balls leave {gaps} of the field bare");
+        }
+    }
+
+    #[test]
+    fn the_lumps_go_on_across_the_edges() {
+        // Neighbours across the wrap differ no more than neighbours inside the field do.
+        let heights = lumps_of(12);
+        let side = SIZE as usize;
+        let step = |a: usize, b: usize| {
+            let steps = (0..side * side)
+                .map(|row| (heights[row * side + a] - heights[row * side + b]).abs());
+            steps.sum::<f32>() / (side * side) as f32
+        };
+        let inside = step(side / 2, side / 2 + 1);
+        let across = step(side - 1, 0);
+        assert!(
+            across < inside * 1.3,
+            "the step across the edge is {across}, and {inside} inside"
+        );
     }
 
     #[test]

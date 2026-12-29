@@ -14,7 +14,7 @@
 #import null3d::atmosphere::{cloud_glow, cloud_horizon_fade, cloud_slant}
 #import null3d::atmosphere::{CLOUD_GLOW_ENDS, CLOUD_GLOW_NEAR}
 #import null3d::cloud_volume::{CLOUD_OPAQUE, CLOUD_REFLECTANCE, CloudField, CloudLight}
-#import null3d::cloud_volume::{cloud_march, cloud_start}
+#import null3d::cloud_volume::{cloud_gathered, cloud_march, cloud_start}
 #import null3d::cloud_volume::{cloud_accumulate, cloud_footprint, cloud_kept, cloud_marches}
 #import null3d::cloud_volume::{cloud_nears_light, cloud_ray, cloud_stored}
 
@@ -79,7 +79,7 @@ fn clouds_toward(direction: vec3f, steps: u32, start: f32, footprint: f32) -> ve
         sun_light * (LIT_SHARE * reflectance),
         values.moon.xyz,
         moon_light * (LIT_SHARE * reflectance),
-        sky_view(vec3f(0.0, 1.0, 0.0)) * reflectance,
+        cloud_gathered(sky_view(vec3f(0.0, 1.0, 0.0))) * reflectance,
         select(CLOUD_OPAQUE, CLOUD_GLOW_ENDS, toward),
     );
     let field =
