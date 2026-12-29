@@ -8,7 +8,7 @@ summary: "The rendering techniques of the AAA look, grouped, with when to use it
 
 Read this guide when you start a scene that must look like the best current games. It lists the engine's techniques, when a scene needs each one, and the setting that turns it on.
 
-These techniques are not optional. Apply every one whose subject your scene contains, wherever the engine and the device can run it. Only a quality preset or the engine's quality control turns one off, while the scene runs, when the measured frame rate requires it.
+These techniques are not optional. Apply every one whose subject your scene contains, wherever the engine and the device can run it. Only the engine turns one off while the scene runs, through a lower preset or the [frame-budget governor](../concepts/quality-presets.md#the-frame-budget-governor). By default the governor runs on phones and tablets, and not on desktops.
 
 Many of them are off until you ask, because the engine does not know what your scene contains.
 

@@ -52,6 +52,35 @@ Run the pass on a development build first, because its console names faults that
 
 A check that changes the picture needs a look at the picture too. Compare the views before and after, and keep the change only when the scene still looks right.
 
+### Find what a slow view costs
+
+When the GPU is the slow side, a few effects usually make most of the cost. They differ from scene to scene, and an effect that looks costly can cost almost nothing. So measure each one before you change it:
+
+1. Hold the camera still on one slow view. Turn the governor off with `quality.set({ governor: false })`, so every reading draws the same settings.
+2. Take a first reading with `engine.measure(5)`.
+3. Change one setting, read again, and put the setting back. Do this for each effect in the view.
+4. Repeat the first reading at the end. If it moved, something else changed during the run, so discard the readings and start again.
+
+Compare two figures of each reading, because each one can mislead:
+
+- `intervalMs` is the time between frames. A display shows a frame only at its own refresh steps, so a small saving may not show here.
+- The sum of the times in `gpuPassMs` is the GPU's work, pass by pass. Passes that overlap count twice in the sum, and a pass that draws in some frames only moves it. WebGL2 gives no times for each pass.
+
+Do not lower the resolution in place of this search. A scene with one effect that costs too much can miss its frame rate at half the resolution too.
+
+### What to look at first
+
+These parts of a picture often cost the most GPU time. Lower the setting a step before you think of turning an effect off, and compare the pictures. [Quality preset tables](../concepts/quality-preset-tables.md#settings-of-each-preset) gives each preset's values.
+
+| Look at | What controls its cost |
+| --- | --- |
+| Soft shadow edges, from a sun with an `angularSize` | `softShadowSamples`, the samples that blend each edge ([Soft edges](../concepts/shadows.md#soft-edges-that-follow-the-distance)) |
+| The sun's shadow maps | The number of cascades, their size and how often the far ones draw ([Shadows](#shadows)) |
+| Volumetric clouds | `cloudSteps`, the steps of each ray through the clouds. 0 draws a flat layer instead |
+| A planar mirror, such as water | The mirror's size: `reflectionScale`, as a quality setting or as the water's own option. The mirror draws the scene a second time, with its lights, shadows and sky, so its size is a strong control. The water's `layers` leave out what the mirror need not show ([Water](../api/water.md)) |
+| Layers of cut-out plants | `cardThinning`. A higher value thins the leaf cards of plants nearer the camera ([Leaf cards](../concepts/lod.md#leaf-cards)) |
+| Anti-aliasing over dense plants | The `antialias` option of `createEngine`. `'msaa'` draws 4 samples in each pixel. `'fxaa'` draws one, and breaks lines thinner than a pixel ([Anti-aliasing](../concepts/quality-presets.md#anti-aliasing)) |
+
 ## Measure
 
 For a quick look while the scene runs, add `?stats` to the page's address, or call `debug.stats(true)` in the sketch ([overlay.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/debug/overlay.ts)). The overlay's header shows the frame rate. Its card shows each thread's CPU time and the GPU's time against the engine's target frame rate, with your code apart from the engine's work. It also shows memory, draw calls, triangles and objects drawn, and what holds the frame rate back ([Stats overlay and frame measurement](../api/stats.md#stats-overlay-and-frame-figures)).
@@ -528,7 +557,8 @@ Each shadow cascade that draws in a frame costs a pass over its casters, and its
 [What shadows cost](../concepts/shadows.md#what-shadows-cost) gives the figures.
 
 - Mark only the objects whose shadows matter as casters, with `castShadows`.
-- Use fewer cascades, a shorter shadow distance, or a higher `farCascadeInterval`, so the far cascades draw less often.
+- Use fewer cascades, a smaller map or a shorter shadow distance.
+- Raise `farCascadeInterval`, so the far cascades draw less often. This saves time where the far casters stand still. A far cascade with a moving caster still draws before its turn, unless `followMovingCasters` is off ([Update rates](../concepts/shadows.md#update-rates)).
 - Give shadows only to the spot and point lights that need them, and keep their ranges short. A moving caster near a point light draws the tiles of the cube faces that it touches, one to three of six.
 
 Where the governor runs, by default on phones and tablets, it lowers the far cascades' rate and the shadow filter when frames run long, after the render scale ([The frame-budget governor](../concepts/quality-presets.md#the-frame-budget-governor)).
@@ -579,7 +609,9 @@ On WebGL2, every preset draws the prepass. On Apple GPUs, a depth prepass restor
 
 On Android phones it kept their frame rates. [Quality presets](../concepts/quality-presets.md#the-depth-prepass) gives the figures.
 
-On WebGPU, every preset leaves it off. In the S2 benchmark in Chrome on a MacBook Pro, the prepass raised WebGPU's GPU time per frame from 0.28 ms to 0.40 ms. It doubled the draw calls, from 101 to 201. S2's trees hide few others, and their shading is cheap.
+On WebGPU, every preset leaves it off. Ambient occlusion, contact shadows, bounce light and screen-space reflections read its depth, so the engine still draws it while one of them runs. Where surfaces overlap, as in dense plants, the prepass then pays for itself. If you turn off every effect that needs it, the opaque pass can take longer than before.
+
+Where little overlaps, it only adds work. In the S2 benchmark in Chrome on a MacBook Pro, the prepass raised WebGPU's GPU time per frame from 0.28 ms to 0.40 ms. It doubled the draw calls, from 101 to 201. S2's trees hide few others, and their shading is cheap.
 
 The `depthPrepass` option of `createEngine` replaces the preset's choice on either path. Measure your own scene with `?prepass=on` and `?prepass=off`, and compare `gpuMs`. `debug.view('overdraw')` shows where many surfaces cover one pixel, in development builds ([Debug drawing and views](../api/debug.md)).
 

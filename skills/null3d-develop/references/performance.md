@@ -113,6 +113,28 @@ Read three frame rates together:
 
 The lower of `presentedFps` and `completedFps` is the rate users see. The engine lets at most two frames wait on the GPU. When the GPU is the bottleneck, both rates fall below `refreshHz` together, and `gpuLatencyMs` stays near two frame intervals. When the sketch or the engine's CPU work is the bottleneck, the busiest thread's `cpuMs` is near the frame interval instead.
 
+### Find what a slow view costs
+
+When the GPU is the slow side, a few effects usually make most of the cost. They differ from scene to scene, and an effect that looks costly can cost almost nothing. Measure before you change one:
+
+1. Hold the camera still on one slow view, with `quality.set({ governor: false })`.
+2. Read `engine.measure(5)`. Change one setting, read again, put it back, and go on to the next.
+3. Repeat the first reading at the end. If it moved, discard the run.
+4. Compare `intervalMs` and the sum of `gpuPassMs`. The display's refresh steps hide a small saving in the first. Passes that overlap, or that draw in some frames only, mislead in the second.
+
+Look at these first. Lower a setting a step before you think of turning an effect off, and compare the pictures:
+
+| Look at | What controls its cost |
+| --- | --- |
+| Soft shadow edges of a sun with an `angularSize` | `softShadowSamples` |
+| The sun's shadow maps | `cascades`, `mapSize` and `distance` in the light's `shadow` options. A higher `farCascadeInterval` helps where far casters stand still; a moving one draws its cascade before its turn while `followMovingCasters` is on |
+| Volumetric clouds | `cloudSteps`; 0 draws a flat layer |
+| A planar mirror, such as water | `reflectionScale`, as a quality setting or the water's own option, and the water's `layers`. The mirror draws the scene a second time, with its lights, shadows and sky, so its size is a strong control |
+| Layers of cut-out plants | A higher `cardThinning` thins leaf cards nearer the camera |
+| Anti-aliasing over dense plants | The `antialias` option of `createEngine`: `'msaa'` draws 4 samples a pixel, `'fxaa'` one, which breaks lines thinner than a pixel |
+
+A lower resolution does not replace this search. With one effect that costs too much, a scene can miss its rate at half the resolution too.
+
 ## 4. Symptoms, causes and fixes
 
 | Symptom in `engine.measure` | Likely cause | Fix |
@@ -129,7 +151,7 @@ The lower of `presentedFps` and `completedFps` is the rate users see. The engine
 | The GPU keeps drawing a scene that holds still, so a phone stays warm | Something changes every frame, or the view cannot blend: bloom, outlines, automatic or local exposure, screen-space reflections, temporal anti-aliasing, volumetric fog, particles, custom effects or materials, a material with `toneMapped: false`, the physical sky, sharpening, or a canvas that keeps its alpha | Stop per-frame changes once nothing moves; a still view without those blends into a sharper picture and stops drawing after about a second (`concepts/post-processing`) |
 | `rebuilds` above zero during play, with upload and replay spikes in the same frames | Objects, meshes, materials or batches created, destroyed or changed during play: each such frame rebuilds the draw tables and uploads the matrices of the new and moved batches. On WebGL2 it uploads every matrix | Create during setup; hide and show with `setVisible` and pool with `setActiveCount`, which do not rebuild (`guides/performance`) |
 | High "replay" or draw calls | Too many mesh and material combinations | Share materials; keep textures to a few power-of-two sizes, as `bunx @null3d/cli assets optimize` does; merge small static meshes offline |
-| GPU time high, CPU low | Pixels or shader cost | Lower `maxPixelRatio`; cheaper materials; fewer shadowed lights; avoid large transparent areas |
+| GPU time high, CPU low | A few costly effects, pixels or shader cost | Find the costly effects first (section 3); then cheaper materials, fewer shadowed lights, no large transparent areas, and a lower `maxPixelRatio` |
 | High "cull" or "record" with many blended objects | Every frame culls and sorts each view's blended objects on the job workers, and on WebGPU writes each visible one's data | Use `alphaMode: 'mask'` for cut-out shapes, which draw with the opaque objects; keep `'blend'` for what must show through; put blended particles in one instance batch with one material, which draws in few calls when nothing crosses it (`concepts/materials`) |
 | Hitch when something new appears, or it appears a moment late | A rebuild (`rebuilds` above zero), or a pipeline build (`pipelines` above zero) | Create materials and objects during loading; create a later stage hidden, `await scene.warmUp()`, then show it |
 | Hitch while loading during play | Uploads and decoding | Load before play, or stream smaller files; the per-frame upload budget spreads uploads, and `quality.set({ uploadBytesPerFrame })` lowers it |
@@ -257,7 +279,7 @@ With the depth prepass, each camera view first draws the depth of its opaque obj
 
 On WebGL2, every preset turns it on. On Apple GPUs, a depth prepass restores early rejection of hidden pixels in WebGL2. In the S4 benchmark on an iPad, the prepass took WebGL2 from 38 to 60 frames per second on Low. On Medium it went from 17 to 37. Android phones kept their frame rates with it. Do not turn it off on WebGL2 unless you measure the scene on an iPhone or iPad.
 
-On WebGPU, every preset leaves it off: the GPU removes hidden surfaces itself, so the prepass only adds work. S2 is a benchmark scene with little overdraw. In Chrome on a MacBook Pro, the prepass raised its GPU time per frame on WebGPU from 0.28 ms to 0.40 ms. Turn it on there with `createEngine({ depthPrepass: true })` only after you compare the scene's GPU time with `?prepass=on` and `?prepass=off`.
+On WebGPU, every preset leaves it off, and the engine still draws it while ambient occlusion, contact shadows, bounce light or screen-space reflections run, as they read its depth. Where surfaces overlap, as in dense plants, it then pays for itself: with all of those effects off, the opaque pass can take longer. Where little overlaps, it only adds work. In S2, a benchmark scene with little overdraw, it raised the GPU time on a MacBook Pro from 0.28 ms to 0.40 ms. Turn it on there with `createEngine({ depthPrepass: true })` only after you compare the scene's GPU time with `?prepass=on` and `?prepass=off`.
 
 Two opaque surfaces at exactly the same depth show the one drawn last with the prepass, and the one drawn first without it. The engine chooses the draw order, so an exact tie has no defined winner, and it may differ between GPU paths. Give overlapping surfaces, such as decals, a depth bias. Engine docs: `concepts/quality-presets`.
 

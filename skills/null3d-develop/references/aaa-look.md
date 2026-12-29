@@ -1,6 +1,6 @@
 # Techniques for the AAA look
 
-These techniques are not optional. Apply every one whose subject the scene contains, wherever the engine and the device can run it. Only a quality preset or the engine's quality control turns one off, at runtime, when the measured frame rate requires it.
+These techniques are not optional. Apply every one whose subject the scene contains, wherever the engine and the device can run it. Only the engine turns one off at runtime, through a lower preset or the frame-budget governor. By default the governor runs on phones and tablets, and not on desktops.
 
 Each table gives when to use a technique and its setting. The engine docs page `guides/aaa-look` has the same list with links and a start sketch. Read this file before you build a new scene, and after a port.
 

@@ -427,7 +427,7 @@ WebGL2 draws the prepass because of Apple GPUs. On them, a depth prepass restore
 
 The images stay the same.
 
-On Android phones that ran S4, WebGL2 kept its frame rate with the prepass, and its CPU time did not change. On WebGPU the GPU removes hidden surfaces itself, so the prepass only adds work. On the same iPad it added about 4 ms per frame to S4 on Medium.
+On Android phones that ran S4, WebGL2 kept its frame rate with the prepass, and its CPU time did not change. On WebGPU, the iPad's GPU removes hidden surfaces itself, so the prepass only added work there: about 4 ms per frame to S4 on Medium. In a scene whose costly surfaces overlap, it can [pay for itself](../guides/performance.md#the-depth-prepass) on WebGPU too.
 
 Both GPU paths draw the prepass, and it gives the same image as a frame without it. The opaque pass shades a pixel only where its depth equals the prepass's depth exactly.
 
