@@ -121,7 +121,7 @@ export interface RainOptions {
 	 */
 	seed?: number;
 	/**
-	 * The roofs that no rain falls under. The four nearest the camera keep their ground dry in each
+	 * The roofs that no rain falls under. The four nearest the 32 m square under the camera keep their ground dry in each
 	 * frame, so the count costs nothing on the GPU. A scene without roofs draws a shader without
 	 * them.
 	 */

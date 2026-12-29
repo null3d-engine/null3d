@@ -1,6 +1,6 @@
 // The places that a roof keeps dry. A scene lists its roofs as flat rectangles, each with the height
 // of its top, and everything below a roof is dry down to the ground. The four roofs nearest the
-// camera go to the shader, since the rain falls only near the camera, so a city of roofs costs a
+// square under the camera go to the shader, since the rain falls only near the camera, so a city of roofs costs a
 // pixel no more than four do. A table made at the start holds the four roofs of each square of the
 // ground, so a frame looks them up and never walks the list. The shader compares each roof's edges with the pixel's own place, so
 // the dry ground has a sharp edge at any size.
@@ -33,7 +33,7 @@ export interface DryPlaces {
 		readonly south: Four;
 		readonly tops: Four;
 	};
-	/** Takes the roofs nearest `eye`. True when that changed the uniforms. It allocates nothing. */
+	/** Takes the roofs nearest the square that holds `eye`. True when that changed the uniforms. It allocates nothing. */
 	follow(eye: ArrayLike<number>): boolean;
 }
 

@@ -2,7 +2,7 @@
 
 Status: decided. Built: the `roofs` option of the weather add-on's rain.
 
-Summary: A scene gives its rain the roofs as flat rectangles with a height. The add-on hands the four nearest the camera to the rain's shader, which draws no drop below them. A scene without roofs draws the shader without the test.
+Summary: A scene gives its rain the roofs as flat rectangles with a height. The add-on hands the four nearest the 32 m square under the camera to the rain's shader, which draws no drop below them. A scene without roofs draws the shader without the test.
 
 ## Question
 
