@@ -79,7 +79,8 @@ for (const gpu of ['webgpu', 'compat', 'webgl2'])
 		const sky = (page: Page, query: string) =>
 			pixels(page, gpu, steps, query + keys, (red, _, blue) => blue / Math.max(red, 1e-3));
 		// The software GPU checks the first cloud of the four on each scene, with fewer steps.
-		const clouds = SOFTWARE_GPU ? CLOUDS.slice(0, 1) : CLOUDS;
+		// The software GPU has time for one. The third leaves the most gaps when a rule is missing.
+		const clouds = SOFTWARE_GPU ? CLOUDS.slice(2, 3) : CLOUDS;
 		testInOwnBrowser(
 			`a cover of 1 leaves no gap in the sky of ${way} on ${gpu}`,
 			async ({ page }) => {
