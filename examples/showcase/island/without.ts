@@ -1,5 +1,5 @@
 // The parts of the scene that a cost run leaves out, by the address's `?without=`.
-import type { SketchContext } from '@null3d/engine';
+import type { InstanceBatch, Mesh, SketchContext } from '@null3d/engine';
 
 /**
  * The parts that `?without=` takes, with commas between them:
@@ -27,18 +27,31 @@ export function partsWithout(words: string | null): ReadonlySet<Part> {
 	return out;
 }
 
-/** The parts of a scene that draw. */
-type Drawn = { setVisible(visible: boolean): void };
+/** Takes a call away from one object, so the scene's own later use of it changes nothing. */
+const ignore = <T extends object>(drawn: T, call: keyof T): void => {
+	Object.defineProperty(drawn, call, { value: () => {} });
+};
 
-const hidden = <T extends Drawn>(drawn: T): T => {
-	drawn.setVisible(false);
-	return drawn;
+/**
+ * Leaves a mesh or a batch out of every view: the camera's, the shadow maps' and the mirror's. It
+ * stays out when the scene sets its layers or its row count afterwards, as the island does for the
+ * plants that the sea's mirror leaves out and for the lamps.
+ */
+const leaveOut = (drawn: Mesh | InstanceBatch): void => {
+	if ('setVisible' in drawn) {
+		drawn.setVisible(false);
+		ignore(drawn, 'setVisible');
+		return;
+	}
+	// A batch has no visibility of its own. One on no layer draws in no view.
+	drawn.setLayers(0);
+	ignore(drawn, 'setLayers');
 };
 
 /**
  * The context to build a part with. A part that the address leaves out builds as always, so nothing
- * that reads it changes, and each mesh and batch of it stays hidden. Every other part gets the
- * sketch's own context.
+ * that reads it changes, and no mesh or batch of it draws. Every other part gets the sketch's own
+ * context.
  */
 export function contextOf(
 	ctx: SketchContext,
@@ -52,10 +65,18 @@ export function contextOf(
 			if (typeof value !== 'function') return value;
 			const call = value.bind(own);
 			if (key === 'createMesh' || key === 'createInstances')
-				return (...given: unknown[]) => hidden(call(...given));
-			// The grass on WebGPU: copies whose places a compute pass writes.
+				return (...given: unknown[]) => {
+					const drawn = call(...given);
+					leaveOut(drawn);
+					return drawn;
+				};
+			// The grass on WebGPU: copies whose places a compute pass writes. A mesh or a batch places them.
 			if (key === 'addComputeInstances')
-				return async (...given: unknown[]) => hidden(await call(...given));
+				return async (...given: unknown[]) => {
+					const drawn = await call(...given);
+					leaveOut(drawn.object);
+					return drawn;
+				};
 			return call;
 		},
 	});
