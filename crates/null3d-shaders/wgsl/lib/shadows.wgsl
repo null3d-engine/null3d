@@ -1123,7 +1123,7 @@ fn light_shadow(
     let intensity = (params.w - floor(params.w)) * 2.0;
 #ifdef SUN_JOIN
     let angular = lamp_soft_angular(first);
-    if angular > 0.0 && shadows.tiles.kernel.w > 0.5 {
+    if angular > 0.0 && shadows.tiles.kernel.w >= 1.0 {
         // A material that casts both faces passes no triangle normal, so its plane takes the
         // mesh's normal instead.
         let plane_normal = select(mesh_normal, face_normal, dot(face_normal, face_normal) > 1e-6);

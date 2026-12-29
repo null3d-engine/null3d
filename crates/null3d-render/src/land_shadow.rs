@@ -494,34 +494,91 @@ mod tests {
         }
     }
 
+    /// The text of a function of the shader, without its comments and its line breaks.
+    fn shader_text(name: &str) -> String {
+        let shader = include_str!("../../null3d-shaders/wgsl/lib/land_shadow.wgsl");
+        let at = shader
+            .find(&format!("fn {name}("))
+            .unwrap_or_else(|| panic!("no {name}"));
+        let end = at + shader[at..].find("\n}").expect("the end of the function");
+        shader[at..end]
+            .lines()
+            .flat_map(|line| line.split("//").next().unwrap_or("").split_whitespace())
+            .collect::<Vec<_>>()
+            .join(" ")
+    }
+
+    /// The whole of both functions, since a fault in any line of them gives other shade than the copy
+    /// that the other tests measure.
     #[test]
     fn the_shader_traces_as_the_copy_does() {
-        let shader = include_str!("../../null3d-shaders/wgsl/lib/land_shadow.wgsl");
-        for line in [
-            "if land.camera.w <= 0.0 || to_light.y <= 0.0 {",
-            "let run = select(to_light.xz, vec2f(1.0e-6), abs(to_light.xz) < vec2f(1.0e-6));",
-            "let to_near = (-sign(run) * half - world.xz) / run;",
-            "let to_far = (sign(run) * half - world.xz) / run;",
-            "let enter = max(max(to_near.x, to_near.y), 0.0);",
-            "let start = vec3f(world.x, max(world.y, ground) + bias, world.z);",
-            "let leave = min(min(to_far.x, to_far.y), (land.area.w + bias - start.y) / to_light.y);",
-            "if enter >= leave {",
-            "var distance = enter + min(spacing, (leave - enter) * 0.5);",
-            "for (var k = 1u; k <= count; k++) {",
-            "let above = p.y - land_shadow_height(land, p.xz);",
-            "clearance = min(clearance, above);",
-            "if above <= 0.0 || k == count {",
-            "distance += max(max(above * land.trace.y, spacing), (leave - distance) / f32(count - k));",
-            "if distance > leave {",
-            "return 1.0 - land.camera.w * (1.0 - smoothstep(0.0, bias, clearance));",
-        ] {
-            assert_eq!(shader.matches(line).count(), 1, "{line}");
-        }
         assert_eq!(
-            shader.matches("return").count(),
-            4,
-            "a new way out of the trace"
+            shader_text("land_shadow_height"),
+            "fn land_shadow_height(land: SunLand, xz: vec2f) -> f32 { let last = \
+             land.area.z; let at = clamp((xz / land.area.x + vec2f(0.5)) * last, \
+             vec2f(0.0), vec2f(last)); let width = f32(textureDimensions(light_tables).x); \
+             let uv = (at + vec2f(0.5)) / width; return textureSampleLevel(light_tables, \
+             environment_sampler, uv, 3, 0.0).x;"
         );
+        assert_eq!(
+            shader_text("land_shadow_visible"),
+            "fn land_shadow_visible(land: SunLand, relative: vec3f, to_light: vec3f) -> \
+             f32 { if land.camera.w <= 0.0 || to_light.y <= 0.0 { return 1.0; } let world \
+             = relative + land.camera.xyz; let half = land.area.y; let bias = \
+             land.trace.w; let run = select(to_light.xz, vec2f(1.0e-6), abs(to_light.xz) < \
+             vec2f(1.0e-6)); let to_near = (-sign(run) * half - world.xz) / run; let \
+             to_far = (sign(run) * half - world.xz) / run; let enter = max(max(to_near.x, \
+             to_near.y), 0.0); let ground = select(0.0, land_shadow_height(land, \
+             world.xz), all(abs(world.xz) <= vec2f(half))); let start = vec3f(world.x, \
+             max(world.y, ground) + bias, world.z); let leave = min(min(to_far.x, \
+             to_far.y), (land.area.w + bias - start.y) / to_light.y); if enter >= leave { \
+             return 1.0; } let spacing = land.trace.x; let count = u32(land.trace.z); var \
+             clearance = 1.0e9; var distance = enter + min(spacing, (leave - enter) * \
+             0.5); for (var k = 1u; k <= count; k++) { let p = start + to_light * \
+             distance; let above = p.y - land_shadow_height(land, p.xz); clearance = \
+             min(clearance, above); if above <= 0.0 || k == count { break; } distance += \
+             max(max(above * land.trace.y, spacing), (leave - distance) / f32(count - k)); \
+             if distance > leave { break; } } return 1.0 - land.camera.w * (1.0 - \
+             smoothstep(0.0, bias, clearance));"
+        );
+    }
+
+    /// A ray that rises slowly gains little height for each step, so steps of its height alone, or of
+    /// one sample's spacing, would end long before a far ridge. An even share of what is left takes
+    /// them there.
+    #[test]
+    fn a_low_ray_reaches_a_ridge_far_beyond_its_steps_of_one_spacing() {
+        let n = RESOLUTION as usize;
+        let span = SIZE / (RESOLUTION as f32 - 1.0);
+        let ridge: Vec<f32> = (0..n * n)
+            .map(|at| {
+                let z = (at / n) as f32 * span - SIZE * 0.5;
+                120.0 * (-((z - 200.0) / 90.0).powi(2)).exp()
+            })
+            .collect();
+        let (point, sun) = ([0.0, 0.0, -450.0], unit([0.0, 0.05, 1.0]));
+        for count in [20, 24, 32] {
+            assert!(count as f32 * span < 0.5 * 650.0);
+            assert!(
+                visible(&ridge, RESOLUTION, SIZE, point, sun, count, 1.0) < 0.05,
+                "{count}"
+            );
+        }
+    }
+
+    /// A ray that grazes a slope stays near it, and the ground says nothing new within one sample's
+    /// spacing. So no step is shorter, and such a ray ends in fewer reads than it may take.
+    #[test]
+    fn a_ray_along_a_slope_steps_by_one_spacing_at_least() {
+        let n = RESOLUTION as usize;
+        let span = SIZE / (RESOLUTION as f32 - 1.0);
+        let slope: Vec<f32> = (0..n * n)
+            .map(|at| 0.3 * ((at / n) as f32 * span - SIZE * 0.5).clamp(0.0, 100.0))
+            .collect();
+        let land = Land::new(&slope, RESOLUTION, SIZE);
+        let ray = trace(land, [0.0; 3], unit([0.0, 0.3, 1.0]), 32, 1.0);
+        let most = (100.0 / span).ceil() as u32 + 3;
+        assert!(most < 32 && ray.reads <= most, "{} reads", ray.reads);
     }
 
     #[test]

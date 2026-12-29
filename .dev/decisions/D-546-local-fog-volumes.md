@@ -82,8 +82,8 @@ range validation (8 volumes, positive size, density and noise limits, softness l
 noise scale).
 
 Cost: each lit cell of the volumetric grid runs the loop over its active boxes. An active box costs
-a box test, and one that contains the cell with noise adds one value-noise sample; an inactive slot
-costs only the loop comparison. While a scene has volumes, each pixel of the apply step also works out
+a box test, and one that contains the cell with noise adds one value-noise sample; an unused slot
+costs nothing. While a scene has volumes, each pixel of the apply step also works out
 the scene's own fog up to its surface, two exponentials and a division. Only the volumetric path has
 the lit grid; without volumes the loop runs no density test and the apply step skips that work.
 
@@ -106,15 +106,17 @@ Another run read High 8 large noisy boxes as 2.555 to 3.687 ms (+1.13) and Mediu
 2.303 ms (+0.34); the High figure repeats within 0.04 ms and the Medium one varies with the
 short-frame cost. The one-noise-sample field halved the High case from the two-octave prototype's
 +2.20 ms. Eight large noisy boxes remain the worst case the API allows: 39 per cent of a High frame
-on this Mac and a cost not certified for phones; one volume or boxes at one spot adds 0.10 to
+on the M3 Max and a cost not certified for phones; one volume or boxes at one spot adds 0.10 to
 0.23 ms. No phone run was made: scaling the High delta to a phone GPU 3 to 5 times slower puts
 eight large noisy boxes at about 3.3 to 5.5 ms, so the docs advise one or two noisy local boxes
 on phones and noise only on the volumes that need it.
 
 Without volumes, against the engine before them: Medium held (3.27 to 3.30 ms and 7.96 to 8.10 ms on
 two benchmark scenes, within the noise), and so did one scene at High (11.25 to 11.50 ms). The other
-High scene went from 3.21 to 3.79 ms, 17.9% more against a noise of 4.2%. That is not settled: a scene
-without volumes should pay the longer settings block and one comparison for each cell.
+High scene went from 3.21 to 3.79 ms, 17.9% more against a noise of 4.2%. The boxes cannot be the
+cause: that scene has linear fog, so it draws neither the light step nor the apply step, and no
+other shader holds the boxes' code or their settings. No second run settles where the time went. A
+scene with volumetric fog and no box pays the longer settings block and one comparison for each cell.
 
 ## Look
 

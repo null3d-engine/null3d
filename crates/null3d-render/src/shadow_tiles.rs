@@ -501,6 +501,11 @@ impl Default for ShadowTiles {
     }
 }
 
+/// True when the sun's hero has a size to draw a tile of.
+fn draws_a_tile(hero: &HeroShadow) -> bool {
+    hero.bounds.half > 0.0 && hero.bounds.away > 0.0
+}
+
 impl ShadowTiles {
     pub fn new() -> Self {
         Self {
@@ -606,8 +611,8 @@ impl ShadowTiles {
         self.lit.clear();
         self.hero_uniform = HeroUniform::default();
         let shadows = input.shadow_lights;
-        let hero = hero.filter(|hero| hero.bounds.half > 0.0 && hero.bounds.away > 0.0);
-        let shape = self.shape_for(shadows, settings, hero.map(|hero| hero.size));
+        let hero = hero.filter(draws_a_tile);
+        let shape = self.shape_for(shadows, settings, hero.as_ref());
         let bytes = atlas_bytes(shape);
         if bytes > MAX_ATLAS_BYTES {
             return Err(RecordError::ShadowAtlasTooLarge {
@@ -946,12 +951,13 @@ impl ShadowTiles {
     /// some light casts and the settings stay. The hero takes the last layer, which lights never
     /// fill, so naming one costs them no tile. Every layer of an array texture has the same size,
     /// so a hero tile finer than the preset's lights take sets the size of all of them.
-    fn shape_for(
+    pub(crate) fn shape_for(
         &self,
         shadows: &[LightShadow],
         settings: TileSettings,
-        hero: Option<u32>,
+        hero: Option<&HeroShadow>,
     ) -> AtlasShape {
+        let hero = hero.filter(|hero| draws_a_tile(hero)).map(|hero| hero.size);
         let tiles: u32 = shadows
             .iter()
             .map(|light| match light.kind {

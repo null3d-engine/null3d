@@ -76,7 +76,7 @@ use crate::physical_sky_light::{AirModel, StandInCache};
 use crate::pipelines::{BuildsAhead, CustomDepth, DepthBias, DrawKey, PipelineCache, PipelineKey};
 use crate::probe_grid::{LiveLight, ProbeGrid, ProbeGridUniform};
 use crate::probes::{ProbeError, ProbeList, ProbeSettings, Probes};
-use crate::shadow_tiles::{MAX_TILES, TileSettings};
+use crate::shadow_tiles::{AtlasShape, MAX_TILES, ShadowTiles, TileSettings};
 use crate::shadows::{
     CascadeDepth, CascadeSchedule, CasterFrame, HeroShadow, MovingCasters, ShadingCamera,
     ShadowFrame, ShadowQuality, ShadowSettings, fit_cascades,
@@ -1706,6 +1706,9 @@ pub struct SceneSettings {
     casters_moved: bool,
     /// True when the point and spot lights' tiles draw again in this frame, for the same reason.
     tiles_stale: bool,
+    /// The cascades' count and size and the tiles' shape that the shadow tint map holds, while a
+    /// material casts a tinted shadow.
+    tint_shape: Option<([u32; 2], AtlasShape)>,
     /// The camera object and lens that fit the main directional light's cascades in place of the
     /// camera's view, for the debug API's shadow camera.
     shadow_camera: Option<(Handle, Lens)>,
@@ -1931,6 +1934,7 @@ impl SceneSettings {
             moment_transparency: false,
             casters_moved: false,
             tiles_stale: false,
+            tint_shape: None,
             shadow_camera: None,
             decal_layers: ALL_LAYERS,
             mirror_halvings: 1,
@@ -4936,6 +4940,42 @@ impl SceneSettings {
         self.casters_moved = true;
     }
 
+    /// Draws every shadow cascade and tile again when the tinted shadows of the frame `input` need
+    /// it: after a new shadow transmission color, and after a new shape of the shadow tint map,
+    /// which holds the cascades' layers and the tiles' in one texture and comes up empty. Call it
+    /// before [`Self::shadow_frame`] and before `tiles` plans the frame, so a cascade or a tile
+    /// that rests shows no old tint for a frame.
+    pub(crate) fn follow_tints(&mut self, input: &FrameInput<'_>, tiles: &ShadowTiles) {
+        let mut stale = self.materials.take_tint_changed();
+        let shape = self.materials.any_tints().then(|| {
+            let sun = self.lighting.sun_shadow;
+            let hero = sun.and_then(|sun| self.sun_hero(input.scene, input.parity(), &sun));
+            let cascades = sun.map_or([0; 2], |sun| [sun.cascades, sun.map_size]);
+            let tiles = tiles.shape_for(input.shadow_lights, self.tiles, hero.as_ref());
+            (cascades, tiles)
+        });
+        stale |= shape.is_some() && shape != self.tint_shape;
+        self.tint_shape = shape;
+        if stale {
+            self.mark_casters_moved();
+        }
+    }
+
+    /// The hero object of the shadows `sun`, if they name one that the scene draws.
+    fn sun_hero(&self, scene: &SceneStorage, parity: usize, sun: &SunShadow) -> Option<HeroShadow> {
+        let [x, y, z, _] = self.lighting.sun_direction;
+        HeroShadow::of(
+            scene,
+            parity,
+            sun.hero?,
+            [x, y, z],
+            sun.hero_size,
+            sun.layers,
+            sun.bias,
+            sun.normal_bias,
+        )
+    }
+
     /// True once after [`Self::shadow_frame`] found that casters moved, when the point and spot
     /// lights' tiles must draw again.
     pub fn take_tiles_stale(&mut self) -> bool {
@@ -5127,18 +5167,7 @@ impl SceneSettings {
             depth: self.cascade_depth,
             clock: self.clock,
             shading,
-            hero: shadow.hero.and_then(|row| {
-                HeroShadow::of(
-                    scene,
-                    parity,
-                    row,
-                    [x, y, z],
-                    shadow.hero_size,
-                    shadow.layers,
-                    shadow.bias,
-                    shadow.normal_bias,
-                )
-            }),
+            hero: self.sun_hero(scene, parity, &shadow),
         })
     }
 

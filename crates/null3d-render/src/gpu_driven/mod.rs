@@ -2269,9 +2269,7 @@ impl GpuDrivenRenderer {
             self.config.direct_draws &= self.settings.feature_instances().is_empty();
         }
         let parity = input.parity();
-        if self.settings.materials_mut().take_tint_changed() {
-            self.settings.mark_casters_moved();
-        }
+        self.settings.follow_tints(input, &self.tiles);
         let shadow = self.settings.shadow_frame(input);
         let camera = self.settings.view_frame(
             ViewId::CAMERA,
@@ -4271,6 +4269,12 @@ impl GpuDrivenRenderer {
                 }
                 Role::DecalRedraw => {
                     let view = ViewId::CAMERA;
+                    // The redrawn objects read the tint map as the opaque pass does.
+                    let frame = if self.shadow_tint_on {
+                        ids::tint_frame_group(view)
+                    } else {
+                        ids::frame_group(view)
+                    };
                     redraws.record(
                         list,
                         view,
@@ -4279,7 +4283,7 @@ impl GpuDrivenRenderer {
                         skinning,
                         settings,
                         meshes,
-                        ids::frame_group(view),
+                        frame,
                         0,
                         ids::MATERIAL_SCENE_GROUPS,
                         particles,

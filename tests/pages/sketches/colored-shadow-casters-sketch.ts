@@ -191,10 +191,22 @@ export default defineSketch(({ scene, geometry, materials, textures, post, quali
 				...(FAR && { hero: glass }),
 			},
 		});
-	if (SOFT)
+	if (SOFT) {
+		// The smallest clouds are 200 meters wide. At 40 meters for each of the scene's units, the floor
+		// in view spans one and a half of them, so an edge of shade crosses it.
+		scene.setBackground({ atmosphere: { sunPosition: [-0.25, 1, -0.1], metersPerUnit: 40 } });
 		scene.setCloudShadows({
-			clouds: { layers: [{ kind: 'cumulus', base: 500, coverage: 0.7, size: 40 }] },
+			distance: 60,
+			clouds: {
+				wind: 0,
+				boil: 0,
+				growth: 0,
+				layers: [
+					{ kind: 'cumulus', base: 500, thickness: 200, coverage: 0.5, size: 200, towers: 0 },
+				],
+			},
 		});
+	}
 	scene.createMesh({
 		mesh: geometry.plane({ width: 40, height: 40 }),
 		material: materials.standard({ color: [0.6, 0.6, 0.6], roughness: 1, specularIntensity: 0 }),

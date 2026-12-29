@@ -124,7 +124,7 @@ The numbers are a first guess. Set them on full-size pictures of your own scene.
 | Simple shapes that cast the shadow of detailed ones | A simple proxy casts the shadow, and the detailed model pays nothing for the shadow map | Trees and models with many triangles | `colorWrite: false`, `depthWrite: false` and `shadowSide: 'both'` on the proxy's material ([Objects that only cast shadows](../api/materials.md#objects-that-only-cast-shadows)) |
 | Contact shadows | Small objects darken the ground at their feet and join it | Small objects on the ground | On with the sun's shadows. `contactDistance` sets the reach ([Contact shadows](../concepts/shadows.md#contact-shadows)) |
 | One finer shadow for the main subject | The main subject casts a sharper shadow than the rest of the scene | A statue, a car or a character close to the camera | `sun.setShadow({ hero: mesh })` ([A hero shadow](../concepts/shadows.md#a-hero-shadow)) |
-| Tinted shadows | The shadow of colored glass or thin cloth takes the color of the light that it lets through | Stained glass, colored filters and thin cloth in sun or lamplight | `shadowTransmission` on the material that casts the shadow ([Tinted shadows](../concepts/shadows.md#tinted-shadows)) |
+| Tinted shadows | The shadow of colored glass or thin cloth takes the color of the light that it lets through | Stained glass, colored filters and thin cloth in sun or lamplight | `shadowTransmission` on the material that casts the shadow ([Tinted shadows](../concepts/shadows.md#tinted-shadows)). While a material has such a color, the whole frame draws without screen-space reflections, so choose one of the two for a scene |
 | Many lamps | Any number of point and spot lights reach nearby surfaces, with no setting for each light | Streets, towns and halls | `scene.createPointLight` and `scene.createSpotLight` ([Lights](../api/lights.md)) |
 | Area lights | Window, sign and tube lights light a surface softly, with a highlight that follows the light's shape | Windows, signs and long tubes | `scene.createRectAreaLight` and `scene.createTubeLight` ([Area lights](../api/lights.md#area-lights)). Rough surfaces take the sun's rough diffuse rule ([Rough surfaces](../api/materials.md#rough-surfaces)) |
 | A picture in a lamp's light | A spot light throws a chosen picture, such as a window frame or a leaf pattern | Window frames, leaves and patterned lamps | `map` on a spot light ([Spot light maps](../api/lights.md#spot-light-maps)) |
@@ -389,7 +389,7 @@ These techniques are not in the engine. Each row says what works today instead. 
 | Missing | What works today |
 | --- | --- |
 | Flow maps for the waves of a surface | The current of the shapes carries the waves. The foam of `state` drifts along any `flow` that gives `currentAt` |
-| River rapids and their standing waves | `currents`, `foamMap` and waterfalls |
+| River rapids and their standing waves | `createWater` with `current` or `speed`, `foamMap` and waterfalls |
 | Light scattered inside waves (glowing wave crests) | Nothing |
 | Things that float and rock | Read `surfaceHeight` at a few hull points and move the boat in the sketch |
 | Light through grass blades | Leaves use `diffuseTransmission`. Grass blades have no backlight of their own |

@@ -3141,7 +3141,7 @@ impl CpuCulledRenderer {
                     // The redraw runs before the copy of the opaque depth, so a material that reads
                     // the depth binds the blank texel.
                     let bind = |list: &mut DrawList| {
-                        opaque.bind_view(list, view, light_slot, scene_blank, false)
+                        opaque.bind_view(list, view, light_slot, scene_blank, tint_on)
                     };
                     let hidden = hidden_in(view);
                     redraws.record(
@@ -3503,11 +3503,7 @@ impl FrameBuilder for CpuCulledRenderer {
             input.canvas,
             input.render_scale,
         );
-        // A changed shadow transmission color draws every shadow map and tile again before this
-        // frame plans them, so a held tile does not draw the previous color for a frame.
-        if self.settings.materials_mut().take_tint_changed() {
-            self.settings.mark_casters_moved();
-        }
+        self.settings.follow_tints(input, &self.tiles);
         self.shadow = self.settings.shadow_frame(input);
         let camera = self
             .settings

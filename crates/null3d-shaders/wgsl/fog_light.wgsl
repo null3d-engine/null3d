@@ -194,10 +194,8 @@ fn light(@builtin(position) position: vec4f) -> @location(0) vec4f {
     let base_density = medium.x * exp(climb);
     var local = vec4f(0.0);
     let volume_count = min(u32(settings.local.x), MAX_LOCAL_FOG);
-    for (var v = 0u; v < MAX_LOCAL_FOG; v++) {
-        if v < volume_count {
-            local += local_fog_density(settings.volumes[v], relative, settings.local.y);
-        }
+    for (var v = 0u; v < volume_count; v++) {
+        local += local_fog_density(settings.volumes[v], relative, settings.local.y);
     }
     let density = base_density + local.a;
     let scatter = vec3f(base_density) + local.rgb;

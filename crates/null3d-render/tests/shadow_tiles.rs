@@ -192,6 +192,49 @@ fn webgl2_a_new_shadow_color_draws_a_resting_tile() {
     a_new_shadow_color_draws_a_resting_tile(CpuCulledRenderer::new(CpuCulledConfig::default()));
 }
 
+/// The shadow tint map holds the cascades' layers and the tiles' in one texture, so a new count of
+/// cascades makes it again, empty. A tile that rests then draws again, so its light's tinted shadow
+/// keeps its color. Without a tint the tile rests on.
+fn a_new_shape_of_the_tint_map_draws_a_resting_tile<B: Tiles>(renderer: B) {
+    let mut world = world(renderer, TWO_TILES);
+    world.add_spot([-3.0, 4.0, 0.0], 6.0);
+    let mut mock = MockBackend::default();
+    world.frame = 0;
+    step(&mut world, &mut mock, true);
+    step(&mut world, &mut mock, false);
+    for (color, drawn) in [([0.0; 3], 0), ([0.8, 0.1, 0.1], 1)] {
+        let materials = world.renderer.settings_mut().materials_mut();
+        materials
+            .set(1, param::SHADOW_TRANSMISSION, &color)
+            .unwrap();
+        step(&mut world, &mut mock, false);
+        for cascades in [2, 1, 0] {
+            if cascades > 0 {
+                world.cast_sun_shadows(cascades);
+            } else {
+                world.renderer.settings_mut().set_sun_shadow(None);
+            }
+            step(&mut world, &mut mock, false);
+            let at = (color, cascades);
+            assert_eq!(world.renderer.tiles().drawn(), drawn, "{at:?}");
+            step(&mut world, &mut mock, false);
+            assert_eq!(world.renderer.tiles().drawn(), 0, "after {at:?}");
+        }
+    }
+}
+
+#[test]
+fn webgpu_a_new_shape_of_the_tint_map_draws_a_resting_tile() {
+    a_new_shape_of_the_tint_map_draws_a_resting_tile(GpuDrivenRenderer::new(Default::default()));
+}
+
+#[test]
+fn webgl2_a_new_shape_of_the_tint_map_draws_a_resting_tile() {
+    a_new_shape_of_the_tint_map_draws_a_resting_tile(CpuCulledRenderer::new(
+        CpuCulledConfig::default(),
+    ));
+}
+
 #[test]
 fn webgpu_tiles_draw_only_when_their_casters_or_lights_move() {
     tiles_draw_only_when_their_casters_or_lights_move(GpuDrivenRenderer::new(Default::default()));

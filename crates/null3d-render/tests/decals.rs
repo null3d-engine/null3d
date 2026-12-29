@@ -159,6 +159,122 @@ fn objects_on_layers_that_decals_skip_draw_again_on_webgl2() {
     )));
 }
 
+/// The texture that the redraw's frame group binds at the binding of the shadow tint map.
+fn tint_of_redraw(all: &[Vec<(Op, Vec<u32>)>]) -> u32 {
+    let last = all.last().unwrap();
+    let drawn = all
+        .iter()
+        .flat_map(|c| redraw_pipelines(c))
+        .find_map(|p| first_draw_with(last, p[0]))
+        .expect("the skipped object draws again");
+    let bound = last[..drawn]
+        .iter()
+        .rev()
+        .find(|(op, o)| *op == Op::SetBindGroup && o[0] == 0)
+        .map(|(_, o)| o[1])
+        .unwrap();
+    let group = all
+        .iter()
+        .flatten()
+        .rfind(|(op, o)| *op == Op::CreateBindGroup && o[0] == bound)
+        .map(|(_, o)| o.clone())
+        .expect("the frames make the group");
+    entries(&group)
+        .into_iter()
+        .find(|e| e[0] == SHADOW_TINT)
+        .expect("the group binds a texture there")[2]
+}
+
+/// The frame group's binding of the shadow tint map, which the lit shaders read as the copy of the
+/// opaque color while no material casts a tinted shadow.
+const SHADOW_TINT: u32 = 15;
+
+/// The texture that holds the shadow tint map: the layered one of eight-bit color that the frames
+/// draw the casters' colors into.
+fn tint_map(all: &[Vec<(Op, Vec<u32>)>]) -> u32 {
+    let made: Vec<u32> = all
+        .iter()
+        .flatten()
+        .filter(|(op, o)| {
+            *op == Op::CreateTexture && o[4] == format::RGBA8_UNORM && o[1] == TINT_MAP_SIZE
+        })
+        .map(|(_, o)| o[0])
+        .collect();
+    assert_eq!(made.len(), 1, "one tint map: {made:?}");
+    made[0]
+}
+
+/// The texels on each side of the tint map of the common sun's shadows.
+const TINT_MAP_SIZE: u32 = 1024;
+
+/// An object that draws again after the decals reads the shadow tint map as the opaque pass does,
+/// so its tinted shadows keep their colors.
+fn check_redraw_reads_the_tint<B: FrameBuilder>(mut world: World<B>) {
+    let plane = grid(1, 1);
+    let mut mock = MockBackend::default();
+    world.add_object_with(&plane, Shading::Lit, feature::DECAL);
+    world.cast_sun_shadows(1);
+    let red = [0.8, 0.1, 0.1];
+    let settings = world.renderer.settings_mut();
+    settings
+        .materials_mut()
+        .set(1, param::SHADOW_TRANSMISSION, &red)
+        .unwrap();
+    settings.set_decal_layers(!0b10);
+    let walker = world.objects[0];
+    let commands = [Command::set_layers(walker, 0b11)];
+    world.scene.apply_commands(&commands, world.frame).unwrap();
+    let all = frames(&mut world, &mut mock);
+    assert_eq!(tint_of_redraw(&all), tint_map(&all));
+}
+
+#[test]
+fn a_redraw_after_the_decals_reads_the_shadow_tint_on_webgpu() {
+    check_redraw_reads_the_tint(World::new());
+}
+
+#[test]
+fn a_redraw_after_the_decals_reads_the_shadow_tint_on_webgl2() {
+    check_redraw_reads_the_tint(World::build(CpuCulledRenderer::new(
+        CpuCulledConfig::default(),
+    )));
+}
+
+/// A scattering object that draws again after the decals keeps the build with the lookup for light
+/// under the surface, which it draws with while the subsurface blur has no taps.
+fn check_redraw_keeps_the_lookup<B: FrameBuilder>(mut world: World<B>) {
+    let plane = grid(1, 1);
+    let mut mock = MockBackend::default();
+    let skin = world.add_object_at(&plane, Shading::Lit, feature::SUBSURFACE, [0.0; 3]);
+    world.add_object_with(&plane, Shading::Lit, feature::DECAL);
+    let settings = world.renderer.settings_mut();
+    settings.set_subsurface_taps(0);
+    settings.set_decal_layers(!0b10);
+    let commands = [Command::set_layers(skin, 0b11)];
+    world.scene.apply_commands(&commands, world.frame).unwrap();
+    let all = frames(&mut world, &mut mock);
+    let last = all.last().unwrap();
+    let templates: Vec<u32> = all
+        .iter()
+        .flat_map(|c| redraw_pipelines(c))
+        .filter(|p| first_draw_with(last, p[0]).is_some())
+        .map(|p| p[1])
+        .collect();
+    assert_eq!(templates, [template::INSTANCED_LIT_LOOKUP]);
+}
+
+#[test]
+fn a_redraw_after_the_decals_keeps_the_subsurface_lookup_on_webgpu() {
+    check_redraw_keeps_the_lookup(World::new());
+}
+
+#[test]
+fn a_redraw_after_the_decals_keeps_the_subsurface_lookup_on_webgl2() {
+    check_redraw_keeps_the_lookup(World::build(CpuCulledRenderer::new(
+        CpuCulledConfig::default(),
+    )));
+}
+
 /// The operands of each group of `layout` that a frame's commands create.
 fn groups_of(commands: &[(Op, Vec<u32>)], layout: u32) -> Vec<Vec<u32>> {
     commands

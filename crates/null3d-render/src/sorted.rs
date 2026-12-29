@@ -577,6 +577,12 @@ impl SortedLayout {
             let receives = decals || object & flags::RECEIVE_SHADOWS != 0;
             let pipeline = settings.receiving(pipeline, receives);
             let pipeline = settings.area_key(pipeline);
+            // An object that draws again after the decals keeps the build that it drew with before
+            // them.
+            let pipeline = match kind {
+                SortedKind::Redraws => settings.lookup_key(pipeline, material),
+                _ => pipeline,
+            };
             let textures = settings.texture_group(material, pipeline);
             let page = meshes.parts(meshes.mesh(mesh - 1)?, false).first()?.page;
             Some((pipeline, textures, page, mesh, material, group))
