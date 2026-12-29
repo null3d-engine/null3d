@@ -62,7 +62,7 @@ test('the check finds the later bounces that a grid of one bounce lacks', () => 
 	expect(lane.points).toBeLessThan(all.points);
 });
 
-/** A closed room of albedo 0 but for its ceiling of sky: a pit 4 m wide and deep, 2 m high, around x = z = 0. */
+/** A pit under the open sky, 4 m wide and long and 2 m deep. With no solid walls, each shows its back. */
 const pit = (solid: boolean) => ({
 	raycastBatchFaces(
 		rays: Float32Array,
@@ -89,7 +89,6 @@ const pit = (solid: boolean) => ({
 			const point = [0, 1, 2].map((k) => (ray[k] as number) + near * (ray[3 + k] as number));
 			const open = !Number.isFinite(near) || (point[1] as number) > 2;
 			(hits.distances as Float32Array)[s] = open ? -1 : near;
-			// With no solid walls, every wall past the first hit shows its back.
 			backs[s] = !solid && !open && Math.abs(normal[1] as number) < 0.5 ? 1 : 0;
 			if (open) continue;
 			hits.points?.set(point, s * 3);
@@ -123,4 +122,25 @@ test('the check takes one color for the sky and another, capped one for later li
 	expect(capped.later).toBeCloseTo(brightLater.later, 5);
 	// The back of a wall sends nothing on.
 	expect(light(0.4, 0.5, false).once).toBeLessThan(0.7 * base.once);
+});
+
+test('a wall that faces a slope stands in no lane', () => {
+	// The street again, whose wall at the right leans back, so its normal points down.
+	const leaning = {
+		raycastBatchFaces(...args: Parameters<typeof street.raycastBatchFaces>) {
+			street.raycastBatchFaces(...args);
+			const normals = args[2].normals;
+			if (!normals) return;
+			for (let s = 0; s < normals.length / 3; s++)
+				if (normals[s * 3] === -1) normals.set([-0.6, -0.8, 0], s * 3);
+		},
+	} as never;
+	const options = {
+		box: { min: [-1.9, 0.1, -8], max: [1.9, 3.9, 8] },
+		spacing: 1.9,
+		samples: 16,
+		albedo: () => [0.7, 0.7, 0.7] as const,
+	} as const;
+	const grid = bakeProbes(leaning, { ...options, liveBounce: true, bounces: 1 }).finish();
+	expect(checkBounce(leaning, [grid], options).lane.points).toBe(0);
 });

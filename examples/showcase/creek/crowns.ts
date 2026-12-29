@@ -83,7 +83,8 @@ const SHRUBS: Record<ShrubKind, Crown> = {
 /**
  * What the leaves send back: the share of their color on the side that the light meets, and on their
  * underside, which light passes through. The underside sees little of the sky itself, so its share
- * makes up for that. The light of a lantern or of a later bounce reaches it from below, so there it keeps its own color.
+ * makes up for that. The light of a lantern or of a later bounce reaches it from below, so there it
+ * keeps its own color.
  */
 const LEAF_LIGHT = { above: 1, below: 4 } as const;
 /**

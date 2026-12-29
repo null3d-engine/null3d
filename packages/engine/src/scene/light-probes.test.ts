@@ -1712,18 +1712,29 @@ test('a surface can give the sky another color than lamps and later bounces', ()
 	});
 	const sh = new Float32Array(27);
 	sh[0] = 1 / 0.886227;
-	const light = (options: { lamp?: Light; environment?: Environment; bounces: number }) =>
+	const light = (options: {
+		lamp?: Light;
+		environment?: Environment;
+		bounces: number;
+		sky?: boolean;
+	}) =>
 		(bakeProbes(sphereScene({ lamp: options.lamp }), {
 			box: MIDDLE,
 			samples: 256,
 			environment: options.environment,
 			bounces: options.bounces,
-			albedo: (_object, _instance, _normal, fromSky) => (fromSky ? [2, 2, 2] : [0.5, 0.5, 0.5]),
+			albedo: (_object, _instance, _normal, fromSky) => {
+				if (!fromSky) return [0.5, 0.5, 0.5];
+				return options.sky === false ? undefined : [2, 2, 2];
+			},
 		}).finish().coefficients[0] as number) /
 		(ALL_ROUND / Math.PI);
 	expect(light({ environment: environmentOf(sh), bounces: 1 })).toBeCloseTo(2, 2);
 	expect(light({ lamp, bounces: 1 })).toBeCloseTo(0.5, 2);
 	expect(light({ lamp, bounces: 2 })).toBeCloseTo(0.75, 2);
+	// No color for the sky leaves the lamp its own.
+	const environment = environmentOf(sh);
+	expect(light({ lamp, environment, bounces: 1, sky: false })).toBeCloseTo(0.5, 2);
 });
 
 test('a wall never sends back more light than it takes in a later bounce', () => {

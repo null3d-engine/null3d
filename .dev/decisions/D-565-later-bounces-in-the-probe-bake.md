@@ -77,7 +77,7 @@ The growth is the lamps' own block. The files load after the first picture's own
 
 - **A frame:** later bounces add none, because the grid holds one sum. `lampIntensity` above 0 costs three more reads of the grid in each lit pixel, and 0 skips them behind a test of a uniform. A change of the factor writes 15 numbers and makes one call to the core. No GPU timing of these reads on a real GPU exists here.
 - **A bake:** a later bounce casts a ninth of a live bake's first rays, so eight bounces cast at most 1.8 times the rays of one.
-- **Size:** the four core WebAssembly files change by -145 to +345 bytes after Brotli, which is the noise of the file's layout.
+- **Size:** the four core WebAssembly files change by -145 to +345 bytes after Brotli, which is the noise of the file's layout. Before compression they grow by 71 to 79 bytes.
 
 ## Look
 
