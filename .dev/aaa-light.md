@@ -80,6 +80,27 @@ The sky's direction was a separate step. [Unity](https://docs.unity3d.com/Packag
 
 A shipped game confirms that baking is enough at this frame rate. Assassin's Creed Shadows uses baked light in its 60 fps console modes, because full ray-traced light [cost too much there](https://www.ubisoft.com/en-gb/game/assassins-creed/news/4XbPPtFyQEtIMWrA9xVDmZ/assassins-creed-shadows-tech-qa). [Ghost of Yōtei](https://blog.playstation.com/?p=411201) improved its baked light first, then added short traced rays on the PS5 Pro.
 
+### Measure the light against a reference
+
+A slow tracer follows light through every bounce in Creek and Island, and shows how much of it the engine draws ([D-560](decisions/D-560-light-reference-for-creek-and-island.md)). Use it before and after a change to the probe grid, a bake or the screen's bounce light. It needs a computer with a GPU, `bun run build`, `bun run samples:fetch` and the dev server.
+
+```sh
+bun tools/light-reference.ts --list
+bun tools/light-reference.ts island lane --mood Morning --out target/light-reference
+```
+
+`--out` keeps the figures as JSON. With `--picture 64` it also keeps two small pictures of the view: the engine's, and one whose light comes from the tracer. The head of [light-reference.ts](../tools/light-reference.ts) lists every option.
+
+White cards stand on the walls and the ground of each spot, so each figure is the light itself and not a color. Read a row like this:
+
+- `engine` is the card in the engine's picture, and `traced` is the light that reaches it through every bounce. `ratio` is the first over the second.
+- `error` is the tracer's own standard error. A difference of less than three times that figure says nothing. More `--paths` make it smaller.
+- `direct`, `once`, `twice` and `later` split the traced light by the surfaces that it met on its way. The probe grid holds one bounce, so `twice` and `later` show what it cannot give.
+- `sky`, `sun`, `lamps` and `glow` split the same light by its source. `sun` is the moon at night, and `glow` is the lit windows.
+- A second line gives the three color channels, since a pale wall's bounce changes the color more than the brightness.
+
+The last lines say how the tracer knew the colors of the surfaces that the light met. The lower the share in "their own color", the more of the light met surfaces that the engine had not drawn for the tracer, and the more the later bounces are an estimate.
+
 ## Volumetric lighting
 
 null3D's [volumetric fog](../docs/concepts/environment.md#volumetric-fog) is the method that games use: a grid of fog cells in front of the camera, lit through the shadow maps. Unreal's grid costs [1 ms on a PS4 at High](https://dev.epicgames.com/documentation/en-us/unreal-engine/volumetric-fog-in-unreal-engine). Ghost of Tsushima's costs [about 0.5 ms on a base PS4](https://advances.realtimerendering.com/s2021/jpatry_advances2021.pdf), in a heavy scene with many lamps.

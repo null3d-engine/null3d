@@ -59,7 +59,7 @@ function multiply(a: Rgb, b: Rgb): Rgb {
 }
 
 /** The intersection of a ray with a room, or null when it leaves through the open top. */
-function hitRoom(room: Room, origin: Vec3, direction: Vec3): Hit | null {
+export function hitRoom(room: Room, origin: Vec3, direction: Vec3): Hit | null {
 	const [hw, hd, h] = [room.width / 2, room.depth / 2, room.height];
 	let best: Hit | null = null;
 	const consider = (surface: number, t: number, x: number, y: number, z: number) => {
@@ -96,7 +96,7 @@ function hitRoom(room: Room, origin: Vec3, direction: Vec3): Hit | null {
 }
 
 /** The inward unit normal and two unit axes across it for a room surface. */
-function surfaceAxes(surface: number): { normal: Vec3; u: Vec3; v: Vec3 } {
+export function surfaceAxes(surface: number): { normal: Vec3; u: Vec3; v: Vec3 } {
 	switch (surface) {
 		case 0:
 			return { normal: [0, 1, 0], u: [1, 0, 0], v: [0, 0, 1] };
@@ -112,7 +112,7 @@ function surfaceAxes(surface: number): { normal: Vec3; u: Vec3; v: Vec3 } {
 }
 
 /** A small deterministic generator of numbers in [0, 1). */
-function makeRandom(seed: number): () => number {
+export function makeRandom(seed: number): () => number {
 	let state = seed >>> 0;
 	return () => {
 		state = (state + 0x6d2b79f5) >>> 0;
