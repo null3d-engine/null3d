@@ -5211,8 +5211,8 @@ const ROOM_GLOW = 0.5;
  */
 const LIT_WINDOW = [0.228, 0.11, 0.042] as const;
 /**
- * How far around a lamp the bake lets its light through, in meters: the lantern and its post, which
- * cast no shadow of the lamp on the screen either.
+ * How far around a lamp the bake lets its light through, in meters: the lantern and its post. On the
+ * screen they shade only the spot light of the lamps nearest the camera, a quarter of their light.
  */
 export const LANTERN_REACH = 0.6;
 /** The share of the lamps' light from which the town switches them on, which the sunset brings. */
@@ -5464,6 +5464,8 @@ function createTownNight(
 			return burn;
 		},
 		lightAll(min, max) {
+			// The lights that follow the camera would count their lamps twice.
+			for (const light of [...lights, ...shadowed]) light.setVisible(false);
 			for (const { x, y, z, share } of places) {
 				const position: [number, number, number] = [x, y + LAMP_HEIGHT, z];
 				if (
