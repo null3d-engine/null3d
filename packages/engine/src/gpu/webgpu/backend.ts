@@ -3070,6 +3070,7 @@ export class WebGPUBackend {
 		this.endCapture();
 		if (this.ownsImages) this.images.clear();
 		this.staging.destroy();
+		this.joined.destroy();
 		this.indirect.destroy();
 		if (this.copyBuffer) this.destroyBuffer(this.copyBuffer);
 		this.copyBuffer = undefined;

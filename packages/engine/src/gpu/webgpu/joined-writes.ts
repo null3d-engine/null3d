@@ -43,7 +43,7 @@ export const JOINED_IDLE_MS = 2000;
  * and the run after it, by the cheaper route, are the ones that the clock times.
  */
 export const TRY_EVERY = 16;
-/** The weight of a new sample in a route's cost. */
+/** The weight of a new sample in a route's cost, where it leaves the same route cheaper. */
 const WEIGHT = 0.25;
 
 /** The places of the fractions: when the current run began, and each route's cost per byte. */
@@ -53,6 +53,8 @@ const PIECE_COST = 2;
 
 /** Runs a callback after a delay in milliseconds: the page's timer, or a test's. */
 export type Schedule = (callback: () => void, ms: number) => unknown;
+/** Stops what a {@link Schedule} returned, before its callback runs. */
+export type Unschedule = (timer: unknown) => void;
 
 /** The pieces of one long write, sent joined or one by one. */
 export class JoinedWrites implements ViewHolder {
@@ -76,9 +78,12 @@ export class JoinedWrites implements ViewHolder {
 	private known = 0;
 	/** Long runs since the last try of the costlier route. */
 	private runs = 0;
+	/** Whether the last timed run made the other route the cheaper one, which a second run confirms. */
+	private doubted = false;
 	/** Whether a check that gives the buffer back is scheduled, and a joined run came since then. */
 	private checking = false;
 	private used = false;
+	private timer: unknown;
 	/** The memory that the kept views read, and the view of each cell of it that a copy has read. */
 	private memory: ArrayBufferLike | undefined;
 	private cells = new Map<number, Uint8Array>();
@@ -86,6 +91,7 @@ export class JoinedWrites implements ViewHolder {
 	constructor(
 		private readonly schedule: Schedule = (callback, ms) => setTimeout(callback, ms),
 		private readonly now: () => number = () => performance.now(),
+		private readonly unschedule: Unschedule = (timer) => clearTimeout(timer as number),
 	) {}
 
 	/** The bytes that the joining buffer holds now: none, or {@link JOINED_BUFFER_BYTES}. */
@@ -109,6 +115,16 @@ export class JoinedWrites implements ViewHolder {
 		if (this.cells.size > 0) this.cells = new Map();
 	}
 
+	/** Gives the joining buffer and the views back at once, so that nothing holds the memory. */
+	destroy(): void {
+		if (this.checking) this.unschedule(this.timer);
+		this.checking = false;
+		this.timer = undefined;
+		this.target = undefined;
+		this.scratch = undefined;
+		this.dropViews();
+	}
+
 	/** Starts a run of `bytes` bytes, at least {@link JOINED_WRITE_BYTES}, to `target` from `offset`. */
 	begin(target: GPUBuffer, offset: number, bytes: number): void {
 		this.target = target;
@@ -122,17 +138,20 @@ export class JoinedWrites implements ViewHolder {
 		this.used = this.checking;
 		if (!this.checking) {
 			this.checking = true;
-			this.schedule(this.release, JOINED_IDLE_MS);
+			this.timer = this.schedule(this.release, JOINED_IDLE_MS);
 		}
 	}
 
 	/**
 	 * True when the next run goes up joined: a route with no cost yet is tried first, the joined one
-	 * before the pieces, then the cheaper route, and the other one run in {@link TRY_EVERY}.
+	 * before the pieces, then the cheaper route, and the other one run in {@link TRY_EVERY}. A run whose time would change
+	 * the cheaper route is made again first, so one stall of the page changes nothing, and a change of
+	 * the device's speed shows two runs after the clock first sees it.
 	 */
 	private choose(): boolean {
 		this.timed = true;
 		if (this.known < 2) return this.known === 0;
+		if (this.doubted) return this.joining;
 		// Array elements are compared in place, as a fraction passed to a call can become an object.
 		const { times } = this;
 		const joinedCheaper = (times[JOINED_COST] as number) <= (times[PIECE_COST] as number);
@@ -148,10 +167,11 @@ export class JoinedWrites implements ViewHolder {
 	private readonly release = (): void => {
 		if (this.used) {
 			this.used = false;
-			this.schedule(this.release, JOINED_IDLE_MS);
+			this.timer = this.schedule(this.release, JOINED_IDLE_MS);
 			return;
 		}
 		this.checking = false;
+		this.timer = undefined;
 		this.scratch = undefined;
 		this.dropViews();
 	};
@@ -178,7 +198,17 @@ export class JoinedWrites implements ViewHolder {
 		if (this.known < 2) {
 			this.known++;
 			times[route] = cost;
-		} else times[route] = (times[route] as number) * (1 - WEIGHT) + WEIGHT * cost;
+			return;
+		}
+		const other = this.joining ? PIECE_COST : JOINED_COST;
+		const cheaper = (times[route] as number) <= (times[other] as number);
+		if (cheaper === cost <= (times[other] as number)) {
+			this.doubted = false;
+			times[route] = (times[route] as number) * (1 - WEIGHT) + WEIGHT * cost;
+			return;
+		}
+		times[route] = cost;
+		this.doubted = !this.doubted;
 	}
 
 	/**
@@ -224,6 +254,7 @@ export class JoinedWrites implements ViewHolder {
 			this.memory = memory;
 		}
 		const end = source + size;
+		if (end > memory.byteLength) throw new RangeError('a joined piece runs past the memory');
 		const early = source % CELL_BYTES;
 		let cell = (source - early) / CELL_BYTES;
 		let to = JOINED_AT + this.filled - early;

@@ -18,6 +18,7 @@ import {
 } from '../variants';
 import { pipelineFailure, WebGPUBackend } from './backend';
 import { needsOwnArguments } from './indirect-arguments';
+import { JoinedWrites } from './joined-writes';
 import { STAGING_MAX_BYTES, STAGING_MIN_BYTES, UploadRoutes } from './upload-routes';
 
 const scope = globalThis as Record<string, unknown>;
@@ -2006,6 +2007,11 @@ describe('WebGPUBackend', () => {
 			staged: 4 * piece,
 			writes: 0,
 		});
+		// The kept views and their timer would hold the engine's memory after the backend.
+		const ended = spyOn(JoinedWrites.prototype, 'destroy');
+		backend.destroy();
+		expect(ended).toHaveBeenCalledTimes(1);
+		ended.mockRestore();
 	});
 });
 
