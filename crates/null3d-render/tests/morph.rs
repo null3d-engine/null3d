@@ -10,13 +10,20 @@ mod common;
 use common::morphed::{LIFT, PUSH};
 use common::{World, count};
 use null3d_core::layers::DEFAULT_LAYERS;
+use null3d_core::levels::Switch;
 use null3d_core::lights::SunShadow;
+
+use null3d_core::scene::{Command, flags};
+use null3d_gpu::caps::Capabilities;
 use null3d_gpu::drawlist::{Op, buffer_usage, format, layout, permutation, template, vertex};
 use null3d_gpu::mock::MockBackend;
 use null3d_render::cpu_culled::{CpuCulledConfig, CpuCulledRenderer};
-use null3d_render::frame::FrameBuilder;
-use null3d_render::materials::{CustomShading, Shading};
+use null3d_render::debug_view::DebugView;
+use null3d_render::frame::{CanvasOutput, FrameBuilder};
+use null3d_render::materials::{CustomShading, Shading, feature};
 use null3d_render::morph::TEXTURE_WIDTH;
+use null3d_render::outline::Outline;
+use null3d_render::output::SceneColor;
 use null3d_render::skinning::skinned_format;
 
 /// The operands of each command of `op`.
@@ -305,4 +312,98 @@ fn the_webgl2_cap_follows_the_renderer_setting() {
     let mut mock = MockBackend::default();
     world.step(&mut mock, true);
     world.step(&mut mock, false);
+}
+
+#[test]
+fn webgl2_morphs_the_masks_of_the_outline_and_of_display_colors() {
+    let canvas = CanvasOutput {
+        scene_color: SceneColor::from_format(format::RGBA16_FLOAT),
+        ..CanvasOutput::default()
+    };
+    let mut world = World::build(CpuCulledRenderer::new(CpuCulledConfig {
+        canvas,
+        ..CpuCulledConfig::default()
+    }));
+    world.pipelines_built = 0;
+    let settings = world.renderer.settings_mut();
+    settings.set_outline(Some(Outline::default()));
+    let (object, _) = world.add_morphed([0.0; 3], [1.0, 0.0]);
+    let material = world
+        .renderer
+        .settings_mut()
+        .materials_mut()
+        .create(Shading::Lit, feature::NO_TONE_MAP, [1.0; 4])
+        .unwrap()
+        + 1;
+    let commands = [
+        Command::set_material(object, material),
+        Command::set_flags(object, flags::OUTLINED, flags::OUTLINED),
+    ];
+    world.scene.apply_commands(&commands, world.frame).unwrap();
+    let mut mock = MockBackend::with_capabilities(Capabilities::MSAA_FLOAT16);
+    let first = world.step(&mut mock, true);
+    let morphed = common::morphed::morph_box().format | vertex::MORPH;
+    let builds = pipelines_of(&first, morphed);
+    for t in [template::OUTLINE_MASK, template::TONE_MASK] {
+        let of: Vec<u32> = builds.iter().filter(|b| b.0 == t).map(|b| b.1).collect();
+        assert!(!of.is_empty(), "template {t}");
+        assert!(
+            of.iter().all(|p| p & permutation::MORPH != 0),
+            "template {t}"
+        );
+    }
+}
+
+#[test]
+fn webgl2_draws_a_morphed_object_in_the_levels_view_with_a_build_that_exists() {
+    let mut world = webgl2(true, false);
+    world
+        .renderer
+        .settings_mut()
+        .set_debug_view(DebugView::Levels);
+    world.add_morphed([0.0; 3], [1.0, 0.0]);
+    let mut mock = MockBackend::default();
+    let first = world.step(&mut mock, true);
+    let morphed = common::morphed::morph_box().format | vertex::MORPH;
+    let builds: Vec<u32> = pipelines_of(&first, morphed)
+        .iter()
+        .filter(|b| b.0 == template::DEBUG_VIEW)
+        .map(|b| b.1)
+        .collect();
+    assert!(!builds.is_empty());
+    for word in builds {
+        assert_ne!(word & permutation::MORPH, 0);
+        assert_ne!(word & permutation::DEBUG_VIEW_LEVELS, 0);
+        assert!(permutation::buildable(word), "{word:#x}");
+    }
+}
+
+#[test]
+fn webgl2_draws_a_skinned_mesh_and_its_level_in_the_levels_view_with_builds_that_exist() {
+    let mut world = webgl2(true, false);
+    let object = world.add_skinned([0.0; 3]);
+    let slot = world.scene.resolve(object).unwrap() as usize;
+    let mesh = world.scene.meshes()[slot];
+    let settings = world.renderer.settings_mut();
+    let level = settings
+        .meshes_mut()
+        .add_level(mesh - 1, &[0, 1, 2])
+        .unwrap()
+        + 1;
+    settings
+        .set_mesh_levels(mesh, &[level], &[0.01], &[Switch::Error], &[0], 0)
+        .unwrap();
+    settings.set_debug_view(DebugView::Levels);
+    let mut mock = MockBackend::default();
+    let first = world.step(&mut mock, true);
+    let builds: Vec<u32> = operands(&first, Op::CreateRenderPipeline)
+        .iter()
+        .filter(|p| p[1] == template::DEBUG_VIEW && p[2] & permutation::SKIN != 0)
+        .map(|p| p[2])
+        .collect();
+    assert!(!builds.is_empty());
+    for word in builds {
+        assert_ne!(word & permutation::DEBUG_VIEW_LEVELS, 0);
+        assert!(permutation::buildable(word), "{word:#x}");
+    }
 }

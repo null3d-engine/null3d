@@ -380,7 +380,7 @@ pub(crate) fn fades_its_way(key: DrawKey, whole: bool) -> bool {
 /// True when a bucket key draws with the fading build, which lists the fade value or, in a levels
 /// debug view, the level code beside each entry.
 pub(crate) fn is_fade_key(key: &BucketKey) -> bool {
-    key.0.permutation & permutation::LOD_FADE != 0
+    key.0.permutation & permutation::LOD_FADE != 0 || key.0.shows_levels()
 }
 
 /// The key of the fade bucket beside a level's bucket key.
@@ -576,7 +576,7 @@ pub(crate) fn links_of(
     } else {
         Card::NONE
     };
-    // A levels debug view's buckets all carry the fading bit, since each lists its level's code
+    // A levels debug view's buckets all count as fade keys, since each lists its level's code
     // beside its entry, so only the bits of another view mark a fade bucket here.
     if !codes && is_fade_key(&key) {
         return KeyLinks {

@@ -235,6 +235,7 @@ mesh.setCastShadows(true);           mesh.setReceiveShadows(true); // false by d
 mesh.setRenderOrder(n);                                             // blended objects, lower first
 mesh.setFrustumCulled(false);        mesh.setBounds(center, radius);  // center relative to the origin, before scale
 mesh.setMorphWeight('Smile', 0.8);   mesh.getMorphWeight(0);       // by name or number; E1218 for a target it lacks
+// every materials.standard morphs on every GPU path, glass and thin surfaces too; a custom material on WebGL2 draws the shape at rest
 mesh.setOccluder(true);              // WebGL2: large solid meshes, such as buildings, hide what lies behind them; false stops the mesh hiding others on WebGPU too; batch.setOccluder too
 mesh.shaderId;                       // the number a custom material reads as object.id
 ```

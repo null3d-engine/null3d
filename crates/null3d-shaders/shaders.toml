@@ -519,25 +519,25 @@ variants.webgl2 = { targets = ["glsl"] }
 
 # The outline effect's mask: outlined objects drawn as instanced meshes, which mark every part of
 # them, and with OUTLINE_VISIBLE the parts that nothing hides. It reads each instance as the mesh
-# templates do, and loads by device with them. SKIN skins in the vertex shader, as the mesh
-# templates' SKIN builds do.
+# templates do, and loads by device with them. SKIN, MORPH and CARDS place each vertex in the vertex
+# shader, as the mesh templates' builds do.
 [shaders.outline_mask]
 file = "outline_mask.wgsl"
 by_device = true
 pipelines.main = { vertex = "vs", fragment = "fs" }
-variants.webgpu = { permutations = ["SKIN", "OUTLINE_VISIBLE", "INSTANCE_INDEX"], targets = ["wgsl"] }
-variants.webgl2 = { defs = ["WEBGL2"], permutations = ["DRAW_INDEX", "OUTLINE_VISIBLE", "SKIN"], targets = ["glsl"] }
+variants.webgpu = { permutations = ["SKIN", "OUTLINE_VISIBLE", "INSTANCE_INDEX", "CARDS"], targets = ["wgsl"] }
+variants.webgl2 = { defs = ["WEBGL2"], permutations = ["DRAW_INDEX", "OUTLINE_VISIBLE", "SKIN", "MORPH", "CARDS"], targets = ["glsl"] }
 
 # The tone mask: the objects whose material keeps its color as the display shows it, drawn as
 # instanced meshes, whose visible parts mark the mask's blue channel. It reads each instance as the
-# mesh templates do, and loads by device with them. SKIN skins in the vertex shader, as the mesh
-# templates' SKIN builds do.
+# mesh templates do, and loads by device with them. SKIN, MORPH and CARDS place each vertex in the
+# vertex shader, as the mesh templates' builds do.
 [shaders.tone_mask]
 file = "tone_mask.wgsl"
 by_device = true
 pipelines.main = { vertex = "vs", fragment = "fs" }
-variants.webgpu = { permutations = ["SKIN", "INSTANCE_INDEX"], targets = ["wgsl"] }
-variants.webgl2 = { defs = ["WEBGL2"], permutations = ["DRAW_INDEX", "SKIN"], targets = ["glsl"] }
+variants.webgpu = { permutations = ["SKIN", "INSTANCE_INDEX", "CARDS"], targets = ["wgsl"] }
+variants.webgl2 = { defs = ["WEBGL2"], permutations = ["DRAW_INDEX", "SKIN", "MORPH", "CARDS"], targets = ["glsl"] }
 
 # GPU picking: each object written with the source key of its object or of its instance's row,
 # where the scene's depth leaves it. The pass runs after the opaque pass, uses the scene's depth
@@ -1032,16 +1032,19 @@ variants.webgl2 = { defs = ["WEBGL2"], permutations = ["TONE_MAP"], targets = ["
 # The debug views, which development builds of the engine draw in place of every material: the
 # normals, the depth, the overdraw or the wireframe, by the two debug view bits, the shadows, by
 # RECEIVE_SHADOWS with the low bit on surfaces that receive none, or the levels of detail, by
-# DEBUG_VIEW_LEVELS. The levels view reads the level code that the culling
-# writes beside each instance, which WebGL2 lists in the word after a fading entry, so the template
-# builds with LOD_FADE too. It reads each instance as the mesh templates do, and loads on
-# first use, in code of development builds alone, so release builds hold none of it.
+# DEBUG_VIEW_LEVELS. The levels view reads the level code that the culling writes beside each
+# instance, which WebGL2 lists in the word after a fading entry. So its variants have the LOD_FADE
+# def with no bit of their own, and skinned and morphed meshes, which never fade, have builds too.
+# The template reads each instance as the mesh templates do, and loads on first use, in code of
+# development builds alone, so release builds hold none of it.
 [shaders.debug_view]
 file = "debug_view.wgsl"
 first_use = true
 pipelines.main = { vertex = "vs", fragment = "fs" }
-variants.webgpu = { permutations = ["TONE_MAP", "RECEIVE_SHADOWS", "DEBUG_VIEW_LOW", "DEBUG_VIEW_HIGH", "DEBUG_VIEW_LEVELS", "LOD_FADE"], targets = ["wgsl"] }
-variants.webgl2 = { defs = ["WEBGL2"], permutations = ["DRAW_INDEX", "TONE_MAP", "RECEIVE_SHADOWS", "DEBUG_VIEW_LOW", "DEBUG_VIEW_HIGH", "DEBUG_VIEW_LEVELS", "LOD_FADE", "SKIN", "MORPH"], targets = ["glsl"] }
+variants.webgpu = { permutations = ["TONE_MAP", "RECEIVE_SHADOWS", "DEBUG_VIEW_LOW", "DEBUG_VIEW_HIGH"], targets = ["wgsl"] }
+variants.webgl2 = { defs = ["WEBGL2"], permutations = ["DRAW_INDEX", "TONE_MAP", "RECEIVE_SHADOWS", "DEBUG_VIEW_LOW", "DEBUG_VIEW_HIGH", "SKIN", "MORPH"], targets = ["glsl"] }
+variants.webgpu_levels = { defs = ["LOD_FADE"], permutations = ["TONE_MAP", "DEBUG_VIEW_LEVELS"], required = ["DEBUG_VIEW_LEVELS"], targets = ["wgsl"] }
+variants.webgl2_levels = { defs = ["WEBGL2", "LOD_FADE"], permutations = ["DRAW_INDEX", "TONE_MAP", "DEBUG_VIEW_LEVELS", "SKIN", "MORPH"], required = ["DEBUG_VIEW_LEVELS"], targets = ["glsl"] }
 
 # The light-map debug views, from the debug views' file with LIGHT_MAP_VIEW, which development
 # builds draw in place of every material. The maps build binds the material's maps after the

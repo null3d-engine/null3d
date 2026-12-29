@@ -573,6 +573,8 @@ The first morphed mesh that a WebGL2 page draws loads the morph shaders, about 2
 
 </details>
 
+Every `materials.standard` and `materials.unlit` morphs on every GPU path, also with an alpha mask, [light through a thin surface](material-layers.md#light-through-thin-surfaces), transmission, light under the surface or a clear coat. The mesh's shadow, its depth prepass and its [outline](post.md#outlines) follow the same shape.
+
 A morphed object culls with a sphere that its weights grow: each target's longest move times the size of its weight. On WebGL2, a custom material draws a morphed mesh, and its shadow, in the shape at rest: neither a surface function nor a full shader can read the weights there. The console says so in development.
 
 ## Speed compared with three.js

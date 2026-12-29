@@ -1028,17 +1028,17 @@ bits = ["BLOOM"]
     }
 
     #[test]
-    fn the_picking_template_moves_the_vertices_that_the_shading_templates_move() {
+    fn the_picking_and_mask_templates_move_the_vertices_that_the_shading_templates_move() {
         // The picking pass keeps a pixel only where its depth matches the scene's to the last bit,
         // so it must place each vertex where the template that shaded the draw placed it. Every bit
         // that moves a vertex, on a target whose shading templates have it, its picking template
-        // needs too.
-        const MOVING: [&str; 2] = ["SKIN", "MORPH"];
-        const SHADING: [&str; 3] = ["lit", "unlit", "outline_mask"];
+        // needs too. So do the masks of the outline and of display colors, which test that depth.
+        const MOVING: [&str; 3] = ["SKIN", "MORPH", "CARDS"];
+        const SHADING: [&str; 2] = ["lit", "unlit"];
+        const PLACED: [&str; 3] = ["pick", "outline_mask", "tone_mask"];
         let path = format!("{}/shaders.toml", env!("CARGO_MANIFEST_DIR"));
         let text = std::fs::read_to_string(&path).expect("the repository's manifest");
         let manifest = Manifest::parse(&text).expect("the repository's manifest parses");
-        let pick = &manifest.shaders["pick"];
         for target in [Target::Wgsl, Target::Glsl] {
             let bits = |shader: &Shader| -> Vec<String> {
                 let mut bits: Vec<String> = shader
@@ -1058,12 +1058,14 @@ bits = ["BLOOM"]
                 .collect();
             wanted.sort();
             wanted.dedup();
-            assert_eq!(
-                wanted,
-                bits(pick),
-                "the picking template's {} builds",
-                target.name()
-            );
+            for name in PLACED {
+                assert_eq!(
+                    wanted,
+                    bits(&manifest.shaders[name]),
+                    "the {} builds of {name}",
+                    target.name()
+                );
+            }
         }
     }
 }

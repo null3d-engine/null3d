@@ -7,7 +7,13 @@ import {
 	PERMUTATION_SKIN,
 	PERMUTATION_TONE_MAP,
 } from '../generated/gpu';
-import type { DeviceShaders, FirstUseShaders, ShaderVariant } from '../generated/shaders';
+import { LISTED_PERMUTATIONS } from '../generated/shader-permutations';
+import {
+	type DeviceShaders,
+	type FirstUseShaders,
+	loadGlslFeature,
+	type ShaderVariant,
+} from '../generated/shaders';
 import { debugShader, loadDebugShaders } from './debug-shaders';
 import { DeviceShaderSet } from './device-shaders';
 import { ShaderLoadError } from './shader-load-error';
@@ -72,6 +78,23 @@ describe('DeviceShaderSet', () => {
 		);
 		expect(() => set.ready(sprite, 0, 'wgsl')).toThrow(ShaderLoadError);
 		expect(asked).toEqual(['sprites 0']);
+	});
+
+	it('blames no download where the build made no module for the shaders that a pipeline needs', async () => {
+		// The generated loader's own message, so a change of its words shows here.
+		let asked: Promise<unknown> | undefined;
+		const set = new DeviceShaderSet(start(), PERMUTATION_TONE_MAP, (bits) => {
+			const load = loadGlslFeature('hash+no_such_feature', bits);
+			asked = load.catch(() => undefined);
+			return load;
+		});
+		const sprite = set.shaders.sprite;
+		set.ready(sprite, 0, 'wgsl');
+		await asked;
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		const advice = LISTED_PERMUTATIONS ? 'record the pages again' : 'take one of the features out';
+		expect(() => set.ready(sprite, 0, 'wgsl')).toThrow(/^the build lacks the shaders/);
+		expect(() => set.ready(sprite, 0, 'wgsl')).toThrow(advice);
 	});
 
 	it("loads a debug shader's own module at its first pipeline, and joins its builds to the template", async () => {

@@ -197,13 +197,9 @@ impl DebugView {
                 permutation::DEBUG_VIEW_LOW | permutation::DEBUG_VIEW_HIGH,
                 state_flags::LINE_LIST,
             ),
-            // Its buckets list the level code beside each entry, which WebGL2 reads only with the
-            // fading bit, so every level draws with it.
-            Self::Levels => (
-                view,
-                permutation::DEBUG_VIEW_LEVELS | permutation::LOD_FADE,
-                faces,
-            ),
+            // Its buckets list the level code beside each entry, as a fading level's do, which its
+            // builds read without the fading bit. So skinned and morphed meshes have builds too.
+            Self::Levels => (view, permutation::DEBUG_VIEW_LEVELS, faces),
             Self::Shadows if shades_with_lights(key.template) => (
                 view,
                 permutation::RECEIVE_SHADOWS | permutation::DEBUG_VIEW_LOW,
@@ -482,10 +478,8 @@ mod tests {
     fn the_levels_view_lists_its_level_and_fades_in_its_own_buckets() {
         let levels = DebugView::Levels.draw_key(BLENDED, LightMapUse::None);
         assert_eq!(levels.template, template::DEBUG_VIEW);
-        assert_eq!(
-            levels.permutation,
-            permutation::DEBUG_VIEW_LEVELS | permutation::LOD_FADE
-        );
+        assert_eq!(levels.permutation, permutation::DEBUG_VIEW_LEVELS);
+        assert_eq!(levels.prepass(), None, "it drops fragments in a band");
         // No other view takes that combination, and the shadows view never meets it.
         for view in [
             DebugView::Normals,

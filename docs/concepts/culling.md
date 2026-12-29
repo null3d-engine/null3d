@@ -186,7 +186,7 @@ Each frame, the job workers draw the blockers in the camera's view, nearest firs
 - A blocker draws its own mesh, up to 4,096 triangles. The frame draws up to 16,384 blocker triangles, nearest first. The frame skips a blocker whose radius is under 2 pixels of the buffer.
 - A blocker mesh splits into its connected parts: triangles that share corners. Each part takes its place by the nearest point of its own bounding sphere. Say one mesh holds all the buildings of one material across a city. It blocks with its near buildings first, and its far ones wait behind nearer blockers. The frame that first draws a mesh draws it whole, and splits it for later frames. The 4,096-triangle limit counts the whole mesh.
 - Mark large, solid objects that hide much of the scene: buildings, walls and hills. A blocker that hides little costs time and saves none.
-- Objects that blend, cut holes with an alpha mask, skip the depth buffer, use a custom material or are skinned never block. Their drawn shape can have gaps that the mesh does not show.
+- Objects that blend, cut holes with an alpha mask, skip the depth buffer, use a custom material, are skinned or have morph targets never block. Their drawn shape can have gaps that the mesh does not show.
 - Only the active camera's view uses blockers. Shadow cascades, shadow tiles and other views cull as before, so a hidden object still casts its shadow.
 - A blocker must lie inside what its object draws. An object's own mesh does.
 

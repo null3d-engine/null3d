@@ -291,6 +291,13 @@ impl DrawKey {
         self.state & (state_flags::NO_DEPTH_WRITE | state_flags::NO_DEPTH_TEST) == 0
     }
 
+    /// True for a pair of the levels debug view, whose bucket lists each level's code beside its entry
+    /// and whose fragments a fading band drops.
+    pub const fn shows_levels(self) -> bool {
+        self.template == template::DEBUG_VIEW
+            && self.permutation & permutation::DEBUG_VIEW_LEVELS != 0
+    }
+
     /// The key of the pipeline that draws the pair's depth in the depth prepass with the depth
     /// template ([`Prepass::DepthTemplate`]), or `None` when the pair stays out of the prepass. The
     /// depth template places the vertices of the engine's templates as they do, with the same faces
@@ -310,6 +317,7 @@ impl DrawKey {
             || self.permutation
                 & (permutation::ALPHA_MASK | permutation::TRANSMISSION | permutation::LOD_FADE)
                 != 0
+            || self.shows_levels()
             || self.template == template::LINE
             || self.template == template::LINE_LIT
         {

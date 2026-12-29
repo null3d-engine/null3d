@@ -12,6 +12,7 @@
 // built.
 
 import { PERMUTATION_DRAW_INDEX, PERMUTATION_HALF, PERMUTATION_TONE_MAP } from '../generated/gpu';
+import { LISTED_PERMUTATIONS } from '../generated/shader-permutations';
 import {
 	type DeviceShaders,
 	FEATURE_JOIN,
@@ -64,9 +65,20 @@ export const NEW_WGSL_REFUSED =
 
 /** The error for `what`, a file of shaders or of the code that joins them, whose load failed. */
 export function loadError(what: string, reason: unknown): ShaderLoadError {
+	const why = reason instanceof Error ? reason.message : String(reason);
+	// The generated loaders say this where the build made no such file: no download failed.
+	if (why.startsWith('no shader module'))
+		return new ShaderLoadError(
+			reason,
+			`the build lacks ${what}: ${why}. ${
+				LISTED_PERMUTATIONS
+					? 'Its shader list leaves them out: record the pages again with bunx @null3d/cli shaders record, on a build of the full set'
+					: 'The full set has no such shaders, so take one of the features out of the material'
+			}`,
+		);
 	return new ShaderLoadError(
 		reason,
-		`the engine could not download ${what}: ${reason instanceof Error ? reason.message : String(reason)}. Check the network, and that the page's build is deployed whole`,
+		`the engine could not download ${what}: ${why}. Check the network, and that the page's build is deployed whole`,
 	);
 }
 

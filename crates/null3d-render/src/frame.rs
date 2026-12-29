@@ -5320,13 +5320,15 @@ impl SceneSettings {
         let own_way = masked && tests_alpha_its_way(shading);
         let hashed = own_way && has(feature::ALPHA_HASH);
         let covers = own_way && has(feature::ALPHA_TO_COVERAGE) && !hashed;
+        let wireframe = has(feature::WIREFRAME);
+        let bumped = shading == Shading::StandardMaps && !wireframe && self.materials.bumps(id);
+        // A bump map bends the normal without the mesh's tangents, and no build holds both.
         let tangents = shading == Shading::StandardMaps
+            && !bumped
             && format & vertex::TANGENT != 0
             && (anisotropic
                 || (live(MapSlot::Normal) && self.materials.normal_slot_holds_normals(id)));
         let displaced = shading == Shading::StandardMaps && self.displaces(id);
-        let wireframe = has(feature::WIREFRAME);
-        let bumped = shading == Shading::StandardMaps && !wireframe && self.materials.bumps(id);
         let parallax = displaced && self.draws_parallax(id);
         let bit = |on: bool, bit: u32| if on { bit } else { 0 };
         let key = ((format & needs) == needs)

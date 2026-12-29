@@ -117,6 +117,16 @@ fn see_through_walls_block_nothing() {
 }
 
 #[test]
+fn a_morphed_wall_blocks_nothing() {
+    let (mut world, wall) = walled();
+    let block = world.morphs.create(1).unwrap();
+    let commands = [Command::set_morph(wall, Some(block))];
+    world.scene.apply_commands(&commands, 1).unwrap();
+    world.record(true);
+    assert_eq!(step(&mut world, false).1, 0);
+}
+
+#[test]
 fn hidden_objects_still_cast_shadows() {
     let (mut world, _) = walled();
     let casts = flags::CAST_SHADOWS;

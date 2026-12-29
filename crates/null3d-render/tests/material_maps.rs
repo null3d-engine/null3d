@@ -15,7 +15,7 @@ use null3d_render::arrays::{MeshArrays, from_arrays};
 use null3d_render::cpu_culled::{CpuCulledConfig, CpuCulledRenderer};
 use null3d_render::frame::FrameBuilder;
 use null3d_render::geometry::Geometry;
-use null3d_render::materials::{MapSlot, Shading};
+use null3d_render::materials::{MapSlot, Shading, param};
 use null3d_render::textures::TextureDesc;
 
 /// The size of the test's maps.
@@ -94,6 +94,32 @@ fn map_sets(commands: &[(Op, Vec<u32>)]) -> Vec<Vec<u32>> {
         .filter(|(op, o)| *op == Op::CreateBindGroup && o[1] == layout::MATERIAL_MAPS)
         .map(|(_, o)| o[3..].chunks(5).take(6).map(|entry| entry[2]).collect())
         .collect()
+}
+
+/// Checks that a bump map takes the normal map's frame from anisotropy on a mesh with tangents: no
+/// build holds both, so such a material reads no tangents.
+fn check_bump<B: FrameBuilder>(mut world: World<B>) {
+    let linear = TextureDesc {
+        format: format::RGBA8_UNORM,
+        ..map_desc(SIZE)
+    };
+    let bump = texture(&mut world, linear);
+    let (_, material) = add(&mut world, &grid_with_tangents(), &[]);
+    let materials = world.renderer.settings_mut().materials_mut();
+    materials
+        .set(material - 1, param::ANISOTROPY, &[0.5])
+        .unwrap();
+    materials.set_bump_map(material - 1, bump, false).unwrap();
+    world.record(true);
+    let words: Vec<u32> = map_pipelines(&world.commands())
+        .iter()
+        .map(|made| made.0)
+        .collect();
+    assert!(!words.is_empty());
+    for word in words {
+        assert_ne!(word & permutation::BUMP, 0);
+        assert!(permutation::buildable(word), "{word:#x}");
+    }
 }
 
 /// Checks the maps of `world`, whose builder shares units among a standard material's maps when
@@ -196,4 +222,12 @@ fn maps_pick_their_template_variant_and_map_set_on_webgl2() {
         };
         check(World::build(CpuCulledRenderer::new(config)), true);
     }
+}
+
+#[test]
+fn a_bump_map_beside_anisotropy_reads_no_tangents() {
+    check_bump(World::new());
+    check_bump(World::build(CpuCulledRenderer::new(
+        CpuCulledConfig::default(),
+    )));
 }
