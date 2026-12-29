@@ -58,6 +58,13 @@ const LANT_STILL = SOFTWARE_GPU ? 0.3 : 0.2;
  * leave fewer of them, and the next frames still test that the late answers throw nothing about.
  */
 const WAITED = SOFTWARE_GPU ? 1 : 10;
+/**
+ * The preset that the page runs: the desktop preset that the spec was written for. The touch sheet
+ * hangs 8 m from its camera, and the solver's reach on Low stops at about 7.1 m for a sheet of its
+ * radius, so Low never solves it. Naming the preset skips the calibration, whose choice on a slow
+ * software GPU can be Low.
+ */
+const PRESET = 'high';
 /** The longest that the one live page may take. */
 const PAGE_MS = 220_000;
 /** The lighter page that the software GPU draws. */
@@ -98,7 +105,7 @@ for (const [path, isolated] of [
 					delete headers['cross-origin-embedder-policy'];
 					await route.fulfill({ response, headers });
 				});
-			await page.goto(`cloth-life.html?${path}${SOFTWARE}`);
+			await page.goto(`cloth-life.html?${path}&preset=${PRESET}${SOFTWARE}`);
 			const result = await pageResult<LifeResult>(page, PAGE_MS);
 			// The page may still ask for a file when the test ends.
 			endRoutes(page);
@@ -131,7 +138,10 @@ for (const [path, isolated] of [
 				pushed - before,
 				`the sheet's push, from ${JSON.stringify(result.touch)}`,
 			).toBeGreaterThan(0.15);
-			expect(Math.abs(after - before)).toBeLessThan(0.05);
+			expect(
+				Math.abs(after - before),
+				`the sheet's return, from ${JSON.stringify(result.touch)}`,
+			).toBeLessThan(0.05);
 
 			expect(churn.refusals[0]).toContain('this sketch has a cloth already');
 			expect(churn.refusals[1]).toContain('after cloth.destroy()');

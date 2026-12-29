@@ -13,6 +13,12 @@ const RIDE_FRAMES = Number(params.get('rideFrames') ?? 240);
 const SETTLE_FRAMES = Number(params.get('settleFrames') ?? 90);
 /** The frames of the crowd that draws before it reports. */
 const CROWD_FRAMES = Number(params.get('crowdFrames') ?? 60);
+/** The least that the hem moves when the ball pushes it, and the most it may stand from its place
+ * before it, in meters, as the spec checks them. */
+const PUSHED = 0.15;
+const RETURNED = 0.05;
+/** How long a touch stage waits past its frames for the hem, in seconds. */
+const PATIENCE = 5;
 /** The share of the touch's time that the page runs, or 1. */
 const TOUCH_SPEED = Number(params.get('touchSpeed') ?? 1);
 /** The frames of the ride that take long on purpose, and their time in ms. */
@@ -194,10 +200,14 @@ export default defineSketch((ctx) => {
 			const z: number[] = [];
 			let frames = 0;
 			let pressed = 0;
+			/** When a stage began to wait for the hem, or 0 before its gates passed. */
+			let pushedWait = 0;
+			let returnedWait = 0;
+			let destroyedAt = 0;
 			const placedAt = 1.5 * TOUCH_SPEED;
 			const arrivesAt = 3.5 * TOUCH_SPEED;
 			const pushedAt = 5 * TOUCH_SPEED;
-			const afterAt = pushedAt + 3;
+			const afterDestroy = 3;
 			return () => {
 				const now = time.now - start;
 				const hem = (slots[1] as (typeof slots)[number]).z;
@@ -212,18 +222,29 @@ export default defineSketch((ctx) => {
 					pusher.move(ball(Math.min(0, now - arrivesAt)));
 					if (now > arrivesAt) pressed++;
 					if (now > pushedAt && frames >= 24 && pressed >= 24) {
-						z.push(hem);
-						pusher.destroy();
-						frames = 0;
+						// The pushed sample waits until the hem has moved past the push threshold,
+						// with a bounded wait for a solver that answers late.
+						if (pushedWait === 0) pushedWait = now;
+						if (hem - (z[0] as number) > PUSHED || now - pushedWait > PATIENCE) {
+							z.push(hem);
+							pusher.destroy();
+							destroyedAt = now;
+							frames = 0;
+						}
 					}
 				}
 				if (z.length === 2) {
 					frames++;
-					if (now > afterAt && frames >= 24) {
-						page.post('touch', [...z, hem]);
-						cloth?.destroy();
-						cloth = undefined;
-						part = undefined;
+					if (now > destroyedAt + afterDestroy && frames >= 24) {
+						// The return sample waits until the hem is back within the return threshold,
+						// with a bounded wait for a sheet that settles slowly.
+						if (returnedWait === 0) returnedWait = now;
+						if (Math.abs(hem - (z[0] as number)) < RETURNED || now - returnedWait > PATIENCE) {
+							page.post('touch', [...z, hem]);
+							cloth?.destroy();
+							cloth = undefined;
+							part = undefined;
+						}
 					}
 				}
 			};
