@@ -227,7 +227,7 @@ Give the grass a `swayDistance` to stop the blades past that distance. Then a fa
 
 - A frame runs one compute pass for each tuft shape, which writes the blade list, and one draw for each shape. The draws run in the main view and in each shadow view that the cover reaches.
 - On WebGL2 the CPU fills one instance batch for each tuft shape. It holds Ultra's share of the tufts, 1.25 times `count`. Each row takes about 210 bytes of engine memory, so 20,000 tufts take 25,000 rows, about 5.3 MB. A preset change draws fewer rows but frees none.
-- The two shaders ship compiled. The page downloads the blade-list pass, about 2 KB after Brotli, and one material build for the blades, about 30 to 35 KB on WebGPU or 44 to 66 KB on WebGL2. Grass always draws its light-through builds, which are 15.3 per cent larger than a plain WebGPU build and 12.5 per cent larger than a plain WebGL2 build.
+- The two shaders ship compiled. The page downloads the blade-list pass, about 2 KB after Brotli, and one set of material builds for the blades, about 37 to 42 KB on WebGPU or 37 to 44 KB on WebGL2. A [list of shader permutations](../guides/shader-builds.md#build-only-the-shader-permutations-you-draw-with) makes the set smaller.
 - Every blade reads the sun's shadow map, also a blade that faces away from the sun. The glow reads no texture of its own. `translucency: 0` draws the same builds, so it takes the glow away and saves no time.
 - Lower `count` for a phone. Give `swayDistance` to stop the blades far away, so the far cascades keep their turns in strong wind too.
 - On wide ground, give `drawDistance` to stop the grass where it no longer matters.

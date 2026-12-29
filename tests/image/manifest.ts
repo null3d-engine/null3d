@@ -3847,13 +3847,12 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 	},
 	// Light through the blades: a low sun stands behind a small field on black ground, so the picture
 	// is the glow and almost nothing else. The blades are one saturated blue, so a glow of another
-	// color shows. A wall between the sun and the field takes the glow from the right half, so light that
-	// skips the sun's shadow fails that picture. With the sun behind the camera, the picture holds the front's
-	// own brightness. The tuft from close by shows the glow grow from the root to the tip.
+	// color shows. A wall between the sun and the field takes the glow from the right half, so light
+	// that skips the sun's shadow shows too. With the sun behind the camera, the picture holds the
+	// front's own brightness. The tuft from close by shows the glow grow from the root to the tip.
 	...(
 		[
-			['grass-backlight', 'side=behind'],
-			['grass-backlight-wall', 'side=behind&wall'],
+			['grass-backlight', 'side=behind&wall'],
 			['grass-backlight-front', 'side=front'],
 			['grass-backlight-tuft', 'side=behind&view=tuft'],
 		] as const
