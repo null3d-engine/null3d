@@ -115,25 +115,32 @@ The lower of `presentedFps` and `completedFps` is the rate users see. The engine
 
 ### Find what a slow view costs
 
-When the GPU is the slow side, a few effects usually make most of the cost. They differ from scene to scene, and an effect that looks costly can cost almost nothing. Measure before you change one:
+When the GPU is the slow side, a few effects often make most of the cost. They differ from scene to scene, and an effect that looks costly can cost almost nothing. Measure before you change one:
 
 1. Hold the camera still on one slow view, with `quality.set({ governor: false })`.
 2. Read `engine.measure(5)`. Change one setting, read again, put it back, and go on to the next.
 3. Repeat the first reading at the end. If it moved, discard the run.
 4. Compare `intervalMs` and the sum of `gpuPassMs`. The display's refresh steps hide a small saving in the first. Passes that overlap, or that draw in some frames only, mislead in the second.
+5. Read again with the camera moving, along the same path in each reading. On a phone or a tablet, turn the governor on again at the end.
 
-Look at these first. Lower a setting a step before you think of turning an effect off, and compare the pictures:
+A held view can hide a cost. Clouds that hold still stop their march, and drifting clouds march a part of their pixels in each frame. A view where nothing changes can stop drawing, and its far shadow maps draw in every frame, unlike in motion.
+
+Add `?still-camera=off` to end the last two. It does not end what the clouds do, nor the water's `reflectionEvery`, which skips mirror draws under a still camera. Read both in motion.
+
+The engine times seven passes one by one, and the later ones share the part `later passes`. In a scene with many passes, compare the sums and not single parts. It times one frame in eleven, so measure a slow scene for longer.
+
+Look at these first. Before you turn an effect off, check whether a lower setting saves enough, and compare the pictures:
 
 | Look at | What controls its cost |
 | --- | --- |
 | Soft shadow edges of a sun with an `angularSize` | `softShadowSamples` |
-| The sun's shadow maps | `cascades`, `mapSize` and `distance` in the light's `shadow` options. A higher `farCascadeInterval` helps where far casters stand still; a moving one draws its cascade before its turn while `followMovingCasters` is on |
+| The sun's shadow maps | `cascades`, `mapSize` and `distance` in the light's `shadow` options. A higher `farCascadeInterval` helps while the camera moves and far casters stand still; a moving one draws its cascade before its turn while `followMovingCasters` is on |
 | Volumetric clouds | `cloudSteps`; 0 draws a flat layer |
-| A planar mirror, such as water | `reflectionScale`, as a quality setting or the water's own option, and the water's `layers`. The mirror draws the scene a second time, with its lights, shadows and sky, so its size is a strong control |
-| Layers of cut-out plants | A higher `cardThinning` thins leaf cards nearer the camera |
+| A planar mirror, such as water | `reflectionScale`, as a quality setting or the water's own option, which wins, and the water's `layers`. The mirror draws the scene a second time, with its lights, shadows and sky, so its size is a strong control |
+| Layers of cut-out plants | Fewer or smaller plants in view. `cardThinning` saves triangles, not layers |
 | Anti-aliasing over dense plants | The `antialias` option of `createEngine`: `'msaa'` draws 4 samples a pixel, `'fxaa'` one, which breaks lines thinner than a pixel |
 
-A lower resolution does not replace this search. With one effect that costs too much, a scene can miss its rate at half the resolution too.
+A lower resolution does not replace this search. Half the resolution alone may not reach the frame rate.
 
 ## 4. Symptoms, causes and fixes
 

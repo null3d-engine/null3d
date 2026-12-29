@@ -50,7 +50,8 @@ export interface GpuPassStats {
 	/**
 	 * The part: `copies` for the copies before the frame's first pass, a pass by what it draws for
 	 * and its place among the passes of that role, such as `shadow cascade 1`, `opaque` or
-	 * `shadow hero`, or `between passes`.
+	 * `shadow hero`, `later passes` for the ones after those that the engine times one by one, or
+	 * `between passes`.
 	 */
 	name: string;
 	/** GPU time per frame of the part. */
@@ -150,7 +151,7 @@ export interface FrameSummary {
 	 * such as `shadow cascade 1` or `final`, with its place among the passes of that role where the
 	 * role has one. A pass that names no role, as a list built by hand may not, keeps its kind and
 	 * its place among the passes of that kind, such as `render 1`. In a frame with more passes than
-	 * the engine times one by one, the last pass it times also counts the passes after it. Null
+	 * the engine times one by one, the passes after them share the part `later passes`. Null
 	 * where `gpuMs` is. On WebGL2 the frame has no parts, so the list is empty.
 	 */
 	gpuPassMs: GpuPassStats[] | null;

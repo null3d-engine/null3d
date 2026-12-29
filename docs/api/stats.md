@@ -343,6 +343,7 @@ Start Chrome with `--enable-webgpu-developer-features --disable-dawn-features=ti
 | `shadow cascade 1`, `shadow tile 2`, `shadow hero` | A shadow pass, by what casts into it |
 | `opaque`, `transparent`, `final` | The camera's passes, by what they draw |
 | `bloom 0`, `ambient occlusion 2`, `depth of field 1` | A step of a post effect, by its place in the effect's chain |
+| `later passes` | The passes after the seventh, as one figure. The engine times the first seven one by one |
 | `between passes` | The time from the end of one pass to the start of the next, in a frame of more than one pass where the browser times every pass |
 
 A pass whose role has a place among the passes of that role, such as a shadow cascade, prints it. A role without a place, such as `final`, prints only its name. A pass whose role is the same in each frame keeps its name where the number of passes before it changes.

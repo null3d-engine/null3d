@@ -115,7 +115,7 @@ The camera's volumetric clouds build up over frames, with or without temporal an
 
 A camera that turns keeps the last few frames, moved to where it now looks, so the clouds stay put on screen without a smear. A change of the clouds' settings, the sun or the steps starts the blend again. Clouds that change in most frames keep the last few frames, as a turn does.
 
-Clouds that drift with a `cloudSpeed` above 0 and a running `time` never settle. Under a still camera, each frame marches a quarter of the pixels, so drifting clouds cost about a third of a turn. The other pixels keep their blend, moved with the drift, and each pixel blends its last 16 marches. Clouds that cross more than a pixel in a frame march every pixel in every frame, as a turn does.
+Clouds that drift with a `cloudSpeed` above 0 and a running `time` never settle. Under a still camera, each frame marches one pixel in 16, so drifting clouds cost less than under a camera that turns. The other pixels keep their blend, moved with the drift, and each pixel blends its last 16 marches. Clouds that cross more than 40 pixels in a frame march every pixel in every frame, as a turn does.
 
 Other views, such as reflections and a second camera, march every frame without the blend.
 
