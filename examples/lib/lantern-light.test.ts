@@ -1,9 +1,9 @@
-// The demos' lanterns: their base shades the ground right under them, and their roof keeps the light
-// off what stands above.
+// The demos' lanterns: their base shades the ground right under them, and their roof lets
+// the light fade above.
 import { expect, test } from 'bun:test';
 import { lanternLight } from './lantern-light';
 
-test('a lantern shines to its sides and down, and its roof cuts the light off above', () => {
+test('a lantern shines to its sides and down, and its light fades toward its roof', () => {
 	const { pattern, peak } = lanternLight();
 	expect(peak).toBe(1);
 	const { data, width } = pattern;

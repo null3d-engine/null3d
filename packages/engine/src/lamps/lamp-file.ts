@@ -138,8 +138,9 @@ function parse(text: string) {
 	const last = horizontal[columns - 1] as number;
 	// The horizontal angles say which mirrored parts the file leaves out. A file may also end one step
 	// before the full turn, where its first angle comes again. Rounded angles make the steps uneven.
-	const lastStep = columns > 2 ? last - (horizontal[columns - 2] as number) : 0;
-	const oneStepShort = last > 180 && Math.abs(360 - last - lastStep) <= 1;
+	const steps =
+		columns > 2 ? [horizontal[1] as number, last - (horizontal[columns - 2] as number)] : [];
+	const oneStepShort = last > 180 && steps.some((step) => Math.abs(360 - last - step) <= 1);
 	const covers =
 		first === 0
 			? columns === 1 || last === 90 || last === 180 || last === 360 || oneStepShort

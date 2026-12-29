@@ -1,5 +1,5 @@
 // How a lantern throws its light. It shines to the sides and down. Its base darkens the ground right
-// under it, and its roof keeps the light off the walls and the leaves above. A lamp maker would
+// under it, and its roof lets the light fade on the walls and the leaves above. A lamp maker would
 // publish that in a photometric file, so this writes one and reads it as such a file. Every lantern
 // of a scene shows the one pattern.
 import { math } from '@null3d/engine';

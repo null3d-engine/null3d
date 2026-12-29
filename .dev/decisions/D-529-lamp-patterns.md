@@ -28,6 +28,8 @@ Lamp makers publish how strongly a real lamp shines in each direction as an IES 
 | Both sides of each fold | equal to 5 decimal places | `packages/engine/src/lamps/lamp-file.test.ts` |
 | Picture memory for one pattern place | 174,760 bytes of half floats over 8 mip levels, 128 x 128 down to 1 x 1, four channels | `halves` in `crates/null3d-render/src/light_tables.rs` and `lightImageHalves` in `packages/engine/src/scene/light-images.ts` |
 | Reader data on the page | 262,144 bytes as one Float32Array, 128 x 128 x 4 | `sphere` in `packages/engine/src/lamps/lamp-file.ts` |
+| Core WebAssembly after Brotli, against a build without the patterns | threaded WebGPU -465 bytes, threaded WebGL2 -403, single WebGPU -127, single WebGL2 +152. The largest WebGPU file takes 99.0% of its budget, and the largest WebGL2 file 98.5% | `bun tools/build-wasm.ts --sizes-only` in both trees |
+| Picture code after Brotli, which loads on first use | `js/page-light-images.js` 572 to 913 bytes and `js/sketch-worker-light-images.js` 586 to 902 bytes, both 4.8% of their budget | the same builds |
 
 ## Look
 
@@ -39,7 +41,7 @@ On WebGPU and WebGL2 at High, the post casts its shadow across the floor from th
 
 The room is hard on the [bounce light](D-284-screen-space-bounce-light.md): its narrow bright cones lie beside dark surfaces seen at a low angle. A denoise that drops the taps of such a surface shows rows of bright dots, two pixels wide, on the floor and the ceiling. On the software GPU's WebGL2, in this room with weaker lamps, such a denoise gives 150 of these pixels with the lamps' shadows on, and the same 150 with them off. The denoise that the engine has gives none there on any path. So a dot in this picture points at the bounce light, and neither at the pattern nor at the lamps' shadows.
 
-The lanterns of Creek and Island show a pattern too (`examples/lib/lantern-light.ts`). Their base puts a soft shade on the ground right under them, and their roof lets the light fade up a wall. The roof's edge is soft on purpose: a hard one left 3% of the light on the upper floor of Island's houses, whose lanterns stand 2.5 m out from the wall, and this one leaves 39% to 97%. The software GPU drew Creek's garden at night with and without the pattern: the lantern's surroundings keep their look, and the highest leaves are a little darker. It drew a house front with Island's lamps, since a whole Island frame at night takes it more than nine minutes.
+The lanterns of Creek and Island show a pattern too (`examples/lib/lantern-light.ts`). Their base puts a soft shade on the ground right under them, and their roof lets the light fade up a wall. The roof's edge is soft on purpose. Island's houses have an upper floor from about 3 m to 6 m, and their lanterns' light stands 2.9 m high and 2.5 m out from the wall. The wall 4.85 m up then gets 70% of the lantern's full light, and its top 39%. An edge that ends at 126 degrees gives both places 3%. The software GPU drew Creek's garden at night with and without the pattern: the lantern's surroundings keep their look, and the highest leaves are a little darker. It drew a house front with Island's lamps, since a whole Island frame at night takes it more than nine minutes.
 
 ## Cost
 

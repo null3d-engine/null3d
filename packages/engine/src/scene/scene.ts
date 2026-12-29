@@ -2614,7 +2614,8 @@ export class Light extends Object3D {
 	protected shareImageWith(twin: Light): void {
 		const { scene, pendingImage, pendingKey, shownKey } = this;
 		// A copy that also shared the picture that this light is about to leave would hold its place,
-		// and the next picture would need one more.
+		// and the next picture would need one more. Where the next picture then fails, this light keeps
+		// its old one and the copy has none, and the next frame reports why.
 		if (pendingImage && pendingKey) writeLightPicture(twin, pendingImage, pendingKey, 'clone');
 		else if (shownKey && scene.sharePlace(this, twin)) scene.noteShown(twin, shownKey);
 	}

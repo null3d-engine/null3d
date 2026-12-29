@@ -143,6 +143,18 @@ describe('reading a lamp file', () => {
 		for (const [text, reason] of cases) expect(refusal(text)).toContain(reason);
 	});
 
+	test('reads a full turn that ends one step early, with a first step of its own', () => {
+		const around = [0, 5, ...steps(15, 355, 10)];
+		expect(readLampFile(sheet({ ...EVEN, horizontal: around })).peak).toBe(100);
+	});
+
+	test('refuses a file of many TILT lines without reading its rest again for each', () => {
+		const start = performance.now();
+		expect(refusal('TILT=\n'.repeat(60_000))).toContain('TILT');
+		// A few tens of milliseconds, where a second read for each line takes over a minute.
+		expect(performance.now() - start).toBeLessThan(5000);
+	});
+
 	test('refuses a count that claims more values than the file holds before allocating them', () => {
 		const rows = [
 			'IESNA:LM-63-2002',
