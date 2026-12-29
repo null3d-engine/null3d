@@ -13,6 +13,15 @@ const WALL = { x: -6.4, z: -0.6, turn: 0.45, bays: 4, bay: BRICK * 6, pier: BRIC
 /** The heights of the bays' and the piers' boxes, in whole courses, which reach below the ground. */
 const [BAY_TALL, PIER_TALL] = [COURSE * 20, COURSE * 24];
 
+/** How far a place lies from the wall's line, in meters. */
+export function offWall(x: number, z: number): number {
+	const { x: x0, z: z0, turn, bays, bay, pier } = WALL;
+	const [dx, dz] = [x - x0, z - z0];
+	const long = bays * (bay + pier) + pier;
+	const at = Math.min(Math.max(dx * Math.cos(turn) - dz * Math.sin(turn), 0), long);
+	return Math.hypot(dx - Math.cos(turn) * at, dz + Math.sin(turn) * at);
+}
+
 /**
  * Builds the wall on the ground that `ground` gives at x and z. `texture` makes a texture of a
  * map's texels, in a color space.

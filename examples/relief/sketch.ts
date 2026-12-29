@@ -3,17 +3,19 @@
 // light follows each map's slope. A brick wall steps down the slope between piers: parallax gives
 // its flat faces the depth of their bricks (a button and the P key turn it off and on), and bump
 // maps give its cap stones their grain. A geodesic frame drawn as a wireframe stands on the hill and
-// casts a shadow of lines. The height maps and their colors are in heights.ts, and the wall is in
-// wall.ts.
-
-import { defineSketch, type Vec3 } from '@null3d/engine';
+// casts a shadow of lines. The height maps and their colors are in heights.ts, the wall is in wall.ts,
+// and the grass, the shrubs and the far trees are in plants.ts.
+import { defineSketch, timeOfDay, type Vec3 } from '@null3d/engine';
 import { icosahedron } from '@null3d/geometry';
-import { interact } from '../lib/interact';
+import { grounded, interact, overLand } from '../lib/interact';
+import { reportLoading } from '../lib/progress';
 import { hillColor, hills, maps, rock, rockColor } from './heights';
+import { plantHill } from './plants';
 import { buildWall } from './wall';
 
-/** A point toward the sun: low over the hills to the right, where it lights the haze and rakes the wall. */
-const SUN = [0.88, 0.1, -0.36] as const;
+/** A low sun over the hills to the right, where it lights the haze and rakes the wall. */
+const DAY = { model: 'physical', noonSide: 'south', heading: 0.55 } as const;
+const HOUR = 17.05;
 /** Each boulder's place on the ground, size, turn and cut. */
 const BOULDERS = [
 	[-4.4, 1.8, 0.95, 0.4, 0],
@@ -28,21 +30,20 @@ const [WIDE, TALL] = [60, 8];
 const ground = (x: number, z: number) => (hills(0.5 + x / WIDE, 0.5 - z / WIDE) - 0.5) * TALL;
 export default defineSketch<{ parallax?: string }>(async (ctx) => {
 	const { scene, assets, geometry, materials, textures, post, quality, input, page, time } = ctx;
-	const sky = {
-		sky: {
-			sunPosition: SUN,
-			turbidity: 10,
-			rayleigh: 1.2,
-			mieCoefficient: 0.008,
-			mieDirectionalG: 0.85,
-			cloudCoverage: 0.25,
-			time: 0,
-		},
-	};
+	reportLoading(ctx);
+	const day = timeOfDay(HOUR, DAY);
+	const sky = { atmosphere: { ...day.atmosphere, cloudCoverage: 0.3, time: 0 } };
 	scene.setBackground(sky);
-	scene.setEnvironment(await assets.builtinEnvironment('room'), { intensity: 0.3 });
-	scene.setFog({ color: '#e0a465', density: 0.008, height: 0, heightFalloff: 0.15, sunGlow: 3 });
-	post.set({ bloom: { intensity: 0.3, threshold: 1 }, ao: { radius: 0.6 }, vignette: {} });
+	scene.setEnvironment(await assets.skyEnvironment());
+	scene.setFog({ ...day.fog, density: 0.006, sunGlow: 0.6 });
+	post.set({
+		exposure: day.exposure * 2,
+		bloom: { intensity: 0.15, threshold: 1 },
+		ao: { radius: 0.6 },
+		localExposure: {},
+		vignette: { intensity: 0.35 },
+		sharpen: 0.25,
+	});
 	const target: Vec3 = [0, ground(0, -2) + 1.2, -2];
 	const eye = ground(0, 12) + 4.5;
 	const camera = scene.createPerspectiveCamera({
@@ -52,15 +53,12 @@ export default defineSketch<{ parallax?: string }>(async (ctx) => {
 		target,
 	});
 	scene.setActiveCamera(camera);
-	const view = interact(ctx, camera, { target });
+	const view = interact(ctx, camera, { target, ...grounded(26), ...overLand(ground, 26) });
 	scene.createDirectionalLight({
-		direction: [-SUN[0], -SUN[1], -SUN[2]],
-		color: '#ffa258',
-		intensity: 4,
+		...day.light,
 		castShadows: true,
-		shadow: { distance: 50 },
+		shadow: { distance: 50, angularSize: 0.0093 },
 	});
-	scene.createAmbientLight({ color: '#93a9e0', intensity: 0.25 });
 	const look = { mipmaps: true, wrap: 'repeat', anisotropy: 8 } as const;
 	const solid = { castShadows: true, receiveShadows: true };
 	const texture = (data: Uint8Array, colorSpace: 'linear' | 'srgb') => {
@@ -106,6 +104,7 @@ export default defineSketch<{ parallax?: string }>(async (ctx) => {
 			...solid,
 		});
 	buildWall(ctx, texture, ground);
+	const plants = await plantHill(ctx, camera, ground, BOULDERS);
 
 	// A geodesic frame on the hill behind the wall: the edges of a split icosahedron, as a wireframe
 	// of brass struts, half below the ground.
@@ -142,7 +141,8 @@ export default defineSketch<{ parallax?: string }>(async (ctx) => {
 			view.update(dt);
 			if (input.wasPressed('parallax')) setParallax(!quality.settings.parallax);
 			// The clouds drift with the sketch's time.
-			sky.sky.time = time.now;
+			sky.atmosphere.time = time.now;
+			plants.update();
 			scene.setBackground(sky);
 		},
 	};
