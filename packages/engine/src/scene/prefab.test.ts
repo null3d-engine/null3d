@@ -213,6 +213,7 @@ function fakeCore(largeWorld = false, growOnReserve = false, webgl2 = false) {
 		},
 		setFog: () => 0,
 		setFogVolume: () => 0,
+		setFogVolumes: () => 0,
 		setDecalLayers: () => 0,
 		moveMaterialUser: (from: number, to: number) => {
 			if (to !== 0) materialUsers.set(to, (materialUsers.get(to) ?? 0) + 1);

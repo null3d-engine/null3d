@@ -1860,6 +1860,89 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		sketch: 'tests/pages/sketches/water-options-sketch.ts?view=strength',
 		hold: 1,
 	},
+	// A box of local mist over a lit floor in the volumetric fog, which dims the bright wall behind it
+	// and hides behind the one in front. Its noise moves with the box. Without slices, as on the Low
+	// preset, the box draws nothing.
+	...(
+		[
+			['local-fog-off', '?volumes=off'],
+			['local-fog-mist', ''],
+			['local-fog-tint', '?tint'],
+			['local-fog-wall-front', '?wall=front'],
+			['local-fog-wall-behind', '?wall=behind'],
+			// The same in fog of the scene's own, which must dim the wall once.
+			['local-fog-in-fog', '?wall=behind&fog'],
+			['local-fog-shadow', '?shadow=1'],
+			['local-fog-soft', '?softness=6&slices=32'],
+			['local-fog-noise', '?noise=1'],
+			['local-fog-noise-moved', '?noise=1&shift=1'],
+			['local-fog-no-slices', '?slices=0'],
+		] as const
+	).map(
+		([name, query]): ImageTest => ({
+			name,
+			sketch: `tests/pages/sketches/local-fog-sketch.ts${query}`,
+			hold: 0,
+			size: [480, 270],
+			...(name === 'local-fog-no-slices' && { reference: 'local-fog-off' }),
+		}),
+	),
+	// A tiled stone wall and a sphere whose maps hex tiling turns in each cell, so the repeat hides:
+	// off, on, at half strength and with smaller cells. A strength of 0 reads each map once, as off.
+	...(
+		[
+			['hex-tiling', ''],
+			['hex-tiling-off', '?hex=off'],
+			['hex-tiling-zero', '?strength=0'],
+			['hex-tiling-half', '?strength=0.5'],
+			['hex-tiling-double', '?scale=2'],
+			// One map alone, so a shader that turns only the color map fails.
+			['hex-tiling-normal', '?maps=normal'],
+			['hex-tiling-roughness', '?maps=roughness'],
+			['hex-tiling-occlusion', '?maps=ao'],
+			// One direction everywhere, which turns in each cell and back before the blend.
+			['hex-tiling-anisotropy', '?maps=anisotropy'],
+			// The materials whose height or light map is fixed to the mesh ignore the setting, and so
+			// does a card that its color map's alpha cuts, whose holes match its shadow's.
+			['hex-tiling-fixed-off', '?maps=fixed&hex=off'],
+			['hex-tiling-fixed', '?maps=fixed'],
+		] as const
+	).map(
+		([name, query]): ImageTest => ({
+			name,
+			sketch: `tests/pages/sketches/hex-tiling-sketch.ts${query}`,
+			hold: 0,
+			size: [320, 180],
+			...(name === 'hex-tiling-zero' && { reference: 'hex-tiling-off' }),
+			...(name === 'hex-tiling-fixed' && { reference: 'hex-tiling-fixed-off' }),
+		}),
+	),
+	// The sea on a sloping beach: breakers stand up and break in the shallows, and the wash leaves a
+	// wet film on the sand that dries. The second picture looks down at the band where the sea's own
+	// mesh hands the shallow water to the finer surf mesh: a depth fight or a gap in their cover shows
+	// the sand there.
+	...(
+		[
+			['water-shore', ''],
+			['water-shore-band', '&view=band'],
+		] as const
+	).map(([name, query]) => ({
+		name,
+		sketch: `tests/pages/sketches/water-shore-sketch.ts?shore=on&dry=12${query}`,
+		hold: 2,
+		size: [480, 270] as const,
+	})),
+	// A lake and a sea with a state grid that a steady push feeds, whose ripples and foam lie about
+	// the middle. A grid that nothing pushes draws the water without one.
+	...(['lake', 'sea'] as const).flatMap((body): ImageTest[] => {
+		const test = (state: string): ImageTest => ({
+			name: `water-state-${body}-${state}`,
+			sketch: `tests/pages/sketches/water-state-surface-sketch.ts?state=${state}${body === 'sea' ? '&ocean=1' : ''}`,
+			hold: 1,
+			size: [480, 270],
+		});
+		return [test('off'), { ...test('grid'), reference: `water-state-${body}-off` }, test('push')];
+	}),
 	// Far balls seen from just above the water, each with its own color in the water under it.
 	{
 		name: 'water-ball',
@@ -2485,7 +2568,8 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		size: [640, 360],
 		timeoutSeconds: 180,
 	},
-	// The same land in volumetric fog, whose sunlight the clouds dim by their mean shade.
+	// The same land in volumetric fog, whose sunlight the cloud shadow map dims at each cell, so the
+	// clouds cast rays and shade patches through the haze.
 	{
 		name: 'cloud-shadows-fog',
 		sketch: 'tests/pages/sketches/cloud-shadows-sketch.ts?mode=layers&fog=0.012',
@@ -2884,6 +2968,32 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 			timeoutSeconds: 60,
 		}),
 	),
+	// A lit window behind the camera lights a white wall through the probe grid alone. A live grid
+	// keeps this light in a block of its own, which the hour does not change, so it draws the plain
+	// grid's picture. The window and the wall as two parts of one batch light it through the
+	// batch's own materials.
+	...(['plain', 'live', 'instanced'] as const).map(
+		(variant): ImageTest => ({
+			name: `probe-grid-lamps-${variant}`,
+			sketch: `tests/pages/sketches/probe-grid-lamps-sketch.ts${variant === 'plain' ? '' : `?${variant}`}`,
+			hold: 0,
+			size: [480, 270],
+			timeoutSeconds: 90,
+			...(variant === 'live' && { reference: 'probe-grid-lamps-plain' }),
+		}),
+	),
+	// A floor outside that grid's box takes the lit wall's light from the screen's bounce light alone.
+	// The light lifts the floor by about 6 of 255 levels, which the default threshold does not count.
+	// Compatibility mode draws no screen-space bounce light.
+	{
+		name: 'probe-grid-lamps-bounce',
+		sketch: 'tests/pages/sketches/probe-grid-lamps-sketch.ts?live&later&bounce',
+		hold: 0,
+		size: [480, 270],
+		tiers: ['webgpu', 'webgl2'],
+		timeoutSeconds: 90,
+		tolerance: { threshold: 0.01, maxDiffRatio: 0.005 },
+	},
 	// The room's light with a hemisphere light added, which the parity test compares with three.js:
 	// the hemisphere light adds to the environment's light, and the environment's intensity does
 	// not scale it.

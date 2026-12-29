@@ -301,4 +301,10 @@ struct Material {
     /// Where alpha to coverage starts its fade below the cutoff, as a share of the fade: 0 for a
     /// fade from the cutoff up, one half for a fade centered on it, as the row's volume holds it.
     coverage_shift: f32,
+#ifdef MAPS
+    /// How strongly the material's maps use hex tiling, from 0 to 1, and its cell scale, from the
+    /// spare floats of the row's light map scale. Zero strength leaves each map read once.
+    hex_strength: f32,
+    hex_scale: f32,
+#endif
 }

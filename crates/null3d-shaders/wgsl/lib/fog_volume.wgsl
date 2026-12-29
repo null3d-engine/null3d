@@ -1,4 +1,5 @@
 #define_import_path null3d::fog_volume
+#import null3d::local_fog::{LocalFog, MAX_LOCAL_FOG}
 
 // The volumetric fog's grid: cells that follow the camera's view (froxels). Each cell holds the
 // light of the sun and the point and spot lights that the fog scatters toward the camera, through
@@ -18,6 +19,9 @@
 
 /// Slices in each row of tiles of the grid's texture.
 const SLICES_PER_ROW: u32 = 8u;
+
+/// The largest exponent of the density's change with height, which keeps it finite.
+const HEIGHT_EXPONENT_LIMIT: f32 = 40.0;
 
 /// The grid's layout, as the engine writes it into each block that reads the grid.
 struct FogGrid {
@@ -63,26 +67,37 @@ struct FogStep {
     /// The row whose dot product with `(position, 1)`, relative to this frame's camera, gives its
     /// distance along the last frame's view.
     history_row: vec4f,
+    /// The local fog volumes' count in `x`, and the scene's clock time in `y`.
+    local: vec4f,
+    /// The scene's local fog volumes, centered relative to the camera.
+    volumes: array<LocalFog, MAX_LOCAL_FOG>,
 }
 
 /// The direction of the view ray through `screen`, a place across the view from 0 to 1 each way
 /// in the order of the grid's rows. For a perspective camera, its part along the view is 1, so a
 /// point at distance d along the view lies at d times the ray. For an orthographic camera the ray
 /// is the view's direction.
-fn fog_ray(settings: FogStep, screen: vec2f) -> vec3f {
+fn fog_ray(grid: FogGrid, forward: vec3f, right: vec3f, up: vec3f, screen: vec2f) -> vec3f {
     let x = screen.x * 2.0 - 1.0;
-    let y = mix(1.0 - screen.y * 2.0, screen.y * 2.0 - 1.0, settings.grid.texel.z);
-    let across = settings.right.xyz * x + settings.up.xyz * y;
-    return settings.forward.xyz + across * settings.grid.texel.w;
+    let y = mix(1.0 - screen.y * 2.0, screen.y * 2.0 - 1.0, grid.texel.z);
+    let across = right * x + up * y;
+    return forward + across * grid.texel.w;
 }
 
 /// The position relative to the camera of the point at `distance` along the view ray through
 /// `screen` (`fog_ray`).
-fn fog_point(settings: FogStep, screen: vec2f, distance: f32) -> vec3f {
+fn fog_point(
+    grid: FogGrid,
+    forward: vec3f,
+    right: vec3f,
+    up: vec3f,
+    screen: vec2f,
+    distance: f32,
+) -> vec3f {
     let x = screen.x * 2.0 - 1.0;
-    let y = mix(1.0 - screen.y * 2.0, screen.y * 2.0 - 1.0, settings.grid.texel.z);
-    let across = settings.right.xyz * x + settings.up.xyz * y;
-    return settings.forward.xyz * distance + across * mix(1.0, distance, settings.grid.texel.w);
+    let y = mix(1.0 - screen.y * 2.0, screen.y * 2.0 - 1.0, grid.texel.z);
+    let across = right * x + up * y;
+    return forward * distance + across * mix(1.0, distance, grid.texel.w);
 }
 
 /// Henyey-Greenstein's phase function: the share of scattered light that leaves at an angle of

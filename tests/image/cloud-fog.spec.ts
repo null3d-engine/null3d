@@ -4,7 +4,8 @@
 // and a band of far cloud then stands black over the horizon. This spec draws each sky's march in
 // full fog and holds the sky to one color. An add-on's sky layer that covers the whole sky follows the
 // same rule. The spec needs no reference picture.
-import { expect, test } from '@playwright/test';
+import { expect, type Page, test } from '@playwright/test';
+import type { ImageRun } from '../lib/images.ts';
 import { SOFTWARE_GPU } from '../lib/matrix.ts';
 import { pageResult } from '../lib/page-result.ts';
 import { IMAGE_RUNS } from './manifest.ts';
@@ -46,34 +47,42 @@ const SKIES = [
 const lighterPath = (path: string) =>
 	SOFTWARE_GPU ? path.replace(/cloudSteps=\d+/, `cloudSteps=${SOFTWARE_STEPS}`) : path;
 
+/** The mean color of each block of a page's sky, with `switches` added to the page of `run`. */
+async function skyBlocks(page: Page, run: ImageRun, switches: string): Promise<number[][]> {
+	const url = lighterPath(run.path).replace(/(mode(?:%3D|=)\w+)/, (mode) =>
+		mode.includes('%3D')
+			? `${mode}${switches.replaceAll('&', '%26').replaceAll('=', '%3D')}`
+			: `${mode}${switches}`,
+	);
+	expect(url, 'the page takes the fog').toContain('fog');
+	await page.goto(url);
+	const frame = await pageResult<Frame>(page, PAGE_MS);
+	expect(frame.error).toBeUndefined();
+	const pixels = new Uint8Array(Buffer.from(frame.pixels, 'base64'));
+	const blocks: number[][] = [];
+	for (let top = 0; top + BLOCK <= frame.height * SKY_SHARE; top += BLOCK)
+		for (let left = 0; left + BLOCK <= frame.width; left += BLOCK)
+			blocks.push(
+				[0, 1, 2].map((c) => {
+					let sum = 0;
+					for (let y = top; y < top + BLOCK; y++)
+						for (let x = left; x < left + BLOCK; x++)
+							sum += pixels[(y * frame.width + x) * 4 + c] as number;
+					return sum / (BLOCK * BLOCK);
+				}),
+			);
+	return blocks;
+}
+
 for (const { name, test: drawn, switches } of SKIES)
 	for (const run of IMAGE_RUNS.filter((other) => other.test === drawn))
 		test(`${name}: full fog hides the sky's clouds and layers on ${run.tier}`, async ({ page }) => {
 			// One page load, waiting at most PAGE_MS.
 			test.setTimeout(PAGE_MS);
-			const url = lighterPath(run.path).replace(/(mode(?:%3D|=)\w+)/, (mode) =>
-				mode.includes('%3D')
-					? `${mode}${switches.replaceAll('&', '%26').replaceAll('=', '%3D')}`
-					: `${mode}${switches}`,
-			);
-			expect(url).toContain('full');
-			await page.goto(url);
-			const frame = await pageResult<Frame>(page, PAGE_MS);
-			expect(frame.error).toBeUndefined();
-			const pixels = new Uint8Array(Buffer.from(frame.pixels, 'base64'));
-			const low = [255, 255, 255];
-			const high = [0, 0, 0];
-			for (let top = 0; top + BLOCK <= frame.height * SKY_SHARE; top += BLOCK)
-				for (let left = 0; left + BLOCK <= frame.width; left += BLOCK)
-					for (let c = 0; c < 3; c++) {
-						let sum = 0;
-						for (let y = top; y < top + BLOCK; y++)
-							for (let x = left; x < left + BLOCK; x++)
-								sum += pixels[(y * frame.width + x) * 4 + c] as number;
-						const mean = sum / (BLOCK * BLOCK);
-						low[c] = Math.min(low[c] as number, mean);
-						high[c] = Math.max(high[c] as number, mean);
-					}
+			const blocks = await skyBlocks(page, run, switches);
+			const channel = (c: number) => blocks.map((block) => block[c] as number);
+			const low = [0, 1, 2].map((c) => Math.min(...channel(c)));
+			const high = [0, 1, 2].map((c) => Math.max(...channel(c)));
 			console.log(
 				`CLOUDFOG ${name} ${run.tier} low ${low.map((v) => v.toFixed(1))} high ${high.map((v) => v.toFixed(1))}`,
 			);
@@ -82,3 +91,27 @@ for (const { name, test: drawn, switches } of SKIES)
 			// The fog is lit well above black, so an empty frame cannot pass.
 			expect(Math.min(...low)).toBeGreaterThan(40);
 		});
+
+// One shader mixes the fog into the clouds on every path, so the sky's color is checked on one.
+for (const run of IMAGE_RUNS.filter(
+	(other) => other.test === 'clouds-physical' && other.tier === 'webgl2',
+))
+	test(`full fog in the sky's color hides the clouds on ${run.tier}`, async ({ page }) => {
+		// Two page loads, waiting at most PAGE_MS each.
+		test.setTimeout(2 * PAGE_MS);
+		const cloudy = await skyBlocks(page, run, '&fog=sky');
+		const clear = await skyBlocks(page, run, '&fog=sky&clear');
+		const worst = Math.max(
+			...cloudy.flatMap((block, at) =>
+				block.map((value, c) => Math.abs(value - ((clear[at] as number[])[c] as number))),
+			),
+		);
+		const light = cloudy.map((block) => Math.max(...block));
+		console.log(
+			`CLOUDFOG sky color ${run.tier} worst block ${worst.toFixed(2)}, light ${Math.min(...light).toFixed(1)} to ${Math.max(...light).toFixed(1)}`,
+		);
+		expect(worst, 'the clouds show only the fog').toBeLessThanOrEqual(SPREAD);
+		// The fog keeps the sky's gradient, so a flat or an empty frame cannot pass.
+		expect(Math.max(...light) - Math.min(...light)).toBeGreaterThan(5);
+		expect(Math.max(...light)).toBeGreaterThan(30);
+	});

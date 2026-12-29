@@ -23,6 +23,9 @@ const params = new URL(import.meta.url).searchParams;
 
 type Colour = readonly [number, number, number];
 
+/** The glow of the gloss room's red panel. */
+const PANEL_GLOW = 20;
+
 export default defineSketch(
 	async ({ scene, assets, materials, geometry, textures, quality, post }) => {
 		const gloss = params.has('gloss');
@@ -91,20 +94,23 @@ export default defineSketch(
 				position: [0, 1.5, -2.95],
 			});
 		}
-		if (gloss) {
-			// A white diffuse box stands on the metal floor. The floor in front of the box reflects the
-			// back wall at the panel's height, so the panel's red reaches the gather around the box's
-			// base. A panel's light is its own color: the bake reads no albedo from it, so the bake's
-			// box holds none of the red that the floor mirrors.
-			surface(white, [0.8, 0.8, 0.8], [-1.7, 0.4, 0.2]);
-			scene.createMesh({
-				mesh: geometry.box({ width: 5.9, height: 2.9, depth: 0.08 }),
-				material: materials.standard({
+		const panel = gloss
+			? materials.standard({
 					color: '#000000',
 					roughness: 1,
 					emissive: '#ff2a18',
-					emissiveIntensity: 20,
-				}),
+					emissiveIntensity: params.has('grid') ? 0 : PANEL_GLOW,
+				})
+			: undefined;
+		if (panel) {
+			// A white diffuse box stands on the metal floor. The floor in front of the box reflects the
+			// back wall at the panel's height, so the panel's red reaches the gather around the box's
+			// base. The bake counts a glowing surface's light, so the panel stays dark until the bake is
+			// done, and the bake's box holds none of the panel's red.
+			surface(white, [0.8, 0.8, 0.8], [-1.7, 0.4, 0.2]);
+			scene.createMesh({
+				mesh: geometry.box({ width: 5.9, height: 2.9, depth: 0.08 }),
+				material: panel,
 				position: [0, 1.5, -2.95],
 			});
 		}
@@ -120,10 +126,9 @@ export default defineSketch(
 			box: { min: [-2.9, 0.1, -2.9], max: [2.9, 2.9, 2.9] },
 			spacing: 1,
 			environment,
-			// One bounce, so the box takes the panel's light from the floor and not from every wall.
-			bounces: 1,
 			albedo: (object) => (object ? colours.get(object) : undefined),
 		}).finish();
+		panel?.set({ emissiveIntensity: PANEL_GLOW });
 		scene.setLightProbeGrid({
 			texture: grid.toTexture(textures),
 			origin: grid.origin,

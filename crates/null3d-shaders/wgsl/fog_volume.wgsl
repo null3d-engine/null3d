@@ -23,13 +23,17 @@
 //   of a sea and the sky behind it meet on one light. The light leaves the sky within some degrees
 //   over the horizon, as haze in a low layer does.
 //
+//   The color behind a box of local mist (null3d::local_fog) dims by the share of light that the box
+//   lets through. The scene's own fog has dimmed that color already, in the surface's shader, so
+//   the apply step takes the box's part of the grid's share alone.
+//
 // The steps bind as depth of field's do: the block step and the sum as steps of bloom (settings, a
 // texture and a sampler), and the apply step as depth of field's composite, with the summed grid at
 // binding 4.
 // The MULTISAMPLED builds read sample 0 of a multisampled depth, on WebGPU.
 #import null3d::fullscreen::{triangle}
 #import null3d::fog::{fog_height_ratio}
-#import null3d::fog_volume::{FogStep, SLICES_PER_ROW, fog_cell_uv, fog_edge_distance, fog_phase, fog_ray, fog_screen_place, fog_volume_blend, fog_volume_place}
+#import null3d::fog_volume::{FogStep, HEIGHT_EXPONENT_LIMIT, SLICES_PER_ROW, fog_cell_uv, fog_edge_distance, fog_phase, fog_point, fog_ray, fog_screen_place, fog_volume_blend, fog_volume_place}
 
 @group(0) @binding(0) var<uniform> settings: FogStep;
 @group(0) @binding(1) var source: texture_2d<f32>;
@@ -89,7 +93,7 @@ fn block_sum(@builtin(position) position: vec4f) -> @location(0) vec4f {
     }
     // A view ray's length per unit along the view.
     let screen = (vec2f(at.cell) + 0.5) / grid.cells.xy;
-    let stretch = length(fog_ray(settings, screen));
+    let stretch = length(fog_ray(settings.grid, settings.forward.xyz, settings.right.xyz, settings.up.xyz, screen));
     let first = at.slice - at.slice % SLICES_PER_ROW;
     var light = vec3f(0.0);
     var passes = 1.0;
@@ -198,6 +202,24 @@ fn summed_at(cell: vec2f, slice: u32) -> vec4f {
     return textureSampleLevel(summed, source_sampler, fog_cell_uv(settings.grid, cell, slice), 0.0);
 }
 
+/// What stands in for the light that dense fog lets through where `mist_passes` divides by it, so the
+/// share falls to one there: the scene's own fog hides the surface and the mist alike.
+const FOG_FLOOR: f32 = 1e-3;
+
+/// The share of light that the scene's local mist lets through along a view ray up to `reached`
+/// units from the camera, where the grid holds `all`, the share that passes the mist and the scene's
+/// fog together. The ray starts `start` above the camera, which an orthographic camera's rays do,
+/// and climbs `rise` per unit of length. A scene without mist gives one.
+fn mist_passes(all: f32, reached: f32, start: f32, rise: f32) -> f32 {
+    if settings.local.x <= 0.0 {
+        return 1.0;
+    }
+    let medium = settings.medium;
+    let density = medium.x * exp(clamp(-medium.y * start, -HEIGHT_EXPONENT_LIMIT, HEIGHT_EXPONENT_LIMIT));
+    let fog = exp(-density * reached * fog_height_ratio(medium.y * reached * rise));
+    return min((all + FOG_FLOOR) / (fog + FOG_FLOOR), 1.0);
+}
+
 @fragment
 fn apply(@builtin(position) position: vec4f) -> @location(0) vec4f {
     // The scene's color and depth have the target's size and drawn corner, so a pixel reads its
@@ -211,17 +233,18 @@ fn apply(@builtin(position) position: vec4f) -> @location(0) vec4f {
     let place = fog_volume_place(settings.grid, screen, along);
     let near = summed_smooth(place.cell, place.slices.x);
     let far = summed_smooth(place.cell, place.slices.y);
-    var scattered = fog_volume_blend(near, far, place).rgb;
+    let lit = fog_volume_blend(near, far, place);
+    var behind = color.rgb;
     // The background's own fog comes from null3d::fog, which its shader mixes in before this pass.
     // It takes the grid's light in front of it whole, and the light from past the grid's reach at the
     // share of the scene's fog that it takes: a background without fog holds its own haze.
     let reach = settings.grid.cells.w;
     let is_background = depth <= 0.0;
     var share = settings.forward.w * select(1.0, settings.right.w, is_background);
+    let ray = fog_ray(settings.grid, settings.forward.xyz, settings.right.xyz, settings.up.xyz, screen);
+    let stretch = length(ray);
+    let direction = ray / stretch;
     if along > reach && share > 0.0 {
-        let ray = fog_ray(settings, screen);
-        let stretch = length(ray);
-        let direction = ray / stretch;
         let entered = passing(reach * stretch, direction.y);
         let left = passing(select(along * stretch, settings.up.w, is_background), direction.y);
         share *= select(1.0, haze_layer(direction.y), is_background);
@@ -229,10 +252,12 @@ fn apply(@builtin(position) position: vec4f) -> @location(0) vec4f {
         let phase = fog_phase(g, dot(-settings.sun_direction.xyz, direction));
 #ifdef CLOUD_FOG
         let open = summed_at(place.cell, u32(settings.grid.cells.z)).a;
-        scattered += settings.sun_color.rgb * (share * open * phase * max(entered - left, 0.0));
+        behind += settings.sun_color.rgb * (share * open * phase * max(entered - left, 0.0));
 #else
-        scattered += settings.sun_color.rgb * (share * phase * max(entered - left, 0.0));
+        behind += settings.sun_color.rgb * (share * phase * max(entered - left, 0.0));
 #endif
     }
-    return vec4f(color.rgb + scattered, color.a);
+    let start = fog_point(settings.grid, settings.forward.xyz, settings.right.xyz, settings.up.xyz, screen, 0.0);
+    let mist = mist_passes(lit.a, min(along, reach) * stretch, start.y, direction.y);
+    return vec4f(behind * mist + lit.rgb, color.a);
 }
