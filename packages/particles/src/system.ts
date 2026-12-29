@@ -20,6 +20,7 @@ import type {
 	ParticleBuffer,
 	ParticleBufferOptions,
 	ParticleValues,
+	PointLight,
 	SketchContext,
 	SketchTime,
 	Vec3Like,
@@ -211,6 +212,7 @@ export class ParticleSystem {
 		readonly buffer: ParticleBuffer,
 		options: ParticleSystemOptions,
 		private readonly clock: SketchTime,
+		private readonly lights: readonly PointLight[],
 	) {
 		this.options = options;
 		this.rate = options.rate ?? 0;
@@ -348,9 +350,11 @@ export class ParticleSystem {
 		this.buffer.setEmitterEvents(this.world, this.childMatrices);
 	}
 
-	/** Removes the system and its particles from the scene. */
+	/** Removes the system, its particles and the lights that they carry from the scene. */
 	destroy(): void {
+		if (this.destroyed) return;
 		this.destroyed = true;
+		for (const light of this.lights) light.destroy();
 		this.buffer.destroy();
 	}
 }
@@ -393,11 +397,12 @@ export async function createParticles(
 		object.setPosition(place[0] as number, place[1] as number, place[2] as number);
 	}
 	const { lights } = options;
+	let made: PointLight[] = [];
 	if (lights) {
 		// The core places the lights in the system's own space, so they are its object's children.
 		const { count, intensity, range } = lights;
 		const layers = options.layers === undefined ? {} : { layers: options.layers };
-		const made = Array.from({ length: Math.min(Math.max(Math.round(count), 0), MOST_LIGHTS) }, () =>
+		made = Array.from({ length: Math.min(Math.max(Math.round(count), 0), MOST_LIGHTS) }, () =>
 			context.scene.createPointLight({
 				color: '#000000',
 				intensity,
@@ -408,5 +413,5 @@ export async function createParticles(
 		);
 		buffer.setLights(made);
 	}
-	return new ParticleSystem(buffer, options, context.time);
+	return new ParticleSystem(buffer, options, context.time, made);
 }

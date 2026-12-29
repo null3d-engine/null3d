@@ -219,6 +219,11 @@ export interface Switches {
 	 */
 	hdr: boolean;
 	/**
+	 * True when ?hdr-display=on draws for an HDR screen on any screen, false when ?hdr-display=off
+	 * draws for no HDR screen, and undefined for the page's own option.
+	 */
+	hdrDisplay: boolean | undefined;
+	/**
 	 * The HDR scene color's format that ?scene-format= asks for where the device draws it:
 	 * `'rg11b10'`, the packed small float format of 4 bytes a pixel, or `'rgba16f'`, 16-bit floats
 	 * of 8 bytes. Undefined for the GPU path's own choice. A transparent canvas always takes
@@ -698,6 +703,7 @@ function readSwitches(params: SwitchValues): Switches {
 		twoStep: params.get('two-step') === 'report',
 		displayChecks: params.get('display-check') !== 'off',
 		hdr: params.get('hdr') !== 'off',
+		hdrDisplay: onOff(params.get('hdr-display')),
 		sceneFormat: oneOf(params.get('scene-format'), SCENE_FORMATS),
 		half: onOff(params.get('half')),
 		cells: params.get('cells') !== 'off',

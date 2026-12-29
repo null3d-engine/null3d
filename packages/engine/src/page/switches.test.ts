@@ -30,6 +30,7 @@ describe('parseSwitches', () => {
 			displayChecks: true,
 			hideMemoryMaximum: false,
 			hdr: true,
+			hdrDisplay: undefined,
 			sceneFormat: undefined,
 			half: undefined,
 			cells: true,
@@ -312,6 +313,12 @@ describe('parseSwitches', () => {
 		expect(parseSwitches('?scene-format=rg11b10').sceneFormat).toBe('rg11b10');
 		expect(parseSwitches('?scene-format=rgba16f').sceneFormat).toBe('rgba16f');
 		expect(parseSwitches('?scene-format=rgba8').sceneFormat).toBeUndefined();
+	});
+
+	it('draws for an HDR screen as ?hdr-display= says, and leaves it to the page without it', () => {
+		expect(parseSwitches('?hdr-display=on').hdrDisplay).toBe(true);
+		expect(parseSwitches('?hdr-display=off').hdrDisplay).toBe(false);
+		expect(parseSwitches('?hdr-display=').hdrDisplay).toBeUndefined();
 	});
 
 	it('turns HDR color off only for ?hdr=off', () => {

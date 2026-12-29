@@ -78,6 +78,7 @@ run('image', async () => {
 	return {
 		tier: engine.capabilities.tier,
 		hdr: engine.capabilities.hdr,
+		hdrDisplay: engine.capabilities.hdrDisplay,
 		halfPrecision: engine.capabilities.halfPrecision,
 		// Whether the engine probed the extension that draws many ranges in one call, which a
 		// picture of the whole-level fallback expects it to lack.

@@ -22,6 +22,7 @@ import {
 	stopRecordingPermutations,
 } from '../gpu/variants';
 import type { DrawPathReason } from '../gpu/webgpu/draw-path-probe';
+import { EXTENDED_FORMAT } from '../gpu/webgpu/extended-canvas';
 import type { PresetCheck } from '../quality/check';
 import {
 	afterCrashes,
@@ -157,6 +158,7 @@ import {
 	TexturesResident,
 } from './first-frame';
 import type { FrameMetrics, MeasureOptions } from './frame-stats';
+import type { HdrDisplayOptions } from './hdr-display';
 import {
 	type HoldScript,
 	type HoldScriptResult,
@@ -452,6 +454,15 @@ export interface EngineOptions {
 	 * can. The `?hdr=off` switch takes the 8-bit path too.
 	 */
 	hdr?: boolean;
+	/**
+	 * True shows light brighter than white on an HDR screen, such as glints, lamps and the sun, and
+	 * `{ brightest }` sets how bright it goes: 4 times white by default, from 1 to 16. Everything up
+	 * to white draws as on every other screen. It works with WebGPU on an HDR screen in a browser
+	 * whose canvas shows such light. Elsewhere the page draws its usual picture and pays nothing, and
+	 * `engine.capabilities.hdrDisplay` says which it is. The engine looks at the screen once, as it
+	 * starts. The default is false. The `?hdr-display=` switch wins over this option.
+	 */
+	hdrDisplay?: boolean | HdrDisplayOptions;
 	/**
 	 * True for scenes that reach far beyond a city, such as a planet. Object positions then keep the
 	 * precision of JavaScript's numbers at any distance from the origin: 0.03 mm or better. Without
@@ -821,6 +832,11 @@ export interface EngineCapabilities {
 	 * and so do High's and Ultra's bounce light and skin blur once they will draw.
 	 */
 	hdr: boolean;
+	/**
+	 * True when the canvas shows light brighter than white, on an HDR screen: the page asked for it
+	 * with `hdrDisplay`, and the GPU path, the browser and the screen have it.
+	 */
+	hdrDisplay: boolean;
 	/**
 	 * True when the scene shaders do their color math at half precision: lighting, tone mapping and
 	 * sRGB encoding. On WebGPU it needs the device feature `shader-f16`, and WebGL2 runs that math at
@@ -4331,6 +4347,7 @@ async function startEngine(
 			antialias: quality.settings.antialias,
 			mobile: kind !== 'desktop',
 			transparent: options.transparent === true,
+			brightLight: options.hdrDisplay,
 			depthPrepass: quality.settings.depthPrepass,
 			largeWorld: options.largeWorld === true,
 			leaveOut: switches.leaveOut ?? options.leaveOut,
@@ -4347,7 +4364,11 @@ async function startEngine(
 					tier,
 					device.shaderBits,
 					preset,
-					tier === 'webgl2' ? undefined : (report.webgpu.preferredCanvasFormat ?? undefined),
+					tier === 'webgl2'
+						? undefined
+						: device.brightest > 1
+							? EXTENDED_FORMAT
+							: (report.webgpu.preferredCanvasFormat ?? undefined),
 				),
 			);
 			rendererSetup.keepBuilds = true;
@@ -4416,6 +4437,7 @@ async function startEngine(
 					: report.webgpu.features,
 			limits: tier === 'webgl2' ? {} : report.webgpu.limits,
 			hdr: device.sceneColor !== FORMAT_CANVAS,
+			hdrDisplay: device.brightest > 1,
 			halfPrecision: (device.shaderBits & PERMUTATION_HALF) !== 0,
 			maxInstances: maxInstances(device),
 			maxMaterials: SIZE_MAX_MATERIALS,
@@ -4862,9 +4884,9 @@ async function startEngine(
 				if (reply?.type !== 'captured') return captureFailure(reply);
 				taken = reply;
 			}
-			const { width, height, pixels, frame, refused, digests } = taken;
+			const { width, height, pixels, frame, refused, digests, brightest } = taken;
 			reportRefused(refused);
-			return { width, height, pixels, frame, digests };
+			return { width, height, pixels, frame, digests, brightest };
 		};
 		/**
 		 * Draws a frame offscreen on the thread that draws, which encodes it as a PNG file. Hold
@@ -5298,8 +5320,7 @@ async function startEngine(
 			// The held frame built every pipeline that the scene draws with, so its words are
 			// complete here, before the page publishes the frame the tool waits on.
 			stopRecording();
-			if (switches.digest || switches.bounceCounts)
-				publishHeldFacts(held.digests ?? [], slots, report);
+			if (switches.digest || switches.bounceCounts) publishHeldFacts(held, slots, report);
 			// A replay shows its last frame and draws no frame after it, so the scene is built and
 			// settled with that frame, which is drawn now.
 			if (replay !== undefined) {
@@ -5351,17 +5372,23 @@ async function startEngine(
 /**
  * Publishes, for the ?digest=on test switch, what an image test compares beside the held frame's
  * pixels as `window.__null3dHeldFacts`: the digests of the lists that the thread that draws
- * replayed, the anti-aliasing that the frames drew with, and the GPU's maker, lower case, as
- * WebGPU's adapter or the WebGL2 renderer names it. Under ?bounce-counts=on it adds the bounce
+ * replayed, the anti-aliasing that the frames drew with, the GPU's maker, lower case, as WebGPU's
+ * adapter or the WebGL2 renderer names it, and the brightest channel of a canvas that goes past
+ * white. Under ?bounce-counts=on it adds the bounce
  * light's counts of the held frame: HDR color's measure, the 8-bit path's estimate and the texels
  * that each read, -1 for a count that never came.
  */
-function publishHeldFacts(digests: string[], slots: Int32Array, report: CapabilityReport): void {
+function publishHeldFacts(
+	{ digests = [], brightest }: CapturedFrame,
+	slots: Int32Array,
+	report: CapabilityReport,
+): void {
 	const count = (slot: number) => Atomics.load(slots, slot) - 1;
 	(globalThis as { __null3dHeldFacts?: unknown }).__null3dHeldFacts = {
 		digests,
 		antialias: antialiasMode(Atomics.load(slots, Slot.Antialias)),
 		gpuVendor: (report.webgpu.adapterInfo?.vendor || report.webgl2.renderer || '').toLowerCase(),
+		...(brightest !== undefined && { brightest }),
 		...(DEV &&
 			Atomics.load(slots, Slot.BounceCounts) !== 0 && {
 				bounceCounts: {

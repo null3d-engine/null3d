@@ -315,6 +315,13 @@ function drawingParts(prefix: string, drawing: string): EnginePart[] {
 			loadedBy: drawing,
 			onFirstCall: true,
 		},
+		// The conversion of a captured frame loads with the first capture of a canvas in floats.
+		{
+			name: `${prefix}-extended-readback.js`,
+			module: 'gpu/webgpu/extended-readback.ts',
+			loadedBy: webgpu,
+			onFirstCall: true,
+		},
 	];
 }
 

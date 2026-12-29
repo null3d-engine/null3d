@@ -265,7 +265,7 @@ const trail = await createParticles(ctx, {
 });
 ```
 
-The size is the strip's width. The colors and the curves over life run along the strip, so it narrows and fades toward its old end. Wind, drag and turbulence move the strip as they move particles. The strip reaches the followed object in each frame, also between two births, and `lit: true` lights it.
+The size is the strip's width. The colors and the curves over life run along the strip, so it narrows and fades toward its old end. Wind, drag and turbulence move the strip as they move particles. The strip reaches the followed object in each frame, also between two births, and stays where the emitter stopped when the system pauses or its `duration` ends, and `lit: true` lights it.
 
 - More births make a rounder curve. Give a car on a straight road 10 a second, and a blade 60.
 - A pause of the emitter longer than `joinGap`, 0.25 seconds by default, leaves a gap. Set `emitting` to false before you move the object to another place, and back to true after the gap has passed.
@@ -292,7 +292,7 @@ const sparks = await createParticles(ctx, {
 });
 ```
 
-Each light follows one particle, takes its color and fades with its alpha. A light stays with its particle to the end, so no light jumps. The lights are shared out over the system's `capacity`: while half of the capacity lives, half of the lights shine. Keep the capacity close to the number of particles that live at once. A system has up to 16 lights. Each one costs what any point light costs, so 2 to 6 are enough for a burst. They cast no shadows.
+Each light follows one particle, also through a wind field, takes its color and fades with its alpha and the system's `opacity`. A light stays with its particle to the end, so no light jumps. The lights are shared out over the system's `capacity`: while half of the capacity lives, half of the lights shine. Keep the capacity close to the number of particles that live at once. A system has up to 16 lights, and a higher `count` gives 16. `destroy()` removes them with the system. Each one costs what any point light costs, so 2 to 6 are enough for a burst. They cast no shadows.
 
 ## Drawing
 

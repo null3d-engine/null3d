@@ -1396,14 +1396,21 @@ fn frames_with_a_one_sample_layer_allocate_nothing() {
     }
 }
 
-/// A particle system whose emitter writes new births every frame.
-fn particle_allocations<B: FrameBuilder>(mut world: World<B>) -> u64 {
+/// The place of a joined system's ring size among its values.
+const STRIP: usize = 152;
+
+/// A particle system of `shading` whose clock runs. More lamps than a lit one takes shine around it.
+fn particle_allocations<B: FrameBuilder>(
+    mut world: World<B>,
+    shading: Shading,
+    template: u32,
+) -> u64 {
     let settings = world.renderer.settings_mut();
     let mesh = settings.meshes_mut().add(&grid(1, 1)).unwrap() + 1;
     let features = feature::BLEND | feature::ADDITIVE | feature::NO_DEPTH_WRITE;
     let material = settings
         .materials_mut()
-        .create(Shading::Particle, features, [1.0; 4])
+        .create(shading, features, [1.0; 4])
         .unwrap()
         + 1;
     let object = world.scene.reserve().unwrap();
@@ -1422,33 +1429,63 @@ fn particle_allocations<B: FrameBuilder>(mut world: World<B>) -> u64 {
     let system = particles.create(object.slot(), 64).unwrap();
     let values = particles.values_mut(system).unwrap();
     values[PARAM_FLOATS + 1] = 48.0;
-    feature_allocations(
-        &mut world,
-        "particles",
-        &[template::PARTICLE],
-        move |world, frame| {
-            let values = world
-                .renderer
-                .settings_mut()
-                .particles_mut()
-                .values_mut(system)
-                .unwrap();
-            values[PARAM_FLOATS] = frame as f32 * 0.02;
-        },
-    )
+    if matches!(shading, Shading::ParticleStrip | Shading::ParticleStripLit) {
+        values[STRIP] = 64.0;
+    }
+    world.lights = (0..12)
+        .map(|k| VisibleLight {
+            position: [k as f32 - 6.0, 0.0, -18.0],
+            range: 20.0,
+            color: [1.0; 3],
+            decay: 2.0,
+            cone_cos: POINT_CONE[0],
+            penumbra_cos: POINT_CONE[1],
+            kind: kind::POINT,
+            light: k + 1,
+            ..VisibleLight::default()
+        })
+        .collect();
+    feature_allocations(&mut world, "particles", &[template], move |world, frame| {
+        // One lamp after another outshines the rest, so the system's lamps change places.
+        for (k, light) in world.lights.iter_mut().enumerate() {
+            light.color = [if frame as usize / 4 % 12 == k {
+                50.0
+            } else {
+                1.0
+            }; 3];
+        }
+        let values = world
+            .renderer
+            .settings_mut()
+            .particles_mut()
+            .values_mut(system)
+            .unwrap();
+        values[PARAM_FLOATS] = frame as f32 * 0.02;
+    })
 }
 
 #[test]
 fn frames_of_a_particle_system_allocate_nothing() {
     let _only = CountingAllocator::exclusive();
     CountingAllocator::track_this_thread();
-    assert_eq!(particle_allocations(World::new()), 0, "WebGPU");
-    for multi_draw in [true, false] {
+    for (shading, template) in [
+        (Shading::Particle, template::PARTICLE),
+        (Shading::ParticleLit, template::PARTICLE_LIT),
+        (Shading::ParticleStrip, template::PARTICLE_STRIP),
+        (Shading::ParticleStripLit, template::PARTICLE_STRIP_LIT),
+    ] {
         assert_eq!(
-            particle_allocations(webgl2_world(multi_draw)),
+            particle_allocations(World::new(), shading, template),
             0,
-            "WebGL2, multi-draw {multi_draw}"
+            "WebGPU, {shading:?}"
         );
+        for multi_draw in [true, false] {
+            assert_eq!(
+                particle_allocations(webgl2_world(multi_draw), shading, template),
+                0,
+                "WebGL2, multi-draw {multi_draw}, {shading:?}"
+            );
+        }
     }
 }
 

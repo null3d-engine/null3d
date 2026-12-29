@@ -155,6 +155,7 @@ describe.skipIf(!built)('the add-on through the loaded particles module', () => 
 					follow: object as never,
 				},
 				clock as never,
+				[],
 			);
 			system.update(0.25);
 			expect(frames[0]).toEqual([2, 2.25, 12, 1, 1]);

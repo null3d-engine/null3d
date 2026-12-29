@@ -23,6 +23,7 @@ import type { QualitySettings } from '../quality/presets';
 import type { Tier } from '../render/renderer';
 import type { LeftOutPart } from '../shared/left-out';
 import { softwareRenderer } from '../shared/software';
+import { displayBrightest, type HdrDisplayOptions, onHdrScreen } from './hdr-display';
 import type {
 	CompressionFamily,
 	DepthMode,
@@ -75,6 +76,8 @@ export interface DeviceReport {
 		drawPath: DrawPathReason;
 		/** How the device writes the packed small float scene color, or null when unmeasured. */
 		sceneColorRounding: 'toward-zero' | 'nearest' | null;
+		/** True when the browser's WebGPU canvas shows light brighter than white. */
+		extendedCanvas?: boolean;
 		/** The adapter's reported names, which tell a software renderer (D-174, D-237). */
 		adapterInfo?: {
 			vendor: string;
@@ -192,6 +195,8 @@ export interface CoreDevice extends SceneOutput {
 	motionTargets: readonly [oneSample: boolean, multisampled: boolean];
 	/** True when the canvas keeps premultiplied alpha, and stays clear where nothing draws. */
 	transparent: boolean;
+	/** The brightest linear value that the canvas shows: 1 for white, and more on an HDR screen. */
+	brightest: number;
 	/**
 	 * The permutation bits that the device fixes, in every pipeline it builds: the draw index where
 	 * WebGL2 has multi-draw, tone mapping in the shader on the 8-bit path, and half precision where
@@ -302,6 +307,7 @@ export type DeviceOptions = Pick<
 	| 'copyUploads'
 	| 'depth'
 	| 'hdr'
+	| 'hdrDisplay'
 	| 'sceneFormat'
 	| 'half'
 	| 'parallelCompile'
@@ -324,6 +330,10 @@ export type DeviceOptions = Pick<
 	antialias: AntialiasMode;
 	/** True for a transparent canvas. */
 	transparent: boolean;
+	/** Light brighter than white on an HDR screen, as `createEngine` takes it. */
+	brightLight?: boolean | HdrDisplayOptions;
+	/** Says whether the page shows on an HDR screen. */
+	hdrScreen?: () => boolean;
 	/** True to draw the opaque objects' depth in a depth prepass. */
 	depthPrepass: boolean;
 	/** True for positions that keep their precision at any distance from the origin. */
@@ -592,6 +602,12 @@ export function coreDevice(tier: Tier, report: DeviceReport, options: DeviceOpti
 		occlusionTargets: tier !== 'webgl2' || webgl2DrawsOcclusion(report.webgl2),
 		motionTargets: motionTargets(tier, report),
 		transparent: options.transparent,
+		brightest: displayBrightest(options.brightLight, options.hdrDisplay, {
+			tier,
+			hdr: output.sceneColor !== FORMAT_CANVAS,
+			extended: report.webgpu.extendedCanvas === true,
+			screen: options.hdrScreen ?? onHdrScreen,
+		}),
 		cellCulling: options.cells,
 		joinEffects: options.join,
 		depthPrepass: options.depthPrepass,

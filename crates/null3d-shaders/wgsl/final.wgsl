@@ -77,8 +77,15 @@
 // path the scene shaders dithered already, and the pass dithers again only where it changes the
 // color. Grading and the dither work on the color that a pixel's coverage divides out, and
 // multiply it back after.
+//
+// On a canvas that shows light brighter than white, the pass gives light past the screen's white a
+// gain after the tone curve, so a glint and a lamp shine above the picture's white. Light up to
+// white takes no gain, so the rest of the picture is the picture of every other screen. The canvas
+// then holds sRGB values past 1. The color tables cover 0 to 1: a brighter color is graded at its
+// own brightest shade in that range, and keeps its gain. Every clip of the pass ends at the
+// screen's brightest value, which is 1 on every other canvas.
 #import null3d::fullscreen::{triangle}
-#import null3d::color::{limit_hdr, linear_to_srgb}
+#import null3d::color::{limit_hdr, linear_to_srgb, srgb_to_linear}
 #import null3d::local_exposure::{
     EDGE_SHARE, LAST_SLICE, LEAST_WEIGHT, LOWEST, SOFT_TEXELS, TILES, TRUSTED_WEIGHT, cells_of, soft_corner,
     stops_of, tile_corner
@@ -114,6 +121,10 @@ const DITHER: u32 = 64u;
 const SHARPEN: u32 = 128u;
 /// The settings flag that brings each pixel's surroundings toward middle gray by local exposure.
 const LOCAL_EXPOSURE: u32 = 4096u;
+/// The settings flag that lets light past white shine brighter than the screen's white.
+const BRIGHT_SCREEN: u32 = 8192u;
+/// The stops above white over which the gain of a bright screen grows from 1 to its whole.
+const BRIGHT_STOPS: f32 = 4.0;
 /// GSR 1's constants: the edge vote's threshold, the tap's weight, the sharpness, and the most the
 /// sharpening may move a pixel from its bilinear color.
 const GSR_EDGE: f32 = 8.0 / 255.0;
@@ -136,7 +147,8 @@ const GRADE_OFFSET: f32 = 0.5 / GRADE_SIZE;
 /// table's intensity in the scale's last value, then the outline's display colors: the visible one
 /// with the line's width in pixels of the canvas, then the hidden one with 1 where the line draws
 /// around hidden parts, then the sharpening's strength, then the shares of their distance from
-/// middle gray that local exposure takes from dark and from bright surroundings, and a spare value.
+/// middle gray that local exposure takes from dark and from bright surroundings, then the brightest
+/// value that the canvas shows, encoded as sRGB, where 1 is white.
 struct Settings {
     output: null3d::tonemap::Output,
     vignette: vec4f,
@@ -669,6 +681,15 @@ fn pixel_color(position: vec2f) -> vec4f {
 }
 #endif
 
+/// The gain of exposed light `exposed` on a bright screen: 1 up to white, and the canvas's
+/// brightest value from BRIGHT_STOPS above white on. The brightest channel sets it, so the gain
+/// keeps the hue that the tone curve gave.
+fn bright_gain(exposed: vec3f) -> f32 {
+    let light = max(max(exposed.r, exposed.g), max(exposed.b, 1.0));
+    let most = srgb_to_linear(vec3f(settings.sharpen.w)).x;
+    return mix(1.0, most, smoothstep(0.0, BRIGHT_STOPS, log2(light)));
+}
+
 /// Scene color `texel` at `uv` on the drawn corner as the canvas shows it before the dither: tone
 /// mapped and encoded, and multiplied by its coverage. Display color stays as it is, and so does
 /// the color of a surface that the tone mask marks, which skips the curve.
@@ -694,8 +715,14 @@ fn mapped_display(texel: vec4f, uv: vec2f, render: vec2f) -> vec4f {
 #endif
     // The mask's fraction mixes a surface that keeps its display color with one that takes the
     // curve, which keeps the edges of a marked surface anti-aliased.
-    let shown = mix(mapped, saturate(exposed), unmapped_at(uv, render));
-    let encoded = saturate(linear_to_srgb(shown));
+    let plain = unmapped_at(uv, render);
+    let shown = mix(mapped, saturate(exposed), plain);
+    var encoded = saturate(linear_to_srgb(shown));
+    if (flags & BRIGHT_SCREEN) != 0u {
+        // A surface that keeps its display color shows that color on every screen.
+        let gain = mix(bright_gain(exposed), 1.0, plain);
+        encoded = clamp(linear_to_srgb(shown * gain), vec3f(0.0), vec3f(settings.sharpen.w));
+    }
     return vec4f(encoded * coverage, coverage);
 }
 
@@ -726,6 +753,11 @@ fn finish(color: vec4f, position: vec2f) -> vec4f {
         return color;
     }
     var c = color.rgb / color.a;
+    var past_white = 1.0;
+    if (flags & BRIGHT_SCREEN) != 0u {
+        past_white = max(max(c.r, c.g), max(c.b, 1.0));
+        c /= past_white;
+    }
     if (flags & GRADE) != 0u {
         // The table's texels lie closer together toward black, where a grade's curve is steepest:
         // the lookup takes the color's square root first.
@@ -737,9 +769,12 @@ fn finish(color: vec4f, position: vec2f) -> vec4f {
         let graded = textureSampleLevel(lut, lut_sampler, at, 0.0).rgb;
         c = mix(c, graded, settings.lut_scale.w);
     }
+    if (flags & BRIGHT_SCREEN) != 0u {
+        c *= past_white;
+    }
     // The first of the two steps leaves the dither to the second, which runs at the canvas size.
     if (flags & RESOLVE) == 0u {
-        c = saturate(c + null3d::tonemap::dither(position));
+        c = clamp(c + null3d::tonemap::dither(position), vec3f(0.0), vec3f(settings.sharpen.w));
     }
     return vec4f(c * color.a, color.a);
 }
@@ -821,7 +856,7 @@ fn sharpened(
     let lobe = clamp(max(max(most.r, most.g), most.b), -RCAS_LIMIT, 0.0) * strength * noise;
     let scale = 1.0 / (4.0 * lobe + 1.0);
     let blended = lobe * (up.rgb + down.rgb + left.rgb + right.rgb) + color.rgb;
-    return vec4f(saturate(blended * scale), color.a);
+    return vec4f(clamp(blended * scale, vec3f(0.0), vec3f(settings.sharpen.w)), color.a);
 }
 
 /// GSR 1's weight of one tap: the distance from the sharpened place, and the tap's color's distance
@@ -965,7 +1000,10 @@ fn fs(@builtin(position) position: vec4f) -> @location(0) vec4f {
             let min_y = min(min(c00, c10), min(c01, c11));
             let sharpened = clamp(GSR_SHARPNESS * final_y, min_y, max_y);
             let delta = clamp(sharpened - (bilinear.g - mean), -GSR_DELTA_LIMIT, GSR_DELTA_LIMIT);
-            color = vec4f(clamp(bilinear.rgb + vec3f(delta), vec3f(0.0), vec3f(1.0)), bilinear.a);
+            color = vec4f(
+                clamp(bilinear.rgb + vec3f(delta), vec3f(0.0), vec3f(settings.sharpen.w)),
+                bilinear.a,
+            );
         } else {
             color = bilinear;
         }

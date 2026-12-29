@@ -23,6 +23,7 @@ const PLAIN: DeviceOptions = {
 	direct: 'auto',
 	shadowDepthBits: 16,
 	hdr: true,
+	hdrDisplay: undefined,
 	sceneFormat: undefined,
 	half: undefined,
 	antialias: 'msaa',

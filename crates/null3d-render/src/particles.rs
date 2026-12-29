@@ -142,6 +142,8 @@ const SOFTNESS: usize = 15;
 /// The places of the two start colors among a system's values, and of its color and alpha over
 /// life, four floats for each of [`CURVE_STEPS`] steps.
 const COLORS: usize = 32;
+/// The place of a system's opacity among its values.
+const OPACITY: usize = 30;
 const COLOR_CURVE: usize = 48;
 const CURVE_STEPS: usize = 16;
 /// The most lights that one system carries.
@@ -307,13 +309,33 @@ pub struct ParticleSystem {
 }
 
 /// A light that a particle carries in a frame: the light's row, its object, the particle's place in
-/// the system's space, and its color, black for a light whose particle is not alive.
+/// the system's space before a wind field moves it, its age in seconds, and its color, black for a
+/// light whose particle is not alive.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Carried {
     pub light: u32,
     pub object: Handle,
     pub place: [f64; 3],
+    pub age: f64,
     pub color: [f32; 3],
+}
+
+/// How far a system's wind field moves a particle of `age` seconds that would be at `at` in the
+/// world without it, and the velocity that the air gives the particle, both in the world's space:
+/// zeros for a system without a field. The vertex shader moves the drawn particle the same way.
+fn blown(motion: &Motion, at: [f64; 3], age: f64) -> ([f64; 3], [f64; 3]) {
+    if motion.wind.strength <= 0.0 {
+        return ([0.0; 3], [0.0; 3]);
+    }
+    let air = wind_steady(&motion.wind, [at[0], WIND_FULL_HEIGHT, at[2]]);
+    // The long gust blowing now leaves the air that carries the particle over its whole age, and
+    // the air that the gusts moved since its birth carries it instead.
+    let surge = wind_surge(&motion.wind);
+    let drift = surge_drift(&motion.wind, age, motion.drag);
+    let rest = [air[0] - surge[0], air[1], air[2] - surge[1]];
+    let (shift, _) = wind_shift(rest, motion.drag, age);
+    let (_, gained) = wind_shift(air, motion.drag, age);
+    ([shift[0] + drift[0], shift[1], shift[2] + drift[1]], gained)
 }
 
 impl ParticleSystem {
@@ -324,6 +346,7 @@ impl ParticleSystem {
             light,
             object,
             place: [0.0; 3],
+            age: 0.0,
             color: [0.0; 3],
         };
         // The births are shared out in runs of `step`, one run for each light in turn, and a light
@@ -370,8 +393,9 @@ impl ParticleSystem {
             return out;
         }
         out.place = [state.px, state.py, state.pz];
-        // The color that the shader draws the particle with, times its alpha, so the light fades
-        // with it.
+        out.age = age;
+        // The color that the shader draws the particle with, times its alpha and the system's
+        // opacity, so the light fades with it.
         let share = (pcg(seed ^ 7u32.wrapping_mul(2_654_435_769)) >> 8) as f32 / 16_777_216.0;
         let at = (age / lifetime) as f32 * (CURVE_STEPS - 1) as f32;
         let step = (at as usize).min(CURVE_STEPS - 2);
@@ -380,7 +404,7 @@ impl ParticleSystem {
             let a = self.values[COLOR_CURVE + step * 4 + c];
             a + (self.values[COLOR_CURVE + (step + 1) * 4 + c] - a) * blend
         };
-        let alpha = curve(3).max(0.0);
+        let alpha = curve(3).max(0.0) * self.values[OPACITY];
         out.color = std::array::from_fn(|c| {
             let a = self.values[COLORS + c];
             let own = a + (self.values[COLORS + 4 + c] - a) * share;
@@ -635,6 +659,16 @@ impl ParticleTable {
             .flat_map(|system| (0..system.lights.len()).map(|k| system.carried(k)))
     }
 
+    /// How far a system's wind field moves a particle of `age` seconds that would be at `at` in the
+    /// world without it: zeros for a system without a field.
+    pub fn blown(&self, id: u32, at: [f64; 3], age: f64) -> [f64; 3] {
+        self.get(id)
+            .filter(|system| system.emitter.configured)
+            .map_or([0.0; 3], |system| {
+                blown(&system.emitter.motion(), at, age).0
+            })
+    }
+
     /// The address of a system's sub-emitter matrices, 16 numbers each, or 0 for none.
     pub fn emitter_sub_matrices(&self, id: u32) -> u32 {
         self.get(id)
@@ -721,6 +755,8 @@ impl ParticleTable {
         let time = emitter.block[E_TIME];
         let motion = emitter.motion();
         let follow = emitter.follow_matrices();
+        // The first birth takes the place of the particle that reaches a strip to its emitter.
+        emitter.headed &= count == 0;
         for _ in 0..count {
             emitter.emit_one(
                 time,
@@ -766,23 +802,13 @@ impl ParticleTable {
                 world[2] * state.px + world[6] * state.py + world[10] * state.pz + world[14];
             let (mut vx, mut vy, mut vz) = (state.vx, state.vy, state.vz);
             // The air where the particle ends pushes it as it pushes the drawn particle.
-            if motion.wind.strength > 0.0 {
-                let air = wind_steady(&motion.wind, [px, WIND_FULL_HEIGHT, pz]);
-                let age = input[PARTICLE_AGE];
-                // The long gust blowing now leaves the air that carries the particle over its
-                // whole age, and the air that the gusts moved since its birth carries it instead.
-                let surge = wind_surge(&motion.wind);
-                let drift = surge_drift(&motion.wind, age, motion.drag);
-                let rest = [air[0] - surge[0], air[1], air[2] - surge[1]];
-                let (shift, _) = wind_shift(rest, motion.drag, age);
-                let (_, gained) = wind_shift(air, motion.drag, age);
-                px += shift[0] + drift[0];
-                py += shift[1];
-                pz += shift[2] + drift[1];
-                vx += gained[0];
-                vy += gained[1];
-                vz += gained[2];
-            }
+            let (moved, gained) = blown(&motion, [px, py, pz], input[PARTICLE_AGE]);
+            px += moved[0];
+            py += moved[1];
+            pz += moved[2];
+            vx += gained[0];
+            vy += gained[1];
+            vz += gained[2];
             let place = [
                 local[12] + local[0] * px + local[4] * py + local[8] * pz,
                 local[13] + local[1] * px + local[5] * py + local[9] * pz,
@@ -1081,6 +1107,8 @@ pub struct Emitter {
     follow: bool,
     /// True for the emitter of a strip, as its system's values say.
     joined: bool,
+    /// True when the last frame wrote the particle that reaches a strip to its emitter.
+    headed: bool,
     bursts: Vec<Burst>,
     subs: Vec<Sub>,
     seed: u32,
@@ -1142,6 +1170,7 @@ impl Emitter {
             ],
             epoch_end: 0.0,
             joined: false,
+            headed: false,
             events: Vec::new(),
             event_count: 0,
             ranges: [(0, 0); RANGES],
@@ -1244,6 +1273,7 @@ impl Emitter {
             }
         }
         self.emitted = 0;
+        self.headed = false;
         self.next_birth = f64::INFINITY;
         self.base = 0.0;
         self.shift = 0;
@@ -1356,6 +1386,12 @@ impl Emitter {
         }
         let emitting = self.block[E_EMITTING] != 0.0;
         self.joined = values[STRIP] > 0.0;
+        // A strip whose emitter stopped keeps the particle that followed it as its last one, so its
+        // end stays where the emitter left it.
+        if self.headed && !(self.joined && emitting && rate > 0.0) {
+            self.emitted += 1;
+        }
+        let end = self.end();
         let motion = self.motion();
         let follow = self.follow_matrices();
         if self.block[E_PREWARM] != 0.0 {
@@ -1381,8 +1417,24 @@ impl Emitter {
             &motion,
             follow.as_ref(),
         );
+        self.headed = false;
         if self.joined && emitting && rate > 0.0 {
-            self.write_head(to, records, capacity, &motion, follow.as_ref());
+            if to <= end {
+                self.write_head(to, records, capacity, &motion, follow.as_ref());
+            } else if from <= end {
+                // The run ends in this frame, so the strip's last particle is born where it ends.
+                let share = (end - from) / (to - from).max(1e-9);
+                self.emit_one(
+                    end,
+                    share,
+                    None,
+                    None,
+                    records,
+                    capacity,
+                    &motion,
+                    follow.as_ref(),
+                );
+            }
         }
         self.flush_run();
         self.rebase(records, capacity, to);
@@ -1411,6 +1463,16 @@ impl Emitter {
         self.emit_one(now, 1.0, None, None, records, capacity, motion, follow);
         self.subs = subs;
         self.emitted = emitted;
+        self.headed = true;
+    }
+
+    /// The time after which a system that runs once emits no more, in seconds.
+    fn end(&self) -> f64 {
+        if self.looping {
+            f64::INFINITY
+        } else {
+            self.duration
+        }
     }
 
     /// Emits the rate's and the bursts' particles born after `from` and up to `to`.
@@ -1427,11 +1489,10 @@ impl Emitter {
         follow: Option<&Follow>,
     ) {
         let length = (to - from).max(1e-9);
-        let end = if self.looping {
-            f64::INFINITY
-        } else {
-            self.duration
-        };
+        let end = self.end();
+        // The births of a strip come in the order of their times, since each joins the one before.
+        // A burst that falls between two births of the rate comes between them.
+        let mut burst_from = from;
         if emitting && rate > 0.0 {
             let step = 1.0 / rate;
             if self.next_birth.is_infinite() || self.next_birth < from {
@@ -1442,15 +1503,34 @@ impl Emitter {
                 budget -= 1;
                 let birth = self.next_birth;
                 let share = (birth - from) / length;
+                if self.joined && !self.bursts.is_empty() {
+                    let span = (burst_from, birth, from, length);
+                    self.burst_between(span, end, records, capacity, motion, follow);
+                    burst_from = birth;
+                }
                 self.emit_one(birth, share, None, None, records, capacity, motion, follow);
                 self.next_birth += step;
             }
         } else {
             self.next_birth = f64::INFINITY;
         }
-        if !emitting || self.bursts.is_empty() {
-            return;
+        if emitting && !self.bursts.is_empty() {
+            let span = (burst_from, to, from, length);
+            self.burst_between(span, end, records, capacity, motion, follow);
         }
+    }
+
+    /// Emits the bursts that happen after `after` and up to `to`, in a frame of `length` seconds
+    /// that starts at `start`: the four numbers of `span`, in this order. None happens past `end`.
+    fn burst_between(
+        &mut self,
+        (after, to, start, length): (f64, f64, f64, f64),
+        end: f64,
+        records: &mut [u32],
+        capacity: u32,
+        motion: &Motion,
+        follow: Option<&Follow>,
+    ) {
         for b in 0..self.bursts.len() {
             let burst = self.bursts[b];
             let interval = burst
@@ -1468,11 +1548,11 @@ impl Emitter {
                     1.0
                 });
             let mut first = if interval > 0.0 {
-                ((from - burst.time) / interval).ceil().max(0.0)
+                ((after - burst.time) / interval).ceil().max(0.0)
             } else {
                 0.0
             };
-            if interval > 0.0 && burst.time + first * interval <= from {
+            if interval > 0.0 && burst.time + first * interval <= after {
                 first += 1.0;
             }
             let mut j = first;
@@ -1481,8 +1561,8 @@ impl Emitter {
                 if at > to || at > end {
                     break;
                 }
-                if at > from || (from == 0.0 && at == 0.0) {
-                    let share = (at - from) / length;
+                if at > after || (after == 0.0 && at == 0.0) {
+                    let share = (at - start) / length;
                     for _ in 0..burst.count {
                         self.emit_one(at, share, None, None, records, capacity, motion, follow);
                     }
@@ -1699,7 +1779,9 @@ impl Emitter {
         if self.shift == 0 {
             return;
         }
-        let count = self.emitted.min(capacity as u64) as u32;
+        // The particle that a strip reaches its emitter with moves too, though it is no birth.
+        let written = self.emitted + u64::from(self.headed);
+        let count = written.min(capacity as u64) as u32;
         let end = (self.rebased + REBASE_RECORDS).min(count);
         for index in self.rebased..end {
             let word = index as usize * RECORD_WORDS + 3;
@@ -2434,14 +2516,16 @@ fn to_int32(value: f64) -> i32 {
 #[derive(Clone, Copy, Debug, Default)]
 struct HeldLamps {
     places: [(u32, f32); MAX_LAMPS],
+    /// True when more lamps reached the system in the last frame than it takes.
+    crowded: bool,
 }
 
 impl HeldLamps {
     /// The strongest point and spot lights of a view that reach a sphere, as a lit system's view
     /// block holds them: `lamps` are the view's lights, and `center` the sphere's middle relative to
-    /// the view's camera. While no more lamps reach the sphere than the block holds, each gives its
-    /// whole light at once. With more, a lamp that takes a place fades in over a few frames, and one
-    /// that leaves fades out first. Area lights stay out: their records hold a shape where these hold
+    /// the view's camera. While no more lamps reach the sphere than the block holds, a new one gives
+    /// its whole light at once. With more, now or in the frame before, a lamp that takes a place
+    /// fades in over a few frames, and one that leaves fades out first. Area lights stay out: their records hold a shape where these hold
     /// a decay and a cone.
     fn pick(
         &mut self,
@@ -2478,12 +2562,15 @@ impl HeldLamps {
         }
         let kept = &kept[..count];
         let empty = found.iter().all(|&index| index == usize::MAX);
-        let at_once = reaching <= MAX_LAMPS || empty;
+        // A lamp that found no place in the frame before was dark, so it fades in, even where the
+        // lamps that held the places went out and left enough of them.
+        let crowded = reaching > MAX_LAMPS;
+        let at_once = empty || !(crowded || self.crowded);
+        self.crowded = crowded;
         for (place, index) in self.places.iter_mut().zip(&mut found) {
             let stays = kept.iter().any(|&(_, k)| k == *index);
             place.1 = match (*index, stays) {
                 (usize::MAX, _) => 0.0,
-                (_, true) if at_once => 1.0,
                 (_, true) => (place.1 + LAMP_STEP).min(1.0),
                 (_, false) => (place.1 - LAMP_STEP).max(0.0),
             };
@@ -2515,6 +2602,33 @@ impl HeldLamps {
         }
         out
     }
+}
+
+/// A view's block of a system: the object's `matrix` moved by `offset`, its cell's place from the
+/// view's camera, then the system's time, its map's `layer` and the birth times still to move, and
+/// for a lit system the lamps that reach its `sphere`, which is relative to the cell as the matrix.
+fn view_values(
+    matrix: &[f32],
+    offset: [f32; 4],
+    system: &ParticleSystem,
+    layer: u32,
+    lit: Option<(&mut HeldLamps, &[VisibleLight], [f32; 4])>,
+) -> [f32; LIT_WRITTEN_BYTES / 4] {
+    let mut block = [0f32; LIT_WRITTEN_BYTES / 4];
+    for (r, row) in matrix.as_chunks::<4>().0.iter().enumerate() {
+        block[r * 4..r * 4 + 4].copy_from_slice(row);
+        block[r * 4 + 3] += offset[r];
+    }
+    let [first, shift] = system.rebase();
+    block[12] = system.time();
+    block[13] = layer as f32;
+    block[14] = first;
+    block[15] = shift;
+    if let Some((held, lamps, [x, y, z, radius])) = lit {
+        let center = [x + offset[0], y + offset[1], z + offset[2]];
+        block[VIEW_WRITTEN_BYTES / 4..].copy_from_slice(&held.pick(lamps, center, radius));
+    }
+    block
 }
 
 /// How much a lamp matters to a sphere of `radius` at `center`, both relative to the camera: 0 for
@@ -3035,7 +3149,6 @@ impl ParticlePass {
         let matrix = &scene.world(parity).matrices()[slot * MATRIX_FLOATS..][..MATRIX_FLOATS];
         let cell = scene.cells()[slot];
         let cells = scene.cell_table();
-        let [first, shift] = system.rebase();
         let lit = self.made[index].lit;
         let (stride, written) = view_block(lit);
         for k in 0..views.count {
@@ -3043,22 +3156,12 @@ impl ParticlePass {
                 continue;
             };
             let offset = cells.offset_of(cell, &frame.camera);
-            let mut block = [0f32; LIT_WRITTEN_BYTES / 4];
-            for (r, row) in matrix.as_chunks::<4>().0.iter().enumerate() {
-                block[r * 4..r * 4 + 4].copy_from_slice(row);
-                block[r * 4 + 3] += offset[r];
-            }
-            block[12] = system.time();
-            block[13] = layer as f32;
-            block[14] = first;
-            block[15] = shift;
-            if lit {
-                let [x, y, z, radius] = scene.world(parity).sphere(slot);
-                let center = [x + offset[0], y + offset[1], z + offset[2]];
+            let lit = lit.then(|| {
                 let lamps = (views.lamps)(ViewId::from_index(k));
                 let held = &mut self.made[index].lamps[k];
-                block[VIEW_WRITTEN_BYTES / 4..].copy_from_slice(&held.pick(lamps, center, radius));
-            }
+                (held, lamps, scene.world(parity).sphere(slot))
+            });
+            let block = view_values(matrix, offset, system, layer, lit);
             // SAFETY: an f32 array is plain bytes of four times its length.
             let bytes = unsafe { std::slice::from_raw_parts(block.as_ptr().cast::<u8>(), written) };
             let (at, len) = arena.push(bytes)?;
@@ -3458,6 +3561,27 @@ mod tests {
         assert_eq!(cones, [-1.0, -1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
     }
 
+    #[test]
+    fn a_lit_view_holds_the_lamps_that_reach_the_system_in_its_cell() {
+        let (table, id) = emitter(4, 0, 0);
+        let system = table.get(id).unwrap();
+        let matrix = [1.0, 0.0, 0.0, 2.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0];
+        let mut held_lamps = HeldLamps::default();
+        // The object lies in a cell 100 m to the left of the camera, and the lamp at the object.
+        let near = VisibleLight {
+            position: [-98.0, 0.0, 0.0],
+            ..lamp(0.0, 5.0, 9.0)
+        };
+        let lit = Some((&mut held_lamps, &[near][..], [2.0, 0.0, 0.0, 1.0]));
+        let block = view_values(&matrix, [-100.0, 0.0, 0.0, 0.0], system, 3, lit);
+        assert_eq!([block[3], block[13]], [-98.0, 3.0]);
+        let lamps = &block[VIEW_WRITTEN_BYTES / 4..];
+        assert_eq!(lamps[..5], [-98.0, 0.0, 0.0, 9.0, 5.0]);
+        let plain = view_values(&matrix, [-100.0, 0.0, 0.0, 0.0], system, 3, None);
+        assert_eq!(plain[..16], block[..16]);
+        assert!(plain[16..].iter().all(|&value| value == 0.0));
+    }
+
     /// Lamps with rows of their own, of these brightnesses, at one place.
     fn lamps_of(brights: &[f32]) -> Vec<VisibleLight> {
         let row = |(k, &bright): (usize, &f32)| VisibleLight {
@@ -3508,8 +3632,21 @@ mod tests {
             assert!(frames < 64, "the change ends");
         }
         assert!(frames > 16);
-        // A lamp that the view no longer lists is gone, and the ones left give their whole light.
-        assert_eq!(sum(&mut state, &lamps_of(&brights)[..MAX_LAMPS]), 32.0);
+        // A held lamp goes out, and leaves as many as the system takes. The lamp that waited for a
+        // place was dark, so it still fades in.
+        let mut last = sum(&mut state, &lamps_of(&brights)[..MAX_LAMPS]);
+        assert!((last - 28.0 - 4.0 * LAMP_STEP).abs() < 1e-4, "{last}");
+        for _ in 0..16 {
+            let now = sum(&mut state, &lamps_of(&brights)[..MAX_LAMPS]);
+            assert!(now - last <= 4.0 * LAMP_STEP + 1e-4, "{last} to {now}");
+            last = now;
+        }
+        assert_eq!(last, 32.0);
+        // A lamp that lights up where there was room all along gives its whole light at once.
+        let few = lamps_of(&brights);
+        let mut roomy = HeldLamps::default();
+        sum(&mut roomy, &few[..3]);
+        assert_eq!(sum(&mut roomy, &few[..4]), 16.0);
         // With no lamp of the frame before, as after a cut, the list starts whole.
         let mut others = lamps_of(&[2.0; 12]);
         for lamp in &mut others {
@@ -3831,13 +3968,201 @@ mod tests {
         assert_eq!(table.get(id).unwrap().emitter.emitted, 3);
         assert!((read(&table, 2)[3] - 0.3).abs() < 1e-6);
         assert!((read(&table, 3)[3] - 0.31).abs() < 1e-6);
-        // A paused emitter writes none, so its strip ends at the last birth.
+        // A paused emitter writes none, and the one of the frame before stays as the last birth, so
+        // the strip's end does not move.
         let before = read(&table, 3);
         table.get_mut(id).unwrap().emitter.block[E_EMITTING] = 0.0;
         let block = &mut table.get_mut(id).unwrap().emitter.block;
         (block[E_FROM], block[E_TO]) = (0.31, 0.35);
         table.emit_frame(id);
         assert_eq!(read(&table, 3), before);
+        assert_eq!(table.get(id).unwrap().emitter.emitted, 4);
+        (table.get_mut(id).unwrap().emitter.block)[E_FROM] = 0.35;
+        table.emit_frame(id);
+        assert_eq!(table.get(id).unwrap().emitter.emitted, 4, "once");
+    }
+
+    #[test]
+    fn a_strip_ends_where_its_run_ends() {
+        let (mut table, id) = emitter(32, 0, 1);
+        row(&mut table, id, 0, [0.0, 0.0, 1.0, 0.0]);
+        let block = &mut table.get_mut(id).unwrap().emitter.block;
+        let f = EMITTER_ROWS + EMITTER_ROW_FLOATS;
+        (block[f + F_DURATION], block[f + F_LOOP]) = (0.5, 0.0);
+        table.configure_emitter(id);
+        table.values_mut(id).unwrap()[STRIP] = 32.0;
+        // The newest particle that the draw can join, with the one after the newest birth.
+        let end = |table: &ParticleTable| {
+            let system = table.get(id).unwrap();
+            let written = system.emitter.emitted as usize + usize::from(system.emitter.headed);
+            record(system, written - 1)[3]
+        };
+        let mut last = 0.0;
+        for k in 0..60 {
+            let from = f64::from(k) / 60.0;
+            // The run ends well between two births.
+            frame(&mut table, id, from, from + 1.0 / 60.0, 7.0);
+            table.emit_frame(id);
+            let now = end(&table);
+            assert!(now >= last, "the end goes back from {last} to {now}");
+            assert!(now <= 0.5 + 1e-6, "the end passes the run's: {now}");
+            last = now;
+        }
+        assert!((last - 0.5).abs() < 1e-6);
+        // Only the births have an event of their own: the strip's end in each frame has none.
+        let emitter = &table.get(id).unwrap().emitter;
+        assert!(emitter.emitted <= 12, "{}", emitter.emitted);
+        assert!(emitter.event_count as u64 <= emitter.emitted);
+        assert!(emitter.event_count > 0);
+    }
+
+    #[test]
+    fn a_strips_births_come_in_the_order_of_their_times() {
+        let (mut table, id) = emitter(32, 1, 0);
+        row(&mut table, id, 0, [0.06, 2.0, f64::NAN, f64::NAN]);
+        table.configure_emitter(id);
+        table.values_mut(id).unwrap()[STRIP] = 32.0;
+        frame(&mut table, id, 0.0, 0.1, 40.0);
+        table.emit_frame(id);
+        let births: Vec<f32> = (0..7)
+            .map(|k| record(table.get(id).unwrap(), k)[3])
+            .collect();
+        let expected = [0.025, 0.05, 0.06, 0.06, 0.075, 0.1, 0.1];
+        for (birth, wanted) in births.iter().zip(expected) {
+            assert!((birth - wanted).abs() < 1e-6, "{births:?}");
+        }
+    }
+
+    #[test]
+    fn a_strip_reaches_its_emitter_while_the_time_base_moves() {
+        // One ring that the births fill long before the base moves, and one that they never fill.
+        for capacity in [32, 100_000] {
+            let (mut table, id) = emitter(capacity, 0, 0);
+            table.values_mut(id).unwrap()[STRIP] = capacity as f32;
+            let mut time = 1_000.0;
+            let mut moved = false;
+            for _ in 0..1_500 {
+                frame(&mut table, id, time, time + 1.0 / 30.0, 20.0);
+                table.emit_frame(id);
+                time += 1.0 / 30.0;
+                let system = table.get(id).unwrap();
+                moved |= system.emitter.base > 0.0;
+                let head = (system.emitter.emitted % u64::from(capacity)) as usize;
+                let [first, shift] = system.rebase();
+                let late = if head as f32 >= first { shift } else { 0.0 };
+                let age = system.time() - (record(system, head)[3] - late);
+                assert!(age.abs() < 1e-3, "age {age} at {time}");
+            }
+            assert!(moved, "the base moves");
+        }
+    }
+
+    #[test]
+    fn a_strips_events_take_no_seed_of_their_own() {
+        let mut seeds = Vec::new();
+        for joined in [0.0, 32.0] {
+            let (mut table, id) = emitter(32, 0, 1);
+            row(&mut table, id, 0, [0.0, 0.0, 1.0, 0.0]);
+            table.configure_emitter(id);
+            table.values_mut(id).unwrap()[STRIP] = joined;
+            frame(&mut table, id, 0.0, 0.1, 20.0);
+            table.emit_frame(id);
+            let emitter = &table.get(id).unwrap().emitter;
+            assert_eq!(emitter.event_count, 2);
+            seeds.push(emitter.events[2 + PARTICLE_SEED]);
+        }
+        assert_ne!(seeds[0], 0.0);
+        assert_eq!(seeds[1], 0.0);
+    }
+
+    /// A system with one light that takes its particle's own color, and one particle in it.
+    fn one_light() -> (ParticleTable, u32) {
+        let (mut table, id) = emitter(8, 0, 0);
+        table.clear_lights(id, 1).unwrap();
+        table.add_light(id, 1, Handle::NONE);
+        let values = table.values_mut(id).unwrap();
+        values[COLORS..COLORS + 8].fill(1.0);
+        values[COLOR_CURVE..COLOR_CURVE + 4 * CURVE_STEPS].fill(1.0);
+        values[OPACITY] = 1.0;
+        frame(&mut table, id, 0.0, 0.01, 101.0);
+        table.emit_frame(id);
+        (table, id)
+    }
+
+    #[test]
+    fn a_wind_field_moves_a_light_as_it_moves_the_particle() {
+        let (mut table, id) = one_light();
+        assert_eq!(table.blown(id, [0.0; 3], 0.9), [0.0; 3], "no field");
+        let system = table.get_mut(id).unwrap();
+        let w = system.emitter.fixed + F_WIND;
+        let block = &mut system.emitter.block;
+        // A steady field of 5 m/s along x.
+        (block[w + E_WIND_TIME], block[w + E_WIND_STRENGTH]) = (64.0, 1.0);
+        block[w + E_WIND_BASE] = 5.0;
+        block[w + E_WIND_SWIRL + 1] = 1.0;
+        block[w + E_WIND_GUST + 1] = 8.0;
+        let light = table.carried(id).next().unwrap();
+        let moved = table.blown(id, light.place, 0.9);
+        assert!((moved[0] - 4.5).abs() < 0.05, "{moved:?}");
+    }
+
+    #[test]
+    fn a_light_takes_its_particles_color_at_its_age() {
+        let (mut table, id) = one_light();
+        let life = {
+            let values = table.values_mut(id).unwrap();
+            // A color that the seed picks between black and white, and green that grows over life.
+            values[COLORS..COLORS + 4].fill(0.0);
+            for k in 0..CURVE_STEPS {
+                values[COLOR_CURVE + 4 * k + 1] = k as f32 / (CURVE_STEPS - 1) as f32;
+            }
+            table.get(id).unwrap().emitter.lifetime[0]
+        };
+        frame(&mut table, id, 0.01, 0.01 + life * 0.5, 0.0);
+        table.emit_frame(id);
+        let light = table.carried(id).next().unwrap();
+        // The shader's own hash of the record's seed: channel 7 picks the color.
+        let seed = record(table.get(id).unwrap(), 0)[7].to_bits() & 0xffff;
+        let share = (pcg(seed ^ 7u32.wrapping_mul(2_654_435_769)) >> 8) as f32 / 16_777_216.0;
+        assert!((light.color[0] - share).abs() < 1e-5, "{light:?}, {share}");
+        assert!((light.color[1] / share - 0.5).abs() < 0.02, "{light:?}");
+        assert!((light.age - life * 0.5).abs() < 0.02);
+        // The system's opacity fades its lights with its particles.
+        table.values_mut(id).unwrap()[OPACITY] = 0.25;
+        let faint = table.carried(id).next().unwrap();
+        assert!((faint.color[0] - light.color[0] * 0.25).abs() < 1e-6);
+    }
+
+    #[test]
+    fn a_light_stays_with_its_particle_while_the_time_base_moves() {
+        // More births live at once than a frame moves to the new base, so the move takes frames.
+        let capacity = 3 * REBASE_RECORDS;
+        let (mut table, id) = emitter(capacity, 0, 0);
+        // The second light's record is one that the first frame of the move does not reach.
+        table.clear_lights(id, 2).unwrap();
+        table.add_light(id, 1, Handle::NONE);
+        table.add_light(id, 2, Handle::NONE);
+        let life = table.get(id).unwrap().emitter.lifetime[1];
+        let rate = f64::from(capacity) / life;
+        let mut time = 1_000.0;
+        let (mut moving, mut dark, mut last) = (0, 0, 0.0);
+        for k in 0..1_200 {
+            let step = life / 60.0;
+            frame(&mut table, id, time, time + step, rate);
+            table.emit_frame(id);
+            time += step;
+            moving += u32::from(table.get(id).unwrap().emitter.shift > 0);
+            // The light keeps one particle over most of its life, so its age grows by a frame's step.
+            let light = table.carried(id).nth(1).unwrap();
+            let age = light.age;
+            dark += u32::from(k > 60 && light.place == [0.0; 3]);
+            let grows = (age - last - step).abs() < 1e-3;
+            assert!(k < 2 || grows || age < 2.0 * step, "{last} to {age}");
+            last = age;
+        }
+        assert!(moving > 1, "the move takes more than one frame");
+        // A light is dark for a frame as one particle dies and the next is born.
+        assert!(dark <= 1 + 1_200 / 60, "{dark} dark frames");
     }
 
     /// The lights that a system's particles carry, as their places along x and their red.
@@ -3868,6 +4193,7 @@ mod tests {
         );
         let values = table.values_mut(id).unwrap();
         values[COLORS..COLORS + 8].fill(0.5);
+        values[OPACITY] = 1.0;
         values[COLOR_CURVE..COLOR_CURVE + 4 * CURVE_STEPS].fill(1.0);
         // The alpha falls evenly from 1 to 0 over the life.
         for k in 0..CURVE_STEPS {

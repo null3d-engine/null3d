@@ -113,9 +113,32 @@ The final pass reads each pixel of the scene color, and runs these steps in orde
 11. Apply any color grading table.
 12. Add the dither, so smooth gradients show no bands.
 
-The canvas is 8-bit sRGB. The engine has no Display P3 or HDR display output.
+The canvas is 8-bit sRGB, unless the page asks for [light brighter than white](#light-brighter-than-white). The engine has no Display P3 output.
 
 The final pass is one triangle over the canvas, with no scene work in it. Below the whole canvas's render scale it runs in two steps, while the render scale can drop ([The post-processing chain](post-processing.md#below-the-whole-canvass-render-scale)). The [`final_pass.rs`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/final_pass.rs) module records it, and [`final.wgsl`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/final.wgsl) holds its steps.
+
+### Light brighter than white
+
+An HDR screen can show a lamp, a glint or the sun brighter than its white. Ask for it when the engine starts:
+
+```ts
+const engine = await createEngine({ canvas, sketch, hdrDisplay: true });
+```
+
+Light up to white draws as on every other screen, so the page designs one picture. From white on, the final pass gives the light a gain after the tone curve. The gain starts at 1 and reaches its whole at 16 times white. `hdrDisplay: { brightest: 6 }` sets how bright the brightest light shows, as a multiple of the screen's white. The default is 4. The browser stops at what the screen shows.
+
+Grading and color tables keep working. They cover the colors up to white, so the pass grades a brighter color at its brightest shade in that range, then gives it its brightness back.
+
+The canvas then holds 16-bit floats, which take twice the memory of 8 bits. The engine takes that canvas only where all of these hold:
+
+- The GPU path is WebGPU. No browser gives a WebGL2 canvas such light, and compatibility mode does not take it.
+- The scene draws HDR color.
+- The browser's canvas shows light above white.
+- The page starts on an HDR screen.
+
+Elsewhere the page draws its usual picture, and the option costs nothing. `engine.capabilities.hdrDisplay` says which it is. The engine looks at the screen once, as it starts. A page that moves to another screen keeps its canvas, and the browser clips the light that the new screen cannot show.
+
+A capture holds 8 bits, so `engine.capture()` shows that light as white. To see the canvas on a computer without an HDR screen, add `?hdr-display=on` to the address of a development build.
 
 ### The 8-bit path
 
@@ -201,7 +224,7 @@ The background color and a [background texture](../api/environment.md#the-backgr
 ## Related pages
 
 - [Post-processing API](../api/post.md): `post.set` and each setting.
-- [Page API: createEngine](../api/engine.md): the `transparent` option, and `engine.capabilities.hdr`.
+- [Page API: createEngine](../api/engine.md): the `transparent` and `hdrDisplay` options, and `engine.capabilities`.
 - [The render graph](render-graph.md): the final pass, and the resolve pass that takes its place on the 8-bit path.
 - [GPU tiers and backends](backends.md): which devices draw HDR color.
 - [Math helpers](../api/math.md#colors): the color helpers, which give linear RGB.

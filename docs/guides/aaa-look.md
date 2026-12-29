@@ -200,6 +200,7 @@ The numbers are a first guess. Set them on full-size pictures of your own scene.
 | Automatic exposure | Routes between sun and shade | `autoExposure` with narrow `minEv` and `maxEv` ([Automatic exposure](../api/post.md#automatic-exposure)) |
 | Local exposure | A bright sky over a shaded street. Set `shadows: 1` where black must stay black, and raise `highlights` toward 1 where sunlit white turns gray | `localExposure` ([Local exposure](../api/post.md#local-exposure)) |
 | Bloom | Sun glints, lamps and fire. A white wall must not glow | `bloom` ([Bloom](../api/post.md#bloom)) |
+| Light brighter than white | Lamps, glints, fire and the sun, on an HDR screen. Other screens keep their picture | `createEngine({ hdrDisplay: true })` ([Light brighter than white](../concepts/color-management.md#light-brighter-than-white)) |
 | Smooth edges | Every scene | No call. The preset picks MSAA or FXAA ([Anti-aliasing](../concepts/quality-presets.md#anti-aliasing)) |
 | Temporal anti-aliasing | Leaves and highlights that shimmer, where it looks better than MSAA in motion | `taa: true` ([Temporal anti-aliasing](../api/post.md#temporal-anti-aliasing)) |
 | Sharpening | Every scene. Reduce it when outlines look bright | `sharpen` ([Sharpening](../api/post.md#sharpening)) |
@@ -237,14 +238,13 @@ These techniques are missing. Some have a substitute.
 | Shadows past the last cascade | Raise the shadow `distance` |
 | Light profiles of real lamps (IES) | Draw the profile into a picture, and give it to a spot light as its `map` |
 | Several fog layers, and mist in one place | Soft, lit particles for the mist |
-| Trails and ribbons | Lines, or a mesh that you update |
 | Waves that break on a shore, and wakes behind boats | A material of your own on the beach |
 | Decals that change only roughness or only darkness | A decal with a color close to the wall's |
 | Shared masks for moss, dirt and worn edges | A [surface function](../shaders/surface-functions.md) with noise and slope |
 | Detail maps and tiling without repeats on standard materials | A surface function |
 | Hair, eyes and skin detail | Cut-out cards with `anisotropy`, and `subsurfaceRadius` |
 | Lens flares | The streak of the lens kit |
-| Wide color and HDR output | Nothing. The canvas is 8-bit sRGB |
+| Wide color (Display P3) | Nothing. The canvas is sRGB |
 | Hardware ray tracing | A live bounce, reflection probes, mirrors and screen-space reflections. Browsers do not give a page the ray hardware |
 | Mesh shaders | Cluster levels. Browsers do not give a page this GPU stage |
 | Learned upscaling | The spatial upscaler, which the presets run |

@@ -249,6 +249,8 @@ struct Engine {
     /// The register's figures as the page reads them: each area's reserved, used and peak bytes.
     memory_values: Box<[f64]>,
     structure_changed: bool,
+    /// The brightest linear value that the canvas shows, where 1 is white.
+    brightest: f32,
     /// True when a new version of a pipeline took over since the last recorded frame.
     pipelines_replaced: bool,
     /// True when the last recorded frame rebuilt its draw tables.
@@ -762,6 +764,7 @@ pub fn init_engine(
     gpu_occlusion: bool,
     direct_draws: bool,
     shadow_depth_bits: u32,
+    brightest: f32,
 ) -> u32 {
     // An engine never runs without the heap's reserve, which its small requests need.
     #[cfg(target_arch = "wasm32")]
@@ -799,7 +802,9 @@ pub fn init_engine(
         return fail(codes::NOT_READY, [1, 0]);
     }
     let canvas = CanvasOutput {
-        scene_color: SceneColor::from_format(scene_color).rounding(scene_color_truncates),
+        scene_color: SceneColor::from_format(scene_color)
+            .rounding(scene_color_truncates)
+            .brightest(brightest),
         antialias: Antialias::from_code(antialias).unwrap_or_default(),
         transparent,
     };
@@ -858,6 +863,7 @@ pub fn init_engine(
             }))
         },
         structure_changed: true,
+        brightest,
         pipelines_replaced: false,
         rebuilt: false,
         world_matrix: [0.0; 12],
@@ -5430,9 +5436,28 @@ pub fn emit_particle_frame(id: u32) -> u32 {
     with_engine(|e| {
         e.renderer.settings_mut().particles_mut().emit_frame(id);
         // The lights that its particles carry move with them. A light whose object is not in the
-        // scene yet, or is gone, keeps its place.
-        for carried in e.renderer.settings().particles().carried(id) {
-            let _ = e.scene.set_position64(carried.object, carried.place);
+        // scene yet, or is gone, keeps its place, and a row that the sketch gave another light since
+        // keeps its color.
+        let particles = e.renderer.settings().particles();
+        for carried in particles.carried(id) {
+            if e.lights.object(carried.light) != Ok(carried.object) {
+                continue;
+            }
+            let mut place = carried.place;
+            let _ = e.scene.set_position64(carried.object, place);
+            // The wind blows in the world's space, and the light's place is in the system's.
+            if let Some(world) = e.scene.next_world_matrix64(carried.object) {
+                let at = [world[3], world[7], world[11]];
+                let moved = particles.blown(id, at, carried.age);
+                if moved != [0.0; 3]
+                    && let Some(undo) = null3d_core::math::invert64(&world)
+                {
+                    for (k, value) in place.iter_mut().enumerate() {
+                        *value += (0..3).map(|c| undo[4 * k + c] * moved[c]).sum::<f64>();
+                    }
+                    let _ = e.scene.set_position64(carried.object, place);
+                }
+            }
             let _ = e.lights.set_color(
                 carried.light,
                 null3d_core::lights::color::MAIN,
@@ -6053,7 +6078,9 @@ pub fn set_outline(on: bool) -> u32 {
 pub fn set_canvas_output(scene_color: u32, antialias: u32, truncates: bool) -> u32 {
     with_engine(|e| {
         e.renderer.set_canvas_output(
-            SceneColor::from_format(scene_color).rounding(truncates),
+            SceneColor::from_format(scene_color)
+                .rounding(truncates)
+                .brightest(e.brightest),
             Antialias::from_code(antialias).unwrap_or_default(),
         );
         e.structure_changed = true;

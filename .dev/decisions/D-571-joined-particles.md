@@ -18,7 +18,7 @@ How does a trail behind a car, a blade or a jet draw as one smooth strip?
 
 | Option | Verdict |
 | --- | --- |
-| A strip between the particle records that exist already | Chosen. A frame uploads the new births alone, and every option of the motion, the look and the light works |
+| A strip between the particle records that exist already | Chosen. A frame uploads its new births, the record that reaches the emitter and the copies at the ring's ends, and every option of the motion, the look and the light works |
 | A mesh that the core rebuilds in each frame | Rejected. It uploads the whole trail each frame, and needs a second copy of the motion |
 | Stretched quads that overlap | Rejected. Additive quads show a bright bead at each overlap, and a curve shows its corners |
 | The wide lines of `createLines` | Rejected for this. They stand still, take one width, and do not fade along their length |

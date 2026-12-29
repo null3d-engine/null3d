@@ -637,6 +637,7 @@ export interface EngineCapabilities {
 	features: string[];
 	halfPrecision: boolean;
 	hdr: boolean;
+	hdrDisplay: boolean;
 	limits: Record<string, null | number>;
 	maxCanvasSize: number;
 	maxInstances: number;
@@ -690,6 +691,7 @@ export interface EngineOptions {
 	gpu?: 'auto' | 'webgl2' | 'webgpu';
 	gpuOcclusion?: boolean;
 	hdr?: boolean;
+	hdrDisplay?: HdrDisplayOptions | boolean;
 	heroTileSize?: number;
 	hold?: number;
 	input?: boolean;
@@ -1180,6 +1182,10 @@ export interface GradingSettings {
 declare class Group extends Object3D {
 }
 export type { Group };
+
+export interface HdrDisplayOptions {
+	brightest?: number;
+}
 
 export interface HeldFrame {
 	clusterPatches: boolean | null;
@@ -3577,6 +3583,7 @@ export interface WebGPUReport {
 	directDraws: boolean;
 	drawPath: DrawPathReason;
 	error?: string;
+	extendedCanvas: boolean;
 	features: string[];
 	limits: Record<string, null | number>;
 	preferredCanvasFormat: null | string;
@@ -3596,6 +3603,7 @@ export interface WhiteBalanceSettings {
 export interface WorkerProbe {
 	directDraws: boolean;
 	drawPath: DrawPathReason;
+	extendedCanvas: boolean;
 	offscreenWebGL2: boolean;
 	offscreenWebGPU: boolean;
 	requestAnimationFrame: boolean;

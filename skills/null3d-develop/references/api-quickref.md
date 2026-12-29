@@ -68,6 +68,7 @@ const engine = await createEngine({
   hold: 1.5,             // image tests: step the sketch to 1.5 s, draw that one frame, and run no frame loop
   input: false,          // another library records the input: no listeners, no pointer capture, ctx.input stays at rest
   transparent: false,    // true for a see-through canvas, with premultiplied alpha
+  hdrDisplay: false,     // true shows light past white brighter, on an HDR screen with WebGPU
   hdr: true,             // false draws the 8-bit path; both paths honour toneMapped: false, apart from a blended surface on the HDR path
   sketchThread: 'worker',  // or 'main': sketch code on the page's thread, for DOM-heavy apps and debugging
   largeWorld: false,     // true for planet-scale scenes: setters keep positions exact far out

@@ -203,7 +203,7 @@ On an Apple GPU in WebKit, the engine also measures whether direct draws are fas
 
 That is not a capability flag. The `directDraws` field reports the choice, and it is false on WebGL2, which always draws directly. The `drawPath` field says why the engine took its path, and it is reported in [limits.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/limits.ts). On other devices it is `not-apple-gpu-in-webkit`, since they skip the measurement.
 
-`hdr` says whether the engine took the HDR path ([Color and anti-aliasing on each tier](#color-and-anti-aliasing-on-each-tier)).
+`hdr` says whether the engine took the HDR path ([Color and anti-aliasing on each tier](#color-and-anti-aliasing-on-each-tier)). `hdrDisplay` says whether the canvas shows [light brighter than white](color-management.md#light-brighter-than-white) on an HDR screen.
 
 Code that uses an optional feature checks this object first. A sketch reads the same values in its context, as `ctx.engine.capabilities`.
 

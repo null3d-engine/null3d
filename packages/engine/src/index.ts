@@ -95,6 +95,7 @@ export type {
 	TextureMemoryStats,
 	ThreadStats,
 } from './page/frame-stats';
+export type { HdrDisplayOptions } from './page/hdr-display';
 export type {
 	HeldFrame,
 	HoldDump,

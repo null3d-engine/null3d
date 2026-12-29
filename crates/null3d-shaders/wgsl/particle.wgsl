@@ -830,7 +830,11 @@ fn vs(
     // A quad that lies on the ground or tumbles is drawn in the object's space, which may be scaled.
     var measured = max(half_extent.x, half_extent.y);
     if facing >= 2u {
-        measured *= max(length(place(vec3f(1.0, 0.0, 0.0), 0.0)), length(place(vec3f(0.0, 1.0, 0.0), 0.0)));
+        let across = length(place(vec3f(1.0, 0.0, 0.0), 0.0));
+        let up_scale = length(place(vec3f(0.0, 1.0, 0.0), 0.0));
+        let deep = length(place(vec3f(0.0, 0.0, 1.0), 0.0));
+        // A quad on the ground lies along the object's x and z, and a tumbling one along all three.
+        measured *= max(max(across, deep), select(0.0, up_scale, facing == 3u));
     }
     half_extent *= min(1.0, tallest / max(measured, 1e-6));
     let angle = mix(params.spin.x, params.spin.y, chance(seed, 2u)) + mix(params.spin.z, params.spin.w, chance(seed, 3u)) * age;
