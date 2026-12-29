@@ -1674,7 +1674,8 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 	},
 	// The layered clouds in a planar mirror, behind a tower and a thin post: a flat mirror and rippled
 	// water under a still sky, then with the clouds adrift, and while the camera turns too. The
-	// software GPU marches fewer steps of the same layers.
+	// software GPU marches fewer steps of the same layers. Each case draws one held frame, which marches
+	// every pixel, so none of them shows a mirror's clouds kept from frame to frame.
 	{
 		name: 'mirror-clouds',
 		sketch: 'tests/pages/sketches/mirror-clouds-sketch.ts',

@@ -5,9 +5,9 @@ into a history and stop marching once it settles. The march reads the noise at t
 footprint, and the flat layer fades the octaves that a pixel cannot resolve. Both widen a cloud's
 edge by the detail they leave out.
 
-While the clouds drift, each frame marches one block of pixels in 16 and moves the rest of the
-history with the drift. [D-555](D-555-clouds-in-turns.md) holds that rule. The figures below come
-from its first form, which marched a quarter of the pixels.
+While the clouds drift, each frame marches one block of pixels in 16 at least and moves the rest of
+the history with the drift. [D-555](D-555-clouds-in-turns.md) holds that rule. The figures below, in
+the summary too, come from its first form, which marched a quarter of the pixels.
 
 Summary: Against a reference of 256 frames of 256 steps, the settled clouds differ by 0.34 levels
 of 255 on WebGPU and 0.29 on WebGL2. Before the fix they differed by 2.80 and 2.84. A held
@@ -196,7 +196,8 @@ of 256 steps draws them darker still, so the fixed maps stand nearer the true li
   the layer's plane, in the middle of the slab, and nearly so above and below it.
 - **Drift in turns.** While the clouds drift, each frame marches some 8 x 8 blocks of each square
   of four blocks a side, in an order that a hash of the square turns. The other pixels keep their
-  history, moved with the drift. Under a still view each pixel averages up to 16 of its marches.
+  history, moved with the drift. Under a still view each pixel of the flat keys' clouds
+  averages up to 16 of its marches, and one of layered clouds keeps the newest.
   [D-555](D-555-clouds-in-turns.md) sets how many blocks a frame marches and how far the clouds may
   move before the history starts again. It replaces the first form of this rule, which marched a
   quarter of the pixels under a drift of up to a pixel in a frame, and every pixel past that.

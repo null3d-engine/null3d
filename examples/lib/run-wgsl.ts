@@ -1,14 +1,17 @@
 // Runs functions of a WGSL text on the CPU, so a unit test can check what a shader works out without
 // a GPU. It reads the part of WGSL that the examples' small functions use: numbers, booleans, vectors
-// with their swizzles, `let`, `var`, assignments, `if`, `for` and `return`. A test gives the globals,
-// the textures' reads and any function that it stands in for. For tests alone: no example loads it.
+// with their swizzles, a matrix times a vector, `let`, `var`, assignments, `if`, `for` and `return`. A
+// division of whole numbers drops its remainder: the runner knows them by the types that the text
+// writes, its structs' fields among them. A test gives the globals, the textures' reads and any
+// function that it stands in for. For tests alone: no example loads it.
 
 /** A value of the shader: a vector is an array, and a struct is an object. */
 export type Value = number | boolean | string | undefined | Value[] | { [name: string]: Value };
 /** A function that a test stands in for, or one of WGSL's own. */
 type Native = (...values: never[]) => Value;
 type Scope = Map<string, Value>;
-type Read = (scope: Scope) => Value;
+/** Reads a value. `whole` is true where the type is `i32`, `u32` or a vector of them. */
+type Read = ((scope: Scope) => Value) & { whole?: boolean };
 /** A statement. It returns an array that holds the function's value once the function returned. */
 type Run = (scope: Scope) => [Value] | undefined;
 
@@ -36,6 +39,18 @@ const vector =
 		);
 	};
 const whole = one(Math.trunc);
+/** The product, which for a matrix, an array of its columns, and a vector is a vector. */
+const product = (a: Value, b: Value): Value =>
+	Array.isArray(a) && Array.isArray(a[0]) && Array.isArray(b)
+		? a.map((column, c) => each(column, b[c], TIMES)).reduce((sum, v) => each(sum, v, PLUS))
+		: each(a, b, TIMES);
+const TIMES = (a: number, b: number) => a * b;
+const PLUS = (a: number, b: number) => a + b;
+
+/** Whether the type that `words` write is of whole numbers. */
+const isWhole = (words: string) => /^\s*(?:[iu]32|vec[234](?:[iu]|<[iu]32>))\b/.test(words);
+/** The functions whose value has the type of what they take, and how many of those say it. */
+const KEEPS: Record<string, number> = { abs: 1, min: 2, max: 2, clamp: 3, select: 2 };
 
 const NATIVE: Record<string, Native> = {
 	vec2f: vector(2),
@@ -92,16 +107,20 @@ const BINARY: Record<string, (a: number, b: number) => number | boolean>[] = [
 class Parser {
 	private at = 0;
 	private readonly words: string[];
+	/** The function's own names so far, and whether each is of whole numbers. */
+	private readonly own = new Map<string, boolean>();
 
 	constructor(
 		text: string,
 		private readonly known: (name: string) => Native,
 		private readonly globals: { [name: string]: Value },
+		/** Whether a constant, a function or a struct's field of the text is of whole numbers. */
+		private readonly wholes: ReadonlySet<string> = new Set(),
 	) {
 		const code = text.replace(/\/\/[^\n]*/g, '');
 		this.words =
 			code.match(
-				/\d+\.?\d*(?:e[-+]?\d+)?[fuih]?|\w+|&&|\|\||<<|>>|->|[-+*/]=|[<>=!]=|\+\+|--|[^\s\w]/g,
+				/0x[\da-f]+[iu]?|\d+\.?\d*(?:e[-+]?\d+)?[fuih]?|\w+|&&|\|\||<<|>>|->|[-+*/]=|[<>=!]=|\+\+|--|[^\s\w]/gi,
 			) ?? [];
 	}
 
@@ -123,9 +142,17 @@ class Parser {
 		return true;
 	}
 
-	/** Passes over a type, up to the word that ends it. */
-	private skipType(ends: readonly string[]): void {
-		while (!ends.includes(this.next)) this.take();
+	/** Passes over a type, up to the word that ends it, and says whether it is of whole numbers. */
+	private skipType(ends: readonly string[]): boolean {
+		let words = '';
+		while (!ends.includes(this.next)) words += this.take();
+		return isWhole(words.replace(/^(?::|->)/, ''));
+	}
+
+	/** Passes over an attribute, whose `@` is taken, such as `@builtin(position)`. */
+	private skipAttribute(): void {
+		this.take();
+		if (this.had('(')) while (!this.had(')')) this.take();
 	}
 
 	/** A whole function: the names of what it takes, and its body. */
@@ -135,8 +162,10 @@ class Parser {
 		this.take('(');
 		const names: string[] = [];
 		while (!this.had(')')) {
-			names.push(this.take());
-			this.skipType([',', ')']);
+			while (this.had('@')) this.skipAttribute();
+			const name = this.take();
+			names.push(name);
+			this.own.set(name, this.skipType([',', ')']));
 			this.had(',');
 		}
 		this.skipType(['{']);
@@ -197,27 +226,42 @@ class Parser {
 		const word = this.take();
 		if (word === 'let' || word === 'var' || word === 'const') {
 			const name = this.take();
-			this.skipType(['=']);
+			const typed = this.next === ':';
+			const whole = this.skipType(['=']);
 			this.take('=');
 			const value = this.value();
+			this.own.set(name, typed ? whole : value.whole === true);
 			return (scope) => void scope.set(name, value(scope));
 		}
 		const then = this.take();
 		if (then === '++') return (scope) => void scope.set(word, (scope.get(word) as number) + 1);
 		if (then === '=' || /^[-+*/]=$/.test(then)) {
 			const value = this.value();
-			const make = then === '=' ? undefined : this.operator(then[0] as string);
-			return (scope) =>
-				void scope.set(word, make ? each(scope.get(word), value(scope), make) : value(scope));
+			if (then === '=') return (scope) => void scope.set(word, value(scope));
+			const left: Read = (scope) => scope.get(word);
+			left.whole = this.own.get(word);
+			const made = this.binary(then[0] as string, left, value);
+			return (scope) => void scope.set(word, made(scope));
 		}
 		this.at = start;
 		const call = this.value();
 		return (scope) => void call(scope);
 	}
 
-	private operator(word: string): (a: number, b: number) => number | boolean {
-		const found = BINARY.find((level) => word in level)?.[word];
-		if (!found) throw new Error(`run-wgsl: ${word} is no operator`);
+	/** The value that the operator `word` makes of two. */
+	private binary(word: string, a: Read, b: Read): Read {
+		const make = BINARY.find((level) => Object.hasOwn(level, word))?.[word];
+		if (!make) throw new Error(`run-wgsl: ${word} is no operator`);
+		const whole = a.whole === true && b.whole === true;
+		if (word === '&&') return (scope) => (a(scope) ? b(scope) : false);
+		if (word === '||') return (scope) => (a(scope) ? true : b(scope));
+		const found: Read =
+			word === '*'
+				? (scope) => product(a(scope), b(scope))
+				: whole && word === '/'
+					? (scope) => each(a(scope), b(scope), (a, b) => Math.trunc(a / b))
+					: (scope) => each(a(scope), b(scope), make);
+		found.whole = whole;
 		return found;
 	}
 
@@ -226,12 +270,7 @@ class Parser {
 		if (!makes) return this.unary();
 		let left = this.value(level + 1);
 		while (Object.hasOwn(makes, this.next)) {
-			const word = this.take();
-			const [a, b] = [left, this.value(level + 1)];
-			const make = makes[word] as (a: number, b: number) => number | boolean;
-			if (word === '&&') left = (scope) => (a(scope) ? b(scope) : false);
-			else if (word === '||') left = (scope) => (a(scope) ? true : b(scope));
-			else left = (scope) => each(a(scope), b(scope), make);
+			left = this.binary(this.take(), left, this.value(level + 1));
 		}
 		return left;
 	}
@@ -239,13 +278,19 @@ class Parser {
 	private unary(): Read {
 		if (this.had('-')) {
 			const value = this.unary();
-			return (scope) => each(value(scope), 0, (v) => -v);
+			return this.typed((scope) => each(value(scope), 0, (v) => -v), value.whole);
 		}
 		if (this.had('!')) {
 			const value = this.unary();
 			return (scope) => !value(scope);
 		}
 		return this.after(this.single());
+	}
+
+	/** `read`, of whole numbers where `whole` is true. */
+	private typed(read: Read, whole: boolean | undefined): Read {
+		read.whole = whole === true;
+		return read;
 	}
 
 	private single(): Read {
@@ -256,8 +301,10 @@ class Parser {
 		}
 		const word = this.take();
 		if (/^\d/.test(word)) {
-			const number = Number.parseFloat(word);
-			return () => number;
+			const number = /^0x/i.test(word)
+				? Number(word.replace(/[iu]$/, ''))
+				: Number.parseFloat(word);
+			return this.typed(() => number, /^(?:0x[\da-f]+|\d+)[iu]?$/i.test(word));
 		}
 		if (word === 'true' || word === 'false') return () => word === 'true';
 		if (this.had('(')) {
@@ -266,30 +313,40 @@ class Parser {
 				values.push(this.value());
 				this.had(',');
 			}
-			return (scope) => this.known(word)(...(values.map((value) => value(scope)) as never[]));
+			const says = KEEPS[word];
+			const whole =
+				says === undefined
+					? isWhole(word) || this.wholes.has(word)
+					: values.slice(0, says).every((value) => value.whole);
+			return this.typed(
+				(scope) => this.known(word)(...(values.map((value) => value(scope)) as never[])),
+				whole,
+			);
 		}
-		return (scope) => {
+		return this.typed((scope) => {
 			if (scope.has(word)) return scope.get(word);
 			if (word in this.globals) return this.globals[word];
 			throw new Error(`run-wgsl: ${word} has no value`);
-		};
+		}, this.own.get(word) ?? this.wholes.has(word));
 	}
 
 	/** The fields, swizzles and places that follow a value. */
 	private after(value: Read): Read {
 		if (this.had('.')) {
 			const name = this.take();
-			return this.after((scope) => {
+			const part: Read = (scope) => {
 				const of = value(scope) as Value[] & Record<string, Value>;
 				if (!Array.isArray(of)) return (of as Record<string, Value>)[name];
 				const places = [...name].map((axis) => of[AXES[axis] as number]);
 				return places.length === 1 ? places[0] : places;
-			});
+			};
+			return this.after(this.typed(part, value.whole || this.wholes.has(name)));
 		}
 		if (this.had('[')) {
 			const place = this.value();
 			this.take(']');
-			return this.after((scope) => (value(scope) as Value[])[place(scope) as number]);
+			const part: Read = (scope) => (value(scope) as Value[])[place(scope) as number];
+			return this.after(this.typed(part, value.whole));
 		}
 		return value;
 	}
@@ -307,6 +364,11 @@ export function runWgsl(
 ): (name: string, ...values: Value[]) => Value {
 	const constants: Scope = new Map();
 	const made = new Map<string, Native>();
+	const wholes = new Set<string>();
+	for (const [, name, type] of text.matchAll(/^(?:const|[ \t]+)[ \t]*(\w+): ([\w<>]+)(?: =|,$)/gm))
+		if (isWhole(type as string)) wholes.add(name as string);
+	for (const [, name, type] of text.matchAll(/^fn (\w+)\([^{]*\) -> ([\w<>]+)/gm))
+		if (isWhole(type as string)) wholes.add(name as string);
 	const known = (name: string): Native => {
 		const found = natives[name] ?? made.get(name) ?? NATIVE[name];
 		if (found) return found;
@@ -316,6 +378,7 @@ export function runWgsl(
 			text.slice(from, text.indexOf('\n}', from) + 2),
 			known,
 			globals,
+			wholes,
 		).fn();
 		const call = (...values: Value[]) => {
 			const scope: Scope = new Map(constants);
@@ -326,7 +389,7 @@ export function runWgsl(
 		return call as Native;
 	};
 	for (const [, name, value] of text.matchAll(/^const (\w+)[^=\n]*= ([^;]+);/gm)) {
-		const { body } = new Parser(`fn value() { return ${value}; }`, known, globals).fn();
+		const { body } = new Parser(`fn value() { return ${value}; }`, known, globals, wholes).fn();
 		constants.set(name as string, body(constants)?.[0]);
 	}
 	return (name, ...values) => known(name)(...(values as never[]));

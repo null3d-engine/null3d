@@ -251,8 +251,8 @@ with the demo's camera, grade, layers and tower model, so its reference is redra
   draw, the history's source holds the camera's place in kilometers. The wind and the camera's
   flight move the history as they move the dominant layer at the height that the camera sees of it,
   so the old frames line up with the clouds. A move that carries them too far across the screen, or
-  farther than 1 km, starts the history again ([D-555](D-555-clouds-in-turns.md)). A still view keeps four frames while the boil
-  or the towers move, because the history cannot reproject their shape change. Where this frame's
+  farther than 1 km, starts the history again ([D-555](D-555-clouds-in-turns.md)). While the clouds move, a pixel
+  keeps its newest march alone, because an older one is softer and stands where the clouds were. Where this frame's
   opacity differs from the history's by more than a quarter, the history gives way, so a lobe that
   is born or dies does not trail. The glow of a light behind the clouds stays out of the history,
   since the clouds drift and the light does not, so the draw adds it. The march stops early in a

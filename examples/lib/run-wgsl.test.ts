@@ -32,3 +32,50 @@ fn bits(a: u32) -> u32 {
 	expect(run('bits', 6)).toBe(3 | (3 << 2));
 	expect(() => run('none')).toThrow('no function none');
 });
+
+test('a division of whole numbers drops its remainder, and one of decimals keeps it', () => {
+	const run = runWgsl(
+		`const SIDE: u32 = 8u;
+struct Frame {
+    turns: vec4u,
+    share: vec4f,
+}
+fn third(v: u32) -> u32 {
+    return v / 3u;
+}
+fn blocks(position: vec2f, frame: Frame) -> vec2u {
+    let block = vec2u(position) / SIDE;
+    return block + min(frame.turns.xy, vec2u(9u)) / 2u;
+}
+fn whole(v: i32, share: f32) -> vec4f {
+    var half = v;
+    half /= 2;
+    let typed: i32 = -v;
+    return vec4f(f32(half), f32(typed / 2), f32(third(0x1fu) / 4u), share / 2.0);
+}
+fn decimals(v: vec3f, frame: Frame) -> vec3f {
+    return vec3f(v.x / 2.0, f32(u32(v.y)) / 2.0, frame.share.y / 2.0);
+}`,
+		{},
+	);
+	const frame = { turns: [7, 40, 0, 0], share: [0, 5, 0, 0] };
+	expect(run('blocks', [17.5, 31.9], frame)).toEqual([2 + 3, 3 + 4]);
+	expect(run('whole', 7, 5)).toEqual([3, -3, 2, 2.5]);
+	expect(run('decimals', [7, 7.9, 0], frame)).toEqual([3.5, 3.5, 2.5]);
+});
+
+test('a matrix turns a vector by its columns', () => {
+	const run = runWgsl(
+		`fn turned(m: mat4x4f, v: vec4f) -> vec4f {
+    return m * v;
+}`,
+		{},
+	);
+	const columns = [
+		[1, 0, 0, 0],
+		[0, 2, 0, 1],
+		[0, 0, 3, 0],
+		[5, 6, 7, 1],
+	];
+	expect(run('turned', columns, [1, 1, 1, 2])).toEqual([11, 14, 17, 3]);
+});

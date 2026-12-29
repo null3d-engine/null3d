@@ -192,9 +192,9 @@ A reflection draws the scene a second time. Its cost follows its pixels and the 
 
 The reflection picks its [levels of detail](../concepts/lod.md#how-the-engine-picks-a-level) for its own pixels. At half the render size it draws coarser levels than the camera's view, so it draws fewer triangles too. It leaves out a [small object](../concepts/lod.md#small-objects) only where the camera's view would, so a far lamp keeps its reflection. At the full render size it draws the levels that the camera would.
 
-On High and Ultra, a sky with volumetric clouds marches them for the reflection too. The first two reflections of a scene keep their clouds from frame to frame, as the camera's view does. Each frame then marches one block of their pixels in sixteen, and the pixels that the last frame did not see. A fast flight, a slow machine, and a reflection that draws once in several frames march more blocks in each picture. After a cut, the reflection's first picture marches every pixel.
+On High and Ultra, a sky with volumetric clouds marches them for the reflection too. The first two reflections of a scene keep their clouds from frame to frame, as the camera's view does. Each frame then marches one block of their pixels in sixteen, and the pixels that the last frame did not see. A fast flight, a slow machine, and a reflection that draws once in several frames march more blocks in each picture. After a cut, the reflection's first picture marches every pixel. A camera among the clouds, or a sun near the horizon that moves, makes every picture march every pixel, as in the camera's view. Each of the two reflections also holds two half-float pictures of its own size in GPU memory for this.
 
-A third reflection, and one of an orthographic camera, marches every pixel of its sky in each frame. Both costs follow the reflection's pixels, so a smaller `scale` cuts them.
+A third reflection, and one of an orthographic camera, marches every pixel of its sky in each frame. These costs and the memory follow the reflection's pixels, so a smaller `scale` cuts them.
 
 Take S1, the swarm benchmark, with water under 100,000 boxes. On a MacBook Pro on WebGPU, the reflection added about 0.6 ms of GPU time per frame at half size, and 0.7 ms at full size. On WebGL2 it added 0.2 to 0.4 ms.
 

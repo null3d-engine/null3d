@@ -1,22 +1,22 @@
 # D-555: The sky's clouds march in turns while the camera moves
 
-Status: proposed. Built: the turns, the height that the history follows, the cuts and the light's bound. No GPU has drawn or timed them yet, so the speed and the look on a real screen are open.
+Status: proposed. Built: the turns, the height that the history follows, the cuts, the light's bound and the camera among the clouds. A GPU has timed the turns and drawn a flight. The rules for the edge, the cuts, the light and the camera among the clouds came after that and wait for the same look.
 
-Summary: While the clouds drift or the camera moves, each frame marches one block of pixels in sixteen, and moves the last frame's clouds in the others. The history follows the camera's climb, and the height near the clouds' bases that a viewer sees. In a CPU model the moving picture then stands as close to a fine one as a full march of each frame does.
+Summary: While the clouds drift or the camera moves, each frame marches one block of pixels in sixteen, and moves the last frame's clouds in the others. The history follows the camera's climb, and the height near the clouds' bases that a viewer sees. In a CPU model of a flight the picture then stands as close to a fine one as a fresh march of each frame does, and keeps less fine detail. The form before this one marched every pixel and averaged four marches: its error is half as large, and it keeps more detail. A camera among the clouds, and a light that changes fast, still march every pixel.
 
 ## Question
 
-At High, a full march of the sky's clouds takes 42 to 122 ms of GPU time in most parts of Island's route. That is on an M5 Max, at 1512 by 860 points and 2 pixels each. A whole frame may take 16.7 ms ([D-554](D-554-sixty-is-a-floor.md)). How can the march run in flight at that rate, with the same look and at full resolution?
+At High, a full march of the sky's clouds takes 42 to 122 ms of GPU time in most parts of a long flight over a landscape. That is on an M5 Max, at 1512 by 860 points and 2 pixels each. A whole frame may take 16.7 ms ([D-554](D-554-sixty-is-a-floor.md)). How can the march run in flight at that rate, with the same look and at full resolution?
 
 ## Rule
 
 - The picture keeps the full resolution, the march's steps and every technique. A difference that nobody sees in motion may stay.
-- After a cut the old sky is gone in the first frame.
+- After a cut the old sky is gone in the first frame, also when cuts follow each other or a setting changes too.
 - A slow machine shows no steps between blocks that a fast one does not show.
 
 ## Data
 
-The figures come from a CPU model, not from a GPU. The model holds the layered march with its noise field, its towers and its light march, along Island's real route at 3024 by 1720 pixels. It then runs the history as the shader does. It has one channel of light and a plain haze in place of the sky's tables. It takes 64 steps in place of 32, so that the march's own bands do not hide the history's error.
+The figures come from a CPU model, not from a GPU. The model holds the layered march with its noise field, its towers and its light march, along that flight's real route at 3024 by 1720 pixels. It then runs the history as the shader does. It has one channel of light and a plain haze in place of the sky's tables. It takes 64 steps in place of 32, so that the march's own bands do not hide the history's error.
 
 Each figure compares the last of many frames with a picture of four rays in each pixel, in levels of 255. A view is a window of 336 by 216 pixels on a cloud, scored without its border. "Detail kept" is the share of the pattern of about 4 to 8 pixels that the frame still holds. Mean of the same four views (seconds 85, 99, 135.5 and 161) at 60 frames a second:
 
@@ -36,8 +36,28 @@ Each figure compares the last of many frames with a picture of four rays in each
 - **The height.** In 14 views of the route the middle height of the clouds that show is 1.05 to 1.10 km. The layer's body stands from 1.0 to 1.5 km, and the history followed its middle, 1.25 km.
 - **The climb.** At second 37 the camera flies fast under near clouds. The detail kept is 0.70 with the middle height, 0.74 near the base without the climb, and 0.81 with it. One march of each pixel lifts it to 0.86.
 - **The blocks.** At 60 frames a second, the step across the blocks' borders stands at most 10% over the steps elsewhere, in an error of under a level. At 10 frames a second in the same view, sixteen turns leave an error of 1.09 levels and four turns 0.63.
+- **A still view.** The same model with the camera held, in a light wind, in up to three of the views:
+
+  | Marched in a frame | Marches in a pixel's average | Error (root mean square) | Detail kept |
+  | --- | --- | --- | --- |
+  | Every pixel | 4 | 0.17 | 0.98 |
+  | 1 block in 4 | 4 | 0.29 | 0.95 |
+  | 1 block in 16 | 4 | 0.72 | 0.87 |
+  | **1 block in 16** | **1** | **0.49** | **0.98** |
+
+- **A light that moves.** The history's rules, run by a program for a still camera, a sun that sinks through a day of 80 seconds, and 60 frames a second. The figure is how far the oldest light in a pixel's average stands from the true one, for blue light:
+
+  | Sun at | The flat keys' 16 marches, not bounded | The flat keys, built | Layered clouds, built |
+  | --- | --- | --- | --- |
+  | 40 degrees | 7.8% | 0.7% | 0.4% |
+  | 20 degrees | 20.8% | 1.6% | 1.7% |
+  | 10 degrees | 30.6% | 1.5% | 0.8% |
+  | 5 degrees | 38.3% | 2.1% | 0% |
+
+- **What the model leaves out.** A moving sun, a mirror, a second layer, a camera in the clouds and the flat keys' picture. The rules for them come from the history's program and from reading, not from a picture.
 - **The cost.** One block in sixteen is 6.25% of the pixels. A camera that turns also marches the strip that comes into view, about 1% of the picture in the route's fastest turns. By that share alone the pass would take 3 to 9 ms in place of 42 to 122.
-  No GPU has measured it, and the read of the kept pixels adds to it.
+  The read of the kept pixels adds to it.
+- **On a GPU.** An M3 Max at High and 3024 by 1720 pixels, one view of the route. A mirror and its clouds fell from 40.4 to 22.5 ms, and the flight's frames from about 112 to 96 ms. The camera's own march in the held view stayed at 17 to 18 ms in a frame: a still camera under drifting clouds already took sixteen turns before.
 
 How the data was produced: a program outside the repository that copies the shader's march and history to the processor. `CloudHistoryState` ran through its unit tests.
 
@@ -48,28 +68,32 @@ Every pixel at a quarter share is the closest by a quarter of a level, and it is
 ## Decision
 
 - **The turns.** A frame marches the blocks of its turn among sixteen, and each pixel that the last frame did not see. Blocks that march together stand evenly apart at every number of turns.
-- **One march in flight.** Under layered clouds a moving camera keeps one march of each pixel. Each frame reads the history again at a new place, and each read softens it a little. A younger history is therefore sharper and follows sooner.
-- **Two under the flat keys.** The layered march starts each ray at the same place in its first step, so one march shows no grain. The flat keys' march spreads its starts at random, so a moving camera keeps two of them.
+- **One march under layered clouds.** While the clouds drift or the camera moves, each pixel keeps its newest march alone. The layered march starts each ray at the same place in its first step, so one march shows no grain. Each read of the history softens it a little, and an older march stands where the clouds were. A younger history is therefore sharper and follows sooner. A flight and a still view keep the same count, so the clouds do not go soft when the camera stops.
+- **More under the flat keys.** Their march spreads its starts at random, so a moving camera keeps two of them, and a still view up to 16.
 - **The height.** From below, the history follows the layer's base plus a fifth of its body. From above it follows the middle, as before. The camera's climb moves it as its flight does.
-- **Time, not frames.** The clouds may cross 16 pixels in a round. The whole of Island's route keeps sixteen turns at 60 frames a second, and its faster parts take eight or four at 10. Longer frames or a faster flight halve the turns, down to four. With fewer, a slow machine would march more in each frame and grow slower still.
-- **A cut.** Clouds that would cross more than 40 pixels in a frame, and a camera that moves farther than a kilometer, start the history again. That frame marches every pixel. Clouds that cross 12 to 40 pixels keep nothing past the pixel's turn in a round of four.
-- **The light.** A day that passes keeps the turns, and the light may change by 3% in a round. With a day of 80 seconds the turns are sixteen with the sun above 42 degrees, eight above 20, four above 12, two above 7, and one below.
+- **Time, not frames.** The clouds may cross 16 pixels in a round. The whole of the model's flight keeps sixteen turns at 60 frames a second, and its faster parts take eight or four at 10. Longer frames or a faster flight halve the turns, down to four. With fewer, a slow machine would march more in each frame and grow slower still.
+- **A cut.** Clouds that would cross more than 40 pixels in a frame, and a camera that moves farther than a kilometer, start the history again. That frame marches every pixel. Every cut does so, whatever the frames before it did: the history stands in other places, and the frame costs the same either way. Clouds that cross 12 to 40 pixels keep nothing past the pixel's turn in a round of four. Where such a step comes inside a round, the blocks that had their turn wait for the next round, which keeps nothing either.
+- **The light.** A day that passes keeps the turns, and the light may change by 3% in a round. The marches in a pixel's average may change it by about as much together, so the average follows the sun. The flat keys keep two marches at least, so while the light moves their rounds are half as long. With a day of 80 seconds the turns are sixteen with the sun above 42 degrees, eight above 20, four above 12, two above 7, and one below.
+- **Among the clouds.** The history follows one height. A camera inside a drawn layer, its towers too, or with one layer over it and another under it, sees clouds that move at many speeds and both ways. While it moves there, or the clouds do, each frame marches every pixel and keeps nothing. A camera that only turns while the clouds stand still keeps its turns.
 - **Mirrors.** Each mirror with a history follows the same rules, from one of its own pictures to the next. A mirror that draws once in three frames sees the clouds cross three frames' pixels in one step, so its rounds are shorter and it finds a cut sooner. The camera may cut while the mirror waits: the mirror's first picture after the cut then marches every pixel.
 - **The mirror's climb.** The march of every view starts at the camera's own height, not at the height of the mirrored camera. The camera's climb therefore moves the clouds of a mirror with the same sign as those of the sky.
-- **The picture's edge.** Every pixel that the last frame did not see marches at once. A slow turn used to stretch the edge into a strip until the block's turn came.
+- **The picture's edge.** Every pixel that the last frame did not see marches at once. The last frame saw a place only between the centers of its outermost pixels. A read past them repeats the edge. Where clouds come in by less than half a pixel in a frame, that edge would feed on itself until the block's turn: at the top of the model's picture it cut notches up to 14 pixels deep, with errors up to 43 levels. Where they come in by a few pixels, one column in each frame repeated its neighbour, which left a comb of thin lines up to 400 pixels into the picture, with errors up to 10 levels. Both showed on the GPU too. With the rule, the largest error at the top is 7 levels, as it is elsewhere in that view, and the comb is gone. It marches half a percent more of the pixels in a window at the top edge.
 
 Rejected:
 
+- **A smear among the clouds.** The history could go on there at the cost of a flight. In a view between a sea of cloud and its towers, the history moves the towers against their own way.
 - **Four or eight turns in flight.** Four keep a little more detail for four times the march. By the share of the pixels alone that is 10 to 30 ms, which misses the frame on a fast Mac. Eight stand between. If a real screen shows clouds that go soft in motion, `TURNS` in `cloud_history.rs` is the one value to lower.
 - **A wider read of the history**, through six by six texels in thirteen reads. It lowered the error by a tenth at most and kept no more detail, for more than twice the reads.
 - **A height for each pixel.** It gained nothing over the one height in the model, and it needs one more history.
 - **A blend of half a march**, as the first form had. It holds the old picture for three times as long.
 
-[D-466](D-466-cloud-grain.md) rejects a history of more marches, since clouds off the followed height lag it. That reason holds, and it is why a round is bounded in pixels and a flight keeps one march.
+[D-466](D-466-cloud-grain.md) rejects a history of more marches, since clouds off the followed height lag it. That reason holds, and it is why a round is bounded in pixels and layered clouds keep one march.
 
 ## Consequences
 
 - With a moving sun near the horizon every pixel marches in every frame, as before. The mood of a passing day is therefore no proof of the floor of D-554 at sunrise and sunset. An hour that stands still keeps sixteen turns.
 - A near tower's top stands more than twice as high over the camera as the height that the history follows. It lags behind a fast flight past it.
-- After a stop, clouds that drift average up to 16 marches again, one more in each round.
+- After a stop, the flat keys' drifting clouds average up to 16 marches again, one more in each round.
+- A camera among the clouds pays the full march in every frame. Under a fixed hour a still one paid a share of it before, for a smeared picture.
+- Each block of layered clouds takes a new place in its pixels once in a round. On crisp edges under a still camera that may show as slow boiling, which only a real screen can tell.
 - The block of the step holds the climb in the value that was spare.

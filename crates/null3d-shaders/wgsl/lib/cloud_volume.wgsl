@@ -499,6 +499,13 @@ fn cloud_marches(d: vec3f, position: vec2f) -> bool {
     return (turn & (min(frame.sequence.y, CLOUD_TURNS) - 1u)) == frame.sequence.z;
 }
 
+/// How far inside the history's outer edge a place still counts as seen, in texels. The outermost
+/// texels' centers stand half a texel inside. A place past them has no texel on its far side, so a
+/// read there repeats the edge: where clouds come into view by less than half a pixel in a frame, the
+/// edge would feed on itself and draw them out into a strip until its block's turn. The rest up to
+/// half a texel is room for rounding, as a still view reads the centers themselves.
+const CLOUD_SEEN_INSIDE: f32 = 0.49;
+
 /// A place in the history target, in its texels, and whether the last frame saw the clouds there.
 struct CloudHistoryPlace {
     texel: vec2f,
@@ -530,8 +537,7 @@ fn cloud_nears_light(d: vec3f, sun: vec3f, moon: vec3f) -> bool {
 /// that [`cloud_direction_then`] gives: exactly at the flat layer's plane, and nearly so across the
 /// slab's depth, and at the height that the camera sees of the dominant layer for a layered sky.
 /// That direction then finds its pixel through the last frame's view. Clouds that the last frame
-/// did not see give the pixel's own place, or the nearest place on the history, which the filtered
-/// read clamps to.
+/// did not see, or saw past the centers of its outermost pixels, count as not seen.
 fn cloud_history_place(d: vec3f, position: vec2f, frame: CloudFrame) -> CloudHistoryPlace {
     let corner = frame.last.xy;
     let origin = cloud_corner_origin(corner, frame);
@@ -550,7 +556,10 @@ fn cloud_history_place(d: vec3f, position: vec2f, frame: CloudFrame) -> CloudHis
 #else
     let uv = vec2f(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5);
 #endif
-    return CloudHistoryPlace(origin + uv * corner, all(abs(ndc) <= vec2f(1.0)));
+    let texel = uv * corner;
+    let inside = vec2f(CLOUD_SEEN_INSIDE);
+    let seen = all(texel >= inside) && all(texel <= corner - inside);
+    return CloudHistoryPlace(origin + texel, seen);
 }
 
 /// The history at `place`, within what a march gives: the spline overshoots a little at a sharp

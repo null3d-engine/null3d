@@ -1,0 +1,144 @@
+// The history of the sky's clouds at the picture's edges, by the shader's own functions, run on the
+// CPU. A camera turns and climbs under a sheet of cloud, and each frame marches one block of pixels in
+// sixteen. Clouds that come into view must stand at once where a march of every pixel has them. A strip
+// that waits for its turn would repeat the edge: notches as wide as a block where the clouds come in by
+// a part of a pixel, and a comb of thin lines where they come in by a few.
+import { expect, test } from 'bun:test';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { runWgsl, type Value } from '../../examples/lib/run-wgsl';
+import { REPO_ROOT } from './server';
+
+type Three = [number, number, number];
+
+const [WIDTH, HEIGHT] = [32, 24];
+/** The canvas-sized target around the drawn corner, whose other texels hold no cloud's value. */
+const [TARGET_WIDTH, TARGET_HEIGHT] = [48, 32];
+const NOTHING = 50;
+/** The picture's focal length in pixels: that of a view 45 degrees high at 1720 pixels. */
+const FOCAL = 2076;
+const TURNS = 16;
+
+const WGSL = readFileSync(
+	join(REPO_ROOT, 'crates/null3d-shaders/wgsl/lib/cloud_volume.wgsl'),
+	'utf8',
+)
+	.replace(/^#ifdef WEBGL2\n[^#]*#else\n/gm, '')
+	.replace(/^#.*\n/gm, '')
+	.replaceAll('null3d::noise::', '');
+
+/** A camera at the height `up` under the sheet of cloud at 1, turned by `heading` and `pitch`. */
+function cameraAt(heading: number, pitch: number, place: Three) {
+	const [s, c, t, u] = [Math.sin(heading), Math.cos(heading), Math.sin(pitch), Math.cos(pitch)];
+	const right: Three = [c, 0, -s];
+	const top: Three = [-t * s, u, -t * c];
+	const ahead: Three = [u * s, t, u * c];
+	const direction = (x: number, y: number): Three => {
+		const [a, b] = [(x - WIDTH / 2) / FOCAL, (HEIGHT / 2 - y) / FOCAL];
+		const d = ahead.map((v, k) => v + a * (right[k] as number) + b * (top[k] as number));
+		const long = Math.hypot(...d);
+		return d.map((v) => v / long) as Three;
+	};
+	// The clip space of a direction, by columns: x and y from -1 to 1 over the picture, and w ahead.
+	const [wide, high] = [(2 * FOCAL) / WIDTH, (2 * FOCAL) / HEIGHT];
+	const clip = ([0, 1, 2] as const).map((k) => [right[k] * wide, top[k] * high, 0, ahead[k]]);
+	return { place, direction, clip: [...clip, [0, 0, 0, 0]] };
+}
+type Camera = ReturnType<typeof cameraAt>;
+
+/** The cloud toward `d`: spots and streaks in the sheet at the height 1, a few pixels to each. */
+function cloud(camera: Camera, d: Three): number {
+	const far = (1 - camera.place[1]) / d[1];
+	const [x, z] = [camera.place[0] + d[0] * far, camera.place[2] + d[2] * far];
+	const fine = FOCAL / 10;
+	return 0.5 + 0.25 * Math.sin(x * fine) + 0.25 * Math.sin(z * fine * 0.3 + x * fine * 0.4);
+}
+
+/**
+ * The largest error in the last frame of a flight, and the share of its pixels that marched. The
+ * camera turns by `turn` pixels in each frame, looks up by `tilt` pixels and moves by `step`, in
+ * heights of the sheet.
+ */
+function fly(turn: number, tilt: number, step: Three) {
+	const frames = TURNS + 4;
+	const cameras = Array.from({ length: frames }, (_, n) =>
+		cameraAt((n * turn) / FOCAL, 0.3 + (n * tilt) / FOCAL, step.map((v) => v * n) as Three),
+	);
+	let kept = new Float64Array(TARGET_WIDTH * TARGET_HEIGHT).fill(NOTHING);
+	let frame: Value;
+	const texel = (x: number, y: number) =>
+		kept[Math.min(y, TARGET_HEIGHT - 1) * TARGET_WIDTH + Math.min(x, TARGET_WIDTH - 1)] as number;
+	const run = runWgsl(
+		WGSL,
+		{},
+		{
+			cloud_values: () => frame,
+			CloudHistoryPlace: (texel: Value, seen: Value) => ({ texel, seen }),
+			pixel_hash: ([x = 0, y = 0]: number[]) =>
+				(Math.imul(x * 31 + y * 17 + 7, 0x9e3779b1) >>> 0) >>> 9,
+			cloud_rounded: (value: Value) => value,
+			cloud_history_at: ([u = 0, v = 0]: number[]) => {
+				const [x, y] = [u * TARGET_WIDTH - 0.5, v * TARGET_HEIGHT - 0.5];
+				const [i, j] = [Math.max(0, Math.floor(x)), Math.max(0, Math.floor(y))];
+				const [a, b] = [Math.max(0, x - i), Math.max(0, y - j)];
+				const above = texel(i, j) * (1 - a) + texel(i + 1, j) * a;
+				const below = texel(i, j + 1) * (1 - a) + texel(i + 1, j + 1) * a;
+				const value = above * (1 - b) + below * b;
+				return [value, value, value, value];
+			},
+		},
+	);
+	let [most, marched] = [0, 0];
+	for (const [n, camera] of cameras.entries()) {
+		const last = cameras[Math.max(0, n - 1)] as Camera;
+		const above = 1 - camera.place[1];
+		const back = camera.place.map((v, k) => (v - (last.place[k] as number)) / above) as Three;
+		frame = {
+			last_view_proj: last.clip,
+			size: [WIDTH, HEIGHT, TARGET_WIDTH, TARGET_HEIGHT],
+			last: [WIDTH, HEIGHT, back[0], back[2]],
+			blend: [1, 0, 0, back[1]],
+			sequence: [1, n === 0 ? 1 : TURNS, n % TURNS, n],
+		};
+		const now = kept.slice().fill(NOTHING);
+		[most, marched] = [0, 0];
+		for (let y = 0; y < HEIGHT; y++)
+			for (let x = 0; x < WIDTH; x++) {
+				const [d, at] = [camera.direction(x + 0.5, y + 0.5), [x + 0.5, y + 0.5]];
+				const truth = cloud(camera, d);
+				const marches = run('cloud_marches', d, at);
+				const value = marches ? truth : ((run('cloud_kept', d, at) as number[])[0] as number);
+				now[y * TARGET_WIDTH + x] = value;
+				most = Math.max(most, Math.abs(value - truth));
+				if (marches) marched++;
+			}
+		kept = now;
+	}
+	return { most, marched: marched / (WIDTH * HEIGHT) };
+}
+
+test('clouds that a turn brings in at a side show no comb', () => {
+	// By no whole number of pixels, so that some places fall in the outer half of the last texel.
+	const right = fly(3.3, 0, [0, 0, 0]);
+	expect(right.most).toBeLessThan(0.005);
+	// One block in sixteen, and the strip of new sky.
+	expect(right.marched).toBeLessThan(0.05 + 5 / WIDTH);
+});
+
+test.each([
+	['looks up', 0, 0.2, [0, 0, 0]],
+	['turns, looks up, climbs and flies on', 3.3, 0.2, [0, 2e-5, 1e-4]],
+	['turns and looks down', -3.3, -0.3, [0, 0, 0]],
+] as const)(
+	'clouds that come in by a part of a pixel show no notches as the camera %s',
+	(...way) => {
+		const [, turn, tilt, step] = way;
+		expect(fly(turn, tilt, [...step]).most).toBeLessThan(0.05);
+	},
+);
+
+test('a still view marches its turn alone, the outermost pixels too', () => {
+	const still = fly(0, 0, [0, 0, 0]);
+	expect(still.most).toBeLessThan(1e-9);
+	expect(still.marched).toBeLessThan(0.07);
+});
