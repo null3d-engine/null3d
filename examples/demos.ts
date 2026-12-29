@@ -424,7 +424,9 @@ export const DEMOS: readonly Demo[] = [
 		title: 'Light through leaves',
 		scene: 'Garden at golden hour',
 		summary:
-			'Broad leaves and coral petals let the low sun behind them through, with the shade of the leaves in front and darker veins, and a paper lantern glows from the lamp inside it. The pointer carries the lantern.',
+			'Broad leaves and coral petals let the low sun behind them through, with the shade of the leaves in front and darker veins, and a paper lantern glows from the lamp inside it. Ferns, mossy stones and a birch wood stand round them. The pointer carries the lantern.',
+		assets:
+			"The leaves and the lantern are made in code; the garden round them is the Creek's ground and plants.",
 		hold: 2,
 		timeoutSeconds: 60,
 	},
@@ -511,7 +513,8 @@ export const DEMOS: readonly Demo[] = [
 		title: 'Relief maps',
 		scene: 'Hillside at sundown',
 		summary:
-			'Hills and cut boulders whose vertices move by displacement maps made in code, so their outlines and shadows follow the relief, and their light follows its slopes. A brick wall steps down the slope: parallax gives its flat faces the depth of their bricks, and bump maps give its cap stones their grain. A geodesic frame drawn as a wireframe casts a shadow of lines.',
+			'Hills and cut boulders whose vertices move by displacement maps made in code, so their outlines and shadows follow the relief, and their light follows its slopes. A brick wall steps down the slope: parallax gives its flat faces the depth of their bricks, and bump maps give its cap stones their grain. A geodesic frame drawn as a wireframe casts a shadow of lines. Grass, ferns and trees grow round them.',
+		assets: "The reliefs are made in code; the plants that grow round them are the Creek's.",
 		controls: [{ keys: ['P'], does: 'Parallax on or off' }],
 		choices: [{ name: 'parallax', label: 'Parallax', options: ['On', 'Off'] }],
 		hold: 1,
@@ -534,10 +537,13 @@ export const DEMOS: readonly Demo[] = [
 		name: 'time-of-day',
 		group: 'Light, materials and effects',
 		sketch: new URL('./time-of-day/sketch.ts', import.meta.url),
+		code: 'time-of-day/',
 		title: 'Time of day',
 		scene: 'Lighthouse point',
 		summary:
-			"A day passes over a lighthouse in 40 seconds. timeOfDay gives each hour's sky, sun or moon, fog and exposure, and the sky's light follows the sun. At dusk the windows light up and the lighthouse beams sweep the sea.",
+			"A day passes over a lighthouse on a rock in the sea in 40 seconds. timeOfDay gives each hour's sky, sun or moon, fog and exposure, and the sky's light follows the sun over the waves, the cliffs and the pines. At dusk the windows light up and the lighthouse beams sweep the sea.",
+		assets:
+			"The rock wears the Creek's scans and the Island's trees, so each hour shows on real surfaces.",
 		hold: 6,
 		timeoutSeconds: 60,
 	},
@@ -550,6 +556,8 @@ export const DEMOS: readonly Demo[] = [
 		scene: 'Evening street',
 		summary:
 			'Road paint, a zebra crossing, puddles, cracks, moss, mud and a scorch mark on a street at dusk, with bare bricks, posters, graffiti and stains on the house fronts, each a box that projects its maps onto the surfaces inside it, lit by the low sun and the street lamps. A walker on a layer of its own crosses the puddles clean.',
+		assets:
+			"The marks are made in code; the road and the walls under them wear the Island's scans.",
 		hold: 2,
 		timeoutSeconds: 60,
 	},
@@ -665,7 +673,9 @@ export const DEMOS: readonly Demo[] = [
 		title: 'Screen-space bounce light',
 		scene: 'Red and green room',
 		summary:
-			"One bounce of indirect light in a room with a bright red wall at the left and a bright green one at the right. Each wall's light lands on the grey floor and back wall, which the environment's uniform light cannot show. Every few seconds the bounce turns off and on again, and B takes it over so you can switch it yourself.",
+			"One bounce of indirect light in a plastered room with a bright red wall at the left and a bright green one at the right. Each wall's light lands on the stone floor, the back wall, the furniture and two white spheres, which the environment's uniform light cannot show. Every few seconds the bounce turns off and on again, and B takes it over so you can switch it yourself.",
+		assets:
+			"The room wears the Island's plaster and paving, and its table, chairs and pots take the bounced colors.",
 		controls: [
 			{
 				keys: ['B'],
@@ -831,7 +841,8 @@ export const DEMOS: readonly Demo[] = [
 		title: 'Particles',
 		scene: 'Campfire glade',
 		summary:
-			'A campfire in an autumn glade at dusk: flames from a flipbook made in code, rising embers, thin smoke lit from below, and blinking fireflies. The GPU moves every particle, and the sketch writes only the births. Leaves fall from the birches, lie on the grass, gather against the stones of the fire, and lift again in a gust.',
+			'A campfire in an autumn glade at dusk: flames from a flipbook made in code, rising embers, thin smoke lit from below, and blinking fireflies. The GPU moves every particle, and the sketch writes only the births. Leaves fall from the birches, lie on the ground, gather against the stones of the fire, and lift again in a gust.',
+		assets: "The fire burns in a real wood, from the Creek's birches, ferns and scanned ground.",
 		hold: 4,
 		// Runs 52091367284 and 52129157875 timed out at 60 s after 242 presented frames
 		// on SwiftShader, so the particles demo takes 5 minutes there.
@@ -920,10 +931,13 @@ export const DEMOS: readonly Demo[] = [
 		name: 'walk-and-fly',
 		group: 'Motion and interaction',
 		sketch: new URL('./walk-and-fly/sketch.ts', import.meta.url),
+		code: 'walk-and-fly/',
 		title: 'First-person and fly controls',
 		scene: 'Temple ruins',
 		summary:
-			'A walk through a ruined temple at golden hour. First-person controls walk and look, the pointer lock turns the view with the mouse as in a game, and fly controls soar over the columns.',
+			'A walk through a ruined temple at golden hour, between fluted columns, mossy stone and braziers whose fires light the floor. First-person controls walk and look, the pointer lock turns the view with the mouse as in a game, and fly controls soar over the columns.',
+		assets:
+			"The temple wears the Island's scanned stone, and its olive trees and cypresses stand round it.",
 		controls: [
 			{ keys: ['W', 'A', 'S', 'D'], does: 'Walk' },
 			{ keys: ['Drag'], does: 'Look' },
@@ -941,10 +955,13 @@ export const DEMOS: readonly Demo[] = [
 		name: 'morph-flowers',
 		group: 'Motion and interaction',
 		sketch: new URL('./morph-flowers/sketch.ts', import.meta.url),
+		code: 'morph-flowers/',
 		title: 'Morph targets',
 		scene: 'Tulip bed',
 		summary:
-			'A bed of tulips made in code opens in a wave in the morning sun. Each head has one morph target that moves its petals, turns their normals and changes their color, and each tulip has a weight of its own.',
+			'A bed of tulips made in code opens in a wave in the morning sun, in a garden with a mossy wall. Each head has one morph target that moves its petals, turns their normals and changes their color, and each tulip has a weight of its own. The light shines through the petals.',
+		assets:
+			"The tulips are made in code; the garden round them wears the Creek's and the Island's scans and plants.",
 		hold: 3,
 		timeoutSeconds: 60,
 	},
@@ -993,7 +1010,7 @@ export const DEMOS: readonly Demo[] = [
 		summary:
 			"Lightning strikes a dark moor every few seconds, and a click strikes where it lands. Each strike's thunder comes from where it struck, once sound could have crossed to the camera at 343 meters a second. So a far rumble comes seconds after its flash, quieter and duller, while a label counts the seconds. The rain fills both ears, and a brook past a ring of standing stones sounds from its nearest stretch as the camera circles.",
 		assets:
-			"Shows how the loops of the rain and the brook, and the thunder's two one-shots, load once the sound starts; the moor itself is made in code.",
+			"Shows how the loops of the rain and the brook, and the thunder's two one-shots, load once the sound starts. The moor and its stones wear the Creek's scans.",
 		controls: [{ keys: ['Click'], does: 'Strike the moor with lightning' }],
 		sound: true,
 		hold: 1,

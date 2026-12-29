@@ -1,23 +1,32 @@
 // The wind scene's land and stand: a meadow in a ring of wooded hills, and a grove of oaks, birches
-// and firs with bushes and ferns at its feet. Every plant is made in code: the trees and bushes
-// as leaf cards that thin with distance, and the ferns at four levels of detail. Every copy of a
-// kind is a row of one instance batch, whose material bends it in the wind. A ring of the same
-// trees on the hills gives the view its depth; it stands past the sway distance, so its shadows
-// stay cached.
-import { type InstanceBatch, type Material, math, type SketchContext } from '@null3d/engine';
+// and beeches with shrubs, ferns and flowers at its feet. Each kind bends as its build lets it: an
+// oak's trunk is stiff while its crown moves, a birch is whippy, and a fern gives along its whole
+// length. A ring of the same trees on the hills gives the view its depth. It stands past the sway
+// distance and casts no shadows, so it costs little.
+import { math, type PerspectiveCamera, type SketchContext, type Vec3Like } from '@null3d/engine';
+import { createGrass } from '@null3d/grass';
+import { createTerrain } from '@null3d/terrain';
+import type { Wind } from '@null3d/wind';
 import { addressFlight } from '../lib/cinematic';
-import { ringLandArrays } from '../lib/land';
-import { meshOf, smooth, TURN } from '../lib/trees';
-import { type Crown, crownArrays } from './crowns';
-import { fernParts } from './plants';
+import { loadFlora } from '../lib/flora';
+import { Noise } from '../lib/procedural';
+import { loadGardenScans } from '../lib/scans';
+import type { Sway } from '../lib/sway';
+import { GROUND_LAYERS, groundMaps, mossyStone, scatter, standRocks } from '../lib/wild';
+
+const { smoothstep } = math;
+const noise = new Noise(9);
 
 /** The land's height: a nearly level meadow, and hills that rise in a ring past the grove. */
 export function land(x: number, z: number) {
+	const away = Math.hypot(x, z);
 	const roll = 0.5 * Math.sin(x * 0.07) * Math.cos(z * 0.05) + 0.35 * Math.sin((x - z) * 0.033);
-	const a = Math.atan2(z, x);
-	const hills = 22 + 14 * Math.sin(a * 3 + 0.5) + 7 * Math.sin(a * 7 + 2) + 5 * Math.sin(x * 0.02);
-	return roll + smooth(110, 520, Math.hypot(x, z)) * hills;
+	const ridge = 34 + 74 * noise.fbm2(x * 0.0042 + 9, z * 0.0042, 4);
+	return roll + smoothstep(away, 100, 520) * Math.max(ridge, 6);
 }
+
+/** The square that the meadow's grass fills, in meters. */
+const GRASS_AREA = { x: 0, z: -4, size: 96 } as const;
 
 /**
  * What the page address sets: the camera's flight with `?route=`, the hour of the day that lights
@@ -28,233 +37,184 @@ export function addressOptions(params: URLSearchParams) {
 	const thick = params.get('grass') === 'thick';
 	return {
 		flight: addressFlight(params),
-		hour: Number(params.get('hour')) || 15.2,
-		exposure: Number(params.get('exposure')) || 1.3,
+		hour: Number(params.get('hour')) || 16.6,
+		exposure: Number(params.get('exposure')) || 2.1,
 		tufts: {
 			area: GRASS_AREA,
 			...(thick
 				? { count: Number(params.get('n')) || 700_000, blades: Number(params.get('b')) || 28 }
-				: { count: 90_000, blades: 14 }),
+				: { count: 190_000, blades: 14 }),
 		},
 	};
 }
 
-/** The square that the meadow's grass fills, in meters. */
-const GRASS_AREA = { x: 0, z: -4, size: 96 } as const;
+/** The grove's trees: x, z and size. The first of each kind stands nearest to the camera. */
+const GROVE = {
+	oak: [
+		[-15, -7, 1.55],
+		[17, -17, 1.76],
+		[-5, -31, 1.62],
+		[31, -5, 1.42],
+		[-34, -22, 1.82],
+		[7, -48, 1.76],
+		[37, -33, 1.89],
+	],
+	birch: [
+		[10.5, -1, 1.42],
+		[12.8, -3.4, 1.15],
+		[8.6, -4.4, 1.28],
+		[-11, -15, 1.49],
+		[-8, -13.6, 1.22],
+		[23, -26, 1.49],
+		[-24, -39, 1.62],
+	],
+	beech: [
+		[-21, -58, 2.03],
+		[19, -62, 2.16],
+		[45, -52, 2.03],
+		[-46, -46, 2.16],
+		[0, -72, 2.16],
+	],
+} as const;
+const TREES = Object.values(GROVE).flat();
+/** How far a place lies from the nearest trunk, in meters. */
+const offTrunks = (x: number, z: number) =>
+	TREES.reduce((least, [tx, tz]) => Math.min(least, Math.hypot(tx - x, tz - z)), 1e3);
+/** How much of the grove's shade lies on a place, from 0 to 1. */
+const shade = (x: number, z: number) => 1 - smoothstep(offTrunks(x, z), 2.5, 7.5);
 
-/**
- * The land out to `far` meters, with texture coordinates every 4 m. Its colors run from the
- * meadow's greens, with drier patches, to the shade under the wood and the dark canopy of the hills.
- */
-export function landArrays(far: number) {
-	return ringLandArrays({
-		far,
-		rings: 120,
-		around: 180,
-		spacing: 2.2,
-		tile: 4,
-		height: land,
-		color: (x, z, d) => {
-			const dry = smooth(0.3, 0.9, Math.sin(x * 0.045 + 1) * Math.sin(z * 0.06 - 0.4));
-			const wood = Math.max(smooth(70, 110, d), smooth(18, 6, Math.hypot(x, z + 34)) * 0.6);
-			const patch = 0.85 + 0.15 * Math.sin(x * 0.21) * Math.sin(z * 0.17);
-			const mix = (meadow: number, straw: number, under: number) =>
-				((meadow * (1 - dry) + straw * dry) * (1 - wood) + under * wood) * patch;
-			const land = [mix(0.15, 0.3, 0.035), mix(0.24, 0.27, 0.055), mix(0.06, 0.1, 0.022)] as const;
-			// Under the grass the ground takes the shade of the blades' roots, so no bare earth shows
-			// between the tufts. It fades into the open land at the grass's edge.
-			const { x: gx, z: gz, size } = GRASS_AREA;
-			const edge = size / 2 - Math.max(Math.abs(x - gx), Math.abs(z - gz));
-			const grown = smooth(0, 8, edge);
-			return [
-				land[0] + (0.01 * patch - land[0]) * grown,
-				land[1] + (0.06 * patch - land[1]) * grown,
-				land[2] + (0.008 * patch - land[2]) * grown,
-			];
-		},
-	});
+/** The moss under the grass, the leaf litter under the trees, and bare stone on the steep hills. */
+function layers(x: number, z: number, out: number[]): void {
+	const patch = noise.fbm2(x * 0.13, z * 0.13, 4);
+	const litter = 0.75 * smoothstep(shade(x, z) + 0.8 * patch, 0.5, 0.95);
+	out[0] = 1 - litter;
+	out[1] = litter;
+	out[2] = 0;
+	out[3] = 0;
 }
 
-/** One copy: its place, height, width, turn and tint. */
-type Row = { x: number; z: number; height: number; width: number; tint: readonly number[] };
-
-/** The kinds of the stand, each with its shape and how the wind bends it. */
-export const OAK: Crown = {
-	base: 0.3,
-	middle: 0.62,
-	radius: [0.36, 0.3],
-	limbs: 6,
-	sprays: 340,
-	spray: 0.15,
-	trunk: 0.03,
-	hang: 0.1,
-	seed: 3,
-};
-export const BIRCH: Crown = {
-	base: 0.32,
-	middle: 0.64,
-	radius: [0.17, 0.32],
-	limbs: 4,
-	sprays: 420,
-	spray: 0.12,
-	trunk: 0.014,
-	hang: 0.45,
-	seed: 5,
-};
-export const BUSH: Crown = {
-	base: 0.05,
-	middle: 0.5,
-	radius: [0.55, 0.45],
-	limbs: 4,
-	sprays: 120,
-	spray: 0.32,
-	trunk: 0.03,
-	hang: 0.15,
-	seed: 9,
-};
-export const FIR: Crown = {
-	base: 0.1,
-	middle: 0.5,
-	radius: [0.24, 0.45],
-	limbs: 0,
-	sprays: 420,
-	spray: 0.17,
-	trunk: 0.022,
-	hang: 0.4,
-	seed: 7,
-	shape: 'cone',
-};
-
-/** A cluster's copies: `count` rows scattered `spread` meters about each center. */
-function cluster(
-	centers: readonly (readonly [number, number])[],
-	count: number,
-	spread: number,
-	height: readonly [number, number],
-	tint: () => readonly number[],
-): Row[] {
-	return Array.from({ length: count }, (_, k) => {
-		const [cx, cz] = centers[k % centers.length] as readonly [number, number];
-		const [a, d] = [math.randFloat(0, TURN), spread * Math.sqrt(math.random())];
-		return {
-			x: cx + Math.cos(a) * d,
-			z: cz + Math.sin(a) * d,
-			height: math.randFloat(height[0], height[1]),
-			width: math.randFloat(0.85, 1.2),
-			tint: tint(),
-		};
-	});
-}
-
-/** Rows in a ring from `inner` to `outer` meters out, from a fixed spiral with jitter. */
-function ring(count: number, inner: number, outer: number, height: readonly [number, number]) {
-	return Array.from({ length: count }, (_, k): Row => {
-		const out = Math.sqrt(inner ** 2 + ((outer ** 2 - inner ** 2) * (k + 0.5)) / count);
-		const a = k * 2.39996 + math.randFloat(-0.3, 0.3);
-		const b = math.randFloat(0.75, 1.05);
-		return {
-			x: Math.cos(a) * out + math.randFloat(-4, 4),
-			z: Math.sin(a) * out + math.randFloat(-4, 4),
-			height: math.randFloat(height[0], height[1]),
-			width: math.randFloat(0.85, 1.15),
-			tint: [b, b, b * math.randFloat(0.85, 1.05)],
-		};
-	});
-}
-
-/** A leafy green that varies a little from copy to copy. */
-const leafy = (r: number, g: number, b: number) => () => {
-	const lit = math.randFloat(0.8, 1.1);
-	return [r * lit * math.randFloat(0.9, 1.1), g * lit, b * lit * math.randFloat(0.85, 1.1)];
-};
-
-/** The grove's trunks, which the grass and the ferns keep clear of. */
-const OAKS = [
-	[-17, -8],
-	[15, -16],
-	[-5, -30],
-	[28, -4],
-	[-33, -22],
-	[6, -48],
-	[36, -32],
-	[-44, -2],
-] as const;
-const BIRCHES = [
-	[11, -1],
-	[-11, -12],
-	[22, -24],
-	[-24, -38],
-] as const;
-const FIRS = [
-	[-20, -58],
-	[18, -62],
-	[44, -52],
-	[-46, -46],
-	[0, -70],
-] as const;
-
-/** The materials that each kind of plant draws with. */
-export interface StandMaterials {
-	readonly oak: Material;
-	readonly birch: Material;
-	readonly fir: Material;
-	readonly bush: Material;
-	readonly fern: Material;
-}
-
-/**
- * Plants the grove, its undergrowth and the wooded hills, one instance batch per kind.
- *
- * @returns The batches, and the places of the grove's trunks, which the grass keeps clear of.
- */
-export function plantStand(
+/** Plants the grove, its undergrowth, the meadow and the wooded hills. */
+export async function plantStand(
 	ctx: SketchContext,
-	materials: StandMaterials,
-): { batches: InstanceBatch[]; trunks: [number, number][] } {
-	const { scene, geometry } = ctx;
-	math.seed(7);
-	const oaks = [
-		...cluster(OAKS, 8, 2, [10, 14], leafy(0.82, 0.9, 0.62)),
-		...ring(260, 80, 330, [12, 20]),
-	];
-	const birches = cluster(BIRCHES, 18, 6, [9, 14], leafy(1.05, 0.98, 0.8));
-	const firs = [
-		...cluster(FIRS, 28, 9, [11, 23], leafy(0.85, 1, 0.85)),
-		...ring(900, 85, 340, [14, 24]),
-	];
-	const trunks = [...oaks.slice(0, 8), ...birches];
-	const clear = (x: number, z: number, gap: number) =>
-		trunks.every((t) => Math.hypot(t.x - x, t.z - z) > gap);
-	const bushes = cluster([...OAKS, ...FIRS], 70, 9, [1.2, 2.8], leafy(0.7, 0.85, 0.5)).filter((r) =>
-		clear(r.x, r.z, 2),
-	);
-	const ferns = cluster([...OAKS, ...BIRCHES], 340, 9, [0.9, 1.6], leafy(0.9, 1, 0.8)).filter((r) =>
-		clear(r.x, r.z, 1.2),
-	);
-	const kinds = [
-		[geometry.fromArrays(crownArrays(OAK)), materials.oak, oaks, true],
-		[geometry.fromArrays(crownArrays(BIRCH)), materials.birch, birches, true],
-		[geometry.fromArrays(crownArrays(FIR)), materials.fir, firs, true],
-		[geometry.fromArrays(crownArrays(BUSH)), materials.bush, bushes, true],
-		[meshOf(geometry, fernParts()), materials.fern, ferns, true],
-	] as const;
-	const batches = kinds.map(([mesh, material, rows, castShadows]) => {
-		const batch = scene.createInstances(mesh, rows.length, {
-			material,
-			castShadows,
-			receiveShadows: true,
-			colors: true,
-		});
-		const { positions, rotations, scales, colors } = batch;
-		rows.forEach(({ x, z, height, width, tint }, row) => {
-			const turn = math.randFloat(0, Math.PI);
-			positions.set([x, land(x, z) - 0.1, z], row * 3);
-			rotations.set([0, Math.sin(turn), 0, Math.cos(turn)], row * 4);
-			scales.set([height * width, height, height * width], row * 3);
-			colors?.set([...tint, 1], row * 4);
-		});
-		batch.markDirty(0, rows.length);
-		return batch;
+	camera: PerspectiveCamera,
+	wind: Wind,
+	sway: Sway,
+	swayDistance: number,
+	tufts: ReturnType<typeof addressOptions>['tufts'],
+): Promise<{ ready: Promise<void>; update(eye: Vec3Like): void }> {
+	const [scans, flora] = await Promise.all([
+		loadGardenScans(ctx),
+		loadFlora(ctx, sway, ['oak', 'birch', 'beech', 'fern', 'flowers', 'shrub'], {
+			closeBark: true,
+		}),
+	]);
+	const terrain = createTerrain(ctx, {
+		size: 1800,
+		height: land,
+		resolution: 768,
+		splat: layers,
+		splatResolution: 768,
+		maps: groundMaps(scans),
+		layers: [...GROUND_LAYERS],
+		variation: { scale: 30, brightness: 0.25 },
+		maxLevel: 7,
+		camera,
 	});
-	return { batches, trunks: trunks.map((t): [number, number] => [t.x, t.z]) };
+	const lie = { ground: land } as const;
+	const hills = scatter({
+		...lie,
+		seed: 5,
+		tries: 1500,
+		from: [-420, -480],
+		to: [420, 120],
+		chance: (x, z) => 0.8 * smoothstep(Math.hypot(x, z + 20), 84, 110),
+		size: [1.2, 2],
+		sink: 0.3,
+		room: 11,
+	});
+	(['oak', 'birch', 'beech'] as const).forEach((name, k) => {
+		const stands = GROVE[name].map(([x, z, size], row) => ({
+			x,
+			y: land(x, z) - 0.12,
+			z,
+			yaw: row * 2.4 + k,
+			size,
+		}));
+		flora.stand(name, stands);
+		flora.stand(
+			name,
+			hills.filter(({ shape }) => shape % 3 === k),
+			{ shadows: false },
+		);
+	});
+	const grove = { ...lie, from: [-52, -72], to: [52, 26] } as const;
+	flora.stand(
+		'fern',
+		scatter({
+			...grove,
+			seed: 8,
+			tries: 5200,
+			chance: (x, z) => 0.8 * shade(x, z) * smoothstep(offTrunks(x, z), 0.7, 1.4),
+			size: [0.5, 1.05],
+			room: 0.75,
+		}),
+		{ reach: 80 },
+	);
+	flora.stand(
+		'shrub',
+		scatter({
+			...grove,
+			seed: 10,
+			tries: 900,
+			chance: (x, z) =>
+				0.45 * smoothstep(shade(x, z), 0, 0.5) * smoothstep(offTrunks(x, z), 1.5, 3),
+			size: [0.7, 1.6],
+			sink: 0.16,
+			room: 2.4,
+		}),
+	);
+	const beds = (x: number, z: number) => noise.fbm2(x * 0.09, z * 0.09 + 31, 3);
+	flora.stand(
+		'flowers',
+		scatter({
+			...grove,
+			seed: 12,
+			tries: 6000,
+			chance: (x, z) => smoothstep(beds(x, z), 0.04, 0.14) * (1 - shade(x, z)),
+			size: [0.9, 1.4],
+			room: 0.5,
+		}),
+		{ shadows: false, reach: 60 },
+	);
+	const stones = scatter({
+		...grove,
+		seed: 3,
+		tries: 160,
+		chance: (x, z) => 0.3 * smoothstep(offTrunks(x, z), 1.2, 2),
+		size: [0.25, 1],
+		sink: 0.3,
+		room: 3,
+	});
+	standRocks(ctx, mossyStone(ctx, scans), stones);
+	// The meadow's grass bends in the same air. The grass add-on keeps its tufts on the GPU. They
+	// grow in clumps, and keep clear of the trunks and the stones.
+	const grass = await createGrass(ctx, {
+		height: land,
+		...tufts,
+		seed: 11,
+		clump: 0.75,
+		where: (x, z) =>
+			offTrunks(x, z) > 1.1 &&
+			stones.every((stone) => Math.hypot(stone.x - x, stone.z - z) > stone.size * 0.8),
+		wind: wind.field,
+		camera,
+		swayDistance,
+	});
+	return {
+		ready: terrain.ready,
+		update(eye) {
+			terrain.update(eye);
+			grass.setWindLayer(wind.field);
+		},
+	};
 }
