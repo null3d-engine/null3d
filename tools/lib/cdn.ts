@@ -81,14 +81,21 @@ export const DEV_FOLDER = 'lib-dev';
 export const CDN_DEV_ENTRY = `${DEV_FOLDER}/index.js`;
 
 /**
- * The constants that a bundler defines in the engine's code, with their value in each entry. The
- * production entry ignores the page's address switches unless the build is made for benchmark
- * pages, as the Vite plugin's `urlSwitches` option makes a production build that reads them.
+ * The value of each build constant that tells the two entries apart. A bundler defines them in the
+ * engine's code. The production entry ignores the page's address switches unless the build is made
+ * for benchmark pages, as the Vite plugin's `urlSwitches` option makes a production build that
+ * reads them.
  */
-const BUILD_CONSTANTS = ['__NULL3D_DEV__', '__NULL3D_URL_SWITCHES__'] as const;
+export type ConstantValues = Readonly<
+	Record<'__NULL3D_DEV__' | '__NULL3D_URL_SWITCHES__', boolean>
+>;
 
-/** The value of each build constant in one entry. */
-export type ConstantValues = Readonly<Record<(typeof BUILD_CONSTANTS)[number], boolean>>;
+/**
+ * The build constants that name a file that a project's own build ships, which no entry of this
+ * build has: the recorded pipeline lists. Both entries read them as undefined, as a build of a
+ * project that ships no such file does.
+ */
+const UNSHIPPED_CONSTANTS = { __NULL3D_PIPELINE_LISTS__: undefined } as const;
 
 /** The bytes that every build constant's name starts with, to find the files that name one. */
 const CONSTANT_MARK = Buffer.from('__NULL3D_');
@@ -285,12 +292,15 @@ const RELATIVE_ADDRESS = /(['"])(\.\.?\/[^'"\s`$?#]*)\1/g;
 
 /**
  * The text with each build constant replaced by its value, as a bundler's define replaces it. Code
- * that reads `typeof` a constant then reads the type of the value.
+ * that reads `typeof` a constant then reads the type of the value. A constant that this build does
+ * not know stays, and `splitEntries` refuses the file that names it.
  */
 export function constantsDefined(text: string, values: ConstantValues): string {
-	return text.replace(
-		/\b(__NULL3D_DEV__|__NULL3D_URL_SWITCHES__)\b/g,
-		(name) => `${values[name as keyof ConstantValues]}`,
+	const defined = new Map<string, boolean | undefined>(
+		Object.entries({ ...UNSHIPPED_CONSTANTS, ...values }),
+	);
+	return text.replace(/\b__NULL3D_\w+/g, (name) =>
+		defined.has(name) ? `${defined.get(name)}` : name,
 	);
 }
 
@@ -423,16 +433,15 @@ export function splitEntries(
 		mkdirSync(dirname(join(out, devPath)), { recursive: true });
 		writeFileSync(join(out, devPath), dev);
 		devBytes += Buffer.byteLength(dev);
-		written.push(devPath);
+		written.push(devPath, path);
 		const shipped = constantsDefined(text, production);
-		if (shipped !== text) {
-			writeFileSync(join(out, path), shipped);
-			written.push(path);
-		}
+		if (shipped !== text) writeFileSync(join(out, path), shipped);
 	}
 	const left = written.filter((path) => readFileSync(join(out, path)).includes(CONSTANT_MARK));
 	if (left.length > 0)
-		throw new Error(`${left.join(', ')} still name a build constant after the build defined them`);
+		throw new Error(
+			`${left.join(', ')} still name a build constant after the build defined them. Give each constant its value in tools/lib/cdn.ts`,
+		);
 	return { devFiles: differ.size, devBytes };
 }
 
