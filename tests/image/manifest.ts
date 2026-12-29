@@ -1154,6 +1154,9 @@ const ORTHO = {
 	hold: 0,
 };
 
+/** The tolerance of the heat shimmer's pictures: 5 of their 57,600 pixels may change. */
+const HEAT_SHIMMER_TOLERANCE = { maxDiffRatio: 0.0001 };
+
 /** The page of the depth precision tests, and its image's size. */
 const DEPTH_PAGE = { page: 'tests/pages/depth-precision.html', size: PRECISION.size, hold: 0 };
 
@@ -3565,6 +3568,23 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		name: 'particles-wind',
 		sketch: 'tests/pages/sketches/particles-sketch.ts?wind=on',
 		hold: 2,
+	},
+	// Hot air over a far road from the particles add-on: the road and the wall bend, while the near
+	// road, the posts before the air, the mirror and the picture's edge keep their pixels. The second
+	// picture is of a later moment, whose ripples have moved on, with temporal anti-aliasing. A lost
+	// fade at the picture's edge moves 30 pixels or more, and a lost check beside the posts 19 or
+	// more, which the default limit of 57 would let pass. One machine draws each picture alike twice.
+	{
+		name: 'heat-shimmer',
+		sketch: 'tests/pages/sketches/heat-shimmer-sketch.ts?heat=3',
+		hold: 1,
+		tolerance: HEAT_SHIMMER_TOLERANCE,
+	},
+	{
+		name: 'heat-shimmer-taa',
+		sketch: 'tests/pages/sketches/heat-shimmer-sketch.ts?heat=3&taa=on',
+		hold: 1.5,
+		tolerance: HEAT_SHIMMER_TOLERANCE,
 	},
 	// Leaves of the particles add-on that settle on a bank, drift down a stream and go over a fall.
 	// The held frame runs every step up to its time, so it shows the leaves where the live scene has
