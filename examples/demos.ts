@@ -481,7 +481,8 @@ export const DEMOS: readonly Demo[] = [
 			"The banks wear the Creek's scanned ground and carry its trees and plants, so the water mirrors a real place.",
 		leaveOut: ['local_lights', 'area_lights', 'probes', 'screen_reflections', 'shadow_catcher'],
 		hold: 1,
-		timeoutSeconds: 600,
+		swiftShaderSwitches: ['preset=low'],
+		timeoutSeconds: 180,
 	},
 	{
 		name: 'ocean',
@@ -494,7 +495,7 @@ export const DEMOS: readonly Demo[] = [
 			"A wooden sailing boat rides an open sea drawn by @null3d/water from three bands of wave spectra. Compute passes transform each band's tile of sea from its spectrum every frame, and one material reads all three at their own scales. The boat floats on the same heights, which the sketch reads with heightAt. Foam breaks on the crests, the sky and the sails mirror in the water, and the low sun shines green through the tops of the waves.",
 		leaveOut: ['local_lights', 'area_lights', 'probes', 'screen_reflections', 'shadow_catcher'],
 		hold: 1,
-		timeoutSeconds: 300,
+		timeoutSeconds: 180,
 	},
 	{
 		name: 'weighted-transparency',
@@ -628,7 +629,8 @@ export const DEMOS: readonly Demo[] = [
 			"The sand yard wears the Island's scans and its olive trees. The car is made in code, with the thin parts that a coarse shadow loses.",
 		leaveOut: ['local_lights', 'area_lights', 'probes', 'screen_reflections', 'shadow_catcher'],
 		hold: 1,
-		timeoutSeconds: 300,
+		swiftShaderSwitches: ['preset=low'],
+		timeoutSeconds: 60,
 	},
 	{
 		name: 'camera-lens',
@@ -796,7 +798,8 @@ export const DEMOS: readonly Demo[] = [
 		leaveOut: ['local_lights', 'area_lights', 'probes', 'screen_reflections', 'shadow_catcher'],
 		hold: 2,
 		// The software GPU compiles the wood's swaying materials and draws the fog slowly.
-		timeoutSeconds: 600,
+		swiftShaderSwitches: ['preset=medium'],
+		timeoutSeconds: 300,
 	},
 	{
 		name: 'gltf-model',
@@ -908,7 +911,8 @@ export const DEMOS: readonly Demo[] = [
 		assets: 'Shows how a skinned character and its animation clips load from a glTF file.',
 		leaveOut: ['local_lights', 'area_lights', 'probes', 'screen_reflections', 'shadow_catcher'],
 		hold: 4.5,
-		timeoutSeconds: 300,
+		swiftShaderSwitches: ['preset=low'],
+		timeoutSeconds: 60,
 	},
 	{
 		name: 'look-at',
@@ -1075,7 +1079,8 @@ export const DEMOS: readonly Demo[] = [
 		assets: "The birches, the shrubs and the mossy boulders on the shore are the Creek's.",
 		leaveOut: ['local_lights', 'area_lights', 'probes', 'screen_reflections', 'shadow_catcher'],
 		hold: 1,
-		timeoutSeconds: 600,
+		swiftShaderSwitches: ['preset=low'],
+		timeoutSeconds: 180,
 	},
 	{
 		name: 'splats',
@@ -1143,6 +1148,7 @@ export const DEMOS: readonly Demo[] = [
 		// The grove's crowns and grass take CI's software GPU between two minutes and a little over five
 		// to draw and capture on WebGL2, by the machine, so the wait takes the 600 s ceiling that the
 		// forest uses.
+		swiftShaderSwitches: ['preset=low'],
 		timeoutSeconds: 600,
 	},
 	{
@@ -1195,7 +1201,8 @@ export const DEMOS: readonly Demo[] = [
 		],
 		leaveOut: ['local_lights', 'area_lights', 'probes', 'screen_reflections', 'shadow_catcher'],
 		hold: 3,
-		timeoutSeconds: 600,
+		swiftShaderSwitches: ['preset=low'],
+		timeoutSeconds: 120,
 	},
 	{
 		name: 'far-from-origin',

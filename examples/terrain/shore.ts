@@ -37,7 +37,8 @@ export async function dressShore(
 	const groves = (x: number, z: number) =>
 		smoothstep(noise.fbm2(x * 0.02, z * 0.02, 3), 0.02, 0.14);
 
-	// Boulders from the crag, thickest near the shore.
+	// Boulders from the crag, thickest near the shore. Past 200 m the ground may draw a coarser shape,
+	// over which they would hang.
 	const stones = valley(430, {
 		seed: 5,
 		tries: 26_000,
@@ -56,7 +57,7 @@ export async function dressShore(
 		ctx,
 		mossyStone(ctx, scans, { top: { scan: 'moss', color: [0.07, 0.085, 0.024], amount: 0.6 } }),
 		stones,
-		{ reach: 420 },
+		{ reach: 200 },
 	);
 	flora.stand(
 		'birch',
