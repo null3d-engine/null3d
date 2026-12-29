@@ -1,12 +1,17 @@
-// The soft edges of the sun's shadow, joined into the built shaders: they fit the smallest module of
-// each kind that reads the sun, which ships none of them, and a shader that they do not fit is refused
-// with a reason. The shader build checks every module that it writes (`tools/lib/sun-join-check.ts`).
+// The code that the built shaders take on first use: the soft edges of shadows and the parts that few
+// scenes draw. Both fit the smallest module of each kind that shades a surface, which ships neither,
+// and a shader that they do not fit is refused with a reason. The shader build checks every module
+// that it writes (`tools/lib/late-code-check.ts`).
 
 import { describe, expect, spyOn, test } from 'bun:test';
 import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { builtModules, checkSunJoin, joinersOf } from '../../../../tools/lib/sun-join-check';
+import {
+	joinersOf as allJoinersOf,
+	builtModules,
+	checkJoins,
+} from '../../../../tools/lib/late-code-check';
 import {
 	PERMUTATION_CASTER,
 	PERMUTATION_PREPASS,
@@ -16,13 +21,27 @@ import {
 import type { GlslProgram, GlslStage, ShaderVariants, WgslShader } from '../generated/shaders';
 import { SHADERS as DEBUG_GLSL } from '../generated/shaders-debug-view-glsl';
 import { SHADERS as DEBUG_WGSL } from '../generated/shaders-debug-view-wgsl';
+import { SHADERS as WGSL_PARTS } from '../generated/shaders-object-parts-wgsl';
 import { SHADERS as WGSL_JOIN } from '../generated/shaders-sun-join-wgsl';
-import { SUN_JOIN_PRELOAD } from '../shared/images';
-import { cloudsOnly, readsSun, SunJoin, type SunJoinLoader } from './sun-join';
+import { SHADER_PARTS, SUN_JOIN_PRELOAD } from '../shared/images';
+import { cloudsOnly, drawsColor, LateCode, type LateCodeLoaders, readsSun } from './late-code';
+import { type JoinedPart, PART_FUNCTIONS, partJoiner } from './part-joiner';
 import { sunJoiner } from './sun-joiner';
 
 const FOLDER = join(import.meta.dirname, '../generated');
-const joiners = await joinersOf(FOLDER);
+const every = await allJoinersOf(FOLDER);
+/** The joiners of the soft edges. */
+const joiners = { wgsl: every.wgsl.soft, glsl: every.glsl.soft };
+/** The joiners of the parts. */
+const parts = { wgsl: every.wgsl.parts, glsl: every.glsl.parts };
+
+/** Loads both joiners at once. */
+const LOAD: LateCodeLoaders = {
+	soft: () =>
+		Promise.resolve([{ sunJoiner } as typeof import('./sun-joiner'), { SHADERS: WGSL_JOIN }]),
+	parts: () =>
+		Promise.resolve([{ partJoiner } as typeof import('./part-joiner'), { SHADERS: WGSL_PARTS }]),
+};
 
 /** True for the text of a surface's shader, which reads the shadows of the sun and of lamps. */
 const shadesSurface = (text: string) =>
@@ -112,8 +131,7 @@ function functionOf(source: string, name: string): string {
 
 describe('the soft edges in the built shaders', () => {
 	test('fit a module of each kind that reads the sun, and ship in neither', async () => {
-		for (const name of SAMPLES)
-			expect(await checkSunJoin(FOLDER, name, joiners)).toBeGreaterThan(0);
+		for (const name of SAMPLES) expect(await checkJoins(FOLDER, name, every)).toBeGreaterThan(0);
 	});
 
 	test('replace the lookup once and keep the rest of the shader', () => {
@@ -138,11 +156,13 @@ describe('the soft edges in the built shaders', () => {
 	});
 
 	test('shade a tinted shadow by the clouds and the far hills, as the light that passes beside it', () => {
+		const tinted = parts.wgsl.join('shadow_tint', LIT.source).source;
+		const stage = parts.glsl.joinStage('shadow_tint', LIT_GLSL.fragment);
 		for (const [plain, joined] of [
-			[LIT.source, joiners.wgsl.join(LIT.source)],
-			[LIT_GLSL.fragment.source, joiners.glsl.joinStage(LIT_GLSL.fragment).source],
+			[tinted, joiners.wgsl.join(tinted)],
+			[stage.source, joiners.glsl.joinStage(stage).source],
 		] as const) {
-			// The shader that ships has neither, so its own function changes nothing.
+			// The part of the colored shadows has neither, so its own function changes nothing.
 			expect(functionOf(plain, 'sun_tint_sky')).toMatch(
 				/return vec2\w*(?:<f32>)?\(1[.\w]*, 0[.\w]*\);/,
 			);
@@ -287,7 +307,7 @@ describe('the debug views that draw shadows', () => {
 				join(folder, 'shaders-clash-wgsl.mjs'),
 				`export const SHADERS = { debug_view: { clash: { wgsl: { source: ${JSON.stringify(source)} }, glsl: null } } };`,
 			);
-			await expect(checkSunJoin(folder, 'shaders-clash-wgsl.mjs', joiners)).rejects.toThrow(
+			await expect(checkJoins(folder, 'shaders-clash-wgsl.mjs', every)).rejects.toThrow(
 				'it declares other_table at group 0, binding 3',
 			);
 		} finally {
@@ -395,28 +415,23 @@ describe('a surface that takes the shadows of the clouds alone', () => {
 	});
 
 	test('draws the build without shadows until the code has arrived', async () => {
-		const join = new SunJoin('wgsl', new Set([SUN_JOIN_PRELOAD]), () =>
-			Promise.resolve([{ sunJoiner } as typeof import('./sun-joiner'), { SHADERS: WGSL_JOIN }]),
-		);
+		const join = new LateCode('wgsl', new Set([SUN_JOIN_PRELOAD]), LOAD);
 		expect(join.buildOf(PERMUTATION_RECEIVE_SHADOWS | 1, true)).toBe(1);
 		expect(join.buildOf(PERMUTATION_RECEIVE_SHADOWS | 1, false)).toBe(
 			PERMUTATION_RECEIVE_SHADOWS | 1,
 		);
-		join.waits();
+		join.waits(PERMUTATION_RECEIVE_SHADOWS);
 		await Bun.sleep(1);
 		expect(join.buildOf(PERMUTATION_RECEIVE_SHADOWS | 1, true)).toBe(
 			PERMUTATION_RECEIVE_SHADOWS | 1,
 		);
-		const clouded = join.wgsl(LIT, true);
+		const clouded = join.wgsl(LIT, { clouds: true });
 		expect(clouded).not.toBe(join.wgsl(LIT));
-		expect(join.wgsl(LIT, true)).toBe(clouded);
+		expect(join.wgsl(LIT, { clouds: true })).toBe(clouded);
 	});
 });
 
 describe('a backend asks for the soft edges', () => {
-	const load: SunJoinLoader = () =>
-		Promise.resolve([{ sunJoiner } as typeof import('./sun-joiner'), { SHADERS: WGSL_JOIN }]);
-
 	test('for the builds that shade a surface which receives shadows', () => {
 		expect(readsSun(0)).toBe(false);
 		expect(readsSun(PERMUTATION_RECEIVE_SHADOWS)).toBe(true);
@@ -427,21 +442,24 @@ describe('a backend asks for the soft edges', () => {
 	test('only once a light wants them, and then joins each shader once', async () => {
 		const preloads = new Set<string>();
 		let loads = 0;
-		const soft = new SunJoin('wgsl', preloads, () => {
-			loads++;
-			return load();
+		const soft = new LateCode('wgsl', preloads, {
+			...LOAD,
+			soft: () => {
+				loads++;
+				return LOAD.soft();
+			},
 		});
-		expect(soft.waits()).toBe(false);
+		expect(soft.waits(PERMUTATION_RECEIVE_SHADOWS)).toBe(false);
 		expect(soft.arrived()).toBe(false);
 		expect(soft.wgsl(LIT)).toBe(LIT);
 		expect(loads).toBe(0);
 
 		preloads.add(SUN_JOIN_PRELOAD);
-		expect(soft.waits()).toBe(true);
-		expect(soft.waits()).toBe(true);
+		expect(soft.waits(PERMUTATION_RECEIVE_SHADOWS)).toBe(true);
+		expect(soft.waits(PERMUTATION_RECEIVE_SHADOWS)).toBe(true);
 		await Bun.sleep(1);
 		expect(loads).toBe(1);
-		expect(soft.waits()).toBe(false);
+		expect(soft.waits(PERMUTATION_RECEIVE_SHADOWS)).toBe(false);
 		expect(soft.arrived()).toBe(true);
 		expect(soft.arrived()).toBe(false);
 		const joined = soft.wgsl(LIT);
@@ -461,15 +479,15 @@ describe('a backend asks for the soft edges', () => {
 	test('and keeps hard edges with one warning when they do not load', async () => {
 		const warned = spyOn(console, 'warn').mockImplementation(() => {});
 		try {
-			const soft = new SunJoin(
+			const soft = new LateCode(
 				'wgsl',
 				new Set([SUN_JOIN_PRELOAD]),
-				() => Promise.reject(new Error('offline')),
+				{ ...LOAD, soft: () => Promise.reject(new Error('offline')) },
 				[1, undefined],
 			);
-			expect(soft.waits()).toBe(true);
+			expect(soft.waits(PERMUTATION_RECEIVE_SHADOWS)).toBe(true);
 			await Bun.sleep(20);
-			expect(soft.waits()).toBe(false);
+			expect(soft.waits(PERMUTATION_RECEIVE_SHADOWS)).toBe(false);
 			expect(soft.arrived()).toBe(false);
 			expect(soft.wgsl(LIT)).toBe(LIT);
 			expect(warned).toHaveBeenCalledTimes(1);
@@ -477,5 +495,189 @@ describe('a backend asks for the soft edges', () => {
 		} finally {
 			warned.mockRestore();
 		}
+	});
+});
+
+/** The parts, and a built shader on each path that takes them all: one with maps and shadows. */
+const PARTS = Object.keys(PART_FUNCTIONS) as JoinedPart[];
+const mapped = async (kind: 'wgsl' | 'glsl') => {
+	const textOf = (build: ShaderVariants[string]) =>
+		(kind === 'wgsl' ? build.wgsl?.source : build.glsl?.main?.fragment.source) ?? '';
+	const files = builtModules(FOLDER)
+		.filter((name) => name.includes(`-${kind}`))
+		.map((name) => ({ name, size: statSync(join(FOLDER, name)).size }))
+		.sort((a, b) => a.size - b.size)
+		.filter(({ name }) => /masked_look\(/.test(readFileSync(join(FOLDER, name), 'utf8')));
+	for (const { name } of files) {
+		const found = (await buildsOf(name)).find((build) =>
+			PARTS.every((part) => parts[kind].fits(part, textOf(build))),
+		);
+		if (found) return found;
+	}
+	throw new Error(`no built ${kind} shader takes every part`);
+};
+const MAPPED = (await mapped('wgsl')).wgsl as WgslShader;
+const MAPPED_GLSL = (await mapped('glsl')).glsl?.main as GlslProgram;
+
+describe('the parts that few scenes draw', () => {
+	/** A name that only the code of each part holds. */
+	const SIGNS: Readonly<Record<JoinedPart, RegExp>> = {
+		shadow_tint: /\b(?:sun|light)_tint\(/,
+		wetness: /\bmaterial_wetness\(/,
+		surface_masks: /\bsurface_mask_rules\(/,
+		hex_tiling: /\bhex_taps\(/,
+		sky_fog: /\bfog_color_sky\(/,
+		probe_grid: /\bgrid_sample\(/,
+		scatter: /\bscatter_direct_diffuse\(/,
+	};
+
+	test('fit a shader with maps on both paths, which ships none of them', () => {
+		for (const name of PARTS) {
+			expect(MAPPED.source).not.toMatch(SIGNS[name]);
+			expect(MAPPED_GLSL.fragment.source).not.toMatch(SIGNS[name]);
+			const wgsl = parts.wgsl.join(name, MAPPED.source).source;
+			const glsl = parts.glsl.joinStage(name, MAPPED_GLSL.fragment).source;
+			expect(wgsl).toMatch(SIGNS[name]);
+			expect(glsl).toMatch(SIGNS[name]);
+			// Each function stays the only one of its name.
+			for (const place of PART_FUNCTIONS[name])
+				if (MAPPED.source.includes(`fn ${place}(`))
+					expect(wgsl.split(`fn ${place}(`)).toHaveLength(2);
+		}
+	});
+
+	test('keep the way that a shader reads a texel under another name', () => {
+		const own = functionOf(MAPPED.source, 'normal_texel');
+		const joined = parts.wgsl.join('hex_tiling', MAPPED.source).source;
+		expect(functionOf(joined, 'normal_texel')).toContain('hex_taps(');
+		expect(functionOf(joined, 'normal_texel_once')).toBe(
+			own.replace('normal_texel(', 'normal_texel_once('),
+		);
+	});
+
+	test('keep the sampler of a texture that either of the two samples', () => {
+		const { fragment } = MAPPED_GLSL;
+		const joined = (name: JoinedPart, stage: GlslStage) =>
+			parts.glsl.joinStage(name, stage).textures;
+		// The colored shadows read single texels of a map that the shader samples.
+		const { reads } = parts.glsl.join('shadow_tint', fragment.source);
+		const [map] = reads.filter(({ texture }) => texture);
+		expect(map?.sampler).toBeNull();
+		const own = fragment.textures.find(({ name }) => name === map?.name);
+		expect(own?.sampler).toBeTruthy();
+		expect(joined('shadow_tint', fragment)).toContainEqual(own as (typeof fragment.textures)[0]);
+		// The probe grid samples its texture, of which another shader may read single texels.
+		const [grid] = joined('probe_grid', fragment).slice(fragment.textures.length);
+		expect(grid?.sampler).toBeTruthy();
+		const texels = {
+			...fragment,
+			source: fragment.source.replace(
+				'void main()',
+				`uniform highp sampler3D ${grid?.name};\nvoid main()`,
+			),
+			textures: [...fragment.textures, { ...grid, sampler: null } as (typeof fragment.textures)[0]],
+		};
+		expect(joined('probe_grid', texels)).toEqual(joined('probe_grid', fragment));
+	});
+
+	test('refuse a shader whose function takes other values, and one that holds another struct', () => {
+		const refusal = (name: JoinedPart, source: string) => () => parts.wgsl.join(name, source);
+		const head = /fn wet_look\(([^)]*)\)/.exec(MAPPED.source)?.[1] as string;
+		expect(
+			refusal('wetness', MAPPED.source.replace(`fn wet_look(${head})`, 'fn wet_look(id: u32)')),
+		).toThrow('its wet_look takes other values');
+		expect(
+			refusal(
+				'hex_tiling',
+				MAPPED.source.replace('struct MapUv {\n', 'struct MapUv {\n    more: f32,\n'),
+			),
+		).toThrow('its struct MapUv is another one');
+		expect(
+			refusal(
+				'hex_tiling',
+				MAPPED.source.replaceAll('var<private> material_row', 'var<private> row_of'),
+			),
+		).toThrow('it has no variable material_row');
+	});
+
+	test('go into the shaders of a scene that asks for them, and into no other', async () => {
+		const preloads = new Set<string>();
+		let loads = 0;
+		const late = new LateCode('wgsl', preloads, {
+			...LOAD,
+			parts: () => {
+				loads++;
+				return LOAD.parts();
+			},
+		});
+		expect(late.waits(0)).toBe(false);
+		expect(late.asked).toBe(0);
+		expect(late.wgsl(MAPPED)).toBe(MAPPED);
+		expect(loads).toBe(0);
+
+		preloads.add('wetness');
+		expect(late.waits(0)).toBe(true);
+		expect(late.waits(PERMUTATION_CASTER)).toBe(false);
+		await Bun.sleep(1);
+		expect(late.waits(0)).toBe(false);
+		expect(late.arrived()).toBe(true);
+		const wet = late.wgsl(MAPPED);
+		expect(wet.source).toMatch(SIGNS.wetness);
+		expect(wet.source).not.toMatch(SIGNS.hex_tiling);
+		expect(late.wgsl(MAPPED)).toBe(wet);
+		expect(late.arrived()).toBe(false);
+
+		// A second part needs no load. The shaders that it changes are news again.
+		preloads.add('hex_tiling');
+		expect(late.arrived()).toBe(true);
+		const both = late.wgsl(MAPPED);
+		expect(both.source).toMatch(SIGNS.wetness);
+		expect(both.source).toMatch(SIGNS.hex_tiling);
+		expect(loads).toBe(1);
+		const other = { ...MAPPED, source: 'fn fs() {\n}\n' };
+		expect(late.wgsl(other)).toBe(other);
+	});
+
+	test('load for the light under the surface with the first shader that spreads it', async () => {
+		const late = new LateCode('wgsl', new Set(), LOAD);
+		expect(late.partsReady()).toBe(false);
+		await Bun.sleep(1);
+		expect(late.partsReady()).toBe(true);
+		const plain = late.wgsl(MAPPED);
+		expect(plain).toBe(MAPPED);
+		const skin = late.wgsl(MAPPED, { scatters: true });
+		expect(skin.source).toMatch(SIGNS.scatter);
+		expect(late.wgsl(MAPPED, { scatters: true })).toBe(skin);
+	});
+
+	test('take soft edges after the colors of shadows', async () => {
+		const late = new LateCode('wgsl', new Set([SUN_JOIN_PRELOAD, 'shadow_tint']), LOAD);
+		late.waits(PERMUTATION_RECEIVE_SHADOWS);
+		await Bun.sleep(1);
+		const { source } = late.wgsl(LIT);
+		expect(source).toMatch(SIGNS.shadow_tint);
+		expect(source).toContain('fn sun_soft_disc(');
+		expect(functionOf(source, 'sun_tint_sky')).toContain('sun_soft_sky(');
+	});
+
+	test('name the code of a start in bits, which bring it back at the next start', async () => {
+		const every = new LateCode('wgsl', new Set([SUN_JOIN_PRELOAD, ...SHADER_PARTS]), LOAD);
+		expect(every.asked).toBe(2 ** (SHADER_PARTS.length + 1) - 1);
+		// The mark of a stored list holds the bits in one byte.
+		expect(every.asked).toBeLessThanOrEqual(0xff);
+		const wet = new LateCode('wgsl', new Set(['wetness']), LOAD).asked;
+		const next = new LateCode('wgsl', new Set(), LOAD);
+		next.want(wet);
+		expect(next.waits(0)).toBe(true);
+		await Bun.sleep(1);
+		expect(next.wgsl(MAPPED).source).toMatch(SIGNS.wetness);
+		// The start itself has asked for none, so the list that it leaves names none.
+		expect(next.asked).toBe(0);
+	});
+
+	test('join only the builds that draw colors', () => {
+		expect(drawsColor(0)).toBe(true);
+		expect(drawsColor(PERMUTATION_PREPASS)).toBe(false);
+		expect(drawsColor(PERMUTATION_CASTER)).toBe(false);
 	});
 });

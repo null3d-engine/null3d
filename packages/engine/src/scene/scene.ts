@@ -95,7 +95,6 @@ import {
 	setViewHeight,
 } from './lens';
 import type { LightImagePixels } from './light-images';
-import { type LightProbeGridOptions, SceneLightProbeGrid } from './light-probes';
 import type { LightingCheck, LightingHost, LightingReport, SceneLighting } from './lighting';
 import {
 	LIGHTING_AREA,
@@ -118,6 +117,7 @@ import {
 	type PointerTarget,
 } from './pointer-events';
 import type { InstancingTemplate, PartTemplate, Prefab, TemplateNode } from './prefab';
+import { type LightProbeGridOptions, SceneLightProbeGrid } from './probe-grid';
 import {
 	type ProbeHost,
 	type ReflectionProbe,
@@ -4362,6 +4362,8 @@ export class Scene implements ViewHolder {
 	private skyLayer: SceneSkyLayer | undefined;
 	/** True while the fog is volumetric. */
 	private fogVolume = false;
+	/** True while the fog has no color of its own, so it takes the physical sky's. */
+	private fogOfSky = false;
 	/** Pointer events on objects, made on the first `on`. */
 	private objectEvents: PointerEvents | undefined;
 	/** Rows of the live instance batches, which development builds count. */
@@ -6511,6 +6513,7 @@ export class Scene implements ViewHolder {
 		) {
 			this.noteBackground(background);
 			this.sceneBackground.set(background, options);
+			this.askSkyFog();
 			return;
 		}
 		this.noteBackground(null);
@@ -6809,7 +6812,10 @@ export class Scene implements ViewHolder {
 	 * something that is not a texture, and E1101 for a texture that was destroyed.
 	 */
 	setLightProbeGrid(grid: LightProbeGridOptions | null): void {
-		if (grid) this.core.useLighting('probes', 'scene.setLightProbeGrid');
+		if (grid) {
+			this.core.useLighting('probes', 'scene.setLightProbeGrid');
+			this.makers?.materials.shaders.need('probe_grid');
+		}
 		this.sceneProbeGrid ??= new SceneLightProbeGrid(this.core);
 		this.sceneProbeGrid.set(grid);
 		this.lightingEdits++;
@@ -6948,6 +6954,14 @@ export class Scene implements ViewHolder {
 	setFog(fog: FogOptions | null): void {
 		this.fogVolume = setSceneFog(this.core, fog);
 		if (this.fogVolume) this.makers?.materials.shaders.need('fog_volume');
+		this.fogOfSky = fog !== null && fog.color === undefined;
+		this.askSkyFog();
+	}
+
+	/** Asks for the shaders' code of a fog that takes the physical sky's color, where one does. */
+	private askSkyFog(): void {
+		if (this.fogOfSky && isAtmosphereBackground(this.litBackground))
+			this.makers?.materials.shaders.needUsable('sky_fog');
 	}
 
 	/** @internal True while the scene's fog is volumetric, which needs HDR color. */

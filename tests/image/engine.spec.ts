@@ -589,8 +589,6 @@ const FIRST_USE_SKETCHES: Partial<Record<ShaderFeature, string>> = {
 	// so the page downloads its own feature's file alone.
 	translucency: 'tests/pages/sketches/translucency-sketch.ts?no-contact',
 	subsurface: 'tests/pages/sketches/subsurface-sketch.ts?no-contact',
-	// Without taps the blur is off, and the skin draws with the lookup.
-	subsurface_lookup: 'tests/pages/sketches/subsurface-sketch.ts?no-contact&off',
 	coat_sheen: 'tests/pages/sketches/coat-sheen-sketch.ts?noenv',
 	weighted: 'tests/pages/sketches/weighted-sketch.ts',
 	decals: 'tests/pages/sketches/decal-first-use-sketch.ts',

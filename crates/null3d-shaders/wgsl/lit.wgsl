@@ -164,13 +164,9 @@ enable draw_index;
 #endif
 #import null3d::ibl::{reflected_direction}
 #import null3d::lighting::{bounced_occlusion, horizon_occlusion, indirect_specular, specular_occlusion}
+#import null3d::lights::{surface_light}
 #ifndef CUSTOM_LOBE
 #import null3d::lights::{clustered_light}
-#ifdef SUBSURFACE_LOOKUP
-#ifndef CUSTOM
-#import null3d::lights::{set_cluster_scatter}
-#endif
-#endif
 #endif
 #ifndef PARALLAX
 #import null3d::ssr::{screen_reflection}
@@ -183,8 +179,7 @@ enable draw_index;
 #endif
 #import null3d::mesh::{Instance, InstanceIn, clip_of, find_instance, finish, finish_exposed_material, finish_material, fogged, fragment_color}
 #import null3d::mesh::{BLEND_FLAG, NO_PROBES_FLAG, ambient_light, custom_value, frame as engine_frame, keeps_display_color, material_of}
-#import null3d::mesh::{material_wetness}
-#import null3d::noise::{value3}
+#import null3d::object_parts::{note_scatter, wet_look}
 #import null3d::mesh::{relative_position, world_normal}
 #ifdef CARDS
 #import null3d::mesh::{thinned}
@@ -248,7 +243,8 @@ fn pick_color(key: u32) -> vec4f {
 #ifdef MAPS
 #import null3d::mesh::{map_layer, map_ready, map_unit, straight_texel, world_direction}
 #import null3d::mesh::{material_light_map_direction, material_light_map_uv}
-#import null3d::mesh::{MapUvRows, material_map_uv, material_occlusion_direct, material_surface_masks}
+#import null3d::mesh::{MapUvRows, material_map_uv, material_occlusion_direct}
+#import null3d::object_parts::{masked_look}
 #import null3d::material_maps::{NORMAL_SLOT, map_change, map_place}
 #ifdef WEBGL2
 #import null3d::material_maps::{unit_texel, unit_0_map, unit_1_map, unit_2_map, unit_3_map}
@@ -297,31 +293,8 @@ fn pick_color(key: u32) -> vec4f {
 #import null3d::mesh::{NO_FOG, material_subsurface}
 #import null3d::subsurface::{skin_texel}
 #endif
-#ifdef SUBSURFACE_LOOKUP
-#ifndef CUSTOM
-#ifndef TRANSMISSION
-#ifndef ROW_VALUES
-#import null3d::lighting::brdf_lambert
-#import null3d::mesh::{material_subsurface}
-#import null3d::subsurface::{scatter_direct_diffuse}
-#endif
-#endif
-#endif
-#endif
 #ifdef RECEIVE_SHADOWS
-#ifdef SHADOW_TINT
-#ifndef TRANSMISSION
-#ifndef PARALLAX
-#import null3d::shadows::{sun_shadow, sun_shadow_factor}
-#else
-#import null3d::shadows::{sun_shadow}
-#endif
-#else
-#import null3d::shadows::{sun_shadow}
-#endif
-#else
-#import null3d::shadows::{sun_shadow}
-#endif
+#import null3d::shadows::{sun_shadow, sun_shadow_color}
 #ifdef CUSTOM_FACE_SHADE
 #import null3d::lights::{face_light, face_shade}
 #import null3d::shadows::{shadows}
@@ -421,8 +394,6 @@ const LIGHT_MAP_DIRECTION_SAME: f32 = 4096.0;
 /// The row of the material that the pixel shows, which the fragment shader reads once.
 var<private> material_row: Material;
 
-/// The id of the material that the pixel shows, which the wetness reads.
-var<private> wet_material: u32;
 
 #ifdef DEBUG_CHANNEL
 /// The light map's direction weight at the current fragment, which the `lightmap-weight` lit
@@ -441,9 +412,6 @@ const NOTHING_SHOWN_SRGB: vec3f = vec3f(0.05, 0.1, 0.4);
 #ifdef MAPS
 /// The material that the pixel shows, which names the transforms that its row keeps for its maps.
 var<private> map_material: u32;
-/// True when the pixel's material has hex tiling and a ready displacement map. Its layer lives in
-/// the material's custom values; a normal map in its own slot leaves no row flag for it.
-var<private> map_displaces: bool;
 /// The scale of the light map's texture coordinates along u and v, then their offset along u and
 /// v, which the fragment shader reads once.
 var<private> light_map_uv: vec4f;
@@ -541,13 +509,6 @@ var<private> diffuse_light: vec3f;
 #ifdef SUBSURFACE
 /// The material's scatter distances, which the fragment shader reads once.
 var<private> subsurface_row: vec4f;
-#endif
-#ifdef SUBSURFACE_LOOKUP
-#ifndef CUSTOM
-/// Each channel's scatter distance in world units (subsurfaceRadius times its share) and the
-/// surface's curvature, one over its radius in world units, all zero while the lookup draws nothing.
-var<private> scatter_row: vec4f = vec4f(0.0);
-#endif
 #endif
 
 #ifdef TRANSLUCENCY
@@ -817,251 +778,18 @@ fn specular_color_texel(layer: f32, at: MapUv) -> vec4f {
 }
 #endif
 
-/// One copy that a hex-tiled map reads, and the turn that its cell gave the map's coordinates.
-struct HexTap {
-    at: MapUv,
-    cs: f32,
-    sn: f32,
+
+#ifdef COAT_SHEEN
+/// The texel of the clear coat's normal map, which fills the specular intensity map's slot.
+fn coat_normal_texel(layer: f32, at: MapUv) -> vec4f {
+    return specular_intensity_texel(layer, at);
 }
 
-/// The three copies that a hex-tiled map reads, the first coordinates and their weights. When `on`
-/// is false the first copy is the ordinary single read and the weights are unused.
-struct HexTaps {
-    base: MapUv,
-    a: HexTap,
-    b: HexTap,
-    c: HexTap,
-    weight: vec3f,
-    on: bool,
+/// The texel of the anisotropy's direction map, which fills the specular color map's slot.
+fn direction_texel(layer: f32, at: MapUv) -> vec4f {
+    return specular_color_texel(layer, at);
 }
-
-/// The hash of a hex cell, as three numbers from 0 up to 1, the same bits on every GPU.
-fn hex_hash(cell: vec2i) -> vec3f {
-    let seed = vec3u(bitcast<u32>(cell.x), bitcast<u32>(cell.y), 0u);
-    var p = seed * 1664525u + 1013904223u;
-    p.x += p.y * p.z;
-    p.y += p.z * p.x;
-    p.z += p.x * p.y;
-    p ^= p >> vec3u(16u);
-    p.x += p.y * p.z;
-    p.y += p.z * p.x;
-    p.z += p.x * p.y;
-    return vec3f(f32(p.x >> 8u), f32(p.y >> 8u), f32(p.z >> 8u)) / 16777216.0;
-}
-
-/// The center in map coordinates of triangular-lattice cell `(i, j)`, whose basis vectors are
-/// `(1, 0)` and `(1/2, sqrt(3)/2)` scaled by `inv_scale`.
-fn hex_center(cell: vec2i, inv_scale: f32) -> vec2f {
-    let at = vec2f(f32(cell.x) + 0.5 * f32(cell.y), f32(cell.y) * 0.8660254037844386);
-    return at * inv_scale;
-}
-
-/// One cell's rotated and shifted read of `base`, around `center`: its coordinates, their changes
-/// across the pixel and up the row, and the cell's turn.
-fn hex_tap(base: MapUv, center: vec2f, cell: vec2i, strength: f32) -> HexTap {
-    let r = hex_hash(cell);
-    let angle = r.x * 6.283185307179586 * strength;
-    let cs = cos(angle);
-    let sn = sin(angle);
-    let rel = base.uv - center;
-    let offset = (vec2f(r.y, r.z) - 0.5) * strength;
-    let uv = vec2f(cs * rel.x - sn * rel.y, sn * rel.x + cs * rel.y) + center + offset;
-    let dx = vec2f(cs * base.dx.x - sn * base.dx.y, sn * base.dx.x + cs * base.dx.y);
-    let dy = vec2f(cs * base.dy.x - sn * base.dy.y, sn * base.dy.x + cs * base.dy.y);
-    return HexTap(MapUv(uv, dx, dy), cs, sn);
-}
-
-/// The three hex-tiled reads of `base`: the three lattice centers of the Delaunay triangle that
-/// holds the pixel, and their barycentric weights. The weights are continuous across the triangle
-/// edges and add up to one. A strength of zero, or a bad scale, reads the map once.
-fn hex_taps(base: MapUv, strength: f32, scale: f32) -> HexTaps {
-    let flat = HexTap(base, 1.0, 0.0);
-    let off = HexTaps(base, flat, flat, flat, vec3f(1.0, 0.0, 0.0), false);
-    if !(strength > 0.0) || !(scale > 0.0) {
-        return off;
-    }
-    let inv_scale = 1.0 / scale;
-    let q = base.uv * scale;
-    let v = q.y * 1.1547005383792517;
-    let u = q.x - 0.5 * v;
-    let cell = vec2i(floor(vec2f(u, v)));
-    let f = vec2f(u, v) - vec2f(f32(cell.x), f32(cell.y));
-    var i0 = cell;
-    var i1 = cell + vec2i(1, 0);
-    var i2 = cell + vec2i(0, 1);
-    var weight = vec3f(1.0 - f.x - f.y, f.x, f.y);
-    if f.x + f.y > 1.0 {
-        i0 = cell + vec2i(1, 0);
-        i1 = cell + vec2i(0, 1);
-        i2 = cell + vec2i(1, 1);
-        weight = vec3f(1.0 - f.y, 1.0 - f.x, f.x + f.y - 1.0);
-    }
-    return HexTaps(
-        base,
-        hex_tap(base, hex_center(i0, inv_scale), i0, strength),
-        hex_tap(base, hex_center(i1, inv_scale), i1, strength),
-        hex_tap(base, hex_center(i2, inv_scale), i2, strength),
-        weight,
-        true,
-    );
-}
-
-/// True when the material's maps can turn in hex cells. A height map in the normal map's slot
-/// drives vertex displacement or relief on the mesh's own grid; a displacement map moves vertices
-/// and relief even beside a normal map, where no row flag marks it; and a baked light map holds
-/// world-space light. None can turn with the color pattern, so those materials keep the plain
-/// read. A decal projects its maps over a box rather than tiling them, so its maps keep the plain
-/// read too. So does a material that cuts holes by its alpha: its shadow and its motion read the
-/// map once (shadow_depth.wgsl and motion.wgsl), and turned copies would cut other holes here.
-fn hex_material_ok(flags: u32) -> bool {
-#ifdef DECAL
-    return false;
-#else ifdef ALPHA_MASK
-    return false;
-#else
-    if (flags & (BUMP_MAP | HEIGHT_NORMALS)) != 0u {
-        return false;
-    }
-    if map_displaces {
-        return false;
-    }
-#ifndef COAT_SHEEN
-    if map_ready(material_row.more_maps.y) {
-        return false;
-    }
 #endif
-    return true;
-#endif
-}
-
-/// True when the material's hex tiling is on, the scale can place cells, and its maps can turn.
-fn hex_active(flags: u32) -> bool {
-    return material_row.hex_strength > 0.0 && material_row.hex_scale > 0.0 && hex_material_ok(flags);
-}
-
-/// The hex taps of the map in `slot`.
-fn hex_map_taps(flags: u32, slot: u32, raw: RawUv) -> HexTaps {
-    let strength = select(0.0, material_row.hex_strength, hex_active(flags));
-    return hex_taps(map_uv(flags, slot, raw), strength, material_row.hex_scale);
-}
-
-/// A map sampled at `taps`, weighted, when hex tiling is on; otherwise the first tap alone.
-fn mix_hex(a: vec4f, b: vec4f, c: vec4f, weight: vec3f) -> vec4f {
-    return a * weight.x + b * weight.y + c * weight.z;
-}
-
-fn hex_metal_rough(flags: u32, raw: RawUv) -> vec4f {
-    let t = hex_map_taps(flags, 1u, raw);
-    let layer = material_row.maps.y;
-    if !t.on {
-        return metal_rough_texel(layer, t.a.at);
-    }
-    return mix_hex(
-        metal_rough_texel(layer, t.a.at),
-        metal_rough_texel(layer, t.b.at),
-        metal_rough_texel(layer, t.c.at),
-        t.weight,
-    );
-}
-
-/// The occlusion map's texel. `once` reads it without hex cells: a surface mask is baked for one
-/// model's own shape, so a turned copy of it would put its moss and wear in the wrong places.
-fn hex_occlusion(flags: u32, raw: RawUv, once: bool) -> vec4f {
-    let strength = select(0.0, material_row.hex_strength, !once && hex_active(flags));
-    let t = hex_taps(map_uv(flags, 3u, raw), strength, material_row.hex_scale);
-    let layer = material_row.maps.w;
-    if !t.on {
-        return occlusion_texel(layer, t.a.at);
-    }
-    return mix_hex(
-        occlusion_texel(layer, t.a.at),
-        occlusion_texel(layer, t.b.at),
-        occlusion_texel(layer, t.c.at),
-        t.weight,
-    );
-}
-
-fn hex_emissive(flags: u32, raw: RawUv) -> vec4f {
-    let t = hex_map_taps(flags, 4u, raw);
-    let layer = material_row.more_maps.x;
-    if !t.on {
-        return emissive_texel(layer, t.a.at);
-    }
-    return mix_hex(
-        emissive_texel(layer, t.a.at),
-        emissive_texel(layer, t.b.at),
-        emissive_texel(layer, t.c.at),
-        t.weight,
-    );
-}
-
-fn hex_light(flags: u32, raw: RawUv) -> vec4f {
-    let t = hex_map_taps(flags, 5u, raw);
-    let layer = material_row.more_maps.y;
-    if !t.on {
-        return light_texel(layer, t.a.at);
-    }
-    return mix_hex(
-        light_texel(layer, t.a.at),
-        light_texel(layer, t.b.at),
-        light_texel(layer, t.c.at),
-        t.weight,
-    );
-}
-
-fn hex_specular_intensity(layer: f32, flags: u32, slot: u32, raw: RawUv) -> vec4f {
-    let t = hex_map_taps(flags, slot, raw);
-    if !t.on {
-        return specular_intensity_texel(layer, t.a.at);
-    }
-    return mix_hex(
-        specular_intensity_texel(layer, t.a.at),
-        specular_intensity_texel(layer, t.b.at),
-        specular_intensity_texel(layer, t.c.at),
-        t.weight,
-    );
-}
-
-fn hex_specular_color(layer: f32, flags: u32, slot: u32, raw: RawUv) -> vec4f {
-    let t = hex_map_taps(flags, slot, raw);
-    if !t.on {
-        return specular_color_texel(layer, t.a.at);
-    }
-    return mix_hex(
-        specular_color_texel(layer, t.a.at),
-        specular_color_texel(layer, t.b.at),
-        specular_color_texel(layer, t.c.at),
-        t.weight,
-    );
-}
-
-/// The anisotropy direction map at `raw` through hex tiling. Each tap's direction is turned back
-/// into the first coordinates before the directions are weighted, so the map's flow follows its
-/// texture. Where the turned directions cancel, the lobe fades with the summed length and the
-/// first tap keeps a unit fallback direction, so no zero direction reaches the shading. With hex
-/// tiling off, the single read is unchanged.
-fn hex_anisotropy(layer: f32, flags: u32, raw: RawUv) -> vec4f {
-    let t = hex_map_taps(flags, 7u, raw);
-    let a = specular_color_texel(layer, t.a.at);
-    if !t.on {
-        return a;
-    }
-    let b = specular_color_texel(layer, t.b.at);
-    let c = specular_color_texel(layer, t.c.at);
-    let da = vec2f(a.rg * 2.0 - 1.0);
-    let db = vec2f(b.rg * 2.0 - 1.0);
-    let dc = vec2f(c.rg * 2.0 - 1.0);
-    let turned_a = vec2f(t.a.cs * da.x + t.a.sn * da.y, -t.a.sn * da.x + t.a.cs * da.y);
-    let first_size = length(turned_a);
-    let first = select(vec2f(1.0, 0.0), turned_a / max(first_size, 1e-6), first_size > 1e-6);
-    let turned = turned_a * t.weight.x
-        + vec2f(t.b.cs * db.x + t.b.sn * db.y, -t.b.sn * db.x + t.b.cs * db.y) * t.weight.y
-        + vec2f(t.c.cs * dc.x + t.c.sn * dc.y, -t.c.sn * dc.x + t.c.cs * dc.y) * t.weight.z;
-    let size = length(turned);
-    let direction = select(first, turned / max(size, 1e-6), size > 1e-3);
-    let mixed = mix_hex(a, b, c, t.weight);
-    return vec4f(direction * 0.5 + 0.5, mixed.b * size, mixed.a);
-}
 #endif
 
 // The copy of the camera's opaque depth, which a surface function reads with `sceneDepth`. The
@@ -1714,57 +1442,9 @@ fn map_coordinates(input: SurfaceInput) -> RawUv {
 /// color and the alpha that the surface takes from the map.
 fn base_color_of(raw: RawUv) -> vec4f {
     let m = material_row;
-    let t = hex_map_taps(u32(m.strengths.z), 0u, raw);
-    if !t.on {
-        return straight_texel(m, base_color_texel(m.maps.x, t.a.at));
-    }
-    return mix_hex(
-        straight_texel(m, base_color_texel(m.maps.x, t.a.at)),
-        straight_texel(m, base_color_texel(m.maps.x, t.b.at)),
-        straight_texel(m, base_color_texel(m.maps.x, t.c.at)),
-        t.weight,
-    );
+    let at = map_uv(u32(m.strengths.z), 0u, raw);
+    return straight_texel(m, base_color_texel(m.maps.x, at));
 }
-
-#ifdef MAPS
-/// The weights of the surface mask rules at a point, from the mask texel's channels: red holds
-/// ambient occlusion, green signed curvature (0.5 flat, above convex, below cavity), blue porosity
-/// and alpha lowness from the mesh's top to its bottom. `packed` holds the four rule amounts, six
-/// bits each, above the 1 that marks a mask (`material_surface_masks`). `world` and `normal` are the point and the unit normal in world space, whose up is
-/// +y, so moss gathers on top, dirt low in cavities and rust streaks down porous vertical faces,
-/// while wear follows convex curvature.
-struct SurfaceMaskWeights {
-    moss: f32,
-    dirt: f32,
-    rust: f32,
-    wear: f32,
-}
-
-fn surface_mask_rules(texture: vec4f, packed: u32, world: vec3f, normal: vec3f) -> SurfaceMaskWeights {
-    let bits = packed - 1u;
-    let amount_moss = f32(bits & 63u) / 63.0;
-    let amount_dirt = f32((bits >> 6u) & 63u) / 63.0;
-    let amount_rust = f32((bits >> 12u) & 63u) / 63.0;
-    let amount_wear = f32(bits >> 18u) / 63.0;
-    let curvature = texture.g * 2.0 - 1.0;
-    let convex = smoothstep(0.12, 0.55, curvature);
-    let cavity = smoothstep(0.12, 0.55, -curvature);
-    let porosity = texture.b;
-    let lowness = texture.a;
-    let vertical = 1.0 - abs(normal.y);
-    let broad = value3(world * 0.42 + vec3f(3.1, 7.7, 1.3));
-    let fine = value3(world * 2.7 + vec3f(11.3, 5.2, 9.1));
-    let streak = value3(vec3f(world.x * 1.1 + world.z * 0.35, world.y * 0.16, world.z * 1.0 - world.x * 0.35));
-    let streak_flow = smoothstep(0.38, 0.8, streak * (0.35 + 1.05 * vertical));
-    let top = smoothstep(0.38, 0.82, normal.y * (0.55 + 0.45 * broad) * (1.0 - 0.25 * texture.r));
-    let low = smoothstep(0.38, 0.92, lowness * (0.58 + 0.42 * broad));
-    let moss = amount_moss * top;
-    let dirt = amount_dirt * clamp(low + cavity * smoothstep(0.2, 0.7, lowness + 0.18) * 0.6, 0.0, 1.0);
-    let rust = amount_rust * smoothstep(0.22, 0.75, porosity) * smoothstep(0.25, 0.55, vertical) * streak_flow * (0.65 + 0.35 * fine);
-    let wear = amount_wear * convex * (0.55 + 0.45 * fine);
-    return SurfaceMaskWeights(clamp(moss, 0.0, 1.0), clamp(dirt, 0.0, 1.0), clamp(rust, 0.0, 1.0), clamp(wear, 0.0, 1.0));
-}
-#endif
 
 /// The surface with the material's texture maps: each map that has an image multiplies or
 /// replaces the values that it holds, and the normal map bends the normal last.
@@ -1783,23 +1463,20 @@ fn with_maps(surface: Surface, input: SurfaceInput) -> Surface {
         s.alpha *= texel.a;
     }
     if map_ready(m.maps.y) {
-        let texel = hex_metal_rough(flags, raw);
+        let texel = metal_rough_texel(m.maps.y, map_uv(flags, 1u, raw));
         s.roughness *= texel.g;
         s.metalness *= texel.b;
     }
     // The occlusion map is a surface mask where the material's row says so: red is its occlusion,
-    // and green, blue and alpha hold curvature, porosity and lowness.
-    var masks = 0u;
+    // and green, blue and alpha hold curvature, porosity and lowness (`masked_look`).
     var mask_texel = vec4f(1.0);
     if map_ready(m.maps.w) {
-        masks = material_surface_masks(map_material);
-        let texel = hex_occlusion(flags, raw, masks != 0u);
-        mask_texel = texel;
-        s.occlusion = (texel.r - 1.0) * m.strengths.x + 1.0;
+        mask_texel = occlusion_texel(m.maps.w, map_uv(flags, 3u, raw));
+        s.occlusion = (mask_texel.r - 1.0) * m.strengths.x + 1.0;
         occlusion_direct = material_occlusion_direct(map_material);
     }
     if map_ready(m.more_maps.x) {
-        s.emissive *= hex_emissive(flags, raw).rgb;
+        s.emissive *= emissive_texel(m.more_maps.x, map_uv(flags, 4u, raw)).rgb;
     }
     specular_texel = vec4f(1.0);
 #ifdef COAT_SHEEN
@@ -1812,7 +1489,7 @@ fn with_maps(surface: Surface, input: SurfaceInput) -> Surface {
     let intensity_kind = (kinds >> INTENSITY_FAMILY_SHIFT) & 3u;
     let color_kind = (kinds >> COLOR_FAMILY_SHIFT) & 3u;
     if map_ready(m.more_maps.y) {
-        let texel = hex_light(flags, raw);
+        let texel = light_texel(m.more_maps.y, map_uv(flags, 5u, raw));
         if layer_kind == 1u {
             s.iridescence *= texel.r;
         } else {
@@ -1821,35 +1498,19 @@ fn with_maps(surface: Surface, input: SurfaceInput) -> Surface {
         }
     }
     if map_ready(m.more_maps.z) {
-        let t = hex_map_taps(flags, 6u, raw);
-        let layer = m.more_maps.z;
-        let a = specular_intensity_texel(layer, t.a.at);
+        let at = map_uv(flags, 6u, raw);
         if intensity_kind == 1u {
-            var texel = a;
-            if t.on {
-                texel = mix_hex(
-                    a,
-                    specular_intensity_texel(layer, t.b.at),
-                    specular_intensity_texel(layer, t.c.at),
-                    t.weight,
-                );
-            }
+            let texel = specular_intensity_texel(m.more_maps.z, at);
             s.iridescenceThickness = mix(film_row.z, film_row.w, texel.g);
         } else {
-            let scale = coat_sheen_row.coat.zw;
-            if t.on {
-                let frame = tangent_frame(input, t.base, position_dx, position_dy);
-                let n = hex_bent_normal(a, scale, frame, t.a.cs, t.a.sn) * t.weight.x
-                    + hex_bent_normal(specular_intensity_texel(layer, t.b.at), scale, frame, t.b.cs, t.b.sn) * t.weight.y
-                    + hex_bent_normal(specular_intensity_texel(layer, t.c.at), scale, frame, t.c.cs, t.c.sn) * t.weight.z;
-                s.clearcoatNormal = normalize(n);
-            } else {
-                s.clearcoatNormal = bent_normal(a, scale, t.a.at, input, position_dx, position_dy);
-            }
+            s.clearcoatNormal = bent_normal(
+                coat_normal_texel(m.more_maps.z, at), coat_sheen_row.coat.zw, at, input, position_dx,
+                position_dy,
+            );
         }
     }
     if color_kind == 0u && map_ready(m.more_maps.w) {
-        let texel = hex_specular_color(m.more_maps.w, flags, 7u, raw);
+        let texel = specular_color_texel(m.more_maps.w, map_uv(flags, 7u, raw));
         s.sheenColor *= select(vec3f(1.0), texel.rgb, (kinds & SHEEN_COLOR_MAP) != 0u);
         s.sheenRoughness *= select(1.0, texel.a, (kinds & SHEEN_ROUGHNESS_MAP) != 0u);
     }
@@ -1866,7 +1527,7 @@ fn with_maps(surface: Surface, input: SurfaceInput) -> Surface {
     // A material that lets light through a thin surface keeps its diffuse transmission maps in
     // the specular maps' slots, which read the same channels.
     if map_ready(m.more_maps.z) {
-        let texel = hex_specular_intensity(m.more_maps.z, flags, 6u, raw);
+        let texel = specular_intensity_texel(m.more_maps.z, map_uv(flags, 6u, raw));
 #ifdef TRANSLUCENCY
         s.diffuseTransmission *= texel.a;
 #else
@@ -1874,7 +1535,7 @@ fn with_maps(surface: Surface, input: SurfaceInput) -> Surface {
 #endif
     }
     if map_ready(m.more_maps.w) {
-        let texel = hex_specular_color(m.more_maps.w, flags, 7u, raw);
+        let texel = specular_color_texel(m.more_maps.w, map_uv(flags, 7u, raw));
 #ifdef TRANSLUCENCY
         s.diffuseTransmissionColor *= texel.rgb;
 #else
@@ -1886,10 +1547,10 @@ fn with_maps(surface: Surface, input: SurfaceInput) -> Surface {
     // The transmission and thickness maps keep row slots of their own beside the specular maps,
     // which sample the same texture arrays at layers of their own.
     if map_ready(volume_layers.x) {
-        s.transmission *= hex_specular_intensity(volume_layers.x, flags, TRANSMISSION_SLOT, raw).r;
+        s.transmission *= specular_intensity_texel(volume_layers.x, map_uv(flags, TRANSMISSION_SLOT, raw)).r;
     }
     if map_ready(volume_layers.y) {
-        s.thickness *= hex_specular_color(volume_layers.y, flags, THICKNESS_SLOT, raw).g;
+        s.thickness *= specular_color_texel(volume_layers.y, map_uv(flags, THICKNESS_SLOT, raw)).g;
     }
 #endif
     // A height map in the normal map's slot bends the normal only in the builds that read it, so
@@ -1910,16 +1571,10 @@ fn with_maps(surface: Surface, input: SurfaceInput) -> Surface {
     }
 #endif
     if heights == 0u && map_ready(m.maps.z) {
-        let t = hex_map_taps(flags, NORMAL_SLOT, raw);
-        if t.on {
-            let frame = tangent_frame(input, t.base, position_dx, position_dy);
-            let n = hex_bent_normal(normal_texel(m.maps.z, t.a.at), m.surface.zw, frame, t.a.cs, t.a.sn) * t.weight.x
-                + hex_bent_normal(normal_texel(m.maps.z, t.b.at), m.surface.zw, frame, t.b.cs, t.b.sn) * t.weight.y
-                + hex_bent_normal(normal_texel(m.maps.z, t.c.at), m.surface.zw, frame, t.c.cs, t.c.sn) * t.weight.z;
-            s.normal = normalize(n);
-        } else {
-            s.normal = bent_normal(normal_texel(m.maps.z, t.a.at), m.surface.zw, t.a.at, input, position_dx, position_dy);
-        }
+        let at = map_uv(flags, NORMAL_SLOT, raw);
+        s.normal = bent_normal(
+            normal_texel(m.maps.z, at), m.surface.zw, at, input, position_dx, position_dy,
+        );
     }
 #ifdef COAT_SHEEN
 #ifndef CUSTOM
@@ -1931,47 +1586,29 @@ fn with_maps(surface: Surface, input: SurfaceInput) -> Surface {
         if heights == 0u && map_ready(m.maps.z) {
             frame_at = map_uv(flags, NORMAL_SLOT, raw);
         }
-        // The anisotropy direction map turns with its own coordinates, so hex tiling gives its
-        // frame the map's first coordinates rather than a tap's.
-        if hex_active(flags) && color_kind == 1u && map_ready(m.more_maps.w) {
-            frame_at = map_uv(flags, 7u, raw);
-        }
         let frame = tangent_frame(input, frame_at, position_dx, position_dy);
         s.anisotropyTangent = frame[0];
         s.anisotropyBitangent = frame[1];
         // Its map takes the specular color map's slot in the iridescence family, which the row
         // names by that slot's kind.
         if color_kind == 1u && map_ready(m.more_maps.w) {
-            let texel = hex_anisotropy(m.more_maps.w, flags, raw);
+            let texel = direction_texel(m.more_maps.w, map_uv(flags, 7u, raw));
             s.anisotropyDirection = texel.rg;
             s.anisotropyMapStrength = texel.b;
         }
     }
 #endif
 #endif
-    // The surface mask's rules work in world space before lighting, so all three GPU paths draw the
-    // same layers. A mask whose rules are all off holds 1.
-    if masks > 1u {
-        let world = input.relativePosition + engine_frame.camera_world.xyz;
-        let weights = surface_mask_rules(mask_texel, masks, world, s.normal);
-        let dirt_weight = weights.dirt * 0.82;
-        let rust_weight = weights.rust * 0.85;
-        let moss_weight = weights.moss * 0.86;
-        let wear_weight = weights.wear * 0.7;
-        let dirt_tone = s.baseColor * vec3f(0.52, 0.45, 0.34) + vec3f(0.018, 0.014, 0.009);
-        s.baseColor = mix(s.baseColor, dirt_tone, dirt_weight);
-        let rust_tone = s.baseColor * vec3f(1.45, 0.48, 0.2) + vec3f(0.16, 0.045, 0.012);
-        s.baseColor = mix(s.baseColor, rust_tone, rust_weight);
-        let moss_tone = s.baseColor * vec3f(0.42, 0.72, 0.28) + vec3f(0.028, 0.048, 0.012);
-        s.baseColor = mix(s.baseColor, moss_tone, moss_weight);
-        let wear_tone = min(s.baseColor * 1.35 + vec3f(0.04), vec3f(1.0));
-        s.baseColor = mix(s.baseColor, wear_tone, wear_weight);
-        s.roughness = clamp(mix(s.roughness, 0.96, moss_weight * 0.8), 0.0, 1.0);
-        s.roughness = clamp(max(s.roughness, 0.86 * dirt_weight), 0.0, 1.0);
-        s.roughness = clamp(max(s.roughness, 0.88 * rust_weight), 0.0, 1.0);
-        s.roughness = mix(s.roughness, min(s.roughness, 0.55), wear_weight * 0.45);
-        s.metalness *= 1.0 - max(moss_weight, rust_weight * 0.85);
-        s.occlusion *= 1.0 - 0.25 * max(moss_weight, dirt_weight * 0.6);
+    // The rules of a surface mask lay their moss, dirt, rust and wear over the maps' values.
+    if map_ready(m.maps.w) {
+        let look = masked_look(
+            map_material, mask_texel, input.relativePosition, s.normal, s.baseColor, s.roughness,
+            s.metalness, s.occlusion,
+        );
+        s.baseColor = look[0].xyz;
+        s.roughness = look[0].w;
+        s.metalness = look[1].x;
+        s.occlusion = look[1].y;
     }
     // A light map that stores its light's direction weights its light by how far the shaded normal
     // turns toward that direction from the mesh's own normal, so a normal map's relief shows in
@@ -2050,21 +1687,6 @@ fn bent_normal(
     let frame = tangent_frame(input, at, position_dx, position_dy);
     return normalize(frame[0] * bent.x + frame[1] * bent.y + frame[2] * bent.z);
 }
-/// One hex tap's world normal, bent by a normal-map texel in its cell's turned frame. `frame` is
-/// the map's frame at its first coordinates; the cell's turn turns the normal's tangent components
-/// back into that frame, so a mesh's own tangents and a map's own direction both stay true.
-fn hex_bent_normal(
-    texel: vec4f,
-    scale: vec2f,
-    frame: mat3x3f,
-    cs: f32,
-    sn: f32,
-) -> vec3f {
-    let bent = vec3f((texel.xy * 2.0 - 1.0) * scale, texel.z * 2.0 - 1.0);
-    let along = cs * bent.x + sn * bent.y;
-    let across = -sn * bent.x + cs * bent.y;
-    return normalize(frame[0] * along + frame[1] * across + frame[2] * bent.z);
-}
 #endif
 
 #ifdef COAT_SHEEN
@@ -2140,42 +1762,12 @@ fn colors_of(blended: vec4f, row: vec4f) -> vec4f {
     return select(blended, vec4f(1.0), white) * row;
 }
 
-/// The surface with the material's wetness. Water in the pores sends light through the surface
-/// more times before it leaves, so a dark porous body darkens more than a pale or glazed one and
-/// its hue deepens, while a water surface soaks every part at or below its height and damps the
-/// band above it. The texture and normal stay, and the film lowers the roughness toward the
-/// material's soaked roughness and never raises it.
-fn apply_material_wetness(state: Surface, input: SurfaceInput) -> Surface {
+/// The surface `state` of the material `material` with the material's wetness (`wet_look`).
+fn with_wetness(state: Surface, material: u32, relative: vec3f) -> Surface {
     var s = state;
-    let wetness = material_wetness(wet_material);
-    if wetness.x <= 0.0 && wetness.z <= 0.0 {
-        return s;
-    }
-    let packed = u32(wetness.w);
-    let porous = select(
-        f32(packed & 255u) / 255.0,
-        saturate(s.roughness * (1.0 - s.metalness)),
-        ((packed >> 16u) & 255u) != 0u,
-    );
-    let wet_roughness = f32((packed >> 8u) & 255u) / 255.0;
-    var wet = clamp(wetness.x, 0.0, 1.0);
-    if wetness.z > 0.0 {
-        // The world position, whose height above the water surface decides the band. The noise
-        // moves the band's upper edge and leaves the water line alone, as the terrain's does.
-        let world = input.relativePosition + engine_frame.camera_world.xyz;
-        let above = (world.y - wetness.y) * wetness.z;
-        let edge = above * (1.0 + value3(world * 1.7 + vec3f(3.1, 5.2, 7.7)) * 0.6);
-        wet = max(wet, 1.0 - smoothstep(0.0, 1.0, edge));
-    }
-    if wet <= 0.0 {
-        return s;
-    }
-    let bright = dot(s.baseColor, vec3f(0.2126, 0.7152, 0.0722));
-    let body = max(mix(vec3f(bright), s.baseColor, 0.3), vec3f(0.0001));
-    s.baseColor *= pow(body, vec3f(0.6 * wet * porous));
-    // The film can only lower roughness: a surface smoother than the soaked roughness keeps its
-    // polish.
-    s.roughness = mix(s.roughness, min(s.roughness, wet_roughness), wet);
+    let look = wet_look(material, relative, s.baseColor, s.roughness, s.metalness);
+    s.baseColor = look.xyz;
+    s.roughness = look.w;
     return s;
 }
 
@@ -2929,16 +2521,6 @@ fn light_surface(
 ) -> vec3f {
     let compensation = multiscatter_compensation(m.specular_blended, dfg);
     let to_sun = -engine_frame.sun_direction.xyz;
-#ifdef SUBSURFACE_LOOKUP
-#ifndef CUSTOM
-#ifndef TRANSMISSION
-#ifndef ROW_VALUES
-    let scatter_on = scatter_row.x + scatter_row.y + scatter_row.z > 0.0;
-    let diffuse_light = m.openness * brdf_lambert(m.diffuse);
-#endif
-#endif
-#endif
-#endif
     // A material that draws both faces casts both, so each shadow map holds the face of its mesh
     // that meets the light first. Behind a triangle that faces away from a light lies its mesh's
     // face toward the light, as on the far side of a closed shape, not the triangle itself, so the
@@ -2966,18 +2548,8 @@ fn light_surface(
     let facing = dot(normal, to_sun) > 0.0;
 #ifdef CUSTOM_SUNLIGHT
     sun_color *= own_share(sun_shadow(seen, lit_side(vertex_normal, to_sun), sun_face, to_sun) * select(1.0, contact, facing));
-#else ifdef SHADOW_TINT
-#ifndef PARALLAX
-#ifndef TRANSMISSION
-    sun_color *= sun_shadow_factor(seen, lit_side(vertex_normal, to_sun), sun_face, to_sun, tint_shadow) * select(1.0, contact, facing);
 #else
-    sun_color *= sun_shadow(seen, lit_side(vertex_normal, to_sun), sun_face, to_sun) * select(1.0, contact, facing);
-#endif
-#else
-    sun_color *= sun_shadow(seen, lit_side(vertex_normal, to_sun), sun_face, to_sun) * select(1.0, contact, facing);
-#endif
-#else
-    sun_color *= sun_shadow(seen, lit_side(vertex_normal, to_sun), sun_face, to_sun) * select(1.0, contact, facing);
+    sun_color *= sun_shadow_color(seen, lit_side(vertex_normal, to_sun), sun_face, to_sun, tint_shadow) * select(1.0, contact, facing);
 #endif
 #else
     // A surface that faces away from the sun gets none of its light whatever the shadow map
@@ -2994,14 +2566,8 @@ fn light_surface(
         sun_color *= own_share(sun_shadow(shadow_point + engine_frame.shadow_origin.xyz, vertex_normal, sun_face, to_sun) * contact);
 #else ifdef CUSTOM_SUNLIGHT
         sun_color *= own_share(sun_shadow(shadow_point + engine_frame.shadow_origin.xyz, vertex_normal, sun_face, to_sun) * contact);
-#else ifdef SHADOW_TINT
-#ifndef TRANSMISSION
-        sun_color *= sun_shadow_factor(shadow_point + engine_frame.shadow_origin.xyz, vertex_normal, sun_face, to_sun, tint_shadow) * contact;
 #else
-        sun_color *= sun_shadow(shadow_point + engine_frame.shadow_origin.xyz, vertex_normal, sun_face, to_sun) * contact;
-#endif
-#else
-        sun_color *= sun_shadow(shadow_point + engine_frame.shadow_origin.xyz, vertex_normal, sun_face, to_sun) * contact;
+        sun_color *= sun_shadow_color(shadow_point + engine_frame.shadow_origin.xyz, vertex_normal, sun_face, to_sun, tint_shadow) * contact;
 #endif
 #ifdef CUSTOM_FACE_SHADE
         // The fade follows the strength of the sun's shadow, and a sun without shadows has none.
@@ -3016,28 +2582,7 @@ fn light_surface(
     // The layers gather their light first, and the sheen keeps part of it from the base.
     sun_color *= layered_light(normal, to_view, to_sun, sun_color);
 #endif
-    var sun = direct_light(m, normal, to_view, to_sun, sun_color, compensation);
-#ifdef SUBSURFACE_LOOKUP
-#ifndef CUSTOM
-#ifndef TRANSMISSION
-#ifndef ROW_VALUES
-    if (scatter_on) {
-        sun.diffuse = scatter_direct_diffuse(
-            diffuse_light * sun_color,
-            m.specular,
-            m.specular_grazing,
-            m.roughness,
-            normal,
-            to_view,
-            to_sun,
-            scatter_row.xyz,
-            scatter_row.w,
-        );
-    }
-#endif
-#endif
-#endif
-#endif
+    var sun = surface_light(m, normal, to_view, to_sun, sun_color, compensation);
 #ifdef CUSTOM_DIFFUSE_NORMAL
     // The diffuse light takes the surface's own normal, and the specular keeps the surface normal.
     // The sun's colour holds its shadow by now, so one lookup lights both.
@@ -3084,28 +2629,7 @@ fn light_surface(
 #ifdef TRANSLUCENCY
         gather_back_light(normal, -direction.xyz, incoming);
 #endif
-        var fill = direct_light(m, normal, to_view, -direction.xyz, incoming, compensation);
-#ifdef SUBSURFACE_LOOKUP
-#ifndef CUSTOM
-#ifndef TRANSMISSION
-#ifndef ROW_VALUES
-        if (scatter_on) {
-            fill.diffuse = scatter_direct_diffuse(
-                diffuse_light * incoming,
-                m.specular,
-                m.specular_grazing,
-                m.roughness,
-                normal,
-                to_view,
-                -direction.xyz,
-                scatter_row.xyz,
-                scatter_row.w,
-            );
-        }
-#endif
-#endif
-#endif
-#endif
+        var fill = surface_light(m, normal, to_view, -direction.xyz, incoming, compensation);
         sun.diffuse += fill.diffuse;
         sun.specular += fill.specular;
     }
@@ -3139,15 +2663,6 @@ fn light_surface(
         lobe_values,
     );
 #else
-#ifdef SUBSURFACE_LOOKUP
-#ifndef CUSTOM
-#ifndef TRANSMISSION
-#ifndef ROW_VALUES
-    set_cluster_scatter(scatter_row);
-#endif
-#endif
-#endif
-#endif
     let clustered = clustered_light(
         m, cluster_point, normal, cluster_mesh, cluster_face, to_view, compensation, tint_shadow,
     );
@@ -3359,45 +2874,16 @@ fn shade(s: Surface, input: SurfaceInput, pixel: vec4f, material: u32) -> vec4f 
 #ifdef ALPHA_COVERAGE
     let alpha_width = fwidth(s.alpha);
 #endif
-#ifdef SUBSURFACE_LOOKUP
 #ifndef CUSTOM
-#ifndef TRANSMISSION
-#ifndef ROW_VALUES
-    // The curvature from the geometric normal's change across the screen. The frame's flag gates
-    // it so a frame that draws no lookup pays no math and the derivatives end their lives here.
-    var mesh_curvature = 0.0;
-    if (engine_frame.reflection_corner.w > 0.5) {
-        mesh_curvature = 0.5 * (
-            length(normal_dx) / max(length(position_dx), 1e-6)
-            + length(normal_dy) / max(length(position_dy), 1e-6)
-        );
-    }
-#endif
-#endif
+#ifndef DECAL
+    note_scatter(
+        material, u32(material_row.strengths.z), normal_dx, normal_dy, position_dx, position_dy,
+    );
 #endif
 #endif
     if (u32(material_row.strengths.z) & SHADOW_CATCHER_FLAG) != 0u {
         return shadow_catcher(s, input, seen_face, pixel);
     }
-#ifdef SUBSURFACE_LOOKUP
-#ifndef CUSTOM
-#ifndef TRANSMISSION
-#ifndef ROW_VALUES
-    // The lookup form of light under the surface draws where the blur is off: it reads the
-    // material's scatter distances and the mesh's curvature, and leaves blends and transmission
-    // alone as the blur does.
-    let lookup_draws = mesh_curvature > 1e-4
-        && (u32(material_row.strengths.z) & BLEND_FLAG) == 0u;
-    if (lookup_draws) {
-        let row = material_subsurface(material);
-        if (row.w > 0.0) {
-            scatter_row = vec4f(max(row.rgb, vec3f(0.0)) * row.w, mesh_curvature);
-        }
-    }
-#endif
-#endif
-#endif
-#endif
     // The material's dielectric specular values, times its specular maps in the MAPS builds.
     var specular = material_row.specular;
 #ifdef MAPS
@@ -3990,11 +3476,8 @@ fn fs(in: VertexOut, @builtin(front_facing) front: bool) {
 /// fade's dither and the relief's heights.
 fn load_cut_values(in: VertexOut) {
     material_row = material_of(in.material);
-    wet_material = in.material;
 #ifdef MAPS
     map_material = in.material;
-    // Only hex tiling asks, so a material without it reads no more values here.
-    map_displaces = material_row.hex_strength > 0.0 && map_ready(custom_value(map_material, 0u).x);
 #endif
 #ifdef ALPHA_HASH
     hash_place = in.mesh_place;
@@ -4136,9 +3619,9 @@ fn fs(in: VertexOut, @builtin(front_facing) front: bool) -> @location(0) vec4f {
     s.emissive = own.rgb;
     s.alpha = own.a;
 #else ifdef CUSTOM_SURFACE
-    let s = apply_material_wetness(surface(input), input);
+    let s = with_wetness(surface(input), in.material, input.relativePosition);
 #else
-    let s = apply_material_wetness(defaultSurface(input), input);
+    let s = with_wetness(defaultSurface(input), in.material, input.relativePosition);
 #endif
 #ifdef CUSTOM_UNLIT
 #ifdef SAMPLE_MASK
@@ -4247,7 +3730,6 @@ fn decal_ramp(low: f32, high: f32, x: f32) -> f32 {
 @fragment
 fn fs(in: VertexOut) -> @location(0) vec4f {
     material_row = material_of(in.material);
-    wet_material = in.material;
 #ifdef MAPS
     map_material = in.material;
 #endif
@@ -4326,7 +3808,7 @@ fn fs(in: VertexOut) -> @location(0) vec4f {
     input.tangent = in.to_box_x - normal * dot(in.to_box_x, normal);
     input.bitangent = in.to_box_y - normal * dot(in.to_box_y, normal);
     input.frontFacing = true;
-    let s = apply_material_wetness(defaultSurface(input), input);
+    let s = with_wetness(defaultSurface(input), in.material, input.relativePosition);
 #ifdef DECAL_GLOSS
     // A gloss decal adds only its own specular reflection over the surface below it, which keeps
     // its color and texture: a black base color and no metalness leave the diffuse and metal light

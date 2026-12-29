@@ -3938,6 +3938,7 @@ export class SketchRunner {
 		this.lodFade = settings.lodFade;
 		this.preloads.setUsable('lod_fade', settings.lodFade);
 		this.preloads.setUsable('parallax', settings.parallax);
+		this.preloads.setUsable('sky_fog', settings.physicalSky);
 		governor.setShadows(settings.shadowFilter, settings.farCascadeInterval, this.followMovers);
 		this.bloomSetting = settings.bloomSize;
 		governor.setBloom(this.bloomOn, this.bloomSetting);

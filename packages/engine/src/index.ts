@@ -245,7 +245,7 @@ export {
 	levelSwitchDistance,
 } from './scene/level-rule';
 export type { LightImagePixels } from './scene/light-images';
-export type { BakeProbesOptions, LightProbeGridOptions } from './scene/light-probes';
+export type { BakeProbesOptions } from './scene/light-probes';
 export { bakeProbes, LightProbeGridData, ProbeBake } from './scene/light-probes';
 export type {
 	LightingCheck,
@@ -320,6 +320,7 @@ export type {
 	PrefabNode,
 	PrefabUnlitMaterialValues,
 } from './scene/prefab';
+export type { LightProbeGridOptions } from './scene/probe-grid';
 export type { ReflectionProbe, ReflectionProbeOptions } from './scene/probes';
 export type {
 	PropertyAnimation,

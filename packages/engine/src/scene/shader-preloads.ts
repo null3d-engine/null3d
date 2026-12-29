@@ -8,7 +8,12 @@ import { FORMAT_CANVAS } from '../generated/gpu';
 import { SHADER_FEATURES, type ShaderFeature } from '../generated/shader-features';
 import type { CoreDevice } from '../page/limits';
 import type { QualitySettings } from '../quality/presets';
-import { GENERATORS_PRELOAD, type PreloadSender, SUN_JOIN_PRELOAD } from '../shared/images';
+import {
+	GENERATORS_PRELOAD,
+	type PreloadSender,
+	type ShaderPart,
+	SUN_JOIN_PRELOAD,
+} from '../shared/images';
 import type { Tier } from '../shared/tier';
 
 /**
@@ -39,9 +44,9 @@ export function passFeatures({ tier, device, settings }: PassFacts): ShaderFeatu
 export class ShaderPreloads {
 	private readonly asked = new Set<string>();
 	/** The features that the page's settings cannot use now. */
-	private readonly unusable = new Set<ShaderFeature>();
-	/** The listed features held back while unusable, asked for once they turn usable. */
-	private readonly held = new Set<ShaderFeature>();
+	private readonly unusable = new Set<ShaderFeature | ShaderPart>();
+	/** The features held back while unusable, asked for once they turn usable. */
+	private readonly held = new Set<ShaderFeature | ShaderPart>();
 	/** Whether the settings soften the shadows' edges, or a light waits for that, or has asked. */
 	private softSun: 'usable' | 'unusable' | 'held' | 'asked' = 'usable';
 	/** Whether the settings draw a height map's far shadows, and whether a map waits for that. */
@@ -77,10 +82,10 @@ export class ShaderPreloads {
 	}
 
 	/**
-	 * Asks for the shader file of `feature`, once. It allocates nothing for a feature it asked for
-	 * before, so a call that runs every frame may make it.
+	 * Asks for the shader file of `feature`, or for a part of the objects' shaders, once. It allocates
+	 * nothing for a feature it asked for before, so a call that runs every frame may make it.
 	 */
-	need(feature: ShaderFeature): void {
+	need(feature: ShaderFeature | ShaderPart): void {
 		if (this.asked.has(feature)) return;
 		this.asked.add(feature);
 		this.send([feature]);
@@ -172,17 +177,21 @@ export class ShaderPreloads {
 	needListed(names: Iterable<string>): void {
 		for (const name of names) {
 			if (!(SHADER_FEATURES as readonly string[]).includes(name)) continue;
-			const feature = name as ShaderFeature;
-			if (this.unusable.has(feature)) this.held.add(feature);
-			else this.need(feature);
+			this.needUsable(name as ShaderFeature);
 		}
+	}
+
+	/** Asks for `feature` once the page's settings can use it. */
+	needUsable(feature: ShaderFeature | ShaderPart): void {
+		if (this.unusable.has(feature)) this.held.add(feature);
+		else this.need(feature);
 	}
 
 	/**
 	 * Says whether the page's settings can use `feature`, such as alpha to coverage, which only
 	 * MSAA uses. A listed feature held back while it was unusable is asked for once it turns usable.
 	 */
-	setUsable(feature: ShaderFeature, usable: boolean): void {
+	setUsable(feature: ShaderFeature | ShaderPart, usable: boolean): void {
 		if (!usable) {
 			this.unusable.add(feature);
 			return;

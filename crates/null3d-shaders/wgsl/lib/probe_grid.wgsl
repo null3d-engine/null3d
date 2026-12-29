@@ -20,6 +20,9 @@
 // along z. The texture's size tells the layout, and the frame gives the fixed block's factor
 // separately, so the hour never scales it.
 //
+// Few scenes set a grid, so the functions that a surface calls have a short form that leaves the
+// light alone. The full forms join the shaders on first use (OBJECT_PARTS, object_parts.wgsl).
+//
 // The frame gives the factor of the coefficients: the grid's own intensity where they hold the
 // bounce itself, or the live light of the sky and the sun where a white sky lit the bake. The sun's
 // part depends on which way a surface faces, so the factor is linear in the normal.
@@ -51,6 +54,7 @@ struct GridLight {
     weight: f32,
 }
 
+#ifdef OBJECT_PARTS
 /// The blended coefficients and masks of the probes around a surface. The first coefficient is the
 /// same in each direction, and the others follow the y, z and x axes. The fixed fields hold the
 /// separate lamp and emissive bounce of a live grid, or zero when the grid has none.
@@ -182,6 +186,8 @@ fn probe_grid_share(grid: ProbeGrid, world: vec3f) -> f32 {
     return left.x * left.y * left.z;
 }
 
+#endif
+
 /// The light that the scene's probe grid gives a surface at world position `world`, whose
 /// unit normal is `normal`, times the grid's intensity: the light that the probes baked from their
 /// surroundings times the frame's factor, and the live environment's light `environment` times the
@@ -208,6 +214,7 @@ fn probe_grid_light(
     covered: f32,
     roughness: f32,
 ) -> GridLight {
+#ifdef OBJECT_PARTS
     // The caller checks the grid is set, so this runs only where its light applies.
     let probes = grid_sample(grid, world, normal);
     let mask = probes.mask;
@@ -253,9 +260,12 @@ fn probe_grid_light(
     let around_light = grid.bounce.xyz + grid.bounce_x.xyz * reflected.x + grid.bounce_z.xyz * reflected.z;
     let around_sent = max(around * around_light + around_fixed * grid.bounce_z.w, vec3f(0.0)) * 0.318310;
     return GridLight(irradiance, select(1.0, reflected_open, live), around_sent, grid.bounce.w * probe_grid_share(grid, world));
+#else
+    return GridLight(vec3f(0.0), 1.0, vec3f(0.0), 0.0);
+#endif
 }
 
-#ifdef TRANSLUCENCY
+#ifdef OBJECT_PARTS
 /// The light that the scene's probe grid sends to the back of a surface that lets light through, at
 /// world position `world`. `back` is the back's unit normal, and `environment` is the live
 /// environment's irradiance along it.
@@ -270,5 +280,9 @@ fn probe_grid_behind(grid: ProbeGrid, world: vec3f, back: vec3f, environment: ve
     // A few coefficients can give the back less than none, which would take light from the lamps
     // behind the surface.
     return valid * (max(probe_sent(grid, probes, back, live), vec3f(0.0)) + sky);
+}
+#else ifdef TRANSLUCENCY
+fn probe_grid_behind(grid: ProbeGrid, world: vec3f, back: vec3f, environment: vec3f) -> vec3f {
+    return vec3f(0.0);
 }
 #endif

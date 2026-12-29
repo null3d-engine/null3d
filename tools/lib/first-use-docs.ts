@@ -135,11 +135,6 @@ export const FIRST_USE_DOWNLOADS: Readonly<Record<string, FirstUseDownload>> = {
 		downloads:
 			'with the first material whose light spreads under its surface (`subsurfaceRadius`); the skin pass and the blur then draw its light',
 	},
-	subsurface_lookup: {
-		group: 'Materials',
-		downloads:
-			'with the first material whose light spreads under its surface (`subsurfaceRadius`) where the subsurface blur has no taps (Low and Medium); the lookup then draws its light',
-	},
 	motion: {
 		group: 'Engine passes',
 		downloads:

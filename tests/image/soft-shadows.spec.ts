@@ -4,7 +4,7 @@
 // a list that fits what it drew, so the next one starts fast. A sun that turns soft and hard again
 // during play must reach the same pictures as a start of each kind.
 import { expect, type Page, test } from '@playwright/test';
-import { listsSoftSun } from '../../packages/engine/src/gpu/early-builds.ts';
+import { lateCodeOf } from '../../packages/engine/src/gpu/early-builds.ts';
 import { SOFTWARE_GPU } from '../lib/matrix.ts';
 import { testInOwnBrowser } from '../lib/own-browser.ts';
 import { pageResult } from '../lib/page-result.ts';
@@ -72,7 +72,7 @@ for (const { query, tier } of TIERS) {
 				expect(result.tier).toBe(tier);
 				// The list that the visit leaves says which edges it built.
 				expect(result.list?.length).toBeGreaterThan(0);
-				expect(listsSoftSun(result.list ?? [])).toBe(size > 0);
+				expect(lateCodeOf(result.list ?? []) & 1).toBe(size > 0 ? 1 : 0);
 				visits.push({ soft: size > 0, frame: result.frames[0] as string });
 			}
 			const fresh = visits.find(({ soft }) => soft)?.frame as string;

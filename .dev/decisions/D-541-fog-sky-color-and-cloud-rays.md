@@ -47,6 +47,9 @@ the sun's shadows in the haze, on every GPU path, without a new pass, texture or
 - The land shades the fog inside the sun's shadow cascades, and past them through a height map, which
   a terrain gives by itself ([D-545](D-545-height-map-far-sun-shadows.md)). A scene without
   `setCloudShadows` has no cloud shade to read.
+- The code of the sky's color joins the shaders on first use, where a fog without a color meets the
+  physical sky ([D-566](D-566-shader-parts-on-first-use.md)). Until it is there, the fog takes the
+  fallback's color.
 - No new shader permutation word, texture unit, pass or GPU buffer. The frame's uniform block
   grows by 640 bytes, from 1264 to 1904 bytes.
 

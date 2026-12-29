@@ -10,12 +10,7 @@
 // a wrong picture. The start then stores its own list. Storage that cannot be read or written
 // counts as empty.
 
-import {
-	commandsEnd,
-	listsSoftSun,
-	operandsAfterId,
-	PIPELINE_LIST_LIMIT,
-} from '../gpu/early-builds';
+import { commandsEnd, lateCodeOf, operandsAfterId, PIPELINE_LIST_LIMIT } from '../gpu/early-builds';
 import type { QualityPreset } from '../quality/presets';
 import { Slot } from '../shared/control';
 import type { Tier } from '../shared/tier';
@@ -48,11 +43,11 @@ export function pipelineConditions(
 
 /**
  * True when `list` is one that a thread that draws wrote: whole create commands, up to the limit,
- * and the mark of a sun with soft edges after them where it drew any.
+ * and the mark of the code that its shaders took on first use after them, where they took any.
  */
 export function isPipelineList(list: readonly number[]): boolean {
 	const end = commandsEnd(list);
-	if (end === 0 || (end < list.length && !listsSoftSun(list))) return false;
+	if (end === 0 || (end < list.length && lateCodeOf(list) === 0)) return false;
 	let commands = 0;
 	for (let i = 0; i < end; i += 1 + operandsAfterId(list[i] as number)) commands++;
 	return (

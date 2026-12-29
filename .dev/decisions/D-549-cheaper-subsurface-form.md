@@ -2,7 +2,7 @@
 
 Status: decided and built.
 
-Summary: Where the High and Ultra subsurface blur has no taps, the standard material's lookup shader draws a pre-integrated diffusion response. Each channel of a direct light's diffuse cosine becomes a closed-form convolution of the Lambert cosine with an exponential kernel sized by the channel's scatter distance and the mesh's curvature. It needs no pass, target, texture or permutation bit, and its builds load on first use, so frames without a scattering surface run the ordinary shader unchanged. On the lookup test scene, which carries a point light and a map on the scattering sphere, it matches the High blur to 0.0014 mean RGB difference on WebGPU and 0.0012 on WebGL2, and adds 0.0 to 0.22 ms per frame on the phone-class tiers, where the blur adds 1.15 to 1.80 ms.
+Summary: Where the High and Ultra subsurface blur has no taps, the standard material's lookup shader draws a pre-integrated diffusion response. Each channel of a direct light's diffuse cosine becomes a closed-form convolution of the Lambert cosine with an exponential kernel sized by the channel's scatter distance and the mesh's curvature. It needs no pass, target, texture or permutation bit, and its code joins the shaders on first use, so frames without a scattering surface run the ordinary shader unchanged. On the lookup test scene, which carries a point light and a map on the scattering sphere, it matches the High blur to 0.0014 mean RGB difference on WebGPU and 0.0012 on WebGL2, and adds 0.0 to 0.22 ms per frame on the phone-class tiers, where the blur adds 1.15 to 1.80 ms.
 
 ## Question
 
@@ -11,7 +11,7 @@ The subsurface blur of D-153 draws light under skin, wax and marble on High and 
 ## Rule
 
 - D-153's rules still hold: no new texture binding in the main pass, no allocation per frame, and no cost while no material scatters.
-- One look on all three GPU paths, on the 8-bit and HDR color paths, with no new permutation bit, texture or pass. Its builds load on first use, when a scattering surface draws where the blur is off, so frames without one keep the ordinary shader builds and pay no shader cost.
+- One look on all three GPU paths, on the 8-bit and HDR color paths, with no new permutation bit, texture or pass. Its code loads on first use, when a scattering surface draws where the blur is off, so frames without one keep the ordinary shaders and pay no shader cost.
 - The same `subsurfaceRadius` and `subsurfaceColor` drive both forms; `thickness` and `diffuseTransmission` drive the light from behind as they do for the blur.
 - The form draws where the blur is off: when `subsurfaceSamples` is 0, on the camera's view, outside debug views. When taps are above 0 the blur draws and the lookup stays off.
 - Keep the start and core budgets.
@@ -21,7 +21,7 @@ The subsurface blur of D-153 draws light under skin, wax and marble on High and 
 
 | Option | Verdict |
 | --- | --- |
-| A: a pre-integrated diffusion response in the standard material, given the mesh's screen-space curvature and each channel's scatter distance, evaluated procedurally | Chosen. No texture, pass, target, binding or permutation bit; one `acos` and three exponentials per direct light on curved scattering pixels; flat pixels skip it. Its lazy shader templates keep the code out of the ordinary builds. It softens the terminator and wraps light around curved forms, redder where red's distance is longer. |
+| A: a pre-integrated diffusion response in the standard material, given the mesh's screen-space curvature and each channel's scatter distance, evaluated procedurally | Chosen. No texture, pass, target, binding or permutation bit; one `acos` and three exponentials per direct light on curved scattering pixels; flat pixels skip it. The code joins the ordinary builds on first use. It softens the terminator and wraps light around curved forms, redder where red's distance is longer. |
 | B: a small lookup texture in the shared light tables array | Rejected. The table needs a new fixed layer and shifts every probe and light-image layer, costs memory on every scene, and needs upload and layout plumbing. The closed form is a few arithmetic operations and no memory traffic. |
 | C: wrap diffuse only, or the screen-space blur with fewer taps | Rejected. A pure wrap has no diffusion profile or curvature response; a screen-space blur needs a pass, a target and HDR color, which Low and Medium avoid. |
 | D: a wider sun shadow filter or shadow taps spread by the scatter distance | Rejected. It can soften cast shadows but not the curved terminator, costs extra shadow-map reads per scattered pixel, and does not fit the low per-pixel budget. |
@@ -36,7 +36,7 @@ For a light whose cosine with the normal is `x`, the diffuse response is the clo
 
 The other exponential of the symmetric kernel on the circle, `exp(-(theta + pi/2) / lambda)`, changes the fitted response by less than 4e-6 across the widths used, so the shader omits it. At `lambda = 0` the response is `max(x, 0)`, the Lambert cosine. For `x > 0` the peak softens slightly; for `x < 0` the wrap term is positive, so light passes the terminator and the longer-wavelength channels, with their larger `d`, wrap further and turn the dark side redder. The response replaces the diffuse cosine of the sun, each fill directional light, and each point or spot light of the light cluster; the specular lobe, the ambient and environment diffuse light, and rectangle and tube lights stay as before. Flat pixels (curvature below 1e-4 per meter) skip the response, so a flat panel keeps its exact prior shading.
 
-The lookup runs in two lazy shader templates, `lit_lookup` and `standard_maps_lookup`, built from the same file with `SUBSURFACE_LOOKUP`. They load on first use. A scene layout routes a scattering standard surface to them only while the blur has no taps, no debug view draws, the frame's material table holds a scattering material, and the surface is neither blended nor `transmission` nor a row-values batch; every other draw keeps the ordinary `lit` or `standard_maps` build, which carries no lookup code. Within the lookup build the frame's spare `reflection_corner.w` still says the camera's view draws the lookup, and the shader also requires curvature above 1e-4 per meter, no blend flag and a scatter radius. On High and Ultra with taps, or in a probe capture's view, the flag is 0 and the lookup build draws the ordinary result; on Low and Medium, and when the quality governor lowers a phone to one of them, `subsurfaceSamples` is 0 and the lookup draws. Light from behind continues through `diffuseTransmission` and `thickness` on every preset.
+The lookup is a part that joins the shaders on first use ([D-566](D-566-shader-parts-on-first-use.md)), in two templates of its own that draw with the `lit` and `standard_maps` builds. A scene layout routes a scattering standard surface to them only while the blur has no taps, no debug view draws, the frame's material table holds a scattering material, and the surface is neither blended nor `transmission` nor a row-values batch; every other draw keeps the ordinary `lit` or `standard_maps` build, which carries no lookup code. In the lookup's shader the frame's spare `reflection_corner.w` still says the camera's view draws the lookup, and the shader also requires curvature above 1e-4 per meter, no blend flag and a scatter radius. On High and Ultra with taps, or in a probe capture's view, the flag is 0 and the lookup's shader draws the ordinary result; on Low and Medium, and when the quality governor lowers a phone to one of them, `subsurfaceSamples` is 0 and the lookup draws. Light from behind continues through `diffuseTransmission` and `thickness` on every preset.
 
 ## Data
 
@@ -49,8 +49,8 @@ The lookup runs in two lazy shader templates, `lit_lookup` and `standard_maps_lo
 | Planted fault | With the kernel width held at 0, the browser spec failed on every GPU path: the terminator lift fell from 0.0222 to 0.0043 (WebGPU) and from 0.0228 to 0.0046 (WebGL2), its redness from 0.0833 to 0.0065, and the difference from the blur rose from 0.0013 to 0.0268. |
 | GPU check | The benchmark scenes hold no scattering material, and they read as the same as before: 3.29 against 3.30 ms, 8.12 against 8.18, 5.44 against 5.36 with a noise of 25.6%, and 11.32 against 11.09. |
 
-The builds load on first use, so only a page with a scattering surface whose blur is off downloads
-them. The figures come from a desktop Mac. Its scene for the lookup's cost had no point light and no
+The code loads on first use, so only a page with a scattering surface whose blur is off downloads
+it. The figures come from a desktop Mac. Its scene for the lookup's cost had no point light and no
 map, so no figure covers the lookup of a clustered light, and none comes from a phone.
 
 ## Look
@@ -59,9 +59,9 @@ The lookup spreads direct light only; ambient and environment diffuse light look
 
 ## Decision
 
-Option A. The lookup is the lookup shader's own work where the blur has no taps. It replaces each direct light's diffuse cosine per channel, which costs one `acos` and three exponentials at a curved scattering pixel, and nothing at a flat pixel. The measured High-vs-lookup sphere difference is 0.0014 on WebGPU and 0.0012 on WebGL2, within the test's 0.01 tolerance, and its cost is at or below the GPU timer's noise floor except 0.22 ms on compatibility mode's timer, where the blur costs 1.15 to 1.80 ms a frame. Moving the lookup into lazy templates left the ordinary shader builds without lookup code: on the benchmark scenes, which use no scattering material, the rendering time did not rise.
+Option A. The lookup is the lookup shader's own work where the blur has no taps. It replaces each direct light's diffuse cosine per channel, which costs one `acos` and three exponentials at a curved scattering pixel, and nothing at a flat pixel. The measured High-vs-lookup sphere difference is 0.0014 on WebGPU and 0.0012 on WebGL2, within the test's 0.01 tolerance, and its cost is at or below the GPU timer's noise floor except 0.22 ms on compatibility mode's timer, where the blur costs 1.15 to 1.80 ms a frame. Templates of its own left the ordinary shader builds without lookup code: on the benchmark scenes, which use no scattering material, the rendering time did not rise.
 
-Options B and C are rejected because they add a texture, pass, target or HDR requirement on tiers that have the budget for none. Option D is rejected because shadow taps cannot soften the terminator and cost more per pixel.
+Options B and C are rejected because they add a texture, pass, target or HDR requirement on tiers that have the budget for none. Builds of its own for the lookup were made first and rejected later: they repeated every build of the lit material, which was half as many shader builds again, for a few lines of difference. Option D is rejected because shadow taps cannot soften the terminator and cost more per pixel.
 
 Left out, and why:
 
@@ -76,7 +76,7 @@ The single 1D kernel integral is fitted to the blur's Burley profile within 0.02
 
 ## Consequences
 
-- Code: `lib/subsurface.wgsl` (the response and direct-light diffuse), `lib/lights.wgsl` (the clustered point and spot path), `lib/mesh.wgsl` (the material row read), `lit.wgsl` (curvature, frame flag and hooks), `shaders.toml` (lazy `lit_lookup` and `standard_maps_lookup` templates under `first_use.subsurface_lookup`; the ordinary `lit` and `standard_maps` templates carry no lookup def and no new permutation bit), `drawlist.rs` (template ids 71 and 72 and helpers), `frame.rs` (`lookup_key` routing and the `reflection_corner.w` flag, preserved by `ssr.rs`), the two scene layout builders, the pick, motion and level-fade template lists that carry the lookup templates, the WebGPU prepass mask-entry set (so a masked lookup surface keeps its cut-out in the depth prepass), and the WebGPU and WebGL2 template tables.
+- Code: `lib/subsurface.wgsl` (the response and direct-light diffuse), `lib/lights.wgsl` (the clustered point and spot path), `lib/mesh.wgsl` (the material row read), `lit.wgsl` (the hooks), `lib/object_parts.wgsl` (the part that joins), `drawlist.rs` (template ids 71 and 72 and helpers), `frame.rs` (`lookup_key` routing and the `reflection_corner.w` flag, preserved by `ssr.rs`), the two scene layout builders, the pick, motion and level-fade template lists that carry the lookup templates, the WebGPU prepass mask-entry set (so a masked lookup surface keeps its cut-out in the depth prepass), and the WebGPU and WebGL2 template tables.
 - Docs: `api/material-layers`, `api/materials`, `concepts/materials`, `concepts/quality-presets`, `guides/aaa-look`, `guides/start-time`, `data/threejs-mapping.json` and generated references; `first-use-shaders` is generated.
 - Skills: the develop skill's task table, AAA look copy and quick reference, and the port skill's materials notes.
 - The D-153 blur path is unchanged. A flat panel draws as before under the lookup, since it has no curvature. A curved surface that scatters changes its look on Low and Medium, which drew it opaque before.

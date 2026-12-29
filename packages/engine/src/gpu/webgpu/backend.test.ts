@@ -1,9 +1,9 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, spyOn } from 'bun:test';
 import { SHADING_CUSTOM_FIRST } from '../../generated/core';
 import * as G from '../../generated/gpu';
-import type { DeviceShaders, FirstUseShaders } from '../../generated/shaders';
+import type { DeviceShaders, FirstUseShaders, WgslShader } from '../../generated/shaders';
 import { GpuLostError } from '../../render/loss';
-import { type CustomShader, ImageTable, SUN_JOIN_PRELOAD } from '../../shared/images';
+import { type CustomShader, ImageTable } from '../../shared/images';
 import { MemoryViews } from '../../shared/memory-views';
 import { buildsAtOnce } from '../build-queue';
 import type { DeviceShaderSet } from '../device-shaders';
@@ -1090,13 +1090,26 @@ describe('WebGPUBackend', () => {
 		...[G.TEMPLATE_INSTANCED_LIT, G.PERMUTATION_RECEIVE_SHADOWS, G.FORMAT_RGBA8_UNORM],
 		...[G.FORMAT_DEPTH32_FLOAT, 1, 0, G.VERTEX_ALL, 0, 0],
 	];
-	const HARD_BUILD = 'background build rgba8unorm';
+	const PLAIN_BUILD = 'background build rgba8unorm';
 
-	/** A backend whose shaders all receive shadows, and the way for a light to ask for soft edges. */
+	/** The function of a surface shader that the wetness part replaces. */
+	const DRY = `fn wet_look(id: u32, relative: vec3<f32>, color: vec3<f32>, roughness: f32, metalness: f32) -> vec4<f32> {
+    return vec4<f32>(color, roughness);
+}
+`;
+
+	/** A backend whose shaders all draw surfaces, and the way for a material to ask for wetness. */
 	const receiving = async () => {
 		const { device, log } = fakeDevice();
 		const images = new ImageTable();
-		const shader = { main: { ...SHADER.main, permutation: G.PERMUTATION_RECEIVE_SHADOWS } };
+		const { wgsl } = SHADER.main;
+		const shader = {
+			main: {
+				...SHADER.main,
+				permutation: G.PERMUTATION_RECEIVE_SHADOWS,
+				wgsl: wgsl && { ...wgsl, source: `${wgsl.source}\n${DRY}` },
+			},
+		};
 		const shaders = new Proxy({}, { get: () => shader }) as unknown as DeviceShaders;
 		const backend = new WebGPUBackend(device, undefined, 'rgba8unorm', shaders, undefined, images);
 		await settle();
@@ -1105,50 +1118,50 @@ describe('WebGPUBackend', () => {
 			for (let tries = 0; backend.building && tries < 200; tries++) await Bun.sleep(5);
 			expect(backend.building).toBe(false);
 		};
-		return { backend, log, built, soften: () => images.preloads.add(SUN_JOIN_PRELOAD) };
+		return { backend, log, built, wet: () => images.preloads.add('wetness') };
 	};
 
-	// A list from a release that knew no soft edges carries no mark, as a list of hard edges.
-	it('takes the builds of an unmarked list while the edges are hard, and builds anew once a light has asked for soft ones', async () => {
-		for (const soft of [false, true]) {
-			const { backend, log, built, soften } = await receiving();
+	// A list from a release that knew no code on first use carries no mark, as one of a start without.
+	it('takes the builds of an unmarked list while the surfaces are dry, and builds anew once a material has asked for wetness', async () => {
+		for (const asks of [false, true]) {
+			const { backend, log, built, wet } = await receiving();
 			backend.buildEarly(Uint32Array.of(G.OP_CREATE_RENDER_PIPELINE, ...RECEIVER));
-			expect(log).toEqual([HARD_BUILD]);
-			if (soft) soften();
+			expect(log).toEqual([PLAIN_BUILD]);
+			if (asks) wet();
 			const words = drawList([G.OP_CREATE_RENDER_PIPELINE, 1, ...RECEIVER]);
 			backend.prepare(words, 0, words.length);
 			await built();
-			expect(log).toEqual(soft ? [HARD_BUILD, HARD_BUILD] : [HARD_BUILD]);
+			expect(log).toEqual(asks ? [PLAIN_BUILD, PLAIN_BUILD] : [PLAIN_BUILD]);
 		}
 	});
 
-	it('builds a pipeline inside the frame anew when its build ahead had hard edges and soft ones came since', async () => {
-		for (const soft of [false, true]) {
-			const { backend, log, built, soften } = await receiving();
+	it('builds a pipeline inside the frame anew when its shader took code after its build ahead started', async () => {
+		for (const asks of [false, true]) {
+			const { backend, log, built, wet } = await receiving();
 			const words = drawList(
 				[G.OP_BEGIN_COMPUTE_PASS],
 				[G.OP_END_COMPUTE_PASS],
 				[G.OP_CREATE_RENDER_PIPELINE, 1, ...RECEIVER],
 			);
 			const from = backend.prepare(words, 0, words.length);
-			expect(log).toEqual([HARD_BUILD]);
-			if (soft) soften();
+			expect(log).toEqual([PLAIN_BUILD]);
+			if (asks) wet();
 			await built();
-			await Bun.sleep(soft ? 50 : 0);
+			await Bun.sleep(asks ? 50 : 0);
 			await built();
 			log.length = 0;
 			replayFrom(backend, words, from);
-			expect(log.filter((entry) => entry.includes('build'))).toHaveLength(soft ? 1 : 0);
+			expect(log.filter((entry) => entry.includes('build'))).toHaveLength(asks ? 1 : 0);
 		}
 	});
 
-	it('counts a pipeline whose build with soft edges took over from its hard one', async () => {
-		const { backend, built, soften } = await receiving();
+	it('counts a pipeline whose build with a part took over from the one without', async () => {
+		const { backend, built, wet } = await receiving();
 		const words = drawList([G.OP_CREATE_RENDER_PIPELINE, 1, ...RECEIVER]);
 		backend.prepare(words, 0, words.length);
 		await built();
 		expect(backend.replaced).toBe(0);
-		soften();
+		wet();
 		for (let tries = 0; backend.replaced === 0 && tries < 200; tries++) {
 			await built();
 			await Bun.sleep(5);
@@ -1156,10 +1169,10 @@ describe('WebGPUBackend', () => {
 		expect(backend.replaced).toBe(1);
 	});
 
-	it('keeps a pipeline whose build for the soft shadow edges the loaded set lacks', async () => {
+	it('keeps a pipeline whose build with a part the loaded set lacks', async () => {
 		const missing: number[] = [];
 		receiveMissingVariants((_, word) => missing.push(word));
-		const { backend, built, soften } = await receiving();
+		const { backend, built, wet } = await receiving();
 		const words = drawList([G.OP_CREATE_RENDER_PIPELINE, 1, ...RECEIVER]);
 		backend.prepare(words, 0, words.length);
 		await built();
@@ -1171,7 +1184,7 @@ describe('WebGPUBackend', () => {
 		lacks.mockImplementation(() => {
 			throw new MissingVariantError(G.PERMUTATION_RECEIVE_SHADOWS, 'no such build');
 		});
-		soften();
+		wet();
 		await built();
 		await Bun.sleep(50);
 		await built();
@@ -2829,10 +2842,10 @@ describe('WebGPUBackend, with a material whose builds load one by one', () => {
 			};
 			await drain();
 			// The code of the soft edges, which marks each shader that it joins.
-			const { sunJoin } = backend as unknown as { sunJoin: object };
-			const join = { ready: false, news: true, joined: 0 };
-			Object.defineProperties(sunJoin, {
-				ready: { get: () => join.ready },
+			const { late } = backend as unknown as { late: object };
+			const join = { ready: false, news: true, made: [] as object[] };
+			const joined = new WeakMap<object, object>();
+			Object.defineProperties(late, {
 				arrived: {
 					value: () => {
 						const news = join.ready && join.news;
@@ -2841,8 +2854,11 @@ describe('WebGPUBackend, with a material whose builds load one by one', () => {
 					},
 				},
 				wgsl: {
-					value: <T>(made: T) => {
-						if (join.ready) join.joined++;
+					value: (picked: WgslShader) => {
+						if (!join.ready) return picked;
+						const made = joined.get(picked) ?? { ...picked };
+						joined.set(picked, made);
+						join.made.push(made);
 						return made;
 					},
 				},
@@ -2868,14 +2884,17 @@ describe('WebGPUBackend, with a material whose builds load one by one', () => {
 			}
 			await drain();
 			expect(built()).toBeGreaterThan(before);
-			expect(join.joined).toBeGreaterThan(0);
 			const told = logged.mock.calls.map(String);
 			logged.mockRestore();
 			// The prepass took the edit, and the pipeline that shades says why it could not.
 			expect(told).toHaveLength(1);
 			expect(told[0]).toContain('keep the old shader');
-			const { hardEdged } = backend as unknown as { hardEdged: Map<number, unknown> };
-			expect(hardEdged.size).toBe(0);
+			// Each pipeline draws with a shader that holds the code.
+			const { colored } = backend as unknown as {
+				colored: Map<number, { shader: WgslShader }>;
+			};
+			expect(colored.size).toBeGreaterThan(0);
+			for (const { shader } of colored.values()) expect(join.made).toContain(shader);
 		}
 	});
 

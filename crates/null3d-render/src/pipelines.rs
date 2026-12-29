@@ -1381,32 +1381,20 @@ mod tests {
     }
 
     #[test]
-    fn the_lookup_builds_load_on_first_use_and_the_ordinary_builds_carry_none() {
+    fn the_parts_of_the_shaders_load_on_first_use_and_the_scenes_builds_carry_none() {
         let toml = include_str!("../../null3d-shaders/shaders.toml");
-        let variants = |entry: &str| {
-            let table = toml
-                .split(&format!("[shaders.{entry}]\n"))
-                .nth(1)
-                .expect("the shader's table");
-            let table = &table[..table.find("\n[").unwrap_or(table.len())];
-            table
-                .lines()
-                .filter(|line| line.starts_with("variants."))
-                .collect::<Vec<_>>()
-                .join("\n")
-        };
-        for entry in ["lit", "standard_maps"] {
-            assert!(
-                !variants(entry).contains("SUBSURFACE_LOOKUP"),
-                "{entry} carries lookup code in the ordinary build"
-            );
-        }
-        for entry in ["lit_lookup", "standard_maps_lookup"] {
-            assert!(
-                variants(entry).contains("SUBSURFACE_LOOKUP"),
-                "{entry} does not carry the lookup"
-            );
-        }
+        let with_parts: Vec<&str> = toml
+            .split("\n[shaders.")
+            .skip(1)
+            .filter(|table| {
+                table
+                    .lines()
+                    .any(|line| line.starts_with("variants.") && line.contains("\"OBJECT_PARTS\""))
+            })
+            .map(|table| &table[..table.find(']').unwrap()])
+            .collect();
+        assert_eq!(with_parts, ["object_parts"]);
+        assert!(toml.contains("file = \"object_parts.wgsl\"\nfirst_use = true"));
         assert_eq!(
             template::lookup_of(template::INSTANCED_LIT),
             Some(template::INSTANCED_LIT_LOOKUP)
@@ -1419,9 +1407,6 @@ mod tests {
         assert!(template::is_standard_lit(template::INSTANCED_LIT_LOOKUP));
         assert!(template::is_standard_maps(
             template::INSTANCED_STANDARD_MAPS_LOOKUP
-        ));
-        assert!(toml.contains(
-            "[first_use.subsurface_lookup]\nshaders = [\"lit_lookup\", \"standard_maps_lookup\"]"
         ));
     }
 

@@ -786,7 +786,9 @@ pub mod param {
     /// bake's vec4f, which the shaders read only where an occlusion map draws.
     pub const OCCLUSION_DIRECT: usize = 77;
     /// How strongly the standard material's maps read through the hex-tiled copies, from 0 to 1:
-    /// 0 disables hex tiling and reads each map once. It shares the light map bake's vec4f.
+    /// 0 disables hex tiling and reads each map once. The table keeps the strength of a material
+    /// whose maps cannot turn as a negative number, which the shaders take for none, so it comes
+    /// back when they can. It shares the light map bake's vec4f.
     pub const HEX_TILING_STRENGTH: usize = 78;
     /// The scale of the hex-tiling cells in map coordinates, above 0: larger values make smaller,
     /// more frequent cells. It shares the light map bake's vec4f.
@@ -1918,6 +1920,9 @@ impl MaterialTable {
         row.ok_or(MaterialError::Unknown(id))?
             .copy_from_slice(values);
         self.mark_row(id);
+        if matches!(at, param::HEX_TILING_STRENGTH | param::HEX_TILING_SCALE) {
+            self.settle_hex(id);
+        }
         // The displacement map holds the normal map's slot, and its vertex stage reads that map's
         // transform from a copy in the custom values, which both stages read on both GPU paths.
         let normal = param::map_uv(MapSlot::Normal as usize);
@@ -2005,6 +2010,7 @@ impl MaterialTable {
             self.set_flags(id, flag::HEIGHT_NORMALS, 0);
         }
         self.share_height_normals(id);
+        self.settle_hex(id);
         Ok(())
     }
 
@@ -2119,6 +2125,39 @@ impl MaterialTable {
     /// Sets the row flags of `mask` to `bits` and keeps the others.
     fn set_flags(&mut self, id: u32, mask: u32, bits: u32) {
         self.set_bits(id, param::FLAGS, mask, bits);
+        self.settle_hex(id);
+    }
+
+    /// Gives the strength of a material's hex tiling the sign that says whether its maps can turn.
+    /// A height map's relief and a light map's light follow the surface, not the map's pattern. A
+    /// decal lays its maps over a box and tiles none. The shadow and the motion of a surface with
+    /// holes read its map once, so turned copies would cut other holes. A scale of 0 places no cells.
+    fn settle_hex(&mut self, id: u32) {
+        let at = id as usize;
+        let start = at * MATERIAL_FLOATS;
+        let strength = self.rows[start + param::HEX_TILING_STRENGTH];
+        if strength == 0.0 {
+            return;
+        }
+        let features = self.features[at];
+        let flags = self.rows[start + param::FLAGS] as u32;
+        let turns = features & feature::DECAL == 0
+            && !feature::masks(features)
+            && flags & (flag::BUMP | flag::HEIGHT_NORMALS) == 0
+            && self.heights[at].is_none()
+            // A material with layers keeps a layer's map in the light map's slot.
+            && (features & feature::LAYERS != 0
+                || self.maps[at][MapSlot::Light as usize].is_none())
+            && self.rows[start + param::HEX_TILING_SCALE] > 0.0;
+        let next = if turns {
+            strength.abs()
+        } else {
+            -strength.abs()
+        };
+        if next != strength {
+            self.rows[start + param::HEX_TILING_STRENGTH] = next;
+            self.mark_row(id);
+        }
     }
 
     /// Sets the bits of `mask` in the row's float `at`, which holds bits as a whole number, to
@@ -3957,5 +3996,86 @@ mod tests {
         table.set_map_units(id, units);
         table.update_map_layers(false, ready, |_, _| true, |_| Premultiplied::No);
         assert_eq!(table.take_changed(), None, "the same units change nothing");
+    }
+
+    /// The strength of a material's hex tiling as its row holds it.
+    fn hex_strength(table: &MaterialTable, id: u32) -> f32 {
+        table.rows(id..id + 1)[param::HEX_TILING_STRENGTH]
+    }
+
+    #[test]
+    fn maps_that_cannot_turn_switch_the_hex_tiling_off_until_they_go() {
+        let texture = Handle::from_raw(5);
+        let mut table = MaterialTable::with_capacity(8);
+        let mut tiled = |features: u32| {
+            let id = table
+                .create(Shading::StandardMaps, features, [1.0; 4])
+                .unwrap();
+            table.set(id, param::HEX_TILING_STRENGTH, &[0.5]).unwrap();
+            id
+        };
+        let plain = tiled(0);
+        let layered = tiled(feature::COAT_SHEEN);
+        let decal = tiled(feature::DECAL);
+        let holes = tiled(feature::ALPHA_MASK);
+        assert_eq!(hex_strength(&table, plain), 0.5);
+        assert_eq!(hex_strength(&table, layered), 0.5);
+        assert_eq!(hex_strength(&table, decal), -0.5, "a decal tiles no map");
+        assert_eq!(
+            hex_strength(&table, holes),
+            -0.5,
+            "the shadow would keep other holes"
+        );
+
+        table.set_displacement_map(plain, texture, false).unwrap();
+        assert_eq!(
+            hex_strength(&table, plain),
+            -0.5,
+            "a relief follows the surface"
+        );
+        table
+            .set(plain, param::HEX_TILING_STRENGTH, &[0.25])
+            .unwrap();
+        assert_eq!(hex_strength(&table, plain), -0.25);
+        table
+            .set_displacement_map(plain, Handle::NONE, false)
+            .unwrap();
+        assert_eq!(hex_strength(&table, plain), 0.25, "the strength comes back");
+        table.set_bump_map(plain, texture, false).unwrap();
+        assert_eq!(hex_strength(&table, plain), -0.25, "so does a bump map's");
+        table
+            .set_map(plain, MapSlot::Normal, texture, false)
+            .unwrap();
+        assert_eq!(hex_strength(&table, plain), 0.25, "a normal map turns");
+        table
+            .set_map(plain, MapSlot::Light, texture, false)
+            .unwrap();
+        assert_eq!(
+            hex_strength(&table, plain),
+            -0.25,
+            "baked light stays in its place"
+        );
+        table
+            .set_map(plain, MapSlot::Light, Handle::NONE, false)
+            .unwrap();
+        table.set(plain, param::HEX_TILING_SCALE, &[0.0]).unwrap();
+        assert_eq!(
+            hex_strength(&table, plain),
+            -0.25,
+            "no cells have a size of 0"
+        );
+
+        table
+            .set_map(layered, MapSlot::Light, texture, false)
+            .unwrap();
+        assert_eq!(
+            hex_strength(&table, layered),
+            0.5,
+            "the slot holds a layer's map"
+        );
+        table
+            .set(plain, param::HEX_TILING_STRENGTH, &[0.0])
+            .unwrap();
+        assert_eq!(hex_strength(&table, plain), 0.0);
     }
 }

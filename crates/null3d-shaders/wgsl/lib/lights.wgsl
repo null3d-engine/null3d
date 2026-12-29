@@ -4,19 +4,9 @@
 #import null3d::tables::{AreaTerms, area_terms}
 #endif
 #import null3d::lighting::{PbrMaterial, Reflected, distance_attenuation, spot_attenuation}
-#ifdef SUBSURFACE_LOOKUP
 #ifndef CUSTOM
 #import null3d::lighting::brdf_lambert
-#import null3d::subsurface::scatter_direct_diffuse
-/// The surface's scatter distances (red, green, blue) and curvature for the lookup form, all
-/// zero while it draws nothing.
-var<private> cluster_scatter: vec4f = vec4f(0.0);
-
-/// Sets the scatter distances and curvature that `clustered_light` uses for the surface shading.
-fn set_cluster_scatter(scatter: vec4f) {
-    cluster_scatter = scatter;
-}
-#endif
+#import null3d::object_parts::light_under_surface
 #endif
 #ifdef HALF
 #import null3d::half::{direct_light}
@@ -26,19 +16,7 @@ fn set_cluster_scatter(scatter: vec4f) {
 #import null3d::mesh::{frame}
 #import null3d::tables::{image_of, light_image}
 #ifdef RECEIVE_SHADOWS
-#ifdef SHADOW_TINT
-#ifndef TRANSMISSION
-#ifndef PARALLAX
-#import null3d::shadows::{light_shadow, light_shadow_factor}
-#else
-#import null3d::shadows::{light_shadow}
-#endif
-#else
-#import null3d::shadows::{light_shadow}
-#endif
-#else
-#import null3d::shadows::{light_shadow}
-#endif
+#import null3d::shadows::{light_shadow_color}
 #endif
 #ifdef TRANSLUCENCY
 #import null3d::translucency::{gather_back_light, lit_side}
@@ -360,36 +338,12 @@ fn cluster_sample(
         let seen = relative + frame.shadow_origin.xyz;
 #ifdef TRANSLUCENCY
         let side = lit_side(mesh_normal, to_light);
-#ifdef SHADOW_TINT
-#ifndef TRANSMISSION
-#ifndef PARALLAX
-        shadow = light_shadow_factor(u32(tile) - 1u, seen, side, face_normal, to_light, gap, tint_shadow);
 #else
-        shadow = vec3f(light_shadow(u32(tile) - 1u, seen, side, face_normal, to_light, gap));
+        let side = mesh_normal;
 #endif
-#else
-        shadow = vec3f(light_shadow(u32(tile) - 1u, seen, side, face_normal, to_light, gap));
-#endif
-#else
-        shadow = vec3f(light_shadow(u32(tile) - 1u, seen, side, face_normal, to_light, gap));
-#endif
-#else
-#ifdef SHADOW_TINT
-#ifndef TRANSMISSION
-#ifndef PARALLAX
-        shadow = light_shadow_factor(u32(tile) - 1u, seen, mesh_normal, face_normal, to_light, gap, tint_shadow);
-#else
-        shadow = vec3f(light_shadow(u32(tile) - 1u, seen, mesh_normal, face_normal, to_light, gap));
-#endif
-#else
-        shadow = vec3f(light_shadow(u32(tile) - 1u, seen, mesh_normal, face_normal, to_light, gap));
-#endif
-#else
-        shadow = vec3f(light_shadow(u32(tile) - 1u, seen, mesh_normal, face_normal, to_light, gap));
-#endif
+        shadow = light_shadow_color(u32(tile) - 1u, seen, side, face_normal, to_light, gap, tint_shadow);
 #ifdef CUSTOM_FACE_SHADE
         strength *= face_light(to_light);
-#endif
 #endif
     }
 #endif
@@ -405,6 +359,32 @@ fn cluster_sample(
     gather_back_light(normal, to_light, incoming);
 #endif
     return ClusterSample(to_light, incoming);
+}
+
+/// The light that a surface reflects from one direct light, as `direct_light` gives it, with the
+/// light that scatters under a standard material's surface (`light_under_surface`).
+fn surface_light(
+    m: PbrMaterial,
+    normal: vec3f,
+    to_view: vec3f,
+    to_light: vec3f,
+    light: vec3f,
+    compensation: vec3f,
+) -> Reflected {
+    var reflected = direct_light(m, normal, to_view, to_light, light, compensation);
+#ifndef CUSTOM
+    reflected.diffuse = light_under_surface(
+        reflected.diffuse,
+        m.openness * brdf_lambert(m.diffuse) * light,
+        m.specular,
+        m.specular_grazing,
+        m.roughness,
+        normal,
+        to_view,
+        to_light,
+    );
+#endif
+    return reflected;
 }
 
 /// The light that a PBR surface reflects toward the camera from the point, spot and area lights of
@@ -469,24 +449,7 @@ fn clustered_light(
         if all(sample.incoming == vec3f(0.0)) {
             continue;
         }
-        var reflected = direct_light(m, normal, to_view, sample.to_light, sample.incoming, compensation);
-#ifdef SUBSURFACE_LOOKUP
-#ifndef CUSTOM
-        if cluster_scatter.x + cluster_scatter.y + cluster_scatter.z > 0.0 {
-            reflected.diffuse = scatter_direct_diffuse(
-                m.openness * brdf_lambert(m.diffuse) * sample.incoming,
-                m.specular,
-                m.specular_grazing,
-                m.roughness,
-                normal,
-                to_view,
-                sample.to_light,
-                cluster_scatter.xyz,
-                cluster_scatter.w,
-            );
-        }
-#endif
-#endif
+        let reflected = surface_light(m, normal, to_view, sample.to_light, sample.incoming, compensation);
         sum.diffuse += reflected.diffuse;
         sum.specular += reflected.specular;
     }

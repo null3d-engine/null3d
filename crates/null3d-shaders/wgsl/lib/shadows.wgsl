@@ -182,9 +182,7 @@ struct ShadowSettings {
 /// The most cascades that the main directional light has.
 const MAX_CASCADES: u32 = 4u;
 
-#ifdef SHADOW_TINT
-#ifndef TRANSMISSION
-#ifndef PARALLAX
+#ifdef OBJECT_PARTS
 #import null3d::opaque_copy::{transmission_map}
 
 /// True while the view's frame draws tinted shadows and a surface may take them. The frame binds
@@ -192,11 +190,7 @@ const MAX_CASCADES: u32 = 4u;
 /// weighted or blended material takes no tint: its pass binds another view of that binding, and
 /// its light stays scalar.
 fn shadow_tint_active() -> bool {
-#ifdef WEIGHTED
-    return false;
-#else
     return fract(shadows.tiles.kernel.w) > 0.25;
-#endif
 }
 
 /// The layer of the tint map that holds a tile of the shadow atlas.
@@ -237,8 +231,7 @@ fn tinted_light(lit: f32, tint: vec3f) -> vec3f {
     return vec3f(lit) + (vec3f(1.0) - vec3f(lit)) * tint;
 }
 #endif
-#endif
-#endif
+
 /// The share of the shadow distance over which shadows fade out.
 const FADE_SHARE: f32 = 0.1;
 
@@ -824,10 +817,7 @@ fn sun_holds(clip: vec4f) -> bool {
     return !any(abs(clip.xy) > vec2f(inside));
 }
 
-#ifdef SHADOW_TINT
-#ifndef TRANSMISSION
-#ifndef PARALLAX
-
+#ifdef OBJECT_PARTS
 /// The tint that the main directional light takes in its shadow at the receiver, in the cascade or
 /// hero tile that shadows it.
 fn sun_tint(relative: vec3f, mesh_normal: vec3f, face_normal: vec3f, to_light: vec3f) -> vec3f {
@@ -892,11 +882,14 @@ fn sun_tint(relative: vec3f, mesh_normal: vec3f, face_normal: vec3f, to_light: v
 fn sun_tint_sky(relative: vec3f, to_light: vec3f) -> vec2f {
     return vec2f(1.0, 0.0);
 }
+#endif
 
 /// The main directional light's shadow color at a receiver: its visibility with the transmitted
 /// color of whatever casts the shadow blended in. The tint fills the light that objects hide alone,
 /// and the clouds and the far hills then shade both, so glass under a cloud passes no more light
-/// than the cloud does.
+/// than the cloud does. It is a part of the shaders (null3d::object_parts): until a scene has a
+/// caster that lets colored light through, it gives the visibility alone. A surface whose
+/// `tint_shadow` is false takes no color.
 fn sun_shadow_factor(
     relative: vec3f,
     mesh_normal: vec3f,
@@ -904,6 +897,7 @@ fn sun_shadow_factor(
     to_light: vec3f,
     tint_shadow: bool,
 ) -> vec3f {
+#ifdef OBJECT_PARTS
     if !tint_shadow || !shadow_tint_active() {
         return vec3f(sun_shadow(relative, mesh_normal, face_normal, to_light));
     }
@@ -914,10 +908,35 @@ fn sun_shadow_factor(
     );
     let sky = sun_tint_sky(relative, to_light);
     return (tinted_light(lit, sun_tint(relative, mesh_normal, face_normal, to_light)) + sky.y) * sky.x;
+#else
+    return vec3f(sun_shadow(relative, mesh_normal, face_normal, to_light));
+#endif
 }
+
+/// The main directional light's shadow color, as `sun_shadow_factor` gives it, in the builds whose
+/// passes bind the map of the colored shadows. A surface that lets light through holds the opaque
+/// copy at that map's binding, and one with a parallax map keeps the plain visibility too.
+fn sun_shadow_color(
+    relative: vec3f,
+    mesh_normal: vec3f,
+    face_normal: vec3f,
+    to_light: vec3f,
+    tint_shadow: bool,
+) -> vec3f {
+#ifdef SHADOW_TINT
+#ifndef TRANSMISSION
+#ifndef PARALLAX
+    return sun_shadow_factor(relative, mesh_normal, face_normal, to_light, tint_shadow);
+#else
+    return vec3f(sun_shadow(relative, mesh_normal, face_normal, to_light));
 #endif
+#else
+    return vec3f(sun_shadow(relative, mesh_normal, face_normal, to_light));
 #endif
+#else
+    return vec3f(sun_shadow(relative, mesh_normal, face_normal, to_light));
 #endif
+}
 
 /// How much of the main directional light reaches a receiver through cascade `cascade`, where the
 /// receiver lies at `clip` in the cascade's clip space (`sun_clip`), blended over the filter's
@@ -1148,10 +1167,7 @@ fn light_shadow(
     return mix(1.0, filtered(shadows.tiles.kernel, uv, tile, ndc.z), intensity);
 }
 
-#ifdef SHADOW_TINT
-#ifndef TRANSMISSION
-#ifndef PARALLAX
-
+#ifdef OBJECT_PARTS
 /// The tint that a point or spot light takes in its shadow at the receiver, in the tile that
 /// shadows it.
 fn light_tint(
@@ -1197,8 +1213,10 @@ fn light_tint(
     return tint_at(uv, tint_tile_layer(tile));
 }
 
+#endif
+
 /// A point or spot light's shadow color at a receiver: its visibility with the transmitted color
-/// of whatever casts the shadow blended in.
+/// of whatever casts the shadow blended in. It is a part, as `sun_shadow_factor` is.
 fn light_shadow_factor(
     first: u32,
     relative: vec3f,
@@ -1209,14 +1227,39 @@ fn light_shadow_factor(
     tint_shadow: bool,
 ) -> vec3f {
     let lit = light_shadow(first, relative, mesh_normal, face_normal, to_light, gap);
-    if !tint_shadow || !shadow_tint_active() {
-        return vec3f(lit);
+#ifdef OBJECT_PARTS
+    if tint_shadow && shadow_tint_active() {
+        return tinted_light(lit, light_tint(first, relative, mesh_normal, face_normal, to_light, gap));
     }
-    return tinted_light(lit, light_tint(first, relative, mesh_normal, face_normal, to_light, gap));
+#endif
+    return vec3f(lit);
 }
+
+/// A point or spot light's shadow color, as `light_shadow_factor` gives it, in the builds that
+/// `sun_shadow_color` names.
+fn light_shadow_color(
+    first: u32,
+    relative: vec3f,
+    mesh_normal: vec3f,
+    face_normal: vec3f,
+    to_light: vec3f,
+    gap: f32,
+    tint_shadow: bool,
+) -> vec3f {
+#ifdef SHADOW_TINT
+#ifndef TRANSMISSION
+#ifndef PARALLAX
+    return light_shadow_factor(first, relative, mesh_normal, face_normal, to_light, gap, tint_shadow);
+#else
+    return vec3f(light_shadow(first, relative, mesh_normal, face_normal, to_light, gap));
 #endif
+#else
+    return vec3f(light_shadow(first, relative, mesh_normal, face_normal, to_light, gap));
 #endif
+#else
+    return vec3f(light_shadow(first, relative, mesh_normal, face_normal, to_light, gap));
 #endif
+}
 
 #ifdef SUN_JOIN
 /// The taps of the wide disc that searches for the casters of a soft lamp shadow: twelve places

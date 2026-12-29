@@ -307,6 +307,11 @@ function drawingParts(prefix: string, drawing: string): EnginePart[] {
 		// The code that puts the soft edges of the sun's shadow into the shaders, for either path. It
 		// loads with the first light that casts shadows and has an angular size.
 		{ name: `${prefix}-sun-joiner.js`, module: 'gpu/sun-joiner.ts', loadedBy: webgpu },
+		// The code that puts the parts that few scenes draw into the shaders, such as wetness. It
+		// loads with the first material or fog that draws one.
+		{ name: `${prefix}-part-joiner.js`, module: 'gpu/part-joiner.ts', loadedBy: webgpu },
+		// How both of them read a shader's text.
+		{ name: `${prefix}-shader-text.js`, module: 'gpu/shader-text.ts', loadedBy: webgpu },
 		// The digests of the drawn lists load with the renderer only for a page whose test switch
 		// asks for them.
 		{

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'bun:test';
 import { OP_CREATE_COMPUTE_PIPELINE, OP_CREATE_RENDER_PIPELINE } from '../generated/gpu';
 import {
 	EarlyBuilds,
-	listsSoftSun,
+	lateCodeOf,
 	operandsAfterId,
 	PIPELINE_LIST_LIMIT,
 	PipelineListing,
@@ -46,16 +46,17 @@ describe('the pipeline listing', () => {
 		]);
 	});
 
-	it('marks a start whose sun drew soft edges, apart from an operand of the same value', () => {
-		const listed = (permutation: number, softSun: boolean) => {
+	it('marks the code that the shaders took on first use, apart from an operand of its value', () => {
+		const listed = (permutation: number, lateCode?: number) => {
 			const listing = new PipelineListing();
 			listing.add(COMPUTE, command(9, 4, permutation), 0);
-			return listing.take(softSun)?.list as Uint32Array;
+			return listing.take(lateCode)?.list as Uint32Array;
 		};
-		expect(listsSoftSun(listed(6, true))).toBe(true);
-		expect(listsSoftSun(listed(0xff, true))).toBe(true);
-		expect(listsSoftSun(listed(6, false))).toBe(false);
-		expect(listsSoftSun(listed(0xff, false))).toBe(false);
+		expect(lateCodeOf(listed(6, 1))).toBe(1);
+		expect(lateCodeOf(listed(0xff, 0x7f))).toBe(0x7f);
+		expect(lateCodeOf(listed(6))).toBe(0);
+		expect(lateCodeOf(listed(6, 0))).toBe(0);
+		expect(lateCodeOf(listed(0xff01))).toBe(0);
 	});
 
 	it('reads the operands at the command place in a longer list', () => {

@@ -10,7 +10,7 @@ Light through stained glass, a colored filter or thin cloth keeps its color, so 
 
 ## Rule
 
-- A material without `shadowTransmission` casts the gray shadow that it casts today, and a scene whose live materials have no tint color draws no tint pass and holds no tint map; its shadow sampling stays scalar, with a small fixed branch cost measured below.
+- A material without `shadowTransmission` casts the gray shadow that it casts today, and a scene whose live materials have no tint color draws no tint pass and holds no tint map; its shaders hold no code of the tint, so it pays nothing.
 - A color tints each channel of the direct light that the shadow hides: `lit + (1 - lit) * tint`, with `lit` the shadow's visibility. Black leaves the shadow unchanged.
 - The material's `thickness`, `attenuationColor` and `attenuationDistance` absorb part of the transmitted color by Beer's law, as for transmission.
 - Sun cascades and the shadow atlas's tiles carry the tint on WebGPU, compatibility mode and WebGL2, including the Low preset's cascades and its spot-light tiles.
@@ -30,7 +30,7 @@ GPU time of a page of 40 casters under one sun, with every caster's material swi
 
 The CPU's own work changed by under 0.02 ms on the WebGPU runs. WebGL2 at Medium and High is not judged: the GPU's clock changed between the two sides. Other devices are not measured.
 
-GPU time of the benchmark scenes without a tint, against the same engine without this feature, on the same Mac:
+A first form kept the tint's branch in every lit shader. GPU time of the benchmark scenes without a tint in that form, against the same engine without this feature, on the same Mac:
 
 | Scene and preset | Before | After | Change | Noise |
 | --- | --- | --- | --- | --- |
@@ -39,9 +39,9 @@ GPU time of the benchmark scenes without a tint, against the same engine without
 | s4, High | 5.34 ms | 5.67 ms | +6.9% | 1.9% |
 | s6, High | 11.28 ms | 11.23 ms | +0.4% | 1.6% |
 
-The GPU check called each of these the same. Three of the four changes are above their noise, so the fixed branch has a cost.
+The GPU check called each of these the same. Three of the four changes are above their noise, so the fixed branch had a cost, and the branch went. The sampling code now joins the shaders on first use, and no run measures the scenes since.
 
-The clouds and the far hills shade the tinted light since these runs, which adds two reads of a value that the shadow already has. No run measures that change.
+The clouds and the far hills shade the tinted light since the first table's runs, which adds two reads of a value that the shadow already has. No run measures that change.
 
 How the data was produced: the first table comes from the page `tests/pages/colored-shadow-cost.ts`, run with `NULL3D_COLORED_SHADOW_COST=1`. The second comes from four rounds of `bun run bench:gpu-check --measure`.
 
@@ -57,7 +57,7 @@ A decal material omits `shadowTransmission` from its values: a development build
 
 The caster layout keeps each unmasked caster's material id while tints are on: its instance record names the material whose transmitted color the tint shader reads, where the depth pass alone uses one material id for every unmasked caster. A changed tint is consumed before the frame plans its shadows, so a held cascade or tile draws the new color in the same frame rather than one frame late. Changing the tint writes three floats into the row without allocating: the old and new colors are compared in place before the copy.
 
-The sampling branch is in every lit shader instead of a join on first use: it adds the small fixed cost of the second table to scenes without a tint color.
+The sampling code joins the shaders with the first material that has a tint color ([D-566](D-566-shader-parts-on-first-use.md)). A branch in every lit shader was rejected: scenes without a tint paid for it.
 
 The receiver side reuses frame binding 15, the copy of the opaque color that screen-space reflections and transmission read. The WGSL declaration moved to `null3d::opaque_copy`, so refraction, screen-space reflections and shadows share one declaration instead of colliding. The camera's opaque pass binds the tint map there when tints are on, and the fourth filter value of the `ShadowTiles` uniform, which holds a soft lamp's taps, carries the flag of an active tint as a half step past that whole number: with the flag off, or for blended and weighted materials, shadow sampling stays scalar. A one-by-one blank array leaves the binding valid when no copy exists.
 
@@ -87,5 +87,5 @@ Rejected options:
 - A material row holds one more `vec4f`, on every GPU path.
 - While a tint is live, the shadow maps draw their casters twice, and the tint map takes a layer of up to 1,024 texels a side for each cascade and tile: 112 MiB at the most layers that Ultra allows.
 - Screen-space reflections stop in the frames that draw a tint.
-- The tint's caster shaders load on first use, so a page without a tint downloads none of them.
+- The tint's caster shaders load on first use, so a page without a tint downloads none of them. A custom material that casts shadows compiles more builds, for its tinted casters: one for each of its opaque caster builds.
 - A feature that needs the opaque copy in the camera's opaque pass has to share its binding with the tint map.

@@ -30,7 +30,7 @@ import type { MemoryViews, ViewHolder } from '../../shared/memory-views';
 import { AheadCreations, AheadWaits } from '../ahead-waits';
 import { newBuildTimes, newBuildVersions } from '../build-times';
 import { type DeviceShaderSet, NEW_WGSL_REFUSED } from '../device-shaders';
-import { EarlyBuilds, type ListedPipelines, listsSoftSun, PipelineListing } from '../early-builds';
+import { EarlyBuilds, type ListedPipelines, lateCodeOf, PipelineListing } from '../early-builds';
 import { JOINED_SHADER, JoinedBuilds } from '../effect-join';
 import {
 	CLOUD_FIELD_WORD,
@@ -39,12 +39,12 @@ import {
 	LIGHT_BUFFER_WORD,
 } from '../environment-words';
 import { floatOfBits } from '../float-bits';
+import { drawsColor, LATE_REFUSED, LateCode } from '../late-code';
 import { GpuMemory, textureBytes } from '../memory';
 import { pipelineName } from '../pipeline-name';
 import type { ReadSink } from '../readback';
 import { STUCK_BUILD_MS } from '../running-builds';
 import { ShaderLoadError } from '../shader-load-error';
-import { readsSun, SOFT_REFUSED, SunJoin } from '../sun-join';
 import {
 	MissingVariantError,
 	reportMissingVariant,
@@ -644,9 +644,9 @@ export class WebGL2Backend implements ViewHolder {
 	readonly joins: JoinedBuilds;
 	/** The pipelines that can never be built, by id, until the frame replay reports them. */
 	readonly lostBuilds: number[] = [];
-	/** The soft edges of the sun's shadow, which the shaders of lit programs take when a light asks. */
-	private readonly sunJoin: SunJoin;
-	/** True once a frame has drawn: a new program then waits for no code of the soft edges. */
+	/** The code that the shaders of the scene's objects take on first use, as when a light asks. */
+	private readonly late: LateCode;
+	/** True once a frame has drawn: a new program then waits for no code that loads on first use. */
 	private firstDrawn = false;
 	/** True once a list has replayed, after which no frame waits for a joined shader's compile. */
 	private replayed = false;
@@ -908,9 +908,15 @@ export class WebGL2Backend implements ViewHolder {
 		this.copyTemplate = mipmapTemplate(shaders, 'copy');
 		this.scaleTemplate = mipmapTemplate(shaders, 'scale');
 		this.images = images ?? new ImageTable();
-		this.sunJoin = new SunJoin('glsl', this.images.preloads, () =>
-			Promise.all([import('../sun-joiner'), import('../../generated/shaders-sun-join-glsl')]),
-		);
+		this.late = new LateCode('glsl', this.images.preloads, {
+			soft: () =>
+				Promise.all([import('../sun-joiner'), import('../../generated/shaders-sun-join-glsl')]),
+			parts: () =>
+				Promise.all([
+					import('../part-joiner'),
+					import('../../generated/shaders-object-parts-glsl'),
+				]),
+		});
 		this.ownsImages = !images;
 		this.joins = new JoinedBuilds(this.images.shaders);
 		this.multiDraw = multiDraw ? gl.getExtension('WEBGL_multi_draw') : null;
@@ -1181,7 +1187,7 @@ export class WebGL2Backend implements ViewHolder {
 	 */
 	get building(): boolean {
 		if (DEV && this.images.replaced.length > 0) this.swapReplaced();
-		if (!this.holdBuilds && this.sunJoin.arrived()) this.swapHardEdged();
+		if (!this.holdBuilds && this.late.arrived()) this.renewPrograms();
 		if (this.swapsPending > 0) this.finishSwaps();
 		if (this.parked.size > 0 && !this.holdBuilds) this.unpark();
 		if (this.forPlay.length > 0 && this.firstDrawn && !this.holdBuilds) this.compileForPlay();
@@ -1482,12 +1488,12 @@ export class WebGL2Backend implements ViewHolder {
 			// The builds of a shader that an edit has replaced load no more.
 			if (defined === this.templates[template] && !this.buildsReady(template, permutation, role))
 				return false;
-			const program = createProgram(this.gl, defined, permutation, role, true, this.sunJoin);
+			const program = createProgram(this.gl, defined, permutation, role, true, this.late);
 			program.background = true;
 			if (this.queue.background) this.queue.add(program);
 			this.swapping.set(key, { program, relinked: false, refusal });
 		} catch (error) {
-			if (refusal === SOFT_REFUSED && error instanceof MissingVariantError)
+			if (refusal === LATE_REFUSED && error instanceof MissingVariantError)
 				reportMissingVariant(pipelineName(template, permutation), error.word);
 			else this.refuseSwap(key, refusal, messageOf(error));
 		}
@@ -1496,12 +1502,12 @@ export class WebGL2Backend implements ViewHolder {
 
 	/**
 	 * Says why the program at `key` stays in place of a new one. When an edited shader failed, the
-	 * program takes the soft edges that arrived meanwhile.
+	 * program takes the code that arrived meanwhile.
 	 */
 	private refuseSwap(key: string, refusal: string, reason: string): void {
 		console.error(`${refusal}: ${reason}`);
 		const held = this.programs.get(key);
-		if (DEV && refusal === NEW_WGSL_REFUSED && this.sunJoin.ready && held) this.soften(key, held);
+		if (DEV && refusal === NEW_WGSL_REFUSED && held) this.renew(key, held);
 	}
 
 	/**
@@ -1526,30 +1532,31 @@ export class WebGL2Backend implements ViewHolder {
 		}
 	}
 
-	/** Compiles each program with hard shadow edges again once the code of the soft edges has arrived. */
-	private swapHardEdged(): void {
-		for (const [key, held] of this.programs) this.soften(key, held);
+	/** Compiles each program again that takes code that has arrived since it was made. */
+	private renewPrograms(): void {
+		for (const [key, held] of this.programs) this.renew(key, held);
 	}
 
 	/**
-	 * Compiles the program `held` at `key` again with soft edges if its own are hard, as
+	 * Compiles the program `held` at `key` again if the code that has arrived changes its shader, as
 	 * `swapReplaced` does for a new shader, and from the shader that it has now. A program that still
-	 * waits for its turn has compiled nothing yet, so it takes the soft edges in place, unless an edited
+	 * waits for its turn has compiled nothing yet, so it takes the code in place, unless an edited
 	 * shader's program is there to take over from it, which is made again in its turn.
 	 */
-	private soften(key: string, held: Program): void {
+	private renew(key: string, held: Program): void {
 		const [owner, permutation, role] = key.split(' ');
 		const newest = this.templates[Number(owner)];
 		// A program that stands in for a missing build reads nothing.
-		if (!newest || !readsSun(Number(permutation)) || held.objects?.refused) return;
-		// The program of a surface that takes the clouds' shadows alone read none until now, so it
-		// needs another build.
-		const soft = role === 'clouds' ? undefined : this.sunJoin.glsl(held.source);
-		if (soft === held.source) return;
+		if (!newest || !drawsColor(Number(permutation)) || held.objects?.refused) return;
+		// The program of a surface that takes the clouds' shadows alone draws another build until the
+		// code of the soft edges arrives.
+		const scatters = held.defined?.scatters;
+		const source = role === 'clouds' ? undefined : this.late.glsl(held.picked, { scatters });
+		if (source === held.source) return;
 		const edit = this.swapping.get(key) ?? this.swapsToBuild.get(key);
 		if (edit) this.swap(key, { refusal: edit.refusal, defined: newest });
-		else if (soft && held.waiting) held.source = soft;
-		else this.swap(key, { refusal: SOFT_REFUSED, defined: held.defined ?? newest });
+		else if (source && held.waiting) held.source = source;
+		else this.swap(key, { refusal: LATE_REFUSED, defined: held.defined ?? newest });
 	}
 
 	/** Asks for a program that takes the place of the one at `key`, and drops an earlier one. */
@@ -1605,12 +1612,12 @@ export class WebGL2Backend implements ViewHolder {
 	 * template whose build for it is loaded, or a custom material's whose shader arrived, which it
 	 * defines at its first use, once the set of its builds that holds the build has arrived too. A
 	 * group's or a fold's shader is joined then too, once its host's file has arrived. Before the
-	 * first frame, a pipeline that reads the sun's shadow waits for the code of its soft edges,
-	 * unless its program was made before a light asked for them: a frame that was prepared then
-	 * would skip the pipeline's draws.
+	 * first frame, a pipeline waits for the code that its shader takes on first use, unless its
+	 * program was made before the scene asked for that code: a frame that was prepared then would
+	 * skip the pipeline's draws.
 	 */
 	private templateReady(template: number, permutation: number, role: ProgramRole): boolean {
-		if (!this.firstDrawn && readsSun(permutation) && this.sunJoin.waits()) {
+		if (!this.firstDrawn && this.late.waits(permutation)) {
 			const made = this.programs.get(programKey(template, permutation, role));
 			if (!made || made.early) return false;
 		}
@@ -1621,6 +1628,7 @@ export class WebGL2Backend implements ViewHolder {
 			defined = customTemplate(shader);
 			this.templates[template] = defined;
 		}
+		if (defined.scatters && !this.late.partsReady()) return false;
 		if (!this.buildsReady(template, permutation, role)) return false;
 		const build = buildPermutation(defined, permutation);
 		return this.moreShaders?.ready(defined.shader, build, 'glsl') ?? true;
@@ -1632,7 +1640,7 @@ export class WebGL2Backend implements ViewHolder {
 	 */
 	private buildsReady(template: number, permutation: number, role: ProgramRole): boolean {
 		const defined = this.templates[template] as GlslTemplate;
-		const first = this.sunJoin.buildOf(permutation, role === 'clouds');
+		const first = this.late.buildOf(permutation, role === 'clouds');
 		const ready = (word: number) =>
 			this.images.buildsReady(template, buildPermutation(defined, word), 'glsl');
 		const own = ready(permutation);
@@ -1688,7 +1696,7 @@ export class WebGL2Backend implements ViewHolder {
 	 */
 	buildEarly(list: Uint32Array): void {
 		this.early?.stop();
-		if (listsSoftSun(list)) this.sunJoin.want();
+		this.late.want(lateCodeOf(list));
 		this.early = new EarlyBuilds<never>(list, (op, operands) => {
 			const template = operands[1] as number;
 			const permutation = operands[2] as number;
@@ -1720,7 +1728,7 @@ export class WebGL2Backend implements ViewHolder {
 		if (this.programs.has(key)) return;
 		const glsl = this.need(this.templates, template, 'render pipeline template');
 		const waits = this.queue.background;
-		const program = createProgram(this.gl, glsl, permutation, role, waits, this.sunJoin);
+		const program = createProgram(this.gl, glsl, permutation, role, waits, this.late);
 		program.early = early;
 		if (glsl.meshPrepass) program.objects = { template, permutation, refused: false };
 		if (waits) this.queue.add(program);
@@ -1738,7 +1746,7 @@ export class WebGL2Backend implements ViewHolder {
 		this.firstDrawn = true;
 		for (const program of this.programs.values())
 			if (program.early === 'listed' && program.waiting) this.deleteProgram(program);
-		return this.listing.take(this.sunJoin.asked);
+		return this.listing.take(this.late.asked);
 	}
 
 	/**
@@ -2386,7 +2394,7 @@ export class WebGL2Backend implements ViewHolder {
 				: background && glsl.objects === true && !joins;
 			const linking = performance.now();
 			try {
-				program = createProgram(this.gl, glsl, permutation, role, waits, this.sunJoin);
+				program = createProgram(this.gl, glsl, permutation, role, waits, this.late);
 			} catch (error) {
 				// A pipeline whose word the loaded set lacks skips its draws, as one the driver
 				// refused twice does. A joined shader's effects fall back to a pass each.

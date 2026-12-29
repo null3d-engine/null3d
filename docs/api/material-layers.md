@@ -181,14 +181,14 @@ Give `subsurfaceRadius` when you create the material, even as 0, to change it la
 - A blur narrower than a pixel draws nothing, so distant objects cost nothing more.
 - The glTF loader reads the draft `KHR_materials_volume_scatter`: each channel spreads `attenuationDistance` times its `multiscatterColor`. See [Assets](assets.md).
 
-The lookup's shader builds load on first use, the first time a scattering material draws where the blur is off. A page that draws no scattering material there loads none of them, and its standard material's shaders carry no lookup code. The blur's skin pass and its steps load on first use too. To load either before the first frame, list `'subsurface_lookup'` or `'subsurface'` in `createEngine`'s `preload` option.
+The lookup's code loads on first use, the first time a scattering material draws where the blur is off, and joins the standard material's shaders. A page that draws no scattering material there downloads none of it, and its shaders carry no lookup code. The blur's skin pass and its steps load on first use too. To load those before the first frame, list `'subsurface'` in `createEngine`'s `preload` option.
 
 <details>
 <summary>Technical details: what light under the surface costs</summary>
 
 While the blur draws, the objects with a radius draw a second time, in a skin pass that shades their diffuse light into a target of their own. Two full-screen steps then blur it across and down. Each reads its taps only at skin pixels whose blur covers a pixel or more, and every other pixel reads one texel. The targets take 36 bytes per pixel of the render size.
 
-The lookup adds no pass, target, texture or permutation bit. Its builds are separate shader files that load on first use for a page that draws a scattering material where the blur is off; a page without one downloads none, and its standard material's shader carries no lookup code. At a pixel of a scattering material whose surface curves, the lookup replaces each direct light's diffuse cosine by the pre-integrated response of each channel, and reads no texture. A flat pixel skips it. The blur applies no screen-space step at 0 taps, so no other cost of its own remains.
+The lookup adds no pass, target, texture or permutation bit. Its code loads on first use for a page that draws a scattering material where the blur is off. At a pixel of a scattering material whose surface curves, the lookup replaces each direct light's diffuse cosine by the pre-integrated response of each channel, and reads no texture. A flat pixel skips it. The blur applies no screen-space step at 0 taps, so no other cost of its own remains.
 
 </details>
 

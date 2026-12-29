@@ -2514,6 +2514,42 @@ describe('materials.decal', () => {
 		materials.decal();
 		expect(asked).toEqual([['decals']]);
 	});
+
+	test('asks for each part of the shaders with the first material that draws it', () => {
+		const asked: string[] = [];
+		const preloads = new ShaderPreloads((features) => asked.push(...features));
+		const { core } = fakeCore();
+		const materials = new Materials(core, new ShaderTemplates(), preloads);
+		const stone = materials.standard({ hexTiling: false, wetness: { amount: 0, porosity: 1 } });
+		stone.set({ hexTiling: { strength: 0 }, roughness: 0.5 });
+		expect(asked).toEqual([]);
+		stone.set({ wetness: { amount: 0, waterLevel: 0 } });
+		expect(asked).toEqual(['wetness']);
+		stone.set({ hexTiling: true, wetness: { amount: 1 } });
+		expect(asked).toEqual(['wetness', 'hex_tiling']);
+		materials.standard({ hexTiling: { strength: 0.5 }, wetness: { amount: 0.5 } });
+		materials.standard({ surfaceMasks: { texture: texture(9) } });
+		expect(asked).toEqual(['wetness', 'hex_tiling', 'surface_masks']);
+	});
+
+	test('asks for the colored shadows with the first tint, whichever call gives it', () => {
+		type Tinted = ReturnType<Materials['standard']>;
+		const calls: Readonly<Record<string, (glass: Tinted) => void>> = {
+			set: (glass) => glass.set({ shadowTransmission: 0xff0000 }),
+			'setUniform with a number': (glass) => glass.setUniform('shadowTransmission', 0xff0000),
+			'setUniform with a color': (glass) => glass.setUniform('shadowTransmission', [1, 0, 0]),
+			'a property animation': (glass) => glass.writeUniform('shadowTransmission', [1, 0, 0]),
+		};
+		for (const [name, tint] of Object.entries(calls)) {
+			const asked: string[] = [];
+			const preloads = new ShaderPreloads((features) => asked.push(...features));
+			const materials = new Materials(fakeCore().core, new ShaderTemplates(), preloads);
+			const glass = materials.standard({ roughness: 0.5 });
+			expect(asked, name).toEqual([]);
+			tint(glass);
+			expect(asked, name).toEqual(['shadow_tint']);
+		}
+	});
 });
 
 describe('hot updates of a custom material', () => {

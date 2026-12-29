@@ -21,14 +21,14 @@ export function operandsAfterId(op: number): number {
 export const PIPELINE_LIST_LIMIT = 512;
 
 /**
- * The last word of a pipeline list from a start whose sun drew soft edges. No command has this op,
- * so the builds of the list end there.
+ * The last word of a pipeline list from a start whose shaders took code on first use, plus the bits
+ * that name the code (`LateCode.asked`). No command has such an op, so the list's builds end there.
  */
-const SOFT_SUN = 0xff;
+const LATE_CODE = 0xff00;
 
 /**
  * The place in `list` after its last whole create command. A list that a thread wrote ends there, or
- * one word later when its sun drew soft edges.
+ * one word later when its shaders took code on first use.
  */
 export function commandsEnd(list: ArrayLike<number>): number {
 	let end = 0;
@@ -42,10 +42,13 @@ export function commandsEnd(list: ArrayLike<number>): number {
 	return end;
 }
 
-/** True when `list` comes from a start whose sun drew soft edges. */
-export function listsSoftSun(list: ArrayLike<number>): boolean {
+/** The bits of the code that the shaders of `list`'s start took on first use, or 0 for none. */
+export function lateCodeOf(list: ArrayLike<number>): number {
 	const end = commandsEnd(list);
-	return end > 0 && end === list.length - 1 && list[end] === SOFT_SUN;
+	const last = list[end] ?? 0;
+	return end > 0 && end === list.length - 1 && last > LATE_CODE && last <= LATE_CODE + 0xff
+		? last - LATE_CODE
+		: 0;
 }
 
 /** The pipelines that a device built up to and including the first frame that it drew. */
@@ -84,14 +87,14 @@ export class PipelineListing {
 	}
 
 	/**
-	 * Ends the listing and returns what it listed, or undefined after the first call. `softSun` says
-	 * that the sun drew soft edges.
+	 * Ends the listing and returns what it listed, or undefined after the first call. `lateCode`
+	 * holds the bits of the code that the shaders took on first use.
 	 */
-	take(softSun = false): ListedPipelines | undefined {
+	take(lateCode = 0): ListedPipelines | undefined {
 		const listed = this.words;
 		if (!listed) return undefined;
 		const pipelines = this.keys.size;
-		if (softSun && listed.length > 0) listed.push(SOFT_SUN);
+		if (lateCode > 0 && listed.length > 0) listed.push(LATE_CODE + lateCode);
 		this.words = undefined;
 		this.keys.clear();
 		return { pipelines, list: listed.length > 0 ? Uint32Array.from(listed) : undefined };

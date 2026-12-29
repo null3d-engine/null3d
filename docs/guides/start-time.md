@@ -375,7 +375,7 @@ A model that appears after the first frame draws once its pipelines are built, o
 
 On such a phone, a `scene.warmUp()` after the first frame waits for every program in the queue, not only for the ones that its objects need. The queue also holds the programs of hidden objects that the scene created before, and they compile first. While the frames draw, the queue compiles one program before each frame, and a warm-up does not speed it up. Each program takes about 0.35 to 0.8 seconds on a Pixel 9. So 10 hidden programs take some 5 seconds, and 250 take well over a minute. `engine.settled` waits for the same queue, so a loading screen that awaits it waits for the programs of hidden objects too. So start a warm-up for a later area well before the player gets there, or create fewer hidden objects up front.
 
-The queue also builds a program again when its shader changes in play, as when a light first takes an `angularSize` or the first clouds cast shadows. The old program draws until the new one is ready, so nothing disappears and no frame waits for more than one compile. The objects in view change first.
+The queue also builds a program again when its shader changes in play, as when a light first takes an `angularSize`, the first clouds cast shadows or a first material gets wet. The old program draws until the new one is ready, so nothing disappears and no frame waits for more than one compile. The objects in view change first.
 
 The same holds for work that the first view does not need. Light maps that a scene can draw without, such as a sky's environment, need not be awaited: hand them over when they land. Make a map that only one mode of the page uses, such as a studio's room light, when that mode is first picked.
 
@@ -445,7 +445,7 @@ On a Mac with an M3 Max, the Island demo's 154 programs at Low took about 38 sec
 | `blending: 'weighted'` | A program that writes the weighted layer |
 | `transmission`, `diffuseTransmission` | A program for each |
 | A clear coat, a sheen, iridescence or anisotropy | One program for all four |
-| `subsurfaceRadius` | On High and Ultra, a second program, which draws the light under the surface. On Low and Medium, the lookup's own programs, which load the first time such a material draws there |
+| `subsurfaceRadius` | On High and Ultra, a second program, which draws the light under the surface. On Low and Medium, a program with the lookup, whose code loads the first time such a material draws there |
 | `receiveShadows` | While a light casts shadows, a program for the lit objects that take them, and one for those that do not |
 | `castShadows` | Depth programs that the solid casters share, and others for cut-out casters, with and without a base color map |
 | Rectangle and tube lights | Another program for each standard lit surface of the scene, from the first such light on |

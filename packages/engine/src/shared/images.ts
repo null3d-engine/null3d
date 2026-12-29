@@ -193,6 +193,23 @@ export const GENERATORS_PRELOAD = 'environment-generator';
  */
 export const SUN_JOIN_PRELOAD = 'sun-join';
 
+/**
+ * The names that ask the thread that draws for the parts of the objects' shaders that few scenes
+ * draw, among the features to preload. Each part's bit in a stored pipeline list follows its place
+ * here (`gpu/late-code.ts`).
+ */
+export const SHADER_PARTS = [
+	'shadow_tint',
+	'wetness',
+	'surface_masks',
+	'hex_tiling',
+	'sky_fog',
+	'probe_grid',
+] as const;
+
+/** A part of the objects' shaders that a scene asks for. */
+export type ShaderPart = (typeof SHADER_PARTS)[number];
+
 /** The images, texture generators and custom materials' shaders that the thread that draws holds. */
 export class ImageTable {
 	private readonly images = new Map<number, ImageBitmap>();

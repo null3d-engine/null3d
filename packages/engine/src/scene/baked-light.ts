@@ -34,14 +34,8 @@ import type { CheckMode } from '../errors/checks';
 import type { EngineWarning, WarningCode } from '../errors/warnings';
 import { FILE_LIMITS } from './file-limits';
 import { halfToFloat, toHalfFloat } from './half-float';
-import {
-	FEWEST_PROBES,
-	LightProbeGridData,
-	MOST_PROBES,
-	PROBE_FLOATS,
-	type ProbeCounts,
-	skyFloats,
-} from './light-probes';
+import { FEWEST_PROBES, LightProbeGridData, PROBE_FLOATS, skyFloats } from './light-probes';
+import { MOST_PROBES, type ProbeCounts } from './probe-grid';
 import type { Texture, Textures } from './textures';
 
 export {

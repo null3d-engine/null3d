@@ -16,22 +16,19 @@ import {
 	type LightProbeGridData,
 	l1Irradiance,
 	lampIrradiance,
-	MOST_PROBES,
 	materialEmissive,
 	PROBE_CHANNELS,
 	PROBE_FLOATS,
-	type ProbeCounts,
 	type ProbeLamp,
 	packProbes,
 	probeLamp,
 	probeLayout,
-	SceneLightProbeGrid,
 	sampleGrid,
 	targetMaterial,
-	VOLUME_TEXELS,
 } from './light-probes';
 import { LIGHTING_MESH } from './lighting-roles';
 import type { CoreMemory } from './memory';
+import { MOST_PROBES, type ProbeCounts, SceneLightProbeGrid, VOLUME_TEXELS } from './probe-grid';
 import type { QueryTarget, RaycastBatchHits } from './queries';
 import type { Material } from './resources';
 import type { Light, Scene } from './scene';

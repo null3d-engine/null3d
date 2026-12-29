@@ -984,22 +984,27 @@ function runShaderBuild(root: string, extra: readonly string[] = [], cache?: Com
 	if (status !== 0) throw new Error('the shader build failed; its output is above');
 }
 
-/** The files that decide whether the soft edges of the sun's shadow fit a set of shaders. */
-const SUN_JOIN_SOURCES = ['packages/engine/src/gpu/sun-joiner.ts', 'tools/lib/sun-join-check.ts'];
+/** The files that decide whether the code on first use fits a set of shaders. */
+const LATE_CODE_SOURCES = [
+	'packages/engine/src/gpu/part-joiner.ts',
+	'packages/engine/src/gpu/shader-text.ts',
+	'packages/engine/src/gpu/sun-joiner.ts',
+	'tools/lib/late-code-check.ts',
+];
 
 /**
- * Stops the build when the soft edges of the sun's shadow do not fit the shaders in place
- * (`sun-join-check.ts`), which must match their sources. A check that passed leaves a note in the
- * shared cache, so it runs again only after a change of the shaders or of the code that joins the
- * edges. A run that takes the modules from the build job leaves the check to that job. The check
+ * Stops the build when the soft edges of shadows or the parts that load on first use do not fit
+ * the shaders in place (`late-code-check.ts`), which must match their sources. A check that passed leaves a note in the
+ * shared cache, so it runs again only after a change of the shaders or of the code that joins
+ * them. A run that takes the modules from the build job leaves the check to that job. The check
  * runs apart, because what it reads of the modules stays in memory until its process ends.
  */
-export function checkSunJoin(root: string): void {
+export function checkLateCode(root: string): void {
 	if (freshShadersRequired()) return;
-	const sources = SUN_JOIN_SOURCES.map((file) => readFileSync(join(root, file)));
-	const passed = join(cacheRoot(), 'sun-join-checks', hashOf(inputHash(root), ...sources));
+	const sources = LATE_CODE_SOURCES.map((file) => readFileSync(join(root, file)));
+	const passed = join(cacheRoot(), 'late-code-checks', hashOf(inputHash(root), ...sources));
 	if (existsSync(passed)) return;
-	const check = join(import.meta.dirname, 'sun-join-check.ts');
+	const check = join(import.meta.dirname, 'late-code-check.ts');
 	const { status, error } = spawnSync(process.execPath, [check, join(root, MODULE_DIR)], {
 		cwd: root,
 		stdio: ['ignore', 2, 2],
@@ -1007,7 +1012,7 @@ export function checkSunJoin(root: string): void {
 	if (error) throw new Error(`could not run ${check} (${error.message})`);
 	if (status !== 0)
 		throw new Error(
-			"the soft edges of the sun's shadow do not fit the shaders; the output is above",
+			'the code that loads on first use does not fit the shaders; the output is above',
 		);
 	mkdirSync(dirname(passed), { recursive: true });
 	writeFileSync(passed, '');

@@ -264,10 +264,10 @@ import type { CustomShader } from '../../shared/images';
 import type { LeftOutPart } from '../../shared/left-out';
 import type { BuildQueue } from '../build-queue';
 import { debugShader } from '../debug-shaders';
+import { cloudsOnly, type LateCode } from '../late-code';
 import { LINE_VERTICES } from '../line-vertices';
 import { PARTICLE_RECORDS } from '../particle-records';
 import { pipelineName } from '../pipeline-name';
-import { cloudsOnly, type SunJoin } from '../sun-join';
 import {
 	listedWord,
 	MissingVariantError,
@@ -315,6 +315,8 @@ export interface RenderTemplate {
 	readonly shader: ShaderVariants;
 	/** The render pipeline of the shader that the template draws with. */
 	readonly pipeline: string;
+	/** True for a template whose shaders take the `scatter` part (`gpu/part-joiner.ts`). */
+	readonly scatters?: boolean;
 	/** The bind group layout of each group, by layout id, from group 0 on. */
 	readonly layouts: readonly number[];
 	/**
@@ -890,7 +892,7 @@ export class Pipelines {
 	constructor(
 		private readonly device: GPUDevice,
 		shaders: DeviceShaders,
-		private readonly sunJoin?: SunJoin,
+		private readonly late?: LateCode,
 		private readonly leftOut: readonly LeftOutPart[] = [],
 	) {
 		const fragment = GPUShaderStage.FRAGMENT;
@@ -1595,7 +1597,7 @@ export class Pipelines {
 		}
 		for (const [id, label, shader, meshLocations, layouts] of [
 			[TEMPLATE_INSTANCED_LIT, 'lit', shaders.lit, [0, 1], [LAYOUT_FRAME]],
-			[TEMPLATE_INSTANCED_LIT_LOOKUP, 'lit lookup', shaders.lit_lookup, [0, 1], [LAYOUT_FRAME]],
+			[TEMPLATE_INSTANCED_LIT_LOOKUP, 'lit lookup', shaders.lit, [0, 1], [LAYOUT_FRAME]],
 			[TEMPLATE_INSTANCED_UNLIT, 'unlit', shaders.unlit, [0], [LAYOUT_FRAME]],
 			[TEMPLATE_INSTANCED_TEXCOORDS, 'texcoords', shaders.texcoords, [0, 2], [LAYOUT_FRAME]],
 			[
@@ -1615,7 +1617,7 @@ export class Pipelines {
 			[
 				TEMPLATE_INSTANCED_STANDARD_MAPS_LOOKUP,
 				'standard maps lookup',
-				shaders.standard_maps_lookup,
+				shaders.standard_maps,
 				[0, 1, 2, 3],
 				[LAYOUT_FRAME, LAYOUT_MATERIAL_MAPS],
 			],
@@ -1713,6 +1715,8 @@ export class Pipelines {
 				label: `mesh ${label}`,
 				shader,
 				pipeline: 'main',
+				scatters:
+					id === TEMPLATE_INSTANCED_LIT_LOOKUP || id === TEMPLATE_INSTANCED_STANDARD_MAPS_LOOKUP,
 				layouts,
 				meshLocations,
 				vertexBuffers: INSTANCE_BUFFERS,
@@ -2604,6 +2608,25 @@ export class Pipelines {
 	}
 
 	/**
+	 * The shader of a pipeline of render template `template`, with the code on first use that has
+	 * arrived: the same object until more arrives. Throws a `MissingVariantError` when the template
+	 * has no build for `permutation`.
+	 */
+	shaderOf(template: number, permutation: number, stateFlags: number): WgslShader {
+		const t = this.templates[template];
+		if (!t) throw new Error(`unknown render template ${template}`);
+		const clouds = cloudsOnly(permutation, stateFlags);
+		const build = this.buildWord(template, this.late?.buildOf(permutation, clouds) ?? permutation);
+		const picked = variantFor(t.shader, build, 'wgsl')?.wgsl;
+		if (!picked)
+			throw new MissingVariantError(
+				listedWord(build),
+				`render template ${template}: ${missingVariant(build)}`,
+			);
+		return this.late?.wgsl(picked, { clouds, scatters: t.scatters }) ?? picked;
+	}
+
+	/**
 	 * How to build a render pipeline of a template, in the shader variant that its permutation bits
 	 * pick, for meshes of a vertex format where the template draws meshes. Without a color format it
 	 * draws depth only, and with the state that writes no color it keeps the color target untouched.
@@ -2625,16 +2648,7 @@ export class Pipelines {
 		const ownPrepass = drawsOwnPrepass(t, permutation);
 		const cutoutPrepass = drawsCutoutPrepass(t, permutation);
 		const maskEntry = drawsMaskEntryPrepass(t, permutation);
-		const clouds = cloudsOnly(permutation, stateFlags);
-		const shaded = this.sunJoin?.buildOf(permutation, clouds) ?? permutation;
-		const build = this.buildWord(template, shaded);
-		const picked = variantFor(t.shader, build, 'wgsl')?.wgsl;
-		if (!picked)
-			throw new MissingVariantError(
-				listedWord(build),
-				`render template ${template}: ${missingVariant(build)}`,
-			);
-		const shader = this.sunJoin?.wgsl(picked, clouds) ?? picked;
+		const shader = this.shaderOf(template, permutation, stateFlags);
 		// The depth prepass draws into the bounce light's surface term, an `r8unorm` target: the
 		// template's own mask build writes the surface's diffuse share there. A masked custom pair
 		// keeps its coverage build, whose fragment cuts the shape's holes and writes the material

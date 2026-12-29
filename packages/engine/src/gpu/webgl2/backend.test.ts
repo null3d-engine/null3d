@@ -77,12 +77,11 @@ const stage = (source: string) => ({ source, uniformBlocks: [], textures: [] });
 function softJoin(backend: WebGL2Backend) {
 	const join = { ready: false, news: true };
 	const soften = (source: string) => source.replace('hard', 'soft');
+	const softened = new WeakMap<GlslProgram, GlslProgram>();
 	Object.assign(backend, {
-		sunJoin: {
-			asked: true,
-			get ready() {
-				return join.ready;
-			},
+		late: {
+			asked: 1,
+			want: () => {},
 			waits: () => false,
 			buildOf: (permutation: number) => permutation,
 			arrived: () => {
@@ -90,10 +89,15 @@ function softJoin(backend: WebGL2Backend) {
 				if (news) join.news = false;
 				return news;
 			},
-			glsl: (program: GlslProgram) =>
-				join.ready && program.fragment.source.startsWith('hard')
-					? { ...program, fragment: stage(soften(program.fragment.source)) }
-					: program,
+			glsl: (program: GlslProgram) => {
+				if (!join.ready || !program.fragment.source.startsWith('hard')) return program;
+				const made = softened.get(program) ?? {
+					...program,
+					fragment: stage(soften(program.fragment.source)),
+				};
+				softened.set(program, made);
+				return made;
+			},
 		},
 	});
 	return join;

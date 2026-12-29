@@ -3646,6 +3646,16 @@ function hexTilingValues(
 	return [option.strength ?? 1, option.scale ?? 1];
 }
 
+/** Asks for the parts of the shaders that a material draws with once it has `values`. */
+function needParts(
+	shaders: ShaderPreloads,
+	{ wetness, hexTiling }: Pick<StandardValues, 'wetness' | 'hexTiling'>,
+): void {
+	if (wetness && ((wetness.amount ?? 0) > 0 || wetness.waterLevel !== undefined))
+		shaders.need('wetness');
+	if ((hexTilingValues(hexTiling)?.[0] ?? 0) > 0) shaders.need('hex_tiling');
+}
+
 /** Throws E1217 for a malformed `hexTiling`, and E1203 or E1108 for a bad strength or scale. */
 function checkHexTiling(option: StandardValues['hexTiling'], call: string): void {
 	if (option === undefined || typeof option === 'boolean') return;
@@ -5465,6 +5475,7 @@ export class Material<Values extends MaterialOptions = MaterialOptions> {
 			tint = linearOrNone(values.shadowTransmission, call, SHADOW_TINT);
 			if (values.shadowTransmission !== undefined) this.maker?.shaders.need('shadow_tint');
 		}
+		if (this.maker) needParts(this.maker.shaders, values);
 		const scatter = linearOrNone(values.subsurfaceColor, call, SCATTER);
 		const sheen = linearOrNone(values.sheenColor, call, SHEEN);
 		// A bump map's strength takes the normal scale's place.
@@ -6192,6 +6203,8 @@ export class Materials {
 		if (bumps(options)) this.shaders.need('bump');
 		if (options.displacementMap) this.shaders.needDisplacement(options.parallax === true);
 		if (!decal && options.shadowTransmission !== undefined) this.shaders.need('shadow_tint');
+		if (options.surfaceMasks) this.shaders.need('surface_masks');
+		needParts(this.shaders, options);
 		const { constant = 0, slopeScale = 0 } = options.depthBias ?? {};
 		const { core } = this;
 		const id = core.checkGrowth(

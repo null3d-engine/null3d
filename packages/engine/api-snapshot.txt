@@ -4769,7 +4769,6 @@ declare const SHADER_FEATURES: readonly [
 	"sprites",
 	"star_map",
 	"subsurface",
-	"subsurface_lookup",
 	"taa",
 	"texcoords",
 	"translucency",

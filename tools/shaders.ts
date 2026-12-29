@@ -52,7 +52,7 @@ import { unpackShaderArchive } from './lib/shader-artifact';
 import {
 	adoptModules,
 	buildEntriesShard,
-	checkSunJoin,
+	checkLateCode,
 	compilerStamp,
 	ensureShaderModules,
 	entryCacheDir,
@@ -127,7 +127,7 @@ try {
 		throw new Error('--entries-out goes with --entries-shard');
 	} else {
 		const built = ensureShaderModules(root);
-		checkSunJoin(root);
+		checkLateCode(root);
 		if (!built) console.log(`The shader modules in ${MODULE_DIR} are up to date.`);
 	}
 } catch (e) {

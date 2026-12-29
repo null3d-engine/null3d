@@ -455,9 +455,9 @@ fn material_translucency(id: u32) -> vec4f {
 }
 #endif
 
-#ifdef SUBSURFACE
 /// The scatter distances of material `id`: each channel's share of the scatter radius, then the
-/// radius. Only the skin pass's builds read them.
+/// radius. Only the skin pass's builds and the parts read them, and
+/// the build drops this from the others.
 fn material_subsurface(id: u32) -> vec4f {
 #ifdef WEBGL2
     return textureLoad(materials, vec2u(14u, id), 0);
@@ -465,21 +465,6 @@ fn material_subsurface(id: u32) -> vec4f {
     return materials[id].subsurface;
 #endif
 }
-#endif
-#ifdef SUBSURFACE_LOOKUP
-#ifndef CUSTOM
-/// The scatter distances of material `id`: each channel's share of the scatter radius, then the
-/// radius. The lookup builds of the standard material read them in the main pass.
-fn material_subsurface(id: u32) -> vec4f {
-#ifdef WEBGL2
-    return textureLoad(materials, vec2u(14u, id), 0);
-#else
-    return materials[id].subsurface;
-#endif
-}
-#endif
-#endif
-
 /// The values of material `id` that let light through, and its volume's: only the builds that let
 /// light through, or through a thin surface, call it, and the build drops it from the others.
 fn material_transmission(id: u32) -> MaterialTransmission {
@@ -745,7 +730,25 @@ fn fogged(c: vec3f, relative: vec3f, m: Material) -> vec3f {
     if (factor == 0.0) {
         return hazed;
     }
-    return mix(hazed, fog_color_sky(frame.fog, relative, frame.sun_direction.xyz, frame.sun_color.xyz, frame.aerial, factor), factor);
+    return mix(hazed, fog_light(relative, factor), factor);
+}
+
+/// The exposed light that the fog sends toward the camera in front of a point at `relative`, whose
+/// fog hides `factor` of it. It is a part of the shaders (null3d::object_parts): until a scene's
+/// fog takes the sky's color, it gives the fog's own color with the sun's glow.
+fn fog_light(relative: vec3f, factor: f32) -> vec3f {
+#ifdef OBJECT_PARTS
+    return fog_color_sky(
+        frame.fog,
+        relative,
+        frame.sun_direction.xyz,
+        frame.sun_color.xyz,
+        frame.aerial,
+        factor,
+    );
+#else
+    return fog_color(frame.fog, relative, frame.sun_direction.xyz, frame.sun_color.xyz);
+#endif
 }
 
 /// The share of a surface's light that `fogged` lets through the haze and the fog, in each channel,
