@@ -473,9 +473,11 @@ export const DEMOS: readonly Demo[] = [
 		title: 'Water',
 		scene: 'River into a lake',
 		summary:
-			'A river winds down a grassy valley into a lake, drawn by @null3d/water from one description of both bodies. Waves and ripples follow the current, caustics play over the bed, boulders trail foam, the banks and the sky mirror in the surface, and the shore fades where the bed rises to meet it. The camera drifts down the river, dives under the lake, where the add-on tints, bends and lights the view from below, and circles the valley back to its start.',
+			'A clear river winds down a wooded valley into a lake, drawn by @null3d/water from one description of both bodies. Waves and ripples follow the current, caustics play over the gravel, boulders trail foam, reeds and trees mirror in the surface, and the shore fades where the bed rises to meet it. The camera drifts down the river, dives under the lake, where the add-on tints, bends and lights the view from below, and circles the valley back to its start.',
+		assets:
+			"The banks wear the Creek's scanned ground and carry its trees and plants, so the water mirrors a real place.",
 		hold: 1,
-		timeoutSeconds: 180,
+		timeoutSeconds: 600,
 	},
 	{
 		name: 'ocean',
@@ -483,11 +485,11 @@ export const DEMOS: readonly Demo[] = [
 		sketch: new URL('./ocean/sketch.ts', import.meta.url),
 		code: 'ocean/',
 		title: 'Ocean',
-		scene: 'Open sea',
+		scene: 'A boat on the evening sea',
 		summary:
-			"An open sea drawn by @null3d/water from three bands of wave spectra. Compute passes transform each band's tile of sea from its spectrum every frame, and one material reads all three at their own scales: the swell lifts the surface, the chop breaks its slope, foam tears off the crests, and the sky mirrors in the water.",
+			"A wooden sailing boat rides an open sea drawn by @null3d/water from three bands of wave spectra. Compute passes transform each band's tile of sea from its spectrum every frame, and one material reads all three at their own scales. The boat floats on the same heights, which the sketch reads with heightAt. Foam breaks on the crests, the sky and the sails mirror in the water, and the low sun shines green through the tops of the waves.",
 		hold: 1,
-		timeoutSeconds: 180,
+		timeoutSeconds: 300,
 	},
 	{
 		name: 'weighted-transparency',
@@ -688,6 +690,42 @@ export const DEMOS: readonly Demo[] = [
 		timeoutSeconds: 60,
 	},
 	{
+		name: 'light-grid',
+		group: 'Light, materials and effects',
+		sketch: new URL('./light-grid/sketch.ts', import.meta.url),
+		code: 'light-grid/',
+		title: 'Light grid',
+		scene: 'Courtyard with an arcade',
+		summary:
+			'A courtyard whose sunlit clay floor lights the hall behind its arches. The sketch bakes a grid of light probes from the scene once, at its start, and the shade then follows the sun from the morning to the afternoon with no new bake. The Light grid button turns the grid off, and the hall falls back to the even light of an open sky.',
+		assets:
+			"The walls, the floor and the furniture wear the Island's scans, so the light falls on real surfaces.",
+		controls: [{ keys: ['G'], does: 'Light grid on or off' }],
+		choices: [{ name: 'grid', label: 'Light grid', options: ['On', 'Off'] }],
+		leaveOut: ['local_lights', 'area_lights', 'screen_reflections', 'shadow_catcher'],
+		hold: 1,
+		timeoutSeconds: 120,
+	},
+	{
+		name: 'real-light',
+		group: 'Light, materials and effects',
+		sketch: new URL('./real-light/sketch.ts', import.meta.url),
+		code: 'real-light/',
+		title: 'Light in real units',
+		scene: 'One lamp from dusk to noon',
+		summary:
+			'A stone porch at dusk, at night and at noon, with the sun and the sky in lux, a lamp of 800 lumens on the wall, and the exposure value that suits each hour. The lamp never changes: it lights the table at night, and at noon the sun outshines it. The Exposure button leaves the camera at its noon setting, which shows why a night needs another one.',
+		assets:
+			"The house, the furniture and the trees wear the Island's scans and models, so the light falls on real surfaces.",
+		choices: [
+			{ name: 'moment', label: 'Moment', options: ['Dusk', 'Night', 'Noon'] },
+			{ name: 'exposure', label: 'Exposure', options: ['Suits the light', 'Noon setting'] },
+		],
+		leaveOut: ['area_lights', 'screen_reflections', 'shadow_catcher'],
+		hold: 1,
+		timeoutSeconds: 120,
+	},
+	{
 		name: 'auto-exposure',
 		group: 'Light, materials and effects',
 		sketch: new URL('./auto-exposure/sketch.ts', import.meta.url),
@@ -729,12 +767,14 @@ export const DEMOS: readonly Demo[] = [
 		sketch: new URL('./light-shafts/sketch.ts', import.meta.url),
 		code: 'light-shafts/',
 		title: 'Light shafts and lit fog',
-		scene: 'Pine wood at sunset',
+		scene: 'Beech wood in the mist',
 		summary:
-			"A path through a pine wood in haze. Its pines are made in code and sway in the wind add-on's field. The volumetric fog takes the light of the low sun between the trunks, so rays fall through the gaps and the trunks' shadows cut dark lanes.",
+			"A path through an old beech wood in evening mist. The volumetric fog takes the light of the low sun between the trunks, so rays fall through the gaps and the trunks' shadows cut dark lanes. Roots, ferns and mossy stones stand in the shade between them, and the wood sways in the wind add-on's field.",
+		assets:
+			"The wood grows from the Creek's scanned ground, trees and ferns, so the rays fall between real trunks.",
 		hold: 2,
 		// The software GPU compiles the wood's swaying materials and draws the fog slowly.
-		timeoutSeconds: 300,
+		timeoutSeconds: 600,
 	},
 	{
 		name: 'gltf-model',

@@ -139,12 +139,25 @@ Without the variable, or with it empty, `bun run build` compiles every permutati
 
 ## Procedural first
 
-A demo makes its meshes, textures, environments and grading tables in code. It loads files only when loading them is what it shows, or when a comparison shows both engines handling the same files. The demo's entry gives the reason in its `assets` field. `tests/lib/images.test.ts` fails when a sketch loads a file and its entry gives no reason. It also fails when an entry gives a reason and the sketch loads nothing. A sketch loads a file when it calls `sampleUrl`, an `assets.load` function or `assets.preload`.
+A demo makes its meshes, textures, environments and grading tables in code. It loads files for one of three reasons: loading them is what it shows, a comparison shows both engines handling the same files, or the demo shows a place. The demo's entry gives the reason in its `assets` field. `tests/lib/images.test.ts` fails when a sketch loads a file and its entry gives no reason. It also fails when an entry gives a reason and the sketch loads nothing. A sketch loads a file when it calls `sampleUrl`, an `assets.load` function, `assets.preload` or a loader of [the shared scenery](#the-shared-scenery).
 
 The reasons are:
 
 - Content made in code shows what the engine draws, at any scale, with no download. It keeps each demo self-contained, and the website ships no large files for it.
 - Loading still needs demos of its own: developers load glTF models, HDR environments, KTX2 textures and grading tables, and a comparison with three.js must show both engines loading the same files.
+- A demo of a place needs the matter of that place. Water, haze or low sun shows nothing on a bare green slope ([D-580](decisions/D-580-shared-scenery-in-place-demos.md)). Such a demo takes the scans and the models that the showcase scenes load, so the website ships no more files for it.
+
+### The shared scenery
+
+| File | What it gives |
+| --- | --- |
+| `examples/lib/scans.ts` | `loadTownScans` and `loadGardenScans` load the scanned surfaces of the Island and the Creek. `scanSurface` makes a material of one scan, laid along the world's axes, so a mesh needs no texture coordinates that fit. A moving object swims under it, so give such an object maps of its own |
+| `examples/lib/flora.ts` | `loadFlora` loads the trees, shrubs and ground plants that a demo names, with materials that sway in the demo's wind |
+| `examples/lib/wild.ts` | The scanned ground as a terrain's layers, mossy rocks, reeds, roots and fallen trunks made in code, and `scatter`, which places things by a seed |
+| `examples/lib/objects.ts` | The Island's scanned furniture, pots and lamps |
+| `examples/lib/builder.ts` | `Builder`, for walls, arches, roofs and poles |
+
+A demo that never uses a kind of light names it in its entry's `leaveOut`. On a software GPU, the light grid demo drew in 36 s with four kinds left out, and in 76 s with none.
 
 The post effects demo sets its warm and cool grades from lift, gamma and gain in code, through the grading controls. A job worker bakes each grade into a table. Tables loaded from files belong in the planned demo of asset loading.
 
