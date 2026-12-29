@@ -6,12 +6,12 @@
 
 mod common;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use common::World;
 use null3d_core::lights::SunShadow;
 use null3d_core::scene::{Command, flags};
-use null3d_gpu::drawlist::{NO_TARGET, Op, format, template};
+use null3d_gpu::drawlist::{NO_TARGET, Op, format, layout, pass_flags, template};
 use null3d_gpu::mock::MockBackend;
 use null3d_render::cpu_culled::{CpuCulledConfig, CpuCulledRenderer};
 use null3d_render::frame::FrameBuilder;
@@ -35,6 +35,12 @@ struct Reach<B: FrameBuilder> {
     /// The format of each texture, and the texture and the layer that each view shows.
     formats: HashMap<u32, u32>,
     views: HashMap<u32, (u32, u32)>,
+    /// The bind groups that hold the shared array for the passes that read it, and the bundles that
+    /// bind one of them.
+    readers: HashSet<u32>,
+    bundles: HashSet<u32>,
+    /// True once a pass of the last frame, other than a cascade's own, bound one of them.
+    read: bool,
 }
 
 impl<B: FrameBuilder> Reach<B> {
@@ -53,6 +59,9 @@ impl<B: FrameBuilder> Reach<B> {
             cascades: 3,
             formats: HashMap::new(),
             views: HashMap::new(),
+            readers: HashSet::new(),
+            bundles: HashSet::new(),
+            read: false,
         };
         reach
             .world
@@ -92,6 +101,9 @@ impl<B: FrameBuilder> Reach<B> {
         let mut passes = Vec::new();
         let (mut target, mut place) = ([0; 3], [0; 4]);
         let (mut ours, mut began) = (false, false);
+        // The bundle that the commands record, and whether they draw a cascade.
+        let (mut flags, mut bundle, mut cascade) = (0, None, false);
+        self.read = false;
         for (op, o) in &commands {
             match op {
                 Op::CreateRenderPipeline if o[1] == template::SUN_REACH => {
@@ -104,12 +116,31 @@ impl<B: FrameBuilder> Reach<B> {
                 Op::CreateTextureView => {
                     self.views.insert(o[0], (o[1], o[3]));
                 }
+                Op::CreateBindGroup if o[1] == layout::FRAME => {
+                    self.readers.insert(o[0]);
+                }
+                Op::BeginBundle => {
+                    self.bundles.remove(&o[0]);
+                    bundle = Some(o[0]);
+                }
+                Op::EndBundle => bundle = None,
+                Op::SetBindGroup if self.readers.contains(&o[1]) => match bundle {
+                    Some(bundle) => {
+                        self.bundles.insert(bundle);
+                    }
+                    None => self.read |= !cascade,
+                },
+                Op::ExecuteBundles => {
+                    self.read |= !cascade && o[1..].iter().any(|id| self.bundles.contains(id));
+                }
                 Op::BeginRenderPass => {
                     target = [o[0], o[1], o[2]];
+                    (flags, cascade) = (o[8], false);
                     if target[0] == NO_TARGET
                         && let Some(&(_, layer)) = self.views.get(&target[2])
                     {
                         passes.push(Pass::Cascade(layer));
+                        cascade = true;
                     }
                     began = true;
                 }
@@ -119,6 +150,10 @@ impl<B: FrameBuilder> Reach<B> {
                     let (texture, layer) = self.views[&target[0]];
                     assert_eq!(self.formats[&texture], format::RGBA16_FLOAT);
                     assert_eq!((o[0], o[1], o[2] % 3), (3, 1, 0));
+                    assert!(!self.read, "a pass read the parts before they drew");
+                    // The layer also holds the area lights' tables and the parts of the cascades
+                    // that keep their layers.
+                    assert_eq!(flags, pass_flags::STORE_COLOR, "the layer keeps the rest");
                     if std::mem::take(&mut began) {
                         passes.push(Pass::Parts);
                     }
@@ -164,6 +199,7 @@ fn the_cascades_that_draw_draw_their_parts_in_one_pass_after_the_last() {
     let mut reach = Reach::new(World::new(), 0.0093);
     assert_eq!(reach.step(true), with_parts(&[0, 1, 2]));
     assert!(reach.pipeline.is_some());
+    assert!(reach.read, "the frame's own passes read the parts");
     // The far cascades take turns, and one that keeps its layer keeps its part.
     assert_eq!(reach.step(false), with_parts(&[0, 2]));
     assert_eq!(reach.step(false), with_parts(&[0, 1]));

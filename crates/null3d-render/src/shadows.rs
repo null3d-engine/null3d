@@ -216,7 +216,7 @@ impl ShadowSettings {
     /// The soft edges' values as receivers read them, in one number: the taps of the disc that
     /// blends an edge, plus the tangent of half the light's angular size, which stays below 1. It
     /// is 0 without soft edges.
-    fn soft(&self) -> f32 {
+    pub(crate) fn soft(&self) -> f32 {
         if !self.is_soft() {
             return 0.0;
         }

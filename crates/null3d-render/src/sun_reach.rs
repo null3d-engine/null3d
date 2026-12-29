@@ -10,11 +10,12 @@
 //! `null3d::shadows`).
 //!
 //! The map takes parts of layers 1 and 2 of the frame group's shared array
-//! ([`crate::light_tables`]), past the area lights' tables. The parts of the cascades that drew draw
-//! once the frame's last cascade has, so a part and its cascade always hold the same casters, and a
-//! cascade that keeps its layer keeps its part. The parts of one layer share a render pass: a GPU
-//! finishes a cascade's map before a pass that reads it starts, so a pass after each cascade would
-//! make each one wait. A part that has never drawn holds zeros, and the search then reads every place.
+//! ([`crate::light_tables`]), past the area lights' tables. The parts of the cascades that drew
+//! draw once the frame's last cascade has, and a cascade that keeps its layer keeps its part. So
+//! each part that a search reads holds the same casters as its cascade. The parts of one layer
+//! share a render pass: a GPU finishes a cascade's map before a pass that reads it starts, so a
+//! pass after each cascade would make each one wait. A part that has never drawn holds zeros, and
+//! the search then reads every place.
 //! The pass draws nothing in frames without soft edges, whose parts grow old. The first frame with
 //! soft edges again therefore draws every cascade, and every part with it
 //! (`SceneSettings::shadow_frame`).
@@ -25,7 +26,8 @@
 //! needs no search at all, and takes four reads (`sun_soft_only_narrow`). So [`ShortSearches`] picks
 //! the cascades whose receivers save enough by either way, and the parts that they read. The shaders
 //! take the same choice from the cascades' uniform block, and no other part draws. A cascade that drew
-//! without its part draws the part in the first frame that wants it.
+//! without its part draws the part in the first frame that wants it, and until then the part can be
+//! older than its cascade.
 //!
 //! Only WebGPU has the pass. WebGL2's search reads every place, except in the coarse cascades that
 //! need no search on either path.
@@ -38,7 +40,7 @@ use null3d_gpu::pass_role::{self, PassRole};
 
 use crate::frame::RecordError;
 use crate::pipelines::{DepthBias, PipelineCache, PipelineKey};
-use crate::shadows::{Cascades, MAX_CASCADES, ShadowFrame, ShadowSettings};
+use crate::shadows::{Cascade, Cascades, MAX_CASCADES, ShadowFrame, ShadowSettings};
 
 /// The texels of the shadow map along each side of a square whose highest caster a texel holds, as
 /// in the shaders.
@@ -99,10 +101,7 @@ impl ShortSearches {
             return short;
         };
         let taps = settings.soft_taps;
-        let slope = (settings.angular_size * 0.5).tan();
-        let soft = (slope * GAP)
-            .min(RADIUS)
-            .min(0.5 * taps as f32 * last.texel);
+        let (slope, soft) = widest_edge(settings, last.texel);
         let (middle, wide) = (taps / 3, taps * 2 / 3);
         let narrows = taps < WHOLE_TAPS;
         for (k, cascade) in used.iter().enumerate() {
@@ -111,10 +110,7 @@ impl ShortSearches {
             }
             let slack = LEAST_TEXELS * cascade.texel;
             let widest = soft.max(slack);
-            let mut far = k;
-            while far + 1 < used.len() && used[far].texel * WIDE_TEXELS < widest {
-                far += 1;
-            }
+            let far = cascade_of_widest_search(used, k, widest);
             let between = (slack * widest).sqrt();
             let spare = slack.max(LEAST_TEXELS * used[far].texel);
             // The middle search lies evenly over its disc, and the widest one along its radius.
@@ -139,6 +135,27 @@ impl ShortSearches {
         }
         short
     }
+}
+
+/// The tangent of half the light's angular size, and the widest radius of an edge in meters, whose
+/// last cascade has texels of `last` meters. The shaders unpack the tangent from a sum that has lost
+/// its last bits (`sun_soft_settings`), so it comes from the same sum here. Else the two could pick
+/// another cascade for the widest search, and a search would read a part that nobody keeps up.
+fn widest_edge(settings: &ShadowSettings, last: f32) -> (f32, f32) {
+    let packed = settings.soft();
+    let taps = packed.floor();
+    let slope = packed - taps;
+    (slope, (slope * GAP).min(RADIUS).min(0.5 * taps * last))
+}
+
+/// The cascade of `used` that the widest search of cascade `k`'s receivers reads, `widest` meters
+/// around them: the first one whose texels are not too fine for that reach.
+fn cascade_of_widest_search(used: &[Cascade], k: usize, widest: f32) -> usize {
+    let mut far = k;
+    while far + 1 < used.len() && used[far].texel * WIDE_TEXELS < widest {
+        far += 1;
+    }
+    far
 }
 
 /// True for a search of `reach` meters in a cascade of `texel` meters that reads every place whatever
@@ -448,6 +465,57 @@ mod tests {
         assert_eq!(picked(&[0.0035, 0.1]), (0b10, 0b10));
     }
 
+    /// The widest radius of an edge and the cascade that the widest search of the first cascade's
+    /// receivers reads, by the steps of `sun_soft_settings` and `sun_soft_edge` on the uniform block's
+    /// own numbers. The texts of the two are checked below.
+    fn as_the_shaders_do(uniform: &ShadowUniform) -> (f32, usize) {
+        let count = uniform.forward[3] as usize;
+        let taps = uniform.origin[3].floor();
+        let slope = uniform.origin[3] - taps;
+        let texels = uniform.texels;
+        let radius = (slope * GAP)
+            .min(RADIUS)
+            .min(0.5 * taps * texels[count - 1]);
+        let widest = radius.max(LEAST_TEXELS * texels[0]);
+        let mut wide = 0;
+        for k in 1..count {
+            if k == wide + 1 && texels[wide] * WIDE_TEXELS < widest {
+                wide = k;
+            }
+        }
+        (radius, wide)
+    }
+
+    /// The choice must be the shaders' to the last bit. A search that reads a part which the core did
+    /// not ask for reads an old one, and can leave out a caster.
+    #[test]
+    fn the_core_and_the_shaders_send_the_widest_search_to_the_same_cascade() {
+        let around = |texel: f32| (-3000..3000).map(move |step| texel * (1.0 + step as f32 * 1e-7));
+        // Around the texel where the widest edge covers the search's texels, by the light's size, and
+        // by the last cascade's texels, which hold no wide edge when they are fine.
+        for soft_taps in [16, 24, 32] {
+            let fine = 0.0001 * soft_taps as f32;
+            for (first, middle, last) in [(0.02, 0.093, 0.4), (0.001, fine, 0.001)] {
+                let mut picked = [0; 3];
+                for middle in around(middle) {
+                    let (cascades, settings) = soft(&[first, middle, last]);
+                    let settings = ShadowSettings {
+                        soft_taps,
+                        ..settings
+                    };
+                    let uniform = ShadowUniform::new(&cascades, &settings, CascadeDepth::default());
+                    let (_, radius) = widest_edge(&settings, last);
+                    let widest = radius.max(LEAST_TEXELS * first);
+                    let far = cascade_of_widest_search(cascades.used(), 0, widest);
+                    assert_eq!((radius, far), as_the_shaders_do(&uniform), "{middle}");
+                    picked[far] += 1;
+                }
+                // The band holds the change from one cascade to the next.
+                assert!(picked[1] > 0 && picked[2] > 0, "{picked:?}");
+            }
+        }
+    }
+
     #[test]
     fn hard_edges_search_nothing() {
         assert_eq!(
@@ -480,6 +548,10 @@ mod tests {
             "u32(soft.y) * 2u / 3u, 1.0)",
             // The mask that the cascades' uniform block holds in sixteenths beside their count.
             "(u32(shadows.cascades.forward.w * 16.0) >> cascade) & 1u",
+            // The widest radius of an edge, and the cascade that the widest search reads.
+            "let taps = floor(packed);\n    let slope = packed - taps;",
+            "min(min(slope * SUN_SOFT_GAP, SUN_SOFT_RADIUS), 0.5 * taps * shadows.cascades.texels[last])",
+            "if k == wide + 1u && k > cascade && shadows.cascades.texels[wide] * SUN_SOFT_WIDE_TEXELS < widest {",
             // What the squares around a receiver hold.
             "let held = (0.5 * SUN_SOFT_BLOCK - 2.0) * texel;",
             "if soft.z + least <= held {",

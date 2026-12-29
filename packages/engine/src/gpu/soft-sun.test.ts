@@ -55,6 +55,8 @@ interface Scene {
 	/** The cascades whose receivers read the reach map, a bit for each. */
 	mask: number;
 	hero: boolean;
+	/** The squares of the reach map that never drew, by their column, their row and the cascade. */
+	undrawn: (column: number, row: number, cascade: number) => boolean;
 	place: { cascade: number; band: number; fade: number };
 }
 
@@ -118,7 +120,9 @@ function textureGather(_: number, map: string, __: Value, uv: Pair, layer: numbe
 				of === layer && a >= left && a < left + squares && b >= top && b < top + squares,
 		);
 		const [left, top] = PARTS[cascade] as readonly [number, number, number];
-		return depthOf(highest(cascade, a - left, b - top));
+		return scene.undrawn(a - left, b - top, cascade)
+			? 0
+			: depthOf(highest(cascade, a - left, b - top));
 	});
 }
 
@@ -248,6 +252,7 @@ beforeEach(() => {
 		taps: 24,
 		mask: 0b11,
 		hero: false,
+		undrawn: () => false,
 		place: { cascade: 1, band: 0, fade: 0 },
 	};
 	stage(GARDEN);
@@ -404,5 +409,42 @@ describe('what keeps the whole search', () => {
 		stage({ hero: true, casters: leaves(40, 3, 0.1, 1, 12) });
 		lightAt(0.1, 0.2);
 		expect(reads.map).toBeGreaterThan(8);
+	});
+});
+
+describe('the map of the highest casters', () => {
+	it('is read in the cascades that the core draws it for, and in no other', () => {
+		// The parts of the other cascades can be older than their casters.
+		stage({ casters: leaves(40, 3, 0.1, 1, 12) });
+		for (const cascade of [0, 1]) {
+			stage({ place: { cascade, band: 0, fade: 0 }, mask: 0b11 & ~(1 << cascade) });
+			for (let k = 0; k < 10; k++) {
+				lightAt(k * 0.13 - 0.6, 0.2);
+				expect(reads.reach).toBe(0);
+			}
+		}
+	});
+
+	it('counts for nothing before each square around the receiver has drawn', () => {
+		stage({ casters: leaves(40, 3, 0.1, 1, 12), mask: 0 });
+		const whole = lightAt(0.1, 0.2);
+		const reachless = reads.map;
+		stage({ mask: 0b11 });
+		const middle = GARDEN.size / BLOCK / 2;
+		const parts: Scene['undrawn'][] = [
+			() => true,
+			(column, row) => column === middle && row === middle,
+			(column, row) => column === middle - 1 && row === middle - 1,
+		];
+		for (const undrawn of parts) {
+			stage({ undrawn });
+			expect(lightAt(0.1, 0.2)).toBe(whole);
+			expect(reads.map).toBe(reachless);
+		}
+		// A receiver near the camera also asks the next cascade for high casters.
+		stage({ casters: leaves(40, 3, 0.1, 0.3, 2) });
+		stage({ place: { cascade: 0, band: 0, fade: 0 }, undrawn: (_, __, cascade) => cascade === 1 });
+		lightAt(0.1, 0.2);
+		expect(reads.map).toBeGreaterThan(4);
 	});
 });
