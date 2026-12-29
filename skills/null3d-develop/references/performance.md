@@ -121,11 +121,11 @@ When the GPU is the slow side, a few effects often make most of the cost. They d
 2. Read `engine.measure(5)`. Change one setting, read again, put it back, and go on to the next.
 3. Repeat the first reading at the end. If it moved, discard the run.
 4. Compare `intervalMs` and the sum of `gpuPassMs`. The display's refresh steps hide a small saving in the first. Passes that overlap, or that draw in some frames only, mislead in the second.
-5. Read again with the camera moving, along the same path in each reading. On a phone or a tablet, turn the governor on again at the end.
+5. Read again with the camera moving and turning, along the same path in each reading. On a phone or a tablet, turn the governor on again at the end.
 
 A held view can hide a cost. Clouds that hold still stop their march, and drifting clouds march a part of their pixels in each frame. A view where nothing changes can stop drawing, and its far shadow maps draw in every frame, unlike in motion.
 
-Add `?still-camera=off` to end the last two. It does not end what the clouds do, nor the water's `reflectionEvery`, which skips mirror draws under a still camera. Read both in motion.
+Add `?still-camera=off` to end the last two. It does not end what the clouds do, nor the water's `reflectionEvery`, which skips mirror draws under a still camera. Read both with the camera moving and turning.
 
 The engine times seven passes one by one, and the later ones share the part `later passes`. In a scene with many passes, compare the sums and not single parts. It times one frame in eleven, so measure a slow scene for longer.
 

@@ -60,7 +60,7 @@ When the GPU is the slow side, a few effects often make most of the cost. They d
 2. Take a first reading with `engine.measure(5)`.
 3. Change one setting, read again, and put the setting back. Do this for each effect in the view.
 4. Repeat the first reading at the end. If it moved, something else changed during the run, so discard the readings and start again.
-5. Read the effects below again with the camera moving, along the same path in each reading. On a phone or a tablet, turn the governor on again after the last reading.
+5. Read the effects below again with the camera moving and turning, along the same path in each reading. On a phone or a tablet, turn the governor on again after the last reading.
 
 A held view can hide what the same view costs in motion, or cost more than it:
 
@@ -69,7 +69,7 @@ A held view can hide what the same view costs in motion, or cost more than it:
 - Where nothing moves, the sun's far shadow maps draw in every frame. In motion they can draw less often.
 - Water can draw its mirror in some frames only while the camera holds still, as its `reflectionEvery` option says.
 
-Add `?still-camera=off` to the page's address for readings of a held view. The view then draws every frame, and the far shadow maps keep the rate of a moving view. The switch does not keep the clouds or the water's mirror at their full cost, so read those with the camera moving.
+Add `?still-camera=off` to the page's address for readings of a held view. The view then draws every frame, and the far shadow maps keep the rate of a moving view. The switch does not keep the clouds or the water's mirror at their full cost, so read those with the camera moving and turning.
 
 Compare two figures of each reading, because each one can mislead:
 
