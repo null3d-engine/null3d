@@ -103,9 +103,9 @@ function change(
  * or every second one. A control whose reflection draws in one frame of four needs a wider window:
  * the arrival then falls on the fourth frame, the window's own last, and a slow GPU that presents
  * two drawn frames as one moves it out of it. The window ends before the next jump, whose own change
- * is no late arrival.
+ * is no late arrival. `leastJumps` is the fewest jumps that the examined range must hold.
  */
-function lateShare(frames: ReturnType<typeof decodePngRgba>[], look = 4): number {
+function lateShare(frames: ReturnType<typeof decodePngRgba>[], look = 4, leastJumps = 1): number {
 	const above = frames.slice(1).map((frame, k) => change(frames[k] as never, frame, 0, 0.45));
 	const water = frames.slice(1).map((frame, k) => change(frames[k] as never, frame, WATER_FROM, 1));
 	// The first transition is where the page's first presented frame arrives, not a camera move.
@@ -132,7 +132,7 @@ function lateShare(frames: ReturnType<typeof decodePngRgba>[], look = 4): number
 		`top move ${steps.toFixed(2)} at frame ${above.indexOf(steps) + 1}, ` +
 			`first transition ${above[0]?.toFixed(2)}, ${jumps} jumps in ${above.length} frames${seen}`,
 	);
-	expect(jumps).toBeGreaterThan(0);
+	expect(jumps, 'the jumps that the examined range holds').toBeGreaterThanOrEqual(leastJumps);
 	return worst;
 }
 
@@ -159,9 +159,18 @@ for (const [path, query] of [
  * moves. The moves come sooner than every thirtieth frame so that the capture holds several of
  * them: a move that lands just after a draw of the reflection lags in no frame at all, and forty
  * frames hold one move at thirty frames, so one unlucky move was the control's whole evidence.
+ * A reflection drawn every four frames and moves every seven align every 28 frames, so the control
+ * captures enough frames for the examined range (the transitions from 1 to frames - 11 with the
+ * eight-frame window) to hold two or more 7-frame moves. Two moves seven frames apart fall on
+ * different frames of the four-frame cadence, so at most one of them can draw the reflection in its
+ * own frame, and the other always shows the lag.
  */
 const LAG_EVERY = 4;
 const LAG_JUMP = 7;
+/** The drawn frames that the control's capture needs: 30 frames examine transitions 1 to 19. */
+const LAG_FRAMES = 30;
+/** The fewest moves that the examined range must hold for one to be off the reflection's cadence. */
+const LAG_LEAST_JUMPS = 2;
 
 testInOwnBrowser('the measure sees a reflection that lags', async ({ page }) => {
 	// The page starts twice, and each time the capture waits for the frames the measure reads.
@@ -171,10 +180,12 @@ testInOwnBrowser('the measure sees a reflection that lags', async ({ page }) => 
 	const late = async (every: number) =>
 		lateShare(
 			await record(page, `gpu=webgpu&every=${every}&jump=${LAG_JUMP}&still-camera=off`, {
+				wantedFrames: LAG_FRAMES,
 				readyMs: CONTROL_READY_MS,
 				captureMs: CONTROL_CAPTURE_MS,
 			}),
 			LAG_EVERY * 2,
+			LAG_LEAST_JUMPS,
 		);
 	const [without, lagging] = [await late(1), await late(LAG_EVERY)];
 	console.log(`late share without a lag: ${without.toFixed(3)}, with one: ${lagging.toFixed(3)}`);

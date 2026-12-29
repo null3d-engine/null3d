@@ -37,6 +37,13 @@ export const SWITCH_TEST_LIMIT_MS = 3 * PAGE_LIMIT_MS;
 export const CHANNEL = 8;
 /** The share of pixels that may differ between two pictures of one state. */
 const MAX_DIFFERENT = 0.002;
+/**
+ * How long after the page announces its switch the test waits for the shader file that the change
+ * asks for to be requested. The page announces the stage after a fixed measure window, while the
+ * sketch worker asks for the new file once it applies the change; a stalled worker can ask after
+ * the stage appears, so the test waits for the request itself, within this bound.
+ */
+const HELD_REQUEST_WAIT_MS = 10_000;
 
 /** The address of the page that changes the settings of `sketch` on `tier`. */
 const addressOf = (tier: string, sketch: string, start: object, changed?: object) =>
@@ -159,18 +166,36 @@ export async function switchWithFilesHeld(
 	await reached(page, 'drawn');
 	let asked = 0;
 	let letThrough = () => {};
+	let noteAsked = () => {};
 	const held = new Promise<void>((resolve) => {
 		letThrough = resolve;
+	});
+	const arrived = new Promise<void>((resolve) => {
+		noteAsked = resolve;
 	});
 	if (files)
 		await routeUntilEnded(page.context(), files, async (route) => {
 			asked++;
+			noteAsked();
 			await held;
 			return route.fallback();
 		});
 	await sendOn(page);
 	await reached(page, 'switched');
-	if (files) expect(asked, 'the shader files that the change asks for').toBeGreaterThan(0);
+	if (files) {
+		// The file is still held while the test waits for its request, so the page keeps drawing
+		// with the builds that it has; a bounded wait keeps a change that asks for no file failing
+		// at the assertion below.
+		let timer: ReturnType<typeof setTimeout> | undefined;
+		await Promise.race([
+			arrived,
+			new Promise<void>((resolve) => {
+				timer = setTimeout(resolve, HELD_REQUEST_WAIT_MS);
+			}),
+		]);
+		if (timer) clearTimeout(timer);
+		expect(asked, 'the shader files that the change asks for').toBeGreaterThan(0);
+	}
 	letThrough();
 	await sendOn(page);
 	const switched = await drawn(page);
