@@ -12,6 +12,8 @@ import {
 	LIGHT_PROBE_VALUE_COUNTS,
 	LIGHT_PROBE_VALUE_ENVIRONMENT_WEIGHT,
 	LIGHT_PROBE_VALUE_INTENSITY,
+	LIGHT_PROBE_VALUE_LAMP_INTENSITY,
+	LIGHT_PROBE_VALUE_LATER_BOUNCES,
 	LIGHT_PROBE_VALUE_LIVE_BOUNCE,
 	LIGHT_PROBE_VALUE_ORIGIN,
 	LIGHT_PROBE_VALUE_SEES_SKY,
@@ -63,6 +65,10 @@ import type { Texture, Textures } from './textures';
 // block of three sub-volumes, packed across x or y with a one-texel gap or after the fourth
 // sub-volume along z, so the hour scales only the sky and sun bounce. A plain grid adds fixed
 // bounce to its coefficients directly.
+//
+// The first bounce comes from the environment, the lamps and the glowing surfaces. Each later one
+// casts the probes' own rays again, and lights the surfaces that they hit with the grid of the
+// bounce before it (see `.dev/decisions/D-565-later-bounces-in-the-probe-bake.md`).
 
 /** The sub-volumes of a probe's texture along Z: three of coefficients and one of its masks. */
 export const PROBE_SUBVOLUMES = 4;
@@ -404,6 +410,13 @@ export interface LightProbeGridOptions {
 	 * hour without a new bake.
 	 */
 	environmentWeight?: number;
+	/**
+	 * The factor of the light that the bake took from lamps and glowing surfaces, 0 or more, beside
+	 * `intensity`. The default is 1. Bake the lamps at their full light, then set this factor as
+	 * they burn: 0 by day, where the grid also reads fewer texels, and 1 at night. It needs a grid
+	 * baked with `liveBounce`, which keeps that light apart from the sun's and the sky's.
+	 */
+	lampIntensity?: number;
 }
 
 const CALL = 'setLightProbeGrid';
@@ -433,6 +446,8 @@ export class SceneLightProbeGrid implements ViewHolder {
 		values.fill(0);
 		if (grid) {
 			const { origin, spacing, counts, intensity = 1, environmentWeight = 1 } = grid;
+			values[LIGHT_PROBE_VALUE_LAMP_INTENSITY] = grid.lampIntensity ?? 1;
+			values[LIGHT_PROBE_VALUE_LATER_BOUNCES] = grid.texture.laterBounces ? 1 : 0;
 			for (let k = 0; k < 3; k++) {
 				values[LIGHT_PROBE_VALUE_ORIGIN + k] = origin[k] as number;
 				values[LIGHT_PROBE_VALUE_SPACING + k] = spacing[k] as number;
@@ -512,6 +527,14 @@ function checkGrid(grid: LightProbeGridOptions | null): void {
 			'E1108',
 			`${CALL}() got the environmentWeight ${weight}; it takes 0 to 1.`,
 		);
+	const lamps = grid.lampIntensity ?? 1;
+	if (!Number.isFinite(lamps) || lamps < 0)
+		throw new EngineError('E1108', `${CALL}() got the lampIntensity ${lamps}; it takes 0 or more.`);
+	if (lamps !== 1 && !grid.texture.liveBounce)
+		throw new EngineError(
+			'E1108',
+			`${CALL}() got the lampIntensity ${lamps} for a grid whose lamps are mixed with its other light. Bake the grid with liveBounce: true, which keeps them apart.`,
+		);
 }
 
 /** Throws E1108 for more probes along an axis than a grid's texture holds. */
@@ -588,7 +611,8 @@ export interface BakeProbesOptions {
 	 * visibility ray for every local light (the center of an area light) so a wall hides its
 	 * bounce, and the constant emissive radiance of standard materials, using the hit part's
 	 * material in a multi-part batch. A glowing surface counts only where a ray from the probe
-	 * reaches its front face, so a wall hides it as well.
+	 * reaches its front face, so a wall hides it as well. `bounces` says how often that light goes
+	 * on to the next surface.
 	 * A ray whose hit has no color gives no reflected bounce light, so a scene without this bakes
 	 * the probes' sky visibility, validity and the constant emissive radiance of its glowing
 	 * surfaces. `normal` is reused from hit to hit, so copy what you keep, and return the same
@@ -599,6 +623,33 @@ export interface BakeProbesOptions {
 		instance: number,
 		normal: Float32Array,
 	) => readonly [number, number, number] | undefined;
+	/**
+	 * How many surfaces the baked light meets before it stops, 1 to 16, the default 8. The light of a
+	 * pale wall then reaches the next wall, and goes on from there. The bake ends sooner, once a
+	 * bounce adds less than a thousandth of the light. It needs `albedo`. In a bake without
+	 * `liveBounce`, the environment's light bounces once and only the light of lamps and glowing
+	 * surfaces goes on, because each hit there takes the whole sky, as if nothing hid any of it.
+	 * With 1, the grid holds one bounce, and materials brighten their pale corners by a formula.
+	 */
+	bounces?: number;
+	/**
+	 * The light that a glowing surface sends out, in linear RGB, for a surface whose glow the bake
+	 * cannot read by itself: a custom material, an `emissiveMap`, or a lamp that is dark during the
+	 * bake. It takes the hit object, its row in an instance batch and the material of the hit part.
+	 * Return undefined to keep what the bake reads, which is a standard material's constant
+	 * `emissive`, and a color of zeros for no light.
+	 */
+	emissive?: (
+		object: QueryTarget | null,
+		instance: number,
+		material: Material | undefined,
+	) => readonly [number, number, number] | undefined;
+	/**
+	 * How far around a lamp surfaces let its light through, in meters, for a lamp that stands inside
+	 * its own glass, cage or stone lantern. The default is 0: every surface between the lamp and a
+	 * wall blocks it. A wall nearer to the lamp than this blocks nothing either.
+	 */
+	lampClearance?: number;
 }
 
 /**
@@ -615,6 +666,14 @@ export class LightProbeGridData {
 	 * it to `coefficients`.
 	 */
 	fixedCoefficients: Float32Array | undefined;
+
+	/**
+	 * True where the coefficients hold the light of more than one bounce. The grid's texture carries
+	 * it to the scene, and materials then take their ambient occlusion plain, without the formula
+	 * that brightens pale corners: the grid holds that light already. Set it on a grid that another
+	 * tool baked with every bounce.
+	 */
+	laterBounces = false;
 
 	constructor(
 		/** The grid's corner of least x, y and z. */
@@ -700,6 +759,7 @@ export class LightProbeGridData {
 		);
 		textures.remakesWith(texture, () => textures.setData(texture, this.texels(), call));
 		texture.liveBounce = this.liveBounce;
+		texture.laterBounces = this.laterBounces;
 		const each = skyFloats(this.liveBounce);
 		texture.seesSky =
 			!this.closed && this.skyVisibility.some((value, at) => at % each === 0 && value > 0);
@@ -762,6 +822,12 @@ const SKY_RAY_LIFT = 0.01;
 const SHADOW_RAY_LIFT = 0.005;
 /** How much nearer than the lamp an occluder must lie for a shadow ray to count it. */
 const SHADOW_RAY_GAP = 0.001;
+
+/** The bounces that a bake follows unless it is told, and the most that it takes. */
+const BOUNCES = 8;
+const MOST_BOUNCES = 16;
+/** The share of the grid's light under which another bounce no longer shows, so the bake ends. */
+const LEAST_BOUNCE = 1e-3;
 
 /** A local light as the probe bake reads it, with its color already multiplied by its intensity. */
 export interface ProbeLamp {
@@ -1052,6 +1118,15 @@ export class ProbeBake {
 	private readonly hitNormal = new Float32Array(3);
 	/** The neighbours of the probe that the fill reads, reused from probe to probe. */
 	private readonly near = new Uint32Array(6);
+	/** How many surfaces the light meets, and the bounce that the bake is on, from 1. */
+	private readonly bounces: number;
+	private bounce = 1;
+	/** The light of the last bounce, and the next bounce as the probes gather it, for each block. */
+	private waves: Wave[] = [];
+	/** Whether the grid's light ends past its box, as the shader fades it. */
+	private fades = false;
+	/** The light of the last bounce at a hit. */
+	private readonly arriving = new Float32Array(3);
 	/** The neighbours that the fill's queue reads, kept apart from the list that a visit writes. */
 	private readonly around = new Uint32Array(6);
 	/** The rays from the hits of a live bounce toward the sky, and what they met. */
@@ -1068,7 +1143,9 @@ export class ProbeBake {
 	private shadowFaces: Uint8Array | undefined;
 	private shadowSlots: Int32Array | undefined;
 	private readonly shadowRayOptions: { layers?: number };
-	/** Fixed lamp and emissive bounce of a live grid, beside the white-sky bounce, made lazily. */
+	/** How near its lamp a surface lets the lamp's light through. */
+	private readonly clearance: number;
+	/** The fixed bounce of lamps and glowing surfaces, beside the environment's, made lazily. */
 	private fixed: Float32Array | undefined;
 	/** Scratch arrays for the hit's material and lamp light. */
 	private readonly emitted = new Float32Array(3);
@@ -1105,7 +1182,11 @@ export class ProbeBake {
 			diagonal += span * span;
 		}
 		const shown = counts as ProbeCounts;
-		if (DEV) checkCounts('bakeProbes', shown);
+		if (DEV) {
+			checkCounts('bakeProbes', shown);
+			checkBake(options);
+		}
+		this.bounces = options.albedo ? (options.bounces ?? BOUNCES) : 1;
 		this.samples = Math.max(8, Math.min(options.samples ?? 64, 1024));
 		this.distance = options.distance ?? (Math.sqrt(diagonal) || 1);
 		this.total = shown[0] * shown[1] * shown[2];
@@ -1147,35 +1228,99 @@ export class ProbeBake {
 		inverseRotation(options.environmentOptions?.rotation ?? [0, 0, 0], this.turn);
 		this.rayOptions = { maxDistance: this.distance, layers: options.layers };
 		this.shadowRayOptions = { layers: options.layers };
+		this.clearance = options.lampClearance ?? 0;
 	}
 
-	/** How many probes are baked. */
+	/**
+	 * How much of the bake is done, from 0 to `total`. It reaches `total` when the grid is whole,
+	 * with its later bounces.
+	 */
 	get done(): number {
-		return this.next;
+		if (this.filled) return this.total;
+		const work = (this.bounce - 1) * this.total + this.next;
+		return Math.min(Math.floor(work / this.bounces), this.total - 1);
 	}
 
-	/** Bakes up to `budget` probes. Returns true when every probe is baked. */
+	/**
+	 * Bakes one bounce of light for up to `budget` probes. Returns true when the grid holds every
+	 * bounce for every probe.
+	 */
 	step(budget = 4): boolean {
-		for (let n = 0; n < budget && this.next < this.total; n++) this.bakeProbe(this.next++);
-		if (this.next < this.total) return false;
-		if (!this.filled) {
-			this.filled = true;
+		for (let n = 0; n < budget && !this.filled; n++) {
+			if (this.bounce === 1) this.bakeProbe(this.next++);
+			else {
+				// A probe that geometry encloses takes the light of the probes around it, and casts no ray.
+				while (this.next < this.total && this.grid.validity[this.next] === 0) this.next++;
+				if (this.next < this.total) this.gatherProbe(this.next++);
+			}
+			if (this.next === this.total) this.endBounce();
+		}
+		return this.filled;
+	}
+
+	/** Bakes every remaining probe and bounce, and returns the grid. */
+	finish(): LightProbeGridData {
+		while (!this.step(64));
+		return this.grid;
+	}
+
+	/** Ends a bounce of every probe: starts the next one, or completes the grid. */
+	private endBounce(): void {
+		const { grid } = this;
+		const live = grid.liveBounce;
+		this.next = 0;
+		if (this.bounce === 1) {
 			if (DEV && !this.met)
 				raiseWarning(
 					'W1450',
 					'bakeProbes() met no surface with any ray, so the grid is empty. Create the objects before the bake, and check its box, distance and layers.',
 				);
-			this.grid.closed = this.insideOpen && !this.insideSky;
-			this.grid.fixedCoefficients = this.fixed;
-			this.fill();
+			grid.closed = this.insideOpen && !this.insideSky;
+			const each = skyFloats(live);
+			this.fades =
+				!grid.closed && grid.skyVisibility.some((value, at) => at % each === 0 && value > 0);
+			this.fill(grid.skyVisibility, each);
+			this.fill(grid.coefficients, PROBE_FLOATS);
+			if (this.fixed) this.fill(this.fixed, PROBE_FLOATS);
+			if (this.bounces > 1) {
+				// Each hit of a plain bake takes the whole sky, so only its lamps' light goes on.
+				const blocks = [live ? grid.coefficients : undefined, this.fixed];
+				for (const whole of blocks)
+					if (whole?.some((value) => value !== 0)) {
+						this.waves.push({ whole, last: whole.slice(), next: new Float32Array(whole.length) });
+						grid.laterBounces = true;
+					}
+			}
+		} else {
+			let grows = false;
+			for (const wave of this.waves) {
+				const { whole, last, next } = wave;
+				this.fill(next, PROBE_FLOATS);
+				let added = 0;
+				let held = 0;
+				for (let at = 0; at < whole.length; at++) {
+					whole[at] = (whole[at] as number) + (next[at] as number);
+					// The first three numbers of a probe hold the light from all around it.
+					if (at % PROBE_FLOATS >= 3) continue;
+					added += next[at] as number;
+					held += whole[at] as number;
+				}
+				grows ||= added > held * LEAST_BOUNCE;
+				wave.last = next;
+				wave.next = last.fill(0);
+			}
+			if (!grows) this.waves = [];
 		}
-		return true;
-	}
-
-	/** Bakes every remaining probe and returns the grid. */
-	finish(): LightProbeGridData {
-		while (!this.step(64));
-		return this.grid;
+		if (this.waves.length > 0 && this.bounce < this.bounces) {
+			this.bounce++;
+			return;
+		}
+		this.waves = [];
+		if (live) grid.fixedCoefficients = this.fixed;
+		else if (this.fixed)
+			for (let at = 0; at < this.fixed.length; at++)
+				grid.coefficients[at] = (grid.coefficients[at] as number) + (this.fixed[at] as number);
+		this.filled = true;
 	}
 
 	private readLamps(): void {
@@ -1197,11 +1342,13 @@ export class ProbeBake {
 		this.shadowSlots = new Int32Array(slots);
 	}
 
-	/** The array a fixed lamp or emissive bounce goes into. */
+	/**
+	 * The array a fixed lamp or emissive bounce goes into. A plain grid adds it to its coefficients
+	 * once the bake ends, since the light of its environment bounces no further.
+	 */
 	private fixedTarget(): Float32Array {
-		if (!this.grid.liveBounce) return this.grid.coefficients;
 		if (!this.fixed) {
-			probeLayout(this.grid.counts, true);
+			if (this.grid.liveBounce) probeLayout(this.grid.counts, true);
 			this.fixed = new Float32Array(this.total * PROBE_FLOATS);
 		}
 		return this.fixed;
@@ -1293,21 +1440,15 @@ export class ProbeBake {
 		);
 	}
 
-	/**
-	 * Casts `samples` rays from probe `index`, adds the light that their surfaces bounce to its
-	 * coefficients, and records how much sky it sees and whether geometry encloses it.
-	 */
-	private bakeProbe(index: number): void {
-		const { origin, spacing, counts, coefficients, validity, skyVisibility } = this.grid;
+	/** Casts the `samples` rays of probe `index`, the same ones in every bounce. */
+	private castRays(index: number): void {
+		const { origin, spacing, counts } = this.grid;
 		const columns = counts[0];
 		const rows = counts[1];
-		const column = index % columns;
-		const row = Math.floor(index / columns) % rows;
-		const layer = Math.floor(index / (columns * rows));
-		const x = (origin[0] as number) + column * (spacing[0] as number);
-		const y = (origin[1] as number) + row * (spacing[1] as number);
-		const z = (origin[2] as number) + layer * (spacing[2] as number);
-		const { rays, directions, backFacing } = this;
+		const x = (origin[0] as number) + (index % columns) * (spacing[0] as number);
+		const y = (origin[1] as number) + (Math.floor(index / columns) % rows) * (spacing[1] as number);
+		const z = (origin[2] as number) + Math.floor(index / (columns * rows)) * (spacing[2] as number);
+		const { rays, directions } = this;
 		for (let s = 0; s < this.samples; s++) {
 			rays[s * 6] = x;
 			rays[s * 6 + 1] = y;
@@ -1317,7 +1458,79 @@ export class ProbeBake {
 			rays[s * 6 + 5] = directions[s * 3 + 2] as number;
 		}
 		// Both faces are tested, so a ray from inside a wall meets the back of the wall and says so.
-		this.scene.raycastBatchFaces(rays, this.rayOptions, this.hits, backFacing);
+		this.scene.raycastBatchFaces(rays, this.rayOptions, this.hits, this.backFacing);
+	}
+
+	/**
+	 * Adds one more bounce to probe `index`: each surface that its rays hit sends back the light that
+	 * the last bounce put on it, which the grid's own probes give there, as they give it to a pixel.
+	 */
+	private gatherProbe(index: number): void {
+		const albedoOf = this.options.albedo as NonNullable<BakeProbesOptions['albedo']>;
+		const { directions, normals, points, hitNormal, arriving, grid } = this;
+		const at = index * PROBE_FLOATS;
+		const scale = (4 * Math.PI) / this.samples;
+		this.castRays(index);
+		for (let s = 0; s < this.samples; s++) {
+			if ((this.distances[s] as number) < 0 || this.backFacing[s] !== 0) continue;
+			const nx = normals[s * 3] as number;
+			const ny = normals[s * 3 + 1] as number;
+			const nz = normals[s * 3 + 2] as number;
+			hitNormal[0] = nx;
+			hitNormal[1] = ny;
+			hitNormal[2] = nz;
+			const albedo = albedoOf(
+				this.objects[s] as QueryTarget | null,
+				this.instances[s] as number,
+				hitNormal,
+			);
+			if (!albedo) continue;
+			const px = points[s * 3] as number;
+			const py = points[s * 3 + 1] as number;
+			const pz = points[s * 3 + 2] as number;
+			for (const { last, next } of this.waves) {
+				if (!gridBounce(grid, last, this.fades, px, py, pz, nx, ny, nz, arriving)) continue;
+				// A surface sends back no more than it takes, or the light would grow with each bounce.
+				this.addRadiance(
+					next,
+					at,
+					(Math.min(albedo[0] as number, 1) * (arriving[0] as number)) / Math.PI,
+					(Math.min(albedo[1] as number, 1) * (arriving[1] as number)) / Math.PI,
+					(Math.min(albedo[2] as number, 1) * (arriving[2] as number)) / Math.PI,
+					directions[s * 3] as number,
+					directions[s * 3 + 1] as number,
+					directions[s * 3 + 2] as number,
+					scale,
+				);
+			}
+		}
+	}
+
+	/** Reads the light that the hit surface of ray `s` sends out by itself, or returns false. */
+	private glow(object: QueryTarget | null, s: number): boolean {
+		const { emitted } = this;
+		const material = targetMaterial(object, this.parts[s] as number);
+		const told = this.options.emissive?.(object, this.instances[s] as number, material);
+		if (!told) return materialEmissive(material, emitted);
+		emitted[0] = told[0];
+		emitted[1] = told[1];
+		emitted[2] = told[2];
+		return told[0] > 0 || told[1] > 0 || told[2] > 0;
+	}
+
+	/**
+	 * Casts `samples` rays from probe `index`, adds the light that their surfaces bounce to its
+	 * coefficients, and records how much sky it sees and whether geometry encloses it.
+	 */
+	private bakeProbe(index: number): void {
+		const { counts, coefficients, validity, skyVisibility } = this.grid;
+		const columns = counts[0];
+		const rows = counts[1];
+		const column = index % columns;
+		const row = Math.floor(index / columns) % rows;
+		const layer = Math.floor(index / (columns * rows));
+		const { directions, backFacing } = this;
+		this.castRays(index);
 		if (!this.lampsRead) this.readLamps();
 		const at = index * PROBE_FLOATS;
 		// Monte Carlo projection over the whole sphere: each direction stands for 4 pi / samples.
@@ -1349,8 +1562,7 @@ export class ProbeBake {
 				continue;
 			}
 			const object = this.objects[s] as QueryTarget | null;
-			const material = targetMaterial(object, this.parts[s] as number);
-			if (material && materialEmissive(material, this.emitted)) {
+			if (this.glow(object, s)) {
 				// A glowing surface sends its emissive radiance directly, without reflecting the sky.
 				this.addRadiance(
 					this.fixedTarget(),
@@ -1416,7 +1628,7 @@ export class ProbeBake {
 								lamp.position[1] - oy,
 								lamp.position[2] - oz,
 							);
-							if (blocked < reach - SHADOW_RAY_GAP) continue;
+							if (blocked < reach - SHADOW_RAY_GAP - this.clearance) continue;
 						}
 					}
 				}
@@ -1512,12 +1724,12 @@ export class ProbeBake {
 	}
 
 	/**
-	 * Fills each probe that geometry encloses with the light of the probes that it reaches, so a
-	 * wall's probe holds the light of the room beside it. Its validity stays 0, so the light it
+	 * Fills each probe that geometry encloses, in `values` of `size` numbers a probe, with the light
+	 * of the probes that it reaches, so a wall's probe holds the light of the room beside it. Its validity stays 0, so the light it
 	 * takes is a smooth falloff for the filter and never a source of its own.
 	 */
-	private fill(): void {
-		const { counts, coefficients, validity, skyVisibility } = this.grid;
+	private fill(values: Float32Array, size: number): void {
+		const { counts, validity } = this.grid;
 		const [nx, ny, nz] = counts;
 		const total = this.total;
 		// 1 for a probe that the bake left valid, 2 for one that the fill has given light.
@@ -1532,13 +1744,12 @@ export class ProbeBake {
 				state[p] = 1;
 				queue[tail++] = p;
 			}
-		const average = (
-			values: Float32Array,
-			size: number,
-			p: number,
-			count: number,
-			resolved: number,
-		) => {
+		const visit = (p: number) => {
+			if (state[p] !== 0) return;
+			const count = neighbours(p, nx, ny, nz, near);
+			let resolved = 0;
+			for (let q = 0; q < count; q++) if ((state[near[q] as number] as number) !== 0) resolved++;
+			if (resolved === 0) return;
 			for (let c = 0; c < size; c++) {
 				let sum = 0;
 				for (let q = 0; q < count; q++) {
@@ -1547,16 +1758,6 @@ export class ProbeBake {
 				}
 				values[p * size + c] = sum / resolved;
 			}
-		};
-		const visit = (p: number) => {
-			if (state[p] !== 0) return;
-			const count = neighbours(p, nx, ny, nz, near);
-			let resolved = 0;
-			for (let q = 0; q < count; q++) if ((state[near[q] as number] as number) !== 0) resolved++;
-			if (resolved === 0) return;
-			average(coefficients, PROBE_FLOATS, p, count, resolved);
-			if (this.fixed) average(this.fixed, PROBE_FLOATS, p, count, resolved);
-			average(skyVisibility, skyFloats(this.grid.liveBounce), p, count, resolved);
 			state[p] = 2;
 			queue[tail++] = p;
 		};
@@ -1601,6 +1802,94 @@ function neighbours(p: number, nx: number, ny: number, nz: number, out: Uint32Ar
 	if (k > 0) out[count++] = p - nx * ny;
 	if (k + 1 < nz) out[count++] = p + nx * ny;
 	return count;
+}
+
+/** The light of one bounce in one block of a grid's numbers. */
+interface Wave {
+	/** The sum of every bounce so far, which the grid keeps. */
+	readonly whole: Float32Array;
+	/** The bounce before this one, whole. */
+	last: Float32Array;
+	/** This bounce, as far as the probes have gathered it. */
+	next: Float32Array;
+}
+
+/**
+ * The irradiance that one block of a grid's numbers, `values`, gives a surface at `(px, py, pz)`
+ * with unit normal `(nx, ny, nz)`, three numbers into `out`, as `sampleGrid` and the shader give it:
+ * half a spacing along the normal, between the eight probes there. With `fades`, the light ends past
+ * the grid's box as `probe_grid_share` ends it. Returns false for a surface that takes none. The
+ * bake calls it for every hit of every bounce, so it reads each probe once and allocates nothing.
+ */
+export function gridBounce(
+	grid: Pick<LightProbeGridData, 'origin' | 'spacing' | 'counts' | 'validity' | 'liveBounce'>,
+	values: Float32Array,
+	fades: boolean,
+	px: number,
+	py: number,
+	pz: number,
+	nx: number,
+	ny: number,
+	nz: number,
+	out: Float32Array,
+): boolean {
+	const { origin, spacing, counts, validity, liveBounce } = grid;
+	const x = (px - (origin[0] as number)) / (spacing[0] as number);
+	const y = (py - (origin[1] as number)) / (spacing[1] as number);
+	const z = (pz - (origin[2] as number)) / (spacing[2] as number);
+	const share = fades ? held(x, counts[0]) * held(y, counts[1]) * held(z, counts[2]) : 1;
+	out.fill(0);
+	if (share <= 0) return false;
+	const gx = clampGrid(x + nx * 0.5, counts[0]);
+	const gy = clampGrid(y + ny * 0.5, counts[1]);
+	const gz = clampGrid(z + nz * 0.5, counts[2]);
+	const i = Math.floor(gx);
+	const j = Math.floor(gy);
+	const k = Math.floor(gz);
+	let open = 0;
+	for (let corner = 0; corner < 8; corner++) {
+		const [a, b, c] = [corner & 1, (corner >> 1) & 1, corner >> 2];
+		const weight =
+			(a ? gx - i : 1 - gx + i) * (b ? gy - j : 1 - gy + j) * (c ? gz - k : 1 - gz + k);
+		// The far side of an axis weighs nothing where the place lies on the grid's last probe.
+		if (weight === 0) continue;
+		const probe = ((k + c) * counts[1] + j + b) * counts[0] + i + a;
+		open += weight * (validity[probe] as number);
+		const at = probe * PROBE_FLOATS;
+		for (let color = 0; color < 3; color++)
+			out[color] =
+				(out[color] as number) +
+				weight *
+					((values[at + color] as number) * L0_SCALE +
+						L1_SCALE *
+							((values[at + 3 + color] as number) * ny +
+								(values[at + 6 + color] as number) * nz +
+								(values[at + 9 + color] as number) * nx));
+	}
+	// A plain grid dims by the probes that geometry encloses, and a live one lights at full strength.
+	const factor = share * (liveBounce ? 1 : open);
+	for (let color = 0; color < 3; color++) out[color] = Math.max(0, out[color] as number) * factor;
+	return (out[0] as number) > 0 || (out[1] as number) > 0 || (out[2] as number) > 0;
+}
+
+/** The share of the grid's light at `at` probes along an axis of `count`, as the shader fades it. */
+function held(at: number, count: number): number {
+	const past = Math.min(1, Math.max(0, Math.max(-at, at - (count - 1)) - 1));
+	return 1 - past * past * (3 - 2 * past);
+}
+
+/** Throws E1108 for a bake option out of its range. Call it inside `if (DEV)`. */
+function checkBake({ bounces = BOUNCES, lampClearance = 0 }: BakeProbesOptions): void {
+	if (!Number.isInteger(bounces) || bounces < 1 || bounces > MOST_BOUNCES)
+		throw new EngineError(
+			'E1108',
+			`bakeProbes() got ${bounces} bounces; it takes a whole number from 1 to ${MOST_BOUNCES}.`,
+		);
+	if (!Number.isFinite(lampClearance) || lampClearance < 0)
+		throw new EngineError(
+			'E1108',
+			`bakeProbes() got the lampClearance ${lampClearance}; it takes 0 or more meters.`,
+		);
 }
 
 const ZERO = new Float32Array(3);

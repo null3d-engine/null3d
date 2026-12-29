@@ -229,6 +229,8 @@ On WebGL2, the maps of one material share at most six textures on the GPU. Maps 
 
 Light that enters a corner bounces between its walls before it comes out, and each bounce takes the color of the walls. So the shade in the corner of a cream wall is warm and light. A dark surface gives almost no light back, and its corner stays dark.
 
+A [light probe grid that holds later bounces](environment.md#light-that-bounces-on) has that light in it already. Its light, and the sky's light that it lets through, then take the occlusion as it is.
+
 The engine does this for every occlusion: the `aoMap`, `s.occlusion` and [ambient occlusion](post.md#ambient-occlusion). It uses the color of the surface itself, and there is nothing to set. Where [screen-space bounce light](../concepts/post-processing.md#screen-space-bounce-light) already brings light from the walls around a point, it takes the place of this estimate, so no light counts twice.
 
 <details>

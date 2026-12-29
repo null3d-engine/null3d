@@ -11,6 +11,7 @@ import {
 	bakeProbes,
 	FEWEST_PROBES,
 	fibonacciDirections,
+	gridBounce,
 	gridBytes,
 	gridTexels,
 	type LightProbeGridData,
@@ -633,6 +634,7 @@ function liveLight(scene: Scene, n: [number, number, number]): number {
 		box: { min: [1, 1, 1], max: [1.01, 1.01, 1.01] },
 		samples: 2048,
 		liveBounce: true,
+		bounces: 1,
 		albedo: () => grey,
 	}).finish();
 	expect(grid.liveBounce).toBe(true);
@@ -1447,6 +1449,7 @@ test('the bake reflects direct light from a local lamp into the grid', () => {
 	const options = {
 		box: { min: [0, 0, 0], max: [0.01, 0.01, 0.01] } as const,
 		samples: 1024,
+		bounces: 1,
 		albedo: () => albedo,
 	};
 	const plain = bakeProbes(scene, options).finish();
@@ -1665,4 +1668,223 @@ test('a lamp or lit window in the next room sends no bounce through the partitio
 	expect(lit.coefficients.some((value) => value > 0)).toBe(true);
 	const hidden = bakeProbes(twoRoomScene({ partition: true, window }), windowOptions).finish();
 	expect(Math.max(...hidden.coefficients)).toBe(0);
+});
+
+/** One probe's place in the middle of `sphereScene`, whose walls lie 1 m away. */
+const MIDDLE = { min: [0, 0, 0], max: [0.01, 0.01, 0.01] } as const;
+/** The first coefficient of a probe that sees one radiance on every side. */
+const ALL_ROUND = 0.282095 * 4 * Math.PI;
+
+test('the light of a glowing room bounces on, up to the count that the bake is given', () => {
+	const material = fakeMaterial([1, 0.5, 0.25]);
+	const albedo = [0.5, 0.4, 0.8] as const;
+	for (const liveBounce of [false, true])
+		for (const [bounces, met] of [
+			[1, 1],
+			[2, 2],
+			[5, 5],
+			[undefined, 8],
+		] as const) {
+			const grid = bakeProbes(sphereScene({ material }), {
+				box: MIDDLE,
+				samples: 1024,
+				liveBounce,
+				bounces,
+				albedo: () => albedo,
+			}).finish();
+			const block = liveBounce ? grid.fixedCoefficients! : grid.coefficients;
+			// Inside a closed ball, each bounce sends on the share of the light that the wall's color keeps.
+			for (const [c, glow] of [1, 0.5, 0.25].entries()) {
+				const keeps = albedo[c] as number;
+				const light = (glow * (1 - keeps ** met)) / (1 - keeps);
+				expect((block[c] as number) / (light * ALL_ROUND)).toBeCloseTo(1, 3);
+			}
+			expect(grid.laterBounces).toBe(met > 1);
+		}
+});
+
+test('a wall never sends back more light than it takes in a later bounce', () => {
+	const grid = bakeProbes(sphereScene({ material: fakeMaterial([1, 1, 1]) }), {
+		box: MIDDLE,
+		samples: 256,
+		bounces: 4,
+		albedo: () => [3, 1, 1],
+	}).finish();
+	expect((grid.coefficients[0] as number) / ALL_ROUND).toBeCloseTo(4, 3);
+	expect(grid.coefficients[0]).toBeCloseTo(grid.coefficients[1] as number, 4);
+});
+
+test('the environment of a plain bake bounces once, since each hit takes the whole sky', () => {
+	const sh = new Float32Array(27);
+	sh[0] = 1;
+	const bake = (bounces: number) =>
+		bakeProbes(sphereScene(), {
+			box: MIDDLE,
+			samples: 64,
+			environment: environmentOf(sh),
+			bounces,
+			albedo: () => [0.5, 0.5, 0.5],
+		}).finish();
+	const [once, more] = [bake(1), bake(8)];
+	expect(once.coefficients[0]).toBeGreaterThan(0);
+	expect(Array.from(more.coefficients)).toEqual(Array.from(once.coefficients));
+	expect(more.laterBounces).toBe(false);
+});
+
+test('the bake counts its bounces in its progress, and ends at the whole count of probes', () => {
+	const options = {
+		box: { min: [1, 1, 1], max: [3, 3, 3] },
+		spacing: 1,
+		samples: 32,
+		liveBounce: true,
+		bounces: 4,
+		albedo: () => [0.8, 0.8, 0.8] as const,
+	} as const;
+	const whole = bakeProbes(openGround(true), options).finish();
+	const bake = bakeProbes(openGround(true), options);
+	let last = 0;
+	let calls = 0;
+	while (!bake.step(5)) {
+		expect(bake.done).toBeGreaterThanOrEqual(last);
+		expect(bake.done).toBeLessThan(bake.total);
+		last = bake.done;
+		calls++;
+	}
+	// Four bounces of 27 probes, five at a time.
+	expect(calls + 1).toBe(Math.ceil((4 * 27) / 5));
+	expect(bake.done).toBe(bake.total);
+	expect(Array.from(bake.grid.coefficients)).toEqual(Array.from(whole.coefficients));
+	expect(bake.step()).toBe(true);
+	expect(Array.from(bake.grid.coefficients)).toEqual(Array.from(whole.coefficients));
+});
+
+test('the bake reads its own light at a surface as the shader reads it at a pixel', () => {
+	const counts: ProbeCounts = [3, 2, 4];
+	const probes = 24;
+	const values = Float32Array.from({ length: probes * PROBE_FLOATS }, (_, k) =>
+		k % PROBE_FLOATS < 3 ? 1 + ((k * 7) % 5) : ((k * 3) % 7) * 0.1 - 0.3,
+	);
+	const validity = Float32Array.from({ length: probes }, (_, p) => Number(p % 5 !== 0));
+	const placed = {
+		origin: new Float32Array([-1, 0, 2]),
+		spacing: new Float32Array([1, 2, 0.5]),
+		counts,
+		validity,
+	};
+	const sky = new Float32Array(probes * 4);
+	const [mine, theirs] = [new Float32Array(3), new Float32Array(4)];
+	const work = new Float32Array(PROBE_CHANNELS);
+	type Place = readonly [number, number, number, number, number, number];
+	const places: Place[] = [
+		[-0.4, 0.9, 2.6, 0, 1, 0],
+		[0.7, 1.3, 3.4, 0.6, 0, -0.8],
+		[1, 0, 2, 1, 0, 0],
+		[1, 2, 3.5, 1, 0, 0],
+	];
+	for (const liveBounce of [false, true])
+		for (const at of places) {
+			gridBounce({ ...placed, liveBounce }, values, false, ...at, mine);
+			sampleGrid(
+				...([values, validity, sky, counts, placed.origin, placed.spacing] as const),
+				...at,
+				...([work, theirs, liveBounce] as const),
+			);
+			for (let c = 0; c < 3; c++) expect(mine[c]).toBeCloseTo(theirs[c] as number, 4);
+			expect(mine[0]).toBeGreaterThan(0);
+		}
+	// Past the box, the light holds for one spacing and is gone after two, where the sky takes over.
+	const light = (x: number, fades: boolean) =>
+		gridBounce({ ...placed, liveBounce: true }, values, fades, x, 1, 3, 0, 1, 0, mine)
+			? (mine[0] as number)
+			: 0;
+	expect(light(2, true)).toBeCloseTo(light(1, true), 4);
+	expect(light(2.5, true)).toBeCloseTo(light(1, true) / 2, 4);
+	expect(light(3.1, true)).toBe(0);
+	expect(light(3.1, false)).toBeCloseTo(light(1, true), 4);
+});
+
+test('a page gives the glow of what the bake cannot read, by its material', () => {
+	const own = fakeMaterial([0, 0, 0], { mapState: false });
+	const seen: unknown[] = [];
+	const bake = (told: readonly [number, number, number] | undefined, material: Material) =>
+		bakeProbes(sphereScene({ material }), {
+			box: MIDDLE,
+			samples: 64,
+			emissive: (_, instance, hit) => {
+				seen.push(hit, instance);
+				return told;
+			},
+		}).finish().coefficients[0] as number;
+	expect(bake([2, 1, 1], own) / ALL_ROUND).toBeCloseTo(2, 3);
+	expect(seen.slice(0, 2)).toEqual([own, 0]);
+	// Nothing told keeps what the bake reads itself, and zeros turn a glow off.
+	const glowing = fakeMaterial([3, 1, 1]);
+	expect(bake(undefined, own)).toBe(0);
+	expect(bake(undefined, glowing) / ALL_ROUND).toBeCloseTo(3, 3);
+	expect(bake([0, 0, 0], glowing)).toBe(0);
+});
+
+test('a lamp shines through its own fixture within the clearance that the bake is given', () => {
+	const lamp = fakeLight(C.LIGHT_KIND_POINT, {
+		[C.LIGHT_VALUE_INTENSITY]: 2,
+		[C.LIGHT_VALUE_RANGE]: 10,
+	});
+	// The blocker stands half a meter from the wall, and as far from the lamp in the middle.
+	const light = (lampClearance?: number) =>
+		bakeProbes(sphereScene({ lamp, blockShadows: true }), {
+			box: MIDDLE,
+			samples: 64,
+			lampClearance,
+			albedo: () => [0.5, 0.5, 0.5],
+		}).finish().coefficients[0] as number;
+	expect(light()).toBe(0);
+	expect(light(0.4)).toBe(0);
+	expect(light(0.6)).toBeGreaterThan(0);
+});
+
+test('a bake refuses a count of bounces and a clearance that it cannot take', () => {
+	setErrorFixes(ERROR_FIXES);
+	for (const bounces of [0, 1.5, 17, Number.NaN])
+		expect(() => bakeProbes(sphereScene(), { box: MIDDLE, bounces })).toThrow('E1108');
+	for (const lampClearance of [-1, Number.NaN])
+		expect(() => bakeProbes(sphereScene(), { box: MIDDLE, lampClearance })).toThrow('E1108');
+});
+
+test('the scene takes the factor of baked lamps and the mark of later bounces', () => {
+	setErrorFixes(ERROR_FIXES);
+	const block = new Float32Array(C.LIGHT_PROBE_VALUE_COUNT);
+	const core = {
+		generation: 0,
+		f32: () => block,
+		check: (status: number) => status,
+		glue: { lightProbeValues: () => 0, setLightProbeGrid: () => 0 },
+		holdViews: () => {},
+	} as unknown as CoreMemory;
+	const textures = {
+		fromVolumeData: () => ({ handle: 5 }),
+		remakesWith: () => {},
+	} as unknown as Textures;
+	const set = (liveBounce: boolean, bounces: number, lampIntensity?: number) => {
+		const grid = bakeProbes(sphereScene({ material: fakeMaterial([1, 1, 1]) }), {
+			box: MIDDLE,
+			samples: 16,
+			liveBounce,
+			bounces,
+			albedo: () => [0.5, 0.5, 0.5],
+		}).finish();
+		new SceneLightProbeGrid(core).set({
+			texture: grid.toTexture(textures),
+			origin: grid.origin,
+			spacing: grid.spacing,
+			counts: grid.counts,
+			lampIntensity,
+		});
+		return [block[C.LIGHT_PROBE_VALUE_LAMP_INTENSITY], block[C.LIGHT_PROBE_VALUE_LATER_BOUNCES]];
+	};
+	expect(set(true, 2, 0.25)).toEqual([0.25, 1]);
+	expect(set(true, 1, 0)).toEqual([0, 0]);
+	expect(set(false, 2)).toEqual([1, 1]);
+	// A plain grid holds its lamps among its other light, so no factor can dim them alone.
+	expect(() => set(false, 2, 0.5)).toThrow('liveBounce');
+	expect(() => set(true, 2, -1)).toThrow('E1108');
 });

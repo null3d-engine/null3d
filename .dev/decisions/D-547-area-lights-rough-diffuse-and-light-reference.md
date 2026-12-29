@@ -77,13 +77,13 @@ How the data was produced: the same run, at 32,768 paths at each point. WebGL2 r
 
 ### What the engine closes
 
-The screen's light adds the later coloured bounce visibly. At the red side it raises red by 0.037, and at the green side it raises green by 0.037. In the white room it adds 0.015 on average, more near the walls than at the middle. The tracer caught that the grid alone stops after one bounce, and that the screen's light reaches only the surfaces the camera sees. The gap between the engine and the reference stays in D-547's figures for the baked-later-bounces work.
+The screen's light adds the later coloured bounce visibly. At the red side it raises red by 0.037, and at the green side it raises green by 0.037. In the white room it adds 0.015 on average, more near the walls than at the middle. The tracer caught that the grid alone stops after one bounce, and that the screen's light reaches only the surfaces the camera sees. [D-565](D-565-later-bounces-in-the-probe-bake.md) gives the light of a grid that holds the later bounces.
 
 ### What stays out
 
 - **Creek and Island** are not traced here. Their surfaces use shader-driven materials, terrain layers, water and foliage that the CPU tracer cannot read from scene data. A tracer there needs a per-scene reader for those materials. The two rooms isolate the same later-bounce term with the engine's rules.
 - **The cost on a phone** is not measured.
-- **Later bounces in the baked grid** belong with the probe bake's fixed-block layout (D-542). The grid holds one bounce, and the warm-corner fit assumes so. Adding bounces there needs the warm-corner fit changed in the same step so the light is not counted twice.
+- **Later bounces in the baked grid** have a record of their own, [D-565](D-565-later-bounces-in-the-probe-bake.md). The figures here are those of a grid of one bounce.
 - **A per-pixel reference picture** is not made. The tracer reports floor values and bounce parts, which the test compares with the engine's pixels.
 
 ## Tests and fault probes

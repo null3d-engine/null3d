@@ -91,11 +91,25 @@ export const LANTERN_FIRE = {
 	burns: { Night: 0.75, Dusk: 0.85, Dawn: 0.2 },
 } as const;
 
+/** The lanterns' fire, which follows the look, and which a bake of the bounce light turns up whole. */
+export interface LanternFire extends MoodSkies {
+	/** How much of its full light the fire gives now, from 0 to 1. */
+	readonly burn: number;
+	/** Burns at its full light until the next look. */
+	light(): void;
+}
+
+/**
+ * How far around a flame the bake lets its light through, in meters: the lantern's own stone, which
+ * casts no shadow of the flame on the screen either.
+ */
+export const LANTERN_STONE = 0.9;
+
 /** Lights a flame in each lantern, dark until a look calls for them. */
 export function createLanternFire(
 	{ scene, geometry, materials }: Pick<SketchContext, 'scene' | 'geometry' | 'materials'>,
 	flames: readonly (readonly [number, number, number])[],
-): MoodSkies {
+): LanternFire {
 	const { color, range, radius } = LANTERN_FIRE;
 	const glow = materials.standard({ color: '#000000', emissive: color, emissiveIntensity: 0 });
 	const flame = geometry.sphere({ radius, widthSegments: 12, heightSegments: 8 });
@@ -109,13 +123,22 @@ export function createLanternFire(
 		});
 		return scene.createPointLight({ position, color, intensity: 0, range });
 	});
+	let burn = 0;
+	const show = (share: number): void => {
+		burn = share;
+		glow.set({ emissiveIntensity: LANTERN_FIRE.flame * share });
+		for (const light of lights) light.setIntensity(LANTERN_FIRE.light * share);
+	};
 	return {
+		get burn() {
+			return burn;
+		},
+		light: () => show(1),
 		setLook: (look) => {
-			let burn = 0;
-			for (const [mood, share] of Object.entries(LANTERN_FIRE.burns))
-				burn += share * moodShare(look, mood as keyof typeof LANTERN_FIRE.burns);
-			glow.set({ emissiveIntensity: LANTERN_FIRE.flame * burn });
-			for (const light of lights) light.setIntensity(LANTERN_FIRE.light * burn);
+			let share = 0;
+			for (const [mood, burns] of Object.entries(LANTERN_FIRE.burns))
+				share += burns * moodShare(look, mood as keyof typeof LANTERN_FIRE.burns);
+			show(share);
 		},
 	};
 }

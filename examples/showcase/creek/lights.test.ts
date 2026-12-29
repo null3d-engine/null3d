@@ -76,7 +76,17 @@ test('the lanterns burn in the dark moods alone, and the leaves glow by day', ()
 		expect(flame, `the flame in ${mood}`).toBeCloseTo(LANTERN_FIRE.flame * (burns[mood] ?? 0), 6);
 		for (const light of strengths)
 			expect(light, `the light in ${mood}`).toBeCloseTo(LANTERN_FIRE.light * (burns[mood] ?? 0), 6);
+		// The baked bounce of the same fire takes this share.
+		expect(fire.burn, `the share in ${mood}`).toBeCloseTo(burns[mood] ?? 0, 6);
 	}
+	// A bake takes the fire whole.
+	fire.light();
+	expect([fire.burn, flame, ...strengths]).toEqual([
+		1,
+		LANTERN_FIRE.flame,
+		LANTERN_FIRE.light,
+		LANTERN_FIRE.light,
+	]);
 	expect(leafGlow({ from: 'Morning', to: 'Morning', share: 0 })).toBe(1);
 	expect(leafGlow({ from: 'Night', to: 'Night', share: 0 })).toBeLessThan(0.3);
 });

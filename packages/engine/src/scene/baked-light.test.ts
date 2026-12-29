@@ -946,6 +946,23 @@ test('a live grid with fixed bounce writes and reads its second block', () => {
 	expect(() => readBakedLight(withoutLive)).toThrow('without "live-bounce"');
 });
 
+test('a grid that holds later bounces names the feature, and an older file reads without it', () => {
+	const file = readBakedLight(fixture('probe-grid'));
+	if (file.kind !== 'probe-grid') throw new Error('the file is not a probe grid');
+	expect(file.grid.laterBounces).toBe(false);
+	file.grid.laterBounces = true;
+	const text = writeBakedProbeGrid(file.grid);
+	expect(JSON.parse(text).requires).toEqual(['later-bounces']);
+	const back = readBakedLight(text);
+	expect(back.kind === 'probe-grid' && back.grid.laterBounces).toBe(true);
+	// The mark reaches the texture, which carries it to the scene.
+	const textures = { fromVolumeData: () => ({}), remakesWith: () => {} } as unknown as Textures;
+	const marked = (grid: LightProbeGridData) => grid.toTexture(textures).laterBounces;
+	expect(marked(file.grid)).toBe(true);
+	file.grid.laterBounces = false;
+	expect(marked(file.grid)).toBe(false);
+});
+
 test('a version that the engine does not read is named', () => {
 	expect(refusal(changed('probe-grid', 'version', '2'))).toBe(
 		'its version is 2, and a probe grid takes version 1.',

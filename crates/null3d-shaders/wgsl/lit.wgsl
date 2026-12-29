@@ -2677,6 +2677,8 @@ fn light_surface(
         // count the same light twice.
         var irradiance = around.irradiance * (1.0 - bounce_share);
         var surrounding_radiance = around.radiance;
+        // The shade of the light around the surface, which starts as the ambient light's.
+        var around_shade = shade;
         // The probe grid takes the environment's diffuse light over where the sketch sets one. It
         // knows how much sky the surface sees, so the bounce light's share takes the place of the
         // grid's own bounce first.
@@ -2688,6 +2690,9 @@ fn light_surface(
             let environment = environment_irradiance(env, sky_normal);
             let grid_light = probe_grid_light(engine_frame.probe_grid, world, sky_normal, reflected, vertex_normal.y, environment, bounce_share, m.roughness);
             irradiance = mix(irradiance, grid_light.irradiance, grid_light.weight);
+            // A grid that holds the later bounces has lit the pale corners already, so its light
+            // takes the occlusion as it is. The bake counts no ambient light, which keeps its own.
+            around_shade = mix(shade, vec3f(occlusion), grid_light.whole);
 #ifdef TRANSLUCENCY
             let grid_behind = probe_grid_behind(engine_frame.probe_grid, world, -normal, environment_irradiance(env, -normal));
             behind = mix(behind, grid_behind, grid_light.weight);
@@ -2745,11 +2750,11 @@ fn light_surface(
         debug_environment_light = environment_image.diffuse * shade
             + environment_image.specular * (specular_occlusion(n_dot_v, occlusion, m.roughness) * fading);
 #endif
-        indirect += image.diffuse * shade + specular;
+        indirect += image.diffuse * around_shade + specular;
 #ifdef TRANSMISSION
-        diffuse_light += image.diffuse * shade;
+        diffuse_light += image.diffuse * around_shade;
 #else ifdef SUBSURFACE
-        diffuse_light += image.diffuse * shade;
+        diffuse_light += image.diffuse * around_shade;
 #endif
     }
     return direct + indirect;

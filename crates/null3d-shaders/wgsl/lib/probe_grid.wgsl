@@ -41,14 +41,27 @@ fn has_probe_grid(grid: ProbeGrid) -> bool {
     return grid.origin.w > 0.5;
 }
 
+/// True for a grid whose coefficients the live sky and sun light. `origin.w` is even there.
+fn is_live(grid: ProbeGrid) -> bool {
+    return fract(grid.origin.w * 0.5) < 0.25;
+}
+
+/// 1 for a grid that holds the light of later bounces, and 0 for one that holds a single bounce.
+fn holds_later_bounces(grid: ProbeGrid) -> f32 {
+    return step(2.5, grid.origin.w);
+}
+
 /// What the probe grid gives a surface: its irradiance, and for its reflection the share of the sky
 /// that is open around the reflected direction, and the light that the surroundings send from there.
-/// `weight` is the share of the environment's light that the grid takes over at the surface.
+/// `weight` is the share of the environment's light that the grid takes over at the surface, and
+/// `whole` is the share of the surface's light that holds every bounce already. That share takes the
+/// ambient occlusion as it is, and the rest takes it with the light that pale corners send back.
 struct GridLight {
     irradiance: vec3f,
     open: f32,
     around: vec3f,
     weight: f32,
+    whole: f32,
 }
 
 /// The blended coefficients and masks of the probes around a surface. The first coefficient is the
@@ -111,7 +124,8 @@ fn grid_sample(grid: ProbeGrid, world: vec3f, normal: vec3f) -> GridSample {
     } else if (packed_z) {
         fixed = vec3f(0.0, 0.0, 4.0 * stride / size.z);
     }
-    if (packed_x || packed_y || packed_z) {
+    // Lamps at a factor of 0 light nothing, so by day the grid reads no more than one without them.
+    if ((packed_x || packed_y || packed_z) && grid.bounce_z.w > 0.0) {
         let f0 = textureSampleLevel(probe_grid_map, environment_sampler, uv + fixed, 0.0);
         let f1 = textureSampleLevel(probe_grid_map, environment_sampler, uv + fixed + step, 0.0);
         let f2 = textureSampleLevel(
@@ -214,7 +228,7 @@ fn probe_grid_light(
     // The live environment's light, times the sky that the probes see: the baked bounce takes the
     // grid's intensity and the sky its own. A probe that geometry encloses lends no light, so the
     // walls do not leak. The probes of a grid with a live bounce light at their full strength.
-    let live = grid.origin.w > 1.5;
+    let live = is_live(grid);
     let valid = select(saturate(mask.x), 1.0, live);
     let seen = probe_sky_seen(mask, normal, live);
     let sky = environment * saturate(seen);
@@ -252,7 +266,8 @@ fn probe_grid_light(
     around_fixed += 1.023328 * (probes.fixed_upward * reflected.y + probes.fixed_forward * reflected.z + probes.fixed_sideways * reflected.x);
     let around_light = grid.bounce.xyz + grid.bounce_x.xyz * reflected.x + grid.bounce_z.xyz * reflected.z;
     let around_sent = max(around * around_light + around_fixed * grid.bounce_z.w, vec3f(0.0)) * 0.318310;
-    return GridLight(irradiance, select(1.0, reflected_open, live), around_sent, grid.bounce.w * probe_grid_share(grid, world));
+    let weight = grid.bounce.w * probe_grid_share(grid, world);
+    return GridLight(irradiance, select(1.0, reflected_open, live), around_sent, weight, weight * holds_later_bounces(grid));
 }
 
 #ifdef TRANSLUCENCY
@@ -264,7 +279,7 @@ fn probe_grid_light(
 /// glows, though the probes in front of it see no light.
 fn probe_grid_behind(grid: ProbeGrid, world: vec3f, back: vec3f, environment: vec3f) -> vec3f {
     let probes = grid_sample(grid, world, back);
-    let live = grid.origin.w > 1.5;
+    let live = is_live(grid);
     let valid = select(saturate(probes.mask.x), 1.0, live);
     let sky = environment * saturate(probe_sky_seen(probes.mask, back, live)) * grid.bounce_x.w;
     // A few coefficients can give the back less than none, which would take light from the lamps

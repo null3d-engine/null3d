@@ -5165,12 +5165,31 @@ export interface TownNight {
 	 * and moves the pool of lights to the lamps nearest `eye`.
 	 */
 	update(eye: readonly [number, number, number], lamps: number, hours: number): void;
+	/** How much of the lamps' full light burns now: 0 until the town switches them on. */
+	readonly burn: number;
+	/**
+	 * Stands a light at every lamp whose light reaches the box, at its full light, for the bake of
+	 * the bounce light. A page has only the lights nearest its camera.
+	 */
+	lightAll(min: readonly number[], max: readonly number[]): void;
+	/** The light that a glowing surface of the town sends out at the lamps' full light, for the bake. */
+	glow(material: Material | undefined): readonly [number, number, number] | undefined;
 }
 
 /** The warm light of the town's lamps, linear: their glass, their windows and the pools they cast. */
 const LAMP_GLOW: readonly [number, number, number] = [1.0, 0.7, 0.36];
 /** The light of a lit room behind its window, at the lamps' full power. */
 const ROOM_GLOW = 0.5;
+/**
+ * The mean light that a lit window sends out for a room's light of 1: the mean of the window glass's
+ * own shader over its warmth, its strength, its curtains and its frame.
+ */
+const LIT_WINDOW = [0.228, 0.11, 0.042] as const;
+/**
+ * How far around a lamp the bake lets its light through, in meters: the lantern and its post, which
+ * cast no shadow of the lamp on the screen either.
+ */
+export const LANTERN_REACH = 0.6;
 /** The share of the lamps' light from which the town switches them on, which the sunset brings. */
 const LAMPS_LIT = 0.32;
 /** The hour that parts the evening's windows from the morning's. */
@@ -5195,6 +5214,8 @@ export function windowsLit(lit: boolean, hours: number): number {
 const POOL_COUNT = 32;
 const POOL_RANGE = 12;
 const POOL_LUMEN = 45;
+/** How high a lamp's light stands over its foot, in meters. */
+const LAMP_HEIGHT = 3.8;
 /** How far the camera may move, in meters, before the pool takes the lamps nearest it again. */
 const POOL_STEP = 4;
 
@@ -5310,6 +5331,17 @@ function createTownNight(ctx: SketchContext, count = POOL_COUNT): TownNight & Ni
 	);
 	/** The lamps that the pool holds, from the nearest on. */
 	let held: typeof places = [];
+	let burn = 0;
+	/**
+	 * What the bake counts of the town's glass. A window sends out its room's light by the share of
+	 * them that are lit in the evening. A lamp's glass sends none, since the lamp's own light holds it.
+	 */
+	const rooms = LIT_WINDOW.map((c) => c * ROOM_GLOW * EVENING_WINDOWS) as unknown as readonly [
+		number,
+		number,
+		number,
+	];
+	const none = [0, 0, 0] as const;
 	let at: [number, number, number] | undefined;
 	const take = (eye: readonly [number, number, number]): void => {
 		const away = (p: (typeof places)[number]) =>
@@ -5329,6 +5361,7 @@ function createTownNight(ctx: SketchContext, count = POOL_COUNT): TownNight & Ni
 		},
 		update(eye, lamps, hours) {
 			const lit = lamps >= LAMPS_LIT;
+			burn = lit ? lamps : 0;
 			headMaterial.setUniform('glow', lit ? 1 : 0);
 			for (const batch of heads) batch.setActiveCount(lit ? batch.count : 0);
 			panes?.setUniform('lit', windowsLit(lit, hours));
@@ -5349,9 +5382,35 @@ function createTownNight(ctx: SketchContext, count = POOL_COUNT): TownNight & Ni
 					continue;
 				}
 				light.setVisible(true);
-				light.setPosition(place.x, place.y + 3.8, place.z);
+				light.setPosition(place.x, place.y + LAMP_HEIGHT, place.z);
 				light.setIntensity(POOL_LUMEN * lamps * place.share);
 			}
+		},
+		get burn() {
+			return burn;
+		},
+		lightAll(min, max) {
+			for (const { x, y, z, share } of places) {
+				const position: [number, number, number] = [x, y + LAMP_HEIGHT, z];
+				if (
+					position.some(
+						(v, k) => v < (min[k] as number) - POOL_RANGE || v > (max[k] as number) + POOL_RANGE,
+					)
+				)
+					continue;
+				scene.createPointLight({
+					position,
+					color: [...LAMP_GLOW],
+					intensity: POOL_LUMEN * share,
+					range: POOL_RANGE,
+					castShadows: false,
+				});
+			}
+		},
+		glow(material) {
+			if (material === undefined) return undefined;
+			if (material === panes) return rooms;
+			return material === headMaterial ? none : undefined;
 		},
 	};
 }

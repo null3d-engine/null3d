@@ -93,12 +93,13 @@ A file without the two masks reads as one that baked the sky into its coefficien
 
 ### A probe grid with a live bounce
 
-A grid that `bakeProbes` baked with [`liveBounce`](../api/environment.md#a-bounce-that-follows-the-sun) writes the same members, with `live-bounce` and `half-float` in `requires`, and `fixed-bounce` too when it has fixed bounce:
+A grid that `bakeProbes` baked with [`liveBounce`](../api/environment.md#a-bounce-that-follows-the-sun) writes the same members, with `live-bounce` and `half-float` in `requires`, `fixed-bounce` too when it has fixed bounce, and `later-bounces` when it holds more than one bounce:
 
 | Name | What it says |
 | --- | --- |
 | `live-bounce` | The coefficients hold the light that the surroundings send back under a white sky, and the engine multiplies them by the live sky and sun. `skyVisibility` holds four numbers for each probe |
 | `fixed-bounce` | `fixedCoefficients` holds the fixed bounce of the scene's lamps and glowing surfaces, which the engine adds without the live sky and sun. Needs `live-bounce` |
+| `later-bounces` | The coefficients hold the light of more than one bounce. The engine then leaves out [the formula that warms pale corners](../api/materials.md#warm-corners), which stands for the same light. A plain grid may name it too. A tool that follows light through every bounce names it |
 | `half-float` | The base64 members hold 16-bit floats in place of 32-bit floats, so the file is about half the size |
 
 The four numbers of `skyVisibility` give the sky that a surface sees by its direction. The first is the average share. The other three are the change along y, z and x, for a surface that faces that axis. An engine that lacks any listed feature refuses the file and names the feature.

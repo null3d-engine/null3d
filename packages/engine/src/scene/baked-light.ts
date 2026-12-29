@@ -69,10 +69,16 @@ const FIXED_BOUNCE_FEATURE = 'fixed-bounce';
  * GPU keeps a grid as such floats, so the file is half the size and the grid draws the same.
  */
 const HALF_FLOAT_FEATURE = 'half-float';
+/**
+ * The feature of a probe grid that holds the light of more than one bounce. A reader that does not
+ * know it would brighten the pale corners a second time.
+ */
+const LATER_BOUNCES_FEATURE = 'later-bounces';
 /** The features that a probe-grid file may require. */
 const PROBE_GRID_FEATURES: ReadonlySet<string> = new Set([
 	LIVE_BOUNCE_FEATURE,
 	FIXED_BOUNCE_FEATURE,
+	LATER_BOUNCES_FEATURE,
 	HALF_FLOAT_FEATURE,
 ]);
 
@@ -390,6 +396,7 @@ export function writeBakedProbeGrid(grid: LightProbeGridData): string {
 	const features: string[] = [];
 	if (grid.liveBounce) features.push(LIVE_BOUNCE_FEATURE);
 	if (fixed) features.push(FIXED_BOUNCE_FEATURE);
+	if (grid.laterBounces) features.push(LATER_BOUNCES_FEATURE);
 	if (grid.liveBounce) features.push(HALF_FLOAT_FEATURE);
 	const three = (values: ArrayLike<number>) =>
 		`[${values[0] as number}, ${values[1] as number}, ${values[2] as number}]`;
@@ -507,6 +514,7 @@ function readProbeGrid(file: Record<string, unknown>): BakedProbeGrid {
 		fixedCoefficients,
 	);
 	grid.closed = file.closed === true;
+	grid.laterBounces = requires.includes(LATER_BOUNCES_FEATURE);
 	return { kind: 'probe-grid', grid };
 }
 

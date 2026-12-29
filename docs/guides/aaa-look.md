@@ -99,7 +99,7 @@ The numbers are a first guess. Set them on full-size pictures of your own scene.
 | Light from the sky | Every outdoor scene | `scene.setEnvironment(await assets.skyEnvironment())` ([The environment](../api/environment.md#the-environment)) |
 | Light from an HDRI | Products, rooms and scenes with a fixed hour | `assets.loadEnvironment` and `scene.setEnvironment` ([Environments](../api/assets.md#environments)) |
 | Bounce light that follows the sun | Every outdoor scene with shade | `liveBounce: true` in `bakeProbes` ([A bounce that follows the sun](../api/environment.md#a-bounce-that-follows-the-sun)) |
-| Lamps and lit windows in the bounce | Night streets, lit rooms, lamps and glowing panels | Set `emissive` and `emissiveIntensity` on the glowing standard materials, and create the point, spot, rectangle and tube lights before `bakeProbes` ([Lamps and lit windows](../api/environment.md#lamps-and-lit-windows)) |
+| Lamps and lit windows in the bounce | Night streets, lit rooms, lamps and glowing panels | Set `emissive` and `emissiveIntensity` on the glowing standard materials, and create the point, spot, rectangle and tube lights before `bakeProbes`. Bake them at full light, and set the grid's `lampIntensity` as they burn ([Lamps and lit windows](../api/environment.md#lamps-and-lit-windows)) |
 | Reflections that dim in the shade | Wet stone, glass and metal in streets and under trees | It comes with `liveBounce` |
 | Bounce light in screen space | Colored surfaces close to each other | No call. The preset sets `bounceRays` ([Quality presets](../concepts/quality-presets.md#the-settings-of-each-preset)) |
 | Light maps | Fixed light on fixed walls, such as an interior | `assets.loadLightMap` ([Baked light](../api/assets.md#baked-light)) |
@@ -137,7 +137,7 @@ The numbers are a first guess. Set them on full-size pictures of your own scene.
 | --- | --- | --- |
 | Full material maps | Every surface near the camera | `map`, `normalMap`, `metalnessRoughnessMap` (roughness in green, metalness in blue) and `aoMap` ([Texture maps](../api/materials.md#texture-maps)) |
 | Dry plaster, clay and stone | Walls, unglazed tiles, bare rock and dry earth | `roughness` near 0.9 or above, so the surface looks chalky ([Rough surfaces](../api/materials.md#rough-surfaces)) |
-| Warm corners on pale walls | Plaster, pale stone, sand and snow | Nothing to set beyond the occlusion: an `aoMap` or ambient occlusion ([Warm corners](../api/materials.md#warm-corners)) |
+| Warm corners on pale walls | Plaster, pale stone, sand and snow | Nothing to set beyond the occlusion: an `aoMap` or ambient occlusion ([Warm corners](../api/materials.md#warm-corners)). A probe grid that holds later bounces warms them itself |
 | Dark cracks in sunlit stone | Stone, brick, bark, roof tiles and moss with joints or cracks | `aoMapDirectIntensity: 1` with an `aoMap`, or `s.occlusionDirect = 1.0` in your own WGSL. No shadow map can hold cracks this small. Keep the map near white on open faces: one that is dark all over loses sunlight everywhere ([Cracks in direct light](../api/materials.md#cracks-in-direct-light)) |
 | Anisotropic filtering | Ground, walls and roofs that the camera sees at a slant | `anisotropy: 8` when you load a texture or a model ([Textures](../api/textures.md#options)) |
 | Relief | Paving, bark and stone close to the camera | `displacementMap` with `parallax: true` ([Relief](../api/materials.md#relief)) |

@@ -2844,6 +2844,15 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 			...(variant === 'live-file' && { reference: 'probe-grid-live' }),
 		}),
 	),
+	// The same bake with the light of every bounce (D-565): the shade grows lighter and takes more of
+	// the walls' color, and its corners take their occlusion without the fit that warms them.
+	{
+		name: 'probe-grid-live-later',
+		sketch: 'tests/pages/sketches/probe-grid-sketch.ts?live-later',
+		hold: 0,
+		size: [320, 180],
+		timeoutSeconds: 60,
+	},
 	// Screen-space bounce light in the room that the light probe grid's tests use (D-284): the
 	// neutral floor takes red light at the red wall and green at the green one, which the
 	// environment's uniform light cannot show. ?bounce draws the bounce light from the camera's view,

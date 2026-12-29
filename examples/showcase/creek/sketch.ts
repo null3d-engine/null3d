@@ -74,6 +74,7 @@ import { createCloseLens } from './lens';
 import {
 	createLanternFire,
 	createMoodSkies,
+	LANTERN_STONE,
 	leafGlow,
 	SPRAY,
 	sprayLight as sprayLightOf,
@@ -983,6 +984,9 @@ export default defineSketch(async (ctx) => {
 					if (up > 0.999 && object !== land.ground) return BOUNCE.stream;
 					return up > 0.55 ? BOUNCE.ground : BOUNCE.rock;
 				},
+				light: lanternFire.light,
+				lamps: () => lanternFire.burn,
+				lampClearance: LANTERN_STONE,
 			});
 	if (grownFirst) {
 		await bounce?.ready;

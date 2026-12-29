@@ -15,7 +15,7 @@ function sketch() {
 	const context = {
 		engine: { settleAfter: (work: PromiseLike<unknown>) => named.push(work) },
 		scene: {
-			setLightProbeGrid: (grid: { environmentWeight: number }) =>
+			setLightProbeGrid: (grid: { environmentWeight: number; lampIntensity?: number }) =>
 				weights.push(grid.environmentWeight),
 		},
 		assets: { loadLightProbeGrid: () => file },
@@ -64,5 +64,67 @@ test('a file that does not load leaves the demo running and prints why', async (
 		await named[0];
 	} finally {
 		error.mockRestore();
+	}
+});
+
+test('the lamps follow the hour with no new light than a changed one', async () => {
+	const { context, arrive } = sketch();
+	const factors: unknown[] = [];
+	context.scene.setLightProbeGrid = (grid) => factors.push(grid.lampIntensity);
+	let burn = 0;
+	const light = bounceGrid(context as unknown as SketchContext, new URLSearchParams(), {
+		...OPTIONS,
+		lamps: () => burn,
+	});
+	arrive();
+	await light.ready;
+	for (const now of [0, 0, 0.5, 0.501, 1, 1, 0.002, 0, 0]) {
+		burn = now;
+		light.update();
+	}
+	// A page that opens by day starts with the lamps out, and one that ends the night puts them out whole.
+	expect(factors).toEqual([0, 0.5, 1, 0.002, 0]);
+});
+
+test('a bake lights the lamps first, and hands over the light of every bounce', async () => {
+	const lines: string[] = [];
+	const info = spyOn(console, 'info').mockImplementation((line: string) => void lines.push(line));
+	try {
+		const order: string[] = [];
+		const context = {
+			scene: {
+				raycastBatchFaces(
+					_rays: Float32Array,
+					_options: unknown,
+					hits: { distances: Float32Array },
+					backFacing: Uint8Array,
+				) {
+					order.push('rays');
+					hits.distances.fill(1);
+					backFacing.fill(0);
+				},
+			},
+			assets: {
+				lightProbeGridFile: async (grid: { liveBounce: boolean; laterBounces: boolean }) =>
+					new TextEncoder().encode(`${grid.liveBounce} ${grid.laterBounces}`),
+			},
+		};
+		const light = bounceGrid(
+			context as unknown as SketchContext,
+			new URLSearchParams('bake-grid'),
+			{
+				...OPTIONS,
+				samples: 8,
+				albedo: () => [0.5, 0.5, 0.5],
+				emissive: () => [1, 1, 1],
+				light: () => void order.push('lamps'),
+			},
+		);
+		await light.ready;
+		expect(order[0]).toBe('lamps');
+		expect(order[1]).toBe('rays');
+		expect(lines[0]).toEndWith('true true');
+	} finally {
+		info.mockRestore();
 	}
 });

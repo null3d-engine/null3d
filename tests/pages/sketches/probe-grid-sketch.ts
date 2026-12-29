@@ -13,7 +13,8 @@
 // again with no new bake. ?live lights the room with a sun through its open top as well, and bakes a
 // bounce that the sun lights: the sunlit red wall sends red light into the shade. ?live-low bakes the
 // same grid and draws it under a low sun from the other side, with no new bake. ?live-file draws
-// ?live from the grid's file, which must give the same picture.
+// ?live from the grid's file, which must give the same picture. Those three bake one bounce, and
+// ?live-later bakes ?live with the light of every bounce, which goes on from wall to wall.
 import { bakeProbes, defineSketch, LightProbeGridData, type QueryTarget } from '@null3d/engine';
 import { applySketchSwitches } from '../lib/sketch-switches';
 
@@ -45,7 +46,8 @@ export default defineSketch(async (context) => {
 		scene.createPerspectiveCamera({ fov: 50, position: [0, 2.2, 6.5], target: [0, 1, 0] }),
 	);
 
-	const live = params.has('live') || params.has('live-low') || params.has('live-file');
+	const later = params.has('live-later');
+	const live = later || params.has('live') || params.has('live-low') || params.has('live-file');
 	const shadows = live ? { castShadows: true, receiveShadows: true } : {};
 
 	// Each surface's colour, which the bake's bounce takes from the object that a ray hits.
@@ -131,6 +133,7 @@ export default defineSketch(async (context) => {
 		spacing: 1,
 		environment,
 		liveBounce: live,
+		bounces: later ? undefined : 1,
 		albedo: (object) => (object ? colours.get(object) : undefined),
 	}).finish();
 	// ?wall-leak draws the same bake with every probe valid, which is the leak that the mask stops.

@@ -39,6 +39,12 @@ pub struct ProbeGrid {
     /// Whether the probes' coefficients hold the light that their surroundings send back under a
     /// white sky, which the frame's sky and sun then color ([`LiveLight`]), or the light itself.
     pub live_bounce: bool,
+    /// The factor of the light that a live grid's bake took from lamps and glowing surfaces, beside
+    /// `intensity`. A plain grid holds that light among its other light, and takes no such factor.
+    pub lamp_intensity: f32,
+    /// Whether the probes hold the light of more than one bounce, so the shaders do not brighten
+    /// pale corners a second time.
+    pub later_bounces: bool,
     /// Whether any probe sees the sky. Past the probes of such a grid, its light fades out over
     /// about one spacing and the environment lights the surfaces alone. The edge probes of any other grid
     /// light all that lies beyond, so no sky enters a closed room.
@@ -89,6 +95,7 @@ impl LiveLight<'_> {
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct ProbeGridUniform {
     /// The grid's corner, then 0 with no grid, 1 for a grid of baked light and 2 for a live bounce.
+    /// A grid that holds later bounces adds 2 to either.
     pub origin: [f32; 4],
     /// The inverse of the spacing along each axis, or 0 for an axis one probe deep. A shader scales
     /// places by it, and puts 1 in its place where it divides, so the 0 is safe. Then 1 for a grid
@@ -124,6 +131,9 @@ impl ProbeGrid {
         let mut origin = [0.0; 4];
         origin[..3].copy_from_slice(&self.origin);
         origin[3] = if self.live_bounce { 2.0 } else { 1.0 };
+        if self.later_bounces {
+            origin[3] += 2.0;
+        }
         let mut inverse_spacing = [0.0; 4];
         for (out, spacing) in inverse_spacing.iter_mut().zip(self.spacing) {
             *out = if spacing > 0.0 { 1.0 / spacing } else { 0.0 };
@@ -143,7 +153,7 @@ impl ProbeGrid {
             bounce_z: row(
                 2,
                 if self.live_bounce {
-                    exposure * self.intensity
+                    exposure * self.intensity * self.lamp_intensity
                 } else {
                     0.0
                 },

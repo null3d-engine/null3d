@@ -120,6 +120,8 @@ export default defineSketch(
 			box: { min: [-2.9, 0.1, -2.9], max: [2.9, 2.9, 2.9] },
 			spacing: 1,
 			environment,
+			// One bounce, so the box takes the panel's light from the floor and not from every wall.
+			bounces: 1,
 			albedo: (object) => (object ? colours.get(object) : undefined),
 		}).finish();
 		scene.setLightProbeGrid({
