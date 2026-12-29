@@ -140,8 +140,8 @@ function grassTexel(u: number, v: number, out: TexelSample): void {
 	const clumps = noise.fbm2(u * 16, v * 16, 5, 16);
 	const blades = noise.value2(u * 128, v * 128, 128);
 	const warm = noise.fbm2(u * 4, v * 4, 3, 4);
-	out.height = clumps * 5 + blades;
-	const tone = 0.8 + 0.22 * clumps + 0.06 * blades;
+	out.height = clumps * 1.8 + blades;
+	const tone = 0.8 + 0.12 * clumps + 0.06 * blades;
 	out.r = tone * (0.95 + 0.12 * warm);
 	out.g = tone;
 	out.b = tone * (0.9 - 0.05 * warm);

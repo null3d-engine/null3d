@@ -18,8 +18,17 @@ import { valley } from './valley';
 
 /** How the day passes: its slower dusk puts the start at about 17:15. */
 const DAY = { seconds: 60, start: 16 / 24, linger: 0.75 };
+/** `?hour=` on the sketch's address holds one hour, for a picture of it. */
+const HELD = Number(new URL(import.meta.url).searchParams.get('hour'));
 /** The sun's path turned about +Y, so that the evening sun lights the ridges from the right. */
 const HEADING = -2.63;
+/**
+ * How much brighter than each hour's own exposure: by day, at dusk and dawn, and under the moon. An eye
+ * that has got used to the dark sees the ridges by moonlight.
+ */
+const [NOON, DUSK, NIGHT] = [1.5, 2.2, 5];
+/** The hours over which the last light goes, counted from midday. */
+const GONE = [6.2, 7.6] as const;
 /** Where the camera stands and looks. */
 const EYE = [0, 230, 5200] as const;
 const TARGET = [0, 300, 0] as const;
@@ -45,8 +54,18 @@ export default defineSketch(async (ctx) => {
 	};
 	const environment = await assets.skyEnvironment();
 	scene.setEnvironment(environment);
-	post.set({ bloom: { intensity: 0.2, threshold: 1 }, ao: { radius: 2 }, vignette: {} });
-	const sun = scene.createDirectionalLight({ castShadows: true, shadow: { distance: 3000 } });
+	const finish = {
+		exposure: 1,
+		bloom: { intensity: 0.2, threshold: 1 },
+		ao: { radius: 2 },
+		localExposure: {},
+		vignette: { intensity: 0.35 },
+		sharpen: 0.25,
+	};
+	const sun = scene.createDirectionalLight({
+		castShadows: true,
+		shadow: { distance: 3000, angularSize: 0.0093 },
+	});
 	const camera = scene.createPerspectiveCamera({ fov: 42, near: 2, far: 60000, position: EYE });
 	camera.lookAt(...TARGET);
 	scene.setActiveCamera(camera);
@@ -64,7 +83,8 @@ export default defineSketch(async (ctx) => {
 			live.update();
 			view.update(dt);
 			// The pointer picks an hour from 4:00 at the left to 20:00 at the right.
-			const hour = math.lerp(dayClock(time.now, DAY), 12 + view.point[0] * 1.3e-3, view.steering);
+			const clock = HELD || dayClock(time.now, DAY);
+			const hour = math.lerp(clock, 12 + view.point[0] * 1.3e-3, view.steering);
 			timeOfDay(hour, dayOptions, day);
 			sky.sunIntensity = day.atmosphere.sunIntensity;
 			sky.moonIntensity = day.atmosphere.moonIntensity;
@@ -72,7 +92,11 @@ export default defineSketch(async (ctx) => {
 			sky.time = time.now;
 			scene.setBackground({ atmosphere: sky });
 			followDay(sun, day);
-			post.set({ exposure: day.exposure });
+			const away = Math.abs(hour - 12);
+			const night = math.smoothstep(away, GONE[0], GONE[1]);
+			const low = math.smoothstep(away, 3.5, 5.8);
+			finish.exposure = day.exposure * math.lerp(math.lerp(NOON, DUSK, low), NIGHT, night);
+			post.set(finish);
 		},
 	};
 });
