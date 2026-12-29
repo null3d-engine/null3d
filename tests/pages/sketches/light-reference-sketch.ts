@@ -36,8 +36,9 @@ import {
 import { type TracedLight, traceLight } from '../../lib/light-tracer';
 import type { CardLight, LightPicture, LightRequest, LightResult } from '../lib/light-request';
 import {
-	diffuseShare,
 	EngineLightScene,
+	mirrorOf,
+	mirrorShare,
 	newHits,
 	ObjectNumbers,
 	readLights,
@@ -68,6 +69,8 @@ const FRAMES = { change: 3, light: 12 } as const;
 const BRIGHTEST = 4;
 const EXPOSURE_STEP = 16;
 const EXPOSURES = 3;
+/** The least share of a card that the eye must see, which leaves room for the capture's 8 bits. */
+const CARD_SEEN = 0.97;
 /** The rays of one receiver between two progress notes. */
 const CHUNK = 16_384;
 
@@ -82,7 +85,7 @@ const AROUND: readonly Rgb[] = [
 ];
 
 export default defineSketch(async (context) => {
-	const { scene, page, post, quality, geometry, materials } = context;
+	const { scene, page, post, quality, geometry, materials, assets } = context;
 	let camera: PerspectiveCamera | undefined;
 	/** The last calls of the scene's sky and probe grid, which the survey takes out and puts back. */
 	const set: {
@@ -172,6 +175,7 @@ export default defineSketch(async (context) => {
 		if (!eye) throw new Error('the sketch set no active camera');
 		const view = poseOf(spot.eye, spot.target, spot.fov);
 		const ownLayers = eye.getLayers();
+		const drawn = ownLayers & ~plan.air;
 		const look = (pose: Pose, fov: number, layers: number) => {
 			const { eye: at, forward } = pose;
 			eye.setFov(fov);
@@ -182,7 +186,7 @@ export default defineSketch(async (context) => {
 		const cards = standCards(plan, spot, view);
 
 		// The engine's own light, with the screen's bounce light and without it.
-		look(view, spot.fov, ownLayers | CARD_LAYER);
+		look(view, spot.fov, drawn | CARD_LAYER);
 		page.post('progress', 'the engine draws its light');
 		const engine = await shoot(FRAMES.light, true);
 		const rays = quality.settings.bounceRays;
@@ -192,11 +196,9 @@ export default defineSketch(async (context) => {
 			still = await shoot(FRAMES.light, true);
 			quality.set({ bounceRays: rays });
 		}
-		const cardLight = cards.map(({ mesh, corners, name }) => {
+		const cardLight = cards.map(({ corners, name }) => {
 			const read = (from: LinearPicture) => readCard(from, view, corners, name);
-			const lit = { engine: read(engine), withoutScreen: still && read(still) };
-			mesh.setVisible(false);
-			return lit;
+			return { engine: read(engine), withoutScreen: still && read(still) };
 		});
 		// A light reaches only a view that shares a layer with it.
 		const burning = ([...scene.litLights] as Light[]).filter(
@@ -220,7 +222,17 @@ export default defineSketch(async (context) => {
 
 		// The colors and the glow of the surfaces, seen all around from the eye.
 		const even = dark([...scene.litLights] as Light[], () => true);
-		scene.setEnvironment(null);
+		// An even white surround, whose light a mirror sends back too. At no intensity it stays in
+		// place, so the surfaces keep the shader builds that the scene draws them with.
+		const surround = await assets.environmentFromData({
+			width: 4,
+			height: 2,
+			data: new Float32Array(4 * 2 * 3).fill(1),
+		});
+		const light = (even: number, around: number) => {
+			white.setIntensity(even * Math.PI);
+			scene.setEnvironment(surround, { intensity: around });
+		};
 		const white = scene.createHemisphereLight({
 			skyColor: '#ffffff',
 			groundColor: '#ffffff',
@@ -238,17 +250,30 @@ export default defineSketch(async (context) => {
 				poseOf(view.eye, [view.eye[0] + way[0], view.eye[1] + way[1], view.eye[2] + way[2]], 90),
 			),
 		];
+		// A white card under the even light is white, unless something stands before it.
+		light(1, 0);
+		look(view, spot.fov, drawn | CARD_LAYER);
+		const seen = await shoot(FRAMES.change, false);
+		for (const { corners, name } of cards) {
+			const share = Math.min(...readCard(seen, view, corners, name));
+			if (share < CARD_SEEN)
+				throw new Error(
+					`Something stands before the card ${name}: the eye sees ${(100 * share).toFixed(0)}% of it. Move the card or the eye.`,
+				);
+		}
 		let colors: LinearPicture | undefined;
 		let glows: LinearPicture | undefined;
 		for (const [k, pose] of poses.entries()) {
 			page.post('progress', `the engine draws the colors, ${k + 1} of ${poses.length}`);
-			look(pose, k === 0 ? spot.fov : 90, ownLayers);
-			white.setIntensity(Math.PI);
+			look(pose, k === 0 ? spot.fov : 90, drawn);
+			light(1, 0);
 			const lit = await shoot(FRAMES.change, false);
-			white.setIntensity(0);
+			light(0, 1);
+			const around = await shoot(FRAMES.change, false);
+			light(0, 0);
 			const glow = await shoot(FRAMES.change, false);
 			if (k === 0) [colors, glows] = [lit, glow];
-			survey(plan, pose, lit, glow, traced, numbers, store);
+			survey(plan, pose, { lit, around, glow }, traced, numbers, store);
 			if (plan.leaves === 0) continue;
 			// The leaves alone, before black and before white: what the white adds comes through holes.
 			eye.setLayers(plan.leaves);
@@ -258,7 +283,6 @@ export default defineSketch(async (context) => {
 			scene.setBackground('#000000');
 			countLeaves(plan, pose, before, behind, numbers, leaves);
 		}
-		white.setIntensity(0);
 		const everyCrossed: number[] = [];
 		const everyCovered: number[] = [];
 		for (const [number, { crossed, covered }] of leaves) {
@@ -275,6 +299,7 @@ export default defineSketch(async (context) => {
 		scene.setLightProbeGrid(...set.grid);
 		quality.set({ bounceRays: rays });
 		look(view, spot.fov, ownLayers);
+		plainLens(1, true);
 
 		const results: CardLight[] = [];
 		for (const [k, card] of cards.entries()) {
@@ -303,13 +328,13 @@ export default defineSketch(async (context) => {
 		}
 		const found = [...store.found];
 		const unknown = traced.unknown;
-		const drawn =
+		const views =
 			picture && colors && glows
 				? await drawPicture(traced, plan, view, engine, colors, glows, picture, seed)
 				: undefined;
 		const result: LightResult = {
 			cards: results,
-			...(drawn && { picture: drawn }),
+			...(views && { picture: views }),
 			sky: [...sky],
 			suns: lights.suns.map(({ toward, color }) => ({ toward: [...toward], color: [...color] })),
 			lamps: lights.lamps.length,
@@ -439,8 +464,7 @@ export default defineSketch(async (context) => {
 	function survey(
 		plan: LightScenePlan,
 		pose: Pose,
-		lit: LinearPicture,
-		glow: LinearPicture,
+		{ lit, around, glow }: Record<'lit' | 'around' | 'glow', LinearPicture>,
 		traced: EngineLightScene,
 		numbers: ObjectNumbers,
 		store: SurfaceStore,
@@ -457,15 +481,20 @@ export default defineSketch(async (context) => {
 					(sum, c) => sum + (rays[i * 6 + 3 + c] as number) * (hits.normals[i * 3 + c] as number),
 					0,
 				);
-				const share = diffuseShare(traced.glossOf(number, object, hits.parts[i] as number), nDotV);
-				const own = [0, 1, 2].map((c) => glow.rgb[i * 3 + c] as number) as Rgb;
+				const gloss = traced.glossOf(number, object, hits.parts[i] as number);
+				const of = (from: LinearPicture, c: number) => from.rgb[i * 3 + c] as number;
+				const own = [0, 1, 2].map((c) => of(glow, c)) as Rgb;
+				// The surround lights the diffuse part as the even light does, so what it adds is the mirror's.
+				const { mirror, grazing } = mirrorOf(
+					own.map((_, c) => of(around, c) - of(lit, c)) as Rgb,
+					gloss,
+					nDotV,
+				);
+				const taken = mirrorShare(gloss.specular, grazing, gloss.roughness, nDotV);
 				const color = own.map((light, c) =>
-					Math.min(
-						1,
-						Math.max(0, (lit.rgb[i * 3 + c] as number) - light) / Math.max(share[c]!, 0.05),
-					),
+					Math.min(1, Math.max(0, of(lit, c) - light) / Math.max(1 - (taken[c] as number), 0.05)),
 				) as Rgb;
-				store.add(number, hits.points, hits.normals, i * 3, color, own);
+				store.add(number, hits.points, hits.normals, i * 3, { color, glow: own, mirror, grazing });
 			}
 	}
 

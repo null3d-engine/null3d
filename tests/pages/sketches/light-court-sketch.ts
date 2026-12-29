@@ -2,7 +2,8 @@
 // glowing panel in the open, and a screen of leaf cards behind the eye with `?leaves`. A sun, a point light and a rectangle light
 // it, under an even sky and a hemisphere light. Every light term that the engine works out exactly shows on a card here,
 // so a test can hold the tracer and the engine against each other. ?sun=off, ?lamps=off,
-// ?sky=off, ?fill=off and ?panel=off each take one source away.
+// ?sky=off, ?fill=off and ?panel=off each take one source away. ?mapped gives the
+// walls a metalness of 1 and a map that takes it out again.
 import { defineSketch } from '@null3d/engine';
 
 const params = new URL(import.meta.url).searchParams;
@@ -33,10 +34,19 @@ export default defineSketch(async ({ scene, assets, materials, geometry, texture
 	) =>
 		scene.createMesh({
 			mesh: geometry.box({ width: size[0], height: size[1], depth: size[2] }),
-			material: materials.standard({ color, roughness: 1, specularIntensity: 0 }),
+			material: materials.standard({ color, roughness: 1, specularIntensity: 0, ...mapped }),
 			position,
 			castShadows: true,
 		});
+	// Scanned models give each material a metalness of 1 and leave the rest to a map. This map says
+	// that the walls are no metal, so the court looks as it does without it.
+	const noMetal = textures.fromData({
+		width: 1,
+		height: 1,
+		data: new Uint8Array([255, 255, 0, 255]),
+		format: 'rgba8unorm',
+	});
+	const mapped = params.has('mapped') && { metalness: 1, metalnessRoughnessMap: noMetal };
 	slab([0.5, 0.5, 0.5], [12, 0.2, 12], [0, -0.1, 0]);
 	slab([0.8, 0.1, 0.1], [0.2, 3, 6], [-3.1, 1.5, 0]);
 	slab([0.1, 0.8, 0.15], [0.2, 3, 6], [3.1, 1.5, 0]);

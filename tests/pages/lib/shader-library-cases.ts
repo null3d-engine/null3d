@@ -444,7 +444,7 @@ function hsvToRgb([h, s, v]: V3): V3 {
 // References for null3d::lighting, after three.js's physical lighting.
 
 const INV_PI = 1 / Math.PI;
-export const fSchlick = (f0: V3, f90: number, vDotH: number) => {
+const fSchlick = (f0: V3, f90: number, vDotH: number) => {
 	const fresnel = 2 ** ((-5.55473 * vDotH - 6.98316) * vDotH);
 	return map3(f0, (f) => f * (1 - fresnel) + f90 * fresnel);
 };

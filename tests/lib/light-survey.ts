@@ -121,20 +121,28 @@ export function pixelOf(
 
 /** The side of the store's cells, in meters. */
 const CELL = 0.25;
-/** How a lookup found its color: in its own cell, from the same object, or from surfaces that face its way. */
-export const FOUND = ['cell', 'object', 'facing'] as const;
+/** The ways that a lookup finds a surface: its own cell, the same object, or surfaces that face its way. */
+const RUNGS = 3;
 
-interface Mean {
+/** What a picture shows of a surface. */
+export interface Seen {
+	/** The diffuse color. */
 	color: Rgb;
+	/** The light that the surface gives off. */
 	glow: Rgb;
-	weight: number;
+	/** The mirror's reflectance straight on, and the grazing one. */
+	mirror: Rgb;
+	grazing: number;
+}
+interface Mean extends Seen {
+	pixels: number;
 }
 
 /** The mean colors and glows of the scene's surfaces, by place, by object and by the way they face. */
 export class SurfaceStore {
 	private readonly means = new Map<string, Mean>();
-	/** The lookups that each rung of `FOUND` answered. */
-	readonly found = [0, 0, 0];
+	/** The lookups that each rung answered: the cell, the object and the facing. */
+	readonly found = new Array<number>(RUNGS).fill(0);
 
 	/** The world axis that a normal leans to most, with its sign. */
 	private static facing(normal: ArrayLike<number>, at: number): number {
@@ -155,28 +163,26 @@ export class SurfaceStore {
 		return [`${object}|${facing}|${cell}`, `${object}|${facing}`, `${facing}`];
 	}
 
-	/** Adds a pixel of a surface: its color, its glow and its share of the mean. */
+	/** Adds a pixel of a surface to its means. */
 	add(
 		object: number,
 		points: ArrayLike<number>,
 		normals: ArrayLike<number>,
 		at: number,
-		color: Rgb,
-		glow: Rgb,
-		weight = 1,
+		seen: Readonly<Seen>,
 	): void {
 		for (const key of SurfaceStore.keys(object, points, normals, at)) {
 			let mean = this.means.get(key);
 			if (!mean) {
-				mean = { color: [0, 0, 0], glow: [0, 0, 0], weight: 0 };
+				mean = { color: [0, 0, 0], glow: [0, 0, 0], mirror: [0, 0, 0], grazing: 0, pixels: 0 };
 				this.means.set(key, mean);
 			}
-			mean.weight += weight;
-			const share = weight / mean.weight;
-			for (let c = 0; c < 3; c++) {
-				mean.color[c] = (mean.color[c] as number) * (1 - share) + (color[c] as number) * share;
-				mean.glow[c] = (mean.glow[c] as number) * (1 - share) + (glow[c] as number) * share;
-			}
+			const share = 1 / ++mean.pixels;
+			for (const what of ['color', 'glow', 'mirror'] as const)
+				for (let c = 0; c < 3; c++)
+					mean[what][c] =
+						(mean[what][c] as number) * (1 - share) + (seen[what][c] as number) * share;
+			mean.grazing = mean.grazing * (1 - share) + seen.grazing * share;
 		}
 	}
 
@@ -189,12 +195,12 @@ export class SurfaceStore {
 		points: ArrayLike<number>,
 		normals: ArrayLike<number>,
 		at: number,
-	): Readonly<Mean> | undefined {
+	): Readonly<Seen> | undefined {
 		for (const [rung, key] of SurfaceStore.keys(object, points, normals, at).entries()) {
 			const mean = this.means.get(key);
 			if (!mean) continue;
 			this.found[rung] = (this.found[rung] as number) + 1;
-			return rung < 2 ? mean : { ...mean, glow: [0, 0, 0] };
+			return rung < RUNGS - 1 ? mean : { ...mean, glow: [0, 0, 0] };
 		}
 		return undefined;
 	}
@@ -259,7 +265,11 @@ export function fitSky(normals: ArrayLike<number>, light: ArrayLike<number>): Fl
 
 const LOOKED: number[] = [];
 
-/** Writes the radiance that `fitSky`'s harmonics give in a unit direction, never below zero. */
+/**
+ * Writes the radiance that `fitSky`'s harmonics give in a unit direction. Nine smooth waves cannot
+ * hold a sharp horizon, so they fall below zero in places. The engine's light sums them as they
+ * are, and so does the tracer: cut off at zero, the sky would be too bright.
+ */
 export function skyRadiance(
 	sky: Float64Array,
 	x: number,
@@ -271,7 +281,7 @@ export function skyRadiance(
 	for (let c = 0; c < 3; c++) {
 		let sum = 0;
 		for (let k = 0; k < 9; k++) sum += (LOOKED[k] as number) * (sky[k * 3 + c] as number);
-		out[c] = Math.max(0, sum);
+		out[c] = sum;
 	}
 }
 

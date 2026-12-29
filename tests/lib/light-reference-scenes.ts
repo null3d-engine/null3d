@@ -2,11 +2,15 @@
 // traced light, and what a ray needs to know of each scene. `tools/light-reference.ts` runs them.
 
 /**
- * The scenes' layers of plants and of things with an inside, as `examples/lib/layers.ts` names them.
+ * The scenes' layers of plants, of what fills the air and of things with an inside, as `examples/lib/layers.ts` names them.
  * A unit test holds them equal, since that module's types need the browser's.
  */
-export const SCENE_LAYERS = { PLANT_LAYER: 1 << 28, INTERIOR_LAYER: 1 << 30 } as const;
-const { PLANT_LAYER, INTERIOR_LAYER } = SCENE_LAYERS;
+export const SCENE_LAYERS = {
+	PLANT_LAYER: 1 << 28,
+	EFFECT_LAYER: 1 << 29,
+	INTERIOR_LAYER: 1 << 30,
+} as const;
+const { PLANT_LAYER, EFFECT_LAYER, INTERIOR_LAYER } = SCENE_LAYERS;
 
 type Place = readonly [number, number, number];
 
@@ -33,6 +37,8 @@ export interface LightScenePlan {
 	/** The layers whose surfaces stop light, and the layers of leaf cards, which stop a share. */
 	solid: number;
 	leaves: number;
+	/** The layers of what fills the air, such as mist, which no picture shows and no ray meets. */
+	air: number;
 	/** How far a ray goes before it counts as gone from the scene, in meters. */
 	reach: number;
 	/** How near a lamp a surface counts as its own body, in meters. */
@@ -53,6 +59,7 @@ export const LIGHT_SCENES: Readonly<Record<string, LightScenePlan>> = {
 		switches: { grown: '1', fog: 'off', shafts: 'off', 'cloud-shade': 'off', walkers: '1' },
 		solid: ISLAND_SOLID,
 		leaves: PLANT_LAYER,
+		air: EFFECT_LAYER,
 		reach: 400,
 		lampBody: 0.5,
 		flames: true,
@@ -62,7 +69,7 @@ export const LIGHT_SCENES: Readonly<Record<string, LightScenePlan>> = {
 				eye: [-123.2, 9.1, 184.9],
 				target: [-123.2, 9, 174.9],
 				fov: 70,
-				cards: { ground: [0, -0.5, 1], 'west wall': [-0.9, 0.1, 1], house: [0.6, 0.1, 1] },
+				cards: { ground: [0, -0.5, 1], 'west wall': [-0.9, 0.1, 1], house: [0.75, -0.1, 1] },
 			},
 			'side street': {
 				eye: [-21.8, 8.4, 203.9],
@@ -89,6 +96,7 @@ export const LIGHT_SCENES: Readonly<Record<string, LightScenePlan>> = {
 		switches: { grown: '1' },
 		solid: 1,
 		leaves: PLANT_LAYER,
+		air: EFFECT_LAYER,
 		reach: 200,
 		lampBody: 0.5,
 		flames: true,

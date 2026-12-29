@@ -11,9 +11,8 @@ import { partAt } from './light-tracer.ts';
 
 // The module's types need the browser's, which this folder's check leaves out.
 const LIGHT_SCENE: string = '../pages/lib/light-scene.ts';
-const { diffuseShare, EngineLightScene, newHits, ObjectNumbers, readGloss } = await import(
-	LIGHT_SCENE
-);
+const { EngineLightScene, mirrorOf, mirrorShare, newHits, ObjectNumbers, readGloss, readLights } =
+	await import(LIGHT_SCENE);
 const LAYERS: string = '../../examples/lib/layers.ts';
 
 const SOLID = { layerMask: 1 };
@@ -88,6 +87,17 @@ describe('a running scene for the tracer', () => {
 		expect(at(1)).toBeCloseTo(0.4, 1);
 		expect(at(2)).toBeCloseTo(0.24, 1);
 		expect(at(5)).toBeCloseTo(0.36, 1);
+		// Each kind of plant has its own holes.
+		const thin = { layerMask: 2 };
+		const two = scene([
+			[1, LEAF],
+			[2, thin],
+			[5, SOLID],
+		]);
+		two.traced.covers.set(two.numbers.of(LEAF, -1), 0.8).set(two.numbers.of(thin, -1), 0.1);
+		two.traced.cast(rays(count), count, hits);
+		expect(at(1)).toBeCloseTo(0.8, 1);
+		expect(at(5) / (at(2) + at(5))).toBeCloseTo(0.9, 1);
 		// Light to a lamp behind both cards arrives by the same share, and none passes a wall.
 		const shade = new Uint8Array(count);
 		traced.blocked(rays(count), count, new Float32Array(count).fill(4), shade);
@@ -110,12 +120,24 @@ describe('a running scene for the tracer', () => {
 		expect(out.diffuse).toEqual([0, 0, 0]);
 		expect(out.emission).toEqual([0, 0, 0]);
 		expect(traced.unknown).toBe(1);
-		store.add(numbers.of(SOLID, -1), point, normal, 0, [0.3, 0.2, 0.1], [2, 1, 0]);
+		store.add(numbers.of(SOLID, -1), point, normal, 0, {
+			color: [0.3, 0.2, 0.1],
+			glow: [2, 1, 0],
+			mirror: [0.5, 0.4, 0.3],
+			grazing: 0.7,
+		});
 		traced.surface(0, out);
 		expect(out.diffuse).toEqual([0.3, 0.2, 0.1]);
 		expect(out.emission).toEqual([2, 1, 0]);
+		expect(out.blended).toEqual([0.5, 0.4, 0.3]);
+		expect(out.grazing).toBeCloseTo(0.7, 6);
 		const lit = scene([[3, flame]]);
-		lit.store.add(lit.numbers.of(flame, -1), point, normal, 0, [0, 0, 0], [9, 5, 2]);
+		lit.store.add(lit.numbers.of(flame, -1), point, normal, 0, {
+			color: [0, 0, 0],
+			glow: [9, 5, 2],
+			mirror: [0, 0, 0],
+			grazing: 0,
+		});
 		lit.traced.cast(rays(1), 1, hits);
 		lit.traced.surface(0, out);
 		expect(out.emission).toEqual([0, 0, 0]);
@@ -123,7 +145,6 @@ describe('a running scene for the tracer', () => {
 
 	it("reads a material's gloss from its row, as the shader joins it", () => {
 		const row = new Float32Array(128);
-		row.set([0.8, 0.6, 0.4], C.MATERIAL_PARAM_COLOR);
 		row.set([1, 0.5, 1], C.MATERIAL_PARAM_SPECULAR_COLOR);
 		row[C.MATERIAL_PARAM_REFLECTANCE] = 0.1;
 		row[C.MATERIAL_PARAM_SPECULAR_INTENSITY] = 0.5;
@@ -142,12 +163,47 @@ describe('a running scene for the tracer', () => {
 		expect(gloss.specular[1]).toBeCloseTo(0.025, 6);
 		expect(gloss.grazing).toBeCloseTo(0.6, 6);
 		expect(gloss.roughness).toBeCloseTo(0.045, 6);
-		expect(gloss.color[2]).toBeCloseTo(0.4, 6);
-		// Even light leaves a few percent to the mirror, and all of it to a surface with none.
-		const plain = diffuseShare(readGloss(undefined), 0.8)[0];
-		expect(plain).toBeGreaterThan(0.9);
-		expect(plain).toBeLessThan(0.99);
-		expect(diffuseShare({ ...gloss, specular: [0, 0, 0], grazing: 0 }, 0.8)[0]).toBe(1);
+	});
+
+	it('finds the mirror of a surface from what a white surround adds to its picture', () => {
+		const scan = { ...readGloss(undefined), roughness: 0.6 };
+		for (const [f0, grazing] of [
+			[[0.04, 0.04, 0.04], 1],
+			[[0.9, 0.6, 0.3], 1],
+		] as const) {
+			const found = mirrorOf(mirrorShare(f0, grazing, 0.6, 0.7), scan, 0.7);
+			for (let c = 0; c < 3; c++) expect(found.mirror[c]).toBeCloseTo(f0[c]!, 3);
+			expect(found.grazing).toBeCloseTo(grazing, 6);
+		}
+		// A scanned stone names itself a metal and lets its map say otherwise. Its picture shows no
+		// mirror, so it has none, whatever its material's row says.
+		const stone = mirrorOf([0, 0, 0], { ...scan, specular: [1, 1, 1] }, 0.7);
+		expect(Math.max(...stone.mirror)).toBeLessThan(1e-3);
+		expect(stone.grazing).toBe(0);
+		// A white mirror sends all light back, however rough, since its facets pass light on.
+		expect(mirrorShare([1, 1, 1], 1, 0.9, 0.6)[0]).toBeCloseTo(1, 2);
+		// A dielectric's mirror sends back a few percent of even light.
+		const plain = mirrorShare([0.04, 0.04, 0.04], 1, 0.6, 0.8)[0];
+		expect(plain).toBeGreaterThan(0.03);
+		expect(plain).toBeLessThan(0.07);
+	});
+
+	it("reads the suns' way, light and disc", () => {
+		const numbers = new Float64Array(32);
+		numbers[C.LIGHT_VALUE_INTENSITY] = 3;
+		numbers[C.LIGHT_VALUE_SHADOW_ANGULAR_SIZE] = 0.01;
+		const sun = {
+			lightKind: C.LIGHT_KIND_DIRECTIONAL,
+			flags: C.FLAG_VISIBLE,
+			destroyedFrame: -1,
+			numbers,
+			linear: [1, 0.5, 0.25],
+			getWorldMatrix: (out: Float64Array) => out.set([0, 0.6, 0.8], 8),
+		};
+		const { suns, lamps } = readLights([sun, { ...sun, flags: 0 }]);
+		expect(lamps).toEqual([]);
+		// A light shines down its -z axis, so the way back to it is +z.
+		expect(suns).toEqual([{ toward: [0, 0.6, 0.8], color: [3, 1.5, 0.75], halfAngle: 0.005 }]);
 	});
 });
 

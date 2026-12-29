@@ -27,19 +27,15 @@ const BLACK = 0.004;
 
 /** What a material's row in the engine's memory says of its mirror part. */
 export interface Gloss {
-	color: Rgb;
 	specular: V3;
 	grazing: number;
-	metalness: number;
 	roughness: number;
 }
 
 /** A material with nothing known of it: the engine's standard one, fully rough. */
 const PLAIN: Gloss = {
-	color: [1, 1, 1],
 	specular: [0.04, 0.04, 0.04],
 	grazing: 1,
-	metalness: 0,
 	roughness: 1,
 };
 
@@ -63,22 +59,42 @@ export function readGloss(material: Material | undefined): Gloss {
 		(c) => Math.min(reflectance * c, 1) * intensity,
 	) as V3;
 	return {
-		color: three(C.MATERIAL_PARAM_COLOR),
 		specular,
 		grazing: intensity + (1 - intensity) * metalness,
-		metalness,
 		roughness: Math.min(Math.max(at(C.MATERIAL_PARAM_ROUGHNESS), ROUGHNESS_FLOOR), 1),
 	};
 }
 
-/** The share of even light that a surface leaves to its diffuse part, as `indirect_diffuse` has it. */
-export function diffuseShare(gloss: Gloss, nDotV: number): Rgb {
-	const [single, multi] = multiscattering(
-		gloss.specular,
-		gloss.grazing,
-		dfgLut(nDotV, gloss.roughness),
-	);
-	return [0, 1, 2].map((c) => 1 - (single[c] as number) - (multi[c] as number)) as Rgb;
+/** The share of even light that a mirror sends back, as `indirect_specular` in lighting.wgsl has it. */
+export function mirrorShare(f0: V3, grazing: number, roughness: number, nDotV: number): Rgb {
+	const [single, multi] = multiscattering(f0, grazing, dfgLut(nDotV, roughness));
+	return [0, 1, 2].map((c) => (single[c] as number) + (multi[c] as number)) as Rgb;
+}
+
+/**
+ * The mirror whose share of even light is `share`, at the gloss of a material. Metal comes from maps
+ * and shaders as often as from a material's own values, so the pictures say how much of a mirror a
+ * surface is. The two parts then never send back more light than the engine's own surface does.
+ */
+export function mirrorOf(
+	share: Rgb,
+	gloss: Gloss,
+	nDotV: number,
+): { mirror: Rgb; grazing: number } {
+	const { roughness } = gloss;
+	const least = mirrorShare([0, 0, 0], gloss.grazing, roughness, nDotV)[0];
+	const mean = (share[0] + share[1] + share[2]) / 3;
+	const grazing = least > 0 ? gloss.grazing * Math.min(1, Math.max(0, mean) / least) : 0;
+	const mirror = share.map((wanted, c) => {
+		let [low, high] = [0, 1];
+		for (let step = 0; step < 16; step++) {
+			const f0 = (low + high) / 2;
+			if ((mirrorShare([f0, f0, f0], grazing, roughness, nDotV)[c] as number) < wanted) low = f0;
+			else high = f0;
+		}
+		return (low + high) / 2;
+	}) as Rgb;
+	return { mirror, grazing };
 }
 
 /** Numbers for the scene's objects and their parts, which the store keeps its colors under. */
@@ -246,9 +262,9 @@ export class EngineLightScene implements LightScene {
 		const gloss = this.glossOf(number, object, parts[index] as number);
 		out.diffuse = [...seen.color];
 		out.specular = gloss.specular;
-		out.grazing = gloss.grazing;
+		out.blended = [...seen.mirror];
+		out.grazing = seen.grazing;
 		out.roughness = gloss.roughness;
-		out.blended = blend(gloss, seen.color);
 		if (!this.plan.flames || Math.max(...seen.color) > BLACK) out.emission = [...seen.glow];
 	}
 
@@ -274,16 +290,4 @@ export class EngineLightScene implements LightScene {
 	sky(x: number, y: number, z: number, out: Float64Array): void {
 		skyRadiance(this.light.sky, x, y, z, out);
 	}
-}
-
-/** A mirror's color straight on: a metal takes it from the base color, which its diffuse part hides. */
-function blend(gloss: Gloss, diffuse: Rgb): V3 {
-	const { metalness, specular, color } = gloss;
-	return specular.map((dielectric, c) => {
-		const base =
-			metalness > 0.9
-				? (color[c] as number)
-				: Math.min((diffuse[c] as number) / (1 - metalness), 1);
-		return dielectric * (1 - metalness) + base * metalness;
-	}) as V3;
 }

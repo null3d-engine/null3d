@@ -24,11 +24,25 @@ const PLAN: LightScenePlan = {
 	switches: {},
 	solid: 1,
 	leaves: 0,
+	air: 0,
 	reach: 100,
 	lampBody: 0,
 	flames: false,
 	card: 0.4,
 	spots: {},
+};
+
+/** The court's view and its cards. */
+const COURT: LightSpot = {
+	eye: [0, 2.2, 5],
+	target: [0, 0.8, 0],
+	fov: 60,
+	cards: {
+		floor: [0, -0.55, 1],
+		'red wall': [-0.72, 0, 1],
+		'white wall': [0.33, 0.15, 1],
+		'near floor': [0.35, -0.5, 1],
+	},
 };
 
 async function measure(page: Page, plan: LightScenePlan, spot: LightSpot, paths: number) {
@@ -106,19 +120,24 @@ test('the survey finds the colors of a red and green room for every bounce', asy
 	expect(found[0] as number).toBeGreaterThan(3 * (found[2] as number));
 });
 
+test('a map that takes the metal out of a wall takes its mirror out too', async ({ page }) => {
+	test.setTimeout(360_000);
+	const spot: LightSpot = { ...COURT, cards: { 'red wall': COURT.cards['red wall'] as never } };
+	const court = (switches: Record<string, string>) =>
+		measure(
+			page,
+			{ ...PLAN, sketch: '/tests/pages/sketches/light-court-sketch.ts', switches },
+			spot,
+			16_384,
+		);
+	const [plain] = (await court({})).cards;
+	const [mapped] = (await court({ mapped: '1' })).cards;
+	for (let c = 0; c < 3; c++)
+		near(mapped!.reference[c]!, plain!.reference[c]!, 0.03, `channel ${c}`);
+});
+
 test('the tracer and the engine agree on the direct light of a court', async ({ page }) => {
 	test.setTimeout(180_000);
-	const spot: LightSpot = {
-		eye: [0, 2.2, 5],
-		target: [0, 0.8, 0],
-		fov: 60,
-		cards: {
-			floor: [0, -0.55, 1],
-			'red wall': [-0.72, 0, 1],
-			'white wall': [0.33, 0.15, 1],
-			'near floor': [0.35, -0.5, 1],
-		},
-	};
 	const { cards, sky, suns, lamps, leafCover } = await measure(
 		page,
 		{
@@ -127,7 +146,7 @@ test('the tracer and the engine agree on the direct light of a court', async ({ 
 			switches: { sky: 'off', leaves: '1' },
 			leaves: 1 << 28,
 		},
-		spot,
+		COURT,
 		16_384,
 	);
 	expect(suns.length).toBe(1);

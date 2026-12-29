@@ -5,8 +5,11 @@ import { describe, expect, it } from 'bun:test';
 import {
 	LIGHT_KIND_POINT,
 	LIGHT_KIND_RECT,
+	LIGHT_KIND_SPOT,
 	LIGHT_KIND_TUBE,
 } from '../../packages/engine/src/generated/core.ts';
+import { dfgLut } from '../pages/lib/dfg-table.ts';
+import { FUNCTIONS, type V3 } from '../pages/lib/shader-library-cases.ts';
 import type { LampIrradiance, TracedLamp } from './light-lamps.ts';
 import { COLOURED_ROOM, hitRoom, type Room, surfaceAxes, traceRoom } from './light-reference.ts';
 import {
@@ -17,7 +20,7 @@ import {
 	type TracedLight,
 	traceLight,
 } from './light-tracer.ts';
-import type { Surface } from './surface-rules.ts';
+import { reflect, type Surface } from './surface-rules.ts';
 
 // The engine's formula comes by a name that the type check does not follow, because its types need the
 // browser's, which this folder's check leaves out.
@@ -196,6 +199,104 @@ describe('the light tracer', () => {
 		expect(part(trace(walled, [0, 0, 0, 0, 1, 0], 64)[0]!, 'sun', 0)).toBe(0);
 	});
 
+	it("spreads the sun's rays over its disc", () => {
+		const sun = { toward: [0, 1, 0], color: [1, 1, 1], halfAngle: 0.2 } as const;
+		const angles: number[] = [];
+		const scene: LightScene = {
+			...OPEN,
+			suns: [sun],
+			blocked(rays, count, _, out) {
+				for (let i = 0; i < count; i++) angles.push(Math.acos(rays[i * 6 + 4] as number));
+				out.fill(0, 0, count);
+			},
+		};
+		trace(scene, [0, 0, 0, 0, 1, 0], 4096);
+		expect(Math.max(...angles)).toBeLessThan(0.201);
+		// Half of an even disc lies past about 0.7 of its radius.
+		const sorted = angles.sort((a, b) => a - b);
+		expect(sorted[2048]! / 0.2).toBeCloseTo(Math.SQRT1_2, 1);
+	});
+
+	it('follows the light of the sun and of a lamp through every bounce', () => {
+		// The sun shines into a ball whose wall lets it in, and lights the half that faces it. Every
+		// point of a ball sees the whole wall alike, so the first bounce is the mean of the wall's light,
+		// which is a quarter of the sun's, and each further bounce keeps 0.7 of the one before.
+		const sun = { toward: [0, 1, 0], color: [2, 2, 2], halfAngle: 0 } as const;
+		const lamp: TracedLamp = {
+			kind: LIGHT_KIND_POINT,
+			color: [3, 3, 3],
+			position: [0, 0, 0],
+			forward: [0, 0, 1],
+			xAxis: [1, 0, 0],
+			yAxis: [0, 1, 0],
+			range: 1e6,
+			decay: 2,
+			angle: 0,
+			penumbra: 0,
+			width: 0,
+			height: 0,
+			radius: 0,
+		};
+		const [light] = trace(ball(MATTE, { suns: [sun], lamps: [lamp] }), ON_BALL, 65_536);
+		const [fromSun, fromLamp] = [(0.7 * 2) / 4 / Math.PI, (0.7 * 3) / Math.PI];
+		for (const [source, once] of [
+			['sun', fromSun],
+			['lamps', fromLamp],
+		] as const) {
+			expect(part(light!, source, 0)).toBeCloseTo(source === 'sun' ? 2 / Math.PI : 3 / Math.PI, 3);
+			expect(Math.abs(part(light!, source, 1) / once - 1)).toBeLessThan(0.02);
+			expect(Math.abs(part(light!, source, 2) / (0.7 * once) - 1)).toBeLessThan(0.02);
+			expect(Math.abs(part(light!, source, 3) / ((0.49 * once) / 0.3) - 1)).toBeLessThan(0.03);
+		}
+	});
+
+	it("reflects light as the engine's shader does, in the cases that the GPUs draw", () => {
+		const direct = FUNCTIONS.find(({ name }) => name === 'lighting::direct_light')!;
+		let checked = 0;
+		for (let seed = 1; seed <= 40; seed++) {
+			let state = seed;
+			const random = () => {
+				state = (Math.imul(state, 1_103_515_245) + 12_345) & 0x7fffffff;
+				return state / 0x80000000;
+			};
+			for (const i of direct.cases(random)) {
+				const [r, g, b, metalness] = i.f(0);
+				const [roughness, kernel] = i.f(1);
+				const base: V3 = [r, g, b];
+				const filtered = Math.max(Math.min(roughness ** 4 + kernel, 1) ** 0.25, 0.045);
+				const surface: Surface = {
+					diffuse: base.map((c) => c * (1 - metalness)) as V3,
+					specular: [0.04, 0.04, 0.04],
+					blended: base.map((c) => 0.04 + (c - 0.04) * metalness) as V3,
+					grazing: 1,
+					roughness: filtered,
+					emission: [0, 0, 0],
+				};
+				const vector = (k: number) => Float64Array.from(i.f(k).slice(0, 3));
+				const [normal, view, way] = [vector(2), vector(3), vector(4)];
+				const out = new Float64Array(3);
+				if (!reflect(surface, normal, view, 0, way, out)) continue;
+				// The case hands the shader its compensation, and the tracer works it out. So the diffuse
+				// part compares as it is, and the mirror at the compensation that the table gives.
+				const nDotV = normal.reduce((sum, n, k) => sum + n * view[k]!, 0);
+				const [scale, bias] = dfgLut(nDotV, filtered);
+				const back = surface.blended.map((f0) => 1 + f0 * (1 / (scale + bias) - 1)) as V3;
+				i.setF(6, [...back, i.f(6)[3]!]);
+				const { values } = direct.expected(i, { fromTop: true });
+				const irradiance = i
+					.f(5)
+					.slice(0, 3)
+					.map((l) => l * i.f(6)[3]!);
+				for (let c = 0; c < 3; c++) {
+					const wanted = values[c]! + values[4 + c]!;
+					expect(Math.abs(out[c]! * irradiance[c]! - wanted)).toBeLessThan(1e-4 + 1e-3 * wanted);
+				}
+				checked++;
+			}
+		}
+		expect(checked).toBeGreaterThan(100);
+	});
+
 	const lamp: TracedLamp = {
 		kind: LIGHT_KIND_POINT,
 		color: [4, 3, 2],
@@ -203,7 +304,7 @@ describe('the light tracer', () => {
 		forward: [0, -1, 0],
 		xAxis: [1, 0, 0],
 		yAxis: [0, 0, 1],
-		range: 12,
+		range: 4,
 		decay: 2,
 		angle: 1,
 		penumbra: 0,
@@ -213,6 +314,15 @@ describe('the light tracer', () => {
 	};
 	const LAMPS: Record<string, TracedLamp> = {
 		'a point light': lamp,
+		'a spot light': {
+			...lamp,
+			kind: LIGHT_KIND_SPOT,
+			forward: [-0.1457, -0.9716, -0.1886],
+			// A spot light has no size, so a size must change nothing.
+			width: 5,
+			angle: 0.3,
+			penumbra: 0.9,
+		},
 		'a rectangle': { ...lamp, kind: LIGHT_KIND_RECT, yAxis: [0, 0, -1] },
 		'a tube': { ...lamp, kind: LIGHT_KIND_TUBE, forward: [1, 0, 0] },
 	};
@@ -251,6 +361,17 @@ describe('the light tracer', () => {
 		trace(scene, [0.4, 0, 0.3, 0, 1, 0], 4);
 		for (const reach of reaches) expect(reach).toBeCloseTo(1.5, 5);
 		expect(reaches.length).toBe(4);
+		// An area light's picked point lies on its face, and what stands close before it shades it.
+		reaches.length = 0;
+		trace(
+			{
+				...scene,
+				lamps: [{ ...lamp, kind: LIGHT_KIND_RECT, yAxis: [0, 0, -1], width: 0.01, height: 0.01 }],
+			},
+			[0.4, 0, 0.3, 0, 1, 0],
+			4,
+		);
+		for (const reach of reaches) expect(reach).toBeGreaterThan(1.99);
 	});
 
 	it('names an error that shrinks as paths grow, and holds the truth within a few of it', () => {

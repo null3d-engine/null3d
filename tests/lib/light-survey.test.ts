@@ -9,6 +9,7 @@ import {
 	pixelDirection,
 	pixelOf,
 	poseOf,
+	type Seen,
 	SurfaceStore,
 	skyRadiance,
 } from './light-survey.ts';
@@ -71,22 +72,32 @@ describe('a pose', () => {
 	});
 });
 
+/** A gray surface with a red glow. */
+const seen = (gray: number, glow: number): Seen => ({
+	color: [gray, gray, gray],
+	glow: [glow, 0, 0],
+	mirror: [0.04, 0.04, 0.04],
+	grazing: 0.8,
+});
+
 describe('the surface store', () => {
 	it('gives a place its own color, another place its object, and an unseen object its facing', () => {
 		const store = new SurfaceStore();
 		const up = [0, 1, 0];
 		expect(store.look(1, [0, 0, 0], up, 0)).toBeUndefined();
-		store.add(1, [0.1, 0, 0.1], up, 0, [0.2, 0.2, 0.2], [1, 0, 0]);
-		store.add(1, [9.1, 0, 0.1], up, 0, [0.6, 0.6, 0.6], [0, 0, 0]);
+		store.add(1, [0.1, 0, 0.1], up, 0, seen(0.2, 1));
+		store.add(1, [9.1, 0, 0.1], up, 0, seen(0.6, 0));
 		expect(store.look(1, [0.2, 0, 0.2], up, 0)!.color[0]).toBeCloseTo(0.2, 6);
 		expect(store.look(1, [5, 0, 0], up, 0)!.color[0]).toBeCloseTo(0.4, 6);
 		expect(store.look(1, [5, 0, 0], up, 0)!.glow[0]).toBeCloseTo(0.5, 6);
+		expect(store.look(1, [5, 0, 0], up, 0)!.mirror[1]).toBeCloseTo(0.04, 6);
+		expect(store.look(1, [5, 0, 0], up, 0)!.grazing).toBeCloseTo(0.8, 6);
 		// A surface that nobody saw takes a color from others that face its way, and no glow.
 		const other = store.look(2, [5, 0, 0], up, 0)!;
 		expect(other.color[0]).toBeCloseTo(0.4, 6);
 		expect(other.glow).toEqual([0, 0, 0]);
 		expect(store.look(1, [0.2, 0, 0.2], [0, -1, 0], 0)).toBeUndefined();
-		expect(store.found).toEqual([1, 2, 1]);
+		expect(store.found).toEqual([1, 4, 1]);
 	});
 });
 
@@ -129,6 +140,17 @@ describe('the sky from a lit ball', () => {
 		}
 		const found = fitSky(normals, light);
 		for (let k = 0; k < 27; k++) expect(Math.abs(found[k]! - true27[k]!)).toBeLessThan(0.02);
+	});
+
+	it('keeps the light of a sky whose waves fall below zero', () => {
+		// White above and black below: the waves of the fit dip under zero near the bottom.
+		const sky = new Float64Array(27);
+		const radiance = new Float64Array(3);
+		for (let c = 0; c < 3; c++) [sky[c], sky[3 + c]] = [0.5 / 0.282095, 0.75 / 0.488603];
+		skyRadiance(sky, 0, -1, 0, radiance);
+		expect(radiance[0]).toBeCloseTo(-0.25, 5);
+		skyRadiance(sky, 0, 1, 0, radiance);
+		expect(radiance[0]).toBeCloseTo(1.25, 5);
 	});
 
 	it('refuses a ball that was seen from one side', () => {

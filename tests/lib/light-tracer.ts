@@ -72,7 +72,7 @@ export interface TraceOptions {
 }
 
 /** How far off a surface a ray starts, in meters, so that it does not meet the surface again. */
-export const LIFT = 2e-3;
+const LIFT = 2e-3;
 /** The least light that a path carries, as a share of its first, before chance ends some paths. */
 const FAINT = 0.1;
 /** The paths that one batch follows together. */
