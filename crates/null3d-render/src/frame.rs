@@ -38,8 +38,8 @@ use crate::bloom::{Bloom, ChainFrame};
 use crate::bounce::{self, Bounce, BounceFrame};
 use crate::camera::{Lens, Mat4, multiply};
 use crate::cloud_history::{
-    CloudFrame, CloudHistoryState, CloudSource, CloudView, REFERENCE_FRAMES, REFERENCE_STEPS,
-    SETTLED_FRAMES,
+    CloudFrame, CloudHistoryState, CloudSource, CloudView, HISTORIES, MIRRORS, MirrorClouds,
+    MirrorHistory, REFERENCE_FRAMES, REFERENCE_STEPS, SETTLED_FRAMES,
 };
 use crate::cloud_shadow::CloudShadows;
 use crate::clouded_light::{scattered_in, sky_left, sun_left};
@@ -1608,6 +1608,11 @@ pub struct SceneSettings {
     taa_exposure: f32,
     /// How much the camera's cloud history holds from frame to frame.
     clouds: CloudHistoryState,
+    /// The clouds of the frame and the frames that a history of them averages, while the camera
+    /// keeps a history: the mirrors show the same clouds.
+    cloud_source: Option<(CloudSource, u32)>,
+    /// How much the mirrors' cloud histories hold from frame to frame.
+    mirror_clouds: [MirrorHistory; MIRRORS],
     /// The color grading table while the sketch sets one.
     lut: Option<Lut>,
     /// The built-in grading table's texture while the sketch sets grading values. A job worker
@@ -1865,6 +1870,8 @@ impl SceneSettings {
             taa_frames: 0,
             taa_exposure: 1.0,
             clouds: CloudHistoryState::default(),
+            cloud_source: None,
+            mirror_clouds: [MirrorHistory::default(); MIRRORS],
             lut: None,
             grade: None,
             vignette: None,
@@ -3881,6 +3888,7 @@ impl SceneSettings {
         scale: RenderScale,
         draws: bool,
     ) -> Option<CloudFrame> {
+        self.cloud_source = None;
         let steps = self.cloud_steps();
         let settled = if self.cloud_reference {
             REFERENCE_FRAMES
@@ -3917,8 +3925,10 @@ impl SceneSettings {
         let source = CloudSource::new(background, steps, sky_height);
         let source = match background.source {
             BackgroundSource::Atmosphere(atmosphere) if atmosphere.clouds.on => {
-                let eye = [camera.eye[0], camera.eye[1], camera.eye[2]];
-                source.at(atmosphere.place_of(eye).map(|km| km as f32))
+                // The camera's place in the scene, from which the march starts too. The view's own
+                // `eye` is relative to the camera, and stands at the origin in every frame.
+                let place = camera.cell.absolute().map(|v| v as f32);
+                source.at(atmosphere.place_of(place).map(|km| km as f32))
             }
             _ => source,
         };
@@ -3928,18 +3938,99 @@ impl SceneSettings {
             self.clouds.advance_without_drawing(seen, source, settled)?
         };
         frame.reference = self.cloud_reference;
+        self.cloud_source = Some((source, settled));
         Some(frame)
     }
 
-    /// Starts the camera's cloud history again after the frame made the histories' textures
-    /// again, as [`CloudHistoryState::restart`] does for a frame that `draws` or not.
-    pub(crate) fn restart_clouds(&mut self, draws: bool) {
-        self.clouds.restart(draws);
+    /// The mirror views that keep a history of their clouds, with their steps in this frame, with
+    /// the arguments of [`Self::cloud_frame`]. Call it once per recorded frame, after that call and
+    /// once the views' turns and sizes are the frame's. A mirror that waits for its turn keeps its
+    /// history and takes no step.
+    pub(crate) fn mirror_cloud_frames(
+        &mut self,
+        scene: &SceneStorage,
+        parity: usize,
+        canvas: (u32, u32),
+        scale: RenderScale,
+        draws: bool,
+    ) -> [Option<MirrorClouds>; MIRRORS] {
+        let camera = (self.views[ViewId::CAMERA.index()].camera())
+            .and_then(|(camera, lens)| Some((scene.resolve(camera).ok()?, lens)))
+            .filter(|(_, lens)| matches!(lens, Lens::Perspective(_)));
+        let (Some((source, settled)), Some((slot, lens))) = (self.cloud_source, camera) else {
+            self.mirror_clouds = Default::default();
+            return [None; MIRRORS];
+        };
+        let world = *scene.world(parity).matrix(slot as usize);
+        let views = &self.views;
+        let keeps = views.iter().enumerate().filter(|(_, view)| {
+            let target = view.target();
+            view.mirrored().is_some()
+                && !view.is_removed()
+                && view.canvas_rect().is_none()
+                && target.shown
+                && (target.enabled || target.was_on)
+        });
+        let keeps = keeps.map(|(index, _)| ViewId::from_index(index));
+        MirrorHistory::assign(&mut self.mirror_clouds, keeps);
+        let due = self
+            .mirror_clouds
+            .map(|history| history.view.is_some_and(|view| self.view_draws(view)));
+        let (views, reference) = (&self.views, self.cloud_reference);
+        std::array::from_fn(|place| {
+            let history = &mut self.mirror_clouds[place];
+            history.stepped = false;
+            let id = history.view?;
+            let view = &views[id.index()];
+            let pixels = view.target().size.unwrap_or(canvas);
+            let aspect = pixels.0 as f32 / pixels.1.max(1) as f32;
+            let seen = (view.mirrored())
+                .and_then(|mirror| mirror.directions(&world, &lens, aspect))
+                .map(|view_proj| CloudView {
+                    view_proj,
+                    orthographic: false,
+                    size: view.draw_size(canvas, scale),
+                    canvas: view.drawn_size(canvas, scale),
+                });
+            let mut frame = match seen.filter(|_| due[place]) {
+                Some(seen) if draws => {
+                    history.stepped = true;
+                    history.state.advance(seen, source, settled)
+                }
+                Some(seen) => history.state.advance_without_drawing(seen, source, settled),
+                None => None,
+            };
+            if let Some(frame) = &mut frame {
+                frame.reference = reference;
+            }
+            Some(MirrorClouds {
+                view: id,
+                size: view.target().graph_size(),
+                frame,
+            })
+        })
     }
 
-    /// Forgets the camera's cloud history after a frame that drew no cloud step.
-    pub(crate) fn forget_clouds(&mut self) {
-        self.clouds.forget();
+    /// Starts the cloud histories again after the frame made their textures again, as
+    /// [`CloudHistoryState::restart`] does for a frame that `draws` or not.
+    pub(crate) fn restart_clouds(&mut self, draws: bool) {
+        self.clouds.restart(draws);
+        for history in &mut self.mirror_clouds {
+            history.restart(draws);
+        }
+    }
+
+    /// Forgets the cloud histories that a frame blended nothing into, though their views took a
+    /// step: those whose place `drawn` gives false for.
+    pub(crate) fn forget_undrawn_clouds(&mut self, drawn: [bool; HISTORIES]) {
+        if !drawn[0] {
+            self.clouds.forget();
+        }
+        for (history, drawn) in self.mirror_clouds.iter_mut().zip(&drawn[1..]) {
+            if history.stepped && !drawn {
+                history.state.forget();
+            }
+        }
     }
 
     /// Turns each camera view's depth prepass on or off from the next recorded frame on. Ambient
@@ -6149,6 +6240,7 @@ mod tests {
     use crate::cpu_culled::{CpuCulledConfig, CpuCulledRenderer};
     use crate::mirror::Mirror;
     use crate::view::{CanvasRect, Fullscreen, PassSource, ViewTarget};
+    use null3d_core::scene::{Command, flags};
 
     /// The canvas of the level tests, and a lens a quarter turn high, whose `P[1][1]` is 1.
     const LEVEL_CANVAS: (u32, u32) = (800, 400);
@@ -6256,6 +6348,325 @@ mod tests {
         assert_eq!(rows, [400.0, 400.0, 200.0, 100.0, 400.0, 50.0, 400.0]);
         let rows = level_rows(views(), RenderScale::from_thousandths(500));
         assert_eq!(rows, [200.0, 200.0, 100.0, 50.0, 200.0, 50.0, 200.0]);
+    }
+
+    /// A mirror's cloud step marches the directions that the mirror's own frame draws, at the size of
+    /// its picture, and only in the frames that draw the mirror.
+    #[test]
+    fn a_mirrors_cloud_step_sees_what_the_mirror_draws_when_it_draws() {
+        let scale = RenderScale::FULL;
+        let mut scene = SceneStorage::with_capacity(1);
+        let camera = scene.reserve().unwrap();
+        scene.set_position(camera, [3.0, 4.0, 5.0]).unwrap();
+        // Turned a little to the side and down.
+        scene
+            .set_rotation(camera, [-0.149, 0.196, 0.030, 0.9687])
+            .unwrap();
+        let made = Command::create(camera, Handle::NONE, 1, flags::VISIBLE);
+        scene.apply_commands(&[made], 1).unwrap();
+        scene.update_transforms(&JobSystem::new(0));
+        let mut renderer = CpuCulledRenderer::new(CpuCulledConfig::default());
+        let settings = renderer.settings_mut();
+        settings.set_camera(camera, LEVEL_LENS);
+        settings.set_background_source(Some(Background {
+            source: BackgroundSource::Sky(crate::background::Sky::default()),
+            intensity: 1.0,
+            blur: 0.0,
+            rotation: [0.0; 3],
+            sun_visibility: 1.0,
+        }));
+        settings.set_cloud_steps(32);
+        let water = Mirror::new([0.0, 1.0, 0.0], [0.0, 1.0, 0.0]).unwrap();
+        let mirror = View::mirror(water, Some(1), None).with_target(ViewTarget {
+            every: 2,
+            ..ViewTarget::default()
+        });
+        let mirror = settings.add_view(mirror).unwrap();
+        let textures = settings.textures_mut();
+        let place = mirror.index() as u32;
+        textures
+            .create_pass(place, 64, 64, null3d_gpu::drawlist::format::RGBA16_FLOAT)
+            .unwrap();
+        let parity = scene.parity();
+        let frame = |settings: &mut SceneSettings| {
+            settings.pace_views(LEVEL_CANVAS, scale, true);
+            settings.mark_shown_views();
+            settings.cloud_frame(&scene, parity, LEVEL_CANVAS, scale, true);
+            let [first, second] =
+                settings.mirror_cloud_frames(&scene, parity, LEVEL_CANVAS, scale, true);
+            assert_eq!(second, None);
+            first
+        };
+        let clouds = frame(settings).expect("the mirror keeps a history");
+        assert_eq!(clouds.view, mirror);
+        let (to_direction, size) = clouds.frame.expect("the mirror draws").seen();
+        assert_eq!(size, (400, 200), "half of the canvas");
+        let drawn = settings
+            .view_frame(mirror, &scene, parity, LEVEL_CANVAS, scale)
+            .unwrap()
+            .uniform;
+        let apply = |m: &Mat4, v: [f32; 4]| -> [f32; 4] {
+            std::array::from_fn(|row| (0..4).map(|k| m[k * 4 + row] * v[k]).sum())
+        };
+        for ndc in [[0.0, 0.0], [0.7, -0.4], [-0.9, -0.8]] {
+            let [x, y, z, w] = apply(&to_direction, [ndc[0], ndc[1], 0.5, 1.0]);
+            let eye = drawn.camera_position;
+            let far = |v: f32, k: usize| eye[k] + v / w * 1e6;
+            let shown = apply(&drawn.view_proj, [far(x, 0), far(y, 1), far(z, 2), 1.0]);
+            for k in 0..2 {
+                let at = shown[k] / shown[3];
+                assert!((at - ndc[k]).abs() < 1e-3, "{ndc:?} draws at {shown:?}");
+            }
+        }
+
+        // The next frame is not the mirror's turn, and the one after it goes on with its history.
+        let waits = frame(settings).expect("it keeps its history while it waits");
+        assert_eq!(waits.frame, None);
+        let kept = settings.mirror_clouds[0];
+        settings.restart_clouds(true);
+        assert_ne!(
+            settings.mirror_clouds[0], kept,
+            "textures made while it waits hold nothing"
+        );
+        settings.mirror_clouds[0] = kept;
+        let next = frame(settings).unwrap().frame.expect("its turn");
+        assert_ne!(next, clouds.frame.unwrap(), "the average goes on");
+
+        // An orthographic camera looks one way at every pixel, so its mirror keeps no history.
+        let flat = crate::camera::Orthographic {
+            height: 10.0,
+            width: None,
+            center: [0.0; 2],
+            near: 0.1,
+            far: 100.0,
+            shift: [0.0; 2],
+        };
+        settings.set_camera(camera, flat);
+        assert_eq!(frame(settings), None);
+    }
+
+    /// A sea that mirrors a sky of layered clouds once in some frames, under a camera that a test
+    /// places in each frame.
+    struct Sea {
+        scene: SceneStorage,
+        renderer: CpuCulledRenderer,
+        camera: Handle,
+        /// The frames so far, and those of them in which the sky's time ran.
+        frames: u32,
+        drifted: u32,
+        /// The camera's own cloud step in the last frame.
+        sky: Option<CloudFrame>,
+    }
+
+    /// The bases of the sea's clouds and the height of their bodies, in metres.
+    const SEA_CLOUDS: (f32, f32) = (1000.0, 500.0);
+
+    impl Sea {
+        /// A sea whose mirror draws once in `every` frames.
+        fn new(every: u32) -> Self {
+            let mut scene = SceneStorage::with_capacity(1);
+            let camera = scene.reserve().unwrap();
+            // Turned a little to the side and down.
+            scene
+                .set_rotation(camera, [-0.149, 0.196, 0.030, 0.9687])
+                .unwrap();
+            let made = Command::create(camera, Handle::NONE, 1, flags::VISIBLE);
+            scene.apply_commands(&[made], 1).unwrap();
+            let mut renderer = CpuCulledRenderer::new(CpuCulledConfig::default());
+            let settings = renderer.settings_mut();
+            settings.set_camera(camera, LEVEL_LENS);
+            settings.set_cloud_steps(32);
+            let water = Mirror::new([0.0, 1.0, 0.0], [0.0; 3]).unwrap();
+            let mirror = View::mirror(water, Some(1), None).with_target(ViewTarget {
+                every,
+                ..ViewTarget::default()
+            });
+            let mirror = settings.add_view(mirror).unwrap();
+            settings
+                .textures_mut()
+                .create_pass(
+                    mirror.index() as u32,
+                    64,
+                    64,
+                    null3d_gpu::drawlist::format::RGBA16_FLOAT,
+                )
+                .unwrap();
+            Self {
+                scene,
+                renderer,
+                camera,
+                frames: 0,
+                drifted: 0,
+                sky: None,
+            }
+        }
+
+        /// The mirror's cloud step in the next frame, with the camera at `place` in metres, or none
+        /// while the mirror waits. The sky's time runs only while the sky `drifts`.
+        fn frame(&mut self, place: [f32; 3], drifts: bool) -> Option<CloudFrame> {
+            self.frames += 1;
+            self.drifted += u32::from(drifts);
+            self.scene.begin_frame(self.frames);
+            self.scene.set_position(self.camera, place).unwrap();
+            self.scene.update_transforms(&JobSystem::new(0));
+            let mut atmosphere = crate::physical_sky::Atmosphere {
+                time: self.drifted as f32 / 60.0,
+                ..Default::default()
+            };
+            atmosphere.clouds.on = true;
+            atmosphere.clouds.count = 1;
+            atmosphere.clouds.wind = 0.0;
+            (
+                atmosphere.clouds.layers[0].base,
+                atmosphere.clouds.layers[0].thickness,
+            ) = SEA_CLOUDS;
+            let settings = self.renderer.settings_mut();
+            settings.set_background_source(Some(Background {
+                source: BackgroundSource::Atmosphere(atmosphere),
+                intensity: 1.0,
+                blur: 0.0,
+                rotation: [0.0; 3],
+                sun_visibility: 1.0,
+            }));
+            let (parity, scale) = (self.scene.parity(), RenderScale::FULL);
+            settings.pace_views(LEVEL_CANVAS, scale, true);
+            settings.mark_shown_views();
+            self.sky = settings.cloud_frame(&self.scene, parity, LEVEL_CANVAS, scale, true);
+            let [mirror, _] =
+                settings.mirror_cloud_frames(&self.scene, parity, LEVEL_CANVAS, scale, true);
+            mirror.expect("the mirror keeps a history").frame
+        }
+
+        /// The mirror's cloud steps over `frames` frames of a flight that starts at `from` and moves
+        /// by `step` metres in each, with the camera's place in each.
+        fn fly(
+            &mut self,
+            from: [f32; 3],
+            step: [f32; 3],
+            frames: u32,
+        ) -> Vec<([f32; 3], CloudFrame)> {
+            (0..frames)
+                .filter_map(|n| {
+                    let place = std::array::from_fn(|k| from[k] + step[k] * n as f32);
+                    Some((place, self.frame(place, true)?))
+                })
+                .collect()
+        }
+    }
+
+    /// A mirror that draws once in three frames finds each cloud where its last picture showed it,
+    /// under a camera that flies and climbs. The mirror's march starts at the camera's own height,
+    /// so a climb lowers the clouds in the mirror's directions as it does in the sky.
+    #[test]
+    fn a_climb_moves_a_mirrors_clouds_to_where_its_last_picture_showed_them() {
+        let mut sea = Sea::new(3);
+        let seen = sea.fly([0.0, 80.0, 0.0], [0.2, 0.5, -0.4], 10);
+        assert_eq!(seen.len(), 4, "one frame in three draws the mirror");
+        let toward = |m: &Mat4, [x, y]: [f32; 2]| -> [f32; 3] {
+            let p: [f32; 4] = std::array::from_fn(|row| {
+                m[row] * x + m[4 + row] * y + m[8 + row] * 0.5 + m[12 + row]
+            });
+            let length = (p[0] * p[0] + p[1] * p[1] + p[2] * p[2]).sqrt() * p[3].signum();
+            [p[0] / length, p[1] / length, p[2] / length]
+        };
+        // The height near the bases that a camera under the clouds sees.
+        let clouds = SEA_CLOUDS.0 + 0.2 * SEA_CLOUDS.1;
+        for pair in seen.windows(2) {
+            let [(before, last), (place, frame)] = pair else {
+                unreachable!()
+            };
+            assert!(frame.pace().0 > 1, "the mirror marches in turns");
+            let mut skies = 0;
+            for ndc in [
+                [0.0, 0.0],
+                [0.7, 0.4],
+                [-0.8, 0.1],
+                [0.4, -0.7],
+                [-0.5, 0.8],
+            ] {
+                let d = toward(&frame.seen().0, ndc);
+                if d[1] < 0.05 {
+                    continue;
+                }
+                skies += 1;
+                let far = (clouds - place[1]) / d[1];
+                let then: [f32; 3] = std::array::from_fn(|k| place[k] + d[k] * far - before[k]);
+                let length = (then[0] * then[0] + then[1] * then[1] + then[2] * then[2]).sqrt();
+                let found = toward(&last.seen().0, frame.found(d));
+                for k in 0..3 {
+                    let expected = then[k] / length;
+                    assert!(
+                        (found[k] - expected).abs() < 1e-5,
+                        "{ndc:?} at {place:?}: {found:?}, not {then:?} / {length}"
+                    );
+                }
+            }
+            assert!(skies > 2, "the mirror shows the sky at {skies} points");
+        }
+    }
+
+    /// The clouds cross three frames' pixels between two pictures of a mirror that draws once in
+    /// three frames, so the mirror bounds its rounds and finds its cuts by those, and not by the
+    /// pixels of one frame.
+    #[test]
+    fn a_mirror_counts_the_pixels_that_clouds_cross_between_its_own_pictures() {
+        // The turns of the first picture of a flight at `step` metres a frame, after a slow second.
+        let turns = |every: u32, step: f32| {
+            let mut sea = Sea::new(every);
+            sea.fly([0.0, 80.0, 0.0], [step / 10.0, 0.0, 0.0], 60);
+            let flight = sea.fly([step * 6.0, 80.0, 0.0], [step, 0.0, 0.0], every + 1);
+            flight.last().unwrap().1.pace().0
+        };
+        let most = turns(1, 0.1);
+        let (mut shorter, mut cut) = (false, false);
+        for step in [0.5, 1.0, 2.0, 4.0, 8.0, 16.0, 32.0, 64.0, 128.0] {
+            let (one, third) = (turns(1, step), turns(3, step));
+            assert_eq!(third, turns(1, step * 3.0), "at {step} m a frame");
+            shorter |= third > 1 && third < most && one == most;
+            cut |= third == 1 && one > 1;
+        }
+        assert!(
+            shorter,
+            "no round grew shorter for the frames that the mirror waits"
+        );
+        assert!(
+            cut,
+            "no step was too long for the frames that the mirror waits"
+        );
+    }
+
+    /// The first picture of a mirror after a cut holds nothing of the sky before it, though the
+    /// camera cut while the mirror waited for its turn, and though the sky's time stands.
+    #[test]
+    fn a_cut_leaves_nothing_of_the_old_sky_in_a_mirror() {
+        for drifts in [true, false] {
+            for away in [0.7e3, 5.0e3] {
+                let mut sea = Sea::new(3);
+                let place = |n: u32| [n as f32 * 0.3, 80.0, 0.0];
+                let mut drawn = 0;
+                for n in 0..62 {
+                    drawn = if sea.frame(place(n), drifts).is_some() {
+                        n
+                    } else {
+                        drawn
+                    };
+                }
+                assert!(drawn > 57 && drawn < 61, "the mirror waits at the cut");
+                let after = |n: u32| {
+                    let [x, y, z] = place(n);
+                    [x + away, y, z]
+                };
+                assert!(
+                    sea.frame(after(62), drifts).is_none(),
+                    "the mirror waits still"
+                );
+                let sky = sea.sky.expect("the camera keeps a history").pace();
+                assert_eq!(sky, (1, 1.0), "the sky, {away} m, drifts: {drifts}");
+                let first = sea.frame(after(63), drifts).expect("the mirror's turn");
+                assert_eq!(first.pace(), (1, 1.0), "{away} m, drifts: {drifts}");
+                assert!(first.marches);
+            }
+        }
     }
 
     /// While the pipelines of measured fades build, a raised threshold holds in a mirror as in the

@@ -4,10 +4,10 @@
 // passes in its place, from the same cloud settings, so a page's settings keep their meaning on
 // every tier.
 //
-// The camera's view draws the clouds in two steps. Before its opaque pass, `fs_accumulate` marches
-// null3d::cloud_volume's field at every pixel in a full-screen step and blends the march into the
-// history of the frames before, and the opaque pass's draw, `fs_composite`, reads that history at
-// its pixel. Every other view that draws the sky, such as a reflection or a probe's capture,
+// The camera's view and the first planar reflections draw the clouds in two steps. Before the view's
+// opaque pass, `fs_accumulate` marches null3d::cloud_volume's field in a full-screen step and blends
+// the march into the history of the frames before, and the opaque pass's draw, `fs_composite`,
+// reads that history at its pixel. Every other view that draws the sky, such as a probe's capture,
 // marches in its own draw, `fs`, with each pixel's start held still from frame to frame.
 //
 // The noise field and the shader load on the tier's first use, so a page that draws the flat layer

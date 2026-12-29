@@ -19,14 +19,14 @@
 // horizon rather than turning to grain. The renderer makes the field and its levels on the first
 // frame that draws the tier, so no file ships and the noise is the same on every GPU.
 //
-// The camera's view marches in a full-screen step of its own, which averages each pixel over the
-// frames: each frame starts the march at a different share of a step, and the step blends the
-// result into a history that it reads where the last frame saw the pixel's direction. The clouds
-// stand at the sky's distance, so a direction alone finds them in the last frame, once their drift
-// is taken back. While the clouds drift or the camera moves, each frame marches one block in sixteen,
-// and the pixels that the last frame did not see, and moves the rest of the history. Group 2 holds
-// that history: the step's values, one history target and its sampler. The camera's opaque pass then
-// reads the history at its own pixel in place of a march.
+// The camera's view, and a mirror that keeps a history, march in a full-screen step of their own,
+// which averages each pixel over the frames: each frame starts the march at a different share of a
+// step, and the step blends the result into a history that it reads where the last frame saw the
+// pixel's direction. The clouds stand at the sky's distance, so a direction alone finds them in the
+// last frame, once their drift is taken back. While the clouds drift or the view moves, each frame
+// marches one block in sixteen, and the pixels that the last frame did not see, and moves the rest
+// of the history. Group 2 holds that history: the step's values, one history target and its
+// sampler. The view's opaque pass then reads the history at its own pixel in place of a march.
 
 @group(1) @binding(6) var cloud_field: texture_3d<f32>;
 @group(1) @binding(7) var cloud_field_sampler: sampler;
@@ -296,18 +296,19 @@ struct CloudFrame {
     /// draws a corner of a target as large as the canvas.
     size: vec4f,
     /// The size in pixels of the corner that the last frame drew, which the history holds. Then
-    /// how far the clouds drifted since the last frame along the place's x and z, `d.xz / d.y`,
-    /// for each unit of the view's height.
+    /// the way from where this frame sees the clouds back to where the last frame saw them, along x
+    /// and z, for each unit of the view's height: the drift of the place `d.xz / d.y`.
     last: vec4f,
     /// The share of this frame's march in the pixel's new value, from just above 0 to 1: 1 keeps
     /// no history. Then 1 for an orthographic camera, whose pixels all look the same way, so a
     /// pixel's history stays at the pixel. Then 1 for the reference march, which a development
-    /// build draws to measure the clouds against. The rest is spare.
+    /// build draws to measure the clouds against. Then the same way back along y, for
+    /// each unit of the view's height: up for a camera that climbs.
     blend: vec4f,
     /// The frame's place in the sequence of starts, which `cloud_start` moves each pixel's start
-    /// by. Then the frames that march every pixel once, 1 or `CLOUD_TURNS`, and this frame's turn
-    /// among them, which [`cloud_marches`] reads. Then the frame's own number among the step's
-    /// frames, which seeds the rounding.
+    /// by. Then the frames that march every pixel once, a power of two up to `CLOUD_TURNS`, and this
+    /// frame's turn among them, which [`cloud_marches`] reads. Then the frame's own number among the
+    /// step's frames, which seeds the rounding.
     sequence: vec4u,
 }
 
@@ -473,52 +474,43 @@ fn cloud_round_half(value: f32, chance: f32) -> f32 {
 /// either all march or all skip the march.
 const CLOUD_BLOCK: u32 = 8u;
 
-/// The frames that march every pixel once while the clouds drift or the camera moves: one block of
-/// each square of four blocks a side in each frame.
+/// The most frames that march every pixel once while the clouds drift or the camera moves: one
+/// block of each square of four blocks a side in each frame. Fewer turns march more blocks.
 const CLOUD_TURNS: u32 = 16u;
 
-/// How far outside the last frame's picture, in its pixels, a pixel's clouds may have stood and still
-/// take the picture's edge until the pixel's turn comes. A slow drift would otherwise march the edge
-/// of the picture in every frame.
-const CLOUD_EDGE: f32 = 1.0;
-
 /// True when the cloud step marches the pixel at fragment position `position` toward the unit
-/// direction `d` in this frame: every pixel, or while the clouds drift or the camera moves, the blocks
-/// of the frame's turn and the pixels that the last frame did not see. The sixteen blocks of each
-/// square of four blocks a side take the sixteen turns in row order, which a hash of the square's
-/// place turns, so the blocks that march in one frame form no grid of their own.
+/// direction `d` in this frame: every pixel, or while the clouds drift or the camera moves, the
+/// blocks of the frame's turn and the pixels that the last frame did not see, down to the thinnest
+/// strip at the picture's edge. The blocks of each square of two blocks a side come first in the
+/// order of the turns, then the squares, so the blocks that march in one frame stand evenly apart at
+/// every number of turns. A hash of the place of each square of four turns its order, so they form
+/// no grid of their own.
 /// Call it after [`cloud_ray`], whose derivatives need every pixel of the draw.
 fn cloud_marches(d: vec3f, position: vec2f) -> bool {
     let frame = cloud_values();
-    if frame.sequence.y <= 1u {
-        return true;
-    }
-    let place = cloud_history_place(d, position, frame);
-    let corner = frame.last.xy;
-    let inside = place.texel - cloud_corner_origin(corner, frame);
-    let outside = max(-inside, inside - corner);
-    if !place.seen && (place.behind || max(outside.x, outside.y) > CLOUD_EDGE) {
+    if frame.sequence.y <= 1u || !cloud_history_place(d, position, frame).seen {
         return true;
     }
     let block = vec2u(position) / CLOUD_BLOCK;
-    let order = ((block.y & 3u) << 2u) | (block.x & 3u);
-    let tile = block >> vec2u(2u);
-    let turn = order ^ (null3d::noise::pixel_hash(tile) & 15u);
-    return turn == frame.sequence.z;
+    let near = block & vec2u(1u);
+    let far = (block >> vec2u(1u)) & vec2u(1u);
+    let order = (near.x ^ near.y) | (near.y << 1u) | ((far.x ^ far.y) << 2u) | (far.y << 3u);
+    let turn = order ^ null3d::noise::pixel_hash(block >> vec2u(2u));
+    return (turn & (min(frame.sequence.y, CLOUD_TURNS) - 1u)) == frame.sequence.z;
 }
 
 /// A place in the history target, in its texels, and whether the last frame saw the clouds there.
 struct CloudHistoryPlace {
     texel: vec2f,
     seen: bool,
-    /// True where the clouds stood behind the last frame's camera, so the place is only the pixel's own.
-    behind: bool,
 }
 
 /// The direction in which the last frame saw the clouds that stand toward the unit direction `d`: the
-/// way that their drift leads back to, along the place's x and z.
+/// way that their drift and the camera's flight lead back to. Clouds at the height that the frame
+/// follows stand at `d / d.y` times their height over the camera, so a step of the camera or of the
+/// clouds adds the same share of that height to every direction for each unit of its own.
 fn cloud_direction_then(d: vec3f, frame: CloudFrame) -> vec3f {
-    return d + vec3f(frame.last.z, 0.0, frame.last.w) * d.y;
+    return d + vec3f(frame.last.z, frame.blend.w, frame.last.w) * d.y;
 }
 
 /// True where the clouds toward the unit direction `d` stand near a light in the unit direction `sun`
@@ -535,8 +527,8 @@ fn cloud_nears_light(d: vec3f, sun: vec3f, moon: vec3f) -> bool {
 
 /// Where the history holds the clouds that the unit direction `d` shows at fragment position
 /// `position`. The clouds drifted since the last frame, so the last frame saw them in the direction
-/// that their drift leads back to, along the place's x and z: exactly at the flat layer's plane,
-/// and nearly so across the slab's depth, and at the dominant layer's height for a layered sky.
+/// that [`cloud_direction_then`] gives: exactly at the flat layer's plane, and nearly so across the
+/// slab's depth, and at the height that the camera sees of the dominant layer for a layered sky.
 /// That direction then finds its pixel through the last frame's view. Clouds that the last frame
 /// did not see give the pixel's own place, or the nearest place on the history, which the filtered
 /// read clamps to.
@@ -545,12 +537,12 @@ fn cloud_history_place(d: vec3f, position: vec2f, frame: CloudFrame) -> CloudHis
     let origin = cloud_corner_origin(corner, frame);
     let own = (position - cloud_corner_origin(frame.size.xy, frame)) * (corner / frame.size.xy);
     if frame.blend.y >= 0.5 {
-        return CloudHistoryPlace(origin + own, true, false);
+        return CloudHistoryPlace(origin + own, true);
     }
     let then = cloud_direction_then(d, frame);
     let clip = frame.last_view_proj * vec4f(then, 0.0);
     if clip.w <= 0.0 {
-        return CloudHistoryPlace(origin + own, false, true);
+        return CloudHistoryPlace(origin + own, false);
     }
     let ndc = clip.xy / clip.w;
 #ifdef WEBGL2
@@ -558,7 +550,7 @@ fn cloud_history_place(d: vec3f, position: vec2f, frame: CloudFrame) -> CloudHis
 #else
     let uv = vec2f(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5);
 #endif
-    return CloudHistoryPlace(origin + uv * corner, all(abs(ndc) <= vec2f(1.0)), false);
+    return CloudHistoryPlace(origin + uv * corner, all(abs(ndc) <= vec2f(1.0)));
 }
 
 /// The history at `place`, within what a march gives: the spline overshoots a little at a sharp

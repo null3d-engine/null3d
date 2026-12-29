@@ -248,10 +248,10 @@ with the demo's camera, grade, layers and tower model, so its reference is redra
   start of the ramp by up to 35% of it. The ramp reads the billow channel that the density
   already reads, so the march reads the field no more often than before.
 - **The history.** The march shares the volumetric clouds' history and its step. While the layers
-  draw, the history's source holds the camera's place in kilometers. A move of up to 1 km keeps a
-  quarter of the history, as a turn does, and a longer jump starts it again. A drift moves the
-  history along the place's x and z by the wind at the dominant layer's height, measured from the
-  camera, so the old frames line up with the clouds. A still view keeps four frames while the boil
+  draw, the history's source holds the camera's place in kilometers. The wind and the camera's
+  flight move the history as they move the dominant layer at the height that the camera sees of it,
+  so the old frames line up with the clouds. A move that carries them too far across the screen, or
+  farther than 1 km, starts the history again ([D-555](D-555-clouds-in-turns.md)). A still view keeps four frames while the boil
   or the towers move, because the history cannot reproject their shape change. Where this frame's
   opacity differs from the history's by more than a quarter, the history gives way, so a lobe that
   is born or dies does not trail. The glow of a light behind the clouds stays out of the history,
@@ -266,7 +266,7 @@ with the demo's camera, grade, layers and tower model, so its reference is redra
   smaller change keeps a share in every frame: a day in half a minute turns the sun by 0.2 degrees
   at 60 frames a second, and a weather that comes in over a second changes a value by a sixtieth. A
   sky that leaps in every frame starts the history at its first leap and again as it comes to rest.
-  The march runs in every frame while the clouds move, at about the turning figure.
+  While the clouds or the camera move, each frame marches some of the pixels in turn.
 - **The planes.** Low and Medium, the sky's maps and the panorama draw each layer as a plane. The
   plane sits at the middle of the layer's body and shows from below or from above. The planes fade
   octaves finer than the pixel's footprint. The footprint's mean width sets the fade, so a grazing

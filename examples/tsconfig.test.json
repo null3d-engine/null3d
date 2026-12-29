@@ -12,6 +12,7 @@
 		"../bench/route.ts",
 		"../bench/route-cost.ts",
 		"../bench/lib/route-tool.test.ts",
+		"../bench/lib/step-clock.test.ts",
 		"../bench/lib/route-scenes.test.ts"
 	],
 	"exclude": ["node_modules"]

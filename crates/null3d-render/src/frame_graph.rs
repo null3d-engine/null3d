@@ -173,7 +173,7 @@ use crate::ao::{self, Ao, AoIds, AoPass, Contact, StepSources};
 use crate::bloom::{self, Bloom, BloomIds, BloomPass, ChainFrame, LEVELS, STEPS};
 use crate::bounce::{self, BounceFrame, BounceIds, BounceMeasure, BouncePass, MeasureFrame};
 use crate::camera::Mat4;
-use crate::cloud_history::{self, CloudFrame, CloudSteps};
+use crate::cloud_history::{self, CloudFrame, CloudSteps, HISTORIES, MIRRORS, MirrorClouds};
 use crate::compute::{ComputePassIds, ComputePasses};
 use crate::dof::{self, DofFrame, DofIds, DofPass, DofSources};
 use crate::effects::{
@@ -445,10 +445,18 @@ const TAA_COPY_PASSES: [&str; 2] = ["TaaCopy0", "TaaCopy1"];
 const TAA_COLOR: &str = "taaColor";
 /// The kept targets that hold the resolved color of the last frame of each parity.
 const TAA_HISTORIES: [&str; 2] = ["taaHistory0", "taaHistory1"];
-/// The camera's cloud step into each of its two histories, and the kept targets that hold the
-/// clouds averaged up to the last frame that wrote each.
-const CLOUD_PASSES: [&str; 2] = ["Clouds0", "Clouds1"];
-const CLOUD_HISTORIES: [&str; 2] = ["cloudHistory0", "cloudHistory1"];
+/// The cloud step of the camera's view, then of each mirror, into each of its two histories, and
+/// the kept targets that hold the clouds averaged up to the last frame that wrote each.
+const CLOUD_PASSES: [[&str; 2]; HISTORIES] = [
+    ["Clouds0", "Clouds1"],
+    ["MirrorClouds0", "MirrorClouds1"],
+    ["SecondMirrorClouds0", "SecondMirrorClouds1"],
+];
+const CLOUD_HISTORIES: [[&str; 2]; HISTORIES] = [
+    ["cloudHistory0", "cloudHistory1"],
+    ["mirrorCloudHistory0", "mirrorCloudHistory1"],
+    ["secondMirrorCloudHistory0", "secondMirrorCloudHistory1"],
+];
 /// An effect slot that holds no effect.
 const NO_EFFECT: Effect = Effect {
     template: 0,
@@ -758,7 +766,8 @@ pub(crate) enum Role {
     FogApply,
     /// A step of temporal anti-aliasing, by its place. The graph records it itself.
     Taa(u8),
-    /// The camera's cloud step into one of its two histories, by the history, which the builder
+    /// A view's cloud step into one of its two histories: twice the place of the view among those
+    /// that keep histories, the camera's first, plus the history from 0. The builder
     /// records. A frame draws the step of one history and leaves out the other.
     Clouds(u8),
     /// Copies a view's image into its target with its rows turned around, on WebGPU. The graph
@@ -1246,8 +1255,10 @@ pub(crate) struct FrameGraph {
     /// True when the frame made the cloud histories' textures again, so its step marched with no
     /// history.
     clouds_restarted: bool,
+    /// The mirrors that keep a history of their clouds, with their steps in the frame.
+    mirror_clouds: [Option<MirrorClouds>; MIRRORS],
     /// The cloud histories' textures, found once for each compile of the graph.
-    cloud_textures: CompileCache<[u32; 2]>,
+    cloud_textures: [CompileCache<[u32; 2]>; HISTORIES],
     /// Ambient occlusion's steps and their GPU objects, once ambient occlusion first draws.
     ao_pass: Option<AoPass>,
     /// The GPU objects that ambient occlusion's steps take.
@@ -1645,7 +1656,8 @@ impl FrameGraph {
             clouds: None,
             clouds_declared: false,
             clouds_restarted: false,
-            cloud_textures: CompileCache::default(),
+            mirror_clouds: [None; MIRRORS],
+            cloud_textures: Default::default(),
             ao_pass: None,
             ao_ids: ids.ao,
             ao: None,
@@ -2814,6 +2826,36 @@ impl FrameGraph {
         }
     }
 
+    /// Gives the frame the mirrors that keep a history of their clouds, with their steps. The passes
+    /// are declared again only when another mirror keeps one, or a mirror's size changes: a mirror
+    /// that waits for its turn keeps its passes in the plan. Call it after [`Self::set_clouds`],
+    /// and before the views are synced.
+    pub(crate) fn set_mirror_clouds(&mut self, mirrors: [Option<MirrorClouds>; MIRRORS]) {
+        let declares = |mirrors: &[Option<MirrorClouds>; MIRRORS]| {
+            mirrors.map(|mirror| mirror.map(|mirror| (mirror.view, mirror.size)))
+        };
+        if declares(&mirrors) != declares(&self.mirror_clouds) {
+            self.declared = false;
+        }
+        self.mirror_clouds = mirrors;
+    }
+
+    /// The view of each cloud history, by the history's place: the camera, then the mirrors.
+    pub(crate) fn cloud_views(&self) -> [Option<ViewId>; HISTORIES] {
+        std::array::from_fn(|place| match place.checked_sub(1) {
+            None => Some(ViewId::CAMERA),
+            Some(mirror) => self.mirror_clouds[mirror].map(|mirror| mirror.view),
+        })
+    }
+
+    /// The step of each cloud history in the frame, by the history's place.
+    fn cloud_frames(&self) -> [Option<CloudFrame>; HISTORIES] {
+        std::array::from_fn(|place| match place.checked_sub(1) {
+            None => self.clouds,
+            Some(mirror) => self.mirror_clouds[mirror].and_then(|mirror| mirror.frame),
+        })
+    }
+
     /// True while the frame keeps the camera's cloud histories.
     pub(crate) fn clouds_on(&self) -> bool {
         self.clouds.is_some()
@@ -2825,28 +2867,34 @@ impl FrameGraph {
         self.clouds_restarted
     }
 
-    /// What the camera's cloud step draws with in this frame, once the frame's textures are made:
-    /// the step, its histories' texture ids while the passes hold it, and the canvas.
-    pub(crate) fn cloud_steps(&mut self) -> CloudSteps {
-        let histories = if self.clouds_declared {
-            let mut found = self.cloud_textures;
-            let ids = found.get_or(self.plan_stamp(), || {
-                CLOUD_HISTORIES.map(|name| {
-                    self.sampled_id(name)
-                        .expect("the cloud step reads both of its histories")
-                })
+    /// What each view's cloud step draws with in this frame, once the frame's textures are made:
+    /// the step, its histories' texture ids while the passes hold it, and the histories' size.
+    pub(crate) fn cloud_steps(&mut self) -> [CloudSteps; HISTORIES] {
+        let frames = self.cloud_frames();
+        std::array::from_fn(|place| {
+            let mirror = place
+                .checked_sub(1)
+                .map(|mirror| self.mirror_clouds[mirror]);
+            let kept = self.clouds_declared && mirror.is_none_or(|mirror| mirror.is_some());
+            let histories = kept.then(|| {
+                let mut found = self.cloud_textures[place];
+                let ids = found.get_or(self.plan_stamp(), || {
+                    CLOUD_HISTORIES[place].map(|name| {
+                        self.sampled_id(name)
+                            .expect("the cloud step reads both of its histories")
+                    })
+                });
+                self.cloud_textures[place] = found;
+                ids
             });
-            self.cloud_textures = found;
-            Some(ids)
-        } else {
-            None
-        };
-        CloudSteps {
-            frame: self.clouds.filter(|_| self.clouds_declared),
-            histories,
-            canvas: self.canvas,
-            textures_made: self.textures_made,
-        }
+            let size = mirror.flatten().map(|mirror| mirror.size);
+            CloudSteps {
+                frame: frames[place].filter(|_| kept),
+                histories,
+                canvas: size.map_or(self.canvas, |size| size.made(self.canvas, self.scale)),
+                textures_made: self.textures_made,
+            }
+        })
     }
 
     /// True while temporal anti-aliasing draws: on, on the HDR path, with its pipelines built, and
@@ -4095,9 +4143,12 @@ impl FrameGraph {
             if self.shadow_map {
                 pass = pass.reads(SHADOW_MAP).reads(SHADOW_ATLAS);
             }
-            if camera && self.clouds_declared {
-                // The camera draws its clouds from the history that the cloud step left.
-                pass = pass.reads(CLOUD_HISTORIES[0]).reads(CLOUD_HISTORIES[1]);
+            let history = (self.cloud_views().iter()).position(|&kept| kept == Some(id));
+            if let Some(place) = history.filter(|_| self.clouds_declared) {
+                // The camera and the mirrors draw their clouds from the history that their cloud
+                // step left.
+                let [first, second] = CLOUD_HISTORIES[place];
+                pass = pass.reads(first).reads(second);
             }
             pass = reads_targets(pass, views, &named, index);
             if canvas {
@@ -4817,22 +4868,36 @@ impl FrameGraph {
         self.add(apply, Role::FogApply);
     }
 
-    /// Declares the camera's cloud step: a pass into each of its two kept histories, which reads
-    /// the other as the last frame left it. Each frame records at most the pass of its parity
-    /// (see [`FrameGraph::draws`]), and the camera's opaque pass reads both.
+    /// Declares the cloud step of the camera's view and of each mirror that keeps a history: a pass
+    /// into each of its two kept histories, which reads the other as the last frame left it. Each
+    /// frame records at most the pass of its parity (see [`FrameGraph::draws`]), and the view's
+    /// opaque pass reads both.
     fn declare_clouds(&mut self) {
         let target = Target::color(cloud_history::FORMAT);
-        for name in CLOUD_HISTORIES {
-            self.graph.keep(name, target, Size::Full);
-        }
-        for (parity, name) in CLOUD_PASSES.into_iter().enumerate() {
-            let pass = Pass::new(name, PassKind::Fullscreen).writes(CLOUD_HISTORIES[parity]);
-            let pass = if parity == 0 {
-                pass.reads_so_far(CLOUD_HISTORIES[1])
-            } else {
-                pass.reads(CLOUD_HISTORIES[0])
+        for place in 0..HISTORIES {
+            let size = match place
+                .checked_sub(1)
+                .map(|mirror| self.mirror_clouds[mirror])
+            {
+                None => Size::Full,
+                Some(Some(mirror)) => mirror.size,
+                Some(None) => continue,
             };
-            self.add(pass, Role::Clouds(parity as u8));
+            let histories = CLOUD_HISTORIES[place];
+            for name in histories {
+                self.graph.keep(name, target, size);
+            }
+            for (parity, name) in CLOUD_PASSES[place].into_iter().enumerate() {
+                let pass = Pass::new(name, PassKind::Fullscreen)
+                    .size(size)
+                    .writes(histories[parity]);
+                let pass = if parity == 0 {
+                    pass.reads_so_far(histories[1])
+                } else {
+                    pass.reads(histories[0])
+                };
+                self.add(pass, Role::Clouds((2 * place + parity) as u8));
+            }
         }
     }
 
@@ -5487,6 +5552,11 @@ impl FrameGraph {
             && let Some(clouds) = self.clouds.as_mut()
         {
             clouds.restart();
+            for mirror in self.mirror_clouds.iter_mut().flatten() {
+                if let Some(clouds) = mirror.frame.as_mut() {
+                    clouds.restart();
+                }
+            }
             self.clouds_restarted = true;
         }
         self.refill_served = if self.frame_draws {
@@ -7874,9 +7944,8 @@ impl FrameGraph {
             // A frame draws only the copy into the history of its own parity.
             (Role::Taa(step @ 2..), _) => self.taa.is_some_and(|f| f.parity + 2 == step),
             // A frame marches into the history that its draw reads, and a settled one marches none.
-            (Role::Clouds(parity), _) => self
-                .clouds
-                .is_some_and(|clouds| clouds.marches && clouds.parity == parity),
+            (Role::Clouds(step), _) => self.cloud_frames()[usize::from(step / 2)]
+                .is_some_and(|clouds| clouds.marches && clouds.parity == step % 2),
             _ => true,
         }
     }
@@ -7931,7 +8000,7 @@ impl FrameGraph {
             Role::FogSum => (P::FogSum, 0),
             Role::FogApply => (P::FogApply, 0),
             Role::Taa(step) => (P::Taa, u32::from(step)),
-            Role::Clouds(parity) => (P::Clouds, u32::from(parity)),
+            Role::Clouds(step) => (P::Clouds, u32::from(step)),
             Role::ViewCopy(view_id) => (P::ViewCopy, view(view_id)),
             Role::Fullscreen(view_id) => (P::Fullscreen, view(view_id)),
             Role::Compute(view_id) => (P::Compute, view(view_id)),
@@ -8459,7 +8528,7 @@ fn role_scope(role: Role) -> u32 {
         Role::FogSum => scope::FOG_SUM,
         Role::FogApply => scope::FOG_APPLY,
         Role::Taa(step) => scope::of(scope::TAA, u32::from(step)),
-        Role::Clouds(parity) => scope::of(scope::CLOUDS, u32::from(parity)),
+        Role::Clouds(step) => scope::of(scope::CLOUDS, u32::from(step)),
         Role::ViewCopy(view) => scope::of(scope::VIEW_COPY, view.index() as u32),
         Role::Fullscreen(view) => scope::of(scope::FULLSCREEN, view.index() as u32),
         Role::Compute(view) => scope::of(scope::COMPUTE, view.index() as u32),
@@ -12313,14 +12382,14 @@ mod tests {
                     .position(|n| n == name)
                     .unwrap_or_else(|| panic!("{name} in {names:?}"))
             };
-            for pass in CLOUD_PASSES {
+            for pass in CLOUD_PASSES[0] {
                 assert!(place(pass) < place("Opaque"), "{names:?}");
             }
             // Both histories stay from frame to frame, and only the frame's own step draws.
             let plan = frames.graph().plan().unwrap();
             assert_eq!(plan.textures().len(), textures + 2);
             assert!(frames.draws(Role::Clouds(1)) && !frames.draws(Role::Clouds(0)));
-            let steps = frames.cloud_steps();
+            let steps = frames.cloud_steps()[0];
             let histories = steps.histories.expect("the step names both histories");
             assert_ne!(histories[0], histories[1]);
             // New histories hold nothing, so the frame that makes them starts the average.
@@ -12331,7 +12400,10 @@ mod tests {
             frames.set_clouds(Some(CloudFrame::still(1, true)));
             assert_eq!(pass_names(&mut frames, &mut list), names);
             assert!(!frames.clouds_restarted());
-            assert_eq!(frames.cloud_steps().frame, Some(CloudFrame::still(1, true)));
+            assert_eq!(
+                frames.cloud_steps()[0].frame,
+                Some(CloudFrame::still(1, true))
+            );
 
             // A settled history keeps both textures and draws from the last one, with no step.
             frames.set_clouds(Some(CloudFrame::still(1, false)));
@@ -12341,7 +12413,81 @@ mod tests {
             frames.set_clouds(None);
             assert_eq!(pass_names(&mut frames, &mut list), without);
             assert_eq!(frames.graph().plan().unwrap().textures().len(), textures);
-            assert_eq!(frames.cloud_steps().histories, None);
+            assert_eq!(frames.cloud_steps()[0].histories, None);
+        }
+    }
+
+    #[test]
+    fn a_mirror_steps_its_clouds_before_it_draws_at_the_size_of_its_picture() {
+        let mut list = DrawList::with_capacity(8192);
+        for gpu_culling in [true, false] {
+            let mut frames = frame_graph(format::RGBA16_FLOAT, Antialias::Msaa, gpu_culling, false);
+            let floor = crate::mirror::Mirror::new([0.0, 1.0, 0.0], [0.0; 3]).unwrap();
+            let mut mirror = View::mirror(floor, Some(1), None).with_target(ViewTarget {
+                shown: true,
+                ..ViewTarget::default()
+            });
+            mirror.follow_camera(1, 1);
+            let view = ViewId::from_index(1);
+            let size = mirror.target().graph_size();
+            let clouds = |marches| {
+                let frame = Some(CloudFrame::still(1, marches));
+                [Some(MirrorClouds { view, size, frame }), None]
+            };
+            let mut draw = |frames: &mut FrameGraph, mirrors| {
+                frames.set_clouds(Some(CloudFrame::still(0, true)));
+                frames.set_mirror_clouds(mirrors);
+                frames.sync(&[View::default(), mirror]);
+                frames
+                    .prepare(&mut list, (320, 180), RenderScale::FULL)
+                    .unwrap();
+                let names: Vec<String> = steps(frames).into_iter().flatten().collect();
+                names
+            };
+            let names = draw(&mut frames, clouds(true));
+            let place = |name: &str| {
+                (names.iter().position(|n| n == name))
+                    .unwrap_or_else(|| panic!("{name} in {names:?}"))
+            };
+            let opaque = names
+                .iter()
+                .find(|n| n.contains("1") && n.contains("paque"));
+            let opaque = place(opaque.expect("the mirror's opaque pass"));
+            for pass in CLOUD_PASSES[1] {
+                assert!(place(pass) < opaque, "{names:?}");
+            }
+            assert_eq!(
+                frames.cloud_views(),
+                [Some(ViewId::CAMERA), Some(view), None]
+            );
+            let steps = frames.cloud_steps();
+            assert_eq!(
+                steps[1].canvas,
+                (160, 90),
+                "the mirror's picture is half the canvas"
+            );
+            assert!(steps[1].histories.is_some() && steps[2].histories.is_none());
+            assert_ne!(steps[0].histories, steps[1].histories);
+            let plan = frames.graph().plan().unwrap();
+            for name in CLOUD_HISTORIES[1] {
+                let history = plan.texture_of(frames.graph().find_resource(name).unwrap());
+                let Some(Surface::Texture(index)) = history else {
+                    panic!("{name} is a texture")
+                };
+                assert_eq!(plan.textures()[usize::from(index)].size, size);
+            }
+            // The camera writes its first history, and the mirror its second.
+            let drawn = |frames: &FrameGraph| [0, 1, 2, 3].map(|at| frames.draws(Role::Clouds(at)));
+            assert_eq!(drawn(&frames), [true, false, false, true]);
+
+            // A mirror that waits for its turn takes no step, and the plan stays as it was.
+            let mut waits = clouds(true);
+            waits[0].as_mut().unwrap().frame = None;
+            frames.set_mirror_clouds(waits);
+            assert!(frames.declared, "its passes stay as they are");
+            assert_eq!(draw(&mut frames, waits), names);
+            assert!(!frames.clouds_restarted(), "nothing was made again");
+            assert_eq!(drawn(&frames), [true, false, false, false]);
         }
     }
 
@@ -12357,7 +12503,7 @@ mod tests {
                 let with = pass_names(&mut frames, list);
                 assert_ne!(with, without);
                 with.into_iter()
-                    .filter(|name| CLOUD_PASSES.contains(&name.as_str()))
+                    .filter(|name| CLOUD_PASSES[0].contains(&name.as_str()))
                     .collect::<Vec<_>>()
             };
             let hdr = names(format::RGBA16_FLOAT, &mut list);

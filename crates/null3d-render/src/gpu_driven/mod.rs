@@ -280,6 +280,7 @@ fn probe_array(probes: Option<(u32, u32)>) -> u32 {
 mod ids {
     use crate::ao::STEPS as AO_STEPS;
     use crate::bloom::STEPS;
+    use crate::cloud_history::HISTORIES;
     use crate::dof::STEPS as DOF_STEPS;
     use crate::effects::EffectPass;
     use crate::id_table::{FALLBACK_IDS, id_table};
@@ -354,11 +355,11 @@ mod ids {
         pub BACKGROUND = MOTION_RECORDS + 1, 1;
         /// The uniform buffer of a sky layer's values.
         pub BACKGROUND_LAYER = BACKGROUND + 1, 1;
-        /// The uniform buffer of the camera's cloud step.
-        pub CLOUD_STEP = BACKGROUND_LAYER + 1, 1;
+        /// The uniform buffer of each view's cloud step, by its history's place.
+        pub CLOUD_STEP = BACKGROUND_LAYER + 1, HISTORIES as u32;
         /// Each camera view's buffers of occlusion culling: its depth pyramid and the pyramid's
         /// level parameters, two ids from `OCCLUSION + 2 * view`.
-        OCCLUSION = CLOUD_STEP + 1, 2 * MAX_VIEWS as u32;
+        OCCLUSION = CLOUD_STEP + HISTORIES as u32, 2 * MAX_VIEWS as u32;
         /// The placeholder that views without a depth pyramid bind in its place.
         pub NO_PYRAMID = OCCLUSION + 2 * MAX_VIEWS as u32, 1;
         /// The uniform buffer of the custom effects' blocks.
@@ -715,10 +716,10 @@ mod ids {
         pub MOMENT_SAMPLER = TAA_SAMPLER + 1, 1;
         /// The repeating linear sampler of the volumetric cloud tier's noise field.
         pub CLOUD_SAMPLER = MOMENT_SAMPLER + 1, 1;
-        /// The linear sampler of the camera's cloud history.
-        pub CLOUD_HISTORY_SAMPLER = CLOUD_SAMPLER + 1, 1;
+        /// The linear sampler of each view's cloud history.
+        pub CLOUD_HISTORY_SAMPLER = CLOUD_SAMPLER + 1, HISTORIES as u32;
         /// The sampler of the texel that particle systems without a wind field bind.
-        pub PARTICLE_WIND_SAMPLER = CLOUD_HISTORY_SAMPLER + 1, 1;
+        pub PARTICLE_WIND_SAMPLER = CLOUD_HISTORY_SAMPLER + HISTORIES as u32, 1;
         /// The linear sampler of motion blur's steps.
         pub MOTION_BLUR_SAMPLER = PARTICLE_WIND_SAMPLER + 1, 1;
         /// The sampler of the texels that the map of the clouds' shadows binds in others' places.
@@ -798,10 +799,10 @@ mod ids {
         pub BACKGROUND_LAYER_GROUP = BACKGROUND_GROUP + 1, 1;
         /// The bind group of the analytic sky's volumetric cloud draw, after the layer's.
         pub CLOUD_GROUP = BACKGROUND_LAYER_GROUP + 1, 1;
-        /// The bind groups of the camera's two cloud histories, after the cloud draw's.
-        pub CLOUD_HISTORY_GROUPS = CLOUD_GROUP + 1, 2;
+        /// The bind groups of each view's two cloud histories, after the cloud draw's.
+        pub CLOUD_HISTORY_GROUPS = CLOUD_GROUP + 1, 2 * HISTORIES as u32;
         /// Each camera view's group of its depth pyramid, after the cloud histories'.
-        PYRAMID_GROUPS = CLOUD_HISTORY_GROUPS + 2, MAX_VIEWS as u32;
+        PYRAMID_GROUPS = CLOUD_HISTORY_GROUPS + 2 * HISTORIES as u32, MAX_VIEWS as u32;
         /// The bind group of each custom effect, and of each group of joined effects, after the
         /// depth pyramids'.
         pub EFFECT_GROUPS = PYRAMID_GROUPS + MAX_VIEWS as u32, EffectPass::GROUPS;
@@ -1532,11 +1533,11 @@ impl GpuDrivenRenderer {
                 noise: ids::CLOUD_NOISE,
                 noise_sampler: ids::CLOUD_SAMPLER,
                 cloud_group: ids::CLOUD_GROUP,
-                cloud_history: CloudHistoryIds {
-                    buffer: ids::CLOUD_STEP,
-                    sampler: ids::CLOUD_HISTORY_SAMPLER,
-                    first_group: ids::CLOUD_HISTORY_GROUPS,
-                },
+                cloud_history: CloudHistoryIds::each(
+                    ids::CLOUD_STEP,
+                    ids::CLOUD_HISTORY_SAMPLER,
+                    ids::CLOUD_HISTORY_GROUPS,
+                ),
             }),
             particles: ParticlePass::new(ParticleIds {
                 buffers: ids::PARTICLE_BUFFERS,
@@ -2587,6 +2588,14 @@ impl GpuDrivenRenderer {
         self.settings
             .pace_views(input.canvas, input.render_scale, input.draws);
         self.settings.mark_shown_views();
+        self.graph
+            .set_mirror_clouds(self.settings.mirror_cloud_frames(
+                input.scene,
+                parity,
+                input.canvas,
+                input.render_scale,
+                input.draws,
+            ));
         // The shadow, motion and pick passes draw their layouts' materials, so each reads the pass
         // targets those materials sample: a compute pass finds its place before them.
         self.sync_drawn_views();
@@ -3010,8 +3019,9 @@ impl GpuDrivenRenderer {
             self.graph.cloud_steps(),
         )?;
         // A frame whose cloud step cannot draw blends nothing into the history.
-        if self.graph.clouds_on() && !self.background.clouds_from_history() {
-            self.settings.forget_clouds();
+        if self.graph.clouds_on() {
+            let drawn = std::array::from_fn(|place| self.background.clouds_from_history(place));
+            self.settings.forget_undrawn_clouds(drawn);
         }
         let binding_bytes = self.config.storage_binding_bytes;
         // A frame that keeps its layouts brings each layout's sources up to date first: the
@@ -3918,12 +3928,14 @@ impl GpuDrivenRenderer {
             view if view.is_camera() => layout,
             _ => casters,
         };
+        let cloud_views = self.graph.cloud_views();
+        let history_of = |view: ViewId| cloud_views.iter().position(|&kept| kept == Some(view));
         // A cascade or a tile that does not draw keeps its depth: its render pass is left out.
         let skips = |role: Role| match role {
             Role::Shadow(view) => !drawn(view),
             Role::Occluders(_) => !occluding,
             Role::Pick | Role::PickResolve => pick_frame.is_none(),
-            Role::Clouds(_) => !background.clouds_march(),
+            Role::Clouds(step) => !background.clouds_march(usize::from(step / 2)),
             _ => false,
         };
         let (sorted, transparent) = (&self.sorted, &self.transparent);
@@ -4017,8 +4029,8 @@ impl GpuDrivenRenderer {
                 Role::Opaque(view) | Role::Shadow(view) if drawn(view) => {
                     let backdrop = settings.draws_background(view);
                     if backdrop {
-                        let (group, camera) = (ids::frame_group(view), view == ViewId::CAMERA);
-                        background.record(list, group, &[], Place::First, camera)?;
+                        let (group, history) = (ids::frame_group(view), history_of(view));
+                        background.record(list, group, &[], Place::First, history)?;
                     }
                     if direct_draws {
                         // A shadow view of the atlas's tiles draws with its tile pipeline, as its
@@ -4035,8 +4047,8 @@ impl GpuDrivenRenderer {
                         opaque::record(list, view, Bundle::Opaque)?;
                     }
                     if backdrop {
-                        let (group, camera) = (ids::frame_group(view), view == ViewId::CAMERA);
-                        background.record(list, group, &[], Place::Last, camera)?;
+                        let (group, history) = (ids::frame_group(view), history_of(view));
+                        background.record(list, group, &[], Place::Last, history)?;
                     }
                     Ok(())
                 }
@@ -4079,8 +4091,10 @@ impl GpuDrivenRenderer {
                 Role::FogLight(_) | Role::WeightedComposite | Role::MomentComposite => {
                     bind_frame_group(list, ids::frame_group(ViewId::CAMERA), &[])
                 }
-                Role::Clouds(_) => {
-                    background.record_cloud_step(list, ids::frame_group(ViewId::CAMERA), &[])
+                Role::Clouds(step) => {
+                    let place = usize::from(step / 2);
+                    let view = cloud_views[place].unwrap_or(ViewId::CAMERA);
+                    background.record_cloud_step(list, place, ids::frame_group(view), &[])
                 }
                 Role::Transparent(view) => {
                     let rows = SortedRows::transparent(view, blended_layer, single_layer, copied);

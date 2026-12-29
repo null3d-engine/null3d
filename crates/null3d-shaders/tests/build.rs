@@ -2299,6 +2299,7 @@ fn a_cut_out_drops_its_fragment_before_the_light_and_after_every_derivative() {
     let derivatives = lines(&["dpdx", "dpdy", "fwidth", "alpha_hash_threshold("]);
     let light = lines(&["light_surface("]);
     assert_eq!((drops.len(), light.len()), (5, 1), "{drops:?} {light:?}");
+    assert!(!derivatives.is_empty(), "the function takes no derivative");
     assert!(derivatives.last() < drops.first());
     assert!(drops.last() < light.first());
     for line in drops {

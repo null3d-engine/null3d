@@ -2,7 +2,8 @@
 
 Status: decided by the helper of M3-R6, for the owner's review. Measured on a Mac in
 Chrome and Safari. Not built: nothing follows from it, since the cost it measures stays under the
-rule. Task: M3-R6.
+rule. Since then the lit shader tests the alpha before the light and not after it, for scenes
+whose cut-outs lie over each other ([The order of the test](#the-order-of-the-test)). Task: M3-R6.
 
 Summary: A full screen of alpha-masked lit fragments costs at most 0.29 ms more than the same screen
 of opaque fragments with MSAA on, in Safari, and nothing measurable in Chrome. The study's +22.5 ms
@@ -95,11 +96,29 @@ lookup of a runtime-sized array's length, of which nothing shows above the run-t
 Safari's storage read inside a loop, which null3D's lit shader has none of, since it reads its
 material once and never in a loop.
 
-The pattern stays. No change to the shader, the material table or the instance data follows.
+The pattern stays. No change to the material table or the instance data follows.
+
+### The order of the test
+
+The question above describes the shader as this record measured it: the test came last, after the
+light. The lit shader now tests the alpha, the fade between levels of detail and the alpha hash as
+soon as it knows them, and drops the fragment before it works out any light. The page of this record
+could not show that cost, because its cards do not overlap: each pixel shades one fragment, so a
+dropped fragment never hides behind another. In the crown of a tree, many cards lie over each other
+and most of each card is cut away, and every cut part paid for the whole light.
+
+The tests read values that nothing changes between the two places, so a kept fragment has the same
+color. All derivatives and all texture reads that need them stand before the test, since a dropped
+fragment still helps its neighbors compute them. A test of the shader's text holds both limits.
+
+The two phones of [Driver bug reports](../driver-bugs.md#adreno-619-and-642l-a-cut-out-that-also-fades-is-refused-when-two-discards-follow-each-other-after-the-light)
+have not built this order yet. The [release guide](../releases.md) asks for that check before the
+next release.
 
 ## Consequences
 
-- Nothing changes in the engine, its shaders or its material table.
+- Nothing changes in the engine or its material table. The shader changed later, as
+  [The order of the test](#the-order-of-the-test) says.
 - `.dev/benchmarks.md` holds the page, the plan and the rule, so a later shader change or a browser
   change can be measured the same way.
 - The `alpha-mask-cost` page, its browser test and the device plan stay in the repository as the

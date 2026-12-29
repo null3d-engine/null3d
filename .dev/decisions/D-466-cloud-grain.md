@@ -5,8 +5,9 @@ into a history and stop marching once it settles. The march reads the noise at t
 footprint, and the flat layer fades the octaves that a pixel cannot resolve. Both widen a cloud's
 edge by the detail they leave out.
 
-Under a still camera, drifting clouds march a quarter of the pixels in each frame and move the rest
-of the history with the drift.
+While the clouds drift, each frame marches one block of pixels in 16 and moves the rest of the
+history with the drift. [D-555](D-555-clouds-in-turns.md) holds that rule. The figures below come
+from its first form, which marched a quarter of the pixels.
 
 Summary: Against a reference of 256 frames of 256 steps, the settled clouds differ by 0.34 levels
 of 255 on WebGPU and 0.29 on WebGL2. Before the fix they differed by 2.80 and 2.84. A held
@@ -97,8 +98,9 @@ The next table gives the drifting clouds just after 240 frames of drift at the d
 the still camera. The drift runs forward for a quarter of the frames, back for half and forward
 again. The clouds move up to 0.44 pixels in a frame.
 
-The march of every pixel keeps 4 frames, as a turn does. The march in turns marches a quarter of
-the pixels in each frame and keeps 16 marches of each pixel. Levels are of 255.
+The march of every pixel keeps 4 frames. The march in turns marched a quarter of the pixels in each
+frame when these figures were taken, and kept 16 marches of each pixel. It marches one block in 16
+now ([D-555](D-555-clouds-in-turns.md)), and nobody has taken the figures again. Levels are of 255.
 
 | Measure | March of every pixel | March in turns | Device and browser |
 | --- | --- | --- | --- |
@@ -178,28 +180,33 @@ of 256 steps draws them darker still, so the fixed maps stand nearer the true li
   converge on the same clouds.
 - **The history.** A full-screen step before the camera's opaque pass blends the frame's march into
   one of two histories. It finds the last frame's pixel by direction, since the clouds stand at the
-  sky's distance. A still view averages its frames evenly and stops marching after 64, and a turn
-  keeps at least a quarter of each frame's march.
+  sky's distance. A still view averages its frames evenly and stops marching after 64. A camera
+  that turns or flies marches in turns ([D-555](D-555-clouds-in-turns.md)).
 - **A new history.** New clouds after clouds that held still for more than four frames start the
-  history again. Clouds that change in most frames keep a quarter, as a turn does, so drifting
-  clouds never settle. A frame that draws nothing, as a frame that only loads, leaves the history as
-  it was.
+  history again. Clouds whose settings change in most frames march every pixel and keep three
+  quarters of the history. Drifting clouds never settle. A frame that draws nothing, as a frame that
+  only loads, leaves the history as it was.
 - **The camera's height.** The physical sky's tables light the clouds as the camera's height sees
   them. The step reads the height that the last frame drew the tables for, since it runs before the
-  frame records them. Each short step of a climbing camera keeps a quarter of the history, as a
-  turn does, while a long jump starts it again.
+  frame records them. The short steps of a climbing camera's tables keep the history, while a long
+  jump starts it again.
 - **Drifting clouds.** A sketch that moves the sky's time moves the clouds by the time times the
   speed, at every height of the slab. The history finds the last frame's clouds in the direction
   that the drift leads back to, along the flat layer's place `d.xz / d.y`. That holds exactly at
   the layer's plane, in the middle of the slab, and nearly so above and below it.
-- **Drift in turns.** Clouds may move up to a pixel in a frame over a still view. Each frame then
-  marches one 8 x 8 block of each square of four, in an order that a hash of the square turns. The
-  other pixels keep their history, moved with the drift. Four frames march every pixel once, and
-  each pixel averages up to 16 of its marches.
-- **Fast drift.** Clouds that move more than a pixel in a frame march every pixel and keep 4
-  frames, as a turn does. A change of the time that moves them more than 16 pixels starts the
-  history again.
-- **Other views.** They march every frame, without the history.
+- **Drift in turns.** While the clouds drift, each frame marches some 8 x 8 blocks of each square
+  of four blocks a side, in an order that a hash of the square turns. The other pixels keep their
+  history, moved with the drift. Under a still view each pixel averages up to 16 of its marches.
+  [D-555](D-555-clouds-in-turns.md) sets how many blocks a frame marches and how far the clouds may
+  move before the history starts again. It replaces the first form of this rule, which marched a
+  quarter of the pixels under a drift of up to a pixel in a frame, and every pixel past that.
+- **Mirrors.** The first two planar reflections keep histories of their own, at the size of their
+  pictures. A mirror sees the same clouds in the directions that it shows, so its step takes the
+  matrix of those directions and the camera's drift. It steps only in the frames that draw it, and
+  follows the rules of D-555 from one of them to the next. Each history holds two half-float
+  targets: 21 MB for a mirror at half of a 3024 x 1720 canvas.
+- **Other views.** A probe's capture, a scene pass, a third mirror and an orthographic camera's
+  mirror march every frame, without the history.
 - **WebGL2.** WebGL2 gives uniform blocks only the binding points below 24, and the first two bind
   groups take them all. The step's block sits in the third group, so the WebGL2 build reads it as a
   texture, which the backend copies from the block. WebGL2 also draws a smaller frame into the last
@@ -243,7 +250,9 @@ Rejected:
   march in turns, but one frame in four takes the whole march, so the frame time jumps.
 - **More than 16 marches of each pixel under drifting clouds.** The drift moves the history
   exactly only at the layer's plane. Clouds at the slab's floor and ceiling move by up to half as
-  much again, and a history that averages more marches lags them further.
+  much again, and a history that averages more marches lags them further. The same holds for a
+  camera that flies, so [D-555](D-555-clouds-in-turns.md) lets a flight keep one or two marches of
+  each pixel and bounds the pixels that the clouds cross in a round of turns.
 - **Filtered noise in the maps that light the scene.** A coarse level's even haze lets less light
   through than the clouds' gaps do. Two of the three scenes stood 2.3 and 2.6 levels darker than with
   maps of 256 steps.
@@ -256,12 +265,11 @@ Rejected:
 
 ## Consequences
 
-- The camera's clouds cost a full-screen step while they settle or the camera turns, and almost
-  nothing once a still view settles. Hold mode draws one frame. The held pictures of the cloud tests
-  therefore show the first frame's march, with one place in each pixel and one start.
-- Drifting clouds never settle. Under a still camera they march a quarter of the pixels in each
-  frame, and every pixel takes the full-screen step's read of the history. A turning camera, and
-  clouds that move more than a pixel in a frame, march every pixel, at the turning figure.
+- The camera's clouds cost a full-screen step while they settle, a share of it while the camera
+  moves or the clouds drift, and almost nothing once a still view settles. Hold mode draws one
+  frame. The held pictures of the cloud tests therefore show the first frame's march, with one place in each pixel and one start.
+- Drifting clouds never settle. They march some of the pixels in each frame, and every other pixel
+  takes the full-screen step's read of the history ([D-555](D-555-clouds-in-turns.md)).
 - Each step adds only the light its length can hold, so 32 and 48 steps draw nearly the same clouds.
   The steps test's floors fell to half of the new figures, a mean of 0.0003 per channel. A page drawn
   twice gives the same pixels, so the floors still catch an Ultra tier that draws High's march.

@@ -178,6 +178,7 @@ mod ids {
     use super::data::{GROUPS_PER_VIEW, RING};
     use crate::ao::STEPS as AO_STEPS;
     use crate::bloom::STEPS;
+    use crate::cloud_history::HISTORIES;
     use crate::dof::STEPS as DOF_STEPS;
     use crate::effects::EffectPass;
     use crate::id_table::{FALLBACK_IDS, id_table};
@@ -210,10 +211,10 @@ mod ids {
         pub BACKGROUND = AO + 1, 1;
         /// The uniform buffer of a sky layer's values.
         pub BACKGROUND_LAYER = BACKGROUND + 1, 1;
-        /// The uniform buffer of the camera's cloud step.
-        pub CLOUD_STEP = BACKGROUND_LAYER + 1, 1;
+        /// The uniform buffer of each view's cloud step, by its history's place.
+        pub CLOUD_STEP = BACKGROUND_LAYER + 1, HISTORIES as u32;
         /// The uniform buffer of the custom effects' blocks.
-        pub EFFECTS = CLOUD_STEP + 1, 1;
+        pub EFFECTS = CLOUD_STEP + HISTORIES as u32, 1;
         /// The uniform buffer of depth of field's steps.
         pub DOF = EFFECTS + 1, 1;
         /// The uniform buffer of the motion debug view's step.
@@ -473,10 +474,10 @@ mod ids {
         pub MOMENT_SAMPLER = TAA_SAMPLER + 1, 1;
         /// The repeating linear sampler of the volumetric cloud tier's noise field.
         pub CLOUD_SAMPLER = MOMENT_SAMPLER + 1, 1;
-        /// The linear sampler of the camera's cloud history.
-        pub CLOUD_HISTORY_SAMPLER = CLOUD_SAMPLER + 1, 1;
+        /// The linear sampler of each view's cloud history.
+        pub CLOUD_HISTORY_SAMPLER = CLOUD_SAMPLER + 1, HISTORIES as u32;
         /// The sampler of the texel that particle systems without a wind field bind.
-        pub PARTICLE_WIND_SAMPLER = CLOUD_HISTORY_SAMPLER + 1, 1;
+        pub PARTICLE_WIND_SAMPLER = CLOUD_HISTORY_SAMPLER + HISTORIES as u32, 1;
         /// The linear sampler of motion blur's steps.
         pub MOTION_BLUR_SAMPLER = PARTICLE_WIND_SAMPLER + 1, 1;
         /// The sampler of the texels that the map of the clouds' shadows binds in others' places.
@@ -509,11 +510,11 @@ mod ids {
         pub BACKGROUND_LAYER_GROUP = BACKGROUND_GROUP + 1, 1;
         /// The bind group of the analytic sky's volumetric cloud draw, after the layer's.
         pub CLOUD_GROUP = BACKGROUND_LAYER_GROUP + 1, 1;
-        /// The bind groups of the camera's two cloud histories, after the cloud draw's.
-        pub CLOUD_HISTORY_GROUPS = CLOUD_GROUP + 1, 2;
+        /// The bind groups of each view's two cloud histories, after the cloud draw's.
+        pub CLOUD_HISTORY_GROUPS = CLOUD_GROUP + 1, 2 * HISTORIES as u32;
         /// The bind group of each custom effect, and of each group of joined effects, after the
         /// cloud histories'.
-        pub EFFECT_GROUPS = CLOUD_HISTORY_GROUPS + 2, EffectPass::GROUPS;
+        pub EFFECT_GROUPS = CLOUD_HISTORY_GROUPS + 2 * HISTORIES as u32, EffectPass::GROUPS;
         /// The bind group of each step of depth of field, after the effects'.
         pub DOF_GROUPS = EFFECT_GROUPS + EffectPass::GROUPS, DOF_STEPS as u32;
         /// The bind group of the copy of the camera's opaque color, after depth of field's.
@@ -1095,11 +1096,11 @@ impl CpuCulledRenderer {
                 noise: ids::CLOUD_NOISE,
                 noise_sampler: ids::CLOUD_SAMPLER,
                 cloud_group: ids::CLOUD_GROUP,
-                cloud_history: CloudHistoryIds {
-                    buffer: ids::CLOUD_STEP,
-                    sampler: ids::CLOUD_HISTORY_SAMPLER,
-                    first_group: ids::CLOUD_HISTORY_GROUPS,
-                },
+                cloud_history: CloudHistoryIds::each(
+                    ids::CLOUD_STEP,
+                    ids::CLOUD_HISTORY_SAMPLER,
+                    ids::CLOUD_HISTORY_GROUPS,
+                ),
             }),
             particles: ParticlePass::new(ParticleIds {
                 buffers: ids::PARTICLE_BUFFERS,
@@ -2261,6 +2262,14 @@ impl CpuCulledRenderer {
             hero: self.tiles.hero_tile(),
         }));
         self.settings.mark_shown_views();
+        self.graph
+            .set_mirror_clouds(self.settings.mirror_cloud_frames(
+                input.scene,
+                input.parity(),
+                input.canvas,
+                input.render_scale,
+                input.draws,
+            ));
         // The shadow, motion and pick passes draw their layouts' materials, so each reads the pass
         // targets those materials sample: a compute pass finds its place before them.
         self.sync_drawn_views();
@@ -2576,8 +2585,9 @@ impl CpuCulledRenderer {
             self.graph.cloud_steps(),
         )?;
         // A frame whose cloud step cannot draw blends nothing into the history.
-        if self.graph.clouds_on() && !self.background.clouds_from_history() {
-            self.settings.forget_clouds();
+        if self.graph.clouds_on() {
+            let drawn = std::array::from_fn(|place| self.background.clouds_from_history(place));
+            self.settings.forget_undrawn_clouds(drawn);
         }
         let culling = &self.culling;
         self.particles.prepare(
@@ -2805,12 +2815,14 @@ impl CpuCulledRenderer {
         for (index, group) in scene_groups.iter_mut().enumerate() {
             *group = self.graph.material_scene_group(ViewId::from_index(index));
         }
+        let cloud_views = self.graph.cloud_views();
+        let history_of = |view: ViewId| cloud_views.iter().position(|&kept| kept == Some(view));
         // A cascade or a tile that does not draw keeps its depth: its render pass is left out.
         let skips = |role: Role| match role {
             Role::Shadow(view) if view.tile_index().is_some() => tile_culling.frame(view).is_none(),
             Role::Shadow(view) => cascade_culling.frame(view).is_none(),
             Role::Pick | Role::PickResolve => pick_frame.is_none(),
-            Role::Clouds(_) => !background.clouds_march(),
+            Role::Clouds(step) => !background.clouds_march(usize::from(step / 2)),
             _ => false,
         };
         let pick_pipeline = self.pick.resolve.map_or(0, |(id, _)| id);
@@ -2827,8 +2839,8 @@ impl CpuCulledRenderer {
                     let light_slot = light_textures.slot(view);
                     let group = ids::frame_group(view) + light_slot;
                     if backdrop {
-                        let camera = view == ViewId::CAMERA;
-                        background.record(list, group, &[slot, slot], Place::First, camera)?;
+                        let history = history_of(view);
+                        background.record(list, group, &[slot, slot], Place::First, history)?;
                     }
                     let starts = culling.culled(frame, view).bucket_starts();
                     let shading = if settings.draws_alone(view) {
@@ -2852,8 +2864,8 @@ impl CpuCulledRenderer {
                         scene_blank,
                     )?;
                     if backdrop {
-                        let camera = view == ViewId::CAMERA;
-                        background.record(list, group, &[slot, slot], Place::Last, camera)?;
+                        let history = history_of(view);
+                        background.record(list, group, &[slot, slot], Place::Last, history)?;
                     }
                     Ok(())
                 }
@@ -3152,11 +3164,12 @@ impl CpuCulledRenderer {
                         ids::frame_group(ViewId::CAMERA) + light_textures.slot(ViewId::CAMERA);
                     bind_frame_group(list, group, &[slot, slot])
                 }
-                Role::Clouds(_) => {
-                    let slot = opaque.frame_slot(ViewId::CAMERA);
-                    let group =
-                        ids::frame_group(ViewId::CAMERA) + light_textures.slot(ViewId::CAMERA);
-                    background.record_cloud_step(list, group, &[slot, slot])
+                Role::Clouds(step) => {
+                    let place = usize::from(step / 2);
+                    let view = cloud_views[place].unwrap_or(ViewId::CAMERA);
+                    let slot = opaque.frame_slot(view);
+                    let group = ids::frame_group(view) + light_textures.slot(view);
+                    background.record_cloud_step(list, place, group, &[slot, slot])
                 }
                 _ => Ok(()),
             },

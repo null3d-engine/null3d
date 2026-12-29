@@ -740,6 +740,16 @@ A change that costs one of the two scenes time runs this check on a Mac before i
 - One measurement covers the whole route without a break. A second that no frame ended counts as 0 frames, so a picture that freezes at the end of the route fails.
 - The table names the longest frame of each flight, its place on the route and the GPU that drew it. On a fast display, a long stall can hide in a second that still holds 60 frames.
 
+### What a view costs, and what a change does to the picture
+
+`bench/route-cost.ts` holds the camera at one second of a route and lists what each GPU pass adds to a frame. It reads the view as it stands, then with one setting changed at a time. Its head lists the options.
+
+- `--pictures` saves the view as set and with each change. The scene runs on a clock that the tool steps. The wind, the water, the clouds and the exposure therefore stand at the same moment in every build, however fast the computer is.
+- `--flight` also saves pictures of the flight to the view, with a fixed step for each frame. A step of 10 shows what a slow machine draws, on a fast one.
+- `--fly 10` also times a flight over ten seconds of the route from the view on, by the computer's own clock. It prints the mean and the longest time between frames, and what each pass took. Work that the engine spreads over frames costs a still view and a moving one different times, so read both.
+- `--held` saves a frame of hold mode, which no earlier frame reaches.
+- `--compare` counts the pixels that differ between the folders of two builds, and names each pair that shows two moments. Run one build twice first: that difference is the floor under any other. The scene's clock stops while the camera takes its place, so two runs stand at one place. The tool records the camera's pose with each picture and names a pair whose poses differ.
+
 ### When a flight gives no figure
 
 The check fails then too, and says why.

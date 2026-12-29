@@ -1,5 +1,11 @@
 {
 	"extends": "../tsconfig.json",
 	"include": ["*.ts", "tests/**/*.ts", "**/*.test.ts"],
-	"exclude": ["route.ts", "route-cost.ts", "lib/route-tool.test.ts", "lib/route-scenes.test.ts"]
+	"exclude": [
+		"route.ts",
+		"route-cost.ts",
+		"lib/route-tool.test.ts",
+		"lib/route-scenes.test.ts",
+		"lib/step-clock.test.ts"
+	]
 }
