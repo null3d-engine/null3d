@@ -182,9 +182,9 @@ Rejected:
 
 ## Consequences
 
-- Every picture with grass changes: `vegetation-grass`, `vegetation-grass-shadow`,
-  `cloud-shadows-grass`, `demo-vegetation-wind`, `demo-contact-shadows`, and the docs pictures of the
-  grass page and the showcase scenes.
+- `demo-vegetation-wind` and `demo-contact-shadows` change, and so do the docs pictures that show grass
+  against the light. `vegetation-grass`, `vegetation-grass-shadow` and `cloud-shadows-grass` light their
+  hill from the front, and stay within the harness's tolerance on SwiftShader on all three paths.
 - `examples/shader-permutations.txt` needs no new word. It holds the light-through form of each word that
   a surface with no skin and no mask asks for, because the demos' leaves draw with them.
 - A mirrored instance changes nothing here. The grass works out the visible side from the screen's
