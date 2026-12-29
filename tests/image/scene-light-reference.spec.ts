@@ -120,7 +120,7 @@ test('the survey finds the colors of a red and green room for every bounce', asy
 	expect(found[0] as number).toBeGreaterThan(3 * (found[2] as number));
 });
 
-test('a map that takes the metal out of a wall takes its mirror out too', async ({ page }) => {
+test('the survey finds the metal that a map leaves in a wall, and no other', async ({ page }) => {
 	test.setTimeout(360_000);
 	const spot: LightSpot = { ...COURT, cards: { 'red wall': COURT.cards['red wall'] as never } };
 	const court = (switches: Record<string, string>) =>
@@ -131,9 +131,15 @@ test('a map that takes the metal out of a wall takes its mirror out too', async 
 			16_384,
 		);
 	const [plain] = (await court({})).cards;
-	const [mapped] = (await court({ mapped: '1' })).cards;
+	const [mapped] = (await court({ mapped: 'stone' })).cards;
 	for (let c = 0; c < 3; c++)
 		near(mapped!.reference[c]!, plain!.reference[c]!, 0.03, `channel ${c}`);
+	// A rough metal sends back about as much light as a matte wall of its color, all of it by its mirror.
+	const [metal] = (await court({ mapped: 'metal' })).cards;
+	const once = ({ parts }: { parts: number[] }) =>
+		SOURCES.reduce((sum, _, source) => sum + parts[partAt(source, 1)]!, 0);
+	expect(once(metal!) / once(plain!)).toBeGreaterThan(0.6);
+	expect(once(metal!) / once(plain!)).toBeLessThan(1.2);
 });
 
 test('the tracer and the engine agree on the direct light of a court', async ({ page }) => {

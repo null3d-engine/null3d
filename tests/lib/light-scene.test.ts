@@ -178,7 +178,7 @@ describe('a running scene for the tracer', () => {
 		// A scanned stone names itself a metal and lets its map say otherwise. Its picture shows no
 		// mirror, so it has none, whatever its material's row says.
 		const stone = mirrorOf([0, 0, 0], { ...scan, specular: [1, 1, 1] }, 0.7);
-		expect(Math.max(...stone.mirror)).toBeLessThan(1e-3);
+		expect(stone.mirror).toEqual([0, 0, 0]);
 		expect(stone.grazing).toBe(0);
 		// A white mirror sends all light back, however rough, since its facets pass light on.
 		expect(mirrorShare([1, 1, 1], 1, 0.9, 0.6)[0]).toBeCloseTo(1, 2);

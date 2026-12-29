@@ -86,6 +86,8 @@ export function mirrorOf(
 	const mean = (share[0] + share[1] + share[2]) / 3;
 	const grazing = least > 0 ? gloss.grazing * Math.min(1, Math.max(0, mean) / least) : 0;
 	const mirror = share.map((wanted, c) => {
+		// A matte surface takes no mirror at all, or half its paths would follow an empty one.
+		if (wanted <= least * (gloss.grazing > 0 ? grazing / gloss.grazing : 0)) return 0;
 		let [low, high] = [0, 1];
 		for (let step = 0; step < 16; step++) {
 			const f0 = (low + high) / 2;
