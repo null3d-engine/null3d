@@ -144,6 +144,7 @@ const KEPT_ARGUMENTS = new Set([
 	'setRenderScaling',
 	'setDepthPrepass',
 	'setShadowQuality',
+	'setLevelQuality',
 	'setLightDefault',
 	'setMorphTargets',
 	'setCanvasOutput',
@@ -2495,6 +2496,31 @@ describe('SketchRunner', () => {
 		expect(shadowCalls()).toEqual([['setShadowQuality', 5, 3, true, 16, 0.1]]);
 		runner.step(0);
 		expect(shadowCalls().at(-1)).toEqual(['setShadowQuality', 3, 1, false, 32, 0.2]);
+	});
+
+	it("gives the core each preset's leaf card size and the pixel ratio that it counts up to", async () => {
+		const cards = async (preset: 'low' | 'medium' | 'high' | 'ultra') => {
+			const quality: QualityStart = { ...MEDIUM, preset, settings: presetSettings(preset) };
+			const { calls, context, runner } = await start(() => ({}), undefined, { quality });
+			const last = () => calls.findLast((call) => call[0] === 'setLevelQuality')?.slice(-2);
+			const first = last();
+			await context.quality.set({ cardPixelRatio: 1.5 });
+			runner.step(0);
+			return [first, last()];
+		};
+		expect(await cards('low')).toEqual([
+			[24, 1],
+			[24, 1.5],
+		]);
+		for (const preset of ['medium', 'high'] as const)
+			expect([preset, await cards(preset)]).toEqual([
+				preset,
+				[
+					[12, 2],
+					[12, 1.5],
+				],
+			]);
+		expect((await cards('ultra'))[0]).toEqual([12, 1]);
 	});
 
 	it("moves the canvas to the lower preset's anti-aliasing mode when the calibration lowers the preset", async () => {

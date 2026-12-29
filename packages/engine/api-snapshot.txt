@@ -2496,6 +2496,7 @@ export interface QualitySettings {
 	bloom: boolean;
 	bloomSize: 128 | 256 | 512 | 64;
 	bounceRays: 0 | 16 | 4 | 8;
+	cardPixelRatio: number;
 	cardThinning: number;
 	castShadows: boolean;
 	cloudSteps: number;

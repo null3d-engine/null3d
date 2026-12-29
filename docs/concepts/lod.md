@@ -108,7 +108,7 @@ The card planner ranks the cards so that every leading share of them spreads eve
 
 In each frame, the pass that picks each copy's level also works out the share of the crown's card area that the copy keeps. The share comes from the median card's size on the screen. The render height, the field of view, the render scale, the copy's scale and its level bias all move it, as they move a level given by its error.
 
-A copy draws every card while a median card spans more pixels than the `cardThinning` quality setting times the `lodThreshold` setting. `cardThinning` is 12 on every preset. Farther away, the share falls with the square of the distance, so the plant keeps about the same number of cards per pixel of its crown.
+A copy draws every card while a median card spans more pixels than the `cardThinning` quality setting times the `lodThreshold` setting. `cardThinning` is 12 on every preset. Medium and High count it in CSS pixels on a dense screen, up to two device pixels to each CSS pixel, so a plant thins at the same size to the eye as on a plain screen. The `cardPixelRatio` setting is that ratio. Low and Ultra count device pixels. Farther away, the share falls with the square of the distance, so the plant keeps about the same number of cards per pixel of its crown.
 
 The share never falls under the mesh's floor, a sixteenth of the cards. A narrow crown, such as a cypress, has a higher floor, so its grown cards do not stand out past its sides.
 
@@ -118,6 +118,7 @@ The vertex shader shrinks the cards past the share to nothing over a short band,
 const crown = geometry.fromArrays({ ...crownArrays, levels: { cards: true } });
 scene.createInstances(crown, 2_000, { material: leaves });
 quality.set({ cardThinning: 16 }); // thin nearer, which costs less
+quality.set({ cardPixelRatio: 1 }); // count device pixels: more cards on a dense screen
 ```
 
 A mesh made in code asks for leaf cards with `levels: { cards: true }`. The planner ranks its cards on the job workers, then the cards start to thin and the levels arrive. The asset tool's `--lod` finds the leaf cards of a file's meshes on its own, and the loader thins them with no code ([the asset pipeline](../guides/assets-pipeline.md#levels-of-detail)). The [Island](https://github.com/null3d-engine/null3d/tree/main/examples/showcase/island) and [Creek](https://github.com/null3d-engine/null3d/tree/main/examples/showcase/creek) showcases load their trees this way.
@@ -129,7 +130,8 @@ The thinning moves each vertex before the material reads it, so it works with ev
 
 With `k` the share that a copy keeps and `r` a card's place in the rank, from 0 to 1:
 
-- `k = clamp((median card's size in pixels / (cardThinning × lodThreshold))², floor, 1)`, measured at the nearest point of the copy's bounds, or by the camera's zoom for an orthographic camera.
+- `k = clamp((median card's size in pixels / (cardThinning × lodThreshold × d))², floor, 1)`, measured at the nearest point of the copy's bounds, or by the camera's zoom for an orthographic camera.
+- `d = clamp(pixel ratio × render scale, 1, cardPixelRatio)` is the density of the drawn picture. A view that draws into a texture of a fixed size takes 1, and so does a spot or point light's shadow, which counts its map's texels. A mirror takes the canvas's density. On a dense screen, a lower render scale thins no plant until the picture has one drawn pixel to a CSS pixel.
 - A card ranked past `k` shrinks over a band, to nothing at `k / 0.7`.
 - Every card that still draws grows by the square root of the cover that the share drops, so the cards together cover the same area.
 - A level that keeps the share `s` of the cards switches in once `k` falls under `0.7 s / 1.03²`.

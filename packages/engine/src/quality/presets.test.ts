@@ -79,7 +79,9 @@ describe('the preset table', () => {
 	});
 
 	it('makes each preset as light as the next one up, or lighter, in every setting', () => {
-		for (const { name, setting } of ROWS)
+		// The ratio that leaf cards count up to costs nothing by itself: the test below checks what it
+		// makes with the settings that it multiplies.
+		for (const { name, setting } of ROWS.filter((row) => row.name !== 'cardPixelRatio'))
 			for (const presets of valueRows(setting))
 				for (let k = 1; k < presets.length; k++) {
 					const { values } = setting;
@@ -90,6 +92,30 @@ describe('the preset table', () => {
 						true,
 					]);
 				}
+	});
+
+	it('thins leaf cards on each preset at the size of the next one up, or at a larger one', () => {
+		const sizes = (screen: number) =>
+			QUALITY_PRESETS.map((preset) => {
+				const value = (
+					name: 'maxPixelRatio' | 'cardThinning' | 'cardPixelRatio' | 'lodThreshold',
+				) => presetValue(name, preset);
+				const ratio = Math.min(screen, value('maxPixelRatio'));
+				const density = Math.min(ratio, value('cardPixelRatio'));
+				// The card's size in CSS pixels, which is what the eye sees.
+				return (value('cardThinning') * value('lodThreshold') * density) / ratio;
+			});
+		for (const screen of [1, 1.25, 1.5, 2, 2.625, 3]) {
+			const [low, medium, high, ultra] = sizes(screen) as [number, number, number, number];
+			expect([screen, low >= medium, medium >= high, high >= ultra]).toEqual([
+				screen,
+				true,
+				true,
+				true,
+			]);
+		}
+		// A dense screen thins High's plants at the size that a plain one does.
+		expect(sizes(2)[2]).toBe(sizes(1)[2] as number);
 	});
 
 	it('draws the depth prepass on WebGL2 at every preset, and on no other GPU path (D-43)', () => {
@@ -164,6 +190,7 @@ describe('the preset table', () => {
 			'lodThreshold',
 			'lodShadowThreshold',
 			'cardThinning',
+			'cardPixelRatio',
 			'lodFade',
 			'physicalSky',
 			'cloudSteps',
@@ -228,6 +255,7 @@ describe('the preset table', () => {
 			'lodThreshold',
 			'lodShadowThreshold',
 			'cardThinning',
+			'cardPixelRatio',
 			'lodFade',
 			'physicalSky',
 			'cloudSteps',
@@ -282,6 +310,7 @@ describe('the preset table', () => {
 			'lodThreshold',
 			'lodShadowThreshold',
 			'cardThinning',
+			'cardPixelRatio',
 			'lodFade',
 			'physicalSky',
 			'cloudSteps',
@@ -404,6 +433,7 @@ describe('presetSettings', () => {
 			lodThreshold: 2,
 			lodShadowThreshold: 1,
 			cardThinning: 12,
+			cardPixelRatio: 1,
 			lodFade: false,
 			physicalSky: false,
 			cloudSteps: 0,
@@ -452,6 +482,7 @@ describe('presetSettings', () => {
 			lodThreshold: 1,
 			lodShadowThreshold: 1,
 			cardThinning: 12,
+			cardPixelRatio: 2,
 			lodFade: true,
 			physicalSky: true,
 			cloudSteps: 0,
@@ -500,6 +531,7 @@ describe('presetSettings', () => {
 			lodThreshold: 1,
 			lodShadowThreshold: 1,
 			cardThinning: 12,
+			cardPixelRatio: 2,
 			lodFade: true,
 			physicalSky: true,
 			cloudSteps: 32,
@@ -548,6 +580,7 @@ describe('presetSettings', () => {
 			lodThreshold: 1,
 			lodShadowThreshold: 1,
 			cardThinning: 12,
+			cardPixelRatio: 1,
 			lodFade: true,
 			physicalSky: true,
 			cloudSteps: 48,
@@ -669,7 +702,7 @@ describe('checkSettings', () => {
 		expect(() =>
 			checkSettings('quality.set()', { sunShadows: { cascades: 2 } }, LIVE_SETTINGS),
 		).toThrow(
-			'E1213: quality.set() got "sunShadows", which is not a setting it takes. It takes maxPixelRatio, minPixelRatio, minRenderScale, maxRenderScale, maxAnisotropy, textureMemoryMiB, uploadBytesPerFrame, shadowFilter, softShadowSamples, farCascadeInterval, followMovingCasters, farAnimationInterval, shadowCascadeBlend, castShadows, bloomSize, bloom, aoScale, contactShadowSteps, dofSamples, motionBlurSamples, subsurfaceSamples, ssrScale, ssrSteps, bounceRays, exposureMeter, fogSlices, reflectionScale, probeSize, areaLights, softParticles, lodThreshold, lodShadowThreshold, cardThinning, lodFade, physicalSky, cloudSteps, softwareOcclusion, parallax, governor, governorLevels, depthPrepass or lightFit.',
+			'E1213: quality.set() got "sunShadows", which is not a setting it takes. It takes maxPixelRatio, minPixelRatio, minRenderScale, maxRenderScale, maxAnisotropy, textureMemoryMiB, uploadBytesPerFrame, shadowFilter, softShadowSamples, farCascadeInterval, followMovingCasters, farAnimationInterval, shadowCascadeBlend, castShadows, bloomSize, bloom, aoScale, contactShadowSteps, dofSamples, motionBlurSamples, subsurfaceSamples, ssrScale, ssrSteps, bounceRays, exposureMeter, fogSlices, reflectionScale, probeSize, areaLights, softParticles, lodThreshold, lodShadowThreshold, cardThinning, cardPixelRatio, lodFade, physicalSky, cloudSteps, softwareOcclusion, parallax, governor, governorLevels, depthPrepass or lightFit.',
 		);
 		// A setting whose feature is not built yet, and one that is fixed before the engine loads.
 		expect(() => checkSettings('quality.set()', { shadowCascades: 2 }, LIVE_SETTINGS)).toThrow(

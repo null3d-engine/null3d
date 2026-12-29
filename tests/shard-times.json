@@ -3982,8 +3982,10 @@
 				"light shines through each leaf in its own color, on webgpu": 9
 			},
 			"leaf-thinning.spec.ts": {
-				"thinned leaves keep the full leaves' mass with no step, on WebGL2": 0,
-				"thinned leaves keep the full leaves' mass with no step, on WebGPU": 0
+				"at a pixel ratio of 1 › thinned leaves keep the full leaves' mass with no step, on WebGL2": 0,
+				"at a pixel ratio of 1 › thinned leaves keep the full leaves' mass with no step, on WebGPU": 0,
+				"at a pixel ratio of 2 › thinned leaves keep the full leaves' mass with no step, on WebGL2": 0,
+				"at a pixel ratio of 2 › thinned leaves keep the full leaves' mass with no step, on WebGPU": 0
 			},
 			"leaves-color.spec.ts": {
 				"leaves in the sun are orange from above on compat": 5,

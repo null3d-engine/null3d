@@ -320,6 +320,18 @@ export const QUALITY_SETTINGS = {
 		changes: 'live',
 		values: { min: 0, max: 64, heavierBelow: true },
 	},
+	// The most device pixels to a CSS pixel that `cardThinning` counts for. A dense screen shows a
+	// leaf card at the same angle through more pixels, so counting device pixels alone draws far more
+	// cards there than a plain screen shows of the same plant. Medium and High count CSS pixels up to
+	// a ratio of 2. Medium takes High's value, or it would draw more cards than High. Low's raised
+	// threshold and capped pixel ratio thin its cards at a larger angle already, and Ultra draws the
+	// dense screen's own detail. The render scale counts in the ratio, so on a dense screen a lower
+	// scale does not thin the plants. D-470 gives the figures.
+	cardPixelRatio: {
+		presets: [1, 2, 2, 1],
+		changes: 'live',
+		values: { min: 1, max: 4, heavierBelow: true },
+	},
 	// Whether a source's distance band fades at each edge, through a short dithered band. A level's
 	// own hand-over follows the level, whatever this setting: a hand-set level fades because its
 	// switch shows, and a measured one switches at once because it does not. Low cuts distance
@@ -726,6 +738,14 @@ export interface QualitySettings {
 	 * during play.
 	 */
 	cardThinning: number;
+	/**
+	 * The most device pixels to a CSS pixel that `cardThinning` counts for. The engine multiplies
+	 * `cardThinning` by the pixel ratio of the drawn picture, which is the canvas's pixel ratio times
+	 * the render scale, from 1 up to this number. So a plant thins at the same size to the eye on a
+	 * plain and on a dense screen. 1 counts device pixels, which keeps more cards on a dense screen
+	 * and costs more. It takes a number from 1 to 4, and changes during play.
+	 */
+	cardPixelRatio: number;
 	/**
 	 * Whether a mesh's distance band, from `setDrawRange`, fades at each edge over a short band
 	 * where a dither pattern drops a growing share of the pixels, so the mesh does not pop. False

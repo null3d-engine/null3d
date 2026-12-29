@@ -446,8 +446,8 @@ fn a_tile_cull_and_draw_on_webgpu_reads_the_casters_alone() {
 }
 
 /// Checks that a spot light's tile, which keeps its depth while the camera moves, thins its leaf
-/// cards by the tile's own texels rather than the camera's pixels, while its casters pick their
-/// levels in its texels, on either builder.
+/// cards by the tile's own texels rather than the camera's pixels, whatever the screen's density,
+/// while its casters pick their levels in its texels, on either builder.
 fn a_tile_thins_leaf_cards_by_its_own_texels<B: Tiles>(renderer: B) {
     let mut world = world(renderer, TWO_TILES);
     world.add_spot([-3.0, 4.0, 0.0], 6.0);
@@ -456,19 +456,25 @@ fn a_tile_thins_leaf_cards_by_its_own_texels<B: Tiles>(renderer: B) {
         .settings_mut()
         .set_level_quality(null3d_render::frame::LevelQuality {
             card_pixels: 12.0,
+            card_ratio: 2.0,
             ..Default::default()
         });
     let mut mock = MockBackend::default();
     world.frame = 0;
     step(&mut world, &mut mock, true);
     assert_eq!(world.renderer.tiles().drawn(), 1);
-    let rule = world
-        .renderer
-        .settings()
-        .shadow_rule(ViewId::tile(0), None, world.renderer.tiles(), world.canvas)
-        .expect("the tile draws");
-    assert!(rule.on());
-    assert!(rule.cards > 0.0, "{}", rule.cards);
+    let rule = |world: &World<B>| {
+        world
+            .renderer
+            .settings()
+            .shadow_rule(ViewId::tile(0), None, world.renderer.tiles(), world.canvas)
+            .expect("the tile draws")
+    };
+    let plain = rule(&world);
+    assert!(plain.on());
+    assert!(plain.cards > 0.0, "{}", plain.cards);
+    world.renderer.settings_mut().set_pixel_ratio(2.0);
+    assert_eq!(rule(&world).cards, plain.cards);
 }
 
 #[test]

@@ -1,7 +1,8 @@
 // The card check: draws one showcase plant either as its mesh or as its far card, at one pose under
 // one sun, crops the crown and publishes its mean color, its value and its shading spread. A card
 // that strays from its mesh reads as another tree, so the picture test compares the two.
-// ?mode=mesh or card, ?kind=, ?dist=, ?scale=, ?preset=, and the sketch's ?tilt=, ?shadows= and
+// ?mode=mesh or card, ?kind=, ?dist=, ?scale=, ?preset=, ?ratio=, the most device pixels to a CSS
+// pixel, 1 when the query gives none, and the sketch's ?tilt=, ?shadows= and
 // ?thinning=. ?sweep=<near>:<far>:<step> draws the plant at each distance of the range in one load,
 // and publishes each frame's crown mass and value, for the check that leaf thinning adds no step.
 import { createEngine } from '@null3d/engine';
@@ -109,7 +110,7 @@ run('card-pair', async (): Promise<Record<string, unknown>> => {
 		sketch: `/tests/pages/sketches/card-pair-sketch.ts?kind=${kind}&mode=${mode}&dist=${sweep[0] ?? dist}&scale=${scale}${roughness ? `&roughness=${roughness}` : ''}${forwarded}`,
 		preset,
 		stats: false,
-		maxPixelRatio: 1,
+		maxPixelRatio: Number(params.get('ratio') ?? 1),
 	});
 	await engine.firstFrame;
 	await engine.presetChecked;
@@ -129,7 +130,12 @@ run('card-pair', async (): Promise<Record<string, unknown>> => {
 			const triangles = await moved;
 			const frame = await engine.captureFrame();
 			const pixels = frame.pixels as unknown as Uint8ClampedArray;
-			rows.push({ dist: distance, triangles, ...mass(pixels, frame.width, frame.height) });
+			rows.push({
+				dist: distance,
+				triangles,
+				width: frame.width,
+				...mass(pixels, frame.width, frame.height),
+			});
 		}
 		await engine.destroy();
 		return { mode, kind, scale, preset, rows };

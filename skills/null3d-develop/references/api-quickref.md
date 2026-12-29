@@ -835,7 +835,7 @@ quality.settings.gpuOcclusion;          // true when the GPU skips hidden opaque
 quality.set({ shadowFilter: 5, farCascadeInterval: 1 });  // shadow edge softness, 3 or 5 texels (1 is the lowest tier's single read); far cascades every frame
 quality.set({ followMovingCasters: false }); // far cascades keep their turns while dynamic casters move in them (on by default)
 quality.set({ shadowCascadeBlend: 0.2 });  // blend each cascade into the next over its last 20% (0 hands over at once)
-quality.set({ lodThreshold: 1, lodShadowThreshold: 1, cardThinning: 12, lodFade: true });  // levels of detail: pixels, shadow map texels, leaf card pixels where thinning starts (0 off), distance band fades
+quality.set({ lodThreshold: 1, lodShadowThreshold: 1, cardThinning: 12, cardPixelRatio: 2, lodFade: true });  // levels of detail: pixels, shadow map texels, leaf card pixels where thinning starts (0 off), the pixel ratio up to which those count as CSS pixels (1 counts device pixels), distance band fades
 quality.governor.steps;                 // the governor's steps past the render scale; onChange runs after each
 quality.governor.farCascadeInterval;    // the shadow settings drawn now, which the governor may lower
 quality.governor.lowest;                // true in the lowest tier: the render scale's floor at a third (or at minPixelRatio's scale), and bloom off; the sun's shadows stay on, with one read a pixel

@@ -5191,20 +5191,22 @@ pub fn stage_frames(mesh: u32) -> u32 {
 
 /// How objects and batches pick their meshes' levels of detail, from the next frame on. The call
 /// values give the error in pixels under which a coarser level draws, 0 for none, the error in
-/// texels of a shadow map under which a caster draws a coarser level there, 0 for none, and the
-/// size in pixels of a median leaf card at which leaf cards start to thin, times the quality's own
-/// threshold before the governor's raise, 0 for none.
+/// texels of a shadow map under which a caster draws a coarser level there, 0 for none, the size in
+/// pixels of a median leaf card at which leaf cards start to thin, times the quality's own
+/// threshold before the governor's raise, 0 for none, and the most drawn pixels to a CSS pixel that
+/// this size counts for.
 /// `bands` says whether a source's distance band fades at each edge, and `governed` whether the
 /// frame-time governor raised the thresholds above the quality settings' own.
 /// Bands and measured levels start to fade once the pipelines for it are built.
 #[wasm_bindgen(js_name = setLevelQuality)]
 pub fn set_level_quality(bands: bool, governed: bool) -> u32 {
     with_engine(|e| {
-        let [threshold, shadow_threshold, card_pixels] = e.call_values();
+        let [threshold, shadow_threshold, card_pixels, card_ratio] = e.call_values();
         let quality = LevelQuality {
             threshold,
             shadow_threshold,
             card_pixels,
+            card_ratio,
             distance_bands: bands,
             governed,
         };

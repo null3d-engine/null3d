@@ -235,6 +235,11 @@ export const SETTING_DOCS: {
 		page: 'concepts/lod.md#leaf-cards',
 		print: (value) => (Number(value) > 0 ? `${value} px` : 'every card draws'),
 	},
+	cardPixelRatio: {
+		label: 'Pixel ratio that leaf card thinning counts up to',
+		page: 'concepts/lod.md#leaf-cards',
+		print: (value) => String(value),
+	},
 	lodFade: {
 		label: 'Distance band fades',
 		page: 'concepts/lod.md#fading-between-levels',

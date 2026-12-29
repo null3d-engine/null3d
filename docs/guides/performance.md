@@ -242,6 +242,8 @@ WebGL2 draws the depth prepass on every preset, and no preset turns on occlusion
 
 The pixel ratio cap often decides GPU time on a phone, because the GPU shades each device pixel. Low caps the ratio at 1.5, which fills a quarter of the pixels of a phone screen at ratio 3.
 
+Judge detail by its size to the eye, in CSS pixels. A dense screen shows each leaf and each small triangle through more pixels, so a limit in device pixels draws much more there for a gain that few people see. Dense foliage is the usual case: its many small triangles also cost most with MSAA. Thin it with distance before you drop an effect ([Leaf cards](../concepts/lod.md#leaf-cards)), and compare the pictures at full size.
+
 Measure at the presets that your users get. `engine.mode.preset` names the preset that runs, and the `?preset=low` switch fixes one for a test.
 
 When frames take too long during play on a phone or a tablet, the frame-budget governor ([governor.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/quality/governor.ts)) lowers the render scale, together with any budgets that the sketch registers. Then it lowers the detail, shadow and effect settings one step at a time ([Quality presets](../concepts/quality-presets.md#the-frame-budget-governor) lists the steps). It hides some of a slow scene's cost. To measure the scene's own cost, turn it off with `quality.set({ governor: false })`, so every run draws the same frames. Desktops leave it off by default, so a scene that is too heavy there drops frames: measure it, and cut its cost.

@@ -23,7 +23,7 @@ const READS: Readonly<Record<string, number>> = {
 	setLightDefault: 1,
 	setBackground: 3,
 	setPixelRatio: 1,
-	setLevelQuality: 3,
+	setLevelQuality: 4,
 	setShadowQuality: 1,
 	setFog: 11,
 	setFogVolume: 4,

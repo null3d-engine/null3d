@@ -1749,6 +1749,9 @@ pub struct LevelQuality {
     /// cards, in every view, times the quality's own threshold, which the governor's raise leaves
     /// out. 0 keeps every card.
     pub card_pixels: f32,
+    /// The most drawn pixels to a CSS pixel that `card_pixels` counts for: a denser picture starts
+    /// to thin its cards as one of this density does. 1 counts drawn pixels, whatever the screen.
+    pub card_ratio: f32,
     /// True when a source's distance band fades at each edge. A level's own hand-over fades
     /// where the level says so, whatever this setting.
     pub distance_bands: bool,
@@ -1771,6 +1774,7 @@ impl Default for LevelQuality {
             threshold: 1.0,
             shadow_threshold: 1.0,
             card_pixels: 0.0,
+            card_ratio: 1.0,
             distance_bands: true,
             governed: false,
         }
@@ -3697,6 +3701,20 @@ impl SceneSettings {
         }
     }
 
+    /// The size in drawn pixels of a median leaf card at which `view` starts to thin its cards. A
+    /// picture with more drawn pixels than CSS pixels counts more of them, up to the quality's ratio,
+    /// so a plant looks as full there as on a plain screen, and no step of the render scale thins
+    /// it on a dense one. A target of a fixed size has texels of its own, and counts those.
+    fn card_pixels(&self, view: &View) -> f32 {
+        let quality = &self.level_quality;
+        let density = if view.target().size.is_some() {
+            1.0
+        } else {
+            self.pixel_ratio * self.level_scale.thousandths() as f32 / 1000.0
+        };
+        quality.card_pixels * density.clamp(1.0, quality.card_ratio.max(1.0))
+    }
+
     /// The level inputs of a view drawn from `view`'s camera with `threshold` and `band`.
     fn level_view_of(
         &self,
@@ -3715,7 +3733,7 @@ impl SceneSettings {
         let p11 = lens.projection(width as f32 / height.max(1) as f32)[5];
         let orthographic = matches!(lens, Lens::Orthographic(_));
         LevelRule::new(height as f32, p11, orthographic, threshold, band)
-            .with_cards(height as f32, self.level_quality.card_pixels)
+            .with_cards(height as f32, self.card_pixels(view))
     }
 
     pub fn meshes(&self) -> &MeshStorage {
@@ -6667,6 +6685,89 @@ mod tests {
                 assert!(first.marches);
             }
         }
+    }
+
+    /// The drawn pixels of a median card at which the camera's view and each of `views` start to thin
+    /// their cards, for a setting of 12 pixels counted up to `most` drawn pixels to a CSS pixel.
+    fn card_starts(ratio: f32, thousandths: u32, most: f32, views: Vec<View>) -> Vec<f32> {
+        let mut renderer = CpuCulledRenderer::new(CpuCulledConfig::default());
+        let settings = renderer.settings_mut();
+        settings.set_level_quality(LevelQuality {
+            card_pixels: 12.0,
+            card_ratio: most,
+            ..LevelQuality::default()
+        });
+        settings.set_pixel_ratio(ratio);
+        settings.set_level_scale(RenderScale::from_thousandths(thousandths));
+        settings.set_camera(Handle::NONE, LEVEL_LENS);
+        let mut ids = vec![ViewId::CAMERA];
+        ids.extend(
+            views
+                .into_iter()
+                .map(|view| settings.add_view(view).unwrap()),
+        );
+        ids.into_iter()
+            .map(|id| {
+                let rule = settings.level_view(id, LEVEL_CANVAS);
+                // At a threshold of one pixel, the factor is half of the view's rows.
+                rule.factor / rule.cards
+            })
+            .collect()
+    }
+
+    #[test]
+    fn leaf_cards_count_css_pixels_up_to_the_settings_ratio() {
+        for (ratio, scale, most, pixels) in [
+            // A plain screen, and one of fewer pixels than CSS pixels, count drawn pixels.
+            (1.0, 1000, 2.0, 12.0),
+            (0.5, 1000, 2.0, 12.0),
+            (1.5, 1000, 2.0, 18.0),
+            (2.0, 1000, 2.0, 24.0),
+            (3.0, 1000, 2.0, 24.0),
+            // The render scale takes the density down again, and never under a plain screen's.
+            (2.0, 750, 2.0, 18.0),
+            (2.0, 500, 2.0, 12.0),
+            (2.0, 250, 2.0, 12.0),
+            // A ratio of 1 counts drawn pixels on every screen.
+            (3.0, 1000, 1.0, 12.0),
+        ] {
+            let start = card_starts(ratio, scale, most, vec![])[0];
+            assert!(
+                (start - pixels).abs() < 1e-3,
+                "a ratio of {ratio} at {scale} up to {most}: {start}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_mirror_counts_the_canvass_density_and_a_fixed_target_its_own_texels() {
+        let floor = Mirror::new([0.0, 1.0, 0.0], [0.0; 3]).unwrap();
+        let own = |target| View::new(Handle::NONE, LEVEL_LENS, u32::MAX).with_target(target);
+        let views = vec![
+            View::mirror(floor, None, None).with_target(share(1)),
+            own(share(1)),
+            own(sized(256, 1600)),
+        ];
+        let starts = card_starts(2.0, 1000, 2.0, views);
+        assert_eq!(starts, [24.0, 24.0, 24.0, 12.0]);
+    }
+
+    #[test]
+    fn a_cascade_thins_cards_as_the_dense_camera_does() {
+        let mut renderer = CpuCulledRenderer::new(CpuCulledConfig::default());
+        let settings = renderer.settings_mut();
+        settings.set_level_quality(LevelQuality {
+            card_pixels: 12.0,
+            card_ratio: 2.0,
+            ..LevelQuality::default()
+        });
+        settings.set_pixel_ratio(2.0);
+        settings.set_camera(Handle::NONE, LEVEL_LENS);
+        let camera = settings.level_view(ViewId::CAMERA, LEVEL_CANVAS);
+        let lens = LightLens::Parallel { texel: 0.02 };
+        let cascade = settings.shadow_level_view(LEVEL_CANVAS, lens);
+        assert_eq!(cascade.cards, camera.cards);
+        assert_eq!(cascade.cards, 400.0 / (2.0 * 24.0));
     }
 
     /// While the pipelines of measured fades build, a raised threshold holds in a mirror as in the
