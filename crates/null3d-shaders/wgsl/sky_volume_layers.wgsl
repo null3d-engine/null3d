@@ -134,6 +134,8 @@ const LIGHT_LUMPS: u32 = 3u;
 /// How far the light march looks for the shade of the smallest lumps, in kilometres.
 const LUMP_SHADE: f32 = 0.05;
 const LIGHT_REACH_FAR: f32 = 0.56;
+/// How far along the view, in kilometres, a point counts as a far one.
+const LIGHT_FAR: f32 = 40.0;
 /// The length in kilometres of an even step up to which all steps stay even, and how much longer
 /// each step is than the one before it where the march spans its whole reach. Steps that grow
 /// faster end in one that is longer than a tower is wide, and one read cannot stand for it.
@@ -529,11 +531,10 @@ fn layer_density(
         }
         lost += erosion * erosion * cloud_lost_variance(detail_level);
     }
-#ifndef SHADOW_MAP
-    // Near full cover a core that no lump can cut runs through the body, so a cover of 1 closes the sky.
+    // Near full cover a core that no lump can cut runs through the body, so a cover of 1 closes the sky
+    // and leaves no sunny patch on the ground.
     let closed = smoothstep(CLOSES_FROM, 1.0, heights.w);
     excess = max(excess, mix(CORE_GONE, CORE_DEPTH - CORE_FALLS * abs(own - CORE_HEIGHT), closed));
-#endif
     let ramp = cloud_body(excess, lost);
     let band = edge_ramp(definition);
     let density = smoothstep(band.x, band.y, ramp)
@@ -720,8 +721,15 @@ fn depth_through(part: vec2f, p: vec3f, toward: vec3f, camera: vec3f, footprint:
 /// points and hit it from others, which draws hard edges on its base. A march that stops early
 /// counts no more than one that goes on, so no edge shows between the two. A near march gives each
 /// group of layers above one of its reads. `camera` is the camera's place relative to the planet's
-/// center, which the field's places count from.
-fn depth_toward(p: vec3f, toward: vec3f, camera: vec3f, footprint: f32, steps: u32) -> f32 {
+/// center, which the field's places count from. `lumps` is the share of the lumps' shade to count.
+fn depth_toward(
+    p: vec3f,
+    toward: vec3f,
+    camera: vec3f,
+    footprint: f32,
+    steps: u32,
+    lumps: f32,
+) -> f32 {
     let bottom = values.air.ground.w;
     let r = length(p);
     var way = light_way(r - bottom, r, dot(p, toward) / r);
@@ -741,12 +749,12 @@ fn depth_toward(p: vec3f, toward: vec3f, camera: vec3f, footprint: f32, steps: u
     var depth = 0.0;
     var travelled = way.own.x;
     var stride = reach / sum;
-    if near && travelled <= 0.0 {
+    if near && lumps > 0.0 && travelled <= 0.0 {
         // One read close by sees every size of lump, so each lump shades the fold beside it. It adds to
         // the first stride over the same way, which makes the folds stand out.
         let at = p + toward * (LUMP_SHADE * 0.5);
         let close = density_at((at - camera).xz, length(at) - bottom, footprint, 0.0, 2u);
-        depth += close.density * min(LUMP_SHADE, reach);
+        depth += close.density * min(LUMP_SHADE, reach) * lumps;
     }
     for (var k = 0u; k < reads; k++) {
         let at = p + toward * (travelled + stride * 0.5);
@@ -827,14 +835,16 @@ fn cloud_light(ray: CloudRay, lights: CloudLights, t: f32, at: FieldSample) -> v
     let p = ray.camera + ray.d * t;
     let r = length(p);
     let up = p / r;
-    let light_steps = select(LIGHT_STEPS, LIGHT_STEPS / 2u, t > 40.0);
+    let light_steps = select(LIGHT_STEPS, LIGHT_STEPS / 2u, t > LIGHT_FAR);
+    // The lumps' shade fades before the far march drops it, so no line shows where that one starts.
+    let lumps = 1.0 - smoothstep(LIGHT_FAR * 0.75, LIGHT_FAR, t);
     let sun_light = light_at(lights.sun, values.sun.w, r, up);
     let moon_light = light_at(lights.moon, values.moon.w, r, up);
     // One march toward the light that lights the cloud more shades both: the sun is down before the
     // moon's light counts, so the weaker one adds next to nothing.
     let sunlit = dot(sun_light - moon_light, LUMINANCE) >= 0.0;
     let toward = select(lights.moon, lights.sun, sunlit);
-    let depth = depth_toward(p, toward, ray.camera, ray.pixel * t, light_steps);
+    let depth = depth_toward(p, toward, ray.camera, ray.pixel * t, light_steps, lumps);
     // Light scattered once, through the cloud toward the light, and light scattered many times,
     // which the cloud lets through more readily and spreads evenly. Little of the light scattered
     // many times leaves the thin edge that faces the light.
@@ -868,12 +878,20 @@ fn cloud_slab(
         return;
     }
     var extinction = 0.5 * (a.density + b.density);
+    // Each read stands for the slab by the cloud that it holds, as one of them can lie outside it. A
+    // choice of the densest alone would flip from one pixel to the next and draw a line there.
+    var weight = a.density + b.density;
+    var up = a.up * a.density + b.up * b.density;
+    var light = a.light * a.density + b.light * b.density;
     // A long slab reads its middle too, where a cloud can be thicker or thinner than at both ends.
     // The three reads give the slab's optical depth by Simpson's rule, which is fourth-order in the
     // slab's length.
     if length_km > 0.25 {
         let middle = field_along(ray, 0.5 * (t0 + t1));
         extinction = (a.density + 4.0 * middle.density + b.density) / 6.0;
+        weight += 4.0 * middle.density;
+        up += 4.0 * middle.up * middle.density;
+        light += 4.0 * middle.light * middle.density;
     }
     if extinction <= 1e-5 {
         return;
@@ -882,12 +900,9 @@ fn cloud_slab(
     // never adds more light than its length can hold.
     let absorbed = exp(-extinction * length_km);
     let share = (*sum).transmittance * (1.0 - absorbed);
-    // Each end stands for the slab by the cloud that it holds, as one of them can lie outside it. A
-    // choice of the denser end alone would flip from one pixel to the next and draw a line there.
     var at = b;
-    let held = b.density / max(a.density + b.density, 1e-6);
-    at.up = mix(a.up, b.up, held);
-    at.light = mix(a.light, b.light, held);
+    at.up = up / max(weight, 1e-6);
+    at.light = light / max(weight, 1e-6);
     (*sum).scattered += cloud_light(ray, lights, 0.5 * (t0 + t1), at) * share;
     (*sum).weighted += t0 * share;
     (*sum).transmittance *= absorbed;
@@ -1053,7 +1068,7 @@ fn march_layers(d: vec3f, steps: u32, pixel: f32, distance: ptr<function, f32>) 
         let depth = FIRST_DEPTH * pow(DEPTH_GROWTH, f32(min(walked, 8u)));
         let way = clear_way(ray, t0);
         let short = min(ray.pixel * t0, way.y);
-        let long = min(max(even, short), way.x);
+        let long = min(max(even, short), min(way.x, way.y));
         let t1 = min(t0 + clamp(depth / max(here.density, thin), min(short, long), long), far);
         let next = field_along(ray, t1);
         cloud_slab(ray, lights, t0, t1, here, next, &sum);
@@ -1155,12 +1170,27 @@ fn pixel_width(d: vec3f) -> f32 {
 }
 
 #ifndef SHADOW_MAP
+/// The share of the light behind that the planes of [`plane_layers`] let through along the unit ray `d`,
+/// through a pixel `pixel` radians wide.
+fn planes_left(d: vec3f, pixel: f32) -> f32 {
+    let count = u32(values.layered.y);
+    let seed = u32(values.layered.w) * 4u;
+    var left = 1.0;
+    for (var i = 0u; i < count; i++) {
+        let heights = values.cloud_layers[i].heights;
+        let plane = cloud_plane(
+            values.cloud_layers[i], values.layered.z, values.air.ground.w, d, pixel, seed + i);
+        left *= 1.0 - plane.y * select(1.0, handover_at(plane.x), heights.y > heights.x);
+    }
+    return left;
+}
+
 /// `clouds` as [`layered_clouds`] gives them toward the unit direction `d`, with the glow of the sun
 /// and the moon behind them. The glow stays with its light while the clouds drift, so the draw adds
 /// it, and the history holds the clouds alone. The clouds' own light already holds the wide light that
 /// one turn in a drop sends to the camera. The glow stays under the share of that light that the
-/// cloud lets through, so it is gone in a thick one.
-fn with_glow(clouds: vec4f, d: vec3f) -> vec4f {
+/// cloud lets through, so it is gone in a thick one. `pixel` is the pixel's width in radians.
+fn with_glow(clouds: vec4f, d: vec3f, pixel: f32) -> vec4f {
     let sun_cos = dot(d, values.sun.xyz);
     let moon_cos = dot(d, values.moon.xyz);
     if max(sun_cos, moon_cos) <= CLOUD_GLOW_NEAR {
@@ -1168,7 +1198,10 @@ fn with_glow(clouds: vec4f, d: vec3f) -> vec4f {
     }
     let up = vec3f(0.0, 1.0, 0.0);
     let r = values.air.ground.w + values.layered.z;
-    let left = cloud_glow_left(clouds.a, SOLID);
+    // The planes hide the light by the settings' own density, and the march's bodies by a denser one.
+    let planes = planes_left(d, pixel);
+    let marched = clamp(1.0 - (1.0 - clouds.a) / max(planes, 1e-6), 0.0, 1.0);
+    let left = planes * cloud_glow_left(marched, SOLID);
     let once = -left * log(left);
     let sun_wide = cloud_phase(sun_cos) * once;
     let moon_wide = cloud_phase(moon_cos) * once;
@@ -1178,7 +1211,7 @@ fn with_glow(clouds: vec4f, d: vec3f) -> vec4f {
         min(cloud_glow(moon_cos, 1.0 - left, moon_wide, cloud_slant(d.y, values.moon.y)), moon_wide);
     let through = light_at(values.sun.xyz, values.sun.w, r, up) * sun_glow
         + light_at(values.moon.xyz, values.moon.w, r, up) * moon_glow;
-    return vec4f(clouds.rgb + through * cloud_glow_kept(clouds.a), clouds.a);
+    return vec4f(clouds.rgb + through * cloud_glow_kept(marched), clouds.a);
 }
 
 /// The color that the draw blends over the sky at fragment position `position` for `clouds`, as
@@ -1195,7 +1228,7 @@ fn fs(in: CloudOut) -> @location(0) vec4f {
     let direction = normalize(in.direction);
     let pixel = pixel_width(direction);
     let clouds = layered_clouds(direction, layered_steps(in.steps), pixel);
-    return blended(with_glow(clouds, direction), direction, in.clip.xy);
+    return blended(with_glow(clouds, direction, pixel), direction, in.clip.xy);
 }
 #endif
 
@@ -1226,7 +1259,9 @@ fn fs_accumulate(@builtin(position) position: vec4f) -> @location(0) vec4f {
 @fragment
 fn fs_composite(in: CloudOut) -> @location(0) vec4f {
     let direction = normalize(in.direction);
-    return blended(with_glow(cloud_stored(in.clip.xy), direction), direction, in.clip.xy);
+    let pixel = pixel_width(direction);
+    let clouds = with_glow(cloud_stored(in.clip.xy), direction, pixel);
+    return blended(clouds, direction, in.clip.xy);
 }
 #else
 /// The values of the map of the clouds' shadows, as the renderer's `cloud_shadow` module writes them.

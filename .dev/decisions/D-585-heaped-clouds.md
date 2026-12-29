@@ -45,7 +45,7 @@ Against a march of 384 steps, the demo at 16:30 is off by a mean of 1.1 levels o
 The Island's own layer, from the ground, at seven heights of the view from 1 to 64 degrees: 219 reads
 for a ray on average at 32 steps against 273 before, and 233 at 48 steps against 380.
 
-The clouds of the flat keys read the noise 50 to 83 times for each pixel in three views at a cover of
+The clouds of the flat keys read the noise 46 to 75 times for each pixel in three views at a cover of
 0.4 and 0.5, against 24 to 36 before. The Creek and the Skyway draw these clouds. A still view reuses
 its history, so it does not pay this in every frame. Fewer steps cost less and lose thin lumps: at 24
 steps the reads fall by a fifth, and the grain and the error rise by a half or more.
@@ -57,20 +57,21 @@ other starts:
 | --- | --- |
 | Before, with blurred clouds | 0.1 to 0.2 |
 | Round lumps with even steps | 4.3 to 6.9 |
-| Round lumps with the chosen steps | 1.2 to 1.5 |
+| Round lumps with the chosen steps | 0.6 to 0.9 |
 
 The share of the sky that the flat keys' clouds hide, at a density of 0.5:
 
 | Cover | Height of the view | Before | Now |
 | --- | --- | --- | --- |
-| 0.4 | 64 degrees | 0.25 | 0.24 |
-| 0.4 | 17 degrees | 0.43 | 0.42 |
-| 0.4 | 6 degrees | 0.76 | 0.62 |
-| 0.6 | 64 degrees | 0.73 | 0.71 |
-| 0.6 | 6 degrees | 0.98 | 0.98 |
+| 0.4 | 64 degrees | 0.27 | 0.28 |
+| 0.4 | 17 degrees | 0.48 | 0.44 |
+| 0.4 | 6 degrees | 0.79 | 0.66 |
+| 0.6 | 64 degrees | 0.77 | 0.59 |
+| 0.6 | 6 degrees | 0.99 | 0.96 |
+| 0.8 | 64 degrees | 0.98 | 0.91 |
 
-Their mean shadow is a fifth to a quarter shallower at covers of 0.4 to 0.6, because round heaps
-hold less cloud than the flat pattern does.
+Overhead at a cover of 0.6, the clouds hide 0.59 of the sky, where they hid 0.77. Their mean shadow is an
+eighth deeper at a cover of 0.4, and a tenth to a fifth shallower at 0.5 and 0.6.
 
 ## Decision
 
@@ -87,7 +88,8 @@ hold less cloud than the flat pattern does.
 - **The layered march.** Outside the clouds, a step is as long as the noise takes at the least to
   reach a cloud. A step that ends inside a cloud is halved five times to find the surface. Behind it,
   each step takes about the same depth of cloud, and later steps take more. No step passes the floor
-  or the top of a layer, or climbs through more than a fifth of a body. A step inside a cloud is as
+  or the top of a layer. None climbs through more than a fifth of a body, except where the last steps
+  of a ray share out a long way that is left. A step inside a cloud is as
   long as a pixel is wide at the least, but it keeps the same two limits: on a small picture, one
   step otherwise passes a whole thin sheet. A sheet 80 m deep then draws whole from 16 steps on, where
   the march before it missed part of it even at 48.
@@ -96,7 +98,8 @@ hold less cloud than the flat pattern does.
   each pixel then drops others. Behind the surface the steps grow. A step that adds little to the
   pixel takes the shade of the step before it, and the small lumps are read only near the threshold.
 - **Near full cover.** A layer's body gets a core that no lump can cut, from a cover of 0.85 up, so a
-  cover of 1 closes the sky.
+  cover of 1 closes the sky. The map of the shadows takes the same core, or sunny patches stay on the
+  ground under a closed sky.
 - **A tower's side.** The body's own round top blends into the side of the tower. The side is
   otherwise a smooth wall that no lump can move, because the noise crosses its whole range there
   within 40 m.
@@ -108,16 +111,19 @@ hold less cloud than the flat pattern does.
   take in, so the march keeps 0.90 of the flat layer's brightness.
 - **The glow of a light behind.** The sun and the moon glow through a cloud by the settings' own
   density, as the shadows count it. By the denser body that the eye sees, a cloud of a medium density
-  would show no glow at all.
-- **The flat keys' sizes.** The banks of cloud keep the flat layer's sizes. The clouds in a bank are a
-  third as wide, about as wide as the slab is deep. A cloud as wide as its bank fills the view as a
-  haze.
+  would show no glow at all. The layers' planes, such as cirrus, already draw at the settings' density,
+  so the draw works out their share again and counts it as it is.
+- **The flat keys' sizes.** The banks of cloud keep the flat layer's sizes. The clouds in a bank are
+  half as wide. A cloud as wide as its bank fills the view as a haze. At a third of the width, with
+  lumps nearly as large as the clouds, a sky of a low cover falls apart into crumbs. The banks also
+  move the coverage by half as much again as before, so clear sky parts them. Near full cover they
+  move it less, and a small lift closes the last gaps.
 - **The demo.** The day's grade of Sea of Cloud keeps a low floor and most of the color. A high floor
   washes out the light and shade of the clouds.
 
 ## Consequences
 
-- Every picture with volumetric clouds changes, in the view, in reflections and in the sky's
-  environment map.
+- Every picture with volumetric clouds changes, in the view and in reflections. The sky's
+  environment map changes for the flat keys alone, as the map of the layered clouds draws their planes.
 - The figures of [D-466](D-466-cloud-grain.md) and [D-468](D-468-layered-clouds.md) for cost and
   grain come from the marches before this one.

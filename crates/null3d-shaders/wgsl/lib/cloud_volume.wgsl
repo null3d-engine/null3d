@@ -187,7 +187,8 @@ fn cloud_footprint(d: vec3f) -> f32 {
 /// The variance of the value that the march compares with the coverage's threshold, among the
 /// voxels of level 0 under one voxel of each mip level: the spread that the level's averaging takes
 /// away. Levels 0 to 3, then 4 to 6 and the last again. The renderer's field test computes them from
-/// the field's own voxels.
+/// the field's own voxels with the layered clouds' shares of its channels, which the flat keys' shares
+/// come close to up to level 3. They lose more past it, near the horizon, where these clouds fade.
 const CLOUD_LOST_LOW: vec4f = vec4f(0.0, 0.00212, 0.00623, 0.01298);
 const CLOUD_LOST_HIGH: vec4f = vec4f(0.02301, 0.02471, 0.02568, 0.02568);
 
@@ -211,19 +212,27 @@ const BODY_LIFT: f32 = 0.05;
 
 /// The bodies of the clouds in one repeat of the banks that they gather in, along each axis, and the
 /// mip levels that this scale stands for. The banks carry the flat layer's sizes, and the bodies
-/// are about as wide as the slab is deep, as heaped clouds are.
-const BODY_SCALE: f32 = 3.0;
-const BODY_LEVELS: f32 = 1.585;
+/// are somewhat wider than the slab is deep, as heaped clouds are.
+const BODY_SCALE: f32 = 2.0;
+const BODY_LEVELS: f32 = 1.0;
 
 /// The full steps of the march between two reads of the banks, on a ray high enough that it crosses
 /// little of a bank in them, and on a lower one.
 const BANK_STEPS = vec2f(12.0, 8.0);
 
-/// The coverage that the banks of clouds leave at `across`, in the field's texels, from 0 to 1, for
+/// How far the banks move the coverage: enough at a broken cover to part them by clear sky, and less
+/// toward a full one, which has to close.
+const BANK_SWING = vec2f(0.9, 0.6);
+/// What a full cover adds, so that no gap stays where the noise is at its lowest.
+const FULL_LIFT: f32 = 0.12;
+
+/// The coverage that the banks of clouds leave at `across`, in the field's texels, from 0 up, for
 /// the cover `cover`, read at the mip level `level`.
 fn cloud_bank(across: vec2f, drift: f32, cover: f32, level: f32) -> f32 {
     let bank = cloud_noise_at(vec3f(across.x, drift * 0.15, across.y), max(level, 0.0)).a;
-    return clamp(cover + (bank - 0.5) * 0.6, 0.0, 1.0);
+    let swing = mix(BANK_SWING.x, BANK_SWING.y, smoothstep(0.6, 1.0, cover));
+    let lift = FULL_LIFT * smoothstep(0.75, 1.0, cover);
+    return clamp(cover + (bank - 0.5) * swing, 0.0, 1.0) + lift;
 }
 
 /// How far the noise at `p`, a place in the field's texels at one scale on every axis, stands above
@@ -234,7 +243,7 @@ fn cloud_excess(p: vec3f, height: f32, drift: f32, coverage: f32, level: f32) ->
     let q = p * BODY_SCALE + vec3f(0.0, drift * 0.15, 0.0);
     let n = cloud_noise_at(q, max(level + BODY_LEVELS, 0.0));
     let fall = TOP_FALLS * smoothstep(0.15, 1.0, height);
-    return n.r * 0.65 + n.g * 0.35 + n.b * 0.12 - (1.0 - coverage) - fall + BODY_LIFT;
+    return n.r * 0.85 + n.g * 0.15 + n.b * 0.12 - (1.0 - coverage) - fall + BODY_LIFT;
 }
 
 /// The body's share of a place from [`cloud_excess`], for the same `level`.
@@ -272,15 +281,15 @@ const LUMP_LEVELS: f32 = 2.585;
 const SMALL_SCALE: f32 = 3.0;
 const SMALL_LEVELS: f32 = 1.585;
 const LUMP_MEAN: f32 = 0.668;
-const LARGE_LUMPS: f32 = 0.9;
-const SMALL_LUMPS: f32 = 0.6;
-const LUMPS_EAT: f32 = 0.14;
+const LARGE_LUMPS: f32 = 0.65;
+const SMALL_LUMPS: f32 = 0.45;
+const LUMPS_EAT: f32 = 0.1;
 /// How far under and over the threshold a place with its large lumps lies where the small ones no
 /// longer change what the march finds there.
 const SMALL_COUNTS = vec2f(-0.25, 0.45);
 
 /// How far under the threshold the body's noise lies where no lump swells out any more.
-const LUMPS_LOOSE: f32 = -0.15;
+const LUMPS_LOOSE: f32 = -0.08;
 /// How far above it the noise lies where no lump cuts into the body any more.
 const LUMPS_DEEP: f32 = 0.6;
 
@@ -419,6 +428,12 @@ fn cloud_step(way: CloudWay, travelled: f32, coverage: f32) -> CloudPoint {
     return CloudPoint(p, height, level, excess, body, cloud_crisp(body, averaged) * profile);
 }
 
+/// The coverage at `along`, counted in stretches of the march from the middle one of `banks`: the banks at
+/// the start of the stretch before, at the start of this one and at its end.
+fn cloud_banks_at(banks: vec3f, along: f32) -> f32 {
+    return select(mix(banks.y, banks.z, along), mix(banks.x, banks.y, along + 1.0), along < 0.0);
+}
+
 /// The clouds that the unit ray `d` meets, as light premultiplied by their opacity in `rgb`, and
 /// their opacity in `w`. `steps` is the march's step count, 0 for no clouds; `start` is the share
 /// of a step at which the march starts, from [`cloud_start`]; and `footprint` is the pixel's
@@ -467,15 +482,14 @@ fn cloud_march(
     let slab_way = CloudWay(d, drift, texels, bottom, thickness, spread, solid);
     var transmittance = 1.0;
     var scattered = vec3f(0.0);
-    // The banks change slowly along the ray, so the march reads them at both ends of a stretch.
+    // The banks change slowly along the ray, so the march reads them at both ends of a stretch. It keeps
+    // the stretch before too, as a step back to a cloud's surface can end there.
     let stretch = step_length * select(BANK_STEPS.y, BANK_STEPS.x, d.y > DEEP_SLAB_HEIGHT);
     var bank_at = 0.0;
-    var banks = vec2f(
-        cloud_way_bank(slab_way, 0.0, cover),
-        cloud_way_bank(slab_way, stretch, cover),
-    );
+    let first_bank = cloud_way_bank(slab_way, 0.0, cover);
+    var banks = vec3f(first_bank, first_bank, cloud_way_bank(slab_way, stretch, cover));
     var t0 = step_length * start;
-    var here = cloud_step(slab_way, t0, mix(banks.x, banks.y, t0 / stretch));
+    var here = cloud_step(slab_way, t0, cloud_banks_at(banks, t0 / stretch));
     var walked = 0.0;
     // How much of the sun's light and of the moon's reaches the step.
     var shade = vec2f(0.0);
@@ -491,9 +505,9 @@ fn cloud_march(
         let t1 = min(t0 + clamp(share * step_length, left, max(stretch, left)), thickness);
         if t1 > bank_at + stretch {
             bank_at += stretch;
-            banks = vec2f(banks.y, cloud_way_bank(slab_way, bank_at + stretch, cover));
+            banks = vec3f(banks.yz, cloud_way_bank(slab_way, bank_at + stretch, cover));
         }
-        let next = cloud_step(slab_way, t1, mix(banks.x, banks.y, (t1 - bank_at) / stretch));
+        let next = cloud_step(slab_way, t1, cloud_banks_at(banks, (t1 - bank_at) / stretch));
         if clear {
             walked = 0.0;
             if next.amount <= LEAST_AMOUNT {
@@ -508,7 +522,7 @@ fn cloud_march(
             here = next;
             for (var k = 0u; k < ENTRY_HALVINGS; k++) {
                 let hit = 0.5 * (outside + t0);
-                let coverage = mix(banks.x, banks.y, (hit - bank_at) / stretch);
+                let coverage = cloud_banks_at(banks, (hit - bank_at) / stretch);
                 let found = cloud_step(slab_way, hit, coverage);
                 if found.amount > LEAST_AMOUNT {
                     t0 = hit;
@@ -527,7 +541,7 @@ fn cloud_march(
         let density = 0.5 * (here.amount + next.amount) * density_setting * CLOUD_SOLID;
         let absorbed = exp(-density * CLOUD_EXTINCTION * (t1 - t0));
         if walked == 0.0 || transmittance * (1.0 - absorbed) > LEAST_SHADED {
-            let coverage = mix(banks.x, banks.y, clamp((t1 - bank_at) / stretch, 0.0, 1.0));
+            let coverage = cloud_banks_at(banks, min((t1 - bank_at) / stretch, 1.0));
             if any(light.sun_light > vec3f(0.0)) {
                 shade.x = cloud_shade(
                     light.sun_direction, at.p, at.height, drift, coverage, at.level, slab, thick);

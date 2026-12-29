@@ -77,7 +77,7 @@ The volumetric tier looks better than the flat layer, so the presets above Mediu
 light, and its edge is a cut line. The march gives the deck a height. A cloud's top catches the
 light, its base stays in shade, and round lumps stand on its surface. A light behind it rims that
 edge. The same settings put the banks of clouds in the same place on both tiers, at the same size.
-The march breaks each bank into heaped clouds a third as wide.
+The march breaks each bank into heaped clouds half as wide.
 
 A cloud on either tier carries the same light. Over the top two-fifths of the physical clouds scene
 the march draws 0.90 of the flat layer's brightness on the software GPU, with the blend of

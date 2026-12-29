@@ -213,14 +213,14 @@ with the demo's camera, grade, layers and tower model, so its reference is redra
   short step. With two halvings the edge lies tens of metres off, and a low sun that lights only the
   lowest metres of a base draws ragged specks there. Finer steps of the light march and a more exact
   height of each point were tried too, and the specks stayed.
-  `tests/image/cloud-light.spec.ts` counts the jumps between places six pixels apart. It finds 24
-  on WebGPU, 44 in compatibility mode and 29 on WebGL2 on the noon deck, over 220 with the lower
-  stop and over 1,800 with the fixed lengths. It finds at most 235 under a sun on the horizon, and
-  over 4,000 with two halvings. The order of two layers that overlap may change the shade by less
+  `tests/image/cloud-light.spec.ts` counts the jumps between places six pixels apart, on a noon deck
+  and under a sun on the horizon. On the march that this record measured, the lower stop raised the
+  deck's count from at most 44 to over 220, the fixed lengths raised it to over 1,800, and two
+  halvings raised the horizon's count from at most 235 to over 4,000. The order of two layers that overlap may change the shade by less
   than 1 level, and a third layer must darken the lowest by a fifth, also with a thin sheet between
-  them. A close view of the towers' bases counts the places that fall by 16 levels or more across
-  two rows of pixels. It finds 57 on WebGPU, 104 in compatibility mode and 53 on WebGL2, against a
-  limit of 150, and 344, 420 and 326 with a trial ramp 12 cm high, which fails on every path. These
+  them. A close view of the towers' bases takes the share of places that change by 8 levels or more
+  over a ninetieth of the picture's height. It finds 1.0 to 1.6%, against a limit of 3.5%, and 7.3%
+  with a base that ends on a cut line. These
   tests run at Medium in compatibility mode, the ceiling that path takes
   ([D-499](D-499-every-preset-on-every-path.md)), so its counts differ from the other paths.
 - **The reach.** The march stops 60 km from the camera, and hands each layer over to its plane over
@@ -231,14 +231,13 @@ with the demo's camera, grade, layers and tower model, so its reference is redra
   frays over the last 20%. Each life brings a new tower to the cell, with its own place, width and
   height, so a dead tower is replaced instead of regrowing in place, and its footprint fades in at
   birth and out at death. Its surface breaks into lobes from the field's billow channel, and the
-  life pulses that carve three times, so the lobes swell and fray over a few seconds. Heads that
-  are too small for the march to draw add a small, even share to the extinction that a tower's
-  light reads. The noise erodes the column, so its sides and top billow. An old storm tower's top
+  life pulses that carve three times, so the lobes swell and fray over a few seconds. The noise erodes the column, so its sides and top billow. An old storm tower's top
   spreads into an anvil whose spread stays inside its cell.
 - **The base.** A body's density grows from nothing over a short height above the floor of its
   layer, so a tower's column or a full deck ends softly instead of on a cut line and the base
-  stays flat. That height is 14% of the layer's depth, at most 100 m, and the billows lift the
-  start of the ramp by up to 35% of it. The ramp reads the billow channel that the density
+  stays flat. That height is 24% of the layer's depth, at most 170 m, and the billows lift the
+  start of the ramp by up to 35% of it. The map of the clouds' shadows, whose bodies are thinner,
+  takes 14% and 100 m. The ramp reads the billow channel that the density
   already reads, so the march reads the field no more often than before.
 - **The history.** The march shares the volumetric clouds' history and its step. While the layers
   draw, the history's source holds the camera's place in kilometers. A move of up to 1 km keeps a
@@ -264,9 +263,9 @@ with the demo's camera, grade, layers and tower model, so its reference is redra
   plane sits at the middle of the layer's body and shows from below or from above. The planes fade
   octaves finer than the pixel's footprint. The footprint's mean width sets the fade, so a grazing
   view keeps its detail across. The scene's light from the sky reads the planes too.
-- **The extinction.** A layer's body takes 12 of a kilometer at a density of 1. A body hundreds of
-  meters deep stands opaque, while the march's steps of a few hundred meters still find its thin
-  edges.
+- **The extinction.** A layer's body takes 12 of a kilometer at a density of 1. The view
+  marches five times that ([D-585](D-585-heaped-clouds.md)), and the shadows and the planes take it as
+  it is. A body hundreds of meters deep stands opaque.
 - **The grain test's bounds.** The layered kind allows a turn of 2.5 levels, a drift of 1.5 levels,
   a half-scale difference of 6.5 levels, a half-scale turn of 3 levels and a half-scale drift of 2
   levels. The flat keys keep their tighter bounds. The reason is the streaks of cirrus at the

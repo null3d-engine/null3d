@@ -357,7 +357,7 @@ The strength of each shadow follows from the depth of the cloud over the ground.
 | 95% | 28% | 68% | 63% |
 | 99% | 20% | 57% | 51% |
 
-Clouds draw flat where `cloudSteps` is 0. A marched cloud looks denser to the eye than its shadow counts, so that its surface shows. A veil of marched cloud therefore leaves most of the light. A cloud 500 m deep at a `density` of 1 leaves 16% on either path.
+Clouds draw flat where `cloudSteps` is 0, and a sheet such as `cirrus` draws flat on every preset. A marched cloud looks denser to the eye than its shadow counts, so that its surface shows. A veil of marched cloud therefore leaves most of the light. A cloud 500 m deep at a `density` of 1 leaves 16% on either path.
 
 The map counts more depth than a flat cloud shows, by the same factor for every `kind`. Cirrus then shades more than real cirrus does. A sky with cirrus alone looks right with a lower `intensity`, such as 0.3.
 
