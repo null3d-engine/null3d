@@ -32,7 +32,11 @@ const COARSEST = 0.27;
 export interface HotAir {
 	/** The middle of the box's floor, in meters. The air is hottest there. */
 	readonly position: readonly [x: number, y: number, z: number];
-	/** The width, height and depth of the box, in meters. The air cools to nothing at its top. */
+	/**
+	 * The width, height and depth of the box, in meters. The air cools to nothing at its top. A line
+	 * of sight right through a small box bends about as much as one through a wide box, up to a box
+	 * that is 200 m wide and deep.
+	 */
 	readonly size: readonly [width: number, height: number, depth: number];
 	/** How strongly this air bends the picture, next to the other boxes. The default is 1. */
 	readonly strength?: number;
@@ -62,26 +66,28 @@ export interface HeatShimmerOptions {
  */
 export interface HeatShimmer {
 	/**
-	 * Fits the shimmer to the camera. `strength` scales every box, and 1 is a hot day. Lower it with
-	 * the sun. At 0 the effect leaves the frame and costs nothing.
+	 * Fits the shimmer to the camera, wherever its parents carry it. `strength` scales every box, and
+	 * 1 is a hot day. Lower it with the sun. At 0 the effect leaves the frame and costs nothing.
+	 * Without a call the air keeps the camera's last place, so call it in every frame.
 	 */
 	update(strength?: number): void;
 	/** Removes the effect. */
 	destroy(): void;
 }
 
-/** Refuses a list that is not `count` finite numbers above `least`. */
+/** Refuses a list that is not `count` numbers above `least` which stay finite as 32-bit floats. */
 function check(name: string, list: readonly number[], count: number, least: number): void {
-	if (list.length !== count || !list.every((value) => Number.isFinite(value) && value > least))
+	const fits = (value: number) => Number.isFinite(Math.fround(value)) && Math.fround(value) > least;
+	if (list.length !== count || !list.every(fits))
 		throw particlesError(
 			BAD_OPTION,
 			`${name} must be ${count} finite numbers${least === 0 ? ' above 0' : ''}, and it is [${list.join(', ')}]`,
 		);
 }
 
-/** Refuses a number that is not finite and at least 0. */
+/** Refuses a number that is not at least 0 and finite as a 32-bit float. */
 function checkShare(name: string, value: number): void {
-	if (!(value >= 0 && value < Number.POSITIVE_INFINITY))
+	if (!(value >= 0 && Number.isFinite(Math.fround(value))))
 		throw particlesError(BAD_OPTION, `${name} must be a finite number from 0, and it is ${value}`);
 }
 
@@ -103,7 +109,7 @@ function checkOptions({ air, start = 0, ripple = RIPPLE }: HeatShimmerOptions): 
 
 /**
  * Makes air wobble over hot ground, roofs and fire, in the view of `camera`. The scene places the
- * boxes of hot air, and calls `update` in each frame.
+ * boxes of hot air, and calls `update` in each frame. A later change of the options changes nothing.
  *
  * @category api/particles
  */
@@ -113,8 +119,15 @@ export function createHeatShimmer(
 	options: HeatShimmerOptions,
 ): HeatShimmer {
 	checkOptions(options);
-	const { air, start = 0, ripple = RIPPLE } = options;
-	const weights = Float64Array.from(air, (box) => box.strength ?? 1);
+	const { start = 0, ripple = RIPPLE } = options;
+	// Copies, so that a scene which changes its own lists later cannot bend a box half way.
+	const count = options.air.length;
+	const middles = Float64Array.from(
+		options.air.flatMap(({ position: [x, y, z], size }) => [x, y + size[1] / 2, z]),
+	);
+	const halves = options.air.map(({ size: [w, h, d] }) => [w / 2, h / 2, d / 2] as const);
+	const weights = Float64Array.from(options.air, (box) => box.strength ?? 1);
+	const strongest = Math.max(...weights);
 	const eye = vec3.create();
 	const turn = quat.create();
 	// Lists that every frame fills again, so that a frame makes no garbage.
@@ -133,28 +146,37 @@ export function createHeatShimmer(
 			ripples: Math.log2(COARSEST / ripple),
 		};
 		for (const [at, box] of BOXES.entries()) {
-			const size = air[at]?.size ?? [1, 1, 1];
-			uniforms[box.half] = [size[0] / 2, size[1] / 2, size[2] / 2];
+			uniforms[box.half] = halves[at] ?? [1, 1, 1];
 		}
 		return post.addEffect({ wgsl: heatShader, uniforms });
+	};
+	/**
+	 * Reads where the camera stands in the world and how it is turned. The world getters give the
+	 * frame before, so a camera with no parent, whose own values are the world's, reads those.
+	 */
+	const readCamera = () => {
+		if (camera.getParent()) {
+			camera.getWorldPosition(eye);
+			camera.getWorldQuaternion(turn);
+		} else {
+			camera.getPosition(eye);
+			camera.getRotation(turn);
+		}
 	};
 	return {
 		update(strength = 1) {
 			if (destroyed) throw particlesError(DESTROYED, 'this heat shimmer was destroyed');
 			checkShare('the strength', strength);
-			if (strength === 0) {
+			if (strength * strongest === 0) {
 				remove();
 				return;
 			}
 			effect ??= add();
-			camera.getPosition(eye);
-			camera.getRotation(turn);
-			for (let at = 0; at < air.length; at++) {
+			readCamera();
+			for (let at = 0; at < count; at++) {
 				const box = boxes[at] as [number, number, number, number];
-				const one = air[at] as HotAir;
-				box[0] = one.position[0] - (eye[0] as number);
-				box[1] = one.position[1] + one.size[1] / 2 - (eye[1] as number);
-				box[2] = one.position[2] - (eye[2] as number);
+				for (let axis = 0; axis < 3; axis++)
+					box[axis] = (middles[3 * at + axis] as number) - (eye[axis] as number);
 				box[3] = (weights[at] as number) * strength;
 				post.setEffectUniform(effect, (BOXES[at] as (typeof BOXES)[number]).air, box);
 			}

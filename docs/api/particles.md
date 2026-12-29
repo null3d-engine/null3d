@@ -355,18 +355,19 @@ export default defineSketch((ctx) => {
 
 | Option | What it sets | Default |
 | --- | --- | --- |
-| `air` | One to three boxes of hot air. `position` is the middle of the box's floor, where the air is hottest, and `size` its width, height and depth in meters. The air cools to nothing at the top. | None: give one or more |
+| `air` | One to three boxes of hot air. `position` is the middle of the box's floor, where the air is hottest. `size` is its width, height and depth in meters. The air cools to nothing at the top. | None: give one or more |
+| `air[].size` | The bend grows with the share of the box that a line of sight crosses. So a small fire bends the picture as much as a wide road. Past 200 m, a wider box counts as 200 m wide. | None: give one |
 | `air[].strength` | How strongly this box bends the picture, next to the others. | 1 |
 | `start` | The distance from the camera, in meters, under which no air bends the picture. | 0 |
 | `ripple` | The length of a ripple in meters, for hot air near the camera. | 0.1 |
 
-- Call `shimmer.update(strength)` once in each frame, after the camera moves. The strength scales every box: 1 is a hot day. Lower it as the sun sinks or a cloud passes.
+- Call `shimmer.update(strength)` once in each frame, after the camera moves. Without a call the air keeps the camera's last place. A camera under a parent works too, one frame behind it. The strength scales every box: 1 is a hot day. Lower it as the sun sinks or a cloud passes.
 - Give paving one wide, low box, 1 to 3 m high. Give a roof a box that starts at its ridge or its flat top. Give a fire a narrow box, about twice as high as its flames, and a strength of 2 to 4.
 - A camera that walks through the hot air needs a `start` of about 20, so nothing close by moves.
-- What stands in front of the hot air keeps its place and its edge. The bend also fades out at the picture's edge.
+- What stands in front of the hot air keeps its place and its edge, if it writes depth. Particles, sprites and glass with `depthWrite: false` bend with the picture behind them. A see-through thing that writes depth hides the shimmer behind it. The bend also fades out at the picture's edge.
 - The ripples follow the sketch's time, so a paused sketch holds them. They belong to directions in the world, so they do not stick to the screen when the camera turns.
-- Mirrors and reflection probes show no shimmer, because the effect draws in the camera's view alone.
-- The boxes stand level, with their sides along x and z.
+- Mirrors and reflection probes show no shimmer. A [second view](../guides/multiple-views.md) on the canvas is part of the picture that the effect bends, so it can wobble with the main camera's air.
+- The boxes stand level, with their sides along x and z. They stay as they were made: a later change of the lists that you passed changes nothing.
 - `shimmer.destroy()` removes it.
 
 The shimmer is one of the 8 [custom effects](post.md#custom-effects) that a frame can run. It draws one full-screen pass, so its cost follows the size of the picture, whatever stands in the scene. A pixel that the air bends costs more than one that it leaves alone. A lower strength saves nothing until it reaches 0, where the effect leaves the frame and costs nothing. So give a slow device a strength of 0, not a low one. Like every custom effect it needs HDR color, and it stays off on a device without it. It works with MSAA, FXAA and temporal anti-aliasing. The [Island showcase](https://github.com/null3d-engine/null3d/blob/main/examples/showcase/island/shimmer.ts) lowers the strength with the sun, and leaves the shimmer out at the Low preset. The shader is in [heat.wgsl](https://github.com/null3d-engine/null3d/blob/main/packages/particles/src/heat.wgsl).

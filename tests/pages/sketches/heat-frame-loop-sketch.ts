@@ -16,21 +16,32 @@ export default defineSketch((ctx) => {
 	});
 	camera.setLensShift(0.13, 0.07);
 	scene.setActiveCamera(camera);
-	const shimmer = createHeatShimmer(ctx, camera, {
-		air: [
-			{ position: [0.5, 0, -40.5], size: [60, 3.5, 40] },
-			{ position: [8.25, 4.5, -30], size: [6, 2, 6], strength: 0.7 },
-			{ position: [-9, 0.25, -20], size: [1, 2, 1], strength: 1.6 },
-		],
+	const air = [
+		{ position: [0.5, 0, -40.5], size: [60, 3.5, 40] },
+		{ position: [8.25, 4.5, -30], size: [6, 2, 6], strength: 0.7 },
+		{ position: [-9, 0.25, -20], size: [1, 2, 1], strength: 1.6 },
+	] as const;
+	// The shimmer reads a camera that a parent carries in another way, so the loop runs both.
+	const carried = scene.createPerspectiveCamera({
+		position: [0.21, 1.43, 0.65],
+		parent: scene.createGroup({ position: [3.3, 0.7, 1.9] }),
 	});
+	const shimmers = [
+		createHeatShimmer(ctx, camera, { air }),
+		createHeatShimmer(ctx, carried, { air }),
+	] as const;
+	const update = (strength: number) => {
+		shimmers[0].update(strength);
+		shimmers[1].update(strength);
+	};
 	// The strengths are objects of the list, because of its text, so that the loop itself makes none.
 	const strengths: unknown[] = ['', 0.91, 0.73, 0.52, 0.37];
 	scope.__null3dHeatFrameLoop = (iterations) => {
-		for (let i = 0; i < iterations; i++) shimmer.update(strengths[1 + (i & 3)] as number);
+		for (let i = 0; i < iterations; i++) update(strengths[1 + (i & 3)] as number);
 	};
 	return {
 		onUpdate() {
-			shimmer.update(0.5);
+			update(0.5);
 		},
 	};
 });

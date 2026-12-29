@@ -2,7 +2,8 @@
 // squares runs from the camera to a wall of squares. A box of hot air lies over the far half of the
 // road, well behind a row of posts near the camera. A mirror lies on the road before the hot air and
 // shows the wall behind it.
-// `?heat=` gives the strength, and without it the sketch makes no shimmer. `?taa=on` turns temporal
+// `?view=down` looks steeply down on two more boxes of hot air from a camera that a turned parent
+// carries, with a shifted lens. `?heat=` gives the strength, and without it the sketch makes no shimmer. `?taa=on` turns temporal
 // anti-aliasing on. The sketch puts the switches of anti-aliasing and time in the page's own address.
 import { defineSketch } from '@null3d/engine';
 import { createHeatShimmer } from '@null3d/particles';
@@ -33,17 +34,22 @@ export default defineSketch(async (ctx) => {
 	const params = new URL(import.meta.url).searchParams;
 	scene.setBackground('#7090c0');
 	post.set({ toneMapping: 'none', taa: params.get('taa') === 'on' });
-	const camera = scene.createPerspectiveCamera({
-		fov: 24,
-		near: 0.5,
-		far: 500,
-		position: [0, 2, 0],
-		target: [0, 2, -50],
-	});
+	const down = params.get('view') === 'down';
+	const crane = scene.createGroup({ position: [12, 9, -52] });
+	crane.setRotationEuler(0, 0.6, 0);
+	const camera = scene.createPerspectiveCamera(
+		down
+			? { fov: 50, near: 0.5, far: 500, parent: crane, position: [0, 5, 4], target: [0, -4, -4] }
+			: { fov: 24, near: 0.5, far: 500, position: [0, 2, 0], target: [0, 2, -50] },
+	);
+	if (down) camera.setLensShift(0.1, -0.15);
 	scene.setActiveCamera(camera);
 	const road = scene.createMesh({
 		mesh: geometry.plane({ width: 100, height: 100 }),
-		material: materials.shader({ wgsl: squares, uniforms: { cells: [25, 25] } }),
+		material: materials.shader({
+			wgsl: squares,
+			uniforms: { cells: down ? [100, 100] : [25, 25] },
+		}),
 		// The road runs on behind the camera. A corner in the plane of the lens has no depth to divide by,
 		// and the software GPU then draws the road over the picture in wedges.
 		position: [0, 0, -45],
@@ -75,9 +81,17 @@ export default defineSketch(async (ctx) => {
 	const heat = params.get('heat');
 	if (heat === null) return {};
 	const shimmer = createHeatShimmer(ctx, camera, {
-		air: [{ position: [0, 0, -60], size: [90, 3.5, 50] }],
-		// The hot air reaches nearer than this, so the picture shows that its near part stays still.
-		start: 45,
+		air: down
+			? [
+					{ position: [1, 0, -66], size: [6, 3, 6] },
+					{ position: [6, 0, -58], size: [2, 2, 10] },
+					{ position: [12, 0, -61], size: [6, 4, 2], strength: 0.6 },
+				]
+			: [{ position: [0, 0, -60], size: [90, 3.5, 50] }],
+		// The road's hot air reaches nearer than this, so the picture shows that its near part stays
+		// still.
+		start: down ? 0 : 45,
+		ripple: down ? 0.6 : 0.1,
 	});
 	return {
 		onLateUpdate() {

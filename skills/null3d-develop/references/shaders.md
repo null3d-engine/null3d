@@ -479,6 +479,7 @@ The build resolves imports before translating, and adds only the functions the s
 - `null3d::depth`: `linear_depth` and the view-z conversions for the engine's reversed depth, which hold on both GPU paths. `toward_camera` gives the direction from a view-space position to the camera, for a perspective or an orthographic camera.
 - `null3d::relief`: parallax through a height texture that your own loop reads, for deep joints in flat stone. `var m = relief_start(uv, dx, dy, normal, viewDirection, dpdx(relativePosition), dpdy(relativePosition), depth); while m.steps > 0u { relief_step(&m, <height at relief_at(m)>); }`, then read the maps at `relief_uv(m)`. For the joints' shade, do the same with `relief_shadow_start(m, to_sun())`, `relief_shadow_at` and `relief_shadow_step`, and set `s.sunlight = relief_light(shade)`. Heights run from 0 to 1, depth is in world units, and the relief flattens and stops its reads by itself where it is finer than a pixel. Read with `textureSampleGrad`. `shaders/surface-functions` has the full example.
 - `null3d::sdf`: signed distances of shapes, and ways to combine them.
+- `null3d::bend`: `bend_waves(place, time)`, the slow waves that bend a picture seen through water or hot air. An effect adds them, times a small strength, to the place that it reads the picture at.
 
 A full shader also imports `null3d::builtins` and `null3d::mesh`; section 5 gives their calls.
 

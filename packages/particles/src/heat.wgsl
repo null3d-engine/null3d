@@ -30,6 +30,11 @@ const BEND: f32 = 0.0012;
 /// How fast the ripples rise, in their own lengths, and how much faster than water they change.
 const RISE: f32 = 0.35;
 const PACE: f32 = 2.6;
+/// The half width past which a wider box bends no less for each meter of its air, in meters.
+const WIDEST: f32 = 100.0;
+/// How steeply up or down a line of sight runs, from 0 to 1, where the ripples leave the ring of
+/// directions round the eye and lie flat over or under it.
+const STEEP: vec2f = vec2f(0.6, 0.8);
 /// The finest ripples, whose powers of two keep them whole over a full turn of the view.
 const FINEST: f32 = 5.0;
 /// The share of the picture's width and height over which the bend fades to nothing at its edge.
@@ -62,6 +67,17 @@ fn inside(ray: vec3f, middle: vec3f, half: vec3f, reach: f32) -> vec2f {
     );
 }
 
+/// The ripples at a place in radians, of a size from 0 for the coarsest, blended from the two powers
+/// of two that the size lies between.
+fn ripples(place: vec2f, lift: vec2f, size: f32, time: f32) -> vec2f {
+    let coarse = exp2(floor(size));
+    return mix(
+        bend_waves(place * coarse - lift, time * PACE),
+        bend_waves(place * coarse * 2.0 - lift, time * PACE),
+        fract(size),
+    );
+}
+
 /// How the air of one box bends the line of sight, as an angle in radians across and up.
 fn bent(ray: vec3f, way: vec2f, air: vec4f, half: vec3f, time: f32) -> vec2f {
     let length = way.y - way.x;
@@ -72,18 +88,21 @@ fn bent(ray: vec3f, way: vec2f, air: vec4f, half: vec3f, time: f32) -> vec2f {
     let height = ray.y * 0.5 * (way.x + way.y) - (air.y - half.y);
     let warmth = clamp(1.0 - height / (2.0 * half.y), 0.0, 1.0);
     // A line that crosses the whole box meets most of the bend that the air can give.
-    let amount = 1.0 - exp(-2.0 * warmth * length / min(half.x, half.z));
-    // The ripples belong to directions in the world, so they stay in place as the camera turns. They
-    // keep about one size in meters, down to the finest that a picture shows.
-    let level = clamp(log2(max(dot(air.xyz, air.xyz), 1.0)) * 0.5 + uniforms.ripples, 0.0, FINEST);
-    let place = vec2f(atan2(ray.x, ray.z), ray.y / max(sqrt(ray.x * ray.x + ray.z * ray.z), 0.05));
-    let coarse = exp2(floor(level));
-    let lift = vec2f(0.0, RISE * time);
-    let waves = mix(
-        bend_waves(place * coarse - lift, time * PACE),
-        bend_waves(place * coarse * 2.0 - lift, time * PACE),
-        fract(level),
-    );
+    let amount = 1.0 - exp(-2.0 * warmth * length / min(min(half.x, half.z), WIDEST));
+    // The ripples keep about one size in meters, down to the finest that a picture shows.
+    let size = clamp(log2(max(dot(air.xyz, air.xyz), 1.0)) * 0.5 + uniforms.ripples, 0.0, FINEST);
+    // They belong to directions in the world, so they stay in place as the camera turns. Round the
+    // eye a direction is its turn and its rise, and the ripples climb. Those angles crowd together
+    // straight up and down, so there a direction is its place on the ground plane instead.
+    let steep = smoothstep(STEEP.x, STEEP.y, abs(ray.y));
+    var waves = vec2f(0.0);
+    if steep < 1.0 {
+        let about = vec2f(atan2(ray.x, ray.z), atan2(ray.y, sqrt(ray.x * ray.x + ray.z * ray.z)));
+        waves = ripples(about, vec2f(0.0, RISE * time), size, time) * (1.0 - steep);
+    }
+    if steep > 0.0 {
+        waves += ripples(ray.xz, vec2f(0.0), size, time) * steep;
+    }
     return waves * (BEND * air.w * amount);
 }
 
@@ -105,16 +124,23 @@ fn effect(input: EffectInput) -> vec4f {
     let way_a = inside(ray, uniforms.air_a.xyz, uniforms.half_a, reach);
     let way_b = inside(ray, uniforms.air_b.xyz, uniforms.half_b, reach);
     let way_c = inside(ray, uniforms.air_c.xyz, uniforms.half_c, reach);
-    let angle = bent(ray, way_a, uniforms.air_a, uniforms.half_a, input.time)
-        + bent(ray, way_b, uniforms.air_b, uniforms.half_b, input.time)
-        + bent(ray, way_c, uniforms.air_c, uniforms.half_c, input.time);
+    let bent_a = bent(ray, way_a, uniforms.air_a, uniforms.half_a, input.time);
+    let bent_b = bent(ray, way_b, uniforms.air_b, uniforms.half_b, input.time);
+    let bent_c = bent(ray, way_c, uniforms.air_c, uniforms.half_c, input.time);
+    let angle = bent_a + bent_b + bent_c;
     if all(angle == vec2f(0.0)) {
         return input.color;
     }
-    var entry = SKY;
-    if way_a.y > way_a.x && uniforms.air_a.w > 0.0 { entry = min(entry, way_a.x); }
-    if way_b.y > way_b.x && uniforms.air_b.w > 0.0 { entry = min(entry, way_b.x); }
-    if way_c.y > way_c.x && uniforms.air_c.w > 0.0 { entry = min(entry, way_c.x); }
+    // Where the line meets the air that bends it most. Weak air round the eye then leaves a thing
+    // before a fire guarded.
+    let shares = vec3f(dot(bent_a, bent_a), dot(bent_b, bent_b), dot(bent_c, bent_c));
+    let most = max(shares.x, max(shares.y, shares.z));
+    var entry = way_c.x;
+    if shares.x == most {
+        entry = way_a.x;
+    } else if shares.y == most {
+        entry = way_b.x;
+    }
     entry *= line.w;
     // A thing that stands before the hot air keeps its place and its smooth edge. So a pixel beside
     // it keeps its own color.

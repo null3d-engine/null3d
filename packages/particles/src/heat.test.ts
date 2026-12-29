@@ -2,12 +2,13 @@
 // camera, and the options that it refuses.
 import { describe, expect, it } from 'bun:test';
 import type { PerspectiveCamera, SketchContext } from '@null3d/engine';
-import { createHeatShimmer, type HeatShimmerOptions } from './heat';
+import { createHeatShimmer, type HeatShimmerOptions, type HotAir } from './heat';
 
 /** A camera at a place, with a square lens that sits off its axis. */
 const camera = {
 	fov: 90,
 	lensShift: [0.25, -0.5],
+	getParent: () => null,
 	getPosition: (out: number[]) => Object.assign(out, [1, 2, 3]),
 	getRotation: (out: number[]) => Object.assign(out, [0, 1, 0, 0]),
 } as unknown as PerspectiveCamera;
@@ -76,6 +77,40 @@ describe('the heat shimmer', () => {
 		expect(sent.air_c).toBeUndefined();
 	});
 
+	it('takes the world place of a camera that a parent carries', () => {
+		const { ctx, sent } = page();
+		const carried = {
+			...camera,
+			getParent: () => ({}),
+			getWorldPosition: (out: number[]) => Object.assign(out, [101, 2, 3]),
+			getWorldQuaternion: (out: number[]) => Object.assign(out, [0, 0, 1, 0]),
+		} as unknown as PerspectiveCamera;
+		createHeatShimmer(ctx, carried, options).update();
+		expect(sent.air_a).toEqual([-91, 0, -43, 1]);
+		expect(sent.turn).toEqual([0, 0, 1, 0]);
+	});
+
+	it('keeps the boxes that it was made with when the scene changes its lists', () => {
+		const { ctx, sent } = page();
+		const size: [number, number, number] = [2, 2, 2];
+		const air: HotAir[] = [{ position: [0, 0, 0], size }];
+		const shimmer = createHeatShimmer(ctx, camera, { air });
+		size[1] = 10;
+		air.push({ position: [5, 5, 5], size });
+		shimmer.update();
+		expect(sent.air_a).toEqual([-1, -1, -3, 1]);
+		expect(sent.half_a).toEqual([1, 1, 1]);
+		expect(sent.air_b).toBeUndefined();
+	});
+
+	it('stays out of the chain while no box has a strength', () => {
+		const { ctx, added } = page();
+		const [box] = options.air;
+		if (!box) throw new Error('the options hold no box');
+		createHeatShimmer(ctx, camera, { air: [{ ...box, strength: 0 }] }).update(1);
+		expect(added()).toBe(0);
+	});
+
 	it('refuses options that it cannot draw', () => {
 		const { ctx } = page();
 		const [box] = options.air;
@@ -88,6 +123,9 @@ describe('the heat shimmer', () => {
 			['strength', { air: [{ ...box, strength: -1 }] }],
 			['start', { air: [box], start: Number.POSITIVE_INFINITY }],
 			['ripple', { air: [box], ripple: 0 }],
+			// Finite numbers that a 32-bit float turns into infinity and into 0.
+			['start', { air: [box], start: 1e39 }],
+			['ripple', { air: [box], ripple: 1e-320 }],
 		];
 		for (const [text, wrong] of refused) {
 			expect(() => createHeatShimmer(ctx, camera, wrong)).toThrow('E2700');

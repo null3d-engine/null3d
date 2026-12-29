@@ -3571,7 +3571,8 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 	},
 	// Hot air over a far road from the particles add-on: the road and the wall bend, while the near
 	// road, the posts before the air, the mirror and the picture's edge keep their pixels. The second
-	// picture is of a later moment, whose ripples have moved on, with temporal anti-aliasing. A lost
+	// picture looks down on three boxes of hot air from a camera under a turned parent, with a shifted
+	// lens and temporal anti-aliasing, at a time when the ripples have moved on. A lost
 	// fade at the picture's edge moves 30 pixels or more, and a lost check beside the posts 19 or
 	// more, which the default limit of 57 would let pass. One machine draws each picture alike twice.
 	{
@@ -3582,7 +3583,7 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 	},
 	{
 		name: 'heat-shimmer-taa',
-		sketch: 'tests/pages/sketches/heat-shimmer-sketch.ts?heat=3&taa=on',
+		sketch: 'tests/pages/sketches/heat-shimmer-sketch.ts?heat=8&taa=on&view=down',
 		hold: 1.5,
 		tolerance: HEAT_SHIMMER_TOLERANCE,
 	},
