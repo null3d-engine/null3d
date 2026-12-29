@@ -207,6 +207,7 @@ impl LightTables {
     /// Sets the height map of the terrain's far sun shadow from `heights`, row by row, or clears it
     /// with `resolution` 0. It holds half floats with the height in the red channel. Returns false
     /// for a resolution outside 2 to [`HEIGHT_SIZE`] or a count that does not match it.
+    #[optimize(size)]
     pub(crate) fn set_height(&mut self, resolution: u32, heights: &[f32]) -> bool {
         if resolution == 0 {
             self.height.clear();

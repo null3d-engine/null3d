@@ -57,7 +57,7 @@ const SOURCES_PER_CHUNK: u32 = 1024;
 
 /// The words of each thread's tally, rounded up to a whole number of cache lines' words, so that
 /// two neighboring tallies share at most one line.
-fn tally_stride(buckets: usize) -> usize {
+pub(super) fn tally_stride(buckets: usize) -> usize {
     buckets.next_multiple_of(TALLY_LINE)
 }
 
@@ -335,17 +335,7 @@ impl Layout {
                 tally[begun_at] = 1;
             }
             let chunk = &sources[chunk.start as usize..chunk.end as usize];
-            self.count_sources(
-                scene,
-                batches,
-                views,
-                parity,
-                cells,
-                chunk,
-                |view, bucket| {
-                    tally[view * stride + bucket as usize] += 1;
-                },
-            );
+            self.count_sources(scene, batches, views, parity, cells, chunk, tally, stride);
         });
         let begun = |thread: &usize| tallies[thread * width + begun_at] != 0;
         let Some(first) = (0..threads).find(begun) else {
@@ -377,9 +367,9 @@ impl Layout {
         }
     }
 
-    /// Finds the copies that each of `views` places of `sources`, by their index in the layout's
-    /// tables in ascending order, and calls `place` with the view's place in `views` and the bucket
-    /// of each. A view with a frustum places no source that shares no layer with it.
+    /// Counts the copies that each of `views` places of `sources`, by their index in the layout's
+    /// tables in ascending order, into `tally`, which holds each view's counts `stride` words
+    /// apart. A view with a frustum places no source that shares no layer with it.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn count_sources(
         &self,
@@ -389,7 +379,8 @@ impl Layout {
         parity: usize,
         cells: &[[f32; 4]],
         sources: &[u32],
-        mut place: impl FnMut(usize, u32),
+        tally: &mut [u32],
+        stride: usize,
     ) {
         let placed_in = |source: usize, view: &CopyView| {
             view.frustum.is_none()
@@ -424,18 +415,10 @@ impl Layout {
                 );
                 let (radius, local, bias) = (spheres.radii[source], radii[source], biases[source]);
                 let range = ranges.range(source);
-                for (k, view) in views.iter().enumerate() {
+                for (view, counts) in views.iter().zip(tally.chunks_exact_mut(stride)) {
                     if placed_in(source, view) {
                         self.count_source(
-                            |bucket| place(k, bucket),
-                            view,
-                            home,
-                            center,
-                            radius,
-                            local,
-                            bias,
-                            range,
-                            false,
+                            counts, view, home, center, radius, local, bias, range, false,
                         );
                     }
                 }
@@ -470,18 +453,10 @@ impl Layout {
                 // A batch's rows carry the batch's own radius, which the culling shader tests
                 // around each row in place of its bucket's sphere.
                 let (radius, range) = (spheres.radii[row], ranges.range(row));
-                for (k, view) in views.iter().enumerate() {
+                for (view, counts) in views.iter().zip(tally.chunks_exact_mut(stride)) {
                     if placed_in(source, view) {
                         self.count_source(
-                            |bucket| place(k, bucket),
-                            view,
-                            home,
-                            center,
-                            radius,
-                            local,
-                            1.0,
-                            range,
-                            true,
+                            counts, view, home, center, radius, local, 1.0, range, true,
                         );
                     }
                 }
@@ -489,16 +464,15 @@ impl Layout {
         }
     }
 
-    /// Calls `place` with the bucket of each of one source's copies: the buckets of base bucket
-    /// `home` that `view`'s rule may place it in, for a source whose world bounding sphere is at
-    /// `center` relative to the camera, with the world radius `radius`, the local radius `local`
-    /// and the threshold `bias`. `own` is true for a source that carries a bound of its own, as a
+    /// Counts one source's copies: the buckets of base bucket `home` that `view`'s rule may place
+    /// it in, for a source whose world bounding sphere is at `center` relative to the camera, with
+    /// the world radius `radius`, the local radius `local` and the threshold `bias`. `own` is true for a source that carries a bound of its own, as a
     /// batch whose rows move do, and false for one that tests its bucket's sphere. A view with a
     /// frustum counts nothing for a source outside it.
     #[allow(clippy::too_many_arguments)]
     fn count_source(
         &self,
-        mut place: impl FnMut(u32),
+        counts: &mut [u32],
         view: &CopyView,
         home: u32,
         center: [f32; 3],
@@ -511,7 +485,7 @@ impl Layout {
         // A sphere that covers all of space, and an object whose local radius is 0, have no scale
         // to read here. Its buckets hold the room for every level that it may pick.
         if !(local > 0.0 && radius < UNBOUNDED_RADIUS) {
-            self.count_chain(place, home);
+            self.count_chain(counts, home);
             return;
         }
         let scale = radius / local;
@@ -549,7 +523,7 @@ impl Layout {
                 } else {
                     // A span longer than a set's buckets still takes room for the copy: the extra
                     // count only enlarges the slice, and never narrows it.
-                    place(bucket);
+                    counts[bucket as usize] += 1;
                 }
             };
             rule.pick_span(
@@ -566,21 +540,21 @@ impl Layout {
             );
         }
         for &bucket in &picked[..len] {
-            place(bucket);
+            counts[bucket as usize] += 1;
         }
     }
 
-    /// Calls `place` with every bucket of a source's set, for a source whose level this count
-    /// cannot place.
-    fn count_chain(&self, mut place: impl FnMut(u32), home: u32) {
+    /// Counts a source toward every bucket of its set, for a source whose level this count cannot
+    /// place.
+    fn count_chain(&self, counts: &mut [u32], home: u32) {
         let mut bucket = home;
         loop {
-            place(bucket);
+            counts[bucket as usize] += 1;
             let link = self.level_links[bucket as usize];
             // A levels debug view's fade link names the level's own bucket, which this counts
             // already.
             if link.fade != NO_LINK && link.fade != bucket {
-                place(link.fade);
+                counts[link.fade as usize] += 1;
             }
             if link.next == NO_LINK {
                 return;
@@ -738,7 +712,7 @@ mod tests {
         let count = |own: bool| {
             let mut counts = [0u32; 2];
             layout.count_source(
-                |bucket| counts[bucket as usize] += 1,
+                &mut counts,
                 &view,
                 0,
                 [0.0, 0.0, 20.0],
@@ -845,7 +819,8 @@ mod tests {
             scene.parity(),
             &[[0.0f32; 4]; 4],
             &slots,
-            |_, bucket| counts[bucket as usize] += 1,
+            &mut counts,
+            2,
         );
         assert_eq!(
             counts[0], 2,
@@ -913,7 +888,7 @@ mod tests {
         let mut counts = [0u32; 3];
         // The source's sphere of radius 1 puts its nearest point at 10.005 m.
         layout.count_source(
-            |bucket| counts[bucket as usize] += 1,
+            &mut counts,
             &view,
             0,
             [0.0, 0.0, 11.005],
@@ -990,7 +965,7 @@ mod tests {
         let mut counts = [0u32; 4];
         // The source's sphere of radius 1 puts its nearest point at 10.8074 m.
         layout.count_source(
-            |bucket| counts[bucket as usize] += 1,
+            &mut counts,
             &view,
             0,
             [0.0, 0.0, 11.8074],

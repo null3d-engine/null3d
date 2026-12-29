@@ -2027,6 +2027,7 @@ impl SceneSettings {
     }
 
     /// Records the frame's height-map far shadow values into the shadow settings buffer `buffer`.
+    #[optimize(size)]
     pub(crate) fn record_land_shadow(
         &mut self,
         list: &mut null3d_gpu::drawlist::DrawList,
@@ -4945,6 +4946,7 @@ impl SceneSettings {
     /// which holds the cascades' layers and the tiles' in one texture and comes up empty. Call it
     /// before [`Self::shadow_frame`] and before `tiles` plans the frame, so a cascade or a tile
     /// that rests shows no old tint for a frame.
+    #[optimize(size)]
     pub(crate) fn follow_tints(&mut self, input: &FrameInput<'_>, tiles: &ShadowTiles) {
         let mut stale = self.materials.take_tint_changed();
         let shape = self.materials.any_tints().then(|| {

@@ -716,13 +716,7 @@ fn cull_run(
             check_range(shortest(&spheres), &range, dst);
             let moved = frustum.moved_by([x, y, z]);
             let inside = match bounds {
-                Some(b) => {
-                    let positions = GrownPositions {
-                        positions: InOrder(spheres),
-                        bounds: b,
-                    };
-                    cull_positions(&moved, range, dst, &positions)
-                }
+                Some(b) => cull_grown(&moved, range, dst, &InOrder(spheres), b),
                 None => cull_positions(&moved, range, dst, &InOrder(spheres)),
             };
             // The entries index the spheres until the copies turn into the rows they stand for.
@@ -738,15 +732,12 @@ fn cull_run(
         SetOrder::Rows => {
             let inside = match bounds {
                 Some(b) => {
-                    let positions = GrownPositions {
-                        positions: InCells {
-                            positions: InOrder(spheres),
-                            cells,
-                            offsets,
-                        },
-                        bounds: b,
+                    let positions = InCells {
+                        positions: InOrder(spheres),
+                        cells,
+                        offsets,
                     };
-                    cull_positions(frustum, range, dst, &positions)
+                    cull_grown(frustum, range, dst, &positions, b)
                 }
                 None => cull_spheres_in_cells(frustum, spheres, cells, offsets, range, dst),
             };
@@ -763,13 +754,7 @@ fn cull_run(
                 offsets,
             };
             let inside = match bounds {
-                Some(b) => {
-                    let grown = GrownPositions {
-                        positions,
-                        bounds: b,
-                    };
-                    cull_positions(frustum, range, dst, &grown)
-                }
+                Some(b) => cull_grown(frustum, range, dst, &positions, b),
                 None => cull_positions(frustum, range, dst, &positions),
             };
             let grow = |row: u32| bounds.map_or(1.0, |b| b.grow_row(row));
@@ -961,7 +946,7 @@ impl CardBounds<'_> {
     }
 
     /// The factor that grows logical row `row`'s sphere for this view's lower card share.
-    #[inline]
+    #[inline(never)]
     fn grow_row(&self, row: u32) -> f32 {
         let home = if self.bucket == BY_ROW {
             self.row_buckets
@@ -976,12 +961,12 @@ impl CardBounds<'_> {
 }
 
 /// Positions whose radii are scaled by the card bound growth of the row they list.
-struct GrownPositions<'a, P> {
-    positions: P,
+struct GrownPositions<'a> {
+    positions: &'a dyn Positions,
     bounds: CardBounds<'a>,
 }
 
-impl<P: Positions> Positions for GrownPositions<'_, P> {
+impl Positions for GrownPositions<'_> {
     #[inline(always)]
     fn spheres4(&self, i: usize) -> [f32x4; 4] {
         let [x, y, z, r] = self.positions.spheres4(i);
@@ -1004,6 +989,19 @@ impl<P: Positions> Positions for GrownPositions<'_, P> {
     fn row(&self, i: usize) -> u32 {
         self.positions.row(i)
     }
+}
+
+/// [`cull_positions`] with each sphere grown by `bounds`. One copy of the loop serves every order of
+/// a set: few views grow their cards, and the growth of a row costs more than a call.
+#[inline(never)]
+fn cull_grown(
+    frustum: &Frustum,
+    range: Range<u32>,
+    out: &mut [u32],
+    positions: &dyn Positions,
+    bounds: CardBounds<'_>,
+) -> usize {
+    cull_positions(frustum, range, out, &GrownPositions { positions, bounds })
 }
 
 /// What [`cull_into_buckets`] reads to pick levels of detail: the view's rule, each bucket's link,

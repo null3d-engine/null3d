@@ -338,6 +338,7 @@ impl AerialUniform {
     /// `light`: the background's intensity times the exposure. `model` holds the air's tables.
     /// `fog` is true while the scene's fog takes the sky's color and the physical sky itself draws, which
     /// adds the sky's direction color rows for the fog; without it those rows stay zero.
+    #[optimize(size)]
     pub fn of(atmosphere: &Atmosphere, model: &AirModel, y: f32, light: f32, fog: bool) -> Self {
         let a = atmosphere;
         if a.aerial_perspective <= 0.0 {
@@ -379,14 +380,17 @@ impl AerialUniform {
                 HOLD_ROWS[2],
                 1.0,
             ];
-            let terms = ROWS.map(|up| model.sky_coeffs(a, radius, up));
-            for (row, terms) in terms.iter().enumerate() {
-                for (term, value) in terms.iter().enumerate() {
-                    let at = row * 5 + term;
-                    sky[at] = [value[0] * light, value[1] * light, value[2] * light, 0.0];
+            let mut held = [[[0.0f32; 3]; 5]; 3];
+            for (row, up) in ROWS.into_iter().enumerate() {
+                let terms = model.sky_coeffs(a, radius, up);
+                if let Some(held) = row.checked_sub(4).and_then(|k| held.get_mut(k)) {
+                    *held = terms;
+                }
+                for (out, value) in sky[row * 5..].iter_mut().zip(terms) {
+                    *out = [value[0] * light, value[1] * light, value[2] * light, 0.0];
                 }
             }
-            let limit = AirModel::haze_limit([&terms[4], &terms[5], &terms[6]]);
+            let limit = AirModel::haze_limit(held.each_ref());
             sky[39][3] = (limit * light).max(1e-9);
         }
         Self {

@@ -21,7 +21,7 @@ use null3d_core::levels::NO_LINK;
 use null3d_core::memory::{MemoryUse, vec_bytes};
 use null3d_core::scene::SceneStorage;
 
-use super::copies::CopyView;
+use super::copies::{CopyView, tally_stride};
 use super::layout::{COUNTED, Layout};
 use crate::frame::{CellOffsets, HIDDEN};
 use crate::view::ViewId;
@@ -237,24 +237,32 @@ impl Layout {
         offsets: &mut CellOffsets,
     ) {
         let mut seen = std::mem::take(&mut self.seen);
-        if !seen.tested.is_empty() {
-            for shared in views.chunk_by(|a, b| a.camera == b.camera) {
-                offsets.update(scene, &shared[0].camera);
-                let (tested, of_views) = (&seen.tested, &mut seen.views);
-                let cells = offsets.as_slice();
-                self.count_sources(
-                    scene,
-                    batches,
-                    shared,
-                    parity,
-                    cells,
-                    tested,
-                    |k, bucket| {
-                        of_views[shared[k].id.index()].now.insert(bucket);
-                    },
-                );
+        let mut counts = std::mem::take(&mut self.copy_tallies);
+        let stride = tally_stride(self.buckets.len());
+        let shares = views.chunk_by(|a, b| a.camera == b.camera);
+        for shared in shares.filter(|_| !seen.tested.is_empty()) {
+            offsets.update(scene, &shared[0].camera);
+            counts.clear();
+            counts.resize(stride * shared.len(), 0);
+            let (cells, tested) = (offsets.as_slice(), &seen.tested);
+            self.count_sources(
+                scene,
+                batches,
+                shared,
+                parity,
+                cells,
+                tested,
+                &mut counts,
+                stride,
+            );
+            for (view, counts) in shared.iter().zip(counts.chunks_exact(stride)) {
+                let now = &mut seen.views[view.id.index()].now;
+                for (bucket, _) in (0..).zip(counts).filter(|&(_, &count)| count > 0) {
+                    now.insert(bucket);
+                }
             }
         }
+        self.copy_tallies = counts;
         for view in views {
             let now = &mut seen.views[view.id.index()].now;
             for &(parent, _) in &self.piece_parents {

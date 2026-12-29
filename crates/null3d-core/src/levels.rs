@@ -816,7 +816,7 @@ impl LevelRule {
     /// `at` the view's distances. The view's own share, and the camera's for a far cascade, pick
     /// the current cards; the view may grow them until their outer edge moves by one of its own
     /// texels or pixels, as the share of their growth, no lower than the crown's width floor.
-    #[inline(always)]
+    #[inline(never)]
     fn card_keep_target(&self, card: &Card, scale: f32, at: Distances, bias: f32) -> f32 {
         if !card.on() || self.cards <= 0.0 {
             return 1.0;

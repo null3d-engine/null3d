@@ -6923,6 +6923,7 @@ impl FrameGraph {
     /// to the moment store and the colour sum, the depth copy to the scene depth, and the
     /// anti-aliasing's three steps to their images. It makes the two lookup tables at the layer's
     /// first use.
+    #[optimize(size)]
     fn bind_moment(
         &mut self,
         list: &mut DrawList,

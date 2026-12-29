@@ -198,6 +198,7 @@ fn webgl2_a_new_shadow_color_draws_a_resting_tile() {
 fn a_new_shape_of_the_tint_map_draws_a_resting_tile<B: Tiles>(renderer: B) {
     let mut world = world(renderer, TWO_TILES);
     world.add_spot([-3.0, 4.0, 0.0], 6.0);
+    let (sun, light) = world.add_sun(3);
     let mut mock = MockBackend::default();
     world.frame = 0;
     step(&mut world, &mut mock, true);
@@ -209,10 +210,14 @@ fn a_new_shape_of_the_tint_map_draws_a_resting_tile<B: Tiles>(renderer: B) {
             .unwrap();
         step(&mut world, &mut mock, false);
         for cascades in [2, 1, 0] {
+            let casts = if cascades > 0 { flags::CAST_SHADOWS } else { 0 };
+            let casting = [Command::set_flags(sun, flags::CAST_SHADOWS, casts)];
+            world.scene.apply_commands(&casting, world.frame).unwrap();
             if cascades > 0 {
-                world.cast_sun_shadows(cascades);
-            } else {
-                world.renderer.settings_mut().set_sun_shadow(None);
+                let table = world.light_table.as_mut().unwrap();
+                table
+                    .set_value(light, value::SHADOW_CASCADES, cascades as f32)
+                    .unwrap();
             }
             step(&mut world, &mut mock, false);
             let at = (color, cascades);

@@ -333,6 +333,7 @@ impl AirModel {
     /// light, each Mie coefficient times Mie's phase, plus the last. The coefficients are marched
     /// along the vertical plane through the sun, or through the moon while the sun's light does not
     /// reach the camera.
+    #[optimize(size)]
     pub fn sky_coeffs(&self, atmosphere: &Atmosphere, r: f32, up: f32) -> [[f32; 3]; 5] {
         let lights = [
             (atmosphere.sun(), atmosphere.sun_intensity),
@@ -377,28 +378,19 @@ impl AirModel {
     /// ground, as the mean of four directions between the sun, the sides and the sky across from
     /// it. None of them looks at the sun, whose own glow would whiten the whole fog. One color lies
     /// over near and far things alike, so it holds to [`haze_limit`](Self::haze_limit).
+    #[optimize(size)]
     pub fn haze(&self, atmosphere: &Atmosphere) -> Vec3 {
         const UP: f32 = 0.034_899_5;
         let r = BOTTOM_RADIUS + atmosphere.height_of(0.0);
         let terms = self.sky_coeffs(atmosphere, r, UP);
         let across = (1.0 - UP * UP).sqrt();
-        let lights = [atmosphere.sun(), atmosphere.moon()];
-        let sun = lights[0];
+        let sun = atmosphere.sun();
         let start = sun[2].atan2(sun[0]) + PI / 4.0;
-        let mut haze = terms[4];
+        let mut haze = [0.0; 3];
         for k in 0..4 {
             let (z, x) = (start + PI / 2.0 * k as f32).sin_cos();
             let d = [across * x, UP, across * z];
-            for (light, toward) in lights.iter().enumerate() {
-                let c = dot(d, *toward);
-                let (ray, mie) = (
-                    rayleigh_phase(c) * 0.25,
-                    mie_phase(c, atmosphere.mie_directional_g) * 0.25,
-                );
-                for (channel, value) in haze.iter_mut().enumerate() {
-                    *value += terms[light * 2][channel] * ray + terms[light * 2 + 1][channel] * mie;
-                }
-            }
+            haze = add(haze, scale(Self::phased(atmosphere, terms, d), 0.25));
         }
         let rows = HOLD_ROWS.map(|up| self.sky_coeffs(atmosphere, r, up));
         let limit = Self::haze_limit(rows.each_ref());
@@ -414,18 +406,49 @@ impl AirModel {
         r: f32,
         up: f32,
         heading: [f32; 2],
-    ) -> [[f32; 3]; 5] {
+    ) -> [Vec3; 5] {
         #[cfg(test)]
         SKY_COEFF_MARCHES.with(|count| count.set(count.get() + 1));
         let up = up.clamp(0.0, 1.0);
+        let across = (1.0 - up * up).max(0.0).sqrt();
+        let d = [across * heading[0], up, across * heading[1]];
+        let (_, _, steps) = sky_steps([0.0, r, 0.0], d);
+        self.march_terms(atmosphere, r, d, steps)
+    }
+
+    /// The sky's light in the unit direction `d`, marched in `steps` steps.
+    fn sky_march(&self, atmosphere: &Atmosphere, r: f32, d: Vec3, steps: usize) -> Vec3 {
+        Self::phased(atmosphere, self.march_terms(atmosphere, r, d, steps), d)
+    }
+
+    /// The light of the marched `terms` ([`march_terms`](Self::march_terms)) in the unit direction
+    /// `d`: each light's scattering times its phase there.
+    fn phased(atmosphere: &Atmosphere, terms: [Vec3; 5], d: Vec3) -> Vec3 {
+        let [sun_ray, sun_mie, moon_ray, moon_mie, even] = terms;
+        let lights = [
+            (atmosphere.sun(), sun_ray, sun_mie),
+            (atmosphere.moon(), moon_ray, moon_mie),
+        ];
+        lights.into_iter().fold(even, |light, (toward, ray, mie)| {
+            let c = dot(d, toward);
+            let phased = add(
+                scale(ray, rayleigh_phase(c)),
+                scale(mie, mie_phase(c, atmosphere.mie_directional_g)),
+            );
+            add(light, phased)
+        })
+    }
+
+    /// The sky's light in the unit direction `d` before the phases, marched in `steps` steps: the
+    /// sun's Rayleigh and Mie scattering, the moon's, and what looks the same from every side, the
+    /// multiple scattering and the ground's light.
+    fn march_terms(&self, atmosphere: &Atmosphere, r: f32, d: Vec3, steps: usize) -> [Vec3; 5] {
         let lights = [
             (atmosphere.sun(), atmosphere.sun_intensity),
             (atmosphere.moon(), atmosphere.moon_intensity),
         ];
-        let across = (1.0 - up * up).max(0.0).sqrt();
-        let d = [across * heading[0], up, across * heading[1]];
         let origin = [0.0, r, 0.0];
-        let (ground, span, steps) = sky_steps(origin, d);
+        let (ground, span, _) = sky_steps(origin, d);
         let dt = span / steps as f32;
         let mut out = [[0.0f32; 3]; 5];
         let mut through = [1.0f32; 3];
@@ -471,66 +494,6 @@ impl AirModel {
             }
         }
         out
-    }
-
-    /// The sky's light in the unit direction `d`, marched in `steps` steps.
-    fn sky_march(&self, atmosphere: &Atmosphere, r: f32, d: Vec3, steps: usize) -> Vec3 {
-        let origin = [0.0, r, 0.0];
-        let (ground, span, _) = sky_steps(origin, d);
-        let dt = span / steps as f32;
-        let g = atmosphere.mie_directional_g;
-        let lights = [
-            (atmosphere.sun(), atmosphere.sun_intensity),
-            (atmosphere.moon(), atmosphere.moon_intensity),
-        ];
-        let phases = lights.map(|(toward, _)| {
-            let c = dot(d, toward);
-            (rayleigh_phase(c), mie_phase(c, g))
-        });
-        let mut light = [0.0; 3];
-        let mut through = [1.0; 3];
-        for i in 0..steps {
-            let p = add(origin, scale(d, (i as f32 + 0.3) * dt));
-            let pr = dot(p, p).sqrt();
-            let up = scale(p, 1.0 / pr);
-            let m = medium_at(&self.air, pr - BOTTOM_RADIUS);
-            let scattering = add(m.rayleigh, [m.mie; 3]);
-            let mut source = [0.0; 3];
-            for ((toward, intensity), (rayleigh, mie)) in lights.iter().zip(phases) {
-                if *intensity <= 0.0 {
-                    continue;
-                }
-                let mu = dot(up, *toward);
-                let lit = self.light_at(pr, mu, *intensity);
-                let phased = add(scale(m.rayleigh, rayleigh), [m.mie * mie; 3]);
-                source = add(source, mul(lit, phased));
-                source = add(
-                    source,
-                    mul(scale(self.multiscatter(pr, mu), *intensity), scattering),
-                );
-            }
-            let step: Vec3 = m.extinction.map(|e| (-e * dt).exp());
-            let share: Vec3 = std::array::from_fn(|c| (1.0 - step[c]) / m.extinction[c].max(1e-9));
-            light = add(light, mul(mul(through, source), share));
-            through = mul(through, step);
-        }
-        if let Some(t) = ground {
-            let p = add(origin, scale(d, t));
-            let pr = dot(p, p).sqrt();
-            let up = scale(p, 1.0 / pr);
-            for (toward, intensity) in lights {
-                if intensity <= 0.0 {
-                    continue;
-                }
-                let mu = dot(up, toward);
-                let lit = self.light_at(pr, mu, intensity);
-                light = add(
-                    light,
-                    scale(mul(through, lit), mu.max(0.0) * self.air.ground[0] / PI),
-                );
-            }
-        }
-        light
     }
 
     /// The sky's light in the unit direction `d` with its clouds, as the shaders' panorama draws

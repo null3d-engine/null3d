@@ -401,6 +401,7 @@ pub(super) struct Compiler {
 
 impl Compiler {
     /// Compiles the declarations into the plan, or finds the first problem with them.
+    #[optimize(size)]
     pub(super) fn run(
         &mut self,
         passes: &[PassDecl],
@@ -452,6 +453,7 @@ impl Compiler {
 
     /// Finds the creator of every resource, over every declared pass whether it runs or not, and
     /// fails when a resource has two.
+    #[optimize(size)]
     fn find_creators(&mut self, graph: Decls<'_>) -> Result<(), GraphError> {
         for (state, decl) in self.resources.iter_mut().zip(graph.resources) {
             let (kind, life, target, size) = match decl.source {
@@ -498,6 +500,7 @@ impl Compiler {
     /// or culled, so the declaration that names a missing resource fails, not a later change that
     /// makes its pass run. Checks that the targets of each running pass that draws fit one render
     /// pass. Lists what each pass that draws attaches, reads and writes, for the steps it may share.
+    #[optimize(size)]
     fn check_passes(&mut self, graph: Decls<'_>) -> Result<(), GraphError> {
         for index in 0..graph.passes.len() {
             let missing = graph
@@ -618,6 +621,7 @@ impl Compiler {
     /// is the canvas's. No other running pass may read the target, since its color attachment
     /// resolves into one place. The target becomes the pass's attachment, so the pass joins the
     /// render pass that draws it. Returns the target's sample count.
+    #[optimize(size)]
     fn check_resolve(&mut self, graph: Decls<'_>, index: usize) -> Result<u32, GraphError> {
         let pass = &graph.passes[index];
         let mismatch = |resource: Option<ResourceId>| GraphError::TargetMismatch {
@@ -668,6 +672,7 @@ impl Compiler {
     /// pass that reads a resource so far runs after the last writer declared before it, and before
     /// the first writer declared after it. Fails when a pass reads a frame resource that no
     /// running pass writes, or none declared before it for a read so far.
+    #[optimize(size)]
     fn link(&mut self, graph: Decls<'_>) -> Result<(), GraphError> {
         let writes = |&(_, access): &(usize, &Access)| access.mode.writes();
         for (_, access) in graph.running_uses().filter(writes) {
@@ -742,6 +747,7 @@ impl Compiler {
     /// first declared compute pass goes: compute passes never share a render pass, so running
     /// them early keeps later render passes whole. Else the first declared pass goes. Groups the
     /// order into steps as it goes.
+    #[optimize(size)]
     fn schedule(&mut self, graph: Decls<'_>) -> Result<(), GraphError> {
         let running = graph.running().count();
         while self.plan.order.len() < running {
@@ -833,6 +839,7 @@ impl Compiler {
         }
     }
 
+    #[optimize(size)]
     fn open_step(&mut self, graph: Decls<'_>, index: usize) {
         let pass = &graph.passes[index];
         self.step.kind = Some(if pass.kind.draws() {
@@ -868,6 +875,7 @@ impl Compiler {
     }
 
     /// Closes the open step and adds it to the plan, with its color attachments first.
+    #[optimize(size)]
     fn close_step(&mut self) {
         let Some(kind) = self.step.kind.take() else {
             return;
@@ -897,6 +905,7 @@ impl Compiler {
     /// Finds a cycle among the passes that scheduling could not place, each of which waits for
     /// another of them. Walking from one pass to a pass it waits for must come back to a pass it
     /// passed, and the passes since then form a cycle.
+    #[optimize(size)]
     fn find_cycle(&mut self, graph: Decls<'_>) -> GraphError {
         let passes = &self.passes;
         let left = |index: usize| graph.passes[index].runs() && !passes[index].scheduled;
@@ -932,6 +941,7 @@ impl Compiler {
 
     /// Records the steps in which each texture is drawn into, sampled and written as storage. A
     /// resolve pass's target counts as drawn into, since the step attaches it.
+    #[optimize(size)]
     fn trace_uses(&mut self, graph: Decls<'_>) {
         for (index, step) in self.plan.steps.iter().enumerate() {
             let at = index as u16;
@@ -963,6 +973,7 @@ impl Compiler {
     /// of their own, first, and frame targets in textures they share when their steps do not
     /// overlap. Changes the plan's texture list, and its memory generation, only when the list
     /// differs.
+    #[optimize(size)]
     fn place_textures(&mut self, graph: Decls<'_>, transient_attachments: bool) {
         for (index, state) in self.resources.iter().enumerate() {
             let so_far = self.sampled_so_far(graph, index as u16, state);
@@ -1082,6 +1093,7 @@ impl Compiler {
     }
 
     /// Fills in each attachment's texture, resolve target, and load and store operations.
+    #[optimize(size)]
     fn plan_attachments(&mut self, graph: Decls<'_>) {
         for index in 0..self.plan.steps.len() {
             let step = self.plan.steps[index];
