@@ -915,10 +915,15 @@ impl MockBackend {
             op,
             "a copy keeps the format: compatibility mode cannot reinterpret texels",
         )?;
+        let whole = |place: Location, texture: Texture| {
+            let side = |length: u32| (length >> place.level).max(1);
+            (place.x, place.y) == (0, 0)
+                && (width, height) == (side(texture.width), side(texture.height))
+        };
         check(
-            !format::is_depth(from.format),
+            !format::is_depth(from.format) || whole(source, from) && whole(destination, to),
             op,
-            "depth textures do not copy, because WebGL2 cannot copy them",
+            "a depth copy takes whole layers, as WebGPU requires",
         )?;
         check(
             !format::is_compressed(from.format),
@@ -2845,6 +2850,39 @@ mod tests {
             (Op::ReadBuffer, &[3, 0, 16, 0x1000, 37]),
         ])
         .expect("destroying a buffer drops its read");
+    }
+
+    #[test]
+    fn a_depth_copy_takes_whole_layers_alone() {
+        let copies = |at: u32, side: u32| {
+            run_textures(&|l| {
+                let [from, to] = [901, 902];
+                let usage = texture_usage::RENDER_ATTACHMENT;
+                for (id, copy) in [
+                    (from, texture_usage::COPY_SRC),
+                    (to, texture_usage::COPY_DST),
+                ] {
+                    let depth = format::DEPTH16_UNORM;
+                    l.push(
+                        Op::CreateTexture,
+                        &[id, 8, 8, 2, depth, usage | copy, 1, 1, view::D2_ARRAY],
+                    )
+                    .unwrap();
+                }
+                l.push(
+                    Op::CopyTextureToTexture,
+                    &[from, 0, at, at, 1, to, 0, at, at, 1, side, side, 1],
+                )
+                .unwrap();
+            })
+        };
+        assert_eq!(copies(0, 8), Ok(()));
+        for (at, side) in [(0, 4), (4, 4)] {
+            assert!(
+                matches!(copies(at, side), Err(MockError::Invalid { .. })),
+                "WebGPU copies no part of a depth layer"
+            );
+        }
     }
 
     #[test]

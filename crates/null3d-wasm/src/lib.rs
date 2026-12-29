@@ -5218,14 +5218,16 @@ pub fn set_level_quality(bands: bool, governed: bool) -> u32 {
 /// The shadow settings that the quality settings give every light: the texels on each side of the
 /// shadow filter, how many frames pass between two draws of a far cascade, whether a far cascade
 /// draws in every frame while a moving caster touches it, the taps of the disc that blends the soft
-/// edges of a light with an angular size, and, as the first call value, the share of each
-/// cascade's length over which it blends into the next. The TypeScript API checks them.
+/// edges of a light with an angular size, whether the cascades keep their still casters in a map of
+/// their own, and, as the first call value, the share of each cascade's length over which it blends
+/// into the next. The TypeScript API checks them.
 #[wasm_bindgen(js_name = setShadowQuality)]
 pub fn set_shadow_quality(
     filter: u32,
     far_interval: u32,
     follow_movers: bool,
     soft_taps: u32,
+    keep_still: bool,
 ) -> u32 {
     with_engine(|e| {
         let [blend] = e.call_values();
@@ -5235,6 +5237,7 @@ pub fn set_shadow_quality(
             follow_movers,
             blend,
             soft_taps,
+            keep_still,
         };
         e.renderer.settings_mut().set_shadow_quality(quality);
         0

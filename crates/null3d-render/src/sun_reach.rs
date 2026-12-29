@@ -331,6 +331,7 @@ mod tests {
         intensity: 1.0,
         angular_size: 0.0,
         soft_taps: 0,
+        slack: 0.0,
     };
 
     /// The choice for cascades of `texels` meters a texel, under a light as wide as the sun with

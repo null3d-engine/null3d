@@ -107,6 +107,11 @@ export const SETTING_DOCS: {
 		page: 'concepts/shadows.md#update-rates',
 		print: yesNo,
 	},
+	keepStillShadows: {
+		label: 'Kept maps of still casters',
+		page: 'concepts/shadows.md#update-rates',
+		print: yesNo,
+	},
 	farAnimationInterval: {
 		label: 'Far-animation updates',
 		page: 'api/animation.md#crowds',

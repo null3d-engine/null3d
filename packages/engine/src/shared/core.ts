@@ -1434,7 +1434,7 @@ export interface CoreGlue extends CoreErrors {
 	 * The shadow filter's texels on each side, 3 or 5, the frames between two draws of a far
 	 * shadow cascade, from 1 to 8, whether a far cascade draws out of turn to follow a moving
 	 * caster, the taps of the disc that blends the soft edges of a light with an angular size, or
-	 * 0 for none, and, as the first call value, the share of each cascade's length over which it
+	 * 0 for none, whether the cascades keep their still casters in a map of their own, and, as the first call value, the share of each cascade's length over which it
 	 * blends into the next, from 0 to 0.5, from the next frame on.
 	 */
 	setShadowQuality(
@@ -1442,6 +1442,7 @@ export interface CoreGlue extends CoreErrors {
 		farInterval: number,
 		followMovers: boolean,
 		softTaps: number,
+		keepStill: boolean,
 	): number;
 	/**
 	 * How objects and batches pick their meshes' levels of detail, from the next frame on. The call

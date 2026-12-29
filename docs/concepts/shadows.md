@@ -197,6 +197,25 @@ A light that turns moves every shadow. A far cascade keeps its turns while the l
 
 A camera that moves smoothly, as S4's does, keeps the far cascades to their turns: the boxes hold its view until their next turns.
 
+### Kept maps of still casters
+
+Most casters of a scene never move, yet each draw of a cascade would draw them all. On WebGPU, High and Ultra keep the still casters of each cascade in a second map. A cascade that draws copies that map, then draws only the casters that move over it. The shadows stay the same, because both maps hold the same texels of the same box.
+
+A caster counts as still when nothing moves it by itself:
+
+- Its object and the objects above it are not [dynamic](static-dynamic.md), and its batch is not dynamic.
+- It has no skeleton and no morph targets.
+- Its mesh takes no new vertices during play.
+- Its material does not sway it or cut it in WGSL of your own, unless the material sets `castsStill`.
+
+A cascade draws its still casters again when its box no longer holds the view, or when the light turns by a quarter of a texel. It also does so when a still caster in its box moves, appears or disappears, and when an object is created or destroyed. While the camera travels, it draws them again at intervals.
+
+Each box is a thirty-second part wider than without the kept map. So a camera that flies leaves it less often, and the shadow texels grow by the same small share.
+
+A light that turns in every frame leaves nothing to keep. The cascades then draw all their casters, as without the kept map. So a sun that moves in steps, with rests between them, costs less than one that never rests.
+
+The `keepStillShadows` quality setting turns the kept map on and off, also during play. The map takes as much GPU memory as the shadow map: `quality.set({ keepStillShadows: false })` gives it back. WebGL2 cannot copy depth, so it keeps no such map and draws every caster.
+
 When frames run long on a phone or a tablet, the [frame-budget governor](quality-presets.md#the-frame-budget-governor) also lowers shadow settings during play.
 
 ## Filtering
@@ -616,7 +635,7 @@ Each cascade and tile draws its casters at the level of detail that its own texe
 
 A masked caster runs a fragment shader that tests its alpha, where other casters run none. So cut-out foliage costs more GPU time in each shadow pass than solid shapes. Its shader builds load the first time a masked caster draws, and it casts no shadow until they are ready. To load them before the first frame instead, pass `preload: ['cutout']` to `createEngine`.
 
-Each layer of the shadow map takes 2 bytes per texel: 8 MiB at 2,048 texels on each side. That is half of what 32-bit depth takes, and each cascade's pass writes half the bytes. On a phone's GPU, which keeps a pass's depth in its own fast memory and then writes it out, those writes cost bandwidth. Each read of the map fetches half the bytes too.
+Each layer of the shadow map takes 2 bytes per texel: 8 MiB at 2,048 texels on each side. That is half of what 32-bit depth takes, and each cascade's pass writes half the bytes. On a phone's GPU, which keeps a pass's depth in its own fast memory and then writes it out, those writes cost bandwidth. Each read of the map fetches half the bytes too. The [kept map of still casters](#kept-maps-of-still-casters) takes the same memory again where it is on.
 
 [Quality presets](quality-presets.md#the-settings-of-each-preset) gives the memory of each preset. Surfaces that receive shadows read the map 4 or 9 times per pixel, as the filter's size says. On WebGL2 they read each texel on its own: 16 or 36 reads. Surfaces in a band between two cascades read both cascades, so twice as many.
 

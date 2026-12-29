@@ -146,6 +146,7 @@ pub mod sky_maps;
 pub mod sorted;
 pub mod ssr;
 pub mod still;
+pub mod still_shadows;
 pub mod subsurface;
 mod sun_reach;
 mod switches;

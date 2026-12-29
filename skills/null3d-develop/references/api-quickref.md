@@ -834,6 +834,7 @@ await createEngine({ canvas, sketch, momentTransparency: true });  // blend the 
 quality.settings.gpuOcclusion;          // true when the GPU skips hidden opaque objects (High and Ultra on desktops); fixed at the start
 quality.set({ shadowFilter: 5, farCascadeInterval: 1 });  // shadow edge softness, 3 or 5 texels (1 is the lowest tier's single read); far cascades every frame
 quality.set({ followMovingCasters: false }); // far cascades keep their turns while dynamic casters move in them (on by default)
+quality.set({ keepStillShadows: false });    // give up the second shadow map that holds the casters that never move (on at High and Ultra, WebGPU alone)
 quality.set({ shadowCascadeBlend: 0.2 });  // blend each cascade into the next over its last 20% (0 hands over at once)
 quality.set({ lodThreshold: 1, lodShadowThreshold: 1, cardThinning: 12, cardPixelRatio: 2, lodFade: true });  // levels of detail: pixels, shadow map texels, leaf card pixels where thinning starts (0 off), the pixel ratio up to which those count as CSS pixels (1 counts device pixels), distance band fades
 quality.governor.steps;                 // the governor's steps past the render scale; onChange runs after each

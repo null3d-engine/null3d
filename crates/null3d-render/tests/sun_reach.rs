@@ -191,6 +191,33 @@ fn the_parts_stop_with_the_soft_edges_and_all_draw_when_they_come_back() {
     assert_eq!(reach.step(false), with_parts(&[0, 2]));
 }
 
+/// The still casters of each cascade draw just before it, so between two cascades. They leave the
+/// parts together after the last cascade.
+#[test]
+fn the_still_casters_of_a_cascade_split_no_pass_of_the_parts() {
+    let mut reach = Reach::new(World::new(), 0.0093);
+    let quality = ShadowQuality {
+        far_interval: 1,
+        soft_taps: 24,
+        keep_still: true,
+        ..ShadowQuality::default()
+    };
+    let settings = reach.world.renderer.settings_mut();
+    settings.set_shadow_quality(quality);
+    let live = |pass: &Pass| matches!(pass, Pass::Cascade(_));
+    let mut kept = 0;
+    for frame in 0..6 {
+        let passes = reach.step(frame == 0);
+        let cascades = passes.iter().filter(|&pass| live(pass)).count();
+        // A pass over the still map counts here as a cascade's, since it draws the same layer.
+        assert!(cascades == 3 || cascades == 6, "{passes:?}");
+        kept += usize::from(cascades == 6);
+        let parts = [Pass::Parts, PARTS[0], PARTS[1], PARTS[2]];
+        assert_eq!(passes[cascades..], parts, "frame {frame}: {passes:?}");
+    }
+    assert!(kept > 0, "a frame draws the still map");
+}
+
 /// A light too narrow for the texels leaves out no place, so no part draws. A wider one then wants
 /// the parts of cascades that keep their layers too, and those draw at once.
 #[test]

@@ -396,6 +396,9 @@ pub struct Target {
     /// True for a target that a copy reads into a buffer, as GPU picking's result does: its
     /// texture takes the copy usage, and it cannot live in tile memory alone.
     pub copy_source: bool,
+    /// True for a target that a copy from another target fills, as the shadow map takes the still
+    /// casters' depth: its texture takes the usage of a copy's destination.
+    pub copy_target: bool,
     /// True for a target that a pass clears outside a render pass, which a compute pass asks for
     /// when the page starts its state again: its texture takes the attachment usage.
     pub clearable: bool,
@@ -413,6 +416,7 @@ impl Target {
             mipmapped: false,
             shown: false,
             copy_source: false,
+            copy_target: false,
             clearable: false,
         }
     }
@@ -428,6 +432,7 @@ impl Target {
             mipmapped: false,
             shown: false,
             copy_source: false,
+            copy_target: false,
             clearable: false,
         }
     }
@@ -463,6 +468,14 @@ impl Target {
     pub const fn copy_source(self) -> Self {
         Self {
             copy_source: true,
+            ..self
+        }
+    }
+
+    /// The same target, which a copy from another target fills.
+    pub const fn copy_target(self) -> Self {
+        Self {
+            copy_target: true,
             ..self
         }
     }

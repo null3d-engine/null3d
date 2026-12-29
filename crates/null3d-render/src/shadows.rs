@@ -48,6 +48,9 @@
 //! way between its places in two frames, and a plant that sways by the most that its material moves
 //! a vertex in a second.
 //!
+//! Where the quality settings ask for it and the frame builder can, a cascade that draws takes its
+//! still casters from a kept map, and draws the moving ones over them ([`crate::still_shadows`]).
+//!
 //! # Receivers
 //!
 //! Behind a perspective camera, a receiver finds its cascade by its distance from the camera, which
@@ -81,6 +84,7 @@ use null3d_core::instances::BatchTable;
 use null3d_core::levels::LightLens;
 use null3d_core::math::max_axis_scale;
 use null3d_core::scene::{NO_PARENT, SceneStorage, flags};
+use null3d_core::snapshot::{FrameSnapshot, SCENE_TARGET};
 use null3d_core::world::{HIDDEN_RADIUS, WorldArrays};
 use null3d_gpu::drawlist::sizes::{SHADOW_SETTINGS_BYTES, SHADOW_UNIFORM_BYTES};
 use null3d_gpu::drawlist::{DrawList, Op, address, buffer_usage, compare, format};
@@ -92,6 +96,7 @@ use crate::frame::{
 use crate::frame_data::FrameUniform;
 use crate::materials::SwaySpeed;
 use crate::pipelines::{DrawKey, PassTargets, PipelineCache};
+use crate::still_shadows::{StillChanges, StillMaps};
 use crate::sun_reach::ShortSearches;
 use crate::view::{ViewFrame, ViewId};
 
@@ -151,6 +156,10 @@ pub struct ShadowSettings {
     /// The taps of the disc that blends a soft edge, or 0 for the fixed filter at any angular
     /// size.
     pub soft_taps: u32,
+    /// How much wider than its slice's sphere each cascade's box is, as a share of the sphere's
+    /// radius: 0, or [`SLACK`](crate::still_shadows::SLACK) while the cascades keep their still
+    /// casters, so a box still holds the view after the camera moved a little.
+    pub slack: f32,
 }
 
 /// The shadow settings that the quality settings give every light: the filter's size, how often
@@ -174,6 +183,10 @@ pub struct ShadowQuality {
     /// The taps of the disc that blends the soft edges of a light with an angular size
     /// ([`ShadowSettings::soft_taps`]).
     pub soft_taps: u32,
+    /// True when each cascade keeps its still casters in a map of its own
+    /// ([`crate::still_shadows`]), on a frame builder that can. The map takes as much memory as the
+    /// shadow map.
+    pub keep_still: bool,
 }
 
 impl Default for ShadowQuality {
@@ -184,6 +197,7 @@ impl Default for ShadowQuality {
             follow_movers: true,
             blend: DEFAULT_BLEND,
             soft_taps: 0,
+            keep_still: false,
         }
     }
 }
@@ -245,9 +259,15 @@ impl CascadeBox {
     /// caster half the box's width from its receiver by more than a texel of a layer with
     /// `map_size` texels on each side.
     fn turned_from(&self, drawn: &Self, map_size: f32) -> bool {
+        self.turned_by(drawn, map_size, 1.0)
+    }
+
+    /// True when the light has turned since `drawn` was fitted, as [`Self::turned_from`] tells, by
+    /// enough to move such a shadow by more than `texels` texels.
+    pub(crate) fn turned_by(&self, drawn: &Self, map_size: f32, texels: f32) -> bool {
         let [a, b] = [self.axes[2], drawn.axes[2]];
         let turn = (0..3).map(|k| (a[k] - b[k]).powi(2)).sum::<f32>();
-        turn * drawn.radius.powi(2) > drawn.texel(map_size).powi(2)
+        turn * drawn.radius.powi(2) > (texels * drawn.texel(map_size)).powi(2)
     }
 }
 
@@ -544,7 +564,7 @@ pub fn fit_cascades(
             end
         };
         let ([x, y, along], radius) = slice_sphere(lens, aspect, from, end);
-        let radius = round_radius(radius * scale);
+        let radius = round_radius(radius * scale * (1.0 + settings.slack));
         let margin = (2.0 * radius).max(settings.distance);
         let texel = f64::from(2.0 * radius / map_size);
         let depth_step = f64::from((2.0 * radius + margin) / DEPTH_STEPS);
@@ -587,7 +607,7 @@ impl Cascade {
     /// Gives the cascade the box `bounds`, for a camera at `position` from the world's origin, with
     /// `map_size` texels on each side of its layer: its matrix, its culling frustum and its texel.
     /// Its slice keeps its ends, its band and its corners.
-    fn place(&mut self, bounds: &CascadeBox, position: [f64; 3], map_size: f32) {
+    pub(crate) fn place(&mut self, bounds: &CascadeBox, position: [f64; 3], map_size: f32) {
         let (view_proj, frustum, depth_per_meter) = box_view(bounds, position);
         self.view_proj = view_proj;
         self.frustum = frustum;
@@ -601,7 +621,13 @@ impl Cascade {
     /// a corner counts as held up to the box's edge, past the filter's reach that receivers keep
     /// inside it. A camera that moves a little then keeps its far cascades to their turns.
     fn held_by(&self, bounds: &CascadeBox, position: [f64; 3]) -> bool {
-        let radius = f64::from(bounds.radius);
+        self.held_within(bounds, position, 0.0)
+    }
+
+    /// True when the box `bounds` holds every corner of the cascade's part of the view, as
+    /// [`Self::held_by`] tells, with a free edge of `edge` of the box's side.
+    pub(crate) fn held_within(&self, bounds: &CascadeBox, position: [f64; 3], edge: f32) -> bool {
+        let radius = f64::from(bounds.radius) * (1.0 - 2.0 * f64::from(edge));
         self.corners.iter().all(|corner| {
             let along = |k: usize| {
                 let axis = bounds.axes[k];
@@ -876,6 +902,16 @@ impl CascadeSchedule {
         drawn
     }
 
+    /// Takes the boxes of `cascades` that the cascades in the mask `drawn` draw into, where the
+    /// frame gave a cascade another box after [`Self::plan`], as the still map does.
+    pub fn take_boxes(&mut self, cascades: &Cascades, drawn: u32) {
+        for (k, held) in self.drawn[..cascades.count].iter_mut().enumerate() {
+            if drawn & (1 << k) != 0 {
+                *held = Some(cascades.cascades[k].bounds);
+            }
+        }
+    }
+
     /// Forgets what the layers hold, so every cascade draws in the next frame.
     pub fn reset(&mut self) {
         *self = Self::default();
@@ -976,6 +1012,29 @@ const LIMB_SPEED: f32 = 3.0;
 /// as one that moves by any distance, as the walk would cost more than it saves.
 const MOST_MEASURED: usize = 4096;
 
+/// True when the caster at scene slot `slot` moves by itself: the object or one above it is
+/// dynamic, or the object has a skin or morph targets.
+pub(crate) fn moves_alone(scene: &SceneStorage, slot: usize) -> bool {
+    travels(scene, slot)
+        || scene.skins().get(slot).is_some_and(|&skin| skin != 0)
+        || scene.morphs().get(slot).is_some_and(|&morph| morph != 0)
+}
+
+/// True when the object at scene slot `slot`, or one above it, is dynamic.
+fn travels(scene: &SceneStorage, slot: usize) -> bool {
+    let (parents, slot_flags) = (scene.parents(), scene.flags());
+    let mut at = slot;
+    loop {
+        if slot_flags[at] & flags::DYNAMIC != 0 {
+            return true;
+        }
+        match parents[at] {
+            NO_PARENT => return false,
+            parent => at = parent as usize,
+        }
+    }
+}
+
 impl MovingCasters {
     /// Lists the scene's casters again when its structure changed, or when the list was never
     /// built. `parity` is the frame's parity, whose world tells which casters show, and `layers`
@@ -1070,25 +1129,13 @@ impl MovingCasters {
                 self.batch_scale.push((0.0, None));
             }
         }
-        let (parents, slot_flags, meshes) = (scene.parents(), scene.flags(), scene.meshes());
+        let (slot_flags, meshes) = (scene.flags(), scene.meshes());
         let materials = scene.materials();
-        let travels = |slot: usize| {
-            let mut at = slot;
-            loop {
-                if slot_flags[at] & flags::DYNAMIC != 0 {
-                    return true;
-                }
-                match parents[at] {
-                    NO_PARENT => return false,
-                    parent => at = parent as usize,
-                }
-            }
-        };
         let high = scene.slots().high_water() as usize;
         for slot in 0..high {
             if meshes[slot] != 0 && slot_flags[slot] & flags::CAST_SHADOWS != 0 {
                 let material = materials[slot];
-                let mover = Mover::of(travels(slot), material, moving(material));
+                let mover = Mover::of(travels(scene, slot), material, moving(material));
                 let index = self.slots.len() as u32;
                 if mover.travels || mover.material != NO_MATERIAL {
                     self.moving.push(index);
@@ -1134,6 +1181,112 @@ impl MovingCasters {
                         })
                 })
         })
+    }
+
+    /// Finds the still casters that changed in frame `number`: the rows that `snapshot` uploads and
+    /// that moved, came or went, those whose showing changed, and the rows of still batches. A
+    /// caster that moves by itself, or whose material sways it, is no still caster, so its moves do
+    /// not count. Call it after the frame's [`Self::update`].
+    pub(crate) fn still_changes(
+        &self,
+        frame: &CasterFrame,
+        number: u32,
+        snapshot: &FrameSnapshot,
+        changes: &mut StillChanges,
+    ) {
+        changes.clear();
+        if snapshot.overflowed() {
+            changes.add_everywhere();
+            return;
+        }
+        let (scene, parity) = (frame.scene, frame.parity);
+        let worlds = [scene.world(parity), scene.world(parity ^ 1)];
+        let mut add = |worlds: [&WorldArrays; 2], cells: &[u32], s: usize| {
+            for world in worlds {
+                changes.add(place(scene, world, cells, s), world.radii()[s]);
+            }
+            // The cell table holds the row's cell of this frame alone, so a row that passed into
+            // another cell has no place in the frame before.
+            let [now, before] = worlds.map(|world| world.sphere(s));
+            if (0..3).any(|k| (now[k] - before[k]).abs() > 0.5 * CELL_SIZE) {
+                changes.add_everywhere();
+            }
+            changes.everywhere()
+        };
+        for &index in &self.switched {
+            let (slot, mover) = &self.slots[index as usize];
+            if !mover.travels
+                && mover.material == NO_MATERIAL
+                && add(worlds, scene.cells(), *slot as usize)
+            {
+                return;
+            }
+        }
+        for range in snapshot.uploads() {
+            if range.target != SCENE_TARGET {
+                continue;
+            }
+            for slot in range.start..range.start + range.count {
+                let s = slot as usize;
+                if scene.flags()[s] & flags::CAST_SHADOWS == 0
+                    || scene.meshes()[s] == 0
+                    || !row_moved(worlds, s)
+                {
+                    continue;
+                }
+                // The draw tables sort a caster by how it moved when the structure last changed, as
+                // this list does. One that turned from still to moving, or back, since then counts.
+                let moves = self
+                    .slots
+                    .binary_search_by_key(&slot, |&(slot, _)| slot)
+                    .is_ok_and(|at| {
+                        let mover = &self.slots[at].1;
+                        let skinned = scene.skins()[s] != 0 || scene.morphs()[s] != 0;
+                        mover.material != NO_MATERIAL
+                            || skinned
+                            || mover.travels && travels(scene, s)
+                    });
+                if !moves && add(worlds, scene.cells(), s) {
+                    return;
+                }
+            }
+        }
+        let mut everywhere = false;
+        for (id, mover) in &self.batches {
+            if mover.travels || mover.material != NO_MATERIAL || !(mover.shown || mover.switched) {
+                continue;
+            }
+            let Ok(batch) = frame.batches.get(*id) else {
+                continue;
+            };
+            let worlds = [batch.world(parity), batch.world(parity ^ 1)];
+            let active = batch.frame_active_count(parity);
+            let known = batch.frame_active_count(parity ^ 1);
+            if mover.switched || batch.is_dynamic() || active < known {
+                everywhere = true;
+                break;
+            }
+            // New rows of a batch have no place in the frame before, and their row here is new.
+            for r in known as usize..active as usize {
+                if add([worlds[0]; 2], batch.cells(), r) {
+                    return;
+                }
+            }
+            if batch.frame() != number {
+                continue;
+            }
+            for range in batch.changed_ranges() {
+                for r in range.start..(range.start + range.count).min(known) {
+                    let r = r as usize;
+                    if row_moved(worlds, r) && add(worlds, batch.cells(), r) {
+                        return;
+                    }
+                }
+            }
+        }
+        if everywhere {
+            changes.add_everywhere();
+        }
     }
 
     /// The largest move in the frame of a visible caster of the list that touches `bounds`, a box
@@ -1320,6 +1473,13 @@ fn place(scene: &SceneStorage, world: &WorldArrays, cells: &[u32], s: usize) -> 
     std::array::from_fn(|k| f64::from(cell[k]) * f64::from(CELL_SIZE) + f64::from(center[k]))
 }
 
+/// True when row `s` differs between two frames' worlds: it moved, showed, hid or changed its
+/// bounds.
+fn row_moved(worlds: [&WorldArrays; 2], s: usize) -> bool {
+    let [now, before] = worlds;
+    now.sphere(s) != before.sphere(s) || now.matrix(s) != before.matrix(s)
+}
+
 /// The most that any point in the bounding sphere of row `s` moved between two frames' worlds: the
 /// way of its center, and the turn and the growth about it. A row that passed into another cell
 /// counts as one that jumped.
@@ -1375,6 +1535,10 @@ pub struct ShadowFrame {
     /// The cascades that draw in this frame, one bit each, the nearest in bit 0. The others keep
     /// what their layers hold.
     pub drawn: u32,
+    /// True while the cascades keep their still casters in a map of their own, and what that map
+    /// does in this frame.
+    pub keeps_still: bool,
+    pub still: StillMaps,
     /// How the shadow map stores depth.
     pub depth: CascadeDepth,
     /// The frame's clock, as the camera's view has it, which the vertex offsets of custom
@@ -1599,6 +1763,9 @@ pub struct CasterPasses {
     pub cascades: Option<PassTargets>,
     /// The tiles' targets while a point or spot light casts shadows.
     pub tiles: Option<PassTargets>,
+    /// True while the cascades keep their still casters in a map of their own, so the casters'
+    /// layout holds the still ones and the moving ones in buckets of their own.
+    pub keeps_still: bool,
 }
 
 impl CasterPasses {
@@ -1792,6 +1959,7 @@ mod tests {
         intensity: 1.0,
         angular_size: 0.0,
         soft_taps: 0,
+        slack: 0.0,
     };
 
     /// The cascades of a camera at the world's origin.
@@ -2242,6 +2410,8 @@ mod tests {
     #[test]
     fn each_cascade_s_pass_sees_the_light_as_its_camera_and_its_layer_as_its_target() {
         let frame = ShadowFrame {
+            keeps_still: false,
+            still: StillMaps::default(),
             cascades: fit(&camera(), &LENS, 1.5, DOWN_AND_ACROSS, &SETTINGS),
             settings: SETTINGS,
             camera: CellPosition::default(),
@@ -2305,6 +2475,8 @@ mod tests {
             local: [1.5, 0.25, -2.0],
         };
         let frame = ShadowFrame {
+            keeps_still: false,
+            still: StillMaps::default(),
             cascades: fit_cascades(
                 &turned(0.0),
                 camera.absolute(),

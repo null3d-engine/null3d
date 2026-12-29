@@ -2480,7 +2480,7 @@ describe('SketchRunner', () => {
 		expect(record?.[4]).toBe(1000);
 	});
 
-	it("gives the core the preset's shadow filter, far cascade interval, moving casters, soft samples and cascade blend, and each change", async () => {
+	it("gives the core the preset's shadow filter, far cascade interval, moving casters, soft samples, kept still casters and cascade blend, and each change", async () => {
 		const { runner, calls } = await start(({ quality }) => ({
 			onUpdate: () => {
 				quality.set({
@@ -2488,14 +2488,15 @@ describe('SketchRunner', () => {
 					farCascadeInterval: 1,
 					followMovingCasters: false,
 					softShadowSamples: 32,
+					keepStillShadows: true,
 					shadowCascadeBlend: 0.2,
 				});
 			},
 		}));
 		const shadowCalls = () => calls.filter((call) => call[0] === 'setShadowQuality');
-		expect(shadowCalls()).toEqual([['setShadowQuality', 5, 3, true, 16, 0.1]]);
+		expect(shadowCalls()).toEqual([['setShadowQuality', 5, 3, true, 16, false, 0.1]]);
 		runner.step(0);
-		expect(shadowCalls().at(-1)).toEqual(['setShadowQuality', 3, 1, false, 32, 0.2]);
+		expect(shadowCalls().at(-1)).toEqual(['setShadowQuality', 3, 1, false, 32, true, 0.2]);
 	});
 
 	it("gives the core each preset's leaf card size and the pixel ratio that it counts up to", async () => {

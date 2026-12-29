@@ -81,6 +81,7 @@ use crate::shadows::{
 };
 use crate::sky_maps::{MapSky, SkyMaps};
 use crate::ssr::{self, Ssr, TraceFrame};
+use crate::still_shadows::{SLACK, StillMaps, StillShadows};
 use crate::subsurface::{self, SubsurfaceFrame};
 use crate::switches::{Builds, ObjectBuilds, ObjectShading, Switches};
 use crate::taa::{self, LastView, Taa, TaaFrame};
@@ -1537,6 +1538,8 @@ pub struct SceneSettings {
     cascade_depth: CascadeDepth,
     /// The casters that move in every frame, which keep far cascades drawing.
     moving_casters: MovingCasters,
+    /// The kept maps of the casters that do not.
+    still_shadows: StillShadows,
     canvas: CanvasOutput,
     /// The canvas size and render scale of the last recorded frame, which a region read checks
     /// against.
@@ -1840,6 +1843,7 @@ impl SceneSettings {
             soft_shadows: false,
             cascade_depth,
             moving_casters: MovingCasters::default(),
+            still_shadows: StillShadows::default(),
             canvas,
             last_canvas: None,
             output: Output::default(),
@@ -4258,6 +4262,9 @@ impl SceneSettings {
         if layers_changed && self.materials.any_displacement() {
             self.heights_moved = true;
         }
+        if layers_changed {
+            self.still_shadows.note_texels();
+        }
         if let Some(ids) = self.materials.take_changed() {
             let rows = self.materials.rows(ids.clone());
             let switches = (self.row_switches, &mut self.switched_rows);
@@ -4889,6 +4896,7 @@ impl SceneSettings {
     /// shadows. A builder calls it when it makes its GPU objects again.
     pub fn forget_shadow_maps(&mut self) {
         self.shadow_schedule.reset();
+        self.still_shadows.reset();
         self.object_shading.forget();
     }
 
@@ -4907,22 +4915,28 @@ impl SceneSettings {
     /// or `None` when the light casts no shadows or the camera has nothing to draw from. Call it
     /// once per frame, as it moves the cascades' update schedule on.
     pub fn shadow_frame(&mut self, input: &FrameInput<'_>) -> Option<ShadowFrame> {
+        for id in self.materials.drain_reshaped() {
+            self.still_shadows.note_material(id);
+        }
         // A frame that changes the structure may bring the first displaced caster, which only the
         // layout that it builds later will know.
         let displaced = std::mem::take(&mut self.heights_moved)
             && (self.displaced_casters || input.structure_changed);
         if std::mem::take(&mut self.casters_moved) || displaced {
             self.shadow_schedule.reset();
+            self.still_shadows.note_moved();
             self.tiles_stale = true;
         }
         let frame = self.fit_shadows(input);
         if frame.is_none() {
             self.shadow_schedule.reset();
+            self.still_shadows.reset();
             self.moving_casters.forget();
         } else if !input.draws {
             // The cascades that this frame planned draw nothing, so every cascade draws in the next
             // frame that draws.
             self.shadow_schedule.reset();
+            self.still_shadows.reset();
         }
         frame
     }
@@ -4972,6 +4986,7 @@ impl SceneSettings {
             distance = held;
         }
         let quality = self.lighting.shadow_quality;
+        let keeps_still = quality.keep_still && self.still_shadows.able();
         let settings = ShadowSettings {
             cascades: shadow.cascades,
             map_size: shadow.map_size,
@@ -4983,6 +4998,7 @@ impl SceneSettings {
             blend: quality.blend,
             angular_size: shadow.angular_size,
             soft_taps: quality.soft_taps,
+            slack: if keeps_still { SLACK } else { 0.0 },
         };
         let [x, y, z, _] = self.lighting.sun_direction;
         let position = scene.cell_position(slot, parity);
@@ -5018,11 +5034,8 @@ impl SceneSettings {
             camera: absolute,
             seconds: self.clock[1],
         };
-        let interval = if settled(input, self.still_enabled()) && !moving.sway(&casters) {
-            1
-        } else {
-            quality.far_interval
-        };
+        let rests = settled(input, self.still_enabled()) && !moving.sway(&casters);
+        let interval = if rests { 1 } else { quality.far_interval };
         // The map of the highest casters follows the cascades in frames with soft edges alone
         // ([`crate::sun_reach`]), so every cascade draws in the first of them.
         let soft = settings.is_soft();
@@ -5046,12 +5059,32 @@ impl SceneSettings {
                 moving.largest_move(&casters, bounds, texel, enough, sway_speed)
             },
         );
+        let still = if keeps_still {
+            let changes = self.still_shadows.changes();
+            moving.still_changes(&casters, input.frame, input.snapshot, changes);
+            let still = self.still_shadows.plan(
+                &mut cascades,
+                absolute,
+                shadow.map_size,
+                drawn,
+                (self.level_quality, canvas),
+                input.structure_changed,
+                rests,
+            );
+            self.shadow_schedule.take_boxes(&cascades, drawn);
+            still
+        } else {
+            self.still_shadows.reset();
+            StillMaps::default()
+        };
         Some(ShadowFrame {
             cascades,
             settings,
             camera: position,
             layers: shadow.layers,
             drawn,
+            keeps_still,
+            still,
             depth: self.cascade_depth,
             clock: self.clock,
             shading,
@@ -5170,6 +5203,23 @@ impl SceneSettings {
             bias,
         };
         (key, group)
+    }
+
+    /// True when the caster that draws with `caster` and `material`, as [`Self::caster_of`] gives
+    /// them, may change its shadow while its object stands still: its WGSL moves its vertices or
+    /// cuts it, and the material does not hold its casters still.
+    pub(crate) fn caster_moves(&self, caster: DrawKey, material: u32) -> bool {
+        let cuts = permutation::ALPHA_MASK | permutation::ALPHA_HASH;
+        caster.template >= template::CUSTOM_FIRST
+            && !self.casts_still(material)
+            && (self.sways(material)
+                || caster.permutation & cuts != 0
+                || self.materials.draws_whole_shader(material))
+    }
+
+    /// The kept maps of still casters.
+    pub(crate) fn still_shadows_mut(&mut self) -> &mut StillShadows {
+        &mut self.still_shadows
     }
 
     /// The views whose pass targets give a caster its shape, as a mask of view places: the target

@@ -333,6 +333,9 @@ fn still_antialias(antialias: Antialias) -> Antialias {
 }
 /// The shadow map: a depth texture array with one layer per cascade, kept between frames.
 const SHADOW_MAP: &str = "shadowMap";
+/// The still map: the shadow map's cascades with the casters that never move alone, whose layers
+/// the cascades copy before they draw the others ([`crate::still_shadows`]).
+const SHADOW_STILL: &str = "shadowStill";
 /// The buffer of skinned vertices, which the skinning pass writes and the passes that draw skinned
 /// meshes read.
 const SKINNED: &str = "skinnedVertices";
@@ -355,6 +358,13 @@ const SHADOW_CASCADES: [&str; MAX_CASCADES] = [
     "ShadowCascade1",
     "ShadowCascade2",
     "ShadowCascade3",
+];
+/// Each cascade's pass over its layer of the still map.
+const STILL_CASCADES: [&str; MAX_CASCADES] = [
+    "StillCascade0",
+    "StillCascade1",
+    "StillCascade2",
+    "StillCascade3",
 ];
 /// Bloom's steps down, each creating its level's target, its steps up, each blending the level
 /// below into its level's target, and the levels' targets. The final pass reads the first level.
@@ -649,6 +659,10 @@ pub(crate) struct ShadowPasses {
     pub(crate) cascades: u32,
     pub(crate) map_size: u32,
     pub(crate) layers: u32,
+    /// True while the cascades keep their still casters in the still map.
+    pub(crate) keeps_still: bool,
+    /// The cascades that copy their layer of the still map in this frame, one bit each.
+    pub(crate) copied: u32,
 }
 
 impl ShadowPasses {
@@ -658,6 +672,8 @@ impl ShadowPasses {
             cascades: shadow.cascades.count as u32,
             map_size: shadow.settings.map_size,
             layers: shadow.layers,
+            keeps_still: shadow.keeps_still,
+            copied: shadow.still.copied,
         }
     }
 }
@@ -714,6 +730,8 @@ pub(crate) enum Role {
     /// no pass of it: the builder records it once the frame's last cascade has drawn, in render
     /// passes of its own.
     SunReach(u32),
+    /// Draws the depth of a shadow cascade's still casters into the still map, by its view.
+    StillShadow(ViewId),
     /// Draws the frame's debug lines into the camera's view.
     DebugLines,
     /// Draws a view's blended objects, back to front, over its opaque ones.
@@ -2162,7 +2180,7 @@ impl FrameGraph {
             map_size: s.map_size.max(1),
             ..s
         });
-        let shape = |s: Option<ShadowPasses>| s.map(|s| (s.cascades, s.map_size));
+        let shape = |s: Option<ShadowPasses>| s.map(|s| (s.cascades, s.map_size, s.keeps_still));
         if shape(shadows) != shape(self.shadows) {
             self.declared = false;
         } else if let Some(shadows) = shadows {
@@ -3865,7 +3883,12 @@ impl FrameGraph {
                 width: size,
                 height: size,
             };
-            self.graph.keep(SHADOW_MAP, map, size);
+            if self.shadows.is_some_and(|s| s.keeps_still) {
+                self.graph.keep(SHADOW_MAP, map.copy_target(), size);
+                self.graph.keep(SHADOW_STILL, map.copy_source(), size);
+            } else {
+                self.graph.keep(SHADOW_MAP, map, size);
+            }
             let (tiles, size) = self.tiles.map_or((1, 1), |t| (t.tiles, t.size));
             let atlas = Target::depth(shadow_tiles::TARGETS.depth_format)
                 .layers(tiles)
@@ -5447,8 +5470,9 @@ impl FrameGraph {
             .writes(CANVAS)
     }
 
-    /// Declares each cascade's culling pass on WebGPU, and its shadow pass, which draws into the
-    /// cascade's layer of the shadow map.
+    /// Declares each cascade's culling pass on WebGPU, its pass over the still map where the
+    /// cascades keep one, and its shadow pass, which draws into the cascade's layer of the shadow
+    /// map. The culling pass serves both.
     fn declare_shadows(&mut self, shadows: ShadowPasses) {
         let size = Size::Fixed {
             width: shadows.map_size,
@@ -5460,19 +5484,32 @@ impl FrameGraph {
                 .size(size)
                 .layers(shadows.layers)
                 .writes_layer(SHADOW_MAP, cascade as u32);
+            let mut still = Pass::new(STILL_CASCADES[cascade], PassKind::Shadow)
+                .size(size)
+                .layers(shadows.layers)
+                .writes_layer(SHADOW_STILL, cascade as u32);
             if self.gpu_culling {
                 let culling = Pass::new(SHADOW_CULLING[cascade], PassKind::Compute)
                     .reads(OBJECTS)
                     .creates_buffer(SHADOW_VISIBLE[cascade]);
                 self.add(culling, Role::Cull(view));
                 pass = pass.reads(SHADOW_VISIBLE[cascade]);
+                still = still.reads(SHADOW_VISIBLE[cascade]);
             }
             if self.skins() {
                 pass = pass.reads(SKINNED);
             }
             // A caster whose material samples a compute pass's output draws the same movement as
             // the material's surface, so that pass runs first.
-            pass = self.reads_views(pass, self.drawn_views.casters & self.material_views);
+            let sampled = self.drawn_views.casters & self.material_views;
+            pass = self.reads_views(pass, sampled);
+            if shadows.keeps_still {
+                let still = self.reads_views(still, sampled);
+                let still = self.add(still, Role::StillShadow(view));
+                self.shadow_passes.push(still);
+                // The copy reads this cascade's layer, so its pass runs first.
+                pass = pass.reads_so_far(SHADOW_STILL);
+            }
             let pass = self.add(pass, Role::Shadow(view));
             self.shadow_passes.push(pass);
         }
@@ -7544,7 +7581,12 @@ impl FrameGraph {
         let mut casters = 0u32;
         for step in plan.steps() {
             let cascade = plan.passes(step).iter().any(|&pass| {
-                matches!(self.roles[pass.index()], Role::Shadow(view) if view.cascade_index().is_some())
+                match self.roles[pass.index()] {
+                    // The still casters of the next cascade draw between two cascades.
+                    Role::StillShadow(_) => true,
+                    Role::Shadow(view) => view.cascade_index().is_some(),
+                    _ => false,
+                }
             });
             if casters != 0 && !cascade {
                 record(list, Role::SunReach(casters))?;
@@ -7738,6 +7780,9 @@ impl FrameGraph {
                     } else {
                         clear(self.view_of(passes))
                     };
+                    if let Some(cascade) = self.copied_cascade(passes) {
+                        self.copy_still_casters(list, cascade)?;
+                    }
                     self.begin_render_pass(list, plan, step, clear)?;
                     self.set_render_area(list, size, self.step_rect(plan, step))?;
                     for &pass in plan.passes(step) {
@@ -7992,6 +8037,10 @@ impl FrameGraph {
                 }
             },
             Role::SunReach(cascades) => (P::SunReach, cascades.trailing_zeros()),
+            Role::StillShadow(view_id) => (
+                P::StillCascade,
+                view_id.cascade_index().unwrap_or_default() as u32,
+            ),
             Role::DebugLines => (P::DebugLines, 0),
             Role::Transparent(view_id) => (P::Transparent, view(view_id)),
             Role::Decals => (P::Decals, 0),
@@ -8097,6 +8146,10 @@ impl FrameGraph {
                 flags |= stores;
             }
         }
+        // The copy of the still casters' depth takes the place of the clear.
+        if self.copied_cascade(plan.passes(step)).is_some() {
+            flags &= !pass_flags::CLEAR_DEPTH;
+        }
         let [r, g, b, a] = clear;
         let label = self.step_label(plan, step, true);
         // The step is one render pass, timed as one scope: the role of its first pass names it.
@@ -8129,6 +8182,42 @@ impl FrameGraph {
         };
         list.push(Op::BeginRenderPass, &operands[..count])?;
         Ok(())
+    }
+
+    /// The cascade that `passes`, a step's, draw over a copy of its still casters' depth in this
+    /// frame, or `None` for any other step.
+    fn copied_cascade(&self, passes: &[PassId]) -> Option<u32> {
+        let copied = self.shadows.map_or(0, |shadows| shadows.copied);
+        let cascade = passes
+            .iter()
+            .find_map(|&pass| match self.roles[pass.index()] {
+                Role::Shadow(view) => view.cascade_index(),
+                _ => None,
+            })? as u32;
+        (copied & (1 << cascade) != 0).then_some(cascade)
+    }
+
+    /// Records the copy of cascade `cascade`'s layer of the still map into the shadow map. WebGPU
+    /// copies depth a whole layer at a time.
+    fn copy_still_casters(&self, list: &mut DrawList, cascade: u32) -> Result<(), RecordError> {
+        let from = self.made_id(SHADOW_STILL);
+        let to = self.made_id(SHADOW_MAP);
+        let (Some(from), Some(to), Some(shadows)) = (from, to, self.shadows) else {
+            return Ok(());
+        };
+        let size = shadows.map_size;
+        list.push(
+            Op::CopyTextureToTexture,
+            &[from, 0, 0, 0, cascade, to, 0, 0, 0, cascade, size, size, 1],
+        )?;
+        Ok(())
+    }
+
+    /// The draw list's id of the texture of the kept target `name`, once the graph compiled.
+    fn made_id(&self, name: &str) -> Option<u32> {
+        let plan = self.graph.plan()?;
+        let surface = plan.texture_of(self.graph.find_resource(name)?)?;
+        Some(self.texture_id(surface))
     }
 
     /// The rectangle of the canvas that a step draws into, for a step of a view that draws into
@@ -8236,9 +8325,7 @@ impl FrameGraph {
         if !self.shadow_map {
             return None;
         }
-        let plan = self.graph.plan()?;
-        let surface = plan.texture_of(self.graph.find_resource(SHADOW_MAP)?)?;
-        Some(self.texture_id(surface))
+        self.made_id(SHADOW_MAP)
     }
 
     /// The draw list's id of the shadow atlas, which bind groups name, or `None` for a builder that
@@ -8247,9 +8334,7 @@ impl FrameGraph {
         if !self.shadow_map {
             return None;
         }
-        let plan = self.graph.plan()?;
-        let surface = plan.texture_of(self.graph.find_resource(SHADOW_ATLAS)?)?;
-        Some(self.texture_id(surface))
+        self.made_id(SHADOW_ATLAS)
     }
 
     /// Binds the copy of each view whose copy runs to the texture of the view's image.
@@ -8489,6 +8574,7 @@ fn role_view_of(role: Role) -> Option<ViewId> {
         | Role::Pyramid(view)
         | Role::LateCull(view)
         | Role::Shadow(view)
+        | Role::StillShadow(view)
         | Role::Transparent(view)
         | Role::Fullscreen(view)
         | Role::Compute(view) => Some(view),
@@ -8518,7 +8604,9 @@ fn role_scope(role: Role) -> u32 {
         Role::Occluders(view) => scope::of(scope::OCCLUDERS, view.index() as u32),
         Role::Pyramid(view) => scope::of(scope::PYRAMID, view.index() as u32),
         Role::LateCull(view) => scope::of(scope::LATE_CULL, view.index() as u32),
-        Role::Shadow(view) => scope::of(scope::SHADOW, view.index() as u32),
+        Role::Shadow(view) | Role::StillShadow(view) => {
+            scope::of(scope::SHADOW, view.index() as u32)
+        }
         Role::SunReach(cascades) => {
             let first = ViewId::cascade(cascades.trailing_zeros() as usize);
             scope::of(scope::SHADOW, first.index() as u32)
@@ -9606,6 +9694,8 @@ mod tests {
             cascades: 1,
             map_size: 8,
             layers: 1,
+            keeps_still: false,
+            copied: 0,
         }));
         frames.sync(&[View::default()]);
         frames.set_motion(true, None);
@@ -9689,6 +9779,8 @@ mod tests {
             cascades: 1,
             map_size: 8,
             layers: 1,
+            keeps_still: false,
+            copied: 0,
         }));
         frames.set_tiles(Some(TilePasses {
             tiles: 2,
@@ -9718,6 +9810,8 @@ mod tests {
             cascades: 1,
             map_size: 8,
             layers: 1,
+            keeps_still: false,
+            copied: 0,
         }));
         frames.set_tiles(Some(TilePasses {
             tiles: 2,

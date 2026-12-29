@@ -12,6 +12,7 @@ use null3d_core::lights::value;
 use null3d_core::scene::{Command, flags};
 use null3d_gpu::drawlist::{NO_TARGET, Op, format, template};
 use null3d_gpu::mock::MockBackend;
+use null3d_gpu::pass_role::{self, PassRole};
 use null3d_render::cpu_culled::{CpuCulledConfig, CpuCulledRenderer};
 use null3d_render::effects::{EFFECT_FLOATS, EffectMaps};
 use null3d_render::frame::FrameBuilder;
@@ -24,6 +25,9 @@ use null3d_render::view::{Compute, Fullscreen, PassSource, View, ViewId, ViewTar
 
 /// The frames that each test counts, which one turn of the far cascades fills.
 const FRAMES: usize = 8;
+/// The texels along each side of a layer of the sun's map, as [`World::add_sun`] makes it. No pass of
+/// these tests writes an image of that size.
+const SUN_MAP: u32 = 512;
 /// The cascades of the sun.
 const CASCADES: usize = 3;
 /// The cascades that draw in [`FRAMES`] frames when nothing moves: the near one in each frame, and
@@ -345,6 +349,54 @@ fn follow<B: Path>(renderer: impl Fn() -> B, path: &str) {
 #[test]
 fn kept_shadows_follow_a_pass_that_shapes_a_caster() {
     on_both_paths!(follow);
+}
+
+/// For each of [`FRAMES`] frames beside `pass`, which `reader` reads, with kept maps of still
+/// casters: the cascades that copy their kept layer, then the kept layers that draw in the frame.
+fn kept_beside(pass: Pass, reader: Reader) -> Vec<(usize, usize)> {
+    let mut scene = Scene::new(GpuDrivenRenderer::new(Default::default()));
+    let settings = scene.world.renderer.settings_mut();
+    settings.set_shadow_quality(ShadowQuality {
+        keep_still: true,
+        ..settings.shadow_quality()
+    });
+    let (_, texture) = scene.simulate(pass);
+    scene.read(reader, texture, true);
+    scene.settle();
+    // The cascades rest for some draws after a layer that served none.
+    scene.draws();
+    let still = |o: &[u32]| {
+        (0..CASCADES as u32).any(|k| o[o.len() - 2] == pass_role::label(PassRole::StillCascade, k))
+    };
+    let frame = |scene: &mut Scene<GpuDrivenRenderer>| {
+        let commands = scene.world.step(&mut scene.mock, false);
+        let count = |test: &dyn Fn(Op, &[u32]) -> bool| {
+            commands.iter().filter(|(op, o)| test(*op, o)).count()
+        };
+        (
+            count(&|op, o| op == Op::CopyTextureToTexture && o[10] == SUN_MAP),
+            count(&|op, o| op == Op::BeginRenderPass && still(o)),
+        )
+    };
+    (0..FRAMES).map(|_| frame(&mut scene)).collect()
+}
+
+#[test]
+fn a_kept_map_of_still_casters_never_holds_a_shape_that_a_pass_has_changed() {
+    for pass in [ODD, EVEN, PLAIN] {
+        for reader in [Reader::Heights, Reader::Mask, Reader::Coverage] {
+            for (copies, draws) in kept_beside(pass, reader) {
+                assert_eq!(
+                    copies, draws,
+                    "{reader:?}: a layer from before the pass wrote"
+                );
+            }
+        }
+        // A pass that only colors a surface leaves the kept layers alone.
+        let kept = kept_beside(pass, Reader::Color);
+        assert_eq!(kept.iter().map(|&(copies, _)| copies).sum::<usize>(), TURNS);
+        assert_eq!(kept.iter().map(|&(_, draws)| draws).sum::<usize>(), 0);
+    }
 }
 
 fn rest<B: Path>(renderer: impl Fn() -> B, path: &str) {

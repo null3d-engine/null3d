@@ -153,8 +153,8 @@ pub enum Op {
     /// [source buffer id, source offset, destination buffer id, destination offset, size]
     CopyBufferToBuffer = 48,
     /// [source texture location (5 words), destination texture location (5 words), width, height,
-    /// layer count]: copies texels between two textures of the same format, one sample each. Depth
-    /// textures do not copy, because WebGL2 cannot copy them.
+    /// layer count]: copies texels between two textures of the same format, one sample each. A depth
+    /// texture copies whole layers, and on WebGPU alone, because WebGL2 cannot copy one.
     CopyTextureToTexture = 49,
     /// [texture location (5 words), buffer id, buffer offset, bytes per row, rows per image, width,
     /// height]: copies a box of texels of a texture with `COPY_SRC` usage into a buffer with

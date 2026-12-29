@@ -1,6 +1,8 @@
 # D-282: A cache of still casters in a directional light's cascades
 
-Status: decided for a build after 1.0, for the WebGPU path. Nothing is built yet. Task: M3-R11.
+Status: built for the WebGPU path (`crates/null3d-render/src/still_shadows.rs`), behind the
+`keepStillShadows` quality setting. [As built](#as-built) names where the build differs. The gain of
+the build is not measured yet. Task: M3-R11.
 
 Summary: In Creek at Medium, the two cascade draws cost 0.74 to 0.84 ms a frame. Of that, 0.65 to
 0.74 ms draws casters that stand still. A whole 2,048-texel layer copies in 0.0108 ms. With a
@@ -219,9 +221,25 @@ the look matters.
 - **A second map that each lookup reads twice.** D-16 rejected it for doubling the filter's reads.
 - **A cache layer with fewer texels.** It would soften the static casters' shadows.
 
+## As built
+
+- The cache serves every cascade that draws, not only one that a mover touches: a flight draws each
+  cascade again at its turns with no mover in it.
+- The sun does not step. A layer goes stale when the light turns by a quarter of its texel, which is
+  finer than a quarter of a degree in a wide map. Under a sun that turns in every frame, a cascade
+  whose layer served fewer than two draws keeps none for its next eight, and draws all its casters.
+- Each cascade's box is a thirty-second part wider than its slice's sphere. Without that slack a
+  camera that moves leaves the box in the next frame, and the layer never pays. The texels grow by
+  the same share.
+- A still caster's level of detail follows the cascade's texels, as above. Its distance bands and its
+  fade range follow the camera. So a layer also goes stale once the camera has travelled a twentieth
+  of the cascade's reach, and after about 64 frames. A view at rest ages no layer.
+- The draws into the still map have a pass role of their own, so a GPU time tells them from the
+  cascades' passes.
+
 ## Consequences
 
-- The engine gains a second cascade atlas, a sun-step setting, the cache's staleness tests and the
+- The engine gains a second cascade atlas, the cache's staleness tests and the
   layer restores. The frame graph gains the copies, and the presets gain the memory.
 - The shadows page describes the update under a stepped sun. D-16's still-caster cache is weighed
   again here, with a scene that the engine ships.

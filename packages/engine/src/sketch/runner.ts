@@ -1188,6 +1188,8 @@ export class SketchRunner {
 	private bloomSetting = 0;
 	/** The `followMovingCasters` setting, which the governor's shadow steps keep. */
 	private followMovers = true;
+	/** The `keepStillShadows` setting, which the governor's shadow steps keep. */
+	private keepStill = false;
 	/** The `shadowCascadeBlend` setting, which the governor's shadow steps keep. */
 	private cascadeBlend = 0;
 	/** The samples of soft shadow edges, and the shadow filter, as the settings give them. */
@@ -3923,6 +3925,7 @@ export class SketchRunner {
 		);
 		this.applyRenderRange(settings);
 		this.followMovers = settings.followMovingCasters;
+		this.keepStill = settings.keepStillShadows;
 		this.cascadeBlend = settings.shadowCascadeBlend;
 		this.softShadows = settings.softShadowSamples;
 		this.preloads.setSoftSunUsable(settings.softShadowSamples > 0);
@@ -4129,8 +4132,8 @@ export class SketchRunner {
 	/**
 	 * Gives the core the shadow filter and the far cascades' interval after the governor's steps,
 	 * whether far cascades follow moving casters, the samples of soft edges, which the governor's
-	 * filter step holds at the fewest, and the blend between cascades. Returns the
-	 * core's result: 0 when it took them.
+	 * filter step holds at the fewest, whether the cascades keep their still casters, and the blend
+	 * between cascades. Returns the core's result: 0 when it took them.
 	 */
 	private setShadowQuality(): number {
 		const { governor } = this;
@@ -4142,6 +4145,7 @@ export class SketchRunner {
 			governor.filter < this.shadowFilter
 				? Math.min(this.softShadows, FEWEST_SOFT_SAMPLES)
 				: this.softShadows,
+			this.keepStill,
 		);
 	}
 

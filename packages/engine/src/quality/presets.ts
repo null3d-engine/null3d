@@ -142,6 +142,15 @@ export const QUALITY_SETTINGS = {
 		changes: 'live',
 		values: 'flag',
 	},
+	// Whether each shadow cascade keeps the casters that never move in a map of their own, which it
+	// copies before it draws the others. The map takes as much memory as the shadow map, so phones
+	// and tablets on the two lower presets keep none. WebGL2 cannot copy depth, so the setting does
+	// nothing there.
+	keepStillShadows: {
+		presets: [false, false, true, true],
+		changes: 'live',
+		values: 'flag',
+	},
 	// How often a far character's pose updates: once in this many frames. A sketch reads it and
 	// gives it to `animator.setUpdateInterval`, which holds out a character near the camera at 1.
 	// The job workers then sample, blend and compose a far crowd less often, which is the saving:
@@ -576,6 +585,15 @@ export interface QualitySettings {
 	 * grows. Every preset turns it on. It changes during play.
 	 */
 	followMovingCasters: boolean;
+	/**
+	 * True when each shadow cascade keeps the casters that never move in a map of their own. A
+	 * cascade that draws copies that map and draws only the moving casters over it, so a scene of
+	 * many still casters draws its shadows for less GPU time. The map takes as much GPU memory as
+	 * the shadow map. A cascade draws its still casters again when the light turns, when one of
+	 * them changes, and at intervals while the camera moves. It has no effect on WebGL2. High and
+	 * Ultra turn it on. It changes during play.
+	 */
+	keepStillShadows: boolean;
 	/**
 	 * How often a far character's pose updates: once in this many frames, from 1 to 4. Give it to
 	 * `animator.setUpdateInterval` for the characters that the camera sees from far. Give 1 to the

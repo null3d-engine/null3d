@@ -1360,6 +1360,9 @@ pub struct MaterialTable {
     values_changed: Range<u32>,
     /// True when a map changed since its layer was last written.
     maps_changed: bool,
+    /// The ids whose mask or displacement a call changed since the last [`Self::drain_reshaped`],
+    /// in the order of the calls. A material that changes again right away is listed once.
+    reshaped: Vec<u32>,
     /// The live materials whose light the subsurface blur spreads.
     scattering: u32,
     /// The live materials that keep their color as the display shows it.
@@ -1419,6 +1422,7 @@ impl MaterialTable {
             changed: 0..0,
             values_changed: 0..0,
             maps_changed: false,
+            reshaped: Vec::new(),
             scattering: 0,
             unmapped: 0,
         }
@@ -1821,13 +1825,28 @@ impl MaterialTable {
             return Err(MaterialError::Unknown(id));
         }
         let start = id as usize * MATERIAL_FLOATS + at;
-        let row = self.rows.get_mut(start..start + values.len());
-        row.ok_or(MaterialError::Unknown(id))?
-            .copy_from_slice(values);
-        self.mark_row(id);
         // The displacement map holds the normal map's slot, and its vertex stage reads that map's
         // transform from a copy in the custom values, which both stages read on both GPU paths.
         let normal = param::map_uv(MapSlot::Normal as usize);
+        let row =
+            (self.rows.get_mut(start..start + values.len())).ok_or(MaterialError::Unknown(id))?;
+        // A mask cuts by the base color's alpha, and a displacement map moves vertices by its texels.
+        let shapes = |at: usize| {
+            let row = |first: usize| (first..first + 3).contains(&at);
+            at == param::OPACITY
+                || at == param::ALPHA_CUTOFF
+                || row(param::UV_U)
+                || row(param::UV_V)
+                || row(normal)
+                || row(normal + 4)
+        };
+        let mut pairs = row.iter().zip(values).enumerate();
+        let reshapes = pairs.any(|(k, (old, new))| old != new && shapes(at + k));
+        row.copy_from_slice(values);
+        self.mark_row(id);
+        if reshapes {
+            self.note_reshaped(id);
+        }
         let copy = match at {
             at if at == normal => Some(height::UV_U),
             at if at == normal + 4 => Some(height::UV_V),
@@ -2046,6 +2065,14 @@ impl MaterialTable {
         self.set_flags(id, bit, if second_uv { bit } else { 0 });
         self.mark_row(id);
         self.maps_changed = true;
+        self.note_reshaped(id);
+    }
+
+    /// Lists a material whose mask or displacement changed.
+    fn note_reshaped(&mut self, id: u32) {
+        if self.reshaped.last() != Some(&id) {
+            self.reshaped.push(id);
+        }
     }
 
     /// Puts a material's displacement map in its normal map's slot too, to bend the normals by its
@@ -2382,6 +2409,11 @@ impl MaterialTable {
                 }
             }
         }
+    }
+
+    /// The ids of the materials whose mask or displacement a call changed since the last call, once.
+    pub(crate) fn drain_reshaped(&mut self) -> impl Iterator<Item = u32> + '_ {
+        self.reshaped.drain(..)
     }
 
     /// The ids whose rows changed since the last call, once, or `None` when none did.

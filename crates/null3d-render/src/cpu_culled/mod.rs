@@ -3484,6 +3484,8 @@ impl FrameBuilder for CpuCulledRenderer {
                 .then(|| self.with_draw_index(cascades)),
             tiles: (self.tiles.shape().is_some())
                 .then(|| self.with_draw_index(shadow_tiles::TARGETS)),
+            // WebGL2 cannot copy the still casters' depth into the shadow map.
+            keeps_still: false,
         };
         let outlines = self.settings.outline().is_some();
         let scatters = self.settings.holds_scattering();

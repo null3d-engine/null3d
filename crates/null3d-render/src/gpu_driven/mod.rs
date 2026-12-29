@@ -208,6 +208,7 @@ use crate::single_layer::SingleIds;
 use crate::skinning::SkinningMode;
 use crate::sorted::{SkinnedPipeline, SortedLayout, SortedRows};
 use crate::ssr::SsrIds;
+use crate::still_shadows::StillMaps;
 use crate::subsurface::SubsurfaceIds;
 use crate::sun_reach::{SunReachIds, SunReachPass};
 use crate::taa::TaaIds;
@@ -2047,6 +2048,8 @@ impl GpuDrivenRenderer {
         } else {
             self.casters.clear();
         }
+        let shapes = self.casters.still_shapes.iter().copied();
+        self.settings.still_shadows_mut().set_shapes(shapes);
         self.skinning.asked();
         self.layouts_shadowed = passes;
         // The outlined layout holds buckets only while outlines are on.
@@ -2218,6 +2221,9 @@ impl GpuDrivenRenderer {
             self.config.direct_draws &= self.settings.feature_instances().is_empty();
         }
         let parity = input.parity();
+        // The direct path records its draws in each pass, with one set of counts for all of them.
+        let able = !self.config.direct_draws;
+        self.settings.still_shadows_mut().set_able(able);
         let shadow = self.settings.shadow_frame(input);
         let camera = self.settings.view_frame(
             ViewId::CAMERA,
@@ -2253,6 +2259,7 @@ impl GpuDrivenRenderer {
                 .shape()
                 .is_some()
                 .then_some(shadow_tiles::TARGETS),
+            keeps_still: shadow.is_some_and(|shadow| shadow.keeps_still),
         };
         let shadows = passes.any();
         let wanted = LayoutWanted {
@@ -3344,12 +3351,18 @@ impl GpuDrivenRenderer {
             self.clusters
                 .apply(list, view, clusters_recreated || culled_made, binding_bytes)?;
             let (casters, meshes) = (&self.casters, &self.meshes);
-            let (targets, kind) = if view.tile_index().is_some() {
-                (shadow_tiles::TARGETS, Bundle::Tile)
+            let cascade = self.settings.cascade_depth().targets();
+            let kept = shadow.is_some_and(|shadow| shadow.keeps_still);
+            let (targets, kinds): (_, &[Bundle]) = if view.tile_index().is_some() {
+                (shadow_tiles::TARGETS, &[Bundle::Tile])
+            } else if kept {
+                (cascade, &[Bundle::StillCasters, Bundle::MovingCasters])
             } else {
-                (self.settings.cascade_depth().targets(), Bundle::Opaque)
+                (cascade, &[Bundle::Opaque])
             };
-            opaque::record_bundle(list, view, casters, meshes, targets, kind, 0, &|_| false)?;
+            for &kind in kinds {
+                opaque::record_bundle(list, view, casters, meshes, targets, kind, 0, &|_| false)?;
+            }
         }
         let changed = motion_on.then_some(self.motion.changed_matrices());
         // The scene's layout holds no blended object, which can still cast and take an outline.
@@ -3930,9 +3943,16 @@ impl GpuDrivenRenderer {
         };
         let cloud_views = self.graph.cloud_views();
         let history_of = |view: ViewId| cloud_views.iter().position(|&kept| kept == Some(view));
+        let still = shadow.map_or(StillMaps::default(), |shadow| shadow.still);
+        let in_mask = |mask: u32, view: ViewId| {
+            (view.cascade_index()).is_some_and(|cascade| mask & (1 << cascade) != 0)
+        };
+        let redraws_still = |view: ViewId| in_mask(still.redrawn, view);
+        let keeps_still = shadow.is_some_and(|shadow| shadow.keeps_still);
         // A cascade or a tile that does not draw keeps its depth: its render pass is left out.
         let skips = |role: Role| match role {
             Role::Shadow(view) => !drawn(view),
+            Role::StillShadow(view) => !redraws_still(view),
             Role::Occluders(_) => !occluding,
             Role::Pick | Role::PickResolve => pick_frame.is_none(),
             Role::Clouds(step) => !background.clouds_march(usize::from(step / 2)),
@@ -4025,6 +4045,19 @@ impl GpuDrivenRenderer {
                 }
                 Role::Occluders(view) if drawn(view) => {
                     opaque::record(list, view, Bundle::Occluders)
+                }
+                Role::StillShadow(view) if redraws_still(view) => {
+                    opaque::record(list, view, Bundle::StillCasters)
+                }
+                // The copy of the still casters is in the layer already, or this pass draws them.
+                Role::Shadow(view) if keeps_still && view.cascade_index().is_some() => {
+                    if drawn(view) && !in_mask(still.copied, view) {
+                        opaque::record(list, view, Bundle::StillCasters)?;
+                    }
+                    if drawn(view) {
+                        opaque::record(list, view, Bundle::MovingCasters)?;
+                    }
+                    Ok(())
                 }
                 Role::Opaque(view) | Role::Shadow(view) if drawn(view) => {
                     let backdrop = settings.draws_background(view);
@@ -4296,6 +4329,11 @@ impl GpuDrivenRenderer {
             created_pipelines,
             input.pipelines_built,
             input.draws,
+        );
+        self.settings.still_shadows_mut().finish(
+            input.frame,
+            created_pipelines,
+            input.pipelines_built,
         );
         Ok(upload_everything)
     }
