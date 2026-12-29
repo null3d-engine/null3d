@@ -10,6 +10,7 @@ import { DeviceLossState, deviceLossText, GpuLostError, refusalText } from '../.
 import { DEV } from '../../shared/dev';
 import { ImageTable } from '../../shared/images';
 import type { LeftOutPart } from '../../shared/left-out';
+import type { MemoryViews } from '../../shared/memory-views';
 import { DROP_COUNTED_LABEL } from '../../shared/metrics';
 import { AheadCreations, AheadWaits } from '../ahead-waits';
 import { BuildQueue, buildsAtOnce, type Turn } from '../build-queue';
@@ -2384,6 +2385,11 @@ export class WebGPUBackend {
 				? refusedText(name, reason)
 				: `a pipeline failed to build, ${name}: ${reason}`,
 		};
+	}
+
+	/** Has `views` tell the joined writes when the memory grows, as they keep views of it. */
+	watchMemory(views: MemoryViews): void {
+		this.joined.watchMemory(views);
 	}
 
 	/**

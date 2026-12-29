@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'bun:test';
+import { MemoryViews } from '../../shared/memory-views';
 import {
+	CELL_BYTES,
 	JOINED_BUFFER_BYTES,
 	JOINED_IDLE_MS,
 	JOINED_WRITE_BYTES,
@@ -44,7 +46,136 @@ function join(count: number, piece: number, offset: number) {
 	return { writes, expected };
 }
 
+/** A queue that takes each write in no time and keeps nothing. */
+const silentQueue = { writeBuffer() {} } as unknown as GPUQueue;
+
+/** Sends the pieces that start at `sources`, each `piece` bytes long, as one joined run. */
+function sendJoined(
+	joined: JoinedWrites,
+	memory: ArrayBufferLike,
+	sources: readonly number[],
+	piece: number,
+	queue = silentQueue,
+) {
+	do {
+		joined.begin({} as GPUBuffer, 0, sources.length * piece);
+		for (const source of sources) joined.add(queue, memory, source, piece);
+	} while (!joined.joins);
+}
+
+/** The arrays that `joined` keeps over `buffer`, in its properties and in its lists. */
+const viewsOf = (joined: JoinedWrites, buffer: ArrayBufferLike) =>
+	Object.values(joined)
+		.flatMap((value) => (value instanceof Map ? [...value.values()] : [value]))
+		.filter((value) => value === buffer || (ArrayBuffer.isView(value) && value.buffer === buffer));
+
 describe('JoinedWrites', () => {
+	it('copies pieces of any length from any place in order', () => {
+		const memory = new ArrayBuffer(32 * CELL_BYTES);
+		const bytes = new Uint8Array(memory);
+		for (let i = 0; i < bytes.length; i++) bytes[i] = (i * 7 + (i >> 9)) & 0xff;
+		// Shorter and longer than a cell, at its edges, over them, and at the memory's own ends.
+		const places = [
+			[0, CELL_BYTES],
+			[bytes.length - 8, 8],
+			[5 * CELL_BYTES - 4, 8],
+			[3 * CELL_BYTES + 12, 100],
+			[7 * CELL_BYTES, 3 * CELL_BYTES],
+			[2 * CELL_BYTES - 12, 4 * CELL_BYTES + 4],
+			[bytes.length - CELL_BYTES - 4, CELL_BYTES + 4],
+			[9 * CELL_BYTES + 4, CELL_BYTES - 4],
+		] as const;
+		const list = Array.from({ length: 160 }, (_, k) => places[(k * 3) % 8] as (typeof places)[0]);
+		const expected = Buffer.concat(list.map(([at, size]) => bytes.subarray(at, at + size)));
+		expect(expected.length).toBeGreaterThan(2 * JOINED_WRITE_BYTES);
+		const { queue, writes } = recordingQueue();
+		const joined = new JoinedWrites(() => {});
+		joined.begin({} as GPUBuffer, 0, expected.length);
+		for (const [at, size] of list) joined.add(queue, memory, at, size);
+		expect(writes.length).toBeGreaterThan(1);
+		expect(Buffer.concat(writes.map((write) => write.bytes)).equals(expected)).toBe(true);
+	});
+
+	it('makes no view, keeps no fraction and rarely reads the clock in runs that repeat', () => {
+		const piece = 256 * 1024;
+		const count = 20;
+		// Blocks of the core's arena, each behind the few bytes that the heap keeps before it.
+		const memory = new ArrayBuffer((count + 1) * (piece + 16));
+		let reads = 0;
+		const joined = new JoinedWrites(
+			() => {},
+			() => ++reads * 0.37,
+		);
+		/** A frame whose first piece starts `first` bytes into its block, so the writes split anew. */
+		const frame = (first: number) => {
+			joined.begin({} as GPUBuffer, 0, count * piece - first);
+			for (let k = 0; k < count; k++) {
+				const cut = k === 0 ? first : 0;
+				joined.add(silentQueue, memory, 16 + k * (piece + 16) + cut, piece - cut);
+			}
+		};
+		for (let k = 0; k < 2 * TRY_EVERY; k++) frame(0);
+		reads = 0;
+		const Plain = globalThis.Uint8Array;
+		let made = 0;
+		globalThis.Uint8Array = new Proxy(Plain, {
+			construct(type, args) {
+				made++;
+				return Reflect.construct(type, args);
+			},
+		});
+		try {
+			for (let k = 0; k < 4 * TRY_EVERY; k++) frame(k * 20);
+		} finally {
+			globalThis.Uint8Array = Plain;
+		}
+		expect(made).toBe(0);
+		// Two runs in each TRY_EVERY take a reading at their start and one at their end.
+		expect(reads).toBe(4 * 2 * 2);
+		const numbers = Object.entries(joined).filter(([, value]) => typeof value === 'number');
+		expect(numbers.length).toBeGreaterThan(0);
+		expect(numbers.filter(([, value]) => !Number.isInteger(value))).toEqual([]);
+	});
+
+	it('drops its views of the memory when it grows, and with the joining buffer', () => {
+		const memory = new WebAssembly.Memory({ initial: 80, maximum: 100, shared: true });
+		const views = new MemoryViews(memory);
+		const due: (() => void)[] = [];
+		const joined = new JoinedWrites(
+			(callback) => due.push(callback),
+			() => 0,
+		);
+		joined.watchMemory(views);
+		const piece = JOINED_WRITE_BYTES / 4;
+		const sources = [0, 1, 2, 3].map((k) => 64 + k * piece);
+		const old = views.heap(Uint8Array).buffer;
+		sendJoined(joined, old, sources, piece);
+		expect(viewsOf(joined, old).length).toBeGreaterThan(1);
+		memory.grow(4);
+		// The replay's own read of the memory sees the growth.
+		const { buffer } = views.heap(Uint8Array);
+		expect(viewsOf(joined, old)).toEqual([]);
+		const { queue, writes } = recordingQueue();
+		views.heap(Uint8Array).fill(9);
+		sendJoined(joined, buffer, sources, piece, queue);
+		expect(writes[0]?.bytes.every((byte) => byte === 9)).toBe(true);
+		expect(viewsOf(joined, buffer).length).toBeGreaterThan(1);
+		while (joined.heldBytes > 0) due.shift()?.();
+		expect(viewsOf(joined, buffer)).toEqual([]);
+	});
+
+	it('reads the memory that a call gives, though nobody told of a growth', () => {
+		const joined = new JoinedWrites(() => {});
+		const source = [0];
+		const first = new ArrayBuffer(JOINED_WRITE_BYTES);
+		sendJoined(joined, first, source, JOINED_WRITE_BYTES);
+		const second = new Uint8Array(JOINED_WRITE_BYTES).fill(5);
+		const { queue, writes } = recordingQueue();
+		sendJoined(joined, second.buffer, source, JOINED_WRITE_BYTES, queue);
+		expect(writes.at(-1)?.bytes).toEqual(second);
+		expect(viewsOf(joined, first)).toEqual([]);
+	});
+
 	it('sends a run of the shortest joined length as one write of the pieces in order', () => {
 		const piece = 256 * 1024;
 		const { writes, expected } = join(JOINED_WRITE_BYTES / piece, piece, 1024);

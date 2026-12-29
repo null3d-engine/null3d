@@ -4,7 +4,7 @@ import * as G from '../../generated/gpu';
 import type { DeviceShaders, FirstUseShaders } from '../../generated/shaders';
 import { GpuLostError } from '../../render/loss';
 import { type CustomShader, ImageTable, SUN_JOIN_PRELOAD } from '../../shared/images';
-import { MemoryViews } from '../../shared/memory-views';
+import { MemoryViews, type ViewHolder } from '../../shared/memory-views';
 import { buildsAtOnce } from '../build-queue';
 import type { DeviceShaderSet } from '../device-shaders';
 import { JOINED_SHADER } from '../effect-join';
@@ -1976,7 +1976,12 @@ describe('WebGPUBackend', () => {
 				(_, k) =>
 					[G.OP_WRITE_BUFFER, 1, first + k * piece, k * piece, piece] as [number, ...number[]],
 			);
-		const memory = new ArrayBuffer(STAGING_MAX_BYTES + piece);
+		const views = new MemoryViews(new WebAssembly.Memory({ initial: 80, maximum: 100 }));
+		const holders: ViewHolder[] = [];
+		views.holdViews = (holder) => holders.push(holder);
+		backend.watchMemory(views);
+		expect(holders).toHaveLength(1);
+		const memory = views.heap(Uint8Array).buffer;
 		const make: [number, ...number[]] = [
 			G.OP_CREATE_BUFFER,
 			1,
