@@ -656,6 +656,8 @@ export const MEMORY_COST_DROPPED_MESH_LEVELS = 0;
 export const MEMORY_COST_SHADOWS = 1;
 export const MEMORY_COST_SHADOWS_WANTED = 2;
 export const MEMORY_COST_GEOMETRY_ROOM = 3;
+export const MEMORY_COST_GEOMETRY_WANTED = 4;
+export const MEMORY_COST_TEXTURES_WANTED = 5;
 
 export const SHAPE_BOX = 0;
 export const SHAPE_SPHERE = 1;

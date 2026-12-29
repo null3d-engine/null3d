@@ -319,18 +319,26 @@ A cap below the preset's own also [stops the render scale](#a-floor-in-css-pixel
 
 ### Shadow memory
 
-The shadow settings set the GPU memory that shadows take. The shadow map stores 2 bytes per texel. The atlas stores 4: the tiles of spot and point lights, and the sun's hero tile. The table gives the memory with every tile in use.
+The shadow settings set the GPU memory that shadows take. The shadow map stores 2 bytes per texel. The atlas stores 4: the tiles of spot and point lights, and the sun's hero tile. The table gives the memory with every tile in use, and the preset's [limit](#fixed-limits) on both together.
 
-| Preset | Shadow map | Shadow atlas | Both | Atlas with a hero |
+| Preset | Shadow map | Shadow atlas | Both | Limit |
 | --- | --- | --- | --- | --- |
-| Low | 4 MiB | 4 MiB | 8 MiB | 20 MiB |
-| Medium | 24 MiB | 8 MiB | 32 MiB | 144 MiB |
-| High | 24 MiB | 64 MiB | 88 MiB | 272 MiB |
-| Ultra | 128 MiB | 96 MiB | 224 MiB | 1,536 MiB, refused |
+| Low | 4 MiB | 4 MiB | 8 MiB | 16 MiB |
+| Medium | 24 MiB | 8 MiB | 32 MiB | 72 MiB |
+| High | 24 MiB | 64 MiB | 88 MiB | 96 MiB |
+| Ultra | 128 MiB | 96 MiB | 224 MiB | None |
 
 The shadow map takes its memory once the directional light casts shadows. The atlas takes its own once a spot or point light casts. While the sun names a [hero shadow](shadows.md#a-hero-shadow), the atlas has one more layer.
 
-Every layer then takes the size of the preset's `heroTileSize`: 1,024 texels on Low, 2,048 on Medium and High, and 4,096 on Ultra. An atlas above 1 GiB fails with [E1501](../errors/E1501.md). So on Ultra, a hero leaves room for 15 light tiles at most. [Shadows](shadows.md#what-shadows-cost) gives the cost of each.
+Every layer then takes the size of the preset's `heroTileSize`: 1,024 texels on Low, 2,048 on Medium and High, and 4,096 on Ultra. So a hero with several lamps passes the preset's limit, and the engine halves the side of every tile, the hero's included. A spot light takes one tile and a point light six.
+
+| Preset | The hero keeps its size with | Hero tile with every light tile in use |
+| --- | --- | --- |
+| Low | 2 light tiles | 512 texels |
+| Medium | 2 light tiles | 1,024 texels |
+| High | 3 light tiles | 1,024 texels |
+
+On Ultra, an atlas above 1 GiB fails with [E1501](../errors/E1501.md), so a hero leaves room for 15 light tiles at most. [Shadows](shadows.md#what-shadows-cost) gives the cost of each.
 
 ### Texture filtering and uploads
 
@@ -338,7 +346,7 @@ The anisotropic filtering cap limits the `anisotropy` option of every texture, s
 
 ### Fixed limits
 
-Low, Medium and High each hold four fixed limits, the same in every scene: the GPU memory of textures, of meshes and of shadow maps, and the pixels of the canvas. A page and a sketch can ask for less, never for more. Ultra has no such limit on desktops, so a scene that needs more names Ultra. [Hard limits on each device](#hard-limits-on-each-device) gives the numbers.
+Low, Medium and High each hold four fixed limits, the same in every scene: the GPU memory of textures, of meshes and of shadow maps, and the pixels of the canvas. A page and a sketch can ask for less, never for more. Ultra has no such limit on desktops, so a scene that needs more names Ultra. [Hard limits on each device](#hard-limits-on-each-device) gives the numbers. The limits count for each engine, so two engines on one page each get the whole limit.
 
 A scene that passes a limit draws at a lower quality, and nothing disappears:
 
@@ -349,7 +357,7 @@ A scene that passes a limit draws at a lower quality, and nothing disappears:
 | Shadow map memory | `shadowMemoryMiB` | The shadow map, or the atlas of spot and point lights, draws at half its side or less |
 | Canvas pixels | `maxPixels` | The canvas keeps its shape and size on the page, and draws at a lower pixel ratio |
 
-A finest level that the geometry limit dropped comes back once room returns. A dropped level stays in the engine's own memory meanwhile. So the limit frees GPU memory, and not WebAssembly memory. A finer level that a model [downloads later](../api/assets.md) waits for room first.
+A finest level that the geometry limit dropped comes back once room returns. The engine keeps the mesh's whole data in its own memory meanwhile. So the limit frees GPU memory, and not WebAssembly memory. A finer level that a model [downloads later](../api/assets.md) waits for room first.
 
 Some content cannot shrink. It is a mesh without levels of detail, with morph targets, with a cluster tree or with vertices that the sketch rewrites, and a texture that the sketch made from an image or from data. It goes over the limit and still draws. A development build then warns once for each limit, and names the largest such meshes or textures.
 
@@ -481,7 +489,7 @@ The engine sets these limits. A page can lower the first four, and can change th
 | --- | --- | --- | --- | --- |
 | Texture memory | 256 MiB | 512 MiB | 1,024 MiB | None |
 | Geometry memory | 128 MiB | 256 MiB | 512 MiB | None |
-| Shadow map memory | 16 MiB | 48 MiB | 96 MiB | None |
+| Shadow map memory | 16 MiB | 72 MiB | 96 MiB | None |
 | Canvas pixels | 2560 x 1440 | 3840 x 2160 | 6016 x 3384 | None |
 | Texel bytes that one frame uploads | 2 MiB | 4 MiB | 8 MiB | 16 MiB |
 | Engine memory maximum | 1,024 MiB | 1,024 MiB | 1,024 MiB | 1,024 MiB |

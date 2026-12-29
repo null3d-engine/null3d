@@ -48,6 +48,7 @@ pub struct ShadowFit {
 }
 
 /// The sides at which the sun's cascades and the atlas fit `limit` bytes, or 0 for no limit.
+#[optimize(size)]
 pub fn fit(sun: ShadowMaps, atlas: ShadowMaps, limit: u64) -> ShadowFit {
     let wanted = sun.bytes() + atlas.bytes();
     let (mut sun, mut atlas) = (sun, atlas);

@@ -628,11 +628,6 @@ export interface CoreGlue extends CoreErrors {
 	/** A figure of the memory that has a limit: one of the `MEMORY_COST_*` codes. */
 	memoryCost(figure: number): number;
 	/**
-	 * The mesh in place `rank` among those that the geometry memory limit cannot make smaller, the
-	 * largest first, or 0 past the last one.
-	 */
-	largestFixedMesh(rank: number): number;
-	/**
 	 * A material with a linear color and opacity. `shading` is one of the `SHADING_*` codes, and
 	 * `features` holds `MATERIAL_FEATURE_*` bits, fixed from then on, as is the depth bias: three.js's
 	 * polygon offset units and factor. `swayDistance` is the distance from the camera out to which a
@@ -1764,7 +1759,6 @@ const REQUIRED_FUNCTIONS: readonly (keyof CoreGlue)[] = [
 	'meshMemoryBytes',
 	'setMemoryLimit',
 	'memoryCost',
-	'largestFixedMesh',
 	'createMaterial',
 	'setMaterialValue',
 	'setMaterialValues',

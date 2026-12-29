@@ -3212,6 +3212,10 @@ pub fn memory_cost(field: u32) -> f64 {
             }
             constants::memory_cost::SHADOWS => settings.shadow_fit().bytes as f64,
             constants::memory_cost::SHADOWS_WANTED => settings.shadow_fit().wanted as f64,
+            constants::memory_cost::GEOMETRY_WANTED => {
+                (settings.meshes().wanted_bytes() + e.renderer.mesh_bytes_beside()) as f64
+            }
+            constants::memory_cost::TEXTURES_WANTED => settings.textures().memory_wanted() as f64,
             _ => match e.renderer.mesh_room() {
                 Some(bytes) => bytes as f64,
                 None => f64::INFINITY,
@@ -3220,17 +3224,6 @@ pub fn memory_cost(field: u32) -> f64 {
         0
     });
     figure
-}
-
-/// The mesh, counting from 1, in place `rank` among those that the geometry limit cannot make
-/// smaller, the largest first, or 0 past the last one. Only a warning asks.
-#[wasm_bindgen(js_name = largestFixedMesh)]
-pub fn largest_fixed_mesh(rank: u32) -> u32 {
-    value_with_engine(|e| {
-        let settings = e.renderer.settings();
-        let fixed = settings.meshes().largest_fixed(&settings.level_chains());
-        Ok(fixed.get(rank as usize).map_or(0, |&(_, id)| id + 1))
-    })
 }
 
 /// Gives the ids of removed meshes to later meshes, but those that a created object or a live
@@ -7889,5 +7882,113 @@ mod tests {
         assert_eq!(moves(), start + 2);
         enable_overrides(&mut animations).unwrap();
         assert_eq!(moves(), start + 2);
+    }
+
+    /// A call that names a mesh's own vertices, triangles or levels needs them all, so it takes
+    /// back what the geometry limit dropped, also where the call then refuses its arguments.
+    #[test]
+    fn a_frame_drops_the_levels_past_the_limit_and_each_call_that_needs_them_gives_them_back() {
+        // The engine is one for the process, so this test alone starts one.
+        let webgl2 = !cfg!(feature = "webgpu");
+        let started = init_engine(
+            0,
+            100,
+            100,
+            100,
+            1 << 27,
+            webgl2,
+            0,
+            4096,
+            0,
+            false,
+            0,
+            false,
+            false,
+            false,
+            0,
+            false,
+            0,
+            false,
+            false,
+            false,
+            false,
+            32,
+        );
+        // The engine's own hook prints a panic in the page, which this test has not.
+        drop(std::panic::take_hook());
+        assert_eq!(started, 0, "{:?}", LAST_ERROR.with(Cell::get));
+        let mut mesh = 0;
+        with_engine(|e| {
+            let row = 33;
+            let grid = |step: usize| {
+                let mut indices: Vec<u32> = Vec::new();
+                for at in (0..32 * 32).filter(|at| (at % 32 + at / 32 * 32) % step == 0) {
+                    let (x, y) = (at % 32, at / 32);
+                    if y % step == 0 {
+                        let corner = |x: usize, y: usize| (y * row + x) as u32;
+                        let (a, b) = (corner(x, y), corner(x + step, y));
+                        let (c, d) = (corner(x, y + step), corner(x + step, y + step));
+                        indices.extend([a, b, d, a, d, c]);
+                    }
+                }
+                indices
+            };
+            let positions: Vec<f32> = (0..row * row)
+                .flat_map(|at| [(at % row) as f32, (at / row) as f32, 0.0])
+                .collect();
+            let indices = grid(1);
+            let arrays = MeshArrays {
+                positions: (&positions[..]).into(),
+                indices: Some(&indices),
+                compute_normals: true,
+                ..MeshArrays::default()
+            };
+            let geometry = from_arrays(&arrays, &JobSystem::new(0)).unwrap();
+            let settings = e.renderer.settings_mut();
+            let base = settings.meshes_mut().add(&geometry).unwrap();
+            let level = settings.meshes_mut().add_level(base, &grid(2)).unwrap();
+            settings
+                .set_mesh_levels(base + 1, &[level + 1], &[0.01], &[Switch::Error], &[0], 0)
+                .unwrap();
+            mesh = base + 1;
+            0
+        });
+        let dropped = || memory_cost(constants::memory_cost::DROPPED_MESH_LEVELS);
+        assert_eq!(begin_frame(1, 16, 16_000, false), 0);
+        assert_eq!(dropped(), 0.0);
+        let calls: [(&str, &dyn Fn(u32) -> u32); 12] = [
+            ("createLevelMesh", &|mesh| create_level_mesh(mesh, 3)),
+            ("createSplitLevel", &|mesh| {
+                create_split_level(mesh, 0, 0, 3)
+            }),
+            ("meshPlanningPart", &|mesh| mesh_planning_part(mesh, 0)),
+            ("replaceMeshIndices", &|mesh| replace_mesh_indices(mesh, 3)),
+            ("setMeshPieces", &|mesh| set_mesh_pieces(mesh, 1, 0)),
+            ("setMeshPieceList", &|mesh| {
+                set_mesh_piece_list(mesh, 1, 0, 3)
+            }),
+            ("setMeshBvh", &|mesh| set_mesh_bvh(mesh, 64)),
+            ("setMeshPatches", &|mesh| set_mesh_patches(mesh, 1, 3, 0)),
+            ("appendMeshPatches", &|mesh| append_mesh_patches(mesh, 1, 3)),
+            ("updateVertices", &|mesh| update_vertices(mesh, 0, 3, 0, 1)),
+            ("setMeshLevels", &|mesh| set_mesh_levels(mesh, 99, 0)),
+            ("setMeshCards", &|mesh| set_mesh_cards(mesh)),
+        ];
+        let mut frame = 1;
+        set_memory_limit(constants::memory_limit::GEOMETRY, 1);
+        for (name, call) in calls {
+            // The first frame packs the pages over what the call before left.
+            for _ in 0..2 {
+                frame += 1;
+                assert_eq!(begin_frame(frame, 16, 16_000, false), 0);
+            }
+            assert_eq!(dropped(), 1.0, "the frames before {name}");
+            with_engine(|e| {
+                e.staging.clear();
+                0
+            });
+            call(mesh);
+            assert_eq!(dropped(), 0.0, "after {name}");
+        }
     }
 }

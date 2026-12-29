@@ -906,6 +906,8 @@ interface Reload {
  * @category api/textures
  */
 export class Textures {
+	/** The setting `textureMemoryMiB` in KiB, or 0 for no limit. */
+	private memoryKiB = 0;
 	/** The function that loads each texture from a file again, by the texture's handle. */
 	private readonly reloaders = new Map<number, TextureFile>();
 	/** How each texture that can make its texels again does so after a GPU loss. */
@@ -2315,10 +2317,14 @@ export class Textures {
 	/**
 	 * @internal Sets the GPU bytes that textures may take, rounded up to whole KiB, in place of the
 	 * quality setting's value until the sketch changes the setting or the preset. Tests take budgets
-	 * below the setting's range.
+	 * below the setting's range. A value above the setting's counts as the setting's.
 	 */
 	setMemoryBudget(bytes: number): void {
-		this.core.glue.setTextureOption(TEXTURE_OPTION_MEMORY_BUDGET_KIB, Math.ceil(bytes / 1024));
+		const kib = Math.max(1, Math.ceil(bytes / 1024));
+		this.core.glue.setTextureOption(
+			TEXTURE_OPTION_MEMORY_BUDGET_KIB,
+			this.memoryKiB === 0 ? kib : Math.min(kib, this.memoryKiB),
+		);
 		this.ownMemory();
 	}
 
@@ -2342,8 +2348,10 @@ export class Textures {
 			glue.setTextureOption(TEXTURE_OPTION_UPLOAD_BUDGET, settings.uploadBytesPerFrame);
 		if (names.includes('maxAnisotropy'))
 			glue.setTextureOption(TEXTURE_OPTION_MAX_ANISOTROPY, settings.maxAnisotropy);
-		if (names.includes('textureMemoryMiB'))
-			glue.setTextureOption(TEXTURE_OPTION_MEMORY_BUDGET_KIB, limitKiB(settings.textureMemoryMiB));
+		if (names.includes('textureMemoryMiB')) {
+			this.memoryKiB = limitKiB(settings.textureMemoryMiB);
+			glue.setTextureOption(TEXTURE_OPTION_MEMORY_BUDGET_KIB, this.memoryKiB);
+		}
 	}
 }
 

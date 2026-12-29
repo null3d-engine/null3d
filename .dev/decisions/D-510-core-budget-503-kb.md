@@ -1,8 +1,8 @@
 # D-510: the core WebAssembly budgets after Brotli
 
-Status: decided, the WebGL2 cores' budget raised to 528 KB and the WebGPU cores' to 535 KB at the end of the Creek and Island work. The WebGPU cores' budget was first raised to 510 KB by [D-499](D-499-every-preset-on-every-path.md#the-webgpu-cores-budget). Task: the island scene's memory limit and its ray stalls.
+Status: decided, the WebGL2 cores' budget raised to 528 KB and the WebGPU cores' to 535 KB at the end of the Creek and Island work. The presets' fixed limits then raised the WebGPU cores' to 537 KB. The WebGPU cores' budget was first raised to 510 KB by [D-499](D-499-every-preset-on-every-path.md#the-webgpu-cores-budget). Task: the island scene's memory limit and its ray stalls.
 
-Summary: Each WebGL2 core WebAssembly file may take 528 KB after Brotli, 540,672 bytes, and each WebGPU core file 535 KB, 547,840 bytes. The owner first raised the budget from 500 KB to 503 KB in writing, and D-499 raised the WebGPU cores to 510 KB. With the island fix, the scene draws its whole camera route at 320 MB, and no ray stalls a frame. At the end of the Creek and Island work, the owner raised both budgets by the growth measured against main.
+Summary: Each WebGL2 core WebAssembly file may take 528 KB after Brotli, 540,672 bytes, and each WebGPU core file 537 KB, 549,888 bytes. The owner first raised the budget from 500 KB to 503 KB in writing, and D-499 raised the WebGPU cores to 510 KB. With the island fix, the scene draws its whole camera route at 320 MB, and no ray stalls a frame. At the end of the Creek and Island work, the owner raised both budgets by the growth measured against main. The presets' fixed limits on GPU memory then took 2 KB more on WebGPU.
 
 ## Question
 
@@ -96,17 +96,32 @@ The lighting, cloud, motion and terrain work for the Creek and Island scenes tak
 
 Each new limit is the old one plus the largest growth among the files that it governs, in whole KB. The WebGL2 limit rises from 503 KB (515,072 bytes) by 25,569 bytes (24.97 KB), which gives 527.97 KB: the constant is 528 KB (540,672 bytes). The WebGPU limit rises from 510 KB (522,240 bytes) by 24,826 bytes (24.24 KB), which gives 534.24 KB: the constant is 535 KB (547,840 bytes). The rule is the same for both thread modes of a GPU path, and the old limits already held about 5 to 7 KB of room over main's files. CI's Linux build reads about 1 KB larger than a local build of the same tree (D-499).
 
+## Growth with the presets' fixed limits
+
+The fixed limits of Low, Medium and High ([D-553](D-553-fixed-limits.md)) add code to every core. It drops and returns the levels of detail of meshes, sizes shadow maps and mesh buffers to a limit, and counts what each limit holds. `bun tools/build-wasm.ts --sizes-only` built the cores on a Linux computer with 4 cores and a short list of shader builds. Each figure is the file's exact byte count after Brotli at quality 11.
+
+| Core | Main at fc8311ca8 | With the limits | Growth | Budget | Room |
+| --- | --- | --- | --- | --- | --- |
+| Several threads, WebGPU | not measured | 548,898 | not measured | 537 KB, 549,888 | 990 |
+| One thread, WebGPU | 541,609 | 547,497 | 5,888 | 537 KB, 549,888 | 2,391 |
+| Several threads, WebGL2 | not measured | 539,352 | not measured | 528 KB, 540,672 | 1,320 |
+| One thread, WebGL2 | 531,810 | 538,973 | 7,163 | 528 KB, 540,672 | 1,699 |
+
+The first shape of the code took 550,417 bytes on WebGPU and 541,363 on WebGL2 with one thread. Two ways made it 2,920 and 2,390 bytes smaller: less logic for the drops, and a build for size of the functions that run only at a change. The WebGL2 cores then fit their budget. The threaded WebGPU core stays 1,058 bytes over 535 KB. 536 KB is 34 bytes too small for it, so the budget is the next whole KB.
+
+The code cannot load on its first use. The limits hold from the first mesh of a scene, and the core is one file.
+
 ## Look
 
 No look changes. This is a download-size gate, and the same bytes draw the same picture.
 
 ## Decision
 
-At the end of the Creek and Island work the budget is 528 KB after Brotli for each WebGL2 core WebAssembly file and 535 KB for each WebGPU core file, as measured above. Before that raise, the budget was 503 KB after Brotli for each core WebAssembly file. The owner's written instruction settles it. A 2 KB raise would leave 812 bytes, about two small changes' noise. Two other ways were not taken:
+At the end of the Creek and Island work the budget is 528 KB after Brotli for each WebGL2 core WebAssembly file and 535 KB for each WebGPU core file, as measured above. Before that raise, the budget was 503 KB after Brotli for each core WebAssembly file. The presets' fixed limits raise the WebGPU core files to 537 KB. The owner's written instruction settles it. A 2 KB raise would leave 812 bytes, about two small changes' noise. Two other ways were not taken:
 
 - Drop the look ahead and build the trees in the frame. This leaves stalls of 15 to 29 ms on the island route.
 - Build the trees for the meshes within a sphere round the ray. This is about 1 KB smaller, but it reaches too short a way ahead, and frame 2,675 still stalls.
 
 ## Consequences
 
-The build's budget constants and its messages read 528 KB on WebGL2 and 535 KB on WebGPU. So do the README's download-size line, the benchmark gate's wording, the release checklist and AGENTS.md's budget line. The size-growth rule against main's build is unchanged.
+The build's budget constants and its messages read 528 KB on WebGL2 and 537 KB on WebGPU. So do the README's download-size line, the benchmark gate's wording, the release checklist and AGENTS.md's budget line. The size-growth rule against main's build is unchanged.

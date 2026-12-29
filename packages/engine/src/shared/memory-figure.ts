@@ -43,5 +43,12 @@ export const VolumeBytes = 15;
 export const Publishes = 16;
 /** How many times the thread that draws has published its GPU memory, as `Publishes` counts. */
 export const GpuPublishes = 17;
+/**
+ * The GPU bytes that the meshes would take without their limit, without the room that their buffers
+ * keep to grow.
+ */
+export const MeshWantedBytes = 18;
+/** The GPU bytes that the textures would take without their limit. */
+export const TextureWantedBytes = 19;
 /** The number of figures. */
-export const Count = 18;
+export const Count = 20;

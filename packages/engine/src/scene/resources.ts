@@ -1787,19 +1787,19 @@ export class Geometry {
 	}
 
 	/**
-	 * @internal The `count` largest meshes that the geometry memory limit cannot make smaller, each
-	 * described by an object that draws it. Only a development build's warning asks.
+	 * @internal The `count` meshes with the most vertices now among those that an object draws, each
+	 * described by that object. Only a development build's warning asks, once no mesh can drop
+	 * another level.
 	 */
-	largestFixed(count: number): string[] {
-		const { glue } = this.core;
+	largest(count: number): string[] {
 		const found: string[] = [];
-		for (let rank = 0; found.length < count; rank++) {
-			const id = glue.largestFixedMesh(rank);
-			if (id === 0) break;
-			const mesh = [...this.made].find((each) => each.live && each.id === id);
-			const user = mesh && this.users?.userOf(new Set([mesh]));
-			const vertices = glue.meshVertexCount(id).toLocaleString('en-US');
-			found.push(`${user ? `the mesh of ${user}` : 'a mesh'} (${vertices} vertices)`);
+		const vertices = (mesh: MeshGeometry) => this.core.glue.meshVertexCount(mesh.id);
+		const live = [...this.made].filter((mesh) => mesh.live);
+		for (const mesh of live.sort((a, b) => vertices(b) - vertices(a))) {
+			if (found.length === count) break;
+			const user = this.users?.userOf(new Set([mesh]));
+			if (user)
+				found.push(`the mesh of ${user} (${vertices(mesh).toLocaleString('en-US')} vertices)`);
 		}
 		return found;
 	}

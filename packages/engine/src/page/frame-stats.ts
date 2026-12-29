@@ -340,6 +340,11 @@ export interface TextureMemoryStats {
 export interface LimitedCost {
 	/** What the scene takes at the measurement's end. */
 	used: number;
+	/**
+	 * What the scene would take without the limit. The geometry figure leaves out the room that the
+	 * buffers keep to grow, which `used` counts, so it can be the smaller of the two.
+	 */
+	asked: number;
 	/** The most that it may take, or `Infinity` for no limit. */
 	limit: number;
 	/**
@@ -372,34 +377,37 @@ export interface LimitStats {
 }
 
 /**
- * The limited costs that the sketch thread published last, for `engine.measure`. `pixelsCut` says
- * whether the page's canvas draws at a lower ratio to stay within its pixel limit.
+ * The limited costs that the sketch thread published last, for `engine.measure`. `askedPixels` is
+ * what the page's canvas would hold without its pixel limit.
  */
-export function limitStats(metrics: ArrayBufferLike, pixelsCut: boolean): LimitStats {
+export function limitStats(metrics: ArrayBufferLike, askedPixels: number): LimitStats {
 	const figures = memoryFigures(metrics);
 	const figure = (at: number) => figures[at] as number;
-	const cost = (used: number, limit: number, cut: boolean): LimitedCost => ({
-		used: figure(used),
-		limit: figure(limit),
-		cut,
-	});
+	const shadows = {
+		used: figure(MemoryFigure.ShadowBytes),
+		asked: figure(MemoryFigure.ShadowWantedBytes),
+		limit: figure(MemoryFigure.ShadowLimitBytes),
+	};
+	const pixels = {
+		used: figure(MemoryFigure.Pixels),
+		asked: askedPixels,
+		limit: figure(MemoryFigure.PixelLimit),
+	};
 	return {
-		textures: cost(
-			MemoryFigure.TextureBytes,
-			MemoryFigure.TextureBudgetBytes,
-			figure(MemoryFigure.DroppedLevels) > 0,
-		),
-		geometry: cost(
-			MemoryFigure.MeshBytes,
-			MemoryFigure.MeshLimitBytes,
-			figure(MemoryFigure.DroppedMeshLevels) > 0,
-		),
-		shadows: cost(
-			MemoryFigure.ShadowBytes,
-			MemoryFigure.ShadowLimitBytes,
-			figure(MemoryFigure.ShadowWantedBytes) > figure(MemoryFigure.ShadowBytes),
-		),
-		pixels: cost(MemoryFigure.Pixels, MemoryFigure.PixelLimit, pixelsCut),
+		textures: {
+			used: figure(MemoryFigure.TextureBytes),
+			asked: figure(MemoryFigure.TextureWantedBytes),
+			limit: figure(MemoryFigure.TextureBudgetBytes),
+			cut: figure(MemoryFigure.DroppedLevels) > 0,
+		},
+		geometry: {
+			used: figure(MemoryFigure.MeshBytes),
+			asked: figure(MemoryFigure.MeshWantedBytes),
+			limit: figure(MemoryFigure.MeshLimitBytes),
+			cut: figure(MemoryFigure.DroppedMeshLevels) > 0,
+		},
+		shadows: { ...shadows, cut: shadows.asked > shadows.used },
+		pixels: { ...pixels, cut: pixels.asked > pixels.limit },
 	};
 }
 

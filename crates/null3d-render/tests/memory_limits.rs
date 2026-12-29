@@ -22,6 +22,8 @@ use null3d_render::frame::FrameBuilder;
 use null3d_render::geometry::Geometry;
 use null3d_render::gpu_driven::GpuDrivenRenderer;
 use null3d_render::materials::Shading;
+use null3d_render::meshes::{FRAME_BYTES, FRAME_STEPS};
+use null3d_render::morph::MorphTargets;
 use null3d_render::shadow_tiles::TileSettings;
 
 /// The layer that the mesh's object sits on, which nothing else in the test world uses.
@@ -49,10 +51,15 @@ impl Drawn for CpuCulledRenderer {
 
 /// The triangles that join every `step`th vertex of the mesh.
 fn squares(step: u32) -> Vec<u32> {
-    let row = SIDE + 1;
+    grid_indices(SIDE, step)
+}
+
+/// The triangles that join every `step`th vertex of a grid of `side` squares each way.
+fn grid_indices(side: u32, step: u32) -> Vec<u32> {
+    let row = side + 1;
     let mut indices = Vec::new();
-    for y in (0..SIDE).step_by(step as usize) {
-        for x in (0..SIDE).step_by(step as usize) {
+    for y in (0..side).step_by(step as usize) {
+        for x in (0..side).step_by(step as usize) {
             let (a, b) = (y * row + x, (y + step) * row + x);
             indices.extend_from_slice(&[a, a + step, b, b, a + step, b + step]);
         }
@@ -162,6 +169,19 @@ impl<B: Drawn> Scene<B> {
         4.0 - f64::from(hit.expect("the ray hits the mesh").distance)
     }
 
+    /// Draws frames until one changes no mesh and waits for none, and returns the meshes that
+    /// changed on the way.
+    fn settle(&mut self) -> Vec<u32> {
+        let mut changed = Vec::new();
+        loop {
+            let now = self.frame(false);
+            if now.is_empty() {
+                return changed;
+            }
+            changed.extend(now);
+        }
+    }
+
     fn triangles(&self) -> u32 {
         let meshes = self.world.renderer.settings().meshes();
         meshes.triangles(self.mesh).unwrap().count()
@@ -199,7 +219,9 @@ fn a_dropped_level_leaves_the_draws_the_shadows_and_the_raycasts<B: Drawn>(rende
     assert_eq!(scene.triangles(), coarse);
     assert_eq!(scene.world.renderer.tiles_drawn(), 1);
     assert!(scene.hit().abs() < 1e-4);
-    // The buffers stay within the limit, short of the step of their sizes.
+    // The next frame packs the pages over the data that the drop left. The buffers then stay
+    // within the limit, short of the step of their sizes.
+    scene.settle();
     let slack = 2 * 256 * scene.world.renderer.settings().meshes().pages().len() as u64;
     assert!(scene.world.renderer.mesh_gpu_bytes() <= limit + slack);
 
@@ -216,8 +238,12 @@ fn a_dropped_level_leaves_the_draws_the_shadows_and_the_raycasts<B: Drawn>(rende
     assert_eq!(scene.triangles(), whole);
     assert_eq!(scene.world.renderer.tiles_drawn(), 1);
     assert!((scene.hit() - 0.5).abs() < 1e-4);
+    scene.settle();
     assert!(scene.frame(false).is_empty());
     assert_eq!(scene.world.renderer.tiles_drawn(), 0);
+    assert_eq!(scene.triangles(), whole);
+    let pages = scene.world.renderer.settings().meshes().page_bytes();
+    assert_eq!(pages, bytes);
 }
 
 #[test]
@@ -240,7 +266,7 @@ fn a_dropped_mesh_restores_and_goes<B: Drawn>(renderer: B) {
     let mut scene = Scene::new(renderer);
     let bytes = scene.world.renderer.settings().meshes().page_bytes();
     scene.limit(bytes - 1);
-    scene.frame(false);
+    scene.settle();
     let restored = scene.world.renderer.restore_mesh(scene.mesh);
     assert!(restored.contains(&scene.mesh));
     assert_eq!(scene.triangles(), squares(1).len() as u32 / 3);
@@ -315,7 +341,9 @@ fn the_gpu_s_copy_follows_each_pass<B: Drawn>(renderer: B) {
         (bytes - 1, true),
         (bytes - 1, false),
     ];
-    for (limit, removes) in steps {
+    // A pass drops or restores a level in one frame, and packs the pages in the next.
+    let frames = steps.into_iter().flat_map(|step| [step, (step.0, false)]);
+    for (limit, removes) in frames {
         let meshes = world.renderer.settings_mut().meshes_mut();
         meshes.set_memory_limit(limit);
         if removes {
@@ -375,4 +403,202 @@ fn webgpu_the_gpu_s_copy_follows_each_pass() {
 #[test]
 fn webgl2_the_gpu_s_copy_follows_each_pass() {
     the_gpu_s_copy_follows_each_pass(CpuCulledRenderer::new(CpuCulledConfig::default()));
+}
+
+/// A flat grid of `side` squares each way whose vertices all differ.
+fn sheet(side: u32) -> Geometry {
+    let row = side + 1;
+    let mut positions = Vec::new();
+    for at in 0..row * row {
+        positions.extend_from_slice(&[(at % row) as f32, (at / row) as f32, 0.0]);
+    }
+    let indices = grid_indices(side, 1);
+    let arrays = MeshArrays {
+        positions: (&positions[..]).into(),
+        indices: Some(&indices),
+        compute_normals: true,
+        ..MeshArrays::default()
+    };
+    from_arrays(&arrays, &JobSystem::new(0)).unwrap()
+}
+
+/// The bytes that the frames of a load upload to the mesh buffers: `count` sheets, one a frame, at
+/// `share` times the bytes that they take in all, or without a limit.
+fn uploaded<B: FrameBuilder>(renderer: B, count: u64, share: Option<f64>) -> (u64, u64) {
+    let mut world = World::build(renderer);
+    let mut mock = MockBackend::default();
+    world.step(&mut mock, true);
+    let sheet = sheet(48);
+    let own = (sheet.vertices.len() + sheet.indices.len() * 2) as u64;
+    let start = world.renderer.settings().meshes().page_bytes();
+    let limit = share.map_or(0, |share| ((start + own * count) as f64 * share) as u64);
+    let meshes = world.renderer.settings_mut().meshes_mut();
+    meshes.set_memory_limit(limit);
+    let mut ids = Vec::new();
+    let mut sent = 0;
+    for _ in 0..count {
+        world
+            .renderer
+            .settings_mut()
+            .meshes_mut()
+            .add(&sheet)
+            .unwrap();
+        world.renderer.fit_meshes();
+        for (op, o) in &world.step(&mut mock, true) {
+            if *op == Op::CreateBuffer && o[2] == buffer_usage::INDEX | buffer_usage::COPY_DST {
+                ids.extend([o[0] - 1, o[0]]);
+            }
+            if *op == Op::WriteBuffer && ids.contains(&o[0]) {
+                sent += u64::from(o[3]);
+            }
+        }
+    }
+    let gpu = world.renderer.mesh_gpu_bytes();
+    if share.is_some_and(|share| share >= 1.0) {
+        assert!(
+            gpu <= limit + 512 * 8,
+            "{gpu} bytes of buffers past {limit}"
+        );
+    }
+    (sent, own * count)
+}
+
+/// A load near its limit sends what it sends without one, and a load past it sends each byte a few
+/// times, not again with each mesh.
+fn a_load_near_the_limit_uploads_no_more_than_one_without<B: FrameBuilder>(renderer: fn() -> B) {
+    let count = 120;
+    let (free, held) = uploaded(renderer(), count, None);
+    // Buffers grow by half of their page, so a load sends its bytes a few times at most.
+    assert!((held..held * 4).contains(&free), "{free} bytes for {held}");
+    for share in [1.02, 1.2, 2.0] {
+        let (sent, _) = uploaded(renderer(), count, Some(share));
+        assert!(
+            sent <= free * 3 / 2,
+            "{sent} bytes at {share} of the scene, and {free} without a limit"
+        );
+    }
+    let (sent, _) = uploaded(renderer(), count, Some(0.5));
+    assert!(
+        sent <= free * 5,
+        "{sent} bytes past the limit, and {free} without one"
+    );
+}
+
+#[test]
+fn webgpu_a_load_near_the_limit_uploads_no_more_than_one_without() {
+    a_load_near_the_limit_uploads_no_more_than_one_without(|| {
+        GpuDrivenRenderer::new(Default::default())
+    });
+}
+
+#[test]
+fn webgl2_a_load_near_the_limit_uploads_no_more_than_one_without() {
+    a_load_near_the_limit_uploads_no_more_than_one_without(|| {
+        CpuCulledRenderer::new(CpuCulledConfig::default())
+    });
+}
+
+/// The deltas of morph targets reach the GPU after the frame's pass over the meshes, and count.
+fn morph_deltas_past_the_limit_drop_a_level<B: Drawn>(renderer: B) {
+    let mut scene = Scene::new(renderer);
+    let world = &mut scene.world;
+    let geometry = sheet(64);
+    let deltas = vec![0.1f32; geometry.vertex_count() * 3 * 8];
+    let targets = MorphTargets {
+        targets: 8,
+        positions: Some(&deltas),
+        normals: None,
+        tangents: None,
+        colors: None,
+    };
+    let meshes = world.renderer.settings_mut().meshes_mut();
+    let morphed = meshes.add_morphed(&geometry, &targets).unwrap() + 1;
+    meshes.set_memory_limit(meshes.page_bytes() + 10_000);
+    let block = world.morphs.create(8).unwrap();
+    let first = world.morphs.block(block).unwrap().first as usize;
+    world.morphs.values_mut()[first..first + 8].copy_from_slice(&[0.5; 8]);
+    let object = world.scene.reserve().unwrap();
+    world.scene.set_local_radius(object, 100.0).unwrap();
+    let commands = [
+        Command::create(object, Handle::NONE, morphed, flags::VISIBLE),
+        Command::set_material(object, 1),
+        Command::set_morph(object, Some(block)),
+    ];
+    let frame = world.frame;
+    world.scene.apply_commands(&commands, frame).unwrap();
+    scene.frame(true);
+    for _ in 0..4 {
+        scene.frame(false);
+    }
+    assert_eq!(scene.triangles(), squares(2).len() as u32 / 3);
+}
+
+#[test]
+fn webgpu_morph_deltas_past_the_limit_drop_a_level() {
+    morph_deltas_past_the_limit_drop_a_level(GpuDrivenRenderer::new(Default::default()));
+}
+
+#[test]
+fn webgl2_morph_deltas_past_the_limit_drop_a_level() {
+    morph_deltas_past_the_limit_drop_a_level(CpuCulledRenderer::new(CpuCulledConfig::default()));
+}
+
+/// Hundreds of models lose their levels and get them back over many frames, each with a fixed most
+/// of steps and copied bytes, and the pages move only a few times on the way.
+#[test]
+fn many_models_drop_and_restore_a_few_in_each_frame() {
+    const MODELS: usize = 500;
+    let mut world = World::build(GpuDrivenRenderer::new(Default::default()));
+    let model = sheet(16);
+    let own = (model.vertices.len() + model.indices.len() * 2) as u64;
+    for _ in 0..MODELS {
+        let settings = world.renderer.settings_mut();
+        let meshes = settings.meshes_mut();
+        let base = meshes.add(&model).unwrap();
+        let levels = [2, 4].map(|step| meshes.add_level(base, &grid_indices(16, step)).unwrap());
+        let ids = levels.map(|id| id + 1);
+        let switches = [Switch::Error; 2];
+        settings
+            .set_mesh_levels(base + 1, &ids, &[0.01, 0.02], &switches, &[0, 0], 0)
+            .unwrap();
+    }
+    let meshes = |world: &World<GpuDrivenRenderer>| {
+        let meshes = world.renderer.settings().meshes();
+        (meshes.page_bytes(), meshes.dropped_levels() as usize)
+    };
+    let (whole, _) = meshes(&world);
+    // The most frames that pack the pages, for a drop and for a return.
+    for (limit, dropped, packs) in [(whole / 4, MODELS, 12), (0, 0, 12)] {
+        let settings = world.renderer.settings_mut();
+        settings.meshes_mut().set_memory_limit(limit);
+        let (mut frames, mut packed) = (0, 0);
+        loop {
+            let (bytes, levels) = meshes(&world);
+            let changed = world.renderer.fit_meshes();
+            let (now, levels_now) = meshes(&world);
+            if changed.is_empty() {
+                break;
+            }
+            frames += 1;
+            assert!(levels.abs_diff(levels_now) <= FRAME_STEPS);
+            // A step writes the model's new data behind the old, and only a packing takes bytes.
+            assert!(now <= bytes + FRAME_BYTES + own);
+            if now < bytes {
+                packed += 1;
+                assert_eq!(levels, levels_now, "a frame that packs takes no step");
+            }
+        }
+        assert!(frames >= MODELS / FRAME_STEPS);
+        assert!(
+            packed <= packs,
+            "the pages packed {packed} times in {frames} frames"
+        );
+        let (_, levels) = meshes(&world);
+        if dropped == 0 {
+            assert_eq!(levels, 0);
+        } else {
+            assert!(levels >= dropped);
+        }
+    }
+    assert_eq!(meshes(&world).0, whole);
 }

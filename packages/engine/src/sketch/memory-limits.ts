@@ -5,8 +5,10 @@
 
 import {
 	MEMORY_COST_DROPPED_MESH_LEVELS,
+	MEMORY_COST_GEOMETRY_WANTED,
 	MEMORY_COST_SHADOWS,
 	MEMORY_COST_SHADOWS_WANTED,
+	MEMORY_COST_TEXTURES_WANTED,
 	MEMORY_LIMIT_GEOMETRY,
 	MEMORY_LIMIT_SHADOWS,
 } from '../generated/core';
@@ -35,6 +37,8 @@ export class MemoryLimits {
 	/** The frames in a row for which textures and meshes were past their limits. */
 	private texturesOver = 0;
 	private geometryOver = 0;
+	/** The dropped levels at the last check. */
+	private checkedLevels = 0;
 	/** The limits that a warning named already. */
 	private readonly warned = new Set<string>();
 
@@ -69,6 +73,16 @@ export class MemoryLimits {
 		return this.glue.memoryCost(MEMORY_COST_SHADOWS_WANTED);
 	}
 
+	/** The GPU bytes that the meshes would take without their limit. */
+	get wantedGeometryBytes(): number {
+		return this.glue.memoryCost(MEMORY_COST_GEOMETRY_WANTED);
+	}
+
+	/** The GPU bytes that the textures would take without their limit. */
+	get wantedTextureBytes(): number {
+		return this.glue.memoryCost(MEMORY_COST_TEXTURES_WANTED);
+	}
+
 	/**
 	 * True when the geometry limit dropped levels of a mesh, or gave some back, since the last call.
 	 * The sketch thread calls it once in each frame.
@@ -94,7 +108,7 @@ export class MemoryLimits {
 			if (wanted > drawn)
 				this.tell(
 					'shadowMemoryMiB',
-					`the shadow maps ask for ${mib(wanted)}, past the limit of ${mib(this.shadowBytes)}, so they draw at smaller sizes that take ${mib(drawn)}. Set a smaller shadow map size, or fewer cascades or shadow tiles`,
+					`the shadow maps ask for ${mib(wanted)}, past the limit of ${mib(this.shadowBytes)}, so they draw at smaller sizes that take ${mib(drawn)}. Fewer cascades, fewer lights that cast or smaller sizes fit. A hero shadow gives its size to the tiles of every light`,
 				);
 		}
 		if (!warned.has('textureMemoryMiB')) {
@@ -109,11 +123,15 @@ export class MemoryLimits {
 		}
 		if (!warned.has('geometryMemoryMiB')) {
 			const bytes = geometry.memoryBytes;
-			this.geometryOver = bytes > this.geometryBytes ? this.geometryOver + 1 : 0;
+			const dropped = this.droppedMeshLevels;
+			// The core drops a part of the levels in each frame, so the count stops only at the end.
+			const settled = dropped === this.checkedLevels;
+			this.checkedLevels = dropped;
+			this.geometryOver = bytes > this.geometryBytes && settled ? this.geometryOver + 1 : 0;
 			if (this.geometryOver >= OVER_FRAMES)
 				this.tell(
 					'geometryMemoryMiB',
-					`the meshes take ${mib(bytes)}, past the limit of ${mib(this.geometryBytes)}, and no mesh can drop another level of detail. The largest: ${listed(geometry.largestFixed(NAMED))}. Give them levels of detail, or fewer triangles`,
+					`the meshes and their morph targets take ${mib(bytes)}, past the limit of ${mib(this.geometryBytes)}, and no mesh can drop another level of detail. The largest: ${listed(geometry.largest(NAMED))}. Give them levels of detail, or fewer triangles`,
 				);
 		}
 	}

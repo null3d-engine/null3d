@@ -1012,6 +1012,11 @@ async function stagePicked(
  * still gets what it then needs. A stage of `bytes` bytes that would pass the geometry memory limit
  * waits the same way, as the engine would drop another mesh's finest level to hold it.
  *
+ * `bytes` is the size of the stage's file, and stands for what the stage takes on the GPU. The
+ * model file holds the vertices already, and a stage's file holds plain indices of 2 or 4 bytes
+ * where the GPU takes 2. Only a mesh too large for one run of 16-bit indices can take more, for
+ * the vertices that its parts repeat.
+ *
  * @internal
  */
 export async function stageWanted(

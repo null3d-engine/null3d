@@ -40,7 +40,7 @@ use crate::piece_check::PieceCheck;
 use crate::pieces::{Piece, PieceError, PieceTable};
 
 mod fit;
-pub use fit::{BAND_PERCENT, Chain, MAX_DROPPED_LEVELS, MIN_DROP_BYTES, Refit};
+pub use fit::{BAND_PERCENT, FRAME_BYTES, FRAME_STEPS, MAX_DROPPED_LEVELS, MIN_DROP_BYTES, Refit};
 
 /// The most vertices one part of a mesh uses, and the most a WebGL2 page holds: what 16-bit
 /// indices reach below 65,535, the index that WebGL2 always reads as a primitive restart.
@@ -1071,7 +1071,7 @@ impl MeshStorage {
         placed.index_count = indices.len() as u32;
         // The pieces named runs of the old list.
         self.pieces.clear(mesh);
-        self.fit.stale = true;
+        self.fit.changed(mesh);
         Ok(())
     }
 
@@ -1545,25 +1545,26 @@ impl MeshStorage {
     /// Removes the live meshes among `ids`, packs the storage over their data, and returns where
     /// the data changed. Other ids are skipped. The removed ids stay taken until
     /// [`MeshStorage::release`] gives them to later meshes.
+    #[optimize(size)]
     pub fn remove(&mut self, ids: &[u32]) -> MeshMoves {
         self.fit.stale = true;
         let (mut parts, mut spheres, mut reaches, mut texels) = Default::default();
         let mut sources = Gaps::default();
-        // A level draws its base's vertices, so it goes with the base rather than outlive them.
-        let mut ids = ids.to_vec();
-        let mut at = 0;
-        while at < ids.len() {
-            let base = ids[at];
-            at += 1;
-            for (level, mesh) in self.meshes.iter().enumerate() {
-                let level = level as u32;
-                if mesh.base == Some(base) && self.live[level as usize] && !ids.contains(&level) {
-                    ids.push(level);
-                }
+        let mut goes = vec![false; self.meshes.len()];
+        for &id in ids {
+            if let Some(goes) = goes.get_mut(id as usize) {
+                *goes = true;
             }
         }
-        for &id in &ids {
-            if self.mesh(id).is_none() {
+        // A level draws its base's vertices, so it goes with the base rather than outlive them, and
+        // then the list of the level's pieces goes with the level.
+        for _ in 0..2 {
+            for id in 0..goes.len() {
+                goes[id] |= self.meshes[id].base.is_some_and(|base| goes[base as usize]);
+            }
+        }
+        for id in 0..goes.len() as u32 {
+            if !goes[id as usize] || !self.live[id as usize] {
                 continue;
             }
             let mesh = self.meshes[id as usize];
@@ -1605,6 +1606,7 @@ impl MeshStorage {
 
     /// Takes runs of the lists out, packs the pages over the parts in `parts`, and moves the
     /// live meshes' data down to match. Returns where the data changed.
+    #[optimize(size)]
     fn take_out(
         &mut self,
         mut parts: Gaps,

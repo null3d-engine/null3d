@@ -43,7 +43,7 @@ function limits() {
 		get memoryBytes() {
 			return held.geometry;
 		},
-		largestFixed: (count: number) => ['the mesh of "Hull"', 'a mesh'].slice(0, count),
+		largest: (count: number) => ['the mesh of "Hull"', 'a mesh'].slice(0, count),
 	} as unknown as Geometry;
 	const made = new MemoryLimits(glue, (message) => printed.push(message));
 	const frames = (count: number) => {
@@ -112,6 +112,20 @@ describe('MemoryLimits', () => {
 		expect(printed).toHaveLength(2);
 		expect(printed[1]).toContain('take 101 MiB, past the limit of 100 MiB');
 		expect(printed[1]).toContain('a map; a cube; a table.');
+	});
+
+	it('waits for the last level to drop before it says that no mesh can drop another', () => {
+		const { made, costs, printed, held, frames } = limits();
+		made.apply(presetSettings('low'));
+		held.geometry = made.geometryBytes + 1;
+		for (let levels = 1; levels <= 100; levels++) {
+			costs.set(MEMORY_COST_DROPPED_MESH_LEVELS, levels);
+			frames(1);
+		}
+		expect(printed).toEqual([]);
+		frames(60);
+		expect(printed).toHaveLength(1);
+		expect(printed[0]).toContain('meshes and their morph targets take');
 	});
 
 	it('says nothing of content at its limit, or without one', () => {

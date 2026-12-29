@@ -45,10 +45,8 @@ import {
 } from '../quality/chooser';
 import { readDeviceHints } from '../quality/device-hints';
 import {
-	capPixels,
 	checkedSettings,
 	checkSettings,
-	holdLimits,
 	lowestTierSettings,
 	presetOption,
 	presetValue,
@@ -181,6 +179,7 @@ import { LiveLoading, writesLiveLoading } from './live-loading';
 import { expectedObjectCount, type LoadedCore, loadCore, memoryMaximumMiB } from './loader';
 import { MainThreadWatch } from './main-thread';
 import { keepMemory, type MemoryKey, releaseMemories } from './memory-pool';
+import { optionSettings } from './option-settings';
 import {
 	type CanvasHold,
 	canvasHold,
@@ -439,7 +438,7 @@ export interface EngineOptions {
 	geometryMemoryMiB?: number;
 	/**
 	 * The GPU memory in MiB that shadow maps may take, a whole number from 1 up or `Infinity`. Past
-	 * it, shadow maps draw at half their side or less. Without it, the quality preset sets it: 16, 48
+	 * it, shadow maps draw at half their side or less. Without it, the quality preset sets it: 16, 72
 	 * or 96 on Low, Medium and High, and no limit on Ultra. The option can only lower the preset's
 	 * limit: a larger value counts as the limit, and a development build warns. A sketch can change
 	 * it during play with `quality.set`. Another value fails with E1213.
@@ -2997,27 +2996,7 @@ async function startEngine(
 	// A new build can change the sketch's address, and a calibration holds for every build.
 	const gameKey = options.storageKey ?? (pageUrl ?? sketchUrl).replace(/[?#].*/, '');
 	const debugStart = DEV ? debugStartOf(switches, options.debug) : undefined;
-	const pageSettings = {
-		maxPixelRatio: options.maxPixelRatio,
-		minPixelRatio: switches.minPixelRatio ?? options.minPixelRatio,
-		antialias: switches.antialias ?? options.antialias,
-		shadowCascades: options.shadowCascades,
-		shadowMapSize: options.shadowMapSize,
-		shadowTiles: options.shadowTiles,
-		shadowTileSize: options.shadowTileSize,
-		heroTileSize: options.heroTileSize,
-		pointLightShadows: options.pointLightShadows,
-		depthPrepass: switches.prepass ?? options.depthPrepass,
-		momentTransparency: switches.moments ?? options.momentTransparency,
-		gpuOcclusion: switches.occlusion ?? options.gpuOcclusion,
-		morphTargets: options.morphTargets,
-		cloudSteps: options.cloudSteps,
-		softwareOcclusion: switches.occlusion ?? options.softwareOcclusion,
-		textureMemoryMiB: options.textureMemoryMiB,
-		geometryMemoryMiB: options.geometryMemoryMiB,
-		shadowMemoryMiB: options.shadowMemoryMiB,
-		maxPixels: options.maxPixels,
-	};
+	const pageSettings = optionSettings(options, switches);
 	checkSettings('createEngine()', pageSettings);
 	const presetRequest: PresetRequest = {
 		wanted: switches.preset ?? optionPreset,
@@ -3541,7 +3520,7 @@ async function startEngine(
 				calibrationStore?.markScale(update.preset, update.settledScale);
 				return;
 			}
-			canvasWatch?.setCaps(update.settings.maxPixelRatio, update.settings.maxPixels);
+			canvasWatch?.setCaps(update.settings);
 			mode.preset = update.preset;
 			// A preset that the sketch asked for is the visitor's own choice, which its next start
 			// runs without the engine measuring again.
@@ -4239,23 +4218,13 @@ async function startEngine(
 		const tierSettings = startLowest
 			? { ...optionsAfterTier, ...lowestTierSettings(tier, small, optionsAfterTier) }
 			: optionsAfterTier;
-		const textureCapMiB = textureMemoryCap(kind);
+		const caps = { textureCapMiB: textureMemoryCap(kind), smallTablet: small };
 		const quality: QualityStart = {
 			preset,
-			settings: capPixels(
-				holdLimits(
-					checkedSettings(chosenForSettings, preset, tierSettings, tier),
-					preset,
-					textureCapMiB,
-				),
-				tierSettings,
-				preset,
-				small,
-			),
+			settings: checkedSettings(chosenForSettings, preset, tierSettings, tier, caps),
 			options: tierSettings,
 			optionsAfterTier,
-			textureCapMiB,
-			smallTablet: small,
+			...caps,
 			keepCopies: keepTextureCopies,
 			highest: withinTier('ultra', tier),
 			choice: visitorChoice ?? presetRequest.wanted,
@@ -4475,8 +4444,7 @@ async function startEngine(
 		const watch = watchCanvas(
 			options.canvas,
 			control,
-			quality.settings.maxPixelRatio,
-			quality.settings.maxPixels,
+			quality.settings,
 			capabilities.maxCanvasSize,
 			!canvasHold.sized,
 		);
@@ -5210,7 +5178,7 @@ async function startEngine(
 					textures: reader.memoryPublished
 						? textureMemoryStats(metrics, reader.gpuMemoryPublished)
 						: null,
-					limits: reader.memoryPublished ? limitStats(metrics, watch.pixelsCut) : null,
+					limits: reader.memoryPublished ? limitStats(metrics, watch.askedPixels) : null,
 					downloadBytes: { wasm: wasmDownloadBytes() },
 					lostRecords: reader.lost,
 					completionSignal: tier === 'webgl2' ? 'fence' : 'queue',

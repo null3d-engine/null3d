@@ -381,6 +381,19 @@ impl TextureStore {
             .sum()
     }
 
+    /// The GPU bytes that the textures take with every level that the budget dropped.
+    #[optimize(size)]
+    pub fn memory_wanted(&self) -> u64 {
+        let mut bytes = self.memory_bytes();
+        for index in self.handles.live().iter_ones() {
+            let slot = &self.textures[index as usize];
+            if slot.dropped > 0 {
+                bytes += self.bytes_at(slot, 0) - self.bytes_at(slot, slot.dropped);
+            }
+        }
+        bytes
+    }
+
     /// The GPU bytes that the textures will take once the next recorded frame has sized every
     /// array, and the loads again under way have swapped.
     fn projected_bytes(&self) -> u64 {
@@ -975,6 +988,11 @@ mod tests {
         assert_eq!(
             h.store.memory_bytes(),
             2 * layer_bytes(128, 128) + layer_bytes(64, 64)
+        );
+        // What the textures ask for counts the levels that they lack.
+        assert_eq!(
+            h.store.memory_wanted(),
+            2 * layer_bytes(1024, 1024) + layer_bytes(64, 64)
         );
     }
 

@@ -112,10 +112,11 @@ export const QUALITY_SETTINGS = {
 		values: { min: 16, max: Number.POSITIVE_INFINITY, whole: true },
 	},
 	// The GPU memory that shadow maps may take: the sun's cascades, and the atlas of the spot and
-	// point lights with its hero layer. Past it, the maps draw at half their side or less. Each
-	// preset's own shadow settings fit in its limit.
+	// point lights. Past it, the maps draw at half their side or less. Each preset's own shadow
+	// settings fit with every tile in use, and so does its hero shadow beside two spot lights. A
+	// hero gives its size to every tile, so more lights with it pass the limit.
 	shadowMemoryMiB: {
-		presets: [16, 48, 96, Number.POSITIVE_INFINITY],
+		presets: [16, 72, 96, Number.POSITIVE_INFINITY],
 		changes: 'live',
 		values: { min: 1, max: Number.POSITIVE_INFINITY, whole: true },
 	},
@@ -566,7 +567,7 @@ export interface QualitySettings {
 	geometryMemoryMiB: number;
 	/**
 	 * The GPU memory in MiB that shadow maps may take, the sun's and those of the spot and point
-	 * lights together: 16, 48 or 96 on Low, Medium and High, and no limit (`Infinity`) on Ultra.
+	 * lights together: 16, 72 or 96 on Low, Medium and High, and no limit (`Infinity`) on Ultra.
 	 * When the shadow settings ask for more, the engine halves the side of the maps that take the
 	 * most until they fit, and every light keeps its shadow. A page or a sketch can ask for less than
 	 * the preset's limit; a larger value counts as the limit. It takes a whole number from 1 up, or
@@ -876,7 +877,9 @@ export interface QualitySettings {
 	 * Texels on each side of the tile that holds a directional light's hero shadow, for each light
 	 * whose `shadow` options name no `heroTileSize`: 1,024, 2,048 or 4,096. The tile is a layer of
 	 * the shadow atlas, so every layer takes its size and a larger one takes more memory, 4 bytes
-	 * per texel. The `heroTileSize` option of `createEngine` sets it, and `set` does not take it.
+	 * per texel. Where the
+	 * atlas then passes `shadowMemoryMiB`, every tile draws at half its side, the hero's included. The
+	 * `heroTileSize` option of `createEngine` sets it, and `set` does not take it.
 	 */
 	heroTileSize: number;
 	/**
@@ -1294,6 +1297,27 @@ export function capPixels(
 	return settings;
 }
 
+/** What a kind of device holds a sketch's settings to, beside the preset's limits. */
+export interface DeviceCaps {
+	/** The most texture memory in MiB, on every preset. Without it, there is no cap. */
+	textureCapMiB?: number;
+	/** True on a tablet with 4 GB or less, where Low draws fewer pixels (`capPixels`). */
+	smallTablet?: boolean;
+}
+
+/**
+ * `settings` under the limits of `preset` and the caps of the device. `options` are the settings
+ * that the page or the sketch chose. The page's start and every later preset go through it.
+ */
+export function heldSettings(
+	settings: QualitySettings,
+	options: Partial<QualitySettings>,
+	preset: QualityPreset,
+	{ textureCapMiB, smallTablet = false }: DeviceCaps,
+): QualitySettings {
+	return capPixels(holdLimits(settings, preset, textureCapMiB), options, preset, smallTablet);
+}
+
 /** The settings in `settings` that are fixed when the engine starts, so every preset keeps them. */
 export function startValues(settings: QualitySettings): Partial<QualitySettings> {
 	const values: Record<string, unknown> = {};
@@ -1306,17 +1330,20 @@ export function startValues(settings: QualitySettings): Partial<QualitySettings>
  * The settings of a start on `from` that the calibration moved to `to`: `to`'s values, with
  * `from`'s for the settings fixed at the start, and the values in `options` where the page's
  * options give them. These are the settings that the check's steps leave, so a start that reuses
- * an earlier check runs them from its first frame.
+ * an earlier check runs them from its first frame. The limits of `to` and the device's `caps` hold
+ * them, whatever the options ask for.
  */
 export function checkedSettings(
 	from: QualityPreset,
 	to: QualityPreset,
 	options: Partial<QualitySettings> = {},
 	tier?: Tier,
+	caps: DeviceCaps = {},
 ): QualitySettings {
 	const start = presetSettings(from, options, tier);
-	if (to === from) return start;
-	return presetSettings(to, { ...options, ...startValues(start) }, tier);
+	const settings =
+		to === from ? start : presetSettings(to, { ...options, ...startValues(start) }, tier);
+	return heldSettings(settings, options, to, caps);
 }
 
 /** "a, b or c", for the choices in an error message. */

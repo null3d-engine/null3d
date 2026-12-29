@@ -1474,13 +1474,6 @@ export class SketchRunner {
 			post,
 			this.residency,
 		);
-		// The core takes every texture setting of the preset before the setup runs, so a sketch's own
-		// budget wins until the setting changes. The page applies the settings it owns.
-		textures.applyQuality(sketch.quality.settings, SKETCH_SETTINGS);
-		this.uploadBudget = sketch.quality.settings.uploadBytesPerFrame;
-		// The page's own setting, which is not one of the preset's: it keeps the copies that bring
-		// each texture's map back after the GPU is lost.
-		glue.setTextureOption(TEXTURE_OPTION_KEEP_COPIES, sketch.quality.keepCopies === true ? 1 : 0);
 		// A device that draws on the CPU keeps the whole render scale once a step below it failed:
 		// its two-step upscale costs about what the smaller scene saves (D-237).
 		this.governor.setSoftware(device.softwareRenderer);
@@ -1578,6 +1571,13 @@ export class SketchRunner {
 			},
 			textures.memory,
 		);
+		// The core takes every texture setting of the preset before the setup runs, so a sketch's own
+		// budget wins until the setting changes. The page applies the settings it owns.
+		textures.applyQuality(this.quality.settings, SKETCH_SETTINGS);
+		this.uploadBudget = this.quality.settings.uploadBytesPerFrame;
+		// The page's own setting, which is not one of the preset's: it keeps the copies that bring
+		// each texture's map back after the GPU is lost.
+		glue.setTextureOption(TEXTURE_OPTION_KEEP_COPIES, sketch.quality.keepCopies === true ? 1 : 0);
 		this.quality.runCalibration = () => this.calibrate(this.setUp);
 		this.textures = textures;
 		if (sketch.quality.lowest === true) {
@@ -3867,6 +3867,8 @@ export class SketchRunner {
 		const { limits } = this;
 		record.publishMemory(MemoryFigure.MeshLimitBytes, limits.geometryBytes);
 		record.publishMemory(MemoryFigure.DroppedMeshLevels, limits.droppedMeshLevels);
+		record.publishMemory(MemoryFigure.MeshWantedBytes, limits.wantedGeometryBytes);
+		record.publishMemory(MemoryFigure.TextureWantedBytes, limits.wantedTextureBytes);
 		record.publishMemory(MemoryFigure.ShadowBytes, limits.shadowMapBytes);
 		record.publishMemory(MemoryFigure.ShadowLimitBytes, limits.shadowBytes);
 		record.publishMemory(MemoryFigure.ShadowWantedBytes, limits.wantedShadowBytes);

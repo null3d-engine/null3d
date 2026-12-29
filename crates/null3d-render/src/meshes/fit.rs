@@ -16,8 +16,15 @@
 //! # The order
 //!
 //! As in the texture budget, a mesh that dropped fewer levels drops first, then the one that gives
-//! back the most bytes, then the lowest id. A mesh drops at most [`MAX_DROPPED_LEVELS`] levels, and
-//! no step that gives back less than [`MIN_DROP_BYTES`].
+//! back the most bytes, then the lowest id. Levels come back the other way round. A mesh drops at
+//! most [`MAX_DROPPED_LEVELS`] levels, and no step that gives back less than [`MIN_DROP_BYTES`].
+//!
+//! # The work of a frame
+//!
+//! A frame takes at most [`FRAME_STEPS`] steps, and starts none once it copied [`FRAME_BYTES`]. A
+//! step writes the mesh's new data after the old, which waits in the pages. The pages pack over the
+//! data that waits in a frame of its own: once a quarter of their bytes waits, or once no step is
+//! left. So a change of a thousand meshes moves the pages a few times, and not once for each mesh.
 //!
 //! # What stays
 //!
@@ -37,18 +44,13 @@ pub const MAX_DROPPED_LEVELS: usize = 3;
 pub const MIN_DROP_BYTES: u64 = 4096;
 /// The band below the limit inside which the storage neither drops nor restores, in percent.
 pub const BAND_PERCENT: u64 = 5;
-/// The bytes that the storage copies before it takes the old data out, so a pass over many meshes
-/// needs little room beside them.
-const BATCH_BYTES: u64 = 32 << 20;
+/// The most levels that go or come back in one frame.
+pub const FRAME_STEPS: usize = 64;
+/// The bytes that the steps of one frame may copy. The step that passes them is the frame's last.
+pub const FRAME_BYTES: u64 = 4 << 20;
 
-/// A mesh with its levels: the mesh ids from the finest down.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Chain {
-    pub meshes: Vec<u32>,
-}
-
-/// What a pass changed: the ids of the meshes that draw other data, with those that the pass used
-/// for a while, and where the pages changed.
+/// What a pass changed: the ids of the meshes that draw other data, with those that the storage
+/// used for a while, and where the pages changed.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Refit {
     pub meshes: Vec<u32>,
@@ -65,62 +67,51 @@ struct KeptPieces {
 }
 
 /// The whole data of a mesh and its levels, some of which the mesh does not draw now.
-#[derive(Debug)]
+#[derive(Debug, Default)]
 struct Parked {
+    /// The mesh ids from the finest down.
     meshes: Vec<u32>,
     dropped: usize,
-    /// The data of each mesh with vertices of its own: of the base alone where the levels share its
-    /// vertices, and of every mesh otherwise.
+    /// The vertices, in geometries without triangles: the base's alone where the levels draw them,
+    /// and each mesh's otherwise.
     own: Vec<Geometry>,
-    /// Each lower level's triangles in the base's numbering, where the levels share its vertices.
+    /// Each mesh's triangles.
     lists: Vec<Vec<u32>>,
     pieces: Vec<KeptPieces>,
     /// The bytes that each dropped level gave back, which it takes to come back.
     freed: [u64; MAX_DROPPED_LEVELS],
 }
 
-impl Parked {
-    fn shared(&self) -> bool {
-        self.own.len() == 1
-    }
-}
-
 /// The limit, and the data of the meshes that lack levels.
 #[derive(Debug, Default)]
 pub(super) struct Fit {
     limit: u64,
+    /// The mesh bytes outside the pages, as the last pass saw them.
+    beside: u64,
     parked: Vec<Parked>,
-    /// True when the meshes or the limit changed since the last pass.
+    /// The meshes that hold the data that steps replaced, until the pages pack over it, and its
+    /// bytes.
+    gone: Vec<u32>,
+    gone_bytes: u64,
+    /// The base meshes whose next level gives back too little, so no pass tries them again.
+    refused: Vec<u32>,
+    /// True from a pass that found the meshes past the limit until one finds them below the band.
+    dropping: bool,
+    /// True when the meshes or the limit changed since the last pass, or a pass left work.
     pub(super) stale: bool,
 }
 
-impl MeshMoves {
-    /// Adds the changes of `other`, made after these.
-    fn join(&mut self, other: MeshMoves) {
-        for (page, vertices, indices) in other.pages {
-            match self.pages.iter_mut().find(|entry| entry.0 == page) {
-                Some(entry) => {
-                    entry.1 = entry.1.min(vertices);
-                    entry.2 = entry.2.min(indices);
-                }
-                None => self.pages.push((page, vertices, indices)),
-            }
-        }
-        self.morph_texels = match (self.morph_texels, other.morph_texels) {
-            (Some(a), Some(b)) => Some(a.min(b)),
-            (a, b) => a.or(b),
-        };
+impl Fit {
+    /// Notes that mesh `id` took other triangles or levels.
+    #[optimize(size)]
+    #[inline(never)]
+    pub(super) fn changed(&mut self, id: u32) {
+        self.stale = true;
+        self.refused.retain(|&base| base != id);
     }
 }
 
-/// `list` with each vertex renumbered by `places`.
-fn renumbered(list: &[u32], places: &[u32]) -> Result<Vec<u32>, MeshError> {
-    let mut out = Vec::new();
-    reserve(&mut out, list.len())?;
-    out.extend(list.iter().map(|&v| places[v as usize]));
-    Ok(out)
-}
-
+#[optimize(size)]
 fn copied<T: Copy>(list: &[T]) -> Result<Vec<T>, MeshError> {
     let mut out = Vec::new();
     reserve(&mut out, list.len())?;
@@ -141,378 +132,375 @@ impl MeshStorage {
     }
 
     /// The bytes of every page's vertices and indices, without room to grow.
+    #[optimize(size)]
+    #[inline(never)]
     pub fn page_bytes(&self) -> u64 {
-        self.pages
-            .iter()
-            .map(|page| {
-                let (vertices, indices) = page.buffer_bytes();
-                vertices + indices
-            })
-            .sum()
+        let mut bytes = 0;
+        for page in &self.pages {
+            let (vertices, indices) = page.buffer_bytes();
+            bytes += vertices + indices;
+        }
+        bytes
     }
 
     /// The levels that the meshes lack now, over every mesh.
+    #[optimize(size)]
+    #[inline(never)]
     pub fn dropped_levels(&self) -> u32 {
-        self.fit.parked.iter().map(|p| p.dropped as u32).sum()
-    }
-
-    /// Notes that a mesh's levels changed, so the next pass looks at the meshes again.
-    pub fn levels_changed(&mut self) {
-        self.fit.stale = true;
-    }
-
-    /// True when a pass may have a level to drop or to give back: the meshes or the limit changed,
-    /// and the meshes, with `other` bytes beside the pages, pass the limit or leave room below its
-    /// band while some mesh lacks levels.
-    pub fn wants_fit(&mut self, other: u64) -> bool {
-        if !std::mem::take(&mut self.fit.stale) {
-            return false;
+        let mut levels = 0;
+        for parked in &self.fit.parked {
+            levels += parked.dropped as u32;
         }
-        let limit = self.fit.limit;
-        let bytes = self.page_bytes() + other;
-        (limit > 0 && bytes > limit) || (!self.fit.parked.is_empty() && bytes < self.bottom())
+        levels
     }
 
-    /// The bytes under which levels come back: below the band, or any where no limit holds.
-    fn bottom(&self) -> u64 {
-        match self.fit.limit {
-            0 => u64::MAX,
-            limit => limit - limit * BAND_PERCENT / 100,
+    /// The bytes of the pages without a limit: with the levels that the meshes lack, and without the
+    /// data that waits to go.
+    #[optimize(size)]
+    pub fn wanted_bytes(&self) -> u64 {
+        let mut bytes = self.page_bytes() - self.fit.gone_bytes;
+        for parked in &self.fit.parked {
+            for freed in &parked.freed[..parked.dropped] {
+                bytes += freed;
+            }
         }
+        bytes
     }
 
-    /// Drops levels of `chains` until the pages, with `other` bytes beside them, fit the limit, or
+    /// Notes that the levels of mesh `base` changed, so the next pass looks at it again.
+    pub fn levels_changed(&mut self, base: u32) {
+        self.fit.changed(base);
+    }
+
+    /// True when a pass may have work: the meshes, the limit or the `beside` bytes outside the pages
+    /// changed, and the meshes pass the limit, or some lack levels or wait to go.
+    pub fn wants_fit(&mut self, beside: u64) -> bool {
+        let fit = &mut self.fit;
+        let stale = fit.stale || fit.beside != beside;
+        fit.stale = false;
+        fit.beside = beside;
+        let (limit, idle) = (fit.limit, fit.parked.is_empty() && fit.gone.is_empty());
+        stale && (!idle || (limit > 0 && self.page_bytes() + beside > limit))
+    }
+
+    /// Runs one frame's share of the work: drops levels of `chains`, each the ids of a mesh and its
+    /// levels from the finest down, until the pages with the bytes beside them fit the limit, or
     /// gives levels back while they fit.
-    pub fn fit(&mut self, other: u64, chains: &[Chain]) -> Refit {
+    #[optimize(size)]
+    #[inline(never)]
+    pub fn fit(&mut self, mut chains: Vec<Vec<u32>>) -> Refit {
         let mut refit = Refit::default();
-        let limit = self.fit.limit;
-        if limit > 0 && self.page_bytes() + other > limit {
-            self.drop_levels(other, chains, &mut refit);
-        } else {
-            self.give_levels_back(other, &mut refit);
+        let limit = match self.fit.limit {
+            0 => u64::MAX,
+            limit => limit,
+        };
+        let bottom = limit - limit / 100 * BAND_PERCENT;
+        let held = self.page_bytes();
+        // What waits to go counts while levels come back, so the pages never pass the limit for
+        // them. A drop looks at what stays.
+        let mut bytes = held + self.fit.beside;
+        let kept = bytes - self.fit.gone_bytes;
+        let dropping = kept > if self.fit.dropping { bottom } else { limit };
+        self.fit.dropping = dropping;
+        let (mut steps, mut work) = (0, 0);
+        if self.fit.gone_bytes < held / 4 || self.fit.gone.is_empty() {
+            let order = match dropping {
+                true => {
+                    bytes = kept;
+                    self.keep_droppable(&mut chains);
+                    self.droppable(&chains)
+                }
+                false => self.returnable(),
+            };
+            for (key, base, at) in order {
+                let cost = key & KEY_BYTES;
+                let enough = match dropping {
+                    true => bytes <= bottom,
+                    false => bytes + cost > bottom,
+                };
+                if enough || steps == FRAME_STEPS || work >= FRAME_BYTES {
+                    break;
+                }
+                steps += 1;
+                if dropping {
+                    let parked = self.parked_at(base);
+                    let at = match parked {
+                        Some(at) => at,
+                        None => match self.park(&chains[at as usize]) {
+                            Ok(parked) => {
+                                self.fit.parked.push(parked);
+                                self.fit.parked.len() - 1
+                            }
+                            Err(_) => continue,
+                        },
+                    };
+                    match self.install(at, 1, &mut work, &mut refit.meshes) {
+                        Some(freed) => bytes -= freed.min(bytes),
+                        None => self.fit.refused.push(base),
+                    }
+                } else if self
+                    .install(at as usize, -1, &mut work, &mut refit.meshes)
+                    .is_some()
+                {
+                    bytes += cost;
+                }
+            }
+            self.fit.parked.retain(|parked| parked.dropped > 0);
         }
-        // The pass's own changes ask for no other pass.
-        self.fit.stale = false;
+        // A frame without a step packs the pages, and the frame after it looks for more room.
+        self.fit.stale = steps > 0 || !self.fit.gone.is_empty();
+        if steps == 0 {
+            self.take_gone(&mut refit);
+        }
         refit
     }
 
-    fn drop_levels(&mut self, other: u64, chains: &[Chain], refit: &mut Refit) {
-        let bottom = self.bottom();
-        let mut gone = Vec::new();
-        let mut pending = 0;
-        // The pages hold the data that `gone` names until the batch takes it out.
-        let mut bytes = self.page_bytes() + other;
-        for dropped in 0..MAX_DROPPED_LEVELS {
-            let mut round: Vec<(u64, u32, usize)> = chains
-                .iter()
-                .enumerate()
-                .filter(|(_, chain)| self.dropped_of(&chain.meshes) == dropped)
-                .filter(|(_, chain)| chain.meshes.len() > dropped + 1)
-                .map(|(at, chain)| (self.saving(chain, dropped), chain.meshes[0], at))
-                .collect();
-            heap_sort_by(&mut round, |a, b| (b.0, a.1) < (a.0, b.1));
-            for (_, _, at) in round {
-                if bytes <= bottom {
-                    break;
-                }
-                let Some(freed) = self.drop_level(&chains[at], &mut gone, refit) else {
-                    continue;
-                };
-                bytes -= freed;
-                pending += freed;
-                if pending >= BATCH_BYTES {
-                    self.take_gone(&mut gone, refit);
-                    pending = 0;
-                }
+    /// The chains that can drop a level now, in the order that they go: each one's order and bytes,
+    /// its base and its place in `chains`.
+    #[optimize(size)]
+    fn droppable(&self, chains: &[Vec<u32>]) -> Vec<Step> {
+        let mut order = Vec::new();
+        for (at, chain) in chains.iter().enumerate() {
+            let base = chain[0];
+            let dropped = match self.parked_at(base) {
+                Some(at) => self.fit.parked[at].dropped,
+                None => 0,
+            };
+            let more = dropped < MAX_DROPPED_LEVELS && chain.len() > dropped + 1;
+            if !more || self.fit.refused.contains(&base) {
+                continue;
+            }
+            // Its vertices shrink about as its triangles do.
+            let (bytes, now) = self.mesh_bytes(base);
+            let next = self.mesh_bytes(chain[dropped + 1]).1.min(now);
+            let saving = bytes * (now - next) / now.max(1);
+            if saving >= MIN_DROP_BYTES {
+                order.push(step(dropped, KEY_BYTES - saving, base, at));
             }
         }
-        self.take_gone(&mut gone, refit);
+        sorted(order)
     }
 
-    fn give_levels_back(&mut self, other: u64, refit: &mut Refit) {
-        let bottom = self.bottom();
-        let mut gone = Vec::new();
-        let mut bytes = self.page_bytes() + other;
-        // The meshes that lack the most levels come first, and of those the smallest.
-        let mut order: Vec<(usize, u64, u32)> = Vec::new();
-        for lacking in (1..=MAX_DROPPED_LEVELS).rev() {
-            order.clear();
-            order.extend(
-                self.fit
-                    .parked
-                    .iter()
-                    .filter(|p| p.dropped == lacking)
-                    .map(|p| (lacking, p.freed[lacking - 1], p.meshes[0])),
-            );
-            heap_sort_by(&mut order, |a, b| (a.1, a.2) < (b.1, b.2));
-            for &(_, cost, base) in &order {
-                if bytes.saturating_add(cost) > bottom {
-                    break;
-                }
-                let Some(at) = self.parked_at(base) else {
-                    continue;
-                };
-                let installed = self.install(at, lacking - 1, &mut gone, refit);
-                self.take_gone(&mut gone, refit);
-                if installed.is_err() {
-                    return;
-                }
-                bytes += cost;
-            }
+    /// The parked meshes in the order that their levels come back: those that lack the most levels
+    /// first, and of those the smallest.
+    #[optimize(size)]
+    fn returnable(&self) -> Vec<Step> {
+        let mut order = Vec::new();
+        for (at, parked) in self.fit.parked.iter().enumerate() {
+            let dropped = parked.dropped;
+            let cost = parked.freed[dropped - 1];
+            order.push(step(
+                MAX_DROPPED_LEVELS - dropped,
+                cost,
+                parked.meshes[0],
+                at,
+            ));
         }
+        sorted(order)
     }
 
     /// Gives mesh `id`, and the meshes that share its levels, all their data back, before a call
-    /// that names the mesh's own vertices or triangles. Returns what changed, or `None` for a mesh
-    /// that lacks nothing.
-    pub fn restore(&mut self, id: u32) -> Option<Refit> {
-        let at = self.parked_at(id)?;
-        let mut refit = Refit::default();
-        let mut gone = Vec::new();
-        let _ = self.install(at, 0, &mut gone, &mut refit);
-        self.take_gone(&mut gone, &mut refit);
-        self.fit.stale = true;
-        Some(refit)
+    /// that names the mesh's own vertices or triangles. Returns the meshes that changed: none for a
+    /// mesh that lacks nothing.
+    #[optimize(size)]
+    #[inline(never)]
+    pub fn restore(&mut self, id: u32) -> Vec<u32> {
+        let mut changed = Vec::new();
+        if let Some(at) = self.parked_at(id) {
+            let all = self.fit.parked[at].dropped as isize;
+            self.install(at, -all, &mut 0, &mut changed);
+            self.fit.parked.retain(|parked| parked.dropped > 0);
+            self.fit.stale = true;
+        }
+        changed
     }
 
     /// Settles the parked data of the meshes that a removal of `ids` touches: data whose meshes all
     /// go is dropped, and meshes that stay without one of their levels get their own data back.
-    pub fn settle_before_removal(&mut self, ids: &[u32]) -> Refit {
-        let mut refit = Refit::default();
-        let mut k = 0;
-        while k < self.fit.parked.len() {
-            let parked = &self.fit.parked[k];
-            let goes = |id: &u32| ids.contains(id);
-            let all =
-                parked.meshes.iter().all(goes) || (parked.shared() && goes(&parked.meshes[0]));
-            if all {
-                self.fit.parked.swap_remove(k);
-            } else if parked.meshes.iter().any(goes) {
-                let base = parked.meshes[0];
-                if let Some(back) = self.restore(base) {
-                    refit.meshes.extend(back.meshes);
-                    refit.moves.join(back.moves);
+    /// Returns the meshes that changed.
+    #[optimize(size)]
+    #[inline(never)]
+    pub fn settle_before_removal(&mut self, ids: &[u32]) -> Vec<u32> {
+        let mut changed = Vec::new();
+        for &id in ids {
+            let Some(at) = self.parked_at(id) else {
+                continue;
+            };
+            let parked = &self.fit.parked[at];
+            let base = parked.meshes[0];
+            // Levels that draw the base's vertices go with it.
+            let mut stays = false;
+            if parked.own.len() == parked.meshes.len() || !ids.contains(&base) {
+                for mesh in &parked.meshes {
+                    stays |= !ids.contains(mesh);
                 }
-                // Without the memory to restore it, the mesh keeps the level that it draws.
-                self.fit.parked.retain(|p| p.meshes[0] != base);
-            } else {
-                k += 1;
+            }
+            if stays {
+                changed.append(&mut self.restore(base));
+            }
+            // Without the memory to restore it, a mesh that stays keeps the level that it draws.
+            self.fit.parked.retain(|parked| parked.meshes[0] != base);
+        }
+        changed
+    }
+
+    /// Keeps of `chains` those whose levels the storage can take: every mesh is live in one chain
+    /// alone, has the base's vertex format, no morph targets and no vertices that a sketch rewrote,
+    /// either every level draws the base's vertices or none does and none has joints, and no other
+    /// mesh draws the vertices of one of them, apart from the triangle lists of their pieces.
+    #[optimize(size)]
+    #[inline(never)]
+    pub fn keep_droppable(&self, chains: &mut Vec<Vec<u32>>) {
+        /// The chain of a mesh that several name.
+        const SEVERAL: u32 = u32::MAX;
+        let mut owners = vec![0u32; self.meshes.len()];
+        for (at, chain) in chains.iter().enumerate() {
+            for &id in chain {
+                if let Some(owner) = owners.get_mut(id as usize) {
+                    *owner = if *owner == 0 { at as u32 + 1 } else { SEVERAL };
+                }
             }
         }
-        refit
-    }
-
-    /// True when the storage can take levels from `chain`: every mesh is live, holds no morph
-    /// targets and no vertices that a sketch rewrote, and either every level draws the base's
-    /// vertices or none does and none has joints.
-    pub fn can_drop(&self, chain: &Chain) -> bool {
-        let [base, levels @ ..] = chain.meshes.as_slice() else {
-            return false;
-        };
-        let slots = || chain.meshes.iter().map(|&id| self.mesh(id));
-        let plain = slots().all(|slot| slot.is_some_and(|s| s.targets == 0 && s.updates == 0));
-        let of_base = |id: &u32| self.shares_vertices_with(*id, *base);
-        let apart = || {
-            slots().all(|slot| {
-                slot.is_some_and(|s| {
-                    s.base.is_none()
-                        && s.joints == 0
-                        && s.format == self.meshes[*base as usize].format
-                })
-            })
-        };
-        !levels.is_empty()
-            && plain
-            && self.meshes[*base as usize].base.is_none()
-            && (levels.iter().all(of_base) || apart())
-            && !self.drawn_from_outside(&chain.meshes)
-    }
-
-    /// True when a live mesh outside `meshes` draws the vertices of one of them, apart from the
-    /// triangle lists of their pieces.
-    fn drawn_from_outside(&self, meshes: &[u32]) -> bool {
-        self.meshes.iter().enumerate().any(|(id, slot)| {
-            let id = id as u32;
-            self.live[id as usize]
-                && slot.base.is_some_and(|base| {
-                    meshes.contains(&base) && self.pieces.list(base) != Some(id)
-                })
-                && !meshes.contains(&id)
-        })
-    }
-
-    /// The live meshes that hold vertices of their own and that the limit cannot make smaller now,
-    /// the largest first: each one's bytes and id. `chains` lists the meshes that can drop levels.
-    pub fn largest_fixed(&self, chains: &[Chain]) -> Vec<(u64, u32)> {
-        let shrinks = |id: u32| {
-            chains.iter().any(|chain| {
-                let dropped = self.dropped_of(&chain.meshes);
-                chain.meshes.contains(&id)
-                    && dropped < MAX_DROPPED_LEVELS
-                    && chain.meshes.len() > dropped + 1
-            })
-        };
-        let mut fixed: Vec<(u64, u32)> = (0..self.count())
-            .filter(|&id| self.mesh(id).is_some_and(|slot| slot.base.is_none()) && !shrinks(id))
-            .map(|id| (self.mesh_bytes(id), id))
-            .collect();
-        heap_sort_by(&mut fixed, |a, b| (b.0, a.1) < (a.0, b.1));
-        fixed
-    }
-
-    /// The page bytes that mesh `id` takes for itself: a level that draws its base's vertices takes
-    /// its indices alone.
-    fn mesh_bytes(&self, id: u32) -> u64 {
-        let Some(slot) = self.mesh(id) else {
-            return 0;
-        };
-        let stride = u64::from(vertex::stride(slot.format));
-        let bytes = |part: &MeshPart| {
-            let vertices = if part.shares_vertices {
-                0
-            } else {
-                part.vertex_count
+        let mut shared_outside = vec![false; chains.len()];
+        for (id, slot) in self.meshes.iter().enumerate() {
+            let Some(base) = slot.base else {
+                continue;
             };
-            u64::from(vertices) * stride + self.placed_indices(part.index_count as usize) as u64 * 2
-        };
-        self.parts(slot, false).iter().map(bytes).sum()
+            let owner = owners[base as usize];
+            let outside = owner != owners[id] && self.pieces.list(base) != Some(id as u32);
+            if self.live[id]
+                && outside
+                && let Some(shared) = shared_outside.get_mut((owner as usize).wrapping_sub(1))
+            {
+                *shared = true;
+            }
+        }
+        let mut at = 0;
+        chains.retain(|chain| {
+            at += 1;
+            let base = chain[0];
+            let format = self.mesh(base).map(|slot| slot.format);
+            let over_base = chain.len() > 1 && self.shares_vertices_with(chain[1], base);
+            let mut keeps = chain.len() > 1 && !shared_outside[at - 1];
+            for (level, &id) in chain.iter().enumerate() {
+                keeps &= self.mesh(id).is_some_and(|slot| {
+                    let wanted = (over_base && level > 0).then_some(base);
+                    owners[id as usize] == at as u32
+                        && slot.targets + slot.updates == 0
+                        && Some(slot.format) == format
+                        && slot.base == wanted
+                        && (over_base || slot.joints == 0)
+                });
+            }
+            keeps
+        });
     }
 
-    fn triangle_indices(&self, id: u32) -> u64 {
-        self.mesh(id).map_or(0, |slot| {
-            let parts = self.parts(slot, false).iter();
-            parts.map(|part| u64::from(part.index_count)).sum()
-        })
+    /// The page bytes that mesh `id` takes for itself, and its indices: a level that draws its
+    /// base's vertices takes its indices alone.
+    #[optimize(size)]
+    #[inline(never)]
+    fn mesh_bytes(&self, id: u32) -> (u64, u64) {
+        let (mut bytes, mut indices) = (0, 0);
+        if let Some(slot) = self.mesh(id) {
+            for part in self.parts(slot, false) {
+                if !part.shares_vertices {
+                    bytes += u64::from(part.vertex_count) * u64::from(vertex::stride(slot.format));
+                }
+                indices += u64::from(part.index_count);
+                bytes += self.placed_indices(part.index_count as usize) as u64 * 2;
+            }
+        }
+        (bytes, indices)
     }
 
+    /// The page bytes that the meshes `ids` take, with the triangle lists of their pieces.
+    #[optimize(size)]
+    #[inline(never)]
+    fn taken_bytes(&self, ids: &[u32]) -> u64 {
+        let mut bytes = 0;
+        for &id in ids {
+            bytes += self.mesh_bytes(id).0;
+            if let Some(list) = self.pieces.list(id) {
+                bytes += self.mesh_bytes(list).0;
+            }
+        }
+        bytes
+    }
+
+    #[optimize(size)]
+    #[inline(never)]
     fn parked_at(&self, id: u32) -> Option<usize> {
-        self.fit.parked.iter().position(|p| p.meshes.contains(&id))
+        let parked = &self.fit.parked;
+        (0..parked.len()).find(|&at| parked[at].meshes.contains(&id))
     }
 
-    fn dropped_of(&self, meshes: &[u32]) -> usize {
-        self.parked_at(meshes[0])
-            .map_or(0, |at| self.fit.parked[at].dropped)
-    }
-
-    /// About the bytes that `chain` gives back when it drops level `dropped`: its vertices shrink
-    /// about as its triangles do.
-    fn saving(&self, chain: &Chain, dropped: usize) -> u64 {
-        let now = self.triangle_indices(chain.meshes[0]).max(1);
-        let next = self.triangle_indices(chain.meshes[dropped + 1]).min(now);
-        self.mesh_bytes(chain.meshes[0]) / now * (now - next)
-    }
-
-    /// Drops one more level of `chain`, and returns the bytes that it gives back once the meshes in
-    /// `gone` go, or `None` where it gives back too few or the memory holds no copy.
-    fn drop_level(&mut self, chain: &Chain, gone: &mut Vec<u32>, refit: &mut Refit) -> Option<u64> {
-        let at = match self.parked_at(chain.meshes[0]) {
-            Some(at) => at,
-            None => {
-                let parked = self.park(chain).ok()?;
-                self.fit.parked.push(parked);
-                self.fit.parked.len() - 1
-            }
+    /// Copies the whole data of the meshes of `chain` and their pieces.
+    #[optimize(size)]
+    fn park(&self, chain: &[u32]) -> Result<Parked, MeshError> {
+        let mut parked = Parked {
+            meshes: copied(chain)?,
+            ..Parked::default()
         };
-        let dropped = self.fit.parked[at].dropped;
-        let bytes = |storage: &Self| -> u64 {
-            let own = chain.meshes.iter().map(|&id| storage.mesh_bytes(id));
-            let lists = chain
-                .meshes
-                .iter()
-                .filter_map(|&id| storage.pieces.list(id));
-            own.chain(lists.map(|id| storage.mesh_bytes(id))).sum()
-        };
-        let before = bytes(self);
-        let installed = self.install(at, dropped + 1, gone, refit);
-        if installed.is_err() {
-            if dropped == 0 {
-                self.fit.parked.swap_remove(at);
+        for &id in chain {
+            if !self.shares_vertices_with(id, chain[0]) {
+                parked.own.push(self.vertices_of(id)?);
             }
-            return None;
-        }
-        let freed = before.saturating_sub(bytes(self));
-        self.fit.parked[at].freed[dropped] = freed;
-        Some(freed)
-    }
-
-    /// Copies the whole data of `chain`'s meshes and their pieces.
-    fn park(&self, chain: &Chain) -> Result<Parked, MeshError> {
-        let shared = self.shares_vertices_with(chain.meshes[1], chain.meshes[0]);
-        let mut own = Vec::new();
-        let mut lists = Vec::new();
-        let mut pieces = Vec::new();
-        for (level, &id) in chain.meshes.iter().enumerate() {
-            if level == 0 || !shared {
-                own.push(self.geometry_of(id)?);
-            } else {
-                lists.push(self.own_indices(id)?);
-            }
-            let list = match self.pieces.list(id) {
-                Some(list) => Some(self.own_indices(list)?),
-                None => None,
-            };
-            pieces.push(KeptPieces {
+            parked.lists.push(self.own_indices(id)?);
+            parked.pieces.push(KeptPieces {
                 pieces: copied(self.pieces.of(id))?,
                 groups: copied(self.pieces.groups(id))?,
-                list,
+                list: match self.pieces.list(id) {
+                    Some(list) => Some(self.own_indices(list)?),
+                    None => None,
+                },
             });
         }
-        Ok(Parked {
-            meshes: copied(&chain.meshes)?,
-            dropped: 0,
-            own,
-            lists,
-            pieces,
-            freed: [0; MAX_DROPPED_LEVELS],
-        })
+        Ok(parked)
     }
 
     /// Mesh `id`'s triangles in the mesh's own numbering.
+    #[optimize(size)]
+    #[inline(never)]
     fn own_indices(&self, id: u32) -> Result<Vec<u32>, MeshError> {
         let slot = self.mesh(id).ok_or(MeshError::UnknownMesh)?;
         let sources = self.part_sources(slot);
         let mut indices = Vec::new();
         let mut before = 0;
         for part in self.parts(slot, false) {
-            let vertices = part.vertex_count as usize;
-            let own = sources.map(|sources| &sources[before..before + vertices]);
-            before += vertices;
             reserve(&mut indices, part.index_count as usize)?;
-            indices.extend(self.part_corners(part, own).map(|(_, own)| own));
+            for (_, own) in self.part_corners(part, sources.map(|sources| &sources[before..])) {
+                indices.push(own);
+            }
+            before += part.vertex_count as usize;
         }
         Ok(indices)
     }
 
-    /// Mesh `id`'s vertices and triangles in its own numbering. A vertex of a split mesh that no
-    /// triangle uses, which no part holds, reads as zeros.
-    fn geometry_of(&self, id: u32) -> Result<Geometry, MeshError> {
-        let indices = self.own_indices(id)?;
+    /// Mesh `id`'s vertices in its own order. A vertex of a split mesh that no triangle uses, which
+    /// no part holds, reads as zeros.
+    #[optimize(size)]
+    fn vertices_of(&self, id: u32) -> Result<Geometry, MeshError> {
         let slot = self.mesh(id).ok_or(MeshError::UnknownMesh)?;
         let stride = vertex::stride(slot.format) as usize;
-        let mut vertices = Vec::new();
-        reserve(&mut vertices, slot.vertex_count as usize * stride)?;
         let sources = self.part_sources(slot);
+        let mut vertices = Vec::new();
+        let bytes = slot.vertex_count as usize * stride;
+        reserve(&mut vertices, bytes)?;
+        vertices.resize(bytes, 0);
         let mut before = 0;
         for part in self.parts(slot, false) {
             let page = &self.pages[part.page as usize].vertices;
             let first = part.first_vertex as usize * stride;
             let count = part.vertex_count as usize;
-            match sources {
-                None => {
-                    for run in page.slices(first..first + count * stride) {
-                        vertices.extend_from_slice(run);
-                    }
-                }
-                Some(sources) => {
-                    vertices.resize(slot.vertex_count as usize * stride, 0);
-                    for (local, &own) in sources[before..before + count].iter().enumerate() {
-                        let mut to = own as usize * stride;
-                        let from = first + local * stride;
-                        for run in page.slices(from..from + stride) {
-                            vertices[to..to + run.len()].copy_from_slice(run);
-                            to += run.len();
-                        }
-                    }
+            // A mesh in one part copies as one run, and each vertex of a split one goes to its place.
+            let run = if sources.is_some() { 1 } else { count.max(1) };
+            for local in (0..count).step_by(run) {
+                let own = sources.map_or(local, |sources| sources[before + local] as usize);
+                let (from, mut to) = (first + local * stride, own * stride);
+                for bytes in page.slices(from..from + run * stride) {
+                    vertices[to..to + bytes.len()].copy_from_slice(bytes);
+                    to += bytes.len();
                 }
             }
             before += count;
@@ -520,203 +508,164 @@ impl MeshStorage {
         Ok(Geometry {
             format: slot.format,
             vertices,
-            indices,
+            indices: Vec::new(),
         })
     }
 
-    /// Makes the meshes of the parked entry `at` draw as they do with `dropped` levels dropped. The
-    /// data that they drew goes into meshes that `gone` lists, which the caller takes out. A drop
-    /// that gives back too little fails, and changes nothing.
+    /// Makes the meshes of the parked entry `at` draw as they do with `more` levels dropped than
+    /// now. The data that they drew waits in meshes that go with the next packing. Adds the bytes
+    /// that it copies to `work` and the meshes that change to `changed`, and returns the bytes that
+    /// the step gives back. A drop that gives back too little changes nothing and returns `None`,
+    /// as does a step that the memory cannot hold.
+    #[optimize(size)]
+    #[inline(never)]
     fn install(
         &mut self,
         at: usize,
-        dropped: usize,
-        gone: &mut Vec<u32>,
-        refit: &mut Refit,
-    ) -> Result<(), MeshError> {
-        let mut parked = self.fit.parked.swap_remove(at);
-        let made = if parked.shared() {
-            self.install_shared(&parked, dropped, gone, refit)
-        } else {
-            self.install_apart(&parked, dropped, gone, refit)
+        more: isize,
+        work: &mut u64,
+        changed: &mut Vec<u32>,
+    ) -> Option<u64> {
+        let mut parked = std::mem::take(&mut self.fit.parked[at]);
+        let dropped = parked.dropped.wrapping_add_signed(more);
+        let levels = parked.meshes.len();
+        let held = self.page_bytes();
+        let before = self.taken_bytes(&parked.meshes);
+        // Meshes that share vertices change together. Of the others, only those finer than both
+        // steps change what they draw.
+        let shared = parked.own.len() < levels;
+        let groups = match shared {
+            true => 1,
+            false => dropped.max(parked.dropped),
         };
-        if made.is_ok() {
-            refit.meshes.extend_from_slice(&parked.meshes);
+        let mut made = Vec::new();
+        let mut done = true;
+        for group in 0..groups {
+            let own = &parked.own[if shared { 0 } else { group.max(dropped) }];
+            let members = if shared { 0..levels } else { group..group + 1 };
+            let whole = !shared || dropped == 0;
+            done &= self
+                .add_group(&parked, own, members, dropped, whole, &mut made)
+                .is_ok();
+        }
+        let unchanged = self.taken_bytes(&parked.meshes[made.len().min(levels)..]);
+        let mut after = self.taken_bytes(&made) + unchanged;
+        done &= more < 0 || after + MIN_DROP_BYTES <= before;
+        changed.extend_from_slice(&made);
+        if done {
+            for (&id, &made) in parked.meshes.iter().zip(&made) {
+                self.trade(id, made);
+            }
+            if shared {
+                for level in 1..levels {
+                    self.meshes[parked.meshes[level] as usize].base = Some(parked.meshes[0]);
+                    self.meshes[made[level] as usize].base = Some(made[0]);
+                }
+            }
             self.give_pieces(&parked, dropped);
+            after = self.taken_bytes(&parked.meshes);
+            changed.extend_from_slice(&parked.meshes);
+            if more > 0 {
+                parked.freed[parked.dropped] = before.saturating_sub(after);
+            }
             parked.dropped = dropped;
         }
-        if parked.dropped > 0 || made.is_err() {
-            self.fit.parked.push(parked);
-            let last = self.fit.parked.len() - 1;
-            self.fit.parked.swap(at, last);
-        }
-        made
+        *work += before + self.page_bytes() - held;
+        // Either the old data or the refused copy waits to go.
+        self.fit.gone_bytes += self.taken_bytes(&made);
+        self.fit.gone.append(&mut made);
+        self.fit.parked[at] = parked;
+        done.then(|| before.saturating_sub(after))
     }
 
-    /// Adds `geometry` in place of mesh `id`, whose bounds and joint spheres it takes, and returns
-    /// the id that it holds until [`Self::trade`].
-    fn add_for(&mut self, id: u32, geometry: &Geometry) -> Result<u32, MeshError> {
-        let old = self.meshes[id as usize];
-        let new = self.add(geometry)?;
-        let first = self.meshes[new as usize].first_sphere as usize;
-        // The joint count sizes each skin's palette, so the spheres stay the whole mesh's.
-        self.spheres.truncate(first);
-        let spheres = old.first_sphere as usize..(old.first_sphere + old.joints) as usize;
-        self.spheres.extend_from_within(spheres);
-        let slot = &mut self.meshes[new as usize];
-        slot.joints = old.joints;
-        slot.center = old.center;
-        slot.radius = old.radius;
-        Ok(new)
+    /// Adds the meshes `members` of `parked`, which draw the vertices `own`, as they draw with
+    /// `dropped` levels dropped, and lists their ids in `made`. All vertices come along where
+    /// `whole`, and those that the triangles use otherwise. The first mesh has the bounds and the
+    /// joint spheres of the mesh that it stands for.
+    #[optimize(size)]
+    fn add_group(
+        &mut self,
+        parked: &Parked,
+        own: &Geometry,
+        members: std::ops::Range<usize>,
+        dropped: usize,
+        whole: bool,
+        made: &mut Vec<u32>,
+    ) -> Result<(), MeshError> {
+        let list = |level: usize| &parked.lists[level.max(dropped)];
+        let mut places: Vec<u32> = Vec::new();
+        reserve(&mut places, own.vertex_count())?;
+        places.resize(own.vertex_count(), u32::from(whole));
+        for level in members.clone() {
+            for &v in list(level) {
+                places[v as usize] = 1;
+            }
+        }
+        // The vertices keep their order, so the coarser levels read them as near together as before.
+        let stride = own.stride();
+        let mut geometry = Geometry {
+            format: own.format,
+            ..Geometry::default()
+        };
+        let mut kept = 0;
+        for &used in &places {
+            kept += used as usize;
+        }
+        reserve(&mut geometry.vertices, kept * stride)?;
+        kept = 0;
+        for (place, bytes) in places.iter_mut().zip(own.vertices.chunks_exact(stride)) {
+            if std::mem::replace(place, kept as u32) == 1 {
+                geometry.vertices.extend_from_slice(bytes);
+                kept += 1;
+            }
+        }
+        for level in members.clone() {
+            let mut indices = Vec::new();
+            reserve(&mut indices, list(level).len())?;
+            for &v in list(level) {
+                indices.push(places[v as usize]);
+            }
+            if level > members.start {
+                let base = made[0];
+                made.push(match self.meshes[base as usize].part_count > 1 {
+                    true => self.add_split_level(base, &indices, false),
+                    false => self.add_level(base, &indices),
+                }?);
+                continue;
+            }
+            geometry.indices = indices;
+            let old = self.meshes[parked.meshes[level] as usize];
+            let new = self.add(&geometry)?;
+            made.push(new);
+            let slot = &mut self.meshes[new as usize];
+            (slot.center, slot.radius) = (old.center, old.radius);
+            // The joint count sizes each skin's palette, so the spheres stay the whole mesh's.
+            slot.joints = old.joints;
+            let first = old.first_sphere as usize;
+            self.spheres.truncate(slot.first_sphere as usize);
+            self.spheres
+                .extend_from_within(first..first + old.joints as usize);
+        }
+        Ok(())
     }
 
     /// Gives mesh `id` the data of mesh `made`, and `made` that of `id`, to go.
-    fn trade(&mut self, id: u32, made: u32, gone: &mut Vec<u32>) {
+    #[optimize(size)]
+    fn trade(&mut self, id: u32, made: u32) {
         if let Some(list) = self.pieces.take_list(id) {
             // The list goes with the data that it draws.
             self.meshes[list as usize].base = Some(made);
-            gone.push(list);
+            self.fit.gone_bytes += self.taken_bytes(&[list]);
+            self.fit.gone.push(list);
         }
         self.pieces.clear(id);
         self.piece_check.forget(id);
         self.meshes.swap(id as usize, made as usize);
-        gone.push(made);
-    }
-
-    fn install_shared(
-        &mut self,
-        parked: &Parked,
-        dropped: usize,
-        gone: &mut Vec<u32>,
-        refit: &mut Refit,
-    ) -> Result<(), MeshError> {
-        let whole = &parked.own[0];
-        let base = parked.meshes[0];
-        let list = |level: usize| match level {
-            0 => &whole.indices,
-            _ => &parked.lists[level - 1],
-        };
-        let levels = parked.meshes.len();
-        let mut places: Vec<u32> = Vec::new();
-        let packed;
-        let geometry = if dropped == 0 {
-            whole
-        } else {
-            let stride = whole.stride();
-            let count = whole.vertex_count();
-            reserve(&mut places, count)?;
-            places.resize(count, 0);
-            for level in dropped..levels {
-                for &v in list(level) {
-                    places[v as usize] = 1;
-                }
-            }
-            // The vertices keep their order, so the coarser levels read them as near together as
-            // before.
-            let mut kept = 0;
-            for place in &mut places {
-                let used = *place == 1;
-                *place = kept;
-                kept += u32::from(used);
-            }
-            let mut vertices = Vec::new();
-            reserve(&mut vertices, kept as usize * stride)?;
-            for (v, bytes) in whole.vertices.chunks_exact(stride).enumerate() {
-                let next = places.get(v + 1).copied().unwrap_or(kept);
-                if next > places[v] {
-                    vertices.extend_from_slice(bytes);
-                }
-            }
-            packed = Geometry {
-                format: whole.format,
-                vertices,
-                indices: renumbered(list(dropped), &places)?,
-            };
-            &packed
-        };
-        if dropped > 0 {
-            let indices: usize = (0..levels)
-                .map(|level| list(level.max(dropped)).len())
-                .sum();
-            let next = geometry.vertices.len() + self.placed_indices(indices) * 2;
-            let now: u64 = parked.meshes.iter().map(|&id| self.mesh_bytes(id)).sum();
-            // A step back up takes more bytes, and only a step down must give some back.
-            if dropped > parked.dropped && next as u64 + MIN_DROP_BYTES > now {
-                return Err(MeshError::SharedUnavailable);
-            }
-        }
-        let new = self.add_for(base, geometry)?;
-        let mut made = vec![new];
-        for level in 1..levels {
-            let own = list(level.max(dropped));
-            let indices = match dropped {
-                0 => copied(own),
-                _ => renumbered(own, &places),
-            };
-            let split = self.meshes[new as usize].part_count > 1;
-            let added = indices.and_then(|indices| match split {
-                true => self.add_split_level(new, &indices, false),
-                false => self.add_level(new, &indices),
-            });
-            match added {
-                Ok(id) => made.push(id),
-                Err(error) => {
-                    // The levels made so far go with their base.
-                    gone.push(new);
-                    refit.meshes.extend_from_slice(&made);
-                    return Err(error);
-                }
-            }
-        }
-        for (&id, &new) in parked.meshes.iter().zip(&made) {
-            self.trade(id, new, gone);
-        }
-        for (level, (&id, &old)) in parked.meshes.iter().zip(&made).enumerate() {
-            self.meshes[id as usize].base = (level > 0).then_some(base);
-            self.meshes[old as usize].base = (level > 0).then_some(new);
-        }
-        Ok(())
-    }
-
-    fn install_apart(
-        &mut self,
-        parked: &Parked,
-        dropped: usize,
-        gone: &mut Vec<u32>,
-        refit: &mut Refit,
-    ) -> Result<(), MeshError> {
-        // The meshes finer than both steps change what they draw.
-        let changed = dropped.max(parked.dropped);
-        if dropped > parked.dropped {
-            let size = |g: &Geometry| g.vertices.len() + self.placed_indices(g.indices.len()) * 2;
-            let next = size(&parked.own[dropped]) * changed;
-            let now: u64 = parked.meshes[..changed]
-                .iter()
-                .map(|&id| self.mesh_bytes(id))
-                .sum();
-            if next as u64 + MIN_DROP_BYTES > now {
-                return Err(MeshError::SharedUnavailable);
-            }
-        }
-        let mut made = Vec::new();
-        for level in 0..changed {
-            match self.add_for(parked.meshes[level], &parked.own[level.max(dropped)]) {
-                Ok(id) => made.push(id),
-                Err(error) => {
-                    gone.extend_from_slice(&made);
-                    refit.meshes.extend_from_slice(&made);
-                    return Err(error);
-                }
-            }
-        }
-        for (&id, &new) in parked.meshes.iter().zip(&made) {
-            self.trade(id, new, gone);
-        }
-        Ok(())
     }
 
     /// Gives the meshes of `parked` the pieces of the triangles that they draw with `dropped`
     /// levels dropped.
+    #[optimize(size)]
     fn give_pieces(&mut self, parked: &Parked, dropped: usize) {
         for (level, &id) in parked.meshes.iter().enumerate() {
             let kept = &parked.pieces[level.max(dropped)];
@@ -735,22 +684,36 @@ impl MeshStorage {
         }
     }
 
-    /// Takes the meshes in `gone` out, and frees their ids: no object ever named them.
-    fn take_gone(&mut self, gone: &mut Vec<u32>, refit: &mut Refit) {
-        if gone.is_empty() {
-            return;
+    /// Packs the pages over the meshes that wait to go, and frees their ids: no object ever named
+    /// them.
+    #[optimize(size)]
+    fn take_gone(&mut self, refit: &mut Refit) {
+        let gone = std::mem::take(&mut self.fit.gone);
+        self.fit.gone_bytes = 0;
+        if !gone.is_empty() {
+            refit.moves = self.remove(&gone);
+            self.release(&gone);
+            refit.meshes = gone;
         }
-        // A base takes its levels with it, and their ids go free too.
-        for id in 0..self.count() {
-            let base = self.mesh(id).and_then(|slot| slot.base);
-            if base.is_some_and(|base| gone.contains(&base)) && !gone.contains(&id) {
-                gone.push(id);
-            }
-        }
-        refit.moves.join(self.remove(gone));
-        self.release(gone);
-        refit.meshes.append(gone);
     }
+}
+
+/// A step that a pass can take: its order in the high bits with its bytes in the low ones, the base
+/// mesh, and a place in a list.
+type Step = (u64, u32, u32);
+/// The bits of a step's key that hold its bytes.
+const KEY_BYTES: u64 = (1 << 48) - 1;
+
+fn step(rank: usize, bytes: u64, base: u32, at: usize) -> Step {
+    ((rank as u64) << 48 | bytes, base, at as u32)
+}
+
+/// `order` with the smallest key first, and of those the lowest id.
+#[optimize(size)]
+#[inline(never)]
+fn sorted(mut order: Vec<Step>) -> Vec<Step> {
+    heap_sort_by(&mut order, |a, b| (a.0, a.1) < (b.0, b.1));
+    order
 }
 
 #[cfg(test)]
@@ -803,7 +766,7 @@ mod tests {
     }
 
     /// Adds the grid at `z` with three lower levels that share its vertices.
-    fn shared(storage: &mut MeshStorage, z: f32) -> Chain {
+    fn shared(storage: &mut MeshStorage, z: f32) -> Vec<u32> {
         let base = storage.add(&grid(z)).unwrap();
         let split = storage.mesh(base).unwrap().part_count > 1;
         let mut meshes = vec![base];
@@ -816,7 +779,7 @@ mod tests {
                 .unwrap(),
             );
         }
-        Chain { meshes }
+        meshes
     }
 
     /// The positions that mesh `id` draws, sorted by triangle: a split mesh may draw its triangles
@@ -830,18 +793,54 @@ mod tests {
         all
     }
 
-    fn all_drawn(storage: &MeshStorage, chain: &Chain) -> Vec<Vec<[[u32; 3]; 3]>> {
-        chain.meshes.iter().map(|&id| drawn(storage, id)).collect()
+    fn all_drawn(storage: &MeshStorage, chain: &[u32]) -> Vec<Vec<[[u32; 3]; 3]>> {
+        chain.iter().map(|&id| drawn(storage, id)).collect()
     }
 
-    /// A pass as the frame loop runs it.
-    fn pass(storage: &mut MeshStorage, chains: &[Chain]) -> Option<Refit> {
-        storage.wants_fit(0).then(|| storage.fit(0, chains))
+    /// The passes of the frames that follow, until one leaves nothing to do. Returns the meshes that
+    /// changed, or `None` where no frame ran a pass.
+    fn pass(storage: &mut MeshStorage, chains: &[Vec<u32>]) -> Option<Vec<u32>> {
+        let mut changed = None;
+        for _ in 0..10_000 {
+            if !storage.wants_fit(0) {
+                return changed;
+            }
+            let refit = storage.fit(chains.to_vec());
+            changed.get_or_insert_with(Vec::new).extend(refit.meshes);
+        }
+        panic!("the passes never settle");
     }
 
-    fn limited(storage: &mut MeshStorage, bytes: u64, chains: &[Chain]) -> Option<Refit> {
+    fn limited(storage: &mut MeshStorage, bytes: u64, chains: &[Vec<u32>]) -> Option<Vec<u32>> {
         storage.set_memory_limit(bytes);
         pass(storage, chains)
+    }
+
+    fn can_drop(storage: &MeshStorage, chain: &[u32]) -> bool {
+        let mut chains = vec![chain.to_vec()];
+        storage.keep_droppable(&mut chains);
+        !chains.is_empty()
+    }
+
+    #[test]
+    fn the_bytes_that_the_meshes_ask_for_stay_while_levels_go_and_come_back() {
+        let mut storage = MeshStorage::new(Packing::SharedBuffers);
+        let chains = [shared(&mut storage, 0.0), shared(&mut storage, 1.0)];
+        let whole = storage.page_bytes();
+        assert_eq!(storage.wanted_bytes(), whole);
+        storage.set_memory_limit(1);
+        while storage.wants_fit(0) {
+            storage.fit(chains.to_vec());
+            assert_eq!(storage.wanted_bytes(), whole);
+        }
+        assert!(storage.page_bytes() < whole);
+        limited(&mut storage, 0, &chains).unwrap();
+        assert_eq!([storage.wanted_bytes(), storage.page_bytes()], [whole; 2]);
+    }
+
+    fn dropped_of(storage: &MeshStorage, chain: &[u32]) -> usize {
+        let at = storage.parked_at(chain[0]);
+        at.map_or(0, |at| storage.fit.parked[at].dropped)
     }
 
     #[test]
@@ -854,11 +853,11 @@ mod tests {
                 let chain = shared(&mut storage, 0.0);
                 let last = storage.add(&grid(5.0)).unwrap();
                 let chains = [chain.clone()];
-                assert!(storage.can_drop(&chain));
+                assert!(can_drop(&storage, &chain));
                 let whole = all_drawn(&storage, &chain);
                 let kept = [other, last].map(|id| drawn(&storage, id));
                 let bytes = storage.page_bytes();
-                let mesh = *storage.mesh(chain.meshes[0]).unwrap();
+                let mesh = *storage.mesh(chain[0]).unwrap();
 
                 // Under the limit, and at it, nothing changes.
                 assert_eq!(limited(&mut storage, bytes, &chains), None);
@@ -866,7 +865,7 @@ mod tests {
 
                 // A byte past it, the base and its first level draw the first level.
                 let refit = limited(&mut storage, bytes - 1, &chains).unwrap();
-                assert!(chain.meshes.iter().all(|id| refit.meshes.contains(id)));
+                assert!(chain.iter().all(|id| refit.contains(id)));
                 assert_eq!(storage.dropped_levels(), 1);
                 assert!(storage.page_bytes() < bytes);
                 let one = all_drawn(&storage, &chain);
@@ -874,7 +873,7 @@ mod tests {
                 assert_eq!(one[1..], whole[1..]);
                 assert_eq!([other, last].map(|id| drawn(&storage, id)), kept);
                 // The objects' bounds stay.
-                let now = storage.mesh(chain.meshes[0]).unwrap();
+                let now = storage.mesh(chain[0]).unwrap();
                 assert_eq!((now.center, now.radius), (mesh.center, mesh.radius));
                 // A frame that changes nothing runs no pass.
                 assert_eq!(pass(&mut storage, &chains), None);
@@ -905,11 +904,11 @@ mod tests {
         let bytes = storage.page_bytes();
         limited(&mut storage, bytes * 3 / 4, &chains).unwrap();
         // The lowest id drops first of two alike.
-        assert_eq!(storage.dropped_of(&chains[0].meshes), 1);
-        assert_eq!(storage.dropped_of(&chains[1].meshes), 0);
+        assert_eq!(dropped_of(&storage, &chains[0]), 1);
+        assert_eq!(dropped_of(&storage, &chains[1]), 0);
         // Room for the level, but not below the band, gives nothing back.
         if let Some(refit) = limited(&mut storage, bytes + 1000, &chains) {
-            assert_eq!(refit, Refit::default());
+            assert!(refit.is_empty());
         }
         assert_eq!(storage.dropped_levels(), 1);
         limited(&mut storage, bytes * 100 / 95 + 1000, &chains).unwrap();
@@ -924,20 +923,18 @@ mod tests {
             let half: Vec<u32> = (0..squares(8).len() as u32).collect();
             let quarter: Vec<u32> = (0..96).collect();
             let levels = [half, quarter].map(|list| storage.add_level(base, &list).unwrap());
-            Chain {
-                meshes: vec![base, levels[0], levels[1]],
-            }
+            vec![base, levels[0], levels[1]]
         };
         let large = shared(&mut storage, 1.0);
         let chains = [small.clone(), large.clone()];
         let bytes = storage.page_bytes();
         limited(&mut storage, bytes - 1, &chains).unwrap();
-        assert_eq!(storage.dropped_of(&large.meshes), 1);
-        assert_eq!(storage.dropped_of(&small.meshes), 0);
+        assert_eq!(dropped_of(&storage, &large), 1);
+        assert_eq!(dropped_of(&storage, &small), 0);
         let now = storage.page_bytes();
         limited(&mut storage, now - 1, &chains).unwrap();
-        assert_eq!(storage.dropped_of(&large.meshes), 1);
-        assert_eq!(storage.dropped_of(&small.meshes), 1);
+        assert_eq!(dropped_of(&storage, &large), 1);
+        assert_eq!(dropped_of(&storage, &small), 1);
     }
 
     #[test]
@@ -945,10 +942,9 @@ mod tests {
         for packing in PACKINGS {
             let mut storage = MeshStorage::new(packing);
             let g = grid(0.0);
-            let meshes: Vec<u32> = [1, 2, 4]
+            let chain: Vec<u32> = [1, 2, 4]
                 .map(|step| storage.add(&alone(&g, squares(step))).unwrap())
                 .to_vec();
-            let chain = Chain { meshes };
             let chains = [chain.clone()];
             let whole = all_drawn(&storage, &chain);
             let bytes = storage.page_bytes();
@@ -966,7 +962,7 @@ mod tests {
     }
 
     #[test]
-    fn a_mesh_that_cannot_shrink_keeps_its_data_and_is_named_largest_first() {
+    fn a_mesh_that_cannot_shrink_keeps_its_data() {
         let mut storage = MeshStorage::new(Packing::SharedBuffers);
         let small = storage.add(&alone(&grid(3.0), squares(8))).unwrap();
         let plain = storage.add(&grid(2.0)).unwrap();
@@ -975,19 +971,15 @@ mod tests {
         let zeros = [0u8; 12];
         let position = vertex::POSITION;
         storage
-            .update_vertices(moved.meshes[0], position, 3, 0, 1, &zeros)
+            .update_vertices(moved[0], position, 3, 0, 1, &zeros)
             .unwrap();
-        assert!(!storage.can_drop(&moved));
+        assert!(!can_drop(&storage, &moved));
         let chains = [chain.clone()];
-        assert!(storage.can_drop(&chain));
-        let named = |storage: &MeshStorage| -> Vec<u32> {
-            let fixed = storage.largest_fixed(&chains);
-            fixed.iter().map(|&(_, id)| id).collect()
-        };
-        assert_eq!(named(&storage), [plain, moved.meshes[0], small]);
+        assert!(can_drop(&storage, &chain));
+        let kept = [small, moved[0]].map(|id| drawn(&storage, id));
         limited(&mut storage, 1, &chains).unwrap();
-        // The mesh that dropped all that it can is fixed too.
-        assert!(named(&storage).contains(&chain.meshes[0]));
+        assert_eq!(dropped_of(&storage, &chain), 3);
+        assert_eq!([small, moved[0]].map(|id| drawn(&storage, id)), kept);
         assert_eq!(drawn(&storage, plain).len(), squares(1).len() / 3);
         // A level with vertices of another layout cannot stand in for the base's.
         let mut other = alone(&grid(0.0), squares(2));
@@ -999,9 +991,7 @@ mod tests {
             .flat_map(|v| [v, &[0; 8]].concat())
             .collect();
         let meshes = [grid(0.0), other].map(|g| storage.add(&g).unwrap());
-        assert!(!storage.can_drop(&Chain {
-            meshes: meshes.to_vec()
-        }));
+        assert!(!can_drop(&storage, &meshes));
     }
 
     #[test]
@@ -1026,9 +1016,7 @@ mod tests {
         let base = storage.add(&g).unwrap();
         // The level names the first joints alone.
         let level = storage.add_level(base, &g.indices[..90]).unwrap();
-        let chains = [Chain {
-            meshes: vec![base, level],
-        }];
+        let chains = [vec![base, level]];
         let joints = |storage: &MeshStorage, id| {
             let slot = storage.mesh(id).unwrap();
             storage.joint_spheres(slot).to_vec()
@@ -1051,16 +1039,16 @@ mod tests {
         let chains = [shared(&mut storage, 0.0), shared(&mut storage, 1.0)];
         let whole = all_drawn(&storage, &chains[1]);
         limited(&mut storage, 1, &chains).unwrap();
-        let refit = storage.settle_before_removal(&chains[0].meshes[..1]);
-        assert_eq!(refit, Refit::default(), "the levels go with their base");
-        storage.remove(&chains[0].meshes[..1]);
+        let refit = storage.settle_before_removal(&chains[0][..1]);
+        assert!(refit.is_empty(), "the levels go with their base");
+        storage.remove(&chains[0][..1]);
         assert_eq!(storage.fit.parked.len(), 1);
         // One level of the second goes alone: the base draws its own triangles again.
-        let level = chains[1].meshes[1];
+        let level = chains[1][1];
         let refit = storage.settle_before_removal(&[level]);
-        assert!(refit.meshes.contains(&chains[1].meshes[0]));
+        assert!(refit.contains(&chains[1][0]));
         storage.remove(&[level]);
-        assert_eq!(drawn(&storage, chains[1].meshes[0]), whole[0]);
+        assert_eq!(drawn(&storage, chains[1][0]), whole[0]);
         assert!(storage.fit.parked.is_empty());
     }
 
@@ -1076,7 +1064,7 @@ mod tests {
         };
         let mut storage = MeshStorage::new(Packing::SharedBuffers);
         let chain = shared(&mut storage, 0.0);
-        let [base, first, ..] = chain.meshes[..] else {
+        let [base, first, ..] = chain[..] else {
             panic!("four meshes")
         };
         let own = half(&squares(1));
@@ -1087,7 +1075,7 @@ mod tests {
             .unwrap();
         storage.set_pieces(first, &coarse, &[]).unwrap();
         let chains = [chain.clone()];
-        assert!(storage.can_drop(&chain));
+        assert!(can_drop(&storage, &chain));
         let bytes = storage.page_bytes();
         limited(&mut storage, bytes - 1, &chains).unwrap();
         assert_eq!(storage.pieces(base), coarse);
@@ -1114,7 +1102,7 @@ mod tests {
             let chains = [chain.clone()];
             let bytes = storage.page_bytes();
             limited(&mut storage, bytes - 1, &chains).unwrap();
-            let slot = storage.mesh(chain.meshes[0]).unwrap();
+            let slot = storage.mesh(chain[0]).unwrap();
             let edges: u32 = storage
                 .parts(slot, true)
                 .iter()

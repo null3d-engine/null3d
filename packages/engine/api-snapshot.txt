@@ -1592,6 +1592,7 @@ export interface LimitStats {
 }
 
 export interface LimitedCost {
+	asked: number;
 	cut: boolean;
 	limit: number;
 	used: number;

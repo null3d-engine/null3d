@@ -8,18 +8,21 @@
 // quality preset's limit on the canvas's pixels. A larger canvas draws at a lower pixel ratio, which
 // the page writes as the ratio, so the sketch still maps pointer positions to the buffer.
 
+import type { QualitySettings } from '../quality/presets';
 import { controlViews, Slot } from '../shared/control';
+
+/** The quality settings that hold the drawing buffer: its pixel ratio, and its pixels in all. */
+export type CanvasCaps = Pick<QualitySettings, 'maxPixelRatio' | 'maxPixels'>;
 
 export interface CanvasWatch {
 	/** Starts or stops watching. Starting writes the canvas's current size. */
 	listen(on: boolean): void;
 	/**
-	 * Caps the device pixel ratio at `ratio` and the drawing buffer at `pixels` pixels from now on. A
-	 * new cap writes the size again while watching.
+	 * Holds the canvas to `caps` from now on. A new cap writes the size again while watching.
 	 */
-	setCaps(ratio: number, pixels: number): void;
-	/** True while the pixel limit alone makes the canvas draw at a lower ratio. */
-	readonly pixelsCut: boolean;
+	setCaps(caps: CanvasCaps): void;
+	/** The pixels that the canvas would hold without the limit on its pixels. */
+	readonly askedPixels: number;
 }
 
 type DevicePixels = { width: number; height: number };
@@ -100,26 +103,25 @@ function fixSelfSizedCanvas(canvas: HTMLCanvasElement): void {
 export function watchCanvas(
 	canvas: HTMLCanvasElement,
 	control: ArrayBufferLike,
-	maxPixelRatio: number,
-	maxPixels: number,
+	caps: CanvasCaps,
 	maxSize: number,
 	fixSize = true,
 ): CanvasWatch {
 	const { slots, slotFloats } = controlViews(control);
 	if (fixSize) fixSelfSizedCanvas(canvas);
-	let cap = maxPixelRatio;
-	let pixelCap = maxPixels;
+	let { maxPixelRatio: cap, maxPixels: pixelCap } = caps;
 	/** The sizes of the last write, which a new cap writes again. */
 	let last: { cssWidth: number; cssHeight: number; devicePixels?: DevicePixels } | undefined;
 
-	let cut = false;
+	let asked = 0;
 	const writeSize = (cssWidth: number, cssHeight: number, devicePixels?: DevicePixels) => {
 		last = { cssWidth, cssHeight, devicePixels };
 		const pageRatio = globalThis.devicePixelRatio ?? 1;
 		const within = (limit: number) =>
 			canvasPixels(cssWidth, cssHeight, pageRatio, cap, devicePixels, maxSize, limit);
 		const pixels = within(pixelCap);
-		cut = pixels.ratio < within(Number.POSITIVE_INFINITY).ratio;
+		const free = within(Number.POSITIVE_INFINITY);
+		asked = free.width * free.height;
 		slotFloats[Slot.CanvasCssWidth] = cssWidth;
 		slotFloats[Slot.CanvasCssHeight] = cssHeight;
 		slotFloats[Slot.PixelRatio] = pixels.ratio;
@@ -160,8 +162,8 @@ export function watchCanvas(
 
 	let listening = false;
 	return {
-		get pixelsCut() {
-			return cut;
+		get askedPixels() {
+			return asked;
 		},
 		listen(on) {
 			if (on === listening) return;
@@ -183,10 +185,10 @@ export function watchCanvas(
 				document.removeEventListener('visibilitychange', onVisibility);
 			}
 		},
-		setCaps(ratio, pixels) {
-			if (ratio === cap && pixels === pixelCap) return;
-			cap = ratio;
-			pixelCap = pixels;
+		setCaps({ maxPixelRatio, maxPixels }) {
+			if (maxPixelRatio === cap && maxPixels === pixelCap) return;
+			cap = maxPixelRatio;
+			pixelCap = maxPixels;
 			if (listening && last) writeSize(last.cssWidth, last.cssHeight, last.devicePixels);
 		},
 	};

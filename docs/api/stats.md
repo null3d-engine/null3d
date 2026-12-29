@@ -314,7 +314,9 @@ for (const cost of [limits.textures, limits.geometry, limits.shadows, limits.pix
 | `shadows` | The GPU bytes of the directional lights' shadow map and of the atlas of spot and point lights |
 | `pixels` | The pixels of the canvas |
 
-Each cost has three fields. `used` is what the scene takes, and `limit` is the most that it may take, or `Infinity` for no limit. `cut` is true while the scene draws with less than it asks for, to stay within the limit. The geometry figure leaves out the tables that a mesh's cluster tree adds, which the overlay's GPU buffers count.
+Each cost has four fields. `used` is what the scene takes. `asked` is what it would take without the limit, and `limit` is the most that it may take, or `Infinity` for no limit. `cut` is true while the scene draws with less than it asks for, to stay within the limit.
+
+The buffers of the meshes keep room to grow while a scene loads. `used` counts that room and `asked` does not, so `geometry.asked` can be the smaller of the two. The geometry figure leaves out the tables that a mesh's cluster tree adds, which the overlay's GPU buffers count.
 
 ### Texture memory
 

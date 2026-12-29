@@ -5,6 +5,7 @@ import type { PresetCheck } from '../quality/check';
 import {
 	BUILD_AHEAD,
 	checkedSettings,
+	LIMIT_SETTINGS,
 	LIVE_SETTINGS,
 	LOWEST_TIER_SCALE,
 	lowered,
@@ -406,6 +407,42 @@ describe('the fixed limits of a preset', () => {
 			expect(quality.settings.textureMemoryMiB).toBe(2048);
 		});
 		expect(printed).toHaveLength(1);
+	});
+
+	it('holds them on every path that brings a value', async () => {
+		const huge = {
+			textureMemoryMiB: 4096,
+			geometryMemoryMiB: 9999,
+			shadowMemoryMiB: 999,
+			maxPixels: Number.POSITIVE_INFINITY,
+		};
+		/** The four limits of `from`. */
+		const limitsOf = (from: QualitySettings) =>
+			Object.fromEntries(LIMIT_SETTINGS.map((name) => [name, from[name]]));
+		const low = limitsOf(presetSettings('low'));
+		await warnings(async () => {
+			// The page's start, whatever it hands over.
+			const { quality } = medium({
+				preset: 'low',
+				settings: { ...presetSettings('low'), ...huge },
+				options: huge,
+				textureCapMiB: 1008,
+			});
+			expect(limitsOf(quality.settings)).toEqual(low);
+			// A change that the governor or the end of the lowest tier makes.
+			await quality.setGoverned(huge);
+			expect(limitsOf(quality.settings)).toEqual(low);
+			// A step of the calibration, there and back.
+			quality.set(huge);
+			await quality.step(undefined, 'medium');
+			expect(limitsOf(quality.settings)).toEqual(limitsOf(MEDIUM));
+			await quality.step(undefined, 'low');
+			expect(limitsOf(quality.settings)).toEqual(low);
+			// Ultra has no limit of its own, but the device keeps its cap on textures.
+			await quality.setPreset('ultra');
+			quality.set(huge);
+			expect(limitsOf(quality.settings)).toEqual({ ...huge, textureMemoryMiB: 1008 });
+		});
 	});
 
 	it('leaves Ultra without a limit', async () => {

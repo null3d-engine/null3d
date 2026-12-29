@@ -573,6 +573,11 @@ pub mod memory_cost {
     /// The bytes of new meshes that fit below the geometry limit before a level drops: 0 while
     /// levels are dropped, and infinite without a limit.
     pub const GEOMETRY_ROOM: u32 = 3;
+    /// The GPU bytes that the meshes would take without the geometry limit, without the room that
+    /// their buffers keep to grow.
+    pub const GEOMETRY_WANTED: u32 = 4;
+    /// The GPU bytes that the textures would take without the texture limit.
+    pub const TEXTURES_WANTED: u32 = 5;
 }
 
 /// The settings that `setTextureOption` changes.
@@ -1872,6 +1877,8 @@ pub fn typescript() -> String {
                 ("SHADOWS", memory_cost::SHADOWS),
                 ("SHADOWS_WANTED", memory_cost::SHADOWS_WANTED),
                 ("GEOMETRY_ROOM", memory_cost::GEOMETRY_ROOM),
+                ("GEOMETRY_WANTED", memory_cost::GEOMETRY_WANTED),
+                ("TEXTURES_WANTED", memory_cost::TEXTURES_WANTED),
             ],
         ),
         (

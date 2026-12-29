@@ -426,12 +426,16 @@ describe('the fixed limits', () => {
 
 	it("holds each preset's own shadow maps", () => {
 		for (const preset of ['low', 'medium', 'high'] as const) {
-			const { shadowCascades, shadowMapSize, shadowTiles, shadowTileSize, shadowMemoryMiB } =
+			const { shadowCascades, shadowMapSize, shadowTiles, shadowTileSize, ...rest } =
 				presetSettings(preset);
+			const { heroTileSize, shadowMemoryMiB } = rest;
 			// A cascade stores 16-bit depth, and a tile 32-bit depth.
 			const cascades = shadowCascades * shadowMapSize ** 2 * 2;
 			const tiles = shadowTiles * shadowTileSize ** 2 * 4;
 			expect((cascades + tiles) / MIB).toBeLessThanOrEqual(shadowMemoryMiB);
+			// A hero shadow gives every layer its size. It fits beside two spot lights.
+			const layers = (1 + 2) * Math.max(heroTileSize, shadowTileSize) ** 2 * 4;
+			expect((cascades + layers) / MIB).toBeLessThanOrEqual(shadowMemoryMiB);
 		}
 	});
 });
@@ -535,7 +539,7 @@ describe('presetSettings', () => {
 			maxAnisotropy: 4,
 			textureMemoryMiB: 512,
 			geometryMemoryMiB: 256,
-			shadowMemoryMiB: 48,
+			shadowMemoryMiB: 72,
 			maxPixels: 8294400,
 			uploadBytesPerFrame: 4 * MIB,
 			antialias: 'msaa',

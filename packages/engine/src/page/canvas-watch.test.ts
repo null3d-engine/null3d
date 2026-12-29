@@ -1,5 +1,6 @@
-import { describe, expect, test } from 'bun:test';
-import { canvasPixels } from './canvas-watch';
+import { afterEach, describe, expect, test } from 'bun:test';
+import { controlViews, createControlBuffer, Slot } from '../shared/control';
+import { canvasPixels, watchCanvas } from './canvas-watch';
 
 /** No limit on the canvas's pixels. */
 const NONE = Number.POSITIVE_INFINITY;
@@ -69,5 +70,42 @@ describe('canvasPixels', () => {
 		const box = { width: 3840, height: 2160 };
 		const size = canvasPixels(1920, 1080, 2, 2, box, 8192, 3840 * 2160);
 		expect(size).toEqual({ ...box, ratio: 2 });
+	});
+});
+
+describe('watchCanvas', () => {
+	const kept = {
+		ResizeObserver: globalThis.ResizeObserver,
+		document: globalThis.document,
+	};
+	afterEach(() => {
+		Object.assign(globalThis, kept);
+	});
+
+	test('holds the canvas to the pixel limit from the start and after a change of it', () => {
+		Object.assign(globalThis, {
+			ResizeObserver: class {
+				observe() {}
+				disconnect() {}
+			},
+			document: { hidden: false, addEventListener() {}, removeEventListener() {} },
+		});
+		const canvas = {
+			getBoundingClientRect: () => ({ width: 2000, height: 1000 }),
+		} as HTMLCanvasElement;
+		const control = createControlBuffer(false);
+		const { slots } = controlViews(control);
+		const size = () => [slots[Slot.CanvasWidth], slots[Slot.CanvasHeight]];
+		const caps = { maxPixelRatio: 1, maxPixels: 500_000 };
+		const watch = watchCanvas(canvas, control, caps, 8192, false);
+		watch.listen(true);
+		expect(size()).toEqual([1000, 500]);
+		expect(watch.askedPixels).toBe(2_000_000);
+		watch.setCaps({ maxPixelRatio: 1, maxPixels: 125_000 });
+		expect(size()).toEqual([500, 250]);
+		watch.setCaps({ maxPixelRatio: 1, maxPixels: NONE });
+		expect(size()).toEqual([2000, 1000]);
+		expect(watch.askedPixels).toBe(2_000_000);
+		watch.listen(false);
 	});
 });

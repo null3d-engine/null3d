@@ -4963,6 +4963,7 @@ impl FrameBuilder for GpuDrivenRenderer {
         self.meshes.gpu_bytes() + self.skinning.morph().delta_bytes()
     }
 
+    #[optimize(size)]
     fn reset_gpu(&mut self) {
         self.lists.reset_gpu();
         self.created = false;
@@ -5054,6 +5055,7 @@ impl FrameBuilder for GpuDrivenRenderer {
             .check(self.settings.views(), self.settings.view_names())
     }
 
+    #[optimize(size)]
     fn graph_dot(&mut self) -> String {
         self.settings.prepare_effect_maps();
         self.settings.mark_shown_views();

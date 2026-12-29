@@ -443,6 +443,31 @@ describe('statsText', () => {
 		]);
 	});
 
+	it("shows each limited cost beside the preset's limit, and none before the engine gives them", () => {
+		const { recorders, window } = setUp();
+		const sketch = recorders[0] as FrameRecorder;
+		for (let frame = 1; frame <= 30; frame++) writeFrame(recorders, frame);
+		window.update();
+		expect(overlayFigures(window.stats, NO_PAGE_FIGURES).limits).toBeUndefined();
+		sketch.publishMemory(MemoryFigure.TextureBytes, 8 * MIB);
+		sketch.publishMemory(MemoryFigure.TextureBudgetBytes, 256 * MIB);
+		sketch.publishMemory(MemoryFigure.MeshBytes, 2.5 * MIB);
+		sketch.publishMemory(MemoryFigure.MeshLimitBytes, Number.POSITIVE_INFINITY);
+		sketch.publishMemory(MemoryFigure.ShadowBytes, 3 * MIB);
+		sketch.publishMemory(MemoryFigure.ShadowLimitBytes, 16 * MIB);
+		sketch.publishMemory(MemoryFigure.Pixels, 640 * 360);
+		sketch.publishMemory(MemoryFigure.PixelLimit, 2560 * 1440);
+		for (let frame = 31; frame <= 60; frame++) writeFrame(recorders, frame);
+		window.update();
+		const lines = statsText(overlayFigures(window.stats, NO_PAGE_FIGURES)).split('\n');
+		expect(lines.filter((line) => line.startsWith('limit'))).toEqual([
+			'limit  textures 8.0 of 256.0 MiB',
+			'limit  geometry 2.5 MiB, no limit',
+			'limit  shadow maps 3.0 of 16.0 MiB',
+			'limit  pixels 230.4 k of 3.69 M',
+		]);
+	});
+
 	it('lists the memory register by area, with the bytes each reserves, uses and has used at most', () => {
 		const { recorders, window } = setUp();
 		const report = new Float64Array(MEMORY_AREA_COUNT * MEMORY_AREA_VALUES);

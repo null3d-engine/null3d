@@ -24,16 +24,20 @@ The owner's rulings:
 | --- | --- | --- | --- | --- | --- |
 | `textureMemoryMiB` | 256 | 512 | 1,024 | none | D-12, which measured where a tablet's tab dies |
 | `geometryMemoryMiB` | 128 | 256 | 512 | none | not measured: a placeholder |
-| `shadowMemoryMiB` | 16 | 48 | 96 | none | not measured: a placeholder that holds each preset's own shadow settings |
+| `shadowMemoryMiB` | 16 | 72 | 96 | none | not measured: a placeholder from the presets' own shadow settings, below |
 | `maxPixels` | 3,686,400 | 8,294,400 | 20,358,144 | none | display sizes: 2560 x 1440, 3840 x 2160 and 6016 x 3384 |
 
 The presets' own shadow settings, with every tile in use, come from their sizes: 2 bytes for each texel of the shadow map and 4 for each texel of the atlas.
 
-| Preset | Shadow map | Atlas | Both |
-| --- | --- | --- | --- |
-| Low | 4 MiB | 4 MiB | 8 MiB |
-| Medium | 24 MiB | 8 MiB | 32 MiB |
-| High | 24 MiB | 64 MiB | 88 MiB |
+A hero shadow is one more layer, and gives every layer its size.
+
+| Preset | Shadow map | Atlas | Both | Both with a hero and 2 lamps | Both with a hero and every tile |
+| --- | --- | --- | --- | --- | --- |
+| Low | 4 MiB | 4 MiB | 8 MiB | 16 MiB | 24 MiB |
+| Medium | 24 MiB | 8 MiB | 32 MiB | 72 MiB | 168 MiB |
+| High | 24 MiB | 64 MiB | 88 MiB | 72 MiB | 296 MiB |
+
+So each limit holds the preset's own settings with every tile in use, and a hero shadow at its full size beside two spot lights, or three on High. With more lamps, every tile draws at half its side, and the hero's shadow gets coarser when that lamp starts to cast. With every tile in use, the hero draws at 512 texels on Low and at 1,024 on Medium and High.
 
 How the data is produced: `bun tools/showcase-limits.ts` opens each showcase at each of the three presets and writes what it takes to `tools/showcase-limits.json`. With `--survey`, it opens every demo and prints the figures.
 
@@ -45,13 +49,15 @@ A scene within its limits draws as it did. A scene past one draws what the engin
 
 **The settings.** Each limit is a quality setting that changes during play. The page's options and `quality.set` take any value above the setting's floor, `Infinity` included. The engine applies the lower of the value and the preset's limit, and a development build warns of a larger value. It keeps the value that was asked, so a switch to a heavier preset gives the page as much of it as that preset allows.
 
-**Textures.** D-69's drops stay. The store used to act 5% past the budget; it now acts at the budget, so textures that can drop never stay over it.
+**Textures.** D-69's drops stay. The store used to act 5% past the budget; it now acts at the budget, so textures that can drop never stay over it. At most 8 textures drop a level in a frame, so a load can pass the budget for some frames.
 
-**Geometry.** The limit counts the vertex and index buffers of every mesh, and the morph deltas. Past it, the buffers first give up the room that they keep for growth.
+**Geometry.** The limit counts the vertex and index buffers of every mesh, and the morph deltas. Near it, a buffer grows into the room that is left, and past it, the buffers first give up most of the room that they keep for growth. They keep a sixteenth, or each mesh that follows would send its whole page to the GPU again.
 
 Then a mesh with levels of detail loses its finest triangles. The base mesh takes the triangles of the next level, with only the vertices that the levels left still use. Its id stays, so each object, instance row and shadow that draws it draws the coarser level, and a ray tests the coarser triangles.
 
-The engine keeps what it took out in its own memory, and gives it back once the meshes fit 5% under the limit. A mesh loses at most 3 levels. The mesh that lost the fewest goes first, then the one that frees the most bytes. A later stage of a staged model waits for room before it downloads.
+The engine keeps a copy of the mesh's whole data in its own memory, and gives the level back once the meshes fit 5% under the limit. A mesh loses at most 3 levels. The mesh that lost the fewest goes first, then the one that frees the most bytes. A later stage of a staged model waits for room before it downloads.
+
+A frame drops or restores at most 64 levels, and starts no more once those took 4 MiB of copies. The pages close the gaps in a frame of their own: once a quarter of their bytes is out of use, or at the end. So the change of a thousand models spreads over many frames, and the meshes can stay past the limit for that time.
 
 **Shadow maps.** The directional lights' map and the atlas of spot and point lights share one limit. While both pass it, the one that takes more bytes draws at half its side, down to 256 texels. The cascades and the tiles keep their number, so every light keeps its shadow, and the sun's shadows keep their reach.
 
@@ -81,7 +87,8 @@ three.js has no quality presets and sets no limits. Its shadow map takes the siz
 
 - `packages/engine/src/quality/presets.ts` holds the limits, and `holdLimits` applies them. `packages/engine/src/sketch/memory-limits.ts` sends them to the core and warns.
 - `crates/null3d-render/src/meshes/fit.rs` drops and restores levels of detail, and `shadow_memory.rs` fits the shadow maps. `packages/engine/src/page/canvas-watch.ts` fits the canvas.
-- A dropped level stays in the engine's WebAssembly memory. The geometry limit frees GPU memory alone.
+- A mesh that dropped a level keeps its whole data in the engine's WebAssembly memory. The geometry limit frees GPU memory alone.
+- Two engines on one page each get the whole limit.
 - The geometry limit leaves out the tables of a mesh's cluster tree, which is content that cannot drop.
 - A single shadow atlas above 1 GiB still fails with E1501 on Ultra.
 - A page that raised `textureMemoryMiB` on Low, Medium or High now draws with the preset's own value.
