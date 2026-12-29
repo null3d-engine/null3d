@@ -4,7 +4,7 @@
 // highest caster around a receiver says how far from it a caster can matter. Under low casters the
 // search then leaves out most of its reads and finds the same edge.
 //
-// One triangle draws one cascade's square of the map, right after the cascade's own pass. Each texel
+// One triangle draws one cascade's square of the map, once the frame's cascades have drawn. Each texel
 // holds the largest depth of its square of the shadow map, as depth is reversed, rounded up so that
 // a half float never holds less. A texel of 0 is one that no cascade has drawn, and the search then
 // reads all of its places. The renderer's `sun_reach` module places the squares.

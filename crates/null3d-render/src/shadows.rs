@@ -92,6 +92,7 @@ use crate::frame::{
 use crate::frame_data::FrameUniform;
 use crate::materials::SwaySpeed;
 use crate::pipelines::{DrawKey, PassTargets, PipelineCache};
+use crate::sun_reach::ShortSearches;
 use crate::view::{ViewFrame, ViewId};
 
 /// The most cascades a directional light's shadow map has.
@@ -1683,7 +1684,8 @@ pub struct ShadowUniform {
     /// Where each cascade's slice ends along the camera's view. Past the last, nothing is
     /// shadowed.
     pub ends: [f32; MAX_CASCADES],
-    /// The camera's scaled forward axis, then the cascade count.
+    /// The camera's scaled forward axis, then the cascade count plus sixteenths: the mask of the
+    /// cascades whose soft edges search less (`ShortSearches` in `sun_reach.rs`).
     pub forward: [f32; 4],
     /// The size in meters of one texel of each cascade's layer.
     pub texels: [f32; MAX_CASCADES],
@@ -1715,7 +1717,8 @@ impl ShadowUniform {
                 cascades.forward[0],
                 cascades.forward[1],
                 cascades.forward[2],
-                cascades.count as f32,
+                cascades.count as f32
+                    + ShortSearches::of(cascades, settings).receivers as f32 / 16.0,
             ],
             biases: [
                 settings.bias,

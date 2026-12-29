@@ -710,9 +710,10 @@ pub(crate) enum Role {
     LateCull(ViewId),
     /// Draws the depth of a shadow cascade's or a shadow tile's casters, by its view.
     Shadow(ViewId),
-    /// Keeps the highest casters of a shadow cascade, by its view. The graph declares no pass of it:
-    /// the builder records it after each cascade's pass, in a render pass of its own.
-    SunReach(ViewId),
+    /// Keeps the highest casters of the shadow cascades that drew, a bit for each. The graph declares
+    /// no pass of it: the builder records it once the frame's last cascade has drawn, in render
+    /// passes of its own.
+    SunReach(u32),
     /// Draws the frame's debug lines into the camera's view.
     DebugLines,
     /// Draws a view's blended objects, back to front, over its opaque ones.
@@ -7538,7 +7539,17 @@ impl FrameGraph {
         // pass before them, and the probe's filter runs between.
         let mut filter = self.probe_filter;
         let mut all_compute_done = false;
+        // The cascades that drew and whose parts of the map of the highest casters wait, a bit each.
+        // The parts share passes, so they draw once the last cascade has.
+        let mut casters = 0u32;
         for step in plan.steps() {
+            let cascade = plan.passes(step).iter().any(|&pass| {
+                matches!(self.roles[pass.index()], Role::Shadow(view) if view.cascade_index().is_some())
+            });
+            if casters != 0 && !cascade {
+                record(list, Role::SunReach(casters))?;
+                casters = 0;
+            }
             match step.kind {
                 StepKind::Compute => {
                     // The fragment form of a compute pass on WebGL2 draws in render passes of its
@@ -7888,9 +7899,9 @@ impl FrameGraph {
                     // What the soft edges read of a cascade changes with the cascade's layer.
                     for &pass in passes {
                         if let Role::Shadow(view) = self.roles[pass.index()]
-                            && view.cascade_index().is_some()
+                            && let Some(cascade) = view.cascade_index()
                         {
-                            record(list, Role::SunReach(view))?;
+                            casters |= 1 << cascade;
                         }
                     }
                     self.make_transmission_levels(list, passes)?;
@@ -7909,6 +7920,9 @@ impl FrameGraph {
                     }
                 }
             }
+        }
+        if casters != 0 {
+            record(list, Role::SunReach(casters))?;
         }
         finish(list)?;
         list.push(Op::Submit, &[])?;
@@ -7977,7 +7991,7 @@ impl FrameGraph {
                     }
                 }
             },
-            Role::SunReach(view_id) => (P::SunReach, view_id.cascade_index().unwrap_or(0) as u32),
+            Role::SunReach(cascades) => (P::SunReach, cascades.trailing_zeros()),
             Role::DebugLines => (P::DebugLines, 0),
             Role::Transparent(view_id) => (P::Transparent, view(view_id)),
             Role::Decals => (P::Decals, 0),
@@ -8505,7 +8519,10 @@ fn role_scope(role: Role) -> u32 {
         Role::Pyramid(view) => scope::of(scope::PYRAMID, view.index() as u32),
         Role::LateCull(view) => scope::of(scope::LATE_CULL, view.index() as u32),
         Role::Shadow(view) => scope::of(scope::SHADOW, view.index() as u32),
-        Role::SunReach(view) => scope::of(scope::SHADOW, view.index() as u32),
+        Role::SunReach(cascades) => {
+            let first = ViewId::cascade(cascades.trailing_zeros() as usize);
+            scope::of(scope::SHADOW, first.index() as u32)
+        }
         Role::DebugLines => scope::DEBUG_LINES,
         Role::Transparent(view) => scope::of(scope::TRANSPARENT, view.index() as u32),
         Role::Decals => scope::DECALS,

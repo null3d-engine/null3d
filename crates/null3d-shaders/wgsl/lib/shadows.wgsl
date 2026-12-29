@@ -46,7 +46,8 @@ struct ShadowCascades {
     /// Where each cascade ends along the camera's view. Past the last, nothing is shadowed.
     ends: vec4f,
     /// The vector whose dot product with a position relative to the camera gives its distance
-    /// along the camera's view, then the cascade count.
+    /// along the camera's view, then the cascade count. Its fraction, in sixteenths, is the mask of
+    /// the cascades whose soft edges search less of the map (`sun_soft_short`).
     forward: vec4f,
     /// The size in meters of one texel of each cascade's layer.
     texels: vec4f,
@@ -1117,6 +1118,13 @@ fn sun_soft_nearest(cascade: u32, clip: vec4f) -> f32 {
 }
 #endif
 
+/// True when the soft edges of a receiver in cascade `cascade` leave out the places where no caster
+/// can matter. The core picks the cascades where that saves enough reads, and draws the map of the
+/// highest casters for those alone, so the others must not read it.
+fn sun_soft_short(cascade: u32) -> bool {
+    return ((u32(shadows.cascades.forward.w * 16.0) >> cascade) & 1u) == 1u;
+}
+
 /// How far from a receiver at `clip` a search of `reach` meters in cascade `cascade` can meet a caster
 /// that hides light, in meters: the radius of the light's cone at the gap to the highest caster
 /// around the receiver, with `slack` meters to spare and the width of the texels that a place blends.
@@ -1192,7 +1200,11 @@ fn sun_soft_edge(cascade: u32, clip: vec4f, receiver: SunSoftReceiver) -> SunSof
     let own = sun_soft_plane(cascade, receiver);
     let near = sun_soft_search(cascade, clip, own, slack, slack, slack, SUN_SOFT_NEAR_TAPS, 0.5);
     let between = sqrt(slack * widest);
-    let close = sun_soft_limit(cascade, clip, between, slack);
+    let short = sun_soft_short(cascade);
+    var close = between;
+    if short {
+        close = sun_soft_limit(cascade, clip, between, slack);
+    }
     let middle = sun_soft_search(cascade, clip, own, between, slack, close, u32(soft.y) / 3u, 0.5);
     var wide = cascade;
     for (var k = 1u; k < count; k++) {
@@ -1212,7 +1224,10 @@ fn sun_soft_edge(cascade: u32, clip: vec4f, receiver: SunSoftReceiver) -> SunSof
         }
     }
     let spare = max(slack, SUN_SOFT_LEAST_TEXELS * shadows.cascades.texels[wide]);
-    let limit = sun_soft_limit(wide, at, widest + spare, spare);
+    var limit = widest + spare;
+    if short {
+        limit = sun_soft_limit(wide, at, widest + spare, spare);
+    }
     let far = sun_soft_search(wide, at, plane, widest + spare, spare, limit, u32(soft.y) * 2u / 3u, 1.0);
     let hidden = near.hidden + middle.hidden + far.hidden;
     if hidden < 1e-4 {

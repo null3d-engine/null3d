@@ -10,12 +10,20 @@
 //! `null3d::shadows`).
 //!
 //! The map takes parts of layers 1 and 2 of the frame group's shared array
-//! ([`crate::light_tables`]), past the area lights' tables. Each cascade's part draws right after the
-//! cascade's own pass, so the two always hold the same casters, and a cascade that keeps its layer
-//! keeps its part. A part that has never drawn holds zeros, and the search then reads every place.
+//! ([`crate::light_tables`]), past the area lights' tables. The parts of the cascades that drew draw
+//! once the frame's last cascade has, so a part and its cascade always hold the same casters, and a
+//! cascade that keeps its layer keeps its part. The parts of one layer share a render pass: a GPU
+//! finishes a cascade's map before a pass that reads it starts, so a pass after each cascade would
+//! make each one wait. A part that has never drawn holds zeros, and the search then reads every place.
 //! The pass draws nothing in frames without soft edges, whose parts grow old. The first frame with
 //! soft edges again therefore draws every cascade, and every part with it
 //! (`SceneSettings::shadow_frame`).
+//!
+//! A search leaves out places only where the texels are fine beside the edge. The far cascades of a
+//! long shadow distance have coarse ones, and the pass would cost more than their searches save. So
+//! [`ShortSearches`] picks the cascades whose receivers search less, and the parts that they read.
+//! The shaders take the same choice from the cascades' uniform block, and no other part draws. A
+//! cascade that drew without its part draws the part in the first frame that wants it.
 //!
 //! Only WebGPU has the pass. WebGL2's search reads every place.
 
@@ -27,7 +35,7 @@ use null3d_gpu::pass_role::{self, PassRole};
 
 use crate::frame::RecordError;
 use crate::pipelines::{DepthBias, PipelineCache, PipelineKey};
-use crate::shadows::MAX_CASCADES;
+use crate::shadows::{Cascades, MAX_CASCADES, ShadowFrame, ShadowSettings};
 
 /// The texels of the shadow map along each side of a square whose highest caster a texel holds, as
 /// in the shaders.
@@ -45,6 +53,80 @@ pub(crate) const LAYERS: u32 = 2;
 
 const _: () = assert!(crate::light_tables::TABLE_SIZE <= PART);
 const _: () = assert!(2 * PART <= crate::cloud_shadow::MAP_SIZE);
+
+/// The largest gap to a caster that widens an edge, in meters: `SUN_SOFT_GAP`.
+const GAP: f32 = 100.0;
+/// The widest radius of an edge, in meters: `SUN_SOFT_RADIUS`.
+const RADIUS: f32 = 0.5;
+/// The narrowest radius of an edge, in texels: `SUN_SOFT_LEAST_TEXELS`.
+const LEAST_TEXELS: f32 = 1.7;
+/// The reach of the widest search, in texels of the cascade that it reads: `SUN_SOFT_WIDE_TEXELS`.
+const WIDE_TEXELS: f32 = 5.0;
+/// The share of a receiver's places, a third, that its search must leave out on open ground to be
+/// worth the pass: 1 over this.
+const WORTH: u32 = 3;
+
+/// The cascades whose receivers search less of the shadow map, and the parts that they read, as masks
+/// with one bit for each cascade, the nearest in bit 0.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct ShortSearches {
+    /// The cascades whose receivers leave out places.
+    pub(crate) receivers: u32,
+    /// The cascades whose parts those receivers read.
+    pub(crate) parts: u32,
+}
+
+impl ShortSearches {
+    /// Picks the cascades of `cascades` whose receivers leave out enough places on open ground, where
+    /// the highest caster is the ground itself and a search leaves out the most. The reaches are the
+    /// shaders' own (`sun_soft_edge`).
+    pub(crate) fn of(cascades: &Cascades, settings: &ShadowSettings) -> Self {
+        let used = cascades.used();
+        let mut short = Self::default();
+        let Some(last) = used.last().filter(|_| settings.is_soft()) else {
+            return short;
+        };
+        let taps = settings.soft_taps;
+        let slope = (settings.angular_size * 0.5).tan();
+        let soft = (slope * GAP)
+            .min(RADIUS)
+            .min(0.5 * taps as f32 * last.texel);
+        let (middle, wide) = (taps / 3, taps * 2 / 3);
+        for (k, cascade) in used.iter().enumerate() {
+            let slack = LEAST_TEXELS * cascade.texel;
+            let widest = soft.max(slack);
+            let mut far = k;
+            while far + 1 < used.len() && used[far].texel * WIDE_TEXELS < widest {
+                far += 1;
+            }
+            let between = (slack * widest).sqrt();
+            let spare = slack.max(LEAST_TEXELS * used[far].texel);
+            // The middle search lies evenly over its disc, and the widest one along its radius.
+            let left_out = left_out(middle, between, slack, cascade.texel, f32::sqrt)
+                + left_out(wide, widest + spare, spare, used[far].texel, |share| share);
+            if left_out * WORTH >= middle + wide {
+                short.receivers |= 1 << k;
+                // A receiver whose wide search leaves the far cascade's box reads its own part.
+                short.parts |= 1 << k | 1 << far;
+            }
+        }
+        short
+    }
+}
+
+/// The places, out of `taps` on a disc of `reach` meters, that a search on open ground leaves out in
+/// a cascade of `texel` meters (`sun_soft_limit`). `spread` gives a place's distance from the middle
+/// as a share of the reach.
+fn left_out(taps: u32, reach: f32, slack: f32, texel: f32, spread: impl Fn(f32) -> f32) -> u32 {
+    let limit = slack + 2.0 * texel;
+    if limit >= reach || reach + 2.0 * texel > 0.5 * BLOCK as f32 * texel {
+        return 0;
+    }
+    let places = 0..taps;
+    places
+        .filter(|&k| reach * spread((k as f32 + 0.5) / taps as f32) > limit)
+        .count() as u32
+}
 
 /// The ids of the pass's GPU objects.
 #[derive(Clone, Copy, Debug)]
@@ -71,6 +153,10 @@ pub(crate) struct SunReachPass {
     bound: Option<u32>,
     /// The texels along each side of a part, while the pass draws.
     side: Option<u32>,
+    /// The parts that the frame's searches read.
+    parts: u32,
+    /// The cascades whose layers drew after their parts did.
+    old: u32,
 }
 
 impl SunReachPass {
@@ -82,6 +168,8 @@ impl SunReachPass {
             viewed: None,
             bound: None,
             side: None,
+            parts: 0,
+            old: 0,
         }
     }
 
@@ -106,15 +194,16 @@ impl SunReachPass {
     }
 
     /// Makes what the frame's draws bind: the views of the shared `array`, of `size` texels a side,
-    /// and the group of the shadow map `map`, of `map_size` texels a side, which `remade` says the
-    /// frame made again. The pass draws nothing without soft edges, while its pipeline is not `built`,
-    /// or while the array or the shadow map has no room for it.
+    /// and the group of the shadow map `map`, which `remade` says the frame made again. Also draws the
+    /// parts that the searches of `shadow` read and that are older than cascades which keep their
+    /// layers in this frame. The pass draws nothing without soft edges, while its pipeline is not
+    /// `built`, or while the array or the shadow map has no room for it.
     pub(crate) fn prepare(
         &mut self,
         list: &mut DrawList,
         array: Option<((u32, u32), u32)>,
         (map, remade): (u32, bool),
-        map_size: Option<u32>,
+        shadow: Option<&ShadowFrame>,
         built: impl Fn(u32) -> bool,
     ) -> Result<(), RecordError> {
         self.side = None;
@@ -122,14 +211,14 @@ impl SunReachPass {
         if remade {
             self.bound = None;
         }
-        let (Some((array, size)), Some(map_size), true) = (
-            array,
-            map_size,
-            self.soft && self.pipeline.is_some_and(built),
-        ) else {
+        // A cascade that draws in this frame leaves its part old, unless the part draws too.
+        self.old |= shadow.map_or(0, |shadow| shadow.drawn);
+        let (Some((array, size)), Some(shadow), true) =
+            (array, shadow, self.soft && self.pipeline.is_some_and(built))
+        else {
             return Ok(());
         };
-        let side = map_size / BLOCK;
+        let side = shadow.settings.map_size / BLOCK;
         if size < 2 * PART || !(2..=PART).contains(&side) {
             return Ok(());
         }
@@ -167,36 +256,52 @@ impl SunReachPass {
             self.bound = Some(map);
         }
         self.side = Some(side);
-        Ok(())
+        self.parts = ShortSearches::of(&shadow.cascades, &shadow.settings).parts;
+        let kept = self.old & self.parts & !shadow.drawn;
+        self.old &= !self.parts;
+        self.record(list, kept)
     }
 
-    /// Records the part of `cascade`, whose layer of the shadow map the pass before drew.
-    pub(crate) fn record(&self, list: &mut DrawList, cascade: usize) -> Result<(), RecordError> {
+    /// Records the parts of `cascades`, a bit for each cascade that the passes before drew, that the
+    /// frame's searches read, in one render pass for each layer that holds some of them.
+    pub(crate) fn record(&self, list: &mut DrawList, cascades: u32) -> Result<(), RecordError> {
         let (Some(side), Some(pipeline)) = (self.side, self.pipeline) else {
             return Ok(());
         };
-        let (layer, x, y) = PARTS[cascade];
         let zero = 0f32.to_bits();
-        list.push(
-            Op::BeginRenderPass,
-            &[
-                self.ids.views + layer - FIRST_LAYER,
-                NO_TARGET,
-                NO_TARGET,
-                zero,
-                zero,
-                zero,
-                zero,
-                zero,
-                pass_flags::STORE_COLOR,
-                pass_role::label(PassRole::SunReach, cascade as u32),
-            ],
-        )?;
-        list.push(Op::SetViewport, &[x, y, side, side, zero, 1f32.to_bits()])?;
-        list.push(Op::SetPipeline, &[pipeline])?;
-        list.push(Op::SetBindGroup, &[0, self.ids.group, 0])?;
-        list.push(Op::Draw, &[3, 1, 3 * cascade as u32, 0])?;
-        list.push(Op::EndRenderPass, &[])?;
+        for place in 0..LAYERS {
+            let mut began = false;
+            for (cascade, &(layer, x, y)) in PARTS.iter().enumerate() {
+                if cascades & self.parts & (1 << cascade) == 0 || layer != FIRST_LAYER + place {
+                    continue;
+                }
+                if !began {
+                    list.push(
+                        Op::BeginRenderPass,
+                        &[
+                            self.ids.views + place,
+                            NO_TARGET,
+                            NO_TARGET,
+                            zero,
+                            zero,
+                            zero,
+                            zero,
+                            zero,
+                            pass_flags::STORE_COLOR,
+                            pass_role::label(PassRole::SunReach, place),
+                        ],
+                    )?;
+                    list.push(Op::SetPipeline, &[pipeline])?;
+                    list.push(Op::SetBindGroup, &[0, self.ids.group, 0])?;
+                    began = true;
+                }
+                list.push(Op::SetViewport, &[x, y, side, side, zero, 1f32.to_bits()])?;
+                list.push(Op::Draw, &[3, 1, 3 * cascade as u32, 0])?;
+            }
+            if began {
+                list.push(Op::EndRenderPass, &[])?;
+            }
+        }
         Ok(())
     }
 
@@ -206,5 +311,117 @@ impl SunReachPass {
             pipeline: self.pipeline,
             ..Self::new(self.ids)
         };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::shadows::{CascadeDepth, DEFAULT_BLEND, ShadowUniform};
+
+    /// A light without an angular size.
+    const HARD: ShadowSettings = ShadowSettings {
+        cascades: 3,
+        map_size: 2048,
+        bias: 1.0,
+        normal_bias: 1.0,
+        distance: 200.0,
+        filter: 3,
+        blend: DEFAULT_BLEND,
+        intensity: 1.0,
+        angular_size: 0.0,
+        soft_taps: 0,
+    };
+
+    /// The choice for cascades of `texels` meters a texel, under a light as wide as the sun with
+    /// High's taps.
+    fn picked(texels: &[f32]) -> ShortSearches {
+        let (cascades, settings) = soft(texels);
+        ShortSearches::of(&cascades, &settings)
+    }
+
+    fn soft(texels: &[f32]) -> (Cascades, ShadowSettings) {
+        let mut cascades = Cascades {
+            count: texels.len(),
+            ..Cascades::default()
+        };
+        for (cascade, &texel) in cascades.cascades.iter_mut().zip(texels) {
+            cascade.texel = texel;
+        }
+        let settings = ShadowSettings {
+            angular_size: 0.0093,
+            soft_taps: 24,
+            ..HARD
+        };
+        (cascades, settings)
+    }
+
+    #[test]
+    fn the_uniform_block_holds_the_choice_beside_the_count() {
+        let (cascades, settings) = soft(&[0.02, 0.095, 0.4]);
+        let uniform = ShadowUniform::new(&cascades, &settings, CascadeDepth::default());
+        assert_eq!(uniform.forward[3], 3.0 + 1.0 / 16.0);
+    }
+
+    #[test]
+    fn fine_texels_search_less() {
+        let all = ShortSearches {
+            receivers: 0b11,
+            parts: 0b11,
+        };
+        assert_eq!(picked(&[0.01, 0.049]), all);
+    }
+
+    /// The widest search reads the last cascade there, whose texels leave out no place, and the
+    /// middle one of the first cascade leaves out too few to pay for a pass.
+    #[test]
+    fn the_cascades_of_a_long_shadow_distance_search_every_place() {
+        assert_eq!(
+            picked(&[0.022, 0.047, 0.09, 0.245]),
+            ShortSearches::default()
+        );
+    }
+
+    #[test]
+    fn a_receiver_s_wide_search_wants_the_part_of_the_cascade_that_it_reads() {
+        // The third cascade's own searches leave out too few places for a part, and no receiver
+        // reads it, as the second is coarse enough for the widest search.
+        let short = picked(&[0.02, 0.095, 0.4]);
+        assert_eq!((short.receivers, short.parts), (0b001, 0b011));
+    }
+
+    #[test]
+    fn hard_edges_search_nothing() {
+        assert_eq!(
+            ShortSearches::of(&soft(&[0.01, 0.049]).0, &HARD),
+            ShortSearches::default()
+        );
+    }
+
+    #[test]
+    fn the_choice_takes_the_reaches_of_the_shaders() {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../null3d-shaders/wgsl/lib/shadows.wgsl"
+        );
+        let shaders = std::fs::read_to_string(path).unwrap();
+        for (name, value) in [
+            ("GAP", GAP),
+            ("RADIUS", RADIUS),
+            ("LEAST_TEXELS", LEAST_TEXELS),
+            ("WIDE_TEXELS", WIDE_TEXELS),
+            ("BLOCK", BLOCK as f32),
+        ] {
+            let line = format!("const SUN_SOFT_{name}: f32 = {value:?};");
+            assert!(shaders.contains(&line), "{line}");
+        }
+        for text in [
+            "u32(soft.y) / 3u, 0.5)",
+            "u32(soft.y) * 2u / 3u, 1.0)",
+            // The mask that the cascades' uniform block holds in sixteenths beside their count.
+            "(u32(shadows.cascades.forward.w * 16.0) >> cascade) & 1u",
+        ] {
+            assert!(shaders.contains(text), "{text}");
+        }
     }
 }

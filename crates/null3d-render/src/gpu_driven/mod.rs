@@ -2671,7 +2671,7 @@ impl GpuDrivenRenderer {
             list,
             probes_now.zip(self.settings.probes().array_size()),
             (shadow_map, self.graph.textures_made()),
-            shadow.as_ref().map(|shadow| shadow.settings.map_size),
+            shadow.as_ref(),
             |id| self.pipelines.built(id, input.pipelines_built),
         )?;
         let probes_remade = probes_now != self.bound_probes;
@@ -4052,10 +4052,7 @@ impl GpuDrivenRenderer {
                     }
                     Ok(())
                 }
-                Role::SunReach(view) => match view.cascade_index() {
-                    Some(cascade) => sun_reach.record(list, cascade),
-                    None => Ok(()),
-                },
+                Role::SunReach(cascades) => sun_reach.record(list, cascades),
                 Role::Pyramid(view) if drawn(view) && occluding => pyramids.record(list, view),
                 Role::LateCull(view) if drawn(view) && occluding => {
                     culling.record(list, view, layout, Phase::Late)?;
