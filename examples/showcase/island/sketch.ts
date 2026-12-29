@@ -54,6 +54,7 @@ import { createIslandSound } from './sound';
 import { createTown, TOWN_FILES, type TownNight } from './town';
 import { createPlaceholderModels, createTraffic, type TrafficOptions } from './traffic';
 import { CASTER_LAYER, createIslandWind, createTrees } from './trees';
+import { contextOf, partsWithout } from './without';
 
 /** The camera's vertical field of view in degrees, and the DSLR lens's focal length in millimetres. */
 const FOV = 45;
@@ -501,6 +502,9 @@ const BLOOM = { blend: 'mix', intensity: 0.06 } as const;
 
 const params = new URL(import.meta.url).searchParams;
 
+/** The parts that a cost run leaves out, by `?without=`. A visitor's page names none. */
+const WITHOUT = partsWithout(params.get('without'));
+
 /**
  * The load options of the live page's models: a later residency group, whose textures upload after
  * the first view's, and a progressive first map, so each model joins with reduced maps and gains its
@@ -838,14 +842,14 @@ export default defineSketch(
 		routePosition(routeTimeline(ROUTE), routeStart(params), first);
 		land.update(first);
 		ctx.engine.settleAfter(land.ready);
-		const sea = createSea(ctx, camera);
+		const sea = WITHOUT.has('sea') ? undefined : createSea(ctx, camera);
 		let night: TownNight | undefined;
 		// `?pool=N` sets how many lights follow the view, so a cost run compares counts.
 		const askedPool = params.get('pool');
 		const pool = askedPool === null ? undefined : Number(askedPool);
 		// The parts that arrive after a live page's first frame stand one after another.
 		const pace = inTurns(scene);
-		const town = createTown(ctx, {
+		const town = createTown(contextOf(ctx, 'town', WITHOUT), {
 			...(pool !== undefined && Number.isFinite(pool) && { lights: Math.max(0, pool) }),
 			...(grownFirst ? {} : { load: LATER, pace }),
 			ground: land.ground(),
@@ -863,7 +867,10 @@ export default defineSketch(
 		// camera draw with the water add-on, and the switch leaves them as the gardens' flat quads for
 		// a cost run. Every far pool keeps its quad either way.
 		const poolAsked = params.get('poolwater');
-		const poolwater = poolAsked === 'off' ? undefined : createPoolWater(ctx, camera, wind.field);
+		const poolwater =
+			poolAsked === 'off' || WITHOUT.has('town')
+				? undefined
+				: createPoolWater(ctx, camera, wind.field);
 		page.post('loading', 'Growing the trees');
 		// The people and the vehicles move by one motion system, as models or as placeholders. A held frame waits for them, so it never catches a placeholder, and
 		// it fails with a file that is missing.
@@ -937,8 +944,8 @@ export default defineSketch(
 			ctx.engine.settleAfter(stage.ready());
 		}
 		const loadLater = (): void => {
-			cloth = createIslandCloth(ctx, camera, wind);
-			void createTrees(ctx, camera, { wind, load: LATER, pace })
+			if (!WITHOUT.has('town')) cloth = createIslandCloth(ctx, camera, wind);
+			void createTrees(ctx, camera, { wind, load: LATER, pace, without: WITHOUT })
 				.then((grown) => {
 					trees = grown;
 					sound.setWind(grown.wind);
@@ -958,8 +965,8 @@ export default defineSketch(
 		// A step that throws ends the wait as a failure, so the loading card never waits for ever.
 		if (!grownFirst) void ctx.engine.firstFrame.then(loadLater).catch(end);
 		if (grownFirst) {
-			cloth = createIslandCloth(ctx, camera, wind);
-			const grown = await createTrees(ctx, camera, { wind });
+			if (!WITHOUT.has('town')) cloth = createIslandCloth(ctx, camera, wind);
+			const grown = await createTrees(ctx, camera, { wind, without: WITHOUT });
 			trees = grown;
 			sound.setWind(grown.wind);
 			// A held frame waits for the town's models too, so it never catches the code-built
@@ -1010,7 +1017,7 @@ export default defineSketch(
 				night?.update(eye, Math.max(stage.lamps, LAMPS_AT_DAWN * dawn), stage.hours);
 				land.update(eye);
 				town.update(t);
-				sea.update();
+				sea?.update();
 				traffic?.update(film.clock);
 				birds.update();
 				trees?.update();

@@ -392,6 +392,9 @@ The `physical-sky` plan measures what the physical sky costs, for [D-143](decisi
   `leaves`, `water`, `clouds`, `broken-stones`, `cliff`, `rainbow`, `relief`, `bounce`, `exposure`
   and `vignette`. Give `?view=` six numbers, the camera's place and the point that it looks at, so
   every page of such a run draws the same view.
+- The Island takes `?without=` with any of `trees`, `scrub`, `grass`, `town` and `sea`. A part that
+  is left out still loads and builds, and its meshes stay hidden, so the GPU's time is what changes.
+  Without the sea, nothing of it is made, so its mirror goes too. The land and the sky always draw.
 - `?settle=<seconds>` draws the demo for that long after its first frame, so a route can complete
   its circuit before the measure. `?windows=<n>` measures n windows of `?seconds=`, one after
   another, and reports each window's rate as its frames divided by its seconds. A settled page
