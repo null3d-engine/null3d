@@ -80,6 +80,7 @@ import {
 } from './lights';
 import { createLips, waterLip } from './lip';
 import { createCreekStage, STAGE, shaftsOf } from './look';
+import { partsOf, VIGNETTE } from './parts';
 import { createPlants, loadPlants, PLANT_FILES, type Plants } from './plants';
 import { createRainbow } from './rainbow';
 import { creekSheet } from './river';
@@ -236,9 +237,6 @@ const NIGHT_SKY = 0.6;
 const SHARPEN = 0.3;
 const params = new URL(import.meta.url).searchParams;
 
-/** The lens's faint darkening toward the picture's corners. */
-const VIGNETTE = { intensity: 0.3, size: 1.1 } as const;
-
 /**
  * How the eye adapts along the route in each mood: the middle of its range, in stops of light, and
  * how far it opens and closes about it. Each middle is the mean that the eye asks for over an open
@@ -268,13 +266,8 @@ export const SUPPORTED = {
 const ALWAYS_REFLECT = params.get('reflect') === 'always';
 /** The reflection target's share of the render size that the address names, for the same bisect. */
 const REFLECT_SCALE = Number(params.get('reflection-scale')) || undefined;
-/**
- * The parts and effects of the scene that the address leaves out, for a bisect or a measure by
- * difference: `plants`, or of them `trees`, `crowns`, `shrubs`, `litter` and `grass` alone; `water`,
- * `state`, `leaves`, `rainbow`, `clouds`, `broken-stones`, `cliff`, `relief`, `bounce`, `ao`,
- * `sky-fog`, `exposure` and `vignette`. `state` is the water's kept state alone. Without clouds, their dome stays, and without crowns, the trees' wood does.
- */
-const WITHOUT = new Set((params.get('without') ?? '').split(',').filter(Boolean));
+/** What the scene asks for: `?without=` leaves out parts, for a bisect or a measure by difference. */
+const PARTS = partsOf(new Set((params.get('without') ?? '').split(',').filter(Boolean)));
 /**
  * True draws the first frame with every model standing, as a held frame does, so a cost run on a
  * slow link measures the finished garden.
@@ -337,7 +330,7 @@ const VIEW = fixedView(params.get('view'));
 const CLOUD_OPTIONS = {
 	clock: params.has('cloud-clock') ? Number(params.get('cloud-clock')) : undefined,
 	reference: params.has('cloud-reference'),
-	hidden: WITHOUT.has('clouds'),
+	hidden: !PARTS.clouds,
 	shafts: shaftsOf(SHAFTS === 'garden').distance,
 };
 
@@ -454,7 +447,7 @@ export default defineSketch(async (ctx) => {
 		void assets
 			.preload([
 				...Object.values(GARDEN_FILES),
-				...(WITHOUT.has('plants') ? [] : Object.values(PLANT_FILES)),
+				...(PARTS.plants ? Object.values(PLANT_FILES) : []),
 			])
 			.catch(() => {});
 	if (!EFFECTS) {
@@ -513,10 +506,9 @@ export default defineSketch(async (ctx) => {
 		},
 	});
 	// Each mood sets its own automatic exposure; the HUD's Post buttons turn each effect on or off.
-	const vignettes = !WITHOUT.has('vignette');
 	post.set({
-		vignette: vignettes && VIGNETTE,
-		ao: !WITHOUT.has('ao') && { radius: 0.5 },
+		vignette: PARTS.vignette,
+		ao: PARTS.ao,
 		bloom: tierBloom ? { blend: 'add', intensity: 0.2, threshold: 1 } : false,
 	});
 	const camera = scene.createPerspectiveCamera({
@@ -544,7 +536,7 @@ export default defineSketch(async (ctx) => {
 	const land = createLand(ctx, detail.land, scans);
 	const cliff = collectCreations(scene);
 	const wall = createCliff(withScene(ctx, cliff.scene), land.rim, scans);
-	if (WITHOUT.has('cliff')) cliff.hide();
+	if (!PARTS.cliff) cliff.hide();
 	createLips(ctx, scans);
 	page.post('loading', 'Gathering the cloud');
 	const clouds = await createClouds(ctx, quality.preset, CLOUD_OPTIONS);
@@ -554,7 +546,7 @@ export default defineSketch(async (ctx) => {
 	);
 	// On a live page the model groups stand once their group's textures are on the GPU, and the bar
 	// under the demo's title counts them.
-	const groups = WITHOUT.has('plants') ? 1 : 2;
+	const groups = PARTS.plants ? 2 : 1;
 	let standing = 0;
 	const stood = (): void => page.post('growing', { done: ++standing, total: groups });
 	/** Logs the error, and passes it on: a scene without a part must not choose the quality preset. */
@@ -565,7 +557,7 @@ export default defineSketch(async (ctx) => {
 	if (!grownFirst) page.post('growing', { done: 0, total: groups });
 	const garden = grownFirst ? loadGarden(ctx) : firstFrame.then(() => loadGarden(ctx, LATER));
 	const gardenModels = grownFirst ? await garden : undefined;
-	if (gardenModels) createGarden(ctx, gardenModels, scans, WITHOUT);
+	if (gardenModels) createGarden(ctx, gardenModels, scans, PARTS);
 	else {
 		// The page's loading card waits for the garden to stand, or for its load to fail.
 		engine.settleAfter(
@@ -574,7 +566,7 @@ export default defineSketch(async (ctx) => {
 				// shows in one frame. The sun's shadow fit takes the garden in when it shows, so its edge
 				// can move for a frame or two; the picture references are drawn from the settled scene.
 				const collected = collectCreations(scene);
-				createGarden(withScene(ctx, collected.scene), models, scans, WITHOUT);
+				createGarden(withScene(ctx, collected.scene), models, scans, PARTS);
 				collected.hide();
 				await Promise.all([scene.warmUp(), engine.resident(LATER.group)]);
 				collected.show();
@@ -590,19 +582,19 @@ export default defineSketch(async (ctx) => {
 		ctx,
 		scans,
 		gardenModels?.boulders ?? garden.then((models) => models.boulders),
-		WITHOUT,
+		PARTS,
 	);
 	/** The garden's plants, with those that hang on the wall. */
 	const planted = () => ({ ...placeValley(), wall });
 	let plants: Plants | undefined;
 	let grasses: Grasses | undefined;
 	const growGrasses = async (valley: ReturnType<typeof planted>) =>
-		WITHOUT.has('grass') ? undefined : createGrasses(ctx, valley, wind, camera);
-	if (!WITHOUT.has('plants')) {
+		PARTS.grass ? createGrasses(ctx, valley, wind, camera) : undefined;
+	if (PARTS.plants) {
 		if (grownFirst) {
 			page.post('loading', 'Planting the garden');
 			const valley = planted();
-			plants = createPlants(ctx, wind, valley, await loadPlants(ctx), scans, WITHOUT);
+			plants = createPlants(ctx, wind, valley, await loadPlants(ctx), scans, PARTS);
 			grasses = await growGrasses(valley);
 		} else
 			engine.settleAfter(
@@ -619,7 +611,7 @@ export default defineSketch(async (ctx) => {
 							valley,
 							models,
 							scans,
-							WITHOUT,
+							PARTS,
 						);
 						// The lowest quality tier draws the plants with other pipelines, which the warm-up
 						// builds only where the plants ask for them before it.
@@ -635,7 +627,7 @@ export default defineSketch(async (ctx) => {
 				{ beforeFirstFrame: true },
 			);
 	}
-	const water = WITHOUT.has('water')
+	const water = !PARTS.water
 		? undefined
 		: createCreekWater(
 				ctx,
@@ -646,14 +638,14 @@ export default defineSketch(async (ctx) => {
 				ALWAYS_REFLECT,
 				REFLECT_SCALE as 0.25 | 0.5 | 1 | undefined,
 				wind.field,
-				!WITHOUT.has('state'),
+				PARTS.state,
 			);
 	// The stones in the current that break the surface feed the state grid, one push each.
 	const foamSources = stateFoamSources(stones.rocks, FOAM_BOX);
 	const foamPush = { x: 0, z: 0, radius: 1, strength: 0, foam: 0 };
 	// The maples' leaves lie on the ground and ride the creek. They come with the garden's plants.
 	let leaves: Leaves | undefined;
-	if (water && !WITHOUT.has('plants') && !WITHOUT.has('leaves')) {
+	if (water && PARTS.plants && PARTS.leaves) {
 		if (grownFirst)
 			leaves = await createSettledLeaves(ctx, placeValley(), water, wind.field, camera);
 		else
@@ -715,14 +707,14 @@ export default defineSketch(async (ctx) => {
 				}),
 			)
 		: [];
-	const rainbow = water && !WITHOUT.has('rainbow') ? createRainbow(ctx, camera) : undefined;
+	const rainbow = water && PARTS.rainbow ? createRainbow(ctx, camera) : undefined;
 	const flora = await createFlora(ctx);
 	const air = await createAir(ctx);
 	// The creek, the falls, the wind and the leaves, which the page's speaker button starts.
 	const sound = createCreekSound(ctx, camera, wind);
 	const fit = () => {
 		stones.fit(quality.preset);
-		land.setRelief(quality.settings.parallax && !WITHOUT.has('relief'));
+		land.setRelief(quality.settings.parallax && PARTS.relief);
 		clouds.fit(quality.preset);
 		grasses?.fit();
 		plants?.fit(quality.governor.lowest);
@@ -739,7 +731,7 @@ export default defineSketch(async (ctx) => {
 		Number(params.get('background-fog')) || 0,
 		SHAFTS === 'garden',
 		CLOUD_OPTIONS.clock,
-		!WITHOUT.has('sky-fog'),
+		PARTS.skyFog,
 	);
 	/**
 	 * The look the scene shows: two moods and the share of the second. An hour's look blends between
@@ -780,7 +772,7 @@ export default defineSketch(async (ctx) => {
 	let skyNow = 1;
 	/** The eye's settings, kept and written in place, so a change of look allocates nothing. */
 	const eye = { minEv: 0, maxEv: 0, compensation: 0, speedUp: 0.5, speedDown: 0.35 };
-	let adapts = !WITHOUT.has('exposure');
+	let adapts = PARTS.exposure;
 	const showEye = (): void => {
 		const from = EYE[look.from];
 		const to = EYE[look.to];
@@ -878,12 +870,12 @@ export default defineSketch(async (ctx) => {
 			shafts: SHAFTS !== 'off',
 			fireflies: true,
 			shadows: tierCastShadows,
-			ao: !WITHOUT.has('ao'),
+			ao: PARTS.ao !== false,
 			environment: true,
 			bloom: tierBloom,
 			dof: false,
 			exposure: adapts,
-			vignette: vignettes,
+			vignette: PARTS.vignette !== false,
 		},
 		supported: SUPPORTED,
 		own: ['exposure', 'vignette'],
@@ -981,7 +973,7 @@ export default defineSketch(async (ctx) => {
 	const crowns = params.has('bake-grid')
 		? (await import('./crowns')).standCrowns(ctx, placeValley())
 		: undefined;
-	const bounce = WITHOUT.has('bounce')
+	const bounce = !PARTS.bounce
 		? undefined
 		: bounceGrid(ctx, params, {
 				file: new URL('./bounce-light.json', import.meta.url),

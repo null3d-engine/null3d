@@ -2540,7 +2540,7 @@ export interface QualitySettings {
 	governorLevels: boolean;
 	gpuOcclusion: boolean;
 	heroTileSize: number;
-	landShadowSteps: 16 | 20 | 24 | 32;
+	landShadowSteps: 0 | 16 | 20 | 24 | 32;
 	lightFit: boolean;
 	lodFade: boolean;
 	lodShadowThreshold: number;

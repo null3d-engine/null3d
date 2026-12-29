@@ -19,10 +19,12 @@ fn land_shadow_height(land: SunLand, xz: vec2f) -> f32 {
 /// How much of the sun reaches the point `relative` from the camera across the height map: 1 in
 /// full light or without a map, and 0 where the ground stands between the point and `to_light`.
 /// `relative` is the point's position relative to the camera, and `to_light` the unit direction
-/// toward the sun. The steps grow evenly so that they cover the ground from any of its points, and a
-/// ray whose clearance from the ground falls toward zero is in the ground's shadow, eased over the
-/// trace's bias. The trace stops once the ray rises above the map's highest point or leaves the map
-/// after entering it, since it cannot return.
+/// toward the sun. The trace covers only the part of the ray that the ground can shade: over the map,
+/// and under its highest point. A step is as long as the ray's height above the ground allows, and
+/// never shorter than an even share of what is left, so the last step ends the ray. A ray whose
+/// clearance from the ground falls toward zero is in the ground's shadow, eased over the trace's bias,
+/// and one that meets the ground stops there. The processor's copy is `land_shadow.rs`, whose tests
+/// compare the two texts.
 fn land_shadow_visible(land: SunLand, relative: vec3f, to_light: vec3f) -> f32 {
     if land.camera.w <= 0.0 || to_light.y <= 0.0 {
         return 1.0;
@@ -30,31 +32,33 @@ fn land_shadow_visible(land: SunLand, relative: vec3f, to_light: vec3f) -> f32 {
     let world = relative + land.camera.xyz;
     let half = land.area.y;
     let bias = land.trace.w;
-    let top = land.area.w + bias;
+    // The ray's distances to the two sides of the square on each axis, for one along an axis too.
+    let run = select(to_light.xz, vec2f(1.0e-6), abs(to_light.xz) < vec2f(1.0e-6));
+    let to_near = (-sign(run) * half - world.xz) / run;
+    let to_far = (sign(run) * half - world.xz) / run;
+    let enter = max(max(to_near.x, to_near.y), 0.0);
     // A receiver on the ground starts above the height map's own sample there, so a mesh that sits
     // slightly under its samples does not shade itself. One outside the square starts at its own
     // height: a hill near the border can still shade the land or the sea beyond it.
     let ground = select(0.0, land_shadow_height(land, world.xz), all(abs(world.xz) <= vec2f(half)));
     let start = vec3f(world.x, max(world.y, ground) + bias, world.z);
-    if start.y > top {
+    let leave = min(min(to_far.x, to_far.y), (land.area.w + bias - start.y) / to_light.y);
+    if enter >= leave {
         return 1.0;
     }
+    let spacing = land.trace.x;
     let count = u32(land.trace.z);
     var clearance = 1.0e9;
-    var distance = 0.0;
-    var step = land.trace.x;
-    var entered = all(abs(start.xz) <= vec2f(half));
-    for (var k = 0u; k < count; k++) {
-        distance += step;
-        step += land.trace.y;
+    var distance = enter + min(spacing, (leave - enter) * 0.5);
+    for (var k = 1u; k <= count; k++) {
         let p = start + to_light * distance;
-        if p.y > top {
+        let above = p.y - land_shadow_height(land, p.xz);
+        clearance = min(clearance, above);
+        if above <= 0.0 || k == count {
             break;
         }
-        if all(abs(p.xz) <= vec2f(half)) {
-            entered = true;
-            clearance = min(clearance, p.y - land_shadow_height(land, p.xz));
-        } else if entered {
+        distance += max(max(above * land.trace.y, spacing), (leave - distance) / f32(count - k));
+        if distance > leave {
             break;
         }
     }

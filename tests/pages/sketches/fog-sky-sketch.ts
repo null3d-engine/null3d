@@ -4,7 +4,8 @@
 // ?sun= sets the sun's azimuth in degrees from +X toward +Z, ?elev= its height in degrees,
 // ?fog=on puts the fog behind the sky, and ?wall=1 puts a far unlit wall in the view, which takes
 // the fog of a surface in the same direction. The sun's disc stays out, so the sky has no very
-// bright pixel. ?moon=1 puts the sun under the horizon and the moon at the sun's place, so the sky
+// bright pixel. ?steps=1 puts four dark unlit walls in the view, each farther than the last, from a
+// thin fog to a thick one, so the haze over near things shows beside the haze at the sky. ?moon=1 puts the sun under the horizon and the moon at the sun's place, so the sky
 // is lit by the moon alone.
 import { defineSketch } from '@null3d/engine';
 
@@ -13,6 +14,7 @@ const SUN = Number(params.get('sun') ?? 270);
 const ELEV = Number(params.get('elev') ?? 8);
 const FOG = params.get('fog') === 'on';
 const WALL = params.get('wall') === '1';
+const STEPS = params.get('steps') === '1';
 const MOON = params.get('moon') === '1';
 const radians = (degrees: number) => (degrees * Math.PI) / 180;
 
@@ -51,5 +53,14 @@ export default defineSketch(({ scene, geometry, materials, post }) => {
 			mesh: geometry.box({ width: 3000, height: 1200, depth: 10 }),
 			material: materials.unlit({ color: '#202020' }),
 			position: [0, 32, -9000],
+		});
+	// Each wall takes the same part of the view, a fifth of its width, at its own distance.
+	if (STEPS)
+		[12, 35, 80, 300].forEach((away, k) => {
+			scene.createMesh({
+				mesh: geometry.box({ width: away * 0.26, height: away * 0.4, depth: away * 0.02 }),
+				material: materials.unlit({ color: '#202020' }),
+				position: [away * (k - 1.5) * 0.31, 2, -away],
+			});
 		});
 });

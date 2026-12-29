@@ -19,22 +19,38 @@ How do hills and mountains beyond the shadow cascades shade the land and the air
 
 Each height-map sample is one texel in the corner of layer 3 of the light tables, uploaded as a half float in red, up to 256 samples a side. A terrain resolution above 256 blends down to 256. The layer is always part of the shared array, so the probes and the light images move from layer 3 to layer 4. The array starts at least 256 texels a side when a height map is set.
 
-| Quality preset | `landShadowSteps` | Fog | Trace reach |
-| --- | ---: | --- | --- |
-| Low | 16 | none | about 1.6 times the ground's side along the sun's rays |
-| Medium | 20 | 32 slices | the same |
-| High | 24 | 64 slices | the same |
-| Ultra | 32 | 96 slices | the same |
+| Quality preset | `landShadowSteps` | Fog |
+| --- | ---: | --- |
+| Low | 0: no far shadow | none |
+| Medium | 20 | 32 slices |
+| High | 24 | 64 slices |
+| Ultra | 32 | 96 slices |
 
-The trace steps grow evenly: the first step is `a * (1 + RATIO / n)` and each step adds `a * RATIO / n`, with `RATIO = 4`, so the last step is four times the first and `n` steps cover `1.6 * size` along the sun's rays from any point of the ground. The even growth replaced an exponential growth from half a sample spacing: at 16 steps the exponential reached 389 m on its last step and jumped over a 140 m hill's flank, leaving squares up to 64% lit; the linear steps stay at 36 m to 144 m at Low and leave at most 4.5% of the tested valley squares lit at Low and 1.5% at High and Ultra. The trace stops as soon as the ray rises above the highest height plus the bias, or leaves the map after entering it, since a straight sunward ray cannot return. The edge eases over 0.5 m, and a ray starts 0.5 m above the larger of its receiver and the height map, so a coarse terrain mesh does not shadow itself. The reach and the step count come from the map's size and the quality setting.
+The trace covers only the part of a ray that the ground can shade. That part starts at the receiver, or where the ray enters the map's square, and ends where the ray leaves the square or passes the map's highest point, whichever comes first. A ray with no such part takes no step. Each step is 1.9 times the ray's height above the ground, at least the map's sample spacing, and at least an even share of the length that is left, so the steps always reach the end. A ray that meets the ground stops there. The edge eases over 0.5 m, and a ray starts 0.5 m above the larger of its receiver and the height map, so a coarse terrain mesh does not shadow itself.
 
-The processor copy of the trace in [`land_shadow.rs`](../../crates/null3d-render/src/land_shadow.rs) has unit tests: a hill shades a valley floor at a 20-degree sun, flat ground stays lit, a low sun shades farther than a high one, an extreme low sun shades farther and misses a point outside the map, a point outside the ground stays lit, the intensity scales the shade, a sun below the horizon leaves none, every preset's steps cover the ground and shade nine tenths or more of the center of the valley, and the shader uniform has its layout. `LightTables` has a unit test that the height map takes layer 3 and keeps its width.
+A step longer than the ray's height above the ground can jump over a hill's shoulder, and a shorter one costs reads. With steps from 1.2 to 2.5 times the height, the misses on uneven ground stay the same. Behind one steep hill, 2.5 times leaves up to a quarter of the shade lit with some step counts, and 1.9 times leaves at most a tenth.
+
+This table compares the trace with samples of the same ray every 3 m, over 1,800 m of ground with 256 samples a side, for four bearings of the sun at each height. "Missed" is the share of the shaded ground that the trace leaves lit, over the range of sun heights from 4 to 35 degrees. "Reads" is the mean of the height map's reads for each ray over those suns, and the most that one ray took.
+
+| Preset | Island with hills of 190 m: missed | Reads | Made-up ridges of 250 m: missed | Reads |
+| --- | ---: | ---: | ---: | ---: |
+| 16 steps, on no preset | 7.0 to 10.6% | 7.2, at most 17 | 2.8 to 4.4% | 5.1, at most 17 |
+| Medium | 5.7 to 8.4% | 7.7, at most 21 | 2.1 to 3.4% | 5.2, at most 21 |
+| High | 4.8 to 7.1% | 8.0, at most 25 | 1.8 to 3.0% | 5.4, at most 24 |
+| Ultra | 3.7 to 6.6% | 8.6, at most 33 | 1.5 to 2.5% | 5.7, at most 30 |
+
+What is missed is mostly the thin edge of a shade that grazes a crest.
+
+The first trace spread its steps, growing evenly, over 1.6 times the ground's side, whatever the sun's height. Most of its steps fell past the end of the useful part, and the first ones were long: at High on the island it missed from 12% of the shade at a sun of 4 degrees to 47% at 35 degrees, for 8.3 mean reads and at most 21. The new trace misses a quarter to a seventh of that, for fewer mean reads at High and Ultra. At Medium its mean is 7.7 reads against 7.0.
+
+The processor copy of the trace in [`land_shadow.rs`](../../crates/null3d-render/src/land_shadow.rs) has unit tests: a hill shades a valley floor at a 20-degree sun, flat ground stays lit, a low sun shades farther than a high one, an extreme low sun shades farther and misses a point outside the map, a point outside the ground stays lit, the intensity scales the shade, a sun below the horizon leaves none, every preset's steps shade nine tenths or more of the center of a valley, no ray reads more often than its steps and the ground under it, and the shader uniform has its layout. One test compares each preset with fine samples over rough ground, for suns at several heights and bearings, and holds the share that it misses. Another holds the shader's own lines to the copy. `LightTables` has a unit test that the height map takes layer 3 and keeps its width.
 
 ### Measurements
 
-These come from a Mac with an Apple GPU, on a scene like that of the picture tests, before two later
-changes: the far shadow takes the sun light's own `shadow.intensity`, and the fog holds its color
-over near things. Neither changes the trace.
+These come from a Mac with an Apple GPU, on a scene like that of the picture tests, before three later
+changes: the far shadow takes the sun light's own `shadow.intensity`, the fog holds its color
+over near things, and the trace took the steps above. The figures of the hill's shadow belong to the
+trace with even steps.
 
 - The hill's shadow on the valley floor leaves a median 1.2% of the light of the same scene without
   a far shadow. The brightest square has 4.5% at 16 steps and 1.5% at 24 and 32. Squares outside the
@@ -48,14 +64,14 @@ over near things. Neither changes the trace.
   read all four as the same, one of them with a noise of 15%.
 - No figure exists for the GPU time of a scene that traces a map, on any preset. By the code, a lit
   pixel or a fog cell past the cascades reads the ground once, and then once for each step until its
-  ray leaves the map or rises above its highest point.
+  ray meets the ground, leaves the map or rises above its highest point.
 
 ### Tests
 
 The picture tests `far-hill-floor`, `far-hill-floor-band`, `far-hill-air` and `far-hill-air-band` draw
 the hill's shadow on the floor and in the fog. The two `band` views put the cascades' fade inside the
 shadow, where multiplied fades would show a light stripe. The unit tests of `land_shadow.rs` cover the
-steps of all four presets.
+steps of every preset that draws the shadow.
 
 ## Decision
 
@@ -81,8 +97,8 @@ steps of all four presets.
 ## Consequences
 
 - `scene.setHeightMap` and `HeightMapOptions` are public, documented in [The environment](../../docs/api/environment.md#shadows-from-a-height-map), and added to the API snapshot.
-- `landShadowSteps` and `farShadows` are public options, with the quality preset table and terrain reference updated.
+- `landShadowSteps` and `farShadows` are public options, with the quality preset table and terrain reference updated. Low has 0 steps: no figure exists for the trace on a phone's GPU, and 0 also leaves the sun's joined shaders unloaded for a scene that needs them for nothing else. A project can set 16 on Low.
 - [Shadows](../../docs/concepts/shadows.md#shadows-from-a-height-map) explains the rule and its limits; [The AAA look](../../docs/guides/aaa-look.md) lists the built techniques and removes the missing row for shadows past the last cascade.
 - The picture tests draw no water. It receives the same lit shadow path as the terrain.
-- On WebGL2 a scene with a terrain loads the sun's joined shaders, so its lamps with hard shadows
+- On WebGL2, above Low, a scene with a terrain loads the sun's joined shaders, so its lamps with hard shadows
   read their tiles texel by texel instead of through the comparison sampler.

@@ -414,7 +414,7 @@ describe('presetSettings', () => {
 			parallax: false,
 			shadowFilter: 3,
 			softShadowSamples: 0,
-			landShadowSteps: 16,
+			landShadowSteps: 0,
 			farCascadeInterval: 4,
 			followMovingCasters: true,
 			farAnimationInterval: 4,

@@ -132,8 +132,8 @@ export interface TerrainOptions {
 	/**
 	 * True gives the scene the ground's height map for the far sun shadow past the last cascade
 	 * ([Shadows from a height map](../../concepts/shadows.md#shadows-from-a-height-map)),
-	 * which falls on far hills and in the volumetric fog's air. The default is true. False leaves
-	 * the scene's height map as it is.
+	 * which falls on far hills and in the volumetric fog's air on Medium and above. The default is
+	 * true. False leaves the scene's height map as it is.
 	 */
 	farShadows?: boolean;
 	/**

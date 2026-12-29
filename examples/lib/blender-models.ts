@@ -108,14 +108,14 @@ export function tintedPart(
 /**
  * A copy of a part's material that draws the file's maps under a tint and a roughness of its own,
  * with shared surface masks in place of the occlusion map. Only the color, the roughness and the
- * masks are overridden.
+ * masks are overridden. Without masks, the rest stays, so a page can compare the two.
  */
 export function maskedPart(
 	materials: SketchContext['materials'],
 	part: Part,
 	color: string,
 	roughness: number,
-	surfaceMasks: SurfaceMaskOptions,
+	surfaceMasks?: SurfaceMaskOptions,
 ): Material {
 	return materials.standard({
 		...(part.maps.map && { map: part.maps.map }),
@@ -127,7 +127,7 @@ export function maskedPart(
 		normalScale: [1, -1],
 		color,
 		roughness,
-		surfaceMasks,
+		...(surfaceMasks && { surfaceMasks }),
 	});
 }
 

@@ -2,8 +2,8 @@
 //!
 //! A scene with a terrain has its height map in the corner of layer 3 of the light tables
 //! ([`crate::light_tables`]). Each receiver whose distance along the camera's view is past the
-//! last cascade traces the height map toward the sun in the height layer, with steps that grow
-//! evenly to cover the whole ground. The volumetric fog's light step runs the same trace for each
+//! last cascade traces the height map toward the sun in the height layer, over the part of its ray
+//! that the ground can shade, with longer steps where the ray runs high above the ground. The volumetric fog's light step runs the same trace for each
 //! cell, so mountain shadows show in the evening air.
 //!
 //! The trace is in the shaders (`lib/land_shadow.wgsl`). This module holds the scene's height map
@@ -16,11 +16,9 @@ use crate::frame::RecordError;
 pub const MOST_STEPS: u32 = 32;
 /// The fewest trace steps that they give.
 pub const LEAST_STEPS: u32 = 4;
-/// The share of the ground's side that the steps cover along the ray, enough for a ray from any
-/// point of the square to leave it.
-const REACH_SHARE: f32 = 1.6;
-/// How much longer the last trace step is than the first.
-const STEP_RATIO: f32 = 4.0;
+/// How long a step is for each meter that the ray runs above the ground. A longer step reads less
+/// and jumps over the flank of a steep hill.
+const PACE: f32 = 1.9;
 /// The least height above the ground, in meters, that a ray starts and that softens its edge.
 const BIAS: f32 = 0.5;
 
@@ -43,7 +41,8 @@ struct SunLand {
     camera: [f32; 4],
     /// The ground's side, half its side, its highest sample index and its highest height.
     area: [f32; 4],
-    /// The first step in meters, the increment each step adds, the step count and the edge's bias.
+    /// The map's sample spacing in meters, the step's length for each meter above the ground, the
+    /// most steps and the edge's bias.
     trace: [f32; 4],
 }
 
@@ -57,7 +56,7 @@ pub struct LandShadow {
     map: Option<HeightMap>,
     /// The highest sample of the height map, in meters.
     max_height: f32,
-    /// The trace steps that the quality settings give, 0 until they arrive.
+    /// The trace steps that the quality settings give, 0 for no far shadows and until they arrive.
     steps: u32,
     /// The values the GPU holds, or `None` before a frame wrote them.
     held: Option<SunLand>,
@@ -82,19 +81,22 @@ impl LandShadow {
         }
     }
 
-    /// Sets the trace steps of each ray, within [`LEAST_STEPS`] and [`MOST_STEPS`].
+    /// Sets the most trace steps of each ray, within [`LEAST_STEPS`] and [`MOST_STEPS`], or 0 for no
+    /// far shadows.
     pub(crate) fn set_steps(&mut self, steps: u32) {
-        self.steps = steps.clamp(LEAST_STEPS, MOST_STEPS);
+        self.steps = match steps {
+            0 => 0,
+            _ => steps.clamp(LEAST_STEPS, MOST_STEPS),
+        };
     }
 
     /// The values of the frame's `SunLand` block for a frame drawn from `camera` in the world.
     fn uniform(&self, camera: [f32; 3]) -> SunLand {
-        let Some(map) = self.map else {
+        let Some(map) = self.map.filter(|_| self.steps > 0) else {
             return SunLand::default();
         };
-        let resolution = map.resolution as f32;
-        let count = self.steps.clamp(LEAST_STEPS, MOST_STEPS);
-        let (first, ramp) = steps_for(count, map.size * REACH_SHARE);
+        let last = map.resolution as f32 - 1.0;
+        let count = self.steps as f32;
         SunLand {
             camera: [
                 camera[0],
@@ -102,8 +104,8 @@ impl LandShadow {
                 camera[2],
                 map.intensity.clamp(0.0, 1.0),
             ],
-            area: [map.size, map.size * 0.5, resolution - 1.0, self.max_height],
-            trace: [first, ramp, count as f32, BIAS],
+            area: [map.size, map.size * 0.5, last, self.max_height],
+            trace: [map.size / last, PACE, count, BIAS],
         }
     }
 
@@ -142,16 +144,6 @@ impl LandShadow {
     }
 }
 
-/// The first step in meters and the increment that each following step adds, so `count` steps
-/// cover `target` with evenly growing steps.
-fn steps_for(count: u32, target: f32) -> (f32, f32) {
-    let n = count.max(1) as f32;
-    let ratio = STEP_RATIO;
-    let base = target / (n + ratio * (n + 1.0) * 0.5);
-    let ramp = base * ratio / n;
-    (base + ramp, ramp)
-}
-
 /// The bytes of a value, for an upload.
 fn bytes_of<T>(value: &T) -> &[u8] {
     // SAFETY: every value here is `repr(C)` and made of `f32`s, so it has no padding.
@@ -167,22 +159,48 @@ fn smoothstep(from: f32, to: f32, value: f32) -> f32 {
     t * t * (3.0 - 2.0 * t)
 }
 
-/// How much of the sun reaches a point `point` in the world, from a height map of `heights` with
-/// `resolution` samples on a square of `size` meters centered on the origin, along the unit
-/// direction `to_light` toward the sun, with the shadow's `intensity` from 0 to 1. This is the
-/// trace in `lib/land_shadow.wgsl`, in the same steps, for the unit tests.
+/// What one ray of the trace found.
 #[cfg(test)]
-pub(crate) fn visible(
-    heights: &[f32],
+struct Traced {
+    /// The share of the sun's light that reaches the point.
+    light: f32,
+    /// The times that the ray read the height map, the receiver's own ground included.
+    reads: u32,
+}
+
+/// A height map for the unit tests: its samples, the samples along each side, the side in meters and
+/// the highest sample.
+#[cfg(test)]
+#[derive(Clone, Copy)]
+struct Land<'a> {
+    heights: &'a [f32],
     resolution: u32,
     size: f32,
-    point: [f32; 3],
-    to_light: [f32; 3],
-    steps: u32,
-    intensity: f32,
-) -> f32 {
-    let res = resolution as usize;
-    let height_at = |x: f32, z: f32| -> f32 {
+    highest: f32,
+}
+
+#[cfg(test)]
+impl<'a> Land<'a> {
+    fn new(heights: &'a [f32], resolution: u32, size: f32) -> Self {
+        let highest = heights.iter().copied().fold(f32::NEG_INFINITY, f32::max);
+        Self {
+            heights,
+            resolution,
+            size,
+            highest,
+        }
+    }
+
+    /// The height of the ground at `x` and `z`, in meters, blended between the four nearest samples,
+    /// as `land_shadow_height` reads it.
+    fn at(&self, x: f32, z: f32) -> f32 {
+        let Self {
+            heights,
+            resolution,
+            size,
+            ..
+        } = *self;
+        let res = resolution as usize;
         let last = resolution as f32 - 1.0;
         let at = [
             ((x / size + 0.5) * last).clamp(0.0, last),
@@ -198,48 +216,90 @@ pub(crate) fn visible(
         let top = a + (b - a) * t[0];
         let bottom = c + (d - c) * t[0];
         top + (bottom - top) * t[1]
-    };
-    let half = size * 0.5;
-    if to_light[1] <= 0.0 {
-        return 1.0;
     }
-    let max_height = heights.iter().copied().fold(f32::NEG_INFINITY, f32::max);
+}
+
+/// How much of the sun reaches a point `point` in the world over the ground `land`, along the unit
+/// direction `to_light` toward the sun, with the shadow's `intensity` from 0 to 1. This is
+/// `land_shadow_visible` in `lib/land_shadow.wgsl` line for line, for the unit tests, which hold
+/// the shader's text to it.
+#[cfg(test)]
+fn trace(land: Land, point: [f32; 3], to_light: [f32; 3], steps: u32, intensity: f32) -> Traced {
+    let lit = |reads| Traced { light: 1.0, reads };
+    if intensity <= 0.0 || to_light[1] <= 0.0 {
+        return lit(0);
+    }
+    let half = land.size * 0.5;
+    // The distances to the near and the far side of the square along the ray, on one axis.
+    let sides = |at: f32, run: f32| {
+        let run = if run.abs() < 1.0e-6 { 1.0e-6 } else { run };
+        [
+            (-run.signum() * half - at) / run,
+            (run.signum() * half - at) / run,
+        ]
+    };
+    let [near_x, far_x] = sides(point[0], to_light[0]);
+    let [near_z, far_z] = sides(point[2], to_light[2]);
+    let enter = near_x.max(near_z).max(0.0);
     let inside = point[0].abs() <= half && point[2].abs() <= half;
     let ground = if inside {
-        height_at(point[0], point[2])
+        land.at(point[0], point[2])
     } else {
         0.0
     };
     let start = [point[0], point[1].max(ground) + BIAS, point[2]];
-    if start[1] > max_height + BIAS {
-        return 1.0;
+    let leave = far_x
+        .min(far_z)
+        .min((land.highest + BIAS - start[1]) / to_light[1]);
+    if enter >= leave {
+        return lit(1);
     }
+    let spacing = land.size / (land.resolution as f32 - 1.0);
     let count = steps.clamp(LEAST_STEPS, MOST_STEPS);
-    let (first, ramp) = steps_for(count, size * REACH_SHARE);
     let mut clearance = 1.0e9f32;
-    let mut distance = 0.0f32;
-    let mut step = first;
-    let mut entered = inside;
-    for _ in 0..count {
-        distance += step;
-        step += ramp;
-        let p = [
-            start[0] + to_light[0] * distance,
-            start[1] + to_light[1] * distance,
-            start[2] + to_light[2] * distance,
-        ];
-        if p[1] > max_height + BIAS {
+    let mut distance = enter + spacing.min((leave - enter) * 0.5);
+    let mut reads = 1;
+    for k in 1..=count {
+        let p = [0, 1, 2].map(|axis| start[axis] + to_light[axis] * distance);
+        let above = p[1] - land.at(p[0], p[2]);
+        reads += 1;
+        clearance = clearance.min(above);
+        if above <= 0.0 || k == count {
             break;
         }
-        if p[0].abs() <= half && p[2].abs() <= half {
-            entered = true;
-            let h = height_at(p[0], p[2]);
-            clearance = clearance.min(p[1] - h);
-        } else if entered {
+        distance += (above * PACE)
+            .max(spacing)
+            .max((leave - distance) / (count - k) as f32);
+        if distance > leave {
             break;
         }
     }
-    1.0 - intensity.clamp(0.0, 1.0) * (1.0 - smoothstep(0.0, BIAS, clearance))
+    Traced {
+        light: 1.0 - intensity.min(1.0) * (1.0 - smoothstep(0.0, BIAS, clearance)),
+        reads,
+    }
+}
+
+/// The light of [`trace`] over a height map of `heights` with `resolution` samples on a square of
+/// `size` meters centered on the origin.
+#[cfg(test)]
+pub(crate) fn visible(
+    heights: &[f32],
+    resolution: u32,
+    size: f32,
+    point: [f32; 3],
+    to_light: [f32; 3],
+    steps: u32,
+    intensity: f32,
+) -> f32 {
+    trace(
+        Land::new(heights, resolution, size),
+        point,
+        to_light,
+        steps,
+        intensity,
+    )
+    .light
 }
 
 #[cfg(test)]
@@ -330,18 +390,138 @@ mod tests {
         assert!(visible(&near, RESOLUTION, SIZE, [0.0, 0.0, -560.0], sun, 24, 1.0) < 0.05);
     }
 
-    #[test]
-    fn the_steps_cover_the_whole_ground_at_every_preset_count() {
-        for count in [16, 20, 24, 32] {
-            let (first, ramp) = steps_for(count, SIZE * REACH_SHARE);
-            let n = count as f32;
-            let reach = n * first + ramp * n * (n - 1.0) * 0.5;
-            assert!(
-                (reach - SIZE * REACH_SHARE).abs() < 0.01,
-                "{count}: {reach}"
-            );
-            assert!(ramp > 0.0 && first > ramp);
+    /// Hills and ridges of several sizes on a square of 1,800 meters, with 256 samples a side.
+    fn hills() -> Vec<f32> {
+        let n = 256usize;
+        let mut out = Vec::with_capacity(n * n);
+        for row in 0..n {
+            let z = (row as f32 / 255.0 - 0.5) * 1800.0;
+            for col in 0..n {
+                let x = (col as f32 / 255.0 - 0.5) * 1800.0;
+                let ridge = |along: f32, long: f32, high: f32| {
+                    high * (0.5 + 0.5 * (along * std::f32::consts::TAU / long).cos())
+                };
+                let bend = 60.0 * (z / 210.0).sin();
+                out.push(
+                    ridge(x + bend, 620.0, 150.0) * ridge(z - 0.4 * x, 850.0, 1.0)
+                        + ridge(0.6 * x + z, 290.0, 60.0) * ridge(x - bend, 410.0, 1.0)
+                        + ridge(x - 0.7 * z, 130.0, 30.0) * ridge(z + bend, 370.0, 1.0)
+                        + ridge(0.3 * x - z, 57.0, 9.0),
+                );
+            }
         }
+        out
+    }
+
+    /// The light at a point of [`hills`] from samples of the ray every 3 meters.
+    fn reference(land: Land, point: [f32; 3], sun: [f32; 3]) -> f32 {
+        let start = [
+            point[0],
+            point[1].max(land.at(point[0], point[2])) + BIAS,
+            point[2],
+        ];
+        let mut clearance = 1.0e9f32;
+        let mut distance = 3.0;
+        loop {
+            let p = [0, 1, 2].map(|axis| start[axis] + sun[axis] * distance);
+            if p[1] > land.highest + BIAS || p[0].abs() > 900.0 || p[2].abs() > 900.0 {
+                return smoothstep(0.0, BIAS, clearance);
+            }
+            clearance = clearance.min(p[1] - land.at(p[0], p[2]));
+            distance += 3.0;
+        }
+    }
+
+    #[test]
+    fn each_preset_misses_little_of_the_shade_that_fine_steps_find() {
+        // For each preset's steps, the most of the shade that may stay lit.
+        const MOST: [(u32, f32); 4] = [(16, 0.04), (20, 0.03), (24, 0.025), (32, 0.022)];
+        let heights = hills();
+        let land = Land::new(&heights, 256, 1800.0);
+        let (mut shaded, mut open) = (0, 0);
+        let (mut lit, mut dark) = ([0; 4], [0; 4]);
+        for height in [4.0f32, 8.0, 14.0, 22.0] {
+            for bearing in [15.0f32, 80.0, 200.0] {
+                let (high, turn) = (height.to_radians(), bearing.to_radians());
+                let sun = [high.cos() * turn.cos(), high.sin(), high.cos() * turn.sin()];
+                for spot in 0..36 * 36 {
+                    let point = [
+                        ((spot % 36) as f32 + 0.37) * 50.0 - 900.0,
+                        0.0,
+                        ((spot / 36) as f32 + 0.61) * 50.0 - 900.0,
+                    ];
+                    let shade = reference(land, point, sun) < 0.5;
+                    shaded += u32::from(shade);
+                    open += u32::from(!shade);
+                    for (k, (steps, _)) in MOST.into_iter().enumerate() {
+                        let light = trace(land, point, sun, steps, 1.0).light;
+                        lit[k] += u32::from(shade && light > 0.5);
+                        dark[k] += u32::from(!shade && light < 0.5);
+                    }
+                }
+            }
+        }
+        assert!(
+            shaded > open / 5,
+            "{shaded} spots in the shade, {open} in the sun"
+        );
+        for (k, (steps, most)) in MOST.into_iter().enumerate() {
+            let missed = lit[k] as f32 / shaded as f32;
+            assert!(
+                missed <= most,
+                "{steps} steps leave {missed} of the shade lit"
+            );
+            let wrong = dark[k] as f32 / open as f32;
+            assert!(
+                wrong <= 0.002,
+                "{steps} steps shade {wrong} of the sunlit ground"
+            );
+        }
+    }
+
+    #[test]
+    fn a_ray_never_reads_more_often_than_its_steps_and_the_ground_under_it() {
+        let heights = hills();
+        let land = Land::new(&heights, 256, 1800.0);
+        for steps in [16, 20, 24, 32] {
+            for turn in 0..90 {
+                let angle = turn as f32 * 0.0698;
+                let sun = unit([angle.cos(), 0.02 + turn as f32 * 0.004, angle.sin()]);
+                let point = [angle.sin() * 1200.0, 0.0, angle.cos() * 1200.0];
+                let ray = trace(land, point, sun, steps, 1.0);
+                assert!(ray.reads <= steps + 1, "{steps}: {} reads", ray.reads);
+            }
+        }
+    }
+
+    #[test]
+    fn the_shader_traces_as_the_copy_does() {
+        let shader = include_str!("../../null3d-shaders/wgsl/lib/land_shadow.wgsl");
+        for line in [
+            "if land.camera.w <= 0.0 || to_light.y <= 0.0 {",
+            "let run = select(to_light.xz, vec2f(1.0e-6), abs(to_light.xz) < vec2f(1.0e-6));",
+            "let to_near = (-sign(run) * half - world.xz) / run;",
+            "let to_far = (sign(run) * half - world.xz) / run;",
+            "let enter = max(max(to_near.x, to_near.y), 0.0);",
+            "let start = vec3f(world.x, max(world.y, ground) + bias, world.z);",
+            "let leave = min(min(to_far.x, to_far.y), (land.area.w + bias - start.y) / to_light.y);",
+            "if enter >= leave {",
+            "var distance = enter + min(spacing, (leave - enter) * 0.5);",
+            "for (var k = 1u; k <= count; k++) {",
+            "let above = p.y - land_shadow_height(land, p.xz);",
+            "clearance = min(clearance, above);",
+            "if above <= 0.0 || k == count {",
+            "distance += max(max(above * land.trace.y, spacing), (leave - distance) / f32(count - k));",
+            "if distance > leave {",
+            "return 1.0 - land.camera.w * (1.0 - smoothstep(0.0, bias, clearance));",
+        ] {
+            assert_eq!(shader.matches(line).count(), 1, "{line}");
+        }
+        assert_eq!(
+            shader.matches("return").count(),
+            4,
+            "a new way out of the trace"
+        );
     }
 
     #[test]
@@ -413,8 +593,13 @@ mod tests {
         let uniform = shadow.uniform([10.0, 20.0, 30.0]);
         assert_eq!(uniform.camera, [10.0, 20.0, 30.0, 1.0]);
         assert_eq!(uniform.area, [SIZE, SIZE * 0.5, 128.0, 180.0]);
-        assert_eq!(uniform.trace[2], 24.0);
+        assert_eq!(uniform.trace, [SIZE / 128.0, PACE, 24.0, BIAS]);
         assert_eq!(bytes_of(&uniform).len(), 48);
+        // No steps turn the shadows off and keep the map.
+        shadow.set_steps(0);
+        assert_eq!(shadow.uniform([10.0, 20.0, 30.0]), SunLand::default());
+        shadow.set_steps(24);
+        assert_eq!(shadow.uniform([10.0, 20.0, 30.0]), uniform);
         shadow.set(None, 0.0);
         assert_eq!(shadow.uniform([1.0, 2.0, 3.0]), SunLand::default());
     }

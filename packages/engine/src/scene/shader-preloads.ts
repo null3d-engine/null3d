@@ -44,6 +44,9 @@ export class ShaderPreloads {
 	private readonly held = new Set<ShaderFeature>();
 	/** Whether the settings soften the shadows' edges, or a light waits for that, or has asked. */
 	private softSun: 'usable' | 'unusable' | 'held' | 'asked' = 'usable';
+	/** Whether the settings draw a height map's far shadows, and whether a map waits for that. */
+	private landShadows = true;
+	private landHeld = false;
 	/** What decides the passes that the scene's objects bring, once the runner gives it. */
 	private passes: PassFacts | undefined;
 
@@ -114,6 +117,21 @@ export class ShaderPreloads {
 		if (this.softSun === 'asked') return;
 		this.softSun = 'asked';
 		this.send([SUN_JOIN_PRELOAD]);
+	}
+
+	/**
+	 * Asks for the code that reads the far shadows of a height map, once, which comes with the soft
+	 * edges. It waits while the quality settings draw no such shadows.
+	 */
+	needLandShadows(): void {
+		this.landHeld = !this.landShadows;
+		if (this.landShadows) this.needCloudShadows();
+	}
+
+	/** Says whether the quality settings draw the far shadows of a height map. */
+	setLandShadowsUsable(usable: boolean): void {
+		this.landShadows = usable;
+		if (usable && this.landHeld) this.needLandShadows();
 	}
 
 	/** Says whether the quality settings soften the shadow edges. */

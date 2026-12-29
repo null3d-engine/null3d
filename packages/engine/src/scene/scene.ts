@@ -6588,9 +6588,10 @@ export class Scene implements ViewHolder {
 	 * surfaces past the last cascade and on the volumetric fog's air, where the sun stands behind a
 	 * hill or a mountain, and it fades in over the last cascade's fade band. It leaves surfaces
 	 * with `receiveShadows` off, the sun's light on the sky and the fog past the volumetric grid's
-	 * reach as they are. With no shadow cascades it draws nothing. The trace runs the quality
-	 * setting `landShadowSteps` steps. The first call loads the shaders of the sun's soft shadow
-	 * edges, and the scene draws without the shadow until they are built. Throws E1203 for a number
+	 * reach as they are. With no shadow cascades it draws nothing. The trace runs at most the steps
+	 * of the quality setting `landShadowSteps`, and 0 draws no such shadow. The first call loads the
+	 * shaders of the sun's soft shadow edges where the setting is not 0, and the scene draws without
+	 * the shadow until they are built. Throws E1203 for a number
 	 * that is not finite, E1108 for a number out of its range, and E1213 for `heights` that is not a
 	 * Float32Array of `resolution * resolution` numbers.
 	 */

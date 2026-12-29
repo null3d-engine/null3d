@@ -845,7 +845,7 @@ quality.set({ shadowFilter: 5, farCascadeInterval: 1 });  // shadow edge softnes
 quality.set({ followMovingCasters: false }); // far cascades keep their turns while dynamic casters move in them (on by default)
 quality.set({ shadowCascadeBlend: 0.2 });  // blend each cascade into the next over its last 20% (0 hands over at once)
 quality.set({ lodThreshold: 1, lodShadowThreshold: 1, cardThinning: 12, lodFade: true });  // levels of detail: pixels, shadow map texels, leaf card pixels where thinning starts (0 off), distance band fades
-quality.set({ landShadowSteps: 24 });  // steps of each height-map far shadow ray: 16, 20, 24 or 32 from Low to Ultra
+quality.set({ landShadowSteps: 24 });  // most steps of each height-map far shadow ray: 0 (off), 20, 24 or 32 from Low to Ultra
 quality.governor.steps;                 // the governor's steps past the render scale; onChange runs after each
 quality.governor.farCascadeInterval;    // the shadow settings drawn now, which the governor may lower
 quality.governor.lowest;                // true in the lowest tier: the render scale's floor at a third (or at minPixelRatio's scale), and bloom off; the sun's shadows stay on, with one read a pixel

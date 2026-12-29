@@ -100,6 +100,7 @@ export const SETTING_DOCS: {
 	landShadowSteps: {
 		label: 'Height-map shadow steps',
 		page: 'concepts/shadows.md#shadows-from-a-height-map',
+		print: (value) => (value === 0 ? 'off' : String(value)),
 	},
 	farCascadeInterval: {
 		label: 'Far cascade updates',

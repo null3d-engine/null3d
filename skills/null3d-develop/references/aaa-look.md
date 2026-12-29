@@ -260,7 +260,7 @@ You do not write a lighter version of the scene. The scene, its art and the ligh
 - **Low** also lowers settings: fewer shadow cascades and smaller shadow maps, fewer area lights and smaller probe maps. The reflection is a quarter of the size, and level-of-detail fades and point light shadows are off. Low uses FXAA. Full-WebGPU phones and tablets with transient attachments keep MSAA until a frame copies its scene in the middle, and anisotropic filtering stops at 2x.
 - **Medium** draws the rest except ambient occlusion. On WebGPU, it also leaves contact shadows and screen-space bounce light off. It draws each cloud layer as a flat plane, draws the light under skin with the lookup, and starts volumetric fog at Medium. Cloud march steps and point light shadows wait for High and Ultra.
 - **High and Ultra** draw the full list. They march the clouds, blur the light under skin, and draw the shadows of point lights. They also enable GPU occlusion culling on WebGPU desktops, full ambient occlusion, contact shadows, screen-space reflections and bounce light. Ultra raises the cascade count, shadow map size, hero shadow tile, area lights, anisotropic filtering and reflection scale above High.
-- **Every preset** draws the shadows of far hills from a terrain's height map, with fewer steps on a lower preset. Low draws no volumetric fog, so the hills shade no air there.
+- **Medium and above** draw the shadows of far hills from a terrain's height map, with more steps on a higher preset.
 
 `concepts/quality-preset-tables` lists the value of every setting at each preset.
 

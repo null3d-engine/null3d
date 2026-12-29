@@ -8,6 +8,7 @@ struct SunLand {
     camera: vec4f,
     /// The ground's side in meters, half its side, its highest sample index and its highest height.
     area: vec4f,
-    /// The first trace step in meters, the increment each step adds, the step count and the edge bias.
+    /// The map's sample spacing in meters, the step's length for each meter above the ground, the most
+    /// steps and the edge bias.
     trace: vec4f,
 }

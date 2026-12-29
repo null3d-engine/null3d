@@ -1641,7 +1641,7 @@ export class SketchRunner {
 			this.preloads.need('cloud_shadow');
 			this.preloads.needCloudShadows();
 		};
-		scene.needLandShadows = () => this.preloads.needCloudShadows();
+		scene.needLandShadows = () => this.preloads.needLandShadows();
 		scene.probeHost = {
 			sendGenerator: (id) => textures.sendProbeGenerator(id),
 			floatTargets: device.occlusionTargets,
@@ -3930,6 +3930,7 @@ export class SketchRunner {
 		this.softShadows = settings.softShadowSamples;
 		this.landShadows = settings.landShadowSteps;
 		this.preloads.setSoftSunUsable(settings.softShadowSamples > 0);
+		this.preloads.setLandShadowsUsable(settings.landShadowSteps > 0);
 		this.shadowFilter = settings.shadowFilter;
 		this.lodThreshold = settings.lodThreshold;
 		this.lodShadowThreshold = settings.lodShadowThreshold;

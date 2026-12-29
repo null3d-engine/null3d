@@ -126,14 +126,14 @@ export const QUALITY_SETTINGS = {
 		changes: 'live',
 		values: [0, 16, 24, 32],
 	},
-	// The trace steps of each height-map far sun shadow ray, which reaches the ground past the last
-	// house cascade. More steps find narrower hills farther out and cost more in the pixels beyond
-	// the cascades and in the volumetric fog's cells. Every preset keeps the shadow on where a
-	// terrain has a height map (D-545).
+	// The most trace steps of each height-map far sun shadow ray, which reaches the ground past the
+	// last shadow cascade. More steps find narrower hills and cost more in the pixels beyond the
+	// cascades and in the volumetric fog's cells. 0 draws no such shadow and loads no code for it,
+	// as phones on Low draw (D-545).
 	landShadowSteps: {
-		presets: [16, 20, 24, 32],
+		presets: [0, 20, 24, 32],
 		changes: 'live',
-		values: { min: 8, max: 32, whole: true },
+		values: [0, 16, 20, 24, 32],
 	},
 	// The frames between two draws of each far shadow cascade. The nearest cascade draws in every
 	// frame, and a far cascade keeps its layer of the shadow map in between.
@@ -557,14 +557,14 @@ export interface QualitySettings {
 	 */
 	softShadowSamples: 0 | 16 | 24 | 32;
 	/**
-	 * The trace steps of each height-map far sun shadow ray, a whole number from 8 to 32: 16, 20,
-	 * 24 or 32 from Low to Ultra. The terrain's height map ([`scene.setHeightMap`]) casts the sun's
+	 * The most trace steps of each height-map far sun shadow ray: 0, 16, 20, 24 or 32. The presets
+	 * give 0, 20, 24 and 32 from Low to Ultra. 0 draws no such shadow. The terrain's height map ([`scene.setHeightMap`]) casts the sun's
 	 * shadow past the last shadow cascade, on lit surfaces and in the volumetric fog's air. More
-	 * steps find narrower hills farther out and soften their shade more finely. The trace runs
+	 * steps find narrower hills, and a ray over open ground takes few of them. The trace runs
 	 * only beyond the last cascade, so near pixels and scenes without a height map pay nothing. It
 	 * changes during play.
 	 */
-	landShadowSteps: 16 | 20 | 24 | 32;
+	landShadowSteps: 0 | 16 | 20 | 24 | 32;
 	/**
 	 * How often each far shadow cascade draws: once in this many frames, a whole number from 1 to
 	 * 8. The nearest cascade draws in every frame, and the far ones take turns. A far cascade

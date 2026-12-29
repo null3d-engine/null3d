@@ -171,7 +171,8 @@ the sky away from the sun.
 - Tests: the Rust test `a_fog_keeps_its_own_color_and_takes_the_skys_only_when_it_has_none` holds the
   rule under each background; `the_fog_sky_coefficients_match_the_sky_the_shaders_draw`,
   `the_fog_sky_coefficients_follow_the_moon_when_the_sun_is_below_the_air` and
-  `the_aerial_values_skip_without_fog_or_air_and_follow_sky_fog_height_and_light` hold the rows. In a
+  `the_aerial_values_skip_without_fog_or_air_and_follow_sky_fog_height_and_light` hold the rows, and
+  `the_shader_holds_the_haze_as_the_copy_does` holds the shader's hold to the tested copy. In a
   browser, `fog-sky.spec.ts` compares the fog with the sky, `fog-rays.spec.ts` the rays with an even
   shade, `cloud-fog.spec.ts` the clouds in full fog, and the picture test `cloud-shadows-fog` draws
-  the rays on every path. `fog-sky-cost.spec.ts` measures the cost.
+  the rays on every path, and `fog-sky-steps` draws near and far walls in the fog against a low sun. `fog-sky-cost.spec.ts` measures the cost.

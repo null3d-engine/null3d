@@ -115,6 +115,7 @@ import {
 	standObjects,
 } from './objects';
 import { atOnce, type Pace } from './pace';
+import { type IslandParts, partsOf } from './parts';
 import {
 	bunkerSpots,
 	CHURCH_AT,
@@ -5220,8 +5221,6 @@ export function windowsLit(lit: boolean, hours: number): number {
 const POOL_COUNT = 32;
 const POOL_RANGE = 12;
 const POOL_LUMEN = 45;
-/** The lamps nearest the camera that also cast a soft shadow down their street. */
-const SHADOWED_LAMPS = 2;
 /**
  * The ratio of a shadowed lamp's spot light to its point fill. The spot takes 0.35 / 1.35 of the
  * lamp's light, about 25.9%, and the fill keeps 1 / 1.35, about 74.1%, so the two lights together
@@ -5296,11 +5295,8 @@ export interface TownOptions {
 	readonly load?: LoadGltfOptions;
 	/** The ground, whose grass and earth climb the foot of the town's walls. */
 	readonly ground?: TerrainGround;
-	/**
-	 * The town's effects that a cost run leaves out: `hex-tiling`, the `masks` of the weathered teak,
-	 * and `lamp-shadows`, whose lamps then keep all of their light as point lights.
-	 */
-	readonly without?: ReadonlySet<string>;
+	/** The town's effects that the scene asks for, all of them by default. */
+	readonly parts?: Pick<IslandParts, 'hexTiling' | 'masks' | 'shadowedLamps'>;
 	/** The island's wind, which moves the parasols' cloth. */
 	readonly wind: Wind;
 	/** Waits between the town's parts, from the largest to the smallest. The default stands them at once. */
@@ -5335,8 +5331,8 @@ function townGround(ctx: SketchContext, ground: TerrainGround): GroundPicture {
 /** The town's night, made before the town draws, so the first frame's lamps can glow. */
 function createTownNight(
 	ctx: SketchContext,
-	count = POOL_COUNT,
-	shadowedLamps = SHADOWED_LAMPS,
+	count: number,
+	shadowedLamps: IslandParts['shadowedLamps'],
 ): TownNight & Nightwork {
 	const pool = Math.min(48, Math.max(0, Math.floor(count)));
 	const { scene } = ctx;
@@ -5352,7 +5348,9 @@ function createTownNight(
 			castShadows: false,
 		}),
 	);
-	const shadowed = Array.from({ length: Math.min(shadowedLamps, pool) }, () =>
+	// A preset can change after the start, so the lamps stand for the most that any preset draws.
+	const most = Math.min(Math.max(...Object.values(shadowedLamps)), pool);
+	const shadowed = Array.from({ length: most }, () =>
 		scene.createSpotLight({
 			color: [...LAMP_GLOW],
 			intensity: 0,
@@ -5399,6 +5397,7 @@ function createTownNight(
 				take(eye);
 				at = [eye[0], eye[1], eye[2]];
 			}
+			const casting = Math.min(shadowed.length, shadowedLamps[ctx.quality.preset]);
 			for (let i = 0; i < lights.length; i++) {
 				const light = lights[i] as PointLight;
 				const place = held[i];
@@ -5410,12 +5409,12 @@ function createTownNight(
 				light.setPosition(place.x, place.y + 3.8, place.z);
 				// A shadowed lamp's point fill keeps the rest of the lamp's light after its
 				// spot's share, so the pair lights the street as one lamp did.
-				const fill = i < shadowed.length ? 1 / (1 + SHADOWED_SPOT_RATIO) : 1;
+				const fill = i < casting ? 1 / (1 + SHADOWED_SPOT_RATIO) : 1;
 				light.setIntensity(POOL_LUMEN * lamps * place.share * fill);
 			}
 			for (let i = 0; i < shadowed.length; i++) {
 				const light = shadowed[i] as SpotLight;
-				const place = held[i];
+				const place = i < casting ? held[i] : undefined;
 				if (!place) {
 					light.setVisible(false);
 					continue;
@@ -5671,7 +5670,8 @@ function createWallStones(
 /** Draws everything that the town plan places, apart from its trees. */
 export function createTown(ctx: SketchContext, options: TownOptions): Town {
 	const { materials } = ctx;
-	const hexTiled = !options.without?.has('hex-tiling');
+	const parts = options.parts ?? partsOf();
+	const hexTiled = parts.hexTiling;
 	const waiting: Parameters<Surfaces['later']>[] = [];
 	const forms: Form[] = [];
 	const stand: Surfaces['stand'] = (mesh, count, options) => {
@@ -5830,11 +5830,7 @@ export function createTown(ctx: SketchContext, options: TownOptions): Town {
 	const houses = createHouses(surfaces);
 	const square = createSquare(ctx, surfaces);
 	const harbour = createHarbour(ctx, surfaces);
-	const night = createTownNight(
-		ctx,
-		options.lights ?? POOL_COUNT,
-		options.without?.has('lamp-shadows') ? 0 : SHADOWED_LAMPS,
-	);
+	const night = createTownNight(ctx, options.lights ?? POOL_COUNT, parts.shadowedLamps);
 	const parasols = createBeach(ctx, surfaces);
 	createGolf(ctx, surfaces, hexTiled);
 	createParks(ctx, surfaces, options.ground?.maps);
@@ -6042,7 +6038,7 @@ async function settleLandmarks(
 	night: Nightwork,
 	waiting: readonly Parameters<Surfaces['later']>[],
 	sway: Sway,
-	{ load, ground, pace = atOnce, without }: TownOptions,
+	{ load, ground, pace = atOnce, parts = partsOf() }: TownOptions,
 ): Promise<unknown> {
 	let failure: unknown;
 	/** Says which form stays code-built, and keeps the first error for the caller. */
@@ -6070,7 +6066,7 @@ async function settleLandmarks(
 		loadCliffs(ctx, load).catch((error: unknown) =>
 			missed("the banks' rock is unavailable, so the ground's own slope shows", error),
 		),
-		without?.has('masks')
+		!parts.masks
 			? undefined
 			: ctx.assets
 					.loadTexture(WOOD_MASK, { colorSpace: 'linear', wrap: 'clamp', group: load?.group })
@@ -6247,15 +6243,15 @@ async function settleLandmarks(
 			}
 		const hull = boatHull(ctx);
 		const wood = (part: Part) =>
-			woodMask === undefined
+			parts.masks && woodMask === undefined
 				? part.material
-				: maskedPart(ctx.materials, part, '#ead8c2', 0.85, {
-						texture: woodMask,
-						moss: 0.55,
-						dirt: 0.65,
-						rust: 0.25,
-						wear: 0.85,
-					});
+				: maskedPart(
+						ctx.materials,
+						part,
+						'#ead8c2',
+						0.85,
+						woodMask && { texture: woodMask, moss: 0.55, dirt: 0.65, rust: 0.25, wear: 0.85 },
+					);
 		const deck = props.yacht?.parts.deck ?? props.skiff?.parts.wood;
 		const weathered = deck === undefined ? undefined : wood(deck);
 		const yachts: ModelStanding[] = props.yacht

@@ -4690,6 +4690,14 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 			size: [640, 360],
 		}),
 	),
+	// Fog without a color over walls at 12, 35, 80 and 300 m, against a sun 6 degrees up. The near walls
+	// stay dark: the haze over them holds to the sky's mean light. The far wall meets the bright sky.
+	{
+		name: 'fog-sky-steps',
+		sketch: 'tests/pages/sketches/fog-sky-sketch.ts?fog=on&steps=1&elev=6',
+		hold: 0,
+		size: [640, 360],
+	},
 	// Additive and multiply blending, a batch of blended quads sorted row by row, render order,
 	// a surface without the depth test, and a glow map with straight and premultiplied colors.
 	{

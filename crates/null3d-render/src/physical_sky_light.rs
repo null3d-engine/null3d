@@ -1363,11 +1363,41 @@ mod tests {
         );
     }
 
-    /// The factor that the shaders' `fog_color_sky` holds the sky's color to, for a color of
-    /// luminance `light` under the limit `limit`, where the fog hides the share `factor`.
+    /// The factor that the shaders' `sky_fog_hold` holds the sky's color to, for a color of
+    /// luminance `light` under the limit `limit`, where the fog hides the share `factor`. A test below
+    /// holds the shader's text to it.
     fn hold(light: f32, limit: f32, factor: f32) -> f32 {
         let near = (limit / light.max(1e-9)).min(1.0);
         near + (1.0 - near) * factor.powi(4)
+    }
+
+    #[test]
+    fn the_shader_holds_the_haze_as_the_copy_does() {
+        let shader = include_str!("../../null3d-shaders/wgsl/lib/sky_scattering.wgsl");
+        let body = |name: &str| {
+            let at = shader
+                .find(&format!("fn {name}("))
+                .unwrap_or_else(|| panic!("no {name}"));
+            let end = at + shader[at..].find("\n}").expect("the end of the function");
+            shader[at..end]
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ")
+        };
+        assert_eq!(
+            body("sky_fog_hold"),
+            "fn sky_fog_hold(sky_air: Aerial, sky_color: vec3f, sky_share: f32) -> f32 { \
+             let sky_near = min(sky_air.amb_h.w / \
+             max(dot(sky_color, vec3f(0.2126, 0.7152, 0.0722)), 1e-9), 1.0); \
+             let sky_square = sky_share * sky_share; \
+             return mix(sky_near, 1.0, sky_square * sky_square);"
+        );
+        // The haze over every surface takes the hold, and the sky's own color does not.
+        assert!(
+            body("fog_color_sky")
+                .ends_with("return sky_color * sky_fog_hold(sky_air, sky_color, sky_share);")
+        );
+        assert_eq!(shader.matches("sky_fog_hold(").count(), 2);
     }
 
     /// At a low sun and after sunset, the fog that takes the sky's color veils a garden no more than

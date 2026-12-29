@@ -32,6 +32,7 @@ import {
 	UNREFLECTED_LAYER,
 	WATER,
 } from './land';
+import { type CreekParts, partsOf } from './parts';
 import {
 	bankRock,
 	boulderCaster,
@@ -964,7 +965,7 @@ export function createStones(
 	ctx: SketchContext,
 	scans: Scans,
 	bankModels: BankModels | Promise<BankModels>,
-	without: ReadonlySet<string> = new Set(),
+	parts: Pick<CreekParts, 'brokenStones'> = partsOf(),
 ): {
 	clear(x: number, z: number): boolean;
 	/** Sets how strongly the water's ripples draw their light on the stones under it, from 0. */
@@ -1058,7 +1059,7 @@ export function createStones(
 	standBroken(
 		{ scene, geometry },
 		places
-			.filter(({ kind }) => kind === 'bank' && !without.has('broken-stones'))
+			.filter(({ kind }) => kind === 'bank' && parts.brokenStones)
 			.map(({ x, z, size }) => {
 				const stands = size * math.lerp(BANK.stands[0], BANK.stands[1], next());
 				const y = lowGround(x, z, BANK.foot[0] * size) + stands;
