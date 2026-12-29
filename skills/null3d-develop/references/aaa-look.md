@@ -88,6 +88,8 @@ Each table gives when to use a technique and its setting. The engine docs page `
 | Glints in paint | Metallic car paint | Copy `guides/car-paint` |
 | Rooms behind windows | Towns and towers | Copy `examples/addons/facades` |
 | Wet streets | Rain and the time after it | Copy `examples/addons/weather` |
+| Snow, sand, ash or dust on upper faces | Winter, deserts, ruins and rooms left alone | `cover_share` from `null3d::cover` in your own WGSL (`shaders/surface-functions#snow-or-sand-on-upper-faces`) |
+| Marks of feet and wheels | Snow, sand and mud that something crosses | Copy `examples/addons/ground-marks` |
 
 ## 5. Land, plants and cloth
 

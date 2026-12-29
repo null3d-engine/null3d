@@ -152,6 +152,8 @@ The numbers are a first guess. Set them on full-size pictures of your own scene.
 | Glints in paint | Metallic car paint | Copy the [car paint add-on](car-paint.md) |
 | Rooms behind windows | Towns and towers | Copy the [facades add-on](https://github.com/null3d-engine/null3d/tree/main/examples/addons/facades) |
 | Wet streets | Rain and the time after it | Copy the [weather add-on](https://github.com/null3d-engine/null3d/tree/main/examples/addons/weather) |
+| Snow, sand, ash or dust on upper faces | Winter, deserts, ruins and rooms left alone | `cover_share` from `null3d::cover` in your own WGSL ([Snow or sand on upper faces](../shaders/surface-functions.md#snow-or-sand-on-upper-faces)) |
+| Marks of feet and wheels | Snow, sand and mud that something crosses | Copy the [ground marks add-on](https://github.com/null3d-engine/null3d/tree/main/examples/addons/ground-marks) |
 
 ## Land, plants and cloth
 

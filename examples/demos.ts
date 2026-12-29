@@ -606,11 +606,12 @@ export const DEMOS: readonly Demo[] = [
 		sketch: new URL('./hero-shadow/sketch.ts', import.meta.url),
 		code: 'hero-shadow/',
 		title: 'Hero shadow',
-		scene: 'Launch yard at sunset',
+		scene: 'Car on the sand',
 		summary:
-			"A car on a launch pad in the low evening sun, made in code, with stone blocks around the yard. The sun's cascades hold the blocks' long shadows at a few centimeters per texel, while the car gets a shadow map of its own, fitted tightly to it, several times finer. The preset chooses the tile size, and a page may name one. Every 3 seconds the car's hero shadow turns off and on again, so the difference shows.",
+			"A small car drives round a sandy yard in the low evening sun, past a ruined wall, boulders and olive trees. The sun's cascades hold their long shadows at a few centimeters per texel, while the car gets a shadow map of its own, fitted tightly to it, several times finer. The preset chooses the tile size, and a page may name one. Every 3 seconds the car's hero shadow turns off and on again, so the difference shows. The tires press tracks into the sand.",
+		assets: 'The hero is a real car model, with the thin parts that a coarse shadow loses.',
 		hold: 1,
-		timeoutSeconds: 60,
+		timeoutSeconds: 300,
 	},
 	{
 		name: 'camera-lens',
@@ -876,13 +877,14 @@ export const DEMOS: readonly Demo[] = [
 		name: 'character',
 		group: 'Motion and interaction',
 		sketch: new URL('./character/sketch.ts', import.meta.url),
+		code: 'character/',
 		title: 'Animated characters',
-		scene: 'Knight in a courtyard',
+		scene: 'Knight in the snow',
 		summary:
-			'The KayKit Knight walks a circle in a cobbled courtyard at a speed that rises and falls. A blend mixes its idle, walk and run clips by speed, and an upper-body layer swings its sword every 4 seconds.',
+			'The KayKit Knight walks a circle in the snowy yard of a small keep, at a speed that rises and falls. A blend mixes its idle, walk and run clips by speed, and an upper-body layer swings its sword every 4 seconds. Each step presses a print into the snow, which slowly fills again. Snow lies on the walls and the boulders, first in the hollows of their stones.',
 		assets: 'Shows how a skinned character and its animation clips load from a glTF file.',
 		hold: 4.5,
-		timeoutSeconds: 60,
+		timeoutSeconds: 300,
 	},
 	{
 		name: 'look-at',
@@ -1036,9 +1038,10 @@ export const DEMOS: readonly Demo[] = [
 		title: 'Terrain',
 		scene: 'Mountain lake',
 		summary:
-			'A still lake in a 1.2 km valley from the terrain add-on. The ground near the camera draws at about a meter of detail and the far hills draw coarser blocks. Grass, gravel, rock and snow each carry a normal, a roughness and an occlusion beside their color, all made in code, and blend by a splat map filled from the height and the slope. The cliff maps its rock from the sides, wide patches vary the slopes, and the shore is dark and shines where the water has soaked it.',
+			"A still lake in a 1.2 km valley from the terrain add-on. The ground near the camera draws at about a meter of detail and the far hills draw coarser blocks. Moss, gravel, rock and snow each carry a normal, a roughness and an occlusion beside their color, and blend by a splat map filled from the height and the slope. The cliff maps its rock from the sides, wide patches vary the slopes, and the shore is dark where the water has soaked it. Grass, birches and boulders stand along the shore, and the clouds' shadows cross the hills.",
+		assets: "The ground wears the Creek's scans, and its birches and shrubs grow on the shore.",
 		hold: 1,
-		timeoutSeconds: 180,
+		timeoutSeconds: 600,
 	},
 	{
 		name: 'splats',
@@ -1097,7 +1100,9 @@ export const DEMOS: readonly Demo[] = [
 		title: 'Plants in wind',
 		scene: 'A grove in a breeze',
 		summary:
-			"A grove of oaks, birches and firs, with bushes, ferns and grass at its feet, all made in code and swaying in the wind add-on's field. Each plant's material reads the air at its root, so trunks stay firm while crowns, fronds and blades bend and flutter. In Gusts, long gusts blow hard for a few seconds, each from its own direction: the grove leans with them and springs back past rest as they calm. Sway gives a breeze that rises and falls while it turns. Set the wind's strength and its bearing on the sliders. The Hold button stops the air, so a still frame can be compared with a moving one.",
+			"A grove of oaks, birches and beeches, with shrubs, ferns, flowers and clumps of grass at its feet, swaying in the wind add-on's field with the sun behind the leaves. Each plant's material reads the air at its root, so trunks stay firm while crowns, fronds and blades bend and flutter. In Gusts, long gusts blow hard for a few seconds, each from its own direction: the grove leans with them and springs back past rest as they calm. Sway gives a breeze that rises and falls while it turns. Set the wind's strength and its bearing on the sliders. The Hold button stops the air, so a still frame can be compared with a moving one.",
+		assets:
+			"The grove grows from the Creek's trees, whose vertices carry how each branch and leaf bends.",
 		controls: [],
 		hold: 2,
 		// The grove's crowns and grass take CI's software GPU between two minutes and a little over five
@@ -1124,16 +1129,17 @@ export const DEMOS: readonly Demo[] = [
 		sketch: new URL('./forest/sketch.ts', import.meta.url),
 		code: 'forest/',
 		title: 'Levels of detail',
-		scene: 'Mixed forest',
+		scene: 'Pine wood at golden hour',
 		summary:
-			'56,000 trees of four kinds over rolling hills at golden hour, and 8,000 on phones. Three firs and a broadleaf tree are made in code at four levels of detail, and an understory of bushes covers the ground between the trunks and fades out at its own distance. Each tree picks its own level in every frame by its size on the screen, and the levels share the pixels through a dither at a switch. On phones the nearest trees draw in full and the rest as cut-out cards. The hero fir beside the flight keeps its detail by its own threshold bias, for comparison with the trees around it.',
+			'A wood of umbrella pines, holm oaks and cypresses over rolling hills at golden hour. Every tree is a model with up to seven levels of detail. It picks its own level in every frame by its size on the screen, and two levels share the pixels through a dither at a switch, so no tree pops. Past 190 m a tree is one card. The camera flies along a track between the trunks and up over the crowns. The hero pine beside the track keeps its detail by its own threshold bias, for comparison with the trees around it.',
+		assets:
+			"Shows levels of detail that a modeling tool made, on the Island's trees and the Creek's ground.",
 		controls: [
-			{ keys: ['B'], does: "The hero fir's own level-of-detail bias" },
+			{ keys: ['B'], does: "The hero pine's own level-of-detail bias" },
 			{ keys: ['L'], does: 'Levels of detail on or off' },
 		],
 		hold: 2,
-		// The 56,000 trees and the understory need more than 300 s to draw and capture on CI's
-		// software GPU, so the wait takes the 600 s ceiling that the other large scenes use.
+		// CI's software GPU compiles the wood's swaying materials and draws the haze slowly.
 		timeoutSeconds: 600,
 	},
 	{
@@ -1142,15 +1148,17 @@ export const DEMOS: readonly Demo[] = [
 		sketch: new URL('./impostors/sketch.ts', import.meta.url),
 		code: 'impostors/',
 		title: 'Impostors',
-		scene: 'Forest three ways',
+		scene: 'Pine wood three ways',
 		summary:
-			'A pine forest at golden hour, drawn three ways by distance: level-of-detail meshes near, one merged mesh per grid cell in the middle, and octahedral impostor cards far out, from an atlas made in code.',
+			"The same wood and evening as the levels of detail demo, seen from higher up. Every tree past 130 m is one card that shows the model's own baked pictures and takes the scene's sun, so it follows a moving sun as its model does. The boulders are drawn three ways by distance: as instances near, as one merged mesh for each cell of ground in the middle, and far out as cards from pictures that the page bakes at its start.",
+		assets:
+			'Shows far cards from pictures that a build baked, beside the models that they stand for.',
 		controls: [
 			{ keys: ['T'], does: 'Sweep the sun' },
 			{ keys: ['L'], does: 'The far band as meshes or impostor cards' },
 		],
 		hold: 3,
-		timeoutSeconds: 120,
+		timeoutSeconds: 600,
 	},
 	{
 		name: 'far-from-origin',

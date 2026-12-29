@@ -2772,6 +2772,59 @@ export const FUNCTIONS: readonly LibraryFunction[] = [
 			);
 		},
 	},
+	// The unit normal and the amount, then the place that sets the uneven edge and the relief.
+	{
+		name: 'cover::cover_share',
+		cases: (random) => [
+			...samples((r) =>
+				new Inputs()
+					.setF(0, [...unit(r), between(r, 0, 1.2)])
+					.setF(1, [...values(r, 3, -20, 20), between(r, -0.2, 1.2)]),
+			)(random),
+			// Nothing has fallen: a level face stays bare.
+			new Inputs().setF(0, [0, 1, 0, 0]).setF(1, [3, 1, 4, 1]),
+			// A thin fall holds on a level face, and a full one leaves a wall and an underside bare.
+			new Inputs().setF(0, [0, 1, 0, 0.3]).setF(1, [3, 1, 4, 0.5]),
+			new Inputs().setF(0, [1, 0, 0, 1]).setF(1, [3, 1, 4, 0.5]),
+			new Inputs().setF(0, [0, -1, 0, 1]).setF(1, [3, 1, 4, 1]),
+		],
+		expected: (i) => {
+			const [, up, , amount] = i.f(0);
+			if (amount <= 0) return scalar(0);
+			const place = xyz(i.f(1));
+			const edge = 0.65 * value(scale(place, 0.9), 3) + 0.35 * value(scale(place, 3.7), 3);
+			const steepest = mix(0.97, 0.24, saturate(amount));
+			const held = up + 0.24 * (edge - 0.5) + 0.2 * (saturate(i.f(1)[3]) - 0.5);
+			return scalar(smooth(steepest, steepest + 0.14, held));
+		},
+		tolerance: 1e-3,
+	},
+	{
+		name: 'cover::cover_normal',
+		cases: samples((r) => {
+			const mesh = unit(r);
+			const relief = normalize(add(mesh, scale(unit(r), 0.6)));
+			return new Inputs().setF(0, [...relief, between(r, -0.2, 1.2)]).setF(1, mesh);
+		}),
+		expected: (i) => floats(normalize(mix3(xyz(i.f(0)), xyz(i.f(1)), 0.85 * saturate(i.f(0)[3])))),
+	},
+	// The normal and the distance to the neighbors, then the depths toward +x, -x, +z and -z.
+	{
+		name: 'cover::cover_marked',
+		cases: samples((r) => {
+			const [x, y, z] = unit(r);
+			return new Inputs()
+				.setF(0, [...normalize([x, Math.abs(y) + 0.5, z]), between(r, 0.01, 0.1)])
+				.setF(1, values(r, 4, 0, 0.1));
+		}),
+		expected: (i) => {
+			const [right, left, far, near] = i.f(1);
+			const across = 2 * i.f(0)[3];
+			return floats(
+				normalize(add(xyz(i.f(0)), [(right - left) / across, 0, (far - near) / across])),
+			);
+		},
+	},
 ];
 
 /** The change of the texture coordinates along `offset`, whose part out of the surface counts none. */

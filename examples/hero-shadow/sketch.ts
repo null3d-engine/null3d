@@ -1,21 +1,30 @@
-// A hero shadow: a launch yard in the low evening sun, with a car on the pad and a few stone
-// blocks around it. The sun's cascades hold the blocks' long shadows at a few centimeters per
-// texel, while the car's own shadow map fits it tightly and holds its shadow several times finer.
-// The quality preset chooses the tile's size, and this page may name one with `?heroTile=`. Every
-// 3 seconds the car's hero shadow turns off and on again, so the difference shows. All of it is
-// made in code.
-import { defineSketch, math, timeOfDay, vec3 } from '@null3d/engine';
+// A hero shadow: a small car drives round a sandy yard in the low evening sun. The sun's cascades
+// hold the long shadows of the boulders and the trees at a few centimeters per texel, while the
+// car's own shadow map fits it tightly and holds its shadow several times finer. The quality preset
+// chooses the tile's size, and this page may name one with `?heroTile=`. Every 3 seconds the car's
+// hero shadow turns off and on again, so the difference shows. The tires press tracks into the sand.
+import { defineSketch, math, timeOfDay } from '@null3d/engine';
+import { createGroundMarks } from '../addons/ground-marks/index';
+import { loadHatchback, TIRES } from '../lib/hatchback';
 import { interact } from '../lib/interact';
-import { car } from './car';
+import { reportLoading } from '../lib/progress';
+import { createYard } from './yard';
 
 /** The seconds of each half cycle of the hero's shadow turning off and on. */
 const CYCLE = 3;
 /** The hour of the light, a low sun before sunset, and the sun's heading across the yard. */
-const HOUR = 17.3;
-const HEADING = -2.1;
-/** What the camera looks at, and where it stands on a wide screen. */
-const TARGET = [0, 0.6, 0] as const;
-const EYE = [4.2, 2.4, 6.4] as const;
+const DAY = { model: 'physical', noonSide: 'south', heading: -1.1 } as const;
+const HOUR = 17.1;
+/** How much brighter than the day's own exposure. */
+const BRIGHT = 1.9;
+/** The ring that the car drives, in meters, its speed in meters per second, and where it starts. */
+const RING = 6;
+const SPEED = 2.1;
+const START = 2.4;
+/** The turn of the front wheels that keeps a car this long on the ring, in radians. */
+const STEER = Math.atan(2.18 / RING);
+/** A tire's track: half its width and its depth, in meters. */
+const TRACK = { radius: 0.085, depth: 0.035 } as const;
 /** The hero tile size that the image tests name (`?heroTile=`), or 0 for the preset's default. */
 const TILE = Number(new URL(import.meta.url).searchParams.get('heroTile')) as
 	| 0
@@ -24,98 +33,91 @@ const TILE = Number(new URL(import.meta.url).searchParams.get('heroTile')) as
 	| 4096;
 
 export default defineSketch(async (ctx) => {
-	const { scene, assets, geometry, materials, post, time } = ctx;
-	const day = timeOfDay(HOUR);
-	const [sx, rise, sz] = day.sky.sunPosition;
-	const toSun = (heading: number, out: [number, number, number]) => {
-		const reach = Math.hypot(sx, sz);
-		out[0] = Math.sin(heading) * reach;
-		out[1] = rise;
-		out[2] = Math.cos(heading) * reach;
-		return out;
-	};
-	const sky = { ...day.sky, sunPosition: toSun(HEADING, [0, 0, 0]), cloudCoverage: 0.3 };
-	const light = { intensity: day.skyIntensity };
-	scene.setBackground({ sky }, light);
-	scene.setEnvironment(await assets.skyEnvironment(), light);
-	scene.setFog({ ...day.fog, density: 0.01, sunGlow: 0.5 });
-	post.set({
-		exposure: day.exposure,
-		bloom: { intensity: 0.15, threshold: 1 },
-		ao: { radius: 0.4 },
-	});
-
-	// The camera stands a little back and low, so the car's shadow across the pad fills the view.
-	const { width, height } = ctx.engine.viewport;
-	const tall = width < height;
-	const camera = scene.createPerspectiveCamera({ fov: tall ? 50 : 42, near: 0.05, far: 1000 });
-	const target: readonly [number, number, number] = tall
-		? vec3.add(vec3.create(), TARGET, [0, 0.5, 0])
-		: TARGET;
-	camera.setPosition(...vec3.lerp(vec3.create(), target, EYE, tall ? 1.2 : 1));
-	camera.lookAt(...target);
-	scene.setActiveCamera(camera);
-	const view = interact(ctx, camera, { target, groundY: 0, bounds: [-8, 0, -8, 8, 0, 8] });
-
-	// The sun keeps the hour's height, with its heading across the yard. The image tests name a tile
-	// size to draw the same car at each, and a page names none, which takes the preset's.
+	const { scene, assets, post, time } = ctx;
+	reportLoading(ctx);
+	const day = timeOfDay(HOUR, DAY);
+	scene.setBackground({ atmosphere: { ...day.atmosphere, cloudCoverage: 0.3 } });
+	const environment = await assets.skyEnvironment();
+	scene.setEnvironment(environment);
+	scene.setFog({ ...day.fog, density: 0.004, sunGlow: 0.6 });
 	const sun = scene.createDirectionalLight({
 		...day.light,
-		direction: [-sky.sunPosition[0], -rise, -sky.sunPosition[2]],
 		castShadows: true,
-		shadow: { distance: 60, ...(TILE ? { heroTileSize: TILE } : {}) },
+		shadow: { distance: 60, angularSize: 0.0093, ...(TILE ? { heroTileSize: TILE } : {}) },
+	});
+	post.set({
+		exposure: day.exposure * BRIGHT,
+		ao: { radius: 0.5 },
+		localExposure: {},
+		bloom: { intensity: 0.1, threshold: 1 },
+		vignette: { intensity: 0.35 },
+		sharpen: 0.3,
 	});
 
-	const yard = materials.standard({ color: '#9a958c', roughness: 0.85 });
-	const stone = materials.standard({ color: '#7d7a72', roughness: 0.9 });
-	const shadowed = { castShadows: true, receiveShadows: true };
-
-	// The yard, with a painted line that frames the pad.
-	scene.createMesh({
-		mesh: geometry.box({ width: 40, height: 0.2, depth: 40 }),
-		material: yard,
-		position: [0, -0.1, 0],
-		receiveShadows: true,
+	// The camera stands inside the ring and turns with the car, so the shadow crosses the view.
+	const { width, height } = ctx.engine.viewport;
+	const camera = scene.createPerspectiveCamera({
+		fov: width < height ? 62 : 40,
+		near: 0.05,
+		far: 1500,
 	});
-	for (const x of [-3, 3])
-		scene.createMesh({
-			mesh: geometry.box({ width: 0.12, height: 0.01, depth: 7 }),
-			material: materials.standard({ color: '#e8dcc0' }),
-			position: [x, 0.002, 0],
-			receiveShadows: true,
-		});
+	scene.setActiveCamera(camera);
+	// The car has gone round before: its earlier laps lie in the sand from the start.
+	const marks = createGroundMarks(ctx, {
+		size: 15,
+		texels: 1024,
+		start(x, z) {
+			const out = Math.hypot(x, z) - RING;
+			const off = Math.min(Math.abs(out - 0.655), Math.abs(out + 0.655)) / TRACK.radius;
+			const rib = Math.abs(((Math.atan2(x, z) * RING) / 0.055) % 1) > 0.4 ? 1 : 0.6;
+			if (off < 1) return TRACK.depth * rib * math.smoothstep(1 - off, 0, 0.3);
+			return off < 1.8 ? -0.3 * TRACK.depth * math.smoothstep(1.8 - off, 0, 0.65) : 0;
+		},
+	});
+	const [car, yard] = await Promise.all([
+		loadHatchback(ctx, [0.45, 0.05, 0.03]),
+		createYard(ctx, camera, marks),
+	]);
 
-	// The car, whose body is the hero: the sun fits a tile to it, several times finer than the
-	// cascades that hold the blocks' long shadows.
-	const body = car(ctx);
+	const view = interact(ctx, camera, {
+		target: [0, 0.6, 0],
+		groundY: 0,
+		bounds: [-8, 0, -8, 8, 0, 8],
+		maxPolarAngle: Math.PI * 0.49,
+	});
 
-	// Stone blocks around the pad, far enough that the car's tile holds none of them. Their
-	// shadows come from the cascades, which the hero's sharp one shows against.
-	math.seed(11);
-	for (let k = 0; k < 7; k++) {
-		const angle = (k / 7) * Math.PI * 2 + 0.4;
-		const distance = math.randFloat(5.5, 8);
-		const size = math.randFloat(0.6, 1.3);
-		const block = scene.createMesh({
-			mesh: geometry.box({ width: size, height: size * 1.4, depth: size }),
-			material: stone,
-			position: [Math.sin(angle) * distance, size * 0.7, Math.cos(angle) * distance],
-			...shadowed,
-		});
-		block.setRotationEuler(0, math.randFloat(0, Math.PI), 0);
-	}
+	/** Puts the car where it stands after a way along the ring, with its tires in the sand. */
+	const drive = (way: number) => {
+		const angle = START + way / RING;
+		const [s, c] = [Math.sin(angle), Math.cos(angle)];
+		// It drives against the clock seen from above, so its nose looks along the ring.
+		car.root.setPosition(s * RING, -0.02, c * RING);
+		car.root.setRotationEuler(0, angle + Math.PI / 2, 0);
+		car.roll(way, STEER);
+		for (let k = 0; k < TIRES.length; k++) {
+			const [, x, z] = TIRES[k] as (typeof TIRES)[number];
+			const out = RING - x;
+			marks.roll(k, s * out + c * z, c * out - s * z, TRACK);
+		}
+		if (view.userCamera) return;
+		camera.setPosition(-s * 0.4 - c * 2.6, 1.75, -c * 0.4 + s * 2.6);
+		camera.lookAt(s * RING * 0.8, 0.3, c * RING * 0.8);
+	};
 
 	// The hero shadow starts on, so the picture holds with it: the first half of each cycle draws
 	// the car's own tile, and the second half turns it back to the cascades.
 	let shown = true;
-	sun.setShadow({ hero: body });
+	sun.setShadow({ hero: car.hull });
 	return {
 		onUpdate(dt) {
+			drive(time.now * SPEED);
+			marks.update(dt, yard.sand);
+			yard.update();
 			view.update(dt);
 			const wanted = Math.floor(time.now / CYCLE) % 2 === 0;
 			if (wanted !== shown) {
 				shown = wanted;
-				sun.setShadow({ hero: wanted ? body : null });
+				sun.setShadow({ hero: wanted ? car.hull : null });
 			}
 		},
 	};

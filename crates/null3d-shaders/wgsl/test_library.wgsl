@@ -18,6 +18,9 @@
 #ifdef COLOR
 #import null3d::color
 #endif
+#ifdef COVER
+#import null3d::cover
+#endif
 #ifdef DEPTH
 #import null3d::depth
 #endif
@@ -545,6 +548,11 @@ fn run(function: u32, u: array<vec4u, 8>, f: array<vec4f, 8>) -> Results {
 #endif
 #ifdef LIGHTING
         case 166u: { return triple(null3d::lighting::bounced_occlusion(f[0].xyz, f[0].w)); }
+#endif
+#ifdef COVER
+        case 167u: { return scalar(null3d::cover::cover_share(f[0].xyz, f[1].xyz, f[0].w, f[1].w)); }
+        case 168u: { return triple(null3d::cover::cover_normal(f[0].xyz, f[1].xyz, f[0].w)); }
+        case 169u: { return triple(null3d::cover::cover_marked(f[0].xyz, f[1], f[0].w)); }
 #endif
         // Any other number gives back its first input texel. The page's probe draws such a row,
         // so whole numbers take the same way to the target as the library's results.

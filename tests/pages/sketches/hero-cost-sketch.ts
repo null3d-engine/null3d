@@ -11,7 +11,7 @@
 // The sky, the environment and the post effects are left out, because they draw the same on both
 // sides and only add noise. The sun, the car, the yard and the stones are the demo's.
 import { defineSketch, math, timeOfDay } from '@null3d/engine';
-import { car } from '../../../examples/hero-shadow/car';
+import { car } from './hero-cost-car';
 
 const params = new URL(import.meta.url).searchParams;
 const MOVING = params.has('moving');

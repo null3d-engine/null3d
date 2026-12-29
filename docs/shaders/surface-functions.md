@@ -730,6 +730,39 @@ fn surface(input: SurfaceInput) -> Surface {
 - `s.sunlight` acts only where the sun casts shadows and the object receives them. The surface takes the smaller of it and the sun's shadow, so a shadow that crosses a joint keeps one tone.
 - Mirrored, turned and stretched texture coordinates need no change.
 
+## Snow or sand on upper faces
+
+Snow, sand, ash and dust lie on the faces that look up, and first in the cracks. [`null3d::cover`](library.md#null3dcover) gives a surface function the share of each point that they hide, so any material takes them with no change to its mesh or its maps:
+
+```wgsl
+#import null3d::cover::{cover_normal, cover_share}
+
+struct Uniforms {
+    // The color of the snow, and how much has fallen, from 0 to 1.
+    snow: vec3f,
+    fallen: f32,
+}
+
+fn surface(input: SurfaceInput) -> Surface {
+    var s = defaultSurface(input);
+    // The last number is how low the point lies in the surface's own relief: 0 on a ridge, 1 in a
+    // crack. An occlusion map stands in for a height map.
+    let lies = cover_share(input.normal, input.worldPosition, material.fallen, 1.0 - s.occlusion);
+    s.baseColor = mix(s.baseColor, material.snow, lies);
+    s.roughness = mix(s.roughness, 0.7, lies);
+    s.metalness *= 1.0 - lies;
+    s.normal = cover_normal(s.normal, input.normal, lies);
+    return s;
+}
+```
+
+- The share follows the mesh's own normal, not the normal map's. Snow lies over small bumps and hides them, and `cover_normal` smooths the shading by the same share.
+- An amount of 0 costs one comparison. Above it, a point pays for two reads of 3D noise, which breaks up the edge.
+- The cover knows nothing of a roof over the point. Give a room or a cave a material with an amount of 0.
+- The cover adds no height. For deep snow on a wall's top, model it.
+
+`cover_marked` bends the normal of ground that something has pressed a mark into. The [ground marks add-on](https://github.com/null3d-engine/null3d/tree/main/examples/addons/ground-marks) draws the map of depths that it reads, for feet and wheels.
+
 ## Library functions
 
 A surface function can import the engine's [shader library](library.md), such as its noise and color functions. Import the items that you use by name:

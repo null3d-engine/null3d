@@ -1446,6 +1446,8 @@ variants.atmosphere = { defs = ["ATMOSPHERE"], targets = ["wgsl"] }
 variants.atmosphere_glsl = { defs = ["ATMOSPHERE"], targets = ["glsl"] }
 variants.color = { defs = ["COLOR"], targets = ["wgsl"] }
 variants.color_glsl = { defs = ["COLOR"], targets = ["glsl"] }
+variants.cover = { defs = ["COVER"], targets = ["wgsl"] }
+variants.cover_glsl = { defs = ["COVER"], targets = ["glsl"] }
 variants.depth = { defs = ["DEPTH"], targets = ["wgsl"] }
 variants.depth_glsl = { defs = ["DEPTH"], targets = ["glsl"] }
 variants.fog = { defs = ["FOG"], targets = ["wgsl"] }
