@@ -108,6 +108,12 @@ describe('reading a lamp file', () => {
 		const tilted = sheet({ ...EVEN, tilt: 'TILT=INCLUDE\r\n1\r\n3\r\n0 45 90\r\n1 0.9 0.8' });
 		expect(readLampFile(tilted).peak).toBe(100);
 		expect(readLampFile(sheet({ ...EVEN, tilt: 'TILT=lamp.tlt' })).peak).toBe(100);
+		// Free text of an old file may start with the same word.
+		const labelled = sheet({
+			...EVEN,
+			head: 'A street lamp of 1986\r\nTILT = see the notes\r\n400 W lamp',
+		});
+		expect(readLampFile(labelled).peak).toBe(100);
 		expect(readLampFile('TILT=NONE\n1,-1,1,2,1,1,2,\n0,0,0 1\n1 5 0\n90 0\n7\n7\x1a').peak).toBe(7);
 	});
 
@@ -121,10 +127,13 @@ describe('reading a lamp file', () => {
 			[sheet({ ...EVEN, numbers: '1 -1 1 2 1 1 2 0 0 0' }), 'run from 90 to 90'],
 			[sheet({ ...EVEN, numbers: '1 -1 1 1e9 1 1 2 0 0 0' }), 'it ends before'],
 			[sheet({ ...EVEN, numbers: '1 -1 1 2.5 1 1 2 0 0 0' }), 'whole number'],
-			[sheet({ ...EVEN, tail: '4 5' }), '2 more numbers'],
+			[sheet({ ...EVEN, tail: '4 5' }), '2 too many'],
 			[sheet({ ...EVEN, vertical: [0, 90, 45] }), '45 follows 90'],
 			[sheet({ ...EVEN, vertical: [-90, 0, 90] }), 'vertical angle is -90'],
 			[sheet({ ...EVEN, horizontal: [0, 45] }), 'run from 0 to 45'],
+			[sheet({ ...EVEN, horizontal: [0, 50, 100, 150, 200] }), 'run from 0 to 200'],
+			[sheet({ ...EVEN, horizontal: [0, 190] }), 'run from 0 to 190'],
+			[sheet({ ...EVEN, horizontal: [0, 100, 270] }), 'run from 0 to 270'],
 			[sheet({ ...EVEN, candela: () => 0 }), 'gives no light'],
 			[sheet({ ...EVEN, candela: () => -5 }), 'must be 0 or more'],
 			[sheet({ ...EVEN, candela: () => Number.NaN }), '"NaN", not a number'],

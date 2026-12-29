@@ -7,8 +7,9 @@
 // and a smaller one costs less memory. This module turns the sketch's pixels into those
 // texels.
 
+import { EngineError } from '../errors/engine-error';
 import { toHalfFloat } from './half-float';
-import type { Light, LightPicture } from './scene';
+import type { Light, LightPicture, PictureKey } from './scene';
 
 /** The fewest texels along each side of a light's image. */
 export const LIGHT_IMAGE_SIZE = 128;
@@ -139,28 +140,35 @@ export function prepareLightImage(
 }
 
 /**
- * Writes `picture` into a place of the light tables for `light`, for the call named `call`, and
- * marks it as written. A texture's texels come later, when a frame copies them once. A pattern that
- * another light of the scene shows is not written again: the lights share its place.
+ * Shows `picture`, which `key` names, on `light`, for the call named `call`. The light shares the
+ * place of another light that shows the same picture. Otherwise it takes a place of the light tables
+ * and writes the picture there. A texture's texels come later, when a frame copies them once.
  */
-export function writeLightImage(light: Light, picture: LightPicture, call: string): void {
+export function writeLightImage(
+	light: Light,
+	picture: LightPicture,
+	key: PictureKey,
+	call: string,
+): void {
 	const { scene, id, label } = light;
 	const { core } = scene;
 	light.pendingImage = null;
-	if ('handle' in picture) {
-		if (!picture.live) return;
-		const size = lightImageSize(picture.width, picture.height);
-		core.check(core.glue.setLightMapTexture(id, picture.handle, size), call, label, true);
-		scene.notePattern(light, null);
-		return;
-	}
-	const pattern = 'everyDirection' in picture ? (picture as LightPattern) : null;
-	const holder = pattern && scene.patternLight(pattern);
+	light.pendingKey = null;
+	const holder = scene.lightShowing(key);
 	if (!holder || !scene.sharePlace(holder, light)) {
+		if ('handle' in picture && !picture.live)
+			throw new EngineError(
+				'E1112',
+				`${call}() got a texture for ${light.describe()} that texture.destroy() destroyed before the light copied it, so the light shows no new picture. Give a live texture with setMap().`,
+			);
 		const size = lightImageSize(picture.width, picture.height);
-		const at = core.checkGrowth(core.glue.lightImage(id, size), call, label);
-		prepareLightImage(picture, core.view(Uint16Array, at, lightImageHalves(size)), size);
-		core.check(core.glue.finishLightImage(id), call, label, true);
+		if ('handle' in picture) {
+			core.check(core.glue.setLightMapTexture(id, picture.handle, size), call, label, true);
+		} else {
+			const at = core.checkGrowth(core.glue.lightImage(id, size), call, label);
+			prepareLightImage(picture, core.view(Uint16Array, at, lightImageHalves(size)), size);
+			core.check(core.glue.finishLightImage(id), call, label, true);
+		}
 	}
-	scene.notePattern(light, pattern);
+	scene.noteShown(light, key);
 }

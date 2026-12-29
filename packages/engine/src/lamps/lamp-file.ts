@@ -64,11 +64,21 @@ export function readLampFile(file: string | ArrayBuffer | Uint8Array): LampFile 
 
 /** The grid of a file's text: its angles in degrees, and a row of candela for each horizontal angle. */
 function parse(text: string) {
-	const tilt = /^[ \t]*TILT[ \t]*=[ \t]*(.*)$/im.exec(text);
+	// Numbers follow the TILT line. Labels of an old file, which hold free text, may start with the
+	// same word, so the last such line that a number follows counts.
+	const lines = [...text.matchAll(/^[ \t]*TILT[ \t]*=[ \t]*(.*)$/gim)];
+	const endOf = (line: RegExpMatchArray) => (line.index as number) + line[0].length;
+	const word = /[\s,\p{Cc}]*([^\s,\p{Cc}]*)/uy;
+	const tilt =
+		lines.findLast((line) => {
+			word.lastIndex = endOf(line);
+			const first = word.exec(text)?.[1];
+			return first && Number.isFinite(Number(first));
+		}) ?? lines[0];
 	if (!tilt) refuse('it has no TILT line, so it is not an IES LM-63 file.');
 	// Files from old systems may end in a control character that marks the end.
 	const words = text
-		.slice(tilt.index + tilt[0].length)
+		.slice(endOf(tilt))
 		.split(/[\s,\p{Cc}]+/u)
 		.filter(Boolean);
 	let at = 0;
@@ -126,12 +136,17 @@ function parse(text: string) {
 	if (rows < 2) refuse('it has one vertical angle, and a pattern needs two or more.');
 	const first = horizontal[0] as number;
 	const last = horizontal[columns - 1] as number;
-	// The horizontal angles say which mirrored parts the file leaves out.
+	// The horizontal angles say which mirrored parts the file leaves out. A file may also end one step
+	// before the full turn, where its first angle comes again. Rounded angles make the steps uneven.
+	const lastStep = columns > 2 ? last - (horizontal[columns - 2] as number) : 0;
+	const oneStepShort = last > 180 && Math.abs(360 - last - lastStep) <= 1;
 	const covers =
-		first === 0 ? columns === 1 || last === 90 || last >= 180 : first === 90 && last === 270;
+		first === 0
+			? columns === 1 || last === 90 || last === 180 || last === 360 || oneStepShort
+			: first === 90 && last === 270;
 	if (!covers)
 		refuse(
-			`its horizontal angles run from ${first} to ${last} degrees. They must run from 0 to 0, 90, 180 or 360, or from 90 to 270.`,
+			`its horizontal angles run from ${first} to ${last} degrees. They must run from 0 to 0, 90, 180, 360 or one step before 360, or from 90 to 270.`,
 		);
 
 	const candela = list(
@@ -140,7 +155,9 @@ function parse(text: string) {
 		'the candela values its counts of angles give.',
 	);
 	if (at !== words.length)
-		refuse(`it holds ${words.length - at} more numbers than its counts of angles give.`);
+		refuse(
+			`it goes on after the last value that its counts of angles give: ${words.length - at} too many.`,
+		);
 	let peak = 0;
 	for (let k = 0; k < candela.length; k++) {
 		const value = (candela[k] as number) * factor;

@@ -84,7 +84,7 @@ describe('failures of calls', () => {
 		);
 	});
 
-	test('name both kinds of light whose pictures share the places of the light tables', () => {
+	test('name every kind of light picture that shares the places of the light tables', () => {
 		expect(detail(coreFailure(failedCore(1501, 16, 32), 'setMap'))).toBe(
 			'E1501: setMap() failed: all 32 places for light pictures are taken, and spot light maps, rectangle light pictures and lamp patterns share them.',
 		);

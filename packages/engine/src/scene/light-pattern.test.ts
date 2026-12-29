@@ -1,8 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 import { readLampFile } from '../lamps/lamp-file';
-import type { LightImagePixels, LightPattern } from './light-images';
+import type { LightPattern } from './light-images';
 import { patternOf, patternToward } from './light-pattern';
-import type { Light } from './scene';
+import type { Light, PictureKey } from './scene';
 
 const RADIANS = Math.PI / 180;
 const steps = (to: number, step: number) =>
@@ -76,12 +76,13 @@ describe("a lamp's pattern on the CPU", () => {
 	test('is the pattern that the light shows now, or the one that it waits for', () => {
 		const shown = lamp().pattern;
 		const next: LightPattern = { ...shown };
-		const flat: LightImagePixels = { width: 1, height: 1, data: new Uint8Array(4) };
-		const light = (pattern: LightPattern | null, pendingImage: LightImagePixels | null) =>
-			patternOf({ pattern, pendingImage } as Light);
+		const flat = {};
+		const light = (shownKey: PictureKey | null, pendingKey: PictureKey | null) =>
+			patternOf({ shownKey, pendingKey } as Light);
 		expect(light(null, null)).toBeNull();
 		expect(light(shown, null)).toBe(shown);
 		expect(light(shown, next)).toBe(next);
-		expect(light(null, flat)).toBeNull();
+		expect(light(shown, flat)).toBeNull();
+		expect(light(flat, null)).toBeNull();
 	});
 });

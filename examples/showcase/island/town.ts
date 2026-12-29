@@ -19,6 +19,7 @@ import { type GroundMaps, type GroundPicture, groundPicture } from '@null3d/engi
 import type { TerrainGround } from '@null3d/terrain';
 import type { Wind } from '@null3d/wind';
 import { type Part, standPart } from '../../lib/blender-models';
+import { lanternLight } from '../../lib/lantern-light';
 import { INTERIOR_LAYER, markPlant } from '../../lib/layers';
 import { Noise, random } from '../../lib/procedural';
 import { createSway, type Sway } from '../../lib/sway';
@@ -5191,10 +5192,10 @@ export function windowsLit(lit: boolean, hours: number): number {
 	return h > NOON && h < BEDTIME ? EVENING_WINDOWS : LATE_WINDOWS;
 }
 
-/** The point lights that follow the view, the range of each in meters, and the light of one. */
+/** The point lights that follow the view, the range of each in meters, and one's candela at most. */
 const POOL_COUNT = 32;
 const POOL_RANGE = 12;
-const POOL_LUMEN = 45;
+const POOL_CANDELA = 45;
 /** How far the camera may move, in meters, before the pool takes the lamps nearest it again. */
 const POOL_STEP = 4;
 
@@ -5300,12 +5301,15 @@ function createTownNight(ctx: SketchContext, count = POOL_COUNT): TownNight & Ni
 	const heads: InstanceBatch[] = [];
 	let panes: WindowGlass | undefined;
 	const places: { x: number; y: number; z: number; share: number }[] = [];
+	// The lamps share one pattern, so the whole pool takes one of the engine's places for them.
+	const { pattern } = lanternLight();
 	const lights = Array.from({ length: pool }, () =>
 		scene.createPointLight({
 			color: [...LAMP_GLOW],
 			intensity: 0,
 			range: POOL_RANGE,
 			castShadows: false,
+			map: pattern,
 		}),
 	);
 	/** The lamps that the pool holds, from the nearest on. */
@@ -5350,7 +5354,7 @@ function createTownNight(ctx: SketchContext, count = POOL_COUNT): TownNight & Ni
 				}
 				light.setVisible(true);
 				light.setPosition(place.x, place.y + 3.8, place.z);
-				light.setIntensity(POOL_LUMEN * lamps * place.share);
+				light.setIntensity(POOL_CANDELA * lamps * place.share);
 			}
 		},
 	};

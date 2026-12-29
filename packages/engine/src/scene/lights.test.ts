@@ -725,37 +725,78 @@ describe('copies of lights with pictures', () => {
 		expect(scene.takeImageFailure()).toBeUndefined();
 	});
 
-	test('a picture that is not written yet goes to the copy too', async () => {
+	test('copies made before the picture is written share its place too', async () => {
 		const { scene, images, shares, tableRow } = fakeCore();
+		// More copies than there are places, in the same task as their light.
 		const spot = scene.createSpotLight({ range: 6, map: picture() });
+		const copies = Array.from({ length: 40 }, () => scene.clone(spot));
+		await scene.imagesSettled();
+		expect(images).toEqual([spot.id]);
+		expect(shares).toEqual(copies.map((copy) => [spot.id, copy.id]));
+		for (const copy of copies) expect(tableRow(copy).values[C.LIGHT_VALUE_IMAGE]).toBe(IMAGE_LAYER);
+	});
+
+	test('a copy writes the picture itself when its light goes first', async () => {
+		const { scene, images, shares } = fakeCore();
+		const spot = scene.createSpotLight({ range: 6, map: picture() });
+		const [first, second] = [scene.clone(spot), scene.clone(spot)];
+		spot.destroy();
+		await scene.imagesSettled();
+		expect(images).toEqual([first.id]);
+		expect(shares).toEqual([[first.id, second.id]]);
+	});
+
+	test('a copy waits for the picture that its light waits for, and holds no other', async () => {
+		const { scene, images, shares } = fakeCore();
+		const spot = scene.createSpotLight({ range: 6, map: picture() });
+		await scene.imagesSettled();
+		spot.setMap(picture());
 		const copy = scene.clone(spot);
+		// A share of the old picture would leave its place taken while the new one needs another.
+		expect(shares).toEqual([]);
 		await scene.imagesSettled();
-		expect(images).toEqual([spot.id, copy.id]);
-		expect(tableRow(copy).values[C.LIGHT_VALUE_IMAGE]).toBe(IMAGE_LAYER);
-		// Once written, a further copy shares the place.
-		const third = scene.clone(copy);
+		expect(images).toEqual([spot.id, spot.id]);
+		expect(shares).toEqual([[spot.id, copy.id]]);
+	});
+
+	test('a picture set twice is written twice, since the sketch may have changed its pixels', async () => {
+		const { scene, images, shares } = fakeCore();
+		const map = picture();
+		const spot = scene.createSpotLight({ range: 6, map });
 		await scene.imagesSettled();
-		expect(images).toEqual([spot.id, copy.id]);
-		expect(shares.at(-1)).toEqual([copy.id, third.id]);
+		spot.setMap(map);
+		const other = scene.createSpotLight({ range: 6, map });
+		await scene.imagesSettled();
+		expect(images).toEqual([spot.id, spot.id, other.id]);
+		expect(shares).toEqual([]);
 	});
 
 	test('a copy of a map from a texture shares it, also once the texture is destroyed', async () => {
 		const { scene, textureMaps, tableRow } = fakeCore();
 		const map = texture(9);
 		const spot = scene.createSpotLight({ range: 6, map });
-		// The core does not hold this picture yet, so the copy asks for it itself.
 		const early = scene.clone(spot);
 		await scene.imagesSettled();
-		expect(textureMaps).toEqual([
-			[spot.id, 9, 128],
-			[early.id, 9, 128],
-		]);
+		expect(textureMaps).toEqual([[spot.id, 9, 128]]);
 		map.destroy();
 		const late = scene.clone(spot);
 		await scene.imagesSettled();
-		expect(textureMaps).toHaveLength(2);
-		expect(tableRow(late).values[C.LIGHT_VALUE_IMAGE]).toBe(IMAGE_LAYER);
+		expect(textureMaps).toHaveLength(1);
+		for (const copy of [early, late])
+			expect(tableRow(copy).values[C.LIGHT_VALUE_IMAGE]).toBe(IMAGE_LAYER);
 		expect(scene.takeImageFailure()).toBeUndefined();
+	});
+
+	test('a texture destroyed before its light copied it is reported as E1112', async () => {
+		const { scene, textureMaps } = fakeCore();
+		const map = texture(9);
+		scene.createSpotLight({ name: 'Lamp', range: 6, map });
+		map.destroy();
+		await scene.imagesSettled();
+		expect(textureMaps).toHaveLength(0);
+		const error = scene.takeImageFailure() as EngineError;
+		expect(error.code).toBe('E1112');
+		expect(error.message).toContain('"Lamp"');
 	});
 });
 

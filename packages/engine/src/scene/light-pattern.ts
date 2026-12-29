@@ -11,16 +11,17 @@ import type { Light } from './scene';
  * also gives a pattern that the light took but whose task has not written it yet.
  */
 export function patternOf(light: Light): LightPattern | null {
-	const next = light.pendingImage;
-	if (next === null) return light.pattern;
-	return 'everyDirection' in next ? (next as LightPattern) : null;
+	const key = light.pendingKey ?? light.shownKey;
+	return key && 'everyDirection' in key ? (key as LightPattern) : null;
 }
 
 /**
  * Writes the red, green and blue share of a light's color that `pattern` throws along (`x`, `y`,
  * `z`) into `out`. That is the way from the light to the lit place, of any length above 0. `ahead`
  * and `up` are the light's own -Z and +Y axes in the same space, of length 1. The pattern's straight
- * down lies along -Y, and its horizontal angles start at -Z. It allocates nothing.
+ * down lies along -Y, and its horizontal angles start at -Z. A mirrored parent does not mirror it.
+ * The value is the shader's for a pattern that `readLampFile` made, 128 pixels a side: the engine
+ * resamples a picture of another size before it draws it. It allocates nothing.
  */
 export function patternToward(
 	pattern: LightPattern,

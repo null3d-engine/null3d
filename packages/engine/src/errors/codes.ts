@@ -700,7 +700,7 @@ const DOCS = {
 		cause:
 			"`readLampFile` got a file that is not a whole photometric file after ANSI/IES LM-63, or whose angles are of photometric type A or B, which some floodlights and car lamps use. The message names the reason. The reader refuses a missing TILT line, a word where a number belongs, more or fewer numbers than the file's counts give, angles that do not rise, negative or infinite values, and a lamp that gives no light.",
 		example:
-			'E1452: readLampFile() could not read the lamp file: it holds 3 more numbers than its counts of angles give.',
+			'E1452: readLampFile() could not read the lamp file: it goes on after the last value that its counts of angles give: 3 too many.',
 	},
 	E1501: {
 		title: 'Render space full',
@@ -719,7 +719,7 @@ const DOCS = {
 			'For the views: destroy views that no longer draw.',
 			'For the texture table: use fewer textures, and share them.',
 			'For the upload space, the draw list or one GPU buffer: make that part smaller. The message gives the megabytes or bytes that it may take.',
-			'For the light pictures: give pictures to fewer spot and rectangle lights, since both kinds share the places. For a light image size: use a smaller image.',
+			'For the light pictures: show fewer different pictures at once. Give every lamp of one kind the same `pattern` object, and use `scene.clone` for more lights with one spot light map or rectangle picture: lights that share a picture take one place. For a light image size: use a smaller image.',
 		],
 	},
 	E1502: {

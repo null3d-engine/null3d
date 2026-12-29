@@ -292,7 +292,8 @@ pub struct LightShadow {
     pub visible: u32,
     /// Where the light stands: its cell, and its position in the cell.
     pub at: CellPosition,
-    /// The direction a spot light's light travels, of length 1. A point light's shadows need none.
+    /// The direction a spot light's light travels, of length 1; zero for a point light, also for
+    /// one with a pattern.
     pub direction: [f32; 3],
     /// A spot light's cone angle in radians; 0 for a point light.
     pub angle: f32,
@@ -712,8 +713,8 @@ impl LightTable {
 
     /// Adds a light for the scene object `object` with the kind, colors and numbers of `light`, and
     /// returns its row. It counts as created now, as for [`LightTable::create`]. The copy names no
-    /// image ([`value::IMAGE`] is 0): the image's place belongs to `light`, and the engine places
-    /// the copy's own. Fails with [`CoreError::InvalidHandle`] for a row that holds no light.
+    /// image ([`value::IMAGE`] is 0): the engine lets the copy share the place of `light`'s, and
+    /// writes its record then. Fails with [`CoreError::InvalidHandle`] for a row that holds no light.
     pub fn duplicate(&mut self, light: u32, object: Handle) -> Result<u32, CoreError> {
         let source = *self.row(light)?;
         let row = self.create(object, source.kind)?;
@@ -959,7 +960,13 @@ impl LightTable {
                                 NOT_VISIBLE
                             },
                             at: placed.at,
-                            direction: placed.direction,
+                            // A point light's cube faces all ways, so its shadows need no draw
+                            // when its pattern turns.
+                            direction: if row.kind == kind::SPOT {
+                                placed.direction
+                            } else {
+                                [0.0; 3]
+                            },
                             angle: if row.kind == kind::SPOT { angle } else { 0.0 },
                             range,
                             bias,

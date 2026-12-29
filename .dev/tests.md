@@ -146,6 +146,7 @@ On this computer, at a load average of 5, the bounded pass took 2.3 s for the Ty
 | `panorama` | `readPanorama` | Radiance and OpenEXR panoramas, in every compression the engine reads |
 | `image-headers` | `imageSize` | The sizes in PNG, JPEG, WebP and AVIF headers, which the decoders read first |
 | `lut` | `parseLut` | Color grading tables, `.cube` and `.3dl` |
+| `lamp` | `readLampFile` | Lamp makers' photometric files, `.ies` |
 | `baked-light` | `readBakedLight`, `readLightMapPayloads`, `metadataWarnings`, `checkLightMapPayloads` | Probe grids and light maps, a light map's payloads at the sizes its metadata gives, and the load's warnings and report, from seeds with unknown and provenance members |
 | `cache-entries` | `readEntry` | Entries of the cache of derived data, which the browser's storage hands back |
 | `recordings` | `decodeRecording` | Recordings of a sketch's input |

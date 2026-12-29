@@ -2530,8 +2530,14 @@ export class Light extends Object3D {
 	 * can write it too.
 	 */
 	pendingImage: LightPicture | null = null;
-	/** @internal The pattern that the light shows, which other lights may show from the same place. */
-	pattern: LightPattern | null = null;
+	/** @internal The key of `pendingImage`, which the light keeps in `shownKey` once it is written. */
+	pendingKey: PictureKey | null = null;
+	/**
+	 * @internal Names the picture that the light shows, or null for none. Lights with one key show
+	 * one picture from one place: a lamp's pattern is its own key, and any other picture gets a new
+	 * key with each call that sets it, which copies of the light carry on.
+	 */
+	shownKey: PictureKey | null = null;
 
 	protected override get looksDownMinusZ(): boolean {
 		return true;
@@ -2602,18 +2608,22 @@ export class Light extends Object3D {
 
 	/**
 	 * @internal Gives `twin`, a copy of this light, the picture that this light shows, from the same
-	 * place. A picture that is not written yet goes to the copy by the same path as this light's.
+	 * place. For a picture that is not written yet, whichever of the two comes first writes it, and
+	 * the other shares its place.
 	 */
 	protected shareImageWith(twin: Light): void {
-		const { scene, pendingImage } = this;
-		if (scene.sharePlace(this, twin)) scene.notePattern(twin, this.pattern);
-		if (pendingImage) writeLightPicture(twin, pendingImage, 'clone');
+		const { scene, pendingImage, pendingKey, shownKey } = this;
+		// A copy that also shared the picture that this light is about to leave would hold its place,
+		// and the next picture would need one more.
+		if (pendingImage && pendingKey) writeLightPicture(twin, pendingImage, pendingKey, 'clone');
+		else if (shownKey && scene.sharePlace(this, twin)) scene.noteShown(twin, shownKey);
 	}
 
 	/** @internal Forgets the light's picture, and frees its place when no other light shows it. */
 	dropImage(): void {
 		this.pendingImage = null;
-		this.scene.notePattern(this, null);
+		this.pendingKey = null;
+		this.scene.noteShown(this, null);
 		if (this.id !== 0) this.scene.core.glue.removeLightImage(this.id);
 	}
 
@@ -2954,9 +2964,10 @@ export class SpotLight extends Light {
 	 * side is reduced, and one that changes every frame, such as a video's or a render pass's,
 	 * throws E1112, because the copy would show a single frame. The picture blurs where its detail
 	 * is finer than the screen's pixels, as on a surface far from the camera. Up to 32 pictures
-	 * show at once, and every kind of light shares those places. A copy, and a light that shows the
-	 * same lamp pattern, share one. A new picture takes up to a few tens of milliseconds, so set it
-	 * at setup or now and then, not in every frame.
+	 * show at once, and every kind of light shares those places. A copy that `scene.clone` makes
+	 * shares its light's place, and every other light that you give a map takes a place of its own. A
+	 * new picture takes up to a few tens of milliseconds, so set it at setup or now and then, not in
+	 * every frame.
 	 */
 	setMap(map: LightImagePixels | Texture | null): void {
 		setLightPicture(this, map, 'setMap', false, true);
@@ -3096,6 +3107,9 @@ export class RectAreaLight extends Light {
 /** What a light's picture comes from: pixels, a lamp's pattern, or a texture. */
 export type LightPicture = LightImagePixels | Texture;
 
+/** Names one picture of the lights that show it: a lamp's pattern itself, or a new object. */
+export type PictureKey = LightPattern | Readonly<Record<string, never>>;
+
 /**
  * Shows `picture` on `light` in place of the one it shows, or frees its place for `null`.
  * `everyDirection` says whether the light takes a picture of every direction, as a lamp's pattern
@@ -3121,20 +3135,27 @@ function setLightPicture(
 			);
 		if (takesTexture) checkMapTexture(call, picture, light);
 	} else if (DEV) checkLightImage(call, picture, light, everyDirection);
-	writeLightPicture(light, picture, call);
+	const key = everyDirection ? (picture as LightPattern) : {};
+	writeLightPicture(light, picture, key, call);
 }
 
 /**
- * Asks for `picture` on `light`. The module that writes it loads on first use, so a page that sets
- * no picture downloads none of it. The light keeps the picture until a task writes it, which
- * `imagesSettled` waits for.
+ * Asks for `picture`, which `key` names, on `light`. The module that writes it loads on first use,
+ * so a page that sets no picture downloads none of it. The light keeps the picture until a task
+ * writes it, which `imagesSettled` waits for.
  */
-function writeLightPicture(light: Light, picture: LightPicture, call: string): void {
+function writeLightPicture(
+	light: Light,
+	picture: LightPicture,
+	key: PictureKey,
+	call: string,
+): void {
 	light.pendingImage = picture;
+	light.pendingKey = key;
 	const { id } = light;
 	light.scene.queueImage(
 		import('./light-images').then(({ writeLightImage }) => {
-			if (light.id === id && light.pendingImage === picture) writeLightImage(light, picture, call);
+			if (light.id === id && light.pendingKey === key) writeLightImage(light, picture, key, call);
 		}),
 	);
 }
@@ -4129,10 +4150,10 @@ export class Scene implements ViewHolder {
 	private areaTablesLoad: Promise<AreaLightTables> | undefined;
 	/** @internal The area lights' tables' failure before the code arrived, once: the frame loop reports it. */
 	private areaTablesFailure: EngineError | undefined;
-	/** @internal The tasks that write the pictures that `RectAreaLight.setImage` and `SpotLight.setMap` set. */
+	/** @internal The tasks that write the pictures that the lights' `setImage` and `setMap` set. */
 	private readonly imageTasks = new Set<Promise<void>>();
-	/** The lights that show each lamp pattern, so another light can show it from their place. */
-	private readonly patternLights = new WeakMap<LightPattern, Set<Light>>();
+	/** The lights that show each picture, by its key, so another light can show it from their place. */
+	private readonly shownBy = new WeakMap<PictureKey, Set<Light>>();
 	/** @internal The picture that failed to write, once: the frame loop reports it. */
 	private imageFailure: unknown;
 	/** @internal The draws that answer each frame whether their feature is ready. */
@@ -4186,15 +4207,15 @@ export class Scene implements ViewHolder {
 		void settled.finally(() => this.imageTasks.delete(settled));
 	}
 
-	/** @internal Notes that `light` shows `pattern`, or none for `null`, in place of the last one. */
-	notePattern(light: Light, pattern: LightPattern | null): void {
-		const { patternLights } = this;
-		if (light.pattern) patternLights.get(light.pattern)?.delete(light);
-		light.pattern = pattern;
-		if (pattern === null) return;
-		const lights = patternLights.get(pattern);
+	/** @internal Notes that `light` shows the picture that `key` names, or none for `null`. */
+	noteShown(light: Light, key: PictureKey | null): void {
+		const { shownBy } = this;
+		if (light.shownKey) shownBy.get(light.shownKey)?.delete(light);
+		light.shownKey = key;
+		if (key === null) return;
+		const lights = shownBy.get(key);
 		if (lights) lights.add(light);
-		else patternLights.set(pattern, new Set([light]));
+		else shownBy.set(key, new Set([light]));
 	}
 
 	/**
@@ -4208,9 +4229,9 @@ export class Scene implements ViewHolder {
 		return shared;
 	}
 
-	/** @internal A light that shows `pattern` now, or undefined. */
-	patternLight(pattern: LightPattern): Light | undefined {
-		return this.patternLights.get(pattern)?.values().next().value;
+	/** @internal A light that shows the picture that `key` names now, or undefined. */
+	lightShowing(key: PictureKey): Light | undefined {
+		return this.shownBy.get(key)?.values().next().value;
 	}
 
 	/** @internal The picture that failed to write, once: the frame loop reports it. */
