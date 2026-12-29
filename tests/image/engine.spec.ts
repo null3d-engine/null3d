@@ -487,9 +487,13 @@ const START_PARTS: readonly RegExp[] = partPatterns(
 	{ builtOnly: true },
 );
 
+/** The address of the hidden draws, which every start on WebGL2 loads and none on WebGPU. */
+const WARM_DRAWS = partPatterns(['gpu/webgl2/warm-draws.ts']);
+
 // A page that uses no feature that loads on first use downloads none of their files, on either GPU
 // path and in every thread mode: neither their code nor their shader builds. Nor does it download
-// the renderers of the GPU path that it does not draw with. The engine test page uses no such
+// the renderers of the GPU path that it does not draw with, nor on WebGPU the hidden draws of WebGL2,
+// which the size report counts in each WebGL2 start. The engine test page uses no such
 // feature, and the startup benchmark times it. It leaves the preset to the engine, so its cold start
 // calibrates and loads the calibration's files. Its measurement then reads the frame figures, which
 // come in a file of their own.
@@ -518,6 +522,11 @@ for (const { gpu, mode } of modeCells({ compat: false }))
 		const other = gpu === 'webgpu' ? 'webgl2' : 'webgpu';
 		expect(requests.some((path) => renderers(gpu).test(path))).toBe(true);
 		expect(requests.filter((path) => renderers(other).test(path))).toEqual([]);
+		// Every start on WebGL2 draws its programs once before the first frame, so it loads the hidden
+		// draws' file, once, for the thread that draws. A page on WebGPU never loads it.
+		expect(requests.filter((path) => WARM_DRAWS.some((file) => file.test(path)))).toHaveLength(
+			gpu === 'webgl2' ? 1 : 0,
+		);
 		expect(
 			CALIBRATION_PATTERNS.filter((file) => !requests.some((path) => file.test(path))),
 		).toEqual([]);
