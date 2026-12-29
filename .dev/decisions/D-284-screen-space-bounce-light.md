@@ -75,9 +75,12 @@ samples a spiral disk around each texel. The disk spans 48 texels of the grid ei
 under it. It is narrow enough that the wall's color does not spread across the surface it lands on
 as a haze. The trace keeps the samples whose surface lies in the texel's hemisphere, weighted by
 the cosine of their direction.
-The denoise blurs that light over 24 taps in a disk of 4 texels. Each tap keeps to the
-texel's own surface, by its distance from that surface's plane and its normal. This is the filter
-that ambient occlusion's denoise already applies to its occlusion. The opaque pass reads the light
+The denoise blurs that light over the 5 x 5 texels around the texel, then blurs the result over
+3 x 3 taps that lie 3 texels apart. Each tap keeps to the texel's own surface, by its distance from
+that surface's plane and its normal. This is the filter that ambient occlusion's denoise already
+applies to its occlusion. A very bright texel takes a bounded share of the mean, so a sample that
+found a small lamp shows as no dot or blob. A texel that found nothing takes no part in the light's
+mean, and light that few samples found fades. The opaque pass reads the light
 through the four depth-weighted texels that it reads the occlusion from. The light therefore
 reaches each pixel at its own surface, and no second gather is needed.
 
@@ -88,7 +91,7 @@ and before the camera's opaque pass:
 
 1. The depth copy and the horizon step's normals, from ambient occlusion's steps.
 2. The trace, which reads the color copy as the frame before left it.
-3. The denoise, which writes the screen texture's second layer.
+3. The denoise's two passes, the second of which writes the screen texture's second layer.
 
 The opaque pass binds that texture and mixes its second layer into the indirect light. The
 environment's diffuse light falls by the light's share, so a ray that hit nothing leaves the
@@ -110,8 +113,8 @@ The figures are in "Figures", from the cost page and the image test.
 1. **The light draws from the frame before's color.** A sample takes the color that the frame
    before showed at its surface. The light is therefore one frame behind, as screen-space
    reflections are.
-2. **The denoise is spatial.** The tap disk weights depth and normal, as ambient occlusion's
-   denoise does. The still-camera accumulation and the temporal resolve are not used.
+2. **The denoise is spatial.** Its two passes weight the distance from the surface's plane and the
+   normal, as ambient occlusion's denoise does, and bound a very bright texel's share. The still-camera accumulation and the temporal resolve are not used.
 3. **The light takes three quarters of its share of the ambient light.** The screen disk gives the
    surfaces beside a texel more of its samples than their solid angle would. The full share then
    lights a floor beside a colored wall more than the baked reference does. The three quarters
@@ -221,3 +224,98 @@ metal floor and a red glowing panel on the back wall that the floor mirrors, wit
 no albedo from the panel or the floor. The bake's box stays neutral at 0.06 and 0.02 levels of
 red-minus-green on WebGPU and WebGL2, where the build before the term read 11.57 and 10.12 on the
 box; with the term it reads 0.11 and 0.06. The four-level match and the moved share hold.
+
+## Addendum: the denoise keeps to the surface's plane, bounds a bright texel and runs twice
+
+### The faults
+
+The decision says that each tap keeps to its surface by the distance from that surface's plane. The
+shader took each tap by the gap in depth instead, with a limit of 3 per cent. On a floor seen at a
+low angle, the next rows of texels lie deeper than that on the same plane, so the denoise dropped
+them. Each texel then kept the noise of its four samples as an orange or red speck. `spot-shadows`
+shows them at the far edge of its light, and `demo-walk-and-fly` on the floor by its torches.
+
+A small lamp gives a second fault. Few texels have a sample that finds it. A texel whose one sample
+does takes the lamp's whole color, because the trace's bound weighs a bright sample against the
+other samples of its texel alone. Any plain mean then copies that texel. The torches of
+`demo-look-at` and the lamp of the exposure scene, 12 times as bright as white, show it as dots or
+as soft blobs.
+
+### The rule
+
+- A tap counts by its distance from the surface's plane, within 1 per cent of the surface's distance
+  from the camera, as in ambient occlusion's denoise.
+- A texel's light counts by `1 / (1 + 2 * its strongest channel)`, so a very bright texel cannot
+  carry the mean. This is the trace's own bound, taken between texels and twice as strong. The share
+  of the light, in alpha, takes no bound.
+- A texel's light also counts by its share. A texel whose samples found nothing holds black and a
+  share of 0. The opaque pass multiplies the light by the share, so black in the light's mean would
+  darken the light twice. Under the bound, black counts far more than a bright wall's light, and it
+  cut the glow of the bright wall in `bounce-gloss-bounce` shorter still.
+- Light with a mean share under 0.125, half of one sample in four, fades in proportion. So few
+  samples hold only chance: on the dark floor of `spot-shadows`, the few that find the red box would
+  show as faint red patches.
+- The bound reads the strongest channel, not the luminance. The 8-bit path's estimate goes through
+  the same denoise, and it must stay a bound of the light from above. It holds the strongest channel
+  in all three, so its mean stays the larger one. With the luminance, a saturated blue or red light
+  could pass it.
+- The denoise runs twice. The first pass averages 5 x 5 texels. The second averages 3 x 3 taps that
+  lie 3 texels apart, which is where the first pass's weights reach zero. The two leave no gap, reach
+  5 texels each way and read 34 texels.
+
+The second pass needs a target of its own, 16-bit float at half the render size: 4.1 MB at 1920 x
+1080. The render graph frees it for later passes, as it frees the traced light's.
+
+### What was compared
+
+SwiftShader drew each version. The demos drew at 1600 x 900, the size of the docs pictures. The
+faults are hard to see in the small test pictures. The reference column takes 256 samples a texel
+in place of 4, so it shows the light without noise.
+
+| Version | Clearly red pixels at the far edge of `spot-shadows` | Pixels of the exposure floor that stand out by more than 6 levels | Pixels of `demo-look-at` more than 10 levels from the reference | The same for `bounce-gloss-bounce` |
+| --- | --- | --- | --- | --- |
+| Depth limit, 24 taps on a disk | 128 | 243 | 2,753 | 9,946 |
+| Plane distance, the same 24 taps | 10 | 731 | 2,715 | 11,609 |
+| Plane distance, 5 x 5 texels | 57 | 545 | 3,166 | not drawn |
+| Plane distance, 5 x 5 texels then 3 x 3 taps, the bound at 1, black texels in the mean | 0 | 9 | 238 | 9,421 |
+| The rule above | 8 | 14 | 349 | 7,722 |
+| 256 samples a texel, 5 x 5 texels | 3 | 65 | 0 | 0 |
+
+A clearly red pixel has a red of 12 or more, over 1.8 times its green. It counts in the region from
+column 130 to 275 and row 76 to 104. The exposure floor is that of `exposure-center`, and a pixel
+stands out against the median of the floor around it.
+
+The first four forms below were judged with black texels in the mean. These forms were rejected:
+
+- **The bound at 1, in one pass.** Faint blobs stay on the exposure floor: 76 pixels stand out.
+- **The bound at 4, in one pass.** It hides the blobs too, but it takes light away where no blob is.
+  In `demo-walk-and-fly`, 14,310 pixels lie more than 10 levels from the reference, against 10,589
+  for the rule above.
+- **A mean that drops the brightest one or two texels.** It leaves a blob where three texels found
+  the lamp.
+- **Two passes of 5 x 5.** They read 50 texels and look the same.
+- **Two passes of 3 x 3.** They read 18 texels, and the exposure floor keeps 22 pixels that stand
+  out.
+- **Black texels in the light's mean.** The spots and blobs go, but so does part of the glow of a
+  bright wall, as the rule above says.
+- **No black texels, and no fade.** `bounce-gloss-bounce` comes nearest to the reference, with 4,863
+  pixels, but `spot-shadows` shows 345 clearly red pixels in faint patches.
+- **The fade under a share of 0.25 or 0.0625.** The first darkens `demo-bounce-light`, and the second
+  leaves 158 clearly red pixels.
+- **The fade with the bound at 1 or 4.** At 1, 14 clearly red pixels stay, and a faint patch on the
+  exposure floor. At 4, `bounce-gloss-bounce` has 9,179 pixels more than 10 levels from the reference.
+- **Samples at any distance in the disk, and turned by any angle.** The trace's samples lie at fixed
+  distances, so a lamp's hits lie on rings. The bound hides the rings, and the spread samples lose
+  light on the exposure scene's boxes.
+
+The bound takes some light away. A small lamp throws less light than its true share: the exposure
+scene's mean bounce light falls by about half with the lamp in view, and keeps its level with the sun
+on. The room of the image test keeps its bleed within the test's 4.5 levels of the bake. On
+SwiftShader the gap at the left box is 3.91 levels on WebGPU, 3.97 on WebGL2 and 4.01 in
+compatibility mode.
+
+One fault stays. In `bounce-gloss-bounce`, the glow beside the very bright wall ends earlier than in
+the reference, and its edge is uneven near the top of the right wall. The bound causes it: where some
+texels find the bright wall and others find a dim one, the dim ones carry the mean. Each bound from
+1 to 4 shows it, so its strength is not the cure. A denoise that keeps a bright light which many
+texels share, and bounds only a lone one, may remove it. That form is not tried.

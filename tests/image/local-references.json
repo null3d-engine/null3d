@@ -23,12 +23,6 @@
 		"date": "2026-12-11",
 		"reason": "drawn on a Mac's SwiftShader with CI=1 after the leaf cards' growth point moved; CI's own drawing replaces it if it differs"
 	},
-	"chromium-swiftshader/webgpu/bounce-gloss-bounce.png": {
-		"test": "bounce-gloss-bounce",
-		"tier": "webgpu",
-		"date": "2026-12-02",
-		"reason": "the gloss reproduction changed after the references were first planned, so the software-GPU set was drawn on macOS to complete the branch's references"
-	},
 	"chromium-swiftshader/webgpu/clouds-layers.png": {
 		"test": "clouds-layers",
 		"tier": "webgpu",
@@ -46,12 +40,6 @@
 		"tier": "webgpu",
 		"date": "2026-10-27",
 		"reason": "drawn on a Mac's SwiftShader with CI=1 from the branch that added the pictures; the branch's CI run has not drawn them yet"
-	},
-	"chromium-swiftshader/webgpu/demo-replay.png": {
-		"test": "demo-replay",
-		"tier": "webgpu",
-		"date": "2026-11-17",
-		"reason": "A new demo's first pictures, drawn by Playwright's Chromium on SwiftShader on an x86 Linux machine; replace them with a CI run's drawing"
 	},
 	"chromium-swiftshader/webgpu/demo-shared-textures.png": {
 		"test": "demo-shared-textures",
@@ -71,23 +59,11 @@
 		"date": "2026-10-25",
 		"reason": "drawn on a Mac's SwiftShader with CI=1 from the branch that moved the picture; the branch was not pushed yet, so no CI run could draw it"
 	},
-	"chromium-swiftshader/webgpu/gltf-iridescence-metallic.png": {
-		"test": "gltf-iridescence-metallic",
-		"tier": "webgpu",
-		"date": "2026-10-25",
-		"reason": "drawn on this machine, and CI's Chromium SwiftShader browser shard 7 passed all its tests against these files in run 40226184684, so the two drawings are equal"
-	},
 	"chromium-swiftshader/webgpu/gltf-iridescence-suzanne.png": {
 		"test": "gltf-iridescence-suzanne",
 		"tier": "webgpu",
 		"date": "2026-10-27",
 		"reason": "drawn on this machine, and CI's Chromium SwiftShader browser shard 7 passed all 141 of its tests against these files in run 40442817152, so the two drawings are equal"
-	},
-	"chromium-swiftshader/webgpu/gltf-sheen-chair.png": {
-		"test": "gltf-sheen-chair",
-		"tier": "webgpu",
-		"date": "2026-10-25",
-		"reason": "drawn on a Mac's SwiftShader with CI=1 from the branch that moved the picture; the branch was not pushed yet, so no CI run could draw it"
 	},
 	"chromium-swiftshader/webgpu/gltf-sheen-cloth.png": {
 		"test": "gltf-sheen-cloth",
