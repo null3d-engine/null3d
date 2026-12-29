@@ -142,7 +142,7 @@ fn vs_accumulate(@builtin(vertex_index) vertex: u32) -> @builtin(position) vec4f
 fn fs_accumulate(@builtin(position) position: vec4f) -> @location(0) vec4f {
     let ray = cloud_ray(position.xy, frame.camera_position);
     let nears = cloud_nears_light(ray.center, values.sun.xyz, values.moon.xyz);
-    let turn = cloud_marches(vec2u(position.xy));
+    let turn = cloud_marches(ray.center, position.xy);
     if !turn && !nears {
         return cloud_kept(ray.center, position.xy);
     }

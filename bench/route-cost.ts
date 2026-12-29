@@ -2,8 +2,8 @@
 // its camera at a second of the route, and measures the view as it stands, then with one thing changed
 // at a time. The table gives the frames, the time between them, and what each GPU pass adds to a
 // frame. It judges nothing. From the repository root, on a computer with a GPU:
-//   bun bench/route-cost.ts --at 12 --try 'softShadowSamples=0;bounceRays=0'
-//   bun bench/route-cost.ts --at 12 --query 'without=clouds'
+//   bun --conditions=null3d-source bench/route-cost.ts --at 12 --try 'softShadowSamples=0;bounceRays=0'
+//   bun --conditions=null3d-source bench/route-cost.ts --at 12 --query 'without=clouds'
 // Options:
 //   --scene <name>    creek or island: creek
 //   --preset <name>   high
@@ -14,6 +14,13 @@
 //   --seconds <s>     how long each reading takes: 5
 //   --size <w>x<h>, --ratio <n>   the canvas: 1512x860 at 2
 //   --rows <n>        the costliest passes to list for each reading: 14
+//   --hour <h>        an hour of the scene's day, such as 18.8: the scene's opening hour
+//   --pictures <dir>  also saves a picture of each reading, for a pair with another build's
+//   --flight <n>      also flies the three seconds of the route before the view and saves n pictures
+//                     on the way, then one as the camera stops and one of the same view at rest. What
+//                     those two differ in is what the frames before left in the picture.
+import { mkdirSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { GPU_TIMING_ARGS } from '../packages/cli/src/browser.js';
 import type { Engine } from '../packages/engine/src/index.ts';
@@ -51,10 +58,17 @@ async function main(): Promise<void> {
 			size: { type: 'string', default: '1512x860' },
 			ratio: { type: 'string', default: '2' },
 			rows: { type: 'string', default: '14' },
+			hour: { type: 'string' },
+			pictures: { type: 'string' },
+			flight: { type: 'string', default: '0' },
 		},
 	});
 	const changes = values.try.split(';').filter(Boolean);
 	const [width = 1512, height = 860] = values.size.split('x').map(Number);
+	const flight = Number(values.flight);
+	if (flight > 0 && !values.pictures) throw new Error('--flight needs a folder in --pictures');
+	const folder = values.pictures && resolve(values.pictures);
+	if (folder) mkdirSync(folder, { recursive: true });
 	buildExamples();
 	const server = await startPreview(
 		`${REPO_ROOT}/target/examples`,
@@ -89,7 +103,15 @@ async function main(): Promise<void> {
 					(globalThis as ToolPage).__null3dEngine?.postToSketch(type as string, data),
 				[name, value] as const,
 			);
-		await post('camera', Number(values.at).toFixed(1));
+		if (values.hour) await post('hour', values.hour);
+		const at = Number(values.at);
+		const label = `${values.scene}-${at}s${values.hour ? `-${values.hour}h` : ''}`;
+		const picture = async (name: string) => {
+			if (!folder) return;
+			const file = `${label}-${name.replace(/[^\w.=-]+/g, '_')}.png`;
+			await page.screenshot({ path: join(folder, file) });
+		};
+		await post('camera', at.toFixed(1));
 		await post('camera', 'Manual');
 		const read = async (name: string) => {
 			await page.waitForTimeout(2500);
@@ -114,8 +136,28 @@ async function main(): Promise<void> {
 				.sort((a, b) => b.ms.median - a.ms.median)
 				.slice(0, Number(values.rows)))
 				console.log(`  ${pass.padEnd(28)} ${ms.median.toFixed(2).padStart(7)} ms`);
+			await picture(name);
 		};
 		await read('as set');
+		if (flight > 0) {
+			// The first pass over these seconds brings their shaders and maps in, so the second one
+			// shows only what the motion does.
+			for (const saved of [false, true]) {
+				// Only an Auto camera takes a time in the route.
+				await post('camera', 'Auto');
+				await post('camera', Math.max(0, at - 3).toFixed(1));
+				const from = Date.now();
+				for (let n = 0; saved && n < flight; n++) {
+					await page.waitForTimeout(Math.max(0, from + (3000 * n) / flight - Date.now()));
+					await picture(`flight-${n}`);
+				}
+				await page.waitForTimeout(Math.max(0, from + 3000 - Date.now()));
+				await post('camera', 'Manual');
+			}
+			await picture('stopped');
+			await page.waitForTimeout(4000);
+			await picture('at-rest');
+		}
 		for (const change of changes) {
 			const settings = changeOf(change);
 			await post('settings', settings);

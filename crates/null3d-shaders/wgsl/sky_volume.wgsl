@@ -111,7 +111,7 @@ fn vs_accumulate(@builtin(vertex_index) vertex: u32) -> @builtin(position) vec4f
 @fragment
 fn fs_accumulate(@builtin(position) position: vec4f) -> @location(0) vec4f {
     let ray = cloud_ray(position.xy, frame.camera_position);
-    if !cloud_marches(vec2u(position.xy)) {
+    if !cloud_marches(ray.center, position.xy) {
         return cloud_kept(ray.center, position.xy);
     }
     let start = cloud_start(vec2u(position.xy), null3d::cloud_volume::cloud_values().sequence.x);

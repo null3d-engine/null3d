@@ -2239,6 +2239,40 @@ fn the_line_shaders_drop_fragments_in_one_test() {
     each_function_drops_fragments_in_one_test(&output).unwrap();
 }
 
+/// A leaf's cut parts lie in front of what shows through them, and the camera's depth prepass leaves
+/// them out, so each layer of them runs the lit shader. It must drop them before the light that they
+/// would pay for, and after every derivative, which a dropped fragment still helps its neighbors
+/// compute.
+#[test]
+fn a_cut_out_drops_its_fragment_before_the_light_and_after_every_derivative() {
+    let path = format!("{}/wgsl/lit.wgsl", env!("CARGO_MANIFEST_DIR"));
+    let module = std::fs::read_to_string(&path).unwrap();
+    let shade = function_text(&module, "shade");
+    let code: Vec<&str> = shade
+        .lines()
+        .map(|line| line.split("//").next().unwrap())
+        .collect();
+    let lines = |words: &[&str]| -> Vec<usize> {
+        (0..code.len())
+            .filter(|&n| words.iter().any(|word| code[n].contains(word)))
+            .collect()
+    };
+    let drops = lines(&["discard;", "drop_where("]);
+    let derivatives = lines(&["dpdx", "dpdy", "fwidth", "alpha_hash_threshold("]);
+    let light = lines(&["light_surface("]);
+    assert_eq!((drops.len(), light.len()), (5, 1), "{drops:?} {light:?}");
+    assert!(derivatives.last() < drops.first());
+    assert!(drops.last() < light.first());
+    for line in drops {
+        assert!(
+            code[line + 1..line + 4]
+                .iter()
+                .any(|text| text.contains("return")),
+            "line {line} of the function goes on to the light"
+        );
+    }
+}
+
 /// The text of the repository's library module `null3d::<name>`.
 fn library_module(name: &str) -> String {
     let path = format!("{}/wgsl/lib/{name}.wgsl", env!("CARGO_MANIFEST_DIR"));

@@ -63,18 +63,25 @@ pub(crate) const FORMAT: u32 = format::RGBA16_FLOAT;
 /// The frames that a history averages before the step stops.
 pub(crate) const SETTLED_FRAMES: u32 = 64;
 
-/// The most frames that a history averages while the camera turns or the clouds change.
+/// The most frames that a history averages while the clouds change, and the most marches of each
+/// pixel that it averages while the camera turns.
 pub(crate) const MOVING_FRAMES: u32 = 4;
+
+/// The most marches of each pixel that a history averages while the camera flies past clouds at real
+/// heights. The history follows one height of the clouds, so those above and below it blur a little
+/// more with each march that it keeps.
+const FLYING_FRAMES: u32 = 2;
 
 /// The most marches of each pixel that a history averages while a still view's clouds drift.
 pub(crate) const DRIFTING_FRAMES: u32 = 16;
 
-/// The frames that march every pixel once while a still view's clouds drift, as `cloud_volume.wgsl`
-/// takes its blocks in turn (`CLOUD_TURNS`).
+/// The frames that march every pixel once while the clouds drift or the camera moves, as
+/// `cloud_volume.wgsl` takes its blocks in turn (`CLOUD_TURNS`). A frame also marches each pixel that
+/// the last frame did not see.
 const TURNS: u32 = 16;
 
-/// The most pixels that drifting clouds may cross in a frame while a still view marches its pixels
-/// in turns. The drift's correction carries each pixel's history to where the clouds moved, so a
+/// The most pixels that drifting clouds, or clouds that the camera flies past, may cross in a frame
+/// while the view marches its pixels in turns. The drift's correction carries each pixel's history to where the clouds moved, so a
 /// faster wind or a longer frame keeps the turns instead of marching every pixel.
 const DRIFT_PIXELS: f32 = 40.0;
 
@@ -147,14 +154,15 @@ impl CloudSource {
     }
 
     /// How far the clouds moved from these clouds to `next` along the place's x and z, when `next`
-    /// differs from them only by the sky's time, as drifting clouds do. The place is `d.xz / d.y`,
+    /// differs from them only by the sky's time, as drifting clouds do, or by a short step of the
+    /// camera's place and of the sky's tables, as a camera that flies makes. The place is `d.xz / d.y`,
     /// so the two numbers are the direction's shift for each unit of the view's height. The flat
     /// keys' field moves by the drift at every height of its slab, which moves the clouds along the
     /// place by the drift over the plane's distance: exactly at the flat layer's plane, in the
     /// middle of the slab, and a little more or less at its floor and its ceiling. A layered sky's
     /// clouds move with the wind at their own heights, so the drift follows the layer that hides
-    /// most of the sky, measured from the camera's height. `None` for clouds that did not move, and
-    /// for any other change.
+    /// most of the sky, measured from the camera's height, and a camera that flies one way moves them
+    /// the other way. `None` for clouds that did not move, and for any other change.
     fn drift_to(&self, next: &Self) -> Option<[f32; 2]> {
         let from = self.background.cloud_clock()?;
         let to = next.background.cloud_clock()?;
@@ -166,12 +174,14 @@ impl CloudSource {
         let next_offset = offset(&next.background);
         let mut moved = Self {
             background: self.background.at_time(to.time),
-            ..*self
+            ..*next
         };
         if let BackgroundSource::Atmosphere(atmosphere) = &mut moved.background.source {
             atmosphere.clouds.wind_offset = next_offset;
         }
-        if (from.time == to.time && previous_offset == next_offset) || moved != *next {
+        let flown = self.place != next.place;
+        let still = from.time == to.time && previous_offset == next_offset && !flown;
+        if still || moved != *next || self.steps != next.steps || !self.near(next) {
             return None;
         }
         if let BackgroundSource::Atmosphere(atmosphere) = next.background.source
@@ -193,9 +203,10 @@ impl CloudSource {
                 + f64::from(next_offset - previous_offset);
             let heading = f64::from(atmosphere.clouds.wind_direction).to_radians();
             let shift = -travel * 1e-3 * faster / height;
+            let flight = |k: usize| f64::from(next.place[k] - self.place[k]) / height;
             return Some([
-                (heading.sin() * shift) as f32,
-                (-heading.cos() * shift) as f32,
+                (heading.sin() * shift + flight(0)) as f32,
+                (-heading.cos() * shift + flight(2)) as f32,
             ]);
         }
         let elevation = 1.0 + (0.1 - 1.0) * to.elevation;
@@ -255,10 +266,9 @@ impl CloudSource {
             )
     }
 
-    /// True when `next` differs from these clouds only by a short step of the physical sky's
-    /// tables, as a camera that climbs or descends makes, or of the camera's place: their light
-    /// changes as little as a turn changes the clouds that a pixel sees.
-    fn stepped_to(&self, next: &Self) -> bool {
+    /// True when the camera and the sky's tables of `next` stand no more than a short step from
+    /// where these clouds had them.
+    fn near(&self, next: &Self) -> bool {
         let heights = match (self.sky_height, next.sky_height) {
             (Some(from), Some(to)) => (to - from).abs() <= 2.0 * table_hold(from.max(to)),
             (from, to) => from == to,
@@ -266,9 +276,15 @@ impl CloudSource {
         let moved: f32 = (0..3)
             .map(|k| (next.place[k] - self.place[k]).powi(2))
             .sum();
+        heights && moved <= PLACE_STEP * PLACE_STEP
+    }
+
+    /// True when `next` differs from these clouds only by a short step of the physical sky's
+    /// tables, as a camera that climbs or descends makes, or of the camera's place: their light
+    /// changes as little as a turn changes the clouds that a pixel sees.
+    fn stepped_to(&self, next: &Self) -> bool {
         self != next
-            && heights
-            && moved <= PLACE_STEP * PLACE_STEP
+            && self.near(next)
             && *next
                 == Self {
                     sky_height: next.sky_height,
@@ -434,9 +450,9 @@ pub(crate) struct CloudHistoryState {
     /// The frames in a row whose light or clouds leapt.
     leaps: u32,
     /// The place of the last march in the sequence of starts. A frame that marches every pixel
-    /// moves it on, and while a still view's clouds drift, each round of turns does.
+    /// moves it on, and while a view marches in turns, each round of them does.
     sequence: u32,
-    /// The next frame's turn while a still view's clouds drift, 0 otherwise.
+    /// The next frame's turn while a view marches in turns, 0 otherwise.
     turn: u32,
     /// The frames that the step marched.
     steps: u32,
@@ -490,10 +506,18 @@ impl CloudHistoryState {
             self.leaps > 1
         };
         self.leaps = if leaps { self.leaps + 1 } else { 0 };
+        // A camera that turns or flies marches in turns as a still one does: a frame finds the rest
+        // of its pixels in the history, and marches those that the last frame did not see.
+        let turned = last.is_some_and(|last| last.view != view);
+        let flown = last.is_some_and(|last| last.source.place != source.place);
         let in_turns = !leapt
+            && !reset
             && !view.orthographic
-            && last.is_some_and(|last| last.view == view)
-            && drift.is_some_and(|(_, pixels)| pixels <= DRIFT_PIXELS);
+            && last.is_some_and(|last| !last.view.orthographic)
+            && match drift {
+                Some((_, pixels)) => pixels <= DRIFT_PIXELS,
+                None => turned && !new_clouds,
+            };
         let evolving = source.evolves();
         if !in_turns {
             self.turn = 0;
@@ -507,7 +531,9 @@ impl CloudHistoryState {
             // Each round of turns adds one march to every pixel's history. Clouds that also evolve
             // keep fewer frames, since the history cannot reproject their shape change.
             if self.turn == 0 {
-                let most = if evolving {
+                let most = if flown {
+                    FLYING_FRAMES
+                } else if evolving || turned {
                     MOVING_FRAMES
                 } else {
                     DRIFTING_FRAMES
@@ -1119,7 +1145,7 @@ mod tests {
             x += 0.005;
             let frame = state.advance(view(0.0), at(x), SETTLED_FRAMES).unwrap();
             assert!(frame.marches);
-            assert_eq!(frame.share, 1.0 / MOVING_FRAMES as f32, "at {x} km");
+            assert_eq!(frame.share, 1.0 / FLYING_FRAMES as f32, "at {x} km");
         }
         for _ in 0..SETTLED_FRAMES {
             state.advance(view(0.0), at(x), SETTLED_FRAMES);
@@ -1358,15 +1384,31 @@ mod tests {
     }
 
     #[test]
-    fn a_turning_camera_marches_every_pixel_and_a_jump_brings_new_clouds() {
+    fn a_turning_camera_marches_in_turns_and_a_jump_brings_new_clouds() {
+        // A turning camera reads the history where it saw the clouds, drift and turn together, with
+        // clouds that drift and with clouds that stand.
+        for clock in [1.0 / 60.0, 0.0] {
+            let mut state = settled(source(0.4));
+            for n in 1..=2 * TURNS {
+                let clouds = drifted(0.4, n as f32 * clock, 1.0);
+                let turning = state
+                    .advance(view(n as f32 * 0.01), clouds, SETTLED_FRAMES)
+                    .unwrap();
+                assert!(turning.marches);
+                assert_eq!((turning.turns, turning.turn), (TURNS, (n - 1) % TURNS));
+                assert_eq!(turning.share, 1.0 / MOVING_FRAMES as f32);
+                assert_eq!(turning.drift[0] > 0.0, clock > 0.0);
+            }
+        }
+        // A canvas of another size has no history, so the frame marches every pixel.
         let mut state = settled(source(0.4));
-        // A turning camera reads the history where it saw the clouds, drift and turn together.
-        let turning = state
-            .advance(view(0.01), drifted(0.4, 1.0 / 60.0, 1.0), SETTLED_FRAMES)
-            .unwrap();
-        assert_eq!(turning.turns, 1);
-        assert_eq!(turning.share, 1.0 / MOVING_FRAMES as f32);
-        assert!(turning.drift[0] > 0.0);
+        let resized = CloudView {
+            canvas: (800, 600),
+            size: (800, 600),
+            ..view(0.01)
+        };
+        let made = state.advance(resized, source(0.4), SETTLED_FRAMES).unwrap();
+        assert_eq!((made.turns, made.share), (1, 1.0));
         // Clouds that cross several pixels in a frame keep the turns: the drift's correction
         // carries their history to where they moved.
         let mut state = settled(drifted(0.4, 0.0, 20.0));
@@ -1389,6 +1431,40 @@ mod tests {
             .unwrap();
         assert_eq!(jumped.share, 1.0);
         assert_eq!(jumped.drift, [0.0; 2]);
+    }
+
+    #[test]
+    fn a_camera_that_flies_under_drifting_clouds_marches_in_turns() {
+        // The camera flies 30 m/s toward +X and climbs, under a wind of 10 m/s toward +X. The
+        // clouds stand still for a camera that flies with them, and shift the other way for this one.
+        let speed = 30.0 * 1e-3 / 60.0;
+        let wind = 10.0 * 1e-3 / 60.0 * (1.0 + 1.55 / 10.0);
+        let at = |n: u32| {
+            let n = n as f32;
+            CloudSource {
+                sky_height: Some(0.05 + n * 1e-5),
+                ..layered([n * speed, 0.05, 0.0], n / 60.0)
+            }
+        };
+        let mut state = settled(at(0));
+        for n in 1..=3 * TURNS {
+            let frame = state
+                .advance(view(n as f32 * 0.002), at(n), SETTLED_FRAMES)
+                .unwrap();
+            assert_eq!((frame.turns, frame.turn), (TURNS, (n - 1) % TURNS));
+            assert_eq!(frame.share, 1.0 / FLYING_FRAMES as f32, "frame {n}");
+            let expected = (speed - wind) / (1.55 - 0.05);
+            assert!(
+                (frame.drift[0] - expected).abs() <= expected * 0.01,
+                "frame {n}: {} {expected}",
+                frame.drift[0]
+            );
+        }
+        // A jump of kilometres sees other clouds.
+        let jumped = state
+            .advance(view(0.1), layered([5.0, 0.05, 0.0], 0.8), SETTLED_FRAMES)
+            .unwrap();
+        assert_eq!((jumped.turns, jumped.drift), (1, [0.0; 2]));
     }
 
     #[test]
