@@ -1031,7 +1031,7 @@ const GPU_PATHS = [
  * The parts that a page downloads in each thread mode on each GPU path. The thread that draws loads
  * the renderers of its own path only, with the code that both paths share, and its path's shader
  * file. On WebGL2 it also loads the hidden draws, unless earlier starts found that builds ahead stall
- * the page. A device's first start always loads them.
+ * the page. A sketch's first start always loads them.
  */
 export const DOWNLOADS: readonly Download[] = THREAD_MODES.flatMap(({ mode, parts, drawing }) =>
 	GPU_PATHS.map((path) => ({

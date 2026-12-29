@@ -340,6 +340,14 @@ describe('the hidden draws of the WebGL2 backend', () => {
 		expect(asked).toEqual([true, false]);
 	});
 
+	it('draw nothing once a stall shows after the start', async () => {
+		const { backend, calls, slots } = await started();
+		Atomics.store(slots, Slot.BuildsAheadStall, 1);
+		replay(backend, [...create(1), ...create(2, { flags: G.STATE_CULL_NONE })], false);
+		await looks();
+		expect(named(calls, 'drawArraysInstanced')).toHaveLength(0);
+	});
+
 	it('draw nothing where builds ahead stall the page, or on a lost context', async () => {
 		const stalled = await started({}, [], true);
 		replay(stalled.backend, create(1), false);

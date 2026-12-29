@@ -194,7 +194,7 @@ A page with no build step draws with the engine's own materials, geometry and sh
 
 - Custom shader WGSL, from a `.wgsl` file or a tagged string, is compiled by the Vite plugin. A page with no build step cannot compile it. Custom shader files from an add-on are compiled when the add-on packs, as the add-on's own build shows.
 - A sketch in TypeScript, or one that imports other modules by a relative path, needs a bundler. Write the sketch in JavaScript at a `blob:` address or a URL of its own.
-- A page from the CDN build cannot ship a [pipeline list](../guides/shader-builds.md#record-the-list) for first visits, because the Vite plugin's `pipelineList` option puts it into the page. The browser still keeps the list of the last visit, which a repeat visit uses.
+- A page from the CDN build cannot ship a [pipeline list](../guides/shader-builds.md#ship-the-first-frames-pipelines-for-a-first-visit) for first visits, because the Vite plugin's `pipelineList` option puts it into the page. The browser still keeps the list of the last visit, which a repeat visit uses.
 
 ## Add-ons from the CDN
 
