@@ -3,7 +3,7 @@
 // the bake's colors and layers under the same white sky. Then it reads the grid at those points as a
 // pixel does. Only a bake with `?bake-check` in its address loads this module.
 import type { BakeProbesOptions, LightProbeGridData, SketchContext } from '@null3d/engine';
-import type { BounceCheck } from './bounce-grid-words';
+import type { BounceCheck, BounceChecks } from './bounce-grid-words';
 import { random } from './procedural';
 
 /** The points compared, the paths that leave each one, and the surfaces that a path may meet. */
@@ -16,6 +16,9 @@ const BATCH = 1 << 15;
 const LIFT = 0.01;
 /** The most of the sky that a point sees which counts as standing in a narrow place. */
 const NARROW = 0.25;
+/** The most that a wall in a lane leans from upright, as a sine, and the lane's greatest width in meters. */
+const UPRIGHT = 0.3;
+const LANE = 8;
 const SEED = 1931;
 
 type Scene = SketchContext['scene'];
@@ -40,8 +43,15 @@ function aim(rays: Float32Array, at: number, normals: Float32Array, n: number, n
 	rays[at + 5] = -u * side * nx - v * ny + w * nz;
 }
 
-/** The green light that `grid` gives the surface at `point` under a white sky, as the shader reads it. */
-export function gridLight(grid: Grid, point: ArrayLike<number>, normal: ArrayLike<number>): number {
+/**
+ * The green light that `grid` gives the surface at `point` under a white sky, as the shader reads it:
+ * the sky's own, and the bounced light.
+ */
+export function gridLight(
+	grid: Grid,
+	point: ArrayLike<number>,
+	normal: ArrayLike<number>,
+): { sky: number; bounce: number } {
 	const { origin, spacing, counts, coefficients, skyVisibility } = grid;
 	const at = [0, 1, 2].map((k) => {
 		const place = ((point[k] as number) - (origin[k] as number)) / (spacing[k] as number);
@@ -70,22 +80,25 @@ export function gridLight(grid: Grid, point: ArrayLike<number>, normal: ArrayLik
 			((coefficients[green] as number) * 0.886227 + 1.023328 * linear(coefficients, green, 3));
 		sky += weight * ((skyVisibility[probe * 4] as number) + linear(skyVisibility, probe * 4, 1));
 	}
-	return Math.max(0, bounce) / Math.PI + Math.min(1, Math.max(0, sky));
+	return { sky: Math.min(1, Math.max(0, sky)), bounce: Math.max(0, bounce) / Math.PI };
 }
 
 /**
  * Compares `grids`, live grids of one placement, with exact light at points on the scene's surfaces
- * inside them: over all the points, and over those that see little of the sky.
+ * among their probes.
  */
 export function checkBounce(
 	scene: Scene,
 	grids: readonly Grid[],
-	options: Pick<BakeProbesOptions, 'albedo' | 'layers' | 'distance'>,
-): { all: BounceCheck; narrow: BounceCheck } {
-	const { layers, distance, albedo } = options;
+	options: Pick<BakeProbesOptions, 'albedo' | 'box' | 'layers' | 'distance'>,
+): BounceChecks {
+	const { layers, box, albedo } = options;
+	// A ray that reaches this far counts as the sky, as in the bake.
+	const distance =
+		options.distance ?? Math.hypot(...box.max.map((v, k) => v - (box.min[k] as number)));
 	const first = grids[0] as Grid;
 	const next = random(SEED);
-	const cast = (rays: Float32Array, reach: number | undefined) => {
+	const cast = (rays: Float32Array) => {
 		const count = rays.length / 6;
 		const hits = {
 			distances: new Float32Array(count),
@@ -95,12 +108,14 @@ export function checkBounce(
 			normals: new Float32Array(count * 3),
 		};
 		const backs = new Uint8Array(count);
-		scene.raycastBatchFaces(rays, { layers, maxDistance: reach }, hits, backs);
-		const colorOf = (s: number) =>
+		scene.raycastBatchFaces(rays, { layers, maxDistance: distance }, hits, backs);
+		/** The green share that the surface of ray `s` sends on: at bounce 1 the sky's own light. */
+		const colorOf = (s: number, bounce: number) =>
 			albedo?.(
 				hits.objects[s],
 				hits.instances[s] as number,
 				hits.normals.subarray(s * 3, s * 3 + 3),
+				bounce,
 			)?.[1] ?? 0;
 		return { ...hits, backs, colorOf };
 	};
@@ -125,16 +140,16 @@ export function checkBounce(
 			const across = Math.sqrt(1 - up * up);
 			rays.set([across * Math.cos(turn), up, across * Math.sin(turn)], s * 6 + 3);
 		}
-		const hits = cast(rays, distance);
+		const hits = cast(rays);
 		for (let s = 0; s < POINTS && points.length < POINTS * 3; s++) {
 			if ((hits.distances[s] as number) < 0 || hits.backs[s] !== 0) continue;
 			const point = hits.points.subarray(s * 3, s * 3 + 3);
-			const inside = point.every(
-				(v, k) =>
-					v >= (origin[k] as number) &&
-					v <= (origin[k] as number) + ((counts[k] as number) - 1) * (spacing[k] as number),
-			);
-			if (!inside || hits.colorOf(s) === 0) continue;
+			// Half a spacing past the last probes, where the grid still lights at its full strength.
+			const inside = point.every((v, k) => {
+				const place = (v - (origin[k] as number)) / (spacing[k] as number);
+				return place > -0.5 && place < (counts[k] as number) - 0.5;
+			});
+			if (!inside || hits.colorOf(s, 1) === 0) continue;
 			points.push(...point);
 			normals.push(...hits.normals.subarray(s * 3, s * 3 + 3));
 		}
@@ -148,7 +163,10 @@ export function checkBounce(
 	for (let from = 0; from < total * PATHS; from += BATCH) {
 		let size = Math.min(BATCH, total * PATHS - from);
 		let owner = Int32Array.from({ length: size }, (_, s) => Math.floor((from + s) / PATHS));
-		let keeps = new Float32Array(size).fill(1);
+		// The share of the sky's light that a path carries to its point where its next ray reaches the
+		// sky, and where it meets one more surface.
+		let ends = new Float32Array(size).fill(1);
+		let keeps = ends.slice();
 		let rays = new Float32Array(size * 6);
 		for (let s = 0; s < size; s++) {
 			const point = (owner[s] as number) * 3;
@@ -157,57 +175,78 @@ export function checkBounce(
 			aim(rays, s * 6, facing, point, next);
 		}
 		for (let met = 0; met <= MOST_MET && size > 0; met++) {
-			const hits = cast(rays, distance);
+			const hits = cast(rays);
 			let left = 0;
-			const [owners, kept, onward] = [new Int32Array(size), new Float32Array(size), rays.slice()];
+			const owners = new Int32Array(size);
+			const lits = new Float32Array(size);
+			const kept = new Float32Array(size);
+			const onward = rays.slice();
 			for (let s = 0; s < size; s++) {
 				const sum = (owner[s] as number) * 3 + Math.min(met, 2);
 				if ((hits.distances[s] as number) < 0) {
-					sums[sum] = (sums[sum] as number) + (keeps[s] as number);
+					sums[sum] = (sums[sum] as number) + (ends[s] as number);
 					continue;
 				}
-				const keep = hits.backs[s] ? 0 : (keeps[s] as number) * hits.colorOf(s);
-				if (keep < 1e-4) continue;
+				const keep = hits.backs[s] ? 0 : (keeps[s] as number);
+				const lit = keep * hits.colorOf(s, 1);
+				const on = keep * Math.min(hits.colorOf(s, 2), 1);
+				if (lit < 1e-4 && on < 1e-4) continue;
 				owners[left] = owner[s] as number;
-				kept[left] = keep;
+				lits[left] = lit;
+				kept[left] = on;
 				for (let k = 0; k < 3; k++)
 					onward[left * 6 + k] =
 						(hits.points[s * 3 + k] as number) + (hits.normals[s * 3 + k] as number) * LIFT;
 				aim(onward, left * 6, hits.normals, s * 3, next);
 				left++;
 			}
-			[owner, keeps, rays, size] = [owners, kept, onward.slice(0, left * 6), left];
+			[owner, ends, keeps, rays, size] = [owners, lits, kept, onward.slice(0, left * 6), left];
 		}
 	}
 
-	const group = (limit: number): BounceCheck => {
+	// A point stands in a lane where a wall faces its own wall close by.
+	const ahead = new Float32Array(total * 6);
+	for (let p = 0; p < total; p++)
+		for (let k = 0; k < 3; k++) {
+			const n = facing[p * 3 + k] as number;
+			ahead[p * 6 + k] = (at[p * 3 + k] as number) + n * LIFT;
+			ahead[p * 6 + 3 + k] = n;
+		}
+	const across = cast(ahead);
+	const inLane = (p: number) =>
+		Math.abs(facing[p * 3 + 1] as number) < UPRIGHT &&
+		(across.distances[p] as number) >= 0 &&
+		(across.distances[p] as number) < LANE;
+
+	const group = (holds: (p: number, sky: number) => boolean): BounceCheck => {
 		const sum = {
 			points: 0,
 			sky: 0,
 			once: 0,
-			exact: 0,
-			grids: grids.map(() => ({ light: 0, error: 0 })),
+			later: 0,
+			grids: grids.map(() => ({ sky: 0, bounce: 0, error: 0 })),
 		};
 		for (let p = 0; p < total; p++) {
-			const [sky, once, more] = [0, 1, 2].map((k) => (sums[p * 3 + k] as number) / PATHS) as [
+			const [sky, once, later] = [0, 1, 2].map((k) => (sums[p * 3 + k] as number) / PATHS) as [
 				number,
 				number,
 				number,
 			];
-			if (sky > limit) continue;
+			if (!holds(p, sky)) continue;
 			sum.points++;
 			sum.sky += sky;
-			sum.once += sky + once;
-			sum.exact += sky + once + more;
+			sum.once += once;
+			sum.later += later;
 			for (const [g, grid] of grids.entries()) {
 				const light = gridLight(
 					grid,
 					at.subarray(p * 3, p * 3 + 3),
 					facing.subarray(p * 3, p * 3 + 3),
 				);
-				const held = sum.grids[g] as { light: number; error: number };
-				held.light += light;
-				held.error += Math.abs(light - (sky + once + more));
+				const held = sum.grids[g] as (typeof sum.grids)[0];
+				held.sky += light.sky;
+				held.bounce += light.bounce;
+				held.error += Math.abs(light.bounce - once - later);
 			}
 		}
 		const count = Math.max(sum.points, 1);
@@ -215,12 +254,17 @@ export function checkBounce(
 			points: sum.points,
 			sky: sum.sky / count,
 			once: sum.once / count,
-			exact: sum.exact / count,
-			grids: sum.grids.map(({ light, error }) => ({
-				light: light / count,
-				error: error / Math.max(sum.exact, 1e-9),
+			later: sum.later / count,
+			grids: sum.grids.map(({ sky, bounce, error }) => ({
+				sky: sky / count,
+				bounce: bounce / count,
+				error: error / Math.max(sum.once + sum.later, 1e-9),
 			})),
 		};
 	};
-	return { all: group(1), narrow: group(NARROW) };
+	return {
+		all: group(() => true),
+		narrow: group((_, sky) => sky <= NARROW),
+		lane: group(inLane),
+	};
 }

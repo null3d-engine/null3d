@@ -989,15 +989,16 @@ export default defineSketch(async (ctx) => {
 				spacing: BOUNCE.spacing,
 				samples: BOUNCE.samples,
 				layers: 1,
-				albedo: (object, instance, normal) => {
+				albedo: (object, instance, normal, bounce) => {
 					const up = normal[1] as number;
-					if (crowns && object === crowns.body) return crowns.colorOf(instance, up);
+					if (crowns && object === crowns.body) return crowns.colorOf(instance, up, bounce);
 					if (up > 0.999 && object !== land.ground) return BOUNCE.stream;
 					return up > 0.55 ? BOUNCE.ground : BOUNCE.rock;
 				},
 				light: lanternFire.light,
 				lamps: () => lanternFire.burn,
 				lampClearance: LANTERN_STONE,
+				emissive: (_, _instance, material) => lanternFire.glow(material),
 			});
 	if (grownFirst) {
 		await bounce?.ready;
@@ -1024,7 +1025,6 @@ export default defineSketch(async (ctx) => {
 			// The field's box follows the camera, so it steps before anything reads it.
 			wind.update();
 			plants?.update();
-			bounce?.update();
 			stage.update(dt);
 			clouds.update(stage.airColor, stage.light, stage.sunToward);
 			lightFalls();
@@ -1041,6 +1041,8 @@ export default defineSketch(async (ctx) => {
 				)
 					showLook(next);
 			}
+			// The lanterns take their look first, since their bounce burns as they do.
+			bounce?.update();
 			film.update(dt);
 			if (VIEW) {
 				const [px, py, pz, tx, ty, tz] = VIEW as [number, number, number, number, number, number];

@@ -1687,6 +1687,8 @@ test('the light of a glowing room bounces on, up to the count that the bake is g
 		] as const) {
 			const grid = bakeProbes(sphereScene({ material }), {
 				box: MIDDLE,
+				// The walls lie a hundred spacings away, and a closed room's light still reaches them.
+				spacing: 0.01,
 				samples: 1024,
 				liveBounce,
 				bounces,
@@ -1701,6 +1703,21 @@ test('the light of a glowing room bounces on, up to the count that the bake is g
 			}
 			expect(grid.laterBounces).toBe(met > 1);
 		}
+});
+
+test('a surface hears which bounce it sends on, so a stand-in color can end after the first', () => {
+	const bounces = new Set<number>();
+	const grid = bakeProbes(sphereScene({ material: fakeMaterial([1, 1, 1]) }), {
+		box: MIDDLE,
+		samples: 256,
+		bounces: 3,
+		albedo: (_object, _instance, _normal, bounce) => {
+			bounces.add(bounce);
+			return bounce === 2 ? [0.5, 0.5, 0.5] : [0, 0, 0];
+		},
+	}).finish();
+	expect([...bounces]).toEqual([1, 2, 3]);
+	expect((grid.coefficients[0] as number) / ALL_ROUND).toBeCloseTo(1.5, 3);
 });
 
 test('a wall never sends back more light than it takes in a later bounce', () => {
@@ -1887,4 +1904,123 @@ test('the scene takes the factor of baked lamps and the mark of later bounces', 
 	// A plain grid holds its lamps among its other light, so no factor can dim them alone.
 	expect(() => set(false, 2, 0.5)).toThrow('liveBounce');
 	expect(() => set(true, 2, -1)).toThrow('E1108');
+});
+
+test('the light past the box of an outdoor bake ends as the shader ends it', () => {
+	// The ground lies a hundred spacings under the probes, where the environment lights alone.
+	const bake = (bounces: number) =>
+		bakeProbes(openGround(true), {
+			box: { min: [1, 1, 1], max: [1.01, 1.01, 1.01] },
+			spacing: 0.01,
+			samples: 64,
+			liveBounce: true,
+			bounces,
+			albedo: () => [0.8, 0.8, 0.8],
+		}).finish().coefficients;
+	expect(Array.from(bake(8))).toEqual(Array.from(bake(1)));
+});
+
+/** `sphereScene`, whose rays from a place left of the middle start inside a wall. */
+function halfWalled(material: Material): { scene: Scene; casts: () => number } {
+	const ball = sphereScene({ material });
+	let count = 0;
+	const scene = {
+		litLights: new Set(),
+		raycastBatchFaces(...args: Parameters<Scene['raycastBatchFaces']>) {
+			count++;
+			ball.raycastBatchFaces(...args);
+			const [rays, , , backs] = args;
+			for (let s = 0; s < backs.length; s++) backs[s] = (rays[s * 6] as number) < 0 ? 1 : 0;
+		},
+	} as unknown as Scene;
+	return { scene, casts: () => count };
+}
+
+test('a probe inside a wall takes every bounce of the open probes beside it, and casts no more rays', () => {
+	for (const liveBounce of [true, false]) {
+		const { scene, casts } = halfWalled(fakeMaterial([1, 1, 1]));
+		const grid = bakeProbes(scene, {
+			box: { min: [-1, 0, 0], max: [0, 1, 1] },
+			spacing: 1,
+			samples: 512,
+			liveBounce,
+			bounces: 3,
+			albedo: () => [0.5, 0.5, 0.5],
+		}).finish();
+		const block = liveBounce ? grid.fixedCoefficients! : grid.coefficients;
+		const even = Array.from(
+			{ length: 8 },
+			(_, p) => (block[p * PROBE_FLOATS] as number) / ALL_ROUND,
+		);
+		const open = even.filter((_, p) => p % 2 === 1);
+		const walled = even.filter((_, p) => p % 2 === 0);
+		expect(Math.min(...open)).toBeGreaterThan(1.2);
+		expect(Math.min(...walled)).toBeGreaterThan(Math.min(...open) - 1e-3);
+		expect(Math.max(...walled)).toBeLessThan(Math.max(...open) + 1e-3);
+		// Eight probes cast the first bounce, a live bake looks for the sky from what the four open ones
+		// hit, and those four cast each later bounce.
+		expect(casts()).toBe(8 + (liveBounce ? 4 : 0) + 4 + 4);
+	}
+});
+
+test('the bake ends once a bounce adds too little light to see', () => {
+	const cast = (albedo: number) => {
+		const { scene, casts } = halfWalled(fakeMaterial([1, 1, 1]));
+		bakeProbes(scene, {
+			box: { min: [0, 0, 0], max: [1, 1, 1] },
+			spacing: 1,
+			samples: 64,
+			bounces: 16,
+			albedo: () => [albedo, albedo, albedo],
+		}).finish();
+		return casts() / 8;
+	};
+	// Each bounce keeps this share of the light, so the third adds about a ten-thousandth of it.
+	expect(cast(0.01)).toBe(3);
+	expect(cast(0.9)).toBe(16);
+});
+
+test('a later bounce takes no light from the back of a surface', () => {
+	const ball = sphereScene({ material: fakeMaterial([1, 1, 1]) });
+	// The upper half of the ball shows its back, as the inside of a solid does.
+	const scene = {
+		litLights: new Set(),
+		raycastBatchFaces(...args: Parameters<Scene['raycastBatchFaces']>) {
+			ball.raycastBatchFaces(...args);
+			const [rays, , , backs] = args;
+			for (let s = 0; s < backs.length; s++) backs[s] = (rays[s * 6 + 4] as number) > 0 ? 1 : 0;
+		},
+	} as unknown as Scene;
+	const bake = (bounces: number) =>
+		bakeProbes(scene, {
+			box: MIDDLE,
+			samples: 1024,
+			bounces,
+			albedo: () => [0.5, 0.5, 0.5],
+		}).finish().coefficients;
+	const [once, twice] = [bake(1), bake(2)];
+	const added = (at: number) => (twice[at] as number) - (once[at] as number);
+	expect(added(0)).toBeGreaterThan(0.1);
+	// All of the later light comes from the lower half too, so it leans down.
+	expect(added(3) / added(0)).toBeLessThan(-0.4);
+});
+
+test('a lamp in a plain bake leaves the fit to corners that the environment lights', () => {
+	const sh = new Float32Array(27);
+	sh[0] = 1;
+	const lamp = fakeLight(C.LIGHT_KIND_POINT, {
+		[C.LIGHT_VALUE_INTENSITY]: 1,
+		[C.LIGHT_VALUE_RANGE]: 10,
+	});
+	const marked = (environment: Environment | null, liveBounce = false) =>
+		bakeProbes(sphereScene({ lamp }), {
+			box: MIDDLE,
+			samples: 16,
+			environment,
+			liveBounce,
+			albedo: () => [0.5, 0.5, 0.5],
+		}).finish().laterBounces;
+	expect(marked(environmentOf(sh))).toBe(false);
+	expect(marked(null)).toBe(true);
+	expect(marked(environmentOf(sh), true)).toBe(true);
 });

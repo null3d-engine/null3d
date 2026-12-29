@@ -2,7 +2,7 @@
 // follows the air's color, and the moods' own sky lights, which only dusk, dawn and golden hour
 // turn up. Each is worked
 // out here from the hour's look, so a test can hold it.
-import type { SketchContext } from '@null3d/engine';
+import type { Material, SketchContext } from '@null3d/engine';
 import { type MoodMix, moodShare } from '../../lib/stage';
 
 /**
@@ -97,6 +97,11 @@ export interface LanternFire extends MoodSkies {
 	readonly burn: number;
 	/** Burns at its full light until the next look. */
 	light(): void;
+	/**
+	 * What a bake counts of the flame's own glow: none, since the light at its place holds it, and a
+	 * ray that met so small and bright a ball would make its probe far too bright.
+	 */
+	glow(material: Material | undefined): readonly [number, number, number] | undefined;
 }
 
 /**
@@ -134,6 +139,7 @@ export function createLanternFire(
 			return burn;
 		},
 		light: () => show(1),
+		glow: (material) => (material === glow ? [0, 0, 0] : undefined),
 		setLook: (look) => {
 			let share = 0;
 			for (const [mood, burns] of Object.entries(LANTERN_FIRE.burns))

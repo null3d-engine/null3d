@@ -8,13 +8,28 @@ export const BAKED_CHECK = 'null3d baked grid check:';
 /** The words that end the file, before the count of its characters. */
 export const BAKED_END = 'null3d baked grid end:';
 
-/** The mean light of a group of points, exact and as each grid gives it, over a white sky's own. */
+/** The mean light of a group of points over a white sky, by exact rays and as each grid gives it. */
 export interface BounceCheck {
 	points: number;
-	/** The exact light straight from the sky, with one bounce, and with every bounce. */
+	/** The exact light straight from the sky, from one bounce, and from every later one. */
 	sky: number;
 	once: number;
-	exact: number;
-	/** For each grid, its mean light and its mean distance from the exact light, as a share of it. */
-	grids: { light: number; error: number }[];
+	later: number;
+	/** For each grid, its light from the sky, and its bounced light. */
+	grids: {
+		sky: number;
+		bounce: number;
+		/** The mean distance from the exact bounced light at a point, as a share of its mean. */
+		error: number;
+	}[];
+}
+
+/** The groups that a check compares. */
+export interface BounceChecks {
+	/** Every point. */
+	all: BounceCheck;
+	/** The points that see little of the sky. */
+	narrow: BounceCheck;
+	/** The points on a wall with another wall close in front of it. */
+	lane: BounceCheck;
 }

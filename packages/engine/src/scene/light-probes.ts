@@ -603,7 +603,7 @@ export interface BakeProbesOptions {
 	 */
 	environmentOptions?: EnvironmentOptions;
 	/**
-	 * The color a ray takes when it hits a surface, for one colored bounce: the surface sends
+	 * The color a ray takes when it hits a surface, for the colored bounces: the surface sends
 	 * back that share of the environment's light and the direct light of the scene's local lights
 	 * at its normal, as a matte surface does. The bounce sees the whole sky, so the light of a hit
 	 * has no occlusion of its own, unless `liveBounce` is on. The bake counts the direct light of
@@ -617,11 +617,16 @@ export interface BakeProbesOptions {
 	 * the probes' sky visibility, validity and the constant emissive radiance of its glowing
 	 * surfaces. `normal` is reused from hit to hit, so copy what you keep, and return the same
 	 * array each time where you can: the bake calls this for every hit.
+	 *
+	 * `bounce` is 1 where the surface sends on the light of the sky, the environment and the lamps,
+	 * and 2 or more in each later bounce. Give a surface its true color from 2 on, where its color at
+	 * 1 also makes up for light that the bake does not see, such as light through leaves.
 	 */
 	albedo?: (
 		object: QueryTarget | null,
 		instance: number,
 		normal: Float32Array,
+		bounce: number,
 	) => readonly [number, number, number] | undefined;
 	/**
 	 * How many surfaces the baked light meets before it stops, 1 to 16, the default 8. The light of a
@@ -670,8 +675,9 @@ export class LightProbeGridData {
 	/**
 	 * True where the coefficients hold the light of more than one bounce. The grid's texture carries
 	 * it to the scene, and materials then take their ambient occlusion plain, without the formula
-	 * that brightens pale corners: the grid holds that light already. Set it on a grid that another
-	 * tool baked with every bounce.
+	 * that brightens pale corners: the grid holds that light already. A bake without `liveBounce`
+	 * sets it only where no `environment` lit the surfaces, since that light bounces once there. Set
+	 * it on a grid that another tool baked with every bounce.
 	 */
 	laterBounces = false;
 
@@ -1285,10 +1291,12 @@ export class ProbeBake {
 			if (this.bounces > 1) {
 				// Each hit of a plain bake takes the whole sky, so only its lamps' light goes on.
 				const blocks = [live ? grid.coefficients : undefined, this.fixed];
+				// So a plain grid that also holds the environment's bounce keeps its corners' fit.
+				const every = live || grid.coefficients.every((value) => value === 0);
 				for (const whole of blocks)
 					if (whole?.some((value) => value !== 0)) {
 						this.waves.push({ whole, last: whole.slice(), next: new Float32Array(whole.length) });
-						grid.laterBounces = true;
+						grid.laterBounces = every;
 					}
 			}
 		} else {
@@ -1483,6 +1491,7 @@ export class ProbeBake {
 				this.objects[s] as QueryTarget | null,
 				this.instances[s] as number,
 				hitNormal,
+				this.bounce,
 			);
 			if (!albedo) continue;
 			const px = points[s * 3] as number;
@@ -1581,7 +1590,7 @@ export class ProbeBake {
 			hitNormal[0] = normals[s * 3] as number;
 			hitNormal[1] = normals[s * 3 + 1] as number;
 			hitNormal[2] = normals[s * 3 + 2] as number;
-			const albedo = this.options.albedo(object, this.instances[s] as number, hitNormal);
+			const albedo = this.options.albedo(object, this.instances[s] as number, hitNormal, 1);
 			if (!albedo) continue;
 			// A matte surface sends back albedo times its irradiance over pi.
 			const light = live
@@ -1725,8 +1734,9 @@ export class ProbeBake {
 
 	/**
 	 * Fills each probe that geometry encloses, in `values` of `size` numbers a probe, with the light
-	 * of the probes that it reaches, so a wall's probe holds the light of the room beside it. Its validity stays 0, so the light it
-	 * takes is a smooth falloff for the filter and never a source of its own.
+	 * of the probes that it reaches, so a wall's probe holds the light of the room beside it. Its
+	 * validity stays 0, so the light it takes is a smooth falloff for the filter and never a source
+	 * of its own.
 	 */
 	private fill(values: Float32Array, size: number): void {
 		const { counts, validity } = this.grid;
@@ -1848,7 +1858,9 @@ export function gridBounce(
 	const k = Math.floor(gz);
 	let open = 0;
 	for (let corner = 0; corner < 8; corner++) {
-		const [a, b, c] = [corner & 1, (corner >> 1) & 1, corner >> 2];
+		const a = corner & 1;
+		const b = (corner >> 1) & 1;
+		const c = corner >> 2;
 		const weight =
 			(a ? gx - i : 1 - gx + i) * (b ? gy - j : 1 - gy + j) * (c ? gz - k : 1 - gz + k);
 		// The far side of an axis weighs nothing where the place lies on the grid's last probe.

@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'bun:test';
-import { crownBalls } from './crowns';
+import { describe, expect, it, test } from 'bun:test';
+import { crownBalls, standCrowns } from './crowns';
 import { SIZES, type Spot, type TreeKind } from './valley';
 
 const maple: Spot<TreeKind> = { kind: 'maple', x: 3, y: 1, z: -2, yaw: 0, size: 1, color: 'red' };
@@ -66,4 +66,22 @@ describe('crownBalls', () => {
 		expect(warmth(red?.color ?? [])).toBeGreaterThan(warmth(yellow?.color ?? []));
 		expect(warmth(yellow?.color ?? [])).toBeGreaterThan(1);
 	});
+});
+
+test('a crown passes light down through its leaves in the first bounce alone', () => {
+	const batch = {
+		positions: new Float32Array(9999),
+		scales: new Float32Array(9999),
+		rotations: new Float32Array(13332),
+		markDirty() {},
+	};
+	const ctx = {
+		scene: { createInstances: () => batch },
+		geometry: { sphere() {} },
+		materials: { unlit() {} },
+	};
+	const { colorOf } = standCrowns(ctx as never, { trees: [maple], plants: [] });
+	const own = colorOf(0, 1, 1);
+	expect(colorOf(0, -1, 1)[0]).toBeCloseTo(own[0] * 4, 5);
+	for (const bounce of [2, 5]) expect(colorOf(0, -1, bounce)).toEqual(own);
 });

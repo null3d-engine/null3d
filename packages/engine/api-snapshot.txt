@@ -176,7 +176,7 @@ export interface BackgroundOptions {
 export type BackgroundSource = AtmosphereBackground | Cubemap | Environment | SkyBackground | Texture;
 
 export interface BakeProbesOptions {
-	albedo?: (object: QueryTarget | null, instance: number, normal: Float32Array) => readonly [number, number, number] | undefined;
+	albedo?: (object: QueryTarget | null, instance: number, normal: Float32Array, bounce: number) => readonly [number, number, number] | undefined;
 	bounces?: number;
 	box: {
 		max: readonly [number, number, number];
@@ -984,7 +984,7 @@ export type FogCurve = 'exp2' | 'exponential' | 'linear';
 
 export interface FogOptions {
 	background?: number;
-	color: ColorInput;
+	color?: ColorInput;
 	curve?: FogCurve;
 	density?: number;
 	far?: number;

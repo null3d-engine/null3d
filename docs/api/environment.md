@@ -579,7 +579,7 @@ Where a ray hits a surface's front, `albedo` gives the surface's color for the r
 | `liveBounce` | `false` | Bakes a bounce that follows the hour. Turn it on for every outdoor scene with a sun |
 | `environment` | none | The environment whose light a hit surface sends back. Without one, and without `liveBounce`, the bake counts no bounce from the environment; lamps and glowing surfaces still add theirs |
 | `environmentOptions` | those of `scene.setEnvironment` | The intensity and rotation that `scene.setEnvironment` got, so the bounce matches the scene |
-| `albedo` | none | A function that gives a hit surface's color. Without it, the bake holds sky visibility, validity and constant emissive radiance alone |
+| `albedo` | none | A function that gives a hit surface's color, from the hit object, its row, the surface's normal and the number of the bounce. Without it, the bake holds sky visibility, validity and constant emissive radiance alone |
 | `bounces` | 8 | How many surfaces the light meets before it stops, 1 to 16. [Light that bounces on](#light-that-bounces-on) says more |
 | `emissive` | none | A function that gives the light of a glowing surface that the bake cannot read by itself. It takes the hit object, its row and the material of the hit part |
 | `lampClearance` | 0 | How far around a lamp surfaces let its light through, in meters, for a lamp inside its own glass or lantern |
@@ -667,11 +667,12 @@ Light leaves a pale wall, meets the next wall and goes on from there. In a narro
 - The bake follows eight bounces, and stops sooner once a bounce adds less than a thousandth of the light. `bounces` sets another count. A page reads the grid at the same cost, whatever the count.
 - Each later bounce casts the probes' own rays again, and lights the surfaces that they hit with the grid of the bounce before.
 - In a bake without `liveBounce`, the environment's light bounces once, and only the light of lamps and glowing surfaces goes on. Each hit there takes the whole sky, as if nothing hid any of it, and that stands in for the later light.
-- A surface past the box's edge takes no later light, since no probe stands there.
+- `albedo` hears the number of the bounce as its last argument: 1 for the light of the sky, the environment and the lamps, and 2 or more for later light. A color that also makes up for light that the bake does not see, such as light through leaves, belongs to bounce 1 alone.
+- Past the box, surfaces take the later light as they take the grid's own: whole for one probe spacing, and none after two. In a closed room it does not end.
 
-A material warms [the corners of a pale surface](materials.md#warm-corners) by a formula that stands for the same light. The grid's texture says when it holds later bounces, and its light then takes the occlusion without the formula. So no corner takes that light twice. Ambient and hemisphere lights, and surfaces outside the grid, keep the formula.
+A material warms [the corners of a pale surface](materials.md#warm-corners) by a formula that stands for the same light. The grid's texture says when it holds later bounces, and its light then takes the occlusion without the formula. So no corner takes that light twice. Ambient and hemisphere lights, and surfaces outside the grid, keep the formula. So does a grid baked without `liveBounce` that holds the environment's light, which bounced once.
 
-In a room 6 m wide with white walls and no roof, exact rays gave the measure. A grid of one bounce gave the walls 81% of their light, and a grid of every bounce 95%. In a lane 4 m wide and 8 m high with plaster walls and probes 3 m apart, the wall's middle went from 80% to 99%, and its foot from 83% to 108%.
+In a room 6 m wide with white walls and no roof, exact rays gave the measure. A grid of one bounce gave the middle of a wall 81% of its light, and a grid of every bounce 101%. In a lane 4 m wide and 8 m high with plaster walls and probes 3 m apart, the wall's middle went from 80% to 99%, and its foot from 83% to 108%.
 
 ### Lamps and lit windows
 

@@ -2928,8 +2928,8 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 			...(variant === 'live-file' && { reference: 'probe-grid-live' }),
 		}),
 	),
-	// The same bake with the light of every bounce (D-565): the shade grows lighter and takes more of
-	// the walls' color, and its corners take their occlusion without the fit that warms them.
+	// The same bake with the light of every bounce (D-565), on walls with an occlusion map: the grid's
+	// light takes that occlusion as it is, without the fit that warms pale corners.
 	{
 		name: 'probe-grid-live-later',
 		sketch: 'tests/pages/sketches/probe-grid-sketch.ts?live-later',
@@ -2982,6 +2982,14 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 			...(variant === 'live' && { reference: 'probe-grid-lamps-plain' }),
 		}),
 	),
+	// The same live grid with its lamps at a quarter of their baked light (D-565).
+	{
+		name: 'probe-grid-lamps-dim',
+		sketch: 'tests/pages/sketches/probe-grid-lamps-sketch.ts?live&dim',
+		hold: 0,
+		size: [480, 270],
+		timeoutSeconds: 90,
+	},
 	// A floor outside that grid's box takes the lit wall's light from the screen's bounce light alone.
 	// The light lifts the floor by about 6 of 255 levels, which the default threshold does not count.
 	// Compatibility mode draws no screen-space bounce light.

@@ -12,7 +12,7 @@ import {
 	BAKED_CHECK,
 	BAKED_END,
 	BAKED_PART,
-	type BounceCheck,
+	type BounceChecks,
 } from '../examples/lib/bounce-grid-words';
 import { launchRepoBrowser } from '../tests/lib/chrome-for-testing';
 
@@ -32,15 +32,20 @@ if (!address || !file) {
 	);
 	process.exit(1);
 }
-/** Prints how close each grid comes to exact light, over all the points and over the narrow places. */
-function tell(found: { all: BounceCheck; narrow: BounceCheck }): void {
-	for (const [name, { points, sky, once, exact, grids }] of Object.entries(found)) {
+/** Prints how close the bounced light of each grid comes to exact light, over each group of points. */
+function tell(found: BounceChecks): void {
+	for (const [name, { points, sky, once, later, grids }] of Object.entries(found)) {
+		if (points === 0) {
+			console.log(`${name}: no points.`);
+			continue;
+		}
+		const exact = once + later;
 		console.log(
-			`${name}: ${points} points. Exact light ${exact.toFixed(3)}, of which ${sky.toFixed(3)} straight from the sky and ${(once - sky).toFixed(3)} from one bounce.`,
+			`${name}: ${points} points. Exact light: ${sky.toFixed(3)} from the sky, ${once.toFixed(3)} from one bounce, ${later.toFixed(3)} from later ones.`,
 		);
-		for (const [k, { light, error }] of grids.entries())
+		for (const [k, grid] of grids.entries())
 			console.log(
-				`  the grid of ${k === 0 ? 'one bounce' : 'every bounce'}: ${light.toFixed(3)}, ${(100 * (light / exact - 1)).toFixed(1)}% on average, ${(100 * error).toFixed(1)}% away at a point`,
+				`  the grid of ${k === 0 ? 'one bounce' : 'every bounce'}: ${grid.sky.toFixed(3)} from the sky, ${grid.bounce.toFixed(3)} bounced, which is ${((100 * grid.bounce) / exact).toFixed(0)}% of the exact ${exact.toFixed(3)}, and ${(100 * grid.error).toFixed(0)}% away at a point`,
 			);
 	}
 }
