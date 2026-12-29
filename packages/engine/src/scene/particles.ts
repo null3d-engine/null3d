@@ -839,6 +839,8 @@ export class ParticleBuffer implements ViewHolder {
 		this.emitterFixed = floats - C.PARTICLE_EMITTER_FIXED_FLOATS;
 		const e = core.f64(address, floats);
 		this.emitterView = e;
+		// The block may hold the numbers of an earlier setup. The next `setWind` gives the field again.
+		e.fill(0, this.emitterFixed + F.windTime, this.emitterFixed + F.windSurge + 4);
 		e[E.bursts] = bursts.length;
 		e[E.subs] = subs.length;
 		const row = (k: number) => rows + k * C.PARTICLE_EMITTER_ROW_FLOATS;

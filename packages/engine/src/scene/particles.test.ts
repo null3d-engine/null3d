@@ -350,6 +350,11 @@ describe('the emitter', () => {
 			Array.from({ length: 28 }, () => 0),
 		);
 		expect(block[0]).toBe(-9);
+		// Another setup with fewer rows starts without a field.
+		b.particles.setWind(field, 1.5);
+		b.particles.configureEmitter({ lifetime: [1, 1] });
+		const again = new Float64Array(b.core.memory.buffer, EMITTER, b.emitterFloats());
+		expect([...again.subarray(88 + 48, 88 + 73)]).toEqual(Array.from({ length: 25 }, () => 0));
 	});
 
 	test('the settings land where the core reads them, with the rows of bursts and sub-emitters', () => {
